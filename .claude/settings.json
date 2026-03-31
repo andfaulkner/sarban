@@ -108,6 +108,7 @@
       "Bash(gh workflow:*)",
       "Bash(git checkout:*)",
       "Bash(git branch:*)",
+      "Bash(git commit:*)",
       "Bash(git fetch:*)",
       "Bash(git fetch --tags)",
       "Bash(git diff:*)",
@@ -246,7 +247,6 @@
       "Bash(git add)",
       "Bash(git add:*)",
       "Bash(git cherry-pick:*)",
-      "Bash(git commit:*)",
       "Bash(git stash:*)"
     ]
   },
