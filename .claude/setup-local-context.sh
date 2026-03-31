@@ -1,0 +1,578 @@
+#!/usr/bin/env bash
+# =============================================================================
+# setup-local-context.sh — Generate .claude/local-repos.md for this developer
+#
+# Scans the workspace for git repos, cross-references against the Cloudbeds
+# GitHub org, and lets you pick which repos Claude should know about.
+#
+# Usage:
+#   .claude/setup-local-context.sh              # Interactive mode
+#   .claude/setup-local-context.sh --defaults   # Accept defaults (all mfd-*)
+#   .claude/setup-local-context.sh --all        # Include all Cloudbeds repos
+# =============================================================================
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSPACE="$(dirname "$SCRIPT_DIR")"
+OUTPUT_FILE="$SCRIPT_DIR/local-repos.md"
+ORG_NAME="cloudbeds"
+GITHUB_HOST="github.com"
+
+# Colors (disabled if not a terminal)
+if [[ -t 1 ]]; then
+  BOLD='\033[1m' DIM='\033[2m' GREEN='\033[32m' YELLOW='\033[33m'
+  CYAN='\033[36m' RED='\033[31m' RESET='\033[0m'
+else
+  BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' RESET=''
+fi
+
+# ─── Helpers ──────────────────────────────────────────────────────────────────
+
+info()  { echo -e "${CYAN}▸${RESET} $*"; }
+warn()  { echo -e "${YELLOW}▸${RESET} $*"; }
+error() { echo -e "${RED}✖${RESET} $*" >&2; }
+ok()    { echo -e "${GREEN}✔${RESET} $*"; }
+
+check_dependencies() {
+  if ! command -v git &>/dev/null; then
+    error "git is required but not found"; exit 1
+  fi
+  if ! command -v gh &>/dev/null; then
+    warn "gh CLI not found — skipping GitHub org verification"
+    warn "Install: https://cli.github.com"
+    GH_AVAILABLE=false
+  elif ! gh auth status &>/dev/null 2>&1; then
+    warn "gh CLI not authenticated — skipping GitHub org verification"
+    warn "Run: gh auth login"
+    GH_AVAILABLE=false
+  else
+    GH_AVAILABLE=true
+  fi
+}
+
+# Extract repo owner/name from a git remote URL
+# Handles both SSH and HTTPS formats
+parse_remote() {
+  local url="$1"
+  echo "$url" | sed -E 's|.*github\.com[:/]||; s|\.git$||'
+}
+
+# ─── Phase 1: Discovery ──────────────────────────────────────────────────────
+
+declare -A DIR_REMOTE       # dirname → "owner/repo" or ""
+declare -A DIR_REPO_NAME    # dirname → repo name only
+declare -A DIR_IS_GITHUB    # dirname → true/false
+declare -A DIR_IS_ORG       # dirname → true/false/unknown
+declare -A DIR_DESCRIPTION  # dirname → one-line description
+declare -A REPO_PRIMARY     # repo_name → primary dirname
+declare -a BACKUP_DIRS=()
+declare -a NON_GIT_DIRS=()
+declare -a NON_GITHUB_DIRS=()
+
+discover_repos() {
+  info "Scanning ${WORKSPACE} for git repositories..."
+
+  local count=0
+  for dir in "$WORKSPACE"/*/; do
+    [[ ! -d "$dir" ]] && continue
+    local dirname
+    dirname="$(basename "$dir")"
+
+    # Skip hidden dirs and the .claude directory itself
+    [[ "$dirname" == .* ]] && continue
+
+    if [[ -d "$dir/.git" ]]; then
+      local remote_url
+      remote_url="$(git -C "$dir" remote get-url origin 2>/dev/null || echo "")"
+
+      if [[ -z "$remote_url" ]]; then
+        NON_GIT_DIRS+=("$dirname")
+        continue
+      fi
+
+      if [[ "$remote_url" == *"$GITHUB_HOST"* ]]; then
+        local full_path
+        full_path="$(parse_remote "$remote_url")"
+        local owner="${full_path%%/*}"
+        local repo_name="${full_path##*/}"
+
+        DIR_REMOTE["$dirname"]="$full_path"
+        DIR_REPO_NAME["$dirname"]="$repo_name"
+        DIR_IS_GITHUB["$dirname"]=true
+
+        if [[ "$owner" == "$ORG_NAME" ]]; then
+          DIR_IS_ORG["$dirname"]=true
+        else
+          DIR_IS_ORG["$dirname"]=false
+          NON_GITHUB_DIRS+=("$dirname")
+        fi
+      else
+        # Non-GitHub remote (Bitbucket, GitLab, etc.)
+        DIR_REMOTE["$dirname"]="$remote_url"
+        DIR_REPO_NAME["$dirname"]="$dirname"
+        DIR_IS_GITHUB["$dirname"]=false
+        DIR_IS_ORG["$dirname"]=false
+        NON_GITHUB_DIRS+=("$dirname")
+      fi
+      count=$((count + 1))
+    else
+      NON_GIT_DIRS+=("$dirname")
+    fi
+  done
+
+  info "Found ${count} git repositories"
+}
+
+# ─── Phase 2: Verify org membership via gh API ───────────────────────────────
+
+verify_github_repos() {
+  [[ "$GH_AVAILABLE" != true ]] && return
+
+  info "Verifying repositories against ${ORG_NAME} GitHub org..."
+  local verified=0 total=0
+
+  for dirname in "${!DIR_IS_GITHUB[@]}"; do
+    [[ "${DIR_IS_GITHUB[$dirname]}" != true ]] && continue
+    [[ "${DIR_IS_ORG[$dirname]}" != true ]] && continue
+    total=$((total + 1))
+
+    local repo_name="${DIR_REPO_NAME[$dirname]}"
+    if gh api "repos/${ORG_NAME}/${repo_name}" --jq '.name' &>/dev/null 2>&1; then
+      DIR_IS_ORG["$dirname"]=true
+      verified=$((verified + 1))
+    else
+      DIR_IS_ORG["$dirname"]=false
+    fi
+  done
+
+  ok "Verified ${verified}/${total} repos exist in ${ORG_NAME} org"
+}
+
+# ─── Phase 3: Detect backups/duplicates ───────────────────────────────────────
+
+detect_backups() {
+  # Group directories by their resolved repo name
+  declare -A repo_dirs  # repo_name → space-separated dirnames
+
+  for dirname in "${!DIR_REPO_NAME[@]}"; do
+    local repo_name="${DIR_REPO_NAME[$dirname]}"
+    if [[ -n "${repo_dirs[$repo_name]:-}" ]]; then
+      repo_dirs["$repo_name"]+=" $dirname"
+    else
+      repo_dirs["$repo_name"]="$dirname"
+    fi
+  done
+
+  # For each repo with multiple directories, pick primary
+  for repo_name in "${!repo_dirs[@]}"; do
+    local dirs=(${repo_dirs[$repo_name]})
+    if [[ ${#dirs[@]} -eq 1 ]]; then
+      REPO_PRIMARY["$repo_name"]="${dirs[0]}"
+      continue
+    fi
+
+    # Primary = directory whose basename matches repo name exactly
+    local found_primary=false
+    for d in "${dirs[@]}"; do
+      if [[ "$d" == "$repo_name" ]]; then
+        REPO_PRIMARY["$repo_name"]="$d"
+        found_primary=true
+      else
+        BACKUP_DIRS+=("$d")
+      fi
+    done
+
+    # If no exact match, pick the shortest name as primary
+    if [[ "$found_primary" == false ]]; then
+      local shortest="${dirs[0]}"
+      for d in "${dirs[@]}"; do
+        if [[ ${#d} -lt ${#shortest} ]]; then
+          shortest="$d"
+        fi
+      done
+      REPO_PRIMARY["$repo_name"]="$shortest"
+      for d in "${dirs[@]}"; do
+        [[ "$d" != "$shortest" ]] && BACKUP_DIRS+=("$d")
+      done
+    fi
+  done
+
+  # Also flag directories with backup-like suffixes
+  for dirname in "${!DIR_REPO_NAME[@]}"; do
+    if [[ "$dirname" =~ (-bk|-backup|-old|-copy|-20[0-9]{2}-)[^/]*$ ]] && \
+       ! printf '%s\n' "${BACKUP_DIRS[@]}" | grep -qx "$dirname" 2>/dev/null; then
+      BACKUP_DIRS+=("$dirname")
+    fi
+  done
+
+  if [[ ${#BACKUP_DIRS[@]} -gt 0 ]]; then
+    info "Detected ${#BACKUP_DIRS[@]} backup/duplicate directories"
+  fi
+}
+
+# ─── Phase 4: Extract descriptions ───────────────────────────────────────────
+
+extract_description() {
+  local dir="$WORKSPACE/$1"
+  local desc=""
+
+  # Try CLAUDE.md first — get first meaningful paragraph
+  if [[ -f "$dir/CLAUDE.md" ]]; then
+    desc=$(awk '
+      /^## /{
+        if (found) exit
+        found=1
+        next
+      }
+      found && /^[A-Za-z]/ { print; exit }
+    ' "$dir/CLAUDE.md" 2>/dev/null | head -c 150)
+  fi
+
+  # Fall back to package.json description
+  if [[ -z "$desc" && -f "$dir/package.json" ]]; then
+    desc=$(grep -o '"description"[[:space:]]*:[[:space:]]*"[^"]*"' "$dir/package.json" 2>/dev/null \
+      | head -1 | sed 's/"description"[[:space:]]*:[[:space:]]*"//; s/"$//' | head -c 150)
+  fi
+
+  # Fall back to README.md first paragraph
+  if [[ -z "$desc" && -f "$dir/README.md" ]]; then
+    desc=$(awk '/^[A-Za-z]/{print; exit}' "$dir/README.md" 2>/dev/null | head -c 150)
+  fi
+
+  echo "${desc:-No description available}"
+}
+
+# ─── Phase 5: Interactive selection ───────────────────────────────────────────
+
+declare -a SELECTED_REPOS=()
+
+interactive_select() {
+  local mode="${1:-interactive}"
+
+  # Build candidate list: org repos that aren't backups
+  declare -a candidates=()
+  declare -A is_backup
+  for b in "${BACKUP_DIRS[@]}"; do is_backup["$b"]=true; done
+
+  for dirname in $(echo "${!DIR_REPO_NAME[@]}" | tr ' ' '\n' | sort); do
+    [[ "${is_backup[$dirname]:-}" == true ]] && continue
+    candidates+=("$dirname")
+  done
+
+  # Determine defaults: all mfd-* repos + mfd itself
+  declare -A default_selected
+  for c in "${candidates[@]}"; do
+    if [[ "$c" == mfd || "$c" == mfd-* ]]; then
+      default_selected["$c"]=true
+    fi
+  done
+
+  if [[ "$mode" == "defaults" ]]; then
+    for c in "${candidates[@]}"; do
+      [[ "${default_selected[$c]:-}" == true ]] && SELECTED_REPOS+=("$c")
+    done
+    ok "Using defaults: ${#SELECTED_REPOS[@]} repos selected"
+    return
+  fi
+
+  if [[ "$mode" == "all" ]]; then
+    SELECTED_REPOS=("${candidates[@]}")
+    ok "Including all ${#SELECTED_REPOS[@]} repos"
+    return
+  fi
+
+  # Try gum first, then fzf, then plain bash
+  if command -v gum &>/dev/null; then
+    select_with_gum candidates default_selected
+  elif command -v fzf &>/dev/null; then
+    select_with_fzf candidates default_selected
+  else
+    select_with_bash candidates default_selected
+  fi
+}
+
+select_with_gum() {
+  local -n _candidates=$1
+  local -n _defaults=$2
+
+  echo ""
+  echo -e "${BOLD}Select repositories to include in local context:${RESET}"
+  echo -e "${DIM}(mfd-* repos are pre-selected, space to toggle, enter to confirm)${RESET}"
+  echo ""
+
+  # Build args: pre-select defaults
+  local args=()
+  for c in "${_candidates[@]}"; do
+    local desc
+    desc="$(extract_description "$c")"
+    DIR_DESCRIPTION["$c"]="$desc"
+    local label
+    label=$(printf "%-35s %s" "$c" "${desc:0:80}")
+    args+=("$label")
+  done
+
+  local selected_args=()
+  for c in "${_candidates[@]}"; do
+    if [[ "${_defaults[$c]:-}" == true ]]; then
+      local desc="${DIR_DESCRIPTION[$c]}"
+      local label
+      label=$(printf "%-35s %s" "$c" "${desc:0:80}")
+      selected_args+=(--selected "$label")
+    fi
+  done
+
+  local result
+  result=$(printf '%s\n' "${args[@]}" | gum choose --no-limit "${selected_args[@]}" 2>/dev/null) || true
+
+  if [[ -z "$result" ]]; then
+    warn "No repos selected, using defaults"
+    for c in "${_candidates[@]}"; do
+      [[ "${_defaults[$c]:-}" == true ]] && SELECTED_REPOS+=("$c")
+    done
+    return
+  fi
+
+  while IFS= read -r line; do
+    local dirname
+    dirname=$(echo "$line" | awk '{print $1}')
+    SELECTED_REPOS+=("$dirname")
+  done <<< "$result"
+}
+
+select_with_fzf() {
+  local -n _candidates=$1
+  local -n _defaults=$2
+
+  echo ""
+  echo -e "${BOLD}Select repositories (TAB to toggle, Enter to confirm):${RESET}"
+  echo ""
+
+  local items=()
+  for c in "${_candidates[@]}"; do
+    local desc
+    desc="$(extract_description "$c")"
+    DIR_DESCRIPTION["$c"]="$desc"
+    local marker=" "
+    [[ "${_defaults[$c]:-}" == true ]] && marker="*"
+    items+=("${marker} $(printf '%-35s %s' "$c" "${desc:0:80}")")
+  done
+
+  local result
+  result=$(printf '%s\n' "${items[@]}" | fzf --multi --marker='*' \
+    --header='TAB to toggle, Enter to confirm' \
+    --bind 'ctrl-a:toggle-all' 2>/dev/null) || true
+
+  if [[ -z "$result" ]]; then
+    warn "No repos selected, using defaults"
+    for c in "${_candidates[@]}"; do
+      [[ "${_defaults[$c]:-}" == true ]] && SELECTED_REPOS+=("$c")
+    done
+    return
+  fi
+
+  while IFS= read -r line; do
+    local dirname
+    dirname=$(echo "$line" | sed 's/^[* ] //' | awk '{print $1}')
+    SELECTED_REPOS+=("$dirname")
+  done <<< "$result"
+}
+
+select_with_bash() {
+  local -n _candidates=$1
+  local -n _defaults=$2
+
+  echo ""
+  echo -e "${BOLD}Available repositories:${RESET}"
+  echo -e "${DIM}(mfd-* repos are pre-selected)${RESET}"
+  echo ""
+
+  # Extract descriptions and display numbered list
+  local i=1
+  for c in "${_candidates[@]}"; do
+    local desc
+    desc="$(extract_description "$c")"
+    DIR_DESCRIPTION["$c"]="$desc"
+    local marker=" "
+    [[ "${_defaults[$c]:-}" == true ]] && marker="*"
+    printf "  ${BOLD}%2d${RESET} [%s] %-35s %s\n" "$i" "$marker" "$c" "${DIM}${desc:0:60}${RESET}"
+    i=$((i + 1))
+  done
+
+  echo ""
+  echo -e "Enter numbers to toggle (space-separated), ${BOLD}a${RESET}=all, ${BOLD}d${RESET}=defaults, ${BOLD}Enter${RESET}=confirm *'d items"
+  echo -n "> "
+
+  local input
+  read -r input
+
+  if [[ -z "$input" || "$input" == "d" ]]; then
+    # Accept defaults
+    for c in "${_candidates[@]}"; do
+      [[ "${_defaults[$c]:-}" == true ]] && SELECTED_REPOS+=("$c")
+    done
+  elif [[ "$input" == "a" ]]; then
+    SELECTED_REPOS=("${_candidates[@]}")
+  else
+    # Start from defaults, toggle specified numbers
+    declare -A toggled
+    for c in "${_candidates[@]}"; do
+      [[ "${_defaults[$c]:-}" == true ]] && toggled["$c"]=true
+    done
+
+    for num in $input; do
+      if [[ "$num" =~ ^[0-9]+$ ]] && (( num >= 1 && num <= ${#_candidates[@]} )); then
+        local target="${_candidates[$((num-1))]}"
+        if [[ "${toggled[$target]:-}" == true ]]; then
+          unset toggled["$target"]
+        else
+          toggled["$target"]=true
+        fi
+      fi
+    done
+
+    for c in "${_candidates[@]}"; do
+      [[ "${toggled[$c]:-}" == true ]] && SELECTED_REPOS+=("$c")
+    done
+  fi
+
+  ok "Selected ${#SELECTED_REPOS[@]} repos"
+}
+
+# ─── Phase 6: Prompt for custom repos ────────────────────────────────────────
+
+prompt_custom_repos() {
+  local mode="${1:-interactive}"
+  [[ "$mode" != "interactive" ]] && return
+
+  echo ""
+  echo -e "${BOLD}Add custom directories?${RESET}"
+  echo -e "${DIM}Enter directory names (relative to workspace) separated by spaces, or Enter to skip:${RESET}"
+  echo -n "> "
+
+  local input
+  read -r input
+  [[ -z "$input" ]] && return
+
+  for dirname in $input; do
+    if [[ -d "$WORKSPACE/$dirname" ]]; then
+      SELECTED_REPOS+=("$dirname")
+      ok "Added $dirname"
+    else
+      warn "Directory not found: $dirname (skipping)"
+    fi
+  done
+}
+
+# ─── Phase 7: Generate output ────────────────────────────────────────────────
+
+generate_context_file() {
+  info "Generating ${OUTPUT_FILE}..."
+
+  local date_str
+  date_str="$(date '+%Y-%m-%d %H:%M')"
+
+  {
+    cat <<EOF
+# Local Repository Context
+
+> Auto-generated by \`.claude/setup-local-context.sh\` on ${date_str}
+> Re-run \`.claude/setup-local-context.sh\` to update after cloning new repos.
+
+## Active Repositories
+
+These are the repositories this developer works with locally. For detailed guidance
+on any repo, read its individual CLAUDE.md file (e.g., \`mfd-common/CLAUDE.md\`).
+
+| Directory | Org Repo | Description | CLAUDE.md |
+|-----------|----------|-------------|-----------|
+EOF
+
+    # Sort selected repos
+    local sorted
+    sorted=$(printf '%s\n' "${SELECTED_REPOS[@]}" | sort)
+
+    while IFS= read -r dirname; do
+      [[ -z "$dirname" ]] && continue
+      local desc="${DIR_DESCRIPTION[$dirname]:-$(extract_description "$dirname")}"
+      local remote="${DIR_REMOTE[$dirname]:-local only}"
+      local has_claude="No"
+      [[ -f "$WORKSPACE/$dirname/CLAUDE.md" ]] && has_claude="Yes"
+
+      # Format org repo column
+      local org_col
+      if [[ "${DIR_IS_ORG[$dirname]:-}" == true ]]; then
+        org_col="${ORG_NAME}/${DIR_REPO_NAME[$dirname]}"
+      elif [[ "${DIR_IS_GITHUB[$dirname]:-}" == true ]]; then
+        org_col="${DIR_REMOTE[$dirname]}"
+      else
+        org_col="—"
+      fi
+
+      printf "| \`%s/\` | %s | %s | %s |\n" "$dirname" "$org_col" "${desc:0:100}" "$has_claude"
+    done <<< "$sorted"
+
+    # Backup directories
+    if [[ ${#BACKUP_DIRS[@]} -gt 0 ]]; then
+      echo ""
+      echo "## Backup/Duplicate Directories (excluded)"
+      echo ""
+      echo "These directories point to the same remote as a primary directory above:"
+      echo ""
+      for b in "${BACKUP_DIRS[@]}"; do
+        local repo_name="${DIR_REPO_NAME[$b]:-unknown}"
+        echo "- \`${b}/\` — duplicate of ${repo_name}"
+      done
+    fi
+
+    # Non-git directories
+    if [[ ${#NON_GIT_DIRS[@]} -gt 0 ]]; then
+      echo ""
+      echo "## Non-Git Directories (informational)"
+      echo ""
+      for d in "${NON_GIT_DIRS[@]}"; do
+        echo "- \`${d}/\`"
+      done
+    fi
+
+  } > "$OUTPUT_FILE"
+
+  ok "Generated ${OUTPUT_FILE}"
+  echo ""
+  echo -e "  ${DIM}${#SELECTED_REPOS[@]} repos documented${RESET}"
+  echo -e "  ${DIM}Re-run this script any time to update.${RESET}"
+}
+
+# ─── Main ─────────────────────────────────────────────────────────────────────
+
+main() {
+  echo ""
+  echo -e "${BOLD}═══ Cloudbeds Local Repo Context Setup ═══${RESET}"
+  echo ""
+
+  local mode="interactive"
+  case "${1:-}" in
+    --defaults) mode="defaults" ;;
+    --all)      mode="all" ;;
+    --help|-h)
+      echo "Usage: $0 [--defaults|--all]"
+      echo "  (no args)   Interactive selection"
+      echo "  --defaults  Auto-select all mfd-* repos"
+      echo "  --all       Include all detected Cloudbeds repos"
+      exit 0
+      ;;
+  esac
+
+  check_dependencies
+  discover_repos
+  verify_github_repos
+  detect_backups
+  interactive_select "$mode"
+  prompt_custom_repos "$mode"
+  generate_context_file
+
+  echo ""
+  ok "Done! Claude Code will now see your local repo context."
+}
+
+main "$@"
