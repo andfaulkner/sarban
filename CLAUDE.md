@@ -266,14 +266,17 @@ Run `npm run download-types` in the affected project to refresh federated type d
 ### First-Time Container Startup
 On first run, bundlers try to fetch types from remotes that may not be ready. Restart containers once all services are up.
 
-## Repository-Specific CLAUDE.md Files
+## Local Repository Context
 
-Each sub-repository has its own CLAUDE.md with detailed guidance. Key ones:
+Different developers have different repos cloned locally. If `.claude/local-repos.md` exists, it lists which repos this developer works with and brief descriptions. Read it to understand what's available in this workspace.
+
+**To generate or update:** run `.claude/setup-local-context.sh` (interactive repo selection with GitHub org verification).
+
+### Repository-Specific CLAUDE.md Files
+
+Most sub-repositories have their own CLAUDE.md with detailed, repo-specific guidance. When working in a specific repo, read its CLAUDE.md first. Common ones include:
 - `mfd/CLAUDE.md` — Backend coding standards, migration rules, CLI commands, architecture
 - `mfd-common/CLAUDE.md` — Shared library patterns, model organization
 - `mfd-core/CLAUDE.md` — Vue/React hybrid, migration patterns
-- `mfd-folio/CLAUDE.md` — Folio feature patterns, React Hook Form conventions
-- `mfd-heads-and-beds/CLAUDE.md` — ConfigurableTable system, feature organization
 - `mfd-nextgen-components/CLAUDE.md` — UI library component patterns, Storybook, Vitest
-- `mfd-common-permissions/CLAUDE.md` — Feature flag and permission patterns
 - `payment-sdk-workspaces/CLAUDE.md` — Payment SDK monorepo (npm workspaces + Turborepo)
