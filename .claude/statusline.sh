@@ -9,6 +9,7 @@ DURATION_MS=$(echo "$input" | jq -r '.cost.total_duration_ms // 0')
 
 # Colors
 WHITE='\033[97m'
+PURPLE='\033[35m'
 CYAN='\033[36m'
 GREEN='\033[32m'
 YELLOW='\033[33m'
@@ -35,7 +36,7 @@ cd "$DIR" 2>/dev/null && BRANCH=$(git branch --show-current 2>/dev/null)
 REMOTE=$(git remote get-url origin 2>/dev/null | sed 's/git@github.com:/https:\/\/github.com\//' | sed 's/\.git$//')
 if [ -n "$REMOTE" ]; then
   REPO_NAME=$(basename "$REMOTE")
-  REPO_LINK=" | \033]8;;${REMOTE}\a🔗 ${REPO_NAME}\033]8;;\a"
+  REPO_LINK=" | ${CYAN}\033]8;;${REMOTE}\a🔗 ${REPO_NAME}\033]8;;\a${RESET}"
 fi
 
 # Progress bar color
@@ -50,12 +51,13 @@ BAR=""
 [ "$FILLED" -gt 0 ] && printf -v FILL "%${FILLED}s" && BAR="${FILL// /█}"
 [ "$EMPTY" -gt 0 ] && printf -v PAD "%${EMPTY}s" && BAR="${BAR}${PAD// /░}"
 
-# Line 1: model + folder
-echo -e "${CYAN}[${MODEL}]${RESET} ${WHITE}📁 ${SHORT_DIR}${RESET}"
+# Line 1: model + folder + clock
+echo -e "${PURPLE}[${MODEL}]${RESET} ${WHITE}📁 ${SHORT_DIR} | ⏱️  ${MINS}m ${SECS}s${RESET}"
 
-# Line 2: progress bar + duration + branch + repo link
+# Line 2: progress bar + branch + repo link
 if [ -n "$BRANCH" ]; then
-  printf '%b\n' "${BAR_COLOR}${BAR}${RESET} ${WHITE}${PCT}% | ⏱️  ${MINS}m ${SECS}s | 🌿 ${BRANCH}${REPO_LINK}${RESET}"
+  BRANCH_LINK="\033]8;;${REMOTE}/tree/${BRANCH}\a🌿 ${BRANCH}\033]8;;\a"
+  printf '%b\n' "${BAR_COLOR}${BAR}${RESET} ${WHITE}${PCT}% | ${BRANCH_LINK}${REPO_LINK}${RESET}"
 else
-  printf '%b\n' "${BAR_COLOR}${BAR}${RESET} ${WHITE}${PCT}% | ⏱️  ${MINS}m ${SECS}s${REPO_LINK}${RESET}"
+  printf '%b\n' "${BAR_COLOR}${BAR}${RESET} ${WHITE}${PCT}%${REPO_LINK}${RESET}"
 fi
