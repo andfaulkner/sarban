@@ -255,5 +255,35 @@
   "enabledMcpjsonServers": [
     "puppeteer"
   ],
-  "enableAllProjectMcpServers": true
+  "enableAllProjectMcpServers": true,
+  "sandbox": {
+    "enabled": true,
+    "autoAllowBashIfSandboxed": true,
+    "filesystem": {
+      "allowWrite": [
+        ".",
+        "/tmp",
+        "/var/folders"
+      ],
+      "denyRead": [
+        "~/.ssh",
+        "~/.aws",
+        "~/.gnupg",
+        "~/.password-store",
+        "~/.config/gh",
+        "~/.netrc",
+        "~/.git-credentials"
+      ]
+    },
+    "network": {
+      "allowedDomains": [
+        "github.com",
+        "*.githubusercontent.com",
+        "*.npmjs.org",
+        "registry.yarnpkg.com",
+        "registry.npmjs.org",
+        "npm.pkg.github.com"
+      ]
+    }
+  }
 }
