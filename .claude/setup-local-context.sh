@@ -758,6 +758,12 @@ PROMPT_EOF
   fi
 }
 
+# ─── Phase 11: Setup MCP config ───────────────────────────────────────────────
+
+setup_mcp_config() {
+  "$SCRIPT_DIR/setup-mcp-config.sh"
+}
+
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
 main() {
@@ -789,6 +795,7 @@ main() {
   generate_repo_list
   generate_skills
   generate_repo_details
+  setup_mcp_config
 
   echo ""
   ok "Done! Claude Code will now see your local repo context."
