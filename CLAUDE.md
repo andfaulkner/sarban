@@ -187,13 +187,15 @@ Key patterns: Repository pattern, service layer, Kafka event-driven messaging, L
 
 ### Build Tools
 
-| Repository | Bundler | Test Runner |
-|-----------|---------|-------------|
-| Most mfd-* repos | Rspack (via `@cloudbeds/mfd-bundler`) | Jest |
-| mfd-root | Webpack | Jest |
-| mfd-nextgen-components | Rollup | Vitest |
-| mfd-heads-and-beds | Rspack | Jest + **Biome** (formatter, not ESLint) |
-| mfd (backend) | N/A (PHP) | PHPUnit 9.x / 11.x |
+| Repository | Bundler | Test Runner | Linter |
+|-----------|---------|-------------|--------|
+| Most mfd-* repos | Rspack (via `@cloudbeds/mfd-bundler`) | Jest | ESLint |
+| mfd-root | Webpack | Jest | ESLint |
+| mfd-nextgen-components | Rollup | Vitest | ESLint |
+| mfd-heads-and-beds | Rspack | Jest | **Biome** (not ESLint) |
+| mfd-common-externals | Rspack | Jest | **Biome** (not ESLint) |
+| mfd-common-libs | Rspack | Jest | **Biome** (not ESLint) |
+| mfd (backend) | N/A (PHP) | PHPUnit 9.x / 11.x | phpcs/phpstan |
 
 ## Code Standards (Frontend)
 
@@ -268,15 +270,14 @@ On first run, bundlers try to fetch types from remotes that may not be ready. Re
 
 ## Local Repository Context
 
-Different developers have different repos cloned locally. If `.claude/local-repos.md` exists, it lists which repos this developer works with and brief descriptions. Read it to understand what's available in this workspace.
+Different developers have different repos cloned locally. Run `.claude/setup-local-context.sh` to configure which repos you work with. This generates:
 
-**To generate or update:** run `.claude/setup-local-context.sh` (interactive repo selection with GitHub org verification).
+- **`.claude/local-repos.md`** — Which repos are available in this workspace
+- **`.claude/repo-details.md`** — Architecture, commands, and conventions for each selected repo (read this for detailed per-repo reference)
+- **`.claude/skills/repo-expert-<repo>/`** — Invoke `/repo-expert-<repo>` for repo-specific expertise
+
+If `.claude/repo-details.md` exists, read it when you need details about a specific repository's architecture, commands, or conventions.
 
 ### Repository-Specific CLAUDE.md Files
 
-Most sub-repositories have their own CLAUDE.md with detailed, repo-specific guidance. When working in a specific repo, read its CLAUDE.md first. Common ones include:
-- `mfd/CLAUDE.md` — Backend coding standards, migration rules, CLI commands, architecture
-- `mfd-common/CLAUDE.md` — Shared library patterns, model organization
-- `mfd-core/CLAUDE.md` — Vue/React hybrid, migration patterns
-- `mfd-nextgen-components/CLAUDE.md` — UI library component patterns, Storybook, Vitest
-- `payment-sdk-workspaces/CLAUDE.md` — Payment SDK monorepo (npm workspaces + Turborepo)
+Most sub-repositories have their own CLAUDE.md with detailed, repo-specific guidance. When working in a specific repo, read its CLAUDE.md first.
