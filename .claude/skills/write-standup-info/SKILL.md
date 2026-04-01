@@ -1,7 +1,7 @@
 ---
-category: reporting
+name: write-standup-info
 description: Generate a daily morning standup write-up based on recent work across all selected repos
-allowed-tools: Bash(git log:*), Bash(git status:*), Bash(git branch:*), Bash(git for-each-ref:*), Bash(gh api:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(date:*), Bash(if:*), Bash(cat:*), Bash(grep:*), Bash(find:*), Bash(ls:*), Bash(cd:*), Bash(for:*), Bash(while:*), Bash(stat:*), Read, Grep, Glob
+tools: Bash(git log:*), Bash(git status:*), Bash(git branch:*), Bash(git for-each-ref:*), Bash(gh api:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(date:*), Bash(if:*), Bash(cat:*), Bash(grep:*), Bash(find:*), Bash(ls:*), Bash(cd:*), Bash(for:*), Bash(while:*), Bash(stat:*), Read, Grep, Glob
 ---
 
 ## Command Overview

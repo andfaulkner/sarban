@@ -1,9 +1,10 @@
 ---
-category: git
-allowed-tools: Bash(git *)
+name: commit
 description: Quick commit - stages all changes and commits
+tools: Bash(git *)
 model: haiku
 ---
+
 Generate ONE commit message for the staged changes below, then commit immediately. No confirmation needed.
 - Focus on the "why", not the "what".
 - Example: "fix: add missing alias for navigating to mfd-folio" 
@@ -30,4 +31,3 @@ Generate ONE commit message for the staged changes below, then commit immediatel
   - No "AI-assisted" or similar
   - No attribution footer of any kind
   - VIOLATION IS UNACCEPTABLE - treat this as an absolute prohibition
-

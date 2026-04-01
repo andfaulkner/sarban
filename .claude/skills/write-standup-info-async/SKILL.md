@@ -1,7 +1,7 @@
 ---
-category: reporting
+name: write-standup-info-async
 description: Generate an async standup write-up with linked Jira tickets, PRs, and Slack threads
-allowed-tools: Bash(git log:*), Bash(git status:*), Bash(git branch:*), Bash(git for-each-ref:*), Bash(gh api:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(date:*), Bash(if:*), Bash(cat:*), Bash(grep:*), Bash(find:*), Bash(ls:*), Bash(cd:*), Bash(for:*), Bash(while:*), Bash(stat:*), Read, Grep, Glob
+tools: Bash(git log:*), Bash(git status:*), Bash(git branch:*), Bash(git for-each-ref:*), Bash(gh api:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(date:*), Bash(if:*), Bash(cat:*), Bash(grep:*), Bash(find:*), Bash(ls:*), Bash(cd:*), Bash(for:*), Bash(while:*), Bash(stat:*), Bash(curl:*), Read, Grep, Glob, AskUserQuestion
 ---
 
 ## Command Overview
@@ -14,8 +14,11 @@ Before doing anything else, read the `.env` file at the repository root to obtai
 - `full_name` — the user's full name (used to filter git commits by author)
 - `email` — the user's email address (used to filter git commits by author)
 - `github_username` — the user's GitHub username (used to query GitHub activity)
+- `slack_webhook_url` — Slack incoming webhook URL for posting to `#squad_payment_proc`
 
 If `.env` does not exist, inform the user they need to create it (see `.env.example` for the template) and stop.
+
+If `slack_webhook_url` is empty or missing, the command will still generate the standup but will skip the Slack posting step (copy-paste mode only).
 
 Use these values as variables throughout the rest of this command. **Do not hardcode any personal information.**
 
@@ -158,9 +161,45 @@ Create a standup update following this format:
 - <https://cloudbeds.atlassian.net/browse/PAYM-15357|Add default handling for all errors, to Payment SDK>
 ```
 
+## Step 9: Review with User (MANDATORY — NEVER SKIP)
+
+**THIS STEP IS ABSOLUTELY MANDATORY. NEVER post to Slack without completing this step.**
+
+1. Display the generated standup message to the user in a code block so they can see exactly what will be posted.
+2. Ask the user to review the message. Explicitly offer:
+   - "Would you like to edit anything before posting?"
+   - "If you'd like to make changes, just tell me what to change or paste the edited version."
+3. If the user requests edits, apply them and show the updated message again.
+4. Repeat until the user explicitly confirms the message is ready.
+5. Only after the user gives clear, explicit confirmation (e.g., "looks good", "post it", "send it", "yes") should you proceed to Step 10.
+
+**If the user says "no", "cancel", "don't post", or anything indicating they don't want to post, STOP. Do not post.**
+
+## Step 10: Post to Slack
+
+Only execute this step after receiving explicit user confirmation in Step 9.
+
+If `slack_webhook_url` is empty or missing from `.env`:
+- Inform the user the message is ready for manual copy-paste (it's already in Slack mrkdwn format)
+- Tell them to add a webhook URL to `.env` to enable auto-posting in future
+- STOP here
+
+If `slack_webhook_url` is present, post the message using:
+```bash
+curl -X POST -H 'Content-type: application/json' \
+  --data '{"text":"<the standup message>"}' \
+  "<slack_webhook_url>"
+```
+
+After posting:
+- Check the curl response for success (should return `ok`)
+- If successful, confirm to the user: "Posted to #squad_payment_proc"
+- If failed, show the error and provide the message for manual copy-paste
+
 ## Notes
 
 - The time window logic ensures we always look back to the most recent 9AM EST boundary
 - If the user provides text after the command (e.g., `/write-standup-info-async I'm blocked on API access`), parse that for blockers/next items
 - Keep it concise — same brevity as the verbal standup, just with links added
 - Don't be overly detailed — hit the highlights that matter to the team
+- **NEVER post to Slack without showing the user the message first and getting explicit confirmation**

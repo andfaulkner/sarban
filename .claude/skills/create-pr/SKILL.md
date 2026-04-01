@@ -1,7 +1,7 @@
 ---
-category: git
+name: create-pr
 description: Create a pull request from the current branch with auto-generated description
-allowed-tools: Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git push:*), Bash(git rev-parse:*), Bash(gh pr create:*), Bash(gh pr view:*)
+tools: Bash(git status:*), Bash(git log:*), Bash(git diff:*), Bash(git push:*), Bash(git rev-parse:*), Bash(gh pr create:*), Bash(gh pr view:*)
 ---
 
 ## Instructions
@@ -52,4 +52,3 @@ Create a pull request from the current branch to main with an auto-generated des
 - NEVER include "Generated with Claude Code" or similar tags.
 - NEVER mention a TODO list file change unless it's the only change in the PR.
 - Ensure Jira ticket links are present if any were found.
-
