@@ -1,0 +1,22 @@
+# Ignore files and directories by default unless otherwise specified
+*
+
+# Claude baseline code
+!CLAUDE.md
+
+# All are required for the .claude directory to work here
+!.claude/
+!.claude/*
+!.claude/**/*
+
+# mcp server (template only — .mcp.json is developer-specific)
+!.mcp.json.example
+
+# Environment config template
+!.env.example
+
+# Ignore local settings
+.claude/settings.local.json
+
+# User-specific environment config (use .env.example as template)
+.env

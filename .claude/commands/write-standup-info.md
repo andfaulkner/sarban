@@ -81,7 +81,7 @@ From the commits, PRs, and GitHub activity, determine:
 - Any refactoring or technical debt addressed
 - Cross-repo work patterns (e.g., changes in mfd-common that support work in mfd-payments)
 
-**Focus on new features and major bug fixes — this is what people care about.**
+**Focus on features, architectural changes, and major bug fixes — this is what people care about.** Technical work (e.g., adding feature flag override capabilities, refactoring architecture, infrastructure changes) is absolutely worth mentioning — describe both the technical capability added and the business problem it solves.
 
 ## Step 6: Check for User Input on Blockers
 
@@ -114,8 +114,9 @@ Create a standup update following this format:
 - **SHOULD** create a point-form list for section 1, but keep it readable and flowing
 - **SHOULD** keep the entire update brief — speakers get 30-50 seconds (up to 1 min max)
 - **MAY** combine related commits into single bullet points
-- **SHOULD** focus on business value and user-facing changes, not low-level implementation
-- **SHOULD NOT** include excessive technical jargon unless necessary
+- **SHOULD** describe work in terms of both the technical change and the problem it solves — the audience is primarily engineers and an engineering manager, not product stakeholders
+- **SHOULD** mention Jira ticket titles (not IDs) when commits or PRs reference them, to give context on the broader effort
+- **SHOULD NOT** shy away from technical details when the work itself is technical (architecture, infrastructure, tooling) — just keep it concise
 - **SHOULD** mention which repo(s) work was done in when it adds clarity, but don't be pedantic about it
 - **DO NOT** include minor changes to logs, configs, or tooling unless they're significant
 
