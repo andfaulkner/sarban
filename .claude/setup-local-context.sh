@@ -246,6 +246,23 @@ extract_description() {
 # ─── Phase 5: Interactive selection ───────────────────────────────────────────
 
 declare -a SELECTED_REPOS=()
+declare -A PREVIOUS_SELECTED=()  # repos from existing local-repos.md
+
+# Read previously selected repos from existing local-repos.md
+load_previous_selections() {
+  [[ ! -f "$OUTPUT_FILE" ]] && return
+
+  # Parse the markdown table: lines starting with "| `dirname/`"
+  while IFS= read -r line; do
+    local dirname
+    dirname=$(echo "$line" | sed -n 's/^| `\([^/]*\)\/`.*/\1/p')
+    [[ -n "$dirname" ]] && PREVIOUS_SELECTED["$dirname"]=true
+  done < "$OUTPUT_FILE"
+
+  if [[ ${#PREVIOUS_SELECTED[@]} -gt 0 ]]; then
+    info "Found ${#PREVIOUS_SELECTED[@]} previously selected repos in local-repos.md"
+  fi
+}
 
 interactive_select() {
   local mode="${1:-interactive}"
@@ -260,13 +277,19 @@ interactive_select() {
     candidates+=("$dirname")
   done
 
-  # Determine defaults: all mfd-* repos + mfd itself
+  # Determine defaults: use previous selections if available, otherwise all mfd-*
   declare -A default_selected
-  for c in "${candidates[@]}"; do
-    if [[ "$c" == mfd || "$c" == mfd-* ]]; then
-      default_selected["$c"]=true
-    fi
-  done
+  if [[ ${#PREVIOUS_SELECTED[@]} -gt 0 ]]; then
+    for c in "${candidates[@]}"; do
+      [[ "${PREVIOUS_SELECTED[$c]:-}" == true ]] && default_selected["$c"]=true
+    done
+  else
+    for c in "${candidates[@]}"; do
+      if [[ "$c" == mfd || "$c" == mfd-* ]]; then
+        default_selected["$c"]=true
+      fi
+    done
+  fi
 
   if [[ "$mode" == "defaults" ]]; then
     for c in "${candidates[@]}"; do
@@ -282,11 +305,14 @@ interactive_select() {
     return
   fi
 
-  # Try gum first, then fzf, then plain bash
+  # Extract descriptions for all candidates up front
+  for c in "${candidates[@]}"; do
+    DIR_DESCRIPTION["$c"]="$(extract_description "$c")"
+  done
+
+  # Use gum if available (native checkbox support), otherwise bash loop selector
   if command -v gum &>/dev/null; then
     select_with_gum candidates default_selected
-  elif command -v fzf &>/dev/null; then
-    select_with_fzf candidates default_selected
   else
     select_with_bash candidates default_selected
   fi
@@ -298,32 +324,24 @@ select_with_gum() {
 
   echo ""
   echo -e "${BOLD}Select repositories to include in local context:${RESET}"
-  echo -e "${DIM}(mfd-* repos are pre-selected, space to toggle, enter to confirm)${RESET}"
+  if [[ ${#PREVIOUS_SELECTED[@]} -gt 0 ]]; then
+    echo -e "${DIM}(restored from previous run — space to toggle, enter to confirm)${RESET}"
+  else
+    echo -e "${DIM}(mfd-* repos pre-selected — space to toggle, enter to confirm)${RESET}"
+  fi
   echo ""
 
-  # Build args: pre-select defaults
   local args=()
-  for c in "${_candidates[@]}"; do
-    local desc
-    desc="$(extract_description "$c")"
-    DIR_DESCRIPTION["$c"]="$desc"
-    local label
-    label=$(printf "%-35s %s" "$c" "${desc:0:80}")
-    args+=("$label")
-  done
-
   local selected_args=()
   for c in "${_candidates[@]}"; do
-    if [[ "${_defaults[$c]:-}" == true ]]; then
-      local desc="${DIR_DESCRIPTION[$c]}"
-      local label
-      label=$(printf "%-35s %s" "$c" "${desc:0:80}")
-      selected_args+=(--selected "$label")
-    fi
+    local label
+    label=$(printf "%-35s %s" "$c" "${DIR_DESCRIPTION[$c]:0:80}")
+    args+=("$label")
+    [[ "${_defaults[$c]:-}" == true ]] && selected_args+=(--selected "$label")
   done
 
   local result
-  result=$(printf '%s\n' "${args[@]}" | gum choose --no-limit "${selected_args[@]}" 2>/dev/null) || true
+  result=$(printf '%s\n' "${args[@]}" | gum choose --no-limit "${selected_args[@]}") || true
 
   if [[ -z "$result" ]]; then
     warn "No repos selected, using defaults"
@@ -334,108 +352,95 @@ select_with_gum() {
   fi
 
   while IFS= read -r line; do
-    local dirname
-    dirname=$(echo "$line" | awk '{print $1}')
-    SELECTED_REPOS+=("$dirname")
+    SELECTED_REPOS+=("$(echo "$line" | awk '{print $1}')")
   done <<< "$result"
-}
-
-select_with_fzf() {
-  local -n _candidates=$1
-  local -n _defaults=$2
-
-  echo ""
-  echo -e "${BOLD}Select repositories (TAB to toggle, Enter to confirm):${RESET}"
-  echo ""
-
-  local items=()
-  for c in "${_candidates[@]}"; do
-    local desc
-    desc="$(extract_description "$c")"
-    DIR_DESCRIPTION["$c"]="$desc"
-    local marker=" "
-    [[ "${_defaults[$c]:-}" == true ]] && marker="*"
-    items+=("${marker} $(printf '%-35s %s' "$c" "${desc:0:80}")")
-  done
-
-  local result
-  result=$(printf '%s\n' "${items[@]}" | fzf --multi --marker='*' \
-    --header='TAB to toggle, Enter to confirm' \
-    --bind 'ctrl-a:toggle-all' 2>/dev/null) || true
-
-  if [[ -z "$result" ]]; then
-    warn "No repos selected, using defaults"
-    for c in "${_candidates[@]}"; do
-      [[ "${_defaults[$c]:-}" == true ]] && SELECTED_REPOS+=("$c")
-    done
-    return
-  fi
-
-  while IFS= read -r line; do
-    local dirname
-    dirname=$(echo "$line" | sed 's/^[* ] //' | awk '{print $1}')
-    SELECTED_REPOS+=("$dirname")
-  done <<< "$result"
+  ok "Selected ${#SELECTED_REPOS[@]} repos"
 }
 
 select_with_bash() {
   local -n _candidates=$1
   local -n _defaults=$2
 
-  echo ""
-  echo -e "${BOLD}Available repositories:${RESET}"
-  echo -e "${DIM}(mfd-* repos are pre-selected)${RESET}"
-  echo ""
-
-  # Extract descriptions and display numbered list
-  local i=1
+  # Copy defaults into a mutable toggled state
+  declare -A toggled
   for c in "${_candidates[@]}"; do
-    local desc
-    desc="$(extract_description "$c")"
-    DIR_DESCRIPTION["$c"]="$desc"
-    local marker=" "
-    [[ "${_defaults[$c]:-}" == true ]] && marker="*"
-    printf "  ${BOLD}%2d${RESET} [%s] %-35s %s\n" "$i" "$marker" "$c" "${DIM}${desc:0:60}${RESET}"
-    i=$((i + 1))
+    [[ "${_defaults[$c]:-}" == true ]] && toggled["$c"]=true
   done
 
-  echo ""
-  echo -e "Enter numbers to toggle (space-separated), ${BOLD}a${RESET}=all, ${BOLD}d${RESET}=defaults, ${BOLD}Enter${RESET}=confirm *'d items"
-  echo -n "> "
+  while true; do
+    # Clear screen and render the list
+    echo ""
+    echo -e "${BOLD}Select repositories to include in local context:${RESET}"
+    if [[ ${#PREVIOUS_SELECTED[@]} -gt 0 ]]; then
+      echo -e "${DIM}(restored from previous run)${RESET}"
+    else
+      echo -e "${DIM}(mfd-* repos pre-selected)${RESET}"
+    fi
+    echo ""
 
-  local input
-  read -r input
-
-  if [[ -z "$input" || "$input" == "d" ]]; then
-    # Accept defaults
+    local i=1
+    local selected_count=0
     for c in "${_candidates[@]}"; do
-      [[ "${_defaults[$c]:-}" == true ]] && SELECTED_REPOS+=("$c")
-    done
-  elif [[ "$input" == "a" ]]; then
-    SELECTED_REPOS=("${_candidates[@]}")
-  else
-    # Start from defaults, toggle specified numbers
-    declare -A toggled
-    for c in "${_candidates[@]}"; do
-      [[ "${_defaults[$c]:-}" == true ]] && toggled["$c"]=true
-    done
-
-    for num in $input; do
-      if [[ "$num" =~ ^[0-9]+$ ]] && (( num >= 1 && num <= ${#_candidates[@]} )); then
-        local target="${_candidates[$((num-1))]}"
-        if [[ "${toggled[$target]:-}" == true ]]; then
-          unset toggled["$target"]
-        else
-          toggled["$target"]=true
-        fi
+      local marker=" "
+      if [[ "${toggled[$c]:-}" == true ]]; then
+        marker="x"
+        selected_count=$((selected_count + 1))
       fi
+      printf "  ${BOLD}%2d${RESET} [%s] %-35s ${DIM}%s${RESET}\n" \
+        "$i" "$marker" "$c" "${DIR_DESCRIPTION[$c]:0:60}"
+      i=$((i + 1))
     done
 
-    for c in "${_candidates[@]}"; do
-      [[ "${toggled[$c]:-}" == true ]] && SELECTED_REPOS+=("$c")
-    done
-  fi
+    echo ""
+    echo -e "  ${DIM}${selected_count} selected${RESET}"
+    echo ""
+    echo -e "  Type numbers to toggle (e.g. ${BOLD}3 7 12${RESET})"
+    echo -e "  ${BOLD}a${RESET}=select all  ${BOLD}n${RESET}=select none  ${BOLD}m${RESET}=mfd-* only  ${BOLD}Enter${RESET}=confirm"
+    echo -n "> "
 
+    local input
+    read -r input </dev/tty
+
+    # Enter with no input = confirm current selection
+    if [[ -z "$input" ]]; then
+      break
+    fi
+
+    case "$input" in
+      a)
+        for c in "${_candidates[@]}"; do toggled["$c"]=true; done
+        ;;
+      n)
+        toggled=()
+        ;;
+      m)
+        toggled=()
+        for c in "${_candidates[@]}"; do
+          [[ "$c" == mfd || "$c" == mfd-* ]] && toggled["$c"]=true
+        done
+        ;;
+      *)
+        # Toggle specified numbers
+        for num in $input; do
+          if [[ "$num" =~ ^[0-9]+$ ]] && (( num >= 1 && num <= ${#_candidates[@]} )); then
+            local target="${_candidates[$((num-1))]}"
+            if [[ "${toggled[$target]:-}" == true ]]; then
+              unset "toggled[$target]"
+            else
+              toggled["$target"]=true
+            fi
+          else
+            warn "Invalid number: $num (valid: 1-${#_candidates[@]})"
+          fi
+        done
+        ;;
+    esac
+  done
+
+  # Collect final selections
+  for c in "${_candidates[@]}"; do
+    [[ "${toggled[$c]:-}" == true ]] && SELECTED_REPOS+=("$c")
+  done
   ok "Selected ${#SELECTED_REPOS[@]} repos"
 }
 
@@ -567,6 +572,7 @@ main() {
   discover_repos
   verify_github_repos
   detect_backups
+  load_previous_selections
   interactive_select "$mode"
   prompt_custom_repos "$mode"
   generate_context_file
