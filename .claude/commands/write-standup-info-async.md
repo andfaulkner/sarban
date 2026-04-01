@@ -102,52 +102,60 @@ After gathering data, check if the user provided any text after the command invo
 
 ## Step 8: Generate the Async Standup Write-up
 
-Create a standup update following this format (output as markdown):
+The output MUST use **Slack mrkdwn format** so it can be directly copy-pasted into Slack. Slack mrkdwn differs from standard markdown:
+- Links: `<url|display text>` (NOT `[display text](url)`)
+- Bold: `*bold*` (NOT `**bold**`)
+- Italic: `_italic_` (NOT `*italic*`)
+- Bulleted lists: `- ` or `• ` both work
+- No heading syntax — use `*bold*` for section labels
+
+Create a standup update following this format:
 
 ```
-- [Ticket title as link text](https://cloudbeds.atlassian.net/browse/TICKET-ID) brief status - [PR](https://github.com/cloudbeds/<repo>/pull/<number>)
+- <https://cloudbeds.atlassian.net/browse/TICKET-ID|Ticket title> brief status - <https://github.com/cloudbeds/repo/pull/number|PR>
   - Sub-detail if needed
   - Sub-detail if needed
 - Non-ticket work description
 - Another item
 
-Next:
+*Next:*
 - What's planned next
 - Another planned item
 ```
 
 **Key formatting rules for async output:**
-- Jira tickets MUST be hyperlinked: `[Ticket title](https://cloudbeds.atlassian.net/browse/TICKET-ID)`
-- PRs MUST be hyperlinked: `[PR](https://github.com/cloudbeds/<repo>/pull/<number>)` or `[PR #<number>](url)`
-- Slack threads, if referenced in commits/PRs, should be hyperlinked: `[this issue](slack-url)` or `[discussion](slack-url)`
+- Jira tickets MUST be hyperlinked using Slack format: `<https://cloudbeds.atlassian.net/browse/TICKET-ID|Ticket title>`
+- PRs MUST be hyperlinked: `<https://github.com/cloudbeds/repo/pull/number|PR>` or `<url|PR #number>`
+- Slack threads, if referenced in commits/PRs, should be hyperlinked: `<slack-url|this issue>` or `<slack-url|discussion>`
 - Use sub-bullets for details within a ticket's work (completions, edge cases found, etc.)
-- The "Next:" section uses a simple label (not a header), followed by bullet points
+- The "Next:" section uses a bold label (`*Next:*`), followed by bullet points
 - No "Blockers:" section unless there are actual blockers — just omit it if none
 
 ## Formatting Rules
 
-- **MUST** hyperlink Jira ticket titles to their Jira browse URL
-- **MUST** hyperlink PR references to their GitHub URL
+- **MUST** output in Slack mrkdwn format — the output should be directly copy-pasteable into a Slack message
+- **MUST** hyperlink Jira ticket titles using `<url|text>` Slack link syntax
+- **MUST** hyperlink PR references using `<url|text>` Slack link syntax
 - **SHOULD** create a point-form list, but keep it readable and concise
 - **MAY** combine related commits into single bullet points
 - **SHOULD** describe work in terms of both the technical change and the problem it solves — the audience is primarily engineers and an engineering manager, not product stakeholders
 - **SHOULD NOT** shy away from technical details when the work itself is technical (architecture, infrastructure, tooling) — just keep it concise
 - **SHOULD** mention which repo(s) work was done in when it adds clarity, but don't be pedantic about it
 - **DO NOT** include minor changes to logs, configs, or tooling unless they're significant
-- **MUST NOT** use bare ticket IDs without links — always wrap in a hyperlink
+- **MUST NOT** use bare ticket IDs without links — always wrap in a Slack hyperlink
 
 ## Example Output
 
 ```
-- [Add error reporting for payment processing errors](https://cloudbeds.atlassian.net/browse/PAYM-15355) is code complete - [PR](https://github.com/cloudbeds/payment-sdk-workspaces/pull/404)
-  - Fixed [this issue](https://cloudbeds.slack.com/archives/C04TETL4YE8/p1773765183948069) with creating a payment when CVV is optional - [PR](https://github.com/cloudbeds/payment-sdk-workspaces/pull/406)
-- [Migrated the rest of PBL to v3 endpoints](https://cloudbeds.atlassian.net/browse/PAYM-15339)
+- <https://cloudbeds.atlassian.net/browse/PAYM-15355|Add error reporting for payment processing errors> is code complete - <https://github.com/cloudbeds/payment-sdk-workspaces/pull/404|PR>
+  - Fixed <https://cloudbeds.slack.com/archives/C04TETL4YE8/p1773765183948069|this issue> with creating a payment when CVV is optional - <https://github.com/cloudbeds/payment-sdk-workspaces/pull/406|PR>
+- <https://cloudbeds.atlassian.net/browse/PAYM-15339|Migrated the rest of PBL to v3 endpoints>
 - Working on setting up a "more parallel" Claude Code workflow
 
-Next:
+*Next:*
 - Test PBL migration work
 - Test and merge payment processing errors code work
-- [Add default handling for all errors, to Payment SDK](https://cloudbeds.atlassian.net/browse/PAYM-15357)
+- <https://cloudbeds.atlassian.net/browse/PAYM-15357|Add default handling for all errors, to Payment SDK>
 ```
 
 ## Notes
