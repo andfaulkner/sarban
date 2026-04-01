@@ -361,81 +361,121 @@ select_with_bash() {
   local -n _candidates=$1
   local -n _defaults=$2
 
-  # Copy defaults into a mutable toggled state
+  # Initialize toggle state from defaults
   declare -A toggled
   for c in "${_candidates[@]}"; do
     [[ "${_defaults[$c]:-}" == true ]] && toggled["$c"]=true
   done
 
-  while true; do
-    # Clear screen and render the list
-    echo ""
-    echo -e "${BOLD}Select repositories to include in local context:${RESET}"
-    if [[ ${#PREVIOUS_SELECTED[@]} -gt 0 ]]; then
-      echo -e "${DIM}(restored from previous run)${RESET}"
-    else
-      echo -e "${DIM}(mfd-* repos pre-selected)${RESET}"
-    fi
-    echo ""
+  local cursor=0
+  local num_items=${#_candidates[@]}
+  local rendered=false
 
-    local i=1
+  # Header + blank + items + blank + footer = total lines to redraw
+  # header: 2 lines, blank: 1, items: num_items, blank: 1, footer: 2
+  local total_lines=$((num_items + 6))
+
+  # Save terminal settings and switch to raw mode for single-keypress reading
+  local saved_stty
+  saved_stty=$(stty -g </dev/tty 2>/dev/null)
+
+  tui_cleanup() {
+    stty "$saved_stty" </dev/tty 2>/dev/null
+    tput cnorm 2>/dev/null  # restore cursor
+  }
+  trap tui_cleanup EXIT INT TERM
+
+  tput civis 2>/dev/null  # hide cursor
+
+  render() {
     local selected_count=0
     for c in "${_candidates[@]}"; do
-      local marker=" "
-      if [[ "${toggled[$c]:-}" == true ]]; then
-        marker="x"
-        selected_count=$((selected_count + 1))
+      [[ "${toggled[$c]:-}" == true ]] && selected_count=$((selected_count + 1))
+    done
+
+    # On re-render, move cursor up to overwrite previous output
+    if [[ "$rendered" == true ]]; then
+      printf '\033[%dA\r' "$total_lines"
+    fi
+
+    # Header (2 lines)
+    printf '\033[K\033[1m%s\033[0m\n' "Select repositories to include in local context:"
+    if [[ ${#PREVIOUS_SELECTED[@]} -gt 0 ]]; then
+      printf '\033[K\033[2m%s\033[0m\n' "(restored from previous run)"
+    else
+      printf '\033[K\033[2m%s\033[0m\n' "(mfd-* repos pre-selected)"
+    fi
+    printf '\033[K\n'
+
+    # List items
+    local i=0
+    for c in "${_candidates[@]}"; do
+      printf '\033[K'
+      local check=" "
+      [[ "${toggled[$c]:-}" == true ]] && check="x"
+      local desc="${DIR_DESCRIPTION[$c]:0:55}"
+
+      if [[ $i -eq $cursor ]]; then
+        # Highlighted row: reverse video
+        printf ' \033[7m [%s] %-35s %s \033[0m\n' "$check" "$c" "$desc"
+      else
+        printf '  [%s] %-35s \033[2m%s\033[0m\n' "$check" "$c" "$desc"
       fi
-      printf "  ${BOLD}%2d${RESET} [%s] %-35s ${DIM}%s${RESET}\n" \
-        "$i" "$marker" "$c" "${DIR_DESCRIPTION[$c]:0:60}"
       i=$((i + 1))
     done
 
-    echo ""
-    echo -e "  ${DIM}${selected_count} selected${RESET}"
-    echo ""
-    echo -e "  Type numbers to toggle (e.g. ${BOLD}3 7 12${RESET})"
-    echo -e "  ${BOLD}a${RESET}=select all  ${BOLD}n${RESET}=select none  ${BOLD}m${RESET}=mfd-* only  ${BOLD}Enter${RESET}=confirm"
-    echo -n "> "
+    # Footer
+    printf '\033[K\n'
+    printf '\033[K  \033[2m%d/%d selected\033[0m\n' "$selected_count" "$num_items"
+    printf '\033[K  \033[2m↑↓ navigate · Space toggle · a all · n none · m mfd-* · Enter confirm\033[0m\n'
 
-    local input
-    read -r input </dev/tty
+    rendered=true
+  }
 
-    # Enter with no input = confirm current selection
-    if [[ -z "$input" ]]; then
-      break
-    fi
+  render
 
-    case "$input" in
-      a)
-        for c in "${_candidates[@]}"; do toggled["$c"]=true; done
+  # Main input loop — read raw keypresses from /dev/tty
+  while true; do
+    local key
+    IFS= read -rsn1 key </dev/tty
+
+    case "$key" in
+      $'\x1b')  # Escape sequence (arrow keys send ESC [ A/B)
+        local seq
+        IFS= read -rsn2 -t 0.1 seq </dev/tty || true
+        case "$seq" in
+          '[A')  cursor=$(( (cursor - 1 + num_items) % num_items )) ;;  # Up
+          '[B')  cursor=$(( (cursor + 1) % num_items )) ;;              # Down
+        esac
         ;;
-      n)
-        toggled=()
+      ' ')  # Space — toggle highlighted item
+        local target="${_candidates[$cursor]}"
+        if [[ "${toggled[$target]:-}" == true ]]; then
+          unset "toggled[$target]"
+        else
+          toggled["$target"]=true
+        fi
         ;;
+      a)  for c in "${_candidates[@]}"; do toggled["$c"]=true; done ;;
+      n)  toggled=() ;;
       m)
         toggled=()
         for c in "${_candidates[@]}"; do
           [[ "$c" == mfd || "$c" == mfd-* ]] && toggled["$c"]=true
         done
         ;;
-      *)
-        # Toggle specified numbers
-        for num in $input; do
-          if [[ "$num" =~ ^[0-9]+$ ]] && (( num >= 1 && num <= ${#_candidates[@]} )); then
-            local target="${_candidates[$((num-1))]}"
-            if [[ "${toggled[$target]:-}" == true ]]; then
-              unset "toggled[$target]"
-            else
-              toggled["$target"]=true
-            fi
-          else
-            warn "Invalid number: $num (valid: 1-${#_candidates[@]})"
-          fi
-        done
+      '')  # Enter — confirm
+        break
         ;;
     esac
+
+    render
   done
+
+  # Restore terminal
+  tui_cleanup
+  trap - EXIT INT TERM
+  echo ""
 
   # Collect final selections
   for c in "${_candidates[@]}"; do
