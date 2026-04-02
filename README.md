@@ -2,11 +2,13 @@
 
 A meta-repository that provides a shared development environment for the Cloudbeds ecosystem. It doesn't contain application code directly — instead, it manages a dynamic set of child repositories and provides tooling, documentation, and AI-assisted workflows on top of them.
 
+Note: work in progress.
+
 ## How It Works
 
 The core of this repo is the **setup script**. You clone whichever Cloudbeds repositories you need into `repos/`, then run the setup script. It detects what you've pulled, cross-references with the Cloudbeds GitHub org, lets you choose which repos you actively work with, and generates all the configuration, Claude Code context, and skills for your specific selection.
 
-Different developers work on different parts of the ecosystem. A frontend developer might clone 5 `mfd-*` repos. A payments developer might clone `payment-sdk-workspaces` and `mfd-folio`. The setup script adapts to whatever you have — there is no fixed set of repos.
+Different developers work on different parts of the ecosystem. A frontend developer might clone 5 `mfd-*` repos. A payments developer might clone `payment-sdk-workspaces` and `mfd-folio`. The setup script adapts to whatever you have — there is no fixed set of repos. It also adapts to whatever combination you're currently working with - e.g. if you switch from payments to booking work, just change your selection and regenerate.
 
 ## Quick Start
 
@@ -75,7 +77,7 @@ cloudbeds/
 3. **Presents an interactive selection** — choose which of your cloned repos you actively work with
 4. **Generates `.claude/selected-repos.txt`** — your active repo list
 5. **Generates `.claude/local-repos.md`** — summary of what's available
-6. **Generates `.claude/repo-details.md`** — architecture, commands, and conventions for each selected repo (pulled from their CLAUDE.md, package.json, README)
+6. **Generates `.claude/repo-details.md`** — architecture, commands, and conventions for each selected repo (pulled from their CLAUDE.md, package.json, README, and a quick scan of the codebase)
 7. **Generates `/repo-expert-<name>` skills** — one Claude Code skill per selected repo, so you can invoke `/repo-expert-mfd-common` for repo-specific expertise
 
 Everything downstream (cb-git, skills, repo-details) reads from `selected-repos.txt`. Change your selection, re-run setup, and the entire workspace adapts.
