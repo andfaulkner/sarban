@@ -1,0 +1,334 @@
+#!/usr/bin/env bash
+#
+# cb-git — Multi-repo git utility for the Cloudbeds polyrepo
+#
+# Usage:
+#   cb-git status          Show git status across all selected repos
+#   cb-git branches        Show current branch in each repo
+#   cb-git changes         Show repos with uncommitted changes (compact)
+#   cb-git diff [repo]     Show diff for a specific repo (or all dirty repos)
+#   cb-git pull            Pull latest in all repos (current branch)
+#   cb-git checkout <br>   Checkout branch in all repos that have it
+#   cb-git log [repo]      Show recent commits in a repo (or all repos)
+#   cb-git pr [repo]       Show open PRs authored by you
+#   cb-git help            Show this help message
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSPACE="$(dirname "$SCRIPT_DIR")"
+REPOS_DIR="$WORKSPACE/repos"
+SELECTED_REPOS_FILE="$SCRIPT_DIR/selected-repos.txt"
+
+# ─── Colors ──────────────────────────────────────────────────────────────────
+RED='\033[0;31m'
+GREEN='\033[0;32m'
+YELLOW='\033[0;33m'
+BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
+DIM='\033[2m'
+RESET='\033[0m'
+
+# ─── Helpers ─────────────────────────────────────────────────────────────────
+
+get_selected_repos() {
+  if [[ ! -f "$SELECTED_REPOS_FILE" ]]; then
+    echo "Error: $SELECTED_REPOS_FILE not found. Run setup-local-context.sh first." >&2
+    exit 1
+  fi
+  grep -v '^[[:space:]]*$' "$SELECTED_REPOS_FILE"
+}
+
+repo_exists() {
+  [[ -d "$REPOS_DIR/$1/.git" ]] || [[ -f "$REPOS_DIR/$1/.git" ]]
+}
+
+run_in_repo() {
+  local repo="$1"
+  shift
+  git -C "$REPOS_DIR/$repo" "$@" 2>/dev/null
+}
+
+# Pad string to width
+pad() {
+  printf "%-${2}s" "$1"
+}
+
+# ─── Commands ────────────────────────────────────────────────────────────────
+
+cmd_status() {
+  local header_printed=false
+
+  # Meta-repo status first
+  local meta_status
+  meta_status=$(git -C "$WORKSPACE" status --porcelain 2>/dev/null | head -20)
+  if [[ -n "$meta_status" ]]; then
+    echo -e "${BOLD}${CYAN}cloudbeds (meta-repo)${RESET}"
+    echo "$meta_status" | while IFS= read -r line; do
+      local code="${line:0:2}"
+      local file="${line:3}"
+      case "$code" in
+        "M "*|" M") echo -e "  ${YELLOW}modified${RESET}  $file" ;;
+        "A "*) echo -e "  ${GREEN}added${RESET}     $file" ;;
+        "D "*|" D") echo -e "  ${RED}deleted${RESET}   $file" ;;
+        "??"*) echo -e "  ${DIM}untracked${RESET} $file" ;;
+        *) echo -e "  ${code} $file" ;;
+      esac
+    done
+    echo ""
+    header_printed=true
+  fi
+
+  # Child repos
+  local dirty_count=0
+  while IFS= read -r repo; do
+    repo_exists "$repo" || continue
+    local status
+    status=$(run_in_repo "$repo" status --porcelain | head -20)
+    [[ -z "$status" ]] && continue
+
+    dirty_count=$((dirty_count + 1))
+    local branch
+    branch=$(run_in_repo "$repo" branch --show-current)
+    echo -e "${BOLD}${CYAN}${repo}${RESET} ${DIM}(${branch})${RESET}"
+
+    echo "$status" | while IFS= read -r line; do
+      local code="${line:0:2}"
+      local file="${line:3}"
+      case "$code" in
+        "M "*|" M") echo -e "  ${YELLOW}modified${RESET}  $file" ;;
+        "A "*) echo -e "  ${GREEN}added${RESET}     $file" ;;
+        "D "*|" D") echo -e "  ${RED}deleted${RESET}   $file" ;;
+        "??"*) echo -e "  ${DIM}untracked${RESET} $file" ;;
+        *) echo -e "  ${code} $file" ;;
+      esac
+    done
+    echo ""
+  done < <(get_selected_repos)
+
+  if [[ "$dirty_count" -eq 0 ]] && [[ "$header_printed" == false ]]; then
+    echo -e "${GREEN}All repos clean.${RESET}"
+  elif [[ "$dirty_count" -gt 0 ]]; then
+    echo -e "${DIM}${dirty_count} repo(s) with changes${RESET}"
+  fi
+}
+
+cmd_branches() {
+  local max_name_len=0
+  local repos=()
+  while IFS= read -r repo; do
+    repo_exists "$repo" || continue
+    repos+=("$repo")
+    [[ ${#repo} -gt $max_name_len ]] && max_name_len=${#repo}
+  done < <(get_selected_repos)
+
+  for repo in "${repos[@]}"; do
+    local branch
+    branch=$(run_in_repo "$repo" branch --show-current)
+    local dirty=""
+    if [[ -n $(run_in_repo "$repo" status --porcelain | head -1) ]]; then
+      dirty=" ${YELLOW}*${RESET}"
+    fi
+
+    local color="$DIM"
+    if [[ "$branch" == "dev" ]]; then
+      color="$GREEN"
+    elif [[ "$branch" != "main" && "$branch" != "master" ]]; then
+      color="$BLUE"
+    fi
+
+    echo -e "  $(pad "$repo" $((max_name_len + 2)))${color}${branch}${RESET}${dirty}"
+  done
+}
+
+cmd_changes() {
+  local found=false
+
+  # Meta-repo
+  local meta_count
+  meta_count=$(git -C "$WORKSPACE" status --porcelain 2>/dev/null | wc -l | tr -d ' ')
+  if [[ "$meta_count" -gt 0 ]]; then
+    echo -e "  ${CYAN}cloudbeds${RESET} (meta-repo)  ${YELLOW}${meta_count} change(s)${RESET}"
+    found=true
+  fi
+
+  while IFS= read -r repo; do
+    repo_exists "$repo" || continue
+    local count
+    count=$(run_in_repo "$repo" status --porcelain | wc -l | tr -d ' ')
+    [[ "$count" -eq 0 ]] && continue
+    found=true
+
+    local branch
+    branch=$(run_in_repo "$repo" branch --show-current)
+    echo -e "  ${CYAN}${repo}${RESET} ${DIM}(${branch})${RESET}  ${YELLOW}${count} change(s)${RESET}"
+  done < <(get_selected_repos)
+
+  if [[ "$found" == false ]]; then
+    echo -e "  ${GREEN}All repos clean.${RESET}"
+  fi
+}
+
+cmd_diff() {
+  local target_repo="${1:-}"
+
+  if [[ -n "$target_repo" ]]; then
+    if repo_exists "$target_repo"; then
+      run_in_repo "$target_repo" diff
+    else
+      echo "Error: repo '$target_repo' not found in repos/" >&2
+      exit 1
+    fi
+    return
+  fi
+
+  # Show diff for all dirty repos
+  while IFS= read -r repo; do
+    repo_exists "$repo" || continue
+    local status
+    status=$(run_in_repo "$repo" status --porcelain | head -1)
+    [[ -z "$status" ]] && continue
+
+    echo -e "${BOLD}${CYAN}═══ ${repo} ═══${RESET}"
+    run_in_repo "$repo" diff
+    echo ""
+  done < <(get_selected_repos)
+}
+
+cmd_pull() {
+  while IFS= read -r repo; do
+    repo_exists "$repo" || continue
+    local branch
+    branch=$(run_in_repo "$repo" branch --show-current)
+    printf "  %-35s " "${repo} (${branch})"
+
+    local output
+    if output=$(run_in_repo "$repo" pull --ff-only 2>&1); then
+      if echo "$output" | grep -q "Already up to date"; then
+        echo -e "${DIM}up to date${RESET}"
+      else
+        echo -e "${GREEN}updated${RESET}"
+      fi
+    else
+      echo -e "${RED}failed${RESET}"
+      echo "$output" | head -3 | sed 's/^/    /'
+    fi
+  done < <(get_selected_repos)
+}
+
+cmd_checkout() {
+  local target_branch="${1:-}"
+  if [[ -z "$target_branch" ]]; then
+    echo "Usage: cb-git checkout <branch>" >&2
+    exit 1
+  fi
+
+  while IFS= read -r repo; do
+    repo_exists "$repo" || continue
+    printf "  %-35s " "$repo"
+
+    # Check if branch exists locally or remotely
+    if run_in_repo "$repo" rev-parse --verify "$target_branch" &>/dev/null || \
+       run_in_repo "$repo" rev-parse --verify "origin/$target_branch" &>/dev/null; then
+      if run_in_repo "$repo" checkout "$target_branch" &>/dev/null; then
+        echo -e "${GREEN}checked out${RESET}"
+      else
+        echo -e "${RED}failed (dirty working tree?)${RESET}"
+      fi
+    else
+      echo -e "${DIM}branch not found${RESET}"
+    fi
+  done < <(get_selected_repos)
+}
+
+cmd_log() {
+  local target_repo="${1:-}"
+  local count="${2:-5}"
+
+  if [[ -n "$target_repo" ]]; then
+    if repo_exists "$target_repo"; then
+      echo -e "${BOLD}${CYAN}${target_repo}${RESET}"
+      run_in_repo "$target_repo" log --oneline --decorate -"$count"
+    else
+      echo "Error: repo '$target_repo' not found in repos/" >&2
+      exit 1
+    fi
+    return
+  fi
+
+  # Show recent commits in all repos
+  while IFS= read -r repo; do
+    repo_exists "$repo" || continue
+    local branch
+    branch=$(run_in_repo "$repo" branch --show-current)
+    echo -e "${BOLD}${CYAN}${repo}${RESET} ${DIM}(${branch})${RESET}"
+    run_in_repo "$repo" log --oneline --decorate -"$count" | sed 's/^/  /'
+    echo ""
+  done < <(get_selected_repos)
+}
+
+cmd_pr() {
+  local target_repo="${1:-}"
+
+  if ! command -v gh &>/dev/null; then
+    echo "Error: gh CLI not installed" >&2
+    exit 1
+  fi
+
+  if [[ -n "$target_repo" ]]; then
+    if repo_exists "$target_repo"; then
+      echo -e "${BOLD}${CYAN}${target_repo}${RESET}"
+      (cd "$REPOS_DIR/$target_repo" && gh pr list --author @me 2>/dev/null) || echo "  (no PRs or not a GitHub repo)"
+    fi
+    return
+  fi
+
+  while IFS= read -r repo; do
+    repo_exists "$repo" || continue
+    local prs
+    prs=$(cd "$REPOS_DIR/$repo" && gh pr list --author @me --limit 5 2>/dev/null) || continue
+    [[ -z "$prs" ]] && continue
+    echo -e "${BOLD}${CYAN}${repo}${RESET}"
+    echo "$prs" | sed 's/^/  /'
+    echo ""
+  done < <(get_selected_repos)
+}
+
+cmd_help() {
+  echo -e "${BOLD}cb-git${RESET} — Multi-repo git utility for Cloudbeds"
+  echo ""
+  echo -e "  ${CYAN}status${RESET}            Show git status across all selected repos"
+  echo -e "  ${CYAN}branches${RESET}          Show current branch in each repo"
+  echo -e "  ${CYAN}changes${RESET}           Show repos with uncommitted changes (compact)"
+  echo -e "  ${CYAN}diff${RESET} [repo]       Show diff for a repo (or all dirty repos)"
+  echo -e "  ${CYAN}pull${RESET}              Pull latest in all repos (current branch)"
+  echo -e "  ${CYAN}checkout${RESET} <branch> Checkout branch in repos that have it"
+  echo -e "  ${CYAN}log${RESET} [repo] [n]    Show recent commits (default: 5)"
+  echo -e "  ${CYAN}pr${RESET} [repo]         Show your open PRs (requires gh CLI)"
+  echo -e "  ${CYAN}help${RESET}              Show this help message"
+  echo ""
+  echo -e "  ${DIM}Repos read from: .claude/selected-repos.txt${RESET}"
+}
+
+# ─── Main ────────────────────────────────────────────────────────────────────
+
+command="${1:-help}"
+shift || true
+
+case "$command" in
+  status)   cmd_status "$@" ;;
+  branches) cmd_branches "$@" ;;
+  changes)  cmd_changes "$@" ;;
+  diff)     cmd_diff "$@" ;;
+  pull)     cmd_pull "$@" ;;
+  checkout) cmd_checkout "$@" ;;
+  log)      cmd_log "$@" ;;
+  pr)       cmd_pr "$@" ;;
+  help|--help|-h) cmd_help ;;
+  *)
+    echo "Unknown command: $command" >&2
+    cmd_help >&2
+    exit 1
+    ;;
+esac
