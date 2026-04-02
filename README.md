@@ -33,13 +33,13 @@ cd cloudbeds
 
 **Start the Frontend:**
 ```bash
-cd mfd-docker-frontend
+cd repos/mfd-docker-frontend
 ./start.sh                    # Interactive menu to select which micro-frontends to run locally
 ```
 
 **Start the Backend:**
 ```bash
-cd mfd
+cd repos/mfd
 bin/mfd start                # Start all Docker containers
 ```
 
@@ -57,39 +57,41 @@ For more details, see [**CLAUDE.md**](./CLAUDE.md) or the individual repo guides
 
 ## Repository Structure
 
-### The 20 Core Repositories
+All child git repositories live under the **`repos/`** directory. Supporting documentation lives in **`docs/`**, while `scratch/` and `tmp/` remain at the top level.
+
+### The 20 Core Repositories (under `repos/`)
 
 #### Backend (PHP/Symfony)
-- **`mfd/`** — The PHP backend monolith: property management system, Kafka event-driven messaging, transitioning from CodeIgniter 3 to Symfony 5 with DDD patterns.
+- **`repos/mfd/`** — The PHP backend monolith: property management system, Kafka event-driven messaging, transitioning from CodeIgniter 3 to Symfony 5 with DDD patterns.
 
 #### Shared Infrastructure
-- **`mfd-common/`** — Central hub for shared React code: domain models, API client, React Query setup, routing, and reusable UI components.
-- **`mfd-common-libs/`** — Shared utility libraries: cookie management, drawer manager, monitoring, global event managers.
-- **`mfd-common-externals/`** — Vendor libraries and external dependencies for Module Federation.
-- **`mfd-common-permissions/`** — Feature flag configuration (LaunchDarkly) and user permission checks.
-- **`mfd-translations/`** — Internationalization (i18n) strings loaded at runtime.
+- **`repos/mfd-common/`** — Central hub for shared React code: domain models, API client, React Query setup, routing, and reusable UI components.
+- **`repos/mfd-common-libs/`** — Shared utility libraries: cookie management, drawer manager, monitoring, global event managers.
+- **`repos/mfd-common-externals/`** — Vendor libraries and external dependencies for Module Federation.
+- **`repos/mfd-common-permissions/`** — Feature flag configuration (LaunchDarkly) and user permission checks.
+- **`repos/mfd-translations/`** — Internationalization (i18n) strings loaded at runtime.
 
 #### Micro-Frontend Shell & Orchestration
-- **`mfd-root/`** — The shell host (Webpack) that composes all micro-frontends into a single application.
-- **`mfd-remotes/`** — Express.js manifest server that tells the shell where to find each micro-frontend bundle.
-- **`mfd-docker-frontend/`** — Docker and orchestration configuration for running the frontend ecosystem locally.
+- **`repos/mfd-root/`** — The shell host (Webpack) that composes all micro-frontends into a single application.
+- **`repos/mfd-remotes/`** — Express.js manifest server that tells the shell where to find each micro-frontend bundle.
+- **`repos/mfd-docker-frontend/`** — Docker and orchestration configuration for running the frontend ecosystem locally.
 
 #### Micro-Frontends (Feature-Based)
-- **`mfd-core/`** — Legacy Vue 2.6 monolith undergoing gradual migration to React. Includes most legacy routes and UI.
-- **`mfd-folio/`** — Folio (guest billing) drawers and pages.
-- **`mfd-heads-and-beds/`** — Reservation and guest management micro-frontend.
-- **`mfd-payments/`** — Payment portal and configuration.
-- **`mfd-modules/`** — Additional modules and modals (React).
+- **`repos/mfd-core/`** — Legacy Vue 2.6 monolith undergoing gradual migration to React. Includes most legacy routes and UI.
+- **`repos/mfd-folio/`** — Folio (guest billing) drawers and pages.
+- **`repos/mfd-heads-and-beds/`** — Reservation and guest management micro-frontend.
+- **`repos/mfd-payments/`** — Payment portal and configuration.
+- **`repos/mfd-modules/`** — Additional modules and modals (React).
 
 #### Design System & Components
-- **`mfd-nextgen-components/`** (published as **`@cloudbeds/ui-library`**) — Shared React component library built on Chakra UI with Nebula theme.
+- **`repos/mfd-nextgen-components/`** (published as **`@cloudbeds/ui-library`**) — Shared React component library built on Chakra UI with Nebula theme.
 
 #### Related Repositories
-- **`bookingengine-front/`** — External booking engine for hotel room reservations (React TypeScript).
-- **`gx-whistle-guest/`** — Next.js guest-facing application deployed on Vercel.
-- **`payment-sdk-workspaces/`** — Payment processing monorepo (payment orchestration SDK and plugins).
-- **`webpack-module-federation-types-plugin/`** — Webpack tooling for sharing types across Module Federation boundaries.
-- **`myfrontdesk-docker-local/`** — Local Docker Compose setup for MFD, CRM, BP, and RM services.
+- **`repos/bookingengine-front/`** — External booking engine for hotel room reservations (React TypeScript).
+- **`repos/gx-whistle-guest/`** — Next.js guest-facing application deployed on Vercel.
+- **`repos/payment-sdk-workspaces/`** — Payment processing monorepo (payment orchestration SDK and plugins).
+- **`repos/webpack-module-federation-types-plugin/`** — Webpack tooling for sharing types across Module Federation boundaries.
+- **`repos/myfrontdesk-docker-local/`** — Local Docker Compose setup for MFD, CRM, BP, and RM services.
 
 ### High-Level Architecture
 
@@ -206,7 +208,7 @@ const allEnabled = useFeatureFlag([
 ]);
 ```
 
-See `mfd/CLAUDE.md` for backend feature flag patterns (per-file `PropertyFeature`).
+See `repos/mfd/CLAUDE.md` for backend feature flag patterns (per-file `PropertyFeature`).
 
 ### Module Federation for Micro-Frontends
 
@@ -238,7 +240,7 @@ jest.mock('mfdCommon/Libs', () => ({
 ### Project Documentation
 
 - **[CLAUDE.md](./CLAUDE.md)** — Comprehensive guide to the ecosystem, architecture decisions, and cross-cutting concerns.
-- **Individual repo CLAUDE.md files** — Each `mfd-*` repository has its own detailed CLAUDE.md. Check `.claude/repo-details.md` for a summary of all repos.
+- **Individual repo CLAUDE.md files** — Each `repos/mfd-*` repository has its own detailed CLAUDE.md. Check `.claude/repo-details.md` for a summary of all repos.
 
 ### Setup & Configuration
 
@@ -249,8 +251,8 @@ jest.mock('mfdCommon/Libs', () => ({
 
 ### Investigation & Research
 
-- **`.cb-docs/investigations/`** — Past research, problem-solving docs, and architectural decisions.
-- **`.cb-docs/skills-to-install/`** — Custom Claude Code skills for common tasks.
+- **`docs/investigations/`** — Past research, problem-solving docs, and architectural decisions.
+- **`docs/skills-to-install/`** — Custom Claude Code skills for common tasks.
 
 ### CLI Skills
 
@@ -269,8 +271,8 @@ Use the `/` slash command to invoke skills for common tasks:
 ### Starting Your Day
 
 1. Ensure Docker is running and latest images are pulled
-2. Start the backend: `cd mfd && bin/mfd start`
-3. Start the frontend: `cd mfd-docker-frontend && ./start.sh`
+2. Start the backend: `cd repos/mfd && bin/mfd start`
+3. Start the frontend: `cd repos/mfd-docker-frontend && ./start.sh`
 4. Load the local frontend in browser (if needed): `document.cookie = 'front_url=https://mfd-root.cloudbeds-local.com/app.js'`
 5. Check `.claude/repo-details.md` to review recent changes in repos you work with
 
@@ -283,7 +285,7 @@ npm test -- src/MyFile.test.ts  # Single file
 npm run test:coverage:changes # Coverage for changes since dev branch
 ```
 
-**Backend (mfd/):**
+**Backend (repos/mfd/):**
 ```bash
 bin/mfd test path/to/TestFile.php
 bin/mfd test path/to/TestFile.php --filter testCase
@@ -312,7 +314,7 @@ git checkout -b feature/JIRA-123-description
 
 **Backend:**
 ```bash
-cd mfd
+cd repos/mfd
 bin/mfd logs              # All containers
 bin/mfd logs <container>  # Specific container (php, mysql, etc.)
 ```
@@ -346,7 +348,7 @@ bin/mfd logs <container>  # Specific container (php, mysql, etc.)
 
 **PHP (Backend):**
 - Follow PSR standards (enforced by phpcs)
-- Use DDD patterns in new code (see `mfd/CLAUDE.md`)
+- Use DDD patterns in new code (see `repos/mfd/CLAUDE.md`)
 - Prefer newer PHPUnit 11.x for new tests
 
 ### Build Tools by Repository
@@ -363,16 +365,16 @@ bin/mfd logs <container>  # Specific container (php, mysql, etc.)
 
 ### Learning Resources
 
-- **Vue → React Migration Guide** — See `mfd-core/.github/ai-rules-for-vue-to-react-conversion.md`
+- **Vue → React Migration Guide** — See `repos/mfd-core/.github/ai-rules-for-vue-to-react-conversion.md`
 - **Shared Dependencies** — React Query, Chakra UI, react-hook-form, date-fns, react-dnd, Zustand
-- **API Documentation** — Check `mfd-common/src/libs/api/` for client setup; `mfd/symfony-flex/` for backend endpoints
+- **API Documentation** — Check `repos/mfd-common/src/libs/api/` for client setup; `repos/mfd/symfony-flex/` for backend endpoints
 
 ---
 
 ## Need Help?
 
 1. **Check CLAUDE.md files** — Start with `./CLAUDE.md` or the repo-specific guides
-2. **Search `.cb-docs/investigations/`** — Past solutions and architectural decisions
+2. **Search `docs/investigations/`** — Past solutions and architectural decisions
 3. **Use `/repo-expert-<repo>`** — Get repo-specific expertise on any micro-frontend
 4. **Run `.claude/setup-local-context.sh`** — Ensure your workspace is configured correctly
 5. **Ask the team** — Slack channels and Jira are your best resources

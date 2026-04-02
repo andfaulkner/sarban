@@ -4,19 +4,21 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Repository Overview
 
-This directory contains the Cloudbeds MyFrontDesk (MFD) ecosystem — both the **PHP backend monolith** (`mfd/`) and the **React micro-frontend ecosystem** (`mfd-*` repositories). The micro-frontends use Webpack Module Federation to compose a single application, while the backend is a hybrid CodeIgniter/Symfony PHP application.
+This directory contains the Cloudbeds MyFrontDesk (MFD) ecosystem — both the **PHP backend monolith** and the **React micro-frontend ecosystem**. The micro-frontends use Webpack Module Federation to compose a single application, while the backend is a hybrid CodeIgniter/Symfony PHP application.
+
+All git repositories live under the **`repos/`** subdirectory (e.g., `repos/mfd/`, `repos/mfd-common/`, `repos/mfd-docker-frontend/`). Project-level documentation lives in `docs/`.
 
 Each sub-repository has its own CLAUDE.md with detailed, repo-specific guidance. This file covers the cross-cutting concerns and "big picture."
 
 ## Two Systems, One Product
 
-### MFD Backend (`mfd/`)
+### MFD Backend (`repos/mfd/`)
 A PHP 8.2+ property management system transitioning from CodeIgniter 3.x to Symfony 5.x with DDD patterns. Uses Kafka for event-driven messaging. All development commands go through the `bin/mfd` CLI wrapper — never run docker or composer directly.
 
-See `mfd/CLAUDE.md` for full backend documentation.
+See `repos/mfd/CLAUDE.md` for full backend documentation.
 
 ### MFD Frontend (micro-frontend ecosystem)
-A React 18 micro-frontend architecture using Module Federation, orchestrated by Docker containers via `mfd-docker-frontend/`. Each `mfd-*` repo is an independently deployable micro-frontend that shares code through `mfd-common`.
+A React 18 micro-frontend architecture using Module Federation, orchestrated by Docker containers via `repos/mfd-docker-frontend/`. Each `mfd-*` repo is an independently deployable micro-frontend that shares code through `mfd-common`.
 
 ## Development Environment
 
@@ -27,7 +29,7 @@ A React 18 micro-frontend architecture using Module Federation, orchestrated by 
 
 ### Starting the Frontend
 ```bash
-cd mfd-docker-frontend
+cd repos/mfd-docker-frontend
 ./start.sh                                    # Interactive menu to select apps
 ./start.sh mfd-root mfd-remotes mfd-common   # Start specific apps
 ./setup.sh                                    # Reconfigure which apps run locally
@@ -40,11 +42,11 @@ To load local frontend in browser:
 document.cookie = 'front_url=https://mfd-root.cloudbeds-local.com/app.js'
 ```
 
-Or set `FRONT_URL=https://mfd-root.cloudbeds-local.com/app.js` in `mfd/secrets/.env.local` for the backend to serve local frontend automatically.
+Or set `FRONT_URL=https://mfd-root.cloudbeds-local.com/app.js` in `repos/mfd/secrets/.env.local` for the backend to serve local frontend automatically.
 
 ### Starting the Backend
 ```bash
-cd mfd
+cd repos/mfd
 bin/mfd start    # Start all Docker containers
 bin/mfd stop     # Stop environment
 ```
@@ -82,7 +84,7 @@ bin/mfd stop     # Stop environment
 - `make help` — List all Makefile targets
 - `make upd app=heads-and-beds` — Start a single app
 
-## Backend Commands (mfd/)
+## Backend Commands (repos/mfd/)
 
 | Command | Description |
 |---------|-------------|
@@ -164,17 +166,17 @@ mfd-core is a hybrid Vue 2 / React 18 application:
 - React components are exposed via Module Federation for other micro-frontends
 - Routes listed as React are in `src/router/reactRoutes.ts` (`REACT_MICROAPP_ROUTE_PATHS`)
 - **Never use jQuery in new code**
-- See `mfd-core/.github/ai-rules-for-vue-to-react-conversion.md` for migration patterns
+- See `repos/mfd-core/.github/ai-rules-for-vue-to-react-conversion.md` for migration patterns
 
 ### MFD Backend Architecture
 
-The PHP backend (`mfd/`) is a hybrid:
+The PHP backend (`repos/mfd/`) is a hybrid:
 - **`/application/`** — Legacy CodeIgniter (controllers, models, migrations)
 - **`/classes/`** — Modern OOP code organized by domain
 - **`/symfony-flex/`** — Symfony 5.x API with DDD structure (`Domain/`, `Kafka/`)
 - **`/tests/`** — PHPUnit 9.x tests; **`/tests-phpunit11/`** — PHPUnit 11.x (preferred for new code)
 
-Key patterns: Repository pattern, service layer, Kafka event-driven messaging, LaunchDarkly feature flags. See `mfd/CLAUDE.md` for coding standards, migration rules, and detailed architecture.
+Key patterns: Repository pattern, service layer, Kafka event-driven messaging, LaunchDarkly feature flags. See `repos/mfd/CLAUDE.md` for coding standards, migration rules, and detailed architecture.
 
 ### Key Shared Dependencies (via mfd-common)
 - `@cloudbeds/ui-library` — Chakra UI component library with Nebula theme
@@ -236,7 +238,7 @@ const allEnabled = useFeatureFlag([
 ]);
 ```
 
-Backend feature flags: see `mfd/CLAUDE.md` for the per-file `PropertyFeature` pattern.
+Backend feature flags: see `repos/mfd/CLAUDE.md` for the per-file `PropertyFeature` pattern.
 
 ## Git Workflow
 
@@ -270,7 +272,7 @@ On first run, bundlers try to fetch types from remotes that may not be ready. Re
 
 ## Local Repository Context
 
-Different developers have different repos cloned locally. Run `.claude/setup-local-context.sh` to configure which repos you work with. This generates:
+All repositories are located under the `repos/` subdirectory. Different developers have different repos cloned locally. Run `.claude/setup-local-context.sh` to configure which repos you work with. This generates:
 
 - **`.claude/local-repos.md`** — Which repos are available in this workspace
 - **`.claude/repo-details.md`** — Architecture, commands, and conventions for each selected repo (read this for detailed per-repo reference)
@@ -284,4 +286,4 @@ Run `.claude/setup-mcp-config.sh` (also called by `setup-local-context.sh`) to c
 
 ### Repository-Specific CLAUDE.md Files
 
-Most sub-repositories have their own CLAUDE.md with detailed, repo-specific guidance. When working in a specific repo, read its CLAUDE.md first.
+Most sub-repositories under `repos/` have their own CLAUDE.md with detailed, repo-specific guidance. When working in a specific repo, read its CLAUDE.md first.
