@@ -47,7 +47,7 @@ set -e
 ${options?.setupScript ?? ''}
 
 # Run migration with --source and --yes flags (non-interactive)
-/home/testuser/projects/cloudbeds/.claude/migrate-repos.sh --source "${sourceInput}" --yes 2>&1 || true
+/home/testuser/projects/cloudbeds/scripts/migrate-repos.sh --source "${sourceInput}" --yes 2>&1 || true
 
 # Separator
 echo "===ASSERTIONS==="

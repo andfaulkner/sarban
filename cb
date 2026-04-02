@@ -1,0 +1,185 @@
+#!/usr/bin/env bash
+# =============================================================================
+# cb — Cloudbeds workspace CLI
+#
+# Single entry point for all workspace operations. Run without arguments
+# for an interactive command selector, or pass a subcommand directly.
+#
+# Usage:
+#   ./cb                  Interactive command selector
+#   ./cb <command>        Run a command directly
+#   ./cb help             Show available commands
+# =============================================================================
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SCRIPTS_DIR="$SCRIPT_DIR/scripts"
+CLAUDE_DIR="$SCRIPT_DIR/.claude"
+SELECTED_REPOS="$CLAUDE_DIR/selected-repos.txt"
+
+# ─── Colors ──────────────────────────────────────────────────────────────────
+
+if [[ -t 1 ]]; then
+  BOLD='\033[1m' DIM='\033[2m' GREEN='\033[32m' YELLOW='\033[33m'
+  CYAN='\033[36m' RED='\033[31m' RESET='\033[0m'
+else
+  BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' RESET=''
+fi
+
+# ─── Setup check ────────────────────────────────────────────────────────────
+
+check_setup() {
+  if [[ ! -f "$SELECTED_REPOS" ]]; then
+    echo ""
+    echo -e "${YELLOW}⚠  Workspace has not been set up yet.${RESET}"
+    echo ""
+    echo "  The setup script configures which repos you work with and generates"
+    echo "  Claude Code context, skills, and documentation for your selection."
+    echo ""
+    read -rp "$(echo -e "  Run setup now? ${DIM}[Y/n]${RESET} ")" yn
+    yn="${yn:-y}"
+    if [[ "$yn" =~ ^[Yy] ]]; then
+      exec "$SCRIPTS_DIR/setup.sh" "$@"
+    else
+      echo ""
+      echo -e "  Run ${CYAN}./cb setup${RESET} when you're ready."
+      echo ""
+      exit 0
+    fi
+  fi
+}
+
+# ─── Commands ────────────────────────────────────────────────────────────────
+
+COMMANDS=(
+  "setup:Configure workspace — select repos, generate context and skills:setup.sh"
+  "setup-mcp:Configure MCP servers from template:setup-mcp-config.sh"
+  "migrate:Migrate repos from another location into this workspace:migrate-repos.sh"
+  "git:Multi-repo git operations (status, branches, pull, etc.):cb-git"
+  "status:Git status across all selected repos:cb-git status"
+  "branches:Current branch in each selected repo:cb-git branches"
+  "changes:Compact view of repos with uncommitted changes:cb-git changes"
+  "pull:Pull latest in all selected repos:cb-git pull"
+  "help:Show this help message:"
+)
+
+run_command() {
+  local cmd="$1"
+  shift
+
+  case "$cmd" in
+    setup)
+      exec "$SCRIPTS_DIR/setup.sh" "$@"
+      ;;
+    setup-mcp)
+      exec "$SCRIPTS_DIR/setup-mcp-config.sh" "$@"
+      ;;
+    migrate)
+      exec "$SCRIPTS_DIR/migrate-repos.sh" "$@"
+      ;;
+    git)
+      exec "$SCRIPTS_DIR/cb-git" "$@"
+      ;;
+    status|branches|changes|pull|diff|checkout|log|pr)
+      exec "$SCRIPTS_DIR/cb-git" "$cmd" "$@"
+      ;;
+    help|--help|-h)
+      show_help
+      ;;
+    *)
+      echo -e "${RED}Unknown command: $cmd${RESET}" >&2
+      echo ""
+      show_help >&2
+      exit 1
+      ;;
+  esac
+}
+
+# ─── Help ────────────────────────────────────────────────────────────────────
+
+show_help() {
+  echo ""
+  echo -e "${BOLD}cb${RESET} — Cloudbeds workspace CLI"
+  echo ""
+  echo -e "  ${BOLD}Usage:${RESET} ./cb [command] [args...]"
+  echo ""
+  echo -e "  ${BOLD}Workspace${RESET}"
+  echo -e "    ${CYAN}setup${RESET}         Configure workspace — select repos, generate context and skills"
+  echo -e "    ${CYAN}setup-mcp${RESET}     Configure MCP servers from template"
+  echo -e "    ${CYAN}migrate${RESET}       Migrate repos from another location into this workspace"
+  echo ""
+  echo -e "  ${BOLD}Git (multi-repo)${RESET}"
+  echo -e "    ${CYAN}git${RESET} <cmd>     Run any cb-git subcommand (status, branches, diff, etc.)"
+  echo -e "    ${CYAN}status${RESET}        Git status across all selected repos"
+  echo -e "    ${CYAN}branches${RESET}      Current branch in each selected repo"
+  echo -e "    ${CYAN}changes${RESET}       Compact view of repos with uncommitted changes"
+  echo -e "    ${CYAN}pull${RESET}          Pull latest in all selected repos"
+  echo ""
+  echo -e "  ${BOLD}Other${RESET}"
+  echo -e "    ${CYAN}help${RESET}          Show this help message"
+  echo ""
+  echo -e "  ${DIM}Run './cb' with no arguments for an interactive selector.${RESET}"
+  echo ""
+}
+
+# ─── Interactive selector ────────────────────────────────────────────────────
+
+interactive_select() {
+  echo ""
+  echo -e "${BOLD}cb${RESET} — Cloudbeds workspace CLI"
+  echo ""
+
+  # Build menu items (exclude help and shortcut aliases)
+  local -a menu_names=()
+  local -a menu_descs=()
+  local -a menu_cmds=()
+
+  menu_names+=("setup")       ; menu_descs+=("Configure workspace — select repos, generate context and skills") ; menu_cmds+=("setup")
+  menu_names+=("setup-mcp")   ; menu_descs+=("Configure MCP servers from template")                            ; menu_cmds+=("setup-mcp")
+  menu_names+=("migrate")     ; menu_descs+=("Migrate repos from another location into this workspace")         ; menu_cmds+=("migrate")
+  menu_names+=("git status")  ; menu_descs+=("Git status across all selected repos")                            ; menu_cmds+=("status")
+  menu_names+=("git branches"); menu_descs+=("Current branch in each selected repo")                            ; menu_cmds+=("branches")
+  menu_names+=("git changes") ; menu_descs+=("Compact view of repos with uncommitted changes")                  ; menu_cmds+=("changes")
+  menu_names+=("git pull")    ; menu_descs+=("Pull latest in all selected repos")                               ; menu_cmds+=("pull")
+
+  local count=${#menu_names[@]}
+
+  for i in $(seq 0 $((count - 1))); do
+    local num=$((i + 1))
+    printf "  ${CYAN}%d)${RESET} %-18s %s\n" "$num" "${menu_names[$i]}" "${DIM}${menu_descs[$i]}${RESET}"
+  done
+
+  echo ""
+  read -rp "$(echo -e "  Select a command ${DIM}[1-${count}]${RESET}: ")" choice
+
+  if [[ -z "$choice" ]]; then
+    exit 0
+  fi
+
+  if [[ "$choice" =~ ^[0-9]+$ ]] && [[ "$choice" -ge 1 ]] && [[ "$choice" -le "$count" ]]; then
+    local idx=$((choice - 1))
+    echo ""
+    run_command "${menu_cmds[$idx]}"
+  else
+    echo -e "${RED}Invalid selection.${RESET}" >&2
+    exit 1
+  fi
+}
+
+# ─── Main ────────────────────────────────────────────────────────────────────
+
+main() {
+  if [[ $# -eq 0 ]]; then
+    check_setup
+    interactive_select
+  else
+    # setup and migrate don't require prior setup
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+      check_setup
+    fi
+    run_command "$@"
+  fi
+}
+
+main "$@"
