@@ -105,8 +105,30 @@ Before using agent teams for Phase 3, run a small contained test:
 
 ---
 
+## Smoke Test Results
+
+**TeamCreate works** — team and task list were created successfully. However, **spawning teammates with `team_name` fails** due to an iTerm2 CLI compatibility issue (`iTerm2 detected but it2 CLI not installed`). This blocks the full agent team workflow.
+
+**Fallback: Parallel Subagents** — The `Agent` tool without `team_name` works perfectly (used throughout this session for exploration and migration work). Parallel subagent calls achieve the same practical result:
+- Multiple agents run simultaneously
+- Each has its own context window (independent perspectives)
+- Results flow back to the orchestrator for synthesis
+- No shared task list, but the orchestrator manages coordination
+
+The main difference: no formal task tracking between teammates, and no direct teammate-to-teammate messaging. For investigation tasks (where agents produce independent outputs), this doesn't matter.
+
+---
+
 ## Decision
 
-**PROCEED WITH AGENT TEAM APPROACH FOR PHASE 3.**
+**USE PARALLEL SUBAGENTS (not formal agent teams) FOR PHASE 3.**
 
-Run a quick smoke test first to verify the mechanics work, then spin up the full 3-architect team for the folder structure investigation.
+The parallel subagent approach provides the same benefits (independent perspectives, parallel execution) without the iTerm2 compatibility blocker. The orchestrator (this session) manages coordination, synthesis, and commits.
+
+**Approach for Phase 3 (folder structure investigation):**
+1. Launch 3 parallel Agent calls, each with a different perspective/focus
+2. Each agent writes its proposal to a separate file in `.cb-docs/investigations/repo-bootstrap/`
+3. Orchestrator reads all 3, synthesizes into a final recommendation
+4. Commit the result
+
+This is functionally identical to the agent team approach for investigation tasks.
