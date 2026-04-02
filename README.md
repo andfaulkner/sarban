@@ -4,9 +4,9 @@ A meta-repository that provides a shared development environment for the Cloudbe
 
 ## How It Works
 
-The core of this repo is the **setup script**. It scans the Cloudbeds GitHub org, lets you choose which repositories you need, and generates all the configuration, Claude Code context, and skills for your specific selection.
+The core of this repo is the **setup script**. You clone whichever Cloudbeds repositories you need into `repos/`, then run the setup script. It detects what you've pulled, cross-references with the Cloudbeds GitHub org, lets you choose which repos you actively work with, and generates all the configuration, Claude Code context, and skills for your specific selection.
 
-Different developers work on different parts of the ecosystem. A frontend developer might select 5 `mfd-*` repos. A payments developer might select `payment-sdk-workspaces` and `mfd-folio`. The setup script handles all of this — there is no fixed set of repos.
+Different developers work on different parts of the ecosystem. A frontend developer might clone 5 `mfd-*` repos. A payments developer might clone `payment-sdk-workspaces` and `mfd-folio`. The setup script adapts to whatever you have — there is no fixed set of repos.
 
 ## Quick Start
 
@@ -16,7 +16,14 @@ Different developers work on different parts of the ecosystem. A frontend develo
 git clone git@github.com:cloudbeds/cb-project-folder-ai.git cloudbeds
 cd cloudbeds
 
-# THE MAIN EVENT — select your repos, generate context, configure everything
+# Clone the repos you work with into repos/
+cd repos
+git clone git@github.com:cloudbeds/mfd.git
+git clone git@github.com:cloudbeds/mfd-common.git
+# ... whatever repos you need
+cd ..
+
+# Run setup — detects your repos, lets you select, generates everything
 .claude/setup-local-context.sh
 
 # Set up MCP server configuration
@@ -26,7 +33,7 @@ cd cloudbeds
 cp .env.example .env   # then edit with your name, email, GitHub username
 ```
 
-Re-run `setup-local-context.sh` at any time to change your repo selection, add new repos, or regenerate context after upstream changes.
+Re-run `setup-local-context.sh` any time you clone new repos, want to change your selection, or need to regenerate context.
 
 ## Directory Layout
 
@@ -63,9 +70,9 @@ cloudbeds/
 
 `setup-local-context.sh` is the single entry point for configuring your workspace. It:
 
-1. **Scans `repos/`** for all cloned git repositories
-2. **Cross-references with GitHub** to identify Cloudbeds org repos
-3. **Presents an interactive selection** — choose which repos you actively work with
+1. **Scans `repos/`** for whatever git repositories you've cloned there
+2. **Cross-references with GitHub** to identify which are Cloudbeds org repos
+3. **Presents an interactive selection** — choose which of your cloned repos you actively work with
 4. **Generates `.claude/selected-repos.txt`** — your active repo list
 5. **Generates `.claude/local-repos.md`** — summary of what's available
 6. **Generates `.claude/repo-details.md`** — architecture, commands, and conventions for each selected repo (pulled from their CLAUDE.md, package.json, README)
