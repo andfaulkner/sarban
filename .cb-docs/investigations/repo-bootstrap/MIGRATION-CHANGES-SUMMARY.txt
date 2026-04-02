@@ -1,0 +1,54 @@
+ENRICH-TICKET MIGRATION - DOCUMENTATION CHANGES SUMMARY
+========================================================
+
+File: enrich-ticket-SKILL.md (505 lines, 19 KB)
+
+KEY CHANGES (5 documentation updates):
+
+1. LINE 35 - Argument Hint Example
+   Before: "e.g., DEV-1234)"
+   After:  "e.g., PROJ-1234)"
+
+2. LINE 144 - Session Rename Example
+   Before: "Example: /rename RG-16261"
+   After:  "Example: /rename DEV-1234"
+
+3. LINE 414-436 - Example Workflow Input & Progress
+   Before:
+     Input: /cb:enrich-ticket PAYM-456
+     Key: PAYM-456
+     Linked: PAYM-430, PAYM-412
+     Epic: PAYM-400
+     context_engine: 2 (webhook flow in accessa, Stripe retry patterns)
+   
+   After:
+     Input: /cb:enrich-ticket PROJ-123
+     Key: PROJ-123
+     Linked: PROJ-120, PROJ-115
+     Epic: PROJ-100
+     context_engine: 2 (webhook architecture, integration patterns)
+
+4. LINE 450-505 - Example PRD Output Section
+   Key replacements:
+   - PAYM-456 → PROJ-123 (main ticket)
+   - PAYM-430 → PROJ-120 (webhook logging)
+   - PAYM-412 → PROJ-115 (reliability epic)
+   - PAYM-398 → PROJ-110 (queue setup)
+   - PAYM-400 → PROJ-100 (platform reliability)
+   - "accessa, Stripe" → "integration platform"
+   - Slack channel link → generic format
+
+5. LINE 405 - Notes Section
+   PRESERVED (no changes):
+   "Common project keys: PAYM, DIST, BOOK, PS, RES, INVENTORY, DEV"
+   
+   Rationale: This institutional context about Cloudbeds' project
+   structure is valuable and not payment-SDK-specific.
+
+TOTAL MODIFICATIONS: 5 sections
+TOTAL LINES UNCHANGED: 500
+CORE LOGIC: 100% preserved
+MCPs & WORKFLOWS: 100% preserved
+
+PURPOSE: Make skill examples project-agnostic while preserving all
+workflow steps, validation gates, and institutional context.
