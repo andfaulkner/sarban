@@ -7,10 +7,15 @@
 !.gitignore
 !.env.example
 !.mcp.json.example
+!cb
 !package.json
 !package-lock.json
 !tsconfig.json
 !vitest.config.ts
+
+# ─── Scripts (committed) ───────────────────────
+!scripts/
+!scripts/**
 
 # ─── Tests (committed) ─────────────────────────
 !tests/

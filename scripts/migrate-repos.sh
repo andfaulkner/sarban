@@ -641,7 +641,7 @@ main() {
   fi
 
   echo ""
-  echo -e "Next step: run ${CYAN}.claude/setup-local-context.sh${RESET} to configure your workspace."
+  echo -e "Next step: run ${CYAN}./cb setup${RESET} to configure your workspace."
   echo ""
 }
 

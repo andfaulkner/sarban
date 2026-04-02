@@ -26,16 +26,16 @@ git clone git@github.com:cloudbeds/mfd-common.git
 cd ..
 
 # Run setup — detects your repos, lets you select, generates everything
-.claude/setup-local-context.sh
+./cb setup
 
 # Set up MCP server configuration
-.claude/setup-mcp-config.sh
+./cb setup-mcp
 
 # Fill in your environment config
 cp .env.example .env   # then edit with your name, email, GitHub username
 ```
 
-Re-run `setup-local-context.sh` any time you clone new repos, want to change your selection, or need to regenerate context.
+Re-run `./cb setup` any time you clone new repos, want to change your selection, or need to regenerate context.
 
 ## Directory Layout
 
@@ -55,22 +55,20 @@ cloudbeds/
   scratch/               Developer workspace for experiments (direct use)
   tmp/                   Programmatic temp files (automated use)
 
-  .claude/               Claude Code configuration and tooling
-    setup-local-context.sh   THE setup script — configures everything
-    setup-mcp-config.sh      MCP server configuration
-    statusline.sh            Terminal status display
-    cb-git                   Multi-repo git utility
-    selected-repos.txt       Generated: your current repo selection
-    local-repos.md           Generated: repo availability summary
-    repo-details.md          Generated: per-repo architecture reference
-    skills/                  Claude Code skills (generated repo-experts + shared)
+  cb                     CLI entry point — run ./cb for interactive menu
+  scripts/               Workspace scripts (setup, migrate, git, statusline)
+  .claude/               Claude Code configuration (settings, skills, generated context)
+    selected-repos.txt     Generated: your current repo selection
+    local-repos.md         Generated: repo availability summary
+    repo-details.md        Generated: per-repo architecture reference
+    skills/                Claude Code skills (generated repo-experts + shared)
 ```
 
 **Key distinction:** `repos/`, `scratch/`, `tmp/`, `.env`, `.mcp.json` are all gitignored and developer-specific. Everything in `docs/`, `.claude/`, and the root config files is committed and shared.
 
 ## What the Setup Script Does
 
-`setup-local-context.sh` is the single entry point for configuring your workspace. It:
+`./cb setup` (or `scripts/setup.sh`) is the single entry point for configuring your workspace. It:
 
 1. **Scans `repos/`** for whatever git repositories you've cloned there
 2. **Cross-references with GitHub** to identify which are Cloudbeds org repos
@@ -87,14 +85,14 @@ Everything downstream (cb-git, skills, repo-details) reads from `selected-repos.
 Operates across all your selected repos:
 
 ```bash
-.claude/cb-git status          # Git status across all selected repos
-.claude/cb-git branches        # Current branch in each repo
-.claude/cb-git changes         # Compact view — which repos have uncommitted changes
-.claude/cb-git diff [repo]     # Diff for one repo or all dirty repos
-.claude/cb-git pull            # Pull latest in all repos (ff-only)
-.claude/cb-git checkout <br>   # Checkout a branch in all repos that have it
-.claude/cb-git log [repo]      # Recent commits
-.claude/cb-git pr [repo]       # Your open PRs (requires gh CLI)
+./cb status          # Git status across all selected repos
+./cb branches        # Current branch in each repo
+./cb changes         # Compact view — which repos have uncommitted changes
+./cb diff [repo]     # Diff for one repo or all dirty repos
+./cb pull            # Pull latest in all repos (ff-only)
+./cb checkout <br>   # Checkout a branch in all repos that have it
+./cb log [repo]      # Recent commits
+./cb pr [repo]       # Your open PRs (requires gh CLI)
 ```
 
 ## Claude Code Skills
@@ -157,4 +155,4 @@ You don't need all of these. Select only what you work with — the setup script
 - **Type errors after branch switch** — `npm run download-types` in the affected project
 - **Module Federation mismatches** — Ensure remotes are running, then `npm run download-types`
 - **Container startup failures** — Bundlers fetch types before remotes are ready; restart once all services are up
-- **Wrong repos or stale context** — Re-run `.claude/setup-local-context.sh`
+- **Wrong repos or stale context** — Re-run `./cb setup`

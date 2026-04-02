@@ -15,7 +15,8 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE="$(dirname "$SCRIPT_DIR")"
-OUTPUT_FILE="$SCRIPT_DIR/local-repos.md"
+CLAUDE_DIR="$WORKSPACE/.claude"
+OUTPUT_FILE="$CLAUDE_DIR/local-repos.md"
 ORG_NAME="cloudbeds"
 GITHUB_HOST="github.com"
 
@@ -591,7 +592,7 @@ EOF
 # ─── Phase 8: Generate plain repo list ────────────────────────────────────────
 
 generate_repo_list() {
-  local list_file="$SCRIPT_DIR/selected-repos.txt"
+  local list_file="$CLAUDE_DIR/selected-repos.txt"
   printf '%s\n' "${SELECTED_REPOS[@]}" | sort > "$list_file"
   ok "Generated repo list: selected-repos.txt"
 }
@@ -599,7 +600,7 @@ generate_repo_list() {
 # ─── Phase 9: Generate expert skills ─────────────────────────────────────────
 
 generate_skills() {
-  local skills_dir="$SCRIPT_DIR/skills"
+  local skills_dir="$CLAUDE_DIR/skills"
   local generated=0 removed=0
 
   # Clean up skills for repos no longer selected
@@ -746,7 +747,7 @@ PROMPT_EOF
 
   if claude -p "$prompt" --model sonnet --dangerously-skip-permissions 2>/dev/null; then
     if [[ -f "$tmp_out" ]]; then
-      mv "$tmp_out" "$SCRIPT_DIR/repo-details.md"
+      mv "$tmp_out" "$CLAUDE_DIR/repo-details.md"
       ok "Generated repo-details.md"
     else
       warn "Claude ran but output file was not created — you can re-run the script"

@@ -93,16 +93,17 @@ cat > "$WORKSPACE_DIR/.claude/settings.local.json" <<EOF
 }
 EOF
 
-# Stub setup-local-context.sh (referenced by migrate script output)
-cat > "$WORKSPACE_DIR/.claude/setup-local-context.sh" <<'EOF'
+# Create scripts directory and install migrate-repos.sh
+mkdir -p "$WORKSPACE_DIR/scripts"
+cp "$HOME_DIR/_migrate-repos.sh" "$WORKSPACE_DIR/scripts/migrate-repos.sh"
+chmod +x "$WORKSPACE_DIR/scripts/migrate-repos.sh"
+
+# Stub setup.sh (referenced by migrate script output)
+cat > "$WORKSPACE_DIR/scripts/setup.sh" <<'EOF'
 #!/bin/bash
 echo "setup stub"
 EOF
-chmod +x "$WORKSPACE_DIR/.claude/setup-local-context.sh"
-
-# Install the actual migrate-repos.sh
-cp "$HOME_DIR/_migrate-repos.sh" "$WORKSPACE_DIR/.claude/migrate-repos.sh"
-chmod +x "$WORKSPACE_DIR/.claude/migrate-repos.sh"
+chmod +x "$WORKSPACE_DIR/scripts/setup.sh"
 
 # ─── Create mock ~/.claude/ with session history ─────────────────────────────
 
