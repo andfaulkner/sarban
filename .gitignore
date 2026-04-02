@@ -4,6 +4,11 @@
 # Claude baseline code
 !CLAUDE.md
 
+# Documentation and investigations
+!.cb-docs/
+!.cb-docs/*
+!.cb-docs/**/*
+
 # All are required for the .claude directory to work here
 !.claude/
 !.claude/*
