@@ -246,8 +246,6 @@
     ],
     "deny": [],
     "ask": [
-      "Bash(git add)",
-      "Bash(git add:*)",
       "Bash(git cherry-pick:*)",
       "Bash(git stash:*)"
     ]
