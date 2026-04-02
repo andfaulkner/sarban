@@ -58,7 +58,7 @@ Both placements work. Default to `.worktrees/` (already gitignored) unless the u
 
 ```bash
 # From the main worktree root
-cd /Users/andrew.faulkner/projects/cloudbeds/payment-sdk-workspaces
+cd /Users/andrew.faulkner/projects/cloudbeds/repos/payment-sdk-workspaces
 
 # Worktree for an existing remote branch
 git worktree add .worktrees/<name> <branch>
@@ -148,7 +148,7 @@ git worktree list
 git worktree list --porcelain
 
 # Remove a worktree (run from OUTSIDE the worktree being removed)
-cd /Users/andrew.faulkner/projects/cloudbeds/payment-sdk-workspaces
+cd /Users/andrew.faulkner/projects/cloudbeds/repos/payment-sdk-workspaces
 git worktree remove .worktrees/<name>
 
 # Force remove if dirty
