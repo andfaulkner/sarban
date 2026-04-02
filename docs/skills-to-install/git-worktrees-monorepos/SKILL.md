@@ -146,19 +146,19 @@ git worktree add ../{REPO_NAME}-<suffix> <branch>
 
 **payment-sdk-workspaces:**
 ```bash
-cd /Users/andrew.faulkner/projects/cloudbeds/payment-sdk-workspaces
+cd /Users/andrew.faulkner/projects/cloudbeds/repos/payment-sdk-workspaces
 git worktree add .worktrees/feature-name main
 ```
 
 **mfd:**
 ```bash
-cd /Users/andrew.faulkner/projects/cloudbeds/mfd
+cd /Users/andrew.faulkner/projects/cloudbeds/repos/mfd
 git worktree add .worktrees/feature-name main
 ```
 
 **gx-whistle-guest:**
 ```bash
-cd /Users/andrew.faulkner/projects/cloudbeds/gx-whistle-guest
+cd /Users/andrew.faulkner/projects/cloudbeds/repos/gx-whistle-guest
 git worktree add .worktrees/feature-name main
 ```
 
