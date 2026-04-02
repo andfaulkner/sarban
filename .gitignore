@@ -1,28 +1,33 @@
-# Ignore files and directories by default unless otherwise specified
+# Deny everything by default
 *
 
-# Claude baseline code
+# ─── Committed root files ────────────────────────
 !CLAUDE.md
 !README.md
-
-# Documentation and investigations
-!.cb-docs/
-!.cb-docs/*
-!.cb-docs/**/*
-
-# All are required for the .claude directory to work here
-!.claude/
-!.claude/*
-!.claude/**/*
-
-# mcp server (template only — .mcp.json is developer-specific)
+!.gitignore
+!.env.example
 !.mcp.json.example
 
-# Environment config template
-!.env.example
+# ─── Documentation (committed) ──────────────────
+!docs/
+!docs/**
 
-# Ignore local settings
+# ─── Claude Code configuration (committed) ──────
+!.claude/
+!.claude/**
+
+# ─── Gitignored within .claude/ ─────────────────
 .claude/settings.local.json
+.claude/local-repos.md
+.claude/selected-repos.txt
+.claude/repo-details.md
+.claude/skills/repo-expert-*/
+.claude/auto-memory/
+.claude/todos/
 
-# User-specific environment config (use .env.example as template)
-.env
+# ─── Everything else caught by deny-all ──────────
+# repos/       — child git repositories (cloned per developer)
+# scratch/     — developer workspace (direct use)
+# tmp/         — programmatic temp files
+# .env         — developer environment variables
+# .mcp.json    — developer MCP config
