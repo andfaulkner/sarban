@@ -278,6 +278,10 @@ Different developers have different repos cloned locally. Run `.claude/setup-loc
 
 If `.claude/repo-details.md` exists, read it when you need details about a specific repository's architecture, commands, or conventions.
 
+### MCP Server Configuration
+
+Run `.claude/setup-mcp-config.sh` (also called by `setup-local-context.sh`) to create `.mcp.json` from the `.mcp.json.example` template. If `.mcp.json` already exists, the script prompts before overwriting and backs up the existing file to `tmp/mcp/settings/`. The template includes example configs for puppeteer (stdio) and Slack (HTTP/OAuth) MCP servers.
+
 ### Repository-Specific CLAUDE.md Files
 
 Most sub-repositories have their own CLAUDE.md with detailed, repo-specific guidance. When working in a specific repo, read its CLAUDE.md first.
