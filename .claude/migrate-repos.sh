@@ -22,13 +22,27 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORKSPACE="$(dirname "$SCRIPT_DIR")"
+WORKSPACE="${MIGRATE_WORKSPACE:-$(dirname "$SCRIPT_DIR")}"
 REPOS_DIR="$WORKSPACE/repos"
-HOME_DIR="$HOME"
-CLAUDE_DIR="$HOME_DIR/.claude"
+HOME_DIR="${MIGRATE_HOME:-$HOME}"
+CLAUDE_DIR="${MIGRATE_CLAUDE_DIR:-$HOME_DIR/.claude}"
 DATE_STAMP=$(date +%Y-%m-%d)
-BACKUP_DIR="$HOME_DIR/backups/$DATE_STAMP"
+BACKUP_DIR="${MIGRATE_BACKUP_DIR:-$HOME_DIR/backups/$DATE_STAMP}"
 DRY_RUN=false
+AUTO_YES=false
+SOURCE_ARG=""
+LAST_REPLACE_MATCHED=false
+
+# Parse flags
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --source) SOURCE_ARG="$2"; shift 2 ;;
+    --yes|-y) AUTO_YES=true; shift ;;
+    --dry-run) DRY_RUN=true; shift ;;
+    --help|-h) echo "Usage: migrate-repos.sh [--source <paths>] [--yes] [--dry-run]"; exit 0 ;;
+    *) echo "Unknown option: $1" >&2; exit 1 ;;
+  esac
+done
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
 
@@ -49,6 +63,9 @@ err()   { echo -e "${RED}✗${RESET} $*" >&2; }
 confirm() {
   local prompt="$1"
   local default="${2:-n}"
+  if [[ "$AUTO_YES" == true ]]; then
+    return 0
+  fi
   local yn
   if [[ "$default" == "y" ]]; then
     read -rp "$(echo -e "$prompt ${DIM}[Y/n]${RESET} ")" yn
@@ -179,22 +196,24 @@ replace_in_file() {
   local old="$2"
   local new="$3"
 
-  # Skip binary files
-  if file "$file" | grep -qE "binary|executable|image|data" 2>/dev/null; then
+  # Skip actual binary files (not text classified as "data" or "executable")
+  local file_type
+  file_type=$(file "$file" 2>/dev/null) || true
+  if echo "$file_type" | grep -qiE "binary|ELF|Mach-O|image|SQLite|gzip|tar|zip" 2>/dev/null; then
     return 0
   fi
 
   # Check if file contains the old path
+  LAST_REPLACE_MATCHED=false
   if grep -qF "$old" "$file" 2>/dev/null; then
+    LAST_REPLACE_MATCHED=true
     if [[ "$DRY_RUN" == true ]]; then
       echo "  [dry-run] would update: $file"
     else
-      # Use perl for reliable in-place replacement (handles special chars better than sed)
       perl -pi -e "s|\Q$old\E|$new|g" "$file"
     fi
-    return 0
   fi
-  return 1
+  return 0
 }
 
 # Replace paths across all files in a directory (recursive)
@@ -272,22 +291,18 @@ update_paths_for_mapping() {
   if [[ -d "$CLAUDE_DIR/projects" ]]; then
     local proj_updated=0
     while IFS= read -r -d '' file; do
-      if replace_in_file "$file" "$old_path" "$new_path"; then
-        proj_updated=$((proj_updated + 1))
-      fi
+      replace_in_file "$file" "$old_path" "$new_path"
+      [[ "$LAST_REPLACE_MATCHED" == true ]] && proj_updated=$((proj_updated + 1))
     done < <(find "$CLAUDE_DIR/projects" -type f \( -name "*.jsonl" -o -name "*.json" \) -print0 2>/dev/null)
     [[ $proj_updated -gt 0 ]] && ok "  Updated $proj_updated file(s) in ~/.claude/projects/"
   fi
 
   # 3. ~/.claude/history.jsonl
   if [[ -f "$CLAUDE_DIR/history.jsonl" ]]; then
-    if replace_in_file "$CLAUDE_DIR/history.jsonl" "$old_path" "$new_path"; then
-      ok "  Updated ~/.claude/history.jsonl (absolute)"
-    fi
-    # Also replace tilde form if present
-    if replace_in_file "$CLAUDE_DIR/history.jsonl" "$old_tilde" "$new_tilde"; then
-      ok "  Updated ~/.claude/history.jsonl (tilde)"
-    fi
+    replace_in_file "$CLAUDE_DIR/history.jsonl" "$old_path" "$new_path"
+    [[ "$LAST_REPLACE_MATCHED" == true ]] && ok "  Updated ~/.claude/history.jsonl (absolute)"
+    replace_in_file "$CLAUDE_DIR/history.jsonl" "$old_tilde" "$new_tilde"
+    [[ "$LAST_REPLACE_MATCHED" == true ]] && ok "  Updated ~/.claude/history.jsonl (tilde)"
   fi
 
   # 4. Shell configs
@@ -295,18 +310,20 @@ update_paths_for_mapping() {
     local filepath="$HOME_DIR/$f"
     [[ ! -f "$filepath" ]] && continue
     local did_update=false
-    replace_in_file "$filepath" "$old_path" "$new_path" && did_update=true
-    replace_in_file "$filepath" "$old_tilde" "$new_tilde" && did_update=true
-    replace_in_file "$filepath" "$old_home" "$new_home" && did_update=true
+    replace_in_file "$filepath" "$old_path" "$new_path"
+    [[ "$LAST_REPLACE_MATCHED" == true ]] && did_update=true
+    replace_in_file "$filepath" "$old_tilde" "$new_tilde"
+    [[ "$LAST_REPLACE_MATCHED" == true ]] && did_update=true
+    replace_in_file "$filepath" "$old_home" "$new_home"
+    [[ "$LAST_REPLACE_MATCHED" == true ]] && did_update=true
     [[ "$did_update" == true ]] && ok "  Updated ~/$f"
   done
 
   # 5. Per-repo .claude/settings.local.json
   local repo_settings="$new_path/.claude/settings.local.json"
   if [[ -f "$repo_settings" ]]; then
-    if replace_in_file "$repo_settings" "$old_path" "$new_path"; then
-      ok "  Updated $(basename "$new_path")/.claude/settings.local.json"
-    fi
+    replace_in_file "$repo_settings" "$old_path" "$new_path"
+    [[ "$LAST_REPLACE_MATCHED" == true ]] && ok "  Updated $(basename "$new_path")/.claude/settings.local.json"
   fi
 
   # 6. Workspace-level .claude/settings.local.json
@@ -423,6 +440,10 @@ handle_custom_locations() {
   local old_path="$1"
   local new_path="$2"
 
+  if [[ "$AUTO_YES" == true ]]; then
+    return
+  fi
+
   echo ""
   echo -e "${BOLD}Custom locations${RESET}"
   echo -e "If you have other files or directories that reference the old repo paths,"
@@ -530,9 +551,15 @@ main() {
   echo "  contain your repos. All git repos found inside each folder will be moved."
   echo "  Wrap paths containing commas in double quotes."
   echo ""
-  echo -e "  ${DIM}Example: ~/projects/mfd-repos,~/work/cloudbeds-other${RESET}"
-  echo ""
-  read -rp "Source folder(s) to migrate from (Enter to skip): " source_input
+  local source_input=""
+  if [[ -n "$SOURCE_ARG" ]]; then
+    source_input="$SOURCE_ARG"
+    info "Source from --source flag: $source_input"
+  else
+    echo -e "  ${DIM}Example: ~/projects/mfd-repos,~/work/cloudbeds-other${RESET}"
+    echo ""
+    read -rp "Source folder(s) to migrate from (Enter to skip): " source_input
+  fi
 
   # Track old→new path mappings
   declare -a OLD_PATHS=()

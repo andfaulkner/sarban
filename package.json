@@ -1,0 +1,35 @@
+{
+  "name": "cloudbeds",
+  "version": "1.0.0",
+  "description": "A meta-repository that provides a shared development environment for the Cloudbeds ecosystem. It doesn't contain application code directly — instead, it manages a dynamic set of child repositories and provides tooling, documentation, and AI-assisted workflows on top of them.",
+  "main": "index.js",
+  "directories": {
+    "doc": "docs"
+  },
+  "scripts": {
+    "test": "vitest run",
+    "test:unit": "vitest run --project unit",
+    "test:integration": "vitest run --project integration",
+    "test:e2e": "vitest run --project e2e",
+    "test:watch": "vitest"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/cloudbeds/cb-project-folder-ai.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/cloudbeds/cb-project-folder-ai/issues"
+  },
+  "homepage": "https://github.com/cloudbeds/cb-project-folder-ai#readme",
+  "devDependencies": {
+    "@types/uuid": "^10.0.0",
+    "execa": "^9.6.1",
+    "typescript": "^6.0.2",
+    "uuid": "^13.0.0",
+    "vitest": "^4.1.2"
+  }
+}
