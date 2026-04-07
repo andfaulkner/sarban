@@ -923,6 +923,10 @@ setup_statusline() {
   fi
 }
 
+# ─── Phase 13–14: Clone repos (sourced from separate script) ────────────────
+
+source "$SCRIPT_DIR/setup-clone-repos.sh"
+
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
 main() {
@@ -957,6 +961,8 @@ main() {
   generate_repo_details
   setup_mcp_config
   setup_statusline
+  clone_default_repos
+  clone_additional_repos "$mode"
 
   echo ""
   ok "Done! Claude Code will now see your local repo context."
