@@ -1,12 +1,20 @@
 ---
 name: git-wrap-changes
 description: Organize all uncommitted changes across repos, commit each file individually with good messages, push, and create PRs
+argument-hint: "[all|parent-only] — 'all' includes repos/ without prompting, 'parent-only' skips repos/"
 tools: Bash(git *), Bash(gh *), Bash(ls *), Bash(cat *), Bash(find *), Bash(cd *), Bash(for *), Bash(if *), Read, Grep, Glob, AskUserQuestion
 ---
 
 ## Overview
 
-Wrap up all uncommitted changes across the workspace. For each changed file: stage it, craft a focused commit message, commit it, push, and open PRs where appropriate. Changes are grouped by repository and handled with repo-specific branching rules.
+Wrap up uncommitted changes in the top-level workspace repo. By default, only the top-level repo is processed automatically. For each repo under `repos/` that has changes, the user is asked whether to include it. Pass the `all` argument to skip prompts and process everything.
+
+### Arguments
+
+Check for an `ARGUMENTS:` line at the bottom of this prompt.
+- If `ARGUMENTS: all` → process all repos under `repos/` without asking
+- If `ARGUMENTS: parent-only` → skip `repos/` entirely, only process the top-level repo
+- Otherwise → prompt the user for each repo under `repos/` that has changes
 
 ## Step 0: Survey All Changes
 
@@ -47,7 +55,11 @@ For changed files in the top-level repo that are NOT under `.claude/`:
 
 ## Step 3: Handle `repos/` Changes
 
-For each repo under `repos/` that has changes:
+**Default behavior:** For each repo under `repos/` that has changes, show the repo name and a brief summary of what changed (number of modified files, new files, etc.), then **ask the user**: "Include <repo-name>? (y/n)". Only proceed if they say yes. Skip if they say no.
+
+**With `all` argument:** Process every repo with changes without asking.
+
+For each repo that is being processed:
 
 1. `cd` into the repo directory
 2. Check if the repo has its own commit skill/command by looking for:
@@ -108,6 +120,7 @@ After each repository is fully committed and pushed, report what was done before
 
 - **One file per commit** for modified files — never batch unrelated modified files into a single commit
 - **New directories get one commit** — if a new untracked directory is being added, `git add` and commit the entire directory as a single commit (not one file at a time)
+- **package.json + package-lock.json together** — if both are changed in the same repo, stage and commit them as a single commit
 - **Always push** — every branch gets pushed after committing
 - **Ask before creating branches** for non-`.claude/` changes when the current branch doesn't fit. For `.claude/` changes, just create the branch (no need to ask).
 - **Check for repo-specific commit conventions** before committing in `repos/`
