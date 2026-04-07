@@ -100,18 +100,25 @@ TASKS
 - [ ] Make it possible to do other git things you can think of from this script (for any of the repos shown) 
 
 ## Skill migration
-- [ ] Move the other experts into this folder (out of payment-sdk-workspaces)
-    - [ ] Migrate enrich-ticket
-        - [ ] Move payment-sdk-workspaces/skills/enrich-ticket here (to .claude/skills/)
-        - [ ] Ensure enrich-ticket isn't specific to payment-sdk-workspaces - modify it accordingly to make it work with all cloudbeds software tickets, if needed
-    - [ ] Migrate claude-expertise
-        - [ ] Move payment-sdk-workspaces/skills/claude-expertise here (to .claude/skills/)
-        - [ ] Ensure claude-expertise isn't specific to payment-sdk-workspaces - modify it accordingly to make it work with any use of Claude Code in Cloudbeds (or just in general), if needed
-    - [ ] Migrate git-worktrees
-        - [ ] Move payment-sdk-workspaces/skills/git-worktrees here (to .claude/skills/)
-        - [ ] Ensure git-worktrees isn't specific to payment-sdk-workspaces - modify it accordingly to make it work in any repo
-        - [ ] Ensure git-worktrees actually includes all needed information
-        - [ ] Ensure git-worktrees understands and defaults to using Claude Code's approaches for worktree management (i.e. have Claude Code handle it for you in the background once working off a worktree is requested)
+- [x] Move the other experts into this folder (out of payment-sdk-workspaces)
+    - [x] Migrate enrich-ticket
+        - [x] Move payment-sdk-workspaces/skills/enrich-ticket here (to .claude/skills/)
+        - [x] Ensure enrich-ticket isn't specific to payment-sdk-workspaces - modify it accordingly to make it work with all cloudbeds software tickets, if needed
+            - Updated MCP tool names: mcp__atlassian__* → mcp__claude_ai_Atlassian__* (kept both for fallback)
+            - Updated historical_context → research_task (API changed)
+            - Added cloud Unblocked + Slack tool variants
+    - [x] Migrate claude-expertise
+        - [x] Move payment-sdk-workspaces/skills/claude-expertise here (to .claude/skills/)
+        - [x] Ensure claude-expertise isn't specific to payment-sdk-workspaces - modify it accordingly to make it work with any use of Claude Code in Cloudbeds (or just in general), if needed
+            - Already existed in cloudbeds/.claude/skills/ with identical content. No migration needed.
+    - [x] Migrate git-worktrees
+        - [x] Move payment-sdk-workspaces/skills/git-worktrees here (to .claude/skills/)
+        - [x] Ensure git-worktrees isn't specific to payment-sdk-workspaces - modify it accordingly to make it work in any repo
+            - Rewrote to be generic: removed all payment-sdk-specific paths, ./psw commands, package abbreviations
+            - Made it work for any repo under repos/
+        - [x] Ensure git-worktrees actually includes all needed information
+        - [x] Ensure git-worktrees understands and defaults to using Claude Code's approaches for worktree management (i.e. have Claude Code handle it for you in the background once working off a worktree is requested)
+            - Added section on Claude Code's built-in `isolation: "worktree"` support
 
 - [ ] INVESTIGATE: Do we want to create a top-level CLI tool for working with this repo container, the setup script, etc.?
     - [ ] Decide if it's a good approach
