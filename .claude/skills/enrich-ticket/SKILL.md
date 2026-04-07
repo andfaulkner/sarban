@@ -17,17 +17,17 @@ allowed-tools:
   - mcp__claude_ai_Atlassian__editJiraIssue
   - mcp__claude_ai_Atlassian__addCommentToJiraIssue
   # Atlassian (local MCP fallback)
-  - mcp__claude_ai_Atlassian__getAccessibleAtlassianResources
-  - mcp__claude_ai_Atlassian__getJiraIssue
+  - mcp__atlassian__getAccessibleAtlassianResources
+  - mcp__atlassian__getJiraIssue
   - mcp__atlassian__searchJiraIssuesUsingJql
   - mcp__atlassian__getVisibleJiraProjects
   - mcp__atlassian__getJiraProjectIssueTypesMetadata
-  - mcp__claude_ai_Atlassian__getJiraIssueTypeMetaWithFields
+  - mcp__atlassian__getJiraIssueTypeMetaWithFields
   - mcp__atlassian__getTransitionsForJiraIssue
   - mcp__atlassian__search
   - mcp__atlassian__fetch
-  - mcp__claude_ai_Atlassian__editJiraIssue
-  - mcp__claude_ai_Atlassian__addCommentToJiraIssue
+  - mcp__atlassian__editJiraIssue
+  - mcp__atlassian__addCommentToJiraIssue
   # Unblocked
   - mcp__unblocked__unblocked_context_engine
   - mcp__unblocked__data_retrieval
