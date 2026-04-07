@@ -61,6 +61,7 @@ COMMANDS=(
   "branches:Current branch in each selected repo:cb-git branches"
   "changes:Compact view of repos with uncommitted changes:cb-git changes"
   "pull:Pull latest in all selected repos:cb-git pull"
+  "test:Run workspace tests:test"
   "help:Show this help message:"
 )
 
@@ -83,6 +84,10 @@ run_command() {
       ;;
     status|branches|changes|pull|diff|checkout|log|pr)
       exec "$SCRIPTS_DIR/cb-git" "$cmd" "$@"
+      ;;
+    test)
+      cd "$SCRIPT_DIR"
+      exec npx vitest run "$@"
       ;;
     help|--help|-h)
       show_help
@@ -117,6 +122,7 @@ show_help() {
   echo -e "    ${CYAN}pull${RESET}          Pull latest in all selected repos"
   echo ""
   echo -e "  ${BOLD}Other${RESET}"
+  echo -e "    ${CYAN}test${RESET}          Run workspace tests (pass vitest args, e.g. --project clone-repos)"
   echo -e "    ${CYAN}help${RESET}          Show this help message"
   echo ""
   echo -e "  ${DIM}Run './cb' with no arguments for an interactive selector.${RESET}"
@@ -142,6 +148,7 @@ interactive_select() {
   menu_names+=("git branches"); menu_descs+=("Current branch in each selected repo")                            ; menu_cmds+=("branches")
   menu_names+=("git changes") ; menu_descs+=("Compact view of repos with uncommitted changes")                  ; menu_cmds+=("changes")
   menu_names+=("git pull")    ; menu_descs+=("Pull latest in all selected repos")                               ; menu_cmds+=("pull")
+  menu_names+=("test")        ; menu_descs+=("Run workspace tests")                                              ; menu_cmds+=("test")
 
   local count=${#menu_names[@]}
   local selected=0
@@ -161,7 +168,7 @@ interactive_select() {
       fi
     done
     echo ""
-    printf "  ${DIM}↑/↓ Navigate  Enter Select  q Quit${RESET}"
+    printf "  ${DIM}↑/↓ Navigate  Enter Select  Esc/q Quit${RESET}"
   }
 
   _draw_menu
@@ -170,8 +177,14 @@ interactive_select() {
     IFS= read -rsn1 key
 
     case "$key" in
-      $'\x1b')  # Escape sequence (arrow keys)
+      $'\x1b')  # Escape sequence (arrow keys) or bare Escape (quit)
         read -rsn1 -t 0.1 k2
+        if [[ -z "$k2" ]]; then
+          # Bare Escape — quit
+          tput cnorm 2>/dev/null || true
+          printf "\r\033[K\n\n"
+          exit 0
+        fi
         read -rsn1 -t 0.1 k3
         case "$k3" in
           A) [[ $selected -gt 0 ]] && selected=$((selected - 1)) ;;
@@ -206,7 +219,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "test" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
