@@ -37,6 +37,7 @@
 .claude/skills/repo-expert-*/
 .claude/auto-memory/
 .claude/todos/
+**/.DS_Store
 
 # ─── Everything else caught by deny-all ──────────
 # repos/       — child git repositories (cloned per developer)
