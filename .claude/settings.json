@@ -123,6 +123,7 @@
       "Bash(git shortlog:*)",
       "Bash(git show:*)",
       "Bash(git --no-pager show:*)",
+      "Bash(git stash:*)",
       "Bash(git status:*)",
       "Bash(git rev-list:*)",
       "Bash(gh api:*)",
@@ -155,7 +156,7 @@
       "Bash(npx turbo:*)",
       "Bash(npx webpack:*)",
       "Bash(claude:*)",
-      "Bash(open ./payment-sdk-workspaces/packages/payment-element-webcomponent/dist/example.html)",
+      "Bash(open ./repos/payment-sdk-workspaces/packages/payment-element-webcomponent/dist/example.html)",
       "Bash(timeout 10s npx playwright:*)",
       "mcp__atlassian__atlassianUserInfo",
       "mcp__atlassian__createJiraIssue",
@@ -244,11 +245,7 @@
       "mcp__puppeteer__puppeteer_fill",
       "Skill(open-property-puppeteer)"
     ],
-    "deny": [],
-    "ask": [
-      "Bash(git cherry-pick:*)",
-      "Bash(git stash:*)"
-    ]
+    "deny": []
   },
   "enabledMcpjsonServers": [
     "puppeteer"
