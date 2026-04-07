@@ -117,57 +117,44 @@ After gathering data, check if the user provided any text after the command invo
 
 ## Step 7: Generate the Standup Write-up
 
-Create a standup update following this format:
+Write a standup update that sounds like a person talking to their team — natural, conversational, concise. Not a formatted report.
 
-```
-## What I did [yesterday/since Friday/since last <day>]:
-- [Point form list of accomplishments]
-- [Use "yesterday" for 1-day lookback, "since Friday" for Monday standups, etc.]
-- [Keep it readable but concise]
-- [Focus on value delivered, not technical implementation details]
-- [Group related work across repos into coherent bullet points]
+**Structure:**
+- Top-level bullets for major themes of work
+- Sub-bullets for details when a theme has multiple pieces (don't force sub-bullets if unnecessary)
+- Mention upcoming context when relevant (e.g., "I'll present it Thursday", "waiting on review")
+- "Today:" section — direct, no markdown header
+- **No "Blockers:" section** unless there are actual blockers. Just omit it entirely if none.
 
-## What I'm planning to do today:
-[If you can deduce from branch names, commit messages, or open PRs: state it]
-[If you cannot deduce: ask the user what they're planning and then write it up]
-
-## Blockers:
-[Check user input after command for blockers]
-[Check git history for obvious blockers - e.g., repeated failed attempts, error messages in commits]
-[Leave empty if no blockers - this is usually the case]
-```
+**Tone:**
+- Write like you're speaking at standup, not filling out a form
+- Use first person naturally ("I'll", "took another crack at", "got it working")
+- Group related work narratively, not mechanically by repo
+- It's okay to be informal — "took another crack at X", "it's better but not perfect"
+- Mention what matters to the team: upcoming demos, things that are close to done, things you're iterating on
 
 ## Formatting Rules
 
 - **MUST NOT** reference tickets by their IDs (e.g., PAYM-12821, FOLIO-123) — reference by title/summary instead
-- **SHOULD** create a point-form list for section 1, but keep it readable and flowing
 - **SHOULD** keep the entire update brief — speakers get 30-50 seconds (up to 1 min max)
-- **MAY** combine related commits into single bullet points
-- **SHOULD** describe work in terms of both the technical change and the problem it solves — the audience is primarily engineers and an engineering manager, not product stakeholders
-- **SHOULD** mention Jira ticket titles (not IDs) when commits or PRs reference them, to give context on the broader effort
-- **SHOULD NOT** shy away from technical details when the work itself is technical (architecture, infrastructure, tooling) — just keep it concise
-- **SHOULD** mention which repo(s) work was done in when it adds clarity, but don't be pedantic about it
+- **SHOULD** group related commits into coherent narrative bullets, not one bullet per commit
+- **SHOULD** mention which repo(s) or area work was done in when it adds clarity
+- **SHOULD NOT** shy away from technical details when the work itself is technical — just keep it concise
 - **DO NOT** include minor changes to logs, configs, or tooling unless they're significant
+- **DO NOT** use markdown headers (`##`) — just plain text with bullets
 
 ## Example Output
 
 ```
-## What I did yesterday:
-- Made progress on webcomponent refactoring in payment-sdk — improved demo setup with Handlebars
-  templating, fixed path resolution, and cleaned up demo file naming (merged PR #269)
-- Enhanced Claude Code tooling with new agents for Atlassian/Jira ops and infrastructure work
-  (merged PR #270)
-- Started validation error handling improvements in mfd-payments — got the non-TokenEx properties
-  working, passing validation errors properly to the onValidation callback
-- Fixed a race condition in mfd-common's query cache that was causing stale data on the dashboard
+- Added extensively to the top-level repo wrapping repository
+  - I'll present it at payments tech this Thursday
+  - More skills, tests (including integration), new repo migration script, and so on
+  - Migrated all repos into it locally
+- Took another crack at the auth task, using the updated repo editing tools (it's better, but still not perfect)
 
-## What I'm planning to do today:
-- Implement validation error handling for TokenEx properties
-- Continue the embedded Payment SDK work: integrating with the new terraform-configured server
-  and modifying GitHub workflows to publish versions to S3
-
-## Blockers:
-None
+Today:
+- Expand top-level repo wrapping repo and prep to present it
+- Attempt vibe-coded auth task again with updated skills, agents, etc
 ```
 
 ## Notes
