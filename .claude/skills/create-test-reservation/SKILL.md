@@ -1,6 +1,6 @@
 ---
 name: create-test-reservation
-description: Create a test reservation on Cloudbeds staging using Chrome browser automation. Lets the user pick a property, generates a random guest name, fills in all fields, and confirms the reservation.
+description: Create a test reservation on Cloudbeds staging. Runs a property selector script, then automates Chrome to fill the reservation form.
 tools:
   - mcp__claude-in-chrome__tabs_context_mcp
   - mcp__claude-in-chrome__tabs_create_mcp
@@ -8,108 +8,142 @@ tools:
   - mcp__claude-in-chrome__computer
   - mcp__claude-in-chrome__read_page
   - mcp__claude-in-chrome__form_input
-  - Read
   - Bash
 ---
 
 # Create Test Reservation
 
-Automate creation of a test reservation on Cloudbeds staging via Chrome browser automation.
+## Step 1: Run the property selector script
 
-## Prerequisites
-
-- Chrome must be open with the Claude in Chrome extension active
-- You must be logged in to Cloudbeds staging
-- The property must have rooms available for the selected dates
-
-## Step 0: Property Selection
-
-Read the property list from `tests/mock-data/example-hotels.csv` in the workspace root.
-
-**Filter to staging only:** Only show properties where `Env` is `Stage`. Never create reservations on `Prod` properties.
-
-**Present a fuzzy-searchable list to the user:**
-
-1. Read the CSV and extract all Stage properties
-2. Display them in a numbered list showing: Name, Mode (US1/US2), Gateway, Country
-3. Ask the user to type a search term or number to select a property
-4. If the user types text, filter the list by fuzzy-matching against the Name, Gateway, and Country columns (case-insensitive substring match)
-5. If only one match remains, select it automatically
-6. If multiple matches remain, show the filtered list and ask again
-7. If the user types a number, select that row directly
-
-Extract the selected property's `URL` to use as the base URL for the reservation flow. The reservation creation URL is: `{property_URL}#/reservations/create`
-
-If the property URL contains a `#` fragment already (e.g., `#/dashboard`), strip it before appending `#/reservations/create`.
-
-## Step 1: Guest Name Generation
-
-Read the guest name list from `tests/mock-data/example-names.txt` in the workspace root. Each line contains "FirstName LastName". Pick a random line using:
+Run the script and capture its output. Pass any user-provided arguments through.
 
 ```bash
-shuf -n 1 tests/mock-data/example-names.txt
+bash scripts/select-hotel.sh [ARGUMENTS]
 ```
 
-Split the result into first name and last name.
+Arguments the user may provide:
+- A hotel name or search term → pass as `--query "<term>"`
+- "random" → pass as `--random`
+- A number → pass as `--index <n>`
+- Nothing → run interactively (the script will prompt)
 
-## Step 2: Find or create a Chrome tab
+Parse the stdout key=value pairs into variables. The critical ones are:
+- `RESERVATION_URL` — the URL to navigate to
+- `GUEST_FIRST` — first name for the guest
+- `GUEST_LAST` — last name for the guest
+- `GUEST_EMAIL` — email address
+- `HOTEL_NAME` — for reporting back to the user
 
-1. Call `tabs_context_mcp` to check existing tabs
-2. Look for a tab already on the selected property's domain (cloudbeds-stage.com)
-3. If none found, create a new tab
-4. If a tab is on the login page (`/auth/login` or `auth.cloudbeds-stage.com/login`), stop and ask the user to log in first
+## Step 2: Compute dates
 
-## Step 3: Availability (Wizard Step 1)
+```bash
+# Tomorrow as check-in (macOS date syntax)
+CHECKIN=$(date -v+1d '+%m/%d/%Y')
+# Day after tomorrow as check-out
+CHECKOUT=$(date -v+3d '+%m/%d/%Y')
+```
 
-Navigate to the reservation creation URL from Step 0.
+## Step 3: Open Chrome tab
 
-Wait 2 seconds for the page to load, then:
+1. `tabs_context_mcp` — check existing tabs
+2. If a tab is on the same domain as RESERVATION_URL, reuse it. Otherwise `tabs_create_mcp`.
+3. If any matching tab is on a login page (`/auth/login` or `auth.cloudbeds-stage.com/login`), STOP and tell the user to log in first.
 
-1. **Select Source**: Click the source dropdown (combobox "None Selected"), select "Walk-In"
-2. **Set Check-In date**: Set to tomorrow's date in MM/DD/YYYY format. Triple-click the field to select all, then type the new date.
-3. **Set Check-Out date**: Set to 2 days after check-in in MM/DD/YYYY format. Triple-click to select all, then type.
-4. **Click SEARCH**: Click the search button and wait 2 seconds for results
-5. **Add a room**: Click the first "ADD" button to add the first available room type
-6. **Proceed**: Wait 2 seconds, then click the "BOOKING DETAILS >" button at bottom right
+## Step 4: Navigate and wait
 
-## Step 4: Details (Wizard Step 2)
+```
+navigate(url=RESERVATION_URL, tabId=TAB)
+wait(2 seconds)
+screenshot → verify "New Reservation" heading visible
+```
 
-1. Close any info tooltip/popup that appears (click the X)
-2. Read the form fields with `read_page` (filter: interactive)
-3. Fill in using `form_input`:
-   - **First Name**: The random first name
-   - **Last Name**: The random last name
-   - **Email**: `{firstname}.{lastname}@test-cloudbeds.com` (lowercase, no spaces)
-4. Click "CONFIRM & PAY >" button at bottom right
+## Step 5: Availability (Wizard Step 1)
 
-## Step 5: Payment (Wizard Step 5)
+Execute these in order. After each action, do NOT screenshot unless something fails.
 
-1. Scroll down on the right panel to see the Payment Information section
-2. Fill in:
-   - **Name of Cardholder**: Use `form_input` on the cardholder name field: "{FirstName} {LastName}"
-   - **Card Number**: Click on the card number input field by coordinates and type `4242424242424242` (Stripe test card)
-   - **Expiration**: Click on the expiration field by coordinates and type `10/30`
-   - **CVV**: Click on the CVV field by coordinates and type `123`
-3. Click "Confirm reservation (Record existing payment)" button at bottom right
-4. A "PROCESS PAYMENT" dialog appears — click "PROCESS PAYMENT"
-5. Wait 5 seconds for the reservation to be created
+```
+read_page(filter=interactive) → find source combobox, date fields, search button
 
-## Step 6: Verify
+1. Click the source combobox (the one showing "NONE SELECTED")
+2. wait(1 second)
+3. screenshot → find "Walk-In" in the dropdown
+4. Click "Walk-In"
+5. Triple-click the check-in date field → type CHECKIN
+6. key(Tab)
+7. Triple-click the check-out date field → type CHECKOUT
+8. Click the SEARCH button
+9. wait(2 seconds)
+10. screenshot → verify availability table appeared
+11. read_page(filter=interactive) → find the first "Add" button
+12. Click the first "Add" button
+13. wait(2 seconds)
+14. Click "BOOKING DETAILS >" button (bottom-right of page)
+15. wait(2 seconds)
+```
 
-Take a screenshot to confirm the reservation was created. The page should show:
-- The guest name at the top
-- A reservation ID
-- Status "CONFIRMED" (green badge)
-- The accommodation details
+## Step 6: Details (Wizard Step 2)
 
-Report the reservation ID, guest name, and property name to the user.
+```
+1. screenshot → check for info tooltip popup
+2. If tooltip/popup visible, click its X to close it
+3. read_page(filter=interactive) → find First Name, Last Name, Email fields
+4. form_input(ref=firstName, value=GUEST_FIRST)
+5. form_input(ref=lastName, value=GUEST_LAST)
+6. form_input(ref=email, value=GUEST_EMAIL)
+7. Click "CONFIRM & PAY >" button (bottom-right)
+8. wait(2 seconds)
+```
 
-## Important Notes
+## Step 7: Payment (Wizard Step 5)
 
-- The card number 4242424242424242 is the Stripe test card — it works on staging but never on production
-- **NEVER create reservations on Prod properties** — always filter to Stage only
-- Always use Walk-In as the source for test reservations
-- Date fields use MM/DD/YYYY format
-- The Stripe card fields are rendered by Stripe Elements and may be in an iframe — use coordinate-based clicking with `computer` tool, not `form_input`
-- If any step fails, take a screenshot and report what went wrong
-- After the reservation is created, the URL will contain the new reservation ID
+```
+1. scroll down on the right side to see Payment Information
+2. read_page(filter=interactive) → find cardholder name field
+3. form_input(ref=cardholderName, value="GUEST_FIRST GUEST_LAST")
+4. Click the Card Number input field BY COORDINATES (it's a Stripe iframe)
+5. type("4242424242424242")
+6. Click the Expiration field BY COORDINATES
+7. type("10/30")
+8. Click the CVV field BY COORDINATES
+9. type("123")
+10. Click "Confirm reservation (Record existing payment)" button
+11. wait(3 seconds)
+12. screenshot → check for "PROCESS PAYMENT" dialog
+13. Click "PROCESS PAYMENT" button in the dialog
+14. wait(5 seconds)
+```
+
+## Step 8: Verify and report
+
+```
+screenshot → verify reservation was created
+```
+
+The page should now show the reservation detail view with:
+- Guest name at the top
+- Reservation ID (alphanumeric code below the name)
+- "CONFIRMED" status badge (green)
+
+Report to the user:
+```
+Reservation created!
+  Hotel: HOTEL_NAME
+  Guest: GUEST_FIRST GUEST_LAST (GUEST_EMAIL)
+  Reservation ID: [from the page]
+  Status: CONFIRMED
+```
+
+## Error handling
+
+If any step fails:
+1. Take a screenshot
+2. Report which step failed and what you see
+3. Do NOT retry automatically — ask the user what to do
+
+## Important rules
+
+- **NEVER use this on production properties** — the script already filters to Stage only
+- Card number 4242424242424242 is Stripe's test card — safe on staging
+- Stripe card fields are in an iframe — always use coordinate-based clicks, not ref-based form_input
+- The "BOOKING DETAILS >" and "CONFIRM & PAY >" buttons are at the bottom-right of the viewport
+- The "Confirm reservation" button has a dropdown arrow next to it — click the main button text, not the arrow
