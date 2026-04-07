@@ -1,12 +1,36 @@
 ---
 name: write-standup-info-async
 description: Generate an async standup write-up with linked Jira tickets, PRs, and Slack threads
+argument-hint: "[day-name] [blockers...] — e.g. friday, thursday"
 tools: Bash(git log:*), Bash(git status:*), Bash(git branch:*), Bash(git for-each-ref:*), Bash(gh api:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(date:*), Bash(if:*), Bash(cat:*), Bash(grep:*), Bash(find:*), Bash(ls:*), Bash(cd:*), Bash(for:*), Bash(while:*), Bash(stat:*), Bash(curl:*), Read, Grep, Glob, AskUserQuestion
 ---
 
 ## Command Overview
 
-This command generates a concise async standup update based on git commits and GitHub activity across all locally selected repositories since the previous 9AM EST. Unlike the verbal standup variant (`/write-standup-info`), this variant formats output for written/async consumption — ticket titles are hyperlinked to Jira, PRs are linked, and Slack threads are linked where relevant.
+This command generates a concise async standup update based on git commits and GitHub activity across all locally selected repositories since a configurable 9AM EST boundary. Unlike the verbal standup variant (`/write-standup-info`), this variant formats output for written/async consumption — ticket titles are hyperlinked to Jira, PRs are linked, and Slack threads are linked where relevant.
+
+### Optional Argument: Start Day
+
+The user can optionally specify a **day name** — the cutoff becomes **9AM EST on that day**:
+
+- `/write-standup-info-async` — default: since the previous 9AM EST
+- `/write-standup-info-async friday` — since **Friday 9AM EST** (use on **Mondays** to cover Fri–Sun)
+- `/write-standup-info-async thursday` — since **Thursday 9AM EST** (use on **Tuesdays after a holiday Monday** to cover Thu–Mon)
+
+The user can also pass a **number** of days back instead:
+
+- `/write-standup-info-async 3` — look back 3 days to 9AM EST
+
+Any text after the day name or number is treated as blocker/context input (e.g., `/write-standup-info-async friday blocked on API access`).
+
+**Parsing rules for the first token:**
+1. If it matches a day name (monday, tuesday, wednesday, thursday, friday, saturday, sunday — case-insensitive, abbreviations like mon/tue/fri also accepted): use 9AM EST on the most recent past occurrence of that day as the cutoff.
+2. If it's a positive integer: use it as days-back from today.
+3. If it's anything else or absent: default to previous 9AM EST (1 day back).
+
+### How Arguments Are Passed
+
+When the user invokes this skill with arguments (e.g., `/write-standup-info-async friday` or `/write-standup-info-async 3 blocked on X`), the arguments appear at the very end of this prompt as `ARGUMENTS: <value>`. Look for the `ARGUMENTS:` line at the bottom of this entire prompt to find the user's input. If no `ARGUMENTS:` line is present, use default behavior (1 day back).
 
 ## Setup: Load User Config
 
@@ -24,7 +48,11 @@ Use these values as variables throughout the rest of this command. **Do not hard
 
 ## Step 1: Determine the Time Window
 
-Calculate the "last 9AM EST" timestamp:
+If the user provided a **day name** (e.g., "friday"), find the most recent past occurrence of that day and use **9AM EST on that day** as the cutoff. For example, if today is Monday and the user says "friday", the cutoff is **Friday 9AM EST**. Use `date -v-friday` (macOS) to calculate.
+
+If the user provided a **number** (N), calculate the cutoff as 9AM EST **N days ago**.
+
+Otherwise, use the default "last 9AM EST" logic:
 - If current time is >= 9AM EST today: use 9AM EST today
 - If current time is < 9AM EST today: use 9AM EST yesterday
 
@@ -38,7 +66,7 @@ Store the cutoff as both:
 
 Read `.claude/selected-repos.txt` for the list of repository directory names.
 
-For each repo in that list, check if the directory exists at the project root. Then check if it has been modified within the last 24 hours. Use `find <repo-dir> -maxdepth 3 -newer` (against a reference timestamp) or `stat` to determine recency. A repo qualifies if **any** tracked file or git ref was updated within the 24-hour window.
+For each repo in that list, check if the directory exists at the project root. Then check if it has been modified within the time window. Use `find <repo-dir> -maxdepth 3 -newer` (against a reference timestamp) or `stat` to determine recency. A repo qualifies if **any** tracked file or git ref was updated within the window (N days × 24 hours, or 24 hours by default).
 
 Collect the list of qualifying repos.
 
@@ -198,8 +226,12 @@ After posting:
 
 ## Notes
 
-- The time window logic ensures we always look back to the most recent 9AM EST boundary
-- If the user provides text after the command (e.g., `/write-standup-info-async I'm blocked on API access`), parse that for blockers/next items
+- The time window logic ensures we always look back to the most recent 9AM EST boundary (or to the specified day/N days back)
+- Common usage patterns:
+  - **Normal day (Tue–Fri):** `/write-standup-info-async` (defaults to previous 9AM)
+  - **Monday:** `/write-standup-info-async friday` (covers Friday 9AM through the weekend)
+  - **Tuesday after holiday Monday:** `/write-standup-info-async thursday` or `/write-standup-info-async friday`
+- The first token is checked for a day name or number; remaining text is parsed for blockers (e.g., `/write-standup-info-async friday blocked on API access`)
 - Keep it concise — same brevity as the verbal standup, just with links added
 - Don't be overly detailed — hit the highlights that matter to the team
 - **NEVER post to Slack without showing the user the message first and getting explicit confirmation**
