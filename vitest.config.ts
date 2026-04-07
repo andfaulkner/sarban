@@ -28,6 +28,12 @@ export default defineConfig({
           hookTimeout: 600_000,
         },
       },
+      {
+        test: {
+          name: 'clone-repos',
+          include: ['tests/clone-repos/unit.test.ts'],
+        },
+      },
     ],
   },
 });
