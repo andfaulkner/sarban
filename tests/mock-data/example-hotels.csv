@@ -1,0 +1,53 @@
+Name,Env,Mode,PropertyId,URL,Gateway,Country
+Godzilla Drunk,Stage,US1,176970,https://hotels.cloudbeds-stage.com/connect/176970,Adyen (CBPay),ES
+PaymOps Test 001,Stage,US1,1047551,https://hotels.cloudbeds-stage.com/connect/1047551#/dashboard,Any Gateway,US
+PaymOps Test 002,Stage,US1,1047602,https://hotels.cloudbeds-stage.com/connect/1047602#/dashboard,Any Gateway,ES
+PaymOps Test 003,Stage,US1,1047605,https://hotels.cloudbeds-stage.com/connect/1047605#/dashboard,Any Gateway,AU
+Tokenex Test,Stage,US1,414722,https://hotels.cloudbeds-stage.com/connect/414722,Authorize.net,UK
+Tokenex Test 2,Stage,US1,173831,https://hotels.cloudbeds-stage.com/connect/173831,Authorize.net,UK
+DLocal TH,Stage,US1,916711,https://hotels.cloudbeds-stage.com/connect/916711,DLocal,TH
+Vanilla Villas - dLocal - US1 - stage 923344,Stage,US1,923344,https://hotels.cloudbeds-stage.com/connect/923344,DLocal,TH
+Stripe Direct US,Stage,US1,177072,https://hotels.cloudbeds-stage.com/connect/177072,Stripe Direct,US
+Stripe India test,Stage,US1,199538,https://hotels.cloudbeds-stage.com/connect/199538,Stripe Direct,IN
+Alona TEST onboarding US,Stage,US1,335459,https://hotels.cloudbeds-stage.com/connect/335459,Stripe Platform (CBPay),US
+Phoenix Test,Stage,US1,883351,https://hotels.cloudbeds-stage.com/connect/883351,Stripe Platform (CBPay),CA
+Home sweet home,Stage,US1,177070,https://hotels.cloudbeds-stage.com/connect/177070,Stripe Platform (CBPay),US
+Canada Stripe Onboarding,Stage,US1,196358,https://hotels.cloudbeds-stage.com/connect/196358,Stripe Platform (CBPay),CA
+UK Stripe Test,Stage,US1,196982,https://hotels.cloudbeds-stage.com/connect/196982,Stripe Platform (CBPay),UK
+Grand Lorem Hotel and Casino,Stage,US1,193314,https://hotels.cloudbeds-stage.com/connect/193314,Stripe Platform (CBPay),US
+Stripe Mexico 4,Stage,US1,196986,https://hotels.cloudbeds-stage.com/connect/196986,Stripe Platform (CBPay),MX
+Spanish Onboarding Plaza,Stage,US1,196977,https://hotels.cloudbeds-stage.com/connect/196977,Stripe Platform (CBPay),ES
+Krackin Kallies Kwality Kampground,Stage,US1,997780,https://hotels.cloudbeds-stage.com/connect/997780,Stripe Platform (CBPay),MX
+Cherry Hotel - dLocal - US1 - stage 923343,Stage,US1,923343,https://hotels.cloudbeds-stage.com/connect/923343,DLocal,TH
+Marvelling Till The End,Stage,US1,182501,https://hotels.cloudbeds-stage.com/connect/182501,Stripe Platform (CBPay),
+Kennedy Rodriguez,Stage,US2,3358057265893428,https://us2.cloudbeds-stage.com/connect/3358057265893428,Adyen (CBPay),FR
+Authorize Net Property,Stage,US2,3335437426102309,https://us2.cloudbeds-stage.com/connect/3335437426102309,Authorize.net,US
+Carrot Farm - dLocal - US2 - stage,Stage,US2,8950676568145972,https://us2.cloudbeds-stage.com/connect/8950676568145972,DLocal,TH
+Lemon Lodge - dLocal - US2 - stage,Stage,US2,8950738579357740,https://us2.cloudbeds-stage.com/connect/8950738579357740,DLocal,TH
+Maxipago US2 test,Stage,US2,3341420777439294,https://us2.cloudbeds-stage.com/connect/3341420777439294,Maxipago,BR
+Taco House Mexico CBPay-Stripe us2-stage,Stage,US2,20714336047283,https://us2.cloudbeds-stage.com/connect/20714336047283,Stripe Platform (CBPay),MX
+Abstract Pillow CBPay-Stripe us2-stage,Stage,US2,20714336051357,https://us2.cloudbeds-stage.com/connect/20714336051357,Stripe Platform (CBPay),US
+US2 Smart Policies 1 - Stage US2,Stage,US2,96516109728040,https://us2.cloudbeds-stage.com/connect/96516109728040,Stripe Platform (CBPay),US
+US2 Smart Policies 2 - Stage US2,Stage,US2,96516109732114,https://us2.cloudbeds-stage.com/connect/96516109732114,Stripe Platform (CBPay),US
+US2 Smart Policies 3 - Stage US2,Stage,US2,96516109742208,https://us2.cloudbeds-stage.com/connect/96516109742208,Stripe Platform (CBPay),US
+The Deerfield Hotel [demo],Stage,US2,121300730179756,https://us2.cloudbeds-stage.com/connect/121300730179756,Stripe Platform (CBPay),US
+No Emails Smart Policies SPv2 [No-Gateway],Stage,US1,1191430,https://hotels.cloudbeds-stage.com/connect/1191430,None,US
+Urban Cindys Test Account,Prod,US1,529,https://hotels.cloudbeds.com/connect/529,Any Gateway,PT
+Marcos Borges Property,Prod,US1,10694,https://hotels.cloudbeds.com/connect/10694,Stripe Platform (CBPay),US
+Lviv hotel CB payments,Prod,US1,170727,https://hotels.cloudbeds.com/connect/170727,Stripe Platform (CBPay),US
+CBP Stripe Mexico Test,Prod,US1,220666,https://hotels.cloudbeds.com/connect/220666,Stripe Platform (CBPay),MX
+Ruslan Canada Adyen,Prod,US1,204857,https://hotels.cloudbeds.com/connect/204857,Adyen (CBPay),CA
+Test Adyen Alona Germany,Prod,US1,186375,https://hotels.cloudbeds.com/connect/186375,Adyen (CBPay),GB
+Auth.net testing,Prod,US1,314952,https://hotels.cloudbeds.com/connect/314952,Authorize.net,US
+Chocolate House - dLocal - US1 - prod,Prod,US1,315658,https://hotels.cloudbeds.com/connect/315658,DLocal,TH
+Pistachio Place LIVE PAYMENTS - dLocal - US1 - prod,Prod,US1,315659,https://hotels.cloudbeds.com/connect/315659,DLocal,TH
+Le Baguette CBPay-Stripe prod us1,Prod,US1,317922,https://hotels.cloudbeds.com/connect/317922,Stripe Platform (CBPay),FR
+Abstract Pillow CBPay-Stripe USA,Prod,US2,7500639545589824,https://us2.cloudbeds.com/connect/7500639545589824,Stripe Platform (CBPay),US
+Abstract Pillow 2 Stripe Direct,Prod,US2,7500811716001850,https://us2.cloudbeds.com/connect/7500811716001850,Stripe Direct,US
+Olive Hotel - dLocal - US2 - prod,Prod,US2,8914536703987712,https://us2.cloudbeds.com/connect/8914536703987712,DLocal,TH
+Coconut Cove - dLocal - US2 - prod,Prod,US2,8914536750645248,https://us2.cloudbeds.com/connect/8914536750645248,DLocal,TH
+Samba Maxipago Prod,Prod,US1,318100,https://hotels.cloudbeds.com/connect/318100,Maxipago,BR
+Cloudbeds Payments DEMO Live Payments CBPay,Prod,US1,192799,https://hotels.cloudbeds.com/connect/192799,Stripe Platform (CBPay),US
+Interac- Canada,Prod,US1,318511,https://hotels.cloudbeds.com/connect/318511,Stripe Platform (CBPay),CA
+21266 Travellers PayU Brazil San Paulo,Prod,US1,21266,https://hotels.cloudbeds.com/connect/21266,PayU,BR
+Coconut Cove,Prod,US2,8914536750645248,https://us2.cloudbeds.com/connect/8914536750645248,Stripe Platform (CBPay),TH
