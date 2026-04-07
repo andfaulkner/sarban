@@ -19,7 +19,7 @@ Check for an `ARGUMENTS:` line at the bottom of this prompt.
 ## Step 0: Survey All Changes
 
 Run `git status --porcelain` in:
-1. The top-level repo (`/Users/andrew.faulkner/projects/cloudbeds/`)
+1. The top-level repo (the repo root where this skill lives)
 2. Every repo under `repos/` that has uncommitted changes (check each directory that contains a `.git/`)
 
 Build a map of **repository → list of changed files**. For the top-level repo, further split into:
