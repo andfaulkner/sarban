@@ -95,6 +95,7 @@
       "Bash(env:*)",
       "Bash(export:*)",
       "Bash(docker:*)",
+      "Bash(colima:*)",
       "Bash(docker-compose:*)",
       "Bash(timeout 1s npx playwright:*)",
       "Bash(timeout 2s npx playwright:*)",
