@@ -2,8 +2,8 @@
 # =============================================================================
 # setup-mcp-config.sh — Create .mcp.json from template if it doesn't exist
 #
-# Called by setup-local-context.sh, or run standalone:
-#   .claude/setup-mcp-config.sh
+# Called by setup.sh, or run standalone:
+#   ./cb setup-mcp
 # =============================================================================
 
 set -euo pipefail
@@ -41,19 +41,22 @@ setup_mcp_config() {
     read -r overwrite
     overwrite="${overwrite:-n}"
 
-    if [[ "${overwrite,,}" != "y" ]]; then
-      ok "Keeping existing .mcp.json"
-      return
-    fi
-
-    # Back up existing config
-    local backup_dir="$WORKSPACE/tmp/mcp/settings"
-    mkdir -p "$backup_dir"
-    local timestamp
-    timestamp="$(date '+%Y-%m-%d_%H-%M-%S')"
-    local backup_path="$backup_dir/.mcp.json-${timestamp}"
-    mv "$mcp_file" "$backup_path"
-    ok "Backed up existing config to ${backup_path}"
+    case "$overwrite" in
+      [Yy]*)
+        # Back up existing config
+        local backup_dir="$WORKSPACE/tmp/mcp/settings"
+        mkdir -p "$backup_dir"
+        local timestamp
+        timestamp="$(date '+%Y-%m-%d_%H-%M-%S')"
+        local backup_path="$backup_dir/.mcp.json-${timestamp}"
+        mv "$mcp_file" "$backup_path"
+        ok "Backed up existing config to ${backup_path}"
+        ;;
+      *)
+        ok "Keeping existing .mcp.json"
+        return
+        ;;
+    esac
   else
     echo ""
     echo -e "${BOLD}MCP Server Configuration${RESET}"
@@ -66,13 +69,16 @@ setup_mcp_config() {
   read -r answer
   answer="${answer:-y}"
 
-  if [[ "${answer,,}" == "y" ]]; then
-    cp "$mcp_example" "$mcp_file"
-    ok "Created .mcp.json from template"
-    echo -e "  ${DIM}Edit .mcp.json to add/remove MCP servers for your setup.${RESET}"
-  else
-    warn "Skipped — create .mcp.json manually when ready"
-  fi
+  case "$answer" in
+    [Yy]*)
+      cp "$mcp_example" "$mcp_file"
+      ok "Created .mcp.json from template"
+      echo -e "  ${DIM}Edit .mcp.json to add/remove MCP servers for your setup.${RESET}"
+      ;;
+    *)
+      warn "Skipped — create .mcp.json manually when ready"
+      ;;
+  esac
 }
 
 setup_mcp_config
