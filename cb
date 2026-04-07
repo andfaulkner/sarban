@@ -21,10 +21,10 @@ SELECTED_REPOS="$CLAUDE_DIR/selected-repos.txt"
 # ─── Colors ──────────────────────────────────────────────────────────────────
 
 if [[ -t 1 ]]; then
-  BOLD='\033[1m' DIM='\033[2m' GREEN='\033[32m' YELLOW='\033[33m'
-  CYAN='\033[36m' RED='\033[31m' RESET='\033[0m'
+  BOLD=$'\033[1m' DIM=$'\033[2m' GREEN=$'\033[32m' YELLOW=$'\033[33m'
+  CYAN=$'\033[36m' RED=$'\033[31m' RESET=$'\033[0m' REVERSE=$'\033[7m'
 else
-  BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' RESET=''
+  BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' RESET='' REVERSE=''
 fi
 
 # ─── Setup check ────────────────────────────────────────────────────────────
@@ -127,7 +127,7 @@ show_help() {
 
 interactive_select() {
   echo ""
-  echo -e "${BOLD}cb${RESET} — Cloudbeds workspace CLI"
+  echo "${BOLD}cb${RESET} — Cloudbeds workspace CLI"
   echo ""
 
   # Build menu items (exclude help and shortcut aliases)
@@ -144,27 +144,58 @@ interactive_select() {
   menu_names+=("git pull")    ; menu_descs+=("Pull latest in all selected repos")                               ; menu_cmds+=("pull")
 
   local count=${#menu_names[@]}
+  local selected=0
 
-  for i in $(seq 0 $((count - 1))); do
-    local num=$((i + 1))
-    printf "  ${CYAN}%d)${RESET} %-18s %s\n" "$num" "${menu_names[$i]}" "${DIM}${menu_descs[$i]}${RESET}"
-  done
+  # Hide cursor and ensure it's restored on exit/interrupt
+  tput civis 2>/dev/null || true
+  trap 'tput cnorm 2>/dev/null || true' EXIT INT
 
-  echo ""
-  read -rp "$(echo -e "  Select a command ${DIM}[1-${count}]${RESET}: ")" choice
-
-  if [[ -z "$choice" ]]; then
-    exit 0
-  fi
-
-  if [[ "$choice" =~ ^[0-9]+$ ]] && [[ "$choice" -ge 1 ]] && [[ "$choice" -le "$count" ]]; then
-    local idx=$((choice - 1))
+  # Draw the menu from the current cursor position
+  _draw_menu() {
+    local i
+    for i in $(seq 0 $((count - 1))); do
+      if [[ $i -eq $selected ]]; then
+        printf "  ${CYAN}${BOLD}▸ %-18s${RESET} %s\n" "${menu_names[$i]}" "${menu_descs[$i]}"
+      else
+        printf "    %-18s ${DIM}%s${RESET}\n" "${menu_names[$i]}" "${menu_descs[$i]}"
+      fi
+    done
     echo ""
-    run_command "${menu_cmds[$idx]}"
-  else
-    echo -e "${RED}Invalid selection.${RESET}" >&2
-    exit 1
-  fi
+    printf "  ${DIM}↑/↓ Navigate  Enter Select  q Quit${RESET}"
+  }
+
+  _draw_menu
+
+  while true; do
+    IFS= read -rsn1 key
+
+    case "$key" in
+      $'\x1b')  # Escape sequence (arrow keys)
+        read -rsn1 -t 0.1 k2
+        read -rsn1 -t 0.1 k3
+        case "$k3" in
+          A) [[ $selected -gt 0 ]] && selected=$((selected - 1)) ;;
+          B) [[ $selected -lt $((count - 1)) ]] && selected=$((selected + 1)) ;;
+        esac
+        ;;
+      "")  # Enter — run the selected command
+        tput cnorm 2>/dev/null || true
+        printf "\r\033[K\n"
+        run_command "${menu_cmds[$selected]}"
+        return
+        ;;
+      q|Q)
+        tput cnorm 2>/dev/null || true
+        printf "\r\033[K\n\n"
+        exit 0
+        ;;
+      *) continue ;;
+    esac
+
+    # Redraw: cursor is at end of hint line, move back to top of menu
+    printf "\r\033[$((count + 1))A\033[J"
+    _draw_menu
+  done
 }
 
 # ─── Main ────────────────────────────────────────────────────────────────────
