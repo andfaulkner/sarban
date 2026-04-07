@@ -1,5 +1,7 @@
 import { execaSync, execa } from 'execa';
+import { existsSync } from 'fs';
 import { join } from 'path';
+import { homedir } from 'os';
 
 const DOCKER_DIR = join(__dirname, '..', 'docker');
 const IMAGE_NAME = 'cb-migrate-test';
@@ -12,14 +14,108 @@ export function buildImage(): void {
   });
 }
 
-/** Check if Docker is available */
+/** Check if Docker is available, attempting to start the runtime if needed */
 export function dockerAvailable(): boolean {
+  ensureDockerHost();
   try {
     execaSync('docker', ['info'], { stdio: 'pipe' });
     return true;
   } catch {
+    // Docker daemon isn't responding — try to start it
+    return tryStartDocker();
+  }
+}
+
+/**
+ * Set DOCKER_HOST if not already set and a Colima socket exists.
+ * Colima doesn't use the default /var/run/docker.sock path.
+ */
+function ensureDockerHost(): void {
+  if (process.env.DOCKER_HOST) return;
+  const colimaSocket = join(homedir(), '.colima', 'default', 'docker.sock');
+  if (existsSync(colimaSocket)) {
+    process.env.DOCKER_HOST = `unix://${colimaSocket}`;
+  }
+}
+
+/** Attempt to start a Docker runtime (Colima, Docker Desktop, or Podman) */
+function tryStartDocker(): boolean {
+  const runtimes: Array<{
+    name: string;
+    check: () => boolean;
+    start: () => void;
+    postStart?: () => void;
+    async?: boolean;
+  }> = [
+    {
+      name: 'colima',
+      check: () => commandExists('colima'),
+      start: () => execaSync('colima', ['start'], { stdio: 'pipe', timeout: 120_000 }),
+      postStart: () => ensureDockerHost(),
+    },
+    {
+      name: 'Docker Desktop',
+      check: () => existsSync('/Applications/Docker.app'),
+      start: () => execaSync('open', ['-a', 'Docker'], { stdio: 'pipe' }),
+      async: true,
+    },
+    {
+      name: 'podman',
+      check: () => commandExists('podman'),
+      start: () => execaSync('podman', ['machine', 'start'], { stdio: 'pipe', timeout: 120_000 }),
+    },
+  ];
+
+  for (const rt of runtimes) {
+    if (!rt.check()) continue;
+
+    console.log(`Docker not running. Starting ${rt.name}...`);
+    try {
+      rt.start();
+    } catch {
+      continue;
+    }
+
+    rt.postStart?.();
+
+    // Async runtimes (Docker Desktop) need polling
+    if (rt.async) {
+      if (!waitForDocker(60_000)) continue;
+    }
+
+    try {
+      execaSync('docker', ['info'], { stdio: 'pipe' });
+      console.log('Docker is now available.');
+      return true;
+    } catch {
+      continue;
+    }
+  }
+
+  return false;
+}
+
+function commandExists(name: string): boolean {
+  try {
+    execaSync('which', [name], { stdio: 'pipe' });
+    return true;
+  } catch {
     return false;
   }
+}
+
+/** Poll until `docker info` succeeds or timeout is reached */
+function waitForDocker(timeoutMs: number): boolean {
+  const start = Date.now();
+  while (Date.now() - start < timeoutMs) {
+    try {
+      execaSync('docker', ['info'], { stdio: 'pipe' });
+      return true;
+    } catch {
+      execaSync('sleep', ['2']);
+    }
+  }
+  return false;
 }
 
 /**
