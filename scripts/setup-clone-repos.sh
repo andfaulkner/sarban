@@ -34,7 +34,7 @@ if [[ -z "${WORKSPACE:-}" ]]; then
     GH_AVAILABLE=false
   fi
 
-  _CLONE_REPOS_STANDALONE=true
+  _CLONE_REPOS_STANDALONE="${_CLONE_REPOS_STANDALONE-true}"
 fi
 
 # ─── Default repos to clone ─────────────────────────────────────────────────
