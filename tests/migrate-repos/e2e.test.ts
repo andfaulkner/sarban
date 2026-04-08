@@ -1,115 +1,180 @@
-import { describe, it, expect, beforeAll } from 'vitest';
-import { buildImage, dockerExec, dockerAvailable, runMigration } from './helpers/docker.js';
+import { describe, it, expect, afterAll } from 'vitest';
+import { execaSync, execa } from 'execa';
+import {
+  mkdtempSync, mkdirSync, rmSync, existsSync,
+  readdirSync, readFileSync, writeFileSync,
+} from 'fs';
+import { join } from 'path';
+import { tmpdir, homedir } from 'os';
 
-const DOCKER_AVAILABLE = dockerAvailable();
-const HAS_API_KEY = !!process.env.ANTHROPIC_API_KEY;
+// ── Prerequisites ────────────────────────────────────────────────────────────
 
-const HOME = '/home/testuser';
-const OLD_REPOS = `${HOME}/projects/old-repos`;
-const WORKSPACE = `${HOME}/projects/cloudbeds`;
-const REPOS_DIR = `${WORKSPACE}/repos`;
-const CLAUDE_DIR = `${HOME}/.claude`;
+const HAS_CLAUDE_CLI = (() => {
+  try {
+    const result = execaSync('claude', ['auth', 'status'], { stdio: 'pipe' });
+    return result.stdout.includes('"loggedIn": true');
+  } catch {
+    return false;
+  }
+})();
 
-describe.skipIf(!DOCKER_AVAILABLE || !HAS_API_KEY)(
-  'migrate-repos E2E test (real Claude CLI)',
+// ── Paths ────────────────────────────────────────────────────────────────────
+//
+// Everything lives under a UUID-tagged temp dir except Claude session data,
+// which must live in the real ~/.claude/ for the CLI to find it.
+//
+// MIGRATE_HOME → temp dir     (shell configs, backups — fully isolated)
+// MIGRATE_CLAUDE_DIR → real   (session data — only UUID-tagged entries touched)
+// MIGRATE_WORKSPACE → temp dir (workspace with repos/)
+// MIGRATE_BACKUP_DIR → temp dir
+
+const TEST_UUID = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+const REPO_NAME = `e2e-test-${TEST_UUID}`;
+
+const TEMP_ROOT = mkdtempSync(join(tmpdir(), 'cb-e2e-'));
+const OLD_REPOS = join(TEMP_ROOT, 'old-repos');
+const WORKSPACE = join(TEMP_ROOT, 'workspace');
+const REPOS_DIR = join(WORKSPACE, 'repos');
+const FAKE_HOME = join(TEMP_ROOT, 'fake-home');
+const BACKUP_DIR = join(TEMP_ROOT, 'backups');
+
+const REAL_CLAUDE_DIR = join(homedir(), '.claude');
+const REAL_PROJECTS_DIR = join(REAL_CLAUDE_DIR, 'projects');
+
+const SCRIPTS_DIR = join(__dirname, '..', '..', 'scripts');
+const MIGRATE_SCRIPT = join(SCRIPTS_DIR, 'migrate-repos.sh');
+
+// ── Cleanup ──────────────────────────────────────────────────────────────────
+//
+// Removes all temp files AND any Claude session entries created by this test.
+// Every entry we touch contains REPO_NAME (which embeds the UUID), so there
+// is zero chance of colliding with real user data.
+
+function cleanup(): void {
+  // 1. Remove the temp directory tree
+  try {
+    rmSync(TEMP_ROOT, { recursive: true, force: true });
+  } catch { /* best effort */ }
+
+  // 2. Remove Claude project dirs that contain our UUID-tagged repo name
+  try {
+    if (existsSync(REAL_PROJECTS_DIR)) {
+      for (const entry of readdirSync(REAL_PROJECTS_DIR)) {
+        if (entry.includes(REPO_NAME)) {
+          rmSync(join(REAL_PROJECTS_DIR, entry), { recursive: true, force: true });
+        }
+      }
+    }
+  } catch { /* best effort */ }
+
+  // 3. Remove our test's line from history.jsonl (if present)
+  try {
+    const historyPath = join(REAL_CLAUDE_DIR, 'history.jsonl');
+    if (existsSync(historyPath)) {
+      const content = readFileSync(historyPath, 'utf-8');
+      if (content.includes(REPO_NAME)) {
+        const filtered = content
+          .split('\n')
+          .filter(line => !line.includes(REPO_NAME))
+          .join('\n');
+        writeFileSync(historyPath, filtered);
+      }
+    }
+  } catch { /* best effort */ }
+}
+
+// ── Test ─────────────────────────────────────────────────────────────────────
+
+describe.skipIf(!HAS_CLAUDE_CLI)(
+  'migrate-repos E2E test (host Claude CLI)',
   () => {
-    beforeAll(() => {
-      buildImage();
-    }, 300_000);
+    afterAll(cleanup);
 
     it('preserves Claude session context through migration', async () => {
-      const TEST_UUID = `e2e-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-      const REPO_NAME = `e2e-test-${TEST_UUID}`;
+      // ── Step 1: Create directory structure ────────────────────────────
+      mkdirSync(OLD_REPOS, { recursive: true });
+      mkdirSync(REPOS_DIR, { recursive: true });
+      mkdirSync(FAKE_HOME, { recursive: true });
+      mkdirSync(BACKUP_DIR, { recursive: true });
 
-      // ── Step 1: Create a test repo at the old location ───────────────
-      await dockerExec(`
-        mkdir -p ${OLD_REPOS}/${REPO_NAME}
-        cd ${OLD_REPOS}/${REPO_NAME}
-        git init
-        echo "test file" > file.txt
-        git add -A
-        git commit -m "init"
-      `, { env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY! } });
+      // ── Step 2: Create a test repo at the old location ────────────────
+      const oldRepoPath = join(OLD_REPOS, REPO_NAME);
+      execaSync('git', ['init', oldRepoPath], { stdio: 'pipe' });
+      execaSync('git', ['-C', oldRepoPath, 'commit', '--allow-empty', '-m', 'init'], {
+        stdio: 'pipe',
+      });
 
-      // ── Step 2: Create a Claude session with a unique marker ─────────
-      const sessionResult = await dockerExec(`
-        cd ${OLD_REPOS}/${REPO_NAME}
-        claude -p "Remember this exact test marker string: ${TEST_UUID}. Repeat it back to me exactly." \
-          --output-format json --model haiku --bare \
-          --dangerously-skip-permissions 2>/dev/null
-      `, { env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY! } });
+      // ── Step 3: Create a Claude session with a unique marker ──────────
+      const sessionResult = await execa('claude', [
+        '-p',
+        `Remember this exact test marker string: ${TEST_UUID}. Repeat it back to me exactly.`,
+        '--output-format', 'json',
+        '--model', 'haiku',
+        '--bare',
+        '--dangerously-skip-permissions',
+      ], {
+        cwd: oldRepoPath,
+        timeout: 120_000,
+      });
 
       // Extract session_id from JSON output
       let sessionId: string;
       try {
-        const parsed = JSON.parse(sessionResult.stdout);
-        sessionId = parsed.session_id;
+        sessionId = JSON.parse(sessionResult.stdout).session_id;
       } catch {
         // JSON might be on the last non-empty line
         const lines = sessionResult.stdout.trim().split('\n');
-        const lastLine = lines[lines.length - 1];
-        const parsed = JSON.parse(lastLine);
-        sessionId = parsed.session_id;
+        sessionId = JSON.parse(lines[lines.length - 1]).session_id;
       }
-
       expect(sessionId).toBeTruthy();
 
-      // Verify session files were created at old path
-      const oldClaudeDir = `-home-testuser-projects-old-repos-${REPO_NAME}`
-        .replace(/\//g, '-');
-      const sessionCheck = await dockerExec(
-        `ls ${CLAUDE_DIR}/projects/ | grep "${REPO_NAME}" || echo "NOT_FOUND"`,
-        { env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY! } },
-      );
-      expect(sessionCheck.stdout).not.toContain('NOT_FOUND');
+      // Verify session files were created in ~/.claude/projects/
+      const dirsBefore = readdirSync(REAL_PROJECTS_DIR).filter(d => d.includes(REPO_NAME));
+      expect(dirsBefore.length).toBeGreaterThan(0);
 
-      // ── Step 3: Run migration ────────────────────────────────────────
-      const migration = await runMigration(`${OLD_REPOS}`, {
-        env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY! },
+      // ── Step 4: Run migration ─────────────────────────────────────────
+      //
+      // MIGRATE_HOME → temp dir so shell configs aren't touched
+      // MIGRATE_CLAUDE_DIR → real ~/.claude/ so session data gets renamed
+      // MIGRATE_WORKSPACE → temp workspace
+      // MIGRATE_BACKUP_DIR → temp dir
+      await execa('bash', [MIGRATE_SCRIPT, '--source', OLD_REPOS, '--yes'], {
+        env: {
+          ...process.env,
+          MIGRATE_WORKSPACE: WORKSPACE,
+          MIGRATE_HOME: FAKE_HOME,
+          MIGRATE_CLAUDE_DIR: REAL_CLAUDE_DIR,
+          MIGRATE_BACKUP_DIR: BACKUP_DIR,
+        },
+        timeout: 120_000,
       });
 
-      // ── Step 4: Verify repo moved ────────────────────────────────────
-      const repoExists = await dockerExec(
-        `test -d ${REPOS_DIR}/${REPO_NAME} && echo "EXISTS" || echo "MISSING"`,
-        { env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY! } },
-      );
-      expect(repoExists.stdout.trim()).toBe('EXISTS');
+      // ── Step 5: Verify repo moved ─────────────────────────────────────
+      expect(existsSync(join(REPOS_DIR, REPO_NAME))).toBe(true);
+      expect(existsSync(oldRepoPath)).toBe(false);
 
-      // Verify removed from source
-      const sourceGone = await dockerExec(
-        `test -d ${OLD_REPOS}/${REPO_NAME} && echo "EXISTS" || echo "GONE"`,
-        { env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY! } },
-      );
-      expect(sourceGone.stdout.trim()).toBe('GONE');
+      // ── Step 6: Verify Claude project dir was renamed ─────────────────
+      const dirsAfter = readdirSync(REAL_PROJECTS_DIR).filter(d => d.includes(REPO_NAME));
+      expect(dirsAfter.length).toBeGreaterThan(0);
+      // The renamed dir should reference the new workspace path
+      expect(dirsAfter.some(d => d.includes('workspace'))).toBe(true);
 
-      // ── Step 5: Verify Claude project dir was renamed ────────────────
-      const projectDirs = await dockerExec(
-        `ls ${CLAUDE_DIR}/projects/ | grep "${REPO_NAME}"`,
-        { env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY! } },
-      );
-      expect(projectDirs.stdout).toContain('cloudbeds-repos');
+      // ── Step 7: Resume session from new location ──────────────────────
+      const resumeResult = await execa('claude', [
+        '-p',
+        'What was the test marker string I asked you to remember? Reply with just the marker.',
+        '--resume', sessionId,
+        '--output-format', 'json',
+        '--model', 'haiku',
+        '--bare',
+        '--dangerously-skip-permissions',
+      ], {
+        cwd: join(REPOS_DIR, REPO_NAME),
+        timeout: 120_000,
+      });
 
-      // ── Step 6: Resume session from new location ─────────────────────
-      const resumeResult = await dockerExec(`
-        cd ${REPOS_DIR}/${REPO_NAME}
-        claude -p "What was the test marker string I asked you to remember? Reply with just the marker." \
-          --resume ${sessionId} --output-format json --model haiku --bare \
-          --dangerously-skip-permissions 2>/dev/null
-      `, { env: { ANTHROPIC_API_KEY: process.env.ANTHROPIC_API_KEY! } });
-
-      // The response should contain our UUID
+      // The resumed session should recall our UUID
       expect(resumeResult.stdout).toContain(TEST_UUID);
-
-      // ── Step 7: Cleanup ──────────────────────────────────────────────
-      // Remove the test repo
-      await dockerExec(`rm -rf ${REPOS_DIR}/${REPO_NAME}`);
-
-      // Remove Claude project entries
-      await dockerExec(`
-        rm -rf ${CLAUDE_DIR}/projects/*${REPO_NAME}*
-        grep -v "${REPO_NAME}" ${CLAUDE_DIR}/history.jsonl > ${CLAUDE_DIR}/history.jsonl.tmp || true
-        mv ${CLAUDE_DIR}/history.jsonl.tmp ${CLAUDE_DIR}/history.jsonl
-      `);
-    }, 600_000); // 10 minute timeout for E2E
+    }, 600_000);
   },
 );

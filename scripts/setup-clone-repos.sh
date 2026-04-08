@@ -45,6 +45,10 @@ DEFAULT_CLONE_REPOS=(
 )
 
 clone_default_repos() {
+  # Disable errexit — conditional patterns (e.g. [[ ]] && action) return nonzero
+  # on the false branch which causes silent death under set -e
+  local _prev_opts; _prev_opts=$(set +o); set +e
+
   echo ""
   echo -e "${BOLD}Default Repositories${RESET}"
 
@@ -57,6 +61,7 @@ clone_default_repos() {
 
   if [[ ${#to_clone[@]} -eq 0 ]]; then
     ok "All default repos already present"
+    eval "$_prev_opts"
     return
   fi
 
@@ -64,11 +69,13 @@ clone_default_repos() {
   local cloned=0 failed=0
   for repo in "${to_clone[@]}"; do
     printf "  ${DIM}Cloning %s...${RESET}" "$repo"
-    if git clone --quiet "git@github.com:${ORG_NAME}/${repo}.git" "$WORKSPACE/repos/$repo" 2>/dev/null; then
+    local clone_err=""
+    if clone_err=$(git clone --quiet "git@github.com:${ORG_NAME}/${repo}.git" "$WORKSPACE/repos/$repo" 2>&1); then
       printf "\r\033[K  ${GREEN}✔${RESET} %s\n" "$repo"
       cloned=$((cloned + 1))
     else
       printf "\r\033[K  ${RED}✖${RESET} %s (failed)\n" "$repo"
+      if [[ -n "$clone_err" ]]; then printf "      ${DIM}%s${RESET}\n" "$clone_err"; fi
       failed=$((failed + 1))
     fi
   done
@@ -78,6 +85,8 @@ clone_default_repos() {
   else
     ok "Cloned ${cloned} default repos"
   fi
+
+  eval "$_prev_opts"
 }
 
 # ─── Additional repo browser ────────────────────────────────────────────────
@@ -86,13 +95,21 @@ PINNED_ADDITIONAL_REPOS=(bookingengine-front gx-whistle-guest payment-sdk-worksp
 declare -a CLONE_SELECTIONS=()
 
 clone_additional_repos() {
-  local mode="${1:-interactive}"
-  [[ "$mode" != "interactive" ]] && return
+  # Disable errexit — the TUI is full of [[ ]] && action patterns that return
+  # nonzero on the false branch, causing silent death under set -e
+  local _prev_opts; _prev_opts=$(set +o); set +e
 
-  [[ "$GH_AVAILABLE" != true ]] && {
-    warn "gh CLI not available — skipping additional repo browser"
+  local mode="${1:-interactive}"
+  if [[ "$mode" != "interactive" ]]; then
+    eval "$_prev_opts"
     return
-  }
+  fi
+
+  if [[ "$GH_AVAILABLE" != true ]]; then
+    warn "gh CLI not available — skipping additional repo browser"
+    eval "$_prev_opts"
+    return
+  fi
 
   echo ""
   echo -e "${BOLD}Additional Repositories${RESET}"
@@ -101,16 +118,19 @@ clone_additional_repos() {
   read -r answer
   case "$answer" in
     [Yy]*) ;;
-    *) return ;;
+    *) eval "$_prev_opts"; return ;;
   esac
 
   info "Fetching repository list from GitHub..."
 
   # Fetch all org repos sorted by most recently pushed
   local repo_data
+  local gh_err=""
   repo_data=$(gh api --paginate "orgs/${ORG_NAME}/repos?sort=pushed&direction=desc&per_page=100" \
-    --jq '.[] | "\(.name)\t\(.pushed_at)"' 2>/dev/null) || {
+    --jq '.[] | "\(.name)\t\(.pushed_at)"' 2>&1) || {
     warn "Failed to fetch repo list from GitHub"
+    if [[ -n "$repo_data" ]]; then printf "    ${DIM}%s${RESET}\n" "$repo_data"; fi
+    eval "$_prev_opts"
     return
   }
 
@@ -139,6 +159,7 @@ clone_additional_repos() {
 
   if [[ ${#all_repo_names[@]} -eq 0 ]]; then
     ok "No additional repos available to clone"
+    eval "$_prev_opts"
     return
   fi
 
@@ -166,6 +187,7 @@ clone_additional_repos() {
 
   if [[ ${#CLONE_SELECTIONS[@]} -eq 0 ]]; then
     info "No additional repos selected"
+    eval "$_prev_opts"
     return
   fi
 
@@ -173,11 +195,13 @@ clone_additional_repos() {
   local cloned=0 failed=0
   for repo in "${CLONE_SELECTIONS[@]}"; do
     printf "  ${DIM}Cloning %s...${RESET}" "$repo"
-    if git clone --quiet "git@github.com:${ORG_NAME}/${repo}.git" "$WORKSPACE/repos/$repo" 2>/dev/null; then
+    local clone_err=""
+    if clone_err=$(git clone --quiet "git@github.com:${ORG_NAME}/${repo}.git" "$WORKSPACE/repos/$repo" 2>&1); then
       printf "\r\033[K  ${GREEN}✔${RESET} %s\n" "$repo"
       cloned=$((cloned + 1))
     else
       printf "\r\033[K  ${RED}✖${RESET} %s (failed)\n" "$repo"
+      if [[ -n "$clone_err" ]]; then printf "      ${DIM}%s${RESET}\n" "$clone_err"; fi
       failed=$((failed + 1))
     fi
   done
@@ -187,6 +211,8 @@ clone_additional_repos() {
   else
     ok "Cloned ${cloned} additional repos"
   fi
+
+  eval "$_prev_opts"
 }
 
 # ─── Helpers ─────────────────────────────────────────────────────────────────
