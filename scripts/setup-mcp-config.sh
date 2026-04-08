@@ -50,7 +50,7 @@ setup_mcp_config() {
         timestamp="$(date '+%Y-%m-%d_%H-%M-%S')"
         local backup_path="$backup_dir/.mcp.json-${timestamp}"
         mv "$mcp_file" "$backup_path"
-        ok "Backed up existing config to ${backup_path}"
+        ok "Moved existing config to ${backup_path}"
         ;;
       *)
         ok "Keeping existing .mcp.json"
