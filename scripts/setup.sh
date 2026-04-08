@@ -21,6 +21,9 @@ OUTPUT_FILE="$CLAUDE_DIR/local-repos.md"
 ORG_NAME="cloudbeds"
 GITHUB_HOST="github.com"
 
+# Repos excluded from all lists (discovery, selection, cloning)
+EXCLUDED_REPOS=("cb-ai-workspace")
+
 # Colors (disabled if not a terminal)
 if [[ -t 1 ]]; then
   BOLD='\033[1m' DIM='\033[2m' GREEN='\033[32m' YELLOW='\033[33m'
@@ -158,6 +161,13 @@ discover_repos() {
 
     # Skip hidden dirs and the .claude directory itself
     [[ "$dirname" == .* ]] && continue
+
+    # Skip globally excluded repos
+    local excluded=false
+    for ex in "${EXCLUDED_REPOS[@]}"; do
+      [[ "$dirname" == "$ex" ]] && excluded=true && break
+    done
+    [[ "$excluded" == true ]] && continue
 
     if [[ -d "$dir/.git" ]]; then
       local remote_url

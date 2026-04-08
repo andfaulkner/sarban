@@ -177,9 +177,15 @@ clone_additional_repos() {
   declare -A repo_pushed_at=()
   declare -A repo_is_pinned=()
 
+  # Repos excluded from all lists
+  local -a _excluded_repos=("${EXCLUDED_REPOS[@]:-}")
+  declare -A _excluded_map
+  for ex in "${_excluded_repos[@]}"; do _excluded_map["$ex"]=true; done
+
   while IFS=$'\t' read -r name pushed_at; do
     [[ -z "$name" ]] && continue
     [[ "${existing_repos[$name]:-}" == true ]] && continue
+    [[ "${_excluded_map[$name]:-}" == true ]] && continue
     all_repo_names+=("$name")
     repo_pushed_at["$name"]="$pushed_at"
   done <<< "$repo_data"
