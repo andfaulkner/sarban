@@ -835,13 +835,7 @@ PROMPT_EOF
   fi
 }
 
-# ─── Phase 11: Setup MCP config ───────────────────────────────────────────────
-
-setup_mcp_config() {
-  "$SCRIPT_DIR/setup-mcp-config.sh"
-}
-
-# ─── Phase 12: Setup statusline ──────────────────────────────────────────────
+# ─── Phase 11: Setup statusline ──────────────────────────────────────────────
 
 setup_statusline() {
   local statusline_src="$CLAUDE_DIR/statusline.sh"
@@ -1003,7 +997,6 @@ main() {
   generate_repo_list
   generate_skills
   generate_repo_details
-  setup_mcp_config
   setup_statusline
 
   echo ""
