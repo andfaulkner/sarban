@@ -769,7 +769,7 @@ generate_repo_details() {
     return
   fi
 
-  info "Generating repo-details.md via Claude Code (this may take a minute)..."
+  info "Generating repo-details.md via Claude Code (this may take a few minutes)..."
 
   local repo_list
   repo_list=$(printf '%s\n' "${SELECTED_REPOS[@]}" | sort)
@@ -927,6 +927,47 @@ setup_statusline() {
 
 source "$SCRIPT_DIR/setup-clone-repos.sh"
 
+# ─── Integrate newly cloned repos into selections ───────────────────────────
+
+integrate_cloned_repos() {
+  [[ ${#NEWLY_CLONED_REPOS[@]} -eq 0 ]] && return
+
+  info "Adding ${#NEWLY_CLONED_REPOS[@]} newly cloned repos to selections..."
+
+  for repo in "${NEWLY_CLONED_REPOS[@]}"; do
+    # Skip if already selected
+    if printf '%s\n' "${SELECTED_REPOS[@]}" | grep -qx "$repo" 2>/dev/null; then
+      continue
+    fi
+
+    # Discover metadata for the new repo
+    local dir="$WORKSPACE/repos/$repo"
+    local remote_url
+    remote_url="$(git -C "$dir" remote get-url origin 2>/dev/null || echo "")"
+
+    if [[ -n "$remote_url" && "$remote_url" == *"$GITHUB_HOST"* ]]; then
+      local full_path
+      full_path="$(parse_remote "$remote_url")"
+      local owner="${full_path%%/*}"
+
+      DIR_REMOTE["$repo"]="$full_path"
+      DIR_REPO_NAME["$repo"]="${full_path##*/}"
+      DIR_IS_GITHUB["$repo"]=true
+      DIR_IS_ORG["$repo"]=$([[ "$owner" == "$ORG_NAME" ]] && echo true || echo false)
+    else
+      DIR_REMOTE["$repo"]="${remote_url:-local only}"
+      DIR_REPO_NAME["$repo"]="$repo"
+      DIR_IS_GITHUB["$repo"]=false
+      DIR_IS_ORG["$repo"]=false
+    fi
+
+    DIR_DESCRIPTION["$repo"]="$(extract_description "$repo")"
+    SELECTED_REPOS+=("$repo")
+  done
+
+  ok "Selections now include ${#SELECTED_REPOS[@]} repos"
+}
+
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
 main() {
@@ -955,14 +996,15 @@ main() {
   load_previous_selections
   interactive_select "$mode"
   prompt_custom_repos "$mode"
+  clone_default_repos
+  clone_additional_repos "$mode"
+  integrate_cloned_repos
   generate_context_file
   generate_repo_list
   generate_skills
   generate_repo_details
   setup_mcp_config
   setup_statusline
-  clone_default_repos
-  clone_additional_repos "$mode"
 
   echo ""
   ok "Done! Claude Code will now see your local repo context."
