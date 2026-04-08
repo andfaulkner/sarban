@@ -34,6 +34,9 @@ if [[ -z "${WORKSPACE:-}" ]]; then
     GH_AVAILABLE=false
   fi
 
+  # Repos excluded from all lists (must match setup.sh)
+  EXCLUDED_REPOS=("cb-ai-workspace")
+
   _CLONE_REPOS_STANDALONE="${_CLONE_REPOS_STANDALONE-true}"
 fi
 
