@@ -138,6 +138,55 @@ parse_remote() {
   echo "$url" | sed -E 's|.*github\.com[:/]||; s|\.git$||'
 }
 
+# ─── Shared: GitHub org repo list cache ─────────────────────────────────────
+
+REPO_CACHE_DIR="$WORKSPACE/tmp"
+REPO_CACHE_FILE="$REPO_CACHE_DIR/all-cloudbeds-repos.txt"
+REPO_CACHE_MAX_AGE=600  # 10 minutes in seconds
+REPO_CACHE_LOADED=false
+declare -A ORG_REPO_SET=()  # repo_name → true (populated from cache)
+
+# Fetch the org repo list from GitHub (or cache). Populates ORG_REPO_SET.
+load_org_repo_list() {
+  [[ "$REPO_CACHE_LOADED" == true ]] && return
+  [[ "$GH_AVAILABLE" != true ]] && return
+
+  mkdir -p "$REPO_CACHE_DIR"
+
+  local use_cache=false
+  local cache_age=0
+  if [[ -f "$REPO_CACHE_FILE" ]]; then
+    cache_age=$(( $(date +%s) - $(stat -f %m "$REPO_CACHE_FILE" 2>/dev/null || echo 0) ))
+    [[ $cache_age -lt $REPO_CACHE_MAX_AGE ]] && use_cache=true
+  fi
+
+  local repo_data
+  if [[ "$use_cache" == true ]]; then
+    info "Using cached org repo list ($(( cache_age / 60 ))m old)"
+    repo_data=$(<"$REPO_CACHE_FILE")
+  else
+    info "Fetching org repo list from GitHub..."
+    repo_data=$(gh api --paginate "orgs/${ORG_NAME}/repos?sort=pushed&direction=desc&per_page=100" \
+      --jq '.[] | "\(.name)\t\(.pushed_at)"' 2>&1) || {
+      warn "Failed to fetch repo list from GitHub"
+      if [[ -f "$REPO_CACHE_FILE" ]]; then
+        warn "Falling back to stale cache"
+        repo_data=$(<"$REPO_CACHE_FILE")
+      else
+        return
+      fi
+    }
+    echo "$repo_data" > "$REPO_CACHE_FILE"
+  fi
+
+  # Populate lookup set
+  while IFS=$'\t' read -r name _; do
+    [[ -n "$name" ]] && ORG_REPO_SET["$name"]=true
+  done <<< "$repo_data"
+
+  REPO_CACHE_LOADED=true
+}
+
 # ─── Phase 1: Discovery ──────────────────────────────────────────────────────
 
 declare -A DIR_REMOTE       # dirname → "owner/repo" or ""
@@ -216,6 +265,10 @@ discover_repos() {
 verify_github_repos() {
   [[ "$GH_AVAILABLE" != true ]] && return
 
+  # Load the org repo list (uses cache if fresh)
+  load_org_repo_list
+  [[ "$REPO_CACHE_LOADED" != true ]] && return
+
   info "Verifying repositories against ${ORG_NAME} GitHub org..."
   local verified=0 total=0
 
@@ -225,7 +278,7 @@ verify_github_repos() {
     total=$((total + 1))
 
     local repo_name="${DIR_REPO_NAME[$dirname]}"
-    if gh api "repos/${ORG_NAME}/${repo_name}" --jq '.name' &>/dev/null 2>&1; then
+    if [[ "${ORG_REPO_SET[$repo_name]:-}" == true ]]; then
       DIR_IS_ORG["$dirname"]=true
       verified=$((verified + 1))
     else
@@ -679,7 +732,18 @@ EOF
 
 generate_repo_list() {
   local list_file="$CLAUDE_DIR/selected-repos.txt"
-  printf '%s\n' "${SELECTED_REPOS[@]}" | sort > "$list_file"
+  local new_list
+  new_list=$(printf '%s\n' "${SELECTED_REPOS[@]}" | sort)
+
+  # Track whether the repo list changed (used to skip expensive regeneration)
+  REPOS_LIST_CHANGED=true
+  if [[ -f "$list_file" ]]; then
+    local old_list
+    old_list=$(<"$list_file")
+    [[ "$new_list" == "$old_list" ]] && REPOS_LIST_CHANGED=false
+  fi
+
+  echo "$new_list" > "$list_file"
   ok "Generated repo list: selected-repos.txt"
 }
 
@@ -776,6 +840,11 @@ generate_repo_details() {
   if ! command -v claude &>/dev/null; then
     warn "claude CLI not found — skipping repo-details.md generation"
     warn "Install Claude Code, then re-run this script to generate repo details."
+    return
+  fi
+
+  if [[ "${REPOS_LIST_CHANGED:-true}" == false && -f "$CLAUDE_DIR/repo-details.md" ]]; then
+    ok "Repo list unchanged — skipping repo-details.md regeneration"
     return
   fi
 
@@ -972,6 +1041,28 @@ integrate_cloned_repos() {
   ok "Selections now include ${#SELECTED_REPOS[@]} repos"
 }
 
+# ─── Phase 0: Optional repo migration ───────────────────────────────────────
+
+maybe_migrate_repos() {
+  echo -e "${BOLD}Migrate Repositories${RESET}"
+  echo -e "${DIM}If you have Cloudbeds repos cloned elsewhere, enter the source folder(s)${RESET}"
+  echo -e "${DIM}to move them into this workspace (comma-separated). Leave blank to skip.${RESET}"
+  echo ""
+  echo -e "  ${DIM}Example: ~/projects/mfd-repos,~/work/cloudbeds-other${RESET}"
+  echo ""
+  local source_input
+  read -rp "Source folder(s): " source_input
+
+  if [[ -z "$source_input" ]]; then
+    ok "Skipping migration"
+    echo ""
+    return
+  fi
+
+  "$SCRIPT_DIR/migrate-repos.sh" --source "$source_input"
+  echo ""
+}
+
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
 main() {
@@ -992,6 +1083,7 @@ main() {
       ;;
   esac
 
+  maybe_migrate_repos
   setup_env
   check_dependencies
   discover_repos
