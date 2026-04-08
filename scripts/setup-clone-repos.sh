@@ -37,6 +37,51 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   # Repos excluded from all lists (must match setup.sh)
   EXCLUDED_REPOS=("cb-ai-workspace")
 
+  # Shared cache variables (must match setup.sh)
+  REPO_CACHE_DIR="$WORKSPACE/tmp"
+  REPO_CACHE_FILE="$REPO_CACHE_DIR/all-cloudbeds-repos.txt"
+  REPO_CACHE_MAX_AGE=600
+  REPO_CACHE_LOADED=false
+  declare -A ORG_REPO_SET=()
+
+  load_org_repo_list() {
+    [[ "$REPO_CACHE_LOADED" == true ]] && return
+    [[ "$GH_AVAILABLE" != true ]] && return
+
+    mkdir -p "$REPO_CACHE_DIR"
+
+    local use_cache=false cache_age=0
+    if [[ -f "$REPO_CACHE_FILE" ]]; then
+      cache_age=$(( $(date +%s) - $(stat -f %m "$REPO_CACHE_FILE" 2>/dev/null || echo 0) ))
+      [[ $cache_age -lt $REPO_CACHE_MAX_AGE ]] && use_cache=true
+    fi
+
+    local repo_data
+    if [[ "$use_cache" == true ]]; then
+      info "Using cached org repo list ($(( cache_age / 60 ))m old)"
+      repo_data=$(<"$REPO_CACHE_FILE")
+    else
+      info "Fetching org repo list from GitHub..."
+      repo_data=$(gh api --paginate "orgs/${ORG_NAME}/repos?sort=pushed&direction=desc&per_page=100" \
+        --jq '.[] | "\(.name)\t\(.pushed_at)"' 2>&1) || {
+        warn "Failed to fetch repo list from GitHub"
+        if [[ -f "$REPO_CACHE_FILE" ]]; then
+          warn "Falling back to stale cache"
+          repo_data=$(<"$REPO_CACHE_FILE")
+        else
+          return
+        fi
+      }
+      echo "$repo_data" > "$REPO_CACHE_FILE"
+    fi
+
+    while IFS=$'\t' read -r name _; do
+      [[ -n "$name" ]] && ORG_REPO_SET["$name"]=true
+    done <<< "$repo_data"
+
+    REPO_CACHE_LOADED=true
+  }
+
   _CLONE_REPOS_STANDALONE="${_CLONE_REPOS_STANDALONE-true}"
 fi
 
@@ -129,45 +174,15 @@ clone_additional_repos() {
     *) eval "$_prev_opts"; return ;;
   esac
 
-  # Use cached repo list if fresh (< 15 minutes old), otherwise fetch from GitHub
-  local cache_dir="$WORKSPACE/tmp"
-  local cache_file="$cache_dir/all-cloudbeds-repos.txt"
-  local cache_max_age=900  # 15 minutes in seconds
+  # Load org repo list (uses shared cache from setup.sh, or fetches standalone)
+  load_org_repo_list
+  if [[ "$REPO_CACHE_LOADED" != true ]] || [[ ! -f "$REPO_CACHE_FILE" ]]; then
+    warn "No org repo list available — skipping additional repo browser"
+    eval "$_prev_opts"
+    return
+  fi
   local repo_data
-
-  mkdir -p "$cache_dir"
-
-  local use_cache=false
-  if [[ -f "$cache_file" ]]; then
-    local cache_age
-    cache_age=$(( $(date +%s) - $(stat -f %m "$cache_file" 2>/dev/null || echo 0) ))
-    if [[ $cache_age -lt $cache_max_age ]]; then
-      use_cache=true
-    fi
-  fi
-
-  if [[ "$use_cache" == true ]]; then
-    info "Using cached repository list ($(( cache_age / 60 ))m old)"
-    repo_data=$(<"$cache_file")
-  else
-    info "Fetching repository list from GitHub..."
-    local gh_err=""
-    repo_data=$(gh api --paginate "orgs/${ORG_NAME}/repos?sort=pushed&direction=desc&per_page=100" \
-      --jq '.[] | "\(.name)\t\(.pushed_at)"' 2>&1) || {
-      warn "Failed to fetch repo list from GitHub"
-      if [[ -n "$repo_data" ]]; then printf "    ${DIM}%s${RESET}\n" "$repo_data"; fi
-      # Fall back to stale cache if available
-      if [[ -f "$cache_file" ]]; then
-        warn "Falling back to stale cache"
-        repo_data=$(<"$cache_file")
-      else
-        eval "$_prev_opts"
-        return
-      fi
-    }
-    # Save to cache on successful fetch
-    echo "$repo_data" > "$cache_file"
-  fi
+  repo_data=$(<"$REPO_CACHE_FILE")
 
   # Get repos already present locally
   declare -A existing_repos
