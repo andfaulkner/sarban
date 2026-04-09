@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # =============================================================================
-# generate-integration-map.sh — Generate docs/integration-map/ via Claude agent
+# generate-integration-map.sh — Generate .claude/integration-map/ via Claude agent
 #
 # Runs the integration-finder agent to scan repos and produce a cross-repo
 # integration map. Can be sourced by setup.sh or run standalone.
@@ -34,7 +34,7 @@ fi
 
 generate_integration_map() {
   local agent_file="$WORKSPACE/.claude/agents/integration-finder.md"
-  local output_dir="$WORKSPACE/docs/integration-map"
+  local output_dir="$WORKSPACE/.claude/integration-map"
   local force="${1:-}"
 
   if ! command -v claude &>/dev/null; then
@@ -114,7 +114,7 @@ PROMPT_EOF
     warn "Integration map generation cancelled"
   elif [[ $claude_exit -eq 0 ]]; then
     if [[ -d "$output_dir" ]]; then
-      ok "Generated integration map at docs/integration-map/"
+      ok "Generated integration map at .claude/integration-map/"
     else
       warn "Claude ran but integration-map/ was not created"
     fi
