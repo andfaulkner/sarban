@@ -31,15 +31,18 @@ BACKUP_DIR="${MIGRATE_BACKUP_DIR:-$HOME_DIR/backups/$DATE_STAMP}"
 DRY_RUN=false
 AUTO_YES=false
 SOURCE_ARG=""
+MODE=""  # "migrate" or "symlink"
 LAST_REPLACE_MATCHED=false
 
 # Parse flags
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --source) SOURCE_ARG="$2"; shift 2 ;;
+    --symlink) MODE="symlink"; shift ;;
+    --migrate) MODE="migrate"; shift ;;
     --yes|-y) AUTO_YES=true; shift ;;
     --dry-run) DRY_RUN=true; shift ;;
-    --help|-h) echo "Usage: migrate-repos.sh [--source <paths>] [--yes] [--dry-run]"; exit 0 ;;
+    --help|-h) echo "Usage: migrate-repos.sh [--source <path>] [--symlink|--migrate] [--yes] [--dry-run]"; exit 0 ;;
     *) echo "Unknown option: $1" >&2; exit 1 ;;
   esac
 done
@@ -526,39 +529,161 @@ verify_migration() {
   echo ""
 }
 
+# ─── Symlink repos directory ────────────────────────────────────────────────
+
+symlink_repos() {
+  local target="$1"
+
+  # Expand ~ to $HOME
+  target="${target/#\~/$HOME_DIR}"
+
+  # Resolve to absolute path
+  if [[ ! "$target" = /* ]]; then
+    target="$(cd "$target" 2>/dev/null && pwd)" || {
+      err "Cannot resolve path: $target"
+      return 1
+    }
+  fi
+
+  if [[ ! -d "$target" ]]; then
+    err "Directory not found: $target"
+    return 1
+  fi
+
+  # Count git repos in the target
+  local repo_count=0
+  for d in "$target"/*/; do
+    [[ -d "$d" ]] && is_git_repo "$d" && repo_count=$((repo_count + 1))
+  done
+
+  if [[ $repo_count -eq 0 ]]; then
+    warn "No git repositories found in $target"
+    echo -n "  Continue anyway? [y/N] > "
+    local yn
+    read -r yn
+    [[ ! "$yn" =~ ^[Yy] ]] && return 1
+  else
+    info "Found $repo_count git repo(s) in $target"
+  fi
+
+  # Handle existing repos/ (directory, symlink, or absent)
+  if [[ -L "$REPOS_DIR" ]]; then
+    local current_target
+    current_target=$(readlink "$REPOS_DIR" 2>/dev/null || true)
+    if [[ "$current_target" == "$target" ]]; then
+      ok "repos/ already symlinked to $target"
+      return 0
+    fi
+    warn "repos/ is currently symlinked to: $current_target"
+    echo -n "  Replace with symlink to $target? [Y/n] > "
+    local yn
+    read -r yn
+    case "$yn" in
+      [Nn]*) info "Keeping existing symlink"; return 0 ;;
+    esac
+    rm "$REPOS_DIR"
+  elif [[ -d "$REPOS_DIR" ]]; then
+    # Check if the directory has any contents
+    local existing_count
+    existing_count=$(find "$REPOS_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | wc -l | tr -d ' ')
+    if [[ $existing_count -gt 0 ]]; then
+      warn "repos/ directory exists with $existing_count subdirectories"
+      echo "  Creating a symlink will replace the repos/ directory."
+      echo "  Existing contents will be moved to repos.bak/"
+      echo -n "  Continue? [y/N] > "
+      local yn
+      read -r yn
+      [[ ! "$yn" =~ ^[Yy] ]] && return 1
+      mv "$REPOS_DIR" "$WORKSPACE/repos.bak"
+      ok "Backed up repos/ → repos.bak/"
+    else
+      rmdir "$REPOS_DIR"
+    fi
+  fi
+
+  if [[ "$DRY_RUN" == true ]]; then
+    echo "  [dry-run] would symlink: repos/ → $target"
+    return 0
+  fi
+
+  ln -s "$target" "$REPOS_DIR"
+  ok "Symlinked repos/ → $target"
+}
+
 # ─── Main ────────────────────────────────────────────────────────────────────
 
 main() {
   echo ""
   echo -e "${BOLD}Cloudbeds Workspace — Repo Migration Tool${RESET}"
-  echo -e "${DIM}Moves repositories into this workspace and updates all path references.${RESET}"
   echo ""
+
+  # ── Choose mode ────────────────────────────────────────────────────────
+
+  local mode="$MODE"
+
+  if [[ -z "$mode" && -n "$SOURCE_ARG" ]]; then
+    # --source without --symlink/--migrate defaults to migrate
+    mode="migrate"
+  fi
+
+  if [[ -z "$mode" ]]; then
+    echo "  How would you like to set up your repos?"
+    echo ""
+    echo -e "    ${CYAN}1${RESET}) ${BOLD}Migrate${RESET}  — Move repos from another location into ./repos/"
+    echo -e "    ${CYAN}2${RESET}) ${BOLD}Symlink${RESET}  — Point ./repos/ to an existing folder (no files moved)"
+    echo -e "    ${CYAN}3${RESET}) ${BOLD}Skip${RESET}     — Keep current setup"
+    echo ""
+    local choice
+    read -rp "  Choose [1/2/3]: " choice
+    case "$choice" in
+      1) mode="migrate" ;;
+      2) mode="symlink" ;;
+      *) info "Skipping — keeping current setup."; echo ""; return 0 ;;
+    esac
+    echo ""
+  fi
+
+  # ── Symlink mode ───────────────────────────────────────────────────────
+
+  if [[ "$mode" == "symlink" ]]; then
+    local target=""
+    if [[ -n "$SOURCE_ARG" ]]; then
+      target="$SOURCE_ARG"
+      info "Target from --source flag: $target"
+    else
+      echo -e "  Enter the folder that contains your Cloudbeds repos."
+      echo -e "  ${DIM}Example: ~/projects/cloudbeds-repos${RESET}"
+      echo ""
+      read -rp "  Repos folder: " target
+    fi
+
+    if [[ -z "$target" ]]; then
+      warn "No path provided. Skipping."
+      echo ""
+      return 0
+    fi
+
+    symlink_repos "$target"
+    echo ""
+    return 0
+  fi
+
+  # ── Migrate mode ───────────────────────────────────────────────────────
 
   ensure_dir "$REPOS_DIR"
 
-  # ── Step 1: Ask about migrating external repos ──────────────────────────
-
-  echo -e "${BOLD}Step 1: Migrate existing repositories${RESET}"
-  echo ""
-  echo "  If you have Cloudbeds repos cloned elsewhere on your machine, this tool"
-  echo "  can move them into the ./repos/ folder and update all system-wide path"
-  echo "  references (Claude Code history, shell configs, IDE settings, etc.)."
-  echo ""
-  echo "  This performs an actual move (not copy) of each git repo directory."
-  echo "  A full backup of ~/.claude and shell configs is created first."
-  echo ""
-  echo "  To migrate, enter a comma-separated list of source folder(s) that"
-  echo "  contain your repos. All git repos found inside each folder will be moved."
-  echo "  Wrap paths containing commas in double quotes."
-  echo ""
   local source_input=""
   if [[ -n "$SOURCE_ARG" ]]; then
     source_input="$SOURCE_ARG"
     info "Source from --source flag: $source_input"
   else
+    echo "  Enter the folder(s) containing repos to move into this workspace."
+    echo "  This performs an actual move (not copy). A backup is created first."
+    echo "  Comma-separated; wrap paths containing commas in double quotes."
+    echo ""
     echo -e "  ${DIM}Example: ~/projects/mfd-repos,~/work/cloudbeds-other${RESET}"
     echo ""
-    read -rp "Source folder(s) to migrate from (Enter to skip): " source_input
+    read -rp "  Source folder(s) (Enter to skip): " source_input
   fi
 
   # Track old→new path mappings
@@ -574,24 +699,21 @@ main() {
     else
       echo ""
 
-      # ── Step 2: Backup ────────────────────────────────────────────────
-      echo -e "${BOLD}Step 2: Creating backups${RESET}"
+      echo -e "${BOLD}Creating backups${RESET}"
       echo ""
       do_backup
 
-      # ── Step 3: Move repos ────────────────────────────────────────────
-      echo -e "${BOLD}Step 3: Moving repositories${RESET}"
+      echo -e "${BOLD}Moving repositories${RESET}"
       echo ""
       move_repos_from_sources "${source_dirs[@]}"
 
       if [[ ${#OLD_PATHS[@]} -eq 0 ]]; then
         info "No repos were moved. Nothing to update."
         echo ""
-        exit 0
+        return 0
       fi
 
-      # ── Step 4: Update all path references ────────────────────────────
-      echo -e "${BOLD}Step 4: Updating path references${RESET}"
+      echo -e "${BOLD}Updating path references${RESET}"
       echo ""
 
       for i in "${!OLD_PATHS[@]}"; do
@@ -600,23 +722,20 @@ main() {
 
       ok "Updated .claude/settings.local.json (workspace)" 2>/dev/null
 
-      # ── Step 5: Scan additional locations ─────────────────────────────
-      echo -e "${BOLD}Step 5: Scanning for additional stale references${RESET}"
+      echo -e "${BOLD}Scanning for additional stale references${RESET}"
       echo ""
 
       for i in "${!OLD_PATHS[@]}"; do
         scan_additional_locations "${OLD_PATHS[$i]}" "${NEW_PATHS[$i]}"
       done
 
-      # ── Step 6: Custom locations ──────────────────────────────────────
-      echo -e "${BOLD}Step 6: Custom locations${RESET}"
+      echo -e "${BOLD}Custom locations${RESET}"
 
       for i in "${!OLD_PATHS[@]}"; do
         handle_custom_locations "${OLD_PATHS[$i]}" "${NEW_PATHS[$i]}"
       done
 
-      # ── Step 7: Verification ──────────────────────────────────────────
-      echo -e "${BOLD}Step 7: Verification${RESET}"
+      echo -e "${BOLD}Verification${RESET}"
       echo ""
 
       for i in "${!OLD_PATHS[@]}"; do
@@ -639,9 +758,6 @@ main() {
     echo -e "${DIM}Backups saved to: $BACKUP_DIR${RESET}"
     echo -e "${DIM}Run 'source ~/.bash_profile' (or open a new terminal) to pick up changes.${RESET}"
   fi
-
-  echo ""
-  echo -e "Next step: run ${CYAN}./cb setup${RESET} to configure your workspace."
   echo ""
 }
 

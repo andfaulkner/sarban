@@ -1044,22 +1044,8 @@ integrate_cloned_repos() {
 # ─── Phase 0: Optional repo migration ───────────────────────────────────────
 
 maybe_migrate_repos() {
-  echo -e "${BOLD}Migrate Repositories${RESET}"
-  echo -e "${DIM}If you have Cloudbeds repos cloned elsewhere, enter the source folder(s)${RESET}"
-  echo -e "${DIM}to move them into this workspace (comma-separated). Leave blank to skip.${RESET}"
-  echo ""
-  echo -e "  ${DIM}Example: ~/projects/mfd-repos,~/work/cloudbeds-other${RESET}"
-  echo ""
-  local source_input
-  read -rp "Source folder(s): " source_input
-
-  if [[ -z "$source_input" ]]; then
-    ok "Skipping migration"
-    echo ""
-    return
-  fi
-
-  "$SCRIPT_DIR/migrate-repos.sh" --source "$source_input"
+  # Delegate to migrate-repos.sh which handles the mode choice (migrate/symlink/skip)
+  "$SCRIPT_DIR/migrate-repos.sh"
   echo ""
 }
 
