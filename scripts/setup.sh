@@ -920,11 +920,30 @@ setup_statusline() {
   local statusline_src="$CLAUDE_DIR/statusline.sh"
   local statusline_dest="$HOME/.claude/statusline.sh"
   local settings_file="$HOME/.claude/settings.json"
+  local backup_dir="$HOME/tmp"
+  local backup_path="$backup_dir/statusline.sh"
+  local did_backup=false
 
   [[ ! -f "$statusline_src" ]] && return
 
   echo ""
   echo -e "${BOLD}Statusline Configuration${RESET}"
+  echo ""
+  echo "  This workspace includes an advanced Claude Code status line that shows"
+  echo "  context about your current repos, branch, and environment."
+  echo ""
+  echo -n "  Install advanced status line? [Y/n] > "
+  local want_statusline
+  read -r want_statusline
+  want_statusline="${want_statusline:-y}"
+
+  case "$want_statusline" in
+    [Yy]*) ;;
+    *)
+      warn "Skipped statusline setup"
+      return
+      ;;
+  esac
 
   # --- Symlink ---
   if [[ -L "$statusline_dest" ]]; then
@@ -933,39 +952,44 @@ setup_statusline() {
     if [[ "$current_target" == "$statusline_src" ]]; then
       ok "Statusline symlink already configured"
     else
-      warn "Statusline symlink points to: $current_target"
-      echo -n "  Update to point to ${statusline_src}? [Y/n] > "
+      warn "~/.claude/statusline.sh is already symlinked to: $current_target"
+      echo -n "  Back up original and replace? [y/N] > "
       local answer
       read -r answer
-      answer="${answer:-y}"
       case "$answer" in
-        [Yy]*) ln -sf "$statusline_src" "$statusline_dest"; ok "Updated symlink" ;;
+        [Yy]*)
+          mkdir -p "$backup_dir"
+          cp -P "$statusline_dest" "$backup_path"
+          did_backup=true
+          ln -sf "$statusline_src" "$statusline_dest"
+          ok "Replaced symlink (original backed up)"
+          ;;
         *) warn "Keeping existing symlink" ;;
       esac
     fi
   elif [[ -f "$statusline_dest" ]]; then
-    warn "~/.claude/statusline.sh exists as a regular file (not a symlink)"
-    echo -n "  Replace with symlink to workspace copy? [y/N] > "
+    warn "~/.claude/statusline.sh already exists as a regular file"
+    echo -n "  Back up original and replace with symlink? [y/N] > "
     local answer
     read -r answer
     case "$answer" in
-      [Yy]*) ln -sf "$statusline_src" "$statusline_dest"; ok "Replaced with symlink" ;;
+      [Yy]*)
+        mkdir -p "$backup_dir"
+        cp "$statusline_dest" "$backup_path"
+        did_backup=true
+        ln -sf "$statusline_src" "$statusline_dest"
+        ok "Replaced with symlink (original backed up)"
+        ;;
       *) warn "Keeping existing file" ;;
     esac
   else
-    echo -e "${DIM}Create symlink: ~/.claude/statusline.sh -> workspace copy?${RESET}"
-    echo -n "  [Y/n] > "
-    local answer
-    read -r answer
-    answer="${answer:-y}"
-    case "$answer" in
-      [Yy]*)
-        mkdir -p "$HOME/.claude"
-        ln -sf "$statusline_src" "$statusline_dest"
-        ok "Created statusline symlink"
-        ;;
-      *) warn "Skipped — create manually when ready" ;;
-    esac
+    mkdir -p "$HOME/.claude"
+    ln -sf "$statusline_src" "$statusline_dest"
+    ok "Created statusline symlink: ~/.claude/statusline.sh → workspace copy"
+  fi
+
+  if [[ "$did_backup" == true ]]; then
+    info "Original statusline.sh backed up to: $backup_path"
   fi
 
   # --- settings.json statusLine entry ---
