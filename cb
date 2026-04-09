@@ -55,7 +55,7 @@ check_setup() {
 COMMANDS=(
   "setup:Configure workspace — select repos, generate context and skills:setup.sh"
   "setup-mcp:Configure MCP servers from template:setup-mcp-config.sh"
-  "migrate:Migrate repos from another location into this workspace:migrate-repos.sh"
+  "migrate:Migrate or symlink repos from another location:migrate-repos.sh"
   "git:Multi-repo git operations (status, branches, pull, etc.):cb-git"
   "status:Git status across all selected repos:cb-git status"
   "branches:Current branch in each selected repo:cb-git branches"
@@ -112,7 +112,7 @@ show_help() {
   echo -e "  ${BOLD}Workspace${RESET}"
   echo -e "    ${CYAN}setup${RESET}         Configure workspace — select repos, generate context and skills"
   echo -e "    ${CYAN}setup-mcp${RESET}     Configure MCP servers from template"
-  echo -e "    ${CYAN}migrate${RESET}       Migrate repos from another location into this workspace"
+  echo -e "    ${CYAN}migrate${RESET}       Migrate or symlink repos from another location"
   echo ""
   echo -e "  ${BOLD}Git (multi-repo)${RESET}"
   echo -e "    ${CYAN}git${RESET} <cmd>     Run any cb-git subcommand (status, branches, diff, etc.)"
@@ -143,7 +143,7 @@ interactive_select() {
 
   menu_names+=("setup")       ; menu_descs+=("Configure workspace — select repos, generate context and skills") ; menu_cmds+=("setup")
   menu_names+=("setup-mcp")   ; menu_descs+=("Configure MCP servers from template")                            ; menu_cmds+=("setup-mcp")
-  menu_names+=("migrate")     ; menu_descs+=("Migrate repos from another location into this workspace")         ; menu_cmds+=("migrate")
+  menu_names+=("migrate")     ; menu_descs+=("Migrate or symlink repos from another location")                  ; menu_cmds+=("migrate")
   menu_names+=("git status")  ; menu_descs+=("Git status across all selected repos")                            ; menu_cmds+=("status")
   menu_names+=("git branches"); menu_descs+=("Current branch in each selected repo")                            ; menu_cmds+=("branches")
   menu_names+=("git changes") ; menu_descs+=("Compact view of repos with uncommitted changes")                  ; menu_cmds+=("changes")
