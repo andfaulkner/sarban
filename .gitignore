@@ -38,6 +38,8 @@
 .claude/auto-memory/
 .claude/todos/
 .claude/repo-oneliners.txt
+.claude/integration-map/
+
 **/.DS_Store
 
 # ─── Everything else caught by deny-all ──────────
