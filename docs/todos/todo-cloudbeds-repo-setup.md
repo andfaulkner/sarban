@@ -9,6 +9,47 @@ TODOS FOR REPO
 [ ] Get it to generate an architecture diagram after repos are cloned, skills generated, etc.
   - Get the repo to read the architecture diagram on load.
 
+[ ] Fix CLAUDE.md
+-   The main problem this codebase solves is how to use Claude Code with polyrepo setups - that is, how to make it aware of multiple separate codebases and work across multiple repos effectively.
+    -   This includes (but isn't limited to):
+        -   Allowing you to modify what codebases it examines on-the-fly
+        -   Creating integrated information for it to consume about the interactions between the repositories
+        -   Creating the actual structure for a multiple-repo workspace Claude Code can wrap
+        -   Providing utilities to ease working with the selected repos, and with workspace itself
+        -   Giving it a base of information it can use to figure out what codebases need to be changed to complete any given ticket
+-   Generate it with it kept in mind that this is a DYNAMIC repository.
+    -   The only default repos always present are mfd, mfd, mfd-common, mfd-core, mfd-translations, mfd-common-permissions, mfd-docker-frontend, mfd-remotes, mfd-modules, and mfd-root
+    -   The rest are dynamically grabbed based on what the user selects from the list of repos in ./repos, and what the user opts to clone.
+        -   DO NOT list information on the specific set of repos currently in ./repos in CLAUDE.md or README.md.
+        -   This info gets grabbed from files in ./.claude, such as `.claude/local-repos.md`, `.claude/repo-details.md`, `.claude/repo-oneliners.txt`, `.claude/selected-repos.md`.
+        -    `.claude/repo-details.md` exists, read it when you need details about a specific repository's architecture, commands, or conventions.
+        -   Generated info also goes in .claude/integration-map
+    -   The setup script is important. This is the order of operations it uses:
+        1. maybe_migrate_repos
+        2. setup_env
+        3. check_dependencies
+        4. clone_default_repos
+        5. discover_repos
+        6. verify_github_repos
+        7. detect_backups
+        8. load_previous_selections
+        9. interactive_select "$mode"
+        10. prompt_custom_repos "$mode"
+        11. clone_additional_repos "$mode"
+        12. integrate_cloned_repos
+        13. generate_missing_claude_md
+        14. generate_context_file
+        15. generate_repo_list
+        16. generate_skills
+        17. generate_repo_details
+        18. generate_repo_oneliners
+        19. generate_integration_map
+        20. setup_statusline
+        -   Check the setup script for what each of those does, in ./setup.sh
+-   The most important entry point file is ./cb
+    -   Look at each command it provides
+-   Also check the ./.gitignore file to see what's actually in this repo's scope.
+-   Note that the repo is meant to ignore anything in the ./repos folder that isn't selected in .claude/selected-repos.text
 
 [ ] Fix "-expert" skills so they're more useful
   - More emphasis on giving some direct info IN the skill
