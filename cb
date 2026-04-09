@@ -96,7 +96,7 @@ run_command() {
       while IFS=$'\t' read -r repo desc; do
         [[ -z "$repo" ]] && continue
         desc="${desc:-No description available}"
-        if [[ "$repo" == "mfd" || "$repo" == "myfrontdesk-docker-local" ]]; then
+        if [[ "$repo" == "mfd" || "$repo" == "mfd-docker-frontend" ]]; then
           printf "  ${CYAN}${BOLD}%-38s${RESET} %s\n" "$repo" "${desc:0:80}"
         else
           printf "  ${CYAN}%-38s${RESET} ${DIM}%s${RESET}\n" "$repo" "${desc:0:80}"
