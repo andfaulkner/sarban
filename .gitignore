@@ -37,6 +37,7 @@
 .claude/skills/repo-expert-*/
 .claude/auto-memory/
 .claude/todos/
+.claude/repo-oneliners.txt
 **/.DS_Store
 
 # ─── Everything else caught by deny-all ──────────
