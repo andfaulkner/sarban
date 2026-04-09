@@ -1,7 +1,7 @@
 ---
 name: integration-finder
 description: >
-  Scan workspace repos and generate cross-repo integration map at docs/integration-map/.
+  Scan workspace repos and generate cross-repo integration map at .claude/integration-map/.
   Use when needing to understand how repos interact or map architecture.
 argument-hint: "[repo1 repo2...] or --force"
 ---
@@ -10,7 +10,7 @@ argument-hint: "[repo1 repo2...] or --force"
 
 Generates a persistent integration map documenting how all selected repos interact — NPM dependencies, Module Federation, Docker services, API endpoints, and source-level imports.
 
-Output is written to `docs/integration-map/` (7 files: 5 markdown detail files, 1 README, 1 JSON).
+Output is written to `.claude/integration-map/` (7 files: 5 markdown detail files, 1 README, 1 JSON).
 
 ## Execution
 
