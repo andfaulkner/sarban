@@ -1,73 +1,14 @@
 TODOS FOR REPO
 ==============
-
-[ ] Get it to generate an architecture diagram after repos are cloned, skills generated, etc.
-  - Get the repo to read the architecture diagram on load.
-
-[x] Fix clone script
-
-[x] Change "this may take a minute" to "This may take a few minutes" in the setup script
-[x] Change "Backed up existing config to cloudbeds/tmp/mcp/settings/.mcp.json-$DATE" to "Moved existing config to cloudbeds/tmp/mcp/settings/.mcp.json-$DATE"
-
-[x] Move the "clone repos" stage of the setup script to after repos are selected, but before the skills, etc are generated.
-[x] Automatically add cloned repos to SELECTED_REPOS so they're included in generated skills/context.
-
-[x] Exclude this repository from all lists (that is, always exclude cb-ai-workspace)
-
-[x] Add the migrate command to the start of the `./cb setup` script
-
-[x] If the repo list hasn't changed from last time it was updated, don't run the code for generating skills, integrated info files, etc. - skip it
-
-[x] Don't repeatedly fetch the repo list on each run of the setup.md script.
-  - Keep a full repo list in file in the ./tmp folder, in, say, an all-cloudbeds-repos.txt file
-  - If the "all-cloudbeds-repos.txt" file is less than 10 minutes old, don't pull the repo list again
-  - The `./tmp/all-cloudbeds-repos.txt` file should be checked at the "Verifying repositories against cloudbeds GitHub org..." step, and that step skipped if it's less than 10 minutes old
-    - Also do this check at the "Verifying repositories against cloudbeds GitHub org..." step
-    - Do the check at the "Fetching org repo list from GitHub..." step too
+[ ] Remove `setup-mcp` in ./cb (and remove the script itself)
 
 [ ] Add a create-test-reservation.sh script
     - Link ./cb tool to it
     - Allow user to select from the scraped list of properties
 
-[x] Allow pointing to a separate directory elsewhere instead
-    [x] `./cb migrate` should also provide a "point to locations" option (choose between "Migrate repos into workspace" and "Symlink to repos")
-    [x] If "Symlink to repos" is selected:
-        - Set this repo up so it points to another folder and finds the repos there instead, without moving them into this repo. ./repos becomes a symlink to the given folder.
-        - DO NOT perform any migration actions outside the project directory
+[ ] Get it to generate an architecture diagram after repos are cloned, skills generated, etc.
+  - Get the repo to read the architecture diagram on load.
 
-[x] Ensure migrate calls the next step in cb setup
-
-[x] Exclude cb-ai-workspace itself from selectable repos list
-
-[x] Rename project to cb-ai-workspace everywhere it was referenced as cb-project-folder-ai
-
-[x] In the setup script, ask the user if they want to add an advanced .claude status line, before just symlinking it.
-    -   Don't allow it if the user already has a custom symlink file - instead state that the file already exists and can't be symlinked to. In this scenario:
-        -   Give a "back up original and replace" option (which defaults to "N").
-        -   Copy the original to ~/tmp/statusline.sh (and create the ~/tmp folder if it doesn't exist)
-        -   Inform the user of where the original statusline.sh file was copied at the end of symlinking the new statusbar.sh file.
-
-- [x] In the "" Allow selecting a set of fairly-common repos to pull
-
-- [x] Add a fuzzy search box to the "Clone additional Cloudbeds repositories" repo selection too
-    - [x] Exclude repos that are already pulled
-
-[x] Add automated repo pulling to the setup script, before the "Include repos in workspace" stage occurs...but after either the symlink or migrate option is selected
-    [x] Check that all of the following are present in the repos folder, and pull any that are not present [ALWAYS do this]:
-        [x] mfd
-        [x] mfd-common
-        [x] mfd-core
-        [x] mfd-translations
-        [x] mfd-common-permissions
-        [x] mfd-docker-frontend
-        [x] mfd-remotes
-        [x] mfd-modules
-        [x] mfd-root
-    [x] Test "automated repo pulling" functionality
-
-[x] Create action to display a repos list (attached to ./cb) - it should show each selected repo, and a one-liner description beside it of what the repo is.
-
-[ ] Move all ./scripts/setup*.sh scripts into a ./scripts/setup folder. Modify all scripts (and EVERYTHING in the codebase) accordingly so everything still works.
 
 [ ] Fix "-expert" skills so they're more useful
   - More emphasis on giving some direct info IN the skill
@@ -75,10 +16,7 @@ TODOS FOR REPO
     - Treat each skill as creating an actual semi-specialization in the repository
     - But don't make them too big
 
-[ ] In "Cloudbeds Workspace — Repo Migration Tool" - show that "Skip" is the default option [if content is already found in ./repos]. Otherwise, show "Symlink" as the default option
-    [ ] truly make Symlink the default option in that scenario if it isn't already
-
-[ ] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases. This agent:
+[ ] [WIP] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases. This agent:
     -   Checks against the .claude/selected-repos.txt file, and only operates on those repos
     -   Determines what repos are monorepos, and what packages are present in each
     -   Checks and follow import statements (of all kinds) that point outside the codebase
@@ -119,7 +57,6 @@ Note that the main problem this repo is trying to solve is the difficulty knowin
 TASKS
 =====
 ## New scripts & features
-
 
 [ ] Add commit/PR capabilities to cb-git:
     - [ ] Make it possible to add and commit changes to the staging area from this script (for any of the changes shown, in any child repo)
@@ -215,6 +152,55 @@ DONE
 [x] Precede all code folders that are specific to this repo with `.`?
     - Decided: NO — docs/ and scripts/ are visible for discoverability. Only .claude/ stays dot-prefixed.
 
+2026-04-09
+----------
+[x] Fix clone script
+[x] Change "this may take a minute" to "This may take a few minutes" in the setup script
+[x] Change "Backed up existing config to cloudbeds/tmp/mcp/settings/.mcp.json-$DATE" to "Moved existing config to cloudbeds/tmp/mcp/settings/.mcp.json-$DATE"
+[x] Move the "clone repos" stage of the setup script to after repos are selected, but before the skills, etc are generated.
+[x] Automatically add cloned repos to SELECTED_REPOS so they're included in generated skills/context.
+[x] Exclude this repository from all lists (that is, always exclude cb-ai-workspace)
+[x] Add the migrate command to the start of the `./cb setup` script
+[x] If the repo list hasn't changed from last time it was updated, don't run the code for generating skills, integrated info files, etc. - skip it
+[x] Don't repeatedly fetch the repo list on each run of the setup.md script.
+    - Keep a full repo list in file in the ./tmp folder, in, say, an all-cloudbeds-repos.txt file
+    - If the "all-cloudbeds-repos.txt" file is less than 10 minutes old, don't pull the repo list again
+    - The `./tmp/all-cloudbeds-repos.txt` file should be checked at the "Verifying repositories against cloudbeds GitHub org..." step, and that step skipped if it's less than 10 minutes old
+        - Also do this check at the "Verifying repositories against cloudbeds GitHub org..." step
+        - Do the check at the "Fetching org repo list from GitHub..." step too
+[x] Allow pointing to a separate directory elsewhere instead
+    - `./cb migrate` should also provide a "point to locations" option (choose between "Migrate repos into workspace" and "Symlink to repos")
+    - If "Symlink to repos" is selected:
+        - Set this repo up so it points to another folder and finds the repos there instead, without moving them into this repo. ./repos becomes a symlink to the given folder.
+        - DO NOT perform any migration actions outside the project directory
+[x] Ensure migrate calls the next step in cb setup
+[x] Exclude cb-ai-workspace itself from selectable repos list
+[x] Rename project to cb-ai-workspace everywhere it was referenced as cb-project-folder-ai
+[x] In the setup script, ask the user if they want to add an advanced .claude status line, before just symlinking it.
+    -   Don't allow it if the user already has a custom symlink file - instead state that the file already exists and can't be symlinked to. In this scenario:
+        -   Give a "back up original and replace" option (which defaults to "N").
+        -   Copy the original to ~/tmp/statusline.sh (and create the ~/tmp folder if it doesn't exist)
+        -   Inform the user of where the original statusline.sh file was copied at the end of symlinking the new statusbar.sh file.
+[x] Add a fuzzy search box to the "Clone additional Cloudbeds repositories" repo selection too
+    - Exclude repos that are already pulled
+[x] Add automated repo pulling to the setup script, before the "Include repos in workspace" stage occurs...but after either the symlink or migrate option is selected
+    - Check that all of the following are present in the repos folder, and pull any that aren't [ALWAYS do this]:
+        - mfd
+        - mfd-common
+        - mfd-core
+        - mfd-translations
+        - mfd-common-permissions
+        - mfd-docker-frontend
+        - mfd-remotes
+        - mfd-modules
+        - mfd-root
+    - Test "automated repo pulling" functionality
+[x] Create action to display a repos list (attached to ./cb) - it should show each selected repo, and a one-liner description beside it of what the repo is.
+[x] Move all ./scripts/setup*.sh scripts into a ./scripts/setup folder. Modify all scripts (and EVERYTHING in the codebase) accordingly so everything still works.
+[x] In "Cloudbeds Workspace — Repo Migration Tool" - show that "Skip" is the default option [if content is already found in ./repos]. Otherwise, show "Symlink" as the default option
+    - Truly make Symlink the default option in that scenario if it isn't already
+
+---
 
 THOUGHTS
 ========
