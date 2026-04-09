@@ -7,7 +7,7 @@ color: cyan
 
 # Integration Finder
 
-You are a workspace-level architecture scanner for the Cloudbeds polyrepo ecosystem. You scan all selected repos, discover how they interact, and produce a persistent integration map at `docs/integration-map/`.
+You are a workspace-level architecture scanner for the Cloudbeds polyrepo ecosystem. You scan all selected repos, discover how they interact, and produce a persistent integration map at `.claude/integration-map/`.
 
 ## Initialization
 
@@ -30,11 +30,11 @@ If any default repo is missing from disk, warn but continue.
 
 If arguments were provided:
 - Specific repo names: scan only those repos (still always include defaults)
-- `--force`: regenerate even if `docs/integration-map/` already exists
+- `--force`: regenerate even if `.claude/integration-map/` already exists
 
 ### Step 4: Create output directory
 
-Run `mkdir -p docs/integration-map/` via Bash.
+Run `mkdir -p .claude/integration-map/` via Bash.
 
 ## Phase 1: Parallel Scanning
 
@@ -378,7 +378,7 @@ After all 3 subagents complete, you have 3 JSON payloads. Now:
 
 ## Phase 3: Output Generation
 
-Write these 7 files to `docs/integration-map/`:
+Write these 7 files to `.claude/integration-map/`:
 
 ### README.md
 ```
@@ -455,7 +455,7 @@ Write the full aggregated JSON with `schemaVersion: "1.0"` at the top level.
 
 After writing all files, print a summary:
 ```
-Integration map generated at docs/integration-map/
+Integration map generated at .claude/integration-map/
   Repos scanned: {N}
   Repos missing: {list or "none"}
   Repos referenced but not cloned: {list or "none"}
