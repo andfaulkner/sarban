@@ -627,14 +627,34 @@ main() {
   fi
 
   if [[ -z "$mode" ]]; then
+    # Determine if repos/ already has content (directory with children, or a symlink)
+    local has_repos=false
+    if [[ -L "$REPOS_DIR" ]]; then
+      has_repos=true
+    elif [[ -d "$REPOS_DIR" ]] && find "$REPOS_DIR" -mindepth 1 -maxdepth 1 -type d 2>/dev/null | grep -q .; then
+      has_repos=true
+    fi
+
     echo "  How would you like to set up your repos?"
     echo ""
-    echo -e "    ${CYAN}1${RESET}) ${BOLD}Migrate${RESET}  — Move repos from another location into ./repos/"
-    echo -e "    ${CYAN}2${RESET}) ${BOLD}Symlink${RESET}  — Point ./repos/ to an existing folder (no files moved)"
-    echo -e "    ${CYAN}3${RESET}) ${BOLD}Skip${RESET}     — Keep current setup"
-    echo ""
-    local choice
-    read -rp "  Choose [1/2/3]: " choice
+    if [[ "$has_repos" == true ]]; then
+      echo -e "    ${CYAN}1${RESET}) ${BOLD}Migrate${RESET}  — Move repos from another location into ./repos/"
+      echo -e "    ${CYAN}2${RESET}) ${BOLD}Symlink${RESET}  — Point ./repos/ to an existing folder (no files moved)"
+      echo -e "    ${CYAN}3${RESET}) ${BOLD}Skip${RESET}     — Keep current setup ${DIM}(default)${RESET}"
+      echo ""
+      local choice
+      read -rp "  Choose [1/2/3]: " choice
+      choice="${choice:-3}"
+    else
+      echo -e "    ${CYAN}1${RESET}) ${BOLD}Migrate${RESET}  — Move repos from another location into ./repos/"
+      echo -e "    ${CYAN}2${RESET}) ${BOLD}Symlink${RESET}  — Point ./repos/ to an existing folder (no files moved) ${DIM}(default)${RESET}"
+      echo -e "    ${CYAN}3${RESET}) ${BOLD}Skip${RESET}     — Keep current setup"
+      echo ""
+      local choice
+      read -rp "  Choose [1/2/3]: " choice
+      choice="${choice:-2}"
+    fi
+
     case "$choice" in
       1) mode="migrate" ;;
       2) mode="symlink" ;;
