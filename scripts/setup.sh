@@ -1135,6 +1135,7 @@ setup_statusline() {
 # ─── Phase 13–14: Clone repos (sourced from separate script) ────────────────
 
 source "$SCRIPT_DIR/setup-clone-repos.sh"
+source "$SCRIPT_DIR/generate-repo-oneliners.sh"
 
 # ─── Integrate newly cloned repos into selections ───────────────────────────
 
@@ -1221,6 +1222,7 @@ main() {
   generate_repo_list
   generate_skills
   generate_repo_details
+  generate_repo_oneliners
   setup_statusline
 
   echo ""

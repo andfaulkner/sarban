@@ -56,6 +56,7 @@ COMMANDS=(
   "setup:Configure workspace — select repos, generate context and skills:setup.sh"
   "setup-mcp:Configure MCP servers from template:setup-mcp-config.sh"
   "migrate:Migrate or symlink repos from another location:migrate-repos.sh"
+  "list-repos:List selected repos with descriptions:list-repos"
   "git:Multi-repo git operations (status, branches, pull, etc.):cb-git"
   "status:Git status across all selected repos:cb-git status"
   "branches:Current branch in each selected repo:cb-git branches"
@@ -78,6 +79,30 @@ run_command() {
       ;;
     migrate)
       exec "$SCRIPTS_DIR/migrate-repos.sh" "$@"
+      ;;
+    list-repos)
+      local oneliners_file="$SCRIPT_DIR/.claude/repo-oneliners.txt"
+      if [[ ! -f "$oneliners_file" ]]; then
+        # Generate on the fly if missing
+        "$SCRIPTS_DIR/generate-repo-oneliners.sh" 2>/dev/null
+      fi
+      if [[ ! -f "$oneliners_file" ]]; then
+        echo -e "${RED}No repo data found.${RESET} Run ${CYAN}./cb setup${RESET} first." >&2
+        exit 1
+      fi
+      echo ""
+      echo -e "${BOLD}Selected Repositories${RESET}"
+      echo ""
+      while IFS=$'\t' read -r repo desc; do
+        [[ -z "$repo" ]] && continue
+        desc="${desc:-No description available}"
+        if [[ "$repo" == "mfd" || "$repo" == "myfrontdesk-docker-local" ]]; then
+          printf "  ${CYAN}${BOLD}%-38s${RESET} %s\n" "$repo" "${desc:0:80}"
+        else
+          printf "  ${CYAN}%-38s${RESET} ${DIM}%s${RESET}\n" "$repo" "${desc:0:80}"
+        fi
+      done < "$oneliners_file"
+      echo ""
       ;;
     git)
       exec "$SCRIPTS_DIR/cb-git" "$@"
@@ -113,6 +138,7 @@ show_help() {
   echo -e "    ${CYAN}setup${RESET}         Configure workspace — select repos, generate context and skills"
   echo -e "    ${CYAN}setup-mcp${RESET}     Configure MCP servers from template"
   echo -e "    ${CYAN}migrate${RESET}       Migrate or symlink repos from another location"
+  echo -e "    ${CYAN}list-repos${RESET}    List selected repos with descriptions"
   echo ""
   echo -e "  ${BOLD}Git (multi-repo)${RESET}"
   echo -e "    ${CYAN}git${RESET} <cmd>     Run any cb-git subcommand (status, branches, diff, etc.)"
@@ -144,6 +170,7 @@ interactive_select() {
   menu_names+=("setup")       ; menu_descs+=("Configure workspace — select repos, generate context and skills") ; menu_cmds+=("setup")
   menu_names+=("setup-mcp")   ; menu_descs+=("Configure MCP servers from template")                            ; menu_cmds+=("setup-mcp")
   menu_names+=("migrate")     ; menu_descs+=("Migrate or symlink repos from another location")                  ; menu_cmds+=("migrate")
+  menu_names+=("list-repos")  ; menu_descs+=("List selected repos with descriptions")                          ; menu_cmds+=("list-repos")
   menu_names+=("git status")  ; menu_descs+=("Git status across all selected repos")                            ; menu_cmds+=("status")
   menu_names+=("git branches"); menu_descs+=("Current branch in each selected repo")                            ; menu_cmds+=("branches")
   menu_names+=("git changes") ; menu_descs+=("Compact view of repos with uncommitted changes")                  ; menu_cmds+=("changes")
