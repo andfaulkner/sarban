@@ -106,6 +106,9 @@ run_command() {
     status|branches|changes|pull|diff|checkout|log|pr)
       exec "$SCRIPTS_DIR/cb-git" "$cmd" "$@"
       ;;
+    create-reservation)
+      exec "$SCRIPTS_DIR/create-reservation.sh" "$@"
+      ;;
     test)
       cd "$SCRIPT_DIR"
       exec npx vitest run "$@"
@@ -169,6 +172,7 @@ interactive_select() {
   menu_names+=("git branches"); menu_descs+=("List current branch for all selected repos")                            ; menu_cmds+=("branches")
   menu_names+=("git changes") ; menu_descs+=("List uncommitted changes across all selected repos")                  ; menu_cmds+=("changes")
   menu_names+=("git pull")    ; menu_descs+=("Pull latest in all selected repos")                               ; menu_cmds+=("pull")
+  menu_names+=("create-reservation") ; menu_descs+=("Create a test reservation on a selected property")     ; menu_cmds+=("create-reservation")
   menu_names+=("test")        ; menu_descs+=("Run workspace tests")                                              ; menu_cmds+=("test")
 
   local count=${#menu_names[@]}
