@@ -54,7 +54,6 @@ check_setup() {
 
 COMMANDS=(
   "setup:Configure workspace — select repos, generate context and skills:setup/setup.sh"
-  "setup-mcp:Configure MCP servers from template:setup/setup-mcp-config.sh"
   "migrate:Migrate or symlink repos from another location:migrate-repos.sh"
   "list-repos:List selected repos with descriptions:list-repos"
   "git:Multi-repo git operations (status, branches, pull, etc.):cb-git"
@@ -73,9 +72,6 @@ run_command() {
   case "$cmd" in
     setup)
       exec "$SCRIPTS_DIR/setup/setup.sh" "$@"
-      ;;
-    setup-mcp)
-      exec "$SCRIPTS_DIR/setup/setup-mcp-config.sh" "$@"
       ;;
     migrate)
       exec "$SCRIPTS_DIR/migrate-repos.sh" "$@"
@@ -136,7 +132,6 @@ show_help() {
   echo ""
   echo -e "  ${BOLD}Workspace${RESET}"
   echo -e "    ${CYAN}setup${RESET}         Configure workspace — select repos, generate context and skills"
-  echo -e "    ${CYAN}setup-mcp${RESET}     Configure MCP servers from template"
   echo -e "    ${CYAN}migrate${RESET}       Migrate or symlink repos from another location"
   echo -e "    ${CYAN}list-repos${RESET}    List selected repos with descriptions"
   echo ""
@@ -167,13 +162,12 @@ interactive_select() {
   local -a menu_descs=()
   local -a menu_cmds=()
 
-  menu_names+=("setup")       ; menu_descs+=("Configure workspace — select repos, generate context and skills") ; menu_cmds+=("setup")
-  menu_names+=("setup-mcp")   ; menu_descs+=("Configure MCP servers from template")                            ; menu_cmds+=("setup-mcp")
+  menu_names+=("setup")       ; menu_descs+=("Configure workspace: select repos, generate context & integration map, etc") ; menu_cmds+=("setup")
   menu_names+=("migrate")     ; menu_descs+=("Migrate or symlink repos from another location")                  ; menu_cmds+=("migrate")
   menu_names+=("list-repos")  ; menu_descs+=("List selected repos with descriptions")                          ; menu_cmds+=("list-repos")
-  menu_names+=("git status")  ; menu_descs+=("Git status across all selected repos")                            ; menu_cmds+=("status")
-  menu_names+=("git branches"); menu_descs+=("Current branch in each selected repo")                            ; menu_cmds+=("branches")
-  menu_names+=("git changes") ; menu_descs+=("Compact view of repos with uncommitted changes")                  ; menu_cmds+=("changes")
+  menu_names+=("git status")  ; menu_descs+=("Display git status for all selected repos")                            ; menu_cmds+=("status")
+  menu_names+=("git branches"); menu_descs+=("List current branch for all selected repos")                            ; menu_cmds+=("branches")
+  menu_names+=("git changes") ; menu_descs+=("List uncommitted changes across all selected repos")                  ; menu_cmds+=("changes")
   menu_names+=("git pull")    ; menu_descs+=("Pull latest in all selected repos")                               ; menu_cmds+=("pull")
   menu_names+=("test")        ; menu_descs+=("Run workspace tests")                                              ; menu_cmds+=("test")
 
