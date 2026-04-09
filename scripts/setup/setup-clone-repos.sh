@@ -11,7 +11,7 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   set -euo pipefail
 
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-  WORKSPACE="$(dirname "$SCRIPT_DIR")"
+  WORKSPACE="$(dirname "$(dirname "$SCRIPT_DIR")")"
   ORG_NAME="cloudbeds"
 
   # Colors (disabled if not a terminal)

@@ -40,7 +40,7 @@ check_setup() {
     read -rp "$(echo -e "  Run setup now? ${DIM}[Y/n]${RESET} ")" yn
     yn="${yn:-y}"
     if [[ "$yn" =~ ^[Yy] ]]; then
-      exec "$SCRIPTS_DIR/setup.sh" "$@"
+      exec "$SCRIPTS_DIR/setup/setup.sh" "$@"
     else
       echo ""
       echo -e "  Run ${CYAN}./cb setup${RESET} when you're ready."
@@ -53,8 +53,8 @@ check_setup() {
 # ─── Commands ────────────────────────────────────────────────────────────────
 
 COMMANDS=(
-  "setup:Configure workspace — select repos, generate context and skills:setup.sh"
-  "setup-mcp:Configure MCP servers from template:setup-mcp-config.sh"
+  "setup:Configure workspace — select repos, generate context and skills:setup/setup.sh"
+  "setup-mcp:Configure MCP servers from template:setup/setup-mcp-config.sh"
   "migrate:Migrate or symlink repos from another location:migrate-repos.sh"
   "list-repos:List selected repos with descriptions:list-repos"
   "git:Multi-repo git operations (status, branches, pull, etc.):cb-git"
@@ -72,10 +72,10 @@ run_command() {
 
   case "$cmd" in
     setup)
-      exec "$SCRIPTS_DIR/setup.sh" "$@"
+      exec "$SCRIPTS_DIR/setup/setup.sh" "$@"
       ;;
     setup-mcp)
-      exec "$SCRIPTS_DIR/setup-mcp-config.sh" "$@"
+      exec "$SCRIPTS_DIR/setup/setup-mcp-config.sh" "$@"
       ;;
     migrate)
       exec "$SCRIPTS_DIR/migrate-repos.sh" "$@"

@@ -15,7 +15,8 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-WORKSPACE="$(dirname "$SCRIPT_DIR")"
+SCRIPTS_DIR="$(dirname "$SCRIPT_DIR")"
+WORKSPACE="$(dirname "$SCRIPTS_DIR")"
 CLAUDE_DIR="$WORKSPACE/.claude"
 OUTPUT_FILE="$CLAUDE_DIR/local-repos.md"
 ORG_NAME="cloudbeds"
@@ -1135,7 +1136,7 @@ setup_statusline() {
 # ─── Phase 13–14: Clone repos (sourced from separate script) ────────────────
 
 source "$SCRIPT_DIR/setup-clone-repos.sh"
-source "$SCRIPT_DIR/generate-repo-oneliners.sh"
+source "$SCRIPTS_DIR/generate-repo-oneliners.sh"
 
 # ─── Integrate newly cloned repos into selections ───────────────────────────
 
@@ -1182,7 +1183,7 @@ integrate_cloned_repos() {
 
 maybe_migrate_repos() {
   # Delegate to migrate-repos.sh which handles the mode choice (migrate/symlink/skip)
-  "$SCRIPT_DIR/migrate-repos.sh"
+  "$SCRIPTS_DIR/migrate-repos.sh"
   echo ""
 }
 

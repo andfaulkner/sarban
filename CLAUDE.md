@@ -272,7 +272,7 @@ On first run, bundlers try to fetch types from remotes that may not be ready. Re
 
 ## Local Repository Context
 
-All repositories are located under the `repos/` subdirectory. Different developers have different repos cloned locally. Run `./cb setup` (or `scripts/setup.sh`) to configure which repos you work with. This generates:
+All repositories are located under the `repos/` subdirectory. Different developers have different repos cloned locally. Run `./cb setup` (or `scripts/setup/setup.sh`) to configure which repos you work with. This generates:
 
 - **`.claude/local-repos.md`** — Which repos are available in this workspace
 - **`.claude/repo-details.md`** — Architecture, commands, and conventions for each selected repo (read this for detailed per-repo reference)
@@ -282,7 +282,7 @@ If `.claude/repo-details.md` exists, read it when you need details about a speci
 
 ### MCP Server Configuration
 
-Run `./cb setup-mcp` (or `scripts/setup-mcp-config.sh`) to create `.mcp.json` from the `.mcp.json.example` template. If `.mcp.json` already exists, the script prompts before overwriting and backs up the existing file to `tmp/mcp/settings/`. The template includes example configs for puppeteer (stdio) and Slack (HTTP/OAuth) MCP servers.
+Run `./cb setup-mcp` (or `scripts/setup/setup-mcp-config.sh`) to create `.mcp.json` from the `.mcp.json.example` template. If `.mcp.json` already exists, the script prompts before overwriting and backs up the existing file to `tmp/mcp/settings/`. The template includes example configs for puppeteer (stdio) and Slack (HTTP/OAuth) MCP servers.
 
 ### Repository-Specific CLAUDE.md Files
 
