@@ -12,24 +12,93 @@ TODOS FOR REPO
 [x] Move the "clone repos" stage of the setup script to after repos are selected, but before the skills, etc are generated.
 [x] Automatically add cloned repos to SELECTED_REPOS so they're included in generated skills/context.
 
-[ ] Don't repeatedly fetch the repo list on each run of the setup.md script.
-  - Keep a full repo list in file in the ./tmp folder, in, say, an all-cloudbeds-repos.txt file. Put the timestamp of the most recent known change beside each repo name
-    - If the "all-cloudbeds-repos.txt" file is less than 15 minutes old, don't pull it again
+[x] Exclude this repository from all lists (that is, always exclude cb-ai-workspace)
 
-[ ] Exclude this repository
-  - Keep a full repo list in file in the ./tmp folder
-    - If the "all-cloudbeds-repos.txt" file is less than 10 minutes old, don't pull it again
+[x] Add the migrate command to the start of the `./cb setup` script
 
-[ ] Rename project to cb-ai-workspace everywhere it was referenced as cb-project-folder-ai
-[ ] Exclude cb-ai-workspace from selectable repos list
+[x] If the repo list hasn't changed from last time it was updated, don't run the code for generating skills, integrated info files, etc. - skip it
 
-[ ] Ask user if they want to configure status line before just symlinking it
+[x] Don't repeatedly fetch the repo list on each run of the setup.md script.
+  - Keep a full repo list in file in the ./tmp folder, in, say, an all-cloudbeds-repos.txt file
+  - If the "all-cloudbeds-repos.txt" file is less than 10 minutes old, don't pull the repo list again
+  - The `./tmp/all-cloudbeds-repos.txt` file should be checked at the "Verifying repositories against cloudbeds GitHub org..." step, and that step skipped if it's less than 10 minutes old
+    - Also do this check at the "Verifying repositories against cloudbeds GitHub org..." step
+    - Do the check at the "Fetching org repo list from GitHub..." step too
 
+[ ] Add a create-test-reservation.sh script
+    - Link ./cb tool to it
+    - Allow user to select from the scraped list of properties
 
+[x] Allow pointing to a separate directory elsewhere instead
+    [x] `./cb migrate` should also provide a "point to locations" option (choose between "Migrate repos into workspace" and "Symlink to repos")
+    [x] If "Symlink to repos" is selected:
+        - Set this repo up so it points to another folder and finds the repos there instead, without moving them into this repo. ./repos becomes a symlink to the given folder.
+        - DO NOT perform any migration actions outside the project directory
 
-[ ] Fix skills so they're more useful
-  - More emphasis on giving some direct info IN the skill, rather than telling it where to get info
-    - Treat each skill as creating an actual expert on the repository, not as just a little summary of where to get the info
+[x] Ensure migrate calls the next step in cb setup
+
+[x] Exclude cb-ai-workspace itself from selectable repos list
+
+[x] Rename project to cb-ai-workspace everywhere it was referenced as cb-project-folder-ai
+
+[x] In the setup script, ask the user if they want to add an advanced .claude status line, before just symlinking it.
+    -   Don't allow it if the user already has a custom symlink file - instead state that the file already exists and can't be symlinked to. In this scenario:
+        -   Give a "back up original and replace" option (which defaults to "N").
+        -   Copy the original to ~/tmp/statusline.sh (and create the ~/tmp folder if it doesn't exist)
+        -   Inform the user of where the original statusline.sh file was copied at the end of symlinking the new statusbar.sh file.
+
+- [x] In the "" Allow selecting a set of fairly-common repos to pull
+
+- [x] Add a fuzzy search box to the "Clone additional Cloudbeds repositories" repo selection too
+    - [x] Exclude repos that are already pulled
+
+[x] Add automated repo pulling to the setup script, before the "Include repos in workspace" stage occurs...but after either the symlink or migrate option is selected
+    [x] Check that all of the following are present in the repos folder, and pull any that are not present [ALWAYS do this]:
+        [x] mfd
+        [x] mfd-common
+        [x] mfd-core
+        [x] mfd-translations
+        [x] mfd-common-permissions
+        [x] mfd-docker-frontend
+        [x] mfd-remotes
+        [x] mfd-modules
+        [x] mfd-root
+    [x] Test "automated repo pulling" functionality
+
+[x] Create action to display a repos list (attached to ./cb) - it should show each selected repo, and a one-liner description beside it of what the repo is.
+
+[ ] Move all ./scripts/setup*.sh scripts into a ./scripts/setup folder. Modify all scripts (and EVERYTHING in the codebase) accordingly so everything still works.
+
+[ ] Fix "-expert" skills so they're more useful
+  - More emphasis on giving some direct info IN the skill
+    - But also tell it where to get more info if the skill is invoked
+    - Treat each skill as creating an actual semi-specialization in the repository
+    - But don't make them too big
+
+[ ] In "Cloudbeds Workspace — Repo Migration Tool" - show that "Skip" is the default option [if content is already found in ./repos]. Otherwise, show "Symlink" as the default option
+    [ ] truly make Symlink the default option in that scenario if it isn't already
+
+[ ] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases. This agent:
+    -   Checks against the .claude/selected-repos.txt file, and only operates on those repos
+    -   Determines what repos are monorepos, and what packages are present in each
+    -   Checks and follow import statements (of all kinds) that point outside the codebase
+    -   In Typescript and Javascript, looks at import and require statements pointing to @cloudbeds/*, and tries to find the codebases they're pointing to (the answer might be "somewhere in the existing repo, if it's a monorepo")
+    -   Looks for API calls, determines where they're going, and tries to figure out what codebase they're pointing to
+    -   Understands microfrontend architecture
+    -   Understands monoliths (and knows that repos/mfd is the monolith)
+    -   Knows that myfrontdesk-docker-local is where the frontend repos are launched
+    -   Does anything else you think would make sense given what it's intended for. Tasks it will do include:
+        -   Creating rough architecture diagrams that map out how the codebases interact
+        -   Creating summary documents outlining interactions between codebases, including how each interaction occurs
+        -   Explaining polyrepo architectures
+        -   Understanding docker launching and of running projects locally in docker containers
+        -   [Note: with all of those related skills it should ALWAYS include mfd, mfd-remotes, mfd-common, mfd-core, and mfd-docker-frontend - but maybe that's out of scope for an agent?]
+    If this should be a skill, make it a skill. But we don't want the action that will generate an integration from all of the codebases in the workspace to run in the main agent - it will consume the entire context window.
+    Push back on this strategy for creating integrated information on the codebases if it doesn't make sense.
+  In fact, before writing or modifying anything, determine if this approach makes sense, and if not, what to do instead.
+Note that the main problem this repo is trying to solve is the difficulty knowing what codebases to modify for various Jira tickets.
+
+[ ] After creating skills for each repo, have Claude Code create a new repo-integrations.md doc. This is done by reading all of the codebases and figuring out how they interact. Use the integration-finder agent.
 
 [ ] Try to create a script to automatically generate test reservations on an existing property
 [ ] Create a script that lets you select from the properties in the Google spreadsheet to open in the browser: https://docs.google.com/spreadsheets/d/1NUOLw008mdzYAHb0-ZuMHeVi0LxvAm7v_BZIz8x1tno/edit?usp=sharing
@@ -42,27 +111,16 @@ TODOS FOR REPO
 [ ] Try to automate creating test PBLs with the chrome integration
 [ ] Try to automate localized UI testing of PBL with the chrome integration
 
+[ ] LOW PRIORITY: Set the "Symlink to repos" script action up so it allows grabbing from multiple locations
+    [ ] Those locations should all be scanned for the next step of the setup script (that is)
 
 ---
 
 TASKS
 =====
 ## New scripts & features
-[ ] Automated repo pulling:
-    - [ ] Pull certain repos by default in the setup script:
-        - [ ] mfd
-        - [ ] mfd-common
-        - [ ] mfd-core
-        - [ ] mfd-translations
-        - [ ] mfd-common-permissions
-        - [ ] mfd-docker-frontend
-        - [ ] mfd-remotes
-        - [ ] mfd-modules
-        - [ ] mfd-root
-    - [ ] Allow selecting a set of fairly-common repos to pull
-    - [ ] Add a fuzzy search box to the repo selection tool
-        -  [ ] Exclude repos that are already pulled
-[ ] Test "automated repo pulling" functionality
+
+
 [ ] Add commit/PR capabilities to cb-git:
     - [ ] Make it possible to add and commit changes to the staging area from this script (for any of the changes shown, in any child repo)
     - [ ] Make it possible to create PRs from this script (for any of the changes shown, in any child repo)

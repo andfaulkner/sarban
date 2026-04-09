@@ -99,11 +99,12 @@ cp "$HOME_DIR/_migrate-repos.sh" "$WORKSPACE_DIR/scripts/migrate-repos.sh"
 chmod +x "$WORKSPACE_DIR/scripts/migrate-repos.sh"
 
 # Stub setup.sh (referenced by migrate script output)
-cat > "$WORKSPACE_DIR/scripts/setup.sh" <<'EOF'
+mkdir -p "$WORKSPACE_DIR/scripts/setup"
+cat > "$WORKSPACE_DIR/scripts/setup/setup.sh" <<'EOF'
 #!/bin/bash
 echo "setup stub"
 EOF
-chmod +x "$WORKSPACE_DIR/scripts/setup.sh"
+chmod +x "$WORKSPACE_DIR/scripts/setup/setup.sh"
 
 # ─── Create mock ~/.claude/ with session history ─────────────────────────────
 

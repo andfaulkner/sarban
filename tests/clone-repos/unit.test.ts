@@ -4,7 +4,7 @@ import { mkdirSync, rmSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
-const SCRIPT_PATH = join(__dirname, '..', '..', 'scripts', 'setup-clone-repos.sh');
+const SCRIPT_PATH = join(__dirname, '..', '..', 'scripts', 'setup', 'setup-clone-repos.sh');
 
 /**
  * Source setup-clone-repos.sh with WORKSPACE pre-set (prevents standalone

@@ -68,7 +68,7 @@ cloudbeds/
 
 ## What the Setup Script Does
 
-`./cb setup` (or `scripts/setup.sh`) is the single entry point for configuring your workspace. It:
+`./cb setup` (or `scripts/setup/setup.sh`) is the single entry point for configuring your workspace. It:
 
 1. **Scans `repos/`** for whatever git repositories you've cloned there
 2. **Cross-references with GitHub** to identify which are Cloudbeds org repos
