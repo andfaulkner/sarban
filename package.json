@@ -15,16 +15,16 @@
   },
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/cloudbeds/cb-project-folder-ai.git"
+    "url": "git+https://github.com/cloudbeds/cb-ai-workspace.git"
   },
   "keywords": [],
   "author": "",
   "license": "ISC",
   "type": "commonjs",
   "bugs": {
-    "url": "https://github.com/cloudbeds/cb-project-folder-ai/issues"
+    "url": "https://github.com/cloudbeds/cb-ai-workspace/issues"
   },
-  "homepage": "https://github.com/cloudbeds/cb-project-folder-ai#readme",
+  "homepage": "https://github.com/cloudbeds/cb-ai-workspace#readme",
   "devDependencies": {
     "@types/uuid": "^10.0.0",
     "execa": "^9.6.1",
