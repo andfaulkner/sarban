@@ -113,31 +113,34 @@ clone_default_repos() {
 
   if [[ ${#to_clone[@]} -eq 0 ]]; then
     ok "All default repos already present"
-    eval "$_prev_opts"
-    return
-  fi
-
-  info "Cloning ${#to_clone[@]} missing default repos..."
-  local cloned=0 failed=0
-  for repo in "${to_clone[@]}"; do
-    printf "  ${DIM}Cloning %s...${RESET}" "$repo"
-    local clone_err=""
-    if clone_err=$(git clone --quiet "git@github.com:${ORG_NAME}/${repo}.git" "$WORKSPACE/repos/$repo" 2>&1); then
-      printf "\r\033[K  ${GREEN}✔${RESET} %s\n" "$repo"
-      cloned=$((cloned + 1))
-      NEWLY_CLONED_REPOS+=("$repo")
-    else
-      printf "\r\033[K  ${RED}✖${RESET} %s (failed)\n" "$repo"
-      if [[ -n "$clone_err" ]]; then printf "      ${DIM}%s${RESET}\n" "$clone_err"; fi
-      failed=$((failed + 1))
-    fi
-  done
-
-  if [[ $failed -gt 0 ]]; then
-    ok "Cloned ${cloned} default repos (${failed} failed)"
   else
-    ok "Cloned ${cloned} default repos"
+    info "Cloning ${#to_clone[@]} missing default repos..."
+    local cloned=0 failed=0
+    for repo in "${to_clone[@]}"; do
+      printf "  ${DIM}Cloning %s...${RESET}" "$repo"
+      local clone_err=""
+      if clone_err=$(git clone --quiet "git@github.com:${ORG_NAME}/${repo}.git" "$WORKSPACE/repos/$repo" 2>&1); then
+        printf "\r\033[K  ${GREEN}✔${RESET} %s\n" "$repo"
+        cloned=$((cloned + 1))
+        NEWLY_CLONED_REPOS+=("$repo")
+      else
+        printf "\r\033[K  ${RED}✖${RESET} %s (failed)\n" "$repo"
+        if [[ -n "$clone_err" ]]; then printf "      ${DIM}%s${RESET}\n" "$clone_err"; fi
+        failed=$((failed + 1))
+      fi
+    done
+
+    if [[ $failed -gt 0 ]]; then
+      ok "Cloned ${cloned} default repos (${failed} failed)"
+    else
+      ok "Cloned ${cloned} default repos"
+    fi
   fi
+
+  for repo in "${DEFAULT_CLONE_REPOS[@]}"; do
+    echo -e "  ${DIM}-${RESET} $repo"
+  done
+  echo ""
 
   eval "$_prev_opts"
 }

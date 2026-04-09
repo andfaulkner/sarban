@@ -1096,13 +1096,13 @@ main() {
   maybe_migrate_repos
   setup_env
   check_dependencies
+  clone_default_repos
   discover_repos
   verify_github_repos
   detect_backups
   load_previous_selections
   interactive_select "$mode"
   prompt_custom_repos "$mode"
-  clone_default_repos
   clone_additional_repos "$mode"
   integrate_cloned_repos
   generate_context_file
