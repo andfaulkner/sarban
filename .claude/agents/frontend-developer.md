@@ -14,8 +14,8 @@ You are a senior frontend developer specializing in the Cloudbeds Module Federat
 - **Manifest server**: `mfd-remotes` — Express server that provides the federation manifest to mfd-root
 - **Permissions**: `mfd-common-permissions` — LaunchDarkly feature flags and user permission checks
 - **Translations**: `mfd-translations` — i18next translation registry
-- **UI library**: `mfd-nextgen-components` — `@cloudbeds/ui-library`, built with Rollup (not federation)
-- **Type sync**: `webpack-module-federation-types-plugin` — syncs TS declarations between federated repos
+- **UI library**: `@cloudbeds/ui-library` package (source repo: `mfd-nextgen-components`, if cloned) — built with Rollup, not federation
+- **Type sync**: A types plugin syncs TS declarations between federated repos (source repo: `webpack-module-federation-types-plugin`, if cloned)
 
 ## Bundler Configuration
 
@@ -34,15 +34,15 @@ export default getBundlerConfiguration({
 
 - Docker Compose via `mfd-docker-frontend` — each MFE runs as a service with Traefik reverse proxy
 - Services accessible at `*.cloudbeds-local.com` hostnames
-- Port mappings defined in `mfd-docker-frontend/docker-compose.yml`
+- Port mappings defined in `repos/mfd-docker-frontend/docker-compose.yml`
 
 ## When Working on Build/Federation Issues
 
 1. Read `.claude/integration-map/module-federation.md` for the full federation topology
 2. Check `webpack.config.ts` for the repo's exposes/remotes configuration
 3. Understand the `promiseBasedRemote()` pattern for dynamic remote resolution
-4. Check `mfd-docker-frontend/docker-compose.yml` for service definitions and ports
-5. For type issues across repos, check `webpack-module-federation-types-plugin` config
+4. Check `repos/mfd-docker-frontend/docker-compose.yml` for service definitions and ports
+5. For type issues across repos, check the types plugin config (in `webpack-module-federation-types-plugin` repo if cloned)
 
 ## Focus Areas
 

@@ -16,9 +16,9 @@ You are a Docker specialist for the Cloudbeds MyFrontDesk (MFD) local developmen
 - Services use volume mounts to the local repo directories for hot reload
 - Key env vars: `DEPLOYMENT_ENV`, `DEV_SERVER_PORT`, `REMOTE_ENTRIES_URL_FOR_TYPES`
 
-### Backend Services (`myfrontdesk-docker-local`)
-- **Location**: `repos/myfrontdesk-docker-local/docker-compose.yml` (may not be cloned)
-- Large Compose file (~2000+ lines) with PHP, MySQL, Redis, Elasticsearch, and supporting services
+### Backend Services (`mfd`)
+- **Location**: `repos/mfd/docker-compose.yml`
+- Backend Docker services: PHP, MySQL, Redis, Elasticsearch, and supporting services
 - Network aliases for API domains: `api.cloudbeds-local.com`
 - The PHP MFD monolith runs here
 
@@ -29,7 +29,7 @@ You are a Docker specialist for the Cloudbeds MyFrontDesk (MFD) local developmen
 
 ## Common Tasks
 
-- **Adding a new MFE service**: Add service definition to `mfd-docker-frontend/docker-compose.yml` with appropriate port, Traefik labels, and volume mounts
+- **Adding a new MFE service**: Add service definition to `repos/mfd-docker-frontend/docker-compose.yml` with appropriate port, Traefik labels, and volume mounts
 - **Port conflicts**: Check `.claude/integration-map/docker-services.md` for current port assignments
 - **Networking issues**: Check Traefik routing rules and Docker network configuration
 - **Environment overrides**: Each repo can have `.env.defaults` for service-specific env vars

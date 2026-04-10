@@ -164,9 +164,9 @@ Map each service to its source repo name (e.g., service `mfd-common` → repo `m
 
 ## Task 2: Backend Docker Services
 
-Check if `repos/myfrontdesk-docker-local/` exists. This is NOT a default repo and may be absent.
+Read `repos/mfd/docker-compose.yml` (this is a default repo, always present).
 
-If present, read `repos/myfrontdesk-docker-local/docker-compose.yml`. This file is large (~2000+ lines). Read it in chunks of 300 lines. Focus on extracting from the `services:` section:
+For each service defined, extract:
 - Service name
 - Image
 - Port mappings
@@ -174,8 +174,6 @@ If present, read `repos/myfrontdesk-docker-local/docker-compose.yml`. This file 
 - Healthcheck commands (briefly — just note if present)
 
 Skip verbose sections like detailed volume mounts and build args.
-
-If absent, record: `"backendServices": "unavailable — myfrontdesk-docker-local not cloned"`
 
 ## Task 3: API URL Constants
 
@@ -223,7 +221,7 @@ Return a single JSON object:
       "networkAliases": ["alias1"],
       "purpose": "brief description"
     }
-  } | "unavailable — myfrontdesk-docker-local not cloned",
+  },
   "apiConstants": {
     "<CONSTANT_NAME>": {
       "urlPattern": "https://api.{domain}/path",
@@ -423,7 +421,7 @@ The below files will all be generated into `.claude/repo-integration-info/`
 
 ### docker-services.md
 - **Frontend Services**: table of service name, port, repo, Traefik host
-- **Backend Services**: table of service name, port, image, purpose (if myfrontdesk-docker-local available)
+- **Backend Services**: table of service name, port, image, purpose (from mfd Docker config)
 - **Network Architecture**: Mermaid diagram of service connections
 
 ### api-services.md
