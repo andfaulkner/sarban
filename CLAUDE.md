@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Repository Is
 
-This is **cb-ai-workspace** — a meta-repository for the Cloudbeds MyFrontDesk (MFD) ecosystem that solves the problem of using Claude Code with polyrepo setups. It makes Claude aware of the multiple separate codebases that make up MFD and lets it work across them effectively.
+This is **ai-workspace** — a meta-repository for the Cloudbeds MyFrontDesk (MFD) ecosystem that solves the problem of using Claude Code with polyrepo setups. It makes Claude aware of the multiple separate codebases that make up MFD and lets it work across them effectively.
 
 The MFD ecosystem is a PHP backend monolith plus a React micro-frontend architecture using Webpack Module Federation. The core repos (always included by default) are: `mfd`, `mfd-common`, `mfd-core`, `mfd-translations`, `mfd-common-permissions`, `mfd-docker-frontend`, `mfd-remotes`, `mfd-modules`, and `mfd-root`. Additional Cloudbeds repos can be added based on what the developer works with.
 
@@ -124,7 +124,7 @@ Only repos listed in `.claude/selected-repos.txt` are in scope. Ignore everythin
 ## Directory Structure
 
 ```
-cb-ai-workspace/
+ai-workspace/
 ├── cb                          # Workspace CLI (main entry point)
 ├── CLAUDE.md                   # This file
 ├── README.md

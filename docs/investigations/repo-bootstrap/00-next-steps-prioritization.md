@@ -1,4 +1,4 @@
-# Next Steps Prioritization for cb-ai-workspace
+# Next Steps Prioritization for ai-workspace
 
 **Date:** 2026-04-02
 **Source:** Review of `.cb-docs/todos/todo-cloudbeds-repo-setup.md` and current repo state
@@ -87,7 +87,7 @@ These are the ideal first real jobs for an agent team if Phase 2 succeeds.
 
 ### Phase 5: Strategic Investigations (Park for later)
 
-**9. List of possible investigations for cb-ai-workspace**
+**9. List of possible investigations for ai-workspace**
 - Brainstorm and prioritize future investigations
 - Better done once foundation is solid
 
