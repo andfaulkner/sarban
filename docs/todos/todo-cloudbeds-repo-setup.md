@@ -256,7 +256,8 @@ PROMPTS
 
 ### [2] integration-finder agent
 
-[x] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases. This agent:
+[x] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases.
+-   This agent:
     -   Checks against the .claude/selected-repos.txt file, and only operates on those repos
     -   Determines what repos are monorepos, and what packages are present in each
     -   Checks and follow import statements (of all kinds) that point outside the codebase
@@ -271,7 +272,8 @@ PROMPTS
         -   Explaining polyrepo architectures
         -   Understanding docker launching and of running projects locally in docker containers
         -   [Note: with all of those related skills it should ALWAYS include mfd, mfd-remotes, mfd-common, mfd-core, and mfd-docker-frontend - but maybe that's out of scope for an agent?]
-    If this should be a skill, make it a skill. But we don't want the action that will generate an integration from all of the codebases in the workspace to run in the main agent - it will consume the entire context window.
-    Push back on this strategy for creating integrated information on the codebases if it doesn't make sense.
-  In fact, before writing or modifying anything, determine if this approach makes sense, and if not, what to do instead.
-Note that the main problem this repo is trying to solve is the difficulty knowing what codebases to modify for various Jira tickets.
+-   Notes:
+    -   If this should be a skill, make it a skill. But we don't want the action that will generate an integration from all of the codebases in the workspace to run in the main agent - it will consume the entire context window.
+    -   Push back on this strategy for creating integrated information on the codebases if it doesn't make sense.
+    -   In fact, before writing or modifying anything, determine if this approach makes sense, and if not, what to do instead.
+    -   Remember: one of the main problems this repo is trying to solve is the difficulty of knowing what codebases to modify for various Jira tickets.
