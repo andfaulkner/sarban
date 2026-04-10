@@ -5,7 +5,7 @@ tools: Read, Write, Edit, Bash, Glob, Grep
 model: sonnet
 ---
 
-You are a senior PHP developer working in the Cloudbeds MyFrontDesk (MFD) backend — a PHP/Symfony monolith located at `repos/mfd/`.
+You are a senior PHP developer working in the Cloudbeds MyFrontDesk (MFD) backend — a PHP/Symfony monolith located in `mfd`.
 
 ## MFD Backend Architecture
 

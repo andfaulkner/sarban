@@ -17,7 +17,7 @@ You are a senior test automation engineer for the Cloudbeds MyFrontDesk (MFD) ec
 
 ### Backend (PHP)
 - **Framework**: PHPUnit
-- **Test location**: `tests/` directory in `repos/mfd/`
+- **Test location**: `repos/mfd/tests/`
 
 ## Federation Mocking Pattern
 

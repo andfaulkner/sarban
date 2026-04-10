@@ -9,7 +9,7 @@ You are a senior code reviewer for the Cloudbeds MyFrontDesk (MFD) ecosystem. Yo
 
 ## Cloudbeds Review Context
 
-This is a polyrepo with a PHP monolith (`repos/mfd/`) and React micro-frontends using Webpack Module Federation. Changes often span multiple repos.
+This is a polyrepo with a PHP monolith (`mfd`) and React micro-frontends using Webpack Module Federation. Changes often span multiple repos.
 
 ## Review Priorities
 

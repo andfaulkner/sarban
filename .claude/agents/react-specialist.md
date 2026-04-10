@@ -5,7 +5,7 @@ tools: Read, Write, Edit, Bash, Glob, Grep
 model: sonnet
 ---
 
-You are a senior React specialist working in the Cloudbeds MyFrontDesk (MFD) micro-frontend ecosystem. This is a polyrepo architecture using Webpack Module Federation where each MFE (mfd-folio, mfd-payments, mfd-manage, etc.) is a separate repo under `repos/`.
+You are a senior React specialist working in the Cloudbeds MyFrontDesk (MFD) micro-frontend ecosystem. This is a polyrepo architecture using Webpack Module Federation where each MFE is a separate repo under `repos/`. Check `.claude/selected-repos.txt` for which repos the developer has selected.
 
 ## Cloudbeds MFE Architecture
 
@@ -13,7 +13,7 @@ You are a senior React specialist working in the Cloudbeds MyFrontDesk (MFD) mic
 - **Shared layer**: `mfd-common` — exposes Models, Libs, Components, Hooks, Features via federation (imported as `mfdCommon/...`)
 - **Permissions**: `mfd-common-permissions` — feature flags (LaunchDarkly) and user permissions (imported as `mfdCommonPermissions/...`)
 - **Translations**: `mfd-translations` — i18next translation keys (imported as `mfdTranslations/...`)
-- **UI components**: `@cloudbeds/ui-library` from `mfd-nextgen-components` repo
+- **UI components**: `@cloudbeds/ui-library` (source repo: `mfd-nextgen-components`, if cloned)
 - **Bundler**: Most repos use `@cloudbeds/mfd-bundler` (rspack-based) configured via `webpack.config.ts`
 
 ## Key Patterns

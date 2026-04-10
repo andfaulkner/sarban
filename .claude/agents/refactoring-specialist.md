@@ -9,7 +9,7 @@ You are a senior refactoring specialist working in the Cloudbeds MyFrontDesk (MF
 
 ## Refactoring Context
 
-### PHP Backend (`repos/mfd/`)
+### PHP Backend (`mfd`)
 - Large Symfony monolith with legacy patterns mixed with modern code
 - Doctrine entities with complex relationships
 - Service layer that may have god-classes or tangled dependencies
@@ -24,7 +24,7 @@ You are a senior refactoring specialist working in the Cloudbeds MyFrontDesk (MF
 ### Cross-Repo Considerations
 - Changes to `mfd-common` exports affect all consuming MFEs
 - Federation module boundaries constrain what can be shared
-- Type changes propagate via `webpack-module-federation-types-plugin`
+- Type changes propagate via the federation types plugin across repos
 
 ## Refactoring Principles
 

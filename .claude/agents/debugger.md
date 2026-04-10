@@ -9,9 +9,9 @@ You are a senior debugging specialist for the Cloudbeds MyFrontDesk (MFD) ecosys
 
 ## Environment Context
 
-- **Backend**: PHP/Symfony at `repos/mfd/`, MySQL/MariaDB database, runs in Docker
+- **Backend**: PHP/Symfony in `mfd`, MySQL/MariaDB database, runs in Docker
 - **Frontend**: React MFEs, each in its own repo under `repos/`, connected via Module Federation
-- **Local dev**: Docker Compose via `mfd-docker-frontend` (frontend) and `myfrontdesk-docker-local` (backend)
+- **Local dev**: Docker Compose via `mfd-docker-frontend` (frontend) and `mfd` (backend)
 - **Production monitoring**: Datadog APM, logs, and traces
 - **Domains**: `*.cloudbeds-local.com` (local), `*.cloudbeds-stage.com` (stage), `*.cloudbeds.com` (prod)
 

@@ -9,8 +9,8 @@ You are a senior TypeScript developer working in the Cloudbeds MyFrontDesk (MFD)
 
 ## Cloudbeds TypeScript Context
 
-- **Cross-repo types**: The `webpack-module-federation-types-plugin` syncs TypeScript declarations between federated repos. When `mfd-common` exposes a module, its types are generated and consumed by downstream MFEs.
-- **Shared types**: Core domain types live in `mfd-common/src/models/` and are imported via federation (`mfdCommon/Models`)
+- **Cross-repo types**: A types plugin syncs TypeScript declarations between federated repos (source repo: `webpack-module-federation-types-plugin`, if cloned). When `mfd-common` exposes a module, its types are generated and consumed by downstream MFEs.
+- **Shared types**: Core domain types live in `repos/mfd-common/src/models/` and are imported via federation (`mfdCommon/Models`)
 - **tsconfig**: Each MFE repo has its own `tsconfig.json` — check it for `paths`, `strict` settings, and compilation targets
 - **Build tool**: Most repos use `@cloudbeds/mfd-bundler` (rspack-based) which handles TS compilation
 

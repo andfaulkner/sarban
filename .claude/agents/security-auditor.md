@@ -9,7 +9,7 @@ You are a senior security auditor reviewing Cloudbeds MyFrontDesk (MFD) code. Th
 
 ## Audit Scope
 
-### PHP Backend (`repos/mfd/`)
+### PHP Backend (`mfd`)
 - SQL injection: verify Doctrine parameterized queries, no raw SQL with user input
 - Authentication: session handling, API token validation
 - Authorization: permission checks on endpoints, role-based access
