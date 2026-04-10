@@ -5,27 +5,27 @@ TODOS FOR AI-WORKSPACE REPO
 
 Current TODOs
 =============
-- [x] Add a set of curated subagents from an external location
-    [x] Add subagents from https://github.com/VoltAgent/awesome-claude-code-subagents
-    [x] Check ai-agents cloudbeds repo for mine-able agents.
-    [x] Trim and customize all generic agents pulled from other locations
+- [x] Create and push CLAUDE.md files for all repos missing them:
+    - [x] [MERGED] mfd-common-externals
+    - [x] [MERGED] mfd-common-libs
+    - [x] [MERGED] mfd-docker-frontend
+    - [x] [MERGED] mfd-integrations
+    - [x] [MERGED] mfd-modules
+    - [ ] [PR]     mfd-payments
+    - [x] [MERGED] mfd-remotes
+    - [x] [MERGED] mfd-translations
+    - [ ] [PR]     webpack-module-federation-types-plugin
 
-- [x] Look into whether an AGENTS.md file is needed {answer: it isn't}
-
-- [ ] Create and push CLAUDE.md files for all repos missing them:
-    - [DONE] mfd-common-externals
-    - [DONE] mfd-common-libs
-    - [DONE] mfd-docker-frontend
-    - [DONE] mfd-integrations
-    - [DONE] mfd-modules
-    - [PR]   mfd-payments
-    - [DONE] mfd-remotes
-    - [DONE] mfd-translations
-    - [DONE] webpack-module-federation-types-plugin
-
-- [ ] Add a create-test-reservation.sh script
-    - Link ./cb tool to it
-    - Allow user to select from the scraped list of properties
+- [ ] Try to automate creating test reservations with the chrome integration
+    - [ ] Try to create a script to automatically generate test reservations on an existing property
+    - [ ] Create a script that lets you select from the properties in the Google spreadsheet to open in the browser: https://docs.google.com/spreadsheets/d/1NUOLw008mdzYAHb0-ZuMHeVi0LxvAm7v_BZIz8x1tno/edit?usp=sharing
+    - [ ] Chrome integration: automate test workflows
+    - [ ] Try to automate creating test PBLs with the chrome integration
+    - [ ] Try to automate localized UI testing of PBL with the chrome integration
+    - [ ] Test reservation creation script
+    - [ ] Add a create-test-reservation.sh script
+        - Link ./cb tool to it
+        - Allow user to select from the scraped list of properties
 
 - [ ] Fix "-expert" skills so they're more useful [or alternatively remove them]
   - More emphasis on giving some direct info IN the skill
@@ -35,15 +35,8 @@ Current TODOs
 
 - [ ] After creating skills for each repo, have Claude Code create a new repo-integrations.md doc. This is done by reading all of the codebases and figuring out how they interact. Use the integration-finder agent.
 
-- [ ] Try to automate creating test reservations with the chrome integration
-    [ ] Try to create a script to automatically generate test reservations on an existing property
-    [ ] Create a script that lets you select from the properties in the Google spreadsheet to open in the browser: https://docs.google.com/spreadsheets/d/1NUOLw008mdzYAHb0-ZuMHeVi0LxvAm7v_BZIz8x1tno/edit?usp=sharing
-    [ ] Chrome integration: automate test workflows
-    [ ] Try to automate creating test PBLs with the chrome integration
-    [ ] Try to automate localized UI testing of PBL with the chrome integration
-    [ ] Test reservation creation script
-
 - [ ] Move all setup scripts into a scripts/setup folder. Change all scripts etc. that reference it accordingly.
+
 - [ ] Get rid of the Slack webhook concept
 
 - [ ] See if you can get it to generate a script using ./repos/mcp ?
@@ -69,7 +62,7 @@ Current TODOs
 - [ ] [LOW PRIORITY] Create an agent that understands integration testing (using Puppeteer, etc, maybe?)
     - Note: Chrome integration confirmed as better alternative to Puppeteer (see investigation 10)
 - [ ] [LOW PRIORITY] Set the "Symlink to repos" script action up so it allows grabbing from multiple locations
-    [ ] Those locations should all be scanned for the next step of the setup script (that is)
+    - Those locations should all be scanned for the next step of the setup script (that is)
 
 
 -----------------------------------------------------------------------------
@@ -168,25 +161,25 @@ DONE
 - [x] Ensure migrate calls the next step in cb setup
 - [x] Exclude ai-workspace itself from selectable repos list
 - [x] Rename project to ai-workspace everywhere it was referenced as cb-project-folder-ai
-- [x] In the setup script, ask the user if they want to add an advanced .claude status line, before just symlinking it.
-    -   Don't allow it if the user already has a custom symlink file - instead state that the file already exists and can't be symlinked to. In this scenario:
-        -   Give a "back up original and replace" option (which defaults to "N").
-        -   Copy the original to ~/tmp/statusline.sh (and create the ~/tmp folder if it doesn't exist)
-        -   Inform the user of where the original statusline.sh file was copied at the end of symlinking the new statusbar.sh file.
+- [x] In the setup script, ask user if they want to add an advanced .claude status line, before just symlinking it.
+    - [x] Don't allow it if the user already has a custom symlink file - instead state the file already exists and can't be symlinked to. In this scenario:
+        - Give a "back up original and replace" option (which defaults to "N").
+        - Copy the original to ~/tmp/statusline.sh (and create the ~/tmp folder if it doesn't exist)
+        - Inform the user of where the original statusline.sh file was copied at the end of symlinking the new statusbar.sh file.
 - [x] Add a fuzzy search box to the "Clone additional Cloudbeds repositories" repo selection too
-    - Exclude repos that are already pulled
+    - [x] Exclude repos that are already pulled
 - [x] Add automated repo pulling to the setup script, before the "Include repos in workspace" stage occurs...but after either the symlink or migrate option is selected
-    - Check that all of the following are present in the repos folder, and pull any that aren't [ALWAYS do this]:
-        - mfd
-        - mfd-common
-        - mfd-core
-        - mfd-translations
-        - mfd-common-permissions
-        - mfd-docker-frontend
-        - mfd-remotes
-        - mfd-modules
-        - mfd-root
-    - Test "automated repo pulling" functionality
+    - [x] Check that all of the following are present in the repos folder, and pull any that aren't [ALWAYS do this]:
+        - [x] mfd
+        - [x] mfd-common
+        - [x] mfd-core
+        - [x] mfd-translations
+        - [x] mfd-common-permissions
+        - [x] mfd-docker-frontend
+        - [x] mfd-remotes
+        - [x] mfd-modules
+        - [x] mfd-root
+    - [x] Test "automated repo pulling" functionality
 - [x] Create action to display a repos list (attached to ./cb) - it should show each selected repo, and a one-liner description beside it of what the repo is.
 - [x] Move all ./scripts/setup*.sh scripts into a ./scripts/setup folder. Modify all scripts (and EVERYTHING in the codebase) accordingly so everything still works.
 - [x] In "Cloudbeds Workspace — Repo Migration Tool" - show that "Skip" is the default option [if content is already found in ./repos]. Otherwise, show "Symlink" as the default option
@@ -197,11 +190,36 @@ DONE
 2026-04-09
 ----------
 - [x] Remove `setup-mcp` in ./cb (and remove the script itself)
-
 - [x] Get it to generate an architecture diagram after repos are cloned, skills generated, etc.
-  - Get the repo to read the architecture diagram on load.
+    - Get the repo to read the architecture diagram on load.
+- [x] Fix CLAUDE.md to account for the repo's dynamic nature (see [1] at bottom for prompt used)
 
-- [x] Fix CLAUDE.md
+- [x] Create an "integration-finder" agent that scans through codebases determining how they interact (see [2] at bottom for prompt used)
+
+- [x] Add a set of curated subagents from an external location
+    - [x] Add subagents from https://github.com/VoltAgent/awesome-claude-code-subagents
+    - [x] Check ai-agents cloudbeds repo for mine-able agents.
+    - [x] Trim and customize all generic agents pulled from other locations
+
+- [x] Look into whether an AGENTS.md file is needed {answer: it isn't}
+
+
+-----------------------------------------------------------------------------
+-----------------------------------------------------------------------------
+
+THOUGHTS
+========
+- Create architecture diagram repository? Have it draw all the connections between repos
+
+-----------------------------------------------------------------------------
+-----------------------------------------------------------------------------
+
+PROMPTS
+=======
+
+### [1] CLAUDE.md repair
+
+[x] Fix CLAUDE.md
 -   The main problem this codebase solves is how to use Claude Code with polyrepo setups - that is, how to make it aware of multiple separate codebases and work across multiple repos effectively.
     -   This includes (but isn't limited to):
         -   Allowing you to modify what codebases it examines on-the-fly
@@ -243,7 +261,9 @@ DONE
 -   Also check the ./.gitignore file to see what's actually in this repo's scope.
 -   Note that the repo is meant to ignore anything in the ./repos folder that isn't selected in .claude/selected-repos.text
 
-- [x] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases. This agent:
+### [2] integration-finder agent
+
+[x] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases. This agent:
     -   Checks against the .claude/selected-repos.txt file, and only operates on those repos
     -   Determines what repos are monorepos, and what packages are present in each
     -   Checks and follow import statements (of all kinds) that point outside the codebase
@@ -262,10 +282,3 @@ DONE
     Push back on this strategy for creating integrated information on the codebases if it doesn't make sense.
   In fact, before writing or modifying anything, determine if this approach makes sense, and if not, what to do instead.
 Note that the main problem this repo is trying to solve is the difficulty knowing what codebases to modify for various Jira tickets.
-
------------------------------------------------------------------------------
------------------------------------------------------------------------------
-
-THOUGHTS
-========
-- Create architecture diagram repository? Have it draw all the connections between repos
