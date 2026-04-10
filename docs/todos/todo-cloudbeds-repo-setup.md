@@ -39,8 +39,6 @@ Current TODOs
 
 - [ ] Get rid of the Slack webhook concept
 
-- [ ] See if you can get it to generate a script using ./repos/mcp ?
-
 ### Skill migration
 - [ ] Add commit/PR capabilities to cb-git:
     - [ ] Make it possible to add and commit changes to the staging area from this script (for any of the changes shown, in any child repo)
@@ -52,9 +50,6 @@ Current TODOs
                 -   It's not limited to 2 repos, it can involve changing any number of repos.
                 -   Some features or fixes even involve changes in 6 or more repos (rare but it does happen)
             -   It should be possible for the script to create all of these PRs with a single command
-- [ ] Automate Claude Code scraping test
-- [ ] See if any existing skills would be better suited to being agents
-- [ ] Scan the codebase, see what other behaviours could be turned into agents
 - [ ] Consider what other generic experts can be moved into this folder from other repos, etc.
 - [ ] Examine the Steven P & Nate AI scripts & info repo - see what you can grab
 
@@ -193,16 +188,14 @@ DONE
 - [x] Get it to generate an architecture diagram after repos are cloned, skills generated, etc.
     - Get the repo to read the architecture diagram on load.
 - [x] Fix CLAUDE.md to account for the repo's dynamic nature (see [1] at bottom for prompt used)
-
 - [x] Create an "integration-finder" agent that scans through codebases determining how they interact (see [2] at bottom for prompt used)
-
 - [x] Add a set of curated subagents from an external location
     - [x] Add subagents from https://github.com/VoltAgent/awesome-claude-code-subagents
     - [x] Check ai-agents cloudbeds repo for mine-able agents.
     - [x] Trim and customize all generic agents pulled from other locations
-
 - [x] Look into whether an AGENTS.md file is needed {answer: it isn't}
-
+- [x] See if any existing skills would be better suited to being agents {answer: no}
+- [x] Scan the codebase, see what other behaviours could be turned into agents {list generated, agents created}
 
 -----------------------------------------------------------------------------
 -----------------------------------------------------------------------------
