@@ -1,104 +1,54 @@
-TODOS FOR REPO
-==============
-[ ] Remove `setup-mcp` in ./cb (and remove the script itself)
+-----------------------------------------------------------------------------
+TODOS FOR AI-WORKSPACE REPO
+===========================
+-----------------------------------------------------------------------------
+
+Current TODOs
+=============
+[x] Add a set of curated subagents from an external location
+    [x] Add subagents from https://github.com/VoltAgent/awesome-claude-code-subagents
+    [x] Check ai-agents cloudbeds repo for mine-able agents.
+    [x] Trim and customize all generic agents pulled from other locations
+
+[x] Look into whether an AGENTS.md file is needed {answer: it isn't}
+
+[ ] Create and push CLAUDE.md files for all repos missing them:
+    - [DONE] mfd-common-externals
+    - [DONE] mfd-common-libs
+    - [DONE] mfd-docker-frontend
+    - [DONE] mfd-integrations
+    - [DONE] mfd-modules
+    - [PR]   mfd-payments
+    - [DONE] mfd-remotes
+    - [DONE] mfd-translations
+    - [DONE] webpack-module-federation-types-plugin
 
 [ ] Add a create-test-reservation.sh script
     - Link ./cb tool to it
     - Allow user to select from the scraped list of properties
 
-[ ] Get it to generate an architecture diagram after repos are cloned, skills generated, etc.
-  - Get the repo to read the architecture diagram on load.
-
-[ ] Fix CLAUDE.md
--   The main problem this codebase solves is how to use Claude Code with polyrepo setups - that is, how to make it aware of multiple separate codebases and work across multiple repos effectively.
-    -   This includes (but isn't limited to):
-        -   Allowing you to modify what codebases it examines on-the-fly
-        -   Creating integrated information for it to consume about the interactions between the repositories
-        -   Creating the actual structure for a multiple-repo workspace Claude Code can wrap
-        -   Providing utilities to ease working with the selected repos, and with workspace itself
-        -   Giving it a base of information it can use to figure out what codebases need to be changed to complete any given ticket
--   Generate it with it kept in mind that this is a DYNAMIC repository.
-    -   The only default repos always present are mfd, mfd, mfd-common, mfd-core, mfd-translations, mfd-common-permissions, mfd-docker-frontend, mfd-remotes, mfd-modules, and mfd-root
-    -   The rest are dynamically grabbed based on what the user selects from the list of repos in ./repos, and what the user opts to clone.
-        -   DO NOT list information on the specific set of repos currently in ./repos in CLAUDE.md or README.md.
-        -   This info gets grabbed from files in ./.claude, such as `.claude/local-repos.md`, `.claude/repo-details.md`, `.claude/repo-oneliners.txt`, `.claude/selected-repos.md`.
-        -    `.claude/repo-details.md` exists, read it when you need details about a specific repository's architecture, commands, or conventions.
-        -   Generated info also goes in .claude/integration-map
-    -   The setup script is important. This is the order of operations it uses:
-        1. maybe_migrate_repos
-        2. setup_env
-        3. check_dependencies
-        4. clone_default_repos
-        5. discover_repos
-        6. verify_github_repos
-        7. detect_backups
-        8. load_previous_selections
-        9. interactive_select "$mode"
-        10. prompt_custom_repos "$mode"
-        11. clone_additional_repos "$mode"
-        12. integrate_cloned_repos
-        13. generate_missing_claude_md
-        14. generate_context_file
-        15. generate_repo_list
-        16. generate_skills
-        17. generate_repo_details
-        18. generate_repo_oneliners
-        19. generate_integration_map
-        20. setup_statusline
-        -   Check the setup script for what each of those does, in ./setup.sh
--   The most important entry point file is ./cb
-    -   Look at each command it provides
--   Also check the ./.gitignore file to see what's actually in this repo's scope.
--   Note that the repo is meant to ignore anything in the ./repos folder that isn't selected in .claude/selected-repos.text
-
-[ ] Fix "-expert" skills so they're more useful
+[ ] Fix "-expert" skills so they're more useful [or alternatively remove them]
   - More emphasis on giving some direct info IN the skill
     - But also tell it where to get more info if the skill is invoked
     - Treat each skill as creating an actual semi-specialization in the repository
     - But don't make them too big
 
-[ ] [WIP] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases. This agent:
-    -   Checks against the .claude/selected-repos.txt file, and only operates on those repos
-    -   Determines what repos are monorepos, and what packages are present in each
-    -   Checks and follow import statements (of all kinds) that point outside the codebase
-    -   In Typescript and Javascript, looks at import and require statements pointing to @cloudbeds/*, and tries to find the codebases they're pointing to (the answer might be "somewhere in the existing repo, if it's a monorepo")
-    -   Looks for API calls, determines where they're going, and tries to figure out what codebase they're pointing to
-    -   Understands microfrontend architecture
-    -   Understands monoliths (and knows that repos/mfd is the monolith)
-    -   Knows that myfrontdesk-docker-local is where the frontend repos are launched
-    -   Does anything else you think would make sense given what it's intended for. Tasks it will do include:
-        -   Creating rough architecture diagrams that map out how the codebases interact
-        -   Creating summary documents outlining interactions between codebases, including how each interaction occurs
-        -   Explaining polyrepo architectures
-        -   Understanding docker launching and of running projects locally in docker containers
-        -   [Note: with all of those related skills it should ALWAYS include mfd, mfd-remotes, mfd-common, mfd-core, and mfd-docker-frontend - but maybe that's out of scope for an agent?]
-    If this should be a skill, make it a skill. But we don't want the action that will generate an integration from all of the codebases in the workspace to run in the main agent - it will consume the entire context window.
-    Push back on this strategy for creating integrated information on the codebases if it doesn't make sense.
-  In fact, before writing or modifying anything, determine if this approach makes sense, and if not, what to do instead.
-Note that the main problem this repo is trying to solve is the difficulty knowing what codebases to modify for various Jira tickets.
-
 [ ] After creating skills for each repo, have Claude Code create a new repo-integrations.md doc. This is done by reading all of the codebases and figuring out how they interact. Use the integration-finder agent.
 
-[ ] Try to create a script to automatically generate test reservations on an existing property
-[ ] Create a script that lets you select from the properties in the Google spreadsheet to open in the browser: https://docs.google.com/spreadsheets/d/1NUOLw008mdzYAHb0-ZuMHeVi0LxvAm7v_BZIz8x1tno/edit?usp=sharing
+[ ] Try to automate creating test reservations with the chrome integration
+    [ ] Try to create a script to automatically generate test reservations on an existing property
+    [ ] Create a script that lets you select from the properties in the Google spreadsheet to open in the browser: https://docs.google.com/spreadsheets/d/1NUOLw008mdzYAHb0-ZuMHeVi0LxvAm7v_BZIz8x1tno/edit?usp=sharing
+    [ ] Chrome integration: automate test workflows
+    [ ] Try to automate creating test PBLs with the chrome integration
+    [ ] Try to automate localized UI testing of PBL with the chrome integration
+    [ ] Test reservation creation script
+
 [ ] Move all setup scripts into a scripts/setup folder. Change all scripts etc. that reference it accordingly.
 [ ] Get rid of the Slack webhook concept
 
-[ ] Try to automate creating test reservations with the chrome integration
-[ ] See if you can get it to generate a script using ./repos/mcp
-[ ] Chrome integration: automate test workflows
-[ ] Try to automate creating test PBLs with the chrome integration
-[ ] Try to automate localized UI testing of PBL with the chrome integration
+[ ] See if you can get it to generate a script using ./repos/mcp ?
 
-[ ] LOW PRIORITY: Set the "Symlink to repos" script action up so it allows grabbing from multiple locations
-    [ ] Those locations should all be scanned for the next step of the setup script (that is)
-
----
-
-TASKS
-=====
-## New scripts & features
-
+### Skill migration
 [ ] Add commit/PR capabilities to cb-git:
     - [ ] Make it possible to add and commit changes to the staging area from this script (for any of the changes shown, in any child repo)
     - [ ] Make it possible to create PRs from this script (for any of the changes shown, in any child repo)
@@ -109,28 +59,27 @@ TASKS
                 -   It's not limited to 2 repos, it can involve changing any number of repos.
                 -   Some features or fixes even involve changes in 6 or more repos (rare but it does happen)
             -   It should be possible for the script to create all of these PRs with a single command
-[ ] Test reservation creation script
 [ ] Automate Claude Code scraping test
 [ ] See if any existing skills would be better suited to being agents
 [ ] Scan the codebase, see what other behaviours could be turned into agents
-
-## Skill migration
 [ ] Consider what other generic experts can be moved into this folder from other repos, etc.
-
-## IGNORE FOR NOW
 [ ] Examine the Steven P & Nate AI scripts & info repo - see what you can grab
 
----
-
-LOWEST PRIORITY FOR NOW
-=======================
-[ ] Create an agent that understands integration testing (using Puppeteer, etc, maybe?)
+### Lowest priority
+[ ] [LOW PRIORITY] Create an agent that understands integration testing (using Puppeteer, etc, maybe?)
     - Note: Chrome integration confirmed as better alternative to Puppeteer (see investigation 10)
+[ ] [LOW PRIORITY] Set the "Symlink to repos" script action up so it allows grabbing from multiple locations
+    [ ] Those locations should all be scanned for the next step of the setup script (that is)
 
----
+
+-----------------------------------------------------------------------------
+-----------------------------------------------------------------------------
 
 DONE
 ====
+
+2026-04-03
+----------
 [x] Get rid of the .mcp.json file from git repo (but don't erase it)
 [x] Clear unneeded folders and files from top level of repo
 [x] Create list of possible investigations for building out the `cb-project-folder-ai` codebase/repo
@@ -193,14 +142,16 @@ DONE
 [x] Precede all code folders that are specific to this repo with `.`?
     - Decided: NO — docs/ and scripts/ are visible for discoverability. Only .claude/ stays dot-prefixed.
 
-2026-04-09
+---
+
+2026-04-08
 ----------
 [x] Fix clone script
 [x] Change "this may take a minute" to "This may take a few minutes" in the setup script
 [x] Change "Backed up existing config to cloudbeds/tmp/mcp/settings/.mcp.json-$DATE" to "Moved existing config to cloudbeds/tmp/mcp/settings/.mcp.json-$DATE"
 [x] Move the "clone repos" stage of the setup script to after repos are selected, but before the skills, etc are generated.
 [x] Automatically add cloned repos to SELECTED_REPOS so they're included in generated skills/context.
-[x] Exclude this repository from all lists (that is, always exclude cb-ai-workspace)
+[x] Exclude this repository from all lists (that is, always exclude ai-workspace)
 [x] Add the migrate command to the start of the `./cb setup` script
 [x] If the repo list hasn't changed from last time it was updated, don't run the code for generating skills, integrated info files, etc. - skip it
 [x] Don't repeatedly fetch the repo list on each run of the setup.md script.
@@ -215,8 +166,8 @@ DONE
         - Set this repo up so it points to another folder and finds the repos there instead, without moving them into this repo. ./repos becomes a symlink to the given folder.
         - DO NOT perform any migration actions outside the project directory
 [x] Ensure migrate calls the next step in cb setup
-[x] Exclude cb-ai-workspace itself from selectable repos list
-[x] Rename project to cb-ai-workspace everywhere it was referenced as cb-project-folder-ai
+[x] Exclude ai-workspace itself from selectable repos list
+[x] Rename project to ai-workspace everywhere it was referenced as cb-project-folder-ai
 [x] In the setup script, ask the user if they want to add an advanced .claude status line, before just symlinking it.
     -   Don't allow it if the user already has a custom symlink file - instead state that the file already exists and can't be symlinked to. In this scenario:
         -   Give a "back up original and replace" option (which defaults to "N").
@@ -242,6 +193,78 @@ DONE
     - Truly make Symlink the default option in that scenario if it isn't already
 
 ---
+
+2026-04-09
+----------
+[x] Remove `setup-mcp` in ./cb (and remove the script itself)
+
+[x] Get it to generate an architecture diagram after repos are cloned, skills generated, etc.
+  - Get the repo to read the architecture diagram on load.
+
+[x] Fix CLAUDE.md
+-   The main problem this codebase solves is how to use Claude Code with polyrepo setups - that is, how to make it aware of multiple separate codebases and work across multiple repos effectively.
+    -   This includes (but isn't limited to):
+        -   Allowing you to modify what codebases it examines on-the-fly
+        -   Creating integrated information for it to consume about the interactions between the repositories
+        -   Creating the actual structure for a multiple-repo workspace Claude Code can wrap
+        -   Providing utilities to ease working with the selected repos, and with workspace itself
+        -   Giving it a base of information it can use to figure out what codebases need to be changed to complete any given ticket
+-   Generate it with it kept in mind that this is a DYNAMIC repository.
+    -   The only default repos always present are mfd, mfd, mfd-common, mfd-core, mfd-translations, mfd-common-permissions, mfd-docker-frontend, mfd-remotes, mfd-modules, and mfd-root
+    -   The rest are dynamically grabbed based on what the user selects from the list of repos in ./repos, and what the user opts to clone.
+        -   DO NOT list information on the specific set of repos currently in ./repos in CLAUDE.md or README.md.
+        -   This info gets grabbed from files in ./.claude, such as `.claude/local-repos.md`, `.claude/repo-details.md`, `.claude/repo-oneliners.txt`, `.claude/selected-repos.md`.
+        -    `.claude/repo-details.md` exists, read it when you need details about a specific repository's architecture, commands, or conventions.
+        -   Generated info also goes in .claude/integration-map
+    -   The setup script is important. This is the order of operations it uses:
+        1. maybe_migrate_repos
+        2. setup_env
+        3. check_dependencies
+        4. clone_default_repos
+        5. discover_repos
+        6. verify_github_repos
+        7. detect_backups
+        8. load_previous_selections
+        9. interactive_select "$mode"
+        10. prompt_custom_repos "$mode"
+        11. clone_additional_repos "$mode"
+        12. integrate_cloned_repos
+        13. generate_missing_claude_md
+        14. generate_context_file
+        15. generate_repo_list
+        16. generate_skills
+        17. generate_repo_details
+        18. generate_repo_oneliners
+        19. generate_integration_map
+        20. setup_statusline
+        -   Check the setup script for what each of those does, in ./setup.sh
+-   The most important entry point file is ./cb
+    -   Look at each command it provides
+-   Also check the ./.gitignore file to see what's actually in this repo's scope.
+-   Note that the repo is meant to ignore anything in the ./repos folder that isn't selected in .claude/selected-repos.text
+
+[x] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases. This agent:
+    -   Checks against the .claude/selected-repos.txt file, and only operates on those repos
+    -   Determines what repos are monorepos, and what packages are present in each
+    -   Checks and follow import statements (of all kinds) that point outside the codebase
+    -   In Typescript and Javascript, looks at import and require statements pointing to @cloudbeds/*, and tries to find the codebases they're pointing to (the answer might be "somewhere in the existing repo, if it's a monorepo")
+    -   Looks for API calls, determines where they're going, and tries to figure out what codebase they're pointing to
+    -   Understands microfrontend architecture
+    -   Understands monoliths (and knows that repos/mfd is the monolith)
+    -   Knows that myfrontdesk-docker-local is where the frontend repos are launched
+    -   Does anything else you think would make sense given what it's intended for. Tasks it will do include:
+        -   Creating rough architecture diagrams that map out how the codebases interact
+        -   Creating summary documents outlining interactions between codebases, including how each interaction occurs
+        -   Explaining polyrepo architectures
+        -   Understanding docker launching and of running projects locally in docker containers
+        -   [Note: with all of those related skills it should ALWAYS include mfd, mfd-remotes, mfd-common, mfd-core, and mfd-docker-frontend - but maybe that's out of scope for an agent?]
+    If this should be a skill, make it a skill. But we don't want the action that will generate an integration from all of the codebases in the workspace to run in the main agent - it will consume the entire context window.
+    Push back on this strategy for creating integrated information on the codebases if it doesn't make sense.
+  In fact, before writing or modifying anything, determine if this approach makes sense, and if not, what to do instead.
+Note that the main problem this repo is trying to solve is the difficulty knowing what codebases to modify for various Jira tickets.
+
+-----------------------------------------------------------------------------
+-----------------------------------------------------------------------------
 
 THOUGHTS
 ========
