@@ -5,14 +5,14 @@ TODOS FOR AI-WORKSPACE REPO
 
 Current TODOs
 =============
-[x] Add a set of curated subagents from an external location
+- [x] Add a set of curated subagents from an external location
     [x] Add subagents from https://github.com/VoltAgent/awesome-claude-code-subagents
     [x] Check ai-agents cloudbeds repo for mine-able agents.
     [x] Trim and customize all generic agents pulled from other locations
 
-[x] Look into whether an AGENTS.md file is needed {answer: it isn't}
+- [x] Look into whether an AGENTS.md file is needed {answer: it isn't}
 
-[ ] Create and push CLAUDE.md files for all repos missing them:
+- [ ] Create and push CLAUDE.md files for all repos missing them:
     - [DONE] mfd-common-externals
     - [DONE] mfd-common-libs
     - [DONE] mfd-docker-frontend
@@ -23,19 +23,19 @@ Current TODOs
     - [DONE] mfd-translations
     - [DONE] webpack-module-federation-types-plugin
 
-[ ] Add a create-test-reservation.sh script
+- [ ] Add a create-test-reservation.sh script
     - Link ./cb tool to it
     - Allow user to select from the scraped list of properties
 
-[ ] Fix "-expert" skills so they're more useful [or alternatively remove them]
+- [ ] Fix "-expert" skills so they're more useful [or alternatively remove them]
   - More emphasis on giving some direct info IN the skill
     - But also tell it where to get more info if the skill is invoked
     - Treat each skill as creating an actual semi-specialization in the repository
     - But don't make them too big
 
-[ ] After creating skills for each repo, have Claude Code create a new repo-integrations.md doc. This is done by reading all of the codebases and figuring out how they interact. Use the integration-finder agent.
+- [ ] After creating skills for each repo, have Claude Code create a new repo-integrations.md doc. This is done by reading all of the codebases and figuring out how they interact. Use the integration-finder agent.
 
-[ ] Try to automate creating test reservations with the chrome integration
+- [ ] Try to automate creating test reservations with the chrome integration
     [ ] Try to create a script to automatically generate test reservations on an existing property
     [ ] Create a script that lets you select from the properties in the Google spreadsheet to open in the browser: https://docs.google.com/spreadsheets/d/1NUOLw008mdzYAHb0-ZuMHeVi0LxvAm7v_BZIz8x1tno/edit?usp=sharing
     [ ] Chrome integration: automate test workflows
@@ -43,13 +43,13 @@ Current TODOs
     [ ] Try to automate localized UI testing of PBL with the chrome integration
     [ ] Test reservation creation script
 
-[ ] Move all setup scripts into a scripts/setup folder. Change all scripts etc. that reference it accordingly.
-[ ] Get rid of the Slack webhook concept
+- [ ] Move all setup scripts into a scripts/setup folder. Change all scripts etc. that reference it accordingly.
+- [ ] Get rid of the Slack webhook concept
 
-[ ] See if you can get it to generate a script using ./repos/mcp ?
+- [ ] See if you can get it to generate a script using ./repos/mcp ?
 
 ### Skill migration
-[ ] Add commit/PR capabilities to cb-git:
+- [ ] Add commit/PR capabilities to cb-git:
     - [ ] Make it possible to add and commit changes to the staging area from this script (for any of the changes shown, in any child repo)
     - [ ] Make it possible to create PRs from this script (for any of the changes shown, in any child repo)
         - [ ] Allow creating a PR in a child repo from the top level script, without having to cd into the child repo first (or anything along those lines)
@@ -59,16 +59,16 @@ Current TODOs
                 -   It's not limited to 2 repos, it can involve changing any number of repos.
                 -   Some features or fixes even involve changes in 6 or more repos (rare but it does happen)
             -   It should be possible for the script to create all of these PRs with a single command
-[ ] Automate Claude Code scraping test
-[ ] See if any existing skills would be better suited to being agents
-[ ] Scan the codebase, see what other behaviours could be turned into agents
-[ ] Consider what other generic experts can be moved into this folder from other repos, etc.
-[ ] Examine the Steven P & Nate AI scripts & info repo - see what you can grab
+- [ ] Automate Claude Code scraping test
+- [ ] See if any existing skills would be better suited to being agents
+- [ ] Scan the codebase, see what other behaviours could be turned into agents
+- [ ] Consider what other generic experts can be moved into this folder from other repos, etc.
+- [ ] Examine the Steven P & Nate AI scripts & info repo - see what you can grab
 
 ### Lowest priority
-[ ] [LOW PRIORITY] Create an agent that understands integration testing (using Puppeteer, etc, maybe?)
+- [ ] [LOW PRIORITY] Create an agent that understands integration testing (using Puppeteer, etc, maybe?)
     - Note: Chrome integration confirmed as better alternative to Puppeteer (see investigation 10)
-[ ] [LOW PRIORITY] Set the "Symlink to repos" script action up so it allows grabbing from multiple locations
+- [ ] [LOW PRIORITY] Set the "Symlink to repos" script action up so it allows grabbing from multiple locations
     [ ] Those locations should all be scanned for the next step of the setup script (that is)
 
 
@@ -80,102 +80,102 @@ DONE
 
 2026-04-03
 ----------
-[x] Get rid of the .mcp.json file from git repo (but don't erase it)
-[x] Clear unneeded folders and files from top level of repo
-[x] Create list of possible investigations for building out the `cb-project-folder-ai` codebase/repo
+- [x] Get rid of the .mcp.json file from git repo (but don't erase it)
+- [x] Clear unneeded folders and files from top level of repo
+- [x] Create list of possible investigations for building out the `cb-project-folder-ai` codebase/repo
     - Read the below list of potential experts, features, fixes, and investigations and investigate each one
     - Come up with a list of new investigations, prioritize them
     - Completed: docs/investigations/repo-bootstrap/00-next-steps-prioritization.md
-[x] Create a list of potential experts to create for this repo container (for both setup and ongoing use)
+- [x] Create a list of potential experts to create for this repo container (for both setup and ongoing use)
     - Created plan, prioritized them
     - Completed: docs/investigations/repo-bootstrap/11-potential-experts.md
-[x] Create a list of other potential features or scripts to create for this repo container (for both setup and ongoing use)
+- [x] Create a list of other potential features or scripts to create for this repo container (for both setup and ongoing use)
     - Created plan, prioritized them
     - Completed: docs/investigations/repo-bootstrap/12-potential-features-and-scripts.md
-[x] Investigate what it would look like to get an "agent team" to work on this todo list
+- [x] Investigate what it would look like to get an "agent team" to work on this todo list
     - Created plan, tested it
     - Completed: docs/investigations/repo-bootstrap/06-agent-team-investigation.md
     - Result: Formal agent teams blocked by iTerm2 env issue; parallel subagents work equivalently and were used throughout
-[x] Investigate the best file and folder structure for this repo
+- [x] Investigate the best file and folder structure for this repo
     - 3 separate agents created proposals (discoverability, modularity, portability)
     - Synthesis agent reviewed and created final proposal
     - Completed: docs/investigations/repo-bootstrap/08a, 08b, 08c (3 proposals) + 09 (synthesis)
     - Result: repos/, docs/, scratch/, tmp/ structure. Fully implemented and migrated.
-[x] Test out the new /chrome integration
+- [x] Test out the new /chrome integration
     - Can replace local manual testing, can replace Puppeteer MCP
     - Completed: docs/investigations/repo-bootstrap/10-chrome-integration-test.md
     - Result: Chrome integration is strictly better than Puppeteer for all current use cases
-[x] Create a wizard in setup.sh for populating the .env file
+- [x] Create a wizard in setup.sh for populating the .env file
     - Added `setup_env()`: prompts for each field, auto-detects git name/email and GitHub username
-[x] Restructure the setup scripts (find a real home for them)
+- [x] Restructure the setup scripts (find a real home for them)
     - Moved all scripts from .claude/ to scripts/
     - Created top-level `cb` CLI as unified entry point
     - Renamed setup-local-context.sh to setup.sh
-[x] Look for other potential actions to add to statusline.sh
+- [x] Look for other potential actions to add to statusline.sh
     - Added session cost, lines changed (+N/-M), rate limit warning (>=70%)
-[x] Ensure setup workflow script handles .mcp.json file (if it's not already present)
+- [x] Ensure setup workflow script handles .mcp.json file (if it's not already present)
     - Already handled by `setup-mcp-config.sh` — creates from template, backs up before overwrite
-[x] Statusline symlink setup in startup script
+- [x] Statusline symlink setup in startup script
     - Added `setup_statusline()`: offers symlink + settings.json config via jq
-[x] Create a nested package git handling script (cb-git)
+- [x] Create a nested package git handling script (cb-git)
     - Display: status, branches, changes across all selected repos + meta-repo
     - Operations: diff, pull, checkout, log, pr
     - Accessible via `./cb git <cmd>` or `./cb status`, `./cb changes`, etc.
-[x] Move the other experts into this folder (out of payment-sdk-workspaces)
+- [x] Move the other experts into this folder (out of payment-sdk-workspaces)
     - enrich-ticket: migrated, generalized for all Cloudbeds Jira projects
     - claude-expertise: already existed at top level with identical content
     - git-worktrees: rewrote as generic monorepo skill, added Claude Code worktree support
-[x] INVESTIGATE: Do we want to create a top-level CLI tool?
+- [x] INVESTIGATE: Do we want to create a top-level CLI tool?
     - Yes — created `./cb` as unified entry point with interactive selector and direct subcommands
     - Routes to: setup, setup-mcp, migrate, git (status/branches/changes/pull/diff/checkout/log/pr)
-[x] Whitelist other top level files and directories needed in the repo
+- [x] Whitelist other top level files and directories needed in the repo
     - .gitignore updated with deny-all + whitelists for: CLAUDE.md, README.md, cb, scripts/, docs/, tests/, .claude/, package.json, tsconfig.json, vitest.config.ts
-[x] Create a README.md
+- [x] Create a README.md
     - Created and rewritten: centered on setup script and dynamic repo model
-[x] Test the write-standup-update command/skill
+- [x] Test the write-standup-update command/skill
     - Completed: docs/investigations/repo-bootstrap/01-standup-skill-test-results.md
     - Result: Skills are well-architected; gh CLI sandbox limitation is environmental, not a bug
-[x] INVESTIGATE: do we want to move all pulled repos here into a child "repos" folder?
+- [x] INVESTIGATE: do we want to move all pulled repos here into a child "repos" folder?
     - Completed: 3 proposals + synthesis. YES — implemented.
     - All repos now in repos/. All paths updated system-wide including ~/.claude/, shell configs, ~/scripts/
     - Migration script created: scripts/migrate-repos.sh (with Docker-based test suite, 33 tests passing)
-[x] Precede all code folders that are specific to this repo with `.`?
+- [x] Precede all code folders that are specific to this repo with `.`?
     - Decided: NO — docs/ and scripts/ are visible for discoverability. Only .claude/ stays dot-prefixed.
 
 ---
 
 2026-04-08
 ----------
-[x] Fix clone script
-[x] Change "this may take a minute" to "This may take a few minutes" in the setup script
-[x] Change "Backed up existing config to cloudbeds/tmp/mcp/settings/.mcp.json-$DATE" to "Moved existing config to cloudbeds/tmp/mcp/settings/.mcp.json-$DATE"
-[x] Move the "clone repos" stage of the setup script to after repos are selected, but before the skills, etc are generated.
-[x] Automatically add cloned repos to SELECTED_REPOS so they're included in generated skills/context.
-[x] Exclude this repository from all lists (that is, always exclude ai-workspace)
-[x] Add the migrate command to the start of the `./cb setup` script
-[x] If the repo list hasn't changed from last time it was updated, don't run the code for generating skills, integrated info files, etc. - skip it
-[x] Don't repeatedly fetch the repo list on each run of the setup.md script.
+- [x] Fix clone script
+- [x] Change "this may take a minute" to "This may take a few minutes" in the setup script
+- [x] Change "Backed up existing config to cloudbeds/tmp/mcp/settings/.mcp.json-$DATE" to "Moved existing config to cloudbeds/tmp/mcp/settings/.mcp.json-$DATE"
+- [x] Move the "clone repos" stage of the setup script to after repos are selected, but before the skills, etc are generated.
+- [x] Automatically add cloned repos to SELECTED_REPOS so they're included in generated skills/context.
+- [x] Exclude this repository from all lists (that is, always exclude ai-workspace)
+- [x] Add the migrate command to the start of the `./cb setup` script
+- [x] If the repo list hasn't changed from last time it was updated, don't run the code for generating skills, integrated info files, etc. - skip it
+- [x] Don't repeatedly fetch the repo list on each run of the setup.md script.
     - Keep a full repo list in file in the ./tmp folder, in, say, an all-cloudbeds-repos.txt file
     - If the "all-cloudbeds-repos.txt" file is less than 10 minutes old, don't pull the repo list again
     - The `./tmp/all-cloudbeds-repos.txt` file should be checked at the "Verifying repositories against cloudbeds GitHub org..." step, and that step skipped if it's less than 10 minutes old
         - Also do this check at the "Verifying repositories against cloudbeds GitHub org..." step
         - Do the check at the "Fetching org repo list from GitHub..." step too
-[x] Allow pointing to a separate directory elsewhere instead
+- [x] Allow pointing to a separate directory elsewhere instead
     - `./cb migrate` should also provide a "point to locations" option (choose between "Migrate repos into workspace" and "Symlink to repos")
     - If "Symlink to repos" is selected:
         - Set this repo up so it points to another folder and finds the repos there instead, without moving them into this repo. ./repos becomes a symlink to the given folder.
         - DO NOT perform any migration actions outside the project directory
-[x] Ensure migrate calls the next step in cb setup
-[x] Exclude ai-workspace itself from selectable repos list
-[x] Rename project to ai-workspace everywhere it was referenced as cb-project-folder-ai
-[x] In the setup script, ask the user if they want to add an advanced .claude status line, before just symlinking it.
+- [x] Ensure migrate calls the next step in cb setup
+- [x] Exclude ai-workspace itself from selectable repos list
+- [x] Rename project to ai-workspace everywhere it was referenced as cb-project-folder-ai
+- [x] In the setup script, ask the user if they want to add an advanced .claude status line, before just symlinking it.
     -   Don't allow it if the user already has a custom symlink file - instead state that the file already exists and can't be symlinked to. In this scenario:
         -   Give a "back up original and replace" option (which defaults to "N").
         -   Copy the original to ~/tmp/statusline.sh (and create the ~/tmp folder if it doesn't exist)
         -   Inform the user of where the original statusline.sh file was copied at the end of symlinking the new statusbar.sh file.
-[x] Add a fuzzy search box to the "Clone additional Cloudbeds repositories" repo selection too
+- [x] Add a fuzzy search box to the "Clone additional Cloudbeds repositories" repo selection too
     - Exclude repos that are already pulled
-[x] Add automated repo pulling to the setup script, before the "Include repos in workspace" stage occurs...but after either the symlink or migrate option is selected
+- [x] Add automated repo pulling to the setup script, before the "Include repos in workspace" stage occurs...but after either the symlink or migrate option is selected
     - Check that all of the following are present in the repos folder, and pull any that aren't [ALWAYS do this]:
         - mfd
         - mfd-common
@@ -187,21 +187,21 @@ DONE
         - mfd-modules
         - mfd-root
     - Test "automated repo pulling" functionality
-[x] Create action to display a repos list (attached to ./cb) - it should show each selected repo, and a one-liner description beside it of what the repo is.
-[x] Move all ./scripts/setup*.sh scripts into a ./scripts/setup folder. Modify all scripts (and EVERYTHING in the codebase) accordingly so everything still works.
-[x] In "Cloudbeds Workspace — Repo Migration Tool" - show that "Skip" is the default option [if content is already found in ./repos]. Otherwise, show "Symlink" as the default option
+- [x] Create action to display a repos list (attached to ./cb) - it should show each selected repo, and a one-liner description beside it of what the repo is.
+- [x] Move all ./scripts/setup*.sh scripts into a ./scripts/setup folder. Modify all scripts (and EVERYTHING in the codebase) accordingly so everything still works.
+- [x] In "Cloudbeds Workspace — Repo Migration Tool" - show that "Skip" is the default option [if content is already found in ./repos]. Otherwise, show "Symlink" as the default option
     - Truly make Symlink the default option in that scenario if it isn't already
 
 ---
 
 2026-04-09
 ----------
-[x] Remove `setup-mcp` in ./cb (and remove the script itself)
+- [x] Remove `setup-mcp` in ./cb (and remove the script itself)
 
-[x] Get it to generate an architecture diagram after repos are cloned, skills generated, etc.
+- [x] Get it to generate an architecture diagram after repos are cloned, skills generated, etc.
   - Get the repo to read the architecture diagram on load.
 
-[x] Fix CLAUDE.md
+- [x] Fix CLAUDE.md
 -   The main problem this codebase solves is how to use Claude Code with polyrepo setups - that is, how to make it aware of multiple separate codebases and work across multiple repos effectively.
     -   This includes (but isn't limited to):
         -   Allowing you to modify what codebases it examines on-the-fly
@@ -243,7 +243,7 @@ DONE
 -   Also check the ./.gitignore file to see what's actually in this repo's scope.
 -   Note that the repo is meant to ignore anything in the ./repos folder that isn't selected in .claude/selected-repos.text
 
-[x] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases. This agent:
+- [x] Create an "integration-finder" agent that scans through codebases looking for ways it interacts with other codebases. This agent:
     -   Checks against the .claude/selected-repos.txt file, and only operates on those repos
     -   Determines what repos are monorepos, and what packages are present in each
     -   Checks and follow import statements (of all kinds) that point outside the codebase
