@@ -15,7 +15,7 @@ Different developers work on different parts of the ecosystem. A frontend develo
 **Prerequisites:** Docker, Node.js v18+, npm configured for `@cloudbeds` scoped packages, `gh` CLI
 
 ```bash
-git clone git@github.com:cloudbeds/cb-ai-workspace.git cloudbeds
+git clone git@github.com:cloudbeds/ai-workspace.git cloudbeds
 cd cloudbeds
 
 # Clone the repos you work with into repos/

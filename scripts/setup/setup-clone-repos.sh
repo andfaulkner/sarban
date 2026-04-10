@@ -35,7 +35,7 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   fi
 
   # Repos excluded from all lists (must match setup.sh)
-  EXCLUDED_REPOS=("cb-ai-workspace")
+  EXCLUDED_REPOS=("ai-workspace")
 
   # Shared cache variables (must match setup.sh)
   REPO_CACHE_DIR="$WORKSPACE/tmp"

@@ -23,7 +23,7 @@ ORG_NAME="cloudbeds"
 GITHUB_HOST="github.com"
 
 # Repos excluded from all lists (discovery, selection, cloning)
-EXCLUDED_REPOS=("cb-ai-workspace")
+EXCLUDED_REPOS=("ai-workspace")
 
 # Colors (disabled if not a terminal)
 if [[ -t 1 ]]; then
