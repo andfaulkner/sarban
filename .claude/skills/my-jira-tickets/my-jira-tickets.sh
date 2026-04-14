@@ -3,8 +3,16 @@
 # Requires: JIRA_EMAIL and JIRA_API_TOKEN environment variables (or in .env)
 set -euo pipefail
 
+INCLUDE_DONE=false
+for arg in "$@"; do
+  case "$arg" in
+    --include-done) INCLUDE_DONE=true ;;
+  esac
+done
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-ROOT_DIR="$(dirname "$SCRIPT_DIR")"
+# Navigate from .claude/skills/my-jira-tickets/ up to the workspace root
+ROOT_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
 JIRA_DOMAIN="cloudbeds.atlassian.net"
 JIRA_EMAIL=""
@@ -66,17 +74,17 @@ echo ""
 status_order() {
   case "$1" in
     "To Do"|"Open"|"Backlog"|"Selected for Development") echo "01" ;;
-    "Ready for Development") echo "02" ;;
-    "In Progress"|"In Development") echo "03" ;;
-    "In Review"|"Code Review") echo "04" ;;
-    "Testing"|"QA"|"Ready for QA") echo "05" ;;
-    "In Refinement") echo "06" ;;
-    "Pending") echo "07" ;;
-    "Product Definition") echo "08" ;;
-    "Deploying") echo "09" ;;
-    "Staged") echo "10" ;;
-    "Deployed") echo "11" ;;
-    "Approved") echo "12" ;;
+    "Approved") echo "02" ;;
+    "In Refinement") echo "03" ;;
+    "Product Definition") echo "04" ;;
+    "Ready for Development") echo "05" ;;
+    "Pending") echo "06" ;;
+    "Deploying") echo "07" ;;
+    "Deployed") echo "08" ;;
+    "Staged") echo "09" ;;
+    "In Review"|"Code Review") echo "10" ;;
+    "In Progress"|"In Development") echo "11" ;;
+    "Testing"|"QA"|"Ready for QA") echo "12" ;;
     "Done"|"Closed"|"Resolved") echo "13" ;;
     *) echo "99" ;;
   esac
@@ -98,7 +106,7 @@ priority_order() {
   esac
 }
 
-# Extract issues into a tab-separated sortable format, then group
+# Extract issues into a tab-separated sortable format, then group and print
 echo "$BODY" | jq -r '.issues[] | [
   .key,
   .fields.summary,
@@ -109,36 +117,38 @@ echo "$BODY" | jq -r '.issues[] | [
   s_order=$(status_order "$status")
   p_order=$(priority_order "$priority")
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$s_order" "$p_order" "$status" "$key" "$issuetype" "$priority" "$summary"
-done | sort -t$'\t' -k1,1 -k2,2n | awk -F'\t' '
-BEGIN { current_status = ""; count = 0 }
-{
-  status = $3
-  key = $4
-  issuetype = $5
-  priority = $6
-  summary = $7
+done | sort -t$'\t' -k1,1 -k2,2n | {
+  current_status=""
+  count=0
+  declare -a rows=()
 
-  if (status != current_status) {
-    if (current_status != "") {
-      # Print previous group header with count, then buffered rows
-      printf "\n### %s (%d)\n\n", current_status, count
-      printf "| Ticket | Type | Priority | Summary |\n"
-      printf "|--------|------|----------|---------|\n"
-      printf "%s", buffer
-    }
-    current_status = status
-    count = 0
-    buffer = ""
+  flush_group() {
+    if [[ -n "$current_status" && $count -gt 0 ]]; then
+      echo ""
+      echo "### ${current_status} (${count})"
+      echo ""
+      for row in "${rows[@]}"; do
+        echo "$row"
+      done
+    fi
   }
-  count++
-  buffer = buffer sprintf("| [%s](https://'"${JIRA_DOMAIN}"'/browse/%s) | %s | %s | %s |\n", key, key, issuetype, priority, summary)
+
+  while IFS=$'\t' read -r s_order p_order status key issuetype priority summary; do
+    # Skip Done/Closed/Resolved unless --include-done
+    if [[ "$INCLUDE_DONE" == "false" && ("$status" == "Done" || "$status" == "Closed" || "$status" == "Resolved") ]]; then
+      continue
+    fi
+
+    if [[ "$status" != "$current_status" ]]; then
+      flush_group
+      current_status="$status"
+      count=0
+      rows=()
+    fi
+
+    rows+=("- [${key}](https://${JIRA_DOMAIN}/browse/${key}) — ${issuetype} · ${priority} — ${summary}")
+    count=$((count + 1))
+  done
+
+  flush_group
 }
-END {
-  if (current_status != "") {
-    printf "\n### %s (%d)\n\n", current_status, count
-    printf "| Ticket | Type | Priority | Summary |\n"
-    printf "|--------|------|----------|---------|\n"
-    printf "%s", buffer
-  }
-}
-'
