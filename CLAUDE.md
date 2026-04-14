@@ -169,3 +169,7 @@ type(scope): JIRA-ID description
 feat(folio): FOLIO-123 add payment method selector
 fix(common): COMMON-456 resolve race condition in query cache
 ```
+
+## Documentation Conventions
+
+When asked to create a document about a Jira ticket (or set of tickets), place it in `docs/tickets/` under a subdirectory matching the lowercase Jira project code. Use the ticket ID as the filename. For example, `PAYM-15999` goes in `docs/tickets/paym/PAYM-15999.md`. For documents covering multiple tickets from the same project, use the primary ticket ID or a descriptive name.
