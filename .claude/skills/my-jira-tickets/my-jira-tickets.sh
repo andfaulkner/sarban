@@ -15,6 +15,13 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/../../.." && pwd)"
 
 JIRA_DOMAIN="cloudbeds.atlassian.net"
+
+# Terminal hyperlink support (OSC 8)
+if [[ -t 1 ]]; then
+  link() { printf '\e]8;;%s\e\\\e[4;36m%s\e[0m\e]8;;\e\\' "$1" "$2"; }
+else
+  link() { printf '[%s](%s)' "$2" "$1"; }
+fi
 JIRA_EMAIL=""
 JIRA_API_TOKEN=""
 
@@ -146,7 +153,8 @@ done | sort -t$'\t' -k1,1 -k2,2n | {
       rows=()
     fi
 
-    rows+=("- [${key}](https://${JIRA_DOMAIN}/browse/${key}) — ${issuetype} · ${priority} — ${summary}")
+    linked_key=$(link "https://${JIRA_DOMAIN}/browse/${key}" "${key}")
+    rows+=("- ${linked_key} — ${issuetype} · ${priority} — ${summary}")
     count=$((count + 1))
   done
 
