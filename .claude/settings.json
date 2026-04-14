@@ -168,6 +168,7 @@
       "mcp__atlassian__getTransitionsForJiraIssue",
       "mcp__atlassian__lookupJiraAccountId",
       "mcp__atlassian__transitionJiraIssue",
+      "mcp__claude_ai_Atlassian__getJiraIssue",
       "mcp__puppeteer__puppeteer_click",
       "mcp__puppeteer__puppeteer_evaluate",
       "mcp__puppeteer__puppeteer_navigate",
