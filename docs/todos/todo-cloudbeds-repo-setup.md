@@ -11,10 +11,13 @@ Current TODOs
     - [x] [MERGED] mfd-docker-frontend
     - [x] [MERGED] mfd-integrations
     - [x] [MERGED] mfd-modules
-    - [ ] [PR]     mfd-payments
+    - [x] [MERGED]     mfd-payments
     - [x] [MERGED] mfd-remotes
     - [x] [MERGED] mfd-translations
     - [ ] [PR]     webpack-module-federation-types-plugin
+
+- [ ] Create a tool to keep track of current unread Slack messages
+- [ ] Create a tool to keep track of Jira tickets
 
 - [ ] Try to automate creating test reservations with the chrome integration
     - [ ] Try to create a script to automatically generate test reservations on an existing property
@@ -276,4 +279,4 @@ PROMPTS
     -   If this should be a skill, make it a skill. But we don't want the action that will generate an integration from all of the codebases in the workspace to run in the main agent - it will consume the entire context window.
     -   Push back on this strategy for creating integrated information on the codebases if it doesn't make sense.
     -   In fact, before writing or modifying anything, determine if this approach makes sense, and if not, what to do instead.
-    -   Remember: one of the main problems this repo is trying to solve is the difficulty of knowing what codebases to modify for various Jira tickets.
+    -   Remember: one of the main problem this repo is trying to solve is the difficulty of knowing what codebases to modify for various Jira tickets.
