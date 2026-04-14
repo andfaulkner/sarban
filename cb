@@ -218,8 +218,8 @@ interactive_select() {
         fi
         read -rsn1 -t 0.1 k3
         case "$k3" in
-          A) [[ $selected -gt 0 ]] && selected=$((selected - 1)) ;;
-          B) [[ $selected -lt $((count - 1)) ]] && selected=$((selected + 1)) ;;
+          A) selected=$(( (selected - 1 + count) % count )) ;;
+          B) selected=$(( (selected + 1) % count )) ;;
         esac
         ;;
       "")  # Enter — run the selected command
