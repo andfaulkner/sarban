@@ -154,7 +154,7 @@ done | sort -t$'\t' -k1,1 -k2,2n | {
     fi
 
     linked_key=$(link "https://${JIRA_DOMAIN}/browse/${key}" "${key}")
-    rows+=("- ${linked_key} — ${issuetype} · ${priority} — ${summary}")
+    rows+=("- ${linked_key} — ${issuetype} — ${summary}")
     count=$((count + 1))
   done
 
