@@ -254,7 +254,8 @@
   ],
   "enabledPlugins": {
     "cb@cloudbeds-ai-agents": true,
-    "cb-mfe@cloudbeds-ai-agents": true
+    "cb-mfe@cloudbeds-ai-agents": true,
+    "slack@claude-plugins-official": true
   },
   "sandbox": {
     "enabled": true,
