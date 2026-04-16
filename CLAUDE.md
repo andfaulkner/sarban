@@ -181,4 +181,19 @@ Essential rules for commit messages:
 
 ## Documentation Conventions
 
-When asked to create a document about a Jira ticket (or set of tickets), place it in `docs/tickets/` under a subdirectory matching the lowercase Jira project code. Use the ticket ID as the filename. For example, `PAYM-15999` goes in `docs/tickets/paym/PAYM-15999.md`. For documents covering multiple tickets from the same project, use the primary ticket ID or a descriptive name.
+When asked to create a document about a Jira ticket (or set of tickets), place it in `docs/tickets/` under a subdirectory matching the lowercase Jira project code. Use the following filename format:
+
+```
+docs/tickets/[project]/[project]-[ticket-number]-[short-description-in-dash-case].md
+```
+
+- **Project code**: lowercase (e.g., `paym`, `folio`, `common`)
+- **Ticket number**: numeric only, no prefix repetition
+- **Description**: short, dash-case summary of the work
+
+Examples:
+- `docs/tickets/paym/paym-15232-add-authorization-drawer-to-new-reservation.md`
+- `docs/tickets/folio/folio-8901-fix-payment-method-selector.md`
+- `docs/tickets/common/common-4567-migrate-query-cache-to-v2.md`
+
+For documents covering multiple tickets from the same project, use the primary ticket ID or a descriptive name following the same format.
