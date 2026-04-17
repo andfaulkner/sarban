@@ -1,5 +1,5 @@
 ---
-name: fix-environment
+name: debug-environment
 description: Diagnose and fix local MFD development environment issues — page load errors, webpack/rspack build failures, module federation problems, and Docker container issues. Invoke when the user reports a broken page, overlay error, or dev environment problem.
 tools:
   - Bash
