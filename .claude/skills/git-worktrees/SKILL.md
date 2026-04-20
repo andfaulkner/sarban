@@ -36,6 +36,16 @@ For most cases, prefer Claude Code's built-in worktree management over manual cr
 
 ---
 
+### Determining the Base Branch
+
+**Before creating a worktree or feature branch, always check `.claude/base-branches.txt`** to determine the correct base branch for the repo. Some repos use `dev`, others use `main`.
+
+```bash
+# Look up the base branch for a repo
+grep '^mfd-folio' .claude/base-branches.txt   # → mfd-folio	dev
+grep '^mfd-root' .claude/base-branches.txt    # → mfd-root	main
+```
+
 ### Creating a Worktree Manually
 
 ```bash
@@ -45,8 +55,8 @@ cd repos/<repo-name>
 # Worktree for an existing remote branch
 git worktree add .worktrees/<name> <branch>
 
-# Worktree with a new branch (based on dev or main)
-git worktree add -b <new-branch> .worktrees/<name> dev
+# Worktree with a new branch (use the base branch from base-branches.txt)
+git worktree add -b <new-branch> .worktrees/<name> <base-branch>
 
 # Sibling directory placement (alternative)
 git worktree add ../<repo-name>-<suffix> <branch>
@@ -101,7 +111,8 @@ cd .worktrees/pr-<PR_NUMBER> && npm install
 **Hotfix while mid-feature:**
 ```bash
 # Uncommitted work stays untouched in current worktree
-git worktree add -b fix/JIRA-XXX-description .worktrees/hotfix dev
+# Use the base branch from .claude/base-branches.txt (dev or main)
+git worktree add -b fix/JIRA-XXX-description .worktrees/hotfix <base-branch>
 cd .worktrees/hotfix
 npm install
 # Fix, commit, push, create PR -- then return to feature work

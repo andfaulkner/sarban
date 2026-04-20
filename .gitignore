@@ -38,6 +38,7 @@
 .claude/auto-memory/
 .claude/todos/
 .claude/repo-oneliners.txt
+.claude/base-branches.txt
 .claude/integration-map/
 
 **/.DS_Store
