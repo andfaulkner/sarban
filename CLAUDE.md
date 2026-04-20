@@ -197,3 +197,17 @@ Examples:
 - `docs/tickets/common/common-4567-migrate-query-cache-to-v2.md`
 
 For documents covering multiple tickets from the same project, use the primary ticket ID or a descriptive name following the same format.
+
+## MFD URL Format
+
+MFD uses a **hash router**. URLs follow this pattern:
+
+```
+https://hotels.cloudbeds-stage.com/connect/{propertyId}#/{page}
+```
+
+Examples:
+- Reservations: `https://hotels.cloudbeds-stage.com/connect/177070#/reservations`
+- Dashboard: `https://hotels.cloudbeds-stage.com/connect/177070#/dashboard`
+
+The `#/` is critical — do NOT use path-based routes like `/connect/177070/reservations`.
