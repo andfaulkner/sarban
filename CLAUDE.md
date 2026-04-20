@@ -53,11 +53,12 @@ This is the most important script. It configures the entire workspace. The order
 13. **generate_missing_claude_md** — Use Claude to generate CLAUDE.md for repos that lack one
 14. **generate_context_file** — Write `.claude/local-repos.md`
 15. **generate_repo_list** — Write `.claude/selected-repos.txt`
-16. **generate_skills** — Create `/repo-expert-*` skills for each selected repo
-17. **generate_repo_details** — Use Claude to write `.claude/repo-details.md`
-18. **generate_repo_oneliners** — Use Claude to write `.claude/repo-oneliners.txt`
-19. **generate_integration_map** — Use Claude agent to write `.claude/integration-map/`
-20. **setup_statusline** — Configure Claude Code status line
+16. **generate_base_branches** — Write `.claude/base-branches.txt` (dev or main per repo)
+17. **generate_skills** — Create `/repo-expert-*` skills for each selected repo
+18. **generate_repo_details** — Use Claude to write `.claude/repo-details.md`
+19. **generate_repo_oneliners** — Use Claude to write `.claude/repo-oneliners.txt`
+20. **generate_integration_map** — Use Claude agent to write `.claude/integration-map/`
+21. **setup_statusline** — Configure Claude Code status line
 
 The setup script lives at `scripts/setup/setup.sh`.
 
@@ -85,6 +86,7 @@ Do NOT hardcode knowledge about specific repos in this file. Instead, read the g
 | `.claude/repo-oneliners.txt` | One-line description per repo (tab-separated) |
 | `.claude/repo-details.md` | Architecture, commands, and conventions per repo |
 | `.claude/local-repos.md` | Which repos are available, with org/remote info |
+| `.claude/base-branches.txt` | Base branch per repo (`dev` or `main`) — use when creating feature branches |
 | `.claude/integration-map/` | **Cross-repo integration map** (see below) |
 
 When you need details about a specific repo's architecture, commands, or conventions, read `.claude/repo-details.md`. For the full picture, read the repo's own `CLAUDE.md` at `repos/<name>/CLAUDE.md`.
@@ -142,6 +144,7 @@ ai-workspace/
 │   ├── agents/                 # Claude Code agent definitions
 │   ├── skills/                 # Claude Code skills (committed + generated)
 │   ├── selected-repos.txt      # Generated: current repo selection
+│   ├── base-branches.txt       # Generated: base branch (dev or main) per repo
 │   ├── repo-details.md         # Generated: per-repo reference
 │   ├── repo-oneliners.txt      # Generated: one-line descriptions
 │   ├── local-repos.md          # Generated: repo availability context
@@ -161,6 +164,18 @@ Everything not explicitly allowed in `.gitignore` is ignored (deny-all pattern).
 - `main` branch — Release (deploys to stage/prod)
 - Feature branches: `feature/JIRA-123-description` or `feat/JIRA-123-description`
 - Defect branches: `defect/JIRA-456-description` or `fix/JIRA-456-description`
+
+### Base Branch Per Repo
+
+**When creating a new feature or fix branch, always branch from the correct base branch for that repo.** Read `.claude/base-branches.txt` to determine whether a repo uses `dev` or `main` as its base. Some repos use `dev`, others use `main` — do NOT assume one or the other.
+
+```bash
+# Example: .claude/base-branches.txt
+mfd-folio	dev        # → branch from dev
+mfd-root	main       # → branch from main
+```
+
+This applies to worktrees, manual branch creation, and PR base branches.
 
 ### Commit Messages
 ```

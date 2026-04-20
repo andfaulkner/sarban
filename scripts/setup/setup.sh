@@ -748,6 +748,29 @@ generate_repo_list() {
   ok "Generated repo list: selected-repos.txt"
 }
 
+# ─── Phase 8b: Generate base branch list ────────────────────────────────────
+
+generate_base_branches() {
+  local branches_file="$CLAUDE_DIR/base-branches.txt"
+  local repos_dir="$WORKSPACE/repos"
+
+  info "Detecting base branches for selected repos..."
+
+  : > "$branches_file"
+  for repo in "${SELECTED_REPOS[@]}"; do
+    local repo_dir="$repos_dir/$repo"
+    [[ ! -d "$repo_dir/.git" && ! -f "$repo_dir/.git" ]] && continue
+
+    local base_branch="main"
+    if git -C "$repo_dir" branch -r 2>/dev/null | grep -qE 'origin/dev$'; then
+      base_branch="dev"
+    fi
+    printf '%s\t%s\n' "$repo" "$base_branch" >> "$branches_file"
+  done
+
+  ok "Generated base branches: base-branches.txt"
+}
+
 # ─── Phase 9: Generate expert skills ─────────────────────────────────────────
 
 generate_skills() {
@@ -1224,6 +1247,7 @@ main() {
   generate_missing_claude_md
   generate_context_file
   generate_repo_list
+  generate_base_branches
   generate_skills
   generate_repo_details
   generate_repo_oneliners
