@@ -1159,6 +1159,7 @@ setup_statusline() {
 # ─── Phase 13–14: Clone repos (sourced from separate script) ────────────────
 
 source "$SCRIPT_DIR/setup-clone-repos.sh"
+source "$SCRIPT_DIR/setup-git-credentials.sh"
 source "$SCRIPTS_DIR/generate-missing-claude-md.sh"
 source "$SCRIPTS_DIR/generate-repo-oneliners.sh"
 source "$SCRIPTS_DIR/generate-integration-map.sh"
@@ -1244,6 +1245,7 @@ main() {
   prompt_custom_repos "$mode"
   clone_additional_repos "$mode"
   integrate_cloned_repos
+  setup_git_credentials
   generate_missing_claude_md
   generate_context_file
   generate_repo_list
