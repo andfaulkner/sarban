@@ -62,6 +62,7 @@ COMMANDS=(
   "changes:Compact view of repos with uncommitted changes:cb-git changes"
   "pull:Pull latest in all selected repos:cb-git pull"
   "jira-tickets:Display your assigned Jira tickets sorted by status:skills/my-jira-tickets/my-jira-tickets.sh"
+  "launch-frontend:Start MFE Docker dev environment (setup or start):launch-frontend.sh"
   "fix-git:Configure repos for HTTPS auth (fixes git in Claude Code sandbox):setup/setup-git-credentials.sh"
   "test:Run workspace tests:test"
   "help:Show this help message:"
@@ -111,6 +112,9 @@ run_command() {
     jira-tickets)
       exec "$CLAUDE_DIR/skills/my-jira-tickets/my-jira-tickets.sh" "$@"
       ;;
+    launch-frontend)
+      exec "$SCRIPTS_DIR/launch-frontend.sh" "$@"
+      ;;
     fix-git)
       source "$SCRIPTS_DIR/setup/setup-git-credentials.sh"
       setup_git_credentials
@@ -154,6 +158,9 @@ show_help() {
   echo -e "    ${CYAN}changes${RESET}       Compact view of repos with uncommitted changes"
   echo -e "    ${CYAN}pull${RESET}          Pull latest in all selected repos"
   echo ""
+  echo -e "  ${BOLD}Frontend${RESET}"
+  echo -e "    ${CYAN}launch-frontend${RESET}  Start MFE Docker dev environment (setup or start)"
+  echo ""
   echo -e "  ${BOLD}Other${RESET}"
   echo -e "    ${CYAN}fix-git${RESET}       Configure repos for HTTPS auth (fixes git in Claude Code sandbox)"
   echo -e "    ${CYAN}jira-tickets${RESET}  Display your assigned Jira tickets sorted by status"
@@ -183,6 +190,7 @@ interactive_select() {
   menu_names+=("git branches"); menu_descs+=("List current branch for all selected repos")                            ; menu_cmds+=("branches")
   menu_names+=("git changes") ; menu_descs+=("List uncommitted changes across all selected repos")                  ; menu_cmds+=("changes")
   menu_names+=("git pull")    ; menu_descs+=("Pull latest in all selected repos")                               ; menu_cmds+=("pull")
+  menu_names+=("launch-frontend") ; menu_descs+=("Start MFE Docker dev environment (setup or start)")    ; menu_cmds+=("launch-frontend")
   menu_names+=("fix-git")     ; menu_descs+=("Configure repos for HTTPS auth (Claude Code sandbox fix)")  ; menu_cmds+=("fix-git")
   menu_names+=("jira-tickets"); menu_descs+=("Display your assigned Jira tickets sorted by status")       ; menu_cmds+=("jira-tickets")
   menu_names+=("create-reservation") ; menu_descs+=("Create a test reservation on a selected property")     ; menu_cmds+=("create-reservation")
@@ -257,7 +265,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
