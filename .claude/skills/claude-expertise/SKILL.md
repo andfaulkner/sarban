@@ -262,24 +262,31 @@ Your detailed instructions for Claude when this skill is invoked.
 
 ## Skill Frontmatter Options
 
-| Field                      | Required | Description                                                    |
-| -------------------------- | -------- | -------------------------------------------------------------- |
-| `name`                     | No       | Skill identifier (used as `/name`); defaults to directory name |
-| `description`              | Yes      | Brief description shown in skill list; Claude uses this to     |
-|                            |          | decide when to auto-invoke the skill                           |
-| `when_to_use`              | No       | Additional trigger phrases/context appended to description;    |
-|                            |          | helps Claude match user requests for auto-invocation           |
-| `argument-hint`            | No       | Hint shown during autocomplete (e.g. `[filename] [format]`)   |
-| `arguments`                | No       | Named positional arguments for `$name` substitution            |
-| `allowed-tools`            | No       | Tools pre-approved (no permission prompt) when skill is active |
-| `model`                    | No       | Override model (`sonnet`, `opus`, `haiku`, or `inherit`)       |
-| `effort`                   | No       | Effort level: `low`, `medium`, `high`, `xhigh`, `max`         |
-| `disable-model-invocation` | No       | Set true to prevent Claude from auto-invoking this skill       |
-| `user-invocable`           | No       | Set false to hide from `/` menu (can still be auto-invoked)    |
-| `context`                  | No       | Set to `fork` to run in a forked subagent context              |
-| `agent`                    | No       | Subagent type to use when `context: fork` is set               |
-| `paths`                    | No       | Glob patterns limiting when skill is auto-activated            |
-| `shell`                    | No       | Shell for `!command` blocks (`bash` or `powershell`)           |
+| Field                      | Required    | Description                                                         |
+| -------------------------- | ----------- | ------------------------------------------------------------------- |
+| `name`                     | No          | Display name (used as `/name`); defaults to directory name.         |
+|                            |             | Lowercase letters, numbers, hyphens only; max 64 chars              |
+| `description`              | Recommended | What the skill does and when to use it; Claude uses this to         |
+|                            |             | decide when to auto-invoke. Capped at 1,536 chars w/ `when_to_use` |
+| `when_to_use`              | No          | Additional trigger phrases/context appended to description;         |
+|                            |             | counts toward the 1,536-character cap                               |
+| `argument-hint`            | No          | Hint shown during autocomplete (e.g. `[filename] [format]`)        |
+| `arguments`                | No          | Named positional arguments for `$name` substitution.                |
+|                            |             | Accepts space-separated string or YAML list                         |
+| `allowed-tools`            | No          | Tools pre-approved (no permission prompt) when skill is active.     |
+|                            |             | Accepts space-separated string or YAML list                         |
+| `model`                    | No          | Override model (same values as `/model`, or `inherit`).             |
+|                            |             | Applies for current turn only; session model resumes next prompt    |
+| `effort`                   | No          | Effort level: `low`, `medium`, `high`, `xhigh`, `max`              |
+| `disable-model-invocation` | No          | Set true to prevent Claude from auto-invoking; also prevents        |
+|                            |             | preloading into subagents. Default: `false`                         |
+| `user-invocable`           | No          | Set false to hide from `/` menu. Default: `true`                    |
+| `context`                  | No          | Set to `fork` to run in a forked subagent context                   |
+| `agent`                    | No          | Subagent type to use when `context: fork` is set                    |
+| `hooks`                    | No          | Hooks scoped to this skill's lifecycle                              |
+| `paths`                    | No          | Glob patterns limiting when skill is auto-activated.                |
+|                            |             | Accepts comma-separated string or YAML list                         |
+| `shell`                    | No          | Shell for `!command` blocks (`bash` or `powershell`)                |
 
 ## Example Skills
 
@@ -1195,14 +1202,14 @@ description: { { Brief description } }
 
 **Frontmatter Options**:
 
-| Field                      | Required | Description                                               |
-| -------------------------- | -------- | --------------------------------------------------------- |
-| `name`                     | No       | Defaults to directory name                                |
-| `description`              | Yes      | When to use this skill; Claude uses this for auto-invoke  |
-| `when_to_use`              | No       | Additional trigger phrases appended to description        |
-| `disable-model-invocation` | No       | Set true if only users should invoke                      |
-| `user-invocable`           | No       | Set false to hide from `/` menu                           |
-| `allowed-tools`            | No       | Tools pre-approved (no permission prompt) when active     |
+| Field                      | Required    | Description                                               |
+| -------------------------- | ----------- | --------------------------------------------------------- |
+| `name`                     | No          | Defaults to directory name                                |
+| `description`              | Recommended | When to use this skill; Claude uses this for auto-invoke  |
+| `when_to_use`              | No          | Additional trigger phrases appended to description        |
+| `disable-model-invocation` | No          | Set true if only users should invoke                      |
+| `user-invocable`           | No          | Set false to hide from `/` menu                           |
+| `allowed-tools`            | No          | Tools pre-approved (no permission prompt) when active     |
 
 ---
 
