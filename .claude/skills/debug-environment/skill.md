@@ -61,6 +61,68 @@ Array.from(document.querySelectorAll('script[src]'))
 document.cookie.split(';').filter(c => c.includes('front_url') || c.includes('override'))
 ```
 
+## Frontend Container URL Mapping
+
+Each MFE container serves content at a `*.cloudbeds-local.com` URL via Traefik. Use this table to identify which container is responsible for a failing URL.
+
+| URL | Container | Port |
+|-----|-----------|------|
+| `https://mfd-remotes.cloudbeds-local.com` | mfd-remotes | 4480 |
+| `https://mfd-root.cloudbeds-local.com` | mfd-root | 9081 |
+| `https://mfd-common.cloudbeds-local.com` | mfd-common | 9082 |
+| `https://mfd-common-externals.cloudbeds-local.com` | mfd-common-externals | 9111 |
+| `https://mfd-common-permissions.cloudbeds-local.com` | mfd-common-permissions | 9112 |
+| `https://mfd-common-libs.cloudbeds-local.com` | mfd-common-libs | 9113 |
+| `https://mfd-core.cloudbeds-local.com` | mfd-core | 9900 |
+| `https://mfd-nextgen-components.cloudbeds-local.com` | mfd-nextgen-components | 6006 |
+| `https://mfd-modules.cloudbeds-local.com` | mfd-modules | 9083 |
+| `https://mfd-translations.cloudbeds-local.com` | mfd-translations | 9084 |
+| `https://mfd-government.cloudbeds-local.com` | mfd-government | 9085 |
+| `https://mfd-amplify.cloudbeds-local.com` | mfd-amplify | 9086 |
+| `https://mfd-accounting.cloudbeds-local.com` | mfd-accounting | 9087 |
+| `https://mfd-visualizations.cloudbeds-local.com` | mfd-visualizations | 9088 |
+| `https://mfd-pulse.cloudbeds-local.com` | mfd-pulse | 9089 |
+| `https://mfd-heads-and-beds.cloudbeds-local.com` | mfd-heads-and-beds | 9090 |
+| `https://mfd-distribution.cloudbeds-local.com` | mfd-distribution | 9091 |
+| `https://mfd-payments.cloudbeds-local.com` | mfd-payments | 9092 |
+| `https://mfd-rate-plans.cloudbeds-local.com` | mfd-rate-plans | 9093 |
+| `https://mfd-manage.cloudbeds-local.com` | mfd-manage | 9094 |
+| `https://mfd-folio.cloudbeds-local.com` | mfd-folio | 9095 |
+| `https://mfd-housekeeping.cloudbeds-local.com` | mfd-housekeeping | 9096 |
+| `https://mfd-integrations.cloudbeds-local.com` | mfd-integrations | 9098 |
+| `https://mfd-insights.cloudbeds-local.com` | mfd-insights | 9099 |
+| `https://mfd-guest-experience.cloudbeds-local.com` | mfd-guest-experience | 9100 |
+| `https://mfd-group-housing.cloudbeds-local.com` | mfd-group-housing | 9101 |
+| `https://mfd-easy-onboarding.cloudbeds-local.com` | mfd-easy-onboarding | 9102 |
+| `https://mfd-calendar.cloudbeds-local.com` | mfd-calendar | 9103 |
+| `https://mfd-av-matrix.cloudbeds-local.com` | mfd-av-matrix | 9114 |
+| `https://mfd-booking-engine.cloudbeds-local.com` | mfd-booking-engine | 9115 |
+
+## Handling "Failed to load response data" for *.cloudbeds-local.com URLs
+
+When a request to a `*.cloudbeds-local.com` URL fails with "Failed to load response data" or a network error (ERR_CONNECTION_REFUSED, ERR_NAME_NOT_RESOLVED, etc.):
+
+1. **Extract the container name** from the URL using the table above (e.g., `mfd-root.cloudbeds-local.com` → container `mfd-root`)
+2. **Check if any MFE containers are running**:
+   ```bash
+   docker ps --format '{{.Names}} {{.Status}}' | grep mfd
+   ```
+3. **If no MFE containers are running at all**, the frontend Docker environment is not started. Launch it:
+   ```bash
+   cd /Users/andrew.faulkner/projects/cloudbeds && ./cb launch-frontend
+   ```
+   After launch completes, inform the user that the frontend containers have been started and they should reload the page.
+4. **If some containers are running but the specific one is not**, start just that container:
+   ```bash
+   cd /Users/andrew.faulkner/projects/cloudbeds/repos/mfd-docker-frontend && docker compose up -d <container-name>
+   ```
+   If the container is not in `docker-compose.yml`, the user needs to reconfigure: `cd repos/mfd-docker-frontend && ./setup.sh`
+5. **If the container IS running but still failing**, check its logs for errors:
+   ```bash
+   docker logs <container-name> --tail 50 2>&1 | grep -E "error|Error|compiled"
+   ```
+   Then follow the standard diagnosis steps below.
+
 ## Known Issues and Fixes
 
 ### 1. Stale rspack/webpack cache after branch switch
