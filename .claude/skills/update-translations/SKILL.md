@@ -1,12 +1,11 @@
 ---
 name: update-translations
-description: Add new translation keys to mfd-translations via the Crowdin sync workflow. Extracts keys from code, syncs with Crowdin, and commits to dev.
-tools:
-  - Bash
-  - Glob
-  - Grep
-  - Read
-  - AskUserQuestion
+description: >
+  Add new translation keys to mfd-translations via the Crowdin sync workflow.
+  TRIGGER PROACTIVELY when: (1) you add or modify code that introduces new lang() calls
+  with keys that may not exist in mfd-translations yet, (2) a CI translation check fails
+  with missing keys, (3) a PR has missing translation key errors, or (4) the user asks
+  to add translations. Never commit directly to mfd-translations — always use this workflow.
 argument-hint: "[repo-name] [--pr] [--keys key1,key2]"
 ---
 
