@@ -1,6 +1,15 @@
 ---
 name: claude-expertise
-description: Expert knowledge on Claude Code CLI - configuration, skills, agents, hooks, MCP, and prompting. Use for questions about Claude Code itself.
+description: >
+  MUST INVOKE when creating skills, agents, commands, or SKILL.md files.
+  Expert on Claude Code CLI — skills, agents, hooks, MCP, settings, permissions, and prompting.
+  TRIGGER when: the user asks to create a skill, create an agent, create a command, write a SKILL.md,
+  write an agent file, configure hooks, set up MCP servers, manage permissions, or asks how Claude Code works.
+when_to_use: >
+  create a new skill, create a new agent, create a new command, write a skill, write an agent,
+  write a SKILL.md, skill frontmatter, agent frontmatter, how do I configure Claude Code,
+  Claude Code settings, CLAUDE.md, MCP servers, hooks, subagents, agent teams, prompting tips,
+  memory management, best practices for Claude, allowed-tools, when_to_use, permissions
 ---
 
 # Claude Code Expertise
@@ -228,10 +237,12 @@ Skills are reusable prompts invoked via `/skill-name`. They're discovered from
 ```markdown
 ---
 name: my-skill
-description: Brief description of what this skill does
-triggers:
-  - 'keyword that should invoke this skill'
-  - 'another trigger phrase'
+description: >
+  Brief description of what this skill does.
+  TRIGGER when: user asks to do X, Y, or Z.
+when_to_use: >
+  keyword that should invoke this skill, another trigger phrase,
+  additional context about when Claude should auto-invoke this
 ---
 
 # Skill Instructions
@@ -251,14 +262,24 @@ Your detailed instructions for Claude when this skill is invoked.
 
 ## Skill Frontmatter Options
 
-| Field         | Required | Description                           |
-| ------------- | -------- | ------------------------------------- |
-| `name`        | Yes      | Skill identifier (used as `/name`)    |
-| `description` | Yes      | Brief description shown in skill list |
-| `triggers`    | No       | Phrases that auto-invoke this skill   |
-| `tools`       | No       | Restrict available tools              |
-| `model`       | No       | Override model for this skill         |
-| `skills`      | No       | Other skills to preload               |
+| Field                      | Required | Description                                                    |
+| -------------------------- | -------- | -------------------------------------------------------------- |
+| `name`                     | No       | Skill identifier (used as `/name`); defaults to directory name |
+| `description`              | Yes      | Brief description shown in skill list; Claude uses this to     |
+|                            |          | decide when to auto-invoke the skill                           |
+| `when_to_use`              | No       | Additional trigger phrases/context appended to description;    |
+|                            |          | helps Claude match user requests for auto-invocation           |
+| `argument-hint`            | No       | Hint shown during autocomplete (e.g. `[filename] [format]`)   |
+| `arguments`                | No       | Named positional arguments for `$name` substitution            |
+| `allowed-tools`            | No       | Tools pre-approved (no permission prompt) when skill is active |
+| `model`                    | No       | Override model (`sonnet`, `opus`, `haiku`, or `inherit`)       |
+| `effort`                   | No       | Effort level: `low`, `medium`, `high`, `xhigh`, `max`         |
+| `disable-model-invocation` | No       | Set true to prevent Claude from auto-invoking this skill       |
+| `user-invocable`           | No       | Set false to hide from `/` menu (can still be auto-invoked)    |
+| `context`                  | No       | Set to `fork` to run in a forked subagent context              |
+| `agent`                    | No       | Subagent type to use when `context: fork` is set               |
+| `paths`                    | No       | Glob patterns limiting when skill is auto-activated            |
+| `shell`                    | No       | Shell for `!command` blocks (`bash` or `powershell`)           |
 
 ## Example Skills
 
@@ -268,9 +289,7 @@ Your detailed instructions for Claude when this skill is invoked.
 ---
 name: review
 description: Perform a thorough code review of staged changes
-triggers:
-  - 'review my code'
-  - 'code review'
+when_to_use: review my code, code review, check my changes
 ---
 
 # Code Review
@@ -292,6 +311,7 @@ Run `git diff --staged` to see changes, then provide feedback.
 ---
 name: commit
 description: Create a well-formatted commit for staged changes
+when_to_use: commit my changes, create a commit, git commit
 ---
 
 # Create Commit
@@ -1175,13 +1195,14 @@ description: { { Brief description } }
 
 **Frontmatter Options**:
 
-| Field                      | Required | Description                          |
-| -------------------------- | -------- | ------------------------------------ |
-| `name`                     | No       | Defaults to directory name           |
-| `description`              | Yes      | When to use this skill               |
-| `disable-model-invocation` | No       | Set true if only users should invoke |
-| `user-invokable`           | No       | Set false to hide from `/` menu      |
-| `allowed-tools`            | No       | Tools available without permission   |
+| Field                      | Required | Description                                               |
+| -------------------------- | -------- | --------------------------------------------------------- |
+| `name`                     | No       | Defaults to directory name                                |
+| `description`              | Yes      | When to use this skill; Claude uses this for auto-invoke  |
+| `when_to_use`              | No       | Additional trigger phrases appended to description        |
+| `disable-model-invocation` | No       | Set true if only users should invoke                      |
+| `user-invocable`           | No       | Set false to hide from `/` menu                           |
+| `allowed-tools`            | No       | Tools pre-approved (no permission prompt) when active     |
 
 ---
 
