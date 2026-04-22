@@ -67,7 +67,6 @@ Current TODOs
 
 DONE
 ====
-
 2026-04-03
 ----------
 - [x] Get rid of the .mcp.json file from git repo (but don't erase it)
