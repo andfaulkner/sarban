@@ -315,7 +315,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "./scripts/seed-gh-token-cache.sh",
+            "command": "\"$CLAUDE_PROJECT_DIR/scripts/seed-gh-token-cache.sh\"",
             "timeout": 5000,
             "runOnce": true
           }
