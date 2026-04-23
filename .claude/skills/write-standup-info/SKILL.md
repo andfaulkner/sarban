@@ -82,6 +82,18 @@ For each qualifying repo:
 
 Collect all unique commits grouped by repo.
 
+### Step 3b: Capture Uncommitted / Unpushed Work
+
+Work that hasn't been committed yet still counts — don't miss it. For each qualifying repo:
+
+1. Run `git status --porcelain=v1` to list staged, unstaged, and untracked changes.
+2. Run `git log @{u}..HEAD --pretty=format:"%h - %s (%cr)" --no-merges 2>/dev/null` (or equivalent) to capture **pushed-locally-but-not-to-remote** commits ahead of upstream.
+3. For uncommitted files, capture the file list and a rough sense of scope (e.g., `git diff --stat` and `git diff --stat --staged`).
+
+**Filter rule:** If the ONLY uncommitted change in a repo is `package-lock.json` (or only lockfiles like `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `composer.lock` with no other files), **ignore it** — these are build artifacts, not real work. If there are other changes alongside a lockfile, keep everything but note that the lockfile is incidental.
+
+Collect this uncommitted/unpushed work per repo alongside the commits from Step 3.
+
 ## Step 4: Check GitHub Activity
 
 Using the `github_username` from `.env`, query GitHub for recent activity:
@@ -115,7 +127,24 @@ From the commits, PRs, and GitHub activity, determine:
 
 After gathering data, check if the user provided any text after the command invocation. If they described blockers or issues, include them in the Blockers section.
 
-## Step 7: Generate the Standup Write-up
+## Step 7: Output the Comprehensive Activity Log
+
+**Before** generating the standup summary, output a full, exhaustive list of everything that was done during the time window. This is raw material the user can mine from when manually editing the standup update — so err on the side of including too much, not too little.
+
+Structure it under a clearly labeled section (plain text, no markdown headers — e.g., `=== Comprehensive Activity Log ===` or `--- Everything I did ---`). Include:
+
+- **Every commit** found in Step 3, grouped by repo, with: short hash, subject, branch(es) it appears on, and relative time. Do not collapse or summarize — list each commit individually.
+- **Every PR** touched (authored, updated, reviewed, commented on, merged), with: repo, number, title, state, URL.
+- **Every GitHub event** of note from Step 4 (reviews submitted, issue comments, etc.).
+- **Every distinct Jira ticket** referenced, with ticket ID and the best-guess title from context.
+- **Branch work** — any branches created or pushed, even if commits are few.
+- **Cross-repo threads** — note when work in one repo supports work in another.
+
+Include ticket IDs (e.g., PAYM-12821) here since this is for the user's own reference, not the public standup. Keep this section dense and information-rich; it does NOT need to be conversational or polished.
+
+After this section, output a visual separator (e.g., a blank line plus `=== Standup Summary ===`) and then proceed to the summary in Step 8.
+
+## Step 8: Generate the Standup Write-up
 
 Write a standup update that sounds like a person talking to their team — natural, conversational, concise. Not a formatted report.
 
