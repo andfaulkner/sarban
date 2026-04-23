@@ -132,6 +132,42 @@ check_dependencies() {
   fi
 }
 
+# Ensure `pinchtab` CLI is installed globally. Claude Code's project-local
+# `.mcp.json` entries invoke `pinchtab mcp` as a stdio subprocess, so the
+# binary must be on PATH for browser automation MCP tools to work.
+# Strips proxy env vars during npm install because Cloudbeds VPN proxy ports
+# (localhost:60753 / :60759) are frequently unreachable and cause ECONNREFUSED.
+install_pinchtab() {
+  if command -v pinchtab &>/dev/null; then
+    local version
+    version=$(pinchtab --version 2>/dev/null | awk '{print $NF}')
+    if [[ -n "$version" ]]; then
+      ok "pinchtab $version already installed"
+      return 0
+    fi
+    warn "pinchtab found on PATH but version probe failed — reinstalling"
+  else
+    info "pinchtab not found — installing browser automation MCP CLI"
+  fi
+
+  if ! command -v npm &>/dev/null; then
+    warn "npm not found — skipping pinchtab install"
+    warn "Install Node.js (with npm), then run: npm install -g pinchtab"
+    return 0
+  fi
+
+  if env -u HTTP_PROXY -u HTTPS_PROXY -u http_proxy -u https_proxy \
+         -u ALL_PROXY -u all_proxy \
+         npm install -g pinchtab &>/dev/null; then
+    local version
+    version=$(pinchtab --version 2>/dev/null | awk '{print $NF}')
+    ok "pinchtab ${version:-installed}"
+  else
+    warn "Failed to install pinchtab — MCP browser automation will be unavailable"
+    warn "Install manually with: npm install -g pinchtab"
+  fi
+}
+
 # Extract repo owner/name from a git remote URL
 # Handles both SSH and HTTPS formats
 parse_remote() {
@@ -1236,6 +1272,7 @@ main() {
   maybe_migrate_repos
   setup_env
   check_dependencies
+  install_pinchtab
   clone_default_repos
   discover_repos
   verify_github_repos
