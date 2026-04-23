@@ -62,7 +62,9 @@ COMMANDS=(
   "changes:Compact view of repos with uncommitted changes:cb-git changes"
   "pull:Pull latest in all selected repos:cb-git pull"
   "jira-tickets:Display your assigned Jira tickets sorted by status:skills/my-jira-tickets/my-jira-tickets.sh"
+  "github-prs:List your open GitHub pull requests with links:skills/my-github-prs/my-github-prs.sh"
   "launch-frontend:Start MFE Docker dev environment (setup or start):launch-frontend.sh"
+  "fix-environment:Triage a broken MFD frontend (containers, Traefik, cookies):fix-environment.sh"
   "fix-git:Configure repos for HTTPS auth (fixes git in Claude Code sandbox):setup/setup-git-credentials.sh"
   "test:Run workspace tests:test"
   "help:Show this help message:"
@@ -112,8 +114,14 @@ run_command() {
     jira-tickets)
       exec "$CLAUDE_DIR/skills/my-jira-tickets/my-jira-tickets.sh" "$@"
       ;;
+    github-prs)
+      exec "$CLAUDE_DIR/skills/my-github-prs/my-github-prs.sh" "$@"
+      ;;
     launch-frontend)
       exec "$SCRIPTS_DIR/launch-frontend.sh" "$@"
+      ;;
+    fix-environment)
+      exec "$SCRIPTS_DIR/fix-environment.sh" "$@"
       ;;
     fix-git)
       source "$SCRIPTS_DIR/setup/setup-git-credentials.sh"
@@ -160,10 +168,12 @@ show_help() {
   echo ""
   echo -e "  ${BOLD}Frontend${RESET}"
   echo -e "    ${CYAN}launch-frontend${RESET}  Start MFE Docker dev environment (setup or start)"
+  echo -e "    ${CYAN}fix-environment${RESET}  Triage a broken MFD frontend (containers, Traefik, cookies)"
   echo ""
   echo -e "  ${BOLD}Other${RESET}"
   echo -e "    ${CYAN}fix-git${RESET}       Configure repos for HTTPS auth (fixes git in Claude Code sandbox)"
   echo -e "    ${CYAN}jira-tickets${RESET}  Display your assigned Jira tickets sorted by status"
+  echo -e "    ${CYAN}github-prs${RESET}    List your open GitHub pull requests with links"
   echo -e "    ${CYAN}test${RESET}          Run workspace tests (pass vitest args, e.g. --project clone-repos)"
   echo -e "    ${CYAN}help${RESET}          Show this help message"
   echo ""
@@ -191,8 +201,10 @@ interactive_select() {
   menu_names+=("git changes") ; menu_descs+=("List uncommitted changes across all selected repos")                  ; menu_cmds+=("changes")
   menu_names+=("git pull")    ; menu_descs+=("Pull latest in all selected repos")                               ; menu_cmds+=("pull")
   menu_names+=("launch-frontend") ; menu_descs+=("Start MFE Docker dev environment (setup or start)")    ; menu_cmds+=("launch-frontend")
+  menu_names+=("fix-environment") ; menu_descs+=("Triage a broken MFD frontend (containers, Traefik, cookies)") ; menu_cmds+=("fix-environment")
   menu_names+=("fix-git")     ; menu_descs+=("Configure repos for HTTPS auth (Claude Code sandbox fix)")  ; menu_cmds+=("fix-git")
   menu_names+=("jira-tickets"); menu_descs+=("Display your assigned Jira tickets sorted by status")       ; menu_cmds+=("jira-tickets")
+  menu_names+=("github-prs")  ; menu_descs+=("List your open GitHub pull requests with links")            ; menu_cmds+=("github-prs")
   menu_names+=("create-reservation") ; menu_descs+=("Create a test reservation on a selected property")     ; menu_cmds+=("create-reservation")
   menu_names+=("test")        ; menu_descs+=("Run workspace tests")                                              ; menu_cmds+=("test")
 
@@ -265,7 +277,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
