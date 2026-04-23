@@ -6,9 +6,11 @@
 **Branch (all repos):** `feat/PAYM-16147-vcc-manual-import` (will be retained; new work goes on top)
 
 **Open PRs:**
-- Backend: https://github.com/cloudbeds/mfd/pull/7628 — ⚠️ **Likely to be closed/superseded**. The `importVcc` endpoint it adds is no longer needed; BE work shifts to extending `/save_credit_card` to accept a `force_vcc` flag and run VCC validation there.
-- Flag registration: https://github.com/cloudbeds/mfd-common-permissions/pull/708 (base: `dev`) — still valid.
-- Frontend (mfd-common, mfd-heads-and-beds, mfd-payments): **not yet opened** — hold until rebuild is done.
+- Backend (new, supersedes the closed #7628): https://github.com/cloudbeds/mfd/pull/7649 — base: `main`
+- Flag registration: https://github.com/cloudbeds/mfd-common-permissions/pull/708 — base: `dev`
+- mfd-common (queryHash + PCS cleanup): https://github.com/cloudbeds/mfd-common/pull/2889 — base: `dev`
+- mfd-heads-and-beds (icon): https://github.com/cloudbeds/mfd-heads-and-beds/pull/768 — base: `dev`
+- mfd-payments (row grid): https://github.com/cloudbeds/mfd-payments/pull/563 — base: `dev`
 
 ---
 
