@@ -1,9 +1,33 @@
 # PAYM-16147 — VCC Manual Import (Bulk Card Ingestion)
 
-**Jira:** https://cloudbeds.atlassian.net/browse/PAYM-16147
-**Status:** Feature built, end-to-end flow partially working locally. Card entry step broken — **refactor in progress**.
-**Branch (all repos):** `feat/PAYM-16147-vcc-manual-import`
-**Registration PR:** https://github.com/cloudbeds/mfd-common-permissions/pull/708 (open, targets `dev`)
+**Jira epic:** https://cloudbeds.atlassian.net/browse/PAYM-16147 (In Progress)
+**FE story:** https://cloudbeds.atlassian.net/browse/PAYM-16330 (In Progress) — row-based UI spec
+**Status:** ✅ **REBUILT** per PAYM-16330 (row-based grid, `/hotel/save_credit_card` + `force_vcc`, Tokenex-only, fresh creds per row). All 4 feature branches pushed. Next: user-confirm translation keys → Crowdin dispatch, update mfd#7628 body, open 3 new PRs, E2E on property 177070, rollout. See the [todo doc](./paym-16147-todo.md) for phase-level detail.
+**Branch (all repos):** `feat/PAYM-16147-vcc-manual-import` (will be retained; new work goes on top)
+
+**Open PRs:**
+- Backend: https://github.com/cloudbeds/mfd/pull/7628 — ⚠️ **Likely to be closed/superseded**. The `importVcc` endpoint it adds is no longer needed; BE work shifts to extending `/save_credit_card` to accept a `force_vcc` flag and run VCC validation there.
+- Flag registration: https://github.com/cloudbeds/mfd-common-permissions/pull/708 (base: `dev`) — still valid.
+- Frontend (mfd-common, mfd-heads-and-beds, mfd-payments): **not yet opened** — hold until rebuild is done.
+
+---
+
+## ⚠️ Scope change (2026-04-23, from PAYM-16330)
+
+| Area | Old (built) | New (required) |
+|---|---|---|
+| FE layout | Step wizard: Search → Card Entry → ImportedCardsList | **Row-based grid**: one reservation + card per row; read-only after save; new empty row appears after each successful add |
+| BE endpoint | `POST /connect/CreditCard/importVcc` (new) | `POST /save_credit_card` (existing endpoint, add `force_vcc` field + VCC validation) |
+| Tokenization | `CardTokenForm` (can dispatch to Tokenex OR Stripe via gateway config) | **Tokenex only**, always — MUST NOT use Stripe JS even for Stripe properties |
+| Tokenex creds | Fetched once via `useQueryPropertyPaymentConfiguration` | **Fetched fresh per row** via `payments-configuration/v1.0/property?propertyId=<id>`; no reuse across rows |
+| User VCC flag | Implicit (backend validates & sets `is_vcc`) | Explicit **`force_vcc` toggle** per row, default ON; BE returns authoritative `is_vcc` which is displayed with a ⚠ icon if it differs from user-declared value |
+| Row controls | N/A | Active/inactive toggle → confirmation modal → `/save_credit_card` with `is_active=0` (see AC-4 payload shape in PAYM-16330) |
+| Read-only row display | N/A | BIN+last4 masked as `424242*4242` (mask non-digits with 1 `*`); CVV as `***`; cardholder name, expiration, BE-confirmed `force_vcc`, cardId |
+| Empty-state reset | N/A | Deleting the only remaining row resets to initial empty state (only reservation search active) |
+| Reservation search | `useReservationSearch` via `/connect/CustomerReservation` | Same endpoint is acceptable (`hotels.cloudbeds.com/hotel/get_customer_reservation`) per ticket answer; keep `useReservationSearch` |
+| Icon placement | Top-right action bar, first in HStack | Alongside existing 4 icons at bottom right of the reservations page; prefer a card-with-arrow icon |
+| CSV / file upload | N/A | Explicitly disallowed (PCI). No need to block ctrl+c/v. |
+| `is_default` toggle | N/A | Struck through in ticket — do NOT add |
 
 ---
 
@@ -11,19 +35,26 @@
 
 This document is a self-contained handoff. If you are a fresh Claude process picking up this ticket:
 
-1. Read this entire file top to bottom before touching any code.
-2. Check out the 4 branches listed under "Current branches" below.
-3. Run the local dev environment (MFD Docker frontend) — all relevant MFEs are served from `*.cloudbeds-local.com`.
-4. Flag `feature.payment-processing.vcc-manual-import` is created in LD and enabled for property **177070** (stage). Enum key: `PaymentVccManualImport`. Registered in mfd-common-permissions via PR #708 (not yet merged).
-5. Jump to "Refactor task list" at the bottom and start Phase A.
+1. Read this entire file top to bottom before touching any code. Pay special attention to the **"Scope change" section above** — the implementation must be rebuilt as a row-based grid.
+2. Read PAYM-16330 fully for FR/AC details (row payload shape, `force_vcc`, per-row cred fetch).
+3. Check out the 4 branches listed under "Repos touched & branches" below.
+4. Run the local dev environment (MFD Docker frontend) — all relevant MFEs are served from `*.cloudbeds-local.com`.
+5. Flag `feature.payment-processing.vcc-manual-import` is created in LD and enabled for property **177070** (stage). Enum key: `PaymentVccManualImport`. Registered in mfd-common-permissions via PR #708 (not yet merged).
+6. Jump to "Revised task list" below and start Phase R1.
 
 ---
 
 ## What this feature does
 
-A dedicated page where an onboarding property can manually enter Virtual Credit Cards (VCCs) against existing reservations. Entry point: an icon on the Reservations page → opens `/vcc-import` → search reservation → Tokenex-backed card entry → submit to backend → backend validates & stores with `is_vcc: true` when validation passes. Temporary flag, turned off per property post-onboarding.
+A dedicated page where an onboarding property can manually enter Virtual Credit Cards (VCCs) against existing reservations. Entry point: an icon on the Reservations page → opens `/vcc-import` → a **row-based grid** where each row is a reservation+card pair:
 
-Acceptance criteria and full spec: see the Jira ticket description.
+1. Per-row: search reservation → select → fresh Tokenex creds are fetched → Tokenex iframes for PAN + CVV render alongside cardholder name / expiration / `force_vcc` toggle.
+2. Press `+` → card is tokenized via Tokenex → tokens POSTed to `/save_credit_card` (with `force_vcc` user-declared) → BE runs VCC validation (BIN list, OTA cross-ref, cardholder-name regex) and returns authoritative `is_vcc`.
+3. On success, the row becomes read-only (BIN+last4 masked, CVV `***`, cardholder name, expiration, BE-confirmed `force_vcc`, cardId). An empty row appears below with the reservation search focused.
+4. An active toggle on a saved row → confirm modal → `/save_credit_card` with `is_active=0` to inactivate the card.
+5. Deleting the only remaining row resets to the empty initial state.
+
+Temporary per-property flag; turned off post-onboarding. Tokenex-only (never Stripe), even for Stripe properties. Full spec: PAYM-16330.
 
 ---
 
@@ -74,11 +105,12 @@ Acceptance criteria and full spec: see the Jira ticket description.
 ### mfd-payments
 - `2c9b0806` feat(PAYM-16147): add VCC manual import page
 - `d2d7f4aa` fix(PAYM-16147): add required mutationKey to useVccImport
+- `8839f4c9` fix(PAYM-16147): use real gateway config and lazy-loaded CardTokenForm
 
 ### mfd-common-permissions (PR #708, targets `dev`)
 - `5797d0e` feat: add FF feature.payment-processing.vcc-manual-import
 
-**Nothing has been merged yet. No PRs have been opened for mfd / mfd-common / mfd-heads-and-beds / mfd-payments.**
+**Nothing has been merged yet. PRs opened so far: mfd#7628 (backend) and mfd-common-permissions#708 (flag registry). The 3 remaining frontend PRs (mfd-common, mfd-heads-and-beds, mfd-payments) are not yet opened — see Phase D.**
 
 ---
 
@@ -93,65 +125,127 @@ Acceptance criteria and full spec: see the Jira ticket description.
 7. ✅ `ReservationSearchStep` renders (after re-exporting `useReservationSearch` from `mfdCommon/Contracts`).
 8. ✅ Typing in the search box fires `/connect/CustomerReservation` via `useQueryPost` and returns results; reservation rows render and are clickable.
 9. ✅ Selecting a reservation advances the form to `step='card-entry'`. The reservation summary (ID, guest name, dates, status) renders correctly.
+10. ✅ **(Fixed in Phase A)** Card entry step renders: 3 TokenEx iframes (card number, CVV, expiry) + regular inputs for Cardholder Name and Expire. No error boundary.
+11. ✅ **(Option C confidence check)** Clicking "Add card" triggers the `useVccImport` mutation — POST fires to `/connect/CreditCard/importVcc` with the correct payload shape (reservation_id, property_id, token_data, cvv_token, token_vault, cardholder_name, exp_month, exp_year, first_six, last_four). Frontend wiring is confirmed correct.
 
-## What's broken
+## What's broken / out-of-date vs. new spec
 
-### 🔴 CardEntryStep — `PaymentCardForm` crashes on mount
+### 🔴 Implementation does not match PAYM-16330 (row-based grid, /save_credit_card, force_vcc)
 
-**Symptom:** On advancing to card entry, the error boundary catches:
+This is the primary blocker. See the "Scope change" table at the top. Concretely:
 
-```
-TypeError: Cannot read properties of undefined (reading 'Input')
-  at Ke (vendors-node_modules_cloudbeds_payment-tokenization_index_js.*.js)
-  at Jt (...) — Jt is PaymentCardForm from @cloudbeds/payment-tokenization
-```
+- Step wizard UI (`ReservationSearchStep` → `CardEntryStep` → `ImportedCardsList`) must be replaced with a single row-based grid component. Much of the existing work in `src/features/vcc-import/` can be salvaged as sub-components (hooks for search, hooks for Tokenex cred fetch, display helpers for masked PAN), but the top-level page/layout is rewritten.
+- Backend controller action `CreditCard::importVcc` and the new route are no longer needed. Extend `/save_credit_card` instead to accept `force_vcc` and run the VCC validation (BIN list, OTA cross-ref, cardholder-name regex) that was drafted in `VccValidationService`. **Keep `VccValidationService` — just call it from the existing save path.**
+- `useVccCardFormConfig` currently returns either Tokenex or Stripe config and uses the shared `CardTokenForm`. Rework to hit `payments-configuration/v1.0/property?propertyId=<id>` directly per row, only ever use Tokenex tokens, and bypass any Stripe branch.
+- `useImportSession` session-scoped list becomes the row state model (rows with `pending | saving | saved | inactive` status and read-only transitions after save).
 
-UI shows: *"Something went wrong. Please try later."*
+### 🟡 Other known issues (carry-over)
 
-**Root cause:** `repos/mfd-payments/src/features/vcc-import/hooks/useVccCardFormConfig.ts` returns a placeholder for the `gateway` prop:
-
-```ts
-gateway: { tokenex: true, useCVV: true }  // WRONG — not a valid PropertyGatewayConfig
-```
-
-The library expects a full `PropertyGatewayConfig` object (TokenEx scheme, tokenize options, scripts, etc.). When it tries to read nested fields like `.Input` off the tokenex config, it finds undefined.
-
-**Proper pattern (already used by folio):** See `repos/mfd-folio/src/features/PaymentMethodForm/components/PayWithCreditCard/forms/CardTokenForm.tsx`. It:
-1. Fetches property payment config via `useQueryPropertyPaymentConfiguration()` (already exposed from `mfdCommon/Contracts`).
-2. Transforms it with `transformPropertyGatewayApiResponseForCardForm()` (already exposed from `mfdCommon/Models`).
-3. Lazy-loads the tokenization module via `CardTokenizationComponentLoader.load()` (from `mfdCommon/Components`) — important for shared Chakra context across the federation boundary.
-4. Uses `CardTokenForm` (not `PaymentCardForm` directly) with `onSubmit` / `onError` / `theme` / `labels` / `defaultValues` / `cardBrands` / `apiToken` props.
-
-### Other known minor issues
-
-- 🟡 **Translations:** 20 `payments/vcc_import_*` keys are missing from mfd-translations. UI currently shows raw keys ("Payments vcc import page title"). English values drafted — the Crowdin sync workflow is blocked by a permission guard rail requiring explicit confirmation of the exact key/value pairs. See "Phase C — Translations" below.
-- 🟡 **mfd-common-permissions PR #708 not merged.** Locally, user's mfd-common-permissions is checked out on `feat/PAYM-16147-add-ff-vcc-manual-import` so the enum key resolves. Anyone else needs to pull that branch or wait for merge.
-- 🟡 **4 feature PRs not yet opened** (mfd, mfd-common, mfd-heads-and-beds, mfd-payments). Hold off until card entry works end-to-end.
+- 🟡 **Translations:** English keys drafted below are still valid for the wizard UI, but will need to be revised for the grid layout (column headers, row action labels, confirmation modal copy, inactivate confirm copy). Hold the Crowdin workflow run until the new UI stabilizes to avoid churning Crowdin.
+- 🟡 **mfd-common-permissions PR #708 not merged.** Locally, mfd-common-permissions is on `feat/PAYM-16147-add-ff-vcc-manual-import` so the enum key resolves. Still valid — merge when ready.
+- 🟡 **mfd PR #7628 (backend `importVcc`) is likely to be superseded.** Decision: either (a) close it and open a new PR that extends `/save_credit_card`, or (b) repurpose the branch — keep `VccValidationService` and `VccManualImport` PropertyFeature + flag const, drop the controller action and route. Prefer (b) if it cleanly unravels; otherwise (a).
+- 🟡 **Historical symptom:** POST to `/connect/CreditCard/importVcc` returned 404 on stage (because the endpoint was never deployed). Irrelevant post-rewrite since we won't call that endpoint.
 
 ---
 
-## Refactor task list (what remains to do)
+## Revised task list (post PAYM-16330 scope change)
 
-### Phase A — Fix `CardEntryStep` to use real gateway config
+### Phase R1 — Decide on backend PR strategy
 
-1. **Rewrite `repos/mfd-payments/src/features/vcc-import/hooks/useVccCardFormConfig.ts`** to:
-   - Call `useQueryPropertyPaymentConfiguration()` from `mfdCommon/Contracts`.
-   - Transform with `transformPropertyGatewayApiResponseForCardForm()` from `mfdCommon/Models`.
-   - Return `null` until BOTH `apiToken` and a valid `gatewayConfig` (with `tokenex` or `stripe`) resolve.
-   - Keep `env`, `mode`, `apiToken`, `lang`, `propertyId` as-is.
-   - Add `cardBrands` derived from `useHotelDataQuery().payment` (same as folio pattern).
-2. **Rewrite `repos/mfd-payments/src/features/vcc-import/components/CardEntryStep/CardEntryStep.tsx`** to:
-   - Swap `PaymentCardForm` (direct npm import) for lazy-loaded `CardTokenForm` via `CardTokenizationComponentLoader.load()` from `mfdCommon/Components`.
-   - Render inside `<Suspense fallback={<Spinner />}>`.
-   - Pass props: `env`, `apiToken`, `lang`, `mode`, `gateway` (from hook), `propertyId`, `cardBrands`, `fields` (keep cardFields-only), `defaultValues`, `labels`, `theme`, `validateOnBlur`.
-   - Map `onSubmit` (not `onSubmitHandler`) to `handleTokenize`.
-   - Map `onError` to surface load failures via toast.
-   - Keep submit button triggering `formRef.current.submit()` via forwardRef — confirm `CardTokenForm` exposes that via ref (may need `formMethods` context instead; check folio's submit trigger mechanism).
-3. **Validate** with `npm run lint` and `npm run lint:ts` in mfd-payments.
-4. **Restart** mfd-payments Docker container; hard-reload Chrome.
-5. **Manually test** advancing to card entry — expect TokenEx iframe to render inside the form.
+Review mfd#7628 against the new spec. Decide:
 
-### Phase B — End-to-end manual test (after Phase A works)
+- **Keep branch, rewrite PR:** Delete the new `importVcc` controller action and route. Keep `VccValidationService`, `CreditCardRepository` additions that fit the existing save flow, `VccManualImport` PropertyFeature class, flag const. Extend `CreditCard::save_credit_card` (or the corresponding service) to accept `force_vcc` in the payload and invoke `VccValidationService` to set the stored `is_vcc`. Return BE-authoritative `is_vcc` in the response so the FE can display the warning icon when user-declared `force_vcc` is overridden.
+- **OR close #7628 and open a fresh BE PR** if unwinding is messy.
+
+Write PHPUnit coverage for `VccValidationService` (BIN match, OTA cross-ref match, cardholder regex match, all-false fallback). Ensure the save endpoint returns the final `is_vcc` plus `card_id`, masked PAN (or token), CVV placeholder, cardholder name, expiration, `force_vcc` as stored.
+
+### Phase R2 — Rebuild FE as row-based grid (mfd-payments)
+
+Replace `src/features/vcc-import/` wizard with a grid. Rough component shape:
+
+- `VccImportPage` (in `src/pages/VCCImport`) — owns the rows state `Row[]` with statuses `empty | editing | saving | saved | inactive`, plus a "deleting the only remaining row resets to empty" rule.
+- `VccImportRow` — single row component, one of: empty (just search active) / editing / saved-readonly / inactive.
+- `ReservationSearchField` — per-row reservation picker using `useReservationSearch` (keep from current impl). On select, fire Tokenex cred fetch + move cursor to PAN.
+- `useRowTokenexConfig(propertyId, rowId)` — per-row fetch of `payments-configuration/v1.0/property?propertyId=<id>`; returns fresh keys (no caching across rows; `rowId` in queryKey).
+- `TokenexPanInput` / `TokenexCvvInput` — render Tokenex iframes directly using the fetched creds. **Do NOT reuse `CardTokenForm`** since it can dispatch to Stripe. Call Tokenex's SDK directly (or a thin Tokenex-only wrapper). Match the CVV-optional logic from the Payment Drawer.
+- `ForceVccToggle` — default ON; user-settable pre-save; read-only post-save (displays BE-confirmed value + ⚠ if mismatched).
+- `ActiveToggle` — only on saved rows; opens confirm modal; on confirm, POST to `/save_credit_card` with `is_active=0` (payload shape in PAYM-16330 AC-4).
+- `useSaveCreditCard` — mutation hook (replaces `useVccImport`). POST to `/save_credit_card` with the fields the BE needs + `force_vcc`. On success, mark row as saved with BE response values.
+- `maskPanToken(token)` — helper, replaces non-digit chars with a single `*` (e.g. `424242ABACAS4242` → `424242*4242`).
+- `+` button on each editing row — disabled until reservation + cardholder + PAN + expiration are filled; CVV only required if the property's config marks CVV as required (match Payment Drawer rule).
+
+**Salvage from current impl:** `useReservationSearch` wiring, `useImportSession` can become the row-state hook (renamed), translations draft (see Phase R5), webpack expose `./VCCImport`, page route registration in mfd-common.
+
+**Delete / heavily revise:** `VccImportForm`, `ReservationSearchStep`, `CardEntryStep`, `ImportedCardsList`, `useVccCardFormConfig` (replaced by row-scoped version), `useVccImport` (replaced by `useSaveCreditCard`).
+
+### Phase R3 — Reservation icon adjustment (mfd-heads-and-beds)
+
+Current icon placement is "top-right action bar, first in HStack". New spec: **along the bottom right of the Reservations page, alongside the existing 4 icons**. Use a card icon (with arrow if possible). Small change — relocate/replace the icon, keep the flag gate.
+
+### Phase R4 — mfd-common route registration
+
+Route `/vcc-import` and its conditional flag registration stay. Verify the FederatedWrapper still targets the new grid page exposed as `./VCCImport`.
+
+### Phase R5 — Translations (revisited)
+
+The 20 drafted keys below were for the wizard UI. After Phase R2 lands, re-draft the key list to match the grid (column headers like "Reservation", "Cardholder", "PAN", "Expiration", "CVV", "Force VCC", "Status", "Active"; row actions; confirm-inactivate modal copy; the ⚠ override message copy). Run the Crowdin sync workflow once the grid UI is stable to avoid churn. Ask the user to confirm the final key/value pairs before dispatching.
+
+### Phase R6 — End-to-end manual test on property 177070
+
+After BE is live (locally via `bin/mfd start`, or on dev-ga after merge). Cover, at minimum:
+- Flag off → icon hidden, `/vcc-import` falls through.
+- Flag on → icon visible → navigate to page → single empty row with reservation search focused.
+- Search → select → PAN/CVV iframes mount; fresh cred fetch visible in network tab for **this row only**.
+- `+` with missing required fields → disabled.
+- `+` with valid data → POST `/save_credit_card`, row freezes read-only (BIN+last4 masked, CVV `***`, cardId, BE-confirmed `force_vcc`), new empty row appears below with search focused.
+- `force_vcc` ON + card that fails BE validation → row saved with `is_vcc=false` returned; ⚠ icon + message shown.
+- Active toggle on saved row → confirm modal → POST `/save_credit_card` with `is_active=0` → row marks inactive.
+- Delete the only row → resets to empty state.
+- Multiple rows in sequence → each fetches its own Tokenex creds; no cross-row reuse.
+
+### Phase R7 — Open PRs & merge sequence
+
+Targets (confirm against `.claude/base-branches.txt`):
+
+1. mfd BE PR (either revised #7628 or fresh) → `main` (mfd has no `dev`).
+2. mfd-common-permissions #708 → `dev`.
+3. mfd-common FE PR → `dev`.
+4. mfd-heads-and-beds FE PR → `dev`.
+5. mfd-payments FE PR → `dev`. **Run `npm run lint` before opening — previous session only ran `lint:ts` due to npm registry unreachable.**
+
+Each PR cross-links PAYM-16147 and PAYM-16330.
+
+### Phase R8 — Post-merge verification + rollout
+
+- Verify on dev-ga, then stage-ga.
+- Enable flag on target onboarding property; run Phase R6 there.
+- Once manual imports are done for the property, flip flag off (temporary tool by design).
+
+---
+
+## Archived: original phased plan (wizard flow) — superseded by PAYM-16330
+
+Below is the original plan. Retained for historical context and to identify code that can be salvaged.
+
+### Phase A — Fix `CardEntryStep` to use real gateway config — ✅ DONE (salvage partially; Stripe branch must go)
+
+Committed as `8839f4c9` on mfd-payments `feat/PAYM-16147-vcc-manual-import`. What landed:
+
+1. ✅ `useVccCardFormConfig.ts` rewritten to call `useQueryPropertyPaymentConfiguration()` + `transformPropertyGatewayApiResponseForCardForm()`; returns `null` until apiToken AND a valid `gateway` (`'tokenex' in gateway || 'stripe' in gateway`) resolve; adds `cardBrands` from `useHotelDataQuery().payment`.
+2. ✅ `CardEntryStep.tsx` rewritten to use lazy-loaded `CardTokenForm` via `CardTokenizationComponentLoader.load()`; rendered inside `<Suspense>`; submit triggers `tokenization.validate()` + `tokenization.submit()` (module-level, not ref-based); uses `onSubmit` / `onError` (not the `-Handler` suffixed props). Props on `CardTokenForm` are typed via a local `CardTokenFormProps` type (federated types for this module return `any`, so an explicit cast is needed).
+3. ✅ `useVccImport.ts` — fixed `useMutation` generics ordering so `mutateAsync` accepts `ApiImportVccPayload` and resolves to `ImportVccResponse`.
+4. ✅ `npm run lint:ts` passes. `npm run lint` (ESLint) not run — local npm registry unavailable during this session. **A fresh Claude should run `npm run lint` before opening the mfd-payments PR** in Phase D.
+5. ✅ Card entry step confirmed rendering end-to-end in the browser on property 177070.
+
+### Phase A.1 (new) — Backend enablement so card submit can succeed
+
+Frontend sends POST to `/connect/CreditCard/importVcc`. Stage currently 404s on that path. Pick one:
+
+- **A.1.a — Merge backend first (recommended).** Get mfd#7628 reviewed and merged to `main`. Wait for dev-ga deploy. All browser testing thereafter can go against dev-ga (`hotels.cloudbeds-dev.com`) or stage once the merge propagates. This is the fastest path to unblocking full-flow testing.
+- **A.1.b — Run mfd backend locally.** `cd repos/mfd && git checkout feat/PAYM-16147-vcc-manual-import && bin/mfd start`. Add the flag key to `.local-feature-flags.json` (see `mfd/CLAUDE.md` → "Feature Flags" section). Point the frontend at `https://hotels.cloudbeds-local.com/connect/<propertyId>#/vcc-import` instead of stage. Requires local Traefik routing.
+- **A.1.c — Mock the response (confidence-only, already attempted).** Patch `XMLHttpRequest.prototype.open` + `prototype.send` to return a fake 200 for the importVcc URL. Mixed results this session — Axios's adapter may hold a reference that bypasses the patch depending on timing. Not a substitute for A.1.a/A.1.b.
+
+### Phase B — End-to-end manual test (after Phase A.1 is resolved)
 
 Test on property 177070. Prerequisites: flag on in LD stage-ga; mfd-common-permissions on PR #708 branch locally; Chrome DevTools console + network tabs open.
 
@@ -215,25 +309,42 @@ gh workflow run sync-translations.yaml --repo cloudbeds/mfd-lang --ref main \
 
 ### Phase D — Open 4 feature PRs
 
-Only after Phase A works and Phase B has been exercised successfully. Base branch: `dev` for all 4 (confirm via `.claude/base-branches.txt`).
+Status:
 
-1. `cloudbeds/mfd` → summarize: `VccValidationService`, `CreditCardRepository` updates, `CreditCard.php` endpoint, feature flag class, tests.
-2. `cloudbeds/mfd-common` → summarize: route registration, PCS configuration model + hook, `useReservationSearch` re-export, enum key fix.
-3. `cloudbeds/mfd-heads-and-beds` → summarize: VCC import icon on reservations page.
-4. `cloudbeds/mfd-payments` → summarize: full `vcc-import` feature, `/VCCImport` page, federation expose, `useVccImport` mutation hook.
+- ✅ `cloudbeds/mfd` → **PR #7628 opened** against `main` (mfd has no `dev` branch — dev-ga deploys from `main`). https://github.com/cloudbeds/mfd/pull/7628
+- ⏳ `cloudbeds/mfd-common` → **not opened.** Base: `dev`. Summarize: route registration, PCS configuration model + hook, `useReservationSearch` re-export (wmf-share), enum-key fix for `isEnabled`.
+- ⏳ `cloudbeds/mfd-heads-and-beds` → **not opened.** Base: `dev`. Summarize: VCC import icon + tooltip on ReservationsPage action bar; enum-key fix for `isEnabled`.
+- ⏳ `cloudbeds/mfd-payments` → **not opened.** Base: `dev`. Summarize: full `src/features/vcc-import/` (ReservationSearchStep, CardEntryStep with lazy-loaded CardTokenForm, ImportedCardsList, useImportSession, useVccImport with proper `mutationKey`, useVccCardFormConfig using real gateway config); `src/pages/VCCImport`; webpack expose `./VCCImport`. **Run `npm run lint` before opening — not done this session.**
 
-Each PR links PAYM-16147; note gating by `feature.payment-processing.vcc-manual-import`; link mfd-common-permissions#708.
+Each PR links PAYM-16147; notes gating by `feature.payment-processing.vcc-manual-import`; cross-links mfd#7628 and mfd-common-permissions#708.
+
+**Always confirm base branch via `.claude/base-branches.txt` before opening** — mfd is `main`, others are `dev`.
 
 ### Phase E — Merge dependencies (after reviews)
 
-1. Merge mfd-common-permissions#708 first → flag registry available in dev.
-2. Merge mfd (backend endpoint must exist before frontend goes live).
-3. Merge mfd-common, mfd-heads-and-beds, mfd-payments.
-4. Verify on stage deployment (`cb-front.cloudbeds-stage.com`).
+Order matters because the backend endpoint must exist before the frontend can complete a submit:
 
-### Phase F — Post-merge verification on stage
+1. **mfd#7628** (backend, targets `main`) — gets `importVcc` endpoint live on dev-ga first.
+2. **mfd-common-permissions#708** (targets `dev`) — registers the enum key.
+3. **mfd-common feature PR** (targets `dev`) — registers the `/vcc-import` route + adds `useReservationSearch` re-export.
+4. **mfd-heads-and-beds feature PR** (targets `dev`) — adds the icon on ReservationsPage.
+5. **mfd-payments feature PR** (targets `dev`) — exposes `./VCCImport` federated page with full VCC feature.
 
-Repeat Phase B against stage deployment. Confirm LD flag targeting works for property 177070 in stage-ga env.
+**Between step 1 and step 2–5**, a fresh Claude (or the user) should do Phase B manually on dev-ga to confirm the backend endpoint works end-to-end before shipping the frontend.
+
+### Phase F — Post-merge verification on dev-ga and stage
+
+1. After all 5 merges, confirm deployments (dev-ga first, then stage-ga on the normal release cycle).
+2. Enable the flag for a target onboarding property in each env (dev-ga, stage-ga).
+3. Repeat Phase B against that environment.
+4. Flip the flag off on the property once the manual imports are done; this feature is intentionally temporary.
+
+### Phase G — Translations cleanup
+
+Once Phase C translations are live on the `dev` CDN branch and merged:
+1. The `payments/vcc_import_*` keys should render as English text rather than raw keys.
+2. Update Phase B test #2 ("tooltip reads 'Import VCC'") to an assertion rather than a note.
+3. Keep temporary flag comment in the PHP code (`// TODO: remove once feature rolls out to all onboarding properties`) per mfd repo convention.
 
 ---
 
@@ -280,6 +391,11 @@ https://app.launchdarkly.com/default/stage-ga/features/feature.payment-processin
 4. **`useMutation` from `mfdCommon/Libs` requires `mutationKey`.** Omitting it throws `Missing mutation key` at render.
 5. **Not every `use*` hook is exposed in `mfdCommon/Contracts`.** `useReservationSearch` wasn't — had to add it to `src/contracts/wmf-share/serverState.ts`. Check before importing new hooks from `mfdCommon/Contracts`.
 6. **The `PaymentCardForm` npm component expects a full `PropertyGatewayConfig`.** Mock configs crash at initialization with `.Input` errors. Use the folio pattern (see Phase A).
+7. **`CardTokenForm` submit is module-level, not via ref.** `import { submit, validate } from '@cloudbeds/payment-tokenization'` exports mutable `let` functions the library reassigns internally. Trigger them via `CardTokenizationComponentLoader.load().then(m => m.submit())`. Ref-based submit (`ref.current.submit()`) does not work for `CardTokenForm`, even though the sibling `PaymentCardForm` uses a ref.
+8. **Federated `mfdCommon/Components` types return `any` for the loader.** The generated `.d.ts` declares `load(): Promise<any>`, so TypeScript can't infer `CardTokenForm`'s props through the lazy import. Solution: declare a local `CardTokenFormProps` type and cast `module.CardTokenForm as ComponentType<CardTokenFormProps>`.
+9. **mfd has no `dev` branch.** Feature PRs against mfd target `main`. `dev-ga` deploys from `main` for this repo. `.claude/base-branches.txt` is correct; the general "feature → dev → main" workflow does not apply universally across the workspace.
+10. **`useMutation<...>` generic order is non-obvious.** Signature is `<TPayload, TApiPayload = TPayload, TData, ...>`. If you want `mutateAsync(payload: Foo): Promise<Bar>`, pass `useMutation<Foo, Foo, Bar>`. Passing `<Bar, Foo>` silently misparameterizes the type so `mutateAsync` becomes `(payload: Bar)`.
+11. **Axios adapter caching breaks naïve XHR mocks.** If you try to intercept a specific endpoint after the app has already created Axios instances, patching `window.XMLHttpRequest` alone is unreliable. Patching `XMLHttpRequest.prototype.open/send` is more likely to hit, but react-query's mutation state can also dedupe rapid retries. For true response mocking, use DevTools local overrides or a service worker.
 
 ---
 
@@ -289,4 +405,29 @@ Owner: Andrew Faulkner (per Jira). Epic is In Progress. User is actively testing
 
 ---
 
-**Last updated:** 2026-04-23 by Claude (session context: end-to-end manual test on property 177070 running locally, reached card entry step, diagnosed `PaymentCardForm` gateway config mismatch, paused before starting Phase A refactor).
+---
+
+## Immediate next steps (for whoever picks this up)
+
+Superseded — see the TODO list the assistant maintains in this session, or derive from "Revised task list" → Phase R1 onward.
+
+Short summary in priority order:
+
+1. **Phase R1** — Decide BE PR strategy (revise #7628 vs open fresh). Extend `/save_credit_card` to accept `force_vcc` + run VCC validation. Add PHPUnit for `VccValidationService`.
+2. **Phase R2** — Rebuild `src/features/vcc-import/` as a row-based grid in mfd-payments; Tokenex-only; fresh creds per row; `useSaveCreditCard` hook; `maskPanToken` helper.
+3. **Phase R3** — Relocate the reservations-page icon to the bottom-right cluster of 4 icons; prefer a card-with-arrow icon.
+4. **Phase R4** — Verify mfd-common route registration still points to the new `./VCCImport` federated page.
+5. **Phase R5** — Re-draft translation keys for the grid UI, confirm with user, then dispatch Crowdin sync.
+6. **Phase R6** — Manual E2E test on property 177070 (local BE first, then dev-ga).
+7. **Phase R7** — Open/revise PRs in the documented order.
+8. **Phase R8** — Post-merge verification on dev-ga → stage-ga → enable flag on target onboarding property → disable after cards loaded.
+
+## Session changelog
+
+- **2026-04-23 (morning)** — Initial build of the feature as a step wizard (backend + 4 MFEs, temporary flag design). Discovered flag wasn't registered; created it in LD (`feature.payment-processing.vcc-manual-import`) and registered the enum key `PaymentVccManualImport` via mfd-common-permissions#708. Fixed frontend to use the enum key, not the LD key. Fixed missing `mutationKey` in `useVccImport`. Fixed missing `useReservationSearch` re-export. Completed Phase A refactor swapping `PaymentCardForm` direct import → lazy-loaded `CardTokenForm` with real gateway config. Confirmed card entry renders with 3 TokenEx iframes. Confirmed submit fires POST with correct payload (404 on stage because mfd PR not yet deployed). Opened mfd#7628 backend PR against `main`.
+- **2026-04-23 (afternoon)** — Re-read PAYM-16147 and PAYM-16330. **Major scope change detected**: PAYM-16330 redefines the FE as a row-based editable grid (not a wizard), routes submit through existing `/save_credit_card` with a new `force_vcc` field (not a new `importVcc` endpoint), requires per-row fresh Tokenex credentials, and mandates Tokenex-only tokenization (never Stripe). Much of the current mfd-payments implementation and mfd#7628 BE PR must be reworked. Updated this doc: added "Scope change" table, revised "What this feature does", archived the old phased plan, added new Phase R1–R8 plan, and refreshed immediate next steps.
+- **2026-04-23 (evening)** — Rebuilt R1–R4 + R7a per the revised plan. Backend (mfd `208d5365fed`): `CreditCard::importVcc` action deleted, `save_credit_card` extended with `force_vcc` + `VccValidationService` wiring, PHPUnit coverage added. mfd-common (`ddde74123` + `d3384adc9`): `useQueryPropertyPaymentConfiguration` now accepts `queryHash` for per-row cache-busting; unused `PcsConfiguration` model/hook dropped. mfd-heads-and-beds (`777401a6`): icon moved to the tail of the existing 4-icon HStack. mfd-payments (`72d4a787`): entire `src/features/vcc-import/` rebuilt as a row grid (`VccImportGrid`, `VccImportRow`, `ReservationSearchField`, `InactivateConfirmModal`, `useRows`, `useRowTokenexConfig`, `useSaveCreditCard`, `maskPanToken`). Lint + tsc clean on mfd-payments; all 4 feature branches pushed to origin. R5 keys drafted (18 keys in todo.md) awaiting user confirmation before Crowdin dispatch. R7b PR edits/creations deferred — sandbox blocks `gh` access to `~/.config/gh/config.yml`.
+
+---
+
+**Last updated:** 2026-04-23 (evening) by Claude. Rebuild complete through R4 + R7a. Remaining: user confirm translations → dispatch Crowdin (R5); update mfd#7628 body + open 3 new PRs (R7b); E2E on property 177070 (R6); post-merge rollout (R8).
