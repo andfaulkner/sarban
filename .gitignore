@@ -41,6 +41,9 @@
 .claude/base-branches.txt
 .claude/integration-map/
 
+# ─── User TODO snapshots (generated) ────────────
+docs/todos/user/
+
 **/.DS_Store
 
 # ─── Everything else caught by deny-all ──────────
