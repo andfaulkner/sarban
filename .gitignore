@@ -21,6 +21,9 @@
 !tests/
 !tests/**
 
+# ─── Staged during test runs (generated) ────────
+tests/install-pinchtab/docker/setup.sh
+
 # ─── Documentation (committed) ──────────────────
 !docs/
 !docs/**
