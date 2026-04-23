@@ -103,19 +103,19 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
 - [x] **R7 — Ran `npm run biome check` (lint) on mfd-payments**
   Biome binary was missing (npm registry unavailable); copied it from mfd-folio's node_modules. Fixed all findings on the new VCC files: formatting via `--write`, removed an unused var, tightened the `useRowTokenexConfig` effect body so `rowId` is a real dependency. Final state: **0 errors, 0 warnings** on `src/features/vcc-import` + `src/pages/VCCImport`. TypeScript (`tsc --noEmit`) also clean.
 
-- [~] **R7b — Pushed branches; PRs pending user action**
-  All 4 feature branches pushed to origin (`feat/PAYM-16147-vcc-manual-import` on each repo).
-  - mfd `208d5365fed` — **mfd#7628 body still needs to be updated** to reflect the scope change (drop `importVcc`, extend `save_credit_card`). Sandbox blocks `gh` from this session — user to update body or re-run in unsandboxed shell.
-  - mfd-common `ddde74123 + d3384adc9` — FE PR not yet opened. Base: `dev`.
-  - mfd-heads-and-beds `777401a6` — FE PR not yet opened. Base: `dev`.
-  - mfd-payments `72d4a787` — FE PR not yet opened. Base: `dev`.
+- [x] **R7b — 4 PRs opened (1 BE + 3 FE)**
+  mfd#7628 was already closed before this session, so opened a fresh BE PR instead of editing it.
+  - BE: https://github.com/cloudbeds/mfd/pull/7649 (base: `main`)
+  - mfd-common: https://github.com/cloudbeds/mfd-common/pull/2889 (base: `dev`)
+  - mfd-heads-and-beds: https://github.com/cloudbeds/mfd-heads-and-beds/pull/768 (base: `dev`)
+  - mfd-payments: https://github.com/cloudbeds/mfd-payments/pull/563 (base: `dev`)
 
   Merge order (unchanged):
-  1. mfd BE PR #7628 (target `main`).
+  1. mfd#7649 (BE, target `main`) — must land first so the endpoint accepts `force_vcc`.
   2. mfd-common-permissions#708 (target `dev`).
-  3. mfd-common FE PR (target `dev`).
-  4. mfd-heads-and-beds FE PR (target `dev`).
-  5. mfd-payments FE PR (target `dev`).
+  3. mfd-common#2889 (target `dev`).
+  4. mfd-heads-and-beds#768 (target `dev`).
+  5. mfd-payments#563 (target `dev`).
 
   Each PR cross-links PAYM-16147 and PAYM-16330. No AI attribution in commit messages or PR bodies.
 
@@ -126,4 +126,4 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
 
 ---
 
-**Last updated:** 2026-04-23 (post-rebuild) — R1–R4 + R7a complete. R5 drafted awaiting user confirm. R7b blocked on sandbox for `gh`. R6 + R8 pending.
+**Last updated:** 2026-04-23 (post-PRs) — R1–R5 + R7 complete. Translations dispatched. 4 PRs open. R6 (manual E2E on 177070) and R8 (rollout) still pending.
