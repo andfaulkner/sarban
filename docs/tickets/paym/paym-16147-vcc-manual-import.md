@@ -11,6 +11,7 @@
 - mfd-common (queryHash + PCS cleanup): https://github.com/cloudbeds/mfd-common/pull/2889 — base: `dev`
 - mfd-heads-and-beds (icon): https://github.com/cloudbeds/mfd-heads-and-beds/pull/768 — base: `dev`
 - mfd-payments (row grid): https://github.com/cloudbeds/mfd-payments/pull/563 — base: `dev`
+- payment-sdk-workspaces (horizontal prop): https://github.com/cloudbeds/payment-sdk-workspaces/pull/433 — base: `main`
 
 ---
 
