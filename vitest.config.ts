@@ -1,4 +1,4 @@
-import { defineConfig } from 'vitest/config';
+import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
@@ -8,36 +8,44 @@ export default defineConfig({
     projects: [
       {
         test: {
-          name: 'unit',
-          include: ['tests/migrate-repos/unit.test.ts'],
+          name: "unit",
+          include: ["tests/migrate-repos/unit.test.ts"],
         },
       },
       {
         test: {
-          name: 'integration',
-          include: ['tests/migrate-repos/integration.test.ts'],
+          name: "integration",
+          include: ["tests/migrate-repos/integration.test.ts"],
           testTimeout: 300_000,
           hookTimeout: 300_000,
         },
       },
       {
         test: {
-          name: 'e2e',
-          include: ['tests/migrate-repos/e2e.test.ts'],
+          name: "e2e",
+          include: ["tests/migrate-repos/e2e.test.ts"],
           testTimeout: 600_000,
           hookTimeout: 600_000,
         },
       },
       {
         test: {
-          name: 'clone-repos',
-          include: ['tests/clone-repos/unit.test.ts'],
+          name: "clone-repos",
+          include: ["tests/clone-repos/unit.test.ts"],
         },
       },
       {
         test: {
-          name: 'fix-environment',
-          include: ['tests/fix-environment/drift.test.ts'],
+          name: "fix-environment",
+          include: ["tests/fix-environment/drift.test.ts"],
+        },
+      },
+      {
+        test: {
+          name: "install-pinchtab",
+          include: ["tests/install-pinchtab/integration.test.ts"],
+          testTimeout: 300_000,
+          hookTimeout: 300_000,
         },
       },
     ],
