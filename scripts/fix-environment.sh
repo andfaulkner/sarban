@@ -242,26 +242,91 @@ hand_off_to_claude() {
     return
   fi
 
-  echo ""
-  echo -e "${BOLD}▸ Handing off to Claude (/debug-environment)${RESET}"
-  echo ""
+  # Seed an investigation log with the Phase 1 report so we always have a
+  # record even if Claude can't finish. Claude appends to this file.
+  local timestamp
+  timestamp=$(date +%Y%m%d-%H%M%S)
+  local investigation_dir="$WORKSPACE_DIR/docs/investigations"
+  local investigation_file="$investigation_dir/debug-environment-$timestamp.md"
+  mkdir -p "$investigation_dir"
 
   local report_text
   report_text=$(printf '%s\n' "${REPORT[@]}")
 
+  local invoke_cmd="./cb fix-environment${FAILING_URL:+ --url $FAILING_URL}"
+
+  cat > "$investigation_file" <<EOF
+# Debug-environment investigation — $timestamp
+
+**Invoked:** \`$invoke_cmd\`
+**Failing URL:** ${FAILING_URL:-<not specified>}
+**Timestamp:** $(date -u +"%Y-%m-%dT%H:%M:%SZ")
+
+## Phase 1 report (deterministic checks)
+
+\`\`\`
+$report_text
+\`\`\`
+
+## Phase 2 findings
+
+_Populated by Claude below._
+
+EOF
+
+  echo ""
+  echo -e "${BOLD}▸ Handing off to Claude (/debug-environment)${RESET}"
+  echo -e "  ${DIM}Investigation log: ${investigation_file#$WORKSPACE_DIR/}${RESET}"
+  echo ""
+
+  local skill_path=".claude/skills/debug-environment/SKILL.md"
   local prompt
   prompt="$(cat <<EOF
 Invoke the /debug-environment skill.
 
-The user ran \`./cb fix-environment${FAILING_URL:+ --url $FAILING_URL}\`.
-Phase 1 deterministic checks have already run — do NOT repeat them. Pick up
-from the point where scripted checks can't resolve the issue (cookies, DNS,
-HTTP-vs-HTTPS, proxy, rspack cache, front_url, etc.).
+Context:
+- The user ran: $invoke_cmd
+- Phase 1 deterministic checks have already run — do NOT repeat them.
+- Pick up from where scripted checks can't resolve the issue (cookies, DNS,
+  HTTP-vs-HTTPS, proxy, rspack cache, front_url, container logs, etc.).
 
 Failing URL: ${FAILING_URL:-<not specified by user>}
 
 Phase 1 report:
 $report_text
+
+Investigation log: $investigation_file
+  - Append findings to this file as you work. Include: each hypothesis you
+    tested, commands you ran with their key output, the root cause you
+    identified, and the fix you applied or recommended. This file is a
+    permanent record for future mining.
+
+After you resolve the issue, update the skill at $skill_path as follows:
+
+1. If the root cause is already covered by an existing \`### N. <title>\`
+   numbered issue in "Known Issues and Fixes", do NOT add a duplicate. Just
+   note in the investigation log which existing issue it maps to.
+
+2. If the root cause is NEW, append it to a \`## Candidate Issues (unverified,
+   pending review)\` section at the END of the skill. Create that section if
+   it doesn't exist. Format each candidate as:
+
+   \`\`\`
+   ### <short title>
+   **First seen:** $timestamp
+   **Investigation:** docs/investigations/debug-environment-$timestamp.md
+   **Symptoms:** ...
+   **Root cause:** ...
+   **Fix:** ...
+   **Verification:** <how you confirmed it worked>
+   \`\`\`
+
+   Only write a candidate entry if you VERIFIED the fix worked — i.e. you
+   reproduced the original failure, applied the fix, and confirmed the
+   symptom went away. Speculative fixes stay in the investigation log only.
+
+3. Do NOT renumber or modify the canonical \`### 1..9\` issues. Those are
+   promoted manually by a human reviewer after reading the candidate entries.
 
 Proceed with Chrome MCP inspection and container log diagnosis as the skill
 directs.

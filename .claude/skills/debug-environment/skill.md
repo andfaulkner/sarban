@@ -298,6 +298,25 @@ docker restart <container-name>
 
 The `front_url` cookie controls which mfd-root is loaded. If set to a `cloudbeds-local.com` URL, the local Docker environment serves the shell and its configured remotes.
 
+## Candidate Issues (unverified, pending review)
+
+When invoked via `./cb fix-environment`, this skill appends newly-discovered root causes to this section after verifying a fix worked. These are NOT yet canonical — they're awaiting human review and promotion into the numbered "Known Issues" list above.
+
+Reviewers: when promoting a candidate, renumber it into the canonical list, update the drift-guard test if it deserves script automation, and delete the candidate entry. Prune stale or duplicate candidates at review time.
+
+_No candidates yet._
+
+## Mining Prior Investigations
+
+Before starting Phase 2 diagnosis, check `docs/investigations/debug-environment-*.md` for similar past failures — especially if the Phase 1 report signature matches. The investigation log format is consistent: each file records the invocation, failing URL, Phase 1 report, hypotheses tested, commands run, root cause, and applied fix. Quick scan:
+
+```bash
+ls -t docs/investigations/debug-environment-*.md | head -10
+grep -l "$FAILING_URL\|<symptom keyword>" docs/investigations/debug-environment-*.md
+```
+
+If a past investigation identified the same root cause, apply that fix first and note the match in the new investigation log.
+
 ## Architecture Context
 
 - MFE Docker containers run via `mfd-docker-frontend` using `docker compose`
