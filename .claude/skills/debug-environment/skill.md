@@ -20,6 +20,8 @@ tools:
 
 Diagnose and fix issues with the local MFD development environment (mfd-docker-frontend, MFE dev servers, module federation).
 
+> **Maintainer note:** When editing this skill (or any skill/agent/command under `.claude/`), first invoke `/claude-expertise` to load the authoritative reference for SKILL.md frontmatter, file structure, and conventions. Do not rely on memory for frontmatter fields. See `.claude/rules/skill-creation.md`.
+
 ## Diagnosis Approach
 
 1. **Open the page in Chrome** — navigate to the URL the user reports, read console errors and network requests.
@@ -98,34 +100,168 @@ Each MFE container serves content at a `*.cloudbeds-local.com` URL via Traefik. 
 | `https://mfd-av-matrix.cloudbeds-local.com` | mfd-av-matrix | 9114 |
 | `https://mfd-booking-engine.cloudbeds-local.com` | mfd-booking-engine | 9115 |
 
-## Handling "Failed to load response data" for *.cloudbeds-local.com URLs
+## Browser cannot connect to a `*.cloudbeds-local.com` URL
 
-When a request to a `*.cloudbeds-local.com` URL fails with "Failed to load response data" or a network error (ERR_CONNECTION_REFUSED, ERR_NAME_NOT_RESOLVED, etc.):
+**This applies to ANY `*.cloudbeds-local.com` host** — `mfd-root`, `mfd-folio`, `mfd-common`, `hotels.cloudbeds-local.com`, etc. The symptom is the browser reporting `ERR_CONNECTION_REFUSED`, `ERR_NAME_NOT_RESOLVED`, `ERR_EMPTY_RESPONSE`, "Failed to load response data", or a hang on a request to a local dev host. Do NOT assume the specific container in the URL is at fault — most causes are shared infrastructure (Traefik, DNS, the `front_url` cookie, browser protocol handling).
 
-1. **Extract the container name** from the URL using the table above (e.g., `mfd-root.cloudbeds-local.com` → container `mfd-root`)
-2. **Check if any MFE containers are running**:
+### Why the URL is being requested at all
+
+A page on `hotels.cloudbeds-stage.com` (or any stage/dev env) loads `*.cloudbeds-local.com` URLs only when one of these is set in the browser:
+
+- **`front_url` cookie** pointing to `https://mfd-root.cloudbeds-local.com/app.js` (or similar). This is the primary override — it tells accessa/MFD to load the shell from local instead of the CDN.
+- **`us2_front_url` cookie** for `us2.cloudbeds-stage.com`.
+- `sessionStorage.devRemotes` values that reference local hosts.
+
+If the user does NOT intend to run MFEs locally, the fix is to clear these (see Issue 6 below). If they DO intend to, work through the diagnosis.
+
+### Diagnostic sequence (run in this order)
+
+The key move is to isolate **container vs network vs browser**. `curl` from the same machine bypasses browser-specific behavior; if it works and the browser doesn't, the problem is in the browser layer (protocol, cookie, proxy).
+
+1. **Identify the failing host** from the network tab (e.g. `mfd-root.cloudbeds-local.com`). Map it to a container using the URL table above.
+2. **Check container state**:
    ```bash
    docker ps --format '{{.Names}} {{.Status}}' | grep mfd
    ```
-3. **If no MFE containers are running at all**, the frontend Docker environment is not started. Launch it:
+   - No containers running at all → jump to **Issue 1** (env not started).
+   - Target container missing/stopped → jump to **Issue 2**.
+   - Target container running → continue.
+3. **Test the URL with curl from the host machine**:
    ```bash
-   cd /Users/andrew.faulkner/projects/cloudbeds && ./cb launch-frontend
+   curl -skI https://<host>.cloudbeds-local.com/ | head -5
    ```
-   After launch completes, inform the user that the frontend containers have been started and they should reload the page.
-4. **If some containers are running but the specific one is not**, start just that container:
+   - `HTTP/2 200` (or any 2xx/3xx): container, Traefik, DNS, TLS are all fine. Problem is **browser-layer** → Issue 5, 6, or 7.
+   - `Could not resolve host`: DNS problem → Issue 4.
+   - Connection refused / timeout: Traefik or network problem → Issue 3.
+4. **Check Traefik**:
    ```bash
-   cd /Users/andrew.faulkner/projects/cloudbeds/repos/mfd-docker-frontend && docker compose up -d <container-name>
+   docker ps --format '{{.Names}} {{.Status}}' | grep traefik
+   docker exec mfd-traefik-1 ping -c 1 <container-name>
    ```
-   If the container is not in `docker-compose.yml`, the user needs to reconfigure: `cd repos/mfd-docker-frontend && ./setup.sh`
-5. **If the container IS running but still failing**, check its logs for errors:
+   If Traefik isn't running or can't reach the container → Issue 3.
+5. **Check container logs** (only after confirming container is up and Traefik routes to it):
    ```bash
-   docker logs <container-name> --tail 50 2>&1 | grep -E "error|Error|compiled"
+   docker logs <container-name> --tail 50 2>&1 | grep -Ei "error|compiled|listening"
    ```
-   Then follow the standard diagnosis steps below.
+   → Issues 8/9 (build failures, stale cache).
 
 ## Known Issues and Fixes
 
-### 1. Stale rspack/webpack cache after branch switch
+### 1. Frontend Docker env not started
+
+**Symptoms:** `docker ps | grep mfd` returns nothing. Every `*.cloudbeds-local.com` URL fails.
+
+**Fix:**
+```bash
+cd /Users/andrew.faulkner/projects/cloudbeds && ./cb launch-frontend
+```
+Inform the user the containers have been started and to reload the page.
+
+### 2. Specific container missing or stopped
+
+**Symptoms:** Some containers running, but the one for the failing host is not in `docker ps`.
+
+**Fix:**
+```bash
+cd /Users/andrew.faulkner/projects/cloudbeds/repos/mfd-docker-frontend
+docker compose up -d <container-name>
+```
+If the container isn't in `docker-compose.yml`, the user needs to reselect it: `cd repos/mfd-docker-frontend && ./setup.sh`.
+
+### 3. Traefik not routing (504 or ERR_CONNECTION_REFUSED despite running container)
+
+**Symptoms:** Container is up, but `curl https://<host>.cloudbeds-local.com/` times out, returns 504, or is refused. `curl` directly against the container port (e.g. `localhost:9081`) works.
+
+**Root cause:** Traefik is down, not connected to the `traefik` docker network, or the container is not labeled/joined to that network.
+
+**Diagnosis:**
+```bash
+docker ps | grep traefik                                          # Traefik running?
+docker network inspect traefik --format '{{range .Containers}}{{.Name}} {{end}}'
+docker exec mfd-traefik-1 ping -c 1 <container-name>              # Can Traefik reach it?
+docker logs mfd-traefik-1 --tail 50 | grep -i error
+```
+
+**Fix:**
+```bash
+docker network create traefik 2>/dev/null || true
+docker network connect traefik <container-name>
+docker restart mfd-traefik-1
+```
+
+Reference: `repos/mfd-docker-frontend/docs/traefik.md`.
+
+### 4. DNS not resolving `*.cloudbeds-local.com`
+
+**Symptoms:** `curl` reports "Could not resolve host". `nslookup <host>.cloudbeds-local.com` returns SERVFAIL/REFUSED or nothing.
+
+**Expected:** `*.cloudbeds-local.com` should resolve to `127.0.0.1` (handled by a public wildcard DNS record — no `/etc/hosts` entry needed). This is what replaced the old `acessa.loc` setup in Feb 2024.
+
+**Root cause:** Usually the user's router / ISP DNS is caching or blocking `.com` names that resolve to `127.0.0.1` (rebind protection), or they're on a VPN/DNS that intercepts.
+
+**Fix:**
+```bash
+# Test against a public DNS resolver
+dig @1.1.1.1 mfd-root.cloudbeds-local.com +short   # should return 127.0.0.1
+
+# If that works but the system resolver doesn't, change macOS DNS to 1.1.1.1 / 8.8.8.8
+# Or as a fallback, add to /etc/hosts:
+#   127.0.0.1 mfd-root.cloudbeds-local.com mfd-common.cloudbeds-local.com ...
+```
+
+### 5. Browser uses HTTP, not HTTPS (Chrome-specific `ERR_CONNECTION_REFUSED`)
+
+**Symptoms:** `curl` over HTTPS from the host works. Chrome/Edge show `ERR_CONNECTION_REFUSED`. Firefox works.
+
+**Root cause:** Chromium hides the URL protocol and sometimes attempts `http://` first. Traefik only exposes HTTPS cleanly; HTTP may be refused in some setups. The `front_url` cookie may also have been set to an `http://` URL.
+
+**Fix:**
+- Verify the `front_url` cookie starts with `https://`:
+  ```javascript
+  document.cookie.split(';').find(c => c.includes('front_url'))
+  ```
+- If it's `http://`, reset it:
+  ```javascript
+  document.cookie = 'front_url=https://mfd-root.cloudbeds-local.com/app.js; domain=.cloudbeds-stage.com; path=/'
+  ```
+- Explicitly type `https://` when hitting `*.cloudbeds-local.com` in the address bar.
+
+### 6. Stale `front_url` cookie pointing to local while local isn't running
+
+**Symptoms:** User is not intentionally running locally, but the page keeps requesting `*.cloudbeds-local.com` and failing. Or: the user switched away from local work days ago and forgot the cookie.
+
+**Diagnosis:** In the browser console on `hotels.cloudbeds-stage.com`:
+```javascript
+document.cookie.split(';').filter(c => /front_url|us2_front_url|devRemotes/.test(c))
+```
+
+**Fix (back to CDN):**
+```javascript
+// Clear the override cookie
+document.cookie = 'front_url=; expires=Thu, 01 Jan 1970 00:00:00 GMT; domain=.cloudbeds-stage.com; path=/'
+document.cookie = 'us2_front_url=; expires=Thu, 01 Jan 1970 00:00:00 GMT; domain=.cloudbeds-stage.com; path=/'
+sessionStorage.removeItem('devRemotes')
+location.reload()
+```
+
+**Fix (point to local):**
+```javascript
+document.cookie = 'front_url=https://mfd-root.cloudbeds-local.com/app.js; domain=.cloudbeds-stage.com; path=/'
+```
+
+For `us2.cloudbeds-stage.com`, use the `us2_front_url` cookie instead.
+
+### 7. Proxy / corporate network interference
+
+**Symptoms:** `curl` works, Chrome works on some networks but `ERR_CONNECTION_REFUSED` on others. Only chromium-family browsers affected.
+
+**Root cause:** A system or browser proxy (corporate, Cloudflare WARP, VPN auto-proxy) is intercepting `.com` domains and refusing `127.0.0.1` targets.
+
+**Fix:**
+- Check System Settings → Network → Proxies; disable auto-detect while debugging.
+- Disable VPN/WARP temporarily; if that fixes it, add `*.cloudbeds-local.com` to the proxy/VPN bypass list.
+
+### 8. Stale rspack/webpack cache after branch switch
 
 **Symptoms:**
 - Webpack error overlay showing `Module not found: Can't resolve './src/features/<FeatureName>'`
@@ -149,7 +285,7 @@ docker restart <container-name>
 
 **Verification:** Check container logs for `Rspack compiled successfully` and reload the page.
 
-### 2. MFE loading from wrong source
+### 9. MFE loading from wrong source
 
 **Symptoms:**
 - Page loads but certain features are broken or missing
@@ -161,19 +297,6 @@ docker restart <container-name>
 - `cb-front-devbox.cloudbeds-dev.com/*/branches/main/*` = stage CDN
 
 The `front_url` cookie controls which mfd-root is loaded. If set to a `cloudbeds-local.com` URL, the local Docker environment serves the shell and its configured remotes.
-
-### 3. Container not running
-
-**Symptoms:**
-- Page hangs on loading
-- Network tab shows failed requests to `*.cloudbeds-local.com`
-
-**Fix:**
-```bash
-docker ps -a | grep <mfe-name>  # Check if container exists but stopped
-docker start <container-name>    # Start it
-# OR if it doesn't exist, use mfd-docker-frontend to bring it up
-```
 
 ## Architecture Context
 
