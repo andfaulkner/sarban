@@ -196,14 +196,28 @@ Essential rules for commit messages:
 
 ## Translation Workflow
 
-**CRITICAL: Never manually edit `mfd-translations/lang/*.json` files.** Crowdin syncs overwrite manual changes. Always use the `/update-translations` skill to add new keys.
+**CRITICAL: Never manually edit `mfd-translations/lang/*.json` files.** Crowdin syncs overwrite manual changes. Always route new keys through the translation sync workflow via a skill.
 
-### When to trigger `/update-translations` automatically
+### Preferred skill for MFE work: `/cb-mfe:add-mfe-translations`
 
-You **MUST** invoke `/update-translations` whenever:
-1. **You write code** that introduces new `lang('...')` calls with keys that don't already exist
-2. **A CI translation check fails** with "missing translation keys" errors
-3. **A PR review** shows translation key errors in the annotations
+For any change in an `mfd-*` MFE repo that adds new `lang('...')` keys, **use `/cb-mfe:add-mfe-translations`**. It is strictly better than hand-rolling the `sync-translations.yaml` dispatch because it:
+
+- Auto-discovers new keys from the current branch's git diff (extracts `lang('...')` calls added vs. the base branch)
+- Fetches the live `en_US.json` from `cloudbeds/mfd-translations@dev` and **dedupes** discovered keys against it, so you are only prompted for English values for keys that are truly new
+- Validates namespace prefixes against the allowlist (`payments`, `reservation`, `common`, etc.)
+- Generates a sensible commit message and dispatches the `sync-translations.yaml` workflow on `cloudbeds/mfd-lang` with file-based parameter passing (no shell-injection footguns)
+- Accepts three input modes via `$ARGUMENTS`: `git-diff` (default on a feature branch), `file <path>`, or raw JSON
+
+**Do not construct the `english_strings_json` payload by hand for MFE work.** Invoke the skill instead.
+
+### When to trigger `/cb-mfe:add-mfe-translations` automatically
+
+You **MUST** invoke `/cb-mfe:add-mfe-translations` whenever:
+1. **You write code in an `mfd-*` MFE repo** that introduces new `lang('...')` calls with keys that don't already exist
+2. **A CI translation check fails** on an MFE PR with "missing translation keys" errors
+3. **A PR review** on an MFE PR shows translation key errors in the annotations
+
+The older `/update-translations` skill is a thinner wrapper over the same workflow and still exists, but it does not do git-diff discovery, dedup, or namespace validation. Prefer `/cb-mfe:add-mfe-translations` for MFE translation changes.
 
 ### How translations work
 
@@ -216,10 +230,12 @@ You **MUST** invoke `/update-translations` whenever:
 - The Automation Hub UI at `super-adventure-yvko4qq.pages.github.io/#/translations/workflow` provides a visual interface for the same workflow
 - After the sync workflow runs, the `on-push-to-dev` workflow in `mfd-translations` builds and uploads to the devbox CDN
 
-### Quick reference
+### Fallback / raw dispatch reference
+
+Use this only if the skill is unavailable or the user explicitly wants to bypass it — the skill should be the default path.
 
 ```bash
-# Trigger translation sync (frontend)
+# Trigger translation sync (frontend) — raw dispatch, no dedup or validation
 gh workflow run sync-translations.yaml \
   --repo cloudbeds/mfd-lang --ref main \
   -f target=frontend \
