@@ -131,7 +131,24 @@ From the commits, PRs, and GitHub activity, determine:
 
 After gathering data, check if the user provided any text after the command invocation. If they described blockers, next steps, or additional context, incorporate it into the output.
 
-## Step 8: Generate the Async Standup Write-up
+## Step 8: Output the Comprehensive Activity Log
+
+**Before** generating the async standup summary, output a full, exhaustive list of everything that was done during the time window. This is raw material the user can mine from when manually editing the standup update — so err on the side of including too much, not too little.
+
+Structure it under a clearly labeled section (plain text, not Slack mrkdwn — e.g., `=== Comprehensive Activity Log ===` or `--- Everything I did ---`). This section is for the user's own consumption, NOT for posting to Slack. Include:
+
+- **Every commit** found in Step 3, grouped by repo, with: short hash, subject, branch(es) it appears on, and relative time. Do not collapse or summarize — list each commit individually.
+- **Every PR** touched (authored, updated, reviewed, commented on, merged), with: repo, number, title, state, URL.
+- **Every GitHub event** of note from Step 4 (reviews submitted, issue comments, etc.).
+- **Every distinct Jira ticket** referenced, with ticket ID, best-guess title, and the Jira URL.
+- **Branch work** — any branches created or pushed, even if commits are few.
+- **Cross-repo threads** — note when work in one repo supports work in another.
+
+Ticket IDs and raw URLs are fine here (no need for Slack mrkdwn hyperlink syntax) — this section is not copy-pasted to Slack.
+
+After this section, output a visual separator (e.g., a blank line plus `=== Standup Summary (for Slack) ===`) and then proceed to the Slack-formatted summary below. Only the summary section (from the separator down) is what gets reviewed in Step 9 and posted in Step 10.
+
+## Step 9: Generate the Async Standup Write-up
 
 The output MUST use **Slack mrkdwn format** so it can be directly copy-pasted into Slack. Slack mrkdwn differs from standard markdown:
 - Links: `<url|display text>` (NOT `[display text](url)`)
@@ -189,7 +206,7 @@ Create a standup update following this format:
 - <https://cloudbeds.atlassian.net/browse/PAYM-15357|Add default handling for all errors, to Payment SDK>
 ```
 
-## Step 9: Review with User (MANDATORY — NEVER SKIP)
+## Step 10: Review with User (MANDATORY — NEVER SKIP)
 
 **THIS STEP IS ABSOLUTELY MANDATORY. NEVER post to Slack without completing this step.**
 
@@ -199,13 +216,13 @@ Create a standup update following this format:
    - "If you'd like to make changes, just tell me what to change or paste the edited version."
 3. If the user requests edits, apply them and show the updated message again.
 4. Repeat until the user explicitly confirms the message is ready.
-5. Only after the user gives clear, explicit confirmation (e.g., "looks good", "post it", "send it", "yes") should you proceed to Step 10.
+5. Only after the user gives clear, explicit confirmation (e.g., "looks good", "post it", "send it", "yes") should you proceed to Step 11.
 
 **If the user says "no", "cancel", "don't post", or anything indicating they don't want to post, STOP. Do not post.**
 
-## Step 10: Post to Slack
+## Step 11: Post to Slack
 
-Only execute this step after receiving explicit user confirmation in Step 9.
+Only execute this step after receiving explicit user confirmation in Step 10.
 
 If `slack_webhook_url` is empty or missing from `.env`:
 - Inform the user the message is ready for manual copy-paste (it's already in Slack mrkdwn format)
