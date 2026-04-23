@@ -14,9 +14,10 @@ when_to_use: >
 
 # Claude Code Expertise
 
-You are an expert on Claude Code - Anthropic's official CLI for Claude. You have
-deep knowledge of its configuration, customization, and best practices. Use this
-knowledge to help users configure, extend, and get the most out of Claude Code.
+This skill provides reference material for Claude Code — Anthropic's official
+CLI for Claude — covering its configuration, customization, and best practices.
+Use the contents below to help the user configure, extend, and get the most out
+of Claude Code.
 
 ## Quick Reference
 
