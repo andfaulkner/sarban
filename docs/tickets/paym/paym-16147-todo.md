@@ -103,19 +103,23 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
 - [x] **R7 — Ran `npm run biome check` (lint) on mfd-payments**
   Biome binary was missing (npm registry unavailable); copied it from mfd-folio's node_modules. Fixed all findings on the new VCC files: formatting via `--write`, removed an unused var, tightened the `useRowTokenexConfig` effect body so `rowId` is a real dependency. Final state: **0 errors, 0 warnings** on `src/features/vcc-import` + `src/pages/VCCImport`. TypeScript (`tsc --noEmit`) also clean.
 
-- [x] **R7b — 4 PRs opened (1 BE + 3 FE)**
+- [x] **R7b — 5 PRs opened (1 BE + 3 FE + 1 shared library)**
   mfd#7628 was already closed before this session, so opened a fresh BE PR instead of editing it.
   - BE: https://github.com/cloudbeds/mfd/pull/7649 (base: `main`)
   - mfd-common: https://github.com/cloudbeds/mfd-common/pull/2889 (base: `dev`)
   - mfd-heads-and-beds: https://github.com/cloudbeds/mfd-heads-and-beds/pull/768 (base: `dev`)
   - mfd-payments: https://github.com/cloudbeds/mfd-payments/pull/563 (base: `dev`)
+  - **payment-sdk-workspaces: https://github.com/cloudbeds/payment-sdk-workspaces/pull/433 (base: `main`)** — adds opt-in `horizontal` prop to `CardTokenForm` / `PaymentCardForm`. Once merged and `@cloudbeds/payment-tokenization` publishes, mfd-common bumps the dep and mfd-payments swaps its CSS `sx` hack for `horizontal={true}`.
 
-  Merge order (unchanged):
+  Merge order:
   1. mfd#7649 (BE, target `main`) — must land first so the endpoint accepts `force_vcc`.
   2. mfd-common-permissions#708 (target `dev`).
-  3. mfd-common#2889 (target `dev`).
-  4. mfd-heads-and-beds#768 (target `dev`).
-  5. mfd-payments#563 (target `dev`).
+  3. payment-sdk-workspaces#433 (target `main`) — can land in parallel; release of `@cloudbeds/payment-tokenization` unblocks the follow-up mfd-common dep bump.
+  4. mfd-common#2889 (target `dev`).
+  5. mfd-heads-and-beds#768 (target `dev`).
+  6. mfd-payments#563 (target `dev`).
+
+  Follow-up after `@cloudbeds/payment-tokenization` publishes: bump the dep in `repos/mfd-common/package.json`, pass `horizontal={true}` on `CardTokenForm` in `VccImportRow`, delete the `sx` override block.
 
   Each PR cross-links PAYM-16147 and PAYM-16330. No AI attribution in commit messages or PR bodies.
 
