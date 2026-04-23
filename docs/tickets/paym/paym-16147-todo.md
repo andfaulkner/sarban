@@ -1,0 +1,129 @@
+# PAYM-16147 / PAYM-16330 — TODO
+
+Companion to [`paym-16147-vcc-manual-import.md`](./paym-16147-vcc-manual-import.md). Reflects the post-PAYM-16330 scope change (row-based grid, `/save_credit_card` + `force_vcc`, Tokenex-only, fresh creds per row).
+
+Legend: `[ ]` pending · `[~]` in progress · `[x]` done
+
+---
+
+## Phase R1 — Backend
+
+- [x] **R1 — Pivoted BE to `/hotel/save_credit_card` + `force_vcc`** (mfd `208d5365fed`)
+  Kept the feature branch. Deleted the new `CreditCard::importVcc` action and its dedicated imports/properties. Extended `Hotel_Controller_PaymentTrait::save_credit_card` with a private `resolveForceVccFlag` helper: when `force_vcc` is in the post data and the `VccManualImport` flag is on for the property, BIN is extracted from `first_six` / `token_data`, `VccValidationService::isVcc` runs, and the stored `is_vcc` is the authoritative result. `Credit_cards_model::add_credit_card` now returns `is_vcc` in the response. OpenAPI schemas updated. `VccValidationService`, `VccManualImport`, flag const, and `CreditCardRepository::existsOtaVccWithBin` retained.
+
+- [x] **R1b — PHPUnit coverage for `VccValidationService`** (`tests-phpunit11/classes/Core/CreditCards/Services/VccValidationServiceTest.php`)
+  Covers: known BIN match, OTA cross-ref match, cardholder regex matches (parameterized for Booking.com / Expedia VCC / Hotels.com / Agoda / Virtual Card / OTA), all-false fallback, BIN truncation to 6 digits. Not run locally (docker backend not running this session) — must be run via `bin/mfd phpunit --variant=11 --run tests-phpunit11/classes/Core/CreditCards/Services/VccValidationServiceTest.php` before the PR is merged.
+
+## Phase R2 — Frontend rebuild (mfd-payments)
+
+- [x] **R2 — Rebuilt VCC import as row-based grid** (mfd-payments `72d4a787`)
+  Replaced the wizard. New structure:
+  - `src/pages/VCCImport/VCCImport.tsx` → renders `VccImportGrid`.
+  - `VccImportGrid` owns rows via `useRows` and renders `VccImportRow` per row.
+  - `useRows` hook: row state machine (`empty | editing | saving | saved | inactivating | inactive`; deleting only row → reset to single empty row).
+  - `VccImportRow` dispatches between editable form and read-only/inactive display; auto-focuses reservation search on the active empty row.
+  - `ReservationSearchField` wraps `useReservationSearch` (from `mfdCommon/Contracts`).
+  - `useRowTokenexConfig(rowId)` fetches fresh PCS config per row — `rowId` goes into the queryHash so each new row hits the API. Forces a Tokenex-only gateway config regardless of the property's configured processor (NFR-2).
+  - `useSaveCreditCard` exposes `addCard({ ..., forceVcc })` and `inactivateCard({ cardId, bookingId })` — both POST `/hotel/save_credit_card`.
+  - `maskPanToken` masks non-digit runs in the Tokenex token with `*`.
+  - CardTokenForm is still used for Tokenex iframes, but the gateway config passed to it is always `{ tokenex: true, ... }` so the Stripe branch inside CardTokenForm is never taken.
+
+  Deleted: `VccImportForm`, `ReservationSearchStep`, `CardEntryStep`, `ImportedCardsList`, `useImportSession`, `useVccCardFormConfig`, `useVccImport`.
+
+- [x] **R2b — Saved-row read-only render** (in `VccImportRow`)
+  Masked PAN, CVV as `***`, cardholder / expiration / BE-confirmed `is_vcc`, `cardId` preserved on the row state for inactivation. ⚠ icon + tooltip when user-declared `force_vcc` differs from authoritative `is_vcc`. Next empty row appended on save success.
+
+- [x] **R2c — Active toggle + confirm modal → `/hotel/save_credit_card`**
+  `InactivateConfirmModal` gates the flow; on confirm, `useSaveCreditCard.inactivateCard` posts `id + card_id + is_active=0 + booking_id + property_id + suppress_client_errors=true`. Row transitions to `inactive` on success, back to `saved` on error.
+
+## Phase R3 — Reservations-page icon (mfd-heads-and-beds)
+
+- [x] **R3 — Moved icon alongside the existing 4 icons** (mfd-heads-and-beds `777401a6`)
+  VCC icon is now last in the HStack (after Import, Import Bulk, Export, Print) rather than first. Uses `CreditCardIcon` from `mfdCommon/ui-library` (no card-with-arrow icon available). Flag gate + tooltip preserved. Added `data-testid="vcc-import-icon"` for E2E.
+
+## Phase R4 — Route wiring (mfd-common)
+
+- [x] **R4 — Route unchanged; dropped unused PCS config model** (mfd-common `ddde74123` + `d3384adc9`)
+  `/vcc-import` → `FederatedWrapper(RemoteId.Payments, './VCCImport')` still gated by `PaymentVccManualImport` in `AppRoutes.tsx`. `useQueryPropertyPaymentConfiguration` now accepts an optional `queryHash` so the grid can force-refresh per row; `staleTime` is 0 when queryHash is set. Deleted the unused `PcsConfiguration` model + `useQueryPcsConfiguration` hook from `src/models/payments/`. `useReservationSearch` re-export in `mfdCommon/Contracts` retained.
+
+## Phase R5 — Translations
+
+- [~] **R5 — Re-draft translation keys for grid UI + dispatch Crowdin sync**
+  18 keys drafted below. **Awaiting user confirmation before dispatching Crowdin sync** (writes to shared source file).
+
+  ```json
+  {
+    "payments/vcc_import": "Import VCC",
+    "payments/vcc_import_page_title": "Import VCCs",
+    "payments/vcc_import_grid_hint": "Enter one reservation and card per row. Press + to save and open the next row.",
+    "payments/vcc_import_search_placeholder": "Search by reservation ID or guest name",
+    "payments/vcc_import_no_reservations_found": "No reservations found",
+    "payments/vcc_import_change_reservation": "Change reservation",
+    "payments/vcc_import_cardholder_placeholder": "Cardholder name",
+    "payments/vcc_import_force_vcc": "Force VCC",
+    "payments/vcc_import_force_vcc_overridden": "Card was not detected as a VCC. Stored as a regular card.",
+    "payments/vcc_import_badge_vcc": "VCC",
+    "payments/vcc_import_badge_not_vcc": "Not VCC",
+    "payments/vcc_import_badge_inactive": "Inactive",
+    "payments/vcc_import_delete_row": "Delete row",
+    "payments/vcc_import_error_import_failed": "Failed to import card",
+    "payments/vcc_import_inactivate_title": "Inactivate card",
+    "payments/vcc_import_inactivate_body": "This card will no longer be chargeable. Are you sure?",
+    "payments/vcc_import_inactivate_cancel": "Cancel",
+    "payments/vcc_import_inactivate_confirm": "Inactivate"
+  }
+  ```
+
+  Dispatch command after user confirmation:
+
+  ```bash
+  gh workflow run sync-translations.yaml --repo cloudbeds/mfd-lang --ref main \
+    -f target=frontend \
+    -f commit_message="feat(translations): PAYM-16147 add VCC bulk import grid keys" \
+    -f create_pr=false \
+    -f english_strings_json='<json above as single line>'
+  ```
+
+## Phase R6 — E2E test
+
+- [ ] **R6 — Full E2E manual test on property 177070**
+  Prereq: BE live locally (`bin/mfd start` on feature branch) or merged to dev-ga. Verify:
+  - Flag off → icon hidden, `/vcc-import` falls through.
+  - Flag on → icon visible at bottom-right; page loads with single empty row; reservation search focused.
+  - Search → select → fresh `payments-configuration` call visible per row in network tab.
+  - `+` disabled until required fields filled.
+  - `+` success → POST `/save_credit_card` → row freezes correctly (masked PAN, CVV `***`, `cardId`, `force_vcc`) → new empty row below.
+  - Override scenario (`force_vcc=ON` + BE returns `is_vcc=false`) → ⚠ icon + message.
+  - Active toggle → confirm modal → inactivate POST → row marked inactive.
+  - Delete only row → empty state.
+  - Multiple sequential rows → each fetches its own Tokenex creds.
+
+## Phase R7 — PRs
+
+- [x] **R7 — Ran `npm run biome check` (lint) on mfd-payments**
+  Biome binary was missing (npm registry unavailable); copied it from mfd-folio's node_modules. Fixed all findings on the new VCC files: formatting via `--write`, removed an unused var, tightened the `useRowTokenexConfig` effect body so `rowId` is a real dependency. Final state: **0 errors, 0 warnings** on `src/features/vcc-import` + `src/pages/VCCImport`. TypeScript (`tsc --noEmit`) also clean.
+
+- [~] **R7b — Pushed branches; PRs pending user action**
+  All 4 feature branches pushed to origin (`feat/PAYM-16147-vcc-manual-import` on each repo).
+  - mfd `208d5365fed` — **mfd#7628 body still needs to be updated** to reflect the scope change (drop `importVcc`, extend `save_credit_card`). Sandbox blocks `gh` from this session — user to update body or re-run in unsandboxed shell.
+  - mfd-common `ddde74123 + d3384adc9` — FE PR not yet opened. Base: `dev`.
+  - mfd-heads-and-beds `777401a6` — FE PR not yet opened. Base: `dev`.
+  - mfd-payments `72d4a787` — FE PR not yet opened. Base: `dev`.
+
+  Merge order (unchanged):
+  1. mfd BE PR #7628 (target `main`).
+  2. mfd-common-permissions#708 (target `dev`).
+  3. mfd-common FE PR (target `dev`).
+  4. mfd-heads-and-beds FE PR (target `dev`).
+  5. mfd-payments FE PR (target `dev`).
+
+  Each PR cross-links PAYM-16147 and PAYM-16330. No AI attribution in commit messages or PR bodies.
+
+## Phase R8 — Rollout
+
+- [ ] **R8 — Post-merge verification on dev-ga then stage-ga**
+  After all 5 merges: confirm deploys (dev-ga first, stage-ga on release cycle). Enable flag for target onboarding property in each env. Re-run R6 test plan there. After manual imports complete, disable the flag — this feature is intentionally temporary.
+
+---
+
+**Last updated:** 2026-04-23 (post-rebuild) — R1–R4 + R7a complete. R5 drafted awaiting user confirm. R7b blocked on sandbox for `gh`. R6 + R8 pending.
