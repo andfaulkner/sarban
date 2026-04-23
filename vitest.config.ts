@@ -34,6 +34,12 @@ export default defineConfig({
           include: ['tests/clone-repos/unit.test.ts'],
         },
       },
+      {
+        test: {
+          name: 'fix-environment',
+          include: ['tests/fix-environment/drift.test.ts'],
+        },
+      },
     ],
   },
 });
