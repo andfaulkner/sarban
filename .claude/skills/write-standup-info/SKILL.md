@@ -134,6 +134,7 @@ After gathering data, check if the user provided any text after the command invo
 Structure it under a clearly labeled section (plain text, no markdown headers — e.g., `=== Comprehensive Activity Log ===` or `--- Everything I did ---`). Include:
 
 - **Every commit** found in Step 3, grouped by repo, with: short hash, subject, branch(es) it appears on, and relative time. Do not collapse or summarize — list each commit individually.
+- **All uncommitted, staged, untracked, and unpushed work** from Step 3b — list the files changed per repo and a one-line sense of what's in flight. Apply the lockfile-only filter from Step 3b. If there's extensive uncommitted work, flag it prominently so it can be summarized in the standup itself.
 - **Every PR** touched (authored, updated, reviewed, commented on, merged), with: repo, number, title, state, URL.
 - **Every GitHub event** of note from Step 4 (reviews submitted, issue comments, etc.).
 - **Every distinct Jira ticket** referenced, with ticket ID and the best-guess title from context.

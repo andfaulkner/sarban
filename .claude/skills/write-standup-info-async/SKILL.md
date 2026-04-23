@@ -85,6 +85,18 @@ For each qualifying repo:
 
 Collect all unique commits grouped by repo.
 
+### Step 3b: Capture Uncommitted / Unpushed Work
+
+Work that hasn't been committed yet still counts — don't miss it. For each qualifying repo:
+
+1. Run `git status --porcelain=v1` to list staged, unstaged, and untracked changes.
+2. Run `git log @{u}..HEAD --pretty=format:"%h - %s (%cr)" --no-merges 2>/dev/null` (or equivalent) to capture **pushed-locally-but-not-to-remote** commits ahead of upstream.
+3. For uncommitted files, capture the file list and a rough sense of scope (e.g., `git diff --stat` and `git diff --stat --staged`).
+
+**Filter rule:** If the ONLY uncommitted change in a repo is `package-lock.json` (or only lockfiles like `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `composer.lock` with no other files), **ignore it** — these are build artifacts, not real work. If there are other changes alongside a lockfile, keep everything but note that the lockfile is incidental.
+
+Collect this uncommitted/unpushed work per repo alongside the commits from Step 3.
+
 ## Step 4: Check GitHub Activity
 
 Using the `github_username` from `.env`, query GitHub for recent activity:
@@ -138,6 +150,7 @@ After gathering data, check if the user provided any text after the command invo
 Structure it under a clearly labeled section (plain text, not Slack mrkdwn — e.g., `=== Comprehensive Activity Log ===` or `--- Everything I did ---`). This section is for the user's own consumption, NOT for posting to Slack. Include:
 
 - **Every commit** found in Step 3, grouped by repo, with: short hash, subject, branch(es) it appears on, and relative time. Do not collapse or summarize — list each commit individually.
+- **All uncommitted, staged, untracked, and unpushed work** from Step 3b — list the files changed per repo and a one-line sense of what's in flight. Apply the lockfile-only filter from Step 3b. If there's extensive uncommitted work, flag it prominently so it can be summarized in the Slack-posted standup itself.
 - **Every PR** touched (authored, updated, reviewed, commented on, merged), with: repo, number, title, state, URL.
 - **Every GitHub event** of note from Step 4 (reviews submitted, issue comments, etc.).
 - **Every distinct Jira ticket** referenced, with ticket ID, best-guess title, and the Jira URL.
