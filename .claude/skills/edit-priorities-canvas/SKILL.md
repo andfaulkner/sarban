@@ -166,6 +166,18 @@ external context from planning docs, investigation notes, or internal labels.
    only exist in investigation notes. The priorities doc is standalone.
 5. **No vague action words** — avoid generic terms like "Rollout",
    "Finalize", "Complete" without specifics. Say WHAT is being done WHERE.
+6. **No compressed multi-task items** — don't combine unrelated tasks with
+   `+` or `/`. Each sub-item should be one thing. "PHPUnit tests + E2E
+   manual test" is two items, not one.
+7. **No conditional prefixes** — avoid "After X:" or "Once Y:" as a lead-in.
+   If it's blocked, say what it's waiting on. If it's just a future task,
+   state the task directly.
+8. **No raw class/variable names** — use plain descriptions, not internal
+   code identifiers. "PHPUnit tests for VCC card validation (backend)" not
+   "PHPUnit for VccValidationService". The reader shouldn't need to know
+   the codebase to understand the item.
+9. **No filler words** — don't start with "Still need", "Need to", "Should".
+   The entire Tasks section is things that need doing. Just state the task.
 
 ### What sub-items CAN and SHOULD have
 
