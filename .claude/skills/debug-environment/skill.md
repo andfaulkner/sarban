@@ -298,6 +298,65 @@ docker restart <container-name>
 
 The `front_url` cookie controls which mfd-root is loaded. If set to a `cloudbeds-local.com` URL, the local Docker environment serves the shell and its configured remotes.
 
+### 10. Module federation import fails because a dependency repo is on a stale feature branch
+
+**Symptoms:**
+- React error boundary shows "Uncaught runtime errors: Script error." when opening a specific drawer/component
+- Console shows the error occurred in a specific component (e.g. `<AddPaymentForm>`) but the actual error message is hidden behind "Script error." due to cross-origin restrictions between `*.cloudbeds-local.com` hosts
+- The crash is reproducible — the same component always fails
+- No failing network requests (the issue is a missing JS export, not an API failure)
+
+**Root cause:** Two or more MFE repos are running locally on different feature branches. One repo (the consumer, e.g. `mfd-folio`) imports a function/type from another repo (the dependency, e.g. `mfd-common`) via module federation. The dependency repo is on a feature branch that diverged from `dev` before the export was added, so the import resolves to `undefined` and the consuming component crashes at runtime.
+
+**Example:** `mfd-folio` on `feat/PAYM-15999-authorization-widget` imports `getSourceKindForInventoryObjectType` from `mfdCommon/Models`. `mfd-common` is on `feat/PAYM-16147-vcc-manual-import` which branched before that function was added to dev. The `AddPaymentForm` component crashes because the import is `undefined`.
+
+**Diagnosis:**
+1. From the React error boundary stack trace, identify the crashing component and which MFE serves it (look at the `*.cloudbeds-local.com` hostname in the stack trace URLs).
+2. **Unmask the real error** — cross-origin `*.cloudbeds-local.com` scripts only show "Script error." in the host page's error handler. To see the actual message, temporarily wrap the crashing component's function body in a try-catch that renders the error as a visible DOM element:
+   ```tsx
+   export function CrashingComponent(props) {
+     try {
+       // ... original component body ...
+     } catch (err: unknown) {
+       const msg = err instanceof Error ? `${err.message}\n${err.stack}` : String(err);
+       return <div style={{ color: 'red', padding: 16, whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: 12 }}>
+         {'DEBUG crash:\n' + msg}
+       </div>;
+     }
+   }
+   ```
+   This bypasses CORS masking because the error is caught at the source origin before it propagates to `window.onerror`. The red text renders inside the drawer/panel where the component would have appeared.
+3. Find the component source in the local repo and look for imports from other federated modules (`mfdCommon/*`, `mfdCore/*`, etc.).
+4. Check whether the dependency repo has those exports:
+   ```bash
+   # Check what branch the dependency repo is on
+   cd repos/<dependency-repo> && git branch --show-current
+
+   # Search for the imported symbol
+   grep -rn "<function-name>" repos/<dependency-repo>/src/ --include="*.ts" --include="*.tsx"
+
+   # If not found, check if it exists on dev
+   git log --oneline --remotes -S "<function-name>" | head -5
+   ```
+5. If the function exists on `dev` but not on the current branch, the branch is stale.
+
+**Fix (option A — update the dependency repo):**
+```bash
+cd repos/<dependency-repo>
+git stash --include-untracked          # Save uncommitted work
+git checkout dev && git pull            # Update dev
+git checkout <feature-branch>           # Switch back
+git merge dev                           # Bring in missing exports
+git stash pop                           # Restore uncommitted work
+```
+
+**Fix (option B — inline the function locally):**
+When the missing import is a simple utility (e.g. a Record lookup or enum mapping), replicate it in the consuming repo instead of depending on the federated remote. This avoids coupling to the dependency repo's branch state and is often the better long-term fix. Example: replace `import { getSourceKindForInventoryObjectType } from 'mfdCommon/Models'` with a local constant that maps `InventoryObjectType` → `SourceKind` using enums that ARE available via federation.
+
+**Verification:** Reload the page and re-trigger the action that caused the crash. The component should render without errors. Remove any temporary try-catch debug wrappers.
+
+**Prevention:** When running multiple MFE repos locally on feature branches, keep shared dependency repos (especially `mfd-common`) up to date with `dev` by periodically merging.
+
 ## Candidate Issues (unverified, pending review)
 
 When invoked via `./cb fix-environment`, this skill appends newly-discovered root causes to this section after verifying a fix worked. These are NOT yet canonical — they're awaiting human review and promotion into the numbered "Known Issues" list above.
