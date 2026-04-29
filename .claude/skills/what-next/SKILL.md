@@ -31,9 +31,20 @@ Read `.env` at the repo root to get:
 
 If `.env` is missing, tell the user and stop.
 
+## Sandbox and Network Access
+
+Several data-gathering steps require network access to hosts that may not be in the sandbox allowlist (notably `api.github.com` for `gh` CLI). Follow these rules:
+
+1. **Always use `dangerouslyDisableSandbox: true`** for any Bash call that runs `gh` commands (including `my-github-prs.sh`) or `curl` to external APIs (including `my-jira-tickets.sh`).
+2. **Prefer MCP tools over shell scripts when both exist.** The Atlassian MCP (`mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql`) is more reliable than `my-jira-tickets.sh` because it doesn't depend on `.env` tokens or sandbox network rules. Use the MCP as the primary Jira source and only fall back to the script if the MCP is unavailable.
+3. **Isolate network calls from local-only calls in parallel batches.** If one Bash call in a parallel batch errors, all sibling calls in that batch get cancelled. To prevent a GitHub API failure from killing your git-status scan:
+   - **Batch A (local, no network):** git status across repos, ToolSearch calls to load MCP tool schemas
+   - **Batch B (network, after Batch A):** `gh` CLI calls (with `dangerouslyDisableSandbox`), MCP tool calls (Jira, Slack, Calendar), Slack canvas reads
+   - Never mix `gh`/`curl` Bash calls with local-only Bash calls in the same parallel batch.
+
 ## Data Gathering
 
-Run gathering steps in **parallel where possible**. Each step below is independent; fire them concurrently using multiple tool calls in the same message. Order listed is by priority — Confluence is intentionally **LAST** and should often be skipped if time/context is tight.
+Run gathering steps in **parallel where possible**, respecting the batching rules above. Each step below is independent; fire them concurrently using multiple tool calls in the same message. Order listed is by priority — Confluence is intentionally **LAST** and should often be skipped if time/context is tight.
 
 ### 1. Local Repos — In-Flight Work
 
@@ -53,18 +64,19 @@ Flag:
 
 ### 2. GitHub — PRs Out and PRs to Review
 
-Use the existing `my-github-prs` script when practical, and supplement with review requests:
+**All `gh` CLI calls require `dangerouslyDisableSandbox: true`** because the sandbox does not allow `api.github.com`.
+
+Use `gh search prs` directly (the `my-github-prs.sh` script wraps the same command but adds terminal formatting that isn't useful in this context):
 
 ```bash
-# Your open PRs
-./.claude/skills/my-github-prs/my-github-prs.sh
+# Your open PRs (note: reviewDecision is NOT available on gh search prs, only on gh pr view)
+gh search prs --author=@me --state=open --json number,title,url,repository,updatedAt,isDraft --limit 50 --sort updated --order desc
 
 # PRs awaiting your review
 gh search prs --review-requested=@me --state=open --json number,title,url,repository,updatedAt,isDraft --limit 50
-
-# PRs where you are a requested reviewer but haven't submitted a review
-gh search prs --review-requested=@me --state=open --limit 50
 ```
+
+To get review/CI status for individual PRs, use `gh pr view` (which supports `reviewDecision`, `statusCheckRollup`, `reviews`, `mergeable`). Loop over your open PRs to check which are approved, which have failing checks, etc.
 
 For your own PRs, flag:
 - Draft PRs that have been sitting (author should finalize or close)
@@ -91,17 +103,22 @@ Be concise — summarize each actionable mention in one line with a clickable li
 
 ### 4. Jira — Assigned and Referencing
 
-Use the existing script for assigned tickets:
-
-```bash
-./.claude/skills/my-jira-tickets/my-jira-tickets.sh
-```
-
-Also query via the Atlassian MCP for tickets that *reference* the user (comments, mentions, watcher) but may not be assigned:
+**Prefer the Atlassian MCP** over the shell script — it doesn't require `.env` tokens or sandbox bypasses. Load the tool schema via ToolSearch first, then query:
 
 ```
 mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql
-JQL: assignee = currentUser() OR reporter = currentUser() OR (comment ~ "<full_name>" AND updated >= -14d) ORDER BY updated DESC
+cloudId: cloudbeds.atlassian.net
+jql: assignee = currentUser() OR (reporter = currentUser() AND updated >= -14d) ORDER BY updated DESC
+fields: ["summary", "status", "issuetype", "priority", "updated", "assignee"]
+maxResults: 30
+```
+
+If the MCP result is too large (>100K chars), it will be saved to a file — use `jq` to extract the fields you need rather than reading the full JSON.
+
+**Fallback only:** If the Atlassian MCP is unavailable, use the shell script with `dangerouslyDisableSandbox: true`:
+
+```bash
+./.claude/skills/my-jira-tickets/my-jira-tickets.sh
 ```
 
 Categorize:
