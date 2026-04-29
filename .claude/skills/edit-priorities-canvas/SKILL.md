@@ -252,6 +252,7 @@ The entire document is written in first-person personal shorthand:
 - **Hyphens** to separate extra context: `- across entire frontend`
 - **Curly braces** for editorial notes: `{no longer needed}`
 - **No em-dashes** (—) — use regular hyphens (-)
+- **Plain language over jargon** — "fix merge conflicts" not "needs rebase"
 - **No bullet-point action plans** — this is a living priority list, not a project plan
 
 ---
@@ -300,9 +301,10 @@ ToolSearch query="select:mcp__slack__slack_read_canvas,mcp__slack__slack_update_
 
 1. Read the current canvas first (`slack_read_canvas`)
 2. Every top-level item in Tasks uses the correct tag pattern (or no tag)
-3. Sub-items in Tasks have NO emojis, NO tags, NO links, NO bold, NO backticks
-4. Sub-items are ultra-terse personal shorthand (3-12 words)
-5. Items moving to Fully Complete have `:white_check_mark: [DONE]` and a date
-6. Items NOT fully shipped stay in Tasks with the appropriate status tag
-7. Full replace omits the title line
-8. No em-dashes anywhere — only regular hyphens
+3. Sub-items are deliverables, status notes, or blockers — not implementation steps
+4. Sub-items use plain language (e.g., "fix merge conflicts" not "needs rebase")
+5. Sub-items CAN have links, nested sub-items, and brief annotations
+6. Items moving to Fully Complete have `:white_check_mark: [DONE]` and a date
+7. Items NOT fully shipped stay in Tasks with the appropriate status tag
+8. Full replace omits the title line
+9. No em-dashes anywhere — only regular hyphens
