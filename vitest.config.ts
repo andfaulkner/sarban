@@ -48,6 +48,12 @@ export default defineConfig({
           hookTimeout: 300_000,
         },
       },
+      {
+        test: {
+          name: "staging-tools",
+          include: ["tests/staging-tools/*.test.ts"],
+        },
+      },
     ],
   },
 });
