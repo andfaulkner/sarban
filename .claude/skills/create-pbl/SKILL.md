@@ -1,0 +1,88 @@
+---
+name: create-pbl
+description: >
+  Create a Pay By Link on a Cloudbeds staging property. Gathers property,
+  reservation, amount, and email — then executes the PBL creation script.
+  TRIGGER when: user wants to create a pay by link, PBL, payment link, or
+  test a PBL flow on staging.
+when_to_use: >
+  create pay by link, create pbl, pay by link, payment link, test pbl,
+  staging pbl, pbl wizard
+argument-hint: "[--property-id ID] [--reservation-room-id ID] [--amount N] [--email E]  (or no args for wizard)"
+allowed-tools: Bash, Read, Glob
+---
+
+# Create Pay By Link
+
+Create a Pay By Link on a Cloudbeds staging property by running the CLI script.
+
+## Parsing arguments
+
+`$ARGUMENTS` may contain any combination of:
+
+| Argument | Example | Required for CLI mode |
+|----------|---------|----------------------|
+| `--property-id ID` | `--property-id 177070` | Yes |
+| `--reservation-room-id ID` | `--reservation-room-id 39191110` | Yes |
+| `--amount NUMBER` | `--amount 50` | Yes |
+| `--email EMAIL` | `--email guest@test.com` | Yes |
+| `--auth-payment` | `--auth-payment` | No (default: charge) |
+| `--expires-after DAYS` | `--expires-after 10` | No (default: 5) |
+| `--description TEXT` | `--description "Test PBL"` | No |
+| `--folio-id ID` | `--folio-id 123` | No |
+
+If ALL four required args are present, run in **CLI mode** (step 2).
+If ANY required arg is missing, run in **wizard mode** (step 1).
+
+## Prerequisites
+
+The user must have a Chrome window open and logged into staging (`hotels.cloudbeds-stage.com` or `us2.cloudbeds-stage.com`). The script executes API calls through the authenticated browser session.
+
+macOS: Chrome > View > Developer > Allow JavaScript from Apple Events must be enabled.
+
+## Step 1: Wizard mode (missing required args)
+
+Tell the user to run the wizard directly in their terminal, passing through any args they did provide:
+
+```
+! ./cb create-pbl $ARGUMENTS
+```
+
+The `!` prefix runs the command in this session with full TTY support. The wizard walks through: property selection → reservation selection → amount → email → confirm → create.
+
+## Step 2: CLI mode (all required args present)
+
+Run the command directly:
+
+```bash
+node scripts/staging/create-pay-by-link.js $ARGUMENTS
+```
+
+## Helping the user find parameters
+
+If the user knows the property but not the reservation room ID, look up PBL-enabled properties:
+
+```bash
+node -e "
+import { loadProperties } from './scripts/staging/shared/property-selector.js';
+const props = loadProperties({ pblOnly: true });
+props.forEach(p => console.log(p.propertyId + '\t' + p.name + '\t' + p.region + '\t' + p.gateway));
+" --input-type=module
+```
+
+For the reservation room ID, suggest the user either:
+- Run wizard mode which handles lookup automatically
+- Look it up in the MFD UI under the reservation detail page
+
+## Error handling
+
+- **"No tab found"**: User needs to open staging in Chrome first. The wizard offers to open it automatically.
+- **"Session expired"**: User needs to log in to staging in Chrome. The wizard handles re-auth automatically; CLI mode prints the login URL.
+- **Non-zero exit**: Report the error message to the user.
+
+## After creation
+
+The script outputs the PBL details including:
+- The staging PBL URL
+- A localhost URL for local development (`https://localhost:3000/#/payment/...`)
+- Instructions for running `__dev__.setDevUrlsTo.<region>()` if the PBL doesn't appear on localhost

@@ -162,6 +162,8 @@ function displayResult(data, { interactive = false, region = "" } = {}) {
   if (localhostUrl) {
     process.stderr.write(`  ${DIM}If the PBL doesn't appear on localhost, run this in the browser console, then refresh the page:${RESET}\n`);
     process.stderr.write(`  ${DIM}  __dev__.setDevUrlsTo.${devRegion}()${RESET}\n\n`);
+    process.stderr.write(`  ${DIM}To load the PBL locally (if not already running):${RESET}\n`);
+    process.stderr.write(`  ${DIM}  cd ./repos/payment-sdk-workspaces && ./psw start${RESET}\n\n`);
   }
 
   if (interactive && localhostUrl && process.stdin.isTTY) {
