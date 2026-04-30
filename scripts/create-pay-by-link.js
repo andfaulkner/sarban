@@ -1,0 +1,350 @@
+#!/usr/bin/env node
+/**
+ * Create a Pay By Link on a Cloudbeds staging property.
+ *
+ * CLI mode:
+ *   node scripts/create-pay-by-link.js \
+ *     --property-id 177070 --reservation-room-id 39191110 \
+ *     --amount 5 --email guest@test.com
+ *
+ * Wizard mode (no required args):
+ *   node scripts/create-pay-by-link.js
+ *
+ * Executes API calls through your authenticated Chrome browser session.
+ * macOS: Enable Chrome > View > Developer > Allow JavaScript from Apple Events
+ * Linux: Start Chrome with --remote-debugging-port=9222
+ */
+
+import { parseArgs } from "node:util";
+import { createInterface } from "node:readline";
+import { fetchJson } from "./lib/chrome-api.js";
+import { loadProperties, selectProperty, randomGuestName } from "./lib/property-selector.js";
+import { getReservations, getReservationDetail } from "./lib/reservation-api.js";
+
+// Colors (stderr only)
+const isTTY = process.stderr.isTTY;
+const BOLD = isTTY ? "\x1b[1m" : "";
+const DIM = isTTY ? "\x1b[2m" : "";
+const CYAN = isTTY ? "\x1b[36m" : "";
+const GREEN = isTTY ? "\x1b[32m" : "";
+const RED = isTTY ? "\x1b[31m" : "";
+const RESET = isTTY ? "\x1b[0m" : "";
+
+// ---------------------------------------------------------------------------
+// Arg parsing
+// ---------------------------------------------------------------------------
+
+const { values: args } = parseArgs({
+  options: {
+    "property-id": { type: "string" },
+    "reservation-room-id": { type: "string" },
+    amount: { type: "string" },
+    email: { type: "string" },
+    domain: { type: "string", default: "" },
+    "expires-after": { type: "string", default: "5" },
+    description: { type: "string", default: "" },
+    "auth-payment": { type: "boolean", default: false },
+    "folio-id": { type: "string", default: "0" },
+    "inventory-type": { type: "string", default: "reservation_room" },
+    "cdp-port": { type: "string", default: "9222" },
+    help: { type: "boolean", default: false },
+  },
+  strict: false,
+});
+
+if (args.help) {
+  process.stderr.write(`
+${BOLD}create-pay-by-link${RESET} — Create a Pay By Link on a staging property
+
+${BOLD}Usage:${RESET}
+  node scripts/create-pay-by-link.js [options]
+  ./cb create-pbl [options]
+
+  With no required options, enters interactive wizard mode.
+
+${BOLD}Required (CLI mode):${RESET}
+  --property-id ID              Property ID
+  --reservation-room-id ID      Reservation room ID
+  --amount NUMBER               Amount in property currency
+  --email EMAIL                 Guest email address
+
+${BOLD}Optional:${RESET}
+  --domain DOMAIN               Override base domain
+  --expires-after DAYS          Days until expiry (default: 5)
+  --description TEXT            Private note
+  --auth-payment                Auth (hold) instead of charge
+  --folio-id ID                 Folio ID (default: 0)
+  --inventory-type TYPE         reservation_room (default), reservation,
+                                group_profile, house_account, accounts_receivable_ledger
+
+${BOLD}Examples:${RESET}
+  ./cb create-pbl --property-id 177070 --reservation-room-id 39191110 \\
+    --amount 50 --email guest@example.com
+
+  ./cb create-pbl --property-id 177070 --reservation-room-id 39191110 \\
+    --amount 200 --email guest@example.com --auth-payment --expires-after 10
+
+  ./cb create-pbl  ${DIM}# wizard mode${RESET}
+`);
+  process.exit(0);
+}
+
+// ---------------------------------------------------------------------------
+// Helpers
+// ---------------------------------------------------------------------------
+
+function prompt(rl, question) {
+  return new Promise((resolve) => rl.question(question, resolve));
+}
+
+// ---------------------------------------------------------------------------
+// PBL creation
+// ---------------------------------------------------------------------------
+
+async function createPBL({ domain, propertyId, reservationRoomId, amount, email, expiresAfter, description, authPayment, folioId, inventoryType }) {
+  const payment = JSON.stringify({
+    paid: amount,
+    expiresAfter,
+    email,
+    description: description || "",
+    authPayment: authPayment || false,
+    inventoryObjectType: {
+      type: inventoryType || "reservation_room",
+      id: String(reservationRoomId),
+    },
+  });
+  const inventoryObject = JSON.stringify({
+    type: inventoryType || "reservation_room",
+    id: String(reservationRoomId),
+  });
+
+  const fields = {
+    property_id: String(propertyId),
+    payment,
+    inventory_object: inventoryObject,
+  };
+  if (folioId && folioId !== "0") fields.folio_id = String(folioId);
+
+  return fetchJson(domain, "/connect/PayByLink/create", fields);
+}
+
+function displayResult(data) {
+  if (!data.success) {
+    process.stderr.write(`${RED}API returned success=false:${RESET}\n`);
+    process.stderr.write(JSON.stringify(data, null, 2) + "\n");
+    process.exit(1);
+  }
+
+  const d = data.data;
+  process.stderr.write(`\n${GREEN}${BOLD}Pay By Link created successfully!${RESET}\n\n`);
+  process.stderr.write(`  ID:       ${d.id}\n`);
+  process.stderr.write(`  URL:      ${CYAN}${d.url}${RESET}\n`);
+  process.stderr.write(`  Amount:   ${d.amount} ${d.currency}\n`);
+  process.stderr.write(`  Capture:  ${d.captureMethod}\n`);
+  process.stderr.write(`  Expires:  ${d.expiresAt || "never"}\n`);
+  process.stderr.write(`  Created:  ${d.createdAt}\n`);
+  if (d.notes) process.stderr.write(`  Notes:    ${d.notes}\n`);
+  process.stderr.write("\n");
+
+  // Machine-readable output on stdout
+  process.stdout.write(JSON.stringify(data.data, null, 2) + "\n");
+}
+
+// ---------------------------------------------------------------------------
+// Wizard mode
+// ---------------------------------------------------------------------------
+
+async function wizard() {
+  const rl = createInterface({ input: process.stdin, output: process.stderr });
+
+  try {
+    process.stderr.write(`\n${BOLD}Create a Pay By Link${RESET} ${DIM}(wizard mode)${RESET}\n`);
+
+    // 1. Select property (pass rl to avoid double-echo)
+    const properties = loadProperties({ pblOnly: true });
+    if (properties.length === 0) {
+      throw new Error("No PBL-enabled staging properties found in example-hotels.csv");
+    }
+    const property = await selectProperty(properties, { rl });
+    const domain = args.domain || property.domain;
+    const propertyId = property.propertyId;
+
+    // 2. Fetch and select reservation
+    process.stderr.write(`${DIM}Fetching reservations...${RESET}\n`);
+
+    let reservations = await getReservations(domain, propertyId, { pageSize: 20 });
+
+    if (reservations.length === 0) {
+      throw new Error("No reservations found on this property. Create one first.");
+    }
+
+    process.stderr.write(`\n${BOLD}Select a reservation${RESET} (${reservations.length} found)\n\n`);
+
+    for (let i = 0; i < reservations.length; i++) {
+      const r = reservations[i];
+      const num = String(i + 1).padStart(2);
+      const name = (r.guestName || "Unknown").padEnd(30);
+      const dates = `${r.checkIn || "?"} → ${r.checkOut || "?"}`;
+      const bal = r.balance > 0 ? `$${r.balance}` : "";
+      process.stderr.write(
+        `  ${CYAN}${num})${RESET} ${name} ${DIM}${dates}  ${r.status}  ${bal}${RESET}\n`
+      );
+    }
+
+    process.stderr.write("\n");
+    const resAnswer = await prompt(rl, `  Select [1-${reservations.length}]: `);
+    const resIdx = parseInt(resAnswer, 10) - 1;
+
+    if (isNaN(resIdx) || resIdx < 0 || resIdx >= reservations.length) {
+      throw new Error("Invalid selection");
+    }
+
+    const selected = reservations[resIdx];
+    process.stderr.write(
+      `\n${GREEN}Selected:${RESET} ${selected.guestName} (${selected.checkIn} → ${selected.checkOut})\n`
+    );
+
+    // 3. Fetch reservation detail to get room IDs
+    process.stderr.write(`${DIM}Fetching room details...${RESET}\n`);
+    const detail = await getReservationDetail(domain, propertyId, selected.id);
+
+    let reservationRoomId;
+    if (detail.rooms.length === 0) {
+      throw new Error("This reservation has no rooms assigned. Pick a different one.");
+    } else if (detail.rooms.length === 1) {
+      reservationRoomId = detail.rooms[0].id;
+      process.stderr.write(`${DIM}Room: ${detail.rooms[0].roomName || detail.rooms[0].id}${RESET}\n`);
+    } else {
+      process.stderr.write(`\n${BOLD}Select a room${RESET}\n\n`);
+      for (let i = 0; i < detail.rooms.length; i++) {
+        const rm = detail.rooms[i];
+        process.stderr.write(
+          `  ${CYAN}${i + 1})${RESET} ${rm.roomName || rm.id} ${DIM}${rm.roomType}${RESET}\n`
+        );
+      }
+      process.stderr.write("\n");
+      const rmAnswer = await prompt(rl, `  Select [1-${detail.rooms.length}]: `);
+      const rmIdx = parseInt(rmAnswer, 10) - 1;
+      if (isNaN(rmIdx) || rmIdx < 0 || rmIdx >= detail.rooms.length) {
+        throw new Error("Invalid room selection");
+      }
+      reservationRoomId = detail.rooms[rmIdx].id;
+    }
+
+    // 4. Amount
+    const defaultAmount = selected.balance > 0 ? selected.balance : "";
+    const amountPrompt = defaultAmount
+      ? `  Amount${DIM} [${defaultAmount}]${RESET}: `
+      : "  Amount: ";
+    const amountAnswer = await prompt(rl, amountPrompt);
+    const amount = parseFloat(amountAnswer || defaultAmount);
+    if (isNaN(amount) || amount <= 0) {
+      throw new Error("Invalid amount");
+    }
+
+    // 5. Email
+    const defaultEmail = detail.guestEmail || randomGuestName().email;
+    const emailAnswer = await prompt(rl, `  Email${DIM} [${defaultEmail}]${RESET}: `);
+    const email = emailAnswer.trim() || defaultEmail;
+
+    // 6. Confirm
+    process.stderr.write(`\n${BOLD}Summary${RESET}\n`);
+    process.stderr.write(`  Property:    ${property.name} (${propertyId})\n`);
+    process.stderr.write(`  Reservation: ${selected.guestName} (room ${reservationRoomId})\n`);
+    process.stderr.write(`  Amount:      ${amount}\n`);
+    process.stderr.write(`  Email:       ${email}\n`);
+    process.stderr.write(`  Expires:     ${args["expires-after"]} days\n`);
+    if (args["auth-payment"]) process.stderr.write(`  Mode:        Auth (hold)\n`);
+    process.stderr.write("\n");
+
+    const confirm = await prompt(rl, `  ${BOLD}Create this Pay By Link?${RESET} ${DIM}[Y/n]${RESET} `);
+    if (confirm && !confirm.match(/^[Yy]/)) {
+      process.stderr.write("\nCancelled.\n");
+      process.exit(0);
+    }
+
+    rl.close();
+
+    // 7. Create
+    process.stderr.write(`\n${DIM}Sending request via Chrome...${RESET}\n`);
+    const result = await createPBL({
+      domain,
+      propertyId,
+      reservationRoomId,
+      amount,
+      email,
+      expiresAfter: parseInt(args["expires-after"], 10),
+      description: args.description,
+      authPayment: args["auth-payment"],
+      folioId: args["folio-id"],
+      inventoryType: args["inventory-type"],
+    });
+
+    displayResult(result);
+  } catch (e) {
+    rl.close();
+    throw e;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// CLI mode
+// ---------------------------------------------------------------------------
+
+async function cli() {
+  const propertyId = args["property-id"];
+  const reservationRoomId = args["reservation-room-id"];
+  const amount = parseFloat(args.amount);
+  const email = args.email;
+
+  if (!propertyId || !reservationRoomId || isNaN(amount) || !email) {
+    process.stderr.write(`${RED}Missing required arguments.${RESET} Use --help for usage.\n`);
+    process.exit(1);
+  }
+
+  let domain = args.domain;
+  if (!domain) {
+    const properties = loadProperties();
+    const match = properties.find((p) => p.propertyId === propertyId);
+    domain = match ? match.domain : "hotels.cloudbeds-stage.com";
+  }
+
+  process.stderr.write(`${DIM}Sending request via Chrome...${RESET}\n`);
+
+  const result = await createPBL({
+    domain,
+    propertyId,
+    reservationRoomId,
+    amount,
+    email,
+    expiresAfter: parseInt(args["expires-after"], 10),
+    description: args.description,
+    authPayment: args["auth-payment"],
+    folioId: args["folio-id"],
+    inventoryType: args["inventory-type"],
+  });
+
+  displayResult(result);
+}
+
+// ---------------------------------------------------------------------------
+// Main
+// ---------------------------------------------------------------------------
+
+const hasRequiredArgs = args["property-id"] && args["reservation-room-id"] && args.amount && args.email;
+const isInteractive = process.stdin.isTTY && !hasRequiredArgs;
+
+try {
+  if (isInteractive) {
+    await wizard();
+  } else if (hasRequiredArgs) {
+    await cli();
+  } else {
+    process.stderr.write(`${RED}Missing required arguments and not running interactively.${RESET}\n`);
+    process.stderr.write(`Use --help for usage, or run in a terminal for wizard mode.\n`);
+    process.exit(1);
+  }
+} catch (e) {
+  process.stderr.write(`\n${RED}Error:${RESET} ${e.message}\n`);
+  process.exit(1);
+}
