@@ -10,7 +10,7 @@ import { createConnection } from "node:net";
 import { get } from "node:http";
 import { randomBytes } from "node:crypto";
 import { platform } from "node:os";
-import { createInterface } from "node:readline";
+
 
 const IS_MAC = platform() === "darwin";
 
@@ -262,7 +262,7 @@ const _CYAN = isTTY ? "\x1b[36m" : "";
 const _RESET = isTTY ? "\x1b[0m" : "";
 
 function isSessionExpired(data) {
-  return data && (data.error === "session_expired" || data.silentSsoUrl || data.logoutUrl);
+  return data && !data.success && (data.error === "session_expired" || data.silentSsoUrl || data.logoutUrl);
 }
 
 function buildLoginUrl(domain, propertyId) {
@@ -271,10 +271,10 @@ function buildLoginUrl(domain, propertyId) {
   return `https://${domain}`;
 }
 
-function openBrowser(url) {
+function openInChrome(url) {
   try {
     if (IS_MAC) {
-      execSync(`open ${JSON.stringify(url)}`, { stdio: "ignore", timeout: 5000 });
+      execSync(`open -a "Google Chrome" ${JSON.stringify(url)}`, { stdio: "ignore", timeout: 5000 });
     } else {
       execSync(`xdg-open ${JSON.stringify(url)}`, { stdio: "ignore", timeout: 5000 });
     }
@@ -284,27 +284,52 @@ function openBrowser(url) {
   }
 }
 
-function waitForEnter(message) {
-  return new Promise((resolve) => {
-    const rl = createInterface({ input: process.stdin, output: process.stderr });
-    rl.question(message, () => {
-      rl.close();
-      resolve();
+function openChromeTab(url) {
+  if (IS_MAC) {
+    const escaped = url.replace(/"/g, '\\"');
+    const script = `tell application "Google Chrome" to open location "${escaped}"`;
+    execSync(`osascript -e '${script.replace(/'/g, "'\"'\"'")}'`, {
+      stdio: "ignore",
+      timeout: 5000,
     });
-  });
+  } else {
+    execSync(`xdg-open ${JSON.stringify(url)}`, { stdio: "ignore", timeout: 5000 });
+  }
+}
+
+function waitForEnter(message) {
+  process.stderr.write(message);
+  try {
+    execSync('old=$(stty -g); stty sane; read -r; stty "$old"', {
+      shell: "/bin/bash",
+      stdio: ["inherit", "ignore", "ignore"],
+      timeout: 300_000,
+    });
+  } catch {
+    // timeout or interrupt — continue anyway
+  }
 }
 
 async function promptReauth(domain, propertyId) {
   const url = buildLoginUrl(domain, propertyId);
   process.stderr.write(`\n${_YELLOW}${_BOLD}Session expired.${_RESET}\n`);
-  process.stderr.write(`\n  Log in to staging in Chrome, then come back here.\n`);
+  process.stderr.write(`\n  Log in to staging ${_BOLD}in Chrome${_RESET}, then come back here.\n`);
   process.stderr.write(`  ${_CYAN}${url}${_RESET}\n\n`);
-  const opened = openBrowser(url);
-  if (opened) {
-    process.stderr.write(`  ${_DIM}(opened in your default browser)${_RESET}\n\n`);
-  }
-  await waitForEnter(`  Press ${_BOLD}Enter${_RESET} when you're logged in... `);
+  openInChrome(url);
+  process.stderr.write(`  ${_DIM}(opening in Chrome)${_RESET}\n\n`);
+  waitForEnter(`  Press ${_BOLD}Enter${_RESET} when you're logged in... `);
+  await sleep(2000);
   process.stderr.write(`\n  ${_DIM}Retrying...${_RESET}\n`);
+}
+
+async function promptOpenTab(domain, propertyId) {
+  const url = buildLoginUrl(domain, propertyId);
+  process.stderr.write(`\n${_YELLOW}${_BOLD}No Chrome tab found on ${domain}${_RESET}\n`);
+  process.stderr.write(`\n  Opening a tab — log in if prompted.\n`);
+  process.stderr.write(`  ${_CYAN}${url}${_RESET}\n\n`);
+  openChromeTab(url);
+  waitForEnter(`  Press ${_BOLD}Enter${_RESET} when the page has loaded... `);
+  await sleep(2000);
 }
 
 /**
@@ -319,16 +344,25 @@ async function promptReauth(domain, propertyId) {
  * @returns {Promise<object>} Parsed JSON response
  */
 export async function fetchJson(domain, path, formFields, opts = {}) {
-  const MAX_AUTH_RETRIES = 3;
+  const MAX_RETRIES = 3;
+  const propertyId = formFields.property_id || opts.propertyId || "";
 
-  for (let attempt = 0; attempt <= MAX_AUTH_RETRIES; attempt++) {
-    const data = await _fetchJsonOnce(domain, path, formFields, opts);
+  for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+    let data;
+    try {
+      data = await _fetchJsonOnce(domain, path, formFields, opts);
+    } catch (e) {
+      if (e.message.includes("No tab found") && process.stdin.isTTY && attempt < MAX_RETRIES) {
+        await promptOpenTab(domain, propertyId);
+        continue;
+      }
+      throw e;
+    }
 
     if (isSessionExpired(data)) {
-      if (attempt >= MAX_AUTH_RETRIES) {
+      if (attempt >= MAX_RETRIES) {
         throw new Error("Session still expired after multiple login attempts.");
       }
-      const propertyId = formFields.property_id || opts.propertyId || "";
       if (!process.stdin.isTTY) {
         throw new Error(
           `Session expired. Log in at: ${buildLoginUrl(domain, propertyId)}`

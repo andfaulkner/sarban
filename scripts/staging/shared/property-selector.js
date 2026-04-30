@@ -121,7 +121,7 @@ export async function selectProperty(properties, opts = {}) {
       const num = String(i + 1).padStart(2);
       const name = p.name.padEnd(45);
       process.stderr.write(
-        `  ${CYAN}${num})${RESET} ${name} ${DIM}${p.gateway.padEnd(25)} ${p.country}${RESET}\n`
+        `  ${CYAN}${num})${RESET} ${name} ${DIM}${p.region.padEnd(5)} ${p.gateway.padEnd(25)} ${p.country}${RESET}\n`
       );
     }
 
