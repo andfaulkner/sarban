@@ -1,0 +1,375 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+const WORKSPACE = join(__dirname, '..', '..', '..');
+const HOTELS_CSV = join(WORKSPACE, 'tests', 'mock-data', 'example-hotels.csv');
+const NAMES_FILE = join(WORKSPACE, 'tests', 'mock-data', 'example-names.txt');
+
+// ---------------------------------------------------------------------------
+// property-selector.js (loadProperties, randomGuestName)
+// We import the actual module since it only reads files — no Chrome needed.
+// ---------------------------------------------------------------------------
+
+const { loadProperties, randomGuestName } = await import(
+  '../shared/property-selector.js'
+);
+
+describe('loadProperties', () => {
+  it('returns an array of staging properties', () => {
+    const props = loadProperties();
+    expect(props.length).toBeGreaterThan(0);
+    for (const p of props) {
+      expect(p.env).toBe('Stage');
+    }
+  });
+
+  it('every property has required fields', () => {
+    const props = loadProperties();
+    for (const p of props) {
+      expect(p.name).toBeTruthy();
+      expect(p.propertyId).toBeTruthy();
+      expect(p.url).toBeTruthy();
+      expect(p.domain).toBeTruthy();
+      expect(typeof p.pbl).toBe('boolean');
+    }
+  });
+
+  it('filters PBL-only when requested', () => {
+    const all = loadProperties();
+    const pblOnly = loadProperties({ pblOnly: true });
+    expect(pblOnly.length).toBeGreaterThan(0);
+    expect(pblOnly.length).toBeLessThanOrEqual(all.length);
+    for (const p of pblOnly) {
+      expect(p.pbl).toBe(true);
+    }
+  });
+
+  it('excludes BROKEN and DO NOT TOUCH properties', () => {
+    const props = loadProperties();
+    for (const p of props) {
+      expect(p.name).not.toContain('BROKEN');
+      expect(p.name).not.toContain('DO NOT TOUCH');
+    }
+  });
+
+  it('deduplicates by propertyId', () => {
+    const props = loadProperties();
+    const ids = props.map((p: any) => p.propertyId);
+    expect(new Set(ids).size).toBe(ids.length);
+  });
+
+  it('derives domain from URL correctly', () => {
+    const props = loadProperties();
+    const us1 = props.find((p: any) => p.region === 'US1');
+    const us2 = props.find((p: any) => p.region === 'US2');
+    if (us1) expect(us1.domain).toBe('hotels.cloudbeds-stage.com');
+    if (us2) expect(us2.domain).toBe('us2.cloudbeds-stage.com');
+  });
+
+  it('includes known PBL property "Home sweet home" (177070)', () => {
+    const props = loadProperties({ pblOnly: true });
+    const home = props.find((p: any) => p.propertyId === '177070');
+    expect(home).toBeDefined();
+    expect(home.name).toContain('Home sweet home');
+    expect(home.pbl).toBe(true);
+  });
+});
+
+describe('randomGuestName', () => {
+  it('returns first, last, and email', () => {
+    const guest = randomGuestName();
+    expect(guest.first).toBeTruthy();
+    expect(guest.last).toBeTruthy();
+    expect(guest.email).toBeTruthy();
+  });
+
+  it('email is lowercase and ends with @test-cloudbeds.com', () => {
+    for (let i = 0; i < 10; i++) {
+      const guest = randomGuestName();
+      expect(guest.email).toBe(guest.email.toLowerCase());
+      expect(guest.email).toMatch(/@test-cloudbeds\.com$/);
+    }
+  });
+
+  it('email has no apostrophes', () => {
+    for (let i = 0; i < 20; i++) {
+      const guest = randomGuestName();
+      expect(guest.email).not.toContain("'");
+    }
+  });
+
+  it('produces different names over multiple calls', () => {
+    const names = new Set<string>();
+    for (let i = 0; i < 20; i++) {
+      names.add(randomGuestName().first);
+    }
+    expect(names.size).toBeGreaterThan(1);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// reservation-api.js (getReservations, createReservation)
+// Mock fetchJson to avoid Chrome dependency.
+// ---------------------------------------------------------------------------
+
+vi.mock('../shared/chrome-api.js', () => ({
+  runJsInChrome: vi.fn(),
+  fetchJson: vi.fn(),
+}));
+
+const { fetchJson } = await import('../shared/chrome-api.js');
+const { getReservations, createReservation } = await import(
+  '../shared/reservation-api.js'
+);
+
+const mockFetchJson = fetchJson as ReturnType<typeof vi.fn>;
+
+describe('getReservations', () => {
+  beforeEach(() => {
+    mockFetchJson.mockReset();
+  });
+
+  it('returns mapped reservations from API response', async () => {
+    mockFetchJson.mockResolvedValue({
+      success: true,
+      aaData: [
+        {
+          id: 'R001',
+          customer_name: 'John Doe',
+          first_name: 'John',
+          last_name: 'Doe',
+          status: 'confirmed',
+          checkin_date: '2026-05-10',
+          checkout_date: '2026-05-12',
+          balance_due: '150',
+          grand_total: '300',
+          room_types_names: 'Standard',
+        },
+        {
+          id: 'R002',
+          first_name: 'Jane',
+          last_name: 'Smith',
+          status: 'checked_in',
+          checkin_date: '2026-05-08',
+          checkout_date: '2026-05-11',
+          balance_due: '0',
+          grand_total: '200',
+          room_types_names: 'Deluxe',
+        },
+      ],
+    });
+
+    const result = await getReservations('hotels.cloudbeds-stage.com', '177070');
+
+    expect(mockFetchJson).toHaveBeenCalledWith(
+      'hotels.cloudbeds-stage.com',
+      '/connect/reservations/get_reservations',
+      { property_id: '177070', 'roomsData[0]': 'room_numbers', iDisplayLength: '100', iDisplayStart: '0' },
+    );
+
+    expect(result).toHaveLength(2);
+
+    expect(result[0].id).toBe('R001');
+    expect(result[0].guestName).toBe('John Doe');
+    expect(result[0].status).toBe('confirmed');
+    expect(result[0].checkIn).toBe('2026-05-10');
+    expect(result[0].checkOut).toBe('2026-05-12');
+    expect(result[0].balance).toBe(150);
+
+    expect(result[1].id).toBe('R002');
+    expect(result[1].guestName).toBe('Jane Smith');
+  });
+
+  it('passes status filter when provided', async () => {
+    mockFetchJson.mockResolvedValue({ success: true, aaData: [] });
+
+    await getReservations('hotels.cloudbeds-stage.com', '177070', {
+      status: 'confirmed',
+      pageSize: 5,
+    });
+
+    expect(mockFetchJson).toHaveBeenCalledWith(
+      'hotels.cloudbeds-stage.com',
+      '/connect/reservations/get_reservations',
+      { property_id: '177070', 'roomsData[0]': 'room_numbers', iDisplayLength: '5', iDisplayStart: '0', status: 'confirmed' },
+    );
+  });
+
+  it('throws on API failure', async () => {
+    mockFetchJson.mockResolvedValue({ success: false, message: 'Unauthorized' });
+    await expect(
+      getReservations('hotels.cloudbeds-stage.com', '177070'),
+    ).rejects.toThrow('get_reservations failed');
+  });
+
+  it('handles data array fallback when aaData is absent', async () => {
+    mockFetchJson.mockResolvedValue({
+      success: true,
+      data: [
+        {
+          id: 'ALT_R1',
+          customer_name: 'Bob Jones',
+          first_name: 'Bob',
+          last_name: 'Jones',
+          status: 'confirmed',
+          checkin_date: '2026-06-01',
+          checkout_date: '2026-06-03',
+          balance_due: '200',
+        },
+      ],
+    });
+
+    const result = await getReservations('hotels.cloudbeds-stage.com', '177070');
+
+    expect(result[0].id).toBe('ALT_R1');
+    expect(result[0].guestName).toBe('Bob Jones');
+    expect(result[0].checkIn).toBe('2026-06-01');
+    expect(result[0].checkOut).toBe('2026-06-03');
+    expect(result[0].balance).toBe(200);
+  });
+});
+
+describe('createReservation', () => {
+  beforeEach(() => {
+    mockFetchJson.mockReset();
+  });
+
+  it('sends correct fields and returns data', async () => {
+    mockFetchJson.mockResolvedValue({
+      success: true,
+      data: { reservationID: 'NEW_R1', status: 'confirmed' },
+    });
+
+    const result = await createReservation('hotels.cloudbeds-stage.com', {
+      propertyId: '177070',
+      roomTypeId: '198938',
+      checkIn: '2026-05-10',
+      checkOut: '2026-05-12',
+      firstName: 'Test',
+      lastName: 'Guest',
+      email: 'test@test.com',
+    });
+
+    expect(mockFetchJson).toHaveBeenCalledWith(
+      'hotels.cloudbeds-stage.com',
+      '/connect/reservations/add_reservation',
+      {
+        property_id: '177070',
+        room_type_id: '198938',
+        start_date: '2026-05-10',
+        end_date: '2026-05-12',
+        guest_first_name: 'Test',
+        guest_last_name: 'Guest',
+        guest_email: 'test@test.com',
+      },
+    );
+
+    expect(result.reservationID).toBe('NEW_R1');
+    expect(result.status).toBe('confirmed');
+  });
+
+  it('throws on API failure', async () => {
+    mockFetchJson.mockResolvedValue({ success: false, message: 'Room not available' });
+    await expect(
+      createReservation('hotels.cloudbeds-stage.com', {
+        propertyId: '177070',
+        roomTypeId: '198938',
+        checkIn: '2026-05-10',
+        checkOut: '2026-05-12',
+        firstName: 'Test',
+        lastName: 'Guest',
+        email: 'test@test.com',
+      }),
+    ).rejects.toThrow('add_reservation failed');
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CSV integrity checks — make sure the mock data file is well-formed
+// ---------------------------------------------------------------------------
+
+describe('example-hotels.csv integrity', () => {
+  const csv = readFileSync(HOTELS_CSV, 'utf-8');
+  const lines = csv.split('\n').filter((l: string) => l.trim());
+  const header = lines[0].split(',');
+
+  it('has expected header columns', () => {
+    expect(header).toContain('Name');
+    expect(header).toContain('Env');
+    expect(header).toContain('Region');
+    expect(header).toContain('PropertyId');
+    expect(header).toContain('URL');
+    expect(header).toContain('Gateway');
+    expect(header).toContain('Country');
+    expect(header).toContain('PBL');
+  });
+
+  it('has at least 10 data rows', () => {
+    expect(lines.length).toBeGreaterThan(10);
+  });
+
+  it('all Stage rows have a URL', () => {
+    const envIdx = header.indexOf('Env');
+    const urlIdx = header.indexOf('URL');
+    for (let i = 1; i < lines.length; i++) {
+      const fields = lines[i].split(',');
+      if (fields[envIdx] === 'Stage' && fields[0] && !fields[0].includes('BROKEN')) {
+        expect(fields[urlIdx]).toBeTruthy();
+      }
+    }
+  });
+});
+
+describe('example-names.txt integrity', () => {
+  const names = readFileSync(NAMES_FILE, 'utf-8').trim().split('\n');
+
+  it('has at least 100 names', () => {
+    expect(names.length).toBeGreaterThan(100);
+  });
+
+  it('every line has first and last name', () => {
+    for (const line of names) {
+      const parts = line.trim().split(/\s+/);
+      expect(parts.length).toBeGreaterThanOrEqual(2);
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// CLI script syntax — verify the main scripts parse without errors
+// ---------------------------------------------------------------------------
+
+describe('script syntax', () => {
+  it('create-pay-by-link.js parses', async () => {
+    const { execSync } = await import('node:child_process');
+    expect(() =>
+      execSync('node -c scripts/staging/create-pay-by-link.js', { encoding: 'utf-8' }),
+    ).not.toThrow();
+  });
+
+  it('create-reservation.js parses', async () => {
+    const { execSync } = await import('node:child_process');
+    expect(() =>
+      execSync('node -c scripts/staging/create-reservation.js', { encoding: 'utf-8' }),
+    ).not.toThrow();
+  });
+
+  it('cb dispatches create-pbl to Node.js', async () => {
+    const { readFileSync } = await import('node:fs');
+    const cb = readFileSync(join(WORKSPACE, 'cb'), 'utf-8');
+    expect(cb).toContain('create-pay-by-link.js');
+    expect(cb).not.toContain('create-pay-by-link.py');
+    expect(cb).not.toContain('create-pay-by-link.mjs');
+  });
+
+  it('cb dispatches create-reservation to Node.js', async () => {
+    const { readFileSync } = await import('node:fs');
+    const cb = readFileSync(join(WORKSPACE, 'cb'), 'utf-8');
+    expect(cb).toContain('create-reservation.js');
+    expect(cb).not.toContain('create-reservation.sh');
+    expect(cb).not.toContain('create-reservation.mjs');
+  });
+});

@@ -51,7 +51,7 @@ export default defineConfig({
       {
         test: {
           name: "staging-tools",
-          include: ["tests/staging-tools/*.test.ts"],
+          include: ["scripts/staging/__tests__/*.test.ts"],
         },
       },
     ],
