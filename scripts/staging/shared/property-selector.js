@@ -9,7 +9,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
-const WORKSPACE = join(__dirname, "..", "..");
+const WORKSPACE = join(__dirname, "..", "..", "..");
 const HOTELS_CSV = join(WORKSPACE, "tests", "mock-data", "example-hotels.csv");
 const NAMES_FILE = join(WORKSPACE, "tests", "mock-data", "example-names.txt");
 

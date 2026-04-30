@@ -18,7 +18,7 @@ tools:
 Run the script and capture its output. Pass any user-provided arguments through.
 
 ```bash
-bash scripts/select-hotel.sh [ARGUMENTS]
+bash scripts/staging/select-hotel.sh [ARGUMENTS]
 ```
 
 Arguments the user may provide:

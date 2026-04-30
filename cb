@@ -66,8 +66,8 @@ COMMANDS=(
   "launch-frontend:Start MFE Docker dev environment (setup or start):launch-frontend.sh"
   "fix-environment:Triage a broken MFD frontend (containers, Traefik, cookies):fix-environment.sh"
   "fix-git:Configure repos for HTTPS auth (fixes git in Claude Code sandbox):setup/setup-git-credentials.sh"
-  "create-pbl:Create a Pay By Link on a staging property:create-pay-by-link.js"
-  "create-reservation:Create a reservation on a staging property:create-reservation.js"
+  "create-pbl:Create a Pay By Link on a staging property:staging/create-pay-by-link.js"
+  "create-reservation:Create a reservation on a staging property:staging/create-reservation.js"
   "test:Run workspace tests:test"
   "help:Show this help message:"
 )
@@ -130,10 +130,10 @@ run_command() {
       setup_git_credentials
       ;;
     create-pbl)
-      exec node "$SCRIPTS_DIR/create-pay-by-link.js" "$@"
+      exec node "$SCRIPTS_DIR/staging/create-pay-by-link.js" "$@"
       ;;
     create-reservation)
-      exec node "$SCRIPTS_DIR/create-reservation.js" "$@"
+      exec node "$SCRIPTS_DIR/staging/create-reservation.js" "$@"
       ;;
     test)
       cd "$SCRIPT_DIR"
@@ -191,10 +191,6 @@ show_help() {
 # ─── Interactive selector ────────────────────────────────────────────────────
 
 interactive_select() {
-  echo ""
-  echo "${BOLD}cb${RESET} — Cloudbeds workspace CLI"
-  echo ""
-
   # Build menu items (exclude help and shortcut aliases)
   local -a menu_names=()
   local -a menu_descs=()
@@ -219,12 +215,23 @@ interactive_select() {
   local count=${#menu_names[@]}
   local selected=0
 
-  # Hide cursor and ensure it's restored on exit/interrupt
+  # Use alternate screen buffer so the menu doesn't pollute scrollback
+  tput smcup 2>/dev/null || true
   tput civis 2>/dev/null || true
-  trap 'tput cnorm 2>/dev/null || true' EXIT INT
+  trap '_cleanup_menu' EXIT INT
 
-  # Draw the menu from the current cursor position
+  _cleanup_menu() {
+    tput cnorm 2>/dev/null || true
+    tput rmcup 2>/dev/null || true
+    stty sane 2>/dev/null || true
+  }
+
   _draw_menu() {
+    tput cup 0 0 2>/dev/null || printf "\033[H"
+    printf "\033[J"  # clear screen from cursor
+    echo ""
+    echo "${BOLD}cb${RESET} — Cloudbeds workspace CLI"
+    echo ""
     local i
     for i in $(seq 0 $((count - 1))); do
       if [[ $i -eq $selected ]]; then
@@ -237,7 +244,6 @@ interactive_select() {
     printf "  ${DIM}↑/↓ Navigate  Enter Select  Esc/q Quit${RESET}"
   }
 
-  printf "\033[s"  # save cursor position (top of menu)
   _draw_menu
 
   while true; do
@@ -247,9 +253,9 @@ interactive_select() {
       $'\x1b')  # Escape sequence (arrow keys) or bare Escape (quit)
         read -rsn1 -t 0.1 k2
         if [[ -z "$k2" ]]; then
-          # Bare Escape — quit
-          tput cnorm 2>/dev/null || true
-          printf "\r\033[K\n\n"
+          _cleanup_menu
+          trap - EXIT INT
+          printf "\n"
           exit 0
         fi
         read -rsn1 -t 0.1 k3
@@ -259,21 +265,21 @@ interactive_select() {
         esac
         ;;
       "")  # Enter — run the selected command
-        tput cnorm 2>/dev/null || true
-        printf "\r\033[K\n"
+        _cleanup_menu
+        trap - EXIT INT
+        echo ""
         run_command "${menu_cmds[$selected]}"
         return
         ;;
       q|Q)
-        tput cnorm 2>/dev/null || true
-        printf "\r\033[K\n\n"
+        _cleanup_menu
+        trap - EXIT INT
+        printf "\n"
         exit 0
         ;;
       *) continue ;;
     esac
 
-    # Redraw: restore cursor to saved position and clear to end
-    printf "\033[u\033[J"
     _draw_menu
   done
 }

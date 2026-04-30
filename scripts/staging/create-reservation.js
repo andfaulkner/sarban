@@ -17,9 +17,9 @@
 
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline";
-import { fetchJson } from "./lib/chrome-api.js";
-import { loadProperties, selectProperty, randomGuestName } from "./lib/property-selector.js";
-import { createReservation } from "./lib/reservation-api.js";
+import { fetchJson } from "./shared/chrome-api.js";
+import { loadProperties, selectProperty, randomGuestName } from "./shared/property-selector.js";
+import { createReservation } from "./shared/reservation-api.js";
 
 const isTTY = process.stderr.isTTY;
 const BOLD = isTTY ? "\x1b[1m" : "";
