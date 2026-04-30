@@ -49,7 +49,7 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
 ## Phase R5 — Translations
 
 - [~] **R5 — Re-draft translation keys for grid UI + dispatch Crowdin sync**
-  18 keys drafted below. **Awaiting user confirmation before dispatching Crowdin sync** (writes to shared source file).
+  18 keys dispatched (sync-translations.yaml ran successfully 2026-04-23). **5 additional keys found in code that were NOT dispatched** — see R5b below.
 
   ```json
   {
@@ -82,6 +82,18 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
     -f commit_message="feat(translations): PAYM-16147 add VCC bulk import grid keys" \
     -f create_pr=false \
     -f english_strings_json='<json above as single line>'
+  ```
+
+- [x] **R5b — Dispatch 5 missing translation keys** (dispatched 2026-04-23, run ID 24858112446)
+  These keys are used in the code but were NOT included in the original dispatch:
+  ```json
+  {
+    "payments/vcc_import_col_reservation": "Reservation",
+    "payments/vcc_import_col_card_details": "Card details",
+    "payments/vcc_import_col_actions": "Actions",
+    "payments/vcc_import_card_details_below": "Card fields below",
+    "payments/vcc_import_add_card": "Add card"
+  }
   ```
 
 ## Phase R6 — E2E test
@@ -130,4 +142,4 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
 
 ---
 
-**Last updated:** 2026-04-23 (post-PRs) — R1–R5 + R7 complete. Translations dispatched. 4 PRs open. R6 (manual E2E on 177070) and R8 (rollout) still pending.
+**Last updated:** 2026-04-23 — R1–R4 + R7 + R5 + R5b complete. All 23 translation keys dispatched. 6 PRs open (all REVIEW_REQUIRED). Remaining: R6 (E2E on 177070), R8 (rollout).
