@@ -135,7 +135,7 @@ function buildLocalhostUrl(pblUrl) {
   return `https://localhost:3000/${pblUrl.slice(hashIdx)}`;
 }
 
-function displayResult(data, { interactive = false } = {}) {
+function displayResult(data, { interactive = false, region = "" } = {}) {
   if (!data.success) {
     process.stderr.write(`${RED}API returned success=false:${RESET}\n`);
     process.stderr.write(JSON.stringify(data, null, 2) + "\n");
@@ -144,6 +144,7 @@ function displayResult(data, { interactive = false } = {}) {
 
   const d = data.data;
   const localhostUrl = buildLocalhostUrl(d.url || "");
+  const devRegion = region.toLowerCase().replace(/[^a-z0-9]/g, "") || "us1";
 
   process.stderr.write(`\n${GREEN}${BOLD}Pay By Link created successfully!${RESET}\n\n`);
   process.stderr.write(`  ID:        ${d.id}\n`);
@@ -157,6 +158,11 @@ function displayResult(data, { interactive = false } = {}) {
   process.stderr.write(`  Created:   ${d.createdAt}\n`);
   if (d.notes) process.stderr.write(`  Notes:     ${d.notes}\n`);
   process.stderr.write("\n");
+
+  if (localhostUrl) {
+    process.stderr.write(`  ${DIM}If the PBL doesn't appear on localhost, run this in the browser console, then refresh the page:${RESET}\n`);
+    process.stderr.write(`  ${DIM}  __dev__.setDevUrlsTo.${devRegion}()${RESET}\n\n`);
+  }
 
   if (interactive && localhostUrl && process.stdin.isTTY) {
     const rl = createInterface({ input: process.stdin, output: process.stderr });
@@ -306,7 +312,7 @@ async function wizard() {
       inventoryType: args["inventory-type"],
     });
 
-    displayResult(result, { interactive: true });
+    displayResult(result, { interactive: true, region: property.region });
   } catch (e) {
     rl.close();
     throw e;
@@ -329,11 +335,13 @@ async function cli() {
   }
 
   let domain = args.domain;
+  let region = "";
+  const properties = loadProperties();
+  const match = properties.find((p) => p.propertyId === propertyId);
   if (!domain) {
-    const properties = loadProperties();
-    const match = properties.find((p) => p.propertyId === propertyId);
     domain = match ? match.domain : "hotels.cloudbeds-stage.com";
   }
+  if (match) region = match.region;
 
   process.stderr.write(`${DIM}Sending request via Chrome...${RESET}\n`);
 
@@ -350,7 +358,7 @@ async function cli() {
     inventoryType: args["inventory-type"],
   });
 
-  displayResult(result);
+  displayResult(result, { region });
 }
 
 // ---------------------------------------------------------------------------
