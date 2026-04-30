@@ -16,6 +16,7 @@
  */
 
 import { parseArgs } from "node:util";
+import { execSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { fetchJson } from "./shared/chrome-api.js";
 import { loadProperties, selectProperty, randomGuestName } from "./shared/property-selector.js";
@@ -128,7 +129,13 @@ async function createPBL({ domain, propertyId, reservationRoomId, amount, email,
   return fetchJson(domain, "/connect/PayByLink/create", fields);
 }
 
-function displayResult(data) {
+function buildLocalhostUrl(pblUrl) {
+  const hashIdx = pblUrl.indexOf("#/payment/");
+  if (hashIdx === -1) return null;
+  return `https://localhost:3000/${pblUrl.slice(hashIdx)}`;
+}
+
+function displayResult(data, { interactive = false } = {}) {
   if (!data.success) {
     process.stderr.write(`${RED}API returned success=false:${RESET}\n`);
     process.stderr.write(JSON.stringify(data, null, 2) + "\n");
@@ -136,18 +143,37 @@ function displayResult(data) {
   }
 
   const d = data.data;
+  const localhostUrl = buildLocalhostUrl(d.url || "");
+
   process.stderr.write(`\n${GREEN}${BOLD}Pay By Link created successfully!${RESET}\n\n`);
-  process.stderr.write(`  ID:       ${d.id}\n`);
-  process.stderr.write(`  URL:      ${CYAN}${d.url}${RESET}\n`);
-  process.stderr.write(`  Amount:   ${d.amount} ${d.currency}\n`);
-  process.stderr.write(`  Capture:  ${d.captureMethod}\n`);
-  process.stderr.write(`  Expires:  ${d.expiresAt || "never"}\n`);
-  process.stderr.write(`  Created:  ${d.createdAt}\n`);
-  if (d.notes) process.stderr.write(`  Notes:    ${d.notes}\n`);
+  process.stderr.write(`  ID:        ${d.id}\n`);
+  process.stderr.write(`  URL:       ${CYAN}${d.url}${RESET}\n`);
+  if (localhostUrl) {
+    process.stderr.write(`  Localhost: ${CYAN}${localhostUrl}${RESET}\n`);
+  }
+  process.stderr.write(`  Amount:    ${d.amount} ${d.currency}\n`);
+  process.stderr.write(`  Capture:   ${d.captureMethod}\n`);
+  process.stderr.write(`  Expires:   ${d.expiresAt || "never"}\n`);
+  process.stderr.write(`  Created:   ${d.createdAt}\n`);
+  if (d.notes) process.stderr.write(`  Notes:     ${d.notes}\n`);
   process.stderr.write("\n");
 
-  // Machine-readable output on stdout
-  process.stdout.write(JSON.stringify(data.data, null, 2) + "\n");
+  if (interactive && localhostUrl && process.stdin.isTTY) {
+    const rl = createInterface({ input: process.stdin, output: process.stderr });
+    rl.question(`  Open in Chrome? ${DIM}[Y/n]${RESET} `, (answer) => {
+      rl.close();
+      if (!answer || answer.match(/^[Yy]/)) {
+        try {
+          execSync(`open -a "Google Chrome" ${JSON.stringify(localhostUrl)}`, { stdio: "ignore", timeout: 5000 });
+        } catch {
+          execSync(`xdg-open ${JSON.stringify(localhostUrl)}`, { stdio: "ignore", timeout: 5000 });
+        }
+      }
+      process.stdout.write(JSON.stringify(data.data, null, 2) + "\n");
+    });
+  } else {
+    process.stdout.write(JSON.stringify(data.data, null, 2) + "\n");
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -280,7 +306,7 @@ async function wizard() {
       inventoryType: args["inventory-type"],
     });
 
-    displayResult(result);
+    displayResult(result, { interactive: true });
   } catch (e) {
     rl.close();
     throw e;
