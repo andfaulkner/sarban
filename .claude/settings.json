@@ -105,7 +105,6 @@
       "Bash(md5)",
       "Bash(ssh -T git@github.com)",
       "Bash(npm start:*)",
-
       "Bash(timeout 1s npx playwright:*)",
       "Bash(timeout 2s npx playwright:*)",
       "Bash(timeout 5s npx playwright:*)",
@@ -114,7 +113,6 @@
       "Bash(timeout 20s npx playwright:*)",
       "Bash(timeout 30s npx playwright:*)",
       "Bash(timeout 10s npm run dev)",
-
       "Bash(gh api:*)",
       "Bash(gh auth:*)",
       "Bash(gh pr:*)",
@@ -122,7 +120,6 @@
       "Bash(gh pr view:*)",
       "Bash(gh run:*)",
       "Bash(gh workflow:*)",
-
       "Bash(git:*)",
       "Bash(git check-ignore:*)",
       "Bash(git checkout:*)",
@@ -145,7 +142,6 @@
       "Bash(git stash:*)",
       "Bash(git status:*)",
       "Bash(git rev-list:*)",
-
       "Bash(npm find *)",
       "Bash(npm install:*)",
       "Bash(npm install)",
@@ -160,7 +156,6 @@
       "Bash(npm uninstall:*)",
       "Bash(npm update:*)",
       "Bash(npm upgrade:*)",
-
       "Bash(npx commitlint:*)",
       "Bash(npx eslint:*)",
       "Bash(npx jest:*)",
@@ -176,7 +171,6 @@
       "Bash(npx vitest:*)",
       "Bash(npx webpack:*)",
       "Bash(timeout 10s npx playwright:*)",
-
       "Bash(claude:*)",
       "Bash(colima:*)",
       "Bash(docker:*)",
@@ -185,7 +179,6 @@
       "Bash(docker-compose ps:*)",
       "Bash(docker-compose restart:*)",
       "Bash(open ./repos/payment-sdk-workspaces/packages/payment-element-webcomponent/dist/example.html)",
-
       "mcp__atlassian__atlassianUserInfo",
       "mcp__atlassian__createJiraIssue",
       "mcp__atlassian__getAccessibleAtlassianResources",
@@ -215,13 +208,11 @@
       "mcp__slack__slack_search_public_and_private",
       "mcp__unblocked__research_task",
       "mcp__unblocked__unblocked_context_engine",
-
       "Create",
       "Read",
       "Grep",
       "Glob",
       "LS",
-
       "WebFetch(domain:anthropic.com)",
       "WebFetch(domain:argo-cd.readthedocs.io)",
       "WebFetch(domain:support.anthropic.com)",
@@ -283,12 +274,10 @@
       "WebFetch(domain:api.cloudbeds-stage.com)",
       "WebFetch(domain:hotels.cloudbeds-stage.com)",
       "WebFetch(domain:us2.cloudbeds-stage.com)",
-
       "WebSearch",
       "Edit",
       "MultiEdit",
       "Write",
-
       "Bash(bash .claude/setup-local-context.sh)",
       "Bash(bash .claude/setup-local-context.sh *)",
       "Bash(bash setup-local-context.sh --defaults 2>&1)",
@@ -301,13 +290,16 @@
       "Bash(scripts/daily-commits.sh:*)",
       "Bash(mkdir -p .claude/agents)",
       "Bash(mkdir -p .claude/skills/integration-finder)",
-
       "Skill(cb-mfe:add-mfe-translations)",
       "Skill(open-property-puppeteer)",
       "Skill(update-config)"
     ],
     "deny": []
   },
+  "enableAllProjectMcpServers": true,
+  "enabledMcpjsonServers": [
+    "puppeteer"
+  ],
   "hooks": {
     "PreToolUse": [
       {
@@ -316,21 +308,18 @@
           {
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/scripts/seed-gh-token-cache.sh\"",
-            "timeout": 5000,
-            "runOnce": true
+            "timeout": 5000
           }
         ]
       }
     ]
   },
-  "enableAllProjectMcpServers": true,
-  "enabledMcpjsonServers": [
-    "puppeteer"
-  ],
   "enabledPlugins": {
     "cb@cloudbeds-ai-agents": true,
     "cb-mfe@cloudbeds-ai-agents": true,
-    "slack@claude-plugins-official": true
+    "slack@claude-plugins-official": true,
+    "superpowers@claude-plugins-official": true,
+    "frontend-design@claude-plugins-official": true
   },
   "sandbox": {
     "enabled": true,
