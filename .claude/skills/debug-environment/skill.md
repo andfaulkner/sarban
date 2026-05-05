@@ -363,7 +363,44 @@ When invoked via `./cb fix-environment`, this skill appends newly-discovered roo
 
 Reviewers: when promoting a candidate, renumber it into the canonical list, update the drift-guard test if it deserves script automation, and delete the candidate entry. Prune stale or duplicate candidates at review time.
 
-_No candidates yet._
+### C1. Published npm package version not propagating to browser (version baked at build time)
+
+**Symptoms:**
+- You published a new version of an `@cloudbeds/*` npm package (e.g. `@cloudbeds/payment-tokenization`)
+- Ran `npm install` in the consuming repo (e.g. `mfd-common`) and confirmed the new version in `node_modules/`
+- Restarted the Docker container
+- But the browser console still shows the OLD version string (e.g. `Build version: 3.5.1` instead of `3.6.0-vcc.1`)
+
+**Root cause (version baked at webpack build time):**
+
+Some packages embed their version string into the compiled bundle at build time. The webpack/rspack build reads the version from the **source** `package.json` (e.g. `packages/payment-tokenization/package.json` in the monorepo), NOT from `dist/package.json`. If you bump the version in `dist/package.json` AFTER building, the bundle still contains the old version.
+
+**Additionally:** npm publish is immutable. Once you publish `1.2.3`, you cannot overwrite it. If you published a version with the wrong build baked in, you get `E409 Conflict` trying to republish. The only fix is to bump to a new version (e.g. `1.2.4`) and republish.
+
+**Fix (correct publish sequence for packages with baked versions):**
+1. Bump the version in the **source** `package.json` (NOT `dist/package.json`)
+2. Build the package (`npm run build:<package>`)
+3. Verify the correct version is in the built output: `grep -o '<version-pattern>' dist/index.js`
+4. Publish from `dist/`: `cd dist && npm publish --tag <tag>`
+5. Install in the consuming repo: `npm install @cloudbeds/<package>@<version> --save-exact`
+6. Restart the Docker container: `docker restart <container-name>`
+7. Hard refresh the browser (`Cmd+Shift+R`) and verify the version in the console
+
+**Diagnosis:**
+```bash
+# Check what version is baked into the built bundle
+grep -o '<version-pattern>' packages/<package>/dist/index.js
+
+# Check what version is installed in the consuming repo
+grep '"version"' repos/<consuming-repo>/node_modules/@cloudbeds/<package>/package.json
+
+# Check what version the consuming repo's package.json requests
+grep '<package>' repos/<consuming-repo>/package.json
+```
+
+**Key insight:** `@cloudbeds/payment-tokenization` is NOT a Module Federation shared dependency — it's bundled directly into `mfd-common` as a lazy chunk via `CardTokenizationComponentLoader` (`import('@cloudbeds/payment-tokenization')`). Updating the version in `mfd-common/package.json` and restarting the container is what picks up the new version. This also applies to any other `@cloudbeds/*` package that is directly imported rather than shared via federation.
+
+**Discovery:** PAYM-16147, April 2026. First publish of `@cloudbeds/payment-tokenization@3.6.0-vcc.0` had `3.5.1` baked into `dist/index.js` because the version was bumped in dist after building. E409 on republish forced a bump to `3.6.0-vcc.1`.
 
 ## Mining Prior Investigations
 
