@@ -5,7 +5,7 @@
 **BE stories:** PAYM-16331 (Closed), PAYM-16332 (Closed)
 **Assignee:** Andrew Faulkner
 
-**Status (2026-04-23):** 6 PRs open, all REVIEW_REQUIRED. All 23 translation keys dispatched (18 original + 5 missing column headers). Code complete. Remaining: E2E test (R6), post-merge rollout (R8). See [todo doc](./paym-16147-todo.md) for phase checklist.
+**Status (2026-04-30):** 5 PRs open (mfd#7649 closed — superseded by PAYM-16384). All 23 translation keys dispatched. FE branches rebased. `@cloudbeds/payment-tokenization@3.6.0-vcc.1` published with `horizontal` prop and installed in mfd-common + mfd-payments. `first_six` removed from FE payload. Manual testing in progress.
 
 ---
 
@@ -13,7 +13,7 @@
 
 | # | Repo | PR | Base | Title | CI |
 |---|------|----|------|-------|-----|
-| 1 | mfd | [#7649](https://github.com/cloudbeds/mfd/pull/7649) | `main` | extend /hotel/save_credit_card with force_vcc | no checks reported |
+| ~~1~~ | ~~mfd~~ | ~~[#7649](https://github.com/cloudbeds/mfd/pull/7649)~~ | ~~`main`~~ | ~~extend /hotel/save_credit_card with force_vcc~~ | **CLOSED** — superseded by PAYM-16384 (mfd#7697, merged Apr 28) |
 | 2 | mfd-common-permissions | [#708](https://github.com/cloudbeds/mfd-common-permissions/pull/708) | `dev` | add FF feature.payment-processing.vcc-manual-import | pass |
 | 3 | mfd-common | [#2889](https://github.com/cloudbeds/mfd-common/pull/2889) | `dev` | add queryHash to useQueryPropertyPaymentConfiguration | pass |
 | 4 | mfd-heads-and-beds | [#768](https://github.com/cloudbeds/mfd-heads-and-beds/pull/768) | `dev` | VCC import icon on reservations page | **TS2345 build failure** (see below) |
@@ -26,14 +26,12 @@
 
 ### Merge order
 
-1. **mfd#7649** (BE, `main`) — endpoint must accept `force_vcc` before FE can submit
+1. ~~**mfd#7649** (BE, `main`)~~ — **CLOSED.** Superseded by PAYM-16384 (mfd#7697, merged Apr 28). The `/hotel/save_credit_card` endpoint already accepts `force_vcc` and returns `is_vcc` on `main`.
 2. **mfd-common-permissions#708** (`dev`) — registers enum key
-3. **payment-sdk-workspaces#433** (`main`) — optional, adds `horizontal` prop; can merge in parallel with #2
-4. **mfd-common#2889** (`dev`) — route + queryHash for per-row cred fetch
+3. **payment-sdk-workspaces#433** (`main`) — adds `horizontal` prop; `@cloudbeds/payment-tokenization@3.6.0-vcc.1` published from this branch
+4. **mfd-common#2889** (`dev`) — route + queryHash for per-row cred fetch + bumped payment-tokenization to `3.6.0-vcc.1`
 5. **mfd-heads-and-beds#768** (`dev`) — icon (must bump mfd-common-permissions dep first)
-6. **mfd-payments#563** (`dev`) — the actual VCC page
-
-After `@cloudbeds/payment-tokenization` publishes from #433: bump dep in `repos/mfd-common/package.json`, pass `horizontal={true}` on `CardTokenForm` in `VccImportRow`, delete the `sx` override block.
+6. **mfd-payments#563** (`dev`) — the actual VCC page + bumped payment-tokenization to `3.6.0-vcc.1`
 
 ### Unblocked bot review comments
 
@@ -384,10 +382,11 @@ Wraps `useMutation` from `mfdCommon/Libs`. Two methods:
 {
   property_id, booking_id, is_active: 1, suppress_client_errors: true,
   cardholder_name, card_name, mon_expir, year_expir,
-  token_data, token_vault: 'tokenex', first_six, last_four,
+  token_data, token_vault: 'tokenex', last_four,
   cvv (optional), force_vcc: 1|0
 }
 ```
+**Note:** `first_six` was removed from the payload on 2026-04-30. PAYM-16384 extracts the BIN from the Tokenex `token_data` server-side via `BinLookupService`, making `first_six` dead weight.
 
 **`inactivateCard(args)`** — POST to `/hotel/save_credit_card`:
 ```typescript
@@ -582,7 +581,11 @@ until curl -sf -ok https://mfd-payments.cloudbeds-local.com/remoteEntry.js; do s
 8. **mfd has no `dev` branch.** PRs target `main`. dev-ga deploys from `main`.
 9. **`useMutation<TPayload, TApiPayload, TData>` generic order.** If `mutateAsync(payload: Foo): Promise<Bar>`, use `useMutation<Foo, Foo, Bar>`.
 10. **`useQueryPropertyPaymentConfiguration` is a NEW file in mfd-common** (not a modification of an existing one). The old approach used a `PcsConfiguration` model/hook which was deleted.
-11. **The `sx` override for CardTokenForm horizontal layout is a temporary hack.** Will be replaced by `horizontal={true}` prop after payment-sdk-workspaces#433 merges and the dep is bumped.
+11. **The `sx` override for CardTokenForm horizontal layout was a temporary hack.** Replaced by `horizontal={true}` prop in `@cloudbeds/payment-tokenization@3.6.0-vcc.1`.
+12. **`@cloudbeds/payment-tokenization` version string is baked at build time.** The webpack build reads the version from `packages/payment-tokenization/package.json` (the SOURCE, not `dist/package.json`) and embeds it as a string literal in `dist/index.js`. If you bump the version in `dist/package.json` AFTER building, the bundle still contains the old version. **You MUST bump the source `package.json` BEFORE running `npm run build:payment-tokenization`.** Verify with: `grep -o '3\.6\.0-vcc\.[0-9]*' packages/payment-tokenization/dist/index.js`.
+13. **npm publish is immutable — you cannot overwrite a published version.** If you publish `3.6.0-vcc.0` with the wrong build baked in, you get `E409 Conflict` trying to republish. The only fix is to bump to a new version (`3.6.0-vcc.1`) and republish. This bit us: the first `3.6.0-vcc.0` publish had `3.5.1` baked into `dist/index.js`, and the registry copy could not be replaced.
+14. **`@cloudbeds/payment-tokenization` is NOT a Module Federation shared dep.** It's bundled directly into `mfd-common` as a lazy chunk via `CardTokenizationComponentLoader` (`import('@cloudbeds/payment-tokenization')`). Updating the version in `mfd-common/package.json` and restarting the container is what picks up the new version — not MF sharing.
+15. **PAYM-16384 superseded our backend PR.** mfd#7697 (merged Apr 28) implemented `force_vcc` on `/hotel/save_credit_card` using `BinLookupService` to extract BIN from Tokenex token server-side. Our mfd#7649 was closed. The API contract is compatible — FE sends `force_vcc`, BE returns `is_vcc`. FE no longer needs to send `first_six`.
 
 ---
 
@@ -593,17 +596,121 @@ until curl -sf -ok https://mfd-payments.cloudbeds-local.com/remoteEntry.js; do s
 - **2026-04-23 (evening)** — Rebuilt R1–R4. BE pivoted to `/save_credit_card`. FE rebuilt as row grid. 18 translation keys drafted. Lint + tsc clean. 4 feature branches pushed. 5 PRs opened + 1 for horizontal prop in payment-sdk-workspaces.
 - **2026-04-23 (late)** — This session: verified all 6 PRs are OPEN/REVIEW_REQUIRED. Identified: mfd-heads-and-beds build failure (dependency ordering on #708), Unblocked stale comments on deleted files in mfd-payments, Cindy's Apr 6 scope expansion comment (Channel Collect vs Hotel Collect). Enriched doc with comprehensive technical details from all repos. Found 5 additional translation keys in code that weren't dispatched.
 - **2026-04-23 (follow-up)** — Dispatched 5 missing R5b translation keys (run ID 24858112446). Cross-referenced all lang() calls in `src/features/vcc-import/` and `src/pages/VCCImport/` — 21 unique keys found in code, all now dispatched (23 total including `cardholder_placeholder` which is dispatched but unused in current code).
+- **2026-04-30 (morning)** — Revisited ticket state. Discovered PAYM-16384 (mfd#7697) merged Apr 28, superseding our mfd#7649 BE PR. Rebased all 5 FE branches onto their base branches (resolved merge conflicts in mfd-common-permissions and mfd-heads-and-beds). Removed `first_six` from FE payload (dead weight now that BE extracts BIN from Tokenex token server-side).
+- **2026-04-30 (afternoon)** — Manual testing revealed 3 issues: (1) card fields vertically stacked instead of horizontal, (2) can't add multiple rows, (3) can't submit. Traced horizontal layout issue to `@cloudbeds/payment-tokenization` — the CSS `sx` hack didn't work because selectors (`form > div`) didn't match Chakra's DOM structure (`.FieldsSectionBody` class). Fix: use native `horizontal` prop from PR #433. Replaced `sx` hack with `horizontal={true}` and minimal sx (only hiding submit button).
+- **2026-04-30 (afternoon, cont.)** — Published `@cloudbeds/payment-tokenization@3.6.0-vcc.0` but with wrong version baked in (`3.5.1` in `dist/index.js`) because version was bumped in dist AFTER build. Webpack reads version from SOURCE `package.json`. Bumped source to `3.6.0-vcc.0` and rebuilt — correct version now in dist. But E409 Conflict on republish (immutable registry). Bumped to `3.6.0-vcc.1`, rebuilt, published successfully. Installed in mfd-common + mfd-payments. Browser confirms `Build version: 3.6.0-vcc.1`. Horizontal layout still not rendering — investigating.
+- **2026-04-30 (evening)** — Horizontal layout root cause: `CSSResetPT.tsx` in payment-tokenization sets `.LongTextControl { width: 100% }`, overriding the flex-row container. Fix: added child selector overrides in `sectionBodySx` when `horizontal=true` — `.LongTextControl { width: auto; flex: 1 1 150px }` and `.ShortTextControl { max-width: none; flex: 0 1 120px }`. Published `@cloudbeds/payment-tokenization@3.6.0-vcc.2`, installed in mfd-common + mfd-payments. Browser screenshot confirmed all 4 fields on one horizontal row.
+- **2026-04-30 (evening, cont.)** — Full manual testing revealed 6 additional issues (see "Issues found during manual testing" section below). These need fixing before the feature is shippable.
+- **2026-04-30 (night)** — Fixed Issues 1–5, 7, 8 in one pass. Structural rework of `VccImportRow.tsx`: card fields now render inline in the card details column (not a separate row below); `+` button moved inline next to card fields; `FieldsSectionHeading` hidden via CSS; `handleError` made a no-op (toast spam fix); actions column narrowed to 48px. Published `@cloudbeds/payment-tokenization@3.6.0-vcc.3` with `alignItems: flex-start` fix. Browser-verified: all changes working, CVV wraps to second row on narrow viewport (acceptable responsive behavior). Issue 6 (`+` button enable logic) deferred — acceptable now that toast spam is fixed.
+
+---
+
+## Issues found during manual testing (2026-04-30)
+
+These issues were found during hands-on browser testing on the VCC Import page (`#/vcc-import`). They need to be fixed before the feature can ship.
+
+### Issue 1: "PAYMENT DETAILS" section heading should be hidden
+
+**What:** The `CardTokenForm` renders a `<h2>` heading "PAYMENT DETAILS" above the card fields. In the VCC Import grid context, this heading is redundant and wrong — the fields are already under the "Card details" column header.
+
+**Where:** `@cloudbeds/payment-tokenization` renders the heading via `PaymentCardForm.tsx` — it shows `R.cardFields.meta?.label` as a `<Heading>` above `FieldsSectionBody`. The label comes from the Tokenex field map.
+
+**Fix approach:** Either (a) add a `hideLabels` or `hideSectionHeadings` prop to `CardTokenForm`/`PaymentCardForm` in payment-tokenization, or (b) hide it via CSS `sx` in `VccImportRow.tsx`: `'& .FieldsSectionHeading': { display: 'none' }`. Option (b) is simpler and doesn't require another payment-tokenization publish.
+
+### Issue 2: `+` button is in the wrong location
+
+**What:** The `+` (Add card) button is in the "Actions" column of the row header, separated from the card fields. Per the PAYM-16330 spec, the `+` button should be **inline with the card fields** — to the right of the last card field (CVV). This creates a natural left-to-right flow: fill fields → click `+` → row saves → new row appears.
+
+**Where:** `VccImportRow.tsx` — the `+` `IconButton` is in the Actions `<Flex>` column alongside the delete button. It should be moved into (or immediately after) the card details area, at the end of the horizontal flex row.
+
+**Fix approach:** Move the `+` button from the Actions column into the `vcc-import-card-details` Box, positioned after the `CardTokenForm` (or as the last flex item inside the `FieldsSectionBody` area). May need an additional wrapper to place it inline with the form fields.
+
+### Issue 3: Toast spam — massive pile of "Failed to import card" toasts
+
+**What:** When clicking `+` fails (e.g., network error or validation failure), a huge stack of "Failed to import card" toasts appears — 9+ toasts piling up. This suggests either (a) multiple submit attempts fire (double-click not prevented), or (b) the `onError` callback from `CardTokenForm` fires multiple times per submit (once per invalid field), and each invocation triggers a toast.
+
+**Where:** `VccImportRow.tsx` — `handleError` calls `notify({ description: lang('payments/vcc_import_error_import_failed'), status: 'error' })`. The `onError` prop is passed to `CardTokenForm`. Also check `handleTokenize` which catches errors and calls `notify`.
+
+**Fix approach:** (a) Add a guard so only one toast is shown per submit attempt (e.g., a `hasShownError` ref that resets on next submit). (b) Investigate whether `onError` fires per-field or per-submit — if per-field, the handler should debounce or only toast on the first call. (c) Ensure the `+` button is properly disabled during save (`isSaving` / `row.status === 'saving'`).
+
+### Issue 4: Clicking Card Number and tabbing away triggers "Failure" toasts
+
+**What:** Simply clicking into the Card Number iframe and tabbing out (without pressing `+`) triggers toast errors. This suggests `validateOnBlur` is causing field-level validation errors that propagate to `onError`, which fires the toast.
+
+**Where:** `VccImportRow.tsx` passes `validateOnBlur` and `onError={handleError}` to `CardTokenForm`. The `handleError` callback unconditionally shows an error toast. But `onError` should only be for submit-time errors, not validation-on-blur.
+
+**Fix approach:** Remove `onError={handleError}` from `CardTokenForm` entirely. The error handling should only happen in `handleTokenize` (the `onSubmit` callback) via the try/catch. Blur-time validation errors should show inline (red borders, "Required field" text) but NOT trigger toasts. Alternatively, if `onError` must stay for other reasons, gate the toast behind a `isSubmitting` flag.
+
+### Issue 5: Validation error causes field box to expand and stick out above row
+
+**What:** When a card field has a validation error (e.g., "Required field"), the field's container expands vertically to accommodate the error message. Because the fields are in a flex row with `alignItems: flex-end`, the errored field sticks out above the row while the other fields stay aligned at the bottom. This looks broken.
+
+**Where:** `PaymentCardForm.tsx` / `CSSResetPT.tsx` — the `FormControlContainer` div grows when the error message `<FormErrorMessage>` appears. The flex container (`FieldsSectionBody`) has `alignItems: flex-end` which pushes non-errored fields down while the errored field extends upward.
+
+**Fix approach:** Change `alignItems` from `flex-end` to `flex-start` in the horizontal `sectionBodySx` (in `PaymentCardForm.tsx`). This way all fields align at the top, and error messages extend downward. Alternatively, set a fixed min-height on field containers so error text doesn't change the box height. This requires a new payment-tokenization publish (`3.6.0-vcc.3`).
+
+### Issue 6: `+` button should not be clickable until all required fields are filled
+
+**What:** Per FR-6 of PAYM-16330: "`+` button submits the row to the BE add-card endpoint; enabled only when all required fields are filled." Currently the `+` button is enabled as soon as a reservation is selected (`canSubmit = row.status === 'editing' && Boolean(row.reservation)`), regardless of whether the card fields are filled.
+
+**Where:** `VccImportRow.tsx` line ~173: `const canSubmit = row.status === 'editing' && Boolean(row.reservation);`
+
+**Fix approach:** The card fields live inside `CardTokenForm` (a separate Chakra/Tokenex component), so the parent `VccImportRow` can't easily read their values. Options: (a) Call `tokenization.validate()` on each field change and track a `formIsValid` state — but this is expensive and fires Tokenex iframe validation constantly. (b) Keep the current behavior where `+` is enabled after reservation selection, but rely on `validate()` at submit time to prevent submission if fields are empty — this is the current approach and arguably acceptable UX (click `+` → inline validation errors appear). (c) Listen for `onChange` events from `CardTokenForm` to track whether required fields have values. Option (b) is acceptable if combined with fixing Issues 3/4 (no toast spam on validation failure).
+
+### Issue 7: Layout should be much more compact — card fields inline with reservation
+
+**What:** Currently the card fields render in a separate `Box` below the row (under a border separator), taking up a full second row of vertical space. The entire layout should be more compact: the card fields should be **inline to the right of the reservation info**, on the same row. The current two-row layout (reservation row + card details row) wastes vertical space and doesn't feel like a fast bulk-entry workflow.
+
+**Where:** `VccImportRow.tsx` — the `CardTokenForm` is rendered in a separate `<Box>` with `borderTopWidth={1}` below the main `<Flex alignItems="stretch">` row. The main row has columns: Reservation (28%) | Card details (auto) | Force VCC (90px) | Actions (96px). The "Card details" column currently just shows "Enter card below" placeholder text while the actual card form is in a block below.
+
+**Fix approach:** Eliminate the separate card details block. Instead, render the `CardTokenForm` directly inside the "Card details" column (the `flex="1"` Flex). This puts reservation info on the left, card fields in the middle, force VCC toggle and `+` button on the right — all on one row. The column width proportions may need adjustment (reservation column could be narrower, e.g. 20%). The `VCC_GRID_COLUMN_WIDTHS` constant and the header band in `VccImportGrid.tsx` must stay in sync.
+
+### Issue 8: Responsive fallback — card fields should wrap to second row if they don't fit
+
+**What:** If the viewport is too narrow for all fields on one row (reservation + 4 card fields + toggle + button), the card fields should gracefully wrap to a second row rather than overflowing or squishing. This is a natural follow-on from Issue 7.
+
+**Fix approach:** Use `flexWrap: wrap` on the row container. The reservation column stays fixed-width, and the card fields group wraps below if there isn't enough horizontal space. The `horizontal` prop on `CardTokenForm` already sets `flexWrap: wrap` on the `FieldsSectionBody`, so the individual card fields will also wrap among themselves on very narrow viewports.
+
+---
+
+## Current package versions
+
+| Package | Version | Notes |
+|---------|---------|-------|
+| `@cloudbeds/payment-tokenization` | `3.6.0-vcc.3` | Published with `horizontal` prop + child flex overrides + `alignItems: flex-start` fix |
+| `@cloudbeds/payment-tokenization` in `mfd-common/package.json` | `3.6.0-vcc.3` | Installed |
+| `@cloudbeds/payment-tokenization` in `mfd-payments/package.json` | `3.6.0-vcc.3` | Installed |
+| `@cloudbeds/payment-tokenization` source (`payment-sdk-workspaces`) | `3.6.0-vcc.3` | On branch `feat/PAYM-16147-card-token-form-horizontal-layout` |
+
+---
+
+## LaunchDarkly flag environment notes
+
+The local Docker dev environment uses the **stage-ga** LD client ID (`63619e1610a3d90b9775aecb`), NOT dev-ga. This is because `mfd-common-permissions/src/setup/assets/envConfig.ts` maps `DEPLOYMENT_ENV=dev` (from `.env.defaults`) to the `DeploymentEnv.DevGA` key, BUT the actual LD requests go to the stage-ga SDK key. The flag must be enabled in **stage-ga** for local testing, not dev-ga.
+
+Known gotcha: direct navigation to `#/vcc-import` on fresh page load redirects to dashboard because the LD flag hasn't resolved yet when the React Router first renders. Workaround: navigate to `#/reservations` first (wait for full load), then hash-navigate to `#/vcc-import`.
 
 ---
 
 ## Remaining work
 
 1. ~~**Dispatch missing translation keys**~~ — Done. All 23 keys dispatched.
-2. **Follow-up after payment-sdk-workspaces#433 merges** — bump `@cloudbeds/payment-tokenization` dep in mfd-common, swap CSS `sx` hack for `horizontal={true}` prop
-3. Install the new @cloudbeds/payment-tokenization version, and make sure it updates in the correct repository (wherever it gets invoked in the /vcc-import page)
-4. **R8 — Post-merge rollout** — verify on dev-ga, then stage-ga; enable flag for target property; run test plan; disable flag when done
-5. **Evaluate Cindy's Apr 6 scope expansion** — Channel Collect vs Hotel Collect branching may require significant rework if confirmed as required for v1
+2. ~~**Follow-up after payment-sdk-workspaces#433 merges**~~ — Done. `@cloudbeds/payment-tokenization@3.6.0-vcc.2` published with `horizontal` prop + child flex overrides.
+3. ~~**Install the new @cloudbeds/payment-tokenization version**~~ — Done. `3.6.0-vcc.2` installed in mfd-common and mfd-payments.
+4. ~~**Remove `first_six` from FE payload**~~ — Done. PAYM-16384 extracts BIN server-side.
+5. ~~**Horizontal layout**~~ — Done. All 4 card fields on one row. Confirmed via browser screenshot.
+6. ~~**Fix Issue 1**~~ — Done. Hidden "PAYMENT DETAILS" heading via `sx` override: `'& .FieldsSectionHeading': { display: 'none' }` and `'& .FieldsSection': { mb: 0 }`.
+7. ~~**Fix Issue 2**~~ — Done. Moved `+` button inline into the card details flex area, immediately after `CardTokenForm`.
+8. ~~**Fix Issue 3**~~ — Done (combined with Issue 4). Toast spam eliminated by making `handleError` a no-op.
+9. ~~**Fix Issue 4**~~ — Done. `handleError` is now a no-op. `onError` fires on every blur-time validation failure (per-field), which caused toast spam. Submission errors are handled in `handleTokenize`'s catch block only.
+10. ~~**Fix Issue 5**~~ — Done. Changed `alignItems` from `flex-end` to `flex-start` in `PaymentCardForm.tsx` horizontal `sectionBodySx`. Published `@cloudbeds/payment-tokenization@3.6.0-vcc.3`.
+11. **Fix Issue 6** — Evaluate `+` button enable logic. Current approach (enabled after reservation select, validate on click) may be acceptable now that toast spam is fixed. (mfd-payments)
+12. ~~**Fix Issue 7**~~ — Done. Card fields render inline with reservation on the same row via the card details flex column. Eliminated the separate `<Box>` block below the row. `VCC_GRID_COLUMN_WIDTHS.actions` reduced to `48px` (only delete button remains there). The outer container uses `flexWrap: wrap` for responsive behavior.
+13. ~~**Fix Issue 8**~~ — Done. Row uses `flexWrap: wrap` and card fields use `horizontal` mode which also wraps. CVV wraps to second row on narrower viewports.
+14. **Push rebased branches** — All 5 FE branches rebased but not yet pushed to remote.
+15. **R8 — Post-merge rollout** — verify on dev-ga, then stage-ga; enable flag for target property; run test plan; disable flag when done
+16. **Evaluate Cindy's Apr 6 scope expansion** — Channel Collect vs Hotel Collect branching may require significant rework if confirmed as required for v1
 
 ---
 
-**Last updated:** 2026-04-23 by Claude. All code complete. 6 PRs open. Awaiting reviews + merge.
+**Last updated:** 2026-04-30. 5 PRs open (mfd#7649 closed). `@cloudbeds/payment-tokenization@3.6.0-vcc.3` published. Issues 1–5, 7, 8 fixed. Issue 6 deferred. FE branches rebased but not pushed.
