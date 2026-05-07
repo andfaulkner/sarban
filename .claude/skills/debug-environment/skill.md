@@ -261,20 +261,33 @@ For `us2.cloudbeds-stage.com`, use the `us2_front_url` cookie instead.
 - Check System Settings → Network → Proxies; disable auto-detect while debugging.
 - Disable VPN/WARP temporarily; if that fixes it, add `*.cloudbeds-local.com` to the proxy/VPN bypass list.
 
-### 8. Stale rspack/webpack cache after branch switch
+### 8. Stale rspack/webpack cache after branch switch or merge
 
 **Symptoms:**
 - Webpack error overlay showing `Module not found: Can't resolve './src/features/<FeatureName>'`
 - The referenced file does NOT exist in the current webpack.config.ts exposes
 - Container logs show `[webpack-dev-server] ERROR in container entry`
 - The error persists after `docker restart`
+- Variant: rspack hints "Found module './src/features/X/shared.ts'. However, it's not possible to request this module without the extension" — this means the cache references a file that was **renamed** (e.g. `shared.ts` → `exposes.ts`), not just removed
 
-**Root cause:** The MFE Docker container uses a bind-mount to the local repo directory. When a developer switches git branches (e.g., from a feature branch back to `main`), rspack's persistent cache in `node_modules/.cache` retains references to modules that existed on the previous branch. A simple container restart doesn't clear this cache — rspack reloads from it and tries to resolve the stale module paths.
+**Root cause:** The MFE Docker container uses a bind-mount to the local repo directory. When a developer switches git branches, merges `main`/`dev` into a feature branch, or pulls changes that rename or remove files referenced in webpack's `exposes`, rspack's persistent cache in `node_modules/.cache` retains references to the old module paths. A simple container restart doesn't clear this cache — rspack reloads from it and tries to resolve the stale paths.
 
-**Example:** mfd-folio was on `feat/PAYM-16000-card-drawer` which added `CreditCardsDrawer` to webpack exposes. After switching to `main`, rspack cache still referenced `./src/features/CreditCardsDrawer`, causing:
+**Common triggers:**
+- Switching branches (e.g. feature branch → `main`)
+- Merging `main`/`dev` into a feature branch when upstream renamed exposed entry points
+- Pulling changes from a long-running container (up for days) while the repo evolves
+
+**Example 1 (removed expose):** mfd-folio was on `feat/PAYM-16000-card-drawer` which added `CreditCardsDrawer` to webpack exposes. After switching to `main`, rspack cache still referenced `./src/features/CreditCardsDrawer`, causing:
 ```
 ERROR in container entry
   × Module not found: Can't resolve './src/features/CreditCardsDrawer' in '/app'
+```
+
+**Example 2 (renamed file via merge):** mfd-folio merged `main` which included commit `59a1f47d` renaming `shared.ts` → `exposes.ts` in FolioTab and FolioActions. The webpack config was updated to reference `exposes`, but the 6-day-old rspack cache still tried to resolve the old `shared` paths:
+```
+ERROR in container entry
+  × Module not found: Can't resolve './src/features/FolioTab/shared' in '/app'
+  help: Found module './src/features/FolioTab/shared.ts'. However, it's not possible ...
 ```
 
 **Fix:**
@@ -282,6 +295,8 @@ ERROR in container entry
 docker exec <container-name> sh -c 'rm -rf /app/node_modules/.cache'
 docker restart <container-name>
 ```
+
+**Automated:** `./cb fix-environment` checks all running containers for "Module not found" errors and offers to clear the cache.
 
 **Verification:** Check container logs for `Rspack compiled successfully` and reload the page.
 
