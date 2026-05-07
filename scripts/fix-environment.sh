@@ -2,10 +2,11 @@
 # =============================================================================
 # fix-environment — Deterministic triage for the MFD local dev environment
 #
-# Phase 1: Cheap scripted checks for the three deterministic failure modes:
+# Phase 1: Cheap scripted checks for deterministic failure modes:
 #            Issue 1 — Docker env not started
 #            Issue 2 — Specific container stopped
 #            Issue 3 — Traefik not running / containers off the traefik network
+#            Issue 8 — Stale rspack cache (Module not found after merge/branch switch)
 # Phase 2: If Phase 1 passes but the user still reports breakage, hand off to
 #          Claude via `claude -p "/debug-environment ..."`.
 #
@@ -212,6 +213,83 @@ check_traefik() {
   fi
 }
 
+# ─── Check 4: Rspack build health (Issue 8) ─────────────────────────────────
+# Detects stale rspack/webpack cache causing "Module not found" errors.
+# Common after branch switches or merges that rename/remove exposed modules.
+
+check_rspack_build_health() {
+  echo ""
+  echo -e "${BOLD}▸ Rspack/webpack build health${RESET}"
+
+  local containers_with_errors=()
+  local infrastructure_only=(traefik portainer agent-monitor)
+
+  for container in $(docker ps --format '{{.Names}}' | grep '^mfd-' || true); do
+    local skip=false
+    for infra in "${infrastructure_only[@]}"; do
+      [[ "$container" == *"$infra"* ]] && skip=true && break
+    done
+    $skip && continue
+
+    local recent_logs
+    recent_logs=$(docker logs "$container" --tail 30 2>&1 || true)
+
+    if echo "$recent_logs" | grep -q "Module not found"; then
+      containers_with_errors+=("$container")
+    fi
+  done
+
+  if [[ ${#containers_with_errors[@]} -eq 0 ]]; then
+    record_pass "No rspack build errors detected in running containers"
+    return
+  fi
+
+  record_fail "${#containers_with_errors[@]} container(s) have rspack build errors: ${containers_with_errors[*]}"
+
+  if confirm "Clear rspack cache and restart affected container(s)?"; then
+    for container in "${containers_with_errors[@]}"; do
+      printf "  ${DIM}Clearing cache: %s ...${RESET}\n" "$container"
+      docker exec "$container" sh -c 'rm -rf /app/node_modules/.cache' 2>/dev/null || true
+      docker restart "$container" >/dev/null
+    done
+
+    printf "  ${DIM}Waiting for recompilation ...${RESET}\n"
+    local all_fixed=true
+    for container in "${containers_with_errors[@]}"; do
+      local retries=0
+      local compiled=false
+      while [[ $retries -lt 30 ]]; do
+        sleep 2
+        local fresh_logs
+        fresh_logs=$(docker logs "$container" --tail 10 2>&1 || true)
+        if echo "$fresh_logs" | grep -q "compiled successfully"; then
+          compiled=true
+          break
+        fi
+        if echo "$fresh_logs" | grep -q "Module not found"; then
+          break
+        fi
+        retries=$((retries + 1))
+      done
+
+      if $compiled; then
+        printf "  ${GREEN}✓${RESET} %s compiled successfully\n" "$container"
+      else
+        printf "  ${RED}✗${RESET} %s still has errors after cache clear\n" "$container"
+        all_fixed=false
+      fi
+    done
+
+    if $all_fixed; then
+      record_fix "Cleared rspack cache — all affected containers recompiled successfully"
+    else
+      record_fail "Some containers still have build errors after cache clear"
+    fi
+  else
+    record_skip "User declined to clear rspack cache"
+  fi
+}
+
 # ─── Phase 1 probe: does the failing URL respond now? ────────────────────────
 
 probe_url() {
@@ -349,6 +427,7 @@ check_docker_daemon
 check_frontend_env_started
 check_target_container
 check_traefik
+check_rspack_build_health
 probe_url
 
 echo ""
