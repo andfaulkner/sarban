@@ -68,6 +68,7 @@ COMMANDS=(
   "fix-git:Configure repos for HTTPS auth (fixes git in Claude Code sandbox):setup/setup-git-credentials.sh"
   "create-pbl:Create a Pay By Link on a staging property:staging/create-pay-by-link.js"
   "create-reservation:Create a reservation on a staging property:staging/create-reservation.js"
+  "standup:Generate daily standup write-up via Claude Code:standup"
   "test:Run workspace tests:test"
   "help:Show this help message:"
 )
@@ -135,6 +136,9 @@ run_command() {
     create-reservation)
       exec node "$SCRIPTS_DIR/staging/create-reservation.js" "$@"
       ;;
+    standup)
+      exec "$SCRIPTS_DIR/standup.sh" "$@"
+      ;;
     test)
       cd "$SCRIPT_DIR"
       exec npx vitest run "$@"
@@ -179,6 +183,7 @@ show_help() {
   echo -e "    ${CYAN}fix-git${RESET}       Configure repos for HTTPS auth (fixes git in Claude Code sandbox)"
   echo -e "    ${CYAN}jira-tickets${RESET}  Display your assigned Jira tickets sorted by status"
   echo -e "    ${CYAN}github-prs${RESET}    List your open GitHub pull requests with links"
+  echo -e "    ${CYAN}standup${RESET}       Generate daily standup write-up (accepts day name or N days back)"
   echo -e "    ${CYAN}create-pbl${RESET}         Create a Pay By Link on a staging property"
   echo -e "    ${CYAN}create-reservation${RESET} Create a reservation on a staging property"
   echo -e "    ${CYAN}test${RESET}          Run workspace tests (pass vitest args, e.g. --project clone-repos)"
@@ -208,6 +213,7 @@ interactive_select() {
   menu_names+=("fix-git")     ; menu_descs+=("Configure repos for HTTPS auth (Claude Code sandbox fix)")  ; menu_cmds+=("fix-git")
   menu_names+=("jira-tickets"); menu_descs+=("Display your assigned Jira tickets sorted by status")       ; menu_cmds+=("jira-tickets")
   menu_names+=("github-prs")  ; menu_descs+=("List your open GitHub pull requests with links")            ; menu_cmds+=("github-prs")
+  menu_names+=("standup")    ; menu_descs+=("Generate daily standup write-up via Claude")                   ; menu_cmds+=("standup")
   menu_names+=("create-reservation") ; menu_descs+=("Create a test reservation on a selected property")     ; menu_cmds+=("create-reservation")
   menu_names+=("create-pbl")   ; menu_descs+=("Create a Pay By Link on a staging property")             ; menu_cmds+=("create-pbl")
   menu_names+=("test")        ; menu_descs+=("Run workspace tests")                                              ; menu_cmds+=("test")
@@ -292,7 +298,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
