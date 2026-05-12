@@ -70,6 +70,7 @@ COMMANDS=(
   "create-reservation:Create a reservation on a staging property:staging/create-reservation.js"
   "standup:Generate daily standup write-up via Claude Code:standup"
   "test:Run workspace tests:test"
+  "rebuild-frontend:Rebuild all MFE Docker containers (clears cache, restarts):rebuild-frontend.sh"
   "help:Show this help message:"
 )
 
@@ -125,6 +126,9 @@ run_command() {
       ;;
     fix-environment)
       exec "$SCRIPTS_DIR/fix-environment.sh" "$@"
+      ;;
+    rebuild-frontend)
+      exec "$SCRIPTS_DIR/rebuild-frontend.sh" "$@"
       ;;
     fix-git)
       source "$SCRIPTS_DIR/setup/setup-git-credentials.sh"
