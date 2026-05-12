@@ -11,13 +11,14 @@ Current TODOs
     - [x] [MERGED] mfd-docker-frontend
     - [x] [MERGED] mfd-integrations
     - [x] [MERGED] mfd-modules
-    - [x] [MERGED]     mfd-payments
+    - [x] [MERGED] mfd-payments
     - [x] [MERGED] mfd-remotes
     - [x] [MERGED] mfd-translations
     - [ ] [PR]     webpack-module-federation-types-plugin
 
+- [x] Create a tool to keep track of Jira tickets
+
 - [ ] Create a tool to keep track of current unread Slack messages
-- [ ] Create a tool to keep track of Jira tickets
 
 - [ ] Try to automate creating test reservations with the chrome integration
     - [ ] Try to create a script to automatically generate test reservations on an existing property
