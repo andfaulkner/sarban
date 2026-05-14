@@ -338,7 +338,8 @@
     "slack@claude-plugins-official": true,
     "superpowers@claude-plugins-official": true,
     "frontend-design@claude-plugins-official": true,
-    "skill-creator@claude-plugins-official": true
+    "skill-creator@claude-plugins-official": true,
+    "cb-design@cloudbeds-ai-agents": true
   },
   "sandbox": {
     "enabled": true,
