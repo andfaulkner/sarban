@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-# setup-plugins.sh — Add the Cloudbeds marketplace and install default plugins
+# setup-plugins.sh — Register marketplaces and install project plugins
 #
-# Ensures the cloudbeds-ai-agents marketplace is registered and up to date,
-# then installs any default plugins that aren't already present.
+# Ensures all required marketplaces are registered and up to date, then
+# installs plugins declared in .claude/settings.json enabledPlugins.
 #
 # Can be sourced by setup.sh (inherits variables) or run standalone.
 # =============================================================================
@@ -29,6 +29,15 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   ok()    { echo -e "${GREEN}✔${RESET} $*"; }
 fi
 
+# ─── Marketplace → GitHub repo mapping ───────────────────────────────────────
+
+# Maps marketplace name to the GitHub repo that hosts it.
+# Add new marketplaces here as needed.
+declare -A MARKETPLACE_REPOS=(
+  [cloudbeds-ai-agents]="cloudbeds/ai-agents"
+  [claude-plugins-official]="anthropics/claude-plugins-official"
+)
+
 # ─── Plugin setup ────────────────────────────────────────────────────────────
 
 setup_plugins() {
@@ -37,42 +46,70 @@ setup_plugins() {
     return 0
   fi
 
+  local settings_file="$WORKSPACE/.claude/settings.json"
+  if [[ ! -f "$settings_file" ]]; then
+    warn "No settings.json found at $settings_file — skipping plugin setup"
+    return 0
+  fi
+
   echo ""
   echo -e "${BOLD}Plugin Setup${RESET}"
 
-  # Marketplace
-  local marketplace="cloudbeds-ai-agents"
-  local marketplace_repo="cloudbeds/ai-agents"
-
-  if claude plugin marketplace list 2>/dev/null | grep -q "$marketplace"; then
-    claude plugin marketplace update "$marketplace" &>/dev/null \
-      && ok "Marketplace $marketplace up to date" \
-      || warn "Failed to update marketplace $marketplace"
-  else
-    if claude plugin marketplace add "$marketplace_repo" &>/dev/null; then
-      ok "Added marketplace $marketplace"
-    else
-      warn "Failed to add marketplace $marketplace — skipping plugin installs"
-      return 0
-    fi
-  fi
-
-  # Default plugins to install (plugin@marketplace)
-  local -a default_plugins=(
-    "cb-design@$marketplace"
+  # Discover which marketplaces are referenced by enabledPlugins
+  local -a marketplaces
+  mapfile -t marketplaces < <(
+    jq -r '.enabledPlugins // {} | keys[] | split("@")[1]' \
+      "$settings_file" 2>/dev/null | sort -u
   )
 
-  for plugin_spec in "${default_plugins[@]}"; do
-    local plugin_name="${plugin_spec%%@*}"
-    if claude plugin list 2>/dev/null | grep -q "$plugin_spec"; then
-      ok "Plugin $plugin_name already installed"
+  if [[ ${#marketplaces[@]} -eq 0 ]]; then
+    info "No plugins declared in enabledPlugins"
+    return 0
+  fi
+
+  local installed_list
+  installed_list=$(claude plugin list 2>/dev/null)
+
+  for marketplace in "${marketplaces[@]}"; do
+    local repo="${MARKETPLACE_REPOS[$marketplace]:-}"
+    if [[ -z "$repo" ]]; then
+      warn "No repo mapping for marketplace $marketplace — skipping"
+      continue
+    fi
+
+    # Add or update the marketplace
+    if claude plugin marketplace list 2>/dev/null | grep -q "$marketplace"; then
+      claude plugin marketplace update "$marketplace" &>/dev/null \
+        && ok "Marketplace $marketplace up to date" \
+        || warn "Failed to update marketplace $marketplace"
     else
-      if claude plugin install "$plugin_spec" &>/dev/null; then
-        ok "Installed plugin $plugin_name"
+      if claude plugin marketplace add "$repo" --scope project &>/dev/null; then
+        ok "Added marketplace $marketplace"
       else
-        warn "Failed to install plugin $plugin_name"
+        warn "Failed to add marketplace $marketplace — skipping its plugins"
+        continue
       fi
     fi
+
+    # Install plugins from this marketplace
+    local -a plugins
+    mapfile -t plugins < <(
+      jq -r ".enabledPlugins // {} | keys[] | select(endswith(\"@${marketplace}\"))" \
+        "$settings_file" 2>/dev/null
+    )
+
+    for plugin_spec in "${plugins[@]}"; do
+      local plugin_name="${plugin_spec%%@*}"
+      if echo "$installed_list" | grep -q "$plugin_spec"; then
+        ok "Plugin $plugin_name already installed"
+      else
+        if claude plugin install "$plugin_spec" --scope project &>/dev/null; then
+          ok "Installed plugin $plugin_name"
+        else
+          warn "Failed to install plugin $plugin_name"
+        fi
+      fi
+    done
   done
 }
 
