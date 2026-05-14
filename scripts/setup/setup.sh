@@ -1196,6 +1196,7 @@ setup_statusline() {
 
 source "$SCRIPT_DIR/setup-clone-repos.sh"
 source "$SCRIPT_DIR/setup-git-credentials.sh"
+source "$SCRIPT_DIR/setup-plugins.sh"
 source "$SCRIPTS_DIR/generate-missing-claude-md.sh"
 source "$SCRIPTS_DIR/generate-repo-oneliners.sh"
 source "$SCRIPTS_DIR/generate-integration-map.sh"
@@ -1273,6 +1274,7 @@ main() {
   setup_env
   check_dependencies
   install_pinchtab
+  setup_plugins
   clone_default_repos
   discover_repos
   verify_github_repos
