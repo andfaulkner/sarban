@@ -135,6 +135,38 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
 
   Each PR cross-links PAYM-16147 and PAYM-16330. No AI attribution in commit messages or PR bodies.
 
+## Phase R9 — UX Feedback (from Marcos review, 2026-05-13/14)
+
+Branch: `feat/PAYM-16147-vcc-manual-import-improvements` in mfd-payments, mfd-common, mfd-heads-and-beds.
+
+### Design (use cb-design Nebula audit)
+
+- [x] **R9a — Nebula design system audit + fix** (mfd-payments, `9d3cfa41`)
+  Audited all VCC import components against Nebula tokens. Fixed 19 violations: font sizes bumped from 12px→14px (body text), 11px→12px (secondary); removed legacy blue top-border accent; replaced 4 hardcoded hex colors with theme tokens; removed uppercase on headers (sentence case); aligned heights/spacing to 8px grid; switched badge colorSchemes to Nebula names (brand/muted); used dusk for destructive button; increased dropdown border-radius to 8px.
+
+- [x] **R9b — Reservation search dropdown styling** (mfd-payments, `9d3cfa41`)
+  Updated in the same commit: explicit 14px font sizes on result identifiers and customer names, 12px on date/status line, proper lightning.900 text colors, 8px padding on list items, 8px border radius on dropdown container.
+
+### Functional
+
+- [ ] **R9c — Fix + button activation** (mfd-payments)
+  The + button doesn't activate until you click away from the card field. Root cause: field content isn't set until blur. Fix so the + activates without navigating away from the field.
+
+- [ ] **R9d — Force VCC: change toggle to checkbox** (mfd-payments)
+  The toggle in the Force VCC column is confusing because it looks like it controls card activation. Replace with a simple checkbox that locks (becomes read-only) after submission, so it's clearly just "yes/no force VCC."
+
+- [ ] **R9e — X button behavior: delete vs dismiss** (mfd-payments)
+  Before submission: X clears/dismisses the row (current behavior, fine).
+  After submission: check if the card is deletable via API.
+  - If deletable: X deletes the card with a confirmation prompt.
+  - If not deletable: remove X after submission entirely. Just navigating away dismisses all cards. Move activate/deactivate toggle where X was.
+
+- [ ] **R9f — Separate Activate/Deactivate column** (mfd-payments)
+  Add a column for activate/deactivate that only shows after a card is submitted. Currently there's no way to reactivate a card — add that. The toggle should replace the current confusing placement under "Force VCC."
+
+- [ ] **R9g — Reservation link to actual reservation** (mfd-payments)
+  Make the reservation name/ID in saved rows link to the actual reservation page (e.g. `#/reservations?reservationId=...`) in a new tab.
+
 ## Phase R8 — Rollout
 
 - [ ] **R8 — Post-merge verification on dev-ga then stage-ga**
@@ -142,4 +174,4 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
 
 ---
 
-**Last updated:** 2026-04-23 — R1–R4 + R7 + R5 + R5b complete. All 23 translation keys dispatched. 6 PRs open (all REVIEW_REQUIRED). Remaining: R6 (E2E on 177070), R8 (rollout).
+**Last updated:** 2026-05-14 — R1–R7 complete. R9 added from Marcos UX review. Working on R9a/R9b (design) and R9c–R9g (functional).
