@@ -182,6 +182,7 @@ show_help() {
   echo -e "  ${BOLD}Frontend${RESET}"
   echo -e "    ${CYAN}launch-frontend${RESET}  Start MFE Docker dev environment (setup or start)"
   echo -e "    ${CYAN}fix-environment${RESET}  Triage a broken MFD frontend (containers, Traefik, cookies)"
+  echo -e "    ${CYAN}rebuild-frontend${RESET} Rebuild all MFE Docker containers (clears cache, restarts)"
   echo ""
   echo -e "  ${BOLD}Other${RESET}"
   echo -e "    ${CYAN}fix-git${RESET}       Configure repos for HTTPS auth (fixes git in Claude Code sandbox)"
@@ -214,6 +215,7 @@ interactive_select() {
   menu_names+=("git pull")    ; menu_descs+=("Pull latest in all selected repos")                               ; menu_cmds+=("pull")
   menu_names+=("launch-frontend") ; menu_descs+=("Start MFE Docker dev environment (setup or start)")    ; menu_cmds+=("launch-frontend")
   menu_names+=("fix-environment") ; menu_descs+=("Triage a broken MFD frontend (containers, Traefik, cookies)") ; menu_cmds+=("fix-environment")
+  menu_names+=("rebuild-frontend") ; menu_descs+=("Rebuild all MFE Docker containers (clears cache, restarts)") ; menu_cmds+=("rebuild-frontend")
   menu_names+=("fix-git")     ; menu_descs+=("Configure repos for HTTPS auth (Claude Code sandbox fix)")  ; menu_cmds+=("fix-git")
   menu_names+=("jira-tickets"); menu_descs+=("Display your assigned Jira tickets sorted by status")       ; menu_cmds+=("jira-tickets")
   menu_names+=("github-prs")  ; menu_descs+=("List your open GitHub pull requests with links")            ; menu_cmds+=("github-prs")
@@ -302,7 +304,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
