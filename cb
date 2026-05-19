@@ -206,30 +206,83 @@ show_help() {
 # ─── Interactive selector ────────────────────────────────────────────────────
 
 interactive_select() {
-  # Build menu items (exclude help and shortcut aliases)
-  local -a menu_names=()
-  local -a menu_descs=()
-  local -a menu_cmds=()
+  # ── Item definitions: name|description|command|category ──
+  # Categories: Workspace, Git, Frontend, Productivity, Staging, Docs, Testing
+  local -a _items=(
+    "setup|Configure workspace: select repos, generate context & integration map, etc|setup|Workspace"
+    "migrate|Migrate or symlink repos from another location|migrate|Workspace"
+    "list-repos|List selected repos with descriptions|list-repos|Workspace"
+    "fix-git|Configure repos for HTTPS auth (Claude Code sandbox fix)|fix-git|Workspace"
+    "git status|Display git status for all selected repos|status|Git"
+    "git branches|List current branch for all selected repos|branches|Git"
+    "git changes|List uncommitted changes across all selected repos|changes|Git"
+    "git pull|Pull latest in all selected repos|pull|Git"
+    "launch-frontend|Start MFE Docker dev environment (setup or start)|launch-frontend|Frontend"
+    "fix-environment|Triage a broken MFD frontend (containers, Traefik, cookies)|fix-environment|Frontend"
+    "rebuild-frontend|Rebuild all MFE Docker containers (clears cache, restarts)|rebuild-frontend|Frontend"
+    "jira-tickets|Display your assigned Jira tickets sorted by status|jira-tickets|Productivity"
+    "github-prs|List your open GitHub pull requests with links|github-prs|Productivity"
+    "standup|Generate daily standup write-up via Claude|standup|Productivity"
+    "create-reservation|Create a test reservation on a selected property|create-reservation|Staging"
+    "create-pbl|Create a Pay By Link on a staging property|create-pbl|Staging"
+    "regenerate-api-routes|Regenerate API route map (scans all repos, ~30 min)|regenerate-api-routes|Docs"
+    "test|Run workspace tests|test|Testing"
+  )
 
-  menu_names+=("setup")       ; menu_descs+=("Configure workspace: select repos, generate context & integration map, etc") ; menu_cmds+=("setup")
-  menu_names+=("migrate")     ; menu_descs+=("Migrate or symlink repos from another location")                  ; menu_cmds+=("migrate")
-  menu_names+=("list-repos")  ; menu_descs+=("List selected repos with descriptions")                          ; menu_cmds+=("list-repos")
-  menu_names+=("git status")  ; menu_descs+=("Display git status for all selected repos")                            ; menu_cmds+=("status")
-  menu_names+=("git branches"); menu_descs+=("List current branch for all selected repos")                            ; menu_cmds+=("branches")
-  menu_names+=("git changes") ; menu_descs+=("List uncommitted changes across all selected repos")                  ; menu_cmds+=("changes")
-  menu_names+=("git pull")    ; menu_descs+=("Pull latest in all selected repos")                               ; menu_cmds+=("pull")
-  menu_names+=("launch-frontend") ; menu_descs+=("Start MFE Docker dev environment (setup or start)")    ; menu_cmds+=("launch-frontend")
-  menu_names+=("fix-environment") ; menu_descs+=("Triage a broken MFD frontend (containers, Traefik, cookies)") ; menu_cmds+=("fix-environment")
-  menu_names+=("rebuild-frontend") ; menu_descs+=("Rebuild all MFE Docker containers (clears cache, restarts)") ; menu_cmds+=("rebuild-frontend")
-  menu_names+=("fix-git")     ; menu_descs+=("Configure repos for HTTPS auth (Claude Code sandbox fix)")  ; menu_cmds+=("fix-git")
-  menu_names+=("jira-tickets"); menu_descs+=("Display your assigned Jira tickets sorted by status")       ; menu_cmds+=("jira-tickets")
-  menu_names+=("github-prs")  ; menu_descs+=("List your open GitHub pull requests with links")            ; menu_cmds+=("github-prs")
-  menu_names+=("standup")    ; menu_descs+=("Generate daily standup write-up via Claude")                   ; menu_cmds+=("standup")
-  menu_names+=("create-reservation") ; menu_descs+=("Create a test reservation on a selected property")     ; menu_cmds+=("create-reservation")
-  menu_names+=("create-pbl")   ; menu_descs+=("Create a Pay By Link on a staging property")             ; menu_cmds+=("create-pbl")
-  menu_names+=("test")        ; menu_descs+=("Run workspace tests")                                              ; menu_cmds+=("test")
-  menu_names+=("regenerate-api-routes") ; menu_descs+=("Regenerate API route map (scans all repos, ~30 min)")   ; menu_cmds+=("regenerate-api-routes")
+  # Sort modes: category (default), original, alphabetical
+  local -a sort_modes=("category" "original" "alphabetical")
+  local sort_idx=0  # default to category
 
+  # ── Build display arrays from _items in the current sort order ──
+  local -a menu_names=() menu_descs=() menu_cmds=() menu_cats=()
+  local -a display_indices=()
+
+  _rebuild_menu() {
+    menu_names=() ; menu_descs=() ; menu_cmds=() ; menu_cats=()
+    display_indices=()
+
+    local mode="${sort_modes[$sort_idx]}"
+    local i
+
+    # Build raw arrays
+    local -a raw_names=() raw_descs=() raw_cmds=() raw_cats=()
+    for i in "${!_items[@]}"; do
+      IFS='|' read -r n d c cat <<< "${_items[$i]}"
+      raw_names+=("$n") ; raw_descs+=("$d") ; raw_cmds+=("$c") ; raw_cats+=("$cat")
+    done
+
+    # Build sort-ordered index list
+    local -a ordered=()
+    case "$mode" in
+      original)
+        for i in "${!raw_names[@]}"; do ordered+=("$i"); done
+        ;;
+      alphabetical)
+        local -a pairs=()
+        for i in "${!raw_names[@]}"; do pairs+=("${raw_names[$i]}|$i"); done
+        while IFS='|' read -r _ idx; do
+          ordered+=("$idx")
+        done < <(printf '%s\n' "${pairs[@]}" | sort -t'|' -k1,1f)
+        ;;
+      category)
+        local -a cat_order=("Workspace" "Git" "Frontend" "Productivity" "Staging" "Docs" "Testing")
+        for cat in "${cat_order[@]}"; do
+          for i in "${!raw_cats[@]}"; do
+            [[ "${raw_cats[$i]}" == "$cat" ]] && ordered+=("$i")
+          done
+        done
+        ;;
+    esac
+
+    for i in "${ordered[@]}"; do
+      menu_names+=("${raw_names[$i]}")
+      menu_descs+=("${raw_descs[$i]}")
+      menu_cmds+=("${raw_cmds[$i]}")
+      menu_cats+=("${raw_cats[$i]}")
+    done
+  }
+
+  _rebuild_menu
   local count=${#menu_names[@]}
   local selected=0
 
@@ -250,16 +303,23 @@ interactive_select() {
     echo ""
     echo "${BOLD}cb${RESET} — Cloudbeds workspace CLI"
     echo ""
-    local i
+    local i last_cat=""
+    local mode="${sort_modes[$sort_idx]}"
     for i in $(seq 0 $((count - 1))); do
+      # Show category headers when sorting by category
+      if [[ "$mode" == "category" && "${menu_cats[$i]}" != "$last_cat" ]]; then
+        if [[ -n "$last_cat" ]]; then echo ""; fi
+        printf "  ${BOLD}${YELLOW}%s${RESET}\n" "${menu_cats[$i]}"
+        last_cat="${menu_cats[$i]}"
+      fi
       if [[ $i -eq $selected ]]; then
-        printf "  ${CYAN}${BOLD}▸ %-18s${RESET} %s\n" "${menu_names[$i]}" "${menu_descs[$i]}"
+        printf "  ${CYAN}${BOLD}▸ %-22s${RESET} %s\n" "${menu_names[$i]}" "${menu_descs[$i]}"
       else
-        printf "    %-18s ${DIM}%s${RESET}\n" "${menu_names[$i]}" "${menu_descs[$i]}"
+        printf "    %-22s ${DIM}%s${RESET}\n" "${menu_names[$i]}" "${menu_descs[$i]}"
       fi
     done
     echo ""
-    printf "  ${DIM}↑/↓ Navigate  Enter Select  Esc/q Quit${RESET}"
+    printf "  ${DIM}↑/↓ Navigate  Enter Select  Tab Sort: %-12s  Esc/q Quit${RESET}" "${sort_modes[$sort_idx]}"
   }
 
   _draw_menu
@@ -281,6 +341,20 @@ interactive_select() {
           A) selected=$(( (selected - 1 + count) % count )) ;;
           B) selected=$(( (selected + 1) % count )) ;;
         esac
+        ;;
+      $'\t')  # Tab — cycle sort mode
+        local prev_cmd="${menu_cmds[$selected]}"
+        sort_idx=$(( (sort_idx + 1) % ${#sort_modes[@]} ))
+        _rebuild_menu
+        count=${#menu_names[@]}
+        # Try to keep the same item selected
+        selected=0
+        for i in "${!menu_cmds[@]}"; do
+          if [[ "${menu_cmds[$i]}" == "$prev_cmd" ]]; then
+            selected=$i
+            break
+          fi
+        done
         ;;
       "")  # Enter — run the selected command
         _cleanup_menu
