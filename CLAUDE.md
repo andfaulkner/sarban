@@ -158,6 +158,21 @@ Everything not explicitly allowed in `.gitignore` is ignored (deny-all pattern).
 
 `repos/`, `tmp/`, `.env`, `.mcp.json`, and scratch files are all local-only.
 
+## Diagrams
+
+This workspace uses **PlantUML** for architecture and sequence diagrams. When creating or editing diagrams, use PlantUML syntax (`.puml` files or fenced `plantuml` blocks in markdown).
+
+## Reference Documents
+
+The `docs/reference/` directory contains generated reference documents that map the MFD ecosystem. **Consult these before making cross-repo changes:**
+
+| Document | Contents |
+|----------|----------|
+| `docs/reference/api-route-map.md` | Comprehensive map of every API route to its source repo/file, plus frontend callers, backend-to-backend calls, and gRPC routes |
+| `docs/reference/payments-processing-service-grpc-route-map.md` | Detailed gRPC route map for payments-processing-service with caller analysis |
+
+These documents are regenerable. To update the API route map, run `./cb regenerate-api-routes` (or the script directly at `scripts/recreate-api-routes/regenerate-api-route-map.sh`).
+
 ## Git Workflow (for Child Repos)
 
 - `dev` branch — Development (deploys to dev environment)
