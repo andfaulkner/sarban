@@ -54,6 +54,18 @@ export default defineConfig({
           include: ["scripts/staging/__tests__/*.test.ts"],
         },
       },
+      {
+        test: {
+          name: "regenerate-api-routes",
+          include: ["tests/regenerate-api-routes/unit.test.ts"],
+        },
+      },
+      {
+        test: {
+          name: "cb-menu",
+          include: ["tests/cb-menu/unit.test.ts"],
+        },
+      },
     ],
   },
 });
