@@ -70,6 +70,7 @@ COMMANDS=(
   "create-reservation:Create a reservation on a staging property:staging/create-reservation.js"
   "standup:Generate daily standup write-up via Claude Code:standup"
   "test:Run workspace tests:test"
+  "regenerate-api-routes:Regenerate the API route map (scans all repos, ~30 min):recreate-api-routes/regenerate-api-route-map.sh"
   "rebuild-frontend:Rebuild all MFE Docker containers (clears cache, restarts):rebuild-frontend.sh"
   "help:Show this help message:"
 )
@@ -143,6 +144,9 @@ run_command() {
     standup)
       exec "$SCRIPTS_DIR/standup.sh" "$@"
       ;;
+    regenerate-api-routes)
+      exec "$SCRIPTS_DIR/recreate-api-routes/regenerate-api-route-map.sh" "$@"
+      ;;
     test)
       cd "$SCRIPT_DIR"
       exec npx vitest run "$@"
@@ -192,6 +196,7 @@ show_help() {
   echo -e "    ${CYAN}create-pbl${RESET}         Create a Pay By Link on a staging property"
   echo -e "    ${CYAN}create-reservation${RESET} Create a reservation on a staging property"
   echo -e "    ${CYAN}test${RESET}          Run workspace tests (pass vitest args, e.g. --project clone-repos)"
+  echo -e "    ${CYAN}regenerate-api-routes${RESET}  Regenerate docs/reference/api-route-map.md (~30 min)"
   echo -e "    ${CYAN}help${RESET}          Show this help message"
   echo ""
   echo -e "  ${DIM}Run './cb' with no arguments for an interactive selector.${RESET}"
@@ -223,6 +228,7 @@ interactive_select() {
   menu_names+=("create-reservation") ; menu_descs+=("Create a test reservation on a selected property")     ; menu_cmds+=("create-reservation")
   menu_names+=("create-pbl")   ; menu_descs+=("Create a Pay By Link on a staging property")             ; menu_cmds+=("create-pbl")
   menu_names+=("test")        ; menu_descs+=("Run workspace tests")                                              ; menu_cmds+=("test")
+  menu_names+=("regenerate-api-routes") ; menu_descs+=("Regenerate API route map (scans all repos, ~30 min)")   ; menu_cmds+=("regenerate-api-routes")
 
   local count=${#menu_names[@]}
   local selected=0
@@ -304,7 +310,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
