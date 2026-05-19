@@ -8,6 +8,127 @@ MFD DB ──CDC/Kafka──► payments-processing-service ──gRPC──► 
 
 **One-liner:** MFD's database feeds CDC events into payments-processing-service, which rebuilds payment aggregates and serves them over gRPC to accounting-service (primary) and fiscal-document-service, while also publishing domain events via Kafka back to accounting-service.
 
+## Architecture Diagram
+
+```plantuml
+@startuml
+'https://plantuml.com/component-diagram
+
+skinparam componentStyle rectangle
+skinparam defaultFontSize 11
+skinparam noteFontSize 10
+skinparam arrowThickness 1.5
+skinparam roundcorner 8
+
+title payments-processing-service — Integration Map
+
+' --- Data Sources ---
+
+database "MFD Database\n(a_htl_booking_payments)" as mfddb #lightyellow
+
+' --- Kafka Topics ---
+
+queue "CDC Topic\n{island}.cdc.mfd.acessa\n.a_htl_booking_payments" as cdc_topic #lightyellow
+queue "Domain Events Topic\n{island}.service.mfd\n.events.payments" as domain_topic #lightyellow
+
+' --- Core Service ---
+
+package "payments-processing-service" as pps #lightblue {
+    component "PaymentsCdcConsumer" as consumer
+    database "event_store" as es
+    component "AggregateBuilder" as agg
+    component "PaymentGrpcService" as grpc
+    database "outbox" as outbox
+    component "OutboxScheduler" as outbox_job
+
+    consumer --> es : store CDC events
+    es --> agg : replay events
+    agg --> grpc : serve aggregates
+    agg --> outbox : write domain events
+    outbox --> outbox_job : poll & publish
+}
+
+' --- Upstream Dependency ---
+
+component "payments-configuration-service" as pcs #lightyellow
+grpc ..> pcs : gRPC\nGetDefaultTitle
+
+' --- Downstream: accounting-service ---
+
+package "accounting-service" as acct #lightgreen {
+    component "TransactionStateListener" as tsl
+    component "DepositService" as ds
+    component "FolioForeignCurrencyService" as ffcs
+    component "FolioPaymentDetailsService" as fpds
+    component "UpdateDescriptionScript" as uds
+    component "ExtendedTransactionToResponseConverter" as etrc
+    component "MfdPublicApiTransactionService" as mpats
+    component "PaymentActionsService" as pas
+    component "Domain Event Listener" as del
+}
+
+' --- Downstream: fiscal-document-service ---
+
+component "fiscal-document-service" as fds #lightyellow
+
+' --- Frontend ---
+
+component "React MFEs\n(mfd-folio, mfd-payments)" as mfe #lightyellow
+component "PHP Monolith (mfd)" as mfd #lightyellow
+
+' --- Data Flow: CDC ---
+
+mfddb --> cdc_topic : CDC
+cdc_topic --> consumer : Kafka consume
+
+' --- Data Flow: gRPC (GetPayment) ---
+
+tsl --> grpc : GetPayment\n(1000ms)
+ds --> grpc : GetPayment\n(1000ms)
+ffcs --> grpc : GetPayment\n(1000ms)
+fpds --> grpc : GetPayment\n(1000ms)
+uds --> grpc : GetPayment\n(1000ms)
+
+' --- Data Flow: gRPC (GetPayments) ---
+
+etrc --> grpc : GetPayments\n(2000ms)
+mpats --> grpc : GetPayments\n(2000ms)
+
+' --- Data Flow: gRPC (GetPaymentsActions) ---
+
+pas --> grpc : GetPaymentsActions\n(1000ms)
+
+' --- Data Flow: fiscal-document-service ---
+
+fds --> grpc : gRPC\n(stub wired)
+
+' --- Data Flow: Kafka Outbox ---
+
+outbox_job --> domain_topic : publish PaymentEvent
+domain_topic --> del : Kafka consume
+
+' --- Frontend chain ---
+
+mfe --> mfd : REST
+mfd --> acct : REST / gRPC
+
+note bottom of grpc
+  3 routes exposed:
+  - GetPayment (single)
+  - GetPayments (batch)
+  - GetPaymentsActions
+end note
+
+note bottom of mfd
+  Does NOT call
+  payments-processing-service
+  directly. PHP client exists
+  but is unused.
+end note
+
+@enduml
+```
+
 ## Summary
 
 `payments-processing-service` is a Spring Boot microservice that rebuilds payment state from CDC events using event sourcing. It exposes three gRPC routes — `GetPayment`, `GetPayments`, and `GetPaymentsActions` — all under the `cloudbeds.payment.v1.PaymentService` package. The primary consumer is `accounting-service`, which calls all three routes from eight call sites across transaction listeners, folio services, deposit handling, and the public API layer. `fiscal-document-service` also has the gRPC stub wired but is a lighter consumer. The MFD PHP monolith does not call this service directly — the generated PHP client exists in `vendor/cloudbeds/protos-php` but is unused. Frontend MFEs reach payment data indirectly through REST calls to MFD or accounting-service, which proxy to gRPC behind the scenes. In addition to gRPC, the service publishes domain events to Kafka via an outbox pattern, consumed downstream by accounting-service.
@@ -299,5 +420,5 @@ const actions = await client.getPaymentsActions({
 | Language | Package / Dependency | Status |
 |---|---|---|
 | Java | `com.cloudbeds.payment.v1.PaymentServiceGrpc` (generated from proto) | Active — all 3 routes |
-| PHP | `cloudbeds/protos-php` → `Payment\V1\PaymentServiceClient` | Installed, unused — missing `GetPayments` |
-| JS/TS | N/A — no direct access; goes through REST → accounting-service → gRPC | Indirect only |
+| PHP | `cloudbeds/protos-php` -> `Payment\V1\PaymentServiceClient` | Installed, unused — missing `GetPayments` |
+| JS/TS | N/A — no direct access; goes through REST -> accounting-service -> gRPC | Indirect only |
