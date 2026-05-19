@@ -56,7 +56,8 @@ if [[ -f "$LAST_RUN_FILE" ]]; then
     echo "  ${DIM}Regenerating is likely unnecessary unless repos have changed significantly.${RESET}"
   fi
 elif [[ -f "$OUTPUT_FILE" ]]; then
-  file_date=$(head -5 "$OUTPUT_FILE" | grep -oP '\d{4}-\d{2}-\d{2}' | head -1 || echo "unknown")
+  file_date=$(head -5 "$OUTPUT_FILE" | grep -oE '[0-9]{4}-[0-9]{2}-[0-9]{2}' | head -1)
+  file_date="${file_date:-unknown}"
   echo "  Last generated: ${CYAN}${file_date}${RESET} (from file header)"
 else
   echo "  ${DIM}No existing API route map found. This will be a fresh generation.${RESET}"
