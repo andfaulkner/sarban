@@ -12,18 +12,18 @@ Current TODOs
 - [x] Map backend-to-backend REST calls
 - [x] Map gRPC route calls (reference docs/reference/payments-processing-service-grpc-route-map.md)
 - [x] Write comprehensive output to docs/reference/api-route-map.md
-- [ ] Document PlantUML usage in CLAUDE.md
-- [ ] Add reference to docs/reference/ in CLAUDE.md so Claude knows to consult these docs
-- [ ] Create regeneration script at scripts/recreate-api-routes/regenerate-api-route-map.sh
-    - Script should call clone-all-repos-for-api.sh to pull needed repos
-    - Script should warn the user it takes ~30 min and confirm before running
-    - Script should display the last-updated date and advise against re-running if recent
-    - Script should write a last-run date to scripts/recreate-api-routes/last-run.txt
-    - Script should write output to docs/reference/api-route-map.md
-- [ ] Wire regeneration script into ./cb as a menu option
-- [ ] Add category-based sorting to ./cb interactive menu
-    - Add hotkey to toggle between 3 sort modes: original, alphabetical, by category
-    - Default to "by category"
+- [x] Document PlantUML usage in CLAUDE.md
+- [x] Add reference to docs/reference/ in CLAUDE.md so Claude knows to consult these docs
+- [x] Create regeneration script at scripts/recreate-api-routes/regenerate-api-route-map.sh
+    - Script calls clone-all-repos-for-api.sh to pull needed repos
+    - Script warns user it takes ~30 min and confirms before running
+    - Script displays last-updated date and advises against re-running if recent
+    - Script writes last-run date to scripts/recreate-api-routes/last-run.txt
+    - Script writes output to docs/reference/api-route-map.md
+- [x] Wire regeneration script into ./cb as a menu option
+- [x] Add category-based sorting to ./cb interactive menu
+    - Tab hotkey toggles between 3 sort modes: category (default), original, alphabetical
+    - Category mode groups items: Workspace, Git, Frontend, Productivity, Staging, Docs, Testing
 - [x] Create and push CLAUDE.md files for all repos missing them:
     - [x] [MERGED] mfd-common-externals
     - [x] [MERGED] mfd-common-libs
