@@ -32,6 +32,17 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb changes` | Compact view of repos with uncommitted changes |
 | `./cb pull` | Pull latest in all selected repos |
 | `./cb git <cmd>` | Any multi-repo git subcommand |
+| `./cb jira-tickets` | Display your assigned Jira tickets sorted by status |
+| `./cb github-prs` | List your open GitHub pull requests with links |
+| `./cb launch-frontend` | Start the MFE Docker development environment |
+| `./cb fix-environment` | Diagnose and fix local dev environment issues |
+| `./cb rebuild-frontend` | Rebuild frontend Docker containers |
+| `./cb fix-git` | Fix git credential/auth issues |
+| `./cb standup` | Generate daily standup from recent work |
+| `./cb create-pbl` | Create a Pay By Link on staging |
+| `./cb create-reservation` | Create a test reservation on staging |
+| `./cb open-property` | Open a property dashboard in Chrome |
+| `./cb regenerate-api-routes` | Regenerate the API route map reference doc |
 | `./cb test` | Run workspace tests |
 
 ### `./cb setup` — The Setup Script
@@ -41,24 +52,27 @@ This is the most important script. It configures the entire workspace. The order
 1. **maybe_migrate_repos** — Offer to migrate repos into `repos/` or symlink to an external folder
 2. **setup_env** — Configure `.env` (developer name, email, GitHub username)
 3. **check_dependencies** — Verify git, gh CLI availability
-4. **clone_default_repos** — Clone the default repos if missing (see below)
-5. **discover_repos** — Scan `repos/` for all git repositories
-6. **verify_github_repos** — Cross-reference against the Cloudbeds GitHub org (cached for 10 min)
-7. **detect_backups** — Identify duplicate/backup repo directories
-8. **load_previous_selections** — Restore selections from last run
-9. **interactive_select** — Let user choose which repos to include
-10. **prompt_custom_repos** — Allow adding repos by directory name
-11. **clone_additional_repos** — Browse and clone more repos from the org
-12. **integrate_cloned_repos** — Add newly cloned repos to selections
-13. **generate_missing_claude_md** — Use Claude to generate CLAUDE.md for repos that lack one
-14. **generate_context_file** — Write `.claude/local-repos.md`
-15. **generate_repo_list** — Write `.claude/selected-repos.txt`
-16. **generate_base_branches** — Write `.claude/base-branches.txt` (dev or main per repo)
-17. **generate_skills** — Create `/repo-expert-*` skills for each selected repo
-18. **generate_repo_details** — Use Claude to write `.claude/repo-details.md`
-19. **generate_repo_oneliners** — Use Claude to write `.claude/repo-oneliners.txt`
-20. **generate_integration_map** — Use Claude agent to write `.claude/integration-map/`
-21. **setup_statusline** — Configure Claude Code status line
+4. **install_pinchtab** — Install PinchTab CLI for browser automation
+5. **setup_plugins** — Install Claude Code plugins
+6. **clone_default_repos** — Clone the default repos if missing (see below)
+7. **discover_repos** — Scan `repos/` for all git repositories
+8. **verify_github_repos** — Cross-reference against the Cloudbeds GitHub org (cached for 10 min)
+9. **detect_backups** — Identify duplicate/backup repo directories
+10. **load_previous_selections** — Restore selections from last run
+11. **interactive_select** — Let user choose which repos to include
+12. **prompt_custom_repos** — Allow adding repos by directory name
+13. **clone_additional_repos** — Browse and clone more repos from the org
+14. **integrate_cloned_repos** — Add newly cloned repos to selections
+15. **setup_git_credentials** — Configure git credential helper for GitHub token caching
+16. **generate_missing_claude_md** — Use Claude to generate CLAUDE.md for repos that lack one
+17. **generate_context_file** — Write `.claude/local-repos.md`
+18. **generate_repo_list** — Write `.claude/selected-repos.txt`
+19. **generate_base_branches** — Write `.claude/base-branches.txt` (dev or main per repo)
+20. **generate_skills** — Create `/repo-expert-*` skills for each selected repo
+21. **generate_repo_details** — Use Claude to write `.claude/repo-details.md`
+22. **generate_repo_oneliners** — Use Claude to write `.claude/repo-oneliners.txt`
+23. **generate_integration_map** — Use Claude agent to write `.claude/integration-map/`
+24. **setup_statusline** — Configure Claude Code status line
 
 The setup script lives at `scripts/setup/setup.sh`.
 
@@ -169,7 +183,6 @@ The `docs/reference/` directory contains generated reference documents that map 
 | Document | Contents |
 |----------|----------|
 | `docs/reference/api-route-map.md` | Comprehensive map of every API route to its source repo/file, plus frontend callers, backend-to-backend calls, and gRPC routes |
-| `docs/reference/payments-processing-service-grpc-route-map.md` | Detailed gRPC route map for payments-processing-service with caller analysis |
 
 These documents are regenerable. To update the API route map, run `./cb regenerate-api-routes` (or the script directly at `scripts/recreate-api-routes/regenerate-api-route-map.sh`).
 
@@ -186,7 +199,7 @@ These documents are regenerable. To update the API route map, run `./cb regenera
 
 ```bash
 # Example: .claude/base-branches.txt
-mfd-folio	dev        # → branch from dev
+mfd-modules	dev        # → branch from dev
 mfd-root	main       # → branch from main
 ```
 
@@ -196,7 +209,7 @@ This applies to worktrees, manual branch creation, and PR base branches.
 ```
 type(scope): JIRA-ID description
 
-feat(folio): FOLIO-123 add payment method selector
+feat(core): CORE-123 add payment method selector
 fix(common): COMMON-456 resolve race condition in query cache
 ```
 
@@ -273,7 +286,7 @@ All UI work in MFD **must** follow the **Cloudbeds Nebula design system**. The `
 | `/cb-design:ux-harden` | Production-hardening against edge cases — text overflow, error states, concurrent operations |
 | `/cb-design:ux-onboard` | Onboarding flows, empty states, first-run experiences, feature discovery |
 
-**Mandatory usage:** When writing or modifying React components that render UI, always invoke `/cb-design:nebula-design-system` to validate against Nebula tokens. Do not use hardcoded colors, font sizes, spacing values, or border-radius values — use Nebula tokens. Source of truth for tokens is the `nebula/` folder bundled in the cb-design plugin. Source of truth for component APIs is `@cloudbeds/ui-library` (source repo: `cloudbeds/mfd-nextgen-components`, imported as `mfdCommon/ui-library`).
+**Mandatory usage:** When writing or modifying React components that render UI, always invoke `/cb-design:nebula-design-system` to validate against Nebula tokens. Do not use hardcoded colors, font sizes, spacing values, or border-radius values — use Nebula tokens. Source of truth for tokens is the `nebula/` folder bundled in the cb-design plugin. Source of truth for component APIs is `@cloudbeds/ui-library` (imported as `mfdCommon/ui-library`).
 
 ## Documentation Conventions
 
