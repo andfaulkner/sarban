@@ -197,22 +197,40 @@ cmd_diff() {
 }
 
 cmd_pull() {
+  local verbose=true
+  if [[ "${1:-}" == "-q" || "${1:-}" == "--quiet" ]]; then
+    verbose=false
+    shift
+  fi
+
   while IFS= read -r repo; do
     repo_exists "$repo" || continue
     local branch
     branch=$(run_in_repo "$repo" branch --show-current)
-    printf "  %-35s " "${repo} (${branch})"
 
-    local output
-    if output=$(run_in_repo "$repo" pull --ff-only 2>&1); then
-      if echo "$output" | grep -q "Already up to date"; then
-        echo -e "${DIM}up to date${RESET}"
+    if $verbose; then
+      echo -e "  ${BOLD}${repo}${RESET} (${branch})"
+      local output
+      if output=$(git -C "$REPOS_DIR/$repo" pull --ff-only 2>&1); then
+        echo "$output" | sed 's/^/    /'
       else
-        echo -e "${GREEN}updated${RESET}"
+        echo "$output" | sed 's/^/    /'
+        echo -e "    ${RED}pull failed${RESET}"
       fi
+      echo ""
     else
-      echo -e "${RED}failed${RESET}"
-      echo "$output" | head -3 | sed 's/^/    /'
+      printf "  %-35s " "${repo} (${branch})"
+      local output
+      if output=$(run_in_repo "$repo" pull --ff-only 2>&1); then
+        if echo "$output" | grep -q "Already up to date"; then
+          echo -e "${DIM}up to date${RESET}"
+        else
+          echo -e "${GREEN}updated${RESET}"
+        fi
+      else
+        echo -e "${RED}failed${RESET}"
+        echo "$output" | head -3 | sed 's/^/    /'
+      fi
     fi
   done < <(get_selected_repos)
 }
@@ -302,7 +320,7 @@ cmd_help() {
   echo -e "  ${CYAN}branches${RESET}          Show current branch in each repo"
   echo -e "  ${CYAN}changes${RESET}           Show repos with uncommitted changes (compact)"
   echo -e "  ${CYAN}diff${RESET} [repo]       Show diff for a repo (or all dirty repos)"
-  echo -e "  ${CYAN}pull${RESET}              Pull latest in all repos (current branch)"
+  echo -e "  ${CYAN}pull${RESET} [-q]         Pull latest in all repos (-q for compact output)"
   echo -e "  ${CYAN}checkout${RESET} <branch> Checkout branch in repos that have it"
   echo -e "  ${CYAN}log${RESET} [repo] [n]    Show recent commits (default: 5)"
   echo -e "  ${CYAN}pr${RESET} [repo]         Show your open PRs (requires gh CLI)"
