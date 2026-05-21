@@ -7,7 +7,7 @@ Tokenex Test,Stage,US1,Test,414722,https://hotels.cloudbeds-stage.com/connect/41
 Tokenex Test 2,Stage,US1,Test,173831,https://hotels.cloudbeds-stage.com/connect/173831,Authorize.net,UK,10363263,cduJiz,,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,,,FALSE,FALSE,,,,,,,
 [[BROKEN]] DLocal TH,Stage,US1,Test,916711,https://hotels.cloudbeds-stage.com/connect/916711,DLocal,TH,20029078,gLspo2,,?,?,?,?,?,?,,?,?,?,?,FALSE,,FALSE,,,To be Fixed by: PAYM-12810. BROKEN - DOESN'T LOAD [2024-09-10]. Thai DLocal test account on stage US1.,,
 Vanilla Villas - dLocal - US1 - stage 923344,Stage,US1,Test,923344,https://hotels.cloudbeds-stage.com/connect/923344,DLocal,TH,20028575,tuCF11,,FALSE,TRUE,FALSE,TRUE,FALSE,FALSE,FALSE,,,,FALSE,FALSE,,FALSE,,,,,
-https://hotels.cloudbeds-stage.com/connect/177072,Stage,US1,Test,177072,https://hotels.cloudbeds-stage.com/connect/177072,Stripe Direct,US,20000323,,,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,,,,FALSE,FALSE,,,,,,,
+[Vova] Stripe Direct,Stage,US1,Test,177072,https://hotels.cloudbeds-stage.com/connect/177072,Stripe Direct,US,20000323,,,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,FALSE,,,,FALSE,FALSE,,,,,,,
 Stripe India test,Stage,US1,Test,199538,https://hotels.cloudbeds-stage.com/connect/199538,Stripe Direct,IN,20015848,,,FALSE,FALSE,FALSE,FALSE,TRUE,FALSE,FALSE,FALSE,,FALSE,FALSE,FALSE,,,,,"This property is under the Indian FF. Paypal is supposed to work, but doesn't appear in either MFD or BE.",,
 Alona TEST onboarding US,Stage,US1,Test,335459,https://hotels.cloudbeds-stage.com/connect/335459,Stripe Platform (CBPay),US,20027384,,,FALSE,TRUE,FALSE,TRUE,FALSE,TRUE,FALSE,FALSE,https://billing.cloudbeds-stage.com/20027384/subscription,TRUE,TRUE,TRUE,,TRUE,,,"- cash drawer available
 - Convenience fee available",,
