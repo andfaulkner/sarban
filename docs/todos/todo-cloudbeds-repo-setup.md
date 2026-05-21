@@ -56,6 +56,10 @@ Current TODOs
         - Link ./cb tool to it
         - Allow user to select from the scraped list of properties
 
+- [ ] /ship-ticket skill improvements
+    - [ ] Consider removing the --auto plan review checkpoint once the skill has proven reliable across 5-10 real tickets
+    - [ ] Graduate /ship-ticket implementation phase to parallel sub-agents for independent repos (dependency ordering already identifies which repos are independent — parallelize across independent chains, keep sequential within a chain)
+
 - [ ] Fix "-expert" skills so they're more useful [or alternatively remove them]
   - More emphasis on giving some direct info IN the skill
     - But also tell it where to get more info if the skill is invoked
