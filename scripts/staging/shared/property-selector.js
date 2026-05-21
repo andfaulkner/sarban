@@ -43,6 +43,11 @@ export function loadProperties(opts = {}) {
   const iGateway = col("Gateway");
   const iCountry = col("Country");
   const iPbl = col("PBL");
+  const iCashDrawer = col("Cash Drawer");
+  const iArLedger = col("AR Ledger");
+  const iWhistle = col("Whistle");
+  const iHts = col("HTS");
+  const iTerminal = col("Terminal");
 
   const properties = [];
 
@@ -69,6 +74,11 @@ export function loadProperties(opts = {}) {
       gateway: fields[iGateway],
       country: fields[iCountry],
       pbl,
+      cashDrawer: iCashDrawer >= 0 && fields[iCashDrawer] === "TRUE",
+      arLedger: iArLedger >= 0 && fields[iArLedger] === "TRUE",
+      whistle: iWhistle >= 0 && fields[iWhistle] === "TRUE",
+      hts: iHts >= 0 && fields[iHts] === "TRUE",
+      terminal: iTerminal >= 0 && fields[iTerminal] === "TRUE",
       domain,
     });
   }
