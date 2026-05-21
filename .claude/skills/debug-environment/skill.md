@@ -26,12 +26,22 @@ Diagnose and fix issues with the local MFD development environment (mfd-docker-f
 
 **If an investigation path produces no progress within 3 steps, pivot autonomously.** Do not continue drilling on the same theory, and do not block waiting for user input. Instead:
 1. Log what you tried and **classify the outcome**: either **disproven** (evidence contradicts the theory) or **inconclusive** (couldn't verify — e.g., command syntax failed, auth expired, tool error). This distinction matters.
-2. Rank remaining hypotheses by likelihood — inconclusive theories stay in the pool at reduced priority, disproven ones are eliminated
-3. Pick the cheapest check for the top-ranked remaining hypothesis and proceed immediately
+2. **Synthesize what you learned** — every failed check teaches you something. Ask: "What did I learn from testing this theory that changes my understanding of the problem?" Use that to generate new hypotheses, not just re-rank the original list.
+3. Rank all hypotheses (original + newly generated) by likelihood — inconclusive theories stay in the pool at reduced priority, disproven ones are eliminated
+4. Pick the cheapest check for the top-ranked hypothesis and proceed immediately
 
-Keep cycling through hypotheses until the issue is resolved or all theories are either disproven or exhausted. If only inconclusive theories remain, revisit them with a different verification approach (e.g., try a different command, check logs instead of browser, read source instead of grepping). A theory is not wrong just because a check failed to execute — distinguish "the evidence says no" from "I couldn't gather the evidence."
+### Avoiding the narrowing spiral
 
-**Only stop to ask the user** when you've exhausted your hypotheses or need information you can't obtain yourself (credentials, reproduction steps only they know, etc.). If the user is present and provides input, treat it as a force multiplier — reprioritize based on their hint — but never require it to continue.
+Do NOT rigidly loop over a shrinking list of initial theories. The investigation must evolve:
+
+- **After each pivot**, ask: "Given what I now know, are there new root causes I hadn't considered?" Add them. The hypothesis list should grow and change, not just shrink.
+- **After two full passes** over inconclusive theories with no new evidence, change your approach entirely — the problem may be in a layer you haven't examined (e.g., you've been checking code but the issue is data; you've been checking the frontend but the backend is returning bad responses; you've been checking the container but the host network is broken).
+- **Never revisit an inconclusive theory the same way twice.** If `grep` didn't work, try reading the source directly. If browser automation hit a login wall, check container logs instead. If a command failed, fix the command or find an alternative — don't just retry it.
+- If you find yourself repeatedly cycling over 2-3 remaining theories without making progress, **stop and write a one-paragraph reassessment**: what do you actually know, what have you actually ruled out, and what class of problem haven't you looked at yet? Then generate fresh theories from that reassessment.
+
+A theory is not wrong just because a check failed to execute — distinguish "the evidence says no" from "I couldn't gather the evidence."
+
+**Only stop to ask the user** when you've genuinely exhausted your ability to generate new hypotheses or need information you can't obtain yourself (credentials, reproduction steps only they know, etc.). If the user is present and provides input, treat it as a force multiplier — reprioritize based on their hint — but never require it to continue.
 
 This applies especially to browser automation (hitting login walls, CORS errors) and broad grep searches that return no matches. Prefer direct code inspection and container log analysis over browser reproduction when the latter is friction-heavy.
 
