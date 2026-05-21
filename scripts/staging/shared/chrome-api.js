@@ -315,13 +315,16 @@ export function focusChromeTab(urlContains, opts = {}) {
       const escaped = urlContains.replace(/"/g, '\\"');
       const script = `
 tell application "Google Chrome"
-    repeat with w in windows
-        repeat with t in tabs of w
-            if URL of t contains "${escaped}" then
-                set active tab index of w to (index of t)
+    set wCount to count of windows
+    repeat with wi from 1 to wCount
+        set w to window wi
+        set tCount to count of tabs of w
+        repeat with ti from 1 to tCount
+            if URL of tab ti of w contains "${escaped}" then
+                set active tab index of w to ti
                 set index of w to 1
-                tell application "Google Chrome" to activate
-                return URL of t
+                activate
+                return URL of tab ti of w
             end if
         end repeat
     end repeat
