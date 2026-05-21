@@ -135,7 +135,7 @@ Legend: `[ ]` pending · `[~]` in progress · `[x]` done
 
   Each PR cross-links PAYM-16147 and PAYM-16330. No AI attribution in commit messages or PR bodies.
 
-## Phase R9 — UX Feedback (from Marcos review, 2026-05-13/14)
+## Phase R9 — UX Feedback (from Marcos review, 2026-05-13/14/15)
 
 Branch: `feat/PAYM-16147-vcc-manual-import-improvements` in mfd-payments, mfd-common, mfd-heads-and-beds.
 
@@ -147,25 +147,80 @@ Branch: `feat/PAYM-16147-vcc-manual-import-improvements` in mfd-payments, mfd-co
 - [x] **R9b — Reservation search dropdown styling** (mfd-payments, `9d3cfa41`)
   Updated in the same commit: explicit 14px font sizes on result identifiers and customer names, 12px on date/status line, proper lightning.900 text colors, 8px padding on list items, 8px border radius on dropdown container.
 
+- [x] **R9h — Search results should match main MFD search bar** (mfd-payments, `c97ceae2`)
+  Restyled dropdown to match MFD search: lightning.50 hover, fog.200 item separators, matching box shadow, customer name as primary with identifier right-aligned, dates + status on second line.
+
+- [x] **R9i — Selected reservation in-row display should match Reservations page** (mfd-payments, `c97ceae2`)
+  Added date range and formatted status to reservation display in both saved and editable rows. Uses property date format and sentence-case status labels.
+
+- [x] **R9j — Format status values and dates per property settings** (mfd-payments, `c97ceae2`)
+  Replaced hardcoded `.toLocaleDateString()` with `usePropertyDateFormat` + `date-fns format()`. Raw API status values (e.g., `checked_out`) now formatted to sentence case via `formatStatusLabel` utility.
+
 ### Functional
 
-- [ ] **R9c — Fix + button activation** (mfd-payments)
-  The + button doesn't activate until you click away from the card field. Root cause: field content isn't set until blur. Fix so the + activates without navigating away from the field.
+- [x] **R9c — Fix + button activation** (mfd-payments, `5fa923da`)
+  Removed field tracking entirely. The + button is always clickable once a reservation is selected. Clicking it calls `validate()` which shows inline errors on empty required fields, then submits if valid.
 
-- [ ] **R9d — Force VCC: change toggle to checkbox** (mfd-payments)
-  The toggle in the Force VCC column is confusing because it looks like it controls card activation. Replace with a simple checkbox that locks (becomes read-only) after submission, so it's clearly just "yes/no force VCC."
+- [x] **Stop VCC page from redirecting on direct URL visit** (mfd-core `90e8c4c59c2`, mfd-common `01677a217`, mfd-payments `3dcffefd`)
 
-- [ ] **R9e — X button behavior: delete vs dismiss** (mfd-payments)
-  Before submission: X clears/dismisses the row (current behavior, fine).
-  After submission: check if the card is deletable via API.
-  - If deletable: X deletes the card with a confirmation prompt.
-  - If not deletable: remove X after submission entirely. Just navigating away dismisses all cards. Move activate/deactivate toggle where X was.
+  **Problem:** Visiting `#/vcc-import` directly (cold load or hard refresh) always redirected to `#/dashboard`, even though the React route existed.
 
-- [ ] **R9f — Separate Activate/Deactivate column** (mfd-payments)
-  Add a column for activate/deactivate that only shows after a card is submitted. Currently there's no way to reactivate a card — add that. The toggle should replace the current confusing placement under "Force VCC."
+  **Root cause:** MFD has a dual routing system. During app bootstrap, the legacy mfd-core JavaScript loads before React Router mounts. Specifically, `bet.navigation.ts` in mfd-core processes the current URL hash against a registry of known routes (the legacy menu system from `getMainMenu.ts`). If the hash doesn't match any registered menu item, line 296-297 hard-redirects to the dashboard:
 
-- [ ] **R9g — Reservation link to actual reservation** (mfd-payments)
-  Make the reservation name/ID in saved rows link to the actual reservation page (e.g. `#/reservations?reservationId=...`) in a new tab.
+  ```js
+  // bet.navigation.ts:294-298
+  if (!BET[moduleName] || !BET[moduleName].init) {
+    if (!menuItem || (menuItem as MenuItem).hide) {
+      window.location.hash = `#/${getDefaultRouteName()}`; // → dashboard
+    }
+    return;
+  }
+  ```
+
+  Since `vcc-import` was never registered in the legacy menu, the redirect fired before React Router had a chance to match the route. This is why in-app navigation worked (React was already mounted and handled hash changes directly) but cold loads didn't.
+
+  Other React-only routes like `/reservations` avoid this because they ARE registered in the legacy menu (`getMainMenu.ts` has `{ id: 'reservations', ... }`). The legacy system finds the menu item, skips the redirect, returns early, and React Router takes over.
+
+  **Fix:** Register `vcc-import` as a menu item in mfd-core's `getMainMenu.ts`:
+
+  ```js
+  {
+    id: 'vcc-import',
+    label: 'VCC Import',
+    hiddenAllowed: true,
+  },
+  ```
+
+  This is sufficient because the legacy navigation only needs to *find* the menu item to skip the redirect — it doesn't need a `BET` module or `init` function. The `hiddenAllowed: true` flag is for sidebar configuration (which is dead code — the Vue sidebar was replaced by the React navbar). The item won't appear in any visible menu.
+
+  Additionally, the feature flag gate was removed from the route definition in mfd-common `AppRoutes.tsx` (the route always renders) and from the `VCCImport` component in mfd-payments (the flag only controls the icon's visibility on the Reservations page in mfd-heads-and-beds, not page access).
+
+  **Why other approaches failed:**
+  - Moving the flag check into the component with `isReady` guard: LD reported `isReady: true` but `isEnabled` returned `false` for the cast enum key, so the component redirected anyway.
+  - Nesting under `/cloudbeds_payments/vcc-import`: Would work but changes the URL, which the user didn't want.
+
+  **Tested on stage** via named manifest `paym-16545` — hard refresh on `#/vcc-import` stays on the page.
+
+- [x] **R9d — Force VCC: change toggle to checkbox** (mfd-payments, `a279a553`)
+  Replaced Switch with Checkbox in both editable rows (interactive) and saved rows (locked/disabled). Now clearly "yes/no" without resembling an activate/deactivate control.
+
+- [x] **R9e — X button behavior: delete vs dismiss** (mfd-payments, `a279a553`)
+  Removed X button from saved rows (card deletion not supported via API). Before submission, X still clears/dismisses the row as before.
+
+- [x] **R9f — Activate/Deactivate moved to Actions column** (mfd-payments, `a279a553`)
+  Moved the activate/deactivate Switch from the Force VCC column to the Actions column on saved rows. Inactive rows show a "muted" badge instead.
+
+- [x] **R9g — Bug: dismissing 2nd row doesn't re-show search box** (mfd-payments, `9f58ff56`)
+  `deleteRow` only created a new empty row when all rows were removed. When the deleted row was the only editable one (with saved rows remaining), no empty row was appended. Now checks for any empty/editing row after deletion and appends one if missing.
+
+- [x] **R9h — Reservation link to actual reservation** (mfd-payments, `5e7782e9`)
+  Reservation identifier in saved rows is now a `Link` (lightning.500, underline on hover) that opens `#/reservations?reservationId=<id>` in a new tab.
+
+- [x] **R9l — Ensure all text is translatable** (mfd-payments, `ac27cadc`)
+  Scanned all VCC import files. Found one hardcoded string: "VCCs" section heading in VCCImport.tsx — replaced with `lang('payments/vcc_import_section_title')`. All other user-visible text already goes through `lang()`. Dispatched 2 new keys to Crowdin: `payments/vcc_import_section_title` ("VCCs") and `payments/vcc_import_col_active` ("Active").
+
+- [x] **R9m — Label deactivate column header** (mfd-payments, `ac27cadc`)
+  The Actions column (which now contains the activate/deactivate toggle for saved rows) had no header label. Added "Active" header text via `lang('payments/vcc_import_col_active')` matching the other column headers in style.
 
 ## Phase R8 — Rollout
 
@@ -174,4 +229,4 @@ Branch: `feat/PAYM-16147-vcc-manual-import-improvements` in mfd-payments, mfd-co
 
 ---
 
-**Last updated:** 2026-05-14 — R1–R7 complete. R9 added from Marcos UX review. Working on R9a/R9b (design) and R9c–R9g (functional).
+**Last updated:** 2026-05-15 — R9a/R9b/R9h/R9i/R9j done (design). R9c in progress (verify on stage). Remaining: R9d–R9g, R9k, R9l (functional), R8 (rollout).
