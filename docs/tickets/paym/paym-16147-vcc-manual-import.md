@@ -5,7 +5,10 @@
 **BE stories:** PAYM-16331 (Closed), PAYM-16332 (Closed)
 **Assignee:** Andrew Faulkner
 
-**Status (2026-04-30):** 5 PRs open (mfd#7649 closed — superseded by PAYM-16384). All 23 translation keys dispatched. FE branches rebased. `@cloudbeds/payment-tokenization@3.6.0-vcc.1` published with `horizontal` prop and installed in mfd-common + mfd-payments. `first_six` removed from FE payload. Manual testing in progress.
+**UX improvements ticket:** https://cloudbeds.atlassian.net/browse/PAYM-16545 (In Progress) — UX feedback from Marcos review
+**Assignee:** Andrew Faulkner
+
+**Status (2026-05-20):** Original PAYM-16147 PRs merged (mfd-common-permissions#708, mfd-common#2889, mfd-heads-and-beds#768). mfd-payments#563 and payment-sdk-workspaces#433 still open awaiting review. PAYM-16545 UX improvements branch (`feat/PAYM-16545-vcc-import-ux-improvements`) active in 4 repos (mfd-payments, mfd-common, mfd-heads-and-beds, mfd-core). Named manifest `paym-16545` deployed to stage for testing. All R9 design and functional items complete except rollout (R8).
 
 ---
 
@@ -713,4 +716,257 @@ Known gotcha: direct navigation to `#/vcc-import` on fresh page load redirects t
 
 ---
 
-**Last updated:** 2026-04-30. 5 PRs open (mfd#7649 closed). `@cloudbeds/payment-tokenization@3.6.0-vcc.3` published. Issues 1–5, 7, 8 fixed. Issue 6 deferred. FE branches rebased but not pushed.
+## PAYM-16545 — UX Improvements (May 2026)
+
+**Jira:** https://cloudbeds.atlassian.net/browse/PAYM-16545 (In Progress, assigned to Andrew Faulkner)
+**Origin:** Marcos Borges reviewed the VCC import page on stage (May 13-15) and found multiple UX issues. A separate Jira ticket was created to track the fixes.
+**Named manifest:** `paym-16545` — deployed to stage-ga for testing. Activate with `sessionStorage.devManifest = 'paym-16545'` in the browser console.
+
+**What this ticket covers:** All UX polish for the VCC manual import page — Nebula design system compliance, search dropdown restyling, date/status formatting, Force VCC toggle→checkbox, X button behavior, activate/deactivate column, reservation links, translation completeness, cold-load redirect fix, and a row-deletion bug fix. All code changes are done (R9a–R9m complete). What remains is creating PRs for the improvement branches, getting reviews, and merging.
+
+**Quick resume instructions for a new Claude instance:** The work is on branch `feat/PAYM-16545-vcc-import-ux-improvements` in 4 repos (mfd-payments, mfd-common, mfd-heads-and-beds, mfd-core). All code is committed and pushed. To test on stage, set `sessionStorage.devManifest = 'paym-16545'` and visit `https://hotels.cloudbeds-stage.com/connect/177070#/vcc-import`. Next steps: open PRs for the 4 branches (base `dev` for all except mfd-core which is also `dev`), get reviews, merge, then do rollout verification (R8).
+
+### Branches (all named `feat/PAYM-16545-vcc-import-ux-improvements`)
+
+| Repo | Branch | Base | Pushed | Notes |
+|------|--------|------|--------|-------|
+| mfd-payments | `feat/PAYM-16545-vcc-import-ux-improvements` | `dev` | Yes | 14 commits, all changes |
+| mfd-common | `feat/PAYM-16545-vcc-import-ux-improvements` | `dev` | Yes | Route ungating + revert of nesting attempt |
+| mfd-heads-and-beds | `feat/PAYM-16545-vcc-import-ux-improvements` | `dev` | Yes | Revert of route path change (back to `/vcc-import`) |
+| mfd-core | `feat/PAYM-16545-vcc-import-ux-improvements` | `dev` | Yes | Legacy menu registration for cold-load fix |
+
+**Previous branch name:** `feat/PAYM-16147-vcc-manual-import-improvements` — renamed to `feat/PAYM-16545-vcc-import-ux-improvements` when the Jira ticket was created. Old remote branches deleted.
+
+### All commits on the improvements branch (mfd-payments)
+
+From oldest to newest (14 commits, all on `feat/PAYM-16545-vcc-import-ux-improvements`):
+
+```
+9d3cfa41 fix(PAYM-16147): align VCC import page with Nebula design system
+4148e0e6 fix(PAYM-16147): enable + button without requiring field blur
+dbe1a3ae fix(PAYM-16147): restore + button field tracking with validateOnBlur fix
+c97ceae2 fix(PAYM-16147): align search results with MFD search and format dates/status
+5fa923da fix(PAYM-16147): always allow clicking + button, validate on submit
+cd4c3311 fix(PAYM-16545): add flag check inside VCCImport page component
+d21284dd fix(PAYM-16545): wait for LaunchDarkly before checking flag
+3dcffefd fix(PAYM-16545): remove flag check from VCCImport page component
+a279a553 fix(PAYM-16545): replace Force VCC toggle with checkbox, move activate toggle
+9f58ff56 fix(PAYM-16545): append empty row after deleting the last editable row
+5e7782e9 fix(PAYM-16545): link reservation identifier to reservation page
+ac27cadc fix(PAYM-16545): replace hardcoded VCCs heading, add Active column header
+292c9c61 fix(PAYM-16545): give Active its own dedicated column
+ec30cde1 fix(PAYM-16545): center activate toggle in Active column
+```
+
+### Commits on other repos
+
+**mfd-common** (3 commits):
+```
+54d914950 fix(PAYM-16545): always render /vcc-import route
+24c67e0e7 fix(PAYM-16545): move vcc-import under /cloudbeds_payments to bypass legacy nav
+01677a217 Revert "fix(PAYM-16545): move vcc-import under /cloudbeds_payments to bypass legacy nav"
+```
+Net effect: the `/vcc-import` route in `AppRoutes.tsx` no longer has a feature flag gate — it always renders. The revert undid the `/cloudbeds_payments/vcc-import` nesting.
+
+**mfd-heads-and-beds** (2 commits):
+```
+befbf11c fix(PAYM-16545): update VCC import icon to new route path
+4fc051f4 Revert "fix(PAYM-16545): update VCC import icon to new route path"
+```
+Net effect: no change — the navigate path stays as `/vcc-import`.
+
+**mfd-core** (1 commit):
+```
+90e8c4c59c2 fix(PAYM-16545): register vcc-import in legacy menu to prevent redirect
+```
+Added `{ id: 'vcc-import', label: 'VCC Import', hiddenAllowed: true }` to `getMainMenu.ts`.
+
+### What each fix does (detailed)
+
+#### R9a — Nebula design system audit (mfd-payments, `9d3cfa41`)
+
+Audited all 6 VCC import component files against the Nebula design system tokens. 19 violations fixed:
+
+- **Typography:** Body text bumped from 12px→14px (Nebula `md` token); secondary text from 11px→12px (`sm` token). Table headers changed to 14px/700 weight per Nebula table spec.
+- **Colors:** Replaced 4 hardcoded hex values (`#f2f2f2`, `#ddd`, `#e8e8e8`, `#868585`) with Chakra theme tokens (`gray.50`, `gray.200`, `gray.100`, `gray.400`). Text colors changed from `black.500` to `lightning.900`.
+- **Layout:** Removed legacy blue top-border accent (`borderTopWidth="4px"` + `borderTopColor="blue.500"`). Removed `textTransform="uppercase"` on grid headers (Nebula uses sentence case). Aligned heights to grid: header 35px→36px, row minH 44px→40px.
+- **Spacing:** Aligned to 8px grid: padding 7px→8px, margin 10px→8px, list item py 5px→8px.
+- **Components:** Badge colorSchemes changed from `purple`/`gray` to `brand`/`muted` (Nebula names). Destructive modal button from `colorScheme="red"` to `"dusk"`. Dropdown border-radius from 4px→8px.
+
+Files changed: `VCCImport.tsx`, `VccGridHeader.tsx`, `VccImportGrid.tsx`, `VccImportRow.tsx`, `ReservationSearchField.tsx`, `InactivateConfirmModal.tsx`.
+
+#### R9b — Reservation search dropdown styling (mfd-payments, `9d3cfa41`)
+
+Same commit as R9a. Explicit 14px font sizes on result identifiers and customer names, 12px on date/status line, `lightning.900` text colors, 8px padding, 8px border radius.
+
+#### R9h — Search results match MFD main search bar (mfd-payments, `c97ceae2`)
+
+Restyled `ReservationSearchField.tsx` dropdown to match the pattern from `mfd-common/src/features/Navbar/components/SearchReservationResult.tsx`:
+- Hover background: `lightning.50` (was `gray.100`/`gray.50`)
+- Item separators: `fog.200` top borders between items
+- Box shadow: `0px 3px 6px rgba(0, 0, 0, 0.16), 0px 3px 6px rgba(0, 0, 0, 0.22)` (matching MFD search)
+- Layout: customer name as primary text with identifier right-aligned, dates + status on second line
+- Added `usePropertyDateFormat` + `date-fns format()` for property-specific date formatting
+- Created `formatStatusLabel.ts` utility: converts `checked_out` → "Checked out" (sentence case)
+
+#### R9i — Selected reservation matches Reservations page (mfd-payments, `c97ceae2`)
+
+Same commit as R9h. Added date range and formatted status to the reservation display in both saved rows (read-only) and editable rows (with "Change reservation" link). Uses property date format and sentence-case status.
+
+#### R9j — Format dates/status per property (mfd-payments, `c97ceae2`)
+
+Same commit as R9h/R9i. `usePropertyDateFormat` imported from `mfdCommon/Contracts`. `format()` from `date-fns` replaces hardcoded `.toLocaleDateString()`. Status values from API formatted via `formatStatusLabel()`.
+
+New file created: `src/features/vcc-import/utils/formatStatusLabel.ts`
+
+#### R9c — Fix + button activation (mfd-payments, `5fa923da`)
+
+The original implementation tracked which card fields had fired `onChange` via a `touchedFieldsRef` Set. The + button was disabled until all required fields (cardNumber, cardExpire, cvv) had been touched. Problem: Tokenex iframe `change` events may fire on blur, not on input, so the button stayed disabled while the user was still in the last field.
+
+Multiple approaches were tried and reverted:
+1. `4148e0e6` — Removed tracking entirely, button always enabled → user didn't like (wanted validation feedback)
+2. `dbe1a3ae` — Restored tracking with `validateOnBlur={false}` → still didn't work reliably
+3. `5fa923da` — **Final approach:** Removed tracking entirely. Button always clickable once reservation is selected. Clicking it calls `validate()` on CardTokenForm, which shows inline validation errors on empty required fields. If valid, proceeds to `submit()`.
+
+#### Cold-load redirect fix (mfd-core `90e8c4c59c2`, mfd-common `54d914950`+reverts, mfd-payments `3dcffefd`)
+
+**The problem:** Visiting `#/vcc-import` directly (cold load or hard refresh) always redirected to `#/dashboard`.
+
+**Root cause investigation:** MFD has a dual routing system. During bootstrap, the legacy mfd-core JavaScript (`bet.navigation.ts`) processes the URL hash against a menu registry before React Router mounts. If the hash doesn't match any registered menu item, line 296-297 hard-redirects to dashboard:
+
+```js
+if (!BET[moduleName] || !BET[moduleName].init) {
+  if (!menuItem || (menuItem as MenuItem).hide) {
+    window.location.hash = `#/${getDefaultRouteName()}`; // → dashboard
+  }
+  return;
+}
+```
+
+**Approaches tried and failed:**
+1. Removed flag gate from route in `AppRoutes.tsx` (mfd-common) → route existed but mfd-core still redirected before React Router mounted
+2. Added flag check in VCCImport component with `isReady` guard → LD reported `isReady: true` but `isEnabled('PaymentVccManualImport' as unknown as FeatureFlagKey)` returned `false`, causing redirect
+3. Removed flag check entirely from component → mfd-core still redirected on cold load
+4. Nested route under `/cloudbeds_payments/vcc-import` → worked but changed the URL (user rejected)
+
+**What worked:** Register `vcc-import` in mfd-core's legacy menu system (`getMainMenu.ts`):
+```js
+{ id: 'vcc-import', label: 'VCC Import', hiddenAllowed: true }
+```
+The legacy navigation finds the menu item, skips the redirect, returns early, and React Router takes over. The Vue sidebar that renders menu items is dead code, so the item is invisible. Other React routes like `/reservations` work the same way — they're registered in `getMainMenu.ts`.
+
+**Verified on stage** via named manifest `paym-16545`: hard refresh on `#/vcc-import` stays on the page.
+
+#### R9d — Force VCC toggle → checkbox (mfd-payments, `a279a553`)
+
+Replaced `Switch` with `Checkbox` in the Force VCC column:
+- Editable rows: interactive Checkbox (checked by default, `forceVcc` defaults to `true`)
+- Saved rows: disabled Checkbox showing the declared `forceVccDeclared` value
+
+This eliminates confusion with the activate/deactivate Switch — checkbox is clearly "yes/no" for Force VCC.
+
+#### R9e — X button behavior (mfd-payments, `a279a553`)
+
+Same commit as R9d. Removed the X (CircleXmarkIcon) button from saved rows. Card deletion is not supported via the API. Before submission, X still clears/dismisses the editable row.
+
+#### R9f — Activate/Deactivate relocated (mfd-payments, `a279a553`)
+
+Same commit as R9d/R9e. Moved the activate/deactivate Switch to a new dedicated "Active" column (initially placed in the Actions column, later given its own column in `292c9c61`).
+
+#### R9g — Empty row reappear bug (mfd-payments, `9f58ff56`)
+
+Bug: After saving a card (creating a saved row), if you start editing the new empty row but click X to dismiss it, the search field didn't reappear.
+
+Root cause: `useRows.ts` `deleteRow()` only created a new empty row when `next.length === 0`. But when saved rows remained after deleting the only editable row, `next.length > 0` and no empty row was appended.
+
+Fix: After filtering, check `next.some(row => row.status === 'empty' || row.status === 'editing')`. If no editable row remains, append a fresh `createEmptyRow()`.
+
+#### R9h — Reservation link (mfd-payments, `5e7782e9`)
+
+Wrapped the reservation identifier in saved rows with a `Link` component: `href="#/reservations?reservationId=${row.reservation?.id}"` with `target="_blank"`. Styled with `lightning.500` color and underline on hover.
+
+#### R9l — Translation completeness (mfd-payments, `ac27cadc`)
+
+Scanned all VCC import files for hardcoded English strings. Found one: "VCCs" section heading in `VCCImport.tsx`. Replaced with `lang('payments/vcc_import_section_title')`.
+
+Dispatched 2 new translation keys to Crowdin:
+- `payments/vcc_import_section_title` → "VCCs"
+- `payments/vcc_import_col_active` → "Active"
+
+#### R9m — Active column header (mfd-payments, `ac27cadc` + `292c9c61` + `ec30cde1`)
+
+Initial attempt crammed the "Active" label into the 72px Actions column — text overflowed. Fix: added a dedicated 80px `active` column between Force VCC and Actions.
+
+Current column layout:
+```typescript
+export const VCC_GRID_COLUMN_WIDTHS = {
+  reservation: '24%',
+  card: 'auto',
+  forceVcc: '100px',
+  active: '80px',
+  actions: '72px',
+};
+```
+
+Header row: Reservation | Card details | Force VCC | Active | (empty actions)
+Editable row: Search/reservation | Card form | Checkbox | (empty) | +/X buttons
+Saved row: Reservation link | Card details + badge | Locked checkbox | Switch/badge | (empty)
+
+The Active column has `flexShrink={0}` and an `sx` rule targeting the Switch's inner `<span>` to center it.
+
+### New files created in this session
+
+| File | Repo | Purpose |
+|------|------|---------|
+| `src/features/vcc-import/utils/formatStatusLabel.ts` | mfd-payments | Converts snake_case API status to sentence case |
+
+### Translation keys added in this session
+
+| Key | English Value | Dispatched |
+|-----|--------------|------------|
+| `payments/vcc_import_section_title` | "VCCs" | Yes (May 15) |
+| `payments/vcc_import_col_active` | "Active" | Yes (May 15) |
+
+### Named manifest details
+
+**Name:** `paym-16545`
+**Cluster:** stage-ga
+**Release channel:** dev
+**Repos overridden:**
+- `mfd-common` → `feat/PAYM-16545-vcc-import-ux-improvements`
+- `mfd-payments` → `feat/PAYM-16545-vcc-import-ux-improvements`
+- `mfd-heads-and-beds` → `feat/PAYM-16545-vcc-import-ux-improvements`
+- `mfd-core` → `feat/PAYM-16545-vcc-import-ux-improvements`
+
+**Deployed via:** `gh workflow run deploy-manifest.yaml --repo cloudbeds/mfd-remotes --ref main -f MANIFEST_NAME="paym-16545 (...)" -f CLUSTER="stage-ga" -f RELEASE_CHANNEL="dev" -f MANIFEST_EXTENSION_JSON='...'`
+
+**To activate in browser:** `sessionStorage.devManifest = 'paym-16545'`
+
+**Test URL:** `https://hotels.cloudbeds-stage.com/connect/177070#/vcc-import`
+
+### Remaining work
+
+1. **Get reviews on mfd-payments #563** — still open, no approvals
+2. **Get reviews on payment-sdk-workspaces #433** — still open, no approvals
+3. **Create PRs for PAYM-16545 branches** — the 4 improvement branches need PRs opened
+4. **R8 — Post-merge rollout verification** — verify on dev-ga then stage-ga; enable flag for target property; run test plan; disable flag when done
+5. **Evaluate Cindy's scope expansion** — Channel Collect vs Hotel Collect branching (deferred)
+
+### Slack context
+
+The UX feedback came from DMs with Marcos Borges (Slack channel `D0748MCKYTA`). Key messages:
+- May 13: Marcos found UX issues — font too small, confusing Force VCC toggle, + button not activating, X button misleading
+- May 14: Andrew listed specific changes, Marcos agreed and added nuance (checkbox vs toggle, don't delete cards if API doesn't support it)
+- May 15: Additional items — search results should match MFD search, format dates per property, ensure translatability, bug with search box not reappearing
+
+### Related documents
+
+| File | Contents |
+|------|----------|
+| `docs/tickets/paym/paym-16147-todo.md` | Full TODO list with all phases R1–R9 |
+| `docs/tickets/paym/paym-16147-repos-and-prs.md` | PR status tracker |
+| `docs/tickets/paym/paym-16147-manual-test-plan.md` | Manual test plan for stage verification |
+
+---
+
+**Last updated:** 2026-05-20. PAYM-16545 UX improvements complete (R9a–R9m all done). Original PAYM-16147 PRs: 3 merged, 2 awaiting review. Improvement branches pushed to 4 repos. Named manifest deployed to stage. Remaining: PR reviews, create improvement PRs, rollout.
