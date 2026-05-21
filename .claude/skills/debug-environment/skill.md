@@ -24,10 +24,12 @@ Diagnose and fix issues with the local MFD development environment (mfd-docker-f
 
 ## Pivot Budget
 
-**If an investigation path produces no progress within 3 steps, STOP.** Do not continue drilling on the same theory. Instead:
-1. Summarize what you tried and what you ruled out
-2. List 2-3 alternative hypotheses ranked by likelihood
-3. Propose the cheapest check for each and ask the user which to pursue
+**If an investigation path produces no progress within 3 steps, pivot autonomously.** Do not continue drilling on the same theory, and do not block waiting for user input. Instead:
+1. Log what you tried and what you ruled out (brief, inline — not a separate document)
+2. Rank remaining hypotheses by likelihood and pick the cheapest check for the top one
+3. Proceed immediately with the next hypothesis
+
+Keep cycling through hypotheses until the issue is resolved or all reasonable theories are exhausted. **Only stop to ask the user** when you've exhausted your hypotheses or need information you can't obtain yourself (credentials, reproduction steps only they know, etc.). If the user is present and provides input, treat it as a force multiplier — reprioritize based on their hint — but never require it to continue.
 
 This applies especially to browser automation (hitting login walls, CORS errors) and broad grep searches that return no matches. Prefer direct code inspection and container log analysis over browser reproduction when the latter is friction-heavy.
 
