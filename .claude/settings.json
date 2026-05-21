@@ -330,6 +330,18 @@
           }
         ]
       }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/post-edit-typecheck.sh\"",
+            "timeout": 30000
+          }
+        ]
+      }
     ]
   },
   "enabledPlugins": {
