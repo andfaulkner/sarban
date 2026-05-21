@@ -168,6 +168,10 @@ The key move is to isolate **container vs network vs browser**. `curl` from the 
    ```
    → Issues 8/9 (build failures, stale cache).
 
+## Quick Reference: Known Frontend Errors
+
+**Before diving into the full diagnosis flow, read `known-frontend-errors.md` in this skill's directory.** It's a scannable symptom → cause → fix table covering the most common issues. If the symptom matches, apply the fix directly — no need to run the full diagnostic sequence.
+
 ## Known Issues and Fixes
 
 ### 1. Frontend Docker env not started
