@@ -37,6 +37,8 @@ Current TODOs
 
 - [x] Create a tool to keep track of Jira tickets
 
+- [ ] Create a tool to automatically log in and open a selected hotel in the browser
+
 - [ ] Create a tool to keep track of current unread Slack messages
 
 - [ ] Try to automate creating test reservations with the chrome integration
