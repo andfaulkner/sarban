@@ -331,7 +331,8 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 ## Investigation Discipline
 
 - When debugging, enumerate 2-3 hypotheses upfront and check the cheapest one first — do not commit to a single theory and go deep
-- If an investigation path produces no progress within 2-3 steps, pivot autonomously to the next hypothesis — do not block waiting for user input. Classify stalled theories as **disproven** (evidence contradicts) or **inconclusive** (couldn't verify — e.g., command failed, auth expired). Inconclusive theories stay in the pool for revisit with a different approach; disproven ones are eliminated
+- If an investigation path produces no progress within 2-3 steps, pivot autonomously — do not block waiting for user input. Classify stalled theories as **disproven** (evidence contradicts) or **inconclusive** (couldn't verify). Inconclusive theories stay in the pool for revisit with a different approach; disproven ones are eliminated
+- **After each pivot, synthesize what you learned and generate new hypotheses.** The hypothesis list should grow and evolve based on evidence, not just shrink. If you're cycling over the same 2-3 theories without progress, stop and reassess: what do you actually know, and what class of problem haven't you examined yet?
 - Prefer source-map analysis and direct code inspection over browser reproduction when reproducing UI errors is friction-heavy
 - When the user provides a direct link (Slack thread, PR, ticket), use it immediately rather than searching broadly
 
