@@ -8,6 +8,22 @@ argument-hint: "<JIRA-KEY> [--auto]"
 
 Autonomous pipeline that takes a Jira ticket from description to merged-ready PRs across multiple repos.
 
+## How It Works
+
+This skill is a prompt-only orchestration playbook — there's no script or runtime behind it. Claude reads this file and follows it as a sequenced plan, using tools it already has access to:
+
+1. **Atlassian MCP** fetches the Jira ticket (title, description, acceptance criteria)
+2. **Unblocked MCP** researches prior art, related PRs, team patterns
+3. **Read tool** consults `.claude/repo-details.md`, integration map, and base-branches.txt to identify repos and dependency order
+4. **User checkpoint** — Claude presents the plan and waits (unless `--auto`)
+5. **Bash + Edit** — for each repo: `cd`, create branch, edit files, run `npm run typecheck` / `npm test`, commit
+6. **Bash (gh CLI)** — `gh pr create` for each repo, with cross-links
+7. **Bash (gh CLI)** — polls `gh pr checks` in a loop, reads failure logs
+8. **Fix-pr-checks logic** — if checks fail, reads logs, fixes code, pushes, re-polls
+9. **Agent tool** — dispatches parallel sub-agents during the planning phase for independent research
+
+This runs in your active Claude Code session — you can watch and intervene at any point. For unattended/overnight execution, see "Future: Headless Mode" at the bottom of this file.
+
 ## Arguments
 
 - `<JIRA-KEY>` — required. The Jira ticket ID (e.g., PAYM-12345, FOLIO-6789).
@@ -128,3 +144,29 @@ Optionally post the summary to Slack if the user has configured a notification c
 - If PR creation fails (e.g., branch already exists), check if a PR already exists for this branch and update it instead.
 - If CI monitoring times out (>30 min per PR), stop polling and report current state.
 - If the Jira ticket can't be fetched, ask the user to paste the description directly.
+
+## Future: Headless Mode
+
+This skill currently runs interactively in a Claude Code session. To run it unattended (overnight, fire-and-forget), it would need a wrapper using the Claude Agent SDK:
+
+```
+auto-ship.sh <JIRA-KEY>
+├── Creates a fresh git worktree (isolated workspace)
+├── Launches Claude headlessly: claude -p "<prompt>" --dangerously-skip-permissions
+│   └── The prompt loads this skill with --auto and the Jira key
+├── Claude executes the full pipeline in the worktree
+├── On completion, posts a Slack summary (PR links, CI status, any failures)
+└── Cleans up the worktree if all PRs are green
+```
+
+**What's needed to get there:**
+1. A shell wrapper script (`scripts/auto-ship.sh`) that sets up the worktree, constructs the prompt, and launches `claude -p`
+2. The `--dangerously-skip-permissions` flag (only safe in a sandboxed environment — never on the developer's main machine without a VM or container)
+3. A launchd plist or cron job to trigger it (e.g., poll Jira for tickets in "Ready for Dev" status)
+4. Slack notification on completion (reuse the existing Slack MCP)
+5. A kill switch — a file or flag that stops the daemon from picking up new tickets
+
+**Prerequisites before attempting:**
+- This skill needs to work reliably in interactive mode first (5-10 successful runs)
+- A sandboxed execution environment (Multipass VM, Docker container, or similar) — headless Claude with skip-permissions on an unsandboxed machine is a security risk
+- Confidence that the complexity guardrails catch edge cases (auth changes, migrations, >500 LOC)
