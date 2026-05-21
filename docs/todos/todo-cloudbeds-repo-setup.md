@@ -37,9 +37,13 @@ Current TODOs
 
 - [x] Create a tool to keep track of Jira tickets
 
-- [ ] Create a tool to automatically log in and open a selected hotel in the browser
+- [x] Create a tool to automatically log in and open a selected hotel in the browser
+
+- [ ] Fix the Claude Code scrollback issues you're having
 
 - [ ] Create a tool to keep track of current unread Slack messages
+
+- [ ] Build proper custom sandboxes - multipass VM is the way to go
 
 - [ ] Try to automate creating test reservations with the chrome integration
     - [ ] Try to create a script to automatically generate test reservations on an existing property
