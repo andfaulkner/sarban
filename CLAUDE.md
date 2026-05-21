@@ -320,3 +320,35 @@ Examples:
 - Dashboard: `https://hotels.cloudbeds-stage.com/connect/177070#/dashboard`
 
 The `#/` is critical — do NOT use path-based routes like `/connect/177070/reservations`.
+
+## Verification Before Claiming Done
+
+- After fixes that require a build (rspack, Docker, SDK bundles), verify the change is in the built artifact before claiming completion
+- For browser-based verification, check session validity first — re-auth if redirected to login
+- Do not declare a fix complete based solely on source-file edits
+- Before claiming any task is complete, invoke `/superpowers:verification-before-completion` to run verification commands and confirm output
+
+## Investigation Discipline
+
+- When debugging, enumerate 2-3 hypotheses upfront and check the cheapest one first — do not commit to a single theory and go deep
+- If an investigation path produces no progress within 2-3 steps (browser automation hitting login walls, grep returning no matches), STOP and propose alternative approaches
+- Prefer source-map analysis and direct code inspection over browser reproduction when reproducing UI errors is friction-heavy
+- When the user provides a direct link (Slack thread, PR, ticket), use it immediately rather than searching broadly
+
+## Standup Generation
+
+- When generating standups, scan ALL active branches (including in-progress work) before composing the output
+- Filter out trivial/minor items unless explicitly requested
+- Prefer concise summaries by default; expand only on request
+
+## Slack Communication Reviews
+
+- When asked to review/critique a Slack thread or DM, ask for the direct link upfront if not provided
+- Do not waver or hedge under user pushback if the data supports your assessment; cite specific evidence
+- Avoid vague qualitative terms — use concrete observations
+
+## Shell Scripts
+
+- Use POSIX-compatible tools by default (no `grep -P` on macOS); prefer `grep -E` or `perl`
+- Watch for `set -euo pipefail` interactions with pipes (e.g., `sed`) — test failure paths explicitly
+- Always test regex patterns against the actual target file before committing
