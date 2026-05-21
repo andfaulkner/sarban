@@ -29,17 +29,34 @@ This runs in your active Claude Code session — you can watch and intervene at 
 - `<JIRA-KEY>` — required. The Jira ticket ID (e.g., PAYM-12345, FOLIO-6789).
 - `--auto` — optional. Skip the plan review checkpoint and proceed directly to implementation. **Use with caution** — recommended only after you've seen this skill produce good plans for similar tickets.
 
+## Helper Scripts
+
+Deterministic operations are handled by bash scripts in `scripts/ship-ticket/`. Claude orchestrates them and handles the parts that require judgment (understanding the ticket, deciding what to change, writing code, diagnosing failures).
+
+| Script | What it does |
+|--------|-------------|
+| `find-repos.sh <keywords>` | Keyword-search repo-oneliners.txt for candidate repos |
+| `setup-branches.sh <branch> <repos...>` | Create feature branches from correct base branch per repo |
+| `validate-repos.sh <repos...>` | Run typecheck/lint/test per repo, report pass/fail |
+| `open-prs.sh <jira-key> <title> <repos...>` | Push + open PRs with cross-links and Jira references |
+| `monitor-ci.sh <timeout> <repo#pr...>` | Poll CI checks until all pass or timeout |
+| `report.sh <jira-key> <entries...>` | Generate summary table + JSON audit trail |
+
 ## Phase 1: Gather Context
+
+**Claude does this** — requires understanding the ticket and researching context.
 
 1. **Fetch the Jira ticket** via Atlassian MCP: title, description, acceptance criteria, labels, linked tickets.
 2. **Research via Unblocked MCP**: related PRs, prior art, team patterns, relevant Slack threads. Use `effort: high` — this is a planning task.
 3. **Determine affected repos**:
-   - Search ticket text and acceptance criteria against `.claude/repo-oneliners.txt` for keyword matches
-   - Consult `.claude/repo-details.md` for repo responsibilities
+   - Start with the script: `scripts/ship-ticket/find-repos.sh <keywords from ticket>`
+   - Refine using judgment: consult `.claude/repo-details.md` for repo responsibilities
    - If still ambiguous, consult `.claude/integration-map/README.md` and `repo-interactions.md`
    - If still unclear, ask the user which repos are involved
 
 ## Phase 2: Plan
+
+**Claude does this** — requires judgment about what to change and in what order.
 
 Use parallel sub-agents (via Agent tool) for independent research tasks within this phase — e.g., reading each repo's CLAUDE.md and recent git history can happen simultaneously.
 
@@ -67,20 +84,28 @@ If `--auto` was passed, log the plan inline (brief summary, not the full detail)
 
 ## Phase 3: Implement
 
-Execute sequentially, in dependency order. Each repo follows this loop:
+**Script sets up branches, Claude writes code, script validates.**
 
 <!-- TODO: Graduate to parallel implementation for independent repos once sequential is proven reliable. -->
 <!-- The dependency ordering from Phase 2 already identifies which repos are independent — -->
 <!-- those could be dispatched as parallel sub-agents. Keep the sequential-within-dependency-chain -->
 <!-- constraint; only parallelize across independent chains. -->
 
-For each repo:
+1. **Create all branches at once** (script):
+   ```bash
+   scripts/ship-ticket/setup-branches.sh "feature/JIRA-KEY-description" repo1 repo2 repo3
+   ```
 
-1. **Branch**: `cd repos/<repo>` → `git checkout <base-branch> && git pull && git checkout -b <branch-name>`
-2. **Implement**: Make the changes specified in the plan
-3. **Local validation**: Run the repo's test/lint/typecheck commands
-4. **Self-correct**: If local validation fails, fix and retry — max 3 iterations per repo. If still failing after 3, log what's broken and continue to the next repo (don't block the whole pipeline).
-5. **Commit**: Follow repo-specific commit conventions from its CLAUDE.md. Include the Jira key in the commit message.
+2. **For each repo sequentially** (Claude — requires judgment):
+   - Implement the changes specified in the plan
+   - Commit following repo-specific conventions from its CLAUDE.md. Include the Jira key.
+
+3. **Validate all repos** (script):
+   ```bash
+   scripts/ship-ticket/validate-repos.sh repo1 repo2 repo3
+   ```
+
+4. **Self-correct failures** (Claude — requires judgment): If validation fails for a repo, read the error output, fix the code, re-commit. Max 3 iterations per repo. If still failing after 3, log what's broken and continue (don't block the pipeline).
 
 ### Translation check
 
@@ -92,42 +117,38 @@ If new keys are found, invoke `/cb-mfe:add-mfe-translations` with `git-diff` mod
 
 ## Phase 4: Ship
 
-For each repo with successful local validation:
+**Script handles push + PR creation** — deterministic.
 
-1. **Push**: `git push -u origin <branch-name>`
-2. **Open PR**: Use the `/create-pr` skill logic:
-   - Title: `[REPO] JIRA-KEY: description`
-   - Body: summary of changes, link to Jira ticket
-   - If this repo depends on another repo's PR from this same ticket, add "Depends on cloudbeds/<repo>#<PR-number>" to the body
-3. **Record**: Store the PR URL and number for cross-linking and monitoring
+```bash
+scripts/ship-ticket/open-prs.sh "JIRA-KEY" "PR title from plan" repo1 repo2 repo3
+```
+
+The script pushes branches, creates PRs with Jira links and cross-repo dependency references, and outputs PR URLs.
 
 ## Phase 5: Monitor
 
-For each open PR:
+**Script polls CI, Claude fixes failures.**
 
-1. **Poll CI**: Check GitHub Actions status every 60 seconds (use `/cb:babysit-pr` logic)
-2. **On failure**: Invoke `/fix-pr-checks` logic — diagnose, fix, commit, push, re-poll. Max 3 CI fix cycles per PR.
-3. **On success**: Mark PR as ready and continue monitoring remaining PRs.
-4. **Escalate**: If a PR is still failing after 3 fix cycles, stop monitoring it and report the failure with actionable context.
+1. **Poll CI** (script):
+   ```bash
+   scripts/ship-ticket/monitor-ci.sh 30 cloudbeds/mfd-common#1234 cloudbeds/mfd-folio#567
+   ```
+2. **On failure** (Claude — requires judgment): Invoke `/fix-pr-checks` logic — diagnose why checks failed, fix the code, commit, push. Re-run the monitor script after fixing. Max 3 CI fix cycles per PR.
+3. **Escalate**: If a PR is still failing after 3 fix cycles, stop and report the failure with actionable context.
 
 ## Phase 6: Report
 
-Produce a summary:
+**Script generates the summary** — deterministic.
 
-```
-Ticket: PAYM-12345 — Add authorization widget to reservation drawer
-Status: 3/3 PRs green
-
-| Repo            | Branch                              | PR     | CI     |
-|-----------------|-------------------------------------|--------|--------|
-| mfd-common      | feature/PAYM-12345-auth-widget      | #1234  | ✅     |
-| mfd-folio       | feature/PAYM-12345-auth-widget      | #567   | ✅     |
-| mfd-translations| (auto via cb-mfe:add-mfe-translations) | —   | ✅     |
+```bash
+scripts/ship-ticket/report.sh "JIRA-KEY" \
+  "mfd-common:feature/JIRA-KEY-desc:https://github.com/cloudbeds/mfd-common/pull/1234:pass" \
+  "mfd-folio:feature/JIRA-KEY-desc:https://github.com/cloudbeds/mfd-folio/pull/567:pass"
 ```
 
-If any PRs failed:
-- List the failing checks with brief diagnosis
-- Suggest next steps (manual fix needed, flaky test, infrastructure issue)
+Produces a formatted table and writes a JSON audit trail to `tmp/ship-ticket/`.
+
+If any PRs failed, Claude adds diagnosis and suggested next steps after the script output.
 
 Optionally post the summary to Slack if the user has configured a notification channel.
 
@@ -136,7 +157,7 @@ Optionally post the summary to Slack if the user has configured a notification c
 - **Complexity abort**: If the plan reveals >500 LOC total, >4 repos, or auth/migration/payment-critical changes, warn the user even in `--auto` mode and require explicit confirmation.
 - **No force pushes**: Never force-push. If a rebase is needed, ask the user.
 - **No direct commits to base branches**: Always work on feature branches.
-- **Audit trail**: Write a structured JSON report to `tmp/ship-ticket/<JIRA-KEY>-<timestamp>.json` with: ticket, plan, per-repo branch/PR/CI status, and any errors encountered. This enables post-run debugging.
+- **Audit trail**: `report.sh` writes structured JSON to `tmp/ship-ticket/<JIRA-KEY>-<timestamp>.json` for post-run debugging.
 
 ## Error Recovery
 
