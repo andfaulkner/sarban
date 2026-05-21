@@ -22,6 +22,15 @@ Diagnose and fix issues with the local MFD development environment (mfd-docker-f
 
 > **Maintainer note:** When editing this skill (or any skill/agent/command under `.claude/`), first invoke `/claude-expertise` to load the authoritative reference for SKILL.md frontmatter, file structure, and conventions. Do not rely on memory for frontmatter fields. See `.claude/rules/skill-creation.md`.
 
+## Pivot Budget
+
+**If an investigation path produces no progress within 3 steps, STOP.** Do not continue drilling on the same theory. Instead:
+1. Summarize what you tried and what you ruled out
+2. List 2-3 alternative hypotheses ranked by likelihood
+3. Propose the cheapest check for each and ask the user which to pursue
+
+This applies especially to browser automation (hitting login walls, CORS errors) and broad grep searches that return no matches. Prefer direct code inspection and container log analysis over browser reproduction when the latter is friction-heavy.
+
 ## Diagnosis Approach
 
 1. **Open the page in Chrome** — navigate to the URL the user reports, read console errors and network requests.
