@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Generate a ship-ticket report summarizing repos, branches, PRs, and CI status.
+# Generate a implement-ticket report summarizing repos, branches, PRs, and CI status.
 # Usage: report.sh <jira-key> <repo1:branch:pr_url:status> [repo2:branch:pr_url:status] ...
-# Also writes JSON to tmp/ship-ticket/<jira-key>-<timestamp>.json for audit.
+# Also writes JSON to tmp/implement-ticket/<jira-key>-<timestamp>.json for audit.
 
 set -euo pipefail
 
@@ -16,7 +16,7 @@ fi
 JIRA_KEY="$1"
 shift
 TIMESTAMP=$(date +%Y%m%d-%H%M%S)
-REPORT_DIR="$PROJECT_DIR/tmp/ship-ticket"
+REPORT_DIR="$PROJECT_DIR/tmp/implement-ticket"
 mkdir -p "$REPORT_DIR"
 
 # Print table
@@ -67,4 +67,4 @@ cat > "$REPORT_DIR/${JIRA_KEY}-${TIMESTAMP}.json" << JSONEOF
 JSONEOF
 
 echo ""
-echo "Report written to tmp/ship-ticket/${JIRA_KEY}-${TIMESTAMP}.json"
+echo "Report written to tmp/implement-ticket/${JIRA_KEY}-${TIMESTAMP}.json"
