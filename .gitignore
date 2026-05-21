@@ -33,6 +33,7 @@ tests/install-pinchtab/docker/setup.sh
 !.claude/**
 
 # ─── Gitignored within .claude/ ─────────────────
+.claude/scheduled_tasks.lock
 .claude/settings.local.json
 .claude/local-repos.md
 .claude/selected-repos.txt
