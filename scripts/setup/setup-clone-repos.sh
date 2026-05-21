@@ -93,7 +93,7 @@ declare -a NEWLY_CLONED_REPOS=()
 
 DEFAULT_CLONE_REPOS=(
   mfd mfd-common mfd-core mfd-translations mfd-common-permissions
-  mfd-docker-frontend mfd-remotes mfd-modules mfd-root
+  mfd-docker-frontend mfd-remotes mfd-modules mfd-root mfd-nextgen-components
 )
 
 clone_default_repos() {

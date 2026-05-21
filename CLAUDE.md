@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 This is **ai-workspace** — a meta-repository for the Cloudbeds MyFrontDesk (MFD) ecosystem that solves the problem of using Claude Code with polyrepo setups. It makes Claude aware of the multiple separate codebases that make up MFD and lets it work across them effectively.
 
-The MFD ecosystem is a PHP backend monolith plus a React micro-frontend architecture using Webpack Module Federation. The core repos (always included by default) are: `mfd`, `mfd-common`, `mfd-core`, `mfd-translations`, `mfd-common-permissions`, `mfd-docker-frontend`, `mfd-remotes`, `mfd-modules`, and `mfd-root`. Additional Cloudbeds repos can be added based on what the developer works with.
+The MFD ecosystem is a PHP backend monolith plus a React micro-frontend architecture using Webpack Module Federation. The core repos (always included by default) are: `mfd`, `mfd-common`, `mfd-core`, `mfd-translations`, `mfd-common-permissions`, `mfd-docker-frontend`, `mfd-remotes`, `mfd-modules`, `mfd-root`, and `mfd-nextgen-components`. Additional Cloudbeds repos can be added based on what the developer works with.
 
 This repo does NOT contain application code. It wraps a dynamic set of child repositories (cloned into `repos/`) and provides:
 
@@ -84,7 +84,7 @@ This workspace is dynamic. The repos present vary per developer and per session.
 
 These are cloned automatically if missing during setup:
 
-`mfd`, `mfd-common`, `mfd-core`, `mfd-translations`, `mfd-common-permissions`, `mfd-docker-frontend`, `mfd-remotes`, `mfd-modules`, `mfd-root`
+`mfd`, `mfd-common`, `mfd-core`, `mfd-translations`, `mfd-common-permissions`, `mfd-docker-frontend`, `mfd-remotes`, `mfd-modules`, `mfd-root`, `mfd-nextgen-components`
 
 ### Everything Else Is Selected by the User
 
@@ -286,7 +286,7 @@ All UI work in MFD **must** follow the **Cloudbeds Nebula design system**. The `
 | `/cb-design:ux-harden` | Production-hardening against edge cases — text overflow, error states, concurrent operations |
 | `/cb-design:ux-onboard` | Onboarding flows, empty states, first-run experiences, feature discovery |
 
-**Mandatory usage:** When writing or modifying React components that render UI, always invoke `/cb-design:nebula-design-system` to validate against Nebula tokens. Do not use hardcoded colors, font sizes, spacing values, or border-radius values — use Nebula tokens. Source of truth for tokens is the `nebula/` folder bundled in the cb-design plugin. Source of truth for component APIs is `@cloudbeds/ui-library` (imported as `mfdCommon/ui-library`).
+**Mandatory usage:** When writing or modifying React components that render UI, always invoke `/cb-design:nebula-design-system` to validate against Nebula tokens. Do not use hardcoded colors, font sizes, spacing values, or border-radius values — use Nebula tokens. Source of truth for tokens is the `nebula/` folder bundled in the cb-design plugin. Source of truth for component APIs is `@cloudbeds/ui-library` (source repo: `mfd-nextgen-components`, imported as `mfdCommon/ui-library`).
 
 ## Documentation Conventions
 
