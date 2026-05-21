@@ -56,15 +56,15 @@ Current TODOs
         - Link ./cb tool to it
         - Allow user to select from the scraped list of properties
 
-- [ ] /ship-ticket skill improvements
+- [ ] /implement-ticket skill improvements
     - [ ] Consider removing the --auto plan review checkpoint once the skill has proven reliable across 5-10 real tickets
-    - [ ] Graduate /ship-ticket implementation phase to parallel sub-agents for independent repos (dependency ordering already identifies which repos are independent — parallelize across independent chains, keep sequential within a chain)
+    - [ ] Graduate /implement-ticket implementation phase to parallel sub-agents for independent repos (dependency ordering already identifies which repos are independent — parallelize across independent chains, keep sequential within a chain)
     - [ ] Build headless mode wrapper (scripts/auto-ship.sh) using Claude Agent SDK
         - Shell script creates a git worktree, launches `claude -p` with --dangerously-skip-permissions
         - Posts Slack summary on completion (PR links, CI status, failures)
         - Cleans up worktree if all PRs green
         - Requires sandboxed environment (Multipass VM or Docker) — never run unsandboxed
-        - Prerequisite: /ship-ticket must work reliably in interactive mode first (5-10 successful runs)
+        - Prerequisite: /implement-ticket must work reliably in interactive mode first (5-10 successful runs)
         - Optional: launchd/cron trigger that polls Jira for "Ready for Dev" tickets
 
 - [ ] Fix "-expert" skills so they're more useful [or alternatively remove them]

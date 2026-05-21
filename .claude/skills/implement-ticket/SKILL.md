@@ -1,10 +1,10 @@
 ---
-name: ship-ticket
+name: implement-ticket
 description: Autonomous ticket-to-PR pipeline. Takes a Jira ticket, identifies affected repos, implements changes, runs tests, opens PRs, and monitors CI. Checkpoint after planning by default; pass --auto to skip.
 argument-hint: "<JIRA-KEY> [--auto]"
 ---
 
-# Ship Ticket
+# Implement Ticket
 
 Autonomous pipeline that takes a Jira ticket from description to merged-ready PRs across multiple repos.
 
@@ -31,7 +31,7 @@ This runs in your active Claude Code session — you can watch and intervene at 
 
 ## Helper Scripts
 
-Deterministic operations are handled by bash scripts in `scripts/ship-ticket/`. Claude orchestrates them and handles the parts that require judgment (understanding the ticket, deciding what to change, writing code, diagnosing failures).
+Deterministic operations are handled by bash scripts in `scripts/implement-ticket/`. Claude orchestrates them and handles the parts that require judgment (understanding the ticket, deciding what to change, writing code, diagnosing failures).
 
 | Script | What it does |
 |--------|-------------|
@@ -49,7 +49,7 @@ Deterministic operations are handled by bash scripts in `scripts/ship-ticket/`. 
 1. **Fetch the Jira ticket** via Atlassian MCP: title, description, acceptance criteria, labels, linked tickets.
 2. **Research via Unblocked MCP**: related PRs, prior art, team patterns, relevant Slack threads. Use `effort: high` — this is a planning task.
 3. **Determine affected repos**:
-   - Start with the script: `scripts/ship-ticket/find-repos.sh <keywords from ticket>`
+   - Start with the script: `scripts/implement-ticket/find-repos.sh <keywords from ticket>`
    - Refine using judgment: consult `.claude/repo-details.md` for repo responsibilities
    - If still ambiguous, consult `.claude/integration-map/README.md` and `repo-interactions.md`
    - If still unclear, ask the user which repos are involved
@@ -93,7 +93,7 @@ If `--auto` was passed, log the plan inline (brief summary, not the full detail)
 
 1. **Create all branches at once** (script):
    ```bash
-   scripts/ship-ticket/setup-branches.sh "feature/JIRA-KEY-description" repo1 repo2 repo3
+   scripts/implement-ticket/setup-branches.sh "feature/JIRA-KEY-description" repo1 repo2 repo3
    ```
 
 2. **For each repo sequentially** (Claude — requires judgment):
@@ -102,7 +102,7 @@ If `--auto` was passed, log the plan inline (brief summary, not the full detail)
 
 3. **Validate all repos** (script):
    ```bash
-   scripts/ship-ticket/validate-repos.sh repo1 repo2 repo3
+   scripts/implement-ticket/validate-repos.sh repo1 repo2 repo3
    ```
 
 4. **Self-correct failures** (Claude — requires judgment): If validation fails for a repo, read the error output, fix the code, re-commit. Max 3 iterations per repo. If still failing after 3, log what's broken and continue (don't block the pipeline).
@@ -120,7 +120,7 @@ If new keys are found, invoke `/cb-mfe:add-mfe-translations` with `git-diff` mod
 **Script handles push + PR creation** — deterministic.
 
 ```bash
-scripts/ship-ticket/open-prs.sh "JIRA-KEY" "PR title from plan" repo1 repo2 repo3
+scripts/implement-ticket/open-prs.sh "JIRA-KEY" "PR title from plan" repo1 repo2 repo3
 ```
 
 The script pushes branches, creates PRs with Jira links and cross-repo dependency references, and outputs PR URLs.
@@ -131,7 +131,7 @@ The script pushes branches, creates PRs with Jira links and cross-repo dependenc
 
 1. **Poll CI** (script):
    ```bash
-   scripts/ship-ticket/monitor-ci.sh 30 cloudbeds/mfd-common#1234 cloudbeds/mfd-folio#567
+   scripts/implement-ticket/monitor-ci.sh 30 cloudbeds/mfd-common#1234 cloudbeds/mfd-folio#567
    ```
 2. **On failure** (Claude — requires judgment): Invoke `/fix-pr-checks` logic — diagnose why checks failed, fix the code, commit, push. Re-run the monitor script after fixing. Max 3 CI fix cycles per PR.
 3. **Escalate**: If a PR is still failing after 3 fix cycles, stop and report the failure with actionable context.
@@ -141,12 +141,12 @@ The script pushes branches, creates PRs with Jira links and cross-repo dependenc
 **Script generates the summary** — deterministic.
 
 ```bash
-scripts/ship-ticket/report.sh "JIRA-KEY" \
+scripts/implement-ticket/report.sh "JIRA-KEY" \
   "mfd-common:feature/JIRA-KEY-desc:https://github.com/cloudbeds/mfd-common/pull/1234:pass" \
   "mfd-folio:feature/JIRA-KEY-desc:https://github.com/cloudbeds/mfd-folio/pull/567:pass"
 ```
 
-Produces a formatted table and writes a JSON audit trail to `tmp/ship-ticket/`.
+Produces a formatted table and writes a JSON audit trail to `tmp/implement-ticket/`.
 
 If any PRs failed, Claude adds diagnosis and suggested next steps after the script output.
 
@@ -157,7 +157,7 @@ Optionally post the summary to Slack if the user has configured a notification c
 - **Complexity abort**: If the plan reveals >500 LOC total, >4 repos, or auth/migration/payment-critical changes, warn the user even in `--auto` mode and require explicit confirmation.
 - **No force pushes**: Never force-push. If a rebase is needed, ask the user.
 - **No direct commits to base branches**: Always work on feature branches.
-- **Audit trail**: `report.sh` writes structured JSON to `tmp/ship-ticket/<JIRA-KEY>-<timestamp>.json` for post-run debugging.
+- **Audit trail**: `report.sh` writes structured JSON to `tmp/implement-ticket/<JIRA-KEY>-<timestamp>.json` for post-run debugging.
 
 ## Error Recovery
 
