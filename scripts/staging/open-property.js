@@ -204,6 +204,17 @@ function filterProperties(properties, query) {
 // Interactive TUI property selector (arrow keys, search, favourites)
 // ---------------------------------------------------------------------------
 
+function buildTags(property) {
+  const tags = [];
+  if (property.pbl) tags.push("PBL");
+  if (property.cashDrawer) tags.push("CshD");
+  if (property.arLedger) tags.push("AR");
+  if (property.whistle) tags.push("Whi");
+  if (property.hts) tags.push("HTS");
+  if (property.terminal) tags.push("Trm");
+  return tags.join(",");
+}
+
 function getTerminalSize() {
   return {
     rows: process.stderr.rows || 24,
@@ -237,7 +248,7 @@ export function interactivePropertySelector(allProperties) {
 
     function adjustScroll() {
       const { rows } = getTerminalSize();
-      const visibleRows = rows - 6; // header + search + footer
+      const visibleRows = rows - 7; // header + search + legend + footer
       if (selected < scrollOffset) scrollOffset = selected;
       if (selected >= scrollOffset + visibleRows) scrollOffset = selected - visibleRows + 1;
       if (scrollOffset < 0) scrollOffset = 0;
@@ -245,7 +256,7 @@ export function interactivePropertySelector(allProperties) {
 
     function draw() {
       const { rows, cols } = getTerminalSize();
-      const visibleRows = Math.max(1, rows - 6);
+      const visibleRows = Math.max(1, rows - 7);
 
       // Move to top-left and clear
       process.stderr.write("\x1b[H\x1b[2J");
@@ -272,12 +283,14 @@ export function interactivePropertySelector(allProperties) {
         const isFav = favourites.has(p.propertyId);
         const star = isFav ? STAR : STAR_EMPTY;
         const name = p.name.length > 38 ? p.name.slice(0, 35) + "..." : p.name;
-        const meta = `${p.region.padEnd(4)} ${p.gateway.length > 28 ? p.gateway.slice(0, 25) + "..." : p.gateway.padEnd(28)} ${p.country}`;
+        const gw = p.gateway.length > 28 ? p.gateway.slice(0, 25) + "..." : p.gateway.padEnd(28);
+        const tags = buildTags(p);
+        const meta = `${p.region.padEnd(4)} ${gw} ${p.country.padEnd(3)} ${DIM}${tags}${RESET}`;
 
         if (i === selected) {
           process.stderr.write(`  ${CYAN}${BOLD}▸${RESET} ${star} ${CYAN}${BOLD}${name.padEnd(38)}${RESET} ${meta}\n`);
         } else {
-          process.stderr.write(`    ${star} ${name.padEnd(38)} ${DIM}${meta}${RESET}\n`);
+          process.stderr.write(`    ${star} ${name.padEnd(38)} ${DIM}${p.region.padEnd(4)} ${gw} ${p.country.padEnd(3)}${RESET} ${DIM}${tags}${RESET}\n`);
         }
       }
 
@@ -286,8 +299,9 @@ export function interactivePropertySelector(allProperties) {
         process.stderr.write("\n");
       }
 
-      // Footer
-      process.stderr.write(`\n  ${DIM}↑/↓ Navigate  Enter Select  Tab ★Favourite  Esc Quit  Type to search${RESET}`);
+      // Legend + footer
+      process.stderr.write(`  ${DIM}Tags: PBL=Pay By Link  CshD=Cash Drawer  AR=AR Ledger  Whi=Whistle  HTS  Trm=Terminal${RESET}\n`);
+      process.stderr.write(`  ${DIM}↑/↓ Navigate  Enter Select  Tab ★Favourite  Esc Quit  Type to search${RESET}`);
     }
 
     // Enter alternate screen buffer, hide cursor, raw mode
