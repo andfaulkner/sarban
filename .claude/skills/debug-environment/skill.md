@@ -36,7 +36,7 @@ Do NOT rigidly loop over a shrinking list of initial theories. The investigation
 
 - **After each pivot**, ask: "Given what I now know, are there new root causes I hadn't considered?" Add them. The hypothesis list should grow and change, not just shrink.
 - **After two full passes** over inconclusive theories with no new evidence, change your approach entirely — the problem may be in a layer you haven't examined (e.g., you've been checking code but the issue is data; you've been checking the frontend but the backend is returning bad responses; you've been checking the container but the host network is broken).
-- **Never revisit an inconclusive theory the same way twice.** If `grep` didn't work, try reading the source directly. If browser automation hit a login wall, check container logs instead. If a command failed, fix the command or find an alternative — don't just retry it.
+- **Never re-run the exact same failing command.** But iterating on an approach is fine — if `grep` is the right tool and the regex was wrong, fix the regex and retry. The goal is to avoid mindlessly repeating identical actions. Changing the command, fixing syntax, adjusting flags, or narrowing the search scope all count as meaningful iteration.
 - If you find yourself repeatedly cycling over 2-3 remaining theories without making progress, **stop and write a one-paragraph reassessment**: what do you actually know, what have you actually ruled out, and what class of problem haven't you looked at yet? Then generate fresh theories from that reassessment.
 
 A theory is not wrong just because a check failed to execute — distinguish "the evidence says no" from "I couldn't gather the evidence."
