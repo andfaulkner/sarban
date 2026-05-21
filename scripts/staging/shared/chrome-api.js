@@ -199,7 +199,7 @@ function cdpWebSocket(wsUrl) {
 
 const POLL_JS = "window.__cbDone ? window.__cbResult : 'PENDING'";
 
-function sleep(ms) {
+export function sleep(ms) {
   return new Promise((r) => setTimeout(r, ms));
 }
 
@@ -271,7 +271,7 @@ function buildLoginUrl(domain, propertyId) {
   return `https://${domain}`;
 }
 
-function openInChrome(url) {
+export function openInChrome(url) {
   try {
     if (IS_MAC) {
       execSync(`open -a "Google Chrome" ${JSON.stringify(url)}`, { stdio: "ignore", timeout: 5000 });
@@ -284,7 +284,80 @@ function openInChrome(url) {
   }
 }
 
-function openChromeTab(url) {
+/**
+ * Get the URL of the active (front) tab in Chrome without JavaScript injection.
+ * macOS only — uses AppleScript to read Chrome's tab URL property directly.
+ * Returns null on Linux or if Chrome isn't running.
+ */
+export function getActiveTabUrl() {
+  if (!IS_MAC) return null;
+  try {
+    const script = 'tell application "Google Chrome" to return URL of active tab of front window';
+    return execSync(`osascript -e '${script}'`, {
+      encoding: "utf-8",
+      timeout: 5000,
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Find and focus an existing Chrome tab whose URL contains the given string.
+ * macOS: uses AppleScript to activate the tab and bring its window to front.
+ * Linux/CDP: searches /json endpoint for matching tab.
+ * @returns {string|null} The tab's URL if found, or null.
+ */
+export function focusChromeTab(urlContains, opts = {}) {
+  const { cdpPort = 9222 } = opts;
+  if (IS_MAC) {
+    try {
+      const escaped = urlContains.replace(/"/g, '\\"');
+      const script = `
+tell application "Google Chrome"
+    repeat with w in windows
+        repeat with t in tabs of w
+            if URL of t contains "${escaped}" then
+                set active tab index of w to (index of t)
+                set index of w to 1
+                tell application "Google Chrome" to activate
+                return URL of t
+            end if
+        end repeat
+    end repeat
+    return "NOT_FOUND"
+end tell`;
+      const result = execSync(`osascript -e '${script.replace(/'/g, "'\"'\"'")}'`, {
+        encoding: "utf-8",
+        timeout: 5000,
+      }).trim();
+      return result === "NOT_FOUND" ? null : result;
+    } catch {
+      return null;
+    }
+  }
+
+  // CDP fallback (Linux)
+  try {
+    const tabs = JSON.parse(
+      execSync(`curl -s http://localhost:${cdpPort}/json`, {
+        encoding: "utf-8",
+        timeout: 3000,
+      }),
+    );
+    const tab = tabs.find((t) => t.url?.includes(urlContains));
+    if (tab) {
+      execSync(
+        `curl -s http://localhost:${cdpPort}/json/activate/${tab.id}`,
+        { timeout: 3000 },
+      );
+      return tab.url;
+    }
+  } catch { /* CDP not available */ }
+  return null;
+}
+
+export function openChromeTab(url) {
   if (IS_MAC) {
     const escaped = url.replace(/"/g, '\\"');
     const script = `tell application "Google Chrome" to open location "${escaped}"`;
