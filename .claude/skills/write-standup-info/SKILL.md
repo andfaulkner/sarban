@@ -150,7 +150,7 @@ After this section, output a visual separator (e.g., a blank line plus `=== Stan
 Write a standup update that sounds like a person talking to their team — natural, conversational, concise. Not a formatted report.
 
 **Structure:**
-- Top-level bullets for major themes of work
+- **3-5 top-level bullets max** for major themes of work — if you have more, merge related items
 - Sub-bullets for details when a theme has multiple pieces (don't force sub-bullets if unnecessary)
 - Mention upcoming context when relevant (e.g., "I'll present it Thursday", "waiting on review")
 - "Today:" section — direct, no markdown header
@@ -166,7 +166,7 @@ Write a standup update that sounds like a person talking to their team — natur
 ## Formatting Rules
 
 - **MUST NOT** reference tickets by their IDs (e.g., PAYM-12821, FOLIO-123) — reference by title/summary instead
-- **SHOULD** keep the entire update brief — speakers get 30-50 seconds (up to 1 min max)
+- **MUST** keep the entire update brief — speakers get 30-50 seconds (up to 1 min max). Default to concise; expand only if the user explicitly asks
 - **SHOULD** group related commits into coherent narrative bullets, not one bullet per commit
 - **SHOULD** mention which repo(s) or area work was done in when it adds clarity
 - **SHOULD NOT** shy away from technical details when the work itself is technical — just keep it concise
