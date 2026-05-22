@@ -137,6 +137,10 @@ From the commits, PRs, and GitHub activity, determine:
 - Any refactoring or technical debt addressed
 - Cross-repo work patterns (e.g., changes in mfd-common that support work in mfd-payments)
 
+**Prioritize Jira tickets.** The standup should be organized around tickets, not repos or commits. If a commit references a Jira key (in the branch name, commit message, or PR title), that ticket is the organizing unit. Group commits by ticket, not by repo. Work that doesn't map to a ticket goes at the end.
+
+**Identify developer relevance.** Read `.claude/squad-members.md` for the list of squad members. For each item, check if it directly involves or affects another squad member — e.g., you reviewed their PR, your change depends on their work, you're blocked on something they own, or you collaborated on it. If so, put their name at the start of the bullet to draw their attention during standup (e.g., "Leandro — reviewed your auth widget PR, left a couple of comments"). **Only use names that appear in `.claude/squad-members.md`** — do not guess or invent names.
+
 **Focus on features, architectural changes, and major bug fixes — this is what people care about.** Technical work (e.g., adding feature flag override capabilities, refactoring architecture, infrastructure changes) is absolutely worth mentioning — describe both the technical capability added and the business problem it solves.
 
 ## Step 7: Check for User Input on Blockers/Next
