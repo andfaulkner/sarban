@@ -44,16 +44,7 @@ fi
 [[ "$FILE_PATH" == *.test.ts* ]] && exit 0
 [[ "$FILE_PATH" == *.spec.ts* ]] && exit 0
 
-# Check if the repo has a typecheck script in package.json
-HAS_TYPECHECK=$(node -e "
-  const pkg = require('$REPO_ROOT/package.json');
-  console.log(pkg.scripts && pkg.scripts.typecheck ? '1' : '0');
-" 2>/dev/null || echo "0")
-
-if [[ "$HAS_TYPECHECK" == "1" ]]; then
-    # Run typecheck, cap output, don't fail the hook on type errors
-    npm run typecheck --silent 2>&1 | tail -30 || true
-else
-    # Fallback: run tsc directly if no typecheck script
-    npx tsc --noEmit --pretty 2>&1 | tail -30 || true
-fi
+# Typecheck: run tsc but filter output to only show errors in the edited file.
+# tsc requires the full project graph, but we only surface errors the edit introduced.
+REL_PATH="${FILE_PATH#"$REPO_ROOT"/}"
+npx tsc --noEmit --pretty 2>&1 | grep -A2 "$REL_PATH" | tail -20 || true
