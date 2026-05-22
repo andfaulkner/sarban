@@ -113,6 +113,12 @@ EOF
   ok "Saved .env"
 }
 
+# ─── Squad setup ───────────────────────────────────────────────────────────
+
+setup_squad() {
+  bash "$WORKSPACE/scripts/setup/setup-squad.sh"
+}
+
 # ─── Dependency checks ──────────────────────────────────────────────────────
 
 check_dependencies() {
@@ -1272,6 +1278,7 @@ main() {
 
   maybe_migrate_repos
   setup_env
+  setup_squad
   check_dependencies
   install_pinchtab
   setup_plugins
