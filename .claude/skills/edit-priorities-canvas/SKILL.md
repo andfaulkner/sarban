@@ -11,7 +11,10 @@ when_to_use: >
   priorities doc, add item to priorities, move item to done
 allowed-tools: >
   mcp__slack__slack_read_canvas mcp__slack__slack_update_canvas
+  mcp__slack__slack_create_canvas
   mcp__slack__slack_read_channel mcp__slack__slack_search_public_and_private
+  mcp__claude_ai_Atlassian__getJiraIssue
+  mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql
   Bash Read Grep Glob
 ---
 
@@ -28,6 +31,32 @@ The primary canvas is `F0A9U4M2STC` (title: "Andrew Priorities").
 
 If the user references a different canvas, use that instead. Always
 `slack_read_canvas` first to get current content and section IDs.
+
+---
+
+## Backup Protocol
+
+**Before making ANY changes**, create a backup as a new Slack canvas:
+
+1. Read the current canvas with `slack_read_canvas`
+2. Create a new canvas with `slack_create_canvas`:
+   - **Title**: `yyyy-mm-dd-bk-andrew-priorities` (e.g. `2026-05-26-bk-andrew-priorities`)
+   - **Content**: The full current content (omit the `# Title` line — just
+     the body from `## _Tasks_` onward)
+
+Do NOT use local file backups. The backup must live in Slack.
+
+---
+
+## Jira Ticket Handling
+
+When the user asks to include a Jira ticket:
+
+1. **Always fetch the actual ticket** using `getJiraIssue` before adding it
+2. Use the **ticket's real summary and type** — not branch names, PR titles,
+   or assumptions about what the ticket might be
+3. PR branch names often reuse ticket numbers for unrelated work — the Jira
+   content is the source of truth
 
 ---
 
@@ -269,7 +298,37 @@ The entire document is written in first-person personal shorthand:
 
 ---
 
-## Slack Canvas API Notes
+## Slack Canvas API — Formatting Rules
+
+### CRITICAL: Sub-item indentation
+
+Use **4-space indentation** for nested list items. This is the only
+indentation depth the Canvas API reliably interprets as nested lists.
+
+```markdown
+1. Top-level item
+    1. First sub-item (4 spaces)
+        1. Sub-sub-item (8 spaces)
+    2. Second sub-item (4 spaces)
+```
+
+**Do NOT use 8-space indentation for first-level sub-items** — the Canvas
+API treats 8+ spaces as code/paragraph continuation, flattening sub-items
+onto the parent's line.
+
+### CRITICAL: Numbered list group separation
+
+The original canvas has intentional `1.` restarts that create visually
+separate numbered list groups (e.g., the VCC epic is group 1, then
+deployment items restart at 1, then WIP items restart at 1, etc.).
+
+**The `update_canvas` replace action normalizes `1.` restarts into
+sequential numbering.** Blank lines between groups are ignored. This is
+a confirmed Slack Canvas API limitation for full-replace operations.
+
+The canvas content is correct even with sequential numbering — the list
+group separation is cosmetic. Numbered sub-items and nesting are preserved
+correctly with 4-space indentation.
 
 ### Before any update
 
@@ -289,9 +348,13 @@ Always call `slack_read_canvas` first to get:
 - Use `action=append` with a section's `section_id`
 - Works well for adding to the end of a list
 
-**Section-targeted replace** (UNRELIABLE for lists):
+**Section-targeted replace** (UNRELIABLE — avoid):
 - `action=replace` with `section_id` on list content sometimes APPENDS
   instead of replacing — this is a Slack Canvas API bug
+- **NEVER replace a section with empty content** — it can delete the
+  section AND adjacent sections, causing data loss
+- **NEVER run parallel section-targeted updates** — they race and can
+  silently drop content
 - Avoid for lists; use full replace instead
 
 ### Known API behaviors
@@ -304,19 +367,28 @@ Always call `slack_read_canvas` first to get:
 
 Before calling any `mcp__slack__*` tool, load its schema first:
 ```
-ToolSearch query="select:mcp__slack__slack_read_canvas,mcp__slack__slack_update_canvas"
+ToolSearch query="select:mcp__slack__slack_read_canvas,mcp__slack__slack_update_canvas,mcp__slack__slack_create_canvas"
+```
+
+Before calling any `mcp__claude_ai_Atlassian__*` tool, load its schema:
+```
+ToolSearch query="select:mcp__claude_ai_Atlassian__getJiraIssue"
 ```
 
 ---
 
 ## Checklist Before Submitting a Canvas Update
 
-1. Read the current canvas first (`slack_read_canvas`)
-2. Every top-level item in Tasks uses the correct tag pattern (or no tag)
-3. Sub-items are deliverables, status notes, or blockers — not implementation steps
-4. Sub-items use plain language (e.g., "fix merge conflicts" not "needs rebase")
-5. Sub-items CAN have links, nested sub-items, and brief annotations
-6. Items moving to Fully Complete have `:white_check_mark: [DONE]` and a date
-7. Items NOT fully shipped stay in Tasks with the appropriate status tag
-8. Full replace omits the title line
-9. No em-dashes anywhere — only regular hyphens
+1. Slack backup canvas created (`yyyy-mm-dd-bk-andrew-priorities`)
+2. Read the current canvas first (`slack_read_canvas`)
+3. Jira tickets fetched and described using actual ticket content
+4. Every top-level item in Tasks uses the correct tag pattern (or no tag)
+5. Sub-items are deliverables, status notes, or blockers — not implementation steps
+6. Sub-items use plain language (e.g., "fix merge conflicts" not "needs rebase")
+7. Sub-items CAN have links, nested sub-items, and brief annotations
+8. Items moving to Fully Complete have `:white_check_mark: [DONE]` and a date
+9. Items NOT fully shipped stay in Tasks with the appropriate status tag
+10. Full replace omits the title line
+11. Sub-items use 4-space indentation (not 8-space)
+12. No em-dashes anywhere — only regular hyphens
+13. After submitting, read the canvas back to verify formatting is intact
