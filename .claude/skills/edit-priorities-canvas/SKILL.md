@@ -57,6 +57,12 @@ When the user asks to include a Jira ticket:
    or assumptions about what the ticket might be
 3. PR branch names often reuse ticket numbers for unrelated work — the Jira
    content is the source of truth
+4. **Never add tickets that were not assigned to the user.** Check the
+   `assignee` field. If a ticket was never assigned to the user, **do not
+   add it** to the canvas. Instead, flag it: "PAYM-XXXXX was never assigned
+   to you — should I still include it?" and wait for confirmation.
+5. If a PR references a ticket that was never assigned to the user, push
+   back and ask for clarification before adding anything.
 
 ---
 
