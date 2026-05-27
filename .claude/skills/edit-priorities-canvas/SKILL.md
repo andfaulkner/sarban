@@ -150,9 +150,10 @@ readable. Format it exactly like this:
 ```
 
 Do NOT collapse the legend into a single line. Each icon definition gets
-its own line. The Slack Canvas API may collapse callout newlines — if the
-read-back shows a single-line legend, that is acceptable as a known API
-behavior, but always SEND it as separate lines.
+its own line. Use **bulleted list syntax** (`- item`) inside the callout —
+plain paragraph lines get collapsed to a single line by the API, but
+bulleted lists preserve separate lines. The API normalizes `-` to `*` on
+save, which renders identically.
 
 ---
 
