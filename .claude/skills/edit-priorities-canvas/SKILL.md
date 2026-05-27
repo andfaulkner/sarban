@@ -220,6 +220,9 @@ Sub-items that represent **distinct deliverables with their own lifecycle**
 same rules as top-level items. Apply the tag that matches the sub-item's
 current state (open PR → `:microscope: [NR]`, merged → `:truck: [ND]`, etc.).
 
+This includes **individual PR links** listed as sub-items — each PR gets
+its own status tag (e.g. `:microscope: **[NR]** [mfd-payments#574](url)`).
+
 Sub-items that are **plain notes, action items, or future tasks** (no
 branch, no PR, no ticket) do NOT get status tags.
 
@@ -313,7 +316,10 @@ When moving an item to Fully Complete:
 1. Add `:white_check_mark: [DONE]` or `:white_check_mark: **[DONE]**` prefix
 2. Add approximate completion date: `[2026-04-28]`
 3. Place at the TOP of the Fully Complete list (newest first)
-4. Preserve any sub-items that were under it
+4. **Strip individual PR links and PR sub-items** — they are no longer
+   relevant once the work is shipped. Keep sub-tickets (Jira links) and
+   contextual notes, but remove PR-level detail.
+5. Preserve any remaining sub-items (sub-tickets, notes) that were under it
 
 ---
 
@@ -383,14 +389,16 @@ Always call `slack_read_canvas` first to get:
 - Use `action=append` with a section's `section_id`
 - Works well for adding to the end of a list
 
-**Section-targeted replace** (UNRELIABLE — avoid):
-- `action=replace` with `section_id` on list content sometimes APPENDS
-  instead of replacing — this is a Slack Canvas API bug
-- **NEVER replace a section with empty content** — it can delete the
+**Section-targeted replace** (BANNED — never use):
+- `action=replace` with `section_id` APPENDS instead of replacing,
+  causing massive duplication of the entire document. This has been
+  confirmed multiple times. **DO NOT USE IT. EVER.**
+- **NEVER replace a section with empty content** — it deletes the
   section AND adjacent sections, causing data loss
-- **NEVER run parallel section-targeted updates** — they race and can
+- **NEVER run parallel section-targeted updates** — they race and
   silently drop content
-- Avoid for lists; use full replace instead
+- **ALWAYS use full replace** (`action=replace` without `section_id`)
+  for ALL updates, no matter how small the change
 
 ### Known API behaviors
 
