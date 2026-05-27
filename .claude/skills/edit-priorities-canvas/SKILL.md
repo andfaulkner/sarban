@@ -110,17 +110,18 @@ that the API returns asterisk syntax.
 
 ## Status Tags
 
-Every tag has an emoji and a bracketed label. The full set:
+Every tag has an emoji and a bracketed label. The full set, with precise
+definitions of what each status means in practice:
 
-| Emoji                  | Tag        | Meaning                        |
-|------------------------|------------|--------------------------------|
-| :white_check_mark:     | `[DONE]`   | Fully complete, shipped        |
-| :deep_work_shovel:     | `[WIP]`    | Work in progress               |
-| 🧪                     | `[NT]`     | Needs testing                  |
-| :microscope:           | `[NR]`     | Needs review                   |
-| :linked_paperclips:    | `[NI]`     | Needs integration              |
-| :truck:                | `[ND]`     | Needs deployment               |
-| :eyes:                 | `[NC]`     | Needs confirmation / checking  |
+| Emoji                  | Tag        | Meaning                        | How to identify                                              |
+|------------------------|------------|--------------------------------|--------------------------------------------------------------|
+| :white_check_mark:     | `[DONE]`   | In production, tested          | Deployed and confirmed working                               |
+| :truck:                | `[ND]`     | Needs deployment               | PRs merged but not yet in production                         |
+| :deep_work_shovel:     | `[WIP]`    | Work in progress               | Branches exist in repos but no PR yet                        |
+| :microscope:           | `[NR]`     | Needs review                   | PR is open but not yet reviewed or merged                    |
+| 🧪                     | `[NT]`     | Needs testing                  | Deployed to staging, needs testing there                     |
+| :eyes:                 | `[NC]`     | Needs confirmation             | In production but not yet confirmed working (rare)           |
+| :linked_paperclips:    | `[NI]`     | Needs integration              | Published as a package but not yet installed in the consuming project (rare; only applies to payment-sdk and payment-tokenization in payment-sdk-workspaces) |
 
 ### Additional modifier tags (not emoji-prefixed)
 
@@ -129,6 +130,29 @@ Every tag has an emoji and a bracketed label. The full set:
 - `[DONE - MOSTLY]` — nearly complete with a known gap
 
 Multiple tags can appear on one item: `:truck: **[ND] [CONFIRM]**`
+
+### Legend Block
+
+The Legend callout must have **one line per icon** so each definition is
+readable. Format it exactly like this:
+
+```
+::: {.callout}
+## Legend
+:white_check_mark: = done
+:truck: **[ND]** = needs deployment
+:deep_work_shovel: **[WIP]** = in progress
+:microscope: **[NR]** = needs review
+🧪 **[NT]** = needs testing
+:eyes: **[NC]** = needs confirmation
+:linked_paperclips: **[NI]** = needs integration
+:::
+```
+
+Do NOT collapse the legend into a single line. Each icon definition gets
+its own line. The Slack Canvas API may collapse callout newlines — if the
+read-back shows a single-line legend, that is acceptable as a known API
+behavior, but always SEND it as separate lines.
 
 ---
 
