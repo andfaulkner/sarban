@@ -430,6 +430,8 @@ jira_ids=$(echo "$all_text" | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' | sort -u 2>/dev/
 DATA_PAYLOAD="=== Standup Data Collection ==="$'\n'
 DATA_PAYLOAD+="Time window: since $CUTOFF_HUMAN"$'\n'
 DATA_PAYLOAD+="Cutoff day: $cutoff_day_name"$'\n'
+DATA_PAYLOAD+="Cutoff ISO: $CUTOFF_ISO"$'\n'
+DATA_PAYLOAD+="Cutoff epoch: $CUTOFF_EPOCH"$'\n'
 DATA_PAYLOAD+="Author: $full_name <$email>"$'\n'
 DATA_PAYLOAD+=""$'\n'
 
