@@ -213,13 +213,17 @@ notes** — not granular implementation steps. Each sub-item must be
 **self-contained**: a reader should understand what it means without needing
 external context from planning docs, investigation notes, or internal labels.
 
-### What sub-items DON'T have
+### Sub-item status tags
 
-1. **No status tag emojis** — never `:microscope:`, `:eyes:`, `:truck:`, etc.
-   Status tag emojis are for top-level items only.
-2. **No status tag brackets** — never `**[NR]**`, `**[WIP]**`, etc. on sub-items
-   (except `:white_check_mark: **[DONE]**` on completed sub-tickets in the
-   Fully Complete section).
+Sub-items that represent **distinct deliverables with their own lifecycle**
+(sub-tickets, PRs, version bumps) SHOULD have status tags following the
+same rules as top-level items. Apply the tag that matches the sub-item's
+current state (open PR → `:microscope: [NR]`, merged → `:truck: [ND]`, etc.).
+
+Sub-items that are **plain notes, action items, or future tasks** (no
+branch, no PR, no ticket) do NOT get status tags.
+
+### What sub-items DON'T have
 3. **No em-dashes** (—) — use regular hyphens (-) if separating context.
 4. **No internal/local labels** — never reference phase codes, milestone IDs,
    or labels from local planning docs (e.g., "R6", "R8", "Phase 3") that
