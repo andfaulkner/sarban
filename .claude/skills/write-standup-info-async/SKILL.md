@@ -43,40 +43,42 @@ Read `.env` at the repository root for:
 If `.env` doesn't exist, tell the user to create it from `.env.example` and stop.
 If `slack_webhook_url` is empty or missing, the command will still generate the standup but skip posting (copy-paste mode only).
 
-## Step 1: Determine the Time Window
+## Step 1: Parallel Data Gathering
 
-Parse the argument and calculate the cutoff timestamp. The standup.sh script handles this internally — you need the day-name or number to pass as an argument.
-
-## Step 2: Parallel Data Gathering
+**DO NOT compute the time window yourself.** The script calculates it correctly from the argument you pass. You will extract the cutoff from its output for use in Slack queries.
 
 **CRITICAL: Fire ALL of the following tool calls in a SINGLE message.** These are independent and must run concurrently.
 
-### 2a — Git + GitHub Data (via script)
+### 1a — Git + GitHub Data (via script)
 ```bash
 ./scripts/standup.sh --data-only [day-name-or-number-if-provided]
 ```
-This script gathers: commits across all repos, uncommitted/unpushed work, GitHub events, enriched PR details (status, review state, reviewers, branch names), PRs awaiting your review, and referenced Jira ticket IDs.
+Pass the user's day-name or number argument directly (e.g., `./scripts/standup.sh --data-only friday`). If no argument, just `./scripts/standup.sh --data-only`.
 
-### 2b — Squad Members
+The script outputs a `Cutoff ISO:` line (e.g., `Cutoff ISO: 2026-05-26T13:00:00Z`) and a `Time window: since ...` line — **extract the `Cutoff ISO` value and use it for ALL subsequent time-bounding** (Slack queries, etc.). Do NOT calculate timestamps yourself.
+
+### 1b — Squad Members
 ```
 Read .claude/squad-members.md
 ```
 
-### 2c — Load Slack MCP Tools
+### 1c — Load Slack MCP Tools
 ```
 ToolSearch: select:mcp__slack__slack_search_public_and_private,mcp__slack__slack_read_thread
 ```
 
-### 2d — Load Jira MCP Tool
+### 1d — Load Jira MCP Tool
 ```
 ToolSearch: select:mcp__claude_ai_Atlassian__getJiraIssue
 ```
 
-## Step 3: Slack + Jira Enrichment
+## Step 2: Slack + Jira Enrichment
 
-After Step 2 completes, fire these MCP calls **in parallel** in a single message:
+After Step 1 completes, **extract the `Cutoff ISO:` value from the script output** — this is your authoritative cutoff timestamp for all time-bounding below. Do NOT recompute or estimate the cutoff yourself.
 
-### 3a — Slack: Your Activity
+Fire these MCP calls **in parallel** in a single message:
+
+### 2a — Slack: Your Activity
 
 Search for messages you sent or that mention you within the standup time window:
 ```
@@ -85,7 +87,7 @@ query: "from:@<full_name>"
 ```
 Look for: discussions, questions answered, decisions made, reviews discussed, work coordination. Capture Slack thread URLs for linking in the async standup.
 
-### 3b — Slack: #payment_devs PR Context
+### 2b — Slack: #payment_devs PR Context
 
 Search for PR-related discussion:
 ```
@@ -94,7 +96,7 @@ query: "in:#payment_devs (PR OR pull request OR review OR merged)"
 ```
 Determine who your PRs are relevant to and capture thread URLs for linking.
 
-### 3c — Slack: Blocker Detection (DEEP SCAN — last 2 days)
+### 2c — Slack: Blocker Detection (DEEP SCAN — last 2 days)
 
 **Run MULTIPLE search queries to find blocking signals.**
 
@@ -122,7 +124,7 @@ Filter to last 2 days.
 
 A blocker is real if: you explicitly said "blocked", a question went unanswered for 24h+, or an environment issue is preventing work.
 
-### 3d — Jira: Ticket Name Lookup
+### 2d — Jira: Ticket Name Lookup
 
 For each Jira ticket ID in the standup.sh output (under `=== Referenced Jira Tickets ===`):
 ```
@@ -132,7 +134,7 @@ fields: ["summary"]
 ```
 Build a map of ticket ID to ticket name and Jira URL. **Fire all lookups in parallel if >5 tickets.**
 
-## Step 4: PR Classification and Enrichment
+## Step 3: PR Classification and Enrichment
 
 The standup.sh script outputs enriched PR data with status classifications:
 - `OPENED` — PR exists, not yet reviewed or merged
@@ -158,7 +160,7 @@ Where `<jira-link>` = `https://cloudbeds.atlassian.net/browse/TICKET-ID` and `<p
 2. If a reviewer is a squad member, put their **first name** at the START of the bullet
 3. Example: `Leandro — PR opened for <https://cloudbeds.atlassian.net/browse/PAYM-123|'Bulk VCC Card Ingestion Page'> ticket, needs your review — <https://github.com/cloudbeds/mfd-payments/pull/456|PR>`
 
-## Step 5: Output — Comprehensive Activity Log
+## Step 4: Output — Comprehensive Activity Log
 
 **This section is NOT for Slack posting — it's for the user's reference (plain text, not mrkdwn).**
 
@@ -173,7 +175,7 @@ Output under `=== Comprehensive Activity Log ===`:
 - Blocker signals from Slack
 - Cross-repo patterns
 
-## Step 6: Output — Async Standup (Slack mrkdwn)
+## Step 5: Output — Async Standup (Slack mrkdwn)
 
 The standup MUST use **Slack mrkdwn format** — directly copy-pasteable into Slack.
 
@@ -194,7 +196,7 @@ The standup MUST use **Slack mrkdwn format** — directly copy-pasteable into Sl
 - What's planned
 ```
 
-**PR language — MUST follow classification rules from Step 4 using Slack hyperlink format.**
+**PR language — MUST follow classification rules from Step 3 using Slack hyperlink format.**
 
 **Include Slack-sourced activity.** Link to Slack threads where relevant: `<slack-thread-url|thread>`.
 
@@ -208,7 +210,7 @@ The standup MUST use **Slack mrkdwn format** — directly copy-pasteable into Sl
 - SHOULD mention repos when it adds clarity
 - DO NOT include minor config/tooling changes unless significant
 
-## Step 7: Output — Suggested Next Steps (Slack mrkdwn)
+## Step 6: Output — Suggested Next Steps (Slack mrkdwn)
 
 Generate a prioritized list of 3-6 items using Slack mrkdwn format:
 
@@ -228,9 +230,9 @@ Priority order:
 5. Slack follow-ups
 6. Prep work (demos, presentations)
 
-## Step 8: Output — Blockers (Slack mrkdwn)
+## Step 7: Output — Blockers (Slack mrkdwn)
 
-If Step 3c found genuine blockers:
+If Step 2c found genuine blockers:
 
 ```
 *Blockers:*
@@ -240,21 +242,21 @@ If Step 3c found genuine blockers:
 
 If NO blockers found, omit this section. Do not fabricate blockers.
 
-## Step 9: Review with User (MANDATORY — NEVER SKIP)
+## Step 8: Review with User (MANDATORY — NEVER SKIP)
 
 **THIS STEP IS ABSOLUTELY MANDATORY. NEVER post to Slack without completing this step.**
 
-1. Display the generated standup message (Steps 6-8 combined) in a code block so the user sees exactly what will be posted.
+1. Display the generated standup message (Steps 5-7 combined) in a code block so the user sees exactly what will be posted.
 2. Ask the user to review. Offer: "Would you like to edit anything before posting?"
 3. If the user requests edits, apply them and show updated message.
 4. Repeat until explicit confirmation ("looks good", "post it", "send it", "yes").
-5. Only proceed to Step 10 after clear confirmation.
+5. Only proceed to Step 9 after clear confirmation.
 
 **If the user says "no", "cancel", "don't post" — STOP. Do not post.**
 
-## Step 10: Post to Slack
+## Step 9: Post to Slack
 
-Only after explicit user confirmation in Step 9.
+Only after explicit user confirmation in Step 8.
 
 If `slack_webhook_url` is empty/missing:
 - Inform the user the message is ready for manual copy-paste

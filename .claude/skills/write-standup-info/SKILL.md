@@ -41,42 +41,42 @@ Read `.env` at the repository root for:
 
 If `.env` doesn't exist, tell the user to create it from `.env.example` and stop.
 
-## Step 1: Determine the Time Window
+## Step 1: Parallel Data Gathering
 
-Parse the argument (day name, number, or default) and calculate the cutoff timestamp. Use `TZ=America/New_York date` commands. Store as both a git-compatible timestamp and an ISO 8601 timestamp.
-
-The standup.sh script handles this calculation internally — you need the day-name or number to pass as an argument to the script, and you need the cutoff for Slack time-bounding.
-
-## Step 2: Parallel Data Gathering
+**DO NOT compute the time window yourself.** The script calculates it correctly from the argument you pass. You will extract the cutoff from its output for use in Slack queries.
 
 **CRITICAL: Fire ALL of the following tool calls in a SINGLE message.** These are independent and must run concurrently for performance.
 
-### 2a — Git + GitHub Data (via script)
+### 1a — Git + GitHub Data (via script)
 ```bash
 ./scripts/standup.sh --data-only [day-name-or-number-if-provided]
 ```
-This script gathers: commits across all repos, uncommitted/unpushed work, GitHub events, enriched PR details (status, review state, reviewers, branch names), PRs awaiting your review, and referenced Jira ticket IDs. It runs its own internal parallelism for GitHub API calls.
+Pass the user's day-name or number argument directly (e.g., `./scripts/standup.sh --data-only friday`). If no argument, just `./scripts/standup.sh --data-only`.
 
-### 2b — Squad Members
+The script outputs a `Cutoff ISO:` line (e.g., `Cutoff ISO: 2026-05-26T13:00:00Z`) and a `Time window: since ...` line — **extract the `Cutoff ISO` value and use it for ALL subsequent time-bounding** (Slack queries, etc.). Do NOT calculate timestamps yourself.
+
+### 1b — Squad Members
 ```
 Read .claude/squad-members.md
 ```
 
-### 2c — Load Slack MCP Tools
+### 1c — Load Slack MCP Tools
 ```
 ToolSearch: select:mcp__slack__slack_search_public_and_private,mcp__slack__slack_read_thread
 ```
 
-### 2d — Load Jira MCP Tool
+### 1d — Load Jira MCP Tool
 ```
 ToolSearch: select:mcp__claude_ai_Atlassian__getJiraIssue
 ```
 
-## Step 3: Slack + Jira Enrichment
+## Step 2: Slack + Jira Enrichment
 
-After Step 2 completes, fire these MCP calls **in parallel** in a single message:
+After Step 1 completes, **extract the `Cutoff ISO:` value from the script output** — this is your authoritative cutoff timestamp for all time-bounding below. Do NOT recompute or estimate the cutoff yourself.
 
-### 3a — Slack: Your Activity
+Fire these MCP calls **in parallel** in a single message:
+
+### 2a — Slack: Your Activity
 
 Search for messages you sent or that mention you within the standup time window:
 ```
@@ -85,7 +85,7 @@ query: "from:@<full_name>"
 ```
 Time-bound the search to the standup window. Look for: discussions participated in, questions answered, decisions made, reviews discussed, work coordination, status updates posted.
 
-### 3b — Slack: #payment_devs PR Context
+### 2b — Slack: #payment_devs PR Context
 
 Search for PR-related discussion in the team channel:
 ```
@@ -94,7 +94,7 @@ query: "in:#payment_devs (PR OR pull request OR review OR merged)"
 ```
 Use this to determine who your PRs are relevant to, find discussion context, and identify if anyone is waiting on your review.
 
-### 3c — Slack: Blocker Detection (DEEP SCAN — last 2 days)
+### 2c — Slack: Blocker Detection (DEEP SCAN — last 2 days)
 
 **This step is critical. Run MULTIPLE search queries to find blocking signals.**
 
@@ -122,7 +122,7 @@ Filter to last 2 days. These affect everyone on the squad.
 
 Combine all signals. A blocker is real if: you explicitly said "blocked", a question went unanswered for 24h+, or an environment issue is preventing work.
 
-### 3d — Jira: Ticket Name Lookup
+### 2d — Jira: Ticket Name Lookup
 
 For each Jira ticket ID found in the standup.sh output (listed under `=== Referenced Jira Tickets ===`), look up the ticket name:
 ```
@@ -134,7 +134,7 @@ Build a map of ticket ID to ticket name (e.g., `PAYM-15355` -> `"Add error repor
 
 **If there are many tickets (>5), fire all lookups in parallel.**
 
-## Step 4: PR Classification and Enrichment
+## Step 3: PR Classification and Enrichment
 
 The standup.sh script outputs enriched PR data with these status classifications:
 - `OPENED` — PR exists, not yet reviewed or merged
@@ -162,9 +162,9 @@ The standup.sh script outputs enriched PR data with these status classifications
 Example: `Leandro — PR opened for 'Bulk VCC Card Ingestion Page' ticket, needs your review`
 
 **#payment_devs cross-reference:**
-Check Slack results from Step 3b. If a PR was discussed in #payment_devs, note who engaged with it — that person may be relevant to the standup item.
+Check Slack results from Step 2b. If a PR was discussed in #payment_devs, note who engaged with it — that person may be relevant to the standup item.
 
-## Step 5: Output — Comprehensive Activity Log
+## Step 4: Output — Comprehensive Activity Log
 
 Output a dense, exhaustive inventory under `=== Comprehensive Activity Log ===`. Include:
 
@@ -172,14 +172,14 @@ Output a dense, exhaustive inventory under `=== Comprehensive Activity Log ===`.
 - All uncommitted/staged/unpushed work (lockfile-only repos filtered out)
 - Every PR with enriched status (OPENED/MERGED/APPROVED/etc., reviewers, Jira ticket name)
 - Slack activity highlights (threads participated in, questions answered, decisions made)
-- Jira tickets referenced (ID and name from Step 3d)
+- Jira tickets referenced (ID and name from Step 2d)
 - PRs awaiting YOUR review (from script output)
-- Blocker signals from Slack (from Step 3c)
+- Blocker signals from Slack (from Step 2c)
 - Cross-repo work patterns
 
 This section uses ticket IDs since it's for the user's own reference, not the public standup.
 
-## Step 6: Output — Standup Summary
+## Step 5: Output — Standup Summary
 
 Write a conversational standup update. Natural, concise, 30-50 seconds spoken.
 
@@ -187,9 +187,9 @@ Write a conversational standup update. Natural, concise, 30-50 seconds spoken.
 - 3-5 top-level bullets for major work themes
 - Sub-bullets for details when needed
 - "Today:" section at end
-- No "Blockers:" unless real blockers found (see Step 8)
+- No "Blockers:" unless real blockers found (see Step 7)
 
-**PR language — MUST follow the classification rules from Step 4.** Always use the Jira ticket name (from Step 3d), never the ticket ID.
+**PR language — MUST follow the classification rules from Step 3.** Always use the Jira ticket name (from Step 2d), never the ticket ID.
 
 **Include Slack-sourced activity.** Discussions, decisions, and coordination in Slack channels are real work — include them alongside git activity. If you spent time discussing architecture in a thread, that's standup-worthy.
 
@@ -204,7 +204,7 @@ Write a conversational standup update. Natural, concise, 30-50 seconds spoken.
 - Keep brief — max 1 minute spoken
 - Don't include minor config/tooling changes unless significant
 
-## Step 7: Output — Suggested Next Steps
+## Step 6: Output — Suggested Next Steps
 
 Generate a prioritized list of 3-6 actionable items. Priority order:
 
@@ -226,9 +226,9 @@ Suggested next steps:
 
 Don't pad to 6 if only 3 things matter.
 
-## Step 8: Output — Blockers
+## Step 7: Output — Blockers
 
-If Step 3c found genuine blocking signals, list them clearly:
+If Step 2c found genuine blocking signals, list them clearly:
 
 ```
 Blockers:
