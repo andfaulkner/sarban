@@ -43,6 +43,9 @@ fi
 full_name=""
 email=""
 github_username=""
+JIRA_EMAIL=""
+JIRA_API_TOKEN=""
+SLACK_BOT_TOKEN=""
 
 while IFS= read -r line; do
   line="${line%%#*}"
@@ -55,6 +58,9 @@ while IFS= read -r line; do
     full_name)        full_name="$val" ;;
     email)            email="$val" ;;
     github_username)  github_username="$val" ;;
+    JIRA_EMAIL)       JIRA_EMAIL="$val" ;;
+    JIRA_API_TOKEN)   JIRA_API_TOKEN="$val" ;;
+    SLACK_BOT_TOKEN)  SLACK_BOT_TOKEN="$val" ;;
   esac
 done < "$ENV_FILE"
 
@@ -425,6 +431,47 @@ fi
 all_text="$OUTPUT$prs_section$gh_events_section"
 jira_ids=$(echo "$all_text" | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' | sort -u 2>/dev/null || true)
 
+# ─── Jira ticket name enrichment ──────────────────────────────────────────────
+
+jira_enriched=""
+if [[ -n "$jira_ids" && -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
+  info "Looking up Jira ticket names..."
+  mkdir -p "$TMPDIR_STANDUP/jira"
+
+  while IFS= read -r ticket_id; do
+    [[ -z "$ticket_id" ]] && continue
+    (
+      summary=$(curl -sf -u "${JIRA_EMAIL}:${JIRA_API_TOKEN}" \
+        "https://cloudbeds.atlassian.net/rest/api/3/issue/${ticket_id}?fields=summary" \
+        2>/dev/null | jq -r '.fields.summary // empty' 2>/dev/null || true)
+      if [[ -n "$summary" ]]; then
+        echo "${ticket_id}: ${summary}" > "$TMPDIR_STANDUP/jira/${ticket_id}"
+      fi
+    ) &
+  done <<< "$jira_ids"
+  wait
+
+  for f in "$TMPDIR_STANDUP/jira"/*; do
+    [[ -f "$f" ]] && jira_enriched+="$(cat "$f")"$'\n'
+  done
+fi
+
+# ─── Slack activity enrichment (optional) ─────────────────────────────────────
+
+slack_activity=""
+if [[ -n "$SLACK_BOT_TOKEN" ]]; then
+  info "Searching Slack for recent activity..."
+  slack_response=$(curl -sf -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
+    "https://slack.com/api/search.messages?query=from%3A%40${full_name// /+}&sort=timestamp&count=20" \
+    2>/dev/null || true)
+
+  if [[ -n "$slack_response" ]] && echo "$slack_response" | jq -e '.ok == true' &>/dev/null; then
+    slack_activity=$(echo "$slack_response" | jq -r '
+      .messages.matches[:15] | .[] |
+      "[\(.channel.name)] \(.text[:120])" ' 2>/dev/null || true)
+  fi
+fi
+
 # ─── Assemble the data payload ───────────────────────────────────────────────
 
 DATA_PAYLOAD="=== Standup Data Collection ==="$'\n'
@@ -459,10 +506,20 @@ if [[ -n "$blocker_text" ]]; then
   DATA_PAYLOAD+="$blocker_text"$'\n'
 fi
 
-if [[ -n "$jira_ids" ]]; then
+if [[ -n "$jira_enriched" ]]; then
   DATA_PAYLOAD+=""$'\n'
   DATA_PAYLOAD+="=== Referenced Jira Tickets ==="$'\n'
+  DATA_PAYLOAD+="$jira_enriched"
+elif [[ -n "$jira_ids" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== Referenced Jira Tickets (IDs only — no Jira credentials in .env) ==="$'\n'
   DATA_PAYLOAD+="$jira_ids"$'\n'
+fi
+
+if [[ -n "$slack_activity" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== Slack Activity ==="$'\n'
+  DATA_PAYLOAD+="$slack_activity"$'\n'
 fi
 
 # ─── Check if there's anything to summarize ──────────────────────────────────
