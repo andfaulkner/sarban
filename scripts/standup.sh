@@ -63,6 +63,18 @@ if [[ -z "$full_name" || -z "$email" || -z "$github_username" ]]; then
   exit 1
 fi
 
+# ─── Parse flags ────────────────────────────────────────────────────────────
+
+DATA_ONLY=false
+_args=()
+for _arg in "$@"; do
+  case "$_arg" in
+    --data-only) DATA_ONLY=true ;;
+    *) _args+=("$_arg") ;;
+  esac
+done
+set -- "${_args[@]}"
+
 # ─── Parse arguments ─────────────────────────────────────────────────────────
 
 first_token="${1:-}"
@@ -287,6 +299,28 @@ GH_EVENTS_PID=$!
 ) &
 REVIEW_PRS_PID=$!
 
+# Background: PRs awaiting user's review
+(
+  gh search prs --review-requested="$github_username" --state=open \
+    --json number,title,url,repository,updatedAt,isDraft --limit 30 \
+    --sort updated --order desc 2>/dev/null | python3 -c '
+import json, sys
+prs = json.load(sys.stdin)
+if prs:
+    print("PRs awaiting your review:")
+    for pr in prs:
+        repo_info = pr.get("repository", {})
+        repo_name = repo_info.get("name", "unknown") if isinstance(repo_info, dict) else "unknown"
+        draft = " (draft)" if pr.get("isDraft", False) else ""
+        num = pr["number"]
+        title = pr["title"]
+        url = pr["url"]
+        print(f"  #{num} [{repo_name}] {title}{draft}")
+        print(f"    URL: {url}")
+' 2>/dev/null || true
+) > "$TMPDIR_STANDUP/review_awaiting" &
+REVIEW_AWAITING_PID=$!
+
 # Background: authored PRs per repo (batched — 5 concurrent)
 pr_pids=()
 for repo in "${QUALIFYING_REPOS[@]}"; do
@@ -294,25 +328,55 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
     pr_data=$(gh pr list \
       --author "$github_username" \
       --state all \
-      --limit 10 \
-      --json number,title,createdAt,updatedAt,state,url \
+      --limit 15 \
+      --json number,title,createdAt,updatedAt,state,url,headRefName,mergedAt,reviewDecision,isDraft,reviewRequests \
       --repo "cloudbeds/$repo" 2>/dev/null || true)
 
     if [[ -n "$pr_data" && "$pr_data" != "[]" ]]; then
-      echo "$pr_data" | python3 -c "
+      echo "$pr_data" | python3 -c '
 import json, sys
 from datetime import datetime, timezone
-cutoff = datetime.fromtimestamp($CUTOFF_EPOCH, tz=timezone.utc)
+cutoff = datetime.fromtimestamp(int(sys.argv[1]), tz=timezone.utc)
+repo = sys.argv[2]
 prs = json.load(sys.stdin)
-results = []
+found = False
 for pr in prs:
-    updated = datetime.fromisoformat(pr['updatedAt'].replace('Z', '+00:00'))
-    if updated >= cutoff:
-        results.append(f\"  #{pr['number']} [{pr['state']}] {pr['title']} — {pr['url']}\")
-if results:
-    print('PRs in $repo:')
-    print('\n'.join(results))
-" 2>/dev/null || true
+    updated = datetime.fromisoformat(pr["updatedAt"].replace("Z", "+00:00"))
+    if updated < cutoff:
+        continue
+    if not found:
+        found = True
+        print(f"PRs in {repo}:")
+    state = pr["state"]
+    rd = pr.get("reviewDecision", "") or "NONE"
+    draft = pr.get("isDraft", False)
+    branch = pr.get("headRefName", "")
+    merged_at = pr.get("mergedAt", "") or ""
+    if state == "MERGED":
+        status = "MERGED"
+    elif draft:
+        status = "DRAFT"
+    elif rd == "APPROVED":
+        status = "APPROVED"
+    elif rd == "CHANGES_REQUESTED":
+        status = "CHANGES_REQUESTED"
+    else:
+        status = "OPENED"
+    rr = pr.get("reviewRequests", []) or []
+    reviewers = [r.get("login", "") or r.get("name", "") for r in rr if r.get("login") or r.get("name")]
+    num = pr["number"]
+    title = pr["title"]
+    url = pr["url"]
+    print(f"  #{num} | {status} | {title}")
+    print(f"    URL: {url}")
+    print(f"    BRANCH: {branch}")
+    print(f"    REVIEW: {rd}")
+    if reviewers:
+        rev_str = ", ".join(reviewers)
+        print(f"    REVIEWERS: {rev_str}")
+    if merged_at:
+        print(f"    MERGED_AT: {merged_at}")
+' "$CUTOFF_EPOCH" "$repo" 2>/dev/null || true
     fi
   ) > "$TMPDIR_STANDUP/prs_${repo}" &
   pr_pids+=($!)
@@ -327,6 +391,7 @@ done
 # Wait for all background jobs
 wait "$GH_EVENTS_PID" 2>/dev/null || true
 wait "$REVIEW_PRS_PID" 2>/dev/null || true
+wait "$REVIEW_AWAITING_PID" 2>/dev/null || true
 for pid in "${pr_pids[@]}"; do
   wait "$pid" 2>/dev/null || true
 done
@@ -349,6 +414,16 @@ if [[ -s "$TMPDIR_STANDUP/review_prs" ]]; then
   prs_section+="PRs reviewed:"$'\n'
   prs_section+="$(cat "$TMPDIR_STANDUP/review_prs")"$'\n'
 fi
+
+if [[ -s "$TMPDIR_STANDUP/review_awaiting" ]]; then
+  prs_section+=""$'\n'
+  prs_section+="$(cat "$TMPDIR_STANDUP/review_awaiting")"$'\n'
+fi
+
+# ─── Extract referenced Jira ticket IDs ─────────────────────────────────────
+
+all_text="$OUTPUT$prs_section$gh_events_section"
+jira_ids=$(echo "$all_text" | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' | sort -u 2>/dev/null || true)
 
 # ─── Assemble the data payload ───────────────────────────────────────────────
 
@@ -382,6 +457,12 @@ if [[ -n "$blocker_text" ]]; then
   DATA_PAYLOAD+="$blocker_text"$'\n'
 fi
 
+if [[ -n "$jira_ids" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== Referenced Jira Tickets ==="$'\n'
+  DATA_PAYLOAD+="$jira_ids"$'\n'
+fi
+
 # ─── Check if there's anything to summarize ──────────────────────────────────
 
 if [[ -z "$OUTPUT" && -z "$prs_section" && -z "$gh_events_section" ]]; then
@@ -395,6 +476,12 @@ fi
 
 echo "$DATA_PAYLOAD"
 echo ""
+
+# ─── Data-only mode: skip Claude handoff ────────────────────────────────────
+
+if [[ "$DATA_ONLY" == "true" ]]; then
+  exit 0
+fi
 
 # ─── Hand off to Claude for analysis ─────────────────────────────────────────
 

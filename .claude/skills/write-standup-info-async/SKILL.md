@@ -1,13 +1,13 @@
 ---
 name: write-standup-info-async
 description: Generate an async standup write-up with linked Jira tickets, PRs, and Slack threads
-argument-hint: "[day-name] [blockers...] — e.g. friday, thursday"
-tools: Bash(git log:*), Bash(git status:*), Bash(git branch:*), Bash(git for-each-ref:*), Bash(gh api:*), Bash(gh pr list:*), Bash(gh pr view:*), Bash(date:*), Bash(if:*), Bash(cat:*), Bash(grep:*), Bash(find:*), Bash(ls:*), Bash(cd:*), Bash(for:*), Bash(while:*), Bash(stat:*), Bash(curl:*), Read, Grep, Glob, AskUserQuestion
+argument-hint: "[day-name|N] [blockers...] — e.g. friday, thursday, 3"
+tools: Bash, Read, Grep, Glob, ToolSearch, AskUserQuestion
 ---
 
 ## Command Overview
 
-This command generates a concise async standup update based on git commits and GitHub activity across all locally selected repositories since a configurable 9AM EST boundary. Unlike the verbal standup variant (`/write-standup-info`), this variant formats output for written/async consumption — ticket titles are hyperlinked to Jira, PRs are linked, and Slack threads are linked where relevant.
+This command generates a concise async standup update based on git commits, GitHub activity, Slack activity, and Jira context across all locally selected repositories since a configurable 9AM EST boundary. Unlike the verbal standup variant (`/write-standup-info`), this variant formats output for Slack — ticket titles are hyperlinked to Jira, PRs are linked, and Slack threads are linked where relevant.
 
 ### Optional Argument: Start Day
 
@@ -15,257 +15,294 @@ The user can optionally specify a **day name** — the cutoff becomes **9AM EST 
 
 - `/write-standup-info-async` — default: since the previous 9AM EST
 - `/write-standup-info-async friday` — since **Friday 9AM EST** (use on **Mondays** to cover Fri–Sun)
-- `/write-standup-info-async thursday` — since **Thursday 9AM EST** (use on **Tuesdays after a holiday Monday** to cover Thu–Mon)
+- `/write-standup-info-async thursday` — since **Thursday 9AM EST** (use on **Tuesdays after a holiday Monday**)
 
 The user can also pass a **number** of days back instead:
 
 - `/write-standup-info-async 3` — look back 3 days to 9AM EST
 
-Any text after the day name or number is treated as blocker/context input (e.g., `/write-standup-info-async friday blocked on API access`).
+Any text after the day name or number is treated as blocker/context input.
 
 **Parsing rules for the first token:**
-1. If it matches a day name (monday, tuesday, wednesday, thursday, friday, saturday, sunday — case-insensitive, abbreviations like mon/tue/fri also accepted): use 9AM EST on the most recent past occurrence of that day as the cutoff.
-2. If it's a positive integer: use it as days-back from today.
-3. If it's anything else or absent: default to previous 9AM EST (1 day back).
+1. Day name (monday–sunday, case-insensitive, abbreviations accepted): use 9AM EST on the most recent past occurrence.
+2. Positive integer: use as days-back from today.
+3. Anything else or absent: default to previous 9AM EST (1 day back).
 
 ### How Arguments Are Passed
 
-When the user invokes this skill with arguments (e.g., `/write-standup-info-async friday` or `/write-standup-info-async 3 blocked on X`), the arguments appear at the very end of this prompt as `ARGUMENTS: <value>`. Look for the `ARGUMENTS:` line at the bottom of this entire prompt to find the user's input. If no `ARGUMENTS:` line is present, use default behavior (1 day back).
+Arguments appear at the very end of this prompt as `ARGUMENTS: <value>`. If absent, use default behavior.
 
 ## Setup: Load User Config
 
-Before doing anything else, read the `.env` file at the repository root to obtain the following user-specific values:
-- `full_name` — the user's full name (used to filter git commits by author)
-- `email` — the user's email address (used to filter git commits by author)
-- `github_username` — the user's GitHub username (used to query GitHub activity)
-- `slack_webhook_url` — Slack incoming webhook URL for posting to `#squad_payment_proc`
+Read `.env` at the repository root for:
+- `full_name` — filter git commits by author
+- `email` — filter git commits by author
+- `github_username` — query GitHub activity
+- `slack_webhook_url` — Slack incoming webhook URL for posting (optional)
 
-If `.env` does not exist, inform the user they need to create it (see `.env.example` for the template) and stop.
-
-If `slack_webhook_url` is empty or missing, the command will still generate the standup but will skip the Slack posting step (copy-paste mode only).
-
-Use these values as variables throughout the rest of this command. **Do not hardcode any personal information.**
+If `.env` doesn't exist, tell the user to create it from `.env.example` and stop.
+If `slack_webhook_url` is empty or missing, the command will still generate the standup but skip posting (copy-paste mode only).
 
 ## Step 1: Determine the Time Window
 
-If the user provided a **day name** (e.g., "friday"), find the most recent past occurrence of that day and use **9AM EST on that day** as the cutoff. For example, if today is Monday and the user says "friday", the cutoff is **Friday 9AM EST**. Use `date -v-friday` (macOS) to calculate.
+Parse the argument and calculate the cutoff timestamp. The standup.sh script handles this internally — you need the day-name or number to pass as an argument.
 
-If the user provided a **number** (N), calculate the cutoff as 9AM EST **N days ago**.
+## Step 2: Parallel Data Gathering
 
-Otherwise, use the default "last 9AM EST" logic:
-- If current time is >= 9AM EST today: use 9AM EST today
-- If current time is < 9AM EST today: use 9AM EST yesterday
+**CRITICAL: Fire ALL of the following tool calls in a SINGLE message.** These are independent and must run concurrently.
 
-Use `TZ=America/New_York date` commands to calculate this timestamp for git and GitHub filtering.
-
-Store the cutoff as both:
-- A git-compatible timestamp string (for `--since`)
-- An ISO 8601 timestamp (for GitHub API filtering)
-
-## Step 2: Determine Which Repos to Scan
-
-Read `.claude/selected-repos.txt` for the list of repository directory names.
-
-For each repo in that list, check if the directory exists at the project root. Then check if it has been modified within the time window. Use `find <repo-dir> -maxdepth 3 -newer` (against a reference timestamp) or `stat` to determine recency. A repo qualifies if **any** tracked file or git ref was updated within the window (N days × 24 hours, or 24 hours by default).
-
-Collect the list of qualifying repos.
-
-## Step 3: Gather Commit History Across Repos
-
-For each qualifying repo:
-
-1. `cd` into the repo directory
-2. Find branches with recent activity: `git for-each-ref --sort=-committerdate --format='%(refname:short) %(committerdate:iso8601)' refs/heads/` and filter to branches with commits within the time window
-3. For each recent branch, run:
-   ```
-   git log --since="<last_9am_timestamp>" --author="<full_name>" --author="<email>" --pretty=format:"%h - %s (%cr) [%D]" --no-merges
-   ```
-   (Use `--author` for both the name and email from `.env` to catch commits under either identity)
-4. Deduplicate commits across branches (same commit hash = same commit)
-
-Collect all unique commits grouped by repo.
-
-### Step 3b: Capture Uncommitted / Unpushed Work
-
-Work that hasn't been committed yet still counts — don't miss it. For each qualifying repo:
-
-1. Run `git status --porcelain=v1` to list staged, unstaged, and untracked changes.
-2. Run `git log @{u}..HEAD --pretty=format:"%h - %s (%cr)" --no-merges 2>/dev/null` (or equivalent) to capture **pushed-locally-but-not-to-remote** commits ahead of upstream.
-3. For uncommitted files, capture the file list and a rough sense of scope (e.g., `git diff --stat` and `git diff --stat --staged`).
-
-**Filter rule:** If the ONLY uncommitted change in a repo is `package-lock.json` (or only lockfiles like `package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `composer.lock` with no other files), **ignore it** — these are build artifacts, not real work. If there are other changes alongside a lockfile, keep everything but note that the lockfile is incidental.
-
-Collect this uncommitted/unpushed work per repo alongside the commits from Step 3.
-
-## Step 4: Check GitHub Activity
-
-Using the `github_username` from `.env`, query GitHub for recent activity:
-
+### 2a — Git + GitHub Data (via script)
 ```bash
-gh api "/users/<github_username>/events" --paginate --jq '.[] | select(.created_at > "<iso_cutoff>")' | head -100
+./scripts/standup.sh --data-only [day-name-or-number-if-provided]
+```
+This script gathers: commits across all repos, uncommitted/unpushed work, GitHub events, enriched PR details (status, review state, reviewers, branch names), PRs awaiting your review, and referenced Jira ticket IDs.
+
+### 2b — Squad Members
+```
+Read .claude/squad-members.md
 ```
 
-Look for:
-- Pull requests opened, merged, or reviewed
-- Issues commented on or closed
-- Code reviews submitted
-
-Also check for PRs authored by the user across all qualifying repos:
-```bash
-gh pr list --author <github_username> --state all --limit 10 --json number,title,createdAt,state,url --repo cloudbeds/<repo-name>
+### 2c — Load Slack MCP Tools
 ```
-Filter to PRs created or updated since the cutoff.
+ToolSearch: select:mcp__slack__slack_search_public_and_private,mcp__slack__slack_read_thread
+```
 
-## Step 5: Extract Jira Ticket IDs
+### 2d — Load Jira MCP Tool
+```
+ToolSearch: select:mcp__claude_ai_Atlassian__getJiraIssue
+```
 
-Scan all commit messages, branch names, and PR titles for Jira ticket IDs (patterns like `PAYM-12345`, `FOLIO-678`, `COMMON-999`, etc.).
+## Step 3: Slack + Jira Enrichment
 
-For each ticket ID found, construct the Jira URL: `https://cloudbeds.atlassian.net/browse/<TICKET-ID>`
+After Step 2 completes, fire these MCP calls **in parallel** in a single message:
 
-The ticket title should be used as the link text wherever possible. To get the ticket title, check:
-1. The PR title (often contains the ticket title)
-2. The branch name (sometimes descriptive)
-3. The commit message (may contain a summary)
+### 3a — Slack: Your Activity
 
-If the actual Jira ticket title is unclear from git/PR data, use the best description available from the commit/PR context.
+Search for messages you sent or that mention you within the standup time window:
+```
+mcp__slack__slack_search_public_and_private
+query: "from:@<full_name>"
+```
+Look for: discussions, questions answered, decisions made, reviews discussed, work coordination. Capture Slack thread URLs for linking in the async standup.
 
-## Step 6: Analyze the Work
+### 3b — Slack: #payment_devs PR Context
 
-From the commits, PRs, and GitHub activity, determine:
-- What specific features, fixes, or improvements were made
-- Any testing or documentation work completed
-- Any refactoring or technical debt addressed
-- Cross-repo work patterns (e.g., changes in mfd-common that support work in mfd-payments)
+Search for PR-related discussion:
+```
+mcp__slack__slack_search_public_and_private
+query: "in:#payment_devs (PR OR pull request OR review OR merged)"
+```
+Determine who your PRs are relevant to and capture thread URLs for linking.
 
-**Prioritize Jira tickets.** The standup should be organized around tickets, not repos or commits. If a commit references a Jira key (in the branch name, commit message, or PR title), that ticket is the organizing unit. Group commits by ticket, not by repo. Work that doesn't map to a ticket goes at the end.
+### 3c — Slack: Blocker Detection (DEEP SCAN — last 2 days)
 
-**Identify developer relevance.** Read `.claude/squad-members.md` for the list of squad members. For each item, check if it directly involves or affects another squad member — e.g., you reviewed their PR, your change depends on their work, you're blocked on something they own, or you collaborated on it. If so, put their name at the start of the bullet to draw their attention during standup (e.g., "Leandro — reviewed your auth widget PR, left a couple of comments"). **Only use names that appear in `.claude/squad-members.md`** — do not guess or invent names.
+**Run MULTIPLE search queries to find blocking signals.**
 
-**Focus on features, architectural changes, and major bug fixes — this is what people care about.** Technical work (e.g., adding feature flag override capabilities, refactoring architecture, infrastructure changes) is absolutely worth mentioning — describe both the technical capability added and the business problem it solves.
+Query 1 — Direct blocker language from you:
+```
+query: "from:@<full_name> (blocked OR blocking OR waiting on OR stuck OR can't proceed OR need from OR dependent on)"
+```
 
-## Step 7: Check for User Input on Blockers/Next
+Query 2 — Others identifying blockers involving you:
+```
+query: "@<full_name> (blocked OR blocking OR waiting OR need OR can you OR are you)"
+```
 
-After gathering data, check if the user provided any text after the command invocation. If they described blockers, next steps, or additional context, incorporate it into the output.
+Query 3 — Stale request threads:
+```
+query: "from:@<full_name> in:#payment_devs"
+```
+For recent results, read the thread and check if the last message is yours (unanswered question = potential blocker). Capture thread URLs.
 
-## Step 8: Output the Comprehensive Activity Log
+Query 4 — Environment/infrastructure blockers:
+```
+query: "in:#payment_devs (down OR broken OR failing OR outage OR degraded)"
+```
+Filter to last 2 days.
 
-**Before** generating the async standup summary, output a full, exhaustive list of everything that was done during the time window. This is raw material the user can mine from when manually editing the standup update — so err on the side of including too much, not too little.
+A blocker is real if: you explicitly said "blocked", a question went unanswered for 24h+, or an environment issue is preventing work.
 
-Structure it under a clearly labeled section (plain text, not Slack mrkdwn — e.g., `=== Comprehensive Activity Log ===` or `--- Everything I did ---`). This section is for the user's own consumption, NOT for posting to Slack. Include:
+### 3d — Jira: Ticket Name Lookup
 
-- **Every commit** found in Step 3, grouped by repo, with: short hash, subject, branch(es) it appears on, and relative time. Do not collapse or summarize — list each commit individually.
-- **All uncommitted, staged, untracked, and unpushed work** from Step 3b — list the files changed per repo and a one-line sense of what's in flight. Apply the lockfile-only filter from Step 3b. If there's extensive uncommitted work, flag it prominently so it can be summarized in the Slack-posted standup itself.
-- **Every PR** touched (authored, updated, reviewed, commented on, merged), with: repo, number, title, state, URL.
-- **Every GitHub event** of note from Step 4 (reviews submitted, issue comments, etc.).
-- **Every distinct Jira ticket** referenced, with ticket ID, best-guess title, and the Jira URL.
-- **Branch work** — any branches created or pushed, even if commits are few.
-- **Cross-repo threads** — note when work in one repo supports work in another.
+For each Jira ticket ID in the standup.sh output (under `=== Referenced Jira Tickets ===`):
+```
+mcp__claude_ai_Atlassian__getJiraIssue
+issueKey: <TICKET-ID>
+fields: ["summary"]
+```
+Build a map of ticket ID to ticket name and Jira URL. **Fire all lookups in parallel if >5 tickets.**
 
-Ticket IDs and raw URLs are fine here (no need for Slack mrkdwn hyperlink syntax) — this section is not copy-pasted to Slack.
+## Step 4: PR Classification and Enrichment
 
-After this section, output a visual separator (e.g., a blank line plus `=== Standup Summary (for Slack) ===`) and then proceed to the Slack-formatted summary below. Only the summary section (from the separator down) is what gets reviewed in Step 9 and posted in Step 10.
+The standup.sh script outputs enriched PR data with status classifications:
+- `OPENED` — PR exists, not yet reviewed or merged
+- `DRAFT` — draft PR
+- `APPROVED` — approved, ready to merge
+- `CHANGES_REQUESTED` — reviewer requested changes
+- `MERGED` — merged
 
-## Step 9: Generate the Async Standup Write-up
+**Apply these rules in the standup (using Slack mrkdwn hyperlink format):**
 
-The output MUST use **Slack mrkdwn format** so it can be directly copy-pasted into Slack. Slack mrkdwn differs from standard markdown:
+| Status | Standup Language |
+|--------|-----------------|
+| OPENED | `PR opened for <jira-link\|'[ticket name]'> ticket — <pr-link\|PR>` |
+| DRAFT | `Draft PR up for <jira-link\|'[ticket name]'> ticket — <pr-link\|PR>` |
+| APPROVED | `PR approved for <jira-link\|'[ticket name]'> ticket — ready to merge — <pr-link\|PR>` |
+| CHANGES_REQUESTED | `PR for <jira-link\|'[ticket name]'> ticket — addressing review feedback — <pr-link\|PR>` |
+| MERGED | `PR merged for <jira-link\|'[ticket name]'> ticket — <pr-link\|PR>` |
+
+Where `<jira-link>` = `https://cloudbeds.atlassian.net/browse/TICKET-ID` and `<pr-link>` = the PR URL.
+
+**Reviewer identification:**
+1. Cross-reference PR `REVIEWERS` against squad members in `.claude/squad-members.md`
+2. If a reviewer is a squad member, put their **first name** at the START of the bullet
+3. Example: `Leandro — PR opened for <https://cloudbeds.atlassian.net/browse/PAYM-123|'Bulk VCC Card Ingestion Page'> ticket, needs your review — <https://github.com/cloudbeds/mfd-payments/pull/456|PR>`
+
+## Step 5: Output — Comprehensive Activity Log
+
+**This section is NOT for Slack posting — it's for the user's reference (plain text, not mrkdwn).**
+
+Output under `=== Comprehensive Activity Log ===`:
+
+- Every commit (hash, subject, branch, time) grouped by repo
+- All uncommitted/staged/unpushed work
+- Every PR with enriched status, reviewers, Jira ticket name, and URL
+- Slack activity highlights (threads, discussions, decisions) with thread URLs
+- Jira tickets referenced (ID, name, URL)
+- PRs awaiting YOUR review
+- Blocker signals from Slack
+- Cross-repo patterns
+
+## Step 6: Output — Async Standup (Slack mrkdwn)
+
+The standup MUST use **Slack mrkdwn format** — directly copy-pasteable into Slack.
+
+**Slack mrkdwn rules:**
 - Links: `<url|display text>` (NOT `[display text](url)`)
 - Bold: `*bold*` (NOT `**bold**`)
 - Italic: `_italic_` (NOT `*italic*`)
 - Bulleted lists: `- ` or `• ` both work
 - No heading syntax — use `*bold*` for section labels
 
-Create a standup update following this format:
-
+**Structure:**
 ```
-- <https://cloudbeds.atlassian.net/browse/TICKET-ID|Ticket title> brief status - <https://github.com/cloudbeds/repo/pull/number|PR>
+- <https://cloudbeds.atlassian.net/browse/TICKET-ID|Ticket title> brief status — <https://github.com/cloudbeds/repo/pull/N|PR>
   - Sub-detail if needed
-  - Sub-detail if needed
-- Non-ticket work description
-- Another item
+- Another work item
 
 *Next:*
-- What's planned next
-- Another planned item
+- What's planned
 ```
 
-**Key formatting rules for async output:**
-- Jira tickets MUST be hyperlinked using Slack format: `<https://cloudbeds.atlassian.net/browse/TICKET-ID|Ticket title>`
-- PRs MUST be hyperlinked: `<https://github.com/cloudbeds/repo/pull/number|PR>` or `<url|PR #number>`
-- Slack threads, if referenced in commits/PRs, should be hyperlinked: `<slack-url|this issue>` or `<slack-url|discussion>`
-- Use sub-bullets for details within a ticket's work (completions, edge cases found, etc.)
-- The "Next:" section uses a bold label (`*Next:*`), followed by bullet points
-- No "Blockers:" section unless there are actual blockers — just omit it if none
+**PR language — MUST follow classification rules from Step 4 using Slack hyperlink format.**
 
-## Formatting Rules
+**Include Slack-sourced activity.** Link to Slack threads where relevant: `<slack-thread-url|thread>`.
 
-- **MUST** output in Slack mrkdwn format — the output should be directly copy-pasteable into a Slack message
-- **MUST** hyperlink Jira ticket titles using `<url|text>` Slack link syntax
-- **MUST** hyperlink PR references using `<url|text>` Slack link syntax
-- **SHOULD** create a point-form list, but keep it readable and concise
-- **MAY** combine related commits into single bullet points
-- **SHOULD** describe work in terms of both the technical change and the problem it solves — the audience is primarily engineers and an engineering manager, not product stakeholders
-- **SHOULD NOT** shy away from technical details when the work itself is technical (architecture, infrastructure, tooling) — just keep it concise
-- **SHOULD** mention which repo(s) work was done in when it adds clarity, but don't be pedantic about it
-- **DO NOT** include minor changes to logs, configs, or tooling unless they're significant
-- **MUST NOT** use bare ticket IDs without links — always wrap in a Slack hyperlink
+**Formatting rules:**
+- MUST output in Slack mrkdwn format
+- MUST hyperlink Jira ticket titles using `<url|text>` syntax
+- MUST hyperlink PR references using `<url|text>` syntax
+- MUST NOT use bare ticket IDs without links
+- MUST NOT include AI attribution of any kind
+- SHOULD describe work in terms of both technical change and problem solved
+- SHOULD mention repos when it adds clarity
+- DO NOT include minor config/tooling changes unless significant
 
-## Example Output
+## Step 7: Output — Suggested Next Steps (Slack mrkdwn)
+
+Generate a prioritized list of 3-6 items using Slack mrkdwn format:
 
 ```
-- <https://cloudbeds.atlassian.net/browse/PAYM-15355|Add error reporting for payment processing errors> is code complete - <https://github.com/cloudbeds/payment-sdk-workspaces/pull/404|PR>
-  - Fixed <https://cloudbeds.slack.com/archives/C04TETL4YE8/p1773765183948069|this issue> with creating a payment when CVV is optional - <https://github.com/cloudbeds/payment-sdk-workspaces/pull/406|PR>
-- <https://cloudbeds.atlassian.net/browse/PAYM-15339|Migrated the rest of PBL to v3 endpoints>
-- Working on setting up a "more parallel" Claude Code workflow
-
-*Next:*
-- Test PBL migration work
-- Test and merge payment processing errors code work
-- <https://cloudbeds.atlassian.net/browse/PAYM-15357|Add default handling for all errors, to Payment SDK>
+*Suggested next steps:*
+- _[In progress]_ Finish and open PR for <jira-link|'VCC bulk ingestion'> work in mfd-payments
+- _[Merge ready]_ Merge approved PR for <jira-link|'payment error reporting'>
+- _[Unblock team]_ Review Leandro's <pr-link|PR #567> in mfd-common (3 days waiting)
+- _[Follow up]_ Reply to <slack-link|Cindy's question> in #payment_devs
 ```
 
-## Step 10: Review with User (MANDATORY — NEVER SKIP)
+Priority order:
+1. In-flight work (uncommitted, unpushed, draft PRs)
+2. PRs needing your action (approved to merge, changes requested)
+3. PRs awaiting your review (unblock teammates)
+4. Jira follow-through
+5. Slack follow-ups
+6. Prep work (demos, presentations)
+
+## Step 8: Output — Blockers (Slack mrkdwn)
+
+If Step 3c found genuine blockers:
+
+```
+*Blockers:*
+- Waiting on API access from platform team (<slack-link|asked 2 days ago>, no response)
+- Staging VCC environment down (<slack-link|reported yesterday>)
+```
+
+If NO blockers found, omit this section. Do not fabricate blockers.
+
+## Step 9: Review with User (MANDATORY — NEVER SKIP)
 
 **THIS STEP IS ABSOLUTELY MANDATORY. NEVER post to Slack without completing this step.**
 
-1. Display the generated standup message to the user in a code block so they can see exactly what will be posted.
-2. Ask the user to review the message. Explicitly offer:
-   - "Would you like to edit anything before posting?"
-   - "If you'd like to make changes, just tell me what to change or paste the edited version."
-3. If the user requests edits, apply them and show the updated message again.
-4. Repeat until the user explicitly confirms the message is ready.
-5. Only after the user gives clear, explicit confirmation (e.g., "looks good", "post it", "send it", "yes") should you proceed to Step 11.
+1. Display the generated standup message (Steps 6-8 combined) in a code block so the user sees exactly what will be posted.
+2. Ask the user to review. Offer: "Would you like to edit anything before posting?"
+3. If the user requests edits, apply them and show updated message.
+4. Repeat until explicit confirmation ("looks good", "post it", "send it", "yes").
+5. Only proceed to Step 10 after clear confirmation.
 
-**If the user says "no", "cancel", "don't post", or anything indicating they don't want to post, STOP. Do not post.**
+**If the user says "no", "cancel", "don't post" — STOP. Do not post.**
 
-## Step 11: Post to Slack
+## Step 10: Post to Slack
 
-Only execute this step after receiving explicit user confirmation in Step 10.
+Only after explicit user confirmation in Step 9.
 
-If `slack_webhook_url` is empty or missing from `.env`:
-- Inform the user the message is ready for manual copy-paste (it's already in Slack mrkdwn format)
-- Tell them to add a webhook URL to `.env` to enable auto-posting in future
-- STOP here
+If `slack_webhook_url` is empty/missing:
+- Inform the user the message is ready for manual copy-paste
+- Suggest adding a webhook URL to `.env` for auto-posting
+- STOP
 
-If `slack_webhook_url` is present, post the message using:
+If `slack_webhook_url` is present:
 ```bash
 curl -X POST -H 'Content-type: application/json' \
   --data '{"text":"<the standup message>"}' \
   "<slack_webhook_url>"
 ```
 
-After posting:
-- Check the curl response for success (should return `ok`)
-- If successful, confirm to the user: "Posted to #squad_payment_proc"
-- If failed, show the error and provide the message for manual copy-paste
+Check for success (`ok` response). Confirm or show error for manual fallback.
+
+## Example Output
+
+```
+=== Comprehensive Activity Log ===
+[Dense listing of commits, PRs, Slack activity, Jira tickets...]
+
+=== Standup Summary (for Slack) ===
+
+- PR merged for <https://cloudbeds.atlassian.net/browse/PAYM-15355|'Payment error reporting'> ticket — <https://github.com/cloudbeds/payment-sdk-workspaces/pull/404|PR>
+- Leandro — PR opened for <https://cloudbeds.atlassian.net/browse/PAYM-15400|'Bulk VCC Card Ingestion Page'> ticket, needs your review — <https://github.com/cloudbeds/mfd-payments/pull/456|PR>
+  - Multi-repo changes across mfd-common and mfd-payments
+- Continued on the <https://cloudbeds.atlassian.net/browse/PAYM-15339|PBL v3 migration> — most endpoints converted
+- Discussed PBL test scenarios with Cindy in <https://cloudbeds.slack.com/archives/C04TETL4YE8/p1773765183|this thread>
+
+*Next:*
+- Address VCC PR feedback
+- Finish PBL migration edge cases
+- Start on default error handling in Payment SDK
+
+*Suggested next steps:*
+- _[In progress]_ Finish PBL v3 migration in mfd-payments
+- _[Merge ready]_ Merge approved <https://github.com/cloudbeds/mfd-payments/pull/450|PBL migration PR>
+- _[Unblock team]_ Review Marcos's <https://github.com/cloudbeds/mfd-folio/pull/89|PR #89> in mfd-folio
+- _[Follow up]_ Reply to <https://cloudbeds.slack.com/archives/C04TETL4YE8/p1773800000|Alex's thread> about VCC testing
+
+*Blockers:*
+- Waiting on staging env fix from devops (<https://cloudbeds.slack.com/archives/C01INFRA/p1773700000|asked 2 days ago>)
+```
 
 ## Notes
 
-- The time window logic ensures we always look back to the most recent 9AM EST boundary (or to the specified day/N days back)
-- Common usage patterns:
-  - **Normal day (Tue–Fri):** `/write-standup-info-async` (defaults to previous 9AM)
-  - **Monday:** `/write-standup-info-async friday` (covers Friday 9AM through the weekend)
-  - **Tuesday after holiday Monday:** `/write-standup-info-async thursday` or `/write-standup-info-async friday`
-- The first token is checked for a day name or number; remaining text is parsed for blockers (e.g., `/write-standup-info-async friday blocked on API access`)
-- Keep it concise — same brevity as the verbal standup, just with links added
-- Don't be overly detailed — hit the highlights that matter to the team
+- Time window always looks back to a 9AM EST boundary
+- Common patterns: normal day = default, Monday = `friday`, post-holiday = `thursday`/`friday`
+- Keep concise — same brevity as the verbal standup, just with links added
 - **NEVER post to Slack without showing the user the message first and getting explicit confirmation**
+- **NEVER include AI attribution of any kind**
