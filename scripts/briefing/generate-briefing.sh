@@ -199,22 +199,46 @@ if [[ $(TZ=America/New_York date +%u) -eq 1 ]]; then
   info "Monday detected — covering since Friday"
 fi
 
-# ─── Run standup.sh ────────────────────────────────────────────────────────────
+# ─── Run the full /write-standup-info skill via claude -p ──────────────────────
 #
-# standup.sh gathers all data (git, GitHub, Jira ticket names via curl)
-# and formats it via its built-in claude -p call. This is the primary path.
+# claude -p supports --mcp-config to load MCP servers (Slack, Atlassian) and
+# skills resolve via /skill-name even in print mode. This gives us the full
+# enrichment pipeline: git + GitHub + Jira + Slack blocker detection + PR context.
 #
-# Note: the /write-standup-info SKILL adds Slack enrichment (blocker detection,
-# PR context) via MCP, but skills can't run headlessly. For the daemon,
-# git + GitHub + Jira is the best we can do. Run the skill interactively
-# for the full version.
+# Fallback chain: full skill → standup.sh → raw data
 
-info "Running standup.sh (git + GitHub + Jira data + Claude formatting)..."
-formatted=$("$WORKSPACE/scripts/standup.sh" $DAY_ARG 2>&1 || true)
+SKILL_FILE="$WORKSPACE/.claude/skills/write-standup-info/SKILL.md"
+MCP_CONFIG="$WORKSPACE/.mcp.json"
 
-# Fallback: raw data only if formatting failed
+formatted=""
+
+if command -v claude &>/dev/null; then
+  info "Running /write-standup-info skill (with MCP enrichment)..."
+
+  # Build the claude -p invocation with full MCP and skill support
+  claude_args=(
+    -p "/write-standup-info ${DAY_ARG}"
+    --dangerously-skip-permissions
+    --model sonnet
+  )
+
+  # Load project MCP servers (Slack, etc.) if config exists
+  if [[ -f "$MCP_CONFIG" ]]; then
+    claude_args+=(--mcp-config "$MCP_CONFIG")
+  fi
+
+  formatted=$(cd "$WORKSPACE" && timeout 300 claude "${claude_args[@]}" 2>/dev/null || true)
+fi
+
+# Fallback 1: run standup.sh directly (has its own claude -p formatting)
 if [[ -z "$formatted" || ${#formatted} -lt 100 ]]; then
-  warn "Formatted standup failed — collecting raw data"
+  warn "Skill invocation failed — falling back to standup.sh"
+  formatted=$("$WORKSPACE/scripts/standup.sh" $DAY_ARG 2>&1 || true)
+fi
+
+# Fallback 2: raw data only
+if [[ -z "$formatted" || ${#formatted} -lt 100 ]]; then
+  warn "All formatting failed — collecting raw data"
   raw_data=$("$WORKSPACE/scripts/standup.sh" --data-only $DAY_ARG 2>/dev/null || true)
   if [[ -n "$raw_data" ]]; then
     echo "$raw_data" > "$BRIEFING_FILE"
