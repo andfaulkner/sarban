@@ -207,27 +207,21 @@ fi
 #
 # Fallback chain: full skill → standup.sh → raw data
 
-SKILL_FILE="$WORKSPACE/.claude/skills/write-standup-info/SKILL.md"
-MCP_CONFIG="$WORKSPACE/.mcp.json"
-
 formatted=""
 
 if command -v claude &>/dev/null; then
-  info "Running /write-standup-info skill (with MCP enrichment)..."
+  info "Running /write-standup-info skill..."
 
-  # Build the claude -p invocation with full MCP and skill support
-  claude_args=(
-    -p "/write-standup-info ${DAY_ARG}"
-    --dangerously-skip-permissions
-    --model sonnet
-  )
-
-  # Load project MCP servers (Slack, etc.) if config exists
-  if [[ -f "$MCP_CONFIG" ]]; then
-    claude_args+=(--mcp-config "$MCP_CONFIG")
-  fi
-
-  formatted=$(cd "$WORKSPACE" && timeout 300 claude "${claude_args[@]}" 2>/dev/null || true)
+  # --strict-mcp-config with empty servers prevents the Slack OAuth MCP
+  # from blocking on a browser auth prompt in headless mode.
+  # The skill gracefully handles missing MCPs and uses standup.sh data
+  # (git + GitHub + Jira ticket names via curl) which is already rich.
+  formatted=$(cd "$WORKSPACE" && claude \
+    -p "/write-standup-info ${DAY_ARG}" \
+    --dangerously-skip-permissions \
+    --model sonnet \
+    --strict-mcp-config --mcp-config '{"mcpServers":{}}' \
+    2>/dev/null || true)
 fi
 
 # Fallback 1: run standup.sh directly (has its own claude -p formatting)
