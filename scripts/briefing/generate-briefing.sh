@@ -199,32 +199,22 @@ if [[ $(TZ=America/New_York date +%u) -eq 1 ]]; then
   info "Monday detected — covering since Friday"
 fi
 
-# ─── Run /write-standup-info via Claude CLI ────────────────────────────────────
+# ─── Run standup.sh ────────────────────────────────────────────────────────────
 #
-# This runs the FULL skill (not claude -p) so it gets MCP access for
-# Slack enrichment, Jira ticket lookups, blocker detection, and PR context.
-# Falls back to standup.sh (built-in claude -p formatting) if the full
-# CLI isn't available or fails.
+# standup.sh gathers all data (git, GitHub, Jira ticket names via curl)
+# and formats it via its built-in claude -p call. This is the primary path.
+#
+# Note: the /write-standup-info SKILL adds Slack enrichment (blocker detection,
+# PR context) via MCP, but skills can't run headlessly. For the daemon,
+# git + GitHub + Jira is the best we can do. Run the skill interactively
+# for the full version.
 
-formatted=""
+info "Running standup.sh (git + GitHub + Jira data + Claude formatting)..."
+formatted=$("$WORKSPACE/scripts/standup.sh" $DAY_ARG 2>&1 || true)
 
-if command -v claude &>/dev/null; then
-  info "Running /write-standup-info via Claude Code..."
-  formatted=$(timeout 300 claude --yes --dangerously-skip-permissions \
-    --model sonnet \
-    -p "/write-standup-info ${DAY_ARG}" \
-    2>/dev/null || true)
-fi
-
-# Fallback: run standup.sh directly (has its own claude -p formatting)
+# Fallback: raw data only if formatting failed
 if [[ -z "$formatted" || ${#formatted} -lt 100 ]]; then
-  warn "Full skill run failed — falling back to standup.sh"
-  formatted=$("$WORKSPACE/scripts/standup.sh" $DAY_ARG 2>/dev/null || true)
-fi
-
-# Last resort: raw data only
-if [[ -z "$formatted" || ${#formatted} -lt 100 ]]; then
-  warn "All formatting failed — collecting raw data"
+  warn "Formatted standup failed — collecting raw data"
   raw_data=$("$WORKSPACE/scripts/standup.sh" --data-only $DAY_ARG 2>/dev/null || true)
   if [[ -n "$raw_data" ]]; then
     echo "$raw_data" > "$BRIEFING_FILE"
