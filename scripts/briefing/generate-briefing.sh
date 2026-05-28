@@ -90,6 +90,76 @@ case "${1:-}" in
     exit 0
     ;;
 
+  --list|list)
+    # Find all briefing .md files (exclude raw files)
+    mapfile -t files < <(ls -t "$BRIEFING_DIR"/*.md 2>/dev/null | grep -v '\-raw\.txt$' || true)
+
+    if [[ ${#files[@]} -eq 0 ]]; then
+      echo "No briefings found in ~/briefings/"
+      exit 0
+    fi
+
+    # Build display list
+    labels=()
+    for f in "${files[@]}"; do
+      name=$(basename "$f" .md)
+      lines=$(wc -l < "$f" | tr -d ' ')
+      # Get the day of week for the date
+      dow=$(TZ=America/New_York date -j -f "%Y-%m-%d" "$name" "+%A" 2>/dev/null || echo "")
+      if [[ "$name" == "$TODAY" ]]; then
+        labels+=("$name ($dow) — ${lines} lines  ${CYAN}← today${RESET}")
+      else
+        labels+=("$name ($dow) — ${lines} lines")
+      fi
+    done
+
+    # Interactive selector with arrow keys
+    selected=0
+    total=${#files[@]}
+
+    # Hide cursor
+    tput civis 2>/dev/null || true
+    trap 'tput cnorm 2>/dev/null; exit' EXIT INT TERM
+
+    while true; do
+      # Clear and draw
+      tput clear 2>/dev/null || clear
+      echo -e "${BOLD}Morning Briefings${RESET}  (${total} files in ~/briefings/)"
+      echo -e "${DIM}↑/↓ navigate  ·  Enter select  ·  q quit${RESET}"
+      echo ""
+
+      for i in "${!labels[@]}"; do
+        if [[ $i -eq $selected ]]; then
+          echo -e "  ${BOLD}▸ ${labels[$i]}${RESET}"
+        else
+          echo -e "    ${labels[$i]}"
+        fi
+      done
+
+      # Read keypress
+      IFS= read -rsn1 key
+      case "$key" in
+        $'\x1b')
+          read -rsn2 -t 0.1 seq || true
+          case "$seq" in
+            '[A') (( selected > 0 )) && (( selected-- )) ;;          # Up
+            '[B') (( selected < total - 1 )) && (( selected++ )) ;;  # Down
+          esac
+          ;;
+        '') # Enter
+          tput cnorm 2>/dev/null || true
+          echo ""
+          cat "${files[$selected]}"
+          exit 0
+          ;;
+        q|Q)
+          tput cnorm 2>/dev/null || true
+          exit 0
+          ;;
+      esac
+    done
+    ;;
+
   --fresh)
     shift
     ;; # Fall through to generation
