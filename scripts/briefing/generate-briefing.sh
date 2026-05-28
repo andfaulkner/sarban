@@ -199,65 +199,47 @@ if [[ $(TZ=America/New_York date +%u) -eq 1 ]]; then
   info "Monday detected — covering since Friday"
 fi
 
-# ─── Step 1: Gather raw data ──────────────────────────────────────────────────
+# ─── Run /write-standup-info via Claude CLI ────────────────────────────────────
+#
+# This runs the FULL skill (not claude -p) so it gets MCP access for
+# Slack enrichment, Jira ticket lookups, blocker detection, and PR context.
+# Falls back to standup.sh (built-in claude -p formatting) if the full
+# CLI isn't available or fails.
 
-info "Collecting git, GitHub, and Jira data..."
-raw_data=$("$WORKSPACE/scripts/standup.sh" --data-only $DAY_ARG 2>/dev/null || true)
-
-if [[ -z "$raw_data" ]]; then
-  error "No data collected from standup.sh"
-  log_entry "FAIL | no data from standup.sh"
-  notify "Briefing failed — no data collected"
-  exit 1
-fi
-
-echo "$raw_data" > "$RAW_FILE"
-info "Raw data saved to $RAW_FILE"
-
-# ─── Step 2: Build the Claude prompt ──────────────────────────────────────────
-
-if [[ ! -f "$PROMPT_FILE" ]]; then
-  error "Prompt file not found at $PROMPT_FILE"
-  # Fallback: copy raw data to clipboard
-  echo "$raw_data" | pbcopy 2>/dev/null || true
-  notify "Raw data on clipboard (prompt file missing)"
-  exit 1
-fi
-
-prompt_content=$(cat "$PROMPT_FILE")
-
-# Append squad members if available
-if [[ -f "$SQUAD_FILE" ]]; then
-  squad_members=$(cat "$SQUAD_FILE")
-  prompt_content+=$'\n'"$squad_members"
-else
-  prompt_content+=$'\n'"(No squad members file found — skip developer tagging)"
-fi
-
-prompt_content+=$'\n\n'"--- RAW STANDUP DATA ---"$'\n'"$raw_data"
-
-# ─── Step 3: Format with Claude ───────────────────────────────────────────────
-
-info "Formatting with Claude (sonnet)..."
 formatted=""
 
 if command -v claude &>/dev/null; then
-  formatted=$(timeout 120 claude -p \
+  info "Running /write-standup-info via Claude Code..."
+  formatted=$(timeout 300 claude --yes --dangerously-skip-permissions \
     --model sonnet \
-    --no-session-persistence \
-    "$prompt_content" 2>/dev/null || true)
+    -p "/write-standup-info ${DAY_ARG}" \
+    2>/dev/null || true)
 fi
 
+# Fallback: run standup.sh directly (has its own claude -p formatting)
 if [[ -z "$formatted" || ${#formatted} -lt 100 ]]; then
-  warn "Claude formatting failed or produced empty output — using raw data"
-  echo "$raw_data" > "$BRIEFING_FILE"
-  echo "$raw_data" | pbcopy 2>/dev/null || true
-  notify "Raw data on clipboard (Claude unavailable)"
-  log_entry "PARTIAL | $(( SECONDS - start_time ))s | raw data only (Claude failed)"
+  warn "Full skill run failed — falling back to standup.sh"
+  formatted=$("$WORKSPACE/scripts/standup.sh" $DAY_ARG 2>/dev/null || true)
+fi
+
+# Last resort: raw data only
+if [[ -z "$formatted" || ${#formatted} -lt 100 ]]; then
+  warn "All formatting failed — collecting raw data"
+  raw_data=$("$WORKSPACE/scripts/standup.sh" --data-only $DAY_ARG 2>/dev/null || true)
+  if [[ -n "$raw_data" ]]; then
+    echo "$raw_data" > "$BRIEFING_FILE"
+    echo "$raw_data" | pbcopy 2>/dev/null || true
+    notify "Raw standup data on clipboard (formatting unavailable)"
+    log_entry "PARTIAL | $(( SECONDS - start_time ))s | raw data only"
+  else
+    error "No data collected"
+    log_entry "FAIL | no data"
+    notify "Briefing failed — no data collected"
+  fi
   exit 0
 fi
 
-# ─── Step 4: Deliver ──────────────────────────────────────────────────────────
+# ─── Deliver ──────────────────────────────────────────────────────────────────
 
 echo "$formatted" > "$BRIEFING_FILE"
 
@@ -268,7 +250,7 @@ echo "$formatted" | pbcopy 2>/dev/null || true
 slack_webhook=$(grep '^slack_webhook_url=' "$WORKSPACE/.env" 2>/dev/null | cut -d= -f2- || true)
 if [[ "$slack_webhook" == https://hooks.slack.com/* ]]; then
   # Extract just the standup summary section for Slack
-  standup_section=$(echo "$formatted" | sed -n '/=== Standup Summary (Slack mrkdwn) ===/,/^===/p' | head -n -1 | tail -n +2)
+  standup_section=$(echo "$formatted" | sed -n '/=== Standup Summary.*===/,/^===/p' | head -n -1 | tail -n +2)
   if [[ -n "$standup_section" ]]; then
     curl -sf -X POST -H 'Content-type: application/json' \
       --data "{\"text\": $(echo "$standup_section" | jq -Rs .)}" \
