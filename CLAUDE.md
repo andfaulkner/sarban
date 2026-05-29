@@ -346,13 +346,14 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 
 ## Verification Before Claiming Done
 
-- After fixes that require a build (rspack, Docker, SDK bundles), verify the change is in the built artifact before claiming completion
+- After fixes that require a build (rspack, Docker, SDK bundles), verify the change is in the actually-built/deployed artifact (bundle, container, remoteEntry) before claiming completion — not just in source
 - For browser-based verification, check session validity first — re-auth if redirected to login
 - Do not declare a fix complete based solely on source-file edits
 - Before claiming any task is complete, invoke `/superpowers:verification-before-completion` to run verification commands and confirm output
 
 ## Investigation Discipline
 
+- Before debugging frontend/container issues, check for stale build caches (rspack, Docker layers, deployed bundles) as a first-class hypothesis — not as a last resort
 - When debugging, enumerate 2-3 hypotheses upfront and check the cheapest one first — do not commit to a single theory and go deep
 - If an investigation path produces no progress within 2-3 steps, pivot autonomously — do not block waiting for user input. Classify stalled theories as **disproven** (evidence contradicts) or **inconclusive** (couldn't verify). Inconclusive theories stay in the pool for revisit with a different approach; disproven ones are eliminated
 - **After each pivot, synthesize what you learned and generate new hypotheses.** The hypothesis list should grow and evolve based on evidence, not just shrink. If you're cycling over the same 2-3 theories without progress, stop and reassess: what do you actually know, and what class of problem haven't you examined yet?
@@ -361,15 +362,15 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 
 ## Standup Generation
 
-- When generating standups, scan ALL active branches (including in-progress work) before composing the output
+- When generating standups, scan ALL active work-in-progress (uncommitted changes, recently-touched branches, active PRs) before composing the output
 - Filter out trivial/minor items unless explicitly requested
 - Prefer concise summaries by default; expand only on request
 
 ## Slack Communication Reviews
 
-- When asked to review/critique a Slack thread or DM, ask for the direct link upfront if not provided
-- Do not waver or hedge under user pushback if the data supports your assessment; cite specific evidence
-- Avoid vague qualitative terms — use concrete observations
+- When asked to review/critique a Slack thread or DM, ask for the direct Slack link rather than searching broadly
+- Do not waver or hedge under user pushback if the data supports your assessment; only update the assessment if presented with new evidence
+- Cite specific evidence — avoid vague qualitative terms
 
 ## Shell Scripts
 
