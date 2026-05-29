@@ -1,0 +1,53 @@
+[
+  {
+    "createdAt": "2026-05-20T08:08:39Z",
+    "isDraft": false,
+    "number": 574,
+    "repository": {
+      "name": "mfd-payments",
+      "nameWithOwner": "cloudbeds/mfd-payments"
+    },
+    "title": "fix(PAYM-16545): Import Cards page — UX overhaul, copy updates, and bug fixes",
+    "updatedAt": "2026-05-29T06:22:39Z",
+    "url": "https://github.com/cloudbeds/mfd-payments/pull/574",
+    "reviewDecision": "REVIEW_REQUIRED",
+    "ciStatus": "pending",
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "headRefName": "feat/PAYM-16545-vcc-import-ux-improvements"
+  },
+  {
+    "createdAt": "2026-05-26T06:52:11Z",
+    "isDraft": false,
+    "number": 452,
+    "repository": {
+      "name": "payment-sdk-workspaces",
+      "nameWithOwner": "cloudbeds/payment-sdk-workspaces"
+    },
+    "title": "feat: add ./psw mfe command to overlay payment-tokenization into MFE Docker containers",
+    "updatedAt": "2026-05-28T16:09:13Z",
+    "url": "https://github.com/cloudbeds/payment-sdk-workspaces/pull/452",
+    "reviewDecision": "REVIEW_REQUIRED",
+    "ciStatus": "pass",
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "headRefName": "feat/psw-mfe-overlay"
+  },
+  {
+    "createdAt": "2026-05-21T18:03:41Z",
+    "isDraft": false,
+    "number": 586,
+    "repository": {
+      "name": "mfd-folio",
+      "nameWithOwner": "cloudbeds/mfd-folio"
+    },
+    "title": "feat(payments): PAYM-16579 authorization widget pre-pilot fixes",
+    "updatedAt": "2026-05-25T21:55:28Z",
+    "url": "https://github.com/cloudbeds/mfd-folio/pull/586",
+    "reviewDecision": "APPROVED",
+    "ciStatus": "pending",
+    "state": "OPEN",
+    "mergeable": "MERGEABLE",
+    "headRefName": "feat/PAYM-16579-auth-widget-prepilot-fixes"
+  }
+]
