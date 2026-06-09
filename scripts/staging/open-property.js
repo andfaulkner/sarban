@@ -22,7 +22,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { runJsInChrome, openInChrome, openChromeTab, getActiveTabUrl, focusChromeTab, sleep } from "./shared/chrome-api.js";
+import { runJsInChrome, openInChrome, openChromeTab, getActiveTabUrl, runJsInActiveTab, focusChromeTab, sleep } from "./shared/chrome-api.js";
 import { loadProperties } from "./shared/property-selector.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
@@ -391,6 +391,41 @@ export function buildUrlCheckJs() {
   `.trim();
 }
 
+export function buildSessionCheckJs() {
+  return `
+    (function() {
+      var loc = document.location.href;
+      var hasAuth = !!(document.querySelector('input[type="password"]') ||
+                       document.querySelector('input[name="username"]') ||
+                       document.querySelector('#username'));
+      if (loc.indexOf('signin.') !== -1 || loc.indexOf('/auth/login') !== -1 || loc.indexOf('/authorize') !== -1) {
+        return 'auth-redirect';
+      } else if (hasAuth) {
+        return 'auth-form';
+      } else {
+        return 'ok:' + loc;
+      }
+    })();
+  `.trim();
+}
+
+export function buildDashboardContentCheckJs() {
+  return `
+    (function() {
+      var title = document.title || '';
+      var isLoading = title === 'Loading ...' || title === 'Loading...';
+      if (isLoading) return 'still-loading';
+      var hasError = !!(document.querySelector('[class*="error"]') && document.querySelector('[class*="error"]').textContent.indexOf('Compiled with problems') !== -1);
+      var hasMaintenance = !!(document.body && document.body.textContent.indexOf('System Maintenance') !== -1);
+      if (hasError || hasMaintenance) return 'error-page';
+      if (title.indexOf('Dashboard') !== -1 || title.indexOf('Reservation') !== -1) return 'dashboard-loaded';
+      var hasSidebar = !!(document.querySelector('#sidebar, [class*="sidebar"], nav[class*="Nav"], [data-testid="sidebar"]'));
+      if (hasSidebar) return 'dashboard-loaded';
+      return 'unknown';
+    })();
+  `.trim();
+}
+
 export function buildWaitForElementJs(selectors) {
   const sel = escapeJsString(selectors);
   return `
@@ -616,9 +651,35 @@ async function openProperty({ property, email, password, cdpPort }) {
   // Try to reuse an existing tab with this property
   const existingTab = focusChromeTab(`/connect/${property.propertyId}`, { cdpPort });
   if (existingTab && isDashboardLoaded(existingTab, property.propertyId)) {
-    process.stderr.write(`  ${GREEN}Focused existing tab!${RESET}\n`);
-    printSummary(property, dashboardUrl);
-    return;
+    // Tab URL looks right, but verify the page actually has a live session.
+    // AppleScript's URL of tab can be stale — the SPA may have redirected
+    // to auth or the page may show an error. Use runJsInActiveTab to check
+    // the exact tab we just focused (not a random domain-matched tab).
+    process.stderr.write(`  ${DIM}Verifying session...${RESET}\n`);
+    let sessionValid = false;
+    try {
+      await sleep(500);
+      const actualUrl = getActiveTabUrl();
+      if (actualUrl && isAuthUrl(actualUrl)) {
+        sessionValid = false;
+      } else {
+        const check = runJsInActiveTab(buildSessionCheckJs());
+        if (check && check.startsWith("ok:")) {
+          // URL looks fine — now verify the page actually rendered dashboard content
+          const hasContent = runJsInActiveTab(buildDashboardContentCheckJs());
+          sessionValid = hasContent === "dashboard-loaded";
+        }
+      }
+    } catch {
+      sessionValid = false;
+    }
+
+    if (sessionValid) {
+      process.stderr.write(`  ${GREEN}Focused existing tab!${RESET}\n`);
+      printSummary(property, dashboardUrl);
+      return;
+    }
+    process.stderr.write(`  ${YELLOW}Tab found but session not valid — reloading...${RESET}\n`);
   }
 
   // Open Chrome to the dashboard URL
