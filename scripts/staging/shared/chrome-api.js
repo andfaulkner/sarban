@@ -303,6 +303,31 @@ export function getActiveTabUrl() {
 }
 
 /**
+ * Run JavaScript in the active tab of the front Chrome window.
+ * Unlike runJsInChrome (which matches by domain), this targets exactly
+ * the tab the user is looking at — critical after focusChromeTab.
+ * macOS only. Returns the string result or null.
+ */
+export function runJsInActiveTab(js) {
+  if (!IS_MAC) return null;
+  try {
+    const escaped = js.replace(/\\/g, "\\\\").replace(/"/g, '\\"').replace(/\n/g, " ");
+    const script = `
+tell application "Google Chrome"
+    tell active tab of front window
+        return execute javascript "${escaped}"
+    end tell
+end tell`;
+    return execSync(`osascript -e '${script.replace(/'/g, "'\"'\"'")}'`, {
+      encoding: "utf-8",
+      timeout: 10_000,
+    }).trim();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Find and focus an existing Chrome tab whose URL contains the given string.
  * macOS: uses AppleScript to activate the tab and bring its window to front.
  * Linux/CDP: searches /json endpoint for matching tab.
