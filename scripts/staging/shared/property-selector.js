@@ -22,13 +22,15 @@ const GREEN = isTTY ? "\x1b[32m" : "";
 const RESET = isTTY ? "\x1b[0m" : "";
 
 /**
- * Parse the CSV and return all staging properties.
+ * Parse the CSV and return properties.
  * @param {object} [opts]
  * @param {boolean} [opts.pblOnly=false] - Only return properties with PBL=TRUE
+ * @param {"stage"|"prod"} [opts.env="stage"] - Environment to filter by
  * @returns {Array<{name: string, env: string, region: string, mode: string, propertyId: string, url: string, gateway: string, country: string, pbl: boolean, domain: string}>}
  */
 export function loadProperties(opts = {}) {
-  const { pblOnly = false } = opts;
+  const { pblOnly = false, env = "stage" } = opts;
+  const envFilter = env.toLowerCase() === "prod" || env.toLowerCase() === "production" ? "Prod" : "Stage";
   const csv = readFileSync(HOTELS_CSV, "utf-8");
   const lines = csv.split("\n");
   const header = lines[0].split(",");
@@ -53,7 +55,7 @@ export function loadProperties(opts = {}) {
 
   for (let i = 1; i < lines.length; i++) {
     const fields = lines[i].split(",");
-    if (fields[iEnv] !== "Stage") continue;
+    if (fields[iEnv] !== envFilter) continue;
     const name = fields[iName] || "";
     if (!name || !fields[iUrl]) continue;
     if (name.includes("BROKEN") || name.includes("DO NOT TOUCH")) continue;
