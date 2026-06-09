@@ -53,6 +53,7 @@ const { values: args } = parseArgs({
   options: {
     "property-id": { type: "string" },
     env: { type: "string", default: "stage" },
+    prod: { type: "boolean", default: false },
     email: { type: "string" },
     password: { type: "string" },
     "cdp-port": { type: "string", default: "9222" },
@@ -60,6 +61,8 @@ const { values: args } = parseArgs({
   },
   strict: false,
 });
+
+if (args.prod) args.env = "prod";
 
 if (args.help) {
   process.stderr.write(`
@@ -74,12 +77,14 @@ ${BOLD}Usage:${RESET}
 ${BOLD}Options:${RESET}
   --property-id ID    Property ID (skip interactive selection)
   --env ENV           stage (default) or prod
+  --prod              Shorthand for --env prod
   --email EMAIL       Override login email (default: STAGE_USER_EMAIL from .env)
   --password PASS     Override login password (default: STAGE_USER_PASSWORD from .env)
   --cdp-port PORT     Chrome DevTools port for Linux (default: 9222)
 
 ${BOLD}Examples:${RESET}
-  ./cb open-property                              ${DIM}# interactive${RESET}
+  ./cb open-property                              ${DIM}# interactive (staging)${RESET}
+  ./cb open-property --prod                       ${DIM}# interactive (prod test properties)${RESET}
   ./cb open-property --property-id 177070         ${DIM}# direct${RESET}
   ./cb open-property --property-id 529 --env prod ${DIM}# prod property${RESET}
 
@@ -850,15 +855,10 @@ function prompt(rl, question) {
 }
 
 async function wizard() {
-  // Select environment
   const envArg = (args.env || "stage").toLowerCase();
   const isProd = envArg === "prod" || envArg === "production";
 
-  // Load properties for the selected environment
-  const allProperties = loadProperties();
-  const properties = isProd
-    ? allProperties.filter((p) => p.env === "Prod")
-    : allProperties; // loadProperties already filters to Stage
+  const properties = loadProperties({ env: envArg });
 
   if (properties.length === 0) {
     throw new Error(`No ${isProd ? "prod" : "staging"} properties found in example-hotels.csv`);
