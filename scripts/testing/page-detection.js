@@ -31,178 +31,21 @@ export const PageState = Object.freeze({
 
 export const snippets = {
   /**
-   * MFD page state detection.
-   * Checks progressbar, mfdCommon, error modals, service-down page, auth redirect.
+   * MFD page state detection — compact for AppleScript length limits.
+   * Checks: auth redirect, service-down, error modals, progressbar, nav/content.
+   * No single quotes — they break AppleScript shell escaping.
    */
-  mfd: `(function() {
-    var result = { state: "BLANK", details: {} };
-    var loc = window.location.href;
-    result.details.url = loc;
-
-    // AUTH_REQUIRED: redirected to signin/auth
-    if (loc.indexOf("signin.cloudbeds") !== -1 ||
-        loc.indexOf("auth.cloudbeds") !== -1 ||
-        loc.indexOf("/auth/login") !== -1 ||
-        loc.indexOf("/authorize") !== -1) {
-      result.state = "AUTH_REQUIRED";
-      return JSON.stringify(result);
-    }
-
-    // ERROR: Service Down page (z-index 999999999 overlay with "System Maintenance")
-    var serviceDown = document.querySelector('div[style*="999999999"]');
-    if (serviceDown) {
-      result.state = "ERROR";
-      result.details.error = "service_down";
-      result.details.text = serviceDown.textContent.substring(0, 200);
-      return JSON.stringify(result);
-    }
-
-    // ERROR: ErrorConfirmationModal (ui-library ConfirmationModal with error content)
-    var errorModal = document.querySelector('[class*="ConfirmationModal"], [role="alertdialog"]');
-    if (errorModal && errorModal.textContent && errorModal.textContent.indexOf("error") !== -1) {
-      result.state = "ERROR";
-      result.details.error = "error_modal";
-      result.details.text = errorModal.textContent.substring(0, 200);
-      return JSON.stringify(result);
-    }
-
-    // ERROR: Webpack/rspack compile error overlay
-    var compileError = document.querySelector('[class*="error"]');
-    if (compileError && compileError.textContent && compileError.textContent.indexOf("Compiled with problems") !== -1) {
-      result.state = "ERROR";
-      result.details.error = "compile_error";
-      return JSON.stringify(result);
-    }
-
-    // LOADING: PageLoader progressbar is present
-    var progressbar = document.querySelector('[role="progressbar"]');
-    if (progressbar) {
-      result.state = "LOADING";
-      return JSON.stringify(result);
-    }
-
-    // LOADED: progressbar gone + app bootstrapped
-    var hasMfdCommon = typeof window.mfdCommon !== "undefined" || !!document.querySelector('[data-testid="sidebar"], nav[class*="Nav"], #sidebar');
-    var hasContent = !!document.querySelector('[data-testid="sidebar"], nav[class*="Nav"], #sidebar, [class*="sidebar"], [class*="dashboard"], [class*="reservations"]');
-
-    if (hasMfdCommon || hasContent) {
-      result.state = "LOADED";
-      result.details.title = document.title;
-      result.details.hash = window.location.hash;
-      return JSON.stringify(result);
-    }
-
-    // BLANK: nothing rendered
-    result.state = "BLANK";
-    result.details.bodyLength = document.body ? document.body.innerHTML.length : 0;
-    result.details.title = document.title;
-    return JSON.stringify(result);
-  })()`,
+  mfd: `(function(){var r={state:"BLANK",details:{}};var l=window.location.href;r.details.url=l;if(l.indexOf("signin.cloudbeds")!==-1||l.indexOf("auth.cloudbeds")!==-1||l.indexOf("/auth/login")!==-1||l.indexOf("/authorize")!==-1){r.state="AUTH_REQUIRED";return JSON.stringify(r)}var sd=document.querySelector("div[style*=\\"999999999\\"]");if(sd){r.state="ERROR";r.details.error="service_down";return JSON.stringify(r)}var em=document.querySelector("[role=alertdialog]");if(em&&em.textContent&&em.textContent.indexOf("error")!==-1){r.state="ERROR";r.details.error="error_modal";return JSON.stringify(r)}var ce=document.querySelector("[class*=error]");if(ce&&ce.textContent&&ce.textContent.indexOf("Compiled with problems")!==-1){r.state="ERROR";r.details.error="compile_error";return JSON.stringify(r)}if(document.querySelector("[role=progressbar]")){r.state="LOADING";return JSON.stringify(r)}var hn=!!document.querySelector("nav.navbar-desktop,nav[class*=navbar],[data-testid=sidebar]");var tl=document.title&&document.title!=="Loading ..."&&document.title!=="Loading..."&&document.title.indexOf("myfrontdesk")===-1;var hr=!!document.querySelector("#root");var hc=hr&&document.querySelector("#root").children.length>0;if(hn||(hc&&tl)){r.state="LOADED";r.details.title=document.title;r.details.hash=window.location.hash;r.details.hasNav=hn;return JSON.stringify(r)}var bs=document.body?document.body.innerHTML.length:0;if(bs>50000&&tl){r.state="LOADED";r.details.title=document.title;r.details.hash=window.location.hash;r.details.heuristic=true;return JSON.stringify(r)}r.state="BLANK";r.details.bodyLength=bs;r.details.title=document.title;return JSON.stringify(r)})()`,
 
   /**
-   * Booking Engine page state detection.
-   * Checks for booking widget, date picker, room selector, error states.
+   * Booking Engine page state detection — compact for AppleScript length limits.
    */
-  bookingEngine: `(function() {
-    var result = { state: "BLANK", details: {} };
-    var loc = window.location.href;
-    result.details.url = loc;
-
-    // ERROR: JS errors or blank widget area
-    var hasErrors = false;
-    if (window.__beErrors && window.__beErrors.length > 0) {
-      hasErrors = true;
-    }
-    var consoleErrors = document.querySelectorAll('[class*="error"], [class*="Error"]');
-    if (consoleErrors.length > 0) {
-      var errorText = "";
-      consoleErrors.forEach(function(el) { errorText += el.textContent + " "; });
-      if (errorText.indexOf("error") !== -1 || errorText.indexOf("Error") !== -1) {
-        hasErrors = true;
-      }
-    }
-    if (hasErrors) {
-      result.state = "ERROR";
-      result.details.error = "js_error";
-      return JSON.stringify(result);
-    }
-
-    // LOADED: booking widget interactive (date picker or room selector visible)
-    var datePicker = document.querySelector('[class*="date-picker"], [class*="datepicker"], [data-testid*="date"], input[type="date"], [class*="DatePicker"]');
-    var roomSelector = document.querySelector('[class*="room-select"], [class*="room-type"], [data-testid*="room"], [class*="RoomType"]');
-    var bookingWidget = document.querySelector('[id*="booking"], [class*="booking-widget"], [class*="BookingWidget"], #hbe-widget');
-
-    if ((datePicker || roomSelector) && bookingWidget) {
-      result.state = "LOADED";
-      result.details.hasDatePicker = !!datePicker;
-      result.details.hasRoomSelector = !!roomSelector;
-      return JSON.stringify(result);
-    }
-
-    // LOADING: widget skeleton/spinner visible
-    var skeleton = document.querySelector('[class*="skeleton"], [class*="spinner"], [class*="loading"], [role="progressbar"]');
-    if (skeleton || bookingWidget) {
-      result.state = "LOADING";
-      return JSON.stringify(result);
-    }
-
-    // BLANK
-    result.state = "BLANK";
-    result.details.bodyLength = document.body ? document.body.innerHTML.length : 0;
-    return JSON.stringify(result);
-  })()`,
+  bookingEngine: `(function(){var r={state:"BLANK",details:{}};r.details.url=window.location.href;var he=false;if(window.__beErrors&&window.__beErrors.length>0)he=true;var ce=document.querySelectorAll("[class*=error],[class*=Error]");if(ce.length>0){var et="";ce.forEach(function(e){et+=e.textContent+" "});if(et.indexOf("error")!==-1||et.indexOf("Error")!==-1)he=true}if(he){r.state="ERROR";r.details.error="js_error";return JSON.stringify(r)}var dp=document.querySelector("[class*=date-picker],[class*=datepicker],[data-testid*=date],input[type=date],[class*=DatePicker]");var rs=document.querySelector("[class*=room-select],[class*=room-type],[data-testid*=room],[class*=RoomType]");var bw=document.querySelector("[id*=booking],[class*=booking-widget],[class*=BookingWidget],#hbe-widget");if((dp||rs)&&bw){r.state="LOADED";r.details.hasDatePicker=!!dp;r.details.hasRoomSelector=!!rs;return JSON.stringify(r)}var sk=document.querySelector("[class*=skeleton],[class*=spinner],[class*=loading],[role=progressbar]");if(sk||bw){r.state="LOADING";return JSON.stringify(r)}r.details.bodyLength=document.body?document.body.innerHTML.length:0;return JSON.stringify(r)})()`,
 
   /**
-   * PBL (Pay By Link) page state detection.
-   * Checks for payment form, Stripe iframe, error messages, token auth.
+   * PBL (Pay By Link) page state detection — compact for AppleScript length limits.
    */
-  pbl: `(function() {
-    var result = { state: "BLANK", details: {} };
-    var loc = window.location.href;
-    result.details.url = loc;
-
-    // ERROR: error message visible or Stripe not loaded when expected
-    var errorEl = document.querySelector('[class*="error-message"], [class*="ErrorMessage"], [data-testid*="error"]');
-    if (errorEl && errorEl.textContent) {
-      result.state = "ERROR";
-      result.details.error = "payment_error";
-      result.details.text = errorEl.textContent.substring(0, 200);
-      return JSON.stringify(result);
-    }
-
-    // Check for expired/invalid link
-    var bodyText = document.body ? document.body.textContent : "";
-    if (bodyText.indexOf("expired") !== -1 || bodyText.indexOf("invalid") !== -1 || bodyText.indexOf("not found") !== -1) {
-      result.state = "ERROR";
-      result.details.error = "link_invalid";
-      return JSON.stringify(result);
-    }
-
-    // LOADED: payment form rendered with Stripe iframe
-    var stripeIframe = document.querySelector('iframe[src*="stripe.com"], iframe[name*="__privateStripeFrame"]');
-    var paymentForm = document.querySelector('[class*="payment-form"], [class*="PaymentForm"], [data-testid*="payment"], form');
-
-    if (stripeIframe && paymentForm) {
-      result.state = "LOADED";
-      result.details.hasStripeIframe = true;
-      result.details.hasPaymentForm = true;
-      return JSON.stringify(result);
-    }
-
-    // LOADING: form partially rendered or Stripe loading
-    var spinner = document.querySelector('[class*="spinner"], [class*="loading"], [role="progressbar"]');
-    if (spinner || paymentForm) {
-      result.state = "LOADING";
-      result.details.hasPaymentForm = !!paymentForm;
-      result.details.hasStripeIframe = !!stripeIframe;
-      return JSON.stringify(result);
-    }
-
-    // BLANK
-    result.state = "BLANK";
-    result.details.bodyLength = document.body ? document.body.innerHTML.length : 0;
-    return JSON.stringify(result);
-  })()`,
+  pbl: `(function(){var r={state:"BLANK",details:{}};r.details.url=window.location.href;var ee=document.querySelector("[class*=error-message],[class*=ErrorMessage],[data-testid*=error]");if(ee&&ee.textContent){r.state="ERROR";r.details.error="payment_error";r.details.text=ee.textContent.substring(0,200);return JSON.stringify(r)}var bt=document.body?document.body.textContent:"";if(bt.indexOf("expired")!==-1||bt.indexOf("invalid")!==-1||bt.indexOf("not found")!==-1){r.state="ERROR";r.details.error="link_invalid";return JSON.stringify(r)}var si=document.querySelector("iframe[src*=\\"stripe.com\\"],iframe[name*=\\"__privateStripeFrame\\"]");var pf=document.querySelector("[class*=payment-form],[class*=PaymentForm],[data-testid*=payment],form");if(si&&pf){r.state="LOADED";r.details.hasStripeIframe=true;r.details.hasPaymentForm=true;return JSON.stringify(r)}var sp=document.querySelector("[class*=spinner],[class*=loading],[role=progressbar]");if(sp||pf){r.state="LOADING";r.details.hasPaymentForm=!!pf;r.details.hasStripeIframe=!!si;return JSON.stringify(r)}r.details.bodyLength=document.body?document.body.innerHTML.length:0;return JSON.stringify(r)})()`,
 };
 
 // ── Node.js detection functions (run via chrome-api.js) ─────────────────
