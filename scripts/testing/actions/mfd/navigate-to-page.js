@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import {
   runJsInChrome,
   openInChrome,
+  activateChrome,
   getActiveTabUrl,
   sleep,
 } from "../../../staging/shared/chrome-api.js";
@@ -131,11 +132,14 @@ async function navigateToPage(opts = {}) {
     }
   }
 
+  // Bring Chrome to front so user can watch navigation
+  activateChrome();
+
   // Navigate via hash change (faster than full page load if already on the property)
   if (currentUrl && currentUrl.includes("/connect/") && !isAuthUrl(currentUrl)) {
     try {
       await runJsInChrome(
-        `window.location.hash = '${normalizedRoute}'; 'navigated';`,
+        `window.location.hash = '${normalizedRoute}'; window.__cbResult = 'navigated'; window.__cbDone = true;`,
         broadDomain,
         { cdpPort, timeoutMs: 5000 }
       );

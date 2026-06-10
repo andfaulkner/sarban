@@ -18,6 +18,7 @@ import { fileURLToPath } from "node:url";
 import {
   runJsInChrome,
   openInChrome,
+  activateChrome,
   getActiveTabUrl,
   sleep,
 } from "../../../staging/shared/chrome-api.js";
@@ -115,8 +116,9 @@ async function main() {
     // No tab open — open one
   }
 
-  // Open the target URL
+  // Open the target URL — bring Chrome to front so user can watch
   openInChrome(targetUrl);
+  activateChrome();
   await sleep(3000);
 
   // Check where we landed
@@ -148,7 +150,8 @@ async function main() {
     }
   }
 
-  // Need to log in
+  // Need to log in — keep Chrome visible throughout
+  activateChrome();
   process.stderr.write("Session expired — logging in...\n");
 
   // Wait for email field
