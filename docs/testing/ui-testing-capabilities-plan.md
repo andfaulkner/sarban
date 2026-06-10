@@ -408,8 +408,15 @@ The master orchestrator skill. Flow:
 
 **5B. Ticket-Page Mapping Table** (`.claude/testing/ticket-page-map.yaml`)
 
+**What this does**: When Claude reads a Jira ticket, it needs to figure out WHERE in the browser to navigate for testing. This table provides hints based on three signals from the ticket: Jira components, Jira labels, and which repos are touched by linked PRs. Claude looks up these signals and gets back a list of test targets — either MFD hash routes (for MFD testing) or app identifiers (for non-MFD apps like Booking Engine or PBL).
+
+Each entry maps a signal to one or more test targets. A target can be:
+- An MFD hash route (e.g., `/#/cloudbeds_payments`) — Claude navigates there within MFD
+- An app identifier (e.g., `app:booking-engine`) — Claude switches to a different testing flow
+- Multiple targets — Claude tests all of them (or asks the user which to prioritize)
+
 ```yaml
-# Maps Jira signals to MFD pages
+# Maps Jira signals to test targets
 components:
   "Payments": ["/#/cloudbeds_payments"]
   "Reservations": ["/#/reservations"]
@@ -420,21 +427,40 @@ components:
   "Reports": ["/#/reports"]
   "Manage": ["/#/manage"]
   "Calendar": ["/#/calendar"]
+  "Accounting": ["/#/accounting"]
+  "Insights": ["/#/insights"]
+  "Inbox": ["/#/inbox"]
 
 labels:
-  "booking-engine": ["BOOKING_ENGINE"]
-  "pbl": ["PBL"]
-  "pay-by-link": ["PBL"]
+  "booking-engine": ["app:booking-engine"]
+  "pbl": ["app:pbl"]
+  "pay-by-link": ["app:pbl"]
 
+# Repo → test targets. When a ticket's linked PR touches a repo, these are the
+# pages/apps to test. For monorepos, use package-level granularity.
 repos:
   "mfd-payments": ["/#/cloudbeds_payments"]
-  "mfd-folio": ["/#/reservations"]  # folio detail page
+  "mfd-folio": ["/#/reservations"]  # folio is within reservation detail
   "mfd-heads-and-beds": ["/#/reservations"]
   "mfd-manage": ["/#/manage"]
-  "mfd-core": ["/#/dashboard", "/#/reservations"]  # core touches many pages
-  "mfd-common": ["/#/dashboard"]  # common = test dashboard as baseline
-  "bookingengine-front": ["BOOKING_ENGINE"]
-  "payment-sdk-workspaces": ["PBL", "/#/cloudbeds_payments"]
+  "mfd-core": ["/#/dashboard", "/#/reservations"]
+  "mfd-common": ["/#/dashboard"]  # common affects everything; dashboard as baseline
+  "mfd-group-housing": ["/#/groups-and-events"]
+  "mfd-integrations": ["/#/utilities/documents"]
+  "mfd-nextgen-components": ["/#/dashboard"]  # UI library; dashboard as baseline
+  "bookingengine-front": ["app:booking-engine"]
+
+  # payment-sdk-workspaces is a monorepo — map by package, not by repo root.
+  # The test-ticket skill should inspect which files changed in the PR to
+  # determine the affected package.
+  "payment-sdk-workspaces/packages/payment-sdk":
+    ["app:booking-engine", "app:pbl"]
+  "payment-sdk-workspaces/packages/payment-tokenization":
+    ["/#/cloudbeds_payments", "/#/reservations"]  # MFD payment forms
+  "payment-sdk-workspaces/packages/pbl":
+    ["app:pbl"]
+  "payment-sdk-workspaces/packages/payment-element-webcomponent":
+    ["app:booking-engine"]  # PEW is loaded by BE
 ```
 
 ---
@@ -569,3 +595,28 @@ After implementation, verify by:
 6. **PBL flow**: Run against a PBL-related ticket → confirm it starts psw, creates PBL, navigates to PBL page, verifies payment form
 7. **BE flow**: Run against a booking engine ticket → confirm it starts npm, verifies BE Dev Tools, navigates to booking engine
 8. **Report generation**: After any test-ticket run → confirm HTML report generates correctly with screenshots, URLs, and auto-opens in browser
+
+---
+
+## Testing the Workspace Scripts Themselves
+
+The action scripts, page detection library, and report generator are themselves code that should be tested. Since these are small, deterministic scripts (not AI-driven), they're well-suited to standard automated testing.
+
+**What to test:**
+
+- **Page detection library** (`scripts/testing/page-detection.js`): Unit tests with mocked DOM states. Feed it HTML fragments representing LOADED, ERROR, LOADING, BLANK, and AUTH_REQUIRED states → verify it returns the correct enum. No browser needed.
+- **Report generator** (`scripts/testing/generate-report.js`): Unit tests that pass JSON test results in → verify the output HTML contains expected content (screenshots referenced, URLs linked, pass/fail rendered correctly). Snapshot tests for the template output.
+- **Staging health check** (`scripts/testing/staging-health.js`): Unit tests with mocked HTTP responses (200, 302, 500, timeout). No actual HTTP needed.
+- **Action script argument parsing and error handling**: Each action script should have tests for its argument validation (missing property ID, invalid route, etc.) and error paths (timeout, element not found). These can be unit tests with mocked `chrome-api.js` responses.
+- **Workflow scripts**: Integration-style tests that verify the correct action scripts are called in the correct order, with correct arguments passed between them. Mock the underlying action scripts.
+- **Ticket-page mapping**: Unit tests that verify the YAML lookup logic: given a Jira component → returns expected routes; given a repo path → returns expected targets; given a payment-sdk-workspaces subpackage path → returns correct granular targets.
+
+**What NOT to test:**
+
+- Don't test that Chrome actually opens, or that staging is actually reachable. Those are integration/E2E concerns that change too often and depend on environment state.
+- Don't test Claude-in-Chrome behavior — that's non-deterministic by nature.
+- Don't test the test-ticket skill's orchestration logic — that's in a SKILL.md and is Claude-driven.
+
+**Test framework**: Use the existing Vitest setup in this workspace (`vitest.config.ts` already exists). Place tests alongside the scripts: `scripts/testing/__tests__/page-detection.test.ts`, `scripts/testing/__tests__/generate-report.test.ts`, etc.
+
+**Test data**: Use the existing `tests/mock-data/` directory for any test fixtures (mock DOM HTML, mock Jira responses, mock JSON report data).
