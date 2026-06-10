@@ -69,8 +69,13 @@ async function main() {
     : baseUrl;
 
   // Check if already authenticated
+  // Wrap buildSessionCheckJs to set __cbResult/__cbDone (runJsInChrome uses fire-and-poll)
   try {
-    const sessionCheck = await runJsInChrome(buildSessionCheckJs(), broadDomain, { cdpPort });
+    const sessionCheckJs = `
+      window.__cbResult = ${buildSessionCheckJs()};
+      window.__cbDone = true;
+    `.trim();
+    const sessionCheck = await runJsInChrome(sessionCheckJs, broadDomain, { cdpPort });
     if (sessionCheck && sessionCheck.startsWith("ok:")) {
       const url = sessionCheck.slice(3);
       let screenshot;
@@ -106,7 +111,7 @@ async function main() {
   for (let i = 0; i < 10; i++) {
     try {
       const result = await runJsInChrome(
-        `!!(document.querySelector('input[type="email"], input[name="email"], input[name="username"], #username'))`,
+        `window.__cbResult = String(!!(document.querySelector('input[type="email"], input[name="email"], input[name="username"], #username'))); window.__cbDone = true;`,
         broadDomain,
         { cdpPort, timeoutMs: 3000 }
       );
@@ -123,7 +128,7 @@ async function main() {
   for (let i = 0; i < 10; i++) {
     try {
       const result = await runJsInChrome(
-        `!!(document.querySelector('input[type="password"]'))`,
+        `window.__cbResult = String(!!(document.querySelector('input[type="password"]'))); window.__cbDone = true;`,
         broadDomain,
         { cdpPort, timeoutMs: 3000 }
       );
