@@ -53,10 +53,10 @@ Preference: "hard" automation (Playwright, Cypress, existing mock/test tools) ov
 
 1. **No "page loaded" detection** — Claude can't tell if MFD loaded vs. error vs. still loading
 2. **No centralized selector registry** — data-testid scattered per component
-3. **No MFD E2E test suite** — Playwright exists in other repos but not for core MFD frontend
+3. **No navigation/action scripts** — Claude has no deterministic scripts for common MFD browser tasks (log in, navigate to reservations, open a specific reservation, navigate to Folio, open calendar, etc.). Every time it needs to do these things, it figures them out from scratch using Claude-in-Chrome, which is slow and unreliable.
 4. **No Jira ticket → test page mapping** — can't determine which page to test for a ticket
 5. **No extension state verification** — can't check if MFD Frontend Utility or BE Dev Tools are active
-6. **No staging health check** — no pre-test verification that staging is available
+6. **No staging health check** — no pre-test verification that staging is available (low importance — staging is usually up)
 7. **No PBL page load/verification** — skills create PBLs but can't load/verify PBL pages
 8. **No visual inspection workflow** — no structured prompt-and-wait for manual verification
 9. **No test data lifecycle** — no cleanup, no reusable reservation/property catalog per scenario
@@ -222,62 +222,64 @@ Create a PBL test flow that:
 
 ---
 
-### Phase 4: Automated Testing Framework
+### Phase 4: Navigation & Action Script Library
 
-**4A. MFD Playwright Test Framework** (`tests/e2e/`)
+The goal is NOT to create a permanent automated E2E test suite for MFD — that belongs in the individual repos. Instead, this phase creates a **library of deterministic navigation and action scripts** that Claude can invoke to perform common browser tasks reliably, instead of figuring them out from scratch each time with Claude-in-Chrome.
 
-A new Playwright test project in this workspace for MFD E2E tests:
+These are "browser macros" — small, focused scripts that do one thing well: log in, navigate to a page, open a reservation, click a button, fill a form. Claude orchestrates them; the scripts handle the mechanics.
+
+**Tool choice**: The existing `scripts/staging/` infrastructure already uses Node.js + AppleScript/CDP for browser automation (proven in `open-property.js`). New scripts should follow the same pattern unless there's a clear reason to use something else. Playwright is an option for scripts that need more complex DOM interaction (waiting for elements, form filling, iframe handling), but the simpler AppleScript/CDP approach is preferred for straightforward navigation.
+
+**4A. MFD Navigation Scripts** (`scripts/testing/actions/mfd/`)
+
+Scripts for common MFD navigation tasks that Claude can invoke directly:
 
 ```
-tests/e2e/
-├── playwright.config.ts       # Config: staging URLs, timeouts, reporters
-├── fixtures/                  # Playwright fixtures (auth state, test properties)
-│   ├── auth.setup.ts          # Login + save session state
-│   └── test-data.ts           # Property/reservation fixtures
-├── helpers/
-│   ├── page-detection.ts      # Import from Phase 1A
-│   ├── mfd-navigation.ts      # Hash-router navigation helpers
-│   └── selectors.ts           # Import from Phase 1D selector registry
-├── pages/                     # Page Object Models
-│   ├── DashboardPage.ts
-│   ├── ReservationsPage.ts
-│   ├── PaymentsPage.ts
-│   └── ...
-└── tests/
-    ├── smoke/                 # Quick smoke tests per page (loads, no errors)
-    │   ├── dashboard.spec.ts
-    │   ├── reservations.spec.ts
-    │   └── payments.spec.ts
-    ├── flows/                 # Multi-step flow tests
-    │   ├── create-reservation.spec.ts
-    │   ├── process-payment.spec.ts
-    │   └── create-pbl.spec.ts
-    └── ticket/                # Claude-generated per-ticket tests (ephemeral)
-        └── .gitkeep
+scripts/testing/actions/mfd/
+├── login.js                    # Log in to staging/prod (reuses open-property.js auth)
+├── navigate-to-page.js         # Navigate to any MFD hash route, wait for load
+├── open-reservation.js         # Open a specific reservation by ID
+├── open-reservation-folio.js   # Navigate to a reservation's folio tab
+├── open-calendar.js            # Navigate to calendar view
+├── open-payments-overview.js   # Navigate to payments overview
+├── open-manage-page.js         # Navigate to a specific manage sub-page
+├── click-add-payment.js        # Click "Add Payment" on a folio
+├── fill-payment-form.js        # Fill payment form with test card details
+└── common/
+    ├── wait-for-load.js        # Shared: wait for page load detection (from Phase 1A)
+    ├── check-extension.js      # Shared: verify MFD Frontend Utility is active
+    └── take-screenshot.js      # Shared: screenshot + save to report folder
 ```
 
-Key design decisions:
-- **Auth setup**: Use Playwright's `storageState` to save session cookies after login, reuse across tests
-- **Staging-first**: Tests target staging by default, with URL parameterization for prod
-- **Smoke tests**: Every major MFD page gets a smoke test that verifies: loads, no JS errors, key elements visible
-- **Flow tests**: Multi-step tests for critical paths (reservation, payment, PBL)
-- **Ticket tests**: Ephemeral directory where Claude generates per-ticket Playwright tests (not committed)
+Each script:
+- Accepts arguments (property ID, reservation ID, page route, etc.)
+- Uses the page load detection library (Phase 1A) to confirm success
+- Returns a JSON result: `{ status: "loaded"|"error"|"timeout", screenshot: "path", url: "..." }`
+- Can be chained: `login.js → navigate-to-page.js → open-reservation.js`
 
-**4B. Booking Engine Test Integration**
+**4B. Booking Engine Navigation Scripts** (`scripts/testing/actions/be/`)
 
-The `booking-engine-e2e-tests` repo already has Playwright tests. Integrate:
-- Import/reference existing `BookingEnginePage` page object
-- Add a helper to start `npm start` in `bookingengine-front` before running tests
-- Add extension verification (BE Dev Tools active) as a pre-test check
+```
+scripts/testing/actions/be/
+├── start-dev-server.js         # Run npm start in bookingengine-front, wait for ready
+├── open-booking-engine.js      # Navigate to a property's booking engine page
+├── check-extension.js          # Verify BE Dev Tools extension is active/redirecting
+├── select-dates.js             # Pick check-in/check-out dates on the widget
+├── select-room.js              # Select a room type
+└── fill-guest-details.js       # Fill guest info form
+```
 
-**4C. PBL Playwright Tests**
+**4C. PBL Navigation Scripts** (`scripts/testing/actions/pbl/`)
 
-Add PBL-specific tests:
-- Navigate to PBL URL
-- Verify payment form renders
-- Verify amount and description match
-- Test card payment flow (Stripe test card 4242...)
-- Verify success/failure states
+```
+scripts/testing/actions/pbl/
+├── start-local-pbl.js          # Run ./psw start, set localStorage overrides
+├── open-pbl-page.js            # Navigate to a PBL URL (local or staging)
+├── verify-payment-form.js      # Check payment form renders, amount matches
+└── fill-test-payment.js        # Fill Stripe test card (4242...) and submit
+```
+
+**Key principle**: These scripts do NOT test anything. They perform browser actions deterministically. Testing logic (deciding what to verify, interpreting results, comparing to acceptance criteria) stays with Claude.
 
 ---
 
@@ -303,35 +305,36 @@ The master orchestrator skill. Flow:
    - If pre-merge: verify appropriate extension is activated
 
 4. PREREQUISITES: Ensure test infrastructure is ready
-   - Staging health check
+   - Staging health check (simple script, low priority)
    - For pre-merge MFD: verify Docker containers running, MFD Frontend Utility active
-   - For pre-merge BE: verify npm start running, BE Dev Tools active
-   - For PBL: verify ./psw start running
+   - For pre-merge BE: verify npm start running (or start it), BE Dev Tools active
+   - For PBL: verify ./psw start running (or start it)
 
-5. AUTOMATE: Run automated tests (Playwright)
-   - Generate a ticket-specific Playwright test from the acceptance criteria
-   - Run existing smoke tests for affected pages
-   - Run any existing flow tests that cover the ticket's area
-   - Report results with screenshots/traces
+5. NAVIGATE: Use action scripts to reach the correct page
+   - Run login script if not authenticated
+   - Run navigation script for the target page
+   - Verify page loaded via page detection library
+   - Take screenshot, report status
 
-6. INSPECT: Open page for manual verification
-   - Navigate to the correct page in Chrome (via CDP-attached Playwright or open-property)
-   - Wait for page load detection to confirm LOADED state
-   - Take screenshot, present to user
-   - Prompt: "Page is loaded. Please inspect. Ready to proceed?"
+6. INSPECT: Prompt user for manual verification
+   - Present screenshot to user
+   - Prompt: "Page is loaded at [URL]. Please inspect. Ready to proceed?"
+   - If user says yes → continue
+   - If user says no → ask what's wrong, capture feedback
 
 7. INTERACT: Perform ticket steps (if user confirms)
    - Walk through acceptance criteria steps
-   - Use Claude-in-Chrome for interactive steps
-   - Use Playwright for precise form fills / clicks where selectors are known
+   - Use action scripts for steps where scripts exist (e.g., open reservation,
+     fill payment form, click add payment)
+   - Use Claude-in-Chrome for ad-hoc steps where no script exists
    - Take screenshots at each step
    - Report pass/fail per AC item
 
-8. REPORT: Summarize results
-   - Automated test results
-   - Manual inspection notes
-   - Screenshots gallery
-   - Any issues found
+8. REPORT: Generate test report
+   - Generate HTML report via report template (scripts/testing/generate-report.js)
+   - Include: screenshots, pass/fail per step, console errors, network failures
+   - Include: clickable links to tested URLs
+   - Auto-open report in browser
 ```
 
 **5B. Ticket-Page Mapping Table** (`.claude/testing/ticket-page-map.yaml`)
@@ -371,22 +374,24 @@ repos:
 
 **6A. Selector Validation Script** (`scripts/testing/validate-selectors.sh`)
 
-Periodic script that:
-1. Launches Playwright against staging
-2. For each page in the selector registry, navigates and checks if key selectors resolve
+A script (not Claude-driven) that:
+1. Uses the navigation scripts to visit each page in the selector registry
+2. Checks if key selectors still resolve
 3. Reports broken selectors
 4. Can be run manually or on a schedule
 
-**6B. Test Suite Growth**
+**6B. Action Script Growth**
 
-As Claude generates per-ticket tests (Phase 5, step 5), optionally promote useful ones:
-- User reviews ephemeral test → says "keep this" → move to `tests/e2e/tests/flows/`
-- Over time, the test suite grows from real ticket work
+As Claude encounters new common browser tasks during ticket testing, new action scripts can be added to the library. The pattern for adding a new script:
+1. Claude performs a task via Claude-in-Chrome
+2. User recognizes it as a repeatable action
+3. A new script is created in `scripts/testing/actions/` following the existing conventions
+4. Script is registered in the selector registry if it introduces new selectors
 
 **6C. Selector Auto-Discovery** (future)
 
 When a selector breaks, Claude can:
-1. Navigate to the page
+1. Navigate to the page using an action script
 2. Inspect the DOM for similar elements (data-testid, class patterns)
 3. Propose updated selectors
 4. Update the registry after user confirmation
@@ -407,7 +412,7 @@ Guest Experience (Whistle) testing infrastructure — not implemented yet. When 
 
 1. **Feature flag awareness** — YES. When a ticket requires specific feature flags, set them via browser extension overrides (MFD Frontend Utility or BE Dev Tools). Do NOT modify flags in LaunchDarkly itself — changes stay browser-local only.
 2. **Console error monitoring** — YES. During all test flows, capture JS console errors/warnings and include them in the test report. Useful for catching regressions beyond what's visually obvious.
-3. **Network request validation** — YES. During test flows, intercept network traffic (via Playwright) to verify API calls hit correct endpoints and return no 4xx/5xx. Report failures.
+3. **Network request validation** — YES. During test flows, monitor network traffic (via browser console or CDP) to verify API calls hit correct endpoints and return no 4xx/5xx. Report failures.
 4. **Multi-property testing** — ASK USER. Default to testing on a single property. Before running against multiple properties, ask the user if they want multi-property coverage for this ticket.
 
 ## Test Reporting
@@ -465,21 +470,21 @@ When ready to connect:
 | Priority | Phase | Effort | Why First |
 |----------|-------|--------|-----------|
 | 1 | 1A: Page load detection | Medium | Everything else depends on knowing when a page is ready |
-| 2 | 1C: Staging health check | Small | Quick win, prevents wasted time on down staging |
-| 3 | 1B: Extension verification | Medium | Required for pre-merge testing flows |
-| 4 | 1D: Selector registry | Medium | Foundation for all automated tests |
-| 5 | 2A: Playwright navigator | Large | Core automation layer |
+| 2 | 1B: Extension verification | Medium | Required for pre-merge testing flows |
+| 3 | 1D: Selector registry | Medium | Foundation for all action scripts |
+| 4 | 4A: MFD navigation/action scripts | Large | Core automation — the main deliverable for daily use |
+| 5 | 2A: Page navigator (wraps action scripts) | Medium | Combines load detection + navigation into one tool |
 | 6 | 2B: Ticket→page mapping | Medium | Required for test-ticket skill |
 | 7 | 2C: Visual inspection prompt | Small | Standardizes the manual verification UX |
-| 8 | 5.5: Test report template + generator | Medium | Needed before test-ticket can produce useful output |
-| 9 | 4A: MFD Playwright framework | Large | The "hard automation" investment |
-| 10 | 6A: Feature flag awareness (extensions) | Medium | Needed for testing flagged features |
-| 11 | 6B-C: Console + network monitoring | Medium | Catches non-visual regressions |
-| 12 | 3A-C: Test data management | Medium | Improves test reliability |
-| 13 | 5A-B: test-ticket skill | Large | The orchestrator that ties it all together |
-| 14 | 4B-C: BE + PBL tests | Medium | Extends coverage to other apps |
-| 15 | 7A-C: Maintenance/evolution | Ongoing | Keeps everything working over time |
-| — | 9: implement-ticket integration | Medium | Planned only, build when both skills are stable |
+| 8 | Test report template + generator | Medium | Needed before test-ticket can produce useful output |
+| 9 | Feature flag awareness (extensions) | Medium | Needed for testing flagged features |
+| 10 | Console + network monitoring | Medium | Catches non-visual regressions |
+| 11 | 3A-C: Test data management | Medium | Improves test reliability |
+| 12 | 5A-B: test-ticket skill | Large | The orchestrator that ties it all together |
+| 13 | 4B-C: BE + PBL action scripts | Medium | Extends coverage to other apps |
+| 14 | 1C: Staging health check | Small | Low importance — staging is usually up |
+| 15 | 6A-C: Maintenance/evolution | Ongoing | Keeps everything working over time |
+| — | implement-ticket integration | Medium | Planned only, build when both skills are stable |
 
 ---
 
@@ -487,9 +492,11 @@ When ready to connect:
 
 After implementation, verify by:
 
-1. **Smoke test**: Run `test-ticket` against a known "Staged" ticket → confirm it picks staging, identifies the page, runs smoke test, opens Chrome, prompts user
-2. **Pre-merge test**: Run against an "In Progress" ticket with local changes → confirm it checks Docker containers, verifies extension, runs tests with local code
-3. **PBL test**: Run against a PBL-related ticket → confirm it starts psw, creates PBL, loads PBL page, verifies payment form
-4. **BE test**: Run against a booking engine ticket → confirm it starts npm, verifies BE Dev Tools, runs booking engine tests
-5. **Error handling**: Run against a ticket with staging down → confirm health check catches it and reports clearly
-6. **Page detection**: Navigate to each major MFD page → confirm load detection correctly identifies LOADED/ERROR/LOADING states
+1. **Action scripts**: Run each MFD navigation script individually (login, navigate-to-page, open-reservation, etc.) → confirm they work against staging and report correct status
+2. **Page detection**: Use action scripts to navigate to each major MFD page → confirm load detection correctly identifies LOADED/ERROR/LOADING/BLANK states
+3. **Extension verification**: Test with MFD Frontend Utility on/off → confirm detection correctly identifies active/inactive state
+4. **test-ticket flow (staged)**: Run `test-ticket` against a known "Staged" ticket → confirm it picks staging, identifies the correct page, navigates there, prompts user for inspection
+5. **test-ticket flow (pre-merge)**: Run against an "In Progress" ticket with local changes → confirm it checks Docker containers, verifies extension, navigates with local code
+6. **PBL flow**: Run against a PBL-related ticket → confirm it starts psw, creates PBL, navigates to PBL page, verifies payment form
+7. **BE flow**: Run against a booking engine ticket → confirm it starts npm, verifies BE Dev Tools, navigates to booking engine
+8. **Report generation**: After any test-ticket run → confirm HTML report generates correctly with screenshots, URLs, and auto-opens in browser
