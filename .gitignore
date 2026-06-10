@@ -46,6 +46,9 @@ tests/install-pinchtab/docker/setup.sh
 .claude/integration-map/
 .claude/squad-members.md
 
+# ─── Test reports (generated) ───────────────────
+.test-reports/
+
 # ─── User TODO snapshots (generated) ────────────
 docs/todos/user/
 
