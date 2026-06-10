@@ -1,0 +1,197 @@
+#!/usr/bin/env node
+/**
+ * Log in to Cloudbeds staging/prod in Chrome.
+ *
+ * Reuses the auth flow from open-property.js. If already authenticated,
+ * returns immediately. Handles email/password entry and MFA wait.
+ *
+ * Usage:
+ *   node scripts/testing/actions/mfd/login.js [--env stage|prod] [--property-id ID]
+ *
+ * JSON output (stdout):
+ *   { status: "loaded"|"error"|"timeout", url, screenshot?, error? }
+ */
+
+import { parseArgs } from "node:util";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import {
+  runJsInChrome,
+  openInChrome,
+  getActiveTabUrl,
+  sleep,
+} from "../../../staging/shared/chrome-api.js";
+import {
+  readEnvVar,
+  buildSessionCheckJs,
+  buildEmailFillJs,
+  buildPasswordFillJs,
+  buildNavigateJs,
+  isAuthUrl,
+  getBroadDomain,
+} from "../../../staging/open-property.js";
+import { waitForPageLoad } from "./common/wait-for-load.js";
+import { takeScreenshot } from "./common/take-screenshot.js";
+
+const __dirname = dirname(fileURLToPath(import.meta.url));
+
+const { values: args } = parseArgs({
+  options: {
+    env: { type: "string", default: "stage" },
+    "property-id": { type: "string" },
+    email: { type: "string" },
+    password: { type: "string" },
+    "cdp-port": { type: "string", default: "9222" },
+    "report-dir": { type: "string" },
+    "no-screenshot": { type: "boolean", default: false },
+  },
+  strict: false,
+});
+
+function output(result) {
+  process.stdout.write(JSON.stringify(result, null, 2) + "\n");
+}
+
+async function main() {
+  const env = args.env || "stage";
+  const propertyId = args["property-id"];
+  const email = args.email || readEnvVar("STAGE_USER_EMAIL", "engineering@cloudbeds.com");
+  const password = args.password || readEnvVar("STAGE_USER_PASSWORD", "tehmut-dozsYt-0hafmu");
+  const cdpPort = parseInt(args["cdp-port"], 10);
+  const broadDomain = getBroadDomain(env);
+
+  // Build a target URL
+  const baseUrl = env === "prod"
+    ? "https://hotels.cloudbeds.com"
+    : "https://hotels.cloudbeds-stage.com";
+  const targetUrl = propertyId
+    ? `${baseUrl}/connect/${propertyId}#/dashboard`
+    : baseUrl;
+
+  // Check if already authenticated
+  try {
+    const sessionCheck = await runJsInChrome(buildSessionCheckJs(), broadDomain, { cdpPort });
+    if (sessionCheck && sessionCheck.startsWith("ok:")) {
+      const url = sessionCheck.slice(3);
+      let screenshot;
+      if (!args["no-screenshot"]) {
+        screenshot = await takeScreenshot({ name: "login-already-auth", reportDir: args["report-dir"] });
+      }
+      output({ status: "loaded", url, screenshot, alreadyAuthenticated: true });
+      return;
+    }
+  } catch {
+    // No tab open — open one
+  }
+
+  // Open the target URL
+  openInChrome(targetUrl);
+  await sleep(3000);
+
+  // Check where we landed
+  const currentUrl = getActiveTabUrl();
+  if (currentUrl && !isAuthUrl(currentUrl)) {
+    let screenshot;
+    if (!args["no-screenshot"]) {
+      screenshot = await takeScreenshot({ name: "login-success", reportDir: args["report-dir"] });
+    }
+    output({ status: "loaded", url: currentUrl, screenshot, alreadyAuthenticated: true });
+    return;
+  }
+
+  // Need to log in
+  process.stderr.write("Session expired — logging in...\n");
+
+  // Wait for email field
+  for (let i = 0; i < 10; i++) {
+    try {
+      const result = await runJsInChrome(
+        `!!(document.querySelector('input[type="email"], input[name="email"], input[name="username"], #username'))`,
+        broadDomain,
+        { cdpPort, timeoutMs: 3000 }
+      );
+      if (result === "true") break;
+    } catch { /* not ready */ }
+    await sleep(1000);
+  }
+
+  // Fill email
+  await runJsInChrome(buildEmailFillJs(email), broadDomain, { cdpPort });
+  await sleep(2000);
+
+  // Fill password
+  for (let i = 0; i < 10; i++) {
+    try {
+      const result = await runJsInChrome(
+        `!!(document.querySelector('input[type="password"]'))`,
+        broadDomain,
+        { cdpPort, timeoutMs: 3000 }
+      );
+      if (result === "true") break;
+    } catch { /* not ready */ }
+    await sleep(1000);
+  }
+
+  await runJsInChrome(buildPasswordFillJs(password), broadDomain, { cdpPort });
+  await sleep(3000);
+
+  // Wait for redirect away from auth (up to 2 minutes for MFA)
+  let finalUrl = null;
+  for (let i = 0; i < 120; i++) {
+    const url = getActiveTabUrl();
+    if (url && !isAuthUrl(url)) {
+      finalUrl = url;
+      break;
+    }
+    await sleep(1000);
+  }
+
+  if (!finalUrl) {
+    output({ status: "error", error: "Login did not complete — may require MFA", url: getActiveTabUrl() });
+    return;
+  }
+
+  // Navigate to target if needed
+  if (propertyId && !finalUrl.includes(`/connect/${propertyId}`)) {
+    try {
+      await runJsInChrome(buildNavigateJs(targetUrl), broadDomain, { cdpPort });
+      await sleep(2000);
+    } catch { /* fallback below */ }
+  }
+
+  // Wait for page load
+  const loadResult = await waitForPageLoad(broadDomain, {
+    timeoutMs: 15_000,
+    cdpPort,
+  });
+
+  let screenshot;
+  if (!args["no-screenshot"]) {
+    screenshot = await takeScreenshot({
+      name: loadResult.success ? "login-success" : "login-incomplete",
+      reportDir: args["report-dir"],
+    });
+  }
+
+  output({
+    status: loadResult.success ? "loaded" : loadResult.state.toLowerCase(),
+    url: getActiveTabUrl() || finalUrl,
+    screenshot,
+    elapsed: loadResult.elapsed,
+  });
+}
+
+const __filename = fileURLToPath(import.meta.url);
+const isDirectRun = process.argv[1] && (
+  process.argv[1] === __filename ||
+  process.argv[1].endsWith("/login.js")
+);
+
+if (isDirectRun) {
+  main().catch((e) => {
+    output({ status: "error", error: e.message });
+    process.exit(1);
+  });
+}
+
+export { main as login };
