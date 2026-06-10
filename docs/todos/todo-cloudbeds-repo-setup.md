@@ -56,6 +56,60 @@ Current TODOs
         - Link ./cb tool to it
         - Allow user to select from the scraped list of properties
 
+### UI/Browser/E2E Testing Capabilities (2026-06-10)
+- [ ] Phase 1: Foundation — Detection & Verification Infrastructure
+    - [ ] 1A: Page load detection library (scripts/testing/page-detection.js)
+        - Detect LOADING / LOADED / ERROR / AUTH_REQUIRED / BLANK states per app (MFD, BE, PBL)
+        - Usable by both Playwright and Claude-in-Chrome
+    - [ ] 1B: Chrome extension state verification
+        - MFD Frontend Utility: check front_url cookie → confirm extension is active
+        - BE Dev Tools: check localhost:3000 responding + script sources redirected
+    - [ ] 1C: Staging health check (scripts/testing/staging-health.js)
+        - Pre-test HTTP checks against staging URLs
+    - [ ] 1D: Centralized selector registry (.claude/testing/selectors/)
+        - YAML files mapping MFD pages → routes, loaded indicators, key element selectors
+- [ ] Phase 2: Navigation & Page Management
+    - [ ] 2A: Playwright-based page navigator (scripts/testing/navigate.ts)
+        - Headless mode (Playwright-launched) and CDP-attached mode (user's Chrome)
+        - Hash-router aware navigation, wait-for-loaded, screenshot capture
+    - [ ] 2B: Jira ticket → test page mapping (.claude/testing/ticket-page-map.yaml)
+        - Map Jira components, labels, repo names → MFD routes / app targets
+    - [ ] 2C: Visual inspection prompt workflow
+        - Navigate → detect loaded → screenshot → prompt user → await confirmation
+- [ ] Phase 3: Test Data Management
+    - [ ] 3A: Enhanced test property catalog with recommended use cases
+    - [ ] 3B: Test reservation lifecycle (create in specific states, cleanup)
+    - [ ] 3C: PBL test flow (create → extract URL → open → verify → optionally pay)
+- [ ] Phase 4: Automated Testing Framework
+    - [ ] 4A: MFD Playwright test framework (tests/e2e/)
+        - Auth setup (storageState), smoke tests per page, flow tests for critical paths
+        - Page Object Models for major MFD pages
+    - [ ] 4B: Booking Engine test integration (leverage existing booking-engine-e2e-tests)
+    - [ ] 4C: PBL Playwright tests
+- [ ] Phase 5: Orchestration — test-ticket skill
+    - [ ] 5A: Create test-ticket skill (.claude/skills/test-ticket/SKILL.md)
+        - Parse Jira ticket → classify app/pages → select environment → check prerequisites → run automated tests → open for inspection → interactive steps → report
+    - [ ] 5B: Ticket-page mapping table
+- [ ] Phase 5.5: Test Reporting
+    - [ ] Create HTML report template (scripts/testing/report-template.html)
+    - [ ] Create report generator script (scripts/testing/generate-report.js)
+        - Accepts JSON test results + screenshot paths
+        - Renders pass/fail, timestamps, screenshots, staging URL links
+        - Auto-opens in browser
+    - [ ] Set up .test-reports/ directory (gitignored, subfolder per run)
+- [ ] Phase 6: Additional Testing Capabilities
+    - [ ] 6A: Feature flag awareness (set flags via browser extension overrides only, never LD directly)
+    - [ ] 6B: Console error monitoring during test flows
+    - [ ] 6C: Network request validation (intercept API calls, report 4xx/5xx)
+- [ ] Phase 7: Maintenance & Evolution
+    - [ ] 7A: Selector validation script (periodic check that selectors still resolve)
+    - [ ] 7B: Test suite growth (promote ephemeral ticket tests to permanent suite)
+    - [ ] 7C: Selector auto-discovery (when selectors break, propose updated ones)
+- [ ] Phase 8 (placeholder): Whistle / Guest Experience testing
+    - Existing Playwright tests in gx-whistle-guest; integrate when needed
+- [ ] Phase 9 (planned, not built): implement-ticket integration
+    - Add optional --verify flag to implement-ticket that invokes test-ticket after CI passes
+
 - [ ] /implement-ticket skill improvements
     - [ ] Consider removing the --auto plan review checkpoint once the skill has proven reliable across 5-10 real tickets
     - [ ] Graduate /implement-ticket implementation phase to parallel sub-agents for independent repos (dependency ordering already identifies which repos are independent — parallelize across independent chains, keep sequential within a chain)
