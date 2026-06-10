@@ -172,6 +172,29 @@ Wait for the user's response:
 
 ### Step 8: INTERACT — Perform ticket steps (if user chose option 3 or from Step 7)
 
+#### 8a: BASELINE — Capture page state before any interaction
+
+**Before performing any reproduction steps**, capture a measurable baseline snapshot using JavaScript:
+
+```javascript
+// Capture baseline: background colors, body classes, overlay state, scroll position
+JSON.stringify({
+  bodyBg: getComputedStyle(document.body).backgroundColor,
+  bodyClasses: document.body.className,
+  htmlBg: getComputedStyle(document.documentElement).backgroundColor,
+  overlayCount: document.querySelectorAll('[class*="overlay"], [class*="backdrop"], .modal-backdrop').length,
+  visibleDialogs: Array.from(document.querySelectorAll('dialog[open], [role="dialog"]')).filter(el => getComputedStyle(el).display !== 'none').length,
+  scrollY: window.scrollY,
+  timestamp: new Date().toISOString()
+})
+```
+
+Store this as `baselineState`. Also take a **baseline screenshot**.
+
+**This step is mandatory.** The baseline prevents false negatives where the bug is present but goes undetected because there is no "before" measurement to compare against.
+
+#### 8b: EXECUTE — Walk through acceptance criteria
+
 Walk through the acceptance criteria from the ticket, step by step.
 
 For each AC item:
@@ -187,7 +210,18 @@ For each AC item:
    - `mcp__claude-in-chrome__javascript_tool` — run JS
 4. After each step, report pass/fail and capture a screenshot if relevant
 
-Collect results for each AC item: `{ name, status, message, screenshot, url, duration }`.
+#### 8c: DIFF — Compare post-action state against baseline
+
+**After each significant interaction**, re-run the same baseline JS snippet and diff against `baselineState`. Report any changes found — even if they don't match your interpretation of the ticket description. Specifically:
+
+- **Background color changes** (body, html, or any ancestor of the main content)
+- **New or removed CSS classes** on body/html
+- **Overlay or dialog state changes**
+- **Unexpected scroll position changes**
+
+**Do NOT filter diffs by what you expect the bug to be.** Report all visual state changes and let the evidence determine whether the bug is present. If the ticket says "background darkens" but you observe a background *lightening*, that is still a finding — the ticket description may be imprecise.
+
+Collect results for each AC item: `{ name, status, message, screenshot, url, duration, baselineState, postActionState, diffs }`.
 
 ### Step 9: REPORT — Generate HTML test report
 
