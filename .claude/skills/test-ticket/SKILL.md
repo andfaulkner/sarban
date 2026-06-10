@@ -1,6 +1,7 @@
 ---
 name: test-ticket
 description: Test a Jira ticket end-to-end — navigate to the correct page, verify it loads, prompt for manual inspection, optionally perform ticket steps, and generate an HTML report.
+argument-hint: "<JIRA-KEY> [--property-id ID] [--env stage|prod]"
 ---
 
 # test-ticket
