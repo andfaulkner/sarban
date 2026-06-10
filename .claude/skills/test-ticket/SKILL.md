@@ -16,7 +16,7 @@ If no arguments, ask the user for a ticket ID.
 
 ## Flow
 
-Execute these 9 steps in order. Track progress with TaskCreate/TaskUpdate.
+Execute these 10 steps in order. Track progress with TaskCreate/TaskUpdate.
 
 ### Step 1: PARSE — Read the Jira ticket
 
@@ -153,31 +153,13 @@ Then retry navigation.
 
 Check the output JSON — if `status` is `loaded`, proceed. If `error` or `timeout`, report the issue and ask if the user wants to retry.
 
-### Step 6: OPEN IN BROWSER — Show the page to the user
+### Step 6: BASELINE — Capture page state immediately after load
 
-The page should already be visible in Chrome from Step 5.
+**This step runs immediately after navigation succeeds. Nothing else touches the page first — no screenshots, no clicks, no user prompts, no element searches. The very first action after the page reports `loaded` is this JavaScript measurement.**
 
-Prompt:
-> "The page is loaded at **[URL]**. It's open in your Chrome browser. Would you like to:
-> 1. **Inspect it visually** (I'll wait for your feedback)
-> 2. **Skip inspection** and go straight to the report
-> 3. **Perform the ticket steps** (I'll walk through the acceptance criteria interactively)"
-
-### Step 7: INSPECT — Manual verification (if user chose option 1)
-
-Wait for the user's response:
-- **"Looks good"** / **"Pass"** → mark as passed, continue to report
-- **"Something's wrong"** → ask what specifically is wrong, capture as a test failure
-- **"Perform the steps"** → continue to Step 8
-
-### Step 8: INTERACT — Perform ticket steps (if user chose option 3 or from Step 7)
-
-#### 8a: BASELINE — Capture page state before any interaction
-
-**Before performing any reproduction steps**, capture a measurable baseline snapshot using JavaScript:
+Capture a measurable baseline snapshot:
 
 ```javascript
-// Capture baseline: background colors, body classes, overlay state, scroll position
 JSON.stringify({
   bodyBg: getComputedStyle(document.body).backgroundColor,
   bodyClasses: document.body.className,
@@ -189,11 +171,34 @@ JSON.stringify({
 })
 ```
 
-Store this as `baselineState`. Also take a **baseline screenshot**.
+Store this as `baselineState`. Then take a **baseline screenshot**.
 
-**This step is mandatory.** The baseline prevents false negatives where the bug is present but goes undetected because there is no "before" measurement to compare against.
+**Ordering is non-negotiable:** JS measurement first, screenshot second. Both happen before any other tool call on the page. If a previous session left the page in a dirty state (e.g., a form already filled, a component already mounted), the baseline captures that dirty state — which is itself a finding worth reporting.
 
-#### 8b: EXECUTE — Walk through acceptance criteria
+For MFD pages, the expected body background is `rgb(241, 243, 244)` (`#F1F3F4`). If the baseline already shows `rgb(255, 255, 255)` or another unexpected value, flag it immediately — the page may already be in a bugged state from a prior interaction or a nested provider override.
+
+### Step 7: OPEN IN BROWSER — Show the page to the user
+
+The page should already be visible in Chrome from Step 5. The baseline has already been captured in Step 6.
+
+Prompt:
+> "The page is loaded at **[URL]**. It's open in your Chrome browser. Baseline captured: body bg `[value]`. Would you like to:
+> 1. **Inspect it visually** (I'll wait for your feedback)
+> 2. **Skip inspection** and go straight to the report
+> 3. **Perform the ticket steps** (I'll walk through the acceptance criteria interactively)"
+
+### Step 8: INSPECT — Manual verification (if user chose option 1)
+
+Wait for the user's response:
+- **"Looks good"** / **"Pass"** → mark as passed, continue to report
+- **"Something's wrong"** → ask what specifically is wrong, capture as a test failure
+- **"Perform the steps"** → continue to Step 9
+
+### Step 9: INTERACT — Perform ticket steps (if user chose option 3 or from Step 8)
+
+The baseline was already captured in Step 6. All diffs in this step compare against that baseline.
+
+#### 9a: EXECUTE — Walk through acceptance criteria
 
 Walk through the acceptance criteria from the ticket, step by step.
 
@@ -210,9 +215,9 @@ For each AC item:
    - `mcp__claude-in-chrome__javascript_tool` — run JS
 4. After each step, report pass/fail and capture a screenshot if relevant
 
-#### 8c: DIFF — Compare post-action state against baseline
+#### 9b: DIFF — Compare post-action state against baseline
 
-**After each significant interaction**, re-run the same baseline JS snippet and diff against `baselineState`. Report any changes found — even if they don't match your interpretation of the ticket description. Specifically:
+**After each significant interaction**, re-run the same baseline JS snippet from Step 6 and diff against `baselineState`. Report any changes found — even if they don't match your interpretation of the ticket description. Specifically:
 
 - **Background color changes** (body, html, or any ancestor of the main content)
 - **New or removed CSS classes** on body/html
@@ -223,7 +228,7 @@ For each AC item:
 
 Collect results for each AC item: `{ name, status, message, screenshot, url, duration, baselineState, postActionState, diffs }`.
 
-### Step 9: REPORT — Generate HTML test report
+### Step 10: REPORT — Generate HTML test report
 
 Build the JSON input for the report generator:
 
