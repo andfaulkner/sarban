@@ -52,6 +52,32 @@ function output(result) {
   process.stdout.write(JSON.stringify(result, null, 2) + "\n");
 }
 
+// The property selector page ("Welcome [user] | Island Navigation") appears
+// after successful OAuth when no property context is set. Recognized by URL
+// pattern or page content — this means login succeeded.
+const PROPERTY_SELECTOR_JS = `
+  window.__cbResult = JSON.stringify({
+    isPropertySelector: !!(
+      document.title.indexOf("Welcome") !== -1 ||
+      document.querySelector("[class*='IslandNavigation'], [class*='island-navigation'], [class*='property-selector'], [class*='PropertySelector'], [class*='welcome']") ||
+      (document.body && document.body.textContent.indexOf("Island Navigation") !== -1) ||
+      (document.body && document.body.textContent.indexOf("View CRM per Island") !== -1)
+    ),
+    url: document.location.href
+  });
+  window.__cbDone = true;
+`.trim();
+
+async function isPropertySelectorPage(domain, cdpPort) {
+  try {
+    const raw = await runJsInChrome(PROPERTY_SELECTOR_JS, domain, { cdpPort, timeoutMs: 5000 });
+    const data = JSON.parse(raw);
+    return data.isPropertySelector;
+  } catch {
+    return false;
+  }
+}
+
 async function main() {
   const env = args.env || "stage";
   const propertyId = args["property-id"];
@@ -96,12 +122,30 @@ async function main() {
   // Check where we landed
   const currentUrl = getActiveTabUrl();
   if (currentUrl && !isAuthUrl(currentUrl)) {
-    let screenshot;
-    if (!args["no-screenshot"]) {
-      screenshot = await takeScreenshot({ name: "login-success", reportDir: args["report-dir"] });
+    // On property selector? Navigate to property if we have one, otherwise report success.
+    if (await isPropertySelectorPage(broadDomain, cdpPort)) {
+      if (propertyId) {
+        process.stderr.write(`On property selector — navigating to property ${propertyId}...\n`);
+        try {
+          await runJsInChrome(buildNavigateJs(targetUrl), broadDomain, { cdpPort });
+          await sleep(3000);
+        } catch { /* fall through to waitForPageLoad */ }
+      } else {
+        let screenshot;
+        if (!args["no-screenshot"]) {
+          screenshot = await takeScreenshot({ name: "login-property-selector", reportDir: args["report-dir"] });
+        }
+        output({ status: "loaded", url: currentUrl, screenshot, alreadyAuthenticated: true, propertySelector: true });
+        return;
+      }
+    } else {
+      let screenshot;
+      if (!args["no-screenshot"]) {
+        screenshot = await takeScreenshot({ name: "login-success", reportDir: args["report-dir"] });
+      }
+      output({ status: "loaded", url: currentUrl, screenshot, alreadyAuthenticated: true });
+      return;
     }
-    output({ status: "loaded", url: currentUrl, screenshot, alreadyAuthenticated: true });
-    return;
   }
 
   // Need to log in
@@ -154,6 +198,25 @@ async function main() {
   if (!finalUrl) {
     output({ status: "error", error: "Login did not complete — may require MFA", url: getActiveTabUrl() });
     return;
+  }
+
+  // Check if we landed on the property selector page — login succeeded
+  if (await isPropertySelectorPage(broadDomain, cdpPort)) {
+    process.stderr.write("Login successful — on property selector page.\n");
+    if (propertyId) {
+      process.stderr.write(`Navigating to property ${propertyId}...\n`);
+      try {
+        await runJsInChrome(buildNavigateJs(targetUrl), broadDomain, { cdpPort });
+        await sleep(3000);
+      } catch { /* fallback below */ }
+    } else {
+      let screenshot;
+      if (!args["no-screenshot"]) {
+        screenshot = await takeScreenshot({ name: "login-property-selector", reportDir: args["report-dir"] });
+      }
+      output({ status: "loaded", url: getActiveTabUrl() || finalUrl, screenshot, propertySelector: true });
+      return;
+    }
   }
 
   // Navigate to target if needed
