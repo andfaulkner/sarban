@@ -20,7 +20,7 @@ dashboard:
     [data-testid="sidebar"], nav[class*="Nav"], #sidebar,
     [class*="dashboard"], [class*="Dashboard"]
   key_elements:
-    sidebar: "[data-testid='sidebar'], nav[class*='Nav'], #sidebar"
+    sidebar: "nav.navbar-desktop, nav[class*='navbar'], [data-testid='sidebar']"
     nav_links: "nav a, [data-testid='sidebar'] a"
 
 # ─── Reservations / Heads & Beds ────────────────────────────────────────
@@ -33,7 +33,7 @@ reservations:
     [data-testid="reservations-list"], [class*="reservations"],
     [class*="Reservations"], [class*="HeadsAndBeds"]
   key_elements:
-    sidebar: "[data-testid='sidebar'], nav[class*='Nav']"
+    sidebar: "nav.navbar-desktop, nav[class*='navbar'], [data-testid='sidebar']"
     reservation_list: "[data-testid='reservations-list'], [class*='reservations']"
     search_input: "input[placeholder*='Search'], input[data-testid*='search']"
     filters: "[data-testid*='filter'], [class*='filter']"
@@ -48,7 +48,7 @@ cloudbeds_payments:
     [data-testid="payments-overview"], [class*="PaymentPortal"],
     [class*="payments"], [class*="Payments"]
   key_elements:
-    sidebar: "[data-testid='sidebar'], nav[class*='Nav']"
+    sidebar: "nav.navbar-desktop, nav[class*='navbar'], [data-testid='sidebar']"
     payments_content: "[data-testid='payments-overview'], [class*='payments']"
 
 import_cards:
@@ -76,7 +76,7 @@ calendar:
     [data-testid="calendar"], [class*="calendar"], [class*="Calendar"],
     [class*="CalendarPage"]
   key_elements:
-    sidebar: "[data-testid='sidebar'], nav[class*='Nav']"
+    sidebar: "nav.navbar-desktop, nav[class*='navbar'], [data-testid='sidebar']"
     calendar_grid: "[class*='calendar-grid'], [class*='CalendarGrid']"
     date_nav: "[class*='date-nav'], [data-testid*='date']"
 
@@ -100,7 +100,7 @@ manage:
     [data-testid="manage-page"], [class*="manage"], [class*="Manage"],
     [class*="ManagePage"], [class*="settings"]
   key_elements:
-    sidebar: "[data-testid='sidebar'], nav[class*='Nav']"
+    sidebar: "nav.navbar-desktop, nav[class*='navbar'], [data-testid='sidebar']"
     manage_nav: "[class*='manage-nav'], [class*='ManageNav'], [class*='settings-menu']"
     content_area: "[class*='manage-content'], [class*='ManageContent']"
 
@@ -154,7 +154,7 @@ housekeeping:
     [data-testid="housekeeping"], [class*="housekeeping"],
     [class*="Housekeeping"]
   key_elements:
-    sidebar: "[data-testid='sidebar'], nav[class*='Nav']"
+    sidebar: "nav.navbar-desktop, nav[class*='navbar'], [data-testid='sidebar']"
     housekeeping_content: "[class*='housekeeping'], [data-testid='housekeeping']"
 
 # ─── Groups & Events ────────────────────────────────────────────────────
@@ -167,7 +167,7 @@ groups_and_events:
     [data-testid="groups-events"], [class*="GroupHousing"],
     [class*="groups"], [class*="Groups"]
   key_elements:
-    sidebar: "[data-testid='sidebar'], nav[class*='Nav']"
+    sidebar: "nav.navbar-desktop, nav[class*='navbar'], [data-testid='sidebar']"
     events_list: "[class*='events'], [data-testid*='events']"
 
 groups_events_list:
@@ -208,7 +208,7 @@ accounting:
     [data-testid="accounting"], [class*="accounting"],
     [class*="Accounting"]
   key_elements:
-    sidebar: "[data-testid='sidebar'], nav[class*='Nav']"
+    sidebar: "nav.navbar-desktop, nav[class*='navbar'], [data-testid='sidebar']"
 
 # ─── Insights ────────────────────────────────────────────────────────────
 
@@ -220,7 +220,7 @@ insights:
     [data-testid="insights"], [class*="insights"], [class*="Insights"],
     [class*="InsightsApp"]
   key_elements:
-    sidebar: "[data-testid='sidebar'], nav[class*='Nav']"
+    sidebar: "nav.navbar-desktop, nav[class*='navbar'], [data-testid='sidebar']"
 
 insights_downloads:
   route: "/insights/downloads"
@@ -349,12 +349,13 @@ agent:
 _global:
   description: "Elements present across all authenticated MFD pages"
   loaded_indicator: >-
-    [data-testid="sidebar"], nav[class*="Nav"], #sidebar
+    nav.navbar-desktop, nav[class*="navbar"], [data-testid="sidebar"], #root
   key_elements:
-    sidebar: "[data-testid='sidebar'], nav[class*='Nav'], #sidebar"
-    top_bar: "[class*='TopBar'], [class*='top-bar'], header"
+    sidebar: "nav.navbar-desktop, nav[class*='navbar'], [data-testid='sidebar']"
+    top_bar: "header, [class*='TopBar'], [class*='top-bar']"
     property_switcher: "[class*='PropertySwitcher'], [data-testid='property-switcher']"
     user_menu: "[class*='UserMenu'], [data-testid='user-menu']"
     page_loader: "[role='progressbar']"
     error_modal: "[role='alertdialog'], [class*='ConfirmationModal']"
     service_down: "div[style*='999999999']"
+    app_root: "#root"
