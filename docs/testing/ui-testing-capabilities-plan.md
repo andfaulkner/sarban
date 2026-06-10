@@ -4,7 +4,7 @@
 
 Claude Code in this workspace is currently poor at UI/browser/E2E testing across the MFD ecosystem. The end goal: point Claude at a Jira ticket → it properly tests the change, loads the correct page for manual inspection, prompts the user when ready, and optionally performs the ticket steps interactively.
 
-Preference: "hard" automation (Playwright, Cypress, existing mock/test tools) over Claude-in-Chrome wherever possible.
+Preference: deterministic scripts over Claude-in-Chrome wherever possible. Use Node.js + AppleScript/CDP (matching the existing `open-property.js` pattern) as the default tool for browser actions. Use Playwright only when complex DOM interaction (iframe handling, multi-step form fills) justifies the added dependency. Use Claude-in-Chrome only for ad-hoc steps where no script exists.
 
 ---
 
@@ -104,7 +104,7 @@ Detection states per app:
 | AUTH_REQUIRED | URL redirected to signin.cloudbeds*.com | N/A (public) | N/A (token-based) |
 | BLANK | No progressbar, no mfdCommon, no error — DOM essentially empty | No booking widget element found | No payment form element found |
 
-Implementation: Playwright helper functions that evaluate JS in the browser context and return a typed status enum. Also exportable as standalone JS for Claude-in-Chrome `javascript_tool` usage.
+Implementation: Node.js functions that evaluate JS in the browser context (via AppleScript/CDP, matching the existing `open-property.js` pattern) and return a typed status enum. Also exportable as standalone JS snippets for Claude-in-Chrome `javascript_tool` usage when action scripts aren't applicable.
 
 **1B. Extension State Verification**
 
@@ -151,18 +151,15 @@ These files are manually maintained but auto-validated (Phase 6).
 
 ### Phase 2: Navigation & Page Management
 
-**2A. Playwright-Based Page Navigator** (`scripts/testing/navigate.ts`)
+**2A. Page Navigator** (`scripts/testing/navigate.js`)
 
-A Playwright utility that:
-1. Launches browser (or connects to existing Chrome via CDP)
-2. Navigates to the correct URL (hash-router aware)
-3. Waits for page load detection to report LOADED state
-4. Takes a screenshot and returns it
-5. Reports any errors/warnings from console
+A thin wrapper that combines the Phase 1A page detection library with the Phase 4 action scripts into a single entry point:
 
-Can operate in two modes:
-- **Headless**: For automated tests (Playwright launches its own browser)
-- **CDP-attached**: Connects to user's Chrome via `--remote-debugging-port` for manual inspection workflows
+1. Accepts a target (page route, reservation ID, etc.) and environment (staging/prod)
+2. Calls the appropriate action script (login → navigate-to-page → wait-for-load)
+3. Returns the combined result: load status, screenshot path, console errors, URL
+
+This is the script Claude calls most often — it handles the "get me to this page and confirm it loaded" workflow in one call, delegating to the underlying action scripts.
 
 **2B. Jira Ticket → Page Mapping** (skill logic, not a standalone script)
 
@@ -178,7 +175,7 @@ This mapping should be a configurable lookup table (`.claude/testing/ticket-page
 **2C. Visual Inspection Prompt Workflow**
 
 A standardized flow for prompting the user:
-1. Navigate to page (via 2A)
+1. Navigate to page (via action scripts + page navigator from 2A)
 2. Take screenshot, present to user
 3. Ask: "The page is loaded at [URL]. Please visually inspect it. Does it look correct?"
 4. If user says yes → continue to next step
@@ -450,9 +447,9 @@ Local execution only for now. No GitHub Actions workflows. If CI is desired late
 When ready to connect:
 - `implement-ticket` Phase 5 (Monitor) would gain an optional Phase 5.5 (Verify)
 - After CI passes on all PRs, optionally invoke `test-ticket` with the Jira ticket ID
-- `test-ticket` would run in "automated only" mode (no manual inspection prompt) by default
-- If automated tests pass → report success in the summary
-- If automated tests fail → flag for manual review, include test report link
+- `test-ticket` navigates to the correct page, verifies it loads, captures screenshots and console output
+- If navigation succeeds with no errors → report success in the summary
+- If navigation fails or console errors detected → flag for manual review, include test report link
 - User can opt in via `--verify` flag on `implement-ticket`
 
 ## Potential Future Areas (Not In Scope Yet)
