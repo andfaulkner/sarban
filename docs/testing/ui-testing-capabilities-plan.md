@@ -225,34 +225,87 @@ The goal is NOT to create a permanent automated E2E test suite for MFD — that 
 
 These are "browser macros" — small, focused scripts that do one thing well: log in, navigate to a page, open a reservation, click a button, fill a form. Claude orchestrates them; the scripts handle the mechanics.
 
+In addition to atomic action scripts, there should be a small set of **workflow scripts** that chain a few action scripts together for common multi-step flows. These workflows:
+- Must NOT include login (login is a prerequisite, handled separately)
+- Must be generic — applicable to multiple tickets, not ticket-specific
+- Should have minimal glue code between steps
+- Should be added only when a flow is genuinely common
+
+Examples: "navigate to a reservation and open its folio", "navigate to settings and open a specific settings page", "open a reservation and click Add Payment".
+
 **Tool choice**: The existing `scripts/staging/` infrastructure already uses Node.js + AppleScript/CDP for browser automation (proven in `open-property.js`). New scripts should follow the same pattern unless there's a clear reason to use something else. Playwright is an option for scripts that need more complex DOM interaction (waiting for elements, form filling, iframe handling), but the simpler AppleScript/CDP approach is preferred for straightforward navigation.
 
 **4A. MFD Navigation Scripts** (`scripts/testing/actions/mfd/`)
 
-Scripts for common MFD navigation tasks that Claude can invoke directly:
+Atomic action scripts for MFD browser tasks:
 
 ```
 scripts/testing/actions/mfd/
 ├── login.js                    # Log in to staging/prod (reuses open-property.js auth)
 ├── navigate-to-page.js         # Navigate to any MFD hash route, wait for load
+│
+│── # Reservations / Heads & Beds
+├── open-reservations.js        # Navigate to /#/reservations (list view)
 ├── open-reservation.js         # Open a specific reservation by ID
 ├── open-reservation-folio.js   # Navigate to a reservation's folio tab
-├── open-calendar.js            # Navigate to calendar view
-├── open-payments-overview.js   # Navigate to payments overview
-├── open-manage-page.js         # Navigate to a specific manage sub-page
+├── open-reservation-details.js # Navigate to a reservation's details tab
+│
+│── # Payments
+├── open-payments-overview.js   # Navigate to /#/cloudbeds_payments
 ├── click-add-payment.js        # Click "Add Payment" on a folio
 ├── fill-payment-form.js        # Fill payment form with test card details
+├── open-import-cards.js        # Navigate to /#/import-cards
+│
+│── # Calendar & Availability
+├── open-calendar.js            # Navigate to /#/calendar
+├── open-availability.js        # Navigate to /#/availability (av matrix)
+│
+│── # Settings / Manage
+├── open-manage.js              # Navigate to /#/manage (settings root)
+├── open-manage-finance.js      # Navigate to manage → Finance/Invoicing settings
+├── open-manage-property.js     # Navigate to manage → Property settings
+├── open-manage-policies.js     # Navigate to /#/manage/property/policies
+├── open-manage-accommodations.js # Navigate to /#/manage/accommodations/types
+├── open-manage-segments.js     # Navigate to /#/manage/property/segments
+├── open-user-profile.js        # Navigate to /#/myUserProfile
+│
+│── # Insights & Reports
+├── open-insights.js            # Navigate to /#/insights
+├── open-reports.js             # Navigate to /#/reports (performance analysis, etc.)
+│
+│── # Other sections
+├── open-dashboard.js           # Navigate to /#/dashboard
+├── open-housekeeping.js        # Navigate to /#/housekeeping
+├── open-groups-events.js       # Navigate to /#/groups-and-events
+├── open-accounting.js          # Navigate to /#/accounting
+├── open-inbox.js               # Navigate to /#/inbox
+├── open-tickets.js             # Navigate to /#/tickets
+├── open-spaces.js              # Navigate to /#/spaces
+├── open-government.js          # Navigate to /#/government
+├── open-utilities-documents.js # Navigate to /#/utilities/documents
+│
+│── # Workflow scripts (chain multiple action scripts)
+├── workflows/
+│   ├── reservation-to-folio.js         # open-reservation → open-reservation-folio
+│   ├── reservation-add-payment.js      # open-reservation → open-reservation-folio → click-add-payment
+│   ├── settings-finance.js             # open-manage → open-manage-finance
+│   ├── settings-accommodations.js      # open-manage → open-manage-accommodations
+│   └── settings-policies.js            # open-manage → open-manage-policies
+│
+│── # Shared utilities
 └── common/
     ├── wait-for-load.js        # Shared: wait for page load detection (from Phase 1A)
     ├── check-extension.js      # Shared: verify MFD Frontend Utility is active
     └── take-screenshot.js      # Shared: screenshot + save to report folder
 ```
 
-Each script:
+Each atomic script:
 - Accepts arguments (property ID, reservation ID, page route, etc.)
 - Uses the page load detection library (Phase 1A) to confirm success
 - Returns a JSON result: `{ status: "loaded"|"error"|"timeout", screenshot: "path", url: "..." }`
 - Can be chained: `login.js → navigate-to-page.js → open-reservation.js`
+
+Workflow scripts call atomic scripts and add minimal glue logic between steps. They never include login.
 
 **4B. Booking Engine Navigation Scripts** (`scripts/testing/actions/be/`)
 
@@ -304,8 +357,19 @@ The master orchestrator skill. Flow:
 4. PREREQUISITES: Ensure test infrastructure is ready
    - Staging health check (simple script, low priority)
    - For pre-merge MFD: verify Docker containers running, MFD Frontend Utility active
-   - For pre-merge BE: verify npm start running (or start it), BE Dev Tools active
-   - For PBL: verify ./psw start running (or start it)
+   - For pre-merge MFD + payment-tokenization changes:
+     - Run `./psw mfe start` in payment-sdk-workspaces (volume-mounts local
+       @cloudbeds/payment-tokenization over Docker containers' node_modules)
+     - Verify MFD Frontend Utility active
+     - Verify `./psw mfe status` shows overlay is active
+   - For pre-merge BE: verify npm start running in bookingengine-front (or start it),
+     BE Dev Tools active
+   - For pre-merge BE + payment-sdk changes:
+     - Run `./psw beng` in payment-sdk-workspaces (yalc-links local @cloudbeds/payment-sdk
+       into bookingengine-front and watches for SDK changes)
+     - Then run `npm start` in bookingengine-front
+     - Verify BE Dev Tools active
+   - For PBL: verify `./psw start` running in payment-sdk-workspaces (or start it)
 
 5. NAVIGATE: Use action scripts to reach the correct page
    - Run login script if not authenticated
@@ -313,13 +377,21 @@ The master orchestrator skill. Flow:
    - Verify page loaded via page detection library
    - Take screenshot, report status
 
-6. INSPECT: Prompt user for manual verification
-   - Present screenshot to user
-   - Prompt: "Page is loaded at [URL]. Please inspect. Ready to proceed?"
-   - If user says yes → continue
-   - If user says no → ask what's wrong, capture feedback
+6. OPEN IN BROWSER: Ask user if they want to view the page themselves
+   - Prompt: "Page loaded successfully at [URL]. Would you like to open it
+     in your browser for manual inspection?"
+   - If yes → ensure the page is visible in the user's Chrome (via open-property
+     or by navigating an existing tab)
+   - If no → skip to step 8 (report)
 
-7. INTERACT: Perform ticket steps (if user confirms)
+7. INSPECT: Prompt user for manual verification
+   - Prompt: "The page is open in your browser. Please inspect it visually.
+     Does it look correct? Or would you like me to perform the ticket steps?"
+   - If "looks correct" → continue to report
+   - If "something's wrong" → ask what's wrong, capture feedback
+   - If "perform the steps" → continue to step 8
+
+8. INTERACT: Perform ticket steps (if user requested)
    - Walk through acceptance criteria steps
    - Use action scripts for steps where scripts exist (e.g., open reservation,
      fill payment form, click add payment)
@@ -327,7 +399,7 @@ The master orchestrator skill. Flow:
    - Take screenshots at each step
    - Report pass/fail per AC item
 
-8. REPORT: Generate test report
+9. REPORT: Generate test report
    - Generate HTML report via report template (scripts/testing/generate-report.js)
    - Include: screenshots, pass/fail per step, console errors, network failures
    - Include: clickable links to tested URLs
