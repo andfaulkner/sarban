@@ -6,7 +6,7 @@ Implement in a fresh Claude Code session (not the planning session). Use effort 
 
 Split across 2-3 sessions by phase:
 
-1. [ ] **Session 1**: Phase 1 (page detection, extension verification, selector registry) + a few Phase 4A scripts to establish the pattern
+1. [x] **Session 1**: Phase 1 (page detection, extension verification, selector registry) + a few Phase 4A scripts to establish the pattern
 2. [ ] **Session 2**: Remaining Phase 4A scripts + workflow scripts + Phase 4B-C (BE/PBL scripts)
 3. [ ] **Session 3**: Report template/generator + test-ticket skill (Phase 5) + unit tests
 
