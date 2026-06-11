@@ -1,74 +1,43 @@
 ---
 name: post-pr-to-channel
 description: >
-  Post a PR link to the #payments_devs Slack channel with tagged reviewers.
-  Reads coworkers from .claude/coworkers-common.md, lets you pick who to tag,
-  composes the message, copies to clipboard, and opens the channel.
+  Post a PAYM PR review request to #payments_devs — mirrors the Slack workflow.
+  Reads coworkers from .claude/coworkers-common.md, lets you pick reviewers,
+  prompts for additional info and early feedback, formats with Slack user ID
+  mentions, copies to clipboard, and opens the channel.
 when_to_use: >
   post PR to Slack, share PR with team, send PR to payments_devs,
-  tag reviewers, post PR for review, share PR link
-argument-hint: "<PR_URL> [--all] [--channel <name>]"
+  tag reviewers, post PR for review, share PR link, PR review request
+argument-hint: "<PR_URL> [--all] [--info text] [--early-feedback]"
 allowed-tools: Bash Read
 ---
 
 # Post PR to Channel
 
-Post a PR link to a Slack channel with tagged reviewers.
+Post a PAYM PR review request — mirrors the "PAYM - PR review request" Slack workflow.
 
 ## Usage
 
-Run the script:
+```bash
+./cb post-pr <PR_URL> [--all] [--info "text"] [--early-feedback] [--no-open]
+```
+
+The script is an interactive TUI. When invoked via this skill, run it in the terminal:
 
 ```bash
-scripts/post-pr-to-channel.sh <PR_URL> [--all] [--channel <name>] [--no-open]
+node scripts/post-pr-to-channel.mjs "$ARGUMENTS"
 ```
 
-### Arguments
+If no URL is provided, the script prompts for it. After reviewer selection it prompts for additional info and early feedback.
 
-| Argument              | Description                                         |
-|-----------------------|-----------------------------------------------------|
-| `<PR_URL>`            | Required. GitHub PR URL                             |
-| `--all`               | Tag everyone (except the user) without prompting     |
-| `--channel <name>`    | Override channel (default: `payments_devs`)          |
-| `--no-open`           | Don't open Slack after copying                       |
+## Output Format
 
-## What the Script Does
-
-1. Validates that `.claude/coworkers-common.md` exists and has enrichment data
-2. If missing or outdated, runs `scripts/setup/setup-coworkers.sh` to generate it
-3. Fetches PR title and repo via `gh pr view`
-4. Presents a numbered list of coworkers for selection
-5. Composes a Slack message with @mentions
-6. Copies to clipboard via `pbcopy`
-7. Opens the Slack channel URL in the browser
-
-## When Invoked via Skill
-
-If the user provides a PR URL as the skill argument, run the script directly:
-
-```bash
-scripts/post-pr-to-channel.sh "$ARGUMENTS"
+The clipboard message matches the Slack workflow bot output:
+```
+:point_right: *PR link* <URL>
+:mag_right: *Reviewers* <@SLACK_ID>, <@SLACK_ID>
+:technologist: *Requested by* <@SLACK_ID>
+:noted: *Additional info* text
 ```
 
-If no URL is provided, ask the user for the PR URL first.
-
-## Coworkers File
-
-The script reads `.claude/coworkers-common.md` which has the format:
-
-```
-# User squad: payment-processing-squad
-# Edit freely to add/remove names. Rerun scripts/setup/setup-coworkers.sh --populate to repopulate based on the full given name
-# The standup skill uses this list to decide who to name in updates.
-# The post to channel skill uses it to select who to tag for tickets
-
-Andrew Faulkner:
-  - Slack: andrew.faulkner
-  - GitHub: andrew-s-faulkner
-  - Email: andrew.faulkner@cloudbeds.com
-  - Jira public name: Andrew Faulkner
-  - Same squad: true
-```
-
-If this file is missing, run `scripts/setup/setup-coworkers.sh` to create it.
-If it exists but lacks enrichment data (no `- Slack:` lines), run `scripts/setup/setup-coworkers.sh --populate`.
+When pasted in Slack, this renders identically to the workflow — with clickable user mentions.
