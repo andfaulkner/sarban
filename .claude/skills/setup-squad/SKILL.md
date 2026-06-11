@@ -1,11 +1,11 @@
 ---
 name: setup-squad
-description: "Configure squad membership from Slack. Searches for @*-squad usergroups, lets you pick one, fetches members, and writes .claude/squad-members.md. Used by standup skills for developer tagging."
+description: "Configure squad membership from Slack. Searches for @*-squad usergroups, lets you pick one, fetches members, and writes .claude/coworkers-common.md. Used by standup and post-to-channel skills."
 ---
 
 # Setup Squad
 
-Fetch your squad's member list from Slack and write it to `.claude/squad-members.md` for use by the standup skills.
+Fetch your squad's member list from Slack and write it to `.claude/coworkers-common.md` for use by the standup and post-to-channel skills.
 
 ## Steps
 
@@ -25,29 +25,43 @@ Ask the user to pick one by number, or type a handle directly.
 
 ### 2. Fetch members of the selected group
 
-Search Slack for the selected usergroup and get its member list. Extract each member's display name.
+Search Slack for the selected usergroup and get its member list. For each member, collect:
+- Display name (full name)
+- Slack username
+- Email address
 
-### 3. Write .env and squad-members.md
+### 3. Build enrichment data and run the script
+
+Write a JSON data file to `tmp/coworkers-data.json` with the format:
+```json
+{
+  "Andrew Faulkner": {
+    "slack": "andrew.faulkner",
+    "github": "",
+    "email": "andrew.faulkner@cloudbeds.com",
+    "jira_name": "Andrew Faulkner",
+    "same_squad": "true"
+  }
+}
+```
+
+Then run:
+```bash
+scripts/setup/setup-coworkers.sh --overwrite --data tmp/coworkers-data.json --squad <handle>
+```
+
+The script will fill in GitHub usernames via `gh api` and write the formatted `.claude/coworkers-common.md`.
+
+### 4. Write squad name to .env
 
 Write `squad_name=<handle>` to `.env` (append if not present, replace if already there).
 
-Write `.claude/squad-members.md` with format:
-```markdown
-# Squad Members: <handle>
-# Edit freely to add/remove names.
-# The standup skill uses this list to decide who to name in updates.
+### 5. Confirm
 
-- Alice Smith
-- Bob Jones
-- Carol Chen
-```
-
-### 4. Confirm
-
-Report how many members were written and remind the user they can edit the file to add or remove names.
+Report how many members were written and remind the user they can edit the file or rerun `scripts/setup/setup-coworkers.sh --populate` to fill missing fields.
 
 ## Error handling
 
-- If Slack MCP is unavailable, tell the user to run `scripts/setup/setup-squad.sh` from the terminal for manual entry.
+- If Slack MCP is unavailable, tell the user to run `scripts/setup/setup-coworkers.sh` from the terminal for manual entry.
 - If the search returns no `*-squad` groups, ask the user to type a squad handle directly and attempt to look up that specific group.
 - If member lookup fails for a specific group, write the header with the squad name and tell the user to add members manually.
