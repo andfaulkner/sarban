@@ -133,8 +133,9 @@ while IFS= read -r line; do
     [[ "$line" =~ ^# ]] && continue
     [[ -z "$line" ]] && continue
 
-    if [[ "$line" =~ ^[A-Za-z].*:$ ]]; then
-        current_name="${line%:}"
+    if [[ "$line" =~ ^-?[[:space:]]*([A-Za-z].*):$ ]]; then
+        current_name="${BASH_REMATCH[1]}"
+        current_name="${current_name## }"
         NAMES+=("$current_name")
         SLACK_USERS+=("")
     elif [[ -n "$current_name" && "$line" =~ ^[[:space:]]*-[[:space:]]*Slack:[[:space:]]*(.*) ]]; then

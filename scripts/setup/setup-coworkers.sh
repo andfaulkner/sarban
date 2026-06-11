@@ -40,10 +40,10 @@ RED='\033[0;31m'
 CYAN='\033[0;36m'
 RESET='\033[0m'
 
-ok()   { echo -e "  ${GREEN}✓${RESET} $*"; }
-warn() { echo -e "  ${YELLOW}⚠${RESET} $*"; }
+ok()   { echo -e "  ${GREEN}✓${RESET} $*" >&2; }
+warn() { echo -e "  ${YELLOW}⚠${RESET} $*" >&2; }
 err()  { echo -e "  ${RED}✗${RESET} $*" >&2; }
-info() { echo -e "  ${CYAN}ℹ${RESET} $*"; }
+info() { echo -e "  ${CYAN}ℹ${RESET} $*" >&2; }
 
 usage() {
     sed -n '2,/^$/s/^# \?//p' "$0"
@@ -108,15 +108,15 @@ with open(sys.argv[1]) as f:
         if not line or line.startswith('#'):
             continue
 
-        # New format: "Name:" at start of line (not indented, ends with colon)
-        m = re.match(r'^([A-Za-z].+):$', line)
+        # New format: "- Name:" or "Name:" at start of line (ends with colon)
+        m = re.match(r'^-?\s*([A-Za-z].+):$', line)
         if m:
-            current = m.group(1)
+            current = m.group(1).strip()
             data.setdefault(current, {})
             continue
 
-        # Old format: "- Name" at start of line (not indented)
-        m = re.match(r'^- (.+)$', line)
+        # Old format: "- Name" at start of line (not indented, no colon)
+        m = re.match(r'^- ([^:]+)$', line)
         if m and not line.startswith('  '):
             current = m.group(1).strip()
             data.setdefault(current, {})
@@ -213,7 +213,9 @@ for name, fields in data.items():
 
 print(json.dumps(data, ensure_ascii=False))
 PYEOF
+    local rc=$?
     rm -f "$tmp"
+    return $rc
 }
 
 # ── Write the formatted coworkers-common.md ──────────────────────────
@@ -244,7 +246,7 @@ with open(outfile, 'w') as f:
 
     for name in sorted(data.keys()):
         p = data[name]
-        f.write(f"{name}:\n")
+        f.write(f"- {name}:\n")
         f.write(f"  - Slack: {p.get('slack', 'unknown')}\n")
         f.write(f"  - GitHub: {p.get('github', 'unknown')}\n")
         f.write(f"  - Email: {p.get('email', 'unknown')}\n")
@@ -254,7 +256,9 @@ with open(outfile, 'w') as f:
 
 print(f"Wrote {len(data)} entries to {outfile}")
 PYEOF
+    local rc=$?
     rm -f "$tmp"
+    return $rc
 }
 
 # ── GitHub enrichment pass ───────────────────────────────────────────
@@ -297,10 +301,10 @@ main() {
         warn "No squad_name found in .env — using '$squad_name'"
     fi
 
-    echo ""
-    echo -e "${BOLD}Coworkers Setup${RESET}"
-    echo -e "${DIM}Builds .claude/coworkers-common.md with enriched contact data${RESET}"
-    echo ""
+    echo "" >&2
+    echo -e "${BOLD}Coworkers Setup${RESET}" >&2
+    echo -e "${DIM}Builds .claude/coworkers-common.md with enriched contact data${RESET}" >&2
+    echo "" >&2
 
     # ── File lifecycle ────────────────────────────────────────────────
     local existing_json="{}"
@@ -322,20 +326,20 @@ main() {
     # Case: new file exists → prompt for action
     if $have_new && [[ -z "$MODE" ]]; then
         local member_count
-        member_count=$(grep -cE '^[A-Za-z].*:$|^- [A-Za-z]' "$COWORKERS_FILE" 2>/dev/null || echo "0")
+        member_count=$(grep -cE '^-?\s*[A-Za-z].*:$|^- [A-Za-z]' "$COWORKERS_FILE" 2>/dev/null || echo "0")
         info "Found existing coworkers-common.md ($member_count entries)"
 
         if $NON_INTERACTIVE; then
             MODE="populate"
         else
-            echo -n "  Overwrite? [y/N] > "
+            echo -n "  Overwrite? [y/N] > " >&2
             read -r answer
             case "$answer" in
                 [Yy]*)
                     MODE="overwrite"
                     ;;
                 *)
-                    echo -n "  Populate missing data? [Y/n] > "
+                    echo -n "  Populate missing data? [Y/n] > " >&2
                     read -r answer2
                     case "$answer2" in
                         [Nn]*) ok "No changes made."; exit 0 ;;
@@ -353,7 +357,7 @@ main() {
             exit 1
         fi
         MODE="overwrite"
-        echo "  Enter coworker names (one per line, empty line to finish):"
+        echo "  Enter coworker names (one per line, empty line to finish):" >&2
         local tmpjson="{}"
         while true; do
             read -rp "  > " name
@@ -396,7 +400,7 @@ main() {
     summary=$(write_coworkers_file "$existing_json" "$squad_name" "$COWORKERS_FILE")
     ok "$summary"
 
-    echo ""
+    echo "" >&2
     local total unknown
     total=$(echo "$existing_json" | jq 'length')
     unknown=$(echo "$existing_json" | jq '[.[] | to_entries[] | select(.value == "unknown")] | length')
