@@ -28,7 +28,12 @@ const SETUP_SCRIPT = join(WORKSPACE, "scripts", "setup", "setup-coworkers.sh");
 const FAVOURITES_FILE = join(WORKSPACE, "tmp", ".favourite-reviewers");
 const ENV_FILE = join(WORKSPACE, ".env");
 
-const CHANNELS = {
+const CHANNEL_IDS = {
+  payments_devs: "G01ED169CQY",
+  squad_payment_processing: "C010V8G4XQT",
+};
+
+const CHANNEL_URLS = {
   payments_devs: "https://cloudbeds.slack.com/archives/G01ED169CQY",
   squad_payment_processing: "https://cloudbeds.slack.com/archives/C010V8G4XQT",
 };
@@ -342,12 +347,11 @@ async function main() {
   const env = readEnv();
   const ownName = env.full_name || "";
   const channelName = args.channel;
-  const channelUrl = CHANNELS[channelName] || `https://cloudbeds.slack.com/archives/${channelName}`;
+  const channelUrl = CHANNEL_URLS[channelName] || `https://cloudbeds.slack.com/archives/${channelName}`;
 
   const people = parseCoworkers();
   if (people.length === 0) { process.stderr.write(`${R}✗  No people found in coworkers-common.md${X}\n`); process.exit(1); }
 
-  // Find own person record
   const ownPerson = people.find(p => p.name === ownName) || { name: ownName, slack: env.email?.split("@")[0] || "", slackId: "", github: env.github_username || "" };
 
   let chosen;
@@ -362,13 +366,11 @@ async function main() {
     }
   }
 
-  // Additional info prompt
   let additionalInfo = args.info;
-  if (!additionalInfo && !args.all) {
+  if (additionalInfo === undefined || (!additionalInfo && !args.all)) {
     additionalInfo = await prompt(`\n${B}Additional info${X} ${D}(optional, Enter to skip):${X} `);
   }
 
-  // Early feedback prompt
   let earlyFeedback = args["early-feedback"];
   if (!earlyFeedback && !args.all) {
     const ef = await prompt(`${B}Early feedback?${X} ${D}[y/N]:${X} `);
@@ -381,26 +383,36 @@ async function main() {
     process.stderr.write(`${G}✓${X} ${prInfo.title} ${D}(${prInfo.headRepository?.name || ""})${X}\n`);
   }
 
-  const slackMessage = formatWorkflowMessage(prUrl, chosen, ownPerson, additionalInfo, earlyFeedback);
   const displayMessage = formatDisplayMessage(prUrl, chosen, ownPerson, additionalInfo, earlyFeedback);
 
-  process.stderr.write(`\n${B}Message (Slack format):${X}\n`);
+  process.stderr.write(`\n${B}Preview:${X}\n`);
   process.stderr.write(`${D}${"─".repeat(60)}${X}\n`);
   process.stderr.write(`${displayMessage}\n`);
   process.stderr.write(`${D}${"─".repeat(60)}${X}\n\n`);
 
+  // Output structured JSON to stdout for the Claude Code skill to consume
+  const output = {
+    pr_url: prUrl,
+    reviewers: chosen.map(p => ({ name: p.name, slack: p.slack, slackId: p.slackId })),
+    requested_by: { name: ownPerson.name, slack: ownPerson.slack, slackId: ownPerson.slackId },
+    additional_info: additionalInfo || "",
+    early_feedback: earlyFeedback || false,
+    channel: channelName,
+    channel_url: channelUrl,
+  };
+  console.log(JSON.stringify(output));
+
+  // Copy workflow-formatted message to clipboard and open Slack
+  const slackMessage = formatWorkflowMessage(prUrl, chosen, ownPerson, additionalInfo, earlyFeedback);
   if (copyToClipboard(slackMessage)) {
-    process.stderr.write(`${G}✓${X} Copied to clipboard (Slack-formatted with mentions)\n`);
-  } else {
-    process.stderr.write(`${Y}⚠  Copy the message above manually${X}\n`);
+    process.stderr.write(`${G}✓${X} Copied to clipboard\n`);
   }
 
   if (!args["no-open"]) {
     process.stderr.write(`${C}ℹ${X} Opening #${channelName}...\n`);
     try { execSync(`open "${channelUrl}" 2>/dev/null`); } catch {}
-    process.stderr.write(`\n  ${D}Paste in the channel, or click the${X} ${G}▶ PAYM - PR review request${X} ${D}button and fill the form.${X}\n`);
-  } else {
-    process.stderr.write(`\n${D}Post to #${channelName}: ${channelUrl}${X}\n`);
+    process.stderr.write(`\n  ${D}Click the${X} ${G}▶ PAYM - PR review request${X} ${D}button and fill the form,${X}\n`);
+    process.stderr.write(`  ${D}or invoke${X} /post-pr-to-channel ${D}in Claude Code to automate it.${X}\n`);
   }
 
   process.stderr.write(`\n${G}✓${X} ${chosen.length} reviewers: ${chosen.map(p => p.name).join(", ")}\n`);
