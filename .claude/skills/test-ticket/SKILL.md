@@ -39,19 +39,49 @@ Display a brief summary to the user: ticket title, status, components, labels.
 
 ### Step 2: CLASSIFY — Determine test target
 
-Determine which app and page(s) to test using these signals in priority order:
+**You MUST run the lookup script below. Do NOT skip it or infer the test target from the ticket title, repo name, or description alone. LLM inference about which app a change affects is unreliable — use the lookup.**
 
-1. **Explicit page reference** — if the ticket description or AC mentions a URL path or page name, use it directly
-2. **Ticket-page map lookup** — run the lookup utility:
-   ```bash
-   node scripts/testing/ticket-page-lookup.js \
-     --component "ComponentName" \
-     --label "label-name" \
-     --repo "repo-name"
-   ```
-   Pass all extracted components, labels, and repo names.
-3. **PR file analysis** — if linked PRs exist, check which files changed. For `payment-sdk-workspaces`, inspect which package subdirectory was modified to get granular mapping.
-4. **Fallback** — ask the user which page to test.
+#### 2a: Run the ticket-page map lookup (MANDATORY)
+
+```bash
+node scripts/testing/ticket-page-lookup.js \
+  --component "ComponentName" \
+  --label "label-name" \
+  --repo "repo-name"
+```
+
+Pass all extracted components, labels, and repo names from Step 1. **If the lookup returns targets, use them.** Only proceed to step 2b/2c if the lookup returns zero results.
+
+#### 2b: PR file analysis (for monorepos)
+
+If linked PRs exist in a monorepo (especially `payment-sdk-workspaces`), check which files changed and pass the **package subdirectory** for a more granular lookup:
+
+```bash
+# Example: PR changed files under packages/payment-sdk/
+node scripts/testing/ticket-page-lookup.js \
+  --repo "payment-sdk-workspaces/packages/payment-sdk"
+```
+
+The `payment-sdk-workspaces` monorepo contains multiple packages that run in **different applications**:
+
+| Package path | Runs in | Test target |
+|---|---|---|
+| `packages/payment-sdk` | Pay By Link, Booking Engine | `app:pbl`, `app:booking-engine` |
+| `packages/pbl` | Pay By Link | `app:pbl` |
+| `packages/payment-element-webcomponent` | Booking Engine | `app:booking-engine` |
+| `packages/payment-tokenization` | MFD (mfd-payments, mfd-common) | MFD folio/payments pages |
+
+**CRITICAL: `payment-sdk` ≠ `payment-tokenization`.** Only `payment-tokenization` runs inside MFD. The `payment-sdk` package runs in PBL and Booking Engine — NEVER in MFD. The Booking Engine is a separate repo (`bookingengine-front`) that consumes SDK packages; it is not part of `payment-sdk-workspaces`. If you see a PR in `payment-sdk-workspaces` and cannot determine the specific package, default to `app:pbl` — NOT to MFD pages or Booking Engine.
+
+#### 2c: Explicit page reference
+
+If the ticket description or AC mentions a URL path or page name, use it directly.
+
+#### 2d: Fallback
+
+If all of the above return no results, ask the user which page to test.
+
+#### Classification output
 
 Classify the test target as one of:
 - **MFD page** — an MFD hash route (e.g., `/#/cloudbeds_payments`)
