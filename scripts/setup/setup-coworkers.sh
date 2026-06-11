@@ -129,6 +129,7 @@ with open(sys.argv[1]) as f:
                 key_raw, val = m.group(1).strip(), m.group(2).strip()
                 key_map = {
                     'Slack': 'slack',
+                    'Slack ID': 'slack_id',
                     'GitHub': 'github',
                     'Github': 'github',
                     'Email': 'email',
@@ -207,7 +208,7 @@ for name, fields in data.items():
     if not fields.get('same_squad') or fields['same_squad'] in ('unknown', ''):
         fields['same_squad'] = 'false'
 
-    for k in ('slack', 'github', 'email', 'jira_name', 'same_squad'):
+    for k in ('slack', 'slack_id', 'github', 'email', 'jira_name', 'same_squad'):
         if k not in fields or not fields[k]:
             fields[k] = 'unknown'
 
@@ -248,6 +249,7 @@ with open(outfile, 'w') as f:
         p = data[name]
         f.write(f"- {name}:\n")
         f.write(f"  - Slack: {p.get('slack', 'unknown')}\n")
+        f.write(f"  - Slack ID: {p.get('slack_id', 'unknown')}\n")
         f.write(f"  - GitHub: {p.get('github', 'unknown')}\n")
         f.write(f"  - Email: {p.get('email', 'unknown')}\n")
         f.write(f"  - Jira public name: {p.get('jira_name', name)}\n")

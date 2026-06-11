@@ -69,6 +69,7 @@ COMMANDS=(
   "create-pbl:Create a Pay By Link on a staging property:staging/create-pay-by-link.js"
   "create-reservation:Create a reservation on a staging property:staging/create-reservation.js"
   "open-property:Open a property dashboard in Chrome (--prod for production):staging/open-property.js"
+  "post-pr:Post a PR to Slack with tagged reviewers:post-pr-to-channel.mjs"
   "standup:Generate daily standup write-up via Claude Code:standup"
   "briefing:View or generate morning standup briefing (auto-runs at 8\:15 AM):briefing"
   "test:Run workspace tests:test"
@@ -146,6 +147,9 @@ run_command() {
     open-property)
       exec node "$SCRIPTS_DIR/staging/open-property.js" "$@"
       ;;
+    post-pr)
+      exec node "$SCRIPTS_DIR/post-pr-to-channel.mjs" "$@"
+      ;;
     standup)
       exec "$SCRIPTS_DIR/standup.sh" "$@"
       ;;
@@ -202,6 +206,7 @@ show_help() {
   echo -e "    ${CYAN}github-prs${RESET}    List your open GitHub pull requests with links"
   echo -e "    ${CYAN}standup${RESET}       Generate daily standup write-up (accepts day name or N days back)"
   echo -e "    ${CYAN}briefing${RESET}      Morning standup briefing (--install to set up 8:15 AM daemon)"
+  echo -e "    ${CYAN}post-pr${RESET}       Post a PR to Slack with tagged reviewers"
   echo -e "    ${CYAN}open-property${RESET}      Open a property dashboard in Chrome (--prod for production)"
   echo -e "    ${CYAN}create-pbl${RESET}         Create a Pay By Link on a staging property"
   echo -e "    ${CYAN}create-reservation${RESET} Create a reservation on a staging property"
@@ -234,6 +239,7 @@ interactive_select() {
     "github-prs|List your open GitHub pull requests with links|github-prs|Productivity"
     "standup|Generate daily standup write-up via Claude|standup|Productivity"
     "briefing|Morning briefing — view, generate, or install daemon|briefing|Productivity"
+    "post-pr|Post a PR to Slack with tagged reviewers|post-pr|Productivity"
     "create-reservation|Create a test reservation on a selected property|create-reservation|Staging"
     "open-property|Open a property in Chrome (--prod for production)|open-property|Staging"
     "create-pbl|Create a Pay By Link on a staging property|create-pbl|Staging"
@@ -396,7 +402,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
