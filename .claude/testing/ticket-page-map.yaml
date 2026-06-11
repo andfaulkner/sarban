@@ -55,7 +55,11 @@ repos:
   "mfd-accounting": ["/#/accounting"]
   "bookingengine-front": ["app:booking-engine"]
 
-  # payment-sdk-workspaces monorepo — map by package path
+  # payment-sdk-workspaces monorepo
+  # IMPORTANT: payment-sdk runs in PBL and Booking Engine, NOT in MFD.
+  # Only payment-tokenization runs in MFD. When the specific package is
+  # unknown, the bare repo entry defaults to PBL + Booking Engine.
+  "payment-sdk-workspaces": ["app:pbl"]
   "payment-sdk-workspaces/packages/payment-sdk":
     ["app:booking-engine", "app:pbl"]
   "payment-sdk-workspaces/packages/payment-tokenization":
