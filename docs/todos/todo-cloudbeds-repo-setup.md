@@ -6,39 +6,6 @@ TODOS FOR AI-WORKSPACE REPO
 Current TODOs
 =============
 
-### API Route Map
-- [x] Map all API routes across every repo in ./repos to their source files
-- [x] Map frontend files that call REST API routes
-- [x] Map backend-to-backend REST calls
-- [x] Map gRPC route calls (reference docs/reference/payments-processing-service-grpc-route-map.md)
-- [x] Write comprehensive output to docs/reference/api-route-map.md
-- [x] Document PlantUML usage in CLAUDE.md
-- [x] Add reference to docs/reference/ in CLAUDE.md so Claude knows to consult these docs
-- [x] Create regeneration script at scripts/recreate-api-routes/regenerate-api-route-map.sh
-    - Script calls clone-all-repos-for-api.sh to pull needed repos
-    - Script warns user it takes ~30 min and confirms before running
-    - Script displays last-updated date and advises against re-running if recent
-    - Script writes last-run date to scripts/recreate-api-routes/last-run.txt
-    - Script writes output to docs/reference/api-route-map.md
-- [x] Wire regeneration script into ./cb as a menu option
-- [x] Add category-based sorting to ./cb interactive menu
-    - Tab hotkey toggles between 3 sort modes: category (default), original, alphabetical
-    - Category mode groups items: Workspace, Git, Frontend, Productivity, Staging, Docs, Testing
-- [x] Create and push CLAUDE.md files for all repos missing them:
-    - [x] [MERGED] mfd-common-externals
-    - [x] [MERGED] mfd-common-libs
-    - [x] [MERGED] mfd-docker-frontend
-    - [x] [MERGED] mfd-integrations
-    - [x] [MERGED] mfd-modules
-    - [x] [MERGED] mfd-payments
-    - [x] [MERGED] mfd-remotes
-    - [x] [MERGED] mfd-translations
-    - [ ] [PR]     webpack-module-federation-types-plugin
-
-- [x] Create a tool to keep track of Jira tickets
-
-- [x] Create a tool to automatically log in and open a selected hotel in the browser
-
 - [ ] Fix the Claude Code scrollback issues you're having
 
 - [ ] Create a tool to keep track of current unread Slack messages
@@ -121,6 +88,25 @@ Current TODOs
         - Prerequisite: /implement-ticket must work reliably in interactive mode first (5-10 successful runs)
         - Optional: launchd/cron trigger that polls Jira for "Ready for Dev" tickets
 
+### Coworkers & PR Sharing
+- [x] Rename squad-members.md to coworkers-common.md
+- [x] Create setup-coworkers.sh script (replaces setup-squad.sh)
+    - Parses old format (- Name) and new enriched format (- Name: with fields)
+    - Supports --overwrite, --populate, --data <json> modes
+    - Enriches with Slack username, GitHub username, Email, Jira public name, squad membership
+    - Uses gh API for GitHub lookups, accepts pre-fetched JSON data
+    - Handles bare names (no colon/dash) added by users
+    - All status messages go to stderr to avoid corrupting JSON in pipelines
+- [x] Update all references from squad-members.md to coworkers-common.md (.gitignore, skills, scripts)
+- [x] Populate coworkers-common.md with data from Slack MCP, git history, and Jira
+- [x] Create post-pr-to-channel script with interactive TUI
+    - Node.js TUI with arrow keys, Space for multi-select, Tab for favourites
+    - Favourites float to top (stored in tmp/.favourite-reviewers)
+    - Fetches PR title via gh, copies Slack message to clipboard, opens channel
+    - Registered as `./cb post-pr` command
+- [x] Create /post-pr-to-channel Claude Code skill wrapper
+    - [ ] Get /post-pr-to-channel Claude Code skill wrapper to actually work
+
 - [ ] Fix "-expert" skills so they're more useful [or alternatively remove them]
   - More emphasis on giving some direct info IN the skill
     - But also tell it where to get more info if the skill is invoked
@@ -158,6 +144,42 @@ Current TODOs
 
 DONE
 ====
+
+2026-05-30
+----------
+### API Route Map
+- [x] Map all API routes across every repo in ./repos to their source files
+- [x] Map frontend files that call REST API routes
+- [x] Map backend-to-backend REST calls
+- [x] Map gRPC route calls (reference docs/reference/payments-processing-service-grpc-route-map.md)
+- [x] Write comprehensive output to docs/reference/api-route-map.md
+- [x] Document PlantUML usage in CLAUDE.md
+- [x] Add reference to docs/reference/ in CLAUDE.md so Claude knows to consult these docs
+- [x] Create regeneration script at scripts/recreate-api-routes/regenerate-api-route-map.sh
+    - Script calls clone-all-repos-for-api.sh to pull needed repos
+    - Script warns user it takes ~30 min and confirms before running
+    - Script displays last-updated date and advises against re-running if recent
+    - Script writes last-run date to scripts/recreate-api-routes/last-run.txt
+    - Script writes output to docs/reference/api-route-map.md
+- [x] Wire regeneration script into ./cb as a menu option
+- [x] Add category-based sorting to ./cb interactive menu
+    - Tab hotkey toggles between 3 sort modes: category (default), original, alphabetical
+    - Category mode groups items: Workspace, Git, Frontend, Productivity, Staging, Docs, Testing
+- [x] Create and push CLAUDE.md files for all repos missing them:
+    - [x] [MERGED] mfd-common-externals
+    - [x] [MERGED] mfd-common-libs
+    - [x] [MERGED] mfd-docker-frontend
+    - [x] [MERGED] mfd-integrations
+    - [x] [MERGED] mfd-modules
+    - [x] [MERGED] mfd-payments
+    - [x] [MERGED] mfd-remotes
+    - [x] [MERGED] mfd-translations
+    - [ ] [PR]     webpack-module-federation-types-plugin
+
+- [x] Create a tool to keep track of Jira tickets
+
+- [x] Create a tool to automatically log in and open a selected hotel in the browser
+
 2026-04-03
 ----------
 - [x] Get rid of the .mcp.json file from git repo (but don't erase it)
