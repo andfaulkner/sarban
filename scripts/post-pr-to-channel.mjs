@@ -51,6 +51,7 @@ const { values: args, positionals } = parseArgs({
   options: {
     channel: { type: "string", default: "payments_devs" },
     all: { type: "boolean", default: false },
+    reviewers: { type: "string", default: "" },
     "no-open": { type: "boolean", default: false },
     "early-feedback": { type: "boolean", default: false },
     info: { type: "string", default: "" },
@@ -70,6 +71,7 @@ ${B}Usage:${X}
 ${B}Options:${X}
   --channel NAME        Slack channel (default: payments_devs)
   --all                 Tag everyone (skip reviewer selection)
+  --reviewers "A,B"     Comma-separated reviewer names (skip TUI)
   --info "text"         Additional info (skip prompt)
   --early-feedback      Mark as early feedback request
   --no-open             Don't open Slack after copying
@@ -357,6 +359,18 @@ async function main() {
   let chosen;
   if (args.all) {
     chosen = people.filter(p => p.name !== ownName);
+  } else if (args.reviewers) {
+    const names = args.reviewers.split(",").map(n => n.trim().toLowerCase());
+    chosen = people.filter(p => names.some(n =>
+      p.name.toLowerCase().includes(n) || p.slack?.toLowerCase().includes(n)
+    ));
+    if (chosen.length === 0) {
+      process.stderr.write(`${R}✗  No matching reviewers for: ${args.reviewers}${X}\n`);
+      process.exit(1);
+    }
+  } else if (!process.stdin.isTTY) {
+    process.stderr.write(`${R}✗  No terminal available. Use --reviewers "Name1,Name2" or --all${X}\n`);
+    process.exit(1);
   } else {
     try {
       chosen = await interactiveReviewerSelector(people, ownName);
@@ -366,13 +380,15 @@ async function main() {
     }
   }
 
+  const nonInteractive = !process.stdin.isTTY || args.all || !!args.reviewers;
+
   let additionalInfo = args.info;
-  if (additionalInfo === undefined || (!additionalInfo && !args.all)) {
+  if (!additionalInfo && !nonInteractive) {
     additionalInfo = await prompt(`\n${B}Additional info${X} ${D}(optional, Enter to skip):${X} `);
   }
 
   let earlyFeedback = args["early-feedback"];
-  if (!earlyFeedback && !args.all) {
+  if (!earlyFeedback && !nonInteractive) {
     const ef = await prompt(`${B}Early feedback?${X} ${D}[y/N]:${X} `);
     earlyFeedback = /^[Yy]/.test(ef);
   }
