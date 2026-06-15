@@ -104,7 +104,7 @@ Current TODOs
     - Favourites float to top (stored in tmp/.favourite-reviewers)
     - Fetches PR title via gh, copies Slack message to clipboard, opens channel
     - Registered as `./cb post-pr` command
-- [x] Create /post-pr-to-channel Claude Code skill wrapper
+- [ ] 1/2 Create /post-pr-to-channel Claude Code skill wrapper
     - [ ] Get /post-pr-to-channel Claude Code skill wrapper to actually work
 
 - [ ] Fix "-expert" skills so they're more useful [or alternatively remove them]
