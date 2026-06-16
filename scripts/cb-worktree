@@ -1,0 +1,339 @@
+#!/usr/bin/env bash
+#
+# cb-worktree — Coordinated multi-repo worktree management
+#
+# Creates git worktrees across multiple repos for a ticket, generates a
+# docker-compose.override.yml to remap volumes, and provides a symlink
+# directory for easy navigation.
+#
+# Usage:
+#   cb-worktree create <TICKET>     Create worktrees for all ticket repos
+#   cb-worktree enter  <TICKET>     Print the worktree-set path (cd target)
+#   cb-worktree list                List active worktree sets
+#   cb-worktree remove <TICKET>     Remove worktrees and clean up
+#   cb-worktree help
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSPACE="$(dirname "$SCRIPT_DIR")"
+REPOS_DIR="$WORKSPACE/repos"
+CLAUDE_DIR="$WORKSPACE/.claude"
+TICKETS_FILE="$CLAUDE_DIR/tickets.json"
+WORKTREE_SETS_DIR="$WORKSPACE/.worktree-sets"
+DOCKER_FRONTEND_DIR="$REPOS_DIR/mfd-docker-frontend"
+DOCKER_COMPOSE_OVERRIDE="$DOCKER_FRONTEND_DIR/docker-compose.override.yml"
+
+# Docker services that have volume mounts to sibling repos
+DOCKER_SERVICES=(
+  mfd-remotes mfd-root mfd-common mfd-common-externals mfd-common-libs
+  mfd-common-permissions mfd-core mfd-folio mfd-heads-and-beds mfd-payments
+)
+
+# ─── Colors ──────────────────────────────────────────────────────────────────
+
+if [[ -t 1 ]]; then
+  BOLD=$'\033[1m' DIM=$'\033[2m' GREEN=$'\033[32m' YELLOW=$'\033[33m'
+  CYAN=$'\033[36m' RED=$'\033[31m' BLUE=$'\033[34m' RESET=$'\033[0m'
+else
+  BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' BLUE='' RESET=''
+fi
+
+# ─── Helpers ─────────────────────────────────────────────────────────────────
+
+die() { echo -e "${RED}Error: $*${RESET}" >&2; exit 1; }
+
+repo_exists() {
+  [[ -d "$REPOS_DIR/$1/.git" ]] || [[ -f "$REPOS_DIR/$1/.git" ]]
+}
+
+run_in_repo() {
+  local repo="$1"; shift
+  git -C "$REPOS_DIR/$repo" "$@" 2>/dev/null
+}
+
+json_read() {
+  python3 -c "
+import json
+data = json.load(open('$TICKETS_FILE'))
+$1
+" 2>/dev/null
+}
+
+is_docker_service() {
+  local repo="$1"
+  for svc in "${DOCKER_SERVICES[@]}"; do
+    [[ "$svc" == "$repo" ]] && return 0
+  done
+  return 1
+}
+
+# ─── create ──────────────────────────────────────────────────────────────────
+
+cmd_create() {
+  local ticket="${1:-}"
+  [[ -z "$ticket" ]] && die "Usage: cb-worktree create <TICKET>"
+  ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
+
+  [[ -f "$TICKETS_FILE" ]] || die "No tickets tracked. Run 'cb ticket create $ticket' first."
+
+  local exists
+  exists=$(json_read "print('yes' if '$ticket' in data['tickets'] else 'no')")
+  [[ "$exists" != "yes" ]] && die "Ticket $ticket not tracked. Run 'cb ticket create $ticket' first."
+
+  local status
+  status=$(json_read "print(data['tickets']['$ticket'].get('status', 'active'))")
+  [[ "$status" == "archived" ]] && die "Ticket $ticket is archived"
+
+  # Get repo/branch pairs from tickets.json
+  local pairs
+  pairs=$(json_read "
+t = data['tickets']['$ticket']
+for repo, info in t['repos'].items():
+    print(f\"{repo}\t{info['branch']}\t{info['baseBranch']}\")
+")
+
+  [[ -z "$pairs" ]] && die "No repos found for ticket $ticket"
+
+  # Create worktree-set directory
+  local set_dir="$WORKTREE_SETS_DIR/$ticket"
+  mkdir -p "$set_dir"
+
+  echo ""
+  echo -e "${BOLD}Creating worktrees for ${CYAN}$ticket${RESET}"
+  echo ""
+
+  local -a created_repos=()
+  local -a docker_repos=()
+
+  while IFS=$'\t' read -r repo branch base; do
+    [[ -z "$repo" ]] && continue
+    repo_exists "$repo" || { printf "  %-35s ${RED}repo missing${RESET}\n" "$repo"; continue; }
+
+    local wt_path="$REPOS_DIR/$repo/.worktrees/$ticket"
+
+    # Check if worktree already exists
+    if [[ -d "$wt_path" ]]; then
+      printf "  %-35s ${YELLOW}already exists${RESET}\n" "$repo"
+    else
+      mkdir -p "$REPOS_DIR/$repo/.worktrees"
+
+      # Ensure the branch exists locally
+      if ! run_in_repo "$repo" rev-parse --verify "$branch" &>/dev/null; then
+        run_in_repo "$repo" fetch origin "$base" &>/dev/null || true
+        run_in_repo "$repo" branch "$branch" "origin/$base" &>/dev/null || true
+      fi
+
+      if git -C "$REPOS_DIR/$repo" worktree add "$wt_path" "$branch" 2>/dev/null; then
+        printf "  %-35s ${GREEN}created${RESET} at .worktrees/%s\n" "$repo" "$ticket"
+      else
+        printf "  %-35s ${RED}failed${RESET}\n" "$repo"
+        continue
+      fi
+    fi
+
+    # Create symlink in the worktree-set directory
+    ln -sfn "$wt_path" "$set_dir/$repo"
+    created_repos+=("$repo")
+
+    if is_docker_service "$repo"; then
+      docker_repos+=("$repo")
+    fi
+  done <<< "$pairs"
+
+  echo ""
+
+  # Generate docker-compose.override.yml
+  if [[ ${#docker_repos[@]} -gt 0 ]]; then
+    generate_docker_override "$ticket" "${docker_repos[@]}"
+  else
+    echo -e "${DIM}No Docker-mounted repos in this ticket — skipping override.${RESET}"
+  fi
+
+  echo ""
+  echo -e "${GREEN}Worktree set created: ${BOLD}.worktree-sets/$ticket/${RESET}"
+  echo -e "${DIM}  ${#created_repos[@]} repo(s), symlinked for navigation${RESET}"
+
+  if [[ ${#docker_repos[@]} -gt 0 ]]; then
+    echo ""
+    echo -e "${CYAN}To apply the Docker override:${RESET}"
+    echo -e "  ${DIM}cd repos/mfd-docker-frontend && docker compose up -d ${docker_repos[*]}${RESET}"
+  fi
+}
+
+# ─── generate_docker_override ────────────────────────────────────────────────
+
+generate_docker_override() {
+  local ticket="$1"; shift
+  local -a repos=("$@")
+
+  echo -e "${BOLD}Generating docker-compose.override.yml${RESET}"
+
+  {
+    echo "# Auto-generated by cb-worktree for ticket $ticket"
+    echo "# Remaps volume mounts to worktree paths for affected services"
+    echo "#"
+    echo "# To revert: rm repos/mfd-docker-frontend/docker-compose.override.yml"
+    echo ""
+    echo "services:"
+
+    for repo in "${repos[@]}"; do
+      local wt_rel_path="../$repo/.worktrees/$ticket"
+      cat <<EOF
+  $repo:
+    volumes:
+      - $wt_rel_path:/app
+EOF
+    done
+  } > "$DOCKER_COMPOSE_OVERRIDE"
+
+  echo -e "  ${GREEN}Written:${RESET} repos/mfd-docker-frontend/docker-compose.override.yml"
+  echo -e "  ${DIM}Remapped: ${repos[*]}${RESET}"
+}
+
+# ─── enter ───────────────────────────────────────────────────────────────────
+
+cmd_enter() {
+  local ticket="${1:-}"
+  [[ -z "$ticket" ]] && die "Usage: cb-worktree enter <TICKET>"
+  ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
+
+  local set_dir="$WORKTREE_SETS_DIR/$ticket"
+  [[ -d "$set_dir" ]] || die "No worktree set for $ticket. Run 'cb-worktree create $ticket' first."
+
+  # Print the path for cd; callers use: cd "$(cb worktree enter PAYM-1234)"
+  echo "$set_dir"
+}
+
+# ─── list ────────────────────────────────────────────────────────────────────
+
+cmd_list() {
+  if [[ ! -d "$WORKTREE_SETS_DIR" ]] || [[ -z "$(ls -A "$WORKTREE_SETS_DIR" 2>/dev/null)" ]]; then
+    echo -e "${DIM}No active worktree sets. Use 'cb-worktree create <TICKET>' to create one.${RESET}"
+    return 0
+  fi
+
+  echo ""
+  echo -e "${BOLD}Active Worktree Sets${RESET}"
+  echo ""
+
+  for set_dir in "$WORKTREE_SETS_DIR"/*/; do
+    [[ ! -d "$set_dir" ]] && continue
+    local ticket
+    ticket=$(basename "$set_dir")
+
+    local -a repos=()
+    local total_size=0
+    for link in "$set_dir"*/; do
+      [[ ! -L "${link%/}" ]] && continue
+      local repo_name
+      repo_name=$(basename "${link%/}")
+      repos+=("$repo_name")
+    done
+
+    # Check if the override is pointing to this ticket
+    local docker_active=""
+    if [[ -f "$DOCKER_COMPOSE_OVERRIDE" ]] && grep -q "$ticket" "$DOCKER_COMPOSE_OVERRIDE" 2>/dev/null; then
+      docker_active=" ${GREEN}[Docker active]${RESET}"
+    fi
+
+    echo -e "  ${CYAN}${BOLD}$ticket${RESET}  ${DIM}(${#repos[@]} repos: ${repos[*]})${RESET}${docker_active}"
+  done
+
+  echo ""
+}
+
+# ─── remove ──────────────────────────────────────────────────────────────────
+
+cmd_remove() {
+  local ticket="${1:-}"
+  [[ -z "$ticket" ]] && die "Usage: cb-worktree remove <TICKET>"
+  ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
+
+  local set_dir="$WORKTREE_SETS_DIR/$ticket"
+  [[ -d "$set_dir" ]] || die "No worktree set for $ticket"
+
+  echo ""
+  echo -e "${BOLD}Removing worktrees for ${CYAN}$ticket${RESET}"
+  echo ""
+
+  # Remove individual repo worktrees
+  for link in "$set_dir"/*; do
+    [[ ! -L "$link" ]] && continue
+    local repo_name
+    repo_name=$(basename "$link")
+    local wt_path
+    wt_path=$(readlink "$link")
+
+    if repo_exists "$repo_name"; then
+      if git -C "$REPOS_DIR/$repo_name" worktree remove "$wt_path" --force 2>/dev/null; then
+        printf "  %-35s ${GREEN}removed${RESET}\n" "$repo_name"
+      else
+        printf "  %-35s ${YELLOW}force-removing${RESET}\n" "$repo_name"
+        rm -rf "$wt_path" 2>/dev/null || true
+        git -C "$REPOS_DIR/$repo_name" worktree prune 2>/dev/null || true
+      fi
+    else
+      rm -rf "$wt_path" 2>/dev/null || true
+      printf "  %-35s ${DIM}cleaned up (repo missing)${RESET}\n" "$repo_name"
+    fi
+  done
+
+  # Remove the symlink directory
+  rm -rf "$set_dir"
+
+  # Clean up docker override if it points to this ticket
+  if [[ -f "$DOCKER_COMPOSE_OVERRIDE" ]] && grep -q "$ticket" "$DOCKER_COMPOSE_OVERRIDE" 2>/dev/null; then
+    rm -f "$DOCKER_COMPOSE_OVERRIDE"
+    echo ""
+    echo -e "  ${GREEN}Removed docker-compose.override.yml${RESET} (was pointing to $ticket)"
+  fi
+
+  # Clean up empty .worktrees directories
+  for d in "$REPOS_DIR"/*/.worktrees; do
+    [[ -d "$d" ]] && [[ -z "$(ls -A "$d" 2>/dev/null)" ]] && rmdir "$d" 2>/dev/null || true
+  done
+
+  echo ""
+  echo -e "${GREEN}Worktree set removed for $ticket${RESET}"
+}
+
+# ─── help ────────────────────────────────────────────────────────────────────
+
+cmd_help() {
+  echo -e "${BOLD}cb-worktree${RESET} — Coordinated multi-repo worktree management"
+  echo ""
+  echo -e "  ${CYAN}create${RESET} <TICKET>"
+  echo "      Create worktrees in each repo for the ticket's branches."
+  echo "      Generates docker-compose.override.yml for affected Docker services."
+  echo ""
+  echo -e "  ${CYAN}enter${RESET} <TICKET>"
+  echo "      Print the worktree-set path. Use with: cd \"\$(cb worktree enter PAYM-1234)\""
+  echo ""
+  echo -e "  ${CYAN}list${RESET}"
+  echo "      List active worktree sets."
+  echo ""
+  echo -e "  ${CYAN}remove${RESET} <TICKET>"
+  echo "      Remove all worktrees for a ticket and clean up."
+  echo ""
+  echo -e "  ${DIM}Depends on cb-ticket for repo/branch mappings (.claude/tickets.json)${RESET}"
+  echo -e "  ${DIM}Worktree sets live in .worktree-sets/<TICKET>/ with symlinks to repo worktrees${RESET}"
+}
+
+# ─── Main ────────────────────────────────────────────────────────────────────
+
+command="${1:-help}"
+shift || true
+
+case "$command" in
+  create)  cmd_create "$@" ;;
+  enter)   cmd_enter "$@" ;;
+  list)    cmd_list "$@" ;;
+  remove)  cmd_remove "$@" ;;
+  help|--help|-h) cmd_help ;;
+  *)
+    echo -e "${RED}Unknown command: $command${RESET}" >&2
+    cmd_help >&2
+    exit 1
+    ;;
+esac
