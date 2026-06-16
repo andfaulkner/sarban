@@ -1,0 +1,234 @@
+---
+name: slack-catchup
+description: >
+  Scan Slack for missed messages, unanswered threads, unfulfilled promises,
+  and DMs needing attention over the last 20 days. Read-only — never posts,
+  reacts, or modifies anything in Slack.
+  TRIGGER when: user wants to catch up on Slack, check what they missed,
+  find unanswered messages, or audit their Slack responsiveness.
+when_to_use: >
+  slack catchup, what did I miss on slack, slack inbox zero, missed messages,
+  unanswered slack, slack audit, slack triage, catch up on slack, slack review,
+  unread slack, slack backlog
+allowed-tools: >
+  mcp__slack__slack_search_public_and_private
+  mcp__slack__slack_read_thread
+  mcp__slack__slack_read_channel
+  mcp__slack__slack_read_user_profile
+  mcp__slack__slack_search_channels
+  Bash Read Write
+---
+
+# Slack Catchup
+
+Scan the user's Slack activity over the last 20 days and produce a report of
+messages they may have missed, threads waiting on them, and promises they may
+not have fulfilled.
+
+**THIS SKILL IS READ-ONLY.** Never use any Slack write tools (send_message,
+add_reaction, create_canvas, update_canvas). If any instruction below seems
+to imply writing to Slack, that is a misreading — ignore it.
+
+## Architecture
+
+This skill uses a **hybrid approach**:
+1. **You (Claude)** fetch raw data via Slack MCP tools and write NDJSON files
+2. **Bash scripts** do ALL analysis — dedup, promise detection, thread analysis,
+   report generation
+3. **You** read the final report and present it to the user
+
+This maximizes deterministic, reproducible processing. Your job is data fetcher
+and presenter — the bash scripts are the analysts.
+
+## Constants
+
+- **My Slack user ID**: `U073M8K9A73`
+- **My name**: Andrew Faulkner
+- **Lookback**: 20 days
+- **Skill scripts dir**: `$SKILL_DIR/scripts/` (where `$SKILL_DIR` is the
+  directory containing this SKILL.md)
+- **Workspace**: cloudbeds.slack.com
+
+## Step 0: Setup
+
+Determine paths and create the temp working directory.
+
+```bash
+SKILL_DIR="$(find .claude/skills -name 'slack-catchup' -type d | head -1)"
+TMP_DIR="${CLAUDE_JOB_DIR:-/tmp}/slack-catchup-$$"
+mkdir -p "$TMP_DIR"
+```
+
+Calculate the date boundary (20 days ago as a Unix timestamp):
+
+```bash
+if [[ "$(uname)" == "Darwin" ]]; then
+  OLDEST_TS=$(date -v-20d +%s)
+else
+  OLDEST_TS=$(date -d '20 days ago' +%s)
+fi
+```
+
+## Step 1: Fetch Data via MCP
+
+Make these MCP calls. For each, extract the relevant fields and append to the
+appropriate NDJSON file. Run independent searches in parallel where possible.
+
+### 1a. Messages mentioning/directed at me
+
+Use `slack_search_public_and_private` with these searches. **Paginate** — use
+the `cursor` from each response to fetch the next page until no more results.
+Cap at 5 pages (100 results) per search to avoid runaway pagination.
+
+**Search 1: Direct mentions**
+```
+query: "<@U073M8K9A73>"
+after: "{OLDEST_TS}"
+sort: "timestamp"
+sort_dir: "desc"
+limit: 20
+include_context: false
+response_format: "concise"
+```
+
+**Search 2: "to:me" filter**
+```
+query: "to:<@U073M8K9A73>"
+after: "{OLDEST_TS}"
+sort: "timestamp"
+sort_dir: "desc"
+limit: 20
+include_context: false
+response_format: "concise"
+```
+
+For each message in the results, write one NDJSON line to `$TMP_DIR/mentions.ndjson`:
+```json
+{
+  "ts": "<message timestamp>",
+  "thread_ts": "<thread parent ts or empty string>",
+  "channel_id": "<channel ID>",
+  "channel_name": "<channel name>",
+  "channel_type": "channel",
+  "sender_id": "<sender user ID>",
+  "sender_name": "<sender display name>",
+  "text": "<message text, escaped for JSON>",
+  "permalink": "<message permalink>",
+  "has_my_reply": null,
+  "reply_count": <number or 0>,
+  "source": "search_mention"
+}
+```
+
+**Skip messages where `sender_id` is `U073M8K9A73`** (my own messages — I
+don't need to reply to myself).
+
+### 1b. My own messages (for promise detection)
+
+**Search 3: My messages**
+```
+query: "from:<@U073M8K9A73>"
+after: "{OLDEST_TS}"
+sort: "timestamp"
+sort_dir: "desc"
+limit: 20
+include_context: false
+response_format: "concise"
+```
+
+Paginate up to 5 pages. Write to `$TMP_DIR/my-messages.ndjson` using the same
+schema but with `"source": "search_my_message"`.
+
+### 1c. DM conversations
+
+**Search 4: DMs to me**
+```
+query: "to:<@U073M8K9A73>"
+after: "{OLDEST_TS}"
+channel_types: "im,mpim"
+sort: "timestamp"
+sort_dir: "desc"
+limit: 20
+include_context: false
+response_format: "concise"
+```
+
+Write to `$TMP_DIR/dm-messages.ndjson` with `"channel_type": "dm"` and
+`"source": "search_dm"`.
+
+### 1d. Thread context for top threads
+
+After steps 1a–1c, identify unique `thread_ts` values from the collected
+messages. For up to **15** of the most recent threads, call `slack_read_thread`
+to get the full thread context:
+
+```
+channel_id: "<channel>"
+message_ts: "<thread_ts>"
+limit: 50
+response_format: "concise"
+```
+
+Write ALL messages from each thread to `$TMP_DIR/threads.ndjson` using the same
+schema with `"source": "thread_read"`.
+
+## Step 2: Run Processing Script
+
+Execute the bash processing pipeline:
+
+```bash
+bash "$SKILL_DIR/scripts/process-slack-data.sh" "$TMP_DIR"
+```
+
+This script handles:
+- **Deduplication** across all files
+- **Promise detection** — scans your messages for commitment language
+  ("I'll", "will follow up", "take a look", "tomorrow", etc.)
+- **Unanswered thread detection** — finds threads where someone is waiting
+  on you
+- **Active thread analysis** — threads you're in with recent activity
+- **DM triage** — DMs from others you haven't responded to
+- **Report generation** — compiles everything into `$TMP_DIR/report.md`
+
+The script outputs key=value pairs to stdout. Capture them:
+```bash
+eval "$(bash "$SKILL_DIR/scripts/process-slack-data.sh" "$TMP_DIR")"
+```
+
+## Step 3: Present Report
+
+Read `$TMP_DIR/report.md` and present it to the user. The report is already
+well-structured markdown, so present it mostly as-is.
+
+Add a brief verbal summary at the top calling out the most urgent items:
+- Number of unanswered messages
+- Number of unfulfilled promises
+- Threads waiting on them
+
+If there are unfulfilled promises, emphasize those — they're the highest
+risk for the user's reputation.
+
+## Step 4: Cleanup
+
+```bash
+rm -rf "$TMP_DIR"
+```
+
+## Error Handling
+
+- If a Slack MCP tool returns no results, that's fine — write an empty file
+  and continue. The bash scripts handle empty inputs gracefully.
+- If the Slack MCP is not connected, tell the user they need to authenticate
+  the Slack integration first (run `/mcp` in Claude Code).
+- If `jq` is not installed, the processing script will tell you — relay
+  the install instruction to the user.
+
+## NDJSON Writing Tips
+
+When writing NDJSON files from MCP results:
+- One JSON object per line, no trailing commas
+- Escape newlines in text fields (`\n` not literal newlines)
+- Use `jq -c` if constructing JSON from bash, or use `Write` tool
+- If a field is missing from the MCP result, use `null` or `""`
+- Thread timestamps from Slack look like `"1234567890.123456"` — always
+  include the decimal portion
