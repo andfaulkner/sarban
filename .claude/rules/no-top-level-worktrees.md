@@ -1,0 +1,1 @@
+Never use worktree isolation (EnterWorktree, `isolation: "worktree"` on Agent calls) for the top-level ai-workspace repo. All changes to this repo — scripts, skills, agents, CLAUDE.md, .claude/ config, docs — must happen in-place in the main working directory. Worktree isolation is only appropriate for child repos under `repos/`.
