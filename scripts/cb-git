@@ -203,6 +203,8 @@ cmd_pull() {
     shift
   fi
 
+  local failed_repos=()
+
   while IFS= read -r repo; do
     repo_exists "$repo" || continue
     local branch
@@ -216,6 +218,7 @@ cmd_pull() {
       else
         echo "$output" | sed 's/^/    /'
         echo -e "    ${RED}pull failed${RESET}"
+        failed_repos+=("$repo")
       fi
       echo ""
     else
@@ -230,9 +233,19 @@ cmd_pull() {
       else
         echo -e "${RED}failed${RESET}"
         echo "$output" | head -3 | sed 's/^/    /'
+        failed_repos+=("$repo")
       fi
     fi
   done < <(get_selected_repos)
+
+  if [[ ${#failed_repos[@]} -gt 0 ]]; then
+    echo ""
+    echo -e "${RED}${BOLD}Failed to update ${#failed_repos[@]} repo(s):${RESET}"
+    for repo in "${failed_repos[@]}"; do
+      echo -e "  ${RED}•${RESET} ${repo}"
+    done
+    return 1
+  fi
 }
 
 cmd_checkout() {
