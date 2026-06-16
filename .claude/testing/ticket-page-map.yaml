@@ -1,0 +1,70 @@
+# Ticket-Page Mapping
+#
+# Maps Jira signals (components, labels, repo paths) to test targets.
+# Used by the test-ticket skill to determine which page(s) to navigate
+# to when testing a Jira ticket.
+#
+# Targets can be:
+#   - MFD hash route (e.g., /#/cloudbeds_payments) — navigate within MFD
+#   - App identifier (e.g., app:booking-engine) — switch to a different flow
+#   - Multiple targets — test all or ask the user which to prioritize
+
+components:
+  "Payments": ["/#/cloudbeds_payments"]
+  "Reservations": ["/#/reservations"]
+  "Dashboard": ["/#/dashboard"]
+  "Folio": ["/#/reservations"]
+  "Housekeeping": ["/#/housekeeping"]
+  "Groups": ["/#/groups-and-events"]
+  "Reports": ["/#/reports"]
+  "Manage": ["/#/manage"]
+  "Calendar": ["/#/calendar"]
+  "Accounting": ["/#/accounting"]
+  "Insights": ["/#/insights"]
+  "Inbox": ["/#/inbox"]
+  "Availability": ["/#/availability"]
+  "Spaces": ["/#/spaces"]
+  "Government": ["/#/government"]
+  "Tickets": ["/#/tickets"]
+  "User Profile": ["/#/myUserProfile"]
+
+labels:
+  "booking-engine": ["app:booking-engine"]
+  "pbl": ["app:pbl"]
+  "pay-by-link": ["app:pbl"]
+  "payment-sdk": ["app:booking-engine", "app:pbl"]
+  "payment-tokenization": ["/#/cloudbeds_payments", "/#/reservations"]
+  "mfd-payments": ["/#/cloudbeds_payments"]
+  "mfd-folio": ["/#/reservations"]
+  "mfd-manage": ["/#/manage"]
+  "mfd-core": ["/#/dashboard"]
+  "mfd-common": ["/#/dashboard"]
+
+repos:
+  "mfd-payments": ["/#/cloudbeds_payments"]
+  "mfd-folio": ["/#/reservations"]
+  "mfd-heads-and-beds": ["/#/reservations"]
+  "mfd-manage": ["/#/manage"]
+  "mfd-core": ["/#/dashboard", "/#/reservations"]
+  "mfd-common": ["/#/dashboard"]
+  "mfd-group-housing": ["/#/groups-and-events"]
+  "mfd-integrations": ["/#/utilities/documents"]
+  "mfd-nextgen-components": ["/#/dashboard"]
+  "mfd-housekeeping": ["/#/housekeeping"]
+  "mfd-insights": ["/#/insights"]
+  "mfd-accounting": ["/#/accounting"]
+  "bookingengine-front": ["app:booking-engine"]
+
+  # payment-sdk-workspaces monorepo
+  # IMPORTANT: payment-sdk runs in PBL and Booking Engine, NOT in MFD.
+  # Only payment-tokenization runs in MFD. When the specific package is
+  # unknown, the bare repo entry defaults to PBL + Booking Engine.
+  "payment-sdk-workspaces": ["app:pbl"]
+  "payment-sdk-workspaces/packages/payment-sdk":
+    ["app:booking-engine", "app:pbl"]
+  "payment-sdk-workspaces/packages/payment-tokenization":
+    ["/#/cloudbeds_payments", "/#/reservations"]
+  "payment-sdk-workspaces/packages/pbl":
+    ["app:pbl"]
+  "payment-sdk-workspaces/packages/payment-element-webcomponent":
+    ["app:booking-engine"]

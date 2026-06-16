@@ -66,6 +66,12 @@ export default defineConfig({
           include: ["tests/cb-menu/unit.test.ts"],
         },
       },
+      {
+        test: {
+          name: "testing-tools",
+          include: ["scripts/testing/__tests__/*.test.ts"],
+        },
+      },
     ],
   },
 });

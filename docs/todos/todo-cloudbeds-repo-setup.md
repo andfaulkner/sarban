@@ -6,39 +6,6 @@ TODOS FOR AI-WORKSPACE REPO
 Current TODOs
 =============
 
-### API Route Map
-- [x] Map all API routes across every repo in ./repos to their source files
-- [x] Map frontend files that call REST API routes
-- [x] Map backend-to-backend REST calls
-- [x] Map gRPC route calls (reference docs/reference/payments-processing-service-grpc-route-map.md)
-- [x] Write comprehensive output to docs/reference/api-route-map.md
-- [x] Document PlantUML usage in CLAUDE.md
-- [x] Add reference to docs/reference/ in CLAUDE.md so Claude knows to consult these docs
-- [x] Create regeneration script at scripts/recreate-api-routes/regenerate-api-route-map.sh
-    - Script calls clone-all-repos-for-api.sh to pull needed repos
-    - Script warns user it takes ~30 min and confirms before running
-    - Script displays last-updated date and advises against re-running if recent
-    - Script writes last-run date to scripts/recreate-api-routes/last-run.txt
-    - Script writes output to docs/reference/api-route-map.md
-- [x] Wire regeneration script into ./cb as a menu option
-- [x] Add category-based sorting to ./cb interactive menu
-    - Tab hotkey toggles between 3 sort modes: category (default), original, alphabetical
-    - Category mode groups items: Workspace, Git, Frontend, Productivity, Staging, Docs, Testing
-- [x] Create and push CLAUDE.md files for all repos missing them:
-    - [x] [MERGED] mfd-common-externals
-    - [x] [MERGED] mfd-common-libs
-    - [x] [MERGED] mfd-docker-frontend
-    - [x] [MERGED] mfd-integrations
-    - [x] [MERGED] mfd-modules
-    - [x] [MERGED] mfd-payments
-    - [x] [MERGED] mfd-remotes
-    - [x] [MERGED] mfd-translations
-    - [ ] [PR]     webpack-module-federation-types-plugin
-
-- [x] Create a tool to keep track of Jira tickets
-
-- [x] Create a tool to automatically log in and open a selected hotel in the browser
-
 - [ ] Fix the Claude Code scrollback issues you're having
 
 - [ ] Create a tool to keep track of current unread Slack messages
@@ -56,6 +23,60 @@ Current TODOs
         - Link ./cb tool to it
         - Allow user to select from the scraped list of properties
 
+### UI/Browser/E2E Testing Capabilities (2026-06-10)
+- [ ] Phase 1: Foundation — Detection & Verification Infrastructure
+    - [ ] 1A: Page load detection library (scripts/testing/page-detection.js)
+        - Detect LOADING / LOADED / ERROR / AUTH_REQUIRED / BLANK states per app (MFD, BE, PBL)
+        - Usable by both Playwright and Claude-in-Chrome
+    - [ ] 1B: Chrome extension state verification
+        - MFD Frontend Utility: check front_url cookie → confirm extension is active
+        - BE Dev Tools: check localhost:3000 responding + script sources redirected
+    - [ ] 1C: Staging health check (scripts/testing/staging-health.js)
+        - Pre-test HTTP checks against staging URLs
+    - [ ] 1D: Centralized selector registry (.claude/testing/selectors/)
+        - YAML files mapping MFD pages → routes, loaded indicators, key element selectors
+- [ ] Phase 2: Navigation & Page Management
+    - [ ] 2A: Playwright-based page navigator (scripts/testing/navigate.ts)
+        - Headless mode (Playwright-launched) and CDP-attached mode (user's Chrome)
+        - Hash-router aware navigation, wait-for-loaded, screenshot capture
+    - [ ] 2B: Jira ticket → test page mapping (.claude/testing/ticket-page-map.yaml)
+        - Map Jira components, labels, repo names → MFD routes / app targets
+    - [ ] 2C: Visual inspection prompt workflow
+        - Navigate → detect loaded → screenshot → prompt user → await confirmation
+- [ ] Phase 3: Test Data Management
+    - [ ] 3A: Enhanced test property catalog with recommended use cases
+    - [ ] 3B: Test reservation lifecycle (create in specific states, cleanup)
+    - [ ] 3C: PBL test flow (create → extract URL → open → verify → optionally pay)
+- [ ] Phase 4: Automated Testing Framework
+    - [ ] 4A: MFD Playwright test framework (tests/e2e/)
+        - Auth setup (storageState), smoke tests per page, flow tests for critical paths
+        - Page Object Models for major MFD pages
+    - [ ] 4B: Booking Engine test integration (leverage existing booking-engine-e2e-tests)
+    - [ ] 4C: PBL Playwright tests
+- [ ] Phase 5: Orchestration — test-ticket skill
+    - [ ] 5A: Create test-ticket skill (.claude/skills/test-ticket/SKILL.md)
+        - Parse Jira ticket → classify app/pages → select environment → check prerequisites → run automated tests → open for inspection → interactive steps → report
+    - [ ] 5B: Ticket-page mapping table
+- [ ] Phase 5.5: Test Reporting
+    - [ ] Create HTML report template (scripts/testing/report-template.html)
+    - [ ] Create report generator script (scripts/testing/generate-report.js)
+        - Accepts JSON test results + screenshot paths
+        - Renders pass/fail, timestamps, screenshots, staging URL links
+        - Auto-opens in browser
+    - [ ] Set up .test-reports/ directory (gitignored, subfolder per run)
+- [ ] Phase 6: Additional Testing Capabilities
+    - [ ] 6A: Feature flag awareness (set flags via browser extension overrides only, never LD directly)
+    - [ ] 6B: Console error monitoring during test flows
+    - [ ] 6C: Network request validation (intercept API calls, report 4xx/5xx)
+- [ ] Phase 7: Maintenance & Evolution
+    - [ ] 7A: Selector validation script (periodic check that selectors still resolve)
+    - [ ] 7B: Test suite growth (promote ephemeral ticket tests to permanent suite)
+    - [ ] 7C: Selector auto-discovery (when selectors break, propose updated ones)
+- [ ] Phase 8 (placeholder): Whistle / Guest Experience testing
+    - Existing Playwright tests in gx-whistle-guest; integrate when needed
+- [ ] Phase 9 (planned, not built): implement-ticket integration
+    - Add optional --verify flag to implement-ticket that invokes test-ticket after CI passes
+
 - [ ] /implement-ticket skill improvements
     - [ ] Consider removing the --auto plan review checkpoint once the skill has proven reliable across 5-10 real tickets
     - [ ] Graduate /implement-ticket implementation phase to parallel sub-agents for independent repos (dependency ordering already identifies which repos are independent — parallelize across independent chains, keep sequential within a chain)
@@ -66,6 +87,25 @@ Current TODOs
         - Requires sandboxed environment (Multipass VM or Docker) — never run unsandboxed
         - Prerequisite: /implement-ticket must work reliably in interactive mode first (5-10 successful runs)
         - Optional: launchd/cron trigger that polls Jira for "Ready for Dev" tickets
+
+### Coworkers & PR Sharing
+- [x] Rename squad-members.md to coworkers-common.md
+- [x] Create setup-coworkers.sh script (replaces setup-squad.sh)
+    - Parses old format (- Name) and new enriched format (- Name: with fields)
+    - Supports --overwrite, --populate, --data <json> modes
+    - Enriches with Slack username, GitHub username, Email, Jira public name, squad membership
+    - Uses gh API for GitHub lookups, accepts pre-fetched JSON data
+    - Handles bare names (no colon/dash) added by users
+    - All status messages go to stderr to avoid corrupting JSON in pipelines
+- [x] Update all references from squad-members.md to coworkers-common.md (.gitignore, skills, scripts)
+- [x] Populate coworkers-common.md with data from Slack MCP, git history, and Jira
+- [x] Create post-pr-to-channel script with interactive TUI
+    - Node.js TUI with arrow keys, Space for multi-select, Tab for favourites
+    - Favourites float to top (stored in tmp/.favourite-reviewers)
+    - Fetches PR title via gh, copies Slack message to clipboard, opens channel
+    - Registered as `./cb post-pr` command
+- [ ] 1/2 Create /post-pr-to-channel Claude Code skill wrapper
+    - [ ] Get /post-pr-to-channel Claude Code skill wrapper to actually work
 
 - [ ] Fix "-expert" skills so they're more useful [or alternatively remove them]
   - More emphasis on giving some direct info IN the skill
@@ -104,6 +144,42 @@ Current TODOs
 
 DONE
 ====
+
+2026-05-30
+----------
+### API Route Map
+- [x] Map all API routes across every repo in ./repos to their source files
+- [x] Map frontend files that call REST API routes
+- [x] Map backend-to-backend REST calls
+- [x] Map gRPC route calls (reference docs/reference/payments-processing-service-grpc-route-map.md)
+- [x] Write comprehensive output to docs/reference/api-route-map.md
+- [x] Document PlantUML usage in CLAUDE.md
+- [x] Add reference to docs/reference/ in CLAUDE.md so Claude knows to consult these docs
+- [x] Create regeneration script at scripts/recreate-api-routes/regenerate-api-route-map.sh
+    - Script calls clone-all-repos-for-api.sh to pull needed repos
+    - Script warns user it takes ~30 min and confirms before running
+    - Script displays last-updated date and advises against re-running if recent
+    - Script writes last-run date to scripts/recreate-api-routes/last-run.txt
+    - Script writes output to docs/reference/api-route-map.md
+- [x] Wire regeneration script into ./cb as a menu option
+- [x] Add category-based sorting to ./cb interactive menu
+    - Tab hotkey toggles between 3 sort modes: category (default), original, alphabetical
+    - Category mode groups items: Workspace, Git, Frontend, Productivity, Staging, Docs, Testing
+- [x] Create and push CLAUDE.md files for all repos missing them:
+    - [x] [MERGED] mfd-common-externals
+    - [x] [MERGED] mfd-common-libs
+    - [x] [MERGED] mfd-docker-frontend
+    - [x] [MERGED] mfd-integrations
+    - [x] [MERGED] mfd-modules
+    - [x] [MERGED] mfd-payments
+    - [x] [MERGED] mfd-remotes
+    - [x] [MERGED] mfd-translations
+    - [ ] [PR]     webpack-module-federation-types-plugin
+
+- [x] Create a tool to keep track of Jira tickets
+
+- [x] Create a tool to automatically log in and open a selected hotel in the browser
+
 2026-04-03
 ----------
 - [x] Get rid of the .mcp.json file from git repo (but don't erase it)
