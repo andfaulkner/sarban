@@ -50,6 +50,35 @@ check_setup() {
   fi
 }
 
+# ─── Staleness check ────────────────────────────────────────────────────────
+
+check_staleness() {
+  local stale_days=14
+  local now
+  now=$(date +%s)
+  local warned=false
+
+  for path in "$CLAUDE_DIR/integration-map/README.md" "$CLAUDE_DIR/repo-details.md"; do
+    [[ -f "$path" ]] || continue
+    local mtime
+    # macOS stat syntax
+    mtime=$(stat -f %m "$path" 2>/dev/null || stat -c %Y "$path" 2>/dev/null || echo 0)
+    local age_days=$(( (now - mtime) / 86400 ))
+    if [[ $age_days -ge $stale_days ]]; then
+      if [[ "$warned" == false ]]; then
+        echo ""
+        warned=true
+      fi
+      local name
+      name=$(basename "$(dirname "$path")")/$(basename "$path")
+      [[ "$name" == ".claude/repo-details.md" ]] && name="repo-details.md"
+      [[ "$name" == "integration-map/README.md" ]] && name="integration-map"
+      echo -e "  ${YELLOW}⚠  ${name} is ${age_days} days old.${RESET} Run ${CYAN}./cb setup${RESET} to regenerate."
+    fi
+  done
+  [[ "$warned" == true ]] && echo ""
+}
+
 # ─── Commands ────────────────────────────────────────────────────────────────
 
 COMMANDS=(
@@ -418,6 +447,7 @@ interactive_select() {
 main() {
   if [[ $# -eq 0 ]]; then
     check_setup
+    check_staleness
     interactive_select
   else
     # setup and migrate don't require prior setup
