@@ -22,6 +22,8 @@ CLAUDE_DIR="$WORKSPACE/.claude"
 TICKETS_FILE="$CLAUDE_DIR/tickets.json"
 BASE_BRANCHES_FILE="$CLAUDE_DIR/base-branches.txt"
 SELECTED_REPOS_FILE="$CLAUDE_DIR/selected-repos.txt"
+ONELINERS_FILE="$CLAUDE_DIR/repo-oneliners.txt"
+ENV_FILE="$WORKSPACE/.env"
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
 
@@ -86,6 +88,40 @@ with open('$tmp', 'w') as f:
 
 pad() { printf "%-${2}s" "$1"; }
 
+# Fetch Jira ticket info. Sets JIRA_SUMMARY and JIRA_TYPE globals.
+fetch_jira_info() {
+  local ticket_id="$1"
+  JIRA_SUMMARY="" JIRA_TYPE=""
+
+  local jira_email="" jira_token=""
+  if [[ -f "$ENV_FILE" ]]; then
+    jira_email=$(grep -E '^JIRA_EMAIL=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
+    jira_token=$(grep -E '^JIRA_API_TOKEN=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
+  fi
+  [[ -z "$jira_email" || -z "$jira_token" ]] && return 0
+
+  local tmp_file="${TICKETS_FILE}.jira-tmp"
+  curl -sf --max-time 5 \
+    -u "${jira_email}:${jira_token}" \
+    -H "Accept: application/json" \
+    -o "$tmp_file" \
+    "https://cloudbeds.atlassian.net/rest/api/3/issue/${ticket_id}?fields=summary,issuetype" 2>/dev/null || { rm -f "$tmp_file"; return 0; }
+
+  JIRA_SUMMARY=$(python3 -c "
+import json
+d = json.load(open('$tmp_file'))
+print(d.get('fields', {}).get('summary', ''))
+" 2>/dev/null) || true
+
+  JIRA_TYPE=$(python3 -c "
+import json
+d = json.load(open('$tmp_file'))
+print(d.get('fields', {}).get('issuetype', {}).get('name', ''))
+" 2>/dev/null) || true
+
+  rm -f "$tmp_file"
+}
+
 # ─── create ──────────────────────────────────────────────────────────────────
 
 cmd_create() {
@@ -111,12 +147,33 @@ cmd_create() {
   exists=$(json_read "print('yes' if '$ticket' in data['tickets'] else 'no')")
   [[ "$exists" == "yes" ]] && die "Ticket $ticket already tracked. Use 'cb-ticket status $ticket' to see it."
 
-  # Determine repos
+  # ── Fetch Jira info (summary for keyword matching, type for prefix) ──────
+
+  local jira_summary=""
+  JIRA_SUMMARY="" JIRA_TYPE=""
+  fetch_jira_info "$ticket"
+  jira_summary="$JIRA_SUMMARY"
+
+  if [[ -n "$JIRA_TYPE" && "$prefix" == "feat" ]]; then
+    case "$JIRA_TYPE" in
+      Bug|Defect|Sub-defect) prefix="fix" ;;
+      Story|Task|Sub-task|Improvement) prefix="feat" ;;
+    esac
+  fi
+
+  # ── Determine repos (layered discovery) ──────────────────────────────────
+
   local -a repos=()
+  local discovery_method=""
+
+  # 1. Explicit --repos override
   if [[ -n "$repos_arg" ]]; then
     IFS=',' read -ra repos <<< "$repos_arg"
-  else
-    # Try to pull from work-tracker state.json
+    discovery_method="explicit"
+  fi
+
+  # 2. Work-tracker state.json (has repo mappings from prior branch scanning)
+  if [[ ${#repos[@]} -eq 0 ]]; then
     local tracker="$CLAUDE_DIR/work-tracker/state.json"
     if [[ -f "$tracker" ]]; then
       local tracker_repos
@@ -129,13 +186,56 @@ print(','.join(repos))
 " 2>/dev/null)
       if [[ -n "$tracker_repos" ]]; then
         IFS=',' read -ra repos <<< "$tracker_repos"
+        discovery_method="work-tracker"
       fi
     fi
   fi
 
+  # 3. Scan for existing branches matching this ticket across all selected repos
+  if [[ ${#repos[@]} -eq 0 && -f "$SELECTED_REPOS_FILE" ]]; then
+    local ticket_lower
+    ticket_lower=$(echo "$ticket" | tr '[:upper:]' '[:lower:]')
+    while IFS= read -r repo; do
+      repo_exists "$repo" || continue
+      local branch_hit
+      branch_hit=$(git -C "$REPOS_DIR/$repo" branch -a 2>/dev/null \
+        | grep -i "$ticket" | head -1 | sed 's/^[ *]*//' | sed 's|^remotes/origin/||' || true)
+      if [[ -n "$branch_hit" ]]; then
+        repos+=("$repo")
+      fi
+    done < "$SELECTED_REPOS_FILE"
+    [[ ${#repos[@]} -gt 0 ]] && discovery_method="existing-branches"
+  fi
+
+  # 4. Keyword-match Jira summary against repo descriptions
+  if [[ ${#repos[@]} -eq 0 && -n "$jira_summary" ]]; then
+    echo -e "  ${DIM}Jira: $jira_summary${RESET}"
+    echo ""
+
+    if [[ -f "$ONELINERS_FILE" && -f "$SELECTED_REPOS_FILE" ]]; then
+      local keywords
+      keywords=$(echo "$jira_summary" | tr '[:upper:]' '[:lower:]' \
+        | tr -cs '[:alnum:]' '\n' \
+        | grep -vxE '(a|an|the|and|or|to|in|on|of|for|is|as|be|by|it|add|new|fix|update|from|with|when|not|should|this|that|bug|feat|feature|task|into|has|have|will|can|are|was|were|been|being|do|does|did)' \
+        | sort -u | tr '\n' '|' | sed 's/|$//' || true)
+
+      if [[ -n "$keywords" ]]; then
+        while IFS=$'\t' read -r repo desc; do
+          [[ -z "$repo" ]] && continue
+          grep -qx "$repo" "$SELECTED_REPOS_FILE" 2>/dev/null || continue
+          if echo "$repo $desc" | tr '[:upper:]' '[:lower:]' | grep -qE "$keywords" 2>/dev/null; then
+            repos+=("$repo")
+          fi
+        done < "$ONELINERS_FILE"
+      fi
+    fi
+
+    [[ ${#repos[@]} -gt 0 ]] && discovery_method="jira-keywords"
+  fi
+
+  # 5. Interactive fallback
   if [[ ${#repos[@]} -eq 0 ]]; then
-    # Interactive: let user pick from selected repos
-    echo -e "${BOLD}Select repos for $ticket${RESET}"
+    echo -e "${YELLOW}Could not auto-detect repos for $ticket.${RESET}"
     echo -e "${DIM}Enter repo names separated by spaces (or 'list' to see available):${RESET}"
     echo ""
     read -rp "> " input
@@ -148,9 +248,32 @@ print(','.join(repos))
       read -rp "> " input
     fi
     IFS=' ' read -ra repos <<< "$input"
+    discovery_method="manual"
   fi
 
   [[ ${#repos[@]} -eq 0 ]] && die "No repos specified"
+
+  # ── Confirm auto-discovered repos ────────────────────────────────────────
+
+  if [[ "$discovery_method" != "explicit" && "$discovery_method" != "manual" ]]; then
+    echo -e "${BOLD}Detected repos${RESET} ${DIM}(via $discovery_method):${RESET}"
+    for repo in "${repos[@]}"; do
+      echo -e "  ${CYAN}$repo${RESET}"
+    done
+    echo ""
+    if [[ -t 0 ]]; then
+      read -rp "$(echo -e "  Use these? ${DIM}[Y/n/edit]${RESET} ")" confirm
+      confirm="${confirm:-y}"
+      if [[ "$confirm" =~ ^[Ee] ]]; then
+        echo -e "${DIM}Enter repo names separated by spaces:${RESET}"
+        read -rp "> " input
+        IFS=' ' read -ra repos <<< "$input"
+      elif [[ ! "$confirm" =~ ^[Yy] ]]; then
+        echo "Aborted."
+        exit 0
+      fi
+    fi
+  fi
 
   # Validate repos exist
   for repo in "${repos[@]}"; do
@@ -206,9 +329,14 @@ print(','.join(repos))
   done
   repos_json+="}"
 
+  # Escape summary for JSON
+  local safe_summary
+  safe_summary=$(echo "$jira_summary" | python3 -c "import sys,json; print(json.dumps(sys.stdin.read().strip()))" 2>/dev/null || echo '""')
+
   json_write "
 import time
 data['tickets']['$ticket'] = {
+    'summary': $safe_summary,
     'repos': $repos_json,
     'status': 'active',
     'createdAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
@@ -334,8 +462,12 @@ print(json.dumps({
   local active
   active=$(json_read "print(data.get('activeTicket') or '')")
 
+  local summary
+  summary=$(json_read "print(data['tickets']['$ticket'].get('summary', ''))")
+
   echo ""
   echo -e "${BOLD}${CYAN}$ticket${RESET}"
+  [[ -n "$summary" ]] && echo -e "  $summary"
   [[ -n "$created" ]] && echo -e "  ${DIM}Created: $created${RESET}"
   if [[ "$ticket" == "$active" ]]; then
     echo -e "  Status: ${GREEN}active (current)${RESET}"
@@ -403,8 +535,8 @@ for tid, t in sorted(data['tickets'].items()):
     status = t.get('status', 'active')
     repo_count = len(t.get('repos', {}))
     repos = ', '.join(sorted(t.get('repos', {}).keys()))
-    created = t.get('createdAt', '')
-    print(f\"{tid}\t{status}\t{repo_count}\t{repos}\t{created}\")
+    summary = t.get('summary', '')
+    print(f\"{tid}\t{status}\t{repo_count}\t{repos}\t{summary}\")
 ")
 
   if [[ -z "$tickets_info" ]]; then
@@ -418,7 +550,7 @@ for tid, t in sorted(data['tickets'].items()):
 
   local active_count=0 archived_count=0
 
-  while IFS=$'\t' read -r tid status repo_count repos created; do
+  while IFS=$'\t' read -r tid status repo_count repos summary; do
     [[ -z "$tid" ]] && continue
 
     local marker=""
@@ -429,6 +561,7 @@ for tid, t in sorted(data['tickets'].items()):
       archived_count=$((archived_count + 1))
     else
       echo -e "  ${CYAN}${BOLD}$tid${RESET}  ${DIM}($repo_count repos: $repos)${RESET}${marker}"
+      [[ -n "$summary" ]] && echo -e "         ${DIM}$summary${RESET}"
       active_count=$((active_count + 1))
     fi
   done <<< "$tickets_info"
