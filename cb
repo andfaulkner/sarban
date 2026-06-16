@@ -62,6 +62,7 @@ COMMANDS=(
   "changes:Compact view of repos with uncommitted changes:cb-git changes"
   "pull:Pull latest in all selected repos:cb-git pull"
   "ticket:Ticket-aware branch management (create, switch, status, list, archive):cb-ticket"
+  "worktree:Multi-repo worktree orchestration (create, enter, list, remove):cb-worktree"
   "jira-tickets:Display your assigned Jira tickets sorted by status:skills/my-jira-tickets/my-jira-tickets.sh"
   "github-prs:List your open GitHub pull requests with links:skills/my-github-prs/my-github-prs.sh"
   "launch-frontend:Start MFE Docker dev environment (setup or start):launch-frontend.sh"
@@ -124,6 +125,12 @@ run_command() {
       ;;
     ticket-create|ticket-switch|ticket-status|ticket-list|ticket-archive)
       exec "$SCRIPTS_DIR/cb-ticket" "${cmd#ticket-}" "$@"
+      ;;
+    worktree)
+      exec "$SCRIPTS_DIR/cb-worktree" "$@"
+      ;;
+    worktree-create|worktree-enter|worktree-list|worktree-remove)
+      exec "$SCRIPTS_DIR/cb-worktree" "${cmd#worktree-}" "$@"
       ;;
     jira-tickets)
       exec "$CLAUDE_DIR/skills/my-jira-tickets/my-jira-tickets.sh" "$@"
@@ -199,7 +206,8 @@ show_help() {
   echo -e "    ${CYAN}pull${RESET}          Pull latest in all selected repos"
   echo ""
   echo -e "  ${BOLD}Tickets${RESET}"
-  echo -e "    ${CYAN}ticket${RESET} <cmd>  Ticket-aware branch management (create, switch, status, list, archive)"
+  echo -e "    ${CYAN}ticket${RESET} <cmd>    Ticket-aware branch management (create, switch, status, list, archive)"
+  echo -e "    ${CYAN}worktree${RESET} <cmd>  Multi-repo worktree orchestration (create, enter, list, remove)"
   echo ""
   echo -e "  ${BOLD}Frontend${RESET}"
   echo -e "    ${CYAN}launch-frontend${RESET}  Start MFE Docker dev environment (setup or start)"
@@ -241,6 +249,9 @@ interactive_select() {
     "ticket switch|Switch all repos to a ticket's branches|ticket-switch|Tickets"
     "ticket status|Show expected vs actual branch state|ticket-status|Tickets"
     "ticket list|List all tracked tickets|ticket-list|Tickets"
+    "worktree create|Create worktrees for a ticket's repos|worktree-create|Worktrees"
+    "worktree list|List active worktree sets|worktree-list|Worktrees"
+    "worktree remove|Remove worktrees for a ticket|worktree-remove|Worktrees"
     "launch-frontend|Start MFE Docker dev environment (setup or start)|launch-frontend|Frontend"
     "fix-environment|Triage a broken MFD frontend (containers, Traefik, cookies)|fix-environment|Frontend"
     "rebuild-frontend|Rebuild all MFE Docker containers (clears cache, restarts)|rebuild-frontend|Frontend"
@@ -291,7 +302,7 @@ interactive_select() {
         done < <(printf '%s\n' "${pairs[@]}" | sort -t'|' -k1,1f)
         ;;
       category)
-        local -a cat_order=("Workspace" "Git" "Tickets" "Frontend" "Productivity" "Staging" "Docs" "Testing")
+        local -a cat_order=("Workspace" "Git" "Tickets" "Worktrees" "Frontend" "Productivity" "Staging" "Docs" "Testing")
         for cat in "${cat_order[@]}"; do
           for i in "${!raw_cats[@]}"; do
             [[ "${raw_cats[$i]}" == "$cat" ]] && ordered+=("$i")
