@@ -817,199 +817,58 @@ generate_base_branches() {
 
 generate_skills() {
   local skills_dir="$CLAUDE_DIR/skills"
-  local generated=0 removed=0
+  local removed=0
 
-  # Clean up skills for repos no longer selected
+  # Remove all per-repo skills (replaced by single /repo-expert skill)
   for skill_dir in "$skills_dir"/repo-expert-*/; do
     [[ ! -d "$skill_dir" ]] && continue
-    local skill_repo
-    skill_repo=$(basename "$skill_dir" | sed 's/^repo-expert-//')
-    if ! printf '%s\n' "${SELECTED_REPOS[@]}" | grep -qx "$skill_repo"; then
-      rm -rf "$skill_dir"
-      removed=$((removed + 1))
-    fi
+    rm -rf "$skill_dir"
+    removed=$((removed + 1))
   done
 
-  # Generate a skill for each selected repo
-  for repo in "${SELECTED_REPOS[@]}"; do
-    local skill_dir="$skills_dir/repo-expert-${repo}"
-    local skill_file="$skill_dir/SKILL.md"
-    local repo_dir="$WORKSPACE/repos/$repo"
-    local claude_md="$repo_dir/CLAUDE.md"
-
-    mkdir -p "$skill_dir"
-
-    local has_claude=false
-    [[ -f "$claude_md" ]] && has_claude=true
-
-    # ── Extract description ────────────────────────────────────────────
-    local desc=""
-    if [[ "$has_claude" == true ]]; then
-      # First paragraph after the first ## heading
-      desc=$(awk '
-        /^## /{
-          if (found) exit
-          found=1
-          next
-        }
-        found && /^[A-Za-z]/ { print; exit }
-      ' "$claude_md" 2>/dev/null)
-    fi
-    if [[ -z "$desc" && -f "$repo_dir/package.json" ]]; then
-      desc=$(grep -o '"description"[[:space:]]*:[[:space:]]*"[^"]*"' "$repo_dir/package.json" 2>/dev/null \
-        | head -1 | sed 's/"description"[[:space:]]*:[[:space:]]*"//; s/"$//' || true)
-    fi
-    if [[ -z "$desc" && -f "$repo_dir/README.md" ]]; then
-      desc=$(awk '/^[A-Za-z]/{print; exit}' "$repo_dir/README.md" 2>/dev/null)
-    fi
-    desc="${desc:-No description available}"
-
-    # ── Extract key commands ───────────────────────────────────────────
-    local commands_section=""
-    if [[ "$has_claude" == true ]]; then
-      # Pull lines starting with - ` from Development Commands / Commands sections (up to 10 lines)
-      commands_section=$(awk '
-        /^##.*[Cc]ommand/{found=1; next}
-        /^## /{if(found) exit}
-        found && /^- / && count < 10 {print; count++}
-        found && /^\| / && count < 10 {print; count++}
-      ' "$claude_md" 2>/dev/null)
-    fi
-    # Fallback: extract scripts from package.json
-    if [[ -z "$commands_section" && -f "$repo_dir/package.json" ]]; then
-      commands_section=$(python3 -c "
-import json, sys
-try:
-    pkg = json.load(open('$repo_dir/package.json'))
-    scripts = pkg.get('scripts', {})
-    for k in ['start', 'serve', 'build', 'test', 'lint', 'lint:fix', 'lint:ts', 'check']:
-        if k in scripts:
-            print(f'- \`npm run {k}\` — {scripts[k][:60]}')
-except: pass
-" 2>/dev/null)
-    fi
-
-    # ── Extract essential rules / code style ───────────────────────────
-    local rules_section=""
-    if [[ "$has_claude" == true ]]; then
-      # Pull numbered or bulleted rules from Essential Rules / Code Style / Code Standards sections (up to 8)
-      rules_section=$(awk '
-        /^##.*(Essential Rules|Code Style|Code Standards|Coding Standards|Coding Conventions|Important Rules)/{found=1; next}
-        /^## /{if(found) exit}
-        found && /^[0-9]+\. / && count < 8 {print; count++}
-        found && /^- \*\*/ && count < 8 {print; count++}
-      ' "$claude_md" 2>/dev/null)
-    fi
-
-    # ── Extract architecture summary ───────────────────────────────────
-    local arch_section=""
-    if [[ "$has_claude" == true ]]; then
-      # Pull the first paragraph + up to 6 bullet points from Architecture section
-      arch_section=$(awk '
-        /^##.*[Aa]rchitecture|^## Project Overview|^## Overview/{found=1; next}
-        /^## /{if(found) exit}
-        found && /^[A-Za-z]/ && !got_para {print; got_para=1; next}
-        found && got_para && /^$/ && !in_bullets {in_bullets=1; next}
-        found && in_bullets && /^[-*]/ && count < 6 {print; count++}
-        found && in_bullets && /^$/ {exit}
-      ' "$claude_md" 2>/dev/null)
-    fi
-
-    # ── Detect build tool / test runner ────────────────────────────────
-    local build_tool="" test_runner=""
-    if [[ -f "$repo_dir/rspack.config.ts" || -f "$repo_dir/rspack.config.js" ]]; then
-      build_tool="Rspack"
-    elif [[ -f "$repo_dir/webpack.config.ts" || -f "$repo_dir/webpack.config.js" ]]; then
-      build_tool="Webpack"
-    elif [[ -f "$repo_dir/rollup.config.ts" || -f "$repo_dir/rollup.config.js" || -f "$repo_dir/rollup.config.mjs" ]]; then
-      build_tool="Rollup"
-    fi
-    if [[ -f "$repo_dir/vitest.config.ts" || -f "$repo_dir/vitest.config.js" ]]; then
-      test_runner="Vitest"
-    elif grep -q '"jest"' "$repo_dir/package.json" 2>/dev/null; then
-      test_runner="Jest"
-    fi
-    if grep -q '"biome"' "$repo_dir/package.json" 2>/dev/null || [[ -f "$repo_dir/biome.json" || -f "$repo_dir/biome.jsonc" ]]; then
-      local linter="Biome"
-    else
-      local linter="ESLint"
-    fi
-
-    # ── Build the skill file ───────────────────────────────────────────
-    {
-      cat <<SKILL_HEADER
+  # Ensure the consolidated repo-expert skill exists
+  local repo_expert_dir="$skills_dir/repo-expert"
+  if [[ ! -f "$repo_expert_dir/SKILL.md" ]]; then
+    mkdir -p "$repo_expert_dir"
+    cat > "$repo_expert_dir/SKILL.md" <<'SKILL_EOF'
 ---
-name: repo-expert-${repo}
-description: Expert on the ${repo} repository. Invoke with /repo-expert-${repo} when working in or asking about repos/${repo}/.
+name: repo-expert
+description: "Load context for any selected repo. Usage: /repo-expert <repo-name>. Reads the repo's CLAUDE.md and shows key info on demand instead of loading all repo skills at startup."
 ---
 
-<!-- auto-generated by ./cb setup — will be overwritten on re-run -->
+# Repo Expert
 
-# ${repo} Expert
+Load repo-specific context on demand.
 
-${desc}
+## Usage
 
-## Quick Reference
+Invoke as `/repo-expert <repo-name>` where `<repo-name>` matches a directory under `repos/`.
 
-- **Directory**: \`repos/${repo}/\`
-SKILL_HEADER
+## Instructions
 
-      [[ "$has_claude" == true ]] && echo "- **CLAUDE.md**: \`repos/${repo}/CLAUDE.md\`"
-      echo "- **README**: \`repos/${repo}/README.md\`"
-      [[ -n "$build_tool" ]] && echo "- **Bundler**: ${build_tool}"
-      [[ -n "$test_runner" ]] && echo "- **Test runner**: ${test_runner}"
-      echo "- **Linter**: ${linter}"
+1. Parse the repo name from `$ARGUMENTS` (trim whitespace, lowercase)
+2. If no argument given, read `.claude/repo-oneliners.txt` and list all available repos with their one-line descriptions, then stop
+3. Validate the repo exists in `.claude/selected-repos.txt`
+4. Read the repo's context in this order:
+   a. `repos/<repo>/CLAUDE.md` — primary source (coding standards, commands, architecture)
+   b. If no CLAUDE.md exists, read `repos/<repo>/README.md` instead
+5. Also read the repo's entry from `.claude/repo-details.md` (search for the `## <repo>` heading)
+6. Present a summary with:
+   - **Directory**: `repos/<repo>/`
+   - **Key commands** (extracted from CLAUDE.md or package.json scripts)
+   - **Architecture overview** (first paragraph of architecture section)
+   - **Essential rules** (coding standards, lint config)
+7. For deeper context, point the user to:
+   - `.claude/integration-map/` for cross-repo dependencies
+   - `repos/<repo>/.github/` for CI workflows
+SKILL_EOF
+  fi
 
-      if [[ -n "$commands_section" ]]; then
-        cat <<SKILL_CMD
-
-## Key Commands
-
-${commands_section}
-SKILL_CMD
-      fi
-
-      if [[ -n "$rules_section" ]]; then
-        cat <<SKILL_RULES
-
-## Essential Rules
-
-${rules_section}
-SKILL_RULES
-      fi
-
-      if [[ -n "$arch_section" ]]; then
-        cat <<SKILL_ARCH
-
-## Architecture
-
-${arch_section}
-SKILL_ARCH
-      fi
-
-      cat <<SKILL_FOOTER
-
-## Deep Dive
-
-For full details beyond this summary:
-
-SKILL_FOOTER
-
-      if [[ "$has_claude" == true ]]; then
-        echo "1. **Read \`repos/${repo}/CLAUDE.md\`** — primary source of truth for coding standards, commands, and architecture"
-      else
-        echo "1. **Read \`repos/${repo}/README.md\`** — no CLAUDE.md exists, use the README for project context"
-      fi
-      echo "2. **Read \`.claude/repo-details.md\`** — cross-repo summary with key info per repo"
-      [[ -d "$repo_dir/.agent" ]] && echo "3. **Check \`repos/${repo}/.agent/\`** — task-specific recipe files"
-      [[ -d "$repo_dir/.github" ]] && echo "3. **Check \`repos/${repo}/.github/\`** — CI workflows and contributor guides"
-
-    } > "$skill_file"
-
-    generated=$((generated + 1))
-  done
-
-  ok "Generated ${generated} repo expert skills${removed:+ (removed ${removed} stale)}"
+  if [[ $removed -gt 0 ]]; then
+    ok "Removed ${removed} per-repo skills (consolidated into /repo-expert)"
+  else
+    ok "Repo expert skill is up to date"
+  fi
 }
 
 # ─── Phase 10: Generate repo-details.md via Claude ───────────────────────────

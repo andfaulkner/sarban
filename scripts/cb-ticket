@@ -1,0 +1,686 @@
+#!/usr/bin/env bash
+#
+# cb-ticket — Ticket-aware branch management for the Cloudbeds polyrepo
+#
+# Tracks which repos and branches belong to each Jira ticket, so you can
+# switch context atomically instead of manually checking out N branches.
+#
+# Usage:
+#   cb-ticket create <TICKET> [--repos r1,r2,...] [--branch-prefix feat|fix|defect]
+#   cb-ticket switch <TICKET>
+#   cb-ticket status [TICKET]
+#   cb-ticket list
+#   cb-ticket archive <TICKET> [--delete-branches]
+#   cb-ticket help
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSPACE="$(dirname "$SCRIPT_DIR")"
+REPOS_DIR="$WORKSPACE/repos"
+CLAUDE_DIR="$WORKSPACE/.claude"
+TICKETS_FILE="$CLAUDE_DIR/tickets.json"
+BASE_BRANCHES_FILE="$CLAUDE_DIR/base-branches.txt"
+SELECTED_REPOS_FILE="$CLAUDE_DIR/selected-repos.txt"
+ONELINERS_FILE="$CLAUDE_DIR/repo-oneliners.txt"
+ENV_FILE="$WORKSPACE/.env"
+
+# ─── Colors ──────────────────────────────────────────────────────────────────
+
+if [[ -t 1 ]]; then
+  BOLD=$'\033[1m' DIM=$'\033[2m' GREEN=$'\033[32m' YELLOW=$'\033[33m'
+  CYAN=$'\033[36m' RED=$'\033[31m' BLUE=$'\033[34m' RESET=$'\033[0m'
+else
+  BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' BLUE='' RESET=''
+fi
+
+# ─── Helpers ─────────────────────────────────────────────────────────────────
+
+die() { echo -e "${RED}Error: $*${RESET}" >&2; exit 1; }
+
+ensure_tickets_file() {
+  if [[ ! -f "$TICKETS_FILE" ]]; then
+    echo '{"tickets":{},"activeTicket":null}' > "$TICKETS_FILE"
+  fi
+}
+
+get_base_branch() {
+  local repo="$1"
+  if [[ -f "$BASE_BRANCHES_FILE" ]]; then
+    awk -F'\t' -v r="$repo" '$1 == r {print $2; exit}' "$BASE_BRANCHES_FILE"
+  fi
+}
+
+repo_exists() {
+  [[ -d "$REPOS_DIR/$1/.git" ]] || [[ -f "$REPOS_DIR/$1/.git" ]]
+}
+
+run_in_repo() {
+  local repo="$1"; shift
+  git -C "$REPOS_DIR/$repo" "$@" 2>/dev/null
+}
+
+get_current_branch() {
+  run_in_repo "$1" branch --show-current
+}
+
+# Read a JSON value — uses python3 for portability (no jq dependency)
+json_read() {
+  python3 -c "
+import json, sys
+data = json.load(open('$TICKETS_FILE'))
+$1
+" 2>/dev/null
+}
+
+# Write to tickets.json atomically
+json_write() {
+  local tmp="${TICKETS_FILE}.tmp"
+  python3 -c "
+import json
+data = json.load(open('$TICKETS_FILE'))
+$1
+with open('$tmp', 'w') as f:
+    json.dump(data, f, indent=2)
+    f.write('\n')
+" && mv "$tmp" "$TICKETS_FILE"
+}
+
+pad() { printf "%-${2}s" "$1"; }
+
+# Fetch Jira ticket info. Sets JIRA_SUMMARY and JIRA_TYPE globals.
+fetch_jira_info() {
+  local ticket_id="$1"
+  JIRA_SUMMARY="" JIRA_TYPE=""
+
+  local jira_email="" jira_token=""
+  if [[ -f "$ENV_FILE" ]]; then
+    jira_email=$(grep -E '^JIRA_EMAIL=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
+    jira_token=$(grep -E '^JIRA_API_TOKEN=' "$ENV_FILE" 2>/dev/null | cut -d= -f2- | tr -d '"' || true)
+  fi
+  [[ -z "$jira_email" || -z "$jira_token" ]] && return 0
+
+  local tmp_file="${TICKETS_FILE}.jira-tmp"
+  curl -sf --max-time 5 \
+    -u "${jira_email}:${jira_token}" \
+    -H "Accept: application/json" \
+    -o "$tmp_file" \
+    "https://cloudbeds.atlassian.net/rest/api/3/issue/${ticket_id}?fields=summary,issuetype" 2>/dev/null || { rm -f "$tmp_file"; return 0; }
+
+  JIRA_SUMMARY=$(python3 -c "
+import json
+d = json.load(open('$tmp_file'))
+print(d.get('fields', {}).get('summary', ''))
+" 2>/dev/null) || true
+
+  JIRA_TYPE=$(python3 -c "
+import json
+d = json.load(open('$tmp_file'))
+print(d.get('fields', {}).get('issuetype', {}).get('name', ''))
+" 2>/dev/null) || true
+
+  rm -f "$tmp_file"
+}
+
+# ─── create ──────────────────────────────────────────────────────────────────
+
+cmd_create() {
+  local ticket="" repos_arg="" prefix="feat"
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --repos)     repos_arg="$2"; shift 2 ;;
+      --prefix)    prefix="$2"; shift 2 ;;
+      -*)          die "Unknown flag: $1" ;;
+      *)           ticket="$1"; shift ;;
+    esac
+  done
+
+  [[ -z "$ticket" ]] && die "Usage: cb-ticket create <TICKET> [--repos r1,r2,...] [--prefix feat|fix|defect]"
+
+  ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
+
+  ensure_tickets_file
+
+  # Check if ticket already exists
+  local exists
+  exists=$(json_read "print('yes' if '$ticket' in data['tickets'] else 'no')")
+  [[ "$exists" == "yes" ]] && die "Ticket $ticket already tracked. Use 'cb-ticket status $ticket' to see it."
+
+  # ── Fetch Jira info (summary for keyword matching, type for prefix) ──────
+
+  local jira_summary=""
+  JIRA_SUMMARY="" JIRA_TYPE=""
+  fetch_jira_info "$ticket"
+  jira_summary="$JIRA_SUMMARY"
+
+  if [[ -n "$JIRA_TYPE" && "$prefix" == "feat" ]]; then
+    case "$JIRA_TYPE" in
+      Bug|Defect|Sub-defect) prefix="fix" ;;
+      Story|Task|Sub-task|Improvement) prefix="feat" ;;
+    esac
+  fi
+
+  # ── Determine repos (layered discovery) ──────────────────────────────────
+
+  local -a repos=()
+  local discovery_method=""
+
+  # 1. Explicit --repos override
+  if [[ -n "$repos_arg" ]]; then
+    IFS=',' read -ra repos <<< "$repos_arg"
+    discovery_method="explicit"
+  fi
+
+  # 2. Work-tracker state.json (has repo mappings from prior branch scanning)
+  if [[ ${#repos[@]} -eq 0 ]]; then
+    local tracker="$CLAUDE_DIR/work-tracker/state.json"
+    if [[ -f "$tracker" ]]; then
+      local tracker_repos
+      tracker_repos=$(python3 -c "
+import json
+data = json.load(open('$tracker'))
+t = data.get('tickets', {}).get('$ticket', {})
+repos = list(t.get('repos', {}).keys())
+print(','.join(repos))
+" 2>/dev/null)
+      if [[ -n "$tracker_repos" ]]; then
+        IFS=',' read -ra repos <<< "$tracker_repos"
+        discovery_method="work-tracker"
+      fi
+    fi
+  fi
+
+  # 3. Scan for existing branches matching this ticket across all selected repos
+  if [[ ${#repos[@]} -eq 0 && -f "$SELECTED_REPOS_FILE" ]]; then
+    local ticket_lower
+    ticket_lower=$(echo "$ticket" | tr '[:upper:]' '[:lower:]')
+    while IFS= read -r repo; do
+      repo_exists "$repo" || continue
+      local branch_hit
+      branch_hit=$(git -C "$REPOS_DIR/$repo" branch -a 2>/dev/null \
+        | grep -i "$ticket" | head -1 | sed 's/^[ *]*//' | sed 's|^remotes/origin/||' || true)
+      if [[ -n "$branch_hit" ]]; then
+        repos+=("$repo")
+      fi
+    done < "$SELECTED_REPOS_FILE"
+    [[ ${#repos[@]} -gt 0 ]] && discovery_method="existing-branches"
+  fi
+
+  # 4. Keyword-match Jira summary against repo descriptions
+  if [[ ${#repos[@]} -eq 0 && -n "$jira_summary" ]]; then
+    echo -e "  ${DIM}Jira: $jira_summary${RESET}"
+    echo ""
+
+    if [[ -f "$ONELINERS_FILE" && -f "$SELECTED_REPOS_FILE" ]]; then
+      local keywords
+      keywords=$(echo "$jira_summary" | tr '[:upper:]' '[:lower:]' \
+        | tr -cs '[:alnum:]' '\n' \
+        | grep -vxE '(a|an|the|and|or|to|in|on|of|for|is|as|be|by|it|add|new|fix|update|from|with|when|not|should|this|that|bug|feat|feature|task|into|has|have|will|can|are|was|were|been|being|do|does|did)' \
+        | sort -u | tr '\n' '|' | sed 's/|$//' || true)
+
+      if [[ -n "$keywords" ]]; then
+        while IFS=$'\t' read -r repo desc; do
+          [[ -z "$repo" ]] && continue
+          grep -qx "$repo" "$SELECTED_REPOS_FILE" 2>/dev/null || continue
+          if echo "$repo $desc" | tr '[:upper:]' '[:lower:]' | grep -qE "$keywords" 2>/dev/null; then
+            repos+=("$repo")
+          fi
+        done < "$ONELINERS_FILE"
+      fi
+    fi
+
+    [[ ${#repos[@]} -gt 0 ]] && discovery_method="jira-keywords"
+  fi
+
+  # 5. Interactive fallback
+  if [[ ${#repos[@]} -eq 0 ]]; then
+    echo -e "${YELLOW}Could not auto-detect repos for $ticket.${RESET}"
+    echo -e "${DIM}Enter repo names separated by spaces (or 'list' to see available):${RESET}"
+    echo ""
+    read -rp "> " input
+    if [[ "$input" == "list" ]]; then
+      echo ""
+      while IFS= read -r r; do
+        echo "  $r"
+      done < "$SELECTED_REPOS_FILE"
+      echo ""
+      read -rp "> " input
+    fi
+    IFS=' ' read -ra repos <<< "$input"
+    discovery_method="manual"
+  fi
+
+  [[ ${#repos[@]} -eq 0 ]] && die "No repos specified"
+
+  # ── Confirm auto-discovered repos ────────────────────────────────────────
+
+  if [[ "$discovery_method" != "explicit" && "$discovery_method" != "manual" ]]; then
+    echo -e "${BOLD}Detected repos${RESET} ${DIM}(via $discovery_method):${RESET}"
+    for repo in "${repos[@]}"; do
+      echo -e "  ${CYAN}$repo${RESET}"
+    done
+    echo ""
+    if [[ -t 0 ]]; then
+      read -rp "$(echo -e "  Use these? ${DIM}[Y/n/edit]${RESET} ")" confirm
+      confirm="${confirm:-y}"
+      if [[ "$confirm" =~ ^[Ee] ]]; then
+        echo -e "${DIM}Enter repo names separated by spaces:${RESET}"
+        read -rp "> " input
+        IFS=' ' read -ra repos <<< "$input"
+      elif [[ ! "$confirm" =~ ^[Yy] ]]; then
+        echo "Aborted."
+        exit 0
+      fi
+    fi
+  fi
+
+  # Validate repos exist
+  for repo in "${repos[@]}"; do
+    repo_exists "$repo" || die "Repo not found: $repo"
+  done
+
+  # Build branch mapping and create branches
+  local -a branch_map=()
+  echo ""
+  echo -e "${BOLD}Creating branches for ${CYAN}$ticket${RESET}"
+  echo ""
+
+  for repo in "${repos[@]}"; do
+    local base
+    base=$(get_base_branch "$repo")
+    base="${base:-dev}"
+
+    local branch_name="${prefix}/${ticket}"
+
+    # Check if branch already exists (local or remote)
+    local branch_exists=false
+    if run_in_repo "$repo" rev-parse --verify "$branch_name" &>/dev/null; then
+      branch_exists=true
+    elif run_in_repo "$repo" rev-parse --verify "origin/$branch_name" &>/dev/null; then
+      branch_exists=true
+      run_in_repo "$repo" checkout -b "$branch_name" "origin/$branch_name" &>/dev/null || true
+    fi
+
+    if [[ "$branch_exists" == true ]]; then
+      printf "  %-35s ${YELLOW}already exists${RESET} (%s)\n" "$repo" "$branch_name"
+    else
+      # Fetch and create branch ref (does not checkout — use 'switch' for that)
+      run_in_repo "$repo" fetch origin "$base" &>/dev/null || true
+      if run_in_repo "$repo" branch "$branch_name" "origin/$base" &>/dev/null; then
+        printf "  %-35s ${GREEN}created${RESET} %s ${DIM}(from %s)${RESET}\n" "$repo" "$branch_name" "$base"
+      else
+        printf "  %-35s ${RED}failed${RESET} to create %s\n" "$repo" "$branch_name"
+        continue
+      fi
+    fi
+
+    branch_map+=("$repo:$branch_name:$base")
+  done
+
+  # Save to tickets.json
+  local repos_json="{"
+  local first=true
+  for entry in "${branch_map[@]}"; do
+    IFS=':' read -r repo branch base <<< "$entry"
+    [[ "$first" == true ]] || repos_json+=","
+    first=false
+    repos_json+="\"$repo\":{\"branch\":\"$branch\",\"baseBranch\":\"$base\"}"
+  done
+  repos_json+="}"
+
+  # Escape summary for JSON
+  local safe_summary
+  safe_summary=$(echo "$jira_summary" | python3 -c "import sys,json; print(json.dumps(sys.stdin.read().strip()))" 2>/dev/null || echo '""')
+
+  json_write "
+import time
+data['tickets']['$ticket'] = {
+    'summary': $safe_summary,
+    'repos': $repos_json,
+    'status': 'active',
+    'createdAt': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime()),
+    'prefix': '$prefix'
+}
+data['activeTicket'] = '$ticket'
+"
+
+  echo ""
+  echo -e "${GREEN}Ticket $ticket tracked with ${#branch_map[@]} repo(s). Set as active ticket.${RESET}"
+}
+
+# ─── switch ──────────────────────────────────────────────────────────────────
+
+cmd_switch() {
+  local ticket="${1:-}"
+  [[ -z "$ticket" ]] && die "Usage: cb-ticket switch <TICKET>"
+  ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
+
+  ensure_tickets_file
+
+  local exists
+  exists=$(json_read "print('yes' if '$ticket' in data['tickets'] else 'no')")
+  [[ "$exists" != "yes" ]] && die "Ticket $ticket is not tracked. Run 'cb-ticket create $ticket' first."
+
+  local status
+  status=$(json_read "print(data['tickets']['$ticket'].get('status', 'active'))")
+  [[ "$status" == "archived" ]] && die "Ticket $ticket is archived"
+
+  echo ""
+  echo -e "${BOLD}Switching to ${CYAN}$ticket${RESET}"
+  echo ""
+
+  local all_ok=true
+  local switched=0
+
+  # Get repo/branch pairs
+  local pairs
+  pairs=$(json_read "
+t = data['tickets']['$ticket']
+for repo, info in t['repos'].items():
+    print(f\"{repo}\t{info['branch']}\")
+")
+
+  while IFS=$'\t' read -r repo branch; do
+    [[ -z "$repo" ]] && continue
+    repo_exists "$repo" || { printf "  %-35s ${RED}repo missing${RESET}\n" "$repo"; all_ok=false; continue; }
+
+    local current
+    current=$(get_current_branch "$repo")
+
+    if [[ "$current" == "$branch" ]]; then
+      printf "  %-35s ${DIM}already on %s${RESET}\n" "$repo" "$branch"
+      switched=$((switched + 1))
+      continue
+    fi
+
+    # Check for uncommitted changes
+    local dirty
+    dirty=$(run_in_repo "$repo" status --porcelain | head -1)
+    if [[ -n "$dirty" ]]; then
+      printf "  %-35s ${YELLOW}dirty — stashing${RESET}\n" "$repo"
+      run_in_repo "$repo" stash push -m "cb-ticket: auto-stash before switching to $ticket" &>/dev/null
+    fi
+
+    if run_in_repo "$repo" checkout "$branch" &>/dev/null; then
+      printf "  %-35s ${GREEN}→ %s${RESET}\n" "$repo" "$branch"
+      switched=$((switched + 1))
+    else
+      printf "  %-35s ${RED}failed to checkout %s${RESET}\n" "$repo" "$branch"
+      all_ok=false
+    fi
+  done <<< "$pairs"
+
+  # Set as active ticket
+  json_write "data['activeTicket'] = '$ticket'"
+
+  echo ""
+  if [[ "$all_ok" == true ]]; then
+    echo -e "${GREEN}Switched $switched repo(s) to $ticket${RESET}"
+  else
+    echo -e "${YELLOW}Switched $switched repo(s) to $ticket (some failures — see above)${RESET}"
+  fi
+}
+
+# ─── status ──────────────────────────────────────────────────────────────────
+
+cmd_status() {
+  local ticket="${1:-}"
+
+  ensure_tickets_file
+
+  if [[ -z "$ticket" ]]; then
+    # Show status for active ticket
+    ticket=$(json_read "print(data.get('activeTicket') or '')")
+    if [[ -z "$ticket" ]]; then
+      echo -e "${DIM}No active ticket. Use 'cb-ticket switch <TICKET>' or 'cb-ticket create <TICKET>'.${RESET}"
+      return 0
+    fi
+  fi
+
+  ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
+
+  local exists
+  exists=$(json_read "print('yes' if '$ticket' in data['tickets'] else 'no')")
+  [[ "$exists" != "yes" ]] && die "Ticket $ticket is not tracked"
+
+  local info
+  info=$(json_read "
+import json
+t = data['tickets']['$ticket']
+print(json.dumps({
+    'status': t.get('status', 'active'),
+    'createdAt': t.get('createdAt', ''),
+    'repos': {r: {'branch': v['branch'], 'baseBranch': v['baseBranch']} for r, v in t['repos'].items()}
+}))
+")
+
+  local ticket_status created
+  ticket_status=$(echo "$info" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d['status'])")
+  created=$(echo "$info" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('createdAt',''))")
+
+  local active
+  active=$(json_read "print(data.get('activeTicket') or '')")
+
+  local summary
+  summary=$(json_read "print(data['tickets']['$ticket'].get('summary', ''))")
+
+  echo ""
+  echo -e "${BOLD}${CYAN}$ticket${RESET}"
+  [[ -n "$summary" ]] && echo -e "  $summary"
+  [[ -n "$created" ]] && echo -e "  ${DIM}Created: $created${RESET}"
+  if [[ "$ticket" == "$active" ]]; then
+    echo -e "  Status: ${GREEN}active (current)${RESET}"
+  elif [[ "$ticket_status" == "archived" ]]; then
+    echo -e "  Status: ${DIM}archived${RESET}"
+  else
+    echo -e "  Status: ${BLUE}$ticket_status${RESET}"
+  fi
+  echo ""
+
+  # Show per-repo branch state
+  local pairs
+  pairs=$(echo "$info" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+for repo, v in d['repos'].items():
+    print(f\"{repo}\t{v['branch']}\t{v['baseBranch']}\")
+")
+
+  local max_name=0
+  while IFS=$'\t' read -r repo _branch _base; do
+    [[ ${#repo} -gt $max_name ]] && max_name=${#repo}
+  done <<< "$pairs"
+
+  printf "  ${BOLD}%-$((max_name + 2))s %-40s %s${RESET}\n" "REPO" "EXPECTED BRANCH" "ACTUAL"
+  echo ""
+
+  while IFS=$'\t' read -r repo expected_branch base_branch; do
+    [[ -z "$repo" ]] && continue
+
+    if ! repo_exists "$repo"; then
+      printf "  %-$((max_name + 2))s %-40s ${RED}repo missing${RESET}\n" "$repo" "$expected_branch"
+      continue
+    fi
+
+    local actual
+    actual=$(get_current_branch "$repo")
+
+    local dirty_marker=""
+    if [[ -n $(run_in_repo "$repo" status --porcelain | head -1) ]]; then
+      dirty_marker=" ${YELLOW}*${RESET}"
+    fi
+
+    if [[ "$actual" == "$expected_branch" ]]; then
+      printf "  %-$((max_name + 2))s %-40s ${GREEN}✓ %s${RESET}%b\n" "$repo" "$expected_branch" "$actual" "$dirty_marker"
+    else
+      printf "  %-$((max_name + 2))s %-40s ${RED}✗ %s${RESET}%b\n" "$repo" "$expected_branch" "$actual" "$dirty_marker"
+    fi
+  done <<< "$pairs"
+
+  echo ""
+}
+
+# ─── list ────────────────────────────────────────────────────────────────────
+
+cmd_list() {
+  ensure_tickets_file
+
+  local active
+  active=$(json_read "print(data.get('activeTicket') or '')")
+
+  local tickets_info
+  tickets_info=$(json_read "
+for tid, t in sorted(data['tickets'].items()):
+    status = t.get('status', 'active')
+    repo_count = len(t.get('repos', {}))
+    repos = ', '.join(sorted(t.get('repos', {}).keys()))
+    summary = t.get('summary', '')
+    print(f\"{tid}\t{status}\t{repo_count}\t{repos}\t{summary}\")
+")
+
+  if [[ -z "$tickets_info" ]]; then
+    echo -e "${DIM}No tracked tickets. Use 'cb-ticket create <TICKET>' to start tracking.${RESET}"
+    return 0
+  fi
+
+  echo ""
+  echo -e "${BOLD}Tracked Tickets${RESET}"
+  echo ""
+
+  local active_count=0 archived_count=0
+
+  while IFS=$'\t' read -r tid status repo_count repos summary; do
+    [[ -z "$tid" ]] && continue
+
+    local marker=""
+    [[ "$tid" == "$active" ]] && marker=" ${GREEN}← active${RESET}"
+
+    if [[ "$status" == "archived" ]]; then
+      echo -e "  ${DIM}$tid  ($repo_count repos)  archived${RESET}"
+      archived_count=$((archived_count + 1))
+    else
+      echo -e "  ${CYAN}${BOLD}$tid${RESET}  ${DIM}($repo_count repos: $repos)${RESET}${marker}"
+      [[ -n "$summary" ]] && echo -e "         ${DIM}$summary${RESET}"
+      active_count=$((active_count + 1))
+    fi
+  done <<< "$tickets_info"
+
+  echo ""
+  echo -e "  ${DIM}${active_count} active, ${archived_count} archived${RESET}"
+  echo ""
+}
+
+# ─── archive ─────────────────────────────────────────────────────────────────
+
+cmd_archive() {
+  local ticket="" delete_branches=false
+
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --delete-branches) delete_branches=true; shift ;;
+      -*)                die "Unknown flag: $1" ;;
+      *)                 ticket="$1"; shift ;;
+    esac
+  done
+
+  [[ -z "$ticket" ]] && die "Usage: cb-ticket archive <TICKET> [--delete-branches]"
+  ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
+
+  ensure_tickets_file
+
+  local exists
+  exists=$(json_read "print('yes' if '$ticket' in data['tickets'] else 'no')")
+  [[ "$exists" != "yes" ]] && die "Ticket $ticket is not tracked"
+
+  echo ""
+  echo -e "${BOLD}Archiving ${CYAN}$ticket${RESET}"
+  echo ""
+
+  if [[ "$delete_branches" == true ]]; then
+    local pairs
+    pairs=$(json_read "
+t = data['tickets']['$ticket']
+for repo, info in t['repos'].items():
+    print(f\"{repo}\t{info['branch']}\t{info['baseBranch']}\")
+")
+
+    while IFS=$'\t' read -r repo branch base; do
+      [[ -z "$repo" ]] && continue
+      repo_exists "$repo" || continue
+
+      local current
+      current=$(get_current_branch "$repo")
+
+      if [[ "$current" == "$branch" ]]; then
+        # Switch to base branch first
+        run_in_repo "$repo" checkout "$base" &>/dev/null || run_in_repo "$repo" checkout "dev" &>/dev/null || true
+      fi
+
+      if run_in_repo "$repo" branch -D "$branch" &>/dev/null; then
+        printf "  %-35s ${RED}deleted${RESET} %s\n" "$repo" "$branch"
+      else
+        printf "  %-35s ${DIM}branch not found locally${RESET}\n" "$repo"
+      fi
+    done <<< "$pairs"
+    echo ""
+  fi
+
+  # Mark as archived, clear active if it was active
+  json_write "
+data['tickets']['$ticket']['status'] = 'archived'
+if data.get('activeTicket') == '$ticket':
+    data['activeTicket'] = None
+"
+
+  echo -e "${GREEN}Ticket $ticket archived.${RESET}"
+
+  local active
+  active=$(json_read "print(data.get('activeTicket') or '')")
+  if [[ -z "$active" ]]; then
+    echo -e "${DIM}No active ticket. Use 'cb-ticket switch <TICKET>' to set one.${RESET}"
+  fi
+}
+
+# ─── help ────────────────────────────────────────────────────────────────────
+
+cmd_help() {
+  echo -e "${BOLD}cb-ticket${RESET} — Ticket-aware branch management"
+  echo ""
+  echo -e "  ${CYAN}create${RESET} <TICKET> [--repos r1,r2,...] [--prefix feat|fix|defect]"
+  echo "      Track a ticket, create branches in specified repos."
+  echo "      Without --repos, attempts to discover from work-tracker state.json."
+  echo ""
+  echo -e "  ${CYAN}switch${RESET} <TICKET>"
+  echo "      Checkout all branches for a ticket. Auto-stashes dirty repos."
+  echo ""
+  echo -e "  ${CYAN}status${RESET} [TICKET]"
+  echo "      Show expected vs actual branch state. Defaults to active ticket."
+  echo ""
+  echo -e "  ${CYAN}list${RESET}"
+  echo "      List all tracked tickets."
+  echo ""
+  echo -e "  ${CYAN}archive${RESET} <TICKET> [--delete-branches]"
+  echo "      Mark ticket as archived. Optionally delete local branches."
+  echo ""
+  echo -e "  ${DIM}State stored in .claude/tickets.json${RESET}"
+}
+
+# ─── Main ────────────────────────────────────────────────────────────────────
+
+command="${1:-help}"
+shift || true
+
+case "$command" in
+  create)   cmd_create "$@" ;;
+  switch)   cmd_switch "$@" ;;
+  status)   cmd_status "$@" ;;
+  list)     cmd_list "$@" ;;
+  archive)  cmd_archive "$@" ;;
+  help|--help|-h) cmd_help ;;
+  *)
+    echo -e "${RED}Unknown command: $command${RESET}" >&2
+    cmd_help >&2
+    exit 1
+    ;;
+esac
