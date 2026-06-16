@@ -447,5 +447,8 @@
         "~/.helm"
       ]
     }
+  },
+  "worktree": {
+    "bgIsolation": "none"
   }
 }
