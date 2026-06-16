@@ -44,8 +44,15 @@ tests/install-pinchtab/docker/setup.sh
 .claude/repo-oneliners.txt
 .claude/base-branches.txt
 .claude/integration-map/
+.claude/coworkers-common.md
 .claude/tickets.json
 .claude/squad-members.md
+
+# ─── Test reports (generated) ───────────────────
+.test-reports/
+
+# ─── Auto-exported session transcripts ──────────
+docs/claude-sessions/
 
 # ─── User TODO snapshots (generated) ────────────
 docs/todos/user/

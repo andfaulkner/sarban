@@ -271,6 +271,20 @@ function buildLoginUrl(domain, propertyId) {
   return `https://${domain}`;
 }
 
+/**
+ * Bring Chrome to the foreground so the user can watch automation happen.
+ * No-op on Linux.
+ */
+export function activateChrome() {
+  if (!IS_MAC) return;
+  try {
+    execSync(`osascript -e 'tell application "Google Chrome" to activate'`, {
+      stdio: "ignore",
+      timeout: 3000,
+    });
+  } catch { /* non-fatal */ }
+}
+
 export function openInChrome(url) {
   try {
     if (IS_MAC) {
