@@ -61,6 +61,7 @@ COMMANDS=(
   "branches:Current branch in each selected repo:cb-git branches"
   "changes:Compact view of repos with uncommitted changes:cb-git changes"
   "pull:Pull latest in all selected repos:cb-git pull"
+  "ticket:Ticket-aware branch management (create, switch, status, list, archive):cb-ticket"
   "jira-tickets:Display your assigned Jira tickets sorted by status:skills/my-jira-tickets/my-jira-tickets.sh"
   "github-prs:List your open GitHub pull requests with links:skills/my-github-prs/my-github-prs.sh"
   "launch-frontend:Start MFE Docker dev environment (setup or start):launch-frontend.sh"
@@ -117,6 +118,12 @@ run_command() {
       ;;
     status|branches|changes|pull|diff|checkout|log|pr)
       exec "$SCRIPTS_DIR/cb-git" "$cmd" "$@"
+      ;;
+    ticket)
+      exec "$SCRIPTS_DIR/cb-ticket" "$@"
+      ;;
+    ticket-create|ticket-switch|ticket-status|ticket-list|ticket-archive)
+      exec "$SCRIPTS_DIR/cb-ticket" "${cmd#ticket-}" "$@"
       ;;
     jira-tickets)
       exec "$CLAUDE_DIR/skills/my-jira-tickets/my-jira-tickets.sh" "$@"
@@ -191,6 +198,9 @@ show_help() {
   echo -e "    ${CYAN}changes${RESET}       Compact view of repos with uncommitted changes"
   echo -e "    ${CYAN}pull${RESET}          Pull latest in all selected repos"
   echo ""
+  echo -e "  ${BOLD}Tickets${RESET}"
+  echo -e "    ${CYAN}ticket${RESET} <cmd>  Ticket-aware branch management (create, switch, status, list, archive)"
+  echo ""
   echo -e "  ${BOLD}Frontend${RESET}"
   echo -e "    ${CYAN}launch-frontend${RESET}  Start MFE Docker dev environment (setup or start)"
   echo -e "    ${CYAN}fix-environment${RESET}  Triage a broken MFD frontend (containers, Traefik, cookies)"
@@ -227,6 +237,10 @@ interactive_select() {
     "git branches|List current branch for all selected repos|branches|Git"
     "git changes|List uncommitted changes across all selected repos|changes|Git"
     "git pull|Pull latest in all selected repos|pull|Git"
+    "ticket create|Create ticket — track repos and branches|ticket-create|Tickets"
+    "ticket switch|Switch all repos to a ticket's branches|ticket-switch|Tickets"
+    "ticket status|Show expected vs actual branch state|ticket-status|Tickets"
+    "ticket list|List all tracked tickets|ticket-list|Tickets"
     "launch-frontend|Start MFE Docker dev environment (setup or start)|launch-frontend|Frontend"
     "fix-environment|Triage a broken MFD frontend (containers, Traefik, cookies)|fix-environment|Frontend"
     "rebuild-frontend|Rebuild all MFE Docker containers (clears cache, restarts)|rebuild-frontend|Frontend"
@@ -277,7 +291,7 @@ interactive_select() {
         done < <(printf '%s\n' "${pairs[@]}" | sort -t'|' -k1,1f)
         ;;
       category)
-        local -a cat_order=("Workspace" "Git" "Frontend" "Productivity" "Staging" "Docs" "Testing")
+        local -a cat_order=("Workspace" "Git" "Tickets" "Frontend" "Productivity" "Staging" "Docs" "Testing")
         for cat in "${cat_order[@]}"; do
           for i in "${!raw_cats[@]}"; do
             [[ "${raw_cats[$i]}" == "$cat" ]] && ordered+=("$i")
