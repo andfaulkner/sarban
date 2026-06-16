@@ -317,7 +317,8 @@ cmd_help() {
   echo "      Remove all worktrees for a ticket and clean up."
   echo ""
   echo -e "  ${DIM}Depends on cb-ticket for repo/branch mappings (.claude/tickets.json)${RESET}"
-  echo -e "  ${DIM}Worktree sets live in .worktree-sets/<TICKET>/ with symlinks to repo worktrees${RESET}"
+  echo -e "  ${DIM}Creates git worktrees inside repos/<name>/.worktrees/ (not in the meta-repo)${RESET}"
+  echo -e "  ${DIM}Navigation symlinks at .worktree-sets/<TICKET>/${RESET}"
 }
 
 # ─── Main ────────────────────────────────────────────────────────────────────
