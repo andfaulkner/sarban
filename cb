@@ -101,6 +101,7 @@ COMMANDS=(
   "create-reservation:Create a reservation on a staging property:staging/create-reservation.js"
   "open-property:Open a property dashboard in Chrome (--prod for production):staging/open-property.js"
   "post-pr:Post a PR to Slack with tagged reviewers:post-pr-to-channel.mjs"
+  "slack-catchup:Catch up on Slack — missed messages, unanswered threads, promises:slack-catchup.sh"
   "standup:Generate daily standup write-up via Claude Code:standup"
   "briefing:View or generate morning standup briefing (auto-runs at 8\:15 AM):briefing"
   "test:Run workspace tests:test"
@@ -193,6 +194,9 @@ run_command() {
     post-pr)
       exec node "$SCRIPTS_DIR/post-pr-to-channel.mjs" "$@"
       ;;
+    slack-catchup)
+      exec "$SCRIPTS_DIR/slack-catchup.sh" "$@"
+      ;;
     standup)
       exec "$SCRIPTS_DIR/standup.sh" "$@"
       ;;
@@ -251,6 +255,7 @@ show_help() {
   echo -e "    ${CYAN}fix-git${RESET}       Configure repos for HTTPS auth (fixes git in Claude Code sandbox)"
   echo -e "    ${CYAN}jira-tickets${RESET}  Display your assigned Jira tickets sorted by status"
   echo -e "    ${CYAN}github-prs${RESET}    List your open GitHub pull requests with links"
+  echo -e "    ${CYAN}slack-catchup${RESET} Catch up on Slack — missed messages, threads, promises (last 20d)"
   echo -e "    ${CYAN}standup${RESET}       Generate daily standup write-up (accepts day name or N days back)"
   echo -e "    ${CYAN}briefing${RESET}      Morning standup briefing (--install to set up 8:15 AM daemon)"
   echo -e "    ${CYAN}post-pr${RESET}       Post a PR to Slack with tagged reviewers"
@@ -291,6 +296,7 @@ interactive_select() {
     "rebuild-frontend|Rebuild all MFE Docker containers (clears cache, restarts)|rebuild-frontend|Frontend"
     "jira-tickets|Display your assigned Jira tickets sorted by status|jira-tickets|Productivity"
     "github-prs|List your open GitHub pull requests with links|github-prs|Productivity"
+    "slack-catchup|Catch up on Slack — missed messages, threads, promises|slack-catchup|Productivity"
     "standup|Generate daily standup write-up via Claude|standup|Productivity"
     "briefing|Morning briefing — view, generate, or install daemon|briefing|Productivity"
     "post-pr|Post a PR to Slack with tagged reviewers|post-pr|Productivity"
