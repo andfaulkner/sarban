@@ -107,6 +107,7 @@ COMMANDS=(
   "test:Run workspace tests:test"
   "regenerate-api-routes:Regenerate the API route map (scans all repos, ~30 min):recreate-api-routes/regenerate-api-route-map.sh"
   "rebuild-frontend:Rebuild all MFE Docker containers (clears cache, restarts):rebuild-frontend.sh"
+  "docker-monitor:Real-time Docker container monitor TUI (stats, logs, actions):docker-monitor/bin/docker-monitor.js"
   "help:Show this help message:"
 )
 
@@ -177,6 +178,9 @@ run_command() {
       ;;
     rebuild-frontend)
       exec "$SCRIPTS_DIR/rebuild-frontend.sh" "$@"
+      ;;
+    docker-monitor)
+      exec node "$SCRIPTS_DIR/docker-monitor/bin/docker-monitor.js" "$@"
       ;;
     fix-git)
       source "$SCRIPTS_DIR/setup/setup-git-credentials.sh"
@@ -250,6 +254,7 @@ show_help() {
   echo -e "    ${CYAN}launch-frontend${RESET}  Start MFE Docker dev environment (setup or start)"
   echo -e "    ${CYAN}fix-environment${RESET}  Triage a broken MFD frontend (containers, Traefik, cookies)"
   echo -e "    ${CYAN}rebuild-frontend${RESET} Rebuild all MFE Docker containers (clears cache, restarts)"
+  echo -e "    ${CYAN}docker-monitor${RESET}   Real-time Docker container monitor TUI (stats, logs, actions)"
   echo ""
   echo -e "  ${BOLD}Other${RESET}"
   echo -e "    ${CYAN}fix-git${RESET}       Configure repos for HTTPS auth (fixes git in Claude Code sandbox)"
@@ -294,6 +299,7 @@ interactive_select() {
     "launch-frontend|Start MFE Docker dev environment (setup or start)|launch-frontend|Frontend"
     "fix-environment|Triage a broken MFD frontend (containers, Traefik, cookies)|fix-environment|Frontend"
     "rebuild-frontend|Rebuild all MFE Docker containers (clears cache, restarts)|rebuild-frontend|Frontend"
+    "docker-monitor|Real-time Docker container monitor TUI (stats, logs, actions)|docker-monitor|Frontend"
     "jira-tickets|Display your assigned Jira tickets sorted by status|jira-tickets|Productivity"
     "github-prs|List your open GitHub pull requests with links|github-prs|Productivity"
     "slack-catchup|Catch up on Slack — missed messages, threads, promises|slack-catchup|Productivity"
@@ -361,8 +367,56 @@ interactive_select() {
   }
 
   _rebuild_menu
-  local count=${#menu_names[@]}
+  local total=${#menu_names[@]}
+
+  # ── Fuzzy search state ──
+  local search_query=""
+  local -a vis_indices=()
+  local vis_count=0
   local selected=0
+
+  _fuzzy_match() {
+    local query="${1,,}" target="${2,,}"
+    local qi=0 qlen=${#query}
+    for (( ti=0; ti<${#target} && qi<qlen; ti++ )); do
+      [[ "${query:$qi:1}" == "${target:$ti:1}" ]] && ((qi++))
+    done
+    (( qi == qlen ))
+  }
+
+  _apply_filter() {
+    vis_indices=()
+    local i
+    if [[ -z "$search_query" ]]; then
+      for (( i=0; i<total; i++ )); do vis_indices+=("$i"); done
+    else
+      for (( i=0; i<total; i++ )); do
+        if _fuzzy_match "$search_query" "${menu_names[$i]} ${menu_descs[$i]}"; then
+          vis_indices+=("$i")
+        fi
+      done
+    fi
+    vis_count=${#vis_indices[@]}
+    (( selected >= vis_count )) && selected=$(( vis_count > 0 ? vis_count - 1 : 0 ))
+  }
+
+  _apply_filter
+
+  _highlight_name() {
+    local query="$1" name="$2"
+    [[ -z "$query" ]] && { printf '%s' "$name"; return; }
+    local lq="${query,,}" ln="${name,,}"
+    local out="" qi=0 qlen=${#query}
+    for (( ti=0; ti<${#name}; ti++ )); do
+      if (( qi < qlen )) && [[ "${ln:$ti:1}" == "${lq:$qi:1}" ]]; then
+        out+="${GREEN}${name:$ti:1}${RESET}"
+        ((qi++))
+      else
+        out+="${name:$ti:1}"
+      fi
+    done
+    printf '%s' "$out"
+  }
 
   # Use alternate screen buffer so the menu doesn't pollute scrollback
   tput smcup 2>/dev/null || true
@@ -377,27 +431,66 @@ interactive_select() {
 
   _draw_menu() {
     tput cup 0 0 2>/dev/null || printf "\033[H"
-    printf "\033[J"  # clear screen from cursor
+    printf "\033[J"
     echo ""
-    echo "${BOLD}cb${RESET} — Cloudbeds workspace CLI"
-    echo ""
-    local i last_cat=""
-    local mode="${sort_modes[$sort_idx]}"
-    for i in $(seq 0 $((count - 1))); do
-      # Show category headers when sorting by category
-      if [[ "$mode" == "category" && "${menu_cats[$i]}" != "$last_cat" ]]; then
-        if [[ -n "$last_cat" ]]; then echo ""; fi
-        printf "  ${BOLD}${YELLOW}%s${RESET}\n" "${menu_cats[$i]}"
-        last_cat="${menu_cats[$i]}"
-      fi
-      if [[ $i -eq $selected ]]; then
-        printf "  ${CYAN}${BOLD}▸ %-22s${RESET} %s\n" "${menu_names[$i]}" "${menu_descs[$i]}"
+
+    if [[ -n "$search_query" ]]; then
+      printf "  ${BOLD}>${RESET} ${GREEN}%s${RESET}${DIM}|${RESET}" "$search_query"
+      if (( vis_count == 0 )); then
+        printf "  ${RED}no matches${RESET}"
       else
-        printf "    %-22s ${DIM}%s${RESET}\n" "${menu_names[$i]}" "${menu_descs[$i]}"
+        printf "  ${DIM}%d of %d${RESET}" "$vis_count" "$total"
       fi
-    done
+      printf "\n"
+    else
+      printf "${BOLD}cb${RESET} — Cloudbeds workspace CLI\n"
+    fi
     echo ""
-    printf "  ${DIM}↑/↓ Navigate  Enter Select  Tab Sort: %-12s  Esc/q Quit${RESET}" "${sort_modes[$sort_idx]}"
+
+    if (( vis_count == 0 )); then
+      printf "  ${DIM}No commands match your search${RESET}\n"
+    else
+      local last_cat="" mode="${sort_modes[$sort_idx]}"
+      local vi ri
+      for (( vi=0; vi<vis_count; vi++ )); do
+        ri=${vis_indices[$vi]}
+
+        if [[ -z "$search_query" && "$mode" == "category" && "${menu_cats[$ri]}" != "$last_cat" ]]; then
+          [[ -n "$last_cat" ]] && echo ""
+          printf "  ${BOLD}${YELLOW}%s${RESET}\n" "${menu_cats[$ri]}"
+          last_cat="${menu_cats[$ri]}"
+        fi
+
+        local name="${menu_names[$ri]}"
+        local desc="${menu_descs[$ri]}"
+        local nlen=${#name}
+        local pad=$(( 22 - nlen ))
+        (( pad < 1 )) && pad=1
+        local padding
+        printf -v padding '%*s' "$pad" ""
+
+        if (( vi == selected )); then
+          if [[ -n "$search_query" ]]; then
+            printf "  ${CYAN}${BOLD}▸${RESET} %s%s %s\n" "$(_highlight_name "$search_query" "$name")" "$padding" "$desc"
+          else
+            printf "  ${CYAN}${BOLD}▸ %-22s${RESET} %s\n" "$name" "$desc"
+          fi
+        else
+          if [[ -n "$search_query" ]]; then
+            printf "    %s%s ${DIM}%s${RESET}\n" "$(_highlight_name "$search_query" "$name")" "$padding" "$desc"
+          else
+            printf "    %-22s ${DIM}%s${RESET}\n" "$name" "$desc"
+          fi
+        fi
+      done
+    fi
+
+    echo ""
+    if [[ -n "$search_query" ]]; then
+      printf "  ${DIM}Type to filter  Bksp Delete  Esc Clear  Enter Select${RESET}"
+    else
+      printf "  ${DIM}↑/↓ Navigate  Enter Select  Type to search  Tab Sort: %-12s  Esc/q Quit${RESET}" "${sort_modes[$sort_idx]}"
+    fi
   }
 
   _draw_menu
@@ -406,46 +499,70 @@ interactive_select() {
     IFS= read -rsn1 key
 
     case "$key" in
-      $'\x1b')  # Escape sequence (arrow keys) or bare Escape (quit)
+      $'\x1b')  # Escape sequence or bare Escape
         read -rsn1 -t 0.1 k2
         if [[ -z "$k2" ]]; then
-          _cleanup_menu
-          trap - EXIT INT
-          printf "\n"
-          exit 0
-        fi
-        read -rsn1 -t 0.1 k3
-        case "$k3" in
-          A) selected=$(( (selected - 1 + count) % count )) ;;
-          B) selected=$(( (selected + 1) % count )) ;;
-        esac
-        ;;
-      $'\t')  # Tab — cycle sort mode
-        local prev_cmd="${menu_cmds[$selected]}"
-        sort_idx=$(( (sort_idx + 1) % ${#sort_modes[@]} ))
-        _rebuild_menu
-        count=${#menu_names[@]}
-        # Try to keep the same item selected
-        selected=0
-        for i in "${!menu_cmds[@]}"; do
-          if [[ "${menu_cmds[$i]}" == "$prev_cmd" ]]; then
-            selected=$i
-            break
+          if [[ -n "$search_query" ]]; then
+            search_query=""
+            _apply_filter
+            selected=0
+          else
+            _cleanup_menu; trap - EXIT INT; printf "\n"; exit 0
           fi
-        done
+        else
+          read -rsn1 -t 0.1 k3
+          case "$k3" in
+            A) (( vis_count > 0 )) && selected=$(( (selected - 1 + vis_count) % vis_count )) ;;
+            B) (( vis_count > 0 )) && selected=$(( (selected + 1) % vis_count )) ;;
+          esac
+        fi
+        ;;
+      $'\x7f'|$'\b')  # Backspace
+        if [[ -n "$search_query" ]]; then
+          search_query="${search_query%?}"
+          _apply_filter
+        fi
+        ;;
+      $'\x15')  # Ctrl+U — clear entire search
+        if [[ -n "$search_query" ]]; then
+          search_query=""
+          _apply_filter
+          selected=0
+        fi
+        ;;
+      $'\t')  # Tab — cycle sort mode (only when not searching)
+        if [[ -z "$search_query" ]]; then
+          local prev_cmd="${menu_cmds[${vis_indices[$selected]:-0}]}"
+          sort_idx=$(( (sort_idx + 1) % ${#sort_modes[@]} ))
+          _rebuild_menu
+          total=${#menu_names[@]}
+          _apply_filter
+          selected=0
+          local i
+          for i in "${!vis_indices[@]}"; do
+            [[ "${menu_cmds[${vis_indices[$i]}]}" == "$prev_cmd" ]] && { selected=$i; break; }
+          done
+        fi
         ;;
       "")  # Enter — run the selected command
-        _cleanup_menu
-        trap - EXIT INT
-        echo ""
-        run_command "${menu_cmds[$selected]}"
-        return
+        if (( vis_count > 0 )); then
+          local cmd="${menu_cmds[${vis_indices[$selected]}]}"
+          _cleanup_menu; trap - EXIT INT; echo ""
+          run_command "$cmd"
+          return
+        fi
         ;;
-      q|Q)
-        _cleanup_menu
-        trap - EXIT INT
-        printf "\n"
-        exit 0
+      [qQ])  # q/Q — quit only when not searching, otherwise it's a search char
+        if [[ -z "$search_query" ]]; then
+          _cleanup_menu; trap - EXIT INT; printf "\n"; exit 0
+        else
+          search_query+="$key"
+          _apply_filter
+        fi
+        ;;
+      [[:print:]])  # Any printable char — start/continue search
+        search_query+="$key"
+        _apply_filter
         ;;
       *) continue ;;
     esac
@@ -463,7 +580,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"

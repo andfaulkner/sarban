@@ -1,0 +1,12 @@
+{
+  "name": "docker-monitor",
+  "version": "1.0.0",
+  "type": "module",
+  "bin": {
+    "docker-monitor": "./bin/docker-monitor.js"
+  },
+  "dependencies": {
+    "blessed": "^0.1.81",
+    "dockerode": "^4.0.7"
+  }
+}
