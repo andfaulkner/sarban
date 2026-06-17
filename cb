@@ -379,7 +379,7 @@ interactive_select() {
     local query="${1,,}" target="${2,,}"
     local qi=0 qlen=${#query}
     for (( ti=0; ti<${#target} && qi<qlen; ti++ )); do
-      [[ "${query:$qi:1}" == "${target:$ti:1}" ]] && ((qi++))
+      [[ "${query:$qi:1}" == "${target:$ti:1}" ]] && ((++qi)) || true
     done
     (( qi == qlen ))
   }
@@ -397,7 +397,9 @@ interactive_select() {
       done
     fi
     vis_count=${#vis_indices[@]}
-    (( selected >= vis_count )) && selected=$(( vis_count > 0 ? vis_count - 1 : 0 ))
+    if (( selected >= vis_count )); then
+      selected=$(( vis_count > 0 ? vis_count - 1 : 0 ))
+    fi
   }
 
   _apply_filter
@@ -410,7 +412,7 @@ interactive_select() {
     for (( ti=0; ti<${#name}; ti++ )); do
       if (( qi < qlen )) && [[ "${ln:$ti:1}" == "${lq:$qi:1}" ]]; then
         out+="${GREEN}${name:$ti:1}${RESET}"
-        ((qi++))
+        ((++qi))
       else
         out+="${name:$ti:1}"
       fi
