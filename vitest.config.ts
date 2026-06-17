@@ -72,6 +72,12 @@ export default defineConfig({
           include: ["scripts/testing/__tests__/*.test.ts"],
         },
       },
+      {
+        test: {
+          name: "standup",
+          include: ["tests/standup/unit.test.ts"],
+        },
+      },
     ],
   },
 });
