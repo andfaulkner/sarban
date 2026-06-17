@@ -42,6 +42,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb create-pbl` | Create a Pay By Link on staging |
 | `./cb create-reservation` | Create a test reservation on staging |
 | `./cb open-property` | Open a property dashboard in Chrome |
+| `./cb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
 | `./cb regenerate-api-routes` | Regenerate the API route map reference doc |
 | `./cb test` | Run workspace tests |
 

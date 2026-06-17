@@ -206,7 +206,7 @@ done
 ### 2k. Squad members
 
 ```
-Read .claude/squad-members.md
+Read .claude/coworkers-common.md
 ```
 
 ---
@@ -379,7 +379,6 @@ Today:
 - DO NOT include: private DMs, private calendar events, admin housekeeping,
   process details (who approved, who you requested review from)
 - DO NOT fabricate activity not found in any data source
-- DO NOT include AI attribution of any kind
 
 ### Sensitive Content
 Filter before composing:
@@ -476,4 +475,3 @@ of how significant it looks.
 - Adapt the header: "What I did yesterday" for 1-day, "What I worked on since
   Friday" for friday, etc.
 - Keep conversational but professional — this is for team standup
-- NEVER include AI attribution of any kind

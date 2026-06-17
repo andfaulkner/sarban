@@ -82,7 +82,7 @@ The script outputs a `Cutoff ISO:` line (e.g., `Cutoff ISO: 2026-05-26T13:00:00Z
 
 ### 1b — Squad Members
 ```
-Read .claude/squad-members.md
+Read .claude/coworkers-common.md
 ```
 
 ### 1c — Load Slack MCP Tools
@@ -180,7 +180,7 @@ The standup.sh script outputs enriched PR data with status classifications:
 Where `<jira-link>` = `https://cloudbeds.atlassian.net/browse/TICKET-ID` and `<pr-link>` = the PR URL.
 
 **Reviewer identification:**
-1. Cross-reference PR `REVIEWERS` against squad members in `.claude/squad-members.md`
+1. Cross-reference PR `REVIEWERS` against squad members in `.claude/coworkers-common.md`
 2. If a reviewer is a squad member, put their **first name** at the START of the bullet
 3. Example: `Leandro — PR opened for <https://cloudbeds.atlassian.net/browse/PAYM-123|'Bulk VCC Card Ingestion Page'> ticket, needs your review — <https://github.com/cloudbeds/mfd-payments/pull/456|PR>`
 
@@ -229,7 +229,6 @@ The standup MUST use **Slack mrkdwn format** — directly copy-pasteable into Sl
 - MUST hyperlink Jira ticket titles using `<url|text>` syntax
 - MUST hyperlink PR references using `<url|text>` syntax
 - MUST NOT use bare ticket IDs without links
-- MUST NOT include AI attribution of any kind
 - SHOULD describe work in terms of both technical change and problem solved
 - SHOULD mention repos when it adds clarity
 - DO NOT include minor config/tooling changes unless significant
@@ -331,4 +330,3 @@ Check for success (`ok` response). Confirm or show error for manual fallback.
 - Common patterns: normal day = default, Monday = `friday`, post-holiday = `thursday`/`friday`
 - Keep concise — same brevity as the verbal standup, just with links added
 - **NEVER post to Slack without showing the user the message first and getting explicit confirmation**
-- **NEVER include AI attribution of any kind**
