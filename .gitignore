@@ -16,6 +16,7 @@
 # ─── Scripts (committed) ───────────────────────
 !scripts/
 !scripts/**
+scripts/**/node_modules/
 
 # ─── Tests (committed) ─────────────────────────
 !tests/
