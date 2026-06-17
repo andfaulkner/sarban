@@ -45,6 +45,7 @@ tests/install-pinchtab/docker/setup.sh
 .claude/repo-oneliners.txt
 .claude/base-branches.txt
 .claude/integration-map/
+.claude/worktrees/
 .claude/coworkers-common.md
 .claude/tickets.json
 .claude/squad-members.md
