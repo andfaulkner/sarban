@@ -43,6 +43,22 @@ Read `.env` at the repository root for:
 If `.env` doesn't exist, tell the user to create it from `.env.example` and stop.
 If `slack_webhook_url` is empty or missing, the command will still generate the standup but skip posting (copy-paste mode only).
 
+## Data Accuracy Rules
+
+These rules are non-negotiable. Violations have caused repeated corrections in past sessions.
+
+### Slack search syntax
+- **Always use Slack user IDs** (e.g., `from:<@U12345>`) for Slack queries, never display names (e.g., NOT `from:@Andrew Faulkner`). Display-name queries silently return zero results.
+- To find the user ID: read `.env` for `slack_user_id`. If empty or missing, look it up via `mcp__slack__slack_search_users` using the `full_name` from `.env`, then use the returned user ID for all queries.
+
+### PR attribution timing
+- **Attribute PRs by creation date**, not push/update date. A PR created on Monday and pushed on Tuesday belongs to Monday's standup window.
+- The standup.sh script already handles this correctly — do not override its timestamps.
+
+### Tool availability
+- **If any MCP tool is unavailable** (Slack, Jira, Calendar), **state this explicitly** in the output: "Note: Slack data unavailable — standup reflects git/GitHub activity only."
+- **Never silently produce partial output.** The user must know what's missing so they can supplement manually.
+
 ## Step 1: Parallel Data Gathering
 
 **DO NOT compute the time window yourself.** The script calculates it correctly from the argument you pass. You will extract the cutoff from its output for use in Slack queries.
@@ -80,10 +96,11 @@ Fire these MCP calls **in parallel** in a single message:
 
 ### 2a — Slack: Your Activity
 
-Search for messages you sent or that mention you within the standup time window:
+Search for messages you sent or that mention you within the standup time window.
+**Use Slack user ID syntax** (from `.env` `slack_user_id`), NOT display names:
 ```
 mcp__slack__slack_search_public_and_private
-query: "from:@<full_name>"
+query: "from:<@SLACK_USER_ID>"
 ```
 Look for: discussions, questions answered, decisions made, reviews discussed, work coordination. Capture Slack thread URLs for linking in the async standup.
 
@@ -100,19 +117,19 @@ Determine who your PRs are relevant to and capture thread URLs for linking.
 
 **Run MULTIPLE search queries to find blocking signals.**
 
-Query 1 — Direct blocker language from you:
+Query 1 — Direct blocker language from you (use Slack user ID):
 ```
-query: "from:@<full_name> (blocked OR blocking OR waiting on OR stuck OR can't proceed OR need from OR dependent on)"
+query: "from:<@SLACK_USER_ID> (blocked OR blocking OR waiting on OR stuck OR can't proceed OR need from OR dependent on)"
 ```
 
-Query 2 — Others identifying blockers involving you:
+Query 2 — Others identifying blockers involving you (use Slack user ID):
 ```
-query: "@<full_name> (blocked OR blocking OR waiting OR need OR can you OR are you)"
+query: "<@SLACK_USER_ID> (blocked OR blocking OR waiting OR need OR can you OR are you)"
 ```
 
 Query 3 — Stale request threads:
 ```
-query: "from:@<full_name> in:#payment_devs"
+query: "from:<@SLACK_USER_ID> in:#payment_devs"
 ```
 For recent results, read the thread and check if the last message is yours (unanswered question = potential blocker). Capture thread URLs.
 

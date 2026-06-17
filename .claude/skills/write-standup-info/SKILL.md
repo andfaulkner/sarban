@@ -47,7 +47,7 @@ These rules are non-negotiable. Violations have caused repeated corrections in p
 
 ### Slack search syntax
 - **Always use Slack user IDs** (e.g., `from:<@U12345>`) for Slack queries, never display names (e.g., NOT `from:@Andrew Faulkner`). Display-name queries silently return zero results.
-- To find the user ID: read `.env` for `slack_user_id`, or look it up via `mcp__slack__slack_search_users` if needed.
+- To find the user ID: read `.env` for `slack_user_id`. If empty or missing, look it up via `mcp__slack__slack_search_users` using the `full_name` from `.env`, then use the returned user ID for all queries.
 
 ### PR attribution timing
 - **Attribute PRs by creation date**, not push/update date. A PR created on Monday and pushed on Tuesday belongs to Monday's standup window.
