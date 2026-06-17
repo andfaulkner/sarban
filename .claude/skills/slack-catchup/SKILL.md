@@ -2,7 +2,7 @@
 name: slack-catchup
 description: >
   Scan Slack for missed messages, unanswered threads, unfulfilled promises,
-  and DMs needing attention over the last 20 days. Read-only — never posts,
+  and DMs needing attention over the last 14 days. Read-only — never posts,
   reacts, or modifies anything in Slack.
   TRIGGER when: user wants to catch up on Slack, check what they missed,
   find unanswered messages, or audit their Slack responsiveness.
@@ -21,7 +21,7 @@ allowed-tools: >
 
 # Slack Catchup
 
-Scan the user's Slack activity over the last 20 days and produce a report of
+Scan the user's Slack activity over the last 14 days and produce a report of
 messages they may have missed, threads waiting on them, and promises they may
 not have fulfilled.
 
@@ -44,7 +44,7 @@ and presenter — the bash scripts are the analysts.
 
 - **My Slack user ID**: `U073M8K9A73`
 - **My name**: Andrew Faulkner
-- **Lookback**: 20 days
+- **Lookback**: 14 days
 - **Skill scripts dir**: `$SKILL_DIR/scripts/` (where `$SKILL_DIR` is the
   directory containing this SKILL.md)
 - **Workspace**: cloudbeds.slack.com
@@ -59,13 +59,13 @@ TMP_DIR="${CLAUDE_JOB_DIR:-/tmp}/slack-catchup-$$"
 mkdir -p "$TMP_DIR"
 ```
 
-Calculate the date boundary (20 days ago as a Unix timestamp):
+Calculate the date boundary (14 days ago as a Unix timestamp):
 
 ```bash
 if [[ "$(uname)" == "Darwin" ]]; then
-  OLDEST_TS=$(date -v-20d +%s)
+  OLDEST_TS=$(date -v-14d +%s)
 else
-  OLDEST_TS=$(date -d '20 days ago' +%s)
+  OLDEST_TS=$(date -d '14 days ago' +%s)
 fi
 ```
 
