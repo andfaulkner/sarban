@@ -260,7 +260,7 @@ show_help() {
   echo -e "    ${CYAN}fix-git${RESET}       Configure repos for HTTPS auth (fixes git in Claude Code sandbox)"
   echo -e "    ${CYAN}jira-tickets${RESET}  Display your assigned Jira tickets sorted by status"
   echo -e "    ${CYAN}github-prs${RESET}    List your open GitHub pull requests with links"
-  echo -e "    ${CYAN}slack-catchup${RESET} Catch up on Slack — missed messages, threads, promises (last 20d)"
+  echo -e "    ${CYAN}slack-catchup${RESET} Catch up on Slack — missed messages, threads, promises (last 14d)"
   echo -e "    ${CYAN}standup${RESET}       Generate daily standup write-up (accepts day name or N days back)"
   echo -e "    ${CYAN}briefing${RESET}      Morning standup briefing (--install to set up 8:15 AM daemon)"
   echo -e "    ${CYAN}post-pr${RESET}       Post a PR to Slack with tagged reviewers"

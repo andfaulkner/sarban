@@ -307,7 +307,7 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
 {
   echo "# Slack Catchup Report"
   echo ""
-  echo "_Generated $(date '+%Y-%m-%d %H:%M') — covering the last 20 days_"
+  echo "_Generated $(date '+%Y-%m-%d %H:%M') — covering the last 14 days_"
   echo ""
 
   # ── Summary ──
