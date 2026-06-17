@@ -75,7 +75,13 @@ export default defineConfig({
       {
         test: {
           name: "standup",
-          include: ["tests/standup/unit.test.ts"],
+          include: [".claude/skills/write-standup-info/tests/unit.test.ts"],
+        },
+      },
+      {
+        test: {
+          name: "standup-async",
+          include: [".claude/skills/write-standup-info-async/tests/unit.test.ts"],
         },
       },
     ],

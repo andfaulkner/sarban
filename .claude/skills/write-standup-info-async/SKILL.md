@@ -52,12 +52,19 @@ These rules are non-negotiable. Violations have caused repeated corrections in p
 - To find the user ID: read `.env` for `slack_user_id`. If empty or missing, look it up via `mcp__slack__slack_search_users` using the `full_name` from `.env`, then use the returned user ID for all queries.
 
 ### PR attribution timing
-- **Attribute PRs by creation date**, not push/update date. A PR created on Monday and pushed on Tuesday belongs to Monday's standup window.
+- **Attribute PRs by creation date**, not push/update/merge date. A PR created on Monday and pushed on Tuesday belongs to Monday's standup window.
+- When searching GitHub PRs, use `--created=RANGE` (not `--updated`).
 - The standup.sh script already handles this correctly — do not override its timestamps.
 
 ### Tool availability
-- **If any MCP tool is unavailable** (Slack, Jira, Calendar), **state this explicitly** in the output: "Note: Slack data unavailable — standup reflects git/GitHub activity only."
+- **At startup, verify every data source** (GitHub CLI, Slack MCP, Jira MCP, Calendar MCP) and print a status table with ✅/❌ before gathering data.
+- **If any MCP tool is unavailable**, state it explicitly in the output: "Note: Slack data unavailable — standup reflects git/GitHub activity only."
 - **Never silently produce partial output.** The user must know what's missing so they can supplement manually.
+
+### Bucket A / Bucket B classification
+- **Bucket A (own work):** PRs authored by the user (created in window), commits authored by the user. Eligible for primary standup bullets.
+- **Bucket B (review-only):** PRs the user reviewed, approved, or merged but did NOT author. Eligible ONLY for a "Reviews" summary bullet.
+- A Bucket B PR NEVER becomes a primary standup line item.
 
 ## Step 1: Parallel Data Gathering
 
