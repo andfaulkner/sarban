@@ -6,11 +6,14 @@ TODOS FOR AI-WORKSPACE REPO
 Current TODOs
 =============
 
-- [ ] Fix the Claude Code scrollback issues you're having
+- [x] Fix the Claude Code scrollback issues [2026-06-16]
+- [x] Set up Claude agents [2026-06-16]
+- [ ] Get basic polyrepo worktree system working
+- [ ] Set up fuzzy search in ./cb
+- [ ] Add docker monitoring/restarting/etc tool to this repo
+- [ ] Create a tool/skill to keep track of current unread Slack messages
 
-- [ ] Create a tool to keep track of current unread Slack messages
-
-- [ ] Build proper custom sandboxes - multipass VM is the way to go
+- [ ] Build proper custom sandboxes (multipass VM is the way to go)
 
 - [ ] Try to automate creating test reservations with the chrome integration
     - [ ] Try to create a script to automatically generate test reservations on an existing property
@@ -174,7 +177,7 @@ DONE
     - [x] [MERGED] mfd-payments
     - [x] [MERGED] mfd-remotes
     - [x] [MERGED] mfd-translations
-    - [ ] [PR]     webpack-module-federation-types-plugin
+    - [x] [PR]     webpack-module-federation-types-plugin
 
 - [x] Create a tool to keep track of Jira tickets
 
