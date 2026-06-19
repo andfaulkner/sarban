@@ -1031,7 +1031,6 @@ Located in `.claude/commands/`. Invoke with `/command-name`.
 - Follows Conventional Commits format
 - Uses package abbreviations (sdk, pt, pbl, pew, ffm, fl, cr)
 - Generates concise commit messages focused on "why"
-- Never adds "Co-Authored-By Claude"
 
 **Example**: `fix(sdk): resolve payment method validation error`
 
