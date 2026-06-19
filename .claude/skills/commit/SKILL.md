@@ -5,7 +5,7 @@ tools: Bash(git commit:*)
 model: haiku
 ---
 
-Commit staged changes. No confirmation needed. No AI attribution.
+Commit staged changes. No confirmation needed.
 Format: `type: description` (max 100 chars). Focus on WHY.
 Types: feat | fix | docs | style | refactor | test | chore | build | ci | perf | revert | claude
 
