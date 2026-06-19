@@ -9,9 +9,10 @@ Current TODOs
 - [x] Fix the Claude Code scrollback issues [2026-06-16]
 - [x] Set up Claude agents [2026-06-16]
 - [ ] Get basic polyrepo worktree system working
-- [ ] Set up fuzzy search in ./cb
+- [x] Set up fuzzy search in ./cb
 - [ ] Add docker monitoring/restarting/etc tool to this repo
 - [ ] Create a tool/skill to keep track of current unread Slack messages
+- [ ] Fix create-reservation - get it to use APIs
 
 - [ ] Build proper custom sandboxes (multipass VM is the way to go)
 
