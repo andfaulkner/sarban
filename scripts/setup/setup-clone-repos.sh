@@ -101,6 +101,15 @@ clone_default_repos() {
   # on the false branch which causes silent death under set -e
   local _prev_opts; _prev_opts=$(set +o); set +e
 
+  # When 'repos' is not in REPO_SOURCES, the user has opted into discovering
+  # repos from elsewhere (g-cache, paths file). Cloning into ./repos/ would
+  # create a half-managed split they explicitly didn't ask for.
+  if [[ ",${REPO_SOURCES:-repos}," != *",repos,"* ]]; then
+    info "Skipping default-repo clone (REPO_SOURCES=${REPO_SOURCES:-repos} excludes 'repos')"
+    eval "$_prev_opts"
+    return 0
+  fi
+
   echo ""
   echo -e "${BOLD}Default Repositories${RESET}"
 
@@ -157,6 +166,13 @@ clone_additional_repos() {
 
   local mode="${1:-interactive}"
   if [[ "$mode" != "interactive" ]]; then
+    eval "$_prev_opts"
+    return
+  fi
+
+  # Same opt-in guard as clone_default_repos
+  if [[ ",${REPO_SOURCES:-repos}," != *",repos,"* ]]; then
+    info "Skipping additional-repo browser (REPO_SOURCES=${REPO_SOURCES:-repos} excludes 'repos')"
     eval "$_prev_opts"
     return
   fi

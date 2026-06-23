@@ -20,6 +20,20 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   WORKSPACE="$(dirname "$SCRIPT_DIR")"
 
+  # setup.sh populates DIR_PATH in-process; a standalone run rebuilds it
+  # from the same basename→path map cb-git reads, so external/worktree
+  # repos resolve to their real location. Declared either way so the
+  # `${DIR_PATH[$repo]:-…}` lookups below are safe under `set -u`.
+  declare -A DIR_PATH=()
+  paths_file="$WORKSPACE/.claude/selected-repo-paths.txt"
+  if [[ -f "$paths_file" ]]; then
+    while IFS=$'\t' read -r repo_name repo_abs_path; do
+      [[ -z "$repo_name" || -z "$repo_abs_path" ]] && continue
+      DIR_PATH["$repo_name"]="$repo_abs_path"
+    done < "$paths_file"
+  fi
+  unset paths_file repo_name repo_abs_path
+
   # Colors (disabled if not a terminal)
   if [[ -t 1 ]]; then
     BOLD='\033[1m' DIM='\033[2m' GREEN='\033[32m' YELLOW='\033[33m'
@@ -64,7 +78,6 @@ generate_repo_oneliners() {
   local claude_dir="$WORKSPACE/.claude"
   local repos_file="$claude_dir/selected-repos.txt"
   local output_file="$claude_dir/repo-oneliners.txt"
-  local repos_dir="$WORKSPACE/repos"
 
   if [[ ! -f "$repos_file" ]]; then
     warn "No selected-repos.txt found — run ./cb setup first"
@@ -84,16 +97,21 @@ generate_repo_oneliners() {
     local tmp_out="$WORKSPACE/.repo-oneliners-tmp.txt"
     rm -f "$tmp_out"
 
-    local repo_list
-    repo_list=$(<"$repos_file")
+    # Build a "name<TAB>abs-path" list so Claude can read files outside repos/
+    local repo_list=""
+    while IFS= read -r repo; do
+      [[ -z "$repo" ]] && continue
+      local p="${DIR_PATH[$repo]:-$WORKSPACE/repos/$repo}"
+      repo_list+="${repo}	${p}"$'\n'
+    done < "$repos_file"
 
     local prompt
     prompt="$(cat <<PROMPT_EOF
-You are generating a repo-oneliners file. For each repository listed below, read its README.md (in repos/<name>/README.md) and CLAUDE.md (in repos/<name>/CLAUDE.md) if it exists.
+You are generating a repo-oneliners file. For each repository listed below, read its README.md (in <abs-path>/README.md) and CLAUDE.md (in <abs-path>/CLAUDE.md) if it exists.
 
 Synthesize a single concise description (max 100 characters) that captures what the repo actually does. Focus on its role in the system, not implementation details.
 
-Repositories:
+Repositories (name TAB absolute-path):
 ${repo_list}
 
 Write a file to .repo-oneliners-tmp.txt with one line per repo in this exact format (tab-separated):
@@ -138,7 +156,7 @@ PROMPT_EOF
     while IFS= read -r repo; do
       [[ -z "$repo" ]] && continue
       local desc
-      desc=$(extract_oneliner "$repos_dir/$repo")
+      desc=$(extract_oneliner "${DIR_PATH[$repo]:-$WORKSPACE/repos/$repo}")
       printf '%s\t%s\n' "$repo" "$desc"
     done < "$repos_file"
   } > "$output_file"
