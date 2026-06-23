@@ -80,6 +80,62 @@ cloudbeds/
 
 Everything downstream (cb-git, skills, repo-details) reads from `selected-repos.txt`. Change your selection, re-run setup, and the entire workspace adapts.
 
+## Repos That Live Elsewhere on Disk (`REPO_SOURCES`)
+
+By default, `discover_repos` only sees repos that are immediate children of `./repos/`. If you keep your Cloudbeds checkouts in a category hierarchy (e.g. `~/projects/cloudbeds/microfrontends/mfd-common`) or otherwise want repos to be discovered from arbitrary paths, set `REPO_SOURCES` in your `.env`:
+
+| Source | What it reads | Use when |
+|--------|---------------|----------|
+| `repos` *(default)* | `./repos/*/` (immediate children) | You're happy with a flat folder |
+| `external` | The file at `$REPO_EXTERNAL_FILE` (no default — must be set) | You want repos to live anywhere on disk, listed in an index file you point at |
+
+`REPO_EXTERNAL_FILE` has no default — you set it to wherever your index lives (your tool's output, a hand-curated file under your home dir, etc.). The index file accepts either format per line:
+
+```
+# Bare absolute paths (treated as a `repo`):
+/home/stevenp/projects/cloudbeds/mfd
+~/projects/cloudbeds/microfrontends/mfd-common
+
+# Typed rows (TAB-separated). Type is `repo` or `wt`:
+repo	/home/stevenp/projects/cloudbeds/mfd
+wt	/home/stevenp/projects/cloudbeds/microfrontends/mfd-common.worktrees/feat-x
+
+# Comments, blank lines, and unparseable rows (e.g. stats headers from
+# tool-generated files) are silently skipped.
+```
+
+Sources are additive and applied in order, with first-source-wins on basename collisions:
+
+```env
+# Default — original flat-repos behavior, no opt-in
+REPO_SOURCES=repos
+
+# External index only — repos stay in their nested category structure
+REPO_SOURCES=external
+REPO_EXTERNAL_FILE=~/path/to/your/repo-index.txt
+REPO_EXTERNAL_INCLUDE='/cloudbeds(/|$)'
+
+# Hybrid — defaults clone into ./repos/, custom repos come from index
+REPO_SOURCES=repos,external
+REPO_EXTERNAL_FILE=~/path/to/your/repo-index.txt
+```
+
+Worktrees (`<repo>.worktrees/<branch>` siblings) are imported alongside repos by default; their identifier becomes `<parent>-wt-<branch>` (e.g. `mfd-common-wt-feat-x`) so branch-name collisions across repos can't clobber each other. Set `REPO_EXTERNAL_TYPES=repo` to skip them.
+
+### Compatible producers
+
+Any tool that emits one absolute path per line, or `<type><TAB><path>` rows where type is `repo` or `wt`, can feed this source. One example: the [`goto-repo`](https://github.com/) shell helper (used via `g()`) writes `~/.cache/goto-repo/repos.tsv` in this exact format, so:
+
+```env
+REPO_SOURCES=external
+REPO_EXTERNAL_FILE=~/.cache/goto-repo/repos.tsv
+REPO_EXTERNAL_INCLUDE='/cloudbeds(/|$)'
+```
+
+works directly — no conversion or symlink needed.
+
+When discovered repos live outside `./repos/`, setup also writes their absolute paths into `.claude/settings.local.json` under `permissions.additionalDirectories` so Claude Code's permission system grants reads/writes to them.
+
 ## Multi-Repo Git Utility
 
 Operates across all your selected repos:

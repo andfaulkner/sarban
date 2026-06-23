@@ -20,6 +20,20 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   WORKSPACE="$(dirname "$SCRIPT_DIR")"
 
+  # setup.sh populates DIR_PATH in-process; a standalone run rebuilds it
+  # from the same basename→path map cb-git reads, so external/worktree
+  # repos resolve to their real location. Declared either way so the
+  # `${DIR_PATH[$repo]:-…}` lookups below are safe under `set -u`.
+  declare -A DIR_PATH=()
+  paths_file="$WORKSPACE/.claude/selected-repo-paths.txt"
+  if [[ -f "$paths_file" ]]; then
+    while IFS=$'\t' read -r repo_name repo_abs_path; do
+      [[ -z "$repo_name" || -z "$repo_abs_path" ]] && continue
+      DIR_PATH["$repo_name"]="$repo_abs_path"
+    done < "$paths_file"
+  fi
+  unset paths_file repo_name repo_abs_path
+
   if [[ -t 1 ]]; then
     BOLD='\033[1m' DIM='\033[2m' GREEN='\033[32m' YELLOW='\033[33m'
     CYAN='\033[36m' RED='\033[31m' RESET='\033[0m'
@@ -37,7 +51,6 @@ fi
 generate_missing_claude_md() {
   local force="${1:-}"
   local repos_file="$WORKSPACE/.claude/selected-repos.txt"
-  local repos_dir="$WORKSPACE/repos"
 
   if ! command -v claude &>/dev/null; then
     warn "claude CLI not found — skipping CLAUDE.md generation for repos"
@@ -53,7 +66,7 @@ generate_missing_claude_md() {
   local -a missing=()
   while IFS= read -r repo; do
     [[ -z "$repo" ]] && continue
-    local dir="$repos_dir/$repo"
+    local dir="${DIR_PATH[$repo]:-$WORKSPACE/repos/$repo}"
     [[ ! -d "$dir" ]] && continue
     if [[ "$force" == "--force" ]] || [[ ! -f "$dir/CLAUDE.md" ]]; then
       missing+=("$repo")
@@ -69,15 +82,15 @@ generate_missing_claude_md() {
 
   local generated=0 failed=0
   for repo in "${missing[@]}"; do
-    local dir="$repos_dir/$repo"
+    local dir="${DIR_PATH[$repo]:-$WORKSPACE/repos/$repo}"
     local tmp_out="$dir/.CLAUDE.md.tmp"
     rm -f "$tmp_out"
 
     local prompt
     prompt="$(cat <<PROMPT_EOF
-You are generating a CLAUDE.md file for the repository at repos/${repo}/.
+You are generating a CLAUDE.md file for the repository at ${dir}/.
 
-Read these files in repos/${repo}/ (skip any that don't exist):
+Read these files in ${dir}/ (skip any that don't exist):
 - README.md
 - package.json
 - .eslintrc.* or biome.json/biome.jsonc
@@ -85,7 +98,7 @@ Read these files in repos/${repo}/ (skip any that don't exist):
 - tsconfig.json
 - Dockerfile or docker-compose.yml
 
-Based on what you find, write a CLAUDE.md file to repos/${repo}/.CLAUDE.md.tmp with this structure:
+Based on what you find, write a CLAUDE.md file to ${dir}/.CLAUDE.md.tmp with this structure:
 
 # CLAUDE.md
 

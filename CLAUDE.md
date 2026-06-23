@@ -148,7 +148,7 @@ ai-workspace/
 ├── .mcp.json.example           # Template for MCP server config
 ├── repos/                      # Child git repositories (dynamic, per developer)
 ├── scripts/
-│   ├── setup/                  # Setup scripts (setup.sh, setup-clone-repos.sh)
+│   ├── setup/                  # Setup scripts (setup.sh, setup-clone-repos.sh, _repo-utils.sh)
 │   ├── migrate-repos.sh        # Repo migration/symlink tool
 │   ├── generate-missing-claude-md.sh
 │   ├── generate-repo-oneliners.sh
@@ -157,7 +157,8 @@ ai-workspace/
 ├── .claude/
 │   ├── agents/                 # Claude Code agent definitions
 │   ├── skills/                 # Claude Code skills (committed + generated)
-│   ├── selected-repos.txt      # Generated: current repo selection
+│   ├── selected-repos.txt      # Generated: current repo selection (basenames)
+│   ├── selected-repo-paths.txt # Generated: basename<TAB>abs_path resolution map
 │   ├── base-branches.txt       # Generated: base branch (dev or main) per repo
 │   ├── repo-details.md         # Generated: per-repo reference
 │   ├── repo-oneliners.txt      # Generated: one-line descriptions
@@ -171,6 +172,10 @@ ai-workspace/
 Everything not explicitly allowed in `.gitignore` is ignored (deny-all pattern). The committed scope is: root config files, `scripts/`, `tests/`, `docs/`, `.claude/` (excluding generated files), `cb`.
 
 `repos/`, `tmp/`, `.env`, `.mcp.json`, and scratch files are all local-only.
+
+### Repos outside `repos/` (`REPO_SOURCES`)
+
+The repo list is **discovered**, not hardcoded. By default `discover_repos` globs `./repos/*/`, but `.env`'s `REPO_SOURCES` opens an opt-in `external` source that reads `$REPO_EXTERNAL_FILE` (no default — must be set explicitly). The index file accepts bare absolute paths or `<type><TAB><path>` rows (type=`repo`/`wt`); any tool emitting that format works (the `goto-repo`/`g()` cache at `~/.cache/goto-repo/repos.tsv` is one drop-in example). When a repo is discovered outside `./repos/`, it's still keyed by basename in `.claude/selected-repos.txt`; the absolute path is written to `.claude/selected-repo-paths.txt` and into `settings.local.json` `permissions.additionalDirectories`. Worktrees are imported as `<parent>-wt-<branch>`. See README "Repos That Live Elsewhere on Disk" for the full setup.
 
 ## Diagrams
 

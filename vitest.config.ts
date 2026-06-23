@@ -72,6 +72,13 @@ export default defineConfig({
           include: ["scripts/testing/__tests__/*.test.ts"],
         },
       },
+      {
+        test: {
+          name: "discover-repos",
+          include: ["tests/discover-repos/*.test.ts"],
+          testTimeout: 60_000,
+        },
+      },
     ],
   },
 });

@@ -19,6 +19,29 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE="$(dirname "$SCRIPT_DIR")"
 REPOS_DIR="$WORKSPACE/repos"
 SELECTED_REPOS_FILE="$WORKSPACE/.claude/selected-repos.txt"
+SELECTED_REPO_PATHS_FILE="$WORKSPACE/.claude/selected-repo-paths.txt"
+
+# Map repo basename → absolute path (populated lazily on first lookup).
+declare -A REPO_PATH_CACHE=()
+_repo_path_cache_loaded=false
+_load_repo_path_cache() {
+  [[ "$_repo_path_cache_loaded" == true ]] && return
+  _repo_path_cache_loaded=true
+  [[ ! -f "$SELECTED_REPO_PATHS_FILE" ]] && return
+  local repo path
+  while IFS=$'\t' read -r repo path; do
+    [[ -z "$repo" || -z "$path" ]] && continue
+    REPO_PATH_CACHE["$repo"]="$path"
+  done < "$SELECTED_REPO_PATHS_FILE"
+}
+
+# Resolve a repo basename to its absolute path. Falls back to
+# $REPOS_DIR/$1 when the paths file is missing or doesn't list the repo
+# (matches pre-refactor behavior for default-flow workspaces).
+repo_path() {
+  _load_repo_path_cache
+  echo "${REPO_PATH_CACHE[$1]:-$REPOS_DIR/$1}"
+}
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
 RED='\033[0;31m'
@@ -41,13 +64,15 @@ get_selected_repos() {
 }
 
 repo_exists() {
-  [[ -d "$REPOS_DIR/$1/.git" ]] || [[ -f "$REPOS_DIR/$1/.git" ]]
+  local p
+  p="$(repo_path "$1")"
+  [[ -d "$p/.git" ]] || [[ -f "$p/.git" ]]
 }
 
 run_in_repo() {
   local repo="$1"
   shift
-  git -C "$REPOS_DIR/$repo" "$@" 2>/dev/null
+  git -C "$(repo_path "$repo")" "$@" 2>/dev/null
 }
 
 # Pad string to width
@@ -310,7 +335,7 @@ cmd_pr() {
   if [[ -n "$target_repo" ]]; then
     if repo_exists "$target_repo"; then
       echo -e "${BOLD}${CYAN}${target_repo}${RESET}"
-      (cd "$REPOS_DIR/$target_repo" && gh pr list --author @me 2>/dev/null) || echo "  (no PRs or not a GitHub repo)"
+      (cd "$(repo_path "$target_repo")" && gh pr list --author @me 2>/dev/null) || echo "  (no PRs or not a GitHub repo)"
     fi
     return
   fi
@@ -318,7 +343,7 @@ cmd_pr() {
   while IFS= read -r repo; do
     repo_exists "$repo" || continue
     local prs
-    prs=$(cd "$REPOS_DIR/$repo" && gh pr list --author @me --limit 5 2>/dev/null) || continue
+    prs=$(cd "$(repo_path "$repo")" && gh pr list --author @me --limit 5 2>/dev/null) || continue
     [[ -z "$prs" ]] && continue
     echo -e "${BOLD}${CYAN}${repo}${RESET}"
     echo "$prs" | sed 's/^/  /'
