@@ -225,6 +225,12 @@ The `/create-pr` skill:
 - Handles the `gh pr edit` GraphQL bug via REST API
 - Uses the correct base branch per repo
 
+### Git Safety
+
+- Never run bulk destructive git commands like `git checkout origin/<branch> -- .` or `git reset --hard` during merge conflict resolution — these silently revert files
+- After any conflict resolution commit, run `git status` and `git diff --stat` to confirm files are tracked and committed — do not report success based on the command appearing to succeed
+- Verify files are actually committed (not just staged, stashed, or untracked) before reporting them as saved
+
 ## Translation Workflow
 
 **CRITICAL: Never manually edit `mfd-translations/lang/*.json` files.** Crowdin syncs overwrite manual changes. Always route new keys through the translation sync workflow via a skill.
