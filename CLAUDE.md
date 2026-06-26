@@ -352,6 +352,11 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 - Filter out trivial/minor items unless explicitly requested
 - Prefer concise summaries by default; expand only on request
 
+## Slack Workflows
+
+- When reading a Slack thread, always read it to the very end (including newest replies) before answering — do not stop partway through
+- Prefer parallel reads over serial when fetching multiple threads or channels
+
 ## Slack Communication Reviews
 
 - When asked to review/critique a Slack thread or DM, ask for the direct Slack link rather than searching broadly
