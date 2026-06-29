@@ -115,6 +115,17 @@ Current TODOs
 - [x] 1/2 Create /post-pr-to-channel Claude Code skill wrapper
     - [x] Get /post-pr-to-channel Claude Code skill wrapper to actually work
 
+### Workspace improvements (from docs/investigations/workspace-improvement-analysis.md)
+- [ ] Create shared shell library (`scripts/lib/common.sh`) — deduplicate colors (21 scripts), logging helpers (~10), selected-repos loading (8) [2.1] (effort: medium)
+- [ ] Unify CLI command definitions — generate `show_help()` from the `COMMANDS` array instead of maintaining three independent lists [2.3] (effort: medium)
+- [ ] Add `./cb clean` command with retention policies — session exports >30d, test reports keep last 5, tmp >7d [2.4] (effort: medium)
+- [ ] Expand test coverage to critical scripts — `cb-git` (365 lines), `cb-ticket` (686), `cb-worktree` (340) first, then `standup.sh`, `launch-frontend.sh` [2.5] (effort: high)
+- [ ] Extract CLAUDE.md sections into conditional `.claude/rules/` files — Translation Workflow (~40 lines), Investigation Discipline (~15), MFD URL Format (~10), etc. [2.6] (effort: low)
+- [ ] Create `./cb health` command — stale context files, missing repos, broken symlinks, docs convention violations, disk usage, git credential health [3.1] (effort: high)
+- [ ] Add basic CI with GitHub Actions — `npm test`, ShellCheck on all `.sh` files, docs convention validation [3.2] (effort: medium)
+- [ ] Modularize the `cb` CLI — each command as a file in `scripts/commands/`, thin dispatcher with auto-discovery, metadata alongside command [4.1] (effort: high)
+- [ ] Generate script dependency map — `cb` → `cb-git`, `cb-ticket` → `cb-git`, etc. → `docs/reference/script-dependencies.md` [4.2] (effort: low)
+
 - [ ] Fix "-expert" skills so they're more useful [or alternatively remove them]
   - More emphasis on giving some direct info IN the skill
     - But also tell it where to get more info if the skill is invoked
