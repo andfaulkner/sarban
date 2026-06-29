@@ -204,6 +204,7 @@ cmd_pull() {
   fi
 
   local failed_repos=()
+  local succeeded_repos=()
 
   while IFS= read -r repo; do
     repo_exists "$repo" || continue
@@ -215,6 +216,7 @@ cmd_pull() {
       local output
       if output=$(git -C "$REPOS_DIR/$repo" pull --ff-only 2>&1); then
         echo "$output" | sed 's/^/    /'
+        succeeded_repos+=("$repo")
       else
         echo "$output" | sed 's/^/    /'
         echo -e "    ${RED}pull failed${RESET}"
@@ -230,6 +232,7 @@ cmd_pull() {
         else
           echo -e "${GREEN}updated${RESET}"
         fi
+        succeeded_repos+=("$repo")
       else
         echo -e "${RED}failed${RESET}"
         echo "$output" | head -3 | sed 's/^/    /'
@@ -237,6 +240,14 @@ cmd_pull() {
       fi
     fi
   done < <(get_selected_repos)
+
+  echo ""
+  if [[ ${#succeeded_repos[@]} -gt 0 ]]; then
+    echo -e "${GREEN}${BOLD}Updated ${#succeeded_repos[@]} repo(s):${RESET}"
+    for repo in "${succeeded_repos[@]}"; do
+      echo -e "  ${GREEN}•${RESET} ${repo}"
+    done
+  fi
 
   if [[ ${#failed_repos[@]} -gt 0 ]]; then
     echo ""
