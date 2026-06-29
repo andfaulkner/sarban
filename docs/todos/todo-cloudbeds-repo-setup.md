@@ -14,6 +14,8 @@ Current TODOs
 - [x] Create a tool/skill to keep track of current unread Slack messages
 - [x] Fix create-reservation - get it to use APIs
 
+- [x] Deduplicate project permissions allow list (310→301, removed 9 dupes) [2026-06-29]
+
 - [ ] Build proper custom sandboxes (multipass VM is the way to go)
 
 - [x] Try to automate creating test reservations with the chrome integration
