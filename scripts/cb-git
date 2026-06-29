@@ -377,7 +377,7 @@ cmd_pr() {
   local pr_template='{{range .}}{{.number}}{{"\t"}}{{.title}}{{"\t"}}{{.url}}{{"\n"}}{{end}}'
 
   format_pr_rows() {
-    awk -F'\t' '{printf "  \033]8;;%s\007#%s\033]8;;\007  %s\n", $3, $1, $2}'
+    awk -F'\t' '{printf "  \033]8;;%s\007\033[0;34;47m#%s\033[0m\033]8;;\007  %s\n", $3, $1, $2}'
   }
 
   if [[ -n "$target_repo" ]]; then
