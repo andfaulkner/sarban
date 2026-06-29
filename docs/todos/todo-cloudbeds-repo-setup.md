@@ -15,6 +15,7 @@ Current TODOs
 - [x] Fix create-reservation - get it to use APIs
 
 - [x] Deduplicate project permissions allow list (310→301, removed 9 dupes) [2026-06-29]
+- [x] Add skill overrides to settings.local.json — 44 rarely-auto-triggered skills set to "name-only", saving ~2.5k tokens/turn [2026-06-29]
 
 - [ ] Build proper custom sandboxes (multipass VM is the way to go)
 
