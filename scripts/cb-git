@@ -373,10 +373,17 @@ cmd_pr() {
     exit 1
   fi
 
+  local pr_fields="number,title,url"
+  local pr_template='{{range .}}{{.number}}{{"\t"}}{{.title}}{{"\t"}}{{.url}}{{"\n"}}{{end}}'
+
+  format_pr_rows() {
+    awk -F'\t' '{printf "  \033]8;;%s\007#%s\033]8;;\007  %s\n", $3, $1, $2}'
+  }
+
   if [[ -n "$target_repo" ]]; then
     if repo_exists "$target_repo"; then
       echo -e "${BOLD}${CYAN}${target_repo}${RESET}"
-      (cd "$REPOS_DIR/$target_repo" && gh pr list --author @me 2>/dev/null) || echo "  (no PRs or not a GitHub repo)"
+      (cd "$REPOS_DIR/$target_repo" && gh pr list --author @me --json "$pr_fields" --template "$pr_template" 2>/dev/null) | format_pr_rows || echo "  (no PRs or not a GitHub repo)"
     fi
     return
   fi
@@ -393,7 +400,7 @@ cmd_pr() {
     repos+=("$repo")
 
     (
-      cd "$REPOS_DIR/$repo" && gh pr list --author @me --limit 5 > "$tmpdir/${repo}.out" 2>/dev/null
+      cd "$REPOS_DIR/$repo" && gh pr list --author @me --limit 5 --json "$pr_fields" --template "$pr_template" > "$tmpdir/${repo}.out" 2>/dev/null
     ) &
     pids+=($!)
   done < <(get_selected_repos)
@@ -406,7 +413,7 @@ cmd_pr() {
     local outfile="$tmpdir/${repo}.out"
     [[ -s "$outfile" ]] || continue
     echo -e "${BOLD}${CYAN}${repo}${RESET}"
-    sed 's/^/  /' "$outfile"
+    format_pr_rows < "$outfile"
     echo ""
   done
 }
