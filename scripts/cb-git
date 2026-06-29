@@ -231,7 +231,8 @@ cmd_pull() {
   done
 
   local failed_repos=()
-  local succeeded_repos=()
+  local updated_repos=()
+  local uptodate_repos=()
 
   for repo in "${repos[@]}"; do
     local branch rc output
@@ -240,7 +241,11 @@ cmd_pull() {
     output=$(<"$tmpdir/${repo}.out")
 
     if [[ "$rc" -eq 0 ]]; then
-      succeeded_repos+=("$repo")
+      if echo "$output" | grep -q "Already up to date"; then
+        uptodate_repos+=("$repo")
+      else
+        updated_repos+=("$repo")
+      fi
       if $verbose; then
         echo -e "  ${BOLD}${repo}${RESET} (${branch})"
         echo "$output" | sed 's/^/    /'
@@ -269,15 +274,27 @@ cmd_pull() {
   done
 
   echo ""
-  if [[ ${#succeeded_repos[@]} -gt 0 ]]; then
-    echo -e "${GREEN}${BOLD}Updated ${#succeeded_repos[@]} repo(s):${RESET}"
-    for repo in "${succeeded_repos[@]}"; do
+  local printed=false
+
+  if [[ ${#uptodate_repos[@]} -gt 0 ]]; then
+    echo -e "${DIM}${BOLD}No changes in ${#uptodate_repos[@]} repo(s):${RESET}"
+    for repo in "${uptodate_repos[@]}"; do
+      echo -e "  ${DIM}•${RESET} ${repo}"
+    done
+    printed=true
+  fi
+
+  if [[ ${#updated_repos[@]} -gt 0 ]]; then
+    $printed && echo ""
+    echo -e "${GREEN}${BOLD}Updated ${#updated_repos[@]} repo(s):${RESET}"
+    for repo in "${updated_repos[@]}"; do
       echo -e "  ${GREEN}•${RESET} ${repo}"
     done
+    printed=true
   fi
 
   if [[ ${#failed_repos[@]} -gt 0 ]]; then
-    echo ""
+    $printed && echo ""
     echo -e "${RED}${BOLD}Failed to update ${#failed_repos[@]} repo(s):${RESET}"
     for repo in "${failed_repos[@]}"; do
       echo -e "  ${RED}•${RESET} ${repo}"
