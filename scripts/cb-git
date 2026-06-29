@@ -203,43 +203,70 @@ cmd_pull() {
     shift
   fi
 
-  local failed_repos=()
-  local succeeded_repos=()
+  local tmpdir
+  tmpdir=$(mktemp -d)
+  trap "rm -rf '$tmpdir'" RETURN
+
+  local repos=()
+  local pids=()
 
   while IFS= read -r repo; do
     repo_exists "$repo" || continue
-    local branch
-    branch=$(run_in_repo "$repo" branch --show-current)
+    repos+=("$repo")
 
-    if $verbose; then
-      echo -e "  ${BOLD}${repo}${RESET} (${branch})"
-      local output
-      if output=$(git -C "$REPOS_DIR/$repo" pull --ff-only 2>&1); then
-        echo "$output" | sed 's/^/    /'
-        succeeded_repos+=("$repo")
+    (
+      branch=$(run_in_repo "$repo" branch --show-current)
+      echo "$branch" > "$tmpdir/${repo}.branch"
+      if git -C "$REPOS_DIR/$repo" pull --ff-only > "$tmpdir/${repo}.out" 2>&1; then
+        echo 0 > "$tmpdir/${repo}.rc"
       else
-        echo "$output" | sed 's/^/    /'
-        echo -e "    ${RED}pull failed${RESET}"
-        failed_repos+=("$repo")
+        echo 1 > "$tmpdir/${repo}.rc"
       fi
-      echo ""
-    else
-      printf "  %-35s " "${repo} (${branch})"
-      local output
-      if output=$(run_in_repo "$repo" pull --ff-only 2>&1); then
+    ) &
+    pids+=($!)
+  done < <(get_selected_repos)
+
+  for pid in "${pids[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+
+  local failed_repos=()
+  local succeeded_repos=()
+
+  for repo in "${repos[@]}"; do
+    local branch rc output
+    branch=$(<"$tmpdir/${repo}.branch")
+    rc=$(<"$tmpdir/${repo}.rc")
+    output=$(<"$tmpdir/${repo}.out")
+
+    if [[ "$rc" -eq 0 ]]; then
+      succeeded_repos+=("$repo")
+      if $verbose; then
+        echo -e "  ${BOLD}${repo}${RESET} (${branch})"
+        echo "$output" | sed 's/^/    /'
+        echo ""
+      else
+        printf "  %-35s " "${repo} (${branch})"
         if echo "$output" | grep -q "Already up to date"; then
           echo -e "${DIM}up to date${RESET}"
         else
           echo -e "${GREEN}updated${RESET}"
         fi
-        succeeded_repos+=("$repo")
+      fi
+    else
+      failed_repos+=("$repo")
+      if $verbose; then
+        echo -e "  ${BOLD}${repo}${RESET} (${branch})"
+        echo "$output" | sed 's/^/    /'
+        echo -e "    ${RED}pull failed${RESET}"
+        echo ""
       else
+        printf "  %-35s " "${repo} (${branch})"
         echo -e "${RED}failed${RESET}"
         echo "$output" | head -3 | sed 's/^/    /'
-        failed_repos+=("$repo")
       fi
     fi
-  done < <(get_selected_repos)
+  done
 
   echo ""
   if [[ ${#succeeded_repos[@]} -gt 0 ]]; then
