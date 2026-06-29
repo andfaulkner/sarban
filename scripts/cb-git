@@ -381,15 +381,34 @@ cmd_pr() {
     return
   fi
 
+  local tmpdir
+  tmpdir=$(mktemp -d)
+  trap "rm -rf '$tmpdir'" RETURN
+
+  local repos=()
+  local pids=()
+
   while IFS= read -r repo; do
     repo_exists "$repo" || continue
-    local prs
-    prs=$(cd "$REPOS_DIR/$repo" && gh pr list --author @me --limit 5 2>/dev/null) || continue
-    [[ -z "$prs" ]] && continue
-    echo -e "${BOLD}${CYAN}${repo}${RESET}"
-    echo "$prs" | sed 's/^/  /'
-    echo ""
+    repos+=("$repo")
+
+    (
+      cd "$REPOS_DIR/$repo" && gh pr list --author @me --limit 5 > "$tmpdir/${repo}.out" 2>/dev/null
+    ) &
+    pids+=($!)
   done < <(get_selected_repos)
+
+  for pid in "${pids[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+
+  for repo in "${repos[@]}"; do
+    local outfile="$tmpdir/${repo}.out"
+    [[ -s "$outfile" ]] || continue
+    echo -e "${BOLD}${CYAN}${repo}${RESET}"
+    sed 's/^/  /' "$outfile"
+    echo ""
+  done
 }
 
 cmd_help() {
