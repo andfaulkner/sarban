@@ -332,8 +332,16 @@ cmd_checkout() {
 }
 
 cmd_log() {
-  local target_repo="${1:-}"
-  local count="${2:-5}"
+  local target_repo=""
+  local count=5
+
+  # If first arg is a number, treat it as count for all repos
+  if [[ "${1:-}" =~ ^[0-9]+$ ]]; then
+    count="$1"
+  elif [[ -n "${1:-}" ]]; then
+    target_repo="$1"
+    [[ "${2:-}" =~ ^[0-9]+$ ]] && count="$2"
+  fi
 
   if [[ -n "$target_repo" ]]; then
     if repo_exists "$target_repo"; then
