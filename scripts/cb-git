@@ -279,7 +279,8 @@ cmd_pull() {
   if [[ ${#uptodate_repos[@]} -gt 0 ]]; then
     echo -e "${DIM}${BOLD}No changes in ${#uptodate_repos[@]} repo(s):${RESET}"
     for repo in "${uptodate_repos[@]}"; do
-      echo -e "  ${DIM}•${RESET} ${repo}"
+      local branch=$(<"$tmpdir/${repo}.branch")
+      echo -e "  ${DIM}• ${repo} (${branch})${RESET}"
     done
     printed=true
   fi
@@ -288,7 +289,8 @@ cmd_pull() {
     $printed && echo ""
     echo -e "${GREEN}${BOLD}Updated ${#updated_repos[@]} repo(s):${RESET}"
     for repo in "${updated_repos[@]}"; do
-      echo -e "  ${GREEN}•${RESET} ${repo}"
+      local branch=$(<"$tmpdir/${repo}.branch")
+      echo -e "  ${GREEN}•${RESET} ${repo} ${DIM}(${branch})${RESET}"
     done
     printed=true
   fi
@@ -297,7 +299,8 @@ cmd_pull() {
     $printed && echo ""
     echo -e "${RED}${BOLD}Failed to update ${#failed_repos[@]} repo(s):${RESET}"
     for repo in "${failed_repos[@]}"; do
-      echo -e "  ${RED}•${RESET} ${repo}"
+      local branch=$(<"$tmpdir/${repo}.branch")
+      echo -e "  ${RED}•${RESET} ${repo} ${DIM}(${branch})${RESET}"
     done
     return 1
   fi
