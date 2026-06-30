@@ -10,6 +10,7 @@ COST=$(echo "$input" | jq -r '.cost.total_cost_usd // 0')
 LINES_ADDED=$(echo "$input" | jq -r '.cost.total_lines_added // 0')
 LINES_REMOVED=$(echo "$input" | jq -r '.cost.total_lines_removed // 0')
 RATE_5H=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
+EFFORT=$(echo "$input" | jq -r '.effort.level // empty')
 
 # Colors
 WHITE='\033[97m'
@@ -75,8 +76,21 @@ if [ -n "$RATE_5H" ]; then
   fi
 fi
 
-# Line 1: model + folder + cost + clock
-echo -e "${PURPLE}[${MODEL}]${RESET} ${WHITE}📁 ${SHORT_DIR} | ${COST_FMT} | ⏱️  ${MINS}m ${SECS}s${RESET}"
+# Effort level badge
+EFFORT_BLOCK=""
+if [ -n "$EFFORT" ]; then
+  case "$EFFORT" in
+    low)    EFFORT_BLOCK=" | ${GREEN}⚡ ${EFFORT}${RESET} |" ;;
+    medium) EFFORT_BLOCK=" | ${YELLOW}⚡ ${EFFORT}${RESET} |" ;;
+    high)   EFFORT_BLOCK=" | ${CYAN}⚡ ${EFFORT}${RESET} |" ;;
+    xhigh)  EFFORT_BLOCK=" | ${PURPLE}⚡ ${EFFORT}${RESET} |" ;;
+    max)    EFFORT_BLOCK=" | ${RED}⚡ ${EFFORT}${RESET} |" ;;
+    *)      EFFORT_BLOCK=" | ⚡ ${EFFORT} |" ;;
+  esac
+fi
+
+# Line 1: model + effort + folder + cost + clock
+echo -e "${PURPLE}[${MODEL}]${RESET}${EFFORT_BLOCK} ${WHITE}📁 ${SHORT_DIR} | ${COST_FMT} | ⏱️  ${MINS}m ${SECS}s${RESET}"
 
 # Line 2: progress bar + lines + branch + repo link + rate warning
 if [ -n "$BRANCH" ]; then

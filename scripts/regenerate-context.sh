@@ -1,0 +1,171 @@
+#!/usr/bin/env bash
+# =============================================================================
+# refresh-context.sh — Regenerate stale .claude/ context files
+#
+# Regenerates repo-details.md and integration-map/ without running full setup.
+# Uses Claude Code (sonnet) to analyze the current repo set.
+#
+# Usage:
+#   ./scripts/refresh-context.sh [--all | --repo-details | --integration-map]
+#
+#   --all               Regenerate both (default)
+#   --repo-details      Only regenerate repo-details.md
+#   --integration-map   Only regenerate integration-map/
+# =============================================================================
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSPACE="$(dirname "$SCRIPT_DIR")"
+CLAUDE_DIR="$WORKSPACE/.claude"
+SELECTED_REPOS_FILE="$CLAUDE_DIR/selected-repos.txt"
+
+if [[ -t 1 ]]; then
+  BOLD=$'\033[1m' DIM=$'\033[2m' GREEN=$'\033[32m' YELLOW=$'\033[33m'
+  CYAN=$'\033[36m' RED=$'\033[31m' RESET=$'\033[0m'
+else
+  BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' RESET=''
+fi
+
+info()  { echo -e "${CYAN}▸${RESET} $*"; }
+ok()    { echo -e "${GREEN}✔${RESET} $*"; }
+warn()  { echo -e "${YELLOW}▸${RESET} $*"; }
+die()   { echo -e "${RED}✘${RESET} $*" >&2; exit 1; }
+
+# ─── Preflight ──────────────────────────────────────────────────────────────
+
+[[ -f "$SELECTED_REPOS_FILE" ]] || die "No selected-repos.txt — run ${CYAN}./cb setup${RESET} first."
+command -v claude &>/dev/null || die "claude CLI not found. Install Claude Code to regenerate context."
+
+# ─── Parse args ─────────────────────────────────────────────────────────────
+
+do_repo_details=false
+do_integration_map=false
+
+case "${1:-}" in
+  --repo-details)     do_repo_details=true ;;
+  --integration-map)  do_integration_map=true ;;
+  --all|"")           do_repo_details=true; do_integration_map=true ;;
+  -h|--help)
+    echo "Usage: $0 [--all | --repo-details | --integration-map]"
+    echo ""
+    echo "Regenerate .claude/ context files without running full setup."
+    echo ""
+    echo "Options:"
+    echo "  --all               Regenerate both repo-details.md and integration-map/ (default)"
+    echo "  --repo-details      Only regenerate repo-details.md"
+    echo "  --integration-map   Only regenerate integration-map/"
+    exit 0
+    ;;
+  *)
+    die "Unknown option: $1 (use --help for usage)"
+    ;;
+esac
+
+# ─── Show staleness ────────────────────────────────────────────────────────
+
+show_age() {
+  local path="$1" label="$2"
+  if [[ -f "$path" ]]; then
+    local now mtime age_days
+    now=$(date +%s)
+    mtime=$(stat -f %m "$path" 2>/dev/null || stat -c %Y "$path" 2>/dev/null || echo 0)
+    age_days=$(( (now - mtime) / 86400 ))
+    echo -e "  ${label}: ${DIM}${age_days} days old${RESET}"
+  else
+    echo -e "  ${label}: ${DIM}not yet generated${RESET}"
+  fi
+}
+
+echo ""
+echo -e "${BOLD}Context Refresh${RESET}"
+echo ""
+if $do_repo_details; then
+  show_age "$CLAUDE_DIR/repo-details.md" "repo-details.md"
+fi
+if $do_integration_map; then
+  show_age "$CLAUDE_DIR/integration-map/README.md" "integration-map"
+fi
+echo ""
+
+# ─── Regenerate repo-details.md ─────────────────────────────────────────────
+
+regenerate_repo_details() {
+  info "Regenerating repo-details.md via Claude Code..."
+
+  local prompt
+  prompt="$(cat <<'PROMPT_EOF'
+You are generating a .claude/repo-details.md file. This file gives future Claude Code instances quick reference info about each repository in this workspace.
+
+Read the file .claude/selected-repos.txt for the list of repository directory names.
+
+For EACH repository listed:
+1. Read its CLAUDE.md if it exists (at repos/<repo-name>/CLAUDE.md)
+2. If no CLAUDE.md, read its README.md and/or package.json
+3. Extract the key information listed below
+
+Write a SINGLE file to .repo-details-tmp.md using this structure:
+
+```
+# Repository Details
+
+> Auto-generated — re-run ./cb regenerate-context to update
+
+## <repo-name>
+
+**What it does**: 2-3 sentences describing the repo's purpose.
+
+**Key commands**:
+- `command` — description
+
+**Architecture**: Notable frameworks, patterns, or conventions (2-5 bullet points).
+
+**Important rules**: Critical gotchas, things to never do, or must-follow conventions.
+```
+
+Rules:
+- Keep each repo section to 10-25 lines max — this is a quick reference, not full docs
+- Only include information you actually found in the docs — do not fabricate
+- Skip sections that have no relevant info (e.g., if a repo has no notable commands, omit "Key commands")
+- Do NOT include generic advice like "write tests" or "follow best practices"
+- Prefix the file with the header shown above
+PROMPT_EOF
+)"
+
+  local tmp_out="$WORKSPACE/.repo-details-tmp.md"
+  rm -f "$tmp_out"
+
+  if claude -p "$prompt" --model sonnet --dangerously-skip-permissions 2>/dev/null; then
+    if [[ -f "$tmp_out" ]]; then
+      mv "$tmp_out" "$CLAUDE_DIR/repo-details.md"
+      ok "Generated repo-details.md"
+    else
+      warn "Claude ran but output file was not created"
+    fi
+  else
+    rm -f "$tmp_out"
+    warn "Claude invocation failed — repo-details.md not regenerated"
+  fi
+}
+
+# ─── Regenerate integration-map ─────────────────────────────────────────────
+
+regenerate_integration_map() {
+  # Reuse the existing script with --force
+  REPOS_LIST_CHANGED=true \
+    source "$SCRIPT_DIR/generate-integration-map.sh"
+  generate_integration_map --force
+}
+
+# ─── Run ────────────────────────────────────────────────────────────────────
+
+if $do_repo_details; then
+  regenerate_repo_details
+fi
+
+if $do_integration_map; then
+  regenerate_integration_map
+fi
+
+echo ""
+ok "Context refresh complete."
