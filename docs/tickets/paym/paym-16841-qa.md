@@ -17,3 +17,13 @@ The ticket says `AuthorizationRow` should receive "just the authorization." The 
 - **`isActionsLoading`** — query-level state (has the available-actions request resolved?), not per-authorization.
 
 These are UI/interaction concerns that belong at the component boundary, not on the data model. Also documented as a Jira comment on PAYM-16841.
+
+## Can we reduce the business logic in AuthorizationsAccordionContent further?
+
+No — there's essentially none left. The file is 278 lines of pure rendering:
+
+- **AuthorizationRow** — renders a single row from an `EnrichedAuthorization`. The only "logic" is conditional styling (`is3DSPending` ternaries) and choosing which action slot to show (dropdown / spinner / empty spacer).
+- **AuthorizationActionsDropdown** — maps `availableActions` through the registry to menu items.
+- **AuthorizationsAccordionContent** — maps authorizations to rows, renders the total footer, and conditionally renders the capture modal.
+
+Zero hooks (besides `usePropertyCurrencyLib` in the row), zero state, zero callbacks defined in the file. Everything comes in via props. Splitting further would be for file-size reasons, not logic reasons.
