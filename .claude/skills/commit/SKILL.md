@@ -5,9 +5,11 @@ tools: Bash(git commit:*)
 model: haiku
 ---
 
-Commit staged changes. No confirmation needed.
+Stage all changes and commit. No confirmation needed.
 Format: `type: description` (max 100 chars). Focus on WHY.
 Types: feat | fix | docs | style | refactor | test | chore | build | ci | perf | revert | claude
+
+!`git add -A`
 
 !`git diff --staged --stat`
 
