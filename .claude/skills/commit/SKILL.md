@@ -2,7 +2,7 @@
 name: commit
 description: Quick commit - stages all changes and commits
 tools: Bash(git commit:*)
-model: haiku
+model: sonnet
 ---
 
 Stage all changes and commit. No confirmation needed.
