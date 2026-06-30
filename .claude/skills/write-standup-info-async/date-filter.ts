@@ -50,22 +50,24 @@ export function computeCutoff9amEST(
   now: Date,
   daysBack: number
 ): DateWindow {
-  const estOffset = -5;
-  const edtOffset = -4;
-  const offset = isDST(now) ? edtOffset : estOffset;
+  const offset = isEasternDST(now) ? -4 : -5;
 
-  const startLocal = new Date(now);
-  startLocal.setDate(startLocal.getDate() - daysBack);
-  startLocal.setHours(9, 0, 0, 0);
+  // Derive the current Eastern date from the UTC instant
+  const easternMs = now.getTime() + offset * 3_600_000;
+  const eastern = new Date(easternMs);
+  const y = eastern.getUTCFullYear();
+  const m = eastern.getUTCMonth();
+  const d = eastern.getUTCDate();
 
+  // 9:00 AM Eastern, daysBack days ago → UTC
   const startUTC = new Date(
-    startLocal.getTime() - offset * 60 * 60 * 1000
+    Date.UTC(y, m, d - daysBack, 9 - offset, 0, 0, 0)
   );
 
-  const endLocal = new Date(now);
-  endLocal.setHours(23, 59, 59, 999);
-
-  const endUTC = new Date(endLocal.getTime() - offset * 60 * 60 * 1000);
+  // 23:59:59.999 Eastern today → UTC
+  const endUTC = new Date(
+    Date.UTC(y, m, d, 23 - offset, 59, 59, 999)
+  );
 
   return { start: startUTC, end: endUTC };
 }
@@ -88,9 +90,14 @@ export function computeCutoffForDayName(
     throw new Error(`Unknown day name: ${dayName}`);
   }
 
-  const currentDay = now.getDay();
+  const offset = isEasternDST(now) ? -4 : -5;
+  const easternMs = now.getTime() + offset * 3_600_000;
+  const eastern = new Date(easternMs);
+  const currentDay = eastern.getUTCDay();
+  const currentHour = eastern.getUTCHours();
+
   let delta = (currentDay - targetDay + 7) % 7;
-  if (delta === 0 && now.getHours() >= 9) {
+  if (delta === 0 && currentHour >= 9) {
     delta = 0;
   } else if (delta === 0) {
     delta = 7;
@@ -99,11 +106,36 @@ export function computeCutoffForDayName(
   return computeCutoff9amEST(now, delta);
 }
 
-function isDST(date: Date): boolean {
-  const jan = new Date(date.getFullYear(), 0, 1);
-  const jul = new Date(date.getFullYear(), 6, 1);
-  const stdOffset = Math.max(jan.getTimezoneOffset(), jul.getTimezoneOffset());
-  return date.getTimezoneOffset() < stdOffset;
+/**
+ * Whether a UTC instant falls within US Eastern Daylight Time. DST runs from
+ * the second Sunday of March at 2 AM ET to the first Sunday of November at
+ * 2 AM ET. Uses hardcoded rules so the result is independent of machine tz.
+ */
+function isEasternDST(date: Date): boolean {
+  const year = date.getUTCFullYear();
+  const month = date.getUTCMonth();
+
+  if (month < 2 || month > 10) return false;
+  if (month > 2 && month < 10) return true;
+
+  if (month === 2) {
+    const d = nthSundayOfMonth(year, 2, 2);
+    return date.getTime() >= Date.UTC(year, 2, d, 7);
+  }
+
+  const d = nthSundayOfMonth(year, 10, 1);
+  return date.getTime() < Date.UTC(year, 10, d, 6);
+}
+
+/** Day-of-month of the Nth Sunday in the given month. */
+function nthSundayOfMonth(
+  year: number,
+  month: number,
+  n: number
+): number {
+  const firstDay = new Date(Date.UTC(year, month, 1)).getUTCDay();
+  const firstSunday = firstDay === 0 ? 1 : 8 - firstDay;
+  return firstSunday + 7 * (n - 1);
 }
 
 export function isPRInWindow(pr: PR, window: DateWindow): boolean {
