@@ -106,7 +106,7 @@ You are regenerating the API route map for the Cloudbeds MFD ecosystem.
 
 IMPORTANT: Write your output to docs/reference/api-route-map.md. This is the ONLY file you should create or modify.
 
-Search every repository in the ./repos directory (not just the selected ones in .claude/selected-repos.txt — ALL repos in ./repos/).
+Search every repository in the ./repos directory (not just the selected ones in .claude/selected-repos.txt — ALL repos in ./repos/). Also check .claude/selected-repo-paths.txt for repos that may live outside repos/ — read from their actual paths.
 
 Also consult Unblocked for institutional context about the API routes (use the mcp__unblocked__context_research tool with high effort).
 
