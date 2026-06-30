@@ -7,3 +7,4 @@
 - [x] slack-catchup: Store raw NDJSON data and add --prev flag for replay
 - [x] Add todo list location (docs/todos/todo.md) to CLAUDE.md directory structure
 - [x] slack-catchup: Format Priority Summary as header on own line with numbered items
+- [x] slack-catchup: Archive final output to ./temp/slack-catchups/ (skip for --prev)

@@ -18,6 +18,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE="$(cd "$SCRIPT_DIR/.." && pwd)"
 SAVE_DIR="$WORKSPACE/docs/slack-catchup"
 RAW_DATA_DIR="$WORKSPACE/temp/slack-catchup-raw"
+CATCHUP_ARCHIVE_DIR="$WORKSPACE/temp/slack-catchups"
 PROCESS_SCRIPT="$WORKSPACE/.claude/skills/slack-catchup/scripts/process-slack-data.sh"
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
@@ -154,6 +155,13 @@ if [[ "$SAVE" == true ]]; then
   echo "$output" > "$filename"
   ok "Saved to $filename"
 fi
+
+# ─── Archive ─────────────────────────────────────────────────────────────────
+
+mkdir -p "$CATCHUP_ARCHIVE_DIR"
+archive_file="$CATCHUP_ARCHIVE_DIR/$(date +%Y-%m-%d_%H-%M).md"
+echo "$output" > "$archive_file"
+ok "Archived to $archive_file"
 
 elapsed=$(( SECONDS - start_time ))
 echo ""
