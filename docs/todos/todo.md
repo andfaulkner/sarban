@@ -5,3 +5,4 @@
 - [ ] PAYM-16402: Implement the ticket (pending go-ahead)
 - [x] slack-catchup: Convert markdown links to clickable terminal hyperlinks (OSC 8)
 - [x] slack-catchup: Store raw NDJSON data and add --prev flag for replay
+- [x] Add todo list location (docs/todos/todo.md) to CLAUDE.md directory structure
