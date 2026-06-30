@@ -21,7 +21,20 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
-DOCKER_FRONTEND_DIR="$WORKSPACE_DIR/repos/mfd-docker-frontend"
+
+# ─── Path indirection (repos may live outside repos/) ───────────────────────
+
+declare -A DIR_PATH=()
+_paths_file="$WORKSPACE_DIR/.claude/selected-repo-paths.txt"
+if [[ -f "$_paths_file" ]]; then
+  while IFS=$'\t' read -r _rname _rpath; do
+    [[ -z "$_rname" || -z "$_rpath" ]] && continue
+    DIR_PATH["$_rname"]="$_rpath"
+  done < "$_paths_file"
+fi
+unset _paths_file _rname _rpath
+
+DOCKER_FRONTEND_DIR="${DIR_PATH[mfd-docker-frontend]:-$WORKSPACE_DIR/repos/mfd-docker-frontend}"
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
 

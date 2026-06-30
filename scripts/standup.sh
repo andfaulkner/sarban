@@ -20,6 +20,16 @@ SELECTED_REPOS="$CLAUDE_DIR/selected-repos.txt"
 ENV_FILE="$ROOT_DIR/.env"
 REPOS_DIR="$ROOT_DIR/repos"
 
+declare -A DIR_PATH=()
+_paths_file="$CLAUDE_DIR/selected-repo-paths.txt"
+if [[ -f "$_paths_file" ]]; then
+  while IFS=$'\t' read -r _rname _rpath; do
+    [[ -z "$_rname" || -z "$_rpath" ]] && continue
+    DIR_PATH["$_rname"]="$_rpath"
+  done < "$_paths_file"
+fi
+unset _paths_file _rname _rpath
+
 # ─── Colors ──────────────────────────────────────────────────────────────────
 
 if [[ -t 2 ]]; then
@@ -162,7 +172,7 @@ fi
 QUALIFYING_REPOS=()
 while IFS= read -r repo; do
   [[ -z "$repo" || "$repo" == "#"* ]] && continue
-  repo_dir="$REPOS_DIR/$repo"
+  repo_dir="${DIR_PATH[$repo]:-$REPOS_DIR/$repo}"
   [[ -d "$repo_dir/.git" ]] || continue
   QUALIFYING_REPOS+=("$repo")
 done < "$SELECTED_REPOS"
@@ -186,7 +196,7 @@ is_lockfile_only() {
 OUTPUT=""
 
 for repo in "${QUALIFYING_REPOS[@]}"; do
-  repo_dir="$REPOS_DIR/$repo"
+  repo_dir="${DIR_PATH[$repo]:-$REPOS_DIR/$repo}"
   repo_output=""
   has_activity=false
 

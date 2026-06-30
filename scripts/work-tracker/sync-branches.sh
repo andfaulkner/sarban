@@ -12,6 +12,7 @@
 set -euo pipefail
 
 source "$(dirname "${BASH_SOURCE[0]}")/lib.sh"
+# DIR_PATH is bootstrapped by lib.sh from selected-repo-paths.txt
 
 QUIET=false
 for arg in "$@"; do
@@ -31,7 +32,7 @@ discovered=0
 updated=0
 
 while IFS= read -r repo; do
-  repo_dir="$WT_REPOS_DIR/$repo"
+  repo_dir="${DIR_PATH[$repo]:-$WT_REPOS_DIR/$repo}"
   [[ -d "$repo_dir/.git" ]] || continue
 
   base_branch="$(get_base_branch "$repo")"

@@ -10,8 +10,20 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
-REPOS_DIR="$WORKSPACE_DIR/repos"
-DOCKER_FRONTEND_DIR="$REPOS_DIR/mfd-docker-frontend"
+
+# ─── Path indirection (repos may live outside repos/) ───────────────────────
+
+declare -A DIR_PATH=()
+_paths_file="$WORKSPACE_DIR/.claude/selected-repo-paths.txt"
+if [[ -f "$_paths_file" ]]; then
+  while IFS=$'\t' read -r _rname _rpath; do
+    [[ -z "$_rname" || -z "$_rpath" ]] && continue
+    DIR_PATH["$_rname"]="$_rpath"
+  done < "$_paths_file"
+fi
+unset _paths_file _rname _rpath
+
+DOCKER_FRONTEND_DIR="${DIR_PATH[mfd-docker-frontend]:-$WORKSPACE_DIR/repos/mfd-docker-frontend}"
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
 
@@ -28,7 +40,7 @@ freshly_cloned=false
 
 if [[ ! -d "$DOCKER_FRONTEND_DIR" ]]; then
   echo ""
-  echo -e "${YELLOW}mfd-docker-frontend not found in repos/.${RESET}"
+  echo -e "${YELLOW}mfd-docker-frontend not found at ${DOCKER_FRONTEND_DIR}.${RESET}"
   echo -e "Cloning from ${CYAN}cloudbeds/mfd-docker-frontend${RESET}..."
   echo ""
 
