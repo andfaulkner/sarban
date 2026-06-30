@@ -228,46 +228,104 @@ cmd_pull() {
     shift
   fi
 
-  local failed_repos=()
+  local tmpdir
+  tmpdir=$(mktemp -d)
+  trap "rm -rf '$tmpdir'" RETURN
+
+  local repos=()
+  local pids=()
 
   while IFS= read -r repo; do
     repo_exists "$repo" || continue
-    local branch
-    branch=$(run_in_repo "$repo" branch --show-current)
+    repos+=("$repo")
 
-    if $verbose; then
-      echo -e "  ${BOLD}${repo}${RESET} (${branch})"
-      local output
-      if output=$(git -C "$REPOS_DIR/$repo" pull --ff-only 2>&1); then
-        echo "$output" | sed 's/^/    /'
+    (
+      branch=$(run_in_repo "$repo" branch --show-current)
+      echo "$branch" > "$tmpdir/${repo}.branch"
+      if git -C "$REPOS_DIR/$repo" pull --ff-only > "$tmpdir/${repo}.out" 2>&1; then
+        echo 0 > "$tmpdir/${repo}.rc"
       else
-        echo "$output" | sed 's/^/    /'
-        echo -e "    ${RED}pull failed${RESET}"
-        failed_repos+=("$repo")
+        echo 1 > "$tmpdir/${repo}.rc"
       fi
-      echo ""
-    else
-      printf "  %-35s " "${repo} (${branch})"
-      local output
-      if output=$(run_in_repo "$repo" pull --ff-only 2>&1); then
+    ) &
+    pids+=($!)
+  done < <(get_selected_repos)
+
+  for pid in "${pids[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+
+  local failed_repos=()
+  local updated_repos=()
+  local uptodate_repos=()
+
+  for repo in "${repos[@]}"; do
+    local branch rc output
+    branch=$(<"$tmpdir/${repo}.branch")
+    rc=$(<"$tmpdir/${repo}.rc")
+    output=$(<"$tmpdir/${repo}.out")
+
+    if [[ "$rc" -eq 0 ]]; then
+      if echo "$output" | grep -q "Already up to date"; then
+        uptodate_repos+=("$repo")
+      else
+        updated_repos+=("$repo")
+      fi
+      if $verbose; then
+        echo -e "  ${BOLD}${repo}${RESET} (${branch})"
+        echo "$output" | sed 's/^/    /'
+        echo ""
+      else
+        printf "  %-35s " "${repo} (${branch})"
         if echo "$output" | grep -q "Already up to date"; then
           echo -e "${DIM}up to date${RESET}"
         else
           echo -e "${GREEN}updated${RESET}"
         fi
+      fi
+    else
+      failed_repos+=("$repo")
+      if $verbose; then
+        echo -e "  ${BOLD}${repo}${RESET} (${branch})"
+        echo "$output" | sed 's/^/    /'
+        echo -e "    ${RED}pull failed${RESET}"
+        echo ""
       else
+        printf "  %-35s " "${repo} (${branch})"
         echo -e "${RED}failed${RESET}"
         echo "$output" | head -3 | sed 's/^/    /'
-        failed_repos+=("$repo")
       fi
     fi
-  done < <(get_selected_repos)
+  done
+
+  echo ""
+  local printed=false
+
+  if [[ ${#uptodate_repos[@]} -gt 0 ]]; then
+    echo -e "${DIM}${BOLD}No changes in ${#uptodate_repos[@]} repo(s):${RESET}"
+    for repo in "${uptodate_repos[@]}"; do
+      local branch=$(<"$tmpdir/${repo}.branch")
+      echo -e "  ${DIM}•${RESET} ${DIM}${repo}${RESET} ${CYAN}(${branch})${RESET}"
+    done
+    printed=true
+  fi
+
+  if [[ ${#updated_repos[@]} -gt 0 ]]; then
+    $printed && echo ""
+    echo -e "${GREEN}${BOLD}Updated ${#updated_repos[@]} repo(s):${RESET}"
+    for repo in "${updated_repos[@]}"; do
+      local branch=$(<"$tmpdir/${repo}.branch")
+      echo -e "  ${GREEN}•${RESET} ${repo} ${CYAN}(${branch})${RESET}"
+    done
+    printed=true
+  fi
 
   if [[ ${#failed_repos[@]} -gt 0 ]]; then
-    echo ""
+    $printed && echo ""
     echo -e "${RED}${BOLD}Failed to update ${#failed_repos[@]} repo(s):${RESET}"
     for repo in "${failed_repos[@]}"; do
-      echo -e "  ${RED}•${RESET} ${repo}"
+      local branch=$(<"$tmpdir/${repo}.branch")
+      echo -e "  ${RED}•${RESET} ${repo} ${CYAN}(${branch})${RESET}"
     done
     return 1
   fi
@@ -299,8 +357,16 @@ cmd_checkout() {
 }
 
 cmd_log() {
-  local target_repo="${1:-}"
-  local count="${2:-5}"
+  local target_repo=""
+  local count=5
+
+  # If first arg is a number, treat it as count for all repos
+  if [[ "${1:-}" =~ ^[0-9]+$ ]]; then
+    count="$1"
+  elif [[ -n "${1:-}" ]]; then
+    target_repo="$1"
+    [[ "${2:-}" =~ ^[0-9]+$ ]] && count="$2"
+  fi
 
   if [[ -n "$target_repo" ]]; then
     if repo_exists "$target_repo"; then
@@ -332,23 +398,49 @@ cmd_pr() {
     exit 1
   fi
 
+  local pr_fields="number,title,url"
+  local pr_template='{{range .}}{{.number}}{{"\t"}}{{.title}}{{"\t"}}{{.url}}{{"\n"}}{{end}}'
+
+  format_pr_rows() {
+    awk -F'\t' '{printf "  \033]8;;%s\007\033[0;34;47m#%s\033[0m\033]8;;\007  %s\n", $3, $1, $2}'
+  }
+
   if [[ -n "$target_repo" ]]; then
     if repo_exists "$target_repo"; then
       echo -e "${BOLD}${CYAN}${target_repo}${RESET}"
-      (cd "$(repo_path "$target_repo")" && gh pr list --author @me 2>/dev/null) || echo "  (no PRs or not a GitHub repo)"
+      (cd "$(repo_path "$target_repo")" && gh pr list --author @me --json "$pr_fields" --template "$pr_template" 2>/dev/null) | format_pr_rows || echo "  (no PRs or not a GitHub repo)"
     fi
     return
   fi
 
+  local tmpdir
+  tmpdir=$(mktemp -d)
+  trap "rm -rf '$tmpdir'" RETURN
+
+  local repos=()
+  local pids=()
+
   while IFS= read -r repo; do
     repo_exists "$repo" || continue
-    local prs
-    prs=$(cd "$(repo_path "$repo")" && gh pr list --author @me --limit 5 2>/dev/null) || continue
-    [[ -z "$prs" ]] && continue
-    echo -e "${BOLD}${CYAN}${repo}${RESET}"
-    echo "$prs" | sed 's/^/  /'
-    echo ""
+    repos+=("$repo")
+
+    (
+      cd "$(repo_path "$repo")" && gh pr list --author @me --limit 5 --json "$pr_fields" --template "$pr_template" > "$tmpdir/${repo}.out" 2>/dev/null
+    ) &
+    pids+=($!)
   done < <(get_selected_repos)
+
+  for pid in "${pids[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+
+  for repo in "${repos[@]}"; do
+    local outfile="$tmpdir/${repo}.out"
+    [[ -s "$outfile" ]] || continue
+    echo -e "${BOLD}${CYAN}${repo}${RESET}"
+    format_pr_rows < "$outfile"
+    echo ""
+  done
 }
 
 cmd_help() {

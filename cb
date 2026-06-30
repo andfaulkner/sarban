@@ -73,7 +73,7 @@ check_staleness() {
       name=$(basename "$(dirname "$path")")/$(basename "$path")
       [[ "$name" == ".claude/repo-details.md" ]] && name="repo-details.md"
       [[ "$name" == "integration-map/README.md" ]] && name="integration-map"
-      echo -e "  ${YELLOW}⚠  ${name} is ${age_days} days old.${RESET} Run ${CYAN}./cb setup${RESET} to regenerate."
+      echo -e "  ${YELLOW}⚠  ${name} is ${age_days} days old.${RESET} Run ${CYAN}./cb regenerate-context${RESET} to regenerate."
     fi
   done
   [[ "$warned" == true ]] && echo ""
@@ -105,8 +105,10 @@ COMMANDS=(
   "standup:Generate daily standup write-up via Claude Code:standup"
   "briefing:View or generate morning standup briefing (auto-runs at 8\:15 AM):briefing"
   "test:Run workspace tests:test"
+  "regenerate-context:Regenerate stale repo-details.md and integration-map (--all, --repo-details, --integration-map):regenerate-context.sh"
   "regenerate-api-routes:Regenerate the API route map (scans all repos, ~30 min):recreate-api-routes/regenerate-api-route-map.sh"
   "rebuild-frontend:Rebuild all MFE Docker containers (clears cache, restarts):rebuild-frontend.sh"
+  "docker-monitor:Real-time Docker container monitor TUI (stats, logs, actions):docker-monitor/bin/docker-monitor.js"
   "help:Show this help message:"
 )
 
@@ -178,6 +180,9 @@ run_command() {
     rebuild-frontend)
       exec "$SCRIPTS_DIR/rebuild-frontend.sh" "$@"
       ;;
+    docker-monitor)
+      exec node "$SCRIPTS_DIR/docker-monitor/bin/docker-monitor.js" "$@"
+      ;;
     fix-git)
       source "$SCRIPTS_DIR/setup/setup-git-credentials.sh"
       setup_git_credentials
@@ -202,6 +207,9 @@ run_command() {
       ;;
     briefing)
       exec "$SCRIPTS_DIR/briefing/generate-briefing.sh" "$@"
+      ;;
+    regenerate-context)
+      exec "$SCRIPTS_DIR/regenerate-context.sh" "$@"
       ;;
     regenerate-api-routes)
       exec "$SCRIPTS_DIR/recreate-api-routes/regenerate-api-route-map.sh" "$@"
@@ -250,18 +258,20 @@ show_help() {
   echo -e "    ${CYAN}launch-frontend${RESET}  Start MFE Docker dev environment (setup or start)"
   echo -e "    ${CYAN}fix-environment${RESET}  Triage a broken MFD frontend (containers, Traefik, cookies)"
   echo -e "    ${CYAN}rebuild-frontend${RESET} Rebuild all MFE Docker containers (clears cache, restarts)"
+  echo -e "    ${CYAN}docker-monitor${RESET}   Real-time Docker container monitor TUI (stats, logs, actions)"
   echo ""
   echo -e "  ${BOLD}Other${RESET}"
   echo -e "    ${CYAN}fix-git${RESET}       Configure repos for HTTPS auth (fixes git in Claude Code sandbox)"
   echo -e "    ${CYAN}jira-tickets${RESET}  Display your assigned Jira tickets sorted by status"
   echo -e "    ${CYAN}github-prs${RESET}    List your open GitHub pull requests with links"
-  echo -e "    ${CYAN}slack-catchup${RESET} Catch up on Slack — missed messages, threads, promises (last 20d)"
+  echo -e "    ${CYAN}slack-catchup${RESET} Catch up on Slack — missed messages, threads, promises (last 14d)"
   echo -e "    ${CYAN}standup${RESET}       Generate daily standup write-up (accepts day name or N days back)"
   echo -e "    ${CYAN}briefing${RESET}      Morning standup briefing (--install to set up 8:15 AM daemon)"
   echo -e "    ${CYAN}post-pr${RESET}       Post a PR to Slack with tagged reviewers"
   echo -e "    ${CYAN}open-property${RESET}      Open a property dashboard in Chrome (--prod for production)"
   echo -e "    ${CYAN}create-pbl${RESET}         Create a Pay By Link on a staging property"
   echo -e "    ${CYAN}create-reservation${RESET} Create a reservation on a staging property"
+  echo -e "    ${CYAN}regenerate-context${RESET}  Regenerate stale repo-details.md and integration-map/"
   echo -e "    ${CYAN}test${RESET}          Run workspace tests (pass vitest args, e.g. --project clone-repos)"
   echo -e "    ${CYAN}regenerate-api-routes${RESET}  Regenerate docs/reference/api-route-map.md (~30 min)"
   echo -e "    ${CYAN}help${RESET}          Show this help message"
@@ -294,6 +304,7 @@ interactive_select() {
     "launch-frontend|Start MFE Docker dev environment (setup or start)|launch-frontend|Frontend"
     "fix-environment|Triage a broken MFD frontend (containers, Traefik, cookies)|fix-environment|Frontend"
     "rebuild-frontend|Rebuild all MFE Docker containers (clears cache, restarts)|rebuild-frontend|Frontend"
+    "docker-monitor|Real-time Docker container monitor TUI (stats, logs, actions)|docker-monitor|Frontend"
     "jira-tickets|Display your assigned Jira tickets sorted by status|jira-tickets|Productivity"
     "github-prs|List your open GitHub pull requests with links|github-prs|Productivity"
     "slack-catchup|Catch up on Slack — missed messages, threads, promises|slack-catchup|Productivity"
@@ -303,6 +314,7 @@ interactive_select() {
     "create-reservation|Create a test reservation on a selected property|create-reservation|Staging"
     "open-property|Open a property in Chrome (--prod for production)|open-property|Staging"
     "create-pbl|Create a Pay By Link on a staging property|create-pbl|Staging"
+    "regenerate-context|Regenerate stale repo-details.md and integration-map|regenerate-context|Docs"
     "regenerate-api-routes|Regenerate API route map (scans all repos, ~30 min)|regenerate-api-routes|Docs"
     "test|Run workspace tests|test|Testing"
   )
@@ -361,43 +373,247 @@ interactive_select() {
   }
 
   _rebuild_menu
-  local count=${#menu_names[@]}
+  local total=${#menu_names[@]}
+
+  # ── Fuzzy search state ──
+  local search_query=""
+  local -a vis_indices=()
+  local vis_count=0
   local selected=0
+  local scroll_top=0
+  local term_lines=0
+
+  _fuzzy_match() {
+    local query="${1,,}" target="${2,,}"
+    local qi=0 qlen=${#query}
+    for (( ti=0; ti<${#target} && qi<qlen; ti++ )); do
+      [[ "${query:$qi:1}" == "${target:$ti:1}" ]] && ((++qi)) || true
+    done
+    (( qi == qlen ))
+  }
+
+  _apply_filter() {
+    vis_indices=()
+    local i
+    if [[ -z "$search_query" ]]; then
+      for (( i=0; i<total; i++ )); do vis_indices+=("$i"); done
+    else
+      for (( i=0; i<total; i++ )); do
+        if _fuzzy_match "$search_query" "${menu_names[$i]} ${menu_descs[$i]}"; then
+          vis_indices+=("$i")
+        fi
+      done
+    fi
+    vis_count=${#vis_indices[@]}
+    if (( selected >= vis_count )); then
+      selected=$(( vis_count > 0 ? vis_count - 1 : 0 ))
+    fi
+  }
+
+  _apply_filter
+
+  _highlight_name() {
+    local query="$1" name="$2"
+    [[ -z "$query" ]] && { printf '%s' "$name"; return; }
+    local lq="${query,,}" ln="${name,,}"
+    local out="" qi=0 qlen=${#query}
+    for (( ti=0; ti<${#name}; ti++ )); do
+      if (( qi < qlen )) && [[ "${ln:$ti:1}" == "${lq:$qi:1}" ]]; then
+        out+="${GREEN}${name:$ti:1}${RESET}"
+        ((++qi))
+      else
+        out+="${name:$ti:1}"
+      fi
+    done
+    printf '%s' "$out"
+  }
+
+  # ── Scroll management ──
+  # Adjusts scroll_top so the selected item is within the visible viewport.
+  # Category headers in category-sort mode consume extra lines, so we
+  # simulate rendering to compute how many items actually fit.
+  _adjust_scroll() {
+    # Detect terminal height — try $LINES, stty, tput, then fallback to 24
+    term_lines=${LINES:-0}
+    if (( term_lines <= 0 )); then
+      local _sz
+      _sz=$(stty size 2>/dev/null) || true
+      if [[ -n "$_sz" ]]; then term_lines=${_sz%% *}; fi
+    fi
+    if (( term_lines <= 0 )); then
+      term_lines=$(tput lines 2>/dev/null || echo 24)
+    fi
+    # 5 chrome lines: blank + title + top-indicator + bottom-indicator + hints
+    local avail=$(( term_lines - 5 ))
+    if (( avail < 3 )); then avail=3; fi
+
+    if (( vis_count == 0 )); then
+      scroll_top=0
+      return 0
+    fi
+
+    # Clamp selected defensively
+    if (( selected < 0 )); then selected=0; fi
+    if (( selected >= vis_count )); then selected=$((vis_count - 1)); fi
+
+    # If selected is above viewport, snap to it
+    if (( selected < scroll_top )); then
+      scroll_top=$selected
+    fi
+
+    # Count display lines from scroll_top through selected
+    local _lines=0 _prev_cat="" _vi _ri _ih _mode="${sort_modes[$sort_idx]}"
+    for (( _vi=scroll_top; _vi<=selected; _vi++ )); do
+      _ri=${vis_indices[$_vi]}
+      _ih=1
+      if [[ -z "$search_query" && "$_mode" == "category" ]]; then
+        if [[ "${menu_cats[$_ri]}" != "$_prev_cat" ]]; then
+          if [[ -n "$_prev_cat" ]]; then ((_ih+=1)); fi
+          ((_ih+=1))
+        fi
+        _prev_cat="${menu_cats[$_ri]}"
+      fi
+      _lines=$((_lines + _ih))
+    done
+
+    # If selected doesn't fit, advance scroll_top until it does
+    while (( _lines > avail && scroll_top < selected )); do
+      scroll_top=$((scroll_top + 1))
+      _lines=0
+      _prev_cat=""
+      for (( _vi=scroll_top; _vi<=selected; _vi++ )); do
+        _ri=${vis_indices[$_vi]}
+        _ih=1
+        if [[ -z "$search_query" && "$_mode" == "category" ]]; then
+          if [[ "${menu_cats[$_ri]}" != "$_prev_cat" ]]; then
+            if [[ -n "$_prev_cat" ]]; then ((_ih+=1)); fi
+            ((_ih+=1))
+          fi
+          _prev_cat="${menu_cats[$_ri]}"
+        fi
+        _lines=$((_lines + _ih))
+      done
+    done
+    return 0
+  }
 
   # Use alternate screen buffer so the menu doesn't pollute scrollback
   tput smcup 2>/dev/null || true
   tput civis 2>/dev/null || true
   trap '_cleanup_menu' EXIT INT
+  trap '_draw_menu' WINCH
 
   _cleanup_menu() {
+    trap '' WINCH
     tput cnorm 2>/dev/null || true
     tput rmcup 2>/dev/null || true
     stty sane 2>/dev/null || true
   }
 
   _draw_menu() {
+    _adjust_scroll
     tput cup 0 0 2>/dev/null || printf "\033[H"
-    printf "\033[J"  # clear screen from cursor
+    printf "\033[J"
     echo ""
-    echo "${BOLD}cb${RESET} — Cloudbeds workspace CLI"
-    echo ""
-    local i last_cat=""
-    local mode="${sort_modes[$sort_idx]}"
-    for i in $(seq 0 $((count - 1))); do
-      # Show category headers when sorting by category
-      if [[ "$mode" == "category" && "${menu_cats[$i]}" != "$last_cat" ]]; then
-        if [[ -n "$last_cat" ]]; then echo ""; fi
-        printf "  ${BOLD}${YELLOW}%s${RESET}\n" "${menu_cats[$i]}"
-        last_cat="${menu_cats[$i]}"
-      fi
-      if [[ $i -eq $selected ]]; then
-        printf "  ${CYAN}${BOLD}▸ %-22s${RESET} %s\n" "${menu_names[$i]}" "${menu_descs[$i]}"
+
+    # ── Header ──
+    if [[ -n "$search_query" ]]; then
+      printf "  ${BOLD}>${RESET} ${GREEN}%s${RESET}${DIM}|${RESET}" "$search_query"
+      if (( vis_count == 0 )); then
+        printf "  ${RED}no matches${RESET}"
       else
-        printf "    %-22s ${DIM}%s${RESET}\n" "${menu_names[$i]}" "${menu_descs[$i]}"
+        printf "  ${DIM}%d of %d${RESET}" "$vis_count" "$total"
       fi
-    done
-    echo ""
-    printf "  ${DIM}↑/↓ Navigate  Enter Select  Tab Sort: %-12s  Esc/q Quit${RESET}" "${sort_modes[$sort_idx]}"
+      printf "\n"
+    else
+      printf "${BOLD}cb${RESET} — Cloudbeds workspace CLI\n"
+    fi
+
+    # ── Scroll-up indicator (or blank separator) ──
+    if (( scroll_top > 0 )); then
+      printf "  ${DIM}▲ %d above${RESET}\n" "$scroll_top"
+    else
+      echo ""
+    fi
+
+    # ── Items viewport ──
+    if (( vis_count == 0 )); then
+      printf "  ${DIM}No commands match your search${RESET}\n"
+      echo ""
+    else
+      local last_cat="" mode="${sort_modes[$sort_idx]}"
+      local avail=$(( term_lines - 5 ))
+      if (( avail < 3 )); then avail=3; fi
+      local lines_rendered=0 items_rendered=0
+      local vi ri
+
+      for (( vi=scroll_top; vi<vis_count; vi++ )); do
+        ri=${vis_indices[$vi]}
+
+        # Compute how many display lines this item needs
+        local item_h=1 needs_cat_header=false
+        if [[ -z "$search_query" && "$mode" == "category" ]]; then
+          if [[ "${menu_cats[$ri]}" != "$last_cat" ]]; then
+            needs_cat_header=true
+            if [[ -n "$last_cat" ]]; then item_h=$((item_h + 1)); fi
+            item_h=$((item_h + 1))
+          fi
+        fi
+
+        # Stop if this item won't fit
+        if (( lines_rendered + item_h > avail )); then
+          break
+        fi
+
+        # Render category header
+        if [[ "$needs_cat_header" == true ]]; then
+          if [[ -n "$last_cat" ]]; then echo ""; fi
+          printf "  ${BOLD}${YELLOW}%s${RESET}\n" "${menu_cats[$ri]}"
+          last_cat="${menu_cats[$ri]}"
+        fi
+
+        # Render item
+        local name="${menu_names[$ri]}"
+        local desc="${menu_descs[$ri]}"
+        local nlen=${#name}
+        local pad=$(( 22 - nlen ))
+        if (( pad < 1 )); then pad=1; fi
+        local padding
+        printf -v padding '%*s' "$pad" ""
+
+        if (( vi == selected )); then
+          if [[ -n "$search_query" ]]; then
+            printf "  ${CYAN}${BOLD}▸${RESET} %s%s %s\n" "$(_highlight_name "$search_query" "$name")" "$padding" "$desc"
+          else
+            printf "  ${CYAN}${BOLD}▸ %-22s${RESET} %s\n" "$name" "$desc"
+          fi
+        else
+          if [[ -n "$search_query" ]]; then
+            printf "    %s%s ${DIM}%s${RESET}\n" "$(_highlight_name "$search_query" "$name")" "$padding" "$desc"
+          else
+            printf "    %-22s ${DIM}%s${RESET}\n" "$name" "$desc"
+          fi
+        fi
+
+        lines_rendered=$((lines_rendered + item_h))
+        items_rendered=$((items_rendered + 1))
+      done
+
+      # ── Scroll-down indicator (or blank separator) ──
+      local remaining=$(( vis_count - scroll_top - items_rendered ))
+      if (( remaining > 0 )); then
+        printf "  ${DIM}▼ %d below${RESET}\n" "$remaining"
+      else
+        echo ""
+      fi
+    fi
+
+    # ── Footer hints ──
+    if [[ -n "$search_query" ]]; then
+      printf "  ${DIM}Type to filter  Bksp Delete  Esc Clear  Enter Select${RESET}"
+    else
+      printf "  ${DIM}↑/↓ Navigate  Enter Select  Type to search  Tab Sort: %-12s  Esc/q Quit${RESET}" "${sort_modes[$sort_idx]}"
+    fi
   }
 
   _draw_menu
@@ -406,46 +622,70 @@ interactive_select() {
     IFS= read -rsn1 key
 
     case "$key" in
-      $'\x1b')  # Escape sequence (arrow keys) or bare Escape (quit)
+      $'\x1b')  # Escape sequence or bare Escape
         read -rsn1 -t 0.1 k2
         if [[ -z "$k2" ]]; then
-          _cleanup_menu
-          trap - EXIT INT
-          printf "\n"
-          exit 0
-        fi
-        read -rsn1 -t 0.1 k3
-        case "$k3" in
-          A) selected=$(( (selected - 1 + count) % count )) ;;
-          B) selected=$(( (selected + 1) % count )) ;;
-        esac
-        ;;
-      $'\t')  # Tab — cycle sort mode
-        local prev_cmd="${menu_cmds[$selected]}"
-        sort_idx=$(( (sort_idx + 1) % ${#sort_modes[@]} ))
-        _rebuild_menu
-        count=${#menu_names[@]}
-        # Try to keep the same item selected
-        selected=0
-        for i in "${!menu_cmds[@]}"; do
-          if [[ "${menu_cmds[$i]}" == "$prev_cmd" ]]; then
-            selected=$i
-            break
+          if [[ -n "$search_query" ]]; then
+            search_query=""
+            _apply_filter
+            selected=0
+          else
+            _cleanup_menu; trap - EXIT INT; printf "\n"; exit 0
           fi
-        done
+        else
+          read -rsn1 -t 0.1 k3
+          case "$k3" in
+            A) (( vis_count > 0 )) && selected=$(( (selected - 1 + vis_count) % vis_count )) ;;
+            B) (( vis_count > 0 )) && selected=$(( (selected + 1) % vis_count )) ;;
+          esac
+        fi
+        ;;
+      $'\x7f'|$'\b')  # Backspace
+        if [[ -n "$search_query" ]]; then
+          search_query="${search_query%?}"
+          _apply_filter
+        fi
+        ;;
+      $'\x15')  # Ctrl+U — clear entire search
+        if [[ -n "$search_query" ]]; then
+          search_query=""
+          _apply_filter
+          selected=0
+        fi
+        ;;
+      $'\t')  # Tab — cycle sort mode (only when not searching)
+        if [[ -z "$search_query" ]]; then
+          local prev_cmd="${menu_cmds[${vis_indices[$selected]:-0}]}"
+          sort_idx=$(( (sort_idx + 1) % ${#sort_modes[@]} ))
+          _rebuild_menu
+          total=${#menu_names[@]}
+          _apply_filter
+          selected=0
+          local i
+          for i in "${!vis_indices[@]}"; do
+            [[ "${menu_cmds[${vis_indices[$i]}]}" == "$prev_cmd" ]] && { selected=$i; break; }
+          done
+        fi
         ;;
       "")  # Enter — run the selected command
-        _cleanup_menu
-        trap - EXIT INT
-        echo ""
-        run_command "${menu_cmds[$selected]}"
-        return
+        if (( vis_count > 0 )); then
+          local cmd="${menu_cmds[${vis_indices[$selected]}]}"
+          _cleanup_menu; trap - EXIT INT; echo ""
+          run_command "$cmd"
+          return
+        fi
         ;;
-      q|Q)
-        _cleanup_menu
-        trap - EXIT INT
-        printf "\n"
-        exit 0
+      [qQ])  # q/Q — quit only when not searching, otherwise it's a search char
+        if [[ -z "$search_query" ]]; then
+          _cleanup_menu; trap - EXIT INT; printf "\n"; exit 0
+        else
+          search_query+="$key"
+          _apply_filter
+        fi
+        ;;
+      [[:print:]])  # Any printable char — start/continue search
+        search_query+="$key"
+        _apply_filter
         ;;
       *) continue ;;
     esac
@@ -463,7 +703,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"

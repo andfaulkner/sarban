@@ -2,7 +2,7 @@
 name: slack-catchup
 description: >
   Scan Slack for missed messages, unanswered threads, unfulfilled promises,
-  and DMs needing attention over the last 20 days. Read-only — never posts,
+  and DMs needing attention over the last 14 days. Read-only — never posts,
   reacts, or modifies anything in Slack.
   TRIGGER when: user wants to catch up on Slack, check what they missed,
   find unanswered messages, or audit their Slack responsiveness.
@@ -21,7 +21,7 @@ allowed-tools: >
 
 # Slack Catchup
 
-Scan the user's Slack activity over the last 20 days and produce a report of
+Scan the user's Slack activity over the last 14 days and produce a report of
 messages they may have missed, threads waiting on them, and promises they may
 not have fulfilled.
 
@@ -44,7 +44,7 @@ and presenter — the bash scripts are the analysts.
 
 - **My Slack user ID**: `U073M8K9A73`
 - **My name**: Andrew Faulkner
-- **Lookback**: 20 days
+- **Lookback**: 14 days
 - **Skill scripts dir**: `$SKILL_DIR/scripts/` (where `$SKILL_DIR` is the
   directory containing this SKILL.md)
 - **Workspace**: cloudbeds.slack.com
@@ -59,13 +59,13 @@ TMP_DIR="${CLAUDE_JOB_DIR:-/tmp}/slack-catchup-$$"
 mkdir -p "$TMP_DIR"
 ```
 
-Calculate the date boundary (20 days ago as a Unix timestamp):
+Calculate the date boundary (14 days ago as a Unix timestamp):
 
 ```bash
 if [[ "$(uname)" == "Darwin" ]]; then
-  OLDEST_TS=$(date -v-20d +%s)
+  OLDEST_TS=$(date -v-14d +%s)
 else
-  OLDEST_TS=$(date -d '20 days ago' +%s)
+  OLDEST_TS=$(date -d '14 days ago' +%s)
 fi
 ```
 
@@ -232,3 +232,39 @@ When writing NDJSON files from MCP results:
 - If a field is missing from the MCP result, use `null` or `""`
 - Thread timestamps from Slack look like `"1234567890.123456"` — always
   include the decimal portion
+
+## Permalink Extraction — CRITICAL
+
+**Every single message MUST have a permalink.** The final report links every
+channel name, every message, every thread, and every DM to a clickable Slack
+URL. Missing permalinks degrade the report severely.
+
+### Extraction priority
+
+1. **Use the permalink from the MCP result** if present. Both
+   `slack_search_public_and_private` and `slack_read_thread` return
+   permalinks in their output — look for URLs matching
+   `https://cloudbeds.slack.com/archives/...`.
+
+2. **Construct a fallback URL** if the MCP result doesn't include a permalink.
+   The format is deterministic:
+   ```
+   https://cloudbeds.slack.com/archives/{channel_id}/p{ts_without_dot}
+   ```
+   For example, channel `C04N8BXHZ` and ts `1749900000.123456` becomes:
+   ```
+   https://cloudbeds.slack.com/archives/C04N8BXHZ/p1749900000123456
+   ```
+   Strip the dot from the timestamp and prepend `p`.
+
+3. **For thread replies**, append thread context:
+   ```
+   https://cloudbeds.slack.com/archives/{channel_id}/p{ts_without_dot}?thread_ts={thread_ts}&cid={channel_id}
+   ```
+
+### Channel ID is mandatory
+
+The `channel_id` field is required for every NDJSON line — it's used to
+construct channel links (`https://cloudbeds.slack.com/archives/{channel_id}`)
+and fallback message links. Both search and thread-read MCP results provide
+channel IDs. Never omit it.
