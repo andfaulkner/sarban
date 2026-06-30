@@ -327,6 +327,37 @@ describe("parseDayArgument", () => {
   });
 });
 
+describe("computeCutoff9amEST", () => {
+  it("summer (EDT): 9 AM Eastern = 13:00 UTC", () => {
+    const now = new Date("2026-06-16T15:00:00Z");
+    const window = computeCutoff9amEST(now, 0);
+    expect(window.start.toISOString()).toBe("2026-06-16T13:00:00.000Z");
+    expect(window.end.toISOString()).toBe("2026-06-17T03:59:59.999Z");
+  });
+
+  it("winter (EST): 9 AM Eastern = 14:00 UTC", () => {
+    const now = new Date("2026-01-15T15:00:00Z");
+    const window = computeCutoff9amEST(now, 0);
+    expect(window.start.toISOString()).toBe("2026-01-15T14:00:00.000Z");
+    expect(window.end.toISOString()).toBe("2026-01-16T04:59:59.999Z");
+  });
+
+  it("daysBack shifts start but not end", () => {
+    const now = new Date("2026-06-16T15:00:00Z");
+    const window = computeCutoff9amEST(now, 3);
+    expect(window.start.toISOString()).toBe("2026-06-13T13:00:00.000Z");
+    expect(window.end.toISOString()).toBe("2026-06-17T03:59:59.999Z");
+  });
+
+  it("late-night UTC resolves to correct Eastern date", () => {
+    // 2 AM UTC on Jun 17 = 10 PM EDT on Jun 16
+    const now = new Date("2026-06-17T02:00:00Z");
+    const window = computeCutoff9amEST(now, 0);
+    expect(window.start.toISOString()).toBe("2026-06-16T13:00:00.000Z");
+    expect(window.end.toISOString()).toBe("2026-06-17T03:59:59.999Z");
+  });
+});
+
 describe("wide window (3 working days)", () => {
   it("includes PRs across all 3 days", () => {
     const prs = [
