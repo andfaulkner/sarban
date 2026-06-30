@@ -22,14 +22,7 @@ WT_REPO_PATHS_FILE="$WT_CLAUDE_DIR/selected-repo-paths.txt"
 
 # ─── Path indirection (repos may live outside repos/) ───────────────────────
 
-declare -A DIR_PATH=()
-if [[ -f "$WT_REPO_PATHS_FILE" ]]; then
-  while IFS=$'\t' read -r _rname _rpath; do
-    [[ -z "$_rname" || -z "$_rpath" ]] && continue
-    DIR_PATH["$_rname"]="$_rpath"
-  done < "$WT_REPO_PATHS_FILE"
-fi
-unset _rname _rpath
+source "$WT_LIB_DIR/../_load-repo-paths.sh" "$WT_ROOT"
 
 wt_repo_path() {
   echo "${DIR_PATH[$1]:-$WT_REPOS_DIR/$1}"
