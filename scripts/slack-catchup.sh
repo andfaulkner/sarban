@@ -163,6 +163,13 @@ archive_file="$CATCHUP_ARCHIVE_DIR/$(date +%Y-%m-%d_%H-%M).md"
 echo "$output" > "$archive_file"
 ok "Archived to $archive_file"
 
+archive_count=$(find "$CATCHUP_ARCHIVE_DIR" -maxdepth 1 -name '*.md' | wc -l | tr -d ' ')
+if [[ "$archive_count" -gt 10 ]]; then
+  oldest=$(ls -1t "$CATCHUP_ARCHIVE_DIR"/*.md | tail -1)
+  rm -f "$oldest"
+  info "Pruned oldest archive: $(basename "$oldest")"
+fi
+
 elapsed=$(( SECONDS - start_time ))
 echo ""
 ok "Completed in ${elapsed}s"

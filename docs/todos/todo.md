@@ -8,3 +8,4 @@
 - [x] Add todo list location (docs/todos/todo.md) to CLAUDE.md directory structure
 - [x] slack-catchup: Format Priority Summary as header on own line with numbered items
 - [x] slack-catchup: Archive final output to ./temp/slack-catchups/ (skip for --prev)
+- [x] slack-catchup: Limit archive to 10 items, prune oldest after storing new one
