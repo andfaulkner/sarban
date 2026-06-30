@@ -441,5 +441,8 @@
   },
   "worktree": {
     "bgIsolation": "none"
-  }
+  },
+  "claudeMdExcludes": [
+    "~/CLAUDE.md"
+  ]
 }

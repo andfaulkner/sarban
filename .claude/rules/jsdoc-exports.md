@@ -4,7 +4,7 @@ globs: ["*.ts", "*.tsx"]
 
 All exported symbols — functions (including anonymous functions assigned to exported consts), types, interfaces, classes, and constants — must have JSDoc documentation. Apply this to symbols you create or modify, not to pre-existing undocumented exports in the same file. Barrel re-exports (`export { Foo } from './foo'`) don't need JSDoc — document at the source.
 
-Start by explaining what the symbol does, then document non-obvious behaviour, constraints, and consequences. Inline comments within function bodies should still be minimal and only explain WHY.
+Start by explaining what the symbol does, then document non-obvious behaviour, constraints, and consequences. When a property's behaviour varies by state or condition, prefer a bullet list over burying multiple branches in prose. When a type-level doc enumerates what the type adds, prefer a numbered list. Inline comments within function bodies should still be minimal and only explain WHY.
 
 Constants whose name and value already tell the full story (e.g., `export const MAX_RETRIES = 3`) don't need JSDoc. Add it when there's something the name doesn't convey — units, valid ranges, why that specific value was chosen.
 
@@ -35,8 +35,10 @@ export interface CaptureResult {
   /** Server-assigned capture identifier. Absent until the gateway responds. */
   captureId?: string;
   /**
-   * Minor-unit amount actually captured by the gateway, which may be less than the
-   * requested amount when the gateway enforces partial-capture limits on the card.
+   * Minor-unit amount actually captured by the gateway, which may differ from
+   * the requested amount:
+   * - partial-capture limits on the card;
+   * - currency rounding applied by the gateway.
    */
   capturedAmount: number;
   /** ISO 4217 currency code inherited from the original authorization record. */
