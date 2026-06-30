@@ -366,13 +366,16 @@ discover_from_external() {
   local types="${REPO_EXTERNAL_TYPES:-repo,wt}"
   local include_re="${REPO_EXTERNAL_INCLUDE:-}"
   local exclude_re="${REPO_EXTERNAL_EXCLUDE:-}"
+  local sources_trimmed="${REPO_SOURCES:-}"
+  sources_trimmed="${sources_trimmed#"${sources_trimmed%%[![:space:]]*}"}"
+  sources_trimmed="${sources_trimmed%"${sources_trimmed##*[![:space:]]}"}"
 
   # REPO_EXTERNAL_FILE has no default — there's no canonical place to put
   # an external index inside the workspace. Users either point at their
   # own tool's output (~/.cache/g-repos.cache, etc.) or curate a file
   # somewhere they own.
   if [[ -z "$file_path" ]]; then
-    if [[ ",$REPO_SOURCES," == ",external," ]]; then
+    if [[ ",$sources_trimmed," == ",external," ]]; then
       error "REPO_SOURCES=external requires REPO_EXTERNAL_FILE to be set."
       error "  Set it in .env to an absolute path (or ~/...) of an index file"
       error "  containing absolute paths (one per line) or <type><TAB><path> rows."
@@ -388,7 +391,7 @@ discover_from_external() {
 
   if [[ ! -f "$file_path" ]]; then
     # Hard-fail only if external is the only source; otherwise just skip
-    if [[ ",$REPO_SOURCES," == ",external," ]]; then
+    if [[ ",$sources_trimmed," == ",external," ]]; then
       error "External repo index not found at $file_path."
       error "  Check REPO_EXTERNAL_FILE points at a real file, or create it"
       error "  (one absolute path per line, or <type><TAB><path> rows)."
