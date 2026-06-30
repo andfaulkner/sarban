@@ -10,15 +10,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BASE_BRANCHES="$PROJECT_DIR/.claude/base-branches.txt"
 
-declare -A DIR_PATH=()
-_paths_file="$PROJECT_DIR/.claude/selected-repo-paths.txt"
-if [[ -f "$_paths_file" ]]; then
-  while IFS=$'\t' read -r _rname _rpath; do
-    [[ -z "$_rname" || -z "$_rpath" ]] && continue
-    DIR_PATH["$_rname"]="$_rpath"
-  done < "$_paths_file"
-fi
-unset _paths_file _rname _rpath
+source "$SCRIPT_DIR/../_load-repo-paths.sh" "$PROJECT_DIR"
 
 if [[ $# -lt 3 ]]; then
     echo "Usage: open-prs.sh <jira-key> <title> <repo1> [repo2] ..." >&2

@@ -10,15 +10,7 @@ WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
 
 # ─── Path indirection (repos may live outside repos/) ───────────────────────
 
-declare -A DIR_PATH=()
-_paths_file="$WORKSPACE_DIR/.claude/selected-repo-paths.txt"
-if [[ -f "$_paths_file" ]]; then
-  while IFS=$'\t' read -r _rname _rpath; do
-    [[ -z "$_rname" || -z "$_rpath" ]] && continue
-    DIR_PATH["$_rname"]="$_rpath"
-  done < "$_paths_file"
-fi
-unset _paths_file _rname _rpath
+source "$SCRIPT_DIR/_load-repo-paths.sh" "$WORKSPACE_DIR"
 
 DOCKER_FRONTEND_DIR="${DIR_PATH[mfd-docker-frontend]:-$WORKSPACE_DIR/repos/mfd-docker-frontend}"
 COMPOSE_FILE="$DOCKER_FRONTEND_DIR/docker-compose.yml"

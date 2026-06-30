@@ -22,15 +22,7 @@ SELECTED_REPOS_FILE="$CLAUDE_DIR/selected-repos.txt"
 
 # ─── Path indirection (repos may live outside repos/) ───────────────────────
 
-declare -A DIR_PATH=()
-_paths_file="$CLAUDE_DIR/selected-repo-paths.txt"
-if [[ -f "$_paths_file" ]]; then
-  while IFS=$'\t' read -r _rname _rpath; do
-    [[ -z "$_rname" || -z "$_rpath" ]] && continue
-    DIR_PATH["$_rname"]="$_rpath"
-  done < "$_paths_file"
-fi
-unset _paths_file _rname _rpath
+source "$SCRIPT_DIR/_load-repo-paths.sh" "$WORKSPACE"
 
 if [[ -t 1 ]]; then
   BOLD=$'\033[1m' DIM=$'\033[2m' GREEN=$'\033[32m' YELLOW=$'\033[33m'
