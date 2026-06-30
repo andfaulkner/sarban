@@ -6,9 +6,9 @@ When a JSDoc comment would exceed 82 characters on a single line (counting from 
 
 ```ts
 /**
- * Longer descriptions wrap at the 85th column so lines stay
- * readable without horizontal scrolling.
+ * Longer descriptions wrap at the 82nd column so lines remain readable without
+ * having to do horizontal scrolling.
  */
 ```
 
-Single-line `/** ... */` is fine when the full line stays within 82 characters.
+Single-line `/** ... */` is fine when the full line stays within 87 characters.
