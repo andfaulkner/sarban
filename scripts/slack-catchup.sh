@@ -4,7 +4,7 @@
 #
 # Invokes Claude Code in print mode with the Slack MCP server available.
 # Produces a catchup report of missed messages, unanswered threads, and
-# unfulfilled promises from the last 20 days.
+# unfulfilled promises from the last 14 days.
 #
 # Usage:
 #   slack-catchup.sh              # Run catchup report (interactive or piped)
@@ -43,7 +43,7 @@ case "${1:-}" in
     echo ""
     echo -e "${BOLD}slack-catchup${RESET} — Catch up on Slack messages"
     echo ""
-    echo "  Scans the last 20 days of Slack for missed messages, unanswered"
+    echo "  Scans the last 14 days of Slack for missed messages, unanswered"
     echo "  threads, unfulfilled promises, and DMs needing attention."
     echo ""
     echo -e "  ${BOLD}Usage:${RESET}"
@@ -74,7 +74,7 @@ fi
 # ─── Run ─────────────────────────────────────────────────────────────────────
 
 start_time=$SECONDS
-info "Scanning Slack for the last 20 days..."
+info "Scanning Slack for the last 14 days..."
 info "This typically takes 1-3 minutes depending on message volume."
 echo ""
 

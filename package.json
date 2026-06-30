@@ -1,12 +1,15 @@
 {
   "name": "cloudbeds",
-  "version": "1.0.0",
+  "version": "0.1.0",
   "description": "A meta-repository that provides a shared development environment for the Cloudbeds ecosystem. It doesn't contain application code directly — instead, it manages a dynamic set of child repositories and provides tooling, documentation, and AI-assisted workflows on top of them.",
   "main": "index.js",
   "directories": {
     "doc": "docs"
   },
   "scripts": {
+    "preversion": "./scripts/changelog.sh --check",
+    "version": "./scripts/changelog.sh && git add CHANGELOG.md",
+    "postversion": "git push && git push --tags",
     "test": "vitest run",
     "test:unit": "vitest run --project unit",
     "test:integration": "vitest run --project integration",

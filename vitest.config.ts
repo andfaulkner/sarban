@@ -79,6 +79,18 @@ export default defineConfig({
           testTimeout: 60_000,
         },
       },
+      {
+        test: {
+          name: "standup",
+          include: [".claude/skills/write-standup-info/tests/unit.test.ts"],
+        },
+      },
+      {
+        test: {
+          name: "standup-async",
+          include: [".claude/skills/write-standup-info-async/tests/unit.test.ts"],
+        },
+      },
     ],
   },
 });
