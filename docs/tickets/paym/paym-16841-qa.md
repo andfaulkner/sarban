@@ -1,5 +1,13 @@
 # PAYM-16841: Authorization Widget Refactor — Q&A
 
+## Why `AuthorizationSection` instead of `Authorizations`?
+
+Vova's original pseudo-code used `<Authorizations inventoryObject={...} />`. The component was initially named `Authorizations` but renamed to `AuthorizationSection` — "Authorizations" is too generic. It's not a list of authorizations, it's the self-contained authorization section in the folio actions panel (data fetching, business logic, and its own `ActionSectionItem`).
+
+## Why does `useAuthorizationWidgetData` live in `ActionsSection/hooks/` instead of `src/models/authorizations/`?
+
+The hooks in `src/models/authorizations/` are data-layer hooks — queries, mutations, data extraction (`useQueryAvailableActions`, `useMutationCaptureAuthorization`, `useAuthorizationsFromCreditCards`). `useAuthorizationWidgetData` is a UI orchestration hook — it composes those data hooks with UI state (pending IDs, modal state, confirmation dialogs, toasts). It lives next to the component that uses it, alongside the other `ActionsSection` hooks.
+
 ## Can we further reduce logic in ActionsSection?
 
 After extracting `AuthorizationSection`, `ActionsSection.tsx` still owns data fetching and rendering for saved cards, deposits, AR, and commission. Could those be extracted into self-contained components the same way?
@@ -27,3 +35,15 @@ No — there's essentially none left. The file is 278 lines of pure rendering:
 - **AuthorizationsAccordionContent** — maps authorizations to rows, renders the total footer, and conditionally renders the capture modal.
 
 Zero hooks (besides `usePropertyCurrencyLib` in the row), zero state, zero callbacks defined in the file. Everything comes in via props. Splitting further would be for file-size reasons, not logic reasons.
+
+## Is `handleAction` truly generic? (ticket condition #4)
+
+The ticket flagged `handleAction` branching on `if action === 'capture' ... else if action === 'void'` as not truly generic. The initial refactor moved this branching from the view to the hook — better location, same pattern.
+
+**Follow-up refactor:** Replaced the `if/else` with a `Record<ActionName, handler>` map. `handleAction` now does a map lookup (`actionHandlers[actionName]?.(authorization)`) instead of branching. Adding a new action means one entry in `ACTION_REGISTRY` (display config) + one entry in `actionHandlers` (execution logic). Can't collapse to just one entry because actions have fundamentally different execution flows — capture opens a modal, void shows a confirmation and mutates directly.
+
+**Typing:** `ActionName` is derived from `ACTION_REGISTRY` via `keyof typeof ACTION_REGISTRY` (the registry uses `satisfies Record<string, ActionConfig>` to preserve literal keys). This threads through `AvailableAction.action`, `handleAction`, `actionHandlers`, and `onAction` callbacks. Adding a new action to the registry without adding a handler produces a compile error — `Record<ActionName, ...>` enforces completeness.
+
+## What does `isDestructive` mean on an `ActionConfig`?
+
+It means the action cancels or reverses the authorization — the authorization stops existing. Void is destructive because it cancels the hold on the card. Capture is not destructive even though it's irreversible and consequential — it completes the intended flow rather than undoing it. The flag controls the red styling on the dropdown menu item.
