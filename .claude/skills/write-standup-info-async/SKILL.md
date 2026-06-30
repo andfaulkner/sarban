@@ -43,6 +43,29 @@ Read `.env` at the repository root for:
 If `.env` doesn't exist, tell the user to create it from `.env.example` and stop.
 If `slack_webhook_url` is empty or missing, the command will still generate the standup but skip posting (copy-paste mode only).
 
+## Data Accuracy Rules
+
+These rules are non-negotiable. Violations have caused repeated corrections in past sessions.
+
+### Slack search syntax
+- **Always use Slack user IDs** (e.g., `from:<@U12345>`) for Slack queries, never display names (e.g., NOT `from:@Andrew Faulkner`). Display-name queries silently return zero results.
+- To find the user ID: read `.env` for `slack_user_id`. If empty or missing, look it up via `mcp__slack__slack_search_users` using the `full_name` from `.env`, then use the returned user ID for all queries.
+
+### PR attribution timing
+- **Attribute PRs by creation date**, not push/update/merge date. A PR created on Monday and pushed on Tuesday belongs to Monday's standup window.
+- When searching GitHub PRs, use `--created=RANGE` (not `--updated`).
+- The standup.sh script already handles this correctly — do not override its timestamps.
+
+### Tool availability
+- **At startup, verify every data source** (GitHub CLI, Slack MCP, Jira MCP, Calendar MCP) and print a status table with ✅/❌ before gathering data.
+- **If any MCP tool is unavailable**, state it explicitly in the output: "Note: Slack data unavailable — standup reflects git/GitHub activity only."
+- **Never silently produce partial output.** The user must know what's missing so they can supplement manually.
+
+### Bucket A / Bucket B classification
+- **Bucket A (own work):** PRs authored by the user (created in window), commits authored by the user. Eligible for primary standup bullets.
+- **Bucket B (review-only):** PRs the user reviewed, approved, or merged but did NOT author. Eligible ONLY for a "Reviews" summary bullet.
+- A Bucket B PR NEVER becomes a primary standup line item.
+
 ## Step 1: Parallel Data Gathering
 
 **DO NOT compute the time window yourself.** The script calculates it correctly from the argument you pass. You will extract the cutoff from its output for use in Slack queries.
@@ -59,7 +82,7 @@ The script outputs a `Cutoff ISO:` line (e.g., `Cutoff ISO: 2026-05-26T13:00:00Z
 
 ### 1b — Squad Members
 ```
-Read .claude/squad-members.md
+Read .claude/coworkers-common.md
 ```
 
 ### 1c — Load Slack MCP Tools
@@ -80,10 +103,11 @@ Fire these MCP calls **in parallel** in a single message:
 
 ### 2a — Slack: Your Activity
 
-Search for messages you sent or that mention you within the standup time window:
+Search for messages you sent or that mention you within the standup time window.
+**Use Slack user ID syntax** (from `.env` `slack_user_id`), NOT display names:
 ```
 mcp__slack__slack_search_public_and_private
-query: "from:@<full_name>"
+query: "from:<@SLACK_USER_ID>"
 ```
 Look for: discussions, questions answered, decisions made, reviews discussed, work coordination. Capture Slack thread URLs for linking in the async standup.
 
@@ -100,19 +124,19 @@ Determine who your PRs are relevant to and capture thread URLs for linking.
 
 **Run MULTIPLE search queries to find blocking signals.**
 
-Query 1 — Direct blocker language from you:
+Query 1 — Direct blocker language from you (use Slack user ID):
 ```
-query: "from:@<full_name> (blocked OR blocking OR waiting on OR stuck OR can't proceed OR need from OR dependent on)"
+query: "from:<@SLACK_USER_ID> (blocked OR blocking OR waiting on OR stuck OR can't proceed OR need from OR dependent on)"
 ```
 
-Query 2 — Others identifying blockers involving you:
+Query 2 — Others identifying blockers involving you (use Slack user ID):
 ```
-query: "@<full_name> (blocked OR blocking OR waiting OR need OR can you OR are you)"
+query: "<@SLACK_USER_ID> (blocked OR blocking OR waiting OR need OR can you OR are you)"
 ```
 
 Query 3 — Stale request threads:
 ```
-query: "from:@<full_name> in:#payment_devs"
+query: "from:<@SLACK_USER_ID> in:#payment_devs"
 ```
 For recent results, read the thread and check if the last message is yours (unanswered question = potential blocker). Capture thread URLs.
 
@@ -156,7 +180,7 @@ The standup.sh script outputs enriched PR data with status classifications:
 Where `<jira-link>` = `https://cloudbeds.atlassian.net/browse/TICKET-ID` and `<pr-link>` = the PR URL.
 
 **Reviewer identification:**
-1. Cross-reference PR `REVIEWERS` against squad members in `.claude/squad-members.md`
+1. Cross-reference PR `REVIEWERS` against squad members in `.claude/coworkers-common.md`
 2. If a reviewer is a squad member, put their **first name** at the START of the bullet
 3. Example: `Leandro — PR opened for <https://cloudbeds.atlassian.net/browse/PAYM-123|'Bulk VCC Card Ingestion Page'> ticket, needs your review — <https://github.com/cloudbeds/mfd-payments/pull/456|PR>`
 
@@ -205,7 +229,6 @@ The standup MUST use **Slack mrkdwn format** — directly copy-pasteable into Sl
 - MUST hyperlink Jira ticket titles using `<url|text>` syntax
 - MUST hyperlink PR references using `<url|text>` syntax
 - MUST NOT use bare ticket IDs without links
-- MUST NOT include AI attribution of any kind
 - SHOULD describe work in terms of both technical change and problem solved
 - SHOULD mention repos when it adds clarity
 - DO NOT include minor config/tooling changes unless significant
@@ -307,4 +330,3 @@ Check for success (`ok` response). Confirm or show error for manual fallback.
 - Common patterns: normal day = default, Monday = `friday`, post-holiday = `thursday`/`friday`
 - Keep concise — same brevity as the verbal standup, just with links added
 - **NEVER post to Slack without showing the user the message first and getting explicit confirmation**
-- **NEVER include AI attribution of any kind**

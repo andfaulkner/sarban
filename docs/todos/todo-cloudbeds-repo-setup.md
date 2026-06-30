@@ -6,20 +6,28 @@ TODOS FOR AI-WORKSPACE REPO
 Current TODOs
 =============
 
-- [ ] Fix the Claude Code scrollback issues you're having
+- [x] Fix the Claude Code scrollback issues [2026-06-16]
+- [x] Set up Claude agents [2026-06-16]
+- [x] Get basic polyrepo worktree system working
+- [x] Set up fuzzy search in ./cb
+- [x] Add docker monitoring/restarting/etc tool to this repo
+- [x] Create a tool/skill to keep track of current unread Slack messages
+- [x] Fix create-reservation - get it to use APIs
 
-- [ ] Create a tool to keep track of current unread Slack messages
+- [x] Deduplicate project permissions allow list (310→301, removed 9 dupes) [2026-06-29]
+- [x] Add skill overrides to settings.local.json — 44 rarely-auto-triggered skills set to "name-only", saving ~2.5k tokens/turn [2026-06-29]
+- [x] Confirm bgIsolation: "none" already set in project settings (lets bg jobs edit in-place) [2026-06-29]
 
-- [ ] Build proper custom sandboxes - multipass VM is the way to go
+- [ ] Build proper custom sandboxes (multipass VM is the way to go)
 
-- [ ] Try to automate creating test reservations with the chrome integration
-    - [ ] Try to create a script to automatically generate test reservations on an existing property
+- [x] Try to automate creating test reservations with the chrome integration
+    - [x] Try to create a script to automatically generate test reservations on an existing property
     - [ ] Create a script that lets you select from the properties in the Google spreadsheet to open in the browser: https://docs.google.com/spreadsheets/d/1NUOLw008mdzYAHb0-ZuMHeVi0LxvAm7v_BZIz8x1tno/edit?usp=sharing
-    - [ ] Chrome integration: automate test workflows
-    - [ ] Try to automate creating test PBLs with the chrome integration
+    - [x] Chrome integration: automate test workflows
+    - [x] Try to automate creating test PBLs with the chrome integration
     - [ ] Try to automate localized UI testing of PBL with the chrome integration
-    - [ ] Test reservation creation script
-    - [ ] Add a create-test-reservation.sh script
+    - [x] Test reservation creation script
+    - [x] Add a create-test-reservation.sh script
         - Link ./cb tool to it
         - Allow user to select from the scraped list of properties
 
@@ -104,8 +112,19 @@ Current TODOs
     - Favourites float to top (stored in tmp/.favourite-reviewers)
     - Fetches PR title via gh, copies Slack message to clipboard, opens channel
     - Registered as `./cb post-pr` command
-- [ ] 1/2 Create /post-pr-to-channel Claude Code skill wrapper
-    - [ ] Get /post-pr-to-channel Claude Code skill wrapper to actually work
+- [x] 1/2 Create /post-pr-to-channel Claude Code skill wrapper
+    - [x] Get /post-pr-to-channel Claude Code skill wrapper to actually work
+
+### Workspace improvements (from docs/investigations/workspace-improvement-analysis.md)
+- [ ] Create shared shell library (`scripts/lib/common.sh`) — deduplicate colors (21 scripts), logging helpers (~10), selected-repos loading (8) [2.1] (effort: medium)
+- [ ] Unify CLI command definitions — generate `show_help()` from the `COMMANDS` array instead of maintaining three independent lists [2.3] (effort: medium)
+- [ ] Add `./cb clean` command with retention policies — session exports >30d, test reports keep last 5, tmp >7d [2.4] (effort: medium)
+- [ ] Expand test coverage to critical scripts — `cb-git` (365 lines), `cb-ticket` (686), `cb-worktree` (340) first, then `standup.sh`, `launch-frontend.sh` [2.5] (effort: high)
+- [ ] Extract CLAUDE.md sections into conditional `.claude/rules/` files — Translation Workflow (~40 lines), Investigation Discipline (~15), MFD URL Format (~10), etc. [2.6] (effort: low)
+- [ ] Create `./cb health` command — stale context files, missing repos, broken symlinks, docs convention violations, disk usage, git credential health [3.1] (effort: high)
+- [ ] Add basic CI with GitHub Actions — `npm test`, ShellCheck on all `.sh` files, docs convention validation [3.2] (effort: medium)
+- [ ] Modularize the `cb` CLI — each command as a file in `scripts/commands/`, thin dispatcher with auto-discovery, metadata alongside command [4.1] (effort: high)
+- [ ] Generate script dependency map — `cb` → `cb-git`, `cb-ticket` → `cb-git`, etc. → `docs/reference/script-dependencies.md` [4.2] (effort: low)
 
 - [ ] Fix "-expert" skills so they're more useful [or alternatively remove them]
   - More emphasis on giving some direct info IN the skill
@@ -113,9 +132,9 @@ Current TODOs
     - Treat each skill as creating an actual semi-specialization in the repository
     - But don't make them too big
 
-- [ ] After creating skills for each repo, have Claude Code create a new repo-integrations.md doc. This is done by reading all of the codebases and figuring out how they interact. Use the integration-finder agent.
+- [x] After creating skills for each repo, have Claude Code create a new repo-integrations.md doc. This is done by reading all of the codebases and figuring out how they interact. Use the integration-finder agent.
 
-- [ ] Move all setup scripts into a scripts/setup folder. Change all scripts etc. that reference it accordingly.
+- [x] Move all setup scripts into a scripts/setup folder. Change all scripts etc. that reference it accordingly.
 
 - [ ] Get rid of the Slack webhook concept
 
@@ -174,7 +193,7 @@ DONE
     - [x] [MERGED] mfd-payments
     - [x] [MERGED] mfd-remotes
     - [x] [MERGED] mfd-translations
-    - [ ] [PR]     webpack-module-federation-types-plugin
+    - [x] [PR]     webpack-module-federation-types-plugin
 
 - [x] Create a tool to keep track of Jira tickets
 

@@ -422,9 +422,10 @@ ToolSearch query="select:mcp__claude_ai_Atlassian__getJiraIssue"
 
 ## Checklist Before Submitting a Canvas Update
 
-1. Slack backup canvas created (`yyyy-mm-dd-bk-andrew-priorities`)
+1. Slack backup canvas created (`yyyy-mm-dd-bk-andrew-priorities`) — **NEVER skip this step, even for "small" changes**
 2. Read the current canvas first (`slack_read_canvas`)
 3. Jira tickets fetched and described using actual ticket content
+3a. **Double-check ticket IDs** — similar ticket numbers (e.g., PAYM-16513 vs PAYM-16153) have been confused before. After fetching a ticket, verify the summary matches the user's intent before adding it. If anything looks off, ask.
 4. Every top-level item in Tasks uses the correct tag pattern (or no tag)
 5. Sub-items are deliverables, status notes, or blockers — not implementation steps
 6. Sub-items use plain language (e.g., "fix merge conflicts" not "needs rebase")

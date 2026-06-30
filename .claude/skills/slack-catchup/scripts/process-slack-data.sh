@@ -43,6 +43,7 @@ if ! command -v jq &>/dev/null; then
 fi
 
 MY_USER_ID="U073M8K9A73"
+SLACK_WORKSPACE="cloudbeds"
 REPORT="$TMP_DIR/report.md"
 
 # ─── Helpers ────────────────────────────────────────────────────────────────
@@ -68,6 +69,29 @@ safe_read() {
   if [[ -f "$file" && -s "$file" ]]; then
     cat "$file"
   fi
+}
+
+# Build a Slack deep link from channel_id + ts when permalink is missing
+# Format: https://cloudbeds.slack.com/archives/{channel_id}/p{ts_no_dot}
+slack_msg_url_jq() {
+  # Returns a jq expression that produces a clickable URL for any message
+  # Prefers .permalink, falls back to constructing from channel_id + ts
+  cat << 'JQFUNC'
+def slack_url:
+  if .permalink and .permalink != "" and .permalink != "null" then .permalink
+  else "https://cloudbeds.slack.com/archives/" + .channel_id + "/p" + (.ts | gsub("\\."; ""))
+  end;
+def channel_url:
+  "https://cloudbeds.slack.com/archives/" + .channel_id;
+def channel_link:
+  "[#" + .channel_name + "](" + channel_url + ")";
+def msg_date:
+  .ts | split(".")[0] | tonumber | todate | split("T")[0];
+def truncate(n):
+  if length > n then .[:n] + "..." else . end;
+def clean_text:
+  gsub("\n"; " ") | truncate(120);
+JQFUNC
 }
 
 # ─── Step 1: Deduplicate ───────────────────────────────────────────────────
@@ -283,7 +307,7 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
 {
   echo "# Slack Catchup Report"
   echo ""
-  echo "_Generated $(date '+%Y-%m-%d %H:%M') — covering the last 20 days_"
+  echo "_Generated $(date '+%Y-%m-%d %H:%M') — covering the last 14 days_"
   echo ""
 
   # ── Summary ──
@@ -299,6 +323,9 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
   echo "| DMs needing attention | $dm_count |"
   echo ""
 
+  # ── Shared jq function definitions ──
+  JQ_FUNCS=$(slack_msg_url_jq)
+
   # ── Unanswered messages (highest priority) ──
   if [[ -s "$unanswered_file" ]]; then
     echo "## Unanswered Messages"
@@ -306,8 +333,8 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
     echo "_Messages directed at you where no reply from you was detected._"
     echo ""
 
-    jq -r '
-      "- **\(.sender_name)** in #\(.channel_name) (\(.ts | split(".")[0] | tonumber | todate | split("T")[0])): \(.text | gsub("\n"; " ") | if length > 120 then .[:120] + "..." else . end)\n  [View →](\(.permalink))"
+    jq -r "$JQ_FUNCS"'
+      "- **\(.sender_name)** in \(channel_link) (\(msg_date))\n  \(.text | clean_text)\n  [Open message →](\(slack_url))"
     ' "$unanswered_file" 2>/dev/null || true
     echo ""
   fi
@@ -319,8 +346,8 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
     echo "_Things you said you'd do where no follow-up from you was detected._"
     echo ""
 
-    jq -r '
-      "- **You said** in #\(.channel_name) (\(.ts | split(".")[0] | tonumber | todate | split("T")[0])): \"\(.text | gsub("\n"; " ") | if length > 120 then .[:120] + "..." else . end)\"\n  [View →](\(.permalink))"
+    jq -r "$JQ_FUNCS"'
+      "- **You said** in \(channel_link) (\(msg_date)):\n  \"\(.text | clean_text)\"\n  [Open message →](\(slack_url))"
     ' "$TMP_DIR/unfulfilled-promises.ndjson" 2>/dev/null || true
     echo ""
   fi
@@ -333,8 +360,17 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
     echo "_Active threads where the last message is from someone else._"
     echo ""
 
-    echo "$waiting_threads" | jq -r '
-      "- **#\(.channel_name)**: \(.parent_text | gsub("\n"; " ") | if length > 80 then .[:80] + "..." else . end) (\(.total_replies) replies, last from \(.last_message.sender_name))\n  [View →](\(.permalink))"
+    echo "$waiting_threads" | jq -r "$JQ_FUNCS"'
+      def thread_url:
+        if .permalink and .permalink != "" and .permalink != "null" then .permalink
+        else "https://cloudbeds.slack.com/archives/" + .channel_id + "/p" + (.thread_ts | gsub("\\."; ""))
+        end;
+      def last_msg_url:
+        if .last_message.permalink and .last_message.permalink != "" and .last_message.permalink != "null"
+        then .last_message.permalink
+        else "https://cloudbeds.slack.com/archives/" + .channel_id + "/p" + (.last_message.ts | gsub("\\."; ""))
+        end;
+      "- \(channel_link): \(.parent_text | gsub("\n"; " ") | truncate(80)) (\(.total_replies) replies)\n  Last from **\(.last_message.sender_name)**: \(.last_message.text | gsub("\n"; " ") | truncate(80))\n  [Open thread →](\(thread_url)) · [Jump to latest →](\(last_msg_url))"
     ' 2>/dev/null || true
     echo ""
   fi
@@ -347,8 +383,12 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
     echo "_Threads you're part of — last message is from you or FYI._"
     echo ""
 
-    echo "$other_threads" | jq -r '
-      "- **#\(.channel_name)**: \(.parent_text | gsub("\n"; " ") | if length > 80 then .[:80] + "..." else . end) (\(.total_replies) replies)\n  [View →](\(.permalink))"
+    echo "$other_threads" | jq -r "$JQ_FUNCS"'
+      def thread_url:
+        if .permalink and .permalink != "" and .permalink != "null" then .permalink
+        else "https://cloudbeds.slack.com/archives/" + .channel_id + "/p" + (.thread_ts | gsub("\\."; ""))
+        end;
+      "- \(channel_link): \(.parent_text | gsub("\n"; " ") | truncate(80)) (\(.total_replies) replies)\n  [Open thread →](\(thread_url))"
     ' 2>/dev/null || true
     echo ""
   fi
@@ -358,8 +398,12 @@ dm_count=$(wc -l < "$dm_attention_file" 2>/dev/null | tr -d ' ')
     echo "## DMs Needing Attention"
     echo ""
 
-    jq -r '
-      "- **\(.sender_name)** (\(.ts | split(".")[0] | tonumber | todate | split("T")[0])): \(.text | gsub("\n"; " ") | if length > 120 then .[:120] + "..." else . end)\n  [View →](\(.permalink))"
+    jq -r "$JQ_FUNCS"'
+      def dm_url:
+        if .permalink and .permalink != "" and .permalink != "null" then .permalink
+        else "https://cloudbeds.slack.com/archives/" + .channel_id + "/p" + (.ts | gsub("\\."; ""))
+        end;
+      "- **\(.sender_name)** (\(msg_date))\n  \(.text | clean_text)\n  [Open DM →](\(dm_url))"
     ' "$dm_attention_file" 2>/dev/null || true
     echo ""
   fi
