@@ -30,17 +30,8 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   error() { echo -e "${RED}✖${RESET} $*" >&2; }
   ok()    { echo -e "${GREEN}✔${RESET} $*"; }
 
-  # Bootstrap DIR_PATH from the paths file when running standalone
   if [[ -z "${DIR_PATH[*]+_}" ]]; then
-    declare -A DIR_PATH=()
-    _paths_file="$WORKSPACE/.claude/selected-repo-paths.txt"
-    if [[ -f "$_paths_file" ]]; then
-      while IFS=$'\t' read -r _rname _rpath; do
-        [[ -z "$_rname" || -z "$_rpath" ]] && continue
-        DIR_PATH["$_rname"]="$_rpath"
-      done < "$_paths_file"
-    fi
-    unset _paths_file _rname _rpath
+    source "$SCRIPT_DIR/../_load-repo-paths.sh" "$WORKSPACE"
   fi
 fi
 
