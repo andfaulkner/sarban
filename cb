@@ -81,7 +81,7 @@ check_staleness() {
       echo -e "  ${YELLOW}⚠  ${name} is ${age_days} days old.${RESET} Run ${CYAN}./cb regenerate-context${RESET} to regenerate."
     fi
   done
-  [[ "$warned" == true ]] && echo ""
+  [[ "$warned" == true ]] && echo "" || true
 }
 
 # ─── Commands ────────────────────────────────────────────────────────────────
