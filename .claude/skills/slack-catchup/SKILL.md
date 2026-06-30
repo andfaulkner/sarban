@@ -208,6 +208,18 @@ Add a brief verbal summary at the top calling out the most urgent items:
 If there are unfulfilled promises, emphasize those — they're the highest
 risk for the user's reputation.
 
+## Step 3b: Persist Raw Data
+
+Copy the raw NDJSON files to a known location so `./cb slack-catchup --prev`
+can re-process them without re-fetching from Slack:
+
+```bash
+PERSIST_DIR="./temp/slack-catchup-raw"
+rm -rf "$PERSIST_DIR"
+mkdir -p "$PERSIST_DIR"
+cp "$TMP_DIR"/*.ndjson "$PERSIST_DIR/" 2>/dev/null || true
+```
+
 ## Step 4: Cleanup
 
 ```bash
