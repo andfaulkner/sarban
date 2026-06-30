@@ -30,6 +30,20 @@ info()  { echo -e "${DIM}[slack-catchup]${RESET} $*" >&2; }
 ok()    { echo -e "${GREEN}[slack-catchup]${RESET} $*" >&2; }
 error() { echo -e "${RED}[slack-catchup]${RESET} $*" >&2; }
 
+# Convert markdown links to clickable terminal hyperlinks (OSC 8).
+# [**text**](url) and [text](url) become clickable text in iTerm2 and other
+# terminals that support OSC 8. Falls through to cat when stdout is not a TTY.
+format_terminal_links() {
+  if [[ -t 1 ]]; then
+    perl -pe '
+      s/\[\*\*([^\]]+)\*\*\]\(([^)]+)\)/\e]8;;$2\e\\$1\e]8;;\e\\/g;
+      s/\[([^\]]+)\]\(([^)]+)\)/\e]8;;$2\e\\$1\e]8;;\e\\/g;
+    '
+  else
+    cat
+  fi
+}
+
 # ─── Flags ───────────────────────────────────────────────────────────────────
 
 SAVE=false
@@ -97,7 +111,7 @@ if [[ -z "$output" || ${#output} -lt 50 ]]; then
   exit 1
 fi
 
-echo "$output"
+echo "$output" | format_terminal_links
 
 # ─── Save ────────────────────────────────────────────────────────────────────
 
