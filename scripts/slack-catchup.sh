@@ -17,6 +17,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE="$(cd "$SCRIPT_DIR/.." && pwd)"
 SAVE_DIR="$WORKSPACE/docs/slack-catchup"
+RAW_DATA_DIR="$WORKSPACE/temp/slack-catchup-raw"
+PROCESS_SCRIPT="$WORKSPACE/.claude/skills/slack-catchup/scripts/process-slack-data.sh"
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
 if [[ -t 1 ]]; then
@@ -47,31 +49,42 @@ format_terminal_links() {
 # ─── Flags ───────────────────────────────────────────────────────────────────
 
 SAVE=false
+PREV=false
 
-case "${1:-}" in
-  --save)
-    SAVE=true
-    shift
-    ;;
-  --help|-h)
-    echo ""
-    echo -e "${BOLD}slack-catchup${RESET} — Catch up on Slack messages"
-    echo ""
-    echo "  Scans the last 14 days of Slack for missed messages, unanswered"
-    echo "  threads, unfulfilled promises, and DMs needing attention."
-    echo ""
-    echo -e "  ${BOLD}Usage:${RESET}"
-    echo "    ./cb slack-catchup              Run the catchup report"
-    echo "    ./cb slack-catchup --save       Also save to docs/slack-catchup/"
-    echo ""
-    echo -e "  ${BOLD}Requires:${RESET}"
-    echo "    - Claude Code CLI (claude)"
-    echo "    - Slack MCP integration authenticated"
-    echo "    - jq (brew install jq)"
-    echo ""
-    exit 0
-    ;;
-esac
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --save)
+      SAVE=true
+      shift
+      ;;
+    --prev)
+      PREV=true
+      shift
+      ;;
+    --help|-h)
+      echo ""
+      echo -e "${BOLD}slack-catchup${RESET} — Catch up on Slack messages"
+      echo ""
+      echo "  Scans the last 14 days of Slack for missed messages, unanswered"
+      echo "  threads, unfulfilled promises, and DMs needing attention."
+      echo ""
+      echo -e "  ${BOLD}Usage:${RESET}"
+      echo "    ./cb slack-catchup              Run the catchup report"
+      echo "    ./cb slack-catchup --save       Also save to docs/slack-catchup/"
+      echo "    ./cb slack-catchup --prev       Re-display the last catchup report"
+      echo ""
+      echo -e "  ${BOLD}Requires:${RESET}"
+      echo "    - Claude Code CLI (claude)"
+      echo "    - Slack MCP integration authenticated"
+      echo "    - jq (brew install jq)"
+      echo ""
+      exit 0
+      ;;
+    *)
+      shift
+      ;;
+  esac
+done
 
 # ─── Preflight checks ───────────────────────────────────────────────────────
 
@@ -83,6 +96,26 @@ fi
 if ! command -v jq &>/dev/null; then
   error "jq not found. Install via: brew install jq"
   exit 1
+fi
+
+# ─── Prev mode ───────────────────────────────────────────────────────────────
+
+if [[ "$PREV" == true ]]; then
+  if [[ ! -d "$RAW_DATA_DIR" ]]; then
+    error "No previous Slack data found. Run without --prev first."
+    exit 1
+  fi
+  info "Re-processing last Slack catchup data..."
+  eval "$(bash "$PROCESS_SCRIPT" "$RAW_DATA_DIR")"
+  report="$RAW_DATA_DIR/report.md"
+  if [[ ! -f "$report" ]]; then
+    error "Processing failed — no report generated."
+    exit 1
+  fi
+  cat "$report" | format_terminal_links
+  echo ""
+  ok "Re-displayed from stored data"
+  exit 0
 fi
 
 # ─── Run ─────────────────────────────────────────────────────────────────────
