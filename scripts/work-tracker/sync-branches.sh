@@ -32,7 +32,7 @@ discovered=0
 updated=0
 
 while IFS= read -r repo; do
-  repo_dir="${DIR_PATH[$repo]:-$WT_REPOS_DIR/$repo}"
+  repo_dir="$(wt_repo_path "$repo")"
   [[ -d "$repo_dir/.git" ]] || continue
 
   base_branch="$(get_base_branch "$repo")"

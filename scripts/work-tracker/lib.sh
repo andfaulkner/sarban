@@ -34,6 +34,7 @@ unset _rname _rpath
 wt_repo_path() {
   echo "${DIR_PATH[$1]:-$WT_REPOS_DIR/$1}"
 }
+
 WT_BASE_BRANCHES="$WT_CLAUDE_DIR/base-branches.txt"
 WT_ENV_FILE="$WT_ROOT/.env"
 
