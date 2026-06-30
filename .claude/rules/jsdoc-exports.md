@@ -10,7 +10,7 @@ Constants whose name and value already tell the full story (e.g., `export const 
 
 ## Line length
 
-Use single-line `/** ... */` when the entire line (from column 1, including indentation) stays within 87 characters. Beyond that, use the multiline block form and wrap each content line at column 82.
+Use single-line `/** ... */` when the entire line (from column 1, including indentation) stays within 87 characters. Beyond that, use the multiline block form and wrap each content line at column 80.
 
 ## JSDoc tags
 
