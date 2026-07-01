@@ -29,13 +29,16 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   warn()  { echo -e "${YELLOW}▸${RESET} $*"; }
   error() { echo -e "${RED}✖${RESET} $*" >&2; }
   ok()    { echo -e "${GREEN}✔${RESET} $*"; }
+
+  if [[ -z "${DIR_PATH[*]+_}" ]]; then
+    source "$SCRIPT_DIR/../_load-repo-paths.sh" "$WORKSPACE"
+  fi
 fi
 
 # ─── Main ────────────────────────────────────────────────────────────────────
 
 setup_git_credentials() {
   local credential_script="$WORKSPACE/scripts/git-credential-gh-token.sh"
-  local repos_dir="$WORKSPACE/repos"
   local configured=0
   local skipped=0
 
@@ -53,12 +56,19 @@ setup_git_credentials() {
     chmod +x "$seed_script" 2>/dev/null || true
   fi
 
-  # Configure each repo (including the workspace itself)
+  # Configure each repo (including the workspace itself).
+  # Use DIR_PATH to find repos that may live outside repos/.
   local configs=()
   [[ -f "$WORKSPACE/.git/config" ]] && configs+=("$WORKSPACE/.git/config")
-  for config in "$repos_dir"/*/.git/config; do
-    [[ -f "$config" ]] && configs+=("$config")
-  done
+  if [[ ${#DIR_PATH[@]} -gt 0 ]]; then
+    for repo_dir in "${DIR_PATH[@]}"; do
+      [[ -f "$repo_dir/.git/config" ]] && configs+=("$repo_dir/.git/config")
+    done
+  else
+    for config in "$WORKSPACE/repos"/*/.git/config; do
+      [[ -f "$config" ]] && configs+=("$config")
+    done
+  fi
 
   for config in "${configs[@]}"; do
     local repo_path

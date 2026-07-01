@@ -200,13 +200,35 @@ eval "$(bash "$SKILL_DIR/scripts/process-slack-data.sh" "$TMP_DIR")"
 Read `$TMP_DIR/report.md` and present it to the user. The report is already
 well-structured markdown, so present it mostly as-is.
 
-Add a brief verbal summary at the top calling out the most urgent items:
-- Number of unanswered messages
-- Number of unfulfilled promises
-- Threads waiting on them
+Add a **Priority Summary** section at the very top, before the report body.
+Format it exactly like this:
 
-If there are unfulfilled promises, emphasize those — they're the highest
-risk for the user's reputation.
+```
+## Priority Summary
+
+1. <most urgent item — e.g. "3 unanswered messages">
+2. <next item — e.g. "1 unfulfilled promise (highest reputation risk)">
+3. <next item — e.g. "2 threads waiting on you">
+```
+
+Rules for the Priority Summary:
+- "## Priority Summary" is a header on its own line
+- Each item is on its own line, numbered sequentially
+- Only include categories that have a non-zero count
+- If there are unfulfilled promises, emphasize they are the highest
+  reputation risk
+
+## Step 3b: Persist Raw Data
+
+Copy the raw NDJSON files to a known location so `./cb slack-catchup --prev`
+can re-process them without re-fetching from Slack:
+
+```bash
+PERSIST_DIR="./temp/slack-catchup-raw"
+rm -rf "$PERSIST_DIR"
+mkdir -p "$PERSIST_DIR"
+cp "$TMP_DIR"/*.ndjson "$PERSIST_DIR/" 2>/dev/null || true
+```
 
 ## Step 4: Cleanup
 

@@ -77,7 +77,7 @@ parse_external_row() {
 
   # No tab — accept only if the row is an absolute or ~-rooted path.
   case "$lead_trimmed" in
-    /*|'~/'*|'~') printf 'repo\t%s\n' "$lead_trimmed"; return 0 ;;
+    /*|'~/'*) printf 'repo\t%s\n' "$lead_trimmed"; return 0 ;;
     *) return 1 ;;
   esac
 }

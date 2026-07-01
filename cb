@@ -37,6 +37,11 @@ check_setup() {
     echo "  The setup script configures which repos you work with and generates"
     echo "  Claude Code context, skills, and documentation for your selection."
     echo ""
+    if [[ ! -t 0 ]]; then
+      echo -e "  Run ${CYAN}./cb setup${RESET} to get started."
+      echo ""
+      exit 0
+    fi
     read -rp "$(echo -e "  Run setup now? ${DIM}[Y/n]${RESET} ")" yn
     yn="${yn:-y}"
     if [[ "$yn" =~ ^[Yy] ]]; then
@@ -76,7 +81,7 @@ check_staleness() {
       echo -e "  ${YELLOW}⚠  ${name} is ${age_days} days old.${RESET} Run ${CYAN}./cb regenerate-context${RESET} to regenerate."
     fi
   done
-  [[ "$warned" == true ]] && echo ""
+  [[ "$warned" == true ]] && echo "" || true
 }
 
 # ─── Commands ────────────────────────────────────────────────────────────────
@@ -705,6 +710,10 @@ interactive_select() {
 main() {
   if [[ $# -eq 0 ]]; then
     check_setup
+    if [[ ! -t 0 ]]; then
+      show_help
+      return 0
+    fi
     check_staleness
     interactive_select
   else

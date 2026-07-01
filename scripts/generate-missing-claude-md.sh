@@ -20,19 +20,7 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   WORKSPACE="$(dirname "$SCRIPT_DIR")"
 
-  # setup.sh populates DIR_PATH in-process; a standalone run rebuilds it
-  # from the same basename→path map cb-git reads, so external/worktree
-  # repos resolve to their real location. Declared either way so the
-  # `${DIR_PATH[$repo]:-…}` lookups below are safe under `set -u`.
-  declare -A DIR_PATH=()
-  paths_file="$WORKSPACE/.claude/selected-repo-paths.txt"
-  if [[ -f "$paths_file" ]]; then
-    while IFS=$'\t' read -r repo_name repo_abs_path; do
-      [[ -z "$repo_name" || -z "$repo_abs_path" ]] && continue
-      DIR_PATH["$repo_name"]="$repo_abs_path"
-    done < "$paths_file"
-  fi
-  unset paths_file repo_name repo_abs_path
+  source "$SCRIPT_DIR/_load-repo-paths.sh" "$WORKSPACE"
 
   if [[ -t 1 ]]; then
     BOLD='\033[1m' DIM='\033[2m' GREEN='\033[32m' YELLOW='\033[33m'

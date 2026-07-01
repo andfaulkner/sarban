@@ -10,6 +10,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BASE_BRANCHES="$PROJECT_DIR/.claude/base-branches.txt"
 
+source "$SCRIPT_DIR/../_load-repo-paths.sh" "$PROJECT_DIR"
+
 if [[ $# -lt 3 ]]; then
     echo "Usage: open-prs.sh <jira-key> <title> <repo1> [repo2] ..." >&2
     exit 1
@@ -22,7 +24,7 @@ shift 2
 pr_urls=()
 
 for repo in "$@"; do
-    repo_dir="$PROJECT_DIR/repos/$repo"
+    repo_dir="${DIR_PATH[$repo]:-$PROJECT_DIR/repos/$repo}"
     if [[ ! -d "$repo_dir/.git" ]]; then
         echo "SKIP $repo — not found" >&2
         continue

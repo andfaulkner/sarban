@@ -9,6 +9,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 BASE_BRANCHES="$PROJECT_DIR/.claude/base-branches.txt"
 
+source "$SCRIPT_DIR/../_load-repo-paths.sh" "$PROJECT_DIR"
+
 if [[ $# -lt 2 ]]; then
     echo "Usage: setup-branches.sh <branch-name> <repo1> [repo2] ..." >&2
     exit 1
@@ -25,9 +27,9 @@ fi
 errors=0
 
 for repo in "$@"; do
-    repo_dir="$PROJECT_DIR/repos/$repo"
+    repo_dir="${DIR_PATH[$repo]:-$PROJECT_DIR/repos/$repo}"
     if [[ ! -d "$repo_dir/.git" ]]; then
-        echo "SKIP  $repo — not found at repos/$repo" >&2
+        echo "SKIP  $repo — not found" >&2
         continue
     fi
 

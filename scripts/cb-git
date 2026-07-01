@@ -242,7 +242,7 @@ cmd_pull() {
     (
       branch=$(run_in_repo "$repo" branch --show-current)
       echo "$branch" > "$tmpdir/${repo}.branch"
-      if git -C "$REPOS_DIR/$repo" pull --ff-only > "$tmpdir/${repo}.out" 2>&1; then
+      if git -C "$(repo_path "$repo")" pull --ff-only > "$tmpdir/${repo}.out" 2>&1; then
         echo 0 > "$tmpdir/${repo}.rc"
       else
         echo 1 > "$tmpdir/${repo}.rc"

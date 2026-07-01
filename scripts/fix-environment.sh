@@ -21,7 +21,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
-DOCKER_FRONTEND_DIR="$WORKSPACE_DIR/repos/mfd-docker-frontend"
+
+# ─── Path indirection (repos may live outside repos/) ───────────────────────
+
+source "$SCRIPT_DIR/_load-repo-paths.sh" "$WORKSPACE_DIR"
+
+DOCKER_FRONTEND_DIR="${DIR_PATH[mfd-docker-frontend]:-$WORKSPACE_DIR/repos/mfd-docker-frontend}"
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
 

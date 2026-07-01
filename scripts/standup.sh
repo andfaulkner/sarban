@@ -20,6 +20,8 @@ SELECTED_REPOS="$CLAUDE_DIR/selected-repos.txt"
 ENV_FILE="$ROOT_DIR/.env"
 REPOS_DIR="$ROOT_DIR/repos"
 
+source "$SCRIPT_DIR/_load-repo-paths.sh" "$ROOT_DIR"
+
 # ─── Colors ──────────────────────────────────────────────────────────────────
 
 if [[ -t 2 ]]; then
@@ -162,7 +164,7 @@ fi
 QUALIFYING_REPOS=()
 while IFS= read -r repo; do
   [[ -z "$repo" || "$repo" == "#"* ]] && continue
-  repo_dir="$REPOS_DIR/$repo"
+  repo_dir="${DIR_PATH[$repo]:-$REPOS_DIR/$repo}"
   [[ -d "$repo_dir/.git" ]] || continue
   QUALIFYING_REPOS+=("$repo")
 done < "$SELECTED_REPOS"
@@ -186,7 +188,7 @@ is_lockfile_only() {
 OUTPUT=""
 
 for repo in "${QUALIFYING_REPOS[@]}"; do
-  repo_dir="$REPOS_DIR/$repo"
+  repo_dir="${DIR_PATH[$repo]:-$REPOS_DIR/$repo}"
   repo_output=""
   has_activity=false
 
