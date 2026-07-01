@@ -109,6 +109,7 @@ COMMANDS=(
   "regenerate-api-routes:Regenerate the API route map (scans all repos, ~30 min):recreate-api-routes/regenerate-api-route-map.sh"
   "rebuild-frontend:Rebuild all MFE Docker containers (clears cache, restarts):rebuild-frontend.sh"
   "docker-monitor:Real-time Docker container monitor TUI (stats, logs, actions):docker-monitor/bin/docker-monitor.js"
+  "chain:Run a sequence of Claude prompts as chained background agents:claude-chain"
   "help:Show this help message:"
 )
 
@@ -199,6 +200,9 @@ run_command() {
     post-pr)
       exec node "$SCRIPTS_DIR/post-pr-to-channel.mjs" "$@"
       ;;
+    chain)
+      exec "$SCRIPTS_DIR/claude-chain" "$@"
+      ;;
     slack-catchup)
       exec "$SCRIPTS_DIR/slack-catchup.sh" "$@"
       ;;
@@ -273,6 +277,7 @@ show_help() {
   echo -e "    ${CYAN}create-reservation${RESET} Create a reservation on a staging property"
   echo -e "    ${CYAN}regenerate-context${RESET}  Regenerate stale repo-details.md and integration-map/"
   echo -e "    ${CYAN}test${RESET}          Run workspace tests (pass vitest args, e.g. --project clone-repos)"
+  echo -e "    ${CYAN}chain${RESET}         Run a sequence of Claude prompts as chained background agents"
   echo -e "    ${CYAN}regenerate-api-routes${RESET}  Regenerate docs/reference/api-route-map.md (~30 min)"
   echo -e "    ${CYAN}help${RESET}          Show this help message"
   echo ""
@@ -316,6 +321,7 @@ interactive_select() {
     "create-pbl|Create a Pay By Link on a staging property|create-pbl|Staging"
     "regenerate-context|Regenerate stale repo-details.md and integration-map|regenerate-context|Docs"
     "regenerate-api-routes|Regenerate API route map (scans all repos, ~30 min)|regenerate-api-routes|Docs"
+    "chain|Run a sequence of Claude prompts as chained background agents|chain|Productivity"
     "test|Run workspace tests|test|Testing"
   )
 
@@ -703,7 +709,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"

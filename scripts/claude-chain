@@ -1,0 +1,210 @@
+#!/usr/bin/env bash
+# claude-chain — Run a sequence of Claude Code prompts as separate background
+# agents, waiting for each to complete before starting the next.
+#
+# Usage:
+#   claude-chain <chain-file.json> [options]
+#
+# Chain file format:
+#   {
+#     "name": "My chain",            // display prefix for agent names
+#     "cwd": "/path/to/workdir",     // optional, defaults to current dir
+#     "effort": "low",               // optional default effort for all steps
+#     "permissions": "auto",         // optional permission mode for all steps
+#     "steps": [
+#       {
+#         "name": "Step description",
+#         "prompt": "Do the thing...",
+#         "effort": "medium",        // optional, overrides chain default
+#         "permissions": "auto"      // optional, overrides chain default
+#       }
+#     ]
+#   }
+#
+# Options:
+#   --start-from N    Start from step N (1-indexed), skipping earlier steps
+#   --dry-run         Print what would run without launching agents
+#   --poll-interval S Seconds between status checks (default: 10)
+#   --stop-on-fail    Abort the chain if any step fails (default: continue)
+#   -h, --help        Show this help
+
+set -euo pipefail
+
+POLL_INTERVAL=10
+START_FROM=1
+DRY_RUN=false
+STOP_ON_FAIL=false
+CHAIN_FILE=""
+
+usage() {
+  sed -nE '2,/^$/s/^# ?//p' "$0"
+  exit "${1:-0}"
+}
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --start-from)  START_FROM="$2"; shift 2 ;;
+    --dry-run)     DRY_RUN=true; shift ;;
+    --poll-interval) POLL_INTERVAL="$2"; shift 2 ;;
+    --stop-on-fail)  STOP_ON_FAIL=true; shift ;;
+    -h|--help)     usage 0 ;;
+    -*)            echo "Unknown option: $1" >&2; usage 1 ;;
+    *)
+      if [[ -z "$CHAIN_FILE" ]]; then
+        CHAIN_FILE="$1"
+      else
+        echo "Unexpected argument: $1" >&2; usage 1
+      fi
+      shift ;;
+  esac
+done
+
+if [[ -z "$CHAIN_FILE" ]]; then
+  echo "Error: chain file required" >&2
+  usage 1
+fi
+
+if [[ ! -f "$CHAIN_FILE" ]]; then
+  echo "Error: file not found: $CHAIN_FILE" >&2
+  exit 1
+fi
+
+if ! command -v jq &>/dev/null; then
+  echo "Error: jq is required (brew install jq)" >&2
+  exit 1
+fi
+
+if ! jq empty "$CHAIN_FILE" 2>/dev/null; then
+  echo "Error: invalid JSON in $CHAIN_FILE" >&2
+  exit 1
+fi
+
+CHAIN_NAME=$(jq -r '.name // "chain"' "$CHAIN_FILE")
+CHAIN_CWD=$(jq -r '.cwd // empty' "$CHAIN_FILE")
+CHAIN_EFFORT=$(jq -r '.effort // empty' "$CHAIN_FILE")
+CHAIN_PERMISSIONS=$(jq -r '.permissions // empty' "$CHAIN_FILE")
+STEP_COUNT=$(jq '.steps | length' "$CHAIN_FILE")
+
+if [[ "$STEP_COUNT" -eq 0 ]]; then
+  echo "Error: no steps in chain file" >&2
+  exit 1
+fi
+
+echo "Chain: $CHAIN_NAME ($STEP_COUNT steps)"
+if [[ "$START_FROM" -gt 1 ]]; then
+  echo "Starting from step $START_FROM"
+fi
+echo ""
+
+wait_for_agent() {
+  local agent_name="$1"
+  local encoded_name
+
+  while true; do
+    sleep "$POLL_INTERVAL"
+
+    local state
+    state=$(claude agents --json --all 2>/dev/null \
+      | jq -r --arg name "$agent_name" '
+          [.[] | select(.name == $name)] | last | .state // "unknown"
+        ')
+
+    case "$state" in
+      done)
+        echo "  -> completed"
+        return 0 ;;
+      failed)
+        echo "  -> FAILED"
+        return 1 ;;
+      stopped)
+        echo "  -> stopped by user"
+        return 2 ;;
+      unknown)
+        echo "  -> agent not found (may still be starting...)" ;;
+      *)
+        printf "\r  status: %-12s" "$state" ;;
+    esac
+  done
+}
+
+results=()
+
+for i in $(seq 1 "$STEP_COUNT"); do
+  if [[ "$i" -lt "$START_FROM" ]]; then
+    results+=("skipped")
+    continue
+  fi
+
+  step_name=$(jq -r --argjson i "$((i - 1))" '.steps[$i].name // "step-\($i + 1)"' "$CHAIN_FILE")
+  step_prompt=$(jq -r --argjson i "$((i - 1))" '.steps[$i].prompt' "$CHAIN_FILE")
+  step_effort=$(jq -r --argjson i "$((i - 1))" '.steps[$i].effort // empty' "$CHAIN_FILE")
+  step_permissions=$(jq -r --argjson i "$((i - 1))" '.steps[$i].permissions // empty' "$CHAIN_FILE")
+
+  effort="${step_effort:-$CHAIN_EFFORT}"
+  permissions="${step_permissions:-$CHAIN_PERMISSIONS}"
+
+  agent_name="${CHAIN_NAME} [${i}/${STEP_COUNT}] ${step_name}"
+
+  echo "[$i/$STEP_COUNT] $step_name"
+
+  if $DRY_RUN; then
+    echo "  prompt: ${step_prompt:0:120}..."
+    [[ -n "$effort" ]] && echo "  effort: $effort"
+    [[ -n "$permissions" ]] && echo "  permissions: $permissions"
+    echo "  agent name: $agent_name"
+    echo ""
+    results+=("dry-run")
+    continue
+  fi
+
+  cmd=(claude --bg --name "$agent_name")
+  [[ -n "$effort" ]] && cmd+=(--effort "$effort")
+  [[ -n "$permissions" ]] && cmd+=(--permission-mode "$permissions")
+  [[ -n "$CHAIN_CWD" ]] && cmd+=(--add-dir "$CHAIN_CWD")
+  cmd+=("$step_prompt")
+
+  echo "  launching..."
+  if ! "${cmd[@]}" 2>&1 | grep -v '^$'; then
+    echo "  -> failed to launch agent" >&2
+    results+=("launch-failed")
+    if $STOP_ON_FAIL; then
+      echo "Aborting chain (--stop-on-fail)" >&2
+      break
+    fi
+    continue
+  fi
+
+  if wait_for_agent "$agent_name"; then
+    results+=("done")
+  else
+    exit_code=$?
+    if [[ $exit_code -eq 1 ]]; then
+      results+=("failed")
+    else
+      results+=("stopped")
+    fi
+    if $STOP_ON_FAIL; then
+      echo "Aborting chain (--stop-on-fail)" >&2
+      break
+    fi
+  fi
+  echo ""
+done
+
+echo ""
+echo "=== Chain Summary ==="
+for i in $(seq 1 "$STEP_COUNT"); do
+  step_name=$(jq -r --argjson i "$((i - 1))" '.steps[$i].name // "step-\($i + 1)"' "$CHAIN_FILE")
+  status="${results[$((i - 1))]:-not-run}"
+  printf "  [%d] %-40s %s\n" "$i" "$step_name" "$status"
+done
+
+failed_count=0
+for r in "${results[@]}"; do
+  [[ "$r" == "failed" || "$r" == "launch-failed" ]] && ((failed_count++))
+done
+if [[ "$failed_count" -gt 0 ]]; then
+  echo ""
+  echo "$failed_count step(s) failed. Use --start-from N to resume."
+  exit 1
+fi
