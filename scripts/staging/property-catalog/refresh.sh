@@ -65,7 +65,9 @@ do_render() { log "render skill md"; nice_run node render-skill-md.mjs; }
 
 do_publish() {
   do_render
-  if [[ -f publish-hub.mjs ]]; then log "publish -> hub/properties"; nice_run node publish-hub.mjs || log "WARN: publish failed"; else
+  # publish failures MUST propagate — a swallowed failure reports "done" while the canonical
+  # hub/properties branch stayed stale, leaving consumers on old catalog data.
+  if [[ -f publish-hub.mjs ]]; then log "publish -> hub/properties"; nice_run node publish-hub.mjs || { log "ERROR: publish failed"; exit 1; }; else
     log "publish-hub.mjs not built yet — writes out/ to the automation-hub hub/properties branch via GitHub API"; fi
 }
 
