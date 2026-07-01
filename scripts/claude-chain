@@ -3,7 +3,10 @@
 # agents, waiting for each to complete before starting the next.
 #
 # Usage:
-#   claude-chain <chain-file.md> [options]
+#   claude-chain [chain-file.md] [options]
+#
+# When run without a file argument, shows an interactive picker of all
+# prompt chain files found under docs/prompts/.
 #
 # Chain file format (Markdown):
 #
@@ -34,14 +37,33 @@
 #   --dry-run         Print what would run without launching agents
 #   --poll-interval S Seconds between status checks (default: 10)
 #   --stop-on-fail    Abort the chain if any step fails (default: continue)
+#   --pick            Show interactive file picker (used by ./cb menu)
 #   -h, --help        Show this help
 
 set -euo pipefail
+
+# ─── Resolve paths ──────────────────────────────────────────────────────────
+
+SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SELF_DIR/.." && pwd)"
+PROMPTS_DIR="$REPO_ROOT/docs/prompts"
+
+# ─── Colors ─────────────────────────────────────────────────────────────────
+
+if [[ -t 1 ]]; then
+  BOLD=$'\033[1m' DIM=$'\033[2m' GREEN=$'\033[32m' YELLOW=$'\033[33m'
+  CYAN=$'\033[36m' RED=$'\033[31m' RESET=$'\033[0m'
+else
+  BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' RESET=''
+fi
+
+# ─── Args ───────────────────────────────────────────────────────────────────
 
 POLL_INTERVAL=10
 START_FROM=1
 DRY_RUN=false
 STOP_ON_FAIL=false
+PICK_MODE=false
 CHAIN_FILE=""
 
 usage() {
@@ -55,6 +77,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run)     DRY_RUN=true; shift ;;
     --poll-interval) POLL_INTERVAL="$2"; shift 2 ;;
     --stop-on-fail)  STOP_ON_FAIL=true; shift ;;
+    --pick)        PICK_MODE=true; shift ;;
     -h|--help)     usage 0 ;;
     -*)            echo "Unknown option: $1" >&2; usage 1 ;;
     *)
@@ -67,9 +90,334 @@ while [[ $# -gt 0 ]]; do
   esac
 done
 
+# ─── Interactive picker ─────────────────────────────────────────────────────
+
+pick_chain_file() {
+  if [[ ! -d "$PROMPTS_DIR" ]]; then
+    echo "No prompt chains found — $PROMPTS_DIR does not exist." >&2
+    exit 1
+  fi
+
+  # Discover prompt files recursively
+  local -a all_paths=() all_names=() all_dates=() all_titles=() all_steps=()
+  while IFS= read -r -d '' fpath; do
+    local fname
+    fname=$(basename "$fpath")
+    # Extract date (yyyy-mm-dd) from filename
+    local fdate=""
+    if [[ "$fname" =~ ([0-9]{4}-[0-9]{2}-[0-9]{2})-prompt\.md$ ]]; then
+      fdate="${BASH_REMATCH[1]}"
+    fi
+    # Extract chain name from H1
+    local title=""
+    title=$(grep -m1 '^# ' "$fpath" 2>/dev/null | sed 's/^# //')
+    title="${title:-$fname}"
+    # Count steps (delimiters + 1)
+    local delim_count
+    delim_count=$(grep -c '^\-\-\-\-\-\[NEXT_PROMPT\]\-\-\-\-\-$' "$fpath" 2>/dev/null || echo 0)
+    local nsteps=$((delim_count + 1))
+    # Relative path from repo root
+    local relpath="${fpath#"$REPO_ROOT"/}"
+
+    all_paths+=("$fpath")
+    all_names+=("$relpath")
+    all_dates+=("$fdate")
+    all_titles+=("$title")
+    all_steps+=("$nsteps")
+  done < <(find "$PROMPTS_DIR" -type f -name '*-prompt.md' -print0 2>/dev/null)
+
+  local total=${#all_paths[@]}
+  if [[ "$total" -eq 0 ]]; then
+    echo "No prompt chain files (*-prompt.md) found in $PROMPTS_DIR" >&2
+    exit 1
+  fi
+
+  # ── Sort indices ──
+  local sort_mode="date"  # date | alpha
+  local -a sorted_indices=()
+
+  _sort_items() {
+    sorted_indices=()
+    local -a pairs=()
+    local i
+    if [[ "$sort_mode" == "date" ]]; then
+      for (( i=0; i<total; i++ )); do
+        pairs+=("${all_dates[$i]:-0000-00-00}|$i")
+      done
+      while IFS='|' read -r _ idx; do
+        sorted_indices+=("$idx")
+      done < <(printf '%s\n' "${pairs[@]}" | sort -t'|' -k1,1r)
+    else
+      for (( i=0; i<total; i++ )); do
+        pairs+=("${all_names[$i]}|$i")
+      done
+      while IFS='|' read -r _ idx; do
+        sorted_indices+=("$idx")
+      done < <(printf '%s\n' "${pairs[@]}" | sort -t'|' -k1,1f)
+    fi
+  }
+
+  _sort_items
+
+  # ── Fuzzy search ──
+  local search_query=""
+  local -a vis_indices=()
+  local vis_count=0
+  local selected=0
+
+  _fuzzy_match() {
+    local query="${1,,}" target="${2,,}"
+    local qi=0 qlen=${#query}
+    for (( ti=0; ti<${#target} && qi<qlen; ti++ )); do
+      [[ "${query:$qi:1}" == "${target:$ti:1}" ]] && ((++qi)) || true
+    done
+    (( qi == qlen ))
+  }
+
+  _apply_filter() {
+    vis_indices=()
+    local i ri
+    for (( i=0; i<total; i++ )); do
+      ri=${sorted_indices[$i]}
+      if [[ -z "$search_query" ]] || _fuzzy_match "$search_query" "${all_names[$ri]} ${all_titles[$ri]}"; then
+        vis_indices+=("$ri")
+      fi
+    done
+    vis_count=${#vis_indices[@]}
+    if (( selected >= vis_count )); then
+      selected=$(( vis_count > 0 ? vis_count - 1 : 0 ))
+    fi
+  }
+
+  _apply_filter
+
+  _highlight() {
+    local query="$1" text="$2"
+    [[ -z "$query" ]] && { printf '%s' "$text"; return; }
+    local lq="${query,,}" lt="${text,,}"
+    local out="" qi=0 qlen=${#query}
+    for (( ti=0; ti<${#text}; ti++ )); do
+      if (( qi < qlen )) && [[ "${lt:$ti:1}" == "${lq:$qi:1}" ]]; then
+        out+="${GREEN}${text:$ti:1}${RESET}"
+        ((++qi))
+      else
+        out+="${text:$ti:1}"
+      fi
+    done
+    printf '%s' "$out"
+  }
+
+  # ── TUI ──
+  local term_lines=0
+
+  _get_term_height() {
+    term_lines=${LINES:-0}
+    if (( term_lines <= 0 )); then
+      local sz
+      sz=$(stty size 2>/dev/null) || true
+      [[ -n "$sz" ]] && term_lines=${sz%% *}
+    fi
+    (( term_lines <= 0 )) && term_lines=$(tput lines 2>/dev/null || echo 24)
+  }
+
+  local scroll_top=0
+
+  _adjust_scroll() {
+    _get_term_height
+    local avail=$(( term_lines - 5 ))
+    (( avail < 3 )) && avail=3
+    (( vis_count == 0 )) && { scroll_top=0; return; }
+    (( selected < 0 )) && selected=0
+    (( selected >= vis_count )) && selected=$((vis_count - 1))
+    (( selected < scroll_top )) && scroll_top=$selected
+    while (( selected - scroll_top >= avail )); do
+      scroll_top=$((scroll_top + 1))
+    done
+  }
+
+  tput smcup 2>/dev/null || true
+  tput civis 2>/dev/null || true
+  trap '_picker_cleanup' EXIT INT
+  trap '_draw_picker' WINCH
+
+  _picker_cleanup() {
+    trap '' WINCH
+    tput cnorm 2>/dev/null || true
+    tput rmcup 2>/dev/null || true
+    stty sane 2>/dev/null || true
+  }
+
+  _draw_picker() {
+    _adjust_scroll
+    tput cup 0 0 2>/dev/null || printf "\033[H"
+    printf "\033[J"
+    echo ""
+
+    # Header
+    if [[ -n "$search_query" ]]; then
+      printf "  ${BOLD}>${RESET} ${GREEN}%s${RESET}${DIM}|${RESET}" "$search_query"
+      if (( vis_count == 0 )); then
+        printf "  ${RED}no matches${RESET}"
+      else
+        printf "  ${DIM}%d of %d${RESET}" "$vis_count" "$total"
+      fi
+      printf "\n"
+    else
+      printf "  ${BOLD}Prompt Chains${RESET}  ${DIM}(%d files, sorted by %s)${RESET}\n" "$total" "$sort_mode"
+    fi
+
+    # Scroll-up indicator
+    if (( scroll_top > 0 )); then
+      printf "  ${DIM}▲ %d above${RESET}\n" "$scroll_top"
+    else
+      echo ""
+    fi
+
+    # Items
+    if (( vis_count == 0 )); then
+      printf "  ${DIM}No chains match your search${RESET}\n"
+      echo ""
+    else
+      local avail=$(( term_lines - 5 ))
+      (( avail < 3 )) && avail=3
+      local rendered=0
+
+      for (( vi=scroll_top; vi<vis_count && rendered<avail; vi++ )); do
+        local ri=${vis_indices[$vi]}
+        local title="${all_titles[$ri]}"
+        local date="${all_dates[$ri]}"
+        local steps="${all_steps[$ri]}"
+        local name="${all_names[$ri]}"
+        local date_display=""
+        [[ -n "$date" ]] && date_display=" ${DIM}($date)${RESET}"
+        local steps_display="${DIM}${steps} steps${RESET}"
+
+        if (( vi == selected )); then
+          if [[ -n "$search_query" ]]; then
+            printf "  ${CYAN}${BOLD}▸${RESET} %s%s  %s\n" "$(_highlight "$search_query" "$title")" "$date_display" "$steps_display"
+          else
+            printf "  ${CYAN}${BOLD}▸ %s${RESET}%s  %s\n" "$title" "$date_display" "$steps_display"
+          fi
+        else
+          if [[ -n "$search_query" ]]; then
+            printf "    %s%s  %s\n" "$(_highlight "$search_query" "$title")" "$date_display" "$steps_display"
+          else
+            printf "    ${DIM}%s%s  %s${RESET}\n" "$title" "$date_display" "$steps_display"
+          fi
+        fi
+        rendered=$((rendered + 1))
+      done
+
+      local remaining=$(( vis_count - scroll_top - rendered ))
+      if (( remaining > 0 )); then
+        printf "  ${DIM}▼ %d below${RESET}\n" "$remaining"
+      else
+        echo ""
+      fi
+    fi
+
+    # Footer
+    if [[ -n "$search_query" ]]; then
+      printf "  ${DIM}Type to filter  Bksp Delete  Esc Clear  Enter Select${RESET}"
+    else
+      printf "  ${DIM}↑/↓ Navigate  Enter Select  Type to search  Tab Sort: %-6s  Esc/q Quit${RESET}" "$sort_mode"
+    fi
+  }
+
+  _draw_picker
+
+  while true; do
+    IFS= read -rsn1 key
+
+    case "$key" in
+      $'\x1b')
+        read -rsn1 -t 0.1 k2
+        if [[ -z "$k2" ]]; then
+          if [[ -n "$search_query" ]]; then
+            search_query=""
+            _apply_filter
+            selected=0
+          else
+            _picker_cleanup; trap - EXIT INT; printf "\n"; exit 0
+          fi
+        else
+          read -rsn1 -t 0.1 k3
+          case "$k3" in
+            A) (( vis_count > 0 )) && selected=$(( (selected - 1 + vis_count) % vis_count )) ;;
+            B) (( vis_count > 0 )) && selected=$(( (selected + 1) % vis_count )) ;;
+          esac
+        fi
+        ;;
+      $'\x7f'|$'\b')
+        if [[ -n "$search_query" ]]; then
+          search_query="${search_query%?}"
+          _apply_filter
+        fi
+        ;;
+      $'\x15')  # Ctrl+U — clear search
+        if [[ -n "$search_query" ]]; then
+          search_query=""
+          _apply_filter
+          selected=0
+        fi
+        ;;
+      $'\t')  # Tab — toggle sort
+        if [[ "$sort_mode" == "date" ]]; then
+          sort_mode="alpha"
+        else
+          sort_mode="date"
+        fi
+        local prev_ri=${vis_indices[$selected]:-0}
+        _sort_items
+        _apply_filter
+        # Restore selection
+        selected=0
+        for (( si=0; si<vis_count; si++ )); do
+          if [[ "${vis_indices[$si]}" -eq "$prev_ri" ]]; then
+            selected=$si
+            break
+          fi
+        done
+        ;;
+      "")  # Enter
+        if (( vis_count > 0 )); then
+          local chosen_ri=${vis_indices[$selected]}
+          CHAIN_FILE="${all_paths[$chosen_ri]}"
+          _picker_cleanup; trap - EXIT INT; echo ""
+          return 0
+        fi
+        ;;
+      [qQ])
+        if [[ -z "$search_query" ]]; then
+          _picker_cleanup; trap - EXIT INT; printf "\n"; exit 0
+        else
+          search_query+="$key"
+          _apply_filter
+        fi
+        ;;
+      [[:print:]])
+        search_query+="$key"
+        _apply_filter
+        ;;
+      *) continue ;;
+    esac
+
+    _draw_picker
+  done
+}
+
+# --pick: interactive picker (used by ./cb menu)
+# No file + no --pick: show help
 if [[ -z "$CHAIN_FILE" ]]; then
-  echo "Error: chain file required" >&2
-  usage 1
+  if $PICK_MODE; then
+    if [[ ! -t 0 ]]; then
+      echo "Error: interactive mode needs a terminal" >&2
+      exit 1
+    fi
+    pick_chain_file
+  else
+    usage 0
+  fi
 fi
 
 if [[ ! -f "$CHAIN_FILE" ]]; then
@@ -109,13 +457,11 @@ parse_md() {
     # Chain-level metadata (between H1 and first H2)
     if [[ "$section" == "meta" ]]; then
       if [[ "$line" =~ ^##\ (.+) ]]; then
-        # First H2 — start first step
         current_name="${BASH_REMATCH[1]}"
         section="step"
         in_step_meta=true
         continue
       fi
-      # Parse chain-level key: value
       if [[ "$line" =~ ^([a-z_]+):\ *(.+) ]]; then
         local key="${BASH_REMATCH[1]}" val="${BASH_REMATCH[2]}"
         case "$key" in
@@ -148,11 +494,9 @@ parse_md() {
     # Inside a step — parse metadata or accumulate prompt
     if [[ "$section" == "step" ]]; then
       if $in_step_meta; then
-        # Skip blank lines at start of step
         if [[ -z "$line" ]]; then
           continue
         fi
-        # Per-step metadata
         if [[ "$line" =~ ^([a-z_]+):\ *(.+) ]]; then
           local key="${BASH_REMATCH[1]}" val="${BASH_REMATCH[2]}"
           case "$key" in
@@ -163,7 +507,6 @@ parse_md() {
         fi
         in_step_meta=false
       fi
-      # Accumulate prompt text
       if [[ -n "$current_prompt" ]]; then
         current_prompt+=$'\n'"$line"
       else
@@ -172,7 +515,6 @@ parse_md() {
     fi
   done < "$file"
 
-  # Finalize last step
   _finalize_step
 }
 

@@ -208,6 +208,9 @@ run_command() {
     chain)
       exec "$SCRIPTS_DIR/claude-chain" "$@"
       ;;
+    chain-pick)
+      exec "$SCRIPTS_DIR/claude-chain" --pick "$@"
+      ;;
     slack-catchup)
       exec "$SCRIPTS_DIR/slack-catchup.sh" "$@"
       ;;
@@ -326,7 +329,7 @@ interactive_select() {
     "create-pbl|Create a Pay By Link on a staging property|create-pbl|Staging"
     "regenerate-context|Regenerate stale repo-details.md and integration-map|regenerate-context|Docs"
     "regenerate-api-routes|Regenerate API route map (scans all repos, ~30 min)|regenerate-api-routes|Docs"
-    "chain|Run a sequence of Claude prompts as chained background agents|chain|Productivity"
+    "chain|Run a sequence of Claude prompts as chained background agents|chain-pick|Productivity"
     "test|Run workspace tests|test|Testing"
   )
 
