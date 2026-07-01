@@ -10,7 +10,7 @@
  * with roomTypesCount / reservations / BET features / tagsEnabled in place.
  *
  * Usage: node build-catalog.mjs \
- *   --bookmarks /tmp/bookmarks_6_30_26.html \
+ *   --bookmarks <browser-bookmarks-export.html>   (optional; also via $BOOKMARKS) \
  *   --confluence <dir with {pageId}.json files> \
  *   --csv ../../../tests/mock-data/example-hotels.csv \
  *   --inventory ~/.claude/skills/cloudbeds-browser-testing/stage-property-inventory.md
@@ -24,7 +24,7 @@ function arg(name, fallback) {
 }
 
 const HERE = resolve(process.argv[1], '..');
-const BOOKMARKS = arg('bookmarks', '/tmp/bookmarks_6_30_26.html');
+const BOOKMARKS = arg('bookmarks', process.env.BOOKMARKS || ''); // browser bookmarks export; skipped if unset/missing
 const CONFLUENCE_DIR = arg('confluence', join(HERE, 'confluence'));
 const CSV = arg('csv', resolve(HERE, '../../../tests/mock-data/example-hotels.csv'));
 const INVENTORY = arg('inventory', `${process.env.HOME}/.claude/skills/cloudbeds-browser-testing/stage-property-inventory.md`);
@@ -314,7 +314,7 @@ if (removed) console.log(`removed ${removed} orphan catalog files`);
 
 const index = {
   generated: new Date().toISOString().slice(0, 10),
-  source: 'bookmarks_6_30_26.html + FISDOC/PAYM/REP/AC/QA Confluence + example-hotels.csv + stage-inventory (static merge; probe pending)',
+  source: 'browser bookmarks + FISDOC/PAYM/REP/AC/QA Confluence + example-hotels.csv + stage-inventory (static merge; probe pending)',
   counts: { ...counts, uniqueProperties: all.length, stage: all.filter((e) => e.env === 'stage').length, prod: all.filter((e) => e.env === 'prod').length },
   properties: all.map((e) => ({ id: e.id, env: e.env, cluster: e.cluster, name: e.name, description: e.description, sources: e.sources })),
 };

@@ -9,12 +9,12 @@
 #   ./refresh.sh all        # static -> enrich -> render
 #
 # Config via env (defaults shown):
-#   BOOKMARKS=/tmp/bookmarks_6_30_26.html   CONFLUENCE_DIR=./confluence_cache   CDP=9242
+#   BOOKMARKS=<path-to-browser-bookmarks-export.html>   CONFLUENCE_DIR=./confluence_cache   CDP=9242
 set -euo pipefail
 cd "$(dirname "$0")"
 nice_run() { nice -n 19 ionice -c3 "$@" 2>/dev/null || "$@"; }
 
-BOOKMARKS="${BOOKMARKS:-/tmp/bookmarks_6_30_26.html}"
+BOOKMARKS="${BOOKMARKS:-}"  # browser bookmarks export; export BOOKMARKS=<path> to include it (merge skips it if unset)
 CONFLUENCE_DIR="${CONFLUENCE_DIR:-./confluence_cache}"
 CDP="${CDP:-9242}"
 CSV="${CSV:-../../../tests/mock-data/example-hotels.csv}"
@@ -38,10 +38,13 @@ fetch_confluence() {
 }
 
 do_static() {
-  [[ -f "$BOOKMARKS" ]] || log "WARN: bookmarks not found at $BOOKMARKS (export from browser; merge will skip it)"
+  local bookmarks_arg=()
+  if [[ -z "$BOOKMARKS" ]]; then log "no BOOKMARKS export set — merging without bookmarks (set BOOKMARKS=<path> to include)"
+  elif [[ ! -f "$BOOKMARKS" ]]; then log "WARN: BOOKMARKS=$BOOKMARKS not found — merging without it"
+  else bookmarks_arg=(--bookmarks "$BOOKMARKS"); fi
   fetch_confluence
   log "merging sources -> out/"
-  nice_run node build-catalog.mjs --bookmarks "$BOOKMARKS" --confluence "$CONFLUENCE_DIR" --csv "$CSV"
+  nice_run node build-catalog.mjs "${bookmarks_arg[@]}" --confluence "$CONFLUENCE_DIR" --csv "$CSV"
 }
 
 do_enrich() {
