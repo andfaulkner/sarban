@@ -5,11 +5,19 @@
 
 set -euo pipefail
 
-COMPOSE_FILE="$(cd "$(dirname "${BASH_SOURCE[0]}")/../repos/mfd-docker-frontend" && pwd)/docker-compose.yml"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
+
+# ─── Path indirection (repos may live outside repos/) ───────────────────────
+
+source "$SCRIPT_DIR/_load-repo-paths.sh" "$WORKSPACE_DIR"
+
+DOCKER_FRONTEND_DIR="${DIR_PATH[mfd-docker-frontend]:-$WORKSPACE_DIR/repos/mfd-docker-frontend}"
+COMPOSE_FILE="$DOCKER_FRONTEND_DIR/docker-compose.yml"
 
 if [[ ! -f "$COMPOSE_FILE" ]]; then
   echo "Error: docker-compose.yml not found at $COMPOSE_FILE" >&2
-  echo "Make sure mfd-docker-frontend is cloned in repos/" >&2
+  echo "Make sure mfd-docker-frontend is available." >&2
   exit 1
 fi
 

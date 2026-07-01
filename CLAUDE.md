@@ -165,7 +165,8 @@ ai-workspace/
 │   ├── repo-oneliners.txt      # Generated: one-line descriptions
 │   ├── local-repos.md          # Generated: repo availability context
 │   └── integration-map/        # Generated: cross-repo dependency map
-├── docs/                       # Project documentation and investigations
+├── docs/
+│   └── todos/todo.md           # Repo-level TODO / next-steps list
 ├── tests/                      # Workspace tests (Vitest)
 └── tmp/                        # Temp files (cached repo lists, etc.)
 ```

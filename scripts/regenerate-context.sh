@@ -20,6 +20,10 @@ WORKSPACE="$(dirname "$SCRIPT_DIR")"
 CLAUDE_DIR="$WORKSPACE/.claude"
 SELECTED_REPOS_FILE="$CLAUDE_DIR/selected-repos.txt"
 
+# ─── Path indirection (repos may live outside repos/) ───────────────────────
+
+source "$SCRIPT_DIR/_load-repo-paths.sh" "$WORKSPACE"
+
 if [[ -t 1 ]]; then
   BOLD=$'\033[1m' DIM=$'\033[2m' GREEN=$'\033[32m' YELLOW=$'\033[33m'
   CYAN=$'\033[36m' RED=$'\033[31m' RESET=$'\033[0m'
@@ -93,14 +97,24 @@ echo ""
 regenerate_repo_details() {
   info "Regenerating repo-details.md via Claude Code..."
 
+  # Build a repo path listing for the prompt so Claude reads from actual paths
+  local repo_path_list=""
+  while IFS= read -r repo; do
+    [[ -z "$repo" ]] && continue
+    local dir="${DIR_PATH[$repo]:-$WORKSPACE/repos/$repo}"
+    repo_path_list+="  ${repo} → ${dir}"$'\n'
+  done < <(grep -v '^[[:space:]]*$' "$SELECTED_REPOS_FILE")
+
   local prompt
-  prompt="$(cat <<'PROMPT_EOF'
+  prompt="$(cat <<PROMPT_EOF
 You are generating a .claude/repo-details.md file. This file gives future Claude Code instances quick reference info about each repository in this workspace.
 
 Read the file .claude/selected-repos.txt for the list of repository directory names.
 
+The repos live at these paths (not necessarily under repos/):
+${repo_path_list}
 For EACH repository listed:
-1. Read its CLAUDE.md if it exists (at repos/<repo-name>/CLAUDE.md)
+1. Read its CLAUDE.md if it exists (at the path shown above)
 2. If no CLAUDE.md, read its README.md and/or package.json
 3. Extract the key information listed below
 

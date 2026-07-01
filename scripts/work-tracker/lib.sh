@@ -18,6 +18,16 @@ WT_LOCK_FILE="$WT_DATA_DIR/.lock"
 WT_CACHE_DIR="$WT_DATA_DIR/sync-cache"
 WT_REPOS_DIR="$WT_ROOT/repos"
 WT_SELECTED_REPOS="$WT_CLAUDE_DIR/selected-repos.txt"
+WT_REPO_PATHS_FILE="$WT_CLAUDE_DIR/selected-repo-paths.txt"
+
+# ─── Path indirection (repos may live outside repos/) ───────────────────────
+
+source "$WT_LIB_DIR/../_load-repo-paths.sh" "$WT_ROOT"
+
+wt_repo_path() {
+  echo "${DIR_PATH[$1]:-$WT_REPOS_DIR/$1}"
+}
+
 WT_BASE_BRANCHES="$WT_CLAUDE_DIR/base-branches.txt"
 WT_ENV_FILE="$WT_ROOT/.env"
 

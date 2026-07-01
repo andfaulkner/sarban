@@ -10,8 +10,12 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE_DIR="$(dirname "$SCRIPT_DIR")"
-REPOS_DIR="$WORKSPACE_DIR/repos"
-DOCKER_FRONTEND_DIR="$REPOS_DIR/mfd-docker-frontend"
+
+# ─── Path indirection (repos may live outside repos/) ───────────────────────
+
+source "$SCRIPT_DIR/_load-repo-paths.sh" "$WORKSPACE_DIR"
+
+DOCKER_FRONTEND_DIR="${DIR_PATH[mfd-docker-frontend]:-$WORKSPACE_DIR/repos/mfd-docker-frontend}"
 
 # ─── Colors ──────────────────────────────────────────────────────────────────
 
@@ -28,7 +32,7 @@ freshly_cloned=false
 
 if [[ ! -d "$DOCKER_FRONTEND_DIR" ]]; then
   echo ""
-  echo -e "${YELLOW}mfd-docker-frontend not found in repos/.${RESET}"
+  echo -e "${YELLOW}mfd-docker-frontend not found at ${DOCKER_FRONTEND_DIR}.${RESET}"
   echo -e "Cloning from ${CYAN}cloudbeds/mfd-docker-frontend${RESET}..."
   echo ""
 

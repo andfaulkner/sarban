@@ -9,6 +9,8 @@ set -euo pipefail
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PROJECT_DIR="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
+source "$SCRIPT_DIR/../_load-repo-paths.sh" "$PROJECT_DIR"
+
 if [[ $# -eq 0 ]]; then
     echo "Usage: validate-repos.sh <repo1> [repo2] ..." >&2
     exit 1
@@ -18,7 +20,7 @@ results=()
 failures=0
 
 for repo in "$@"; do
-    repo_dir="$PROJECT_DIR/repos/$repo"
+    repo_dir="${DIR_PATH[$repo]:-$PROJECT_DIR/repos/$repo}"
     if [[ ! -d "$repo_dir" ]]; then
         echo "SKIP $repo — not found" >&2
         continue
