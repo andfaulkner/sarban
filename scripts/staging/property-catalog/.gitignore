@@ -1,0 +1,5 @@
+# generated catalog data (published to the hub/properties branch, not committed here)
+out/
+# fetched Confluence page cache
+confluence_cache/
+confluence/
