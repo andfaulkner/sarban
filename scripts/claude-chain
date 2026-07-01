@@ -3,23 +3,31 @@
 # agents, waiting for each to complete before starting the next.
 #
 # Usage:
-#   claude-chain <chain-file.json> [options]
+#   claude-chain <chain-file.md> [options]
 #
-# Chain file format:
-#   {
-#     "name": "My chain",            // display prefix for agent names
-#     "cwd": "/path/to/workdir",     // optional, defaults to current dir
-#     "effort": "low",               // optional default effort for all steps
-#     "permissions": "auto",         // optional permission mode for all steps
-#     "steps": [
-#       {
-#         "name": "Step description",
-#         "prompt": "Do the thing...",
-#         "effort": "medium",        // optional, overrides chain default
-#         "permissions": "auto"      // optional, overrides chain default
-#       }
-#     ]
-#   }
+# Chain file format (Markdown):
+#
+#   # Chain Name
+#
+#   effort: low
+#   permissions: auto
+#
+#   ## Step 1 Name
+#
+#   Prompt text for the first step goes here.
+#   Can be multiple lines of markdown.
+#
+#   -----[NEXT_PROMPT]-----
+#
+#   ## Step 2 Name
+#
+#   effort: medium
+#
+#   Prompt text for the second step.
+#
+# Chain-level metadata (effort, permissions, cwd) goes between the H1 and
+# the first H2. Per-step metadata goes right after the H2 heading. The
+# delimiter -----[NEXT_PROMPT]----- separates steps.
 #
 # Options:
 #   --start-from N    Start from step N (1-indexed), skipping earlier steps
@@ -69,24 +77,123 @@ if [[ ! -f "$CHAIN_FILE" ]]; then
   exit 1
 fi
 
-if ! command -v jq &>/dev/null; then
-  echo "Error: jq is required (brew install jq)" >&2
-  exit 1
-fi
+# ─── Parse markdown chain file ─────────────────────────────────────────────
 
-if ! jq empty "$CHAIN_FILE" 2>/dev/null; then
-  echo "Error: invalid JSON in $CHAIN_FILE" >&2
-  exit 1
-fi
+CHAIN_NAME=""
+CHAIN_CWD=""
+CHAIN_EFFORT=""
+CHAIN_PERMISSIONS=""
 
-CHAIN_NAME=$(jq -r '.name // "chain"' "$CHAIN_FILE")
-CHAIN_CWD=$(jq -r '.cwd // empty' "$CHAIN_FILE")
-CHAIN_EFFORT=$(jq -r '.effort // empty' "$CHAIN_FILE")
-CHAIN_PERMISSIONS=$(jq -r '.permissions // empty' "$CHAIN_FILE")
-STEP_COUNT=$(jq '.steps | length' "$CHAIN_FILE")
+step_names=()
+step_prompts=()
+step_efforts=()
+step_permissions=()
+
+parse_md() {
+  local file="$1"
+  local section="header"  # header | meta | step
+  local current_name=""
+  local current_prompt=""
+  local current_effort=""
+  local current_permissions=""
+  local in_step_meta=true
+
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    # Chain name from H1
+    if [[ "$section" == "header" && "$line" =~ ^#\ (.+) ]]; then
+      CHAIN_NAME="${BASH_REMATCH[1]}"
+      section="meta"
+      continue
+    fi
+
+    # Chain-level metadata (between H1 and first H2)
+    if [[ "$section" == "meta" ]]; then
+      if [[ "$line" =~ ^##\ (.+) ]]; then
+        # First H2 — start first step
+        current_name="${BASH_REMATCH[1]}"
+        section="step"
+        in_step_meta=true
+        continue
+      fi
+      # Parse chain-level key: value
+      if [[ "$line" =~ ^([a-z_]+):\ *(.+) ]]; then
+        local key="${BASH_REMATCH[1]}" val="${BASH_REMATCH[2]}"
+        case "$key" in
+          effort)      CHAIN_EFFORT="$val" ;;
+          permissions) CHAIN_PERMISSIONS="$val" ;;
+          cwd)         CHAIN_CWD="$val" ;;
+        esac
+      fi
+      continue
+    fi
+
+    # Delimiter — finalize current step, start next
+    if [[ "$line" =~ ^-----\[NEXT_PROMPT\]-----$ ]]; then
+      _finalize_step
+      current_name=""
+      current_prompt=""
+      current_effort=""
+      current_permissions=""
+      in_step_meta=true
+      continue
+    fi
+
+    # Step heading
+    if [[ "$section" == "step" && "$line" =~ ^##\ (.+) ]]; then
+      current_name="${BASH_REMATCH[1]}"
+      in_step_meta=true
+      continue
+    fi
+
+    # Inside a step — parse metadata or accumulate prompt
+    if [[ "$section" == "step" ]]; then
+      if $in_step_meta; then
+        # Skip blank lines at start of step
+        if [[ -z "$line" ]]; then
+          continue
+        fi
+        # Per-step metadata
+        if [[ "$line" =~ ^([a-z_]+):\ *(.+) ]]; then
+          local key="${BASH_REMATCH[1]}" val="${BASH_REMATCH[2]}"
+          case "$key" in
+            effort)      current_effort="$val" ;;
+            permissions) current_permissions="$val" ;;
+          esac
+          continue
+        fi
+        in_step_meta=false
+      fi
+      # Accumulate prompt text
+      if [[ -n "$current_prompt" ]]; then
+        current_prompt+=$'\n'"$line"
+      else
+        current_prompt="$line"
+      fi
+    fi
+  done < "$file"
+
+  # Finalize last step
+  _finalize_step
+}
+
+_finalize_step() {
+  [[ -z "$current_name" && -z "$current_prompt" ]] && return
+  local trimmed
+  trimmed=$(echo "$current_prompt" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+  local name="${current_name:-step-$((${#step_names[@]} + 1))}"
+  step_names+=("$name")
+  step_prompts+=("$trimmed")
+  step_efforts+=("$current_effort")
+  step_permissions+=("$current_permissions")
+}
+
+parse_md "$CHAIN_FILE"
+
+CHAIN_NAME="${CHAIN_NAME:-chain}"
+STEP_COUNT=${#step_names[@]}
 
 if [[ "$STEP_COUNT" -eq 0 ]]; then
-  echo "Error: no steps in chain file" >&2
+  echo "Error: no steps found in chain file" >&2
   exit 1
 fi
 
@@ -96,9 +203,15 @@ if [[ "$START_FROM" -gt 1 ]]; then
 fi
 echo ""
 
+# ─── Agent lifecycle ────────────────────────────────────────────────────────
+
 wait_for_agent() {
   local agent_name="$1"
-  local encoded_name
+
+  if ! command -v jq &>/dev/null; then
+    echo "Error: jq is required for polling (brew install jq)" >&2
+    return 1
+  fi
 
   while true; do
     sleep "$POLL_INTERVAL"
@@ -127,25 +240,26 @@ wait_for_agent() {
   done
 }
 
+# ─── Run steps ──────────────────────────────────────────────────────────────
+
 results=()
 
-for i in $(seq 1 "$STEP_COUNT"); do
-  if [[ "$i" -lt "$START_FROM" ]]; then
+for (( i=0; i<STEP_COUNT; i++ )); do
+  step_num=$((i + 1))
+
+  if [[ "$step_num" -lt "$START_FROM" ]]; then
     results+=("skipped")
     continue
   fi
 
-  step_name=$(jq -r --argjson i "$((i - 1))" '.steps[$i].name // "step-\($i + 1)"' "$CHAIN_FILE")
-  step_prompt=$(jq -r --argjson i "$((i - 1))" '.steps[$i].prompt' "$CHAIN_FILE")
-  step_effort=$(jq -r --argjson i "$((i - 1))" '.steps[$i].effort // empty' "$CHAIN_FILE")
-  step_permissions=$(jq -r --argjson i "$((i - 1))" '.steps[$i].permissions // empty' "$CHAIN_FILE")
+  step_name="${step_names[$i]}"
+  step_prompt="${step_prompts[$i]}"
+  effort="${step_efforts[$i]:-$CHAIN_EFFORT}"
+  permissions="${step_permissions[$i]:-$CHAIN_PERMISSIONS}"
 
-  effort="${step_effort:-$CHAIN_EFFORT}"
-  permissions="${step_permissions:-$CHAIN_PERMISSIONS}"
+  agent_name="${CHAIN_NAME} [${step_num}/${STEP_COUNT}] ${step_name}"
 
-  agent_name="${CHAIN_NAME} [${i}/${STEP_COUNT}] ${step_name}"
-
-  echo "[$i/$STEP_COUNT] $step_name"
+  echo "[$step_num/$STEP_COUNT] $step_name"
 
   if $DRY_RUN; then
     echo "  prompt: ${step_prompt:0:120}..."
@@ -191,17 +305,19 @@ for i in $(seq 1 "$STEP_COUNT"); do
   echo ""
 done
 
+# ─── Summary ────────────────────────────────────────────────────────────────
+
 echo ""
 echo "=== Chain Summary ==="
-for i in $(seq 1 "$STEP_COUNT"); do
-  step_name=$(jq -r --argjson i "$((i - 1))" '.steps[$i].name // "step-\($i + 1)"' "$CHAIN_FILE")
-  status="${results[$((i - 1))]:-not-run}"
-  printf "  [%d] %-40s %s\n" "$i" "$step_name" "$status"
+for (( i=0; i<STEP_COUNT; i++ )); do
+  step_num=$((i + 1))
+  status="${results[$i]:-not-run}"
+  printf "  [%d] %-40s %s\n" "$step_num" "${step_names[$i]}" "$status"
 done
 
 failed_count=0
 for r in "${results[@]}"; do
-  [[ "$r" == "failed" || "$r" == "launch-failed" ]] && ((failed_count++))
+  [[ "$r" == "failed" || "$r" == "launch-failed" ]] && ((failed_count++)) || true
 done
 if [[ "$failed_count" -gt 0 ]]; then
   echo ""
