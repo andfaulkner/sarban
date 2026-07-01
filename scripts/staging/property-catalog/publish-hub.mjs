@@ -53,10 +53,23 @@ const baseCommit = (await gh('GET', `/git/commits/${baseSha}`)).json;
 
 console.log(`publishing ${files.length} files -> ${REPO}@${BRANCH} (base ${baseSha.slice(0, 7)}, branch ${branchExists ? 'exists' : 'NEW'})`);
 
-const tree = (await gh('POST', '/git/trees', {
-  base_tree: baseCommit.tree.sha,
-  tree: files.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content })),
-})).json;
+// base_tree keeps files not in `files`, so a parser fix that drops ids would leave STALE
+// property JSON on the branch. Delete remote catalog orphans (blob sha:null) to match out/.
+const treeEntries = files.map((f) => ({ path: f.path, mode: '100644', type: 'blob', content: f.content }));
+if (branchExists) {
+  const keep = new Set(files.map((f) => f.path));
+  const remote = (await gh('GET', `/git/trees/${baseCommit.tree.sha}?recursive=1`)).json;
+  let orphans = 0;
+  for (const item of remote?.tree || []) {
+    if (item.type === 'blob' && item.path.startsWith(`${DEST}/catalog/`) && !keep.has(item.path)) {
+      treeEntries.push({ path: item.path, mode: '100644', type: 'blob', sha: null });
+      orphans++;
+    }
+  }
+  if (orphans) console.log(`deleting ${orphans} remote orphan catalog files`);
+}
+
+const tree = (await gh('POST', '/git/trees', { base_tree: baseCommit.tree.sha, tree: treeEntries })).json;
 
 const commit = (await gh('POST', '/git/commits', {
   message: `chore(properties): refresh catalog (${files.length - 1} properties)`,

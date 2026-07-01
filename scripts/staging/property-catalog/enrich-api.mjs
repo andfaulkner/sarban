@@ -46,19 +46,35 @@ async function mintToken(tab, env) {
 }
 
 async function apiGet(host, ep, id, token) {
-  // 12s timeout so a single hanging request (inaccessible account / rate-limit) can't block the run
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 12000);
-  try {
-    const r = await fetch(`${host}/${ep}?propertyID=${id}`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal });
-    if (r.status === 401) throw new Error('token-expired');
-    if (r.status === 429) await new Promise((s) => setTimeout(s, 2500)); // gentle backoff
-    let j = null; try { j = await r.json(); } catch {}
-    return { status: r.status, j };
-  } catch (e) {
-    if (e.message === 'token-expired') throw e;
-    return { status: 0, j: null, err: e.name === 'AbortError' ? 'timeout' : e.message };
-  } finally { clearTimeout(timer); }
+  // 12s timeout per attempt; on 429 back off + retry ONCE, then a rate-limited sentinel
+  // (never parse the 429 body). 401 -> throw 'token-expired' for the caller to re-mint.
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 12000);
+    try {
+      const r = await fetch(`${host}/${ep}?propertyID=${id}`, { headers: { Authorization: `Bearer ${token}` }, signal: ctrl.signal });
+      if (r.status === 401) throw new Error('token-expired');
+      if (r.status === 429 && attempt === 0) { clearTimeout(timer); await new Promise((s) => setTimeout(s, 2500)); continue; }
+      if (r.status === 429) return { status: 429, j: null, err: 'rate-limited' };
+      let j = null; try { j = await r.json(); } catch {}
+      return { status: r.status, j };
+    } catch (e) {
+      if (e.message === 'token-expired') throw e;
+      return { status: 0, j: null, err: e.name === 'AbortError' ? 'timeout' : e.message };
+    } finally { clearTimeout(timer); }
+  }
+  return { status: 429, j: null, err: 'rate-limited' };
+}
+
+// re-mint the env token on a 401 and retry, for ANY endpoint. tokenRef.token is threaded so a
+// re-mint carries to all later calls (else every subsequent property fails on the stale token).
+async function apiGetRetry(host, ep, id, tokenRef, tab, env) {
+  try { return await apiGet(host, ep, id, tokenRef.token); }
+  catch (ex) {
+    if (ex.message !== 'token-expired') throw ex;
+    tokenRef.token = await mintToken(tab, env);
+    return await apiGet(host, ep, id, tokenRef.token);
+  }
 }
 
 const envs = envFilter ? [envFilter] : ['stage', 'prod'];
@@ -70,16 +86,14 @@ try {
     const props = files.map((f) => ({ f, e: load(f) })).filter((x) => /^\d+$/.test(x.e.id));
     if (!props.length) continue;
     process.stderr.write(`[${env}] minting token …\n`);
-    let token = await mintToken(tab, env);
-    if (!token) { process.stderr.write(`[${env}] could not mint token (no reachable property) — skipping ${props.length}\n`); continue; }
-    process.stderr.write(`[${env}] token len=${token.length}; enriching ${props.length} via ${HOST[env]}\n`);
+    const tokenRef = { token: await mintToken(tab, env) };
+    if (!tokenRef.token) { process.stderr.write(`[${env}] could not mint token (no reachable property) — skipping ${props.length}\n`); continue; }
+    process.stderr.write(`[${env}] token len=${tokenRef.token.length}; enriching ${props.length} via ${HOST[env]}\n`);
     for (const { f, e } of props) {
       try {
-        let hd, rt, rv;
-        try { hd = await apiGet(HOST[env], 'getHotelDetails', e.id, token); }
-        catch (ex) { if (ex.message === 'token-expired') { token = await mintToken(tab, env); hd = await apiGet(HOST[env], 'getHotelDetails', e.id, token); } else throw ex; }
-        rt = await apiGet(HOST[env], 'getRoomTypes', e.id, token);
-        rv = await apiGet(HOST[env], 'getReservations', e.id, token);
+        const hd = await apiGetRetry(HOST[env], 'getHotelDetails', e.id, tokenRef, tab, env);
+        const rt = await apiGetRetry(HOST[env], 'getRoomTypes', e.id, tokenRef, tab, env);
+        const rv = await apiGetRetry(HOST[env], 'getReservations', e.id, tokenRef, tab, env);
         const d = hd?.j?.success ? hd.j.data : null;
         if (d) {
           if (d.propertyName) e.name = d.propertyName;
