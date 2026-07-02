@@ -531,6 +531,17 @@ _finalize_step() {
 
 parse_md "$CHAIN_FILE"
 
+# Resolve cwd metadata to an absolute path (relative values are taken from the
+# repo root, not the invocation directory).
+if [[ -n "$CHAIN_CWD" ]]; then
+  [[ "$CHAIN_CWD" == "~"* ]] && CHAIN_CWD="${HOME}${CHAIN_CWD#\~}"
+  [[ "$CHAIN_CWD" != /* ]] && CHAIN_CWD="$REPO_ROOT/$CHAIN_CWD"
+  if [[ ! -d "$CHAIN_CWD" ]]; then
+    echo "Error: cwd directory not found: $CHAIN_CWD" >&2
+    exit 1
+  fi
+fi
+
 CHAIN_NAME="${CHAIN_NAME:-chain}"
 STEP_COUNT=${#step_names[@]}
 
@@ -576,6 +587,8 @@ wait_for_agent() {
         return 2 ;;
       unknown)
         echo "  -> agent not found (may still be starting...)" ;;
+      blocked)
+        printf "\r  status: %-12s (waiting on input — check: claude agents)" "$state" ;;
       *)
         printf "\r  status: %-12s" "$state" ;;
     esac
@@ -613,10 +626,14 @@ for (( i=0; i<STEP_COUNT; i++ )); do
     continue
   fi
 
-  cmd=(claude --bg --name "$agent_name")
+  # --add-dir is variadic: if it is the last flag before the prompt, it
+  # swallows the prompt as a directory path and the agent starts idle.
+  # --name always follows it, so it can never sit adjacent to the prompt.
+  cmd=(claude --bg)
+  [[ -n "$CHAIN_CWD" ]] && cmd+=(--add-dir "$CHAIN_CWD")
+  cmd+=(--name "$agent_name")
   [[ -n "$effort" ]] && cmd+=(--effort "$effort")
   [[ -n "$permissions" ]] && cmd+=(--permission-mode "$permissions")
-  [[ -n "$CHAIN_CWD" ]] && cmd+=(--add-dir "$CHAIN_CWD")
   cmd+=("$step_prompt")
 
   echo "  launching..."
