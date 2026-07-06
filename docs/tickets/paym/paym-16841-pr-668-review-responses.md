@@ -295,6 +295,48 @@ site (`AuthorizationSection`) stays untouched; only the hook's internals change.
 
 ---
 
+## ✅ 12. `isActionsLoading` leaks that actions load separately from authorizations
+
+**File:** `src/features/.../hooks/useAuthorizationWidgetData.ts` (return object)
+
+> this parameter is internal implementation artifact of the backed you have now
+> and you shouldn't expose it. outside of this hook nobody knows that events are
+> loading independently from authorization for the clients of this hook there is
+> only authorization list loading
+
+**Fixed — flag removed from the public surface.** The underlying modeling flaw
+was real regardless of the comment: during loading, rows carried
+`availableActions: []`, conflating "no actions" with "not known yet", and the
+widget-level `isActionsLoading` boolean existed purely to disambiguate the two.
+
+Now `EnrichedAuthorization.availableActions` is `AvailableAction[] | undefined`:
+- `undefined` — actions for the row are not resolved yet (action slot renders a
+  spinner);
+- `[]` — known: no actions;
+- non-empty — the actions dropdown.
+
+`isActionsLoading` is gone from `AuthorizationWidgetData` entirely. Same
+enrichment pattern as `isProcessing` (#3). Note: the comment taken literally
+("there is only authorization list loading") would mean one widget-level
+`isLoading` gating everything — declined; rows from the credit-cards query
+render immediately today and actions resolve into their slots, and collapsing
+to a single flag would regress that progressive rendering.
+
+---
+
+## 💬 13. Follow-up: migration to a new list endpoint will reorganize the hook anyway
+
+**File:** `src/features/.../hooks/useAuthorizationWidgetData.ts:133`
+
+> all this code is about constructing value from backed and adding new backend
+> won't be like this … you'll have to again reorganize this code
+
+**Open discussion — no code change.** This is a continuation of #11 about a
+hypothetical future endpoint. Left for a human reply; the encapsulation keeps
+`AuthorizationSection` untouched either way.
+
+---
+
 ## ➖ CI: ai-pr-reviewer branch-coverage note
 
 The bot flagged (on the now-outdated commit `bb966f2`) that the
@@ -317,3 +359,15 @@ No further action needed.
   errors are all in unrelated features: RefundPaymentDrawer, AddProductDrawer,
   CreateFiscalDocumentModal, LearnMoreAboutNewFolioModal).
 - `npx biome check` on the 5 changed source files → clean.
+
+## Verification (round 2 — 2026-07-06)
+
+- `TZ=UTC npx jest --ci --coverage` → **486 suites, 4967 tests passing**;
+  global branch coverage **90.1%** (was 89.98%, threshold 90%). The lift came
+  from a new `AuthorizationSection.test.tsx` (6 tests) covering the previously
+  untested sourceKind/`profileId` branches.
+- `npx biome check` (all 1495 files) → clean; fixes the CI lint failure in the
+  `useAuthorizationWidgetData.test.ts` mutation mock.
+- 4 suites fail locally without `TZ=UTC` (date off-by-one in
+  CreateFiscalDocumentModal, DiscrepancyBlockersAlert, AddPaymentDrawer) —
+  pre-existing local-timezone artifacts, green in CI.
