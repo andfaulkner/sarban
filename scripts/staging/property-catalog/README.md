@@ -1,8 +1,9 @@
 # Cloudbeds test-property catalog
 
 Keeps a single, queryable catalog of Cloudbeds **stage + prod** test properties (id, env, cluster,
-name, country/currency, # room types, # reservations, enabled settings/features, tags, payments,
-description) so we always pick the right property to test on.
+name, multiprop info (isMultiProp / multiPropTitle / multiPropOrgId), country/currency, # room types,
+# reservations, enabled settings/features, tags, payments, description) so we always pick the right
+property to test on.
 
 ## Pipeline (run on demand or by cron)
 
