@@ -41,6 +41,9 @@ function entryFor(env, id) {
       env,
       cluster: null,
       region: null,
+      isMultiProp: null,
+      multiPropTitle: null,
+      multiPropOrgId: null,
       url: null,
       name: null,
       description: null,
@@ -286,7 +289,8 @@ mkdirSync(join(OUT, 'catalog'), { recursive: true });
 // UPSERT: re-merging static sources must NOT clobber probe/enrich fields. If a catalog file
 // already exists (from a prior enrich), carry its probe-owned fields onto the fresh static entry.
 const PROBE_FIELDS = ['name', 'country', 'currency', 'lang', 'roomTypesCount', 'reservations',
-  'dashboard', 'features', 'ldFlags', 'tagsEnabled', 'probe_status', 'probed_at'];
+  'dashboard', 'features', 'ldFlags', 'tagsEnabled', 'probe_status', 'probed_at',
+  'isMultiProp', 'multiPropTitle', 'multiPropOrgId'];
 let preserved = 0;
 for (const e of all) {
   const file = join(OUT, 'catalog', `${e.env}-${e.id}.json`);
