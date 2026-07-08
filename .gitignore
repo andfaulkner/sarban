@@ -9,6 +9,7 @@
 !.env.example
 !.mcp.json.example
 !cb
+!Makefile
 !package.json
 !package-lock.json
 !tsconfig.json
