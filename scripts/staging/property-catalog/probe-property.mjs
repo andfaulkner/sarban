@@ -101,10 +101,17 @@ async function probe(tab, entry) {
   try {
     const content = await tab.fetchJson('/hotel/get_content', { property_id: entry.id });
     // Pick the association that actually contains this property, not blindly the first — a
-    // multi-association payload could list the parent org at any index.
+    // multi-association payload could list the parent org at any index. Prefer a matching
+    // multiprop association over a matching non-multiprop one, so the parent org wins even
+    // when a standalone association for the same property is listed earlier.
     const associations = Array.isArray(content?.association) ? content.association : [];
-    const org = associations.find((a) => (a.properties || []).some((p) => String(p.id) === entry.id)) || associations[0] || null;
-    entry.isMultiProp = org ? org.is_multi_prop === '1' || org.is_multi_prop === 1 || org.is_multi_prop === true : false;
+    const containsEntry = (a) => (a.properties || []).some((p) => String(p.id) === entry.id);
+    const isMultipropOrg = (a) => a?.is_multi_prop === '1' || a?.is_multi_prop === 1 || a?.is_multi_prop === true;
+    const org = associations.find((a) => containsEntry(a) && isMultipropOrg(a))
+      || associations.find(containsEntry)
+      || associations[0]
+      || null;
+    entry.isMultiProp = org ? isMultipropOrg(org) : false;
     entry.multiPropTitle = org?.name || null;
     entry.multiPropOrgId = org?.id != null ? String(org.id) : null;
   } catch (e) { notes.push(`mp:${e.message.slice(0, 16)}`); }
