@@ -16,7 +16,7 @@
 PAYM-16873 (#103 field-specific errors), PAYM-16874 (#104 required-fields note), PAYM-16875 (#105 form/fieldset grouping), PAYM-16880 (#110 radio double focus).
 
 - Branch `feat/PAYM-16872-wcag-payment-form` in `payment-sdk-workspaces`, commit `3b48711a`, pushed to origin. Touches `payment-sdk` + `payment-tokenization` packages.
-- **No PR opened.** Branch is 4 commits behind origin/main (PBL 1.17.x version bumps) — rebase before PR.
+- **No PR opened.** Branch is 4 commits behind origin/main (PBL 1.17.x version bumps) — merge main in before PR (no rebasing).
 - **Test plan results log (test-plan §12) is completely empty** — the 3–4 hr verification pass across PT demo / PBL / Booking Engine has not been executed.
 - Not merged, no package versions released, no consumer bumps (BEng, PBL, GX).
 
@@ -42,8 +42,8 @@ Ordered by dependency and review latency (get PRs into reviewers' queues first, 
 
 ### Step 1 — Open the SDK PR (today, ~30 min)
 
-1. In `payment-sdk-workspaces`: rebase `feat/PAYM-16872-wcag-payment-form` onto origin/main (4 commits behind, all PBL version bumps — expect no conflicts).
-2. Run package test suites (`payment-sdk`, `payment-tokenization`) locally to confirm the rebase is clean.
+1. In `payment-sdk-workspaces`: merge origin/main into `feat/PAYM-16872-wcag-payment-form` (4 commits behind, all PBL version bumps — expect no conflicts). No rebasing or force-pushing anywhere in this plan.
+2. Run package test suites (`payment-sdk`, `payment-tokenization`) locally to confirm the merge is clean.
 3. Open the PR with the `/create-pr` skill. Reference all four Group A tickets in the body; link the test plan doc.
 4. Request review (Marcos/payments reviewers) immediately — review latency is the long pole for the July 22 deadline.
 
@@ -107,3 +107,41 @@ Once the SDK PR is approved and the test pass is green:
 | PAYM-16877 | bookingengine-front | BENG-4058 (merged) | Verify on staging → Done |
 | PAYM-16878 | bookingengine-front | [PR #1594](https://github.com/cloudbeds/bookingengine-front/pull/1594) (open) | Get review → merge → verify → Done |
 | PAYM-16879 | bookingengine-front | BENG-4058 (merged) | Page sweep on staging → Done or split follow-up |
+
+## Chain run status (2026-07-07)
+
+Compiled at the end of the prompt-chain run. All statuses below were verified live via `gh` and the Jira API at run time, not assumed from earlier sections of this doc.
+
+### Per-ticket state
+
+| Ticket | Fix vehicle | PR + review state | Verification result | Jira status |
+|---|---|---|---|---|
+| PAYM-16873 (#103) | payment-sdk-workspaces `feat/PAYM-16872-wcag-payment-form` | [PR #464](https://github.com/cloudbeds/payment-sdk-workspaces/pull/464) OPEN, created 2026-07-07, all 10 checks pass, **no review yet** (reviewer requested: rbilash) | TC-3.1/3.2 PASS on Surface A (PT demo, Stripe); TC-3.3 DOM-proxy PASS (VoiceOver pending); TC-3.4 PARTIAL — Tokenex path blocked (see blockers) | In Progress |
+| PAYM-16874 (#104) | same branch / PR #464 | same | TC-4.1 PASS, TC-4.2/4.3 DOM-proxy PASS (VO announcement pending) | In Progress |
+| PAYM-16875 (#105) | same branch / PR #464 | same | TC-5.1/5.3 PASS; TC-5.2 (group announced by SR) not run — VoiceOver item | In Progress |
+| PAYM-16880 (#110) | same branch / PR #464 | same | TC-6.1–6.4 N/A on Surface A (demo property has no method selector); needs Surface B/C run | In Progress |
+| PAYM-16876 (#106) | bookingengine-front BENG-4058 (merged, on staging) | n/a (already merged) | **PASS** on staging ([verification doc](./paym-16872-learn-more-verification.md)) — real `<button>`, in tab order; optional 30-sec manual Enter/Space witness (automation couldn't send trusted keys) | **Closed** |
+| PAYM-16877 (#107) | bookingengine-front BENG-4058 (merged) | n/a | **PASS** — `aria-label="Learn more about secure payment"` live on staging | **Closed** |
+| PAYM-16879 (#109) | bookingengine-front BENG-4058 (merged) | n/a | **PASS** — full-page sweep found only the one "Learn more" instance; no follow-up ticket needed | **Closed** |
+| PAYM-16878 (#108) | bookingengine-front [PR #1594](https://github.com/cloudbeds/bookingengine-front/pull/1594) | OPEN, `REVIEW_REQUIRED`, not merged; CI green | PARTIAL as expected — focus in/Esc/focus-return all PASS on staging today (Chakra Modal); `aria-haspopup` absent until #1594 merges + deploys, then one-attribute re-check | In Progress |
+| PAYM-16872 (epic) | — | — | — | To Do |
+
+Note: the plan's Step 4.5 said "transition 16876/77/79 to Done" — they were transitioned to **Closed** (this project's done-category status).
+
+### Remaining manual/human items (plan Steps 5–6 — cannot be automated)
+
+1. **Review approvals on both PRs** — payment-sdk-workspaces [#464](https://github.com/cloudbeds/payment-sdk-workspaces/pull/464) (rbilash requested) and bookingengine-front [#1594](https://github.com/cloudbeds/bookingengine-front/pull/1594). Both currently have zero approvals; review latency is the long pole for July 22.
+2. **~10-min guided VoiceOver pass + axe DevTools panel scan** — the GUIDED rows in test-plan §12: TC-3.3 (SR announces errors), TC-4.3 ("(required)" announced in iframe labels), TC-5.2 (fieldset group announced), row 7 (Spanish), row 8 (axe scan), TC-9.2 (keyboard sweep). Also the optional 30-sec Tab/Enter witness for PAYM-16876 evidence.
+3. **Merge → release → bump consumers** — after #464 approval: release `@cloudbeds/payment-tokenization` + `@cloudbeds/payment-sdk`; PBL picks the new version up inside the monorepo; bump `@cloudbeds/payment-sdk` in **bookingengine-front** and in **gx-whistle-guest** (the GX consumer — verified: its `package.json` depends on `@cloudbeds/payment-sdk ^5.8.1`).
+4. **Post-deploy artifact verification** — confirm the built stage bundles (Booking Engine, PBL, GX) actually contain the fixes, not just source. Plus the one-attribute `aria-haspopup="dialog"` re-check on staging after #1594 deploys.
+5. **Final Jira transitions and epic closure** — 16873/74/75/80 to Closed after release + verification; 16878 after #1594 merges + re-check; then epic PAYM-16872, with the correction comment that #106–#109 were bookingengine-front fixes (BENG-4058 + #1594), not SDK.
+6. **Notify Marcos/Farrah** in the [#payments_devs thread](https://cloudbeds.slack.com/archives/C04S9Q9JPA4/p1782324407333369) with per-finding disposition so AudioEye re-verification can be scheduled.
+
+### Blocked/failed items from earlier chain steps
+
+| Item | State | Recommended unblock |
+|---|---|---|
+| TC-3.4 Tokenex/Dlocal gateway path (Surface A, prop 923344) | **Blocked** — `tokenex/authentication_key` returns 401; the PT demo's hardcoded staging `apiToken` (demo/App.tsx) expired Oct 2024; fallback settings endpoint 404s on the demo | Obtain a fresh staging API token for the demo, or cover the Tokenex path on Surface B/C (PBL / Booking Engine on a Tokenex property) instead |
+| Test plan Surfaces B (PBL) and C (Booking Engine) columns | **Not run** — only Surface A was executed in the automated pass | Run per the Claude-in-Chrome test-run doc; Surface C also unblocks TC-6.x (radio double-focus, N/A on the demo) |
+| Trusted keyboard events (Enter/Space) via automation | **Failed (tooling)** — synthesized keys not delivered as trusted; two CDP sessions hung. Escape delivery worked | 30-second manual Tab/Enter witness during the guided VoiceOver pass; not an app defect |
+| Payment-page T&C modal auto-open (staging prop 177070) | Caveat, not a defect — dismissing it navigates back a step, so interactive dialog checks ran on the identical component on the guest-details step | None needed; noted for anyone re-running verification |
