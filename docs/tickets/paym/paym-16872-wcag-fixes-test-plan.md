@@ -459,16 +459,16 @@ Record pass/fail + tester + date per cell. `N/A` needs a one-line reason.
 
 | Case | A: PT demo | B: PBL | C: Booking Engine | Notes |
 |---|---|---|---|---|
-| TC-3.1 Required errors | | | | |
-| TC-3.2 Invalid errors | | | | |
-| TC-3.3 SR announces errors | | | | |
-| TC-3.4 Gateway matrix | | | | gateways used: |
-| TC-4.1 Visible note | | | | |
-| TC-4.2 Reading order | | | | |
-| TC-4.3 Iframe "(required)" | | | | |
-| TC-5.1 form/fieldset/legend DOM | | | | |
+| TC-3.1 Required errors | PASS 2026-07-07 (auto) | | | A: all 4 card-specific strings exact; non-card fields show generic `Required field` as intended |
+| TC-3.2 Invalid errors | PASS 2026-07-07 (auto) | | | A (Stripe path): invalid values show Stripe-native descriptive messages ("Your card number is invalid." / "…is incomplete." / "…expiration year is in the past.") by design — `event.error.message` takes precedence; mapped strings cover required/empty. Fixing values clears all errors. Mapped invalid strings apply on Tokenex path (blocked on A, see TC-3.4) |
+| TC-3.3 SR announces errors | DOM-PROXY PASS 2026-07-07 | | | A: native fields (cardholderName, billing) have `aria-invalid="true"` + `aria-describedby` → specific error text. Stripe iframe fields cannot receive aria wiring (cross-origin); error node rendered adjacent + label channel per design. VoiceOver pass still required |
+| TC-3.4 Gateway matrix | PARTIAL 2026-07-07 | | | gateways used: A = Stripe (prop 335459) only. Tokenex/Dlocal (prop 923344) BLOCKED: `tokenex/authentication_key` returns 401 — demo's hardcoded staging apiToken expired (Oct 2024); fallback `/payment/PaymentElement/v2/settings` 404 on demo. Needs fresh staging token |
+| TC-4.1 Visible note | PASS 2026-07-07 (auto) | | | A: `<p class="RequiredFieldsNote">Fields marked with * are required` visible at top; still visible/unclipped at 200% zoom (CSS-zoom emulated) |
+| TC-4.2 Reading order | DOM-PROXY PASS 2026-07-07 | | | A: note precedes first form control in DOM order (`compareDocumentPosition`) |
+| TC-4.3 Iframe "(required)" | DOM-PROXY PASS 2026-07-07 | | | A: hidden `(required)` span (clip rect(0,0,0,0)/1px) present on exactly Card Number / Expire / CVV labels; absent on non-iframe fields; not visible on screen (screenshot). VO announcement check pending |
+| TC-5.1 form/fieldset/legend DOM | PASS 2026-07-07 (auto) | | | A: real `<form class="PaymentCardForm" novalidate>`; 2 fieldsets (`CardFieldsSection`, `BillingFieldsSection`) each with `<legend class="FieldsSectionHeading">`; Contact section absent — not configured in demo (allowed). Fieldsets borderless; layout clean |
 | TC-5.2 Group announced | | | | |
-| TC-5.3 Native validation suppressed | | | | |
+| TC-5.3 Native validation suppressed | PASS 2026-07-07 (auto) | | | A: `noValidate === true`; Enter in empty input → no native bubble, no reload, URL unchanged; full submit succeeds — Stripe tokenization returned `tok_…`, `onValidate {valid:true}` → `onTokenize`/`onSubmit` fired |
 | TC-6.1 Single tab stop | N/A (no selector) | | | multi-method property: |
 | TC-6.2 SR parity | N/A | | | |
 | TC-6.3 Selection works | N/A | | | |
@@ -479,5 +479,7 @@ Record pass/fail + tester + date per cell. `N/A` needs a one-line reason.
 | TC-9.2 Keyboard sweep | | | | |
 | TC-9.3 Visual diff | | | | |
 | TC-9.4 Both gateways | | | | |
+
+**Surface A run notes (2026-07-07, automated via PinchTab):** demo needed three local-only tweaks to run — (1) `webpack.demo.js` `port: 80, host: 'cloudbeds-local.com'` → `8090`/`localhost` (no hosts entry on machine); (2) proxy `onProxyReq` stripping the `Authorization` header, because the hardcoded demo `apiToken` (demo/App.tsx) expired in Oct 2024 and causes 401 on the property config call (the endpoint works unauthenticated); (3) `localStorage.__paym_sdk_api_url = 'http://localhost:8090'` so `env: 'local'` routes through the dev-server proxy instead of unresolvable `api.cloudbeds-local.com`. File edits reverted after the run; the localStorage key persists only in the PinchTab headless profile (scoped to `localhost:8090`, harmless). `tokenex/authentication_key` genuinely requires auth, so the Tokenex/Dlocal path (prop 923344) is untestable on Surface A until the demo token is refreshed. Evidence: `docs/tickets/paym/evidence/paym-16872/`.
 
 **Failure handling:** screenshot (or VoiceOver caption transcript) + DOM snippet, attached to the corresponding **child ticket** (16873/16874/16875/16880), not the epic. Anything that looks like the "Learn More" findings goes to 16876–16879 as pre-existing.
