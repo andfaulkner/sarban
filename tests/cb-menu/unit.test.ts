@@ -76,6 +76,8 @@ describe('menu item definitions', () => {
     const validCategories = [
       'Workspace',
       'Git',
+      'Tickets',
+      'Worktrees',
       'Frontend',
       'Productivity',
       'Staging',
@@ -171,6 +173,8 @@ describe('category display order', () => {
     expect(cats).toEqual([
       'Workspace',
       'Git',
+      'Tickets',
+      'Worktrees',
       'Frontend',
       'Productivity',
       'Staging',
