@@ -114,10 +114,11 @@ async function probe(tab, entry) {
     entry.isMultiProp = org ? isMultipropOrg(org) : false;
     entry.multiPropTitle = org?.name || null;
     entry.multiPropOrgId = org?.id != null ? String(org.id) : null;
-  } catch (e) { notes.push(`mp:${e.message.slice(0, 16)}`); }
+  } catch (e) { notes.push(`mp:${e.message.slice(0, 24)}`); }
 
   // status: ok if we got anything useful; flag if the tab never became ready AND nothing returned
-  const gotData = entry.reservations.total != null || entry.roomTypesCount != null || Object.keys(entry.ldFlags).length > 0;
+  // (isMultiProp is null only when the mp fetch failed, so non-null counts as data)
+  const gotData = entry.reservations.total != null || entry.roomTypesCount != null || Object.keys(entry.ldFlags).length > 0 || entry.isMultiProp != null;
   entry.probe_status = gotData ? (notes.length ? `ok (${notes.join(',')})` : 'ok') : `error:${ready.ok ? 'no-data' : 'not-ready'}`;
   entry.probed_at = new Date().toISOString();
   return entry;
