@@ -128,6 +128,8 @@ Compiled at the end of the prompt-chain run. All statuses below were verified li
 
 Note: the plan's Step 4.5 said "transition 16876/77/79 to Done" — they were transitioned to **Closed** (this project's done-category status).
 
+> **Update 2026-07-08:** PAYM-16876, 16877, and 16879 were **reopened to In Review**. The closures rested on automated DOM/browser verification only — no human-witnessed keyboard or screen-reader pass (and for 16876, Enter/Space activation was inferred, never observed, because automation cannot send trusted key events). Closure now gates on the human test cases in the [full-series test plan](./paym-16872-wcag-full-series-test-plan.md), which covers all 8 tickets with per-ticket closure criteria.
+
 ### Remaining manual/human items (plan Steps 5–6 — cannot be automated)
 
 1. **Review approvals on both PRs** — payment-sdk-workspaces [#464](https://github.com/cloudbeds/payment-sdk-workspaces/pull/464) (rbilash requested) and bookingengine-front [#1594](https://github.com/cloudbeds/bookingengine-front/pull/1594). Both currently have zero approvals; review latency is the long pole for July 22.

@@ -1,5 +1,7 @@
 # PAYM-16872 — WCAG Payment Form Fixes: Test Plan
 
+> **Superseded for execution (2026-07-08):** use the [consolidated total test plan](./paym-16872-wcag-full-series-test-plan.md), which covers all 8 tickets in the series (including the Learn More group this plan excludes) and labels which test cases require a human witness. This document is retained for the §12 results log recorded during the 2026-07-07 automated run, which PR #464 references.
+
 **Branch:** `feat/PAYM-16872-wcag-payment-form` (payment-sdk-workspaces, commit `3b48711a`)
 **Date:** 2026-07-06
 **Source audit:** AudioEye Expert Accessibility Audit, hotels.cloudbeds.com, completed June 15, 2026 — Payment page (`https://hotels.cloudbeds.com/en/reservation/5yRMlr/payment`)
