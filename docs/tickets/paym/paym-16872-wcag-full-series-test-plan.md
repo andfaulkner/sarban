@@ -1,13 +1,20 @@
 # PAYM-16872 — WCAG Series: Consolidated Total Test Plan — Click-by-Click Execution Edition (All 8 Tickets)
 
-**Date:** 2026-07-08 (v3 — exhaustive execution detail)
+**Date:** 2026-07-09 (v4 — post gap-hunt: 33 findings from a 7-agent code/diff/WCAG/locale/release audit folded in; every claim spot-verified against source)
 **Epic:** [PAYM-16872](https://cloudbeds.atlassian.net/browse/PAYM-16872) — WCAG Legal Compliance Issues
 **Deadline:** July 22, 2026
 **Supersedes for execution:** [SDK-fixes test plan](./paym-16872-wcag-fixes-test-plan.md) (retained for its §12 historical results log, referenced by PR #464).
 **Companion docs:** [completion plan](./paym-16872-wcag-completion-plan.md) · [Learn More automated verification](./paym-16872-learn-more-verification.md) · [browser test run](./paym-16872-claude-in-chrome-test-run.md) · [investigation](./paym-16872-investigation.md)
-**Source audit:** AudioEye Expert Accessibility Audit, hotels.cloudbeds.com, completed June 15, 2026 — Payment page (`https://hotels.cloudbeds.com/en/reservation/5yRMlr/payment`). Each Jira ticket carries the audit's full text and screenshot.
+**Source audit:** AudioEye Expert Accessibility Audit, hotels.cloudbeds.com, completed June 15, 2026 — Payment page (`https://hotels.cloudbeds.com/en/reservation/5yRMlr/payment`).
 
-This edition is organized as **five executable sessions** — each one an ordered script of exactly what to type, click, and observe, with every URL, property ID, button label, keystroke, expected string, and DevTools snippet inlined. Facts marked ⚠ are environment-dependent and verified as of 2026-07-08; re-check them if you run this later.
+Organized as **five executable sessions** — ordered scripts of exactly what to type, click, and observe. Facts marked ⚠ are environment-dependent, verified as of the date shown; re-check if running later.
+
+> **v4 headline findings (read before testing):**
+> 1. **PAYM-16879's actual code fix was untested until now.** BENG-4058's #109 remediation is distinct aria-labels on the two PropertyInfo "Read More" buttons — the previous plan only swept for "Learn more" text. New 16879-TC2.
+> 2. **A second identical "Learn more" button is EXPECTED on the payment page** (SDK card slot) — the old "exactly one" expectation would have produced a false FAIL. S1.7 rewritten.
+> 3. **The asterisk-contrast fix in PR #464 never reaches the Booking Engine or GX** — both pass their own theme to `PaymentElement`, which *replaces* (not merges) the SDK default theme containing `requiredIndicator: error.600`. Pre-release code action required (§17a). New 16874-TC4 with per-surface expectations.
+> 4. **Session 3's Spanish step previously pointed at the staging host** — which serves the released (fix-less) SDK. Guaranteed false FAIL. Now uses the local dev host.
+> 5. **S3.3's old order destroyed its own test fixture** — the happy-path payment confirmed the reservation before the keyboard sweep/visual diff ran. Reordered.
 
 ---
 
@@ -22,21 +29,22 @@ An automated run on 2026-07-07 verified part of this series by headless-browser 
 | **HUMAN** | Requires a human at a physical keyboard / real VoiceOver. Never fill these cells from automation. |
 | **AUTO-DONE** | Automation produced a passing result on 2026-07-07 (prefilled in §16). |
 | **DOM** | DevTools inspection; anyone may do it. |
+| **OBSERVE** | Record what happens; the disposition rule in the TC decides PASS/FAIL/flag. |
 
-## Ticket index and current state (verified 2026-07-08)
+## Ticket index and current state (verified 2026-07-09)
 
 | Ticket | Finding | WCAG | Impact | Fix vehicle | Jira status | Outstanding |
 |---|---|---|---|---|---|---|
-| [PAYM-16873](https://cloudbeds.atlassian.net/browse/PAYM-16873) | #103 Generic error message | 3.3.3 (AA) | High | [SDK PR #464](https://github.com/cloudbeds/payment-sdk-workspaces/pull/464) — open, 10/10 CI checks green, reviewer `rbilash` requested, no approval | In Progress | VO announcement; Tokenex path; Surfaces B/C; release gate |
-| [PAYM-16874](https://cloudbeds.atlassian.net/browse/PAYM-16874) | #104 No mandatory-fields instruction | 3.3.2 (A) | Medium | SDK PR #464 | In Progress | VO reading order + "(required)"; release gate |
-| [PAYM-16875](https://cloudbeds.atlassian.net/browse/PAYM-16875) | #105 Missing form grouping | 1.3.1 (A) | Very High | SDK PR #464 | In Progress | VO group announcement; release gate |
+| [PAYM-16873](https://cloudbeds.atlassian.net/browse/PAYM-16873) | #103 Generic error message | 3.3.3 (AA) | High | [SDK PR #464](https://github.com/cloudbeds/payment-sdk-workspaces/pull/464) — open, 10/10 CI green, reviewer `rbilash`, no approval | In Progress | VO announcement; Tokenex + Adyen paths; Surfaces B/C; release gate |
+| [PAYM-16874](https://cloudbeds.atlassian.net/browse/PAYM-16874) | #104 No mandatory-fields instruction | 3.3.2 (A) | Medium | SDK PR #464 | In Progress | VO reading order + "(required)"; asterisk contrast (16874-TC4, incl. BE/GX theme gap §17a); release gate |
+| [PAYM-16875](https://cloudbeds.atlassian.net/browse/PAYM-16875) | #105 Missing form grouping | 1.3.1 (A) | Very High | SDK PR #464 | In Progress | VO group announcement (all three fieldsets incl. Contact); headings-rotor observation; release gate |
 | [PAYM-16876](https://cloudbeds.atlassian.net/browse/PAYM-16876) | #106 Learn More not keyboard operable | 2.1.1 (A) | Very High | BENG-4058 (merged, live on stage) | **In Review** | Human Tab/Enter/Space + VO role |
-| [PAYM-16877](https://cloudbeds.atlassian.net/browse/PAYM-16877) | #107 Non-descriptive link text | 2.4.4 (A) | Very High | BENG-4058 | **In Review** | VO announcement |
-| [PAYM-16878](https://cloudbeds.atlassian.net/browse/PAYM-16878) | #108 Dialog announcement/focus | 4.1.2 (A) | High | [BEng PR #1594](https://github.com/cloudbeds/bookingengine-front/pull/1594) — open, CI green (21 pass/3 skipped), `REVIEW_REQUIRED` | In Progress | VO dialog; post-merge `aria-haspopup` artifact check |
-| [PAYM-16879](https://cloudbeds.atlassian.net/browse/PAYM-16879) | #109 Identical link text | 2.4.4 (A) | High | BENG-4058 | **In Review** | Human page sweep |
-| [PAYM-16880](https://cloudbeds.atlassian.net/browse/PAYM-16880) | #110 Radio focused twice | 2.4.3 (A) | High | SDK PR #464 | In Progress | **Entire ticket untested** — multi-method property on B/C |
+| [PAYM-16877](https://cloudbeds.atlassian.net/browse/PAYM-16877) | #107 Non-descriptive link text | 2.4.4 (A) | Very High | BENG-4058 | **In Review** | VO announcement; locale check (S1.4b) |
+| [PAYM-16878](https://cloudbeds.atlassian.net/browse/PAYM-16878) | #108 Dialog announcement/focus | 4.1.2 (A) | High | [BEng PR #1594](https://github.com/cloudbeds/bookingengine-front/pull/1594) — open, CI green, `REVIEW_REQUIRED` | In Progress | VO dialog + reverse focus-wrap; post-merge tag-deploy + `aria-haspopup` artifact check |
+| [PAYM-16879](https://cloudbeds.atlassian.net/browse/PAYM-16879) | #109 Identical link text | 2.4.4 (A) | High | BENG-4058 | **In Review** | Learn More sweep (two-instance rule) **+ Read More distinct-label check (the actual fix — new)** |
+| [PAYM-16880](https://cloudbeds.atlassian.net/browse/PAYM-16880) | #110 Radio focused twice | 2.4.3 (A) | High | SDK PR #464 | In Progress | Entire ticket untested — multi-method property on B/C; aria-expanded state conveyance |
 
-Check current PR state any time:
+Check PR state any time:
 
 ```bash
 gh pr view 464  --repo cloudbeds/payment-sdk-workspaces --json state,reviewDecision,mergedAt
@@ -47,7 +55,7 @@ gh pr view 1594 --repo cloudbeds/bookingengine-front    --json state,reviewDecis
 
 # Reference data (used by every session)
 
-## R1. Exact expected strings — copy/paste for comparison, do not retype or eyeball accents
+## R1. Exact expected strings — copy/paste, do not retype or eyeball accents
 
 | Key | English | Spanish |
 |---|---|---|
@@ -58,12 +66,30 @@ gh pr view 1594 --repo cloudbeds/bookingengine-front    --json state,reviewDecis
 | `cvvInvalid` | `Enter the 3 or 4 digit security code from your card` | `Introduzca el código de seguridad de 3 o 4 dígitos de su tarjeta` |
 | `cardholderNameRequired` | `Enter the cardholder name as it appears on the card` | `Introduzca el nombre del titular tal como aparece en la tarjeta` |
 | `requiredField` (fallback, pre-existing) | `Required field` | `Campo obligatorio` |
-| `invalidField` (pre-existing, es fixed on branch) | `Invalid input` | `Entrada no válida` |
-| `invalidDate` (pre-existing, es fixed on branch) | `Invalid date` | `Fecha no válida` |
+| `invalidField` (pre-existing; es fixed on branch) | `Invalid input` | `Entrada no válida` — **code-inspection only**: reachable solely as the unmapped-Tokenex-field fallback, and both Tokenex iframe fields are mapped. Do not hunt for it. |
+| `invalidDate` (pre-existing; es fixed on branch) | `Invalid date` | `Fecha no válida` — **dead key**: `ExpiryControl` now uses `cardExpireInvalid`; zero runtime callers (verified). Cannot and need not be observed in UI. |
 
-Section legends (pre-existing keys, now `<legend>` elements): `Contact information` · `Payment details` · `Billing Address Details`.
-Learn More control accessible name: `Learn more about secure payment` (visible text: `Learn more`).
-Learn More dialog accessible name: `Secure Online Payment`.
+**Section legends — source differs by surface (false-FAIL trap):**
+
+| Surface | Legend source | English | Spanish |
+|---|---|---|---|
+| A (PT demo — no `labels` override) | SDK built-ins | Contact information · Payment details · Billing Address Details | Información de contacto · **Detalles del pago** · **Dirección de facturación** |
+| C (BE — `getPaymentLabels(lang)` overrides SDK via `labels` prop, highest precedence) | BE translations | identical to SDK English | Información de contacto · **Datos de pago** · **Detalles de la dirección de facturación** |
+
+English is identical in both sources; only Spanish diverges. Assert the correct column per surface.
+
+**Learn More / Read More (bookingengine-front):**
+
+| Control | Visible text | Accessible name (`aria-label`) |
+|---|---|---|
+| Secure-payment Learn More (`data-testid="secure-payment-learn-more"`) | `Learn more` | `Learn more about secure payment` |
+| PropertyInfo description Read More | `Read More` | `Read More about the property` |
+| PropertyInfo T&C Read More | `Read More` | `Read More about the terms and conditions` |
+| Learn More dialog | — | `Secure Online Payment` |
+
+⚠ **Locale caveat (verified 2026-07-09):** `learn-more-about-secure-payment` exists only in the BE's en-US, pt-BR, and tr-TR locale files (of 34); the read-more keys are similarly sparse. On other locales the aria-label falls back to English while the visible text is localized (e.g. es "Más información") — see S1.4b.
+
+**Asterisk color (16874-TC4):** the PR #464 fix sets `requiredIndicator: { color: 'error.600' }` = `#B64149` = `rgb(182, 65, 73)` (≥4.5:1 on white). Failing pre-fix colors: Chakra default red.500 `rgb(229, 62, 62)` (#E53E3E, ≈4.1:1) and theme error.500 `rgb(243, 86, 93)` (#F3565D, ≈3.3:1). Per-surface expectations in the TC — the fix does NOT reach every surface.
 
 ## R2. Field-name → error-message mapping
 
@@ -90,68 +116,63 @@ Learn More dialog accessible name: `Secure Online Payment`.
 | Too-short card | `4111` |
 | Valid expiry / past expiry | `12/28` / `01/20` |
 | Valid CVV / invalid CVV | `123` / `1` |
-| Cardholder name | `Test Tester` (anything non-empty) |
-| Contact/billing filler | name `John Doe`, email `john.doe@example.com`, address `123 Main St`, city `Los Angeles`, zip `90001`, country `US`, state `California` |
+| Cardholder name | `Test Tester` |
+| Contact/billing filler | `John Doe`, `john.doe@example.com`, `123 Main St`, `Los Angeles`, `90001`, `US`, `California` |
 
-## R4. Staging properties
+## R4. Properties
 
 | Property | Gateway | Used for | Notes |
 |---|---|---|---|
-| **335459** | Stripe | Surface A (demo radio button), SDK Stripe path | The demo's hardcoded apiToken is scoped to this property |
-| **923344** | Dlocal/Tokenex | Surface A (demo radio button), Tokenex path | ⚠ Blocked on Surface A: demo apiToken expired Oct 2024 → `tokenex/authentication_key` 401 |
-| **177070** — "Home sweet home" | Stripe Platform / CBPay | Staging BE Learn More session; **also multi-method (card + PayPal)** | Payment step auto-opens the T&C modal — **agree to proceed** (procedure: S1.1 step 5); fully testable |
-| **335459** — "Alona TEST onboarding US" | Stripe Platform / CBPay | Surface A demo (Stripe radio); **also multi-method (card + PayPal)** | Same property the demo apiToken is scoped to |
-| **196358** — "Canada Stripe Onboarding" | Stripe Platform / CBPay | Multi-method backup (card + PayPal) | |
-| **923344** — "Vanilla Villas dLocal" | DLocal (region `th`) | Tokenex/Dlocal path; **also multi-method (card + prompt_pay)** | Non-PayPal multi-method alternative |
+| **177070** — "Home sweet home" (stage) | Stripe Platform / CBPay | Staging BE Learn More session; **multi-method (card + PayPal)** | Payment step auto-opens the T&C modal — **agree to proceed** (S1.1 step 5); fully testable |
+| **335459** — "Alona TEST onboarding US" (stage) | Stripe Platform / CBPay | Surface A demo (Stripe radio); **multi-method (card + PayPal)** | Demo apiToken is scoped to this property |
+| **196358** — "Canada Stripe Onboarding" (stage) | Stripe Platform / CBPay | Multi-method backup (card + PayPal) | |
+| **923344** — "Vanilla Villas dLocal" (stage) | DLocal (region `th`) | Tokenex path (16873-TC4); CVV-optional check; **multi-method (card + prompt_pay)** | `requireCvvForPayment: false` (verified live) |
+| **176970** — "Godzilla Drunk" (stage) | **Adyen (CBPay)** | Adyen path check (S4.6) — `CardInputControl` changes | Backup Adyen: 3358057265893428 "Kennedy Rodriguez" (US2) |
+| **Prod vehicle** — the property behind the audited URL `hotels.cloudbeds.com/en/reservation/5yRMlr` | — | Session 5 prod smoke | ⚠ Confirm with Marcos/Farrah which Cloudbeds-owned prod property to use; read-only, never submit |
 
 ## R5. Multi-method properties for 16880 — CONFIRMED (verified live 2026-07-08)
 
-The SDK's payment-method accordion (`PaymentElement` → `AccordionHeader` radio rows — where 16880's fix lives) renders when the property's Payment Element settings return 2+ entries in `paymentMethodConfigurations`. Queried directly against the staging payments-configuration API (`https://api.us1.cloudbeds-stage.com/payments-configuration/v1.0/property?propertyId=<id>`, unauthenticated GET with `X-Property-Id` + `Origin` headers):
+The SDK's payment-method accordion (`PaymentElement` → `AccordionHeader` radio rows — where 16880's fix lives) renders when the property's settings return 2+ `paymentMethodConfigurations`. Verified against `https://api.us1.cloudbeds-stage.com/payments-configuration/v1.0/property?propertyId=<id>` (unauthenticated GET, `X-Property-Id` + `Origin` headers):
 
-| Property | `payment_method` returned | PayPal status | Verdict |
+| Property | `payment_method` | PayPal status | Verdict |
 |---|---|---|---|
-| **177070** "Home sweet home" | `card` (StripePlatformGateway) + `pay_pal` (PayPalGateway) | VERIFIED, TEST mode | **Primary choice** — same property as the Learn More session and PBL-enabled |
-| **335459** "Alona TEST onboarding US" | `card` (StripePlatform + others) + `pay_pal` | VERIFIED, TEST | Backup; also the demo's Stripe property |
-| **196358** "Canada Stripe Onboarding" | `card` + `pay_pal` | VERIFIED, TEST | Backup |
-| **199538** "Stripe India test" | `card` + `pay_pal` | **INCOMPLETE** | Avoid — PayPal onboarding incomplete |
-| **923344** "Vanilla Villas dLocal" | `card` (DLocal) + `prompt_pay` (DLocal) | n/a | Non-PayPal alternative; doubles as the Dlocal/Tokenex-path property |
+| **177070** | card + pay_pal | VERIFIED, TEST | **Primary** — same property as Session 1; PBL-enabled |
+| **335459** | card + pay_pal | VERIFIED, TEST | Backup; demo's Stripe property |
+| **196358** | card + pay_pal | VERIFIED, TEST | Backup |
+| 199538 | card + pay_pal | **INCOMPLETE** | Avoid |
+| **923344** | card + prompt_pay | n/a | Non-PayPal alternative |
 
-(Source trail: the stage-PayPal property list `196358 / 199538 / 335459` was documented in [this #payments_devs thread](https://cloudbeds.enterprise.slack.com/archives/G01ED169CQY/p1778674339726629) — Unblocked's answer to Vova, 2026-05-13, which also has the paired PayPal sandbox buyer account `sb-sp03k29776465@personal.example.com` if you need to complete a PayPal flow; 177070 and 923344 confirmed directly against the API.)
+(Source trail: [#payments_devs thread](https://cloudbeds.enterprise.slack.com/archives/G01ED169CQY/p1778674339726629) lists the stage PayPal properties and the paired sandbox buyer `sb-sp03k29776465@personal.example.com`; 177070/923344 confirmed directly.)
 
-**Which surface actually shows the SDK accordion (important):**
+**Which surface shows the SDK accordion:** PBL always (passes no method restriction). BE: verified 2026-07-09 — the `use-payment-sdk` flag is ON with fallthrough → `true` on both stage-ga and production (LaunchDarkly project `booking-engine`), so every property gets the SDK accordion. Snippet F returning radio entries confirms it (troubleshooting §19 if `[]`). **Amount caveat:** the SDK filters methods by min/max-amount constraints; PayPal has a min — use amounts $50+ and check the amount before suspecting property config.
 
-- **PBL (Surface B) — easiest vehicle.** `pay-by-link` renders `PaymentElement` with **no** `allowedPaymentMethods` restriction (`Form.tsx` ~line 462), so all configured methods render in the SDK's own accordion. `./cb create-pbl --property-id 177070` and open the link — two method rows expected.
-- **Booking Engine (Surface C)** has two code paths (`PaymentComponent.tsx` ~line 325): when `isUsingPaymentSDK` is true it renders a single `PaymentElement` → SDK accordion (the audited configuration); otherwise the legacy `InternalPaymentComponent` renders **its own** BENG accordion. **Verified 2026-07-09: the `use-payment-sdk` flag is ON with fallthrough → `true` on both stage-ga and production** (LaunchDarkly project `booking-engine`), so every property gets the SDK accordion on the BE today. 16880's fix only affects the SDK accordion — Snippet F returning radio entries confirms you're on it (safety net; see troubleshooting if it returns `[]`).
-- **Amount caveat (known CS escalation):** the SDK filters methods by `constraints.minAmount/maxAmount` against the `amount` prop — PayPal carries a min-amount constraint, and no-gateway/smart-policies properties can pass `deposit: 0`, hiding PayPal. Use a reservation/PBL amount comfortably above trivial (e.g., **$50+**). If only the card row renders, check the amount before suspecting the property config.
-- Re-verify a property any time with the curl above, or list all staging properties: `node --input-type=module -e "import('./scripts/staging/shared/property-selector.js').then(async m => (await m.loadProperties()).forEach(p => console.log(p.propertyId, p.name, p.gateway)))"` from the ai-workspace root.
-
-## R6. VoiceOver quick reference (memorize before Session 1)
+## R6. VoiceOver quick reference
 
 | Action | Keys |
 |---|---|
-| Toggle VoiceOver on/off | `Cmd+F5` (or triple-press Touch ID) |
-| VO modifier | `Ctrl+Option` (written "VO" below) |
+| Toggle VoiceOver | `Cmd+F5` (or triple-press Touch ID) |
+| VO modifier | `Ctrl+Option` (written "VO") |
 | Read next / previous | `VO+Right` / `VO+Left` |
 | Enter / leave a group | `VO+Shift+Down` / `VO+Shift+Up` |
-| Rotor (element lists) | `VO+U`; then `←`/`→` switches list (Form Controls / Buttons / Links); `↑`/`↓` moves within; `Esc` closes |
-| Activate current item | `VO+Space` |
-| **Caption panel (evidence!)** | `VO+Shift+C` — shows spoken text on screen; screenshot it (`Cmd+Shift+4`, drag over panel) for every utterance you assert on |
+| Rotor | `VO+U`; `←`/`→` switches list (Form Controls / Buttons / Links / **Headings**); `↑`/`↓` moves; `Esc` closes |
+| Activate item | `VO+Space` |
+| **Caption panel (evidence!)** | `VO+Shift+C` — screenshot it (`Cmd+Shift+4`) for every asserted utterance |
 
-Before starting: VoiceOver Utility (`Cmd+Space` → "VoiceOver Utility") → Verbosity → confirm defaults (customized verbosity can suppress the exact strings asserted below). Use Chrome; in `chrome://settings/accessibility` no special flags are needed.
+Before starting: VoiceOver Utility → Verbosity → defaults. Use Chrome; if an announcement seems missing, cross-check in Safari before logging FAIL (§18a).
 
-## R7. Evidence conventions
+## R7. Evidence and logging conventions
 
-- Directory: `docs/tickets/paym/evidence/paym-16872/`.
-- Filenames: `<ticket>-<tc>-<short>.png` (e.g. `16876-TC2-enter-activation.png`), recordings `.mov`/`.gif` (screen record: `Cmd+Shift+5` → "Record Selected Portion").
+- Directory: `docs/tickets/paym/evidence/paym-16872/`. Filenames `<ticket>-<tc>-<short>.png`; recordings via `Cmd+Shift+5`.
 - Every VoiceOver assertion → caption-panel screenshot. Every keyboard assertion → focus-ring screenshot or recording.
-- axe scans → export JSON, attach to the **child ticket**, not the epic.
-- Each logged result: tester name, date, surface, gateway + property ID, browser + macOS version.
-- Failures: screenshot + DOM snippet (right-click element → Inspect → right-click node → Copy → Copy outerHTML) on the child ticket. Learn More-ish failures seen during SDK testing → log against 16876–16879 (pre-existing), and vice versa.
-- **PR #464 references the old plan's §12 log.** For the SDK tickets (16873/74/75/80), mirror your §16 entries into [SDK plan §12](./paym-16872-wcag-fixes-test-plan.md#12-results-log) — or update the PR body once to point here instead (one or the other; don't let them diverge silently).
+- axe scans → export JSON, attach to the **child ticket**.
+- Each result: tester, date, surface, gateway + property ID, browser + macOS version.
+- Failures: follow **§18b (failure protocol)** — evidence per this section, ticket back to In Progress, scoped retest.
+- Learn More-ish failures during SDK testing → log against 16876–16879 (pre-existing) and vice versa.
+- **PR #464 references the old plan's §12 log.** Mirror §16's SDK rows there, or update the PR body once to point here — don't let them diverge silently.
 
 ## R8. DevTools console assertion snippets
 
-Paste into DevTools Console (`Cmd+Option+J`) on the page under test. These are the exact snippets the automated run used — for a human they are cross-checks, not substitutes for the HUMAN steps.
+Paste into DevTools Console (`Cmd+Option+J`). Cross-checks for humans, not substitutes for HUMAN steps.
 
 **Snippet A — form/fieldset/legend structure (16875-TC1):**
 ```js
@@ -225,7 +246,7 @@ Paste into DevTools Console (`Cmd+Option+J`) on the page under test. These are t
 }))
 ```
 
-**Snippet G — current focus (paste after each Tab press if you want a written focus log):**
+**Snippet G — current focus (paste after each Tab for a written focus log):**
 ```js
 (() => { const a = document.activeElement;
   return { tag: a.tagName, type: a.type ?? null, cls: a.className,
@@ -244,7 +265,7 @@ Paste into DevTools Console (`Cmd+Option+J`) on the page under test. These are t
 })()
 ```
 
-**Snippet I — "Learn more" duplicates sweep (16879 cross-check):**
+**Snippet I — "Learn more" instances sweep (16879-TC1):**
 ```js
 (() => {
   const rx = /learn\s*more/i;
@@ -254,303 +275,335 @@ Paste into DevTools Console (`Cmd+Option+J`) on the page under test. These are t
     bodyMatches: (document.body.innerText.match(new RegExp(rx, 'gi')) || []).length,
     interactive: els.map(el => ({
       tag: el.tagName, text: el.textContent.trim(),
-      label: el.getAttribute('aria-label'), href: el.getAttribute('href'),
+      label: el.getAttribute('aria-label'), testid: el.getAttribute('data-testid'),
     })),
   };
 })()
+```
+
+**Snippet J — asterisk color (16874-TC4):**
+```js
+[...new Set([...document.querySelectorAll('.chakra-form__required-indicator')]
+  .map(el => getComputedStyle(el).color))]
+```
+
+**Snippet K — Read More distinct labels (16879-TC2):**
+```js
+[...document.querySelectorAll('button, [role=button], a')]
+  .filter(el => /read\s*more/i.test(el.textContent))
+  .map(el => ({ text: el.textContent.trim(), label: el.getAttribute('aria-label') }))
+```
+
+**Snippet L — method-row name/state (16880-TC4 addendum):**
+```js
+[...document.querySelectorAll('.TabButton, [class*="TabButton"]')].map(b => ({
+  name: b.textContent.trim().slice(0, 40),
+  expanded: b.getAttribute('aria-expanded'),
+}))
 ```
 
 ---
 
 # SESSION 1 — Staging Booking Engine: Learn More group (16876, 16877, 16878 phase 1, 16879)
 
-**No build required — BENG-4058 is already deployed to staging. ~25–30 min. Closes three In Review tickets + 16878 phase 1. Do this session first.**
+**No build required — BENG-4058 is live on staging. ~35–40 min. Closes three In Review tickets + 16878 phase 1. Do this session first.**
 
 ### S1.0 Preconditions
 
 1. Chrome open, VoiceOver OFF for now.
-2. You are logged in to staging: open `https://hotels.cloudbeds-stage.com` — if you see a login page, sign in with your `@cloudbeds.com` staging credentials (or run `./cb open-property` from the ai-workspace root, which handles stage login and property selection).
-3. Confirm PR #1594's state (determines expectations in S1.6): `gh pr view 1594 --repo cloudbeds/bookingengine-front --json state,mergedAt`. As of 2026-07-08 it is OPEN → staging does **not** have `aria-haspopup` yet.
+2. Logged in to staging: open `https://hotels.cloudbeds-stage.com` — if redirected to login, sign in (or `./cb open-property`).
+3. Check PR #1594 state (sets S1.6 expectations): `gh pr view 1594 --repo cloudbeds/bookingengine-front --json state,mergedAt`. OPEN as of 2026-07-09 → staging lacks `aria-haspopup`.
 
 ### S1.1 Reach the Booking Engine checkout
 
-1. Navigate to `https://hotels.cloudbeds-stage.com/reservation/QuHmMz` (property **177070**, "Home sweet home"). ⚠ If this shows an error/expired page, create a fresh reservation link: from the ai-workspace root run `./cb create-reservation`, choose property 177070, and use the reservation URL it prints.
-2. You land on the room-search page. In the date picker choose **any future check-in/check-out pair one night apart** (the 2026-07-07 run used Jul 10 → Jul 11). Click the check-in date, then the check-out date, then the search/availability button.
-3. On the room list, find the room card (the prior run used **"Only boys"** with rate plan **"Flexible 4 Day"** — any available room works). Click its select/book button. Note: room cards use "View details …" links — these are NOT "Learn more" links (relevant to 16879).
-4. Continue to the **guest details** page (fill nothing yet). **STOP HERE** — the Reservation Summary card in the right sidebar is visible and contains the section: shield icon, text "Secure Online Payment", and the underlined **"Learn more"** control. This sidebar instance is the identical `SecurePaymentLearnMore` component rendered on every checkout step, so all interactive tests run here.
-5. **T&C modal on the payment step — how to get past it (R6a):** the payment step auto-opens a "Terms and Conditions" modal (this is `ModalCancelationPolicy`; the `show-terms-and-conditions-before-payment` flag is ON stage-wide and 177070 has `requireAcceptTerms`). **Do NOT close it with X or Esc** — that is the Deny path and navigates back to guest details (what stranded the automated run). Instead: tick the checkbox **"I have read and agreed to the terms and conditions"** (`data-testid="modal-cancelation-policy-checkbox"`), then click the button labeled **"Confirm & Complete Booking"** (`data-testid="modal-cancelation-policy-confirm-button"`). ⚠ Despite the label, **this does not create a booking** — verified in source (`Payment.tsx` `onAgree` only records acceptance and closes the modal, revealing the payment form; no payment data exists yet). The payment page then stays open and fully testable. You may run S1.2–S1.7 on either the guest-details sidebar or the payment page proper — same component instance; record which.
+1. Navigate to `https://hotels.cloudbeds-stage.com/reservation/QuHmMz` (property **177070**). ⚠ If stale, `./cb create-reservation` → property 177070 → use the printed URL.
+2. Date picker: any future check-in/check-out one night apart → search.
+3. Room list: select any available room (prior run: "Only boys" / "Flexible 4 Day"). Room cards use "View details …" links — not "Learn more" (relevant to 16879).
+4. Continue to **guest details**. The Reservation Summary sidebar (right) shows: shield icon, "Secure Online Payment", underlined **"Learn more"** — the `SecurePaymentLearnMore` component, rendered on every checkout step.
+5. **T&C modal on the payment step — how to get past it:** the payment step auto-opens a "Terms and Conditions" modal (`ModalCancelationPolicy`; the `show-terms-and-conditions-before-payment` flag is ON stage-wide and 177070 requires T&C acceptance). **Do NOT close it with X or Esc** — that's the Deny path and navigates back (what stranded the automated run). Instead: tick **"I have read and agreed to the terms and conditions"** (`data-testid="modal-cancelation-policy-checkbox"`), then click **"Confirm & Complete Booking"** (`data-testid="modal-cancelation-policy-confirm-button"`). ⚠ Despite the label, **this does not create a booking** — verified in source (`Payment.tsx` `onAgree` only records acceptance and closes the modal; no payment data exists yet). The payment page then stays open and fully testable.
 
 ### S1.2 — 16876-TC1 — HUMAN — Tab reachability (~2 min)
 
-1. Click once in Chrome's **address bar** (normalizes focus to a known start).
-2. Press `Tab` repeatedly, slowly (~1/sec), watching the focus ring move through the page. Count the presses.
-3. **Expected:** the ring eventually lands on the underlined "Learn more" text in the sidebar. It must be visibly outlined (Chakra default focus ring — a visible outline/box-shadow).
-4. Press `Shift+Tab` once — ring moves to the previous element; `Tab` again — it returns to "Learn more".
-5. **FAIL if:** Tab skips over it entirely (it never receives the ring), or it receives focus with **no visible indicator**.
-6. 📸 Screenshot the focused state → `16876-TC1-focus-ring.png`.
+1. Click Chrome's **address bar** (normalizes focus), then `Tab` slowly (~1/sec) into the page.
+2. **Expected:** the focus ring lands on the underlined "Learn more" in the sidebar — visibly outlined.
+3. `Shift+Tab` once, `Tab` again — symmetric.
+4. **FAIL if** it's never reached, or focused with no visible indicator.
+5. 📸 `16876-TC1-focus-ring.png`.
 
 ### S1.3 — 16876-TC2 — HUMAN — Enter and Space activate (the core reopened gap) (~2 min)
 
-1. With focus on "Learn more" (from S1.2), press `Enter`.
-2. **Expected:** a modal dialog opens: heading **"Secure Online Payment"**, PCI-DSS/SSL content and badges, an X close button.
-3. Press `Esc` to close it. Press `Tab`/`Shift+Tab` until focus is back on "Learn more".
-4. Press `Space` (spacebar).
-5. **Expected:** the same dialog opens again.
-6. **FAIL if:** either key does nothing, or `Space` scrolls the page instead (that means the control is not a real button receiving the keypress).
-7. 📸 Record S1.3 as one clip if convenient → `16876-TC2-enter-space.mov`; otherwise screenshot dialog-open after each key.
+1. Focus "Learn more", press `Enter`. **Expected:** modal opens — heading **"Secure Online Payment"**, PCI/SSL content, X close button.
+2. `Esc` to close. Re-focus. Press `Space`. **Expected:** opens again.
+3. **FAIL if** either key does nothing, or `Space` scrolls the page.
+4. 📸 recording `16876-TC2-enter-space.mov` or per-key screenshots.
 
-### S1.4 — 16876-TC3 + 16877-TC1/TC2 — HUMAN — VoiceOver role, name, and out-of-context check (~5 min)
+### S1.4 — 16876-TC3 + 16877-TC1/TC2 — HUMAN — VoiceOver role, name, out-of-context (~5 min)
 
-1. Close any open dialog (`Esc`). Turn VoiceOver on: `Cmd+F5`. Turn the caption panel on: `VO+Shift+C`.
-2. Click the address bar, then `Tab` until focus reaches "Learn more".
-3. **Expected utterance (16876-TC3 + 16877-TC1, one shot):** *"Learn more about secure payment, button"*.
-   - The **name** must be the long descriptive one, not bare "Learn more" → 16877-TC1.
-   - The **role** must be "button" → 16876-TC3.
-4. 📸 Caption panel → `16877-TC1-vo-name-role.png`.
-5. Press `VO+Space` to activate via VoiceOver. **Expected:** dialog opens (third distinct activation path after Enter/Space). Close with `Esc`.
-6. Rotor check (16877-TC2): press `VO+U`, then `←`/`→` until the **Buttons** list shows. Arrow down to find the entry.
-   **Expected:** listed as **"Learn more about secure payment"** under *Buttons* (not under Links) — self-describing in a context-free list, which is exactly the audit's complaint scenario. 📸 → `16877-TC2-rotor-buttons.png`. `Esc` closes the rotor.
+1. Close dialogs. `Cmd+F5` (VO on), `VO+Shift+C` (caption panel).
+2. Address bar → `Tab` to "Learn more".
+3. **Expected utterance:** *"Learn more about secure payment, button"* — descriptive **name** (16877-TC1) AND **button role** (16876-TC3). 📸 `16877-TC1-vo-name-role.png`.
+4. `VO+Space` → dialog opens (third activation path). `Esc`.
+5. Rotor (16877-TC2): `VO+U` → **Buttons** list → entry reads "Learn more about secure payment" (under Buttons, not Links). On the **payment page** this list may legitimately contain the entry **twice** (see S1.7 — sidebar + card-slot instances). 📸 `16877-TC2-rotor-buttons.png`.
 
-### S1.5 — 16878 phase 1 (TC1–TC3) — HUMAN — Dialog focus behavior (~5 min)
+### S1.4b — 16877 locale check — DOM + optional VO (~3 min) — OBSERVE
 
-VoiceOver still on, caption panel visible.
+1. Open the same checkout with the Spanish prefix: `https://hotels.cloudbeds-stage.com/es/reservation/<code>` (guest-details step — no T&C modal needed).
+2. Console → **Snippet H**. Record `visibleText` and `ariaLabel`.
+3. **Expected current state (verified in repo):** `visibleText: "Más información"` but `ariaLabel: "Learn more about secure payment"` — the `learn-more-about-secure-payment` key exists only in en-US/pt-BR/tr-TR of the BE's 34 locales, so the accessible name falls back to English and **no longer contains the visible label** (WCAG 2.5.3 Label in Name; voice-control users saying "Más información" may fail to activate).
+4. **Disposition:** does NOT block closing 16877 for the English-audited finding. Record the observation on the ticket and **file a follow-up** to sync `learn-more-about-secure-payment`, `read-more-about-property`, `read-more-terms-and-conditions` to all BE locales (translation workflow) before AudioEye re-verification; if declined, add to §18a instead.
 
-1. **TC1 — focus into dialog:** focus "Learn more" (Tab), press `Enter`. **Expected:**
-   - VoiceOver announces the dialog: utterance includes **"Secure Online Payment"** and **"dialog"** (or "web dialog") → 📸 `16878-TC2-vo-dialog.png` (this is TC2 evidence, captured simultaneously);
-   - the visible focus ring is **inside** the dialog, on its Close (X) button;
-   - focus did NOT jump to the top of the page (the audit's original claim).
-2. Press `Tab` 3–5 times inside the dialog. **Expected:** focus cycles among the dialog's focusable elements only (Chakra focus lock) — it never escapes to the page behind. From the last element, `Tab` wraps to the first.
-3. Press `VO+Right` a few times. **Expected:** VoiceOver reads the dialog's PCI/SSL content, not the page behind.
-4. **TC3 — Escape + focus return:** press `Esc`. **Expected:** dialog closes AND the focus ring is back on the "Learn more" trigger; VoiceOver re-announces *"Learn more about secure payment, button"*. 📸 caption → `16878-TC3-focus-return.png`.
-5. Re-open (`Enter`), and this time close by pressing `Enter` on the **Close (X) button**. **Expected:** same close + focus-return behavior.
-6. DOM cross-check (optional, DevTools Console): the dialog node has `role="dialog"`, `aria-modal="true"`, and `aria-labelledby` pointing at the "Secure Online Payment" heading (id like `chakra-modal--header-:r8:`).
+### S1.5 — 16878 phase 1 (TC1–TC3) — HUMAN — Dialog focus behavior (~6 min)
 
-### S1.6 — 16878 pre-merge state check — DOM (~1 min)
+VoiceOver on, caption panel visible. (Run on the payment page after agreeing past T&C, or guest-details — same component.)
 
-1. DevTools Console → paste **Snippet H**.
-2. **Expected while #1594 is OPEN:** `haspopup: null` (attribute absent on staging), `ariaLabel: "Learn more about secure payment"`, `tag: "BUTTON"`, `type: "button"`, `tabIndex: 0`.
-3. If `haspopup: "dialog"` already → #1594 has merged and deployed; skip ahead and run S5.3 (16878-TC4) now.
+1. **TC1 — focus into dialog:** focus "Learn more", press `Enter`. **Expected:** VO announces name AND role — utterance includes **"Secure Online Payment"** and **"dialog"** (📸 `16878-TC2-vo-dialog.png` — TC2 evidence, same moment); visible focus ring is **inside** the dialog (on Close); focus did NOT jump to page top.
+2. **Focus lock, both directions:** `Tab` 3–5× — focus cycles inside the dialog only; from the last element it wraps to the first. Then put focus on the dialog's FIRST focusable element (Close) and press `Shift+Tab` repeatedly — **Expected:** focus wraps backward to the dialog's last element and keeps cycling inside; it must never land on page content behind the dialog. **FAIL if** reverse tabbing escapes or focus vanishes.
+3. `VO+Right` a few times — reads dialog content (PCI/SSL text), not the page behind.
+4. **TC3 — Escape + focus return:** `Esc` → dialog closes AND focus ring returns to the "Learn more" trigger; VO re-announces it. 📸 `16878-TC3-focus-return.png`. Re-open (`Enter`), close via Enter on the Close button — same focus-return.
+5. DOM cross-check (optional): dialog node has `role="dialog"`, `aria-modal="true"`, `aria-labelledby` → "Secure Online Payment" heading.
 
-### S1.7 — 16879-TC1 — HUMAN — "Learn more" duplicates sweep (~5–10 min)
+### S1.6 — 16878 pre-merge state — DOM (~1 min)
 
-VoiceOver can be off for the visual part.
+1. Console → **Snippet H**.
+2. **Expected while #1594 is OPEN:** `haspopup: null`, `ariaLabel: "Learn more about secure payment"`, `tag: "BUTTON"`, `type: "button"`, `tabIndex: 0`.
+3. If `haspopup: "dialog"` → #1594 already deployed; run S5.5 (16878-TC4) now.
 
-1. On the **guest-details** page: read the entire page top to bottom — header, room summary, guest form, sidebar, footer. Note every link/button whose visible text contains "Learn more"/"Learn More".
-2. Go back to the **room list** page (browser Back): same full read. Expect room cards to use "View details …" (distinct — OK).
-3. Proceed forward to the **payment** page (fill the guest form minimally if required: any name + `john.doe@example.com`). The T&C modal will open — **read the modal content too** (it counts as page content), then agree past it per S1.1 step 5 (checkbox + confirm button; do not X/Esc it) and sweep the revealed payment page itself.
-4. On whichever step you can hold the payment page open, interact with anything expandable: payment-method sections (expand each), rate-details toggles, tooltips (hover the shield icon).
-5. **Expected:** the secure-payment "Learn more" is the **only** control with that text on the checkout flow. The prior automated sweep found exactly one; your job is to catch what a DOM-text sweep could miss (images of text, content revealed only by interaction).
-6. DevTools cross-check on each step: paste **Snippet I** → `interactive` array should contain exactly one entry (the `data-testid="secure-payment-learn-more"` button) on the payment page; `bodyMatches` may exceed 1 only if the T&C modal text happens to contain the phrase — record it if so.
-7. Rotor check: `VO+U` → Links list, then Buttons list — no two entries with identical text going to different destinations.
-8. **Disposition:** zero other instances → PASS, close. Others on the payment/checkout flow → FAIL, fix under 16879. Others on non-checkout pages (e.g., Guests page per the audit's cross-reference) → out of epic scope; note on the ticket + flag to Farrah's team.
-9. 📸 `16879-TC1-payment-sweep.png` (full-page screenshot: DevTools → `Cmd+Shift+P` → "Capture full size screenshot").
+### S1.7 — 16879-TC1 — HUMAN — "Learn more" instances sweep (~8 min)
 
-### S1.8 axe scan with the dialog open (16878 supporting evidence) (~3 min)
+**The expected count is TWO on the payment page, not one.** The component renders in the Reservation Summary sidebar (`ShoppingCartCard`) AND — once the Card payment-method section is expanded — a second time below the card fields (the BE passes `SecurePaymentMessage` into the SDK's card bottom slot). Identical text + identical destination is **compliant** under WCAG 2.4.4; the audit's #109 complaint was identical text to **different** destinations. (The 2026-07-07 auto-sweep saw only one because it never got past the T&C modal.)
 
-1. VoiceOver off. Open the Learn More dialog (click is fine here). With it open: DevTools → axe DevTools tab → **Scan ALL of my page**.
-2. **Expected:** no violations on the dialog for `aria-dialog-name`, `focus-order-semantics`, `aria-hidden-focus`. Export → `evidence/paym-16872/axe-dialog-open.json`.
+1. On the payment step (T&C agreed per S1.1 step 5), click the **Card** payment-method row so the card form expands.
+2. Console → **Snippet I**. **Expected:** `interactive` contains exactly **two** entries, both `tag: "BUTTON"`, `testid: "secure-payment-learn-more"`, identical `label: "Learn more about secure payment"`.
+3. Tab to each instance and press `Enter`: **both must open the same "Secure Online Payment" dialog.** Same text + same destination = PASS.
+4. Visual sweep of the whole page top to bottom — header, method sections (expand each), rate/total details, sidebar, property-info section, footer, tooltips (hover the shield icon), and the T&C modal content itself (re-openable via the T&C link if present). Note every control whose visible text contains "Learn more".
+5. Sweep the room-list and guest-details steps too (browser Back/forward): room cards use "View details …", guest page "More information" — both distinct, OK.
+6. **Disposition:** two instances, same dialog → PASS. A third instance, or ANY "Learn more" control opening a **different** destination → FAIL, fix under 16879. Instances on non-checkout pages (Guests page per the audit's cross-reference) → out of epic scope; flag to Farrah's team on the ticket.
+7. 📸 full-page screenshot (`Cmd+Shift+P` → "Capture full size screenshot") → `16879-TC1-payment-sweep.png`.
+
+### S1.7b — 16879-TC2 — DOM + HUMAN — "Read More" distinct accessible names — **the ticket's actual code fix** (~3 min)
+
+BENG-4058's #109 remediation gave the two PropertyInfo "Read More" buttons distinct aria-labels (they open different modals — About vs Terms). PropertyInfo renders on every BE page, including payment.
+
+1. On the payment page, scroll to the property-info section (bottom). Locate the "Read More" buttons: one after the property description (renders only if the description is long enough to crop — if absent, note it and test the T&C one), one in the Terms & Conditions block.
+2. Console → **Snippet K**. **Expected:** every entry with visible text `Read More` has a distinct `label`; exact values: `Read More about the property` and `Read More about the terms and conditions`.
+3. VoiceOver rotor `VO+U` → Buttons: the two entries appear under those distinct names — no two identical "Read More" entries. 📸 `16879-TC2-read-more-labels.png`.
+4. **FAIL if** any "Read More" control lacks an aria-label, or two controls share an accessible name while opening different modals.
+
+### S1.8 — axe scan with the dialog open (16878 supporting evidence) (~3 min)
+
+1. VoiceOver off. Open the Learn More dialog (click OK here). DevTools → axe DevTools tab → **Scan ALL of my page**.
+2. **Expected:** no violations on the dialog for `aria-dialog-name`, `focus-order-semantics`, `aria-hidden-focus`. Export → `axe-dialog-open.json`.
 
 ### S1.9 Wrap-up
 
-1. `Cmd+F5` VoiceOver off (if still on).
-2. File evidence into `docs/tickets/paym/evidence/paym-16872/`, fill §16 rows 16876/77/78/79, attach evidence to each Jira ticket with a one-line comment naming tester/date/surface.
-3. If all passed: 16876, 16877, 16879 meet closure criteria (no release gate). 16878 stays open for phase 2 (Session 5).
+1. `Cmd+F5` off. File evidence; fill §16 rows 16876/77/78/79 (+ locale observation); attach evidence to each Jira ticket with tester/date/surface.
+2. If all passed: 16876, 16877, 16879 meet closure criteria (16879 requires BOTH TC1 and TC2). 16878 stays open for phase 2 (S5.5). File the S1.4b translation follow-up.
 
 ---
 
-# SESSION 2 — Surface A: payment-tokenization demo (16873/74/75 fast loop + VoiceOver) (~60–75 min)
-
-Exercises `PaymentCardForm` + Stripe/Tokenex controls in isolation against the PR #464 branch. The 2026-07-07 automated run already passed the AUTO checks here (Stripe path); this session's new value is the **VoiceOver items** and (if the token is refreshed) the **Tokenex path**.
+# SESSION 2 — Surface A: payment-tokenization demo (16873/74/75 fast loop + VoiceOver) (~75 min)
 
 ### S2.0 Build and launch
 
 1. ```bash
    cd ~/projects/cloudbeds/repos/payment-sdk-workspaces
-   git fetch origin
-   git checkout feat/PAYM-16872-wcag-payment-form
-   git pull
+   git fetch origin && git checkout feat/PAYM-16872-wcag-payment-form && git pull
    npm install
    ```
-2. Optional pre-checks (~10 min, all green at commit `3b48711a` and on PR #464 CI):
-   ```bash
-   npm test                                   # expect "Tasks: 7 successful, 7 total"
-   cd packages/payment-tokenization && npx jest --testNamePattern="\[CRITICAL\]"   # expect 180 passed, 763 skipped
-   npx tsc --noEmit                           # only src/ errors count (react-hook-form d.ts noise is pre-existing)
-   ```
-   First run per machine may need `npx playwright install chromium`. Jest fails with `EPERM mkdir /private/tmp/jest_*` in sandboxed shells — use a normal terminal.
-3. Start the demo: `npm run demo --workspace=@cloudbeds/payment-tokenization`.
-4. ⚠ **Port/host:** `demo/webpack.demo.js` lines 36–37 set `port: 80, host: 'cloudbeds-local.com'`. Unless you have a `cloudbeds-local.com` hosts entry and free port 80, edit those two lines locally to `port: 8090` and `host: 'localhost'` — **do not commit**. Then open `http://localhost:8090/`.
-5. ⚠ **Expired demo token:** the staging `apiToken` hardcoded at `demo/App.tsx` (~line 55, marked `// TODO:`) expired Oct 2024. Consequences and workarounds (from the 2026-07-07 run):
-   - **Stripe property 335459 works** if you either (a) replace the token with a fresh staging token for a user on property 335459, or (b) apply the run's local proxy tweak — in `webpack.demo.js` add to the dev-server proxy: `onProxyReq: p => p.removeHeader('Authorization')` (the property-config endpoint works unauthenticated), plus in the browser console set `localStorage.__paym_sdk_api_url = 'http://localhost:8090'` so `env:'local'` routes through the proxy. Revert all edits after the session; the localStorage key is scoped to localhost:8090 and harmless.
-   - **Dlocal/Tokenex property 923344 needs a real fresh token** — `tokenex/authentication_key` genuinely requires auth. Without it, mark Tokenex cells `N/A(expired demo token)` and cover Tokenex in Session 3/4 instead.
+2. Optional pre-checks (~10 min; all green at `3b48711a` and on PR #464 CI): `npm test` (expect "Tasks: 7 successful"); `cd packages/payment-tokenization && npx jest --testNamePattern="\[CRITICAL\]"` (expect 180 passed, 763 skipped); `npx tsc --noEmit` per package (only `src/` errors count). First run may need `npx playwright install chromium`; sandboxed shells fail with `EPERM mkdir /private/tmp/jest_*` — use a normal terminal.
+3. `npm run demo --workspace=@cloudbeds/payment-tokenization`
+4. ⚠ **Port/host:** `demo/webpack.demo.js` lines 36–37 set `port: 80, host: 'cloudbeds-local.com'`. Edit locally to `8090`/`localhost` (don't commit) → `http://localhost:8090/`.
+5. ⚠ **Expired demo token** (`demo/App.tsx` ~line 55, expired Oct 2024, scoped to 335459):
+   - **Stripe 335459 works** with either a fresh staging token, or the 2026-07-07 run's local tweaks: dev-server proxy `onProxyReq: p => p.removeHeader('Authorization')` (property-config endpoint works unauthenticated) + console `localStorage.__paym_sdk_api_url = 'http://localhost:8090'`. Revert edits after.
+   - **Dlocal 923344 needs a real fresh token** (`tokenex/authentication_key` requires auth). If blocked: cover the Tokenex path in Session 3/4 (16873-TC4).
 
 ### S2.1 Demo page orientation
 
-The page (`http://localhost:8090/`) shows, top to bottom:
+Top to bottom: property radios **`Property 923344 (Dlocal)`** / **`Property 335459 (Stripe)`**; theme radios **`ModernMFDTheme`** / **`LegacyMFDTheme`**; after property selection — heading "Payment Tokenization Demo", the 400px form, buttons **`Pre-fill fields`** (gray) / **`Submit`** (blue) / **`Validate`** (red). Handlers log to console as `[submitHandler]`, `[errorHandler]`, `[changeHandler]`, `[validateHandler]`, `[tokenizeHandler]` — keep the console open. Demo config: billing State/City/Zip/Country/Email required; **no Contact section (expected)**.
 
-1. Two **property radio buttons**: `Property 923344 (Dlocal)` and `Property 335459 (Stripe)`.
-2. Two **theme radio buttons**: `ModernMFDTheme` and `LegacyMFDTheme`.
-3. After you select a property: heading **"Payment Tokenization Demo"**, the 400px-wide payment form, and three buttons: **`Pre-fill fields`** (gray), **`Submit`** (blue), **`Validate`** (red).
-4. All handlers log to the DevTools console with prefixes `[submitHandler]`, `[errorHandler]`, `[changeHandler]`, `[validateHandler]`, `[tokenizeHandler]` — keep the console open the whole session.
-5. The demo form is configured with billing fields State/Region, City, Postal Code, Country, Email (all required) and no Contact section — **the Contact fieldset being absent on this surface is expected**.
+Click **`Property 335459 (Stripe)`**. For 16874-TC4 first (step below), **do not select a theme yet**.
 
-Click **`Property 335459 (Stripe)`**, then **`ModernMFDTheme`**. The form renders (hot-reloads on any source change).
+### S2.2 — 16875-TC1 + 16874-TC1 + 16874-TC4 — DOM + visual (~8 min)
 
-### S2.2 — 16875-TC1 + 16874-TC1 — DOM + visual (~5 min) — AUTO-DONE, quick re-confirm
+1. **16874-TC4 asterisk color (theme-less first):** Console → **Snippet J**. **Expected on Surface A:** `["rgb(182, 65, 73)"]` (#B64149 = error.600 — the fix; payment-tokenization *merges* the host theme over its default, so the fix survives). **FAIL if** `rgb(229, 62, 62)` or `rgb(243, 86, 93)`. Now click **`ModernMFDTheme`** and re-run Snippet J — expected unchanged (demo themes don't touch `requiredIndicator`); record if different. 📸 console output → `16874-TC4-asterisk-surfaceA.png`.
+2. Console → **Snippet A**: `hasForm: true`, `noValidate: true`, `noteText: "Fields marked with * are required"`, fieldsets `CardFieldsSection`/`BillingFieldsSection` with legends `Payment details`/`Billing Address Details`, all `borderless: true`.
+3. Visual: note first inside the form; `*` on required labels; no new boxes/indentation; legends look like ordinary section headings.
+4. Zoom `Cmd`+`+` ×4 (200%): note visible/wrapping. 📸 `16874-TC1-zoom200.png`. `Cmd+0`.
+5. Console → **Snippet B**: all three `true`.
 
-1. Console → **Snippet A**. Expected: `hasForm: true`, `noValidate: true`, `noteText: "Fields marked with * are required"`, fieldsets `CardFieldsSection`/`BillingFieldsSection` with legends `Payment details`/`Billing Address Details`, all `borderless: true`. (No Contact section on the demo — allowed.)
-2. Visually: the note is the first text inside the form; each required field label ends with `*`; the fieldsets add **no** visible boxes/indentation; legends look like the ordinary section headings.
-3. Zoom: `Cmd`+`+` four times (→200%). Note remains visible/unclipped/wrapping. 📸 `16874-TC1-zoom200.png`. Reset `Cmd+0`.
-4. Console → **Snippet B**. Expected all three `true`.
+### S2.3 — 16873-TC1/TC2 — error messages (~10 min) — AUTO-DONE on Stripe; re-run freely
 
-### S2.3 — 16873-TC1/TC2 — error messages (~10 min) — AUTO-DONE on Stripe; re-run if you like
+1. All fields empty → click **`Submit`**.
+2. Compare against **R1** exactly: Card Number `Enter a valid card number`; Expiration `Enter a valid expiration date (MM/YY)`; CVV `Enter the 3 or 4 digit security code from your card`; Cardholder `Enter the cardholder name as it appears on the card`; billing fields `Required field` (intentional).
+3. **Snippet D** harvests all errors; **Snippet E** confirms `aria-invalid: "true"` + describedBy per erroring field.
+4. Invalid values: `4111`→Tab; `4111 1111 1111 1112`→Tab; expiry `01/20`→Tab; CVV `1`→Tab — R1 strings. ⚠ Stripe-path nuance: non-empty invalid values may show Stripe-native text ("Your card number is invalid.") — `event.error.message` takes precedence; both are descriptive → PASS. Mapped invalid strings must appear on the Tokenex path (16873-TC4).
+5. Fix values (`4242…`, `12/28`, `123`) → errors clear.
+6. **FAIL if** any card field shows `Required field`, a raw key, or `This is required`.
 
-1. All fields empty → click the blue **`Submit`** button.
-2. Compare each error against **R1** (copy/paste into a scratch file and diff by eye character-for-character):
-   - Card Number → `Enter a valid card number`
-   - Expiration → `Enter a valid expiration date (MM/YY)`
-   - CVV → `Enter the 3 or 4 digit security code from your card`
-   - Cardholder name → `Enter the cardholder name as it appears on the card`
-   - Billing City/Zip/etc. → `Required field` (generic fallback — intentional)
-3. Console → **Snippet D** to harvest all error strings at once; **Snippet E** to confirm each erroring field has `aria-invalid: "true"` and `describedBy` containing its message.
-4. Invalid values: click into Card Number, type `4111`, press `Tab` → `Enter a valid card number`. Replace with `4111 1111 1111 1112`, `Tab` → same. Expiry `01/20`, `Tab` → `Enter a valid expiration date (MM/YY)`. CVV `1`, `Tab` → CVV message.
-   ⚠ **Stripe-path nuance (by design):** non-empty invalid values may surface Stripe-native text ("Your card number is invalid." / "…is incomplete."); `event.error.message` takes precedence, the mapped strings own required/empty. Both are descriptive → PASS. The mapped invalid strings must show on the **Tokenex** path.
-5. Fix values (`4242 4242 4242 4242`, `12/28`, `123`) → all errors clear.
-6. **FAIL if** any card field shows `Required field`, a raw key like `cardNumberInvalid`, or `This is required`.
+### S2.4 — 16873-TC3 + 16874-TC2/TC3 + 16875-TC2 — HUMAN — VoiceOver block (~15 min)
 
-### S2.4 — 16873-TC3 + 16874-TC2/TC3 + 16875-TC2 — HUMAN — the VoiceOver block (~15 min)
+Set an error state (empty Submit). `Cmd+F5`, `VO+Shift+C`.
 
-Set up an error state first: click **Submit** with the form empty (errors visible).
+1. **16874-TC2 (reading order):** click the page heading, `VO+Right` stepwise. **Expected:** *"Fields marked with * are required"* read **before** the first form control. 📸 `16874-TC2-vo-order.png`.
+2. **16875-TC2 (groups):** `Tab` into the first card field → *"Payment details, group"* announced once (not per field). `Tab` into the first billing field → *"Billing Address Details, group"* once. (Contact group is asserted on Surface C — S3.1.) 📸 per section.
+3. **16874-TC3 ("(required)"):** `Tab` to Card Number → utterance includes *"Card Number (required)"*; same for Expiration and CVV. Visual: "(required)" NOT visible on screen (Snippet C: `hasHiddenRequired: true` for exactly card/expiry/CVV). Non-iframe fields: no hidden suffix; Accessibility pane shows `Required: true`. 📸 `16874-TC3-vo-required.png`.
+4. **16873-TC3 (specific error spoken):** with errors present, `Tab` away/back to Card Number → label + "(required)" + invalid state + **the full suggestion text**. "Invalid data" alone = FAIL. Repeat expiry + CVV. ⚠ Utterance shape differs between native fields (full aria wiring) and iframe fields (error node adjacent) — record both. 📸 per field.
+5. `Cmd+F5` off.
 
-1. `Cmd+F5` (VO on), `VO+Shift+C` (caption panel).
-2. **16874-TC2 (note in reading order):** click just above the form (the "Payment Tokenization Demo" heading), then `VO+Right` step by step. **Expected order:** heading → *"Fields marked with * are required"* → then the first fieldset/field. The note must be read **before** any input. 📸 `16874-TC2-vo-order.png`.
-3. **16875-TC2 (group announced):** `Tab` into the first card field. **Expected:** *"Payment details, group"* context is announced along with the field (wording varies: "Payment details, group" may precede or wrap the field announcement). `Tab` onward through remaining card fields — the group name is **not** repeated per field. Then `Tab` into the first billing field → *"Billing Address Details, group"* announced once. 📸 both → `16875-TC2-vo-group-payment.png`, `16875-TC2-vo-group-billing.png`.
-   - **FAIL if** no group context is ever announced, or it repeats on every field (nested/broken fieldset).
-4. **16874-TC3 ("(required)" on iframe fields):** `Tab` to Card Number. **Expected utterance includes** *"Card Number (required)"*. Same for Expiration and CVV. 📸 `16874-TC3-vo-required.png`.
-   - Visual: "(required)" must NOT be visible on screen next to the label (if visible, `VisuallyHidden` regressed). Console **Snippet C** cross-checks: `hasHiddenRequired: true` for exactly the card/expiry/CVV labels.
-   - Non-iframe fields (billing City etc.): no hidden suffix — select the field in Elements → Accessibility pane shows `Required: true` from `aria-required`.
-5. **16873-TC3 (specific error spoken):** with the error state still present, `Tab` away from and back to Card Number. **Expected utterance:** label + "(required)" + invalid state + **the full suggestion text** — e.g. *"Card Number (required), invalid data, edit text — Enter a valid card number"*. Hearing only "invalid data" without the suggestion = **FAIL** (that is the pre-fix behavior). Repeat for Expiry and CVV. 📸 caption per field → `16873-TC3-vo-cardnumber.png` etc.
-   - ⚠ Utterance shape differs between native fields (cardholder/billing — full aria wiring) and iframe fields (error node adjacent + label channel). Record what you hear for both kinds.
-6. `Cmd+F5` off.
+### S2.5 — 16875-TC3 — native validation suppressed (~3 min)
 
-### S2.5 — 16875-TC3 — native validation suppressed (~3 min) — AUTO-DONE; quick re-confirm
-
-1. Form empty. Click into the billing **City** input. Press `Enter` (physical key).
-2. **Expected:** NO native browser bubble ("Please fill out this field"), no reload, URL unchanged; only the SDK inline errors appear/remain.
-3. Console: `document.querySelector('form').noValidate` → `true`.
-4. Full-submit sanity: fill everything (use **`Pre-fill fields`**, then card `4242 4242 4242 4242` / `12/28` / `123`), click **Submit** → console shows `[validateHandler] {valid: true}` then `[tokenizeHandler]`/`[submitHandler]` with a `tok_…` — proves the form wrapper didn't break tokenization.
+1. Fields empty → click into billing **City** → press `Enter`. **Expected:** no native bubble, no reload, URL unchanged.
+2. Console: `document.querySelector('form').noValidate` → `true`.
+3. Full submit: **`Pre-fill fields`** + card `4242 4242 4242 4242` / `12/28` / `123` → **`Submit`** → console `[validateHandler] {valid: true}` then `[tokenizeHandler]` with `tok_…`.
 
 ### S2.6 — Spanish pass (~10 min) — HUMAN
 
-1. Open `packages/payment-tokenization/demo/App.tsx`, find the `<TokenForm …>` props (~line 190), change `lang="en"` → `lang="es"`. Save; the page hot-reloads. **Do not commit** (`git status` must be clean at session end).
-2. Verify against **R1 Spanish column** (copy/paste):
-   - Note: `Los campos marcados con * son obligatorios`.
-   - Empty submit → `Introduzca un número de tarjeta válido`, `Introduzca una fecha de vencimiento válida (MM/AA)` (**MM/AA**, not MM/YY), CVV and cardholder messages per R1; billing fields → `Campo obligatorio`.
-   - Branch regression fix: a non-card invalid input shows `Entrada no válida` (was untranslated English pre-branch).
-   - Legends in Spanish.
-3. Optional VO spot-check: card label suffix announced as "(obligatorio)" (English TTS pronunciation is fine; the string matters).
-4. **FAIL if** anything renders as a raw key or falls back to English.
-5. Revert the edit (`git checkout -- packages/payment-tokenization/demo/App.tsx`), confirm hot reload back to English.
+1. Edit `demo/App.tsx` (~line 190): `lang="en"` → `lang="es"`. Hot-reloads. **Don't commit.**
+2. Verify (R1 Spanish + **R1's Surface-A legend column**): note `Los campos marcados con * son obligatorios`; empty-submit → the four card-field strings (note **MM/AA**); billing → `Campo obligatorio`; legends `Detalles del pago` / `Dirección de facturación`.
+3. ~~Hunting `Entrada no válida` / `Fecha no válida`~~ — **removed in v4**: both are unreachable in UI (R1 annotations; verified `invalidDate` has zero runtime callers and `invalidField`'s only fallback path can't fire for mapped Tokenex fields).
+4. Optional VO: "(obligatorio)" suffix on card labels.
+5. **FAIL if** anything renders as a raw key or falls back to English.
+6. Revert: `git checkout -- packages/payment-tokenization/demo/App.tsx`.
 
-### S2.7 — Tokenex path (if unblocked)
+### S2.7 — 16873-TC4 — Tokenex/Dlocal path (if unblocked on Surface A; else Session 3/4)
 
-Click **`Property 923344 (Dlocal)`**. If the config loads (fresh token in place): repeat S2.3 (expect the **mapped** invalid strings, not gateway-native), S2.4 items 4–5, and the CVV conditional — **923344 is confirmed `requireCvvForPayment: false`** (live payments-configuration, 2026-07-08), so the CVV field renders optional and its label must NOT carry "(required)" (Snippet C: `hasHiddenRequired: false` for CVV). If blocked at 401: log `N/A(expired demo token)` and cover Tokenex in Session 3/4.
+Click **`Property 923344 (Dlocal)`** (fresh token required):
+
+1. Repeat S2.3. **Expected: the mapped R1 strings** for both required AND invalid values (no gateway-native text on Tokenex). Snippet E: `aria-invalid` + describedBy wiring per erroring field.
+2. Repeat S2.4 items 3–4 (VO "(required)" + error announcement) once.
+3. **CVV conditional:** 923344 is `requireCvvForPayment: false` (verified) → CVV renders optional; Snippet C → `hasHiddenRequired: false` for CVV; VO does NOT say "(required)" on CVV.
+4. **CVV=true branch (the positive case):** query the other DLocal staging properties — 923343, 8950676568145972 (Carrot Farm), 8950738579357740 (Lemon Lodge), 79249266790591 (Wok this Way) — with the R5 curl for `requireCvvForPayment: true`. On the first match, run a PBL (Session 4) on it: Snippet C → CVV `hasHiddenRequired: true`; VO → "(required)" on CVV. If none exists, add the §18a row (code-inspection-only, `TokenexIFrameControl.tsx` isRequired logic).
+5. Blocked at 401 → log `N/A(expired demo token)` in §16 and run 16873-TC4 on Session 3/4 instead. **Record the result in §16 row 16873-TC4 — it is a §17 closure gate for 16873/74/75.**
 
 ### S2.8 — axe scan (~10 min)
 
-1. Form rendered, English, no error state. Chrome toolbar → Extensions → **axe DevTools** → open DevTools (`Cmd+Option+I`) → "axe DevTools" tab → **Scan ALL of my page**.
-2. **Expected zero violations on the form** for: `label`, `label-title-only`, `fieldset-legend`, `group-labeledby`, `tabindex`, `aria-hidden-focus`, `duplicate-id-aria`. (Demo-page violations outside the form — e.g., the demo's own bare radio labels — are out of scope; note them but don't fail.)
-3. Export: "Save Results" → JSON → `evidence/paym-16872/axe-surfaceA-branch.json`.
-4. Strongest evidence: `git stash && git checkout main`, rebuild, scan again → `axe-surfaceA-main.json`, then return (`git checkout feat/PAYM-16872-wcag-payment-form && git stash pop`). The form-related violations should exist on main and vanish on the branch.
+1. Form rendered, English, no error state: axe DevTools → **Scan ALL of my page**.
+2. **Expected zero on the form** for: `label`, `label-title-only`, `fieldset-legend`, `group-labeledby`, `tabindex`, `aria-hidden-focus`, `duplicate-id-aria`, **and `color-contrast`** (covers the asterisks and the note text — do not scope it out). Demo-page violations outside the form: note, don't fail.
+3. **Re-scan once in the error state** (empty submit first) — covers the error text contrast + wiring.
+4. Export both JSONs → `axe-surfaceA-branch{,-errors}.json`. Strongest evidence: same scans on a `main` build (`git stash && git checkout main` → rebuild → scan → return) — form violations should exist on main, vanish on branch.
 
 ---
 
-# SESSION 3 — Surface C: Booking Engine with the branch SDK (audited surface — closes the SDK tickets) (~75–90 min)
+# SESSION 3 — Surface C: Booking Engine with the branch SDK (audited surface) (~90–105 min)
 
 ### S3.0 Build and link (~20 min)
 
-1. In `payment-sdk-workspaces` on the branch (S2.0 step 1): run `./psw beng` (alias for `script/install-sdk-in-booking-engine.sh`, which wraps `install-sdk-in-external-package.sh --package bookingengine-front`). It clones/updates the BE as a sibling directory, builds `payment-sdk` + `payment-tokenization`, yalc-links the SDK into the BE, and watches for changes. **Follow the script's terminal output for the BE dev URL** (⚠ port printed at startup).
-2. ⚠ Note: the local `bookingengine-front` checkout is currently on `fix/PAYM-16878-learn-more-aria-haspopup` — so a locally-served BE **will** show `aria-haspopup="dialog"` even though staging doesn't. Don't confuse local-BE observations with staging evidence for 16878.
-3. Create a staging reservation: `./cb create-reservation` → property of the right gateway type (Stripe: 177070, 335459, or 196358; Tokenex/Dlocal: 923344 if BE-bookable — otherwise cover the Tokenex path on **PBL with 923344** in Session 4, it's in the PBL property list). Open the printed reservation URL **through the local dev host** per the script output.
-   - **T&C modal, if it opens on the payment step:** agree past it — checkbox + confirm button per S1.1 step 5 (do NOT X/Esc, that navigates back). No booking is created by agreeing. Any R4 property, including 177070, is usable for this session.
-4. **Branch-SDK check (mandatory):** once the payment step renders, DevTools Console:
-   ```js
-   !!document.querySelector('.RequiredFieldsNote')
-   ```
-   `true` = branch SDK live. `false` has **two** possible causes — distinguish before re-building:
-   - **Wrong code path:** the BE renders the SDK form only when the `usePaymentSDK` LaunchDarkly flag is on (`isUsingPaymentSDK()` in `business-layer/utils/payment.ts` — the FF is the single source of truth since BENG-4066; also forced off inside iframes when `disablePaymentSDKOnIFrames` is on). **Verified 2026-07-09 in LaunchDarkly (project `booking-engine`): `use-payment-sdk` is ON with fallthrough → `true` on both `stage-ga` and `production`** — every property gets the SDK path, so on current flag state this cause should never occur. Kept as a safety net: console-filter for `PaymentSDK module visible` — the BE logs `isUsingPaymentSDK: true/false` on every render; if `false`, re-check the flag before rebuilding anything.
-   - **Stale bundle:** `isUsingPaymentSDK: true` but no `.RequiredFieldsNote` → re-run `./psw beng`, hard-reload `Cmd+Shift+R`, re-check. Verify the yalc link: `grep payment-sdk ../bookingengine_front/package.json` → `file:.yalc/...`.
+1. On the branch: `./psw beng` (wraps `script/install-sdk-in-booking-engine.sh`) — clones/updates the BE as a sibling, builds both packages, yalc-links, watches. **Note the dev URL/port it prints.**
+2. ⚠ The local `bookingengine-front` checkout is on `fix/PAYM-16878-learn-more-aria-haspopup` — a locally-served BE **will** show `aria-haspopup` that staging lacks. Only staging observations count for 16878's pre/post-merge state.
+3. `./cb create-reservation` → property 177070, 335459, or 196358 (Stripe) — 923344 for Tokenex if BE-bookable, else run 16873-TC4 on PBL (Session 4). Open the reservation **through the local dev host**.
+   - **T&C modal:** agree past it (S1.1 step 5). No booking is created by agreeing.
+4. **Branch-SDK check (mandatory):** on the payment step, `!!document.querySelector('.RequiredFieldsNote')`:
+   - `true` → branch SDK live.
+   - `false`, two causes: (a) **flag** — verified 2026-07-09 `use-payment-sdk` is ON/fallthrough-true on stage-ga and production, so this shouldn't occur; safety net: console-filter `PaymentSDK module visible` → `isUsingPaymentSDK` must be `true`; (b) **stale bundle** — re-run `./psw beng`, `Cmd+Shift+R`; check yalc: `grep payment-sdk ../bookingengine_front/package.json` → `file:.yalc/...`.
 
 ### S3.1 SDK ticket pass on the audited surface
 
-Repeat, on the BE payment form (the sdk package's `CreditCardForm` — legends carry class `section-heading`, same three titles):
+On the BE payment form (payment-sdk's `CreditCardForm`; legends class `section-heading`):
 
-1. **S2.2** (structure + note; Contact section present here if configured) → 16875-TC1, 16874-TC1.
-2. **S2.3** (error messages; submit button is the BE's pay/confirm button — on 177070 it is **"Confirm & Complete Booking"**) → 16873-TC1/TC2.
-3. **S2.4** (the full VoiceOver block) → 16873-TC3, 16874-TC2/TC3, 16875-TC2. **These Surface-C VoiceOver results are what close the tickets.**
-4. **S2.5** (native validation) → 16875-TC3.
-5. Spanish: navigate to the same reservation URL with `/es/`: `https://hotels.cloudbeds-stage.com/es/reservation/<code>/payment` — re-check note, two error strings, legends (R1 Spanish column).
-6. axe scan (S2.8 procedure) on the payment page → `axe-surfaceC-branch.json`.
+1. **S2.2** (structure + note + zoom) → 16875-TC1, 16874-TC1. **Plus 16874-TC4:** Console → Snippet J. **Expected on Surface C: FAIL — `rgb(229, 62, 62)` (Chakra red.500).** Verified by code analysis: `PaymentElement` *replaces* its default theme when the host passes one, and the BE's payment-element theme `Form.ts` defines only `container`/`helperText` — no `requiredIndicator` — so the contrast fix is inert here. Record the actual value; this feeds the §17a pre-release action (one-line BE theme PR). If it unexpectedly reads `rgb(182, 65, 73)`, the BE PR already landed — record and move on.
+2. **S2.3** (errors; submit = **"Confirm & Complete Booking"**) → 16873-TC1/TC2. Contact fields (First/Last name): generic `Required field` (intentional per R2).
+3. **S2.4** (full VoiceOver block) → 16873-TC3, 16874-TC2/TC3, 16875-TC2 — **these Surface-C results close the tickets.** Additions:
+   - **16875-TC2 Contact group (first group a user enters — previously untested):** Tab from the note into **First name** → *"Contact information, group"* announced once with the field; Tab to Last name → group NOT repeated; Tab onward → *"Payment details, group"*. 📸 `16875-TC2-vo-group-contact.png`. Surface-C evidence must include **all three** groups.
+   - **16875-TC4 — OBSERVE — headings rotor:** `VO+U` → **Headings** list. **Record:** "Contact information" / "Payment details" / "Billing Address Details" no longer appear as headings (they're legends now — pre-branch they were `h2`s; the correct 1.3.1 grouping pattern, but heading-jump users lose them). Confirm the page still has a usable heading outline above the form. 📸 `16875-TC4-rotor-headings.png`. Log on PAYM-16875 as an accepted trade-off — decide with Marcos/Farrah before AudioEye re-verification whether dual semantics are wanted.
+4. **S2.5** (native validation, real `Enter`) → 16875-TC3.
+5. **Spanish — on the LOCAL dev host, not staging:** open `http://localhost:<psw-beng-port>/es/reservation/<code>/payment` (staging serves the released SDK without the fixes — guaranteed false FAIL). Re-run the branch check (`.RequiredFieldsNote` → `true`) **before asserting any string**. Then: note `Los campos marcados con * son obligatorios`; empty-submit → **all four** card-field Spanish strings from R1 (Surface C exercises payment-sdk's `es.ts`, a different file from the demo's `es.json` — passing one does not cover the other); legends per **R1's Surface-C column**: `Información de contacto` · `Datos de pago` · `Detalles de la dirección de facturación` (BE-supplied — do NOT expect the demo's values).
+6. **5b — Third-language fallback spot check (French, ~5 min, DOM):** open `http://localhost:<port>/fr/reservation/<code>/payment` (agree past T&C). (a) Pre-existing labels/legends and the generic billing error render in French — empty submit → a billing field shows `Champ obligatoire` (BE bridges old keys via `getPaymentLabels`). (b) The six NEW strings render as exact **English** (R1 English column) — the SDK ships en/es only and the BE bridge doesn't cover the new keys. Snippets D/B/C confirm. **PASS** = graceful English fallback (record on 16873/16874: card errors intentionally changed from localized-generic to English-specific in non-en/es locales; consider a follow-up adding the 6 keys to `getPaymentLabels`/Crowdin). **FAIL** = any raw key visible (`cardNumberInvalid`, `requiredFieldsNote`, …).
+7. axe scan (S2.8 procedure, incl. `color-contrast` and the error-state re-scan) → `axe-surfaceC-branch{,-errors}.json`. Note: color-contrast WILL flag the asterisks here until the §17a BE theme PR lands — that's the expected 16874-TC4 failure, not noise.
 
-### S3.2 — 16880 — HUMAN — radio double-focus (~20 min) — multi-method property required
+### S3.2 — 16880 — HUMAN — radio double-focus (~25 min)
 
-Preconditions: property **177070** (card + PayPal — confirmed, R5) or a backup from the R5 table, reached on the **branch build** (S3.0 step 4 re-run on this property). If the T&C modal opens, agree past it (S1.1 step 5). Amount comfortably above trivial (PayPal min-amount constraint — R5). **Verify you're seeing the SDK accordion, not BENG's legacy one** (R5 "which surface" note): the method rows must contain SDK radio inputs — Snippet F must return entries. If it returns `[]`, you're on the legacy BENG path — run this section on **PBL** (Session 4, `./cb create-pbl --property-id 177070`) instead, which always renders the SDK accordion.
+Preconditions: property **177070** (or R5 backup) on the **branch build** (S3.0 step 4 re-run). T&C: agree past it. Amount $50+ (PayPal min constraint). Snippet F must return radio entries — if `[]`, see troubleshooting (legacy path) and run on PBL.
 
-1. **TC4 first (cheap):** Console → **Snippet F**. **Expected:** every payment-method radio reports `tabIndex: -1`, `ariaHidden: "true"`. (The source: `AccordionHeader.tsx` renders Chakra `<Radio … as="div" inputProps={{ tabIndex: -1, 'aria-hidden': true }}>` inside an `AccordionButton` — the radio is a visual state indicator only.)
-2. **TC1 — single tab stop:** click the address bar → `Tab` slowly into the page until the focus ring reaches the payment-method list. For each method row:
-   - one `Tab` = ring on the **row** (accordion button);
-   - next `Tab` = ring moves to the **next row or past the list** — never onto the inner radio circle as a separate stop.
-   - Count presses aloud; any row needing **two** presses to leave = **FAIL** (that is the audit's exact finding).
-   - `Shift+Tab` back through: one stop per row in reverse.
-   - Optional written log: **Snippet G** after each press; the assembled list must contain each row once and **no** `input[type=radio]` entry.
-3. **TC2 — SR parity:** VoiceOver on, caption panel on. `Tab` through the rows. **Expected:** each announced **once** as a button/row — no trailing *"…, radio button"* second announcement. Rotor `VO+U` → Form Controls: the method radios are **absent**; the accordion buttons are the entries. 📸 `16880-TC2-vo-rows.png`.
-4. **TC3 — selection still works (regression):**
-   - Keyboard: focus a collapsed row, `Enter` → expands, its radio dot fills, previous method collapses. Repeat with `Space` on another row.
-   - Mouse: click a third row **directly on the radio circle itself** → selection/expansion must work (the click is handled by the surrounding `AccordionButton`; the input is inert).
-   - The selected method's form fields render below and are Tab-reachable in visual order.
-5. 📸 Record the whole walk → `16880-TC1-tab-walk.mov`.
+1. **TC4 (DOM):** **Snippet F** → every method radio `tabIndex: -1`, `ariaHidden: "true"`. **Snippet L** → every row has `aria-expanded` present, exactly one `"true"`, non-empty name containing the method title.
+2. **Pre-step — OBSERVE — no-method-selected submit:** with NO method selected, activate "Confirm & Complete Booking" with VO on. **Record what is announced.** Known SDK behavior: "Select your preferred payment method" turns red — color-only, no alert/live region/focus move. PASS if the BE adds an announced error; otherwise record a color-only-cue observation (WCAG 1.4.1/4.1.3) on the **epic** as pre-existing/out-of-epic — don't block the children; flag to Marcos/Farrah before AudioEye re-verification (it sits on the audited page). 📸 caption + red text.
+3. **TC1 — single tab stop:** address bar → `Tab` to the method list. Each row = exactly **one** stop (the accordion row); the inner radio circle never gets its own ring. Count aloud; two presses to leave a row = **FAIL** (the audit's finding). `Shift+Tab` back — symmetric. Optional: Snippet G per press; assembled list contains each row once, no `input[type=radio]`.
+4. **TC2 — SR parity + state:** VO on. Each row announced **once** — utterance includes the method name, "button", and the expanded/collapsed state (e.g. *"PayPal, collapsed, button"*); no trailing *"…, radio button"*. Press `Enter` on the PayPal row, Tab back across — PayPal now *"expanded"*, Card *"collapsed"* — **the selected method is still conveyed to SR users after the radio left the a11y tree** (the 4.1.2 probe a re-audit will run). Rotor → Form Controls: method radios absent. 📸 `16880-TC2-vo-expanded.png`.
+5. **TC3 — selection works:** keyboard `Enter`/`Space` on rows (expand + radio dot fills + previous collapses); mouse click a row **directly on the radio circle** (handled by the surrounding AccordionButton); selected method's fields render below, Tab-reachable in order.
+6. 📸 `16880-TC1-tab-walk.mov`.
 
-### S3.3 Cross-cutting on Surface C
+### S3.3 Cross-cutting on Surface C — **run in THIS order** (the happy-path payment consumes the reservation)
 
-1. **Happy-path payment (release blocker):** English, valid data (R3), fill contact/billing, submit via **"Confirm & Complete Booking"**. DevTools → Network tab, filter `token`: the tokenize call fires **exactly once**, status 2xx; the reservation confirms. Console filter `error`: clean. Repeat once on a Tokenex property if available. 📸 `tc-9-happy-path` evidence. **A broken submit = stop everything; the `<form>` wrapper is the riskiest refactor in the diff.**
-2. **Keyboard-only sweep:** from page top, `Tab` to the submit button. Focus order = visual order; visible ring at every stop; **no trap in the card iframes** — `Tab` must exit Card Number/Expiry/CVV (Tokenex iframes historically trap; this is the check that catches it).
-3. **Visual diff:** open production BE checkout (any prod property, look only — no interaction) side-by-side; compare form layout at 100% and 200% zoom. Fieldset/legend/note additions must not shift spacing, borders, or heading typography.
-4. **Both gateways render:** card-brand icon updates while typing `4111…` (Visa) then `5555…` (MC) into Card Number (the `CardBrandIcon` logic is adjacent to changed code in `TokenexIFrameControl`).
+1. **Keyboard-only sweep:** page top → `Tab` to submit. Focus order = visual order; visible ring everywhere; **no trap in the card iframes** (Tokenex iframes historically trap — Tab must exit each field).
+2. **Visual diff:** branch form vs production BE checkout (read-only) at 100%/200%. Fieldset/legend/note additions must not shift spacing/borders/typography. (Prod vehicle per R4; look only.)
+3. **Both gateways render:** card-brand icon updates typing `4111…` (Visa) then `5555…` (MC).
+4. **Happy-path payment — LAST (release blocker):** valid data (R3), all required fields, submit "Confirm & Complete Booking". Network tab filter `token`: tokenize fires **once**, 2xx; reservation confirms; console filter `error` clean. Repeat on a Tokenex property if available — **record the Tokenex repeat in §16 row 16873-TC4.** The confirmation page replaces the form: if anything is still pending after paying, `./cb create-reservation` (same property) → reopen via local dev host → re-run the S3.0 step 4 branch check → finish.
 
 ---
 
-# SESSION 4 — Surface B: Pay By Link spot-check (~45 min)
+# SESSION 4 — Surface B: Pay By Link spot-check (~50 min)
 
-1. In the monorepo on the branch: `./psw start` (alias `npm run start:pbl`) → serves **https://localhost:3000** with a self-signed cert — click **Advanced → Proceed to localhost (unsafe)**. Port override: `DEV_PORT` in `packages/pay-by-link/.env`.
-2. Generate a live PBL: from the ai-workspace root, `./cb create-pbl` (wizard: property → reservation → amount → email; property `177070` is PBL-enabled). From the emailed/printed link `https://hotels.cloudbeds-stage.com/…#/<hash>`, take the path+hash and open `https://localhost:3000/<same path>#/<hash>` so the **local branch build** serves it.
-3. Branch-build sanity: DevTools console — `window.__dev__` exists; editing any SDK source triggers a rebuild.
-4. Run: S2.2 (structure), S2.3 (errors — PBL's pay button), one VoiceOver spot-check from S2.4 (card-number "(required)" + one error announcement), S2.5, and — if this property is your Tokenex or multi-method vehicle — S2.7 / S3.2 here.
-5. Spanish on PBL reads the **browser locale**, not the URL: `open -na "Google Chrome" --args --lang=es --user-data-dir=/tmp/chrome-es`, open the same localhost URL in that instance, verify the R1 Spanish strings. (Skippable if Surfaces A+C both passed Spanish — mark `N/A(covered A/C)`.)
-6. Happy-path payment once (S3.3 item 1 procedure) if not already done per-gateway on Surface C.
+1. On the branch: `./psw start` (= `npm run start:pbl`) → **https://localhost:3000**, self-signed cert → Advanced → Proceed. Port: `DEV_PORT` in `packages/pay-by-link/.env`.
+2. Live PBL: `./cb create-pbl --property-id 177070` (or wizard). From the generated `https://hotels.cloudbeds-stage.com/…#/<hash>`, open `https://localhost:3000/<same path>#/<hash>`.
+3. Branch sanity: console `window.__dev__` exists; SDK source edits trigger rebuild.
+4. Run: S2.2 (structure **+ Snippet J asterisk check — expected `rgb(182, 65, 73)` PASS here**: PBL passes no theme, so the SDK default applies); S2.3 (errors); one VO spot-check from S2.4 (card-number "(required)" + one error announcement); S2.5. If PBL is your 16880 or Tokenex vehicle: S3.2 / 16873-TC4 here (record in §16).
+5. Spanish (PBL reads browser locale): `open -na "Google Chrome" --args --lang=es --user-data-dir=/tmp/chrome-es` → same URL → R1 Spanish strings. Skippable if A+C both passed → `N/A(covered A/C)`.
+6. **S4.6 — Adyen path check (~10 min) — the third processor branch PR #464 touched:** `CardInputControl` (Adyen-only) had hardcoded `This is required` / `Invalid card number` replaced with the mapped/translated messages. `./cb create-pbl --property-id 176970` ("Godzilla Drunk", Adyen CBPay) → open via localhost:
+   - Confirm the Adyen branch rendered: Card Number is a **native masked input** (placeholder `1234 1234 1234 1234`), not an iframe.
+   - Empty submit → R1 strings on card number / expiration / CVC. **FAIL if** `This is required` or `Required field` on card fields.
+   - `4111 1111 1111 1112` → Tab → `Enter a valid card number`; on the es profile → `Introduzca un número de tarjeta válido`.
+   - Known pre-existing (log, don't fail): Adyen expiry invalid-value `Invalid date` and CVC `3 digits` remain hardcoded English — untouched by PR #464, out of epic scope.
+   - Snippet C note: native inputs → no hidden "(required)" span expected; `aria-required` comes from FormControl.
+   - If neither Adyen property can produce a PBL/reservation → §18a row (code-inspection only) and record `N/A` in §16.
+7. Happy-path payment once (S3.3 item 4 procedure) if not already done per-gateway.
 
 ---
 
 # SESSION 5 — Post-merge / post-release verification (SDK tickets + 16878 phase 2)
 
-Run after PR #464 is approved+merged, `@cloudbeds/payment-tokenization` + `@cloudbeds/payment-sdk` are released, and consumers are bumped. **Full consumer list** (verified against local repo package.json files 2026-07-08):
+### S5.0 Release runbook (what "released and bumped" concretely means)
 
-| Package | Direct consumers |
-|---|---|
-| `@cloudbeds/payment-sdk` | bookingengine-front, pay-by-link (in-monorepo), **gx-whistle-guest** (`./psw whis` links locally) |
-| `@cloudbeds/payment-tokenization` | payment-sdk (in-monorepo), **mfd-common**, **mfd-payments** — i.e., **MFD gets the form/fieldset/error changes directly**, on those repos' own bump cadence |
+1. Merge PR #464 to `main` (payment-sdk-workspaces).
+2. Actions → run **"Cascade: Publish PT → SDK → Deploy PBL"** (`cascade.ptok-to-pbl.yml`, workflow_dispatch; pick patch/minor bumps). One dispatch publishes `@cloudbeds/payment-tokenization` + `@cloudbeds/payment-sdk` to GitHub Packages and deploys pay-by-link to stage/prod. (Individual alternatives: `ptok.publish_to_npm.yml`, `psdk.publish_to_npm.yml`, then `pay-by-link--release-stage-prod.yml`.) **Verify the Actions run is green — the stage-PBL check below depends on its deploy job.**
+3. Consumer bump PRs: **bookingengine-front** bumps `@cloudbeds/payment-sdk`; **mfd-common** bumps `@cloudbeds/payment-tokenization` (this is the shipping gate for ALL MFD render sites — mfd-payments' own dep is not the shipping copy); **gx-whistle-guest** bumps `@cloudbeds/payment-sdk` (Vercel redeploys).
+4. bookingengine-front deploys are **tag-triggered**: merge → auto-deploys **dev-ga only**; for stage/prod, draft a GitHub Release with the next `vX.Y.Z` tag → `stage-prod.yml` runs stage-ga, then prod-ga behind the environment approval.
 
-1. **Deployed-artifact check per consumer on stage** (source-level presence is NOT sufficient):
-   - Open the stage BE payment page (no local server) → Console: `!!document.querySelector('.RequiredFieldsNote')` → `true`; Snippet A returns the fieldset structure.
-   - Open a stage PBL link → same two checks.
-   - Open the GX guest flow payment step (gx-whistle-guest consumer) → same checks.
-2. **Smoke pass** on stage BE: S2.3 step 2 (empty-submit errors), S2.2 visual note, one Tab-walk over the method list (16880-TC1 short form).
-3. **MFD regression smoke (payment-tokenization direct consumers):** after mfd-common / mfd-payments bump the package, open an MFD payment form on stage (e.g., a reservation's add-card/payment drawer at `https://hotels.cloudbeds-stage.com/connect/177070#/reservations`) and confirm: form renders, `Fields marked with * are required` note present, fieldset layout doesn't shift MFD styling, empty-submit shows the specific card-field errors. This is a **regression** check (the epic's scope is the BE payment page), but the PT changes land in MFD markup regardless.
-4. **Prod smoke before AudioEye re-verification:** the audit ran against **prod** (`hotels.cloudbeds.com`). After the release reaches prod, do a 10-minute read-only pass on a prod BE payment page (no payment submission): note visible, fieldset structure (Snippet A), Learn More button attributes (Snippet H), single Tab-walk over the method rows. Only after this passes should the epic comment ask Marcos/Farrah to schedule AudioEye re-verification.
-5. **16878-TC4** (after #1594 merges AND deploys):
-   - Stage BE checkout → Console → **Snippet H** → `haspopup: "dialog"`.
-   - VoiceOver on → Tab to "Learn more" → **utterance now includes a popup hint**, e.g. *"Learn more about secure payment, button, dialog popup"* (exact wording varies by macOS version; any dialog/popup hint = PASS). 📸 caption → `16878-TC4-haspopup.png`.
-   - Then 16878 meets closure criteria.
-4. Transition 16873/74/75/80 per §17 with PR + evidence links; then the epic (§17 last row).
+**Consumer map (verified against package.json/lockfiles 2026-07-09):**
+
+| Package | Consumers | Ships via |
+|---|---|---|
+| `@cloudbeds/payment-sdk` | bookingengine-front; pay-by-link (in-monorepo); gx-whistle-guest; **payment-element-webcomponent** (in-monorepo standalone CDN bundle for external embedders — releases independently via `pew.release-stage-prod.yml` to `https://payment-element.cloudbeds.com/<version>/`; inherits the fixes at its **next** release, not automatically) | each consumer's own deploy |
+| `@cloudbeds/payment-tokenization` | payment-sdk (in-monorepo); **mfd-common** (bundles it via `CardTokenizationComponentLoader` dynamic import — the copy MFD actually ships); mfd-payments (dep only) | mfd-common bump + MFE deploy |
+
+### S5.1 Deployed-artifact checks per consumer (source-level presence is NOT sufficient)
+
+1. **Stage BE payment page** (no local server): `!!document.querySelector('.RequiredFieldsNote')` → `true`; Snippet A → fieldsets. Also Snippet J → asterisk color (see §17a — expected `rgb(182, 65, 73)` only after the BE theme PR lands).
+2. **Stage PBL link** → same two checks (gate: the cascade's PBL deploy job green).
+3. **GX / Whistle guest portal** (gx-whistle-guest, Vercel `cloudbeds-gx/gx-whistle-guest`): PaymentElement renders on the guest **check-out** page — route `/{locale}/{company}/{guestBookSlug}/reservations/{reservationId}/check-out` — and on the check-in flow payment step (`…/check-in/{stepType}`). On the stage guest portal, open a reservation with a balance due, reach check-out: `.RequiredFieldsNote` → `true`; Snippet A. Gate: meaningful only after the GX bump + Vercel redeploy — until then `N/A(GX not yet bumped)`, bump PR = GX team's action. Note: GX passes its own theme → asterisk fix inert until GX adds `requiredIndicator` (§17a).
+
+### S5.2 Smoke pass on stage BE
+
+Empty-submit errors (S2.3 steps 1–2), visible note, one Tab-walk over the method list (16880-TC1 short form).
+
+### S5.3 MFD regression smoke — three render sites (payment-tokenization ships inside mfd-common)
+
+After mfd-common's bump deploys to stage:
+
+1. **mfd-folio Add Payment drawer:** `https://hotels.cloudbeds-stage.com/connect/177070#/reservations` → open a reservation → Folio → Add payment → Pay with credit card. Form renders; note present; Snippet A → fieldsets/legends; empty-submit → R1 card errors; MFD styling unshifted.
+2. **mfd-folio Add Credit Cards drawer:** reservation → credit cards → add card — form renders, note present (2 min).
+3. **mfd-payments Import Cards row:** Payments → import cards — card form renders in the row without layout break (2 min).
+4. **Nested-form / Enter check (the `<form>` wrapper is new inside MFD markup):** with the Add Payment drawer open, click into cardholder name, press `Enter` → NO native bubble, no reload, drawer stays open. Console: `!!document.querySelector('form form')` → **`false`**; if `true`, copy the outer form's outerHTML and log on the epic as an MFD integration finding.
+
+### S5.4 Prod smoke — before requesting AudioEye re-verification
+
+1. **Confirm the release landed:** `gh run list --repo cloudbeds/bookingengine-front --workflow=stage-prod.yml --limit 5` → a successful run for a tag containing the BENG-4058 and #1594 merges (`git tag --contains <merge-sha>`), **including the prod-ga job** (deploys are tag-triggered; merge alone ships nothing).
+2. On the R4 prod vehicle (read-only; pick dates → room → guest details with test data → payment step; **never submit**):
+   - Snippet A (fieldsets — after the SDK bump reaches prod BE), Snippet J (asterisk — §17a state), single Tab-walk over method rows.
+   - **Snippet H prod expected values:** `tag: "BUTTON"`, `type: "button"`, `ariaLabel: "Learn more about secure payment"`, `haspopup: "dialog"`, `tabIndex: 0`. Element missing or `haspopup: null` → the prod deploy has NOT landed: **STOP — do not post the AudioEye request.**
+
+### S5.5 — 16878-TC4 — after #1594 merges AND the tag deploy lands on staging
+
+1. Deploy: merge #1594 → draft Release → tag `vX.Y.Z` → `stage-prod.yml` stage-ga job green.
+2. **Landed check:** `curl -s https://static1.cloudbeds-stage.com/booking-engine/latest/remote-entries.json | jq '.version, .generatedAt'` — version = a tag whose release notes include #1594; `generatedAt` postdates the release.
+3. Stage BE → Snippet H → `haspopup: "dialog"`.
+4. HUMAN: VoiceOver, Tab to the control → utterance now includes a popup hint (e.g. *"…, button, dialog popup"* — wording varies by macOS; any dialog/popup hint = PASS). 📸 `16878-TC4-haspopup.png`.
+
+### S5.6 Webcomponent smoke (not an epic gate — external embedders' channel)
+
+After PR #464 merges, before the next `pew` release: from the monorepo on `main`, `npm install && npm run dev:payment-element-webcomponent`, open the printed demo URL (component renders in light DOM): Snippet A → form/fieldsets; empty submit → R1 errors (Snippet D); Snippet F if the demo property has 2+ methods. Log under §16 "webcomponent demo". External embedders get the fixes only at the next `pew.release-stage-prod.yml` dispatch — note on the epic.
+
+### S5.7 Close out
+
+Transition 16873/74/75/80 per §17 with PR + evidence links; 16878 after S5.5; then the epic (§17 last row).
 
 ---
 
@@ -558,99 +611,136 @@ Run after PR #464 is approved+merged, `@cloudbeds/payment-tokenization` + `@clou
 
 ## §16. Consolidated results log
 
-`PASS` / `FAIL` / `N/A(reason)` + tester + date + gateway/property. Prefilled = automated run 2026-07-07 (PinchTab headless; Surface A = Stripe 335459; staging BE = 177070). **HUMAN rows require a named human tester.**
+`PASS` / `FAIL` / `N/A(reason)` / `OBSERVED(...)` + tester + date + gateway/property. Prefilled = automated run 2026-07-07. **HUMAN rows require a named human tester.**
 
 | TC | Kind | Surface A (PT demo) | Surface B (PBL) | Surface C / staging BE | Notes |
 |---|---|---|---|---|---|
 | 16873-TC1 required errors | auto+human | PASS 2026-07-07 (auto, Stripe) | | | |
-| 16873-TC2 invalid errors | auto+human | PASS 2026-07-07 (auto, Stripe) | | | Stripe-native messages on invalid values = by design |
+| 16873-TC2 invalid errors | auto+human | PASS 2026-07-07 (auto, Stripe) | | | Stripe-native invalid messages = by design |
 | 16873-TC3 VO error announcement | HUMAN | | | | |
-| 16873-TC4 gateway matrix | auto+human | PARTIAL — Stripe only; Tokenex 401 | | | |
-| 16874-TC1 visible note | auto | PASS 2026-07-07 (incl. 200% zoom) | | | |
+| 16873-TC4 Tokenex/Dlocal gateway matrix | auto+human | PARTIAL — Stripe only; Tokenex 401 | | | **§17 closure gate** — record wherever run (S2.7/S3.3/S4) |
+| 16873 Adyen path (S4.6) | HUMAN/DOM | — | | — | property 176970; N/A → §18a row |
+| 16874-TC1 visible note | auto | PASS 2026-07-07 (auto, incl. 200%) | | | |
 | 16874-TC2 VO reading order | HUMAN | | | | DOM-proxy passed 2026-07-07 |
-| 16874-TC3 VO "(required)" | HUMAN | | | | DOM-proxy passed 2026-07-07 |
+| 16874-TC3 VO "(required)" | HUMAN | | | | DOM-proxy passed 2026-07-07; CVV=false case on 923344; CVV=true case per S2.7 item 4 |
+| 16874-TC4 asterisk contrast (Snippet J) | DOM | | | | Expected: A `rgb(182,65,73)` PASS · B PASS · **C FAIL `rgb(229,62,62)` until §17a BE PR** · GX inert until §17a |
 | 16875-TC1 DOM structure | auto | PASS 2026-07-07 (Contact absent on demo — allowed) | | | |
-| 16875-TC2 VO group announced | HUMAN | | | | **never run anywhere** |
+| 16875-TC2 VO groups (ALL three on C) | HUMAN | | | | **never run anywhere**; C must include Contact |
 | 16875-TC3 native validation suppressed | auto+human | PASS 2026-07-07 (submit → `tok_…`) | | | |
+| 16875-TC4 headings-rotor observation | OBSERVE | — | — | | legends replaced h2s — record + decide |
 | 16876-TC1 Tab reachability | HUMAN | — | — | | |
 | 16876-TC2 Enter/Space activation | HUMAN | — | — | | **core reopened gap** |
 | 16876-TC3 VO role+name | HUMAN | — | — | | |
 | 16876-TC4 DOM | AUTO-DONE | — | — | PASS 2026-07-07 | |
 | 16877-TC1 VO descriptive name | HUMAN | — | — | | |
-| 16877-TC2 rotor out-of-context | HUMAN | — | — | | |
-| 16877-TC3 DOM | AUTO-DONE | — | — | PASS 2026-07-07 | |
-| 16878-TC1 focus into dialog | HUMAN | — | — | | auto-observed PASS 2026-07-07; human re-witness required |
+| 16877-TC2 rotor out-of-context | HUMAN | — | — | | may show 2 identical entries on payment page — OK |
+| 16877 locale check (S1.4b) | OBSERVE | — | — | | known: es aria-label falls back to English; file follow-up |
+| 16878-TC1 focus into dialog | HUMAN | — | — | | auto-observed 2026-07-07; incl. **Shift+Tab reverse wrap** (new) |
 | 16878-TC2 VO dialog announced | HUMAN | — | — | | |
-| 16878-TC3 Esc + focus return | HUMAN | — | — | | auto-observed PASS 2026-07-07 (Esc delivery worked) |
-| 16878-TC4 aria-haspopup post-merge | DOM+HUMAN | — | — | | blocked on #1594 merge+deploy |
-| 16879-TC1 page sweep | HUMAN | — | — | | auto sweep PASS 2026-07-07 (single instance) |
-| 16880-TC1 single tab stop | HUMAN | N/A (no method selector) | | | use 177070 (card+PayPal, confirmed — R5); PBL is the surest SDK-accordion surface |
-| 16880-TC2 SR parity | HUMAN | N/A | | | |
-| 16880-TC3 selection works | HUMAN | N/A | | | |
-| 16880-TC4 DOM attrs | DOM | N/A | | | |
-| Happy-path payment | HUMAN | | | | per gateway; release blocker |
+| 16878-TC3 Esc + focus return | HUMAN | — | — | | auto-observed PASS 2026-07-07 |
+| 16878-TC4 aria-haspopup post-deploy | DOM+HUMAN | — | — | | gate: tag release + remote-entries.json landed check (S5.5) |
+| 16879-TC1 Learn more sweep | HUMAN | — | — | | **expect TWO instances** (sidebar + card slot), same dialog = PASS |
+| 16879-TC2 Read More distinct labels | DOM+HUMAN | — | — | | **the actual #109 fix — new in v4** |
+| 16880 pre-step no-method-selected | OBSERVE | — | | | color-only cue → epic observation, not a child blocker |
+| 16880-TC1 single tab stop | HUMAN | N/A (no selector) | | | 177070; PBL surest surface |
+| 16880-TC2 SR parity + aria-expanded state | HUMAN | N/A | | | selected method still conveyed post-fix |
+| 16880-TC3 selection works | HUMAN | N/A | | | incl. click on radio circle |
+| 16880-TC4 DOM attrs + Snippet L | DOM | N/A | | | |
+| Happy-path payment | HUMAN | | | | LAST in S3.3; per gateway; release blocker |
 | Keyboard sweep | HUMAN | | | | iframe trap check |
-| Spanish pass | HUMAN | | | | B skippable if A+C pass |
-| axe scan | auto | | | | export JSON; before/after vs main |
+| Spanish pass | HUMAN | | | | C: local host + all 4 strings + BE legend values |
+| French fallback (S3.1.5b) | DOM | — | — | | English fallback = PASS; raw key = FAIL |
+| axe scans (clean + error state) | auto | | | | incl. `color-contrast`; before/after vs main |
 | Visual diff | HUMAN | | | | 100% + 200% |
-| Both gateways render | HUMAN | | | | card-brand icon check |
+| Both gateways render | HUMAN | | | | card-brand icon |
+| S5.1 artifacts: BE / PBL / GX | DOM | | | | post-release |
+| S5.3 MFD sites: folio pay / folio cards / import cards + nested-form | DOM+HUMAN | | | | gate: mfd-common bump |
+| S5.4 prod smoke | DOM | | | | gate for AudioEye request |
+| S5.6 webcomponent demo | DOM | | | | not an epic gate |
 
 ## §17. Sign-off — Jira transition mapping
 
 | Ticket | May move to Closed when |
 |---|---|
-| 16873, 16874, 16875 | HUMAN TCs witnessed on Surface C + Tokenex coverage recorded + PR #464 merged, released, fix confirmed in deployed stage bundles (Session 5) |
-| 16880 | TC1–TC3 witnessed on a multi-method property + same release gate |
-| 16876, 16877, 16879 | Session 1 HUMAN TCs witnessed; evidence on ticket (no release gate) |
-| 16878 | Session 1 phase 1 + #1594 merged/deployed + TC4 on the built artifact |
-| Epic 16872 | All 8 children Closed → epic transition + correction comment (#106–#109 were bookingengine-front fixes, not SDK) + notify Marcos/Farrah in [#payments_devs](https://cloudbeds.slack.com/archives/C04S9Q9JPA4/p1782324407333369) for AudioEye re-verification |
+| 16873 | HUMAN TCs on Surface C + **16873-TC4 Tokenex coverage recorded** (+ Adyen S4.6 run or §18a'd) + PR #464 merged/released + S5.1/S5.2 artifact checks |
+| 16874 | TC2/TC3 witnessed on C + TC4 asterisk recorded per surface (**C passes only after the §17a BE theme PR**) + release gates as above |
+| 16875 | TC2 all-three-groups on C + TC3 + TC4 observation recorded + release gates |
+| 16880 | TC1–TC4 (incl. aria-expanded addendum) on a multi-method property + release gates |
+| 16876, 16877, 16879 | Session 1 HUMAN TCs witnessed (16879 = TC1 **and** TC2); evidence on tickets (no release gate) |
+| 16878 | Session 1 phase 1 (incl. reverse wrap) + #1594 merged + tag deploy + S5.5 landed check + TC4 |
+| Epic 16872 | All 8 Closed → epic transition + correction comment (#106–#109 were bookingengine-front fixes, not SDK) + **S5.4 prod smoke green** + notify Marcos/Farrah in [#payments_devs](https://cloudbeds.slack.com/archives/C04S9Q9JPA4/p1782324407333369) for AudioEye re-verification |
+
+### §17a. Pre-release code actions discovered by this plan (not test steps — PRs)
+
+| Action | Why | Size |
+|---|---|---|
+| **bookingengine-front:** add `requiredIndicator: { color: 'error.600' }` (or equivalent AA-passing color) to `src/view-layer/components/Payment/payment-element/theme/components/Form.ts` | `PaymentElement` replaces (not merges) its default theme when the host passes one — PR #464's asterisk-contrast fix never reaches the audited surface. Verified 2026-07-09. | 1-line PR |
+| **gx-whistle-guest:** same addition to `components/payment-element/theme` | Same override mechanism; GX theme lacks `requiredIndicator` (verified). | 1-line PR |
+| **BE translations follow-up:** sync `learn-more-about-secure-payment`, `read-more-about-property`, `read-more-terms-and-conditions` to all locales | aria-labels fall back to English in 31/34 locales → Label-in-Name mismatch on localized pages (S1.4b). | translation dispatch |
+| **Optional SDK follow-up:** add the 6 new keys to `getPaymentLabels` / Crowdin | Non-en/es guests get English card errors where they previously got localized generic ones (S3.1.5b). | small |
 
 ## §18. Known blockers
 
 | Item | Impact | Unblock |
 |---|---|---|
-| Demo `apiToken` expired Oct 2024 (`demo/App.tsx` ~line 55) | Tokenex 401 on Surface A | Fresh staging token (don't commit) or cover Tokenex on B/C |
-| ~~T&C modal blocks 177070's payment page~~ **RESOLVED 2026-07-09** | Payment page fully testable | The modal's Agree path (checkbox + confirm button) keeps you on the page; only X/Esc navigates back. Verified in source that agreeing does not create a booking. Procedure: S1.1 step 5 |
-| Synthetic key events untrusted | Enter/Space can never be automated | Physical keyboard for all HUMAN steps |
-| ~~Multi-method staging property unidentified~~ **RESOLVED 2026-07-08** | 16880 can run | §R5: 177070 (card+PayPal) primary; 335459, 196358 backups; 923344 (card+prompt_pay) non-PayPal option. Watch the amount ≥ PayPal min constraint and the SDK-vs-legacy-accordion path note |
-| PR #464 unmerged | SDK results are branch-build; re-confirm post-release | Session 5 |
-| PR #1594 unmerged | 16878 phase 2 blocked | Review → merge → deploy → S5.3 |
-| Local bookingengine-front is on `fix/PAYM-16878-…` | Local BE shows `aria-haspopup` that staging lacks | Only staging observations count for 16878 pre/post-merge state |
+| Demo `apiToken` expired (Oct 2024) | Tokenex 401 on Surface A | Fresh staging token (don't commit) or run 16873-TC4 on B/C |
+| ~~T&C modal blocks 177070~~ **RESOLVED 2026-07-09** | Fully testable | Agree path (checkbox + confirm) — S1.1 step 5; agreeing creates no booking (verified in source) |
+| Synthetic key events untrusted | Enter/Space can never be automated | Physical keyboard for HUMAN steps |
+| PR #464 unmerged | SDK results are branch-build | S5.0 runbook, then S5.1 artifact checks |
+| PR #1594 unmerged; **BE deploys only on `v*` tags** | 16878 phase 2 blocked; merge alone ships nothing | Review → merge → tag release → S5.5 landed check |
+| **BE + GX themes override the SDK default theme** | Asterisk-contrast fix inert on the audited surface and GX | §17a one-line PRs |
+| Local bookingengine-front on `fix/PAYM-16878-…` | Local BE shows `aria-haspopup` staging lacks | Only staging observations count for 16878 |
+| CVV=true DLocal property unidentified | S2.7 item 4 positive case | R5 curl over 923343 / Carrot Farm / Lemon Lodge / Wok this Way; else §18a |
 
 ## §18a. Conscious scope limitations (stated, not hidden)
 
 | Limitation | Rationale / mitigation |
 |---|---|
-| **VoiceOver only** — no NVDA/JAWS pass | AudioEye's audit methodology may include Windows screen readers. VoiceOver on the corrected native-semantics markup (`button`, `fieldset`/`legend`, `aria-describedby`) is strong evidence, but if AudioEye re-verification fails on NVDA-specific behavior, that's the first place to look. A Windows/NVDA pass is optional hardening, not a closure gate here. |
-| **Chrome only** | All DevTools snippets assume Chrome. Known quirk: VoiceOver announcements are occasionally flaky in Chrome — **before recording a VO FAIL, cross-check the same step in Safari**; if Safari announces correctly, log as PASS with a "Chrome+VO flake" note. |
-| **Desktop viewport only** | Matches the audit. Mobile/responsive is out of scope for this epic. |
-| **No real payment on Learn More session** | Session 1 never submits a booking; only Session 3/4 happy-path submits, on staging with test cards. |
-| ~~BE SDK path assumed on prod~~ **VERIFIED 2026-07-09** | `use-payment-sdk` is ON with fallthrough → `true` in both `stage-ga` and `production` (LaunchDarkly project `booking-engine`). The prod smoke (Session 5) re-confirms at release time. |
+| **VoiceOver only** — no NVDA/JAWS | Strong evidence on corrected native semantics; if AudioEye re-verification fails on Windows SR behavior, look here first. Optional hardening, not a gate. |
+| **Chrome only** | Snippets assume Chrome. VO announcements occasionally flaky in Chrome — cross-check Safari before recording a VO FAIL. |
+| **Desktop viewport only** | Matches the audit. |
+| **No real payment in Session 1** | Only S3.3/S4 happy paths submit, staging + test cards. |
+| ~~BE SDK path assumed~~ **VERIFIED 2026-07-09** | `use-payment-sdk` ON, fallthrough `true`, stage-ga + production. S5.4 re-confirms at release. |
+| **ModalPaymentInProgress "Click to continue"** (Link→Button in BENG-4058) | Outside #103–#110; reachable only in external/3DS popup flows; guarded by a unit test asserting the button role. Spot-check if an external-payment flow is ever exercised. |
+| **Adyen expiry/CVC messages** (`Invalid date`, `3 digits`) | Pre-existing hardcoded English, untouched by PR #464, out of epic scope (S4.6 logs, doesn't fail). If S4.6 is impossible: the whole Adyen path is code-inspection only (`CardInputControl` changes). |
+| **`invalidField`/`invalidDate` es fixes** | Defensive/dead code — unobservable in UI (R1 annotations). |
+| **External embedders (webcomponent)** | Receive fixes only at the next `pew` release — S5.6 note. |
+
+## §18b. On FAIL — retest protocol
+
+1. Log evidence per R7 on the child ticket; move the ticket to **In Progress**.
+2. **SDK tickets (16873/74/75/80):** fix lands on `feat/PAYM-16872-wcag-payment-form`. After each fix commit, on the surface where it failed re-run: the failed TC, Snippets A/B/C, empty-submit errors (S2.3 steps 1–2), and re-export that surface's axe JSON. Re-witness a VoiceOver TC only if markup in the failed area changed.
+3. **BE tickets (16876–16879 — fix vehicle already merged):** new fix PR in bookingengine-front → merge → **cut a `vX.Y.Z` tag** (deploys are tag-triggered) → wait for the stage-ga job → re-run the **entire Session 1 block** (`SecurePaymentLearnMore` is one shared component; any change invalidates all four tickets' evidence).
+4. **Any FAIL threatening July 22:** post with full context to Marcos/Farrah in #payments_devs (the §17 epic-row thread); they make the ship/no-ship call.
 
 ## §19. Troubleshooting
 
 | Symptom | Cause / fix |
 |---|---|
-| Demo won't start: `EACCES 0.0.0.0:80` | Port 80 privileged — set `port: 8090, host: 'localhost'` in `demo/webpack.demo.js` (local only) |
-| Demo renders nothing after picking a property | Property-config call failed (expired token) — see S2.0 step 5 workarounds; watch the Network tab for the 401 |
+| Demo won't start: `EACCES 0.0.0.0:80` | Set `port: 8090, host: 'localhost'` in `demo/webpack.demo.js` (local only) |
+| Demo renders nothing after picking a property | Property-config 401 (expired token) — S2.0 step 5 workarounds; watch Network |
 | PBL cert warning | Self-signed — Advanced → Proceed |
-| BE doesn't reflect branch changes | Stale bundle — `!!document.querySelector('.RequiredFieldsNote')` false → re-run `./psw beng`, `Cmd+Shift+R`; check yalc `file:.yalc/...` in the BE package.json |
-| `.RequiredFieldsNote` still absent after rebuild | Not a bundle problem — the `usePaymentSDK` LaunchDarkly flag is off for your property/context. Console-filter `PaymentSDK module visible` → `isUsingPaymentSDK: false` confirms it. Fix the flag; also check you're not inside an iframe with `disablePaymentSDKOnIFrames` on |
-| Method accordion shows no SDK radios (Snippet F → `[]`) | You're on BENG's legacy `InternalPaymentComponent` accordion, not the SDK's — 16880's fix doesn't apply there. Same `usePaymentSDK` flag check as above, or run 16880 on PBL |
-| `npm test` Playwright error | `npx playwright install chromium` once |
-| `npm test` `EPERM mkdir /private/tmp/jest_*` | Sandboxed shell — normal terminal |
-| VoiceOver reads too much/too little | Reset verbosity defaults; rely on the caption panel for exact strings |
-| Spanish shows English on PBL | Locale-based — use the `--lang=es` isolated Chrome profile |
-| Reservation link expired | `./cb create-reservation` for a fresh one |
-| Staging redirects to login | Re-auth (or `./cb open-property`) before trusting any result |
+| BE doesn't reflect branch changes | Stale bundle — `.RequiredFieldsNote` false → re-run `./psw beng`, `Cmd+Shift+R`; yalc `file:.yalc/...` |
+| `.RequiredFieldsNote` still absent after rebuild | `use-payment-sdk` flag (verified ON 2026-07-09, but re-check) — console-filter `PaymentSDK module visible`; also `disablePaymentSDKOnIFrames` if embedded |
+| Method accordion shows no SDK radios (Snippet F `[]`) | Legacy `InternalPaymentComponent` path — same flag check; or run 16880 on PBL |
+| Asterisks red on Surface C | **Expected until §17a BE PR** — record under 16874-TC4, not a plan error |
+| Spanish strings wrong on Surface C | Two traps: you're on staging instead of the local dev host (S3.1.5), or you expected the demo's legend strings instead of the BE's (R1 legend table) |
+| `npm test` Playwright error | `npx playwright install chromium` |
+| `npm test` `EPERM mkdir /private/tmp/jest_*` | Normal terminal, not sandboxed |
+| VO reads too much/too little | Reset verbosity; caption panel is the evidence |
+| VO silent/odd in Chrome | Cross-check Safari before FAIL (§18a) |
+| Reservation link expired or consumed by happy-path | `./cb create-reservation` → re-run S3.0 step 4 branch check |
+| Staging redirects to login | Re-auth (`./cb open-property`) before trusting any result |
 
 ## §20. Effort and order
 
 | Session | Time | Yields |
 |---|---|---|
-| 1 — Staging BE Learn More | ~25–30 min | Closes 16876/16877/16879 + 16878 phase 1 — **do first, no build needed** |
-| 2 — Surface A demo | ~60–75 min | 16873/74/75 VoiceOver evidence, Spanish, axe |
-| 3 — Surface C BE branch | ~75–90 min | Authoritative SDK results + 16880 + happy path |
-| 4 — Surface B PBL | ~45 min | Spot-check + gaps (Tokenex/multi-method if not covered in 3) |
-| 5 — Post-merge | ~30 min | Release gate for 16873/74/75/80 + 16878-TC4 |
-| **Total hands-on** | **≈ 4–4.5 hrs** | |
+| 1 — Staging BE Learn More (now incl. locale check, reverse wrap, two-instance sweep, Read More TC) | ~35–40 min | Closes 16876/16877/16879 + 16878 phase 1 — **do first, no build** |
+| 2 — Surface A demo (incl. asterisk TC, corrected Spanish, Tokenex if unblocked) | ~75 min | 16873/74/75 VO evidence, Spanish, axe ×2 |
+| 3 — Surface C BE branch (incl. Contact group, headings rotor, French fallback, no-method observation, reordered cross-cutting) | ~90–105 min | Authoritative SDK results + 16880 + happy path |
+| 4 — Surface B PBL (incl. Adyen S4.6) | ~50 min | Spot-check + Adyen + gaps from 3 |
+| 5 — Post-merge (runbook, 3 MFD sites, GX, prod, webcomponent, 16878-TC4) | ~60 min | Release gates + AudioEye-request gate |
+| **Total hands-on** | **≈ 5.5 hrs** | |
+
+Recommended sequencing unchanged: Session 1 first (no build, three In Review tickets + 16878 phase 1 in ~40 min), then A (fastest SDK loop), C (authoritative), B, and 5 after merge/release.
