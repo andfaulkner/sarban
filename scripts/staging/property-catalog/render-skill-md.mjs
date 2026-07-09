@@ -26,8 +26,9 @@ const entries = readdirSync(CATALOG).filter((f) => f.endsWith('.json'))
 
 const esc = (s) => String(s ?? '').replace(/\|/g, '\\|').replace(/\n/g, ' ').slice(0, 80);
 const featList = (e) => Object.keys(e.features || {}).filter((k) => e.features[k] && e.features[k] !== '0' && e.features[k] !== 'N').map((k) => k.replace(/_enabled$/, '')).join(',');
+const mpCell = (e) => (e.isMultiProp === true ? esc(e.multiPropTitle || 'Y') : '');
 function row(e) {
-  return `| ${e.id} | ${e.env} | ${e.cluster || ''} | ${esc(e.name)} | ${e.country || ''} | ${e.currency || ''} | ${e.roomTypesCount ?? ''} | ${e.reservations?.total ?? ''} | ${e.tagsEnabled === true ? 'Y' : e.tagsEnabled === false ? 'N' : ''} | ${esc(featList(e))} | ${esc(e.description || e.purpose)} | ${(e.probe_status || 'not_probed').split(' ')[0]} |`;
+  return `| ${e.id} | ${e.env} | ${e.cluster || ''} | ${esc(e.name)} | ${mpCell(e)} | ${e.country || ''} | ${e.currency || ''} | ${e.roomTypesCount ?? ''} | ${e.reservations?.total ?? ''} | ${e.tagsEnabled === true ? 'Y' : e.tagsEnabled === false ? 'N' : ''} | ${esc(featList(e))} | ${esc(e.description || e.purpose)} | ${(e.probe_status || 'not_probed').split(' ')[0]} |`;
 }
 
 const header = `# Cloudbeds test-property catalog
@@ -48,6 +49,7 @@ one for a repro/test scenario. Canonical data store: the automation-hub \`hub/pr
 - Need tags enabled? filter \`tags = Y\`. Need many reservations / heavy data? sort by \`#res\`.
 - Need multi-folio / group housing / fiscal? grep the \`features\` column (multi_folio, group_housing, invoicing_v2, …).
 - Payments capabilities (gateway, PBL, terminal, …) live per-entry under \`payments\` in the JSON store.
+- \`mp\` = parent org name when the property belongs to a **multiprop** org (\`isMultiProp\`). That org name replaces the property name in the navbar header on reservations/rates/availability routes (see SKILL.md); \`multiPropOrgId\` in the JSON links siblings in the same org.
 
 ## Feature glossary (BET feature permissions)
 | key | meaning |
@@ -62,8 +64,8 @@ one for a repro/test scenario. Canonical data store: the automation-hub \`hub/pr
 | status_change | reservation status changes |
 
 ## Inventory
-| id | env | cl | name | ctry | cur | #rt | #res | tags | features | description | probe |
-|---|---|---|---|---|---|---|---|---|---|---|---|
+| id | env | cl | name | mp | ctry | cur | #rt | #res | tags | features | description | probe |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|
 ${entries.map(row).join('\n')}
 `;
 

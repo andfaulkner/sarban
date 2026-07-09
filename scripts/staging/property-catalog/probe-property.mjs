@@ -2,8 +2,9 @@
 /**
  * Phase-2 live metadata probe. Drives the authenticated snap Chromium (CDP port
  * 9242 + auth-keeper) via ONE pinned tab (see cdp-tab.mjs) to enrich each catalog
- * entry with room-types/reservations counts, BET features, locale, and the LD
- * tags flag. READ-ONLY (GET/list endpoints only — never add_reservation).
+ * entry with room-types/reservations counts, BET features, locale, the LD tags flag,
+ * and multiprop org info (isMultiProp / multiPropTitle / multiPropOrgId — session-only,
+ * not exposed by the public API). READ-ONLY (GET/list endpoints only — never add_reservation).
  *
  * Reads the static catalog from ./out/catalog/<env>-<id>.json and upserts probe
  * fields in place.
@@ -93,8 +94,31 @@ async function probe(tab, entry) {
     }
   } catch (e) { notes.push(`res:${e.message.slice(0, 24)}`); }
 
+  // multiprop org info from the session /hotel/get_content payload (the public API doesn't expose
+  // is_multi_prop / the org name). isMultiProp=false when the property has no multiprop parent;
+  // left null only when the fetch fails. multiPropTitle is the parent org name shown in the navbar
+  // header on reservations/rates/availability routes.
+  try {
+    const content = await tab.fetchJson('/hotel/get_content', { property_id: entry.id });
+    // Pick the association that actually contains this property, not blindly the first — a
+    // multi-association payload could list the parent org at any index. Prefer a matching
+    // multiprop association over a matching non-multiprop one, so the parent org wins even
+    // when a standalone association for the same property is listed earlier.
+    const associations = Array.isArray(content?.association) ? content.association : [];
+    const containsEntry = (a) => (a.properties || []).some((p) => String(p.id) === entry.id);
+    const isMultipropOrg = (a) => a?.is_multi_prop === '1' || a?.is_multi_prop === 1 || a?.is_multi_prop === true;
+    const org = associations.find((a) => containsEntry(a) && isMultipropOrg(a))
+      || associations.find(containsEntry)
+      || associations[0]
+      || null;
+    entry.isMultiProp = org ? isMultipropOrg(org) : false;
+    entry.multiPropTitle = org?.name || null;
+    entry.multiPropOrgId = org?.id != null ? String(org.id) : null;
+  } catch (e) { notes.push(`mp:${e.message.slice(0, 24)}`); }
+
   // status: ok if we got anything useful; flag if the tab never became ready AND nothing returned
-  const gotData = entry.reservations.total != null || entry.roomTypesCount != null || Object.keys(entry.ldFlags).length > 0;
+  // (isMultiProp is null only when the mp fetch failed, so non-null counts as data)
+  const gotData = entry.reservations.total != null || entry.roomTypesCount != null || Object.keys(entry.ldFlags).length > 0 || entry.isMultiProp != null;
   entry.probe_status = gotData ? (notes.length ? `ok (${notes.join(',')})` : 'ok') : `error:${ready.ok ? 'no-data' : 'not-ready'}`;
   entry.probed_at = new Date().toISOString();
   return entry;
@@ -124,7 +148,7 @@ try {
     process.stderr.write(`probing ${e.env}-${e.id} (${hostFor(e.env, e.cluster)}) … `);
     try {
       await probe(tab, e); save(f, e);
-      process.stderr.write(`${e.probe_status} | rooms=${e.roomTypesCount} res=${e.reservations.total} tags=${e.tagsEnabled} feats=${Object.keys(e.features || {}).length} name=${e.name ? 'y' : '-'}\n`);
+      process.stderr.write(`${e.probe_status} | rooms=${e.roomTypesCount} res=${e.reservations.total} tags=${e.tagsEnabled} feats=${Object.keys(e.features || {}).length} name=${e.name ? 'y' : '-'} mp=${e.isMultiProp === true ? 'y' : e.isMultiProp === false ? 'n' : '-'}\n`);
       e.probe_status.startsWith('ok') ? ok++ : err++;
     } catch (ex) {
       e.probe_status = `error:${String(ex.message).slice(0, 60)}`; e.probed_at = new Date().toISOString(); save(f, e);
