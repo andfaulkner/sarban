@@ -147,6 +147,7 @@ Before starting: VoiceOver Utility (`Cmd+Space` → "VoiceOver Utility") → Ver
 - axe scans → export JSON, attach to the **child ticket**, not the epic.
 - Each logged result: tester name, date, surface, gateway + property ID, browser + macOS version.
 - Failures: screenshot + DOM snippet (right-click element → Inspect → right-click node → Copy → Copy outerHTML) on the child ticket. Learn More-ish failures seen during SDK testing → log against 16876–16879 (pre-existing), and vice versa.
+- **PR #464 references the old plan's §12 log.** For the SDK tickets (16873/74/75/80), mirror your §16 entries into [SDK plan §12](./paym-16872-wcag-fixes-test-plan.md#12-results-log) — or update the PR body once to point here instead (one or the other; don't let them diverge silently).
 
 ## R8. DevTools console assertion snippets
 
@@ -344,11 +345,16 @@ VoiceOver can be off for the visual part.
 8. **Disposition:** zero other instances → PASS, close. Others on the payment/checkout flow → FAIL, fix under 16879. Others on non-checkout pages (e.g., Guests page per the audit's cross-reference) → out of epic scope; note on the ticket + flag to Farrah's team.
 9. 📸 `16879-TC1-payment-sweep.png` (full-page screenshot: DevTools → `Cmd+Shift+P` → "Capture full size screenshot").
 
-### S1.8 Wrap-up
+### S1.8 axe scan with the dialog open (16878 supporting evidence) (~3 min)
 
-1. `Cmd+F5` VoiceOver off.
+1. VoiceOver off. Open the Learn More dialog (click is fine here). With it open: DevTools → axe DevTools tab → **Scan ALL of my page**.
+2. **Expected:** no violations on the dialog for `aria-dialog-name`, `focus-order-semantics`, `aria-hidden-focus`. Export → `evidence/paym-16872/axe-dialog-open.json`.
+
+### S1.9 Wrap-up
+
+1. `Cmd+F5` VoiceOver off (if still on).
 2. File evidence into `docs/tickets/paym/evidence/paym-16872/`, fill §16 rows 16876/77/78/79, attach evidence to each Jira ticket with a one-line comment naming tester/date/surface.
-3. If all passed: 16876, 16877, 16879 meet closure criteria (no release gate). 16878 stays open for phase 2 (S5.3).
+3. If all passed: 16876, 16877, 16879 meet closure criteria (no release gate). 16878 stays open for phase 2 (Session 5).
 
 ---
 
@@ -448,7 +454,7 @@ Set up an error state first: click **Submit** with the form empty (errors visibl
 
 ### S2.7 — Tokenex path (if unblocked)
 
-Click **`Property 923344 (Dlocal)`**. If the config loads (fresh token in place): repeat S2.3 (expect the **mapped** invalid strings, not gateway-native), S2.4 items 4–5, and note `useCVV` behavior — if this property has `useCVV: false`, the CVV label must NOT carry "(required)" (Snippet C: `hasHiddenRequired: false` for CVV). If blocked at 401: log `N/A(expired demo token)` and cover Tokenex in Session 3/4.
+Click **`Property 923344 (Dlocal)`**. If the config loads (fresh token in place): repeat S2.3 (expect the **mapped** invalid strings, not gateway-native), S2.4 items 4–5, and the CVV conditional — **923344 is confirmed `requireCvvForPayment: false`** (live payments-configuration, 2026-07-08), so the CVV field renders optional and its label must NOT carry "(required)" (Snippet C: `hasHiddenRequired: false` for CVV). If blocked at 401: log `N/A(expired demo token)` and cover Tokenex in Session 3/4.
 
 ### S2.8 — axe scan (~10 min)
 
@@ -465,12 +471,15 @@ Click **`Property 923344 (Dlocal)`**. If the config loads (fresh token in place)
 
 1. In `payment-sdk-workspaces` on the branch (S2.0 step 1): run `./psw beng` (alias for `script/install-sdk-in-booking-engine.sh`, which wraps `install-sdk-in-external-package.sh --package bookingengine-front`). It clones/updates the BE as a sibling directory, builds `payment-sdk` + `payment-tokenization`, yalc-links the SDK into the BE, and watches for changes. **Follow the script's terminal output for the BE dev URL** (⚠ port printed at startup).
 2. ⚠ Note: the local `bookingengine-front` checkout is currently on `fix/PAYM-16878-learn-more-aria-haspopup` — so a locally-served BE **will** show `aria-haspopup="dialog"` even though staging doesn't. Don't confuse local-BE observations with staging evidence for 16878.
-3. Create a staging reservation: `./cb create-reservation` → property of the right gateway type (Stripe: 177070; Tokenex: 923344 if BE-bookable, else ask #payments_devs). Open the printed reservation URL **through the local dev host** per the script output.
-4. **Stale-bundle check (mandatory):** once the payment step renders, DevTools Console:
+3. Create a staging reservation: `./cb create-reservation` → property of the right gateway type (Stripe: 335459 or 196358; Tokenex/Dlocal: 923344 if BE-bookable, else ask #payments_devs). Open the printed reservation URL **through the local dev host** per the script output.
+   - ⚠ **Property choice for this session:** avoid 177070 as the primary Session-3 property — its payment step auto-opens the T&C modal and dismissing it navigates back, so the payment form can't be interacted with there. On your chosen property, load the payment step once first and confirm no auto-modal blocks it. If every available property auto-opens T&C, run the form-interaction tests on **PBL (Session 4)** instead — same `CreditCardForm`, no modal.
+4. **Branch-SDK check (mandatory):** once the payment step renders, DevTools Console:
    ```js
    !!document.querySelector('.RequiredFieldsNote')
    ```
-   `true` = branch SDK live. `false` = cached bundle: re-run `./psw beng`, hard-reload `Cmd+Shift+R`, re-check. Also verify the yalc link: `grep payment-sdk ../bookingengine_front/package.json` → `file:.yalc/...`.
+   `true` = branch SDK live. `false` has **two** possible causes — distinguish before re-building:
+   - **Wrong code path:** the BE renders the SDK form only when the `usePaymentSDK` LaunchDarkly flag is on (`isUsingPaymentSDK()` in `business-layer/utils/payment.ts` — the FF is the single source of truth since BENG-4066; also forced off inside iframes when `disablePaymentSDKOnIFrames` is on). Console-filter for `PaymentSDK module visible` — the BE logs `isUsingPaymentSDK: true/false` on every render. If `false`, fix the flag for your test property before anything else; no amount of rebuilding will help.
+   - **Stale bundle:** `isUsingPaymentSDK: true` but no `.RequiredFieldsNote` → re-run `./psw beng`, hard-reload `Cmd+Shift+R`, re-check. Verify the yalc link: `grep payment-sdk ../bookingengine_front/package.json` → `file:.yalc/...`.
 
 ### S3.1 SDK ticket pass on the audited surface
 
@@ -485,7 +494,7 @@ Repeat, on the BE payment form (the sdk package's `CreditCardForm` — legends c
 
 ### S3.2 — 16880 — HUMAN — radio double-focus (~20 min) — multi-method property required
 
-Preconditions: property **177070** (card + PayPal — confirmed, R5) or a backup from the R5 table, reached on the **branch build** (S3.0 step 4 re-run on this property). Amount comfortably above trivial (PayPal min-amount constraint — R5). **Verify you're seeing the SDK accordion, not BENG's legacy one** (R5 "which surface" note): the method rows must contain SDK radio inputs — Snippet F must return entries. If it returns `[]`, you're on the legacy BENG path — run this section on **PBL** (Session 4, `./cb create-pbl --property-id 177070`) instead, which always renders the SDK accordion.
+Preconditions: property **177070** (card + PayPal — confirmed, R5) or a backup from the R5 table, reached on the **branch build** (S3.0 step 4 re-run on this property). ⚠ On the BE, 177070's T&C auto-modal blocks the payment page (S3.0 step 3) — if it bites, prefer **335459 or 196358** here, or do this section on PBL where 177070 works fine. Amount comfortably above trivial (PayPal min-amount constraint — R5). **Verify you're seeing the SDK accordion, not BENG's legacy one** (R5 "which surface" note): the method rows must contain SDK radio inputs — Snippet F must return entries. If it returns `[]`, you're on the legacy BENG path — run this section on **PBL** (Session 4, `./cb create-pbl --property-id 177070`) instead, which always renders the SDK accordion.
 
 1. **TC4 first (cheap):** Console → **Snippet F**. **Expected:** every payment-method radio reports `tabIndex: -1`, `ariaHidden: "true"`. (The source: `AccordionHeader.tsx` renders Chakra `<Radio … as="div" inputProps={{ tabIndex: -1, 'aria-hidden': true }}>` inside an `AccordionButton` — the radio is a visual state indicator only.)
 2. **TC1 — single tab stop:** click the address bar → `Tab` slowly into the page until the focus ring reaches the payment-method list. For each method row:
@@ -523,14 +532,21 @@ Preconditions: property **177070** (card + PayPal — confirmed, R5) or a backup
 
 # SESSION 5 — Post-merge / post-release verification (SDK tickets + 16878 phase 2)
 
-Run after PR #464 is approved+merged, `@cloudbeds/payment-tokenization` + `@cloudbeds/payment-sdk` are released, and consumers are bumped (bookingengine-front, PBL in-monorepo, **gx-whistle-guest** — `./psw whis` links the SDK there for local checks).
+Run after PR #464 is approved+merged, `@cloudbeds/payment-tokenization` + `@cloudbeds/payment-sdk` are released, and consumers are bumped. **Full consumer list** (verified against local repo package.json files 2026-07-08):
+
+| Package | Direct consumers |
+|---|---|
+| `@cloudbeds/payment-sdk` | bookingengine-front, pay-by-link (in-monorepo), **gx-whistle-guest** (`./psw whis` links locally) |
+| `@cloudbeds/payment-tokenization` | payment-sdk (in-monorepo), **mfd-common**, **mfd-payments** — i.e., **MFD gets the form/fieldset/error changes directly**, on those repos' own bump cadence |
 
 1. **Deployed-artifact check per consumer on stage** (source-level presence is NOT sufficient):
    - Open the stage BE payment page (no local server) → Console: `!!document.querySelector('.RequiredFieldsNote')` → `true`; Snippet A returns the fieldset structure.
    - Open a stage PBL link → same two checks.
    - Open the GX guest flow payment step (gx-whistle-guest consumer) → same checks.
 2. **Smoke pass** on stage BE: S2.3 step 2 (empty-submit errors), S2.2 visual note, one Tab-walk over the method list (16880-TC1 short form).
-3. **16878-TC4** (after #1594 merges AND deploys):
+3. **MFD regression smoke (payment-tokenization direct consumers):** after mfd-common / mfd-payments bump the package, open an MFD payment form on stage (e.g., a reservation's add-card/payment drawer at `https://hotels.cloudbeds-stage.com/connect/177070#/reservations`) and confirm: form renders, `Fields marked with * are required` note present, fieldset layout doesn't shift MFD styling, empty-submit shows the specific card-field errors. This is a **regression** check (the epic's scope is the BE payment page), but the PT changes land in MFD markup regardless.
+4. **Prod smoke before AudioEye re-verification:** the audit ran against **prod** (`hotels.cloudbeds.com`). After the release reaches prod, do a 10-minute read-only pass on a prod BE payment page (no payment submission): note visible, fieldset structure (Snippet A), Learn More button attributes (Snippet H), single Tab-walk over the method rows. Only after this passes should the epic comment ask Marcos/Farrah to schedule AudioEye re-verification.
+5. **16878-TC4** (after #1594 merges AND deploys):
    - Stage BE checkout → Console → **Snippet H** → `haspopup: "dialog"`.
    - VoiceOver on → Tab to "Learn more" → **utterance now includes a popup hint**, e.g. *"Learn more about secure payment, button, dialog popup"* (exact wording varies by macOS version; any dialog/popup hint = PASS). 📸 caption → `16878-TC4-haspopup.png`.
    - Then 16878 meets closure criteria.
@@ -601,6 +617,16 @@ Run after PR #464 is approved+merged, `@cloudbeds/payment-tokenization` + `@clou
 | PR #1594 unmerged | 16878 phase 2 blocked | Review → merge → deploy → S5.3 |
 | Local bookingengine-front is on `fix/PAYM-16878-…` | Local BE shows `aria-haspopup` that staging lacks | Only staging observations count for 16878 pre/post-merge state |
 
+## §18a. Conscious scope limitations (stated, not hidden)
+
+| Limitation | Rationale / mitigation |
+|---|---|
+| **VoiceOver only** — no NVDA/JAWS pass | AudioEye's audit methodology may include Windows screen readers. VoiceOver on the corrected native-semantics markup (`button`, `fieldset`/`legend`, `aria-describedby`) is strong evidence, but if AudioEye re-verification fails on NVDA-specific behavior, that's the first place to look. A Windows/NVDA pass is optional hardening, not a closure gate here. |
+| **Chrome only** | All DevTools snippets assume Chrome. Known quirk: VoiceOver announcements are occasionally flaky in Chrome — **before recording a VO FAIL, cross-check the same step in Safari**; if Safari announces correctly, log as PASS with a "Chrome+VO flake" note. |
+| **Desktop viewport only** | Matches the audit. Mobile/responsive is out of scope for this epic. |
+| **No real payment on Learn More session** | Session 1 never submits a booking; only Session 3/4 happy-path submits, on staging with test cards. |
+| **BE SDK path assumed on prod for the audited page** | The audit reproduced the SDK accordion's radio on prod, and BENG-4066 made the `usePaymentSDK` FF the single source of truth. If prod flag state changes, the prod smoke (Session 5) would surface it. |
+
 ## §19. Troubleshooting
 
 | Symptom | Cause / fix |
@@ -609,6 +635,8 @@ Run after PR #464 is approved+merged, `@cloudbeds/payment-tokenization` + `@clou
 | Demo renders nothing after picking a property | Property-config call failed (expired token) — see S2.0 step 5 workarounds; watch the Network tab for the 401 |
 | PBL cert warning | Self-signed — Advanced → Proceed |
 | BE doesn't reflect branch changes | Stale bundle — `!!document.querySelector('.RequiredFieldsNote')` false → re-run `./psw beng`, `Cmd+Shift+R`; check yalc `file:.yalc/...` in the BE package.json |
+| `.RequiredFieldsNote` still absent after rebuild | Not a bundle problem — the `usePaymentSDK` LaunchDarkly flag is off for your property/context. Console-filter `PaymentSDK module visible` → `isUsingPaymentSDK: false` confirms it. Fix the flag; also check you're not inside an iframe with `disablePaymentSDKOnIFrames` on |
+| Method accordion shows no SDK radios (Snippet F → `[]`) | You're on BENG's legacy `InternalPaymentComponent` accordion, not the SDK's — 16880's fix doesn't apply there. Same `usePaymentSDK` flag check as above, or run 16880 on PBL |
 | `npm test` Playwright error | `npx playwright install chromium` once |
 | `npm test` `EPERM mkdir /private/tmp/jest_*` | Sandboxed shell — normal terminal |
 | VoiceOver reads too much/too little | Reset verbosity defaults; rely on the caption panel for exact strings |
