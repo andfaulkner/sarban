@@ -37,6 +37,8 @@ end tell`;
   const result = execSync(`osascript -e '${script.replace(/'/g, "'\"'\"'")}'`, {
     encoding: "utf-8",
     timeout: 15_000,
+    // HTML error/login pages can exceed the 1MB default, which fails as ENOBUFS
+    maxBuffer: 10 * 1024 * 1024,
   }).trim();
 
   if (result.startsWith("ERROR:")) {
@@ -475,12 +477,13 @@ export async function fetchJson(domain, path, formFields, opts = {}) {
     }
 
     if (isSessionExpired(data)) {
+      const htmlHint = data.htmlTitle ? ` (server returned HTML page: "${data.htmlTitle}")` : "";
       if (attempt >= MAX_RETRIES) {
-        throw new Error("Session still expired after multiple login attempts.");
+        throw new Error(`Session still expired after multiple login attempts.${htmlHint}`);
       }
       if (!process.stdin.isTTY) {
         throw new Error(
-          `Session expired. Log in at: ${buildLoginUrl(domain, propertyId)}`
+          `Session expired${htmlHint}. Log in at: ${buildLoginUrl(domain, propertyId)}`
         );
       }
       await promptReauth(domain, propertyId);
@@ -488,6 +491,30 @@ export async function fetchJson(domain, path, formFields, opts = {}) {
     }
 
     return data;
+  }
+}
+
+/**
+ * Parse a raw API response body into JSON. Expired or unauthenticated browser
+ * sessions come back as a full HTML page (the MFD login or error view) rather
+ * than the JSON session_expired envelope — those are classified as session
+ * expiry so fetchJson's re-auth retry loop handles them instead of crashing.
+ *
+ * @param {string} raw - Response body text from the in-browser fetch.
+ * @returns {Record<string, any>} Parsed JSON, or a
+ *   `{ success: false, error: "session_expired", htmlTitle }` sentinel when
+ *   the body is an HTML page.
+ * @throws {Error} When the body is neither JSON nor HTML.
+ */
+export function parseApiResponse(raw) {
+  try {
+    return JSON.parse(raw);
+  } catch {
+    if (/^\s*(<!doctype\b|<html\b)/i.test(raw)) {
+      const title = raw.match(/<title>([^<]*)/i);
+      return { success: false, error: "session_expired", htmlTitle: title ? title[1].trim() : "" };
+    }
+    throw new Error(`Non-JSON response: ${raw.slice(0, 300)}`);
   }
 }
 
@@ -509,11 +536,5 @@ fetch('${path}', {
 .catch(function(e) { window.__cbResult = JSON.stringify({error: e.message}); window.__cbDone = true; });
 'fired';`.trim();
 
-  return runJsInChrome(js, domain, opts).then((raw) => {
-    try {
-      return JSON.parse(raw);
-    } catch {
-      throw new Error(`Non-JSON response: ${raw.slice(0, 300)}`);
-    }
-  });
+  return runJsInChrome(js, domain, opts).then(parseApiResponse);
 }

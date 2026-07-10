@@ -118,12 +118,14 @@ English is identical in both sources; only Spanish diverges. Assert the correct 
 | Valid CVV / invalid CVV | `123` / `1` |
 | Cardholder name | `Test Tester` |
 | Contact/billing filler | `John Doe`, `john.doe@example.com`, `123 Main St`, `Los Angeles`, `90001`, `US`, `California` |
+| Guest-details phone (BE requires it; added 2026-07-10) | `2135550100` |
+| 177070 custom field "TEST CFN - no invoice" (required) | any text, e.g. `test` |
 
 ## R4. Properties
 
 | Property | Gateway | Used for | Notes |
 |---|---|---|---|
-| **177070** — "Home sweet home" (stage) | Stripe Platform / CBPay | Staging BE Learn More session; **multi-method (card + PayPal)** | Payment step auto-opens the T&C modal — **agree to proceed** (S1.1 step 5); fully testable |
+| **177070** — "Home sweet home" (stage) | Stripe Platform / CBPay | Staging BE Learn More session; **multi-method (card + PayPal)** | Payment step auto-opens the T&C modal — **agree to proceed** (S1.1 step 6); fully testable |
 | **335459** — "Alona TEST onboarding US" (stage) | Stripe Platform / CBPay | Surface A demo (Stripe radio); **multi-method (card + PayPal)** | Demo apiToken is scoped to this property |
 | **196358** — "Canada Stripe Onboarding" (stage) | Stripe Platform / CBPay | Multi-method backup (card + PayPal) | |
 | **923344** — "Vanilla Villas dLocal" (stage) | DLocal (region `th`) | Tokenex path (16873-TC4); CVV-optional check; **multi-method (card + prompt_pay)** | `requireCvvForPayment: false` (verified live) |
@@ -144,7 +146,9 @@ The SDK's payment-method accordion (`PaymentElement` → `AccordionHeader` radio
 
 (Source trail: [#payments_devs thread](https://cloudbeds.enterprise.slack.com/archives/G01ED169CQY/p1778674339726629) lists the stage PayPal properties and the paired sandbox buyer `sb-sp03k29776465@personal.example.com`; 177070/923344 confirmed directly.)
 
-**Which surface shows the SDK accordion:** PBL always (passes no method restriction). BE: verified 2026-07-09 — the `use-payment-sdk` flag is ON with fallthrough → `true` on both stage-ga and production (LaunchDarkly project `booking-engine`), so every property gets the SDK accordion. Snippet F returning radio entries confirms it (troubleshooting §19 if `[]`). **Amount caveat:** the SDK filters methods by min/max-amount constraints; PayPal has a min — use amounts $50+ and check the amount before suspecting property config.
+**Which surface shows the SDK accordion:** PBL always (passes no method restriction). BE: verified 2026-07-09 — the `use-payment-sdk` flag is ON with fallthrough → `true` on both stage-ga and production (LaunchDarkly project `booking-engine`), so every property gets the SDK accordion. Snippet F returning radio entries confirms it (troubleshooting §19 if `[]`). **Amount caveat:** the SDK filters methods by min/max-amount constraints; PayPal has a min — use amounts $50+ and check the amount before suspecting property config (on 177070: "Only boys" is \$35.27 — too low; "Deluxe Queen" \$59.96 works).
+
+**Row-count reality (witnessed 2026-07-10 on 177070, \$59.96):** the BE payment page renders **five** rows — Credit Card, PayPal, Bank Transfer, Apple Pay, Google Pay (`card`, `pay_pal`, `ebanking`, `apple_pay`, `google_pay`) — the API's 2 configured methods **plus client-side wallet/bank rows**. Anywhere this plan says "two method rows" for 16880, expect 5 on 177070. Snippet L initial state: ALL rows `aria-expanded="false"` until a method is selected; exactly one `"true"` after selection. Snippet F on **released-SDK staging** shows the pre-fix state (`tabIndex: 0`, `ariaHidden: null` — the audit's bug, still live); the fixed values (`-1`/`"true"`) appear only on branch builds/post-release.
 
 ## R6. VoiceOver quick reference
 
@@ -314,13 +318,19 @@ Paste into DevTools Console (`Cmd+Option+J`). Cross-checks for humans, not subst
 2. Logged in to staging: open `https://hotels.cloudbeds-stage.com` — if redirected to login, sign in (or `./cb open-property`).
 3. Check PR #1594 state (sets S1.6 expectations): `gh pr view 1594 --repo cloudbeds/bookingengine-front --json state,mergedAt`. OPEN as of 2026-07-09 → staging lacks `aria-haspopup`.
 
-### S1.1 Reach the Booking Engine checkout
+### S1.1 Reach the Booking Engine checkout — **flow re-walked live 2026-07-10; follow exactly**
 
-1. Navigate to `https://hotels.cloudbeds-stage.com/reservation/QuHmMz` (property **177070**). ⚠ If stale, `./cb create-reservation` → property 177070 → use the printed URL.
-2. Date picker: any future check-in/check-out one night apart → search.
-3. Room list: select any available room (prior run: "Only boys" / "Flexible 4 Day"). Room cards use "View details …" links — not "Learn more" (relevant to 16879).
-4. Continue to **guest details**. The Reservation Summary sidebar (right) shows: shield icon, "Secure Online Payment", underlined **"Learn more"** — the `SecurePaymentLearnMore` component, rendered on every checkout step.
-5. **T&C modal on the payment step — how to get past it:** the payment step auto-opens a "Terms and Conditions" modal (`ModalCancelationPolicy`; the `show-terms-and-conditions-before-payment` flag is ON stage-wide and 177070 requires T&C acceptance). **Do NOT close it with X or Esc** — that's the Deny path and navigates back (what stranded the automated run). Instead: tick **"I have read and agreed to the terms and conditions"** (`data-testid="modal-cancelation-policy-checkbox"`), then click **"Confirm & Complete Booking"** (`data-testid="modal-cancelation-policy-confirm-button"`). ⚠ Despite the label, **this does not create a booking** — verified in source (`Payment.tsx` `onAgree` only records acceptance and closes the modal; no payment data exists yet). The payment page then stays open and fully testable.
+1. Navigate to `https://hotels.cloudbeds-stage.com/reservation/QuHmMz` (property **177070**; redirects to `/en/reservation/QuHmMz?currency=usd`). ⚠ This is the **"Search availability" landing page — it has NO Reservation Summary sidebar and NO "Learn more"**; you must progress through the flow before the control exists. (⚠ `./cb create-reservation` is broken as of 2026-07-10 — see §18; you don't need it for this session: the checkout flow itself is the test fixture and no reservation is created until a payment is submitted.)
+2. Date picker: any future check-in/check-out one night apart → **Search**.
+3. Room list ("Choose your room"): click **Add** on a room — a Quantity/Adults/Children popover opens → **Confirm**. ⚠ **Rate trap:** "Only boys / Flexible 4 Day" is **$35.27 — below PayPal's $50 minimum** and will hide the PayPal row later (16880). Use **"Deluxe Queen / Flexible 4 Day" ($59.96 total)**. Room cards use "View details …" links — not "Learn more" (relevant to 16879).
+4. **The Reservation Summary sidebar (with shield icon, "Secure Online Payment", underlined "Learn more") appears as soon as a room is added — on this same room-list page**, and persists on guest details and payment. Snippet H works from here onward (verified 2026-07-10: `BUTTON`/`button`/label `Learn more about secure payment`/`haspopup: null`/`tabIndex: 0`). Click **Book Now** to continue to guest details.
+5. **Guest details ("Add Guests") — two required items the form does not advertise upfront (both verified live on 177070):**
+   - Standard fields: use R3 filler. **Phone is required** — use `2135550100` (added to R3).
+   - **"TEST CFN - no invoice"** — a required property-specific custom field under "Additional Information"; enter any text (e.g. `test`).
+   - **"Add extra flexibility" (Cancel for Any Reason)** — a required choice rendered by a **Hopper HTS widget inside a cross-origin iframe** (177070 is an HTS test property). Pick **"No thanks, I don't want to add this option"** (keeps the total \$59.96; "Yes" adds \$5). ⚠ Automation note: synthetic clicks inside this iframe do not register; keyboard works (focus the widget, `Tab` + `Space`/arrows). For the keyboard sweep (S3.3) note this iframe is an extra Tab stop.
+   - Click **Continue**.
+6. **T&C modal on the payment step — how to get past it (WITNESSED 2026-07-10):** the payment step auto-opens a "Terms and Conditions" modal (`ModalCancelationPolicy`; the `show-terms-and-conditions-before-payment` flag is ON stage-wide and 177070 requires T&C acceptance). **Do NOT close it with X or Esc** — that's the Deny path and navigates back (what stranded the automated run). Instead: tick **"I have read and agreed to Terms and Conditions"** (exact label; `data-testid="modal-cancelation-policy-checkbox"`), then click **"Confirm & Complete Booking"** (`data-testid="modal-cancelation-policy-confirm-button"`). ⚠ Despite the label, **this does not create a booking — now witnessed live**: the modal closes, the payment page stays open and fully testable, the sidebar CTA "Book Now" stays disabled, and no reservation appears on the property.
+7. **Payment page reality check (2026-07-10):** 177070 renders **FIVE method rows** — Credit Card, PayPal, Bank Transfer, Apple Pay, Google Pay (Snippet F values: `card`, `pay_pal`, `ebanking`, `apple_pay`, `google_pay`) — not just the two in the payments-configuration API (wallets + bank transfer are added client-side). All 16880 texts assuming "two rows" should read "5 rows on 177070". Initial state: **every** row `aria-expanded="false"` until one is selected; after selecting, exactly one `"true"`.
 
 ### S1.2 — 16876-TC1 — HUMAN — Tab reachability (~2 min)
 
@@ -372,7 +382,7 @@ VoiceOver on, caption panel visible. (Run on the payment page after agreeing pas
 
 **The expected count is TWO on the payment page, not one.** The component renders in the Reservation Summary sidebar (`ShoppingCartCard`) AND — once the Card payment-method section is expanded — a second time below the card fields (the BE passes `SecurePaymentMessage` into the SDK's card bottom slot). Identical text + identical destination is **compliant** under WCAG 2.4.4; the audit's #109 complaint was identical text to **different** destinations. (The 2026-07-07 auto-sweep saw only one because it never got past the T&C modal.)
 
-1. On the payment step (T&C agreed per S1.1 step 5), click the **Card** payment-method row so the card form expands.
+1. On the payment step (T&C agreed per S1.1 step 6), click the **Card** payment-method row so the card form expands.
 2. Console → **Snippet I**. **Expected:** `interactive` contains exactly **two** entries, both `tag: "BUTTON"`, `testid: "secure-payment-learn-more"`, identical `label: "Learn more about secure payment"`.
 3. Tab to each instance and press `Enter`: **both must open the same "Secure Online Payment" dialog.** Same text + same destination = PASS.
 4. Visual sweep of the whole page top to bottom — header, method sections (expand each), rate/total details, sidebar, property-info section, footer, tooltips (hover the shield icon), and the T&C modal content itself (re-openable via the T&C link if present). Note every control whose visible text contains "Learn more".
@@ -383,6 +393,8 @@ VoiceOver on, caption panel visible. (Run on the payment page after agreeing pas
 ### S1.7b — 16879-TC2 — DOM + HUMAN — "Read More" distinct accessible names — **the ticket's actual code fix** (~3 min)
 
 BENG-4058's #109 remediation gave the two PropertyInfo "Read More" buttons distinct aria-labels (they open different modals — About vs Terms). PropertyInfo renders on every BE page, including payment.
+
+> ⚠ **BLOCKED on 177070 (verified 2026-07-10): Snippet K returns `[]` — NO "Read More" button renders anywhere on 177070's BE pages.** Render conditions (source-verified in `PropertyInfo.tsx` + children): the Description block needs a property description **in the active language** and its Read More button appears only when the description exceeds **840 characters**; the T&C block (and its Read More) renders only when `property.hasTermsAndConditions` is set (property-level T&C in Property Details — distinct from the cancellation-policy modal, which 177070 does have). 177070 currently has **neither**. **Precondition before the witnessed pass:** populate 177070's Property Details in MFD with a >840-char description and T&C text (coordinate with Marcos — it's the HTS test property), or run this TC on any staging property whose BE landing page already shows both buttons (works on any BE page, not just payment). The snippet and expected labels are correct (`public/locales/en-US.json:573-575`; visible text "Read More" exists in all 34 locales; the two aria-label keys in only 3 — the S1.4b caveat applies to these buttons too).
 
 1. On the payment page, scroll to the property-info section (bottom). Locate the "Read More" buttons: one after the property description (renders only if the description is long enough to crop — if absent, note it and test the T&C one), one in the Terms & Conditions block.
 2. Console → **Snippet K**. **Expected:** every entry with visible text `Read More` has a distinct `label`; exact values: `Read More about the property` and `Read More about the terms and conditions`.
@@ -412,10 +424,24 @@ BENG-4058's #109 remediation gave the two PropertyInfo "Read More" buttons disti
    ```
 2. Optional pre-checks (~10 min; all green at `3b48711a` and on PR #464 CI): `npm test` (expect "Tasks: 7 successful"); `cd packages/payment-tokenization && npx jest --testNamePattern="\[CRITICAL\]"` (expect 180 passed, 763 skipped); `npx tsc --noEmit` per package (only `src/` errors count). First run may need `npx playwright install chromium`; sandboxed shells fail with `EPERM mkdir /private/tmp/jest_*` — use a normal terminal.
 3. `npm run demo --workspace=@cloudbeds/payment-tokenization`
-4. ⚠ **Port/host:** `demo/webpack.demo.js` lines 36–37 set `port: 80, host: 'cloudbeds-local.com'`. Edit locally to `8090`/`localhost` (don't commit) → `http://localhost:8090/`.
-5. ⚠ **Expired demo token** (`demo/App.tsx` ~line 55, expired Oct 2024, scoped to 335459):
-   - **Stripe 335459 works** with either a fresh staging token, or the 2026-07-07 run's local tweaks: dev-server proxy `onProxyReq: p => p.removeHeader('Authorization')` (property-config endpoint works unauthenticated) + console `localStorage.__paym_sdk_api_url = 'http://localhost:8090'`. Revert edits after.
-   - **Dlocal 923344 needs a real fresh token** (`tokenex/authentication_key` requires auth). If blocked: cover the Tokenex path in Session 3/4 (16873-TC4).
+4. ⚠ **Port/host:** `demo/webpack.demo.js` (devServer block, lines 36–37) sets `port: 80, host: 'cloudbeds-local.com'`. Apply this exact local diff (don't commit; **re-verified working 2026-07-10**):
+   ```diff
+   -    port: 80,
+   -    host: 'cloudbeds-local.com',
+   +    port: 8090,
+   +    host: 'localhost',
+        hot: true,
+        proxy: [
+          {
+            ...
+            secure: false,
+   +        onProxyReq: (p) => p.removeHeader('Authorization'),
+   ```
+   → `http://localhost:8090/`.
+5. ⚠ **Expected on the branch (2026-07-10): the demo compiles with 7 TypeScript errors** (`TS2307 @cloudbeds/card-reader` / `@cloudbeds/frontend-logger` type declarations from unbuilt sibling packages + one pre-existing `TS2322` in `demo/App.tsx:186`) and webpack shows a full-screen red **"Compiled with problems" overlay. The demo works underneath** — dismiss with the ✕ (top-right); it reappears on every reload. (Building the packages first — `npm run build` — should clear the TS2307s; not required.)
+6. ⚠ **Expired demo token** (`demo/App.tsx` ~line 55, expired Oct 2024, scoped to 335459):
+   - **Stripe 335459 works — re-verified end-to-end 2026-07-10** with the step-4 proxy edit (property-config endpoint works unauthenticated) + console `localStorage.__paym_sdk_api_url = 'http://localhost:8090'` (then reload, dismiss the overlay, click the 335459 radio → full form renders with the branch fixes: note + PAYMENT DETAILS / BILLING ADDRESS DETAILS legends). Revert edits after.
+   - **Dlocal 923344 needs a real fresh token** (`tokenex/authentication_key` requires auth). If blocked: cover the Tokenex path in Session 3/4 (16873-TC4) — a ready PBL for 923344 exists: see §18 (created 2026-07-10, expires 2026-07-15).
 
 ### S2.1 Demo page orientation
 
@@ -472,7 +498,7 @@ Click **`Property 923344 (Dlocal)`** (fresh token required):
 1. Repeat S2.3. **Expected: the mapped R1 strings** for both required AND invalid values (no gateway-native text on Tokenex). Snippet E: `aria-invalid` + describedBy wiring per erroring field.
 2. Repeat S2.4 items 3–4 (VO "(required)" + error announcement) once.
 3. **CVV conditional:** 923344 is `requireCvvForPayment: false` (verified) → CVV renders optional; Snippet C → `hasHiddenRequired: false` for CVV; VO does NOT say "(required)" on CVV.
-4. **CVV=true branch (the positive case):** query the other DLocal staging properties — 923343, 8950676568145972 (Carrot Farm), 8950738579357740 (Lemon Lodge), 79249266790591 (Wok this Way) — with the R5 curl for `requireCvvForPayment: true`. On the first match, run a PBL (Session 4) on it: Snippet C → CVV `hasHiddenRequired: true`; VO → "(required)" on CVV. If none exists, add the §18a row (code-inspection-only, `TokenexIFrameControl.tsx` isRequired logic).
+4. **CVV=true branch (the positive case) — RESOLVED (R5 curls run 2026-07-10): use `8950738579357740` "Lemon Lodge"** — DLocalGateway **VERIFIED**, `requireCvvForPayment: true`, methods card + prompt_pay. Run a PBL (Session 4) on it: Snippet C → CVV `hasHiddenRequired: true`; VO → "(required)" on CVV. (The other candidates fail: 923343 has `true` but its processor is Stripe-Platform **INCOMPLETE**, not DLocal; Carrot Farm 8950676568145972 has `true` but an **empty processor list**; Wok this Way 79249266790591 is DLocal VERIFIED but `false`.)
 5. Blocked at 401 → log `N/A(expired demo token)` in §16 and run 16873-TC4 on Session 3/4 instead. **Record the result in §16 row 16873-TC4 — it is a §17 closure gate for 16873/74/75.**
 
 ### S2.8 — axe scan (~10 min)
@@ -486,12 +512,13 @@ Click **`Property 923344 (Dlocal)`** (fresh token required):
 
 # SESSION 3 — Surface C: Booking Engine with the branch SDK (audited surface) (~90–105 min)
 
-### S3.0 Build and link (~20 min)
+### S3.0 Build and link (~20 min) — **corrected 2026-07-10 (run live)**
 
-1. On the branch: `./psw beng` (wraps `script/install-sdk-in-booking-engine.sh`) — clones/updates the BE as a sibling, builds both packages, yalc-links, watches. **Note the dev URL/port it prints.**
-2. ⚠ The local `bookingengine-front` checkout is on `fix/PAYM-16878-learn-more-aria-haspopup` — a locally-served BE **will** show `aria-haspopup` that staging lacks. Only staging observations count for 16878's pre/post-merge state.
-3. `./cb create-reservation` → property 177070, 335459, or 196358 (Stripe) — 923344 for Tokenex if BE-bookable, else run 16873-TC4 on PBL (Session 4). Open the reservation **through the local dev host**.
-   - **T&C modal:** agree past it (S1.1 step 5). No booking is created by agreeing.
+1. On the branch: `./psw beng` (wraps `script/install-sdk-in-booking-engine.sh`) — clones the BE as a sibling if missing, builds the SDK packages, yalc-links, then **watches**. ⚠ **It does NOT start a dev server and prints NO dev URL/port** — it ends at "Watching for changes…". ⚠ Run it in a **normal terminal** (sandboxed shells stall `npm install` on `~/.npm` cache writes). Verify the link: `grep payment-sdk repos/bookingengine-front/package.json` → `"file:.yalc/@cloudbeds/payment-sdk"` (verified 2026-07-10).
+2. **Start the BE dev server yourself, in a second terminal:** `cd repos/bookingengine-front && BROWSER=none npm start` → **http://localhost:3000** (CRA default; no PORT in `.env`). ⚠ **Port 3000 collides with PBL** (`./psw start` also uses 3000; on 2026-07-10 a stale `rsbuild-node` from June 26 was still holding it) — if "Something is already running on port 3000", either kill the stale process (`lsof -nP -iTCP:3000 -sTCP:LISTEN`) or use `PORT=3001 BROWSER=none npm start` (verified compiling + serving `http://localhost:3001/reservation/QuHmMz` and the `/es/` `/fr/` prefixes, 2026-07-10).
+3. ⚠ The local `bookingengine-front` checkout is on `fix/PAYM-16878-learn-more-aria-haspopup` — a locally-served BE **will** show `aria-haspopup` that staging lacks. Only staging observations count for 16878's pre/post-merge state.
+4. ⚠ **`./cb create-reservation` is broken (2026-07-10, backend 8.337.0-rc0 — see §18) and you don't need it here:** open `http://localhost:<port>/reservation/QuHmMz` and walk the S1.1 flow (dates → Add room → guest details incl. custom field + CFAR widget → payment). The payment page needs no pre-created reservation. 923344 for Tokenex: use the Session-4 PBL instead if not BE-bookable.
+   - **T&C modal:** agree past it (S1.1 step 6). No booking is created by agreeing (witnessed 2026-07-10).
 4. **Branch-SDK check (mandatory):** on the payment step, `!!document.querySelector('.RequiredFieldsNote')`:
    - `true` → branch SDK live.
    - `false`, two causes: (a) **flag** — verified 2026-07-09 `use-payment-sdk` is ON/fallthrough-true on stage-ga and production, so this shouldn't occur; safety net: console-filter `PaymentSDK module visible` → `isUsingPaymentSDK` must be `true`; (b) **stale bundle** — re-run `./psw beng`, `Cmd+Shift+R`; check yalc: `grep payment-sdk ../bookingengine_front/package.json` → `file:.yalc/...`.
@@ -532,12 +559,12 @@ Preconditions: property **177070** (or R5 backup) on the **branch build** (S3.0 
 
 # SESSION 4 — Surface B: Pay By Link spot-check (~50 min)
 
-1. On the branch: `./psw start` (= `npm run start:pbl`) → **https://localhost:3000**, self-signed cert → Advanced → Proceed. Port: `DEV_PORT` in `packages/pay-by-link/.env`.
-2. Live PBL: `./cb create-pbl --property-id 177070` (or wizard). From the generated `https://hotels.cloudbeds-stage.com/…#/<hash>`, open `https://localhost:3000/<same path>#/<hash>`.
+1. On the branch: `./psw start` (= `npm run start:pbl`) → **https://localhost:3000**, self-signed cert → Advanced → Proceed. Port: `DEV_PORT` in `packages/pay-by-link/.env`. ⚠ Same port as the BE dev server (S3.0 step 2) — don't run both at once unmodified.
+2. Live PBL: `./cb create-pbl` works (verified 2026-07-10) but **CLI mode needs an existing reservation**: `--property-id <ID> --reservation-room-id <ID> --amount <N> --email <addr>` (wizard mode lists reservations interactively; `add_reservation` is dead so new reservations must come from the MFD UI). **The generated link is `https://pay-by-link.cloudbeds-stage.com/#/payment/<code>.<uuid>`** (NOT `hotels.cloudbeds-stage.com/…` as previously written); for the local build open `https://localhost:3000/#/payment/<same code>.<uuid>`. **Ready-made (2026-07-10, expires 2026-07-15):** PBL on 923344 (Tokenex/DLocal, 55 THB): `https://pay-by-link.cloudbeds-stage.com/#/payment/tuCF11.9e3572a7-9a2b-4198-ae6f-b743579e0015`.
 3. Branch sanity: console `window.__dev__` exists; SDK source edits trigger rebuild.
 4. Run: S2.2 (structure **+ Snippet J asterisk check — expected `rgb(182, 65, 73)` PASS here**: PBL passes no theme, so the SDK default applies); S2.3 (errors); one VO spot-check from S2.4 (card-number "(required)" + one error announcement); S2.5. If PBL is your 16880 or Tokenex vehicle: S3.2 / 16873-TC4 here (record in §16).
 5. Spanish (PBL reads browser locale): `open -na "Google Chrome" --args --lang=es --user-data-dir=/tmp/chrome-es` → same URL → R1 Spanish strings. Skippable if A+C both passed → `N/A(covered A/C)`.
-6. **S4.6 — Adyen path check (~10 min) — the third processor branch PR #464 touched:** `CardInputControl` (Adyen-only) had hardcoded `This is required` / `Invalid card number` replaced with the mapped/translated messages. `./cb create-pbl --property-id 176970` ("Godzilla Drunk", Adyen CBPay) → open via localhost:
+6. **S4.6 — Adyen path check (~10 min) — the third processor branch PR #464 touched:** `CardInputControl` (Adyen-only) had hardcoded `This is required` / `Invalid card number` replaced with the mapped/translated messages. ⚠ **Precondition (found 2026-07-10): 176970 is PBL-enabled but has ZERO confirmed/checked-in reservations (181 on file, all no-show/canceled) and `add_reservation` is dead — create a reservation manually in the MFD UI on 176970 first** (backup Adyen property: 3358057265893428 "Kennedy Rodriguez", US2). Then `./cb create-pbl --property-id 176970 --reservation-room-id <id> --amount 55 --email john.doe@example.com` → open via localhost:
    - Confirm the Adyen branch rendered: Card Number is a **native masked input** (placeholder `1234 1234 1234 1234`), not an iframe.
    - Empty submit → R1 strings on card number / expiration / CVC. **FAIL if** `This is required` or `Required field` on card fields.
    - `4111 1111 1111 1112` → Tab → `Enter a valid card number`; on the es profile → `Introduzca un número de tarjeta válido`.
@@ -684,13 +711,17 @@ Transition 16873/74/75/80 per §17 with PR + evidence links; 16878 after S5.5; t
 | Item | Impact | Unblock |
 |---|---|---|
 | Demo `apiToken` expired (Oct 2024) | Tokenex 401 on Surface A | Fresh staging token (don't commit) or run 16873-TC4 on B/C |
-| ~~T&C modal blocks 177070~~ **RESOLVED 2026-07-09** | Fully testable | Agree path (checkbox + confirm) — S1.1 step 5; agreeing creates no booking (verified in source) |
+| ~~T&C modal blocks 177070~~ **RESOLVED 2026-07-09** | Fully testable | Agree path (checkbox + confirm) — S1.1 step 6; agreeing creates no booking (verified in source; witnessed live 2026-07-10) |
 | Synthetic key events untrusted | Enter/Space can never be automated | Physical keyboard for HUMAN steps |
 | PR #464 unmerged | SDK results are branch-build | S5.0 runbook, then S5.1 artifact checks |
 | PR #1594 unmerged; **BE deploys only on `v*` tags** | 16878 phase 2 blocked; merge alone ships nothing | Review → merge → tag release → S5.5 landed check |
 | **BE + GX themes override the SDK default theme** | Asterisk-contrast fix inert on the audited surface and GX | §17a one-line PRs |
 | Local bookingengine-front on `fix/PAYM-16878-…` | Local BE shows `aria-haspopup` staging lacks | Only staging observations count for 16878 |
-| CVV=true DLocal property unidentified | S2.7 item 4 positive case | R5 curl over 923343 / Carrot Farm / Lemon Lodge / Wok this Way; else §18a |
+| ~~CVV=true DLocal property unidentified~~ **RESOLVED 2026-07-10** | S2.7 item 4 positive case | **Lemon Lodge 8950738579357740** (DLocal VERIFIED, CVV required, card+prompt_pay) |
+| **`./cb create-reservation` broken (found 2026-07-10)** — wizard 404s on `/connect/room_types/get_room_types` (route removed, staging backend 8.337.0-rc0); CLI's `/connect/reservations/add_reservation` returns HTTP 200 with an **empty body and creates nothing** | Any step that says "create a reservation via script" | BE checkout flow needs no pre-created reservation (S1.1); for PBL vehicles create reservations manually in the MFD UI; `get_reservations`/`get_reservation`/`PayByLink/create` routes still work (create-pbl OK). Fix the script separately (workspace tooling, not this epic) |
+| **16879-TC2 has no test data on 177070** — no property description (needs >840 chars for the Read More) and no property-level T&C | 16879 closure requires TC2 | Populate 177070 Property Details in MFD (coordinate with Marcos — HTS test property) or use a property whose BE page already shows both buttons |
+| 176970 (Adyen) has no confirmed reservation for a PBL | S4.6 | Create one in MFD UI first (or use Adyen backup 3358057265893428) |
+| **Ready-made Tokenex PBL** (not a blocker — an unblock) | 16873-TC4 / S2.7 / S4 | `https://pay-by-link.cloudbeds-stage.com/#/payment/tuCF11.9e3572a7-9a2b-4198-ae6f-b743579e0015` — 923344, 55 THB, created 2026-07-10, **expires 2026-07-15**; recreate with `./cb create-pbl --property-id 923344 --reservation-room-id 40947861 --amount 55 --email john.doe@example.com` |
 
 ## §18a. Conscious scope limitations (stated, not hidden)
 
@@ -731,6 +762,10 @@ Transition 16873/74/75/80 per §17 with PR + evidence links; 16878 after S5.5; t
 | VO silent/odd in Chrome | Cross-check Safari before FAIL (§18a) |
 | Reservation link expired or consumed by happy-path | `./cb create-reservation` → re-run S3.0 step 4 branch check |
 | Staging redirects to login | Re-auth (`./cb open-property`) before trusting any result |
+| `./cb` staging scripts report "Session expired" with a Portuguese marketing-page title | Two causes (2026-07-10): the scripts execute in the **first** Chrome tab on the staging domain — a BE guest tab shadows the MFD tab (close/park BE tabs, keep an MFD `/connect/<id>` tab first); or the route is genuinely gone (`get_room_types` → 404, `add_reservation` → empty 200 — see §18) |
+| Demo shows a red "Compiled with problems" overlay | Expected on the branch (7 non-fatal TS errors) — dismiss with ✕; the demo works underneath (S2.0 step 5) |
+| BE dev server: "Something is already running on port 3000" | PBL/stale dev server holds 3000 — `lsof -nP -iTCP:3000 -sTCP:LISTEN`, kill it or `PORT=3001 BROWSER=none npm start` |
+| Guest details won't submit ("Required field" under the Cancel-for-Any-Reason box) | The Hopper HTS CFAR widget (iframe) requires a choice — pick "No thanks…" (S1.1 step 5); synthetic clicks don't register inside the iframe, keyboard does |
 
 ## §20. Effort and order
 
@@ -744,3 +779,34 @@ Transition 16873/74/75/80 per §17 with PR + evidence links; 16878 after S5.5; t
 | **Total hands-on** | **≈ 5.5 hrs** | |
 
 Recommended sequencing unchanged: Session 1 first (no build, three In Review tickets + 16878 phase 1 in ~40 min), then A (fastest SDK loop), C (authoritative), B, and 5 after merge/release.
+
+---
+
+## Debug run log (2026-07-10)
+
+Every executable (non-HUMAN) step was dry-run against the live environments; the plan text above was fixed in place where reality disagreed. Verdicts: **OK** (worked as written), **FIXED** (plan text corrected — see the section), **BLOCKED** (needs a human/data action first). PRs re-checked at start: #464 OPEN no approvals, #1594 OPEN — all pre-merge expectations apply.
+
+| Step | Verdict | What happened |
+|---|---|---|
+| S1.1 step 1 — QuHmMz resolves | OK | Redirects to `/en/reservation/QuHmMz?currency=usd` "Search availability". **No sidebar/Learn more on this page** — flow context added to S1.1. |
+| S1.1 steps 2–4 — dates/room flow | FIXED | Room "Add" now opens a Quantity/Adults popover needing Confirm. "Only boys" rate \$35.27 < PayPal's \$50 min — plan now points at "Deluxe Queen" \$59.96. Sidebar (with Learn more) appears on the room-list page as soon as a room is added. |
+| S1.1 guest details | FIXED | Two unadvertised required items on 177070: custom field "TEST CFN - no invoice", and a **required Hopper HTS Cancel-for-Any-Reason widget in a cross-origin iframe** (mouse clicks from automation don't register in it; keyboard does). Phone is required — added to R3. |
+| S1.1 step 6 — T&C Agree path | OK (**first live witness**) | Checkbox exact label "I have read and agreed to Terms and Conditions" → "Confirm & Complete Booking" → modal closes, payment page stays open, Book Now disabled, **no booking created**. |
+| Snippet H pre-merge values | OK | `BUTTON / button / "Learn more about secure payment" / haspopup null / tabIndex 0` on the live page. |
+| S1.7 two-instance expectation (Snippet I) | OK | Exactly **2** interactive instances with Card expanded (sidebar + card slot), identical testid/label. v4's rewrite is correct. |
+| S1.7b Read More (Snippet K) | **BLOCKED** | `[]` on 177070 — property has no description (button needs >840 chars) and no property-level T&C (`hasTermsAndConditions` false; source-verified conditions). Data precondition added; labels/keys re-verified in BE locales (en-US.json:573-575). |
+| Snippet J selector (`.chakra-form__required-indicator`) | OK | Matches live BE DOM; staging (released SDK + BE theme) returns `rgb(229, 62, 62)` — exactly the predicted pre-§17a Surface-C value. Demo-side color check pending (browser access was withdrawn mid-run; expected `rgb(182,65,73)` per source). |
+| Snippet L selector (`.TabButton`) | FIXED | Matches; **5 rows on 177070** (card, pay_pal, ebanking, apple_pay, google_pay), not 2 — R5 updated. Initial state all `aria-expanded="false"`; exactly one `true` after selection. |
+| Snippet F on staging | OK | Radios `tabIndex: 0, ariaHidden: null` = the audit's pre-fix state, still live (PR #464 unmerged) — confirms staging can't witness 16880's fix. |
+| S2.0 demo boot | FIXED | Port/host edit + proxy `onProxyReq` strip + `localStorage.__paym_sdk_api_url` **works end-to-end**: 335459 form renders with branch fixes (note + legends). New: 7 non-fatal TS errors put a red webpack overlay over the page — dismiss with ✕ (documented, exact diff added). |
+| S2.7 item 4 CVV=true property (R5 curls) | OK → resolved | **Lemon Lodge 8950738579357740**: DLocal VERIFIED, `requireCvvForPayment: true`, card+prompt_pay. 923343 = Stripe INCOMPLETE (wrong gateway), Carrot Farm = no processors, Wok this Way = CVV false. |
+| S3.0 `./psw beng` | FIXED | Builds + yalc-links (verified `file:.yalc/...` in BE package.json) then watches — **prints no dev URL and starts no server**. BE dev server must be started separately: `BROWSER=none npm start` → localhost:3000 (collides with PBL/stale processes; `PORT=3001` verified). Sandboxed shells stall its `npm install` — normal terminal. |
+| S3.0 locale URL shapes | OK | `http://localhost:3001/{es,fr}/reservation/QuHmMz[/payment]` all serve (HTTP 200). Content assertions remain for the witnessed pass. |
+| `./cb create-reservation` | **BLOCKED (broken)** | Wizard: `/connect/room_types/get_room_types` → **404** (route removed; staging backend 8.337.0-rc0). CLI: `add_reservation` → HTTP 200 **empty body, creates nothing**. Workarounds written into S1.1/S3.0/S4; script fix is separate workspace tooling. Also: the chrome-api runs in the **first** staging Chrome tab — a BE guest tab shadows the MFD tab. |
+| `./cb create-pbl` | OK | Created live PBL on 923344 (55 THB, expires 2026-07-15) — link in §18. Real domain is `pay-by-link.cloudbeds-stage.com/#/payment/<code>.<uuid>` — S4 step 2 corrected. **176970 has zero confirmed reservations** → S4.6 precondition added. |
+| PayPal row on 177070 ≥\$50 | OK | Renders at \$59.96 (plus Bank Transfer / Apple Pay / Google Pay). 16880 testable. |
+| S5 read-only commands | OK | `gh run list --workflow=stage-prod.yml` works (latest tag v1.13.0, 2026-07-06; note two old runs show `waiting` on prod-ga approval — normal). Remote-entries curl → `"v1.13.0" / "2026-07-06T15:37:55Z"` (matches — good landed-check example). `dev:payment-element-webcomponent` exists in root package.json (not dispatched). |
+
+**Left running after this session (for the witnessed pass):** `./psw beng` watcher; BE dev server on `http://localhost:3001`; PT demo on `http://localhost:8090` with the local (uncommitted) `webpack.demo.js` edits still applied — **revert `packages/payment-tokenization/demo/webpack.demo.js` when done**.
+
+**Still unverified (needs browser/human):** demo Snippet J color on the branch (expected `rgb(182,65,73)`); `.RequiredFieldsNote === true` on the local yalc-linked BE (S3.0 branch check); all HUMAN TCs.

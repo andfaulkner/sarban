@@ -339,6 +339,46 @@ describe('example-names.txt integrity', () => {
 });
 
 // ---------------------------------------------------------------------------
+// chrome-api.js (parseApiResponse) — real module via importActual since
+// chrome-api.js is mocked above for the reservation-api tests.
+// ---------------------------------------------------------------------------
+
+const realChromeApi = await vi.importActual<
+  typeof import('../shared/chrome-api.js')
+>('../shared/chrome-api.js');
+
+describe('parseApiResponse', () => {
+  it('parses a valid JSON body', () => {
+    expect(realChromeApi.parseApiResponse('{"success":true,"data":[]}')).toEqual({
+      success: true,
+      data: [],
+    });
+  });
+
+  it('classifies an HTML page (expired session redirect) as session_expired', () => {
+    const html =
+      '<!DOCTYPE html>\n<html>\n<head>\n' +
+      '<title>Cloudbeds.com - Soluções online para hotéis e pousadas</title>\n';
+    const result = realChromeApi.parseApiResponse(html);
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('session_expired');
+    expect(result.htmlTitle).toContain('Soluções online');
+  });
+
+  it('classifies an <html> body without a doctype as session_expired', () => {
+    const result = realChromeApi.parseApiResponse('<html lang="en"><body>login</body></html>');
+    expect(result.success).toBe(false);
+    expect(result.error).toBe('session_expired');
+  });
+
+  it('throws Non-JSON response for other garbage', () => {
+    expect(() => realChromeApi.parseApiResponse('ERROR: something broke')).toThrow(
+      /Non-JSON response/,
+    );
+  });
+});
+
+// ---------------------------------------------------------------------------
 // CLI script syntax — verify the main scripts parse without errors
 // ---------------------------------------------------------------------------
 
