@@ -128,12 +128,15 @@ export async function selectProperty(properties, opts = {}) {
   try {
     process.stderr.write(`\n${BOLD}Select a property${RESET} (${properties.length} available)\n\n`);
 
+    const pidWidth = Math.max(...properties.map((p) => String(p.propertyId || "").length));
+
     for (let i = 0; i < properties.length; i++) {
       const p = properties[i];
       const num = String(i + 1).padStart(2);
       const name = p.name.padEnd(45);
+      const pid = String(p.propertyId || "").padEnd(pidWidth);
       process.stderr.write(
-        `  ${CYAN}${num})${RESET} ${name} ${DIM}${p.region.padEnd(5)} ${p.gateway.padEnd(25)} ${p.country}${RESET}\n`
+        `  ${CYAN}${num})${RESET} ${name} ${DIM}${pid} ${p.region.padEnd(5)} ${p.gateway.padEnd(25)} ${p.country}${RESET}\n`
       );
     }
 
@@ -152,7 +155,7 @@ export async function selectProperty(properties, opts = {}) {
     // Treat as search
     const query = answer.toLowerCase();
     const filtered = properties.filter((p) =>
-      `${p.name} ${p.gateway} ${p.country}`.toLowerCase().includes(query)
+      `${p.name} ${p.gateway} ${p.country} ${p.propertyId}`.toLowerCase().includes(query)
     );
     if (filtered.length === 0) {
       throw new Error(`No properties match "${answer}"`);
