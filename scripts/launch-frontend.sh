@@ -57,10 +57,10 @@ if [[ "$freshly_cloned" == true ]] || [[ ! -f "./docker-compose.yml" ]]; then
   echo -e "${BOLD}Running first-time setup...${RESET}"
   echo -e "${DIM}You'll be prompted to select which frontends to run.${RESET}"
   echo ""
-  exec ./setup.sh
+  exec ./mfe setup
 else
   echo ""
   echo -e "${BOLD}Starting frontend Docker containers...${RESET}"
   echo ""
-  exec ./start.sh
+  exec ./mfe start
 fi
