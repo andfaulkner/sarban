@@ -193,7 +193,7 @@ Inform the user the containers have been started and to reload the page.
 cd /Users/andrew.faulkner/projects/cloudbeds/repos/mfd-docker-frontend
 docker compose up -d <container-name>
 ```
-If the container isn't in `docker-compose.yml`, the user needs to reselect it: `cd repos/mfd-docker-frontend && ./setup.sh`.
+If the container isn't in `docker-compose.yml`, the user needs to reselect it: `cd repos/mfd-docker-frontend && ./mfe setup`.
 
 ### 3. Traefik not routing (504 or ERR_CONNECTION_REFUSED despite running container)
 

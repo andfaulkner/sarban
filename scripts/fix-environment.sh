@@ -140,7 +140,7 @@ check_target_container() {
 
   if ! docker ps -a --format '{{.Names}}' | grep -qx "$container"; then
     echo -e "  ${DIM}Container '$container' does not exist. It may not be enabled${RESET}"
-    echo -e "  ${DIM}in docker-compose.yml. Run: cd repos/mfd-docker-frontend && ./setup.sh${RESET}"
+    echo -e "  ${DIM}in docker-compose.yml. Run: cd repos/mfd-docker-frontend && ./mfe setup${RESET}"
     return
   fi
 

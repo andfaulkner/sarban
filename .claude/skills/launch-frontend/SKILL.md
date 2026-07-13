@@ -27,12 +27,12 @@ cd /Users/andrew.faulkner/projects/cloudbeds && ./cb launch-frontend
 This script handles everything automatically:
 1. Checks if `repos/mfd-docker-frontend` exists
 2. If missing, clones it from `cloudbeds/mfd-docker-frontend` via `gh`
-3. If freshly cloned or no `docker-compose.yml` exists, runs `setup.sh` (interactive app selector — pass control to the user)
-4. If already set up, runs `start.sh` to bring up containers in detached mode
+3. If freshly cloned or no `docker-compose.yml` exists, runs `./mfe setup` (interactive app selector — pass control to the user)
+4. If already set up, runs `./mfe start` to bring up containers in detached mode
 
 ## Important Notes
 
-- The `setup.sh` flow is interactive — the user must select which MFEs to run. Do NOT try to automate this; let the script hand off to the user's terminal.
-- `start.sh` runs `docker compose up -d` (detached). Use `docker compose logs -f` to view output.
+- The `./mfe setup` flow is interactive — the user must select which MFEs to run. Do NOT try to automate this; let the script hand off to the user's terminal.
+- `./mfe start` runs `docker compose up -d` (detached). Use `docker compose logs -f` to view output.
 - After launch, verify containers are running with: `docker ps --format '{{.Names}} {{.Status}}' | grep mfd`
-- If the user wants to reconfigure which MFEs run, tell them to run `./setup.sh` directly inside `repos/mfd-docker-frontend/`.
+- If the user wants to reconfigure which MFEs run, tell them to run `./mfe setup` directly inside `repos/mfd-docker-frontend/`.
