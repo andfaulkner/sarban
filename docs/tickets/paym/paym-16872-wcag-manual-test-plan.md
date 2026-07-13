@@ -53,7 +53,14 @@ Sessions M2–M4 exercise **unmerged SDK fixes (PR #464)** and therefore need br
 | Expiration error | `Enter a valid expiration date (MM/YY)` | `Introduzca una fecha de vencimiento válida (MM/AA)` |
 | CVV error | `Enter the 3 or 4 digit security code from your card` | `Introduzca el código de seguridad de 3 o 4 dígitos de su tarjeta` |
 | Cardholder error | `Enter the cardholder name as it appears on the card` | `Introduzca el nombre del titular tal como aparece en la tarjeta` |
-| Non-card required fields (intentionally generic) | `Required field` | `Campo obligatorio` |
+| First Name error | `Enter your first name` | `Introduzca su nombre` |
+| Last Name error | `Enter your last name` | `Introduzca su apellido` |
+| Street Address error | `Enter your street address` | `Introduzca su dirección` |
+| Country error | `Select your country` | `Seleccione su país` |
+| State / Region error | `Enter your state or region` | `Introduzca su estado o región` |
+| City error | `Enter your city` | `Introduzca su ciudad` |
+| ZIP / Postal Code error | `Enter your ZIP or postal code` | `Introduzca su código postal` |
+| Billing Email error | `Enter a valid billing email address` | `Introduzca una dirección de correo electrónico de facturación válida` |
 
 **Section legends differ by surface (false-FAIL trap):** English is identical everywhere (`Contact information` · `Payment details` · `Billing Address Details`; the demo has no Contact section — expected). Spanish diverges:
 
@@ -128,7 +135,7 @@ Before starting: VoiceOver Utility → Verbosity → defaults.
 5. **T&C modal on the payment step:** it auto-opens. **Do NOT close it with X or Esc** (that navigates back). Tick **"I have read and agreed to Terms and Conditions"**, then click **"Confirm & Complete Booking"** in the modal. Despite the label, **this creates no booking** (witnessed live 2026-07-10) — the modal closes, the payment page stays open and fully testable.
 6. Payment page reality check: 177070 renders **five** payment-method rows (Credit Card, PayPal, Bank Transfer, Apple Pay, Google Pay) — expect 5, not 2, wherever this plan mentions method rows.
 
-### M1.2 — 16876-TC1 — Tab reachability (~2 min)
+### M1.2 — 16876-TC1 — Tab reachability (~2 min) -- learn more
 
 1. Click Chrome's address bar (normalizes focus), then press `Tab` slowly (~1/sec) into the page.
 2. **Expected:** the focus ring lands on the underlined "Learn more" in the sidebar — visibly outlined.
@@ -210,10 +217,10 @@ Environment per preconditions table (developer sets up; full plan S2.0). Demo pa
 ### M2.2 — 16873-TC1/TC2 — error messages (~10 min)
 
 1. With all fields empty, click **Submit**.
-2. Compare each card-field error against the reference strings **exactly**: Card Number `Enter a valid card number`; Expiration `Enter a valid expiration date (MM/YY)`; CVV `Enter the 3 or 4 digit security code from your card`; Cardholder `Enter the cardholder name as it appears on the card`. Billing fields show `Required field` — **intentional**, not a FAIL.
+2. Compare each field error against the reference strings **exactly**: Card Number `Enter a valid card number`; Expiration `Enter a valid expiration date (MM/YY)`; CVV `Enter the 3 or 4 digit security code from your card`; Cardholder `Enter the cardholder name as it appears on the card`. Non-card fields also show field-specific messages: First Name `Enter your first name`; Last Name `Enter your last name`; billing fields name the missed field (e.g., `Enter your street address`, `Select your country`).
 3. Invalid values: type `4111` → Tab; `4111 1111 1111 1112` → Tab; expiry `01/20` → Tab; CVV `1` → Tab — each shows its reference string. ⚠ Stripe nuance: non-empty invalid values may show Stripe-native text ("Your card number is invalid.") — both are descriptive → PASS. The mapped strings must appear verbatim on the Tokenex path (M2.6).
 4. Fix the values (`4242 4242 4242 4242`, `12/28`, `123`) → the errors clear.
-5. **FAIL if** any card field shows `Required field`, a raw key name, or `This is required`.
+5. **FAIL if** any field shows the generic `Required field`, a raw key name, or `This is required`.
 6. 📸 error state screenshot per field group.
 
 ### M2.3 — 16873-TC3 + 16874-TC2/TC3 + 16875-TC2 — VoiceOver block (~15 min)
@@ -263,7 +270,7 @@ Environment per preconditions table (developer runs full plan S3.0; BE dev serve
 
 ### M3.2 — Errors + VoiceOver (16873-TC1/TC2/TC3, 16874-TC2/TC3, 16875-TC2) — **these Surface-C results close the tickets** (~30 min)
 
-1. Repeat M2.2 (the submit button here is **"Confirm & Complete Booking"**). Contact fields (First/Last name) show the generic `Required field` — intentional.
+1. Repeat M2.2 (the submit button here is **"Confirm & Complete Booking"**). Contact fields show field-specific messages: First Name `Enter your first name`, Last Name `Enter your last name`.
 2. Repeat M2.3 in full, with one addition:
    - **16875-TC2 Contact group (first group a user enters — previously untested anywhere):** `Tab` from the note into **First name** → *"Contact information, group"* announced once with the field; `Tab` to Last name → the group is NOT repeated; `Tab` onward until *"Payment details, group"*. 📸 `16875-TC2-vo-group-contact.png`. **Surface-C evidence must include all three groups.**
 3. **16875-TC4 — OBSERVE — headings rotor:** `VO+U` → **Headings** list. **Record:** "Contact information" / "Payment details" / "Billing Address Details" no longer appear as headings (they are legends now — correct grouping, but heading-jump users lose them). Confirm the page still has a usable heading outline above the form. 📸 `16875-TC4-rotor-headings.png`. Log on PAYM-16875 as a trade-off to decide with Marcos/Farrah before AudioEye re-verification.
@@ -305,7 +312,7 @@ Environment per preconditions table. A ready-made Tokenex PBL exists (expires 20
 6. **16880 on PBL (fallback vehicle):** if M3.3 couldn't run on the BE, run it here — PBL always shows the SDK method accordion when the property has 2+ methods.
 7. **Adyen path (~10 min):** ⚠ precondition — 176970 has no confirmed reservations; create one manually in the MFD UI first, then have a PBL created for it (`./cb create-pbl --property-id 176970 …`). On the PBL:
    - Confirm the Adyen branch rendered: Card Number is a **native masked input** (placeholder `1234 1234 1234 1234`), not an iframe.
-   - Empty submit → the reference strings on card number / expiration / CVC. **FAIL if** `This is required` or `Required field` appears on card fields.
+   - Empty submit → the reference strings on card number / expiration / CVC and field-specific messages on all other required fields. **FAIL if** `This is required` or the generic `Required field` appears on any field.
    - Type `4111 1111 1111 1112` → Tab → `Enter a valid card number`; on the Spanish profile → `Introduzca un número de tarjeta válido`.
    - Known pre-existing (log, don't fail): Adyen expiry invalid-value `Invalid date` and CVC `3 digits` remain hardcoded English — out of epic scope.
    - If neither Adyen property can produce a PBL, record `N/A` and note it as a conscious scope limitation.

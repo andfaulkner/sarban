@@ -80,7 +80,18 @@ QA should NOT expect the "Learn More" link behavior to have changed. If you obse
 | `cardExpireInvalid` | Enter a valid expiration date (MM/YY) | Introduzca una fecha de vencimiento válida (MM/AA) |
 | `cvvInvalid` | Enter the 3 or 4 digit security code from your card | Introduzca el código de seguridad de 3 o 4 dígitos de su tarjeta |
 | `cardholderNameRequired` | Enter the cardholder name as it appears on the card | Introduzca el nombre del titular tal como aparece en la tarjeta |
-| `requiredField` (pre-existing fallback) | Required field | Campo obligatorio |
+| `firstNameRequired` | Enter your first name | Introduzca su nombre |
+| `lastNameRequired` | Enter your last name | Introduzca su apellido |
+| `fullNameRequired` (PT only) | Enter your full name | Introduzca su nombre completo |
+| `emailRequired` (PT only) | Enter a valid email address | Introduzca una dirección de correo electrónico válida |
+| `phoneRequired` (PT only) | Enter your phone number | Introduzca su número de teléfono |
+| `billingAddressRequired` | Enter your street address | Introduzca su dirección |
+| `billingCountryRequired` | Select your country | Seleccione su país |
+| `billingStateRequired` | Enter your state or region | Introduzca su estado o región |
+| `billingCityRequired` | Enter your city | Introduzca su ciudad |
+| `billingZipRequired` | Enter your ZIP or postal code | Introduzca su código postal |
+| `billingEmailRequired` | Enter a valid billing email address | Introduzca una dirección de correo electrónico de facturación válida |
+| `requiredField` (fallback for unmapped fields) | Required field | Campo obligatorio |
 | `invalidField` (pre-existing, es fixed) | Invalid input | Entrada no válida |
 | `invalidDate` (pre-existing, es fixed) | Invalid date | Fecha no válida |
 
@@ -213,8 +224,8 @@ Preconditions: form rendered, all fields empty, English.
    - Expiration → `Enter a valid expiration date (MM/YY)`
    - CVV/CVC → `Enter the 3 or 4 digit security code from your card`
    - Cardholder name → `Enter the cardholder name as it appears on the card`
-3. **Expected — non-card fields keep the generic message:** first name, last name, email, address, etc. show `Required field`. This is intentional fallback, not a bug. (Email may show its own `Invalid email` — pre-existing.)
-4. FAIL if any card field still shows `Required field`, shows the raw key (`cardNumberInvalid`), or shows the old hardcoded `This is required` (the pre-fix string in `CardInputControl`).
+3. **Expected — non-card fields show field-specific messages:** First Name `Enter your first name`, Last Name `Enter your last name`, billing fields name the missed field (e.g., `Enter your street address`, `Select your country`, `Enter your city`). Email may show `Invalid email` instead if a value was entered — pre-existing.
+4. FAIL if any field shows the generic `Required field`, shows a raw key (e.g., `cardNumberInvalid`, `firstNameRequired`), or shows the old hardcoded `This is required`.
 
 ### TC-3.2 Invalid-value errors
 
@@ -461,7 +472,7 @@ Record pass/fail + tester + date per cell. `N/A` needs a one-line reason.
 
 | Case | A: PT demo | B: PBL | C: Booking Engine | Notes |
 |---|---|---|---|---|
-| TC-3.1 Required errors | PASS 2026-07-07 (auto) | | | A: all 4 card-specific strings exact; non-card fields show generic `Required field` as intended |
+| TC-3.1 Required errors | PASS 2026-07-07 (auto — card fields only) | | | A: all 4 card-specific strings exact. Non-card fields now also have specific messages — needs retest |
 | TC-3.2 Invalid errors | PASS 2026-07-07 (auto) | | | A (Stripe path): invalid values show Stripe-native descriptive messages ("Your card number is invalid." / "…is incomplete." / "…expiration year is in the past.") by design — `event.error.message` takes precedence; mapped strings cover required/empty. Fixing values clears all errors. Mapped invalid strings apply on Tokenex path (blocked on A, see TC-3.4) |
 | TC-3.3 SR announces errors | DOM-PROXY PASS 2026-07-07 | | | A: native fields (cardholderName, billing) have `aria-invalid="true"` + `aria-describedby` → specific error text. Stripe iframe fields cannot receive aria wiring (cross-origin); error node rendered adjacent + label channel per design. VoiceOver pass still required |
 | TC-3.4 Gateway matrix | PARTIAL 2026-07-07 | | | gateways used: A = Stripe (prop 335459) only. Tokenex/Dlocal (prop 923344) BLOCKED: `tokenex/authentication_key` returns 401 — demo's hardcoded staging apiToken expired (Oct 2024); fallback `/payment/PaymentElement/v2/settings` 404 on demo. Needs fresh staging token |
