@@ -1,17 +1,28 @@
 #!/usr/bin/env bash
 # gather-shareout-data.sh — Deterministically collect shareout source data.
 #
-# Gathers all commits authored by the workspace developer across every
+# Gathers all commits authored by the CURRENT developer across every
 # selected repo (all branches, merges excluded) plus all their PRs in the
-# cloudbeds GitHub org, and writes both into a markdown doc that later
-# chain steps (deck extraction, curation, proposals) append to.
+# GitHub org, and writes both into a markdown doc that later chain steps
+# (deck extraction, curation, proposals) append to.
+#
+# Identity is resolved at runtime — commits match `git config user.email`
+# (or explicit --email flags) and PRs match the authenticated gh user
+# (--author=@me). Nothing is hardcoded to a specific developer.
 #
 # Usage:
-#   gather-shareout-data.sh [--since YYYY-MM-DD] [--out FILE]
+#   gather-shareout-data.sh --since YYYY-MM-DD [--out FILE]
+#                           [--email ADDR]... [--owner ORG]
 #
-# Defaults:
-#   --since 2026-06-17
-#   --out   docs/investigations/payments-shareout-2026-07-prep.md
+# Options:
+#   --since YYYY-MM-DD  Start of the window (required — use the date of the
+#                       last shareout)
+#   --out FILE          Output doc (default:
+#                       docs/investigations/payments-shareout-<YYYY-MM>-prep.md)
+#   --email ADDR        Commit author email(s). Repeatable; any use replaces
+#                       the git config user.email default (useful for
+#                       secondary/noreply commit emails)
+#   --owner ORG         GitHub org for the PR search (default: cloudbeds)
 #
 # The out-file is OVERWRITTEN. Paths are relative to the workspace root.
 # Failures in `git fetch` or `gh search` are tolerated and recorded in the
@@ -22,8 +33,10 @@ set -euo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/.." && pwd)"
 
-SINCE="2026-06-17"
-OUT="docs/investigations/payments-shareout-2026-07-prep.md"
+SINCE=""
+OUT="docs/investigations/payments-shareout-$(date +%Y-%m)-prep.md"
+OWNER="cloudbeds"
+EMAILS=()
 
 usage() {
   sed -nE '2,/^$/s/^# ?//p' "$0"
@@ -34,24 +47,34 @@ while [[ $# -gt 0 ]]; do
   case "$1" in
     --since) SINCE="$2"; shift 2 ;;
     --out)   OUT="$2"; shift 2 ;;
+    --email) EMAILS+=("$2"); shift 2 ;;
+    --owner) OWNER="$2"; shift 2 ;;
     -h|--help) usage 0 ;;
     *) echo "Unknown argument: $1" >&2; usage 1 ;;
   esac
 done
 
 if ! [[ "$SINCE" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
-  echo "Error: --since must be YYYY-MM-DD (got: $SINCE)" >&2
+  echo "Error: --since is required and must be YYYY-MM-DD (got: ${SINCE:-<empty>})" >&2
   exit 1
 fi
 
 [[ "$OUT" != /* ]] && OUT="$REPO_ROOT/$OUT"
 mkdir -p "$(dirname "$OUT")"
 
-EMAIL="$(git -C "$REPO_ROOT" config user.email)"
-if [[ -z "$EMAIL" ]]; then
-  echo "Error: git user.email is not configured" >&2
-  exit 1
+# Resolve the current developer's commit identity. Explicit --email flags
+# replace the git config default entirely.
+if [[ ${#EMAILS[@]} -eq 0 ]]; then
+  default_email="$(git -C "$REPO_ROOT" config user.email || true)"
+  if [[ -z "$default_email" ]]; then
+    echo "Error: git user.email is not configured and no --email given" >&2
+    exit 1
+  fi
+  EMAILS=("$default_email")
 fi
+
+EMAILS_DISPLAY="$(IFS=', '; echo "${EMAILS[*]}")"
+echo "Author identity: commits by <$EMAILS_DISPLAY>; PRs by the authenticated gh user (@me)"
 
 REPO_LIST="$REPO_ROOT/.claude/selected-repos.txt"
 if [[ ! -f "$REPO_LIST" ]]; then
@@ -69,7 +92,8 @@ TODAY="$(date +%Y-%m-%d)"
 {
   echo "# Payments Monthly Shareout Prep — activity since $SINCE"
   echo ""
-  echo "Data window: **$SINCE → $TODAY**. Author under review: $EMAIL."
+  echo "Data window: **$SINCE → $TODAY**. Author under review: <$EMAILS_DISPLAY>" \
+       "(commits) / the authenticated GitHub user (PRs)."
   echo "Commits and PRs below were collected mechanically by" \
        "\`scripts/gather-shareout-data.sh\`; later chain steps append the" \
        "deck-contents summary, the management shortlist, and the proposed" \
@@ -106,7 +130,10 @@ while IFS=$'\t' read -r name path; do
     fetch_failures="${fetch_failures:+$fetch_failures, }$name"
   fi
 
-  commits="$(git -C "$path" log --all --no-merges --author="$EMAIL" \
+  author_args=()
+  for e in "${EMAILS[@]}"; do author_args+=(--author="$e"); done
+
+  commits="$(git -C "$path" log --all --no-merges "${author_args[@]}" \
       --since="$SINCE" --date=short --pretty='%h %ad %s' 2>/dev/null \
       | awk '!seen[$1]++' || true)"
 
@@ -151,13 +178,13 @@ else
   created_json="$TMP/created.json"
   merged_json="$TMP/merged.json"
 
-  if ! gh search prs --author=@me --owner=cloudbeds \
+  if ! gh search prs --author=@me --owner="$OWNER" \
         --created=">=$SINCE" --limit 200 --json "$JSON_FIELDS" \
         > "$created_json" 2>"$TMP/created.err"; then
     echo '[]' > "$created_json"
     pr_note="gh search (created>=$SINCE) failed: $(head -c 300 "$TMP/created.err")"
   fi
-  if ! gh search prs --author=@me --owner=cloudbeds \
+  if ! gh search prs --author=@me --owner="$OWNER" \
         --merged-at=">=$SINCE" --limit 200 --json "$JSON_FIELDS" \
         > "$merged_json" 2>"$TMP/merged.err"; then
     echo '[]' > "$merged_json"
