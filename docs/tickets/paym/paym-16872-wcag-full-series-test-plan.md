@@ -179,13 +179,18 @@ Before starting: VoiceOver Utility → Verbosity → defaults. Use Chrome; if an
 Paste into DevTools Console (`Cmd+Option+J`). Cross-checks for humans, not substitutes for HUMAN steps.
 
 **Snippet A — form/fieldset/legend structure (16875-TC1):**
+
+> Updated for the `role="form"` landmark implementation (commit `d7d6f6e7`): the SDK renders `div[role="form"][aria-label]`, **not** a native `<form>`. `sdkRendersNativeForm` must be `false` — a bare `document.querySelector('form')` may still match the *host page's* form on BE/PBL, which is fine and ignored here.
+
 ```js
 (() => {
-  const form = document.querySelector('form');
+  const form = document.querySelector('[role="form"]');
   const fieldsets = [...(form?.querySelectorAll('fieldset') ?? [])];
   return {
-    hasForm: !!form,
-    noValidate: form?.noValidate === true,
+    hasFormLandmark: !!form,
+    ariaLabel: form?.getAttribute('aria-label'),
+    sdkRendersNativeForm: !!form?.querySelector('form')
+      || form?.closest('form')?.className?.includes('PaymentCardForm') === true,
     noteText: form?.querySelector('.RequiredFieldsNote, p')?.textContent?.trim(),
     fieldsets: fieldsets.map(fs => ({
       classes: fs.className,
@@ -200,10 +205,10 @@ Paste into DevTools Console (`Cmd+Option+J`). Cross-checks for humans, not subst
 **Snippet B — note visibility + DOM position (16874-TC1/TC2 proxy):**
 ```js
 (() => {
-  const note = [...document.querySelectorAll('form p, form div')]
+  const note = [...document.querySelectorAll('[role="form"] p, [role="form"] div')]
     .find(el => /Fields marked with \* are required/.test(el.textContent));
   const firstControl = document.querySelector(
-    'form input, form select, form iframe, form [tabindex="0"]');
+    '[role="form"] input, [role="form"] select, [role="form"] iframe, [role="form"] [tabindex="0"]');
   return {
     found: !!note,
     visible: !!note && note.offsetParent !== null,
@@ -452,7 +457,7 @@ Click **`Property 335459 (Stripe)`**. For 16874-TC4 first (step below), **do not
 ### S2.2 — 16875-TC1 + 16874-TC1 + 16874-TC4 — DOM + visual (~8 min)
 
 1. **16874-TC4 asterisk color (theme-less first):** Console → **Snippet J**. **Expected on Surface A:** `["rgb(182, 65, 73)"]` (#B64149 = error.600 — the fix; payment-tokenization *merges* the host theme over its default, so the fix survives). **FAIL if** `rgb(229, 62, 62)` or `rgb(243, 86, 93)`. Now click **`ModernMFDTheme`** and re-run Snippet J — expected unchanged (demo themes don't touch `requiredIndicator`); record if different. 📸 console output → `16874-TC4-asterisk-surfaceA.png`.
-2. Console → **Snippet A**: `hasForm: true`, `noValidate: true`, `noteText: "Fields marked with * are required"`, fieldsets `CardFieldsSection`/`BillingFieldsSection` with legends `Payment details`/`Billing Address Details`, all `borderless: true`.
+2. Console → **Snippet A**: `hasFormLandmark: true`, `ariaLabel: "Payment form"`, `sdkRendersNativeForm: false`, `noteText: "Fields marked with * are required"`, fieldsets `CardFieldsSection`/`BillingFieldsSection` with legends `Payment details`/`Billing Address Details`, all `borderless: true`.
 3. Visual: note first inside the form; `*` on required labels; no new boxes/indentation; legends look like ordinary section headings.
 4. Zoom `Cmd`+`+` ×4 (200%): note visible/wrapping. 📸 `16874-TC1-zoom200.png`. `Cmd+0`.
 5. Console → **Snippet B**: all three `true`.
@@ -479,7 +484,7 @@ Set an error state (empty Submit). `Cmd+F5`, `VO+Shift+C`.
 ### S2.5 — 16875-TC3 — native validation suppressed (~3 min)
 
 1. Fields empty → click into billing **City** → press `Enter`. **Expected:** no native bubble, no reload, URL unchanged.
-2. Console: `document.querySelector('form').noValidate` → `true`.
+2. Console: `!!document.querySelector('[role="form"]')` → `true` and `!!document.querySelector('[role="form"] form')` → `false` (the SDK renders an ARIA landmark, not a native `<form>`, so browser-native validation/submission cannot fire from SDK markup — see updated Snippet A).
 3. Full submit: **`Pre-fill fields`** + card `4242 4242 4242 4242` / `12/28` / `123` → **`Submit`** → console `[validateHandler] {valid: true}` then `[tokenizeHandler]` with `tok_…`.
 
 ### S2.6 — Spanish pass (~10 min) — HUMAN
@@ -608,7 +613,7 @@ After mfd-common's bump deploys to stage:
 1. **mfd-folio Add Payment drawer:** `https://hotels.cloudbeds-stage.com/connect/177070#/reservations` → open a reservation → Folio → Add payment → Pay with credit card. Form renders; note present; Snippet A → fieldsets/legends; empty-submit → R1 card errors; MFD styling unshifted.
 2. **mfd-folio Add Credit Cards drawer:** reservation → credit cards → add card — form renders, note present (2 min).
 3. **mfd-payments Import Cards row:** Payments → import cards — card form renders in the row without layout break (2 min).
-4. **Nested-form / Enter check (the `<form>` wrapper is new inside MFD markup):** with the Add Payment drawer open, click into cardholder name, press `Enter` → NO native bubble, no reload, drawer stays open. Console: `!!document.querySelector('form form')` → **`false`**; if `true`, copy the outer form's outerHTML and log on the epic as an MFD integration finding.
+4. **Nested-form / Enter check:** with the Add Payment drawer open, click into cardholder name, press `Enter` → NO native bubble, no reload, drawer stays open. The SDK wrapper is a `role="form"` landmark (not a native `<form>`), so `!!document.querySelector('form form')` must be **`false`** by construction; if `true`, some other component is nesting forms — copy the outer form's outerHTML and log on the epic as an MFD integration finding. Also confirm `!!document.querySelector('[role="form"]')` → `true` inside the drawer.
 
 ### S5.4 Prod smoke — before requesting AudioEye re-verification
 
