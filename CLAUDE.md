@@ -31,9 +31,15 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb branches` | Current branch in each selected repo |
 | `./cb changes` | Compact view of repos with uncommitted changes |
 | `./cb pull` | Pull latest in all selected repos |
+| `./cb diff [repo]` | Show diff for a repo (or all repos with uncommitted changes) |
+| `./cb checkout <branch>` | Checkout a branch in every repo that has it |
+| `./cb log [repo] [n]` | Show recent commits per repo (default: 5) |
+| `./cb pr [repo]` | Show your open PRs per repo (requires gh CLI) |
 | `./cb git <cmd>` | Any multi-repo git subcommand |
 | `./cb ticket` | Ticket-aware branch management (create, switch, status, list, archive) |
+| `./cb ticket-<sub>` | Direct shortcuts for ticket subcommands (`ticket-create`, `ticket-switch`, `ticket-status`, `ticket-list`, `ticket-archive`) |
 | `./cb worktree` | Multi-repo worktree orchestration (create, enter, list, remove) |
+| `./cb worktree-<sub>` | Direct shortcuts for worktree subcommands (`worktree-create`, `worktree-enter`, `worktree-list`, `worktree-remove`) |
 | `./cb jira-tickets` | Display your assigned Jira tickets sorted by status |
 | `./cb github-prs` | List your open GitHub pull requests with links |
 | `./cb launch-frontend` | Start the MFE Docker development environment |
@@ -46,6 +52,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb slack-catchup` | Catch up on Slack — missed messages, unanswered threads, promises |
 | `./cb post-pr` | Post a PR to Slack with tagged reviewers |
 | `./cb chain` | Run a sequence of Claude prompts as chained background agents |
+| `./cb chain-pick` | Interactive picker for a chain prompt file (equivalent to `chain --pick`) |
 | `./cb create-pbl` | Create a Pay By Link on staging |
 | `./cb create-reservation` | Create a test reservation on staging |
 | `./cb open-property` | Open a property dashboard in Chrome |
