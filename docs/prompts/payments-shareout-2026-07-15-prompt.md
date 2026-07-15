@@ -2,58 +2,34 @@
 
 permissions: auto
 
-## 1 — Gather my commits across all workspace repos
-
-model: haiku
-effort: low
-
-You are step 1 of a chain preparing material for the payments monthly shareout (last one was 2026-06-17). Your working directory is the ai-workspace root. Data window: **2026-06-17 through today**.
-
-Create the file `docs/investigations/payments-shareout-2026-07-prep.md` (overwrite it if it already exists) with:
-
-- An H1: `Payments Monthly Shareout Prep — activity since 2026-06-17`
-- An intro paragraph stating the data window (2026-06-17 → today's date), that the author under review is Andrew Faulkner (andrew.faulkner@cloudbeds.com), and that later chain steps append sections to this file.
-
-Then read `.claude/selected-repos.txt`. Each line is a repo name N whose checkout lives at `repos/N`. For each repo, plus the top-level ai-workspace repo itself (the current directory):
-
-1. Run `git -C repos/N fetch --all --quiet` first so remote branches are current. If a fetch fails (auth/network), continue with local data and note the failure in the doc.
-2. Run: `git -C repos/N log --all --no-merges --author="andrew.faulkner@cloudbeds.com" --since=2026-06-17 --date=short --pretty='%h %ad %s'`
-3. Deduplicate commits that appear on multiple branches (same hash counts once).
-
-Append an H2 section titled `Commits by repo` containing one H3 subsection per repo that has commits, listing each commit as `hash date subject` verbatim (do not rewrite or summarize subjects). After the subsections, add a single line listing repos checked that had zero commits, so coverage is auditable.
-
-Do not analyze or filter anything in this step — raw collection only. Finish by reporting the doc path and total commit count.
-
------[NEXT_PROMPT]-----
-
-## 2 — Gather my PRs across the cloudbeds org
-
-model: haiku
-effort: low
-
-You are step 2 of a chain preparing material for the payments monthly shareout. Working directory is the ai-workspace root. Data window: **2026-06-17 through today**.
-
-The doc `docs/investigations/payments-shareout-2026-07-prep.md` was created by step 1. If it does not exist, create it with an H1 `Payments Monthly Shareout Prep — activity since 2026-06-17` and a note that the commit-gathering step did not run.
-
-Gather all pull requests authored by me across the cloudbeds GitHub org that are relevant to the window. Run both searches and union the results (dedupe by URL):
-
-1. `gh search prs --author=@me --owner=cloudbeds --created=">=2026-06-17" --limit 200 --json repository,number,title,state,url,createdAt,closedAt`
-2. `gh search prs --author=@me --owner=cloudbeds --merged-at=">=2026-06-17" --limit 200 --json repository,number,title,state,url,createdAt,closedAt`
-
-The second search catches PRs created before the window but merged during it. If `--json` fields are rejected, fall back to the default output plus `gh pr view` for details.
-
-Append an H2 section titled `Pull requests` to the doc: group PRs by repo, and for each PR list title, number, state (open / merged / closed), created date, merged date if any, and URL. Keep titles verbatim. Do not filter by importance — raw collection only.
-
-Finish by reporting the total PR count and how many are merged vs open.
-
------[NEXT_PROMPT]-----
-
-## 3 — Extract current shareout deck contents
+## 1 — Gather commits and PRs (deterministic script)
 
 model: sonnet
 effort: low
 
-You are step 3 of a chain preparing material for the payments monthly shareout. Working directory is the ai-workspace root.
+You are step 1 of a 4-step chain preparing material for the payments monthly shareout (last one was 2026-06-17). Your working directory is the ai-workspace root.
+
+Run exactly this command (it overwrites and rebuilds the data doc; expect it to take a minute or two while it fetches ~20 repos):
+
+`scripts/gather-shareout-data.sh --since 2026-06-17`
+
+The script deterministically collects all commits authored by Andrew Faulkner across every selected workspace repo (all branches, no merges) and all his PRs in the cloudbeds GitHub org, writing them to `docs/investigations/payments-shareout-2026-07-prep.md`.
+
+After it exits:
+
+- If it exited 0: read the doc and confirm it contains both a `Commits by repo` section and a `Pull requests` section, then report the doc path, the commit/PR counts from the script's stdout, and any fetch-failure or truncation notes it printed.
+- If it exited non-zero: report its stderr verbatim and stop. Do NOT attempt to gather the data yourself by other means — the whole point of the script is that gathering stays deterministic.
+
+Do not analyze, filter, or rewrite any of the collected data.
+
+-----[NEXT_PROMPT]-----
+
+## 2 — Extract current shareout deck contents
+
+model: sonnet
+effort: low
+
+You are step 2 of a 4-step chain preparing material for the payments monthly shareout. Working directory is the ai-workspace root.
 
 The current WIP shareout deck is a Google Slides presentation:
 - URL: https://docs.google.com/presentation/d/1bNT9CIp3RRD0zb9hj0id1EB7US2U4-3w3_Ir-2YX-NM/edit
@@ -67,12 +43,12 @@ Read-only with respect to the deck: do not edit the presentation.
 
 -----[NEXT_PROMPT]-----
 
-## 4 — Curate changes worth reporting to upper management
+## 3 — Curate changes worth reporting to upper management
 
 model: opus
 effort: medium
 
-You are step 4 of a chain preparing material for the payments monthly shareout. Working directory is the ai-workspace root.
+You are step 3 of a 4-step chain preparing material for the payments monthly shareout. Working directory is the ai-workspace root.
 
 Read `docs/investigations/payments-shareout-2026-07-prep.md` in full. It contains raw commits by repo, raw PRs, and a summary of the current shareout deck. Work only from what is in the doc — do not invent items, and do not re-run the gathering.
 
@@ -93,12 +69,12 @@ Order the shortlist by likely interest to management, highest first. Also add a 
 
 -----[NEXT_PROMPT]-----
 
-## 5 — Propose final deck changes
+## 4 — Propose final deck changes
 
 model: opus
 effort: high
 
-You are step 5 (final) of a chain preparing material for the payments monthly shareout. Working directory is the ai-workspace root.
+You are step 4 (final) of a 4-step chain preparing material for the payments monthly shareout. Working directory is the ai-workspace root.
 
 Read `docs/investigations/payments-shareout-2026-07-prep.md` in full — especially the deck-contents summary and the shortlist section. Work only from the doc.
 

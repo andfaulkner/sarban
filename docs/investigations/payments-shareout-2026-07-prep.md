@@ -1,14 +1,14 @@
 # Payments Monthly Shareout Prep — activity since 2026-06-17
 
-**Data window:** 2026-06-17 → 2026-07-15
-
-**Author under review:** Andrew Faulkner (andrew.faulkner@cloudbeds.com)
-
-**Status:** Step 1 of shareout prep chain — collecting commit activity. Later steps will append sections analyzing features, fixes, and other contributions.
+Data window: **2026-06-17 → 2026-07-15**. Author under review: andrew.faulkner@cloudbeds.com.
+Commits and PRs below were collected mechanically by `scripts/gather-shareout-data.sh`; later chain steps append the deck-contents summary, the management shortlist, and the proposed deck changes as further sections.
 
 ## Commits by repo
 
-### ai-workspace
+### ai-workspace (82 commits)
+
+```
+8cc299a 2026-07-15 feat: add blocked-agent timeout to claude-chain, deterministic shareout gatherer
 e6f620f 2026-07-15 docs: document additional cb CLI subcommands in CLAUDE.md
 948c467 2026-07-15 feat: add per-step model override to claude-chain
 e6a74c7 2026-07-15 docs(paym): update WCAG plans for ARIA landmark change; add secret-scan plan
@@ -90,16 +90,25 @@ c69c9da 2026-06-29 chore: deduplicate permissions allow list (310→301)
 d38f21c 2026-06-19 docs: mark fuzzy search complete, add create-reservation API task
 680e8c9 2026-06-19 claude: remove AI attribution restrictions and add payments shareout
 68c9803 2026-06-17 fix(standup): reference coworkers-common.md instead of nonexistent squad-members.md
+```
 
-### bookingengine-front
+### bookingengine-front (3 commits)
+
+```
 383e4fd2 2026-07-14 test(PAYM-16878): assert aria-haspopup=dialog renders on the learn-more button
 e33836ac 2026-07-12 index on main: 0bb324eb Merge pull request #1600 from cloudbeds/fix/BENG-4125-immersive-popup-apply-button
 5741f525 2026-07-06 fix(payment): PAYM-16878 announce Learn More dialog with aria-haspopup
+```
 
-### mfd-common-permissions
+### mfd-common-permissions (1 commits)
+
+```
 b573257 2026-06-22 feat(permissions): PAYM-16842 register restrict-credit-card-viewing flag
+```
 
-### mfd-folio
+### mfd-folio (87 commits)
+
+```
 bde9ab00 2026-07-07 test(authorizations): isolate widget hook tests from backend via source hook mock
 cd3bd130 2026-07-07 refactor(authorizations): encapsulate reads behind useAuthorizationsWithActions source hook
 ccff5ae1 2026-07-07 refactor(authorizations): grey out rows on empty availableActions instead of pending status
@@ -187,38 +196,11 @@ fb0335b7 2026-06-17 fix(authorizations): submit capture modal on Enter key press
 ad7426c4 2026-06-17 test: fix TypeScript errors in authorization tests
 beb81e2a 2026-06-17 fix: auto-focus and auto-select amount input in authorization capture
 24d58fd5 2026-06-17 feat(authorizations): PAYM-16745 consume PPS available-actions endpoint
+```
 
-### mfd-payments
+### mfd-payments (1 commits)
+
+```
 be27f906 2026-07-01 fix(import-cards): PAYM-16916 keep booking_id as string to prevent precision loss
+```
 
-### payment-sdk-workspaces
-ebcca56e 2026-07-15 index on feat/PAYM-16872-wcag-payment-form: c7110bda chore: merge fix-pt-demo into feat/PAYM-16872-wcag-payment-form
-649d1ca0 2026-07-15 fix: PAYM-16874 tighten gap between required-fields note and first section
-f0e05325 2026-07-14 fix(pt): clear stale island cookie when switching to manual-token demo mode
-54456afd 2026-07-14 style(pt): restore eslint formatting in demo App
-f4571b00 2026-07-14 docs(pt): attach App JSDoc to the App component in demo
-91fdc169 2026-07-14 fix(pt): surface missing propertyId as auth error in demo
-2f24d405 2026-07-14 fix(pt): always show property selector in manual-token demo mode
-c8f4866d 2026-07-14 fix(pt): let http-proxy manage request stream end in demo proxy
-cfd95c21 2026-07-14 fix(sdk): PAYM-16873 extend field-specific messages to PromptPay fields
-d7d6f6e7 2026-07-13 fix: PAYM-16872 use ARIA form landmark and translated validation messages
-a68bb032 2026-07-13 fix(pt): resolve PBL hash from URL path in demo, add SPA fallback
-24f27659 2026-07-13 fix(pt): support query-param PBL hash in demo alongside fragment
-c94e88e3 2026-07-13 fix(pt): read PBL hash from URL fragment before localStorage in demo
-5f716a3d 2026-07-13 fix(pt): auth demo via PBL hash or manual token instead of stale JWT
-ff527e80 2026-07-13 fix(pt): configure demo gateway and resolve frontend-logger/card-reader
-a4cc8148 2026-07-12 fix: PAYM-16873 add field-specific error messages for all required fields
-3e66fe6b 2026-07-12 fix(pt): use localhost proxy and strip Authorization header in demo
-99136e47 2026-07-02 fix: PAYM-16872 fix WCAG Level A/AA issues in payment form
-9a42e6c1 2026-06-26 fix(pbl): PAYM-16897 bump version before build so version info is accurate
-75736f5b 2026-06-26 fix(pbl): PAYM-16897 use 'Pay By Link loaded' in version banner
-db657c98 2026-06-26 feat(pbl): PAYM-16897 add debug version info display
-fc114bdb 2026-06-26 chore: add act configuration for local GitHub Actions testing
-501280b8 2026-06-25 fix(pbl): skip Slack notification for stage-only rollbacks
-f457feda 2026-06-25 fix(pbl): skip Slack notification for stage-only rollbacks
-65a0ab5b 2026-06-25 fix(pbl): update rollback version example to current release
-509e8510 2026-06-25 fix(pbl): update rollback version example to current release
-27b454f9 2026-06-25 fix(pbl): resolve prod-only rollback skip and add missing permissions
-
-**Repos checked with zero commits:** 
-gx-whistle-guest, mfd, mfd-common, mfd-common-externals, mfd-common-libs, mfd-core, mfd-docker-frontend, mfd-heads-and-beds, mfd-integrations, mfd-manage, mfd-modules, mfd-nextgen-components, mfd-remotes, mfd-root, mfd-translations, payments-configuration-service, webpack-module-federation-types-plugin
