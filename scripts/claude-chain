@@ -37,6 +37,9 @@
 #   --start-from N    Start from step N (1-indexed), skipping earlier steps
 #   --dry-run         Print what would run without launching agents
 #   --poll-interval S Seconds between status checks (default: 10)
+#   --blocked-timeout S  Fail a step whose agent sits blocked on a permission
+#                     prompt for S seconds (default: 900; the agent is left
+#                     running for manual triage via: claude agents)
 #   --stop-on-fail    Abort the chain if any step fails (default: continue)
 #   --pick            Show interactive file picker (used by ./cb menu)
 #   -h, --help        Show this help
@@ -61,6 +64,7 @@ fi
 # ─── Args ───────────────────────────────────────────────────────────────────
 
 POLL_INTERVAL=10
+BLOCKED_TIMEOUT=900
 START_FROM=1
 DRY_RUN=false
 STOP_ON_FAIL=false
@@ -77,6 +81,7 @@ while [[ $# -gt 0 ]]; do
     --start-from)  START_FROM="$2"; shift 2 ;;
     --dry-run)     DRY_RUN=true; shift ;;
     --poll-interval) POLL_INTERVAL="$2"; shift 2 ;;
+    --blocked-timeout) BLOCKED_TIMEOUT="$2"; shift 2 ;;
     --stop-on-fail)  STOP_ON_FAIL=true; shift ;;
     --pick)        PICK_MODE=true; shift ;;
     -h|--help)     usage 0 ;;
@@ -568,6 +573,8 @@ echo ""
 
 wait_for_agent() {
   local agent_name="$1"
+  local blocked_since=0
+  local blocked_warned=false
 
   if ! command -v jq &>/dev/null; then
     echo "Error: jq is required for polling (brew install jq)" >&2
@@ -594,10 +601,31 @@ wait_for_agent() {
         echo "  -> stopped by user"
         return 2 ;;
       unknown)
+        blocked_since=0
         echo "  -> agent not found (may still be starting...)" ;;
       blocked)
-        printf "\r  status: %-12s (waiting on input — check: claude agents)" "$state" ;;
+        local now
+        now=$(date +%s)
+        if [[ "$blocked_since" -eq 0 ]]; then
+          blocked_since=$now
+        fi
+        if ! $blocked_warned; then
+          blocked_warned=true
+          echo ""
+          echo "  ${YELLOW}!! agent is blocked on a permission prompt — approve it via:" \
+               "claude agents (auto-fails after ${BLOCKED_TIMEOUT}s)${RESET}"
+        fi
+        if [[ $((now - blocked_since)) -ge "$BLOCKED_TIMEOUT" ]]; then
+          echo ""
+          echo "  ${RED}-> BLOCKED for over ${BLOCKED_TIMEOUT}s with no approval —" \
+               "marking step failed. The agent is still blocked; resolve or stop" \
+               "it via: claude agents${RESET}"
+          return 1
+        fi
+        printf "\r  status: %-12s (waiting on input %ss/%ss — check: claude agents)" \
+          "$state" "$((now - blocked_since))" "$BLOCKED_TIMEOUT" ;;
       *)
+        blocked_since=0
         printf "\r  status: %-12s" "$state" ;;
     esac
   done
