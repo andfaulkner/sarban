@@ -15,7 +15,7 @@ This plan verifies the four audit findings addressed by the branch:
 |---|---|---|---|
 | [PAYM-16873](https://cloudbeds.atlassian.net/browse/PAYM-16873) | #103 Generic error message | 3.3.3 Error Suggestion (AA) | Field-specific error messages via new `fieldErrorMessages.ts` in both packages |
 | [PAYM-16874](https://cloudbeds.atlassian.net/browse/PAYM-16874) | #104 No instruction for mandatory fields | 3.3.2 Labels or Instructions (A) | "Fields marked with * are required" note; visually-hidden "(required)" on iframe field labels |
-| [PAYM-16875](https://cloudbeds.atlassian.net/browse/PAYM-16875) | #105 Missing grouping of form controls | 1.3.1 Info and Relationships (A) | `<form>` wrapper (`noValidate`); `fieldset`/`legend` per section |
+| [PAYM-16875](https://cloudbeds.atlassian.net/browse/PAYM-16875) | #105 Missing grouping of form controls | 1.3.1 Info and Relationships (A) | `role="form"` landmark wrapper (`aria-label="Payment form"`); `fieldset`/`legend` per section |
 | [PAYM-16880](https://cloudbeds.atlassian.net/browse/PAYM-16880) | #110 Radio receives focus twice | 2.4.3 Focus Order (A) | Payment-method radio removed from tab order and a11y tree (`tabIndex: -1`, `aria-hidden`) |
 
 **Explicitly OUT of scope** — not touched by this branch (all four are the Secure Online Payment "Learn More" link findings, which live outside this change set):
@@ -35,7 +35,7 @@ QA should NOT expect the "Learn More" link behavior to have changed. If you obse
 
 | File | Change |
 |---|---|
-| `CreditCardForm.tsx` | Wrapped in `<Box as="form" noValidate onSubmit={preventDefault}>`; `requiredFieldsNote` text at top; three `<Box as="fieldset">` sections, each with `<Heading as="legend" className="section-heading">` |
+| `CreditCardForm.tsx` | Wrapped in `<Box role="form" aria-label={t('paymentFormLabel')}>` (ARIA landmark, not a native `<form>` — avoids nesting inside the host page's form); `requiredFieldsNote` text at top; three `<Box as="fieldset">` sections, each with `<Heading as="legend" className="section-heading">` |
 | `CardInputControl.tsx` | `required: 'This is required'` → `getRequiredErrorMessage(t, fieldName)`; `'Invalid card number'` → `t('cardNumberInvalid')` (now translated) |
 | `InputControl.tsx`, `SelectControl.tsx` | Required errors routed through `getRequiredErrorMessage` |
 | `StripeCreditCardInputControl.tsx` | Same, plus `VisuallyHidden` "(required)" label suffix |
@@ -47,7 +47,7 @@ QA should NOT expect the "Learn More" link behavior to have changed. If you obse
 
 | File | Change |
 |---|---|
-| `PaymentCardForm.tsx` | `<Box as="form" className={paytokScopeClass} noValidate>`; `<Text className="RequiredFieldsNote">`; fieldsets `ContactFieldsSection` / `CardFieldsSection` / `BillingFieldsSection` (all also class `FieldsSection`), each with `<Heading as="legend" className="FieldsSectionHeading">` |
+| `PaymentCardForm.tsx` | `<Box role="form" aria-label={t('paymentFormLabel')} className={paytokScopeClass}>` (ARIA landmark, not a native `<form>`); `<Text className="RequiredFieldsNote">`; fieldsets `ContactFieldsSection` / `CardFieldsSection` / `BillingFieldsSection` (all also class `FieldsSection`), each with `<Heading as="legend" className="FieldsSectionHeading">` |
 | `TokenexIFrameControl.tsx` | Label gains `<VisuallyHidden> {t('requiredLabel')}</VisuallyHidden>` when required; errors via `getRequiredErrorMessage`/`getInvalidErrorMessage`; `isRequired` = always true except CVV follows `useCVV` |
 | `StripeElementControl.tsx` | Same VisuallyHidden treatment + specific required message |
 | `InputControl.tsx`, `SelectControl.tsx`, `ExpiryControl.tsx` | Specific messages (`ExpiryControl` → `cardExpireInvalid`) |
@@ -294,10 +294,12 @@ Background: the real card inputs live in **cross-origin iframes** (Tokenex/Token
 
 ### TC-5.1 DOM structure (fastest, do first)
 
+> **Implementation note (updated):** the wrapper is a `role="form"` ARIA landmark on a `<div>`, **not** a native `<form>` element. A native form was the original approach but was replaced because host pages (Booking Engine) embed the SDK inside their own `<form>`, and nested forms are invalid HTML. `role="form"` + `aria-label` exposes the identical form landmark to assistive tech. If you see a real `<form novalidate>` you are running a stale build.
+
 DevTools → Elements on the rendered form. Verify this shape (payment-tokenization; sdk analogous):
 
 ```html
-<form class="<paytok scope class>" novalidate>
+<div role="form" aria-label="Payment form" class="<paytok scope class>">
   <p class="RequiredFieldsNote">Fields marked with * are required</p>
   <fieldset class="ContactFieldsSection FieldsSection">
     <legend class="FieldsSectionHeading">Contact information</legend>
@@ -311,12 +313,12 @@ DevTools → Elements on the rendered form. Verify this shape (payment-tokenizat
     <legend class="FieldsSectionHeading">Billing Address Details</legend>
     …billing inputs…
   </fieldset>
-</form>
+</div>
 ```
 
 Checks:
 
-1. Element is a real `<form>` (rendered from `<Box as="form">`) with the `novalidate` attribute present.
+1. Wrapper element has `role="form"` and `aria-label="Payment form"` (translated per locale — `t('paymentFormLabel')`). There must be **no** SDK-rendered `<form>` element; on surfaces B/C the only `<form>` in the ancestor chain (if any) belongs to the host page, and the SDK landmark must not sit inside another `role="form"`/`<form>` **that the SDK itself rendered**.
 2. Each configured section is a real `<fieldset>`; the heading is a real `<legend>` (rendered from `<Heading as="legend">`). Sections not enabled by the property config are simply absent — that's fine.
 3. On the sdk form (`CreditCardForm`, surfaces B/C) the legends carry class `section-heading` and the same three titles: **Contact information**, **Payment details**, **Billing Address Details**.
 4. **Visual regression:** fieldsets are styled border-less/flush (`border:0; padding:0; margin:0`). Layout must look pixel-identical to production — any new boxes, indentation, or gaps = FAIL. Legends must still *look* like the previous section headings (legend elements have quirky default styling; the `Heading as="legend"` combo should neutralize it — confirm visually at 100% and 200% zoom).
@@ -330,13 +332,14 @@ Checks:
    > "Payment details, group — Card Number (required)…"
 3. The group name is announced **once on entry**, not on every field — that's correct native fieldset behavior.
 4. Rotor check: `VO+U` → Form Controls → all payment fields are listed; nothing floats outside the form.
+5. Landmark check: `VO+U` → Landmarks → a **"Payment form"** form landmark is listed (this is the `role="form"` + `aria-label` wrapper). On surfaces B/C it appears alongside the host page's own landmarks.
 
-### TC-5.3 Native validation stays suppressed (regression-critical)
+### TC-5.3 Submission behavior unchanged (regression-critical)
 
-The `<form>` element is semantics-only. Submission remains imperative (`submit()`/`validate()` via ref); the wrapper has `noValidate` and `onSubmit={e => e.preventDefault()}`.
+The wrapper is a `role="form"` landmark on a `<div>` — there is no SDK-rendered `<form>` element, so native browser form submission and validation cannot fire from the SDK's own markup. Submission remains imperative (`submit()`/`validate()` via ref). What still needs checking is that keyboard interaction doesn't trigger the **host page's** form (surfaces B/C embed the SDK inside their own `<form>`).
 
-1. With fields empty, click into any text input and press `Enter`.
-2. **Expected:** NO native browser validation bubble ("Please fill out this field"), NO page reload/navigation, no URL change. The SDK's inline errors are the only validation UI.
+1. With fields empty, click into any SDK text input and press `Enter`.
+2. **Expected:** NO native browser validation bubble ("Please fill out this field"), NO page reload/navigation, no URL change, no premature host-page submit. The SDK's inline errors are the only validation UI.
 3. On surface A, click the demo's submit → tokenization proceeds normally (watch DevTools → Network for the tokenize/payment call; the demo also logs via its `onTokenize`/`onError` handlers to the console).
 4. On surfaces B/C, complete TC-9.1 (happy path) — that is the authoritative check that the wrapper didn't break submission.
 
@@ -420,7 +423,7 @@ Checks (compare against the strings table at the top — copy/paste, don't eyeba
 
 ### TC-9.1 Happy-path payment (release blocker)
 
-The `<form>` wrapper around `PaymentCardForm` is the riskiest refactor in the diff. A broken submit = stop everything.
+The `role="form"` landmark wrapper around `PaymentCardForm` is the riskiest refactor in the diff. A broken submit = stop everything.
 
 1. Surface B or C, staging, English, valid data: `4111 1111 1111 1111` / `12/28` / `123` / any cardholder name; fill required contact/billing fields.
 2. Submit. **Expected:** tokenization succeeds and the payment/reservation completes exactly as on production. Watch DevTools → Network: the tokenize call fires once (no double-submit from the new form element), no 4xx from the payments API caused by the frontend.
@@ -479,9 +482,9 @@ Record pass/fail + tester + date per cell. `N/A` needs a one-line reason.
 | TC-4.1 Visible note | PASS 2026-07-07 (auto) | | | A: `<p class="RequiredFieldsNote">Fields marked with * are required` visible at top; still visible/unclipped at 200% zoom (CSS-zoom emulated) |
 | TC-4.2 Reading order | DOM-PROXY PASS 2026-07-07 | | | A: note precedes first form control in DOM order (`compareDocumentPosition`) |
 | TC-4.3 Iframe "(required)" | DOM-PROXY PASS 2026-07-07 | | | A: hidden `(required)` span (clip rect(0,0,0,0)/1px) present on exactly Card Number / Expire / CVV labels; absent on non-iframe fields; not visible on screen (screenshot). VO announcement check pending |
-| TC-5.1 form/fieldset/legend DOM | PASS 2026-07-07 (auto) | | | A: real `<form class="PaymentCardForm" novalidate>`; 2 fieldsets (`CardFieldsSection`, `BillingFieldsSection`) each with `<legend class="FieldsSectionHeading">`; Contact section absent — not configured in demo (allowed). Fieldsets borderless; layout clean |
+| TC-5.1 form/fieldset/legend DOM | STALE — retest | | | 2026-07-07 auto run passed against the earlier native-`<form novalidate>` implementation; commit `d7d6f6e7` replaced it with the `role="form"` landmark, so this result no longer reflects the branch. Re-run against updated TC-5.1 (expect `div[role="form"][aria-label="Payment form"]`) |
 | TC-5.2 Group announced | | | | |
-| TC-5.3 Native validation suppressed | PASS 2026-07-07 (auto) | | | A: `noValidate === true`; Enter in empty input → no native bubble, no reload, URL unchanged; full submit succeeds — Stripe tokenization returned `tok_…`, `onValidate {valid:true}` → `onTokenize`/`onSubmit` fired |
+| TC-5.3 Submission behavior unchanged | STALE — retest | | | 2026-07-07 auto run verified `noValidate === true` on the old native form; that element no longer exists. Enter-key/no-reload and happy-path submit behavior (Stripe `tok_…` returned) likely still hold but must be re-verified against updated TC-5.3 |
 | TC-6.1 Single tab stop | N/A (no selector) | | | multi-method property: |
 | TC-6.2 SR parity | N/A | | | |
 | TC-6.3 Selection works | N/A | | | |
