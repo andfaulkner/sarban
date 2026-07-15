@@ -32,19 +32,27 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb changes` | Compact view of repos with uncommitted changes |
 | `./cb pull` | Pull latest in all selected repos |
 | `./cb git <cmd>` | Any multi-repo git subcommand |
+| `./cb ticket` | Ticket-aware branch management (create, switch, status, list, archive) |
+| `./cb worktree` | Multi-repo worktree orchestration (create, enter, list, remove) |
 | `./cb jira-tickets` | Display your assigned Jira tickets sorted by status |
 | `./cb github-prs` | List your open GitHub pull requests with links |
 | `./cb launch-frontend` | Start the MFE Docker development environment |
 | `./cb fix-environment` | Diagnose and fix local dev environment issues |
 | `./cb rebuild-frontend` | Rebuild frontend Docker containers |
+| `./cb docker-monitor` | Real-time Docker container monitor TUI (stats, logs, actions) |
 | `./cb fix-git` | Fix git credential/auth issues |
 | `./cb standup` | Generate daily standup from recent work |
+| `./cb briefing` | View or generate morning standup briefing (auto-runs at 8:15 AM) |
+| `./cb slack-catchup` | Catch up on Slack — missed messages, unanswered threads, promises |
+| `./cb post-pr` | Post a PR to Slack with tagged reviewers |
+| `./cb chain` | Run a sequence of Claude prompts as chained background agents |
 | `./cb create-pbl` | Create a Pay By Link on staging |
 | `./cb create-reservation` | Create a test reservation on staging |
 | `./cb open-property` | Open a property dashboard in Chrome |
 | `./cb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
 | `./cb regenerate-api-routes` | Regenerate the API route map reference doc |
 | `./cb test` | Run workspace tests |
+| `./cb help` | Show available commands |
 
 ### `./cb setup` — The Setup Script
 
