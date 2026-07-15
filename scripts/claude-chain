@@ -24,12 +24,13 @@
 #
 #   ## Step 2 Name
 #
+#   model: haiku
 #   effort: medium
 #
 #   Prompt text for the second step.
 #
-# Chain-level metadata (effort, permissions, cwd) goes between the H1 and
-# the first H2. Per-step metadata goes right after the H2 heading. The
+# Chain-level metadata (model, effort, permissions, cwd) goes between the H1
+# and the first H2. Per-step metadata goes right after the H2 heading. The
 # delimiter -----[NEXT_PROMPT]----- separates steps.
 #
 # Options:
@@ -429,11 +430,13 @@ fi
 
 CHAIN_NAME=""
 CHAIN_CWD=""
+CHAIN_MODEL=""
 CHAIN_EFFORT=""
 CHAIN_PERMISSIONS=""
 
 step_names=()
 step_prompts=()
+step_models=()
 step_efforts=()
 step_permissions=()
 
@@ -442,6 +445,7 @@ parse_md() {
   local section="header"  # header | meta | step
   local current_name=""
   local current_prompt=""
+  local current_model=""
   local current_effort=""
   local current_permissions=""
   local in_step_meta=true
@@ -465,6 +469,7 @@ parse_md() {
       if [[ "$line" =~ ^([a-z_]+):\ *(.+) ]]; then
         local key="${BASH_REMATCH[1]}" val="${BASH_REMATCH[2]}"
         case "$key" in
+          model)       CHAIN_MODEL="$val" ;;
           effort)      CHAIN_EFFORT="$val" ;;
           permissions) CHAIN_PERMISSIONS="$val" ;;
           cwd)         CHAIN_CWD="$val" ;;
@@ -478,6 +483,7 @@ parse_md() {
       _finalize_step
       current_name=""
       current_prompt=""
+      current_model=""
       current_effort=""
       current_permissions=""
       in_step_meta=true
@@ -500,6 +506,7 @@ parse_md() {
         if [[ "$line" =~ ^([a-z_]+):\ *(.+) ]]; then
           local key="${BASH_REMATCH[1]}" val="${BASH_REMATCH[2]}"
           case "$key" in
+            model)       current_model="$val" ;;
             effort)      current_effort="$val" ;;
             permissions) current_permissions="$val" ;;
           esac
@@ -525,6 +532,7 @@ _finalize_step() {
   local name="${current_name:-step-$((${#step_names[@]} + 1))}"
   step_names+=("$name")
   step_prompts+=("$trimmed")
+  step_models+=("$current_model")
   step_efforts+=("$current_effort")
   step_permissions+=("$current_permissions")
 }
@@ -609,6 +617,7 @@ for (( i=0; i<STEP_COUNT; i++ )); do
 
   step_name="${step_names[$i]}"
   step_prompt="${step_prompts[$i]}"
+  model="${step_models[$i]:-$CHAIN_MODEL}"
   effort="${step_efforts[$i]:-$CHAIN_EFFORT}"
   permissions="${step_permissions[$i]:-$CHAIN_PERMISSIONS}"
 
@@ -618,6 +627,7 @@ for (( i=0; i<STEP_COUNT; i++ )); do
 
   if $DRY_RUN; then
     echo "  prompt: ${step_prompt:0:120}..."
+    [[ -n "$model" ]] && echo "  model: $model"
     [[ -n "$effort" ]] && echo "  effort: $effort"
     [[ -n "$permissions" ]] && echo "  permissions: $permissions"
     echo "  agent name: $agent_name"
@@ -632,6 +642,7 @@ for (( i=0; i<STEP_COUNT; i++ )); do
   cmd=(claude --bg)
   [[ -n "$CHAIN_CWD" ]] && cmd+=(--add-dir "$CHAIN_CWD")
   cmd+=(--name "$agent_name")
+  [[ -n "$model" ]] && cmd+=(--model "$model")
   [[ -n "$effort" ]] && cmd+=(--effort "$effort")
   [[ -n "$permissions" ]] && cmd+=(--permission-mode "$permissions")
   cmd+=("$step_prompt")
