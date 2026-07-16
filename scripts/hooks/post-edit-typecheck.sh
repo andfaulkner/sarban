@@ -5,7 +5,12 @@
 
 set -euo pipefail
 
-FILE_PATH="${CLAUDE_FILE_PATH:-}"
+# Hooks receive a JSON payload on stdin; the edited file path lives at
+# .tool_input.file_path (Edit/Write) or .tool_response.filePath. The old
+# CLAUDE_FILE_PATH env var is kept as a fallback for manual invocation.
+INPUT="$(cat 2>/dev/null || true)"
+FILE_PATH="$(jq -r '.tool_input.file_path // .tool_response.filePath // empty' <<<"$INPUT" 2>/dev/null || true)"
+[[ -z "$FILE_PATH" ]] && FILE_PATH="${CLAUDE_FILE_PATH:-}"
 
 # Exit early if no file path or not a TypeScript file
 [[ -z "$FILE_PATH" ]] && exit 0
