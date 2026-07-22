@@ -27,13 +27,12 @@ Audit items with no own ticket: **#57** upstream-only (documented on PAYM-17098)
 
 ## PRs
 
-**To review (open):**
-- SDK/CTC Moradainn fixes: https://github.com/cloudbeds/payment-sdk-workspaces/pull/467 (CI green)
-- SDK focus-visible (17076): https://github.com/cloudbeds/payment-sdk-workspaces/pull/466 (CI green)
-- BE SDK 5.9.3 bump: https://github.com/cloudbeds/bookingengine-front/pull/1606 (CI green)
-- BE Moradainn fixes: https://github.com/cloudbeds/bookingengine-front/pull/1608 (CI green)
-- BE payment theme (asterisk + invalid label): https://github.com/cloudbeds/bookingengine-front/pull/1613
+**To review (open) — consolidated 2026-07-22, one PR per repo:**
+- SDK/CTC — all Moradainn fixes + 17076 focus ring + invalid-label contrast: https://github.com/cloudbeds/payment-sdk-workspaces/pull/467
+- BE — SDK 5.9.3 bump + Moradainn fixes + asterisk/invalid-label theme: https://github.com/cloudbeds/bookingengine-front/pull/1608
 - GX payment theme (asterisk): https://github.com/cloudbeds/gx-whistle-guest/pull/868
+
+Superseded (closed, branches merged into the above): [#466](https://github.com/cloudbeds/payment-sdk-workspaces/pull/466) → #467; [#1606](https://github.com/cloudbeds/bookingengine-front/pull/1606), [#1613](https://github.com/cloudbeds/bookingengine-front/pull/1613) → #1608.
 
 **Already merged (context):** SDK [#464](https://github.com/cloudbeds/payment-sdk-workspaces/pull/464) (→ payment-sdk 5.9.3 / payment-tokenization 3.8.2, published 07-16) · BE [#1594](https://github.com/cloudbeds/bookingengine-front/pull/1594) · BE [#1607](https://github.com/cloudbeds/bookingengine-front/pull/1607) (BENG-4171) · BE [#1579](https://github.com/cloudbeds/bookingengine-front/pull/1579) (BENG-4058) · [mfd-common#3201](https://github.com/cloudbeds/mfd-common/pull/3201) · [mfd-payments#625](https://github.com/cloudbeds/mfd-payments/pull/625)
 
@@ -88,10 +87,10 @@ After the release path below completes, on `https://hotels.cloudbeds-stage.com/e
 
 ## Release path (after PR reviews)
 
-1. Merge SDK PRs [#467](https://github.com/cloudbeds/payment-sdk-workspaces/pull/467) and [#466](https://github.com/cloudbeds/payment-sdk-workspaces/pull/466).
+1. Merge the consolidated SDK PR [#467](https://github.com/cloudbeds/payment-sdk-workspaces/pull/467).
 2. Publish releases (manual `workflow_dispatch` in payment-sdk-workspaces): `cascade.ptok-to-pbl.yml` with patch increments → publishes **payment-tokenization 3.8.3** + **payment-sdk 5.9.4** and deploys PBL staging.
 3. Bump consumers to the new versions (each needs its own PR + review):
-   - bookingengine-front → `@cloudbeds/payment-sdk` ^5.9.4 (also merge [#1606](https://github.com/cloudbeds/bookingengine-front/pull/1606), [#1608](https://github.com/cloudbeds/bookingengine-front/pull/1608), and the BE theme PR first)
+   - bookingengine-front → `@cloudbeds/payment-sdk` ^5.9.4 (merge the consolidated [#1608](https://github.com/cloudbeds/bookingengine-front/pull/1608) first)
    - mfd-common + mfd-payments → `@cloudbeds/payment-tokenization` ^3.8.3
    - gx-whistle-guest → `@cloudbeds/payment-sdk` ^5.9.4 (also merge [#868](https://github.com/cloudbeds/gx-whistle-guest/pull/868); its PRs base off `staging`, not main)
 4. Release the frontends: BE — draft a `v1.15.x` GitHub Release/tag (tag-triggered deploy; carries #1594 + #1607 + everything above). mfd-common / mfd-payments / GX — their normal release trains.
