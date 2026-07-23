@@ -71,6 +71,12 @@ Open the link, expand **Card** if multiple payment methods show, then:
 3. Fill everything except **card number/expiry/CVC** → submit → ✅ focus lands *inside the card-number iframe* (typing enters digits). This step is why Case 1 must be a Stripe property.
 4. Fully valid (`4242 4242 4242 4242`, any future expiry/CVC) → submit → ✅ no focus jump; test payment proceeds (staging test gateway — expected).
 
+### Audit #57 — card-field errors announced on refocus (no own ticket; log under the epic)
+1. Submit with the card fields empty so Card Number shows "Required field".
+2. Inspect the Card Number block → its `div.chakra-form-control` (role="group") now carries `aria-describedby` pointing at the error message's id; the empty `<span aria-live="polite" role="status">` sits after the Stripe element.
+3. Click into another field, then click/Tab back into **Card Number** → the live-region span populates with `Card Number: Required field` (watch it in Elements), then clears on blur.
+4. With VoiceOver/NVDA: refocusing the errored card field announces the label + error with no extra keypress.
+
 > If the billing-address block (street/city/state/zip/country) doesn't render on this property, the country/billing checks can't run here — use the fallback surface below.
 
 ## Case 2 — Tokenex/CTC mirror (17095–17097 mirrors)
