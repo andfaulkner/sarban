@@ -663,3 +663,26 @@ branches per `.claude/base-branches.txt`):
   `workflow_dispatch`.
 - **§7.3 verification still pending** for both repos (post-merge `workflow_dispatch`
   dry-run per §9 step 1).
+
+### gx-whistle-guest (2026-07-24)
+
+- **PR:** https://github.com/cloudbeds/gx-whistle-guest/pull/869 — branch
+  `chore/PAYM-17182-payment-sdk-bump-workflow` → `staging`, adds
+  `.github/workflows/bump-payment-sdk.yml`. Opened via `/create-pr`; not merged, not
+  dispatched.
+- **Validation:** `actionlint` v1.7.7 pass; `bash -n` pass on all five `run` blocks.
+  Verified against a worktree of `origin/staging`: pin `^5.8.1`, `.nvmrc` = `22.18.0`,
+  `lockfileVersion: 3`, FontAwesome block in `unit-test.yml`, `release.yml` fires only on
+  push to `staging` — all matching the design's §4.3 assumptions.
+- **Deviations from §4.2/§4.3:** none functional. The file is a byte-level copy of the
+  shipped BENG `bump-payment-sdk.yml` (PR #1616) with exactly the §4.3/§8 deltas:
+  `BASE_BRANCH: staging`, commit/PR title `chore: upgrade @cloudbeds/payment-sdk to
+  <X.Y.Z>` (gx's looser convention, precedent `b6abe979`), and an expanded header comment
+  noting the master-default-branch constraint and that nothing releases until a human
+  merges (semantic-release + Vercel fire on push to `staging`, not on PRs; `chore:` does
+  not cut a version).
+- **Rollout reminder (§10):** `workflow_dispatch` works once the file is on `master`;
+  `repository_dispatch` requires the staging→master promotion (next CAB cycle).
+- **§7.3 verification still pending** (`CB_CI_WORKFLOW_TOKEN` visibility /
+  `FONTAWESOME_NPM_TOKEN` on this repo — post-merge `workflow_dispatch` dry-run per §9
+  step 1).
