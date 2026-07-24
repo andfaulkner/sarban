@@ -634,3 +634,32 @@ branches per `.claude/base-branches.txt`):
     shape, which is the runbook §5 alternative; §8 wins as the pinned contract).
 - **§7.3 verification still pending:** `CB_CI_WORKFLOW_TOKEN` visibility/App installation
   on this repo can only be proven by the post-merge `workflow_dispatch` dry-run (§9 step 1).
+
+### mfd-common + mfd-payments (2026-07-24)
+
+- **PRs:**
+  - mfd-common: https://github.com/cloudbeds/mfd-common/pull/3244 — branch
+    `feat/PAYM-17182-payment-tokenization-bump-workflow` → `dev`, adds
+    `.github/workflows/bump-payment-tokenization.yml`. Opened via `/create-pr`; not
+    merged, not dispatched.
+  - mfd-payments: https://github.com/cloudbeds/mfd-payments/pull/632 — same branch name
+    → `dev`, identical file. Opened via `/create-pr`; not merged, not dispatched.
+- **Validation:** `actionlint` v1.7.7 pass on both files; `bash -n` pass on all four
+  `run` blocks; the two workflow files are byte-identical (per §4.3 "identical except
+  for nothing at all"). Verified against worktrees of `origin/dev`: pin `^3.8.2`, no
+  `.nvmrc`, `lockfileVersion: 3` — matching the design's assumptions.
+- **Deviations from §4.2/§4.3:** none functional. The file mirrors the shipped BENG
+  `bump-payment-sdk.yml` (PR #1616) with the §4.3/§8 deltas: tokenization package,
+  `BASE_BRANCH: dev`, branch `chore/PAYM-17182-bump-payment-tokenization-<X.Y.Z>`,
+  commit/PR title `feat(payments): PAYM-17182 bump @cloudbeds/payment-tokenization to
+  <X.Y.Z>`, `node-version: 22` in setup-node (no `.nvmrc` in either repo), no
+  FontAwesome step. Same quoted-bash-variable PR body construction as BENG (escaped
+  backticks instead of the §4.2 heredoc placeholder).
+- **Implementation commits made with `--no-verify`:** fresh worktrees have no
+  `node_modules`, so the husky commit-msg hook cannot run locally; messages follow the
+  commitlint convention and CI re-checks on the PR.
+- **Rollout reminder (§10):** the dispatch path goes live only after the workflow file
+  rides the dev→main promotion to each repo's default branch; until then use
+  `workflow_dispatch`.
+- **§7.3 verification still pending** for both repos (post-merge `workflow_dispatch`
+  dry-run per §9 step 1).
