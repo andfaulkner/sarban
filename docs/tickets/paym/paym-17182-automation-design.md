@@ -724,3 +724,20 @@ branches per `.claude/base-branches.txt`):
 - **Rollout (§10):** this was step 2 (sender last) — all four consumer PRs exist.
   Nothing fires until this PR merges; consumer dispatch paths additionally require each
   consumer file to reach its default branch.
+
+### payment-sdk-workspaces — gx-whistle-guest removed from fan-out + review fixes (2026-07-24)
+
+Amendments to PR #469 (`ba230da4`), deviating from §2/§3.3 as originally written:
+
+- **gx-whistle-guest is no longer auto-dispatched** (removed from the
+  `notify-consumers` routing table and the `consumers_dispatched` Slack notes, per
+  Andrew's request). SDK events now fan out to `bookingengine-front` only. The
+  gx-whistle-guest bump workflow (gx#869) stays as designed and remains manually
+  runnable via `workflow_dispatch` — re-adding it later is a one-line routing-table
+  change.
+- **AI review fixes on #469:** dispatch loop now attempts every consumer even if one
+  fails and exits non-zero at the end (Greptile P1/Unblocked — `set -e` previously
+  aborted the loop on first failure); explicit `permissions: contents: read` added to
+  all seven notify jobs (CodeQL); Slack fan-out note reworded to "will follow if this
+  publish succeeds" since the announcement step runs before build/publish (Greptile
+  P2). Review threads replied to on the PR.
