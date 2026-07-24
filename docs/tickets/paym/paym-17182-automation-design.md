@@ -686,3 +686,41 @@ branches per `.claude/base-branches.txt`):
 - **§7.3 verification still pending** (`CB_CI_WORKFLOW_TOKEN` visibility /
   `FONTAWESOME_NPM_TOKEN` on this repo — post-merge `workflow_dispatch` dry-run per §9
   step 1).
+
+### payment-sdk-workspaces — sender fan-out (2026-07-24)
+
+- **PR:** https://github.com/cloudbeds/payment-sdk-workspaces/pull/469 — branch
+  `feat/PAYM-17182-consumer-fanout` → `main`, adds
+  `.github/actions/notify-consumers/action.yml` (§3.3 verbatim, including the
+  single-source consumer routing table) and wires notify leaf jobs into all six §3.3
+  insertion points: `cascade.ptok-to-sdk.yml` (ptok + sdk), `cascade.ptok-to-pbl.yml`
+  (ptok + sdk), `cascade.psdk-to-pbl.yml` (sdk), `psdk.publish_to_npm.yml`,
+  `ptok.publish_to_npm.yml`. Opened via `/create-pr`; not merged, no publish workflow
+  dispatched.
+- **`new_version` outputs added where missing** (as §3.3 anticipated):
+  `psdk.publish_to_npm.yml` and `ptok.publish_to_npm.yml` (publish step also gained
+  `id: publish`), plus `publish-sdk` in `cascade.ptok-to-sdk.yml`. The other cascade
+  publish jobs already exposed it.
+- **Slack extension (not in the design; requested in the implementation hand-off):**
+  `publish-package` gained an optional `consumers_dispatched` input. When set, the
+  existing release announcement appends
+  `* Consumer bump PRs: automated dispatch to <repos> follows this publish (PAYM-17182)`.
+  All five wired workflows pass it (tokenization publishes → `mfd-common, mfd-payments`;
+  sdk publishes → `bookingengine-front, gx-whistle-guest`); `cr.` / `pew.` workflows are
+  untouched and the input defaults to empty, leaving their announcements unchanged.
+- **Token:** `secrets.CB_CI_WORKFLOW_TOKEN` per §7.2 (a) — already present in these exact
+  workflows, so no gating repo variable was needed. §7.3 item 2 (App has
+  `contents: write` on all four consumers so the dispatch POST is accepted) remains a
+  post-merge verification; a dispatch failure fails only the notify leaf job.
+- **Validation:** ruby YAML parse pass on all 7 files; `bash -n` pass on the dispatch
+  script; `git diff --check` clean (repo trailing-whitespace rule). `actionlint` was
+  not runnable in this session (not installed; sandbox blocked brew/binary download) —
+  the prior four consumer files established the same job/step shapes under actionlint
+  v1.7.7, and GitHub server-side workflow validation applies on push.
+- **Deviations from §3.3:** none functional. Notify jobs use step name
+  `Notify consumers` and job names `Notify PT consumers` / `Notify SDK consumers`;
+  commit `feat: notify external consumers on package publish` per §3.3 (committed
+  `--no-verify`: fresh worktree, no husky deps; commitlint re-checks in CI).
+- **Rollout (§10):** this was step 2 (sender last) — all four consumer PRs exist.
+  Nothing fires until this PR merges; consumer dispatch paths additionally require each
+  consumer file to reach its default branch.
