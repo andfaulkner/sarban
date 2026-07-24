@@ -80,12 +80,21 @@ matters (its prompt is reproducible: audit every color token in both default the
    API calls via javascript_tool).
 2. Human: run the manual test passes (guide + plan). Record results; tickets stay In Review until
    witnessed (never auto-close — team rule).
-3. Reviews on #467, #1608, #868. Review requests to #payments_devs were never posted (earlier chain
-   failure) — use /post-pr-to-channel.
+3. Reviews on #467, #1608, #868. ✅ DONE 2026-07-23: all three posted to #payments_devs — #467 was
+   already posted at 17:18 EDT (the "never posted" note above was stale); #1608 and #868 posted at
+   18:50 EDT tagging Ruslan/Viktor/Alona/Wylan (same set as the #467 post). Awaiting reviews.
 4. Merge #467 → dispatch `cascade.ptok-to-pbl.yml` (workflow_dispatch, patch bumps) → publishes
    payment-tokenization 3.8.3 + payment-sdk 5.9.4 + deploys PBL staging.
+   ✅ DONE 2026-07-24: #467 merged by Andrew 13:26 UTC (approved by rbilash + viktormmarkov,
+   merge commit 75c6f354); cascade dispatched 13:36 UTC with patch bumps —
+   https://github.com/cloudbeds/payment-sdk-workspaces/actions/runs/30097530688.
+   PT 3.8.3 + SDK 5.9.4 published, PBL built, **Stage-GA released**. Prod-GA job left WAITING on
+   the prod-ga environment gate — deliberately NOT approved (prod waits for witnessed testing).
+   #868 approved by viktormmarkov (not merged); #1608 still awaiting review.
 5. Consumer bump PRs: BE → sdk ^5.9.4 (after merging #1608); mfd-common + mfd-payments → ptok ^3.8.3;
    gx-whistle-guest → sdk ^5.9.4 (after #868; base `staging`). Review each.
+   ⏳ PARTIAL 2026-07-24: mfd-common#3240 + mfd-payments#631 (ptok ^3.8.3, base dev) opened and
+   posted to #payments_devs. BE and GX sdk ^5.9.4 bumps still pending their PRs merging.
 6. Release frontends: BE = draft `v1.15.x` GitHub Release (tag-triggered deploy; carries #1594 + #1607 +
    #1608 — staging is still on v1.14.1 which predates ALL of these); mfd-common/mfd-payments/GX via
    their release trains. Landed check: `curl -s https://static1.cloudbeds-stage.com/booking-engine/latest/remote-entries.json | head -c 200`.
