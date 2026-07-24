@@ -542,9 +542,8 @@ edited.
 1. **Where:** Slide 13 (Other Updates) — add one bullet. (Condensed by request
    from a standalone achievement slide to a single point.)
    **Proposed content:**
-   - Front-desk card authorizations pilot-ready — capture/void actions now
-     driven live by the payments service with a streamlined capture screen;
-     groundwork for terminal charging at full-service hotels (Q3 revenue goal).
+   - Front-desk card authorizations pilot-ready — streamlined capture flow;
+     groundwork for terminal charging at full-service hotels (Q3 goal).
    **Why it earns the spot:** Directly advances the Q3
    terminal-authorization/new-revenue story and is the concrete, shipped work
    behind slide 16's forward-looking promise.
@@ -622,9 +621,9 @@ Restating the shortlist's Excluded list, with reasons, plus a further trim:
 - **Local CI / GitHub Actions tooling** — developer tooling.
 - **All ai-workspace commits (83)** — this workspace's own tooling, docs, and
   conventions; not a Payments product deliverable.
-- **Further trim (mine):** if slide count is tight, proposed slides 1–3 are the
-  priority order to keep. The payment-form half of the accessibility item (slide
-  3) is still in review — if the deck should show only shipped work, trim slide 3
-  to the live booking-dialog fix and clearer error messages, and hold the
-  payment-form claim until it merges.
+- **Further trim (mine):** if slide count is tight, keep the Other Updates
+  bullet (edit 1) and proposed slides 2–3 in that priority order. The
+  payment-form half of the accessibility item (edit 3) is still in review — if
+  the deck should show only shipped work, trim it to the live booking-dialog fix
+  and clearer error messages, and hold the payment-form claim until it merges.
 
