@@ -610,3 +610,27 @@ branches per `.claude/base-branches.txt`):
   §11 principle is "automate the toil between gates, not the gates".
 - **Default `GITHUB_TOKEN` for PR creation**: rejected — created PRs would not trigger
   consumer CI (see §7.2), which silently removes the safety net.
+
+## Implementation log
+
+### bookingengine-front (2026-07-24)
+
+- **PR:** https://github.com/cloudbeds/bookingengine-front/pull/1616 — branch
+  `feat/PAYM-17182-payment-sdk-bump-workflow` → `main`, adds
+  `.github/workflows/bump-payment-sdk.yml`. Opened via `/create-pr`; not merged, not
+  dispatched.
+- **Validation:** `actionlint` v1.7.7 pass; `bash -n` pass on all five `run` blocks
+  (shellcheck not available locally).
+- **Deviations from §4.2/§4.3:** none functional. Details:
+  - PR body is built in a quoted bash variable with escaped backticks instead of the
+    heredoc placeholder shown in §4.2 — an unquoted heredoc would command-substitute the
+    template's backticks. Content matches the §8 template, including omitting the
+    *Triggered by* line when `source_run_url` is absent.
+  - The FontAwesome registry step (§4.3) carries the same
+    `if: steps.guards.outputs.proceed == 'true'` gating as its neighbors (the §4.3
+    snippet omitted the `if:`).
+  - Automation commit message is `chore: bump @cloudbeds/payment-sdk to <X.Y.Z>` per the
+    binding §8 table (the task hand-off mentioned a `feat(deps): PAYM-17182 update …`
+    shape, which is the runbook §5 alternative; §8 wins as the pinned contract).
+- **§7.3 verification still pending:** `CB_CI_WORKFLOW_TOKEN` visibility/App installation
+  on this repo can only be proven by the post-merge `workflow_dispatch` dry-run (§9 step 1).
