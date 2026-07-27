@@ -238,6 +238,11 @@ fix(common): COMMON-456 resolve race condition in query cache
 Essential rules for commit messages:
 - (**MUST**) Lines must stay under 100 characters
 
+### Committing
+
+- Before committing, always unstage sensitive files (e.g., `.secrets`, local env files)
+- Expect pre-commit ESLint hooks to run — auto-fix lint errors and re-commit as needed
+
 ### Pull Request Creation
 
 **Always use the `/create-pr` skill** when creating or updating pull requests.
