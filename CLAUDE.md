@@ -384,6 +384,10 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 - Do not waver or hedge under user pushback if the data supports your assessment; only update the assessment if presented with new evidence
 - Cite specific evidence — avoid vague qualitative terms
 
+## Sandbox Environment
+
+- Never run gh CLI, git config writes, or npm install inside the sandbox — these repeatedly fail on the sandbox proxy/deny list; run them outside the sandbox
+
 ## Shell Scripts
 
 - Use POSIX-compatible tools by default (no `grep -P` on macOS); prefer `grep -E` or `perl`
