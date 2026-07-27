@@ -7,11 +7,11 @@ that session; re-verify PR/CI/Jira states before acting on them.
 
 **Three consolidated PRs (one per repo), all CI-green at last check, all awaiting review:**
 
-| PR | Contains | Notes |
-|---|---|---|
-| [payment-sdk-workspaces#467](https://github.com/cloudbeds/payment-sdk-workspaces/pull/467) | PAYM-17094–17097, PAYM-17076, audit #57 + #58 fixes, demo tooling (branch `feat/PAYM-16872-moradainn-a11y-fixes`) | Supersedes #466 (closed). PR body has per-ticket bullets incl. `{#57}` |
-| [bookingengine-front#1608](https://github.com/cloudbeds/bookingengine-front/pull/1608) | SDK 5.9.3 bump + Partial label map, iframe border contrast, `select-a-country` label, asterisk + invalid-label theme colors (branch `fix/PAYM-16872-moradainn-a11y-fixes`) | Supersedes #1606, #1613 (closed) |
-| [gx-whistle-guest#868](https://github.com/cloudbeds/gx-whistle-guest/pull/868) | `requiredIndicator: error.600` in payment theme (branch off `staging` — GX PRs base on staging, base-branches.txt is wrong) | Vercel check fails: Andrew needs the [Cloudbeds GX Vercel invite](https://vercel.com/teams/invite?teamId=team_sfiPaS5IDaEny0IjlYpiHYWl&teamName=Cloudbeds+GX&origin=github&commitId=5cf193f54513c0a0c7d8a87fdd6f1ca6a20f713e&gitUserLogin=andrew-s-faulkner&gitUserId=170451881&repoId=514077285); non-blocking |
+| PR                                                                                         | Contains                                                                                                                                                                   | Notes                                                                                                                                            |
+| ------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| [payment-sdk-workspaces#467](https://github.com/cloudbeds/payment-sdk-workspaces/pull/467) | PAYM-17094–17097, PAYM-17076, audit #57 + #58 fixes, demo tooling (branch `feat/PAYM-16872-moradainn-a11y-fixes`)                                                          | Supersedes #466 (closed). PR body has per-ticket bullets incl. `{#57}`                                                                           |
+| [bookingengine-front#1608](https://github.com/cloudbeds/bookingengine-front/pull/1608)     | SDK 5.9.3 bump + Partial label map, iframe border contrast, `select-a-country` label, asterisk + invalid-label theme colors (branch `fix/PAYM-16872-moradainn-a11y-fixes`) | Supersedes #1606, #1613 (closed)                                                                                                                 |
+| [gx-whistle-guest#868](https://github.com/cloudbeds/gx-whistle-guest/pull/868)             | `requiredIndicator: error.600` in payment theme (branch off `staging` — GX PRs base on staging, base-branches.txt is wrong)                                                | Vercel check fails: Andrew needs a Cloudbeds GX Vercel team invite (pending invite is in his email; or ask the GX team to re-send); non-blocking |
 
 **Commits added to #467 during this session** (beyond the original Moradainn set):
 `875da639` invalid-label error.600 (SDK+CTC) · `d86a2b76` merge of #466 (17076 focus ring) ·
@@ -50,7 +50,8 @@ matters (its prompt is reproducible: audit every color token in both default the
    PBLs and fill the placeholders in the browser test guide (below). Chosen properties: **335459**
    (Alona TEST onboarding US, Stripe Platform, PBL✓) and **923344** (Vanilla Villas, DLocal/Tokenex,
    PBL✓, known reservation-room-id 40947861). Commands are in the guide.
-2. **GX Vercel invite** (link above) — clears #868's only red check.
+2. **GX Vercel invite** (accept the pending email invite, or ask the GX team to re-send) — clears
+   #868's only red check.
 3. **BE Crowdin**: 3 Learn More aria-label keys pending translation in 31 locales (self-heals; optional:
    ask the BE Crowdin owner to prioritize).
 
