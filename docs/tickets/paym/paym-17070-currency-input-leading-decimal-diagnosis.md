@@ -11,22 +11,22 @@ Two interacting defects, both observable in real code:
 `"$ .00"` with the caret sitting after the separator. RNF's `numAsString` is `"."`.
 
 **Defect B — CurrencyInput's controlled echo loop clobbers the caret.**
-`CurrencyInput.tsx:93-101` re-parses the *display* string (`"$ .00"`) with `parseCurrency` →
+`CurrencyInput.tsx:93-101` re-parses the _display_ string (`"$ .00"`) with `parseCurrency` →
 `parseFloat(".00").toFixed(2)` → `"0.00"` and emits it. The consumer (RHF Controller /
 `CurrencyInputFieldWithValidation`) echoes `"0.00"` back into the `value` prop. RNF sees
 `value ("0.00") !== numAsString (".")` → force-reformats to `"$ 0.00"` and runs caret-diff
-correction, which inserts a `0` *before* the separator and strands the caret in the integer part.
+correction, which inserts a `0` _before_ the separator and strands the caret in the integer part.
 The next keystrokes (`0`, `2`) land left of the decimal → **$20.00** (or `$0.20`/other, depending
 on where the caret lands — the exact corrupted output is what Step 1 records).
 
 Why `0.02` works today: for every keystroke of the "good" path, the echoed normalized value
-round-trips through `format()` to the *identical* formatted string (`"0"` → echo `"0.00"` →
+round-trips through `format()` to the _identical_ formatted string (`"0"` → echo `"0.00"` →
 `"$ 0.00"` which is what was already displayed), so the reformat is a no-op and the caret is
 untouched. Only the leading-`.` state produces an echo whose reformat visibly differs.
 
 **Approach 4 (upgrade RNF) is a dead end:** the lockfile already resolves `^5.3.1` → **5.4.5**
 (current latest 5.x as of knowledge cutoff; npm registry is unreachable from the sandbox — verify
-`npm view react-number-format version` at implementation time). 5.4.5 contains a *partial* fix for
+`npm view react-number-format version` at implementation time). 5.4.5 contains a _partial_ fix for
 this family of bugs (`isCharacterSame`, issue #851, es.js lines 1224-1236) but it is gated on
 `value === 0` (numeric zero), which never matches our string-valued controlled usage.
 
@@ -55,28 +55,34 @@ keystroke pair, and the existing `onChange` → `parseCurrency` emission runs un
 default insertion happens after all keydown handlers, so `preventDefault` from our handler is
 effective.)
 
-Paste of `.02`: by the same trace, the *value* comes out correct (`numAsString ".02"` → emitted
+Paste of `.02`: by the same trace, the _value_ comes out correct (`numAsString ".02"` → emitted
 `"0.02"`), but the echo reformats `"$ .02"` → `"$ 0.02"` and may displace the caret. Add an
 `onPaste` normalization (same guard, prepend `0` to clipboard text that starts with an allowed
 separator, optionally after a `-`) **only if the Step-1 paste test shows an actual wrong value or
 a follow-up-typing corruption** — decide from observation, not inference.
 
 ### Why not the other candidates
-1. **`onValueChange` + emit `values.value`** — would also fix the echo (echoing `"."` round-trips
-   to the same `"$ .00"`), but it changes the emitted contract for *every* keystroke in every MFE
-   (`"5"` instead of `"5.00"`, transient `"0."` in RHF form state, values in API payloads built
-   from form state). Too broad for a VIP bug fix. Worth a separate hardening ticket.
-3. **`isAllowed`** — blocking the `.` keystroke silently *drops* it, so `.02` becomes `$2.00` (a
-   different silent corruption) unless paired with visible validation; worse UX than normalizing.
-5. **Drop/conditional `fixedDecimalScale`** — changes while-typing display for all consumers;
-   highest regression risk; violates the "display behavior must not change" constraint.
+
+Five approaches were considered. Approach 2 is the chosen fix above; Approach 4 (upgrade RNF) is
+ruled out in the Diagnosis section. The remaining three:
+
+- **Approach 1: `onValueChange` + emit `values.value`** — would also fix the echo (echoing `"."`
+  round-trips to the same `"$ .00"`), but it changes the emitted contract for _every_ keystroke in
+  every MFE (`"5"` instead of `"5.00"`, transient `"0."` in RHF form state, values in API payloads
+  built from form state). Too broad for a VIP bug fix. Worth a separate hardening ticket.
+- **Approach 3: `isAllowed`** — blocking the `.` keystroke silently _drops_ it, so `.02` becomes
+  `$2.00` (a different silent corruption) unless paired with visible validation; worse UX than
+  normalizing.
+- **Approach 5: Drop/conditional `fixedDecimalScale`** — changes while-typing display for all
+  consumers; highest regression risk; violates the "display behavior must not change" constraint.
 
 ## Step-by-step plan (TDD order)
 
-### Phase 1 — mfd-common (`/Users/andrew.faulkner/projects/cloudbeds/repos/mfd-common`, branch off `dev`, e.g. `PAYM-17070-currency-input-leading-decimal`)
+### Phase 1 — mfd-common (`repos/mfd-common`, branch off `dev`, e.g. `PAYM-17070-currency-input-leading-decimal`)
 
 **Step 1 — Write the failing real-RNF test file first.**
 New file: `src/components/CurrencyInput/__tests__/CurrencyInput.numberFormatIntegration.test.tsx`
+
 - **No** `jest.mock('react-number-format')` and **no** `jest.mock('@/libs/currency')` (unlike the
   existing `CurrencyInput.test.tsx`, which stays as-is for prop-wiring coverage).
 - Mock only `@cloudbeds/ui-library`'s `Input` as a thin `forwardRef` plain `<input>` that spreads
@@ -89,7 +95,7 @@ New file: `src/components/CurrencyInput/__tests__/CurrencyInput.numberFormatInte
   `user.keyboard('{Backspace}')`), asserting both the rendered display value and the last emitted
   `onChange` string (and post-blur state, since `fixedDecimalScale` also pads on blur).
 
-Observation matrix (all as AC-shaped assertions; run once *before* fixing and record the actual
+Observation matrix (all as AC-shaped assertions; run once _before_ fixing and record the actual
 corrupted outputs in the PR description — this confirms/corrects the inferred mechanism):
 | Case | Config | Expected after fix |
 |---|---|---|
@@ -114,6 +120,7 @@ the chosen interception still applies — only the PR explanation changes. If pa
 without help, skip the `onPaste` handler.
 
 **Step 3 — Implement.**
+
 - New file `src/components/CurrencyInput/getLeadingDecimalNormalization.ts` — a **pure** helper
   (repo convention: `type` not `interface`, named export, one concern per file), signature along
   the lines of:
@@ -139,6 +146,7 @@ EU `'€ ,5'` → `'0.50'`, `'$ .'` → documents current output (`'NaN'` from
 `parseFloat('.').toFixed(2)`) so any future change there is deliberate.
 
 **Step 5 — Existing test files.**
+
 - `CurrencyInput.test.tsx` (fully mocked): keep; add one wiring assertion if the mock surface
   changes (it shouldn't — `onKeyDown` isn't part of the mocked `NumericFormat` contract).
 - `CurrencyInputFieldWithValidation.test.tsx`: unchanged (mocks CurrencyInput entirely).
@@ -148,7 +156,7 @@ EU `'€ ,5'` → `'0.50'`, `'$ .'` → documents current output (`'NaN'` from
 **Step 6 — `npm run check`** (lint + typecheck + full test), plus
 `npm run test:coverage:changes` for the coverage gate.
 
-### Phase 2 — mfd-common-mocks (`/Users/andrew.faulkner/projects/cloudbeds/repos/mfd-common-mocks`)
+### Phase 2 — mfd-common-mocks (`repos/mfd-common-mocks`)
 
 `src/mfdCommon/Components/CurrencyInput/CurrencyInput.tsx` (the mock all MFE tests consume) uses
 real RNF but omits `decimalScale`/`fixedDecimalScale` and the fix — this is why folio tests can't
@@ -157,7 +165,7 @@ see runtime behavior. Update it to mirror the real component: add `decimalScale=
 version (folio pins `^1.45.0`, so `1.46.0`). Note: mocks resolve RNF 5.3.4 transitively in folio —
 the fix is separator-level and version-independent, but say so in the PR.
 
-### Phase 3 — mfd-folio regression (`/Users/andrew.faulkner/projects/cloudbeds/repos/mfd-folio`, branch off `dev`)
+### Phase 3 — mfd-folio regression (`repos/mfd-folio`, branch off `dev`)
 
 - Bump `@cloudbeds/mfd-common-mocks` to the new version.
 - Add a leading-decimal case to `src/components/AmountInput/__tests__/AmountInput.test.tsx`
@@ -166,7 +174,7 @@ the fix is separator-level and version-independent, but say so in the PR.
   (AddPaymentForm, DetermineAmountFlow, RefundPaymentForm, AddTaxFeeForm, AdjustChargeForm,
   PriceInput, AddRoomRevenueForm, AddBulkPaymentForm) + TransactionAmountInput. Because the mock
   now applies `fixedDecimalScale`, some existing folio assertions on displayed values may need
-  padding updates (`"5"` → `"$ 5.00"`) — these diffs are *evidence the mock now matches runtime*,
+  padding updates (`"5"` → `"$ 5.00"`) — these diffs are _evidence the mock now matches runtime_,
   not regressions; review each individually.
 
 ### Phase 4 — Manual verification via module federation
@@ -187,6 +195,7 @@ the fix is separator-level and version-independent, but say so in the PR.
    pairing the mfd-common branch with folio `dev`.
 
 ### Rollout notes
+
 - **mfd-common merge to `dev` → continuous deploy; all MFEs consume the fixed remote at runtime
   with no consumer releases.** The mocks bump is test-infrastructure only and can trail.
 - **Feature flag: not recommended.** It's a deterministic bug fix in a low-level shared input;
@@ -197,12 +206,13 @@ the fix is separator-level and version-independent, but say so in the PR.
 - If prod needs it before the normal train, the hotfix path is `cb-mfe:create-mfe-hotfix`.
 
 ### Risks & edge cases (tracked in the test matrix above)
+
 - **Programmatic insert + React 18 controlled input**: must use the native value setter (or
   `setRangeText`) so React's value tracker registers the dispatched `input` event; validated by
   the userEvent tests (userEvent fires real key events → our keydown path runs in jsdom).
 - **Caret after insert**: we set it explicitly after the separator; RNF's own caret correction
   then runs on its normal path. Asserted by "continue typing after ." cases.
-- **Select-all replacement**: guard checks digits *outside* the selection, not just field
+- **Select-all replacement**: guard checks digits _outside_ the selection, not just field
   emptiness.
 - **Backspace-to-empty then `.`**: covered — field has no digits, guard fires. Also note RNF
   itself blocks deleting the separator when `fixedDecimalScale` is set (es.js 1152-1160), so
@@ -213,15 +223,16 @@ the fix is separator-level and version-independent, but say so in the PR.
 - **precision 0 (JPY)**: interception skipped; RNF drops the separator natively.
 - **precision 3**: scale-agnostic (helper inserts only `0` + separator).
 - **Negative amounts**: lone `-` contains no digits → typing `.` after `-` yields `-0.` correctly.
-- **IME / mobile virtual keyboards**: keydown may arrive as `Unidentified`; the emitted *value*
+- **IME / mobile virtual keyboards**: keydown may arrive as `Unidentified`; the emitted _value_
   remains correct even if the display shortcut doesn't fire (parseCurrency still normalizes).
   Residual display-only risk; note in PR, optionally add a `beforeinput` fallback later.
 - **Mock divergence**: mfd-common-mocks update (Phase 2) is what keeps consumer test suites honest
   going forward; without it, folio tests keep passing against non-runtime behavior.
 
 ### Critical files
-- /Users/andrew.faulkner/projects/cloudbeds/repos/mfd-common/src/components/CurrencyInput/CurrencyInput.tsx
-- /Users/andrew.faulkner/projects/cloudbeds/repos/mfd-common/src/components/CurrencyInput/__tests__/CurrencyInput.numberFormatIntegration.test.tsx (new)
-- /Users/andrew.faulkner/projects/cloudbeds/repos/mfd-common/src/components/CurrencyInput/getLeadingDecimalNormalization.ts (new)
-- /Users/andrew.faulkner/projects/cloudbeds/repos/mfd-common-mocks/src/mfdCommon/Components/CurrencyInput/CurrencyInput.tsx
-- /Users/andrew.faulkner/projects/cloudbeds/repos/mfd-folio/src/components/AmountInput/__tests__/AmountInput.test.tsx
+
+- `repos/mfd-common/src/components/CurrencyInput/CurrencyInput.tsx`
+- `repos/mfd-common/src/components/CurrencyInput/__tests__/CurrencyInput.numberFormatIntegration.test.tsx` (new)
+- `repos/mfd-common/src/components/CurrencyInput/getLeadingDecimalNormalization.ts` (new)
+- `repos/mfd-common-mocks/src/mfdCommon/Components/CurrencyInput/CurrencyInput.tsx`
+- `repos/mfd-folio/src/components/AmountInput/__tests__/AmountInput.test.tsx`
