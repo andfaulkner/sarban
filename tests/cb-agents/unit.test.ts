@@ -239,7 +239,7 @@ describe("tag", () => {
     const sidecar = readSidecar();
 
     expect(sidecar["wcag1111"].category).toBe("WCAG");
-    expect(sidecar["chain111"].category).toBe("CHAIN");
+    expect(sidecar["chain111"].category).toBe("C");
     expect(sidecar["jira1111"].category).toBe("PAYM");
     expect(sidecar["slack111"].category).toBe("SLACK");
     // PR detection
@@ -524,7 +524,7 @@ describe("auto-categorize regex patterns", () => {
     ["code review for auth module", "REVIEW"],
     ["standup generation", "INSIGHTS"],
     ["Slack catchup analysis", "SLACK"],
-    ["Some Chain [1/3] step", "CHAIN"],
+    ["Some Chain [1/3] step", "C"],
     ["pr #12 errors", "PR"],
     ["random task no pattern", ""],
   ];
