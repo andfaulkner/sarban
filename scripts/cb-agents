@@ -82,28 +82,74 @@ if [[ ! -f "$HELPER" ]]; then
   exit 1
 fi
 
-# install-automation — copy launchd plist and load it
+# install-automation — install the daily archive job for the current platform
 if [[ "$1" == "install-automation" ]]; then
-  PLIST_SRC="$SCRIPT_DIR/automation/com.aiw.agents-archive.plist"
-  PLIST_DST="$HOME/Library/LaunchAgents/com.aiw.agents-archive.plist"
+  DAILY_SCRIPT="$SCRIPT_DIR/cb-agents-archive-daily.sh"
+  LOG_PATH="$HOME/.claude/aiw-agents-archive.log"
 
-  if [[ ! -f "$PLIST_SRC" ]]; then
-    echo -e "${RED}Error: plist not found at $PLIST_SRC${RESET}" >&2
+  if [[ ! -f "$DAILY_SCRIPT" ]]; then
+    echo -e "${RED}Error: daily script not found at $DAILY_SCRIPT${RESET}" >&2
     exit 1
   fi
 
-  echo -e "${BOLD}Installing launchd retention job...${RESET}"
-  mkdir -p "$HOME/Library/LaunchAgents"
-  cp "$PLIST_SRC" "$PLIST_DST"
-  echo -e "  Copied plist to ${CYAN}$PLIST_DST${RESET}"
+  case "$(uname -s)" in
+    Darwin)
+      TEMPLATE="$SCRIPT_DIR/automation/com.aiw.agents-archive.plist.template"
+      PLIST_DST="$HOME/Library/LaunchAgents/com.aiw.agents-archive.plist"
 
-  # Unload first if already loaded (ignore errors)
-  launchctl bootout "gui/$(id -u)/com.aiw.agents-archive" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$PLIST_DST"
-  echo -e "  ${GREEN}Loaded${RESET} com.aiw.agents-archive (runs daily at 08:00)"
-  echo ""
-  echo -e "  To unload:  ${DIM}launchctl bootout gui/\$(id -u)/com.aiw.agents-archive${RESET}"
-  echo -e "  Log file:   ${DIM}~/.claude/aiw-agents-archive.log${RESET}"
+      if [[ ! -f "$TEMPLATE" ]]; then
+        echo -e "${RED}Error: plist template not found at $TEMPLATE${RESET}" >&2
+        exit 1
+      fi
+
+      echo -e "${BOLD}Installing launchd retention job...${RESET}"
+      mkdir -p "$HOME/Library/LaunchAgents"
+      sed -e "s|__DAILY_SCRIPT__|$DAILY_SCRIPT|g" \
+          -e "s|__LOG_PATH__|$LOG_PATH|g" \
+          "$TEMPLATE" > "$PLIST_DST"
+      echo -e "  Wrote plist to ${CYAN}$PLIST_DST${RESET}"
+
+      launchctl bootout "gui/$(id -u)/com.aiw.agents-archive" 2>/dev/null || true
+      launchctl bootstrap "gui/$(id -u)" "$PLIST_DST"
+      echo -e "  ${GREEN}Loaded${RESET} com.aiw.agents-archive (runs daily at 08:00)"
+      echo ""
+      echo -e "  To unload:  ${DIM}launchctl bootout gui/\$(id -u)/com.aiw.agents-archive${RESET}"
+      echo -e "  Log file:   ${DIM}$LOG_PATH${RESET}"
+      ;;
+
+    Linux)
+      UNIT_DIR="$HOME/.config/systemd/user"
+      SVC_TEMPLATE="$SCRIPT_DIR/automation/aiw-agents-archive.service.template"
+      TIMER_SRC="$SCRIPT_DIR/automation/aiw-agents-archive.timer"
+
+      if [[ ! -f "$SVC_TEMPLATE" ]] || [[ ! -f "$TIMER_SRC" ]]; then
+        echo -e "${RED}Error: systemd unit files not found in $SCRIPT_DIR/automation/${RESET}" >&2
+        exit 1
+      fi
+
+      echo -e "${BOLD}Installing systemd user timer...${RESET}"
+      mkdir -p "$UNIT_DIR"
+      sed -e "s|__DAILY_SCRIPT__|$DAILY_SCRIPT|g" \
+          -e "s|__LOG_PATH__|$LOG_PATH|g" \
+          "$SVC_TEMPLATE" > "$UNIT_DIR/aiw-agents-archive.service"
+      cp "$TIMER_SRC" "$UNIT_DIR/aiw-agents-archive.timer"
+      echo -e "  Wrote units to ${CYAN}$UNIT_DIR/${RESET}"
+
+      systemctl --user daemon-reload
+      systemctl --user enable --now aiw-agents-archive.timer
+      echo -e "  ${GREEN}Enabled${RESET} aiw-agents-archive.timer (runs daily at 08:00)"
+      echo ""
+      echo -e "  To disable: ${DIM}systemctl --user disable --now aiw-agents-archive.timer${RESET}"
+      echo -e "  To check:   ${DIM}systemctl --user status aiw-agents-archive.timer${RESET}"
+      echo -e "  Log file:   ${DIM}$LOG_PATH${RESET}"
+      ;;
+
+    *)
+      echo -e "${RED}Unsupported platform: $(uname -s)${RESET}" >&2
+      echo -e "Supported: macOS (launchd), Linux (systemd)" >&2
+      exit 1
+      ;;
+  esac
   exit 0
 fi
 

@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# Daily retention job for cb agents — run by launchd at 08:00.
+# Daily retention job for cb agents — run by launchd/systemd at 08:00.
 # Archives terminal jobs older than 30 days, then auto-tags untagged jobs.
 
 set -euo pipefail
 
-CB="/Users/andrew.faulkner/projects/cloudbeds/cb"
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+CB="$SCRIPT_DIR/../cb"
 
 echo ""
 echo "=== cb agents archive-daily: $(date -u '+%Y-%m-%dT%H:%M:%SZ') ==="
