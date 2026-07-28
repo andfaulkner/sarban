@@ -1,7 +1,7 @@
 # Claude Agents — Implementation Handoff
 
 **Date:** 2026-07-28
-**Branch:** `cb-agents` (11 commits, 3636 lines added across 17 files)
+**Branch:** `cb-agents` (15 commits, 3683 lines added across 18 files)
 **Status:** Complete — verified end-to-end. Two manual installs remain.
 
 ---
@@ -46,36 +46,68 @@ A complete agent management layer on top of `claude agents`, implemented as bash
 
 ---
 
-## Verification Results (2026-07-28)
+## Verification Results (2026-07-28, step 7 re-verification)
 
 ### 1. Tests
 
 ```
 60 passed (60) — cb-agents/unit.test.ts
+Full workspace: 508 passed, 7 failed in 2 test files, 20 skipped
 ```
 
-Full workspace: 2 pre-existing failures (`clone-repos`, `fix-environment/drift`) unrelated to this branch. Both exist on `main` with identical failures.
+The 7 failures are pre-existing in 2 unrelated test files:
+- `clone-repos/unit.test.ts` (6 failures) — `DEFAULT_CLONE_REPOS` count mismatch after `mfd-nextgen-components` was added
+- `fix-environment/drift.test.ts` (1 failure) — scope drift guard for issues 4+
+
+Both predate this branch and are unrelated to the agents feature.
 
 ### 2. CLI Commands Against Live Data
 
-**`cb agents list`** — 27 live jobs displayed with date, state, category, pin, name columns.
+**`cb agents list`** — 40 live jobs displayed with date, state, category, pin, name columns.
 
-**`cb agents list --archived`** — 140 archived jobs displayed with `YY-MM-DD [CAT] Title` naming.
+**`cb agents list --archived`** — 78 archived jobs in `~/.claude/jobs-archive/`, displayed with `YY-MM-DD [CAT] Title` naming.
 
-**`cb agents list --tag WCAG --sort date`** — 4 WCAG jobs filtered correctly (matches both sidecar categories and auto-detected name categories).
+**`cb agents list --tag WCAG --sort date`** — 10 WCAG-tagged jobs filtered and sorted correctly. Matches both sidecar categories and auto-detected name patterns across live and archived jobs:
+
+```
+  d6d9e9c3 done  26-07-27 [WCAG]  26-07-27 [WCAG] wcag tickets type conversion
+  196e5e57 done  26-07-27 [WCAG]  [WCAG] Fix release on BENG
+  ...
+  9cc08949 done  26-07-10 [WCAG]  26-07-10 [WCAG] wcag manual test plan
+```
 
 **`cb agents list --chain`** — Chain steps collapsed into group headers:
 ```
-▸ CB Agents Organizer (3/7 steps: 2 done, 1 working)
-▸ PAYM-16872 Moradainn Audit Items 59–64 (8/9 steps: ...)
-▸ PAYM-16916 Fix booking_id precision loss (1/3 steps: 1 blocked)
+▸ [CLAUDE] CB Agents Organizer (5/7 steps: 4 done, 1 working)
+▸ PAYM-16872 Moradainn Audit Items 59–64 (2/9 steps: 2 done)
+▸ CB Agents Organizer (3/7 steps: 3 done)
+▸ 26-07-28 [CHAIN] CB Agents Organizer (5/7 steps: 5 done)
+▸ 26-07-24 [CHAIN] PAYM-17182 — Automate payment-sdk/tokenization… (3/6 steps)
 ```
+
+**`cb agents list --group chain`** — Not implemented. Returns argparse error. This is the documented `--chain` deviation (see Deviations section).
 
 ### 3. Doctor and Zombies
 
-**`cb agents doctor`** — Passed: `✓ All checks passed.`
+**`cb agents doctor`** — 1 informational finding:
+```
+⚠  Sidecar has 7 entries for unknown job IDs
+```
+These are stale sidecar entries for 7 chain jobs deleted via `claude rm` before the archive system existed. All 7 are `CHAIN` category. The doctor code correctly checks both live and archived directories (`lines 749-758 of cb-agents-helper.py`). This is a data quality issue, not a code bug — the orphaned entries are harmless.
 
-**`cb agents zombies`** — Lists 15 zombie jobs without prompting for removal. Includes note about legitimately active sessions (this chain, parent chain).
+**`cb agents zombies`** — Lists 9 zombie jobs without prompting for removal:
+```
+  4fb03d09 blocked  1w  PAYM-16916 Fix booking_id…
+  227339c9 blocked  1w  2026-07-17 /insights
+  953a1425 working  4d  [WCAG] FINALIZATION
+  cf6427b1 blocked <1d  onboarding guide (pinned)
+  dfba4bf9 blocked <1d  glossary-llm definitions
+  70520749 blocked <1d  [AIW] [CLAUDE] Clean up claude agents
+  30f44760 blocked <1d  wcag finalization handoff
+  57838afb working <1d  [CLAUDE] CB Agents Organizer [7/7]…
+  62b4118d working <1d  folio actions dropdown error
+```
+Includes legitimately active sessions (`57838afb` = this verification step, `62b4118d` = concurrent session). Never prompts for removal — output only.
 
 ### 4. claude-chain Regression
 
@@ -87,23 +119,28 @@ Category correctly prefixed.
 
 **Without `category:` frontmatter** (`paym-16872-2026-07-17-prompt.md`):
 ```
-agent name: PAYM-16872 Moradainn Audit Items 59–64 Chain [1/9] 1 — ...
+agent name: PAYM-16872 Moradainn Audit Items 59–64 Chain [1/9] 1 — …
 ```
-No prefix, existing behavior preserved.
+No prefix, existing behavior preserved. No regression.
 
 ### 5. Artifact Validation
 
-- **Plist:** `plutil -lint` → OK
-- **Hook script:** `bash -n` → OK (no syntax errors)
+- **Plist:** `plutil -lint scripts/automation/com.aiw.agents-archive.plist` → `OK`
+- **Hook script:** `bash -n scripts/automation/agents-sessionend-hook.sh` → no syntax errors
 
 ### 6. Git Status
 
 ```
 On branch cb-agents
-nothing to commit, working tree clean
+Changes not staged for commit:
+    modified:   docs/tickets/paym/evidence/paym-16872/17096-country-placeholder.png
+    modified:   docs/tickets/paym/evidence/paym-16872/17097-focus-first-invalid.png
+    modified:   docs/tickets/paym/paym-16872-moradainn-items-59-64-plan.md
+Untracked files:
+    docs/tickets/paym/evidence/paym-16872/17094-17095-border-and-autocomplete.png
 ```
 
-No `.env`, `.secrets`, or sensitive files staged. All 11 commits have `Co-Authored-By` trailers.
+Dirty files are unrelated PAYM-16872 working evidence (screenshots, plan doc) — not part of this branch's scope. No `.env`, `.secrets`, or sensitive files. All 15 commits on `cb-agents` have `Co-Authored-By` trailers (verified per-commit).
 
 ---
 
@@ -116,7 +153,8 @@ No `.env`, `.secrets`, or sensitive files staged. All 11 commits have `Co-Author
 | Jobs before sweep | 165 |
 | Auto-tagged | 62 |
 | Archived | 147 |
-| Jobs remaining (live) | 18 |
+| Jobs remaining (live) | 40 (as of step 7 re-verify; new sessions created since sweep) |
+| Archived jobs on disk | 78 |
 | Pinned jobs (protected) | 12 |
 | Orphaned pins pruned | 8 (20 → 12, prior step) |
 | Pins orphaned now | 0 |
@@ -142,7 +180,7 @@ re-archived successfully.
 
 ## Zombies Awaiting Andrew's Confirmation
 
-8 zombie jobs (stale blocked/working). Per decision #4,
+5 zombie jobs warranting removal (stale blocked/working). Per decision #4,
 removal requires interactive `claude rm <id>`.
 
 | ID | State | Age | Name |
@@ -150,17 +188,16 @@ removal requires interactive `claude rm <id>`.
 | 4fb03d09 | blocked | 1w | PAYM-16916 Fix booking_id… [3/3] |
 | 227339c9 | blocked | 1w | 2026-07-17 /insights |
 | 953a1425 | working | 4d | [WCAG] FINALIZATION |
-| cf6427b1 | blocked | <1d | onboarding guide (pinned) |
 | dfba4bf9 | blocked | <1d | glossary-llm definitions |
 | 30f44760 | blocked | <1d | wcag finalization handoff |
-| 70520749 | working | <1d | Clean up claude agents (pinned) |
-| a934c879 | working | <1d | CB Agents Organizer [6/7] |
 
-`a934c879` (active sweep session), `70520749` (parent
-chain), and `cf6427b1` (pinned) should be left alone.
+**Leave alone:**
+- `70520749` — parent chain session (pinned)
+- `cf6427b1` — onboarding guide (pinned, revisit)
+- `57838afb` — this verification step (active)
+- `62b4118d` — folio actions dropdown error (active concurrent session)
 
-To remove the rest: `claude rm <id>` for each, from a
-normal terminal.
+To remove stale zombies: `claude rm <id>` for each, from a normal terminal.
 
 ---
 
@@ -217,3 +254,4 @@ Full details: `docs/investigations/claude-agents-phase0-findings.md`
 | `--tag` filters sidecar tags only | `--tag` matches tags, categories, AND auto-detected name patterns | Original design left categories unreachable via `--tag` since `tag --auto` populates `category` not `tags`. Fixed in verification pass |
 | Dashboard: "fzf-based or Python/Textual" | Python curses (no external deps) | Avoids requiring fzf or Textual install; works on stock macOS Python |
 | Plan listed `--group chain` in command table | Not needed — `--chain` covers this | Simpler API surface |
+| "11 commits, 3636 lines across 17 files" | 15 commits, 3683 lines across 18 files | Accumulated during verification fixes (archive date format, extra bracket-prefix stripping, handoff updates) |
