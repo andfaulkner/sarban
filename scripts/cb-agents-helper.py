@@ -525,6 +525,7 @@ def cmd_archive(args):
         )
         # Strip existing date/bracket prefixes to avoid duplication
         clean_name = re.sub(r"^\d{2}-\d{2}-\d{2}\s+", "", name)
+        clean_name = re.sub(r"^\[\d{4}-\d{2}-\d{2}\]\s+", "", clean_name)
         clean_name = re.sub(r"^\[[\w-]+\]\s*", "", clean_name)
         clean_name = re.sub(r"^\[[\w-]+\]\s*", "", clean_name)
         archived_name = f"{date_str}"
