@@ -1372,8 +1372,9 @@ maybe_migrate_repos() {
 # ─── Phase 12: Install agents automation ──────────────────────────────────────
 
 setup_agents_automation() {
+  [[ "$(uname -s)" != "Darwin" ]] && return
+
   local plist_label="com.aiw.agents-archive"
-  local plist_dst="$HOME/Library/LaunchAgents/$plist_label.plist"
   local cb_agents="$WORKSPACE_DIR/scripts/cb-agents"
 
   [[ ! -x "$cb_agents" ]] && return
