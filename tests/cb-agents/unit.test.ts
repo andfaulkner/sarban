@@ -1,0 +1,503 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
+
+const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
+const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
+const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+let fixtureDir: string;
+let jobsDir: string;
+let archiveDir: string;
+let sidecarPath: string;
+let archiveLogPath: string;
+
+function makeJob(
+  id: string,
+  overrides: Record<string, unknown> = {},
+): void {
+  const dir = join(jobsDir, id);
+  mkdirSync(dir, { recursive: true });
+  const state = {
+    state: "done",
+    name: `Test job ${id.slice(0, 8)}`,
+    nameSource: "auto",
+    template: "claude",
+    createdAt: "2026-06-15T10:00:00.000Z",
+    updatedAt: "2026-06-15T10:05:00.000Z",
+    sessionId: `${id}-session`,
+    daemonShort: id.slice(0, 8),
+    cwd: "/tmp/test",
+    tokens: 100,
+    ...overrides,
+  };
+  writeFileSync(join(dir, "state.json"), JSON.stringify(state, null, 2));
+}
+
+function writePins(ids: string[]): void {
+  writeFileSync(join(jobsDir, "pins.json"), JSON.stringify(ids));
+}
+
+async function run(
+  ...args: string[]
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const { execaSync } = await import("execa");
+  try {
+    const result = execaSync("python3", [CB_AGENTS_HELPER, ...args], {
+      env: {
+        ...process.env,
+        CB_AGENTS_JOBS_DIR: jobsDir,
+        CB_AGENTS_SIDECAR: sidecarPath,
+        CB_AGENTS_ARCHIVE_DIR: archiveDir,
+        CB_AGENTS_ARCHIVE_LOG: archiveLogPath,
+      },
+    });
+    return { stdout: result.stdout, stderr: result.stderr, exitCode: 0 };
+  } catch (err: any) {
+    return {
+      stdout: err.stdout || "",
+      stderr: err.stderr || "",
+      exitCode: err.exitCode ?? 1,
+    };
+  }
+}
+
+function readSidecar(): Record<string, any> {
+  if (!existsSync(sidecarPath)) return {};
+  return JSON.parse(readFileSync(sidecarPath, "utf8"));
+}
+
+// ── Setup / Teardown ────────────────────────────────────────────────────────
+
+beforeEach(() => {
+  fixtureDir = join(tmpdir(), `cb-agents-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  jobsDir = join(fixtureDir, "jobs");
+  archiveDir = join(fixtureDir, "jobs-archive");
+  sidecarPath = join(fixtureDir, "aiw-agents-meta.json");
+  archiveLogPath = join(fixtureDir, "aiw-agents-archive.log");
+  mkdirSync(jobsDir, { recursive: true });
+});
+
+afterEach(() => {
+  rmSync(fixtureDir, { recursive: true, force: true });
+});
+
+// ── Syntax ──────────────────────────────────────────────────────────────────
+
+describe("script syntax", () => {
+  it("cb-agents passes bash -n", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("bash", ["-n", CB_AGENTS]);
+  });
+
+  it("cb-agents-helper.py passes py_compile", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("python3", ["-m", "py_compile", CB_AGENTS_HELPER]);
+  });
+});
+
+// ── List ────────────────────────────────────────────────────────────────────
+
+describe("list", () => {
+  it("lists jobs sorted by date (newest first)", async () => {
+    makeJob("aaaa1111", {
+      name: "Old job",
+      createdAt: "2026-06-01T10:00:00.000Z",
+    });
+    makeJob("bbbb2222", {
+      name: "New job",
+      createdAt: "2026-06-20T10:00:00.000Z",
+    });
+
+    const { stdout } = await run("list");
+    const lines = stdout.split("\n").filter((l) => l.trim());
+    expect(lines.length).toBe(2);
+    expect(lines[0]).toContain("New job");
+    expect(lines[1]).toContain("Old job");
+  });
+
+  it("filters by state", async () => {
+    makeJob("aaaa1111", { name: "Done job", state: "done" });
+    makeJob("bbbb2222", { name: "Failed job", state: "failed" });
+
+    const { stdout } = await run("list", "--state", "failed");
+    expect(stdout).toContain("Failed job");
+    expect(stdout).not.toContain("Done job");
+  });
+
+  it("outputs JSON with --json", async () => {
+    makeJob("aaaa1111", { name: "JSON test", state: "done" });
+
+    const { stdout } = await run("list", "--json");
+    const data = JSON.parse(stdout);
+    expect(data).toHaveLength(1);
+    expect(data[0].name).toBe("JSON test");
+    expect(data[0].state).toBe("done");
+    expect(data[0].id).toBe("aaaa1111");
+  });
+
+  it("shows chain clustering with --chain", async () => {
+    makeJob("step1111", {
+      name: "PAYM-123 Chain [1/3] 1 — First step",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("step2222", {
+      name: "PAYM-123 Chain [2/3] 2 — Second step",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("step3333", {
+      name: "PAYM-123 Chain [3/3] 3 — Third step",
+      template: "bg",
+      state: "blocked",
+    });
+
+    const { stdout } = await run("list", "--chain");
+    expect(stdout).toContain("PAYM-123");
+    expect(stdout).toContain("3/3 steps");
+    expect(stdout).toContain("2 done");
+    expect(stdout).toContain("1 blocked");
+  });
+
+  it("reports empty when no jobs exist", async () => {
+    const { stdout } = await run("list");
+    expect(stdout).toContain("No live jobs found");
+  });
+});
+
+// ── Tag ─────────────────────────────────────────────────────────────────────
+
+describe("tag", () => {
+  it("sets category on a job", async () => {
+    makeJob("aaaa1111", { name: "Some job" });
+
+    await run("tag", "aaaa1111", "--category", "WCAG");
+    const sidecar = readSidecar();
+    expect(sidecar["aaaa1111"].category).toBe("WCAG");
+  });
+
+  it("adds tags to a job", async () => {
+    makeJob("aaaa1111", { name: "Some job" });
+
+    await run("tag", "aaaa1111", "keep", "important");
+    const sidecar = readSidecar();
+    expect(sidecar["aaaa1111"].tags).toContain("keep");
+    expect(sidecar["aaaa1111"].tags).toContain("important");
+  });
+
+  it("auto-categorizes based on name patterns", async () => {
+    makeJob("wcag1111", { name: "[WCAG] Fix accessibility" });
+    makeJob("pr111111", { name: "Review PR mfd-core#100" });
+    makeJob("chain111", { name: "Some Chain [1/3] step" });
+    makeJob("jira1111", { name: "PAYM-16872 Fix payment" });
+    makeJob("slack111", { name: "Slack catchup analysis" });
+    makeJob("plain111", { name: "random task with no pattern" });
+
+    const { stdout } = await run("tag", "--auto");
+    const sidecar = readSidecar();
+
+    expect(sidecar["wcag1111"].category).toBe("WCAG");
+    expect(sidecar["chain111"].category).toBe("CHAIN");
+    expect(sidecar["jira1111"].category).toBe("PAYM");
+    expect(sidecar["slack111"].category).toBe("SLACK");
+    // PR detection
+    expect(sidecar["pr111111"].category).toBe("PR");
+    // No match — should not be in sidecar
+    expect(sidecar["plain111"]).toBeUndefined();
+  });
+
+  it("skips already-categorized jobs on --auto", async () => {
+    makeJob("aaaa1111", { name: "[WCAG] Fix something" });
+    // Pre-populate sidecar with a different category
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({ aaaa1111: { category: "CUSTOM" } }),
+    );
+
+    await run("tag", "--auto");
+    const sidecar = readSidecar();
+    expect(sidecar["aaaa1111"].category).toBe("CUSTOM");
+  });
+});
+
+// ── Archive ─────────────────────────────────────────────────────────────────
+
+describe("archive", () => {
+  it("dry-runs by default (does not move)", async () => {
+    makeJob("aaaa1111", {
+      name: "Old done job",
+      state: "done",
+      createdAt: "2026-05-01T10:00:00.000Z",
+      updatedAt: "2026-05-01T10:05:00.000Z",
+    });
+
+    const { stdout } = await run("archive", "--older-than", "30d");
+    expect(stdout).toContain("Dry run");
+    expect(stdout).toContain("Would archive 1 job(s)");
+    // Job should still be in place
+    expect(existsSync(join(jobsDir, "aaaa1111", "state.json"))).toBe(true);
+  });
+
+  it("archives a specific job with --yes", async () => {
+    makeJob("aaaa1111", {
+      name: "Archive me",
+      state: "done",
+      createdAt: "2026-05-01T10:00:00.000Z",
+    });
+
+    const { stdout } = await run("archive", "aaaa1111", "--yes");
+    expect(stdout).toContain("Archived");
+    // Moved to archive
+    expect(existsSync(join(jobsDir, "aaaa1111"))).toBe(false);
+    expect(existsSync(join(archiveDir, "aaaa1111", "state.json"))).toBe(true);
+
+    // Name should be updated with date prefix
+    const archived = JSON.parse(
+      readFileSync(join(archiveDir, "aaaa1111", "state.json"), "utf8"),
+    );
+    expect(archived.name).toMatch(/^\[2026-05-01\]/);
+
+    // Sidecar should record originalName
+    const sidecar = readSidecar();
+    expect(sidecar["aaaa1111"].originalName).toBe("Archive me");
+    expect(sidecar["aaaa1111"].archivedAt).toBeTruthy();
+
+    // Archive log should exist
+    expect(existsSync(archiveLogPath)).toBe(true);
+    const log = readFileSync(archiveLogPath, "utf8");
+    expect(log).toContain("ARCHIVE aaaa1111");
+  });
+
+  it("skips pinned jobs in bulk archive", async () => {
+    makeJob("pinned11", {
+      name: "Pinned job",
+      state: "done",
+      updatedAt: "2026-05-01T10:00:00.000Z",
+    });
+    writePins(["pinned11"]);
+
+    const { stdout } = await run("archive", "--older-than", "1d", "--yes");
+    expect(stdout).toContain("No jobs eligible");
+    expect(existsSync(join(jobsDir, "pinned11"))).toBe(true);
+  });
+
+  it("skips jobs tagged 'keep'", async () => {
+    makeJob("keep1111", {
+      name: "Keep this",
+      state: "done",
+      updatedAt: "2026-05-01T10:00:00.000Z",
+    });
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({ keep1111: { tags: ["keep"] } }),
+    );
+
+    const { stdout } = await run("archive", "--older-than", "1d", "--yes");
+    expect(stdout).toContain("No jobs eligible");
+  });
+
+  it("skips non-terminal jobs in bulk archive", async () => {
+    makeJob("working1", {
+      name: "Still working",
+      state: "working",
+      updatedAt: "2026-05-01T10:00:00.000Z",
+    });
+
+    const { stdout } = await run("archive", "--older-than", "1d", "--yes");
+    expect(stdout).toContain("No jobs eligible");
+  });
+});
+
+// ── Restore ─────────────────────────────────────────────────────────────────
+
+describe("restore", () => {
+  it("restores an archived job with original name", async () => {
+    // Set up an archived job
+    const archiveJobDir = join(archiveDir, "aaaa1111");
+    mkdirSync(archiveJobDir, { recursive: true });
+    writeFileSync(
+      join(archiveJobDir, "state.json"),
+      JSON.stringify({
+        state: "done",
+        name: "[2026-05-01] [WCAG] Fix something",
+        createdAt: "2026-05-01T10:00:00.000Z",
+        sessionId: "aaaa1111-session",
+      }),
+    );
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({
+        aaaa1111: {
+          originalName: "Fix something",
+          archivedAt: "2026-06-01T00:00:00Z",
+          category: "WCAG",
+        },
+      }),
+    );
+
+    const { stdout } = await run("restore", "aaaa1111");
+    expect(stdout).toContain("Restored");
+    expect(stdout).toContain("Fix something");
+
+    // Job should be back in live dir
+    expect(existsSync(join(jobsDir, "aaaa1111", "state.json"))).toBe(true);
+    expect(existsSync(join(archiveDir, "aaaa1111"))).toBe(false);
+
+    // Name should be restored
+    const restored = JSON.parse(
+      readFileSync(join(jobsDir, "aaaa1111", "state.json"), "utf8"),
+    );
+    expect(restored.name).toBe("Fix something");
+
+    // Sidecar should be cleaned up
+    const sidecar = readSidecar();
+    expect(sidecar["aaaa1111"]?.archivedAt).toBeUndefined();
+    expect(sidecar["aaaa1111"]?.originalName).toBeUndefined();
+  });
+});
+
+// ── Zombies ─────────────────────────────────────────────────────────────────
+
+describe("zombies", () => {
+  it("lists blocked and working jobs", async () => {
+    makeJob("zombie11", { name: "Stuck job", state: "blocked" });
+    makeJob("zombie22", { name: "Hanging job", state: "working" });
+    makeJob("healthy1", { name: "Done job", state: "done" });
+
+    const { stdout } = await run("zombies");
+    expect(stdout).toContain("2 zombie job(s)");
+    expect(stdout).toContain("Stuck job");
+    expect(stdout).toContain("Hanging job");
+    expect(stdout).not.toContain("Done job");
+  });
+
+  it("reports no zombies when none exist", async () => {
+    makeJob("healthy1", { name: "Done job", state: "done" });
+
+    const { stdout } = await run("zombies");
+    expect(stdout).toContain("No zombie jobs found");
+  });
+});
+
+// ── Pins ────────────────────────────────────────────────────────────────────
+
+describe("pins", () => {
+  it("shows pinned jobs and detects orphans", async () => {
+    makeJob("real1111", { name: "Real pinned job", state: "done" });
+    writePins(["real1111", "gone1111"]);
+
+    const { stdout } = await run("pins");
+    expect(stdout).toContain("Real pinned job");
+    expect(stdout).toContain("ORPHANED");
+    expect(stdout).toContain("1 orphaned pin(s)");
+  });
+
+  it("handles empty pins", async () => {
+    const { stdout } = await run("pins");
+    expect(stdout).toContain("No pinned jobs");
+  });
+});
+
+// ── Doctor ──────────────────────────────────────────────────────────────────
+
+describe("doctor", () => {
+  it("passes with healthy data", async () => {
+    makeJob("aaaa1111", { name: "Good job", state: "done" });
+    writePins([]);
+
+    const { stdout } = await run("doctor");
+    // Category registry warning is expected (test env won't have it at the
+    // workspace path) — but no other issues
+    expect(stdout).toContain("Scanned 1 live job(s)");
+  });
+
+  it("detects missing required fields", async () => {
+    const dir = join(jobsDir, "bad11111");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "state.json"),
+      JSON.stringify({ state: "done" }),
+    );
+
+    const { stdout } = await run("doctor");
+    expect(stdout).toContain("missing required fields");
+  });
+
+  it("detects orphaned pins", async () => {
+    makeJob("real1111", { name: "Real job", state: "done" });
+    writePins(["real1111", "ghost111"]);
+
+    const { stdout } = await run("doctor");
+    expect(stdout).toContain("orphaned");
+  });
+});
+
+// ── Archive round-trip ──────────────────────────────────────────────────────
+
+describe("archive → restore round-trip", () => {
+  it("preserves state.json content through archive and restore", async () => {
+    makeJob("round111", {
+      name: "Round trip test",
+      state: "done",
+      createdAt: "2026-05-01T10:00:00.000Z",
+      tokens: 5000,
+    });
+
+    // Read original
+    const original = JSON.parse(
+      readFileSync(join(jobsDir, "round111", "state.json"), "utf8"),
+    );
+
+    // Archive
+    await run("archive", "round111", "--yes");
+    expect(existsSync(join(jobsDir, "round111"))).toBe(false);
+    expect(existsSync(join(archiveDir, "round111"))).toBe(true);
+
+    // Restore
+    await run("restore", "round111");
+    expect(existsSync(join(jobsDir, "round111"))).toBe(true);
+    expect(existsSync(join(archiveDir, "round111"))).toBe(false);
+
+    // Verify restored content matches original
+    const restored = JSON.parse(
+      readFileSync(join(jobsDir, "round111", "state.json"), "utf8"),
+    );
+    expect(restored.name).toBe(original.name);
+    expect(restored.state).toBe(original.state);
+    expect(restored.tokens).toBe(original.tokens);
+    expect(restored.createdAt).toBe(original.createdAt);
+  });
+});
+
+// ── Auto-categorize patterns ────────────────────────────────────────────────
+
+describe("auto-categorize regex patterns", () => {
+  const cases: Array<[string, string]> = [
+    ["[WCAG] Fix release on BENG", "WCAG"],
+    ["[PSW] unblocked greptile issues", "PSW"],
+    ["[AIW] [CLAUDE] Clean up agents", "AIW"],
+    ["PAYM-16872 Moradainn audit", "PAYM"],
+    ["CORE-1234 Fix something", "CORE"],
+    ["Review PR mfd-core#100", "PR"],
+    ["code review for auth module", "REVIEW"],
+    ["standup generation", "INSIGHTS"],
+    ["Slack catchup analysis", "SLACK"],
+    ["Some Chain [1/3] step", "CHAIN"],
+    ["pr #12 errors", "PR"],
+    ["random task no pattern", ""],
+  ];
+
+  for (const [input, expected] of cases) {
+    it(`"${input}" → ${expected || "(none)"}`, async () => {
+      makeJob("test1111", { name: input });
+
+      const { stdout } = await run("list", "--json");
+      const data = JSON.parse(stdout);
+      expect(data[0].category).toBe(expected);
+    });
+  }
+});
