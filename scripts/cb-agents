@@ -61,6 +61,8 @@ show_help() {
   _row "pins"                      "Show pins and detect orphaned entries"
   _row "doctor"                    "Validate schema and data integrity"
   echo ""
+  _row "install-automation"         "Install the launchd retention plist"
+  echo ""
   echo -e "  ${BOLD}Overrides${RESET} (for testing)"
   _row "--jobs-dir PATH"           "Use alternate jobs directory"
   _row "--sidecar PATH"            "Use alternate sidecar file"
@@ -78,6 +80,31 @@ fi
 if [[ ! -f "$HELPER" ]]; then
   echo -e "${RED}Error: helper not found at $HELPER${RESET}" >&2
   exit 1
+fi
+
+# install-automation — copy launchd plist and load it
+if [[ "$1" == "install-automation" ]]; then
+  PLIST_SRC="$SCRIPT_DIR/automation/com.aiw.agents-archive.plist"
+  PLIST_DST="$HOME/Library/LaunchAgents/com.aiw.agents-archive.plist"
+
+  if [[ ! -f "$PLIST_SRC" ]]; then
+    echo -e "${RED}Error: plist not found at $PLIST_SRC${RESET}" >&2
+    exit 1
+  fi
+
+  echo -e "${BOLD}Installing launchd retention job...${RESET}"
+  mkdir -p "$HOME/Library/LaunchAgents"
+  cp "$PLIST_SRC" "$PLIST_DST"
+  echo -e "  Copied plist to ${CYAN}$PLIST_DST${RESET}"
+
+  # Unload first if already loaded (ignore errors)
+  launchctl bootout "gui/$(id -u)/com.aiw.agents-archive" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$PLIST_DST"
+  echo -e "  ${GREEN}Loaded${RESET} com.aiw.agents-archive (runs daily at 08:00)"
+  echo ""
+  echo -e "  To unload:  ${DIM}launchctl bootout gui/\$(id -u)/com.aiw.agents-archive${RESET}"
+  echo -e "  Log file:   ${DIM}~/.claude/aiw-agents-archive.log${RESET}"
+  exit 0
 fi
 
 # dash subcommand uses its own script (curses TUI)
