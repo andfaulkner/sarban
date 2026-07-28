@@ -321,6 +321,17 @@ def wrap_transcript(segments, width):
     return lines
 
 
+def _file_stamp(path):
+    """(mtime, size) change stamp for a file, or None if unreadable."""
+    if not path:
+        return None
+    try:
+        st = os.stat(path)
+        return (st.st_mtime, st.st_size)
+    except OSError:
+        return None
+
+
 def _build_grouped_rows(enriched, group_mode):
     if group_mode == "category":
         key_fn = lambda e: e["category"] or "(uncategorized)"
@@ -476,10 +487,29 @@ class Dashboard:
                 if not self._handle_key(ch):
                     return
 
+    def _real_escape(self):
+        """
+        True if a just-read ESC was a lone keypress. When ncurses fails to
+        translate a terminal sequence (e.g. unknown modifier combos), the
+        ESC prefix leaks through — swallow the trailing bytes and treat it
+        as no-op instead of quitting.
+        """
+        self.scr.nodelay(True)
+        try:
+            nxt = self.scr.getch()
+            if nxt == -1:
+                return True
+            while self.scr.getch() != -1:
+                pass
+            return False
+        finally:
+            self.scr.nodelay(False)
+            self.scr.timeout(100)
+
     def _handle_key(self, ch):
         nrows = len(self.rows)
 
-        if ch == ord("q") or ch == 27:
+        if ch == ord("q") or (ch == 27 and self._real_escape()):
             return False
         elif ch == curses.KEY_DOWN or ch == ord("j"):
             self._move_cursor(1)
@@ -526,6 +556,8 @@ class Dashboard:
         return True
 
     def _handle_search_key(self, ch):
+        if ch == 27 and not self._real_escape():
+            return True
         if ch == 27:
             self.searching = False
             self.search = ""
@@ -606,16 +638,29 @@ class Dashboard:
             self._view_thread(row)
 
     def _view_thread(self, row):
-        """In-process transcript viewer: ←/h/q/Esc back, i = interactive."""
-        path = find_transcript(row.get("session_id", ""))
-        if not path:
-            self.flash_msg = f"No transcript found for {row['id'][:8]}"
-            return
-        segments = parse_transcript(path)
+        """
+        In-process transcript viewer: ←/h/q/Esc back, i = interactive.
+        Polls the transcript file (~1s) so working jobs stream in live;
+        with the view pinned at the end, new turns appear as they land.
+        """
+        session_id = row.get("session_id", "")
+        path = find_transcript(session_id)
+        segments = parse_transcript(path) if path else []
+        stamp = _file_stamp(path)
         lines, wrapped_w = [], -1
         scroll, follow_end = 0, True
+        ticks = 0
 
         while True:
+            ticks += 1
+            if ticks % 10 == 0:  # ~1s at the 100ms getch timeout
+                new_path = path or find_transcript(session_id)
+                new_stamp = _file_stamp(new_path)
+                if new_path != path or new_stamp != stamp:
+                    path, stamp = new_path, new_stamp
+                    segments = parse_transcript(path) if path else []
+                    wrapped_w = -1
+
             h, w = self.scr.getmaxyx()
             if w != wrapped_w:
                 lines = wrap_transcript(segments, w)
@@ -630,7 +675,8 @@ class Dashboard:
             ch = self.scr.getch()
             if ch == -1:
                 continue
-            if ch in (curses.KEY_LEFT, ord("h"), ord("q"), 27):
+            if ch in (curses.KEY_LEFT, ord("h"), ord("q")) or (
+                    ch == 27 and self._real_escape()):
                 return
             elif ch in (curses.KEY_DOWN, ord("j")):
                 scroll += 1
@@ -650,7 +696,9 @@ class Dashboard:
                 follow_end = True
             elif ch in (ord("i"), 10, curses.KEY_ENTER):
                 self._open_interactive(row)
-                segments = parse_transcript(path)
+                path = path or find_transcript(session_id)
+                stamp = _file_stamp(path)
+                segments = parse_transcript(path) if path else []
                 wrapped_w = -1
 
     def _draw_thread(self, row, lines, scroll, h, w):
@@ -671,6 +719,19 @@ class Dashboard:
             "body": 0,
         }
         avail = max(1, h - 3)
+        if not lines:
+            empty = [
+                "(no conversation recorded yet)",
+                "",
+                "The session hasn't written any turns to its transcript.",
+                "Working jobs stream in here as output lands (checked ~1s).",
+                "Press i to attach interactively, or ←/h/q to go back.",
+            ]
+            for i, text in enumerate(empty):
+                self._safe_addstr(
+                    3 + i, 2, text,
+                    curses.color_pair(C_DIM) | curses.A_DIM
+                )
         for i in range(avail):
             li = scroll + i
             if li >= len(lines):
