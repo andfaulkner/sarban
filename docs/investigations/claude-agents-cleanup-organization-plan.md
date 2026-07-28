@@ -1,8 +1,9 @@
 # Plan: Automated Cleanup & Organization of Claude Background Agents
 
 **Date:** 2026-07-27 (v2: 2026-07-28, Andrew's decisions incorporated)
-**Status:** APPROVED-PENDING-GO — all 8 feedback questions answered; awaiting explicit
-go-ahead to implement. Nothing implemented yet.
+**Status:** IMPLEMENTED — Phases 0–4 complete on branch `cb-agents` (11 commits,
+3636 lines). Verified end-to-end 2026-07-28. Two manual installs remain (launchd plist,
+SessionEnd hook). See `claude-agents-implementation-handoff.md`.
 **Session:** [AIW] [CLAUDE] Clean up claude agents
 
 ## Problem
