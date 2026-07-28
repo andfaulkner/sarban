@@ -115,7 +115,8 @@ COMMANDS=(
   "rebuild-frontend:Rebuild all MFE Docker containers (clears cache, restarts):rebuild-frontend.sh"
   "docker-monitor:Real-time Docker container monitor TUI (stats, logs, actions):docker-monitor/bin/docker-monitor.js"
   "chain:Run a sequence of Claude prompts as chained background agents:claude-chain"
-  "agents:Manage background agents (list, tag, archive, restore, zombies):cb-agents"
+  "agents:Interactive agent dashboard TUI:cb-agents"
+  "agents-cli:Manage background agents (list, tag, archive, restore, zombies):cb-agents"
   "bg:Launch a categorized background agent (CAT name prompt):bg"
   "help:Show this help message:"
 )
@@ -214,6 +215,9 @@ run_command() {
       exec "$SCRIPTS_DIR/claude-chain" --pick "$@"
       ;;
     agents)
+      exec "$SCRIPTS_DIR/cb-agents" dash "$@"
+      ;;
+    agents-cli)
       exec "$SCRIPTS_DIR/cb-agents" "$@"
       ;;
     bg)
@@ -307,8 +311,9 @@ show_help() {
   _row regenerate-api-routes "Regenerate docs/reference/api-route-map.md (~30 min)"
   echo ""
   echo -e "  ${BOLD}Agents${RESET}"
-  _row agents "Manage background agents (list, tag, archive, restore, zombies)"
-  _row bg     "Launch a categorized background agent (cb bg CAT \"name\" prompt)"
+  _row agents     "Interactive agent dashboard TUI (Enter/→ opens thread)"
+  _row agents-cli "Manage background agents (list, tag, archive, restore, zombies)"
+  _row bg         "Launch a categorized background agent (cb bg CAT \"name\" prompt)"
   echo ""
   echo -e "  ${BOLD}Testing${RESET}"
   _row test "Run workspace tests (pass vitest args, e.g. --project clone-repos)"
@@ -357,7 +362,7 @@ interactive_select() {
     "regenerate-context|Regenerate stale repo-details.md and integration-map|regenerate-context|Docs"
     "regenerate-api-routes|Regenerate API route map (scans all repos, ~30 min)|regenerate-api-routes|Docs"
     "chain|Run a sequence of Claude prompts as chained background agents|chain-pick|Productivity"
-    "agents|Manage background agents (list, tag, archive, zombies)|agents|Productivity"
+    "agents|Interactive agent dashboard TUI|agents|Productivity"
     "bg|Launch a categorized background agent|bg|Productivity"
     "test|Run workspace tests|test|Testing"
   )
@@ -750,7 +755,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "agents" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"

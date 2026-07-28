@@ -394,8 +394,8 @@ class Dashboard:
             self.group_idx = (self.group_idx + 1) % len(GROUP_MODES)
             self.selected.clear()
             self._rebuild_rows()
-        elif ch == 10 or ch == curses.KEY_ENTER:
-            self._toggle_expand()
+        elif ch == 10 or ch == curses.KEY_ENTER or ch == curses.KEY_RIGHT or ch == ord("l"):
+            self._enter_or_expand()
         elif ch == ord("a"):
             self._action_archive()
         elif ch == ord("t"):
@@ -479,6 +479,28 @@ class Dashboard:
             self.expanded_chains.add(cname)
         self._rebuild_rows()
 
+    def _enter_or_expand(self):
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row["kind"] == ROW_CHAIN_HEADER:
+            self._toggle_expand()
+        elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP):
+            self._open_thread(row["id"])
+
+    def _open_thread(self, job_id):
+        curses.def_prog_mode()
+        curses.endwin()
+        try:
+            subprocess.run(["claude", "-r", job_id])
+        except (subprocess.SubprocessError, FileNotFoundError):
+            pass
+        curses.reset_prog_mode()
+        self.scr.keypad(True)
+        curses.curs_set(0)
+        self.scr.timeout(100)
+        self.reload()
+
     # ── Drawing ────────────────────────────────────────────────────────
 
     def draw(self):
@@ -495,7 +517,7 @@ class Dashboard:
         sel = len(self.selected)
 
         # Title
-        title = f" cb agents dash"
+        title = f" cb agents"
         counts = f" {vis}/{self.total_jobs} jobs"
         if sel:
             counts += f"  [{sel} selected]"
@@ -572,7 +594,7 @@ class Dashboard:
             foot = (
                 " j/k=nav  Space=sel  Ctrl-A=all  "
                 "/=search  s=sort  g=group  "
-                "Enter=expand"
+                "Enter/→=open"
             )
             foot2 = (
                 " a=archive  t=tag  u=unpin  "
