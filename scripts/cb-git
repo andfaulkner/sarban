@@ -242,6 +242,13 @@ cmd_pull() {
     (
       branch=$(run_in_repo "$repo" branch --show-current)
       echo "$branch" > "$tmpdir/${repo}.branch"
+      # If package-lock.json is the ONLY local change (a single unstaged
+      # modification), discard it so it can't block the pull.
+      if [[ "$(git -C "$(repo_path "$repo")" status --porcelain)" == " M package-lock.json" ]]; then
+        if git -C "$(repo_path "$repo")" restore ./package-lock.json 2>/dev/null; then
+          touch "$tmpdir/${repo}.restored"
+        fi
+      fi
       if git -C "$(repo_path "$repo")" pull --ff-only > "$tmpdir/${repo}.out" 2>&1; then
         echo 0 > "$tmpdir/${repo}.rc"
       else
@@ -260,10 +267,12 @@ cmd_pull() {
   local uptodate_repos=()
 
   for repo in "${repos[@]}"; do
-    local branch rc output
+    local branch rc output restored
     branch=$(<"$tmpdir/${repo}.branch")
     rc=$(<"$tmpdir/${repo}.rc")
     output=$(<"$tmpdir/${repo}.out")
+    restored=""
+    [[ -f "$tmpdir/${repo}.restored" ]] && restored=" ${YELLOW}(reverted package-lock.json)${RESET}"
 
     if [[ "$rc" -eq 0 ]]; then
       if echo "$output" | grep -q "Already up to date"; then
@@ -272,27 +281,27 @@ cmd_pull() {
         updated_repos+=("$repo")
       fi
       if $verbose; then
-        echo -e "  ${BOLD}${repo}${RESET} (${branch})"
+        echo -e "  ${BOLD}${repo}${RESET} (${branch})${restored}"
         echo "$output" | sed 's/^/    /'
         echo ""
       else
         printf "  %-35s " "${repo} (${branch})"
         if echo "$output" | grep -q "Already up to date"; then
-          echo -e "${DIM}up to date${RESET}"
+          echo -e "${DIM}up to date${RESET}${restored}"
         else
-          echo -e "${GREEN}updated${RESET}"
+          echo -e "${GREEN}updated${RESET}${restored}"
         fi
       fi
     else
       failed_repos+=("$repo")
       if $verbose; then
-        echo -e "  ${BOLD}${repo}${RESET} (${branch})"
+        echo -e "  ${BOLD}${repo}${RESET} (${branch})${restored}"
         echo "$output" | sed 's/^/    /'
         echo -e "    ${RED}pull failed${RESET}"
         echo ""
       else
         printf "  %-35s " "${repo} (${branch})"
-        echo -e "${RED}failed${RESET}"
+        echo -e "${RED}failed${RESET}${restored}"
         echo "$output" | head -3 | sed 's/^/    /'
       fi
     fi
