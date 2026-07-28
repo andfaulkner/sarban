@@ -495,6 +495,9 @@ class Dashboard:
     def _open_thread(self, row):
         # claude -r resolves by session UUID (not job id), scoped to the
         # project dir the session ran in — so resume from the job's cwd.
+        # --fork-session detaches the resume from the background-agent
+        # identity; without it, exiting hands off to `claude agents`
+        # instead of returning here.
         session_id = row.get("session_id", "")
         if not session_id:
             curses.beep()
@@ -505,7 +508,9 @@ class Dashboard:
         curses.def_prog_mode()
         curses.endwin()
         try:
-            subprocess.run(["claude", "-r", session_id], cwd=run_cwd)
+            subprocess.run(
+                ["claude", "-r", session_id, "--fork-session"], cwd=run_cwd
+            )
         except (subprocess.SubprocessError, FileNotFoundError):
             pass
         curses.reset_prog_mode()
