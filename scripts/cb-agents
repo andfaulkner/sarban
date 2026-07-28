@@ -1,0 +1,83 @@
+#!/usr/bin/env bash
+#
+# cb-agents — Manage Claude Code background agents (list, tag, archive, restore)
+#
+# Usage:
+#   cb agents list              List jobs (--state, --tag, --sort, --chain, --archived, --json)
+#   cb agents tag <id> [tags]   Tag a job (--auto for regex-based bulk categorization)
+#   cb agents archive <id>     Archive a terminal job (--older-than 30d --yes for bulk)
+#   cb agents restore <id>     Restore an archived job
+#   cb agents zombies          List stale blocked/working jobs
+#   cb agents pins             Show pinned jobs and orphaned pins
+#   cb agents doctor           Validate state.json schema, pins, sidecar integrity
+#   cb agents help             Show this help message
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+HELPER="$SCRIPT_DIR/cb-agents-helper.py"
+
+# ─── Colors ─────────────────────────────────────────────────────────────────
+
+if [[ -t 1 ]]; then
+  BOLD=$'\033[1m' DIM=$'\033[2m' GREEN=$'\033[32m' YELLOW=$'\033[33m'
+  CYAN=$'\033[36m' RED=$'\033[31m' RESET=$'\033[0m'
+else
+  BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' RESET=''
+fi
+
+# ─── Help ───────────────────────────────────────────────────────────────────
+
+show_help() {
+  _row() { printf "    ${CYAN}%-30s${RESET} %s\n" "$1" "$2"; }
+
+  echo ""
+  echo -e "${BOLD}cb agents${RESET} — Manage Claude Code background agents"
+  echo ""
+  echo -e "  ${BOLD}Usage:${RESET} ./cb agents <command> [options]"
+  echo ""
+  echo -e "  ${BOLD}Commands${RESET}"
+  _row "list"                      "List live jobs (default)"
+  _row "  --state done,failed"     "Filter by state"
+  _row "  --tag keep"              "Filter by sidecar tag"
+  _row "  --sort date|name|state"  "Sort order (default: date)"
+  _row "  --chain"                 "Cluster chain steps together"
+  _row "  --archived"              "List archived jobs instead"
+  _row "  --json"                  "JSON output"
+  _row "  --since/--before DATE"   "Filter by createdAt"
+  echo ""
+  _row "tag <id> [tags...]"        "Add tags to a job"
+  _row "  --auto"                  "Auto-categorize all untagged jobs (regex)"
+  _row "  --category CAT"          "Set category on a specific job"
+  echo ""
+  _row "archive <id>"              "Archive a single terminal job"
+  _row "  --older-than 30d"        "Archive all eligible jobs older than N"
+  _row "  --yes"                   "Execute (default is dry-run)"
+  echo ""
+  _row "restore <id>"              "Restore an archived job to live"
+  echo ""
+  _row "zombies"                   "List stale blocked/working jobs"
+  _row "pins"                      "Show pins and detect orphaned entries"
+  _row "doctor"                    "Validate schema and data integrity"
+  echo ""
+  echo -e "  ${BOLD}Overrides${RESET} (for testing)"
+  _row "--jobs-dir PATH"           "Use alternate jobs directory"
+  _row "--sidecar PATH"            "Use alternate sidecar file"
+  _row "--archive-dir PATH"        "Use alternate archive directory"
+  echo ""
+}
+
+# ─── Main ───────────────────────────────────────────────────────────────────
+
+if [[ $# -eq 0 || "$1" == "help" || "$1" == "--help" || "$1" == "-h" ]]; then
+  show_help
+  exit 0
+fi
+
+if [[ ! -f "$HELPER" ]]; then
+  echo -e "${RED}Error: helper not found at $HELPER${RESET}" >&2
+  exit 1
+fi
+
+# Pass everything through to the Python helper — it handles arg parsing.
+exec python3 "$HELPER" "$@"
