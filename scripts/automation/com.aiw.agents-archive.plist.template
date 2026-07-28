@@ -10,7 +10,7 @@
   <array>
     <string>/bin/bash</string>
     <string>-c</string>
-    <string>/Users/andrew.faulkner/projects/cloudbeds/scripts/cb-agents-archive-daily.sh</string>
+    <string>__DAILY_SCRIPT__</string>
   </array>
 
   <key>StartCalendarInterval</key>
@@ -22,9 +22,9 @@
   </dict>
 
   <key>StandardOutPath</key>
-  <string>/Users/andrew.faulkner/.claude/aiw-agents-archive.log</string>
+  <string>__LOG_PATH__</string>
   <key>StandardErrorPath</key>
-  <string>/Users/andrew.faulkner/.claude/aiw-agents-archive.log</string>
+  <string>__LOG_PATH__</string>
 
   <key>RunAtLoad</key>
   <false/>

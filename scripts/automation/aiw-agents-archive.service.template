@@ -1,0 +1,8 @@
+[Unit]
+Description=Archive old Claude Code background agents
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash __DAILY_SCRIPT__
+StandardOutput=append:__LOG_PATH__
+StandardError=append:__LOG_PATH__

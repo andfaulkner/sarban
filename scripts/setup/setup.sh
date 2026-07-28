@@ -1372,16 +1372,22 @@ maybe_migrate_repos() {
 # ─── Phase 12: Install agents automation ──────────────────────────────────────
 
 setup_agents_automation() {
-  [[ "$(uname -s)" != "Darwin" ]] && return
-
-  local plist_label="com.aiw.agents-archive"
   local cb_agents="$WORKSPACE_DIR/scripts/cb-agents"
-
   [[ ! -x "$cb_agents" ]] && return
 
-  if launchctl print "gui/$(id -u)/$plist_label" &>/dev/null; then
-    return
-  fi
+  case "$(uname -s)" in
+    Darwin)
+      if launchctl print "gui/$(id -u)/com.aiw.agents-archive" &>/dev/null; then
+        return
+      fi
+      ;;
+    Linux)
+      if systemctl --user is-active --quiet aiw-agents-archive.timer 2>/dev/null; then
+        return
+      fi
+      ;;
+    *) return ;;
+  esac
 
   echo ""
   echo -e "${BOLD}▸ Installing agents automation (daily archive + auto-tag)${RESET}"
