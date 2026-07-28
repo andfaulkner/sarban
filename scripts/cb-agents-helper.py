@@ -47,7 +47,7 @@ JIRA_KEY_RE = re.compile(r"\b([A-Z]{2,}-\d+)\b")
 
 # Static mapping: patterns in the name → category (checked in order)
 CATEGORY_RULES = [
-    (re.compile(r"(?:\bChain\s+)?\[\d+/\d+\]"), "CHAIN"),
+    (re.compile(r"(?:\bChain\s+)?\[\d+/\d+\]"), "C"),
     (re.compile(r"\b(PR|pull request)\b", re.IGNORECASE), "PR"),
     (re.compile(r"\breview\b", re.IGNORECASE), "REVIEW"),
     (re.compile(r"\bstandup\b", re.IGNORECASE), "INSIGHTS"),
