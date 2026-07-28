@@ -315,6 +315,8 @@ def cmd_list(args):
         jobs = [
             j for j in jobs
             if tags_filter & set(sidecar.get(j["_id"], {}).get("tags", []))
+            or sidecar.get(j["_id"], {}).get("category", "") in tags_filter
+            or auto_categorize(j.get("name", "")) in tags_filter
         ]
     if args.since:
         jobs = [

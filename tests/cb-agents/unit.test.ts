@@ -170,6 +170,41 @@ describe("list", () => {
     const { stdout } = await run("list");
     expect(stdout).toContain("No live jobs found");
   });
+
+  it("filters by tag matching sidecar tags", async () => {
+    makeJob("aaaa1111", { name: "Tagged job", state: "done" });
+    makeJob("bbbb2222", { name: "Untagged job", state: "done" });
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({ aaaa1111: { tags: ["keep"], category: "" } }),
+    );
+
+    const { stdout } = await run("list", "--tag", "keep");
+    expect(stdout).toContain("Tagged job");
+    expect(stdout).not.toContain("Untagged job");
+  });
+
+  it("filters by tag matching sidecar category", async () => {
+    makeJob("aaaa1111", { name: "WCAG job", state: "done" });
+    makeJob("bbbb2222", { name: "Other job", state: "done" });
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({ aaaa1111: { tags: [], category: "WCAG" } }),
+    );
+
+    const { stdout } = await run("list", "--tag", "WCAG");
+    expect(stdout).toContain("WCAG job");
+    expect(stdout).not.toContain("Other job");
+  });
+
+  it("filters by tag matching auto-detected category from name", async () => {
+    makeJob("aaaa1111", { name: "[WCAG] Fix something", state: "done" });
+    makeJob("bbbb2222", { name: "Unrelated task", state: "done" });
+
+    const { stdout } = await run("list", "--tag", "WCAG");
+    expect(stdout).toContain("Fix something");
+    expect(stdout).not.toContain("Unrelated task");
+  });
 });
 
 // ── Tag ─────────────────────────────────────────────────────────────────────
