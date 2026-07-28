@@ -70,3 +70,4 @@ docs/todos/user/
 # tmp/         — programmatic temp files
 # .env         — developer environment variables
 # .mcp.json    — developer MCP config
+scripts/__pycache__/
