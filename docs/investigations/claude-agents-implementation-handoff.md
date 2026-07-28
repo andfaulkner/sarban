@@ -109,55 +109,58 @@ No `.env`, `.secrets`, or sensitive files staged. All 11 commits have `Co-Author
 
 ## Backlog Sweep Results
 
-**Executed by:** CB Agents Organizer chain step 6
+**Executed:** 2026-07-28, chain step 6 + follow-up sweep
 
 | Metric | Value |
 |--------|-------|
-| Jobs before sweep | 167 |
-| Auto-tagged | 105 |
-| Archived | 140 |
-| Jobs remaining (live) | 27 |
-| Orphaned pins pruned | 8 (20 → 12) |
+| Jobs before sweep | 165 |
+| Auto-tagged | 62 |
+| Archived | 147 |
+| Jobs remaining (live) | 18 |
+| Pinned jobs (protected) | 12 |
+| Orphaned pins pruned | 8 (20 → 12, prior step) |
+| Pins orphaned now | 0 |
 
-**Backup:** `~/.claude/aiw-agents-backup-2026-07-28/pins.json`
+**Backup:** `~/.claude/aiw-agents-backup-2026-07-28/`
+(contains `pins.json` and `aiw-agents-meta.json`)
 
-**Restore round-trip verified:** Restored `0297b21d`, confirmed reappearance with original name, re-archived successfully.
+**Restore round-trip verified:** Restored `06dd0024`
+(`payment-sdk-workspaces pr 469`), confirmed reappearance
+in `claude agents --json --all` with original name, then
+re-archived successfully.
 
-**Archive naming verified (3 samples):**
+**Archive naming verified (4 samples):**
 
-| ID | state.json | Sidecar originalName |
-|----|-----------|---------------------|
-| 009cea29 | `[2026-07-03] quon bruce…` | (uncategorized) |
-| 0297b21d | `[2026-07-24] [PR] pr #12…` | `pr #12 errors` |
-| 02c681c2 | `[2026-07-07] [CHAIN] PAYM…` | `PAYM-16872 WCAG…` |
+| ID | state.json name | Sidecar originalName |
+|----|----------------|---------------------|
+| 0297b21d | `[2026-07-24] [PR] pr #12 errors` | `[2026-07-24] [PR] pr #12 errors` |
+| 62ee6917 | `[2026-07-27] [PR] Fix AIW changes` | `[2026-07-27] [PR] Fix AIW changes` |
+| a69a6997 | `[2026-07-16] [WCAG] Tabbing off…` | `[2026-07-16] [WCAG] Tabbing off…` |
+| 06dd0024 | `[2026-07-27] [PR] payment-sdk…` | `payment-sdk-workspaces pr 469` |
 
 ---
 
 ## Zombies Awaiting Andrew's Confirmation
 
-15 zombie jobs (stale blocked/working). Per decision #4, removal requires interactive `claude rm <id>`.
+8 zombie jobs (stale blocked/working). Per decision #4,
+removal requires interactive `claude rm <id>`.
 
 | ID | State | Age | Name |
 |----|-------|-----|------|
 | 4fb03d09 | blocked | 1w | PAYM-16916 Fix booking_id… [3/3] |
 | 227339c9 | blocked | 1w | 2026-07-17 /insights |
-| a113d700 | blocked | 1w | Moradainn Chain [5/9] |
-| 3a19105b | blocked | 1w | Moradainn Chain [6/9] |
-| e4a57633 | blocked | 1w | Moradainn Chain [8/9] |
-| 95bcbcb8 | working | 6d | Moradainn Chain [6/9] |
-| 7e3f94e5 | blocked | 6d | Moradainn Chain [7/9] |
-| f1b60d96 | blocked | 6d | Moradainn Chain [7/9] |
 | 953a1425 | working | 4d | [WCAG] FINALIZATION |
-| cf6427b1 | blocked | <1d | onboarding guide (pinned — do not remove) |
-| b2ba386a | blocked | <1d | Moradainn Chain [7/9] |
-| 70520749 | blocked | <1d | Clean up claude agents (pinned) |
+| cf6427b1 | blocked | <1d | onboarding guide (pinned) |
 | dfba4bf9 | blocked | <1d | glossary-llm definitions |
 | 30f44760 | blocked | <1d | wcag finalization handoff |
-| 9c4a0e4b | working | <1d | CB Agents Organizer [7/7] (this session) |
+| 70520749 | working | <1d | Clean up claude agents (pinned) |
+| a934c879 | working | <1d | CB Agents Organizer [6/7] |
 
-`9c4a0e4b` (this session), `70520749` (parent chain), and `cf6427b1` (pinned) should be left alone.
+`a934c879` (active sweep session), `70520749` (parent
+chain), and `cf6427b1` (pinned) should be left alone.
 
-To remove the rest: `claude rm <id>` for each, from a normal terminal.
+To remove the rest: `claude rm <id>` for each, from a
+normal terminal.
 
 ---
 
