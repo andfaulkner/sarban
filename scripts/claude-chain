@@ -29,7 +29,7 @@
 #
 #   Prompt text for the second step.
 #
-# Chain-level metadata (model, effort, permissions, cwd) goes between the H1
+# Chain-level metadata (model, effort, permissions, cwd, category) goes between the H1
 # and the first H2. Per-step metadata goes right after the H2 heading. The
 # delimiter -----[NEXT_PROMPT]----- separates steps.
 #
@@ -438,6 +438,7 @@ CHAIN_CWD=""
 CHAIN_MODEL=""
 CHAIN_EFFORT=""
 CHAIN_PERMISSIONS=""
+CHAIN_CATEGORY=""
 
 step_names=()
 step_prompts=()
@@ -478,6 +479,7 @@ parse_md() {
           effort)      CHAIN_EFFORT="$val" ;;
           permissions) CHAIN_PERMISSIONS="$val" ;;
           cwd)         CHAIN_CWD="$val" ;;
+          category)    CHAIN_CATEGORY="$val" ;;
         esac
       fi
       continue
@@ -649,7 +651,11 @@ for (( i=0; i<STEP_COUNT; i++ )); do
   effort="${step_efforts[$i]:-$CHAIN_EFFORT}"
   permissions="${step_permissions[$i]:-$CHAIN_PERMISSIONS}"
 
-  agent_name="${CHAIN_NAME} [${step_num}/${STEP_COUNT}] ${step_name}"
+  if [[ -n "$CHAIN_CATEGORY" ]]; then
+    agent_name="[${CHAIN_CATEGORY}] ${CHAIN_NAME} [${step_num}/${STEP_COUNT}] ${step_name}"
+  else
+    agent_name="${CHAIN_NAME} [${step_num}/${STEP_COUNT}] ${step_name}"
+  fi
 
   echo "[$step_num/$STEP_COUNT] $step_name"
 
