@@ -60,7 +60,7 @@ Full workspace: 2 pre-existing failures (`clone-repos`, `fix-environment/drift`)
 
 **`cb agents list`** — 27 live jobs displayed with date, state, category, pin, name columns.
 
-**`cb agents list --archived`** — 140 archived jobs displayed with `[YYYY-MM-DD] [CAT] Title` naming.
+**`cb agents list --archived`** — 140 archived jobs displayed with `YY-MM-DD [CAT] Title` naming.
 
 **`cb agents list --tag WCAG --sort date`** — 4 WCAG jobs filtered correctly (matches both sidecar categories and auto-detected name categories).
 
@@ -133,10 +133,10 @@ re-archived successfully.
 
 | ID | state.json name | Sidecar originalName |
 |----|----------------|---------------------|
-| 0297b21d | `[2026-07-24] [PR] pr #12 errors` | `[2026-07-24] [PR] pr #12 errors` |
-| 62ee6917 | `[2026-07-27] [PR] Fix AIW changes` | `[2026-07-27] [PR] Fix AIW changes` |
-| a69a6997 | `[2026-07-16] [WCAG] Tabbing off…` | `[2026-07-16] [WCAG] Tabbing off…` |
-| 06dd0024 | `[2026-07-27] [PR] payment-sdk…` | `payment-sdk-workspaces pr 469` |
+| 0297b21d | `26-07-24 [PR] pr #12 errors` | `[2026-07-24] [PR] pr #12 errors` |
+| 62ee6917 | `26-07-27 [PR] Fix AIW changes` | `[2026-07-27] [PR] Fix AIW changes` |
+| a69a6997 | `26-07-16 [WCAG] Tabbing off…` | `[2026-07-16] [WCAG] Tabbing off…` |
+| 06dd0024 | `26-07-27 [PR] payment-sdk…` | `payment-sdk-workspaces pr 469` |
 
 ---
 
