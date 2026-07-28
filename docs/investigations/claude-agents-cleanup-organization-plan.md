@@ -19,7 +19,7 @@ chain-step clustering, custom filter/sort, or retention policies.
 | # | Question | Decision |
 |---|---|---|
 | 1 | Dates in names? | **Display-only** for live jobs (date column/sort in our tool). Names get a date only at archive time (see #3). |
-| 2 | Prefix format | *(delegated)* → **`[YYYY-MM-DD] [CAT] Title`** for archived jobs — date-first makes any alphabetical listing chronological, which is how archives are browsed; category browsing is served by dashboard filters. Live jobs: `[CAT] Title`, no date. |
+| 2 | Prefix format | *(delegated)* → **`YY-MM-DD [CAT] Title`** for archived jobs — date-first makes any alphabetical listing chronological, which is how archives are browsed; category browsing is served by dashboard filters. Live jobs: `[CAT] Title`, no date. |
 | 3 | Retention | **Archive, don't delete**: after 30 days, move finished jobs to an archive folder; restorable; creation date prepended to job name at archive time. |
 | 4 | Zombies | **Always confirm** before removing/stopping stale blocked/working jobs. |
 | 5 | CLI vs TUI | **Interactive dashboard** is a core deliverable, not optional. |
@@ -77,7 +77,7 @@ chain-step clustering, custom filter/sort, or retention policies.
 ```
 Live:      [CAT] Title                        e.g.  [WCAG] Fix release on BENG
 Chain:     <Chain> [n/m] Step                 (existing claude-chain format, kept)
-Archived:  [YYYY-MM-DD] [CAT] Title           (date = createdAt, prepended at archive time)
+Archived:  YY-MM-DD [CAT] Title                (date = createdAt, prepended at archive time)
 ```
 
 Category registry (`.claude/agent-categories.txt`): AIW, CLAUDE, WCAG, PR, REVIEW,
@@ -88,7 +88,7 @@ categories without registry entries.
 
 - Archive dir: `~/.claude/jobs-archive/<id>/` — same layout as live job dirs, outside
   the path Claude reads, so archived jobs vanish from `claude agents`.
-- `cb agents archive <id>|--older-than 30d`: move dir; prepend `[YYYY-MM-DD] ` (from
+- `cb agents archive <id>|--older-than 30d`: move dir; prepend `YY-MM-DD ` (from
   `createdAt`) to `name` in the archived `state.json`; record `{id, originalName,
   archivedAt, tags}` in the sidecar; append to `~/.claude/aiw-agents-archive.log`.
 - `cb agents restore <id>`: move dir back, restore `originalName` from sidecar.

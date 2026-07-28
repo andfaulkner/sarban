@@ -297,7 +297,7 @@ describe("archive", () => {
     const archived = JSON.parse(
       readFileSync(join(archiveDir, "aaaa1111", "state.json"), "utf8"),
     );
-    expect(archived.name).toMatch(/^\[2026-05-01\]/);
+    expect(archived.name).toMatch(/^26-05-01\b/);
 
     // Sidecar should record originalName
     const sidecar = readSidecar();
@@ -361,7 +361,7 @@ describe("restore", () => {
       join(archiveJobDir, "state.json"),
       JSON.stringify({
         state: "done",
-        name: "[2026-05-01] [WCAG] Fix something",
+        name: "26-05-01 [WCAG] Fix something",
         createdAt: "2026-05-01T10:00:00.000Z",
         sessionId: "aaaa1111-session",
       }),

@@ -230,14 +230,14 @@ def cluster_chains(jobs):
 # ── Formatting helpers ──────────────────────────────────────────────────────
 
 def format_date(iso_str):
-    """Format ISO date to YYYY-MM-DD."""
+    """Format ISO date to YY-MM-DD."""
     if not iso_str:
-        return "          "
+        return "        "
     try:
         dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
-        return dt.strftime("%Y-%m-%d")
+        return dt.strftime("%y-%m-%d")
     except (ValueError, TypeError):
-        return iso_str[:10] if len(iso_str) >= 10 else iso_str
+        return iso_str[:8] if len(iso_str) >= 8 else iso_str
 
 
 def format_age(iso_str):
@@ -518,15 +518,16 @@ def cmd_archive(args):
         created = job.get("createdAt", "")
         date_str = format_date(created)
 
-        # Build archived name: [YYYY-MM-DD] [CAT] Title
+        # Build archived name: YY-MM-DD [CAT] Title
         cat = (
             sidecar.get(jid, {}).get("category", "")
             or auto_categorize(name)
         )
-        # Strip existing bracket prefixes to avoid duplication
-        clean_name = re.sub(r"^\[[\w-]+\]\s*", "", name)
+        # Strip existing date/bracket prefixes to avoid duplication
+        clean_name = re.sub(r"^\d{2}-\d{2}-\d{2}\s+", "", name)
         clean_name = re.sub(r"^\[[\w-]+\]\s*", "", clean_name)
-        archived_name = f"[{date_str}]"
+        clean_name = re.sub(r"^\[[\w-]+\]\s*", "", clean_name)
+        archived_name = f"{date_str}"
         if cat:
             archived_name += f" [{cat}]"
         archived_name += f" {clean_name}"
