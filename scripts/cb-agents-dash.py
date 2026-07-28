@@ -12,11 +12,13 @@ Non-interactive modes (for testing):
 
 import argparse
 import curses
+import glob
 import importlib.util
 import json
 import os
 import subprocess
 import sys
+import textwrap
 from collections import Counter, OrderedDict
 from pathlib import Path
 
@@ -206,6 +208,117 @@ def _build_chain_rows(enriched, expanded_chains):
     for e in standalone:
         rows.append(_make_job_row(e))
     return rows
+
+
+def find_transcript(session_id):
+    """Locate a session's transcript JSONL under ~/.claude/projects/."""
+    if not session_id:
+        return None
+    matches = glob.glob(os.path.expanduser(
+        f"~/.claude/projects/*/{session_id}.jsonl"
+    ))
+    return matches[0] if matches else None
+
+
+def parse_transcript(path):
+    """
+    Parse a session transcript JSONL into display segments.
+
+    Returns a list of (kind, text) tuples where kind is:
+    - "user" / "assistant" — message text blocks;
+    - "tool" — a one-line tool-call summary (name + first-line hint).
+    Tool results, thinking blocks, meta records, and unparseable lines
+    are skipped.
+    """
+    segments = []
+    try:
+        with open(path) as f:
+            for raw in f:
+                raw = raw.strip()
+                if not raw:
+                    continue
+                try:
+                    rec = json.loads(raw)
+                except json.JSONDecodeError:
+                    continue
+                if rec.get("isMeta"):
+                    continue
+                rtype = rec.get("type")
+                content = (rec.get("message") or {}).get("content")
+                if rtype == "user":
+                    texts = []
+                    if isinstance(content, str):
+                        texts = [content]
+                    elif isinstance(content, list):
+                        texts = [
+                            b.get("text") or "" for b in content
+                            if isinstance(b, dict) and b.get("type") == "text"
+                        ]
+                    for text in texts:
+                        text = text.strip()
+                        if not text:
+                            continue
+                        # Slash-command records: condense to a dim one-liner;
+                        # drop their captured stdout entirely.
+                        if text.startswith("<command-name>"):
+                            cmd = text.split("</command-name>")[0]
+                            cmd = cmd.replace("<command-name>", "").strip()
+                            segments.append(("tool", f"⚙ {cmd}"))
+                        elif text.startswith("<local-command-stdout>"):
+                            continue
+                        else:
+                            segments.append(("user", text))
+                elif rtype == "assistant" and isinstance(content, list):
+                    for block in content:
+                        if not isinstance(block, dict):
+                            continue
+                        btype = block.get("type")
+                        if btype == "text":
+                            if (block.get("text") or "").strip():
+                                segments.append(
+                                    ("assistant", block["text"].strip())
+                                )
+                        elif btype == "tool_use":
+                            inp = block.get("input") or {}
+                            hint = str(
+                                inp.get("description")
+                                or inp.get("command")
+                                or inp.get("file_path")
+                                or inp.get("prompt")
+                                or ""
+                            ).split("\n")[0][:80]
+                            segments.append((
+                                "tool",
+                                f"⚙ {block.get('name', '?')}  {hint}".rstrip()
+                            ))
+    except OSError:
+        return []
+    return segments
+
+
+def wrap_transcript(segments, width):
+    """
+    Flatten parsed segments into (text, style) lines wrapped to width.
+    Styles: user_hdr, asst_hdr, tool, body.
+    """
+    lines = []
+    wrap_w = max(20, width - 4)
+    for kind, text in segments:
+        if kind == "tool":
+            lines.append(("  " + text[:wrap_w], "tool"))
+            continue
+        lines.append((
+            "❯ You" if kind == "user" else "● Claude",
+            "user_hdr" if kind == "user" else "asst_hdr",
+        ))
+        for para in text.split("\n"):
+            if not para.strip():
+                lines.append(("", "body"))
+                continue
+            for seg in textwrap.wrap(para, wrap_w) or [""]:
+                lines.append(("  " + seg, "body"))
+        lines.append(("", "body"))
+    return lines
 
 
 def _build_grouped_rows(enriched, group_mode):
@@ -490,9 +603,92 @@ class Dashboard:
         if row["kind"] == ROW_CHAIN_HEADER:
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP):
-            self._open_thread(row)
+            self._view_thread(row)
 
-    def _open_thread(self, row):
+    def _view_thread(self, row):
+        """In-process transcript viewer: ←/h/q/Esc back, i = interactive."""
+        path = find_transcript(row.get("session_id", ""))
+        if not path:
+            self.flash_msg = f"No transcript found for {row['id'][:8]}"
+            return
+        segments = parse_transcript(path)
+        lines, wrapped_w = [], -1
+        scroll, follow_end = 0, True
+
+        while True:
+            h, w = self.scr.getmaxyx()
+            if w != wrapped_w:
+                lines = wrap_transcript(segments, w)
+                wrapped_w = w
+            avail = max(1, h - 3)
+            max_scroll = max(0, len(lines) - avail)
+            if follow_end:
+                scroll = max_scroll
+            scroll = min(max(0, scroll), max_scroll)
+            self._draw_thread(row, lines, scroll, h, w)
+
+            ch = self.scr.getch()
+            if ch == -1:
+                continue
+            if ch in (curses.KEY_LEFT, ord("h"), ord("q"), 27):
+                return
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                scroll += 1
+                follow_end = scroll >= max_scroll
+            elif ch in (curses.KEY_UP, ord("k")):
+                scroll -= 1
+                follow_end = False
+            elif ch == curses.KEY_NPAGE:
+                scroll += avail
+                follow_end = scroll >= max_scroll
+            elif ch == curses.KEY_PPAGE:
+                scroll -= avail
+                follow_end = False
+            elif ch in (curses.KEY_HOME, ord("g")):
+                scroll, follow_end = 0, False
+            elif ch in (curses.KEY_END, ord("G")):
+                follow_end = True
+            elif ch in (ord("i"), 10, curses.KEY_ENTER):
+                self._open_interactive(row)
+                segments = parse_transcript(path)
+                wrapped_w = -1
+
+    def _draw_thread(self, row, lines, scroll, h, w):
+        self.scr.erase()
+        state = row.get("state", "?")
+        title = f" {row['name'][:w - 20]}"
+        self._safe_addstr(0, 0, title, curses.A_BOLD)
+        self._safe_addstr(
+            0, min(w - 10, len(title) + 2), f"[{state}]",
+            curses.color_pair(STATE_COLORS.get(state, C_DIM))
+        )
+        self._safe_addstr(1, 0, "─" * (w - 1), curses.A_DIM)
+
+        style_attr = {
+            "user_hdr": curses.color_pair(C_CYAN) | curses.A_BOLD,
+            "asst_hdr": curses.color_pair(C_GREEN) | curses.A_BOLD,
+            "tool": curses.color_pair(C_DIM) | curses.A_DIM,
+            "body": 0,
+        }
+        avail = max(1, h - 3)
+        for i in range(avail):
+            li = scroll + i
+            if li >= len(lines):
+                break
+            text, style = lines[li]
+            self._safe_addstr(2 + i, 0, text, style_attr.get(style, 0))
+
+        foot = (
+            " ←/h/q=back  j/k=scroll  PgUp/PgDn  g/G=top/end  "
+            "i/Enter=interactive (fork)"
+        )
+        self._safe_addstr(
+            h - 1, 0, foot[:w],
+            curses.color_pair(C_DIM) | curses.A_DIM
+        )
+        self.scr.refresh()
+
+    def _open_interactive(self, row):
         # claude -r resolves by session UUID (not job id), scoped to the
         # project dir the session ran in — so resume from the job's cwd.
         # --fork-session detaches the resume from the background-agent
@@ -612,7 +808,7 @@ class Dashboard:
             foot = (
                 " j/k=nav  Space=sel  Ctrl-A=all  "
                 "/=search  s=sort  g=group  "
-                "Enter/→=open"
+                "Enter/→=view"
             )
             foot2 = (
                 " a=archive  t=tag  u=unpin  "
@@ -1023,6 +1219,8 @@ def _build_args():
     p = argparse.ArgumentParser(prog="cb-agents-dash")
     p.add_argument("--render", action="store_true")
     p.add_argument("--render-json", action="store_true")
+    p.add_argument("--render-transcript", default="",
+                   metavar="SESSION_ID_OR_PATH")
     p.add_argument("--sort", default="date",
                    choices=SORT_MODES)
     p.add_argument("--group", default="none",
@@ -1063,6 +1261,17 @@ def _resolve_dash_paths(args):
 def main():
     parser = _build_args()
     args = parser.parse_args()
+
+    if args.render_transcript:
+        target = args.render_transcript
+        path = target if os.path.isfile(target) else find_transcript(target)
+        if not path:
+            print(f"No transcript found for {target}", file=sys.stderr)
+            sys.exit(1)
+        for text, style in wrap_transcript(parse_transcript(path), 100):
+            print(f"{style:9s}|{text}" if style != "body" else f"         |{text}")
+        return
+
     paths = _resolve_dash_paths(args)
     jobs_dir, sidecar_path = paths[0], paths[1]
 
