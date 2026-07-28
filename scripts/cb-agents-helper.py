@@ -528,10 +528,26 @@ def cmd_archive(args):
         clean_name = re.sub(r"^\[\d{4}-\d{2}-\d{2}\]\s+", "", clean_name)
         clean_name = re.sub(r"^\[[\w-]+\]\s*", "", clean_name)
         clean_name = re.sub(r"^\[[\w-]+\]\s*", "", clean_name)
+
         archived_name = f"{date_str}"
         if cat:
             archived_name += f" [{cat}]"
-        archived_name += f" {clean_name}"
+
+        # Chain steps: move n/m right after [C] tag
+        chain_m = match_chain(clean_name)
+        if chain_m:
+            n, total = chain_m.group(2), chain_m.group(3)
+            chain_title = chain_m.group(1).strip()
+            step_rest = re.sub(
+                r"^(?:Step\s*)?\d+\s*[—–\-:]\s*", "",
+                chain_m.group(4),
+            ).strip()
+            if step_rest:
+                archived_name += f" {n}/{total}: {chain_title} — {step_rest}"
+            else:
+                archived_name += f" {n}/{total}: {chain_title}"
+        else:
+            archived_name += f" {clean_name}"
 
         if dry_run:
             print(f"  {c(DIM, jid[:8])} {name[:50]}")
