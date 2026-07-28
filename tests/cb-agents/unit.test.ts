@@ -684,6 +684,30 @@ describe("dash", () => {
     expect(solo).toBeDefined();
   });
 
+  it("chain grouping detects bare [n/m] format", async () => {
+    makeJob("bare1111", {
+      name: "My Task [1/2] First step",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("bare2222", {
+      name: "My Task [2/2] Second step",
+      template: "bg",
+      state: "done",
+    });
+
+    const { stdout } = await runDash(
+      "--render-json", "--group", "chain",
+    );
+    const rows = JSON.parse(stdout);
+    const header = rows.find(
+      (r: any) => r.kind === "chain_header",
+    );
+    expect(header).toBeDefined();
+    expect(header.name).toBe("My Task");
+    expect(header.step_count).toBe(2);
+  });
+
   it("chain grouping expands when requested", async () => {
     makeJob("step1111", {
       name: "PAYM Chain [1/2] First",

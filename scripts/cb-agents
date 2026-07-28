@@ -37,6 +37,7 @@ show_help() {
   echo -e "  ${BOLD}Usage:${RESET} ./cb agents <command> [options]"
   echo ""
   echo -e "  ${BOLD}Commands${RESET}"
+  _row "dash"                      "Interactive TUI dashboard"
   _row "list"                      "List live jobs (default)"
   _row "  --state done,failed"     "Filter by state"
   _row "  --tag keep"              "Filter by sidecar tag"
@@ -77,6 +78,17 @@ fi
 if [[ ! -f "$HELPER" ]]; then
   echo -e "${RED}Error: helper not found at $HELPER${RESET}" >&2
   exit 1
+fi
+
+# dash subcommand uses its own script (curses TUI)
+if [[ "$1" == "dash" ]]; then
+  DASH="$SCRIPT_DIR/cb-agents-dash.py"
+  if [[ ! -f "$DASH" ]]; then
+    echo -e "${RED}Error: dash not found at $DASH${RESET}" >&2
+    exit 1
+  fi
+  shift
+  exec python3 "$DASH" "$@"
 fi
 
 # Pass everything through to the Python helper — it handles arg parsing.

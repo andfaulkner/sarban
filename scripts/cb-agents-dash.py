@@ -1,0 +1,1075 @@
+#!/usr/bin/env python3
+"""
+cb-agents-dash — Interactive curses TUI for Claude Code agent management.
+
+Displays a filterable, sortable, groupable table of background jobs
+with bulk-select and mutating actions (archive, tag, unpin, rm-zombie).
+
+Non-interactive modes (for testing):
+  --render         Plain-text table to stdout
+  --render-json    Row data as JSON to stdout
+"""
+
+import argparse
+import curses
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+from collections import Counter, OrderedDict
+from pathlib import Path
+
+# ── Import helper ──────────────────────────────────────────────────────────
+
+SCRIPT_DIR = Path(__file__).resolve().parent
+_spec = importlib.util.spec_from_file_location(
+    "helper", SCRIPT_DIR / "cb-agents-helper.py"
+)
+_helper = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_helper)
+
+# ── Constants ──────────────────────────────────────────────────────────────
+
+SORT_MODES = ["date", "name", "category", "state"]
+GROUP_MODES = ["none", "chain", "category", "date", "state"]
+
+ROW_JOB = "job"
+ROW_CHAIN_HEADER = "chain_header"
+ROW_CHAIN_STEP = "chain_step"
+ROW_GROUP_HEADER = "group_header"
+
+TERMINAL_STATES = {"done", "failed", "stopped"}
+ZOMBIE_STATES = {"blocked", "working"}
+
+# ── Pure data functions (testable via --render-json) ───────────────────────
+
+
+def fuzzy_match(query, target):
+    """Case-insensitive subsequence match."""
+    if not query:
+        return True
+    q, t = query.lower(), target.lower()
+    qi = 0
+    for ch in t:
+        if qi < len(q) and ch == q[qi]:
+            qi += 1
+    return qi == len(q)
+
+
+def enrich_job(job, sidecar, pin_set):
+    """Add computed display fields to a raw job dict."""
+    jid = job["_id"]
+    meta = sidecar.get(jid, {})
+    name = job.get("name", "(unnamed)")
+    cat = meta.get("category", "") or _helper.auto_categorize(name)
+    return {
+        "id": jid,
+        "name": name,
+        "state": job.get("state", "?"),
+        "created": job.get("createdAt", ""),
+        "updated": job.get("updatedAt", ""),
+        "date_display": _helper.format_date(job.get("createdAt", "")),
+        "age": _helper.format_age(job.get("updatedAt", "")),
+        "category": cat,
+        "pinned": jid in pin_set,
+        "template": job.get("template", ""),
+        "tags": meta.get("tags", []),
+    }
+
+
+def prepare_rows(
+    jobs, sidecar, pin_set,
+    sort_key="date", group_mode="none",
+    filter_query="", expanded_chains=None,
+):
+    """Build display rows from raw job data."""
+    if expanded_chains is None:
+        expanded_chains = set()
+
+    enriched = [enrich_job(j, sidecar, pin_set) for j in jobs]
+
+    if filter_query:
+        enriched = [
+            e for e in enriched
+            if fuzzy_match(
+                filter_query,
+                f"{e['name']} {e['category']} {e['state']}"
+            )
+        ]
+
+    enriched = _sort_enriched(enriched, sort_key)
+
+    if group_mode == "chain":
+        return _build_chain_rows(enriched, expanded_chains)
+    if group_mode in ("category", "date", "state"):
+        return _build_grouped_rows(enriched, group_mode)
+    return [_make_job_row(e) for e in enriched]
+
+
+def _sort_enriched(items, sort_key):
+    if sort_key == "date":
+        return sorted(items, key=lambda e: e["created"], reverse=True)
+    if sort_key == "name":
+        return sorted(items, key=lambda e: e["name"].lower())
+    if sort_key == "category":
+        return sorted(items, key=lambda e: e["category"].lower())
+    if sort_key == "state":
+        return sorted(items, key=lambda e: e["state"])
+    return items
+
+
+def _make_job_row(e, kind=ROW_JOB, indent=0):
+    return {
+        "kind": kind,
+        "id": e["id"],
+        "name": e["name"],
+        "state": e["state"],
+        "date_display": e["date_display"],
+        "age": e["age"],
+        "category": e["category"],
+        "pinned": e["pinned"],
+        "selectable": True,
+        "indent": indent,
+        "tags": e.get("tags", []),
+    }
+
+
+def _build_chain_rows(enriched, expanded_chains):
+    match_chain = _helper.match_chain
+    clusters = {}
+    standalone = []
+
+    for e in enriched:
+        m = match_chain(e["name"])
+        if m:
+            chain_name = m.group(1).strip()
+            step_num = int(m.group(2))
+            total = int(m.group(3))
+            clusters.setdefault(chain_name, {
+                "name": chain_name, "steps": [], "total": total,
+            })
+            clusters[chain_name]["steps"].append(
+                {**e, "_step_num": step_num}
+            )
+            clusters[chain_name]["total"] = max(
+                clusters[chain_name]["total"], total
+            )
+        else:
+            standalone.append(e)
+
+    rows = []
+    for cname, cl in clusters.items():
+        cl["steps"].sort(key=lambda s: s["_step_num"])
+        counts = Counter(s["state"] for s in cl["steps"])
+        summary = ", ".join(
+            f"{v} {k}" for k, v in sorted(counts.items())
+        )
+        dates = [s["created"] for s in cl["steps"] if s["created"]]
+        updates = [s["updated"] for s in cl["steps"] if s["updated"]]
+        expanded = cname in expanded_chains
+
+        rows.append({
+            "kind": ROW_CHAIN_HEADER,
+            "id": f"chain:{cname}",
+            "name": cname,
+            "state": summary,
+            "date_display": (
+                _helper.format_date(min(dates)) if dates else ""
+            ),
+            "age": (
+                _helper.format_age(max(updates)) if updates else ""
+            ),
+            "category": (
+                cl["steps"][0]["category"] if cl["steps"] else ""
+            ),
+            "pinned": False,
+            "selectable": True,
+            "indent": 0,
+            "expanded": expanded,
+            "step_count": len(cl["steps"]),
+            "total": cl["total"],
+            "summary": summary,
+            "step_ids": [s["id"] for s in cl["steps"]],
+        })
+
+        if expanded:
+            for step in cl["steps"]:
+                rows.append(_make_job_row(
+                    step, kind=ROW_CHAIN_STEP, indent=1
+                ))
+
+    for e in standalone:
+        rows.append(_make_job_row(e))
+    return rows
+
+
+def _build_grouped_rows(enriched, group_mode):
+    if group_mode == "category":
+        key_fn = lambda e: e["category"] or "(uncategorized)"
+    elif group_mode == "date":
+        key_fn = lambda e: e["date_display"].strip() or "(no date)"
+    else:
+        key_fn = lambda e: e["state"]
+
+    groups = OrderedDict()
+    for e in enriched:
+        groups.setdefault(key_fn(e), []).append(e)
+
+    rows = []
+    for gname, items in groups.items():
+        rows.append({
+            "kind": ROW_GROUP_HEADER,
+            "id": f"group:{gname}",
+            "name": f"── {gname} ({len(items)}) ──",
+            "state": "", "date_display": "", "age": "",
+            "category": "", "pinned": False,
+            "selectable": False, "indent": 0,
+        })
+        for e in items:
+            rows.append(_make_job_row(e))
+    return rows
+
+
+def format_row_plain(row, max_name=55):
+    """Format a row as plain text for --render mode."""
+    if row["kind"] == ROW_GROUP_HEADER:
+        return row["name"]
+    if row["kind"] == ROW_CHAIN_HEADER:
+        arrow = "▾" if row.get("expanded") else "▸"
+        return (
+            f"  {arrow} {row['name']} "
+            f"({row['step_count']}/{row['total']} steps: "
+            f"{row['summary']})"
+        )
+    indent = "      " if row.get("indent") else "  "
+    pin = "P" if row["pinned"] else " "
+    cat = f"[{row['category']}]" if row["category"] else ""
+    return (
+        f"{indent}{row['id'][:8]} {row['state']:8s} "
+        f"{row['date_display']} {row['age']:>3s} {pin} "
+        f"{cat:12s} {row['name'][:max_name]}"
+    )
+
+
+# ── Curses TUI ─────────────────────────────────────────────────────────────
+
+C_DEFAULT = 0
+C_GREEN = 1
+C_RED = 2
+C_YELLOW = 3
+C_CYAN = 4
+C_BLUE = 5
+C_DIM = 6
+C_MAGENTA = 7
+
+
+def _init_colors():
+    curses.start_color()
+    curses.use_default_colors()
+    curses.init_pair(C_GREEN, curses.COLOR_GREEN, -1)
+    curses.init_pair(C_RED, curses.COLOR_RED, -1)
+    curses.init_pair(C_YELLOW, curses.COLOR_YELLOW, -1)
+    curses.init_pair(C_CYAN, curses.COLOR_CYAN, -1)
+    curses.init_pair(C_BLUE, curses.COLOR_BLUE, -1)
+    curses.init_pair(C_DIM, curses.COLOR_WHITE, -1)
+    curses.init_pair(C_MAGENTA, curses.COLOR_MAGENTA, -1)
+
+
+STATE_COLORS = {
+    "done": C_GREEN,
+    "failed": C_RED,
+    "blocked": C_YELLOW,
+    "working": C_CYAN,
+    "stopped": C_DIM,
+}
+
+
+class Dashboard:
+    def __init__(self, stdscr, paths):
+        self.scr = stdscr
+        self.jobs_dir = paths[0]
+        self.sidecar_path = paths[1]
+        self.archive_dir = paths[2]
+        self.archive_log = paths[3]
+
+        self.sort_idx = 0
+        self.group_idx = 0
+        self.cursor = 0
+        self.scroll = 0
+        self.search = ""
+        self.searching = False
+        self.selected = set()
+        self.expanded_chains = set()
+        self.flash_msg = ""
+        self.rows = []
+        self.total_jobs = 0
+
+        _init_colors()
+        curses.curs_set(0)
+        self.scr.keypad(True)
+        self.scr.timeout(100)
+
+        self.reload()
+
+    def reload(self):
+        self.jobs = _helper.read_jobs(self.jobs_dir)
+        self.sidecar = _helper.load_sidecar(self.sidecar_path)
+        self.pins = _helper.read_pins(self.jobs_dir)
+        self.pin_set = set(self.pins)
+        self.total_jobs = len(self.jobs)
+        self._rebuild_rows()
+
+    def _rebuild_rows(self):
+        self.rows = prepare_rows(
+            self.jobs, self.sidecar, self.pin_set,
+            sort_key=SORT_MODES[self.sort_idx],
+            group_mode=GROUP_MODES[self.group_idx],
+            filter_query=self.search,
+            expanded_chains=self.expanded_chains,
+        )
+        if self.cursor >= len(self.rows):
+            self.cursor = max(0, len(self.rows) - 1)
+        self._clamp_scroll()
+
+    def _clamp_scroll(self):
+        h, _ = self.scr.getmaxyx()
+        avail = h - 5
+        if avail < 1:
+            avail = 1
+        if self.cursor < self.scroll:
+            self.scroll = self.cursor
+        while self.cursor - self.scroll >= avail:
+            self.scroll += 1
+        if self.scroll > max(0, len(self.rows) - avail):
+            self.scroll = max(0, len(self.rows) - avail)
+
+    def run(self):
+        while True:
+            self.draw()
+            ch = self.scr.getch()
+            if ch == -1:
+                continue
+            if self.flash_msg:
+                self.flash_msg = ""
+            if self.searching:
+                if not self._handle_search_key(ch):
+                    return
+            else:
+                if not self._handle_key(ch):
+                    return
+
+    def _handle_key(self, ch):
+        nrows = len(self.rows)
+
+        if ch == ord("q") or ch == 27:
+            return False
+        elif ch == curses.KEY_DOWN or ch == ord("j"):
+            self._move_cursor(1)
+        elif ch == curses.KEY_UP or ch == ord("k"):
+            self._move_cursor(-1)
+        elif ch == curses.KEY_NPAGE:
+            h, _ = self.scr.getmaxyx()
+            self._move_cursor(h - 6)
+        elif ch == curses.KEY_PPAGE:
+            h, _ = self.scr.getmaxyx()
+            self._move_cursor(-(h - 6))
+        elif ch == curses.KEY_HOME or ch == ord("G") - 32:
+            self.cursor = 0
+            self._clamp_scroll()
+        elif ch == curses.KEY_END:
+            self.cursor = max(0, nrows - 1)
+            self._clamp_scroll()
+        elif ch == ord(" "):
+            self._toggle_select()
+        elif ch == 1:  # Ctrl-A
+            self._select_all_toggle()
+        elif ch == ord("/") or ch == ord("f"):
+            self.searching = True
+            self.search = ""
+        elif ch == ord("s") or ch == 9:  # Tab
+            self.sort_idx = (self.sort_idx + 1) % len(SORT_MODES)
+            self._rebuild_rows()
+        elif ch == ord("g"):
+            self.group_idx = (self.group_idx + 1) % len(GROUP_MODES)
+            self.selected.clear()
+            self._rebuild_rows()
+        elif ch == 10 or ch == curses.KEY_ENTER:
+            self._toggle_expand()
+        elif ch == ord("a"):
+            self._action_archive()
+        elif ch == ord("t"):
+            self._action_tag()
+        elif ch == ord("u"):
+            self._action_unpin()
+        elif ch == ord("z"):
+            self._action_zombie()
+        elif ch == curses.KEY_RESIZE:
+            self._clamp_scroll()
+        return True
+
+    def _handle_search_key(self, ch):
+        if ch == 27:
+            self.searching = False
+            self.search = ""
+            self._rebuild_rows()
+        elif ch == 10 or ch == curses.KEY_ENTER:
+            self.searching = False
+        elif ch in (127, curses.KEY_BACKSPACE, 8):
+            if self.search:
+                self.search = self.search[:-1]
+                self.selected.clear()
+                self._rebuild_rows()
+        elif ch == 21:  # Ctrl-U
+            self.search = ""
+            self.selected.clear()
+            self._rebuild_rows()
+        elif 32 <= ch <= 126:
+            self.search += chr(ch)
+            self.selected.clear()
+            self._rebuild_rows()
+        return True
+
+    def _move_cursor(self, delta):
+        nrows = len(self.rows)
+        if nrows == 0:
+            return
+        self.cursor = max(0, min(nrows - 1, self.cursor + delta))
+        # Skip non-selectable group headers
+        while (
+            0 <= self.cursor < nrows
+            and not self.rows[self.cursor].get("selectable", True)
+        ):
+            self.cursor += (1 if delta > 0 else -1)
+        self.cursor = max(0, min(nrows - 1, self.cursor))
+        self._clamp_scroll()
+
+    def _toggle_select(self):
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if not row.get("selectable"):
+            return
+        rid = row["id"]
+        if rid in self.selected:
+            self.selected.discard(rid)
+        else:
+            self.selected.add(rid)
+        self._move_cursor(1)
+
+    def _select_all_toggle(self):
+        selectable = {
+            r["id"] for r in self.rows if r.get("selectable")
+        }
+        if selectable <= self.selected:
+            self.selected -= selectable
+        else:
+            self.selected |= selectable
+
+    def _toggle_expand(self):
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row["kind"] != ROW_CHAIN_HEADER:
+            return
+        cname = row["name"]
+        if cname in self.expanded_chains:
+            self.expanded_chains.discard(cname)
+        else:
+            self.expanded_chains.add(cname)
+        self._rebuild_rows()
+
+    # ── Drawing ────────────────────────────────────────────────────────
+
+    def draw(self):
+        self.scr.erase()
+        h, w = self.scr.getmaxyx()
+        if h < 6 or w < 40:
+            self._safe_addstr(0, 0, "Terminal too small")
+            self.scr.refresh()
+            return
+
+        sort_name = SORT_MODES[self.sort_idx]
+        group_name = GROUP_MODES[self.group_idx]
+        vis = len(self.rows)
+        sel = len(self.selected)
+
+        # Title
+        title = f" cb agents dash"
+        counts = f" {vis}/{self.total_jobs} jobs"
+        if sel:
+            counts += f"  [{sel} selected]"
+        self._safe_addstr(
+            0, 0, title, curses.A_BOLD
+        )
+        self._safe_addstr(
+            0, len(title), counts,
+            curses.color_pair(C_DIM)
+        )
+        opts = f"  sort:{sort_name}  group:{group_name}"
+        self._safe_addstr(
+            0, len(title) + len(counts), opts,
+            curses.color_pair(C_DIM) | curses.A_DIM
+        )
+
+        # Search bar or flash message
+        y = 1
+        if self.searching:
+            prompt = f" > {self.search}"
+            self._safe_addstr(
+                y, 0, prompt, curses.color_pair(C_GREEN)
+            )
+            filt_count = f"  {vis} match"
+            self._safe_addstr(
+                y, len(prompt), filt_count,
+                curses.color_pair(C_DIM) | curses.A_DIM
+            )
+        elif self.search:
+            prompt = f" filter: {self.search}"
+            self._safe_addstr(
+                y, 0, prompt, curses.color_pair(C_DIM)
+            )
+        elif self.flash_msg:
+            self._safe_addstr(
+                y, 0, f" {self.flash_msg}",
+                curses.color_pair(C_YELLOW) | curses.A_BOLD
+            )
+        else:
+            self._safe_addstr(y, 0, "")
+
+        # Column header
+        y = 2
+        hdr = (
+            "  Sel ID       State    "
+            "Date       Age Pin Category     Name"
+        )
+        self._safe_addstr(y, 0, hdr[:w], curses.A_DIM)
+
+        # Separator
+        y = 3
+        self._safe_addstr(y, 0, "─" * min(w, 78), curses.A_DIM)
+
+        # Rows
+        avail = h - 5
+        for vi in range(avail):
+            ri = self.scroll + vi
+            row_y = 4 + vi
+            if ri >= len(self.rows):
+                break
+            row = self.rows[ri]
+            is_cursor = (ri == self.cursor)
+            is_sel = row["id"] in self.selected
+            self._draw_row(row_y, w, row, is_cursor, is_sel)
+
+        # Footer
+        foot_y = h - 1
+        if self.searching:
+            foot = (
+                " Type to filter  "
+                "Bksp=delete  Esc=clear  Enter=keep"
+            )
+        else:
+            foot = (
+                " j/k=nav  Space=sel  Ctrl-A=all  "
+                "/=search  s=sort  g=group  "
+                "Enter=expand"
+            )
+            foot2 = (
+                " a=archive  t=tag  u=unpin  "
+                "z=zombie  q=quit"
+            )
+            self._safe_addstr(
+                foot_y - 1, 0, foot2[:w],
+                curses.color_pair(C_DIM) | curses.A_DIM
+            )
+        self._safe_addstr(
+            foot_y, 0, foot[:w],
+            curses.color_pair(C_DIM) | curses.A_DIM
+        )
+
+        self.scr.refresh()
+
+    def _draw_row(self, y, w, row, is_cursor, is_sel):
+        kind = row["kind"]
+
+        if kind == ROW_GROUP_HEADER:
+            attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
+            self._safe_addstr(y, 0, f"  {row['name']}"[:w], attr)
+            return
+
+        if kind == ROW_CHAIN_HEADER:
+            arrow = "▾" if row.get("expanded") else "▸"
+            sel_mark = "●" if is_sel else " "
+            prefix = f"  {sel_mark} "
+            text = (
+                f"{arrow} {row['name']} "
+                f"({row['step_count']}/{row['total']} steps: "
+                f"{row['summary']})"
+            )
+            attr = curses.A_BOLD
+            if is_cursor:
+                attr |= curses.A_REVERSE
+            self._safe_addstr(y, 0, prefix, attr)
+            self._safe_addstr(
+                y, len(prefix), text[:w - len(prefix)],
+                attr | curses.color_pair(C_CYAN)
+            )
+            return
+
+        indent = "      " if row.get("indent") else "  "
+        sel_mark = "●" if is_sel else " "
+        pin = "📌" if row["pinned"] else "  "
+        cat = f"[{row['category']}]" if row["category"] else ""
+        state = row["state"]
+        state_cp = STATE_COLORS.get(state, C_DEFAULT)
+
+        line = f"{indent}{sel_mark} {row['id'][:8]} "
+        state_start = len(line)
+        state_text = f"{state:8s} "
+        rest = (
+            f"{row['date_display']} {row['age']:>3s} "
+            f"{pin} {cat:12s} {row['name'][:w - 52]}"
+        )
+
+        base_attr = curses.A_REVERSE if is_cursor else 0
+        self._safe_addstr(y, 0, line, base_attr | curses.A_DIM)
+        self._safe_addstr(
+            y, state_start, state_text,
+            base_attr | curses.color_pair(state_cp)
+        )
+        self._safe_addstr(
+            y, state_start + len(state_text), rest[:w - state_start - len(state_text)],
+            base_attr
+        )
+
+    def _safe_addstr(self, y, x, text, attr=0):
+        h, w = self.scr.getmaxyx()
+        if y >= h or x >= w:
+            return
+        try:
+            self.scr.addnstr(y, x, text, w - x, attr)
+        except curses.error:
+            pass
+
+    # ── Confirm dialog ─────────────────────────────────────────────────
+
+    def _confirm(self, title, items, max_show=10):
+        """Show a confirm dialog. Returns True if confirmed."""
+        h, w = self.scr.getmaxyx()
+        shown = items[:max_show]
+        more = len(items) - max_show
+        box_h = len(shown) + 5 + (1 if more > 0 else 0)
+        box_w = min(w - 4, 70)
+        start_y = max(0, (h - box_h) // 2)
+        start_x = max(0, (w - box_w) // 2)
+
+        while True:
+            self.scr.erase()
+            border = "─" * (box_w - 2)
+            self._safe_addstr(
+                start_y, start_x,
+                f"┌{border}┐",
+                curses.color_pair(C_YELLOW)
+            )
+            self._safe_addstr(
+                start_y + 1, start_x,
+                f"│ {title:{box_w - 4}s} │",
+                curses.color_pair(C_YELLOW) | curses.A_BOLD
+            )
+            self._safe_addstr(
+                start_y + 2, start_x,
+                f"│{' ' * (box_w - 2)}│",
+                curses.color_pair(C_YELLOW)
+            )
+
+            for i, item in enumerate(shown):
+                line = f"  {item[:box_w - 6]}"
+                self._safe_addstr(
+                    start_y + 3 + i, start_x,
+                    f"│{line:{box_w - 2}s}│"
+                )
+
+            extra_y = start_y + 3 + len(shown)
+            if more > 0:
+                self._safe_addstr(
+                    extra_y, start_x,
+                    f"│  ... and {more} more{' ' * (box_w - 17 - len(str(more)))}│",
+                    curses.A_DIM
+                )
+                extra_y += 1
+
+            self._safe_addstr(
+                extra_y, start_x,
+                f"│{' ' * (box_w - 2)}│",
+                curses.color_pair(C_YELLOW)
+            )
+            prompt = " y = confirm, n = cancel"
+            self._safe_addstr(
+                extra_y + 1, start_x,
+                f"│{prompt:{box_w - 2}s}│",
+                curses.color_pair(C_DIM)
+            )
+            self._safe_addstr(
+                extra_y + 2, start_x,
+                f"└{border}┘",
+                curses.color_pair(C_YELLOW)
+            )
+
+            self.scr.refresh()
+            ch = self.scr.getch()
+            if ch == ord("y") or ch == ord("Y"):
+                return True
+            if ch == ord("n") or ch == ord("N") or ch == 27:
+                return False
+
+    def _input_prompt(self, prompt_text):
+        """Show a text input prompt. Returns string or None."""
+        h, w = self.scr.getmaxyx()
+        curses.curs_set(1)
+        buf = ""
+        try:
+            while True:
+                self._safe_addstr(
+                    h - 1, 0, " " * (w - 1)
+                )
+                display = f" {prompt_text}: {buf}"
+                self._safe_addstr(
+                    h - 1, 0, display[:w - 1],
+                    curses.color_pair(C_CYAN) | curses.A_BOLD
+                )
+                self.scr.refresh()
+                ch = self.scr.getch()
+                if ch == 27:
+                    return None
+                if ch in (10, curses.KEY_ENTER):
+                    return buf.strip() if buf.strip() else None
+                if ch in (127, curses.KEY_BACKSPACE, 8):
+                    buf = buf[:-1]
+                elif 32 <= ch <= 126:
+                    buf += chr(ch)
+        finally:
+            curses.curs_set(0)
+
+    # ── Actions ────────────────────────────────────────────────────────
+
+    def _get_action_ids(self):
+        """Get job IDs for the current action scope."""
+        if self.selected:
+            return list(self.selected)
+        if self.rows and self.rows[self.cursor].get("selectable"):
+            row = self.rows[self.cursor]
+            if row["kind"] == ROW_CHAIN_HEADER:
+                return row.get("step_ids", [])
+            return [row["id"]]
+        return []
+
+    def _resolve_ids(self, ids):
+        """Expand chain: IDs to their step IDs."""
+        result = []
+        for rid in ids:
+            if rid.startswith("chain:"):
+                for row in self.rows:
+                    if (
+                        row["kind"] == ROW_CHAIN_HEADER
+                        and row["id"] == rid
+                    ):
+                        result.extend(row.get("step_ids", []))
+                        break
+            else:
+                result.append(rid)
+        return list(dict.fromkeys(result))
+
+    def _action_archive(self):
+        ids = self._resolve_ids(self._get_action_ids())
+        eligible = []
+        for row in self.rows:
+            if (
+                row["id"] in ids
+                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
+                and row.get("state") in TERMINAL_STATES
+            ):
+                eligible.append(row)
+        if not eligible:
+            self.flash_msg = "No terminal-state jobs selected"
+            return
+
+        items = [
+            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:45]}"
+            for r in eligible
+        ]
+        if not self._confirm(
+            f"Archive {len(eligible)} job(s)?", items
+        ):
+            return
+
+        self.archive_dir.mkdir(parents=True, exist_ok=True)
+        count = 0
+        for row in eligible:
+            jid = row["id"]
+            job_dir = self.jobs_dir / jid
+            if not job_dir.exists():
+                continue
+
+            name = row["name"]
+            date_str = row["date_display"]
+            cat = row["category"]
+
+            import re
+            clean = re.sub(r"^\[[\w-]+\]\s*", "", name)
+            clean = re.sub(r"^\[[\w-]+\]\s*", "", clean)
+            archived_name = f"[{date_str}]"
+            if cat:
+                archived_name += f" [{cat}]"
+            archived_name += f" {clean}"
+
+            if jid not in self.sidecar:
+                self.sidecar[jid] = {}
+            self.sidecar[jid]["originalName"] = name
+            from datetime import datetime, timezone
+            self.sidecar[jid]["archivedAt"] = (
+                datetime.now(timezone.utc).isoformat()
+            )
+            if cat and not self.sidecar[jid].get("category"):
+                self.sidecar[jid]["category"] = cat
+
+            state_file = job_dir / "state.json"
+            with open(state_file) as f:
+                sdata = json.load(f)
+            sdata["name"] = archived_name
+            with open(state_file, "w") as f:
+                json.dump(sdata, f, indent=2, ensure_ascii=False)
+
+            import shutil
+            dst = self.archive_dir / jid
+            shutil.move(str(job_dir), str(dst))
+
+            log_entry = (
+                f"{datetime.now(timezone.utc).isoformat()} "
+                f"ARCHIVE {jid} \"{name}\" -> "
+                f"\"{archived_name}\"\n"
+            )
+            with open(self.archive_log, "a") as f:
+                f.write(log_entry)
+            count += 1
+
+        _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        self.selected.clear()
+        self.reload()
+        self.flash_msg = f"Archived {count} job(s)"
+
+    def _action_tag(self):
+        ids = self._resolve_ids(self._get_action_ids())
+        if not ids:
+            self.flash_msg = "No jobs selected"
+            return
+
+        tag_input = self._input_prompt("Tag (or CAT:category)")
+        if not tag_input:
+            return
+
+        is_category = tag_input.startswith("CAT:")
+        if is_category:
+            cat_val = tag_input[4:].strip().upper()
+            if not cat_val:
+                return
+        else:
+            tag_val = tag_input
+
+        names = []
+        for row in self.rows:
+            if row["id"] in ids and row.get("selectable"):
+                names.append(
+                    f"{row['id'][:8]}  {row['name'][:45]}"
+                )
+
+        label = (
+            f"Set category [{cat_val}]"
+            if is_category
+            else f"Add tag '{tag_val}'"
+        )
+        if not self._confirm(
+            f"{label} on {len(ids)} job(s)?", names
+        ):
+            return
+
+        for jid in ids:
+            if jid.startswith("chain:"):
+                continue
+            if jid not in self.sidecar:
+                self.sidecar[jid] = {}
+            if is_category:
+                self.sidecar[jid]["category"] = cat_val
+            else:
+                tags = set(self.sidecar[jid].get("tags", []))
+                tags.add(tag_val)
+                self.sidecar[jid]["tags"] = sorted(tags)
+
+        _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        self.selected.clear()
+        self.reload()
+        self.flash_msg = f"Tagged {len(ids)} job(s)"
+
+    def _action_unpin(self):
+        ids = self._resolve_ids(self._get_action_ids())
+        pinned_ids = [i for i in ids if i in self.pin_set]
+        if not pinned_ids:
+            self.flash_msg = "No pinned jobs selected"
+            return
+
+        items = []
+        for row in self.rows:
+            if row["id"] in pinned_ids:
+                items.append(
+                    f"{row['id'][:8]}  {row['name'][:45]}"
+                )
+        if not self._confirm(
+            f"Unpin {len(pinned_ids)} job(s)?", items
+        ):
+            return
+
+        new_pins = [p for p in self.pins if p not in pinned_ids]
+        pins_file = self.jobs_dir / "pins.json"
+        with open(pins_file, "w") as f:
+            json.dump(new_pins, f)
+
+        self.selected.clear()
+        self.reload()
+        self.flash_msg = f"Unpinned {len(pinned_ids)} job(s)"
+
+    def _action_zombie(self):
+        ids = self._resolve_ids(self._get_action_ids())
+        zombie_ids = []
+        for row in self.rows:
+            if (
+                row["id"] in ids
+                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
+                and row.get("state") in ZOMBIE_STATES
+            ):
+                zombie_ids.append(row)
+
+        if not zombie_ids:
+            self.flash_msg = "No zombie jobs selected"
+            return
+
+        items = [
+            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:40]}"
+            for r in zombie_ids
+        ]
+        if not self._confirm(
+            f"Remove {len(zombie_ids)} zombie(s)? "
+            f"(claude rm)", items
+        ):
+            return
+
+        removed = 0
+        for zrow in zombie_ids:
+            try:
+                subprocess.run(
+                    ["claude", "rm", zrow["id"]],
+                    capture_output=True, timeout=10,
+                )
+                removed += 1
+            except (subprocess.SubprocessError, FileNotFoundError):
+                pass
+
+        self.selected.clear()
+        self.reload()
+        self.flash_msg = f"Removed {removed} zombie(s)"
+
+
+# ── CLI ────────────────────────────────────────────────────────────────────
+
+def _build_args():
+    p = argparse.ArgumentParser(prog="cb-agents-dash")
+    p.add_argument("--render", action="store_true")
+    p.add_argument("--render-json", action="store_true")
+    p.add_argument("--sort", default="date",
+                   choices=SORT_MODES)
+    p.add_argument("--group", default="none",
+                   choices=GROUP_MODES)
+    p.add_argument("--filter", default="")
+    p.add_argument("--expand-chains", action="store_true")
+    p.add_argument("--jobs-dir", default="")
+    p.add_argument("--sidecar", default="")
+    p.add_argument("--archive-dir", default="")
+    p.add_argument("--archive-log", default="")
+    return p
+
+
+def _resolve_dash_paths(args):
+    jobs_dir = Path(
+        os.environ.get("CB_AGENTS_JOBS_DIR", "")
+        or args.jobs_dir
+        or str(_helper.DEFAULT_JOBS_DIR)
+    )
+    sidecar = Path(
+        os.environ.get("CB_AGENTS_SIDECAR", "")
+        or args.sidecar
+        or str(_helper.DEFAULT_SIDECAR)
+    )
+    archive_dir = Path(
+        os.environ.get("CB_AGENTS_ARCHIVE_DIR", "")
+        or args.archive_dir
+        or str(_helper.DEFAULT_ARCHIVE_DIR)
+    )
+    archive_log = Path(
+        os.environ.get("CB_AGENTS_ARCHIVE_LOG", "")
+        or args.archive_log
+        or str(_helper.DEFAULT_ARCHIVE_LOG)
+    )
+    return jobs_dir, sidecar, archive_dir, archive_log
+
+
+def main():
+    parser = _build_args()
+    args = parser.parse_args()
+    paths = _resolve_dash_paths(args)
+    jobs_dir, sidecar_path = paths[0], paths[1]
+
+    jobs = _helper.read_jobs(jobs_dir)
+    sidecar = _helper.load_sidecar(sidecar_path)
+    pins = _helper.read_pins(jobs_dir)
+    pin_set = set(pins)
+
+    expanded = set()
+    if args.expand_chains:
+        for j in jobs:
+            m = _helper.match_chain(j.get("name", ""))
+            if m:
+                expanded.add(m.group(1).strip())
+
+    if args.render or args.render_json:
+        rows = prepare_rows(
+            jobs, sidecar, pin_set,
+            sort_key=args.sort,
+            group_mode=args.group,
+            filter_query=args.filter,
+            expanded_chains=expanded,
+        )
+        if args.render_json:
+            safe_rows = []
+            for r in rows:
+                sr = {k: v for k, v in r.items()}
+                if "tags" not in sr:
+                    sr["tags"] = []
+                safe_rows.append(sr)
+            print(json.dumps(safe_rows, indent=2))
+        else:
+            for r in rows:
+                print(format_row_plain(r))
+        return
+
+    if not sys.stdin.isatty():
+        print("Not a terminal — use --render or --render-json",
+              file=sys.stderr)
+        sys.exit(1)
+
+    def curses_main(stdscr):
+        dash = Dashboard(stdscr, paths)
+        dash.run()
+
+    curses.wrapper(curses_main)
+
+
+if __name__ == "__main__":
+    main()
