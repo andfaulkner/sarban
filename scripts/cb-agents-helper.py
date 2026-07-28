@@ -29,6 +29,17 @@ DEFAULT_ARCHIVE_LOG = Path.home() / ".claude" / "aiw-agents-archive.log"
 # ── Chain regex ─────────────────────────────────────────────────────────────
 
 CHAIN_RE = re.compile(r"^(.*) Chain \[(\d+)/(\d+)\]\s*(.*)")
+CHAIN_RE_BARE = re.compile(r"^(.+) \[(\d+)/(\d+)\]\s*(.*)")
+
+
+def match_chain(name):
+    """Match a job name against chain patterns.
+
+    Tries the explicit 'Chain' format first, then the bare [n/m] format.
+    Returns the match object or None.
+    """
+    return CHAIN_RE.match(name) or CHAIN_RE_BARE.match(name)
+
 
 # ── Category auto-detection ─────────────────────────────────────────────────
 
@@ -36,7 +47,7 @@ JIRA_KEY_RE = re.compile(r"\b([A-Z]{2,}-\d+)\b")
 
 # Static mapping: patterns in the name → category (checked in order)
 CATEGORY_RULES = [
-    (re.compile(r"\bChain\s+\[", re.IGNORECASE), "CHAIN"),
+    (re.compile(r"(?:\bChain\s+)?\[\d+/\d+\]"), "CHAIN"),
     (re.compile(r"\b(PR|pull request)\b", re.IGNORECASE), "PR"),
     (re.compile(r"\breview\b", re.IGNORECASE), "REVIEW"),
     (re.compile(r"\bstandup\b", re.IGNORECASE), "INSIGHTS"),
@@ -178,7 +189,7 @@ def cluster_chains(jobs):
 
     for job in jobs:
         name = job.get("name", "")
-        m = CHAIN_RE.match(name)
+        m = match_chain(name)
         is_chain = m is not None or job.get("template") == "bg"
 
         if m:
