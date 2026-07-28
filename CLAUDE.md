@@ -91,6 +91,7 @@ This is the most important script. It configures the entire workspace. The order
 22. **generate_repo_oneliners** — Use Claude to write `.claude/repo-oneliners.txt`
 23. **generate_integration_map** — Use Claude agent to write `.claude/integration-map/`
 24. **setup_statusline** — Configure Claude Code status line
+25. **setup_agents_automation** — Install launchd daily archive + auto-tag (skips if already loaded)
 
 The setup script lives at `scripts/setup/setup.sh`.
 

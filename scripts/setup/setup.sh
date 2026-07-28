@@ -1369,6 +1369,24 @@ maybe_migrate_repos() {
   echo ""
 }
 
+# ─── Phase 12: Install agents automation ──────────────────────────────────────
+
+setup_agents_automation() {
+  local plist_label="com.aiw.agents-archive"
+  local plist_dst="$HOME/Library/LaunchAgents/$plist_label.plist"
+  local cb_agents="$WORKSPACE_DIR/scripts/cb-agents"
+
+  [[ ! -x "$cb_agents" ]] && return
+
+  if launchctl print "gui/$(id -u)/$plist_label" &>/dev/null; then
+    return
+  fi
+
+  echo ""
+  echo -e "${BOLD}▸ Installing agents automation (daily archive + auto-tag)${RESET}"
+  "$cb_agents" install-automation
+}
+
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
 main() {
@@ -1415,6 +1433,7 @@ main() {
   generate_integration_map
   generate_additional_directories
   setup_statusline
+  setup_agents_automation
 
   echo ""
   ok "Done! Claude Code will now see your local repo context."
