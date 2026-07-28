@@ -53,7 +53,8 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb post-pr` | Post a PR to Slack with tagged reviewers |
 | `./cb chain` | Run a sequence of Claude prompts as chained background agents |
 | `./cb chain-pick` | Interactive picker for a chain prompt file (equivalent to `chain --pick`) |
-| `./cb agents` | Manage background agents (list, tag, archive, restore, zombies, pins, doctor) |
+| `./cb agents` | Interactive agent dashboard TUI (Enter/right-arrow opens thread) |
+| `./cb agents-cli` | Manage background agents (list, tag, archive, restore, zombies, pins, doctor) |
 | `./cb bg` | Launch a categorized background agent (`./cb bg CAT "name" prompt`) |
 | `./cb create-pbl` | Create a Pay By Link on staging |
 | `./cb create-reservation` | Create a test reservation on staging |

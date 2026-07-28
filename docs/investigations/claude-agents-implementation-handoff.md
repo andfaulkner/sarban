@@ -25,23 +25,27 @@ A complete agent management layer on top of `claude agents`, implemented as bash
 | `.claude/agent-categories.txt` | Category registry: AIW, CLAUDE, WCAG, PR, REVIEW, INSIGHTS, CHAIN, PSW, SLACK, JIRA |
 | `tests/cb-agents/unit.test.ts` | 60 Vitest tests covering all subcommands |
 | `vitest.config.ts` | Updated: added cb-agents test project |
-| `cb` | Updated: wires `agents`, `bg` subcommands |
-| `CLAUDE.md` | Updated: documents `cb agents` and `cb bg` commands |
+| `cb` | Updated: wires `agents` (dashboard), `agents-cli`, `bg` subcommands |
+| `CLAUDE.md` | Updated: documents `cb agents`, `cb agents-cli`, and `cb bg` commands |
 
 ### Command Reference
 
+Surface change (2026-07-28, Andrew): bare `cb agents` now opens the dashboard directly;
+all scriptable subcommands moved under `cb agents-cli` (the former `agents-dash` shortcut
+was removed).
+
 | Command | Description |
 |---------|-------------|
-| `cb agents list` | Non-interactive table. Flags: `--state`, `--tag`, `--since`, `--before`, `--sort`, `--chain`, `--archived`, `--json` |
-| `cb agents tag <id> [tags...]` | Add tags or set category. `--auto` runs regex categorizer on all untagged jobs |
-| `cb agents archive <id>` | Move a terminal job to `~/.claude/jobs-archive/`, prepend date to name |
-| `cb agents archive --older-than 30d` | Bulk archive. `--dry-run` default, `--yes` to execute |
-| `cb agents restore <id>` | Move archived job back, restore original name |
-| `cb agents zombies` | List stale blocked/working jobs. Never auto-removes |
-| `cb agents pins` | Show pins, prune orphans, unpin finished jobs (with confirm) |
-| `cb agents doctor` | Validate schema assumptions against current Claude Code version |
-| `cb agents dash` | Interactive TUI: fuzzy filter, sort, chain collapse, bulk archive/tag/rm |
-| `cb agents install-automation` | Copy launchd plist and load it |
+| `cb agents` | Interactive TUI: fuzzy filter, sort, chain collapse, bulk archive/tag/rm, Enter/→ opens thread |
+| `cb agents-cli list` | Non-interactive table. Flags: `--state`, `--tag`, `--since`, `--before`, `--sort`, `--chain`, `--archived`, `--json` |
+| `cb agents-cli tag <id> [tags...]` | Add tags or set category. `--auto` runs regex categorizer on all untagged jobs |
+| `cb agents-cli archive <id>` | Move a terminal job to `~/.claude/jobs-archive/`, prepend date to name |
+| `cb agents-cli archive --older-than 30d` | Bulk archive. `--dry-run` default, `--yes` to execute |
+| `cb agents-cli restore <id>` | Move archived job back, restore original name |
+| `cb agents-cli zombies` | List stale blocked/working jobs. Never auto-removes |
+| `cb agents-cli pins` | Show pins, prune orphans, unpin finished jobs (with confirm) |
+| `cb agents-cli doctor` | Validate schema assumptions against current Claude Code version |
+| `cb agents-cli install-automation` | Copy launchd plist and load it |
 | `cb bg CAT "name" prompt` | Launch a categorized background agent |
 
 ---

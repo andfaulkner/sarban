@@ -136,5 +136,5 @@ if [[ -n "$JOB_ID" && -f "$HELPER" ]]; then
   echo -e "${GREEN}Tagged:${RESET} ${JOB_ID} → [${CAT}]"
 else
   echo -e "${YELLOW}Note: could not capture job id for auto-tagging${RESET}" >&2
-  echo "  Run 'cb agents tag --auto' to categorize later." >&2
+  echo "  Run 'cb agents-cli tag --auto' to categorize later." >&2
 fi

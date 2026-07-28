@@ -2,15 +2,16 @@
 #
 # cb-agents — Manage Claude Code background agents (list, tag, archive, restore)
 #
-# Usage:
-#   cb agents list              List jobs (--state, --tag, --sort, --chain, --archived, --json)
-#   cb agents tag <id> [tags]   Tag a job (--auto for regex-based bulk categorization)
-#   cb agents archive <id>     Archive a terminal job (--older-than 30d --yes for bulk)
-#   cb agents restore <id>     Restore an archived job
-#   cb agents zombies          List stale blocked/working jobs
-#   cb agents pins             Show pinned jobs and orphaned pins
-#   cb agents doctor           Validate state.json schema, pins, sidecar integrity
-#   cb agents help             Show this help message
+# Usage (via ./cb: bare `cb agents` opens the dash; subcommands go through `cb agents-cli`):
+#   cb agents                       Interactive TUI dashboard (= cb-agents dash)
+#   cb agents-cli list              List jobs (--state, --tag, --sort, --chain, --archived, --json)
+#   cb agents-cli tag <id> [tags]   Tag a job (--auto for regex-based bulk categorization)
+#   cb agents-cli archive <id>     Archive a terminal job (--older-than 30d --yes for bulk)
+#   cb agents-cli restore <id>     Restore an archived job
+#   cb agents-cli zombies          List stale blocked/working jobs
+#   cb agents-cli pins             Show pinned jobs and orphaned pins
+#   cb agents-cli doctor           Validate state.json schema, pins, sidecar integrity
+#   cb agents-cli help             Show this help message
 
 set -euo pipefail
 
@@ -32,12 +33,13 @@ show_help() {
   _row() { printf "    ${CYAN}%-30s${RESET} %s\n" "$1" "$2"; }
 
   echo ""
-  echo -e "${BOLD}cb agents${RESET} — Manage Claude Code background agents"
+  echo -e "${BOLD}cb agents-cli${RESET} — Manage Claude Code background agents"
   echo ""
-  echo -e "  ${BOLD}Usage:${RESET} ./cb agents <command> [options]"
+  echo -e "  ${BOLD}Usage:${RESET} ./cb agents-cli <command> [options]"
+  echo -e "  ${DIM}(bare ./cb agents opens the interactive dashboard)${RESET}"
   echo ""
   echo -e "  ${BOLD}Commands${RESET}"
-  _row "dash"                      "Interactive TUI dashboard"
+  _row "dash"                      "Interactive TUI dashboard (= ./cb agents)"
   _row "list"                      "List live jobs (default)"
   _row "  --state done,failed"     "Filter by state"
   _row "  --tag keep"              "Filter by sidecar tag"

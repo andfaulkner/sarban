@@ -98,17 +98,27 @@ categories without registry entries.
 - Transcripts untouched — archived jobs' sessions stay resumable subject to
   `cleanupPeriodDays`.
 
-### C. `cb agents` — subcommand suite (deterministic bash/python)
+### C. Command surface: `cb agents` (dashboard) + `cb agents-cli` (subcommands)
+
+**`cb agents`** (bare, no subcommand) opens the interactive dashboard directly —
+**core deliverable.** Interactive TUI: live table (date, state, category, chain cluster,
+pin, name), fuzzy filter, group-collapse for chains, sort toggles
+(date/name/category/state), bulk-select → archive / tag / unpin / rm-zombie (confirm
+prompts). fzf-based like claude-chain's picker, or Python/Textual — pick during
+implementation.
+
+**`cb agents-cli <sub>`** carries the non-interactive/scriptable commands (bare
+`cb agents-cli` prints usage). This split keeps the human entry point one word while
+scripts and launchd call an interface that will never grow a TTY dependency.
 
 | Command | Behavior |
 |---|---|
-| `cb agents dash` | **Core deliverable.** Interactive TUI: live table (date, state, category, chain cluster, pin, name), fuzzy filter, group-collapse for chains, sort toggles (date/name/category/state), bulk-select → archive / tag / unpin / rm-zombie (confirm prompts). fzf-based like claude-chain's picker, or Python/Textual — pick during implementation. |
-| `cb agents list` | Non-interactive table, same data. Flags: `--tag`, `--state`, `--since/--before`, `--chain`, `--sort`, `--group`, `--archived`. |
-| `cb agents tag <id> <tags…>` / `tag --auto` | Sidecar tags; `--auto` = regex categorizer over untagged jobs (deterministic only). |
-| `cb agents archive / restore` | As in section B. `--dry-run` default for bulk archive. |
-| `cb agents zombies` | List stale "working"/"blocked" jobs (e.g. the July 17–21 PAYM-16872 chain steps); stop + `claude rm` **only after per-run confirmation** — never scheduled. |
-| `cb agents pins` | Show pins; prune orphaned pins.json entries; unpin finished jobs (confirm). |
-| `cb agents doctor` | Validate assumed schema of `claude agents --json` + `state.json`; fail loudly if a CC update shifts fields. |
+| `cb agents-cli list` | Non-interactive table. Flags: `--tag`, `--state`, `--since/--before`, `--chain`, `--sort`, `--group`, `--archived`. |
+| `cb agents-cli tag <id> <tags…>` / `tag --auto` | Sidecar tags; `--auto` = regex categorizer over untagged jobs (deterministic only). |
+| `cb agents-cli archive / restore` | As in section B. `--dry-run` default for bulk archive. |
+| `cb agents-cli zombies` | List stale "working"/"blocked" jobs (e.g. the July 17–21 PAYM-16872 chain steps); stop + `claude rm` **only after per-run confirmation** — never scheduled. |
+| `cb agents-cli pins` | Show pins; prune orphaned pins.json entries; unpin finished jobs (confirm). |
+| `cb agents-cli doctor` | Validate assumed schema of `claude agents --json` + `state.json`; fail loudly if a CC update shifts fields. |
 
 Chain clustering: rows matching `^(.*) Chain \[(\d+)/(\d+)\]` (plus `template=bg`) collapse
 into one group line `▸ PAYM-16872 Moradainn Audit Chain (9 steps: 7 done, 2 blocked)`.
@@ -132,7 +142,7 @@ into one group line `▸ PAYM-16872 Moradainn Audit Chain (9 steps: 7 done, 2 bl
 ### F. Scheduled retention — standalone launchd
 
 `~/Library/LaunchAgents/com.aiw.agents-archive.plist` → runs
-`cb agents archive --older-than 30d --yes` + `tag --auto` daily; missed runs execute on
+`cb agents-cli archive --older-than 30d --yes` + `agents-cli tag --auto` daily; missed runs execute on
 wake. Writes a dated log; never touches pinned/`keep` jobs; never runs `zombies` or any
 `claude rm` (those are interactive-only per decision #4).
 
@@ -141,8 +151,8 @@ wake. Writes a dated log; never touches pinned/`keep` jobs; never runs `zombies`
 | Phase | Scope | Effort |
 |---|---|---|
 | **0. Verify** | From a normal shell: dir-move archive/restore round-trip on one done job; state.json name edit; hook-rename question; changelog >2.1.198. One-time supervised sweep: archive the ~149 finished jobs, confirm-rm zombies, prune pins. | ~30–45 min |
-| **1. Core CLI + data layer** | Sidecar store, categorizer, `list/tag/archive/restore/zombies/pins/doctor`, chain clustering. | Small (~400–500 lines) |
-| **2. Dashboard** | `cb agents dash` TUI with bulk ops (core deliverable per decision #5). | Medium |
+| **1. Core CLI + data layer** | Sidecar store, categorizer, `cb agents-cli` with `list/tag/archive/restore/zombies/pins/doctor`, chain clustering. | Small (~400–500 lines) |
+| **2. Dashboard** | Bare `cb agents` opens the TUI with bulk ops (core deliverable per decision #5). | Medium |
 | **3. Launch integration** | claude-chain category frontmatter, `cb bg` wrapper, category registry. | Small |
 | **4. Automation** | launchd plist + SessionEnd bookkeeping hook. | Small |
 
