@@ -54,6 +54,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb chain` | Run a sequence of Claude prompts as chained background agents |
 | `./cb chain-pick` | Interactive picker for a chain prompt file (equivalent to `chain --pick`) |
 | `./cb agents` | Manage background agents (list, tag, archive, restore, zombies, pins, doctor) |
+| `./cb bg` | Launch a categorized background agent (`./cb bg CAT "name" prompt`) |
 | `./cb create-pbl` | Create a Pay By Link on staging |
 | `./cb create-reservation` | Create a test reservation on staging |
 | `./cb open-property` | Open a property dashboard in Chrome |

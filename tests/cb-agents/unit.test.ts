@@ -6,6 +6,9 @@ import { tmpdir } from "os";
 const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
 const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
 const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
+const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
+const CB_BG = join(SCRIPTS_DIR, "cb-bg");
+const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -500,4 +503,326 @@ describe("auto-categorize regex patterns", () => {
       expect(data[0].category).toBe(expected);
     });
   }
+});
+
+// ── cb bg ──────────────────────────────────────────────────────────────────
+
+describe("cb bg", () => {
+  it("passes bash -n syntax check", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("bash", ["-n", CB_BG]);
+  });
+
+  it("dry-run formats name as [CAT] name", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CB_BG, "--dry-run", "WCAG", "Fix accessibility", "prompt text"]);
+    expect(result.stdout).toContain("agent name: [WCAG] Fix accessibility");
+    expect(result.stdout).toContain("category: WCAG");
+  });
+
+  it("dry-run accepts Jira keys as categories", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CB_BG, "--dry-run", "PAYM-16872", "Fix payment", "prompt"]);
+    expect(result.stdout).toContain("agent name: [PAYM-16872] Fix payment");
+  });
+
+  it("rejects invalid categories", async () => {
+    const { execaSync } = await import("execa");
+    try {
+      execaSync("bash", [CB_BG, "--dry-run", "BOGUS", "name", "prompt"]);
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("unknown category");
+    }
+  });
+
+  it("rejects too few arguments", async () => {
+    const { execaSync } = await import("execa");
+    try {
+      execaSync("bash", [CB_BG, "WCAG", "name-only"]);
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("requires CATEGORY, NAME, and PROMPT");
+    }
+  });
+});
+
+// ── Dash ───────────────────────────────────────────────────────────────────
+
+async function runDash(
+  ...args: string[]
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const { execaSync } = await import("execa");
+  try {
+    const result = execaSync(
+      "python3",
+      [CB_AGENTS_DASH, ...args],
+      {
+        env: {
+          ...process.env,
+          CB_AGENTS_JOBS_DIR: jobsDir,
+          CB_AGENTS_SIDECAR: sidecarPath,
+          CB_AGENTS_ARCHIVE_DIR: archiveDir,
+          CB_AGENTS_ARCHIVE_LOG: archiveLogPath,
+        },
+      },
+    );
+    return {
+      stdout: result.stdout,
+      stderr: result.stderr,
+      exitCode: 0,
+    };
+  } catch (err: any) {
+    return {
+      stdout: err.stdout || "",
+      stderr: err.stderr || "",
+      exitCode: err.exitCode ?? 1,
+    };
+  }
+}
+
+describe("dash", () => {
+  it("cb-agents-dash.py passes py_compile", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("python3", ["-m", "py_compile", CB_AGENTS_DASH]);
+  });
+
+  it("--render-json produces valid JSON rows", async () => {
+    makeJob("aaaa1111", { name: "Alpha", state: "done" });
+    makeJob("bbbb2222", { name: "Beta", state: "failed" });
+
+    const { stdout } = await runDash("--render-json");
+    const rows = JSON.parse(stdout);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r: any) => r.kind === "job")).toBe(true);
+    expect(rows.every((r: any) => r.selectable)).toBe(true);
+  });
+
+  it("sorts by date (newest first) by default", async () => {
+    makeJob("old11111", {
+      name: "Old",
+      createdAt: "2026-06-01T10:00:00.000Z",
+    });
+    makeJob("new11111", {
+      name: "New",
+      createdAt: "2026-07-20T10:00:00.000Z",
+    });
+
+    const { stdout } = await runDash("--render-json");
+    const rows = JSON.parse(stdout);
+    expect(rows[0].name).toBe("New");
+    expect(rows[1].name).toBe("Old");
+  });
+
+  it("sorts by name alphabetically", async () => {
+    makeJob("aaaa1111", { name: "Zebra" });
+    makeJob("bbbb2222", { name: "Apple" });
+
+    const { stdout } = await runDash(
+      "--render-json", "--sort", "name",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows[0].name).toBe("Apple");
+    expect(rows[1].name).toBe("Zebra");
+  });
+
+  it("filters with fuzzy match", async () => {
+    makeJob("aaaa1111", { name: "Fix payment bug" });
+    makeJob("bbbb2222", { name: "Slack catchup" });
+
+    const { stdout } = await runDash(
+      "--render-json", "--filter", "pay",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].name).toBe("Fix payment bug");
+  });
+
+  it("chain grouping collapses steps", async () => {
+    makeJob("step1111", {
+      name: "PAYM Chain [1/3] First",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("step2222", {
+      name: "PAYM Chain [2/3] Second",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("step3333", {
+      name: "PAYM Chain [3/3] Third",
+      template: "bg",
+      state: "blocked",
+    });
+    makeJob("solo1111", { name: "Solo job", state: "done" });
+
+    const { stdout } = await runDash(
+      "--render-json", "--group", "chain",
+    );
+    const rows = JSON.parse(stdout);
+    const header = rows.find(
+      (r: any) => r.kind === "chain_header",
+    );
+    expect(header).toBeDefined();
+    expect(header.name).toBe("PAYM");
+    expect(header.step_count).toBe(3);
+    expect(header.total).toBe(3);
+    expect(header.summary).toContain("1 blocked");
+    expect(header.summary).toContain("2 done");
+    expect(header.step_ids).toHaveLength(3);
+    // Steps not shown (collapsed)
+    const steps = rows.filter(
+      (r: any) => r.kind === "chain_step",
+    );
+    expect(steps).toHaveLength(0);
+    // Solo job still present
+    const solo = rows.find(
+      (r: any) => r.name === "Solo job",
+    );
+    expect(solo).toBeDefined();
+  });
+
+  it("chain grouping expands when requested", async () => {
+    makeJob("step1111", {
+      name: "PAYM Chain [1/2] First",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("step2222", {
+      name: "PAYM Chain [2/2] Second",
+      template: "bg",
+      state: "done",
+    });
+
+    const { stdout } = await runDash(
+      "--render-json", "--group", "chain", "--expand-chains",
+    );
+    const rows = JSON.parse(stdout);
+    const header = rows.find(
+      (r: any) => r.kind === "chain_header",
+    );
+    expect(header).toBeDefined();
+    expect(header.expanded).toBe(true);
+    const steps = rows.filter(
+      (r: any) => r.kind === "chain_step",
+    );
+    expect(steps).toHaveLength(2);
+    expect(steps[0].indent).toBe(1);
+  });
+
+  it("category grouping adds section headers", async () => {
+    makeJob("wcag1111", {
+      name: "[WCAG] Fix a11y",
+      state: "done",
+    });
+    makeJob("slack111", {
+      name: "Slack catchup",
+      state: "done",
+    });
+
+    const { stdout } = await runDash(
+      "--render-json", "--group", "category",
+    );
+    const rows = JSON.parse(stdout);
+    const headers = rows.filter(
+      (r: any) => r.kind === "group_header",
+    );
+    expect(headers.length).toBeGreaterThanOrEqual(2);
+    expect(
+      headers.some((h: any) => h.name.includes("WCAG")),
+    ).toBe(true);
+    expect(
+      headers.every((h: any) => !h.selectable),
+    ).toBe(true);
+  });
+
+  it("pinned flag is set from pins.json", async () => {
+    makeJob("pin11111", { name: "Pinned job" });
+    makeJob("free1111", { name: "Free job" });
+    writePins(["pin11111"]);
+
+    const { stdout } = await runDash("--render-json");
+    const rows = JSON.parse(stdout);
+    const pinned = rows.find(
+      (r: any) => r.id === "pin11111",
+    );
+    const free = rows.find(
+      (r: any) => r.id === "free1111",
+    );
+    expect(pinned.pinned).toBe(true);
+    expect(free.pinned).toBe(false);
+  });
+
+  it("--render produces readable text output", async () => {
+    makeJob("aaaa1111", {
+      name: "Some task",
+      state: "done",
+    });
+
+    const { stdout } = await runDash("--render");
+    expect(stdout).toContain("aaaa1111");
+    expect(stdout).toContain("done");
+    expect(stdout).toContain("Some task");
+  });
+
+  it("empty jobs dir produces empty JSON array", async () => {
+    const { stdout } = await runDash("--render-json");
+    const rows = JSON.parse(stdout);
+    expect(rows).toHaveLength(0);
+  });
+});
+
+// ── claude-chain category ──────────────────────────────────────────────────
+
+describe("claude-chain category", () => {
+  it("passes bash -n syntax check", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("bash", ["-n", CLAUDE_CHAIN]);
+  });
+
+  it("dry-run without category preserves existing name format", async () => {
+    const chainFile = join(fixtureDir, "no-cat-chain.md");
+    writeFileSync(chainFile, [
+      "# Test Chain",
+      "",
+      "effort: low",
+      "",
+      "## Step One",
+      "",
+      "Do something.",
+    ].join("\n"));
+
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CLAUDE_CHAIN, chainFile, "--dry-run"]);
+    expect(result.stdout).toContain("agent name: Test Chain [1/1] Step One");
+    const nameLine = result.stdout.split("\n").find((l: string) => l.includes("agent name:"));
+    expect(nameLine).not.toMatch(/agent name: \[/);
+  });
+
+  it("dry-run with category prepends [CAT] to agent names", async () => {
+    const chainFile = join(fixtureDir, "cat-chain.md");
+    writeFileSync(chainFile, [
+      "# My Chain",
+      "",
+      "category: WCAG",
+      "effort: low",
+      "",
+      "## First Step",
+      "",
+      "Do the first thing.",
+      "",
+      "-----[NEXT_PROMPT]-----",
+      "",
+      "## Second Step",
+      "",
+      "Do the second thing.",
+    ].join("\n"));
+
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CLAUDE_CHAIN, chainFile, "--dry-run"]);
+    expect(result.stdout).toContain("agent name: [WCAG] My Chain [1/2] First Step");
+    expect(result.stdout).toContain("agent name: [WCAG] My Chain [2/2] Second Step");
+  });
 });
