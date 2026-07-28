@@ -1,0 +1,13 @@
+# Agent category registry — one category per line.
+# Used by `cb agents tag --auto` for regex-based categorization.
+# Jira issue keys (e.g. PAYM-12345) are auto-detected without registry entries.
+AIW
+CLAUDE
+WCAG
+PR
+REVIEW
+INSIGHTS
+CHAIN
+PSW
+SLACK
+JIRA

@@ -1,0 +1,898 @@
+#!/usr/bin/env python3
+"""
+cb-agents-helper — JSON-heavy operations for the cb agents CLI.
+
+Called by scripts/cb-agents (bash wrapper). Not intended for direct use.
+Subcommands mirror the bash wrapper's dispatch: list, tag, archive, restore,
+zombies, pins, doctor.
+"""
+
+import argparse
+import json
+import os
+import re
+import shutil
+import sys
+from datetime import datetime, timezone
+from pathlib import Path
+
+# ── Paths ───────────────────────────────────────────────────────────────────
+
+WORKSPACE = Path(__file__).resolve().parent.parent
+CATEGORIES_FILE = WORKSPACE / ".claude" / "agent-categories.txt"
+
+DEFAULT_JOBS_DIR = Path.home() / ".claude" / "jobs"
+DEFAULT_SIDECAR = Path.home() / ".claude" / "aiw-agents-meta.json"
+DEFAULT_ARCHIVE_DIR = Path.home() / ".claude" / "jobs-archive"
+DEFAULT_ARCHIVE_LOG = Path.home() / ".claude" / "aiw-agents-archive.log"
+
+# ── Chain regex ─────────────────────────────────────────────────────────────
+
+CHAIN_RE = re.compile(r"^(.*) Chain \[(\d+)/(\d+)\]\s*(.*)")
+
+# ── Category auto-detection ─────────────────────────────────────────────────
+
+JIRA_KEY_RE = re.compile(r"\b([A-Z]{2,}-\d+)\b")
+
+# Static mapping: patterns in the name → category (checked in order)
+CATEGORY_RULES = [
+    (re.compile(r"\bChain\s+\[", re.IGNORECASE), "CHAIN"),
+    (re.compile(r"\b(PR|pull request)\b", re.IGNORECASE), "PR"),
+    (re.compile(r"\breview\b", re.IGNORECASE), "REVIEW"),
+    (re.compile(r"\bstandup\b", re.IGNORECASE), "INSIGHTS"),
+    (re.compile(r"\bbriefing\b", re.IGNORECASE), "INSIGHTS"),
+    (re.compile(r"\binsights?\b", re.IGNORECASE), "INSIGHTS"),
+    (re.compile(r"\bslack\b", re.IGNORECASE), "SLACK"),
+    (re.compile(r"\bjira\b", re.IGNORECASE), "JIRA"),
+    (re.compile(r"\bwcag\b", re.IGNORECASE), "WCAG"),
+    (re.compile(r"\bpsw\b", re.IGNORECASE), "PSW"),
+    (re.compile(r"\[AIW\]", re.IGNORECASE), "AIW"),
+    (re.compile(r"\[CLAUDE\]", re.IGNORECASE), "CLAUDE"),
+]
+
+
+def resolve_paths(args):
+    """Resolve jobs_dir, sidecar, archive_dir, archive_log from args/env."""
+    jobs_dir = Path(
+        os.environ.get("CB_AGENTS_JOBS_DIR", "")
+        or getattr(args, "jobs_dir", "")
+        or str(DEFAULT_JOBS_DIR)
+    )
+    sidecar = Path(
+        os.environ.get("CB_AGENTS_SIDECAR", "")
+        or getattr(args, "sidecar", "")
+        or str(DEFAULT_SIDECAR)
+    )
+    archive_dir = Path(
+        os.environ.get("CB_AGENTS_ARCHIVE_DIR", "")
+        or getattr(args, "archive_dir", "")
+        or str(DEFAULT_ARCHIVE_DIR)
+    )
+    archive_log = Path(
+        os.environ.get("CB_AGENTS_ARCHIVE_LOG", "")
+        or getattr(args, "archive_log", "")
+        or str(DEFAULT_ARCHIVE_LOG)
+    )
+    return jobs_dir, sidecar, archive_dir, archive_log
+
+
+# ── Sidecar I/O ────────────────────────────────────────────────────────────
+
+def load_sidecar(path):
+    if path.exists():
+        with open(path) as f:
+            return json.load(f)
+    return {}
+
+
+def save_sidecar(path, data):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+# ── Categories ──────────────────────────────────────────────────────────────
+
+def load_categories():
+    if not CATEGORIES_FILE.exists():
+        return []
+    return [
+        line.strip()
+        for line in CATEGORIES_FILE.read_text().splitlines()
+        if line.strip() and not line.strip().startswith("#")
+    ]
+
+
+def auto_categorize(name):
+    """Return a category string for the given job name, or '' if none matches."""
+    # Check for explicit [CAT] prefix already present
+    bracket_match = re.match(r"^\[([A-Z0-9-]+)\]", name)
+    if bracket_match:
+        return bracket_match.group(1)
+
+    # Check Jira key first (most specific)
+    jira_match = JIRA_KEY_RE.search(name)
+
+    # Check static rules
+    for pattern, cat in CATEGORY_RULES:
+        if pattern.search(name):
+            return cat
+
+    # Jira key as fallback category
+    if jira_match:
+        jira_key = jira_match.group(1)
+        project = jira_key.split("-")[0]
+        return project
+
+    return ""
+
+
+# ── Job reading ─────────────────────────────────────────────────────────────
+
+def read_jobs(jobs_dir):
+    """Read all state.json files from jobs_dir. Returns list of dicts."""
+    jobs = []
+    if not jobs_dir.exists():
+        return jobs
+    for entry in sorted(jobs_dir.iterdir()):
+        state_file = entry / "state.json"
+        if not entry.is_dir() or not state_file.exists():
+            continue
+        # pins.json lives alongside job dirs — skip non-dir entries
+        if entry.name == "pins.json":
+            continue
+        try:
+            with open(state_file) as f:
+                data = json.load(f)
+            data["_id"] = entry.name
+            data["_dir"] = str(entry)
+            jobs.append(data)
+        except (json.JSONDecodeError, OSError):
+            continue
+    return jobs
+
+
+def read_pins(jobs_dir):
+    """Read pins.json from the jobs directory."""
+    pins_file = jobs_dir / "pins.json"
+    if pins_file.exists():
+        try:
+            with open(pins_file) as f:
+                return json.load(f)
+        except (json.JSONDecodeError, OSError):
+            pass
+    return []
+
+
+# ── Chain clustering ────────────────────────────────────────────────────────
+
+def cluster_chains(jobs):
+    """Group jobs into chain clusters. Returns (clusters, standalone).
+
+    Each cluster is a dict with keys: chain_name, steps (list of jobs),
+    total, done_count, state_summary.
+    """
+    clusters = {}
+    standalone = []
+
+    for job in jobs:
+        name = job.get("name", "")
+        m = CHAIN_RE.match(name)
+        is_chain = m is not None or job.get("template") == "bg"
+
+        if m:
+            chain_name = m.group(1).strip()
+            step_num = int(m.group(2))
+            total = int(m.group(3))
+
+            if chain_name not in clusters:
+                clusters[chain_name] = {
+                    "chain_name": chain_name,
+                    "steps": [],
+                    "total": total,
+                }
+            clusters[chain_name]["steps"].append(
+                {**job, "_step_num": step_num}
+            )
+            clusters[chain_name]["total"] = max(
+                clusters[chain_name]["total"], total
+            )
+        else:
+            standalone.append(job)
+
+    # Compute per-cluster summaries
+    for cluster in clusters.values():
+        cluster["steps"].sort(key=lambda s: s.get("_step_num", 0))
+        states = [s.get("state", "?") for s in cluster["steps"]]
+        from collections import Counter
+
+        counts = Counter(states)
+        cluster["done_count"] = counts.get("done", 0)
+        cluster["state_summary"] = ", ".join(
+            f"{v} {k}" for k, v in sorted(counts.items())
+        )
+
+    return list(clusters.values()), standalone
+
+
+# ── Formatting helpers ──────────────────────────────────────────────────────
+
+def format_date(iso_str):
+    """Format ISO date to YYYY-MM-DD."""
+    if not iso_str:
+        return "          "
+    try:
+        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        return dt.strftime("%Y-%m-%d")
+    except (ValueError, TypeError):
+        return iso_str[:10] if len(iso_str) >= 10 else iso_str
+
+
+def format_age(iso_str):
+    """Return human-readable age like '3d', '2w', '1mo'."""
+    if not iso_str:
+        return "   "
+    try:
+        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        now = datetime.now(timezone.utc)
+        delta = now - dt
+        days = delta.days
+        if days < 1:
+            return "<1d"
+        if days < 7:
+            return f"{days}d"
+        if days < 30:
+            return f"{days // 7}w"
+        return f"{days // 30}mo"
+    except (ValueError, TypeError):
+        return "   "
+
+
+def state_color(state):
+    """Return ANSI color code for a job state."""
+    colors = {
+        "done": "\033[32m",      # green
+        "failed": "\033[31m",    # red
+        "blocked": "\033[33m",   # yellow
+        "working": "\033[36m",   # cyan
+        "stopped": "\033[2m",    # dim
+    }
+    return colors.get(state, "")
+
+
+RESET = "\033[0m"
+BOLD = "\033[1m"
+DIM = "\033[2m"
+CYAN = "\033[36m"
+YELLOW = "\033[33m"
+GREEN = "\033[32m"
+RED = "\033[31m"
+
+USE_COLOR = sys.stdout.isatty()
+
+
+def c(code, text):
+    """Apply ANSI color if stdout is a TTY."""
+    if not USE_COLOR:
+        return text
+    return f"{code}{text}{RESET}"
+
+
+# ── Subcommands ─────────────────────────────────────────────────────────────
+
+def cmd_list(args):
+    jobs_dir, sidecar_path, archive_dir, _ = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
+    pins = read_pins(jobs_dir)
+    pin_set = set(pins)
+
+    source_dir = archive_dir if args.archived else jobs_dir
+    jobs = read_jobs(source_dir)
+
+    if not jobs:
+        label = "archived" if args.archived else "live"
+        print(f"No {label} jobs found.")
+        return
+
+    # Apply filters
+    if args.state:
+        states = set(args.state.split(","))
+        jobs = [j for j in jobs if j.get("state") in states]
+    if args.tag:
+        tags_filter = set(args.tag.split(","))
+        jobs = [
+            j for j in jobs
+            if tags_filter & set(sidecar.get(j["_id"], {}).get("tags", []))
+        ]
+    if args.since:
+        jobs = [
+            j for j in jobs
+            if (j.get("createdAt") or "") >= args.since
+        ]
+    if args.before:
+        jobs = [
+            j for j in jobs
+            if (j.get("createdAt") or "") < args.before
+        ]
+
+    # Sort
+    sort_key = args.sort or "date"
+    if sort_key == "date":
+        jobs.sort(key=lambda j: j.get("createdAt", ""), reverse=True)
+    elif sort_key == "name":
+        jobs.sort(key=lambda j: j.get("name", "").lower())
+    elif sort_key == "state":
+        jobs.sort(key=lambda j: j.get("state", ""))
+    elif sort_key == "category":
+        jobs.sort(key=lambda j: auto_categorize(j.get("name", "")))
+
+    if args.json_output:
+        output = []
+        for job in jobs:
+            meta = sidecar.get(job["_id"], {})
+            cat = auto_categorize(job.get("name", ""))
+            output.append({
+                "id": job["_id"],
+                "name": job.get("name", ""),
+                "state": job.get("state", ""),
+                "template": job.get("template", ""),
+                "createdAt": job.get("createdAt", ""),
+                "updatedAt": job.get("updatedAt", ""),
+                "category": meta.get("category", cat),
+                "tags": meta.get("tags", []),
+                "pinned": job["_id"] in pin_set,
+            })
+        print(json.dumps(output, indent=2))
+        return
+
+    # Chain clustering
+    if args.chain:
+        clusters, standalone = cluster_chains(jobs)
+
+        for cl in clusters:
+            step_count = len(cl["steps"])
+            total = cl["total"]
+            print(
+                f"  {c(CYAN, '▸')} {c(BOLD, cl['chain_name'])} "
+                f"({step_count}/{total} steps: {cl['state_summary']})"
+            )
+            for step in cl["steps"]:
+                sid = step["_id"][:8]
+                st = step.get("state", "?")
+                print(f"      {c(DIM, sid)} {c(state_color(st), st):18s}")
+        if standalone:
+            print()
+            for job in standalone:
+                _print_job_row(job, sidecar, pin_set)
+        return
+
+    # Flat listing
+    for job in jobs:
+        _print_job_row(job, sidecar, pin_set)
+
+
+def _print_job_row(job, sidecar, pin_set):
+    jid = job["_id"][:8]
+    name = job.get("name", "(unnamed)")
+    state = job.get("state", "?")
+    created = format_date(job.get("createdAt", ""))
+    age = format_age(job.get("updatedAt", ""))
+    meta = sidecar.get(job["_id"], {})
+    cat = meta.get("category", "") or auto_categorize(name)
+    pinned = "📌" if job["_id"] in pin_set else "  "
+
+    cat_display = f"[{cat}]" if cat else ""
+    cat_padded = f"{cat_display:12s}"
+
+    print(
+        f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
+        f"{c(DIM, created)} {age:>3s} {pinned} "
+        f"{c(YELLOW, cat_padded)} {name[:60]}"
+    )
+
+
+def cmd_tag(args):
+    jobs_dir, sidecar_path, _, _ = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
+
+    if args.auto:
+        jobs = read_jobs(jobs_dir)
+        tagged_count = 0
+        for job in jobs:
+            jid = job["_id"]
+            name = job.get("name", "")
+            meta = sidecar.get(jid, {})
+
+            if meta.get("category"):
+                continue
+
+            cat = auto_categorize(name)
+            if cat:
+                if jid not in sidecar:
+                    sidecar[jid] = {}
+                sidecar[jid]["category"] = cat
+                tagged_count += 1
+                print(f"  {c(DIM, jid[:8])} → {c(YELLOW, f'[{cat}]'):18s} {name[:60]}")
+
+        save_sidecar(sidecar_path, sidecar)
+        print(f"\nTagged {tagged_count} job(s).")
+        return
+
+    if not args.job_id:
+        print("Error: job ID required (or use --auto)", file=sys.stderr)
+        sys.exit(1)
+
+    jid = _resolve_job_id(args.job_id, jobs_dir)
+    if not jid:
+        print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
+        sys.exit(1)
+
+    if jid not in sidecar:
+        sidecar[jid] = {}
+
+    if args.category:
+        sidecar[jid]["category"] = args.category
+        print(f"Set category [{args.category}] on {jid[:8]}")
+
+    if args.tags:
+        existing = set(sidecar[jid].get("tags", []))
+        existing.update(args.tags)
+        sidecar[jid]["tags"] = sorted(existing)
+        print(f"Tags on {jid[:8]}: {', '.join(sorted(existing))}")
+
+    save_sidecar(sidecar_path, sidecar)
+
+
+def cmd_archive(args):
+    jobs_dir, sidecar_path, archive_dir, archive_log = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
+    pins = read_pins(jobs_dir)
+    pin_set = set(pins)
+    jobs = read_jobs(jobs_dir)
+
+    terminal_states = {"done", "failed", "stopped"}
+
+    if args.job_id:
+        # Archive specific job
+        jid = _resolve_job_id(args.job_id, jobs_dir)
+        if not jid:
+            print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
+            sys.exit(1)
+        candidates = [j for j in jobs if j["_id"] == jid]
+    elif args.older_than:
+        days = _parse_duration(args.older_than)
+        cutoff = datetime.now(timezone.utc).timestamp() - (days * 86400)
+        candidates = []
+        for j in jobs:
+            state = j.get("state", "")
+            if state not in terminal_states:
+                continue
+            if j["_id"] in pin_set:
+                continue
+            meta = sidecar.get(j["_id"], {})
+            if "keep" in meta.get("tags", []):
+                continue
+            updated = j.get("updatedAt", "")
+            if not updated:
+                continue
+            try:
+                dt = datetime.fromisoformat(
+                    updated.replace("Z", "+00:00")
+                )
+                if dt.timestamp() < cutoff:
+                    candidates.append(j)
+            except (ValueError, TypeError):
+                continue
+    else:
+        print("Error: provide a job ID or --older-than", file=sys.stderr)
+        sys.exit(1)
+
+    if not candidates:
+        print("No jobs eligible for archiving.")
+        return
+
+    dry_run = not args.yes
+
+    if dry_run:
+        print(f"Would archive {len(candidates)} job(s) (pass --yes to execute):\n")
+    else:
+        archive_dir.mkdir(parents=True, exist_ok=True)
+
+    for job in candidates:
+        jid = job["_id"]
+        name = job.get("name", "(unnamed)")
+        created = job.get("createdAt", "")
+        date_str = format_date(created)
+
+        # Build archived name: [YYYY-MM-DD] [CAT] Title
+        cat = (
+            sidecar.get(jid, {}).get("category", "")
+            or auto_categorize(name)
+        )
+        # Strip existing bracket prefixes to avoid duplication
+        clean_name = re.sub(r"^\[[\w-]+\]\s*", "", name)
+        clean_name = re.sub(r"^\[[\w-]+\]\s*", "", clean_name)
+        archived_name = f"[{date_str}]"
+        if cat:
+            archived_name += f" [{cat}]"
+        archived_name += f" {clean_name}"
+
+        if dry_run:
+            print(f"  {c(DIM, jid[:8])} {name[:50]}")
+            print(f"         → {archived_name[:60]}")
+        else:
+            # Store original name in sidecar
+            if jid not in sidecar:
+                sidecar[jid] = {}
+            sidecar[jid]["originalName"] = name
+            sidecar[jid]["archivedAt"] = datetime.now(
+                timezone.utc
+            ).isoformat()
+            if cat and not sidecar[jid].get("category"):
+                sidecar[jid]["category"] = cat
+
+            # Update name in state.json
+            state_file = Path(job["_dir"]) / "state.json"
+            with open(state_file) as f:
+                state_data = json.load(f)
+            state_data["name"] = archived_name
+            with open(state_file, "w") as f:
+                json.dump(state_data, f, indent=2, ensure_ascii=False)
+
+            # Move directory
+            src = Path(job["_dir"])
+            dst = archive_dir / jid
+            shutil.move(str(src), str(dst))
+
+            # Append to archive log
+            log_entry = (
+                f"{datetime.now(timezone.utc).isoformat()} "
+                f"ARCHIVE {jid} \"{name}\" → \"{archived_name}\"\n"
+            )
+            with open(archive_log, "a") as f:
+                f.write(log_entry)
+
+            print(f"  Archived {c(DIM, jid[:8])} {name[:50]}")
+
+    if not dry_run:
+        save_sidecar(sidecar_path, sidecar)
+        print(f"\nArchived {len(candidates)} job(s).")
+    else:
+        print(f"\nDry run — {len(candidates)} job(s) would be archived.")
+
+
+def cmd_restore(args):
+    jobs_dir, sidecar_path, archive_dir, archive_log = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
+
+    if not args.job_id:
+        print("Error: job ID required", file=sys.stderr)
+        sys.exit(1)
+
+    jid = _resolve_job_id(args.job_id, archive_dir)
+    if not jid:
+        print(
+            f"Error: no archived job matching '{args.job_id}'",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    src = archive_dir / jid
+    dst = jobs_dir / jid
+
+    if dst.exists():
+        print(f"Error: {jid} already exists in live jobs", file=sys.stderr)
+        sys.exit(1)
+
+    # Restore original name from sidecar
+    meta = sidecar.get(jid, {})
+    original_name = meta.get("originalName")
+
+    if original_name:
+        state_file = src / "state.json"
+        with open(state_file) as f:
+            state_data = json.load(f)
+        state_data["name"] = original_name
+        with open(state_file, "w") as f:
+            json.dump(state_data, f, indent=2, ensure_ascii=False)
+
+    # Move back
+    shutil.move(str(src), str(dst))
+
+    # Update sidecar
+    if jid in sidecar:
+        sidecar[jid].pop("archivedAt", None)
+        sidecar[jid].pop("originalName", None)
+        if not sidecar[jid]:
+            del sidecar[jid]
+    save_sidecar(sidecar_path, sidecar)
+
+    # Log
+    restored_name = original_name or "(unknown)"
+    log_entry = (
+        f"{datetime.now(timezone.utc).isoformat()} "
+        f"RESTORE {jid} \"{restored_name}\"\n"
+    )
+    with open(archive_log, "a") as f:
+        f.write(log_entry)
+
+    print(f"Restored {c(DIM, jid[:8])} {restored_name[:60]}")
+
+
+def cmd_zombies(args):
+    jobs_dir, sidecar_path, _, _ = resolve_paths(args)
+    jobs = read_jobs(jobs_dir)
+
+    zombie_states = {"blocked", "working"}
+    zombies = [j for j in jobs if j.get("state") in zombie_states]
+
+    if not zombies:
+        print("No zombie jobs found.")
+        return
+
+    # Sort oldest first
+    zombies.sort(key=lambda j: j.get("updatedAt", ""))
+
+    print(f"Found {len(zombies)} zombie job(s):\n")
+    for job in zombies:
+        jid = job["_id"][:8]
+        name = job.get("name", "(unnamed)")
+        state = job.get("state", "?")
+        age = format_age(job.get("updatedAt", ""))
+        created = format_date(job.get("createdAt", ""))
+        print(
+            f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
+            f"{c(DIM, created)} {age:>3s}  {name[:60]}"
+        )
+
+    print(
+        f"\n  {c(DIM, 'To remove, use: claude rm <id> (interactive, per-job)')}"
+    )
+
+
+def cmd_pins(args):
+    jobs_dir, _, _, _ = resolve_paths(args)
+    pins = read_pins(jobs_dir)
+    jobs = read_jobs(jobs_dir)
+    job_ids = {j["_id"] for j in jobs}
+
+    if not pins:
+        print("No pinned jobs.")
+        return
+
+    print(f"Pinned jobs ({len(pins)}):\n")
+    orphaned = []
+    for pid in pins:
+        if pid in job_ids:
+            job = next(j for j in jobs if j["_id"] == pid)
+            name = job.get("name", "(unnamed)")
+            state = job.get("state", "?")
+            print(
+                f"  📌 {c(DIM, pid[:8])} "
+                f"{c(state_color(state), state):18s} {name[:60]}"
+            )
+        else:
+            orphaned.append(pid)
+            print(f"  ⚠  {c(DIM, pid[:8])} {c(RED, 'ORPHANED')}")
+
+    if orphaned:
+        print(f"\n{len(orphaned)} orphaned pin(s) found.")
+        print(
+            f"  {c(DIM, 'Orphaned pins reference jobs that no longer exist.')}"
+        )
+
+
+def cmd_doctor(args):
+    jobs_dir, sidecar_path, archive_dir, _ = resolve_paths(args)
+    issues = []
+
+    # 1. Check jobs directory exists
+    if not jobs_dir.exists():
+        issues.append(f"Jobs directory does not exist: {jobs_dir}")
+        _doctor_report(issues)
+        return
+
+    jobs = read_jobs(jobs_dir)
+    print(f"Scanned {len(jobs)} live job(s).\n")
+
+    # 2. Validate state.json schema for each job
+    required_fields = ["state", "name", "createdAt", "sessionId"]
+    expected_fields = [
+        "state", "name", "nameSource", "template", "createdAt",
+        "updatedAt", "tokens", "cwd", "sessionId", "daemonShort",
+    ]
+
+    for job in jobs:
+        jid = job["_id"]
+        missing = [f for f in required_fields if f not in job]
+        if missing:
+            issues.append(
+                f"{jid[:8]}: missing required fields: {', '.join(missing)}"
+            )
+
+    # 3. Check for unexpected states
+    known_states = {"done", "failed", "blocked", "working", "stopped"}
+    for job in jobs:
+        state = job.get("state", "")
+        if state and state not in known_states:
+            issues.append(f"{job['_id'][:8]}: unknown state '{state}'")
+
+    # 4. Validate pins.json
+    pins = read_pins(jobs_dir)
+    job_id_set = {j["_id"] for j in jobs}
+    orphaned_pins = [p for p in pins if p not in job_id_set]
+    if orphaned_pins:
+        issues.append(
+            f"pins.json has {len(orphaned_pins)} orphaned entries: "
+            + ", ".join(p[:8] for p in orphaned_pins[:5])
+        )
+
+    # 5. Validate sidecar
+    sidecar = load_sidecar(sidecar_path)
+    if sidecar:
+        archived_ids = set()
+        if archive_dir.exists():
+            archived_ids = {
+                e.name
+                for e in archive_dir.iterdir()
+                if e.is_dir()
+            }
+        all_known = job_id_set | archived_ids
+        orphaned_meta = [
+            k for k in sidecar if k not in all_known
+        ]
+        if orphaned_meta:
+            issues.append(
+                f"Sidecar has {len(orphaned_meta)} entries for "
+                f"unknown job IDs"
+            )
+
+    # 6. Check categories file
+    if not CATEGORIES_FILE.exists():
+        issues.append(
+            f"Category registry missing: {CATEGORIES_FILE}"
+        )
+
+    _doctor_report(issues)
+
+
+def _doctor_report(issues):
+    if not issues:
+        print(f"  {c(GREEN, '✓')} All checks passed.")
+    else:
+        print(f"  {c(RED, f'{len(issues)} issue(s) found:')}\n")
+        for issue in issues:
+            print(f"  {c(YELLOW, '⚠')}  {issue}")
+
+
+# ── Helpers ─────────────────────────────────────────────────────────────────
+
+def _resolve_job_id(partial, search_dir):
+    """Resolve a partial job ID to a full ID by prefix match."""
+    if not search_dir.exists():
+        return None
+    candidates = [
+        e.name
+        for e in search_dir.iterdir()
+        if e.is_dir() and e.name.startswith(partial)
+    ]
+    if len(candidates) == 1:
+        return candidates[0]
+    if len(candidates) > 1:
+        print(
+            f"Ambiguous ID '{partial}' — matches: "
+            + ", ".join(c[:8] for c in candidates),
+            file=sys.stderr,
+        )
+        return None
+    # Try exact match
+    if (search_dir / partial).is_dir():
+        return partial
+    return None
+
+
+def _parse_duration(spec):
+    """Parse duration like '30d' or '2w' into days."""
+    m = re.match(r"^(\d+)([dwm])$", spec)
+    if not m:
+        print(
+            f"Error: invalid duration '{spec}' (use e.g. 30d, 4w, 2m)",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+    val = int(m.group(1))
+    unit = m.group(2)
+    if unit == "d":
+        return val
+    if unit == "w":
+        return val * 7
+    if unit == "m":
+        return val * 30
+    return val
+
+
+# ── CLI parser ──────────────────────────────────────────────────────────────
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="cb-agents-helper",
+        description="JSON operations for cb agents CLI",
+    )
+
+    # Global overrides for testing
+    parser.add_argument("--jobs-dir", default="")
+    parser.add_argument("--sidecar", default="")
+    parser.add_argument("--archive-dir", default="")
+    parser.add_argument("--archive-log", default="")
+
+    sub = parser.add_subparsers(dest="command")
+
+    # list
+    p_list = sub.add_parser("list")
+    p_list.add_argument("--state", default="")
+    p_list.add_argument("--tag", default="")
+    p_list.add_argument("--since", default="")
+    p_list.add_argument("--before", default="")
+    p_list.add_argument("--sort", default="date")
+    p_list.add_argument("--chain", action="store_true")
+    p_list.add_argument("--archived", action="store_true")
+    p_list.add_argument("--json", dest="json_output", action="store_true")
+
+    # tag
+    p_tag = sub.add_parser("tag")
+    p_tag.add_argument("job_id", nargs="?", default="")
+    p_tag.add_argument("--auto", action="store_true")
+    p_tag.add_argument("--category", default="")
+    p_tag.add_argument("tags", nargs="*", default=[])
+
+    # archive
+    p_archive = sub.add_parser("archive")
+    p_archive.add_argument("job_id", nargs="?", default="")
+    p_archive.add_argument("--older-than", default="")
+    p_archive.add_argument("--yes", action="store_true")
+
+    # restore
+    p_restore = sub.add_parser("restore")
+    p_restore.add_argument("job_id", default="")
+
+    # zombies
+    sub.add_parser("zombies")
+
+    # pins
+    sub.add_parser("pins")
+
+    # doctor
+    sub.add_parser("doctor")
+
+    return parser
+
+
+def main():
+    parser = build_parser()
+    args = parser.parse_args()
+
+    if not args.command:
+        parser.print_help()
+        sys.exit(1)
+
+    dispatch = {
+        "list": cmd_list,
+        "tag": cmd_tag,
+        "archive": cmd_archive,
+        "restore": cmd_restore,
+        "zombies": cmd_zombies,
+        "pins": cmd_pins,
+        "doctor": cmd_doctor,
+    }
+
+    fn = dispatch.get(args.command)
+    if fn:
+        fn(args)
+    else:
+        parser.print_help()
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
