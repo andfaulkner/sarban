@@ -75,6 +75,8 @@ def enrich_job(job, sidecar, pin_set):
         "pinned": jid in pin_set,
         "template": job.get("template", ""),
         "tags": meta.get("tags", []),
+        "session_id": job.get("sessionId", ""),
+        "cwd": job.get("cwd", ""),
     }
 
 
@@ -132,6 +134,8 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "selectable": True,
         "indent": indent,
         "tags": e.get("tags", []),
+        "session_id": e.get("session_id", ""),
+        "cwd": e.get("cwd", ""),
     }
 
 
@@ -486,13 +490,22 @@ class Dashboard:
         if row["kind"] == ROW_CHAIN_HEADER:
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP):
-            self._open_thread(row["id"])
+            self._open_thread(row)
 
-    def _open_thread(self, job_id):
+    def _open_thread(self, row):
+        # claude -r resolves by session UUID (not job id), scoped to the
+        # project dir the session ran in — so resume from the job's cwd.
+        session_id = row.get("session_id", "")
+        if not session_id:
+            curses.beep()
+            return
+        run_cwd = row.get("cwd", "")
+        if not (run_cwd and os.path.isdir(run_cwd)):
+            run_cwd = None
         curses.def_prog_mode()
         curses.endwin()
         try:
-            subprocess.run(["claude", "-r", job_id])
+            subprocess.run(["claude", "-r", session_id], cwd=run_cwd)
         except (subprocess.SubprocessError, FileNotFoundError):
             pass
         curses.reset_prog_mode()
