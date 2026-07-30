@@ -48,7 +48,7 @@ This applies especially to browser automation (hitting login walls, CORS errors)
 ## Diagnosis Approach
 
 1. **Open the page in Chrome** — navigate to the URL the user reports, read console errors and network requests.
-2. **Identify the source** — determine if the error is from a local dev server (`*.cloudbeds-local.com`), the stage CDN (`cb-front-devbox.cloudbeds-dev.com`), or the backend.
+2. **Identify the source** — determine if the error is from a local dev server (`*.cloudbeds-local.com`), the stage CDN (`cb-front-development.cloudbeds-stage.com`), or the backend.
 3. **Check which MFEs are running locally** — inspect `<script src>` tags to see which remoteEntry.js files load from `*.cloudbeds-local.com` vs CDN.
 4. **Inspect Docker containers** — `docker ps -a | grep mfd`, check container logs, inspect mounts and branches.
 5. **Check local repo state** — verify branch, uncommitted changes, and webpack/rspack config.
@@ -335,8 +335,8 @@ docker restart <container-name>
 
 **Diagnosis:** Check `<script src>` tags in the browser:
 - `*.cloudbeds-local.com` = local Docker dev server
-- `cb-front-devbox.cloudbeds-dev.com/*/branches/dev/*` = dev CDN
-- `cb-front-devbox.cloudbeds-dev.com/*/branches/main/*` = stage CDN
+- `cb-front-development.cloudbeds-stage.com/*/branches/dev/*` = dev CDN
+- `cb-front-development.cloudbeds-stage.com/*/branches/main/*` = stage CDN
 
 The `front_url` cookie controls which mfd-root is loaded. If set to a `cloudbeds-local.com` URL, the local Docker environment serves the shell and its configured remotes.
 
