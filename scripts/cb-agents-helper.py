@@ -19,6 +19,7 @@ from pathlib import Path
 # ── Paths ───────────────────────────────────────────────────────────────────
 
 WORKSPACE = Path(__file__).resolve().parent.parent
+WORKSPACE_STR = str(WORKSPACE)
 CATEGORIES_FILE = WORKSPACE / ".claude" / "agent-categories.txt"
 
 DEFAULT_JOBS_DIR = Path.home() / ".claude" / "jobs"
@@ -113,6 +114,14 @@ def load_categories():
         for line in CATEGORIES_FILE.read_text().splitlines()
         if line.strip() and not line.strip().startswith("#")
     ]
+
+
+def is_workspace_job(job):
+    """True if the job's cwd is inside this workspace (or has no cwd)."""
+    cwd = job.get("cwd", "")
+    if not cwd:
+        return True
+    return cwd == WORKSPACE_STR or cwd.startswith(WORKSPACE_STR + "/")
 
 
 def auto_categorize(name):
@@ -465,6 +474,7 @@ def cmd_archive(args):
     jobs = read_jobs(jobs_dir)
 
     terminal_states = {"done", "failed", "stopped"}
+    skipped_external = 0
 
     if args.job_id:
         # Archive specific job
@@ -482,6 +492,9 @@ def cmd_archive(args):
             if state not in terminal_states:
                 continue
             if j["_id"] in pin_set:
+                continue
+            if not is_workspace_job(j):
+                skipped_external += 1
                 continue
             meta = sidecar.get(j["_id"], {})
             if "keep" in meta.get("tags", []):
@@ -502,7 +515,13 @@ def cmd_archive(args):
         sys.exit(1)
 
     if not candidates:
-        print("No jobs eligible for archiving.")
+        msg = "No jobs eligible for archiving."
+        if skipped_external:
+            msg += (
+                f" ({skipped_external} external-project job(s) skipped"
+                " — use archive <id> to target individually)"
+            )
+        print(msg)
         return
 
     dry_run = not args.yes
@@ -591,6 +610,10 @@ def cmd_archive(args):
         print(f"\nArchived {len(candidates)} job(s).")
     else:
         print(f"\nDry run — {len(candidates)} job(s) would be archived.")
+    if skipped_external:
+        print(
+            f"  ({skipped_external} external-project job(s) skipped)"
+        )
 
 
 def cmd_restore(args):
