@@ -156,6 +156,10 @@ if [[ "$1" == "install-automation" ]]; then
 fi
 
 # dash subcommand uses its own script (curses TUI)
+# The dash loop lets the TUI hand off to an external command (e.g. claude)
+# and automatically re-launch the dashboard when that command exits.
+# The TUI signals a hand-off by writing a shell command to $RESUME_FILE
+# and exiting with code 42.
 if [[ "$1" == "dash" ]]; then
   DASH="$SCRIPT_DIR/cb-agents-dash.py"
   if [[ ! -f "$DASH" ]]; then
@@ -163,7 +167,19 @@ if [[ "$1" == "dash" ]]; then
     exit 1
   fi
   shift
-  exec python3 "$DASH" "$@"
+  RESUME_FILE="$(mktemp "${TMPDIR:-/tmp}/cb-agents-resume.XXXXXX")"
+  trap 'rm -f "$RESUME_FILE"' EXIT
+  while true; do
+    python3 "$DASH" --resume-file "$RESUME_FILE" "$@" || rc=$?
+    rc=${rc:-0}
+    if [[ $rc -ne 42 ]] || [[ ! -s "$RESUME_FILE" ]]; then
+      break
+    fi
+    eval "$(cat "$RESUME_FILE")" || true
+    : > "$RESUME_FILE"
+    rc=0
+  done
+  exit 0
 fi
 
 # Pass everything through to the Python helper — it handles arg parsing.
