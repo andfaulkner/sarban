@@ -15,6 +15,7 @@ import curses
 import glob
 import importlib.util
 import json
+import shlex
 import os
 import subprocess
 import sys
@@ -380,6 +381,11 @@ def format_row_plain(row, max_name=55):
     )
 
 
+def _shell_quote(s):
+    """Quote a string for safe embedding in a shell command."""
+    return shlex.quote(s)
+
+
 # ── Curses TUI ─────────────────────────────────────────────────────────────
 
 C_DEFAULT = 0
@@ -414,12 +420,16 @@ STATE_COLORS = {
 
 
 class Dashboard:
-    def __init__(self, stdscr, paths):
+    # Exit code that signals the bash wrapper to run the resume command.
+    EXIT_HANDOFF = 42
+
+    def __init__(self, stdscr, paths, resume_file=None):
         self.scr = stdscr
         self.jobs_dir = paths[0]
         self.sidecar_path = paths[1]
         self.archive_dir = paths[2]
         self.archive_log = paths[3]
+        self.resume_file = resume_file
 
         self.sort_idx = 0
         self.group_idx = 0
@@ -432,6 +442,7 @@ class Dashboard:
         self.flash_msg = ""
         self.rows = []
         self.total_jobs = 0
+        self.handoff_exit = False
 
         _init_colors()
         curses.curs_set(0)
@@ -486,6 +497,8 @@ class Dashboard:
             else:
                 if not self._handle_key(ch):
                     return
+            if self.handoff_exit:
+                return
 
     def _real_escape(self):
         """
@@ -542,7 +555,7 @@ class Dashboard:
             self.selected.clear()
             self._rebuild_rows()
         elif ch == 10 or ch == curses.KEY_ENTER or ch == curses.KEY_RIGHT or ch == ord("l"):
-            self._enter_or_expand()
+            self._enter_job()
         elif ch == ord("a"):
             self._action_archive()
         elif ch == ord("t"):
@@ -628,7 +641,7 @@ class Dashboard:
             self.expanded_chains.add(cname)
         self._rebuild_rows()
 
-    def _enter_or_expand(self):
+    def _enter_job(self):
         if not self.rows:
             return
         row = self.rows[self.cursor]
@@ -696,6 +709,8 @@ class Dashboard:
                 follow_end = True
             elif ch in (ord("i"), 10, curses.KEY_ENTER):
                 self._open_interactive(row)
+                if self.handoff_exit:
+                    return
                 path = path or find_transcript(session_id)
                 stamp = _file_stamp(path)
                 segments = parse_transcript(path) if path else []
@@ -741,7 +756,7 @@ class Dashboard:
 
         foot = (
             " ←/h/q=back  j/k=scroll  PgUp/PgDn  g/G=top/end  "
-            "i/Enter=interactive (fork)"
+            "i/Enter=open claude"
         )
         self._safe_addstr(
             h - 1, 0, foot[:w],
@@ -750,24 +765,33 @@ class Dashboard:
         self.scr.refresh()
 
     def _open_interactive(self, row):
-        # claude -r resolves by session UUID (not job id), scoped to the
-        # project dir the session ran in — so resume from the job's cwd.
-        # --fork-session detaches the resume from the background-agent
-        # identity; without it, exiting hands off to `claude agents`
-        # instead of returning here.
-        session_id = row.get("session_id", "")
-        if not session_id:
-            curses.beep()
-            return
+        """Hand off to a fresh Claude session via the bash wrapper loop.
+
+        Opens a fresh ``claude`` in the job's working directory (no
+        --resume).  A fresh session has no background-agent lineage, so
+        pressing ← at an empty prompt exits Claude immediately instead of
+        navigating to ``claude agents``.  The bash wrapper re-launches the
+        dashboard as soon as Claude exits.
+
+        For full conversation-history resume, use the transcript viewer
+        (v key) and press i.
+        """
         run_cwd = row.get("cwd", "")
         if not (run_cwd and os.path.isdir(run_cwd)):
-            run_cwd = None
+            run_cwd = os.getcwd()
+
+        if self.resume_file:
+            cmd = f'cd {_shell_quote(run_cwd)} && claude'
+            with open(self.resume_file, "w") as f:
+                f.write(cmd + "\n")
+            self.handoff_exit = True
+            return
+
+        # Fallback when no resume file (e.g. standalone testing).
         curses.def_prog_mode()
         curses.endwin()
         try:
-            subprocess.run(
-                ["claude", "-r", session_id, "--fork-session"], cwd=run_cwd
-            )
+            subprocess.run(["claude"], cwd=run_cwd)
         except (subprocess.SubprocessError, FileNotFoundError):
             pass
         curses.reset_prog_mode()
@@ -869,7 +893,7 @@ class Dashboard:
             foot = (
                 " j/k=nav  Space=sel  Ctrl-A=all  "
                 "/=search  s=sort  g=group  "
-                "Enter/→=view"
+                "Enter/→=enter"
             )
             foot2 = (
                 " a=archive  t=tag  u=unpin  "
@@ -1292,6 +1316,8 @@ def _build_args():
     p.add_argument("--sidecar", default="")
     p.add_argument("--archive-dir", default="")
     p.add_argument("--archive-log", default="")
+    p.add_argument("--resume-file", default="",
+                   help="Temp file for bash-wrapper hand-off commands")
     return p
 
 
@@ -1374,11 +1400,17 @@ def main():
               file=sys.stderr)
         sys.exit(1)
 
+    resume_file = args.resume_file or ""
+    handoff = [False]
+
     def curses_main(stdscr):
-        dash = Dashboard(stdscr, paths)
+        dash = Dashboard(stdscr, paths, resume_file=resume_file or None)
         dash.run()
+        handoff[0] = dash.handoff_exit
 
     curses.wrapper(curses_main)
+    if handoff[0]:
+        sys.exit(Dashboard.EXIT_HANDOFF)
 
 
 if __name__ == "__main__":
