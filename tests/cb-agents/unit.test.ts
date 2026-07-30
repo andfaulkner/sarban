@@ -9,6 +9,7 @@ const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
 const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
 const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
+const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -33,7 +34,7 @@ function makeJob(
     updatedAt: "2026-06-15T10:05:00.000Z",
     sessionId: `${id}-session`,
     daemonShort: id.slice(0, 8),
-    cwd: "/tmp/test",
+    cwd: WORKSPACE_DIR,
     tokens: 100,
     ...overrides,
   };
@@ -347,6 +348,33 @@ describe("archive", () => {
 
     const { stdout } = await run("archive", "--older-than", "1d", "--yes");
     expect(stdout).toContain("No jobs eligible");
+  });
+
+  it("skips external-project jobs in bulk archive", async () => {
+    makeJob("ext11111", {
+      name: "OSPF research",
+      state: "done",
+      updatedAt: "2026-05-01T10:00:00.000Z",
+      cwd: "/Users/someone/projects/ospf/ospf-ayurveda-kg",
+    });
+
+    const { stdout } = await run("archive", "--older-than", "1d", "--yes");
+    expect(stdout).toContain("No jobs eligible");
+    expect(stdout).toContain("external-project");
+    expect(existsSync(join(jobsDir, "ext11111"))).toBe(true);
+  });
+
+  it("archives external-project jobs when targeted by ID", async () => {
+    makeJob("ext22222", {
+      name: "OSPF research",
+      state: "done",
+      cwd: "/Users/someone/projects/ospf/ospf-ayurveda-kg",
+    });
+
+    const { stdout } = await run("archive", "ext22222", "--yes");
+    expect(stdout).toContain("Archived");
+    expect(existsSync(join(jobsDir, "ext22222"))).toBe(false);
+    expect(existsSync(join(archiveDir, "ext22222", "state.json"))).toBe(true);
   });
 });
 
