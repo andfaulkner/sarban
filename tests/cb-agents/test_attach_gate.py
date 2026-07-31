@@ -1,0 +1,209 @@
+#!/usr/bin/env python3
+"""Unit tests for the AttachGate state machine in scripts/cb-agents-attach.py.
+
+The gate decides, byte-by-byte, whether claude's output should be forwarded
+to the terminal, held (while we check if a left-arrow triggered the switch
+to Claude's built-in agents view), flushed (false alarm — cursor movement),
+or dropped entirely with a "bounce" (agents view detected — the supervisor
+sends Esc so claude exits and the cb-agents dashboard is relaunched).
+
+Run directly:  python3 tests/cb-agents/test_attach_gate.py
+"""
+
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+
+_spec = importlib.util.spec_from_file_location(
+    "attach", SCRIPTS_DIR / "cb-agents-attach.py"
+)
+attach = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(attach)
+
+SIG = b"describe a task for a new session"
+
+
+def actions_of(kind, actions):
+    return [a for a in actions if a[0] == kind]
+
+
+class StripAnsiTest(unittest.TestCase):
+    def test_plain_text_unchanged(self):
+        self.assertEqual(attach.strip_ansi(b"hello"), b"hello")
+
+    def test_csi_sequences_removed(self):
+        self.assertEqual(
+            attach.strip_ansi(b"\x1b[31mred\x1b[0m plain \x1b[2J\x1b[1;5H"),
+            b"red plain ",
+        )
+
+    def test_osc_sequences_removed(self):
+        self.assertEqual(
+            attach.strip_ansi(b"\x1b]0;title\x07text\x1b]8;;url\x1b\\link"),
+            b"textlink",
+        )
+
+    def test_signature_survives_interleaved_sgr(self):
+        mangled = (
+            b"\x1b[2mdescribe a task"
+            b"\x1b[0m\x1b[2m for a new session\x1b[0m"
+        )
+        self.assertIn(SIG, attach.strip_ansi(mangled))
+
+
+class GatePassthroughTest(unittest.TestCase):
+    def setUp(self):
+        self.gate = attach.AttachGate()
+
+    def test_output_forwarded_when_idle(self):
+        actions = self.gate.on_output(b"normal output", now=1.0)
+        self.assertEqual(actions, [("write", b"normal output")])
+
+    def test_non_left_input_does_not_arm(self):
+        self.gate.on_input(b"hello world", now=1.0)
+        actions = self.gate.on_output(SIG, now=1.01)
+        # Signature without a preceding LEFT is forwarded untouched
+        # (e.g. a transcript that merely talks about the agents view).
+        self.assertEqual(actions, [("write", SIG)])
+
+    def test_up_down_right_arrows_do_not_arm(self):
+        self.gate.on_input(b"\x1b[A\x1b[B\x1b[C", now=1.0)
+        self.assertFalse(self.gate.holding)
+
+
+class GateBounceTest(unittest.TestCase):
+    def setUp(self):
+        self.gate = attach.AttachGate()
+
+    def test_left_arrow_arms_holding(self):
+        self.gate.on_input(b"\x1b[D", now=1.0)
+        self.assertTrue(self.gate.holding)
+
+    def test_application_mode_left_arrow_arms(self):
+        self.gate.on_input(b"\x1bOD", now=1.0)
+        self.assertTrue(self.gate.holding)
+
+    def test_held_output_not_written(self):
+        self.gate.on_input(b"\x1b[D", now=1.0)
+        actions = self.gate.on_output(b"partial frame", now=1.05)
+        self.assertEqual(actions_of("write", actions), [])
+
+    def test_signature_triggers_bounce_and_drops_buffer(self):
+        self.gate.on_input(b"\x1b[D", now=1.0)
+        actions = self.gate.on_output(
+            b"\x1b[2J frame start " + SIG + b" frame end", now=1.2
+        )
+        self.assertEqual(actions_of("bounce", actions), [("bounce",)])
+        self.assertEqual(actions_of("write", actions), [])
+        self.assertFalse(self.gate.holding)
+
+    def test_signature_split_across_chunks(self):
+        self.gate.on_input(b"\x1b[D", now=1.0)
+        a1 = self.gate.on_output(b"xx describe a task for", now=1.1)
+        a2 = self.gate.on_output(b" a new session yy", now=1.2)
+        self.assertEqual(actions_of("bounce", a1), [])
+        self.assertEqual(actions_of("bounce", a2), [("bounce",)])
+
+    def test_signature_with_ansi_interleaved(self):
+        self.gate.on_input(b"\x1b[D", now=1.0)
+        actions = self.gate.on_output(
+            b"\x1b[2mdescribe a task\x1b[0m\x1b[2m for a new session\x1b[0m",
+            now=1.1,
+        )
+        self.assertEqual(actions_of("bounce", actions), [("bounce",)])
+
+    def test_alternate_signature_footer_matches(self):
+        self.gate.on_input(b"\x1b[D", now=1.0)
+        actions = self.gate.on_output(
+            "enter to return · → to return · space to reply".encode(),
+            now=1.1,
+        )
+        self.assertEqual(actions_of("bounce", actions), [("bounce",)])
+
+    def test_late_signature_after_cap_flush_still_bounces(self):
+        # Real-world case: claude takes ~700ms to build the agents list.
+        # Even if the hold already flushed, a signature inside the armed
+        # scan window must still bounce (the frame flashes briefly).
+        gate = attach.AttachGate(hold_cap_s=0.5, scan_s=3.0)
+        gate.on_input(b"\x1b[D", now=1.0)
+        gate.on_output(b"some big output " * 100, now=1.1)
+        gate.on_tick(now=2.0)  # hold cap expired -> flush
+        actions = gate.on_output(SIG, now=2.1)
+        self.assertEqual(actions_of("bounce", actions), [("bounce",)])
+
+    def test_signature_after_scan_window_is_forwarded(self):
+        gate = attach.AttachGate(scan_s=3.0)
+        gate.on_input(b"\x1b[D", now=1.0)
+        gate.on_tick(now=4.5)  # scan window expired
+        actions = gate.on_output(SIG, now=4.6)
+        self.assertEqual(actions_of("bounce", actions), [])
+        self.assertEqual(actions_of("write", actions), [("write", SIG)])
+
+    def test_signature_split_across_trickle_flush_still_bounces(self):
+        # The scan buffer spans hold flushes, so a signature broken across
+        # a flush boundary is still detected.
+        gate = attach.AttachGate(quiet_flush_s=0.1, quiet_max_bytes=64)
+        gate.on_input(b"\x1b[D", now=1.0)
+        gate.on_output(b"describe a task", now=1.05)
+        gate.on_tick(now=1.3)  # tiny + quiet -> trickle flush
+        actions = gate.on_output(b" for a new session", now=1.5)
+        self.assertEqual(actions_of("bounce", actions), [("bounce",)])
+
+
+class GateFlushTest(unittest.TestCase):
+    def test_quiet_small_output_flushes_early(self):
+        gate = attach.AttachGate(
+            quiet_flush_s=0.15, quiet_max_bytes=512, scan_s=3.0
+        )
+        gate.on_input(b"\x1b[D", now=1.0)
+        gate.on_output(b"\x1b[1D", now=1.02)  # tiny cursor-move echo
+        actions = gate.on_tick(now=1.05)
+        self.assertEqual(actions, [])  # still within quiet window
+        actions = gate.on_tick(now=1.25)  # quiet period elapsed
+        self.assertEqual(actions, [("write", b"\x1b[1D")])
+        # Still armed: the scan window outlives trickle flushes.
+        self.assertTrue(gate.holding)
+        gate.on_tick(now=4.5)  # scan window expired -> disarm
+        self.assertFalse(gate.holding)
+
+    def test_large_output_without_signature_flushes_at_cap(self):
+        gate = attach.AttachGate(hold_cap_s=1.5)
+        gate.on_input(b"\x1b[D", now=1.0)
+        big = b"x" * 2000
+        gate.on_output(big, now=1.1)
+        actions = gate.on_tick(now=1.4)
+        self.assertEqual(actions, [])  # big output -> no quiet flush
+        actions = gate.on_tick(now=2.6)  # cap expired
+        self.assertEqual(actions, [("write", big)])
+
+    def test_new_left_press_extends_hold(self):
+        gate = attach.AttachGate(hold_cap_s=1.0)
+        gate.on_input(b"\x1b[D", now=1.0)
+        gate.on_output(b"y" * 600, now=1.1)
+        gate.on_input(b"\x1b[D", now=1.8)
+        actions = gate.on_tick(now=2.1)  # 1.0s past first press, not second
+        self.assertEqual(actions, [])
+        self.assertTrue(gate.holding)
+
+    def test_flush_preserves_byte_order_across_chunks(self):
+        gate = attach.AttachGate(hold_cap_s=0.2)
+        gate.on_input(b"\x1b[D", now=1.0)
+        gate.on_output(b"one ", now=1.01)
+        gate.on_output(b"two ", now=1.02)
+        actions = gate.on_tick(now=1.3)
+        self.assertEqual(actions, [("write", b"one two ")])
+
+
+class GateMemoryTest(unittest.TestCase):
+    def test_idle_scan_buffer_is_bounded(self):
+        gate = attach.AttachGate()
+        for i in range(200):
+            gate.on_output(b"z" * 4096, now=float(i))
+        self.assertLessEqual(len(gate.held), 1_048_576)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)

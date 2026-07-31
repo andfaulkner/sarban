@@ -5,6 +5,11 @@ cb-agents-dash — Interactive curses TUI for Claude Code agent management.
 Displays a filterable, sortable, groupable table of background jobs
 with bulk-select and mutating actions (archive, tag, unpin, rm-zombie).
 
+Enter/→ opens the selected job via `claude attach` under the
+cb-agents-attach supervisor: the real Claude thread view, with ← wired
+to return HERE (not to Claude's built-in agents view). v opens a quick
+in-dash transcript peek instead.
+
 Non-interactive modes (for testing):
   --render         Plain-text table to stdout
   --render-json    Row data as JSON to stdout
@@ -556,6 +561,8 @@ class Dashboard:
             self._rebuild_rows()
         elif ch == 10 or ch == curses.KEY_ENTER or ch == curses.KEY_RIGHT or ch == ord("l"):
             self._enter_job()
+        elif ch == ord("v"):
+            self._peek_job()
         elif ch == ord("a"):
             self._action_archive()
         elif ch == ord("t"):
@@ -642,6 +649,22 @@ class Dashboard:
         self._rebuild_rows()
 
     def _enter_job(self):
+        """Enter/→: open the job in Claude, exactly like `claude agents`.
+
+        Chain headers toggle expansion; job rows hand off to the
+        cb-agents-attach supervisor (`claude attach` with left-arrow
+        bounce-back to this dashboard).
+        """
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row["kind"] == ROW_CHAIN_HEADER:
+            self._toggle_expand()
+        elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP):
+            self._open_in_claude(row)
+
+    def _peek_job(self):
+        """v: quick in-dash transcript peek (no Claude launch)."""
         if not self.rows:
             return
         row = self.rows[self.cursor]
@@ -708,7 +731,7 @@ class Dashboard:
             elif ch in (curses.KEY_END, ord("G")):
                 follow_end = True
             elif ch in (ord("i"), 10, curses.KEY_ENTER):
-                self._open_interactive(row)
+                self._open_in_claude(row)
                 if self.handoff_exit:
                     return
                 path = path or find_transcript(session_id)
@@ -764,24 +787,29 @@ class Dashboard:
         )
         self.scr.refresh()
 
-    def _open_interactive(self, row):
-        """Hand off to a fresh Claude session via the bash wrapper loop.
+    def _open_in_claude(self, row):
+        """Open the job with `claude attach` under the bounce supervisor.
 
-        Opens a fresh ``claude`` in the job's working directory (no
-        --resume).  A fresh session has no background-agent lineage, so
-        pressing ← at an empty prompt exits Claude immediately instead of
-        navigating to ``claude agents``.  The bash wrapper re-launches the
-        dashboard as soon as Claude exits.
-
-        For full conversation-history resume, use the transcript viewer
-        (v key) and press i.
+        The supervisor (scripts/cb-agents-attach.py) runs the real
+        `claude attach <job>` thread view — identical to opening the job
+        from `claude agents` — and intercepts the left-arrow navigation to
+        Claude's built-in agents view, exiting instead. The bash wrapper
+        loop then re-launches this dashboard, so ← lands the user back
+        here. Any other exit (Ctrl+Z, Ctrl+D, /exit) returns here too.
         """
+        jid = row.get("id", "")
+        if not jid or jid.startswith(("chain:", "group:")):
+            return
         run_cwd = row.get("cwd", "")
         if not (run_cwd and os.path.isdir(run_cwd)):
             run_cwd = os.getcwd()
+        attach = str(SCRIPT_DIR / "cb-agents-attach.py")
 
         if self.resume_file:
-            cmd = f'cd {_shell_quote(run_cwd)} && claude'
+            cmd = (
+                f"{_shell_quote(sys.executable)} {_shell_quote(attach)} "
+                f"{_shell_quote(jid)} --cwd {_shell_quote(run_cwd)}"
+            )
             with open(self.resume_file, "w") as f:
                 f.write(cmd + "\n")
             self.handoff_exit = True
@@ -791,7 +819,9 @@ class Dashboard:
         curses.def_prog_mode()
         curses.endwin()
         try:
-            subprocess.run(["claude"], cwd=run_cwd)
+            subprocess.run(
+                [sys.executable, attach, jid, "--cwd", run_cwd]
+            )
         except (subprocess.SubprocessError, FileNotFoundError):
             pass
         curses.reset_prog_mode()
@@ -893,7 +923,7 @@ class Dashboard:
             foot = (
                 " j/k=nav  Space=sel  Ctrl-A=all  "
                 "/=search  s=sort  g=group  "
-                "Enter/→=enter"
+                "Enter/→=open  v=peek"
             )
             foot2 = (
                 " a=archive  t=tag  u=unpin  "
