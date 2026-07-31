@@ -311,7 +311,7 @@ show_help() {
   _row regenerate-api-routes "Regenerate docs/reference/api-route-map.md (~30 min)"
   echo ""
   echo -e "  ${BOLD}Agents${RESET}"
-  _row agents     "Interactive agent dashboard TUI (Enter/→ opens job in Claude, ← returns)"
+  _row agents     "Interactive agent dashboard TUI (Enter/→/click opens job, n=new, p=pin)"
   _row agents-cli "Manage background agents (list, tag, archive, restore, zombies)"
   _row bg         "Launch a categorized background agent (cb bg CAT \"name\" prompt)"
   echo ""
