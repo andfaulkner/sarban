@@ -1369,30 +1369,6 @@ maybe_migrate_repos() {
   echo ""
 }
 
-# ─── Phase 12: Install agents automation ──────────────────────────────────────
-
-setup_agents_automation() {
-  local cb_agents="$WORKSPACE_DIR/scripts/cb-agents"
-  [[ ! -x "$cb_agents" ]] && return
-
-  case "$(uname -s)" in
-    Darwin)
-      if launchctl print "gui/$(id -u)/com.aiw.agents-archive" &>/dev/null; then
-        return
-      fi
-      ;;
-    Linux)
-      if systemctl --user is-active --quiet aiw-agents-archive.timer 2>/dev/null; then
-        return
-      fi
-      ;;
-    *) return ;;
-  esac
-
-  echo ""
-  echo -e "${BOLD}▸ Installing agents automation (daily archive + auto-tag)${RESET}"
-  "$cb_agents" install-automation
-}
 
 # ─── Main ─────────────────────────────────────────────────────────────────────
 
@@ -1440,7 +1416,6 @@ main() {
   generate_integration_map
   generate_additional_directories
   setup_statusline
-  setup_agents_automation
 
   echo ""
   ok "Done! Claude Code will now see your local repo context."
