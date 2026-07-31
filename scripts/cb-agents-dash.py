@@ -45,7 +45,7 @@ _spec.loader.exec_module(_helper)
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
-SORT_MODES = ["date", "name", "category", "state"]
+SORT_MODES = ["date", "name", "category", "state", "age"]
 GROUP_MODES = ["none", "chain", "category", "date", "state"]
 
 ROW_JOB = "job"
@@ -58,16 +58,19 @@ ZOMBIE_STATES = {"blocked", "working"}
 
 # Column-header layout for the job table. Concatenated labels must render the
 # exact header line; the second element is the SORT_MODES key a mouse click on
-# that segment activates (None = not sortable). Age has no sort mode of its
-# own, so it stays unclickable rather than aliasing to date.
+# that segment activates (None = not sortable). Header labels and the row
+# fields built by job_row_parts() share these widths — change both together
+# (test: "columns align with their data" in tests/cb-agents/unit.test.ts).
+# Age is right-aligned (numeric column) and 4 wide to fit values like "12mo".
 HEADER_SEGMENTS = [
-    ("  Sel ", None),
-    ("ID       ", None),
-    ("State    ", "state"),
-    ("Date       ", "date"),
-    ("Age ", None),
-    ("Pin ", None),
-    ("Category     ", "category"),
+    ("  ", None),                  # left margin
+    ("Sel ", None),                # 1-cell mark + 3 spaces in rows
+    ("ID       ", None),           # 8-char id + space
+    ("State    ", "state"),        # 8-char state + space
+    ("Date     ", "date"),         # 8-char yy-mm-dd + space
+    (" Age ", "age"),              # 4-char right-aligned age + space
+    ("Pin ", None),                # 2-cell pin glyph + 2 spaces
+    ("Category     ", "category"), # 12-char category + space
     ("Name", "name"),
 ]
 
@@ -85,6 +88,79 @@ def sort_key_at_x(x):
             return key
         pos = end
     return HEADER_SEGMENTS[-1][1] if x >= pos else None
+
+
+def job_row_parts(row, width):
+    """
+    Build the three drawn parts of a job row — (prefix, state_text, rest) —
+    with field widths matching HEADER_SEGMENTS so every column lines up
+    under its header. The pin glyph is 1 char but renders 2 cells, so
+    pinned rows use one fewer padding space to keep cell alignment.
+    """
+    indent = "      " if row.get("indent") else "  "
+    sel_mark = "●" if row.get("_selected") else " "
+    pin = "📌  " if row["pinned"] else "    "
+    cat = f"[{row['category']}]" if row["category"] else ""
+    prefix = f"{indent}{sel_mark}   {row['id'][:8]} "
+    state_text = f"{row['state']:8s} "
+    rest = (
+        f"{row['date_display']:8s} {row['age']:>4s} "
+        f"{pin}{cat[:12]:12s} {row['name'][:max(0, width - 55)]}"
+    )
+    return prefix, state_text, rest
+
+
+# ── Text-editor cursor movement (pure, testable) ───────────────────────────
+
+
+def word_left(buf, cur):
+    """Move cursor to the start of the previous word (readline alt-b)."""
+    while cur > 0 and buf[cur - 1].isspace():
+        cur -= 1
+    while cur > 0 and not buf[cur - 1].isspace():
+        cur -= 1
+    return cur
+
+
+def word_right(buf, cur):
+    """Move cursor past the end of the next word (readline alt-f)."""
+    n = len(buf)
+    while cur < n and buf[cur].isspace():
+        cur += 1
+    while cur < n and not buf[cur].isspace():
+        cur += 1
+    return cur
+
+
+def line_start(buf, cur):
+    """Move cursor to the start of the current line."""
+    return buf.rfind("\n", 0, cur) + 1
+
+
+def line_end(buf, cur):
+    """Move cursor to the end of the current line."""
+    i = buf.find("\n", cur)
+    return len(buf) if i < 0 else i
+
+
+def line_up(buf, cur):
+    """Move cursor one line up, keeping the column where possible."""
+    ls = line_start(buf, cur)
+    if ls == 0:
+        return cur
+    col = cur - ls
+    prev_ls = line_start(buf, ls - 1)
+    return min(prev_ls + col, ls - 1)
+
+
+def line_down(buf, cur):
+    """Move cursor one line down, keeping the column where possible."""
+    le = line_end(buf, cur)
+    if le >= len(buf):
+        return cur
+    col = cur - line_start(buf, cur)
+    next_ls = le + 1
+    return min(next_ls + col, line_end(buf, next_ls))
 
 # ── Pure data functions (testable via --render-json) ───────────────────────
 
@@ -169,6 +245,11 @@ def _sort_enriched(items, sort_key):
         )
     if sort_key == "state":
         return sorted(items, key=lambda e: (not e["pinned"], e["state"]))
+    if sort_key == "age":
+        # Age = time since last update, so most recently updated first.
+        return sorted(
+            items, key=lambda e: (e["pinned"], e["updated"]), reverse=True
+        )
     return items
 
 
@@ -424,7 +505,7 @@ def format_row_plain(row, max_name=55):
     cat = f"[{row['category']}]" if row["category"] else ""
     return (
         f"{indent}{row['id'][:8]} {row['state']:8s} "
-        f"{row['date_display']} {row['age']:>3s} {pin} "
+        f"{row['date_display']:8s} {row['age']:>4s} {pin} "
         f"{cat:12s} {row['name'][:max_name]}"
     )
 
@@ -561,6 +642,26 @@ class Dashboard:
             if self.handoff_exit:
                 return
 
+    def _read_escape_seq(self):
+        """
+        Collect the bytes trailing a just-read ESC. Returns "" for a lone
+        Escape keypress; otherwise the sequence chars (e.g. "[1;3D" for
+        alt-left on terminals whose sequences ncurses doesn't translate,
+        or "b" for meta-b style alt keys).
+        """
+        seq = ""
+        self.scr.nodelay(True)
+        try:
+            while True:
+                nxt = self.scr.getch()
+                if nxt == -1:
+                    return seq
+                if 0 <= nxt <= 255:
+                    seq += chr(nxt)
+        finally:
+            self.scr.nodelay(False)
+            self.scr.timeout(100)
+
     def _real_escape(self):
         """
         True if a just-read ESC was a lone keypress. When ncurses fails to
@@ -568,17 +669,7 @@ class Dashboard:
         ESC prefix leaks through — swallow the trailing bytes and treat it
         as no-op instead of quitting.
         """
-        self.scr.nodelay(True)
-        try:
-            nxt = self.scr.getch()
-            if nxt == -1:
-                return True
-            while self.scr.getch() != -1:
-                pass
-            return False
-        finally:
-            self.scr.nodelay(False)
-            self.scr.timeout(100)
+        return self._read_escape_seq() == ""
 
     def _handle_key(self, ch):
         nrows = len(self.rows)
@@ -1078,20 +1169,12 @@ class Dashboard:
             )
             return
 
-        indent = "      " if row.get("indent") else "  "
-        sel_mark = "●" if is_sel else " "
-        pin = "📌" if row["pinned"] else "  "
-        cat = f"[{row['category']}]" if row["category"] else ""
         state = row["state"]
         state_cp = STATE_COLORS.get(state, C_DEFAULT)
-
-        line = f"{indent}{sel_mark} {row['id'][:8]} "
-        state_start = len(line)
-        state_text = f"{state:8s} "
-        rest = (
-            f"{row['date_display']} {row['age']:>3s} "
-            f"{pin} {cat:12s} {row['name'][:w - 52]}"
+        line, state_text, rest = job_row_parts(
+            {**row, "_selected": is_sel}, w
         )
+        state_start = len(line)
 
         base_attr = curses.A_REVERSE if is_cursor else 0
         self._safe_addstr(y, 0, line, base_attr | curses.A_DIM)
@@ -1186,38 +1269,171 @@ class Dashboard:
 
     def _input_prompt(self, prompt_text, allow_empty=False):
         """
-        Show a text input prompt. Returns the entered string, or None on
-        Esc. A blank Enter returns None unless allow_empty is set (then it
-        returns "" so callers can tell "skipped" apart from "cancelled").
+        Single-line text input (used by actions like tag). Returns the
+        entered string, or None on Esc. A blank Enter returns None unless
+        allow_empty is set (then it returns "" so callers can tell
+        "skipped" apart from "cancelled").
         """
-        h, w = self.scr.getmaxyx()
+        return self._edit_text(prompt_text, allow_empty=allow_empty)
+
+    # Visible height cap for the multiline editor box.
+    MAX_EDIT_LINES = 8
+
+    def _edit_text(
+        self, label, multiline=False, allow_empty=False,
+        required=False, confirm_cancel=False, hint="",
+    ):
+        """
+        Full-featured text input with cursor editing. Returns the entered
+        string (stripped), "" for a blank submit when allow_empty is set,
+        or None when cancelled.
+
+        Keys:
+        - ←/→ move one char; alt-←/→ move one word; shift-←/→ (also
+          Home/End, Ctrl-A/E) jump to line start/end; Backspace/Delete
+          edit at the cursor.
+        - multiline: Enter submits, Alt-Enter or Ctrl-N inserts a newline,
+          ↑/↓ move between lines.
+        - required: a blank Enter is ignored instead of cancelling.
+        - confirm_cancel: Esc asks "press y to discard" before returning
+          None instead of cancelling immediately.
+        """
+        buf, cur = "", 0
         curses.curs_set(1)
-        buf = ""
         try:
             while True:
-                self._safe_addstr(
-                    h - 1, 0, " " * (w - 1)
-                )
-                display = f" {prompt_text}: {buf}"
-                self._safe_addstr(
-                    h - 1, 0, display[:w - 1],
-                    curses.color_pair(C_CYAN) | curses.A_BOLD
-                )
-                self.scr.refresh()
+                self._draw_editor(label, buf, cur, multiline, hint)
                 ch = self.scr.getch()
+                if ch == -1:
+                    continue
                 if ch == 27:
-                    return None
-                if ch in (10, curses.KEY_ENTER):
+                    seq = self._read_escape_seq()
+                    if seq == "":
+                        if not confirm_cancel:
+                            return None
+                        if self._confirm(
+                            "Cancel this new job?",
+                            ["Your input will be discarded."],
+                        ):
+                            return None
+                    # Alt/meta arrow variants ncurses didn't translate:
+                    # ESC b/f (meta keys) or CSI 1;3D / 1;9D style codes.
+                    elif seq in ("b", "B") or seq.endswith(("3D", "9D")):
+                        cur = word_left(buf, cur)
+                    elif seq in ("f", "F") or seq.endswith(("3C", "9C")):
+                        cur = word_right(buf, cur)
+                    elif seq.endswith("2D"):
+                        cur = line_start(buf, cur)
+                    elif seq.endswith("2C"):
+                        cur = line_end(buf, cur)
+                    elif multiline and seq in ("\r", "\n"):
+                        buf = buf[:cur] + "\n" + buf[cur:]
+                        cur += 1
+                elif ch in (10, 13, curses.KEY_ENTER):
                     val = buf.strip()
                     if val or allow_empty:
                         return val
-                    return None
-                if ch in (127, curses.KEY_BACKSPACE, 8):
-                    buf = buf[:-1]
+                    if not required:
+                        return None
+                elif ch == 14 and multiline:  # Ctrl-N: newline fallback
+                    buf = buf[:cur] + "\n" + buf[cur:]
+                    cur += 1
+                elif ch in (127, curses.KEY_BACKSPACE, 8):
+                    if cur > 0:
+                        buf = buf[:cur - 1] + buf[cur:]
+                        cur -= 1
+                elif ch == curses.KEY_DC:
+                    if cur < len(buf):
+                        buf = buf[:cur] + buf[cur + 1:]
+                elif ch == curses.KEY_LEFT:
+                    cur = max(0, cur - 1)
+                elif ch == curses.KEY_RIGHT:
+                    cur = min(len(buf), cur + 1)
+                elif ch in (curses.KEY_SLEFT, curses.KEY_HOME, 1):
+                    cur = line_start(buf, cur)
+                elif ch in (curses.KEY_SRIGHT, curses.KEY_END, 5):
+                    cur = line_end(buf, cur)
+                elif ch == curses.KEY_UP and multiline:
+                    cur = line_up(buf, cur)
+                elif ch == curses.KEY_DOWN and multiline:
+                    cur = line_down(buf, cur)
                 elif 32 <= ch <= 126:
-                    buf += chr(ch)
+                    buf = buf[:cur] + chr(ch) + buf[cur:]
+                    cur += 1
+                else:
+                    # Terminfo-translated alt-arrows arrive as extended
+                    # keycodes with no python constant — match by name.
+                    try:
+                        name = curses.keyname(ch)
+                    except (ValueError, OverflowError):
+                        name = b""
+                    if name in (b"kLFT3", b"kLFT9"):
+                        cur = word_left(buf, cur)
+                    elif name in (b"kRIT3", b"kRIT9"):
+                        cur = word_right(buf, cur)
         finally:
             curses.curs_set(0)
+
+    def _draw_editor(self, label, buf, cur, multiline, hint):
+        """
+        Repaint the dashboard, then draw the input editor over the bottom
+        of the screen with the terminal cursor at the edit position.
+        Single-line inputs use the last row; multiline inputs use a boxed
+        region that grows with the buffer (capped at MAX_EDIT_LINES, then
+        scrolls to keep the cursor line visible).
+        """
+        self.draw()
+        h, w = self.scr.getmaxyx()
+        if not multiline:
+            prefix = f" {label}: "
+            max_text = max(10, w - len(prefix) - 2)
+            off = max(0, cur - max_text + 1)
+            self._safe_addstr(h - 1, 0, " " * (w - 1))
+            self._safe_addstr(
+                h - 1, 0, prefix,
+                curses.color_pair(C_CYAN) | curses.A_BOLD
+            )
+            self._safe_addstr(
+                h - 1, len(prefix), buf[off:off + max_text]
+            )
+            cy, cx = h - 1, min(w - 1, len(prefix) + cur - off)
+        else:
+            lines = buf.split("\n")
+            cl = buf.count("\n", 0, cur)
+            col = cur - line_start(buf, cur)
+            box_h = min(self.MAX_EDIT_LINES, max(3, len(lines)))
+            top = max(0, h - box_h - 2)
+            voff = max(0, cl - box_h + 1)
+            self._safe_addstr(top, 0, "─" * (w - 1), curses.A_DIM)
+            self._safe_addstr(top + 1, 0, " " * (w - 1))
+            self._safe_addstr(
+                top + 1, 0, f" {label}",
+                curses.color_pair(C_CYAN) | curses.A_BOLD
+            )
+            if hint:
+                self._safe_addstr(
+                    top + 1, min(len(label) + 3, w - 1), hint,
+                    curses.color_pair(C_DIM) | curses.A_DIM
+                )
+            max_text = max(10, w - 3)
+            cy, cx = top + 2, 2
+            for i in range(box_h):
+                y = top + 2 + i
+                li = voff + i
+                self._safe_addstr(y, 0, " " * (w - 1))
+                if li >= len(lines):
+                    continue
+                loff = 0
+                if li == cl and col > max_text - 1:
+                    loff = col - max_text + 1
+                self._safe_addstr(y, 2, lines[li][loff:loff + max_text])
+                if li == cl:
+                    cy, cx = y, min(w - 1, 2 + col - loff)
+        try:
+            self.scr.move(cy, cx)
+        except curses.error:
+            pass
+        self.scr.refresh()
 
     # ── Actions ────────────────────────────────────────────────────────
 
@@ -1251,26 +1467,45 @@ class Dashboard:
     def _action_new_job(self):
         """
         n: launch a new background job without leaving the dashboard.
-        With a category it goes through cb-bg (validates the category and
-        tags the sidecar); without one it runs `claude --bg` directly.
+        Category and name are optional (blank name lets claude auto-name
+        the job); the prompt is required and supports multiple lines.
+        Esc anywhere asks for confirmation before discarding the flow.
         """
-        cat = self._input_prompt(
-            "New job — category (blank = none, Esc = cancel)",
-            allow_empty=True,
+        cat = self._edit_text(
+            "New job — category (blank = none)",
+            allow_empty=True, confirm_cancel=True,
         )
         if cat is None:
             return
-        name = self._input_prompt("New job — name")
-        if not name:
+        name = self._edit_text(
+            "New job — name (blank = auto-named)",
+            allow_empty=True, confirm_cancel=True,
+        )
+        if name is None:
             return
-        prompt = self._input_prompt("New job — prompt")
-        if not prompt:
+        prompt = self._edit_text(
+            "New job — prompt", multiline=True, required=True,
+            confirm_cancel=True,
+            hint="Enter=launch · Alt-Enter/Ctrl-N=newline · Esc=cancel",
+        )
+        if prompt is None:
             return
+        self._launch_job(cat, name, prompt)
 
-        if cat:
+    def _launch_job(self, cat, name, prompt):
+        """
+        Launch a background job. With both category and name it goes
+        through cb-bg (validates the category, tags the sidecar);
+        otherwise it runs `claude --bg` directly — auto-named when the
+        name is blank, with the category tagged afterwards via the helper
+        when one was given.
+        """
+        if cat and name:
             cmd = [str(SCRIPT_DIR / "cb-bg"), cat, name, prompt]
-        else:
+        elif name:
             cmd = ["claude", "--bg", "--name", name, prompt]
+        else:
+            cmd = ["claude", "--bg", prompt]
         try:
             proc = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=90,
@@ -1287,8 +1522,27 @@ class Dashboard:
             self.flash_msg = f"Launch failed: {detail}"
             return
 
+        if cat and not name:
+            # Auto-named launch bypassed cb-bg — tag the category on the
+            # new job id parsed from claude's "backgrounded <id>" output.
+            out = _strip_ansi_text(
+                (proc.stdout or "") + (proc.stderr or "")
+            )
+            m = re.search(r"backgrounded\s+(\S+)", out)
+            if m:
+                helper = str(SCRIPT_DIR / "cb-agents-helper.py")
+                try:
+                    subprocess.run(
+                        [sys.executable, helper, "tag", m.group(1),
+                         "--category", cat],
+                        capture_output=True, timeout=15,
+                    )
+                except subprocess.SubprocessError:
+                    pass
+
         self.reload()
-        label = f"[{cat}] {name}" if cat else name
+        shown_name = name or "(auto-named)"
+        label = f"[{cat}] {shown_name}" if cat else shown_name
         self.flash_msg = f"Launched: {label}"
 
     def _action_pin(self):
@@ -1630,6 +1884,12 @@ def main():
         print("Not a terminal — use --render or --render-json",
               file=sys.stderr)
         sys.exit(1)
+
+    # ncurses waits ESCDELAY ms after a bare ESC for a sequence
+    # continuation; the 1000ms default makes Esc feel dead and swallows
+    # Esc-then-key presses. 25ms still catches terminal-emitted bursts
+    # (alt-arrows etc.), which arrive within a millisecond.
+    os.environ.setdefault("ESCDELAY", "25")
 
     resume_file = args.resume_file or ""
     handoff = [False]

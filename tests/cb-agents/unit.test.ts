@@ -1011,16 +1011,48 @@ print("HEADER=" + hdr)
 checks = [
     (0, None), (7, None),          # Sel / ID: not sortable
     (16, "state"), (25, "date"),
-    (45, "category"), (57, "name"),
+    (34, "age"), (39, None),       # Age sortable, Pin not
+    (45, "category"), (56, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=  Sel ID       State    Date       Age Pin Category     Name",
+      "HEADER=  Sel ID       State    Date      Age Pin Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
+  });
+
+  it("job rows align every field under its column header", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+offs = {}
+pos = 0
+for label, key in mod.HEADER_SEGMENTS:
+    offs[label.strip() or "margin"] = pos
+    pos += len(label)
+row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30",
+       "age": "<1d", "category": "PAYM", "pinned": False,
+       "name": "Some job", "indent": 0}
+prefix, state_text, rest = mod.job_row_parts(row, 120)
+full = prefix + state_text + rest
+ok = (
+    len(prefix) == offs["State"]
+    and full.index("done") == offs["State"]
+    and full.index("26-07-30") == offs["Date"]
+    and full.index("<1d") == offs["Age"] + 1   # 3-char age right-aligned in 4
+    and full.index("[PAYM]") == offs["Category"]
+    and full.index("Some job") == offs["Name"]
+)
+print("ROW_ALIGN=" + str(ok))
+print("ROW=" + full)
+`]);
+    expect(stdout).toContain("ROW_ALIGN=True");
   });
 
   it("_on_mouse: header click changes sort, row click opens the job", async () => {
@@ -1111,7 +1143,7 @@ print("PINS_AFTER=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
     expect(stdout).toContain("PINS_AFTER=[]");
   });
 
-  it("_action_new_job builds a cb-bg command for categorized jobs", async () => {
+  it("_action_new_job: optional name/category, multiline prompt, confirm on Esc", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util, inspect
@@ -1119,13 +1151,75 @@ spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._action_new_job)
-print("USES_CB_BG=" + str('cb-bg' in src))
-print("USES_CLAUDE_BG=" + str('"--bg"' in src and '"--name"' in src))
-print("RELOADS=" + str('self.reload()' in src))
+launch = inspect.getsource(mod.Dashboard._launch_job)
+edit = inspect.getsource(mod.Dashboard._edit_text)
+print("NAME_OPTIONAL=" + str(src.count("allow_empty=True") >= 2))
+print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src))
+print("CONFIRMS_CANCEL=" + str(src.count("confirm_cancel=True") == 3 and "_confirm(" in edit))
+print("USES_CB_BG=" + str('cb-bg' in launch))
+print("USES_CLAUDE_BG=" + str('"--bg"' in launch and '"--name"' in launch))
+print("TAGS_AUTONAMED=" + str('backgrounded' in launch and '--category' in launch))
+print("RELOADS=" + str('self.reload()' in launch))
 `]);
+    expect(stdout).toContain("NAME_OPTIONAL=True");
+    expect(stdout).toContain("PROMPT_MULTILINE=True");
+    expect(stdout).toContain("CONFIRMS_CANCEL=True");
     expect(stdout).toContain("USES_CB_BG=True");
     expect(stdout).toContain("USES_CLAUDE_BG=True");
+    expect(stdout).toContain("TAGS_AUTONAMED=True");
     expect(stdout).toContain("RELOADS=True");
+  });
+
+  it("editor cursor movement: chars, words, and line start/end", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+b = "hello world  foo\\nbar baz"
+ok = (
+    mod.word_left(b, 11) == 6        # alt-left: start of "world"
+    and mod.word_left(b, 6) == 0     # alt-left again: start of "hello"
+    and mod.word_right(b, 0) == 5    # alt-right: end of "hello"
+    and mod.word_right(b, 16) == 20  # alt-right crosses the newline
+    and mod.line_start(b, 5) == 0    # shift-left on line 1
+    and mod.line_end(b, 5) == 16     # shift-right on line 1
+    and mod.line_start(b, 20) == 17  # shift-left on line 2
+    and mod.line_end(b, 20) == len(b)
+    and mod.line_up(b, 20) == 3      # up keeps the column
+    and mod.line_down(b, 3) == 20    # down keeps the column
+)
+print("CURSOR_FNS=" + str(ok))
+`]);
+    expect(stdout).toContain("CURSOR_FNS=True");
+  });
+
+  it("sorts by age (most recently updated first, pinned on top)", async () => {
+    makeJob("stale111", {
+      name: "Stale",
+      createdAt: "2026-07-25T10:00:00.000Z",
+      updatedAt: "2026-06-01T10:00:00.000Z",
+    });
+    makeJob("fresh111", {
+      name: "Fresh",
+      createdAt: "2026-06-01T10:00:00.000Z",
+      updatedAt: "2026-07-25T10:00:00.000Z",
+    });
+    makeJob("pinstale", {
+      name: "Pinned stale",
+      createdAt: "2026-05-01T10:00:00.000Z",
+      updatedAt: "2026-05-01T10:00:00.000Z",
+    });
+    writePins(["pinstale"]);
+
+    const { stdout } = await runDash(
+      "--render-json", "--sort", "age",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows.map((r: any) => r.name)).toEqual([
+      "Pinned stale", "Fresh", "Stale",
+    ]);
   });
 });
 
