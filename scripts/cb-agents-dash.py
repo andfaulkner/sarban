@@ -3,12 +3,17 @@
 cb-agents-dash — Interactive curses TUI for Claude Code agent management.
 
 Displays a filterable, sortable, groupable table of background jobs
-with bulk-select and mutating actions (archive, tag, unpin, rm-zombie).
+with bulk-select and mutating actions (archive, tag, pin/unpin,
+rm-zombie) plus in-dash job creation (n launches a new background job).
 
-Enter/→ opens the selected job via `claude attach` under the
-cb-agents-attach supervisor: the real Claude thread view, with ← wired
-to return HERE (not to Claude's built-in agents view). v opens a quick
-in-dash transcript peek instead.
+Enter/→ (or a mouse click on the row) opens the selected job via
+`claude attach` under the cb-agents-attach supervisor: the real Claude
+thread view, with ← wired to return HERE (not to Claude's built-in
+agents view). v opens a quick in-dash transcript peek instead.
+
+Mouse: click a column header to sort by it, click a job row to open it,
+scroll wheel moves the cursor. Pinned jobs always sort to the top, and
+p toggles the pin on the current/selected jobs. q/Esc/Ctrl-C quits.
 
 Non-interactive modes (for testing):
   --render         Plain-text table to stdout
@@ -20,6 +25,7 @@ import curses
 import glob
 import importlib.util
 import json
+import re
 import shlex
 import os
 import subprocess
@@ -49,6 +55,36 @@ ROW_GROUP_HEADER = "group_header"
 
 TERMINAL_STATES = {"done", "failed", "stopped"}
 ZOMBIE_STATES = {"blocked", "working"}
+
+# Column-header layout for the job table. Concatenated labels must render the
+# exact header line; the second element is the SORT_MODES key a mouse click on
+# that segment activates (None = not sortable). Age has no sort mode of its
+# own, so it stays unclickable rather than aliasing to date.
+HEADER_SEGMENTS = [
+    ("  Sel ", None),
+    ("ID       ", None),
+    ("State    ", "state"),
+    ("Date       ", "date"),
+    ("Age ", None),
+    ("Pin ", None),
+    ("Category     ", "category"),
+    ("Name", "name"),
+]
+
+
+def sort_key_at_x(x):
+    """
+    Map a click x-position on the column-header row to a SORT_MODES key,
+    or None for non-sortable segments. Clicks beyond the last label fall
+    into the Name column (it visually extends to the screen edge).
+    """
+    pos = 0
+    for label, key in HEADER_SEGMENTS:
+        end = pos + len(label)
+        if pos <= x < end:
+            return key
+        pos = end
+    return HEADER_SEGMENTS[-1][1] if x >= pos else None
 
 # ── Pure data functions (testable via --render-json) ───────────────────────
 
@@ -118,14 +154,21 @@ def prepare_rows(
 
 
 def _sort_enriched(items, sort_key):
+    """Sort enriched jobs; pinned jobs always float above unpinned ones."""
     if sort_key == "date":
-        return sorted(items, key=lambda e: e["created"], reverse=True)
+        return sorted(
+            items, key=lambda e: (e["pinned"], e["created"]), reverse=True
+        )
     if sort_key == "name":
-        return sorted(items, key=lambda e: e["name"].lower())
+        return sorted(
+            items, key=lambda e: (not e["pinned"], e["name"].lower())
+        )
     if sort_key == "category":
-        return sorted(items, key=lambda e: e["category"].lower())
+        return sorted(
+            items, key=lambda e: (not e["pinned"], e["category"].lower())
+        )
     if sort_key == "state":
-        return sorted(items, key=lambda e: e["state"])
+        return sorted(items, key=lambda e: (not e["pinned"], e["state"]))
     return items
 
 
@@ -391,6 +434,11 @@ def _shell_quote(s):
     return shlex.quote(s)
 
 
+def _strip_ansi_text(s):
+    """Remove SGR color escapes so subprocess output can be flashed."""
+    return re.sub(r"\x1b\[[0-9;]*m", "", s)
+
+
 # ── Curses TUI ─────────────────────────────────────────────────────────────
 
 C_DEFAULT = 0
@@ -453,8 +501,16 @@ class Dashboard:
         curses.curs_set(0)
         self.scr.keypad(True)
         self.scr.timeout(100)
+        self._enable_mouse()
 
         self.reload()
+
+    def _enable_mouse(self):
+        """Turn on click + wheel reporting (re-run after curses suspends)."""
+        try:
+            curses.mousemask(curses.ALL_MOUSE_EVENTS)
+        except curses.error:
+            pass
 
     def reload(self):
         self.jobs = _helper.read_jobs(self.jobs_dir)
@@ -563,6 +619,10 @@ class Dashboard:
             self._enter_job()
         elif ch == ord("v"):
             self._peek_job()
+        elif ch == ord("n"):
+            self._action_new_job()
+        elif ch == ord("p"):
+            self._action_pin()
         elif ch == ord("a"):
             self._action_archive()
         elif ch == ord("t"):
@@ -571,9 +631,54 @@ class Dashboard:
             self._action_unpin()
         elif ch == ord("z"):
             self._action_zombie()
+        elif ch == curses.KEY_MOUSE:
+            self._handle_mouse()
         elif ch == curses.KEY_RESIZE:
             self._clamp_scroll()
         return True
+
+    def _handle_mouse(self):
+        try:
+            _, mx, my, _, bstate = curses.getmouse()
+        except curses.error:
+            return
+        self._on_mouse(mx, my, bstate)
+
+    def _on_mouse(self, mx, my, bstate):
+        """
+        Route a mouse event:
+        - wheel scrolls the cursor;
+        - a click on the column-header row (y=2) sorts by that column;
+        - a click on a job row opens it (chain headers toggle expansion).
+        """
+        if bstate & getattr(curses, "BUTTON4_PRESSED", 0):
+            self._move_cursor(-3)
+            return
+        if bstate & getattr(curses, "BUTTON5_PRESSED", 0):
+            self._move_cursor(3)
+            return
+        click_mask = (
+            curses.BUTTON1_CLICKED
+            | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        )
+        if not bstate & click_mask:
+            return
+        if my == 2:
+            key = sort_key_at_x(mx)
+            if key:
+                self.sort_idx = SORT_MODES.index(key)
+                self._rebuild_rows()
+                self.flash_msg = f"Sorted by {key}"
+            return
+        ri = self.scroll + (my - 4)
+        if my < 4 or ri >= len(self.rows):
+            return
+        if not self.rows[ri].get("selectable", True):
+            return
+        self.cursor = ri
+        self._clamp_scroll()
+        self._enter_job()
 
     def _handle_search_key(self, ch):
         if ch == 27 and not self._real_escape():
@@ -828,6 +933,7 @@ class Dashboard:
         self.scr.keypad(True)
         curses.curs_set(0)
         self.scr.timeout(100)
+        self._enable_mouse()
         self.reload()
 
     # ── Drawing ────────────────────────────────────────────────────────
@@ -888,13 +994,18 @@ class Dashboard:
         else:
             self._safe_addstr(y, 0, "")
 
-        # Column header
+        # Column header — segment by segment so clicks map to columns and
+        # the active sort column is highlighted.
         y = 2
-        hdr = (
-            "  Sel ID       State    "
-            "Date       Age Pin Category     Name"
-        )
-        self._safe_addstr(y, 0, hdr[:w], curses.A_DIM)
+        x = 0
+        active_sort = SORT_MODES[self.sort_idx]
+        for label, key in HEADER_SEGMENTS:
+            if key == active_sort:
+                attr = curses.A_BOLD | curses.A_UNDERLINE
+            else:
+                attr = curses.A_DIM
+            self._safe_addstr(y, x, label, attr)
+            x += len(label)
 
         # Separator
         y = 3
@@ -922,12 +1033,12 @@ class Dashboard:
         else:
             foot = (
                 " j/k=nav  Space=sel  Ctrl-A=all  "
-                "/=search  s=sort  g=group  "
-                "Enter/→=open  v=peek"
+                "/=search  s=sort (or click header)  g=group  "
+                "Enter/→/click=open  v=peek"
             )
             foot2 = (
-                " a=archive  t=tag  u=unpin  "
-                "z=zombie  q=quit"
+                " n=new job  p=pin  u=unpin  a=archive  "
+                "t=tag  z=zombie  q=quit"
             )
             self._safe_addstr(
                 foot_y - 1, 0, foot2[:w],
@@ -1073,8 +1184,12 @@ class Dashboard:
             if ch == ord("n") or ch == ord("N") or ch == 27:
                 return False
 
-    def _input_prompt(self, prompt_text):
-        """Show a text input prompt. Returns string or None."""
+    def _input_prompt(self, prompt_text, allow_empty=False):
+        """
+        Show a text input prompt. Returns the entered string, or None on
+        Esc. A blank Enter returns None unless allow_empty is set (then it
+        returns "" so callers can tell "skipped" apart from "cancelled").
+        """
         h, w = self.scr.getmaxyx()
         curses.curs_set(1)
         buf = ""
@@ -1093,7 +1208,10 @@ class Dashboard:
                 if ch == 27:
                     return None
                 if ch in (10, curses.KEY_ENTER):
-                    return buf.strip() if buf.strip() else None
+                    val = buf.strip()
+                    if val or allow_empty:
+                        return val
+                    return None
                 if ch in (127, curses.KEY_BACKSPACE, 8):
                     buf = buf[:-1]
                 elif 32 <= ch <= 126:
@@ -1129,6 +1247,89 @@ class Dashboard:
             else:
                 result.append(rid)
         return list(dict.fromkeys(result))
+
+    def _action_new_job(self):
+        """
+        n: launch a new background job without leaving the dashboard.
+        With a category it goes through cb-bg (validates the category and
+        tags the sidecar); without one it runs `claude --bg` directly.
+        """
+        cat = self._input_prompt(
+            "New job — category (blank = none, Esc = cancel)",
+            allow_empty=True,
+        )
+        if cat is None:
+            return
+        name = self._input_prompt("New job — name")
+        if not name:
+            return
+        prompt = self._input_prompt("New job — prompt")
+        if not prompt:
+            return
+
+        if cat:
+            cmd = [str(SCRIPT_DIR / "cb-bg"), cat, name, prompt]
+        else:
+            cmd = ["claude", "--bg", "--name", name, prompt]
+        try:
+            proc = subprocess.run(
+                cmd, capture_output=True, text=True, timeout=90,
+            )
+        except (subprocess.SubprocessError, FileNotFoundError) as exc:
+            self.flash_msg = f"Launch failed: {exc}"
+            return
+
+        if proc.returncode != 0:
+            err_lines = _strip_ansi_text(
+                proc.stderr or proc.stdout or ""
+            ).strip().splitlines()
+            detail = err_lines[0][:70] if err_lines else "unknown error"
+            self.flash_msg = f"Launch failed: {detail}"
+            return
+
+        self.reload()
+        label = f"[{cat}] {name}" if cat else name
+        self.flash_msg = f"Launched: {label}"
+
+    def _action_pin(self):
+        """
+        p: toggle pins on the current/selected job(s). Newly pinned jobs
+        jump straight to the top of the list (pinned-first sorting); the
+        cursor follows the job it was on.
+        """
+        ids = [
+            i for i in self._resolve_ids(self._get_action_ids())
+            if not i.startswith(("chain:", "group:"))
+        ]
+        if not ids:
+            self.flash_msg = "No jobs selected"
+            return
+
+        to_unpin = [i for i in ids if i in self.pin_set]
+        to_pin = [i for i in ids if i not in self.pin_set]
+        new_pins = [p for p in self.pins if p not in to_unpin] + to_pin
+        pins_file = self.jobs_dir / "pins.json"
+        with open(pins_file, "w") as f:
+            json.dump(new_pins, f)
+
+        keep_id = self.rows[self.cursor]["id"] if self.rows else None
+        self.selected.clear()
+        self.reload()
+        if keep_id:
+            for i, r in enumerate(self.rows):
+                if r["id"] == keep_id:
+                    self.cursor = i
+                    break
+            self._clamp_scroll()
+
+        if to_pin and to_unpin:
+            self.flash_msg = (
+                f"Pinned {len(to_pin)}, unpinned {len(to_unpin)} job(s)"
+            )
+        elif to_pin:
+            self.flash_msg = f"Pinned {len(to_pin)} job(s) — moved to top"
+        else:
+            self.flash_msg = f"Unpinned {len(to_unpin)} job(s)"
 
     def _action_archive(self):
         ids = self._resolve_ids(self._get_action_ids())
@@ -1438,7 +1639,10 @@ def main():
         dash.run()
         handoff[0] = dash.handoff_exit
 
-    curses.wrapper(curses_main)
+    try:
+        curses.wrapper(curses_main)
+    except KeyboardInterrupt:
+        pass  # Ctrl-C exits the dashboard cleanly, same as q/Esc
     if handoff[0]:
         sys.exit(Dashboard.EXIT_HANDOFF)
 

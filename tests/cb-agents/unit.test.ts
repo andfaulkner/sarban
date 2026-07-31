@@ -842,6 +842,36 @@ describe("dash", () => {
     expect(free.pinned).toBe(false);
   });
 
+  it("pinned jobs sort to the top under date sort", async () => {
+    makeJob("newer111", {
+      name: "Newer unpinned",
+      createdAt: "2026-07-20T10:00:00.000Z",
+    });
+    makeJob("older111", {
+      name: "Older pinned",
+      createdAt: "2026-06-01T10:00:00.000Z",
+    });
+    writePins(["older111"]);
+
+    const { stdout } = await runDash("--render-json");
+    const rows = JSON.parse(stdout);
+    expect(rows[0].id).toBe("older111");
+    expect(rows[1].id).toBe("newer111");
+  });
+
+  it("pinned jobs sort to the top under name sort", async () => {
+    makeJob("aaaa1111", { name: "Apple" });
+    makeJob("bbbb2222", { name: "Zebra" });
+    writePins(["bbbb2222"]);
+
+    const { stdout } = await runDash(
+      "--render-json", "--sort", "name",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows[0].name).toBe("Zebra");
+    expect(rows[1].name).toBe("Apple");
+  });
+
   it("--render produces readable text output", async () => {
     makeJob("aaaa1111", {
       name: "Some task",
@@ -946,6 +976,156 @@ for i, line in enumerate(lines):
 `]);
     expect(stdout).toContain("_open_in_claude");
     expect(stdout).toContain("handoff_exit");
+  });
+});
+
+// ── Dash mouse support, pinning, and new-job launch ───────────────────────
+
+describe("dash mouse and new actions", () => {
+  it("n and p keys dispatch to new-job and pin actions; KEY_MOUSE is handled", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._handle_key)
+print("NEW_JOB=" + str('ord("n")' in src and '_action_new_job' in src))
+print("PIN=" + str('ord("p")' in src and '_action_pin' in src))
+print("MOUSE=" + str('KEY_MOUSE' in src and '_handle_mouse' in src))
+`]);
+    expect(stdout).toContain("NEW_JOB=True");
+    expect(stdout).toContain("PIN=True");
+    expect(stdout).toContain("MOUSE=True");
+  });
+
+  it("sort_key_at_x maps header columns to sort modes", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+hdr = "".join(l for l, _ in mod.HEADER_SEGMENTS)
+print("HEADER=" + hdr)
+checks = [
+    (0, None), (7, None),          # Sel / ID: not sortable
+    (16, "state"), (25, "date"),
+    (45, "category"), (57, "name"),
+    (200, "name"),                 # far right falls into Name
+]
+ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
+print("HIT_TEST=" + str(ok))
+`]);
+    expect(stdout).toContain(
+      "HEADER=  Sel ID       State    Date       Age Pin Category     Name",
+    );
+    expect(stdout).toContain("HIT_TEST=True");
+  });
+
+  it("_on_mouse: header click changes sort, row click opens the job", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types, curses
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+row = {"id": "cccc3333", "kind": "job", "selectable": True}
+
+class FakeDash:
+    sort_idx = 0
+    scroll = 0
+    cursor = 0
+    flash_msg = ""
+    rows = [row]
+    entered = False
+    rebuilt = False
+    def _rebuild_rows(self): self.rebuilt = True
+    def _clamp_scroll(self): pass
+    def _move_cursor(self, d): pass
+    def _enter_job(self): self.entered = True
+
+fake = FakeDash()
+fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
+
+# Click x=57 (Name column) on the header row (y=2)
+fake._on_mouse(57, 2, curses.BUTTON1_CLICKED)
+print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
+print("REBUILT=" + str(fake.rebuilt))
+print("ENTERED_AFTER_HEADER=" + str(fake.entered))
+
+# Click the first job row (y=4)
+fake._on_mouse(30, 4, curses.BUTTON1_CLICKED)
+print("ENTERED_AFTER_ROW=" + str(fake.entered))
+print("CURSOR=" + str(fake.cursor))
+`]);
+    expect(stdout).toContain("SORT_IDX=name");
+    expect(stdout).toContain("REBUILT=True");
+    expect(stdout).toContain("ENTERED_AFTER_HEADER=False");
+    expect(stdout).toContain("ENTERED_AFTER_ROW=True");
+    expect(stdout).toContain("CURSOR=0");
+  });
+
+  it("_action_pin toggles pins.json and reports the change", async () => {
+    const { execaSync } = await import("execa");
+    makeJob("pinme111", { name: "Pin me" });
+    writePins([]);
+
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types, json
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+row = {"id": "pinme111", "kind": "job", "selectable": True}
+
+class FakeDash:
+    jobs_dir = Path('${jobsDir}')
+    pins = []
+    pin_set = set()
+    selected = set()
+    rows = [row]
+    cursor = 0
+    flash_msg = ""
+    def _get_action_ids(self): return ["pinme111"]
+    def _resolve_ids(self, ids): return ids
+    def _clamp_scroll(self): pass
+    def reload(self): pass
+
+fake = FakeDash()
+fake._action_pin = types.MethodType(mod.Dashboard._action_pin, fake)
+fake._action_pin()
+print("PINS=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
+print("FLASH=" + fake.flash_msg)
+
+# Toggle off
+fake.pins = ["pinme111"]
+fake.pin_set = {"pinme111"}
+fake._action_pin()
+print("PINS_AFTER=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
+`]);
+    expect(stdout).toContain('PINS=["pinme111"]');
+    expect(stdout).toContain("FLASH=Pinned 1 job(s) — moved to top");
+    expect(stdout).toContain("PINS_AFTER=[]");
+  });
+
+  it("_action_new_job builds a cb-bg command for categorized jobs", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._action_new_job)
+print("USES_CB_BG=" + str('cb-bg' in src))
+print("USES_CLAUDE_BG=" + str('"--bg"' in src and '"--name"' in src))
+print("RELOADS=" + str('self.reload()' in src))
+`]);
+    expect(stdout).toContain("USES_CB_BG=True");
+    expect(stdout).toContain("USES_CLAUDE_BG=True");
+    expect(stdout).toContain("RELOADS=True");
   });
 });
 
