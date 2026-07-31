@@ -864,7 +864,7 @@ describe("dash", () => {
 // ── Dash navigation and hand-off ──────────────────────────────────────────
 
 describe("dash navigation", () => {
-  it("Enter/→ dispatches to _enter_job (viewer), not _open_interactive", async () => {
+  it("Enter/→ dispatches to _enter_job", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util, inspect
@@ -880,11 +880,11 @@ for i, line in enumerate(lines):
             print(lines[i + 1].strip())
         break
 `]);
+    expect(stdout).toContain("KEY_RIGHT");
     expect(stdout).toContain("_enter_job");
-    expect(stdout).not.toContain("_open_interactive");
   });
 
-  it("_enter_job calls _view_thread (our curses viewer where ← works)", async () => {
+  it("_enter_job opens jobs in Claude (attach hand-off), not the peek viewer", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util, inspect
@@ -894,8 +894,25 @@ spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._enter_job)
 print(src)
 `]);
-    expect(stdout).toContain("_view_thread");
-    expect(stdout).not.toContain("_open_interactive");
+    expect(stdout).toContain("_open_in_claude");
+    expect(stdout).not.toContain("_view_thread");
+  });
+
+  it("v key opens the transcript peek viewer", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._handle_key)
+lines = src.split('\\n')
+for i, line in enumerate(lines):
+    if 'ord("v")' in line:
+        print('\\n'.join(lines[i:i+2]).strip())
+        break
+`]);
+    expect(stdout).toContain("_peek_job");
   });
 
   it("viewer handles ← as back-to-list (KEY_LEFT returns from _view_thread)", async () => {
@@ -912,7 +929,7 @@ print("LEFT_ARROW_RETURNS=" + str(has_left_return))
     expect(stdout).toContain("LEFT_ARROW_RETURNS=True");
   });
 
-  it("viewer i/Enter opens Claude via _open_interactive hand-off", async () => {
+  it("viewer i/Enter opens Claude via _open_in_claude hand-off", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util, inspect
@@ -927,13 +944,13 @@ for i, line in enumerate(lines):
         print(context.strip())
         break
 `]);
-    expect(stdout).toContain("_open_interactive");
+    expect(stdout).toContain("_open_in_claude");
     expect(stdout).toContain("handoff_exit");
   });
 });
 
 describe("dash hand-off to claude", () => {
-  it("_open_interactive writes resume command and sets handoff flag", async () => {
+  it("_open_in_claude writes a supervised attach command and sets handoff flag", async () => {
     const { execaSync } = await import("execa");
     const resumeFile = join(fixtureDir, "resume.sh");
     writeFileSync(resumeFile, "");
@@ -956,8 +973,8 @@ class FakeDash:
     handoff_exit = False
     scr = None
 fake = FakeDash()
-fake._open_interactive = types.MethodType(mod.Dashboard._open_interactive, fake)
-fake._open_interactive(row)
+fake._open_in_claude = types.MethodType(mod.Dashboard._open_in_claude, fake)
+fake._open_in_claude(row)
 
 with open("${resumeFile}") as f:
     cmd = f.read().strip()
@@ -965,9 +982,47 @@ print("RESUME_CMD=" + cmd)
 print("HANDOFF=" + str(fake.handoff_exit))
 `]);
     expect(stdout).toContain("HANDOFF=True");
-    expect(stdout).toContain("RESUME_CMD=");
-    expect(stdout).toContain("cd ");
-    expect(stdout).toContain("&& claude");
+    expect(stdout).toContain("cb-agents-attach.py");
+    expect(stdout).toContain("aaaa1111");
+    expect(stdout).toContain("--cwd");
+  });
+
+  it("_enter_job on a job row routes through the attach hand-off", async () => {
+    const { execaSync } = await import("execa");
+    const resumeFile = join(fixtureDir, "resume2.sh");
+    writeFileSync(resumeFile, "");
+
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+row = {
+    "id": "bbbb2222", "name": "Job two", "state": "working",
+    "session_id": "sess-5678", "cwd": "/nonexistent-dir",
+    "kind": "job", "selectable": True,
+}
+
+class FakeDash:
+    resume_file = "${resumeFile}"
+    handoff_exit = False
+    scr = None
+    rows = [row]
+    cursor = 0
+fake = FakeDash()
+fake._open_in_claude = types.MethodType(mod.Dashboard._open_in_claude, fake)
+fake._enter_job = types.MethodType(mod.Dashboard._enter_job, fake)
+fake._enter_job()
+
+with open("${resumeFile}") as f:
+    cmd = f.read().strip()
+print("RESUME_CMD=" + cmd)
+print("HANDOFF=" + str(fake.handoff_exit))
+`]);
+    expect(stdout).toContain("HANDOFF=True");
+    expect(stdout).toContain("cb-agents-attach.py");
+    expect(stdout).toContain("bbbb2222");
   });
 
   it("bash wrapper loops on exit 42 and re-launches dashboard", async () => {

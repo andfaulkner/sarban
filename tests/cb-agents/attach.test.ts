@@ -1,0 +1,27 @@
+import { describe, it, expect } from "vitest";
+import { join } from "path";
+
+const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
+const ATTACH = join(SCRIPTS_DIR, "cb-agents-attach.py");
+const GATE_TESTS = join(__dirname, "test_attach_gate.py");
+const INTEGRATION = join(__dirname, "integration_attach.py");
+
+describe("cb-agents-attach supervisor", () => {
+  it("passes py_compile", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("python3", ["-m", "py_compile", ATTACH]);
+  });
+
+  it("gate state machine unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [GATE_TESTS]);
+    // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("supervisor integration scenarios pass (PTY + fake claude)", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [INTEGRATION], { timeout: 120_000 });
+    expect(result.stdout).toContain("ALL PASS");
+  }, 130_000);
+});
