@@ -483,6 +483,18 @@ def cmd_archive(args):
             print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
             sys.exit(1)
         candidates = [j for j in jobs if j["_id"] == jid]
+        non_terminal = [
+            j for j in candidates
+            if j.get("state") not in terminal_states
+        ]
+        if non_terminal:
+            st = non_terminal[0].get("state", "?")
+            print(
+                f"Error: job {jid[:8]} is in non-terminal state '{st}' "
+                f"(only done/failed/stopped can be archived)",
+                file=sys.stderr,
+            )
+            sys.exit(1)
     elif args.older_than:
         days = _parse_duration(args.older_than)
         cutoff = datetime.now(timezone.utc).timestamp() - (days * 86400)
