@@ -1621,12 +1621,30 @@ class Dashboard:
             cat = row["category"]
 
             import re
-            clean = re.sub(r"^\[[\w-]+\]\s*", "", name)
+            clean = re.sub(r"^\d{2}-\d{2}-\d{2}\s+", "", name)
+            clean = re.sub(r"^\[\d{4}-\d{2}-\d{2}\]\s+", "", clean)
             clean = re.sub(r"^\[[\w-]+\]\s*", "", clean)
-            archived_name = f"[{date_str}]"
+            clean = re.sub(r"^\[[\w-]+\]\s*", "", clean)
+            archived_name = f"{date_str}"
             if cat:
                 archived_name += f" [{cat}]"
-            archived_name += f" {clean}"
+
+            chain_m = _helper.match_chain(clean)
+            if chain_m:
+                n, total = chain_m.group(2), chain_m.group(3)
+                chain_title = chain_m.group(1).strip()
+                step_rest = re.sub(
+                    r"^(?:Step\s*)?\d+\s*[—–\-:]\s*", "",
+                    chain_m.group(4),
+                ).strip()
+                if step_rest:
+                    archived_name += (
+                        f" {n}/{total}: {chain_title} — {step_rest}"
+                    )
+                else:
+                    archived_name += f" {n}/{total}: {chain_title}"
+            else:
+                archived_name += f" {clean}"
 
             if jid not in self.sidecar:
                 self.sidecar[jid] = {}
