@@ -1,0 +1,140 @@
+#!/usr/bin/env bash
+# cb-bg — Launch a categorized background agent
+#
+# Usage:
+#   cb bg <CATEGORY> "<name>" <prompt…>
+#
+# Validates CATEGORY against .claude/agent-categories.txt (or accepts Jira
+# keys like PAYM-12345), launches claude --bg --name "[CAT] name",
+# captures the new job id, and tags it in the sidecar immediately.
+#
+# Options:
+#   --dry-run    Print what would be launched without actually launching
+#   -h, --help   Show this help
+
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/.." && pwd)"
+CATEGORIES_FILE="$REPO_ROOT/.claude/agent-categories.txt"
+HELPER="$SCRIPT_DIR/cb-agents-helper.py"
+
+# ─── Colors ──────────────────────────────────────────────────────────────────
+
+if [[ -t 1 ]]; then
+  BOLD=$'\033[1m' DIM=$'\033[2m' GREEN=$'\033[32m' YELLOW=$'\033[33m'
+  CYAN=$'\033[36m' RED=$'\033[31m' RESET=$'\033[0m'
+else
+  BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' RESET=''
+fi
+
+# ─── Help ────────────────────────────────────────────────────────────────────
+
+usage() {
+  echo ""
+  echo -e "${BOLD}cb bg${RESET} — Launch a categorized background agent"
+  echo ""
+  echo -e "  ${BOLD}Usage:${RESET} ./cb bg <CATEGORY> \"<name>\" <prompt…>"
+  echo ""
+  echo "  CATEGORY must be a registered category (see .claude/agent-categories.txt)"
+  echo "  or a Jira issue key (e.g. PAYM-12345)."
+  echo ""
+  echo -e "  ${BOLD}Options${RESET}"
+  echo "    --dry-run    Print what would be launched without actually launching"
+  echo "    -h, --help   Show this help"
+  echo ""
+  echo -e "  ${BOLD}Example${RESET}"
+  echo "    ./cb bg WCAG \"Fix release on BENG\" \"Review the booking engine for WCAG issues\""
+  echo ""
+  exit "${1:-0}"
+}
+
+# ─── Args ────────────────────────────────────────────────────────────────────
+
+DRY_RUN=false
+
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --dry-run) DRY_RUN=true; shift ;;
+    -h|--help) usage 0 ;;
+    -*) echo -e "${RED}Unknown option: $1${RESET}" >&2; usage 1 ;;
+    *) break ;;
+  esac
+done
+
+if [[ $# -lt 3 ]]; then
+  echo -e "${RED}Error: requires CATEGORY, NAME, and PROMPT${RESET}" >&2
+  usage 1
+fi
+
+CAT="$1"
+NAME="$2"
+shift 2
+PROMPT="$*"
+
+# ─── Validate category ──────────────────────────────────────────────────────
+
+JIRA_KEY_RE='^[A-Z]{2,}-[0-9]+$'
+is_valid=false
+
+if [[ "$CAT" =~ $JIRA_KEY_RE ]]; then
+  is_valid=true
+elif [[ -f "$CATEGORIES_FILE" ]]; then
+  while IFS= read -r line; do
+    line="${line%%#*}"
+    line="${line// /}"
+    [[ -z "$line" ]] && continue
+    if [[ "$CAT" == "$line" ]]; then
+      is_valid=true
+      break
+    fi
+  done < "$CATEGORIES_FILE"
+fi
+
+if ! $is_valid; then
+  echo -e "${RED}Error: unknown category '${CAT}'${RESET}" >&2
+  echo "  Valid categories:" >&2
+  if [[ -f "$CATEGORIES_FILE" ]]; then
+    grep -v '^#' "$CATEGORIES_FILE" | grep -v '^\s*$' | sed 's/^/    /' >&2
+  fi
+  echo "  (Jira keys like PAYM-12345 are also accepted)" >&2
+  exit 1
+fi
+
+# ─── Build agent name ───────────────────────────────────────────────────────
+
+AGENT_NAME="[${CAT}] ${NAME}"
+
+# ─── Dry run ─────────────────────────────────────────────────────────────────
+
+if $DRY_RUN; then
+  echo -e "${CYAN}Dry run:${RESET}"
+  echo "  category: $CAT"
+  echo "  agent name: $AGENT_NAME"
+  echo "  prompt: ${PROMPT:0:200}..."
+  exit 0
+fi
+
+# ─── Launch ──────────────────────────────────────────────────────────────────
+
+echo -e "${CYAN}Launching:${RESET} ${AGENT_NAME}"
+
+claude --bg --name "$AGENT_NAME" "$PROMPT"
+
+# Capture job id — the newest job with matching name
+sleep 1
+JOB_ID=""
+if command -v jq &>/dev/null; then
+  JOB_ID=$(claude agents --json --all 2>/dev/null \
+    | jq -r --arg name "$AGENT_NAME" \
+      '[.[] | select(.name == $name)] | sort_by(.startedAt) | last | .id // empty' \
+    || true)
+fi
+
+if [[ -n "$JOB_ID" && -f "$HELPER" ]]; then
+  python3 "$HELPER" tag "$JOB_ID" --category "$CAT"
+  echo -e "${GREEN}Tagged:${RESET} ${JOB_ID} → [${CAT}]"
+else
+  echo -e "${YELLOW}Note: could not capture job id for auto-tagging${RESET}" >&2
+  echo "  Run 'cb agents-cli tag --auto' to categorize later." >&2
+fi

@@ -1,8 +1,10 @@
 # Plan: Automated Cleanup & Organization of Claude Background Agents
 
 **Date:** 2026-07-27 (v2: 2026-07-28, Andrew's decisions incorporated)
-**Status:** APPROVED-PENDING-GO — all 8 feedback questions answered; awaiting explicit
-go-ahead to implement. Nothing implemented yet.
+**Status:** IMPLEMENTED — Phases 0–4 complete on branch `cb-agents` (15 commits,
+3683 lines across 18 files). Verified end-to-end 2026-07-28 (step 7 re-verification
+confirmed all commands, tests, and artifacts). Two manual installs remain (launchd plist,
+SessionEnd hook). See `claude-agents-implementation-handoff.md`.
 **Session:** [AIW] [CLAUDE] Clean up claude agents
 
 ## Problem
@@ -18,7 +20,7 @@ chain-step clustering, custom filter/sort, or retention policies.
 | # | Question | Decision |
 |---|---|---|
 | 1 | Dates in names? | **Display-only** for live jobs (date column/sort in our tool). Names get a date only at archive time (see #3). |
-| 2 | Prefix format | *(delegated)* → **`[YYYY-MM-DD] [CAT] Title`** for archived jobs — date-first makes any alphabetical listing chronological, which is how archives are browsed; category browsing is served by dashboard filters. Live jobs: `[CAT] Title`, no date. |
+| 2 | Prefix format | *(delegated)* → **`YY-MM-DD [CAT] Title`** for archived jobs — date-first makes any alphabetical listing chronological, which is how archives are browsed; category browsing is served by dashboard filters. Live jobs: `[CAT] Title`, no date. |
 | 3 | Retention | **Archive, don't delete**: after 30 days, move finished jobs to an archive folder; restorable; creation date prepended to job name at archive time. |
 | 4 | Zombies | **Always confirm** before removing/stopping stale blocked/working jobs. |
 | 5 | CLI vs TUI | **Interactive dashboard** is a core deliverable, not optional. |
@@ -76,7 +78,7 @@ chain-step clustering, custom filter/sort, or retention policies.
 ```
 Live:      [CAT] Title                        e.g.  [WCAG] Fix release on BENG
 Chain:     <Chain> [n/m] Step                 (existing claude-chain format, kept)
-Archived:  [YYYY-MM-DD] [CAT] Title           (date = createdAt, prepended at archive time)
+Archived:  YY-MM-DD [CAT] Title                (date = createdAt, prepended at archive time)
 ```
 
 Category registry (`.claude/agent-categories.txt`): AIW, CLAUDE, WCAG, PR, REVIEW,
@@ -87,7 +89,7 @@ categories without registry entries.
 
 - Archive dir: `~/.claude/jobs-archive/<id>/` — same layout as live job dirs, outside
   the path Claude reads, so archived jobs vanish from `claude agents`.
-- `cb agents archive <id>|--older-than 30d`: move dir; prepend `[YYYY-MM-DD] ` (from
+- `cb agents archive <id>|--older-than 30d`: move dir; prepend `YY-MM-DD ` (from
   `createdAt`) to `name` in the archived `state.json`; record `{id, originalName,
   archivedAt, tags}` in the sidecar; append to `~/.claude/aiw-agents-archive.log`.
 - `cb agents restore <id>`: move dir back, restore `originalName` from sidecar.
@@ -96,17 +98,27 @@ categories without registry entries.
 - Transcripts untouched — archived jobs' sessions stay resumable subject to
   `cleanupPeriodDays`.
 
-### C. `cb agents` — subcommand suite (deterministic bash/python)
+### C. Command surface: `cb agents` (dashboard) + `cb agents-cli` (subcommands)
+
+**`cb agents`** (bare, no subcommand) opens the interactive dashboard directly —
+**core deliverable.** Interactive TUI: live table (date, state, category, chain cluster,
+pin, name), fuzzy filter, group-collapse for chains, sort toggles
+(date/name/category/state), bulk-select → archive / tag / unpin / rm-zombie (confirm
+prompts). fzf-based like claude-chain's picker, or Python/Textual — pick during
+implementation.
+
+**`cb agents-cli <sub>`** carries the non-interactive/scriptable commands (bare
+`cb agents-cli` prints usage). This split keeps the human entry point one word while
+scripts and launchd call an interface that will never grow a TTY dependency.
 
 | Command | Behavior |
 |---|---|
-| `cb agents dash` | **Core deliverable.** Interactive TUI: live table (date, state, category, chain cluster, pin, name), fuzzy filter, group-collapse for chains, sort toggles (date/name/category/state), bulk-select → archive / tag / unpin / rm-zombie (confirm prompts). fzf-based like claude-chain's picker, or Python/Textual — pick during implementation. |
-| `cb agents list` | Non-interactive table, same data. Flags: `--tag`, `--state`, `--since/--before`, `--chain`, `--sort`, `--group`, `--archived`. |
-| `cb agents tag <id> <tags…>` / `tag --auto` | Sidecar tags; `--auto` = regex categorizer over untagged jobs (deterministic only). |
-| `cb agents archive / restore` | As in section B. `--dry-run` default for bulk archive. |
-| `cb agents zombies` | List stale "working"/"blocked" jobs (e.g. the July 17–21 PAYM-16872 chain steps); stop + `claude rm` **only after per-run confirmation** — never scheduled. |
-| `cb agents pins` | Show pins; prune orphaned pins.json entries; unpin finished jobs (confirm). |
-| `cb agents doctor` | Validate assumed schema of `claude agents --json` + `state.json`; fail loudly if a CC update shifts fields. |
+| `cb agents-cli list` | Non-interactive table. Flags: `--tag`, `--state`, `--since/--before`, `--chain`, `--sort`, `--group`, `--archived`. |
+| `cb agents-cli tag <id> <tags…>` / `tag --auto` | Sidecar tags; `--auto` = regex categorizer over untagged jobs (deterministic only). |
+| `cb agents-cli archive / restore` | As in section B. `--dry-run` default for bulk archive. |
+| `cb agents-cli zombies` | List stale "working"/"blocked" jobs (e.g. the July 17–21 PAYM-16872 chain steps); stop + `claude rm` **only after per-run confirmation** — never scheduled. |
+| `cb agents-cli pins` | Show pins; prune orphaned pins.json entries; unpin finished jobs (confirm). |
+| `cb agents-cli doctor` | Validate assumed schema of `claude agents --json` + `state.json`; fail loudly if a CC update shifts fields. |
 
 Chain clustering: rows matching `^(.*) Chain \[(\d+)/(\d+)\]` (plus `template=bg`) collapse
 into one group line `▸ PAYM-16872 Moradainn Audit Chain (9 steps: 7 done, 2 blocked)`.
@@ -130,7 +142,7 @@ into one group line `▸ PAYM-16872 Moradainn Audit Chain (9 steps: 7 done, 2 bl
 ### F. Scheduled retention — standalone launchd
 
 `~/Library/LaunchAgents/com.aiw.agents-archive.plist` → runs
-`cb agents archive --older-than 30d --yes` + `tag --auto` daily; missed runs execute on
+`cb agents-cli archive --older-than 30d --yes` + `agents-cli tag --auto` daily; missed runs execute on
 wake. Writes a dated log; never touches pinned/`keep` jobs; never runs `zombies` or any
 `claude rm` (those are interactive-only per decision #4).
 
@@ -139,8 +151,8 @@ wake. Writes a dated log; never touches pinned/`keep` jobs; never runs `zombies`
 | Phase | Scope | Effort |
 |---|---|---|
 | **0. Verify** | From a normal shell: dir-move archive/restore round-trip on one done job; state.json name edit; hook-rename question; changelog >2.1.198. One-time supervised sweep: archive the ~149 finished jobs, confirm-rm zombies, prune pins. | ~30–45 min |
-| **1. Core CLI + data layer** | Sidecar store, categorizer, `list/tag/archive/restore/zombies/pins/doctor`, chain clustering. | Small (~400–500 lines) |
-| **2. Dashboard** | `cb agents dash` TUI with bulk ops (core deliverable per decision #5). | Medium |
+| **1. Core CLI + data layer** | Sidecar store, categorizer, `cb agents-cli` with `list/tag/archive/restore/zombies/pins/doctor`, chain clustering. | Small (~400–500 lines) |
+| **2. Dashboard** | Bare `cb agents` opens the TUI with bulk ops (core deliverable per decision #5). | Medium |
 | **3. Launch integration** | claude-chain category frontmatter, `cb bg` wrapper, category registry. | Small |
 | **4. Automation** | launchd plist + SessionEnd bookkeeping hook. | Small |
 
