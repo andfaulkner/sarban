@@ -23,7 +23,7 @@ if gh pr checks "$PR_NUMBER" --repo "$REPO" --watch --fail-fast 2>/dev/null; the
   jq -n --argjson total "$total" \
     '{status: "pass", checks: {total: $total, failing: 0}, failing: []}'
 else
-  checks_json=$(gh pr checks "$PR_NUMBER" --repo "$REPO" --json name,bucket,detailsUrl 2>/dev/null || echo "[]")
+  checks_json=$(gh pr checks "$PR_NUMBER" --repo "$REPO" --json name,bucket,link 2>/dev/null || echo "[]")
   total=$(echo "$checks_json" | jq 'length')
   failing=$(echo "$checks_json" | jq '[.[] | select(.bucket == "fail")]')
   failing_count=$(echo "$failing" | jq 'length')
