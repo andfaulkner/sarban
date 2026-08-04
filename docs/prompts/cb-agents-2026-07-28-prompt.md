@@ -1,5 +1,6 @@
 # CB Agents Organizer
 
+category: CLAUDE
 permissions: acceptEdits
 
 ## 1 — Phase 0 verification

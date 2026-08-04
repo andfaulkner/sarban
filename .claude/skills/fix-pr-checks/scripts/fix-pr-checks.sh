@@ -129,7 +129,7 @@ fetch_check_statuses() {
 
   local checks_json
   checks_json=$(gh pr checks "$PR_NUMBER" --repo "$PR_REPO" \
-    --json name,state,bucket,detailsUrl,workflow 2>&1) || {
+    --json name,state,bucket,link,workflow 2>&1) || {
     echo "Error: Failed to fetch check statuses: $checks_json" >&2
     exit 1
   }
@@ -818,7 +818,7 @@ analyze_and_fix_check() {
     --arg fix_description "$fix_description" \
     --arg suggested_commit_msg "$suggested_commit_msg" \
     --argjson files_modified "${files_modified:-[]}" \
-    --argjson diagnosis "${diagnosis:-{}}" \
+    --argjson diagnosis "${diagnosis:-"{}"}" \
     --arg log_excerpt "$log_excerpt" \
     '{
       check_name: $check_name,
@@ -956,7 +956,7 @@ main() {
   while IFS= read -r check_line; do
     local name details_url
     name=$(echo "$check_line" | jq -r '.name')
-    details_url=$(echo "$check_line" | jq -r '.detailsUrl')
+    details_url=$(echo "$check_line" | jq -r '.link')
     analyze_and_fix_check "$name" "$details_url"
   done < "$TMPDIR_BASE/failing_checks.jsonl"
 

@@ -91,6 +91,12 @@ export default defineConfig({
           include: [".claude/skills/write-standup-info-async/tests/unit.test.ts"],
         },
       },
+      {
+        test: {
+          name: "cb-agents",
+          include: ["tests/cb-agents/*.test.ts"],
+        },
+      },
     ],
   },
 });

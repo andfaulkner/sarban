@@ -1,0 +1,1399 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "fs";
+import { join } from "path";
+import { tmpdir } from "os";
+
+const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
+const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
+const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
+const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
+const CB_BG = join(SCRIPTS_DIR, "cb-bg");
+const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
+const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
+
+// ── Helpers ─────────────────────────────────────────────────────────────────
+
+let fixtureDir: string;
+let jobsDir: string;
+let archiveDir: string;
+let sidecarPath: string;
+let archiveLogPath: string;
+
+function makeJob(
+  id: string,
+  overrides: Record<string, unknown> = {},
+): void {
+  const dir = join(jobsDir, id);
+  mkdirSync(dir, { recursive: true });
+  const state = {
+    state: "done",
+    name: `Test job ${id.slice(0, 8)}`,
+    nameSource: "auto",
+    template: "claude",
+    createdAt: "2026-06-15T10:00:00.000Z",
+    updatedAt: "2026-06-15T10:05:00.000Z",
+    sessionId: `${id}-session`,
+    daemonShort: id.slice(0, 8),
+    cwd: WORKSPACE_DIR,
+    tokens: 100,
+    ...overrides,
+  };
+  writeFileSync(join(dir, "state.json"), JSON.stringify(state, null, 2));
+}
+
+function writePins(ids: string[]): void {
+  writeFileSync(join(jobsDir, "pins.json"), JSON.stringify(ids));
+}
+
+async function run(
+  ...args: string[]
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const { execaSync } = await import("execa");
+  try {
+    const result = execaSync("python3", [CB_AGENTS_HELPER, ...args], {
+      env: {
+        ...process.env,
+        CB_AGENTS_JOBS_DIR: jobsDir,
+        CB_AGENTS_SIDECAR: sidecarPath,
+        CB_AGENTS_ARCHIVE_DIR: archiveDir,
+        CB_AGENTS_ARCHIVE_LOG: archiveLogPath,
+      },
+    });
+    return { stdout: result.stdout, stderr: result.stderr, exitCode: 0 };
+  } catch (err: any) {
+    return {
+      stdout: err.stdout || "",
+      stderr: err.stderr || "",
+      exitCode: err.exitCode ?? 1,
+    };
+  }
+}
+
+function readSidecar(): Record<string, any> {
+  if (!existsSync(sidecarPath)) return {};
+  return JSON.parse(readFileSync(sidecarPath, "utf8"));
+}
+
+// ── Setup / Teardown ────────────────────────────────────────────────────────
+
+beforeEach(() => {
+  fixtureDir = join(tmpdir(), `cb-agents-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  jobsDir = join(fixtureDir, "jobs");
+  archiveDir = join(fixtureDir, "jobs-archive");
+  sidecarPath = join(fixtureDir, "aiw-agents-meta.json");
+  archiveLogPath = join(fixtureDir, "aiw-agents-archive.log");
+  mkdirSync(jobsDir, { recursive: true });
+});
+
+afterEach(() => {
+  rmSync(fixtureDir, { recursive: true, force: true });
+});
+
+// ── Syntax ──────────────────────────────────────────────────────────────────
+
+describe("script syntax", () => {
+  it("cb-agents passes bash -n", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("bash", ["-n", CB_AGENTS]);
+  });
+
+  it("cb-agents-helper.py passes py_compile", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("python3", ["-m", "py_compile", CB_AGENTS_HELPER]);
+  });
+});
+
+// ── List ────────────────────────────────────────────────────────────────────
+
+describe("list", () => {
+  it("lists jobs sorted by date (newest first)", async () => {
+    makeJob("aaaa1111", {
+      name: "Old job",
+      createdAt: "2026-06-01T10:00:00.000Z",
+    });
+    makeJob("bbbb2222", {
+      name: "New job",
+      createdAt: "2026-06-20T10:00:00.000Z",
+    });
+
+    const { stdout } = await run("list");
+    const lines = stdout.split("\n").filter((l) => l.trim());
+    expect(lines.length).toBe(2);
+    expect(lines[0]).toContain("New job");
+    expect(lines[1]).toContain("Old job");
+  });
+
+  it("filters by state", async () => {
+    makeJob("aaaa1111", { name: "Done job", state: "done" });
+    makeJob("bbbb2222", { name: "Failed job", state: "failed" });
+
+    const { stdout } = await run("list", "--state", "failed");
+    expect(stdout).toContain("Failed job");
+    expect(stdout).not.toContain("Done job");
+  });
+
+  it("outputs JSON with --json", async () => {
+    makeJob("aaaa1111", { name: "JSON test", state: "done" });
+
+    const { stdout } = await run("list", "--json");
+    const data = JSON.parse(stdout);
+    expect(data).toHaveLength(1);
+    expect(data[0].name).toBe("JSON test");
+    expect(data[0].state).toBe("done");
+    expect(data[0].id).toBe("aaaa1111");
+  });
+
+  it("shows chain clustering with --chain", async () => {
+    makeJob("step1111", {
+      name: "PAYM-123 Chain [1/3] 1 — First step",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("step2222", {
+      name: "PAYM-123 Chain [2/3] 2 — Second step",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("step3333", {
+      name: "PAYM-123 Chain [3/3] 3 — Third step",
+      template: "bg",
+      state: "blocked",
+    });
+
+    const { stdout } = await run("list", "--chain");
+    expect(stdout).toContain("PAYM-123");
+    expect(stdout).toContain("3/3 steps");
+    expect(stdout).toContain("2 done");
+    expect(stdout).toContain("1 blocked");
+  });
+
+  it("reports empty when no jobs exist", async () => {
+    const { stdout } = await run("list");
+    expect(stdout).toContain("No live jobs found");
+  });
+
+  it("filters by tag matching sidecar tags", async () => {
+    makeJob("aaaa1111", { name: "Tagged job", state: "done" });
+    makeJob("bbbb2222", { name: "Untagged job", state: "done" });
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({ aaaa1111: { tags: ["keep"], category: "" } }),
+    );
+
+    const { stdout } = await run("list", "--tag", "keep");
+    expect(stdout).toContain("Tagged job");
+    expect(stdout).not.toContain("Untagged job");
+  });
+
+  it("filters by tag matching sidecar category", async () => {
+    makeJob("aaaa1111", { name: "WCAG job", state: "done" });
+    makeJob("bbbb2222", { name: "Other job", state: "done" });
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({ aaaa1111: { tags: [], category: "WCAG" } }),
+    );
+
+    const { stdout } = await run("list", "--tag", "WCAG");
+    expect(stdout).toContain("WCAG job");
+    expect(stdout).not.toContain("Other job");
+  });
+
+  it("filters by tag matching auto-detected category from name", async () => {
+    makeJob("aaaa1111", { name: "[WCAG] Fix something", state: "done" });
+    makeJob("bbbb2222", { name: "Unrelated task", state: "done" });
+
+    const { stdout } = await run("list", "--tag", "WCAG");
+    expect(stdout).toContain("Fix something");
+    expect(stdout).not.toContain("Unrelated task");
+  });
+});
+
+// ── Tag ─────────────────────────────────────────────────────────────────────
+
+describe("tag", () => {
+  it("sets category on a job", async () => {
+    makeJob("aaaa1111", { name: "Some job" });
+
+    await run("tag", "aaaa1111", "--category", "WCAG");
+    const sidecar = readSidecar();
+    expect(sidecar["aaaa1111"].category).toBe("WCAG");
+  });
+
+  it("adds tags to a job", async () => {
+    makeJob("aaaa1111", { name: "Some job" });
+
+    await run("tag", "aaaa1111", "keep", "important");
+    const sidecar = readSidecar();
+    expect(sidecar["aaaa1111"].tags).toContain("keep");
+    expect(sidecar["aaaa1111"].tags).toContain("important");
+  });
+
+  it("auto-categorizes based on name patterns", async () => {
+    makeJob("wcag1111", { name: "[WCAG] Fix accessibility" });
+    makeJob("pr111111", { name: "Review PR mfd-core#100" });
+    makeJob("chain111", { name: "Some Chain [1/3] step" });
+    makeJob("jira1111", { name: "PAYM-16872 Fix payment" });
+    makeJob("slack111", { name: "Slack catchup analysis" });
+    makeJob("plain111", { name: "random task with no pattern" });
+
+    const { stdout } = await run("tag", "--auto");
+    const sidecar = readSidecar();
+
+    expect(sidecar["wcag1111"].category).toBe("WCAG");
+    expect(sidecar["chain111"].category).toBe("C");
+    expect(sidecar["jira1111"].category).toBe("PAYM");
+    expect(sidecar["slack111"].category).toBe("SLACK");
+    // PR detection
+    expect(sidecar["pr111111"].category).toBe("PR");
+    // No match — should not be in sidecar
+    expect(sidecar["plain111"]).toBeUndefined();
+  });
+
+  it("skips already-categorized jobs on --auto", async () => {
+    makeJob("aaaa1111", { name: "[WCAG] Fix something" });
+    // Pre-populate sidecar with a different category
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({ aaaa1111: { category: "CUSTOM" } }),
+    );
+
+    await run("tag", "--auto");
+    const sidecar = readSidecar();
+    expect(sidecar["aaaa1111"].category).toBe("CUSTOM");
+  });
+});
+
+// ── Archive ─────────────────────────────────────────────────────────────────
+
+describe("archive", () => {
+  it("dry-runs by default (does not move)", async () => {
+    makeJob("aaaa1111", {
+      name: "Old done job",
+      state: "done",
+      createdAt: "2026-05-01T10:00:00.000Z",
+      updatedAt: "2026-05-01T10:05:00.000Z",
+    });
+
+    const { stdout } = await run("archive", "--older-than", "30d");
+    expect(stdout).toContain("Dry run");
+    expect(stdout).toContain("Would archive 1 job(s)");
+    // Job should still be in place
+    expect(existsSync(join(jobsDir, "aaaa1111", "state.json"))).toBe(true);
+  });
+
+  it("archives a specific job with --yes", async () => {
+    makeJob("aaaa1111", {
+      name: "Archive me",
+      state: "done",
+      createdAt: "2026-05-01T10:00:00.000Z",
+    });
+
+    const { stdout } = await run("archive", "aaaa1111", "--yes");
+    expect(stdout).toContain("Archived");
+    // Moved to archive
+    expect(existsSync(join(jobsDir, "aaaa1111"))).toBe(false);
+    expect(existsSync(join(archiveDir, "aaaa1111", "state.json"))).toBe(true);
+
+    // Name should be updated with date prefix
+    const archived = JSON.parse(
+      readFileSync(join(archiveDir, "aaaa1111", "state.json"), "utf8"),
+    );
+    expect(archived.name).toMatch(/^26-05-01\b/);
+
+    // Sidecar should record originalName
+    const sidecar = readSidecar();
+    expect(sidecar["aaaa1111"].originalName).toBe("Archive me");
+    expect(sidecar["aaaa1111"].archivedAt).toBeTruthy();
+
+    // Archive log should exist
+    expect(existsSync(archiveLogPath)).toBe(true);
+    const log = readFileSync(archiveLogPath, "utf8");
+    expect(log).toContain("ARCHIVE aaaa1111");
+  });
+
+  it("skips pinned jobs in bulk archive", async () => {
+    makeJob("pinned11", {
+      name: "Pinned job",
+      state: "done",
+      updatedAt: "2026-05-01T10:00:00.000Z",
+    });
+    writePins(["pinned11"]);
+
+    const { stdout } = await run("archive", "--older-than", "1d", "--yes");
+    expect(stdout).toContain("No jobs eligible");
+    expect(existsSync(join(jobsDir, "pinned11"))).toBe(true);
+  });
+
+  it("skips jobs tagged 'keep'", async () => {
+    makeJob("keep1111", {
+      name: "Keep this",
+      state: "done",
+      updatedAt: "2026-05-01T10:00:00.000Z",
+    });
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({ keep1111: { tags: ["keep"] } }),
+    );
+
+    const { stdout } = await run("archive", "--older-than", "1d", "--yes");
+    expect(stdout).toContain("No jobs eligible");
+  });
+
+  it("skips non-terminal jobs in bulk archive", async () => {
+    makeJob("working1", {
+      name: "Still working",
+      state: "working",
+      updatedAt: "2026-05-01T10:00:00.000Z",
+    });
+
+    const { stdout } = await run("archive", "--older-than", "1d", "--yes");
+    expect(stdout).toContain("No jobs eligible");
+  });
+
+  it("skips external-project jobs in bulk archive", async () => {
+    makeJob("ext11111", {
+      name: "OSPF research",
+      state: "done",
+      updatedAt: "2026-05-01T10:00:00.000Z",
+      cwd: "/Users/someone/projects/ospf/ospf-ayurveda-kg",
+    });
+
+    const { stdout } = await run("archive", "--older-than", "1d", "--yes");
+    expect(stdout).toContain("No jobs eligible");
+    expect(stdout).toContain("external-project");
+    expect(existsSync(join(jobsDir, "ext11111"))).toBe(true);
+  });
+
+  it("archives external-project jobs when targeted by ID", async () => {
+    makeJob("ext22222", {
+      name: "OSPF research",
+      state: "done",
+      cwd: "/Users/someone/projects/ospf/ospf-ayurveda-kg",
+    });
+
+    const { stdout } = await run("archive", "ext22222", "--yes");
+    expect(stdout).toContain("Archived");
+    expect(existsSync(join(jobsDir, "ext22222"))).toBe(false);
+    expect(existsSync(join(archiveDir, "ext22222", "state.json"))).toBe(true);
+  });
+});
+
+// ── Restore ─────────────────────────────────────────────────────────────────
+
+describe("restore", () => {
+  it("restores an archived job with original name", async () => {
+    // Set up an archived job
+    const archiveJobDir = join(archiveDir, "aaaa1111");
+    mkdirSync(archiveJobDir, { recursive: true });
+    writeFileSync(
+      join(archiveJobDir, "state.json"),
+      JSON.stringify({
+        state: "done",
+        name: "26-05-01 [WCAG] Fix something",
+        createdAt: "2026-05-01T10:00:00.000Z",
+        sessionId: "aaaa1111-session",
+      }),
+    );
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({
+        aaaa1111: {
+          originalName: "Fix something",
+          archivedAt: "2026-06-01T00:00:00Z",
+          category: "WCAG",
+        },
+      }),
+    );
+
+    const { stdout } = await run("restore", "aaaa1111");
+    expect(stdout).toContain("Restored");
+    expect(stdout).toContain("Fix something");
+
+    // Job should be back in live dir
+    expect(existsSync(join(jobsDir, "aaaa1111", "state.json"))).toBe(true);
+    expect(existsSync(join(archiveDir, "aaaa1111"))).toBe(false);
+
+    // Name should be restored
+    const restored = JSON.parse(
+      readFileSync(join(jobsDir, "aaaa1111", "state.json"), "utf8"),
+    );
+    expect(restored.name).toBe("Fix something");
+
+    // Sidecar should be cleaned up
+    const sidecar = readSidecar();
+    expect(sidecar["aaaa1111"]?.archivedAt).toBeUndefined();
+    expect(sidecar["aaaa1111"]?.originalName).toBeUndefined();
+  });
+});
+
+// ── Zombies ─────────────────────────────────────────────────────────────────
+
+describe("zombies", () => {
+  it("lists blocked and working jobs", async () => {
+    makeJob("zombie11", { name: "Stuck job", state: "blocked" });
+    makeJob("zombie22", { name: "Hanging job", state: "working" });
+    makeJob("healthy1", { name: "Done job", state: "done" });
+
+    const { stdout } = await run("zombies");
+    expect(stdout).toContain("2 zombie job(s)");
+    expect(stdout).toContain("Stuck job");
+    expect(stdout).toContain("Hanging job");
+    expect(stdout).not.toContain("Done job");
+  });
+
+  it("reports no zombies when none exist", async () => {
+    makeJob("healthy1", { name: "Done job", state: "done" });
+
+    const { stdout } = await run("zombies");
+    expect(stdout).toContain("No zombie jobs found");
+  });
+});
+
+// ── Pins ────────────────────────────────────────────────────────────────────
+
+describe("pins", () => {
+  it("shows pinned jobs and detects orphans", async () => {
+    makeJob("real1111", { name: "Real pinned job", state: "done" });
+    writePins(["real1111", "gone1111"]);
+
+    const { stdout } = await run("pins");
+    expect(stdout).toContain("Real pinned job");
+    expect(stdout).toContain("ORPHANED");
+    expect(stdout).toContain("1 orphaned pin(s)");
+  });
+
+  it("handles empty pins", async () => {
+    const { stdout } = await run("pins");
+    expect(stdout).toContain("No pinned jobs");
+  });
+});
+
+// ── Doctor ──────────────────────────────────────────────────────────────────
+
+describe("doctor", () => {
+  it("passes with healthy data", async () => {
+    makeJob("aaaa1111", { name: "Good job", state: "done" });
+    writePins([]);
+
+    const { stdout } = await run("doctor");
+    // Category registry warning is expected (test env won't have it at the
+    // workspace path) — but no other issues
+    expect(stdout).toContain("Scanned 1 live job(s)");
+  });
+
+  it("detects missing required fields", async () => {
+    const dir = join(jobsDir, "bad11111");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "state.json"),
+      JSON.stringify({ state: "done" }),
+    );
+
+    const { stdout } = await run("doctor");
+    expect(stdout).toContain("missing required fields");
+  });
+
+  it("detects orphaned pins", async () => {
+    makeJob("real1111", { name: "Real job", state: "done" });
+    writePins(["real1111", "ghost111"]);
+
+    const { stdout } = await run("doctor");
+    expect(stdout).toContain("orphaned");
+  });
+});
+
+// ── Archive round-trip ──────────────────────────────────────────────────────
+
+describe("archive → restore round-trip", () => {
+  it("preserves state.json content through archive and restore", async () => {
+    makeJob("round111", {
+      name: "Round trip test",
+      state: "done",
+      createdAt: "2026-05-01T10:00:00.000Z",
+      tokens: 5000,
+    });
+
+    // Read original
+    const original = JSON.parse(
+      readFileSync(join(jobsDir, "round111", "state.json"), "utf8"),
+    );
+
+    // Archive
+    await run("archive", "round111", "--yes");
+    expect(existsSync(join(jobsDir, "round111"))).toBe(false);
+    expect(existsSync(join(archiveDir, "round111"))).toBe(true);
+
+    // Restore
+    await run("restore", "round111");
+    expect(existsSync(join(jobsDir, "round111"))).toBe(true);
+    expect(existsSync(join(archiveDir, "round111"))).toBe(false);
+
+    // Verify restored content matches original
+    const restored = JSON.parse(
+      readFileSync(join(jobsDir, "round111", "state.json"), "utf8"),
+    );
+    expect(restored.name).toBe(original.name);
+    expect(restored.state).toBe(original.state);
+    expect(restored.tokens).toBe(original.tokens);
+    expect(restored.createdAt).toBe(original.createdAt);
+  });
+});
+
+// ── Auto-categorize patterns ────────────────────────────────────────────────
+
+describe("auto-categorize regex patterns", () => {
+  const cases: Array<[string, string]> = [
+    ["[WCAG] Fix release on BENG", "WCAG"],
+    ["[PSW] unblocked greptile issues", "PSW"],
+    ["[AIW] [CLAUDE] Clean up agents", "AIW"],
+    ["PAYM-16872 Moradainn audit", "PAYM"],
+    ["CORE-1234 Fix something", "CORE"],
+    ["Review PR mfd-core#100", "PR"],
+    ["code review for auth module", "REVIEW"],
+    ["standup generation", "INSIGHTS"],
+    ["Slack catchup analysis", "SLACK"],
+    ["Some Chain [1/3] step", "C"],
+    ["pr #12 errors", "PR"],
+    ["random task no pattern", ""],
+  ];
+
+  for (const [input, expected] of cases) {
+    it(`"${input}" → ${expected || "(none)"}`, async () => {
+      makeJob("test1111", { name: input });
+
+      const { stdout } = await run("list", "--json");
+      const data = JSON.parse(stdout);
+      expect(data[0].category).toBe(expected);
+    });
+  }
+});
+
+// ── cb bg ──────────────────────────────────────────────────────────────────
+
+describe("cb bg", () => {
+  it("passes bash -n syntax check", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("bash", ["-n", CB_BG]);
+  });
+
+  it("dry-run formats name as [CAT] name", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CB_BG, "--dry-run", "WCAG", "Fix accessibility", "prompt text"]);
+    expect(result.stdout).toContain("agent name: [WCAG] Fix accessibility");
+    expect(result.stdout).toContain("category: WCAG");
+  });
+
+  it("dry-run accepts Jira keys as categories", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CB_BG, "--dry-run", "PAYM-16872", "Fix payment", "prompt"]);
+    expect(result.stdout).toContain("agent name: [PAYM-16872] Fix payment");
+  });
+
+  it("rejects invalid categories", async () => {
+    const { execaSync } = await import("execa");
+    try {
+      execaSync("bash", [CB_BG, "--dry-run", "BOGUS", "name", "prompt"]);
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("unknown category");
+    }
+  });
+
+  it("rejects too few arguments", async () => {
+    const { execaSync } = await import("execa");
+    try {
+      execaSync("bash", [CB_BG, "WCAG", "name-only"]);
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("requires CATEGORY, NAME, and PROMPT");
+    }
+  });
+});
+
+// ── Dash ───────────────────────────────────────────────────────────────────
+
+async function runDash(
+  ...args: string[]
+): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+  const { execaSync } = await import("execa");
+  try {
+    const result = execaSync(
+      "python3",
+      [CB_AGENTS_DASH, ...args],
+      {
+        env: {
+          ...process.env,
+          CB_AGENTS_JOBS_DIR: jobsDir,
+          CB_AGENTS_SIDECAR: sidecarPath,
+          CB_AGENTS_ARCHIVE_DIR: archiveDir,
+          CB_AGENTS_ARCHIVE_LOG: archiveLogPath,
+        },
+      },
+    );
+    return {
+      stdout: result.stdout,
+      stderr: result.stderr,
+      exitCode: 0,
+    };
+  } catch (err: any) {
+    return {
+      stdout: err.stdout || "",
+      stderr: err.stderr || "",
+      exitCode: err.exitCode ?? 1,
+    };
+  }
+}
+
+describe("dash", () => {
+  it("cb-agents-dash.py passes py_compile", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("python3", ["-m", "py_compile", CB_AGENTS_DASH]);
+  });
+
+  it("--render-json produces valid JSON rows", async () => {
+    makeJob("aaaa1111", { name: "Alpha", state: "done" });
+    makeJob("bbbb2222", { name: "Beta", state: "failed" });
+
+    const { stdout } = await runDash("--render-json");
+    const rows = JSON.parse(stdout);
+    expect(rows).toHaveLength(2);
+    expect(rows.every((r: any) => r.kind === "job")).toBe(true);
+    expect(rows.every((r: any) => r.selectable)).toBe(true);
+  });
+
+  it("sorts by date (newest first) by default", async () => {
+    makeJob("old11111", {
+      name: "Old",
+      createdAt: "2026-06-01T10:00:00.000Z",
+    });
+    makeJob("new11111", {
+      name: "New",
+      createdAt: "2026-07-20T10:00:00.000Z",
+    });
+
+    const { stdout } = await runDash("--render-json");
+    const rows = JSON.parse(stdout);
+    expect(rows[0].name).toBe("New");
+    expect(rows[1].name).toBe("Old");
+  });
+
+  it("sorts by name alphabetically", async () => {
+    makeJob("aaaa1111", { name: "Zebra" });
+    makeJob("bbbb2222", { name: "Apple" });
+
+    const { stdout } = await runDash(
+      "--render-json", "--sort", "name",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows[0].name).toBe("Apple");
+    expect(rows[1].name).toBe("Zebra");
+  });
+
+  it("filters with fuzzy match", async () => {
+    makeJob("aaaa1111", { name: "Fix payment bug" });
+    makeJob("bbbb2222", { name: "Slack catchup" });
+
+    const { stdout } = await runDash(
+      "--render-json", "--filter", "pay",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].name).toBe("Fix payment bug");
+  });
+
+  it("chain grouping collapses steps", async () => {
+    makeJob("step1111", {
+      name: "PAYM Chain [1/3] First",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("step2222", {
+      name: "PAYM Chain [2/3] Second",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("step3333", {
+      name: "PAYM Chain [3/3] Third",
+      template: "bg",
+      state: "blocked",
+    });
+    makeJob("solo1111", { name: "Solo job", state: "done" });
+
+    const { stdout } = await runDash(
+      "--render-json", "--group", "chain",
+    );
+    const rows = JSON.parse(stdout);
+    const header = rows.find(
+      (r: any) => r.kind === "chain_header",
+    );
+    expect(header).toBeDefined();
+    expect(header.name).toBe("PAYM");
+    expect(header.step_count).toBe(3);
+    expect(header.total).toBe(3);
+    expect(header.summary).toContain("1 blocked");
+    expect(header.summary).toContain("2 done");
+    expect(header.step_ids).toHaveLength(3);
+    // Steps not shown (collapsed)
+    const steps = rows.filter(
+      (r: any) => r.kind === "chain_step",
+    );
+    expect(steps).toHaveLength(0);
+    // Solo job still present
+    const solo = rows.find(
+      (r: any) => r.name === "Solo job",
+    );
+    expect(solo).toBeDefined();
+  });
+
+  it("chain grouping detects bare [n/m] format", async () => {
+    makeJob("bare1111", {
+      name: "My Task [1/2] First step",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("bare2222", {
+      name: "My Task [2/2] Second step",
+      template: "bg",
+      state: "done",
+    });
+
+    const { stdout } = await runDash(
+      "--render-json", "--group", "chain",
+    );
+    const rows = JSON.parse(stdout);
+    const header = rows.find(
+      (r: any) => r.kind === "chain_header",
+    );
+    expect(header).toBeDefined();
+    expect(header.name).toBe("My Task");
+    expect(header.step_count).toBe(2);
+  });
+
+  it("chain grouping expands when requested", async () => {
+    makeJob("step1111", {
+      name: "PAYM Chain [1/2] First",
+      template: "bg",
+      state: "done",
+    });
+    makeJob("step2222", {
+      name: "PAYM Chain [2/2] Second",
+      template: "bg",
+      state: "done",
+    });
+
+    const { stdout } = await runDash(
+      "--render-json", "--group", "chain", "--expand-chains",
+    );
+    const rows = JSON.parse(stdout);
+    const header = rows.find(
+      (r: any) => r.kind === "chain_header",
+    );
+    expect(header).toBeDefined();
+    expect(header.expanded).toBe(true);
+    const steps = rows.filter(
+      (r: any) => r.kind === "chain_step",
+    );
+    expect(steps).toHaveLength(2);
+    expect(steps[0].indent).toBe(1);
+  });
+
+  it("category grouping adds section headers", async () => {
+    makeJob("wcag1111", {
+      name: "[WCAG] Fix a11y",
+      state: "done",
+    });
+    makeJob("slack111", {
+      name: "Slack catchup",
+      state: "done",
+    });
+
+    const { stdout } = await runDash(
+      "--render-json", "--group", "category",
+    );
+    const rows = JSON.parse(stdout);
+    const headers = rows.filter(
+      (r: any) => r.kind === "group_header",
+    );
+    expect(headers.length).toBeGreaterThanOrEqual(2);
+    expect(
+      headers.some((h: any) => h.name.includes("WCAG")),
+    ).toBe(true);
+    expect(
+      headers.every((h: any) => !h.selectable),
+    ).toBe(true);
+  });
+
+  it("pinned flag is set from pins.json", async () => {
+    makeJob("pin11111", { name: "Pinned job" });
+    makeJob("free1111", { name: "Free job" });
+    writePins(["pin11111"]);
+
+    const { stdout } = await runDash("--render-json");
+    const rows = JSON.parse(stdout);
+    const pinned = rows.find(
+      (r: any) => r.id === "pin11111",
+    );
+    const free = rows.find(
+      (r: any) => r.id === "free1111",
+    );
+    expect(pinned.pinned).toBe(true);
+    expect(free.pinned).toBe(false);
+  });
+
+  it("pinned jobs sort to the top under date sort", async () => {
+    makeJob("newer111", {
+      name: "Newer unpinned",
+      createdAt: "2026-07-20T10:00:00.000Z",
+    });
+    makeJob("older111", {
+      name: "Older pinned",
+      createdAt: "2026-06-01T10:00:00.000Z",
+    });
+    writePins(["older111"]);
+
+    const { stdout } = await runDash("--render-json");
+    const rows = JSON.parse(stdout);
+    expect(rows[0].id).toBe("older111");
+    expect(rows[1].id).toBe("newer111");
+  });
+
+  it("pinned jobs sort to the top under name sort", async () => {
+    makeJob("aaaa1111", { name: "Apple" });
+    makeJob("bbbb2222", { name: "Zebra" });
+    writePins(["bbbb2222"]);
+
+    const { stdout } = await runDash(
+      "--render-json", "--sort", "name",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows[0].name).toBe("Zebra");
+    expect(rows[1].name).toBe("Apple");
+  });
+
+  it("--render produces readable text output", async () => {
+    makeJob("aaaa1111", {
+      name: "Some task",
+      state: "done",
+    });
+
+    const { stdout } = await runDash("--render");
+    expect(stdout).toContain("aaaa1111");
+    expect(stdout).toContain("done");
+    expect(stdout).toContain("Some task");
+  });
+
+  it("empty jobs dir produces empty JSON array", async () => {
+    const { stdout } = await runDash("--render-json");
+    const rows = JSON.parse(stdout);
+    expect(rows).toHaveLength(0);
+  });
+});
+
+// ── Dash navigation and hand-off ──────────────────────────────────────────
+
+describe("dash navigation", () => {
+  it("Enter/→ dispatches to _enter_job", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._handle_key)
+lines = src.split('\\n')
+for i, line in enumerate(lines):
+    if 'ch == 10' in line and 'KEY_ENTER' in line:
+        print(lines[i].strip())
+        if i + 1 < len(lines):
+            print(lines[i + 1].strip())
+        break
+`]);
+    expect(stdout).toContain("KEY_RIGHT");
+    expect(stdout).toContain("_enter_job");
+  });
+
+  it("_enter_job opens jobs in Claude (attach hand-off), not the peek viewer", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._enter_job)
+print(src)
+`]);
+    expect(stdout).toContain("_open_in_claude");
+    expect(stdout).not.toContain("_view_thread");
+  });
+
+  it("v key opens the transcript peek viewer", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._handle_key)
+lines = src.split('\\n')
+for i, line in enumerate(lines):
+    if 'ord("v")' in line:
+        print('\\n'.join(lines[i:i+2]).strip())
+        break
+`]);
+    expect(stdout).toContain("_peek_job");
+  });
+
+  it("viewer handles ← as back-to-list (KEY_LEFT returns from _view_thread)", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._view_thread)
+has_left_return = 'KEY_LEFT' in src and 'return' in src
+print("LEFT_ARROW_RETURNS=" + str(has_left_return))
+`]);
+    expect(stdout).toContain("LEFT_ARROW_RETURNS=True");
+  });
+
+  it("viewer i/Enter opens Claude via _open_in_claude hand-off", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._view_thread)
+lines = src.split('\\n')
+for i, line in enumerate(lines):
+    if 'ord("i")' in line:
+        context = '\\n'.join(lines[i:i+3])
+        print(context.strip())
+        break
+`]);
+    expect(stdout).toContain("_open_in_claude");
+    expect(stdout).toContain("handoff_exit");
+  });
+});
+
+// ── Dash mouse support, pinning, and new-job launch ───────────────────────
+
+describe("dash mouse and new actions", () => {
+  it("n and p keys dispatch to new-job and pin actions; KEY_MOUSE is handled", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._handle_key)
+print("NEW_JOB=" + str('ord("n")' in src and '_action_new_job' in src))
+print("PIN=" + str('ord("p")' in src and '_action_pin' in src))
+print("MOUSE=" + str('KEY_MOUSE' in src and '_handle_mouse' in src))
+`]);
+    expect(stdout).toContain("NEW_JOB=True");
+    expect(stdout).toContain("PIN=True");
+    expect(stdout).toContain("MOUSE=True");
+  });
+
+  it("sort_key_at_x maps header columns to sort modes", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+hdr = "".join(l for l, _ in mod.HEADER_SEGMENTS)
+print("HEADER=" + hdr)
+checks = [
+    (0, None), (7, None),          # Sel / ID: not sortable
+    (16, "state"), (25, "date"),
+    (34, "age"), (39, None),       # Age sortable, Pin not
+    (45, "category"), (56, "name"),
+    (200, "name"),                 # far right falls into Name
+]
+ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
+print("HIT_TEST=" + str(ok))
+`]);
+    expect(stdout).toContain(
+      "HEADER=  Sel ID       State    Date      Age Pin Category     Name",
+    );
+    expect(stdout).toContain("HIT_TEST=True");
+  });
+
+  it("job rows align every field under its column header", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+offs = {}
+pos = 0
+for label, key in mod.HEADER_SEGMENTS:
+    offs[label.strip() or "margin"] = pos
+    pos += len(label)
+row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30",
+       "age": "<1d", "category": "PAYM", "pinned": False,
+       "name": "Some job", "indent": 0}
+prefix, state_text, rest = mod.job_row_parts(row, 120)
+full = prefix + state_text + rest
+ok = (
+    len(prefix) == offs["State"]
+    and full.index("done") == offs["State"]
+    and full.index("26-07-30") == offs["Date"]
+    and full.index("<1d") == offs["Age"] + 1   # 3-char age right-aligned in 4
+    and full.index("[PAYM]") == offs["Category"]
+    and full.index("Some job") == offs["Name"]
+)
+print("ROW_ALIGN=" + str(ok))
+print("ROW=" + full)
+`]);
+    expect(stdout).toContain("ROW_ALIGN=True");
+  });
+
+  it("_on_mouse: header click changes sort, row click opens the job", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types, curses
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+row = {"id": "cccc3333", "kind": "job", "selectable": True}
+
+class FakeDash:
+    sort_idx = 0
+    scroll = 0
+    cursor = 0
+    flash_msg = ""
+    rows = [row]
+    entered = False
+    rebuilt = False
+    def _rebuild_rows(self): self.rebuilt = True
+    def _clamp_scroll(self): pass
+    def _move_cursor(self, d): pass
+    def _enter_job(self): self.entered = True
+
+fake = FakeDash()
+fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
+
+# Click x=57 (Name column) on the header row (y=2)
+fake._on_mouse(57, 2, curses.BUTTON1_CLICKED)
+print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
+print("REBUILT=" + str(fake.rebuilt))
+print("ENTERED_AFTER_HEADER=" + str(fake.entered))
+
+# Click the first job row (y=4)
+fake._on_mouse(30, 4, curses.BUTTON1_CLICKED)
+print("ENTERED_AFTER_ROW=" + str(fake.entered))
+print("CURSOR=" + str(fake.cursor))
+`]);
+    expect(stdout).toContain("SORT_IDX=name");
+    expect(stdout).toContain("REBUILT=True");
+    expect(stdout).toContain("ENTERED_AFTER_HEADER=False");
+    expect(stdout).toContain("ENTERED_AFTER_ROW=True");
+    expect(stdout).toContain("CURSOR=0");
+  });
+
+  it("_action_pin toggles pins.json and reports the change", async () => {
+    const { execaSync } = await import("execa");
+    makeJob("pinme111", { name: "Pin me" });
+    writePins([]);
+
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types, json
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+row = {"id": "pinme111", "kind": "job", "selectable": True}
+
+class FakeDash:
+    jobs_dir = Path('${jobsDir}')
+    pins = []
+    pin_set = set()
+    selected = set()
+    rows = [row]
+    cursor = 0
+    flash_msg = ""
+    def _get_action_ids(self): return ["pinme111"]
+    def _resolve_ids(self, ids): return ids
+    def _clamp_scroll(self): pass
+    def reload(self): pass
+
+fake = FakeDash()
+fake._action_pin = types.MethodType(mod.Dashboard._action_pin, fake)
+fake._action_pin()
+print("PINS=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
+print("FLASH=" + fake.flash_msg)
+
+# Toggle off
+fake.pins = ["pinme111"]
+fake.pin_set = {"pinme111"}
+fake._action_pin()
+print("PINS_AFTER=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
+`]);
+    expect(stdout).toContain('PINS=["pinme111"]');
+    expect(stdout).toContain("FLASH=Pinned 1 job(s) — moved to top");
+    expect(stdout).toContain("PINS_AFTER=[]");
+  });
+
+  it("_action_new_job: optional name/category, multiline prompt, confirm on Esc", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._action_new_job)
+launch = inspect.getsource(mod.Dashboard._launch_job)
+edit = inspect.getsource(mod.Dashboard._edit_text)
+print("NAME_OPTIONAL=" + str(src.count("allow_empty=True") >= 2))
+print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src))
+print("CONFIRMS_CANCEL=" + str(src.count("confirm_cancel=True") == 3 and "_confirm(" in edit))
+print("USES_CB_BG=" + str('cb-bg' in launch))
+print("USES_CLAUDE_BG=" + str('"--bg"' in launch and '"--name"' in launch))
+print("TAGS_AUTONAMED=" + str('backgrounded' in launch and '--category' in launch))
+print("RELOADS=" + str('self.reload()' in launch))
+`]);
+    expect(stdout).toContain("NAME_OPTIONAL=True");
+    expect(stdout).toContain("PROMPT_MULTILINE=True");
+    expect(stdout).toContain("CONFIRMS_CANCEL=True");
+    expect(stdout).toContain("USES_CB_BG=True");
+    expect(stdout).toContain("USES_CLAUDE_BG=True");
+    expect(stdout).toContain("TAGS_AUTONAMED=True");
+    expect(stdout).toContain("RELOADS=True");
+  });
+
+  it("editor cursor movement: chars, words, and line start/end", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+b = "hello world  foo\\nbar baz"
+ok = (
+    mod.word_left(b, 11) == 6        # alt-left: start of "world"
+    and mod.word_left(b, 6) == 0     # alt-left again: start of "hello"
+    and mod.word_right(b, 0) == 5    # alt-right: end of "hello"
+    and mod.word_right(b, 16) == 20  # alt-right crosses the newline
+    and mod.line_start(b, 5) == 0    # shift-left on line 1
+    and mod.line_end(b, 5) == 16     # shift-right on line 1
+    and mod.line_start(b, 20) == 17  # shift-left on line 2
+    and mod.line_end(b, 20) == len(b)
+    and mod.line_up(b, 20) == 3      # up keeps the column
+    and mod.line_down(b, 3) == 20    # down keeps the column
+)
+print("CURSOR_FNS=" + str(ok))
+`]);
+    expect(stdout).toContain("CURSOR_FNS=True");
+  });
+
+  it("sorts by age (most recently updated first, pinned on top)", async () => {
+    makeJob("stale111", {
+      name: "Stale",
+      createdAt: "2026-07-25T10:00:00.000Z",
+      updatedAt: "2026-06-01T10:00:00.000Z",
+    });
+    makeJob("fresh111", {
+      name: "Fresh",
+      createdAt: "2026-06-01T10:00:00.000Z",
+      updatedAt: "2026-07-25T10:00:00.000Z",
+    });
+    makeJob("pinstale", {
+      name: "Pinned stale",
+      createdAt: "2026-05-01T10:00:00.000Z",
+      updatedAt: "2026-05-01T10:00:00.000Z",
+    });
+    writePins(["pinstale"]);
+
+    const { stdout } = await runDash(
+      "--render-json", "--sort", "age",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows.map((r: any) => r.name)).toEqual([
+      "Pinned stale", "Fresh", "Stale",
+    ]);
+  });
+});
+
+describe("dash hand-off to claude", () => {
+  it("_open_in_claude writes a supervised attach command and sets handoff flag", async () => {
+    const { execaSync } = await import("execa");
+    const resumeFile = join(fixtureDir, "resume.sh");
+    writeFileSync(resumeFile, "");
+    const testCwd = fixtureDir;
+
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+row = {
+    "id": "aaaa1111", "name": "Test job", "state": "done",
+    "session_id": "sess-1234", "cwd": "${testCwd}",
+    "kind": "job", "selectable": True,
+}
+
+class FakeDash:
+    resume_file = "${resumeFile}"
+    handoff_exit = False
+    scr = None
+fake = FakeDash()
+fake._open_in_claude = types.MethodType(mod.Dashboard._open_in_claude, fake)
+fake._open_in_claude(row)
+
+with open("${resumeFile}") as f:
+    cmd = f.read().strip()
+print("RESUME_CMD=" + cmd)
+print("HANDOFF=" + str(fake.handoff_exit))
+`]);
+    expect(stdout).toContain("HANDOFF=True");
+    expect(stdout).toContain("cb-agents-attach.py");
+    expect(stdout).toContain("aaaa1111");
+    expect(stdout).toContain("--cwd");
+  });
+
+  it("_enter_job on a job row routes through the attach hand-off", async () => {
+    const { execaSync } = await import("execa");
+    const resumeFile = join(fixtureDir, "resume2.sh");
+    writeFileSync(resumeFile, "");
+
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+row = {
+    "id": "bbbb2222", "name": "Job two", "state": "working",
+    "session_id": "sess-5678", "cwd": "/nonexistent-dir",
+    "kind": "job", "selectable": True,
+}
+
+class FakeDash:
+    resume_file = "${resumeFile}"
+    handoff_exit = False
+    scr = None
+    rows = [row]
+    cursor = 0
+fake = FakeDash()
+fake._open_in_claude = types.MethodType(mod.Dashboard._open_in_claude, fake)
+fake._enter_job = types.MethodType(mod.Dashboard._enter_job, fake)
+fake._enter_job()
+
+with open("${resumeFile}") as f:
+    cmd = f.read().strip()
+print("RESUME_CMD=" + cmd)
+print("HANDOFF=" + str(fake.handoff_exit))
+`]);
+    expect(stdout).toContain("HANDOFF=True");
+    expect(stdout).toContain("cb-agents-attach.py");
+    expect(stdout).toContain("bbbb2222");
+  });
+
+  it("bash wrapper loops on exit 42 and re-launches dashboard", async () => {
+    const { execaSync } = await import("execa");
+    const markerFile = join(fixtureDir, "marker.txt");
+
+    const fakeDash = join(fixtureDir, "fake-dash.py");
+    writeFileSync(fakeDash, [
+      "import sys, os",
+      `resume_file = ""`,
+      `for i, arg in enumerate(sys.argv):`,
+      `    if arg == "--resume-file" and i + 1 < len(sys.argv):`,
+      `        resume_file = sys.argv[i + 1]`,
+      `marker = "${markerFile}"`,
+      `if not os.path.exists(marker):`,
+      `    with open(resume_file, "w") as f:`,
+      `        f.write("touch " + marker + "\\n")`,
+      `    sys.exit(42)`,
+      `else:`,
+      `    print("DASHBOARD_RESTORED")`,
+      `    sys.exit(0)`,
+    ].join("\n"));
+
+    const wrapperScript = join(fixtureDir, "test-wrapper.sh");
+    writeFileSync(wrapperScript, [
+      "#!/bin/bash",
+      "set -euo pipefail",
+      `DASH="${fakeDash}"`,
+      `RESUME_FILE="$(mktemp)"`,
+      `trap 'rm -f "$RESUME_FILE"' EXIT`,
+      "while true; do",
+      `  python3 "$DASH" --resume-file "$RESUME_FILE" || rc=$?`,
+      `  rc=\${rc:-0}`,
+      `  if [[ $rc -ne 42 ]] || [[ ! -s "$RESUME_FILE" ]]; then`,
+      "    break",
+      "  fi",
+      `  eval "$(cat "$RESUME_FILE")" || true`,
+      `  : > "$RESUME_FILE"`,
+      `  rc=0`,
+      "done",
+    ].join("\n"));
+
+    const result = execaSync("bash", [wrapperScript]);
+    expect(result.stdout).toContain("DASHBOARD_RESTORED");
+    expect(existsSync(markerFile)).toBe(true);
+  });
+});
+
+// ── claude-chain category ──────────────────────────────────────────────────
+
+describe("claude-chain category", () => {
+  it("passes bash -n syntax check", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("bash", ["-n", CLAUDE_CHAIN]);
+  });
+
+  it("dry-run without category preserves existing name format", async () => {
+    const chainFile = join(fixtureDir, "no-cat-chain.md");
+    writeFileSync(chainFile, [
+      "# Test Chain",
+      "",
+      "effort: low",
+      "",
+      "## Step One",
+      "",
+      "Do something.",
+    ].join("\n"));
+
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CLAUDE_CHAIN, chainFile, "--dry-run"]);
+    expect(result.stdout).toContain("agent name: Test Chain [1/1] Step One");
+    const nameLine = result.stdout.split("\n").find((l: string) => l.includes("agent name:"));
+    expect(nameLine).not.toMatch(/agent name: \[/);
+  });
+
+  it("dry-run with category prepends [CAT] to agent names", async () => {
+    const chainFile = join(fixtureDir, "cat-chain.md");
+    writeFileSync(chainFile, [
+      "# My Chain",
+      "",
+      "category: WCAG",
+      "effort: low",
+      "",
+      "## First Step",
+      "",
+      "Do the first thing.",
+      "",
+      "-----[NEXT_PROMPT]-----",
+      "",
+      "## Second Step",
+      "",
+      "Do the second thing.",
+    ].join("\n"));
+
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CLAUDE_CHAIN, chainFile, "--dry-run"]);
+    expect(result.stdout).toContain("agent name: [WCAG] My Chain [1/2] First Step");
+    expect(result.stdout).toContain("agent name: [WCAG] My Chain [2/2] Second Step");
+  });
+});
