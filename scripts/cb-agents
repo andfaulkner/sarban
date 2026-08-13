@@ -8,6 +8,8 @@
 #   cb agents-cli tag <id> [tags]   Tag a job (--auto for regex-based bulk categorization)
 #   cb agents-cli archive <id>     Archive a terminal job (--older-than 30d --yes for bulk)
 #   cb agents-cli restore <id>     Restore an archived job
+#   cb agents-cli prompts <id>     Show the user prompts from a job's session
+#   cb agents-cli rename <id> NAME Rename a terminal job (--force for live jobs)
 #   cb agents-cli zombies          List stale blocked/working jobs
 #   cb agents-cli pins             Show pinned jobs and orphaned pins
 #   cb agents-cli doctor           Validate state.json schema, pins, sidecar integrity
@@ -58,6 +60,13 @@ show_help() {
   _row "  --yes"                   "Execute (default is dry-run)"
   echo ""
   _row "restore <id>"              "Restore an archived job to live"
+  echo ""
+  _row "prompts <id>"              "Show user prompts from a job's session"
+  _row "  --json"                  "JSON output"
+  _row "  --max-chars N"           "Truncate each prompt (default 1000, 0 = full)"
+  echo ""
+  _row "rename <id> <name...>"     "Rename a job (terminal states only)"
+  _row "  --force"                 "Rename a live job anyway (may be overwritten)"
   echo ""
   _row "zombies"                   "List stale blocked/working jobs"
   _row "pins"                      "Show pins and detect orphaned entries"
