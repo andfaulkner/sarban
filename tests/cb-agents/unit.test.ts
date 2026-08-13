@@ -1214,8 +1214,8 @@ for label, key in mod.HEADER_SEGMENTS:
 row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30",
        "age": "<1d", "category": "PAYM", "pinned": False,
        "name": "Some job", "indent": 0}
-prefix, state_text, rest = mod.job_row_parts(row, 120)
-full = prefix + state_text + rest
+prefix, state_text, mid, cat_text, name_text = mod.job_row_parts(row, 120)
+full = prefix + state_text + mid + cat_text + name_text
 ok = (
     len(prefix) == offs["State"]
     and full.index("done") == offs["State"]
@@ -1228,6 +1228,20 @@ print("ROW_ALIGN=" + str(ok))
 print("ROW=" + full)
 `]);
     expect(stdout).toContain("ROW_ALIGN=True");
+  });
+
+  it("AIW category has a dedicated colour in dash and CLI list", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+for name, path in (("dash", "${CB_AGENTS_DASH}"), ("helper", "${CB_AGENTS_HELPER}")):
+    spec = importlib.util.spec_from_file_location(name, path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    print(name.upper() + "_AIW=" + str("AIW" in mod.CATEGORY_COLORS))
+`]);
+    expect(stdout).toContain("DASH_AIW=True");
+    expect(stdout).toContain("HELPER_AIW=True");
   });
 
   it("_on_mouse: header click changes sort, row click opens the job", async () => {
