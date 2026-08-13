@@ -426,6 +426,181 @@ describe("restore", () => {
   });
 });
 
+// ── Prompts ─────────────────────────────────────────────────────────────────
+
+describe("prompts", () => {
+  function writeTranscript(entries: unknown[]): string {
+    const tPath = join(fixtureDir, "session.jsonl");
+    writeFileSync(
+      tPath,
+      entries.map((e) => JSON.stringify(e)).join("\n") + "\n",
+    );
+    return tPath;
+  }
+
+  function standardTranscript(): string {
+    return writeTranscript([
+      {
+        type: "user",
+        isMeta: true,
+        message: { role: "user", content: "<system-reminder> session named" },
+      },
+      { type: "user", message: { role: "user", content: "First real prompt" } },
+      {
+        type: "assistant",
+        message: {
+          role: "assistant",
+          content: [{ type: "text", text: "assistant reply" }],
+        },
+      },
+      {
+        type: "user",
+        message: {
+          role: "user",
+          content: [
+            { type: "tool_result", tool_use_id: "t1", content: "tool output" },
+          ],
+        },
+      },
+      {
+        type: "user",
+        message: {
+          role: "user",
+          content:
+            "<task-notification>\n<task-id>abc</task-id>\n</task-notification>",
+        },
+      },
+      {
+        type: "user",
+        isSidechain: true,
+        message: { role: "user", content: "subagent-only prompt" },
+      },
+      {
+        type: "user",
+        message: {
+          role: "user",
+          content: [
+            {
+              type: "text",
+              text: "[Request interrupted by user]\nSecond real prompt <system-reminder>injected noise</system-reminder>",
+            },
+          ],
+        },
+      },
+      {
+        type: "user",
+        message: {
+          role: "user",
+          content: "<local-command-stdout>stdout echo</local-command-stdout>",
+        },
+      },
+    ]);
+  }
+
+  it("extracts only user-typed prompts, in order", async () => {
+    const tPath = standardTranscript();
+    makeJob("prompt11", { linkScanPath: tPath });
+    const { stdout, exitCode } = await run("prompts", "prompt11", "--json");
+    expect(exitCode).toBe(0);
+    const data = JSON.parse(stdout);
+    expect(data.prompts).toEqual(["First real prompt", "Second real prompt"]);
+    expect(data.id).toBe("prompt11");
+  });
+
+  it("truncates long prompts via --max-chars", async () => {
+    const tPath = writeTranscript([
+      { type: "user", message: { role: "user", content: "x".repeat(50) } },
+    ]);
+    makeJob("prompt22", { linkScanPath: tPath });
+    const { stdout } = await run(
+      "prompts", "prompt22", "--json", "--max-chars", "10",
+    );
+    const data = JSON.parse(stdout);
+    expect(data.prompts[0]).toBe("x".repeat(10) + " …[truncated]");
+  });
+
+  it("errors when no transcript exists", async () => {
+    makeJob("prompt33", { linkScanPath: join(fixtureDir, "missing.jsonl") });
+    const { stderr, exitCode } = await run("prompts", "prompt33");
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("no transcript");
+  });
+
+  it("reads prompts for archived jobs too", async () => {
+    const tPath = standardTranscript();
+    const dir = join(archiveDir, "prompt44");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "state.json"),
+      JSON.stringify({ state: "done", name: "Archived", linkScanPath: tPath }),
+    );
+    const { stdout, exitCode } = await run("prompts", "prompt44", "--json");
+    expect(exitCode).toBe(0);
+    expect(JSON.parse(stdout).prompts).toHaveLength(2);
+  });
+});
+
+// ── Rename ──────────────────────────────────────────────────────────────────
+
+describe("rename", () => {
+  it("renames a terminal job and records sidecar + log", async () => {
+    makeJob("rename11", { name: "old name", state: "done" });
+    const { stdout, exitCode } = await run(
+      "rename", "rename11", "[AIW]", "new", "name",
+    );
+    expect(exitCode).toBe(0);
+    expect(stdout).toContain("Renamed");
+    const state = JSON.parse(
+      readFileSync(join(jobsDir, "rename11", "state.json"), "utf8"),
+    );
+    expect(state.name).toBe("[AIW] new name");
+    expect(state.nameSource).toBe("user");
+    expect(readSidecar()["rename11"].originalName).toBe("old name");
+    expect(readFileSync(archiveLogPath, "utf8")).toContain("RENAME rename11");
+  });
+
+  it("refuses a non-terminal job without --force", async () => {
+    makeJob("rename22", { name: "busy job", state: "working" });
+    const { stderr, exitCode } = await run("rename", "rename22", "renamed");
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("non-terminal");
+    const state = JSON.parse(
+      readFileSync(join(jobsDir, "rename22", "state.json"), "utf8"),
+    );
+    expect(state.name).toBe("busy job");
+  });
+
+  it("renames a non-terminal job with --force", async () => {
+    makeJob("rename33", { name: "busy job", state: "working" });
+    const { exitCode } = await run("rename", "rename33", "--force", "renamed");
+    expect(exitCode).toBe(0);
+    const state = JSON.parse(
+      readFileSync(join(jobsDir, "rename33", "state.json"), "utf8"),
+    );
+    expect(state.name).toBe("renamed");
+  });
+
+  it("keeps the earliest originalName across repeated renames", async () => {
+    makeJob("rename44", { name: "first", state: "done" });
+    await run("rename", "rename44", "second");
+    await run("rename", "rename44", "third");
+    expect(readSidecar()["rename44"].originalName).toBe("first");
+  });
+
+  it("renames an archived job", async () => {
+    const dir = join(archiveDir, "rename55");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(
+      join(dir, "state.json"),
+      JSON.stringify({ state: "done", name: "archived old" }),
+    );
+    const { exitCode } = await run("rename", "rename55", "archived new");
+    expect(exitCode).toBe(0);
+    const state = JSON.parse(readFileSync(join(dir, "state.json"), "utf8"));
+    expect(state.name).toBe("archived new");
+  });
+});
+
 // ── Zombies ─────────────────────────────────────────────────────────────────
 
 describe("zombies", () => {
