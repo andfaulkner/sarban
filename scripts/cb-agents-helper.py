@@ -376,6 +376,14 @@ CYAN = "\033[36m"
 YELLOW = "\033[33m"
 GREEN = "\033[32m"
 RED = "\033[31m"
+BLUE = "\033[34m"
+
+# Per-category colour override for list output; anything not listed renders
+# in the default YELLOW. Kept in sync with CATEGORY_COLORS in
+# cb-agents-dash.py (curses pairs there).
+CATEGORY_COLORS = {
+    "AIW": BOLD + BLUE,
+}
 
 USE_COLOR = sys.stdout.isatty()
 
@@ -495,11 +503,12 @@ def _print_job_row(job, sidecar, pin_set):
 
     cat_display = f"[{cat}]" if cat else ""
     cat_padded = f"{cat_display:12s}"
+    cat_color = CATEGORY_COLORS.get(cat, YELLOW)
 
     print(
         f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
         f"{c(DIM, created)} {age:>3s} {pinned} "
-        f"{c(YELLOW, cat_padded)} {name[:60]}"
+        f"{c(cat_color, cat_padded)} {name[:60]}"
     )
 
 
