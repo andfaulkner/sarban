@@ -33,6 +33,25 @@ clearly applies.
    rename.
 4. **Don't force a tag.** If no category clearly fits, leave the name untagged.
 
+## Efficiency rules
+
+Keep token use and wall-clock low — but never at the cost of a wrong name:
+
+- **One list call.** Run `list --json` once, pick all candidates from it. Never
+  re-list between renames.
+- **Default truncation is the accuracy sweet spot.** `prompts` caps each prompt
+  at 1000 chars, which keeps the ask and corrections while dropping pasted
+  logs/diffs. Don't pass `--max-chars 0` wholesale; raise the cap only for a
+  specific job whose truncated prompts leave the goal genuinely ambiguous.
+- **Parallelize reads.** Fetch prompts for independent jobs in parallel tool
+  calls (or one Bash call running several `prompts` commands), not one at a
+  time.
+- **Batch writes.** Chain the `rename` + `tag` commands for all decided jobs
+  into as few Bash calls as possible.
+- **No subagents.** The prompt extraction is already deterministic and
+  pre-filtered; fanning out agents costs more tokens than reading the
+  truncated prompts directly.
+
 ## Process
 
 ### 1. Collect candidates
@@ -60,7 +79,8 @@ For each candidate:
 
 This prints only the user-typed prompts, in order, harness noise stripped
 (default 1000 chars per prompt; `--max-chars 0` for full text, `--json` for
-structured output). Read the full sequence before naming anything.
+structured output). Read the full sequence before naming anything. Fetch
+multiple jobs' prompts in parallel (see Efficiency rules).
 
 ### 3. Compose the name
 
@@ -104,6 +124,8 @@ jobs skipped (running, no transcript, already user-named) with the reason.
 
 ## Display note
 
-`[AIW]`-tagged jobs render in a dedicated colour in `cb agents-cli list` and
-the dashboard, so workspace-tooling jobs are visually separable from ticket
-work at a glance.
+`[AIW]`-tagged jobs render in blue (all other categories yellow) in
+`cb agents-cli list` and the dashboard, so workspace-tooling jobs are
+visually separable from ticket work at a glance. The mapping lives in
+`CATEGORY_COLORS` in `scripts/cb-agents-helper.py` and
+`scripts/cb-agents-dash.py`.
