@@ -92,10 +92,12 @@ def sort_key_at_x(x):
 
 def job_row_parts(row, width):
     """
-    Build the three drawn parts of a job row — (prefix, state_text, rest) —
-    with field widths matching HEADER_SEGMENTS so every column lines up
-    under its header. The pin glyph is 1 char but renders 2 cells, so
-    pinned rows use one fewer padding space to keep cell alignment.
+    Build the five drawn parts of a job row — (prefix, state_text, mid,
+    cat_text, name_text) — with field widths matching HEADER_SEGMENTS so
+    every column lines up under its header. The category is its own part so
+    it can be drawn in a per-category colour (see CATEGORY_COLORS). The pin
+    glyph is 1 char but renders 2 cells, so pinned rows use one fewer
+    padding space to keep cell alignment.
     """
     indent = "      " if row.get("indent") else "  "
     sel_mark = "●" if row.get("_selected") else " "
@@ -103,11 +105,10 @@ def job_row_parts(row, width):
     cat = f"[{row['category']}]" if row["category"] else ""
     prefix = f"{indent}{sel_mark}   {row['id'][:8]} "
     state_text = f"{row['state']:8s} "
-    rest = (
-        f"{row['date_display']:8s} {row['age']:>4s} "
-        f"{pin}{cat[:12]:12s} {row['name'][:max(0, width - 55)]}"
-    )
-    return prefix, state_text, rest
+    mid = f"{row['date_display']:8s} {row['age']:>4s} {pin}"
+    cat_text = f"{cat[:12]:12s} "
+    name_text = row["name"][: max(0, width - 55)]
+    return prefix, state_text, mid, cat_text, name_text
 
 
 # ── Text-editor cursor movement (pure, testable) ───────────────────────────
@@ -550,6 +551,13 @@ STATE_COLORS = {
     "blocked": C_YELLOW,
     "working": C_CYAN,
     "stopped": C_DIM,
+}
+
+# Per-category colour for the Category column; categories not listed here
+# draw in the row's base attribute. Kept in sync with the ANSI equivalent
+# in cb-agents-helper.py (CATEGORY_COLORS there).
+CATEGORY_COLORS = {
+    "AIW": C_BLUE,
 }
 
 
@@ -1171,21 +1179,31 @@ class Dashboard:
 
         state = row["state"]
         state_cp = STATE_COLORS.get(state, C_DEFAULT)
-        line, state_text, rest = job_row_parts(
+        line, state_text, mid, cat_text, name_text = job_row_parts(
             {**row, "_selected": is_sel}, w
         )
         state_start = len(line)
 
         base_attr = curses.A_REVERSE if is_cursor else 0
-        self._safe_addstr(y, 0, line, base_attr | curses.A_DIM)
-        self._safe_addstr(
-            y, state_start, state_text,
-            base_attr | curses.color_pair(state_cp)
+        cat_cp = CATEGORY_COLORS.get(row.get("category", ""))
+        cat_attr = (
+            base_attr | curses.color_pair(cat_cp) | curses.A_BOLD
+            if cat_cp is not None
+            else base_attr
         )
-        self._safe_addstr(
-            y, state_start + len(state_text), rest[:w - state_start - len(state_text)],
-            base_attr
-        )
+        # The pin glyph in mid is 1 char / 2 cells; track x by string length
+        # (curses places by cell, so subsequent segments start where the
+        # previous addnstr ended — _safe_addstr clamps to the screen width).
+        x = 0
+        for text, attr in (
+            (line, base_attr | curses.A_DIM),
+            (state_text, base_attr | curses.color_pair(state_cp)),
+            (mid, base_attr),
+            (cat_text, cat_attr),
+            (name_text, base_attr),
+        ):
+            self._safe_addstr(y, x, text, attr)
+            x += len(text) + (1 if "📌" in text else 0)
 
     def _safe_addstr(self, y, x, text, attr=0):
         h, w = self.scr.getmaxyx()
