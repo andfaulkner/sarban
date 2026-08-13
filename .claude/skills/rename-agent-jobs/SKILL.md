@@ -1,11 +1,13 @@
 ---
 name: rename-agent-jobs
 description: >
-  Give background agent jobs (cb agents) coherent, tagged names derived from
-  what the user actually asked for across the whole session — not just the
-  first prompt. Use when the user wants job names cleaned up, renamed, or
-  re-tagged in the agents dashboard.
+  Rename the current background job (cb agents) — or, on request, other jobs —
+  with a coherent, tagged name derived from what the user actually asked for
+  across the whole session, not just the first prompt. Use when the user says
+  to rename this job/session, or wants job names cleaned up in the agents
+  dashboard.
 when_to_use: >
+  rename this job, rename this session, rename the current job, name this job,
   rename my jobs, rename agent jobs, clean up job names, fix agent names,
   retag jobs, better names for background agents, job names are confusing
 ---
@@ -19,70 +21,64 @@ clearly applies.
 
 ## Hard rules
 
-1. **Only look at the prompts.** The single allowed input for naming a job is
-   the output of `./cb agents-cli prompts <id>`. Never read the transcript
-   JSONL directly, never read assistant replies, tool output, or job `result`
-   fields to decide a name. If the prompts are empty or missing, skip the job
-   and say so.
+1. **Prompts are the only naming input.** Base the name exclusively on what
+   the user asked for — never on assistant replies, tool output, or job
+   `result` fields. For the current job that means the user messages already
+   in context; for other jobs, the output of `./cb agents-cli prompts <id>`.
 2. **Use the whole thread, not the first prompt.** Later prompts frequently
    narrow, redirect, or completely replace the original ask. Name the job
    after where the thread *ended up*, weighting corrections and refinements
    over the opening message.
-3. **Never rename running jobs.** `rename` refuses non-terminal states by
-   design. Do not pass `--force` unless the user explicitly asks for a live
-   rename.
-4. **Don't force a tag.** If no category clearly fits, leave the name untagged.
+3. **Don't force a tag.** If no category clearly fits, leave the name untagged.
 
-## Efficiency rules
+## Mode 1 — rename the current job (default)
 
-Keep token use and wall-clock low — but never at the cost of a wrong name:
+When invoked with no target (or "this job/session"):
 
-- **One list call.** Run `list --json` once, pick all candidates from it. Never
-  re-list between renames.
-- **Default truncation is the accuracy sweet spot.** `prompts` caps each prompt
-  at 1000 chars, which keeps the ask and corrections while dropping pasted
-  logs/diffs. Don't pass `--max-chars 0` wholesale; raise the cap only for a
-  specific job whose truncated prompts leave the goal genuinely ambiguous.
-- **Parallelize reads.** Fetch prompts for independent jobs in parallel tool
-  calls (or one Bash call running several `prompts` commands), not one at a
-  time.
-- **Batch writes.** Chain the `rename` + `tag` commands for all decided jobs
-  into as few Bash calls as possible.
-- **No subagents.** The prompt extraction is already deterministic and
-  pre-filtered; fanning out agents costs more tokens than reading the
-  truncated prompts directly.
+1. **Find the job id**: the basename of `$CLAUDE_JOB_DIR`
+   (`basename "$CLAUDE_JOB_DIR"`). If unset, this session is not a background
+   job — stop and tell the user to use `/rename` instead.
+2. **Derive the name from context** — the user prompts of this conversation
+   are already in front of you; no extra reads needed. **Exception:** if the
+   conversation has been compacted/summarized (early prompts no longer
+   verbatim), recover the full list first:
+   `./cb agents-cli prompts "$(basename "$CLAUDE_JOB_DIR")"`.
+3. **Apply** (the current job is live, so `--force` is required):
 
-## Process
+   ```bash
+   ./cb agents-cli rename "$(basename "$CLAUDE_JOB_DIR")" --force "[AIW] New name"
+   ```
 
-### 1. Collect candidates
+   Live renames are safe for the *current* job: the daemon reads `name` from
+   `state.json` rather than caching it, so the rename shows up immediately in
+   `claude agents` and survives state flushes (verified empirically
+   2026-08-13). Do not use `--force` on *other* running jobs.
+4. **Confirm**: echo the old → new name. If the user also tagged the job,
+   sync the sidecar: `./cb agents-cli tag <id> --category CAT`.
 
-```bash
-./cb agents-cli list --json
-```
+## Mode 2 — rename other jobs (on request)
 
-Candidates for renaming, unless the user scopes differently:
+Only when the user names specific jobs or asks for a bulk cleanup.
 
-- `nameSource` is not `"user"` (auto-generated names like `cloudbeds-3f`)
-- Names that are truncated prompt fragments or otherwise uninformative
+1. **One list call**: `./cb agents-cli list --json`. Candidates are jobs whose
+   `nameSource` is not `"user"` or whose names are uninformative fragments,
+   unless the user scopes differently. Archived jobs (`--archived`) only when
+   asked. Never re-list between renames.
+2. **Read prompts**: `./cb agents-cli prompts <id>` — prints only user-typed
+   prompts, in order, harness noise stripped. Fetch independent jobs in
+   parallel (one Bash call running several `prompts` commands). Keep the
+   default 1000-char truncation — it preserves asks and corrections while
+   dropping pasted logs; raise it only for a job whose goal is genuinely
+   ambiguous after truncation. No subagents — extraction is already
+   deterministic and pre-filtered.
+3. **Never rename running jobs** in this mode. `rename` refuses non-terminal
+   states by design; skip them and say so.
+4. **Batch writes**: chain the decided `rename` + `tag` commands into as few
+   Bash calls as possible.
+5. **Report**: a table of job id, old name → new name, tag (or —), plus
+   skipped jobs with reasons.
 
-Jobs already hand-named (`nameSource: "user"`) are left alone unless the user
-asked to redo everything. Archived jobs (`--archived`) are in scope only when
-the user says so.
-
-### 2. Read the prompts
-
-For each candidate:
-
-```bash
-./cb agents-cli prompts <id>
-```
-
-This prints only the user-typed prompts, in order, harness noise stripped
-(default 1000 chars per prompt; `--max-chars 0` for full text, `--json` for
-structured output). Read the full sequence before naming anything. Fetch
-multiple jobs' prompts in parallel (see Efficiency rules).
-
-### 3. Compose the name
+## Composing the name
 
 - ≤ 60 characters after the tag, sentence case, no trailing period.
 - Describe the *outcome the user was driving at* across the full prompt arc.
@@ -92,7 +88,7 @@ multiple jobs' prompts in parallel (see Efficiency rules).
   `PAYM-17182 sender-side bump PRs`).
 - No filler ("task", "session", "work on", "various fixes").
 
-### 4. Pick the tag (optional)
+## Picking the tag (optional)
 
 Valid tags are the categories in `.claude/agent-categories.txt` plus any Jira
 project code appearing in the prompts (`PAYM`, `BENG`, `FOLIO`, …). Read the
@@ -102,25 +98,16 @@ registry file — do not rely on a remembered list.
   workspace/`cb` tooling → `[AIW]`, Claude Code config/skills → `[CLAUDE]`,
   payment-sdk-workspaces → `[PSW]`, booking engine → `[BENG]`, PR reviews →
   `[REVIEW]`.
-- A Jira key in the prompts beats a generic bucket: prefer `[PAYM-17182]`'s
-  project form `[PAYM]` over `[PR]`.
+- A Jira key in the prompts beats a generic bucket: prefer `[PAYM]` over
+  `[PR]` when both apply.
 - Ambiguous or mixed-topic thread → **no tag**. An untagged accurate name
   beats a mistagged one.
 
-### 5. Apply
-
-```bash
-./cb agents-cli rename <id> "[AIW] Remove auto-pruning from agents tooling"
-./cb agents-cli tag <id> --category AIW   # keep the sidecar in sync when tagged
-```
+## Auditability
 
 `rename` records the old name in the sidecar (`originalName`) and appends a
-`RENAME` line to the archive log, so it is always auditable and reversible.
-
-### 6. Report
-
-End with a table: job id, old name → new name, tag applied (or —). List any
-jobs skipped (running, no transcript, already user-named) with the reason.
+`RENAME` line to `~/.claude/aiw-agents-archive.log`, so every rename is
+reversible.
 
 ## Display note
 
