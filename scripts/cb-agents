@@ -113,17 +113,10 @@ if [[ "$1" == "dash" ]]; then
     if [[ $rc -ne 42 ]] || [[ ! -s "$RESUME_FILE" ]]; then
       break
     fi
-    # The resume command is "<python> <cb-agents-attach.py> '<jid>' --cwd ...";
-    # capture the job id before the file is truncated so the exit hook below
-    # knows which job the user was in.
-    resume_jid="$(awk '{for(i=1;i<=NF;i++) if ($i ~ /cb-agents-attach\.py'\''?$/) {print $(i+1); exit}}' "$RESUME_FILE" | tr -d "\"'")"
+    # The job-exit auto-rename hook fires inside cb-agents-attach.py (it is
+    # spawned fresh per job open, so it works in already-running dashes and
+    # on every exit path). Disable with CB_AGENTS_AUTO_RENAME=0.
     eval "$(cat "$RESUME_FILE")" || true
-    # Exit hook: the user just left a job and is returning to the dash —
-    # auto-rename it from its prompts in the background (haiku -p call).
-    # Disable with CB_AGENTS_AUTO_RENAME=0.
-    if [[ -n "$resume_jid" && "${CB_AGENTS_AUTO_RENAME:-1}" != "0" ]]; then
-      (nohup python3 "$SCRIPT_DIR/cb-agents-auto-rename.py" "$resume_jid" >/dev/null 2>&1 &)
-    fi
     : > "$RESUME_FILE"
     rc=0
   done

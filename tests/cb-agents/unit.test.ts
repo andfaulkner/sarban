@@ -723,15 +723,66 @@ describe("auto-rename hook", () => {
     expect(existsSync(callsLog)).toBe(false);
   });
 
-  it("wrapper awk extracts the job id from the resume command", async () => {
+  function attachEnv(stubBin: string, extra: Record<string, string> = {}) {
+    return {
+      ...process.env,
+      CB_AGENTS_JOBS_DIR: jobsDir,
+      CB_AGENTS_SIDECAR: sidecarPath,
+      CB_AGENTS_ARCHIVE_DIR: archiveDir,
+      CB_AGENTS_ARCHIVE_LOG: archiveLogPath,
+      CB_AUTO_RENAME_CLAUDE_BIN: stubBin,
+      ...extra,
+    };
+  }
+
+  // pty.fork is unavailable in sandboxed test runs, so these exercise the
+  // exit hook function directly; the supervise→hook flow needs a real TTY.
+  async function fireHook(
+    id: string,
+    stubBin: string,
+    extra: Record<string, string> = {},
+  ): Promise<void> {
     const { execaSync } = await import("execa");
-    const resumeLine =
-      "'/usr/bin/python3' '/x/scripts/cb-agents-attach.py' 'abcd1234' --cwd '/tmp'";
-    const { stdout } = execaSync("bash", [
-      "-c",
-      `printf '%s\\n' "${resumeLine}" | awk '{for(i=1;i<=NF;i++) if ($i ~ /cb-agents-attach\\.py'\\''?$/) {print $(i+1); exit}}' | tr -d "\\"'"`,
-    ]);
-    expect(stdout.trim()).toBe("abcd1234");
+    execaSync(
+      "python3",
+      ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location(
+    'attach', '${join(SCRIPTS_DIR, "cb-agents-attach.py")}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod._fire_auto_rename('${id}')
+`],
+      { env: attachEnv(stubBin, extra) },
+    );
+  }
+
+  it("the attach exit hook renames the job end-to-end", async () => {
+    const { bin } = makeStub("[AIW] Named by exit hook");
+    makeJobWithPrompts("auto5555", ["build the exit hook"]);
+    await fireHook("auto5555", bin);
+    // The hook runs detached — poll for the rename to land.
+    let name = "";
+    for (let i = 0; i < 40; i++) {
+      name = JSON.parse(
+        readFileSync(join(jobsDir, "auto5555", "state.json"), "utf8"),
+      ).name;
+      if (name !== "auto name") break;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+    expect(name).toBe("[AIW] Named by exit hook");
+  });
+
+  it("CB_AGENTS_AUTO_RENAME=0 disables the exit hook", async () => {
+    const { bin, callsLog } = makeStub("[AIW] Should never be used");
+    makeJobWithPrompts("auto6666", ["build the exit hook"]);
+    await fireHook("auto6666", bin, { CB_AGENTS_AUTO_RENAME: "0" });
+    await new Promise((r) => setTimeout(r, 1500));
+    const state = JSON.parse(
+      readFileSync(join(jobsDir, "auto6666", "state.json"), "utf8"),
+    );
+    expect(state.name).toBe("auto name");
+    expect(existsSync(callsLog)).toBe(false);
   });
 });
 
