@@ -378,12 +378,18 @@ GREEN = "\033[32m"
 RED = "\033[31m"
 BLUE = "\033[34m"
 
-# Per-category colour override for list output; anything not listed renders
-# in the default YELLOW. Kept in sync with CATEGORY_COLORS in
-# cb-agents-dash.py (curses pairs there).
+# Per-category colour override; anything not listed renders in the default
+# YELLOW. Kept in sync with CATEGORY_COLORS in cb-agents-dash.py (curses
+# pairs there). Every place a category is printed must go through cat_color()
+# so the mapping stays consistent across surfaces.
 CATEGORY_COLORS = {
     "AIW": BOLD + BLUE,
 }
+
+
+def cat_color(cat):
+    """ANSI colour for a category chip — the single source of truth."""
+    return CATEGORY_COLORS.get(cat, YELLOW)
 
 USE_COLOR = sys.stdout.isatty()
 
@@ -503,12 +509,11 @@ def _print_job_row(job, sidecar, pin_set):
 
     cat_display = f"[{cat}]" if cat else ""
     cat_padded = f"{cat_display:12s}"
-    cat_color = CATEGORY_COLORS.get(cat, YELLOW)
 
     print(
         f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
         f"{c(DIM, created)} {age:>3s} {pinned} "
-        f"{c(cat_color, cat_padded)} {name[:60]}"
+        f"{c(cat_color(cat), cat_padded)} {name[:60]}"
     )
 
 
@@ -533,7 +538,7 @@ def cmd_tag(args):
                     sidecar[jid] = {}
                 sidecar[jid]["category"] = cat
                 tagged_count += 1
-                print(f"  {c(DIM, jid[:8])} → {c(YELLOW, f'[{cat}]'):18s} {name[:60]}")
+                print(f"  {c(DIM, jid[:8])} → {c(cat_color(cat), f'[{cat}]'):18s} {name[:60]}")
 
         save_sidecar(sidecar_path, sidecar)
         print(f"\nTagged {tagged_count} job(s).")
@@ -553,7 +558,10 @@ def cmd_tag(args):
 
     if args.category:
         sidecar[jid]["category"] = args.category
-        print(f"Set category [{args.category}] on {jid[:8]}")
+        print(
+            f"Set category {c(cat_color(args.category), f'[{args.category}]')} "
+            f"on {jid[:8]}"
+        )
 
     if args.tags:
         existing = set(sidecar[jid].get("tags", []))
@@ -915,7 +923,8 @@ def cmd_rename(args):
     print(f"  {c(DIM, old_name[:70] or '(unnamed)')}")
     print(f"  → {new_name[:70]}")
     if cat_match:
-        print(f"  Category synced: [{cat_match.group(1)}]")
+        synced = cat_match.group(1)
+        print(f"  Category synced: {c(cat_color(synced), f'[{synced}]')}")
 
 
 def cmd_zombies(args):

@@ -1154,7 +1154,10 @@ class Dashboard:
         kind = row["kind"]
 
         if kind == ROW_GROUP_HEADER:
-            attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
+            # Category group headers take the category's own colour (e.g.
+            # AIW → blue); other groupings (date/state) stay magenta.
+            group_cp = CATEGORY_COLORS.get(row.get("name", ""), C_MAGENTA)
+            attr = curses.color_pair(group_cp) | curses.A_BOLD
             self._safe_addstr(y, 0, f"  {row['name']}"[:w], attr)
             return
 
