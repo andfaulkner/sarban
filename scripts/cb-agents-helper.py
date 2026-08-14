@@ -889,6 +889,12 @@ def cmd_rename(args):
     sidecar[jid].setdefault("originalName", old_name)
     sidecar[jid]["renamedAt"] = datetime.now(timezone.utc).isoformat()
 
+    # A [CAT] prefix on the new name is authoritative — sync the sidecar
+    # category so a separate `tag` call isn't needed.
+    cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
+    if cat_match:
+        sidecar[jid]["category"] = cat_match.group(1)
+
     job["name"] = new_name
     job["nameSource"] = "user"
     state_data = {k: v for k, v in job.items() if not k.startswith("_")}
@@ -908,6 +914,8 @@ def cmd_rename(args):
     print(f"Renamed {c(DIM, jid[:8])}")
     print(f"  {c(DIM, old_name[:70] or '(unnamed)')}")
     print(f"  → {new_name[:70]}")
+    if cat_match:
+        print(f"  Category synced: [{cat_match.group(1)}]")
 
 
 def cmd_zombies(args):
