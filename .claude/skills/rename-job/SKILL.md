@@ -13,38 +13,35 @@ when_to_use: >
 
 # Rename Job
 
-Current job (default): compose the name from the user prompts already in
-context, then run ONE command — no other reads or steps.
+**Reflex action — no planning, no analysis, no file reads, no extended
+thinking. Compose the name in one short thought, run one command, reply with
+one line.**
 
-**Naming:** prompts only (never assistant/tool output); name where the thread
-*ended up* — later corrections outweigh the opening ask; ≤ 60 chars after the
-tag, sentence case, no trailing period, no filler; include a Jira key
-verbatim when the prompts mention one.
-
-**Tag:** `[CAT]` prefix, only when the dominant subject clearly fits one
-bucket: `AIW` (workspace/cb tooling), `CLAUDE` (CC config/skills), `PSW`,
-`BENG`, `WCAG`, `PR`, `REVIEW`, `INSIGHTS`, `SLACK`, `JIRA`, `C` (chains), or
-a Jira project code from the prompts (`PAYM`, …). Jira project beats generic
-bucket; mixed/ambiguous → no tag. (Authoritative list:
-`.claude/agent-categories.txt` — check it only if unsure.)
-
-**Run** (unsandboxed — the write target `~/.claude/jobs` is sandbox-denied,
-a sandboxed attempt just fails and wastes a retry):
+Run immediately (unsandboxed — `~/.claude/jobs` is sandbox-denied):
 
 ```bash
-python3 scripts/cb-agents-helper.py rename "$(basename "$CLAUDE_JOB_DIR")" --force "[AIW] New name"
+python3 scripts/cb-agents-helper.py rename "$(basename "$CLAUDE_JOB_DIR")" --force "[TAG] Name"
 ```
 
-- The `[CAT]` prefix auto-syncs the sidecar category — no `tag` call.
-- `--force` is safe for the *current* job only (the daemon reads `name` from
-  `state.json`; verified 2026-08-13). Never `--force` other running jobs.
-- Confirm with the old → new names the command prints. Renames are auditable
-  (sidecar `originalName` + archive-log `RENAME` line).
+**Composing `[TAG] Name`** — from the user prompts already in context (never
+assistant/tool output); name where the thread *ended up*, later corrections
+outweigh the opening ask:
 
-**Edge cases:** `$CLAUDE_JOB_DIR` unset → not a background job; tell the user
-to use `/rename` and stop. Conversation compacted (early prompts no longer
-verbatim) → recover them first:
-`python3 scripts/cb-agents-helper.py prompts "$(basename "$CLAUDE_JOB_DIR")"`.
+- ≤ 60 chars, sentence case, no trailing period, no filler; Jira key verbatim
+  when mentioned.
+- Tags: `AIW` (workspace/cb tooling), `CLAUDE` (CC config/skills), `PSW`,
+  `BENG`, `WCAG`, `PR`, `REVIEW`, `INSIGHTS`, `SLACK`, `JIRA`, `C`, or a Jira
+  project code from the prompts (`PAYM`, …). Mixed/unclear → no tag. The
+  prefix auto-syncs the sidecar category.
 
-**Bulk / other jobs:** only on explicit request — read
-[bulk-rename.md](bulk-rename.md) first.
+**After the command returns**, reply with exactly one line:
+`result: renamed "<old>" → "<new>"` — nothing else.
+
+**Only if it applies:**
+
+- `--force` is safe for the *current* job only; never for other running jobs.
+- `$CLAUDE_JOB_DIR` unset → not a background job; point the user at
+  `/rename` and stop.
+- Conversation compacted (early prompts not verbatim) → recover them first:
+  `python3 scripts/cb-agents-helper.py prompts "$(basename "$CLAUDE_JOB_DIR")"`.
+- Bulk / other jobs → read [bulk-rename.md](bulk-rename.md) first.
