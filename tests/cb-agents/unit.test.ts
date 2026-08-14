@@ -580,6 +580,22 @@ describe("rename", () => {
     expect(state.name).toBe("renamed");
   });
 
+  it("syncs sidecar category from a [CAT] name prefix", async () => {
+    makeJob("rename66", { name: "old", state: "done" });
+    await run("rename", "rename66", "[AIW] tooling job");
+    expect(readSidecar()["rename66"].category).toBe("AIW");
+  });
+
+  it("leaves sidecar category untouched without a [CAT] prefix", async () => {
+    makeJob("rename77", { name: "old", state: "done" });
+    writeFileSync(
+      sidecarPath,
+      JSON.stringify({ rename77: { category: "PAYM" } }),
+    );
+    await run("rename", "rename77", "untagged new name");
+    expect(readSidecar()["rename77"].category).toBe("PAYM");
+  });
+
   it("keeps the earliest originalName across repeated renames", async () => {
     makeJob("rename44", { name: "first", state: "done" });
     await run("rename", "rename44", "second");
