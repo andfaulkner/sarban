@@ -713,6 +713,64 @@ describe("auto-rename hook", () => {
     expect(state.name).toBe("auto name");
   });
 
+  it("--idle-wait defers when a new prompt arrives during the wait", async () => {
+    const { execaSync } = await import("execa");
+    const { bin, callsLog } = makeStub("[AIW] Should never be used");
+    makeJobWithPrompts("auto7777", ["first prompt"]);
+    const tPath = join(fixtureDir, "auto7777-session.jsonl");
+    const newLine = JSON.stringify({
+      type: "user",
+      message: { role: "user", content: "second prompt" },
+    });
+    // Start the debounced renamer, then append a prompt mid-wait.
+    execaSync("bash", ["-c", `
+python3 "${AUTO_RENAME}" auto7777 --idle-wait 2 &
+sleep 0.5
+printf '%s\\n' '${newLine}' >> "${tPath}"
+wait
+`], { env: attachEnv(bin) });
+    const state = JSON.parse(
+      readFileSync(join(jobsDir, "auto7777", "state.json"), "utf8"),
+    );
+    expect(state.name).toBe("auto name");
+    expect(existsSync(callsLog)).toBe(false);
+  });
+
+  it("--idle-wait respects a manual rename made during the wait", async () => {
+    const { execaSync } = await import("execa");
+    const { bin, callsLog } = makeStub("[AIW] Should never be used");
+    makeJobWithPrompts("auto8888", ["first prompt"]);
+    const stateFile = join(jobsDir, "auto8888", "state.json");
+    execaSync("bash", ["-c", `
+python3 "${AUTO_RENAME}" auto8888 --idle-wait 2 &
+sleep 0.5
+python3 - <<'EOF'
+import json
+p = "${stateFile}"
+d = json.load(open(p))
+d["name"] = "my hand-picked name"
+json.dump(d, open(p, "w"))
+EOF
+wait
+`], { env: attachEnv(bin) });
+    const state = JSON.parse(readFileSync(stateFile, "utf8"));
+    expect(state.name).toBe("my hand-picked name");
+    expect(existsSync(callsLog)).toBe(false);
+  });
+
+  it("--idle-wait renames once the thread stays quiet", async () => {
+    const { execaSync } = await import("execa");
+    const { bin } = makeStub("[AIW] Quiet thread name");
+    makeJobWithPrompts("auto9999", ["only prompt"]);
+    execaSync("python3", [AUTO_RENAME, "auto9999", "--idle-wait", "1"], {
+      env: attachEnv(bin),
+    });
+    const state = JSON.parse(
+      readFileSync(join(jobsDir, "auto9999", "state.json"), "utf8"),
+    );
+    expect(state.name).toBe("[AIW] Quiet thread name");
+  });
+
   it("is a silent no-op for a job with no prompts", async () => {
     const { bin, callsLog } = makeStub("[AIW] Should never be used");
     const tPath = join(fixtureDir, "empty.jsonl");

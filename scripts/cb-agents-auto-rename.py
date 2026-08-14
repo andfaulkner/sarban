@@ -22,12 +22,14 @@ CB_AUTO_RENAME_MODEL, plus the CB_AGENTS_* dir/sidecar overrides shared
 with cb-agents-helper.py.
 """
 
+import argparse
 import importlib.util
 import json
 import os
 import re
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 SCRIPT_DIR = Path(__file__).resolve().parent
@@ -56,10 +58,13 @@ filler like "task", "session", "work on"; include a Jira key verbatim when \
 one is mentioned.
 
 Optional prefix "[TAG] " only when the dominant subject clearly fits one \
-bucket: AIW (the ai-workspace / cb tooling), CLAUDE (Claude Code config or \
-skills), PSW (payment-sdk-workspaces), BENG (booking engine), WCAG, PR, \
-REVIEW, INSIGHTS, SLACK, JIRA, or a Jira project code from the prompts \
-(e.g. PAYM). Mixed or unclear subject: no tag.
+bucket: AIW (the ai-workspace itself — cb scripts, agents dashboard/tooling, \
+workspace skills and hooks; prefer AIW over CLAUDE whenever the work lives \
+in this workspace, even if it configures Claude Code), CLAUDE (Claude Code \
+itself — global config, CLI behaviour, plugins outside this workspace), PSW \
+(payment-sdk-workspaces), BENG (booking engine), WCAG, PR, REVIEW, \
+INSIGHTS, SLACK, JIRA, or a Jira project code from the prompts (e.g. PAYM). \
+Mixed or unclear subject: no tag.
 
 Prompts:
 {prompts}
@@ -131,11 +136,21 @@ def compose_name(prompts):
 
 
 def main():
-    if len(sys.argv) != 2:
-        _debug("usage: cb-agents-auto-rename.py <job-id>")
+    parser = argparse.ArgumentParser(prog="cb-agents-auto-rename")
+    parser.add_argument("job_id")
+    parser.add_argument(
+        "--idle-wait", type=int, default=0, metavar="SECONDS",
+        help="debounce: sleep, then abort if any new prompt arrived while "
+             "sleeping — so the rename fires only once the thread has gone "
+             "quiet (i.e. the user finished/left it), never mid-conversation",
+    )
+    try:
+        args = parser.parse_args()
+    except SystemExit:
+        _debug(f"bad usage: {sys.argv[1:]}")
         return 0
-    partial = sys.argv[1]
-    _debug(f"start job={partial}")
+    partial = args.job_id
+    _debug(f"start job={partial} idle_wait={args.idle_wait}")
     jobs_dir, sidecar_path = _paths()
 
     jid = _helper._resolve_job_id(partial, jobs_dir)
@@ -165,6 +180,26 @@ def main():
     if meta.get("autoRenamePromptCount") == len(prompts):
         _debug("prompt count unchanged since last auto-rename")
         return 0
+
+    if args.idle_wait > 0:
+        count_at_schedule = len(prompts)
+        name_at_schedule = job.get("name", "")
+        time.sleep(args.idle_wait)
+        prompts = _helper.extract_prompts(transcript)
+        if len(prompts) != count_at_schedule:
+            # A newer prompt spawned a newer debouncer; this one stands down.
+            _debug("thread still active during idle wait — deferring")
+            return 0
+        try:
+            with open(jobs_dir / jid / "state.json") as f:
+                job = json.load(f)
+            job["_id"] = jid
+        except (json.JSONDecodeError, OSError):
+            return 0
+        if job.get("name", "") != name_at_schedule:
+            # A manual rename with no newer prompts is authoritative.
+            _debug("name changed during idle wait (manual rename) — skipping")
+            return 0
 
     name = compose_name(prompts)
     if not name:
