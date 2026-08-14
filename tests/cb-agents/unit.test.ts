@@ -617,6 +617,124 @@ describe("rename", () => {
   });
 });
 
+// ── Auto-rename hook ────────────────────────────────────────────────────────
+
+describe("auto-rename hook", () => {
+  const AUTO_RENAME = join(SCRIPTS_DIR, "cb-agents-auto-rename.py");
+
+  function makeStub(response: string): { bin: string; callsLog: string } {
+    const bin = join(fixtureDir, "claude-stub.sh");
+    const callsLog = join(fixtureDir, "calls.log");
+    writeFileSync(
+      bin,
+      `#!/bin/sh\necho x >> "${callsLog}"\nprintf '%s\\n' "${response}"\n`,
+      { mode: 0o755 },
+    );
+    return { bin, callsLog };
+  }
+
+  function makeJobWithPrompts(id: string, prompts: string[]): void {
+    const tPath = join(fixtureDir, `${id}-session.jsonl`);
+    writeFileSync(
+      tPath,
+      prompts
+        .map((p) =>
+          JSON.stringify({ type: "user", message: { role: "user", content: p } }),
+        )
+        .join("\n") + "\n",
+    );
+    makeJob(id, { name: "auto name", nameSource: "auto", linkScanPath: tPath });
+  }
+
+  async function runAutoRename(
+    id: string,
+    stubBin: string,
+  ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
+    const { execaSync } = await import("execa");
+    try {
+      const result = execaSync("python3", [AUTO_RENAME, id], {
+        env: {
+          ...process.env,
+          CB_AGENTS_JOBS_DIR: jobsDir,
+          CB_AGENTS_SIDECAR: sidecarPath,
+          CB_AGENTS_ARCHIVE_DIR: archiveDir,
+          CB_AGENTS_ARCHIVE_LOG: archiveLogPath,
+          CB_AUTO_RENAME_CLAUDE_BIN: stubBin,
+          CB_AUTO_RENAME_DEBUG: "1",
+        },
+      });
+      return { stdout: result.stdout, stderr: result.stderr, exitCode: 0 };
+    } catch (err: any) {
+      return {
+        stdout: err.stdout || "",
+        stderr: err.stderr || "",
+        exitCode: err.exitCode ?? 1,
+      };
+    }
+  }
+
+  it("cb-agents-auto-rename.py passes py_compile", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("python3", ["-m", "py_compile", AUTO_RENAME]);
+  });
+
+  it("renames a job from its prompts via the model stub", async () => {
+    const { bin } = makeStub("[AIW] Fix the widget flow");
+    makeJobWithPrompts("auto1111", ["fix the widget", "actually redo the flow"]);
+    const { exitCode } = await runAutoRename("auto1111", bin);
+    expect(exitCode).toBe(0);
+    const state = JSON.parse(
+      readFileSync(join(jobsDir, "auto1111", "state.json"), "utf8"),
+    );
+    expect(state.name).toBe("[AIW] Fix the widget flow");
+    expect(readSidecar()["auto1111"].category).toBe("AIW");
+    expect(readSidecar()["auto1111"].autoRenamePromptCount).toBe(2);
+  });
+
+  it("skips the model call when the prompt count is unchanged", async () => {
+    const { bin, callsLog } = makeStub("[AIW] First name");
+    makeJobWithPrompts("auto2222", ["do the thing"]);
+    await runAutoRename("auto2222", bin);
+    await runAutoRename("auto2222", bin);
+    expect(readFileSync(callsLog, "utf8").trim().split("\n")).toHaveLength(1);
+  });
+
+  it("rejects implausible model output and leaves the name alone", async () => {
+    const { bin } = makeStub(
+      "Sure! Here are some ideas for names you could use for this job, listed",
+    );
+    makeJobWithPrompts("auto3333", ["do the thing"]);
+    const { stderr, exitCode } = await runAutoRename("auto3333", bin);
+    expect(exitCode).toBe(0);
+    expect(stderr).toContain("implausible");
+    const state = JSON.parse(
+      readFileSync(join(jobsDir, "auto3333", "state.json"), "utf8"),
+    );
+    expect(state.name).toBe("auto name");
+  });
+
+  it("is a silent no-op for a job with no prompts", async () => {
+    const { bin, callsLog } = makeStub("[AIW] Should never be used");
+    const tPath = join(fixtureDir, "empty.jsonl");
+    writeFileSync(tPath, "");
+    makeJob("auto4444", { linkScanPath: tPath });
+    const { exitCode } = await runAutoRename("auto4444", bin);
+    expect(exitCode).toBe(0);
+    expect(existsSync(callsLog)).toBe(false);
+  });
+
+  it("wrapper awk extracts the job id from the resume command", async () => {
+    const { execaSync } = await import("execa");
+    const resumeLine =
+      "'/usr/bin/python3' '/x/scripts/cb-agents-attach.py' 'abcd1234' --cwd '/tmp'";
+    const { stdout } = execaSync("bash", [
+      "-c",
+      `printf '%s\\n' "${resumeLine}" | awk '{for(i=1;i<=NF;i++) if ($i ~ /cb-agents-attach\\.py'\\''?$/) {print $(i+1); exit}}' | tr -d "\\"'"`,
+    ]);
+    expect(stdout.trim()).toBe("abcd1234");
+  });
+});
+
 // ── Zombies ─────────────────────────────────────────────────────────────────
 
 describe("zombies", () => {
