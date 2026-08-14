@@ -67,7 +67,23 @@ Prompts:
 Name:"""
 
 
+LOG_FILE = Path(
+    os.environ.get("CB_AUTO_RENAME_LOG", "")
+    or str(Path.home() / ".claude" / "aiw-agents-auto-rename.log")
+)
+
+
 def _debug(msg):
+    """Record every attempt/outcome to the log file (the hook runs detached
+    with stdio on /dev/null, so this file is the only diagnosable trail).
+    Also echoes to stderr when CB_AUTO_RENAME_DEBUG is set."""
+    try:
+        from datetime import datetime, timezone
+        with open(LOG_FILE, "a") as f:
+            f.write(f"{datetime.now(timezone.utc).isoformat()} "
+                    f"[{os.getpid()}] {msg}\n")
+    except OSError:
+        pass
     if os.environ.get("CB_AUTO_RENAME_DEBUG"):
         print(f"cb-agents-auto-rename: {msg}", file=sys.stderr)
 
@@ -119,6 +135,7 @@ def main():
         _debug("usage: cb-agents-auto-rename.py <job-id>")
         return 0
     partial = sys.argv[1]
+    _debug(f"start job={partial}")
     jobs_dir, sidecar_path = _paths()
 
     jid = _helper._resolve_job_id(partial, jobs_dir)
