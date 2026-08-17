@@ -32,14 +32,10 @@ import re
 import select
 import signal
 import struct
-import subprocess
 import sys
 import termios
 import time
 import tty
-from pathlib import Path
-
-SCRIPT_DIR = Path(__file__).resolve().parent
 
 # ── Output stream analysis ─────────────────────────────────────────────────
 
@@ -364,32 +360,6 @@ def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
     return reason
 
 
-def _fire_auto_rename(job_id):
-    """Exit hook: rename the job from its prompts, detached in the background.
-
-    Lives here (not in the cb-agents wrapper loop) so it fires on EVERY way
-    of leaving the job — left-arrow bounce, Ctrl+D, /exit, detach — and on
-    every launch path, including already-running dashes: this script is
-    spawned fresh from disk on each job open, so updates apply immediately.
-    Disable with CB_AGENTS_AUTO_RENAME=0.
-    """
-    if os.environ.get("CB_AGENTS_AUTO_RENAME", "1") == "0":
-        return
-    script = SCRIPT_DIR / "cb-agents-auto-rename.py"
-    if not script.exists():
-        return
-    try:
-        subprocess.Popen(
-            [sys.executable, str(script), job_id],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            stdin=subprocess.DEVNULL,
-            start_new_session=True,
-        )
-    except OSError:
-        pass
-
-
 def main():
     parser = argparse.ArgumentParser(prog="cb-agents-attach")
     parser.add_argument("job_id", help="background job id (claude attach target)")
@@ -402,7 +372,6 @@ def main():
 
     supervise(args.job_id, claude_bin=args.claude_bin, cwd=args.cwd,
               debug_log=args.debug_log)
-    _fire_auto_rename(args.job_id)
     return 0
 
 
