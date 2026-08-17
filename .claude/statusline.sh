@@ -65,7 +65,7 @@ if [ "$LINES_ADDED" -gt 0 ] || [ "$LINES_REMOVED" -gt 0 ]; then
   LINES_BLOCK=" | ${GREEN}+${LINES_ADDED}${RESET}/${RED}-${LINES_REMOVED}${RESET}"
 fi
 
-# Rate limit warning (only show when >= 70%)
+# Rate limit usage (always shown)
 RATE_BLOCK=""
 if [ -n "$RATE_5H" ]; then
   RATE_INT=$(printf '%.0f' "$RATE_5H")
@@ -73,6 +73,8 @@ if [ -n "$RATE_5H" ]; then
     RATE_BLOCK=" | ${RED}[RATE ${RATE_INT}%]${RESET}"
   elif [ "$RATE_INT" -ge 70 ]; then
     RATE_BLOCK=" | ${YELLOW}[RATE ${RATE_INT}%]${RESET}"
+  else
+    RATE_BLOCK=" | ${GREEN}[RATE ${RATE_INT}%]${RESET}"
   fi
 fi
 

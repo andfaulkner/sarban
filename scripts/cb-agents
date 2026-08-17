@@ -42,8 +42,6 @@ show_help() {
   echo ""
   echo -e "  ${BOLD}Commands${RESET}"
   _row "dash"                      "Interactive TUI dashboard (= ./cb agents)"
-  _row ""                          "On job exit, an auto-rename hook fires in the"
-  _row ""                          "background (CB_AGENTS_AUTO_RENAME=0 disables)"
   _row "list"                      "List live jobs (default)"
   _row "  --state done,failed"     "Filter by state"
   _row "  --tag keep"              "Filter by sidecar tag"
@@ -113,9 +111,6 @@ if [[ "$1" == "dash" ]]; then
     if [[ $rc -ne 42 ]] || [[ ! -s "$RESUME_FILE" ]]; then
       break
     fi
-    # The job-exit auto-rename hook fires inside cb-agents-attach.py (it is
-    # spawned fresh per job open, so it works in already-running dashes and
-    # on every exit path). Disable with CB_AGENTS_AUTO_RENAME=0.
     eval "$(cat "$RESUME_FILE")" || true
     : > "$RESUME_FILE"
     rc=0
