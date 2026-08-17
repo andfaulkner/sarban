@@ -4,7 +4,7 @@ cb-agents-helper — JSON-heavy operations for the cb agents CLI.
 
 Called by scripts/cb-agents (bash wrapper). Not intended for direct use.
 Subcommands mirror the bash wrapper's dispatch: list, tag, archive, restore,
-zombies, pins, doctor.
+prompts, rename, zombies, pins, doctor.
 """
 
 import argparse
@@ -58,6 +58,7 @@ CATEGORY_RULES = [
     (re.compile(r"\bjira\b", re.IGNORECASE), "JIRA"),
     (re.compile(r"\bwcag\b", re.IGNORECASE), "WCAG"),
     (re.compile(r"\bpsw\b", re.IGNORECASE), "PSW"),
+    (re.compile(r"\b(beng|booking\s?engine)\b", re.IGNORECASE), "BENG"),
     (re.compile(r"\[AIW\]", re.IGNORECASE), "AIW"),
     (re.compile(r"\[CLAUDE\]", re.IGNORECASE), "CLAUDE"),
 ]
@@ -146,6 +147,93 @@ def auto_categorize(name):
         return project
 
     return ""
+
+
+# ── Prompt extraction ───────────────────────────────────────────────────────
+
+# Harness-injected user-role content that is not a typed prompt.
+SKIP_PROMPT_PREFIXES = (
+    "<system-reminder>",
+    "<task-notification>",
+    "<command-name>",
+    "<command-message>",
+    "<local-command-stdout>",
+    "<bash-input>",
+    "<bash-stdout>",
+    "<bash-stderr>",
+)
+
+SYSTEM_REMINDER_RE = re.compile(
+    r"<system-reminder>.*?</system-reminder>", re.DOTALL
+)
+INTERRUPT_RE = re.compile(r"^\[Request interrupted by user[^\]]*\]\s*")
+
+
+def transcript_path(job):
+    """Locate the session transcript JSONL for a job.
+
+    Prefers the state.json linkScanPath; falls back to deriving
+    ~/.claude/projects/<cwd-slug>/<sessionId>.jsonl. Returns None when
+    neither exists on disk.
+    """
+    link = job.get("linkScanPath", "")
+    if link and Path(link).exists():
+        return Path(link)
+    session_id = job.get("sessionId", "")
+    cwd = job.get("cwd", "")
+    if session_id and cwd:
+        slug = re.sub(r"[^A-Za-z0-9-]", "-", cwd)
+        candidate = (
+            Path.home() / ".claude" / "projects" / slug / f"{session_id}.jsonl"
+        )
+        if candidate.exists():
+            return candidate
+    return None
+
+
+def extract_prompts(transcript):
+    """Extract only user-typed prompts from a session transcript JSONL.
+
+    Keeps user-role text entries and drops everything else:
+    - tool_result blocks (command/tool output echoed back as user role);
+    - isMeta and isSidechain (subagent) entries;
+    - harness-injected content (system-reminders, task notifications,
+      slash-command echoes and their stdout);
+    - bare interrupt placeholders.
+
+    Embedded <system-reminder> blocks and interrupt prefixes are stripped
+    from otherwise-genuine prompts. Order is preserved.
+    """
+    prompts = []
+    with open(transcript) as f:
+        for line in f:
+            try:
+                entry = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if entry.get("type") != "user":
+                continue
+            if entry.get("isMeta") or entry.get("isSidechain"):
+                continue
+            content = (entry.get("message") or {}).get("content")
+            if isinstance(content, str):
+                texts = [content]
+            elif isinstance(content, list):
+                texts = [
+                    block.get("text", "")
+                    for block in content
+                    if isinstance(block, dict) and block.get("type") == "text"
+                ]
+            else:
+                continue
+            for text in texts:
+                if text.lstrip().startswith(SKIP_PROMPT_PREFIXES):
+                    continue
+                text = SYSTEM_REMINDER_RE.sub("", text)
+                text = INTERRUPT_RE.sub("", text).strip()
+                if text:
+                    prompts.append(text)
+    return prompts
 
 
 # ── Job reading ─────────────────────────────────────────────────────────────
@@ -288,6 +376,20 @@ CYAN = "\033[36m"
 YELLOW = "\033[33m"
 GREEN = "\033[32m"
 RED = "\033[31m"
+BLUE = "\033[34m"
+
+# Per-category colour override; anything not listed renders in the default
+# YELLOW. Kept in sync with CATEGORY_COLORS in cb-agents-dash.py (curses
+# pairs there). Every place a category is printed must go through cat_color()
+# so the mapping stays consistent across surfaces.
+CATEGORY_COLORS = {
+    "AIW": BOLD + BLUE,
+}
+
+
+def cat_color(cat):
+    """ANSI colour for a category chip — the single source of truth."""
+    return CATEGORY_COLORS.get(cat, YELLOW)
 
 USE_COLOR = sys.stdout.isatty()
 
@@ -357,6 +459,7 @@ def cmd_list(args):
             output.append({
                 "id": job["_id"],
                 "name": job.get("name", ""),
+                "nameSource": job.get("nameSource", ""),
                 "state": job.get("state", ""),
                 "template": job.get("template", ""),
                 "createdAt": job.get("createdAt", ""),
@@ -410,7 +513,7 @@ def _print_job_row(job, sidecar, pin_set):
     print(
         f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
         f"{c(DIM, created)} {age:>3s} {pinned} "
-        f"{c(YELLOW, cat_padded)} {name[:60]}"
+        f"{c(cat_color(cat), cat_padded)} {name[:60]}"
     )
 
 
@@ -435,7 +538,7 @@ def cmd_tag(args):
                     sidecar[jid] = {}
                 sidecar[jid]["category"] = cat
                 tagged_count += 1
-                print(f"  {c(DIM, jid[:8])} → {c(YELLOW, f'[{cat}]'):18s} {name[:60]}")
+                print(f"  {c(DIM, jid[:8])} → {c(cat_color(cat), f'[{cat}]'):18s} {name[:60]}")
 
         save_sidecar(sidecar_path, sidecar)
         print(f"\nTagged {tagged_count} job(s).")
@@ -455,7 +558,10 @@ def cmd_tag(args):
 
     if args.category:
         sidecar[jid]["category"] = args.category
-        print(f"Set category [{args.category}] on {jid[:8]}")
+        print(
+            f"Set category {c(cat_color(args.category), f'[{args.category}]')} "
+            f"on {jid[:8]}"
+        )
 
     if args.tags:
         existing = set(sidecar[jid].get("tags", []))
@@ -684,6 +790,141 @@ def cmd_restore(args):
         f.write(log_entry)
 
     print(f"Restored {c(DIM, jid[:8])} {restored_name[:60]}")
+
+
+def _load_job(partial_id, jobs_dir, archive_dir):
+    """Resolve a partial ID against live then archived jobs.
+
+    Returns (job_dict, state_file_path) with _id/_dir set, or (None, None).
+    """
+    for search_dir in (jobs_dir, archive_dir):
+        jid = _resolve_job_id(partial_id, search_dir)
+        if not jid:
+            continue
+        state_file = search_dir / jid / "state.json"
+        if not state_file.exists():
+            continue
+        try:
+            with open(state_file) as f:
+                job = json.load(f)
+        except (json.JSONDecodeError, OSError):
+            continue
+        job["_id"] = jid
+        job["_dir"] = str(search_dir / jid)
+        return job, state_file
+    return None, None
+
+
+def cmd_prompts(args):
+    jobs_dir, _, archive_dir, _ = resolve_paths(args)
+    job, _ = _load_job(args.job_id, jobs_dir, archive_dir)
+    if not job:
+        print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
+        sys.exit(1)
+
+    transcript = transcript_path(job)
+    if not transcript:
+        print(
+            f"Error: no transcript found for job {job['_id'][:8]} "
+            f"(sessionId={job.get('sessionId', '?')})",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    prompts = extract_prompts(transcript)
+    if args.max_chars > 0:
+        prompts = [
+            p if len(p) <= args.max_chars else p[: args.max_chars] + " …[truncated]"
+            for p in prompts
+        ]
+
+    if args.json_output:
+        print(json.dumps({
+            "id": job["_id"],
+            "name": job.get("name", ""),
+            "state": job.get("state", ""),
+            "transcript": str(transcript),
+            "prompts": prompts,
+        }, indent=2, ensure_ascii=False))
+        return
+
+    if not prompts:
+        print("No user prompts found in transcript.")
+        return
+
+    print(f"{c(BOLD, job.get('name', '(unnamed)'))} {c(DIM, job['_id'][:8])}\n")
+    for i, prompt in enumerate(prompts, 1):
+        print(c(CYAN, f"── prompt {i}/{len(prompts)} " + "─" * 40))
+        print(prompt)
+        print()
+
+
+def cmd_rename(args):
+    jobs_dir, sidecar_path, archive_dir, archive_log = resolve_paths(args)
+
+    new_name = " ".join(args.name).strip()
+    if not new_name:
+        print("Error: new name must not be empty", file=sys.stderr)
+        sys.exit(1)
+
+    job, state_file = _load_job(args.job_id, jobs_dir, archive_dir)
+    if not job:
+        print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
+        sys.exit(1)
+
+    jid = job["_id"]
+    old_name = job.get("name", "")
+    if old_name == new_name:
+        print(f"Name unchanged on {jid[:8]}: {new_name[:60]}")
+        return
+
+    # Live jobs hold state in the daemon; a rename would be silently
+    # overwritten on the next state flush. Only terminal jobs are safe.
+    terminal_states = {"done", "failed", "stopped"}
+    if job.get("state") not in terminal_states and not args.force:
+        print(
+            f"Error: job {jid[:8]} is in non-terminal state "
+            f"'{job.get('state', '?')}' — the daemon may overwrite the "
+            f"rename. Pass --force to rename anyway.",
+            file=sys.stderr,
+        )
+        sys.exit(1)
+
+    sidecar = load_sidecar(sidecar_path)
+    if jid not in sidecar:
+        sidecar[jid] = {}
+    # Keep the earliest pre-rename name so repeated renames stay auditable.
+    sidecar[jid].setdefault("originalName", old_name)
+    sidecar[jid]["renamedAt"] = datetime.now(timezone.utc).isoformat()
+
+    # A [CAT] prefix on the new name is authoritative — sync the sidecar
+    # category so a separate `tag` call isn't needed.
+    cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
+    if cat_match:
+        sidecar[jid]["category"] = cat_match.group(1)
+
+    job["name"] = new_name
+    job["nameSource"] = "user"
+    state_data = {k: v for k, v in job.items() if not k.startswith("_")}
+    with open(state_file, "w") as f:
+        json.dump(state_data, f, indent=2, ensure_ascii=False)
+
+    save_sidecar(sidecar_path, sidecar)
+
+    log_entry = (
+        f"{datetime.now(timezone.utc).isoformat()} "
+        f"RENAME {jid} \"{old_name}\" → \"{new_name}\"\n"
+    )
+    archive_log.parent.mkdir(parents=True, exist_ok=True)
+    with open(archive_log, "a") as f:
+        f.write(log_entry)
+
+    print(f"Renamed {c(DIM, jid[:8])}")
+    print(f"  {c(DIM, old_name[:70] or '(unnamed)')}")
+    print(f"  → {new_name[:70]}")
+    if cat_match:
+        synced = cat_match.group(1)
+        print(f"  Category synced: {c(cat_color(synced), f'[{synced}]')}")
 
 
 def cmd_zombies(args):
@@ -922,6 +1163,18 @@ def build_parser():
     p_restore = sub.add_parser("restore")
     p_restore.add_argument("job_id", default="")
 
+    # prompts
+    p_prompts = sub.add_parser("prompts")
+    p_prompts.add_argument("job_id")
+    p_prompts.add_argument("--json", dest="json_output", action="store_true")
+    p_prompts.add_argument("--max-chars", type=int, default=1000)
+
+    # rename
+    p_rename = sub.add_parser("rename")
+    p_rename.add_argument("job_id")
+    p_rename.add_argument("name", nargs="+")
+    p_rename.add_argument("--force", action="store_true")
+
     # zombies
     sub.add_parser("zombies")
 
@@ -947,6 +1200,8 @@ def main():
         "tag": cmd_tag,
         "archive": cmd_archive,
         "restore": cmd_restore,
+        "prompts": cmd_prompts,
+        "rename": cmd_rename,
         "zombies": cmd_zombies,
         "pins": cmd_pins,
         "doctor": cmd_doctor,

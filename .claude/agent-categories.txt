@@ -2,6 +2,7 @@
 # Used by `cb agents tag --auto` for regex-based categorization.
 # Jira issue keys (e.g. PAYM-12345) are auto-detected without registry entries.
 AIW
+BENG
 CLAUDE
 WCAG
 PR

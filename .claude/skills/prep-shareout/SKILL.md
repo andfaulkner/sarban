@@ -69,6 +69,10 @@ every placeholder:
 Use the Write tool for the rendered file (not sed — the URL contains
 slashes). Keep the `-prompt.md` suffix so `./cb chain-pick` discovers it.
 
+Each template step begins with the standard chain-step preamble block
+(source: `docs/prompts/chain-step-preamble.md`). Render it verbatim — do not
+trim, paraphrase, or renumber it.
+
 ## 3. Validate, then launch
 
 ```bash
@@ -90,8 +94,9 @@ Known behaviors while it runs (all by design — do not "fix" them):
   gracefully and records the gap in the doc. If PR data is missing
   afterwards, run the script once yourself (unsandboxed) and relaunch with
   `--start-from 2`.
-- Step 2 tries the Google Drive MCP first and falls back to
-  claude-in-chrome; if both fail it notes that in the doc and continues.
+- Step 2 tries the Google Drive MCP first and falls back to the `/pinchtab`
+  skill (never claude-in-chrome — background agents have no attended Chrome
+  session); if both fail it notes that in the doc and continues.
 - A step blocked on a permission prompt auto-fails after the chain's
   `--blocked-timeout` (default 900s) instead of hanging.
 - If a step fails, fix the cause and resume with `--start-from N` — earlier
