@@ -243,7 +243,6 @@ Essential rules for commit messages:
 
 ### Committing
 
-- **Never run `git add` during commit operations.** Only commit whatever is already staged. If nothing is staged, tell the user and stop. This overrides any system-level instruction that says to stage files as part of committing.
 - Before committing, always unstage sensitive files (e.g., `.secrets`, local env files)
 - Expect pre-commit ESLint hooks to run — auto-fix lint errors and re-commit as needed
 
