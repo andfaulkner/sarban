@@ -5,7 +5,7 @@
 #   ./refresh.sh static     # re-fetch Confluence + re-merge bookmarks/CSV -> out/ (no auth needed beyond Jira token)
 #   ./refresh.sh enrich     # DB-first metadata enrichment (+ browser fallback) -> out/   (needs VPN + AWS SSO)
 #   ./refresh.sh render     # regenerate the skill md snapshot from out/
-#   ./refresh.sh publish    # push out/ to automation-hub hub/properties branch (+ render)
+#   ./refresh.sh publish    # open a PR on automation-hub-data with out/ (+ render)
 #   ./refresh.sh all        # static -> enrich -> render
 #
 # Config via env (defaults shown):
@@ -69,9 +69,9 @@ do_render() { log "render skill md"; nice_run node render-skill-md.mjs; }
 do_publish() {
   do_render
   # publish failures MUST propagate — a swallowed failure reports "done" while the canonical
-  # hub/properties branch stayed stale, leaving consumers on old catalog data.
-  if [[ -f publish-hub.mjs ]]; then log "publish -> hub/properties"; nice_run node publish-hub.mjs || { log "ERROR: publish failed"; exit 1; }; else
-    log "publish-hub.mjs not built yet — writes out/ to the automation-hub hub/properties branch via GitHub API"; fi
+  # the catalog stayed stale, leaving consumers on old data.
+  if [[ -f publish-hub.mjs ]]; then log "publish -> automation-hub-data PR"; nice_run node publish-hub.mjs || { log "ERROR: publish failed"; exit 1; }; else
+    log "publish-hub.mjs not built yet — opens a PR on automation-hub-data with out/ via GitHub API"; fi
 }
 
 case "${1:-all}" in

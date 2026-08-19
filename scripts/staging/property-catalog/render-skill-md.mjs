@@ -34,7 +34,7 @@ function row(e) {
 const header = `# Cloudbeds test-property catalog
 
 Curated Cloudbeds **stage + prod** test properties with the metadata needed to pick the right
-one for a repro/test scenario. Canonical data store: the automation-hub \`hub/properties\` branch
+one for a repro/test scenario. Canonical data store: \`cloudbeds/automation-hub-data\`
 (JSON); this file is the generated, greppable snapshot. Regenerate with
 \`scripts/staging/property-catalog/render-skill-md.mjs\` (or \`refresh.sh\`).
 
