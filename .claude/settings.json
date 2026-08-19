@@ -331,6 +331,16 @@
             "statusMessage": "Checking staged files and lint before commit"
           }
         ]
+      },
+      {
+        "matcher": "PushNotification",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/notification-redirect.sh\"",
+            "timeout": 5
+          }
+        ]
       }
     ],
     "Stop": [
@@ -366,6 +376,18 @@
             "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/session-auth-check.sh\"",
             "timeout": 10,
             "statusMessage": "Verifying GitHub/Jira auth"
+          }
+        ]
+      }
+    ],
+    "Notification": [
+      {
+        "matcher": "",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/notification-redirect.sh\"",
+            "timeout": 5
           }
         ]
       }
