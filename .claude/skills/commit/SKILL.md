@@ -1,15 +1,14 @@
 ---
 name: commit
-description: Quick commit - stages all changes and commits
+description: Quick commit - commits staged changes (does NOT stage)
 tools: Bash(git commit:*)
 model: sonnet
 ---
 
-Stage all changes and commit. No confirmation needed.
-Format: `type: description` (max 100 chars). Focus on WHY.
-Types: feat | fix | docs | style | refactor | test | chore | build | ci | perf | revert | claude
+DO NOT run `git add`. Only commit whatever is already staged. If nothing is staged, tell the user and stop.
 
-!`git add -A`
+Format: `type: description` (max 100 chars). Focus on WHY.
+Types: feat | fix | docs | style | refactor | test | chore | build | ci | perf | revert
 
 !`git diff --staged --stat`
 
@@ -17,11 +16,4 @@ Types: feat | fix | docs | style | refactor | test | chore | build | ci | perf |
 
 Write the commit message, then run `git commit -m "MESSAGE"`.
 
-**Required:** Every commit message must end with a blank line followed by:
-```
-Co-Authored-By: Claude <noreply@anthropic.com>
-```
-Use the `-m` flag twice to add the trailer as a separate paragraph:
-```bash
-git commit -m "type: description" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
-```
+Do NOT add Co-Authored-By or any Claude attribution.
