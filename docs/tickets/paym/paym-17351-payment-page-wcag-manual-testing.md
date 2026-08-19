@@ -126,10 +126,18 @@ To "hear" the announcements without a screen reader, log every live-region updat
 paste once on the payment step, then act:
 
 ```js
-document.querySelectorAll('[role="status"], [aria-live]').forEach(el =>
-  new MutationObserver(() =>
-    console.log('[SR would announce]', JSON.stringify(el.textContent)),
-  ).observe(el, { childList: true, subtree: true, characterData: true }));
+(() => {
+  const seen = new WeakMap();
+  new MutationObserver(() => {
+    document.querySelectorAll('[role="status"], [aria-live]').forEach(el => {
+      const text = el.textContent;
+      if (text !== seen.get(el)) {
+        console.log('[SR would announce]', JSON.stringify(text));
+        seen.set(el, text);
+      }
+    });
+  }).observe(document.body, { childList: true, subtree: true, characterData: true });
+})();
 ```
 
 #### [!] PAYM-17355 — method group legend (fieldset/legend)
@@ -174,7 +182,7 @@ returns `undefined`, the branch build is not active.
    (card only per the property catalog). Expect `undefined` — no legend renders when
    there is no choice to make — and the card form still displays and works as before.
 
-#### PAYM-17353 — decorative card/method images hidden
+#### [!] PAYM-17353 — decorative card/method images hidden
 
 What this verifies: the decorative brand images (the Mastercard icon beside the
 "Credit Card" method row, the card-type icon inside the card form) now carry `alt=""`
@@ -209,7 +217,7 @@ plus `aria-hidden="true"`, so screen readers no longer announce an unlabelled gr
    static decorative icons must be hidden. (This icon only renders inside the TokenEx
    card form — it does not exist on Stripe/CBPay properties like Krackin' Kallie's.)
 
-#### PAYM-17354 — TokenEx iframes titled with their field label
+#### [!] PAYM-17354 — TokenEx iframes titled with their field label
 
 What this verifies: the secure TokenEx iframes (the Card number and CVV inputs) now
 carry a `title` attribute matching their field label, so screen readers announce
@@ -240,7 +248,7 @@ carry a `title` attribute matching their field label, so screen readers announce
    (right-hand sidebar, behind `»` if hidden) — **Name** must read `Card Number` /
    `CVV`, not a URL.
 
-#### PAYM-17352 — focus moves to the invalid TokenEx field on failed submit
+#### [!] PAYM-17352 — focus moves to the invalid TokenEx field on failed submit
 
 What this verifies: submitting the form with an invalid card number moves keyboard
 focus into the Card number field, instead of leaving it stuck on the submit button.
@@ -274,7 +282,7 @@ focus into the Card number field, instead of leaving it stuck on the submit butt
 
    Pass: `"true"` while the error is showing.
 
-#### PAYM-17351 — error announced via live region
+#### [!] PAYM-17351 — error announced via live region
 
 What this verifies: when the Card number field has an error and receives focus, a
 visually-hidden live region announces "Card Number: Enter a valid card number" — the
