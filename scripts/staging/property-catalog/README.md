@@ -11,7 +11,7 @@ property to test on.
 ./refresh.sh static     # re-fetch Confluence + re-merge bookmarks/CSV -> out/   (Jira token only)
 ./refresh.sh enrich     # metadata enrichment, DB-first (+ browser fallback)     (VPN + AWS SSO)
 ./refresh.sh render     # regenerate the skill md snapshot from out/             (no auth)
-./refresh.sh publish    # push out/ -> automation-hub hub/properties branch      (gh auth)
+./refresh.sh publish    # open a PR on automation-hub-data with out/            (gh auth)
 ./refresh.sh all        # static -> enrich -> render
 ```
 
@@ -35,10 +35,10 @@ property to test on.
 | `enrich-db.mjs` | **(next)** DB-first metadata enrichment (bulk SQL per shard) |
 | `probe-property.mjs` + `cdp-tab.mjs` | browser/BET fallback (last resort) |
 | `render-skill-md.mjs` | generate the greppable skill md snapshot |
-| `publish-hub.mjs` | **(next)** write `out/` to the `hub/properties` branch via GitHub API |
+| `publish-hub.mjs` | **(next)** open a PR on `automation-hub-data` with `out/` via GitHub API |
 | `refresh.sh` | orchestrator |
 
-Canonical store = automation-hub `hub/properties` branch (JSON), read by the automation-hub
+Canonical store = `cloudbeds/automation-hub-data` (JSON), read by the automation-hub
 Properties UI + the skill. `out/` is the local staging copy.
 
 ## Cron (later)
