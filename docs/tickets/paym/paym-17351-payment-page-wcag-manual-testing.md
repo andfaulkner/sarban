@@ -9,17 +9,15 @@ Fixes from the AudioEye audit (BENG-4259, findings #15–#19), all in `payment-s
    `bookingengine_front` with live reload), then start the booking engine.
 2. Open the payment step for a property with **2+ payment methods** (e.g. Credit Card +
    Bank Transfer): `https://hotels.cloudbeds-stage.com/en/reservation/<code>/payment-processor`.
-   Use [Wok this Way · 79249266790591](https://us2.cloudbeds-stage.com/reservation/s8KoV4)
-   (TokenEx + Bank Transfer, covers step 4 too) or
-   [Home sweet home · 177070](https://hotels.cloudbeds-stage.com/reservation/QuHmMz)
-   (5 methods, Stripe — keep cart $50+). Details in "Properties" below.
+   Use [Krackin' Kallie's · 997780](https://hotels.cloudbeds-stage.com/reservation/qmBz4i)
+   (Stripe/CBPay, Card + Bank Transfer + Affirm — smart policies disabled, real deposit).
+   Details in "Properties" below.
 3. Turn on a screen reader — NVDA on Windows/Chrome (what the audit used) or VoiceOver on macOS.
 4. PAYM-17351/17352/17354 target the **TokenEx** card form; use a property whose gateway is
    TokenEx (Stripe/Adyen paths were fixed earlier under PAYM-17097/17286):
-   [Wok this Way · 79249266790591](https://us2.cloudbeds-stage.com/reservation/s8KoV4) (DLocal),
+   [Vanilla Villas · 923344](https://hotels.cloudbeds-stage.com/reservation/tuCF11) (DLocal) or
    [Tokenex Test 2 · 173831](https://hotels.cloudbeds-stage.com/reservation/cduJiz)
-   (Authorize.net), or
-   [Vanilla Villas · 923344](https://hotels.cloudbeds-stage.com/reservation/tuCF11) (DLocal).
+   (Authorize.net).
 
 ## Tests
 
@@ -55,21 +53,39 @@ Fixes from the AudioEye audit (BENG-4259, findings #15–#19), all in `payment-s
 
 | Purpose | Property | Booking engine (direct link) | MFD dashboard |
 |---|---|---|---|
-| **Steps 2 + 4 in one** — TokenEx card form (DLocal) **and** a 2nd method (Bank Transfer) | Wok this Way — dLocal smart policies · `79249266790591` (US2) | https://us2.cloudbeds-stage.com/reservation/s8KoV4 | https://us2.cloudbeds-stage.com/connect/79249266790591#/dashboard |
-| Step 2 — multi-method (5 rows verified 2026-07-09) | Home sweet home · `177070` (Stripe/CBPay) | https://hotels.cloudbeds-stage.com/reservation/QuHmMz | https://hotels.cloudbeds-stage.com/connect/177070#/dashboard |
-| Step 4 — TokenEx (Authorize.net) | Tokenex Test 2 · `173831` | https://hotels.cloudbeds-stage.com/reservation/cduJiz | https://hotels.cloudbeds-stage.com/connect/173831#/dashboard |
-| Step 4 backup — TokenEx (DLocal, proven in PAYM-16147 testing) | Vanilla Villas · `923344` | https://hotels.cloudbeds-stage.com/reservation/tuCF11 | https://hotels.cloudbeds-stage.com/connect/923344#/dashboard |
+| **Step 2 — multi-method** (Stripe/CBPay, Card + Bank Transfer + Affirm, verified 2026-08-18) | Krackin' Kallie's · `997780` | https://hotels.cloudbeds-stage.com/reservation/qmBz4i | https://hotels.cloudbeds-stage.com/connect/997780#/dashboard |
+| Step 4 only — TokenEx card form (DLocal), smart policies force single-method | Vanilla Villas · `923344` | https://hotels.cloudbeds-stage.com/reservation/tuCF11 | https://hotels.cloudbeds-stage.com/connect/923344#/dashboard |
+| Step 2 — multi-method (Stripe + PayPal + Bank Transfer, reverified 2026-08-17) | Home sweet home · `177070` (Stripe/CBPay) | https://hotels.cloudbeds-stage.com/reservation/QuHmMz | https://hotels.cloudbeds-stage.com/connect/177070#/dashboard |
+| Step 4 — TokenEx (Authorize.net), single-method (also useful for the PAYM-17355 negative check) | Tokenex Test 2 · `173831` | https://hotels.cloudbeds-stage.com/reservation/cduJiz | https://hotels.cloudbeds-stage.com/connect/173831#/dashboard |
 
 Notes:
-- "TokenEx property" = any non-Stripe/non-Adyen gateway (Authorize.net, DLocal, PayU,
-  Maxipago) — those all route card entry through `TokenexCardForm`/`TokenexIFrameControl`.
-- **Wok this Way** is the preferred pick: one property exercises all five tickets
-  (TokenEx card form + Bank Transfer as a second method → the fieldset/legend renders).
-  Method availability comes from the catalog CSV (`tests/mock-data/example-hotels.csv`);
-  if the payment step shows only one method there, fall back to 177070 for
-  PAYM-17355/17353 and 173831/923344 for PAYM-17351/17352/17354.
-- On **177070** keep the cart at **$50+** (PayPal has a min-amount constraint that hides
-  the row below it) — "Deluxe Queen" at ~$60 works.
+- **Krackin' Kallie's (997780)** is the preferred pick for PAYM-17355/17353 (the
+  fieldset/legend and decorative-image checks). It has smart policies *disabled*
+  and collects a real deposit at booking (MXN 550), so the SDK renders Card +
+  Bank Transfer + Affirm with the "Select your preferred payment method" legend.
+  It uses Stripe/CBPay, not TokenEx, so **it cannot exercise PAYM-17351/17352/17354**
+  (those require a TokenEx card form). Use a TokenEx property for those tickets.
+- **Vanilla Villas (923344)** and **Home sweet home (177070)** have smart policies
+  enabled. The booking engine sends `paymentMethodFilters: ["offline_only"]` to the
+  SDK settings API, which returns only the card method regardless of how many methods
+  are enabled in the property. The result is `amount: 0` and a single "Pay Later"
+  card-guarantee form — the fieldset/legend never renders. These properties still
+  work for PAYM-17351/17352/17354 (TokenEx card-form fixes) but **not** for
+  PAYM-17355/17353 (multi-method legend/image checks).
+- **Do not use "Wok this Way" (79249266790591)** — reverified 2026-08-17 via the
+  payment-settings API and its Bank Transfer method is now disabled
+  (`payment_methods: ["card"]` only), so the legend never renders there regardless
+  of build.
+- Method availability changes over time (it's shared test data); if a chosen
+  property unexpectedly shows only one method, re-verify live rather than trusting
+  this table — hit `POST /booking/property_info` for the property code to check
+  `bank_transfers_enabled`/`paypal_enabled`/`credit_cards_enabled`, or just check
+  the rendered payment step.
+- "TokenEx property" = any non-Stripe/non-Adyen gateway (Authorize.net, DLocal,
+  PayU, Maxipago) — those all route card entry through
+  `TokenexCardForm`/`TokenexIFrameControl`.
+- On **177070** keep the cart at **$50+** (PayPal has a min-amount constraint that
+  hides the row below it) — "Deluxe Queen" at ~$60 works.
 - The `<code>` in the BE URLs above is the property's booking-engine code, not a
   reservation id. You cannot deep-link straight to `/payment-processor` — walk the flow:
   open the BE link → pick dates → add a room → **Book now** → fill guest details →
@@ -85,10 +101,13 @@ document.querySelector('fieldset > legend')?.textContent
 ```
 
 `"Select your preferred payment method"` proves the branch build — the legend does not
-exist on released SDK builds. `undefined` on a multi-method property
-([Wok this Way](https://us2.cloudbeds-stage.com/reservation/s8KoV4) or
-[Home sweet home](https://hotels.cloudbeds-stage.com/reservation/QuHmMz)) means you're on
-a stale bundle (rebuild / hard-reload before concluding anything about the fixes).
+exist on released SDK builds. Use
+[Krackin' Kallie's](https://hotels.cloudbeds-stage.com/reservation/qmBz4i) for this
+check — it has smart policies disabled and a real deposit, so the SDK renders multiple
+methods. `undefined` on Krackin' Kallie's means you're on a stale bundle (rebuild /
+hard-reload). Do **not** use Vanilla Villas or Home sweet home for this check — they have
+smart policies enabled which forces the SDK to single-method card-guarantee mode
+regardless of build (see Properties notes).
 
 ### Testing without a screen reader
 
@@ -113,19 +132,26 @@ document.querySelectorAll('[role="status"], [aria-live]').forEach(el =>
   ).observe(el, { childList: true, subtree: true, characterData: true }));
 ```
 
-#### PAYM-17355 — method group legend (fieldset/legend)
+#### [!] PAYM-17355 — method group legend (fieldset/legend)
 
 What this verifies: the "Select your preferred payment method" text is now a real
 `<legend>` inside a `<fieldset>` that wraps the payment-method options, so assistive
 tech announces it as the group's name.
 
+**Prerequisite:** On released SDK builds the text renders as a plain `<div>` — the
+`<fieldset>`/`<legend>` semantics are new on this branch. You must run `./psw beng`
+(see Setup step 1) and hard-reload the payment step before proceeding. Run the build
+sanity check above first; if `document.querySelector('fieldset > legend')?.textContent`
+returns `undefined`, the branch build is not active.
+
 1. Open
-   [Wok this Way · 79249266790591](https://us2.cloudbeds-stage.com/reservation/s8KoV4)
-   or [Home sweet home · 177070](https://hotels.cloudbeds-stage.com/reservation/QuHmMz)
-   (on 177070 keep the cart at $50+) and walk the booking flow to the payment step
-   (dates → room → Book now → guest details → Continue).
+   [Krackin' Kallie's · 997780](https://hotels.cloudbeds-stage.com/reservation/qmBz4i)
+   and walk the booking flow to the payment step (dates → room → Book now → guest
+   details → Continue). Do **not** use Vanilla Villas or Home sweet home for this
+   test — they have smart policies enabled, which forces an `offline_only` filter
+   that reduces the SDK to a single card method (see Properties notes above).
 2. You should see the text "Select your preferred payment method" above the method
-   rows (Credit Card, Bank Transfer, …). Right-click that text → **Inspect**.
+   rows (Credit Card, Bank Transfer, Affirm). Right-click that text → **Inspect**.
 3. In the Elements panel, confirm the highlighted node is a **`<legend>`** element.
 4. Confirm its parent is a **`<fieldset>`**, and that the method rows are inside that
    same fieldset (expand the fieldset node — the Credit Card / Bank Transfer rows must
@@ -155,10 +181,10 @@ What this verifies: the decorative brand images (the Mastercard icon beside the
 plus `aria-hidden="true"`, so screen readers no longer announce an unlabelled graphic.
 
 1. Open
-   [Wok this Way · 79249266790591](https://us2.cloudbeds-stage.com/reservation/s8KoV4)
-   or [Home sweet home · 177070](https://hotels.cloudbeds-stage.com/reservation/QuHmMz)
-   (on 177070 keep the cart at $50+) and walk the booking flow to the payment step
-   (dates → room → Book now → guest details → Continue).
+   [Krackin' Kallie's · 997780](https://hotels.cloudbeds-stage.com/reservation/qmBz4i)
+   and walk the booking flow to the payment step (dates → room → Book now → guest
+   details → Continue). This property renders multiple method rows so the decorative
+   icons beside each row are visible.
 2. Find the small card-brand icon beside the "Credit Card" method row. Right-click it →
    **Inspect**.
 3. In the Elements panel, confirm the highlighted `<img>` has **both** `alt=""` and
@@ -174,10 +200,14 @@ plus `aria-hidden="true"`, so screen readers no longer announce an unlabelled gr
 
    Pass: prints `[]` (an empty array). Fail: it lists the offending `<img>` elements —
    hover each entry in the console to highlight the image on the page.
-6. Known-correct exception, not a bug: type a real card number (e.g. `4111 1111 1111
-   1111`) so the brand is detected — the brand icon (`data-testid="cardbrand-icon"`)
+6. Known-correct exception (TokenEx only), not a bug: switch to a TokenEx property —
+   [Tokenex Test 2 · 173831](https://hotels.cloudbeds-stage.com/reservation/cduJiz)
+   or [Vanilla Villas · 923344](https://hotels.cloudbeds-stage.com/reservation/tuCF11)
+   — walk to the payment step, and type a real card number (e.g. `4111 1111 1111
+   1111`) so the brand is detected. The brand icon (`data-testid="cardbrand-icon"`)
    gains `alt="Visa"`. A *detected* brand is informative and should be named; only the
-   static decorative icons must be hidden.
+   static decorative icons must be hidden. (This icon only renders inside the TokenEx
+   card form — it does not exist on Stripe/CBPay properties like Krackin' Kallie's.)
 
 #### PAYM-17354 — TokenEx iframes titled with their field label
 
@@ -186,7 +216,7 @@ carry a `title` attribute matching their field label, so screen readers announce
 "Card Number" / "CVV" instead of the iframe's long tokenized URL.
 
 1. Open a TokenEx property —
-   [Wok this Way · 79249266790591](https://us2.cloudbeds-stage.com/reservation/s8KoV4) or
+   [Vanilla Villas · 923344](https://hotels.cloudbeds-stage.com/reservation/tuCF11) or
    [Tokenex Test 2 · 173831](https://hotels.cloudbeds-stage.com/reservation/cduJiz) —
    and walk the booking flow to the payment step. Select **Credit Card** if it isn't
    already open.
