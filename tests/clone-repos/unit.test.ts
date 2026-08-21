@@ -43,14 +43,14 @@ describe('script syntax', () => {
 // ─── Constants ──────────────────────────────────────────────────────────────
 
 describe('DEFAULT_CLONE_REPOS', () => {
-  it('contains exactly the 9 expected repos', () => {
+  it('contains exactly the 10 expected repos', () => {
     const stdout = sourceAndRun(
       'printf "%s\\n" "${DEFAULT_CLONE_REPOS[@]}"',
     );
     expect(stdout.trim().split('\n')).toEqual([
       'mfd', 'mfd-common', 'mfd-core', 'mfd-translations',
       'mfd-common-permissions', 'mfd-docker-frontend', 'mfd-remotes',
-      'mfd-modules', 'mfd-root',
+      'mfd-modules', 'mfd-root', 'mfd-nextgen-components',
     ]);
   });
 });
@@ -136,7 +136,7 @@ describe('clone_default_repos', () => {
     const defaults = [
       'mfd', 'mfd-common', 'mfd-core', 'mfd-translations',
       'mfd-common-permissions', 'mfd-docker-frontend', 'mfd-remotes',
-      'mfd-modules', 'mfd-root',
+      'mfd-modules', 'mfd-root', 'mfd-nextgen-components',
     ];
     for (const repo of defaults) {
       mkdirSync(join(tmpDir, 'repos', repo));
@@ -147,11 +147,11 @@ describe('clone_default_repos', () => {
   });
 
   it('attempts to clone only missing repos', () => {
-    // Create 8 of 9 — only mfd-root is missing
+    // Create 9 of 10 — only mfd-root is missing
     const present = [
       'mfd', 'mfd-common', 'mfd-core', 'mfd-translations',
       'mfd-common-permissions', 'mfd-docker-frontend', 'mfd-remotes',
-      'mfd-modules',
+      'mfd-modules', 'mfd-nextgen-components',
     ];
     for (const repo of present) {
       mkdirSync(join(tmpDir, 'repos', repo));
@@ -177,7 +177,7 @@ describe('clone_default_repos', () => {
       clone_default_repos
     `, { workspace: tmpDir });
 
-    expect(stdout).toContain('Cloning 7 missing default repos');
+    expect(stdout).toContain('Cloning 8 missing default repos');
   });
 
   it('tracks failures separately from successes', () => {
@@ -190,6 +190,7 @@ describe('clone_default_repos', () => {
     mkdirSync(join(tmpDir, 'repos', 'mfd-remotes'));
     mkdirSync(join(tmpDir, 'repos', 'mfd-modules'));
     mkdirSync(join(tmpDir, 'repos', 'mfd-root'));
+    mkdirSync(join(tmpDir, 'repos', 'mfd-nextgen-components'));
 
     const stdout = sourceAndRun(`
       git() { return 1; }
@@ -204,7 +205,7 @@ describe('clone_default_repos', () => {
     const allButOne = [
       'mfd', 'mfd-common', 'mfd-translations',
       'mfd-common-permissions', 'mfd-docker-frontend', 'mfd-remotes',
-      'mfd-modules', 'mfd-root',
+      'mfd-modules', 'mfd-root', 'mfd-nextgen-components',
     ];
     for (const repo of allButOne) {
       mkdirSync(join(tmpDir, 'repos', repo));

@@ -18,6 +18,11 @@ const HAS_CLAUDE_CLI = (() => {
   }
 })();
 
+// Inside a Claude Code session a spawned `claude -p` cannot authenticate
+// (keychain credentials aren't available to the child) even though
+// `claude auth status` reports logged in — run this e2e from a real terminal.
+const IS_NESTED_CLAUDE_SESSION = Boolean(process.env.CLAUDECODE);
+
 // ── Paths ────────────────────────────────────────────────────────────────────
 //
 // Everything lives under a UUID-tagged temp dir except Claude session data,
@@ -85,7 +90,7 @@ function cleanup(): void {
 
 // ── Test ─────────────────────────────────────────────────────────────────────
 
-describe.skipIf(!HAS_CLAUDE_CLI)(
+describe.skipIf(!HAS_CLAUDE_CLI || IS_NESTED_CLAUDE_SESSION)(
   'migrate-repos E2E test (host Claude CLI)',
   () => {
     afterAll(cleanup);
