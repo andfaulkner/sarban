@@ -1,13 +1,7 @@
 ---
 name: create-test-reservation
-description: Create a test reservation on Cloudbeds staging. Runs a property selector script, then automates Chrome to fill the reservation form.
+description: Create a test reservation on Cloudbeds staging. Runs a property selector script, then automates Chrome via PinchTab to fill the reservation form.
 tools:
-  - mcp__claude-in-chrome__tabs_context_mcp
-  - mcp__claude-in-chrome__tabs_create_mcp
-  - mcp__claude-in-chrome__navigate
-  - mcp__claude-in-chrome__computer
-  - mcp__claude-in-chrome__read_page
-  - mcp__claude-in-chrome__form_input
   - Bash
 ---
 
@@ -43,80 +37,97 @@ CHECKIN=$(date -v+1d '+%m/%d/%Y')
 CHECKOUT=$(date -v+3d '+%m/%d/%Y')
 ```
 
-## Step 3: Open Chrome tab
+## Step 3: Navigate to the reservation page
 
-1. `tabs_context_mcp` — check existing tabs
-2. If a tab is on the same domain as RESERVATION_URL, reuse it. Otherwise `tabs_create_mcp`.
-3. If any matching tab is on a login page (`/auth/login` or `auth.cloudbeds-stage.com/login`), STOP and tell the user to log in first.
+Use PinchTab to open and interact with the page. PinchTab reuses an existing
+Chrome profile so staging auth is already available.
 
-## Step 4: Navigate and wait
-
-```
-navigate(url=RESERVATION_URL, tabId=TAB)
-wait(2 seconds)
-screenshot → verify "New Reservation" heading visible
+```bash
+pinchtab nav "$RESERVATION_URL"
+pinchtab wait --text "New Reservation" --timeout 10000
+pinchtab snap --interactive --max-tokens 2000
 ```
 
-## Step 5: Availability (Wizard Step 1)
+If the page shows a login form instead of "New Reservation", STOP and tell the
+user to log in first (open Chrome manually, log in, then retry).
 
-Execute these in order. After each action, do NOT screenshot unless something fails.
+## Step 4: Availability (Wizard Step 1)
 
-```
-read_page(filter=interactive) → find source combobox, date fields, search button
+Execute these in order. Use `pinchtab snap --interactive` between steps only
+when you need to discover element refs.
 
-1. Click the source combobox (the one showing "NONE SELECTED")
-2. wait(1 second)
-3. screenshot → find "Walk-In" in the dropdown
-4. Click "Walk-In"
-5. Triple-click the check-in date field → type CHECKIN
-6. key(Tab)
-7. Triple-click the check-out date field → type CHECKOUT
-8. Click the SEARCH button
-9. wait(2 seconds)
-10. screenshot → verify availability table appeared
-11. read_page(filter=interactive) → find the first "Add" button
-12. Click the first "Add" button
-13. wait(2 seconds)
-14. Click "BOOKING DETAILS >" button (bottom-right of page)
-15. wait(2 seconds)
-```
+```bash
+# Find and click the source combobox ("NONE SELECTED")
+pinchtab snap --interactive --max-tokens 1500
+pinchtab click "NONE SELECTED"
+pinchtab wait --timeout 1000
+pinchtab click "Walk-In"
 
-## Step 6: Details (Wizard Step 2)
+# Fill dates
+pinchtab find "Check-in"
+pinchtab click "Check-in"
+pinchtab keyboard --selectall
+pinchtab keyboard --type "$CHECKIN"
+pinchtab press Tab
+pinchtab keyboard --selectall
+pinchtab keyboard --type "$CHECKOUT"
 
-```
-1. screenshot → check for info tooltip popup
-2. If tooltip/popup visible, click its X to close it
-3. read_page(filter=interactive) → find First Name, Last Name, Email fields
-4. form_input(ref=firstName, value=GUEST_FIRST)
-5. form_input(ref=lastName, value=GUEST_LAST)
-6. form_input(ref=email, value=GUEST_EMAIL)
-7. Click "CONFIRM & PAY >" button (bottom-right)
-8. wait(2 seconds)
-```
+# Search availability
+pinchtab click "SEARCH"
+pinchtab wait --timeout 5000 --text "Add"
 
-## Step 7: Payment (Wizard Step 5)
-
-```
-1. scroll down on the right side to see Payment Information
-2. read_page(filter=interactive) → find cardholder name field
-3. form_input(ref=cardholderName, value="GUEST_FIRST GUEST_LAST")
-4. Click the Card Number input field BY COORDINATES (it's a Stripe iframe)
-5. type("4242424242424242")
-6. Click the Expiration field BY COORDINATES
-7. type("10/30")
-8. Click the CVV field BY COORDINATES
-9. type("123")
-10. Click "Confirm reservation (Record existing payment)" button
-11. wait(3 seconds)
-12. screenshot → check for "PROCESS PAYMENT" dialog
-13. Click "PROCESS PAYMENT" button in the dialog
-14. wait(5 seconds)
+# Add first available room
+pinchtab snap --interactive --max-tokens 1500
+pinchtab click "Add"        # first Add button
+pinchtab wait --timeout 3000
+pinchtab click "BOOKING DETAILS"
+pinchtab wait --timeout 3000
 ```
 
-## Step 8: Verify and report
+## Step 5: Details (Wizard Step 2)
 
+```bash
+pinchtab snap --interactive --max-tokens 1500
+
+# Close any tooltip popup if present
+pinchtab eval 'document.querySelector("[class*=tooltip] button, [class*=popover] button")?.click()'
+
+# Fill guest details
+pinchtab fill "First Name" "$GUEST_FIRST"
+pinchtab fill "Last Name" "$GUEST_LAST"
+pinchtab fill "Email" "$GUEST_EMAIL"
+
+pinchtab click "CONFIRM & PAY"
+pinchtab wait --timeout 3000
 ```
-screenshot → verify reservation was created
+
+## Step 6: Payment (Wizard Step 5)
+
+```bash
+pinchtab scroll --direction down --amount 300
+pinchtab snap --interactive --max-tokens 2000
+
+# Cardholder name
+pinchtab fill "Cardholder" "$GUEST_FIRST $GUEST_LAST"
+
+# Stripe iframe fields — use frame scoping
+pinchtab frame --name "stripe"   # or locate the iframe
+pinchtab fill "Card number" "4242424242424242"
+pinchtab fill "Expiration" "10/30"
+pinchtab fill "CVC" "123"
+pinchtab frame --top              # back to main frame
+
+pinchtab click "Confirm reservation"
+pinchtab wait --timeout 5000 --text "PROCESS PAYMENT"
+pinchtab click "PROCESS PAYMENT"
+pinchtab wait --timeout 8000
+```
+
+## Step 7: Verify and report
+
+```bash
+pinchtab snap --max-tokens 2000
+pinchtab text
 ```
 
 The page should now show the reservation detail view with:
@@ -144,6 +155,6 @@ If any step fails:
 
 - **NEVER use this on production properties** — the script already filters to Stage only
 - Card number 4242424242424242 is Stripe's test card — safe on staging
-- Stripe card fields are in an iframe — always use coordinate-based clicks, not ref-based form_input
+- Stripe card fields are in an iframe — use `pinchtab frame` to scope into it before filling, then `pinchtab frame --top` to return
 - The "BOOKING DETAILS >" and "CONFIRM & PAY >" buttons are at the bottom-right of the viewport
 - The "Confirm reservation" button has a dropdown arrow next to it — click the main button text, not the arrow
