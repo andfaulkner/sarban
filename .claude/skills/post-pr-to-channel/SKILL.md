@@ -7,7 +7,7 @@ when_to_use: >
   post PR to Slack, share PR with team, send PR to payments_devs,
   tag reviewers, post PR for review, share PR link, PR review request
 argument-hint: "<PR_URL> [--channel payments_devs|squad_payment_processing]"
-allowed-tools: Bash Read mcp__claude-in-chrome__tabs_context_mcp mcp__claude-in-chrome__tabs_create_mcp mcp__claude-in-chrome__navigate mcp__claude-in-chrome__javascript_tool
+allowed-tools: Bash Read
 ---
 
 # Post PR to Channel
@@ -35,13 +35,18 @@ as the "PAYM - PR review request" workflow.
 
 ## Step 2: Post via Slack API
 
-### 2a. Ensure Chrome has a Slack tab
+### 2a. Ensure a Slack tab is open in Chrome
 
-1. Call `tabs_context_mcp`.
-2. If any tab URL contains `app.slack.com`, use that tab.
-3. Otherwise `tabs_create_mcp` then `navigate` to
-   `https://app.slack.com/client/T028G86JN`. Wait until the title contains
-   "Slack".
+Use PinchTab to check for an existing Slack tab or open one:
+
+```bash
+# Check existing tabs for Slack
+pinchtab tab | grep -i slack
+
+# If no Slack tab, open one and wait for it to load
+pinchtab nav "https://app.slack.com/client/T028G86JN"
+pinchtab wait --text "Slack" --timeout 15000
+```
 
 ### 2b. Build the message
 
@@ -60,29 +65,29 @@ If early feedback, append a fifth line:
 :eyes: *Early feedback request*
 ```
 
-### 2c. Post with javascript_tool
+### 2c. Post with PinchTab eval
 
-Run this JavaScript in the Slack tab. Substitute `CHANNEL_ID` and
-`MSG` with the actual values. Escape any backticks or `${` sequences
+Run this JavaScript in the Slack tab via PinchTab. Substitute `CHANNEL_ID`
+and `MSG` with the actual values. Escape any backticks or `${` sequences
 in the message text.
 
-```javascript
-(async () => {
-  const lc = JSON.parse(localStorage.getItem('localConfig_v2') || '{}');
-  const token = lc.teams?.['T028G86JN']?.token;
-  if (!token) return JSON.stringify({ ok: false, error: 'no_token' });
+```bash
+pinchtab eval '(async () => {
+  const lc = JSON.parse(localStorage.getItem("localConfig_v2") || "{}");
+  const token = lc.teams?.["T028G86JN"]?.token;
+  if (!token) return JSON.stringify({ ok: false, error: "no_token" });
   const fd = new FormData();
-  fd.append('token', token);
-  fd.append('channel', 'CHANNEL_ID');
-  fd.append('text', `MSG`);
-  fd.append('unfurl_links', 'false');
-  fd.append('unfurl_media', 'false');
-  const r = await fetch('/api/chat.postMessage', {
-    method: 'POST', body: fd, credentials: 'include'
+  fd.append("token", token);
+  fd.append("channel", "CHANNEL_ID");
+  fd.append("text", "MSG");
+  fd.append("unfurl_links", "false");
+  fd.append("unfurl_media", "false");
+  const r = await fetch("/api/chat.postMessage", {
+    method: "POST", body: fd, credentials: "include"
   });
   const d = await r.json();
   return JSON.stringify({ ok: d.ok, ts: d.ts, channel: d.channel, error: d.error });
-})()
+})()'
 ```
 
 **Critical**: The `fetch` call MUST use the relative path `/api/chat.postMessage`
