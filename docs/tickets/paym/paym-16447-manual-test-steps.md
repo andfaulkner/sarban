@@ -12,13 +12,16 @@ All three conditions must be met for Terminal to appear in the Add Product drawe
 2. **`hardwareTerminal` multiprop feature enabled** (Billing-managed)
 3. **`NewPaymentDrawerEnableTerminalPayments` FF enabled** (LD key: `operational.payment-processing.use-terminal-new-payment-drawer`)
 
-### Staging property
+### Staging properties
 
-| Property | ID | URL |
-|---|---|---|
-| Wylan Test Property | 304740 | https://hotels.cloudbeds-stage.com/connect/304740#/dashboard |
+| Property | ID | URL | Notes |
+|---|---|---|---|
+| Wylan Test | 304740 | https://hotels.cloudbeds-stage.com/connect/304740#/dashboard | Primary - Stripe + Hardware Terminals enabled by Billing (2023-11-29). LD flag enabled via fallthrough |
+| Alona TEST onboarding US | 335459 | https://hotels.cloudbeds-stage.com/connect/335459#/dashboard | Backup - explicitly targeted in LD flag, has Stripe. Multiprop not verified |
 
-If Terminal doesn't appear in the payment method dropdown, check the LD flag targeting and multiprop feature for this property.
+If Terminal doesn't appear in the payment method dropdown, check:
+1. The `hardwareTerminal` multiprop feature is enabled for the property (request via #billing_support)
+2. The LD flag `operational.payment-processing.use-terminal-new-payment-drawer` is ON (it's fallthrough=Enabled on stage-ga, so this should be automatic)
 
 ### Hardware terminal setup
 
