@@ -6,14 +6,6 @@ tools:
   - Grep
   - Glob
   - Read
-  - mcp__claude-in-chrome__tabs_context_mcp
-  - mcp__claude-in-chrome__tabs_create_mcp
-  - mcp__claude-in-chrome__navigate
-  - mcp__claude-in-chrome__read_page
-  - mcp__claude-in-chrome__read_console_messages
-  - mcp__claude-in-chrome__read_network_requests
-  - mcp__claude-in-chrome__javascript_tool
-  - mcp__claude-in-chrome__get_page_text
 ---
 
 # Fix MFD Development Environment
@@ -74,16 +66,29 @@ docker exec <container-name> sh -c 'rm -rf /app/node_modules/.cache'
 docker restart <container-name>
 ```
 
-## Browser Inspection (Chrome plugin)
+## Browser Inspection (PinchTab)
 
-```javascript
-// Check which MFEs are loaded from local vs CDN
-Array.from(document.querySelectorAll('script[src]'))
-  .map(s => s.src)
-  .filter(s => s.includes('remoteEntry') || s.includes('cloudbeds-local'))
+Use PinchTab CLI for browser inspection. It uses accessibility-tree snapshots
+instead of screenshots, keeping token usage ~12x lower than screenshot-based tools.
 
-// Check for local dev overrides
-document.cookie.split(';').filter(c => c.includes('front_url') || c.includes('override'))
+```bash
+# Navigate to the failing page
+pinchtab nav "https://hotels.cloudbeds-stage.com/connect/177070#/dashboard"
+
+# Read the page accessibility tree (interactive elements only, capped)
+pinchtab snap --interactive --max-tokens 2000
+
+# Check which MFEs are loaded from local vs CDN
+pinchtab eval 'JSON.stringify(Array.from(document.querySelectorAll("script[src]")).map(s=>s.src).filter(s=>s.includes("remoteEntry")||s.includes("cloudbeds-local")))'
+
+# Check for local dev overrides
+pinchtab eval 'document.cookie.split(";").filter(c=>c.includes("front_url")||c.includes("override")).join("\\n")'
+
+# Read console errors
+pinchtab console --level error
+
+# Check network requests for failures
+pinchtab network --failed
 ```
 
 ## Frontend Container URL Mapping
