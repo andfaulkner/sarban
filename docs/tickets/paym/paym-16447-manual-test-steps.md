@@ -12,29 +12,33 @@ All three conditions must be met for Terminal to appear in the Add Product drawe
 2. **`hardwareTerminal` multiprop feature enabled** (Billing-managed)
 3. **`NewPaymentDrawerEnableTerminalPayments` FF enabled** (LD key: `operational.payment-processing.use-terminal-new-payment-drawer`)
 
-### Staging properties
+### Staging properties (terminal-enabled, Stripe, stage-ga)
 
-| Property | ID | URL | Notes |
-|---|---|---|---|
-| Wylan Test | 304740 | https://hotels.cloudbeds-stage.com/connect/304740#/dashboard | Primary - Stripe + Hardware Terminals enabled by Billing (2023-11-29). LD flag enabled via fallthrough |
-| Alona TEST onboarding US | 335459 | https://hotels.cloudbeds-stage.com/connect/335459#/dashboard | Backup - explicitly targeted in LD flag, has Stripe. Multiprop not verified |
+| Property | ID | Country | Dashboard | Payment Options |
+|---|---|---|---|---|
+| **Home sweet home** | **177070** | US | [dashboard](https://hotels.cloudbeds-stage.com/connect/177070#/dashboard) | [payment options](https://hotels.cloudbeds-stage.com/connect/177070#/settings/payment-options) |
+| Alona TEST onboarding US | 335459 | US | [dashboard](https://hotels.cloudbeds-stage.com/connect/335459#/dashboard) | [payment options](https://hotels.cloudbeds-stage.com/connect/335459#/settings/payment-options) |
+| Phoenix Test | 883351 | CA | [dashboard](https://hotels.cloudbeds-stage.com/connect/883351#/dashboard) | [payment options](https://hotels.cloudbeds-stage.com/connect/883351#/settings/payment-options) |
+| Canada Stripe Onboarding | 196358 | CA | [dashboard](https://hotels.cloudbeds-stage.com/connect/196358#/dashboard) | [payment options](https://hotels.cloudbeds-stage.com/connect/196358#/settings/payment-options) |
+| Spanish Onboarding Plaza | 196977 | ES | [dashboard](https://hotels.cloudbeds-stage.com/connect/196977#/dashboard) | [payment options](https://hotels.cloudbeds-stage.com/connect/196977#/settings/payment-options) |
+| Godzilla Drunk (Adyen) | 176970 | ES | [dashboard](https://hotels.cloudbeds-stage.com/connect/176970#/dashboard) | [payment options](https://hotels.cloudbeds-stage.com/connect/176970#/settings/payment-options) |
 
-If Terminal doesn't appear in the payment method dropdown, check:
-1. The `hardwareTerminal` multiprop feature is enabled for the property (request via #billing_support)
-2. The LD flag `operational.payment-processing.use-terminal-new-payment-drawer` is ON (it's fallthrough=Enabled on stage-ga, so this should be automatic)
+Source: `tests/mock-data/example-hotels.csv` (Terminal=TRUE, Env=Stage, shard=ga). All are Stripe except 176970 (Adyen). LD flag `use-terminal-new-payment-drawer` is fallthrough=Enabled on stage-ga. Properties on us2 (6463641117528078, 3265199139192902, 8907258972864533) are excluded because the LD flag is not configured on that shard.
+
+If Terminal doesn't appear in the payment method dropdown, check the `hardwareTerminal` multiprop feature is enabled (request via #billing_support).
 
 ### Hardware terminal setup
 
-1. Power on the Stripe reader (WisePOS E) and connect it to Wi-Fi — it must be on the same network as your workstation
-2. In MFD, go to **Settings → Payment Options → Hardware Terminal** tab
+1. Power on the Stripe reader (WisePOS E) and connect it to Wi-Fi - it must be on the same network as your workstation
+2. Go to the property's Payment Options page (links above) and open the **Hardware Terminal** tab
 3. Click **Activate** if not already active
 4. Click **Add** and enter the registration code displayed on the reader's screen, then **Save**
 5. The reader should show "Cloudbeds Payments" on its screen once registered
-6. Verify the Payment Gateway mode is set to **Test** (Settings → Payment Options → Payment Gateway)
+6. Verify the Payment Gateway mode is set to **Test** on the same page
 
-The reader stays registered across sessions. On subsequent tests just power it on and make sure it's on Wi-Fi — the modal will discover it automatically.
+The reader stays registered across sessions. On subsequent tests just power it on and connect to Wi-Fi - the terminal modal will discover it automatically.
 
-For a real-hardware charge on a test-mode property, use any physical card — Stripe test mode accepts any card and won't actually charge it. To validate the full tap/insert experience, use a Stripe-issued test card if you have one.
+On a test-mode property, any physical card works - Stripe test mode accepts any card without actually charging it.
 
 ### Simulated reader fallback
 
@@ -56,7 +60,7 @@ sessionStorage.setItem('simulatedCardNumber', '4242424242424242');
 
 ### TC1 — Happy path: terminal charges before product is saved
 
-1. Go to https://hotels.cloudbeds-stage.com/connect/304740#/dashboard
+1. Go to https://hotels.cloudbeds-stage.com/connect/177070#/dashboard
 2. Navigate to a reservation with an open folio
 3. Ensure the Stripe reader is powered on and connected to the network
 4. On the folio, click **Add Product**
