@@ -383,19 +383,21 @@ describe('parseApiResponse', () => {
 // ---------------------------------------------------------------------------
 
 describe('script syntax', () => {
+  // Spawning `node -c` can exceed the default 5s timeout when the full suite
+  // runs in parallel — give these shell-outs extra headroom.
   it('create-pay-by-link.js parses', async () => {
     const { execSync } = await import('node:child_process');
     expect(() =>
       execSync('node -c scripts/staging/create-pay-by-link.js', { encoding: 'utf-8' }),
     ).not.toThrow();
-  });
+  }, 20_000);
 
   it('create-reservation.js parses', async () => {
     const { execSync } = await import('node:child_process');
     expect(() =>
       execSync('node -c scripts/staging/create-reservation.js', { encoding: 'utf-8' }),
     ).not.toThrow();
-  });
+  }, 20_000);
 
   it('cb dispatches create-pbl to Node.js', async () => {
     const { readFileSync } = await import('node:fs');
