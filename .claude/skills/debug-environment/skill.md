@@ -444,6 +444,45 @@ grep '<package>' repos/<consuming-repo>/package.json
 
 **Discovery:** PAYM-16147, April 2026. First publish of `@cloudbeds/payment-tokenization@3.6.0-vcc.0` had `3.5.1` baked into `dist/index.js` because the version was bumped in dist after building. E409 on republish forced a bump to `3.6.0-vcc.1`.
 
+### C2. Property hangs on "LOADING ..." splash with no console errors — `/hotel/get_content` 404 (backend data, not local env)
+
+**Symptoms:**
+- One specific property hangs forever on the legacy "LOADING <HOTEL NAME>..." splash; other properties load fine in the same browser
+- No JS console errors, no dev-server overlay — boot silently never completes
+- Network tab shows `POST /hotel/get_content` → **404**; everything else 2xx
+- Reproduces even with the stage CDN shell (no `front_url` override) — the local dev environment is not the cause
+
+**Root cause:** The legacy controller `get_content` calls `show_404()` when its 4-table inner join returns no row. The join requires: `a_htl_property_content` row with `lang = CURRENT_LANGUAGE`, `a_htl_property_policy` row with `expired_on IS NULL`, plus `a_htl_property` and `a_htl_property_profile` rows. Dummy-pool properties converted to demo (name "Hotel Dummy", `status: demo`) can lose content/policy rows via `Dummy_model::dropHotel`. Known prior incident: PS-2487 / CAB-2497 (April 2025), also HOTELS-14836.
+
+**Diagnosis:** `connect_data/<id>` 200 but `hotel/get_content` 404 → property/profile rows exist, content and/or policy row missing. Confirm on the stage DB (`/cb:db-connect`, needs VPN):
+```sql
+SELECT lang, COUNT(*) FROM a_htl_property_content WHERE property_id=<id> GROUP BY lang;
+SELECT id, expired_on FROM a_htl_property_policy WHERE property_id=<id> ORDER BY id DESC LIMIT 5;
+```
+
+**Fix:** `INSERT ... SELECT` the missing row(s) per CAB-2497's pattern (copy another lang row of the same property, or a donor demo property's row with identifiers overridden). For a missing policy row, `POST /hotel/update_reserva_terms` via an authenticated session also inserts a fresh row through the app.
+
+**Discovery:** 2026-08-21, property 304740 stage. Full details: `docs/investigations/debug-environment-20260821-162000.md`.
+
+### C3. mfd-remotes container crash-looping: esbuild platform mismatch after host-side `npm install`
+
+**Symptoms:**
+- `docker logs mfd-remotes` shows nodemon crash loop with `TransformError`: "You installed esbuild for another platform" — `@esbuild/darwin-arm64` present but `@esbuild/linux-arm64` needed
+- `https://mfd-remotes.cloudbeds-local.com/remotes/dev/remote-entries.json` returns 502/404
+
+**Root cause:** `npm install` was run on the host macOS over the bind-mounted repo, replacing the Linux esbuild platform binary with the darwin one. The container startup's `npm install` is a no-op when the lockfile is satisfied, so it never restores the Linux binary (npm/cli#4828).
+
+**Fix:**
+```bash
+docker exec mfd-remotes sh -c 'rm -rf node_modules/@esbuild/linux-arm64 && npm cache clean --force; npm install --no-save --force @esbuild/linux-arm64@<esbuild version>'
+# VERIFY the binary is non-empty — a 0-byte binary causes an EPIPE "service was stopped" crash:
+docker exec mfd-remotes ls -la node_modules/@esbuild/linux-arm64/bin/esbuild
+docker restart mfd-remotes
+```
+Verify: logs show `Listening at http://0.0.0.0:4480` and the remote-entries.json URL returns 200. Note: any future host-side `npm install` in `repos/mfd-remotes` re-breaks this (npm prunes the other platform's package on every real install).
+
+**Discovery:** 2026-08-21. Full details: `docs/investigations/debug-environment-20260821-162000.md`.
+
 ## Mining Prior Investigations
 
 Before starting Phase 2 diagnosis, check `docs/investigations/debug-environment-*.md` for similar past failures — especially if the Phase 1 report signature matches. The investigation log format is consistent: each file records the invocation, failing URL, Phase 1 report, hypotheses tested, commands run, root cause, and applied fix. Quick scan:
