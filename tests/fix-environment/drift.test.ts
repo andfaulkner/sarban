@@ -72,16 +72,17 @@ describe('fix-environment ↔ debug-environment skill drift', () => {
     expect(script).toMatch(/\/debug-environment/);
   });
 
-  it('script stays narrow — does not automate skill issues 4+ (cookies, DNS, HTTP-vs-HTTPS, proxy, cache)', () => {
+  it('script stays narrow — does not automate skill issues 4+ (cookies, DNS, HTTP-vs-HTTPS, proxy)', () => {
     // Guardrail: we intentionally leave these to Claude. Catching the script
     // quietly growing a cookie/DNS/proxy check prompts a design decision —
     // update this list or move the logic to the skill first.
+    // (rspack cache clearing was promoted to the script in b7d8e85, so it is
+    // no longer on this list.)
     const forbidden = [
       /front_url\s*=/i,
       /document\.cookie/i,
       /dig\s+@/,
       /nslookup/i,
-      /rm -rf .*\.cache/,
     ];
     for (const pattern of forbidden) {
       expect(script).not.toMatch(pattern);
