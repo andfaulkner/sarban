@@ -238,11 +238,12 @@ For each AC item:
    - Navigation: `node scripts/testing/navigate.js --target <page>`
    - Open reservation: `node scripts/testing/navigate.js --target reservation:<id>`
    - Open folio: `node scripts/testing/navigate.js --target folio:<id>`
-3. Use Claude-in-Chrome MCP tools for ad-hoc interactions where no script exists:
-   - `mcp__claude-in-chrome__find` — locate elements
-   - `mcp__claude-in-chrome__computer` — click, type
-   - `mcp__claude-in-chrome__read_page` — read page content
-   - `mcp__claude-in-chrome__javascript_tool` — run JS
+3. Use PinchTab CLI for ad-hoc interactions where no script exists:
+   - `pinchtab snap --interactive` — read interactive elements
+   - `pinchtab click "label"` — click elements by text
+   - `pinchtab fill "label" "value"` — fill form fields
+   - `pinchtab text` — extract page text
+   - `pinchtab eval 'js expression'` — run JavaScript
 4. After each step, report pass/fail and capture a screenshot if relevant
 
 #### 9b: DIFF — Compare post-action state against baseline
