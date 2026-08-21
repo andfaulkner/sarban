@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# Notification hook: for bg-agent sessions, send a replacement notification via
+# terminal-notifier whose click action runs `claude attach <job>` in iTerm2.
+#
+# This is a belt-and-suspenders complement to ~/scripts/claude-resume-fix.sh
+# (the shell wrapper that intercepts `claude --resume` for bg agents).
+# The shell wrapper is the primary fix; this hook provides a better notification
+# subtitle (job name) and click-to-attach for terminal-notifier users.
+#
+# Non-bg sessions: exit 0 → default notification fires unchanged.
+# Bg sessions:     send replacement via terminal-notifier, exit 0 (can't suppress default).
+
+set -uo pipefail
+
+JOB_DIR="${CLAUDE_JOB_DIR:-}"
+
+[[ -z "$JOB_DIR" ]] && exit 0
+command -v terminal-notifier >/dev/null 2>&1 || exit 0
+
+stdin_json="$(cat)"
+message="$(printf '%s' "$stdin_json" | python3 -c "
+import json, sys
+d = json.load(sys.stdin)
+print(d.get('message', ''))" 2>/dev/null || true)"
+
+[[ -z "$message" ]] && exit 0
+
+job_id="$(basename "$JOB_DIR")"
+PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(pwd)}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+OPENER="$SCRIPT_DIR/notification-open-job.sh"
+
+job_name=""
+if [[ -f "$JOB_DIR/state.json" ]]; then
+  job_name="$(python3 -c "
+import json, sys
+with open(sys.argv[1]) as f:
+    print(json.load(f).get('name', ''))
+" "$JOB_DIR/state.json" 2>/dev/null || true)"
+fi
+
+args=(
+  -title "Claude Code"
+  -message "$message"
+  -execute "'$OPENER' '$job_id' '$PROJECT_DIR'"
+  -group "claude-bg-${job_id}"
+)
+
+[[ -n "$job_name" ]] && args+=(-subtitle "$job_name")
+
+terminal-notifier "${args[@]}" &>/dev/null &
+disown
+
+exit 0
