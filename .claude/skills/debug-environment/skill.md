@@ -84,11 +84,11 @@ pinchtab eval 'JSON.stringify(Array.from(document.querySelectorAll("script[src]"
 # Check for local dev overrides
 pinchtab eval 'document.cookie.split(";").filter(c=>c.includes("front_url")||c.includes("override")).join("\\n")'
 
-# Read console errors
-pinchtab console --level error
+# Read console errors (filter with grep)
+pinchtab console 2>&1 | grep -i error
 
-# Check network requests for failures
-pinchtab network --failed
+# Check network requests
+pinchtab network 2>&1 | grep -E "4[0-9]{2}|5[0-9]{2}"
 ```
 
 ## Frontend Container URL Mapping
