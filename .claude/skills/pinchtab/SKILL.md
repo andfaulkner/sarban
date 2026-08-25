@@ -70,9 +70,9 @@ pinchtab snap --max-tokens 1000
 | `pinchtab check "label"` | Check checkbox |
 | `pinchtab eval 'expression'` | Run JavaScript |
 | `pinchtab console` | Read console output |
-| `pinchtab console --level error` | Read only errors |
+| `pinchtab console \| grep ERROR` | Filter to errors |
 | `pinchtab network` | List network requests |
-| `pinchtab network --failed` | Failed requests only |
+| `pinchtab network \| grep "4[0-9]\\|5[0-9]"` | Filter to failures |
 | `pinchtab wait --text "expected"` | Wait for text to appear |
 | `pinchtab wait --timeout 5000` | Wait with custom timeout |
 | `pinchtab tab` | List open tabs |
