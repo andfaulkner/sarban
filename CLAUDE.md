@@ -368,6 +368,7 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 
 ## Investigation Discipline
 
+- When a page crashes or a module federation remote fails to load, check branch alignment across repos first (`./cb branches`) — a repo on `main` while others are on `dev` (or vice versa) causes incompatible remote entries that cascade into misleading errors in unrelated local code
 - Before debugging frontend/container issues, check for stale build caches (rspack, Docker layers, deployed bundles) as a first-class hypothesis — not as a last resort
 - When debugging, enumerate 2-3 hypotheses upfront and check the cheapest one first — do not commit to a single theory and go deep
 - If an investigation path produces no progress within 2-3 steps, pivot autonomously — do not block waiting for user input. Classify stalled theories as **disproven** (evidence contradicts) or **inconclusive** (couldn't verify). Inconclusive theories stay in the pool for revisit with a different approach; disproven ones are eliminated
