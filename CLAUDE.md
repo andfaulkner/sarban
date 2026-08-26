@@ -238,25 +238,6 @@ You **MUST** invoke `/cb-mfe:add-mfe-translations` whenever:
 2. A CI translation check fails on an MFE PR with "missing translation keys" errors
 3. A PR review on an MFE PR shows translation key errors in the annotations
 
-## Documentation Conventions
-
-When asked to create a document about a Jira ticket (or set of tickets), place it in `docs/tickets/` under a subdirectory matching the lowercase Jira project code. Use the following filename format:
-
-```
-docs/tickets/[project]/[project]-[ticket-number]-[short-description-in-dash-case].md
-```
-
-- **Project code**: lowercase (e.g., `paym`, `folio`, `common`)
-- **Ticket number**: numeric only, no prefix repetition
-- **Description**: short, dash-case summary of the work
-
-Examples:
-- `docs/tickets/paym/paym-15232-add-authorization-drawer-to-new-reservation.md`
-- `docs/tickets/folio/folio-8901-fix-payment-method-selector.md`
-- `docs/tickets/common/common-4567-migrate-query-cache-to-v2.md`
-
-For documents covering multiple tickets from the same project, use the primary ticket ID or a descriptive name following the same format.
-
 ## MFD URL Format
 
 MFD uses a **hash router**. URLs follow this pattern:
