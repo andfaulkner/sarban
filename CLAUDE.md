@@ -313,12 +313,6 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 
 - Never run gh CLI, git config writes, or npm install inside the sandbox — these repeatedly fail on the sandbox proxy/deny list; run them outside the sandbox
 
-## Shell Scripts
-
-- Use POSIX-compatible tools by default (no `grep -P` on macOS); prefer `grep -E` or `perl`
-- Watch for `set -euo pipefail` interactions with pipes (e.g., `sed`) — test failure paths explicitly
-- Always test regex patterns against the actual target file before committing
-
 ## Writing Style
 
 - When drafting Slack messages or any content in the user's voice, avoid filler phrases like "circling back", "just following up", or self-deprecating language — match the user's actual concise, direct tone
