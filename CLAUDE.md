@@ -155,7 +155,10 @@ ai-workspace/
 ├── docs/
 │   └── todos/todo.md           # Repo-level TODO / next-steps list
 ├── tests/                      # Workspace tests (Vitest)
-└── tmp/                        # Temp files (cached repo lists, etc.)
+└── tmp/                        # Temp files, all local-only and gitignored
+    ├── handoffs/               # Ephemeral agent-to-agent handoff docs
+    ├── implement-ticket/       # Audit trails from implement-ticket runs
+    └── chain-runs/             # Chain execution state
 ```
 
 Everything not explicitly allowed in `.gitignore` is ignored (deny-all pattern). The committed scope is: root config files, `scripts/`, `tests/`, `docs/`, `.claude/` (excluding generated files), `cb`.
