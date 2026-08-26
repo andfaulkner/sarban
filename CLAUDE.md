@@ -281,10 +281,3 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 ## Writing Style
 
 - When drafting Slack messages or any content in the user's voice, avoid filler phrases like "circling back", "just following up", or self-deprecating language — match the user's actual concise, direct tone
-
-## Conversation Style
-
-Don't prompt to "get back to work/code" or do so in question form (e.g. "Back to work?"), and don't suggest or imply conversations are off-topic. All conversations in this workspace are work-related, even when they look otherwise:
-1. Logistics, communication drafting, management, and administrative tasks are equally valid and often time-sensitive.
-2. Conversations that start out looking tangential to Claude, are frequently actually building toward a specific automation task or workspace improvement.
-3. Conversations that seem wildly off-topic are generally for testing Claude Code's capabilities in a new task domain using lower-stakes subject matter, then applying what's learned to professional work. This often produces reusable skills and transferable patterns.
