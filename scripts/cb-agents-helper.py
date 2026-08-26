@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -271,6 +272,47 @@ def read_pins(jobs_dir):
         except (json.JSONDecodeError, OSError):
             pass
     return []
+
+
+def read_roster():
+    """Read daemon roster.json. Returns {short_id: pid} for live workers."""
+    roster_file = Path.home() / ".claude" / "daemon" / "roster.json"
+    if not roster_file.exists():
+        return {}
+    try:
+        with open(roster_file) as f:
+            data = json.load(f)
+        return {
+            short: w["pid"]
+            for short, w in data.get("workers", {}).items()
+            if "pid" in w
+        }
+    except (json.JSONDecodeError, OSError):
+        return {}
+
+
+def get_rss_kb(pid):
+    """Return RSS in KB for a PID, or None if the process is gone."""
+    try:
+        out = subprocess.check_output(
+            ["ps", "-o", "rss=", "-p", str(pid)],
+            text=True, stderr=subprocess.DEVNULL,
+        ).strip()
+        return int(out) if out else None
+    except (subprocess.CalledProcessError, ValueError):
+        return None
+
+
+def format_mem(kb):
+    """Format kilobytes as a human-readable string (e.g. '42M', '1.2G')."""
+    if kb is None:
+        return "  -  "
+    if kb < 1024:
+        return f"{kb}K"
+    mb = kb / 1024
+    if mb < 1024:
+        return f"{mb:.0f}M"
+    return f"{mb / 1024:.1f}G"
 
 
 # ── Chain clustering ────────────────────────────────────────────────────────
@@ -941,6 +983,8 @@ def cmd_zombies(args):
     # Sort oldest first
     zombies.sort(key=lambda j: j.get("updatedAt", ""))
 
+    roster = read_roster()
+
     print(f"Found {len(zombies)} zombie job(s):\n")
     for job in zombies:
         jid = job["_id"][:8]
@@ -948,9 +992,12 @@ def cmd_zombies(args):
         state = job.get("state", "?")
         age = format_age(job.get("updatedAt", ""))
         created = format_date(job.get("createdAt", ""))
+        pid = roster.get(job["_id"])
+        rss = get_rss_kb(pid) if pid else None
+        mem = format_mem(rss)
         print(
             f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
-            f"{c(DIM, created)} {age:>3s}  {name[:60]}"
+            f"{c(DIM, created)} {age:>3s}  {mem:>5s}  {name[:60]}"
         )
 
     print(
