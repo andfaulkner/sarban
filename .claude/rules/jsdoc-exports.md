@@ -1,5 +1,5 @@
 ---
-globs: ["*.ts", "*.tsx"]
+paths: ["**/*.ts", "**/*.tsx"]
 ---
 
 All exported symbols — functions (including anonymous functions assigned to exported consts), types, interfaces, classes, and constants — must have JSDoc documentation. Apply this to symbols you create or modify, not to pre-existing undocumented exports in the same file. Barrel re-exports (`export { Foo } from './foo'`) don't need JSDoc — document at the source.
