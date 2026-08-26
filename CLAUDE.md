@@ -194,11 +194,6 @@ fix(common): COMMON-456 resolve race condition in query cache
 Essential rules for commit messages:
 - (**MUST**) Lines must stay under 100 characters
 
-### Committing
-
-- Before committing, always unstage sensitive files (e.g., `.secrets`, local env files)
-- Expect pre-commit ESLint hooks to run — auto-fix lint errors and re-commit as needed
-
 ### Pull Request Creation
 
 **Always use the `/create-pr` skill** when creating or updating pull requests.
@@ -209,7 +204,6 @@ The `/create-pr` skill:
 
 ### Git Safety
 
-- Never run bulk destructive git commands like `git checkout origin/<branch> -- .` or `git reset --hard` during merge conflict resolution — these silently revert files
 - After any conflict resolution commit, run `git status` and `git diff --stat` to confirm files are tracked and committed — do not report success based on the command appearing to succeed
 - Verify files are actually committed (not just staged, stashed, or untracked) before reporting them as saved
 
@@ -257,10 +251,6 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 
 - When reading a Slack thread, always read it to the very end (including newest replies) before answering — do not stop partway through
 - Prefer parallel reads over serial when fetching multiple threads or channels
-
-## Sandbox Environment
-
-- Never run gh CLI, git config writes, or npm install inside the sandbox — these repeatedly fail on the sandbox proxy/deny list; run them outside the sandbox
 
 ## Writing Style
 

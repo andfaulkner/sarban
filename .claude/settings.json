@@ -329,6 +329,23 @@
             "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/pre-commit-guard.sh\"",
             "timeout": 180,
             "statusMessage": "Checking staged files and lint before commit"
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/bash-guardrails.sh\"",
+            "timeout": 10,
+            "statusMessage": "Checking bash guardrails"
+          }
+        ]
+      },
+      {
+        "matcher": "Edit|Write|MultiEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/file-guardrails.sh\"",
+            "timeout": 5,
+            "statusMessage": "Checking file guardrails"
           }
         ]
       },
