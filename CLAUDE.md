@@ -310,12 +310,6 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 - Prefer parallel reads over serial when fetching multiple threads or channels
 - When editing Slack canvases or status updates, match the existing formatting conventions exactly (plain ticket links with hyphen separators, no #103 prefixes or em dashes) and preserve the user's deliberate wording/tense
 
-## Slack Communication Reviews
-
-- When asked to review/critique a Slack thread or DM, ask for the direct Slack link rather than searching broadly
-- Do not waver or hedge under user pushback if the data supports your assessment; only update the assessment if presented with new evidence
-- Cite specific evidence — avoid vague qualitative terms
-
 ## Sandbox Environment
 
 - Never run gh CLI, git config writes, or npm install inside the sandbox — these repeatedly fail on the sandbox proxy/deny list; run them outside the sandbox
