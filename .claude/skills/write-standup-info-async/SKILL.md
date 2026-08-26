@@ -66,6 +66,11 @@ These rules are non-negotiable. Violations have caused repeated corrections in p
 - **Bucket B (review-only):** PRs the user reviewed, approved, or merged but did NOT author. Eligible ONLY for a "Reviews" summary bullet.
 - A Bucket B PR NEVER becomes a primary standup line item.
 
+### Completeness and concision
+- **Scan ALL active work-in-progress** (uncommitted changes, recently-touched branches, active PRs) before composing the output — never compose from a partial picture.
+- Filter out trivial/minor items unless explicitly requested.
+- Prefer concise summaries by default; expand only on request.
+
 ## Step 1: Parallel Data Gathering
 
 **DO NOT compute the time window yourself.** The script calculates it correctly from the argument you pass. You will extract the cutoff from its output for use in Slack queries.
