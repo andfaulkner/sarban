@@ -20,49 +20,30 @@ This repo does NOT contain application code. It wraps a dynamic set of child rep
 
 ### `./cb` — Workspace CLI
 
-The primary entry point. Run without arguments for an interactive menu, or pass a subcommand:
+The primary entry point. Run without arguments for an interactive menu, or pass a subcommand. Key commands:
 
 | Command | Description |
 |---------|-------------|
 | `./cb setup` | Configure workspace — migrate/symlink repos, select repos, generate all context |
-| `./cb migrate` | Migrate or symlink repos from another location |
-| `./cb list-repos` | List selected repos with descriptions |
 | `./cb status` | Git status across all selected repos |
 | `./cb branches` | Current branch in each selected repo |
 | `./cb changes` | Compact view of repos with uncommitted changes |
-| `./cb pull` | Pull latest in all selected repos |
 | `./cb diff [repo]` | Show diff for a repo (or all repos with uncommitted changes) |
 | `./cb checkout <branch>` | Checkout a branch in every repo that has it |
-| `./cb log [repo] [n]` | Show recent commits per repo (default: 5) |
-| `./cb pr [repo]` | Show your open PRs per repo (requires gh CLI) |
-| `./cb git <cmd>` | Any multi-repo git subcommand |
+| `./cb git <cmd>` | Any multi-repo git subcommand — use this instead of looping `git -C` over repos |
 | `./cb ticket` | Ticket-aware branch management (create, switch, status, list, archive) |
-| `./cb ticket-<sub>` | Direct shortcuts for ticket subcommands (`ticket-create`, `ticket-switch`, `ticket-status`, `ticket-list`, `ticket-archive`) |
 | `./cb worktree` | Multi-repo worktree orchestration (create, enter, list, remove) |
-| `./cb worktree-<sub>` | Direct shortcuts for worktree subcommands (`worktree-create`, `worktree-enter`, `worktree-list`, `worktree-remove`) |
-| `./cb jira-tickets` | Display your assigned Jira tickets sorted by status |
-| `./cb github-prs` | List your open GitHub pull requests with links |
 | `./cb launch-frontend` | Start the MFE Docker development environment |
 | `./cb fix-environment` | Diagnose and fix local dev environment issues |
-| `./cb rebuild-frontend` | Rebuild frontend Docker containers |
-| `./cb docker-monitor` | Real-time Docker container monitor TUI (stats, logs, actions) |
-| `./cb fix-git` | Fix git credential/auth issues |
-| `./cb standup` | Generate daily standup from recent work |
-| `./cb briefing` | View or generate morning standup briefing (auto-runs at 8:15 AM) |
-| `./cb slack-catchup` | Catch up on Slack — missed messages, unanswered threads, promises |
-| `./cb post-pr` | Post a PR to Slack with tagged reviewers |
-| `./cb chain` | Run a sequence of Claude prompts as chained background agents |
-| `./cb chain-pick` | Interactive picker for a chain prompt file (equivalent to `chain --pick`) |
-| `./cb agents` | Interactive agent dashboard TUI (Enter/→/click opens the job; ← returns; n=new job, p=pin, click headers to sort) |
-| `./cb agents-cli` | Manage background agents (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
+| `./cb rebuild-frontend` | Rebuild frontend Docker containers (stale-cache hypothesis) |
 | `./cb bg` | Launch a categorized background agent (`./cb bg CAT "name" prompt`) |
-| `./cb create-pbl` | Create a Pay By Link on staging |
-| `./cb create-reservation` | Create a test reservation on staging |
-| `./cb open-property` | Open a property dashboard in Chrome |
+| `./cb chain` | Run a sequence of Claude prompts as chained background agents |
+| `./cb agents-cli` | Manage background agents (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
 | `./cb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
 | `./cb regenerate-api-routes` | Regenerate the API route map reference doc |
 | `./cb test` | Run workspace tests |
-| `./cb help` | Show available commands |
+
+Run `./cb help` for the full command list (Jira/GitHub views, Slack tools, standup, staging helpers, and more).
 
 ## Dynamic Repository Context
 
