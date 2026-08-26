@@ -325,6 +325,10 @@ When moving an item to Fully Complete:
 
 ## Voice and Writing Style
 
+When editing any Slack canvas or status update, match the existing formatting
+conventions exactly (plain ticket links with hyphen separators, no #103
+prefixes or em dashes) and preserve the user's deliberate wording and tense.
+
 The entire document is written in first-person personal shorthand:
 
 - **Terse fragments**, not full sentences

@@ -308,7 +308,6 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 
 - When reading a Slack thread, always read it to the very end (including newest replies) before answering — do not stop partway through
 - Prefer parallel reads over serial when fetching multiple threads or channels
-- When editing Slack canvases or status updates, match the existing formatting conventions exactly (plain ticket links with hyphen separators, no #103 prefixes or em dashes) and preserve the user's deliberate wording/tense
 
 ## Sandbox Environment
 
