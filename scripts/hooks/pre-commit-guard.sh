@@ -30,8 +30,8 @@ fi
 cd "$dir" 2>/dev/null || exit 0
 
 staged=$(git diff --cached --name-only 2>/dev/null || true)
-if printf '%s\n' "$staged" | grep -qE '(^|/)\.secrets'; then
-  echo "Blocked: a .secrets file is staged — unstage it before committing." >&2
+if printf '%s\n' "$staged" | grep -qE '(^|/)\.secrets|(^|/)\.env(\.local)?$'; then
+  echo "Blocked: a sensitive file (.secrets / .env / .env.local) is staged — unstage it before committing." >&2
   exit 2
 fi
 
