@@ -304,12 +304,6 @@ The `#/` is critical — do NOT use path-based routes like `/connect/177070/rese
 - Prefer source-map analysis and direct code inspection over browser reproduction when reproducing UI errors is friction-heavy
 - When the user provides a direct link (Slack thread, PR, ticket), use it immediately rather than searching broadly
 
-## Standup Generation
-
-- When generating standups, scan ALL active work-in-progress (uncommitted changes, recently-touched branches, active PRs) before composing the output
-- Filter out trivial/minor items unless explicitly requested
-- Prefer concise summaries by default; expand only on request
-
 ## Slack Workflows
 
 - When reading a Slack thread, always read it to the very end (including newest replies) before answering — do not stop partway through

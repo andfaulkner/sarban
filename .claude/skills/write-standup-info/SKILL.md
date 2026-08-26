@@ -462,6 +462,14 @@ A PR where the user is only a reviewer, approver, or merger (not author)
 belongs in Bucket B. It NEVER becomes a primary standup line item, regardless
 of how significant it looks.
 
+### 6. Scan ALL active work-in-progress before composing
+Uncommitted changes, recently-touched branches, and active PRs must all be
+scanned before the output is composed — never compose from a partial picture.
+
+### 7. Filter trivial items; stay concise
+Filter out trivial/minor items unless explicitly requested. Prefer concise
+summaries by default; expand only on request.
+
 ---
 
 ## Notes
