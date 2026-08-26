@@ -291,16 +291,41 @@ def read_roster():
         return {}
 
 
-def get_rss_kb(pid):
-    """Return RSS in KB for a PID, or None if the process is gone."""
+def _read_process_table():
+    """Return (pid_to_rss, pid_to_children) from a single ps call."""
     try:
         out = subprocess.check_output(
-            ["ps", "-o", "rss=", "-p", str(pid)],
+            ["ps", "-eo", "pid=,ppid=,rss="],
             text=True, stderr=subprocess.DEVNULL,
-        ).strip()
-        return int(out) if out else None
-    except (subprocess.CalledProcessError, ValueError):
+        )
+    except (subprocess.CalledProcessError, OSError):
+        return {}, {}
+    rss_map = {}
+    children = {}
+    for line in out.strip().splitlines():
+        parts = line.split()
+        if len(parts) < 3:
+            continue
+        try:
+            pid, ppid, rss = int(parts[0]), int(parts[1]), int(parts[2])
+        except ValueError:
+            continue
+        rss_map[pid] = rss
+        children.setdefault(ppid, []).append(pid)
+    return rss_map, children
+
+
+def get_tree_rss_kb(pid, rss_map, children):
+    """Return total RSS in KB for a PID and all its descendants."""
+    if pid not in rss_map:
         return None
+    total = rss_map.get(pid, 0)
+    stack = list(children.get(pid, []))
+    while stack:
+        child = stack.pop()
+        total += rss_map.get(child, 0)
+        stack.extend(children.get(child, []))
+    return total
 
 
 def format_mem(kb):
@@ -984,6 +1009,7 @@ def cmd_zombies(args):
     zombies.sort(key=lambda j: j.get("updatedAt", ""))
 
     roster = read_roster()
+    rss_map, children = _read_process_table()
 
     print(f"Found {len(zombies)} zombie job(s):\n")
     for job in zombies:
@@ -993,7 +1019,7 @@ def cmd_zombies(args):
         age = format_age(job.get("updatedAt", ""))
         created = format_date(job.get("createdAt", ""))
         pid = roster.get(job["_id"])
-        rss = get_rss_kb(pid) if pid else None
+        rss = get_tree_rss_kb(pid, rss_map, children) if pid else None
         mem = format_mem(rss)
         print(
             f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
