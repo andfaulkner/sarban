@@ -15,5 +15,3 @@ Types: feat | fix | docs | style | refactor | test | chore | build | ci | perf |
 !`git diff --staged`
 
 Write the commit message, then run `git commit -m "MESSAGE"`.
-
-Do NOT add Co-Authored-By or any Claude attribution.
