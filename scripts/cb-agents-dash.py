@@ -52,6 +52,7 @@ ROW_JOB = "job"
 ROW_CHAIN_HEADER = "chain_header"
 ROW_CHAIN_STEP = "chain_step"
 ROW_GROUP_HEADER = "group_header"
+ROW_SEPARATOR = "separator"
 
 TERMINAL_STATES = {"done", "failed", "stopped"}
 ZOMBIE_STATES = {"blocked", "working"}
@@ -238,7 +239,45 @@ def prepare_rows(
         return _build_chain_rows(enriched, expanded_chains)
     if group_mode in ("category", "date", "state"):
         return _build_grouped_rows(enriched, group_mode)
-    return [_make_job_row(e) for e in enriched]
+    return _insert_tier_separators([_make_job_row(e) for e in enriched])
+
+
+def _make_separator():
+    return {
+        "kind": ROW_SEPARATOR,
+        "id": "",
+        "name": "",
+        "state": "",
+        "date_display": "",
+        "age": "",
+        "category": "",
+        "current": False,
+        "pinned": False,
+        "selectable": False,
+        "indent": 0,
+    }
+
+
+def _insert_tier_separators(rows):
+    """Insert thin separator lines between current/pinned/regular tiers."""
+    if not rows:
+        return rows
+    result = []
+    prev_tier = None
+    for row in rows:
+        if row["kind"] == ROW_SEPARATOR:
+            continue
+        if row.get("current"):
+            tier = "current"
+        elif row.get("pinned"):
+            tier = "pinned"
+        else:
+            tier = "regular"
+        if prev_tier is not None and tier != prev_tier:
+            result.append(_make_separator())
+        result.append(row)
+        prev_tier = tier
+    return result
 
 
 def _sort_enriched(items, sort_key):
@@ -511,6 +550,8 @@ def _build_grouped_rows(enriched, group_mode):
 
 def format_row_plain(row, max_name=55):
     """Format a row as plain text for --render mode."""
+    if row["kind"] == ROW_SEPARATOR:
+        return "  " + "─" * 74
     if row["kind"] == ROW_GROUP_HEADER:
         return row["name"]
     if row["kind"] == ROW_CHAIN_HEADER:
@@ -1208,6 +1249,10 @@ class Dashboard:
 
     def _draw_row(self, y, w, row, is_cursor, is_sel):
         kind = row["kind"]
+
+        if kind == ROW_SEPARATOR:
+            self._safe_addstr(y, 2, "─" * min(w - 4, 74), curses.A_DIM)
+            return
 
         if kind == ROW_GROUP_HEADER:
             # Category group headers take the category's own colour (e.g.
@@ -2138,6 +2183,8 @@ def main():
         if args.render_json:
             safe_rows = []
             for r in rows:
+                if r["kind"] == ROW_SEPARATOR:
+                    continue
                 sr = {k: v for k, v in r.items()}
                 if "tags" not in sr:
                     sr["tags"] = []
