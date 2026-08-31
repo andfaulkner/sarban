@@ -738,6 +738,8 @@ class Dashboard:
             self._action_tag()
         elif ch == ord("u"):
             self._action_unpin()
+        elif ch == ord("x"):
+            self._action_kill()
         elif ch == ord("z"):
             self._action_zombie()
         elif ch == curses.KEY_MOUSE:
@@ -1149,7 +1151,7 @@ class Dashboard:
             )
             foot2 = (
                 " n=new job  p=pin  u=unpin  a=archive  "
-                "t=tag  z=zombie  q=quit"
+                "t=tag  x=kill  z=zombie  q=quit"
             )
             self._safe_addstr(
                 foot_y - 1, 0, foot2[:w],
@@ -1792,6 +1794,50 @@ class Dashboard:
         self.selected.clear()
         self.reload()
         self.flash_msg = f"Unpinned {len(pinned_ids)} job(s)"
+
+    def _action_kill(self):
+        ids = self._resolve_ids(self._get_action_ids())
+        eligible = []
+        for row in self.rows:
+            if (
+                row["id"] in ids
+                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
+            ):
+                eligible.append(row)
+
+        if not eligible:
+            self.flash_msg = "No jobs selected"
+            return
+
+        items = [
+            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:40]}"
+            for r in eligible
+        ]
+        if not self._confirm(
+            f"Delete {len(eligible)} job(s)? (cannot undo)", items
+        ):
+            return
+
+        deleted = 0
+        for row in eligible:
+            jid = row["id"]
+            try:
+                if row.get("state") not in TERMINAL_STATES:
+                    subprocess.run(
+                        ["claude", "stop", jid],
+                        capture_output=True, timeout=10,
+                    )
+                subprocess.run(
+                    ["claude", "rm", jid],
+                    capture_output=True, timeout=10,
+                )
+                deleted += 1
+            except (subprocess.SubprocessError, FileNotFoundError):
+                pass
+
+        self.selected.clear()
+        self.reload()
+        self.flash_msg = f"Deleted {deleted} job(s)"
 
     def _action_zombie(self):
         ids = self._resolve_ids(self._get_action_ids())
