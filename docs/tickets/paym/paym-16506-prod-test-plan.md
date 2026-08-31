@@ -12,6 +12,8 @@ Three things changed the shape of this task:
 1. **The BENG-side flag no longer gates anything.** Commit `b19fa77b` (2026-07-15, BENG-4169)
    replaced `enableStripePaymentElement={enableStripePaymentElementBENG}` with a hardcoded
    `={true}`. It shipped in `v1.17.0` and prod-ga has been on `v1.17.4` since 2026-08-18.
+   **Confirmed in the deployed production bundle** - the prop ships as `enableStripePaymentElement:!0`
+   and the flag key appears in none of the 38 prod chunks (§5a).
 2. **The SDK flag already has prod targeting** - 3 individual properties plus a 118-property
    segment - and it is actively evaluated in prod (last request 2026-08-25T07:47Z).
 3. Therefore **SPE has been rendering in the production booking engine since 2026-08-13**
@@ -40,8 +42,9 @@ $ git grep -n -i "enableStripePaymentElement" origin/main
 origin/main:src/view-layer/components/Payment/PaymentComponent.tsx:249:  enableStripePaymentElement={true}
 ```
 
-Its prod value is irrelevant to rendering. Ticket AC-1 ("Available on client-side SDKs" ON) is
-technically met, but it no longer matters.
+The same is true of the artifact currently served in production - see §5a for the bundle-level
+proof. Its prod value is irrelevant to rendering. Ticket AC-1 ("Available on client-side SDKs" ON)
+is technically met, but it no longer matters.
 
 ### `feature.payment-processing.enable-stripe-payment-element` (project `default`)
 
@@ -258,6 +261,91 @@ a BENG release for a flag the team deliberately removed six weeks ago.
 
 ---
 
+## 5a. Verified against the deployed production bundle
+
+Everything in §1 was confirmed against the artifact actually being served to guests, not just
+source and deployment metadata.
+
+Prod BENG entry point, read from a live page (`hotels.cloudbeds.com/en/reservation/W4KTPI/`):
+
+```
+https://static2.cloudbeds.com/booking-engine/latest/static/js/main.js
+```
+
+All **38** JS chunks listed in
+`https://static2.cloudbeds.com/booking-engine/latest/asset-manifest.json` were downloaded and
+scanned.
+
+**Finding 1 - the prop is hardcoded `true` in the shipped bundle.** Both call sites that hand the
+prop to the SDK carry the literal:
+
+```
+chunks/cb-payment-processor.chunk.js:  enableStripePaymentElement:!0
+chunks/property.chunk.js:              enableStripePaymentElement:!0
+chunks/vendors-cloudbeds-payment-sdk.chunk.js:  enableStripePaymentElement:s   (the SDK's own destructured prop)
+```
+
+`!0` is the minifier's `true`. There is no flag read at either site.
+
+**Finding 2 - the BENG flag key is absent from every prod chunk.**
+
+```
+$ grep -l "enable-stripe-payment-element-beng" chunks/*
+NONE
+```
+
+Control test, so that absence means something: the prod build does ship BENG flag-key literals -
+**52** of them, in
+`default-src_data-layer_models_AssociationInfo_ts-src_data-layer_models_CartTotals_ts-src_data-998164.chunk.js`,
+including six payment-related keys:
+
+```
+feature.booking-engine.inline-non-tokenizable-payments
+feature.booking-engine.show-payment-in-progress-modal
+feature.booking-engine.show-terms-and-conditions-before-payment
+feature.booking-engine.use-external-payment-immersive-experience
+feature.booking-engine.use-external-payment-modal
+feature.booking-engine.use-external-payment-popup
+```
+
+`enable-stripe-payment-element-beng` is not among them, and not anywhere else in the build.
+
+**Finding 3 - the SDK-side gate is live in prod.** The deployed SDK vendor chunk does contain the
+flag key it evaluates:
+
+```
+$ grep -o "feature\.payment-processing\.[a-z0-9.-]*" chunks/vendors-cloudbeds-payment-sdk.chunk.js | sort -u
+feature.payment-processing.allow-cobadged-cards
+feature.payment-processing.enable-stripe-payment-element     <-- the only remaining gate
+feature.payment-processing.pay-by-link-front-error-logging
+feature.payment-processing.use-v3-pay-api-in-pbl
+```
+
+**Conclusion:** in production today, SPE rendering is gated solely by
+`feature.payment-processing.enable-stripe-payment-element` (plus `paymentMethodConfiguration`
+being present and `amount > 0`). This is now confirmed at the artifact level, and it corroborates
+the deployment record:
+
+```
+$ gh api repos/cloudbeds/bookingengine-front/deployments \
+    -q '.[] | select(.environment=="prod-ga") | "\(.created_at)\t\(.ref)"'
+2026-08-18T15:30:19Z  v1.17.4     <- current
+2026-08-13T19:00:03Z  v1.17.0     <- first release containing b19fa77b
+```
+
+Reproduce:
+
+```bash
+curl -s https://static2.cloudbeds.com/booking-engine/latest/asset-manifest.json \
+  | python3 -c "import json,sys; print('\n'.join(sorted({v.lstrip('./') for k,v in json.load(sys.stdin)['files'].items() if k.endswith('.js')})))" \
+  > chunks.txt
+while read -r p; do curl -s "https://static2.cloudbeds.com/booking-engine/latest/$p" -o "chunks/$(basename "$p")"; done < chunks.txt
+grep -l "enable-stripe-payment-element-beng" chunks/*   # expect: no match
+grep -o "enableStripePaymentElement:[^,}]*" chunks/*    # expect: :!0 at BENG call sites
+```
+
+---
+
 ## 6. Blockers and open items
 
 ### B1 - There is no booking-engine kill switch any more
@@ -333,19 +421,9 @@ aws ssm get-parameter --profile cb-prod --with-decryption \
     WHERE apm.key_value = 'cash_app_pay' LIMIT 10;"
 ```
 
-### B4 - No browser confirmation of the deployed prod bundle
+### ~~B4 - No browser confirmation of the deployed prod bundle~~ - RESOLVED 2026-08-25
 
-`hotels.cloudbeds.com` returned `API rate limit exceeded` during the attempted live check, so the
-deployed bundle was not inspected directly. The deployment evidence used instead is git-accurate:
-
-```
-$ gh api repos/cloudbeds/bookingengine-front/deployments \
-    -q '.[] | select(.environment=="prod-ga") | "\(.created_at)\t\(.ref)"'
-2026-08-18T15:30:19Z  v1.17.4     <- current
-2026-08-13T19:00:03Z  v1.17.0     <- first release containing b19fa77b
-```
-
-Confirm during step 0 by grepping the loaded bundle for `enableStripePaymentElement`.
+Confirmed directly against the deployed production artifact. See §5a.
 
 ---
 
