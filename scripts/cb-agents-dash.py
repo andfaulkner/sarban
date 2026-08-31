@@ -101,7 +101,12 @@ def job_row_parts(row, width):
     """
     indent = "      " if row.get("indent") else "  "
     sel_mark = "●" if row.get("_selected") else " "
-    pin = "📌  " if row["pinned"] else "    "
+    if row.get("current"):
+        pin = "🔥  "
+    elif row["pinned"]:
+        pin = "📌  "
+    else:
+        pin = "    "
     cat = f"[{row['category']}]" if row["category"] else ""
     prefix = f"{indent}{sel_mark}   {row['id'][:8]} "
     state_text = f"{row['state']:8s} "
@@ -178,8 +183,10 @@ def fuzzy_match(query, target):
     return qi == len(q)
 
 
-def enrich_job(job, sidecar, pin_set):
+def enrich_job(job, sidecar, pin_set, current_set=None):
     """Add computed display fields to a raw job dict."""
+    if current_set is None:
+        current_set = set()
     jid = job["_id"]
     meta = sidecar.get(jid, {})
     name = job.get("name", "(unnamed)")
@@ -193,6 +200,7 @@ def enrich_job(job, sidecar, pin_set):
         "date_display": _helper.format_date(job.get("createdAt", "")),
         "age": _helper.format_age(job.get("updatedAt", "")),
         "category": cat,
+        "current": jid in current_set,
         "pinned": jid in pin_set,
         "template": job.get("template", ""),
         "tags": meta.get("tags", []),
@@ -205,12 +213,15 @@ def prepare_rows(
     jobs, sidecar, pin_set,
     sort_key="date", group_mode="none",
     filter_query="", expanded_chains=None,
+    current_set=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
         expanded_chains = set()
+    if current_set is None:
+        current_set = set()
 
-    enriched = [enrich_job(j, sidecar, pin_set) for j in jobs]
+    enriched = [enrich_job(j, sidecar, pin_set, current_set) for j in jobs]
 
     if filter_query:
         enriched = [
@@ -231,25 +242,32 @@ def prepare_rows(
 
 
 def _sort_enriched(items, sort_key):
-    """Sort enriched jobs; pinned jobs always float above unpinned ones."""
+    """Sort enriched jobs; current > pinned > unpinned."""
+
+    def _tier(e):
+        if e["current"]:
+            return 2
+        if e["pinned"]:
+            return 1
+        return 0
+
     if sort_key == "date":
         return sorted(
-            items, key=lambda e: (e["pinned"], e["created"]), reverse=True
+            items, key=lambda e: (_tier(e), e["created"]), reverse=True
         )
     if sort_key == "name":
         return sorted(
-            items, key=lambda e: (not e["pinned"], e["name"].lower())
+            items, key=lambda e: (-_tier(e), e["name"].lower())
         )
     if sort_key == "category":
         return sorted(
-            items, key=lambda e: (not e["pinned"], e["category"].lower())
+            items, key=lambda e: (-_tier(e), e["category"].lower())
         )
     if sort_key == "state":
-        return sorted(items, key=lambda e: (not e["pinned"], e["state"]))
+        return sorted(items, key=lambda e: (-_tier(e), e["state"]))
     if sort_key == "age":
-        # Age = time since last update, so most recently updated first.
         return sorted(
-            items, key=lambda e: (e["pinned"], e["updated"]), reverse=True
+            items, key=lambda e: (_tier(e), e["updated"]), reverse=True
         )
     return items
 
@@ -263,6 +281,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "date_display": e["date_display"],
         "age": e["age"],
         "category": e["category"],
+        "current": e.get("current", False),
         "pinned": e["pinned"],
         "selectable": True,
         "indent": indent,
@@ -502,7 +521,7 @@ def format_row_plain(row, max_name=55):
             f"{row['summary']})"
         )
     indent = "      " if row.get("indent") else "  "
-    pin = "P" if row["pinned"] else " "
+    pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
     cat = f"[{row['category']}]" if row["category"] else ""
     return (
         f"{indent}{row['id'][:8]} {row['state']:8s} "
@@ -603,11 +622,29 @@ class Dashboard:
         except curses.error:
             pass
 
+    def _read_current(self):
+        """Read current.json from the jobs directory."""
+        current_file = self.jobs_dir / "current.json"
+        if current_file.exists():
+            try:
+                with open(current_file) as f:
+                    return json.load(f)
+            except (json.JSONDecodeError, OSError):
+                pass
+        return []
+
+    def _write_current(self, ids):
+        """Write current.json to the jobs directory."""
+        with open(self.jobs_dir / "current.json", "w") as f:
+            json.dump(ids, f)
+
     def reload(self):
         self.jobs = _helper.read_jobs(self.jobs_dir)
         self.sidecar = _helper.load_sidecar(self.sidecar_path)
         self.pins = _helper.read_pins(self.jobs_dir)
         self.pin_set = set(self.pins)
+        self.current = self._read_current()
+        self.current_set = set(self.current)
         self.total_jobs = len(self.jobs)
         self._rebuild_rows()
 
@@ -618,6 +655,7 @@ class Dashboard:
             group_mode=GROUP_MODES[self.group_idx],
             filter_query=self.search,
             expanded_chains=self.expanded_chains,
+            current_set=self.current_set,
         )
         if self.cursor >= len(self.rows):
             self.cursor = max(0, len(self.rows) - 1)
@@ -730,14 +768,14 @@ class Dashboard:
             self._peek_job()
         elif ch == ord("n"):
             self._action_new_job()
+        elif ch == ord("c"):
+            self._action_current()
         elif ch == ord("p"):
             self._action_pin()
         elif ch == ord("a"):
             self._action_archive()
         elif ch == ord("t"):
             self._action_tag()
-        elif ch == ord("u"):
-            self._action_unpin()
         elif ch == ord("r"):
             self._action_rename()
         elif ch == ord("K"):
@@ -1154,7 +1192,7 @@ class Dashboard:
                 "Enter/→/click=open  v=peek"
             )
             foot2 = (
-                " n=new  r=rename  p=pin  u=unpin  a=archive  "
+                " n=new  r=rename  c=current  p=pin  a=archive  "
                 "t=tag  K=stop  x=delete  z=zombie  q=quit"
             )
             self._safe_addstr(
@@ -1224,7 +1262,7 @@ class Dashboard:
             (name_text, base_attr),
         ):
             self._safe_addstr(y, x, text, attr)
-            x += len(text) + (1 if "📌" in text else 0)
+            x += len(text) + (1 if ("📌" in text or "🔥" in text) else 0)
 
     def _safe_addstr(self, y, x, text, attr=0):
         h, w = self.scr.getmaxyx()
@@ -1585,6 +1623,40 @@ class Dashboard:
         shown_name = name or "(auto-named)"
         label = f"[{cat}] {shown_name}" if cat else shown_name
         self.flash_msg = f"Launched: {label}"
+
+    def _action_current(self):
+        """c: toggle current-task on the cursor/selected job(s)."""
+        ids = [
+            i for i in self._resolve_ids(self._get_action_ids())
+            if not i.startswith(("chain:", "group:"))
+        ]
+        if not ids:
+            self.flash_msg = "No jobs selected"
+            return
+
+        to_remove = [i for i in ids if i in self.current_set]
+        to_add = [i for i in ids if i not in self.current_set]
+        new_current = [c for c in self.current if c not in to_remove] + to_add
+        self._write_current(new_current)
+
+        keep_id = self.rows[self.cursor]["id"] if self.rows else None
+        self.selected.clear()
+        self.reload()
+        if keep_id:
+            for i, r in enumerate(self.rows):
+                if r["id"] == keep_id:
+                    self.cursor = i
+                    break
+            self._clamp_scroll()
+
+        if to_add and to_remove:
+            self.flash_msg = (
+                f"Marked {len(to_add)} current, unmarked {len(to_remove)}"
+            )
+        elif to_add:
+            self.flash_msg = f"Marked {len(to_add)} as current task"
+        else:
+            self.flash_msg = f"Unmarked {len(to_remove)} current task(s)"
 
     def _action_pin(self):
         """
