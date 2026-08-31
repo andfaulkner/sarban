@@ -105,13 +105,21 @@ if [[ "$1" == "dash" ]]; then
   shift
   RESUME_FILE="$(mktemp "${TMPDIR:-/tmp}/cb-agents-resume.XXXXXX")"
   trap 'rm -f "$RESUME_FILE"' EXIT
+  SELECT_ID=""
   while true; do
-    python3 "$DASH" --resume-file "$RESUME_FILE" "$@" || rc=$?
+    SELECT_ARGS=()
+    if [[ -n "$SELECT_ID" ]]; then
+      SELECT_ARGS=(--select "$SELECT_ID")
+    fi
+    python3 "$DASH" --resume-file "$RESUME_FILE" "${SELECT_ARGS[@]}" "$@" || rc=$?
     rc=${rc:-0}
     if [[ $rc -ne 42 ]] || [[ ! -s "$RESUME_FILE" ]]; then
       break
     fi
-    eval "$(cat "$RESUME_FILE")" || true
+    # Line 1: command to run, Line 2: job ID to re-select on return
+    HANDOFF_CMD="$(sed -n '1p' "$RESUME_FILE")"
+    SELECT_ID="$(sed -n '2p' "$RESUME_FILE")"
+    eval "$HANDOFF_CMD" || true
     : > "$RESUME_FILE"
     rc=0
   done

@@ -565,7 +565,7 @@ class Dashboard:
     # Exit code that signals the bash wrapper to run the resume command.
     EXIT_HANDOFF = 42
 
-    def __init__(self, stdscr, paths, resume_file=None):
+    def __init__(self, stdscr, paths, resume_file=None, select_id=""):
         self.scr = stdscr
         self.jobs_dir = paths[0]
         self.sidecar_path = paths[1]
@@ -593,6 +593,8 @@ class Dashboard:
         self._enable_mouse()
 
         self.reload()
+        if select_id:
+            self._select_by_id(select_id)
 
     def _enable_mouse(self):
         """Turn on click + wheel reporting (re-run after curses suspends)."""
@@ -632,6 +634,14 @@ class Dashboard:
             self.scroll += 1
         if self.scroll > max(0, len(self.rows) - avail):
             self.scroll = max(0, len(self.rows) - avail)
+
+    def _select_by_id(self, jid):
+        """Position the cursor on the row matching job ID."""
+        for i, r in enumerate(self.rows):
+            if r["id"] == jid:
+                self.cursor = i
+                self._clamp_scroll()
+                return
 
     def run(self):
         while True:
@@ -1016,6 +1026,7 @@ class Dashboard:
             )
             with open(self.resume_file, "w") as f:
                 f.write(cmd + "\n")
+                f.write(jid + "\n")
             self.handoff_exit = True
             return
 
@@ -1034,6 +1045,7 @@ class Dashboard:
         self.scr.timeout(100)
         self._enable_mouse()
         self.reload()
+        self._select_by_id(jid)
 
     # ── Drawing ────────────────────────────────────────────────────────
 
@@ -1842,6 +1854,8 @@ def _build_args():
     p.add_argument("--archive-log", default="")
     p.add_argument("--resume-file", default="",
                    help="Temp file for bash-wrapper hand-off commands")
+    p.add_argument("--select", default="",
+                   help="Job ID to pre-select on launch (cursor lands here)")
     return p
 
 
@@ -1931,10 +1945,15 @@ def main():
     os.environ.setdefault("ESCDELAY", "25")
 
     resume_file = args.resume_file or ""
+    select_id = args.select or ""
     handoff = [False]
 
     def curses_main(stdscr):
-        dash = Dashboard(stdscr, paths, resume_file=resume_file or None)
+        dash = Dashboard(
+            stdscr, paths,
+            resume_file=resume_file or None,
+            select_id=select_id,
+        )
         dash.run()
         handoff[0] = dash.handoff_exit
 
