@@ -738,6 +738,10 @@ class Dashboard:
             self._action_tag()
         elif ch == ord("u"):
             self._action_unpin()
+        elif ch == ord("r"):
+            self._action_rename()
+        elif ch == ord("K"):
+            self._action_stop()
         elif ch == ord("x"):
             self._action_kill()
         elif ch == ord("z"):
@@ -1150,8 +1154,8 @@ class Dashboard:
                 "Enter/→/click=open  v=peek"
             )
             foot2 = (
-                " n=new job  p=pin  u=unpin  a=archive  "
-                "t=tag  x=kill  z=zombie  q=quit"
+                " n=new  r=rename  p=pin  u=unpin  a=archive  "
+                "t=tag  K=stop  x=delete  z=zombie  q=quit"
             )
             self._safe_addstr(
                 foot_y - 1, 0, foot2[:w],
@@ -1302,21 +1306,23 @@ class Dashboard:
             if ch == ord("n") or ch == ord("N") or ch == 27:
                 return False
 
-    def _input_prompt(self, prompt_text, allow_empty=False):
+    def _input_prompt(self, prompt_text, allow_empty=False, initial=""):
         """
         Single-line text input (used by actions like tag). Returns the
         entered string, or None on Esc. A blank Enter returns None unless
         allow_empty is set (then it returns "" so callers can tell
         "skipped" apart from "cancelled").
         """
-        return self._edit_text(prompt_text, allow_empty=allow_empty)
+        return self._edit_text(
+            prompt_text, allow_empty=allow_empty, initial=initial,
+        )
 
     # Visible height cap for the multiline editor box.
     MAX_EDIT_LINES = 8
 
     def _edit_text(
         self, label, multiline=False, allow_empty=False,
-        required=False, confirm_cancel=False, hint="",
+        required=False, confirm_cancel=False, hint="", initial="",
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -1333,7 +1339,7 @@ class Dashboard:
         - confirm_cancel: Esc asks "press y to discard" before returning
           None instead of cancelling immediately.
         """
-        buf, cur = "", 0
+        buf, cur = initial, len(initial)
         curses.curs_set(1)
         try:
             while True:
@@ -1794,6 +1800,97 @@ class Dashboard:
         self.selected.clear()
         self.reload()
         self.flash_msg = f"Unpinned {len(pinned_ids)} job(s)"
+
+    def _action_rename(self):
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
+            return
+        jid = row["id"]
+
+        new_name = self._input_prompt(
+            f"Rename {jid[:8]}", initial=row["name"],
+        )
+        if not new_name:
+            return
+
+        state_file = self.jobs_dir / jid / "state.json"
+        if not state_file.exists():
+            self.flash_msg = "state.json not found"
+            return
+
+        try:
+            with open(state_file) as f:
+                sdata = json.load(f)
+        except (OSError, json.JSONDecodeError):
+            self.flash_msg = "Failed to read state.json"
+            return
+
+        old_name = sdata.get("name", "")
+        if old_name == new_name:
+            self.flash_msg = "Name unchanged"
+            return
+
+        sdata["name"] = new_name
+        sdata["nameSource"] = "user"
+        with open(state_file, "w") as f:
+            json.dump(sdata, f, indent=2, ensure_ascii=False)
+
+        if jid not in self.sidecar:
+            self.sidecar[jid] = {}
+        self.sidecar[jid].setdefault("originalName", old_name)
+        from datetime import datetime, timezone
+        self.sidecar[jid]["renamedAt"] = (
+            datetime.now(timezone.utc).isoformat()
+        )
+        cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
+        if cat_match:
+            self.sidecar[jid]["category"] = cat_match.group(1)
+        _helper.save_sidecar(self.sidecar_path, self.sidecar)
+
+        self.reload()
+        self._select_by_id(jid)
+        self.flash_msg = f"Renamed → {new_name[:50]}"
+
+    def _action_stop(self):
+        ids = self._resolve_ids(self._get_action_ids())
+        live_rows = []
+        for row in self.rows:
+            if (
+                row["id"] in ids
+                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
+                and row.get("state") not in TERMINAL_STATES
+            ):
+                live_rows.append(row)
+
+        if not live_rows:
+            self.flash_msg = "No running jobs selected"
+            return
+
+        items = [
+            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:40]}"
+            for r in live_rows
+        ]
+        if not self._confirm(
+            f"Stop {len(live_rows)} job(s)? (claude stop)", items
+        ):
+            return
+
+        stopped = 0
+        for row in live_rows:
+            try:
+                subprocess.run(
+                    ["claude", "stop", row["id"]],
+                    capture_output=True, timeout=10,
+                )
+                stopped += 1
+            except (subprocess.SubprocessError, FileNotFoundError):
+                pass
+
+        self.selected.clear()
+        self.reload()
+        self.flash_msg = f"Stopped {stopped} job(s)"
 
     def _action_kill(self):
         ids = self._resolve_ids(self._get_action_ids())
