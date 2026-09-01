@@ -659,7 +659,12 @@ class Dashboard:
     def _enable_mouse(self):
         """Turn on click + wheel reporting (re-run after curses suspends)."""
         try:
-            curses.mousemask(curses.ALL_MOUSE_EVENTS)
+            # REPORT_MOUSE_POSITION is required on mouse-v1 curses builds
+            # (macOS python3): they have no BUTTON5 bit, and wheel-down
+            # arrives as a bare position event that ALL_MOUSE_EVENTS masks out.
+            curses.mousemask(
+                curses.ALL_MOUSE_EVENTS | curses.REPORT_MOUSE_POSITION
+            )
         except curses.error:
             pass
 
@@ -838,6 +843,33 @@ class Dashboard:
             return
         self._on_mouse(mx, my, bstate)
 
+    # All press/click/release bits for buttons 1-4, used to tell a real
+    # button event apart from a bare wheel-down position event.
+    _BUTTON_BITS = 0
+    for _b in range(1, 5):
+        for _ev in (
+            "PRESSED", "RELEASED", "CLICKED",
+            "DOUBLE_CLICKED", "TRIPLE_CLICKED",
+        ):
+            _BUTTON_BITS |= getattr(curses, f"BUTTON{_b}_{_ev}", 0)
+    del _b, _ev
+
+    @classmethod
+    def _is_wheel_down(cls, bstate):
+        """
+        Wheel-down is BUTTON5_PRESSED where the curses build defines it.
+        Mouse-v1 builds (macOS python3) have no button-5 bit at all and
+        deliver wheel-down as a REPORT_MOUSE_POSITION event with no
+        button-1..4 bits set.
+        """
+        b5 = getattr(curses, "BUTTON5_PRESSED", 0)
+        if b5:
+            return bool(bstate & b5)
+        return bool(
+            bstate & curses.REPORT_MOUSE_POSITION
+            and not bstate & cls._BUTTON_BITS
+        )
+
     def _on_mouse(self, mx, my, bstate):
         """
         Route a mouse event:
@@ -845,10 +877,10 @@ class Dashboard:
         - a click on the column-header row (y=2) sorts by that column;
         - a click on a job row opens it (chain headers toggle expansion).
         """
-        if bstate & getattr(curses, "BUTTON4_PRESSED", 0):
+        if bstate & curses.BUTTON4_PRESSED:
             self._move_cursor(-3)
             return
-        if bstate & getattr(curses, "BUTTON5_PRESSED", 0):
+        if self._is_wheel_down(bstate):
             self._move_cursor(3)
             return
         click_mask = (
