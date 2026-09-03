@@ -63,6 +63,8 @@ ZOMBIE_STATES = {"blocked", "working"}
 # fields built by job_row_parts() share these widths — change both together
 # (test: "columns align with their data" in tests/cb-agents/unit.test.ts).
 # Age is right-aligned (numeric column) and 4 wide to fit values like "12mo".
+# Mem is the live process-tree RSS of the job's worker (same source as
+# `cb agents-cli zombies`); jobs with no live worker show "-".
 HEADER_SEGMENTS = [
     ("  ", None),                  # left margin
     ("Sel ", None),                # 1-cell mark + 3 spaces in rows
@@ -70,6 +72,7 @@ HEADER_SEGMENTS = [
     ("State    ", "state"),        # 8-char state + space
     ("Date     ", "date"),         # 8-char yy-mm-dd + space
     (" Age ", "age"),              # 4-char right-aligned age + space
+    ("  Mem ", None),              # 5-char right-aligned RSS + space
     ("Pin ", None),                # 2-cell pin glyph + 2 spaces
     ("Category     ", "category"), # 12-char category + space
     ("Name", "name"),
@@ -111,9 +114,10 @@ def job_row_parts(row, width):
     cat = f"[{row['category']}]" if row["category"] else ""
     prefix = f"{indent}{sel_mark}   {row['id'][:8]} "
     state_text = f"{row['state']:8s} "
-    mid = f"{row['date_display']:8s} {row['age']:>4s} {pin}"
+    mem = row.get("mem", "") or "-"
+    mid = f"{row['date_display']:8s} {row['age']:>4s} {mem:>5s} {pin}"
     cat_text = f"{cat[:12]:12s} "
-    name_text = row["name"][: max(0, width - 55)]
+    name_text = row["name"][: max(0, width - 61)]
     return prefix, state_text, mid, cat_text, name_text
 
 
@@ -184,10 +188,40 @@ def fuzzy_match(query, target):
     return qi == len(q)
 
 
-def enrich_job(job, sidecar, pin_set, current_set=None):
+def format_mem_short(kb):
+    """RSS in KB as a compact column value ('42M', '1.2G'); '-' if unknown."""
+    if kb is None:
+        return "-"
+    return _helper.format_mem(kb).strip()
+
+
+def build_mem_map(jobs):
+    """
+    {job_id: rss_kb} for jobs with a live worker in the daemon roster,
+    summing the worker's whole process tree (one ps call). Jobs without a
+    worker are omitted.
+    """
+    roster = _helper.read_roster()
+    if not roster:
+        return {}
+    rss_map, children = _helper._read_process_table()
+    mem = {}
+    for j in jobs:
+        pid = roster.get(j["_id"])
+        if not pid:
+            continue
+        kb = _helper.get_tree_rss_kb(pid, rss_map, children)
+        if kb is not None:
+            mem[j["_id"]] = kb
+    return mem
+
+
+def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
     """Add computed display fields to a raw job dict."""
     if current_set is None:
         current_set = set()
+    if mem_map is None:
+        mem_map = {}
     jid = job["_id"]
     meta = sidecar.get(jid, {})
     name = job.get("name", "(unnamed)")
@@ -200,6 +234,8 @@ def enrich_job(job, sidecar, pin_set, current_set=None):
         "updated": job.get("updatedAt", ""),
         "date_display": _helper.format_date(job.get("createdAt", "")),
         "age": _helper.format_age(job.get("updatedAt", "")),
+        "mem_kb": mem_map.get(jid),
+        "mem": format_mem_short(mem_map.get(jid)),
         "category": cat,
         "current": jid in current_set,
         "pinned": jid in pin_set,
@@ -214,7 +250,7 @@ def prepare_rows(
     jobs, sidecar, pin_set,
     sort_key="date", group_mode="none",
     filter_query="", expanded_chains=None,
-    current_set=None,
+    current_set=None, mem_map=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
@@ -222,7 +258,9 @@ def prepare_rows(
     if current_set is None:
         current_set = set()
 
-    enriched = [enrich_job(j, sidecar, pin_set, current_set) for j in jobs]
+    enriched = [
+        enrich_job(j, sidecar, pin_set, current_set, mem_map) for j in jobs
+    ]
 
     if filter_query:
         enriched = [
@@ -250,6 +288,7 @@ def _make_separator():
         "state": "",
         "date_display": "",
         "age": "",
+        "mem": "",
         "category": "",
         "current": False,
         "pinned": False,
@@ -319,6 +358,8 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "state": e["state"],
         "date_display": e["date_display"],
         "age": e["age"],
+        "mem": e.get("mem", "-"),
+        "mem_kb": e.get("mem_kb"),
         "category": e["category"],
         "current": e.get("current", False),
         "pinned": e["pinned"],
@@ -374,6 +415,10 @@ def _build_chain_rows(enriched, expanded_chains):
             ),
             "age": (
                 _helper.format_age(max(updates)) if updates else ""
+            ),
+            "mem": format_mem_short(
+                sum(s["mem_kb"] for s in cl["steps"] if s.get("mem_kb"))
+                or None
             ),
             "category": (
                 cl["steps"][0]["category"] if cl["steps"] else ""
@@ -539,7 +584,7 @@ def _build_grouped_rows(enriched, group_mode):
             "kind": ROW_GROUP_HEADER,
             "id": f"group:{gname}",
             "name": f"── {gname} ({len(items)}) ──",
-            "state": "", "date_display": "", "age": "",
+            "state": "", "date_display": "", "age": "", "mem": "",
             "category": "", "pinned": False,
             "selectable": False, "indent": 0,
         })
@@ -591,9 +636,10 @@ def format_row_plain(row, max_name=55):
     indent = "      " if row.get("indent") else "  "
     pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
     cat = f"[{row['category']}]" if row["category"] else ""
+    mem = row.get("mem", "") or "-"
     return (
         f"{indent}{row['id'][:8]} {row['state']:8s} "
-        f"{row['date_display']:8s} {row['age']:>4s} {pin} "
+        f"{row['date_display']:8s} {row['age']:>4s} {mem:>5s} {pin} "
         f"{cat:12s} {row['name'][:max_name]}"
     )
 
@@ -718,6 +764,7 @@ class Dashboard:
         self.pin_set = set(self.pins)
         self.current = self._read_current()
         self.current_set = set(self.current)
+        self.mem_map = build_mem_map(self.jobs)
         self.total_jobs = len(self.jobs)
         self._rebuild_rows()
 
@@ -729,6 +776,7 @@ class Dashboard:
             filter_query=self.search,
             expanded_chains=self.expanded_chains,
             current_set=self.current_set,
+            mem_map=self.mem_map,
         )
         if self.cursor >= len(self.rows):
             self.cursor = max(0, len(self.rows) - 1)
@@ -2210,6 +2258,7 @@ def main():
             group_mode=args.group,
             filter_query=args.filter,
             expanded_chains=expanded,
+            mem_map=build_mem_map(jobs),
         )
         if args.render_json:
             safe_rows = []
