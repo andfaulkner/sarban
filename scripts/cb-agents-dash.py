@@ -28,6 +28,7 @@ import json
 import re
 import shlex
 import os
+import signal
 import subprocess
 import sys
 import textwrap
@@ -805,7 +806,7 @@ class Dashboard:
     def run(self):
         while True:
             self.draw()
-            ch = self.scr.getch()
+            ch = self._getch()
             if ch == -1:
                 continue
             if self.flash_msg:
@@ -818,6 +819,17 @@ class Dashboard:
                     return
             if self.handoff_exit:
                 return
+
+    def _getch(self):
+        """
+        Read one key. A raw Ctrl-C byte (ETX) — delivered when the tty is
+        not generating SIGINT — is turned into KeyboardInterrupt so Ctrl-C
+        always quits the dashboard instead of being swallowed.
+        """
+        ch = self.scr.getch()
+        if ch == 3:
+            raise KeyboardInterrupt
+        return ch
 
     def _read_escape_seq(self):
         """
@@ -1118,7 +1130,7 @@ class Dashboard:
             scroll = min(max(0, scroll), max_scroll)
             self._draw_thread(row, lines, scroll, h, w)
 
-            ch = self.scr.getch()
+            ch = self._getch()
             if ch == -1:
                 continue
             if ch in (curses.KEY_LEFT, ord("h"), ord("q")) or (
@@ -1494,7 +1506,7 @@ class Dashboard:
             )
 
             self.scr.refresh()
-            ch = self.scr.getch()
+            ch = self._getch()
             if ch == ord("y") or ch == ord("Y"):
                 return True
             if ch == ord("n") or ch == ord("N") or ch == 27:
@@ -1538,7 +1550,7 @@ class Dashboard:
         try:
             while True:
                 self._draw_editor(label, buf, cur, multiline, hint)
-                ch = self.scr.getch()
+                ch = self._getch()
                 if ch == -1:
                     continue
                 if ch == 27:
@@ -2367,10 +2379,16 @@ def main():
         dash.run()
         handoff[0] = dash.handoff_exit
 
+    # Make sure Ctrl-C reaches us even if the parent started us with SIGINT
+    # ignored (Python then leaves the handler as SIG_IGN and Ctrl-C would be
+    # silently dropped).
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         curses.wrapper(curses_main)
     except KeyboardInterrupt:
-        pass  # Ctrl-C exits the dashboard cleanly, same as q/Esc
+        # Ctrl-C: curses.wrapper has already restored the terminal. Exit
+        # with the conventional SIGINT status so the bash wrapper stops.
+        sys.exit(130)
     if handoff[0]:
         sys.exit(Dashboard.EXIT_HANDOFF)
 

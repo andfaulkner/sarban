@@ -1208,6 +1208,87 @@ print("FOOTER=" + str("^R=rename" in draw and " r=rename" not in draw))
     expect(stdout).toContain("FOOTER=True");
   });
 
+  it("Ctrl-C: raw ETX raises KeyboardInterrupt; main reinstalls SIGINT and exits 130", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+class FakeScr:
+    def __init__(self, keys): self.keys = list(keys)
+    def getch(self): return self.keys.pop(0)
+fake = types.SimpleNamespace(scr=FakeScr([ord("q"), 3]))
+fake._getch = types.MethodType(mod.Dashboard._getch, fake)
+print("PASSTHRU=" + str(fake._getch() == ord("q")))
+try:
+    fake._getch(); print("ETX=no-raise")
+except KeyboardInterrupt:
+    print("ETX=KeyboardInterrupt")
+
+main_src = inspect.getsource(mod.main)
+print("SIGINT_RESET=" + str("signal.signal(signal.SIGINT, signal.default_int_handler)" in main_src))
+print("EXIT_130=" + str("sys.exit(130)" in main_src))
+# every interactive key loop reads through _getch (raw-ETX safe)
+cls_src = open('${CB_AGENTS_DASH}').read()
+loops = cls_src.count("ch = self._getch()")
+direct = cls_src.count("ch = self.scr.getch()")
+print("LOOPS_USE_GETCH=" + str(loops >= 4 and direct == 1))  # the 1 is inside _getch itself
+`]);
+    expect(stdout).toContain("PASSTHRU=True");
+    expect(stdout).toContain("ETX=KeyboardInterrupt");
+    expect(stdout).toContain("SIGINT_RESET=True");
+    expect(stdout).toContain("EXIT_130=True");
+    expect(stdout).toContain("LOOPS_USE_GETCH=True");
+  });
+
+  it("Ctrl-C on a real pty quits the dashboard even when SIGINT was inherited ignored", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import os, pty, select, signal, subprocess, sys, time, threading
+try:
+    m, s = pty.openpty()
+except OSError:
+    print("PTY_UNAVAILABLE"); sys.exit(0)
+jobs = '${jobsDir}'
+env = dict(os.environ, TERM="xterm-256color", LINES="30", COLUMNS="100",
+           CB_AGENTS_JOBS_DIR=jobs, CB_AGENTS_SIDECAR=jobs + "/sidecar.json",
+           CB_AGENTS_ARCHIVE_DIR=jobs + "/archive", CB_AGENTS_ARCHIVE_LOG=jobs + "/archive.log")
+def pre():
+    os.login_tty(s)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+p = subprocess.Popen([sys.executable, '${CB_AGENTS_DASH}'], env=env, preexec_fn=pre,
+                     close_fds=True, pass_fds=(s,))
+os.close(s)
+got = [b""]
+def drain():
+    while True:
+        try:
+            r, _, _ = select.select([m], [], [], 0.2)
+            if r: got[0] += os.read(m, 4096)
+            elif p.poll() is not None: return
+        except OSError: return
+threading.Thread(target=drain, daemon=True).start()
+t = time.time()
+while time.time() < t + 5 and b"cb agents" not in got[0]: time.sleep(0.1)
+time.sleep(0.5)
+os.write(m, b"\x03")
+try:
+    rc = p.wait(timeout=4)
+except subprocess.TimeoutExpired:
+    p.kill(); p.wait(); rc = "TIMEOUT"
+print("PAINTED=" + str(b"cb agents" in got[0]))
+print("RC=" + str(rc))
+`]);
+    if (stdout.includes("PTY_UNAVAILABLE")) {
+      console.warn("pty allocation unavailable in this environment; Ctrl-C pty test skipped");
+      return;
+    }
+    expect(stdout).toContain("PAINTED=True");
+    expect(stdout).toContain("RC=130");
+  });
+
   it("sort_key_at_x maps header columns to sort modes", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
