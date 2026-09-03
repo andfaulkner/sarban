@@ -897,7 +897,7 @@ class Dashboard:
             self._action_archive()
         elif ch == ord("t"):
             self._action_tag()
-        elif ch == ord("r"):
+        elif ch == 18:  # Ctrl-R
             self._action_rename()
         elif ch == ord("K"):
             self._action_stop()
@@ -1340,7 +1340,7 @@ class Dashboard:
                 "Enter/→/click=open  v=peek"
             )
             foot2 = (
-                " n=new  r=rename  c=current  p=pin  a=archive  "
+                " n=new  ^R=rename  c=current  p=pin  a=archive  "
                 "t=tag  K=stop  x=delete  z=zombie  q=quit"
             )
             self._safe_addstr(

@@ -1190,6 +1190,24 @@ print("MOUSE=" + str('KEY_MOUSE' in src and '_handle_mouse' in src))
     expect(stdout).toContain("MOUSE=True");
   });
 
+  it("hotkey map: Ctrl-R renames (plain r is free)", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._handle_key)
+draw = inspect.getsource(mod.Dashboard.draw)
+print("CTRL_R_RENAME=" + str("ch == 18" in src and "_action_rename" in src))
+print("PLAIN_R_FREE=" + str('ord("r")' not in src))
+print("FOOTER=" + str("^R=rename" in draw and " r=rename" not in draw))
+`]);
+    expect(stdout).toContain("CTRL_R_RENAME=True");
+    expect(stdout).toContain("PLAIN_R_FREE=True");
+    expect(stdout).toContain("FOOTER=True");
+  });
+
   it("sort_key_at_x maps header columns to sort modes", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
