@@ -1941,6 +1941,91 @@ print("EDIT_DOWN=" + repr(out))
     expect(stdout).toContain("EDIT_DOWN='the quick |brown fox jumps'");
   });
 
+  it("editor: /slash autocompletion — discovery, matching, Tab/Enter accept, Esc hides", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+import curses, json, os, tempfile
+from pathlib import Path
+
+# --- discovery over a synthetic project + home ---
+root = Path(tempfile.mkdtemp())
+proj, home = root / "proj", root / "home"
+(proj / ".claude/skills/review-pr").mkdir(parents=True)
+(proj / ".claude/skills/review-pr/SKILL.md").write_text("---" + chr(10) + "name: review-pr" + chr(10) + "---" + chr(10) + "body")
+(proj / ".claude/skills/dirname-only").mkdir(parents=True)
+(proj / ".claude/skills/dirname-only/SKILL.md").write_text("no frontmatter")
+(proj / ".claude/commands").mkdir(parents=True)
+(proj / ".claude/commands/qc.md").write_text("quick commit")
+(home / ".claude/skills/user-skill").mkdir(parents=True)
+(home / ".claude/skills/user-skill/SKILL.md").write_text("---" + chr(10) + "name: user-skill" + chr(10) + "---")
+plug = home / ".claude/plugins/cache/mkt/cb/1.0"
+(plug / "skills/review").mkdir(parents=True)
+(plug / "skills/review/SKILL.md").write_text("x")
+(plug / "commands").mkdir(parents=True)
+(plug / "commands/ship.md").write_text("x")
+(home / ".claude/plugins").mkdir(parents=True, exist_ok=True)
+(home / ".claude/plugins/installed_plugins.json").write_text(json.dumps(
+    {"version": 2, "plugins": {"cb@mkt": [{"installPath": str(plug)}],
+                               "gone@mkt": [{"installPath": str(root / "missing")}]}}))
+print("DISCOVER=" + repr(mod.discover_skills(proj, home)))
+
+# --- token + matching ---
+print("TOK_START=" + repr(mod.slash_token("/rev", 4)))
+print("TOK_MID=" + repr(mod.slash_token("/review-pr https://x", 3)))
+print("TOK_AFTER_SPACE=" + repr(mod.slash_token("/review-pr https://x", 12)))
+print("TOK_NOT_SLASH=" + repr(mod.slash_token("fix /rev", 8)))
+print("TOK_EMPTY=" + repr(mod.slash_token("/", 1)))
+skills = ["cb:review", "commit", "review-pr", "rename-job", "qc"]
+print("MATCH_PREFIX_FIRST=" + repr(mod.match_skills(skills, "re")))
+print("MATCH_SUBSTR=" + repr(mod.match_skills(skills, "view")))
+print("MATCH_ALL=" + repr(mod.match_skills(skills, "")))
+
+# --- editor flow with a stubbed skill list ---
+def run_ac(keys):
+    d = types.SimpleNamespace(scr=FakeScr(keys), flash_msg="")
+    popups = []
+    d._skills = lambda: skills
+    d._getch = types.MethodType(mod.Dashboard._getch, d)
+    d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
+    d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
+    d._draw_editor = lambda *a, **k: popups.append(d._ac)
+    d._confirm = lambda *a, **k: True
+    d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
+    out = d._edit_text("t", multiline=True, allow_empty=True, complete_slash=True)
+    return out, popups
+out, popups = run_ac(typed("/rev") + [9] + typed("https://x") + [10])
+print("TAB_ACCEPT=" + repr(out))
+print("POPUP_SHOWN=" + repr(popups[4]))                # after typing "/rev"
+print("POPUP_GONE_AFTER=" + str(popups[5] is None))    # cursor now past the word
+out, _ = run_ac(typed("/re") + [curses.KEY_DOWN, 10] + typed("x") + [10])
+print("ENTER_PICKS_SECOND=" + repr(out))
+out, _ = run_ac(typed("/review-pr") + [10])
+print("ENTER_EXACT_SUBMITS=" + repr(out))
+out, popups = run_ac(typed("/re") + esc() + typed("x") + [10])
+print("ESC_HIDES_NOT_CANCELS=" + repr(out))
+print("HIDDEN_POPUP=" + str(popups[4] is None))
+out, popups = run_ac(typed("fix /re") + [10])
+print("NO_POPUP_MID_TEXT=" + str(all(p_ is None for p_ in popups)) + " " + repr(out))
+`]);
+    expect(stdout).toContain("DISCOVER=['cb:review', 'cb:ship', 'dirname-only', 'qc', 'review-pr', 'user-skill']");
+    expect(stdout).toContain("TOK_START='rev'");
+    expect(stdout).toContain("TOK_MID='review-pr'");
+    expect(stdout).toContain("TOK_AFTER_SPACE=None");
+    expect(stdout).toContain("TOK_NOT_SLASH=None");
+    expect(stdout).toContain("TOK_EMPTY=''");
+    expect(stdout).toContain("MATCH_PREFIX_FIRST=['review-pr', 'rename-job', 'cb:review']");
+    expect(stdout).toContain("MATCH_SUBSTR=['cb:review', 'review-pr']");
+    expect(stdout).toContain("MATCH_ALL=['cb:review', 'commit', 'review-pr', 'rename-job', 'qc']");
+    expect(stdout).toContain("TAB_ACCEPT='/review-pr https://x'");
+    expect(stdout).toContain("POPUP_SHOWN=(['review-pr', 'cb:review'], 0)");
+    expect(stdout).toContain("POPUP_GONE_AFTER=True");
+    expect(stdout).toContain("ENTER_PICKS_SECOND='/rename-job x'");
+    expect(stdout).toContain("ENTER_EXACT_SUBMITS='/review-pr'");
+    expect(stdout).toContain("ESC_HIDES_NOT_CANCELS='/rex'");
+    expect(stdout).toContain("HIDDEN_POPUP=True");
+    expect(stdout).toContain("NO_POPUP_MID_TEXT=True 'fix /re'");
+  });
+
   it("sorts by age (most recently updated first, pinned on top)", async () => {
     makeJob("stale111", {
       name: "Stale",
