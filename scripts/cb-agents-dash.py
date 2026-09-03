@@ -548,6 +548,33 @@ def _build_grouped_rows(enriched, group_mode):
     return rows
 
 
+def name_from_prompt(prompt, max_len=60):
+    """
+    Derive a job name from a prompt: the first non-empty line with
+    bullet/whitespace noise collapsed, first letter capitalised, trailing
+    period dropped, and truncated on a word boundary to max_len (the
+    dashboard truncates names there). Returns "Untitled job" for a blank
+    prompt.
+    """
+    line = ""
+    for raw in (prompt or "").splitlines():
+        cand = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*", "", raw).strip()
+        if cand:
+            line = cand
+            break
+    line = re.sub(r"\s+", " ", line).rstrip(".").strip()
+    if not line:
+        return "Untitled job"
+    if line[0].isalpha():
+        line = line[0].upper() + line[1:]
+    if len(line) <= max_len:
+        return line
+    cut = line[: max_len - 1]
+    if " " in cut:
+        cut = cut[: cut.rfind(" ")]
+    return cut.rstrip(" ,;:-") + "…"
+
+
 def format_row_plain(row, max_name=55):
     """Format a row as plain text for --render mode."""
     if row["kind"] == ROW_SEPARATOR:
@@ -1623,21 +1650,16 @@ class Dashboard:
     def _action_new_job(self):
         """
         n: launch a new background job without leaving the dashboard.
-        Category and name are optional (blank name lets claude auto-name
-        the job); the prompt is required and supports multiple lines.
-        Esc anywhere asks for confirmation before discarding the flow.
+        Category is optional; the prompt is required and supports multiple
+        lines. The job name is derived from the prompt's first line (see
+        name_from_prompt). Esc anywhere asks for confirmation before
+        discarding the flow.
         """
         cat = self._edit_text(
             "New job — category (blank = none)",
             allow_empty=True, confirm_cancel=True,
         )
         if cat is None:
-            return
-        name = self._edit_text(
-            "New job — name (blank = auto-named)",
-            allow_empty=True, confirm_cancel=True,
-        )
-        if name is None:
             return
         prompt = self._edit_text(
             "New job — prompt", multiline=True, required=True,
@@ -1646,22 +1668,18 @@ class Dashboard:
         )
         if prompt is None:
             return
-        self._launch_job(cat, name, prompt)
+        self._launch_job(cat, name_from_prompt(prompt), prompt)
 
     def _launch_job(self, cat, name, prompt):
         """
-        Launch a background job. With both category and name it goes
-        through cb-bg (validates the category, tags the sidecar);
-        otherwise it runs `claude --bg` directly — auto-named when the
-        name is blank, with the category tagged afterwards via the helper
-        when one was given.
+        Launch a named background job. With a category it goes through
+        cb-bg (validates the category, tags the sidecar); otherwise it runs
+        `claude --bg --name` directly.
         """
-        if cat and name:
+        if cat:
             cmd = [str(SCRIPT_DIR / "cb-bg"), cat, name, prompt]
-        elif name:
-            cmd = ["claude", "--bg", "--name", name, prompt]
         else:
-            cmd = ["claude", "--bg", prompt]
+            cmd = ["claude", "--bg", "--name", name, prompt]
         try:
             proc = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=90,
@@ -1678,27 +1696,8 @@ class Dashboard:
             self.flash_msg = f"Launch failed: {detail}"
             return
 
-        if cat and not name:
-            # Auto-named launch bypassed cb-bg — tag the category on the
-            # new job id parsed from claude's "backgrounded <id>" output.
-            out = _strip_ansi_text(
-                (proc.stdout or "") + (proc.stderr or "")
-            )
-            m = re.search(r"backgrounded\s+(\S+)", out)
-            if m:
-                helper = str(SCRIPT_DIR / "cb-agents-helper.py")
-                try:
-                    subprocess.run(
-                        [sys.executable, helper, "tag", m.group(1),
-                         "--category", cat],
-                        capture_output=True, timeout=15,
-                    )
-                except subprocess.SubprocessError:
-                    pass
-
         self.reload()
-        shown_name = name or "(auto-named)"
-        label = f"[{cat}] {shown_name}" if cat else shown_name
+        label = f"[{cat}] {name}" if cat else name
         self.flash_msg = f"Launched: {label}"
 
     def _action_current(self):

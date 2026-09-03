@@ -13,8 +13,30 @@ Tracking remaining work and polish for the `./cb agents` interactive TUI dashboa
 - [x] Solid line separators between current/pinned/regular tiers
 
 ## TODO
+UI
+- [ ] List memory usage for each job, the way `./cb agents-cli zombies` does
 
+Hotkeys
 - [ ] Rename hotkey should be ctrl-r, not `r` - frees up `r` for other uses
-- [ ] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
+- [ ] Shift-+ should upgrade job from standard to pinned, and from pinned to current (i.e. the 3 levels of importance of jobs). Shift-- (shift-minus button) should do the opposite.
 - [ ] ctrl-c should kill the `./cb agents` process cleanly instead of being swallowed
 - [ ] Remove the tag hotkey (`t`) from the dashboard
+- [ ] Make the t key pin a job (p should also do this)
+- [ ] The `z` "zombie" hotkey should just show the zombie processes, not attempt to kill zombie processes
+- [ ] Get rid of "ctrl-A" hotkey for select all (it doesn't work and has no use)
+- [ ] Remove navigation with j and k keys
+
+New jobs
+- [ ] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
+- [ ] On creating a new job, highlight it immediately when you've submitted it
+- [ ] When creating a new job, alt-delete should delete entire words.
+- [ ] When creating a new job, command-left should go to the start, command-right should go to the end
+- [ ] When creating a new job, Ctrl-N and alt+Enter don't work for creating a new line. Shift-enter should be for newline anyway.
+- [ ] When creating a new job, wrap the text when it passes the left side of the screen.
+- [ ] When creating a new job, add skill autocompletion if what you type starts with `/`
+
+Notifications
+- [ ] "Claude Code is waiting for your input" notification currently opens a new iTerm2 window, then opens a second tab, then opens the job in that second tab. THIS IS INCORRECT! What it should do is oepn a new tab in the current iTerm2 window, and run it in there.
+
+Performance
+- [ ] Speed up return to the `./cb agents` dashboard
