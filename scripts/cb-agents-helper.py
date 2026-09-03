@@ -444,6 +444,7 @@ YELLOW = "\033[33m"
 GREEN = "\033[32m"
 RED = "\033[31m"
 BLUE = "\033[34m"
+MAGENTA = "\033[35m"
 
 # Per-category colour override; anything not listed renders in the default
 # YELLOW. Kept in sync with CATEGORY_COLORS in cb-agents-dash.py (curses
@@ -451,6 +452,7 @@ BLUE = "\033[34m"
 # so the mapping stays consistent across surfaces.
 CATEGORY_COLORS = {
     "AIW": BOLD + BLUE,
+    "PR": BOLD + MAGENTA,
 }
 
 
