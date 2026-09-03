@@ -720,6 +720,7 @@ class Dashboard:
         self.rows = []
         self.total_jobs = 0
         self.handoff_exit = False
+        self.zombie_mode = False  # z: showing the zombie sub-view
 
         _init_colors()
         curses.curs_set(0)
@@ -771,18 +772,34 @@ class Dashboard:
         self._rebuild_rows()
 
     def _rebuild_rows(self):
-        self.rows = prepare_rows(
-            self.jobs, self.sidecar, self.pin_set,
-            sort_key=SORT_MODES[self.sort_idx],
-            group_mode=GROUP_MODES[self.group_idx],
-            filter_query=self.search,
-            expanded_chains=self.expanded_chains,
-            current_set=self.current_set,
-            mem_map=self.mem_map,
-        )
+        if self.zombie_mode:
+            self.rows = self._zombie_rows()
+        else:
+            self.rows = prepare_rows(
+                self.jobs, self.sidecar, self.pin_set,
+                sort_key=SORT_MODES[self.sort_idx],
+                group_mode=GROUP_MODES[self.group_idx],
+                filter_query=self.search,
+                expanded_chains=self.expanded_chains,
+                current_set=self.current_set,
+                mem_map=self.mem_map,
+            )
         if self.cursor >= len(self.rows):
             self.cursor = max(0, len(self.rows) - 1)
         self._clamp_scroll()
+
+    def _zombie_rows(self):
+        """
+        Rows for the zombie sub-view: every blocked/working job, oldest
+        update first, as plain job rows (no tiers, grouping, or filter).
+        """
+        enriched = [
+            enrich_job(j, self.sidecar, self.pin_set, self.current_set,
+                       self.mem_map)
+            for j in self.jobs if j.get("state") in ZOMBIE_STATES
+        ]
+        enriched.sort(key=lambda e: e["updated"])
+        return [_make_job_row(e) for e in enriched]
 
     def _clamp_scroll(self):
         h, _ = self.scr.getmaxyx()
@@ -979,6 +996,8 @@ class Dashboard:
         if not bstate & click_mask:
             return
         if my == 2:
+            if self.zombie_mode:
+                return
             key = sort_key_at_x(mx)
             if key:
                 self.sort_idx = SORT_MODES.index(key)
@@ -1259,8 +1278,12 @@ class Dashboard:
         sel = len(self.selected)
 
         # Title
-        title = f" cb agents"
-        counts = f" {vis}/{self.total_jobs} jobs"
+        if self.zombie_mode:
+            title = " cb agents — zombies"
+            counts = f" {vis} blocked/working job(s)"
+        else:
+            title = " cb agents"
+            counts = f" {vis}/{self.total_jobs} jobs"
         if sel:
             counts += f"  [{sel} selected]"
         self._safe_addstr(
@@ -1270,7 +1293,10 @@ class Dashboard:
             0, len(title), counts,
             curses.color_pair(C_DIM)
         )
-        opts = f"  sort:{sort_name}  group:{group_name}"
+        opts = (
+            "  (oldest first)" if self.zombie_mode
+            else f"  sort:{sort_name}  group:{group_name}"
+        )
         self._safe_addstr(
             0, len(title) + len(counts), opts,
             curses.color_pair(C_DIM) | curses.A_DIM
@@ -1336,6 +1362,11 @@ class Dashboard:
             foot = (
                 " Type to filter  "
                 "Bksp=delete  Esc=clear  Enter=keep"
+            )
+        elif self.zombie_mode:
+            foot = (
+                " ↑/↓=nav  Space=sel  Enter/→/click=open  v=peek  "
+                "K=stop  x=delete  Esc/z/q=back"
             )
         else:
             foot = (
@@ -1431,18 +1462,13 @@ class Dashboard:
 
     # ── Confirm dialog ─────────────────────────────────────────────────
 
-    def _confirm(self, title, items, max_show=10, info_only=False,
-                 box_width=70):
-        """
-        Show a modal dialog listing items. Confirm mode (default): y
-        returns True, n/Esc False. info_only: read-only list, any key
-        closes it and returns False.
-        """
+    def _confirm(self, title, items, max_show=10):
+        """Show a confirm dialog. Returns True if confirmed."""
         h, w = self.scr.getmaxyx()
         shown = items[:max_show]
         more = len(items) - max_show
         box_h = len(shown) + 5 + (1 if more > 0 else 0)
-        box_w = min(w - 4, box_width)
+        box_w = min(w - 4, 70)
         start_y = max(0, (h - box_h) // 2)
         start_x = max(0, (w - box_w) // 2)
 
@@ -1486,10 +1512,7 @@ class Dashboard:
                 f"│{' ' * (box_w - 2)}│",
                 curses.color_pair(C_YELLOW)
             )
-            prompt = (
-                " any key to close" if info_only
-                else " y = confirm, n = cancel"
-            )
+            prompt = " y = confirm, n = cancel"
             self._safe_addstr(
                 extra_y + 1, start_x,
                 f"│{prompt:{box_w - 2}s}│",
@@ -1505,8 +1528,6 @@ class Dashboard:
             ch = self._getch()
             if ch == -1:
                 continue
-            if info_only:
-                return False
             if ch == ord("y") or ch == ord("Y"):
                 return True
             if ch == ord("n") or ch == ord("N") or ch == 27:
@@ -2162,30 +2183,78 @@ class Dashboard:
 
     def _action_zombie(self):
         """
-        z: list zombie jobs (state blocked/working) with age and worker
-        memory — the in-dash equivalent of `cb agents-cli zombies`.
-        Read-only: use K to stop or x to delete a job.
+        z: enter the zombie sub-view — every blocked/working job (oldest
+        first) in the same table layout, with age and worker memory. It is
+        fully navigable: ↑/↓ and Space select, K stops and x deletes the
+        selected jobs, Enter/v open or peek. Esc, z or q return to the
+        main list.
         """
-        zombies = [
-            j for j in self.jobs if j.get("state") in ZOMBIE_STATES
-        ]
-        if not zombies:
+        if not any(j.get("state") in ZOMBIE_STATES for j in self.jobs):
             self.flash_msg = "No zombie jobs (blocked/working)"
             return
-        zombies.sort(key=lambda j: j.get("updatedAt", ""))
-        items = [
-            f"{j['_id'][:8]}  {j.get('state', '?'):8s} "
-            f"{_helper.format_age(j.get('updatedAt', '')):>4s} "
-            f"{format_mem_short(self.mem_map.get(j['_id'])):>5s}  "
-            f"{j.get('name', '(unnamed)')[:44]}"
-            for j in zombies
-        ]
-        items.append("")
-        items.append("K = stop a job, x = delete it (from the list)")
-        self._confirm(
-            f"{len(zombies)} zombie job(s) — blocked/working", items,
-            max_show=20, info_only=True, box_width=90,
-        )
+
+        saved_cursor, saved_scroll = self.cursor, self.scroll
+        self.zombie_mode = True
+        self.selected.clear()
+        self.cursor, self.scroll = 0, 0
+        self._rebuild_rows()
+        try:
+            while True:
+                if not self.rows:
+                    self.flash_msg = "No zombie jobs left"
+                    return
+                self.draw()
+                ch = self._getch()
+                if ch == -1:
+                    continue
+                if self.flash_msg:
+                    self.flash_msg = ""
+                if not self._handle_zombie_key(ch):
+                    return
+                if self.handoff_exit:
+                    return
+        finally:
+            self.zombie_mode = False
+            self.selected.clear()
+            self.cursor, self.scroll = saved_cursor, saved_scroll
+            self._rebuild_rows()
+
+    def _handle_zombie_key(self, ch):
+        """Key handling for the zombie sub-view. False = leave the view."""
+        nrows = len(self.rows)
+        if ch in (ord("z"), ord("q")) or (ch == 27 and self._real_escape()):
+            return False
+        elif ch == curses.KEY_DOWN:
+            self._move_cursor(1)
+        elif ch == curses.KEY_UP:
+            self._move_cursor(-1)
+        elif ch == curses.KEY_NPAGE:
+            h, _ = self.scr.getmaxyx()
+            self._move_cursor(h - 6)
+        elif ch == curses.KEY_PPAGE:
+            h, _ = self.scr.getmaxyx()
+            self._move_cursor(-(h - 6))
+        elif ch == curses.KEY_HOME:
+            self.cursor = 0
+            self._clamp_scroll()
+        elif ch == curses.KEY_END:
+            self.cursor = max(0, nrows - 1)
+            self._clamp_scroll()
+        elif ch == ord(" "):
+            self._toggle_select()
+        elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l")):
+            self._enter_job()
+        elif ch == ord("v"):
+            self._peek_job()
+        elif ch == ord("K"):
+            self._action_stop()
+        elif ch == ord("x"):
+            self._action_kill()
+        elif ch == curses.KEY_MOUSE:
+            self._handle_mouse()
+        elif ch == curses.KEY_RESIZE:
+            self._clamp_scroll()
+        return True
 
 
 # ── CLI ────────────────────────────────────────────────────────────────────
