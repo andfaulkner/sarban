@@ -1282,6 +1282,8 @@ class FakeDash:
     def _clamp_scroll(self): pass
     def _move_cursor(self, d): pass
     def _enter_job(self): self.entered = True
+    _is_wheel_down = mod.Dashboard._is_wheel_down
+    _BUTTON_BITS = mod.Dashboard._BUTTON_BITS
 
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
@@ -1348,7 +1350,7 @@ print("PINS_AFTER=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
     expect(stdout).toContain("PINS_AFTER=[]");
   });
 
-  it("_action_new_job: optional name/category, multiline prompt, confirm on Esc", async () => {
+  it("_action_new_job: category then prompt only, name derived from prompt", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util, inspect
@@ -1358,21 +1360,50 @@ spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._action_new_job)
 launch = inspect.getsource(mod.Dashboard._launch_job)
 edit = inspect.getsource(mod.Dashboard._edit_text)
-print("NAME_OPTIONAL=" + str(src.count("allow_empty=True") >= 2))
+print("NO_NAME_STEP=" + str("name (blank" not in src and src.count("_edit_text(") == 2))
+print("CAT_OPTIONAL=" + str(src.count("allow_empty=True") == 1))
 print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src))
-print("CONFIRMS_CANCEL=" + str(src.count("confirm_cancel=True") == 3 and "_confirm(" in edit))
+print("CONFIRMS_CANCEL=" + str(src.count("confirm_cancel=True") == 2 and "_confirm(" in edit))
+print("DERIVES_NAME=" + str("name_from_prompt(prompt)" in src))
 print("USES_CB_BG=" + str('cb-bg' in launch))
 print("USES_CLAUDE_BG=" + str('"--bg"' in launch and '"--name"' in launch))
-print("TAGS_AUTONAMED=" + str('backgrounded' in launch and '--category' in launch))
 print("RELOADS=" + str('self.reload()' in launch))
 `]);
-    expect(stdout).toContain("NAME_OPTIONAL=True");
+    expect(stdout).toContain("NO_NAME_STEP=True");
+    expect(stdout).toContain("CAT_OPTIONAL=True");
     expect(stdout).toContain("PROMPT_MULTILINE=True");
     expect(stdout).toContain("CONFIRMS_CANCEL=True");
+    expect(stdout).toContain("DERIVES_NAME=True");
     expect(stdout).toContain("USES_CB_BG=True");
     expect(stdout).toContain("USES_CLAUDE_BG=True");
-    expect(stdout).toContain("TAGS_AUTONAMED=True");
     expect(stdout).toContain("RELOADS=True");
+  });
+
+  it("name_from_prompt: first line, collapsed whitespace, word-boundary truncation", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+f = mod.name_from_prompt
+print("SIMPLE=" + repr(f("fix the login bug.")))
+print("FIRST_LINE=" + repr(f("  \\n\\n- Review   PR #123\\nmore details here")))
+print("SLASH_CMD=" + repr(f("/review-pr https://github.com/x/y/pull/9")))
+long = "Investigate why the reservations page crashes when switching properties quickly on staging"
+n = f(long)
+print("TRUNC_LEN=" + str(len(n) <= 60))
+print("TRUNC_WORD=" + str(not n.rstrip("…").endswith(" ") and n.endswith("…")))
+print("TRUNC_PREFIX=" + str(long.startswith(n.rstrip("…").rstrip())))
+print("EMPTY=" + repr(f("   \\n  ")))
+`]);
+    expect(stdout).toContain("SIMPLE='Fix the login bug'");
+    expect(stdout).toContain("FIRST_LINE='Review PR #123'");
+    expect(stdout).toContain("SLASH_CMD='/review-pr https://github.com/x/y/pull/9'");
+    expect(stdout).toContain("TRUNC_LEN=True");
+    expect(stdout).toContain("TRUNC_WORD=True");
+    expect(stdout).toContain("TRUNC_PREFIX=True");
+    expect(stdout).toContain("EMPTY='Untitled job'");
   });
 
   it("editor cursor movement: chars, words, and line start/end", async () => {
