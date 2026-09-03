@@ -1679,6 +1679,65 @@ print("SPLIT_NOT_CAT=" + repr(f("[1/3] chain step")))
     expect(stdout).toContain("SPLIT_NOT_CAT=('', '[1/3] chain step')");
   });
 
+  it("_launch_job selects the newly created job and records its category", async () => {
+    const { execaSync } = await import("execa");
+    makeJob("older001", { name: "Older job", createdAt: "2026-01-01T00:00:00Z" });
+    writePins([]);
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, json, os, types
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+jd = Path('${jobsDir}')
+sidecar_path = jd / "sidecar.json"
+
+class FakeScr:
+    def getmaxyx(self): return (30, 100)
+
+class FakeDash(mod.Dashboard):
+    def __init__(self):
+        self.scr = FakeScr()
+        self.jobs_dir = jd; self.sidecar_path = sidecar_path
+        self.sort_idx = 0; self.group_idx = 0; self.search = "older"
+        self.expanded_chains = set(); self.selected = {"older001"}
+        self.cursor = 0; self.scroll = 0; self.flash_msg = ""
+        self.zombie_mode = False
+        self.reload()
+
+# Fake claude --bg: create the job dir the way the daemon would.
+_real_run = mod.subprocess.run
+def fake_run(cmd, **kw):
+    if cmd[0] != "claude":
+        return _real_run(cmd, **kw)
+    name = cmd[cmd.index("--name") + 1]
+    d = jd / "newjob01"; d.mkdir()
+    (d / "state.json").write_text(json.dumps({
+        "name": name, "state": "working",
+        "createdAt": "2026-02-01T00:00:00Z", "updatedAt": "2026-02-01T00:00:00Z"}))
+    return types.SimpleNamespace(returncode=0, stdout="backgrounded newjob01", stderr="")
+mod.subprocess.run = fake_run
+
+d = FakeDash()
+print("ROWS_BEFORE=" + str(len(d.rows)))
+d._launch_job("PAYM", "Fix thing", "[PAYM] fix thing" + chr(10) + "more")
+print("CURSOR_ID=" + d.rows[d.cursor]["id"])
+print("CURSOR_NAME=" + d.rows[d.cursor]["name"])
+print("SEARCH_CLEARED=" + str(d.search == ""))
+print("SELECTED_CLEARED=" + str(d.selected == set()))
+print("FLASH=" + d.flash_msg)
+sc = json.load(open(sidecar_path))
+print("SIDECAR_CAT=" + sc.get("newjob01", {}).get("category", ""))
+`]);
+    expect(stdout).toContain("ROWS_BEFORE=1");
+    expect(stdout).toContain("CURSOR_ID=newjob01");
+    expect(stdout).toContain("CURSOR_NAME=[PAYM] Fix thing");
+    expect(stdout).toContain("SEARCH_CLEARED=True");
+    expect(stdout).toContain("SELECTED_CLEARED=True");
+    expect(stdout).toContain("FLASH=Launched: [PAYM] Fix thing");
+    expect(stdout).toContain("SIDECAR_CAT=PAYM");
+  });
+
   it("name_from_prompt: first line, collapsed whitespace, word-boundary truncation", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `

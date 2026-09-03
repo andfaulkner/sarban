@@ -1798,7 +1798,14 @@ class Dashboard:
         if new_id and cat:
             self.sidecar.setdefault(new_id, {})["category"] = cat
             _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        # Land the cursor on the new job: drop any filter that would hide
+        # it, then select it by id.
+        if new_id and self.search:
+            self.search = ""
+        self.selected.clear()
         self.reload()
+        if new_id:
+            self._select_by_id(new_id)
         self.flash_msg = f"Launched: {full_name}"
 
     def _find_new_job(self, before, full_name, attempts=10):
