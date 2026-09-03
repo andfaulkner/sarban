@@ -145,6 +145,12 @@ def word_right(buf, cur):
     return cur
 
 
+def delete_word_left(buf, cur):
+    """Delete from the previous word start to the cursor (alt-backspace)."""
+    start = word_left(buf, cur)
+    return buf[:start] + buf[cur:], start
+
+
 def line_start(buf, cur):
     """Move cursor to the start of the current line."""
     return buf.rfind("\n", 0, cur) + 1
@@ -870,7 +876,9 @@ class Dashboard:
         Collect the bytes trailing a just-read ESC. Returns "" for a lone
         Escape keypress; otherwise the sequence chars (e.g. "[1;3D" for
         alt-left on terminals whose sequences ncurses doesn't translate,
-        or "b" for meta-b style alt keys).
+        or "b" for meta-b style alt keys). Keys ncurses already translated
+        (e.g. the backspace of alt-backspace) are recorded by name, as
+        "<KEY_BACKSPACE>", so they are not mistaken for a lone Esc.
         """
         seq = ""
         self.scr.nodelay(True)
@@ -881,6 +889,18 @@ class Dashboard:
                     return seq
                 if 0 <= nxt <= 255:
                     seq += chr(nxt)
+                else:
+                    # Known editing keys get a stable name (keyname needs
+                    # a live screen, which tests don't have).
+                    if nxt == curses.KEY_BACKSPACE:
+                        name = "KEY_BACKSPACE"
+                    else:
+                        try:
+                            name = curses.keyname(nxt).decode()
+                        except (ValueError, OverflowError,
+                                AttributeError, curses.error):
+                            name = str(nxt)
+                    seq += f"<{name}>"
         finally:
             self.scr.nodelay(False)
             self.scr.timeout(100)
@@ -1575,7 +1595,11 @@ class Dashboard:
         Keys:
         - ←/→ move one char; alt-←/→ move one word; shift-←/→ (also
           Home/End, Ctrl-A/E) jump to line start/end; Backspace/Delete
-          edit at the cursor.
+          edit at the cursor; alt-Backspace (or Ctrl-W) deletes the word
+          before the cursor.
+        - An escape sequence the editor doesn't recognise is shown in
+          the flash line ("Unrecognised key: ESC…") so unusual terminal
+          key encodings can be reported and mapped.
         - multiline: Enter submits, Alt-Enter or Ctrl-N inserts a newline,
           ↑/↓ move between lines.
         - required: a blank Enter is ignored instead of cancelling.
@@ -1590,6 +1614,7 @@ class Dashboard:
                 ch = self._getch()
                 if ch == -1:
                     continue
+                self.flash_msg = ""
                 if ch == 27:
                     seq = self._read_escape_seq()
                     if seq == "":
@@ -1610,9 +1635,14 @@ class Dashboard:
                         cur = line_start(buf, cur)
                     elif seq.endswith("2C"):
                         cur = line_end(buf, cur)
+                    elif seq in ("\x7f", "\x08", "<KEY_BACKSPACE>"):
+                        buf, cur = delete_word_left(buf, cur)  # alt-⌫
                     elif multiline and seq in ("\r", "\n"):
                         buf = buf[:cur] + "\n" + buf[cur:]
                         cur += 1
+                    else:
+                        shown = seq.replace("\x1b", "ESC")
+                        self.flash_msg = f"Unrecognised key: ESC{shown!r}"
                 elif ch in (10, 13, curses.KEY_ENTER):
                     val = buf.strip()
                     if val or allow_empty:
@@ -1622,6 +1652,8 @@ class Dashboard:
                 elif ch == 14 and multiline:  # Ctrl-N: newline fallback
                     buf = buf[:cur] + "\n" + buf[cur:]
                     cur += 1
+                elif ch == 23:  # Ctrl-W: delete word left
+                    buf, cur = delete_word_left(buf, cur)
                 elif ch in (127, curses.KEY_BACKSPACE, 8):
                     if cur > 0:
                         buf = buf[:cur - 1] + buf[cur:]

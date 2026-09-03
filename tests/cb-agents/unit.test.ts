@@ -1790,6 +1790,67 @@ print("CURSOR_FNS=" + str(ok))
     expect(stdout).toContain("CURSOR_FNS=True");
   });
 
+  // Drives Dashboard._edit_text with a scripted key list. ESC sequences are
+  // written as 27, <bytes...>, -1 (the -1 ends the nodelay read).
+  const EDITOR_DRIVER = `
+import importlib.util, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.curses.curs_set = lambda *_: None
+
+class FakeScr:
+    def __init__(self, keys): self.keys = list(keys)
+    def getch(self):
+        if not self.keys: raise RuntimeError("editor asked for more keys than scripted")
+        return self.keys.pop(0)
+    def nodelay(self, *_): pass
+    def timeout(self, *_): pass
+    def getmaxyx(self): return (30, 100)
+
+def run_editor(keys, multiline=True, initial=""):
+    """Returns (result, flashes) - flashes is every flash_msg seen at draw time."""
+    d = types.SimpleNamespace(scr=FakeScr(keys), flash_msg="")
+    flashes = []
+    d._getch = types.MethodType(mod.Dashboard._getch, d)
+    d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
+    d._draw_editor = lambda *a, **k: flashes.append(d.flash_msg)
+    d._confirm = lambda *a, **k: True
+    d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
+    out = d._edit_text("t", multiline=multiline, initial=initial, allow_empty=True)
+    return out, [f for f in flashes if f]
+
+def typed(text): return [ord(c) for c in text]
+ESC = 27
+def esc(*bytes_): return [ESC, *bytes_, -1]
+`;
+
+  it("editor: alt-backspace (ESC DEL / ESC ^H / translated backspace) and Ctrl-W delete a word", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+import curses
+print("ESC_DEL=" + repr(run_editor(typed("hello big world") + esc(0x7f) + [10])[0]))
+print("ESC_BS=" + repr(run_editor(typed("hello big world") + esc(0x08) + [10])[0]))
+print("ESC_KEYBS=" + repr(run_editor(typed("hello big world") + esc(curses.KEY_BACKSPACE) + [10])[0]))
+print("CTRL_W=" + repr(run_editor(typed("hello big world") + [23, 23, 10])[0]))
+# alt-backspace must NOT be taken as a lone Esc (which would cancel → None)
+print("NOT_CANCELLED=" + str(run_editor(typed("abc") + esc(curses.KEY_BACKSPACE) + [10])[0] is not None))
+# an unknown sequence is reported, not swallowed silently
+out, flashes = run_editor(typed("abc") + esc(*b"[1;7Z") + [10])
+print("UNKNOWN_FLASH=" + (flashes[-1] if flashes else ""))
+print("UNKNOWN_KEEPS_TEXT=" + repr(out))
+print("DELETE_WORD_FN=" + repr(mod.delete_word_left("one two  ", 9)))
+`]);
+    expect(stdout).toContain("ESC_DEL='hello big'");
+    expect(stdout).toContain("ESC_BS='hello big'");
+    expect(stdout).toContain("ESC_KEYBS='hello big'");
+    expect(stdout).toContain("CTRL_W='hello'");
+    expect(stdout).toContain("NOT_CANCELLED=True");
+    expect(stdout).toContain("UNKNOWN_FLASH=Unrecognised key: ESC'[1;7Z'");
+    expect(stdout).toContain("UNKNOWN_KEEPS_TEXT='abc'");
+    expect(stdout).toContain("DELETE_WORD_FN=('one ', 4)");
+  });
+
   it("sorts by age (most recently updated first, pinned on top)", async () => {
     makeJob("stale111", {
       name: "Stale",

@@ -29,7 +29,7 @@ Hotkeys
 New jobs
 - [x] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
 - [x] On creating a new job, highlight it immediately when you've submitted it
-- [ ] When creating a new job, alt-delete should delete entire words.
+- [x] When creating a new job, alt-delete should delete entire words.
 - [ ] When creating a new job, command-left should go to the start, command-right should go to the end
 - [ ] When creating a new job, Ctrl-N and alt+Enter don't work for creating a new line. Shift-enter should be for newline anyway.
 - [ ] When creating a new job, wrap the text when it passes the left side of the screen.
