@@ -17,7 +17,7 @@ UI
 - [x] List memory usage for each job, the way `./cb agents-cli zombies` does
 
 Hotkeys
-- [ ] Rename hotkey should be ctrl-r, not `r` - frees up `r` for other uses
+- [x] Rename hotkey should be ctrl-r, not `r` - frees up `r` for other uses
 - [ ] Shift-+ should upgrade job from standard to pinned, and from pinned to current (i.e. the 3 levels of importance of jobs). Shift-- (shift-minus button) should do the opposite.
 - [ ] ctrl-c should kill the `./cb agents` process cleanly instead of being swallowed
 - [ ] Remove the tag hotkey (`t`) from the dashboard
