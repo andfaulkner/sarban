@@ -1600,8 +1600,10 @@ class Dashboard:
         - An escape sequence the editor doesn't recognise is shown in
           the flash line ("Unrecognised key: ESC…") so unusual terminal
           key encodings can be reported and mapped.
-        - multiline: Enter submits, Alt-Enter or Ctrl-N inserts a newline,
-          ↑/↓ move between lines.
+        - multiline: Enter submits; Shift-Enter inserts a newline (any of
+          the encodings terminals use: CSI 13;2u, CSI 27;2;13~, or ESC CR
+          as Claude Code's /terminal-setup installs for iTerm2) — Alt-Enter
+          and Ctrl-N do too; ↑/↓ move between lines.
         - required: a blank Enter is ignored instead of cancelling.
         - confirm_cancel: Esc asks "press y to discard" before returning
           None instead of cancelling immediately.
@@ -1641,7 +1643,11 @@ class Dashboard:
                         cur = line_end(buf, cur)  # shift/cmd-→, End
                     elif seq in ("\x7f", "\x08", "<KEY_BACKSPACE>"):
                         buf, cur = delete_word_left(buf, cur)  # alt-⌫
-                    elif multiline and seq in ("\r", "\n"):
+                    elif multiline and (
+                        seq in ("\r", "\n", "OM")
+                        or seq.endswith(("13;2u", "27;2;13~"))
+                    ):
+                        # Shift-Enter / Alt-Enter → newline
                         buf = buf[:cur] + "\n" + buf[cur:]
                         cur += 1
                     else:

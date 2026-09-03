@@ -1876,6 +1876,27 @@ print("META_B=" + repr(run_editor(typed("abc def") + esc(ord("b")) + typed("X") 
     expect(stdout).toContain("META_B='abc Xdef'");
   });
 
+  it("editor: Shift-Enter (CSI u / xterm / ESC CR), Alt-Enter and Ctrl-N insert newlines; Enter submits", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+def nl(seq_keys):
+    return run_editor(typed("one") + seq_keys + typed("two") + [10])[0]
+print("CSI_U=" + repr(nl(esc(*b"[13;2u"))))
+print("XTERM=" + repr(nl(esc(*b"[27;2;13~"))))
+print("ESC_CR=" + repr(nl(esc(13))))
+print("CTRL_N=" + repr(nl([14])))
+print("ENTER_SUBMITS=" + repr(run_editor(typed("one") + [10] + typed("ignored"))[0]))
+# single-line editors never take a newline
+print("SINGLE_LINE=" + repr(run_editor(typed("one") + esc(*b"[13;2u") + typed("two") + [10], multiline=False)[0]))
+`]);
+    expect(stdout).toContain("CSI_U='one\\ntwo'");
+    expect(stdout).toContain("XTERM='one\\ntwo'");
+    expect(stdout).toContain("ESC_CR='one\\ntwo'");
+    expect(stdout).toContain("CTRL_N='one\\ntwo'");
+    expect(stdout).toContain("ENTER_SUBMITS='one'");
+    expect(stdout).toContain("SINGLE_LINE='onetwo'");
+  });
+
   it("sorts by age (most recently updated first, pinned on top)", async () => {
     makeJob("stale111", {
       name: "Stale",
