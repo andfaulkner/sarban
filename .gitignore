@@ -59,6 +59,8 @@ tests/install-pinchtab/docker/setup.sh
 
 # ─── Auto-exported session transcripts ──────────
 docs/claude-sessions/
+docs/tickets/
+docs/prompts/
 
 # ─── User TODO snapshots (generated) ────────────
 docs/todos/user/
