@@ -1300,6 +1300,81 @@ print("RC=" + str(rc))
     expect(stdout).toContain("RC=130");
   });
 
+  it("decode_csi_key: Ctrl+letter from CSI-u / modifyOtherKeys → control byte", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+D = mod.Dashboard.decode_csi_key
+print("CSI_U_R=" + str(D("[114;5u")))          # Ctrl-R lower
+print("CSI_U_R_UPPER=" + str(D("[82;5u")))      # Ctrl-R as 'R'
+print("MODOTHER_R=" + str(D("[27;5;114~")))     # modifyOtherKeys Ctrl-R
+print("CTRL_N=" + str(D("[110;5u")))            # Ctrl-N
+print("ALT_R=" + repr(D("[114;3u")))            # alt (not ctrl) → None
+print("PLAIN_ARROW=" + repr(D("[1;3D")))        # not a u/~ combo → None
+print("CTRL_SHIFT_R=" + str(D("[114;6u")))      # ctrl+shift still has ctrl bit
+`]);
+    expect(stdout).toContain("CSI_U_R=18");
+    expect(stdout).toContain("CSI_U_R_UPPER=18");
+    expect(stdout).toContain("MODOTHER_R=18");
+    expect(stdout).toContain("CTRL_N=14");
+    expect(stdout).toContain("ALT_R=None");
+    expect(stdout).toContain("PLAIN_ARROW=None");
+    expect(stdout).toContain("CTRL_SHIFT_R=18");
+  });
+
+  it("_handle_key: Ctrl-R triggers rename as raw byte 18 AND via CSI-u escape", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+def make(escape_seq=""):
+    calls = []
+    d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
+                              scr=None, flash_msg="")
+    d._read_escape_seq = lambda: escape_seq
+    d._action_rename = lambda: calls.append("rename")
+    d.decode_csi_key = mod.Dashboard.decode_csi_key
+    d._handle_key = types.MethodType(mod.Dashboard._handle_key, d)
+    return d, calls
+
+# raw byte 18
+d, calls = make()
+d._handle_key(18)
+print("RAW18=" + str(calls == ["rename"]))
+
+# ESC then CSI-u Ctrl-R  (ch=27, seq='[114;5u')
+d, calls = make("[114;5u")
+r = d._handle_key(27)
+print("CSIU=" + str(calls == ["rename"] and r is True))
+
+# bare ESC quits (seq empty)
+d, calls = make("")
+r = d._handle_key(27)
+print("BARE_ESC_QUITS=" + str(r is False and calls == []))
+
+# unknown numeric CSI → flash, no action, stays open
+d, calls = make("[9;9z")
+r = d._handle_key(27)
+print("UNKNOWN=" + str(r is True and calls == [] and "Unrecognised" in d.flash_msg))
+
+# focus-event style seq (no numeric params) → silently ignored, no flash
+d, calls = make("[O")
+r = d._handle_key(27)
+print("FOCUS_SILENT=" + str(r is True and calls == [] and d.flash_msg == ""))
+`]);
+    expect(stdout).toContain("RAW18=True");
+    expect(stdout).toContain("CSIU=True");
+    expect(stdout).toContain("BARE_ESC_QUITS=True");
+    expect(stdout).toContain("UNKNOWN=True");
+    expect(stdout).toContain("FOCUS_SILENT=True");
+  });
+
   it("sort_key_at_x maps header columns to sort modes", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `

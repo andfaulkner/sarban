@@ -1059,10 +1059,56 @@ class Dashboard:
         """
         return self._read_escape_seq() == ""
 
+    @staticmethod
+    def decode_csi_key(seq):
+        """
+        Decode a CSI-u or xterm modifyOtherKeys escape sequence for a
+        Ctrl/letter combo into the C0 control byte the key handler expects
+        — e.g. Ctrl-R arrives as "[114;5u" (CSI-u) or "[27;5;114~"
+        (modifyOtherKeys) when the terminal has that mode on (as Claude
+        Code's /terminal-setup enables for iTerm2), not as raw byte 18.
+        Returns the control byte (1-26) or None. Only Ctrl+letter is
+        decoded; other modifiers/keys return None.
+        """
+        m = re.match(r"\[(\d+);(\d+)u$", seq)
+        if m:
+            codepoint, mods = int(m.group(1)), int(m.group(2))
+        else:
+            m = re.match(r"\[27;(\d+);(\d+)~$", seq)
+            if not m:
+                return None
+            mods, codepoint = int(m.group(1)), int(m.group(2))
+        if not (mods - 1) & 4:  # modifier bitmask: Ctrl is bit 2 (value 4)
+            return None
+        if 97 <= codepoint <= 122:  # lower-case → upper
+            codepoint -= 32
+        if 65 <= codepoint <= 90:
+            return codepoint - 64  # Ctrl-A=1 … Ctrl-R=18 … Ctrl-Z=26
+        return None
+
     def _handle_key(self, ch):
         nrows = len(self.rows)
 
-        if ch == ord("q") or (ch == 27 and self._real_escape()):
+        # A bare Esc quits; an Esc-prefixed sequence is a modified key the
+        # terminal sent in CSI-u / modifyOtherKeys form. Decode Ctrl+letter
+        # (so Ctrl-R reaches rename even when the terminal reports it as an
+        # escape sequence) and fall through; report anything unrecognised.
+        if ch == 27:
+            seq = self._read_escape_seq()
+            if seq == "":
+                return False
+            decoded = self.decode_csi_key(seq)
+            if decoded is None:
+                # Report only numeric CSI key sequences (CSI-u /
+                # modifyOtherKeys). Bare focus/paste sequences (ESC[I,
+                # ESC[O, ESC[200~) are ignored silently so they don't spam.
+                if re.match(r"\[\d", seq):
+                    shown = seq.replace("\x1b", "ESC")
+                    self.flash_msg = f"Unrecognised key: ESC{shown!r}"
+                return True
+            ch = decoded  # dispatch as the control byte below
+
+        if ch == ord("q"):
             return False
         elif ch == curses.KEY_DOWN:
             self._move_cursor(1)
