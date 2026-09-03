@@ -1642,7 +1642,7 @@ print("NO_RM=" + str('"rm"' not in src and "subprocess" not in src))
     expect(stdout).toContain("NO_RM=True");
   });
 
-  it("_action_new_job: category then prompt only, name derived from prompt", async () => {
+  it("_action_new_job: single prompt step; [CAT] prefix sets category; direct claude --bg launch", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util, inspect
@@ -1651,24 +1651,32 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._action_new_job)
 launch = inspect.getsource(mod.Dashboard._launch_job)
-edit = inspect.getsource(mod.Dashboard._edit_text)
-print("NO_NAME_STEP=" + str("name (blank" not in src and src.count("_edit_text(") == 2))
-print("CAT_OPTIONAL=" + str(src.count("allow_empty=True") == 1))
-print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src))
-print("CONFIRMS_CANCEL=" + str(src.count("confirm_cancel=True") == 2 and "_confirm(" in edit))
-print("DERIVES_NAME=" + str("name_from_prompt(prompt)" in src))
-print("USES_CB_BG=" + str('cb-bg' in launch))
+print("ONE_STEP=" + str(src.count("_edit_text(") == 1 and "category (blank" not in src))
+print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src and "confirm_cancel=True" in src))
+print("SPLITS_CAT=" + str("split_category(name_from_prompt(prompt))" in src))
+print("NO_CB_BG=" + str("cb-bg" not in launch))
 print("USES_CLAUDE_BG=" + str('"--bg"' in launch and '"--name"' in launch))
+print("TAGS_SIDECAR=" + str('["category"] = cat' in launch and "save_sidecar" in launch))
 print("RELOADS=" + str('self.reload()' in launch))
+f = mod.split_category
+print("SPLIT_CAT=" + repr(f("[paym] fix the login bug")))
+print("SPLIT_JIRA=" + repr(f("[PAYM-17456] scaffold package")))
+print("SPLIT_NONE=" + repr(f("Fix the login bug")))
+print("SPLIT_EMPTY=" + repr(f("[AIW]")))
+print("SPLIT_NOT_CAT=" + repr(f("[1/3] chain step")))
 `]);
-    expect(stdout).toContain("NO_NAME_STEP=True");
-    expect(stdout).toContain("CAT_OPTIONAL=True");
+    expect(stdout).toContain("ONE_STEP=True");
     expect(stdout).toContain("PROMPT_MULTILINE=True");
-    expect(stdout).toContain("CONFIRMS_CANCEL=True");
-    expect(stdout).toContain("DERIVES_NAME=True");
-    expect(stdout).toContain("USES_CB_BG=True");
+    expect(stdout).toContain("SPLITS_CAT=True");
+    expect(stdout).toContain("NO_CB_BG=True");
     expect(stdout).toContain("USES_CLAUDE_BG=True");
+    expect(stdout).toContain("TAGS_SIDECAR=True");
     expect(stdout).toContain("RELOADS=True");
+    expect(stdout).toContain("SPLIT_CAT=('PAYM', 'Fix the login bug')");
+    expect(stdout).toContain("SPLIT_JIRA=('PAYM-17456', 'Scaffold package')");
+    expect(stdout).toContain("SPLIT_NONE=('', 'Fix the login bug')");
+    expect(stdout).toContain("SPLIT_EMPTY=('AIW', 'Untitled job')");
+    expect(stdout).toContain("SPLIT_NOT_CAT=('', '[1/3] chain step')");
   });
 
   it("name_from_prompt: first line, collapsed whitespace, word-boundary truncation", async () => {
