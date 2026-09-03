@@ -1433,7 +1433,7 @@ print("ROW=" + full)
     expect(stdout).toContain("ROW_ALIGN=True");
   });
 
-  it("AIW (blue) and PR (magenta) categories have dedicated colours in dash and CLI list", async () => {
+  it("AIW (blue), PR (magenta) and C (black on white) categories have dedicated colours in dash and CLI list", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util
@@ -1446,9 +1446,11 @@ for name, path in (("dash", "${CB_AGENTS_DASH}"), ("helper", "${CB_AGENTS_HELPER
     if name == "dash":
         print("DASH_AIW_BLUE=" + str(mod.CATEGORY_COLORS["AIW"] == mod.C_BLUE))
         print("DASH_PR_MAGENTA=" + str(mod.CATEGORY_COLORS["PR"] == mod.C_MAGENTA))
+        print("DASH_C_BW=" + str(mod.CATEGORY_COLORS["C"] == mod.C_BLACK_ON_WHITE))
     else:
         print("HELPER_AIW_BLUE=" + str(mod.cat_color("AIW") == mod.BOLD + mod.BLUE))
         print("HELPER_PR_MAGENTA=" + str(mod.cat_color("PR") == mod.BOLD + mod.MAGENTA))
+        print("HELPER_C_BW=" + str(mod.cat_color("C") == mod.BLACK_ON_WHITE))
 `]);
     expect(stdout).toContain("DASH_AIW=True");
     expect(stdout).toContain("HELPER_AIW=True");
@@ -1458,6 +1460,8 @@ for name, path in (("dash", "${CB_AGENTS_DASH}"), ("helper", "${CB_AGENTS_HELPER
     expect(stdout).toContain("DASH_PR_MAGENTA=True");
     expect(stdout).toContain("HELPER_AIW_BLUE=True");
     expect(stdout).toContain("HELPER_PR_MAGENTA=True");
+    expect(stdout).toContain("DASH_C_BW=True");
+    expect(stdout).toContain("HELPER_C_BW=True");
   });
 
   it("Mem column: rows carry worker RSS from a mem map, '-' when no worker", async () => {

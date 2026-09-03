@@ -833,6 +833,7 @@ C_CYAN = 4
 C_BLUE = 5
 C_DIM = 6
 C_MAGENTA = 7
+C_BLACK_ON_WHITE = 8
 
 
 def _init_colors():
@@ -845,6 +846,7 @@ def _init_colors():
     curses.init_pair(C_BLUE, curses.COLOR_BLUE, -1)
     curses.init_pair(C_DIM, curses.COLOR_WHITE, -1)
     curses.init_pair(C_MAGENTA, curses.COLOR_MAGENTA, -1)
+    curses.init_pair(C_BLACK_ON_WHITE, curses.COLOR_BLACK, curses.COLOR_WHITE)
 
 
 STATE_COLORS = {
@@ -861,7 +863,23 @@ STATE_COLORS = {
 CATEGORY_COLORS = {
     "AIW": C_BLUE,
     "PR": C_MAGENTA,
+    "C": C_BLACK_ON_WHITE,
 }
+
+# Pairs that carry their own background; bold is skipped for these because
+# bold black renders as grey on many terminals and muddies the contrast.
+BACKGROUND_PAIRS = {C_BLACK_ON_WHITE}
+
+
+def category_attr(cat):
+    """curses attribute for a category chip, or None if it has no override."""
+    cp = CATEGORY_COLORS.get(cat or "")
+    if cp is None:
+        return None
+    attr = curses.color_pair(cp)
+    if cp not in BACKGROUND_PAIRS:
+        attr |= curses.A_BOLD
+    return attr
 
 
 class Dashboard:
@@ -1627,8 +1645,9 @@ class Dashboard:
         if kind == ROW_GROUP_HEADER:
             # Category group headers take the category's own colour (e.g.
             # AIW → blue); other groupings (date/state) stay magenta.
-            group_cp = CATEGORY_COLORS.get(row.get("name", ""), C_MAGENTA)
-            attr = curses.color_pair(group_cp) | curses.A_BOLD
+            attr = category_attr(row.get("name", ""))
+            if attr is None:
+                attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
             self._safe_addstr(y, 0, f"  {row['name']}"[:w], attr)
             return
 
@@ -1659,12 +1678,8 @@ class Dashboard:
         state_start = len(line)
 
         base_attr = curses.A_REVERSE if is_cursor else 0
-        cat_cp = CATEGORY_COLORS.get(row.get("category", ""))
-        cat_attr = (
-            base_attr | curses.color_pair(cat_cp) | curses.A_BOLD
-            if cat_cp is not None
-            else base_attr
-        )
+        cat_override = category_attr(row.get("category", ""))
+        cat_attr = base_attr | cat_override if cat_override is not None else base_attr
         # The pin glyph in mid is 1 char / 2 cells; track x by string length
         # (curses places by cell, so subsequent segments start where the
         # previous addnstr ended — _safe_addstr clamps to the screen width).

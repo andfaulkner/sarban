@@ -445,6 +445,8 @@ GREEN = "\033[32m"
 RED = "\033[31m"
 BLUE = "\033[34m"
 MAGENTA = "\033[35m"
+# Black text on a white background (fg 30 + bg 47), used for [C] chain jobs.
+BLACK_ON_WHITE = "\033[30;47m"
 
 # Per-category colour override; anything not listed renders in the default
 # YELLOW. Kept in sync with CATEGORY_COLORS in cb-agents-dash.py (curses
@@ -453,6 +455,7 @@ MAGENTA = "\033[35m"
 CATEGORY_COLORS = {
     "AIW": BOLD + BLUE,
     "PR": BOLD + MAGENTA,
+    "C": BLACK_ON_WHITE,
 }
 
 
@@ -577,12 +580,14 @@ def _print_job_row(job, sidecar, pin_set):
     pinned = "📌" if job["_id"] in pin_set else "  "
 
     cat_display = f"[{cat}]" if cat else ""
-    cat_padded = f"{cat_display:12s}"
+    # Colour only the chip, then pad outside it - a background colour (e.g.
+    # [C]'s white) must not paint the padding spaces.
+    cat_padded = c(cat_color(cat), cat_display) + " " * max(0, 12 - len(cat_display))
 
     print(
         f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
         f"{c(DIM, created)} {age:>3s} {pinned} "
-        f"{c(cat_color(cat), cat_padded)} {name[:60]}"
+        f"{cat_padded} {name[:60]}"
     )
 
 
