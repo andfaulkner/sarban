@@ -22,7 +22,7 @@ Hotkeys
 - [x] ctrl-c should kill the `./cb agents` process cleanly instead of being swallowed
 - [x] Remove the tag hotkey (`t`) from the dashboard
 - [x] Make the t key pin a job (p should also do this)
-- [ ] The `z` "zombie" hotkey should just show the zombie processes, not attempt to kill zombie processes
+- [x] The `z` "zombie" hotkey should just show the zombie processes, not attempt to kill zombie processes
 - [ ] Get rid of "ctrl-A" hotkey for select all (it doesn't work and has no use)
 - [ ] Remove navigation with j and k keys
 

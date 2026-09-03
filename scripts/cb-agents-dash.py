@@ -1356,7 +1356,7 @@ class Dashboard:
             )
             foot2 = (
                 " n=new  ^R=rename  c=current  p/t=pin  +/-=tier  a=archive  "
-                "K=stop  x=delete  z=zombie  q=quit"
+                "K=stop  x=delete  z=zombies  q=quit"
             )
             self._safe_addstr(
                 foot_y - 1, 0, foot2[:w],
@@ -1442,13 +1442,18 @@ class Dashboard:
 
     # ── Confirm dialog ─────────────────────────────────────────────────
 
-    def _confirm(self, title, items, max_show=10):
-        """Show a confirm dialog. Returns True if confirmed."""
+    def _confirm(self, title, items, max_show=10, info_only=False,
+                 box_width=70):
+        """
+        Show a modal dialog listing items. Confirm mode (default): y
+        returns True, n/Esc False. info_only: read-only list, any key
+        closes it and returns False.
+        """
         h, w = self.scr.getmaxyx()
         shown = items[:max_show]
         more = len(items) - max_show
         box_h = len(shown) + 5 + (1 if more > 0 else 0)
-        box_w = min(w - 4, 70)
+        box_w = min(w - 4, box_width)
         start_y = max(0, (h - box_h) // 2)
         start_x = max(0, (w - box_w) // 2)
 
@@ -1492,7 +1497,10 @@ class Dashboard:
                 f"│{' ' * (box_w - 2)}│",
                 curses.color_pair(C_YELLOW)
             )
-            prompt = " y = confirm, n = cancel"
+            prompt = (
+                " any key to close" if info_only
+                else " y = confirm, n = cancel"
+            )
             self._safe_addstr(
                 extra_y + 1, start_x,
                 f"│{prompt:{box_w - 2}s}│",
@@ -1506,6 +1514,10 @@ class Dashboard:
 
             self.scr.refresh()
             ch = self._getch()
+            if ch == -1:
+                continue
+            if info_only:
+                return False
             if ch == ord("y") or ch == ord("Y"):
                 return True
             if ch == ord("n") or ch == ord("N") or ch == 27:
@@ -2160,44 +2172,31 @@ class Dashboard:
         self.flash_msg = f"Deleted {deleted} job(s)"
 
     def _action_zombie(self):
-        ids = self._resolve_ids(self._get_action_ids())
-        zombie_ids = []
-        for row in self.rows:
-            if (
-                row["id"] in ids
-                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
-                and row.get("state") in ZOMBIE_STATES
-            ):
-                zombie_ids.append(row)
-
-        if not zombie_ids:
-            self.flash_msg = "No zombie jobs selected"
-            return
-
-        items = [
-            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:40]}"
-            for r in zombie_ids
+        """
+        z: list zombie jobs (state blocked/working) with age and worker
+        memory — the in-dash equivalent of `cb agents-cli zombies`.
+        Read-only: use K to stop or x to delete a job.
+        """
+        zombies = [
+            j for j in self.jobs if j.get("state") in ZOMBIE_STATES
         ]
-        if not self._confirm(
-            f"Remove {len(zombie_ids)} zombie(s)? "
-            f"(claude rm)", items
-        ):
+        if not zombies:
+            self.flash_msg = "No zombie jobs (blocked/working)"
             return
-
-        removed = 0
-        for zrow in zombie_ids:
-            try:
-                subprocess.run(
-                    ["claude", "rm", zrow["id"]],
-                    capture_output=True, timeout=10,
-                )
-                removed += 1
-            except (subprocess.SubprocessError, FileNotFoundError):
-                pass
-
-        self.selected.clear()
-        self.reload()
-        self.flash_msg = f"Removed {removed} zombie(s)"
+        zombies.sort(key=lambda j: j.get("updatedAt", ""))
+        items = [
+            f"{j['_id'][:8]}  {j.get('state', '?'):8s} "
+            f"{_helper.format_age(j.get('updatedAt', '')):>4s} "
+            f"{format_mem_short(self.mem_map.get(j['_id'])):>5s}  "
+            f"{j.get('name', '(unnamed)')[:44]}"
+            for j in zombies
+        ]
+        items.append("")
+        items.append("K = stop a job, x = delete it (from the list)")
+        self._confirm(
+            f"{len(zombies)} zombie job(s) — blocked/working", items,
+            max_show=20, info_only=True, box_width=90,
+        )
 
 
 # ── CLI ────────────────────────────────────────────────────────────────────

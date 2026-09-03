@@ -1543,6 +1543,52 @@ fake._action_tier(-1); print("DN3 " + state() + " | " + fake.flash_msg)
     expect(stdout).toContain("DN3 pins=[] current=[] | Already standard");
   });
 
+  it("_action_zombie lists blocked/working jobs read-only (no claude rm)", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._action_zombie)
+print("NO_RM=" + str('"rm"' not in src and "subprocess" not in src))
+print("INFO_ONLY=" + str("info_only=True" in src))
+
+calls = []
+class FakeDash:
+    jobs = [
+        {"_id": "zomb0001", "name": "Stale worker", "state": "working", "updatedAt": "2026-01-01T00:00:00Z"},
+        {"_id": "done0002", "name": "Finished", "state": "done", "updatedAt": "2026-01-02T00:00:00Z"},
+        {"_id": "zomb0003", "name": "Blocked one", "state": "blocked", "updatedAt": "2026-01-03T00:00:00Z"},
+    ]
+    mem_map = {"zomb0001": 43008}
+    flash_msg = ""
+    def _confirm(self, title, items, **kw):
+        calls.append((title, items, kw)); return False
+fake = FakeDash()
+fake._action_zombie = types.MethodType(mod.Dashboard._action_zombie, fake)
+fake._action_zombie()
+title, items, kw = calls[0]
+print("TITLE=" + title)
+print("ROWS=" + str(sum(1 for i in items if i[:8] in ("zomb0001", "zomb0003"))))
+print("EXCLUDES_DONE=" + str(not any("done0002" in i for i in items)))
+print("HAS_MEM=" + str(any("42M" in i and "zomb0001" in i for i in items)))
+print("KW=" + str(kw.get("info_only")))
+
+fake.jobs = [fake.jobs[1]]
+fake._action_zombie()
+print("FLASH=" + fake.flash_msg)
+`]);
+    expect(stdout).toContain("NO_RM=True");
+    expect(stdout).toContain("INFO_ONLY=True");
+    expect(stdout).toContain("TITLE=2 zombie job(s)");
+    expect(stdout).toContain("ROWS=2");
+    expect(stdout).toContain("EXCLUDES_DONE=True");
+    expect(stdout).toContain("HAS_MEM=True");
+    expect(stdout).toContain("KW=True");
+    expect(stdout).toContain("FLASH=No zombie jobs");
+  });
+
   it("_action_new_job: category then prompt only, name derived from prompt", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
