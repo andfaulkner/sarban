@@ -1420,6 +1420,7 @@ class FakeDash:
     rows = [row]
     entered = False
     rebuilt = False
+    zombie_mode = False
     def _rebuild_rows(self): self.rebuilt = True
     def _clamp_scroll(self): pass
     def _move_cursor(self, d): pass
@@ -1549,50 +1550,96 @@ fake._action_tier(-1); print("DN3 " + state() + " | " + fake.flash_msg)
     expect(stdout).toContain("DN3 pins=[] current=[] | Already standard");
   });
 
-  it("_action_zombie lists blocked/working jobs read-only (no claude rm)", async () => {
+  it("z opens a navigable zombie sub-view: oldest-first rows, K/x act, Esc/z/q leave", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
-import importlib.util, types, inspect
+import importlib.util, types, inspect, curses
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
+
+class FakeScr:
+    def getmaxyx(self): return (30, 100)
+
+class FakeDash(mod.Dashboard):
+    def __init__(self, keys):
+        self.scr = FakeScr()
+        self.jobs = [
+            {"_id": "zomb0001", "name": "Newer zombie", "state": "working",
+             "createdAt": "2026-01-03T00:00:00Z", "updatedAt": "2026-01-03T00:00:00Z"},
+            {"_id": "done0002", "name": "Finished", "state": "done",
+             "createdAt": "2026-01-02T00:00:00Z", "updatedAt": "2026-01-02T00:00:00Z"},
+            {"_id": "zomb0003", "name": "Older zombie", "state": "blocked",
+             "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z"},
+        ]
+        self.sidecar = {}; self.pins = []; self.pin_set = set()
+        self.current = []; self.current_set = set()
+        self.mem_map = {"zomb0001": 43008}
+        self.sort_idx = 0; self.group_idx = 0; self.search = ""
+        self.expanded_chains = set(); self.selected = set()
+        self.cursor = 1; self.scroll = 0; self.flash_msg = ""
+        self.handoff_exit = False; self.zombie_mode = False
+        self.total_jobs = len(self.jobs)
+        self.keys = list(keys); self.calls = []
+        self._rebuild_rows()
+    def draw(self): self.calls.append("draw")
+    def _getch(self): return self.keys.pop(0)
+    def _real_escape(self): return True
+    def _action_stop(self): self.calls.append("stop")
+    def _action_kill(self): self.calls.append("kill")
+    def _enter_job(self): self.calls.append("enter")
+
+# Rows while in zombie mode: only blocked/working, oldest first, with mem
+d = FakeDash([])
+d.zombie_mode = True; d._rebuild_rows()
+print("ZROWS=" + ",".join(r["id"] for r in d.rows))
+print("ZMEM=" + d.rows[1]["mem"])
+d.zombie_mode = False; d._rebuild_rows()
+print("MAIN_ROWS=" + str(len([r for r in d.rows if r["kind"] == "job"])))
+
+# Key handling inside the view
+d = FakeDash([])
+d.zombie_mode = True; d._rebuild_rows()
+print("LEAVE_Z=" + str(d._handle_zombie_key(ord("z")) is False))
+print("LEAVE_Q=" + str(d._handle_zombie_key(ord("q")) is False))
+print("LEAVE_ESC=" + str(d._handle_zombie_key(27) is False))
+d._handle_zombie_key(ord("K")); d._handle_zombie_key(ord("x")); d._handle_zombie_key(10)
+print("ACTIONS=" + ",".join(c for c in d.calls if c != "draw"))
+d._handle_zombie_key(curses.KEY_DOWN); print("CURSOR_DOWN=" + str(d.cursor))
+d._handle_zombie_key(ord(" ")); print("SELECTED=" + ",".join(sorted(d.selected)))
+
+# Full flow: enter with z, press down, leave with Esc; main state restored
+d = FakeDash([curses.KEY_DOWN, 27])
+d._action_zombie()
+print("DRAWS=" + str(d.calls.count("draw")))
+print("MODE_AFTER=" + str(d.zombie_mode))
+print("CURSOR_RESTORED=" + str(d.cursor))
+print("ROWS_AFTER=" + str(len([r for r in d.rows if r["kind"] == "job"])))
+
+# No zombies: just flash
+d = FakeDash([])
+d.jobs = [d.jobs[1]]
+d._action_zombie()
+print("FLASH=" + d.flash_msg)
+
 src = inspect.getsource(mod.Dashboard._action_zombie)
 print("NO_RM=" + str('"rm"' not in src and "subprocess" not in src))
-print("INFO_ONLY=" + str("info_only=True" in src))
-
-calls = []
-class FakeDash:
-    jobs = [
-        {"_id": "zomb0001", "name": "Stale worker", "state": "working", "updatedAt": "2026-01-01T00:00:00Z"},
-        {"_id": "done0002", "name": "Finished", "state": "done", "updatedAt": "2026-01-02T00:00:00Z"},
-        {"_id": "zomb0003", "name": "Blocked one", "state": "blocked", "updatedAt": "2026-01-03T00:00:00Z"},
-    ]
-    mem_map = {"zomb0001": 43008}
-    flash_msg = ""
-    def _confirm(self, title, items, **kw):
-        calls.append((title, items, kw)); return False
-fake = FakeDash()
-fake._action_zombie = types.MethodType(mod.Dashboard._action_zombie, fake)
-fake._action_zombie()
-title, items, kw = calls[0]
-print("TITLE=" + title)
-print("ROWS=" + str(sum(1 for i in items if i[:8] in ("zomb0001", "zomb0003"))))
-print("EXCLUDES_DONE=" + str(not any("done0002" in i for i in items)))
-print("HAS_MEM=" + str(any("42M" in i and "zomb0001" in i for i in items)))
-print("KW=" + str(kw.get("info_only")))
-
-fake.jobs = [fake.jobs[1]]
-fake._action_zombie()
-print("FLASH=" + fake.flash_msg)
 `]);
-    expect(stdout).toContain("NO_RM=True");
-    expect(stdout).toContain("INFO_ONLY=True");
-    expect(stdout).toContain("TITLE=2 zombie job(s)");
-    expect(stdout).toContain("ROWS=2");
-    expect(stdout).toContain("EXCLUDES_DONE=True");
-    expect(stdout).toContain("HAS_MEM=True");
-    expect(stdout).toContain("KW=True");
+    expect(stdout).toContain("ZROWS=zomb0003,zomb0001");
+    expect(stdout).toContain("ZMEM=42M");
+    expect(stdout).toContain("MAIN_ROWS=3");
+    expect(stdout).toContain("LEAVE_Z=True");
+    expect(stdout).toContain("LEAVE_Q=True");
+    expect(stdout).toContain("LEAVE_ESC=True");
+    expect(stdout).toContain("ACTIONS=stop,kill,enter");
+    expect(stdout).toContain("CURSOR_DOWN=1");
+    expect(stdout).toContain("SELECTED=zomb0001");
+    expect(stdout).toContain("DRAWS=2");
+    expect(stdout).toContain("MODE_AFTER=False");
+    expect(stdout).toContain("CURSOR_RESTORED=1");
+    expect(stdout).toContain("ROWS_AFTER=3");
     expect(stdout).toContain("FLASH=No zombie jobs");
+    expect(stdout).toContain("NO_RM=True");
   });
 
   it("_action_new_job: category then prompt only, name derived from prompt", async () => {
