@@ -1851,6 +1851,31 @@ print("DELETE_WORD_FN=" + repr(mod.delete_word_left("one two  ", 9)))
     expect(stdout).toContain("DELETE_WORD_FN=('one ', 4)");
   });
 
+  it("editor: cmd-←/→ (CSI 1;9D/C) and raw Home/End go to line start/end; alt keeps word moves", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+# Type "abc def", jump to line start, insert "X", jump to end, insert "Y".
+def probe(start_seq, end_seq):
+    keys = typed("abc def") + esc(*start_seq) + typed("X") + esc(*end_seq) + typed("Y") + [10]
+    return run_editor(keys)[0]
+print("CMD=" + repr(probe(b"[1;9D", b"[1;9C")))
+print("SHIFT=" + repr(probe(b"[1;2D", b"[1;2C")))
+print("RAW_HOME_END=" + repr(probe(b"[H", b"[F")))
+print("SS3_HOME_END=" + repr(probe(b"OH", b"OF")))
+print("VT_HOME_END=" + repr(probe(b"[1~", b"[4~")))
+# alt-left is still a word move: from the end, alt-left lands before "def"
+print("ALT_WORD=" + repr(run_editor(typed("abc def") + esc(*b"[1;3D") + typed("X") + [10])[0]))
+print("META_B=" + repr(run_editor(typed("abc def") + esc(ord("b")) + typed("X") + [10])[0]))
+`]);
+    expect(stdout).toContain("CMD='Xabc defY'");
+    expect(stdout).toContain("SHIFT='Xabc defY'");
+    expect(stdout).toContain("RAW_HOME_END='Xabc defY'");
+    expect(stdout).toContain("SS3_HOME_END='Xabc defY'");
+    expect(stdout).toContain("VT_HOME_END='Xabc defY'");
+    expect(stdout).toContain("ALT_WORD='abc Xdef'");
+    expect(stdout).toContain("META_B='abc Xdef'");
+  });
+
   it("sorts by age (most recently updated first, pinned on top)", async () => {
     makeJob("stale111", {
       name: "Stale",

@@ -1593,10 +1593,10 @@ class Dashboard:
         or None when cancelled.
 
         Keys:
-        - ←/→ move one char; alt-←/→ move one word; shift-←/→ (also
-          Home/End, Ctrl-A/E) jump to line start/end; Backspace/Delete
-          edit at the cursor; alt-Backspace (or Ctrl-W) deletes the word
-          before the cursor.
+        - ←/→ move one char; alt-←/→ move one word; cmd-←/→ and
+          shift-←/→ (also Home/End, Ctrl-A/E) jump to line start/end;
+          Backspace/Delete edit at the cursor; alt-Backspace (or Ctrl-W)
+          deletes the word before the cursor.
         - An escape sequence the editor doesn't recognise is shown in
           the flash line ("Unrecognised key: ESC…") so unusual terminal
           key encodings can be reported and mapped.
@@ -1625,16 +1625,20 @@ class Dashboard:
                             ["Your input will be discarded."],
                         ):
                             return None
-                    # Alt/meta arrow variants ncurses didn't translate:
-                    # ESC b/f (meta keys) or CSI 1;3D / 1;9D style codes.
-                    elif seq in ("b", "B") or seq.endswith(("3D", "9D")):
+                    # Modified arrows ncurses didn't translate, in xterm
+                    # CSI 1;<mod>D/C form: 2=shift, 3=alt/option,
+                    # 9=cmd (iTerm2 reports ⌘ as the meta bit). ESC b/f
+                    # are the readline-style alt keys.
+                    elif seq in ("b", "B") or seq.endswith("3D"):
                         cur = word_left(buf, cur)
-                    elif seq in ("f", "F") or seq.endswith(("3C", "9C")):
+                    elif seq in ("f", "F") or seq.endswith("3C"):
                         cur = word_right(buf, cur)
-                    elif seq.endswith("2D"):
-                        cur = line_start(buf, cur)
-                    elif seq.endswith("2C"):
-                        cur = line_end(buf, cur)
+                    elif seq.endswith(("2D", "9D", "<KEY_HOME>")) or seq in (
+                            "[H", "OH", "[1~", "[7~"):
+                        cur = line_start(buf, cur)  # shift/cmd-←, Home
+                    elif seq.endswith(("2C", "9C", "<KEY_END>")) or seq in (
+                            "[F", "OF", "[4~", "[8~"):
+                        cur = line_end(buf, cur)  # shift/cmd-→, End
                     elif seq in ("\x7f", "\x08", "<KEY_BACKSPACE>"):
                         buf, cur = delete_word_left(buf, cur)  # alt-⌫
                     elif multiline and seq in ("\r", "\n"):
