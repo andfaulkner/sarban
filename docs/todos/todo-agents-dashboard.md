@@ -18,7 +18,7 @@ UI
 
 Hotkeys
 - [x] Rename hotkey should be ctrl-r, not `r` - frees up `r` for other uses
-- [ ] Shift-+ should upgrade job from standard to pinned, and from pinned to current (i.e. the 3 levels of importance of jobs). Shift-- (shift-minus button) should do the opposite.
+- [x] Shift-+ should upgrade job from standard to pinned, and from pinned to current (i.e. the 3 levels of importance of jobs). Shift-- (shift-minus button) should do the opposite.
 - [ ] ctrl-c should kill the `./cb agents` process cleanly instead of being swallowed
 - [ ] Remove the tag hotkey (`t`) from the dashboard
 - [ ] Make the t key pin a job (p should also do this)

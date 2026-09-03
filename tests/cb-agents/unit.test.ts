@@ -1400,6 +1400,63 @@ print("PINS_AFTER=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
     expect(stdout).toContain("PINS_AFTER=[]");
   });
 
+  it("_action_tier: +/- walk standard → pinned → current and back", async () => {
+    const { execaSync } = await import("execa");
+    makeJob("tier0001", { name: "Tier me" });
+    writePins([]);
+
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types, json, inspect
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+keys = inspect.getsource(mod.Dashboard._handle_key)
+print("KEYS=" + str('ord("+")' in keys and '_action_tier(1)' in keys
+                    and 'ord("_")' in keys and '_action_tier(-1)' in keys))
+
+row = {"id": "tier0001", "kind": "job", "selectable": True}
+jd = Path('${jobsDir}')
+
+class FakeDash(mod.Dashboard):
+    def __init__(self):
+        self.jobs_dir = jd
+        self.selected = set()
+        self.rows = [row]
+        self.cursor = 0
+        self.flash_msg = ""
+        self.reload()
+    def _get_action_ids(self): return ["tier0001"]
+    def _resolve_ids(self, ids): return ids
+    def _clamp_scroll(self): pass
+    def _rebuild_rows(self): pass
+    def reload(self):
+        self.pins = json.load(open(jd / "pins.json")) if (jd / "pins.json").exists() else []
+        self.pin_set = set(self.pins)
+        self.current = self._read_current()
+        self.current_set = set(self.current)
+
+fake = FakeDash()
+def state():
+    return f"pins={sorted(fake.pins)} current={sorted(fake.current)}"
+
+fake._action_tier(1); print("UP1 " + state() + " | " + fake.flash_msg)
+fake._action_tier(1); print("UP2 " + state() + " | " + fake.flash_msg)
+fake._action_tier(1); print("UP3 " + state() + " | " + fake.flash_msg)
+fake._action_tier(-1); print("DN1 " + state() + " | " + fake.flash_msg)
+fake._action_tier(-1); print("DN2 " + state() + " | " + fake.flash_msg)
+fake._action_tier(-1); print("DN3 " + state() + " | " + fake.flash_msg)
+`]);
+    expect(stdout).toContain("KEYS=True");
+    expect(stdout).toContain("UP1 pins=['tier0001'] current=[] | Promoted 1 to pinned");
+    expect(stdout).toContain("UP2 pins=['tier0001'] current=['tier0001'] | Promoted 1 to current");
+    expect(stdout).toContain("UP3 pins=['tier0001'] current=['tier0001'] | Already current");
+    expect(stdout).toContain("DN1 pins=['tier0001'] current=[] | Demoted 1 to pinned");
+    expect(stdout).toContain("DN2 pins=[] current=[] | Demoted 1 to standard");
+    expect(stdout).toContain("DN3 pins=[] current=[] | Already standard");
+  });
+
   it("_action_new_job: category then prompt only, name derived from prompt", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `

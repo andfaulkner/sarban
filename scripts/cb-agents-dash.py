@@ -893,6 +893,10 @@ class Dashboard:
             self._action_current()
         elif ch == ord("p"):
             self._action_pin()
+        elif ch in (ord("+"), ord("=")):
+            self._action_tier(1)
+        elif ch in (ord("_"), ord("-")):
+            self._action_tier(-1)
         elif ch == ord("a"):
             self._action_archive()
         elif ch == ord("t"):
@@ -1340,7 +1344,7 @@ class Dashboard:
                 "Enter/→/click=open  v=peek"
             )
             foot2 = (
-                " n=new  ^R=rename  c=current  p=pin  a=archive  "
+                " n=new  ^R=rename  c=current  p=pin  +/-=tier  a=archive  "
                 "t=tag  K=stop  x=delete  z=zombie  q=quit"
             )
             self._safe_addstr(
@@ -1821,6 +1825,70 @@ class Dashboard:
             self.flash_msg = f"Pinned {len(to_pin)} job(s) — moved to top"
         else:
             self.flash_msg = f"Unpinned {len(to_unpin)} job(s)"
+
+    # Importance tiers, lowest to highest. A job is "current" (2) when in
+    # current.json, "pinned" (1) when only in pins.json, else standard (0).
+    TIER_NAMES = ("standard", "pinned", "current")
+
+    def _job_tier(self, jid):
+        if jid in self.current_set:
+            return 2
+        if jid in self.pin_set:
+            return 1
+        return 0
+
+    def _action_tier(self, delta):
+        """
+        +/-: promote or demote the cursor/selected job(s) one importance
+        tier (standard → pinned → current, and back). A current job is
+        also kept pinned so demoting it lands on the pinned tier.
+        """
+        ids = [
+            i for i in self._resolve_ids(self._get_action_ids())
+            if not i.startswith(("chain:", "group:"))
+        ]
+        if not ids:
+            self.flash_msg = "No jobs selected"
+            return
+
+        pins = list(self.pins)
+        current = list(self.current)
+        changed = Counter()
+        for jid in ids:
+            old = self._job_tier(jid)
+            new = max(0, min(2, old + delta))
+            if new == old:
+                continue
+            if new >= 1 and jid not in pins:
+                pins.append(jid)
+            if new == 0 and jid in pins:
+                pins.remove(jid)
+            if new == 2 and jid not in current:
+                current.append(jid)
+            if new < 2 and jid in current:
+                current.remove(jid)
+            changed[self.TIER_NAMES[new]] += 1
+
+        if not changed:
+            edge = "current" if delta > 0 else "standard"
+            self.flash_msg = f"Already {edge}"
+            return
+
+        with open(self.jobs_dir / "pins.json", "w") as f:
+            json.dump(pins, f)
+        self._write_current(current)
+
+        keep_id = self.rows[self.cursor]["id"] if self.rows else None
+        self.selected.clear()
+        self.reload()
+        if keep_id:
+            self._select_by_id(keep_id)
+
+        verb = "Promoted" if delta > 0 else "Demoted"
+        summary = ", ".join(
+            f"{n} to {tier}" for tier, n in changed.items()
+        )
+        self.flash_msg = f"{verb} {summary}"
 
     def _action_archive(self):
         ids = self._resolve_ids(self._get_action_ids())
