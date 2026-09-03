@@ -884,8 +884,6 @@ class Dashboard:
             self._clamp_scroll()
         elif ch == ord(" "):
             self._toggle_select()
-        elif ch == 1:  # Ctrl-A
-            self._select_all_toggle()
         elif ch == ord("/") or ch == ord("f"):
             self.searching = True
             self.search = ""
@@ -1046,15 +1044,6 @@ class Dashboard:
         else:
             self.selected.add(rid)
         self._move_cursor(1)
-
-    def _select_all_toggle(self):
-        selectable = {
-            r["id"] for r in self.rows if r.get("selectable")
-        }
-        if selectable <= self.selected:
-            self.selected -= selectable
-        else:
-            self.selected |= selectable
 
     def _toggle_expand(self):
         if not self.rows:
@@ -1350,7 +1339,7 @@ class Dashboard:
             )
         else:
             foot = (
-                " j/k=nav  Space=sel  Ctrl-A=all  "
+                " j/k=nav  Space=sel  "
                 "/=search  s=sort (or click header)  g=group  "
                 "Enter/→/click=open  v=peek"
             )
