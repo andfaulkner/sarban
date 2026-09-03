@@ -24,7 +24,7 @@ Hotkeys
 - [x] Make the t key pin a job (p should also do this)
 - [x] The `z` "zombie" hotkey should just show the zombie processes, not attempt to kill zombie processes
 - [x] Get rid of "ctrl-A" hotkey for select all (it doesn't work and has no use)
-- [ ] Remove navigation with j and k keys
+- [x] Remove navigation with j and k keys
 
 New jobs
 - [ ] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step

@@ -1193,7 +1193,7 @@ print("MOUSE=" + str('KEY_MOUSE' in src and '_handle_mouse' in src))
   it("hotkey map: Ctrl-R renames (plain r is free), t pins (tag removed)", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
-import importlib.util, inspect
+import importlib.util, inspect, re
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
@@ -1205,12 +1205,18 @@ print("FOOTER=" + str("^R=rename" in draw and " r=rename" not in draw))
 print("T_PINS=" + str('ord("t")' in src and "_action_tag" not in src
                       and not hasattr(mod.Dashboard, "_action_tag")))
 print("FOOTER_T=" + str("p/t=pin" in draw and "t=tag" not in draw))
+print("NO_JK=" + str('ord("j")' not in src and 'ord("k")' not in src
+                     and "j/k=nav" not in draw))
+print("NO_CTRL_A=" + str(re.search(r"ch == 1\\b", src) is None and "Ctrl-A=all" not in draw
+                         and not hasattr(mod.Dashboard, "_select_all_toggle")))
 `]);
     expect(stdout).toContain("CTRL_R_RENAME=True");
     expect(stdout).toContain("PLAIN_R_FREE=True");
     expect(stdout).toContain("FOOTER=True");
     expect(stdout).toContain("T_PINS=True");
     expect(stdout).toContain("FOOTER_T=True");
+    expect(stdout).toContain("NO_JK=True");
+    expect(stdout).toContain("NO_CTRL_A=True");
   });
 
   it("Ctrl-C: raw ETX raises KeyboardInterrupt; main reinstalls SIGINT and exits 130", async () => {

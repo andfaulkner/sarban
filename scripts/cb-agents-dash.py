@@ -866,9 +866,9 @@ class Dashboard:
 
         if ch == ord("q") or (ch == 27 and self._real_escape()):
             return False
-        elif ch == curses.KEY_DOWN or ch == ord("j"):
+        elif ch == curses.KEY_DOWN:
             self._move_cursor(1)
-        elif ch == curses.KEY_UP or ch == ord("k"):
+        elif ch == curses.KEY_UP:
             self._move_cursor(-1)
         elif ch == curses.KEY_NPAGE:
             h, _ = self.scr.getmaxyx()
@@ -1339,7 +1339,7 @@ class Dashboard:
             )
         else:
             foot = (
-                " j/k=nav  Space=sel  "
+                " ↑/↓=nav  Space=sel  "
                 "/=search  s=sort (or click header)  g=group  "
                 "Enter/→/click=open  v=peek"
             )
