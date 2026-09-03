@@ -1896,7 +1896,7 @@ class Dashboard:
         for i in range(rows):
             name = f" /{cands[i]}"
             attr = curses.A_REVERSE if i == sel else curses.color_pair(C_CYAN)
-            self._safe_addstr(first + i, 0, " " * (w - 1))
+            self._safe_addstr(first + i, 0, " " * w)
             self._safe_addstr(first + i, 1, name[: w - 3], attr)
         if rows:
             tip = "  Tab/Enter=complete  ↑/↓=pick  Esc=hide"
@@ -1938,8 +1938,8 @@ class Dashboard:
             voff = max(0, cl - box_h + 1)
             if getattr(self, "_ac", None):
                 self._draw_completions(top, w)
-            self._safe_addstr(top, 0, "─" * (w - 1), curses.A_DIM)
-            self._safe_addstr(top + 1, 0, " " * (w - 1))
+            self._safe_addstr(top, 0, "─" * w, curses.A_DIM)
+            self._safe_addstr(top + 1, 0, " " * w)
             self._safe_addstr(
                 top + 1, 0, f" {label}",
                 curses.color_pair(C_CYAN) | curses.A_BOLD
@@ -1953,7 +1953,7 @@ class Dashboard:
             for i in range(box_h):
                 y = top + 2 + i
                 li = voff + i
-                self._safe_addstr(y, 0, " " * (w - 1))
+                self._safe_addstr(y, 0, " " * w)
                 if li >= len(segs):
                     continue
                 start, end, _ = segs[li]
