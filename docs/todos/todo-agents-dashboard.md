@@ -36,7 +36,7 @@ New jobs
 - [x] When creating a new job, add skill autocompletion if what you type starts with `/`
 
 Notifications
-- [ ] "Claude Code is waiting for your input" notification currently opens a new iTerm2 window, then opens a second tab, then opens the job in that second tab. THIS IS INCORRECT! What it should do is oepn a new tab in the current iTerm2 window, and run it in there.
+- [x] Notification click opens a new TAB in the current iTerm2 window (via notification-open-job.sh + the ~/.local/bin/claude wrapper), and closes the throwaway window Claude Code opens
 
 Performance
 - [ ] Speed up return to the `./cb agents` dashboard
