@@ -1190,7 +1190,7 @@ print("MOUSE=" + str('KEY_MOUSE' in src and '_handle_mouse' in src))
     expect(stdout).toContain("MOUSE=True");
   });
 
-  it("hotkey map: Ctrl-R renames (plain r is free)", async () => {
+  it("hotkey map: Ctrl-R renames (plain r is free), t pins (tag removed)", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util, inspect
@@ -1202,10 +1202,15 @@ draw = inspect.getsource(mod.Dashboard.draw)
 print("CTRL_R_RENAME=" + str("ch == 18" in src and "_action_rename" in src))
 print("PLAIN_R_FREE=" + str('ord("r")' not in src))
 print("FOOTER=" + str("^R=rename" in draw and " r=rename" not in draw))
+print("T_PINS=" + str('ord("t")' in src and "_action_tag" not in src
+                      and not hasattr(mod.Dashboard, "_action_tag")))
+print("FOOTER_T=" + str("p/t=pin" in draw and "t=tag" not in draw))
 `]);
     expect(stdout).toContain("CTRL_R_RENAME=True");
     expect(stdout).toContain("PLAIN_R_FREE=True");
     expect(stdout).toContain("FOOTER=True");
+    expect(stdout).toContain("T_PINS=True");
+    expect(stdout).toContain("FOOTER_T=True");
   });
 
   it("Ctrl-C: raw ETX raises KeyboardInterrupt; main reinstalls SIGINT and exits 130", async () => {
