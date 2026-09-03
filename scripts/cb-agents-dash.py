@@ -242,6 +242,90 @@ def visual_down(buf, cur, width):
     return cur if row >= len(segs) - 1 else offset_at(segs, row + 1, col)
 
 
+# ── Slash-command (skill) autocompletion ───────────────────────────────────
+
+
+def _skill_name_from_md(path, fallback):
+    """Frontmatter `name:` of a SKILL.md/command file, else fallback."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            head = f.read(2000)
+    except OSError:
+        return fallback
+    if not head.startswith("---"):
+        return fallback
+    m = re.search(r"^name:\s*(\S+)\s*$", head, re.M)
+    return m.group(1) if m else fallback
+
+
+def discover_skills(project_dir=None, home_dir=None):
+    """
+    Names usable after "/" in a prompt: project and user skills
+    (.claude/skills/*/SKILL.md) and commands (.claude/commands/*.md), plus
+    installed plugin skills/commands as "plugin:name". Sorted, de-duped;
+    unreadable locations are skipped.
+    """
+    project_dir = Path(project_dir or SCRIPT_DIR.parent)
+    home_dir = Path(home_dir or Path.home())
+    names = set()
+
+    def add_dir(base):
+        for md in glob.glob(str(base / "skills" / "*" / "SKILL.md")):
+            names.add(_skill_name_from_md(md, Path(md).parent.name))
+        for md in glob.glob(str(base / "commands" / "*.md")):
+            names.add(_skill_name_from_md(md, Path(md).stem))
+
+    add_dir(project_dir / ".claude")
+    add_dir(home_dir / ".claude")
+
+    installed = home_dir / ".claude" / "plugins" / "installed_plugins.json"
+    try:
+        with open(installed) as f:
+            plugins = json.load(f).get("plugins", {})
+    except (OSError, json.JSONDecodeError, AttributeError):
+        plugins = {}
+    for key, entries in plugins.items():
+        plugin = key.split("@", 1)[0]
+        for entry in entries or []:
+            base = Path(entry.get("installPath", ""))
+            if not base.is_dir():
+                continue
+            for md in glob.glob(str(base / "skills" / "*" / "SKILL.md")):
+                names.add(f"{plugin}:{Path(md).parent.name}")
+            for md in glob.glob(str(base / "commands" / "*.md")):
+                names.add(f"{plugin}:{Path(md).stem}")
+    return sorted(n for n in names if n)
+
+
+def slash_token(buf, cur):
+    """
+    The slash-command being typed, or None. The buffer must start with
+    "/" and the cursor must sit inside that first whitespace-free token.
+    Returns the token text without the leading "/".
+    """
+    if not buf.startswith("/"):
+        return None
+    m = re.match(r"/(\S*)", buf)
+    end = m.end()
+    if cur < 1 or cur > end:
+        return None
+    return m.group(1)
+
+
+def match_skills(skills, query, limit=8):
+    """Prefix matches first, then substring matches; case-insensitive."""
+    q = query.lower()
+    prefix = [s_ for s_ in skills if s_.lower().startswith(q)]
+    if q:
+        contains = [
+            s_ for s_ in skills
+            if q in s_.lower() and not s_.lower().startswith(q)
+        ]
+    else:
+        contains = []
+    return (prefix + contains)[:limit]
+
+
 # ── Pure data functions (testable via --render-json) ───────────────────────
 
 
@@ -1644,6 +1728,12 @@ class Dashboard:
     # Visible height cap for the multiline editor box.
     MAX_EDIT_LINES = 8
 
+    def _skills(self):
+        """Lazily discovered slash-command names for autocompletion."""
+        if getattr(self, "_skills_cache", None) is None:
+            self._skills_cache = discover_skills()
+        return self._skills_cache
+
     def _editor_width(self):
         """Text columns available in the multiline editor box."""
         _, w = self.scr.getmaxyx()
@@ -1652,6 +1742,7 @@ class Dashboard:
     def _edit_text(
         self, label, multiline=False, allow_empty=False,
         required=False, confirm_cancel=False, hint="", initial="",
+        complete_slash=False,
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -1674,18 +1765,47 @@ class Dashboard:
         - required: a blank Enter is ignored instead of cancelling.
         - confirm_cancel: Esc asks "press y to discard" before returning
           None instead of cancelling immediately.
+        - complete_slash: when the text starts with "/" and the cursor is
+          in that first word, a popup lists matching skills/commands
+          (see discover_skills). ↑/↓ pick, Tab or Enter accept (Enter
+          submits once the word already is a listed name), Esc hides the
+          popup until the word changes.
         """
         buf, cur = initial, len(initial)
+        ac_sel, ac_hidden_for = 0, None
+        self._ac = None  # (candidates, selected) while the popup shows
         curses.curs_set(1)
         try:
             while True:
+                cands = []
+                token = slash_token(buf, cur) if complete_slash else None
+                if token is not None and token != ac_hidden_for:
+                    cands = match_skills(self._skills(), token)
+                    ac_sel = min(ac_sel, max(0, len(cands) - 1))
+                self._ac = (cands, ac_sel) if cands else None
                 self._draw_editor(label, buf, cur, multiline, hint)
                 ch = self._getch()
                 if ch == -1:
                     continue
                 self.flash_msg = ""
+                if cands and ch in (curses.KEY_DOWN, curses.KEY_UP):
+                    ac_sel = (ac_sel + (1 if ch == curses.KEY_DOWN else -1)) % len(cands)
+                    continue
+                if cands and (ch == 9 or (
+                        ch in (10, 13, curses.KEY_ENTER)
+                        and token not in cands)):
+                    # Accept the highlighted completion: replace the
+                    # slash word with "/name " and continue editing.
+                    end = re.match(r"/\S*", buf).end()
+                    buf = "/" + cands[ac_sel] + " " + buf[end:].lstrip(" ")
+                    cur = len(cands[ac_sel]) + 2
+                    ac_sel = 0
+                    continue
                 if ch == 27:
                     seq = self._read_escape_seq()
+                    if seq == "" and cands:
+                        ac_hidden_for = token  # hide popup, keep editing
+                        continue
                     if seq == "":
                         if not confirm_cancel:
                             return None
@@ -1765,7 +1885,26 @@ class Dashboard:
                     elif name in (b"kRIT3", b"kRIT9"):
                         cur = word_right(buf, cur)
         finally:
+            self._ac = None
             curses.curs_set(0)
+
+    def _draw_completions(self, top, w):
+        """Draw the slash-command popup in the rows above the editor box."""
+        cands, sel = self._ac
+        rows = min(len(cands), max(0, top - 1))
+        first = top - rows
+        for i in range(rows):
+            name = f" /{cands[i]}"
+            attr = curses.A_REVERSE if i == sel else curses.color_pair(C_CYAN)
+            self._safe_addstr(first + i, 0, " " * (w - 1))
+            self._safe_addstr(first + i, 1, name[: w - 3], attr)
+        if rows:
+            tip = "  Tab/Enter=complete  ↑/↓=pick  Esc=hide"
+            self._safe_addstr(
+                first, min(w - 1, 2 + max(len(c) for c in cands[:rows]) + 3),
+                tip[: max(0, w - 6 - max(len(c) for c in cands[:rows]))],
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
 
     def _draw_editor(self, label, buf, cur, multiline, hint):
         """
@@ -1797,6 +1936,8 @@ class Dashboard:
             box_h = min(self.MAX_EDIT_LINES, max(3, len(segs)))
             top = max(0, h - box_h - 2)
             voff = max(0, cl - box_h + 1)
+            if getattr(self, "_ac", None):
+                self._draw_completions(top, w)
             self._safe_addstr(top, 0, "─" * (w - 1), curses.A_DIM)
             self._safe_addstr(top + 1, 0, " " * (w - 1))
             self._safe_addstr(
@@ -1864,10 +2005,11 @@ class Dashboard:
         """
         prompt = self._edit_text(
             "New job — prompt", multiline=True, required=True,
-            confirm_cancel=True,
+            confirm_cancel=True, complete_slash=True,
             hint=(
                 "Enter=launch · Shift-Enter=newline · "
-                "[CAT] prefix sets category · Esc=cancel"
+                "[CAT] prefix sets category · /skill autocompletes · "
+                "Esc=cancel"
             ),
         )
         if prompt is None:
