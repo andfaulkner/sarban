@@ -1202,15 +1202,16 @@ print("HEADER=" + hdr)
 checks = [
     (0, None), (7, None),          # Sel / ID: not sortable
     (16, "state"), (25, "date"),
-    (34, "age"), (39, None),       # Age sortable, Pin not
-    (45, "category"), (56, "name"),
+    (34, "age"), (40, None),       # Age sortable, Mem not
+    (45, None),                    # Pin not sortable
+    (50, "category"), (62, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=  Sel ID       State    Date      Age Pin Category     Name",
+      "HEADER=  Sel ID       State    Date      Age   Mem Pin Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -1228,7 +1229,7 @@ for label, key in mod.HEADER_SEGMENTS:
     offs[label.strip() or "margin"] = pos
     pos += len(label)
 row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30",
-       "age": "<1d", "category": "PAYM", "pinned": False,
+       "age": "<1d", "mem": "42M", "category": "PAYM", "pinned": False,
        "name": "Some job", "indent": 0}
 prefix, state_text, mid, cat_text, name_text = mod.job_row_parts(row, 120)
 full = prefix + state_text + mid + cat_text + name_text
@@ -1237,6 +1238,7 @@ ok = (
     and full.index("done") == offs["State"]
     and full.index("26-07-30") == offs["Date"]
     and full.index("<1d") == offs["Age"] + 1   # 3-char age right-aligned in 4
+    and full.index("42M") == offs["Mem"] + 2   # 3-char mem right-aligned in 5
     and full.index("[PAYM]") == offs["Category"]
     and full.index("Some job") == offs["Name"]
 )
@@ -1258,6 +1260,36 @@ for name, path in (("dash", "${CB_AGENTS_DASH}"), ("helper", "${CB_AGENTS_HELPER
 `]);
     expect(stdout).toContain("DASH_AIW=True");
     expect(stdout).toContain("HELPER_AIW=True");
+  });
+
+  it("Mem column: rows carry worker RSS from a mem map, '-' when no worker", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+jobs = [
+    {"_id": "live0001", "name": "Live job", "state": "working",
+     "createdAt": "2026-07-30T10:00:00Z", "updatedAt": "2026-07-30T10:00:00Z"},
+    {"_id": "done0002", "name": "Done job", "state": "done",
+     "createdAt": "2026-07-29T10:00:00Z", "updatedAt": "2026-07-29T10:00:00Z"},
+    {"_id": "big00003", "name": "Big job", "state": "working",
+     "createdAt": "2026-07-28T10:00:00Z", "updatedAt": "2026-07-28T10:00:00Z"},
+]
+rows = mod.prepare_rows(jobs, {}, set(), mem_map={"live0001": 43008, "big00003": 1258291})
+by_id = {r["id"]: r for r in rows if r["kind"] == "job"}
+print("LIVE=" + by_id["live0001"]["mem"])
+print("DONE=" + by_id["done0002"]["mem"])
+print("BIG=" + by_id["big00003"]["mem"])
+print("PLAIN=" + mod.format_row_plain(by_id["live0001"]))
+print("FMT_NONE=" + mod.format_mem_short(None))
+`]);
+    expect(stdout).toContain("LIVE=42M");
+    expect(stdout).toContain("DONE=-");
+    expect(stdout).toContain("BIG=1.2G");
+    expect(stdout).toMatch(/PLAIN=.*\s42M\s+/);
+    expect(stdout).toContain("FMT_NONE=-");
   });
 
   it("_on_mouse: header click changes sort, row click opens the job", async () => {
@@ -1288,8 +1320,8 @@ class FakeDash:
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
-# Click x=57 (Name column) on the header row (y=2)
-fake._on_mouse(57, 2, curses.BUTTON1_CLICKED)
+# Click x=62 (Name column) on the header row (y=2)
+fake._on_mouse(62, 2, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))

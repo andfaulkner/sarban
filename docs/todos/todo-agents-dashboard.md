@@ -14,7 +14,7 @@ Tracking remaining work and polish for the `./cb agents` interactive TUI dashboa
 
 ## TODO
 UI
-- [ ] List memory usage for each job, the way `./cb agents-cli zombies` does
+- [x] List memory usage for each job, the way `./cb agents-cli zombies` does
 
 Hotkeys
 - [ ] Rename hotkey should be ctrl-r, not `r` - frees up `r` for other uses
