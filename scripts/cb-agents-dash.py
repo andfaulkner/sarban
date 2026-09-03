@@ -860,6 +860,7 @@ STATE_COLORS = {
 # in cb-agents-helper.py (CATEGORY_COLORS there).
 CATEGORY_COLORS = {
     "AIW": C_BLUE,
+    "PR": C_MAGENTA,
 }
 
 
@@ -2438,11 +2439,13 @@ class Dashboard:
         ids = self._resolve_ids(self._get_action_ids())
         live_rows = []
         for row in self.rows:
-            if (
-                row["id"] in ids
-                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
-                and row.get("state") not in TERMINAL_STATES
-            ):
+            if row["id"] not in ids:
+                continue
+            if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
+                continue
+            if row.get("state") not in TERMINAL_STATES:
+                live_rows.append(row)
+            elif row.get("mem_kb"):
                 live_rows.append(row)
 
         if not live_rows:
