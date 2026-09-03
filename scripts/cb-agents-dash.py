@@ -3,8 +3,9 @@
 cb-agents-dash — Interactive curses TUI for Claude Code agent management.
 
 Displays a filterable, sortable, groupable table of background jobs
-with bulk-select and mutating actions (archive, tag, pin/unpin,
-rm-zombie) plus in-dash job creation (n launches a new background job).
+with bulk-select and mutating actions (archive, pin/unpin, current-task,
+tier promote/demote, stop, delete) plus in-dash job creation (n launches
+a new background job). Tagging/categorising lives in `cb agents-cli tag`.
 
 Enter/→ (or a mouse click on the row) opens the selected job via
 `claude attach` under the cb-agents-attach supervisor: the real Claude
@@ -903,7 +904,7 @@ class Dashboard:
             self._action_new_job()
         elif ch == ord("c"):
             self._action_current()
-        elif ch == ord("p"):
+        elif ch in (ord("p"), ord("t")):
             self._action_pin()
         elif ch in (ord("+"), ord("=")):
             self._action_tier(1)
@@ -911,8 +912,6 @@ class Dashboard:
             self._action_tier(-1)
         elif ch == ord("a"):
             self._action_archive()
-        elif ch == ord("t"):
-            self._action_tag()
         elif ch == 18:  # Ctrl-R
             self._action_rename()
         elif ch == ord("K"):
@@ -1356,8 +1355,8 @@ class Dashboard:
                 "Enter/→/click=open  v=peek"
             )
             foot2 = (
-                " n=new  ^R=rename  c=current  p=pin  +/-=tier  a=archive  "
-                "t=tag  K=stop  x=delete  z=zombie  q=quit"
+                " n=new  ^R=rename  c=current  p/t=pin  +/-=tier  a=archive  "
+                "K=stop  x=delete  z=zombie  q=quit"
             )
             self._safe_addstr(
                 foot_y - 1, 0, foot2[:w],
@@ -1997,58 +1996,6 @@ class Dashboard:
         self.selected.clear()
         self.reload()
         self.flash_msg = f"Archived {count} job(s)"
-
-    def _action_tag(self):
-        ids = self._resolve_ids(self._get_action_ids())
-        if not ids:
-            self.flash_msg = "No jobs selected"
-            return
-
-        tag_input = self._input_prompt("Tag (or CAT:category)")
-        if not tag_input:
-            return
-
-        is_category = tag_input.startswith("CAT:")
-        if is_category:
-            cat_val = tag_input[4:].strip().upper()
-            if not cat_val:
-                return
-        else:
-            tag_val = tag_input
-
-        names = []
-        for row in self.rows:
-            if row["id"] in ids and row.get("selectable"):
-                names.append(
-                    f"{row['id'][:8]}  {row['name'][:45]}"
-                )
-
-        label = (
-            f"Set category [{cat_val}]"
-            if is_category
-            else f"Add tag '{tag_val}'"
-        )
-        if not self._confirm(
-            f"{label} on {len(ids)} job(s)?", names
-        ):
-            return
-
-        for jid in ids:
-            if jid.startswith("chain:"):
-                continue
-            if jid not in self.sidecar:
-                self.sidecar[jid] = {}
-            if is_category:
-                self.sidecar[jid]["category"] = cat_val
-            else:
-                tags = set(self.sidecar[jid].get("tags", []))
-                tags.add(tag_val)
-                self.sidecar[jid]["tags"] = sorted(tags)
-
-        _helper.save_sidecar(self.sidecar_path, self.sidecar)
-        self.selected.clear()
-        self.reload()
-        self.flash_msg = f"Tagged {len(ids)} job(s)"
 
     def _action_unpin(self):
         ids = self._resolve_ids(self._get_action_ids())

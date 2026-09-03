@@ -20,8 +20,8 @@ Hotkeys
 - [x] Rename hotkey should be ctrl-r, not `r` - frees up `r` for other uses
 - [x] Shift-+ should upgrade job from standard to pinned, and from pinned to current (i.e. the 3 levels of importance of jobs). Shift-- (shift-minus button) should do the opposite.
 - [x] ctrl-c should kill the `./cb agents` process cleanly instead of being swallowed
-- [ ] Remove the tag hotkey (`t`) from the dashboard
-- [ ] Make the t key pin a job (p should also do this)
+- [x] Remove the tag hotkey (`t`) from the dashboard
+- [x] Make the t key pin a job (p should also do this)
 - [ ] The `z` "zombie" hotkey should just show the zombie processes, not attempt to kill zombie processes
 - [ ] Get rid of "ctrl-A" hotkey for select all (it doesn't work and has no use)
 - [ ] Remove navigation with j and k keys
