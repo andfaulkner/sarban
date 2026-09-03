@@ -622,6 +622,22 @@ def name_from_prompt(prompt, max_len=60):
     return cut.rstrip(" ,;:-") + "…"
 
 
+def split_category(name):
+    """
+    Split an optional "[CAT] rest" prefix off a job name. Returns
+    (category, rest) with the category upper-cased, or ("", name) when
+    there is no prefix. A prefix with nothing after it yields
+    ("CAT", "Untitled job").
+    """
+    m = re.match(r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*(.*)$", name or "")
+    if not m:
+        return "", name
+    rest = m.group(2).strip() or "Untitled job"
+    if rest[0].isalpha():
+        rest = rest[0].upper() + rest[1:]
+    return m.group(1).upper(), rest
+
+
 def format_row_plain(row, max_name=55):
     """Format a row as plain text for --render mode."""
     if row["kind"] == ROW_SEPARATOR:
@@ -1735,36 +1751,33 @@ class Dashboard:
     def _action_new_job(self):
         """
         n: launch a new background job without leaving the dashboard.
-        Category is optional; the prompt is required and supports multiple
-        lines. The job name is derived from the prompt's first line (see
-        name_from_prompt). Esc anywhere asks for confirmation before
-        discarding the flow.
+        One step: the prompt (required, multiline). The job name is the
+        prompt's first line (see name_from_prompt); an optional "[CAT] "
+        prefix on that line sets the category. Esc asks for confirmation
+        before discarding.
         """
-        cat = self._edit_text(
-            "New job — category (blank = none)",
-            allow_empty=True, confirm_cancel=True,
-        )
-        if cat is None:
-            return
         prompt = self._edit_text(
             "New job — prompt", multiline=True, required=True,
             confirm_cancel=True,
-            hint="Enter=launch · Alt-Enter/Ctrl-N=newline · Esc=cancel",
+            hint=(
+                "Enter=launch · Shift-Enter=newline · "
+                "[CAT] prefix sets category · Esc=cancel"
+            ),
         )
         if prompt is None:
             return
-        self._launch_job(cat, name_from_prompt(prompt), prompt)
+        cat, name = split_category(name_from_prompt(prompt))
+        self._launch_job(cat, name, prompt)
 
     def _launch_job(self, cat, name, prompt):
         """
-        Launch a named background job. With a category it goes through
-        cb-bg (validates the category, tags the sidecar); otherwise it runs
-        `claude --bg --name` directly.
+        Launch a named background job via `claude --bg --name`. The name
+        carries the "[CAT] " prefix when a category was given, and the
+        category is also recorded in the sidecar for the new job.
         """
-        if cat:
-            cmd = [str(SCRIPT_DIR / "cb-bg"), cat, name, prompt]
-        else:
-            cmd = ["claude", "--bg", "--name", name, prompt]
+        full_name = f"[{cat}] {name}" if cat else name
+        before = {j["_id"] for j in self.jobs}
+        cmd = ["claude", "--bg", "--name", full_name, prompt]
         try:
             proc = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=90,
@@ -1781,9 +1794,31 @@ class Dashboard:
             self.flash_msg = f"Launch failed: {detail}"
             return
 
+        new_id = self._find_new_job(before, full_name)
+        if new_id and cat:
+            self.sidecar.setdefault(new_id, {})["category"] = cat
+            _helper.save_sidecar(self.sidecar_path, self.sidecar)
         self.reload()
-        label = f"[{cat}] {name}" if cat else name
-        self.flash_msg = f"Launched: {label}"
+        self.flash_msg = f"Launched: {full_name}"
+
+    def _find_new_job(self, before, full_name, attempts=10):
+        """
+        Poll the jobs dir (up to ~2s) for the job that appeared after a
+        launch. Prefers a new id whose name matches; falls back to the
+        single new id if only one appeared. Returns "" when none shows up.
+        """
+        import time
+        for _ in range(attempts):
+            jobs = _helper.read_jobs(self.jobs_dir)
+            new = [j for j in jobs if j["_id"] not in before]
+            named = [j for j in new if j.get("name") == full_name]
+            if named:
+                named.sort(key=lambda j: j.get("createdAt", ""))
+                return named[-1]["_id"]
+            if len(new) == 1:
+                return new[0]["_id"]
+            time.sleep(0.2)
+        return ""
 
     def _action_current(self):
         """c: toggle current-task on the cursor/selected job(s)."""

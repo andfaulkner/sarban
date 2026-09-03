@@ -27,7 +27,7 @@ Hotkeys
 - [x] Remove navigation with j and k keys
 
 New jobs
-- [ ] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
+- [x] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
 - [ ] On creating a new job, highlight it immediately when you've submitted it
 - [ ] When creating a new job, alt-delete should delete entire words.
 - [ ] When creating a new job, command-left should go to the start, command-right should go to the end
