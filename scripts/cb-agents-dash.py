@@ -181,6 +181,67 @@ def line_down(buf, cur):
     next_ls = le + 1
     return min(next_ls + col, line_end(buf, next_ls))
 
+
+def wrap_segments(buf, width):
+    """
+    Soft-wrap buf for display at `width` columns. Returns a list of
+    (start, end, final) index ranges into buf, one per visual row: each
+    logical line (split on "\n") is cut into chunks no longer than width,
+    breaking after the last space that fits when there is one. `final` is
+    True for the last row of a logical line (its end is the "\n" or the
+    end of the buffer). An empty buffer yields a single empty row.
+    """
+    width = max(1, width)
+    segs = []
+    pos = 0
+    n = len(buf)
+    while True:
+        nl = buf.find("\n", pos)
+        line_end_ = n if nl < 0 else nl
+        start = pos
+        while line_end_ - start > width:
+            cut = buf.rfind(" ", start + 1, start + width + 1)
+            if cut < 0:
+                cut = start + width
+            else:
+                cut += 1  # the space stays on this row
+            segs.append((start, cut, False))
+            start = cut
+        segs.append((start, line_end_, True))
+        if nl < 0:
+            return segs
+        pos = nl + 1
+
+
+def cursor_rowcol(segs, cur):
+    """Visual (row, col) of buffer offset cur within wrap_segments output."""
+    for row, (start, end, final) in enumerate(segs):
+        if start <= cur < end or (final and cur == end):
+            return row, cur - start
+    row = len(segs) - 1
+    return row, segs[row][1] - segs[row][0]
+
+
+def offset_at(segs, row, col):
+    """Buffer offset for a visual (row, col), clamped to that row."""
+    row = max(0, min(len(segs) - 1, row))
+    start, end, final = segs[row]
+    max_col = end - start if final else max(0, end - start - 1)
+    return start + max(0, min(col, max_col))
+
+
+def visual_up(buf, cur, width):
+    segs = wrap_segments(buf, width)
+    row, col = cursor_rowcol(segs, cur)
+    return cur if row == 0 else offset_at(segs, row - 1, col)
+
+
+def visual_down(buf, cur, width):
+    segs = wrap_segments(buf, width)
+    row, col = cursor_rowcol(segs, cur)
+    return cur if row >= len(segs) - 1 else offset_at(segs, row + 1, col)
+
+
 # ── Pure data functions (testable via --render-json) ───────────────────────
 
 
@@ -1583,6 +1644,11 @@ class Dashboard:
     # Visible height cap for the multiline editor box.
     MAX_EDIT_LINES = 8
 
+    def _editor_width(self):
+        """Text columns available in the multiline editor box."""
+        _, w = self.scr.getmaxyx()
+        return max(10, w - 4)  # 2-col indent + right margin
+
     def _edit_text(
         self, label, multiline=False, allow_empty=False,
         required=False, confirm_cancel=False, hint="", initial="",
@@ -1603,7 +1669,8 @@ class Dashboard:
         - multiline: Enter submits; Shift-Enter inserts a newline (any of
           the encodings terminals use: CSI 13;2u, CSI 27;2;13~, or ESC CR
           as Claude Code's /terminal-setup installs for iTerm2) — Alt-Enter
-          and Ctrl-N do too; ↑/↓ move between lines.
+          and Ctrl-N do too. Long lines soft-wrap at the box width and
+          ↑/↓ move between visual rows.
         - required: a blank Enter is ignored instead of cancelling.
         - confirm_cancel: Esc asks "press y to discard" before returning
           None instead of cancelling immediately.
@@ -1680,9 +1747,9 @@ class Dashboard:
                 elif ch in (curses.KEY_SRIGHT, curses.KEY_END, 5):
                     cur = line_end(buf, cur)
                 elif ch == curses.KEY_UP and multiline:
-                    cur = line_up(buf, cur)
+                    cur = visual_up(buf, cur, self._editor_width())
                 elif ch == curses.KEY_DOWN and multiline:
-                    cur = line_down(buf, cur)
+                    cur = visual_down(buf, cur, self._editor_width())
                 elif 32 <= ch <= 126:
                     buf = buf[:cur] + chr(ch) + buf[cur:]
                     cur += 1
@@ -1724,10 +1791,10 @@ class Dashboard:
             )
             cy, cx = h - 1, min(w - 1, len(prefix) + cur - off)
         else:
-            lines = buf.split("\n")
-            cl = buf.count("\n", 0, cur)
-            col = cur - line_start(buf, cur)
-            box_h = min(self.MAX_EDIT_LINES, max(3, len(lines)))
+            width = self._editor_width()
+            segs = wrap_segments(buf, width)
+            cl, col = cursor_rowcol(segs, cur)
+            box_h = min(self.MAX_EDIT_LINES, max(3, len(segs)))
             top = max(0, h - box_h - 2)
             voff = max(0, cl - box_h + 1)
             self._safe_addstr(top, 0, "─" * (w - 1), curses.A_DIM)
@@ -1741,20 +1808,17 @@ class Dashboard:
                     top + 1, min(len(label) + 3, w - 1), hint,
                     curses.color_pair(C_DIM) | curses.A_DIM
                 )
-            max_text = max(10, w - 3)
             cy, cx = top + 2, 2
             for i in range(box_h):
                 y = top + 2 + i
                 li = voff + i
                 self._safe_addstr(y, 0, " " * (w - 1))
-                if li >= len(lines):
+                if li >= len(segs):
                     continue
-                loff = 0
-                if li == cl and col > max_text - 1:
-                    loff = col - max_text + 1
-                self._safe_addstr(y, 2, lines[li][loff:loff + max_text])
+                start, end, _ = segs[li]
+                self._safe_addstr(y, 2, buf[start:end])
                 if li == cl:
-                    cy, cx = y, min(w - 1, 2 + col - loff)
+                    cy, cx = y, min(w - 1, 2 + col)
         try:
             self.scr.move(cy, cx)
         except curses.error:

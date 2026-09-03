@@ -1897,6 +1897,50 @@ print("SINGLE_LINE=" + repr(run_editor(typed("one") + esc(*b"[13;2u") + typed("t
     expect(stdout).toContain("SINGLE_LINE='onetwo'");
   });
 
+  it("editor: long lines soft-wrap at the box width and ↑/↓ move by visual row", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+import curses
+buf = "the quick brown fox jumps" + chr(10) + "x" * 12 + chr(10) + "end"
+segs = mod.wrap_segments(buf, 10)
+rows = [buf[a:b] for a, b, _ in segs]
+print("ROWS=" + repr(rows))
+print("FINALS=" + repr([f for _, _, f in segs]))
+print("EMPTY=" + repr(mod.wrap_segments("", 10)))
+# cursor at the wrap point belongs to the next visual row, col 0
+print("CUR_AT_BREAK=" + repr(mod.cursor_rowcol(segs, 10)))
+print("CUR_END=" + repr(mod.cursor_rowcol(segs, len(buf))))
+# visual up/down keep the column and clamp to the row length
+print("DOWN_FROM_0=" + str(mod.visual_down(buf, 2, 10)))       # "the quick " -> "brown fox " col 2
+print("UP_FROM_ROW1=" + str(mod.visual_up(buf, 12, 10)))       # back to row 0 col 2
+print("DOWN_CLAMPS=" + str(mod.visual_down(buf, 18, 10)))      # row1 col 8 -> "jumps" (len 5): col clamped to 5
+# through the editor: ↓ from the first wrapped row lands on the second visual row of the same logical line
+class WideScr(FakeScr):
+    def getmaxyx(self): return (30, 14)   # editor width = 10
+def run_wide(keys):
+    d = types.SimpleNamespace(scr=WideScr(keys), flash_msg="")
+    d._getch = types.MethodType(mod.Dashboard._getch, d)
+    d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
+    d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
+    d._draw_editor = lambda *a, **k: None
+    d._confirm = lambda *a, **k: True
+    d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
+    return d._edit_text("t", multiline=True, allow_empty=True)
+# type 25 chars, Home (line start), ↓ (to visual row 2), insert "|"
+out = run_wide(typed("the quick brown fox jumps") + [curses.KEY_HOME, curses.KEY_DOWN] + typed("|") + [10])
+print("EDIT_DOWN=" + repr(out))
+`]);
+    expect(stdout).toContain("ROWS=['the quick ', 'brown fox ', 'jumps', 'xxxxxxxxxx', 'xx', 'end']");
+    expect(stdout).toContain("FINALS=[False, False, True, False, True, True]");
+    expect(stdout).toContain("EMPTY=[(0, 0, True)]");
+    expect(stdout).toContain("CUR_AT_BREAK=(1, 0)");
+    expect(stdout).toContain("CUR_END=(5, 3)");
+    expect(stdout).toContain("DOWN_FROM_0=12");
+    expect(stdout).toContain("UP_FROM_ROW1=2");
+    expect(stdout).toContain("DOWN_CLAMPS=25");
+    expect(stdout).toContain("EDIT_DOWN='the quick |brown fox jumps'");
+  });
+
   it("sorts by age (most recently updated first, pinned on top)", async () => {
     makeJob("stale111", {
       name: "Stale",
