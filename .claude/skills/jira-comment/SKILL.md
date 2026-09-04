@@ -14,10 +14,12 @@ when_to_use: >
   put evidence on the ticket, update the ticket with results, reply on PAYM-1234,
   upload these screenshots to the ticket, document testing in Jira
 argument-hint: "<ISSUE-KEY> [what to say] [image paths...]"
-allowed-tools: Bash, Read, Glob, mcp__claude_ai_Atlassian__addCommentToJiraIssue, mcp__claude_ai_Atlassian__getJiraIssue, mcp__slack__slack_read_file, mcp__slack__slack_read_thread
+allowed-tools: Bash, Read, Glob, mcp__claude_ai_Atlassian__addCommentToJiraIssue, mcp__claude_ai_Atlassian__getJiraIssue, mcp__claude_ai_Atlassian__lookupJiraAccountId, mcp__slack__slack_read_file, mcp__slack__slack_read_thread
 ---
 
 # Post a comment to a Jira issue
+
+Invoked with: `$ARGUMENTS`
 
 Helper scripts live in `.claude/skills/jira-comment/scripts/`. Run them from
 the workspace root. They read `JIRA_EMAIL` and `JIRA_API_TOKEN` from the
@@ -60,6 +62,8 @@ visible to the whole ticket audience and notifies watchers.
    which is which, but it cannot save the file and the shell has no Slack
    token. If an image exists only in Slack, ask the user to save it to the
    Desktop (drag it out of Slack) and continue from there.
+4. An image pasted into the chat is in your context but not on disk, so it
+   cannot be uploaded. Ask for the file path.
 
 `Read` every image before uploading. The comment will make claims about what
 the screenshot shows; confirm it shows that.
@@ -67,19 +71,20 @@ the screenshot shows; confirm it shows that.
 ## 2. Attach
 
 ```bash
-.claude/skills/jira-comment/scripts/jira-attach.sh PAYM-16447 \
+.claude/skills/jira-comment/scripts/jira-attach.sh PAYM-16447 --max-width 1600 \
   "~/Desktop/Screenshot 2026-09-04 at 14.54.09.png:flag-on-terminal-working.png" \
   "~/Desktop/Screenshot 2026-09-04 at 14.55.10.png:flag-off-terminal-absent.png"
 ```
 
 `file:name` renames on upload. Use short, descriptive, lowercase-dash names
 with no spaces; they appear in the attachment gallery and are what your
-markdown references. The script prints JSON (`id`, `filename`, `mediaId`) and
-merges it into `tmp/jira-comment/<ISSUE>-attachments.json`, which the
-converter reads in step 4. It warns when the issue already has an attachment
-with that name; pass `--reuse` to point at the existing one instead of
-uploading a duplicate. `--dry-run` checks auth, issue, and files without
-uploading.
+markdown references. `--max-width 1600` downscales Retina screenshots (often
+2500+ px wide) so they read at a sane size inline; drop it when pixel detail
+matters. The script prints JSON (`id`, `filename`, `mediaId`) and merges it
+into `tmp/jira-comment/<ISSUE>-attachments.json`, which the converter reads
+in step 4. It warns when the issue already has an attachment with that name;
+pass `--reuse` to point at the existing one instead of uploading a duplicate.
+`--dry-run` checks auth, issue, and files without uploading.
 
 ## 3. Write the comment
 
@@ -109,21 +114,24 @@ Property: Alona TEST onboarding US (335459). Flag `terminal-in-add-product`.
 Supported markdown: `#`/`##`/`###` headings (rendered as h3 to h5 so a
 comment does not shout), paragraphs, `-` bullets and `1.` lists with two-space
 nesting, fenced code blocks, `---`, `**bold**`, `` `code` ``, `[text](url)`,
-bare URLs, and `![alt](filename.png){width=NNN}` image lines. Tables are not
-supported; use a list. The filename in an image line must match a name from
-step 2 exactly.
+bare URLs, `@[Name](accountId)` mentions (look the id up with
+`lookupJiraAccountId`), and `![alt](filename.png){width=NNN}` image lines.
+Tables are not supported; use a list. The filename in an image line must
+match a name from step 2 exactly.
 
 ## 4. Convert and post
 
 ```bash
-.claude/skills/jira-comment/scripts/md-to-adf.py --issue PAYM-16447 \
+.claude/skills/jira-comment/scripts/md-to-adf.py --issue PAYM-16447 --compact \
   tmp/jira-comment/PAYM-16447-comment.md > tmp/jira-comment/PAYM-16447-comment.adf.json
 ```
 
 Then call `mcp__claude_ai_Atlassian__addCommentToJiraIssue` with
-`contentFormat: "adf"` and `commentBody` set to the file contents (the JSON
-document as a string). To edit an earlier comment instead, pass its
-`commentId`. Without the MCP connector, post the same file with:
+`contentFormat: "adf"` and `commentBody` set to the file contents. Read the
+file and pass the single JSON line through verbatim; do not retype, reflow,
+or "tidy" it, since one altered UUID or bracket fails the whole post. To edit
+an earlier comment instead, pass its `commentId`. Without the MCP connector,
+post the same file with:
 
 ```bash
 .claude/skills/jira-comment/scripts/jira-post-comment.sh PAYM-16447 tmp/jira-comment/PAYM-16447-comment.adf.json

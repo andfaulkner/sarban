@@ -16,6 +16,9 @@
 #                 read better in the gallery and are what comments reference)
 #   --reuse       if an attachment with the same filename already exists on the
 #                 issue, reference it instead of uploading a duplicate
+#   --max-width N downscale images wider than N px before upload (macOS sips).
+#                 Retina screenshots are 2500+ px wide and render huge inline;
+#                 1600 is a good default for UI evidence
 #   --dry-run     check auth, issue, and files; upload nothing
 #
 # Output: JSON array on stdout, one object per file:
@@ -58,16 +61,21 @@ printf 'machine %s login %s password %s\n' "$JIRA_DOMAIN" "$JIRA_EMAIL" "$JIRA_A
 jcurl() { curl -s --max-time 60 --netrc-file "$NETRC" "$@"; }
 
 # --- args -------------------------------------------------------------------
-ISSUE=""; REUSE=0; DRY=0; FILES=()
-for a in "$@"; do
-  case "$a" in
+ISSUE=""; REUSE=0; DRY=0; MAXW=""; FILES=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
     --reuse) REUSE=1 ;;
     --dry-run) DRY=1 ;;
-    -h|--help) sed -n '2,30p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
-    -*) die "unknown flag: $a" ;;
-    *) if [[ -z "$ISSUE" ]]; then ISSUE="$a"; else FILES+=("$a"); fi ;;
+    --max-width) MAXW="${2:-}"; shift; [[ "$MAXW" =~ ^[0-9]+$ ]] || die "--max-width needs a number" ;;
+    --max-width=*) MAXW="${1#*=}"; [[ "$MAXW" =~ ^[0-9]+$ ]] || die "--max-width needs a number" ;;
+    -h|--help) sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -*) die "unknown flag: $1" ;;
+    *) if [[ -z "$ISSUE" ]]; then ISSUE="$1"; else FILES+=("$1"); fi ;;
   esac
+  shift
 done
+[[ -n "$MAXW" ]] && ! command -v sips >/dev/null 2>&1 && die "--max-width needs sips (macOS). Resize the images yourself and drop the flag."
+RESIZE_DIR=""
 [[ "$ISSUE" =~ ^[A-Z][A-Z0-9]+-[0-9]+$ ]] || die "first argument must be an issue key like PAYM-12345 (got '${ISSUE:-}')"
 [[ ${#FILES[@]} -gt 0 ]] || die "no files given"
 
@@ -80,11 +88,11 @@ existing_json="$(jcurl -w '\n%{http_code}' "$BASE/rest/api/3/issue/$ISSUE?fields
 code="${existing_json##*$'\n'}"; existing_json="${existing_json%$'\n'*}"
 [[ "$code" == "200" ]] || die "cannot read $ISSUE (HTTP $code). Check the key and that you have access"
 
-# filename<TAB>id of what is already on the issue
+# filename<TAB>id<TAB>mimeType<TAB>size of what is already on the issue
 existing_tsv="$(printf '%s' "$existing_json" | python3 -c '
 import sys, json
 for a in json.load(sys.stdin)["fields"]["attachment"]:
-    print(a["filename"] + "\t" + a["id"])')"
+    print("\t".join([a["filename"], a["id"], str(a.get("mimeType") or ""), str(a.get("size") or "")]))')"
 
 declare -a SRC NAME
 for spec in "${FILES[@]}"; do
@@ -93,6 +101,16 @@ for spec in "${FILES[@]}"; do
   src="${src/#\~/$HOME}"
   [[ -f "$src" && -r "$src" ]] || die "file not found or unreadable: $src"
   [[ "$name" =~ ^[A-Za-z0-9._-]+$ ]] || die "name '$name' should be letters, digits, dot, dash, underscore only (spaces break inline references)"
+  if [[ -n "$MAXW" && "$src" =~ \.(png|jpe?g|PNG|JPE?G)$ ]]; then
+    w="$(sips -g pixelWidth "$src" 2>/dev/null | awk '/pixelWidth/ {print $2}')"
+    if [[ "${w:-0}" -gt "$MAXW" ]]; then
+      [[ -n "$RESIZE_DIR" ]] || { RESIZE_DIR="$(mktemp -d)"; trap 'rm -f "$NETRC"; rm -rf "$RESIZE_DIR"' EXIT; }
+      resized="$RESIZE_DIR/$name"
+      sips --resampleWidth "$MAXW" "$src" --out "$resized" >/dev/null 2>&1 || die "sips failed to resize $src"
+      echo "resized: $name ${w}px -> ${MAXW}px" >&2
+      src="$resized"
+    fi
+  fi
   SRC+=("$src"); NAME+=("$name")
 done
 
@@ -105,7 +123,8 @@ resolve_media_id() {  # $1 = attachment id -> UUID on stdout
 results=()
 for i in "${!SRC[@]}"; do
   src="${SRC[$i]}"; name="${NAME[$i]}"
-  dup_id="$(printf '%s\n' "$existing_tsv" | awk -F'\t' -v n="$name" '$1==n {print $2; exit}')"
+  dup_row="$(printf '%s\n' "$existing_tsv" | awk -F'\t' -v n="$name" '$1==n {print; exit}')"
+  dup_id="$(printf '%s' "$dup_row" | cut -f2)"
 
   if [[ "$DRY" == 1 ]]; then
     echo "would upload: $src -> $name${dup_id:+  (already on issue as id $dup_id)}" >&2
@@ -115,7 +134,10 @@ for i in "${!SRC[@]}"; do
   if [[ -n "$dup_id" && "$REUSE" == 1 ]]; then
     media="$(resolve_media_id "$dup_id")"
     [[ -n "$media" ]] || die "could not resolve media id for existing attachment $dup_id ($name)"
-    results+=("$(printf '{"id":"%s","filename":"%s","mediaId":"%s","mimeType":null,"size":null,"reused":true}' "$dup_id" "$name" "$media")")
+    results+=("$(printf '%s' "$dup_row" | python3 -c '
+import sys, json
+f, i, mt, sz = sys.stdin.read().rstrip("\n").split("\t")
+print(json.dumps({"id": i, "filename": f, "mediaId": sys.argv[1], "mimeType": mt or None, "size": int(sz) if sz else None, "reused": True}))' "$media")")
     echo "reused: $name (id $dup_id, media $media)" >&2
     continue
   fi
