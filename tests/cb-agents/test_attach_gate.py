@@ -5,13 +5,17 @@ The gate decides, byte-by-byte, whether claude's output should be forwarded
 to the terminal, held (while we check if a left-arrow triggered the switch
 to Claude's built-in agents view), flushed (false alarm — cursor movement),
 or dropped entirely with a "bounce" (agents view detected — the supervisor
-sends Esc so claude exits and the cb-agents dashboard is relaunched).
+sends Esc + SIGTERM so claude exits and the cb-agents dashboard is
+relaunched). Also covers _terminate, the teardown helper.
 
 Run directly:  python3 tests/cb-agents/test_attach_gate.py
 """
 
 import importlib.util
+import os
+import signal
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -203,6 +207,95 @@ class GateMemoryTest(unittest.TestCase):
         for i in range(200):
             gate.on_output(b"z" * 4096, now=float(i))
         self.assertLessEqual(len(gate.held), 1_048_576)
+
+
+def _spawn(code):
+    """Fork a python child running `code`; returns (pid, read_fd)."""
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover - child
+        os.close(r)
+        os.dup2(w, 1)
+        os.execv(sys.executable, [sys.executable, "-c", code])
+    os.close(w)
+    return pid, r
+
+
+def _reaped(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        return True
+    return False
+
+
+class TerminateTest(unittest.TestCase):
+    """_terminate must end the child promptly and always reap it."""
+
+    def test_child_honouring_sigterm_exits_within_grace(self):
+        pid, fd = _spawn("import time; time.sleep(30)")
+        try:
+            t0 = time.time()
+            status = attach._terminate(pid, fd, term_wait_s=1.5)
+            elapsed = time.time() - t0
+            self.assertIsNotNone(status)
+            self.assertEqual(os.WTERMSIG(status), signal.SIGTERM)
+            self.assertLess(elapsed, 1.0)
+            self.assertTrue(_reaped(pid))
+        finally:
+            os.close(fd)
+
+    def test_child_ignoring_sigterm_is_killed_after_grace(self):
+        pid, fd = _spawn(
+            "import signal, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(30)"
+        )
+        try:
+            os.read(fd, 16)  # handler installed
+            t0 = time.time()
+            status = attach._terminate(pid, fd, term_wait_s=0.2, kill_wait_s=2.0)
+            elapsed = time.time() - t0
+            self.assertIsNotNone(status)
+            self.assertEqual(os.WTERMSIG(status), signal.SIGKILL)
+            self.assertGreaterEqual(elapsed, 0.2)
+            self.assertLess(elapsed, 1.5)
+            self.assertTrue(_reaped(pid))
+        finally:
+            os.close(fd)
+
+    def test_child_closing_its_pty_before_exit_is_not_killed(self):
+        # claude closes the terminal, then finishes shutting down. An EOF
+        # on the PTY must not be taken as "stuck" and escalated to SIGKILL.
+        pid, fd = _spawn(
+            "import os, signal, sys, time\n"
+            "def bye(*_):\n"
+            "    os.close(1)\n"
+            "    time.sleep(0.3)\n"
+            "    os._exit(0)\n"
+            "signal.signal(signal.SIGTERM, bye)\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(30)"
+        )
+        try:
+            os.read(fd, 16)  # handler installed
+            status = attach._terminate(pid, fd, term_wait_s=1.5)
+            self.assertIsNotNone(status)
+            self.assertTrue(os.WIFEXITED(status), f"status={status}")
+            self.assertEqual(os.WEXITSTATUS(status), 0)
+            self.assertTrue(_reaped(pid))
+        finally:
+            os.close(fd)
+
+    def test_bounce_grace_is_well_under_old_drain_timeout(self):
+        # The old path waited 3 s for claude to quit on Esc before
+        # signalling; claude 2.1.259 never does, so the grace must be short.
+        self.assertLessEqual(attach.BOUNCE_TERM_GRACE_S, 1.5)
 
 
 if __name__ == "__main__":

@@ -7,7 +7,10 @@ Mimics the input semantics the supervisor cares about:
 - LEFT with text in the prompt emits a small cursor-move echo;
 - LEFT at an empty prompt emits the agents-view frame (the signature the
   supervisor must detect and suppress);
-- Esc while the agents view is showing exits 0 (like real claude);
+- Esc while the agents view is showing exits 0 (like old claude) unless
+  FAKE_CLAUDE_STICKY_AGENTS_VIEW=1, in which case Esc is ignored and the
+  view stays up (like claude 2.1.259, which only exits on a signal);
+- the banner carries `pid=<n>` so tests can check the process is gone;
 - Ctrl+Z exits 0 from anywhere (detach);
 - backspace removes a char from the prompt buffer.
 """
@@ -26,7 +29,8 @@ def main() -> int:
     # sequences, Ctrl+Z) reach us directly instead of the line discipline.
     if os.isatty(0):
         tty.setraw(0)
-    emit("THREAD VIEW banner\r\n-- INSERT -- ← for agents\r\n")
+    sticky = os.environ.get("FAKE_CLAUDE_STICKY_AGENTS_VIEW") == "1"
+    emit(f"THREAD VIEW banner pid={os.getpid()}\r\n-- INSERT -- ← for agents\r\n")
     prompt = b""
     in_agents_view = False
     pending = b""
@@ -68,8 +72,9 @@ def main() -> int:
                     pending = pending[3:]  # unknown 3-byte sequence: drop
                     continue
                 pending = pending[1:]
-                if in_agents_view:
-                    return 0  # Esc quits from agents view
+                if in_agents_view and not sticky:
+                    return 0  # Esc quits from agents view (old claude)
+                # Sticky mode: Esc ignored, keep running until signalled.
                 # Esc in thread view: ignored (chat:cancel)
             elif pending.startswith(b"\x1a"):  # Ctrl+Z detach
                 return 0
