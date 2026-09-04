@@ -12,10 +12,13 @@ disable that. The dashboard hands off to this supervisor, which:
 1. runs `claude attach <job>` on a PTY and forwards bytes transparently;
 2. when the user presses ← it briefly HOLDS claude's output and scans it
    (ANSI-stripped) for the agents-view frame signature;
-3. if the agents view appears, the held frame is DROPPED (never painted),
-   Esc is sent (which quits claude from the agents view), and the
-   supervisor exits — the cb-agents wrapper loop then relaunches the
-   dashboard. The user experiences ← as "back to the dashboard";
+3. if the agents view appears, the held frame is DROPPED (never painted)
+   and `claude attach` is ended: Esc is sent (older claude quits its
+   agents view on Esc) and SIGTERM straight after it, because current
+   claude (2.1.259) ignores Esc there and only exits on a signal, taking
+   about 0.8 s to do so. SIGKILL is the fallback. The supervisor then
+   exits and the cb-agents wrapper loop relaunches the dashboard. The
+   user experiences ← as "back to the dashboard";
 4. if the ← was just cursor movement (text in the prompt), the held bytes
    are flushed after a short quiet window and nothing is lost;
 5. any other way the user exits claude (Ctrl+Z detach, Ctrl+D, /exit)
@@ -203,39 +206,58 @@ def _set_default_winsize(fd, rows=50, cols=220):
 
 
 def _drain_and_wait(pid, master_fd, timeout_s):
-    """Wait for the child to exit, draining (discarding) its output."""
+    """Wait up to `timeout_s` for the child to exit, draining (discarding)
+    its output so it never blocks on a full PTY. Once the PTY closes the
+    child is on its way out, so keep waiting for the exit rather than
+    giving up early. Returns the wait status, or None on timeout."""
     deadline = time.time() + timeout_s
+    pty_open = True
     while time.time() < deadline:
         done, status = os.waitpid(pid, os.WNOHANG)
         if done:
             return status
+        if not pty_open:
+            time.sleep(0.02)
+            continue
         try:
             r, _, _ = select.select([master_fd], [], [], 0.05)
-            if master_fd in r:
-                if not os.read(master_fd, 65536):
-                    break
+            if master_fd in r and not os.read(master_fd, 65536):
+                pty_open = False
         except OSError:
-            break
-    # PTY closed or timeout: give it one last chance, then escalate.
+            pty_open = False
     done, status = os.waitpid(pid, os.WNOHANG)
     if done:
         return status
     return None
 
 
-def _terminate(pid, master_fd):
-    for sig, wait_s in ((signal.SIGTERM, 1.0), (signal.SIGKILL, 2.0)):
+# How long a bounced `claude attach` gets to exit on SIGTERM before SIGKILL.
+# Measured: claude 2.1.259 exits ~0.8 s after SIGTERM (and never on Esc).
+BOUNCE_TERM_GRACE_S = 1.5
+
+
+def _terminate(pid, master_fd, term_wait_s=1.0, kill_wait_s=2.0, dbg=None):
+    """SIGTERM the child, then SIGKILL if it is still alive after
+    `term_wait_s`; drain its output throughout so it can never block on a
+    full PTY while shutting down. Returns the wait status (None only if
+    the child could not be reaped)."""
+    dbg = dbg or (lambda msg: None)
+    for sig, wait_s in ((signal.SIGTERM, term_wait_s),
+                        (signal.SIGKILL, kill_wait_s)):
         try:
             os.kill(pid, sig)
         except ProcessLookupError:
             break
+        dbg(f"SENT {sig.name}")
         status = _drain_and_wait(pid, master_fd, wait_s)
         if status is not None:
-            return
+            dbg(f"CHILD EXIT status={status}")
+            return status
     try:
-        os.waitpid(pid, os.WNOHANG)
+        _, status = os.waitpid(pid, os.WNOHANG)
+        return status
     except ChildProcessError:
-        pass
+        return None
 
 
 def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
@@ -333,11 +355,15 @@ def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
                     elif action[0] == "bounce":
                         bounce = True
                 if bounce:
-                    dbg("BOUNCE -> Esc")
+                    dbg("BOUNCE -> Esc + SIGTERM")
                     reason = "bounce"
-                    os.write(master, b"\x1b")  # Esc quits the agents view
-                    if _drain_and_wait(pid, master, 3.0) is None:
-                        _terminate(pid, master)
+                    # Esc quits the agents view on older claude; current
+                    # claude ignores it, so do not wait for it - end the
+                    # child right away (see _terminate / BOUNCE_TERM_GRACE_S).
+                    os.write(master, b"\x1b")
+                    _terminate(pid, master,
+                               term_wait_s=BOUNCE_TERM_GRACE_S, dbg=dbg)
+                    dbg("TEARDOWN DONE")
                     break
 
         if reason != "bounce":
@@ -346,7 +372,7 @@ def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
                 os.write(stdout_fd, gate.held)
                 gate.held = b""
             if _drain_and_wait(pid, master, 2.0) is None:
-                _terminate(pid, master)
+                _terminate(pid, master, dbg=dbg)
     finally:
         if saved_termios is not None:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_termios)
