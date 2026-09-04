@@ -32,6 +32,8 @@ Supported markdown:
     ---                    divider
     **bold**, `code`, [text](url), bare https:// URLs
     PAYM-1234              bare Jira keys become links to the issue
+    @[Name](accountId)     user mention; get the accountId with the MCP
+                           lookupJiraAccountId tool (looks like 712020:uuid)
     ![alt](file.png)       inline image; file.png must be in the attachments map,
                            or give a media UUID directly. Optional {width=NNN}.
 
@@ -56,6 +58,7 @@ HR_RE = re.compile(r"^\s*(-{3,}|\*{3,}|_{3,})\s*$")
 INLINE_RE = re.compile(
     r"(?P<code>`[^`\n]+`)"
     r"|(?P<link>\[(?P<ltext>[^\]\n]+)\]\((?P<lurl>[^)\s]+)\))"
+    r"|(?P<mention>@\[(?P<mname>[^\]\n]+)\]\((?P<mid>[^)\s]+)\))"
     r"|(?P<bold>\*\*(?P<btext>[^*\n]+?)\*\*)"
     r"|(?P<url>https?://[^\s<>()\[\]]+)"
     r"|(?P<key>(?<![\w/-])[A-Z]{2,10}-\d{1,6}(?![\w-]))"
@@ -87,6 +90,9 @@ def parse_inline(s):
             out.append(text_node(m.group("code")[1:-1], [{"type": "code"}]))
         elif m.group("link"):
             out.append(text_node(m.group("ltext"), [link_mark(m.group("lurl"))]))
+        elif m.group("mention"):
+            name = m.group("mname").lstrip("@")
+            out.append({"type": "mention", "attrs": {"id": m.group("mid"), "text": "@" + name}})
         elif m.group("bold"):
             out.append(text_node(m.group("btext"), [{"type": "strong"}]))
         elif m.group("url"):
@@ -110,7 +116,8 @@ def parse_inline(s):
     # merge adjacent plain text nodes
     merged = []
     for n in out:
-        if merged and "marks" not in n and "marks" not in merged[-1]:
+        if (merged and n["type"] == "text" and merged[-1]["type"] == "text"
+                and "marks" not in n and "marks" not in merged[-1]):
             merged[-1]["text"] += n["text"]
         else:
             merged.append(n)
@@ -184,8 +191,8 @@ class ListBuilder:
     def finish(self):
         node = self.root if self.stack else None
         self.stack = []
+        self.root = None
         return node
-
 
 def load_map(args):
     path = None
