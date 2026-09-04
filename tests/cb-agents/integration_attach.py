@@ -13,12 +13,16 @@ user-visible scenarios:
              remaining output is forwarded.
 4. passthru: transcript text that merely CONTAINS the signature string is
              forwarded untouched when no LEFT was pressed.
+5. sticky:   like 1, but the fake ignores Esc (as claude 2.1.259 does) ->
+             the supervisor must still end the child promptly (SIGTERM,
+             not a 3 s drain timeout) and exit with the child gone.
 
 Run directly:  python3 tests/cb-agents/integration_attach.py
 Prints ALL PASS and exits 0 on success.
 """
 
 import os
+import re
 import subprocess
 import sys
 import time
@@ -44,13 +48,16 @@ def check(label, cond, detail=""):
 class Supervisor:
     """Runs the supervisor with piped stdio and non-blocking reads."""
 
-    def __init__(self, *extra_args):
+    def __init__(self, *extra_args, env=None):
+        run_env = dict(os.environ)
+        run_env.update(env or {})
         self.proc = subprocess.Popen(
             [sys.executable, str(SUPERVISOR), "test-job",
              "--claude-bin", str(FAKE), *extra_args],
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
+            env=run_env,
         )
         os.set_blocking(self.proc.stdout.fileno(), False)
         self.out = b""
@@ -122,6 +129,54 @@ def scenario_bounce():
         sup.cleanup()
 
 
+def _fake_pid(out: bytes):
+    m = re.search(rb"pid=(\d+)", out)
+    return int(m.group(1)) if m else None
+
+
+def _pid_alive(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    return True
+
+
+def scenario_sticky():
+    # Real claude (2.1.259) does not quit its agents view on Esc; only a
+    # signal ends `claude attach`. The supervisor must not sit in the old
+    # 3 s drain timeout before signalling.
+    sup = Supervisor(env={"FAKE_CLAUDE_STICKY_AGENTS_VIEW": "1"})
+    try:
+        ok = sup.wait_output(HINT, 10)
+        check("sticky: thread view forwarded", ok)
+        fake_pid = _fake_pid(sup.out)
+        check("sticky: fake pid parsed from banner", fake_pid is not None)
+        t0 = time.time()
+        sup.send(b"\x1b[D")
+        rc = sup.wait_exit(8)
+        elapsed = time.time() - t0
+        check("sticky: supervisor exits after LEFT", rc is not None, f"rc={rc}")
+        check("sticky: exit code 0", rc == 0, f"rc={rc}")
+        check(
+            "sticky: return is prompt (no 3 s drain timeout)",
+            elapsed < 2.0, f"took {elapsed:.2f}s",
+        )
+        sup.read_for(0.2)
+        check(
+            "sticky: agents-view signature never reached terminal",
+            SIG.encode() not in sup.out,
+        )
+        if fake_pid is not None:
+            time.sleep(0.1)
+            check("sticky: fake claude process is gone",
+                  not _pid_alive(fake_pid), f"pid {fake_pid} alive")
+    finally:
+        sup.cleanup()
+
+
 def scenario_editing():
     sup = Supervisor()
     try:
@@ -172,8 +227,8 @@ def scenario_passthru():
 
 
 def main():
-    for fn in (scenario_bounce, scenario_editing, scenario_detach,
-               scenario_passthru):
+    for fn in (scenario_bounce, scenario_sticky, scenario_editing,
+               scenario_detach, scenario_passthru):
         print(f"--- {fn.__name__} ---")
         fn()
     if FAILURES:
