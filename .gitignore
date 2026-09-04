@@ -74,3 +74,4 @@ docs/todos/user/
 # .env         — developer environment variables
 # .mcp.json    — developer MCP config
 scripts/__pycache__/
+**/__pycache__/
