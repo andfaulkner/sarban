@@ -28,6 +28,7 @@ attach = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(attach)
 
 SIG = b"describe a task for a new session"
+ALT_OFF = b"\x1b[?1049l"  # leave alternate screen: claude switching views
 
 
 def actions_of(kind, actions):
@@ -155,6 +156,51 @@ class GateBounceTest(unittest.TestCase):
         gate.on_tick(now=1.3)  # tiny + quiet -> trickle flush
         actions = gate.on_output(b" for a new session", now=1.5)
         self.assertEqual(actions_of("bounce", actions), [("bounce",)])
+
+
+class GateViewSwitchMarkerTest(unittest.TestCase):
+    """The raw leave-alt-screen sequence bounces long before the frame text."""
+
+    def test_marker_triggers_bounce_immediately(self):
+        gate = attach.AttachGate()
+        gate.on_input(b"\x1b[D", 0.0)
+        # First ~98 bytes real claude emits after the key: mode resets and
+        # the alt-screen exit, no readable text at all.
+        chunk = b"\x1b[?2026l\x1b[?1004l\x1b[?25h\x1b[0m\x1b7\x1b[r\x1b8" + ALT_OFF + b"\x1b[>4m"
+        self.assertEqual(gate.on_output(chunk, 0.003), [("bounce",)])
+        self.assertTrue(gate.bounced)
+        self.assertEqual(gate.held, b"")
+        self.assertFalse(gate.holding)
+
+    def test_marker_split_across_chunks(self):
+        gate = attach.AttachGate()
+        gate.on_input(b"\x1b[D", 0.0)
+        self.assertEqual(gate.on_output(b"\x1b[?2026l\x1b[?10", 0.002), [])
+        self.assertEqual(gate.on_output(b"49l\x1b[>4m", 0.004), [("bounce",)])
+
+    def test_marker_ignored_when_not_armed(self):
+        gate = attach.AttachGate()
+        data = b"text" + ALT_OFF
+        self.assertEqual(gate.on_output(data, 1.0), [("write", data)])
+        self.assertFalse(gate.bounced)
+
+    def test_marker_after_scan_window_is_forwarded(self):
+        gate = attach.AttachGate(scan_s=3.0)
+        gate.on_input(b"\x1b[D", 0.0)
+        self.assertEqual(gate.on_output(ALT_OFF, 3.5), [("write", ALT_OFF)])
+        self.assertFalse(gate.bounced)
+
+    def test_enter_alt_screen_alone_does_not_bounce(self):
+        gate = attach.AttachGate()
+        gate.on_input(b"\x1b[D", 0.0)
+        self.assertEqual(gate.on_output(b"\x1b[?1049h\x1b[2J", 0.01), [])
+        self.assertFalse(gate.bounced)
+
+    def test_cursor_move_echo_does_not_bounce(self):
+        gate = attach.AttachGate()
+        gate.on_input(b"\x1b[D", 0.0)
+        self.assertEqual(gate.on_output(b"\x1b[1D", 0.01), [])
+        self.assertFalse(gate.bounced)
 
 
 class GateFlushTest(unittest.TestCase):

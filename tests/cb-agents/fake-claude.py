@@ -5,8 +5,11 @@ Mimics the input semantics the supervisor cares about:
 - prints a thread-view banner with the "← for agents" hint on startup;
 - printable keys are echoed (prompt text) and tracked in a buffer;
 - LEFT with text in the prompt emits a small cursor-move echo;
-- LEFT at an empty prompt emits the agents-view frame (the signature the
-  supervisor must detect and suppress);
+- LEFT at an empty prompt first leaves the alternate screen (the early
+  view-switch marker real claude emits ~3 ms after the key), waits 0.4 s,
+  then emits the agents-view frame (the text signature the supervisor must
+  detect and suppress). FAKE_CLAUDE_NO_ALT_SCREEN=1 skips the marker so
+  the text-signature fallback can be exercised;
 - Esc while the agents view is showing exits 0 (like old claude) unless
   FAKE_CLAUDE_STICKY_AGENTS_VIEW=1, in which case Esc is ignored and the
   view stays up (like claude 2.1.259, which only exits on a signal);
@@ -17,6 +20,7 @@ Mimics the input semantics the supervisor cares about:
 
 import os
 import sys
+import time
 import tty
 
 def emit(s: str) -> None:
@@ -30,6 +34,7 @@ def main() -> int:
     if os.isatty(0):
         tty.setraw(0)
     sticky = os.environ.get("FAKE_CLAUDE_STICKY_AGENTS_VIEW") == "1"
+    no_alt = os.environ.get("FAKE_CLAUDE_NO_ALT_SCREEN") == "1"
     emit(f"THREAD VIEW banner pid={os.getpid()}\r\n-- INSERT -- ← for agents\r\n")
     prompt = b""
     in_agents_view = False
@@ -52,6 +57,10 @@ def main() -> int:
                     emit("\x1b[1D")  # cursor-move echo
                 else:
                     in_agents_view = True
+                    if not no_alt:
+                        emit("\x1b[?1049l")  # leave alt screen: view switch
+                        time.sleep(0.4)      # real claude paints ~650 ms later
+                        emit("\x1b[?1049h")
                     emit(
                         "\x1b[2J\x1b[H AGENTS LIST\r\n"
                         " ✳ some job         summary text\r\n"
