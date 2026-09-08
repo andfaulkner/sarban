@@ -615,3 +615,11 @@ Because the test stage was fully cached, `npx turbo run test --filter=@cloudbeds
 - Files changed: `package-lock.json`, `packages/payment-sdk-react-native/package.json`, `packages/payment-sdk-react-native/tsconfig.json`. Not staged or committed (house rule: only commit what Andrew staged).
 - PR #489 body updated to describe the TS 4.9.5 choice and link the follow-up.
 - Follow-up ticket **PAYM-17569** "[PSW] Upgrade payment-sdk-workspaces monorepo to TypeScript 5" created, assigned to Andrew, Ready for Development, linked (Relates) to PAYM-17456. Acceptance criteria include restoring `@react-native/typescript-config` in the RN package.
+
+## Status - 2026-09-04 - review feedback and PR state check
+
+- Found on resume: commit `e5f21772` `fix(rn): address review feedback from Greptile and Unblocked` already on the branch and pushed (not made in this session). It moved `@babel/runtime` to `dependencies`, added `/packages/payment-sdk-react-native/ @andrew-s-faulkner @WylanSwetsCB` to the root `CODEOWNERS`, removed `src/__tests__/*` from the package `.eslintignore`, and inlined the tsconfig. PR #489 had also been marked ready (no longer draft). All 8 checks pass on the new head.
+- Resolved the three review threads (Greptile x2, Unblocked x1) since the commit addressed each one.
+- **The TypeScript 4.9.5 pin from the previous status section was never committed.** The branch is on `typescript ^5.8.3`; `stash@{0}` ("stash before switching to PR 486 branch") is empty. The local checkout is now on `fix/PAYM-17518-remove-cloudbeds-branding-from-pbl`, so no branch switch was made here.
+- Fixed the mismatch on the text side instead: PR #489 body now says TS 5 with an inline tsconfig, and PAYM-17569's description says the RN package is the first TS 5 package rather than pinned to 4.9.5. PAYM-17569 stays valid as the repo-wide upgrade ticket.
+- Open decision for Andrew: keep TS 5 in the RN package (current state, matches the mobile app) or redo the 4.9.5 pin on the branch. Both were verified to build and test earlier.
