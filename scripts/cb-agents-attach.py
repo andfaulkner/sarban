@@ -11,7 +11,10 @@ disable that. The dashboard hands off to this supervisor, which:
 
 1. runs `claude attach <job>` on a PTY and forwards bytes transparently;
 2. when the user presses ← it briefly HOLDS claude's output and scans it
-   (ANSI-stripped) for the agents-view frame signature;
+   for proof that claude is switching to the agents view: the raw
+   "leave alternate screen" sequence claude emits ~3 ms after the ← as it
+   tears the thread view down, or (fallback) the agents-view frame text
+   (ANSI-stripped) that lands ~650 ms later;
 3. if the agents view appears, the held frame is DROPPED (never painted)
    and `claude attach` is ended: Esc is sent (older claude quits its
    agents view on Esc) and SIGTERM straight after it, because current
@@ -67,14 +70,23 @@ AGENTS_VIEW_SIGNATURES = (
 )
 
 
+# Raw (un-stripped) markers claude emits the instant it starts switching
+# views: it leaves the alternate screen to tear the thread view down, ~3 ms
+# after the ← and ~650 ms before the agents-view text is painted. Cursor
+# movement and terminal resizes never leave the alternate screen (measured
+# on 2.1.259), and these are only matched while a ← has armed the gate.
+VIEW_SWITCH_MARKERS = (b"\x1b[?1049l",)
+
+
 class AttachGate:
     """
     Decides what to do with claude's output after a left-arrow keypress.
 
     A ← press ARMS the gate for `scan_s` seconds. While armed, everything
-    claude emits is appended to a scan buffer; if the agents-view frame
-    signature appears anywhere in that window (ANSI-stripped), the gate
-    emits ("bounce",) — correctness does not depend on buffering.
+    claude emits is appended to a scan buffer; if a view-switch marker
+    (raw bytes) or the agents-view frame signature (ANSI-stripped) appears
+    anywhere in that window, the gate emits ("bounce",) — correctness does
+    not depend on buffering.
 
     Cosmetics are layered on top: while armed, output is also HELD so the
     agents-view frame is normally never painted. Held bytes are released
@@ -101,6 +113,7 @@ class AttachGate:
         max_scan_bytes=524_288,
         max_held_bytes=1_048_576,
         signatures=AGENTS_VIEW_SIGNATURES,
+        raw_signatures=VIEW_SWITCH_MARKERS,
     ):
         self.scan_s = scan_s
         self.hold_cap_s = hold_cap_s
@@ -109,6 +122,7 @@ class AttachGate:
         self.max_scan_bytes = max_scan_bytes
         self.max_held_bytes = max_held_bytes
         self.signatures = tuple(signatures)
+        self.raw_signatures = tuple(raw_signatures)
 
         self.holding = False
         self.held = b""
@@ -138,6 +152,8 @@ class AttachGate:
         self.scan_buf = (self.scan_buf + data)[-self.max_scan_bytes:]
         self.held += data
         self.last_output = now
+        if any(sig in self.scan_buf for sig in self.raw_signatures):
+            return self._bounce()
         if any(sig in strip_ansi(self.scan_buf) for sig in self.signatures):
             return self._bounce()
         if len(self.held) > self.max_held_bytes:
