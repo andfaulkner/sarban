@@ -1,6 +1,7 @@
 # ADF and attachment notes for jira-comment
 
-Evidence gathered 2026-09-04 against `cloudbeds.atlassian.net`, read-only.
+Evidence gathered 2026-09-04 against `cloudbeds.atlassian.net`, read-only,
+plus one write-and-delete self-test on 2026-09-08.
 
 ## Attachment id vs media id
 
@@ -52,7 +53,7 @@ screenshot appears inline. `jira-attach.sh` performs this lookup per file.
 | Upload via REST with `X-Atlassian-Token: no-check` and `-F file=@path;filename=name` | Verified in earlier use (the PAYM-16447 attachments were uploaded this way) |
 | Media UUID via redirect | Verified read-only, matches UI-authored comments |
 | MCP `addCommentToJiraIssue` accepts `contentFormat: "adf"` | Verified from the tool schema |
-| Posting a comment containing `mediaSingle` with a recovered UUID | Not yet exercised from this workspace. The permission classifier blocked the test post. Run `scripts/selftest.sh <scratch-issue> --yes` to confirm |
+| Posting a comment containing `mediaSingle` with a recovered UUID, and Jira rendering it as `<img>` | Verified 2026-09-08 by `scripts/selftest.sh` on PAYM-13196 (comment and attachment deleted afterwards) |
 | Wiki-markup `!file.png!` through the v2 comment endpoint | Not tested; not used by the skill |
 
 ## Known failure

@@ -58,6 +58,10 @@ import sys, json, os
 p = sys.argv[1]
 if os.path.exists(p):
     keep = [e for e in json.load(open(p)) if e.get("filename") != "jc-selftest.png"]
-    json.dump(keep, open(p, "w"), indent=2)
+    if keep:
+        json.dump(keep, open(p, "w"), indent=2)
+    else:
+        os.remove(p)
 PY
+rm -rf "$WORK"
 echo "== PASS if 'media nodes: 1' and 'rendered <img>: 1' appeared above"
