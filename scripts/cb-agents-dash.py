@@ -1819,11 +1819,12 @@ class Dashboard:
         - An escape sequence the editor doesn't recognise is shown in
           the flash line ("Unrecognised key: ESC…") so unusual terminal
           key encodings can be reported and mapped.
-        - multiline: Enter submits; Shift-Enter inserts a newline (any of
-          the encodings terminals use: CSI 13;2u, CSI 27;2;13~, or ESC CR
-          as Claude Code's /terminal-setup installs for iTerm2) — Alt-Enter
-          and Ctrl-N do too. Long lines soft-wrap at the box width and
-          ↑/↓ move between visual rows.
+        - multiline: Enter submits; Shift-Enter inserts a newline. The
+          editor enables the kitty keyboard protocol (disambiguate flag)
+          so compatible terminals send CSI 13;2u for Shift-Enter without
+          manual config. Legacy encodings (CSI 27;2;13~, ESC CR) and
+          Alt-Enter / Ctrl-N still work as fallbacks. Long lines soft-wrap
+          at the box width and ↑/↓ move between visual rows.
         - required: a blank Enter is ignored instead of cancelling.
         - confirm_cancel: Esc asks "press y to discard" before returning
           None instead of cancelling immediately.

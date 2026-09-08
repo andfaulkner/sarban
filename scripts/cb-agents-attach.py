@@ -108,7 +108,7 @@ class AttachGate:
         self,
         scan_s=3.0,
         hold_cap_s=0.5,
-        quiet_flush_s=0.25,
+        quiet_flush_s=0.03,
         quiet_max_bytes=4096,
         max_scan_bytes=524_288,
         max_held_bytes=1_048_576,
@@ -334,7 +334,7 @@ def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
 
             rfds = [master] + ([stdin_fd] if stdin_open else [])
             try:
-                r, _, _ = select.select(rfds, [], [], 0.05)
+                r, _, _ = select.select(rfds, [], [], 0.015)
             except InterruptedError:
                 continue
 
