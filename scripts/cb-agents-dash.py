@@ -1837,6 +1837,11 @@ class Dashboard:
         ac_sel, ac_hidden_for = 0, None
         self._ac = None  # (candidates, selected) while the popup shows
         curses.curs_set(1)
+        if multiline:
+            # Enable kitty keyboard protocol (flag 1 = disambiguate) so
+            # Shift-Enter sends ESC[13;2u instead of the same CR as Enter.
+            # Terminals that don't support this silently ignore the sequence.
+            os.write(1, b"\x1b[>1u")
         try:
             while True:
                 cands = []
@@ -1865,10 +1870,11 @@ class Dashboard:
                     continue
                 if ch == 27:
                     seq = self._read_escape_seq()
-                    if seq == "" and cands:
+                    bare_esc = seq in ("", "[27u")  # kitty protocol encodes ESC as CSI 27 u
+                    if bare_esc and cands:
                         ac_hidden_for = token  # hide popup, keep editing
                         continue
-                    if seq == "":
+                    if bare_esc:
                         if not confirm_cancel:
                             return None
                         if self._confirm(
@@ -1947,6 +1953,8 @@ class Dashboard:
                     elif name in (b"kRIT3", b"kRIT9"):
                         cur = word_right(buf, cur)
         finally:
+            if multiline:
+                os.write(1, b"\x1b[<u")  # pop kitty keyboard mode
             self._ac = None
             curses.curs_set(0)
 
