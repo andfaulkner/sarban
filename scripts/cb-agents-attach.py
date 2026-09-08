@@ -107,9 +107,9 @@ class AttachGate:
     def __init__(
         self,
         scan_s=3.0,
-        hold_cap_s=2.0,
+        hold_cap_s=0.5,
         quiet_flush_s=0.25,
-        quiet_max_bytes=64,
+        quiet_max_bytes=4096,
         max_scan_bytes=524_288,
         max_held_bytes=1_048_576,
         signatures=AGENTS_VIEW_SIGNATURES,
