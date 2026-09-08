@@ -222,7 +222,7 @@ class GateFlushTest(unittest.TestCase):
     def test_large_output_without_signature_flushes_at_cap(self):
         gate = attach.AttachGate(hold_cap_s=1.5)
         gate.on_input(b"\x1b[D", now=1.0)
-        big = b"x" * 2000
+        big = b"x" * 8192
         gate.on_output(big, now=1.1)
         actions = gate.on_tick(now=1.4)
         self.assertEqual(actions, [])  # big output -> no quiet flush
@@ -232,7 +232,7 @@ class GateFlushTest(unittest.TestCase):
     def test_new_left_press_extends_hold(self):
         gate = attach.AttachGate(hold_cap_s=1.0)
         gate.on_input(b"\x1b[D", now=1.0)
-        gate.on_output(b"y" * 600, now=1.1)
+        gate.on_output(b"y" * 8192, now=1.1)
         gate.on_input(b"\x1b[D", now=1.8)
         actions = gate.on_tick(now=2.1)  # 1.0s past first press, not second
         self.assertEqual(actions, [])
