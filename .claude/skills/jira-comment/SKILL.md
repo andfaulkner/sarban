@@ -166,7 +166,7 @@ the attachment names, and anything you did not verify.
 - If the token is rejected (HTTP 401), tell the user to regenerate it at
   id.atlassian.com under API tokens and update `.env`. Do not try other routes.
 
-## How inline images work (and what is verified)
+## How inline images work
 
 Jira stores comments as ADF. An inline image is a `mediaSingle` node whose
 media `id` is a media-services UUID, not the numeric attachment id the REST
@@ -174,8 +174,8 @@ API returns. That mismatch is why an earlier attempt failed with
 `ATTACHMENT_VALIDATION_ERROR`. The UUID is recoverable: `GET
 /rest/api/3/attachment/content/{id}` answers with a redirect whose Location
 contains it, and that UUID matches exactly what Jira writes into comments
-authored in the UI (checked against PAYM-16447). `jira-attach.sh` does this
-for every file. Posting a comment with those nodes has not yet been exercised
-end to end from this workspace; run `scripts/selftest.sh <scratch-issue> --yes`
-once on a ticket only you watch to confirm, then delete this paragraph's
-caveat. Details and evidence: `reference/adf-notes.md`.
+authored in the UI. `jira-attach.sh` does this for every file. The full
+upload, convert, post, and render path was verified end to end with
+`scripts/selftest.sh` on 2026-09-08. Re-run it on a scratch ticket you own if
+Jira behaviour ever seems to change. Details and evidence:
+`reference/adf-notes.md`.
