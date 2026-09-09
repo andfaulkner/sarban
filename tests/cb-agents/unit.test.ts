@@ -1190,6 +1190,191 @@ print("MOUSE=" + str('KEY_MOUSE' in src and '_handle_mouse' in src))
     expect(stdout).toContain("MOUSE=True");
   });
 
+  it("hotkey map: Ctrl-R renames (plain r is free), t pins (tag removed)", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect, re
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+src = inspect.getsource(mod.Dashboard._handle_key)
+draw = inspect.getsource(mod.Dashboard.draw)
+print("CTRL_R_RENAME=" + str("ch == 18" in src and "_action_rename" in src))
+print("PLAIN_R_FREE=" + str('ord("r")' not in src))
+print("FOOTER=" + str("^R=rename" in draw and " r=rename" not in draw))
+print("T_PINS=" + str('ord("t")' in src and "_action_tag" not in src
+                      and not hasattr(mod.Dashboard, "_action_tag")))
+print("FOOTER_T=" + str("p/t=pin" in draw and "t=tag" not in draw))
+print("NO_JK=" + str('ord("j")' not in src and 'ord("k")' not in src
+                     and "j/k=nav" not in draw))
+print("NO_CTRL_A=" + str(re.search(r"ch == 1\\b", src) is None and "Ctrl-A=all" not in draw
+                         and not hasattr(mod.Dashboard, "_select_all_toggle")))
+`]);
+    expect(stdout).toContain("CTRL_R_RENAME=True");
+    expect(stdout).toContain("PLAIN_R_FREE=True");
+    expect(stdout).toContain("FOOTER=True");
+    expect(stdout).toContain("T_PINS=True");
+    expect(stdout).toContain("FOOTER_T=True");
+    expect(stdout).toContain("NO_JK=True");
+    expect(stdout).toContain("NO_CTRL_A=True");
+  });
+
+  it("Ctrl-C: raw ETX raises KeyboardInterrupt; main reinstalls SIGINT and exits 130", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+class FakeScr:
+    def __init__(self, keys): self.keys = list(keys)
+    def getch(self): return self.keys.pop(0)
+fake = types.SimpleNamespace(scr=FakeScr([ord("q"), 3]))
+fake._getch = types.MethodType(mod.Dashboard._getch, fake)
+print("PASSTHRU=" + str(fake._getch() == ord("q")))
+try:
+    fake._getch(); print("ETX=no-raise")
+except KeyboardInterrupt:
+    print("ETX=KeyboardInterrupt")
+
+main_src = inspect.getsource(mod.main)
+print("SIGINT_RESET=" + str("signal.signal(signal.SIGINT, signal.default_int_handler)" in main_src))
+print("EXIT_130=" + str("sys.exit(130)" in main_src))
+# every interactive key loop reads through _getch (raw-ETX safe)
+cls_src = open('${CB_AGENTS_DASH}').read()
+loops = cls_src.count("ch = self._getch()")
+direct = cls_src.count("ch = self.scr.getch()")
+print("LOOPS_USE_GETCH=" + str(loops >= 4 and direct == 1))  # the 1 is inside _getch itself
+`]);
+    expect(stdout).toContain("PASSTHRU=True");
+    expect(stdout).toContain("ETX=KeyboardInterrupt");
+    expect(stdout).toContain("SIGINT_RESET=True");
+    expect(stdout).toContain("EXIT_130=True");
+    expect(stdout).toContain("LOOPS_USE_GETCH=True");
+  });
+
+  it("Ctrl-C on a real pty quits the dashboard even when SIGINT was inherited ignored", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import os, pty, select, signal, subprocess, sys, time, threading
+try:
+    m, s = pty.openpty()
+except OSError:
+    print("PTY_UNAVAILABLE"); sys.exit(0)
+jobs = '${jobsDir}'
+env = dict(os.environ, TERM="xterm-256color", LINES="30", COLUMNS="100",
+           CB_AGENTS_JOBS_DIR=jobs, CB_AGENTS_SIDECAR=jobs + "/sidecar.json",
+           CB_AGENTS_ARCHIVE_DIR=jobs + "/archive", CB_AGENTS_ARCHIVE_LOG=jobs + "/archive.log")
+def pre():
+    os.login_tty(s)
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+p = subprocess.Popen([sys.executable, '${CB_AGENTS_DASH}'], env=env, preexec_fn=pre,
+                     close_fds=True, pass_fds=(s,))
+os.close(s)
+got = [b""]
+def drain():
+    while True:
+        try:
+            r, _, _ = select.select([m], [], [], 0.2)
+            if r: got[0] += os.read(m, 4096)
+            elif p.poll() is not None: return
+        except OSError: return
+threading.Thread(target=drain, daemon=True).start()
+t = time.time()
+while time.time() < t + 5 and b"cb agents" not in got[0]: time.sleep(0.1)
+time.sleep(0.5)
+os.write(m, b"\x03")
+try:
+    rc = p.wait(timeout=4)
+except subprocess.TimeoutExpired:
+    p.kill(); p.wait(); rc = "TIMEOUT"
+print("PAINTED=" + str(b"cb agents" in got[0]))
+print("RC=" + str(rc))
+`]);
+    if (stdout.includes("PTY_UNAVAILABLE")) {
+      console.warn("pty allocation unavailable in this environment; Ctrl-C pty test skipped");
+      return;
+    }
+    expect(stdout).toContain("PAINTED=True");
+    expect(stdout).toContain("RC=130");
+  });
+
+  it("decode_csi_key: Ctrl+letter from CSI-u / modifyOtherKeys → control byte", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+D = mod.Dashboard.decode_csi_key
+print("CSI_U_R=" + str(D("[114;5u")))          # Ctrl-R lower
+print("CSI_U_R_UPPER=" + str(D("[82;5u")))      # Ctrl-R as 'R'
+print("MODOTHER_R=" + str(D("[27;5;114~")))     # modifyOtherKeys Ctrl-R
+print("CTRL_N=" + str(D("[110;5u")))            # Ctrl-N
+print("ALT_R=" + repr(D("[114;3u")))            # alt (not ctrl) → None
+print("PLAIN_ARROW=" + repr(D("[1;3D")))        # not a u/~ combo → None
+print("CTRL_SHIFT_R=" + str(D("[114;6u")))      # ctrl+shift still has ctrl bit
+`]);
+    expect(stdout).toContain("CSI_U_R=18");
+    expect(stdout).toContain("CSI_U_R_UPPER=18");
+    expect(stdout).toContain("MODOTHER_R=18");
+    expect(stdout).toContain("CTRL_N=14");
+    expect(stdout).toContain("ALT_R=None");
+    expect(stdout).toContain("PLAIN_ARROW=None");
+    expect(stdout).toContain("CTRL_SHIFT_R=18");
+  });
+
+  it("_handle_key: Ctrl-R triggers rename as raw byte 18 AND via CSI-u escape", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+def make(escape_seq=""):
+    calls = []
+    d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
+                              scr=None, flash_msg="")
+    d._read_escape_seq = lambda: escape_seq
+    d._action_rename = lambda: calls.append("rename")
+    d.decode_csi_key = mod.Dashboard.decode_csi_key
+    d._handle_key = types.MethodType(mod.Dashboard._handle_key, d)
+    return d, calls
+
+# raw byte 18
+d, calls = make()
+d._handle_key(18)
+print("RAW18=" + str(calls == ["rename"]))
+
+# ESC then CSI-u Ctrl-R  (ch=27, seq='[114;5u')
+d, calls = make("[114;5u")
+r = d._handle_key(27)
+print("CSIU=" + str(calls == ["rename"] and r is True))
+
+# bare ESC quits (seq empty)
+d, calls = make("")
+r = d._handle_key(27)
+print("BARE_ESC_QUITS=" + str(r is False and calls == []))
+
+# unknown numeric CSI → flash, no action, stays open
+d, calls = make("[9;9z")
+r = d._handle_key(27)
+print("UNKNOWN=" + str(r is True and calls == [] and "Unrecognised" in d.flash_msg))
+
+# focus-event style seq (no numeric params) → silently ignored, no flash
+d, calls = make("[O")
+r = d._handle_key(27)
+print("FOCUS_SILENT=" + str(r is True and calls == [] and d.flash_msg == ""))
+`]);
+    expect(stdout).toContain("RAW18=True");
+    expect(stdout).toContain("CSIU=True");
+    expect(stdout).toContain("BARE_ESC_QUITS=True");
+    expect(stdout).toContain("UNKNOWN=True");
+    expect(stdout).toContain("FOCUS_SILENT=True");
+  });
+
   it("sort_key_at_x maps header columns to sort modes", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
@@ -1202,15 +1387,16 @@ print("HEADER=" + hdr)
 checks = [
     (0, None), (7, None),          # Sel / ID: not sortable
     (16, "state"), (25, "date"),
-    (34, "age"), (39, None),       # Age sortable, Pin not
-    (45, "category"), (56, "name"),
+    (34, "age"), (40, None),       # Age sortable, Mem not
+    (45, None),                    # Pin not sortable
+    (50, "category"), (62, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=  Sel ID       State    Date      Age Pin Category     Name",
+      "HEADER=  Sel ID       State    Date      Age   Mem Pin Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -1228,7 +1414,7 @@ for label, key in mod.HEADER_SEGMENTS:
     offs[label.strip() or "margin"] = pos
     pos += len(label)
 row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30",
-       "age": "<1d", "category": "PAYM", "pinned": False,
+       "age": "<1d", "mem": "42M", "category": "PAYM", "pinned": False,
        "name": "Some job", "indent": 0}
 prefix, state_text, mid, cat_text, name_text = mod.job_row_parts(row, 120)
 full = prefix + state_text + mid + cat_text + name_text
@@ -1237,6 +1423,7 @@ ok = (
     and full.index("done") == offs["State"]
     and full.index("26-07-30") == offs["Date"]
     and full.index("<1d") == offs["Age"] + 1   # 3-char age right-aligned in 4
+    and full.index("42M") == offs["Mem"] + 2   # 3-char mem right-aligned in 5
     and full.index("[PAYM]") == offs["Category"]
     and full.index("Some job") == offs["Name"]
 )
@@ -1246,7 +1433,7 @@ print("ROW=" + full)
     expect(stdout).toContain("ROW_ALIGN=True");
   });
 
-  it("AIW category has a dedicated colour in dash and CLI list", async () => {
+  it("AIW (blue), PR (magenta) and C (black on white) categories have dedicated colours in dash and CLI list", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util
@@ -1255,9 +1442,56 @@ for name, path in (("dash", "${CB_AGENTS_DASH}"), ("helper", "${CB_AGENTS_HELPER
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
     print(name.upper() + "_AIW=" + str("AIW" in mod.CATEGORY_COLORS))
+    print(name.upper() + "_PR=" + str("PR" in mod.CATEGORY_COLORS))
+    if name == "dash":
+        print("DASH_AIW_BLUE=" + str(mod.CATEGORY_COLORS["AIW"] == mod.C_BLUE))
+        print("DASH_PR_MAGENTA=" + str(mod.CATEGORY_COLORS["PR"] == mod.C_MAGENTA))
+        print("DASH_C_BW=" + str(mod.CATEGORY_COLORS["C"] == mod.C_BLACK_ON_WHITE))
+    else:
+        print("HELPER_AIW_BLUE=" + str(mod.cat_color("AIW") == mod.BOLD + mod.BLUE))
+        print("HELPER_PR_MAGENTA=" + str(mod.cat_color("PR") == mod.BOLD + mod.MAGENTA))
+        print("HELPER_C_BW=" + str(mod.cat_color("C") == mod.BLACK_ON_WHITE))
 `]);
     expect(stdout).toContain("DASH_AIW=True");
     expect(stdout).toContain("HELPER_AIW=True");
+    expect(stdout).toContain("DASH_PR=True");
+    expect(stdout).toContain("HELPER_PR=True");
+    expect(stdout).toContain("DASH_AIW_BLUE=True");
+    expect(stdout).toContain("DASH_PR_MAGENTA=True");
+    expect(stdout).toContain("HELPER_AIW_BLUE=True");
+    expect(stdout).toContain("HELPER_PR_MAGENTA=True");
+    expect(stdout).toContain("DASH_C_BW=True");
+    expect(stdout).toContain("HELPER_C_BW=True");
+  });
+
+  it("Mem column: rows carry worker RSS from a mem map, '-' when no worker", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+jobs = [
+    {"_id": "live0001", "name": "Live job", "state": "working",
+     "createdAt": "2026-07-30T10:00:00Z", "updatedAt": "2026-07-30T10:00:00Z"},
+    {"_id": "done0002", "name": "Done job", "state": "done",
+     "createdAt": "2026-07-29T10:00:00Z", "updatedAt": "2026-07-29T10:00:00Z"},
+    {"_id": "big00003", "name": "Big job", "state": "working",
+     "createdAt": "2026-07-28T10:00:00Z", "updatedAt": "2026-07-28T10:00:00Z"},
+]
+rows = mod.prepare_rows(jobs, {}, set(), mem_map={"live0001": 43008, "big00003": 1258291})
+by_id = {r["id"]: r for r in rows if r["kind"] == "job"}
+print("LIVE=" + by_id["live0001"]["mem"])
+print("DONE=" + by_id["done0002"]["mem"])
+print("BIG=" + by_id["big00003"]["mem"])
+print("PLAIN=" + mod.format_row_plain(by_id["live0001"]))
+print("FMT_NONE=" + mod.format_mem_short(None))
+`]);
+    expect(stdout).toContain("LIVE=42M");
+    expect(stdout).toContain("DONE=-");
+    expect(stdout).toContain("BIG=1.2G");
+    expect(stdout).toMatch(/PLAIN=.*\s42M\s+/);
+    expect(stdout).toContain("FMT_NONE=-");
   });
 
   it("_on_mouse: header click changes sort, row click opens the job", async () => {
@@ -1278,16 +1512,19 @@ class FakeDash:
     rows = [row]
     entered = False
     rebuilt = False
+    zombie_mode = False
     def _rebuild_rows(self): self.rebuilt = True
     def _clamp_scroll(self): pass
     def _move_cursor(self, d): pass
     def _enter_job(self): self.entered = True
+    _is_wheel_down = mod.Dashboard._is_wheel_down
+    _BUTTON_BITS = mod.Dashboard._BUTTON_BITS
 
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
-# Click x=57 (Name column) on the header row (y=2)
-fake._on_mouse(57, 2, curses.BUTTON1_CLICKED)
+# Click x=62 (Name column) on the header row (y=2)
+fake._on_mouse(62, 2, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))
@@ -1348,7 +1585,156 @@ print("PINS_AFTER=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
     expect(stdout).toContain("PINS_AFTER=[]");
   });
 
-  it("_action_new_job: optional name/category, multiline prompt, confirm on Esc", async () => {
+  it("_action_tier: +/- walk standard → pinned → current and back", async () => {
+    const { execaSync } = await import("execa");
+    makeJob("tier0001", { name: "Tier me" });
+    writePins([]);
+
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types, json, inspect
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+keys = inspect.getsource(mod.Dashboard._handle_key)
+print("KEYS=" + str('ord("+")' in keys and '_action_tier(1)' in keys
+                    and 'ord("_")' in keys and '_action_tier(-1)' in keys))
+
+row = {"id": "tier0001", "kind": "job", "selectable": True}
+jd = Path('${jobsDir}')
+
+class FakeDash(mod.Dashboard):
+    def __init__(self):
+        self.jobs_dir = jd
+        self.selected = set()
+        self.rows = [row]
+        self.cursor = 0
+        self.flash_msg = ""
+        self.reload()
+    def _get_action_ids(self): return ["tier0001"]
+    def _resolve_ids(self, ids): return ids
+    def _clamp_scroll(self): pass
+    def _rebuild_rows(self): pass
+    def reload(self):
+        self.pins = json.load(open(jd / "pins.json")) if (jd / "pins.json").exists() else []
+        self.pin_set = set(self.pins)
+        self.current = self._read_current()
+        self.current_set = set(self.current)
+
+fake = FakeDash()
+def state():
+    return f"pins={sorted(fake.pins)} current={sorted(fake.current)}"
+
+fake._action_tier(1); print("UP1 " + state() + " | " + fake.flash_msg)
+fake._action_tier(1); print("UP2 " + state() + " | " + fake.flash_msg)
+fake._action_tier(1); print("UP3 " + state() + " | " + fake.flash_msg)
+fake._action_tier(-1); print("DN1 " + state() + " | " + fake.flash_msg)
+fake._action_tier(-1); print("DN2 " + state() + " | " + fake.flash_msg)
+fake._action_tier(-1); print("DN3 " + state() + " | " + fake.flash_msg)
+`]);
+    expect(stdout).toContain("KEYS=True");
+    expect(stdout).toContain("UP1 pins=['tier0001'] current=[] | Promoted 1 to pinned");
+    expect(stdout).toContain("UP2 pins=['tier0001'] current=['tier0001'] | Promoted 1 to current");
+    expect(stdout).toContain("UP3 pins=['tier0001'] current=['tier0001'] | Already current");
+    expect(stdout).toContain("DN1 pins=['tier0001'] current=[] | Demoted 1 to pinned");
+    expect(stdout).toContain("DN2 pins=[] current=[] | Demoted 1 to standard");
+    expect(stdout).toContain("DN3 pins=[] current=[] | Already standard");
+  });
+
+  it("z opens a navigable zombie sub-view: oldest-first rows, K/x act, Esc/z/q leave", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, types, inspect, curses
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+class FakeScr:
+    def getmaxyx(self): return (30, 100)
+
+class FakeDash(mod.Dashboard):
+    def __init__(self, keys):
+        self.scr = FakeScr()
+        self.jobs = [
+            {"_id": "zomb0001", "name": "Newer zombie", "state": "working",
+             "createdAt": "2026-01-03T00:00:00Z", "updatedAt": "2026-01-03T00:00:00Z"},
+            {"_id": "done0002", "name": "Finished", "state": "done",
+             "createdAt": "2026-01-02T00:00:00Z", "updatedAt": "2026-01-02T00:00:00Z"},
+            {"_id": "zomb0003", "name": "Older zombie", "state": "blocked",
+             "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z"},
+        ]
+        self.sidecar = {}; self.pins = []; self.pin_set = set()
+        self.current = []; self.current_set = set()
+        self.mem_map = {"zomb0001": 43008}
+        self.sort_idx = 0; self.group_idx = 0; self.search = ""
+        self.expanded_chains = set(); self.selected = set()
+        self.cursor = 1; self.scroll = 0; self.flash_msg = ""
+        self.handoff_exit = False; self.zombie_mode = False
+        self.total_jobs = len(self.jobs)
+        self.keys = list(keys); self.calls = []
+        self._rebuild_rows()
+    def draw(self): self.calls.append("draw")
+    def _getch(self): return self.keys.pop(0)
+    def _real_escape(self): return True
+    def _action_stop(self): self.calls.append("stop")
+    def _action_kill(self): self.calls.append("kill")
+    def _enter_job(self): self.calls.append("enter")
+
+# Rows while in zombie mode: only blocked/working, oldest first, with mem
+d = FakeDash([])
+d.zombie_mode = True; d._rebuild_rows()
+print("ZROWS=" + ",".join(r["id"] for r in d.rows))
+print("ZMEM=" + d.rows[1]["mem"])
+d.zombie_mode = False; d._rebuild_rows()
+print("MAIN_ROWS=" + str(len([r for r in d.rows if r["kind"] == "job"])))
+
+# Key handling inside the view
+d = FakeDash([])
+d.zombie_mode = True; d._rebuild_rows()
+print("LEAVE_Z=" + str(d._handle_zombie_key(ord("z")) is False))
+print("LEAVE_Q=" + str(d._handle_zombie_key(ord("q")) is False))
+print("LEAVE_ESC=" + str(d._handle_zombie_key(27) is False))
+d._handle_zombie_key(ord("K")); d._handle_zombie_key(ord("x")); d._handle_zombie_key(10)
+print("ACTIONS=" + ",".join(c for c in d.calls if c != "draw"))
+d._handle_zombie_key(curses.KEY_DOWN); print("CURSOR_DOWN=" + str(d.cursor))
+d._handle_zombie_key(ord(" ")); print("SELECTED=" + ",".join(sorted(d.selected)))
+
+# Full flow: enter with z, press down, leave with Esc; main state restored
+d = FakeDash([curses.KEY_DOWN, 27])
+d._action_zombie()
+print("DRAWS=" + str(d.calls.count("draw")))
+print("MODE_AFTER=" + str(d.zombie_mode))
+print("CURSOR_RESTORED=" + str(d.cursor))
+print("ROWS_AFTER=" + str(len([r for r in d.rows if r["kind"] == "job"])))
+
+# No zombies: just flash
+d = FakeDash([])
+d.jobs = [d.jobs[1]]
+d._action_zombie()
+print("FLASH=" + d.flash_msg)
+
+src = inspect.getsource(mod.Dashboard._action_zombie)
+print("NO_RM=" + str('"rm"' not in src and "subprocess" not in src))
+`]);
+    expect(stdout).toContain("ZROWS=zomb0003,zomb0001");
+    expect(stdout).toContain("ZMEM=42M");
+    expect(stdout).toContain("MAIN_ROWS=3");
+    expect(stdout).toContain("LEAVE_Z=True");
+    expect(stdout).toContain("LEAVE_Q=True");
+    expect(stdout).toContain("LEAVE_ESC=True");
+    expect(stdout).toContain("ACTIONS=stop,kill,enter");
+    expect(stdout).toContain("CURSOR_DOWN=1");
+    expect(stdout).toContain("SELECTED=zomb0001");
+    expect(stdout).toContain("DRAWS=2");
+    expect(stdout).toContain("MODE_AFTER=False");
+    expect(stdout).toContain("CURSOR_RESTORED=1");
+    expect(stdout).toContain("ROWS_AFTER=3");
+    expect(stdout).toContain("FLASH=No zombie jobs");
+    expect(stdout).toContain("NO_RM=True");
+  });
+
+  it("_action_new_job: single prompt step; [CAT] prefix sets category; direct claude --bg launch", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util, inspect
@@ -1357,22 +1743,118 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._action_new_job)
 launch = inspect.getsource(mod.Dashboard._launch_job)
-edit = inspect.getsource(mod.Dashboard._edit_text)
-print("NAME_OPTIONAL=" + str(src.count("allow_empty=True") >= 2))
-print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src))
-print("CONFIRMS_CANCEL=" + str(src.count("confirm_cancel=True") == 3 and "_confirm(" in edit))
-print("USES_CB_BG=" + str('cb-bg' in launch))
+print("ONE_STEP=" + str(src.count("_edit_text(") == 1 and "category (blank" not in src))
+print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src and "confirm_cancel=True" in src))
+print("SPLITS_CAT=" + str("split_category(name_from_prompt(prompt))" in src))
+print("NO_CB_BG=" + str("cb-bg" not in launch))
 print("USES_CLAUDE_BG=" + str('"--bg"' in launch and '"--name"' in launch))
-print("TAGS_AUTONAMED=" + str('backgrounded' in launch and '--category' in launch))
+print("TAGS_SIDECAR=" + str('["category"] = cat' in launch and "save_sidecar" in launch))
 print("RELOADS=" + str('self.reload()' in launch))
+f = mod.split_category
+print("SPLIT_CAT=" + repr(f("[paym] fix the login bug")))
+print("SPLIT_JIRA=" + repr(f("[PAYM-17456] scaffold package")))
+print("SPLIT_NONE=" + repr(f("Fix the login bug")))
+print("SPLIT_EMPTY=" + repr(f("[AIW]")))
+print("SPLIT_NOT_CAT=" + repr(f("[1/3] chain step")))
 `]);
-    expect(stdout).toContain("NAME_OPTIONAL=True");
+    expect(stdout).toContain("ONE_STEP=True");
     expect(stdout).toContain("PROMPT_MULTILINE=True");
-    expect(stdout).toContain("CONFIRMS_CANCEL=True");
-    expect(stdout).toContain("USES_CB_BG=True");
+    expect(stdout).toContain("SPLITS_CAT=True");
+    expect(stdout).toContain("NO_CB_BG=True");
     expect(stdout).toContain("USES_CLAUDE_BG=True");
-    expect(stdout).toContain("TAGS_AUTONAMED=True");
+    expect(stdout).toContain("TAGS_SIDECAR=True");
     expect(stdout).toContain("RELOADS=True");
+    expect(stdout).toContain("SPLIT_CAT=('PAYM', 'Fix the login bug')");
+    expect(stdout).toContain("SPLIT_JIRA=('PAYM-17456', 'Scaffold package')");
+    expect(stdout).toContain("SPLIT_NONE=('', 'Fix the login bug')");
+    expect(stdout).toContain("SPLIT_EMPTY=('AIW', 'Untitled job')");
+    expect(stdout).toContain("SPLIT_NOT_CAT=('', '[1/3] chain step')");
+  });
+
+  it("_launch_job selects the newly created job and records its category", async () => {
+    const { execaSync } = await import("execa");
+    makeJob("older001", { name: "Older job", createdAt: "2026-01-01T00:00:00Z" });
+    writePins([]);
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, json, os, types
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+jd = Path('${jobsDir}')
+sidecar_path = jd / "sidecar.json"
+
+class FakeScr:
+    def getmaxyx(self): return (30, 100)
+
+class FakeDash(mod.Dashboard):
+    def __init__(self):
+        self.scr = FakeScr()
+        self.jobs_dir = jd; self.sidecar_path = sidecar_path
+        self.sort_idx = 0; self.group_idx = 0; self.search = "older"
+        self.expanded_chains = set(); self.selected = {"older001"}
+        self.cursor = 0; self.scroll = 0; self.flash_msg = ""
+        self.zombie_mode = False
+        self.reload()
+
+# Fake claude --bg: create the job dir the way the daemon would.
+_real_run = mod.subprocess.run
+def fake_run(cmd, **kw):
+    if cmd[0] != "claude":
+        return _real_run(cmd, **kw)
+    name = cmd[cmd.index("--name") + 1]
+    d = jd / "newjob01"; d.mkdir()
+    (d / "state.json").write_text(json.dumps({
+        "name": name, "state": "working",
+        "createdAt": "2026-02-01T00:00:00Z", "updatedAt": "2026-02-01T00:00:00Z"}))
+    return types.SimpleNamespace(returncode=0, stdout="backgrounded newjob01", stderr="")
+mod.subprocess.run = fake_run
+
+d = FakeDash()
+print("ROWS_BEFORE=" + str(len(d.rows)))
+d._launch_job("PAYM", "Fix thing", "[PAYM] fix thing" + chr(10) + "more")
+print("CURSOR_ID=" + d.rows[d.cursor]["id"])
+print("CURSOR_NAME=" + d.rows[d.cursor]["name"])
+print("SEARCH_CLEARED=" + str(d.search == ""))
+print("SELECTED_CLEARED=" + str(d.selected == set()))
+print("FLASH=" + d.flash_msg)
+sc = json.load(open(sidecar_path))
+print("SIDECAR_CAT=" + sc.get("newjob01", {}).get("category", ""))
+`]);
+    expect(stdout).toContain("ROWS_BEFORE=1");
+    expect(stdout).toContain("CURSOR_ID=newjob01");
+    expect(stdout).toContain("CURSOR_NAME=[PAYM] Fix thing");
+    expect(stdout).toContain("SEARCH_CLEARED=True");
+    expect(stdout).toContain("SELECTED_CLEARED=True");
+    expect(stdout).toContain("FLASH=Launched: [PAYM] Fix thing");
+    expect(stdout).toContain("SIDECAR_CAT=PAYM");
+  });
+
+  it("name_from_prompt: first line, collapsed whitespace, word-boundary truncation", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+f = mod.name_from_prompt
+print("SIMPLE=" + repr(f("fix the login bug.")))
+print("FIRST_LINE=" + repr(f("  \\n\\n- Review   PR #123\\nmore details here")))
+print("SLASH_CMD=" + repr(f("/review-pr https://github.com/x/y/pull/9")))
+long = "Investigate why the reservations page crashes when switching properties quickly on staging"
+n = f(long)
+print("TRUNC_LEN=" + str(len(n) <= 60))
+print("TRUNC_WORD=" + str(not n.rstrip("…").endswith(" ") and n.endswith("…")))
+print("TRUNC_PREFIX=" + str(long.startswith(n.rstrip("…").rstrip())))
+print("EMPTY=" + repr(f("   \\n  ")))
+`]);
+    expect(stdout).toContain("SIMPLE='Fix the login bug'");
+    expect(stdout).toContain("FIRST_LINE='Review PR #123'");
+    expect(stdout).toContain("SLASH_CMD='/review-pr https://github.com/x/y/pull/9'");
+    expect(stdout).toContain("TRUNC_LEN=True");
+    expect(stdout).toContain("TRUNC_WORD=True");
+    expect(stdout).toContain("TRUNC_PREFIX=True");
+    expect(stdout).toContain("EMPTY='Untitled job'");
   });
 
   it("editor cursor movement: chars, words, and line start/end", async () => {
@@ -1398,6 +1880,242 @@ ok = (
 print("CURSOR_FNS=" + str(ok))
 `]);
     expect(stdout).toContain("CURSOR_FNS=True");
+  });
+
+  // Drives Dashboard._edit_text with a scripted key list. ESC sequences are
+  // written as 27, <bytes...>, -1 (the -1 ends the nodelay read).
+  const EDITOR_DRIVER = `
+import importlib.util, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.curses.curs_set = lambda *_: None
+
+class FakeScr:
+    def __init__(self, keys): self.keys = list(keys)
+    def getch(self):
+        if not self.keys: raise RuntimeError("editor asked for more keys than scripted")
+        return self.keys.pop(0)
+    def nodelay(self, *_): pass
+    def timeout(self, *_): pass
+    def getmaxyx(self): return (30, 100)
+
+def run_editor(keys, multiline=True, initial=""):
+    """Returns (result, flashes) - flashes is every flash_msg seen at draw time."""
+    d = types.SimpleNamespace(scr=FakeScr(keys), flash_msg="")
+    flashes = []
+    d._getch = types.MethodType(mod.Dashboard._getch, d)
+    d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
+    d._draw_editor = lambda *a, **k: flashes.append(d.flash_msg)
+    d._confirm = lambda *a, **k: True
+    d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
+    out = d._edit_text("t", multiline=multiline, initial=initial, allow_empty=True)
+    return out, [f for f in flashes if f]
+
+def typed(text): return [ord(c) for c in text]
+ESC = 27
+def esc(*bytes_): return [ESC, *bytes_, -1]
+`;
+
+  it("editor: alt-backspace (ESC DEL / ESC ^H / translated backspace) and Ctrl-W delete a word", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+import curses
+print("ESC_DEL=" + repr(run_editor(typed("hello big world") + esc(0x7f) + [10])[0]))
+print("ESC_BS=" + repr(run_editor(typed("hello big world") + esc(0x08) + [10])[0]))
+print("ESC_KEYBS=" + repr(run_editor(typed("hello big world") + esc(curses.KEY_BACKSPACE) + [10])[0]))
+print("CTRL_W=" + repr(run_editor(typed("hello big world") + [23, 23, 10])[0]))
+# alt-backspace must NOT be taken as a lone Esc (which would cancel → None)
+print("NOT_CANCELLED=" + str(run_editor(typed("abc") + esc(curses.KEY_BACKSPACE) + [10])[0] is not None))
+# an unknown sequence is reported, not swallowed silently
+out, flashes = run_editor(typed("abc") + esc(*b"[1;7Z") + [10])
+print("UNKNOWN_FLASH=" + (flashes[-1] if flashes else ""))
+print("UNKNOWN_KEEPS_TEXT=" + repr(out))
+print("DELETE_WORD_FN=" + repr(mod.delete_word_left("one two  ", 9)))
+`]);
+    expect(stdout).toContain("ESC_DEL='hello big'");
+    expect(stdout).toContain("ESC_BS='hello big'");
+    expect(stdout).toContain("ESC_KEYBS='hello big'");
+    expect(stdout).toContain("CTRL_W='hello'");
+    expect(stdout).toContain("NOT_CANCELLED=True");
+    expect(stdout).toContain("UNKNOWN_FLASH=Unrecognised key: ESC'[1;7Z'");
+    expect(stdout).toContain("UNKNOWN_KEEPS_TEXT='abc'");
+    expect(stdout).toContain("DELETE_WORD_FN=('one ', 4)");
+  });
+
+  it("editor: cmd-←/→ (CSI 1;9D/C) and raw Home/End go to line start/end; alt keeps word moves", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+# Type "abc def", jump to line start, insert "X", jump to end, insert "Y".
+def probe(start_seq, end_seq):
+    keys = typed("abc def") + esc(*start_seq) + typed("X") + esc(*end_seq) + typed("Y") + [10]
+    return run_editor(keys)[0]
+print("CMD=" + repr(probe(b"[1;9D", b"[1;9C")))
+print("SHIFT=" + repr(probe(b"[1;2D", b"[1;2C")))
+print("RAW_HOME_END=" + repr(probe(b"[H", b"[F")))
+print("SS3_HOME_END=" + repr(probe(b"OH", b"OF")))
+print("VT_HOME_END=" + repr(probe(b"[1~", b"[4~")))
+# alt-left is still a word move: from the end, alt-left lands before "def"
+print("ALT_WORD=" + repr(run_editor(typed("abc def") + esc(*b"[1;3D") + typed("X") + [10])[0]))
+print("META_B=" + repr(run_editor(typed("abc def") + esc(ord("b")) + typed("X") + [10])[0]))
+`]);
+    expect(stdout).toContain("CMD='Xabc defY'");
+    expect(stdout).toContain("SHIFT='Xabc defY'");
+    expect(stdout).toContain("RAW_HOME_END='Xabc defY'");
+    expect(stdout).toContain("SS3_HOME_END='Xabc defY'");
+    expect(stdout).toContain("VT_HOME_END='Xabc defY'");
+    expect(stdout).toContain("ALT_WORD='abc Xdef'");
+    expect(stdout).toContain("META_B='abc Xdef'");
+  });
+
+  it("editor: Shift-Enter (CSI u / xterm / ESC CR), Alt-Enter and Ctrl-N insert newlines; Enter submits", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+def nl(seq_keys):
+    return run_editor(typed("one") + seq_keys + typed("two") + [10])[0]
+print("CSI_U=" + repr(nl(esc(*b"[13;2u"))))
+print("XTERM=" + repr(nl(esc(*b"[27;2;13~"))))
+print("ESC_CR=" + repr(nl(esc(13))))
+print("CTRL_N=" + repr(nl([14])))
+print("ENTER_SUBMITS=" + repr(run_editor(typed("one") + [10] + typed("ignored"))[0]))
+# single-line editors never take a newline
+print("SINGLE_LINE=" + repr(run_editor(typed("one") + esc(*b"[13;2u") + typed("two") + [10], multiline=False)[0]))
+`]);
+    expect(stdout).toContain("CSI_U='one\\ntwo'");
+    expect(stdout).toContain("XTERM='one\\ntwo'");
+    expect(stdout).toContain("ESC_CR='one\\ntwo'");
+    expect(stdout).toContain("CTRL_N='one\\ntwo'");
+    expect(stdout).toContain("ENTER_SUBMITS='one'");
+    expect(stdout).toContain("SINGLE_LINE='onetwo'");
+  });
+
+  it("editor: long lines soft-wrap at the box width and ↑/↓ move by visual row", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+import curses
+buf = "the quick brown fox jumps" + chr(10) + "x" * 12 + chr(10) + "end"
+segs = mod.wrap_segments(buf, 10)
+rows = [buf[a:b] for a, b, _ in segs]
+print("ROWS=" + repr(rows))
+print("FINALS=" + repr([f for _, _, f in segs]))
+print("EMPTY=" + repr(mod.wrap_segments("", 10)))
+# cursor at the wrap point belongs to the next visual row, col 0
+print("CUR_AT_BREAK=" + repr(mod.cursor_rowcol(segs, 10)))
+print("CUR_END=" + repr(mod.cursor_rowcol(segs, len(buf))))
+# visual up/down keep the column and clamp to the row length
+print("DOWN_FROM_0=" + str(mod.visual_down(buf, 2, 10)))       # "the quick " -> "brown fox " col 2
+print("UP_FROM_ROW1=" + str(mod.visual_up(buf, 12, 10)))       # back to row 0 col 2
+print("DOWN_CLAMPS=" + str(mod.visual_down(buf, 18, 10)))      # row1 col 8 -> "jumps" (len 5): col clamped to 5
+# through the editor: ↓ from the first wrapped row lands on the second visual row of the same logical line
+class WideScr(FakeScr):
+    def getmaxyx(self): return (30, 14)   # editor width = 10
+def run_wide(keys):
+    d = types.SimpleNamespace(scr=WideScr(keys), flash_msg="")
+    d._getch = types.MethodType(mod.Dashboard._getch, d)
+    d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
+    d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
+    d._draw_editor = lambda *a, **k: None
+    d._confirm = lambda *a, **k: True
+    d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
+    return d._edit_text("t", multiline=True, allow_empty=True)
+# type 25 chars, Home (line start), ↓ (to visual row 2), insert "|"
+out = run_wide(typed("the quick brown fox jumps") + [curses.KEY_HOME, curses.KEY_DOWN] + typed("|") + [10])
+print("EDIT_DOWN=" + repr(out))
+`]);
+    expect(stdout).toContain("ROWS=['the quick ', 'brown fox ', 'jumps', 'xxxxxxxxxx', 'xx', 'end']");
+    expect(stdout).toContain("FINALS=[False, False, True, False, True, True]");
+    expect(stdout).toContain("EMPTY=[(0, 0, True)]");
+    expect(stdout).toContain("CUR_AT_BREAK=(1, 0)");
+    expect(stdout).toContain("CUR_END=(5, 3)");
+    expect(stdout).toContain("DOWN_FROM_0=12");
+    expect(stdout).toContain("UP_FROM_ROW1=2");
+    expect(stdout).toContain("DOWN_CLAMPS=25");
+    expect(stdout).toContain("EDIT_DOWN='the quick |brown fox jumps'");
+  });
+
+  it("editor: /slash autocompletion — discovery, matching, Tab/Enter accept, Esc hides", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+import curses, json, os, tempfile
+from pathlib import Path
+
+# --- discovery over a synthetic project + home ---
+root = Path(tempfile.mkdtemp())
+proj, home = root / "proj", root / "home"
+(proj / ".claude/skills/review-pr").mkdir(parents=True)
+(proj / ".claude/skills/review-pr/SKILL.md").write_text("---" + chr(10) + "name: review-pr" + chr(10) + "---" + chr(10) + "body")
+(proj / ".claude/skills/dirname-only").mkdir(parents=True)
+(proj / ".claude/skills/dirname-only/SKILL.md").write_text("no frontmatter")
+(proj / ".claude/commands").mkdir(parents=True)
+(proj / ".claude/commands/qc.md").write_text("quick commit")
+(home / ".claude/skills/user-skill").mkdir(parents=True)
+(home / ".claude/skills/user-skill/SKILL.md").write_text("---" + chr(10) + "name: user-skill" + chr(10) + "---")
+plug = home / ".claude/plugins/cache/mkt/cb/1.0"
+(plug / "skills/review").mkdir(parents=True)
+(plug / "skills/review/SKILL.md").write_text("x")
+(plug / "commands").mkdir(parents=True)
+(plug / "commands/ship.md").write_text("x")
+(home / ".claude/plugins").mkdir(parents=True, exist_ok=True)
+(home / ".claude/plugins/installed_plugins.json").write_text(json.dumps(
+    {"version": 2, "plugins": {"cb@mkt": [{"installPath": str(plug)}],
+                               "gone@mkt": [{"installPath": str(root / "missing")}]}}))
+print("DISCOVER=" + repr(mod.discover_skills(proj, home)))
+
+# --- token + matching ---
+print("TOK_START=" + repr(mod.slash_token("/rev", 4)))
+print("TOK_MID=" + repr(mod.slash_token("/review-pr https://x", 3)))
+print("TOK_AFTER_SPACE=" + repr(mod.slash_token("/review-pr https://x", 12)))
+print("TOK_NOT_SLASH=" + repr(mod.slash_token("fix /rev", 8)))
+print("TOK_EMPTY=" + repr(mod.slash_token("/", 1)))
+skills = ["cb:review", "commit", "review-pr", "rename-job", "qc"]
+print("MATCH_PREFIX_FIRST=" + repr(mod.match_skills(skills, "re")))
+print("MATCH_SUBSTR=" + repr(mod.match_skills(skills, "view")))
+print("MATCH_ALL=" + repr(mod.match_skills(skills, "")))
+
+# --- editor flow with a stubbed skill list ---
+def run_ac(keys):
+    d = types.SimpleNamespace(scr=FakeScr(keys), flash_msg="")
+    popups = []
+    d._skills = lambda: skills
+    d._getch = types.MethodType(mod.Dashboard._getch, d)
+    d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
+    d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
+    d._draw_editor = lambda *a, **k: popups.append(d._ac)
+    d._confirm = lambda *a, **k: True
+    d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
+    out = d._edit_text("t", multiline=True, allow_empty=True, complete_slash=True)
+    return out, popups
+out, popups = run_ac(typed("/rev") + [9] + typed("https://x") + [10])
+print("TAB_ACCEPT=" + repr(out))
+print("POPUP_SHOWN=" + repr(popups[4]))                # after typing "/rev"
+print("POPUP_GONE_AFTER=" + str(popups[5] is None))    # cursor now past the word
+out, _ = run_ac(typed("/re") + [curses.KEY_DOWN, 10] + typed("x") + [10])
+print("ENTER_PICKS_SECOND=" + repr(out))
+out, _ = run_ac(typed("/review-pr") + [10])
+print("ENTER_EXACT_SUBMITS=" + repr(out))
+out, popups = run_ac(typed("/re") + esc() + typed("x") + [10])
+print("ESC_HIDES_NOT_CANCELS=" + repr(out))
+print("HIDDEN_POPUP=" + str(popups[4] is None))
+out, popups = run_ac(typed("fix /re") + [10])
+print("NO_POPUP_MID_TEXT=" + str(all(p_ is None for p_ in popups)) + " " + repr(out))
+`]);
+    expect(stdout).toContain("DISCOVER=['cb:review', 'cb:ship', 'dirname-only', 'qc', 'review-pr', 'user-skill']");
+    expect(stdout).toContain("TOK_START='rev'");
+    expect(stdout).toContain("TOK_MID='review-pr'");
+    expect(stdout).toContain("TOK_AFTER_SPACE=None");
+    expect(stdout).toContain("TOK_NOT_SLASH=None");
+    expect(stdout).toContain("TOK_EMPTY=''");
+    expect(stdout).toContain("MATCH_PREFIX_FIRST=['review-pr', 'rename-job', 'cb:review']");
+    expect(stdout).toContain("MATCH_SUBSTR=['cb:review', 'review-pr']");
+    expect(stdout).toContain("MATCH_ALL=['cb:review', 'commit', 'review-pr', 'rename-job', 'qc']");
+    expect(stdout).toContain("TAB_ACCEPT='/review-pr https://x'");
+    expect(stdout).toContain("POPUP_SHOWN=(['review-pr', 'cb:review'], 0)");
+    expect(stdout).toContain("POPUP_GONE_AFTER=True");
+    expect(stdout).toContain("ENTER_PICKS_SECOND='/rename-job x'");
+    expect(stdout).toContain("ENTER_EXACT_SUBMITS='/review-pr'");
+    expect(stdout).toContain("ESC_HIDES_NOT_CANCELS='/rex'");
+    expect(stdout).toContain("HIDDEN_POPUP=True");
+    expect(stdout).toContain("NO_POPUP_MID_TEXT=True 'fix /re'");
   });
 
   it("sorts by age (most recently updated first, pinned on top)", async () => {

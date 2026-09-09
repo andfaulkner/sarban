@@ -14,6 +14,8 @@ import { platform } from "node:os";
 
 const IS_MAC = platform() === "darwin";
 
+const SSO_HOSTS = ["signin.cloudbeds-stage.com", "signin.cloudbeds.com"];
+
 // ---------------------------------------------------------------------------
 // AppleScript (macOS)
 // ---------------------------------------------------------------------------
@@ -37,8 +39,44 @@ end tell`;
   const result = execSync(`osascript -e '${script.replace(/'/g, "'\"'\"'")}'`, {
     encoding: "utf-8",
     timeout: 15_000,
-    // HTML error/login pages can exceed the 1MB default, which fails as ENOBUFS
     maxBuffer: 10 * 1024 * 1024,
+    stdio: "pipe",
+  }).trim();
+
+  if (result.startsWith("ERROR:")) {
+    throw new Error(result.slice(6));
+  }
+  return result;
+}
+
+// ---------------------------------------------------------------------------
+// JXA fallback (macOS) — Chrome profiles visible to JXA may differ from
+// AppleScript. We try AppleScript first, then JXA if the tab isn't found.
+// ---------------------------------------------------------------------------
+
+function jxaRunJs(js, domain) {
+  const jxaCode = `function run() {
+  var chrome = Application("Google Chrome");
+  var domain = ${JSON.stringify(domain)};
+  var jsCode = ${JSON.stringify(js)};
+  var wins = chrome.windows();
+  for (var wi = 0; wi < wins.length; wi++) {
+    var tabs = wins[wi].tabs();
+    for (var ti = 0; ti < tabs.length; ti++) {
+      if (tabs[ti].url().includes(domain)) {
+        return tabs[ti].execute({javascript: jsCode});
+      }
+    }
+  }
+  return "ERROR:No tab found on " + domain + ". Open staging in Chrome first.";
+}`;
+
+  const result = execSync("osascript -l JavaScript", {
+    input: jxaCode,
+    encoding: "utf-8",
+    timeout: 15_000,
+    maxBuffer: 10 * 1024 * 1024,
+    stdio: ["pipe", "pipe", "pipe"],
   }).trim();
 
   if (result.startsWith("ERROR:")) {
@@ -221,18 +259,24 @@ export async function runJsInChrome(injectJs, domain, opts = {}) {
   const maxPolls = Math.ceil(timeoutMs / 500);
 
   if (IS_MAC) {
-    try {
-      applescriptRunJs(injectJs, domain);
-      for (let i = 0; i < maxPolls; i++) {
-        await sleep(500);
-        const result = applescriptRunJs(POLL_JS, domain);
-        if (result !== "PENDING") return result;
+    // Try AppleScript first, then JXA — Chrome exposes different profile
+    // windows to each, so a tab invisible to one may be visible to the other.
+    let lastError;
+    for (const exec of [applescriptRunJs, jxaRunJs]) {
+      try {
+        exec(injectJs, domain);
+        for (let i = 0; i < maxPolls; i++) {
+          await sleep(500);
+          const result = exec(POLL_JS, domain);
+          if (result !== "PENDING") return result;
+        }
+        throw new Error(`Timed out after ${timeoutMs}ms`);
+      } catch (e) {
+        if (e.message.includes("Timed out")) throw e;
+        lastError = e;
       }
-      throw new Error(`Timed out after ${timeoutMs}ms`);
-    } catch (e) {
-      if (!e.message.includes("AppleScript")) throw e;
-      process.stderr.write("AppleScript failed, trying CDP fallback...\n");
     }
+    if (lastError) throw lastError;
   }
 
   // CDP path
@@ -316,6 +360,63 @@ export function getActiveTabUrl() {
   } catch {
     return null;
   }
+}
+
+/**
+ * List all Chrome tab URLs visible to macOS automation. Tries both AppleScript
+ * and JXA since they may see different profile windows.
+ */
+export function getChromeTabUrls() {
+  if (!IS_MAC) return [];
+  const urls = new Set();
+
+  // AppleScript
+  try {
+    const script = `
+tell application "Google Chrome"
+    set allUrls to {}
+    repeat with w in windows
+        repeat with t in tabs of w
+            set end of allUrls to URL of t
+        end repeat
+    end repeat
+    set AppleScript's text item delimiters to linefeed
+    return allUrls as text
+end tell`;
+    const raw = execSync(`osascript -e '${script.replace(/'/g, "'\"'\"'")}'`, {
+      encoding: "utf-8",
+      timeout: 5000,
+    }).trim();
+    if (raw) raw.split("\n").filter(Boolean).forEach(u => urls.add(u));
+  } catch {}
+
+  // JXA (sees different profile windows on some macOS/Chrome versions)
+  try {
+    const jxaCode = `function run() {
+  var chrome = Application("Google Chrome");
+  var out = [];
+  var wins = chrome.windows();
+  for (var i = 0; i < wins.length; i++) {
+    var tabs = wins[i].tabs();
+    for (var j = 0; j < tabs.length; j++) out.push(tabs[j].url());
+  }
+  return out.join("\\n");
+}`;
+    const raw = execSync("osascript -l JavaScript", {
+      input: jxaCode,
+      encoding: "utf-8",
+      timeout: 5000,
+    }).trim();
+    if (raw) raw.split("\n").filter(Boolean).forEach(u => urls.add(u));
+  } catch {}
+
+  return [...urls];
+}
+
+function extractHostnames(urls) {
+  return [...new Set(urls.map(u => {
+    try { return new URL(u).hostname; } catch { return null; }
+  }).filter(Boolean))];
 }
 
 /**
@@ -441,7 +542,23 @@ async function promptReauth(domain, propertyId) {
 
 async function promptOpenTab(domain, propertyId) {
   const url = buildLoginUrl(domain, propertyId);
-  process.stderr.write(`\n${_YELLOW}${_BOLD}No Chrome tab found on ${domain}${_RESET}\n`);
+  const tabUrls = getChromeTabUrls();
+  const ssoTabs = tabUrls.filter(u => SSO_HOSTS.some(h => u.includes(h)));
+
+  if (ssoTabs.length > 0) {
+    process.stderr.write(`\n${_YELLOW}${_BOLD}Session expired${_RESET} — Chrome tabs redirected to SSO login.\n`);
+  } else if (tabUrls.length === 0) {
+    process.stderr.write(`\n${_YELLOW}${_BOLD}No Chrome tabs visible${_RESET}\n`);
+    process.stderr.write(`  If Chrome is open, check System Settings > Privacy & Security > Automation\n`);
+    process.stderr.write(`  and ensure your terminal can control Google Chrome.\n`);
+  } else {
+    const domains = extractHostnames(tabUrls);
+    process.stderr.write(`\n${_YELLOW}${_BOLD}No Chrome tab on ${domain}${_RESET}\n`);
+    if (domains.length > 0) {
+      process.stderr.write(`  Tabs found on: ${domains.join(", ")}\n`);
+    }
+  }
+
   process.stderr.write(`\n  Opening a tab — log in if prompted.\n`);
   process.stderr.write(`  ${_CYAN}${url}${_RESET}\n\n`);
   openChromeTab(url);
@@ -469,9 +586,25 @@ export async function fetchJson(domain, path, formFields, opts = {}) {
     try {
       data = await _fetchJsonOnce(domain, path, formFields, opts);
     } catch (e) {
-      if (e.message.includes("No tab found") && process.stdin.isTTY && attempt < MAX_RETRIES) {
-        await promptOpenTab(domain, propertyId);
-        continue;
+      if (e.message.includes("No tab found")) {
+        if (process.stdin.isTTY && attempt < MAX_RETRIES) {
+          await promptOpenTab(domain, propertyId);
+          continue;
+        }
+        const tabUrls = getChromeTabUrls();
+        const ssoTabs = tabUrls.filter(u => SSO_HOSTS.some(h => u.includes(h)));
+        if (ssoTabs.length > 0) {
+          throw new Error(
+            `Session expired — Chrome tabs redirected to SSO login.\n  Log in at: ${buildLoginUrl(domain, propertyId)}`
+          );
+        }
+        if (tabUrls.length === 0) {
+          throw new Error(
+            `No Chrome tabs visible to AppleScript. If Chrome is open, check\n  System Settings > Privacy & Security > Automation and ensure\n  your terminal can control Google Chrome.`
+          );
+        }
+        const domains = extractHostnames(tabUrls);
+        throw new Error(`No tab on ${domain}. Tabs visible on: ${domains.join(", ")}`);
       }
       throw e;
     }
