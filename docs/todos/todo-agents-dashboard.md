@@ -15,8 +15,13 @@ Tracking remaining work and polish for the `./cb agents` interactive TUI dashboa
 ## TODO
 UI
 - [x] List memory usage for each job, the way `./cb agents-cli zombies` does
+- [x] Sort by Mem column (click header or cycle with `s`/Tab) - highest RSS first, jobs with no worker sort to bottom
+
+Settings
+- [x] `S` hotkey opens a settings menu. First item: "Customize tag colours" - lists all tags from agent-categories.txt, arrow-key navigable; Enter on a tag shows a horizontal colour picker (arrow keys or number keys to pick, Enter to confirm). Persisted to `~/.claude/aiw-tag-colors.json`, synced to both curses and ANSI surfaces.
 
 Hotkeys
+- [x] `?` hotkey shows all keyboard shortcuts in a full-screen overlay (any key dismisses)
 - [x] Rename hotkey should be ctrl-r, not `r` - frees up `r` for other uses
 - [x] Shift-+ should upgrade job from standard to pinned, and from pinned to current (i.e. the 3 levels of importance of jobs). Shift-- (shift-minus button) should do the opposite.
 - [x] ctrl-c should kill the `./cb agents` process cleanly instead of being swallowed
@@ -27,12 +32,13 @@ Hotkeys
 - [x] Remove navigation with j and k keys
 
 New jobs
-- [x] Fix Shift-Enter in new job prompt - enable kitty keyboard protocol (disambiguate flag) so terminal sends CSI-u for Shift-Enter
+- [x] Fix Shift-Enter in new job prompt submitting instead of inserting a newline - curses CR->LF translation made Enter and iTerm2's Shift-Enter (bare LF) the same byte; editor now runs with nonl() so LF = newline, CR = submit. `CB_AGENTS_KEYLOG=<file>` logs editor key bytes for future key-encoding debugging
 - [x] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
 - [x] On creating a new job, highlight it immediately when you've submitted it
 - [x] When creating a new job, alt-delete should delete entire words.
 - [x] When creating a new job, command-left should go to the start, command-right should go to the end
 - [x] When creating a new job, Shift-Enter inserts a newline (CSI u, xterm and ESC CR encodings); Ctrl-N and Alt-Enter remain as fallbacks
+- [x] When creating a new job, Shift-Backspace (arrives as ESC[27;2;127~ or ESC[127;2u) acts as plain backspace instead of showing "Unrecognised key"
 - [x] When creating a new job, wrap the text when it passes the right side of the screen.
 - [x] When creating a new job, add skill autocompletion if what you type starts with `/`
 
@@ -46,3 +52,9 @@ Performance
 - [x] Speed up return to the `./cb agents` dashboard
 - [x] Fix backspace/delete/character input lag (up to 2s) [AttachGate quiet_max_bytes too low and hold_cap_s too high]
 - [x] Fix left arrow input lag (up to 2s)
+
+Staging tooling (chrome-api / create-pbl)
+- [x] Fix `./cb create-pbl` failing with "No tab found" when Chrome has multiple profiles - AppleScript only sees one profile's windows; added JXA fallback that sees the other
+- [x] Diagnostic error messages when tab not found - detects SSO redirect, missing Automation permissions, or lists which domains are visible
+- [x] Suppress noisy AppleScript stderr on fallback (`stdio: "pipe"`)
+- [x] Print `PBL URL:` line at the bottom of `create-pbl` output
