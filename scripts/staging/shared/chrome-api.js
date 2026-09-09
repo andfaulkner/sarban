@@ -39,8 +39,8 @@ end tell`;
   const result = execSync(`osascript -e '${script.replace(/'/g, "'\"'\"'")}'`, {
     encoding: "utf-8",
     timeout: 15_000,
-    // HTML error/login pages can exceed the 1MB default, which fails as ENOBUFS
     maxBuffer: 10 * 1024 * 1024,
+    stdio: "pipe",
   }).trim();
 
   if (result.startsWith("ERROR:")) {
@@ -76,6 +76,7 @@ function jxaRunJs(js, domain) {
     encoding: "utf-8",
     timeout: 15_000,
     maxBuffer: 10 * 1024 * 1024,
+    stdio: ["pipe", "pipe", "pipe"],
   }).trim();
 
   if (result.startsWith("ERROR:")) {
@@ -260,7 +261,7 @@ export async function runJsInChrome(injectJs, domain, opts = {}) {
   if (IS_MAC) {
     // Try AppleScript first, then JXA — Chrome exposes different profile
     // windows to each, so a tab invisible to one may be visible to the other.
-    let noTabError;
+    let lastError;
     for (const exec of [applescriptRunJs, jxaRunJs]) {
       try {
         exec(injectJs, domain);
@@ -271,12 +272,11 @@ export async function runJsInChrome(injectJs, domain, opts = {}) {
         }
         throw new Error(`Timed out after ${timeoutMs}ms`);
       } catch (e) {
-        if (e.message.includes("No tab found")) { noTabError = e; continue; }
-        if (!e.message.includes("AppleScript")) throw e;
+        if (e.message.includes("Timed out")) throw e;
+        lastError = e;
       }
     }
-    if (noTabError) throw noTabError;
-    // Both had AppleScript-internal errors — fall through to CDP
+    if (lastError) throw lastError;
   }
 
   // CDP path
