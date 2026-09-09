@@ -853,7 +853,7 @@ def split_category(name):
 def format_row_plain(row, max_name=55):
     """Format a row as plain text for --render mode."""
     if row["kind"] == ROW_SEPARATOR:
-        return "  " + "─" * 74
+        return "  " + "─" * 80
     if row["kind"] == ROW_GROUP_HEADER:
         return row["name"]
     if row["kind"] == ROW_CHAIN_HEADER:
@@ -1700,7 +1700,7 @@ class Dashboard:
 
         # Separator
         y = 3
-        self._safe_addstr(y, 0, "─" * min(w, 78), curses.A_DIM)
+        self._safe_addstr(y, 0, "─" * min(w, 84), curses.A_DIM)
 
         # Rows
         avail = h - 5
@@ -1742,7 +1742,7 @@ class Dashboard:
         kind = row["kind"]
 
         if kind == ROW_SEPARATOR:
-            self._safe_addstr(y, 2, "─" * min(w - 4, 74), curses.A_DIM)
+            self._safe_addstr(y, 2, "─" * min(w - 4, 80), curses.A_DIM)
             return
 
         if kind == ROW_GROUP_HEADER:
@@ -2093,16 +2093,21 @@ class Dashboard:
         info = self._skill_hints()
         rows = min(len(cands), max(0, top - 1))
         first = top - rows
-        def _label_end(c):
-            h, _ = info.get(c, ("", ""))
-            return len(c) + 2 + (len(h) + 1 if h else 0)
-        desc_col = max((_label_end(c) for c in cands[:rows]), default=0) + 3
+        desc_col = max((len(c) for c in cands[:rows]), default=0) + 4
         for i in range(rows):
             name = f" /{cands[i]}"
             hint, desc = info.get(cands[i], ("", ""))
             is_sel = i == sel
             attr = curses.A_REVERSE if is_sel else curses.color_pair(C_CYAN)
             self._safe_addstr(first + i, 0, " " * w)
+            if desc and desc_col < w - 4:
+                avail = w - desc_col - 2
+                if avail > 10:
+                    shown = (desc[:avail - 1] + "…") if len(desc) > avail else desc
+                    self._safe_addstr(
+                        first + i, desc_col, shown,
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
             self._safe_addstr(first + i, 1, name[: w - 3], attr)
             if hint:
                 hint_col = len(name) + 1
@@ -2115,19 +2120,12 @@ class Dashboard:
                         first + i, hint_col, hint[: w - hint_col - 1],
                         hint_attr,
                     )
-            if desc and desc_col < w - 4:
-                avail = w - desc_col - 2
-                if avail > 10:
-                    shown = (desc[:avail - 1] + "…") if len(desc) > avail else desc
-                    self._safe_addstr(
-                        first + i, desc_col, shown,
-                        curses.color_pair(C_DIM) | curses.A_DIM,
-                    )
         if rows:
             tip = "  Tab/Enter=complete  ↑/↓=pick  Esc=hide"
+            tip_col = min(w - 1, desc_col)
             self._safe_addstr(
-                first, min(w - 1, desc_col),
-                tip[: max(0, w - desc_col - 1)],
+                first, tip_col,
+                tip[: max(0, w - tip_col - 1)],
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
 
@@ -2709,32 +2707,34 @@ class Dashboard:
     # ── Help overlay ──────────────────────────────────────────────────
 
     HELP_SECTIONS = [
-        ("Navigation", [
+        ("Find a job", [
+            ("/ or f", "Search / filter by name, category, state"),
+            ("s or Tab", "Cycle sort (or click a column header)"),
+            ("g", "Cycle grouping: chain, category, date, state"),
             ("↑ / ↓", "Move cursor"),
             ("PgUp / PgDn", "Page up / down"),
             ("Home / End", "Jump to top / bottom"),
-            ("Space", "Toggle selection"),
         ]),
-        ("Views", [
-            ("Enter / → / click", "Open job in Claude"),
-            ("v", "Peek transcript"),
-            ("/ or f", "Search / filter"),
-            ("s or Tab", "Cycle sort mode"),
-            ("g", "Cycle group mode"),
-            ("z", "Zombie sub-view"),
+        ("Open a job", [
+            ("Enter / → / click", "Attach in Claude (← returns here)"),
+            ("v", "Peek at the transcript without leaving"),
         ]),
-        ("Actions", [
+        ("Prioritise", [
+            ("c", "Toggle current task (🔥, sorts to top)"),
+            ("t or p", "Toggle pin (📌, sorts above regular)"),
+            ("+ / -", "Promote / demote: regular → pinned → current"),
+        ]),
+        ("Manage jobs", [
+            ("Space", "Select for a bulk action"),
             ("n", "New background job"),
-            ("Ctrl-R", "Rename job"),
-            ("c", "Toggle current-task"),
-            ("p / t", "Toggle pin"),
-            ("+ / -", "Promote / demote tier"),
-            ("a", "Archive (terminal jobs)"),
-            ("K", "Stop running job"),
-            ("x", "Delete job"),
+            ("Ctrl-R", "Rename"),
+            ("K", "Stop a running job"),
+            ("a", "Archive (done / failed / stopped only)"),
+            ("x", "Delete (stops first if running)"),
         ]),
-        ("Other", [
-            ("S", "Settings"),
+        ("Elsewhere", [
+            ("z", "Zombie view: blocked / working jobs, oldest first"),
+            ("S", "Settings (tag colours)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
         ]),
