@@ -1024,3 +1024,31 @@ Unchanged: 184 tier 1 (182 pass, 2 documented skips), ~37 s single pass locally.
 
 - Tier 2 (staging) still never executed. Needs a logged-in staging Chrome session, a PBL hash from `e2e-create-pbl.sh --create`, `E2E_STAGE_SDK_API_KEY`, and `E2E_STAGE_API_TOKEN`.
 - Product findings from the review doc (section 3.6) are recorded only; none changed in this PR.
+
+## Status - 2026-09-09 - tier 2 (staging) executed, evidence on PAYM-17589
+
+**Head:** `f4ecc2df` unchanged (PR 492 re-checked: 10/10 checks green, no new reviewer comments). Branch not touched.
+**Jira:** results comment with one screenshot per scenario, LD flag state and the Playwright report zip posted on PAYM-17589: https://cloudbeds.atlassian.net/browse/PAYM-17589?focusedCommentId=529667 (attachments 204670-204677). Ticket left "In Progress".
+
+### How the inputs were obtained
+
+- `E2E_STAGE_SDK_API_KEY` is the property's `payment_hash` from BEng's public `POST /booking/property_info` (`property_code=QuHmMz` for 177070). It is the same value BEng passes as `apiKey`; verified with a direct `POST /payment/PaymentElement/v2/settings` (success, stripe platform). Not the Stripe publishable key, though 177070's `publishable_key` equals the tier 1 fixture constant.
+- `E2E_STAGE_API_TOKEN` is `window.getAccessToken()` from a logged-in MFD staging tab (Okta JWT, ~8 h life). Local `.env` only.
+- PBLs created with `./cb create-pbl` on 177070 (needs a logged-in MFD tab). `E2E_STAGE_PT_PROPERTY_ID=923344` (dLocal -> TokenEx path; 177070 routes to Stripe).
+- Live PBL host is `pay-by-link.cloudbeds-stage.com`; the `.env.example`/spec default `paylink.cloudbeds-stage.com` does not resolve. Overridden in `.env`.
+- A stale `mock-api.js` from the deleted worktree was still on port 3105 and served 404 for the harness pages; check `lsof -nP -iTCP:3105 -sTCP:LISTEN` before a stage run.
+
+### Results (real LD state, no overrides)
+
+| Spec | Result | Reason |
+| --- | --- | --- |
+| pbl loads | PASS | |
+| pbl card success | FAIL in full run, PASS `--workers=1` | Two workers paid the same link at once; v3/pay 500 for one. Serial: `status successful`. Suite gap: PBL stage tests share one link and run in parallel locally. |
+| pbl declined | FAIL (product finding) | v3/pay `success:true, data.status "failed", error_message "Your card was declined."`; `postSubmitCardV3` -> `handlePaymentError` reads only `statusMessage`, guest sees the generic error, `/declined` never renders. Tier 1 fixture models decline as `success:false`. |
+| sdk x3 | FAIL | SPE flag ON for 177070 -> Payment Element accordion, no classic `#card-number` iframe. On 883351 (SPE off) the classic accordion has Card/Apple Pay/Google Pay with nothing selected; the spec assumes card-only. |
+| tokenization x3 | FAIL | `tokenex/authentication_key` -> 403 "Invalid CORS request" for origin `http://localhost:3105`; 200 for a Cloudbeds origin. Local harness cannot get a TokenEx key from staging. |
+
+### Not done
+
+- Post-release BEng check (LD stream/evalx uses the stage-ga client id; SPE renders on a staging BEng property).
+- Suite follow-ups from tier 2, not changed in PR 492: serialize or per-test PBL links in `pbl-stage.spec.ts`; SPE-aware or card-only `sdk-stage.spec.ts`; tokenization stage spec needs a Cloudbeds-origin host; fix the default PBL host; PBL v3 decline handling and the matching fixture.
