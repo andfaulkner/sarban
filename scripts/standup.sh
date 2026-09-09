@@ -74,14 +74,34 @@ fi
 # ─── Parse flags ────────────────────────────────────────────────────────────
 
 DATA_ONLY=false
+ALLOW_PARTIAL=false
 _args=()
 for _arg in "$@"; do
   case "$_arg" in
     --data-only) DATA_ONLY=true ;;
+    --allow-partial) ALLOW_PARTIAL=true ;;
     *) _args+=("$_arg") ;;
   esac
 done
 set -- "${_args[@]}"
+
+# ─── GitHub health check ─────────────────────────────────────────────────────
+
+GH_LOGIN=""
+GH_STATUS="ok"
+GH_STATUS_REASON=""
+
+if ! GH_LOGIN=$(gh api user -q .login 2>&1); then
+  GH_STATUS="failed"
+  GH_STATUS_REASON="$GH_LOGIN"
+  GH_LOGIN=""
+  if [[ "$ALLOW_PARTIAL" == "true" ]]; then
+    warn "gh cannot reach GitHub ($GH_STATUS_REASON). Continuing with --allow-partial."
+  else
+    error "ERROR: gh cannot reach GitHub. If this is running inside the Claude Bash sandbox, rerun with the sandbox disabled."
+    exit 2
+  fi
+fi
 
 # ─── Parse arguments ─────────────────────────────────────────────────────────
 
@@ -150,6 +170,8 @@ print(int(cutoff.timestamp()), day_names[cutoff.weekday()])
 CUTOFF_GIT=$(date -r "$CUTOFF_EPOCH" '+%Y-%m-%dT%H:%M:%S%z')
 CUTOFF_ISO=$(date -u -r "$CUTOFF_EPOCH" '+%Y-%m-%dT%H:%M:%SZ')
 CUTOFF_HUMAN=$(TZ=America/New_York date -r "$CUTOFF_EPOCH" '+%A %B %d, %Y at %I:%M %p %Z')
+CUTOFF_DATE=$(date -u -r "$CUTOFF_EPOCH" '+%Y-%m-%d')
+TODAY_DATE=$(date -u '+%Y-%m-%d')
 
 info "Cutoff: ${BOLD}$CUTOFF_HUMAN${RESET}"
 info "Author: $full_name <$email> / @$github_username"
@@ -279,19 +301,29 @@ info "Fetching GitHub activity and PRs..."
 TMPDIR_STANDUP=$(mktemp -d "${TMPDIR:-/tmp}/standup.XXXXXX")
 trap 'rm -rf "$TMPDIR_STANDUP"' EXIT
 
+# Companion files that collect (repo,number) pairs feeding === PR Detail ===.
+# Always created up front so the combine step never hits a missing-file glob.
+: > "$TMPDIR_STANDUP/pr_from_created"
+: > "$TMPDIR_STANDUP/pr_from_reviewed"
+: > "$TMPDIR_STANDUP/pr_from_merges"
+
 # Background: GitHub events
 (
-  gh api "/users/$github_username/events" --paginate \
-    --jq ".[] | select(.created_at > \"$CUTOFF_ISO\") | \"\(.type) \(.repo.name) \(.created_at) \(.payload.action // \"\")\"" \
-    2>/dev/null | head -100 > "$TMPDIR_STANDUP/gh_events" || true
+  if gh api "/users/$github_username/events" --paginate \
+      --jq ".[] | select(.created_at > \"$CUTOFF_ISO\") | \"\(.type) \(.repo.name) \(.created_at) \(.payload.action // \"\")\"" \
+      2>/dev/null | head -100 > "$TMPDIR_STANDUP/gh_events"; then
+    :
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_events"
+  fi
 ) &
 GH_EVENTS_PID=$!
 
 # Background: PRs reviewed
 (
-  gh api graphql -f query="
+  if review_json=$(gh api graphql -f query="
 {
-  search(query: \"is:pr reviewed-by:$github_username updated:>$(date -u -r "$CUTOFF_EPOCH" '+%Y-%m-%d') org:cloudbeds\", type: ISSUE, first: 20) {
+  search(query: \"is:pr reviewed-by:$github_username updated:>=${CUTOFF_ISO} org:cloudbeds\", type: ISSUE, first: 50) {
     nodes {
       ... on PullRequest {
         number
@@ -302,16 +334,23 @@ GH_EVENTS_PID=$!
       }
     }
   }
-}" --jq '.data.search.nodes[] | "  #\(.number) [\(.state)] \(.title) (\(.repository.name)) — \(.url)"' \
-    > "$TMPDIR_STANDUP/review_prs" 2>/dev/null || true
+}" 2>/dev/null); then
+    echo "$review_json" | jq -r '.data.search.nodes[] | "  #\(.number) [\(.state)] \(.title) (\(.repository.name)) — \(.url)"' \
+      > "$TMPDIR_STANDUP/review_prs" 2>/dev/null || true
+    echo "$review_json" | jq -r '.data.search.nodes[] | "\(.repository.name),\(.number)"' \
+      > "$TMPDIR_STANDUP/pr_from_reviewed" 2>/dev/null || true
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_review_prs"
+  fi
 ) &
 REVIEW_PRS_PID=$!
 
 # Background: PRs awaiting user's review
 (
-  gh search prs --review-requested="$github_username" --state=open \
-    --json number,title,url,repository,updatedAt,isDraft --limit 30 \
-    --sort updated --order desc 2>/dev/null | python3 -c '
+  if awaiting_json=$(gh search prs --review-requested="$github_username" --state=open \
+      --json number,title,url,repository,updatedAt,isDraft --limit 30 \
+      --sort updated --order desc 2>/dev/null); then
+    echo "$awaiting_json" | python3 -c '
 import json, sys
 prs = json.load(sys.stdin)
 if prs:
@@ -326,19 +365,87 @@ if prs:
         print(f"  #{num} [{repo_name}] {title}{draft}")
         print(f"    URL: {url}")
 ' 2>/dev/null || true
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_review_awaiting"
+  fi
 ) > "$TMPDIR_STANDUP/review_awaiting" &
 REVIEW_AWAITING_PID=$!
+
+# Background: PRs created in the window
+(
+  if created_json=$(gh search prs --author="$github_username" \
+      --created="${CUTOFF_DATE}..${TODAY_DATE}" \
+      --json number,title,url,state,createdAt,repository,isDraft \
+      --limit 50 -- org:cloudbeds 2>/dev/null); then
+    echo "$created_json" | python3 -c '
+import json, sys
+prs = json.load(sys.stdin)
+for pr in prs:
+    repo = (pr.get("repository") or {}).get("name", "unknown")
+    draft = " (draft)" if pr.get("isDraft") else ""
+    print(f"  #{pr[\"number\"]} [{repo}] {pr[\"state\"]}{draft} created={pr[\"createdAt\"]}")
+    print(f"    URL: {pr[\"url\"]}")
+' > "$TMPDIR_STANDUP/prs_created" 2>/dev/null || true
+    echo "$created_json" | python3 -c '
+import json, sys
+prs = json.load(sys.stdin)
+for pr in prs:
+    repo = (pr.get("repository") or {}).get("name", "unknown")
+    print(f"{repo},{pr[\"number\"]}")
+' > "$TMPDIR_STANDUP/pr_from_created" 2>/dev/null || true
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_prs_created"
+  fi
+) &
+PRS_CREATED_PID=$!
+
+# Background: commits in the window
+(
+  if commits_json=$(gh search commits --author="$github_username" \
+      --committer-date="${CUTOFF_DATE}..${TODAY_DATE}" \
+      --json sha,commit,repository --limit 100 -- org:cloudbeds 2>/dev/null); then
+    echo "$commits_json" | python3 -c '
+import json, re, sys
+commits = json.load(sys.stdin)
+merge_pat = re.compile(r"Merge pull request #(\d+)")
+merges = []
+for c in commits:
+    repo = (c.get("repository") or {}).get("name", "unknown")
+    sha = (c.get("sha") or "")[:8]
+    commit = c.get("commit") or {}
+    author = commit.get("author") or {}
+    date = author.get("date", "")
+    msg = commit.get("message") or ""
+    subject = msg.split("\n")[0]
+    print(f"{repo} {sha} {date} {subject}")
+    m = merge_pat.search(msg)
+    if m:
+        merges.append(f"{repo},{m.group(1)}")
+with open(sys.argv[1], "w") as f:
+    f.write("\n".join(merges))
+    if merges:
+        f.write("\n")
+' "$TMPDIR_STANDUP/pr_from_merges" > "$TMPDIR_STANDUP/commits_window" 2>/dev/null || true
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_commits_window"
+  fi
+) &
+COMMITS_WINDOW_PID=$!
 
 # Background: authored PRs per repo (batched — 5 concurrent)
 pr_pids=()
 for repo in "${QUALIFYING_REPOS[@]}"; do
   (
-    pr_data=$(gh pr list \
+    : > "$TMPDIR_STANDUP/pr_ids_${repo}"
+    if ! pr_data=$(gh pr list \
       --author "$github_username" \
       --state all \
       --limit 15 \
       --json number,title,createdAt,updatedAt,state,url,headRefName,mergedAt,reviewDecision,isDraft,reviewRequests \
-      --repo "cloudbeds/$repo" 2>/dev/null || true)
+      --repo "cloudbeds/$repo" 2>/dev/null); then
+      touch "$TMPDIR_STANDUP/gh_fail_authored_${repo}"
+      pr_data=""
+    fi
 
     if [[ -n "$pr_data" && "$pr_data" != "[]" ]]; then
       echo "$pr_data" | python3 -c '
@@ -346,12 +453,15 @@ import json, sys
 from datetime import datetime, timezone
 cutoff = datetime.fromtimestamp(int(sys.argv[1]), tz=timezone.utc)
 repo = sys.argv[2]
+ids_path = sys.argv[3]
 prs = json.load(sys.stdin)
 found = False
+ids = []
 for pr in prs:
     updated = datetime.fromisoformat(pr["updatedAt"].replace("Z", "+00:00"))
     if updated < cutoff:
         continue
+    ids.append(str(pr["number"]))
     if not found:
         found = True
         print(f"PRs in {repo}:")
@@ -384,7 +494,11 @@ for pr in prs:
         print(f"    REVIEWERS: {rev_str}")
     if merged_at:
         print(f"    MERGED_AT: {merged_at}")
-' "$CUTOFF_EPOCH" "$repo" 2>/dev/null || true
+with open(ids_path, "w") as f:
+    f.write("\n".join(f"{repo},{i}" for i in ids))
+    if ids:
+        f.write("\n")
+' "$CUTOFF_EPOCH" "$repo" "$TMPDIR_STANDUP/pr_ids_${repo}" 2>/dev/null || true
     fi
   ) > "$TMPDIR_STANDUP/prs_${repo}" &
   pr_pids+=($!)
@@ -400,6 +514,8 @@ done
 wait "$GH_EVENTS_PID" 2>/dev/null || true
 wait "$REVIEW_PRS_PID" 2>/dev/null || true
 wait "$REVIEW_AWAITING_PID" 2>/dev/null || true
+wait "$PRS_CREATED_PID" 2>/dev/null || true
+wait "$COMMITS_WINDOW_PID" 2>/dev/null || true
 for pid in "${pr_pids[@]}"; do
   wait "$pid" 2>/dev/null || true
 done
@@ -417,6 +533,113 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
     prs_section+="$(cat "$TMPDIR_STANDUP/prs_${repo}")"$'\n'
   fi
 done
+
+prs_created_section=""
+if [[ -s "$TMPDIR_STANDUP/prs_created" ]]; then
+  prs_created_section="$(cat "$TMPDIR_STANDUP/prs_created")"$'\n'
+fi
+
+commits_window_section=""
+if [[ -s "$TMPDIR_STANDUP/commits_window" ]]; then
+  commits_window_section="$(cat "$TMPDIR_STANDUP/commits_window")"$'\n'
+fi
+
+# ─── Per-PR detail (batched — 8 concurrent) ─────────────────────────────────
+
+pr_targets_raw=""
+for repo in "${QUALIFYING_REPOS[@]}"; do
+  [[ -s "$TMPDIR_STANDUP/pr_ids_${repo}" ]] && pr_targets_raw+="$(cat "$TMPDIR_STANDUP/pr_ids_${repo}")"$'\n'
+done
+pr_targets_raw+="$(cat "$TMPDIR_STANDUP/pr_from_created")"$'\n'
+pr_targets_raw+="$(cat "$TMPDIR_STANDUP/pr_from_reviewed")"$'\n'
+pr_targets_raw+="$(cat "$TMPDIR_STANDUP/pr_from_merges")"$'\n'
+pr_targets=$(echo "$pr_targets_raw" | grep -v '^$' | sort -u || true)
+
+pr_detail_pids=()
+while IFS=',' read -r d_repo d_num; do
+  [[ -z "$d_repo" || -z "$d_num" ]] && continue
+  (
+    if pr_json=$(gh pr view "$d_num" -R "cloudbeds/$d_repo" \
+        --json author,createdAt,mergedAt,mergedBy,reviews,reviewRequests,statusCheckRollup,url,title,state,isDraft \
+        2>/dev/null); then
+      echo "$pr_json" > "$TMPDIR_STANDUP/prdetail_${d_repo}_${d_num}"
+    else
+      touch "$TMPDIR_STANDUP/gh_fail_prdetail_${d_repo}_${d_num}"
+    fi
+  ) &
+  pr_detail_pids+=($!)
+
+  # Throttle: max 8 concurrent gh requests
+  if (( ${#pr_detail_pids[@]} >= 8 )); then
+    wait "${pr_detail_pids[0]}" 2>/dev/null || true
+    pr_detail_pids=("${pr_detail_pids[@]:1}")
+  fi
+done <<< "$pr_targets"
+
+for pid in "${pr_detail_pids[@]}"; do
+  wait "$pid" 2>/dev/null || true
+done
+
+pr_detail_section=""
+while IFS=',' read -r d_repo d_num; do
+  [[ -z "$d_repo" || -z "$d_num" ]] && continue
+  detail_file="$TMPDIR_STANDUP/prdetail_${d_repo}_${d_num}"
+  [[ -s "$detail_file" ]] || continue
+  block=$(python3 -c '
+import json, sys
+BOTS = {"greptile-apps", "unblocked", "github-advanced-security", "dependabot", "dependabot[bot]"}
+repo, num, me = sys.argv[1], sys.argv[2], sys.argv[3]
+data = json.load(sys.stdin)
+author = (data.get("author") or {}).get("login", "")
+state = data.get("state", "")
+created = data.get("createdAt", "")
+merged = data.get("mergedAt") or "-"
+merged_by = (data.get("mergedBy") or {}).get("login") or "-"
+bucket = "A" if author == me else "B"
+checks = data.get("statusCheckRollup") or []
+total = len(checks)
+success = sum(1 for c in checks if (c.get("conclusion") or c.get("state") or "").upper() in ("SUCCESS", "NEUTRAL"))
+rr = data.get("reviewRequests") or []
+reviewers = [r.get("login") or r.get("name") for r in rr if (r.get("login") or r.get("name")) and (r.get("login") or r.get("name")) not in BOTS]
+rev_str = ", ".join(reviewers) if reviewers else "-"
+print(f"#{num} {repo} | {state} | author={author} | created={created} | merged={merged} by={merged_by} | bucket={bucket} | checks={success}/{total} | reviewers={rev_str}")
+for rv in data.get("reviews") or []:
+    rlogin = (rv.get("author") or {}).get("login", "")
+    if rlogin != me or rlogin in BOTS:
+        continue
+    print(f"  review: {rv.get(\"state\", \"\")} {rv.get(\"submittedAt\", \"\")}")
+' "$d_repo" "$d_num" "$github_username" < "$detail_file" 2>/dev/null || true)
+  [[ -n "$block" ]] && pr_detail_section+="$block"$'\n'
+done <<< "$pr_targets"
+
+# ─── Aggregate GitHub source status ─────────────────────────────────────────
+
+gh_call_failures=()
+for f in "$TMPDIR_STANDUP"/gh_fail_*; do
+  [[ -e "$f" ]] || continue
+  gh_call_failures+=("$(basename "$f" | sed 's/^gh_fail_//')")
+done
+
+if [[ "$GH_STATUS" == "failed" ]]; then
+  gh_status_line="GitHub: failed (${GH_STATUS_REASON:-unreachable})"
+elif [[ ${#gh_call_failures[@]} -gt 0 ]]; then
+  gh_failed_list=$(IFS=,; echo "${gh_call_failures[*]}")
+  gh_status_line="GitHub: ok ($GH_LOGIN) — degraded: $gh_failed_list failed"
+else
+  gh_status_line="GitHub: ok ($GH_LOGIN)"
+fi
+
+if [[ -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
+  jira_status_line="Jira: ok"
+else
+  jira_status_line="Jira: not configured"
+fi
+
+if [[ -n "$SLACK_BOT_TOKEN" ]]; then
+  slack_status_line="Slack: ok"
+else
+  slack_status_line="Slack: not configured"
+fi
 
 if [[ -s "$TMPDIR_STANDUP/review_prs" ]]; then
   prs_section+="PRs reviewed:"$'\n'
@@ -484,6 +707,11 @@ DATA_PAYLOAD+="Cutoff epoch: $CUTOFF_EPOCH"$'\n'
 DATA_PAYLOAD+="Author: $full_name <$email>"$'\n'
 DATA_PAYLOAD+=""$'\n'
 
+DATA_PAYLOAD+="=== Source Status ==="$'\n'
+DATA_PAYLOAD+="$gh_status_line"$'\n'
+DATA_PAYLOAD+="$jira_status_line"$'\n'
+DATA_PAYLOAD+="$slack_status_line"$'\n'
+
 if [[ -n "$OUTPUT" ]]; then
   DATA_PAYLOAD+="=== Commits & Work Per Repo ==="$'\n'
   DATA_PAYLOAD+="$OUTPUT"
@@ -495,6 +723,24 @@ if [[ -n "$prs_section" ]]; then
   DATA_PAYLOAD+=""$'\n'
   DATA_PAYLOAD+="=== Pull Requests ==="$'\n'
   DATA_PAYLOAD+="$prs_section"
+fi
+
+if [[ -n "$prs_created_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== PRs Created In Window ==="$'\n'
+  DATA_PAYLOAD+="$prs_created_section"
+fi
+
+if [[ -n "$commits_window_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== GitHub Commits In Window ==="$'\n'
+  DATA_PAYLOAD+="$commits_window_section"
+fi
+
+if [[ -n "$pr_detail_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== PR Detail ==="$'\n'
+  DATA_PAYLOAD+="$pr_detail_section"
 fi
 
 if [[ -n "$gh_events_section" ]]; then
@@ -526,7 +772,8 @@ fi
 
 # ─── Check if there's anything to summarize ──────────────────────────────────
 
-if [[ -z "$OUTPUT" && -z "$prs_section" && -z "$gh_events_section" ]]; then
+if [[ -z "$OUTPUT" && -z "$prs_section" && -z "$gh_events_section" \
+      && -z "$prs_created_section" && -z "$commits_window_section" && -z "$pr_detail_section" ]]; then
   echo ""
   warn "No activity found since $CUTOFF_HUMAN"
   echo ""
