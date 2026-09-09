@@ -550,3 +550,57 @@ makes the default a true two turns. `mcp__slack__slack_search_public` and
 `mcp__claude_ai_Google_Calendar__list_calendars` remain in `allowed-tools`
 though the body no longer calls them — harmless pre-approval, worth dropping if
 the list is ever tidied.
+
+## Status — 2026-09-09 — step 5: final verification, PR
+
+Branch `feat/standup-speedup`, worked in place at the workspace root, no
+worktrees. Re-verified PR/branch state at run time rather than trusting step
+4's notes: local `origin/main` was stale (cached at `3988030`); fetched fresh
+and confirmed the two step-1/step-2 commits (`0e9d198`, `5691316`) had already
+landed on `origin/main` independently by the time this step ran, so
+`git log origin/main..HEAD` correctly shows only this branch's remaining two
+commits.
+
+**Verification performed** (sandbox disabled except item 4, run sandboxed as
+required):
+1. `bash -n scripts/standup.sh` — OK.
+2. `./scripts/standup.sh --activity-log` x3 (unsandboxed): 17.61s / 15.06s /
+   15.28s — **median 15.28s**. All 4 baseline headers from step 1
+   (`Standup Data Collection`, `Commits & Work Per Repo`, `Pull Requests`,
+   `Referenced Jira Tickets`) present in the output.
+3. `./scripts/standup.sh --activity-log friday` and `--activity-log 3`: both
+   exit 0.
+4. Sandboxed `./scripts/standup.sh --data-only`: exit 2, stderr is the exact
+   gh-unreachable error. Sandboxed `--data-only --allow-partial`: exit 0,
+   `GitHub: failed (...)` present in `=== Source Status ===`.
+5. `npm test`: 6 failed / 581 passed / 1 skipped. All 6 failures are in
+   `tests/cb-agents/unit.test.ts` (curses/mouse handling in
+   `cb-agents-dash.py`) — confirmed unrelated by `git diff origin/main..HEAD
+   --stat`, which touches only `scripts/standup.sh`,
+   `scripts/_standup-activity-log.py`, both SKILL.md files, and this doc.
+   These failures were already flagged as pre-existing/flaky in steps 2 and 3
+   (failure count fluctuated 2 → 7 → 6 across runs with no code in this branch
+   touching that file).
+6. Grepped every `--flag` and `=== Section ===` named in both SKILL.md files
+   against `scripts/standup.sh` / `scripts/_standup-activity-log.py`: all
+   present (`--data-only`, `--activity-log`, `--allow-partial`; `Source
+   Status`, `PR Detail`, `Jira Assigned Updated In Window`, `Slack Messages In
+   Window`, `Slack Blocker Signals`, `Referenced Jira Tickets`,
+   `Comprehensive Activity Log`). `--dry-run` is skill-level only (expected,
+   per step 4). The async skill's `--created`/`--updated`/`--data` matches
+   were `gh search` syntax examples and a Slack `curl --data` flag, not script
+   flags — not applicable.
+7. `git log origin/main..HEAD --oneline`: only `30c03de` and `c2d0282` (this
+   chain's remaining commits). `git status --short`: clean (no unrelated dirty
+   files at all, a strict subset of what step 1 recorded).
+
+**Push and PR:** `git push -u origin feat/standup-speedup` (sandbox disabled).
+Opened via `/create-pr`, base `main`, **not merged**:
+**https://github.com/cloudbeds/ai-workspace/pull/21**
+
+**Next step for the user:** time a real `/write-standup-info` run end-to-end
+and record it in this doc against the 2m29s baseline and the under-60s target
+— that measurement was explicitly deferred by step 4 and is still outstanding.
+
+**To return to the pre-chain branch:** `git checkout feat/agents-dashboard-improvements`
+(the branch checked out before step 1 started this work).
