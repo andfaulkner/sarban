@@ -18,6 +18,19 @@ Generate a `./cb chain` prompt file: a markdown document that defines a
 sequential pipeline of background agents, each running as its own Claude
 session.
 
+## 0. Chain vs standalone prompt
+
+`docs/prompts/` contains two kinds of files:
+
+- **Chain files** - multi-step pipelines with `-----[NEXT_PROMPT]-----`
+  delimiters, run via `./cb chain <file>`.
+- **Standalone prompts** - single-prompt files for `claude --bg`, no
+  delimiters.
+
+If the user's task is a single prompt with no sequential dependency, write a
+standalone prompt instead of a 1-step chain. A chain adds overhead (the
+runner, resume state, polling) that a standalone prompt doesn't need.
+
 ## 1. Understand the task
 
 From the user's request (and `$ARGUMENTS` if provided), determine:
@@ -47,12 +60,20 @@ category: C
 permissions: auto
 effort: medium
 
+Ticket: PAYM-12345. Plan doc: `docs/tickets/paym/paym-12345-description.md`.
+Run with `./cb chain docs/prompts/paym-12345-2026-09-08-prompt.md --stop-on-fail`.
+
+Rules that apply to every step:
+- ...
+
 ## Step 1 Name
 
 model: sonnet
 effort: low
 
-<preamble>
+<!-- BEGIN CHAIN-STEP-PREAMBLE -->
+...preamble...
+<!-- END CHAIN-STEP-PREAMBLE -->
 
 Step 1 prompt text...
 
@@ -63,7 +84,9 @@ Step 1 prompt text...
 model: sonnet
 effort: high
 
-<preamble>
+<!-- BEGIN CHAIN-STEP-PREAMBLE -->
+...preamble...
+<!-- END CHAIN-STEP-PREAMBLE -->
 
 Step 2 prompt text...
 ```
@@ -84,23 +107,38 @@ Step 2 prompt text...
 - **Prompt text** is everything after the metadata until the next delimiter
   or end of file. It is sent verbatim as the agent's prompt.
 
+### Chain-level prose (human-only documentation)
+
+Any non-metadata text between the H1 metadata block and the first H2 is
+**silently dropped by the parser**. Agents never see it. Use this zone for
+human-readable context only:
+
+- Ticket reference and plan doc path
+- Recommended invocation (e.g. `./cb chain <file> --stop-on-fail`)
+- A "Rules that apply to every step" summary for human readers
+
+Anything an agent needs to follow must go in each step's prompt body or in a
+referenced doc on disk - never only in this zone.
+
 ### Chain-step preamble
 
 Every step's prompt body MUST start with the standard preamble, copied
-**verbatim** from the marked block (`BEGIN CHAIN-STEP-PREAMBLE` ...
-`END CHAIN-STEP-PREAMBLE`) in `docs/prompts/chain-step-preamble.md`. Read
-that file and copy the block exactly. Place it after the step's metadata
-lines and before the step's task text.
+**verbatim** from the marked block in `docs/prompts/chain-step-preamble.md`.
+Read that file and copy the content between the `<!-- BEGIN CHAIN-STEP-PREAMBLE -->`
+and `<!-- END CHAIN-STEP-PREAMBLE -->` markers, **including the markers
+themselves**. Place it after the step's metadata lines (and any blank lines)
+and before the step's task text.
 
 ## 3. Model selection
 
-Pick the most efficient model for each step. Never use Haiku.
+Pick the most efficient model for each step. Never use Haiku. Only use Opus
+when the step genuinely needs judgment, synthesis, or architectural reasoning.
 
 | Step type | Model | Effort |
 |-----------|-------|--------|
 | Mechanical edits, file moves, simple scripting | `sonnet` | `low` |
 | Investigation, code reading, writing tests | `sonnet` | `medium` or `high` |
-| Design docs, architecture, complex judgment calls | `opus` | `medium` or `high` |
+| Design docs, architecture, complex judgment | `opus` | `medium` or `high` |
 | Curation, synthesis, cross-cutting review | `opus` | `medium` or `high` |
 | Final verification, commit, PR creation | `sonnet` | `medium` |
 
@@ -125,6 +163,24 @@ you write. So:
   investigation doc created by Step 1 at `docs/investigations/foo.md`"
   rather than summarizing what Step 1 was supposed to do.
 
+### Restate workspace rules that agents need
+
+Chain steps are background agents without conversation context. They follow
+CLAUDE.md rules but cannot read the chain-level prose. If a rule is critical
+to the task, restate it in each step's prompt. Common ones:
+
+- **Commit conventions**: conventional commits, lines under 100 chars,
+  `Co-Authored-By: Claude <noreply@anthropic.com>` trailer. Never use
+  `--no-verify`.
+- **Worktree policy**: if the main checkout may be dirty, tell the step to
+  use a worktree in the child repo. Never worktree the top-level
+  ai-workspace.
+- **Sandbox**: `npm install`, `gh`, `git push`, and anything reading
+  `~/.npmrc` or `~/.config/gh` must run with the Bash sandbox disabled.
+  State this explicitly in steps that use those commands.
+- **PR/Jira rules**: use `/create-pr` for PRs. Never merge. Never
+  transition Jira tickets automatically.
+
 ### Common step patterns
 
 **Investigation / research step:**
@@ -135,7 +191,9 @@ you write. So:
 
 **Implementation step:**
 - Read the plan/investigation doc first
-- Make code changes in the specified repo
+- If the repo checkout may be dirty, create a git worktree off the correct
+  base branch (`git worktree add`). Check `.claude/base-branches.txt`.
+- Make code changes
 - Run the repo's gates (lint, typecheck, tests) before finishing
 - Commit on the specified branch
 
@@ -182,11 +240,12 @@ Chain files go in `docs/prompts/` with the suffix `-prompt.md`:
 
 Write the chain file to `docs/prompts/` following the naming convention above.
 Read `docs/prompts/chain-step-preamble.md` to get the exact preamble text, and
-paste it verbatim into every step.
+paste it verbatim (including the `<!-- BEGIN/END -->` comment markers) into
+every step.
 
 After writing the file, validate it:
 - Confirm the H1, category, and chain-level metadata are present
-- Confirm every step has the preamble
+- Confirm every step has the preamble (grep for `CHAIN-STEP-PREAMBLE`)
 - Confirm delimiters are exactly `-----[NEXT_PROMPT]-----`
 - Run `scripts/claude-chain <file> --dry-run` to verify parsing
 
