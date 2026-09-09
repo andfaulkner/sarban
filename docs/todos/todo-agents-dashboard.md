@@ -27,6 +27,7 @@ Hotkeys
 - [x] Remove navigation with j and k keys
 
 New jobs
+- [x] Fix Shift-Enter in new job prompt - enable kitty keyboard protocol (disambiguate flag) so terminal sends CSI-u for Shift-Enter
 - [x] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
 - [x] On creating a new job, highlight it immediately when you've submitted it
 - [x] When creating a new job, alt-delete should delete entire words.
@@ -38,5 +39,10 @@ New jobs
 Notifications
 - [x] Notification click opens a new TAB in the current iTerm2 window (via notification-open-job.sh + the ~/.local/bin/claude wrapper), and closes the throwaway window Claude Code opens
 
+Chain
+- [x] Fix `./cb chain` steps hanging at "working" after completion - detect output via state.json instead of relying on CLI state field
+
 Performance
-- [ ] Speed up return to the `./cb agents` dashboard
+- [x] Speed up return to the `./cb agents` dashboard
+- [x] Fix backspace/delete/character input lag (up to 2s) [AttachGate quiet_max_bytes too low and hold_cap_s too high]
+- [x] Fix left arrow input lag (up to 2s)
