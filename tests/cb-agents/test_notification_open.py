@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""
+Behavioural tests for scripts/hooks/notification-open-job.sh using a fake
+osascript (fake-osascript.py). Verifies the tab-vs-window control flow and
+the exact command handed to iTerm2, without touching a real terminal.
+
+Run: python3 tests/cb-agents/test_notification_open.py   (prints ALL PASS)
+"""
+import os
+import subprocess
+import sys
+import tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+OPENER = os.path.join(HERE, "..", "..", "scripts", "hooks",
+                      "notification-open-job.sh")
+FAKE = os.path.join(HERE, "fake-osascript.py")
+
+failures = []
+
+
+def run(job="job1234", project="/tmp/proj", iterm_session=None,
+        own_window="", target="", opentab_rc=0, create_rc=0,
+        extra_env=None):
+    """Run the opener with a fake osascript; return (rc, stdout, calls)."""
+    logf = tempfile.NamedTemporaryFile(
+        mode="w", suffix=".log", delete=False)
+    logf.close()
+    fake_bin = tempfile.mkdtemp()
+    wrapper = os.path.join(fake_bin, "osascript")
+    with open(wrapper, "w") as f:
+        f.write("#!/bin/sh\nexec %s %s \"$@\"\n"
+                % (sys.executable, FAKE))
+    os.chmod(wrapper, 0o755)
+
+    env = dict(os.environ)
+    env.pop("ITERM_SESSION_ID", None)
+    if iterm_session is not None:
+        env["ITERM_SESSION_ID"] = iterm_session
+    env["CB_OSASCRIPT"] = wrapper
+    env["CB_FAKE_LOG"] = logf.name
+    env["CB_FAKE_OWN_WINDOW"] = own_window
+    env["CB_FAKE_TARGET"] = target
+    env["CB_FAKE_OPENTAB_RC"] = str(opentab_rc)
+    env["CB_FAKE_CREATE_RC"] = str(create_rc)
+    env.setdefault("CB_CLOSE_DELAY", "0")
+    if extra_env:
+        env.update(extra_env)
+
+    proc = subprocess.run(
+        ["bash", OPENER, job, project],
+        capture_output=True, text=True, env=env, timeout=30,
+    )
+
+    def read_calls():
+        with open(logf.name) as f:
+            return [ln.rstrip("\n").split("\t") for ln in f if ln.strip()]
+
+    calls = read_calls()
+    # The close-window osascript runs detached after CB_CLOSE_DELAY; when we
+    # expect it, poll briefly so the log settles before we assert.
+    if own_window and target and iterm_session is not None and opentab_rc == 0:
+        import time
+        for _ in range(40):  # up to ~2s
+            if any(c[0] == "close-window" for c in calls):
+                break
+            time.sleep(0.05)
+            calls = read_calls()
+    os.unlink(logf.name)
+    return proc.returncode, proc.stdout.strip(), calls, proc.stderr
+
+
+def markers(calls):
+    return [c[0] for c in calls]
+
+
+def check(name, cond, detail=""):
+    if cond:
+        print("PASS", name)
+    else:
+        print("FAIL", name, detail)
+        failures.append(name)
+
+
+# ── Scenario A: native click — own window + another target window ──────────
+rc, out, calls, err = run(
+    job="abc12345", project="/tmp/proj",
+    iterm_session="w0t0p0:SESSION-UUID-1", own_window="100", target="200",
+)
+ms = markers(calls)
+check("A: exit 0", rc == 0, f"rc={rc} err={err}")
+check("A: stdout is target window", out == "200", f"out={out!r}")
+check("A: finds own window", "find-own-window" in ms, ms)
+check("A: picks target window", "pick-target-window" in ms, ms)
+check("A: opens the tab", "open-tab" in ms, ms)
+check("A: closes own window", "close-window" in ms, ms)
+opentab = next(c for c in calls if c[0] == "open-tab")
+# open-tab args: <targetId> <cmd>
+check("A: opens tab in target window", opentab[1] == "200", opentab)
+check("A: runs attach for the job",
+      "attach 'abc12345'" in opentab[2] and "cd '/tmp/proj'" in opentab[2],
+      opentab)
+# find-own-window is asked for OUR session uuid (after the "w..:" prefix)
+own = next(c for c in calls if c[0] == "find-own-window")
+check("A: looks up own session uuid", own[1] == "SESSION-UUID-1", own)
+# close-window targets our own window id
+clos = next(c for c in calls if c[0] == "close-window")
+check("A: closes the right window id", clos[1] == "100", clos)
+
+# ── Scenario B: native click — we are the only window ──────────────────────
+rc, out, calls, err = run(
+    iterm_session="x:SESSION-UUID-2", own_window="100", target="",
+)
+ms = markers(calls)
+check("B: exit 3 (run in place)", rc == 3, f"rc={rc}")
+check("B: no tab opened", "open-tab" not in ms, ms)
+check("B: no window closed", "close-window" not in ms, ms)
+
+# ── Scenario C: terminal-notifier click — no ITERM_SESSION_ID, target exists ─
+rc, out, calls, err = run(
+    iterm_session=None, target="300",
+)
+ms = markers(calls)
+check("C: exit 0", rc == 0, f"rc={rc} err={err}")
+check("C: stdout is target", out == "300", out)
+check("C: never looks up own window", "find-own-window" not in ms, ms)
+check("C: opens the tab", "open-tab" in ms, ms)
+check("C: closes nothing (not our window)", "close-window" not in ms, ms)
+
+# ── Scenario D: terminal-notifier click — no windows at all ─────────────────
+rc, out, calls, err = run(
+    iterm_session=None, target="",
+)
+ms = markers(calls)
+check("D: exit 0", rc == 0, f"rc={rc} err={err}")
+check("D: reports new-window", out == "new-window", out)
+check("D: creates a window", "create-window" in ms, ms)
+create = next(c for c in calls if c[0] == "create-window")
+check("D: new window runs the attach command",
+      "attach 'job1234'" in create[1], create)
+
+# ── Scenario E: open-tab fails ─────────────────────────────────────────────
+rc, out, calls, err = run(
+    iterm_session="x:UUID", own_window="100", target="200", opentab_rc=1,
+)
+check("E: exit 1 on AppleScript failure", rc == 1, f"rc={rc}")
+
+# ── Scenario F: CB_OPEN_JOB_CMD override is used verbatim ───────────────────
+rc, out, calls, err = run(
+    iterm_session=None, target="400",
+    extra_env={"CB_OPEN_JOB_CMD": "echo custom-command-here"},
+)
+opentab = next(c for c in calls if c[0] == "open-tab")
+check("F: custom command passed through",
+      opentab[1] == "400" and opentab[2] == "echo custom-command-here",
+      opentab)
+
+# ── Scenario G: missing job id is a usage error ────────────────────────────
+proc = subprocess.run(["bash", OPENER], capture_output=True, text=True)
+check("G: no job id → exit 1", proc.returncode == 1, proc.returncode)
+
+
+print()
+if failures:
+    print("FAILURES:", len(failures))
+    sys.exit(1)
+print("ALL PASS")

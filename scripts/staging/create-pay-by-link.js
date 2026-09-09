@@ -177,10 +177,14 @@ function displayResult(data, { interactive = false, region = "" } = {}) {
           execSync(`xdg-open ${JSON.stringify(localhostUrl)}`, { stdio: "ignore", timeout: 5000 });
         }
       }
-      process.stdout.write(JSON.stringify(data.data, null, 2) + "\n");
+      process.stdout.write(JSON.stringify(data.data, null, 2) + "\n", () => {
+        process.stderr.write(`\nPBL URL\n-------\n${d.url}\n\n`);
+      });
     });
   } else {
-    process.stdout.write(JSON.stringify(data.data, null, 2) + "\n");
+    process.stdout.write(JSON.stringify(data.data, null, 2) + "\n", () => {
+      process.stderr.write(`\nPBL URL\n-------\n${d.url}\n\n`);
+    });
   }
 }
 
