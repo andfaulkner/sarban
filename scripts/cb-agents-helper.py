@@ -394,14 +394,15 @@ def cluster_chains(jobs):
 # ── Formatting helpers ──────────────────────────────────────────────────────
 
 def format_date(iso_str):
-    """Format ISO date to YY-MM-DD."""
+    """Format ISO date to YY-MM-DD HH:MM (local time)."""
     if not iso_str:
-        return "        "
+        return "              "
     try:
         dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
-        return dt.strftime("%y-%m-%d")
+        local = dt.astimezone()
+        return local.strftime("%y-%m-%d %H:%M")
     except (ValueError, TypeError):
-        return iso_str[:8] if len(iso_str) >= 8 else iso_str
+        return iso_str[:14] if len(iso_str) >= 14 else iso_str
 
 
 def format_age(iso_str):

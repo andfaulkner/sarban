@@ -1387,16 +1387,16 @@ print("HEADER=" + hdr)
 checks = [
     (0, None), (7, None),          # Sel / ID: not sortable
     (16, "state"), (25, "date"),
-    (34, "age"), (40, None),       # Age sortable, Mem not
-    (45, None),                    # Pin not sortable
-    (50, "category"), (62, "name"),
+    (40, "age"), (46, "mem"),        # Age and Mem sortable
+    (51, None),                    # Pin not sortable
+    (56, "category"), (68, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=  Sel ID       State    Date      Age   Mem Pin Category     Name",
+      "HEADER=  Sel ID       State    Date/Time       Age   Mem Pin Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -1413,7 +1413,7 @@ pos = 0
 for label, key in mod.HEADER_SEGMENTS:
     offs[label.strip() or "margin"] = pos
     pos += len(label)
-row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30",
+row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
        "age": "<1d", "mem": "42M", "category": "PAYM", "pinned": False,
        "name": "Some job", "indent": 0}
 prefix, state_text, mid, cat_text, name_text = mod.job_row_parts(row, 120)
@@ -1421,7 +1421,7 @@ full = prefix + state_text + mid + cat_text + name_text
 ok = (
     len(prefix) == offs["State"]
     and full.index("done") == offs["State"]
-    and full.index("26-07-30") == offs["Date"]
+    and full.index("26-07-30 14:32") == offs["Date/Time"]
     and full.index("<1d") == offs["Age"] + 1   # 3-char age right-aligned in 4
     and full.index("42M") == offs["Mem"] + 2   # 3-char mem right-aligned in 5
     and full.index("[PAYM]") == offs["Category"]
@@ -1523,8 +1523,8 @@ class FakeDash:
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
-# Click x=62 (Name column) on the header row (y=2)
-fake._on_mouse(62, 2, curses.BUTTON1_CLICKED)
+# Click x=68 (Name column) on the header row (y=2)
+fake._on_mouse(68, 2, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))

@@ -604,3 +604,39 @@ and record it in this doc against the 2m29s baseline and the under-60s target
 
 **To return to the pre-chain branch:** `git checkout feat/agents-dashboard-improvements`
 (the branch checked out before step 1 started this work).
+
+## Status — 2026-09-09 — duplicate dispatch of the plan-item-5 chain step
+
+This chain step ("Deliver plan item 5 in `scripts/standup.sh`") was dispatched
+to a second agent (this one) while another agent was already executing steps
+3–5 above on the same shared `feat/standup-speedup` checkout (no worktree
+isolation for this top-level repo, per `.claude/rules/no-top-level-worktrees.md`
+— both agents shared one working directory).
+
+**What happened:** this agent independently implemented the same deliverable —
+`--activity-log` flag, the `origin/<branch>`-preferred unpushed-logic fix, and a
+Python renderer — reaching the same design (own script, `activity_local_commits`
+capture, `pr_data_${repo}.json`/`review_awaiting.json` snapshots) as the other
+agent's step 3, in parallel. Partway through, the shared checkout was switched
+to `feat/agents-dashboard-improvements` by the other agent's process and this
+agent's in-progress edits were stashed out from under it. After a supervised
+wait (`AskUserQuestion`, user chose to wait rather than force anything) the
+other agent's foreign uncommitted files cleared and this agent checked out
+`feat/standup-speedup` again — by then the other agent had already finished
+steps 3–5, pushed, and merged **PR #21**. This agent's own stashed WIP was
+therefore superseded and was not reapplied (left in the stash list untouched,
+in case it's ever wanted for comparison).
+
+**Verification performed by this agent** (independent of the other agent's
+step-5 verification, sandbox disabled): `bash -n scripts/standup.sh` — OK;
+`git fetch` confirmed local `feat/standup-speedup` matches
+`origin/feat/standup-speedup` exactly (no divergence either direction), working
+tree clean; `gh pr view 21` confirms **state: MERGED**, all 3 CodeQL checks
+`SUCCESS`; a fresh `./scripts/standup.sh --activity-log` run: exit 0, **18.3s**,
+all 8 expected `===` sections present including
+`=== Comprehensive Activity Log ===`.
+
+**Outcome:** no code change made by this agent survived (the one on-disk edit
+made before the collision, to `jira_ids` handling, was on the wrong branch and
+was reverted with `git restore`). Plan item 5 and the Unpushed-logic fix are
+confirmed delivered, verified, and merged via PR #21. Nothing further to do.
