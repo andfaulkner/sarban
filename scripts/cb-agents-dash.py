@@ -3,8 +3,9 @@
 cb-agents-dash — Interactive curses TUI for Claude Code agent management.
 
 Displays a filterable, sortable, groupable table of background jobs
-with bulk-select and mutating actions (archive, tag, pin/unpin,
-rm-zombie) plus in-dash job creation (n launches a new background job).
+with bulk-select and mutating actions (archive, pin/unpin, current-task,
+tier promote/demote, stop, delete) plus in-dash job creation (n launches
+a new background job). Tagging/categorising lives in `cb agents-cli tag`.
 
 Enter/→ (or a mouse click on the row) opens the selected job via
 `claude attach` under the cb-agents-attach supervisor: the real Claude
@@ -28,6 +29,7 @@ import json
 import re
 import shlex
 import os
+import signal
 import subprocess
 import sys
 import textwrap
@@ -45,7 +47,7 @@ _spec.loader.exec_module(_helper)
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
-SORT_MODES = ["date", "name", "category", "state", "age"]
+SORT_MODES = ["date", "name", "category", "state", "age", "mem"]
 GROUP_MODES = ["none", "chain", "category", "date", "state"]
 
 ROW_JOB = "job"
@@ -63,6 +65,8 @@ ZOMBIE_STATES = {"blocked", "working"}
 # fields built by job_row_parts() share these widths — change both together
 # (test: "columns align with their data" in tests/cb-agents/unit.test.ts).
 # Age is right-aligned (numeric column) and 4 wide to fit values like "12mo".
+# Mem is the live process-tree RSS of the job's worker (same source as
+# `cb agents-cli zombies`); jobs with no live worker show "-".
 HEADER_SEGMENTS = [
     ("  ", None),                  # left margin
     ("Sel ", None),                # 1-cell mark + 3 spaces in rows
@@ -70,6 +74,7 @@ HEADER_SEGMENTS = [
     ("State    ", "state"),        # 8-char state + space
     ("Date     ", "date"),         # 8-char yy-mm-dd + space
     (" Age ", "age"),              # 4-char right-aligned age + space
+    ("  Mem ", "mem"),              # 5-char right-aligned RSS + space
     ("Pin ", None),                # 2-cell pin glyph + 2 spaces
     ("Category     ", "category"), # 12-char category + space
     ("Name", "name"),
@@ -111,9 +116,10 @@ def job_row_parts(row, width):
     cat = f"[{row['category']}]" if row["category"] else ""
     prefix = f"{indent}{sel_mark}   {row['id'][:8]} "
     state_text = f"{row['state']:8s} "
-    mid = f"{row['date_display']:8s} {row['age']:>4s} {pin}"
+    mem = row.get("mem", "") or "-"
+    mid = f"{row['date_display']:8s} {row['age']:>4s} {mem:>5s} {pin}"
     cat_text = f"{cat[:12]:12s} "
-    name_text = row["name"][: max(0, width - 55)]
+    name_text = row["name"][: max(0, width - 61)]
     return prefix, state_text, mid, cat_text, name_text
 
 
@@ -137,6 +143,12 @@ def word_right(buf, cur):
     while cur < n and not buf[cur].isspace():
         cur += 1
     return cur
+
+
+def delete_word_left(buf, cur):
+    """Delete from the previous word start to the cursor (alt-backspace)."""
+    start = word_left(buf, cur)
+    return buf[:start] + buf[cur:], start
 
 
 def line_start(buf, cur):
@@ -169,6 +181,204 @@ def line_down(buf, cur):
     next_ls = le + 1
     return min(next_ls + col, line_end(buf, next_ls))
 
+
+def wrap_segments(buf, width):
+    """
+    Soft-wrap buf for display at `width` columns. Returns a list of
+    (start, end, final) index ranges into buf, one per visual row: each
+    logical line (split on "\n") is cut into chunks no longer than width,
+    breaking after the last space that fits when there is one. `final` is
+    True for the last row of a logical line (its end is the "\n" or the
+    end of the buffer). An empty buffer yields a single empty row.
+    """
+    width = max(1, width)
+    segs = []
+    pos = 0
+    n = len(buf)
+    while True:
+        nl = buf.find("\n", pos)
+        line_end_ = n if nl < 0 else nl
+        start = pos
+        while line_end_ - start > width:
+            cut = buf.rfind(" ", start + 1, start + width + 1)
+            if cut < 0:
+                cut = start + width
+            else:
+                cut += 1  # the space stays on this row
+            segs.append((start, cut, False))
+            start = cut
+        segs.append((start, line_end_, True))
+        if nl < 0:
+            return segs
+        pos = nl + 1
+
+
+def cursor_rowcol(segs, cur):
+    """Visual (row, col) of buffer offset cur within wrap_segments output."""
+    for row, (start, end, final) in enumerate(segs):
+        if start <= cur < end or (final and cur == end):
+            return row, cur - start
+    row = len(segs) - 1
+    return row, segs[row][1] - segs[row][0]
+
+
+def offset_at(segs, row, col):
+    """Buffer offset for a visual (row, col), clamped to that row."""
+    row = max(0, min(len(segs) - 1, row))
+    start, end, final = segs[row]
+    max_col = end - start if final else max(0, end - start - 1)
+    return start + max(0, min(col, max_col))
+
+
+def visual_up(buf, cur, width):
+    segs = wrap_segments(buf, width)
+    row, col = cursor_rowcol(segs, cur)
+    return cur if row == 0 else offset_at(segs, row - 1, col)
+
+
+def visual_down(buf, cur, width):
+    segs = wrap_segments(buf, width)
+    row, col = cursor_rowcol(segs, cur)
+    return cur if row >= len(segs) - 1 else offset_at(segs, row + 1, col)
+
+
+# ── Slash-command (skill) autocompletion ───────────────────────────────────
+
+
+def _skill_name_from_md(path, fallback):
+    """Frontmatter `name:` of a SKILL.md/command file, else fallback."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            head = f.read(2000)
+    except OSError:
+        return fallback
+    if not head.startswith("---"):
+        return fallback
+    m = re.search(r"^name:\s*(\S+)\s*$", head, re.M)
+    return m.group(1) if m else fallback
+
+
+def _skill_info_from_md(path, fallback_name):
+    """(name, description) from a SKILL.md/command frontmatter."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            head = f.read(2000)
+    except OSError:
+        return (fallback_name, "")
+    if not head.startswith("---"):
+        return (fallback_name, "")
+    nm = re.search(r"^name:\s*(\S+)\s*$", head, re.M)
+    name = nm.group(1) if nm else fallback_name
+    dm = re.search(r"^description:\s*>?\s*\n((?:[ \t]+.+\n?)+)", head, re.M)
+    if dm:
+        desc = " ".join(dm.group(1).split())
+    else:
+        dm = re.search(r"^description:\s*(.+)$", head, re.M)
+        desc = dm.group(1).strip() if dm else ""
+    return (name, desc)
+
+
+def discover_skills(project_dir=None, home_dir=None):
+    """
+    Names usable after "/" in a prompt: project and user skills
+    (.claude/skills/*/SKILL.md) and commands (.claude/commands/*.md), plus
+    installed plugin skills/commands as "plugin:name". Sorted, de-duped;
+    unreadable locations are skipped.
+    """
+    project_dir = Path(project_dir or SCRIPT_DIR.parent)
+    home_dir = Path(home_dir or Path.home())
+    names = set()
+
+    def add_dir(base):
+        for md in glob.glob(str(base / "skills" / "*" / "SKILL.md")):
+            names.add(_skill_name_from_md(md, Path(md).parent.name))
+        for md in glob.glob(str(base / "commands" / "*.md")):
+            names.add(_skill_name_from_md(md, Path(md).stem))
+
+    add_dir(project_dir / ".claude")
+    add_dir(home_dir / ".claude")
+
+    installed = home_dir / ".claude" / "plugins" / "installed_plugins.json"
+    try:
+        with open(installed) as f:
+            plugins = json.load(f).get("plugins", {})
+    except (OSError, json.JSONDecodeError, AttributeError):
+        plugins = {}
+    for key, entries in plugins.items():
+        plugin = key.split("@", 1)[0]
+        for entry in entries or []:
+            base = Path(entry.get("installPath", ""))
+            if not base.is_dir():
+                continue
+            for md in glob.glob(str(base / "skills" / "*" / "SKILL.md")):
+                names.add(f"{plugin}:{Path(md).parent.name}")
+            for md in glob.glob(str(base / "commands" / "*.md")):
+                names.add(f"{plugin}:{Path(md).stem}")
+    return sorted(n for n in names if n)
+
+
+def discover_skills_with_desc(project_dir=None, home_dir=None):
+    """Like discover_skills but returns {name: description} for popup hints."""
+    project_dir = Path(project_dir or SCRIPT_DIR.parent)
+    home_dir = Path(home_dir or Path.home())
+    result = {}
+
+    def add_dir(base, prefix=""):
+        for md in glob.glob(str(base / "skills" / "*" / "SKILL.md")):
+            name, desc = _skill_info_from_md(md, Path(md).parent.name)
+            result[prefix + name] = desc
+        for md in glob.glob(str(base / "commands" / "*.md")):
+            name, desc = _skill_info_from_md(md, Path(md).stem)
+            result[prefix + name] = desc
+
+    add_dir(project_dir / ".claude")
+    add_dir(home_dir / ".claude")
+
+    installed = home_dir / ".claude" / "plugins" / "installed_plugins.json"
+    try:
+        with open(installed) as f:
+            plugins = json.load(f).get("plugins", {})
+    except (OSError, json.JSONDecodeError, AttributeError):
+        plugins = {}
+    for key, entries in plugins.items():
+        plugin = key.split("@", 1)[0]
+        for entry in entries or []:
+            base = Path(entry.get("installPath", ""))
+            if not base.is_dir():
+                continue
+            add_dir(base, prefix=f"{plugin}:")
+    return result
+
+
+def slash_token(buf, cur):
+    """
+    The slash-command being typed, or None. The buffer must start with
+    "/" and the cursor must sit inside that first whitespace-free token.
+    Returns the token text without the leading "/".
+    """
+    if not buf.startswith("/"):
+        return None
+    m = re.match(r"/(\S*)", buf)
+    end = m.end()
+    if cur < 1 or cur > end:
+        return None
+    return m.group(1)
+
+
+def match_skills(skills, query, limit=8):
+    """Prefix matches first, then substring matches; case-insensitive."""
+    q = query.lower()
+    prefix = [s_ for s_ in skills if s_.lower().startswith(q)]
+    if q:
+        contains = [
+            s_ for s_ in skills
+            if q in s_.lower() and not s_.lower().startswith(q)
+        ]
+    else:
+        contains = []
+    return (prefix + contains)[:limit]
+
+
 # ── Pure data functions (testable via --render-json) ───────────────────────
 
 
@@ -184,10 +394,40 @@ def fuzzy_match(query, target):
     return qi == len(q)
 
 
-def enrich_job(job, sidecar, pin_set, current_set=None):
+def format_mem_short(kb):
+    """RSS in KB as a compact column value ('42M', '1.2G'); '-' if unknown."""
+    if kb is None:
+        return "-"
+    return _helper.format_mem(kb).strip()
+
+
+def build_mem_map(jobs):
+    """
+    {job_id: rss_kb} for jobs with a live worker in the daemon roster,
+    summing the worker's whole process tree (one ps call). Jobs without a
+    worker are omitted.
+    """
+    roster = _helper.read_roster()
+    if not roster:
+        return {}
+    rss_map, children = _helper._read_process_table()
+    mem = {}
+    for j in jobs:
+        pid = roster.get(j["_id"])
+        if not pid:
+            continue
+        kb = _helper.get_tree_rss_kb(pid, rss_map, children)
+        if kb is not None:
+            mem[j["_id"]] = kb
+    return mem
+
+
+def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
     """Add computed display fields to a raw job dict."""
     if current_set is None:
         current_set = set()
+    if mem_map is None:
+        mem_map = {}
     jid = job["_id"]
     meta = sidecar.get(jid, {})
     name = job.get("name", "(unnamed)")
@@ -200,6 +440,8 @@ def enrich_job(job, sidecar, pin_set, current_set=None):
         "updated": job.get("updatedAt", ""),
         "date_display": _helper.format_date(job.get("createdAt", "")),
         "age": _helper.format_age(job.get("updatedAt", "")),
+        "mem_kb": mem_map.get(jid),
+        "mem": format_mem_short(mem_map.get(jid)),
         "category": cat,
         "current": jid in current_set,
         "pinned": jid in pin_set,
@@ -214,7 +456,7 @@ def prepare_rows(
     jobs, sidecar, pin_set,
     sort_key="date", group_mode="none",
     filter_query="", expanded_chains=None,
-    current_set=None,
+    current_set=None, mem_map=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
@@ -222,7 +464,9 @@ def prepare_rows(
     if current_set is None:
         current_set = set()
 
-    enriched = [enrich_job(j, sidecar, pin_set, current_set) for j in jobs]
+    enriched = [
+        enrich_job(j, sidecar, pin_set, current_set, mem_map) for j in jobs
+    ]
 
     if filter_query:
         enriched = [
@@ -250,6 +494,7 @@ def _make_separator():
         "state": "",
         "date_display": "",
         "age": "",
+        "mem": "",
         "category": "",
         "current": False,
         "pinned": False,
@@ -308,6 +553,12 @@ def _sort_enriched(items, sort_key):
         return sorted(
             items, key=lambda e: (_tier(e), e["updated"]), reverse=True
         )
+    if sort_key == "mem":
+        return sorted(
+            items,
+            key=lambda e: (_tier(e), e.get("mem_kb") or 0),
+            reverse=True,
+        )
     return items
 
 
@@ -319,6 +570,8 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "state": e["state"],
         "date_display": e["date_display"],
         "age": e["age"],
+        "mem": e.get("mem", "-"),
+        "mem_kb": e.get("mem_kb"),
         "category": e["category"],
         "current": e.get("current", False),
         "pinned": e["pinned"],
@@ -374,6 +627,10 @@ def _build_chain_rows(enriched, expanded_chains):
             ),
             "age": (
                 _helper.format_age(max(updates)) if updates else ""
+            ),
+            "mem": format_mem_short(
+                sum(s["mem_kb"] for s in cl["steps"] if s.get("mem_kb"))
+                or None
             ),
             "category": (
                 cl["steps"][0]["category"] if cl["steps"] else ""
@@ -539,13 +796,56 @@ def _build_grouped_rows(enriched, group_mode):
             "kind": ROW_GROUP_HEADER,
             "id": f"group:{gname}",
             "name": f"── {gname} ({len(items)}) ──",
-            "state": "", "date_display": "", "age": "",
+            "state": "", "date_display": "", "age": "", "mem": "",
             "category": "", "pinned": False,
             "selectable": False, "indent": 0,
         })
         for e in items:
             rows.append(_make_job_row(e))
     return rows
+
+
+def name_from_prompt(prompt, max_len=60):
+    """
+    Derive a job name from a prompt: the first non-empty line with
+    bullet/whitespace noise collapsed, first letter capitalised, trailing
+    period dropped, and truncated on a word boundary to max_len (the
+    dashboard truncates names there). Returns "Untitled job" for a blank
+    prompt.
+    """
+    line = ""
+    for raw in (prompt or "").splitlines():
+        cand = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*", "", raw).strip()
+        if cand:
+            line = cand
+            break
+    line = re.sub(r"\s+", " ", line).rstrip(".").strip()
+    if not line:
+        return "Untitled job"
+    if line[0].isalpha():
+        line = line[0].upper() + line[1:]
+    if len(line) <= max_len:
+        return line
+    cut = line[: max_len - 1]
+    if " " in cut:
+        cut = cut[: cut.rfind(" ")]
+    return cut.rstrip(" ,;:-") + "…"
+
+
+def split_category(name):
+    """
+    Split an optional "[CAT] rest" prefix off a job name. Returns
+    (category, rest) with the category upper-cased, or ("", name) when
+    there is no prefix. A prefix with nothing after it yields
+    ("CAT", "Untitled job").
+    """
+    m = re.match(r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*(.*)$", name or "")
+    if not m:
+        return "", name
+    rest = m.group(2).strip() or "Untitled job"
+    if rest[0].isalpha():
+        rest = rest[0].upper() + rest[1:]
+    return m.group(1).upper(), rest
 
 
 def format_row_plain(row, max_name=55):
@@ -564,9 +864,10 @@ def format_row_plain(row, max_name=55):
     indent = "      " if row.get("indent") else "  "
     pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
     cat = f"[{row['category']}]" if row["category"] else ""
+    mem = row.get("mem", "") or "-"
     return (
         f"{indent}{row['id'][:8]} {row['state']:8s} "
-        f"{row['date_display']:8s} {row['age']:>4s} {pin} "
+        f"{row['date_display']:8s} {row['age']:>4s} {mem:>5s} {pin} "
         f"{cat:12s} {row['name'][:max_name]}"
     )
 
@@ -591,6 +892,41 @@ C_CYAN = 4
 C_BLUE = 5
 C_DIM = 6
 C_MAGENTA = 7
+C_BLACK_ON_WHITE = 8
+
+TAG_COLORS_FILE = Path.home() / ".claude" / "aiw-tag-colors.json"
+
+COLOR_CHOICES = OrderedDict([
+    ("green", C_GREEN),
+    ("red", C_RED),
+    ("yellow", C_YELLOW),
+    ("cyan", C_CYAN),
+    ("blue", C_BLUE),
+    ("grey", C_DIM),
+    ("magenta", C_MAGENTA),
+    ("inverse", C_BLACK_ON_WHITE),
+])
+
+COLOR_PAIR_TO_NAME = {v: k for k, v in COLOR_CHOICES.items()}
+
+
+def _load_tag_colors():
+    if TAG_COLORS_FILE.exists():
+        try:
+            with open(TAG_COLORS_FILE) as f:
+                raw = json.load(f)
+            return {k: COLOR_CHOICES[v] for k, v in raw.items() if v in COLOR_CHOICES}
+        except (json.JSONDecodeError, KeyError, TypeError):
+            pass
+    return {}
+
+
+def _save_tag_colors(overrides):
+    TAG_COLORS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    raw = {k: COLOR_PAIR_TO_NAME[v] for k, v in overrides.items() if v in COLOR_PAIR_TO_NAME}
+    with open(TAG_COLORS_FILE, "w") as f:
+        json.dump(raw, f, indent=2, ensure_ascii=False)
+        f.write("\n")
 
 
 def _init_colors():
@@ -603,6 +939,7 @@ def _init_colors():
     curses.init_pair(C_BLUE, curses.COLOR_BLUE, -1)
     curses.init_pair(C_DIM, curses.COLOR_WHITE, -1)
     curses.init_pair(C_MAGENTA, curses.COLOR_MAGENTA, -1)
+    curses.init_pair(C_BLACK_ON_WHITE, curses.COLOR_BLACK, curses.COLOR_WHITE)
 
 
 STATE_COLORS = {
@@ -616,9 +953,28 @@ STATE_COLORS = {
 # Per-category colour for the Category column; categories not listed here
 # draw in the row's base attribute. Kept in sync with the ANSI equivalent
 # in cb-agents-helper.py (CATEGORY_COLORS there).
-CATEGORY_COLORS = {
+_DEFAULT_CATEGORY_COLORS = {
     "AIW": C_BLUE,
+    "PR": C_MAGENTA,
+    "C": C_BLACK_ON_WHITE,
 }
+CATEGORY_COLORS = dict(_DEFAULT_CATEGORY_COLORS)
+CATEGORY_COLORS.update(_load_tag_colors())
+
+# Pairs that carry their own background; bold is skipped for these because
+# bold black renders as grey on many terminals and muddies the contrast.
+BACKGROUND_PAIRS = {C_BLACK_ON_WHITE}
+
+
+def category_attr(cat):
+    """curses attribute for a category chip, or None if it has no override."""
+    cp = CATEGORY_COLORS.get(cat or "")
+    if cp is None:
+        return None
+    attr = curses.color_pair(cp)
+    if cp not in BACKGROUND_PAIRS:
+        attr |= curses.A_BOLD
+    return attr
 
 
 class Dashboard:
@@ -645,6 +1001,7 @@ class Dashboard:
         self.rows = []
         self.total_jobs = 0
         self.handoff_exit = False
+        self.zombie_mode = False  # z: showing the zombie sub-view
 
         _init_colors()
         curses.curs_set(0)
@@ -691,21 +1048,39 @@ class Dashboard:
         self.pin_set = set(self.pins)
         self.current = self._read_current()
         self.current_set = set(self.current)
+        self.mem_map = build_mem_map(self.jobs)
         self.total_jobs = len(self.jobs)
         self._rebuild_rows()
 
     def _rebuild_rows(self):
-        self.rows = prepare_rows(
-            self.jobs, self.sidecar, self.pin_set,
-            sort_key=SORT_MODES[self.sort_idx],
-            group_mode=GROUP_MODES[self.group_idx],
-            filter_query=self.search,
-            expanded_chains=self.expanded_chains,
-            current_set=self.current_set,
-        )
+        if self.zombie_mode:
+            self.rows = self._zombie_rows()
+        else:
+            self.rows = prepare_rows(
+                self.jobs, self.sidecar, self.pin_set,
+                sort_key=SORT_MODES[self.sort_idx],
+                group_mode=GROUP_MODES[self.group_idx],
+                filter_query=self.search,
+                expanded_chains=self.expanded_chains,
+                current_set=self.current_set,
+                mem_map=self.mem_map,
+            )
         if self.cursor >= len(self.rows):
             self.cursor = max(0, len(self.rows) - 1)
         self._clamp_scroll()
+
+    def _zombie_rows(self):
+        """
+        Rows for the zombie sub-view: every blocked/working job, oldest
+        update first, as plain job rows (no tiers, grouping, or filter).
+        """
+        enriched = [
+            enrich_job(j, self.sidecar, self.pin_set, self.current_set,
+                       self.mem_map)
+            for j in self.jobs if j.get("state") in ZOMBIE_STATES
+        ]
+        enriched.sort(key=lambda e: e["updated"])
+        return [_make_job_row(e) for e in enriched]
 
     def _clamp_scroll(self):
         h, _ = self.scr.getmaxyx()
@@ -730,7 +1105,7 @@ class Dashboard:
     def run(self):
         while True:
             self.draw()
-            ch = self.scr.getch()
+            ch = self._getch()
             if ch == -1:
                 continue
             if self.flash_msg:
@@ -744,12 +1119,36 @@ class Dashboard:
             if self.handoff_exit:
                 return
 
+    def _getch(self):
+        """
+        Read one key. A raw Ctrl-C byte (ETX) — delivered when the tty is
+        not generating SIGINT — is turned into KeyboardInterrupt so Ctrl-C
+        always quits the dashboard instead of being swallowed.
+        """
+        ch = self.scr.getch()
+        if ch == 3:
+            raise KeyboardInterrupt
+        return ch
+
+    def _keylog(self, msg):
+        """Append a line to $CB_AGENTS_KEYLOG when set (key-encoding debugging)."""
+        path = os.environ.get("CB_AGENTS_KEYLOG")
+        if not path:
+            return
+        try:
+            with open(path, "a") as f:
+                f.write(msg + "\n")
+        except OSError:
+            pass
+
     def _read_escape_seq(self):
         """
         Collect the bytes trailing a just-read ESC. Returns "" for a lone
         Escape keypress; otherwise the sequence chars (e.g. "[1;3D" for
         alt-left on terminals whose sequences ncurses doesn't translate,
-        or "b" for meta-b style alt keys).
+        or "b" for meta-b style alt keys). Keys ncurses already translated
+        (e.g. the backspace of alt-backspace) are recorded by name, as
+        "<KEY_BACKSPACE>", so they are not mistaken for a lone Esc.
         """
         seq = ""
         self.scr.nodelay(True)
@@ -760,6 +1159,18 @@ class Dashboard:
                     return seq
                 if 0 <= nxt <= 255:
                     seq += chr(nxt)
+                else:
+                    # Known editing keys get a stable name (keyname needs
+                    # a live screen, which tests don't have).
+                    if nxt == curses.KEY_BACKSPACE:
+                        name = "KEY_BACKSPACE"
+                    else:
+                        try:
+                            name = curses.keyname(nxt).decode()
+                        except (ValueError, OverflowError,
+                                AttributeError, curses.error):
+                            name = str(nxt)
+                    seq += f"<{name}>"
         finally:
             self.scr.nodelay(False)
             self.scr.timeout(100)
@@ -773,14 +1184,60 @@ class Dashboard:
         """
         return self._read_escape_seq() == ""
 
+    @staticmethod
+    def decode_csi_key(seq):
+        """
+        Decode a CSI-u or xterm modifyOtherKeys escape sequence for a
+        Ctrl/letter combo into the C0 control byte the key handler expects
+        — e.g. Ctrl-R arrives as "[114;5u" (CSI-u) or "[27;5;114~"
+        (modifyOtherKeys) when the terminal has that mode on (as Claude
+        Code's /terminal-setup enables for iTerm2), not as raw byte 18.
+        Returns the control byte (1-26) or None. Only Ctrl+letter is
+        decoded; other modifiers/keys return None.
+        """
+        m = re.match(r"\[(\d+);(\d+)u$", seq)
+        if m:
+            codepoint, mods = int(m.group(1)), int(m.group(2))
+        else:
+            m = re.match(r"\[27;(\d+);(\d+)~$", seq)
+            if not m:
+                return None
+            mods, codepoint = int(m.group(1)), int(m.group(2))
+        if not (mods - 1) & 4:  # modifier bitmask: Ctrl is bit 2 (value 4)
+            return None
+        if 97 <= codepoint <= 122:  # lower-case → upper
+            codepoint -= 32
+        if 65 <= codepoint <= 90:
+            return codepoint - 64  # Ctrl-A=1 … Ctrl-R=18 … Ctrl-Z=26
+        return None
+
     def _handle_key(self, ch):
         nrows = len(self.rows)
 
-        if ch == ord("q") or (ch == 27 and self._real_escape()):
+        # A bare Esc quits; an Esc-prefixed sequence is a modified key the
+        # terminal sent in CSI-u / modifyOtherKeys form. Decode Ctrl+letter
+        # (so Ctrl-R reaches rename even when the terminal reports it as an
+        # escape sequence) and fall through; report anything unrecognised.
+        if ch == 27:
+            seq = self._read_escape_seq()
+            if seq == "":
+                return False
+            decoded = self.decode_csi_key(seq)
+            if decoded is None:
+                # Report only numeric CSI key sequences (CSI-u /
+                # modifyOtherKeys). Bare focus/paste sequences (ESC[I,
+                # ESC[O, ESC[200~) are ignored silently so they don't spam.
+                if re.match(r"\[\d", seq):
+                    shown = seq.replace("\x1b", "ESC")
+                    self.flash_msg = f"Unrecognised key: ESC{shown!r}"
+                return True
+            ch = decoded  # dispatch as the control byte below
+
+        if ch == ord("q"):
             return False
-        elif ch == curses.KEY_DOWN or ch == ord("j"):
+        elif ch == curses.KEY_DOWN:
             self._move_cursor(1)
-        elif ch == curses.KEY_UP or ch == ord("k"):
+        elif ch == curses.KEY_UP:
             self._move_cursor(-1)
         elif ch == curses.KEY_NPAGE:
             h, _ = self.scr.getmaxyx()
@@ -796,8 +1253,6 @@ class Dashboard:
             self._clamp_scroll()
         elif ch == ord(" "):
             self._toggle_select()
-        elif ch == 1:  # Ctrl-A
-            self._select_all_toggle()
         elif ch == ord("/") or ch == ord("f"):
             self.searching = True
             self.search = ""
@@ -816,13 +1271,15 @@ class Dashboard:
             self._action_new_job()
         elif ch == ord("c"):
             self._action_current()
-        elif ch == ord("p"):
+        elif ch in (ord("p"), ord("t")):
             self._action_pin()
+        elif ch in (ord("+"), ord("=")):
+            self._action_tier(1)
+        elif ch in (ord("_"), ord("-")):
+            self._action_tier(-1)
         elif ch == ord("a"):
             self._action_archive()
-        elif ch == ord("t"):
-            self._action_tag()
-        elif ch == ord("r"):
+        elif ch == 18:  # Ctrl-R
             self._action_rename()
         elif ch == ord("K"):
             self._action_stop()
@@ -830,6 +1287,10 @@ class Dashboard:
             self._action_kill()
         elif ch == ord("z"):
             self._action_zombie()
+        elif ch == ord("S"):
+            self._action_settings()
+        elif ch == ord("?"):
+            self._show_help()
         elif ch == curses.KEY_MOUSE:
             self._handle_mouse()
         elif ch == curses.KEY_RESIZE:
@@ -891,6 +1352,8 @@ class Dashboard:
         if not bstate & click_mask:
             return
         if my == 2:
+            if self.zombie_mode:
+                return
             key = sort_key_at_x(mx)
             if key:
                 self.sort_idx = SORT_MODES.index(key)
@@ -956,15 +1419,6 @@ class Dashboard:
         else:
             self.selected.add(rid)
         self._move_cursor(1)
-
-    def _select_all_toggle(self):
-        selectable = {
-            r["id"] for r in self.rows if r.get("selectable")
-        }
-        if selectable <= self.selected:
-            self.selected -= selectable
-        else:
-            self.selected |= selectable
 
     def _toggle_expand(self):
         if not self.rows:
@@ -1039,7 +1493,7 @@ class Dashboard:
             scroll = min(max(0, scroll), max_scroll)
             self._draw_thread(row, lines, scroll, h, w)
 
-            ch = self.scr.getch()
+            ch = self._getch()
             if ch == -1:
                 continue
             if ch in (curses.KEY_LEFT, ord("h"), ord("q")) or (
@@ -1180,8 +1634,12 @@ class Dashboard:
         sel = len(self.selected)
 
         # Title
-        title = f" cb agents"
-        counts = f" {vis}/{self.total_jobs} jobs"
+        if self.zombie_mode:
+            title = " cb agents — zombies"
+            counts = f" {vis} blocked/working job(s)"
+        else:
+            title = " cb agents"
+            counts = f" {vis}/{self.total_jobs} jobs"
         if sel:
             counts += f"  [{sel} selected]"
         self._safe_addstr(
@@ -1191,7 +1649,10 @@ class Dashboard:
             0, len(title), counts,
             curses.color_pair(C_DIM)
         )
-        opts = f"  sort:{sort_name}  group:{group_name}"
+        opts = (
+            "  (oldest first)" if self.zombie_mode
+            else f"  sort:{sort_name}  group:{group_name}"
+        )
         self._safe_addstr(
             0, len(title) + len(counts), opts,
             curses.color_pair(C_DIM) | curses.A_DIM
@@ -1258,15 +1719,20 @@ class Dashboard:
                 " Type to filter  "
                 "Bksp=delete  Esc=clear  Enter=keep"
             )
+        elif self.zombie_mode:
+            foot = (
+                " ↑/↓=nav  Space=sel  Enter/→/click=open  v=peek  "
+                "K=stop  x=delete  Esc/z/q=back"
+            )
         else:
             foot = (
-                " j/k=nav  Space=sel  Ctrl-A=all  "
+                " ↑/↓=nav  Space=sel  "
                 "/=search  s=sort (or click header)  g=group  "
                 "Enter/→/click=open  v=peek"
             )
             foot2 = (
-                " n=new  r=rename  c=current  p=pin  a=archive  "
-                "t=tag  K=stop  x=delete  z=zombie  q=quit"
+                " n=new  ^R=rename  c=current  p/t=pin  +/-=tier  a=archive  "
+                "K=stop  x=delete  z=zombies  S=settings  ?=help  q=quit"
             )
             self._safe_addstr(
                 foot_y - 1, 0, foot2[:w],
@@ -1289,8 +1755,9 @@ class Dashboard:
         if kind == ROW_GROUP_HEADER:
             # Category group headers take the category's own colour (e.g.
             # AIW → blue); other groupings (date/state) stay magenta.
-            group_cp = CATEGORY_COLORS.get(row.get("name", ""), C_MAGENTA)
-            attr = curses.color_pair(group_cp) | curses.A_BOLD
+            attr = category_attr(row.get("name", ""))
+            if attr is None:
+                attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
             self._safe_addstr(y, 0, f"  {row['name']}"[:w], attr)
             return
 
@@ -1321,12 +1788,8 @@ class Dashboard:
         state_start = len(line)
 
         base_attr = curses.A_REVERSE if is_cursor else 0
-        cat_cp = CATEGORY_COLORS.get(row.get("category", ""))
-        cat_attr = (
-            base_attr | curses.color_pair(cat_cp) | curses.A_BOLD
-            if cat_cp is not None
-            else base_attr
-        )
+        cat_override = category_attr(row.get("category", ""))
+        cat_attr = base_attr | cat_override if cat_override is not None else base_attr
         # The pin glyph in mid is 1 char / 2 cells; track x by string length
         # (curses places by cell, so subsequent segments start where the
         # previous addnstr ended — _safe_addstr clamps to the screen width).
@@ -1415,7 +1878,9 @@ class Dashboard:
             )
 
             self.scr.refresh()
-            ch = self.scr.getch()
+            ch = self._getch()
+            if ch == -1:
+                continue
             if ch == ord("y") or ch == ord("Y"):
                 return True
             if ch == ord("n") or ch == ord("N") or ch == 27:
@@ -1435,9 +1900,27 @@ class Dashboard:
     # Visible height cap for the multiline editor box.
     MAX_EDIT_LINES = 8
 
+    def _skills(self):
+        """Lazily discovered slash-command names for autocompletion."""
+        if getattr(self, "_skills_cache", None) is None:
+            self._skills_cache = discover_skills()
+        return self._skills_cache
+
+    def _skill_descs(self):
+        """Lazily discovered {name: description} map for popup hints."""
+        if getattr(self, "_skill_descs_cache", None) is None:
+            self._skill_descs_cache = discover_skills_with_desc()
+        return self._skill_descs_cache
+
+    def _editor_width(self):
+        """Text columns available in the multiline editor box."""
+        _, w = self.scr.getmaxyx()
+        return max(10, w - 4)  # 2-col indent + right margin
+
     def _edit_text(
         self, label, multiline=False, allow_empty=False,
         required=False, confirm_cancel=False, hint="", initial="",
+        complete_slash=False,
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -1445,25 +1928,72 @@ class Dashboard:
         or None when cancelled.
 
         Keys:
-        - ←/→ move one char; alt-←/→ move one word; shift-←/→ (also
-          Home/End, Ctrl-A/E) jump to line start/end; Backspace/Delete
-          edit at the cursor.
-        - multiline: Enter submits, Alt-Enter or Ctrl-N inserts a newline,
-          ↑/↓ move between lines.
+        - ←/→ move one char; alt-←/→ move one word; cmd-←/→ and
+          shift-←/→ (also Home/End, Ctrl-A/E) jump to line start/end;
+          Backspace/Delete edit at the cursor; alt-Backspace (or Ctrl-W)
+          deletes the word before the cursor.
+        - An escape sequence the editor doesn't recognise is shown in
+          the flash line ("Unrecognised key: ESC…") so unusual terminal
+          key encodings can be reported and mapped.
+        - multiline: Enter (CR) submits; Shift-Enter inserts a newline.
+          The editor runs with nonl() so iTerm2's Shift-Enter mapping
+          (a bare LF, as Claude Code's /terminal-setup installs) is
+          distinguishable from Enter. CSI 13;2u, CSI 27;2;13~ and ESC CR
+          encodings, plus Alt-Enter, Ctrl-J and Ctrl-N, also insert a
+          newline. Long lines soft-wrap at the box width and ↑/↓ move
+          between visual rows.
         - required: a blank Enter is ignored instead of cancelling.
         - confirm_cancel: Esc asks "press y to discard" before returning
           None instead of cancelling immediately.
+        - complete_slash: when the text starts with "/" and the cursor is
+          in that first word, a popup lists matching skills/commands
+          (see discover_skills). ↑/↓ pick, Tab or Enter accept (Enter
+          submits once the word already is a listed name), Esc hides the
+          popup until the word changes.
         """
         buf, cur = initial, len(initial)
+        ac_sel, ac_hidden_for = 0, None
+        self._ac = None  # (candidates, selected) while the popup shows
         curses.curs_set(1)
+        if multiline:
+            # The tty translates CR to LF by default, which makes Enter (CR)
+            # and iTerm2's Shift-Enter mapping (bare LF) arrive as the same
+            # byte. Turn that off so LF can mean newline and CR submit.
+            curses.nonl()
+            self._keylog("multiline editor start (nonl)")
+        submit_keys = (13, curses.KEY_ENTER) if multiline else (10, 13, curses.KEY_ENTER)
         try:
             while True:
+                cands = []
+                token = slash_token(buf, cur) if complete_slash else None
+                if token is not None and token != ac_hidden_for:
+                    cands = match_skills(self._skills(), token)
+                    ac_sel = min(ac_sel, max(0, len(cands) - 1))
+                self._ac = (cands, ac_sel) if cands else None
                 self._draw_editor(label, buf, cur, multiline, hint)
-                ch = self.scr.getch()
+                ch = self._getch()
                 if ch == -1:
+                    continue
+                self._keylog(f"key ch={ch}")
+                self.flash_msg = ""
+                if cands and ch in (curses.KEY_DOWN, curses.KEY_UP):
+                    ac_sel = (ac_sel + (1 if ch == curses.KEY_DOWN else -1)) % len(cands)
+                    continue
+                if cands and (ch == 9 or (
+                        ch in submit_keys and token not in cands)):
+                    # Accept the highlighted completion: replace the
+                    # slash word with "/name " and continue editing.
+                    end = re.match(r"/\S*", buf).end()
+                    buf = "/" + cands[ac_sel] + " " + buf[end:].lstrip(" ")
+                    cur = len(cands[ac_sel]) + 2
+                    ac_sel = 0
                     continue
                 if ch == 27:
                     seq = self._read_escape_seq()
+                    self._keylog(f"escape seq={seq!r}")
+                    if seq == "" and cands:
+                        ac_hidden_for = token  # hide popup, keep editing
+                        continue
                     if seq == "":
                         if not confirm_cancel:
                             return None
@@ -1472,28 +2002,47 @@ class Dashboard:
                             ["Your input will be discarded."],
                         ):
                             return None
-                    # Alt/meta arrow variants ncurses didn't translate:
-                    # ESC b/f (meta keys) or CSI 1;3D / 1;9D style codes.
-                    elif seq in ("b", "B") or seq.endswith(("3D", "9D")):
+                    # Modified arrows ncurses didn't translate, in xterm
+                    # CSI 1;<mod>D/C form: 2=shift, 3=alt/option,
+                    # 9=cmd (iTerm2 reports ⌘ as the meta bit). ESC b/f
+                    # are the readline-style alt keys.
+                    elif seq in ("b", "B") or seq.endswith("3D"):
                         cur = word_left(buf, cur)
-                    elif seq in ("f", "F") or seq.endswith(("3C", "9C")):
+                    elif seq in ("f", "F") or seq.endswith("3C"):
                         cur = word_right(buf, cur)
-                    elif seq.endswith("2D"):
-                        cur = line_start(buf, cur)
-                    elif seq.endswith("2C"):
-                        cur = line_end(buf, cur)
-                    elif multiline and seq in ("\r", "\n"):
+                    elif seq.endswith(("2D", "9D", "<KEY_HOME>")) or seq in (
+                            "[H", "OH", "[1~", "[7~"):
+                        cur = line_start(buf, cur)  # shift/cmd-←, Home
+                    elif seq.endswith(("2C", "9C", "<KEY_END>")) or seq in (
+                            "[F", "OF", "[4~", "[8~"):
+                        cur = line_end(buf, cur)  # shift/cmd-→, End
+                    elif seq in ("\x7f", "\x08", "<KEY_BACKSPACE>"):
+                        buf, cur = delete_word_left(buf, cur)  # alt-⌫
+                    elif seq.endswith(("27;2;127~", "127;2u")):
+                        if cur > 0:  # shift-⌫ acts as plain backspace
+                            buf = buf[:cur - 1] + buf[cur:]
+                            cur -= 1
+                    elif multiline and (
+                        seq in ("\r", "\n", "OM")
+                        or seq.endswith(("13;2u", "27;2;13~"))
+                    ):
+                        # Shift-Enter / Alt-Enter → newline
                         buf = buf[:cur] + "\n" + buf[cur:]
                         cur += 1
-                elif ch in (10, 13, curses.KEY_ENTER):
+                    else:
+                        shown = seq.replace("\x1b", "ESC")
+                        self.flash_msg = f"Unrecognised key: ESC{shown!r}"
+                elif ch in submit_keys:
                     val = buf.strip()
                     if val or allow_empty:
                         return val
                     if not required:
                         return None
-                elif ch == 14 and multiline:  # Ctrl-N: newline fallback
+                elif ch in (10, 14) and multiline:  # LF (Shift-Enter, Ctrl-J) or Ctrl-N: newline
                     buf = buf[:cur] + "\n" + buf[cur:]
                     cur += 1
+                elif ch == 23:  # Ctrl-W: delete word left
+                    buf, cur = delete_word_left(buf, cur)
                 elif ch in (127, curses.KEY_BACKSPACE, 8):
                     if cur > 0:
                         buf = buf[:cur - 1] + buf[cur:]
@@ -1510,9 +2059,9 @@ class Dashboard:
                 elif ch in (curses.KEY_SRIGHT, curses.KEY_END, 5):
                     cur = line_end(buf, cur)
                 elif ch == curses.KEY_UP and multiline:
-                    cur = line_up(buf, cur)
+                    cur = visual_up(buf, cur, self._editor_width())
                 elif ch == curses.KEY_DOWN and multiline:
-                    cur = line_down(buf, cur)
+                    cur = visual_down(buf, cur, self._editor_width())
                 elif 32 <= ch <= 126:
                     buf = buf[:cur] + chr(ch) + buf[cur:]
                     cur += 1
@@ -1528,7 +2077,40 @@ class Dashboard:
                     elif name in (b"kRIT3", b"kRIT9"):
                         cur = word_right(buf, cur)
         finally:
+            if multiline:
+                curses.nl()
+            self._ac = None
             curses.curs_set(0)
+
+    def _draw_completions(self, top, w):
+        """Draw the slash-command popup in the rows above the editor box."""
+        cands, sel = self._ac
+        descs = self._skill_descs()
+        rows = min(len(cands), max(0, top - 1))
+        first = top - rows
+        name_col = max((len(c) for c in cands[:rows]), default=0) + 4
+        for i in range(rows):
+            name = f" /{cands[i]}"
+            attr = curses.A_REVERSE if i == sel else curses.color_pair(C_CYAN)
+            self._safe_addstr(first + i, 0, " " * w)
+            self._safe_addstr(first + i, 1, name[: w - 3], attr)
+            desc = descs.get(cands[i], "")
+            if desc and name_col < w - 4:
+                avail = w - name_col - 2
+                if avail > 10:
+                    shown = (desc[:avail - 1] + "…") if len(desc) > avail else desc
+                    self._safe_addstr(
+                        first + i, name_col, shown,
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+        if rows:
+            tip = "  Tab/Enter=complete  ↑/↓=pick  Esc=hide"
+            tip_col = min(w - 1, name_col)
+            self._safe_addstr(
+                first, tip_col,
+                tip[: max(0, w - tip_col - 1)],
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
 
     def _draw_editor(self, label, buf, cur, multiline, hint):
         """
@@ -1554,14 +2136,16 @@ class Dashboard:
             )
             cy, cx = h - 1, min(w - 1, len(prefix) + cur - off)
         else:
-            lines = buf.split("\n")
-            cl = buf.count("\n", 0, cur)
-            col = cur - line_start(buf, cur)
-            box_h = min(self.MAX_EDIT_LINES, max(3, len(lines)))
+            width = self._editor_width()
+            segs = wrap_segments(buf, width)
+            cl, col = cursor_rowcol(segs, cur)
+            box_h = min(self.MAX_EDIT_LINES, max(3, len(segs)))
             top = max(0, h - box_h - 2)
             voff = max(0, cl - box_h + 1)
-            self._safe_addstr(top, 0, "─" * (w - 1), curses.A_DIM)
-            self._safe_addstr(top + 1, 0, " " * (w - 1))
+            if getattr(self, "_ac", None):
+                self._draw_completions(top, w)
+            self._safe_addstr(top, 0, "─" * w, curses.A_DIM)
+            self._safe_addstr(top + 1, 0, " " * w)
             self._safe_addstr(
                 top + 1, 0, f" {label}",
                 curses.color_pair(C_CYAN) | curses.A_BOLD
@@ -1571,20 +2155,17 @@ class Dashboard:
                     top + 1, min(len(label) + 3, w - 1), hint,
                     curses.color_pair(C_DIM) | curses.A_DIM
                 )
-            max_text = max(10, w - 3)
             cy, cx = top + 2, 2
             for i in range(box_h):
                 y = top + 2 + i
                 li = voff + i
-                self._safe_addstr(y, 0, " " * (w - 1))
-                if li >= len(lines):
+                self._safe_addstr(y, 0, " " * w)
+                if li >= len(segs):
                     continue
-                loff = 0
-                if li == cl and col > max_text - 1:
-                    loff = col - max_text + 1
-                self._safe_addstr(y, 2, lines[li][loff:loff + max_text])
+                start, end, _ = segs[li]
+                self._safe_addstr(y, 2, buf[start:end])
                 if li == cl:
-                    cy, cx = y, min(w - 1, 2 + col - loff)
+                    cy, cx = y, min(w - 1, 2 + col)
         try:
             self.scr.move(cy, cx)
         except curses.error:
@@ -1623,45 +2204,34 @@ class Dashboard:
     def _action_new_job(self):
         """
         n: launch a new background job without leaving the dashboard.
-        Category and name are optional (blank name lets claude auto-name
-        the job); the prompt is required and supports multiple lines.
-        Esc anywhere asks for confirmation before discarding the flow.
+        One step: the prompt (required, multiline). The job name is the
+        prompt's first line (see name_from_prompt); an optional "[CAT] "
+        prefix on that line sets the category. Esc asks for confirmation
+        before discarding.
         """
-        cat = self._edit_text(
-            "New job — category (blank = none)",
-            allow_empty=True, confirm_cancel=True,
-        )
-        if cat is None:
-            return
-        name = self._edit_text(
-            "New job — name (blank = auto-named)",
-            allow_empty=True, confirm_cancel=True,
-        )
-        if name is None:
-            return
         prompt = self._edit_text(
             "New job — prompt", multiline=True, required=True,
-            confirm_cancel=True,
-            hint="Enter=launch · Alt-Enter/Ctrl-N=newline · Esc=cancel",
+            confirm_cancel=True, complete_slash=True,
+            hint=(
+                "Enter=launch · Shift-Enter=newline · "
+                "[CAT] prefix sets category · /skill autocompletes · "
+                "Esc=cancel"
+            ),
         )
         if prompt is None:
             return
+        cat, name = split_category(name_from_prompt(prompt))
         self._launch_job(cat, name, prompt)
 
     def _launch_job(self, cat, name, prompt):
         """
-        Launch a background job. With both category and name it goes
-        through cb-bg (validates the category, tags the sidecar);
-        otherwise it runs `claude --bg` directly — auto-named when the
-        name is blank, with the category tagged afterwards via the helper
-        when one was given.
+        Launch a named background job via `claude --bg --name`. The name
+        carries the "[CAT] " prefix when a category was given, and the
+        category is also recorded in the sidecar for the new job.
         """
-        if cat and name:
-            cmd = [str(SCRIPT_DIR / "cb-bg"), cat, name, prompt]
-        elif name:
-            cmd = ["claude", "--bg", "--name", name, prompt]
-        else:
-            cmd = ["claude", "--bg", prompt]
+        full_name = f"[{cat}] {name}" if cat else name
+        before = {j["_id"] for j in self.jobs}
+        cmd = ["claude", "--bg", "--name", full_name, prompt]
         try:
             proc = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=90,
@@ -1678,28 +2248,38 @@ class Dashboard:
             self.flash_msg = f"Launch failed: {detail}"
             return
 
-        if cat and not name:
-            # Auto-named launch bypassed cb-bg — tag the category on the
-            # new job id parsed from claude's "backgrounded <id>" output.
-            out = _strip_ansi_text(
-                (proc.stdout or "") + (proc.stderr or "")
-            )
-            m = re.search(r"backgrounded\s+(\S+)", out)
-            if m:
-                helper = str(SCRIPT_DIR / "cb-agents-helper.py")
-                try:
-                    subprocess.run(
-                        [sys.executable, helper, "tag", m.group(1),
-                         "--category", cat],
-                        capture_output=True, timeout=15,
-                    )
-                except subprocess.SubprocessError:
-                    pass
-
+        new_id = self._find_new_job(before, full_name)
+        if new_id and cat:
+            self.sidecar.setdefault(new_id, {})["category"] = cat
+            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        # Land the cursor on the new job: drop any filter that would hide
+        # it, then select it by id.
+        if new_id and self.search:
+            self.search = ""
+        self.selected.clear()
         self.reload()
-        shown_name = name or "(auto-named)"
-        label = f"[{cat}] {shown_name}" if cat else shown_name
-        self.flash_msg = f"Launched: {label}"
+        if new_id:
+            self._select_by_id(new_id)
+        self.flash_msg = f"Launched: {full_name}"
+
+    def _find_new_job(self, before, full_name, attempts=10):
+        """
+        Poll the jobs dir (up to ~2s) for the job that appeared after a
+        launch. Prefers a new id whose name matches; falls back to the
+        single new id if only one appeared. Returns "" when none shows up.
+        """
+        import time
+        for _ in range(attempts):
+            jobs = _helper.read_jobs(self.jobs_dir)
+            new = [j for j in jobs if j["_id"] not in before]
+            named = [j for j in new if j.get("name") == full_name]
+            if named:
+                named.sort(key=lambda j: j.get("createdAt", ""))
+                return named[-1]["_id"]
+            if len(new) == 1:
+                return new[0]["_id"]
+            time.sleep(0.2)
+        return ""
 
     def _action_current(self):
         """c: toggle current-task on the cursor/selected job(s)."""
@@ -1774,6 +2354,70 @@ class Dashboard:
             self.flash_msg = f"Pinned {len(to_pin)} job(s) — moved to top"
         else:
             self.flash_msg = f"Unpinned {len(to_unpin)} job(s)"
+
+    # Importance tiers, lowest to highest. A job is "current" (2) when in
+    # current.json, "pinned" (1) when only in pins.json, else standard (0).
+    TIER_NAMES = ("standard", "pinned", "current")
+
+    def _job_tier(self, jid):
+        if jid in self.current_set:
+            return 2
+        if jid in self.pin_set:
+            return 1
+        return 0
+
+    def _action_tier(self, delta):
+        """
+        +/-: promote or demote the cursor/selected job(s) one importance
+        tier (standard → pinned → current, and back). A current job is
+        also kept pinned so demoting it lands on the pinned tier.
+        """
+        ids = [
+            i for i in self._resolve_ids(self._get_action_ids())
+            if not i.startswith(("chain:", "group:"))
+        ]
+        if not ids:
+            self.flash_msg = "No jobs selected"
+            return
+
+        pins = list(self.pins)
+        current = list(self.current)
+        changed = Counter()
+        for jid in ids:
+            old = self._job_tier(jid)
+            new = max(0, min(2, old + delta))
+            if new == old:
+                continue
+            if new >= 1 and jid not in pins:
+                pins.append(jid)
+            if new == 0 and jid in pins:
+                pins.remove(jid)
+            if new == 2 and jid not in current:
+                current.append(jid)
+            if new < 2 and jid in current:
+                current.remove(jid)
+            changed[self.TIER_NAMES[new]] += 1
+
+        if not changed:
+            edge = "current" if delta > 0 else "standard"
+            self.flash_msg = f"Already {edge}"
+            return
+
+        with open(self.jobs_dir / "pins.json", "w") as f:
+            json.dump(pins, f)
+        self._write_current(current)
+
+        keep_id = self.rows[self.cursor]["id"] if self.rows else None
+        self.selected.clear()
+        self.reload()
+        if keep_id:
+            self._select_by_id(keep_id)
+
+        verb = "Promoted" if delta > 0 else "Demoted"
+        summary = ", ".join(
+            f"{n} to {tier}" for tier, n in changed.items()
+        )
+        self.flash_msg = f"{verb} {summary}"
 
     def _action_archive(self):
         ids = self._resolve_ids(self._get_action_ids())
@@ -1871,58 +2515,6 @@ class Dashboard:
         self.reload()
         self.flash_msg = f"Archived {count} job(s)"
 
-    def _action_tag(self):
-        ids = self._resolve_ids(self._get_action_ids())
-        if not ids:
-            self.flash_msg = "No jobs selected"
-            return
-
-        tag_input = self._input_prompt("Tag (or CAT:category)")
-        if not tag_input:
-            return
-
-        is_category = tag_input.startswith("CAT:")
-        if is_category:
-            cat_val = tag_input[4:].strip().upper()
-            if not cat_val:
-                return
-        else:
-            tag_val = tag_input
-
-        names = []
-        for row in self.rows:
-            if row["id"] in ids and row.get("selectable"):
-                names.append(
-                    f"{row['id'][:8]}  {row['name'][:45]}"
-                )
-
-        label = (
-            f"Set category [{cat_val}]"
-            if is_category
-            else f"Add tag '{tag_val}'"
-        )
-        if not self._confirm(
-            f"{label} on {len(ids)} job(s)?", names
-        ):
-            return
-
-        for jid in ids:
-            if jid.startswith("chain:"):
-                continue
-            if jid not in self.sidecar:
-                self.sidecar[jid] = {}
-            if is_category:
-                self.sidecar[jid]["category"] = cat_val
-            else:
-                tags = set(self.sidecar[jid].get("tags", []))
-                tags.add(tag_val)
-                self.sidecar[jid]["tags"] = sorted(tags)
-
-        _helper.save_sidecar(self.sidecar_path, self.sidecar)
-        self.selected.clear()
-        self.reload()
-        self.flash_msg = f"Tagged {len(ids)} job(s)"
-
     def _action_unpin(self):
         ids = self._resolve_ids(self._get_action_ids())
         pinned_ids = [i for i in ids if i in self.pin_set]
@@ -2006,11 +2598,13 @@ class Dashboard:
         ids = self._resolve_ids(self._get_action_ids())
         live_rows = []
         for row in self.rows:
-            if (
-                row["id"] in ids
-                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
-                and row.get("state") not in TERMINAL_STATES
-            ):
+            if row["id"] not in ids:
+                continue
+            if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
+                continue
+            if row.get("state") not in TERMINAL_STATES:
+                live_rows.append(row)
+            elif row.get("mem_kb"):
                 live_rows.append(row)
 
         if not live_rows:
@@ -2085,45 +2679,342 @@ class Dashboard:
         self.reload()
         self.flash_msg = f"Deleted {deleted} job(s)"
 
-    def _action_zombie(self):
-        ids = self._resolve_ids(self._get_action_ids())
-        zombie_ids = []
-        for row in self.rows:
-            if (
-                row["id"] in ids
-                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
-                and row.get("state") in ZOMBIE_STATES
-            ):
-                zombie_ids.append(row)
+    # ── Help overlay ──────────────────────────────────────────────────
 
-        if not zombie_ids:
-            self.flash_msg = "No zombie jobs selected"
-            return
+    HELP_SECTIONS = [
+        ("Navigation", [
+            ("↑ / ↓", "Move cursor"),
+            ("PgUp / PgDn", "Page up / down"),
+            ("Home / End", "Jump to top / bottom"),
+            ("Space", "Toggle selection"),
+        ]),
+        ("Views", [
+            ("Enter / → / click", "Open job in Claude"),
+            ("v", "Peek transcript"),
+            ("/ or f", "Search / filter"),
+            ("s or Tab", "Cycle sort mode"),
+            ("g", "Cycle group mode"),
+            ("z", "Zombie sub-view"),
+        ]),
+        ("Actions", [
+            ("n", "New background job"),
+            ("Ctrl-R", "Rename job"),
+            ("c", "Toggle current-task"),
+            ("p / t", "Toggle pin"),
+            ("+ / -", "Promote / demote tier"),
+            ("a", "Archive (terminal jobs)"),
+            ("K", "Stop running job"),
+            ("x", "Delete job"),
+        ]),
+        ("Other", [
+            ("S", "Settings"),
+            ("?", "This help"),
+            ("q / Esc", "Quit"),
+        ]),
+    ]
 
-        items = [
-            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:40]}"
-            for r in zombie_ids
-        ]
-        if not self._confirm(
-            f"Remove {len(zombie_ids)} zombie(s)? "
-            f"(claude rm)", items
-        ):
-            return
-
-        removed = 0
-        for zrow in zombie_ids:
-            try:
-                subprocess.run(
-                    ["claude", "rm", zrow["id"]],
-                    capture_output=True, timeout=10,
+    def _show_help(self):
+        """? : full-screen hotkey reference, dismissed by any key."""
+        while True:
+            h, w = self.scr.getmaxyx()
+            self.scr.erase()
+            self._safe_addstr(0, 0, " Keyboard shortcuts", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            y = 3
+            for section, keys in self.HELP_SECTIONS:
+                if y >= h - 2:
+                    break
+                self._safe_addstr(
+                    y, 2, section,
+                    curses.color_pair(C_CYAN) | curses.A_BOLD,
                 )
-                removed += 1
-            except (subprocess.SubprocessError, FileNotFoundError):
-                pass
+                y += 1
+                for key, desc in keys:
+                    if y >= h - 2:
+                        break
+                    self._safe_addstr(y, 4, f"{key:22s}", curses.A_BOLD)
+                    self._safe_addstr(y, 26, desc)
+                    y += 1
+                y += 1
+            self._safe_addstr(
+                h - 1, 0, " Press any key to close",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch != -1:
+                return
 
+    # ── Settings menu ──────────────────────────────────────────────────
+
+    def _action_settings(self):
+        MENU_ITEMS = [
+            ("Customize tag colours", self._settings_tag_colours),
+        ]
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Settings", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 40), curses.A_DIM)
+            for i, (label, _) in enumerate(MENU_ITEMS):
+                attr = curses.A_REVERSE if i == sel else 0
+                self._safe_addstr(3 + i, 2, f" {label} ", attr)
+            self._safe_addstr(
+                h - 1, 0, " ↑/↓=navigate  Enter=select  Esc/q=back",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_DOWN:
+                sel = min(sel + 1, len(MENU_ITEMS) - 1)
+            elif ch == curses.KEY_UP:
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                MENU_ITEMS[sel][1]()
+                return
+            elif ch == ord("q"):
+                return
+
+    def _settings_tag_colours(self):
+        registry = set(_helper.load_categories())
+        detected = {r.get("category", "") for r in self.rows if r.get("category")}
+        all_tags = registry | detected
+        if not all_tags:
+            self.flash_msg = "No tags found"
+            return
+        defaults = sorted(t for t in all_tags if t in _DEFAULT_CATEGORY_COLORS)
+        others = sorted(t for t in all_tags if t not in _DEFAULT_CATEGORY_COLORS)
+        # Build display list: defaults, separator, others. Each entry is
+        # either ("tag", name) or ("sep", label).
+        items = [("tag", t) for t in defaults]
+        if defaults and others:
+            items.append(("sep", "Other tags"))
+        items += [("tag", t) for t in others]
+        # Selectable indices (skip separators)
+        selectable = [i for i, (kind, _) in enumerate(items) if kind == "tag"]
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Tag colours", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            avail = h - 5
+            scroll = max(0, selectable[sel] - avail + 1)
+            for vi in range(min(avail, len(items) - scroll)):
+                i = scroll + vi
+                if i >= len(items):
+                    break
+                kind, val = items[i]
+                if kind == "sep":
+                    self._safe_addstr(
+                        3 + vi, 2, f"── {val} ──",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+                    continue
+                tag = val
+                cp = CATEGORY_COLORS.get(tag)
+                is_customised = tag not in _DEFAULT_CATEGORY_COLORS or CATEGORY_COLORS.get(tag) != _DEFAULT_CATEGORY_COLORS.get(tag)
+                color_name = COLOR_PAIR_TO_NAME.get(cp, "default")
+                marker = " *" if is_customised and cp is not None else ""
+                row_attr = curses.A_REVERSE if i == selectable[sel] else 0
+                tag_display = f" [{tag}]"
+                self._safe_addstr(3 + vi, 2, tag_display, row_attr)
+                swatch_x = 2 + len(tag_display) + 2
+                if cp is not None:
+                    swatch_attr = curses.color_pair(cp)
+                    if cp not in BACKGROUND_PAIRS:
+                        swatch_attr |= curses.A_BOLD
+                    self._safe_addstr(3 + vi, swatch_x, f"■ {color_name}{marker}", swatch_attr)
+                else:
+                    self._safe_addstr(
+                        3 + vi, swatch_x, f"  default",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=navigate  Enter=change colour  Esc/q=back",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_DOWN:
+                sel = min(sel + 1, len(selectable) - 1)
+            elif ch == curses.KEY_UP:
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                _, tag = items[selectable[sel]]
+                self._pick_tag_colour(tag)
+            elif ch == ord("q"):
+                return
+
+    def _pick_tag_colour(self, tag):
+        names = list(COLOR_CHOICES.keys()) + ["default"]
+        pairs = list(COLOR_CHOICES.values()) + [None]
+        current = CATEGORY_COLORS.get(tag)
+        sel = 0
+        for i, cp in enumerate(pairs):
+            if cp == current:
+                sel = i
+                break
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, f" Colour for [{tag}]", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            x = 3
+            for i, (name, cp) in enumerate(zip(names, pairs)):
+                label = f" {i + 1}:{name} "
+                if i == sel:
+                    attr = curses.A_REVERSE
+                elif cp is not None:
+                    attr = curses.color_pair(cp)
+                    if cp not in BACKGROUND_PAIRS:
+                        attr |= curses.A_BOLD
+                else:
+                    attr = curses.color_pair(C_DIM) | curses.A_DIM
+                self._safe_addstr(3, x, label, attr)
+                x += len(label) + 1
+            preview_cp = pairs[sel]
+            preview_attr = 0
+            if preview_cp is not None:
+                preview_attr = curses.color_pair(preview_cp)
+                if preview_cp not in BACKGROUND_PAIRS:
+                    preview_attr |= curses.A_BOLD
+            self._safe_addstr(5, 3, f"[{tag}]", preview_attr)
+            self._safe_addstr(5, 3 + len(tag) + 3, f" preview", curses.color_pair(C_DIM) | curses.A_DIM)
+            self._safe_addstr(
+                h - 1, 0,
+                " ←/→=navigate  1-9=pick  Enter=confirm  Esc=cancel",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_RIGHT:
+                sel = min(sel + 1, len(names) - 1)
+            elif ch == curses.KEY_LEFT:
+                sel = max(sel - 1, 0)
+            elif ord("1") <= ch <= ord("9"):
+                idx = ch - ord("1")
+                if idx < len(names):
+                    sel = idx
+            elif ch in (10, curses.KEY_ENTER):
+                chosen_cp = pairs[sel]
+                if chosen_cp is None:
+                    CATEGORY_COLORS.pop(tag, None)
+                else:
+                    CATEGORY_COLORS[tag] = chosen_cp
+                overrides = {
+                    k: v for k, v in CATEGORY_COLORS.items()
+                    if _DEFAULT_CATEGORY_COLORS.get(k) != v
+                }
+                _save_tag_colors(overrides)
+                self.flash_msg = f"[{tag}] colour set to {names[sel]}"
+                return
+            elif ch == ord("q"):
+                return
+
+    def _action_zombie(self):
+        """
+        z: enter the zombie sub-view — every blocked/working job (oldest
+        first) in the same table layout, with age and worker memory. It is
+        fully navigable: ↑/↓ and Space select, K stops and x deletes the
+        selected jobs, Enter/v open or peek. Esc, z or q return to the
+        main list.
+        """
+        if not any(j.get("state") in ZOMBIE_STATES for j in self.jobs):
+            self.flash_msg = "No zombie jobs (blocked/working)"
+            return
+
+        saved_cursor, saved_scroll = self.cursor, self.scroll
+        self.zombie_mode = True
         self.selected.clear()
-        self.reload()
-        self.flash_msg = f"Removed {removed} zombie(s)"
+        self.cursor, self.scroll = 0, 0
+        self._rebuild_rows()
+        try:
+            while True:
+                if not self.rows:
+                    self.flash_msg = "No zombie jobs left"
+                    return
+                self.draw()
+                ch = self._getch()
+                if ch == -1:
+                    continue
+                if self.flash_msg:
+                    self.flash_msg = ""
+                if not self._handle_zombie_key(ch):
+                    return
+                if self.handoff_exit:
+                    return
+        finally:
+            self.zombie_mode = False
+            self.selected.clear()
+            self.cursor, self.scroll = saved_cursor, saved_scroll
+            self._rebuild_rows()
+
+    def _handle_zombie_key(self, ch):
+        """Key handling for the zombie sub-view. False = leave the view."""
+        nrows = len(self.rows)
+        if ch in (ord("z"), ord("q")) or (ch == 27 and self._real_escape()):
+            return False
+        elif ch == curses.KEY_DOWN:
+            self._move_cursor(1)
+        elif ch == curses.KEY_UP:
+            self._move_cursor(-1)
+        elif ch == curses.KEY_NPAGE:
+            h, _ = self.scr.getmaxyx()
+            self._move_cursor(h - 6)
+        elif ch == curses.KEY_PPAGE:
+            h, _ = self.scr.getmaxyx()
+            self._move_cursor(-(h - 6))
+        elif ch == curses.KEY_HOME:
+            self.cursor = 0
+            self._clamp_scroll()
+        elif ch == curses.KEY_END:
+            self.cursor = max(0, nrows - 1)
+            self._clamp_scroll()
+        elif ch == ord(" "):
+            self._toggle_select()
+        elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l")):
+            self._enter_job()
+        elif ch == ord("v"):
+            self._peek_job()
+        elif ch == ord("K"):
+            self._action_stop()
+        elif ch == ord("x"):
+            self._action_kill()
+        elif ch == curses.KEY_MOUSE:
+            self._handle_mouse()
+        elif ch == curses.KEY_RESIZE:
+            self._clamp_scroll()
+        return True
 
 
 # ── CLI ────────────────────────────────────────────────────────────────────
@@ -2211,6 +3102,7 @@ def main():
             group_mode=args.group,
             filter_query=args.filter,
             expanded_chains=expanded,
+            mem_map=build_mem_map(jobs),
         )
         if args.render_json:
             safe_rows = []
@@ -2251,10 +3143,16 @@ def main():
         dash.run()
         handoff[0] = dash.handoff_exit
 
+    # Make sure Ctrl-C reaches us even if the parent started us with SIGINT
+    # ignored (Python then leaves the handler as SIG_IGN and Ctrl-C would be
+    # silently dropped).
+    signal.signal(signal.SIGINT, signal.default_int_handler)
     try:
         curses.wrapper(curses_main)
     except KeyboardInterrupt:
-        pass  # Ctrl-C exits the dashboard cleanly, same as q/Esc
+        # Ctrl-C: curses.wrapper has already restored the terminal. Exit
+        # with the conventional SIGINT status so the bash wrapper stops.
+        sys.exit(130)
     if handoff[0]:
         sys.exit(Dashboard.EXIT_HANDOFF)
 

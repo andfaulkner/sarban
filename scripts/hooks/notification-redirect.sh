@@ -9,6 +9,10 @@
 #
 # Non-bg sessions: exit 0 → default notification fires unchanged.
 # Bg sessions:     send replacement via terminal-notifier, exit 0 (can't suppress default).
+#
+# The click action (notification-open-job.sh) opens the job in a new TAB of
+# the frontmost iTerm2 window. The native notification's click goes through
+# the ~/.local/bin/claude wrapper, which calls the same script.
 
 set -uo pipefail
 
@@ -18,10 +22,12 @@ JOB_DIR="${CLAUDE_JOB_DIR:-}"
 command -v terminal-notifier >/dev/null 2>&1 || exit 0
 
 stdin_json="$(cat)"
+# Notification events carry `message` at the top level; the PreToolUse
+# (PushNotification) event nests it under tool_input.
 message="$(printf '%s' "$stdin_json" | python3 -c "
 import json, sys
 d = json.load(sys.stdin)
-print(d.get('message', ''))" 2>/dev/null || true)"
+print(d.get('message') or (d.get('tool_input') or {}).get('message') or '')" 2>/dev/null || true)"
 
 [[ -z "$message" ]] && exit 0
 
