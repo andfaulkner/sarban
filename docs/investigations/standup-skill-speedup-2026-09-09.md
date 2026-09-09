@@ -293,3 +293,350 @@ built. The Slack day-loop assumes `CUTOFF_EPOCH` and "today" are both UTC
 midnight-aligned via `date -u -r`; per-day boundaries follow UTC, not
 America/Toronto — worth a look if a future step needs the Slack window to
 match Jira's Toronto-local cutoff exactly.
+
+## Status — 2026-09-09 — step 3: Comprehensive Activity Log into the script (plan item 5)
+
+Branch `feat/standup-speedup`, worked in place at the workspace root, no
+worktrees. On starting this step, `scripts/standup.sh` already had uncommitted
+changes on disk implementing the `--activity-log` data-collection scaffolding
+from steps 1/2 (the `ACTIVITY_LOG` flag, `activity_local_commits.tsv`,
+`activity_uncommitted_unpushed.txt`, `commits_window.json`,
+`pr_data_${repo}.json`, `review_awaiting.json` snapshots, and — unexpectedly —
+the `Unpushed (ahead of upstream)` fix this step's brief also asked to check)
+that had never been committed. This step finished the rendering half of item 5
+on top of that: nothing from steps 1/2 was redone, only the log-printing logic
+was added.
+
+**Unpushed-logic check (this step's other task):** already fixed on disk.
+`scripts/standup.sh` now prefers `refs/remotes/origin/<branch>` over the
+possibly-stale `@{u}`, falls back to `@{u}` only if the named remote branch is
+absent, and prints `Unpushed (ahead of upstream): no upstream` (instead of
+silently listing the whole branch) when neither exists. This matches exactly
+what the 2026-09-09 `payment-sdk-workspaces` bug required. No further change
+needed; verified by reading the code and by this step's own runs (no false
+"unpushed" listings appeared for repos with a real upstream).
+
+**Changes made (in `scripts/standup.sh`):**
+1. New `scripts/_standup-activity-log.py` helper (standalone, matching the
+   `cb-agents-*.py` convention of separate `.py` files in `scripts/`) — reads
+   the intermediate files `TMPDIR_STANDUP` already writes when
+   `--activity-log` is set (or, for `prdetail_*`/`pr_data_*`/Jira/Slack files,
+   always writes) and renders `=== Comprehensive Activity Log ===` per
+   SKILL.md's Step 6 format and Step 3's date-window rules. Invoked from
+   `standup.sh` right after `echo "$DATA_PAYLOAD"`, guarded by
+   `if [[ "$ACTIVITY_LOG" == "true" ]]` — the existing `DATA_PAYLOAD` assembly
+   and printing is untouched, so nothing from a plain `--data-only` run is
+   lost; the log is strictly appended after it.
+2. Extended the `jira_ids` extraction (`all_text=...`) to also scan
+   `commits_window_section`, `prs_created_section`, and `pr_detail_section` —
+   previously only `$OUTPUT$prs_section$gh_events_section` were scanned, so a
+   ticket ID that only appeared in a GitHub-search commit message or a PR
+   detail title was invisible to both the existing "Referenced Jira Tickets"
+   enrichment and this step's "matching commit or PR" Filtered-Jira check.
+   Pre-existing gap, fixed as part of making the Filtered-Jira logic correct.
+3. Renderer logic, by SKILL.md section:
+   - **Day grouping**: `America/Toronto` calendar days from
+     `CUTOFF_DATE_TORONTO` to `TODAY_DATE_TORONTO` inclusive, newest last,
+     `### <Weekday> <Mon> <D>` headings (no leading zero on the day number).
+   - **Per-repo commit dedup**: local commits (`activity_local_commits.tsv`,
+     already Toronto-bucketed by the existing scan) merged with GitHub search
+     commits (`commits_window.json`, bucketed by the real Toronto day of
+     `commit.author.date`), deduped by 8-char sha prefix, local wins on
+     collision.
+   - **PRs opened/merged that day**: sourced from `pr_data_${repo}.json` (the
+     per-repo `gh pr list --author --state all` snapshot already saved when
+     `ACTIVITY_LOG=true`) — the only reliably-authored-PR superset available,
+     since `prs_created.json` was not additionally saved (redundant with
+     `pr_data`, which also carries `mergedAt`/`mergedBy`). `createdAt`/
+     `mergedAt` converted to Toronto days; a same-day merge whose PR was
+     created before the cutoff gets the `(opened <date>, context only)` note.
+   - **Bucket B reviews**: from `prdetail_${repo}_${num}` (always written,
+     regardless of `--activity-log`, for every PR in the existing
+     `pr_targets` set) — `review:` entries authored by the user on a PR whose
+     `author.login != github_username`, bucketed by the review's Toronto day;
+     multiple review events on the same PR/day collapse to one bullet.
+   - **Slack**: `slack/day_*.json` messages re-bucketed by the *real* Toronto
+     day of each message's `ts` (not the UTC-named source file) — this also
+     fixes the UTC/Toronto day-boundary mismatch step 2 flagged as a known
+     gap, since grouping now happens on the actual per-message timestamp
+     rather than trusting the fetch-day file name.
+   - **Jira**: `jira_assigned_raw` comments authored by the resolved
+     `jira_account_id`, bucketed by the comment's Toronto day; a ticket with
+     no in-window user comment is silently omitted from the day view if its
+     key also appears in a commit subject or PR title (visible there already)
+     and otherwise gets a `Filtered: KEY excluded, no user activity in
+     window` line.
+   - **Filtered PRs**: only PRs with an in-window signal (`updatedAt >=
+     CUTOFF_ISO`) that didn't get promoted to an opened/merged headline —
+     restricting to `updatedAt`-in-window was necessary; without it every PR
+     the user has ever authored in every repo (up to the existing 15-per-repo
+     scan limit — up to ~150 across 22 repos) printed a Filtered line. With
+     the restriction, only genuinely relevant near-window PRs show up.
+   - **Other open PRs (pre-window)**: all currently-`OPEN` authored PRs
+     created before the cutoff, regardless of `updatedAt` — this one
+     deliberately is NOT restricted to recent activity, since its purpose is
+     surfacing in-flight work as context (mirrors Step 8's "in-flight work"
+     priority in SKILL.md), and the `state == OPEN` filter alone already keeps
+     it small.
+   - **PRs awaiting your review**: from `review_awaiting.json`, with
+     `dependabot`/`dependabot[bot]` authors collapsed to one
+     `Dependabot PRs awaiting review: N` line.
+   - **Uncommitted/unpushed**: `activity_uncommitted_unpushed.txt` passed
+     through verbatim.
+
+**Verification performed** (sandbox disabled for all `./scripts/standup.sh`
+and `npm test` runs):
+- `bash -n scripts/standup.sh` and `python3 -m py_compile
+  scripts/_standup-activity-log.py` — both OK.
+- `./scripts/standup.sh --activity-log`: exit 0, **15.3s** (baseline from step
+  2 was 17.5s; well within normal run-to-run variance — no regression from
+  adding the renderer, which runs as one extra local `python3` pass over
+  already-collected files). Confirmed the plain data-only sections
+  (`Standup Data Collection` through `Referenced Jira Tickets`) are byte-for-
+  byte the same set of `===` headers as a plain `--data-only`-equivalent run
+  from step 2 — nothing lost. `=== Comprehensive Activity Log ===` follows,
+  correctly grouped: one day heading (today), `ai-workspace` repo block with
+  23 correctly-deduped commits, the day's `Jira:` comment line, then
+  `Uncommitted / unpushed`, `Other open PRs (pre-window)` (5 PRs, all
+  genuinely open), `PRs awaiting your review` (with dependabot collapsed to
+  one count line), and zero Filtered lines (nothing had both an in-window
+  signal and a non-promoted status today).
+- `./scripts/standup.sh --activity-log 2` (widened window): exit 0, 16.2s.
+  Correctly produced 3 day headings (Mon/Tue/Wed, Monday empty since no
+  activity that day), with `payment-sdk-workspaces` correctly split across
+  Tuesday (PR #492 opened, PR #486 merged-with-context-note since it was
+  opened 2026-08-28, one deduped Bucket B review of PR #490) and Wednesday
+  (10 more commits, no PR events that day) — matches the real activity
+  described in step 2's status notes. Confirmed the two-days-back window
+  before this fix showed the same review line duplicated (two review events,
+  same PR, same day); after the dedup fix it collapsed to one bullet.
+  Confirmed 3 Filtered lines total across both runs (2 pre-window reviews, 0
+  spurious PR entries) versus 100+ before restricting the PR-filtered check to
+  `updatedAt`-in-window PRs — the initial unrestricted version dumped every
+  authored PR back to 2024 as "excluded as a headline", which was wrong.
+- `npm test`: 7 failed / 561 passed / 20 skipped — all 7 failures are in
+  `tests/cb-agents/*` (curses/mouse/editor handling in `cb-agents-dash.py`),
+  unrelated to this step and not touching `standup.sh`. No test file
+  exercises `standup.sh` or the new `_standup-activity-log.py` directly. No
+  shellcheck installed (unchanged from steps 1/2).
+
+**Sample activity-log output** (from the `--activity-log` run above, one
+repo block):
+```
+### Wednesday Sep 9
+
+**ai-workspace** (23 commits, 0 PRs opened, 0 PRs merged)
+  - b073902a Merge pull request #18 from cloudbeds/feat/agents-dashboard-improvements
+  - 2516b5b6 docs: update agents dashboard todo with completed settings, help, and PBL fixes
+  ...
+Jira: PAYM-17589 | In Progress | [SDK] E2E suites for payment-sdk-workspaces UI packages and unit tests for side packages — comment: Tested in stage: ...
+
+**Uncommitted / unpushed**
+[bookingengine-front] (branch: main)
+  Uncommitted changes:
+     M package-lock.json
+     M package.json
+...
+
+**Other open PRs (pre-window)**
+  - PR #869 in gx-whistle-guest: PAYM-17182: Add automated @cloudbeds/payment-sdk bump workflow https://github.com/cloudbeds/gx-whistle-guest/pull/869
+  ...
+
+**PRs awaiting your review**
+  #10418 [mfd] fix(occupancy): attribute a linked reservation's occupancy to its group
+    URL: https://github.com/cloudbeds/mfd/pull/10418
+  ...
+  Dependabot PRs awaiting review: 11
+```
+
+**For the next step (plan item 6, collapse the skill to two turns):** the
+renderer's day/repo grouping intentionally does not re-derive anything the
+skill already gets from `DATA_PAYLOAD` — it only reshapes the same
+intermediate files. If item 6 changes what the skill asks for or drops any of
+`--activity-log`'s prerequisite flags/sections, keep in mind `--activity-log`
+implies `--data-only` (set at flag-parsing time), so the two can never be
+requested independently. Also: `pr_data_${repo}.json` (used for the
+opened/merged/filtered logic) has the same 15-PR-per-repo cap as the rest of
+the script — a repo with more than 15 authored PRs (open+closed+merged
+combined) in its history could silently miss an "Other open PRs (pre-window)"
+entry if it's PR #16+ by recency; not observed in this workspace's repos
+today, but worth knowing if a very active repo trips it later.
+
+## Status — 2026-09-09 — step 4: collapse the skill to two turns (plan item 6)
+
+Branch `feat/standup-speedup`, in place at the workspace root, no worktrees.
+Both SKILL.md files were edited with the Write/Edit tools (the Bash sandbox
+denies writes under `.claude/skills`, confirmed again this step when a
+`python3` rewrite failed with `Operation not permitted`). No unrelated dirty
+files touched.
+
+**Reference run** (`./scripts/standup.sh --activity-log`, sandbox disabled):
+exit 0, 15.8s. Sections printed today: `Standup Data Collection`,
+`Source Status` (`GitHub: ok (andrew-s-faulkner)`, `Jira: ok`,
+`Slack: not configured (...)`), `Commits & Work Per Repo`, `Pull Requests`,
+`GitHub Commits In Window`, `Jira Assigned Updated In Window`,
+`Referenced Jira Tickets`, `Comprehensive Activity Log`.
+`PRs Created In Window` and `PR Detail` were legitimately absent (no PRs
+created or touched in today's window) — both exist in the script and are
+emitted when non-empty.
+
+**`.claude/skills/write-standup-info/SKILL.md` — rewritten (485 → 351 lines):**
+- Structure is now Turn 1 / Turn 2 instead of Steps 0–9.
+- **Turn 1**, one message, four parallel calls: `ToolSearch` loading
+  `mcp__claude_ai_Google_Calendar__list_events` and
+  `mcp__slack__slack_search_public_and_private` together (Slack loaded only so
+  it's ready for the fallback, not called in this turn);
+  `./scripts/standup.sh --activity-log [ARGUMENT]` with
+  `dangerouslyDisableSandbox: true`; two Calendar `list_events` (window +
+  today); `Read .claude/coworkers-common.md`.
+- States plainly that the GitHub CLI cannot reach GitHub inside the sandbox,
+  that the script exits 2 in that case, and that the fix is to rerun
+  unsandboxed — never to run the CLI in-session. Notes `--activity-log` implies
+  `--data-only`.
+- **Turn 2**: status table built from the script's `=== Source Status ===`
+  lines plus a Calendar ok/failed row and the fixed `Gmail` / `Breadcrumbs`
+  failure rows; the per-day Slack MCP searches by user ID run here **only**
+  when the script reported `Slack: not configured` (documented as the one case
+  that adds a turn); the script's `=== Comprehensive Activity Log ===` is
+  printed verbatim (Calendar lines and fallback Slack lines are the only
+  permitted additions); then `=== Standup Summary ===`, `Suggested next
+  steps`, `Blockers` are composed.
+- `--dry-run` now means: print the status table, print the full script output,
+  stop.
+- Bucket A/B is read from `bucket=` in `=== PR Detail ===` (with the real line
+  format quoted) rather than re-derived; the Jira cross-validation rule is read
+  from the `(no user activity in window: assignee only)` marker.
+- Removed every instruction telling the model to run GitHub CLI searches, PR
+  views, an auth check, or Jira MCP JQL itself. Added: those belong in
+  `scripts/standup.sh`, and a missing or wrong section is a script bug to
+  report, not to work around in the session.
+- `allowed-tools` trimmed accordingly (dropped the GitHub CLI entries, the
+  `date`/`cat`/`test`/`find` Bash entries, and the Atlassian MCP entries).
+- Unchanged in substance: argument parsing and examples, calendar filtering,
+  sensitive-content filtering, voice/tone/structure/formatting/content rules for
+  the summary, the Suggested-next-steps priority order, the Blockers rule, and
+  all seven Data Accuracy Rules (rules 5 and 6 reworded to point at `bucket=`
+  and at the script-rendered log; the rules themselves are intact).
+
+**`.claude/skills/write-standup-info-async/SKILL.md` — minimal edit:** its
+`./scripts/standup.sh --data-only` step now says to run with the sandbox
+disabled (with the exit-2 explanation) and notes `--activity-log` may be used
+instead. Nothing else restructured.
+
+**Verification performed:**
+- Every `=== ... ===` header the skill names exists in `scripts/standup.sh` or
+  `scripts/_standup-activity-log.py`: Comprehensive Activity Log, Jira Assigned
+  Updated In Window, PR Detail, Slack Blocker Signals, Slack Messages In
+  Window, Source Status, Standup Summary — all matched by grep.
+- Every flag named (`--activity-log`, `--data-only`, `--allow-partial`) exists
+  in the script's flag parser. `--dry-run` is skill-level only, as before.
+- Every activity-log sub-heading and marker the skill references
+  (`Uncommitted / unpushed`, `Other open PRs (pre-window)`, `PRs awaiting your
+  review`, `Filtered:`, `(opened ..., context only)`, `(no user activity in
+  window: assignee only)`, `Slack: not configured`) matched by grep.
+- `=== PR Detail ===` field names quoted in the skill (`bucket=`, `checks=`,
+  `reviewers=`, `author=`, `created=`, `merged=`) match the f-string at
+  `scripts/standup.sh:664`.
+- Read the finished SKILL.md top to bottom as a fresh agent would; no step
+  depends on conversation context.
+
+**For anyone picking this up next:** the two-turn claim is structural, not yet
+timed end-to-end — a real `/write-standup-info` run should be measured against
+the 2m29s baseline and the under-60s target, ideally on a day with PR activity
+so `=== PRs Created In Window ===` and `=== PR Detail ===` actually render and
+the Bucket A/B path gets exercised. Slack still goes through the MCP fallback
+in this `.env` (no `SLACK_USER_TOKEN`); setting one moves it into the script and
+makes the default a true two turns. `mcp__slack__slack_search_public` and
+`mcp__claude_ai_Google_Calendar__list_calendars` remain in `allowed-tools`
+though the body no longer calls them — harmless pre-approval, worth dropping if
+the list is ever tidied.
+
+## Status — 2026-09-09 — step 5: final verification, PR
+
+Branch `feat/standup-speedup`, worked in place at the workspace root, no
+worktrees. Re-verified PR/branch state at run time rather than trusting step
+4's notes: local `origin/main` was stale (cached at `3988030`); fetched fresh
+and confirmed the two step-1/step-2 commits (`0e9d198`, `5691316`) had already
+landed on `origin/main` independently by the time this step ran, so
+`git log origin/main..HEAD` correctly shows only this branch's remaining two
+commits.
+
+**Verification performed** (sandbox disabled except item 4, run sandboxed as
+required):
+1. `bash -n scripts/standup.sh` — OK.
+2. `./scripts/standup.sh --activity-log` x3 (unsandboxed): 17.61s / 15.06s /
+   15.28s — **median 15.28s**. All 4 baseline headers from step 1
+   (`Standup Data Collection`, `Commits & Work Per Repo`, `Pull Requests`,
+   `Referenced Jira Tickets`) present in the output.
+3. `./scripts/standup.sh --activity-log friday` and `--activity-log 3`: both
+   exit 0.
+4. Sandboxed `./scripts/standup.sh --data-only`: exit 2, stderr is the exact
+   gh-unreachable error. Sandboxed `--data-only --allow-partial`: exit 0,
+   `GitHub: failed (...)` present in `=== Source Status ===`.
+5. `npm test`: 6 failed / 581 passed / 1 skipped. All 6 failures are in
+   `tests/cb-agents/unit.test.ts` (curses/mouse handling in
+   `cb-agents-dash.py`) — confirmed unrelated by `git diff origin/main..HEAD
+   --stat`, which touches only `scripts/standup.sh`,
+   `scripts/_standup-activity-log.py`, both SKILL.md files, and this doc.
+   These failures were already flagged as pre-existing/flaky in steps 2 and 3
+   (failure count fluctuated 2 → 7 → 6 across runs with no code in this branch
+   touching that file).
+6. Grepped every `--flag` and `=== Section ===` named in both SKILL.md files
+   against `scripts/standup.sh` / `scripts/_standup-activity-log.py`: all
+   present (`--data-only`, `--activity-log`, `--allow-partial`; `Source
+   Status`, `PR Detail`, `Jira Assigned Updated In Window`, `Slack Messages In
+   Window`, `Slack Blocker Signals`, `Referenced Jira Tickets`,
+   `Comprehensive Activity Log`). `--dry-run` is skill-level only (expected,
+   per step 4). The async skill's `--created`/`--updated`/`--data` matches
+   were `gh search` syntax examples and a Slack `curl --data` flag, not script
+   flags — not applicable.
+7. `git log origin/main..HEAD --oneline`: only `30c03de` and `c2d0282` (this
+   chain's remaining commits). `git status --short`: clean (no unrelated dirty
+   files at all, a strict subset of what step 1 recorded).
+
+**Push and PR:** `git push -u origin feat/standup-speedup` (sandbox disabled).
+Opened via `/create-pr`, base `main`, **not merged**:
+**https://github.com/cloudbeds/ai-workspace/pull/21**
+
+**Next step for the user:** time a real `/write-standup-info` run end-to-end
+and record it in this doc against the 2m29s baseline and the under-60s target
+— that measurement was explicitly deferred by step 4 and is still outstanding.
+
+**To return to the pre-chain branch:** `git checkout feat/agents-dashboard-improvements`
+(the branch checked out before step 1 started this work).
+
+## Status — 2026-09-09 — duplicate dispatch of the plan-item-5 chain step
+
+This chain step ("Deliver plan item 5 in `scripts/standup.sh`") was dispatched
+to a second agent (this one) while another agent was already executing steps
+3–5 above on the same shared `feat/standup-speedup` checkout (no worktree
+isolation for this top-level repo, per `.claude/rules/no-top-level-worktrees.md`
+— both agents shared one working directory).
+
+**What happened:** this agent independently implemented the same deliverable —
+`--activity-log` flag, the `origin/<branch>`-preferred unpushed-logic fix, and a
+Python renderer — reaching the same design (own script, `activity_local_commits`
+capture, `pr_data_${repo}.json`/`review_awaiting.json` snapshots) as the other
+agent's step 3, in parallel. Partway through, the shared checkout was switched
+to `feat/agents-dashboard-improvements` by the other agent's process and this
+agent's in-progress edits were stashed out from under it. After a supervised
+wait (`AskUserQuestion`, user chose to wait rather than force anything) the
+other agent's foreign uncommitted files cleared and this agent checked out
+`feat/standup-speedup` again — by then the other agent had already finished
+steps 3–5, pushed, and merged **PR #21**. This agent's own stashed WIP was
+therefore superseded and was not reapplied (left in the stash list untouched,
+in case it's ever wanted for comparison).
+
+**Verification performed by this agent** (independent of the other agent's
+step-5 verification, sandbox disabled): `bash -n scripts/standup.sh` — OK;
+`git fetch` confirmed local `feat/standup-speedup` matches
+`origin/feat/standup-speedup` exactly (no divergence either direction), working
+tree clean; `gh pr view 21` confirms **state: MERGED**, all 3 CodeQL checks
+`SUCCESS`; a fresh `./scripts/standup.sh --activity-log` run: exit 0, **18.3s**,
+all 8 expected `===` sections present including
+`=== Comprehensive Activity Log ===`.
+
+**Outcome:** no code change made by this agent survived (the one on-disk edit
+made before the collision, to `jira_ids` handling, was on the wrong branch and
+was reverted with `git restore`). Plan item 5 and the Unpushed-logic fix are
+confirmed delivered, verified, and merged via PR #21. Nothing further to do.

@@ -83,6 +83,10 @@ These rules are non-negotiable. Violations have caused repeated corrections in p
 ```
 Pass the user's day-name or number argument directly (e.g., `./scripts/standup.sh --data-only friday`). If no argument, just `./scripts/standup.sh --data-only`.
 
+**Run this with the sandbox disabled (`dangerouslyDisableSandbox: true`).** `gh` cannot reach GitHub from inside the Bash sandbox; the script detects that and exits 2 with an error naming the sandbox. Rerun unsandboxed rather than running `gh` yourself.
+
+You may use `--activity-log` instead of `--data-only` (it implies `--data-only`) to have the script also render the `=== Comprehensive Activity Log ===` section for you.
+
 The script outputs a `Cutoff ISO:` line (e.g., `Cutoff ISO: 2026-05-26T13:00:00Z`) and a `Time window: since ...` line — **extract the `Cutoff ISO` value and use it for ALL subsequent time-bounding** (Slack queries, etc.). Do NOT calculate timestamps yourself.
 
 ### 1b — Squad Members
