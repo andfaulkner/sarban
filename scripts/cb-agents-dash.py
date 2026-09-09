@@ -1722,17 +1722,8 @@ class Dashboard:
             )
         else:
             foot = (
-                " ↑/↓=nav  Space=sel  "
-                "/=search  s=sort (or click header)  g=group  "
-                "Enter/→/click=open  v=peek"
-            )
-            foot2 = (
-                " n=new  ^R=rename  c=current  p/t=pin  +/-=tier  a=archive  "
-                "K=stop  x=delete  z=zombies  S=settings  ?=help  q=quit"
-            )
-            self._safe_addstr(
-                foot_y - 1, 0, foot2[:w],
-                curses.color_pair(C_DIM) | curses.A_DIM
+                " /=search  s=sort  g=group  n=new  t=pin  "
+                "c=current  +/-=tier  K=stop  x=delete  ?=help  q=quit"
             )
         self._safe_addstr(
             foot_y, 0, foot[:w],
