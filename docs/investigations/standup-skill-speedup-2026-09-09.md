@@ -206,3 +206,90 @@ list is built from `reviewRequests`, matching the existing per-repo section's
 convention — worth confirming that's still what's wanted once step 6
 (collapsing the skill to two turns) is written, since the skill is what
 actually consumes this.
+
+## Status — 2026-09-09 — step 2: Jira and Slack into the script (plan items 3 and 4)
+
+Branch: `feat/standup-speedup` (already on it from step 1). Worked in place at
+the workspace root, no worktrees. No unrelated dirty files were touched.
+
+**Jira (plan item 3), in `scripts/standup.sh`:**
+- Added a background job (runs concurrently with the existing referenced-ticket
+  enrichment loop) that calls `GET /rest/api/3/myself` once for the account ID,
+  then `POST /rest/api/3/search/jql` with
+  `assignee = currentUser() AND updated >= "<cutoff, America/Toronto>" ORDER BY
+  updated DESC`, fields `summary,status,issuetype,updated,created,comment`,
+  `maxResults: 50`.
+- New `=== Jira Assigned Updated In Window ===` section: one line per ticket
+  (`KEY | status | issuetype | updated=ISO | summary | browse URL`), then one
+  `  comment <created>: <text>` line per comment authored by the resolved
+  account ID with `created >= cutoff` (ADF body flattened to plain text,
+  whitespace-collapsed, truncated to 300 chars). Tickets with no qualifying
+  comment get `  (no user activity in window: assignee only)`.
+- `Source Status` `Jira:` line now reflects real verification: `not configured`
+  (no creds), `failed (myself HTTP <code>)` / `failed (search HTTP <code>)` on
+  a bad response, or `ok`. Replaced the old presence-only check.
+- Existing `=== Referenced Jira Tickets ===` enrichment (IDs found in commits/PR
+  titles) is untouched and confirmed still running in parallel with the new
+  query — both are backgrounded before either `wait`.
+
+**Slack (plan item 4), in `scripts/standup.sh`:**
+- `.env` parsing now reads `slack_user_id` and `SLACK_USER_TOKEN` (dropped
+  `SLACK_BOT_TOKEN` entirely — deleted the old display-name `from:@Full Name`
+  search, which never returned results).
+- When both are set: one `search.messages` call per calendar day from the
+  cutoff date to today (`from:<@ID> on:YYYY-MM-DD`, URL-encoded, run
+  concurrently across days), printed under
+  `=== Slack Messages In Window ===` as `YYYY-MM-DD HH:MM #channel: <text>`
+  plus the permalink. One additional call for
+  `from:<@ID> after:<cutoff date - 1> blocked`, printed under
+  `=== Slack Blocker Signals ===` in the same format.
+- When either is missing: `Slack: not configured (set slack_user_id and
+  SLACK_USER_TOKEN in .env, or the skill will use the Slack MCP)` in
+  `Source Status`, and neither Slack section is printed. No token value is
+  ever printed; no display-name search remains.
+- `.env.example`: replaced the `SLACK_BOT_TOKEN=` line with
+  `SLACK_USER_TOKEN=` and a comment noting it must be a user token
+  (`search:read`), since the bot token cannot call `search.messages` as the
+  user.
+
+**Verification performed** (sandbox disabled unless noted):
+- `bash -n scripts/standup.sh` — syntax OK.
+- Unsandboxed `--data-only`: exit 0, 17.5s. `Jira: ok`; `Slack: not configured
+  (...)` (no `SLACK_USER_TOKEN` in this `.env`). `=== Jira Assigned Updated In
+  Window ===` printed with real tickets.
+- Unsandboxed `--data-only 2` (widened window): confirmed **PAYM-17589**
+  appears with both the 2026-09-08 comment ("E2E and unit test work for this
+  ticket is up in two PRs...") and the 2026-09-09 comment ("Tested in
+  stage..."), each on its own `  comment <created>: ...` line. Also confirmed
+  the cross-validation "assignee only" case: PAYM-17518 and PAYM-13196 (updated
+  in window, no comments by the user in window) correctly print
+  `  (no user activity in window: assignee only)`.
+- Temporarily appended a fake `SLACK_USER_TOKEN` to `.env` (restored
+  immediately after from a backup) to verify the configured-but-failing path
+  doesn't crash the script: `curl -sf` fails silently on the bad token per
+  existing `|| true` conventions, script still exits 0. Confirmed `.env` was
+  byte-for-byte restored afterward (gitignored, `git status --short .env`
+  shows nothing).
+- Sandboxed `--data-only --allow-partial`: exit 0; `GitHub: failed (...)` as
+  before (unrelated, pre-existing sandbox limitation); `Jira: ok` — Jira's
+  network calls are not blocked by the sandbox, unlike `gh`; `Slack: not
+  configured` printed cleanly.
+- Sandboxed `--data-only` (no `--allow-partial`): exit 2, stderr unchanged from
+  step 1 (`gh cannot reach GitHub...`) — confirms this step didn't disturb the
+  existing gh health-check gate.
+- `npm test`: 2 pre-existing failures in `tests/cb-agents/unit.test.ts`
+  (`cb-agents-dash.py` mouse handling, `_is_wheel_down` — unrelated to this
+  work, not touched by this step), 548 passed. No test file exercises
+  `standup.sh` directly.
+- No shellcheck installed (per step 1's note, still true).
+
+**For the next step (plan item 5, Comprehensive Activity Log into the
+script):** `jira_status_line`, `slack_status_line`, `jira_assigned_section`,
+`slack_messages_section`, and `slack_blocker_section` are now assigned late in
+the script (after the GitHub PR-detail loop, before `DATA_PAYLOAD` assembly) —
+if item 5 reorders sections or extracts a function, preserve that these must
+run after `CUTOFF_ISO`/`CUTOFF_EPOCH` are set and before `DATA_PAYLOAD` is
+built. The Slack day-loop assumes `CUTOFF_EPOCH` and "today" are both UTC
+midnight-aligned via `date -u -r`; per-day boundaries follow UTC, not
+America/Toronto — worth a look if a future step needs the Slack window to
+match Jira's Toronto-local cutoff exactly.
