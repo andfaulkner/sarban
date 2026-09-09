@@ -940,9 +940,7 @@ for (( i=0; i<STEP_COUNT; i++ )); do
     [[ -n "$permissions" ]] && cmd+=(--permission-mode "$permissions")
     cmd+=("$step_prompt")
 
-    local launch_output
     launch_output=$("${cmd[@]}" 2>&1) || true
-    local filtered_output
     filtered_output=$(echo "$launch_output" | grep -v '^$')
 
     if [[ -z "$filtered_output" ]]; then
@@ -957,7 +955,6 @@ for (( i=0; i<STEP_COUNT; i++ )); do
     echo "$filtered_output"
 
     # Extract the agent ID from claude --bg output (first 8-char hex token)
-    local agent_id=""
     agent_id=$(echo "$filtered_output" | grep -oE '[0-9a-f]{8}' | head -1)
 
     if wait_for_agent "$attempt_name" "$agent_id"; then
