@@ -835,6 +835,40 @@ C_DIM = 6
 C_MAGENTA = 7
 C_BLACK_ON_WHITE = 8
 
+TAG_COLORS_FILE = Path.home() / ".claude" / "aiw-tag-colors.json"
+
+COLOR_CHOICES = OrderedDict([
+    ("green", C_GREEN),
+    ("red", C_RED),
+    ("yellow", C_YELLOW),
+    ("cyan", C_CYAN),
+    ("blue", C_BLUE),
+    ("grey", C_DIM),
+    ("magenta", C_MAGENTA),
+    ("inverse", C_BLACK_ON_WHITE),
+])
+
+COLOR_PAIR_TO_NAME = {v: k for k, v in COLOR_CHOICES.items()}
+
+
+def _load_tag_colors():
+    if TAG_COLORS_FILE.exists():
+        try:
+            with open(TAG_COLORS_FILE) as f:
+                raw = json.load(f)
+            return {k: COLOR_CHOICES[v] for k, v in raw.items() if v in COLOR_CHOICES}
+        except (json.JSONDecodeError, KeyError, TypeError):
+            pass
+    return {}
+
+
+def _save_tag_colors(overrides):
+    TAG_COLORS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    raw = {k: COLOR_PAIR_TO_NAME[v] for k, v in overrides.items() if v in COLOR_PAIR_TO_NAME}
+    with open(TAG_COLORS_FILE, "w") as f:
+        json.dump(raw, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
 
 def _init_colors():
     curses.start_color()
@@ -860,11 +894,13 @@ STATE_COLORS = {
 # Per-category colour for the Category column; categories not listed here
 # draw in the row's base attribute. Kept in sync with the ANSI equivalent
 # in cb-agents-helper.py (CATEGORY_COLORS there).
-CATEGORY_COLORS = {
+_DEFAULT_CATEGORY_COLORS = {
     "AIW": C_BLUE,
     "PR": C_MAGENTA,
     "C": C_BLACK_ON_WHITE,
 }
+CATEGORY_COLORS = dict(_DEFAULT_CATEGORY_COLORS)
+CATEGORY_COLORS.update(_load_tag_colors())
 
 # Pairs that carry their own background; bold is skipped for these because
 # bold black renders as grey on many terminals and muddies the contrast.
@@ -1192,6 +1228,8 @@ class Dashboard:
             self._action_kill()
         elif ch == ord("z"):
             self._action_zombie()
+        elif ch == ord("S"):
+            self._action_settings()
         elif ch == curses.KEY_MOUSE:
             self._handle_mouse()
         elif ch == curses.KEY_RESIZE:
@@ -1633,7 +1671,7 @@ class Dashboard:
             )
             foot2 = (
                 " n=new  ^R=rename  c=current  p/t=pin  +/-=tier  a=archive  "
-                "K=stop  x=delete  z=zombies  q=quit"
+                "K=stop  x=delete  z=zombies  S=settings  q=quit"
             )
             self._safe_addstr(
                 foot_y - 1, 0, foot2[:w],
@@ -1830,12 +1868,13 @@ class Dashboard:
         - An escape sequence the editor doesn't recognise is shown in
           the flash line ("Unrecognised key: ESC…") so unusual terminal
           key encodings can be reported and mapped.
-        - multiline: Enter submits; Shift-Enter inserts a newline. The
-          editor enables the kitty keyboard protocol (disambiguate flag)
-          so compatible terminals send CSI 13;2u for Shift-Enter without
-          manual config. Legacy encodings (CSI 27;2;13~, ESC CR) and
-          Alt-Enter / Ctrl-N still work as fallbacks. Long lines soft-wrap
-          at the box width and ↑/↓ move between visual rows.
+        - multiline: Enter (CR) submits; Shift-Enter inserts a newline.
+          The editor runs with nonl() so iTerm2's Shift-Enter mapping
+          (a bare LF, as Claude Code's /terminal-setup installs) is
+          distinguishable from Enter. CSI 13;2u, CSI 27;2;13~ and ESC CR
+          encodings, plus Alt-Enter, Ctrl-J and Ctrl-N, also insert a
+          newline. Long lines soft-wrap at the box width and ↑/↓ move
+          between visual rows.
         - required: a blank Enter is ignored instead of cancelling.
         - confirm_cancel: Esc asks "press y to discard" before returning
           None instead of cancelling immediately.
@@ -1850,17 +1889,14 @@ class Dashboard:
         self._ac = None  # (candidates, selected) while the popup shows
         curses.curs_set(1)
         if multiline:
-            # Enable kitty keyboard protocol (flag 1 = disambiguate) so
-            # Shift-Enter sends ESC[13;2u instead of the same CR as Enter.
-            # Terminals that don't support this silently ignore the sequence.
-            os.write(1, b"\x1b[>1u")
-            # Stop the tty translating CR to LF so Enter (CR) and a
-            # terminal-mapped Shift-Enter (LF) arrive as different bytes.
+            # The tty translates CR to LF by default, which makes Enter (CR)
+            # and iTerm2's Shift-Enter mapping (bare LF) arrive as the same
+            # byte. Turn that off so LF can mean newline and CR submit.
             curses.nonl()
-            self._keylog("editor start: kitty protocol requested, nonl")
+            self._keylog("multiline editor start (nonl)")
+        submit_keys = (13, curses.KEY_ENTER) if multiline else (10, 13, curses.KEY_ENTER)
         try:
             while True:
-                self._keylog(f"state buf={buf!r} cur={cur}")
                 cands = []
                 token = slash_token(buf, cur) if complete_slash else None
                 if token is not None and token != ac_hidden_for:
@@ -1877,8 +1913,7 @@ class Dashboard:
                     ac_sel = (ac_sel + (1 if ch == curses.KEY_DOWN else -1)) % len(cands)
                     continue
                 if cands and (ch == 9 or (
-                        ch in (10, 13, curses.KEY_ENTER)
-                        and token not in cands)):
+                        ch in submit_keys and token not in cands)):
                     # Accept the highlighted completion: replace the
                     # slash word with "/name " and continue editing.
                     end = re.match(r"/\S*", buf).end()
@@ -1889,11 +1924,10 @@ class Dashboard:
                 if ch == 27:
                     seq = self._read_escape_seq()
                     self._keylog(f"escape seq={seq!r}")
-                    bare_esc = seq in ("", "[27u")  # kitty protocol encodes ESC as CSI 27 u
-                    if bare_esc and cands:
+                    if seq == "" and cands:
                         ac_hidden_for = token  # hide popup, keep editing
                         continue
-                    if bare_esc:
+                    if seq == "":
                         if not confirm_cancel:
                             return None
                         if self._confirm(
@@ -1927,13 +1961,13 @@ class Dashboard:
                     else:
                         shown = seq.replace("\x1b", "ESC")
                         self.flash_msg = f"Unrecognised key: ESC{shown!r}"
-                elif ch in (10, 13, curses.KEY_ENTER):
+                elif ch in submit_keys:
                     val = buf.strip()
                     if val or allow_empty:
                         return val
                     if not required:
                         return None
-                elif ch == 14 and multiline:  # Ctrl-N: newline fallback
+                elif ch in (10, 14) and multiline:  # LF (Shift-Enter, Ctrl-J) or Ctrl-N: newline
                     buf = buf[:cur] + "\n" + buf[cur:]
                     cur += 1
                 elif ch == 23:  # Ctrl-W: delete word left
@@ -1973,7 +2007,6 @@ class Dashboard:
                         cur = word_right(buf, cur)
         finally:
             if multiline:
-                os.write(1, b"\x1b[<u")  # pop kitty keyboard mode
                 curses.nl()
             self._ac = None
             curses.curs_set(0)
@@ -2562,6 +2595,202 @@ class Dashboard:
         self.selected.clear()
         self.reload()
         self.flash_msg = f"Deleted {deleted} job(s)"
+
+    # ── Settings menu ──────────────────────────────────────────────────
+
+    def _action_settings(self):
+        MENU_ITEMS = [
+            ("Customize tag colours", self._settings_tag_colours),
+        ]
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Settings", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 40), curses.A_DIM)
+            for i, (label, _) in enumerate(MENU_ITEMS):
+                attr = curses.A_REVERSE if i == sel else 0
+                self._safe_addstr(3 + i, 2, f" {label} ", attr)
+            self._safe_addstr(
+                h - 1, 0, " ↑/↓=navigate  Enter=select  Esc/q=back",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_DOWN:
+                sel = min(sel + 1, len(MENU_ITEMS) - 1)
+            elif ch == curses.KEY_UP:
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                MENU_ITEMS[sel][1]()
+                return
+            elif ch == ord("q"):
+                return
+
+    def _settings_tag_colours(self):
+        registry = set(_helper.load_categories())
+        detected = {r.get("category", "") for r in self.rows if r.get("category")}
+        all_tags = registry | detected
+        if not all_tags:
+            self.flash_msg = "No tags found"
+            return
+        defaults = sorted(t for t in all_tags if t in _DEFAULT_CATEGORY_COLORS)
+        others = sorted(t for t in all_tags if t not in _DEFAULT_CATEGORY_COLORS)
+        # Build display list: defaults, separator, others. Each entry is
+        # either ("tag", name) or ("sep", label).
+        items = [("tag", t) for t in defaults]
+        if defaults and others:
+            items.append(("sep", "Other tags"))
+        items += [("tag", t) for t in others]
+        # Selectable indices (skip separators)
+        selectable = [i for i, (kind, _) in enumerate(items) if kind == "tag"]
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Tag colours", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            avail = h - 5
+            scroll = max(0, selectable[sel] - avail + 1)
+            for vi in range(min(avail, len(items) - scroll)):
+                i = scroll + vi
+                if i >= len(items):
+                    break
+                kind, val = items[i]
+                if kind == "sep":
+                    self._safe_addstr(
+                        3 + vi, 2, f"── {val} ──",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+                    continue
+                tag = val
+                cp = CATEGORY_COLORS.get(tag)
+                is_customised = tag not in _DEFAULT_CATEGORY_COLORS or CATEGORY_COLORS.get(tag) != _DEFAULT_CATEGORY_COLORS.get(tag)
+                color_name = COLOR_PAIR_TO_NAME.get(cp, "default")
+                marker = " *" if is_customised and cp is not None else ""
+                row_attr = curses.A_REVERSE if i == selectable[sel] else 0
+                tag_display = f" [{tag}]"
+                self._safe_addstr(3 + vi, 2, tag_display, row_attr)
+                swatch_x = 2 + len(tag_display) + 2
+                if cp is not None:
+                    swatch_attr = curses.color_pair(cp)
+                    if cp not in BACKGROUND_PAIRS:
+                        swatch_attr |= curses.A_BOLD
+                    self._safe_addstr(3 + vi, swatch_x, f"■ {color_name}{marker}", swatch_attr)
+                else:
+                    self._safe_addstr(
+                        3 + vi, swatch_x, f"  default",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=navigate  Enter=change colour  Esc/q=back",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_DOWN:
+                sel = min(sel + 1, len(selectable) - 1)
+            elif ch == curses.KEY_UP:
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                _, tag = items[selectable[sel]]
+                self._pick_tag_colour(tag)
+            elif ch == ord("q"):
+                return
+
+    def _pick_tag_colour(self, tag):
+        names = list(COLOR_CHOICES.keys()) + ["default"]
+        pairs = list(COLOR_CHOICES.values()) + [None]
+        current = CATEGORY_COLORS.get(tag)
+        sel = 0
+        for i, cp in enumerate(pairs):
+            if cp == current:
+                sel = i
+                break
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, f" Colour for [{tag}]", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            x = 3
+            for i, (name, cp) in enumerate(zip(names, pairs)):
+                label = f" {i + 1}:{name} "
+                if i == sel:
+                    attr = curses.A_REVERSE
+                elif cp is not None:
+                    attr = curses.color_pair(cp)
+                    if cp not in BACKGROUND_PAIRS:
+                        attr |= curses.A_BOLD
+                else:
+                    attr = curses.color_pair(C_DIM) | curses.A_DIM
+                self._safe_addstr(3, x, label, attr)
+                x += len(label) + 1
+            preview_cp = pairs[sel]
+            preview_attr = 0
+            if preview_cp is not None:
+                preview_attr = curses.color_pair(preview_cp)
+                if preview_cp not in BACKGROUND_PAIRS:
+                    preview_attr |= curses.A_BOLD
+            self._safe_addstr(5, 3, f"[{tag}]", preview_attr)
+            self._safe_addstr(5, 3 + len(tag) + 3, f" preview", curses.color_pair(C_DIM) | curses.A_DIM)
+            self._safe_addstr(
+                h - 1, 0,
+                " ←/→=navigate  1-9=pick  Enter=confirm  Esc=cancel",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_RIGHT:
+                sel = min(sel + 1, len(names) - 1)
+            elif ch == curses.KEY_LEFT:
+                sel = max(sel - 1, 0)
+            elif ord("1") <= ch <= ord("9"):
+                idx = ch - ord("1")
+                if idx < len(names):
+                    sel = idx
+            elif ch in (10, curses.KEY_ENTER):
+                chosen_cp = pairs[sel]
+                if chosen_cp is None:
+                    CATEGORY_COLORS.pop(tag, None)
+                else:
+                    CATEGORY_COLORS[tag] = chosen_cp
+                overrides = {
+                    k: v for k, v in CATEGORY_COLORS.items()
+                    if _DEFAULT_CATEGORY_COLORS.get(k) != v
+                }
+                _save_tag_colors(overrides)
+                self.flash_msg = f"[{tag}] colour set to {names[sel]}"
+                return
+            elif ch == ord("q"):
+                return
 
     def _action_zombie(self):
         """
