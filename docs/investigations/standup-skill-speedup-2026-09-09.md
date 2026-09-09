@@ -293,3 +293,171 @@ built. The Slack day-loop assumes `CUTOFF_EPOCH` and "today" are both UTC
 midnight-aligned via `date -u -r`; per-day boundaries follow UTC, not
 America/Toronto — worth a look if a future step needs the Slack window to
 match Jira's Toronto-local cutoff exactly.
+
+## Status — 2026-09-09 — step 3: Comprehensive Activity Log into the script (plan item 5)
+
+Branch `feat/standup-speedup`, worked in place at the workspace root, no
+worktrees. On starting this step, `scripts/standup.sh` already had uncommitted
+changes on disk implementing the `--activity-log` data-collection scaffolding
+from steps 1/2 (the `ACTIVITY_LOG` flag, `activity_local_commits.tsv`,
+`activity_uncommitted_unpushed.txt`, `commits_window.json`,
+`pr_data_${repo}.json`, `review_awaiting.json` snapshots, and — unexpectedly —
+the `Unpushed (ahead of upstream)` fix this step's brief also asked to check)
+that had never been committed. This step finished the rendering half of item 5
+on top of that: nothing from steps 1/2 was redone, only the log-printing logic
+was added.
+
+**Unpushed-logic check (this step's other task):** already fixed on disk.
+`scripts/standup.sh` now prefers `refs/remotes/origin/<branch>` over the
+possibly-stale `@{u}`, falls back to `@{u}` only if the named remote branch is
+absent, and prints `Unpushed (ahead of upstream): no upstream` (instead of
+silently listing the whole branch) when neither exists. This matches exactly
+what the 2026-09-09 `payment-sdk-workspaces` bug required. No further change
+needed; verified by reading the code and by this step's own runs (no false
+"unpushed" listings appeared for repos with a real upstream).
+
+**Changes made (in `scripts/standup.sh`):**
+1. New `scripts/_standup-activity-log.py` helper (standalone, matching the
+   `cb-agents-*.py` convention of separate `.py` files in `scripts/`) — reads
+   the intermediate files `TMPDIR_STANDUP` already writes when
+   `--activity-log` is set (or, for `prdetail_*`/`pr_data_*`/Jira/Slack files,
+   always writes) and renders `=== Comprehensive Activity Log ===` per
+   SKILL.md's Step 6 format and Step 3's date-window rules. Invoked from
+   `standup.sh` right after `echo "$DATA_PAYLOAD"`, guarded by
+   `if [[ "$ACTIVITY_LOG" == "true" ]]` — the existing `DATA_PAYLOAD` assembly
+   and printing is untouched, so nothing from a plain `--data-only` run is
+   lost; the log is strictly appended after it.
+2. Extended the `jira_ids` extraction (`all_text=...`) to also scan
+   `commits_window_section`, `prs_created_section`, and `pr_detail_section` —
+   previously only `$OUTPUT$prs_section$gh_events_section` were scanned, so a
+   ticket ID that only appeared in a GitHub-search commit message or a PR
+   detail title was invisible to both the existing "Referenced Jira Tickets"
+   enrichment and this step's "matching commit or PR" Filtered-Jira check.
+   Pre-existing gap, fixed as part of making the Filtered-Jira logic correct.
+3. Renderer logic, by SKILL.md section:
+   - **Day grouping**: `America/Toronto` calendar days from
+     `CUTOFF_DATE_TORONTO` to `TODAY_DATE_TORONTO` inclusive, newest last,
+     `### <Weekday> <Mon> <D>` headings (no leading zero on the day number).
+   - **Per-repo commit dedup**: local commits (`activity_local_commits.tsv`,
+     already Toronto-bucketed by the existing scan) merged with GitHub search
+     commits (`commits_window.json`, bucketed by the real Toronto day of
+     `commit.author.date`), deduped by 8-char sha prefix, local wins on
+     collision.
+   - **PRs opened/merged that day**: sourced from `pr_data_${repo}.json` (the
+     per-repo `gh pr list --author --state all` snapshot already saved when
+     `ACTIVITY_LOG=true`) — the only reliably-authored-PR superset available,
+     since `prs_created.json` was not additionally saved (redundant with
+     `pr_data`, which also carries `mergedAt`/`mergedBy`). `createdAt`/
+     `mergedAt` converted to Toronto days; a same-day merge whose PR was
+     created before the cutoff gets the `(opened <date>, context only)` note.
+   - **Bucket B reviews**: from `prdetail_${repo}_${num}` (always written,
+     regardless of `--activity-log`, for every PR in the existing
+     `pr_targets` set) — `review:` entries authored by the user on a PR whose
+     `author.login != github_username`, bucketed by the review's Toronto day;
+     multiple review events on the same PR/day collapse to one bullet.
+   - **Slack**: `slack/day_*.json` messages re-bucketed by the *real* Toronto
+     day of each message's `ts` (not the UTC-named source file) — this also
+     fixes the UTC/Toronto day-boundary mismatch step 2 flagged as a known
+     gap, since grouping now happens on the actual per-message timestamp
+     rather than trusting the fetch-day file name.
+   - **Jira**: `jira_assigned_raw` comments authored by the resolved
+     `jira_account_id`, bucketed by the comment's Toronto day; a ticket with
+     no in-window user comment is silently omitted from the day view if its
+     key also appears in a commit subject or PR title (visible there already)
+     and otherwise gets a `Filtered: KEY excluded, no user activity in
+     window` line.
+   - **Filtered PRs**: only PRs with an in-window signal (`updatedAt >=
+     CUTOFF_ISO`) that didn't get promoted to an opened/merged headline —
+     restricting to `updatedAt`-in-window was necessary; without it every PR
+     the user has ever authored in every repo (up to the existing 15-per-repo
+     scan limit — up to ~150 across 22 repos) printed a Filtered line. With
+     the restriction, only genuinely relevant near-window PRs show up.
+   - **Other open PRs (pre-window)**: all currently-`OPEN` authored PRs
+     created before the cutoff, regardless of `updatedAt` — this one
+     deliberately is NOT restricted to recent activity, since its purpose is
+     surfacing in-flight work as context (mirrors Step 8's "in-flight work"
+     priority in SKILL.md), and the `state == OPEN` filter alone already keeps
+     it small.
+   - **PRs awaiting your review**: from `review_awaiting.json`, with
+     `dependabot`/`dependabot[bot]` authors collapsed to one
+     `Dependabot PRs awaiting review: N` line.
+   - **Uncommitted/unpushed**: `activity_uncommitted_unpushed.txt` passed
+     through verbatim.
+
+**Verification performed** (sandbox disabled for all `./scripts/standup.sh`
+and `npm test` runs):
+- `bash -n scripts/standup.sh` and `python3 -m py_compile
+  scripts/_standup-activity-log.py` — both OK.
+- `./scripts/standup.sh --activity-log`: exit 0, **15.3s** (baseline from step
+  2 was 17.5s; well within normal run-to-run variance — no regression from
+  adding the renderer, which runs as one extra local `python3` pass over
+  already-collected files). Confirmed the plain data-only sections
+  (`Standup Data Collection` through `Referenced Jira Tickets`) are byte-for-
+  byte the same set of `===` headers as a plain `--data-only`-equivalent run
+  from step 2 — nothing lost. `=== Comprehensive Activity Log ===` follows,
+  correctly grouped: one day heading (today), `ai-workspace` repo block with
+  23 correctly-deduped commits, the day's `Jira:` comment line, then
+  `Uncommitted / unpushed`, `Other open PRs (pre-window)` (5 PRs, all
+  genuinely open), `PRs awaiting your review` (with dependabot collapsed to
+  one count line), and zero Filtered lines (nothing had both an in-window
+  signal and a non-promoted status today).
+- `./scripts/standup.sh --activity-log 2` (widened window): exit 0, 16.2s.
+  Correctly produced 3 day headings (Mon/Tue/Wed, Monday empty since no
+  activity that day), with `payment-sdk-workspaces` correctly split across
+  Tuesday (PR #492 opened, PR #486 merged-with-context-note since it was
+  opened 2026-08-28, one deduped Bucket B review of PR #490) and Wednesday
+  (10 more commits, no PR events that day) — matches the real activity
+  described in step 2's status notes. Confirmed the two-days-back window
+  before this fix showed the same review line duplicated (two review events,
+  same PR, same day); after the dedup fix it collapsed to one bullet.
+  Confirmed 3 Filtered lines total across both runs (2 pre-window reviews, 0
+  spurious PR entries) versus 100+ before restricting the PR-filtered check to
+  `updatedAt`-in-window PRs — the initial unrestricted version dumped every
+  authored PR back to 2024 as "excluded as a headline", which was wrong.
+- `npm test`: 7 failed / 561 passed / 20 skipped — all 7 failures are in
+  `tests/cb-agents/*` (curses/mouse/editor handling in `cb-agents-dash.py`),
+  unrelated to this step and not touching `standup.sh`. No test file
+  exercises `standup.sh` or the new `_standup-activity-log.py` directly. No
+  shellcheck installed (unchanged from steps 1/2).
+
+**Sample activity-log output** (from the `--activity-log` run above, one
+repo block):
+```
+### Wednesday Sep 9
+
+**ai-workspace** (23 commits, 0 PRs opened, 0 PRs merged)
+  - b073902a Merge pull request #18 from cloudbeds/feat/agents-dashboard-improvements
+  - 2516b5b6 docs: update agents dashboard todo with completed settings, help, and PBL fixes
+  ...
+Jira: PAYM-17589 | In Progress | [SDK] E2E suites for payment-sdk-workspaces UI packages and unit tests for side packages — comment: Tested in stage: ...
+
+**Uncommitted / unpushed**
+[bookingengine-front] (branch: main)
+  Uncommitted changes:
+     M package-lock.json
+     M package.json
+...
+
+**Other open PRs (pre-window)**
+  - PR #869 in gx-whistle-guest: PAYM-17182: Add automated @cloudbeds/payment-sdk bump workflow https://github.com/cloudbeds/gx-whistle-guest/pull/869
+  ...
+
+**PRs awaiting your review**
+  #10418 [mfd] fix(occupancy): attribute a linked reservation's occupancy to its group
+    URL: https://github.com/cloudbeds/mfd/pull/10418
+  ...
+  Dependabot PRs awaiting review: 11
+```
+
+**For the next step (plan item 6, collapse the skill to two turns):** the
+renderer's day/repo grouping intentionally does not re-derive anything the
+skill already gets from `DATA_PAYLOAD` — it only reshapes the same
+intermediate files. If item 6 changes what the skill asks for or drops any of
+`--activity-log`'s prerequisite flags/sections, keep in mind `--activity-log`
+implies `--data-only` (set at flag-parsing time), so the two can never be
+requested independently. Also: `pr_data_${repo}.json` (used for the
+opened/merged/filtered logic) has the same 15-PR-per-repo cap as the rest of
+the script — a repo with more than 15 authored PRs (open+closed+merged
+combined) in its history could silently miss an "Other open PRs (pre-window)"
+entry if it's PR #16+ by recency; not observed in this workspace's repos
+today, but worth knowing if a very active repo trips it later.
