@@ -77,11 +77,13 @@ fi
 
 DATA_ONLY=false
 ALLOW_PARTIAL=false
+ACTIVITY_LOG=false
 _args=()
 for _arg in "$@"; do
   case "$_arg" in
     --data-only) DATA_ONLY=true ;;
     --allow-partial) ALLOW_PARTIAL=true ;;
+    --activity-log) ACTIVITY_LOG=true; DATA_ONLY=true ;;
     *) _args+=("$_arg") ;;
   esac
 done
@@ -174,6 +176,8 @@ CUTOFF_ISO=$(date -u -r "$CUTOFF_EPOCH" '+%Y-%m-%dT%H:%M:%SZ')
 CUTOFF_HUMAN=$(TZ=America/New_York date -r "$CUTOFF_EPOCH" '+%A %B %d, %Y at %I:%M %p %Z')
 CUTOFF_DATE=$(date -u -r "$CUTOFF_EPOCH" '+%Y-%m-%d')
 TODAY_DATE=$(date -u '+%Y-%m-%d')
+CUTOFF_DATE_TORONTO=$(TZ=America/Toronto date -r "$CUTOFF_EPOCH" '+%Y-%m-%d')
+TODAY_DATE_TORONTO=$(TZ=America/Toronto date '+%Y-%m-%d')
 
 info "Cutoff: ${BOLD}$CUTOFF_HUMAN${RESET}"
 info "Author: $full_name <$email> / @$github_username"
@@ -194,6 +198,15 @@ while IFS= read -r repo; do
 done < "$SELECTED_REPOS"
 
 info "Scanning ${#QUALIFYING_REPOS[@]} repos..."
+
+# ─── Scratch dir (created early so the repo-scan loop can write to it) ──────
+
+TMPDIR_STANDUP=$(mktemp -d "${TMPDIR:-/tmp}/standup.XXXXXX")
+trap 'rm -rf "$TMPDIR_STANDUP"' EXIT
+if [[ "$ACTIVITY_LOG" == "true" ]]; then
+  : > "$TMPDIR_STANDUP/activity_local_commits.tsv"
+  : > "$TMPDIR_STANDUP/activity_uncommitted_unpushed.txt"
+fi
 
 # ─── Lockfile-only filter ────────────────────────────────────────────────────
 
@@ -234,7 +247,7 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
   declare -A seen_hashes=()
   commits_section=""
   for branch in "${recent_branches[@]}"; do
-    while IFS='|' read -r hash subject reltime refs; do
+    while IFS=$'\x1e' read -r hash subject reltime refs atepoch; do
       [[ -z "$hash" ]] && continue
       [[ -n "${seen_hashes[$hash]+x}" ]] && continue
       seen_hashes["$hash"]=1
@@ -242,18 +255,41 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
       commits_section+="    $hash - $subject ($reltime)"
       [[ -n "$refs" ]] && commits_section+=" [$refs]"
       commits_section+=$'\n'
+      if [[ "$ACTIVITY_LOG" == "true" ]]; then
+        commit_day=$(TZ=America/Toronto date -r "$atepoch" '+%Y-%m-%d')
+        printf '%s\t%s\t%s\t%s\n' "$commit_day" "$repo" "$hash" "$subject" \
+          >> "$TMPDIR_STANDUP/activity_local_commits.tsv"
+      fi
     done < <(git -C "$repo_dir" log "$branch" \
       --since="$CUTOFF_GIT" \
       --author="$full_name" --author="$email" \
-      --pretty=format:"%h|%s|%cr|%D" \
+      --pretty=format:"%h%x1e%s%x1e%cr%x1e%D%x1e%at" \
+      --abbrev=8 \
       --no-merges 2>/dev/null || true)
   done
   unset seen_hashes
 
-  # Unpushed commits (ahead of upstream)
-  unpushed=$(git -C "$repo_dir" log '@{u}..HEAD' \
-    --pretty=format:"    %h - %s (%cr)" \
-    --no-merges 2>/dev/null || true)
+  # Unpushed commits (ahead of upstream). Prefer the matching-name remote
+  # branch over the configured @{u}, which can be stale (e.g. still tracking
+  # the base branch from before the first push) and would otherwise list the
+  # whole branch as unpushed even when HEAD matches origin/<branch>.
+  upstream_ref=""
+  unpushed_no_upstream=false
+  if git -C "$repo_dir" show-ref --verify --quiet "refs/remotes/origin/${current_branch}"; then
+    upstream_ref="refs/remotes/origin/${current_branch}"
+  elif upstream_ref=$(git -C "$repo_dir" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null); then
+    :
+  else
+    upstream_ref=""
+    unpushed_no_upstream=true
+  fi
+
+  unpushed=""
+  if [[ -n "$upstream_ref" ]]; then
+    unpushed=$(git -C "$repo_dir" log "${upstream_ref}..HEAD" \
+      --pretty=format:"    %h - %s (%cr)" \
+      --no-merges 2>/dev/null || true)
+  fi
 
   # Uncommitted work
   status_output=$(git -C "$repo_dir" status --porcelain=v1 2>/dev/null || true)
@@ -276,6 +312,13 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
     fi
   fi
 
+  unpushed_block=""
+  if [[ "$unpushed_no_upstream" == "true" ]]; then
+    unpushed_block="  Unpushed (ahead of upstream): no upstream"$'\n'
+  elif [[ -n "$unpushed" ]]; then
+    unpushed_block="  Unpushed (ahead of upstream):"$'\n'"$unpushed"$'\n'
+  fi
+
   if [[ "$has_activity" == "true" ]]; then
     repo_output="[$repo] (branch: $current_branch)"$'\n'
     if [[ ${#recent_branches[@]} -gt 0 ]]; then
@@ -285,23 +328,27 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
       repo_output+="  Commits:"$'\n'
       repo_output+="$commits_section"
     fi
-    if [[ -n "$unpushed" ]]; then
-      repo_output+="  Unpushed (ahead of upstream):"$'\n'
-      repo_output+="$unpushed"$'\n'
+    if [[ -n "$unpushed_block" ]]; then
+      repo_output+="$unpushed_block"
     fi
     if [[ -n "$uncommitted_section" ]]; then
       repo_output+="$uncommitted_section"
     fi
     OUTPUT+="$repo_output"$'\n'
+
+    if [[ "$ACTIVITY_LOG" == "true" && ( -n "$unpushed_block" || -n "$uncommitted_section" ) ]]; then
+      {
+        echo "[$repo] (branch: $current_branch)"
+        [[ -n "$unpushed_block" ]] && printf '%s' "$unpushed_block"
+        [[ -n "$uncommitted_section" ]] && printf '%s' "$uncommitted_section"
+      } >> "$TMPDIR_STANDUP/activity_uncommitted_unpushed.txt"
+    fi
   fi
 done
 
 # ─── GitHub activity + PRs (parallelized) ────────────────────────────────────
 
 info "Fetching GitHub activity and PRs..."
-
-TMPDIR_STANDUP=$(mktemp -d "${TMPDIR:-/tmp}/standup.XXXXXX")
-trap 'rm -rf "$TMPDIR_STANDUP"' EXIT
 
 # Companion files that collect (repo,number) pairs feeding === PR Detail ===.
 # Always created up front so the combine step never hits a missing-file glob.
@@ -350,8 +397,11 @@ REVIEW_PRS_PID=$!
 # Background: PRs awaiting user's review
 (
   if awaiting_json=$(gh search prs --review-requested="$github_username" --state=open \
-      --json number,title,url,repository,updatedAt,isDraft --limit 30 \
+      --json number,title,url,repository,updatedAt,isDraft,author --limit 30 \
       --sort updated --order desc 2>/dev/null); then
+    if [[ "$ACTIVITY_LOG" == "true" ]]; then
+      echo "$awaiting_json" > "$TMPDIR_STANDUP/review_awaiting.json"
+    fi
     echo "$awaiting_json" | python3 -c '
 import json, sys
 prs = json.load(sys.stdin)
@@ -406,6 +456,9 @@ PRS_CREATED_PID=$!
   if commits_json=$(gh search commits --author="$github_username" \
       --committer-date="${CUTOFF_DATE}..${TODAY_DATE}" \
       --json sha,commit,repository --limit 100 -- org:cloudbeds 2>/dev/null); then
+    if [[ "$ACTIVITY_LOG" == "true" ]]; then
+      echo "$commits_json" > "$TMPDIR_STANDUP/commits_window.json"
+    fi
     echo "$commits_json" | python3 -c '
 import json, re, sys
 commits = json.load(sys.stdin)
@@ -447,6 +500,10 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
       --repo "cloudbeds/$repo" 2>/dev/null); then
       touch "$TMPDIR_STANDUP/gh_fail_authored_${repo}"
       pr_data=""
+    fi
+
+    if [[ "$ACTIVITY_LOG" == "true" && -n "$pr_data" ]]; then
+      echo "$pr_data" > "$TMPDIR_STANDUP/pr_data_${repo}.json"
     fi
 
     if [[ -n "$pr_data" && "$pr_data" != "[]" ]]; then
@@ -643,7 +700,7 @@ fi
 
 # ─── Extract referenced Jira ticket IDs ─────────────────────────────────────
 
-all_text="$OUTPUT$prs_section$gh_events_section"
+all_text="$OUTPUT$prs_section$gh_events_section$commits_window_section$prs_created_section$pr_detail_section"
 jira_ids=$(echo "$all_text" | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' | sort -u 2>/dev/null || true)
 
 # ─── Jira: assigned + updated in window (background, runs alongside enrichment below) ─
@@ -866,7 +923,15 @@ for m in data.get("messages", {}).get("matches", []):
     fi
   fi
 
-  slack_status_line="Slack: ok"
+  slack_fail_count=0
+  for f in "$TMPDIR_STANDUP"/slack_fail_*; do
+    [[ -e "$f" ]] && slack_fail_count=$((slack_fail_count + 1))
+  done
+  if (( slack_fail_count > 0 )); then
+    slack_status_line="Slack: degraded ($slack_fail_count day searches failed)"
+  else
+    slack_status_line="Slack: ok"
+  fi
 else
   slack_status_line="Slack: not configured (set slack_user_id and SLACK_USER_TOKEN in .env, or the skill will use the Slack MCP)"
 fi
@@ -959,7 +1024,8 @@ fi
 # ─── Check if there's anything to summarize ──────────────────────────────────
 
 if [[ -z "$OUTPUT" && -z "$prs_section" && -z "$gh_events_section" \
-      && -z "$prs_created_section" && -z "$commits_window_section" && -z "$pr_detail_section" ]]; then
+      && -z "$prs_created_section" && -z "$commits_window_section" && -z "$pr_detail_section" \
+      && -z "$jira_assigned_section" && -z "$slack_messages_section" && -z "$slack_blocker_section" ]]; then
   echo ""
   warn "No activity found since $CUTOFF_HUMAN"
   echo ""
@@ -970,6 +1036,18 @@ fi
 
 echo "$DATA_PAYLOAD"
 echo ""
+
+# ─── Comprehensive Activity Log (--activity-log only) ──────────────────────
+
+if [[ "$ACTIVITY_LOG" == "true" ]]; then
+  python3 "$SCRIPT_DIR/_standup-activity-log.py" \
+    --tmpdir "$TMPDIR_STANDUP" \
+    --cutoff-date "$CUTOFF_DATE_TORONTO" \
+    --today-date "$TODAY_DATE_TORONTO" \
+    --cutoff-iso "$CUTOFF_ISO" \
+    --github-username "$github_username"
+  echo ""
+fi
 
 # ─── Data-only mode: skip Claude handoff ────────────────────────────────────
 
