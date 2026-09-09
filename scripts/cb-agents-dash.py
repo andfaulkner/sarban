@@ -72,7 +72,7 @@ HEADER_SEGMENTS = [
     ("Sel ", None),                # 1-cell mark + 3 spaces in rows
     ("ID       ", None),           # 8-char id + space
     ("State    ", "state"),        # 8-char state + space
-    ("Date     ", "date"),         # 8-char yy-mm-dd + space
+    ("Date/Time      ", "date"),   # 14-char yy-mm-dd hh:mm + space
     (" Age ", "age"),              # 4-char right-aligned age + space
     ("  Mem ", "mem"),              # 5-char right-aligned RSS + space
     ("Pin ", None),                # 2-cell pin glyph + 2 spaces
@@ -117,9 +117,9 @@ def job_row_parts(row, width):
     prefix = f"{indent}{sel_mark}   {row['id'][:8]} "
     state_text = f"{row['state']:8s} "
     mem = row.get("mem", "") or "-"
-    mid = f"{row['date_display']:8s} {row['age']:>4s} {mem:>5s} {pin}"
+    mid = f"{row['date_display']:14s} {row['age']:>4s} {mem:>5s} {pin}"
     cat_text = f"{cat[:12]:12s} "
-    name_text = row["name"][: max(0, width - 61)]
+    name_text = row["name"][: max(0, width - 67)]
     return prefix, state_text, mid, cat_text, name_text
 
 
@@ -259,19 +259,25 @@ def _skill_name_from_md(path, fallback):
 
 
 def _skill_info_from_md(path, fallback_name):
-    """(name, argument_hint) from a SKILL.md/command frontmatter."""
+    """(name, argument_hint, description) from a SKILL.md/command frontmatter."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             head = f.read(2000)
     except OSError:
-        return (fallback_name, "")
+        return (fallback_name, "", "")
     if not head.startswith("---"):
-        return (fallback_name, "")
+        return (fallback_name, "", "")
     nm = re.search(r"^name:\s*(\S+)\s*$", head, re.M)
     name = nm.group(1) if nm else fallback_name
     hm = re.search(r'^argument-hint:\s*"?(.+?)"?\s*$', head, re.M)
     hint = hm.group(1).strip() if hm else ""
-    return (name, hint)
+    dm = re.search(r"^description:\s*>?\s*\n((?:[ \t]+.+\n?)+)", head, re.M)
+    if dm:
+        desc = " ".join(dm.group(1).split())
+    else:
+        dm = re.search(r"^description:\s*(.+)$", head, re.M)
+        desc = dm.group(1).strip() if dm else ""
+    return (name, hint, desc)
 
 
 def discover_skills(project_dir=None, home_dir=None):
@@ -314,18 +320,18 @@ def discover_skills(project_dir=None, home_dir=None):
 
 
 def discover_skill_hints(project_dir=None, home_dir=None):
-    """Like discover_skills but returns {name: argument_hint} for the popup."""
+    """Like discover_skills but returns {name: (argument_hint, description)}."""
     project_dir = Path(project_dir or SCRIPT_DIR.parent)
     home_dir = Path(home_dir or Path.home())
     result = {}
 
     def add_dir(base, prefix=""):
         for md in glob.glob(str(base / "skills" / "*" / "SKILL.md")):
-            name, desc = _skill_info_from_md(md, Path(md).parent.name)
-            result[prefix + name] = desc
+            name, hint, desc = _skill_info_from_md(md, Path(md).parent.name)
+            result[prefix + name] = (hint, desc)
         for md in glob.glob(str(base / "commands" / "*.md")):
-            name, desc = _skill_info_from_md(md, Path(md).stem)
-            result[prefix + name] = desc
+            name, hint, desc = _skill_info_from_md(md, Path(md).stem)
+            result[prefix + name] = (hint, desc)
 
     add_dir(project_dir / ".claude")
     add_dir(home_dir / ".claude")
@@ -863,7 +869,7 @@ def format_row_plain(row, max_name=55):
     mem = row.get("mem", "") or "-"
     return (
         f"{indent}{row['id'][:8]} {row['state']:8s} "
-        f"{row['date_display']:8s} {row['age']:>4s} {mem:>5s} {pin} "
+        f"{row['date_display']:14s} {row['age']:>4s} {mem:>5s} {pin} "
         f"{cat:12s} {row['name'][:max_name]}"
     )
 
@@ -1905,7 +1911,7 @@ class Dashboard:
         if not m:
             return ""
         name = m.group(1)
-        hint = self._skill_hints().get(name, "")
+        hint, _ = self._skill_hints().get(name, ("", ""))
         if not hint:
             return ""
         pad = "" if buf.endswith(" ") else " "
@@ -2084,12 +2090,16 @@ class Dashboard:
     def _draw_completions(self, top, w):
         """Draw the slash-command popup in the rows above the editor box."""
         cands, sel = self._ac
-        hints = self._skill_hints()
+        info = self._skill_hints()
         rows = min(len(cands), max(0, top - 1))
         first = top - rows
+        def _label_end(c):
+            h, _ = info.get(c, ("", ""))
+            return len(c) + 2 + (len(h) + 1 if h else 0)
+        desc_col = max((_label_end(c) for c in cands[:rows]), default=0) + 3
         for i in range(rows):
             name = f" /{cands[i]}"
-            hint = hints.get(cands[i], "")
+            hint, desc = info.get(cands[i], ("", ""))
             is_sel = i == sel
             attr = curses.A_REVERSE if is_sel else curses.color_pair(C_CYAN)
             self._safe_addstr(first + i, 0, " " * w)
@@ -2105,17 +2115,19 @@ class Dashboard:
                         first + i, hint_col, hint[: w - hint_col - 1],
                         hint_attr,
                     )
+            if desc and desc_col < w - 4:
+                avail = w - desc_col - 2
+                if avail > 10:
+                    shown = (desc[:avail - 1] + "…") if len(desc) > avail else desc
+                    self._safe_addstr(
+                        first + i, desc_col, shown,
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
         if rows:
             tip = "  Tab/Enter=complete  ↑/↓=pick  Esc=hide"
-            max_label = max(
-                (len(cands[i]) + 2 + len(hints.get(cands[i], ""))
-                 for i in range(rows)),
-                default=0,
-            ) + 3
-            tip_col = min(w - 1, max_label)
             self._safe_addstr(
-                first, tip_col,
-                tip[: max(0, w - tip_col - 1)],
+                first, min(w - 1, desc_col),
+                tip[: max(0, w - desc_col - 1)],
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
 
