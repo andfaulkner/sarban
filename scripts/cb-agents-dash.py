@@ -2092,42 +2092,46 @@ class Dashboard:
         cands, sel = self._ac
         info = self._skill_hints()
         rows = min(len(cands), max(0, top - 1))
-        first = top - rows
+        if rows <= 0:
+            return
+        first = top - rows - 1
         desc_col = max((len(c) for c in cands[:rows]), default=0) + 4
+        h, _ = self.scr.getmaxyx()
+        self._safe_addstr(h - 1, 0, " " * (w - 1))
+        border = curses.color_pair(C_DIM) | curses.A_DIM
+        tip = " Tab/Enter ↑↓ Esc "
+        pad = w - 2 - len(tip)
+        top_line = "┌" + "─" * max(0, pad) + tip + "┐"
+        self._safe_addstr(first, 0, top_line[:w], border)
         for i in range(rows):
-            name = f" /{cands[i]}"
+            y = first + 1 + i
+            name = f"  /{cands[i]}"
             hint, desc = info.get(cands[i], ("", ""))
             is_sel = i == sel
             attr = curses.A_REVERSE if is_sel else curses.color_pair(C_CYAN)
-            self._safe_addstr(first + i, 0, " " * w)
-            if desc and desc_col < w - 4:
-                avail = w - desc_col - 2
+            self._safe_addstr(y, 0, "│", border)
+            self._safe_addstr(y, 1, " " * (w - 2))
+            self._safe_addstr(y, w - 1, "│", border)
+            if desc and desc_col + 1 < w - 4:
+                avail = w - desc_col - 3
                 if avail > 10:
                     shown = (desc[:avail - 1] + "…") if len(desc) > avail else desc
                     self._safe_addstr(
-                        first + i, desc_col, shown,
+                        y, desc_col + 1, shown,
                         curses.color_pair(C_DIM) | curses.A_DIM,
                     )
-            self._safe_addstr(first + i, 1, name[: w - 3], attr)
+            self._safe_addstr(y, 1, name[: w - 4], attr)
             if hint:
                 hint_col = len(name) + 1
-                if hint_col < w - 3:
+                if hint_col < w - 4:
                     hint_attr = (
                         curses.A_REVERSE | curses.A_DIM if is_sel
                         else curses.color_pair(C_DIM) | curses.A_DIM
                     )
                     self._safe_addstr(
-                        first + i, hint_col, hint[: w - hint_col - 1],
+                        y, hint_col, hint[: w - hint_col - 2],
                         hint_attr,
                     )
-        if rows:
-            tip = "  Tab/Enter=complete  ↑/↓=pick  Esc=hide"
-            tip_col = min(w - 1, desc_col)
-            self._safe_addstr(
-                first, tip_col,
-                tip[: max(0, w - tip_col - 1)],
-                curses.color_pair(C_DIM) | curses.A_DIM,
-            )
 
     def _draw_editor(self, label, buf, cur, multiline, hint):
         """
@@ -2159,9 +2163,17 @@ class Dashboard:
             box_h = min(self.MAX_EDIT_LINES, max(3, len(segs)))
             top = max(0, h - box_h - 2)
             voff = max(0, cl - box_h + 1)
-            if getattr(self, "_ac", None):
+            has_popup = getattr(self, "_ac", None)
+            if has_popup:
                 self._draw_completions(top, w)
-            self._safe_addstr(top, 0, "─" * w, curses.A_DIM)
+            if has_popup:
+                sep = "└" + "─" * (w - 2) + "┘"
+            else:
+                sep = "─" * w
+            self._safe_addstr(
+                top, 0, sep[:w],
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
             self._safe_addstr(top + 1, 0, " " * w)
             self._safe_addstr(
                 top + 1, 0, f" {label}",
