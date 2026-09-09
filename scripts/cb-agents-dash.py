@@ -1035,6 +1035,17 @@ class Dashboard:
             raise KeyboardInterrupt
         return ch
 
+    def _keylog(self, msg):
+        """Append a line to $CB_AGENTS_KEYLOG when set (key-encoding debugging)."""
+        path = os.environ.get("CB_AGENTS_KEYLOG")
+        if not path:
+            return
+        try:
+            with open(path, "a") as f:
+                f.write(msg + "\n")
+        except OSError:
+            pass
+
     def _read_escape_seq(self):
         """
         Collect the bytes trailing a just-read ESC. Returns "" for a lone
@@ -1843,8 +1854,13 @@ class Dashboard:
             # Shift-Enter sends ESC[13;2u instead of the same CR as Enter.
             # Terminals that don't support this silently ignore the sequence.
             os.write(1, b"\x1b[>1u")
+            # Stop the tty translating CR to LF so Enter (CR) and a
+            # terminal-mapped Shift-Enter (LF) arrive as different bytes.
+            curses.nonl()
+            self._keylog("editor start: kitty protocol requested, nonl")
         try:
             while True:
+                self._keylog(f"state buf={buf!r} cur={cur}")
                 cands = []
                 token = slash_token(buf, cur) if complete_slash else None
                 if token is not None and token != ac_hidden_for:
@@ -1855,6 +1871,7 @@ class Dashboard:
                 ch = self._getch()
                 if ch == -1:
                     continue
+                self._keylog(f"key ch={ch}")
                 self.flash_msg = ""
                 if cands and ch in (curses.KEY_DOWN, curses.KEY_UP):
                     ac_sel = (ac_sel + (1 if ch == curses.KEY_DOWN else -1)) % len(cands)
@@ -1871,6 +1888,7 @@ class Dashboard:
                     continue
                 if ch == 27:
                     seq = self._read_escape_seq()
+                    self._keylog(f"escape seq={seq!r}")
                     bare_esc = seq in ("", "[27u")  # kitty protocol encodes ESC as CSI 27 u
                     if bare_esc and cands:
                         ac_hidden_for = token  # hide popup, keep editing
@@ -1956,6 +1974,7 @@ class Dashboard:
         finally:
             if multiline:
                 os.write(1, b"\x1b[<u")  # pop kitty keyboard mode
+                curses.nl()
             self._ac = None
             curses.curs_set(0)
 
