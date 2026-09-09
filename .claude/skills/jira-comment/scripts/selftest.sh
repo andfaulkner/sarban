@@ -49,7 +49,7 @@ bash "$SCRIPT_DIR/jira-post-comment.sh" "$ISSUE" --show "$CID"
 
 echo "== 5. cleanup"
 bash "$SCRIPT_DIR/jira-post-comment.sh" "$ISSUE" --delete "$CID"
-EMAIL=$(grep -E '^JIRA_EMAIL=' "$ROOT_DIR/.env" | cut -d= -f2-); TOKEN=$(grep -E '^JIRA_API_TOKEN=' "$ROOT_DIR/.env" | cut -d= -f2-)
+EMAIL=$(grep -E '^JIRA_EMAIL=' "$ROOT_DIR/.env" | cut -d= -f2-); TOKEN=$(grep -E '^JIRA_API_TOKEN=' "$ROOT_DIR/.env" | cut -d= -f2-); EMAIL="${EMAIL%\"}"; EMAIL="${EMAIL#\"}"; TOKEN="${TOKEN%\"}"; TOKEN="${TOKEN#\"}"
 NETRC="$(mktemp)"; trap 'rm -f "$NETRC"' EXIT; printf 'machine cloudbeds.atlassian.net login %s password %s\n' "$EMAIL" "$TOKEN" > "$NETRC"
 code="$(curl -s --netrc-file "$NETRC" -o /dev/null -w '%{http_code}' -X DELETE "https://cloudbeds.atlassian.net/rest/api/3/attachment/$ATT_ID")"
 echo "deleted attachment $ATT_ID -> HTTP $code"
