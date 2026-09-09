@@ -259,7 +259,7 @@ def _skill_name_from_md(path, fallback):
 
 
 def _skill_info_from_md(path, fallback_name):
-    """(name, description) from a SKILL.md/command frontmatter."""
+    """(name, argument_hint) from a SKILL.md/command frontmatter."""
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
             head = f.read(2000)
@@ -269,13 +269,9 @@ def _skill_info_from_md(path, fallback_name):
         return (fallback_name, "")
     nm = re.search(r"^name:\s*(\S+)\s*$", head, re.M)
     name = nm.group(1) if nm else fallback_name
-    dm = re.search(r"^description:\s*>?\s*\n((?:[ \t]+.+\n?)+)", head, re.M)
-    if dm:
-        desc = " ".join(dm.group(1).split())
-    else:
-        dm = re.search(r"^description:\s*(.+)$", head, re.M)
-        desc = dm.group(1).strip() if dm else ""
-    return (name, desc)
+    hm = re.search(r'^argument-hint:\s*"?(.+?)"?\s*$', head, re.M)
+    hint = hm.group(1).strip() if hm else ""
+    return (name, hint)
 
 
 def discover_skills(project_dir=None, home_dir=None):
@@ -317,8 +313,8 @@ def discover_skills(project_dir=None, home_dir=None):
     return sorted(n for n in names if n)
 
 
-def discover_skills_with_desc(project_dir=None, home_dir=None):
-    """Like discover_skills but returns {name: description} for popup hints."""
+def discover_skill_hints(project_dir=None, home_dir=None):
+    """Like discover_skills but returns {name: argument_hint} for the popup."""
     project_dir = Path(project_dir or SCRIPT_DIR.parent)
     home_dir = Path(home_dir or Path.home())
     result = {}
@@ -1906,11 +1902,23 @@ class Dashboard:
             self._skills_cache = discover_skills()
         return self._skills_cache
 
-    def _skill_descs(self):
-        """Lazily discovered {name: description} map for popup hints."""
-        if getattr(self, "_skill_descs_cache", None) is None:
-            self._skill_descs_cache = discover_skills_with_desc()
-        return self._skill_descs_cache
+    def _skill_hints(self):
+        """Lazily discovered {name: argument_hint} map for the popup."""
+        if getattr(self, "_skill_hints_cache", None) is None:
+            self._skill_hints_cache = discover_skill_hints()
+        return self._skill_hints_cache
+
+    def _arg_hint_ghost(self, buf):
+        """Ghost text for a completed /skill invocation, or empty string."""
+        m = re.match(r"^/(\S+)\s*$", buf)
+        if not m:
+            return ""
+        name = m.group(1)
+        hint = self._skill_hints().get(name, "")
+        if not hint:
+            return ""
+        pad = "" if buf.endswith(" ") else " "
+        return pad + hint
 
     def _editor_width(self):
         """Text columns available in the multiline editor box."""
@@ -2085,27 +2093,35 @@ class Dashboard:
     def _draw_completions(self, top, w):
         """Draw the slash-command popup in the rows above the editor box."""
         cands, sel = self._ac
-        descs = self._skill_descs()
+        hints = self._skill_hints()
         rows = min(len(cands), max(0, top - 1))
         first = top - rows
-        name_col = max((len(c) for c in cands[:rows]), default=0) + 4
         for i in range(rows):
             name = f" /{cands[i]}"
-            attr = curses.A_REVERSE if i == sel else curses.color_pair(C_CYAN)
+            hint = hints.get(cands[i], "")
+            is_sel = i == sel
+            attr = curses.A_REVERSE if is_sel else curses.color_pair(C_CYAN)
             self._safe_addstr(first + i, 0, " " * w)
             self._safe_addstr(first + i, 1, name[: w - 3], attr)
-            desc = descs.get(cands[i], "")
-            if desc and name_col < w - 4:
-                avail = w - name_col - 2
-                if avail > 10:
-                    shown = (desc[:avail - 1] + "…") if len(desc) > avail else desc
+            if hint:
+                hint_col = len(name) + 1
+                if hint_col < w - 3:
+                    hint_attr = (
+                        curses.A_REVERSE | curses.A_DIM if is_sel
+                        else curses.color_pair(C_DIM) | curses.A_DIM
+                    )
                     self._safe_addstr(
-                        first + i, name_col, shown,
-                        curses.color_pair(C_DIM) | curses.A_DIM,
+                        first + i, hint_col, hint[: w - hint_col - 1],
+                        hint_attr,
                     )
         if rows:
             tip = "  Tab/Enter=complete  ↑/↓=pick  Esc=hide"
-            tip_col = min(w - 1, name_col)
+            max_label = max(
+                (len(cands[i]) + 2 + len(hints.get(cands[i], ""))
+                 for i in range(rows)),
+                default=0,
+            ) + 3
+            tip_col = min(w - 1, max_label)
             self._safe_addstr(
                 first, tip_col,
                 tip[: max(0, w - tip_col - 1)],
@@ -2155,6 +2171,7 @@ class Dashboard:
                     top + 1, min(len(label) + 3, w - 1), hint,
                     curses.color_pair(C_DIM) | curses.A_DIM
                 )
+            ghost = self._arg_hint_ghost(buf)
             cy, cx = top + 2, 2
             for i in range(box_h):
                 y = top + 2 + i
@@ -2164,6 +2181,13 @@ class Dashboard:
                     continue
                 start, end, _ = segs[li]
                 self._safe_addstr(y, 2, buf[start:end])
+                if li == 0 and ghost:
+                    gcol = 2 + (end - start)
+                    if gcol < w - 2:
+                        self._safe_addstr(
+                            y, gcol, ghost[: w - gcol - 1],
+                            curses.color_pair(C_DIM) | curses.A_DIM,
+                        )
                 if li == cl:
                     cy, cx = y, min(w - 1, 2 + col)
         try:
