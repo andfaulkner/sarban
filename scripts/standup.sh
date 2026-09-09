@@ -47,7 +47,8 @@ email=""
 github_username=""
 JIRA_EMAIL=""
 JIRA_API_TOKEN=""
-SLACK_BOT_TOKEN=""
+slack_user_id=""
+SLACK_USER_TOKEN=""
 
 while IFS= read -r line; do
   line="${line%%#*}"
@@ -57,12 +58,13 @@ while IFS= read -r line; do
   val="${val#\"}" ; val="${val%\"}"
   val="${val#\'}" ; val="${val%\'}"
   case "$key" in
-    full_name)        full_name="$val" ;;
-    email)            email="$val" ;;
-    github_username)  github_username="$val" ;;
-    JIRA_EMAIL)       JIRA_EMAIL="$val" ;;
-    JIRA_API_TOKEN)   JIRA_API_TOKEN="$val" ;;
-    SLACK_BOT_TOKEN)  SLACK_BOT_TOKEN="$val" ;;
+    full_name)         full_name="$val" ;;
+    email)             email="$val" ;;
+    github_username)   github_username="$val" ;;
+    JIRA_EMAIL)        JIRA_EMAIL="$val" ;;
+    JIRA_API_TOKEN)     JIRA_API_TOKEN="$val" ;;
+    slack_user_id)     slack_user_id="$val" ;;
+    SLACK_USER_TOKEN)  SLACK_USER_TOKEN="$val" ;;
   esac
 done < "$ENV_FILE"
 
@@ -629,18 +631,6 @@ else
   gh_status_line="GitHub: ok ($GH_LOGIN)"
 fi
 
-if [[ -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
-  jira_status_line="Jira: ok"
-else
-  jira_status_line="Jira: not configured"
-fi
-
-if [[ -n "$SLACK_BOT_TOKEN" ]]; then
-  slack_status_line="Slack: ok"
-else
-  slack_status_line="Slack: not configured"
-fi
-
 if [[ -s "$TMPDIR_STANDUP/review_prs" ]]; then
   prs_section+="PRs reviewed:"$'\n'
   prs_section+="$(cat "$TMPDIR_STANDUP/review_prs")"$'\n'
@@ -656,7 +646,53 @@ fi
 all_text="$OUTPUT$prs_section$gh_events_section"
 jira_ids=$(echo "$all_text" | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' | sort -u 2>/dev/null || true)
 
-# ─── Jira ticket name enrichment ──────────────────────────────────────────────
+# ─── Jira: assigned + updated in window (background, runs alongside enrichment below) ─
+
+JIRA_ASSIGNED_PID=""
+if [[ -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
+  info "Querying Jira for assigned tickets updated in window..."
+  jira_cutoff_local=$(TZ=America/Toronto date -r "$CUTOFF_EPOCH" '+%Y-%m-%d %H:%M')
+  (
+    myself_resp=$(curl -sf -w '\n%{http_code}' -u "${JIRA_EMAIL}:${JIRA_API_TOKEN}" \
+      "https://cloudbeds.atlassian.net/rest/api/3/myself" 2>&1)
+    myself_status="${myself_resp##*$'\n'}"
+    myself_body="${myself_resp%$'\n'*}"
+    if [[ "$myself_status" != "200" ]]; then
+      echo "myself HTTP $myself_status" > "$TMPDIR_STANDUP/jira_assigned_fail"
+      exit 0
+    fi
+    account_id=$(echo "$myself_body" | jq -r '.accountId // empty' 2>/dev/null || true)
+    if [[ -z "$account_id" ]]; then
+      echo "myself response had no accountId" > "$TMPDIR_STANDUP/jira_assigned_fail"
+      exit 0
+    fi
+    echo "$account_id" > "$TMPDIR_STANDUP/jira_account_id"
+
+    jql="assignee = currentUser() AND updated >= \"${jira_cutoff_local}\" ORDER BY updated DESC"
+    payload=$(python3 -c '
+import json, sys
+print(json.dumps({
+    "jql": sys.argv[1],
+    "fields": ["summary", "status", "issuetype", "updated", "created", "comment"],
+    "maxResults": 50,
+}))
+' "$jql")
+    search_resp=$(curl -sf -w '\n%{http_code}' -u "${JIRA_EMAIL}:${JIRA_API_TOKEN}" \
+      -X POST -H "Content-Type: application/json" \
+      "https://cloudbeds.atlassian.net/rest/api/3/search/jql" \
+      -d "$payload" 2>&1)
+    search_status="${search_resp##*$'\n'}"
+    search_body="${search_resp%$'\n'*}"
+    if [[ "$search_status" != "200" ]]; then
+      echo "search HTTP $search_status" > "$TMPDIR_STANDUP/jira_assigned_fail"
+      exit 0
+    fi
+    echo "$search_body" > "$TMPDIR_STANDUP/jira_assigned_raw"
+  ) &
+  JIRA_ASSIGNED_PID=$!
+fi
+
+# ─── Jira ticket name enrichment (referenced tickets, runs in parallel with the above) ─
 
 jira_enriched=""
 if [[ -n "$jira_ids" && -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
@@ -681,20 +717,158 @@ if [[ -n "$jira_ids" && -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
   done
 fi
 
-# ─── Slack activity enrichment (optional) ─────────────────────────────────────
+if [[ -n "$JIRA_ASSIGNED_PID" ]]; then
+  wait "$JIRA_ASSIGNED_PID" 2>/dev/null || true
+fi
 
-slack_activity=""
-if [[ -n "$SLACK_BOT_TOKEN" ]]; then
-  info "Searching Slack for recent activity..."
-  slack_response=$(curl -sf -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
-    "https://slack.com/api/search.messages?query=from%3A%40${full_name// /+}&sort=timestamp&count=20" \
-    2>/dev/null || true)
+# ─── Jira source status + assigned-in-window formatting ─────────────────────
 
-  if [[ -n "$slack_response" ]] && echo "$slack_response" | jq -e '.ok == true' &>/dev/null; then
-    slack_activity=$(echo "$slack_response" | jq -r '
-      .messages.matches[:15] | .[] |
-      "[\(.channel.name)] \(.text[:120])" ' 2>/dev/null || true)
+jira_assigned_section=""
+if [[ -z "$JIRA_EMAIL" || -z "$JIRA_API_TOKEN" ]]; then
+  jira_status_line="Jira: not configured"
+elif [[ -f "$TMPDIR_STANDUP/jira_assigned_fail" ]]; then
+  jira_status_line="Jira: failed ($(cat "$TMPDIR_STANDUP/jira_assigned_fail"))"
+elif [[ -f "$TMPDIR_STANDUP/jira_assigned_raw" ]]; then
+  jira_status_line="Jira: ok"
+  jira_assigned_section=$(python3 -c '
+import json, sys
+from datetime import datetime
+
+def flatten(node):
+    if isinstance(node, dict):
+        if node.get("type") == "text":
+            return node.get("text", "")
+        parts = [flatten(c) for c in node.get("content", [])]
+        text = " ".join(p for p in parts if p)
+        return text + " " if node.get("type") == "paragraph" else text
+    if isinstance(node, list):
+        return " ".join(flatten(n) for n in node)
+    return ""
+
+account_id = open(sys.argv[1]).read().strip()
+cutoff = datetime.fromisoformat(sys.argv[2].replace("Z", "+00:00"))
+data = json.load(open(sys.argv[3]))
+
+lines = []
+for issue in data.get("issues", []):
+    key = issue["key"]
+    f = issue.get("fields", {})
+    status = (f.get("status") or {}).get("name", "")
+    issuetype = (f.get("issuetype") or {}).get("name", "")
+    updated = f.get("updated", "")
+    summary = f.get("summary", "")
+    url = f"https://cloudbeds.atlassian.net/browse/{key}"
+    lines.append(f"{key} | {status} | {issuetype} | updated={updated} | {summary} | {url}")
+
+    comments = ((f.get("comment") or {}).get("comments")) or []
+    user_comments = []
+    for c in comments:
+        author_id = (c.get("author") or {}).get("accountId", "")
+        if author_id != account_id:
+            continue
+        created = c.get("created", "")
+        try:
+            cdt = datetime.fromisoformat(created.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if cdt < cutoff:
+            continue
+        body_text = " ".join(flatten(c.get("body") or {}).split())[:300]
+        user_comments.append(f"  comment {created}: {body_text}")
+
+    if user_comments:
+        lines.extend(user_comments)
+    else:
+        lines.append("  (no user activity in window: assignee only)")
+
+print("\n".join(lines))
+' "$TMPDIR_STANDUP/jira_account_id" "$CUTOFF_ISO" "$TMPDIR_STANDUP/jira_assigned_raw" 2>/dev/null || true)
+else
+  jira_status_line="Jira: failed (no response)"
+fi
+
+# ─── Slack: messages + blocker signals in window (via user token, optional) ──
+
+slack_messages_section=""
+slack_blocker_section=""
+if [[ -n "$slack_user_id" && -n "$SLACK_USER_TOKEN" ]]; then
+  info "Searching Slack for messages in window..."
+  mkdir -p "$TMPDIR_STANDUP/slack"
+
+  slack_day_epoch="$CUTOFF_EPOCH"
+  today_epoch=$(date -u '+%s')
+  slack_day_pids=()
+  day_count=0
+  while (( slack_day_epoch <= today_epoch )); do
+    day_str=$(date -u -r "$slack_day_epoch" '+%Y-%m-%d')
+    (
+      query="from:<@${slack_user_id}> on:${day_str}"
+      encoded_query=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$query")
+      resp=$(curl -sf -H "Authorization: Bearer $SLACK_USER_TOKEN" \
+        "https://slack.com/api/search.messages?query=${encoded_query}&sort=timestamp&count=50" \
+        2>/dev/null || true)
+      if [[ -n "$resp" ]] && echo "$resp" | jq -e '.ok == true' &>/dev/null; then
+        echo "$resp" > "$TMPDIR_STANDUP/slack/day_${day_str}"
+      else
+        touch "$TMPDIR_STANDUP/slack_fail_${day_str}"
+      fi
+    ) &
+    slack_day_pids+=($!)
+    day_count=$((day_count + 1))
+    slack_day_epoch=$((slack_day_epoch + 86400))
+  done
+  for pid in "${slack_day_pids[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+
+  for f in "$TMPDIR_STANDUP/slack"/day_*; do
+    [[ -f "$f" ]] || continue
+    formatted=$(python3 -c '
+import json, sys
+data = json.load(open(sys.argv[1]))
+for m in data.get("messages", {}).get("matches", []):
+    ts = float(m.get("ts", 0))
+    from datetime import datetime, timezone
+    dt = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+    channel = (m.get("channel") or {}).get("name", "unknown")
+    text = " ".join((m.get("text") or "")[:200].split())
+    permalink = m.get("permalink", "")
+    print(f"{dt} #{channel}: {text}")
+    if permalink:
+        print(f"    {permalink}")
+' "$f" 2>/dev/null || true)
+    [[ -n "$formatted" ]] && slack_messages_section+="$formatted"$'\n'
+  done
+
+  if [[ "$day_count" -gt 0 ]]; then
+    blocker_day=$((CUTOFF_EPOCH - 86400))
+    blocker_day_str=$(date -u -r "$blocker_day" '+%Y-%m-%d')
+    blocker_query="from:<@${slack_user_id}> after:${blocker_day_str} blocked"
+    blocker_encoded=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$blocker_query")
+    blocker_resp=$(curl -sf -H "Authorization: Bearer $SLACK_USER_TOKEN" \
+      "https://slack.com/api/search.messages?query=${blocker_encoded}&sort=timestamp&count=50" \
+      2>/dev/null || true)
+    if [[ -n "$blocker_resp" ]] && echo "$blocker_resp" | jq -e '.ok == true' &>/dev/null; then
+      slack_blocker_section=$(echo "$blocker_resp" | python3 -c '
+import json, sys
+from datetime import datetime, timezone
+data = json.load(sys.stdin)
+for m in data.get("messages", {}).get("matches", []):
+    ts = float(m.get("ts", 0))
+    dt = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+    channel = (m.get("channel") or {}).get("name", "unknown")
+    text = " ".join((m.get("text") or "")[:200].split())
+    permalink = m.get("permalink", "")
+    print(f"{dt} #{channel}: {text}")
+    if permalink:
+        print(f"    {permalink}")
+' 2>/dev/null || true)
+    fi
   fi
+
+  slack_status_line="Slack: ok"
+else
+  slack_status_line="Slack: not configured (set slack_user_id and SLACK_USER_TOKEN in .env, or the skill will use the Slack MCP)"
 fi
 
 # ─── Assemble the data payload ───────────────────────────────────────────────
@@ -754,6 +928,12 @@ if [[ -n "$blocker_text" ]]; then
   DATA_PAYLOAD+="$blocker_text"$'\n'
 fi
 
+if [[ -n "$jira_assigned_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== Jira Assigned Updated In Window ==="$'\n'
+  DATA_PAYLOAD+="$jira_assigned_section"$'\n'
+fi
+
 if [[ -n "$jira_enriched" ]]; then
   DATA_PAYLOAD+=""$'\n'
   DATA_PAYLOAD+="=== Referenced Jira Tickets ==="$'\n'
@@ -764,10 +944,16 @@ elif [[ -n "$jira_ids" ]]; then
   DATA_PAYLOAD+="$jira_ids"$'\n'
 fi
 
-if [[ -n "$slack_activity" ]]; then
+if [[ -n "$slack_messages_section" ]]; then
   DATA_PAYLOAD+=""$'\n'
-  DATA_PAYLOAD+="=== Slack Activity ==="$'\n'
-  DATA_PAYLOAD+="$slack_activity"$'\n'
+  DATA_PAYLOAD+="=== Slack Messages In Window ==="$'\n'
+  DATA_PAYLOAD+="$slack_messages_section"
+fi
+
+if [[ -n "$slack_blocker_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== Slack Blocker Signals ==="$'\n'
+  DATA_PAYLOAD+="$slack_blocker_section"$'\n'
 fi
 
 # ─── Check if there's anything to summarize ──────────────────────────────────
