@@ -262,9 +262,13 @@ export async function runJsInChrome(injectJs, domain, opts = {}) {
     // Try AppleScript first, then JXA — Chrome exposes different profile
     // windows to each, so a tab invisible to one may be visible to the other.
     let lastError;
+    let injected = false;
     for (const exec of [applescriptRunJs, jxaRunJs]) {
       try {
-        exec(injectJs, domain);
+        if (!injected) {
+          exec(injectJs, domain);
+          injected = true;
+        }
         for (let i = 0; i < maxPolls; i++) {
           await sleep(500);
           const result = exec(POLL_JS, domain);
