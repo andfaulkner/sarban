@@ -461,3 +461,92 @@ the script — a repo with more than 15 authored PRs (open+closed+merged
 combined) in its history could silently miss an "Other open PRs (pre-window)"
 entry if it's PR #16+ by recency; not observed in this workspace's repos
 today, but worth knowing if a very active repo trips it later.
+
+## Status — 2026-09-09 — step 4: collapse the skill to two turns (plan item 6)
+
+Branch `feat/standup-speedup`, in place at the workspace root, no worktrees.
+Both SKILL.md files were edited with the Write/Edit tools (the Bash sandbox
+denies writes under `.claude/skills`, confirmed again this step when a
+`python3` rewrite failed with `Operation not permitted`). No unrelated dirty
+files touched.
+
+**Reference run** (`./scripts/standup.sh --activity-log`, sandbox disabled):
+exit 0, 15.8s. Sections printed today: `Standup Data Collection`,
+`Source Status` (`GitHub: ok (andrew-s-faulkner)`, `Jira: ok`,
+`Slack: not configured (...)`), `Commits & Work Per Repo`, `Pull Requests`,
+`GitHub Commits In Window`, `Jira Assigned Updated In Window`,
+`Referenced Jira Tickets`, `Comprehensive Activity Log`.
+`PRs Created In Window` and `PR Detail` were legitimately absent (no PRs
+created or touched in today's window) — both exist in the script and are
+emitted when non-empty.
+
+**`.claude/skills/write-standup-info/SKILL.md` — rewritten (485 → 351 lines):**
+- Structure is now Turn 1 / Turn 2 instead of Steps 0–9.
+- **Turn 1**, one message, four parallel calls: `ToolSearch` loading
+  `mcp__claude_ai_Google_Calendar__list_events` and
+  `mcp__slack__slack_search_public_and_private` together (Slack loaded only so
+  it's ready for the fallback, not called in this turn);
+  `./scripts/standup.sh --activity-log [ARGUMENT]` with
+  `dangerouslyDisableSandbox: true`; two Calendar `list_events` (window +
+  today); `Read .claude/coworkers-common.md`.
+- States plainly that the GitHub CLI cannot reach GitHub inside the sandbox,
+  that the script exits 2 in that case, and that the fix is to rerun
+  unsandboxed — never to run the CLI in-session. Notes `--activity-log` implies
+  `--data-only`.
+- **Turn 2**: status table built from the script's `=== Source Status ===`
+  lines plus a Calendar ok/failed row and the fixed `Gmail` / `Breadcrumbs`
+  failure rows; the per-day Slack MCP searches by user ID run here **only**
+  when the script reported `Slack: not configured` (documented as the one case
+  that adds a turn); the script's `=== Comprehensive Activity Log ===` is
+  printed verbatim (Calendar lines and fallback Slack lines are the only
+  permitted additions); then `=== Standup Summary ===`, `Suggested next
+  steps`, `Blockers` are composed.
+- `--dry-run` now means: print the status table, print the full script output,
+  stop.
+- Bucket A/B is read from `bucket=` in `=== PR Detail ===` (with the real line
+  format quoted) rather than re-derived; the Jira cross-validation rule is read
+  from the `(no user activity in window: assignee only)` marker.
+- Removed every instruction telling the model to run GitHub CLI searches, PR
+  views, an auth check, or Jira MCP JQL itself. Added: those belong in
+  `scripts/standup.sh`, and a missing or wrong section is a script bug to
+  report, not to work around in the session.
+- `allowed-tools` trimmed accordingly (dropped the GitHub CLI entries, the
+  `date`/`cat`/`test`/`find` Bash entries, and the Atlassian MCP entries).
+- Unchanged in substance: argument parsing and examples, calendar filtering,
+  sensitive-content filtering, voice/tone/structure/formatting/content rules for
+  the summary, the Suggested-next-steps priority order, the Blockers rule, and
+  all seven Data Accuracy Rules (rules 5 and 6 reworded to point at `bucket=`
+  and at the script-rendered log; the rules themselves are intact).
+
+**`.claude/skills/write-standup-info-async/SKILL.md` — minimal edit:** its
+`./scripts/standup.sh --data-only` step now says to run with the sandbox
+disabled (with the exit-2 explanation) and notes `--activity-log` may be used
+instead. Nothing else restructured.
+
+**Verification performed:**
+- Every `=== ... ===` header the skill names exists in `scripts/standup.sh` or
+  `scripts/_standup-activity-log.py`: Comprehensive Activity Log, Jira Assigned
+  Updated In Window, PR Detail, Slack Blocker Signals, Slack Messages In
+  Window, Source Status, Standup Summary — all matched by grep.
+- Every flag named (`--activity-log`, `--data-only`, `--allow-partial`) exists
+  in the script's flag parser. `--dry-run` is skill-level only, as before.
+- Every activity-log sub-heading and marker the skill references
+  (`Uncommitted / unpushed`, `Other open PRs (pre-window)`, `PRs awaiting your
+  review`, `Filtered:`, `(opened ..., context only)`, `(no user activity in
+  window: assignee only)`, `Slack: not configured`) matched by grep.
+- `=== PR Detail ===` field names quoted in the skill (`bucket=`, `checks=`,
+  `reviewers=`, `author=`, `created=`, `merged=`) match the f-string at
+  `scripts/standup.sh:664`.
+- Read the finished SKILL.md top to bottom as a fresh agent would; no step
+  depends on conversation context.
+
+**For anyone picking this up next:** the two-turn claim is structural, not yet
+timed end-to-end — a real `/write-standup-info` run should be measured against
+the 2m29s baseline and the under-60s target, ideally on a day with PR activity
+so `=== PRs Created In Window ===` and `=== PR Detail ===` actually render and
+the Bucket A/B path gets exercised. Slack still goes through the MCP fallback
+in this `.env` (no `SLACK_USER_TOKEN`); setting one moves it into the script and
+makes the default a true two turns. `mcp__slack__slack_search_public` and
+`mcp__claude_ai_Google_Calendar__list_calendars` remain in `allowed-tools`
+though the body no longer calls them — harmless pre-approval, worth dropping if
+the list is ever tidied.
