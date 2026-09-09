@@ -205,3 +205,67 @@ Added Notification hook entry.
 2. ~~Completed/cleaned-up sessions~~ — **Done.** Wrapper opens `claude agents` when neither a job dir nor a transcript exists for the UUID.
 3. **Duplicate notifications** — the user still gets TWO notifications (default + terminal-notifier). With the binary wrapper working, the terminal-notifier duplicate (Notification hook in `.claude/settings.json` + `scripts/hooks/notification-redirect.sh`) may now be removable since the default notification's click works correctly. Note: the `PreToolUse`→`PushNotification` wiring of `notification-redirect.sh` is effectively a no-op (the hook reads `message` from top-level stdin JSON, but PreToolUse nests it under `tool_input`).
 4. ~~Non-shell contexts~~ — **Resolved by design.** The binary wrapper intercepts any invocation that resolves `claude` via PATH, regardless of shell type or interactivity.
+
+---
+
+## 2026-09-03 — Working end-to-end fix: open in a TAB of the existing window
+
+The remaining gap ("click still opens a new window, then a second tab") is
+now closed. The click still lands in the throwaway iTerm2 window Claude Code
+creates, but the work is moved into a tab of the user's existing window and
+the throwaway is hidden.
+
+### Pieces
+
+- `scripts/hooks/notification-open-job.sh` (rewritten) — opens `claude
+  attach <id>` in a new tab of the frontmost OTHER iTerm2 window, brings it
+  forward, and closes the throwaway window it was invoked from. Shared by
+  both the native-click path (via the wrapper) and the terminal-notifier
+  click. Exit codes: 0 = tab opened (window id on stdout); 3 = we are the
+  only window, caller should attach in place; 1 = failure.
+- `~/.local/bin/claude` (wrapper) — the attach branch now calls the opener
+  when `ITERM_SESSION_ID` is set; on rc 0 it exits (its shell ends, the
+  opener hides the throwaway), on rc 3/1 it falls back to `attach` in place.
+  Backup at `~/.local/bin/claude.bak-2026-09-03`.
+- `scripts/hooks/notification-redirect.sh` — reads `message` from top level
+  or `tool_input` (PreToolUse), and its terminal-notifier click runs the
+  same opener.
+
+### Two iTerm2 AppleScript rules that were the whole problem
+
+1. **Use the literal `tell application "iTerm"`.** `tell application id
+   "com.googlecode.iterm2"` (or a name held in a variable) resolves without
+   loading iTerm's terminology, so `tabs of <window>` fails with -1700
+   "can't make tabs … into type specifier". This is why every earlier
+   iteration that enumerated tabs silently fell through to opening a new
+   window.
+2. **Materialise the window-id list.** `set wids to id of windows` then
+   iterate `wids`, referencing each window as `window id (wid as integer)`.
+   Iterating `windows`/`id of windows` inline yields references that will
+   not coerce (-1700 again).
+
+### Closing the throwaway window
+
+`close (window id X)` sets the window `visible=false` (the user sees it go)
+but leaves a 0-tab window object in iTerm's scripting list. On profiles that
+keep a window open after its shell exits, `close` alone can leave it
+visible; ending the sessions first, then closing the window, hides it in
+both cases. The lingering invisible object is harmless — `pick-target`
+skips 0-tab windows and `find-own` matches on a live session — and clears on
+iTerm restart.
+
+### Verified
+
+- 26-check behavioural suite with a fake osascript
+  (`tests/cb-agents/test_notification_open.py`, wired into vitest as
+  `tests/cb-agents/notification.test.ts`): find-own/pick-target/open-tab/
+  create-window/close/run-in-place/custom-command/usage.
+- Live against real iTerm2: a simulated throwaway window; the opener opened
+  a new tab in the user's existing window (tab count +1), returned that
+  window's id, and hid the throwaway (`visible=false`).
+
+### Not yet witnessed
+
+A real notification click from a live bg agent. Every component up to and
+including the iTerm2 manipulation is verified; the physical click needs a
+human.

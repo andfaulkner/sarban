@@ -786,6 +786,7 @@ echo ""
 
 wait_for_agent() {
   local agent_name="$1"
+  local agent_id="${2:-}"
   local blocked_since=0
   local blocked_warned=false
 
@@ -794,8 +795,27 @@ wait_for_agent() {
     return 1
   fi
 
+  local state_json=""
+  if [[ -n "$agent_id" ]]; then
+    state_json="$HOME/.claude/jobs/$agent_id/state.json"
+  fi
+
   while true; do
     sleep "$POLL_INTERVAL"
+
+    # Primary signal: check state.json on disk for a non-null output field.
+    # Background agents stay "working" after finishing their prompt because the
+    # session process keeps running. The output field is the real completion
+    # indicator - it's set when the agent produces its final answer.
+    if [[ -n "$state_json" && -f "$state_json" ]]; then
+      local has_output
+      has_output=$(jq -r 'if .output != null and .output != "" then "yes" else "no" end' "$state_json" 2>/dev/null)
+      if [[ "$has_output" == "yes" ]]; then
+        echo "  -> completed"
+        claude stop "$agent_id" &>/dev/null || true
+        return 0
+      fi
+    fi
 
     local state
     state=$(claude agents --json --all 2>/dev/null \
@@ -920,7 +940,10 @@ for (( i=0; i<STEP_COUNT; i++ )); do
     [[ -n "$permissions" ]] && cmd+=(--permission-mode "$permissions")
     cmd+=("$step_prompt")
 
-    if ! "${cmd[@]}" 2>&1 | grep -v '^$'; then
+    launch_output=$("${cmd[@]}" 2>&1) || true
+    filtered_output=$(echo "$launch_output" | grep -v '^$')
+
+    if [[ -z "$filtered_output" ]]; then
       echo "  -> failed to launch agent" >&2
       step_result="launch-failed"
       if [[ "$attempt" -lt "$max_attempts" ]]; then
@@ -929,8 +952,12 @@ for (( i=0; i<STEP_COUNT; i++ )); do
       fi
       break
     fi
+    echo "$filtered_output"
 
-    if wait_for_agent "$attempt_name"; then
+    # Extract the agent ID from claude --bg output (first 8-char hex token)
+    agent_id=$(echo "$filtered_output" | grep -oE '[0-9a-f]{8}' | head -1)
+
+    if wait_for_agent "$attempt_name" "$agent_id"; then
       step_result="done"
       break
     else

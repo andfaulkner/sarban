@@ -5,13 +5,17 @@ The gate decides, byte-by-byte, whether claude's output should be forwarded
 to the terminal, held (while we check if a left-arrow triggered the switch
 to Claude's built-in agents view), flushed (false alarm — cursor movement),
 or dropped entirely with a "bounce" (agents view detected — the supervisor
-sends Esc so claude exits and the cb-agents dashboard is relaunched).
+sends Esc + SIGTERM so claude exits and the cb-agents dashboard is
+relaunched). Also covers _terminate, the teardown helper.
 
 Run directly:  python3 tests/cb-agents/test_attach_gate.py
 """
 
 import importlib.util
+import os
+import signal
 import sys
+import time
 import unittest
 from pathlib import Path
 
@@ -24,6 +28,7 @@ attach = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(attach)
 
 SIG = b"describe a task for a new session"
+ALT_OFF = b"\x1b[?1049l"  # leave alternate screen: claude switching views
 
 
 def actions_of(kind, actions):
@@ -153,6 +158,51 @@ class GateBounceTest(unittest.TestCase):
         self.assertEqual(actions_of("bounce", actions), [("bounce",)])
 
 
+class GateViewSwitchMarkerTest(unittest.TestCase):
+    """The raw leave-alt-screen sequence bounces long before the frame text."""
+
+    def test_marker_triggers_bounce_immediately(self):
+        gate = attach.AttachGate()
+        gate.on_input(b"\x1b[D", 0.0)
+        # First ~98 bytes real claude emits after the key: mode resets and
+        # the alt-screen exit, no readable text at all.
+        chunk = b"\x1b[?2026l\x1b[?1004l\x1b[?25h\x1b[0m\x1b7\x1b[r\x1b8" + ALT_OFF + b"\x1b[>4m"
+        self.assertEqual(gate.on_output(chunk, 0.003), [("bounce",)])
+        self.assertTrue(gate.bounced)
+        self.assertEqual(gate.held, b"")
+        self.assertFalse(gate.holding)
+
+    def test_marker_split_across_chunks(self):
+        gate = attach.AttachGate()
+        gate.on_input(b"\x1b[D", 0.0)
+        self.assertEqual(gate.on_output(b"\x1b[?2026l\x1b[?10", 0.002), [])
+        self.assertEqual(gate.on_output(b"49l\x1b[>4m", 0.004), [("bounce",)])
+
+    def test_marker_ignored_when_not_armed(self):
+        gate = attach.AttachGate()
+        data = b"text" + ALT_OFF
+        self.assertEqual(gate.on_output(data, 1.0), [("write", data)])
+        self.assertFalse(gate.bounced)
+
+    def test_marker_after_scan_window_is_forwarded(self):
+        gate = attach.AttachGate(scan_s=3.0)
+        gate.on_input(b"\x1b[D", 0.0)
+        self.assertEqual(gate.on_output(ALT_OFF, 3.5), [("write", ALT_OFF)])
+        self.assertFalse(gate.bounced)
+
+    def test_enter_alt_screen_alone_does_not_bounce(self):
+        gate = attach.AttachGate()
+        gate.on_input(b"\x1b[D", 0.0)
+        self.assertEqual(gate.on_output(b"\x1b[?1049h\x1b[2J", 0.01), [])
+        self.assertFalse(gate.bounced)
+
+    def test_cursor_move_echo_does_not_bounce(self):
+        gate = attach.AttachGate()
+        gate.on_input(b"\x1b[D", 0.0)
+        self.assertEqual(gate.on_output(b"\x1b[1D", 0.01), [])
+        self.assertFalse(gate.bounced)
+
+
 class GateFlushTest(unittest.TestCase):
     def test_quiet_small_output_flushes_early(self):
         gate = attach.AttachGate(
@@ -172,7 +222,7 @@ class GateFlushTest(unittest.TestCase):
     def test_large_output_without_signature_flushes_at_cap(self):
         gate = attach.AttachGate(hold_cap_s=1.5)
         gate.on_input(b"\x1b[D", now=1.0)
-        big = b"x" * 2000
+        big = b"x" * 8192
         gate.on_output(big, now=1.1)
         actions = gate.on_tick(now=1.4)
         self.assertEqual(actions, [])  # big output -> no quiet flush
@@ -182,7 +232,7 @@ class GateFlushTest(unittest.TestCase):
     def test_new_left_press_extends_hold(self):
         gate = attach.AttachGate(hold_cap_s=1.0)
         gate.on_input(b"\x1b[D", now=1.0)
-        gate.on_output(b"y" * 600, now=1.1)
+        gate.on_output(b"y" * 8192, now=1.1)
         gate.on_input(b"\x1b[D", now=1.8)
         actions = gate.on_tick(now=2.1)  # 1.0s past first press, not second
         self.assertEqual(actions, [])
@@ -203,6 +253,95 @@ class GateMemoryTest(unittest.TestCase):
         for i in range(200):
             gate.on_output(b"z" * 4096, now=float(i))
         self.assertLessEqual(len(gate.held), 1_048_576)
+
+
+def _spawn(code):
+    """Fork a python child running `code`; returns (pid, read_fd)."""
+    r, w = os.pipe()
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover - child
+        os.close(r)
+        os.dup2(w, 1)
+        os.execv(sys.executable, [sys.executable, "-c", code])
+    os.close(w)
+    return pid, r
+
+
+def _reaped(pid):
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return True
+    try:
+        os.waitpid(pid, os.WNOHANG)
+    except ChildProcessError:
+        return True
+    return False
+
+
+class TerminateTest(unittest.TestCase):
+    """_terminate must end the child promptly and always reap it."""
+
+    def test_child_honouring_sigterm_exits_within_grace(self):
+        pid, fd = _spawn("import time; time.sleep(30)")
+        try:
+            t0 = time.time()
+            status = attach._terminate(pid, fd, term_wait_s=1.5)
+            elapsed = time.time() - t0
+            self.assertIsNotNone(status)
+            self.assertEqual(os.WTERMSIG(status), signal.SIGTERM)
+            self.assertLess(elapsed, 1.0)
+            self.assertTrue(_reaped(pid))
+        finally:
+            os.close(fd)
+
+    def test_child_ignoring_sigterm_is_killed_after_grace(self):
+        pid, fd = _spawn(
+            "import signal, time\n"
+            "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(30)"
+        )
+        try:
+            os.read(fd, 16)  # handler installed
+            t0 = time.time()
+            status = attach._terminate(pid, fd, term_wait_s=0.2, kill_wait_s=2.0)
+            elapsed = time.time() - t0
+            self.assertIsNotNone(status)
+            self.assertEqual(os.WTERMSIG(status), signal.SIGKILL)
+            self.assertGreaterEqual(elapsed, 0.2)
+            self.assertLess(elapsed, 1.5)
+            self.assertTrue(_reaped(pid))
+        finally:
+            os.close(fd)
+
+    def test_child_closing_its_pty_before_exit_is_not_killed(self):
+        # claude closes the terminal, then finishes shutting down. An EOF
+        # on the PTY must not be taken as "stuck" and escalated to SIGKILL.
+        pid, fd = _spawn(
+            "import os, signal, sys, time\n"
+            "def bye(*_):\n"
+            "    os.close(1)\n"
+            "    time.sleep(0.3)\n"
+            "    os._exit(0)\n"
+            "signal.signal(signal.SIGTERM, bye)\n"
+            "print('ready', flush=True)\n"
+            "time.sleep(30)"
+        )
+        try:
+            os.read(fd, 16)  # handler installed
+            status = attach._terminate(pid, fd, term_wait_s=1.5)
+            self.assertIsNotNone(status)
+            self.assertTrue(os.WIFEXITED(status), f"status={status}")
+            self.assertEqual(os.WEXITSTATUS(status), 0)
+            self.assertTrue(_reaped(pid))
+        finally:
+            os.close(fd)
+
+    def test_bounce_grace_is_well_under_old_drain_timeout(self):
+        # The old path waited 3 s for claude to quit on Esc before
+        # signalling; claude 2.1.259 never does, so the grace must be short.
+        self.assertLessEqual(attach.BOUNCE_TERM_GRACE_S, 1.5)
 
 
 if __name__ == "__main__":

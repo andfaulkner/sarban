@@ -444,14 +444,47 @@ YELLOW = "\033[33m"
 GREEN = "\033[32m"
 RED = "\033[31m"
 BLUE = "\033[34m"
+MAGENTA = "\033[35m"
+# Black text on a white background (fg 30 + bg 47), used for [C] chain jobs.
+BLACK_ON_WHITE = "\033[30;47m"
 
 # Per-category colour override; anything not listed renders in the default
 # YELLOW. Kept in sync with CATEGORY_COLORS in cb-agents-dash.py (curses
 # pairs there). Every place a category is printed must go through cat_color()
 # so the mapping stays consistent across surfaces.
-CATEGORY_COLORS = {
+_DEFAULT_CATEGORY_COLORS = {
     "AIW": BOLD + BLUE,
+    "PR": BOLD + MAGENTA,
+    "C": BLACK_ON_WHITE,
 }
+
+_ANSI_COLOR_MAP = {
+    "green": BOLD + GREEN,
+    "red": BOLD + RED,
+    "yellow": YELLOW,
+    "cyan": BOLD + CYAN,
+    "blue": BOLD + BLUE,
+    "grey": DIM,
+    "magenta": BOLD + MAGENTA,
+    "inverse": BLACK_ON_WHITE,
+}
+
+TAG_COLORS_FILE = Path.home() / ".claude" / "aiw-tag-colors.json"
+
+
+def _load_ansi_tag_colors():
+    if TAG_COLORS_FILE.exists():
+        try:
+            with open(TAG_COLORS_FILE) as f:
+                raw = json.load(f)
+            return {k: _ANSI_COLOR_MAP[v] for k, v in raw.items() if v in _ANSI_COLOR_MAP}
+        except (json.JSONDecodeError, KeyError, TypeError):
+            pass
+    return {}
+
+
+CATEGORY_COLORS = dict(_DEFAULT_CATEGORY_COLORS)
+CATEGORY_COLORS.update(_load_ansi_tag_colors())
 
 
 def cat_color(cat):
@@ -575,12 +608,14 @@ def _print_job_row(job, sidecar, pin_set):
     pinned = "📌" if job["_id"] in pin_set else "  "
 
     cat_display = f"[{cat}]" if cat else ""
-    cat_padded = f"{cat_display:12s}"
+    # Colour only the chip, then pad outside it - a background colour (e.g.
+    # [C]'s white) must not paint the padding spaces.
+    cat_padded = c(cat_color(cat), cat_display) + " " * max(0, 12 - len(cat_display))
 
     print(
         f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
         f"{c(DIM, created)} {age:>3s} {pinned} "
-        f"{c(cat_color(cat), cat_padded)} {name[:60]}"
+        f"{cat_padded} {name[:60]}"
     )
 
 
