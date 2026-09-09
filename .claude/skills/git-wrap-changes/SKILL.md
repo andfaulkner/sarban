@@ -98,10 +98,6 @@ type: concise description
 - **Types:** `feat` | `fix` | `docs` | `style` | `refactor` | `test` | `chore` | `build` | `ci` | `perf` | `revert` | `claude`
 - Use `claude` type for Claude Code configuration changes (skills, agents, settings)
 - Focus on the **why**, not the **what**
-- **Required co-authorship trailer:** Every commit must include the trailer. Use two `-m` flags:
-  ```bash
-  git commit -m "type: description" -m "Co-Authored-By: Claude <noreply@anthropic.com>"
-  ```
 
 ## PR Creation
 
