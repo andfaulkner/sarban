@@ -47,7 +47,7 @@ _spec.loader.exec_module(_helper)
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
-SORT_MODES = ["date", "name", "category", "state", "age"]
+SORT_MODES = ["date", "name", "category", "state", "age", "mem"]
 GROUP_MODES = ["none", "chain", "category", "date", "state"]
 
 ROW_JOB = "job"
@@ -74,7 +74,7 @@ HEADER_SEGMENTS = [
     ("State    ", "state"),        # 8-char state + space
     ("Date     ", "date"),         # 8-char yy-mm-dd + space
     (" Age ", "age"),              # 4-char right-aligned age + space
-    ("  Mem ", None),              # 5-char right-aligned RSS + space
+    ("  Mem ", "mem"),              # 5-char right-aligned RSS + space
     ("Pin ", None),                # 2-cell pin glyph + 2 spaces
     ("Category     ", "category"), # 12-char category + space
     ("Name", "name"),
@@ -258,6 +258,26 @@ def _skill_name_from_md(path, fallback):
     return m.group(1) if m else fallback
 
 
+def _skill_info_from_md(path, fallback_name):
+    """(name, description) from a SKILL.md/command frontmatter."""
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            head = f.read(2000)
+    except OSError:
+        return (fallback_name, "")
+    if not head.startswith("---"):
+        return (fallback_name, "")
+    nm = re.search(r"^name:\s*(\S+)\s*$", head, re.M)
+    name = nm.group(1) if nm else fallback_name
+    dm = re.search(r"^description:\s*>?\s*\n((?:[ \t]+.+\n?)+)", head, re.M)
+    if dm:
+        desc = " ".join(dm.group(1).split())
+    else:
+        dm = re.search(r"^description:\s*(.+)$", head, re.M)
+        desc = dm.group(1).strip() if dm else ""
+    return (name, desc)
+
+
 def discover_skills(project_dir=None, home_dir=None):
     """
     Names usable after "/" in a prompt: project and user skills
@@ -295,6 +315,39 @@ def discover_skills(project_dir=None, home_dir=None):
             for md in glob.glob(str(base / "commands" / "*.md")):
                 names.add(f"{plugin}:{Path(md).stem}")
     return sorted(n for n in names if n)
+
+
+def discover_skills_with_desc(project_dir=None, home_dir=None):
+    """Like discover_skills but returns {name: description} for popup hints."""
+    project_dir = Path(project_dir or SCRIPT_DIR.parent)
+    home_dir = Path(home_dir or Path.home())
+    result = {}
+
+    def add_dir(base, prefix=""):
+        for md in glob.glob(str(base / "skills" / "*" / "SKILL.md")):
+            name, desc = _skill_info_from_md(md, Path(md).parent.name)
+            result[prefix + name] = desc
+        for md in glob.glob(str(base / "commands" / "*.md")):
+            name, desc = _skill_info_from_md(md, Path(md).stem)
+            result[prefix + name] = desc
+
+    add_dir(project_dir / ".claude")
+    add_dir(home_dir / ".claude")
+
+    installed = home_dir / ".claude" / "plugins" / "installed_plugins.json"
+    try:
+        with open(installed) as f:
+            plugins = json.load(f).get("plugins", {})
+    except (OSError, json.JSONDecodeError, AttributeError):
+        plugins = {}
+    for key, entries in plugins.items():
+        plugin = key.split("@", 1)[0]
+        for entry in entries or []:
+            base = Path(entry.get("installPath", ""))
+            if not base.is_dir():
+                continue
+            add_dir(base, prefix=f"{plugin}:")
+    return result
 
 
 def slash_token(buf, cur):
@@ -499,6 +552,12 @@ def _sort_enriched(items, sort_key):
     if sort_key == "age":
         return sorted(
             items, key=lambda e: (_tier(e), e["updated"]), reverse=True
+        )
+    if sort_key == "mem":
+        return sorted(
+            items,
+            key=lambda e: (_tier(e), e.get("mem_kb") or 0),
+            reverse=True,
         )
     return items
 
@@ -1230,6 +1289,8 @@ class Dashboard:
             self._action_zombie()
         elif ch == ord("S"):
             self._action_settings()
+        elif ch == ord("?"):
+            self._show_help()
         elif ch == curses.KEY_MOUSE:
             self._handle_mouse()
         elif ch == curses.KEY_RESIZE:
@@ -1671,7 +1732,7 @@ class Dashboard:
             )
             foot2 = (
                 " n=new  ^R=rename  c=current  p/t=pin  +/-=tier  a=archive  "
-                "K=stop  x=delete  z=zombies  S=settings  q=quit"
+                "K=stop  x=delete  z=zombies  S=settings  ?=help  q=quit"
             )
             self._safe_addstr(
                 foot_y - 1, 0, foot2[:w],
@@ -1844,6 +1905,12 @@ class Dashboard:
         if getattr(self, "_skills_cache", None) is None:
             self._skills_cache = discover_skills()
         return self._skills_cache
+
+    def _skill_descs(self):
+        """Lazily discovered {name: description} map for popup hints."""
+        if getattr(self, "_skill_descs_cache", None) is None:
+            self._skill_descs_cache = discover_skills_with_desc()
+        return self._skill_descs_cache
 
     def _editor_width(self):
         """Text columns available in the multiline editor box."""
@@ -2018,18 +2085,30 @@ class Dashboard:
     def _draw_completions(self, top, w):
         """Draw the slash-command popup in the rows above the editor box."""
         cands, sel = self._ac
+        descs = self._skill_descs()
         rows = min(len(cands), max(0, top - 1))
         first = top - rows
+        name_col = max((len(c) for c in cands[:rows]), default=0) + 4
         for i in range(rows):
             name = f" /{cands[i]}"
             attr = curses.A_REVERSE if i == sel else curses.color_pair(C_CYAN)
             self._safe_addstr(first + i, 0, " " * w)
             self._safe_addstr(first + i, 1, name[: w - 3], attr)
+            desc = descs.get(cands[i], "")
+            if desc and name_col < w - 4:
+                avail = w - name_col - 2
+                if avail > 10:
+                    shown = (desc[:avail - 1] + "…") if len(desc) > avail else desc
+                    self._safe_addstr(
+                        first + i, name_col, shown,
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
         if rows:
             tip = "  Tab/Enter=complete  ↑/↓=pick  Esc=hide"
+            tip_col = min(w - 1, name_col)
             self._safe_addstr(
-                first, min(w - 1, 2 + max(len(c) for c in cands[:rows]) + 3),
-                tip[: max(0, w - 6 - max(len(c) for c in cands[:rows]))],
+                first, tip_col,
+                tip[: max(0, w - tip_col - 1)],
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
 
@@ -2599,6 +2678,72 @@ class Dashboard:
         self.selected.clear()
         self.reload()
         self.flash_msg = f"Deleted {deleted} job(s)"
+
+    # ── Help overlay ──────────────────────────────────────────────────
+
+    HELP_SECTIONS = [
+        ("Navigation", [
+            ("↑ / ↓", "Move cursor"),
+            ("PgUp / PgDn", "Page up / down"),
+            ("Home / End", "Jump to top / bottom"),
+            ("Space", "Toggle selection"),
+        ]),
+        ("Views", [
+            ("Enter / → / click", "Open job in Claude"),
+            ("v", "Peek transcript"),
+            ("/ or f", "Search / filter"),
+            ("s or Tab", "Cycle sort mode"),
+            ("g", "Cycle group mode"),
+            ("z", "Zombie sub-view"),
+        ]),
+        ("Actions", [
+            ("n", "New background job"),
+            ("Ctrl-R", "Rename job"),
+            ("c", "Toggle current-task"),
+            ("p / t", "Toggle pin"),
+            ("+ / -", "Promote / demote tier"),
+            ("a", "Archive (terminal jobs)"),
+            ("K", "Stop running job"),
+            ("x", "Delete job"),
+        ]),
+        ("Other", [
+            ("S", "Settings"),
+            ("?", "This help"),
+            ("q / Esc", "Quit"),
+        ]),
+    ]
+
+    def _show_help(self):
+        """? : full-screen hotkey reference, dismissed by any key."""
+        while True:
+            h, w = self.scr.getmaxyx()
+            self.scr.erase()
+            self._safe_addstr(0, 0, " Keyboard shortcuts", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            y = 3
+            for section, keys in self.HELP_SECTIONS:
+                if y >= h - 2:
+                    break
+                self._safe_addstr(
+                    y, 2, section,
+                    curses.color_pair(C_CYAN) | curses.A_BOLD,
+                )
+                y += 1
+                for key, desc in keys:
+                    if y >= h - 2:
+                        break
+                    self._safe_addstr(y, 4, f"{key:22s}", curses.A_BOLD)
+                    self._safe_addstr(y, 26, desc)
+                    y += 1
+                y += 1
+            self._safe_addstr(
+                h - 1, 0, " Press any key to close",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch != -1:
+                return
 
     # ── Settings menu ──────────────────────────────────────────────────
 
