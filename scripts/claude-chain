@@ -940,10 +940,11 @@ for (( i=0; i<STEP_COUNT; i++ )); do
     [[ -n "$permissions" ]] && cmd+=(--permission-mode "$permissions")
     cmd+=("$step_prompt")
 
-    launch_output=$("${cmd[@]}" 2>&1) || true
+    launch_exit=0
+    launch_output=$("${cmd[@]}" 2>&1) || launch_exit=$?
     filtered_output=$(echo "$launch_output" | grep -v '^$')
 
-    if [[ -z "$filtered_output" ]]; then
+    if [[ "$launch_exit" -ne 0 ]] || [[ -z "$filtered_output" ]]; then
       echo "  -> failed to launch agent" >&2
       step_result="launch-failed"
       if [[ "$attempt" -lt "$max_attempts" ]]; then

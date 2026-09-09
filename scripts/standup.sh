@@ -47,7 +47,8 @@ email=""
 github_username=""
 JIRA_EMAIL=""
 JIRA_API_TOKEN=""
-SLACK_BOT_TOKEN=""
+slack_user_id=""
+SLACK_USER_TOKEN=""
 
 while IFS= read -r line; do
   line="${line%%#*}"
@@ -57,12 +58,13 @@ while IFS= read -r line; do
   val="${val#\"}" ; val="${val%\"}"
   val="${val#\'}" ; val="${val%\'}"
   case "$key" in
-    full_name)        full_name="$val" ;;
-    email)            email="$val" ;;
-    github_username)  github_username="$val" ;;
-    JIRA_EMAIL)       JIRA_EMAIL="$val" ;;
-    JIRA_API_TOKEN)   JIRA_API_TOKEN="$val" ;;
-    SLACK_BOT_TOKEN)  SLACK_BOT_TOKEN="$val" ;;
+    full_name)         full_name="$val" ;;
+    email)             email="$val" ;;
+    github_username)   github_username="$val" ;;
+    JIRA_EMAIL)        JIRA_EMAIL="$val" ;;
+    JIRA_API_TOKEN)     JIRA_API_TOKEN="$val" ;;
+    slack_user_id)     slack_user_id="$val" ;;
+    SLACK_USER_TOKEN)  SLACK_USER_TOKEN="$val" ;;
   esac
 done < "$ENV_FILE"
 
@@ -74,14 +76,36 @@ fi
 # ─── Parse flags ────────────────────────────────────────────────────────────
 
 DATA_ONLY=false
+ALLOW_PARTIAL=false
+ACTIVITY_LOG=false
 _args=()
 for _arg in "$@"; do
   case "$_arg" in
     --data-only) DATA_ONLY=true ;;
+    --allow-partial) ALLOW_PARTIAL=true ;;
+    --activity-log) ACTIVITY_LOG=true; DATA_ONLY=true ;;
     *) _args+=("$_arg") ;;
   esac
 done
 set -- "${_args[@]}"
+
+# ─── GitHub health check ─────────────────────────────────────────────────────
+
+GH_LOGIN=""
+GH_STATUS="ok"
+GH_STATUS_REASON=""
+
+if ! GH_LOGIN=$(gh api user -q .login 2>&1); then
+  GH_STATUS="failed"
+  GH_STATUS_REASON="$GH_LOGIN"
+  GH_LOGIN=""
+  if [[ "$ALLOW_PARTIAL" == "true" ]]; then
+    warn "gh cannot reach GitHub ($GH_STATUS_REASON). Continuing with --allow-partial."
+  else
+    error "ERROR: gh cannot reach GitHub. If this is running inside the Claude Bash sandbox, rerun with the sandbox disabled."
+    exit 2
+  fi
+fi
 
 # ─── Parse arguments ─────────────────────────────────────────────────────────
 
@@ -150,6 +174,10 @@ print(int(cutoff.timestamp()), day_names[cutoff.weekday()])
 CUTOFF_GIT=$(date -r "$CUTOFF_EPOCH" '+%Y-%m-%dT%H:%M:%S%z')
 CUTOFF_ISO=$(date -u -r "$CUTOFF_EPOCH" '+%Y-%m-%dT%H:%M:%SZ')
 CUTOFF_HUMAN=$(TZ=America/New_York date -r "$CUTOFF_EPOCH" '+%A %B %d, %Y at %I:%M %p %Z')
+CUTOFF_DATE=$(date -u -r "$CUTOFF_EPOCH" '+%Y-%m-%d')
+TODAY_DATE=$(date -u '+%Y-%m-%d')
+CUTOFF_DATE_TORONTO=$(TZ=America/Toronto date -r "$CUTOFF_EPOCH" '+%Y-%m-%d')
+TODAY_DATE_TORONTO=$(TZ=America/Toronto date '+%Y-%m-%d')
 
 info "Cutoff: ${BOLD}$CUTOFF_HUMAN${RESET}"
 info "Author: $full_name <$email> / @$github_username"
@@ -170,6 +198,15 @@ while IFS= read -r repo; do
 done < "$SELECTED_REPOS"
 
 info "Scanning ${#QUALIFYING_REPOS[@]} repos..."
+
+# ─── Scratch dir (created early so the repo-scan loop can write to it) ──────
+
+TMPDIR_STANDUP=$(mktemp -d "${TMPDIR:-/tmp}/standup.XXXXXX")
+trap 'rm -rf "$TMPDIR_STANDUP"' EXIT
+if [[ "$ACTIVITY_LOG" == "true" ]]; then
+  : > "$TMPDIR_STANDUP/activity_local_commits.tsv"
+  : > "$TMPDIR_STANDUP/activity_uncommitted_unpushed.txt"
+fi
 
 # ─── Lockfile-only filter ────────────────────────────────────────────────────
 
@@ -210,7 +247,7 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
   declare -A seen_hashes=()
   commits_section=""
   for branch in "${recent_branches[@]}"; do
-    while IFS='|' read -r hash subject reltime refs; do
+    while IFS=$'\x1e' read -r hash subject reltime refs atepoch; do
       [[ -z "$hash" ]] && continue
       [[ -n "${seen_hashes[$hash]+x}" ]] && continue
       seen_hashes["$hash"]=1
@@ -218,18 +255,41 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
       commits_section+="    $hash - $subject ($reltime)"
       [[ -n "$refs" ]] && commits_section+=" [$refs]"
       commits_section+=$'\n'
+      if [[ "$ACTIVITY_LOG" == "true" ]]; then
+        commit_day=$(TZ=America/Toronto date -r "$atepoch" '+%Y-%m-%d')
+        printf '%s\t%s\t%s\t%s\n' "$commit_day" "$repo" "$hash" "$subject" \
+          >> "$TMPDIR_STANDUP/activity_local_commits.tsv"
+      fi
     done < <(git -C "$repo_dir" log "$branch" \
       --since="$CUTOFF_GIT" \
       --author="$full_name" --author="$email" \
-      --pretty=format:"%h|%s|%cr|%D" \
+      --pretty=format:"%h%x1e%s%x1e%cr%x1e%D%x1e%at" \
+      --abbrev=8 \
       --no-merges 2>/dev/null || true)
   done
   unset seen_hashes
 
-  # Unpushed commits (ahead of upstream)
-  unpushed=$(git -C "$repo_dir" log '@{u}..HEAD' \
-    --pretty=format:"    %h - %s (%cr)" \
-    --no-merges 2>/dev/null || true)
+  # Unpushed commits (ahead of upstream). Prefer the matching-name remote
+  # branch over the configured @{u}, which can be stale (e.g. still tracking
+  # the base branch from before the first push) and would otherwise list the
+  # whole branch as unpushed even when HEAD matches origin/<branch>.
+  upstream_ref=""
+  unpushed_no_upstream=false
+  if git -C "$repo_dir" show-ref --verify --quiet "refs/remotes/origin/${current_branch}"; then
+    upstream_ref="refs/remotes/origin/${current_branch}"
+  elif upstream_ref=$(git -C "$repo_dir" rev-parse --abbrev-ref --symbolic-full-name '@{u}' 2>/dev/null); then
+    :
+  else
+    upstream_ref=""
+    unpushed_no_upstream=true
+  fi
+
+  unpushed=""
+  if [[ -n "$upstream_ref" ]]; then
+    unpushed=$(git -C "$repo_dir" log "${upstream_ref}..HEAD" \
+      --pretty=format:"    %h - %s (%cr)" \
+      --no-merges 2>/dev/null || true)
+  fi
 
   # Uncommitted work
   status_output=$(git -C "$repo_dir" status --porcelain=v1 2>/dev/null || true)
@@ -252,6 +312,13 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
     fi
   fi
 
+  unpushed_block=""
+  if [[ "$unpushed_no_upstream" == "true" ]]; then
+    unpushed_block="  Unpushed (ahead of upstream): no upstream"$'\n'
+  elif [[ -n "$unpushed" ]]; then
+    unpushed_block="  Unpushed (ahead of upstream):"$'\n'"$unpushed"$'\n'
+  fi
+
   if [[ "$has_activity" == "true" ]]; then
     repo_output="[$repo] (branch: $current_branch)"$'\n'
     if [[ ${#recent_branches[@]} -gt 0 ]]; then
@@ -261,14 +328,21 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
       repo_output+="  Commits:"$'\n'
       repo_output+="$commits_section"
     fi
-    if [[ -n "$unpushed" ]]; then
-      repo_output+="  Unpushed (ahead of upstream):"$'\n'
-      repo_output+="$unpushed"$'\n'
+    if [[ -n "$unpushed_block" ]]; then
+      repo_output+="$unpushed_block"
     fi
     if [[ -n "$uncommitted_section" ]]; then
       repo_output+="$uncommitted_section"
     fi
     OUTPUT+="$repo_output"$'\n'
+
+    if [[ "$ACTIVITY_LOG" == "true" && ( -n "$unpushed_block" || -n "$uncommitted_section" ) ]]; then
+      {
+        echo "[$repo] (branch: $current_branch)"
+        [[ -n "$unpushed_block" ]] && printf '%s' "$unpushed_block"
+        [[ -n "$uncommitted_section" ]] && printf '%s' "$uncommitted_section"
+      } >> "$TMPDIR_STANDUP/activity_uncommitted_unpushed.txt"
+    fi
   fi
 done
 
@@ -276,22 +350,29 @@ done
 
 info "Fetching GitHub activity and PRs..."
 
-TMPDIR_STANDUP=$(mktemp -d "${TMPDIR:-/tmp}/standup.XXXXXX")
-trap 'rm -rf "$TMPDIR_STANDUP"' EXIT
+# Companion files that collect (repo,number) pairs feeding === PR Detail ===.
+# Always created up front so the combine step never hits a missing-file glob.
+: > "$TMPDIR_STANDUP/pr_from_created"
+: > "$TMPDIR_STANDUP/pr_from_reviewed"
+: > "$TMPDIR_STANDUP/pr_from_merges"
 
 # Background: GitHub events
 (
-  gh api "/users/$github_username/events" --paginate \
-    --jq ".[] | select(.created_at > \"$CUTOFF_ISO\") | \"\(.type) \(.repo.name) \(.created_at) \(.payload.action // \"\")\"" \
-    2>/dev/null | head -100 > "$TMPDIR_STANDUP/gh_events" || true
+  if gh api "/users/$github_username/events" --paginate \
+      --jq ".[] | select(.created_at > \"$CUTOFF_ISO\") | \"\(.type) \(.repo.name) \(.created_at) \(.payload.action // \"\")\"" \
+      2>/dev/null | head -100 > "$TMPDIR_STANDUP/gh_events"; then
+    :
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_events"
+  fi
 ) &
 GH_EVENTS_PID=$!
 
 # Background: PRs reviewed
 (
-  gh api graphql -f query="
+  if review_json=$(gh api graphql -f query="
 {
-  search(query: \"is:pr reviewed-by:$github_username updated:>$(date -u -r "$CUTOFF_EPOCH" '+%Y-%m-%d') org:cloudbeds\", type: ISSUE, first: 20) {
+  search(query: \"is:pr reviewed-by:$github_username updated:>=${CUTOFF_ISO} org:cloudbeds\", type: ISSUE, first: 50) {
     nodes {
       ... on PullRequest {
         number
@@ -302,16 +383,26 @@ GH_EVENTS_PID=$!
       }
     }
   }
-}" --jq '.data.search.nodes[] | "  #\(.number) [\(.state)] \(.title) (\(.repository.name)) — \(.url)"' \
-    > "$TMPDIR_STANDUP/review_prs" 2>/dev/null || true
+}" 2>/dev/null); then
+    echo "$review_json" | jq -r '.data.search.nodes[] | "  #\(.number) [\(.state)] \(.title) (\(.repository.name)) — \(.url)"' \
+      > "$TMPDIR_STANDUP/review_prs" 2>/dev/null || true
+    echo "$review_json" | jq -r '.data.search.nodes[] | "\(.repository.name),\(.number)"' \
+      > "$TMPDIR_STANDUP/pr_from_reviewed" 2>/dev/null || true
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_review_prs"
+  fi
 ) &
 REVIEW_PRS_PID=$!
 
 # Background: PRs awaiting user's review
 (
-  gh search prs --review-requested="$github_username" --state=open \
-    --json number,title,url,repository,updatedAt,isDraft --limit 30 \
-    --sort updated --order desc 2>/dev/null | python3 -c '
+  if awaiting_json=$(gh search prs --review-requested="$github_username" --state=open \
+      --json number,title,url,repository,updatedAt,isDraft,author --limit 30 \
+      --sort updated --order desc 2>/dev/null); then
+    if [[ "$ACTIVITY_LOG" == "true" ]]; then
+      echo "$awaiting_json" > "$TMPDIR_STANDUP/review_awaiting.json"
+    fi
+    echo "$awaiting_json" | python3 -c '
 import json, sys
 prs = json.load(sys.stdin)
 if prs:
@@ -326,19 +417,94 @@ if prs:
         print(f"  #{num} [{repo_name}] {title}{draft}")
         print(f"    URL: {url}")
 ' 2>/dev/null || true
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_review_awaiting"
+  fi
 ) > "$TMPDIR_STANDUP/review_awaiting" &
 REVIEW_AWAITING_PID=$!
+
+# Background: PRs created in the window
+(
+  if created_json=$(gh search prs --author="$github_username" \
+      --created="${CUTOFF_DATE}..${TODAY_DATE}" \
+      --json number,title,url,state,createdAt,repository,isDraft \
+      --limit 50 -- org:cloudbeds 2>/dev/null); then
+    echo "$created_json" | python3 -c '
+import json, sys
+prs = json.load(sys.stdin)
+for pr in prs:
+    repo = (pr.get("repository") or {}).get("name", "unknown")
+    draft = " (draft)" if pr.get("isDraft") else ""
+    print(f"  #{pr[\"number\"]} [{repo}] {pr[\"state\"]}{draft} created={pr[\"createdAt\"]}")
+    print(f"    URL: {pr[\"url\"]}")
+' > "$TMPDIR_STANDUP/prs_created" 2>/dev/null || true
+    echo "$created_json" | python3 -c '
+import json, sys
+prs = json.load(sys.stdin)
+for pr in prs:
+    repo = (pr.get("repository") or {}).get("name", "unknown")
+    print(f"{repo},{pr[\"number\"]}")
+' > "$TMPDIR_STANDUP/pr_from_created" 2>/dev/null || true
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_prs_created"
+  fi
+) &
+PRS_CREATED_PID=$!
+
+# Background: commits in the window
+(
+  if commits_json=$(gh search commits --author="$github_username" \
+      --committer-date="${CUTOFF_DATE}..${TODAY_DATE}" \
+      --json sha,commit,repository --limit 100 -- org:cloudbeds 2>/dev/null); then
+    if [[ "$ACTIVITY_LOG" == "true" ]]; then
+      echo "$commits_json" > "$TMPDIR_STANDUP/commits_window.json"
+    fi
+    echo "$commits_json" | python3 -c '
+import json, re, sys
+commits = json.load(sys.stdin)
+merge_pat = re.compile(r"Merge pull request #(\d+)")
+merges = []
+for c in commits:
+    repo = (c.get("repository") or {}).get("name", "unknown")
+    sha = (c.get("sha") or "")[:8]
+    commit = c.get("commit") or {}
+    author = commit.get("author") or {}
+    date = author.get("date", "")
+    msg = commit.get("message") or ""
+    subject = msg.split("\n")[0]
+    print(f"{repo} {sha} {date} {subject}")
+    m = merge_pat.search(msg)
+    if m:
+        merges.append(f"{repo},{m.group(1)}")
+with open(sys.argv[1], "w") as f:
+    f.write("\n".join(merges))
+    if merges:
+        f.write("\n")
+' "$TMPDIR_STANDUP/pr_from_merges" > "$TMPDIR_STANDUP/commits_window" 2>/dev/null || true
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_commits_window"
+  fi
+) &
+COMMITS_WINDOW_PID=$!
 
 # Background: authored PRs per repo (batched — 5 concurrent)
 pr_pids=()
 for repo in "${QUALIFYING_REPOS[@]}"; do
   (
-    pr_data=$(gh pr list \
+    : > "$TMPDIR_STANDUP/pr_ids_${repo}"
+    if ! pr_data=$(gh pr list \
       --author "$github_username" \
       --state all \
       --limit 15 \
       --json number,title,createdAt,updatedAt,state,url,headRefName,mergedAt,reviewDecision,isDraft,reviewRequests \
-      --repo "cloudbeds/$repo" 2>/dev/null || true)
+      --repo "cloudbeds/$repo" 2>/dev/null); then
+      touch "$TMPDIR_STANDUP/gh_fail_authored_${repo}"
+      pr_data=""
+    fi
+
+    if [[ "$ACTIVITY_LOG" == "true" && -n "$pr_data" ]]; then
+      echo "$pr_data" > "$TMPDIR_STANDUP/pr_data_${repo}.json"
+    fi
 
     if [[ -n "$pr_data" && "$pr_data" != "[]" ]]; then
       echo "$pr_data" | python3 -c '
@@ -346,12 +512,15 @@ import json, sys
 from datetime import datetime, timezone
 cutoff = datetime.fromtimestamp(int(sys.argv[1]), tz=timezone.utc)
 repo = sys.argv[2]
+ids_path = sys.argv[3]
 prs = json.load(sys.stdin)
 found = False
+ids = []
 for pr in prs:
     updated = datetime.fromisoformat(pr["updatedAt"].replace("Z", "+00:00"))
     if updated < cutoff:
         continue
+    ids.append(str(pr["number"]))
     if not found:
         found = True
         print(f"PRs in {repo}:")
@@ -384,7 +553,11 @@ for pr in prs:
         print(f"    REVIEWERS: {rev_str}")
     if merged_at:
         print(f"    MERGED_AT: {merged_at}")
-' "$CUTOFF_EPOCH" "$repo" 2>/dev/null || true
+with open(ids_path, "w") as f:
+    f.write("\n".join(f"{repo},{i}" for i in ids))
+    if ids:
+        f.write("\n")
+' "$CUTOFF_EPOCH" "$repo" "$TMPDIR_STANDUP/pr_ids_${repo}" 2>/dev/null || true
     fi
   ) > "$TMPDIR_STANDUP/prs_${repo}" &
   pr_pids+=($!)
@@ -400,6 +573,8 @@ done
 wait "$GH_EVENTS_PID" 2>/dev/null || true
 wait "$REVIEW_PRS_PID" 2>/dev/null || true
 wait "$REVIEW_AWAITING_PID" 2>/dev/null || true
+wait "$PRS_CREATED_PID" 2>/dev/null || true
+wait "$COMMITS_WINDOW_PID" 2>/dev/null || true
 for pid in "${pr_pids[@]}"; do
   wait "$pid" 2>/dev/null || true
 done
@@ -418,6 +593,101 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
   fi
 done
 
+prs_created_section=""
+if [[ -s "$TMPDIR_STANDUP/prs_created" ]]; then
+  prs_created_section="$(cat "$TMPDIR_STANDUP/prs_created")"$'\n'
+fi
+
+commits_window_section=""
+if [[ -s "$TMPDIR_STANDUP/commits_window" ]]; then
+  commits_window_section="$(cat "$TMPDIR_STANDUP/commits_window")"$'\n'
+fi
+
+# ─── Per-PR detail (batched — 8 concurrent) ─────────────────────────────────
+
+pr_targets_raw=""
+for repo in "${QUALIFYING_REPOS[@]}"; do
+  [[ -s "$TMPDIR_STANDUP/pr_ids_${repo}" ]] && pr_targets_raw+="$(cat "$TMPDIR_STANDUP/pr_ids_${repo}")"$'\n'
+done
+pr_targets_raw+="$(cat "$TMPDIR_STANDUP/pr_from_created")"$'\n'
+pr_targets_raw+="$(cat "$TMPDIR_STANDUP/pr_from_reviewed")"$'\n'
+pr_targets_raw+="$(cat "$TMPDIR_STANDUP/pr_from_merges")"$'\n'
+pr_targets=$(echo "$pr_targets_raw" | grep -v '^$' | sort -u || true)
+
+pr_detail_pids=()
+while IFS=',' read -r d_repo d_num; do
+  [[ -z "$d_repo" || -z "$d_num" ]] && continue
+  (
+    if pr_json=$(gh pr view "$d_num" -R "cloudbeds/$d_repo" \
+        --json author,createdAt,mergedAt,mergedBy,reviews,reviewRequests,statusCheckRollup,url,title,state,isDraft \
+        2>/dev/null); then
+      echo "$pr_json" > "$TMPDIR_STANDUP/prdetail_${d_repo}_${d_num}"
+    else
+      touch "$TMPDIR_STANDUP/gh_fail_prdetail_${d_repo}_${d_num}"
+    fi
+  ) &
+  pr_detail_pids+=($!)
+
+  # Throttle: max 8 concurrent gh requests
+  if (( ${#pr_detail_pids[@]} >= 8 )); then
+    wait "${pr_detail_pids[0]}" 2>/dev/null || true
+    pr_detail_pids=("${pr_detail_pids[@]:1}")
+  fi
+done <<< "$pr_targets"
+
+for pid in "${pr_detail_pids[@]}"; do
+  wait "$pid" 2>/dev/null || true
+done
+
+pr_detail_section=""
+while IFS=',' read -r d_repo d_num; do
+  [[ -z "$d_repo" || -z "$d_num" ]] && continue
+  detail_file="$TMPDIR_STANDUP/prdetail_${d_repo}_${d_num}"
+  [[ -s "$detail_file" ]] || continue
+  block=$(python3 -c '
+import json, sys
+BOTS = {"greptile-apps", "unblocked", "github-advanced-security", "dependabot", "dependabot[bot]"}
+repo, num, me = sys.argv[1], sys.argv[2], sys.argv[3]
+data = json.load(sys.stdin)
+author = (data.get("author") or {}).get("login", "")
+state = data.get("state", "")
+created = data.get("createdAt", "")
+merged = data.get("mergedAt") or "-"
+merged_by = (data.get("mergedBy") or {}).get("login") or "-"
+bucket = "A" if author == me else "B"
+checks = data.get("statusCheckRollup") or []
+total = len(checks)
+success = sum(1 for c in checks if (c.get("conclusion") or c.get("state") or "").upper() in ("SUCCESS", "NEUTRAL"))
+rr = data.get("reviewRequests") or []
+reviewers = [r.get("login") or r.get("name") for r in rr if (r.get("login") or r.get("name")) and (r.get("login") or r.get("name")) not in BOTS]
+rev_str = ", ".join(reviewers) if reviewers else "-"
+print(f"#{num} {repo} | {state} | author={author} | created={created} | merged={merged} by={merged_by} | bucket={bucket} | checks={success}/{total} | reviewers={rev_str}")
+for rv in data.get("reviews") or []:
+    rlogin = (rv.get("author") or {}).get("login", "")
+    if rlogin != me or rlogin in BOTS:
+        continue
+    print(f"  review: {rv.get(\"state\", \"\")} {rv.get(\"submittedAt\", \"\")}")
+' "$d_repo" "$d_num" "$github_username" < "$detail_file" 2>/dev/null || true)
+  [[ -n "$block" ]] && pr_detail_section+="$block"$'\n'
+done <<< "$pr_targets"
+
+# ─── Aggregate GitHub source status ─────────────────────────────────────────
+
+gh_call_failures=()
+for f in "$TMPDIR_STANDUP"/gh_fail_*; do
+  [[ -e "$f" ]] || continue
+  gh_call_failures+=("$(basename "$f" | sed 's/^gh_fail_//')")
+done
+
+if [[ "$GH_STATUS" == "failed" ]]; then
+  gh_status_line="GitHub: failed (${GH_STATUS_REASON:-unreachable})"
+elif [[ ${#gh_call_failures[@]} -gt 0 ]]; then
+  gh_failed_list=$(IFS=,; echo "${gh_call_failures[*]}")
+  gh_status_line="GitHub: ok ($GH_LOGIN) — degraded: $gh_failed_list failed"
+else
+  gh_status_line="GitHub: ok ($GH_LOGIN)"
+fi
+
 if [[ -s "$TMPDIR_STANDUP/review_prs" ]]; then
   prs_section+="PRs reviewed:"$'\n'
   prs_section+="$(cat "$TMPDIR_STANDUP/review_prs")"$'\n'
@@ -430,10 +700,56 @@ fi
 
 # ─── Extract referenced Jira ticket IDs ─────────────────────────────────────
 
-all_text="$OUTPUT$prs_section$gh_events_section"
+all_text="$OUTPUT$prs_section$gh_events_section$commits_window_section$prs_created_section$pr_detail_section"
 jira_ids=$(echo "$all_text" | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' | sort -u 2>/dev/null || true)
 
-# ─── Jira ticket name enrichment ──────────────────────────────────────────────
+# ─── Jira: assigned + updated in window (background, runs alongside enrichment below) ─
+
+JIRA_ASSIGNED_PID=""
+if [[ -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
+  info "Querying Jira for assigned tickets updated in window..."
+  jira_cutoff_local=$(TZ=America/Toronto date -r "$CUTOFF_EPOCH" '+%Y-%m-%d %H:%M')
+  (
+    myself_resp=$(curl -sf -w '\n%{http_code}' -u "${JIRA_EMAIL}:${JIRA_API_TOKEN}" \
+      "https://cloudbeds.atlassian.net/rest/api/3/myself" 2>&1)
+    myself_status="${myself_resp##*$'\n'}"
+    myself_body="${myself_resp%$'\n'*}"
+    if [[ "$myself_status" != "200" ]]; then
+      echo "myself HTTP $myself_status" > "$TMPDIR_STANDUP/jira_assigned_fail"
+      exit 0
+    fi
+    account_id=$(echo "$myself_body" | jq -r '.accountId // empty' 2>/dev/null || true)
+    if [[ -z "$account_id" ]]; then
+      echo "myself response had no accountId" > "$TMPDIR_STANDUP/jira_assigned_fail"
+      exit 0
+    fi
+    echo "$account_id" > "$TMPDIR_STANDUP/jira_account_id"
+
+    jql="assignee = currentUser() AND updated >= \"${jira_cutoff_local}\" ORDER BY updated DESC"
+    payload=$(python3 -c '
+import json, sys
+print(json.dumps({
+    "jql": sys.argv[1],
+    "fields": ["summary", "status", "issuetype", "updated", "created", "comment"],
+    "maxResults": 50,
+}))
+' "$jql")
+    search_resp=$(curl -sf -w '\n%{http_code}' -u "${JIRA_EMAIL}:${JIRA_API_TOKEN}" \
+      -X POST -H "Content-Type: application/json" \
+      "https://cloudbeds.atlassian.net/rest/api/3/search/jql" \
+      -d "$payload" 2>&1)
+    search_status="${search_resp##*$'\n'}"
+    search_body="${search_resp%$'\n'*}"
+    if [[ "$search_status" != "200" ]]; then
+      echo "search HTTP $search_status" > "$TMPDIR_STANDUP/jira_assigned_fail"
+      exit 0
+    fi
+    echo "$search_body" > "$TMPDIR_STANDUP/jira_assigned_raw"
+  ) &
+  JIRA_ASSIGNED_PID=$!
+fi
+
+# ─── Jira ticket name enrichment (referenced tickets, runs in parallel with the above) ─
 
 jira_enriched=""
 if [[ -n "$jira_ids" && -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
@@ -458,20 +774,166 @@ if [[ -n "$jira_ids" && -n "$JIRA_EMAIL" && -n "$JIRA_API_TOKEN" ]]; then
   done
 fi
 
-# ─── Slack activity enrichment (optional) ─────────────────────────────────────
+if [[ -n "$JIRA_ASSIGNED_PID" ]]; then
+  wait "$JIRA_ASSIGNED_PID" 2>/dev/null || true
+fi
 
-slack_activity=""
-if [[ -n "$SLACK_BOT_TOKEN" ]]; then
-  info "Searching Slack for recent activity..."
-  slack_response=$(curl -sf -H "Authorization: Bearer $SLACK_BOT_TOKEN" \
-    "https://slack.com/api/search.messages?query=from%3A%40${full_name// /+}&sort=timestamp&count=20" \
-    2>/dev/null || true)
+# ─── Jira source status + assigned-in-window formatting ─────────────────────
 
-  if [[ -n "$slack_response" ]] && echo "$slack_response" | jq -e '.ok == true' &>/dev/null; then
-    slack_activity=$(echo "$slack_response" | jq -r '
-      .messages.matches[:15] | .[] |
-      "[\(.channel.name)] \(.text[:120])" ' 2>/dev/null || true)
+jira_assigned_section=""
+if [[ -z "$JIRA_EMAIL" || -z "$JIRA_API_TOKEN" ]]; then
+  jira_status_line="Jira: not configured"
+elif [[ -f "$TMPDIR_STANDUP/jira_assigned_fail" ]]; then
+  jira_status_line="Jira: failed ($(cat "$TMPDIR_STANDUP/jira_assigned_fail"))"
+elif [[ -f "$TMPDIR_STANDUP/jira_assigned_raw" ]]; then
+  jira_status_line="Jira: ok"
+  jira_assigned_section=$(python3 -c '
+import json, sys
+from datetime import datetime
+
+def flatten(node):
+    if isinstance(node, dict):
+        if node.get("type") == "text":
+            return node.get("text", "")
+        parts = [flatten(c) for c in node.get("content", [])]
+        text = " ".join(p for p in parts if p)
+        return text + " " if node.get("type") == "paragraph" else text
+    if isinstance(node, list):
+        return " ".join(flatten(n) for n in node)
+    return ""
+
+account_id = open(sys.argv[1]).read().strip()
+cutoff = datetime.fromisoformat(sys.argv[2].replace("Z", "+00:00"))
+data = json.load(open(sys.argv[3]))
+
+lines = []
+for issue in data.get("issues", []):
+    key = issue["key"]
+    f = issue.get("fields", {})
+    status = (f.get("status") or {}).get("name", "")
+    issuetype = (f.get("issuetype") or {}).get("name", "")
+    updated = f.get("updated", "")
+    summary = f.get("summary", "")
+    url = f"https://cloudbeds.atlassian.net/browse/{key}"
+    lines.append(f"{key} | {status} | {issuetype} | updated={updated} | {summary} | {url}")
+
+    comments = ((f.get("comment") or {}).get("comments")) or []
+    user_comments = []
+    for c in comments:
+        author_id = (c.get("author") or {}).get("accountId", "")
+        if author_id != account_id:
+            continue
+        created = c.get("created", "")
+        try:
+            cdt = datetime.fromisoformat(created.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        if cdt < cutoff:
+            continue
+        body_text = " ".join(flatten(c.get("body") or {}).split())[:300]
+        user_comments.append(f"  comment {created}: {body_text}")
+
+    if user_comments:
+        lines.extend(user_comments)
+    else:
+        lines.append("  (no user activity in window: assignee only)")
+
+print("\n".join(lines))
+' "$TMPDIR_STANDUP/jira_account_id" "$CUTOFF_ISO" "$TMPDIR_STANDUP/jira_assigned_raw" 2>/dev/null || true)
+else
+  jira_status_line="Jira: failed (no response)"
+fi
+
+# ─── Slack: messages + blocker signals in window (via user token, optional) ──
+
+slack_messages_section=""
+slack_blocker_section=""
+if [[ -n "$slack_user_id" && -n "$SLACK_USER_TOKEN" ]]; then
+  info "Searching Slack for messages in window..."
+  mkdir -p "$TMPDIR_STANDUP/slack"
+
+  slack_day_epoch="$CUTOFF_EPOCH"
+  today_epoch=$(date -u '+%s')
+  slack_day_pids=()
+  day_count=0
+  while (( slack_day_epoch <= today_epoch )); do
+    day_str=$(date -u -r "$slack_day_epoch" '+%Y-%m-%d')
+    (
+      query="from:<@${slack_user_id}> on:${day_str}"
+      encoded_query=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$query")
+      resp=$(curl -sf -H "Authorization: Bearer $SLACK_USER_TOKEN" \
+        "https://slack.com/api/search.messages?query=${encoded_query}&sort=timestamp&count=50" \
+        2>/dev/null || true)
+      if [[ -n "$resp" ]] && echo "$resp" | jq -e '.ok == true' &>/dev/null; then
+        echo "$resp" > "$TMPDIR_STANDUP/slack/day_${day_str}"
+      else
+        touch "$TMPDIR_STANDUP/slack_fail_${day_str}"
+      fi
+    ) &
+    slack_day_pids+=($!)
+    day_count=$((day_count + 1))
+    slack_day_epoch=$((slack_day_epoch + 86400))
+  done
+  for pid in "${slack_day_pids[@]}"; do
+    wait "$pid" 2>/dev/null || true
+  done
+
+  for f in "$TMPDIR_STANDUP/slack"/day_*; do
+    [[ -f "$f" ]] || continue
+    formatted=$(python3 -c '
+import json, sys
+data = json.load(open(sys.argv[1]))
+for m in data.get("messages", {}).get("matches", []):
+    ts = float(m.get("ts", 0))
+    from datetime import datetime, timezone
+    dt = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+    channel = (m.get("channel") or {}).get("name", "unknown")
+    text = " ".join((m.get("text") or "")[:200].split())
+    permalink = m.get("permalink", "")
+    print(f"{dt} #{channel}: {text}")
+    if permalink:
+        print(f"    {permalink}")
+' "$f" 2>/dev/null || true)
+    [[ -n "$formatted" ]] && slack_messages_section+="$formatted"$'\n'
+  done
+
+  if [[ "$day_count" -gt 0 ]]; then
+    blocker_day=$((CUTOFF_EPOCH - 86400))
+    blocker_day_str=$(date -u -r "$blocker_day" '+%Y-%m-%d')
+    blocker_query="from:<@${slack_user_id}> after:${blocker_day_str} blocked"
+    blocker_encoded=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$blocker_query")
+    blocker_resp=$(curl -sf -H "Authorization: Bearer $SLACK_USER_TOKEN" \
+      "https://slack.com/api/search.messages?query=${blocker_encoded}&sort=timestamp&count=50" \
+      2>/dev/null || true)
+    if [[ -n "$blocker_resp" ]] && echo "$blocker_resp" | jq -e '.ok == true' &>/dev/null; then
+      slack_blocker_section=$(echo "$blocker_resp" | python3 -c '
+import json, sys
+from datetime import datetime, timezone
+data = json.load(sys.stdin)
+for m in data.get("messages", {}).get("matches", []):
+    ts = float(m.get("ts", 0))
+    dt = datetime.fromtimestamp(ts, tz=timezone.utc).strftime("%Y-%m-%d %H:%M")
+    channel = (m.get("channel") or {}).get("name", "unknown")
+    text = " ".join((m.get("text") or "")[:200].split())
+    permalink = m.get("permalink", "")
+    print(f"{dt} #{channel}: {text}")
+    if permalink:
+        print(f"    {permalink}")
+' 2>/dev/null || true)
+    fi
   fi
+
+  slack_fail_count=0
+  for f in "$TMPDIR_STANDUP"/slack_fail_*; do
+    [[ -e "$f" ]] && slack_fail_count=$((slack_fail_count + 1))
+  done
+  if (( slack_fail_count > 0 )); then
+    slack_status_line="Slack: degraded ($slack_fail_count day searches failed)"
+  else
+    slack_status_line="Slack: ok"
+  fi
+else
+  slack_status_line="Slack: not configured (set slack_user_id and SLACK_USER_TOKEN in .env, or the skill will use the Slack MCP)"
 fi
 
 # ─── Assemble the data payload ───────────────────────────────────────────────
@@ -483,6 +945,11 @@ DATA_PAYLOAD+="Cutoff ISO: $CUTOFF_ISO"$'\n'
 DATA_PAYLOAD+="Cutoff epoch: $CUTOFF_EPOCH"$'\n'
 DATA_PAYLOAD+="Author: $full_name <$email>"$'\n'
 DATA_PAYLOAD+=""$'\n'
+
+DATA_PAYLOAD+="=== Source Status ==="$'\n'
+DATA_PAYLOAD+="$gh_status_line"$'\n'
+DATA_PAYLOAD+="$jira_status_line"$'\n'
+DATA_PAYLOAD+="$slack_status_line"$'\n'
 
 if [[ -n "$OUTPUT" ]]; then
   DATA_PAYLOAD+="=== Commits & Work Per Repo ==="$'\n'
@@ -497,6 +964,24 @@ if [[ -n "$prs_section" ]]; then
   DATA_PAYLOAD+="$prs_section"
 fi
 
+if [[ -n "$prs_created_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== PRs Created In Window ==="$'\n'
+  DATA_PAYLOAD+="$prs_created_section"
+fi
+
+if [[ -n "$commits_window_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== GitHub Commits In Window ==="$'\n'
+  DATA_PAYLOAD+="$commits_window_section"
+fi
+
+if [[ -n "$pr_detail_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== PR Detail ==="$'\n'
+  DATA_PAYLOAD+="$pr_detail_section"
+fi
+
 if [[ -n "$gh_events_section" ]]; then
   DATA_PAYLOAD+=""$'\n'
   DATA_PAYLOAD+="$gh_events_section"
@@ -506,6 +991,12 @@ if [[ -n "$blocker_text" ]]; then
   DATA_PAYLOAD+=""$'\n'
   DATA_PAYLOAD+="=== User-Reported Blockers ==="$'\n'
   DATA_PAYLOAD+="$blocker_text"$'\n'
+fi
+
+if [[ -n "$jira_assigned_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== Jira Assigned Updated In Window ==="$'\n'
+  DATA_PAYLOAD+="$jira_assigned_section"$'\n'
 fi
 
 if [[ -n "$jira_enriched" ]]; then
@@ -518,15 +1009,23 @@ elif [[ -n "$jira_ids" ]]; then
   DATA_PAYLOAD+="$jira_ids"$'\n'
 fi
 
-if [[ -n "$slack_activity" ]]; then
+if [[ -n "$slack_messages_section" ]]; then
   DATA_PAYLOAD+=""$'\n'
-  DATA_PAYLOAD+="=== Slack Activity ==="$'\n'
-  DATA_PAYLOAD+="$slack_activity"$'\n'
+  DATA_PAYLOAD+="=== Slack Messages In Window ==="$'\n'
+  DATA_PAYLOAD+="$slack_messages_section"
+fi
+
+if [[ -n "$slack_blocker_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== Slack Blocker Signals ==="$'\n'
+  DATA_PAYLOAD+="$slack_blocker_section"$'\n'
 fi
 
 # ─── Check if there's anything to summarize ──────────────────────────────────
 
-if [[ -z "$OUTPUT" && -z "$prs_section" && -z "$gh_events_section" ]]; then
+if [[ -z "$OUTPUT" && -z "$prs_section" && -z "$gh_events_section" \
+      && -z "$prs_created_section" && -z "$commits_window_section" && -z "$pr_detail_section" \
+      && -z "$jira_assigned_section" && -z "$slack_messages_section" && -z "$slack_blocker_section" ]]; then
   echo ""
   warn "No activity found since $CUTOFF_HUMAN"
   echo ""
@@ -537,6 +1036,18 @@ fi
 
 echo "$DATA_PAYLOAD"
 echo ""
+
+# ─── Comprehensive Activity Log (--activity-log only) ──────────────────────
+
+if [[ "$ACTIVITY_LOG" == "true" ]]; then
+  python3 "$SCRIPT_DIR/_standup-activity-log.py" \
+    --tmpdir "$TMPDIR_STANDUP" \
+    --cutoff-date "$CUTOFF_DATE_TORONTO" \
+    --today-date "$TODAY_DATE_TORONTO" \
+    --cutoff-iso "$CUTOFF_ISO" \
+    --github-username "$github_username"
+  echo ""
+fi
 
 # ─── Data-only mode: skip Claude handoff ────────────────────────────────────
 
