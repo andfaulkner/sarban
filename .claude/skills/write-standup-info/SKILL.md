@@ -2,49 +2,42 @@
 name: write-standup-info
 description: >
   Generate a daily standup write-up from git, GitHub, Slack, Jira, and
-  Calendar activity. Verifies each data source at startup and reports gaps.
-  Gathers all sources in parallel, filters by creation date, and produces a
-  detailed activity log plus a concise spoken standup.
+  Calendar activity. One script call gathers git, GitHub, Jira, Slack, and
+  renders the activity log; the skill adds Calendar, prints the source-status
+  table, and composes the spoken standup.
   Suggest when the user mentions standup, daily update, or what they did
   yesterday.
 argument-hint: "[day-name|N] [--dry-run] [blockers...]"
 allowed-tools:
   - Bash(./scripts/standup.sh *)
-  - Bash(date *)
-  - Bash(cat *)
-  - Bash(test *)
-  - Bash(find *)
-  - Bash(gh api *)
-  - Bash(gh search *)
-  - Bash(gh pr *)
   - Read
   - ToolSearch
   - mcp__slack__slack_search_public
   - mcp__slack__slack_search_public_and_private
-  - mcp__slack__slack_read_thread
   - mcp__slack__slack_read_user_profile
-  - mcp__slack__slack_search_users
-  - mcp__claude_ai_Atlassian__atlassianUserInfo
-  - mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql
-  - mcp__claude_ai_Atlassian__getJiraIssue
   - mcp__claude_ai_Google_Calendar__list_events
   - mcp__claude_ai_Google_Calendar__list_calendars
 ---
 
-# write-standup-info — Robust Daily Standup Generator
+# write-standup-info — Daily Standup Generator
 
 ## Overview
 
-Generate a standup update from git commits, GitHub PRs, Slack messages, Jira
-tickets, and Google Calendar events across all selected repos.
+`scripts/standup.sh --activity-log` does all the data gathering: local repo
+scanning, every GitHub query, Jira, Slack (when configured), and it renders the
+Comprehensive Activity Log. This skill runs it once, adds Google Calendar, and
+composes the write-up.
+
+**A default run is two model turns.** Turn 1 fires every call in one message.
+Turn 2 prints and composes. The only thing that adds a turn is Slack falling
+back to the MCP (see Turn 2).
 
 **Input:** `$ARGUMENTS`
 - First token: a **day name** (`friday`, `mon`), a **number** of days back
   (`3`), or absent (default: since previous 9 AM EST).
-- `--dry-run`: print raw gathered data and stop before composing the report.
+- `--dry-run`: print the status table and the script output, then stop.
 - Remaining text: blocker context.
 
-Examples:
 ```
 /write-standup-info                     → since yesterday 9 AM EST
 /write-standup-info friday              → since Friday 9 AM EST (for Mondays)
@@ -53,294 +46,179 @@ Examples:
 /write-standup-info friday blocked on X → include blocker note
 ```
 
----
+Pass the day-name/number token to the script verbatim. Strip `--dry-run` and
+the blocker text before passing.
 
-## Step 0 — Verify Data Sources
+## Turn 1 — Fire everything in one message
 
-**Before doing anything else**, check every data source and build a status
-table. The user must know what is and isn't available.
+Put **all four** of these tool calls in a single message. Do not run them one
+at a time, and do not wait for one before firing the next.
 
-### 0a. Fire these checks in a SINGLE parallel message:
-
-1. **GitHub CLI** — `gh api user -q '.login'`
-2. **Slack MCP (local)** — `ToolSearch("select:mcp__slack__slack_search_public,mcp__slack__slack_search_public_and_private,mcp__slack__slack_read_thread")`
-3. **Jira/Atlassian MCP** — `ToolSearch("select:mcp__claude_ai_Atlassian__atlassianUserInfo,mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql,mcp__claude_ai_Atlassian__getJiraIssue")`
-4. **Google Calendar MCP** — `ToolSearch("select:mcp__claude_ai_Google_Calendar__list_events,mcp__claude_ai_Google_Calendar__list_calendars")`
-5. **Config file** — `Read .env` for `full_name`, `email`, `github_username`, `slack_user_id`
-6. **Slack user ID** — read `slack_user_id` from `.env`. If missing, call
-   `mcp__slack__slack_read_user_profile` (no args) and extract the user ID.
-
-### 0b. Print the status table
-
-After all checks return, print this **before any data gathering**:
+### 1. Load MCP tools
 
 ```
-Data source status:
-  GitHub CLI       ✅ andrew-s-faulkner
-  Slack MCP        ✅ U073M8K9A73 (searched by user ID)
-  Jira/Atlassian   ✅ Andrew Faulkner
-  Google Calendar  ✅ connected
-  Gmail            ❌ not available — email activity excluded
-  Breadcrumbs      ❌ not installed — local session work excluded
+ToolSearch("select:mcp__claude_ai_Google_Calendar__list_events,mcp__slack__slack_search_public_and_private")
 ```
 
-For each source, show ✅ or ❌ with a brief note. **If Slack or GitHub fails,
-STOP** — the standup will be too incomplete. If Jira or Calendar fails, continue
-but note it.
+Calendar is always used. The Slack tools are loaded here only so they are ready
+if the script reports `Slack: not configured` — do not call them in this turn.
 
-**HARD RULE:** Never silently produce partial output. Every gap must appear in
-this table.
-
----
-
-## Step 1 — Compute Time Window
-
-Run the standup.sh script in data-only mode — it handles all day-name parsing,
-9 AM EST boundary logic, and local repo scanning:
+### 2. Run the script — **sandbox disabled**
 
 ```bash
-./scripts/standup.sh --data-only [ARGUMENT_IF_PROVIDED]
+./scripts/standup.sh --activity-log [ARGUMENT]
 ```
 
-**Extract the `Cutoff ISO:` line** from its output. This is the authoritative
-cutoff timestamp. Use it for ALL subsequent queries. Do NOT compute your own
-timestamps.
+Run this with `dangerouslyDisableSandbox: true`. **`gh` cannot reach GitHub from
+inside the Bash sandbox**, so the script checks up front and **exits 2** with
+`[standup] ERROR: gh cannot reach GitHub...`. If you see that, rerun the same
+command with the sandbox disabled. Do **not** fall back to running `gh`
+yourself, and do not use `--allow-partial` unless the user asks for a degraded
+run. `--activity-log` implies `--data-only`; they cannot be requested
+separately.
 
-Also extract `Cutoff epoch:` for any epoch-based comparisons.
+### 3. Google Calendar
 
----
+Two `mcp__claude_ai_Google_Calendar__list_events` calls, both in this message:
+- the standup window (lookback, for OOO and work context)
+- today 00:00 → 23:59 local (for the "Today:" section), `pageSize: 20`
 
-## Step 2 — Parallel Data Gathering
+You do not have the script's cutoff yet in this turn. Use the argument to pick
+a reasonable window (default: yesterday 00:00 → now). Trim against the real
+`Cutoff ISO:` in Turn 2.
 
-**Fire ALL of the following in a SINGLE message.** These are independent
-queries that must run concurrently:
-
-### 2a. Slack: your messages (by user ID)
-
-**MUST use Slack user ID**, never display name. Display-name queries silently
-return zero results.
-
-For each day in the window, search:
-```
-mcp__slack__slack_search_public
-query: "from:<@SLACK_USER_ID> on:YYYY-MM-DD"
-sort: "timestamp"
-response_format: "concise"
-```
-
-If the window spans multiple days, fire one search per day — all in the same
-parallel message.
-
-### 2b. Slack: blocker detection
-
-```
-mcp__slack__slack_search_public_and_private
-query: "from:<@SLACK_USER_ID> (blocked OR blocking OR waiting on OR stuck)"
-```
-
-### 2c. GitHub: PRs authored (BY CREATION DATE)
-
-```bash
-gh search prs --author=USERNAME --created=YYYY-MM-DD..YYYY-MM-DD \
-  --json title,url,state,createdAt,repository,number --limit 50 \
-  -- org:cloudbeds
-```
-
-**CRITICAL: use `--created`, not `--updated`.** A PR belongs to the day it was
-created, not the day it was pushed or merged.
-
-### 2d. GitHub: commits authored
-
-```bash
-gh search commits --author=USERNAME --committer-date=YYYY-MM-DD..YYYY-MM-DD \
-  --json sha,commit,repository --limit 100 -- org:cloudbeds
-```
-
-### 2e. GitHub: PRs reviewed (Bucket B)
-
-```bash
-gh search prs --reviewed-by=USERNAME --updated=YYYY-MM-DD..YYYY-MM-DD \
-  --json title,url,state,repository,number,author --limit 50 \
-  -- org:cloudbeds
-```
-
-### 2f. GitHub: open PRs (for "today" section)
-
-```bash
-gh search prs --author=USERNAME --state=open \
-  --json title,url,state,createdAt,repository,number --limit 20 \
-  -- org:cloudbeds
-```
-
-### 2g. Jira: assigned tickets with activity
-
-```
-mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql
-jql: assignee = currentUser() AND updated >= "START_DATE" AND updated <= "END_DATE" ORDER BY updated DESC
-fields: ["summary", "status", "issuetype", "priority", "assignee", "created", "updated", "comment"]
-maxResults: 50
-cloudId: cloudbeds.atlassian.net
-```
-
-### 2h. Google Calendar: today's events (if MCP available)
-
-```
-mcp__claude_ai_Google_Calendar__list_events
-startTime: today 00:00 local
-endTime: today 23:59 local
-pageSize: 20
-```
-
-### 2i. Google Calendar: lookback events (if MCP available)
-
-Query events in the standup window for OOO detection and work context.
-
-### 2j. Breadcrumbs (if installed)
-
-```bash
-for date in <each day in window>; do
-  [ -f "$HOME/.claude/breadcrumbs/$date.md" ] && cat "$HOME/.claude/breadcrumbs/$date.md"
-done
-```
-
-### 2k. Squad members
+### 4. Squad members
 
 ```
 Read .claude/coworkers-common.md
 ```
 
----
+## Turn 2 — Print, then compose
 
-## Step 3 — Date-Window Cross-Check
+### 2a. Status table
 
-After gathering, validate EVERY item against the cutoff:
+Build it from the script's `=== Source Status ===` lines plus what you know:
 
-### PRs: creation date only
-- A PR's standup date = its `createdAt` timestamp. NOT `updatedAt`, NOT
-  `mergedAt`, NOT `closedAt`.
-- If a PR was created before the window but merged/updated during it, it does
-  NOT count as a primary work item for this standup. It may appear as context
-  ("merged previously-opened PR") but not as a headline.
-- If a PR was created during the window, it IS a standup item regardless of its
-  current state.
-
-### Commits: author date
-- Use the `author.date` field, not `committer.date`. These diverge during
-  rebases and cherry-picks.
-
-### Slack: message timestamp
-- The `on:YYYY-MM-DD` modifier already scopes results. Verify any results that
-  look like they might be from adjacent days due to timezone offsets.
-
-### Jira: cross-validate
-- A ticket appears in the standup only if:
-  1. **Assigned to the user**, AND
-  2. **Has in-window activity** (comment authored, worklog logged, status
-     transition, or referenced by a Bucket A commit/PR)
-- Being the assignee alone is not enough. Being a commenter on someone else's
-  ticket is not enough.
-
-### Discard out-of-window items
-Log discarded items to the terminal:
 ```
-Filtered: PR #45 in mfd-core excluded — created 2026-06-08 (before window)
-Filtered: PAYM-16200 excluded — only automation transition in window
+Data source status:
+  GitHub CLI       ✅ andrew-s-faulkner
+  Jira             ✅ ok
+  Slack            ✅ via script (user-ID search)
+  Google Calendar  ✅ connected
+  Gmail            ❌ not available — email activity excluded
+  Breadcrumbs      ❌ not installed — local session work excluded
 ```
 
----
+- GitHub / Jira / Slack rows: copy the script's status verbatim
+  (`ok`, `not configured`, `failed (...)`, `ok ... — degraded: ...`).
+- Calendar row: ✅ if `list_events` returned, ❌ with the reason if it failed.
+- Gmail and Breadcrumbs are always ❌ — those rows are fixed.
+- If GitHub is `failed`, the script already exited 2 and there is nothing to
+  compose — say so and stop. If Jira or Calendar failed, continue with the ❌.
 
-## Step 4 — Classify GitHub Activity
+**HARD RULE:** Never silently produce partial output. Every gap appears here.
 
-Split into two buckets. This classification drives the entire standup.
+### 2b. Slack fallback (only if the script said `not configured`)
 
-### Bucket A — Own Work
-Eligible to become primary standup line items:
-- PRs where `author` = the user (created in window)
-- Commits where `author` = the user
-- PRs linked to Bucket A commits
+If `Source Status` shows `Slack: not configured`, run the searches now — the one
+case that costs an extra turn. Fire them all in one message, one per day in the
+window plus one blocker search, with `mcp__slack__slack_search_public_and_private`:
 
-### Bucket B — Review-Only
-Eligible ONLY for a `• Reviews` summary bullet:
-- PRs the user reviewed, approved, or commented on but did NOT author
-- PRs the user merged but did NOT author any commits in
+```
+query: "from:<@SLACK_USER_ID> on:YYYY-MM-DD", sort: "timestamp",
+       response_format: "concise"
+query: "from:<@SLACK_USER_ID> (blocked OR blocking OR waiting on OR stuck)"
+```
 
-**HARD RULE:** A Bucket B PR never becomes a primary line item. It goes in the
-Reviews bullet or nowhere.
+Get `SLACK_USER_ID` from `.env` (`slack_user_id`), or from
+`mcp__slack__slack_read_user_profile` if it is missing. **User ID only** —
+display-name queries silently return zero results. Fold the results into the
+activity log's day sections and the Blockers section.
 
----
+If Slack is `ok`, the script already printed
+`=== Slack Messages In Window ===` and `=== Slack Blocker Signals ===`. Use
+those and make no Slack calls.
 
-## Step 5 — Calendar Event Filtering (if available)
+### 2c. Print the activity log verbatim
 
-**Skip these from the standup:**
-- Private/confidential events
-- Declined events
-- Team ceremonies everyone attends (standup, refinement, retro, open hour)
-- OOO/PTO events (note these separately)
+The script's `=== Comprehensive Activity Log ===` block is the final artifact.
+**Print it as-is.** Do not regenerate, re-sort, summarize, or drop lines from
+it. It is already grouped by day → repo, and already contains the
+`Uncommitted / unpushed`, `Other open PRs (pre-window)`,
+`PRs awaiting your review`, and `Filtered: ...` sections.
+
+Two additions are allowed, woven into the matching day:
+- Calendar context lines (`Calendar: OOO 10:30–12:30`), after the filtering
+  rules below.
+- Slack lines from the 2b fallback, if it ran.
+
+### 2d. Compose the rest
+
+Then write `=== Standup Summary ===`, `Suggested next steps`, and `Blockers`
+using the rules below.
+
+## Dry-Run Mode
+
+If `--dry-run` was passed:
+
+1. Print the status table (2a).
+2. Print the full script output.
+3. **STOP.** Do not compose the summary, next steps, or blockers.
+
+## Reading the script's output
+
+### Bucket A / Bucket B — read `bucket=` from `=== PR Detail ===`
+
+```
+#492 payment-sdk-workspaces | OPEN | author=andrew-s-faulkner | created=... |
+merged=... by=... | bucket=A | checks=12/14 | reviewers=leandro,cindy
+```
+
+- **`bucket=A`** — the user authored it. Eligible to become a primary standup
+  line item.
+- **`bucket=B`** — the user only reviewed or merged it. Eligible **only** for
+  the single `• Reviews` bullet.
+
+**HARD RULE:** A Bucket B PR never becomes a primary line item, however
+significant it looks. Do not recompute the bucket — the script derived it from
+the real PR author.
+
+### Jira cross-validation — read the assignee-only marker
+
+Under `=== Jira Assigned Updated In Window ===`, a ticket with no comment the
+user authored inside the window prints
+`  (no user activity in window: assignee only)`. Those tickets do **not** become
+standup items — being the assignee alone is not enough. A ticket qualifies when
+it has an in-window comment line, or when its key appears in a Bucket A commit
+or PR title.
+
+### PR dates
+
+The script already applies creation-date attribution: a PR belongs to the day
+it was **created**, not the day it was merged or pushed. A merge in-window of a
+PR opened earlier shows up with an `(opened <date>, context only)` note — treat
+it as context, never as a headline.
+
+### If a section is missing or wrong
+
+Report it as a script bug. `gh`, `gh search`, `gh pr view`, and Jira MCP queries
+belong in `scripts/standup.sh` — do not work around a gap by running them
+yourself in the session.
+
+## Calendar Event Filtering
+
+**Skip:** private/confidential events, declined events, team ceremonies
+everyone attends (standup, refinement, retro, open hour). Note OOO/PTO
+separately.
 
 **Redact:** 1:1s and interviews — include as "1:1" or "interview" without
 naming the other person.
 
-**Include:** Demos, cross-team syncs, planning sessions, shareouts.
+**Include:** demos, cross-team syncs, planning sessions, shareouts.
 
----
+## Output: `=== Standup Summary ===`
 
-## Dry-Run Mode
-
-If `--dry-run` was passed in arguments:
-
-1. Print the status table (Step 0)
-2. Print the raw standup.sh output
-3. Print raw Slack search results
-4. Print raw Jira query results
-5. Print raw Calendar events
-6. Print the date-window cross-check log (what was kept, what was filtered)
-7. Print the Bucket A / Bucket B classification
-8. **STOP.** Do not compose either report.
-
-This lets the user inspect exactly what data feeds the standup before it's
-composed.
-
----
-
-## Step 6 — Output: Comprehensive Activity Log
-
-Under `=== Comprehensive Activity Log ===`, produce a dense, exhaustive
-inventory grouped by date, then by repo:
-
-For each day in the window:
-```
-### Thursday Jun 12
-
-**ai-workspace** (3 commits, 1 PR merged)
-  - b6e4257 refactor(post-pr-to-channel): use Slack API instead of Chrome automation
-  - 9a890b8 docs: clarify conversation norms
-  - PR #6 merged: feat: add UI testing framework…
-  Slack: discussed PAYM-16807 in #booking-engine-support
-  Calendar: OOO 10:30–12:30 (doctor appointment)
-
-**mfd-folio** (1 PR open)
-  - PR #586 still open: feat(payments): PAYM-16579 auth widget pre-pilot fixes
-```
-
-Include:
-- Every commit (hash, subject, time) grouped by repo
-- All PRs with status, URLs, reviewers
-- Uncommitted/unpushed work from standup.sh
-- Slack activity highlights (channel, topic, thread URLs)
-- Jira tickets referenced (ID, name, status, URL)
-- Calendar events for context
-- PRs awaiting the user's review
-- Blocker signals
-- Breadcrumb entries not already captured by other sources
-
-Use ticket IDs freely — this section is for the user's reference, not for
-posting.
-
----
-
-## Step 7 — Output: Standup Summary
-
-Under `=== Standup Summary ===`, write a natural, spoken-aloud standup.
+A natural, spoken-aloud standup.
 
 ### Voice and Tone
 - First person, conversational ("I shipped…", "got it working…",
@@ -372,8 +250,8 @@ Today:
 - Use ticket names when available, not raw IDs, for the spoken standup
 
 ### Content Rules
-- Only include Bucket A work as primary bullets
-- Bucket B (reviews) gets a single `• Reviews` line if any occurred
+- Only Bucket A work becomes primary bullets
+- Bucket B gets a single `• Reviews` line if any occurred
 - Omit CAB tickets (release artifacts)
 - Omit closed tickets unless closed during the window
 - DO NOT include: private DMs, private calendar events, admin housekeeping,
@@ -381,20 +259,16 @@ Today:
 - DO NOT fabricate activity not found in any data source
 
 ### Sensitive Content
-Filter before composing:
-- HR topics (performance reviews, compensation, disciplinary)
-- Customer PII
-- Security incidents
-- Confidential business discussions
+Filter before composing: HR topics (performance reviews, compensation,
+disciplinary), customer PII, security incidents, confidential business
+discussions.
 
-If anything is filtered, log to terminal (not to the standup):
+Log anything filtered to the terminal, not into the standup:
 ```
 Filtered from standup: PAYM-XXXX omitted — HR-sensitive content
 ```
 
----
-
-## Step 8 — Output: Suggested Next Steps
+## Output: `Suggested next steps`
 
 Prioritized list of 3–6 items:
 
@@ -407,79 +281,71 @@ Suggested next steps:
 ```
 
 Priority order:
-1. In-flight work (uncommitted, unpushed, draft PRs)
-2. PRs needing your action (approved to merge, changes requested)
+1. In-flight work (uncommitted, unpushed, draft PRs — from the log's
+   `Uncommitted / unpushed` and `Other open PRs (pre-window)` sections)
+2. PRs needing your action (approved to merge, changes requested — from
+   `checks=` and `reviewers=` in `=== PR Detail ===`)
 3. PRs awaiting your review (unblock teammates)
 4. Jira follow-through
 5. Slack follow-ups
 6. Prep work (demos, upcoming meetings from Calendar)
 
----
+## Output: `Blockers`
 
-## Step 9 — Output: Blockers
+If genuine blocking signals turned up (script `=== Slack Blocker Signals ===`,
+the 2b fallback search, or the user's own blocker text in `$ARGUMENTS`):
 
-If Step 2b found genuine blocking signals:
 ```
 Blockers:
 - Waiting on API access from platform team (asked in #platform-eng 2 days ago)
 ```
 
-If NO blockers found, omit this section entirely. Do not fabricate blockers.
-
----
+If none, omit this section entirely. Do not fabricate blockers.
 
 ## Data Accuracy Rules (Non-Negotiable)
 
-These rules have caused repeated corrections in past sessions. They are
-absolute.
+These have caused repeated corrections in past sessions. They are absolute.
 
 ### 1. Slack user IDs only
-**Always** use `from:<@USER_ID>` syntax, never `from:@Display Name`.
-Display-name queries silently return zero results. Get the ID from `.env`
-`slack_user_id` or from `mcp__slack__slack_read_user_profile`.
+Any Slack search you run uses `from:<@USER_ID>`, never `from:@Display Name`.
+Display-name queries silently return zero results.
 
 ### 2. PR attribution = creation date
-A PR belongs to the standup window in which it was **created**. A PR created
-Monday and merged Tuesday is Monday's work. The standup.sh script handles this
-correctly for local PRs — do not override its timestamps. For GitHub search
-results, use `createdAt`, not `updatedAt`.
+A PR belongs to the window in which it was **created**. A PR created Monday and
+merged Tuesday is Monday's work. The script handles this — do not override its
+timestamps or re-derive dates from `updatedAt`.
 
 ### 3. Tool unavailability must be explicit
-If any MCP tool is unavailable, state it in the status table. The standup
-output must note what's missing:
+Every unavailable source appears in the status table, and the standup notes
+what's missing:
 ```
 Note: Calendar data unavailable — meeting context excluded.
 ```
 Never silently produce partial output.
 
 ### 4. Do not compute timestamps
-The cutoff comes from standup.sh. For Slack queries use `on:YYYY-MM-DD`. For
-GitHub searches use `--created` date ranges. Do NOT calculate UTC offsets or
-epoch timestamps manually — let the script or query syntax handle it.
+The cutoff comes from the script's `Cutoff ISO:` / `Cutoff epoch:` lines. Use
+`on:YYYY-MM-DD` for Slack. Do not calculate UTC offsets or epoch timestamps by
+hand.
 
 ### 5. Bucket B never promotes
-A PR where the user is only a reviewer, approver, or merger (not author)
-belongs in Bucket B. It NEVER becomes a primary standup line item, regardless
-of how significant it looks.
+A PR the user only reviewed, approved, or merged (`bucket=B`) belongs in the
+Reviews bullet or nowhere.
 
-### 6. Scan ALL active work-in-progress before composing
-Uncommitted changes, recently-touched branches, and active PRs must all be
-scanned before the output is composed — never compose from a partial picture.
+### 6. Compose from the whole picture
+The activity log already covers uncommitted work, recently-touched branches,
+and active PRs. Read all of it before composing — never compose from the day
+headings alone.
 
 ### 7. Filter trivial items; stay concise
-Filter out trivial/minor items unless explicitly requested. Prefer concise
-summaries by default; expand only on request.
-
----
+Filter trivial/minor items out of the summary unless asked otherwise. The
+activity log stays exhaustive; the summary stays short.
 
 ## Notes
 
-- Time window always looks back to a 9 AM EST boundary (configurable by day
-  name or N days back)
-- Common patterns: normal day (Tue–Fri) = default, Monday = `friday`,
-  post-holiday = `thursday`/`friday`
-- The first token is a day name or number; `--dry-run` can appear anywhere;
-  remaining text is blocker context
-- Adapt the header: "What I did yesterday" for 1-day, "What I worked on since
-  Friday" for friday, etc.
-- Keep conversational but professional — this is for team standup
+- The window always looks back to a 9 AM EST boundary. Common patterns: normal
+  day (Tue–Fri) = default, Monday = `friday`, post-holiday = `thursday`.
+- Adapt the header: "What I did yesterday" for a 1-day window, "What I worked
+  on since Friday" for `friday`.
+- Ticket IDs are fine in the activity log — it is for the user's own reference.
+  The spoken summary uses ticket names instead.
