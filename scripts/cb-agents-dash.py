@@ -1951,6 +1951,10 @@ class Dashboard:
                         cur = line_end(buf, cur)  # shift/cmd-→, End
                     elif seq in ("\x7f", "\x08", "<KEY_BACKSPACE>"):
                         buf, cur = delete_word_left(buf, cur)  # alt-⌫
+                    elif seq.endswith(("27;2;127~", "127;2u")):
+                        if cur > 0:  # shift-⌫ acts as plain backspace
+                            buf = buf[:cur - 1] + buf[cur:]
+                            cur -= 1
                     elif multiline and (
                         seq in ("\r", "\n", "OM")
                         or seq.endswith(("13;2u", "27;2;13~"))
