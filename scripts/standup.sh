@@ -247,7 +247,7 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
   declare -A seen_hashes=()
   commits_section=""
   for branch in "${recent_branches[@]}"; do
-    while IFS='|' read -r hash subject reltime refs atepoch; do
+    while IFS=$'\x1e' read -r hash subject reltime refs atepoch; do
       [[ -z "$hash" ]] && continue
       [[ -n "${seen_hashes[$hash]+x}" ]] && continue
       seen_hashes["$hash"]=1
@@ -263,7 +263,7 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
     done < <(git -C "$repo_dir" log "$branch" \
       --since="$CUTOFF_GIT" \
       --author="$full_name" --author="$email" \
-      --pretty=format:"%h|%s|%cr|%D|%at" \
+      --pretty=format:"%h%x1e%s%x1e%cr%x1e%D%x1e%at" \
       --abbrev=8 \
       --no-merges 2>/dev/null || true)
   done
@@ -923,7 +923,15 @@ for m in data.get("messages", {}).get("matches", []):
     fi
   fi
 
-  slack_status_line="Slack: ok"
+  slack_fail_count=0
+  for f in "$TMPDIR_STANDUP"/slack_fail_*; do
+    [[ -e "$f" ]] && slack_fail_count=$((slack_fail_count + 1))
+  done
+  if (( slack_fail_count > 0 )); then
+    slack_status_line="Slack: degraded ($slack_fail_count day searches failed)"
+  else
+    slack_status_line="Slack: ok"
+  fi
 else
   slack_status_line="Slack: not configured (set slack_user_id and SLACK_USER_TOKEN in .env, or the skill will use the Slack MCP)"
 fi
@@ -1016,7 +1024,8 @@ fi
 # ─── Check if there's anything to summarize ──────────────────────────────────
 
 if [[ -z "$OUTPUT" && -z "$prs_section" && -z "$gh_events_section" \
-      && -z "$prs_created_section" && -z "$commits_window_section" && -z "$pr_detail_section" ]]; then
+      && -z "$prs_created_section" && -z "$commits_window_section" && -z "$pr_detail_section" \
+      && -z "$jira_assigned_section" && -z "$slack_messages_section" && -z "$slack_blocker_section" ]]; then
   echo ""
   warn "No activity found since $CUTOFF_HUMAN"
   echo ""
