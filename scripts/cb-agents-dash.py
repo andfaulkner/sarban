@@ -897,6 +897,24 @@ C_MAGENTA = 7
 C_BLACK_ON_WHITE = 8
 
 TAG_COLORS_FILE = Path.home() / ".claude" / "aiw-tag-colors.json"
+DASH_PREFS_FILE = Path.home() / ".claude" / "aiw-dash-prefs.json"
+
+
+def _load_dash_prefs():
+    if DASH_PREFS_FILE.exists():
+        try:
+            with open(DASH_PREFS_FILE) as f:
+                return json.load(f)
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return {}
+
+
+def _save_dash_prefs(prefs):
+    DASH_PREFS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(DASH_PREFS_FILE, "w") as f:
+        json.dump(prefs, f, indent=2, ensure_ascii=False)
+        f.write("\n")
 
 COLOR_CHOICES = OrderedDict([
     ("green", C_GREEN),
@@ -1959,6 +1977,9 @@ class Dashboard:
         buf, cur = initial, len(initial)
         ac_sel, ac_hidden_for = 0, None
         self._ac = None  # (candidates, selected) while the popup shows
+        if not hasattr(self, "_ac_expand"):
+            prefs = _load_dash_prefs()
+            self._ac_expand = prefs.get("skill_desc_expanded", True)
         curses.curs_set(1)
         if multiline:
             # The tty translates CR to LF by default, which makes Enter (CR)
@@ -1983,6 +2004,9 @@ class Dashboard:
                 self.flash_msg = ""
                 if cands and ch in (curses.KEY_DOWN, curses.KEY_UP):
                     ac_sel = (ac_sel + (1 if ch == curses.KEY_DOWN else -1)) % len(cands)
+                    continue
+                if cands and ch == ord("d"):
+                    self._ac_expand = not self._ac_expand
                     continue
                 if cands and (ch == 9 or (
                         ch in submit_keys and token not in cands)):
@@ -2087,24 +2111,56 @@ class Dashboard:
             self._ac = None
             curses.curs_set(0)
 
+    def _wrap_text(self, text, width):
+        """Word-wrap text into lines of at most `width` columns."""
+        lines = []
+        for chunk in text.split("\n"):
+            while len(chunk) > width:
+                brk = chunk.rfind(" ", 0, width + 1)
+                if brk <= 0:
+                    brk = width
+                lines.append(chunk[:brk])
+                chunk = chunk[brk:].lstrip()
+            lines.append(chunk)
+        return lines
+
     def _draw_completions(self, top, w):
         """Draw the slash-command popup in the rows above the editor box."""
         cands, sel = self._ac
         info = self._skill_hints()
+        expand = getattr(self, "_ac_expand", True)
         rows = min(len(cands), max(0, top - 1))
         if rows <= 0:
             return
-        first = top - rows - 1
         desc_col = max((len(c) for c in cands[:rows]), default=0) + 5
+        inner_w = w - 4
+        sel_extra = 0
+        if expand and 0 <= sel < rows:
+            _, sel_desc = info.get(cands[sel], ("", ""))
+            if sel_desc:
+                sel_hint, _ = info.get(cands[sel], ("", ""))
+                preamble = sel_hint + "  " if sel_hint else ""
+                sel_lines = self._wrap_text(
+                    preamble + sel_desc, inner_w,
+                )
+                sel_extra = len(sel_lines)
+        total_h = rows + sel_extra + 1
+        first = top - total_h
+        if first < 0:
+            rows = max(1, rows + first)
+            sel_extra = max(0, min(sel_extra, top - rows - 1))
+            total_h = rows + sel_extra + 1
+            first = max(0, top - total_h)
         h, _ = self.scr.getmaxyx()
         self._safe_addstr(h - 1, 0, " " * (w - 1))
         border = curses.color_pair(C_DIM) | curses.A_DIM
-        tip = " Tab/Enter ↑↓ Esc "
+        mode_tag = " d=details " if not expand else " d=compact "
+        tip = " Tab/Enter ↑↓ Esc" + mode_tag
         pad = w - 2 - len(tip)
         top_line = "┌" + "─" * max(0, pad) + tip + "┐"
         self._safe_addstr(first, 0, top_line[:w], border)
+        y = first + 1
         for i in range(rows):
-            y = first + 1 + i
             name = f"  /{cands[i]}"
             hint, desc = info.get(cands[i], ("", ""))
             is_sel = i == sel
@@ -2125,15 +2181,32 @@ class Dashboard:
                         hint_attr,
                     )
                 after_name += len(hint) + 1
-            dc = max(desc_col, after_name + 1)
-            if desc and dc < w - 6:
-                avail = w - dc - 2
-                if avail > 8:
-                    shown = (desc[:avail - 1] + "…") if len(desc) > avail else desc
+            if not (expand and is_sel and desc):
+                dc = max(desc_col, after_name + 1)
+                if desc and dc < w - 6:
+                    avail = w - dc - 2
+                    if avail > 8:
+                        shown = (
+                            (desc[:avail - 1] + "…")
+                            if len(desc) > avail else desc
+                        )
+                        self._safe_addstr(
+                            y, dc, shown,
+                            curses.color_pair(C_DIM) | curses.A_DIM,
+                        )
+            y += 1
+            if expand and is_sel and desc and sel_extra > 0:
+                preamble = hint + "  " if hint else ""
+                wrapped = self._wrap_text(preamble + desc, inner_w)
+                for line in wrapped[:sel_extra]:
+                    self._safe_addstr(y, 0, "│", border)
+                    self._safe_addstr(y, 1, " " * (w - 2))
+                    self._safe_addstr(y, w - 1, "│", border)
                     self._safe_addstr(
-                        y, dc, shown,
+                        y, 3, line[:inner_w],
                         curses.color_pair(C_DIM) | curses.A_DIM,
                     )
+                    y += 1
 
     def _draw_editor(self, label, buf, cur, multiline, hint):
         """
