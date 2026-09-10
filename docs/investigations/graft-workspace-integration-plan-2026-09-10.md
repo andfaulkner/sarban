@@ -324,3 +324,81 @@ for r in mfd-remotes mfd-modules mfd-common-permissions; do rsync -aq --exclude 
 DO_NOT_TRACK=1 GRAFT_NO_GITIGNORE=1 GRAFT_NO_IGNORE=1 npx graft build --follow-nested-repos --only-dir repos/mfd-modules --only-dir scripts
 npx graft map --no-refresh; npx graft grep "mfdCommon/" --no-refresh
 ```
+
+## Status — 2026-09-10 — step 1: tooling baseline
+
+Branch `feat/graft-workspace-init` created off `feat/graft-init`. Plan doc committed first
+(`11abaae`).
+
+1. **Local devDependency upgraded.** `npm i -D @nanonets/graft@latest` (proxy env vars stripped,
+   same pattern as `install_pinchtab`; network required `dangerouslyDisableSandbox` since the
+   sandboxed shell has no route to `registry.npmjs.org`). `npx graft version` -> `graft 0.18.0`.
+   `package.json` and `package-lock.json` now pin `^0.18.0`.
+2. **Global install fixed.** The old global at
+   `~/.nvm/versions/node/v24.11.1/lib/node_modules/@nanonets/graft` had no `package.json` and no
+   `bin` symlink, so `command -v graft` resolved to nothing even though the directory existed.
+   Ran `npm rm -g @nanonets/graft` then `npm i -g @nanonets/graft@latest` (44 packages, only
+   peer-dependency ERESOLVE warnings for `tree-sitter-swift`, no failure). Result:
+   `command -v graft` -> `/Users/andrew.faulkner/.nvm/versions/node/v24.11.1/bin/graft`;
+   `graft version` -> `graft 0.18.0`.
+3. **MCP fixed.** `.mcp.json` (local) and `.mcp.json.example` (committed) now carry
+   `"graft": {"type": "stdio", "command": "npx", "args": ["graft", "mcp"]}`, replacing the bare
+   `"command": "graft"` (no `type`) that produced the `ENOENT`. Verified two ways: a piped
+   `npx graft mcp` run exited 0 and (once sandbox was disabled so the process could write its own
+   sync log) printed the expected agent-wiring refresh line, no crash; `claude mcp list` shows
+   `graft: npx graft mcp - ✔ Connected`.
+   - Side note: any `graft` invocation (including `claude mcp list` connecting to the server)
+     triggers graft's own version-upkeep pass, which rewrites `.mcp.json`'s `graft` block back to
+     its own idea of the config (`"command": "graft"`, no `type`, no `npx`). It clobbered my edit
+     once mid-task; I reapplied it. This will keep happening on every graft run until upstream's
+     self-managed block matches the `npx`-wrapped shape — a real risk for `.mcp.json`, but harmless
+     for `.mcp.json.example` since graft doesn't touch files outside the live config.
+   - `claude mcp list` also reported a config diagnostic: `graft` is defined in both `user` and
+     `project` MCP scopes with different endpoints (`user`: `graft mcp`; `project`: `npx graft mcp`
+     after our fix). Not touched here — out of scope for this step, flagged for whoever owns user-
+     level MCP config (`claude mcp remove graft -s user` if the project scope should win).
+4. **`graft init --dry-run --no-agents` diffed against the working tree.** Would touch, in this
+   repo: `.claude/settings.json`, `.claude/helpers/graft-statusline.cjs`,
+   `.claude/helpers/graft-hooks.cjs`, `.claude/skills/graft/SKILL.md`, `.mcp.json` (plus
+   out-of-repo, machine-wide files under `--no-global`, left untouched). Compared each:
+   - `.claude/helpers/graft-hooks.cjs` and `graft-statusline.cjs`: byte-for-byte identical to
+     `dist/claude/shim-template.js`'s `hooksShim()` / `statuslineShim()` output (same resolution
+     order: baked dir, repo `node_modules`, `execDir/../lib`, `npm root -g`, picking the highest
+     version). No change needed; left the hand-fixed files alone.
+   - `.claude/settings.json` hook blocks: matchers and timeouts for `SessionStart`, `UserPromptSubmit`,
+     `PostToolUse` (`post-edit` on `Write|Edit|MultiEdit`, `tool-savings` on
+     `Bash|mcp__graft__|Read|Grep|Glob`), and `Stop` all match `dist/claude/settings-merge.js`
+     exactly. `hooks.js`'s event dispatch also defines `cursor-post-tool`, `cursor-mcp`,
+     `cursor-session-end`, and `post-edit-sync` — all either Cursor-specific or a fused
+     post-edit+stop path only needed by hosts with fewer distinct hook points. Claude Code already
+     wires `post-edit` and `stop` separately, so none of these apply here. No hook added.
+   - `.claude/skills/graft/SKILL.md`: this file already differed from the committed HEAD version
+     before I touched anything — graft's own SessionStart upkeep (`runUpkeep`, triggered by the
+     0.16→0.18 version mismatch at session start) had already rewritten it in the working tree to
+     match the 0.18.0 template (added the "dollars" paragraph under "Report what graft saved").
+     Diffed the working copy against `skill-template.js`'s output: identical. Left it as graft
+     produced it and staged it for commit — this satisfies "port the template delta" since graft
+     did the port itself.
+   - `.mcp.json`: covered above.
+5. **`./cb test`**: 561/588 pass, 20 skipped, 7 failures — all seven are pre-existing Python-curses
+   editor tests in `tests/cb-agents/unit.test.ts` (`_curses.error: must call initscr() first`), and
+   none touch graft files. Confirmed unrelated to this work: re-ran the suite with the Bash sandbox
+   disabled and got the same category of failure (6 of the same tests fail even with a full TTY-
+   capable shell; the 7th only fails inside the sandbox because it needs one more `curses` call).
+   No `graft`-touching test exists in this suite yet (step 3 adds `tests/graft-index/`, step 2 adds
+   `tests/hooks/`).
+6. **SessionStart nag check**: `echo '{}' | CLAUDE_PROJECT_DIR=$PWD node
+   .claude/helpers/graft-hooks.cjs session-start` prints the normal graft orientation block with no
+   "available: run npm i -g" line — the upgrade nag is gone now that global and local are both
+   0.18.0.
+
+**Final state**: `npx graft version` → `graft 0.18.0`. `command -v graft` →
+`/Users/andrew.faulkner/.nvm/versions/node/v24.11.1/bin/graft` (working, not empty). Staged for this
+step's commit (explicit paths): `package.json`, `package-lock.json`, `.mcp.json.example`,
+`.claude/skills/graft/SKILL.md`, this plan doc. `.mcp.json` is local/gitignored and was not staged.
+
+**For step 2**: the `.gitignore` re-admission plan (decision 2) is unaffected by anything found
+here. One new fact to carry forward: expect `.mcp.json`'s `graft` block to drift back to
+`"command": "graft"` on the next graft run in this repo (see point 3) — if step 2's or later steps'
+tooling shells out to `graft`/`npx graft` for real work, re-check `.mcp.json` afterward rather than
+assuming this step's fix is durable.
