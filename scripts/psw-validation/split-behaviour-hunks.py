@@ -77,13 +77,44 @@ def split(base, head, files):
     return behaviour, test_ids
 
 
+HUNK_HEADER = re.compile(r"^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@(.*)$")
+
+
+def renumber(hunks):
+    """Recompute new-side start lines so a patch with hunks dropped stays consistent.
+
+    `git diff -U0` numbers each hunk's new-side start assuming every earlier hunk
+    is applied. Once some hunks are dropped, `git apply` (with no context to
+    anchor on) trusts the stale offset and lands later hunks too low. Rebuild
+    new starts from the old starts plus the net delta of the hunks kept so far.
+    """
+    out, delta = [], 0
+    for hunk in hunks:
+        first, rest = hunk.split("\n", 1)
+        m = HUNK_HEADER.match(first)
+        old_start, old_len = int(m.group(1)), int(m.group(2) or 1)
+        new_len = int(m.group(4) or 1)
+        new_start = old_start + delta if old_len else old_start + delta + 1
+        header = f"@@ -{old_start},{old_len} +{new_start},{new_len} @@{m.group(5)}"
+        out.append(header + "\n" + rest)
+        delta += new_len - old_len
+    return out
+
+
 def render(selected):
-    out, last_header = [], None
+    out, last_header, pending = [], None, []
+
+    def flush_file():
+        out.extend(renumber(pending))
+        pending.clear()
+
     for header, hunk in selected:
         if header != last_header:
+            flush_file()
             out.extend(header)
             last_header = header
-        out.append(hunk)
+        pending.append(hunk)
+    flush_file()
     return "".join(out)
 
 
