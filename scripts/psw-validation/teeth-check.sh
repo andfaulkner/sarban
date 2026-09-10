@@ -9,7 +9,7 @@
 # available.
 #
 # Usage: teeth-check.sh <head_worktree> <base_ref> <out_dir> [group-name ...]
-# Groups are defined in GROUPS below as: name|package|playwright-project|files...
+# Checks are defined in CHECKS below as: name|package|playwright-project|files...
 
 set -uo pipefail
 
@@ -24,7 +24,7 @@ E2E="$WT/packages/e2e-tests"
 mkdir -p "$OUT"
 
 # name|package dir|playwright project|space-separated files
-GROUPS=(
+CHECKS=(
   "creditcard-submit-resolves|payment-sdk|payment-sdk|packages/payment-sdk/src/components/payment-methods/CreditCard/CreditCardForm.tsx"
   "mapping-per-env-fallback|payment-sdk|payment-sdk|packages/payment-sdk/src/queries/useMappingService.ts"
   "bankform-promise-and-paymethod|payment-sdk|payment-sdk|packages/payment-sdk/src/components/payment-methods/Bank/BankForm.tsx"
@@ -66,19 +66,24 @@ build_pkg() {
   (cd "$E2E" && npm run build:harness) > "$OUT/$2.harness.log" 2>&1 || return 1
 }
 
+# Both reporters colour their output and the line reporter overwrites lines with
+# cursor codes, so strip escapes into a .txt copy before matching anything.
+strip_ansi() { perl -pe 's/\e\[[0-9;]*[A-Za-z]//g' "$1" > "${1%.log}.txt"; }
+
 run_tests() {
   local pkg="$1" project="$2" tag="$3"
   (cd "$E2E" && npx playwright test --project="$project" --reporter=line --workers=2) > "$OUT/$tag.e2e.log" 2>&1
-  (cd "$WT/packages/$pkg" && npx jest --silent --ci 2>&1 | tail -30) > "$OUT/$tag.jest.log" 2>&1
+  (cd "$WT/packages/$pkg" && npx jest --silent --ci 2>&1 | tail -40) > "$OUT/$tag.jest.log" 2>&1
+  strip_ansi "$OUT/$tag.e2e.log"; strip_ansi "$OUT/$tag.jest.log"
   local e2e jest
-  e2e="$(grep -E '^\s*[0-9]+ (passed|failed|skipped|flaky)' "$OUT/$tag.e2e.log" | tr -s ' ' | tr '\n' ' ')"
-  jest="$(grep -E '^Tests:' "$OUT/$tag.jest.log" | tr -s ' ')"
-  echo "${e2e:-e2e: no summary} | ${jest:-jest: no summary}"
+  e2e="$(grep -oE '[0-9]+ (passed|failed|flaky|skipped|did not run)' "$OUT/$tag.e2e.txt" | tr '\n' ' ')"
+  jest="$(grep -E '^Tests:' "$OUT/$tag.jest.txt" | tr -s ' ')"
+  echo "e2e: ${e2e:-no summary}| ${jest:-jest: no summary}"
 }
 
 failing_names() {
-  grep -E '^\s+[0-9]+\) \[' "$1" | sed -E 's/^\s+[0-9]+\) //' | cut -c1-160
-  grep -E '^\s+● ' "$2" | sed -E 's/^\s+● //' | sort -u | cut -c1-160
+  grep -E '^\s*[0-9]+\) \[' "${1%.log}.txt" | sed -E 's/^\s*[0-9]+\) //' | cut -c1-160
+  grep -E '^\s*● ' "${2%.log}.txt" | sed -E 's/^\s*● //' | grep -v '›' | sort -u | cut -c1-160
 }
 
 git -C "$WT" checkout -q -- . 2>/dev/null || true
@@ -103,7 +108,7 @@ for pkg_proj in "payment-sdk|payment-sdk" "payment-tokenization|tokenization"; d
   echo "| baseline ($pkg) | none | $res | |" >> "$SUMMARY"
 done
 
-for g in "${GROUPS[@]}"; do
+for g in "${CHECKS[@]}"; do
   IFS='|' read -r name pkg proj files <<< "$g"
   if [ ${#ONLY[@]} -gt 0 ] && ! printf '%s\n' "${ONLY[@]}" | grep -qx "$name"; then continue; fi
   echo "== $name"
