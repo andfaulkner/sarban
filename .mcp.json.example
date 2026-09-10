@@ -16,6 +16,14 @@
         "clientId": "#############.##############",
         "callbackPort": 3118
       }
+    },
+    "graft": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "graft",
+        "mcp"
+      ]
     }
   }
 }
