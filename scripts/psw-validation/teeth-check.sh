@@ -19,7 +19,7 @@ OUT="${3:?out dir}"
 shift 3
 ONLY=("$@")
 
-TEST_ID_RE='data-testid|TEST_IDS|testIds|psdk-|ptok-'
+TEST_ID_RE='data-testid|TEST_IDS|[Tt]est ?[Ii][Dd]s?|psdk-|ptok-'
 E2E="$WT/packages/e2e-tests"
 mkdir -p "$OUT"
 
@@ -28,9 +28,12 @@ CHECKS=(
   "creditcard-submit-resolves|payment-sdk|payment-sdk|packages/payment-sdk/src/components/payment-methods/CreditCard/CreditCardForm.tsx"
   "mapping-per-env-fallback|payment-sdk|payment-sdk|packages/payment-sdk/src/queries/useMappingService.ts"
   "bankform-promise-and-paymethod|payment-sdk|payment-sdk|packages/payment-sdk/src/components/payment-methods/Bank/BankForm.tsx"
-  "paymentelement-loading-and-scope-div|payment-sdk|payment-sdk|packages/payment-sdk/src/components/payment-element/PaymentElement.tsx packages/payment-sdk/src/components/payment-methods/CreditCard/GenericCardForm.tsx"
-  "usegateway-401-onauthexpired|payment-tokenization|tokenization|packages/payment-tokenization/src/hooks/useGateway.ts packages/payment-tokenization/src/@types/gateway.ts"
-  "cardtokenform-validateonblur-onauthexpired|payment-tokenization|tokenization|packages/payment-tokenization/src/components/CardTokenForm.tsx packages/payment-tokenization/src/components/PaymentCardForm.tsx"
+  # Test hooks with DOM effects (hidden loading div, wrapper div, test ids), not a
+  # logic fix. Reverting them fails selector-based tests, which proves little.
+  "paymentelement-dom-test-hooks|payment-sdk|payment-sdk|packages/payment-sdk/src/components/payment-element/PaymentElement.tsx packages/payment-sdk/src/components/payment-methods/CreditCard/GenericCardForm.tsx"
+  # One feature across four files: the 401 -> onAuthExpired path plus the
+  # validateOnBlur passthrough. Partial reverts do not compile.
+  "onauthexpired-401-validateonblur|payment-tokenization|tokenization|packages/payment-tokenization/src/hooks/useGateway.ts packages/payment-tokenization/src/@types/gateway.ts packages/payment-tokenization/src/components/CardTokenForm.tsx packages/payment-tokenization/src/components/PaymentCardForm.tsx"
 )
 
 # Build a reverse patch of the branch's changes to the given files, dropping
@@ -47,7 +50,9 @@ revert_behaviour() {
       /^diff --git/ { flush(); if (header != "") printf "%s%s", header, out; header = ""; out = ""; }
       /^(diff --git|index |--- |\+\+\+ )/ { header = header $0 "\n"; next }
       /^@@/ { flush(); hunk = $0 "\n"; next }
-      /^[+-]/ { hunk = hunk $0 "\n"; if ($0 !~ re && $0 !~ /^[+-][[:space:]]*$/) keep = 1; next }
+      # A hunk is behaviour only if some changed line is neither a test-id line
+      # nor pure punctuation/whitespace (closing braces of a test-id block).
+      /^[+-]/ { hunk = hunk $0 "\n"; if ($0 !~ re && $0 !~ /^[+-][[:space:]]*[][{}();,]*[[:space:]]*$/) keep = 1; next }
       { hunk = hunk $0 "\n" }
       END { flush(); if (header != "") printf "%s%s", header, out }
     ' >> "$patch"

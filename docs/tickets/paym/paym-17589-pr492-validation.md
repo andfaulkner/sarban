@@ -68,3 +68,28 @@ No `pay-by-link/src` changes, but the normalised main bundle still differs: `@cl
 ### Step 1 conclusion
 
 The 8.4k lines of test code do not reach any shipped artifact. What ships is exactly the 19 source files in the PR (of which 7 carry behaviour), plus their effect on the PBL bundle through the workspace link. No dependency changed. Reports: `report/summary.md`, `report/*.sourcemap.md`, `report/*.diff` in the run's out dir (not committed; regenerate with the script).
+
+## Step 3 - Teeth check (does a test go red when each fix is removed?)
+
+Script: `scripts/psw-validation/teeth-check.sh <head_worktree> <base_ref> <out> [group ...]`. It runs in a scratch worktree of the branch head. For each group it builds a reverse patch of the branch's changes to the listed files, drops hunks that only add test ids, applies it, rebuilds the package with turbo, rebuilds the e2e harness, then runs that package's tier 1 Playwright project and its Jest suite. The worktree is restored after every group. Ran 2026-09-10 against `f4ecc2df` with base `ceb535a2`.
+
+Baseline (nothing reverted): payment-sdk e2e 72 passed, Jest 195 passed / 1 skipped; payment-tokenization e2e 56 passed / 2 skipped, Jest 982 passed. (One baseline repeat had a single payment-sdk e2e failure, `card-stripe.spec.ts` "valid card: validate() true ... onSubmit receives a cbpm1_ hash", `expect(true)` got `false`; carried into step 5 as a flake candidate.)
+
+| Behaviour change reverted | Files | Result | What went red |
+| --- | --- | --- | --- |
+| `CreditCardForm.submit()` resolves `{success:false}` on token / payment-method / hash errors | `CreditCardForm.tsx` | e2e 3 failed / 69 passed; Jest unchanged | `card-stripe.spec.ts` "a failed hash request is reported to /error ..."; `guest-billing-l10n-theme.spec.ts` x2 (BEng guest without address1; billing_address_fields from settings) |
+| Per-env mapping fallback (PAYM-17463) | `useMappingService.ts` | e2e 1 failed / 71 passed; Jest unchanged | `boot-settings.spec.ts` "mapping call sequencing ... mapping failure falls back per env" |
+| `BankForm.submit()` returns its promise; `pm` -> `payMethod` so `paymentMethod` is set | `BankForm.tsx` | e2e 1 failed / 71 passed; Jest 1 failed | `methods.spec.ts` "ebanking: validate() true, submit() calls onSubmit with ..."; one BankForm unit test |
+| 401 -> `onAuthExpired` (hook, types, two components) and `validateOnBlur` passthrough | `useGateway.ts`, `@types/gateway.ts`, `CardTokenForm.tsx`, `PaymentCardForm.tsx` | e2e 2 failed / 54 passed; **Jest unchanged (982 passed)** | `load-config.spec.ts` "onAuthExpired fires on 401 from gateway config call"; `fields-validation.spec.ts` "validateOnBlur false - does not validate on blur" |
+| `PaymentElement` / `GenericCardForm` DOM test hooks (hidden loading div instead of `null`, wrapper `<div>` around the card form, test-id attributes) | `PaymentElement.tsx`, `GenericCardForm.tsx` | e2e 27 failed / 45 passed | Selector-based tests. Not a logic fix; listed because the wrapper div and the loading placeholder are DOM shape changes a consumer's CSS could see. |
+
+Notes:
+
+- The first attempt at the tokenization group reverted the hook and the components separately and did not compile (the feature spans four files). Groups were merged; the table shows the compiling run.
+- Every behaviour fix is guarded by at least one tier 1 e2e test that fails when the fix is removed.
+- **The 401 -> `onAuthExpired` path has no unit test.** `useGateway.spec.ts` (582 lines, pre-existing, unchanged by the PR) passes 18/18 with the feature reverted and contains no `401`/`onAuthExpired` case; it was re-run with `--no-cache` to be sure. The `useLayoutEffect` ref fix that Greptile asked for (`f4ecc2df`) has no test at any level that distinguishes it from the earlier `useEffect` version. The only unit-test file the PR adds is `payment-sdk/src/__tests__/payload-contract.spec.tsx`.
+- Reverting the `CreditCardForm` fix also fails two guest/billing tests, so those tests depend on `submit()` resolving on error rather than testing it directly; fine as a guard, but the failure names would mislead during triage.
+
+### Step 3 conclusion
+
+The four real fixes in the PR are each held in place by tier 1 e2e tests. Unit coverage of the tokenization 401 path is missing, and the `useLayoutEffect` timing fix is untested. Neither blocks merge; both belong on the follow-up list for the fix PR.
