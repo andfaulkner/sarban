@@ -367,7 +367,7 @@ def slash_token(buf, cur):
     return m.group(1)
 
 
-def match_skills(skills, query, limit=8):
+def match_skills(skills, query, limit=16):
     """Prefix matches first, then substring matches; case-insensitive."""
     q = query.lower()
     prefix = [s_ for s_ in skills if s_.lower().startswith(q)]
