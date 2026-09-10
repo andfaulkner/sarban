@@ -2005,7 +2005,7 @@ class Dashboard:
                 if cands and ch in (curses.KEY_DOWN, curses.KEY_UP):
                     ac_sel = (ac_sel + (1 if ch == curses.KEY_DOWN else -1)) % len(cands)
                     continue
-                if cands and ch == ord("d"):
+                if cands and ch == 4:  # Ctrl-D
                     self._ac_expand = not self._ac_expand
                     continue
                 if cands and (ch == 9 or (
@@ -2154,7 +2154,7 @@ class Dashboard:
         h, _ = self.scr.getmaxyx()
         self._safe_addstr(h - 1, 0, " " * (w - 1))
         border = curses.color_pair(C_DIM) | curses.A_DIM
-        mode_tag = " d=details " if not expand else " d=compact "
+        mode_tag = " ^D=details " if not expand else " ^D=compact "
         tip = " Tab/Enter ↑↓ Esc" + mode_tag
         pad = w - 2 - len(tip)
         top_line = "┌" + "─" * max(0, pad) + tip + "┐"
