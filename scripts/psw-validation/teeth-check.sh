@@ -135,5 +135,11 @@ for g in "${CHECKS[@]}"; do
   [ -z "$(git -C "$WT" status --porcelain)" ] || { echo "worktree dirty after restore"; exit 1; }
 done
 
+# The last group left dist/ built from reverted source; put the head build back
+# so the worktree is safe to reuse.
+echo "== rebuilding head"
+build_pkg payment-sdk final-payment-sdk && build_pkg payment-tokenization final-payment-tokenization \
+  || echo "  final rebuild failed; rebuild before reusing $WT"
+
 echo
 cat "$SUMMARY"
