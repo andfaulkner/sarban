@@ -120,3 +120,34 @@ Totals: 35 fixtures, 34 compared. 844 paths staging returns that fixtures omit (
 ### Step 4 conclusion
 
 Tier 1 is hermetic but four fixture families (`gateway.tokenex*`, `pay.*`, `load.*`, the `min_amount` type) do not match what staging returns. The captured real bodies are the fix: regenerate those fixtures from them and keep `fixture-drift.py` as a CI or pre-release gate so the mocks cannot silently diverge again. None of this changes the PR's shipped code; it lowers confidence in what tier 1 proves until the fixtures are corrected.
+
+## Step 5 - Flake run (tier 1, `--repeat-each=5`)
+
+Ran 2026-09-10 from a scratch worktree of `f4ecc2df` with a fresh `npm ci` and a fresh build (the main checkout's `node_modules` predates the branch and lacks `@axe-core/playwright`, so tier 1 cannot run there until `npm ci` is repeated; not done because a dev server was running from it).
+
+| Project | Runs | Result | Failures |
+| --- | --- | --- | --- |
+| payment-sdk + tokenization | 130 tests x5 = 650 | 640 passed, 10 skipped (the 2 documented skips x5), 0 failed | none. The one-off `card-stripe.spec.ts` "valid card ... cbpm1_ hash" failure seen in a teeth-check baseline did not recur. |
+| pay-by-link | 54 tests x5 = 270 | 265 passed, 5 failed | `a11y.spec.ts` "main payment page passes axe audit" 4/5; `flags.spec.ts` "error logging posts to frontError when flag enabled" 1/5 |
+
+Caveat for the pay-by-link rows: `playwright.config.ts` has `reuseExistingServer: !isCI` for the PBL preview on port 3000, and port 3000 was held by an `npm run start` dev server launched from the main checkout on 2026-09-04 (same head, `f4ecc2df`). The run therefore exercised a dev-mode build with HMR instead of `rsbuild preview`. Same source, different bundle mode. Both failures below are in test code, not in the app, so the caveat does not change the reading; a clean rerun after stopping that server is one command.
+
+What failed and why:
+
+- `a11y.spec.ts`: every failure is the axe rule `frame-title` ("Frames must have an accessible name") on Stripe's hidden helper iframes: `iframe[name="cardNumberButton…"]`, `cardExpiryButton…`, `cardCvcButton…`. These are Stripe.js internals with no `title`; the app cannot fix them and the audit should exclude third-party frames (or scope to the app's own DOM). Whether they are present when axe runs is timing-dependent, which is why CI's single run passed and this run failed 4 of 5.
+- `flags.spec.ts`: `route.abort: Route is already handled!` at `src/pages/PayByLinkApp.ts:52`, followed by `browserContext.close: Test ended`. The mock route handler forwards to the mock server; when a request is still in flight at test end, `route.fulfill` rejects and the `catch` calls `route.abort()` on a route Playwright has already closed. Teardown race in the page object; guard the abort or check `page.isClosed()`.
+
+Also observed twice in this work: stale local servers on the ports tier 1 reuses (a `mock-api.js` from the deleted worktree on 3105 on 2026-09-09; the dev server on 3000 today). With `reuseExistingServer: !isCI`, a local tier 1 run silently tests whatever is listening. Worth a startup check in the config or a `psw` guard.
+
+### Step 5 conclusion
+
+The SDK and tokenization suites are stable over 5 repeats. The PBL suite has two test-code flakes (third-party iframes in the axe audit; a teardown race in the mock router), both fixable in the e2e package without touching shipped code.
+
+## Overall reading (2026-09-10)
+
+- What ships from PR 492 is exactly 19 source files, 7 of them with behaviour changes, and nothing publishes on merge. Steps 1 and 3 hold for the shipped code: the bundle contains only those changes and every behaviour fix has an e2e test that catches its removal.
+- What the 8k lines of tests prove is weaker than the pass counts suggest: four fixture families do not match staging (step 4), the tokenization 401 path and the `useLayoutEffect` fix have no unit coverage (step 3), and the PBL suite has two flakes (step 5).
+- Follow-ups for the e2e package, none blocking merge: regenerate `gateway.tokenex*`, `pay.*`, `load.*` from the captured staging bodies and add `fixture-drift.py` as a gate; exclude Stripe frames from the axe audit; guard `route.abort()` in `PayByLinkApp`; serialize the PBL stage tests or use one link per test; fix the `paylink.` host default; make `sdk-stage.spec.ts` SPE-aware; consider failing fast when a reused local server is not the expected build.
+- Follow-ups for shipped code (belong in the fix PR): unit tests for the 401 -> `onAuthExpired` path and the ref timing; PBL's v3 decline handling (`postSubmitCardV3` ignores `status: "failed"` / `error_message`), which is a pre-existing bug the fixtures hid.
+
+How to rerun: the four scripts live in `scripts/psw-validation/` (`bundle-diff.sh`, `teeth-check.sh`, `extract-trace-bodies.py`, `fixture-drift.py`) and print their usage when run without arguments. The scratch worktrees used here were removed after the runs; recreate one with `git worktree add --detach <path> <ref>` followed by `npm ci` in it.
