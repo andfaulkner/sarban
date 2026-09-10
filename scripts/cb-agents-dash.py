@@ -2158,7 +2158,8 @@ class Dashboard:
             first = max(0, top - total_h)
         h, _ = self.scr.getmaxyx()
         self._safe_addstr(h - 1, 0, " " * (w - 1))
-        border = curses.color_pair(C_DIM) | curses.A_DIM
+        border = curses.color_pair(C_DIM)
+        faint = curses.color_pair(C_DIM) | curses.A_DIM
         mode_tag = " ^D=details " if not expand else " ^D=compact "
         tip = " Tab/Enter ↑↓ Esc" + mode_tag
         pad = w - 2 - len(tip)
@@ -2169,17 +2170,20 @@ class Dashboard:
             name = f"  /{cands[i]}"
             hint, desc = info.get(cands[i], ("", ""))
             is_sel = i == sel
-            attr = curses.A_REVERSE if is_sel else curses.color_pair(C_CYAN)
             self._safe_addstr(y, 0, "│", border)
-            self._safe_addstr(y, 1, " " * (w - 2))
+            if is_sel:
+                self._safe_addstr(y, 1, " " * (w - 2), curses.A_REVERSE)
+            else:
+                self._safe_addstr(y, 1, " " * (w - 2))
             self._safe_addstr(y, w - 1, "│", border)
-            self._safe_addstr(y, 1, name[: w - 4], attr)
+            name_attr = curses.A_REVERSE | curses.A_BOLD if is_sel else curses.color_pair(C_CYAN)
+            self._safe_addstr(y, 1, name[: w - 4], name_attr)
             after_name = len(name) + 1
             if hint:
                 if after_name < w - 4:
                     hint_attr = (
                         curses.A_REVERSE | curses.A_DIM if is_sel
-                        else curses.color_pair(C_DIM) | curses.A_DIM
+                        else faint
                     )
                     self._safe_addstr(
                         y, after_name, hint[: w - after_name - 2],
@@ -2195,10 +2199,8 @@ class Dashboard:
                             (desc[:avail - 1] + "…")
                             if len(desc) > avail else desc
                         )
-                        self._safe_addstr(
-                            y, dc, shown,
-                            curses.color_pair(C_DIM) | curses.A_DIM,
-                        )
+                        desc_attr = curses.A_REVERSE | curses.A_DIM if is_sel else faint
+                        self._safe_addstr(y, dc, shown, desc_attr)
             y += 1
             if expand and is_sel and desc and sel_extra > 0:
                 detail_lines = []
@@ -2206,9 +2208,7 @@ class Dashboard:
                     for hl in self._wrap_text(hint, inner_w):
                         detail_lines.append((hl, curses.color_pair(C_DIM)))
                 for dl in self._wrap_text(desc, inner_w):
-                    detail_lines.append(
-                        (dl, curses.color_pair(C_DIM) | curses.A_DIM)
-                    )
+                    detail_lines.append((dl, faint))
                 for line, line_attr in detail_lines[:sel_extra - 1]:
                     self._safe_addstr(y, 0, "│", border)
                     self._safe_addstr(y, 1, " " * (w - 2))
@@ -2218,8 +2218,8 @@ class Dashboard:
                         line_attr,
                     )
                     y += 1
-                sep = "├" + "╌" * (w - 2) + "┤"
-                self._safe_addstr(y, 0, sep[:w], border)
+                sep = "├" + "┄" * (w - 2) + "┤"
+                self._safe_addstr(y, 0, sep[:w], faint)
                 y += 1
 
     def _draw_editor(self, label, buf, cur, multiline, hint):
@@ -2257,12 +2257,11 @@ class Dashboard:
                 self._draw_completions(top, w)
             if has_popup:
                 sep = "└" + "─" * (w - 2) + "┘"
+                sep_attr = curses.color_pair(C_DIM)
             else:
                 sep = "─" * w
-            self._safe_addstr(
-                top, 0, sep[:w],
-                curses.color_pair(C_DIM) | curses.A_DIM,
-            )
+                sep_attr = curses.A_DIM
+            self._safe_addstr(top, 0, sep[:w], sep_attr)
             self._safe_addstr(top + 1, 0, " " * w)
             self._safe_addstr(
                 top + 1, 0, f" {label}",
