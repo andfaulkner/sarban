@@ -2148,7 +2148,7 @@ class Dashboard:
                 hint_lines = (
                     self._wrap_text(sel_hint, inner_w) if sel_hint else []
                 )
-                sel_extra = len(hint_lines) + len(desc_lines)
+                sel_extra = len(hint_lines) + len(desc_lines) + 1
         total_h = rows + sel_extra + 1
         first = top - total_h
         if first < 0:
@@ -2209,7 +2209,7 @@ class Dashboard:
                     detail_lines.append(
                         (dl, curses.color_pair(C_DIM) | curses.A_DIM)
                     )
-                for line, line_attr in detail_lines[:sel_extra]:
+                for line, line_attr in detail_lines[:sel_extra - 1]:
                     self._safe_addstr(y, 0, "│", border)
                     self._safe_addstr(y, 1, " " * (w - 2))
                     self._safe_addstr(y, w - 1, "│", border)
@@ -2218,6 +2218,9 @@ class Dashboard:
                         line_attr,
                     )
                     y += 1
+                sep = "├" + "╌" * (w - 2) + "┤"
+                self._safe_addstr(y, 0, sep[:w], border)
+                y += 1
 
     def _draw_editor(self, label, buf, cur, multiline, hint):
         """
