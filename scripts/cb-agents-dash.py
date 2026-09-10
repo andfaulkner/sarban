@@ -2059,8 +2059,14 @@ class Dashboard:
                         buf = buf[:cur] + "\n" + buf[cur:]
                         cur += 1
                     else:
-                        shown = seq.replace("\x1b", "ESC")
-                        self.flash_msg = f"Unrecognised key: ESC{shown!r}"
+                        decoded = self.decode_csi_key(seq)
+                        if decoded == 4 and cands:  # Ctrl-D via CSI
+                            self._ac_expand = not self._ac_expand
+                        elif decoded is not None:
+                            pass
+                        else:
+                            shown = seq.replace("\x1b", "ESC")
+                            self.flash_msg = f"Unrecognised key: ESC{shown!r}"
                 elif ch in submit_keys:
                     val = buf.strip()
                     if val or allow_empty:
