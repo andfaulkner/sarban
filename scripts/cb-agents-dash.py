@@ -2142,14 +2142,13 @@ class Dashboard:
         inner_w = w - 4
         sel_extra = 0
         if expand and 0 <= sel < rows:
-            _, sel_desc = info.get(cands[sel], ("", ""))
+            sel_hint, sel_desc = info.get(cands[sel], ("", ""))
             if sel_desc:
-                sel_hint, _ = info.get(cands[sel], ("", ""))
-                preamble = sel_hint + "  " if sel_hint else ""
-                sel_lines = self._wrap_text(
-                    preamble + sel_desc, inner_w,
+                desc_lines = self._wrap_text(sel_desc, inner_w)
+                hint_lines = (
+                    self._wrap_text(sel_hint, inner_w) if sel_hint else []
                 )
-                sel_extra = len(sel_lines)
+                sel_extra = len(hint_lines) + len(desc_lines)
         total_h = rows + sel_extra + 1
         first = top - total_h
         if first < 0:
@@ -2202,15 +2201,21 @@ class Dashboard:
                         )
             y += 1
             if expand and is_sel and desc and sel_extra > 0:
-                preamble = hint + "  " if hint else ""
-                wrapped = self._wrap_text(preamble + desc, inner_w)
-                for line in wrapped[:sel_extra]:
+                detail_lines = []
+                if hint:
+                    for hl in self._wrap_text(hint, inner_w):
+                        detail_lines.append((hl, curses.color_pair(C_DIM)))
+                for dl in self._wrap_text(desc, inner_w):
+                    detail_lines.append(
+                        (dl, curses.color_pair(C_DIM) | curses.A_DIM)
+                    )
+                for line, line_attr in detail_lines[:sel_extra]:
                     self._safe_addstr(y, 0, "│", border)
                     self._safe_addstr(y, 1, " " * (w - 2))
                     self._safe_addstr(y, w - 1, "│", border)
                     self._safe_addstr(
                         y, 3, line[:inner_w],
-                        curses.color_pair(C_DIM) | curses.A_DIM,
+                        line_attr,
                     )
                     y += 1
 
