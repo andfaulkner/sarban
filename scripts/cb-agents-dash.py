@@ -2095,7 +2095,7 @@ class Dashboard:
         if rows <= 0:
             return
         first = top - rows - 1
-        desc_col = max((len(c) for c in cands[:rows]), default=0) + 4
+        desc_col = max((len(c) for c in cands[:rows]), default=0) + 5
         h, _ = self.scr.getmaxyx()
         self._safe_addstr(h - 1, 0, " " * (w - 1))
         border = curses.color_pair(C_DIM) | curses.A_DIM
@@ -2112,25 +2112,27 @@ class Dashboard:
             self._safe_addstr(y, 0, "│", border)
             self._safe_addstr(y, 1, " " * (w - 2))
             self._safe_addstr(y, w - 1, "│", border)
-            if desc and desc_col + 1 < w - 4:
-                avail = w - desc_col - 3
-                if avail > 10:
-                    shown = (desc[:avail - 1] + "…") if len(desc) > avail else desc
-                    self._safe_addstr(
-                        y, desc_col + 1, shown,
-                        curses.color_pair(C_DIM) | curses.A_DIM,
-                    )
             self._safe_addstr(y, 1, name[: w - 4], attr)
+            after_name = len(name) + 1
             if hint:
-                hint_col = len(name) + 1
-                if hint_col < w - 4:
+                if after_name < w - 4:
                     hint_attr = (
                         curses.A_REVERSE | curses.A_DIM if is_sel
                         else curses.color_pair(C_DIM) | curses.A_DIM
                     )
                     self._safe_addstr(
-                        y, hint_col, hint[: w - hint_col - 2],
+                        y, after_name, hint[: w - after_name - 2],
                         hint_attr,
+                    )
+                after_name += len(hint) + 1
+            dc = max(desc_col, after_name + 1)
+            if desc and dc < w - 6:
+                avail = w - dc - 2
+                if avail > 8:
+                    shown = (desc[:avail - 1] + "…") if len(desc) > avail else desc
+                    self._safe_addstr(
+                        y, dc, shown,
+                        curses.color_pair(C_DIM) | curses.A_DIM,
                     )
 
     def _draw_editor(self, label, buf, cur, multiline, hint):
