@@ -93,3 +93,30 @@ Notes:
 ### Step 3 conclusion
 
 The four real fixes in the PR are each held in place by tier 1 e2e tests. Unit coverage of the tokenization 401 path is missing, and the `useLayoutEffect` timing fix is untested. Neither blocks merge; both belong on the follow-up list for the fix PR.
+
+## Step 4 - Fixture drift (do the mocks match staging?)
+
+Scripts: `scripts/psw-validation/extract-trace-bodies.py` (pulls every JSON response from a Cloudbeds host out of Playwright `trace.zip` files) and `scripts/psw-validation/fixture-drift.py` (compares each mock fixture with the real bodies for the same route: key paths, scalar types, and value domains for status-like fields). Real bodies came from the tier 2 traces of 2026-09-09 plus two unauthenticated `payments-configuration` GETs: 21 distinct responses over 9 endpoints (settings x6, loadGuestPage x3, v3/pay x3 - successful, failed, 500 -, hash x4, checkPaymentStatus, labels, terms, mapping, payments-configuration x3). Not captured: `tokenex/authentication_key` (staging refuses a localhost origin and the MFD token had expired), so `tokenex-auth-key.json` is unchecked.
+
+Totals: 35 fixtures, 34 compared. 844 paths staging returns that fixtures omit (mostly benign: fixtures are scenario subsets and staging bodies carry more payment methods), 104 paths fixtures invent that staging never returned, 47 scalar type mismatches, 24 status-value mismatches. Full report in the run's `report.md`. What matters:
+
+### Shape-level drift (the mock models an API that does not exist)
+
+- `gateway.tokenex.json` and `gateway.unknown.json` are `{success, data: {gateway, processor, gatewayConfig: {...}}}`. The real `payments-configuration/v1.0/property` body is `{processor: [...], payment_method: [...], credit_card_settings, billing_details, ...}` - the shape `gateway.stripe.json` and `gateway.tokenex-no-cvv.json` use. `transformPropertyGatewayApiResponse` finds no card processor in the wrapped shape and falls back to `{tokenex: true}`, so every tier 1 TokenEx scenario passes through the fallback branch, never through a realistic dLocal/TokenEx response. A real dLocal body (923344) is now captured and should replace the fixture.
+- `pbl/pay.*.json` vs real `v3/pay`: fixtures put `nextAction` (camelCase) and `message` under `data`; staging returns `next_action`, `error_message`, `paymentHash`, `status` plus the `statusCode`/`statusMessage`/`errorCode` envelope. Decline is `success: false, status: "declined"` in the fixture and `success: true, status: "failed"` on staging. This is the drift that let the PBL decline bug (tier 2 finding) through tier 1. `Form.tsx` reads both `nextAction` and `next_action`, so the pending fixtures happen to work.
+- `pbl/load.*.json` vs real `loadGuestPage`: fixtures invent `guestEmail`, `cardholder`, `cardNum`, `cardType`, `paidAt`, `remains` and use `next_action`; staging has `email`, `cardholderName`, `cardNumber`, `paidDate`, `nextAction`, `customerId`, `expiresAt`, `paymentFee`, `assignToSmartPolicy`. PBL reads `email` and `nextAction`/`next_action`, so tier 1 renders an empty email from every load fixture. Types: fixture `amount` is a string, staging a number; fixture `reservationId`/`reservationIdentifier`/`propertyId` are numbers, staging strings.
+
+### Type and value drift worth fixing
+
+- `settings.*.json`: `payment_method_configurations.*.constraints.min_amount` is an integer in every fixture and a float (`0.5`) on staging. `settings.multi.json` gives `pay_pal.processor: "stripe"`; staging says `"paypal"`.
+- `settings.*`: `billing_address_fields` is an object for 177070 but an empty array `[]` for 883351. No fixture models the array. `billingConfigApiToObject` uses `Object.keys`, so `[]` is handled today, but the variance is untested.
+- `pbl/status.*.json`: staging adds `cardNumber`, `cardholderName`, `paidDate` and the envelope; fixture `declined` status is never seen from staging (`successful` only, in our captures).
+- `pbl/labels.json` lacks 35 label keys staging returns (PBL falls back to defaults, so tier 1 never renders real copy). `mapping.json` lacks `island_id`/`island_crm_base_url` (unused by the SDK).
+
+### Benign
+
+`hash.json` matches exactly. Most "missing in fixture" paths are extra payment methods (apple_pay, google_pay, ebanking) present on the staging properties, and the `settings.*` scenario fixtures deliberately model subsets.
+
+### Step 4 conclusion
+
+Tier 1 is hermetic but four fixture families (`gateway.tokenex*`, `pay.*`, `load.*`, the `min_amount` type) do not match what staging returns. The captured real bodies are the fix: regenerate those fixtures from them and keep `fixture-drift.py` as a CI or pre-release gate so the mocks cannot silently diverge again. None of this changes the PR's shipped code; it lowers confidence in what tier 1 proves until the fixtures are corrected.
