@@ -1350,12 +1350,14 @@ than hidden. Nudge fires once per session per tool and measured at 0.10-0.12s, c
 0.2s. Rule file is 37 lines, under 40. `./cb test` passes except the pre-existing unrelated
 failures.
 
-**Commit**: `df9d4d1` — "feat: prefer the cached graft MCP server and add a graft-first rule", on
+**Commit**: `d3d94da` — "feat: prefer the cached graft MCP server and add a graft-first rule", on
 `feat/graft-passive-mode`. Staged by explicit path — `.mcp.json.example`,
 `.claude/rules/graft-first.md`, `.claude/skills/graft/SKILL.md`, `.claude/helpers/graft-hooks.cjs`,
 `scripts/graft/mcp-smoke.mjs`, `tests/hooks/graft-grep-nudge.test.ts`,
-`tests/hooks/graft-first-rule.test.ts`, this plan doc. Never `-A`, `.`, or `--no-verify`. `.mcp.json`
-is local/gitignored and was not staged; `repos/` was never staged.
+`tests/hooks/graft-first-rule.test.ts`, this plan doc (the commit hash below was filled in
+afterward in a follow-up doc-only commit, since the hash isn't known until after committing).
+Never `-A`, `.`, or `--no-verify`. `.mcp.json` is local/gitignored and was not staged; `repos/`
+was never staged.
 
 **For step 10**: `graft/.cache/aiw-only-dirs.txt` still has to be created by hand (this step's
 manual copy of `./cb graft dirs`, under gitignored `graft/`) — Step 10's `graft-index.sh build`
