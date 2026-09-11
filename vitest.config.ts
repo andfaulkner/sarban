@@ -101,6 +101,7 @@ export default defineConfig({
         test: {
           name: "hooks",
           include: ["tests/hooks/*.test.ts"],
+          testTimeout: 30_000,
         },
       },
       {

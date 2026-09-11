@@ -2,7 +2,7 @@
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const { execFileSync } = require('child_process');
+const { execFileSync, spawn } = require('child_process');
 const dir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
 const BAKED = "/Users/andrew.faulkner/projects/cloudbeds/node_modules/@nanonets/graft/dist/claude";
 
@@ -64,4 +64,26 @@ function entry(name) {
   return path.join(dir, 'dist', 'claude', name); // last-ditch; import will no-op if absent
 }
 
-import(pathToFileURL(entry("hooks.js")).href).then((m) => m.main(process.argv[2])).catch(() => { /* graft unavailable — no-op */ });
+// After a `stop` event settles, regenerate the cross-repo bridge nodes in the background if the
+// post-edit marker (graft-mark-dirty.cjs) flagged a federation config or package.json edit this
+// turn. Kept out of the blocking hook path — the generator itself does its own file scan.
+function maybeRegenerateBridgeNodes() {
+  const flagPath = path.join(dir, 'graft', '.cache', 'aiw-nodes-dirty');
+  if (!fs.existsSync(flagPath)) return;
+  try { fs.unlinkSync(flagPath); } catch { /* best-effort */ }
+  try {
+    const script = path.join(dir, 'scripts', 'graft', 'generate-bridge-nodes.mjs');
+    if (!fs.existsSync(script)) return;
+    const child = spawn(process.execPath, [script], { cwd: dir, detached: true, stdio: 'ignore' });
+    child.unref();
+  } catch { /* never let this fail the stop hook */ }
+}
+
+import(pathToFileURL(entry("hooks.js")).href)
+  .then((m) => m.main(process.argv[2]))
+  .catch(() => { /* graft unavailable — no-op */ })
+  .finally(() => {
+    if (process.argv[2] === 'stop') {
+      try { maybeRegenerateBridgeNodes(); } catch { /* never throw */ }
+    }
+  });

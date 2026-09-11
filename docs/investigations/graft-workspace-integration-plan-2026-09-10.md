@@ -1177,3 +1177,92 @@ This step's commit (docs: describe graft usage) lands on top of `36087d0` once m
 ?? repos/
 ```
 `repos/` is expected (untracked nested clones, per step 2). No unrelated changes present.
+
+## Status — 2026-09-11 — step 8: hook diet
+
+Branch `feat/graft-passive-mode` created off `feat/graft-workspace-init` (confirmed with `git
+branch --show-current` before starting). All work done in place at the workspace root, no
+worktree. Commit `5f90ec9` (this plan doc's Phase 2 section) landed on `feat/graft-workspace-init`
+first, per the working rules, before branching.
+
+1. **`.claude/helpers/graft-mark-dirty.cjs`** (new, executable): reads the hook's stdin JSON,
+   resolves `tool_input.file_path` (works for Write/Edit/MultiEdit — MultiEdit carries the same
+   single `file_path` field), skips anything under `graft/`, and calls the real package's
+   `patchStats(dir, { dirty: true, lastFile })` — resolved via the existing
+   `graft-resolve.cjs`'s `entry('hooks.js')`, going up one level from `dist/claude` to `dist`,
+   then into `util/state.js`, exactly as decision 8 specifies. If the edited path matches the
+   federation-config/`package.json` regex, it also touches `graft/.cache/aiw-nodes-dirty`
+   (mkdir -p'd first). Everything is wrapped in a top-level `.catch()`/`.finally(() =>
+   process.exit(0))` so a malformed stdin payload or a missing graft install never fails the
+   edit. Does not import `hooks.js` itself, does not shell out to `graft check`, does not touch
+   `wiring.json`.
+2. **`.claude/settings.json`**: the `PostToolUse` entry matching `Write|Edit|MultiEdit` now runs
+   `node "${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-mark-dirty.cjs"` with `"timeout": 5`
+   (dropped the old `GRAFT_NO_REFRESH=1 ... graft-hooks.cjs post-edit` command and its
+   `"timeout": 10000`, which was the 8.7s hook this step exists to remove). Removed the
+   `UserPromptSubmit` entry that ran `graft-hooks.cjs prompt` — it was the array's only entry, so
+   the `UserPromptSubmit` key itself was deleted rather than left as an empty array. `SessionStart`,
+   `Stop`, and the `tool-savings` `PostToolUse` entry are untouched. `node -e
+   "JSON.parse(require('fs').readFileSync('.claude/settings.json','utf8'))"` confirms the file
+   still parses.
+3. **`.claude/helpers/graft-hooks.cjs`**: added a `maybeRegenerateBridgeNodes()` helper and wired
+   it into a `.finally()` on the existing `import(...).then(main).catch(...)` chain, gated on
+   `process.argv[2] === 'stop'`. It checks for `graft/.cache/aiw-nodes-dirty`, deletes it, and
+   spawns `node scripts/graft/generate-bridge-nodes.mjs` detached (`{ cwd: dir, detached: true,
+   stdio: 'ignore' }`, `.unref()`) only if the generator script exists. Wrapped in its own
+   try/catch so a spawn failure can never throw out of the stop hook. `main('stop')`'s existing
+   behaviour (turn-cost sampling, tally counting, the background `sync-run` when `dirty` is set)
+   is unchanged — this only adds a step after it settles.
+4. **Measurements** (stdin shapes matching Step 4 of Phase 1, `/usr/bin/time -p`, real workspace
+   graph — 26 paths, `wiring.json` 173M):
+
+   | Check | Real time | Target | Result |
+   |---|---|---|---|
+   | `graft-mark-dirty.cjs`, normal file (`repos/mfd-common/src/index.ts`) | 0.03s | <0.1s | pass — `stats.json` shows `dirty: true`, `lastFile: "index.ts"` |
+   | `graft-mark-dirty.cjs`, `repos/mfd-common/webpack.config.ts` | 0.03s | <0.1s | pass — `graft/.cache/aiw-nodes-dirty` created |
+   | `graft-hooks.cjs stop` | 0.10s | <0.3s | pass — flag file deleted; `ps aux` (sandbox disabled) showed a detached `generate-bridge-nodes.mjs` node process running |
+   | `graft-hooks.cjs tool-savings` | 0.11–0.16s (first run of a cold shell was a 1.50s outlier, not reproducible on repeat — no code path in `tool-savings` touches `wiring.json`) | <0.3s | pass |
+   | `graft-hooks.cjs session-start` | 0.10–0.11s | <2s | pass |
+
+   Waited for the detached bridge-node run (polled `ps aux`, done within 1s) and confirmed
+   `graft/xrepo-*.md` — 38 files, same count as step 6's original run — still present afterward.
+5. **Tests**: new `tests/hooks/graft-mark-dirty.test.ts`, in the `hooks` vitest project alongside
+   the existing `pre-commit-guard.sh`/`bash-guardrails.sh` suite. A `createFixture()` helper
+   builds a throwaway temp dir with a stub `node_modules/@nanonets/graft` package — just enough
+   of `dist/claude/hooks.js` (existence only, so `graft-resolve.cjs`'s `entry()` selects this
+   package via `fromPkg`) and a real, minimal `dist/util/state.js` (`readStats`/`patchStats`,
+   writing to `<dir>/graft/.cache/stats.json` — matching the real package's `resolveContextDir`
+   default) — so the test exercises the actual production code path (including the real
+   `graft-resolve.cjs`) without touching the workspace's own graph or requiring the machine's
+   global graft install. 5 tests: dirty+lastFile set for an ordinary edit; the nodes-dirty flag
+   set for `webpack.config.ts` and *not* set for an ordinary `src/foo.ts` edit (two separate
+   cases, per the task); a `graft/...` path is ignored (no `stats.json` written at all); malformed
+   stdin exits 0 with no `stats.json` written.
+   - Under full-suite parallelism the new test file hit vitest's default 5000ms timeout (the
+     `hooks` project had never set its own `testTimeout`, unlike `graft-bridge-nodes`, which
+     already carries `30_000` for the same reason — subprocess-spawning tests are slower under
+     contention). Added `testTimeout: 30_000` to the `hooks` project in `vitest.config.ts` to
+     match. Passed standalone (2.00s, 13 tests including the pre-existing 8) both before and after
+     that change; the full-suite run only needed it once contention was present.
+6. **`./cb test`**: full suite (sandbox disabled — same `ps`/curses-related sandbox restrictions
+   steps 1–7 already worked around), 623 passed, 6 failed, 1 skipped. All 6 failures are
+   `_curses.error: must call initscr() first` cases in `tests/cb-agents/unit.test.ts` (the
+   `editor:`/`hotkey map:` subset), the same pre-existing, graft-unrelated category steps 1–7
+   already identified and reconfirmed here. No new failures. The new `hooks` project's 13 tests
+   (5 new + 8 existing) passed both standalone and inside the full suite.
+
+**Acceptance check**: no `.claude/settings.json` hook exceeds 0.3s except `session-start`
+(0.10–0.11s, under its 2s budget); the `UserPromptSubmit` prompt hook is gone; `./cb test` passes
+except the pre-existing unrelated failures; the commit lands on `feat/graft-passive-mode`.
+
+**Commit**: `<recorded after commit below>` — "perf: replace the graft post-edit hook with a 30ms
+dirty marker", on `feat/graft-passive-mode`. Staged by explicit path — `.claude/helpers/graft-mark-dirty.cjs`,
+`.claude/helpers/graft-hooks.cjs`, `.claude/settings.json`, `tests/hooks/graft-mark-dirty.test.ts`,
+`vitest.config.ts` (the `testTimeout` fix needed for the new test to pass under full-suite
+parallelism), this plan doc. Never `-A`, `.`, or `--no-verify`. `repos/` was never staged.
+
+**For step 9**: the `UserPromptSubmit` prompt hook and its "in Claude's face" pointers are gone;
+`.claude/rules/graft-first.md` and the `.mcp.json` `GRAFT_NO_REFRESH` env are next, plus the
+grep-nudge in `tool-savings` and the MCP stdio smoke test. Nothing from this step blocks it —
+`graft-mark-dirty.cjs` and the `stop`-hook regeneration path are independent of the MCP/rule
+changes step 9 makes.
