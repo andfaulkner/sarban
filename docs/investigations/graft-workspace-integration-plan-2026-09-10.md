@@ -742,3 +742,7 @@ blocks using graft day-to-day — `ask`/`grep`/`callers`/`skeleton`/`map` all wo
 gap is specifically the two automated hooks' latency budget. Decide whether that's acceptable to
 ship as-is (my read: yes, since the Stop hook keeps the graph fresh in the background regardless of
 per-edit hook latency) or worth a follow-up on `handlePostEdit`'s wiring.json handling upstream.
+
+**Commit**: `5725116` — "chore: record graft scale measurements and trim the index", on
+`feat/graft-workspace-init`. Staged by explicit path (`docs/investigations/graft-workspace-integration-plan-2026-09-10.md`,
+`scripts/graft/only-dirs.conf`, `.claude/settings.json`); `repos/` and `graft/` were never staged.
