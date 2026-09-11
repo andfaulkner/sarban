@@ -249,3 +249,37 @@ Verified at run time, not taken from earlier steps:
 For the next step: nothing in this step changed code. What is still owed is unchanged - an
 approving review on both PRs, merge 493 then 492, resolve the five review threads, and tickets for
 the open product bugs. The scratch worktree used to read PR 492 was removed.
+
+## Status - 2026-09-11 - step 3: BEng coordination prep
+
+Chain step 3. Read the plan docs in order, re-verified PR state at run time (no code changed, no
+posting done):
+
+- PR 493 and PR 492 both still OPEN in `cloudbeds/payment-sdk-workspaces` as of 2026-09-11
+  (`gh pr view` re-check, not taken from earlier steps).
+- `repos/bookingengine-front` on `main`, 12 commits behind origin, not pulled. Its uncommitted
+  `package.json`/`package-lock.json` yalc override was left untouched as instructed; confirmed the
+  committed dependency is `@cloudbeds/payment-sdk: ^5.10.1`.
+- Used `graft grep "@cloudbeds/payment-sdk" --in repos/bookingengine-front/` to enumerate every SDK
+  call site (29 hits, 26 symbols, 25 files) before writing Part A, rather than assuming the three
+  named files were the only consumers.
+- Read `PaymentProcessor.tsx`, `payment.ts`, `Payment.tsx:270-300`, `styles.module.scss`, and
+  `PaymentComponent.tsx`'s `scheduleHeightCheck`/`onRender` wiring directly to verify each BEng-visible
+  claim in the third-pass doc (mapping-env fallback wiring, the `isPaymentSubmitData` guard that
+  makes `paymentMethod` unobservable for ebanking, the CSS selector scoping, and the loading
+  placeholder being inert during `onRender`) rather than repeating them from the doc unchecked.
+- Wrote `tmp/handoffs/paym-17589-beng-coordination.md`: Part A (per-change BEng behaviour table with
+  file:line evidence), Part B (a 7-item staging checklist scoped to what BEng's environment exercises
+  differently - env-specific mapping fallback, DOM/visual check on both flag states, QA selectors,
+  a real payment, bank transfer if offered, the stage-ga LaunchDarkly client id, and BEng's own error
+  path), Part C (the two Slack drafts), and a "what Andrew does next" list (publish order, bump PR
+  owner, who to tag, ticket evidence).
+- Drafted both Slack messages via `/ghost-write-slack-af`: one for `#squad_booking_engine` (under 12
+  lines, links both PRs, states nothing publishes on merge, asks for a named volunteer, points at the
+  shareable test list) and a two-line follow-up for `#squad_payment_proc` to Marcos. Neither posted.
+  No DMs drafted, per standing instruction that decisions go in public channels.
+
+What the next step needs: the BEng Slack message has an open slot for a volunteer's name once
+someone responds. The staging checklist in Part B assumes the SDK has been published and BEng has
+bumped - do not run it before that. Everything else still owed from this doc (approving reviews,
+merge order, the five review threads, tickets for the open product bugs) is unchanged.
