@@ -596,8 +596,8 @@ computation reads `.claude/selected-repos.txt` and `.claude/selected-repo-paths.
    `feat: add cb graft to build the code graph over the selected repos`, with the
    `Co-Authored-By: Claude <noreply@anthropic.com>` trailer. No `--no-verify`.
 
-**Final state**: `./cb graft status` → `in sync (28 paths)`. Commit hash: see below, filled in after
-the commit completes.
+**Final state**: `./cb graft status` → `in sync (28 paths)`. Commit: `5d78bd1` — "feat: add cb graft
+to build the code graph over the selected repos".
 
 **For step 4** (scale gate): the numbers above are the ones step 4's targets are measured against.
 `ask --no-refresh` and the post-edit hook timing haven't been measured yet — that's step 4's job.
