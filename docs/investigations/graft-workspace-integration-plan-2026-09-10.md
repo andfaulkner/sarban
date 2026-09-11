@@ -1504,7 +1504,7 @@ same `trigger_graft_background_build` helper); the statusline stats are real (`s
 133,858 nodes, not 830); `./cb test` passes except the pre-existing unrelated failures; commit hash
 below.
 
-**Commit**: `PENDING` — "feat: keep the graft index and bridge nodes current in the background", on
+**Commit**: `fdfa996` — "feat: keep the graft index and bridge nodes current in the background", on
 `feat/graft-passive-mode`. Staged by explicit path — `scripts/graft-index.sh`,
 `scripts/hooks/graft-selection-check.sh`, `scripts/cb-git`, `scripts/cb-ticket`,
 `scripts/cb-worktree`, `cb`, `tests/graft-index/hook.test.ts`,
