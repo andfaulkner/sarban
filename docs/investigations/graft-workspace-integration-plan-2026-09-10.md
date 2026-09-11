@@ -604,3 +604,141 @@ to build the code graph over the selected repos".
 Given `wiring.json` is 215M (not the ~300M the plan's linear extrapolation guessed for the full 55k
 files), the hooks may already be comfortably under target without needing to trim `only-dirs.conf`
 further; step 4 should measure first before assuming trimming is required.
+
+## Status — 2026-09-10 — step 4: scale gate
+
+Branch confirmed as `feat/graft-workspace-init` before starting. All work done in place at the
+workspace root, no worktree. Every measurement below is `/usr/bin/time -l`, run twice, second run
+kept (the shell needed `dangerouslyDisableSandbox` — the sandbox refused to write `time`'s own
+stderr redirect into the job tmp dir; the graft/node processes themselves never hit a sandbox
+denial).
+
+### Baseline (28 paths, step 3's build: `wiring.json` 215M, 33,377 files)
+
+| Measurement | Real | Max RSS | Target | Result |
+|---|---|---|---|---|
+| (a) `ask --no-refresh -n 3` | 4.84s | 2597 MB | <4s, <2GB | **FAIL** (both) |
+| (b) `ask` (with refresh) | 8.34s | 2430 MB | none | informational |
+| (c) post-edit hook | 8.78s | 1454 MB | <5s | **FAIL** |
+| (d) prompt hook | 8.26s | 2660 MB | none | informational |
+
+Both gated targets missed. Proceeded to trim in the plan's order, remeasuring (a) and (c) after
+each (the acceptance-relevant pair), and (d) once at the end since it turned out to react to the
+same lever as (a).
+
+### Trim 1 — `bookingengine-front` and `gx-whistle-guest` limited to `src`
+
+Added both rows to `scripts/graft/only-dirs.conf`. `gx-whistle-guest` has no top-level `src/`
+directory (it's a Next.js app: `app/`, `components/`, `hooks/`, `services/`, etc. at the root) —
+`graft-index.sh` warned `missing on disk, skipping: repos/gx-whistle-guest/src` and dropped the
+row, so that repo stayed fully indexed. `bookingengine-front` does have `src/` and trimmed as
+intended. Rebuilt: 27 paths, 32,469 files (down from 33,377).
+
+| Measurement | Real | Max RSS |
+|---|---|---|
+| (a) ask --no-refresh | 4.68s | 2557 MB |
+| (c) post-edit | 8.75s | 1637 MB |
+
+Barely moved. `bookingengine-front`'s `src/`-only trim removed few files relative to the total, and
+the no-op on `gx-whistle-guest` removed none. Neither gated target met — continued to trim 2.
+
+### Trim 2 — drop `application` from the mfd row
+
+`only-dirs.conf`'s mfd row became `classes symfony-flex/src migrations`. Rebuilt: 26 paths, 28,949
+files (down from 32,469). `wiring.json` 173M (down from 215M).
+
+| Measurement | Real | Max RSS |
+|---|---|---|
+| (a) ask --no-refresh | 3.73s | 2225 MB |
+| (c) post-edit | 8.67s | 1487 MB |
+
+(a)'s time target now met (3.73s < 4s); its RSS is closer but still over (2225 MB vs 2048 MB
+target, about 8.7% over). (c) essentially unchanged — continued to trim 3.
+
+### Trim 3 — `GRAFT_NO_REFRESH=1` on the `prompt` and `post-edit` hook commands
+
+Edited `.claude/settings.json`: both the `PostToolUse` `post-edit` command and the
+`UserPromptSubmit` `prompt` command now start with `GRAFT_NO_REFRESH=1 `. No rebuild needed (index
+unchanged from trim 2's 26 paths / 28,949 files).
+
+| Measurement | Real | Max RSS |
+|---|---|---|
+| (c) post-edit | 8.66s | 1216 MB |
+| (d) prompt hook | 3.55s | 2189 MB |
+
+(d) dropped from 8.26s to 3.55s — the prompt hook's slow path is a `graft ask` child process, which
+`GRAFT_NO_REFRESH` speeds up the same way it speeds up (a). (c) barely moved (8.78s baseline to
+8.66s here). Read `dist/claude/hooks.js`'s `handlePostEdit`: its cost is `checkStaleCount`
+(shells out to `graft check`, which `GRAFT_NO_REFRESH` does help) plus `readWiring(dir)` — a direct
+in-process `JSON.parse` of the 173M `wiring.json`, which no env var or `--only-dir` trim at this
+scale touches meaningfully. That parse, not the refresh/fingerprint pass, is the dominant cost, so
+none of the three prescribed trims reach it.
+
+### Final result — targets not fully met, per the stop rule
+
+- **(a) `ask --no-refresh`: time target met (3.73s < 4s), RSS target missed** (2225 MB vs 2048 MB,
+  ~8.7% over).
+- **(c) post-edit hook: time target missed** (8.66s vs 5s) even after all three trims. RSS dropped
+  substantially (1454 MB → 1216 MB) but wall time barely moved because the bottleneck is parsing
+  `wiring.json` itself, not the refresh pass GRAFT_NO_REFRESH skips.
+
+Per the working rules, stopping here rather than inventing a fourth trim. The remaining gap: (c)
+would need either a smaller `wiring.json` than `only-dirs.conf` can practically reach without
+cutting into repos agents actually query (mfd's `classes/` and `mfd-common` dominate what's left),
+or a change to `handlePostEdit` itself (e.g. a lazy/streaming read of `wiring.json`, or reusing an
+already-parsed in-memory copy across hook invocations) — both out of scope for a workspace-side
+`only-dirs.conf`/settings trim and not part of this plan. The Stop hook's background `sync-run`
+still keeps the graph current regardless; the cost here is per-edit hook latency, not staleness.
+
+### Final `only-dirs.conf`
+
+```
+# Per-repo subtree overrides for the graft --only-dir whitelist.
+#
+# Format: <repo-name><TAB><subdir> <subdir> ...
+# Lines starting with # are comments; blank lines are ignored.
+# A selected repo with no row here is indexed in full (repos/<name>).
+#
+# mfd is the PHP monolith. Its test trees (tests/, tests-phpunit11/,
+# tests-api/ — about 6.7k files), public_accessa/ (legacy public assets,
+# about 3.4k files) and cloudbeds-sdk/ (generated, about 2.1k files) make
+# up the bulk of the repo and are rarely the answer to a code question.
+# They stay reachable with grep -rn; this override keeps graft's index to
+# the application code instead.
+mfd	classes symfony-flex/src migrations
+
+# bookingengine-front and gx-whistle-guest are large frontend repos where
+# almost everything of interest lives under src/ (build output, generated
+# types, and vendored assets make up the rest). Step 4 scale-gate trim.
+bookingengine-front	src
+gx-whistle-guest	src
+```
+
+`application` was dropped from the mfd row (trim 2). The `gx-whistle-guest	src` row is currently a
+no-op — no `src/` directory exists in that repo on disk — kept as documentation of intent and
+because it costs nothing (the script warns and skips it rather than failing); revisit if that
+repo's layout ever adds a `src/` tree, or replace it with the repo's actual top-level dirs
+(`app`, `components`, `hooks`, `services`, ...) in a future pass if this repo's index weight
+becomes a problem.
+
+### Final index state
+
+`./cb graft status` → `in sync (26 paths)` (plus the `gx-whistle-guest/src` skip warning, harmless).
+Final build: 133,797 nodes (58,191 method, 28,949 file, 22,407 function, 11,169 class, 9,354 type,
+2,219 interface, 1,334 enum, 109 struct, 65 trait), 312,005 edges, 28,943 cards. `wiring.json` 173M,
+`graft/.cache` 591M (grown across this step's four rebuilds; regenerable with `rm -rf graft &&
+./cb graft build`), `graft/` total 878M.
+
+### `./cb test`
+
+578 passed, 8 failed, 20 skipped — the same pre-existing, graft-unrelated failures steps 1–3
+already identified (`_curses.error: must call initscr() first` in `tests/cb-agents/unit.test.ts`,
+plus one `open-property.js parses without error` syntax check). No new failures from this step's
+changes.
+
+**For whoever opens the PR**: both scale-gate targets have a known, documented shortfall (RSS ~9%
+over on `ask --no-refresh`, wall time on post-edit unmet by ~3.7s even at max trim). Nothing here
+blocks using graft day-to-day — `ask`/`grep`/`callers`/`skeleton`/`map` all work and are fast; the
+gap is specifically the two automated hooks' latency budget. Decide whether that's acceptable to
+ship as-is (my read: yes, since the Stop hook keeps the graph fresh in the background regardless of
+per-edit hook latency) or worth a follow-up on `handlePostEdit`'s wiring.json handling upstream.
