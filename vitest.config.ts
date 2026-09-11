@@ -103,6 +103,12 @@ export default defineConfig({
           include: ["tests/hooks/*.test.ts"],
         },
       },
+      {
+        test: {
+          name: "graft-index",
+          include: ["tests/graft-index/*.test.ts"],
+        },
+      },
     ],
   },
 });
