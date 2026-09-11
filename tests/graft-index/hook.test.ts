@@ -12,16 +12,25 @@ const HOOK_SRC = path.join(REPO_ROOT, 'scripts', 'hooks', 'graft-selection-check
 /**
  * Builds a throwaway workspace laid out the way graft-selection-check.sh
  * expects: scripts/graft-index.sh + scripts/_load-repo-paths.sh, the hook
- * itself, .claude/selected-repos.txt, and (optionally) a
- * graft/.cache/fingerprint.*.json to simulate a prior build.
+ * itself, .claude/selected-repos.txt, a stub `npx` (so a background build the
+ * hook kicks off never shells out to the real graft package), and optionally
+ * a graft/.cache/fingerprint.*.json (a prior build) and/or a graft/xrepo-*.md
+ * (a prior bridge-node run).
  */
-function createFixture(opts: { selectedRepos: string[]; fingerprintOnlyDirs?: string[] }): string {
+function createFixture(opts: {
+  selectedRepos: string[];
+  fingerprintOnlyDirs?: string[];
+  withXrepoNode?: boolean;
+}): { dir: string; binDir: string } {
   const dir = mkdtempSync(path.join(tmpdir(), 'graft-hook-'));
   mkdirSync(path.join(dir, 'scripts', 'hooks'), { recursive: true });
   mkdirSync(path.join(dir, 'scripts', 'graft'), { recursive: true });
   mkdirSync(path.join(dir, '.claude'), { recursive: true });
   mkdirSync(path.join(dir, 'tests'), { recursive: true });
   mkdirSync(path.join(dir, 'repos', 'repo-a'), { recursive: true });
+  mkdirSync(path.join(dir, 'graft'), { recursive: true });
+  const binDir = path.join(dir, 'stub-bin');
+  mkdirSync(binDir, { recursive: true });
   writeFileSync(path.join(dir, 'cb'), '#!/usr/bin/env bash\n');
 
   copyFileSync(GRAFT_INDEX_SRC, path.join(dir, 'scripts', 'graft-index.sh'));
@@ -39,70 +48,93 @@ function createFixture(opts: { selectedRepos: string[]; fingerprintOnlyDirs?: st
     );
   }
 
-  return dir;
+  if (opts.withXrepoNode) {
+    writeFileSync(path.join(dir, 'graft', 'xrepo-roster.md'), '# roster\n');
+  }
+
+  // A no-op `npx` so a background `graft build` the hook starts never shells
+  // out to the real package or the network.
+  writeFileSync(path.join(binDir, 'npx'), '#!/usr/bin/env bash\nexit 0\n', { mode: 0o755 });
+
+  return { dir, binDir };
 }
 
-function runHook(dir: string): { code: number; stdout: string; stderr: string } {
-  const result = spawnSync('bash', [path.join(dir, 'scripts', 'hooks', 'graft-selection-check.sh')], {
-    cwd: dir,
+function runHook(fx: { dir: string; binDir: string }): { code: number; stdout: string } {
+  const result = spawnSync('bash', [path.join(fx.dir, 'scripts', 'hooks', 'graft-selection-check.sh')], {
+    cwd: fx.dir,
     encoding: 'utf-8',
-    env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+    env: { ...process.env, CLAUDE_PROJECT_DIR: fx.dir, PATH: `${fx.binDir}:${process.env.PATH}` },
   });
-  return { code: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
+  return { code: result.status ?? -1, stdout: result.stdout };
 }
 
-describe('graft-selection-check.sh', () => {
-  it('prints nothing and exits 0 when the index matches the current selection', () => {
-    const dir = createFixture({
+const EXPECTED_DIRS = ['cb', 'repos/repo-a', 'scripts', 'tests'];
+
+describe('graft-selection-check.sh (self-healing)', () => {
+  it('prints nothing and exits 0 when the index is in sync and bridge nodes are fresh', () => {
+    const fx = createFixture({
       selectedRepos: ['repo-a'],
-      fingerprintOnlyDirs: ['cb', 'repos/repo-a', 'scripts', 'tests'],
+      fingerprintOnlyDirs: EXPECTED_DIRS,
+      withXrepoNode: true,
     });
     try {
-      const { code, stdout } = runHook(dir);
+      const { code, stdout } = runHook(fx);
       expect(code).toBe(0);
       expect(stdout.trim()).toBe('');
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(fx.dir, { recursive: true, force: true });
     }
   });
 
-  it('exits 0 and surfaces a drift nudge when the fingerprint no longer matches', () => {
-    const dir = createFixture({
+  it('starts a background build and prints one line when the fingerprint has drifted', () => {
+    const fx = createFixture({
       selectedRepos: ['repo-a'],
       fingerprintOnlyDirs: ['cb', 'scripts', 'tests', 'repos/old-repo'],
+      withXrepoNode: true,
     });
     try {
-      const { code, stdout } = runHook(dir);
+      const { code, stdout } = runHook(fx);
       expect(code).toBe(0);
-      const parsed = JSON.parse(stdout);
-      expect(parsed.hookSpecificOutput.additionalContext).toBe(
-        'graft: index built for a different repo selection - run ./cb graft build',
-      );
+      expect(stdout.trim()).toBe('graft: rebuilding index in the background');
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(fx.dir, { recursive: true, force: true });
     }
   });
 
-  it('exits 0 and surfaces a no-index nudge when no fingerprint exists', () => {
-    const dir = createFixture({ selectedRepos: ['repo-a'] });
+  it('starts a background build and prints one line when no index exists yet', () => {
+    const fx = createFixture({ selectedRepos: ['repo-a'] });
     try {
-      const { code, stdout } = runHook(dir);
+      const { code, stdout } = runHook(fx);
       expect(code).toBe(0);
-      const parsed = JSON.parse(stdout);
-      expect(parsed.hookSpecificOutput.additionalContext).toBe('graft: no index yet - run ./cb graft build');
+      expect(stdout.trim()).toBe('graft: rebuilding index in the background');
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(fx.dir, { recursive: true, force: true });
     }
   });
 
-  it('finishes in well under 2 seconds (no graft/npx invocation)', () => {
-    const dir = createFixture({ selectedRepos: ['repo-a'] });
+  it('starts a background bridge-node refresh and prints one line when in sync but nodes are stale', () => {
+    const fx = createFixture({
+      selectedRepos: ['repo-a'],
+      fingerprintOnlyDirs: EXPECTED_DIRS,
+      // withXrepoNode omitted — no graft/xrepo-*.md exists, so nodes-stale exits 1.
+    });
+    try {
+      const { code, stdout } = runHook(fx);
+      expect(code).toBe(0);
+      expect(stdout.trim()).toBe('graft: refreshing cross-repo nodes in the background');
+    } finally {
+      rmSync(fx.dir, { recursive: true, force: true });
+    }
+  });
+
+  it('finishes in well under 2 seconds even when it starts a background build', () => {
+    const fx = createFixture({ selectedRepos: ['repo-a'] });
     try {
       const start = Date.now();
-      runHook(dir);
+      runHook(fx);
       expect(Date.now() - start).toBeLessThan(2000);
     } finally {
-      rmSync(dir, { recursive: true, force: true });
+      rmSync(fx.dir, { recursive: true, force: true });
     }
   });
 });

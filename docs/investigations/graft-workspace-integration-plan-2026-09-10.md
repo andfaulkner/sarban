@@ -1363,3 +1363,158 @@ was never staged.
 manual copy of `./cb graft dirs`, under gitignored `graft/`) — Step 10's `graft-index.sh build`
 must write it for the nudge to keep working after a real rebuild. The unscoped-vs-scoped MCP
 latency gap found here is worth a one-line callback in Step 11's before/after table.
+
+## Status — 2026-09-11 — step 10: self-healing upkeep
+
+Branch confirmed as `feat/graft-passive-mode` before starting. All work done in place at the
+workspace root, no worktree.
+
+1. **`scripts/graft-index.sh`**:
+   - `cmd_build` now writes `graft/.cache/aiw-only-dirs.txt` (the computed `--only-dir` list, one
+     path per line) right after computing it and before invoking `npx graft`, and calls a new
+     `refresh_stats` after the graft build and bridge-node generation finish. `refresh_stats` reads
+     `graft/.graph/wiring.json`'s `meta.nodeCount`/`meta.edgeCount`/`meta.languages` with a
+     `node --input-type=module -e` one-liner and calls `patchStats` (imported by absolute path from
+     `node_modules/@nanonets/graft/dist/util/state.js`, confirmed Node's ESM loader accepts an
+     absolute POSIX path as an import specifier) with `{ nodeCount, edgeCount, totalCount: nodeCount,
+     languages, dirty: false, syncing: false, syncedAt }`. Missing `wiring.json` or missing
+     `state.js` warns and returns 0 rather than failing the build.
+   - New `_acquire_build_lock` / `_build_lock_stale` helpers: mkdir-based lock at
+     `graft/.cache/aiw-build.lock`, stale after 1800s (`stat -f %m` with a `stat -c %Y` fallback for
+     portability), removed and re-acquired when stale, silent `return 1` when a live lock is held.
+   - New `cmd_build_background` / `cmd_nodes_background`: check `GRAFT_SKIP_BUILD=1` first (silent
+     return), then the lock; on success, `nohup bash -c 'trap "rmdir \"$1\" 2>/dev/null" EXIT;
+     "$2" build|nodes' _ "$BUILD_LOCK" "$SELF" >> graft/.cache/aiw-build.log 2>&1 &` + `disown`,
+     printing exactly one line (`graft: rebuilding index in the background` /
+     `graft: refreshing cross-repo nodes in the background`). The trap captures the lock path at
+     trap-set time (same idiom `cb-git`'s `cmd_pull` already uses for its tmpdir cleanup) so the
+     lock is released whether the inner build succeeds or fails.
+   - New `cmd_nodes_stale`: exit 1 when no `graft/xrepo-*.md` exists, or when any of the bridge-node
+     generator's federation config filenames (`FEDERATION_CONFIG_NAMES`, kept in sync by hand with
+     `generate-bridge-nodes.mjs`'s `CONFIG_CANDIDATES`) or `package.json` at a selected repo's root
+     is newer than the newest node (`find <candidates> -newer <newest-node> -print -quit`, no
+     directory walk); `payment-sdk-workspaces` additionally checks `packages/*/package.json`
+     (`find -maxdepth 2`, excluding `node_modules`) per the plan's explicit carve-out. Exit 0
+     otherwise.
+   - `build`/`nodes` dispatch in `main()` now checks for a `--background` first argument and routes
+     to the backgrounded form. `-h` and `cb graft`'s two help strings (the `COMMANDS` table entry and
+     the `show_help` row) updated to list `build [--background]`, `nodes [--background]`, and
+     `nodes-stale`.
+2. **`scripts/hooks/graft-selection-check.sh`**: rewritten. Runs `graft-index.sh status`; exit 1 or
+   2 (drift or missing index) calls `build --background` and exits; otherwise runs `nodes-stale` and
+   on exit 1 calls `nodes --background`. Prints only what those background launchers print — no
+   `jq`/JSON envelope this time, deliberately: the old nudge wrapped its text as
+   `hookSpecificOutput.additionalContext` so it would reach Claude; this message is for whoever is
+   watching the session (matching decision 11's "self-healing, never a nudge" — there is nothing
+   left for Claude to act on, since the fix already started), so plain stdout is correct here. Both
+   `status` and `nodes-stale` are stat-and-compare checks with no `npx`/`graft` invocation, so the
+   hook stays well under its 2s budget on every branch.
+3. **Background-build wiring after branch changes** (all guarded by a `GRAFT_SKIP_BUILD=1` check
+   inside the caller itself, not just inside `graft-index.sh`, so a test can stub `graft-index.sh`
+   with a dumb recorder and still observe zero invocations under the env var):
+   - `scripts/cb-git`: new `trigger_graft_background_build` helper (`|| true`, guarded by
+     `[[ -f "$script" ]]`, so a missing script or a background-build failure never changes the
+     caller's exit code). `cmd_checkout` calls it once at the end, only if at least one repo was
+     actually checked out. `cmd_pull` calls it once, only when `updated_repos` is non-empty (nothing
+     to rebuild for if every repo was already up to date).
+   - `scripts/cb-ticket`: same helper. `cmd_create` calls it when `branch_map` is non-empty;
+     `cmd_switch` calls it when `switched` is non-zero.
+   - `scripts/cb-worktree`: same helper. `cmd_enter` does not `exec` into a shell in this codebase
+     (it only echoes the worktree-set path for `cd "$(cb worktree enter TICKET)"` to capture) — so
+     the trigger call redirects its own stdout to stderr (`trigger_graft_background_build >&2`)
+     before the path echo, keeping the captured value clean. Confirmed by reading `cb-worktree` and
+     grepping for `exec` (none) before writing this — the plan's "where a script execs into a shell"
+     phrasing doesn't literally match this repo's `cb-worktree`, so "before the exec" was translated
+     to "before the captured stdout".
+4. **Tests** (all under `tests/graft-index/`, all passing standalone and inside `./cb test`):
+   - `tests/graft-index/nodes-stale.test.ts` (new, 5 tests): no node at all -> exit 1; a
+     backdated `webpack.config.ts` older than the node -> exit 0; a `webpack.config.ts` newer than a
+     backdated node -> exit 1; same for `package.json`; a timing assertion (<1000ms).
+   - `tests/graft-index/background-build.test.ts` (new, 7 tests): held lock -> silent exit 0;
+     `GRAFT_SKIP_BUILD=1` -> silent exit 0 and the lock is never touched; a lock backdated 40 minutes
+     is removed, the one-line message prints, the lock is released once the (stubbed) build finishes
+     (polled with a 5s timeout), and `aiw-only-dirs.txt` proves the real `cmd_build` path ran, not a
+     no-op; `nodes --background` under `GRAFT_SKIP_BUILD=1` -> silent; `cmd_build` (foreground) writes
+     `aiw-only-dirs.txt` before invoking graft; the stats refresh writes `nodeCount`/`edgeCount`/
+     `totalCount`/`languages`/`dirty`/`syncedAt` from a fixture `wiring.json`'s `meta`, using a real
+     `patchStats` (same minimal-but-real `state.js` pattern `tests/hooks/graft-mark-dirty.test.ts`
+     already established, not the actual vendored file); the stats refresh is skipped without failing
+     the build when no `node_modules/@nanonets/graft` exists. All of these stub `npx` on `PATH`
+     (never `graft-index.sh` itself) so `cmd_build`'s real logic runs against a fake but fast graft.
+   - `tests/graft-index/hook.test.ts` (rewritten in place — the old assertions tested the removed
+     JSON-nudge behavior): in sync + fresh nodes -> silent; drifted fingerprint -> the
+     `build --background` one-liner; no fingerprint -> the same one-liner; in sync but no
+     `xrepo-*.md` -> the `nodes --background` one-liner; a <2s timing assertion on the
+     background-launching path. Uses a stub `npx` on `PATH` so the hook's own background build never
+     touches the real graft package.
+   - `tests/graft-index/branch-change-trigger.test.ts` (new, 2 tests): `cb-git checkout` against a
+     real throwaway git repo, with `graft-index.sh` replaced by a recording stub, calls it exactly
+     once with `build --background`; under `GRAFT_SKIP_BUILD=1` it is never called (the log file
+     doesn't even get created).
+   - `vitest.config.ts`: added `testTimeout: 30_000` to the `graft-index` project — the default 5s
+     project timeout (this project never needed one before, since `dirs`/`status`/`nodes` never
+     shell out) was too tight for the new subprocess-spawning tests under full-suite parallelism,
+     matching the same fix `hooks` and `graft-bridge-nodes` already needed for the same reason.
+   - Manually verified the lock/stale-lock/`GRAFT_SKIP_BUILD`/hook/`cb-git` mechanics end to end with
+     hand-built fixtures and stub `npx`/`graft-index.sh` scripts before writing the formal tests, to
+     keep iteration cheap — all matched the vitest assertions above.
+5. **`./cb test`**: full suite, 623 passed, 7 failed, 20 skipped — the 7 failures are the same
+   pre-existing, graft-unrelated `_curses.error: must call initscr() first` /
+   `bounce: thread view forwarded` failures in `tests/cb-agents/unit.test.ts` and `attach.test.ts`
+   that steps 1-9 already identified. The new/changed `graft-index` project tests (33 total: 10
+   existing `unit.test.ts` + 4 existing `generate-graft-index.test.ts` + 5 rewritten `hook.test.ts` +
+   5 new `nodes-stale.test.ts` + 7 new `background-build.test.ts` + 2 new
+   `branch-change-trigger.test.ts`) pass standalone and inside the full suite.
+6. **Real build** (`./cb graft build`, foreground, `time`d):
+   - 26 `--only-dir` paths (one repo, `gx-whistle-guest/src`, still warns and is skipped — same
+     no-op noted in step 4, its layout has no top-level `src/`).
+   - **26s** for the graft build itself per the script's own summary
+     (`✔ Build complete in 26s`); **43s real / 20s user / 1m46s sys** for the whole `./cb graft
+     build` invocation. Far faster than step 3's original 195s/3m14s cold build because almost every
+     file replayed from `graft/.cache/extract.*.json` — nothing structural changed in the selected
+     repos since the last real build in this session.
+   - `✓ wiring: 133858 nodes (58191 method, 28960 file, 22457 function, 11169 class, 9354 type, 2219
+     interface, 1334 enum, 109 struct, 65 trait), 312167 edges, 28954 cards` — within noise of step
+     6's 133,826/312,076/28,946 (a handful of files changed by this session's own edits since then).
+   - 38 bridge nodes regenerated (`bridge nodes: 38 written`), same count as every prior run.
+   - `graft/.graph/wiring.json` 173M, `graft/.cache` 591M, `graft/` total 879M — consistent with
+     step 4's post-trim numbers.
+   - **`graft/.cache/aiw-only-dirs.txt`**: now exists for real (26 lines, matching `./cb graft dirs`)
+     — no longer the hand-copied file step 9 left behind.
+   - **`graft/.cache/stats.json`**: now reports the real graph
+     (`nodeCount: 133858, edgeCount: 312167, dirty: false, syncedAt: "2026-09-11T08:41:29.031Z"`) —
+     fixes the "stale: still holds the pre-Phase-1 graph (830 nodes)" problem the Phase 2 measurement
+     table opened with.
+   - `./cb graft status` -> `✔ graft: in sync (26 paths)`.
+   - `./cb graft nodes-stale` -> exit 0 (fresh, right after the build).
+   - `touch repos/mfd-common/webpack.config.ts` -> `./cb graft nodes-stale` -> exit 1 (correctly
+     detects the real federation config as newer than the last bridge-node run).
+   - `scripts/hooks/graft-selection-check.sh` (real invocation, `CLAUDE_PROJECT_DIR` set, no stub) ->
+     printed exactly one line: `graft: refreshing cross-repo nodes in the background`.
+   - Polled `graft/.cache/aiw-build.lock` until it disappeared (well under a minute); `tail
+     graft/.cache/aiw-build.log` showed `bridge nodes: 38 written`; `./cb graft nodes-stale` ->
+     back to exit 0. Did not restore the touched file's mtime (not needed per the working rules —
+     touch only).
+
+**Acceptance, checked against the plan's list**: the SessionStart hook heals instead of nudging
+(verified above with a real touch + real hook run + real background completion); branch-changing
+`cb` commands start a background build (verified for `cb-git checkout`'s real wiring, and by code
+review for `cb-git pull`/`cb-ticket create`/`cb-ticket switch`/`cb-worktree enter`, which share the
+same `trigger_graft_background_build` helper); the statusline stats are real (`stats.json` now shows
+133,858 nodes, not 830); `./cb test` passes except the pre-existing unrelated failures; commit hash
+below.
+
+**Commit**: `PENDING` — "feat: keep the graft index and bridge nodes current in the background", on
+`feat/graft-passive-mode`. Staged by explicit path — `scripts/graft-index.sh`,
+`scripts/hooks/graft-selection-check.sh`, `scripts/cb-git`, `scripts/cb-ticket`,
+`scripts/cb-worktree`, `cb`, `tests/graft-index/hook.test.ts`,
+`tests/graft-index/nodes-stale.test.ts`, `tests/graft-index/background-build.test.ts`,
+`tests/graft-index/branch-change-trigger.test.ts`, `vitest.config.ts`, this plan doc. Never `-A`,
+`.`, or `--no-verify`. `repos/` and `graft/` were never staged.
+
+**For step 11**: re-measure every hook's latency (the `graft-mark-dirty.cjs` post-edit path and the
+`stop`/`tool-savings` paths from step 8/9 are unchanged by this step, but the SessionStart hook's own
+cost is worth a fresh number now that it can call `build --background`/`nodes --background` instead
+of only `status`) and record a before/after table; update `CLAUDE.md` to drop the "run `./cb graft
+build` when the selection changes" instruction (now automatic) and document the background-build
+triggers; set the two-week trial dates in `docs/todos/todo.md`.
