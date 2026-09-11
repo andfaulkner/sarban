@@ -746,3 +746,105 @@ per-edit hook latency) or worth a follow-up on `handlePostEdit`'s wiring.json ha
 **Commit**: `5725116` — "chore: record graft scale measurements and trim the index", on
 `feat/graft-workspace-init`. Staged by explicit path (`docs/investigations/graft-workspace-integration-plan-2026-09-10.md`,
 `scripts/graft/only-dirs.conf`, `.claude/settings.json`); `repos/` and `graft/` were never staged.
+
+## Status — 2026-09-10 — step 5: rebuild on selection change
+
+Branch confirmed as `feat/graft-workspace-init` before starting. All work done in place at the
+workspace root, no worktree. Did not run a real `./cb setup` (interactive, clones repos) — the new
+`generate_graft_index` function was tested by extracting it in isolation, the same way
+`tests/discover-repos/unit.test.ts` extracts `discover_repos`.
+
+1. **`scripts/setup/setup.sh`**: added `generate_graft_index()` in a new "Phase 8a" section right
+   after `generate_repo_list`'s definition, and call it in `main` immediately after
+   `generate_repo_list`. Skip order matches the plan: `GRAFT_SKIP_BUILD=1` first, then `SKIP_GRAFT`
+   (set from `--no-graft`), then `REPOS_LIST_CHANGED=false` combined with an existing
+   `graft/.graph/wiring.json`. Otherwise runs `"$SCRIPTS_DIR/graft-index.sh" build` and never lets a
+   non-zero exit propagate — a failure is caught by the `if`, warned, and `main` continues.
+   - `main`'s arg parsing changed from a single `case "${1:-}"` to a `for arg in "$@"` loop so
+     `--no-graft` combines with `--defaults`/`--all` in any order (e.g. `--defaults --no-graft` or
+     `--no-graft --all`), while a bare `--defaults` or `--all` still behaves exactly as before.
+     `--help`/`-h` now also lists `--no-graft`. Verified with `bash -n` (syntax check) and
+     `./scripts/setup/setup.sh --help`, which prints the updated usage including `--no-graft`.
+2. **`scripts/regenerate-context.sh`**: added `--graft` as a fourth option (alongside `--all`,
+   `--repo-details`, `--integration-map`), included it in `--all`'s default, added a
+   `regenerate_graft_index` function that calls `"$SCRIPT_DIR/graft-index.sh" build`, wired it into
+   the run section, added a `show_age` line for `graft/.graph/wiring.json` under the `--graft`
+   staleness header, and updated both the top-of-file comment and the `--help` text. Verified with
+   `./cb regenerate-context --help`.
+3. **`cb`**: updated the `regenerate-context` row in both the `COMMANDS` table (used by
+   `run_command`'s dispatch and by `--help`'s inline usage) and the `show_help` `_row` line under
+   `Docs` to mention `--graft`. Left the `graft` command's own rows (`COMMANDS`, `_row`,
+   `interactive_select`'s `_items`) untouched — those already existed from step 3 and already
+   describe `build`/`status`/`dirs`/`check`. Verified with `./cb help` and
+   `./cb regenerate-context --help`.
+4. **`scripts/hooks/graft-selection-check.sh`** (new, executable): runs
+   `"$ROOT/scripts/graft-index.sh" status` with stdout/stderr discarded, and reports on the exit
+   code only — 1 prints the drift nudge, 2 prints the no-index nudge, 0 prints nothing. Always
+   exits 0. Output is wrapped in the same `hookSpecificOutput.additionalContext` JSON shape as
+   `session-auth-check.sh` (a plain-text `echo` would not surface as context to Claude — confirmed
+   by inspecting `graft-hooks.cjs session-start`'s actual output, which uses the same JSON
+   envelope). Registered in `.claude/settings.json`'s `SessionStart` array as its own entry (same
+   `"matcher": ""` shape as `session-auth-check.sh`), with `"timeout": 5`, positioned between the
+   auth-check entry and the existing `graft-hooks.cjs session-start` entry. `jq empty
+   .claude/settings.json` confirms the file is still valid JSON.
+   - Manual timing: `CLAUDE_PROJECT_DIR="$PWD" ./scripts/hooks/graft-selection-check.sh` against
+     the real, in-sync workspace index took 0.351s real — well under the 2s budget (it's a stat +
+     `jq` read + `sort`/`grep -qxF` compare, no `npx`/`graft` call).
+5. **Tests**:
+   - `tests/graft-index/hook.test.ts` (new): four cases against a fixture workspace (copies of
+     `graft-index.sh`, `_load-repo-paths.sh`, and the new hook script) — in-sync prints nothing and
+     exits 0; a drifted fingerprint prints the drift JSON and still exits 0; no fingerprint at all
+     prints the no-index JSON and still exits 0; a timing assertion (`<2000ms`) on the no-fingerprint
+     path.
+   - `tests/graft-index/generate-graft-index.test.ts` (new): extracts `generate_graft_index` from
+     `setup.sh` via the same `awk` capture-block pattern
+     `tests/discover-repos/unit.test.ts` uses for `discover_repos` (captures between the "Phase 8a"
+     and "Phase 8b" comment markers), against a fixture with a stub `scripts/graft-index.sh` that
+     records its own invocations to a log file instead of calling real graft. Four cases:
+     `GRAFT_SKIP_BUILD=1` skips (stub never invoked); `SKIP_GRAFT=true` skips (stub never invoked);
+     `REPOS_LIST_CHANGED=false` with an existing `graft/.graph/wiring.json` skips (stub never
+     invoked); `REPOS_LIST_CHANGED=true` calls the stub with `build` and reports success.
+   - Both new test files are picked up automatically by the existing `graft-index` project's glob
+     (`tests/graft-index/*.test.ts` in `vitest.config.ts`) — no config changes needed.
+   - `npx vitest run --project graft-index`: 3 files, 18 tests, all passing.
+6. **`./cb test`** (full suite): 587 passed, 7 failed, 20 skipped — the failures are the same
+   pre-existing Python-curses `_curses.error: must call initscr() first` cases in
+   `tests/cb-agents/unit.test.ts` that steps 1–4 already identified as unrelated to graft work (one
+   fewer failure than step 1's original 7-of-8 split — the previously-flaky
+   `open-property.js parses without error` case passed this run; not investigated further, out of
+   scope). No new failures.
+7. **Manual end-to-end check**: backed up the real `.claude/selected-repos.txt`, appended
+   `mfd-common-mocks` (present on disk under `repos/`, not previously selected), ran
+   `CLAUDE_PROJECT_DIR="$PWD" ./scripts/hooks/graft-selection-check.sh` — printed the drift JSON
+   (`graft: index built for a different repo selection - run ./cb graft build`), exit 0. Restored
+   the file from the backup, diffed byte-for-byte identical, re-ran the hook — printed nothing, exit
+   0. `git status --short` confirms `.claude/selected-repos.txt` never appeared as a change (it's
+   gitignored and untouched by git either way).
+
+**Final `git status --short` before commit**:
+```
+ M .claude/settings.json
+ M cb
+ M scripts/regenerate-context.sh
+ M scripts/setup/setup.sh
+?? repos/
+?? scripts/hooks/graft-selection-check.sh
+?? tests/graft-index/generate-graft-index.test.ts
+?? tests/graft-index/hook.test.ts
+```
+
+**Commit**: staged by explicit path — `scripts/setup/setup.sh`, `scripts/regenerate-context.sh`,
+`cb`, `scripts/hooks/graft-selection-check.sh`, `.claude/settings.json`,
+`tests/graft-index/hook.test.ts`, `tests/graft-index/generate-graft-index.test.ts`, this plan doc.
+Never used `git add -A` / `git add .` / `--no-verify`. `.claude/selected-repos.txt` was never staged
+(gitignored, and restored byte-for-byte after the manual check). Message:
+`feat: rebuild the graft index when the repo selection changes`, with the
+`Co-Authored-By: Claude <noreply@anthropic.com>` trailer.
+
+**For whoever picks up next**: all three rebuild triggers from decision 4 now exist —
+`./cb setup` (via `generate_graft_index`, gated on `GRAFT_SKIP_BUILD`/`--no-graft`/unchanged
+selection), `./cb regenerate-context --graft` (and `--all`), and the SessionStart nudge
+(`graft-selection-check.sh`, always a stat+compare, never a build). Step 6 (cross-repo bridge
+nodes) is next; `graft-index.sh build` already calls
+`scripts/graft/generate-bridge-nodes.mjs` when that file exists, so step 6 only needs to add the
+generator itself.
