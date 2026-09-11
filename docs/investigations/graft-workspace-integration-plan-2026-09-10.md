@@ -1266,3 +1266,98 @@ parallelism), this plan doc. Never `-A`, `.`, or `--no-verify`. `repos/` was nev
 grep-nudge in `tool-savings` and the MCP stdio smoke test. Nothing from this step blocks it —
 `graft-mark-dirty.cjs` and the `stop`-hook regeneration path are independent of the MCP/rule
 changes step 9 makes.
+
+## Status — 2026-09-11 — step 9: fast queries and presence without injection
+
+Branch confirmed as `feat/graft-passive-mode` before starting. All work done in place at the
+workspace root, no worktree.
+
+1. **`.mcp.json` and `.mcp.json.example`**: added `"env": { "GRAFT_NO_REFRESH": "1" }` to the
+   `graft` server block in both files, leaving `type`/`command`/`args` untouched. Checked
+   `.mcp.json` after every subsequent `npx graft`/MCP invocation in this step — it never drifted
+   back to graft's self-managed `"command": "graft"` shape, same as step 3's observation.
+2. **`.claude/rules/graft-first.md`** (new, 37 lines): positive-only guidance — prefer the
+   `graft_*` MCP tools over the CLI (parsed graph stays in memory), the tool-to-task mapping,
+   `--in`/`in` scoping (with the performance reason below), cross-repo consumers via
+   `graft grep "<alias>/<Module>"`, the `xrepo-*` nodes for providers/packages/roster, the exact
+   excluded paths (mfd outside `classes/`, `symfony-flex/src/`, `migrations/`;
+   `bookingengine-front`/`gx-whistle-guest` outside `src/`; unselected repos; repos outside
+   `repos/`) with `./cb graft dirs` as the source of truth, and the note that the index can lag
+   edits from the current turn.
+3. **`.claude/skills/graft/SKILL.md`**: inserted a 7-line `<!-- aiw:workspace-notes:start -->` /
+   `end` block directly under the frontmatter — MCP-first preference, repos as
+   `repos/<name>/` scopes, and a pointer to `.claude/rules/graft-first.md`. Rest of the file
+   untouched. Invoked `/claude-expertise` first per `.claude/rules/skill-creation.md` to confirm
+   an HTML-comment block right after frontmatter doesn't conflict with any SKILL.md structure
+   requirement — it doesn't; nothing in the frontmatter spec restricts what follows it.
+4. **Grep nudge in `.claude/helpers/graft-hooks.cjs`** (`tool-savings` event only): a pipe can
+   only be read once, so the script now reads stdin itself (only for the `tool-savings` event,
+   leaving every other event's stdin handling untouched) and re-exposes the same bytes to the
+   package via its own `GRAFT_TEST_STDIN` seam, so both the nudge logic and the package's real
+   tool-use scoring see identical input. `maybeNudgeGrep()` runs after `main('tool-savings')`
+   settles: for `Grep`/`Glob`, resolves `tool_input.path` (default: `dir`) relative to `dir`,
+   reads `graft/.cache/aiw-only-dirs.txt` (one repo-relative path per line — Step 10 will have
+   `graft-index.sh build` write it; for now created by hand from `./cb graft dirs`, and the real
+   workspace copy under `graft/` is gitignored, not part of this commit), and if the resolved
+   path equals or is under a listed path and `graft/.cache/session/<session_id>.nudge` doesn't
+   yet list this tool name, appends the tool name to that file and prints
+   `{"hookSpecificOutput":{"hookEventName":"PostToolUse","additionalContext":"graft indexes
+   <path>: use graft_find_all (or graft grep) / graft_find_code for the next lookup here."}}` —
+   matching `emit()`'s exact `JSON.stringify` shape in the vendored `hooks.js`. Wrapped in
+   try/catch, never throws. Manually timed at 0.10-0.12s (well under 0.2s) across three runs;
+   verified the first Grep under an indexed path prints the nudge, a second Grep in the same
+   session is silent, and a Grep outside the indexed list is silent.
+5. **MCP smoke test** (`scripts/graft/mcp-smoke.mjs`, new, kept for Step 11): spawns
+   `npx graft mcp` with `GRAFT_NO_REFRESH=1`, speaks newline-delimited JSON-RPC over stdio
+   (`initialize`, `notifications/initialized`, then `tools/call graft_find_code`), and times an
+   unscoped repeat and a `--in repos/mfd-payments`-scoped repeat of the same question. Real
+   result on the 26-path index:
+
+   | Call | Time |
+   |---|---|
+   | Unscoped, first (cold parse) | ~3.0-3.2s |
+   | Unscoped, repeat | ~1.6-1.8s |
+   | `in: repos/mfd-payments`, first | ~0.17s |
+   | `in: repos/mfd-payments`, repeat | ~0.15-0.17s |
+
+   Traced why the unscoped repeat stays slow despite the parsed graph being cached
+   (`loadGraphCached` in `dist/graph/load.js`, keyed on `wiring.json`'s mtime+size — confirmed
+   this is a real in-memory cache, not just a claim): the cost that doesn't get cached is
+   ranking/scoring across the full graph (133,797 nodes, 312,005 edges) on every call, scoped
+   or not — an unscoped query re-runs that over the whole 26-repo graph each time, a scoped one
+   only over the one repo's slice. This is why decision 10's "well under a second" holds for the
+   realistic usage pattern (`--in`/`in`, which the skill and the new rule both already push
+   toward) but not for an unscoped repeat — updated the smoke test to measure both rather than
+   report only the flattering number, and added a line to `graft-first.md` naming scoping as a
+   performance reason, not just a precision one, for anyone tuning this later.
+6. **Tests**: `tests/hooks/graft-grep-nudge.test.ts` (new, 4 cases: nudge fires and writes the
+   session file on the first Grep under an indexed path; silent on a second Grep in the same
+   session; silent for a path outside the indexed list; silent for a non-Grep/Glob tool) and
+   `tests/hooks/graft-first-rule.test.ts` (new, 1 case: the rule file exists and is under 40
+   lines). Both use the existing `hooks` vitest project (no config changes needed) and a stub
+   `@nanonets/graft` package versioned `99.0.0` so `graft-hooks.cjs`'s own `entry()`/`best()`
+   resolution picks the fixture over the real, baked-in absolute path — same technique
+   `graft-mark-dirty.test.ts` already established for a sibling script. `npx vitest run --project
+   hooks`: 18/18 passing (13 existing + 5 new).
+7. **`./cb test`**: full suite, 608 passed, 7 failed, 20 skipped — the same pre-existing,
+   graft-unrelated Python-curses `_curses.error: must call initscr() first` failures in
+   `tests/cb-agents/unit.test.ts`/`attach.test.ts` that steps 1-8 already identified. No new
+   failures; the new `hooks` project tests (18 total) pass standalone and inside the full suite.
+
+**Acceptance check**: MCP second call — under 1s only when scoped with `--in`/`in` (0.15-0.17s);
+an unscoped repeat stays at ~1.6-1.8s for the reason traced above, which is now documented rather
+than hidden. Nudge fires once per session per tool and measured at 0.10-0.12s, comfortably under
+0.2s. Rule file is 37 lines, under 40. `./cb test` passes except the pre-existing unrelated
+failures.
+
+**Commit**: `df9d4d1` — "feat: prefer the cached graft MCP server and add a graft-first rule", on
+`feat/graft-passive-mode`. Staged by explicit path — `.mcp.json.example`,
+`.claude/rules/graft-first.md`, `.claude/skills/graft/SKILL.md`, `.claude/helpers/graft-hooks.cjs`,
+`scripts/graft/mcp-smoke.mjs`, `tests/hooks/graft-grep-nudge.test.ts`,
+`tests/hooks/graft-first-rule.test.ts`, this plan doc. Never `-A`, `.`, or `--no-verify`. `.mcp.json`
+is local/gitignored and was not staged; `repos/` was never staged.
+
+**For step 10**: `graft/.cache/aiw-only-dirs.txt` still has to be created by hand (this step's
+manual copy of `./cb graft dirs`, under gitignored `graft/`) — Step 10's `graft-index.sh build`
+must write it for the nudge to keep working after a real rebuild. The unscoped-vs-scoped MCP
+latency gap found here is worth a one-line callback in Step 11's before/after table.

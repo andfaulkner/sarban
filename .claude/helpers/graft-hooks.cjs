@@ -79,11 +79,67 @@ function maybeRegenerateBridgeNodes() {
   } catch { /* never let this fail the stop hook */ }
 }
 
+// Once-per-session-per-tool nudge: when a Grep/Glob targets a path graft already
+// indexes, tell Claude to reach for graft instead next time. Only wired into the
+// tool-savings event, which already fires on Grep/Glob (see the PostToolUse
+// matcher in .claude/settings.json). Never throws; the caller wraps this in its
+// own try/catch too.
+function maybeNudgeGrep(input) {
+  const toolName = input?.tool_name;
+  if (toolName !== 'Grep' && toolName !== 'Glob') return null;
+
+  const onlyDirsFile = path.join(dir, 'graft', '.cache', 'aiw-only-dirs.txt');
+  if (!fs.existsSync(onlyDirsFile)) return null; // not built yet — nothing to compare against
+
+  const rawPath = input?.tool_input?.path || dir;
+  const absPath = path.isAbsolute(rawPath) ? rawPath : path.join(dir, rawPath);
+  const relPath = path.relative(dir, absPath).split(path.sep).join('/');
+  if (relPath.startsWith('..')) return null; // outside the workspace entirely
+
+  const onlyDirs = fs.readFileSync(onlyDirsFile, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
+  const matched = onlyDirs.find((d) => relPath === d || relPath.startsWith(`${d}/`));
+  if (!matched) return null;
+
+  const sessionId = input?.session_id || 'default';
+  const nudgeFile = path.join(dir, 'graft', '.cache', 'session', `${sessionId}.nudge`);
+  let already = [];
+  try { already = fs.readFileSync(nudgeFile, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean); } catch { /* first nudge this session */ }
+  if (already.includes(toolName)) return null;
+
+  fs.mkdirSync(path.dirname(nudgeFile), { recursive: true });
+  fs.appendFileSync(nudgeFile, `${toolName}\n`);
+
+  return `graft indexes ${matched}: use graft_find_all (or graft grep) / graft_find_code for the next lookup here.`;
+}
+
+const event = process.argv[2];
+
+// Only the tool-savings event needs to inspect the payload itself; every other
+// event is left to read stdin exactly as before. Reading fd 0 here and
+// re-exposing it via GRAFT_TEST_STDIN (the package's own stdin seam) lets both
+// this nudge and the package's real tool-use scoring see the identical bytes,
+// since a pipe can only be read once.
+let toolSavingsInput = null;
+if (event === 'tool-savings') {
+  let raw = '';
+  try { raw = fs.readFileSync(0, 'utf8'); } catch { /* no stdin */ }
+  process.env.GRAFT_TEST_STDIN = raw;
+  try { toolSavingsInput = JSON.parse(raw); } catch { toolSavingsInput = null; }
+}
+
 import(pathToFileURL(entry("hooks.js")).href)
-  .then((m) => m.main(process.argv[2]))
+  .then((m) => m.main(event))
   .catch(() => { /* graft unavailable — no-op */ })
   .finally(() => {
-    if (process.argv[2] === 'stop') {
+    if (event === 'stop') {
       try { maybeRegenerateBridgeNodes(); } catch { /* never throw */ }
+    }
+    if (event === 'tool-savings') {
+      try {
+        const additionalContext = maybeNudgeGrep(toolSavingsInput);
+        if (additionalContext) {
+          process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }));
+        }
+      } catch { /* never throw */ }
     }
   });

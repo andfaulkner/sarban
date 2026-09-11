@@ -23,7 +23,10 @@
       "args": [
         "graft",
         "mcp"
-      ]
+      ],
+      "env": {
+        "GRAFT_NO_REFRESH": "1"
+      }
     }
   }
 }
