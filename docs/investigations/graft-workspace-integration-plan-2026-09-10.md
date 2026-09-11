@@ -967,8 +967,7 @@ correct bridge node first.
 `scripts/graft-index.sh`, `cb`, `tests/graft-bridge-nodes/`, `vitest.config.ts`, this plan doc.
 Never used `git add -A` / `git add .` / `--no-verify`. `repos/` and `graft/` were never staged.
 Message: `feat: generate cross-repo bridge nodes for the graft graph`, with the
-`Co-Authored-By: Claude <noreply@anthropic.com>` trailer. Hash recorded in the follow-up
-"docs: record step 6 commit hash" commit, matching the pattern steps 3–5 used.
+`Co-Authored-By: Claude <noreply@anthropic.com>` trailer. Commit: `f108413`.
 
 **For whoever opens the PR**: all 6 implementation steps from the plan are now done. Step 7
 (guidance and docs: `CLAUDE.md`, `AGENTS.md`, `README.md`, `.env.example`, `docs/todos/todo.md`)
