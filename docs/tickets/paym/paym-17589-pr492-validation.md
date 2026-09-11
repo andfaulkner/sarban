@@ -161,3 +161,40 @@ Lesson recorded because the first attempt got it wrong: dropping hunks from a `-
 Still owed after 493 merges: run `psdk.publish_to_npm` / `ptok.publish_to_npm` when a release is wanted (nothing publishes on merge), staging verification per the BEng commitments, then bump consumers.
 
 How to rerun: the four scripts live in `scripts/psw-validation/` (`bundle-diff.sh`, `teeth-check.sh`, `extract-trace-bodies.py`, `fixture-drift.py`) and print their usage when run without arguments. The scratch worktrees used here were removed after the runs; recreate one with `git worktree add --detach <path> <ref>` followed by `npm ci` in it.
+
+## Status - 2026-09-11 - third pass on both PRs
+
+A third review pass read every file on both PRs and fixed what it found. Full record:
+`docs/tickets/paym/paym-17589-third-pass.md`. Summary of what changed since this doc was written:
+
+- Heads moved. 493 is now `0259a368` (was `818497c6` here), 492 is now `24bb2e18` (was
+  `f4ecc2df`). `main` moved from `f77bf899` to `f89dd050`; both branches sit on it.
+- 493's head is **not** an ancestor of 492's - 492 carried the superseded-request fix as its own
+  commit rather than through a merge. Content parity across the 7 behaviour files was verified
+  instead and holds: they differ only by test-id material.
+- Two shipped-code defects found and fixed on 493: `CreditCardForm.submit()` could still hang on
+  three paths the earlier fix did not cover (reachable through a consumer `onError` that throws),
+  and `useGateway` never retried after a 401 because the skip guard included `error`, so a
+  consumer that re-authenticated and passed a fresh `apiToken` stayed stuck - which defeats the
+  `onAuthExpired` feature the PR ships. Both have failing-first tests.
+- Nine test-package fixes on 492: the `route.abort()` teardown race, third-party frames excluded
+  from the PBL axe audit (both step 5 flakes), the `paylink.` host default, serialized PBL stage
+  specs, a fail-fast guard against a mock API from another checkout, the `[PT]` blanket console
+  allowlist, a misnamed mapping test, dead `TEST_IDS` entries, and the `gateway.tokenex*`
+  fixtures regenerated from the staging body captured on 2026-09-09.
+- Step 4's fixture drift is therefore partly closed. The `pbl/load.*`, `pbl/pay.*` and
+  `pbl/status.*` families are deliberately left: making the decline fixture truthful turns the
+  tier 1 decline test red by exposing the PBL v3 decline bug, and that family only drives the
+  pay-by-link project, which could not be run on this machine. It belongs with the PBL fix.
+- Three claims in the earlier docs are corrected in the third-pass doc: the BEng "hang" is
+  covered by `onError`; MFD never passed `validateOnBlur`; and Greptile's P1 was not benign.
+- `/tmp/claude-502/real-bodies` still exists (23 captured responses) and was used for the gateway
+  fixtures. Move it somewhere durable before finishing the PBL families.
+
+Gates: 493 green locally and 9/9 in CI. 492 green locally for lint, all four Jest suites and the
+payment-sdk + tokenization Playwright projects (128 passed / 2 skipped); the pay-by-link project
+could not run locally because port 3000 is held by a dev server from 2026-09-04, and is covered by
+CI's E2E job, which passed at `0b92d152`.
+
+Next: both PRs need an approving review (`mergeStateStatus: BLOCKED`), the five review threads
+need resolving by a writer, and the open product bugs listed in the third-pass doc need tickets.
