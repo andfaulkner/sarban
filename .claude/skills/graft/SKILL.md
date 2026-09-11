@@ -6,6 +6,15 @@ description: This repo is indexed by graft/. For ANY task here, whether
   from graft before grepping or reading source files.
 ---
 
+<!-- aiw:workspace-notes:start -->
+**Workspace notes:** this workspace has the graft MCP server connected — prefer the `graft_*`
+MCP tools below over the CLI, since the server keeps the graph parsed in memory and answers
+repeated queries in well under a second. The graph covers the repos selected in
+`.claude/selected-repos.txt`, each indexed as its own scope, `repos/<name>/`. See
+`.claude/rules/graft-first.md` for the tool-to-task mapping and the exact list of paths this
+index excludes.
+<!-- aiw:workspace-notes:end -->
+
 # graft
 
 `graft/` holds a graph of this repo: small markdown nodes that each explain one
