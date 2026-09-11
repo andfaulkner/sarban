@@ -164,6 +164,26 @@ The `docs/reference/` directory contains generated reference documents that map 
 
 These documents are regenerable. To update the API route map, run `./cb regenerate-api-routes` (or the script directly at `scripts/recreate-api-routes/regenerate-api-route-map.sh`).
 
+## Graft in this workspace
+
+Graft indexes the selected repos, not just this workspace's own scripts. The graph is one graph at
+the workspace root; each selected repo is a scope `repos/<name>/`.
+
+- Add `--in repos/<name>/` to `graft ask`/`grep`/`callers` when you already know the repo.
+- To find every cross-repo consumer of a federation module, use `graft grep "<alias>/<Module>"`
+  (for example `graft grep "mfdCommon/Hooks"`) — graft's resolver does not create edges for bare
+  specifiers (federation aliases, `@cloudbeds/*` packages), so `grep` is the exhaustive way to find
+  them.
+- Providers, packages, and the repo roster are covered by generated `graft/xrepo-*.md` nodes.
+  Ask `graft ask "who consumes ..."` or `graft ask "which repo owns @cloudbeds/..."` to find them.
+- PHP route ownership and API URL constants aren't in the graph — use
+  `docs/reference/api-route-map.md` and `.claude/integration-map/` instead.
+- When the repo selection changes, run `./cb graft build` to refresh the index. The SessionStart
+  hook nudges you when the index and selection drift apart.
+- Repos outside `repos/` (the `REPO_SOURCES=external` case) are not indexed.
+- Never `git add` anything under `repos/` — the pre-commit guard refuses gitlinks (nested repo
+  clones staged by accident).
+
 ## Git Workflow (for Child Repos)
 
 - `dev` branch — Development (deploys to dev environment)

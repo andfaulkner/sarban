@@ -51,6 +51,9 @@ cloudbeds/
     mfd-common/            ...
     ...                    ...
 
+  graft/                 Code graph over the selected repos (regenerable, gitignored)
+  .graft/                Graft's local build settings (regenerable, gitignored)
+
   docs/                  Documentation, investigations, reference materials
   scratch/               Developer workspace for experiments (direct use)
   tmp/                   Programmatic temp files (automated use)
@@ -77,6 +80,7 @@ cloudbeds/
 5. **Generates `.claude/local-repos.md`** — summary of what's available
 6. **Generates `.claude/repo-details.md`** — architecture, commands, and conventions for each selected repo (pulled from their CLAUDE.md, package.json, README, and a quick scan of the codebase)
 7. **Generates `/repo-expert-<name>` skills** — one Claude Code skill per selected repo, so you can invoke `/repo-expert-mfd-common` for repo-specific expertise
+8. **Builds the graft code graph** over the selected repos (`./cb graft build`), unless the selection is unchanged and an index already exists — skip this step with `--no-graft` or `GRAFT_SKIP_BUILD=1`
 
 Everything downstream (cb-git, skills, repo-details) reads from `selected-repos.txt`. Change your selection, re-run setup, and the entire workspace adapts.
 
@@ -151,6 +155,23 @@ Operates across all your selected repos:
 ./cb pr [repo]       # Your open PRs (requires gh CLI)
 ```
 
+## Graft Code Graph
+
+`./cb graft` builds and queries a code graph over your selected repos (one graph, each repo a
+scope `repos/<name>/`):
+
+```bash
+./cb graft build     # Rebuild the index for the current selection (also runs after ./cb setup)
+./cb graft status    # Check whether the index matches the current selection
+./cb graft dirs      # Print the computed --only-dir list
+./cb graft check     # Pass-through to `graft check`
+```
+
+The index also generates `graft/xrepo-*.md` nodes describing federation providers, `@cloudbeds/*`
+packages, and the repo roster, so `graft ask`/`grep` can answer cross-repo questions graft's own
+resolver can't (bare specifiers like federation aliases get no edges). See CLAUDE.md's "Graft in
+this workspace" section for the query recipes.
+
 ## Claude Code Skills
 
 | Skill | Purpose |
@@ -212,3 +233,6 @@ You don't need all of these. Select only what you work with — the setup script
 - **Module Federation mismatches** — Ensure remotes are running, then `npm run download-types`
 - **Container startup failures** — Bundlers fetch types before remotes are ready; restart once all services are up
 - **Wrong repos or stale context** — Re-run `./cb setup`
+- **`?? repos/` in `git status`** — Expected. `repos/` is un-ignored so graft can index nested clones; never `git add` it (see the gitlink guard below)
+- **Commit blocked: "gitlink"** — You (or a broad `git add -A`/`.`) staged a nested repo clone under `repos/`. The pre-commit guard refuses it; unstage with `git rm --cached <path>`
+- **`graft: index built for a different repo selection`** — Your `selected-repos.txt` changed since the last build. Run `./cb graft build`
