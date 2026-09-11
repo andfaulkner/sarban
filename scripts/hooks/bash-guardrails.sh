@@ -19,6 +19,7 @@ cmd=$(printf '%s' "$payload" | jq -r '.tool_input.command // ""')
 # so text inside quoted strings — e.g. commit messages mentioning these
 # commands — doesn't false-positive.
 GIT_AT_CMD='(^|[;&|(])[[:space:]]*git[[:space:]]+(-C[[:space:]]+[^[:space:]]+[[:space:]]+)?'
+CD_INTO_REPOS='(^|[;&|(])[[:space:]]*cd[[:space:]]+[^;&|]*repos/[^;&|]*(&&|;)'
 
 # 1. Bulk-destructive git commands
 if printf '%s' "$cmd" | grep -qE "${GIT_AT_CMD}reset[[:space:]]+(--hard|--merge)"; then
@@ -55,6 +56,24 @@ if [ "$unsandboxed" != "true" ]; then
   fi
   if [ -n "$blocked" ]; then
     echo "Blocked by guardrail: '$blocked' fails inside the sandbox (proxy/deny list). Retry the exact same command with dangerouslyDisableSandbox: true." >&2
+    exit 2
+  fi
+fi
+
+# 4. git add that would stage nested repo clones under repos/ as gitlinks, or
+# a bulk `-A`/`--all`/`.` add at the workspace root that would sweep them in.
+# Skip when the add is already scoped inside a repos/ clone (its own git repo).
+scoped_to_repos=0
+if printf '%s' "$cmd" | grep -qE "$CD_INTO_REPOS"; then
+  scoped_to_repos=1
+elif printf '%s' "$cmd" | grep -qE 'git[[:space:]]+-C[[:space:]]+"?repos/'; then
+  scoped_to_repos=1
+fi
+if [ "$scoped_to_repos" -eq 0 ] && printf '%s' "$cmd" | grep -qE "${GIT_AT_CMD}add([[:space:]]|$)"; then
+  if printf '%s' "$cmd" | grep -qE "${GIT_AT_CMD}add[[:space:]]+([^;&|]*[[:space:]])?(-A|--all)([[:space:]]|$)" \
+    || printf '%s' "$cmd" | grep -qE "${GIT_AT_CMD}add[[:space:]]+\.([[:space:]]|$)" \
+    || printf '%s' "$cmd" | grep -qE "${GIT_AT_CMD}add[[:space:]]+([^;&|]*[[:space:]])?repos(/[^[:space:]]*)?([[:space:]]|$)"; then
+    echo "Blocked by guardrail: 'git add' targeting repos/, or a bulk -A/--all/. add at the workspace root, risks staging nested repo clones as gitlinks. Stage specific files instead, or scope into the clone first (git -C repos/<name> add ..., or cd repos/<name> && git add ...)." >&2
     exit 2
   fi
 fi

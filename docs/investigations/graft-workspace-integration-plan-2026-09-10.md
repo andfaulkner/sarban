@@ -402,3 +402,86 @@ here. One new fact to carry forward: expect `.mcp.json`'s `graft` block to drift
 `"command": "graft"` on the next graft run in this repo (see point 3) — if step 2's or later steps'
 tooling shells out to `graft`/`npx graft` for real work, re-check `.mcp.json` afterward rather than
 assuming this step's fix is durable.
+
+## Status — 2026-09-10 — step 2: make nested repos visible to git enumeration, safely
+
+Branch confirmed as `feat/graft-workspace-init` before starting (as required by this step's working
+rules). All work done in place at the workspace root, no worktree.
+
+1. **`.gitignore`**: added the block right after the deny-all `*` line — `!repos/`, `!repos/*`,
+   `/.graft/`, `/graft/`, with the two comment lines from the plan. Removed the old standalone
+   `/graft/` line and its comment that used to sit at the bottom of the file, so the graft-cache
+   rule now lives once.
+   - Verified: `git status --short` shows only `M .gitignore` plus `?? repos/` (no other new
+     entries).
+   - `git ls-files --others --exclude-standard | grep -c '^repos/'` is 63, not 58 (the number of
+     directories directly under `repos/`). Investigated: one entry,
+     `repos/payment-sdk-workspaces-expand-perms`, is a worktree whose `.git` isn't recognized by git
+     as a repository boundary, so git lists its tracked-looking files individually (6 lines) instead
+     of collapsing it to one directory line — that accounts for the extra 5. Every other nested
+     clone (including the other worktrees like `bookingengine-front-wt-paym17309`) collapses to a
+     single `repos/<name>/` line as expected. Not caused by this step's changes and out of scope to
+     fix here; noted for whoever next touches `./cb worktree` accounting.
+   - `git check-ignore -q repos/mfd` exits 1 (not ignored), as required.
+2. **`scripts/hooks/pre-commit-guard.sh`**: added a gitlink guard before the existing secrets/lint
+   checks. Captures `workspace_root=$(pwd)` (the hook's cwd, before the script's own `cd "$dir"` for
+   the secrets/lint checks, which may target a different directory), runs
+   `git -C "$workspace_root" diff --cached --raw`, and blocks (exit 2) when any line's destination
+   mode (`awk '$2 == "160000"'`) is `160000`. Message lists the offending path(s) and says
+   `unstage with: git rm --cached <path>`. Verified the raw-diff column layout by hand
+   (`:000000 160000 0000000 <sha> A\t<path>`) before wiring the awk filter.
+3. **`scripts/hooks/bash-guardrails.sh`**: added a new guard (section 4) after the existing
+   sandbox-compatibility check. Blocks a `git add` whose arguments include `-A`, `--all`, `.`
+   (as a bare path token), or `repos`/`repos/...`, unless the command is already scoped into a
+   `repos/` clone — either `git -C repos/<name> add ...` or a `cd repos/<name> && git add ...` /
+   `cd "$WORKSPACE/repos/<name>" && git add ...` prefix earlier in the same command chain. Message
+   follows the existing "Blocked by guardrail: ..." format and suggests the two scoped forms.
+   Verified the regexes stand-alone against all required cases before wiring them in (see task 4
+   below for the automated version of the same cases).
+4. **Tests**: new `tests/hooks/unit.test.ts` (vitest, `execFileSync` in the style of
+   `tests/discover-repos/unit.test.ts`, JSON payload on stdin matching the hooks' own
+   `tool_input.command` shape). Two describe blocks:
+   - `pre-commit-guard.sh: gitlink detection` — a temp git repo with a nested repo clone staged as
+     a gitlink blocks `git commit` (exit 2, message mentions "gitlink", the path, and
+     `git rm --cached`); a normal staged file passes (exit 0).
+   - `bash-guardrails.sh: git add scoping around repos/` — `git add -A`, `git add .`,
+     `git add repos/mfd` each blocked (exit 2); `git add scripts/x.sh`,
+     `git -C repos/mfd add -A`, `cd repos/mfd && git add .` each allowed (exit 0).
+   Added a `hooks` project to `vitest.config.ts` (`tests/hooks/*.test.ts`), matching the existing
+   explicit-projects-list style.
+5. **`./cb test`**: ran twice, sandboxed and unsandboxed (the sandbox blocks a `git init` inside a
+   temp dir used by the new tests' fixtures for one sub-case, plus known sandbox-only flakiness in
+   two unrelated suites). Unsandboxed run: 588 passed, 7 failed, 1 skipped — the 7 failures are the
+   same pre-existing Python-curses `_curses.error: must call initscr() first` failures in
+   `tests/cb-agents/unit.test.ts` that step 1 already identified as unrelated to graft work. The new
+   `hooks` project (8 tests) passed in both the sandboxed (`npx vitest run --project hooks`, run in
+   isolation) and full unsandboxed runs.
+6. **Commit**: staged by explicit path — `.gitignore`, `scripts/hooks/pre-commit-guard.sh`,
+   `scripts/hooks/bash-guardrails.sh`, `tests/hooks/`, `vitest.config.ts`, this plan doc. Never used
+   `git add -A` / `git add .` (the new guard would have refused it anyway). `repos/` was never
+   staged. Commit message:
+   `feat: expose nested repos to git enumeration and guard against staging gitlinks`, with the
+   `Co-Authored-By: Claude <noreply@anthropic.com>` trailer. No `--no-verify`; the updated
+   pre-commit guard ran on this commit and passed (no gitlink staged). Confirmed via
+   `git log -1 --stat` that no `repos/...` path appears in the commit.
+
+**Final `git status --short` before commit** (matches task 1's acceptance criteria exactly):
+```
+ M .gitignore
+ M scripts/hooks/bash-guardrails.sh
+ M scripts/hooks/pre-commit-guard.sh
+ M vitest.config.ts
+?? repos/
+?? tests/hooks/
+```
+
+**Files changed in the commit**: `.gitignore`, `scripts/hooks/pre-commit-guard.sh`,
+`scripts/hooks/bash-guardrails.sh`, `tests/hooks/unit.test.ts` (new), `vitest.config.ts`, this plan
+doc.
+
+**For step 3**: `scripts/graft-index.sh` and `./cb graft` land next. Two things to carry forward:
+(a) the `repos/payment-sdk-workspaces-expand-perms` worktree accounting anomaly noted above may be
+worth a quick look if step 3's only-dir computation iterates `git ls-files --others` output expecting
+one line per repo; (b) the gitlink guard added here runs `git -C "$workspace_root" diff --cached
+--raw` unconditionally on every `git commit` — cheap at current repo count, but worth remembering if
+a future step adds many more nested clones and pre-commit latency becomes noticeable.
