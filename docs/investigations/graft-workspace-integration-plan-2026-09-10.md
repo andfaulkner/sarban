@@ -485,3 +485,122 @@ worth a quick look if step 3's only-dir computation iterates `git ls-files --oth
 one line per repo; (b) the gitlink guard added here runs `git -C "$workspace_root" diff --cached
 --raw` unconditionally on every `git commit` — cheap at current repo count, but worth remembering if
 a future step adds many more nested clones and pre-commit latency becomes noticeable.
+
+## Status — 2026-09-10 — step 3: selection-driven index script and `./cb graft`
+
+Branch confirmed as `feat/graft-workspace-init` before starting. All work done in place at the
+workspace root, no worktree. Note (a) from step 2 turned out not to matter here: only-dir
+computation reads `.claude/selected-repos.txt` and `.claude/selected-repo-paths.txt` directly, never
+`git ls-files --others`, so the worktree accounting anomaly doesn't touch this script.
+
+1. **`scripts/graft-index.sh`** (executable, `set -euo pipefail`): subcommands `build`, `dirs`,
+   `status`, `check`, `-h`, matching the plan exactly.
+   - Only-dir computation (`compute_only_dirs`): always includes `scripts`, `tests`, `cb`; for each
+     line of `selected-repos.txt`, resolves the repo's path via `_load-repo-paths.sh`'s `DIR_PATH`
+     map (falling back to `repos/<name>` when the repo has no row in
+     `selected-repo-paths.txt`, matching `cb-git`'s `repo_path()` convention). A path outside
+     `$WORKSPACE/repos/` is warned to stderr as `not indexable (outside repos/): <name> -> <path>`
+     and excluded. Otherwise looks up `scripts/graft/only-dirs.conf` for a per-repo subdir override;
+     with no row, adds `repos/<name>`; with a row, adds `repos/<name>/<subdir>` for each subdir on
+     the line. Every candidate path is checked with `[[ -e ]]` before being added — a missing one is
+     warned (`missing on disk, skipping: <path>`) and dropped, not fatal. Final list piped through
+     `sort -u`.
+   - `build`: computes the list, runs `GRAFT_NO_GITIGNORE=1 GRAFT_NO_IGNORE=1 npx graft build
+     --follow-nested-repos --only-dir <d> ...` from the workspace root (via `cd` in a subshell),
+     tees output to a temp log so the `✓ wiring:` line can be re-printed in the summary, then runs
+     `node scripts/graft/generate-bridge-nodes.mjs` only if that file exists (it doesn't yet — step 6
+     adds it, so `build` is a no-op there for now). Prints elapsed seconds and the wiring line.
+   - `dirs`: prints `compute_only_dirs`'s stdout — the computed list, one path per line. Does not
+     invoke `npx graft` at all.
+   - `status`: finds the newest `graft/.cache/fingerprint.*.json` by mtime (`ls -t`), reads its
+     `.onlyDirs` array with `jq` (already a dependency elsewhere in `scripts/`, e.g. `setup.sh`),
+     and diffs it against the current `compute_only_dirs` output. No fingerprint → prints
+     `graft: no index yet`, exit 2. Match → `graft: in sync (N paths)`, exit 0. Drift → `+ path` /
+     `- path` lines, exit 1. Also does not invoke `npx graft`.
+   - `check`: `cd` to the workspace root and run `npx graft check`, exit code passed through
+     naturally (no wrapping).
+2. **`scripts/graft/only-dirs.conf`**: one row, `mfd\tclasses symfony-flex/src application
+   migrations`, with a comment header explaining the tab-separated format and why mfd's test trees
+   (`tests/`, `tests-phpunit11/`, `tests-api/`), `public_accessa/`, and `cloudbeds-sdk/` are left out
+   (bulk of the repo, rarely the answer, still reachable with `grep -rn`).
+3. **`cb` wiring**: added the `graft` row to `COMMANDS` (build/status/dirs/check description), a
+   `graft)` case in `run_command` that execs `graft-index.sh "$@"`, a `_row` in `show_help` next to
+   `regenerate-api-routes`, and an entry in `interactive_select`'s `_items` array under the `Docs`
+   category (the plan's "a `_row` in the menu" covers `show_help`; added the interactive-menu item
+   too since every other `cb` command has one). Deliberately did **not** add `graft` to `main()`'s
+   setup-exemption list — `compute_only_dirs` already dies cleanly with "No selected-repos.txt — run
+   ./cb setup first." when unset, so requiring prior setup (like `status`/`branches`/etc.) is correct.
+   Verified: `./cb help` renders the `graft` row under `Docs`; `./cb graft -h` prints the subcommand
+   usage.
+4. **Tests**: `tests/graft-index/unit.test.ts`, registered as a new `graft-index` project in
+   `vitest.config.ts`. Fixture builder (`createFixture`) copies `scripts/graft-index.sh` and
+   `scripts/_load-repo-paths.sh` into a temp workspace, writes a fake `selected-repos.txt` (+
+   optional `selected-repo-paths.txt` and `only-dirs.conf`), and creates whichever `repos/<name>`
+   dirs the test wants present. Used `spawnSync` instead of the `execFileSync`-based helper in
+   `tests/hooks/unit.test.ts`, because `dirs` exits 0 even while warning to stderr about a skipped
+   repo — a helper that only reads `stderr` from a thrown error (the hooks-test pattern, which works
+   there because those hooks exit non-zero on the interesting case) would miss those warnings on the
+   success path here. 10 tests, all passing:
+   - default expansion (`repos/repo-a`, no conf row)
+   - conf-override expansion (`repos/repo-b` → `repos/repo-b/sub1` + `repos/repo-b/sub2`, and confirms
+     the bare `repos/repo-b` is absent)
+   - sorted output
+   - missing-dir warning (`repo-c` has a `selected-repos.txt` entry but no directory on disk)
+   - not-indexable report (`repo-ext` mapped in `selected-repo-paths.txt` to a path outside `repos/`)
+   - base paths always present (`scripts`, `tests`, `cb`)
+   - `status` exit 2 (no fingerprint), exit 0 (fingerprint matches, "in sync (4 paths)"), exit 1
+     (fingerprint drifted, prints `+ repos/repo-a` and `- repos/old-repo`)
+   - `-h` usage text
+5. **`./cb test`**: full suite, twice, to check for flakiness. Both runs: 578 passed, 8 failed, 20
+   skipped. The 8 failures are stable across both runs and are the same category step 1/2 already
+   flagged as pre-existing and unrelated — Python-curses `_curses.error: must call initscr() first`
+   in `tests/cb-agents/unit.test.ts` (7 of the 8) plus one `open-property.js parses without error`
+   syntax check in `scripts/staging/__tests__/open-property.test.ts` that doesn't touch graft or any
+   file this step changed. The new `graft-index` project (10 tests) passed in every run, standalone
+   (`./cb test --project graft-index`) and inside the full suite.
+6. **Real build** (`./cb graft build`, timed with `time`, sandbox not needed — no "Operation not
+   permitted" errors, `npx graft` ran fine inside the default sandbox since it only touches paths
+   under the workspace):
+   - Computed 28 `--only-dir` paths (21 whole repos + 4 `mfd` subdirs + `scripts`, `tests`, `cb`).
+   - `✓ wiring: 165190 nodes (78123 method, 33377 file, 26154 function, 13792 class, 9622 type, 2515
+     interface, 1357 enum, 141 trait, 109 struct), 392751 edges, 33371 cards [java, javascript, jsx,
+     php, python, tsx, typescript, vue]`. `parsed: 33261 of 33377 files (116 replayed from cache)`
+     — the 116 cached were the workspace's own `scripts/`/`tests/` files from the step-1 build.
+   - Elapsed: **195s** per the script's own summary (`✔ Build complete in 195s`); `time` measured the
+     whole `./cb graft build` invocation (including bash/jq overhead) at **3m14s real / 2m47s user /
+     21s sys** — consistent with the plan's ~6-minute linear-extrapolation estimate for the full ~55k
+     source-file count, since 28 only-dirs trims that to 33,377 indexed files.
+   - Sizes: `graft/.graph/wiring.json` **215M**, `graft/.cache` **126M**, `graft/` total **473M** —
+     well under the plan's 1-2 GB estimate for the full selection, again because of the `only-dirs.conf`
+     trim on `mfd` and the natural ceiling of only indexing the 22 selected repos (not all 59 clones
+     under `repos/`).
+   - `./cb graft status` → `✔ graft: in sync (28 paths)`, exit 0.
+   - `npx graft map --no-refresh` (first 40 lines): confirms per-repo scoping — headers like
+     `## repos/webpack-module-federation-types-plugin/`, `## repos/payments-configuration-service/`,
+     `## repos/mfd-common-permissions/`, `## repos/mfd-nextgen-components/`, each with directory
+     clusters, symbol counts, and hub functions underneath. One graph, scopes per repo, as decision 1
+     specifies.
+   - `npx graft ask "authorization drawer" --in repos/mfd-payments/ --no-refresh -n 3`: all 3 hits
+     land inside `repos/mfd-payments/` — `AuthorizationReleaseDateModal.tsx`,
+     `useMutationUpdateAuthorizationSettings` (a function), `DetailsDrawerContext.tsx`. Scoping via
+     `--in` works as expected against the real, `--only-dir`-built graph.
+   - Side note carried from step 1: `.mcp.json`'s `graft` block did **not** drift back to
+     `"command": "graft"` despite several real `npx graft`/`graft` invocations in this step (build,
+     status, map, ask). Whatever triggers graft's self-rewrite in step 1 didn't fire here — still
+     worth re-checking after any future graft-touching step, per step 1's note, since the mechanism
+     isn't understood, just observed not to have fired this time.
+7. **Commit**: staged by explicit path — `scripts/graft-index.sh`, `scripts/graft/only-dirs.conf`,
+   `cb`, `tests/graft-index/unit.test.ts`, `vitest.config.ts`, this plan doc. Never used
+   `git add -A` / `git add .` (`bash-guardrails.sh` would have refused it anyway). `repos/` and
+   `graft/` were never staged (the latter is gitignored). Commit message:
+   `feat: add cb graft to build the code graph over the selected repos`, with the
+   `Co-Authored-By: Claude <noreply@anthropic.com>` trailer. No `--no-verify`.
+
+**Final state**: `./cb graft status` → `in sync (28 paths)`. Commit hash: see below, filled in after
+the commit completes.
+
+**For step 4** (scale gate): the numbers above are the ones step 4's targets are measured against.
+`ask --no-refresh` and the post-edit hook timing haven't been measured yet — that's step 4's job.
+Given `wiring.json` is 215M (not the ~300M the plan's linear extrapolation guessed for the full 55k
+files), the hooks may already be comfortably under target without needing to trim `only-dirs.conf`
+further; step 4 should measure first before assuming trimming is required.
