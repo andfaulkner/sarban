@@ -198,3 +198,54 @@ CI's E2E job, which passed at `0b92d152`.
 
 Next: both PRs need an approving review (`mergeStateStatus: BLOCKED`), the five review threads
 need resolving by a writer, and the open product bugs listed in the third-pass doc need tickets.
+
+## Status - 2026-09-11 - step 2: behaviour test list and manual verification plan
+
+Written: `docs/tickets/paym/paym-17589-manual-test-plan.md` (committed) and a parts-1-and-2-only
+copy at `tmp/handoffs/paym-17589-behaviour-test-list-shareable.md` (local, not committed). The
+second file is the artifact Andrew promised the squad after Marcos asked for "a human readable
+format of tests, in a list, so we can review what's covered and get help in ensuring all cases are
+covered". It has no repo paths, no test ids and no appendix, so it can be pasted straight into Jira
+or Confluence.
+
+What was done:
+
+- Fetched `origin` in `repos/payment-sdk-workspaces` and read every spec from a detached worktree
+  at PR 492's head, plus the Jest specs added on 492 and 493. Heads are unchanged from the
+  third-pass doc: 492 `24bb2e18`, 493 `0259a368`.
+- Read every `test(` and `test.skip(` title **and its body**. Several tests assert less than their
+  name; those are recorded as gaps rather than counted as coverage.
+- Built a behaviour coverage list of **206 automated checks** across three surfaces, grouped by
+  user-visible feature rather than by file: Booking Engine 81, Pay by Link 57, MFD card entry 68.
+  Every automated test appears exactly once; parametrised families (per environment, per capture
+  mode) are one row that says how many runs it covers.
+- Recorded the two skipped tests with their real reasons: locking guest contact fields (the
+  behaviour the test describes does not exist in the component) and submitting a Stripe card
+  through the tokenization component (per-iframe fill logic not stable).
+- Wrote the five PR 493 behaviour changes as before/after in plain English, each with the test that
+  proves it and the manual check that confirms it.
+- Wrote the manual plan: preconditions (merge order, nothing publishes on merge, the two manual
+  publish workflows, the BEng lockfile bump, the PBL release workflow, the three LaunchDarkly flags
+  to read and never change), staging properties, then six checklist sections A to F including the
+  DOM-hook and no-visual-regression checks and the QA selector check in classic mode.
+- Carried the eleven known open product bugs forward with current behaviour written down, so Andrew
+  records what he sees rather than expecting a pass. The PBL v3 decline bug is first.
+- Added the post-release BEng check owed to Marcos and the PAYM-17412-format Jira evidence
+  template.
+
+Verified at run time, not taken from earlier steps:
+
+- PR 492: open, head `24bb2e18`, `mergeStateStatus: BLOCKED`, no approving review, 9 checks green
+  and the "E2E tests" job genuinely in progress (started 2026-09-11 19:55 UTC, checked five minutes
+  later).
+- PR 493: open, head `0259a368`, `mergeStateStatus: BLOCKED`, no approving review, 9/9 green.
+- BEng's committed dependency on `@cloudbeds/payment-sdk` is `^5.10.1`; the workspace package is at
+  5.10.1 and the card component at 3.8.14. The working tree has a local yalc override, which is not
+  what ships.
+- Both CI workflows re-read: the `E2E tests` job runs all three tier 1 projects on every push or
+  pull request; `E2E staging tests` is `workflow_dispatch` only and still does not pass the
+  tokenization property or the PBL host (finding 17 of the third pass).
+
+For the next step: nothing in this step changed code. What is still owed is unchanged - an
+approving review on both PRs, merge 493 then 492, resolve the five review threads, and tickets for
+the open product bugs. The scratch worktree used to read PR 492 was removed.
