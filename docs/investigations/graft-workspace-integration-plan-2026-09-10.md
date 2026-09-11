@@ -1255,7 +1255,7 @@ first, per the working rules, before branching.
 (0.10–0.11s, under its 2s budget); the `UserPromptSubmit` prompt hook is gone; `./cb test` passes
 except the pre-existing unrelated failures; the commit lands on `feat/graft-passive-mode`.
 
-**Commit**: `<recorded after commit below>` — "perf: replace the graft post-edit hook with a 30ms
+**Commit**: `ecf9040` — "perf: replace the graft post-edit hook with a 30ms
 dirty marker", on `feat/graft-passive-mode`. Staged by explicit path — `.claude/helpers/graft-mark-dirty.cjs`,
 `.claude/helpers/graft-hooks.cjs`, `.claude/settings.json`, `tests/hooks/graft-mark-dirty.test.ts`,
 `vitest.config.ts` (the `testTimeout` fix needed for the new test to pass under full-suite
