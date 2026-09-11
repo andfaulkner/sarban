@@ -849,3 +849,127 @@ selection), `./cb regenerate-context --graft` (and `--all`), and the SessionStar
 nodes) is next; `graft-index.sh build` already calls
 `scripts/graft/generate-bridge-nodes.mjs` when that file exists, so step 6 only needs to add the
 generator itself.
+
+## Status — 2026-09-10 — step 6: cross-repo bridge nodes
+
+Branch confirmed as `feat/graft-workspace-init` before starting. All work done in place at the
+workspace root, no worktree.
+
+1. **`scripts/graft/generate-bridge-nodes.mjs`** (new, Node ESM, no dependencies): reads
+   `.claude/selected-repos.txt` (+ `selected-repo-paths.txt` fallback to `repos/<name>`,
+   `base-branches.txt`, `repo-oneliners.txt`), skips any selected repo not on disk, and for each
+   remaining repo:
+   - Finds the first existing federation config from the plan's candidate list
+     (`webpack.config.ts/js`, `rspack.config.ts/js`, `rsbuild.config.ts`,
+     `module-federation.config.ts`) and extracts its `exposes: {` / `remotes: {` object literals
+     with a brace-matching scanner (`findMatchingBrace`) that tracks quote/backtick/comment state
+     so a template-literal interpolation (`` `mfdTranslations@${mfdTranslationsUrl}` ``, seen in
+     mfd-common's real config) can't desynchronize the brace count. Each key/value/line is parsed
+     per-line inside the block (`parseEntries`); the block's own start/end line become the
+     `covers:` pointer.
+   - Falls back to `.claude/integration-map/integration-data.json`'s `federation[repo]` (no line
+     numbers, node body says so) only when a config file exists but the scan finds nothing in it
+     — confirmed against mfd-root, whose `rsbuild.config.ts` has no exposes/remotes block at all:
+     both the direct scan and the fallback integration-map entry (`"type": "dynamic-manifest",
+     "exposes": {}, "remotes": {}`) come up empty, so no `xrepo-federation-mfd-root.md` is written,
+     which is correct (mfd-root is a dynamic loader, not a federation provider).
+   - Derives each remote alias's target repo (`deriveTargetRepo`) by first checking for a quoted
+     repo name literally inside the remote's value expression (e.g.
+     `promiseBasedRemote('mfd-common-externals')`), else converting the alias itself from
+     camelCase to kebab-case (`mfdCommonExternals` → `mfd-common-externals`) — this convention
+     held for every alias actually seen across the 13 repos with a federation config.
+   - Counts consumer import lines with `rg -c` (fell back to `grep -rc` was implemented but never
+     exercised — `rg` is present) over each selected repo's `src/` for the plan's exact patterns
+     (`from '<alias>/`, `from "<alias>/`, `import('<alias>/` for aliases; `from '<pkg>'`,
+     `from '<pkg>/` for packages), excluding `node_modules`/`dist`/`build`, then reports only
+     consumers with count > 0.
+   - Package ownership (`packageOwner`): each selected repo's own `package.json` `name` when it
+     starts with `@cloudbeds/`, plus one level of `workspaces` glob expansion (generic, not
+     hardcoded to `payment-sdk-workspaces` — it reads whatever `workspaces: ["packages/*"]` says)
+     so payment-sdk-workspaces' 9 sub-packages each get their own package node.
+   - Idempotent: deletes every existing `graft/xrepo-*.md` before writing (verified: a
+     `graft/xrepo-old-repo-that-left.md` planted by hand was gone after the next run). Exits 0
+     with a stderr warning and writes nothing when `graft/` doesn't exist yet.
+   - Re-running twice back-to-back produced byte-identical files modulo the `generated_at`
+     timestamp (diffed explicitly).
+2. **Wiring**: `scripts/graft-index.sh`'s `cmd_build` already called the generator conditionally
+   (left by step 3) — confirmed unchanged and working. Added `cmd_nodes` (runs the generator alone,
+   `die`s if the script is missing) and a `nodes` case in `main`'s dispatch, plus `nodes` in the
+   usage text. `cb`'s `graft` row (`COMMANDS` table description and the `show_help` `_row`) now
+   both mention `nodes` alongside `build, status, dirs, check`. Verified with `./cb graft -h` and
+   `./cb help | grep -i graft`.
+3. **Tests**: `tests/graft-bridge-nodes/unit.test.ts` (new project `graft-bridge-nodes` in
+   `vitest.config.ts`, `testTimeout: 30_000` — the default 5s project timeout was too tight for two
+   subprocess `node` runs under full-suite parallelism, confirmed by a timeout failure before
+   raising it). Fixture: two fake repos, `provider` (exposes `./Hooks`, `package.json` name
+   `@cloudbeds/provider`) and `consumer` (a `remotes: { provider: ... }` block plus a `src/index.ts`
+   importing `provider/Hooks` and `@cloudbeds/provider`). 11 tests, all passing: the federation node
+   is written with the right slug; the package node is written with the right slug and states who
+   owns it; the roster node lists both repos; no federation node is written for the consumer (it
+   exposes nothing); `covers` matches the fixture's exact line numbers (`L3-L5` for exposes,
+   `L6-L6` for the consumer's empty-then-populated remotes block observed via the provider's own
+   empty `remotes: {}`); the alias consumer count is 1; the package consumer count is 1; a planted
+   stale `graft/xrepo-old.md` is removed; a second run reproduces byte-identical output modulo
+   `generated_at`; and running against a workspace with no `graft/` directory exits 0 with a
+   warning and writes nothing.
+4. **Real run and verification**:
+   - `./cb graft nodes` on the real workspace (26-path index from steps 3–4): **38 bridge nodes
+     written** — `xrepo-roster.md`, `xrepo-integration-map.md`, 12 `xrepo-federation-<repo>.md`
+     (every selected repo whose config actually exposes something: mfd-common,
+     mfd-common-externals, mfd-common-libs, mfd-common-permissions, mfd-core, mfd-folio,
+     mfd-heads-and-beds, mfd-integrations, mfd-manage, mfd-modules, mfd-payments,
+     mfd-translations), and 24 `xrepo-package-<name>.md` (one per `@cloudbeds/*` package owned by a
+     selected repo, including payment-sdk-workspaces' 9 sub-packages and mfd-nextgen-components'
+     `@cloudbeds/ui-library`). No node for mfd-root (dynamic manifest, confirmed above) or for
+     repos with no federation config at all (bookingengine-front, gx-whistle-guest,
+     mfd-docker-frontend, mfd, payments-configuration-service, webpack-module-federation-types-plugin's
+     own federation — it still gets a *package* node for publishing `@cloudbeds/webpack-module-
+     federation-types-plugin`, just no federation node, since it isn't itself an MFE).
+   - `npx graft ask "who consumes mfd-common Hooks" --no-refresh -n 3` — **first hit**:
+     `Consumers of mfd-common: which repos consume its Module Federation modules (./Shell, ...,
+     ./Hooks, ...) through the alias mfdCommon, and what mfd-common exposes and depends on`
+     (`xrepo-federation-mfd-common`, concept). This took one wording iteration: the node's first
+     draft `name` (`"mfd-common federation: what it exposes ... and which repos consume it..."`)
+     tied exactly at a normalized score of 1.0 against the symbol `loadMfdCommon · function`
+     (`repos/mfd-root/src/features/ManifestAndMfdCommonLoader/loadMfdCommon.ts`) — both are
+     legitimately "the top of their own kind" for this query (`ask.ts` normalizes the best concept
+     and the best symbol each to 1.0 independently), so `ask`'s own tie-break
+     (`b.score - a.score || a.title.localeCompare(b.title)`) decided it by alphabetical title, and
+     `"loadMfdCommon..."` (lowercase `l`) sorted before `"mfd-common federation..."` (lowercase
+     `m`). Renaming the node to start with `"Consumers of mfd-common: ..."` (verified via
+     `String.prototype.localeCompare` in isolation before touching the script) flipped the
+     tie-break and is also better prose for what the node actually answers. Worth knowing for
+     anyone adding more bridge nodes later: a node competing for the #1 slot against a strong
+     symbol match is deciding on title text, not relevance, once both sides hit the 1.0 ceiling.
+   - `npx graft ask "which repo owns @cloudbeds/ui-library" --no-refresh -n 3` — **first hit**:
+     `@cloudbeds/ui-library: owned by mfd-nextgen-components (the repo that publishes this
+     package), consumed by which repos` (`xrepo-package-cloudbeds-ui-library`, concept). No tie
+     here — it outranked the next hits (`jquery-ui.custom.js`, `getUiLibraryDictionary.ts`)
+     outright.
+   - `./cb graft build` (full rebuild, 26 paths, 133,826 nodes / 312,076 edges / 28,946 cards, 30s
+     for the graft build itself + bridge-node regeneration, 46s wall including bash/jq overhead):
+     the 38 bridge nodes were regenerated as part of the build (the conditional call in
+     `cmd_build` fired) and both `ask` queries above still rank the same nodes first afterward.
+     `./cb graft status` → `in sync (26 paths)`.
+5. **`./cb test`**: full suite, 598 passed, 7 failed, 20 skipped — the 7 failures are the same
+   pre-existing Python-curses `_curses.error: must call initscr() first` cases in
+   `tests/cb-agents/unit.test.ts` / `attach.test.ts` that steps 1–5 already identified as unrelated
+   to graft work (one of the eight from step 1's original count passed this run, matching the
+   flakiness step 5 already noted). The new `graft-bridge-nodes` project (11 tests) passed
+   standalone and inside the full suite; the existing `graft-index` project (18 tests) still
+   passes unchanged.
+
+**Final state**: `./cb graft status` → `in sync (26 paths)`. 38 bridge nodes present under `graft/`
+(regenerable, not committed — `graft/` stays gitignored). Both acceptance `ask` queries rank the
+correct bridge node first.
+
+**Commit**: staged by explicit path — `scripts/graft/generate-bridge-nodes.mjs`,
+`scripts/graft-index.sh`, `cb`, `tests/graft-bridge-nodes/`, `vitest.config.ts`, this plan doc.
+Never used `git add -A` / `git add .` / `--no-verify`. `repos/` and `graft/` were never staged.
+Message: `feat: generate cross-repo bridge nodes for the graft graph`, with the
+`Co-Authored-By: Claude <noreply@anthropic.com>` trailer. Hash recorded in the follow-up
+"docs: record step 6 commit hash" commit, matching the pattern steps 3–5 used.
+
+**For whoever opens the PR**: all 6 implementation steps from the plan are now done. Step 7
+(guidance and docs: `CLAUDE.md`, `AGENTS.md`, `README.md`, `.env.example`, `docs/todos/todo.md`)
+is the last one before `/create-pr`.

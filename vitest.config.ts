@@ -109,6 +109,13 @@ export default defineConfig({
           include: ["tests/graft-index/*.test.ts"],
         },
       },
+      {
+        test: {
+          name: "graft-bridge-nodes",
+          include: ["tests/graft-bridge-nodes/*.test.ts"],
+          testTimeout: 30_000,
+        },
+      },
     ],
   },
 });

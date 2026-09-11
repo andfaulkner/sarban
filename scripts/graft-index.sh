@@ -12,6 +12,7 @@
 #   ./scripts/graft-index.sh dirs     Print the computed --only-dir list
 #   ./scripts/graft-index.sh status   Compare the built index against the selection
 #   ./scripts/graft-index.sh check    Run `npx graft check` (pass-through exit code)
+#   ./scripts/graft-index.sh nodes    Regenerate the cross-repo bridge nodes alone
 # =============================================================================
 
 set -euo pipefail
@@ -199,6 +200,11 @@ cmd_check() {
   npx graft check
 }
 
+cmd_nodes() {
+  [[ -f "$BRIDGE_NODES_SCRIPT" ]] || die "Bridge node generator not found: $BRIDGE_NODES_SCRIPT"
+  node "$BRIDGE_NODES_SCRIPT"
+}
+
 cmd_help() {
   cat <<EOF
 Usage: ./cb graft <command>
@@ -210,6 +216,7 @@ Commands:
   dirs     Print the computed --only-dir list, one per line
   status   Compare the built index against the current selection
   check    Run npx graft check (pass-through exit code)
+  nodes    Regenerate the cross-repo bridge nodes (graft/xrepo-*.md) alone
   -h       Show this help
 EOF
 }
@@ -225,6 +232,7 @@ main() {
     dirs)           cmd_dirs "$@" ;;
     status)         cmd_status "$@" ;;
     check)          cmd_check "$@" ;;
+    nodes)          cmd_nodes "$@" ;;
     -h|--help|help) cmd_help ;;
     *)
       echo -e "${RED}Unknown command: $cmd${RESET}" >&2
