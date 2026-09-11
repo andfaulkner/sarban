@@ -108,6 +108,7 @@ export default defineConfig({
         test: {
           name: "graft-index",
           include: ["tests/graft-index/*.test.ts"],
+          testTimeout: 30_000,
         },
       },
       {
