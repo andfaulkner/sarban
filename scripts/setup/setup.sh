@@ -992,6 +992,33 @@ generate_repo_list() {
   ok "Generated repo paths: selected-repo-paths.txt"
 }
 
+# ─── Phase 8a: Build the graft code graph when the selection changes ───────
+
+generate_graft_index() {
+  if [[ "${GRAFT_SKIP_BUILD:-}" == "1" ]]; then
+    ok "GRAFT_SKIP_BUILD=1 — skipping graft index build"
+    return
+  fi
+
+  if [[ "${SKIP_GRAFT:-false}" == true ]]; then
+    ok "--no-graft passed — skipping graft index build"
+    return
+  fi
+
+  if [[ "${REPOS_LIST_CHANGED:-true}" == false && -f "$WORKSPACE/graft/.graph/wiring.json" ]]; then
+    ok "Repo list unchanged — skipping graft rebuild"
+    return
+  fi
+
+  info "Building graft index over the selected repos..."
+  if "$SCRIPTS_DIR/graft-index.sh" build; then
+    ok "Graft index built"
+  else
+    warn "graft-index.sh build failed — leaving the existing index in place"
+    warn "Run ./cb graft build manually to retry"
+  fi
+}
+
 # ─── Phase 8b: Generate base branch list ────────────────────────────────────
 
 generate_base_branches() {
@@ -1378,17 +1405,23 @@ main() {
   echo ""
 
   local mode="interactive"
-  case "${1:-}" in
-    --defaults) mode="defaults" ;;
-    --all)      mode="all" ;;
-    --help|-h)
-      echo "Usage: $0 [--defaults|--all]"
-      echo "  (no args)   Interactive selection"
-      echo "  --defaults  Auto-select all mfd-* repos"
-      echo "  --all       Include all detected Cloudbeds repos"
-      exit 0
-      ;;
-  esac
+  SKIP_GRAFT=false
+  local arg
+  for arg in "$@"; do
+    case "$arg" in
+      --defaults) mode="defaults" ;;
+      --all)      mode="all" ;;
+      --no-graft) SKIP_GRAFT=true ;;
+      --help|-h)
+        echo "Usage: $0 [--defaults|--all] [--no-graft]"
+        echo "  (no args)   Interactive selection"
+        echo "  --defaults  Auto-select all mfd-* repos"
+        echo "  --all       Include all detected Cloudbeds repos"
+        echo "  --no-graft  Skip building the graft code graph after selection"
+        exit 0
+        ;;
+    esac
+  done
 
   maybe_migrate_repos
   setup_env
@@ -1409,6 +1442,7 @@ main() {
   generate_missing_claude_md
   generate_context_file
   generate_repo_list
+  generate_graft_index
   generate_base_branches
   generate_skills
   generate_repo_details

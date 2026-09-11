@@ -2,15 +2,17 @@
 # =============================================================================
 # refresh-context.sh — Regenerate stale .claude/ context files
 #
-# Regenerates repo-details.md and integration-map/ without running full setup.
-# Uses Claude Code (sonnet) to analyze the current repo set.
+# Regenerates repo-details.md, integration-map/, and the graft code graph
+# without running full setup. Uses Claude Code (sonnet) to analyze the
+# current repo set.
 #
 # Usage:
-#   ./scripts/refresh-context.sh [--all | --repo-details | --integration-map]
+#   ./scripts/refresh-context.sh [--all | --repo-details | --integration-map | --graft]
 #
-#   --all               Regenerate both (default)
+#   --all               Regenerate repo-details.md, integration-map/, and the graft index (default)
 #   --repo-details      Only regenerate repo-details.md
 #   --integration-map   Only regenerate integration-map/
+#   --graft             Only rebuild the graft code graph
 # =============================================================================
 
 set -euo pipefail
@@ -45,20 +47,23 @@ command -v claude &>/dev/null || die "claude CLI not found. Install Claude Code 
 
 do_repo_details=false
 do_integration_map=false
+do_graft=false
 
 case "${1:-}" in
   --repo-details)     do_repo_details=true ;;
   --integration-map)  do_integration_map=true ;;
-  --all|"")           do_repo_details=true; do_integration_map=true ;;
+  --graft)            do_graft=true ;;
+  --all|"")           do_repo_details=true; do_integration_map=true; do_graft=true ;;
   -h|--help)
-    echo "Usage: $0 [--all | --repo-details | --integration-map]"
+    echo "Usage: $0 [--all | --repo-details | --integration-map | --graft]"
     echo ""
     echo "Regenerate .claude/ context files without running full setup."
     echo ""
     echo "Options:"
-    echo "  --all               Regenerate both repo-details.md and integration-map/ (default)"
+    echo "  --all               Regenerate repo-details.md, integration-map/, and the graft index (default)"
     echo "  --repo-details      Only regenerate repo-details.md"
     echo "  --integration-map   Only regenerate integration-map/"
+    echo "  --graft             Only rebuild the graft code graph"
     exit 0
     ;;
   *)
@@ -89,6 +94,9 @@ if $do_repo_details; then
 fi
 if $do_integration_map; then
   show_age "$CLAUDE_DIR/integration-map/README.md" "integration-map"
+fi
+if $do_graft; then
+  show_age "$WORKSPACE/graft/.graph/wiring.json" "graft index"
 fi
 echo ""
 
@@ -171,6 +179,13 @@ regenerate_integration_map() {
   generate_integration_map --force
 }
 
+# ─── Regenerate the graft code graph ────────────────────────────────────────
+
+regenerate_graft_index() {
+  info "Rebuilding the graft code graph..."
+  "$SCRIPT_DIR/graft-index.sh" build
+}
+
 # ─── Run ────────────────────────────────────────────────────────────────────
 
 if $do_repo_details; then
@@ -179,6 +194,10 @@ fi
 
 if $do_integration_map; then
   regenerate_integration_map
+fi
+
+if $do_graft; then
+  regenerate_graft_index
 fi
 
 echo ""
