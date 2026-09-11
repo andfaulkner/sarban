@@ -972,3 +972,75 @@ Message: `feat: generate cross-repo bridge nodes for the graft graph`, with the
 **For whoever opens the PR**: all 6 implementation steps from the plan are now done. Step 7
 (guidance and docs: `CLAUDE.md`, `AGENTS.md`, `README.md`, `.env.example`, `docs/todos/todo.md`)
 is the last one before `/create-pr`.
+
+## Status — 2026-09-11 — step 7: guidance and docs
+
+Branch confirmed as `feat/graft-workspace-init` before starting. All work done in place at the
+workspace root, no worktree.
+
+1. **`CLAUDE.md`**: added a "Graft in this workspace" section (18 lines) right after "Reference
+   Documents", covering: repos as scopes (`repos/<name>/`, `--in`), cross-repo consumers via
+   `graft grep "<alias>/<Module>"`, providers/packages/roster via `graft/xrepo-*.md` nodes,
+   PHP routes and API URLs via `docs/reference/api-route-map.md` and `.claude/integration-map/`,
+   rebuilding with `./cb graft build` when the selection changes, repos outside `repos/` not
+   being indexed, and never staging `repos/`.
+2. **`AGENTS.md`**: added the same recipes as a short section after the `<!-- graft:end -->`
+   marker. This file is gitignored (`*` deny-all, generated/refreshed by graft itself), so the
+   edit is local only and isn't part of this commit — consistent with how graft already owns
+   this file's `graft:start`/`graft:end` block.
+3. **`README.md`**: added `graft/` and `.graft/` to "Directory Layout"; added the graft build
+   step (with `--no-graft`/`GRAFT_SKIP_BUILD=1`) to "What the Setup Script Does"; added a new
+   "Graft Code Graph" section documenting `./cb graft build|status|dirs|check`; added three
+   Troubleshooting entries (`?? repos/` expected, the gitlink guard message, the drift nudge).
+4. **`.env.example`**: appended a commented, optional block — `GRAFT_PROVIDER`, `GRAFT_MODEL`,
+   `GRAFT_API_KEY` (only for a future `--deep` run, not used by the default build) and
+   `DO_NOT_TRACK=1`. `.env` itself untouched.
+5. **`docs/todos/todo.md`**: added the plan's four "Follow-ups" items, each one line, each
+   pointing back to this plan doc.
+6. **Verification**:
+   - `./cb test`: 598 passed, 7 failed, 20 skipped — the same pre-existing Python-curses
+     `_curses.error: must call initscr() first` failures in `tests/cb-agents/unit.test.ts` that
+     steps 1–6 already identified as unrelated to graft work. No new failures.
+   - `./cb help | grep -i graft` lists both the `graft` row (`build, status, dirs, check, nodes`)
+     and the updated `regenerate-context` row (mentions `--graft`).
+   - `./cb graft status` → `✔ graft: in sync (26 paths)`, exit 0 (plus the harmless
+     `gx-whistle-guest/src` skip warning already noted in step 4's status).
+7. **Commit**: staged by explicit path — `CLAUDE.md`, `README.md`, `.env.example`,
+   `docs/todos/todo.md`, this plan doc. `AGENTS.md` excluded (gitignored, not trackable).
+   Message: `docs: describe graft usage across the selected repos`, with the
+   `Co-Authored-By: Claude <noreply@anthropic.com>` trailer. Never `-A`, `.`, or `--no-verify`.
+
+**Outcome of the whole chain**: all 7 steps of the plan are implemented and committed on
+`feat/graft-workspace-init` — graft now indexes the 22 selected repos (26 `--only-dir` paths) as
+one scoped graph with generated cross-repo bridge nodes, rebuilds automatically when the
+selection changes, and is documented in `CLAUDE.md`/`AGENTS.md`/`README.md`/`.env.example` for
+day-to-day use. The branch is ready for `/create-pr`; the two known scale-gate shortfalls from
+step 4 (RSS ~9% over on `ask --no-refresh`, post-edit hook wall time over target) are documented
+there as accepted, non-blocking gaps.
+
+**Branch log** (`git log --oneline feat/graft-init..feat/graft-workspace-init`, before this
+step's commit):
+```
+36087d0 docs: record step 6 commit hash in the graft workspace plan
+f108413 feat: generate cross-repo bridge nodes for the graft graph
+3c70ae2 docs: record step 5 commit hash in the graft workspace plan
+7e9fa58 feat: rebuild the graft index when the repo selection changes
+52037a5 docs: record step 4 commit hash in the graft workspace plan
+5725116 chore: record graft scale measurements and trim the index
+b26cb5e docs: record step 3 commit hash in the graft workspace plan
+5d78bd1 feat: add cb graft to build the code graph over the selected repos
+fb9365b feat: expose nested repos to git enumeration and guard against staging gitlinks
+8c852c4 chore: upgrade graft to 0.18 and fix the MCP server command
+11abaae docs: plan for indexing selected repos with graft
+```
+This step's commit (docs: describe graft usage) lands on top of `36087d0` once made.
+
+**`git status --short`** (before this step's commit):
+```
+ M .env.example
+ M CLAUDE.md
+ M README.md
+ M docs/todos/todo.md
+?? repos/
+```
+`repos/` is expected (untracked nested clones, per step 2). No unrelated changes present.
