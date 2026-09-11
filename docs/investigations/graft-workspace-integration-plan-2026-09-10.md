@@ -833,13 +833,14 @@ workspace root, no worktree. Did not run a real `./cb setup` (interactive, clone
 ?? tests/graft-index/hook.test.ts
 ```
 
-**Commit**: staged by explicit path — `scripts/setup/setup.sh`, `scripts/regenerate-context.sh`,
-`cb`, `scripts/hooks/graft-selection-check.sh`, `.claude/settings.json`,
-`tests/graft-index/hook.test.ts`, `tests/graft-index/generate-graft-index.test.ts`, this plan doc.
-Never used `git add -A` / `git add .` / `--no-verify`. `.claude/selected-repos.txt` was never staged
-(gitignored, and restored byte-for-byte after the manual check). Message:
-`feat: rebuild the graft index when the repo selection changes`, with the
-`Co-Authored-By: Claude <noreply@anthropic.com>` trailer.
+**Commit**: `7e9fa58` — "feat: rebuild the graft index when the repo selection changes", on
+`feat/graft-workspace-init`. Staged by explicit path — `scripts/setup/setup.sh`,
+`scripts/regenerate-context.sh`, `cb`, `scripts/hooks/graft-selection-check.sh`,
+`.claude/settings.json`, `tests/graft-index/hook.test.ts`,
+`tests/graft-index/generate-graft-index.test.ts`, this plan doc. Never used `git add -A` /
+`git add .` / `--no-verify`. `.claude/selected-repos.txt` was never staged (gitignored, and
+restored byte-for-byte after the manual check). Confirmed via `git log -1 --stat` that no
+`repos/...` path appears in the commit.
 
 **For whoever picks up next**: all three rebuild triggers from decision 4 now exist —
 `./cb setup` (via `generate_graft_index`, gated on `GRAFT_SKIP_BUILD`/`--no-graft`/unchanged
