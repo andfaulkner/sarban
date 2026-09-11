@@ -167,9 +167,12 @@ These documents are regenerable. To update the API route map, run `./cb regenera
 ## Graft in this workspace
 
 Graft indexes the selected repos, not just this workspace's own scripts. The graph is one graph at
-the workspace root; each selected repo is a scope `repos/<name>/`.
+the workspace root; each selected repo is a scope `repos/<name>/`. Prefer the `graft_*` MCP tools
+over the CLI — the parsed graph stays cached in memory, so repeated calls are fast. Fall back to
+the CLI (`graft ask`/`grep`/`callers`/`skeleton`/`map`) when MCP isn't connected. See
+`.claude/rules/graft-first.md` for the full tool-to-task mapping.
 
-- Add `--in repos/<name>/` to `graft ask`/`grep`/`callers` when you already know the repo.
+- Add `--in repos/<name>/` (CLI) or `in` (MCP) when you already know the repo.
 - To find every cross-repo consumer of a federation module, use `graft grep "<alias>/<Module>"`
   (for example `graft grep "mfdCommon/Hooks"`) — graft's resolver does not create edges for bare
   specifiers (federation aliases, `@cloudbeds/*` packages), so `grep` is the exhaustive way to find
@@ -178,8 +181,9 @@ the workspace root; each selected repo is a scope `repos/<name>/`.
   Ask `graft ask "who consumes ..."` or `graft ask "which repo owns @cloudbeds/..."` to find them.
 - PHP route ownership and API URL constants aren't in the graph — use
   `docs/reference/api-route-map.md` and `.claude/integration-map/` instead.
-- When the repo selection changes, run `./cb graft build` to refresh the index. The SessionStart
-  hook nudges you when the index and selection drift apart.
+- The index and cross-repo nodes refresh themselves in the background — at session start, after
+  `./cb checkout`/`pull`/`ticket`/`worktree` change branches, and after edits to federation configs
+  or `package.json`. `./cb graft build` is only for forcing a rebuild by hand.
 - Repos outside `repos/` (the `REPO_SOURCES=external` case) are not indexed.
 - Never `git add` anything under `repos/` — the pre-commit guard refuses gitlinks (nested repo
   clones staged by accident).

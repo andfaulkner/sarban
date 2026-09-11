@@ -158,12 +158,14 @@ Operates across all your selected repos:
 ## Graft Code Graph
 
 `./cb graft` builds and queries a code graph over your selected repos (one graph, each repo a
-scope `repos/<name>/`):
+scope `repos/<name>/`). Prefer the `graft_*` MCP tools day to day — the CLI below is the fallback
+and the way to force a rebuild:
 
 ```bash
 ./cb graft build     # Rebuild the index for the current selection (also runs after ./cb setup)
 ./cb graft status    # Check whether the index matches the current selection
 ./cb graft dirs      # Print the computed --only-dir list
+./cb graft nodes     # Regenerate the cross-repo xrepo-*.md nodes alone
 ./cb graft check     # Pass-through to `graft check`
 ```
 
@@ -171,6 +173,12 @@ The index also generates `graft/xrepo-*.md` nodes describing federation provider
 packages, and the repo roster, so `graft ask`/`grep` can answer cross-repo questions graft's own
 resolver can't (bare specifiers like federation aliases get no edges). See CLAUDE.md's "Graft in
 this workspace" section for the query recipes.
+
+**Upkeep is automatic and self-healing.** A SessionStart hook and `./cb checkout`/`pull`/
+`ticket`/`worktree` trigger a detached background rebuild when the selection drifts, the index is
+missing, or a federation config/`package.json` changed since the last bridge-node run. Progress
+logs to `graft/.cache/aiw-build.log`. Set `GRAFT_SKIP_BUILD=1` to suppress these background builds
+(useful in CI or a constrained shell); `./cb graft build`/`nodes` still work in the foreground.
 
 ## Claude Code Skills
 
@@ -235,4 +243,6 @@ You don't need all of these. Select only what you work with — the setup script
 - **Wrong repos or stale context** — Re-run `./cb setup`
 - **`?? repos/` in `git status`** — Expected. `repos/` is un-ignored so graft can index nested clones; never `git add` it (see the gitlink guard below)
 - **Commit blocked: "gitlink"** — You (or a broad `git add -A`/`.`) staged a nested repo clone under `repos/`. The pre-commit guard refuses it; unstage with `git rm --cached <path>`
-- **`graft: index built for a different repo selection`** — Your `selected-repos.txt` changed since the last build. Run `./cb graft build`
+- **`graft: index built for a different repo selection`** — Your `selected-repos.txt` changed since the last build. A background rebuild starts automatically; check progress with `tail graft/.cache/aiw-build.log`
+- **A graft background build is running** — Check `graft/.cache/aiw-build.log` for progress; it releases its lock (`graft/.cache/aiw-build.lock`) when done
+- **Force a graft rebuild** — `./cb graft build` (foreground) or `./cb graft build --background`

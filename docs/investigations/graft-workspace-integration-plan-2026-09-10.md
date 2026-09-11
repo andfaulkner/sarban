@@ -1518,3 +1518,111 @@ cost is worth a fresh number now that it can call `build --background`/`nodes --
 of only `status`) and record a before/after table; update `CLAUDE.md` to drop the "run `./cb graft
 build` when the selection changes" instruction (now automatic) and document the background-build
 triggers; set the two-week trial dates in `docs/todos/todo.md`.
+
+## Status — 2026-09-11 — step 11: verify, document, set the trial
+
+Branch confirmed as `feat/graft-passive-mode` before starting. All work done in place at the
+workspace root, no worktree.
+
+1. **Re-measured every hook and CLI/MCP path**, `/usr/bin/time -p`, real workspace graph (26 paths,
+   `in sync`), same stdin shapes as step 8's status section (`Edit` on
+   `repos/mfd-common/src/index.ts` for the post-edit path, a `Grep` under `repos/mfd-common` for
+   `tool-savings`). "Before" is the Phase 2 "What Phase 2 measured" table above (measured before any
+   of steps 8-10 landed); "after" is this step's real measurement of the current, finished state:
+
+   | Path | Before (Phase 2 baseline) | After (this step) | Note |
+   |---|---|---|---|
+   | `post-edit` hook (`Write\|Edit\|MultiEdit`) | 8.7s, blocking | **0.04s** (`graft-mark-dirty.cjs`) | Step 8 replaced `graft check`/`readWiring` with a stats-only dirty marker |
+   | `prompt` hook (`UserPromptSubmit`) | 3.5s, blocking, every prompt | **removed** | Step 9 deleted the hook entirely; replaced by `.claude/rules/graft-first.md` (always-cached, no process) plus a once-per-session grep nudge |
+   | `tool-savings` hook (`Bash\|mcp__graft__\|Read\|Grep\|Glob`) | 0.11s | **0.09s** | Unchanged code path; within measurement noise |
+   | `stop` hook | 0.11s | **0.10s** | Unchanged code path (now also regenerates bridge nodes on a dirty flag, detached, not counted in the hook's own wall time) |
+   | `session-start` hook (`graft-selection-check.sh`) | 0.35s (step 5, stat-and-compare nudge only) | **0.38s** (in-sync, no background action needed) | Step 10 rewrote it to trigger a background build/nodes refresh on drift instead of only printing a nudge; cost is the same stat+jq compare when nothing is stale |
+   | `npx graft ask "..." --no-refresh -n 3` (CLI) | 3.73s (step 4, final trim, `wiring.json` 173M) | **5.03s** (`wiring.json` now 182M after this branch's own edits) | Slower than step 4's number — `wiring.json` grew by about 9M across steps 5-10's rebuilds and this session's own edits; still the documented, accepted CLI cost, not part of any hook's blocking path |
+   | MCP `graft_find_code`, unscoped, first call | 2.9-3.2s (step 9) | **2.90s** | Cold parse, same order of magnitude |
+   | MCP `graft_find_code`, unscoped, repeat call | 1.6-1.8s (step 9) | **1.63s** | Matches step 9's finding: ranking cost isn't cached, only the parsed graph is |
+   | MCP `graft_find_code`, `--in repos/mfd-payments`, first call | ~0.17s (step 9) | **0.17s** | Consistent |
+   | MCP `graft_find_code`, `--in repos/mfd-payments`, repeat call | 0.15-0.17s (step 9) | **0.17s** | Consistent — this is the "well under a second" case decision 10 describes, reachable only when scoped |
+
+   Net effect: every hook Claude Code runs on every turn (`post-edit`, `tool-savings`, `stop`,
+   `session-start`) is now under 0.4s, and the 3.5s-per-prompt hook is gone outright. The CLI's
+   `ask --no-refresh` cost (about 5s) and the MCP's unscoped-repeat cost (about 1.6s) are unchanged
+   in kind from step 9 — both are avoided by using `--in`/`in` scoping, which the rule and skill
+   already push toward, and neither runs inside a blocking hook.
+
+2. **`CLAUDE.md`** "Graft in this workspace" section (23 lines, under the 25-line budget): now
+   opens by saying the `graft_*` MCP tools are the first choice and the CLI is the fallback, points
+   at `.claude/rules/graft-first.md`, and replaces the old "run `./cb graft build` when the
+   selection changes" line with one saying the index and cross-repo nodes refresh themselves
+   (session start, `./cb checkout|pull|ticket|worktree`, and after edits) and that `./cb graft
+   build` is only for forcing a rebuild. The exclusions list and the `git add` warning are
+   unchanged.
+3. **`README.md`**: "Graft Code Graph" section now leads with "prefer the MCP tools day to day,"
+   adds `./cb graft nodes` to the command list, and adds a new paragraph on self-healing upkeep
+   naming `graft/.cache/aiw-build.log` and `GRAFT_SKIP_BUILD=1`. Troubleshooting: the drift entry
+   now says a background rebuild starts automatically (check the log) instead of "run `./cb graft
+   build`"; added two new entries — a background build in progress (check the log, it releases
+   `graft/.cache/aiw-build.lock` when done) and how to force a rebuild
+   (`./cb graft build [--background]`).
+4. **`AGENTS.md`**: the section after `<!-- graft:end -->` now matches `CLAUDE.md`'s framing —
+   MCP tools first (CLI fallback), `in`/`--in` scoping for both, and the automatic-upkeep sentence
+   replacing the old "run `./cb graft build` after the selection changes" instruction. This file is
+   gitignored (graft owns the `graft:start`/`graft:end` block itself) so the edit is local only,
+   same as step 7's `AGENTS.md` edit — not part of this commit.
+5. **`docs/todos/todo.md`**: added the two-week trial (review 2026-09-25) with decision 12's kill
+   criterion copied verbatim, and a separate item for the gated-prompt-hook fallback (decision 9's
+   documented fallback if the rule/nudge approach misses the pointers Claude needs), each pointing
+   at this plan doc.
+6. **Baseline for the trial** — `npx graft stats` (this session):
+   ```
+   graft stats — session 56b0e4e7-cb3a-4c9c-9129-81738d512d1b
+     graft reads:   3
+     source reads:  5   (Read / Grep / Glob)
+     mix:           38% graft
+     tokens saved:  ~6,356
+   ```
+   `~/.claude/projects/-Users-andrew-faulkner-projects-cloudbeds/` does contain recent session
+   transcripts (several `.jsonl` files dated this week) — their content was not read, only their
+   presence confirmed. Per-session token totals for the trial review can be pulled with `/cost`
+   during each session rather than by parsing these transcripts directly.
+7. **Final verification**:
+   - `./cb test`: 623 passed, 7 failed, 20 skipped — the same pre-existing, graft-unrelated
+     Python-curses `_curses.error: must call initscr() first` failures in
+     `tests/cb-agents/unit.test.ts` that steps 1-10 already identified. No new failures.
+   - `node -e "JSON.parse(require('fs').readFileSync('.claude/settings.json','utf8'))"` succeeds.
+   - `./cb graft status` → `✔ graft: in sync (26 paths)`, exit 0 (plus the harmless
+     `gx-whistle-guest/src` skip warning noted since step 4).
+   - `scripts/hooks/graft-selection-check.sh` (real invocation, no stub) prints nothing and exits 0
+     — the index and bridge nodes are both fresh.
+8. **Commit**: staged by explicit path — `CLAUDE.md`, `README.md`, `AGENTS.md` is gitignored so
+   was not staged, `docs/todos/todo.md`, this plan doc. Never `-A`, `.`, or `--no-verify`. `repos/`
+   was never staged. Message:
+   `docs: describe graft passive mode and set the two-week trial`, with the
+   `Co-Authored-By: Claude <noreply@anthropic.com>` trailer.
+
+**Two-sentence summary of Phase 2**: Phase 2 cut every per-turn graft hook from seconds to
+sub-half-second (the 8.7s post-edit hook became a 0.04s dirty marker, the 3.5s per-prompt hook was
+removed entirely) by moving the fast query path to the MCP server's in-memory cache and moving
+index/bridge-node upkeep into detached background jobs triggered by session start and branch
+changes. What's left is a two-week trial: keep graft if `npx graft stats` shows real day-to-day use
+across a normal fortnight, uninstall it and fall back to plain docs if it doesn't.
+
+**Branch log** (`git log --oneline feat/graft-workspace-init..feat/graft-passive-mode`, before
+this step's commit):
+```
+6e8f756 docs: record step 10 commit hash in the graft workspace plan
+fdfa996 feat: keep the graft index and bridge nodes current in the background
+73905d5 docs: record step 9 commit hash in the graft workspace plan
+d3d94da feat: prefer the cached graft MCP server and add a graft-first rule
+9a28a0d docs: record step 8 commit hash in the graft workspace plan
+ecf9040 perf: replace the graft post-edit hook with a 30ms dirty marker
+```
+This step's commit lands on top of `6e8f756` once made.
+
+**`git status --short`** (before this step's commit):
+```
+ M CLAUDE.md
+ M README.md
+ M docs/todos/todo.md
+?? repos/
+```
+`repos/` is expected (untracked nested clones, per step 2). No unrelated changes present.
