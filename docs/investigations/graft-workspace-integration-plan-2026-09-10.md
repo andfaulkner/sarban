@@ -325,6 +325,139 @@ DO_NOT_TRACK=1 GRAFT_NO_GITIGNORE=1 GRAFT_NO_IGNORE=1 npx graft build --follow-n
 npx graft map --no-refresh; npx graft grep "mfdCommon/" --no-refresh
 ```
 
+## Phase 2: passive mode (added 2026-09-11)
+
+Phase 1 (Steps 1 to 7 above) is complete and committed on `feat/graft-workspace-init`. Measured on
+the finished index (26 paths, 28,949 files, `wiring.json` 173 MB), the Claude Code hooks cost more
+than they return, and several upkeep actions still need a human to remember them. Phase 2 removes
+the per-turn cost and makes upkeep automatic. Chain:
+`docs/prompts/graft-passive-mode-2026-09-11-prompt.md`, branch `feat/graft-passive-mode` off
+`feat/graft-workspace-init`, one commit per step.
+
+### What Phase 2 measured
+
+| Path | Cost | Cause |
+|---|---|---|
+| `post-edit` hook, every Edit/Write/MultiEdit tool call, blocking | 8.7 s | `checkStaleCount` shells out to `graft check`, which takes 130 s on this graph; the hook's 8 s child timeout is what you see. Then `readWiring` parses 173 MB for a blast-radius note. |
+| `prompt` hook, every prompt, blocking | 3.5 s | Spawns `graft ask` (2.2 GB RSS). Injects 150 to 300 tokens of pointers that stay in the transcript; the relevance gate lets conversational prompts through (observed: "token" matched `StripeTokenGeneratorService`). |
+| `tool-savings` hook, every Bash/Read/Grep/Glob | 0.11 s | Node start-up only; keep. |
+| `stop` hook | 0.11 s | Spawns the background sync detached; keep. |
+| `graft ask` CLI, `--no-refresh` | 3.7 s | JSON.parse of `wiring.json` per process. |
+| `graft ask` CLI, with refresh | 7.4 s | The above plus a 3.7 s fingerprint pass over 29k files. Re-parsing one touched file added nothing measurable; cold parse rate is 5.8 ms/file. |
+| `graft check` | 130 s | Walks all 133k nodes. Never call it from a hook. |
+| Dirty-marker prototype (`patchStats` only) | 0.03 s | Replacement for `post-edit`. |
+| `graft/.cache/stats.json` | stale | Still holds the pre-Phase-1 graph (830 nodes). CLI builds do not update it; only the hooks' sync does. The statusline reads it. |
+
+The MCP server (`dist/mcp/tools.js`) keeps the parsed graph in an mtime-keyed in-process cache, so
+repeated queries skip the 3.7 s parse. It still runs the refresh pass per call unless
+`GRAFT_NO_REFRESH=1` is in its environment.
+
+### Decisions
+
+8. **Post-edit hook becomes a dirty marker.** `.claude/helpers/graft-mark-dirty.cjs` calls
+   `patchStats(dir, { dirty: true, lastFile })` via the existing `graft-resolve.cjs` and nothing else.
+   The Stop hook's background sync still fires because `dirty` is set. The blast-radius note after
+   each edit goes away; `graft callers` gives it on demand.
+9. **Remove the prompt-injection hook.** Reasons: 3.5 s and a 2.2 GB process per prompt, accumulating
+   noise in context, and the pointers it gives are one `graft_find_code` call away. Replace the
+   "in Claude's face" effect with a rule file (always in the system prompt, cached, no process) and a
+   once-per-session nudge when Claude greps an indexed path. A gated variant (fire only when the
+   prompt contains a code-shaped token) is the documented fallback if the pointers are missed.
+10. **MCP is the fast query surface.** `.mcp.json` graft server gets `env: { GRAFT_NO_REFRESH: "1" }`,
+    so queries answer from the cached graph in well under a second after the first. Staleness is
+    bounded by the Stop hook's sync (runs after any turn that edited files) and the background
+    builds below. The CLI stays as the fallback with refresh on. The skill and the rule tell Claude
+    to prefer the `graft_*` tools.
+11. **Upkeep is self-healing, never a nudge.** SessionStart starts a detached incremental build when
+    the selection drifted or the index is missing, and regenerates bridge nodes when any federation
+    config or `package.json` in a selected repo is newer than the newest `xrepo-*` node.
+    `./cb checkout`, `./cb pull`, `./cb ticket switch|create`, and `./cb worktree enter` start a
+    detached incremental build after they change branches, so the first query after a switch does
+    not pay the refresh. The Stop hook regenerates bridge nodes when an edited file was a
+    federation config. `graft-index.sh build` refreshes `stats.json` so the statusline is truthful.
+    Background runs take a lock so two never overlap, log to `graft/.cache/aiw-build.log`, and
+    print one line only when they start something.
+12. **Two-week trial with a kill criterion.** After Phase 2 lands: if `npx graft stats` shows graft
+    used for under about a third of code lookups across a normal fortnight, or graft is seen
+    confidently denying code that lives in excluded trees, run `graft uninstall`, revert the
+    `.gitignore` block and guards, and keep the bridge-node content as plain docs under
+    `.claude/integration-map/`. Otherwise keep it and stop thinking about it.
+
+### Implementation steps (Phase 2)
+
+#### Step 8: hook diet
+
+- New `.claude/helpers/graft-mark-dirty.cjs`: resolve graft's `dist/claude` dir with
+  `graft-resolve.cjs`'s `entry()` (its parent's sibling `util/state.js` holds `patchStats`), read
+  the hook JSON from stdin, and call `patchStats(projectDir, { dirty: true, lastFile: basename })`
+  for Write/Edit/MultiEdit. If the edited path matches
+  `/(webpack|rspack|rsbuild|module-federation)\.config\.[cm]?[jt]s$|(^|\/)package\.json$/`, also
+  touch `graft/.cache/aiw-nodes-dirty`. Never throw; exit 0 in under 0.1 s.
+- `.claude/settings.json`: the `Write|Edit|MultiEdit` graft entry runs the new marker with
+  `"timeout": 5`; delete the `UserPromptSubmit` graft entry (keep any non-graft entries in that
+  array). Leave SessionStart, Stop, and `tool-savings` as they are.
+- `.claude/helpers/graft-hooks.cjs` `stop` event: after the package's `main('stop')`, if
+  `graft/.cache/aiw-nodes-dirty` exists, delete it and spawn
+  `node scripts/graft/generate-bridge-nodes.mjs` detached.
+- Measure each remaining hook with the same stdin shapes as Step 4; all must be under 0.3 s.
+
+#### Step 9: fast queries and presence without injection
+
+- `.mcp.json` and `.mcp.json.example`: add `"env": { "GRAFT_NO_REFRESH": "1" }` to the graft server.
+- New `.claude/rules/graft-first.md`: positive guidance only. Prefer the `graft_*` MCP tools (graph
+  cached in memory); `graft ask --source` for "where/how", `graft grep` for every occurrence,
+  `graft callers --depth all` before renames and multi-file changes, `graft skeleton` before
+  reading a file; add `--in repos/<name>/` when the repo is known; cross-repo consumers via
+  `graft grep "<alias>/<Module>"`; the `xrepo-*` nodes for providers, packages, roster; and the
+  explicit list of paths the index excludes (from `./cb graft dirs` and `only-dirs.conf`) where
+  plain `grep -rn` is the right tool. Under 40 lines.
+- `.claude/skills/graft/SKILL.md`: a short marked block at the top ("Workspace notes") pointing at
+  the rule and stating the MCP-first preference, so a future `graft init` rewrite is easy to re-apply.
+- Grep nudge in `.claude/helpers/graft-hooks.cjs` (`tool-savings` event): when `tool_name` is
+  `Grep` or `Glob` and `tool_input.path` (or the cwd) is under an indexed path (read
+  `graft/.cache/aiw-only-dirs.txt`, written by `graft-index.sh build`), emit one PostToolUse
+  `additionalContext` line: `graft indexes <scope>: use graft_find_all / graft grep for the next
+  lookup here.` Once per session per tool, tracked in `graft/.cache/session/<session_id>.nudge`.
+  Must stay under 0.2 s.
+- Verify MCP speed with a stdio smoke test: a Node script that sends `initialize`, then
+  `tools/call graft_find_code` twice, timing the second call (expect well under 1 s).
+
+#### Step 10: self-healing upkeep
+
+- `scripts/graft-index.sh`:
+  - `build --background`: detached (`nohup ... &`, `disown`), lock `graft/.cache/aiw-build.lock`
+    (mkdir-based, stale after 30 min), log to `graft/.cache/aiw-build.log`, exit immediately
+    printing `graft: rebuilding index in the background`. Skip silently when the lock is held or
+    `GRAFT_SKIP_BUILD=1`.
+  - `build` writes `graft/.cache/aiw-only-dirs.txt` (the computed list) and, after the graft build
+    and bridge nodes, refreshes `graft/.cache/stats.json` from `wiring.json`'s `meta` (`nodeCount`,
+    `edgeCount`, `languages`, `dirty: false`, `syncedAt`) with a `node -e` one-liner.
+  - `nodes-stale`: exit 1 when no `graft/xrepo-*.md` exists or any federation config /
+    `package.json` under a selected repo (excluding `node_modules`) is newer than the newest node;
+    exit 0 otherwise. `nodes --background` mirrors `build --background`.
+- `scripts/hooks/graft-selection-check.sh`: replace the nudges. Drift or missing index →
+  `graft-index.sh build --background`; else `nodes-stale` → `graft-index.sh nodes --background`.
+  Print only the one line the background command prints. Always exit 0, under 2 s.
+- `scripts/cb-git` (`cmd_checkout`, `cmd_pull`), `scripts/cb-ticket` (`cmd_switch`, `cmd_create`),
+  `scripts/cb-worktree` (`cmd_enter`): after a successful branch change, call
+  `"$SCRIPTS_DIR/graft-index.sh" build --background`. Honour `GRAFT_SKIP_BUILD=1`. Never let a
+  graft failure change the command's exit code.
+- Tests (`tests/graft-index/`): `nodes-stale` both ways, lock prevents a second background run,
+  `GRAFT_SKIP_BUILD=1` skips in cb-git (stub the script in a fixture), `stats.json` refresh writes
+  the meta counts, the SessionStart hook prints exactly one line or nothing.
+
+#### Step 11: verify, document, set the trial
+
+- Re-measure every hook and the MCP second-call latency; record a before/after table here.
+- `CLAUDE.md` "Graft in this workspace": drop the "run `./cb graft build` when the selection
+  changes" instruction (now automatic), say MCP tools first, keep the exclusions and the
+  `git add` warning. `README.md`: update the graft subsection and Troubleshooting (background
+  build log location). `.claude/rules/graft-first.md` and the rule index are the durable guidance.
+- `docs/todos/todo.md`: the two-week trial with its kill criterion and the review date
+  (2026-09-25), plus the gated-prompt-hook fallback.
+- Record a baseline: `npx graft stats` output and `/cost`-style token totals for the last few
+  sessions if available, so the review has something to compare against.
+
 ## Status — 2026-09-10 — step 1: tooling baseline
 
 Branch `feat/graft-workspace-init` created off `feat/graft-init`. Plan doc committed first
