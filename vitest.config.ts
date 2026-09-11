@@ -97,6 +97,12 @@ export default defineConfig({
           include: ["tests/cb-agents/*.test.ts"],
         },
       },
+      {
+        test: {
+          name: "hooks",
+          include: ["tests/hooks/*.test.ts"],
+        },
+      },
     ],
   },
 });
