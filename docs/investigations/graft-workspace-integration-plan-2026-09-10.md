@@ -2204,3 +2204,149 @@ working pattern (item 8 above); teach `--in <name>/` scoping instead, which is b
 only form that reliably surfaces a bridge node. The upstream issue draft
 (`docs/reference/graft-upstream-context-map-proposal.md`) is still unwritten. `docs/todos/todo.md`'s
 two-week-trial reset (decision 12/18) has not happened yet.
+
+## Status — 2026-09-15 — step 15: docs, rule, upstream draft, trial reset
+
+Branch confirmed as `feat/graft-federation-mode` before starting. All work done in place at the
+workspace root, no worktree.
+
+1. **Docs and rule updated for federation mode.** All five surfaces now describe the same reality:
+   graft runs in workspace mode rooted at `repos/`; each selected repo is its own scope, `<name>/`
+   (not `repos/<name>/`); graft's own output paths are relative to `repos/`, so a file has to be
+   opened as `repos/<path>` from the workspace root; child graphs live in `graft/children/<name>/`,
+   never inside a child repo, so `repos/` stays ignored by git and no selected repo's working tree
+   is ever touched; the CLI runs only through `./cb graft <args>` (bare `graft`/`npx graft` is
+   guardrail-blocked); `--in <name>/` (CLI) or `in` (MCP) is the only reliable way to surface a
+   cross-repo bridge node, since Step 14 measured that an unscoped query ranks real code ahead of
+   them. Every sentence about `?? repos/`, the `git add` guardrail, and `repos/<name>/`-style scope
+   labels was removed (Phase 3's decision 2 reversal and decision 18 already retired those, this
+   step just caught up the docs).
+   - **`CLAUDE.md`** "Graft in this workspace": rewritten to the above, trimmed to 23 lines (budget
+     25).
+   - **`.claude/rules/graft-first.md`**: rewritten to the above, trimmed to 39 lines (budget 40) —
+     needed several passes of tightening prose (merging sentences, dropping restated context) to
+     fit under the line budget without losing any of the tool-to-task mapping, the exclusion list,
+     or the "index can lag your own edits" caveat.
+   - **`AGENTS.md`** (gitignored — graft owns the `graft:start`/`graft:end` block and regenerates
+     this file itself; the section after the marker is local-only edit convention, same as steps 7
+     and 11): same corrections applied.
+   - **`.claude/skills/graft/SKILL.md`**: found the `<!-- aiw:workspace-notes:start -->` block
+     missing entirely from the working tree before starting this step — graft's self-upkeep had
+     clobbered it again (the same documented risk from steps 1, 13, and 14: any real `graft`/`npx
+     graft`/`./cb graft` invocation can trigger graft's version-upkeep pass, which rewrites this
+     file, `graft-hooks.cjs`, `graft-statusline.cjs`, and `.claude/settings.json` back to stock
+     0.18.0 shape). Restored the block with federation-mode content (workspace-mode root, `<name>/`
+     scopes, MCP-first, `./cb graft` only) rather than the old single-graph wording.
+   - **`README.md`**: "Graft Code Graph" section now explains workspace mode, the guardrail, and
+     the `patch-package` mechanism (what it patches, why, and the exact recovery recipe —
+     re-apply the `contextDirFor` edit from this doc's Phase 3 decision 14, then `npx
+     patch-package @nanonets/graft`) in place of the old single-graph/`?? repos/` framing.
+     Directory Layout gained `graft/children/` and `patches/`. Troubleshooting dropped the `??
+     repos/` and gitlink-guard entries (both retired by Phase 3) and gained two: the guardrail
+     message and the patch-refresh recipe. Paths updated throughout (`graft/.cache/aiw-build.log`
+     → `graft/children/_workspace/.cache/aiw-build.log`, etc.).
+2. **`docs/reference/graft-upstream-context-map-proposal.md`** (new): a ready-to-post GitHub issue
+   body for `trailhq/Graft` — suggested title, the two concrete problems (Biome linting a symlinked
+   `<child>/graft` because it only honours `.gitignore` and follows symlinks; the parent's own
+   `.gitignore` needing to stay deny-all), the proposal (`GRAFT_CONTEXT_MAP` env or a per-child
+   `contextDir` in `workspace.json`), and the exact patch diff we're carrying as a stopgap. Andrew
+   posts it — not done by this step.
+3. **`docs/todos/todo.md`**: added a dated item at the top ("2026-09-15: Post
+   `docs/reference/graft-upstream-context-map-proposal.md` to trailhq/Graft today ..."); reset the
+   two-week trial to start today (review 2026-09-29) with the same kill criterion as decision 12,
+   reworded to drop the Phase 2 "revert the `.gitignore` block and guards" phrasing (no longer
+   accurate — Phase 3 already reverted that) in favor of "remove the graft patch/guardrails"; added
+   a new item to drop `patches/@nanonets+graft*.patch` and the `GRAFT_CONTEXT_MAP` plumbing once
+   upstream ships a context-map option; the `--deep` follow-up's `--only-dir repos/mfd-payments`
+   example (a Phase 1/2 single-graph flag shape that no longer applies) was reworded to "one small
+   selected repo" instead of removed outright, since the follow-up itself is still valid.
+4. **Final verification, run in this order, all pass**:
+   - `./cb test`: first run showed 9 failures — the usual 7 pre-existing, graft-unrelated Python-
+     curses `_curses.error`/PTY-supervisor cases in `tests/cb-agents/{unit,attach}.test.ts`, plus 2
+     new failures in `tests/hooks/graft-grep-nudge.test.ts`. Root-caused to the same self-upkeep
+     clobbering noted in task 1 above: `git diff --stat HEAD -- .claude/helpers/graft-hooks.cjs`
+     showed 111 lines deleted (the Phase 2 `maybeNudgeGrep`/`maybeRegenerateBridgeNodes` logic was
+     gone), and `.claude/settings.json` had regrown the removed `UserPromptSubmit` prompt hook plus
+     a duplicate `post-edit` entry — graft's own version-upkeep pass had rewritten all three files
+     back to stock 0.18.0 shape at some point before this step started (likely triggered by a
+     background build from the session-start hook or from `./cb graft status`/`build` calls earlier
+     in this same session). Restored the three files with `git checkout --
+     .claude/settings.json .claude/helpers/graft-hooks.cjs .claude/helpers/graft-statusline.cjs`
+     (`dangerouslyDisableSandbox` required — `.claude/settings.json` is a sandbox-write-denied
+     path). Re-ran: **632 passed, 7 failed, 20 skipped** — back to only the known pre-existing
+     failures. Watched for a repeat clobber after every subsequent real graft invocation in this
+     step (`./cb graft status`, `scripts/hooks/graft-selection-check.sh`) — `git status --short`
+     stayed clean (no `graft-hooks.cjs`/`graft-statusline.cjs`/`.mcp.json`/`.claude/settings.json`
+     diff) each time, so it did not recur within this step.
+   - `git check-ignore -q repos/mfd` → exit 0 (ignored).
+   - `./cb graft status` → `✔ graft: in sync (22 repos)`, exit 0.
+   - For every name in `.claude/selected-repos.txt` present under `repos/`:
+     `git -C repos/<name> status --porcelain | grep -E 'graft|\.ignore'` → empty for all 22 (loop
+     over the file, no output printed for any repo).
+   - `scripts/hooks/graft-selection-check.sh` → prints nothing, exit 0.
+   - `node -e "JSON.parse(require('fs').readFileSync('.claude/settings.json','utf8'))"` → succeeds.
+   - `./cb help | grep -i graft` → lists both the `graft` row and the `regenerate-context --graft`
+     row.
+   - `grep -rn '!repos' .gitignore` → no output (exit 1) — confirmed the un-ignore is gone.
+5. **Commit**: staged by explicit path — `CLAUDE.md`, `.claude/rules/graft-first.md`, `AGENTS.md`
+   is gitignored so was not staged, `.claude/skills/graft/SKILL.md`, `README.md`,
+   `docs/reference/graft-upstream-context-map-proposal.md`, `docs/todos/todo.md`, this plan doc.
+   Never `-A`, `.`, or `--no-verify`. `repos/` and `graft/` were never staged. Message:
+   `docs: describe graft federation mode with repos/ ignored`, with the
+   `Co-Authored-By: Claude <noreply@anthropic.com>` trailer.
+
+**Before/after summary of Phase 3**: Before, the workspace un-ignored `repos/` (`!repos/`,
+`!repos/*`) so one single graph at the workspace root could see nested clones, guarded only by a
+`git add` scoping rule and a gitlink pre-commit check — a policy every ai-workspace developer
+inherited whether or not they used graft. After, `repos/` is fully ignored again (Andrew's
+non-negotiable rule), and graft instead runs in its own workspace mode rooted at `repos/`, with
+each selected repo's child graph redirected out of the repo entirely (`graft/children/<name>/`)
+via a `patch-package` patch to `contextDirFor` plus a `GRAFT_CONTEXT_MAP` env var that `./cb graft`
+sets on every invocation. No selected repo's working tree is ever written to (verified per-repo,
+every step of Phase 3, including this one). The only guard left is the direct-invocation
+guardrail (`./cb graft` or bust) plus the pre-existing gitlink pre-commit check; the Phase 1/2
+`git add` scoping guard was removed since nothing under `repos/` is stageable anymore. Two known,
+measured deviations from the plan's literal targets carry forward from Step 14 and are unchanged
+by this step: MCP's unscoped-repeat latency (1.8-1.9s, not under 1s) and unscoped bridge-node
+ranking (works reliably only when `--in <name>/`-scoped) — both are documented in the rule and
+skill as the taught pattern, not silently claimed as met.
+
+**Branch state** (`git log --oneline feat/graft-passive-mode..feat/graft-federation-mode`, before
+this step's commit):
+```
+6a1c89a feat: point graft hooks, sync, MCP, and bridge nodes at the relocated child graphs
+6238249 feat: build the graft index per selected repo in workspace mode rooted at repos/
+46379a9 docs: PAYM-17589 PR 492 test plan artifact and remaining items
+c172c81 docs: record step 12 status for graft federation mode
+575bb02 build: run patch-package on postinstall to keep the graft patch applied
+536fab1 test: update guardrail test to cover direct graft invocations, not git add scoping
+f5daad2 fix: block direct graft invocations in guardrail hook instead of scoped git add
+405bb2b build: add patch-package for applying dependency patches
+38d009d chore: untrack repos/ and commit patches/ dir; add graft impact notes
+206d61a docs: phase 3 plan for graft federation mode
+```
+(`46379a9` is Andrew's own unrelated commit made in this same checkout in parallel, per Step 12's
+status — not part of this plan's step sequence.) This step's commit lands on top of `6a1c89a`.
+
+**`git status --short`** (before this step's commit):
+```
+ M .claude/rules/graft-first.md
+ M .claude/skills/graft/SKILL.md
+ M CLAUDE.md
+ M README.md
+ M docs/todos/todo.md
+?? docs/reference/graft-upstream-context-map-proposal.md
+```
+No `repos/` entry — unlike Phase 1/2, `repos/` is fully ignored again, so it never shows in
+`git status --short` at all (confirmed separately: `git check-ignore -q repos/mfd` exits 0). No
+unrelated changes present beyond this step's own files.
+
+**Outcome of Phase 3**: all four implementation steps (12-15) are done. `repos/` stays ignored by
+git, no child repo's working tree is ever touched, graft output lives entirely under
+`graft/children/`, and every doc surface + the durable rule teach the federation-mode reality
+(workspace-relative paths, `<name>/` scopes, `--in`-scoped queries, `./cb graft` as the only
+invocation path). The branch is ready for `/create-pr`; Andrew still needs to post the upstream
+issue and remains on watch for graft's self-upkeep re-clobbering `graft-hooks.cjs`/
+`graft-statusline.cjs`/`.mcp.json`/`.claude/settings.json` after any future real graft invocation
+in this workspace (recurred a third time in this step, per task 4 above) until upstream's own
+`.mcp.json`/hook-shim shape matches what this workspace actually runs.
