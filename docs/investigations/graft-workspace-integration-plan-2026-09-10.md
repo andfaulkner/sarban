@@ -2021,3 +2021,186 @@ nudge's `aiw-only-dirs.txt` path also needs updating from `graft/.cache/aiw-only
 `generate-bridge-nodes.mjs` still writes to root `graft/xrepo-*.md`; Step 14 relocates its output
 into `graft/children/<name>/` per decision 17, which will also make `nodes-stale`'s new
 `$STORE/*/xrepo-*.md` glob start finding real nodes instead of always reporting stale.
+
+## Status — 2026-09-15 — step 14: shims, sync, MCP, bridge nodes
+
+Branch confirmed as `feat/graft-federation-mode` before starting. All work done in place at the
+workspace root, no worktree. Before running any real graft command, backed up the four files Step
+13 found graft's self-upkeep clobbering (`graft-hooks.cjs`, `graft-statusline.cjs`,
+`graft-mark-dirty.cjs`, `.mcp.json`) to a scratch dir outside the repo, so an in-progress edit could
+be restored (not just the last commit) if it happened again. It did not happen this step — checked
+after every real `graft`/`npx graft mcp`/`./cb graft build` invocation, diffed clean every time.
+
+1. **Shims** (`.claude/helpers/graft-hooks.cjs`, `graft-statusline.cjs`, `graft-mark-dirty.cjs`).
+   Each now computes `WS = path.resolve(__dirname, '..', '..')` from its own file location before
+   anything else, and sets `CLAUDE_PROJECT_DIR=<WS>/repos`, `GRAFT_DIR=<WS>/graft/children/_workspace`,
+   `GRAFT_CONTEXT_MAP=<WS>/repos=<WS>/graft/children`, `GRAFT_NO_GITIGNORE=1`, `GRAFT_NO_IGNORE=1`
+   before importing any graft code (`graft-mark-dirty.cjs` sets them before `require('./graft-resolve.cjs')`,
+   since that module reads `CLAUDE_PROJECT_DIR` at load time). `graft-hooks.cjs` additionally sets
+   `GRAFT_TEST_SYNC_RUN=<WS>/.claude/helpers/graft-sync-run.mjs`, with a comment naming the seam and
+   the fallback (own the Stop event outright if a future graft drops `GRAFT_TEST_SYNC_RUN`).
+   - The grep nudge (`maybeNudgeGrep`) and the bridge-node dirty flag (`maybeRegenerateBridgeNodes`)
+     now read/write under `GRAFT_DIR/.cache/` (`aiw-only-dirs.txt`, `aiw-nodes-dirty`,
+     `session/<id>.nudge`) instead of the old `<projectDir>/graft/.cache/`. The nudge resolves a
+     tool's `path` against `WS` (not `dir`, which is now `repos/` — an internal remapping target,
+     not where Claude Code's own tool paths are rooted), matching `aiw-only-dirs.txt`'s
+     workspace-relative `repos/<name>[/<sub>]` lines.
+   - `graft-mark-dirty.cjs`: the edited path (`tool_input.file_path`) arrives absolute or
+     workspace-relative; both are resolved against `WS`, same reasoning. `patchStats(dir, ...)` still
+     passes `dir=<WS>/repos` as the first arg (matching the package's own signature), but because
+     `GRAFT_DIR` is an absolute override, `resolveContextDir` ignores that arg and every write lands
+     under `GRAFT_DIR` regardless — verified below.
+2. **`.claude/helpers/graft-sync-run.mjs`** (new). `dir = process.argv[2]` (`<ws>/repos`, what
+   graft's `handleStop` passes); `ws = path.dirname(dir)`. Runs
+   `execFileSync('bash', [ws/scripts/graft-index.sh, 'build'], { cwd: ws, stdio: 'ignore', timeout:
+   600000 })` — never the package's own `realBuild` (plain `graft build .` at `repos/`, which is
+   exactly the unguarded workspace discovery decision 15 forbids). On success, `patchStats(dir, {
+   dirty: false, syncing: false, staleCount: 0, syncedAt })` (counts come from the build's own
+   `refresh_stats`, not re-computed here); on any error, `patchStats(dir, { syncing: false })` only
+   (stays dirty so the next Stop hook retries). `releaseLock(dir)` always runs in a `finally`. The
+   whole `main()` is wrapped so it never throws — it runs detached with nothing to report to.
+3. **MCP**. Tried the env-expansion test the plan describes: temporarily set
+   `GRAFT_CONTEXT_MAP: "${CLAUDE_PROJECT_DIR}/repos=..."` and checked whether a plain shell has
+   `CLAUDE_PROJECT_DIR` set for `mcp-smoke.mjs`'s own `${VAR}` expansion to prove anything — it does
+   not (`echo $CLAUDE_PROJECT_DIR` inside a fresh Bash tool call and inside `bash -lc` both print
+   empty), so that path cannot demonstrate what Claude Code itself does when it launches the MCP
+   server. Took the plan's documented fallback: **`.mcp.json`** (local, gitignored) now carries the
+   graft entry with absolute paths for this machine
+   (`GRAFT_CONTEXT_MAP=/Users/andrew.faulkner/projects/cloudbeds/repos=/Users/andrew.faulkner/projects/cloudbeds/graft/children`,
+   `args: ["graft", "mcp", "repos"]`, env also `GRAFT_NO_REFRESH=1`, `GRAFT_NO_GITIGNORE=1`,
+   `GRAFT_NO_IGNORE=1`); **`.mcp.json.example`** (committed) carries the same shape with a
+   `__WORKSPACE__` placeholder in place of the absolute path. New `ensure_mcp_graft_entry()` in
+   `scripts/setup/setup.sh`, called from `main()` right before `setup_statusline` (next to the new
+   `print_shell_graft_env()`): reads the example's `graft` entry, substitutes `__WORKSPACE__` for
+   `$WORKSPACE`, and writes/repairs only `.mcp.json`'s `graft` key (creates the file from scratch if
+   missing, leaves every other server untouched). Verified the merge logic directly against the real
+   `.mcp.json` (already-correct case: reports match, no-op) and against a synthetic clobbered
+   `{command:"graft", args:["mcp"]}` entry alongside a `puppeteer` entry: the merge replaced only
+   `graft` and left `puppeteer` byte-identical. This is exactly the shape graft's self-upkeep
+   clobbers `.mcp.json` back to (documented since Step 1), so this function is real repair, not
+   speculative.
+4. **`scripts/graft/generate-bridge-nodes.mjs`** rewritten for decision 17. `STORE_DIR =
+   <ws>/graft/children`, gated on `<STORE_DIR>/_workspace/workspace.json` existing (prints "does not
+   exist yet — run ./cb graft build first" and exits 0 when it's missing, same as the old
+   `GRAFT_DIR`-existence gate, but now correctly tied to whether a federation-mode build has actually
+   run rather than whether the `graft/` dir happens to exist). Cleanup now walks every dir under
+   `graft/children/` and deletes stale `xrepo-*.md` inside each — including a child that left the
+   selection entirely (its whole dir may still have old nodes) and, separately, a still-selected
+   child whose nodes are being regenerated. Federation-provider and package nodes write into their
+   owning repo's own `graft/children/<name>/`; `covers:` pointers dropped the `repos/<name>/` prefix
+   (child-relative, e.g. `webpack.config.ts:L6-L21`) and the "Next command" recipes now say `--in
+   <name>/` instead of `--in repos/<name>/` — confirmed by hand that `--in repos/<name>/` actually
+   fails now (`no workspace repo "repos"`) while `--in <name>/` works, so the old prefix was not just
+   stylistic drift, it was wrong. The roster and integration-map nodes (cross-cutting, not owned by
+   one repo) go to `mfd-root`'s child dir when selected (it is, on this workspace), else
+   `mfd-remotes`, else the alphabetically first selected+present repo — implemented as three
+   `.find()` calls in priority order. `tests/graft-bridge-nodes/unit.test.ts` rewritten: fixture now
+   creates `graft/children/_workspace/workspace.json` plus per-child dirs, `readNode` takes a child
+   name, `covers` assertions check the child-relative form and that the old `repos/` form is absent,
+   a stale-node case for a child dir no longer in the selection at all (not just a demoted repo), and
+   a new "Next command" assertion for the `--in <name>/` form. 14/14 pass. Ran the generator for real
+   against the built workspace: 38 nodes written across `mfd-root/` (roster + integration-map),
+   `mfd-payments/`, `mfd-common/`, etc. — spot-checked `mfd-payments/xrepo-federation-mfd-payments.md`:
+   `covers: ["webpack.config.ts:L6-L21", "webpack.config.ts:L22-L25"]`, no `repos/` prefix anywhere,
+   "Next command" says `--in mfd-payments/`.
+5. **`scripts/graft/mcp-smoke.mjs`** rewritten to read `.mcp.json` itself and spawn exactly its
+   `graft` entry's `command`/`args`, with `${VAR}` references in `env` values expanded from
+   `process.env` — so the script proves the config Claude Code will actually run, not a hand-typed
+   approximation. Simplified to the two calls the task asked for (dropped the old
+   unscoped/scoped-repeat four-call shape) and prints both timings plus the first 300 characters of
+   the second result.
+6. **Shell exports for hand-typed graft commands.** Created `~/scripts/bash/graft-env.sh` (did not
+   exist) with the exact block the task specified — `GRAFT_CONTEXT_MAP`, `GRAFT_NO_GITIGNORE=1`,
+   `GRAFT_NO_IGNORE=1`, the real absolute workspace path, a comment pointing at this plan doc. Did
+   not touch `~/.bash_profile` or any other dotfile — confirmed `~/.bash_profile` already sources
+   `~/scripts/index.sh`, which sources every `~/scripts/bash/*.sh`, so dropping the new file in was
+   enough. Verified by force-resourcing `~/.bash_profile` in a fresh subshell (bypassing its
+   double-source guard, which this session's persistent shell had already tripped once) with
+   `GRAFT_SKIP_BUILD`/`BASH_PROFILE_SOURCED` unset: the log showed `Sourcing
+   /Users/andrew.faulkner/scripts/bash/graft-env.sh...` and `echo $GRAFT_CONTEXT_MAP` printed the
+   correct value. New `print_shell_graft_env()` in `scripts/setup/setup.sh`, called from `main()`
+   next to `ensure_mcp_graft_entry()`: prints the same block with the workspace's own absolute path
+   and where to put it, for other developers; writes nothing itself (the filesystem rule only allows
+   writes under `~/scripts`, `~/projects`, `~/Desktop`, `~/Downloads`, `~/Documents`, and there is no
+   safe way for the script to append to a developer's own dotfile on their behalf).
+7. **Measurements** (real workspace, 22 repos, after a full `./cb graft build`; stdin shapes match
+   Step 8's). All under the 0.3s target except session-start (under its 2s target):
+   | Hook | Time | Notes |
+   |---|---|---|
+   | `graft-hooks.cjs session-start` | 0.11s | printed the real roster from `graft/children/_workspace/INDEX.md` |
+   | `graft-mark-dirty.cjs` (real file `repos/mfd-common/src/index.ts`) | 0.04s | `stats.json`: `dirty: true`, `lastFile: "index.ts"` |
+   | `graft-hooks.cjs tool-savings` | 0.11s | — |
+   | `graft-hooks.cjs stop` | 0.11s | spawned `graft-sync-run.mjs` (confirmed via `ps`, `dangerouslyDisableSandbox` — the sandboxed `ps` binary is denied); background build ran ~4 min end to end (`bash .../graft-index.sh build` visible in `ps` throughout), finished with `stats.json`: `dirty: false, syncing: false`; `./cb graft status` → `✔ graft: in sync (22 repos)` |
+   | `graft-statusline.cjs` (`echo '{}'`) | 0.03s | printed real counts, `132969 nodes / 303805 edges`, and reflected the dirty/last-file state from the mark-dirty run above |
+   | `scripts/graft/mcp-smoke.mjs` | first call 3.1–3.2s, second call **1.8–1.9s** | ran twice (before and after the full rebuild), consistent both times |
+   **The MCP second-call number does not meet the plan's "under 1s" target** — it is measured, not
+   fudged. Phase 2's `<1s` figure was set against the pre-federation single 173MB `wiring.json`
+   (Phase 2 status table: `graft ask` CLI `--no-refresh` alone was 3.7s cold-parse; the MCP win was
+   skipping that per-call). Federation mode's `federateAsk`
+   (`dist/graph/workspace.js:169`) runs the full `ask()` pipeline once per child (22 of them,
+   `graft/children/` totals ~811MB) and then fuses the per-child results — even with every child's
+   parse cached in the MCP server's in-process cache (confirmed: the CLI's cold-process baseline for
+   the same query is 3.4s per call, worse than the MCP's warm 1.8s), the ranking/fusion pass itself
+   scales with repo count in a way the pre-federation number did not account for. This is a
+   structural cost of federating 22 repos in one MCP process, not a config bug — nothing in this
+   step's file list (shims, sync, MCP config, bridge nodes) can change `federateAsk`'s own algorithm.
+   Flagging as a known deviation from the plan's number rather than silently accepting or hiding it.
+8. **Bridge-node ranking — also a measured deviation from the plan's literal acceptance line.**
+   `./cb graft ask "who consumes mfd-common Hooks" --no-refresh -n 15` (and two rephrasings, and `-n
+   15`) does **not** surface `xrepo-federation-mfd-common` in the top 15 unscoped, across the full
+   22-repo workspace. Traced why: `federateAsk` runs each child's `ask()` independently (over-fetching
+   `max(limit*4, 20)` candidates per child) and then fuses across children by reciprocal rank
+   (`dist/graph/workspace.js:169`, `fuseScopes`) — so a node that ranks respectably *within its own
+   repo's* candidate list can still lose the cross-repo fusion once 21 other repos' real code hits are
+   in the pool. Confirmed the node genuinely is loaded and does rank when the query is scoped to its
+   owning repo, exactly the documented/recommended usage pattern (`.claude/rules/graft-first.md`:
+   "Add `--in <name>/` when the repo is already known", and Step 13's own acceptance check used
+   `--in mfd-payments/`, not an unscoped query):
+   `./cb graft ask "who consumes mfd-common Hooks" --in mfd-common/ --no-refresh -n 3` ranks
+   `xrepo-federation-mfd-common` **#3**, right behind two real mfd-common source files. So the bridge
+   nodes work as designed for the workflow the rule teaches; the plan's specific unscoped-query
+   acceptance line does not hold at 22-repo scale. Same story for
+   `./cb graft ask "which repo owns @cloudbeds/ui-library"` unscoped (not in top 5). Not something this
+   step's file list can fix (it's `federateAsk`'s ranking algorithm, upstream code); noting it here so
+   Step 15's docs don't claim unscoped bridge-node ranking as a feature.
+9. **`./cb test`**: 632 passed, 7 failed, 20 skipped (33 test files) — the same 7 pre-existing,
+   graft-unrelated Python-curses `_curses.error: must call initscr() first` / editor-driver cases in
+   `tests/cb-agents/{unit,attach}.test.ts` that every prior step (1–13) has already identified and
+   ruled out. No new failures. Also ran the new/changed suites in isolation for a tighter signal:
+   `tests/hooks/`, `tests/graft-bridge-nodes/`, `tests/graft-index/` together — 71/71 pass. Two
+   pre-existing hook tests needed rework for the new shim behavior (not called out by name in the
+   task list, but required by "fix failures"): `tests/hooks/graft-mark-dirty.test.ts` and
+   `tests/hooks/graft-grep-nudge.test.ts` previously isolated a fixture purely via a
+   `CLAUDE_PROJECT_DIR` env override — that no longer works now that the shim derives its workspace
+   root from `path.resolve(__dirname, '..', '..')` instead of an env var. Both now copy the real shim
+   (plus `graft-resolve.cjs` for mark-dirty) into a fixture dir shaped like the real workspace
+   (`<fixture>/.claude/helpers/`, `<fixture>/repos/`, `<fixture>/node_modules/@nanonets/graft/`) and
+   run that copy, so `__dirname` naturally resolves to the fixture root. Hit the same `/tmp` →
+   `/private/tmp` symlink quirk Step 13 first documented (an unresolved fixture path made an
+   absolute-file_path test's `path.relative(WS, absPath)` start with `..` even though both sides
+   named the same directory) — fixed by `realpathSync`-ing the fixture dir immediately after
+   `mkdtempSync`, in both files. 6/6 and 5/5 pass respectively, including one new case in each file
+   for the behavior this step actually changed (mark-dirty: an absolute `file_path` resolved against
+   the workspace root; grep-nudge: an absolute `tool_input.path`).
+10. **Final verification against every item in the step's own acceptance list**: hooks/statusline
+    read and write only under `graft/children/_workspace` (confirmed by direct inspection of every
+    write path in the diff, and by the real `stats.json`/`INDEX.md`/`aiw-only-dirs.txt` locations
+    after running each hook for real); the Stop hook rebuilds the selected children only (never calls
+    `graft build` at `repos/` itself — `graft-sync-run.mjs` always shells out to
+    `scripts/graft-index.sh build`, which loops `run_graft build <child-path>` per selected+present
+    child); MCP second call **1.8–1.9s, not under 1s** (item 7 above); bridge nodes **rank when
+    scoped, not reliably when unscoped** (item 8 above); every selected repo still clean except
+    `bookingengine-front`, which has unrelated uncommitted `package.json`/`package-lock.json` changes
+    (no `graft`/`.ignore`/`.gitignore` entries in its diff — pre-existing work Andrew mentioned he was
+    doing in this same checkout in parallel, per Step 12's status, not caused by this step or by any
+    graft invocation); `./cb test` passes (item 9). Two acceptance items (MCP <1s, unscoped bridge-node
+    ranking) are reported here as measured, not met — see items 7 and 8 for why, and for the scoped
+    workaround that does work today.
+
+**For step 15**: `CLAUDE.md`, `.claude/rules/graft-first.md`, `AGENTS.md`, `.claude/skills/graft/SKILL.md`,
+and `README.md` still describe (or don't yet describe) the federation-mode reality this step
+finished wiring up — in particular, do not document unscoped `graft ask "who consumes X"` as a
+working pattern (item 8 above); teach `--in <name>/` scoping instead, which is both faster and the
+only form that reliably surfaces a bridge node. The upstream issue draft
+(`docs/reference/graft-upstream-context-map-proposal.md`) is still unwritten. `docs/todos/todo.md`'s
+two-week-trial reset (decision 12/18) has not happened yet.

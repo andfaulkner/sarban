@@ -1,27 +1,61 @@
 #!/usr/bin/env node
-// Smoke test for the graft MCP server: spawns `npx graft mcp` with
-// GRAFT_NO_REFRESH=1 (matching .mcp.json), speaks JSON-RPC over stdio, and
-// times graft_find_code calls back to back. The first call parses
-// wiring.json cold. A repeat of the same, unscoped question still re-ranks
-// across the whole graph (parsing is cached, ranking isn't), so it also runs
-// a `--in`-scoped repeat, which is the shape most real queries take once the
-// repo is known — see .claude/rules/graft-first.md.
+// Smoke test for the graft MCP server: reads .mcp.json's own "graft" entry and
+// spawns EXACTLY what it says (command, args, env — with ${VAR} references in
+// the env values expanded from process.env, the way Claude Code expands them),
+// rather than hard-coding the invocation. That way this script actually proves
+// the config Claude Code will run, not a hand-typed approximation of it — see
+// Step 14 of docs/investigations/graft-workspace-integration-plan-2026-09-10.md.
+//
+// Speaks JSON-RPC over stdio, times two back-to-back graft_find_code calls (the
+// first parses wiring.json cold; the second should answer from the MCP
+// process's in-memory cache — see dist/mcp/tools.js).
 //
 // Usage: node scripts/graft/mcp-smoke.mjs
 import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
+const WORKSPACE = join(SCRIPT_DIR, '..', '..');
+const MCP_CONFIG_PATH = join(WORKSPACE, '.mcp.json');
 
 const QUESTION = 'payment authorization drawer';
-const SCOPE = 'repos/mfd-payments';
+
+/** Expands `${VAR}` references in `value` from `process.env`, leaving an unset var's
+ * reference untouched (matching the shell-style "no such var" fallback behavior). */
+function expandEnvRefs(value) {
+  return value.replace(/\$\{([A-Za-z_][A-Za-z0-9_]*)\}/g, (m, name) => process.env[name] ?? m);
+}
+
+/** Reads .mcp.json and returns the graft server's {command, args, env} with every
+ * `${VAR}` in an env value expanded from process.env. */
+function loadGraftServerConfig() {
+  const config = JSON.parse(readFileSync(MCP_CONFIG_PATH, 'utf8'));
+  const server = config?.mcpServers?.graft;
+  if (!server) throw new Error(`.mcp.json has no "graft" entry under mcpServers (${MCP_CONFIG_PATH})`);
+
+  const args = (server.args ?? []).map((a) => expandEnvRefs(String(a)));
+  const env = {};
+  for (const [key, value] of Object.entries(server.env ?? {})) {
+    env[key] = expandEnvRefs(String(value));
+  }
+  return { command: server.command, args, env };
+}
 
 function rpc(id, method, params) {
   return { jsonrpc: '2.0', id, method, ...(params !== undefined ? { params } : {}) };
 }
 
 async function main() {
-  const child = spawn('npx', ['graft', 'mcp'], {
-    cwd: process.cwd(),
-    env: { ...process.env, GRAFT_NO_REFRESH: '1' },
+  const { command, args, env } = loadGraftServerConfig();
+  console.log(`spawning: ${command} ${args.join(' ')}`);
+  console.log(`env: ${JSON.stringify(env)}`);
+
+  const child = spawn(command, args, {
+    cwd: WORKSPACE,
+    env: { ...process.env, ...env },
     stdio: ['pipe', 'pipe', 'inherit'],
   });
 
@@ -54,31 +88,22 @@ async function main() {
   });
   send({ jsonrpc: '2.0', method: 'notifications/initialized' });
 
-  const unscopedParams = { name: 'graft_find_code', arguments: { query: QUESTION } };
-  const scopedParams = { name: 'graft_find_code', arguments: { query: QUESTION, in: SCOPE } };
+  const params = { name: 'graft_find_code', arguments: { query: QUESTION } };
 
   const t1 = process.hrtime.bigint();
-  await call(2, 'tools/call', unscopedParams);
+  await call(2, 'tools/call', params);
   const t2 = process.hrtime.bigint();
-  await call(3, 'tools/call', unscopedParams);
+  const second = await call(3, 'tools/call', params);
   const t3 = process.hrtime.bigint();
-  await call(4, 'tools/call', scopedParams);
-  const t4 = process.hrtime.bigint();
-  const scopedSecond = await call(5, 'tools/call', scopedParams);
-  const t5 = process.hrtime.bigint();
 
   const firstMs = Number(t2 - t1) / 1e6;
   const secondMs = Number(t3 - t2) / 1e6;
-  const scopedFirstMs = Number(t4 - t3) / 1e6;
-  const scopedSecondMs = Number(t5 - t4) / 1e6;
 
-  console.log(`unscoped, first call:         ${firstMs.toFixed(1)}ms`);
-  console.log(`unscoped, second (repeat) call: ${secondMs.toFixed(1)}ms`);
-  console.log(`--in ${SCOPE}, first call:      ${scopedFirstMs.toFixed(1)}ms`);
-  console.log(`--in ${SCOPE}, second (repeat) call: ${scopedSecondMs.toFixed(1)}ms`);
+  console.log(`first call:  ${firstMs.toFixed(1)}ms`);
+  console.log(`second call: ${secondMs.toFixed(1)}ms`);
 
-  const text = scopedSecond?.result?.content?.[0]?.text ?? JSON.stringify(scopedSecond?.result ?? scopedSecond);
-  console.log('--- scoped second result (first 300 chars) ---');
+  const text = second?.result?.content?.[0]?.text ?? JSON.stringify(second?.result ?? second);
+  console.log('--- second call result (first 300 chars) ---');
   console.log(String(text).slice(0, 300));
 
   child.stdin.end();

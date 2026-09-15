@@ -1,22 +1,35 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
+import { mkdtempSync, rmSync, mkdirSync, writeFileSync, readFileSync, existsSync, copyFileSync, realpathSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const SCRIPT = path.join(REPO_ROOT, '.claude', 'helpers', 'graft-hooks.cjs');
+const SCRIPT_SRC = path.join(REPO_ROOT, '.claude', 'helpers', 'graft-hooks.cjs');
 
 /**
- * Builds a throwaway project dir with a stub `@nanonets/graft` package whose
- * `dist/claude/hooks.js` exports a no-op `main`. Version is set above the real
- * installed package so `graft-hooks.cjs`'s own `entry()`/`best()` resolution
- * (which picks the highest-versioned candidate that has the file) picks this
- * stub over the real, baked-in absolute path, without needing to touch the
- * real workspace's graft graph.
+ * Builds a throwaway ai-workspace-shaped fixture: `<fixture>/.claude/helpers/`
+ * holds a copy of the real shim, `<fixture>/repos/` stands in for the child
+ * repos dir, and a stub `@nanonets/graft` package (version above the real
+ * installed one, so graft-hooks.cjs's own `entry()`/`best()` resolution picks
+ * this stub over the real, baked-in absolute path) sits at
+ * `<fixture>/node_modules/`.
+ *
+ * graft-hooks.cjs computes the workspace root from its own file location
+ * (`path.resolve(__dirname, '..', '..')`), not from an env var, so the
+ * fixture must physically mirror the real `.claude/helpers/` layout —
+ * copying the script in is what makes that possible. realpath immediately:
+ * macOS's $TMPDIR resolves through a /tmp -> /private/tmp symlink, and
+ * __dirname resolves through realpath too, so an unresolved fixture path
+ * would desync WS's absolute value from this test's own path.join()s.
  */
 function createFixture(): string {
-  const dir = mkdtempSync(path.join(tmpdir(), 'graft-grep-nudge-'));
+  const dir = realpathSync(mkdtempSync(path.join(tmpdir(), 'graft-grep-nudge-')));
+  const helpersDir = path.join(dir, '.claude', 'helpers');
+  mkdirSync(helpersDir, { recursive: true });
+  mkdirSync(path.join(dir, 'repos'), { recursive: true });
+  copyFileSync(SCRIPT_SRC, path.join(helpersDir, 'graft-hooks.cjs'));
+
   const pkgDir = path.join(dir, 'node_modules', '@nanonets', 'graft');
   mkdirSync(path.join(pkgDir, 'dist', 'claude'), { recursive: true });
   writeFileSync(path.join(pkgDir, 'package.json'), JSON.stringify({ name: '@nanonets/graft', version: '99.0.0', type: 'module' }));
@@ -25,19 +38,20 @@ function createFixture(): string {
 }
 
 function writeOnlyDirs(dir: string, lines: string[]): void {
-  const p = path.join(dir, 'graft', '.cache', 'aiw-only-dirs.txt');
+  const p = path.join(dir, 'graft', 'children', '_workspace', '.cache', 'aiw-only-dirs.txt');
   mkdirSync(path.dirname(p), { recursive: true });
   writeFileSync(p, `${lines.join('\n')}\n`);
 }
 
 function nudgeFilePath(dir: string, sessionId: string): string {
-  return path.join(dir, 'graft', '.cache', 'session', `${sessionId}.nudge`);
+  return path.join(dir, 'graft', 'children', '_workspace', '.cache', 'session', `${sessionId}.nudge`);
 }
 
 function runToolSavings(dir: string, input: Record<string, unknown>): string {
-  return execFileSync('node', [SCRIPT, 'tool-savings'], {
+  const script = path.join(dir, '.claude', 'helpers', 'graft-hooks.cjs');
+  return execFileSync('node', [script, 'tool-savings'], {
     cwd: dir,
-    env: { ...process.env, CLAUDE_PROJECT_DIR: dir },
+    env: process.env,
     input: JSON.stringify(input),
     encoding: 'utf8',
   });
@@ -88,5 +102,15 @@ describe('graft-hooks.cjs: grep-under-indexed-path nudge', () => {
       session_id: 'sess-4',
     });
     expect(stdout.trim()).toBe('');
+  });
+
+  it('resolves an absolute tool_input.path against the workspace root', () => {
+    const stdout = runToolSavings(dir, {
+      tool_name: 'Grep',
+      tool_input: { pattern: 'foo', path: path.join(dir, 'repos', 'mfd-common', 'src') },
+      session_id: 'sess-5',
+    });
+    const parsed = JSON.parse(stdout);
+    expect(parsed.hookSpecificOutput.additionalContext).toContain('repos/mfd-common');
   });
 });

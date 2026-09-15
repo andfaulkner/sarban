@@ -22,10 +22,14 @@
       "command": "npx",
       "args": [
         "graft",
-        "mcp"
+        "mcp",
+        "repos"
       ],
       "env": {
-        "GRAFT_NO_REFRESH": "1"
+        "GRAFT_NO_REFRESH": "1",
+        "GRAFT_NO_GITIGNORE": "1",
+        "GRAFT_NO_IGNORE": "1",
+        "GRAFT_CONTEXT_MAP": "__WORKSPACE__/repos=__WORKSPACE__/graft/children"
       }
     }
   }
