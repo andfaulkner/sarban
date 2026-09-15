@@ -2350,3 +2350,25 @@ issue and remains on watch for graft's self-upkeep re-clobbering `graft-hooks.cj
 `graft-statusline.cjs`/`.mcp.json`/`.claude/settings.json` after any future real graft invocation
 in this workspace (recurred a third time in this step, per task 4 above) until upstream's own
 `.mcp.json`/hook-shim shape matches what this workspace actually runs.
+
+**Final branch state, after this step's commit (`2a78208`)**:
+
+`git log --oneline feat/graft-passive-mode..feat/graft-federation-mode`:
+```
+2a78208 docs: describe graft federation mode with repos/ ignored
+6a1c89a feat: point graft hooks, sync, MCP, and bridge nodes at the relocated child graphs
+6238249 feat: build the graft index per selected repo in workspace mode rooted at repos/
+46379a9 docs: PAYM-17589 PR 492 test plan artifact and remaining items
+c172c81 docs: record step 12 status for graft federation mode
+575bb02 build: run patch-package on postinstall to keep the graft patch applied
+536fab1 test: update guardrail test to cover direct graft invocations, not git add scoping
+f5daad2 fix: block direct graft invocations in guardrail hook instead of scoped git add
+405bb2b build: add patch-package for applying dependency patches
+38d009d chore: untrack repos/ and commit patches/ dir; add graft impact notes
+206d61a docs: phase 3 plan for graft federation mode
+```
+Every Phase 3 step (12, 13, 14, 15) has a commit on this branch; `46379a9` is Andrew's own
+unrelated commit made in this same checkout in parallel (per Step 12's status).
+
+`git status --short`: empty — clean working tree, nothing pending. Not pushed; no PR opened.
+Andrew opens it with `/create-pr`.
