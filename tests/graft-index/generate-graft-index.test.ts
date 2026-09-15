@@ -18,26 +18,21 @@ function runGeneratGraftIndex(
   snippet: string,
   env: NodeJS.ProcessEnv = {},
 ): { code: number; stdout: string; stderr: string } {
-  const extract = `
-awk '
+  const script = `
+set -uo pipefail
+SCRIPTS_DIR="$_FIXTURE_DIR/scripts"
+WORKSPACE="$_FIXTURE_DIR"
+ok()    { echo "OK: $*"; }
+warn()  { echo "WARN: $*" >&2; }
+eval "$(awk '
   /^# ─── Phase 8a: Build the graft code graph/{capture=1; next}
   /^# ─── Phase 8b:/{capture=0}
   capture {print}
-' "${SETUP}"
-`;
-  const scaffold = `
-set -uo pipefail
-SCRIPTS_DIR="${fixtureDir}/scripts"
-WORKSPACE="${fixtureDir}"
-ok()    { echo "OK: $*"; }
-warn()  { echo "WARN: $*" >&2; }
-`;
-  const wrapped = `${scaffold}
-eval "$(${extract.trim()})"
+' "$_SETUP_SH")"
 ${snippet}`;
-  const result = spawnSync('bash', ['-c', wrapped], {
+  const result = spawnSync('bash', ['-c', script], {
     encoding: 'utf-8',
-    env: { ...process.env, ...env },
+    env: { ...process.env, ...env, _FIXTURE_DIR: fixtureDir, _SETUP_SH: SETUP },
   });
   return { code: result.status ?? -1, stdout: result.stdout, stderr: result.stderr };
 }
@@ -52,7 +47,7 @@ function createFixture(): string {
   const stub = path.join(dir, 'scripts', 'graft-index.sh');
   writeFileSync(
     stub,
-    `#!/usr/bin/env bash\necho "invoked: $*" >> "${dir}/invocations.log"\nexit 0\n`,
+    '#!/usr/bin/env bash\necho "invoked: $*" >> "$_FIXTURE_DIR/invocations.log"\nexit 0\n',
   );
   chmodSync(stub, 0o755);
   return dir;
@@ -80,9 +75,9 @@ describe('setup.sh: generate_graft_index', () => {
     expect(existsSync(path.join(dir, 'invocations.log'))).toBe(false);
   });
 
-  it('skips when the repo list is unchanged and a wiring.json already exists', () => {
-    mkdirSync(path.join(dir, 'graft', '.graph'), { recursive: true });
-    writeFileSync(path.join(dir, 'graft', '.graph', 'wiring.json'), '{}');
+  it('skips when the repo list is unchanged and workspace.json already exists', () => {
+    mkdirSync(path.join(dir, 'graft', 'children', '_workspace'), { recursive: true });
+    writeFileSync(path.join(dir, 'graft', 'children', '_workspace', 'workspace.json'), '{}');
     try {
       const { stdout } = runGeneratGraftIndex(dir, 'REPOS_LIST_CHANGED=false generate_graft_index');
       expect(stdout).toMatch(/Repo list unchanged/);

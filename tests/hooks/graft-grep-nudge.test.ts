@@ -6,6 +6,7 @@ import path from 'node:path';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const SCRIPT_SRC = path.join(REPO_ROOT, '.claude', 'helpers', 'graft-hooks.cjs');
+const RESOLVE_SRC = path.join(REPO_ROOT, '.claude', 'helpers', 'graft-resolve.cjs');
 
 /**
  * Builds a throwaway ai-workspace-shaped fixture: `<fixture>/.claude/helpers/`
@@ -29,6 +30,7 @@ function createFixture(): string {
   mkdirSync(helpersDir, { recursive: true });
   mkdirSync(path.join(dir, 'repos'), { recursive: true });
   copyFileSync(SCRIPT_SRC, path.join(helpersDir, 'graft-hooks.cjs'));
+  copyFileSync(RESOLVE_SRC, path.join(helpersDir, 'graft-resolve.cjs'));
 
   const pkgDir = path.join(dir, 'node_modules', '@nanonets', 'graft');
   mkdirSync(path.join(pkgDir, 'dist', 'claude'), { recursive: true });

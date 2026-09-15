@@ -96,7 +96,7 @@ if $do_integration_map; then
   show_age "$CLAUDE_DIR/integration-map/README.md" "integration-map"
 fi
 if $do_graft; then
-  show_age "$WORKSPACE/graft/.graph/wiring.json" "graft index"
+  show_age "$WORKSPACE/graft/children/_workspace/workspace.json" "graft index"
 fi
 echo ""
 
