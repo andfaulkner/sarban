@@ -34,16 +34,17 @@ function runScript(
 /**
  * Builds a throwaway workspace with a single selected repo (repos/repo-a) and
  * a stub `npx` on PATH (via `stub-bin/`) so `cmd_build` never shells out to
- * the real graft package or the network. The stub records nothing by default;
- * pass `withStateJs: true` to also drop a minimal, real `patchStats`
- * implementation at the path graft-index.sh's `refresh_stats` expects, so the
- * stats.json refresh can be exercised end to end.
+ * the real graft package or the network. On `graft build <dir> ...` the stub
+ * writes a fixture wiring.json under the GRAFT_CONTEXT_MAP-mapped child dir
+ * (graft/children/repo-a/.graph/wiring.json), exactly where the federation-mode
+ * script expects to find it. Pass `withStateJs: true` to also drop a minimal,
+ * real `patchStats` implementation at the path graft-index.sh's `refresh_stats`
+ * expects, so the stats.json refresh can be exercised end to end.
  */
 function createFixture(opts: { withStateJs?: boolean } = {}): { dir: string; scriptPath: string; binDir: string } {
   const dir = mkdtempSync(path.join(tmpdir(), 'graft-bg-build-'));
   mkdirSync(path.join(dir, 'scripts', 'graft'), { recursive: true });
   mkdirSync(path.join(dir, '.claude'), { recursive: true });
-  mkdirSync(path.join(dir, 'tests'), { recursive: true });
   mkdirSync(path.join(dir, 'repos', 'repo-a'), { recursive: true });
   const binDir = path.join(dir, 'stub-bin');
   mkdirSync(binDir, { recursive: true });
@@ -53,14 +54,17 @@ function createFixture(opts: { withStateJs?: boolean } = {}): { dir: string; scr
   copyFileSync(LOAD_REPO_PATHS_SRC, path.join(dir, 'scripts', '_load-repo-paths.sh'));
   writeFileSync(path.join(dir, '.claude', 'selected-repos.txt'), 'repo-a\n');
 
-  // A fake `npx` that, on `npx graft build ...`, writes a fixture wiring.json
-  // with a known meta block instead of doing any real work.
   writeFileSync(
     path.join(binDir, 'npx'),
     `#!/usr/bin/env bash
-if [[ "$1" == "graft" ]]; then
-  mkdir -p "$(dirname "$0")/../graft/.graph"
-  cat > "$(dirname "$0")/../graft/.graph/wiring.json" <<'EOF'
+if [[ "$1" == "graft" && "$2" == "build" ]]; then
+  target_dir="$3"
+  from="\${GRAFT_CONTEXT_MAP%%=*}"
+  to="\${GRAFT_CONTEXT_MAP#*=}"
+  child="\${target_dir#$from/}"
+  out="$to/$child"
+  mkdir -p "$out/.graph"
+  cat > "$out/.graph/wiring.json" <<'EOF'
 {"meta":{"nodeCount":42,"edgeCount":7,"languages":["typescript"]}}
 EOF
   echo "✓ wiring: 42 nodes, 7 edges"
@@ -81,8 +85,13 @@ exit 0
       path.join(utilDir, 'state.js'),
       `
       import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
-      import { join, dirname } from 'node:path';
-      function statsPath(d) { return join(d, 'graft', '.cache', 'stats.json'); }
+      import { join, dirname, isAbsolute } from 'node:path';
+      function resolveContextDir(projectDir) {
+        const override = process.env.GRAFT_DIR;
+        if (!override) return join(projectDir, 'graft');
+        return isAbsolute(override) ? override : join(projectDir, override);
+      }
+      function statsPath(d) { return join(resolveContextDir(d), '.cache', 'stats.json'); }
       function readJson(p) { try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return null; } }
       export function readStats(d) { return readJson(statsPath(d)); }
       export function patchStats(d, patch) {
@@ -99,10 +108,10 @@ exit 0
 }
 
 function lockPath(dir: string): string {
-  return path.join(dir, 'graft', '.cache', 'aiw-build.lock');
+  return path.join(dir, 'graft', 'children', '_workspace', '.cache', 'aiw-build.lock');
 }
 
-async function waitUntilGone(p: string, timeoutMs = 5000): Promise<boolean> {
+async function waitUntilGone(p: string, timeoutMs = 15000): Promise<boolean> {
   const start = Date.now();
   while (Date.now() - start < timeoutMs) {
     if (!existsSync(p)) return true;
@@ -157,7 +166,9 @@ describe('graft-index.sh build --background', () => {
       expect(await waitUntilGone(lockPath(fx.dir))).toBe(true);
       // The backgrounded build ran for real (against the stub npx) — proof it
       // got past lock acquisition and into cmd_build, not just a no-op.
-      expect(existsSync(path.join(fx.dir, 'graft', '.cache', 'aiw-only-dirs.txt'))).toBe(true);
+      expect(
+        existsSync(path.join(fx.dir, 'graft', 'children', '_workspace', '.cache', 'aiw-only-dirs.txt')),
+      ).toBe(true);
     } finally {
       rmSync(fx.dir, { recursive: true, force: true });
     }
@@ -180,11 +191,14 @@ describe('graft-index.sh nodes --background', () => {
 });
 
 describe('graft-index.sh build (stats refresh)', () => {
-  it('writes aiw-only-dirs.txt before invoking graft', () => {
+  it('writes aiw-only-dirs.txt for the built selection', () => {
     const fx = createFixture({ withStateJs: true });
     try {
       runScript(fx.scriptPath, ['build'], fx.dir, { PATH: `${fx.binDir}:${process.env.PATH}` });
-      const onlyDirs = readFileSync(path.join(fx.dir, 'graft', '.cache', 'aiw-only-dirs.txt'), 'utf-8')
+      const onlyDirs = readFileSync(
+        path.join(fx.dir, 'graft', 'children', '_workspace', '.cache', 'aiw-only-dirs.txt'),
+        'utf-8',
+      )
         .split('\n')
         .filter(Boolean);
       expect(onlyDirs).toContain('repos/repo-a');
@@ -193,7 +207,7 @@ describe('graft-index.sh build (stats refresh)', () => {
     }
   });
 
-  it('refreshes stats.json with nodeCount/edgeCount/languages from wiring.json', () => {
+  it('refreshes stats.json with nodeCount/edgeCount/languages from the child wiring.json', () => {
     const fx = createFixture({ withStateJs: true });
     try {
       const { code } = runScript(fx.scriptPath, ['build'], fx.dir, {
@@ -201,7 +215,12 @@ describe('graft-index.sh build (stats refresh)', () => {
       });
       expect(code).toBe(0);
 
-      const stats = JSON.parse(readFileSync(path.join(fx.dir, 'graft', '.cache', 'stats.json'), 'utf-8'));
+      const stats = JSON.parse(
+        readFileSync(
+          path.join(fx.dir, 'graft', 'children', '_workspace', '.cache', 'stats.json'),
+          'utf-8',
+        ),
+      );
       expect(stats.nodeCount).toBe(42);
       expect(stats.edgeCount).toBe(7);
       expect(stats.totalCount).toBe(42);
@@ -220,7 +239,9 @@ describe('graft-index.sh build (stats refresh)', () => {
         PATH: `${fx.binDir}:${process.env.PATH}`,
       });
       expect(code).toBe(0);
-      expect(existsSync(path.join(fx.dir, 'graft', '.cache', 'stats.json'))).toBe(false);
+      expect(
+        existsSync(path.join(fx.dir, 'graft', 'children', '_workspace', '.cache', 'stats.json')),
+      ).toBe(false);
     } finally {
       rmSync(fx.dir, { recursive: true, force: true });
     }

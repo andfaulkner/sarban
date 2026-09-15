@@ -14,19 +14,18 @@ const HOOK_SRC = path.join(REPO_ROOT, 'scripts', 'hooks', 'graft-selection-check
  * expects: scripts/graft-index.sh + scripts/_load-repo-paths.sh, the hook
  * itself, .claude/selected-repos.txt, a stub `npx` (so a background build the
  * hook kicks off never shells out to the real graft package), and optionally
- * a graft/.cache/fingerprint.*.json (a prior build) and/or a graft/xrepo-*.md
- * (a prior bridge-node run).
+ * a graft/children/_workspace/workspace.json (a prior build) and/or a
+ * graft/children/<name>/xrepo-*.md (a prior bridge-node run).
  */
 function createFixture(opts: {
   selectedRepos: string[];
-  fingerprintOnlyDirs?: string[];
+  workspaceChildren?: string[];
   withXrepoNode?: boolean;
 }): { dir: string; binDir: string } {
   const dir = mkdtempSync(path.join(tmpdir(), 'graft-hook-'));
   mkdirSync(path.join(dir, 'scripts', 'hooks'), { recursive: true });
   mkdirSync(path.join(dir, 'scripts', 'graft'), { recursive: true });
   mkdirSync(path.join(dir, '.claude'), { recursive: true });
-  mkdirSync(path.join(dir, 'tests'), { recursive: true });
   mkdirSync(path.join(dir, 'repos', 'repo-a'), { recursive: true });
   mkdirSync(path.join(dir, 'graft'), { recursive: true });
   const binDir = path.join(dir, 'stub-bin');
@@ -39,17 +38,25 @@ function createFixture(opts: {
 
   writeFileSync(path.join(dir, '.claude', 'selected-repos.txt'), `${opts.selectedRepos.join('\n')}\n`);
 
-  if (opts.fingerprintOnlyDirs) {
-    const cacheDir = path.join(dir, 'graft', '.cache');
-    mkdirSync(cacheDir, { recursive: true });
+  if (opts.workspaceChildren) {
+    const wsDir = path.join(dir, 'graft', 'children', '_workspace');
+    mkdirSync(wsDir, { recursive: true });
     writeFileSync(
-      path.join(cacheDir, 'fingerprint.abc123.json'),
-      JSON.stringify({ version: 1, extractor: 'abc123', onlyDirs: opts.fingerprintOnlyDirs }),
+      path.join(wsDir, 'workspace.json'),
+      JSON.stringify({ version: 1, children: opts.workspaceChildren }),
     );
+    for (const child of opts.workspaceChildren) {
+      mkdirSync(path.join(dir, 'graft', 'children', child, '.cache'), { recursive: true });
+      writeFileSync(
+        path.join(dir, 'graft', 'children', child, '.cache', 'fingerprint.abc.json'),
+        JSON.stringify({ version: 1, extractor: 'abc' }),
+      );
+    }
   }
 
   if (opts.withXrepoNode) {
-    writeFileSync(path.join(dir, 'graft', 'xrepo-roster.md'), '# roster\n');
+    mkdirSync(path.join(dir, 'graft', 'children', 'repo-a'), { recursive: true });
+    writeFileSync(path.join(dir, 'graft', 'children', 'repo-a', 'xrepo-roster.md'), '# roster\n');
   }
 
   // A no-op `npx` so a background `graft build` the hook starts never shells
@@ -68,13 +75,11 @@ function runHook(fx: { dir: string; binDir: string }): { code: number; stdout: s
   return { code: result.status ?? -1, stdout: result.stdout };
 }
 
-const EXPECTED_DIRS = ['cb', 'repos/repo-a', 'scripts', 'tests'];
-
 describe('graft-selection-check.sh (self-healing)', () => {
   it('prints nothing and exits 0 when the index is in sync and bridge nodes are fresh', () => {
     const fx = createFixture({
       selectedRepos: ['repo-a'],
-      fingerprintOnlyDirs: EXPECTED_DIRS,
+      workspaceChildren: ['repo-a'],
       withXrepoNode: true,
     });
     try {
@@ -86,10 +91,10 @@ describe('graft-selection-check.sh (self-healing)', () => {
     }
   });
 
-  it('starts a background build and prints one line when the fingerprint has drifted', () => {
+  it('starts a background build and prints one line when the workspace children have drifted', () => {
     const fx = createFixture({
       selectedRepos: ['repo-a'],
-      fingerprintOnlyDirs: ['cb', 'scripts', 'tests', 'repos/old-repo'],
+      workspaceChildren: ['old-repo'],
       withXrepoNode: true,
     });
     try {
@@ -115,8 +120,8 @@ describe('graft-selection-check.sh (self-healing)', () => {
   it('starts a background bridge-node refresh and prints one line when in sync but nodes are stale', () => {
     const fx = createFixture({
       selectedRepos: ['repo-a'],
-      fingerprintOnlyDirs: EXPECTED_DIRS,
-      // withXrepoNode omitted — no graft/xrepo-*.md exists, so nodes-stale exits 1.
+      workspaceChildren: ['repo-a'],
+      // withXrepoNode omitted — no graft/children/*/xrepo-*.md exists, so nodes-stale exits 1.
     });
     try {
       const { code, stdout } = runHook(fx);
