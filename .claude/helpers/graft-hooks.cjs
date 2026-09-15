@@ -3,7 +3,32 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { execFileSync, spawn } = require('child_process');
-const dir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+
+// Federation mode (Phase 3, decision 16): the ai-workspace root is derived from this
+// shim's own file location, never from an inherited env var, so it is correct no
+// matter which project dir Claude Code passes in. Every graft entry point in this
+// workspace (this shim, graft-statusline.cjs, graft-mark-dirty.cjs, and
+// scripts/graft-index.sh's run_graft()) must agree on the same four vars, or a real
+// `graft` invocation writes a child graph inside a company repo clone instead of
+// graft/children/<name>/ — see docs/investigations/graft-workspace-integration-plan-2026-09-10.md.
+const WS = path.resolve(__dirname, '..', '..');
+const REPOS_DIR = path.join(WS, 'repos');
+const STORE_DIR = path.join(WS, 'graft', 'children');
+process.env.CLAUDE_PROJECT_DIR = REPOS_DIR;
+process.env.GRAFT_DIR = path.join(STORE_DIR, '_workspace');
+process.env.GRAFT_CONTEXT_MAP = `${REPOS_DIR}=${STORE_DIR}`;
+process.env.GRAFT_NO_GITIGNORE = '1';
+process.env.GRAFT_NO_IGNORE = '1';
+// Redirects the package's Stop-hook sync (dist/claude/hooks.js's handleStop) through
+// our own federation-aware build script instead of the package's sync-run.js, which
+// would run plain `graft build .` at repos/ — that is graft's own unguarded workspace
+// discovery over every clone under repos/, selected or not (decision 15). If a future
+// graft release drops the GRAFT_TEST_SYNC_RUN seam, this shim must own the Stop event
+// outright: call scripts/graft-index.sh build itself instead of relying on the import
+// below to spawn it.
+process.env.GRAFT_TEST_SYNC_RUN = path.join(WS, '.claude', 'helpers', 'graft-sync-run.mjs');
+
+const dir = process.env.CLAUDE_PROJECT_DIR;
 const BAKED = "/Users/andrew.faulkner/projects/cloudbeds/node_modules/@nanonets/graft/dist/claude";
 
 // The dist/claude dir of @nanonets/graft resolved from a base whose node_modules is searched.
@@ -66,15 +91,17 @@ function entry(name) {
 
 // After a `stop` event settles, regenerate the cross-repo bridge nodes in the background if the
 // post-edit marker (graft-mark-dirty.cjs) flagged a federation config or package.json edit this
-// turn. Kept out of the blocking hook path — the generator itself does its own file scan.
+// turn. Kept out of the blocking hook path — the generator itself does its own file scan. The
+// flag lives under GRAFT_DIR (graft/children/_workspace/.cache/), never at the old single-graph
+// <projectDir>/graft/.cache/ path.
 function maybeRegenerateBridgeNodes() {
-  const flagPath = path.join(dir, 'graft', '.cache', 'aiw-nodes-dirty');
+  const flagPath = path.join(process.env.GRAFT_DIR, '.cache', 'aiw-nodes-dirty');
   if (!fs.existsSync(flagPath)) return;
   try { fs.unlinkSync(flagPath); } catch { /* best-effort */ }
   try {
-    const script = path.join(dir, 'scripts', 'graft', 'generate-bridge-nodes.mjs');
+    const script = path.join(WS, 'scripts', 'graft', 'generate-bridge-nodes.mjs');
     if (!fs.existsSync(script)) return;
-    const child = spawn(process.execPath, [script], { cwd: dir, detached: true, stdio: 'ignore' });
+    const child = spawn(process.execPath, [script], { cwd: WS, detached: true, stdio: 'ignore' });
     child.unref();
   } catch { /* never let this fail the stop hook */ }
 }
@@ -83,17 +110,19 @@ function maybeRegenerateBridgeNodes() {
 // indexes, tell Claude to reach for graft instead next time. Only wired into the
 // tool-savings event, which already fires on Grep/Glob (see the PostToolUse
 // matcher in .claude/settings.json). Never throws; the caller wraps this in its
-// own try/catch too.
+// own try/catch too. Tool paths are resolved against WS (the workspace root Claude
+// Code actually runs in), not `dir` (which is now repos/, graft's internal
+// remapping target) — aiw-only-dirs.txt lines are workspace-relative "repos/<name>[/<sub>]".
 function maybeNudgeGrep(input) {
   const toolName = input?.tool_name;
   if (toolName !== 'Grep' && toolName !== 'Glob') return null;
 
-  const onlyDirsFile = path.join(dir, 'graft', '.cache', 'aiw-only-dirs.txt');
+  const onlyDirsFile = path.join(process.env.GRAFT_DIR, '.cache', 'aiw-only-dirs.txt');
   if (!fs.existsSync(onlyDirsFile)) return null; // not built yet — nothing to compare against
 
-  const rawPath = input?.tool_input?.path || dir;
-  const absPath = path.isAbsolute(rawPath) ? rawPath : path.join(dir, rawPath);
-  const relPath = path.relative(dir, absPath).split(path.sep).join('/');
+  const rawPath = input?.tool_input?.path || WS;
+  const absPath = path.isAbsolute(rawPath) ? rawPath : path.join(WS, rawPath);
+  const relPath = path.relative(WS, absPath).split(path.sep).join('/');
   if (relPath.startsWith('..')) return null; // outside the workspace entirely
 
   const onlyDirs = fs.readFileSync(onlyDirsFile, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
@@ -101,7 +130,7 @@ function maybeNudgeGrep(input) {
   if (!matched) return null;
 
   const sessionId = input?.session_id || 'default';
-  const nudgeFile = path.join(dir, 'graft', '.cache', 'session', `${sessionId}.nudge`);
+  const nudgeFile = path.join(process.env.GRAFT_DIR, '.cache', 'session', `${sessionId}.nudge`);
   let already = [];
   try { already = fs.readFileSync(nudgeFile, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean); } catch { /* first nudge this session */ }
   if (already.includes(toolName)) return null;

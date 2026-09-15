@@ -1231,6 +1231,84 @@ generate_additional_directories() {
   ok "Updated $(display_path "$settings_file")"
 }
 
+# ─── Phase 10c: keep .mcp.json's graft entry pointed at this workspace ──────
+
+# .mcp.json's graft entry can't use a relative path or an env-var reference for
+# GRAFT_CONTEXT_MAP: Claude Code's expansion of ${VAR} inside an MCP server's
+# `env` block isn't provable from a plain shell test (CLAUDE_PROJECT_DIR is
+# unset there — see docs/investigations/graft-workspace-integration-plan-2026-09-10.md,
+# step 14), so the committed .mcp.json.example carries a __WORKSPACE__
+# placeholder instead, and each developer's local .mcp.json needs the real
+# absolute path filled in. graft's own self-upkeep also periodically rewrites
+# this entry back to its stock ("command": "graft", no npx wrapper, no repos
+# arg, no env) shape — a documented risk since step 1 of the plan — so this
+# repairs it from the example every run rather than only on first install.
+# Touches nothing else in the file.
+ensure_mcp_graft_entry() {
+  local mcp_file="$WORKSPACE/.mcp.json"
+  local example_file="$WORKSPACE/.mcp.json.example"
+
+  [[ -f "$example_file" ]] || return 0
+  if ! command -v jq &>/dev/null; then
+    warn "jq not found — skipping .mcp.json graft entry check"
+    return 0
+  fi
+
+  local graft_entry
+  graft_entry=$(jq '.mcpServers.graft' "$example_file") || return 0
+  [[ "$graft_entry" == "null" ]] && return 0
+  graft_entry="${graft_entry//__WORKSPACE__/$WORKSPACE}"
+
+  if [[ ! -f "$mcp_file" ]]; then
+    jq -n --argjson graft "$graft_entry" '{mcpServers: {graft: $graft}}' > "$mcp_file"
+    ok "Created $(display_path "$mcp_file") with a graft entry"
+    return 0
+  fi
+
+  local current
+  current=$(jq --argjson graft "$graft_entry" '.mcpServers.graft' "$mcp_file" 2>/dev/null)
+  if [[ "$current" == "$graft_entry" ]]; then
+    ok "graft MCP entry already correct in .mcp.json"
+    return 0
+  fi
+
+  local merged
+  merged=$(jq --argjson graft "$graft_entry" '.mcpServers.graft = $graft' "$mcp_file") || {
+    warn "Failed to update .mcp.json's graft entry (leaving file unchanged)"
+    return 0
+  }
+  echo "$merged" > "$mcp_file"
+  ok "Fixed graft MCP entry in $(display_path "$mcp_file")"
+}
+
+# ─── Phase 10d: print the shell env block for hand-typed graft commands ────
+
+# ./cb graft <args> already sets GRAFT_CONTEXT_MAP for every script- and
+# hook-driven graft invocation (decision 16). A developer typing `npx graft
+# ask ...` or `graft ask ...` directly in a terminal — not through ./cb — has
+# no such wrapper, so a bare invocation would trip the bash-guardrails.sh
+# guard (or, without it, index a child graph straight into a repo clone).
+# There's no safe way for this script to source another dotfile on the
+# developer's behalf (scope: only ~/scripts, ~/projects, ~/Desktop,
+# ~/Downloads, ~/Documents may be written), so this prints the block and
+# tells them where to put it instead.
+print_shell_graft_env() {
+  echo ""
+  echo -e "${BOLD}Shell environment for hand-typed graft commands${RESET}"
+  echo ""
+  echo "  Prefer ./cb graft <args> — it sets this automatically. If you ever run"
+  echo "  npx graft/graft directly from a terminal (not through ./cb), add this"
+  echo "  block to a file under ~/scripts/bash/ (e.g. ~/scripts/bash/graft-env.sh,"
+  echo "  sourced automatically if ~/scripts/index.sh sources every *.sh there):"
+  echo ""
+  echo "  # ai-workspace graft: keep child graphs out of repos/. See"
+  echo "  # $WORKSPACE/docs/investigations/graft-workspace-integration-plan-2026-09-10.md"
+  echo "  export GRAFT_CONTEXT_MAP=\"$WORKSPACE/repos=$WORKSPACE/graft/children\""
+  echo "  export GRAFT_NO_GITIGNORE=1"
+  echo "  export GRAFT_NO_IGNORE=1"
+  echo ""
+}
+
 # ─── Phase 11: Setup statusline ──────────────────────────────────────────────
 
 setup_statusline() {
@@ -1449,6 +1527,8 @@ main() {
   generate_repo_oneliners
   generate_integration_map
   generate_additional_directories
+  ensure_mcp_graft_entry
+  print_shell_graft_env
   setup_statusline
 
   echo ""

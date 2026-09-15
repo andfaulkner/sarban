@@ -13,15 +13,25 @@
  * dist/context/node-file.js's `isRootFileCard`), and `ask`'s corpus loader
  * (dist/ask/ask.js's `loadCorpus`) reads any such file directly.
  *
- * Idempotent: every run deletes all existing `graft/xrepo-*.md` first, so a
- * repo that leaves the selection loses its bridge nodes on the next run.
+ * Federation mode (decision 17 of the plan): each repo is its own child graph
+ * under `graft/children/<name>/`, so a node belongs in the directory of the
+ * repo it documents — a federation-provider or package node goes into its
+ * owning repo's own child dir, and `covers:` pointers are child-relative (no
+ * `repos/<name>/` prefix). The roster and integration-map nodes cover every
+ * repo, not one, so they go into `mfd-root`'s child dir when selected, else
+ * `mfd-remotes`, else the alphabetically first selected+present child.
+ *
+ * Idempotent: every run deletes all existing `xrepo-*.md` under every child
+ * dir in `graft/children/` first, so a repo that leaves the selection (or
+ * stops being the roster's target repo) loses its stale bridge nodes on the
+ * next run.
  *
  * Usage:
  *   node scripts/graft/generate-bridge-nodes.mjs
  *   ./cb graft nodes
  */
 import { execFileSync } from 'node:child_process';
-import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -29,7 +39,9 @@ const SCRIPT_DIR = dirname(fileURLToPath(import.meta.url));
 const WORKSPACE = join(SCRIPT_DIR, '..', '..');
 const CLAUDE_DIR = join(WORKSPACE, '.claude');
 const REPOS_DIR = join(WORKSPACE, 'repos');
-const GRAFT_DIR = join(WORKSPACE, 'graft');
+const STORE_DIR = join(WORKSPACE, 'graft', 'children');
+const WS_DIR = join(STORE_DIR, '_workspace');
+const WORKSPACE_JSON = join(WS_DIR, 'workspace.json');
 const GENERATED_BY = 'scripts/graft/generate-bridge-nodes.mjs';
 
 const CONFIG_CANDIDATES = [
@@ -333,16 +345,30 @@ function consumersTable(consumers) {
 // ─── Main ────────────────────────────────────────────────────────────────────
 
 function main() {
-  if (!existsSync(GRAFT_DIR)) {
-    console.warn(`[generate-bridge-nodes] ${relative(WORKSPACE, GRAFT_DIR)} does not exist yet — nothing to attach bridge nodes to. Run ./cb graft build first.`);
+  if (!existsSync(WORKSPACE_JSON)) {
+    console.warn(`[generate-bridge-nodes] ${relative(WORKSPACE, WORKSPACE_JSON)} does not exist yet — nothing to attach bridge nodes to. Run ./cb graft build first.`);
     process.exit(0);
   }
 
   // Remove every previously generated node first so a repo that left the
-  // selection (or a config that stopped exposing anything) leaves no stale node.
-  for (const entry of readdirSync(GRAFT_DIR)) {
-    if (entry.startsWith('xrepo-') && entry.endsWith('.md')) {
-      unlinkSync(join(GRAFT_DIR, entry));
+  // selection (or a config that stopped exposing anything) leaves no stale
+  // node, and so a roster/integration-map node that moved to a different
+  // target repo (mfd-root selected/deselected) doesn't leave a duplicate
+  // behind in its old home.
+  if (existsSync(STORE_DIR)) {
+    for (const childName of readdirSync(STORE_DIR)) {
+      const childDir = join(STORE_DIR, childName);
+      let entries;
+      try {
+        entries = readdirSync(childDir);
+      } catch {
+        continue; // not a directory (shouldn't happen, but never fail cleanup over it)
+      }
+      for (const entry of entries) {
+        if (entry.startsWith('xrepo-') && entry.endsWith('.md')) {
+          unlinkSync(join(childDir, entry));
+        }
+      }
     }
   }
 
@@ -354,7 +380,7 @@ function main() {
 
   const knownRepoNames = new Set(existsSync(REPOS_DIR) ? readdirSync(REPOS_DIR) : []);
 
-  /** @type {{name: string, dir: string, relDir: string}[]} */
+  /** @type {{name: string, dir: string, relDir: string, storeDir: string}[]} */
   const repos = [];
   for (const name of selectedRepos) {
     const dir = selectedRepoPaths.get(name) ?? join(REPOS_DIR, name);
@@ -362,8 +388,21 @@ function main() {
       console.warn(`[generate-bridge-nodes] skipping ${name} — not on disk (${dir})`);
       continue;
     }
-    repos.push({ name, dir, relDir: relative(WORKSPACE, dir) });
+    repos.push({ name, dir, relDir: relative(WORKSPACE, dir), storeDir: join(STORE_DIR, name) });
   }
+
+  if (repos.length === 0) {
+    console.warn('[generate-bridge-nodes] no selected+present repos — nothing to attach bridge nodes to.');
+    process.exit(0);
+  }
+
+  // Target repo for the cross-cutting roster and integration-map nodes
+  // (decision 17): mfd-root when selected, else mfd-remotes, else the
+  // alphabetically first selected+present repo.
+  const rosterTarget =
+    repos.find((r) => r.name === 'mfd-root') ??
+    repos.find((r) => r.name === 'mfd-remotes') ??
+    [...repos].sort((a, b) => a.name.localeCompare(b.name))[0];
 
   // ── Pass 1: read each repo's federation config (or fall back to the
   // integration map when a config file exists but the scan finds nothing). ──
@@ -449,7 +488,9 @@ function main() {
 
   const written = [];
 
-  // ── Node: roster ──
+  // ── Node: roster (written into rosterTarget's own child dir — it covers
+  // every repo, not one, so `covers:` names each repo's scope rather than a
+  // child-relative file path) ──
   {
     const rows = repos
       .map((r) => {
@@ -462,7 +503,7 @@ function main() {
       name: 'Selected-repo roster: every repo the graft graph currently indexes, its scope prefix, base branch, and what it does',
       slug: 'xrepo-roster',
       type: 'concept',
-      covers: repos.map((r) => `${r.relDir}/`),
+      covers: repos.map((r) => `${r.name}/`),
       generated_by: GENERATED_BY,
       generated_at: new Date().toISOString(),
     })}This lists every repo currently selected in \`.claude/selected-repos.txt\` and indexed
@@ -475,11 +516,12 @@ ${rows}
 
 ## Next command
 - \`graft map\` for a directory-level overview across every scope above.
-- \`graft ask "<topic>" --in repos/<name>/\` to search inside one repo only.
-- \`graft grep "<literal>" --in repos/<name>/\` for every exact occurrence in one repo.
+- \`graft ask "<topic>" --in <name>/\` to search inside one repo only.
+- \`graft grep "<literal>" --in <name>/\` for every exact occurrence in one repo.
 `;
-    writeFileSync(join(GRAFT_DIR, 'xrepo-roster.md'), body);
-    written.push('xrepo-roster.md');
+    mkdirSync(rosterTarget.storeDir, { recursive: true });
+    writeFileSync(join(rosterTarget.storeDir, 'xrepo-roster.md'), body);
+    written.push(`${rosterTarget.name}/xrepo-roster.md`);
   }
 
   // ── Node: one per federation provider (a repo whose config exposes something) ──
@@ -518,13 +560,17 @@ ${rows}
         })
         .join('\n') || '_none_';
 
+    // Child-relative — this node lives inside repo.name's own child dir
+    // (graft/children/<repo.name>/), so a covers pointer needs no repo prefix.
     const covers = [];
-    if (fed.exposesRange) covers.push(`${repo.relDir}/${fed.configFile}:L${fed.exposesRange[0]}-L${fed.exposesRange[1]}`);
-    if (fed.remotesRange) covers.push(`${repo.relDir}/${fed.configFile}:L${fed.remotesRange[0]}-L${fed.remotesRange[1]}`);
-    if (covers.length === 0) covers.push(`${repo.relDir}/${fed.configFile}`);
+    if (fed.exposesRange) covers.push(`${fed.configFile}:L${fed.exposesRange[0]}-L${fed.exposesRange[1]}`);
+    if (fed.remotesRange) covers.push(`${fed.configFile}:L${fed.remotesRange[0]}-L${fed.remotesRange[1]}`);
+    if (covers.length === 0) covers.push(fed.configFile);
 
+    // graft's CLI now runs with cwd=repos/ (./cb graft), so a file argument like
+    // `skeleton` or `--in` is scoped by bare repo name, never a `repos/` prefix.
     const firstSourceExpose = fed.exposes.find((e) => e.value.startsWith('.'));
-    const skeletonPath = firstSourceExpose ? join(repo.relDir, firstSourceExpose.value.replace(/^\.\//, '')) : null;
+    const skeletonPath = firstSourceExpose ? join(repo.name, firstSourceExpose.value.replace(/^\.\//, '')) : null;
 
     const fallbackNote = fed.fallback
       ? `\n_Source: integration-map (fallback) — \`${fed.configFile}\` exists but this script's scan found nothing in it; values below come from \`.claude/integration-map/integration-data.json\` instead._\n`
@@ -560,11 +606,12 @@ ${consumersTable(consumers)}
 
 ## Next command
 - \`graft grep "${aliasList.split(', ')[0] ?? repo.name}/${fed.exposes[0]?.key.replace(/^\.\//, '') ?? 'Module'}"\` for every literal import of one exposed module.
-- \`graft ask "${repo.name} usage" --in repos/${consumers[0]?.repo ?? repo.name}/\` to see how the top consumer uses it.
+- \`graft ask "${repo.name} usage" --in ${consumers[0]?.repo ?? repo.name}/\` to see how the top consumer uses it.
 ${skeletonPath ? `- \`graft skeleton ${skeletonPath}\` for the exposed source file's whole API.` : ''}
 `;
-    writeFileSync(join(GRAFT_DIR, `xrepo-federation-${repo.name}.md`), body);
-    written.push(`xrepo-federation-${repo.name}.md`);
+    mkdirSync(repo.storeDir, { recursive: true });
+    writeFileSync(join(repo.storeDir, `xrepo-federation-${repo.name}.md`), body);
+    written.push(`${repo.name}/xrepo-federation-${repo.name}.md`);
   }
 
   // ── Node: one per @cloudbeds/* package owned by a selected repo ──
@@ -583,7 +630,8 @@ ${skeletonPath ? `- \`graft skeleton ${skeletonPath}\` for the exposed source fi
       name: `${pkgName}: owned by ${ownerRepoName} (the repo that publishes this package), consumed by which repos`,
       slug,
       type: 'concept',
-      covers: owner ? [`${owner.relDir}/package.json`] : [],
+      // Child-relative — written into owner's own child dir (graft/children/<ownerRepoName>/).
+      covers: owner ? ['package.json'] : [],
       generated_by: GENERATED_BY,
       generated_at: new Date().toISOString(),
     })}\`${pkgName}\` is owned by \`${ownerRepoName}\` — that is the repo whose \`package.json\`
@@ -597,14 +645,21 @@ ${consumersTable(consumers)}
 
 ## Next command
 - \`graft grep "${pkgName}"\` for every literal import of this package.
-${consumers[0] ? `- \`graft ask "${pkgName} usage" --in repos/${consumers[0].repo}/\` to see how the top consumer uses it.` : ''}
-- \`graft ask "${pkgName}" --in repos/${ownerRepoName}/\` to look at the package's own source.
+${consumers[0] ? `- \`graft ask "${pkgName} usage" --in ${consumers[0].repo}/\` to see how the top consumer uses it.` : ''}
+- \`graft ask "${pkgName}" --in ${ownerRepoName}/\` to look at the package's own source.
 `;
-    writeFileSync(join(GRAFT_DIR, `${slug}.md`), body);
-    written.push(`${slug}.md`);
+    if (owner) {
+      mkdirSync(owner.storeDir, { recursive: true });
+      writeFileSync(join(owner.storeDir, `${slug}.md`), body);
+      written.push(`${ownerRepoName}/${slug}.md`);
+    }
   }
 
-  // ── Node: pointer to the LLM-generated integration map and API route map ──
+  // ── Node: pointer to the LLM-generated integration map and API route map
+  // (written into rosterTarget's own child dir; `covers` here names files
+  // under the ai-workspace root itself, not repo.name's tree, since this
+  // node's sources live outside repos/ entirely — there is no child-relative
+  // form for them) ──
   {
     const generatedAt = integrationMap?.generatedAt ?? 'unknown';
     const apiRouteMapPath = join(WORKSPACE, 'docs', 'reference', 'api-route-map.md');
@@ -645,8 +700,9 @@ by the separately generated integration map instead, last generated ${generatedA
 - Read the specific integration-map file above for the question at hand — this node is a pointer, not a substitute.
 - \`./cb regenerate-context --graft\` to refresh both the integration map and these bridge nodes together.
 `;
-    writeFileSync(join(GRAFT_DIR, 'xrepo-integration-map.md'), body);
-    written.push('xrepo-integration-map.md');
+    mkdirSync(rosterTarget.storeDir, { recursive: true });
+    writeFileSync(join(rosterTarget.storeDir, 'xrepo-integration-map.md'), body);
+    written.push(`${rosterTarget.name}/xrepo-integration-map.md`);
   }
 
   console.log(`bridge nodes: ${written.length} written`);
