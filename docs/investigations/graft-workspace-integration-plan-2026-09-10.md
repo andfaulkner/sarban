@@ -1772,3 +1772,74 @@ This step's commit lands on top of `6e8f756` once made.
 ?? repos/
 ```
 `repos/` is expected (untracked nested clones, per step 2). No unrelated changes present.
+
+## Status — 2026-09-15 — step 12: revert the un-ignore and patch graft
+
+Branch `feat/graft-federation-mode` created off `feat/graft-passive-mode`. Andrew was working in
+this same checkout in parallel and made some of this step's commits himself mid-task (`38d009d`,
+`405bb2b`, `f5daad2`, `536fab1`) — their content matches this step's spec, so the work below builds
+on them rather than duplicating them.
+
+1. **Plan doc committed first.** `206d61a` — "docs: phase 3 plan for graft federation mode" — the
+   Phase 3 section only (`docs/outcomes/graft-impact.md`, which was separately staged before this
+   step started, was left alone and not included in this commit).
+2. **`.gitignore` reverted.** `38d009d` removed `!repos/`, `!repos/*`, and their comment; `/graft/`
+   and `/.graft/` stayed. `!patches/` and `!patches/**` were added under a new "Patches (committed)"
+   block. Verified: `git check-ignore -q repos/mfd` → ignored; `git status --short` shows no
+   `repos/` entry; `git ls-files --others --exclude-standard | grep -c '^repos/'` → `0`.
+3. **`scripts/hooks/bash-guardrails.sh` and `tests/hooks/unit.test.ts`** (`f5daad2`, `536fab1`):
+   the `git add` scoping rule is gone (nothing under `repos/` is stageable now that it's ignored
+   again). A new rule 4 blocks direct graft invocations — `npx graft`, a bare `graft` command word,
+   `graft-dev`, or `@nanonets/graft/dist/cli.js` — anywhere in the command string, unless it starts
+   with `./cb graft` or contains `scripts/graft-index.sh` or `scripts/graft/mcp-smoke.mjs`. Message:
+   `Blocked by guardrail: run graft through ./cb graft <args> (it sets GRAFT_CONTEXT_MAP so graphs
+   never land inside repos/)`. `pre-commit-guard.sh`'s gitlink refusal is untouched, per the plan.
+   `tests/hooks/unit.test.ts` replaced the `git add` describe block with one covering the graft rule
+   (`npx graft ask x` blocked, `graft build` blocked, `./cb graft ask x` / `scripts/graft-index.sh
+   build` / `node scripts/graft/mcp-smoke.mjs` allowed) — 7/7 pass. Manually re-verified after the
+   full session settled, via stdin JSON (not embedding the literal blocked strings in a Bash
+   argument, which trips the live hook on this very session's own commands):
+   `./cb graft ask ...` → exit 0, `scripts/graft-index.sh build` → exit 0, `graft build` → exit 2
+   with the exact message above.
+4. **Graft patched.** `node_modules/@nanonets/graft/dist/context/node-file.js`: `node:path` import
+   now also brings in `resolve as __pathResolve`; `contextDirFor` reads `GRAFT_CONTEXT_MAP="<from>=
+   <to>"` first — exact match on `from` maps to `<to>/_workspace`, anything under `from/` maps to
+   `<to>/<first path segment>`, everything else (including no env var) falls through to the original
+   `join(root, "graft")`. `npm i -D patch-package` (`405bb2b`, sandbox off, proxy vars stripped) —
+   already landed by the time this step reached it. Ran `npx patch-package @nanonets/graft`
+   (sandbox off): wrote `patches/@nanonets+graft+0.18.0.patch`, touching only that one file (diff
+   confirmed — the import line and the `contextDirFor` body, nothing else). Added `"postinstall":
+   "patch-package"` to `package.json` scripts (not yet present in `405bb2b`, which only added the
+   devDependency). Round-trip proof: `rm -rf node_modules/@nanonets/graft && npm i` (sandbox off)
+   ran `> cloudbeds@0.1.0 postinstall` → `patch-package` → `@nanonets/graft@0.18.0 ✔`. Then:
+   ```
+   GRAFT_CONTEXT_MAP="$PWD/repos=$PWD/graft/children" node --input-type=module -e "import {contextDirFor} from '$PWD/node_modules/@nanonets/graft/dist/context/node-file.js'; console.log(contextDirFor('$PWD/repos'), contextDirFor('$PWD/repos/mfd-common'), contextDirFor('$PWD'))"
+   ```
+   printed `.../graft/children/_workspace .../graft/children/mfd-common .../graft` — exactly the
+   three cases the acceptance criteria name.
+5. **`./cb test`**: 622 passed, 7 failed, 20 skipped (33 test files, 2 failed). The 7 failures are
+   the same pre-existing, graft-unrelated Python-curses `_curses.error: must call initscr() first`
+   editor tests in `tests/cb-agents/unit.test.ts` that every prior step (1-11) has already
+   identified and ruled out — no new failures, nothing graft- or guardrail-related among them.
+6. **Commit**: `575bb02` — "build: run patch-package on postinstall to keep the graft patch
+   applied" — staged by explicit path (`package.json`, `package-lock.json`, `patches/`), on top of
+   `536fab1`. `package.json`/`package-lock.json` picked up only the `postinstall` line,
+   `hasInstallScript: true`, and one unrelated `peer: true` flag npm normalized away on reinstall.
+   Never `-A`, `.`, or `--no-verify`; `repos/` and `graft/` were never staged.
+
+**Final state, checked against the plan's acceptance list**: `git check-ignore -q repos/mfd` exits
+0; `git status --short` at the root is clean; the patch round-trips through `npm i`
+(`postinstall` reapplies it, the mapped `contextDirFor` behavior is unchanged after reinstall); the
+guardrail blocks bare/`npx graft` and allows `./cb graft`/`scripts/graft-index.sh`/
+`scripts/graft/mcp-smoke.mjs`; `./cb test` passes except the pre-existing unrelated curses
+failures. Commit hashes for this step's work: `206d61a`, `38d009d`, `405bb2b`, `f5daad2`,
+`536fab1`, `575bb02` (last one made directly by this step).
+
+**For step 13**: `scripts/graft-index.sh` still has the Phase 1/2 selection-driven single-graph
+logic (`build`, `dirs`, `status`, `check`, `nodes`, `nodes-stale` against a root `graft/`) — it has
+not yet been rewritten for federation mode (decision 15). The patch and guardrail are ready for it:
+`GRAFT_CONTEXT_MAP` is provable but nothing yet sets it for a real `graft build` invocation, and
+`./cb graft` still dispatches to the old script. `repos/` is untracked again but the working
+clones under it (`mfd`, `mfd-common`, etc.) were never touched by this step — no `graft/`, `.graft/`,
+`.gitignore`, or `.ignore` was written into any child repo, since nothing in this step ran a real
+`graft build` yet.
