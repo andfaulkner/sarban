@@ -2,66 +2,83 @@
 const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
-const { execFileSync } = require('child_process');
-const dir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
-const BAKED = "/Users/andrew.faulkner/.nvm/versions/node/v24.11.1/lib/node_modules/@nanonets/graft/dist/claude";
+const { spawn } = require('child_process');
 
-// The dist/claude dir of @nanonets/graft resolved from a base whose node_modules is searched.
-function fromPkg(base) {
+const WS = path.resolve(__dirname, '..', '..');
+const REPOS_DIR = path.join(WS, 'repos');
+const STORE_DIR = path.join(WS, 'graft', 'children');
+process.env.CLAUDE_PROJECT_DIR = REPOS_DIR;
+process.env.GRAFT_DIR = path.join(STORE_DIR, '_workspace');
+process.env.GRAFT_CONTEXT_MAP = `${REPOS_DIR}=${STORE_DIR}`;
+process.env.GRAFT_NO_GITIGNORE = '1';
+process.env.GRAFT_NO_IGNORE = '1';
+process.env.GRAFT_TEST_SYNC_RUN = path.join(WS, '.claude', 'helpers', 'graft-sync-run.mjs');
+
+const { entry } = require('./graft-resolve.cjs');
+
+function maybeRegenerateBridgeNodes() {
+  const flagPath = path.join(process.env.GRAFT_DIR, '.cache', 'aiw-nodes-dirty');
+  if (!fs.existsSync(flagPath)) return;
+  try { fs.unlinkSync(flagPath); } catch { /* best-effort */ }
   try {
-    const pkg = require.resolve('@nanonets/graft/package.json', { paths: [base] });
-    return path.join(path.dirname(pkg), 'dist', 'claude');
-  } catch { return null; }
+    const script = path.join(WS, 'scripts', 'graft', 'generate-bridge-nodes.mjs');
+    if (!fs.existsSync(script)) return;
+    const child = spawn(process.execPath, [script], { cwd: WS, detached: true, stdio: 'ignore' });
+    child.unref();
+  } catch { /* never let this fail the stop hook */ }
 }
 
-// The global node_modules dir per npm (handles Homebrew/Windows/volta). Queried on demand.
-function globalRoot() {
-  try {
-    const root = execFileSync('npm', ['root', '-g'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], shell: process.platform === 'win32' }).trim();
-    return root || null;
-  } catch { return null; /* npm unavailable */ }
+function maybeNudgeGrep(input) {
+  const toolName = input?.tool_name;
+  if (toolName !== 'Grep' && toolName !== 'Glob') return null;
+
+  const onlyDirsFile = path.join(process.env.GRAFT_DIR, '.cache', 'aiw-only-dirs.txt');
+  if (!fs.existsSync(onlyDirsFile)) return null;
+
+  const rawPath = input?.tool_input?.path || WS;
+  const absPath = path.isAbsolute(rawPath) ? rawPath : path.join(WS, rawPath);
+  const relPath = path.relative(WS, absPath).split(path.sep).join('/');
+  if (relPath.startsWith('..')) return null;
+
+  const onlyDirs = fs.readFileSync(onlyDirsFile, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean);
+  const matched = onlyDirs.find((d) => relPath === d || relPath.startsWith(`${d}/`));
+  if (!matched) return null;
+
+  const sessionId = input?.session_id || 'default';
+  const nudgeFile = path.join(process.env.GRAFT_DIR, '.cache', 'session', `${sessionId}.nudge`);
+  let already = [];
+  try { already = fs.readFileSync(nudgeFile, 'utf8').split('\n').map((l) => l.trim()).filter(Boolean); } catch { /* first nudge this session */ }
+  if (already.includes(toolName)) return null;
+
+  fs.mkdirSync(path.dirname(nudgeFile), { recursive: true });
+  fs.appendFileSync(nudgeFile, `${toolName}\n`);
+
+  return `graft indexes ${matched}: use graft_find_all (or graft grep) / graft_find_code for the next lookup here.`;
 }
 
-// The version of the package a dist/claude dir belongs to, or null if unreadable.
-function versionOf(distClaude) {
-  try {
-    return JSON.parse(fs.readFileSync(path.join(distClaude, '..', '..', 'package.json'), 'utf8')).version || null;
-  } catch { return null; }
+const event = process.argv[2];
+
+let toolSavingsInput = null;
+if (event === 'tool-savings') {
+  let raw = '';
+  try { raw = fs.readFileSync(0, 'utf8'); } catch { /* no stdin */ }
+  process.env.GRAFT_TEST_STDIN = raw;
+  try { toolSavingsInput = JSON.parse(raw); } catch { toolSavingsInput = null; }
 }
 
-// Numeric-dotted compare of the release part; an unreadable version loses to any known one.
-function newer(a, b) {
-  if (!a) return false;
-  if (!b) return true;
-  const p = (v) => String(v).split('-')[0].split('.').map((n) => Number(n) || 0);
-  const pa = p(a), pb = p(b);
-  for (let i = 0; i < Math.max(pa.length, pb.length); i++) {
-    const d = (pa[i] || 0) - (pb[i] || 0);
-    if (d !== 0) return d > 0;
-  }
-  return false;
-}
-
-// The highest-versioned dir in `dirs` that actually contains `name`, or null.
-function best(dirs, name) {
-  let bestDir = null, bestVer = null;
-  for (const d of dirs) {
-    if (!d || !fs.existsSync(path.join(d, name))) continue;
-    const v = versionOf(d);
-    if (bestDir === null || newer(v, bestVer)) { bestDir = d; bestVer = v; }
-  }
-  return bestDir;
-}
-
-function entry(name) {
-  // Cheap candidates first, and only shell out to npm when every one of them misses.
-  const cheap = [BAKED, fromPkg(dir), fromPkg(path.join(path.dirname(process.execPath), '..', 'lib'))];
-  const hit = best(cheap, name);
-  if (hit) return path.join(hit, name);
-  const gr = globalRoot();
-  const global = gr && path.join(gr, '@nanonets', 'graft', 'dist', 'claude');
-  if (global && fs.existsSync(path.join(global, name))) return path.join(global, name);
-  return path.join(dir, 'dist', 'claude', name); // last-ditch; import will no-op if absent
-}
-
-import(pathToFileURL(entry("hooks.js")).href).then((m) => m.main(process.argv[2])).catch(() => { /* graft unavailable — no-op */ });
+import(pathToFileURL(entry("hooks.js")).href)
+  .then((m) => m.main(event))
+  .catch(() => { /* graft unavailable — no-op */ })
+  .finally(() => {
+    if (event === 'stop') {
+      try { maybeRegenerateBridgeNodes(); } catch { /* never throw */ }
+    }
+    if (event === 'tool-savings') {
+      try {
+        const additionalContext = maybeNudgeGrep(toolSavingsInput);
+        if (additionalContext) {
+          process.stdout.write(JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext } }));
+        }
+      } catch { /* never throw */ }
+    }
+  });

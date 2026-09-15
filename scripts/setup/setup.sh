@@ -1005,7 +1005,7 @@ generate_graft_index() {
     return
   fi
 
-  if [[ "${REPOS_LIST_CHANGED:-true}" == false && -f "$WORKSPACE/graft/.graph/wiring.json" ]]; then
+  if [[ "${REPOS_LIST_CHANGED:-true}" == false && -f "$WORKSPACE/graft/children/_workspace/workspace.json" ]]; then
     ok "Repo list unchanged — skipping graft rebuild"
     return
   fi
