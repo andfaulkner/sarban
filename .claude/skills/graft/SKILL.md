@@ -7,12 +7,12 @@ description: This repo is indexed by graft/. For ANY task here, whether
 ---
 
 <!-- aiw:workspace-notes:start -->
-**Workspace notes:** this workspace has the graft MCP server connected — prefer the `graft_*`
-MCP tools below over the CLI, since the server keeps the graph parsed in memory and answers
-repeated queries in well under a second. The graph covers the repos selected in
-`.claude/selected-repos.txt`, each indexed as its own scope, `repos/<name>/`. See
-`.claude/rules/graft-first.md` for the tool-to-task mapping and the exact list of paths this
-index excludes.
+**Workspace notes:** graft runs in workspace mode rooted at `repos/`. Prefer the `graft_*` MCP
+tools below over the CLI — the server keeps the graph parsed in memory and answers repeated
+queries in well under a second. Each selected repo is its own scope, `<name>/` (not
+`repos/<name>/`); output paths are relative to `repos/`. Run the CLI only as `./cb graft <args>`
+— bare `graft`/`npx graft` is guardrail-blocked. See `.claude/rules/graft-first.md` for the
+tool-to-task mapping and the exact list of paths this index excludes.
 <!-- aiw:workspace-notes:end -->
 
 # graft

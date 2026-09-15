@@ -166,27 +166,27 @@ These documents are regenerable. To update the API route map, run `./cb regenera
 
 ## Graft in this workspace
 
-Graft indexes the selected repos, not just this workspace's own scripts. The graph is one graph at
-the workspace root; each selected repo is a scope `repos/<name>/`. Prefer the `graft_*` MCP tools
-over the CLI — the parsed graph stays cached in memory, so repeated calls are fast. Fall back to
-the CLI (`graft ask`/`grep`/`callers`/`skeleton`/`map`) when MCP isn't connected. See
-`.claude/rules/graft-first.md` for the full tool-to-task mapping.
+Graft runs in workspace mode rooted at `repos/`. Each selected repo is its own scope, `<name>/`
+(not `repos/<name>/`) — graft's output paths are relative to `repos/`, so prefix `repos/` when
+opening a file from the workspace root. Prefer the `graft_*` MCP tools over the CLI — the parsed
+graph stays cached in memory. Run the CLI only as `./cb graft <args>`; bare `graft`/`npx graft` is
+blocked by a guardrail (unguarded discovery would index every clone under `repos/`, not just the
+selection). See `.claude/rules/graft-first.md` for the tool-to-task mapping.
 
-- Add `--in repos/<name>/` (CLI) or `in` (MCP) when you already know the repo.
-- To find every cross-repo consumer of a federation module, use `graft grep "<alias>/<Module>"`
-  (for example `graft grep "mfdCommon/Hooks"`) — graft's resolver does not create edges for bare
-  specifiers (federation aliases, `@cloudbeds/*` packages), so `grep` is the exhaustive way to find
-  them.
-- Providers, packages, and the repo roster are covered by generated `graft/xrepo-*.md` nodes.
-  Ask `graft ask "who consumes ..."` or `graft ask "which repo owns @cloudbeds/..."` to find them.
+- Add `--in <name>/` (CLI) or `in` (MCP) when you know the repo — also the only reliable way to
+  surface a cross-repo bridge node; an unscoped query ranks real code ahead of them.
+- Cross-repo consumers of a federation module: `./cb graft grep "<alias>/<Module>"` (for example
+  `./cb graft grep "mfdCommon/Hooks"`) — bare specifiers get no edges, so `grep` is exhaustive.
+- Providers, packages, and the repo roster live in generated `graft/children/<name>/xrepo-*.md`
+  nodes — ask `./cb graft ask "who consumes ..." --in <name>/` to find them.
 - PHP route ownership and API URL constants aren't in the graph — use
   `docs/reference/api-route-map.md` and `.claude/integration-map/` instead.
+- Child graphs live in `graft/children/`, never inside a child repo — `repos/` stays ignored by
+  git and nothing is ever written into a selected repo's own working tree.
 - The index and cross-repo nodes refresh themselves in the background — at session start, after
   `./cb checkout`/`pull`/`ticket`/`worktree` change branches, and after edits to federation configs
   or `package.json`. `./cb graft build` is only for forcing a rebuild by hand.
 - Repos outside `repos/` (the `REPO_SOURCES=external` case) are not indexed.
-- Never `git add` anything under `repos/` — the pre-commit guard refuses gitlinks (nested repo
-  clones staged by accident).
 
 ## Git Workflow (for Child Repos)
 
