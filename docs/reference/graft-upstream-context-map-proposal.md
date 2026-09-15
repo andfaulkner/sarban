@@ -1,15 +1,15 @@
 # Upstream issue draft: let workspace mode put a child's context dir outside the child
 
-Status: drafted 2026-09-15, not yet posted. Andrew posts this to `trailhq/Graft` as a GitHub issue
-(`gh issue create -R trailhq/Graft`). Source: `docs/investigations/graft-workspace-integration-plan-2026-09-10.md`,
-Phase 3 (decisions 13-14, Step 12/14 status sections).
+Status: posted 2026-09-15 as https://github.com/trailhq/Graft/issues/404. Source:
+`docs/investigations/graft-workspace-integration-plan-2026-09-10.md`, Phase 3 (decisions 13-14,
+Step 12/14 status sections).
 
-## Suggested title
+## Title (used as the issue title)
 
 Workspace mode: let a child repo's context dir live outside the child (`GRAFT_CONTEXT_MAP` or a
 per-child `contextDir`)
 
-## Suggested issue body
+## Issue body (as posted)
 
 Graft's workspace mode (a root with git-repo children, `workspace.json` listing them) is a great
 fit for a meta-repo that wraps several independently-owned repos it doesn't control the
@@ -24,7 +24,7 @@ only read — writing into it is a problem two ways:
    Biome: it follows symlinks and only reads `.gitignore`, never `.git/info/exclude`, so a
    `<child>/graft` directory (real or symlinked) gets linted and formatted as part of the child
    repo's own `npm run lint`. Adding `.git/info/exclude` entries doesn't help; adding `.gitignore`
-   entries means editing a file you don't own, in a repo you don't control, for every child, for
+   entries means editing a file we don't own, in a repo we don't control, for every child, for
    every developer.
 2. **The parent's own `.gitignore` has to stay deny-all.** Our parent workspace ignores
    everything under `repos/` by policy (nested clones must never be `git add`-able as gitlinks by
@@ -41,9 +41,9 @@ Add an escape hatch that lets a `contextDir` for a child map outside the child's
 - **Option B — `workspace.json` field.** A per-child `contextDir` (absolute or workspace-relative)
   in the `children` array of `workspace.json`, read by `contextDirFor` in place of the default.
 
-Either shape is fine; the env var is simpler to wire from a wrapper script (no per-child
-`workspace.json` edits needed as children come and go), the `workspace.json` field is more
-explicit and doesn't need every graft invocation to carry the env var. We'd take either.
+Either shape works for us: the env var is simpler to wire from a wrapper script (no per-child
+`workspace.json` edits as children come and go), the `workspace.json` field is more explicit and
+doesn't need every graft invocation to carry the env var.
 
 ## What we did instead (temporary, would drop this if upstream ships the above)
 
@@ -97,5 +97,5 @@ once the context dir resolves outside the child's root), and federated `ask`/`--
 from the parent all work as expected.
 
 This is a workaround, not a fix — it breaks on any graft upgrade that renames or restructures
-`contextDirFor`, and every developer on the workspace inherits the patch via `postinstall`. We'd
+`contextDirFor`, and every developer on our workspace inherits the patch via `postinstall`. We'd
 drop it the day either option above ships.
