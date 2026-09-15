@@ -458,6 +458,152 @@ repeated queries skip the 3.7 s parse. It still runs the refresh pass per call u
 - Record a baseline: `npx graft stats` output and `/cost`-style token totals for the last few
   sessions if available, so the review has something to compare against.
 
+## Phase 3: federation mode, repos/ stays ignored (added 2026-09-15)
+
+Andrew's rule, non-negotiable: `repos/` must be ignored by git. Decision 2 and the Phase 1
+`.gitignore` change (`!repos/`, `!repos/*`) are withdrawn. Phase 3 rebuilds the index on a base
+that leaves `repos/` fully ignored and leaves every child repo's working tree untouched. Chain:
+`docs/prompts/graft-federation-mode-2026-09-15-prompt.md`, branch `feat/graft-federation-mode`
+off `feat/graft-passive-mode`, one commit per step.
+
+### What Phase 3 established (experiments 2026-09-11)
+
+| Test | Result |
+|---|---|
+| graft's own workspace mode (a root with no `.git` and git-repo children) in a scratch root: per-child `graft build`, hand-written `graft/workspace.json` listing 2 of 3 children | `ask`, `map`, `check` federate over the listed children only; `--in <child>/` works; hits are labelled `[<child>/]` and paths are child-relative. |
+| Bare `graft build` at that root | Discovers every git child (57 under our `repos/`), builds them all, rewrites `workspace.json` with the full list. Must never run unguarded. |
+| Child graphs inside the repos (`<repo>/graft`, real dir or symlink) | Biome 2.4 follows symlinks and honours only `.gitignore`, not `.git/info/exclude`: `npm run lint` in the MFE repos would lint the graph JSON. Unusable without touching company `.gitignore` files. |
+| Temporary 12-line patch to `contextDirFor` (`dist/context/node-file.js`, the one function all 30 call sites use) mapping `<ws>/repos/<child>` to `<ws>/graft/children/<child>` and `<ws>/repos` to `<ws>/graft/children/_workspace`, via env `GRAFT_CONTEXT_MAP="<ws>/repos=<ws>/graft/children"` | Both children built into `graft/children/`; `git status` in both repos stayed empty; no `graft/`, `.graft/`, `.gitignore`, or `.ignore` written in the repos (`ensureGitignored` no-ops when the context dir is outside the root); federated `ask`, `--in`, `check`, `map` from `repos/` all worked. |
+
+### Decisions
+
+13. **Root is `repos/`, in graft's workspace mode.** Children are the selected repo names, so
+    `--in <name>/` works and labels are `[<name>/]`. Graft output paths are relative to `repos/`;
+    the rule and skill say to prefix `repos/` when opening a file from the workspace root.
+14. **Child graphs live outside the repos** at `graft/children/<name>/` (root `graft/` is already
+    gitignored), via a `patch-package` patch of `contextDirFor` reading `GRAFT_CONTEXT_MAP`.
+    The patch is committed under `patches/`, applied by `postinstall`, and fails loudly on a graft
+    upgrade that moves the function. The same mapping is proposed upstream (issue text drafted in
+    Step 15; Andrew posts it).
+15. **`workspace.json` is ours.** `graft-index.sh build` builds each selected child that exists on
+    disk (`npx graft build repos/<name>` with that repo's `--only-dir` rows) and writes
+    `graft/children/_workspace/workspace.json` with exactly those names, plus an `INDEX.md`
+    roster there for the session-start orientation, plus aggregated `stats.json` for the
+    statusline. Graft's own discovery is never allowed to run: `graft build` at `repos/` (or bare
+    `graft`/`npx graft` anywhere in this workspace) is blocked by the bash guardrail with the
+    message `use ./cb graft <args>`.
+16. **One entry point carries the environment.** `./cb graft <anything>` runs
+    `npx graft "$@"` from `repos/` with `GRAFT_CONTEXT_MAP`, `GRAFT_NO_GITIGNORE=1`,
+    `GRAFT_NO_IGNORE=1` set; the shims set the same plus `CLAUDE_PROJECT_DIR=<ws>/repos` and
+    `GRAFT_DIR=<ws>/graft/children/_workspace` before importing graft's hook and statusline code;
+    the MCP server entry is `npx graft mcp repos` with the same env. Graft's Stop-hook sync is
+    redirected through its `GRAFT_TEST_SYNC_RUN` seam to our own sync script (selected children
+    only); if a future graft drops that seam, the shim owns the Stop event outright.
+17. **Bridge nodes move into the child graph dirs.** Provider and package nodes go to the owning
+    repo's `graft/children/<name>/xrepo-*.md`; the roster and integration-map pointer nodes go to
+    `mfd-root`'s dir when selected, else `mfd-remotes`, else the alphabetically first child.
+    `covers:` pointers are child-relative.
+18. **Phase 1 guards are trimmed.** The `git add` guardrail goes (nothing under `repos/` is
+    stageable once it is ignored again); the pre-commit refusal of mode-160000 entries stays as a
+    harmless belt-and-braces check.
+
+### Implementation steps (Phase 3)
+
+#### Step 12: revert the un-ignore and patch graft
+
+- `.gitignore`: remove `!repos/` and `!repos/*` and their comment; keep `/graft/` and `/.graft/`.
+  Verify `git check-ignore -q repos/mfd` exits 0 and `git status --short` no longer shows `repos/`.
+- `scripts/hooks/bash-guardrails.sh`: remove the `git add` rule. Add: block any Bash command that
+  invokes `graft` directly (`npx graft ...`, bare `graft ...`, `node .../@nanonets/graft/dist/cli.js ...`)
+  unless the command starts with `./cb graft` or runs `scripts/graft-index.sh` or
+  `scripts/graft/mcp-smoke.mjs`. Message: `Blocked by guardrail: run graft through ./cb graft <args>
+  (it sets GRAFT_CONTEXT_MAP so graphs never land inside repos/)`. Update `tests/hooks/`.
+- Patch: `npm i -D patch-package` (sandbox off, proxy vars stripped). Edit
+  `node_modules/@nanonets/graft/dist/context/node-file.js`: change the `node:path` import to
+  `import { join, resolve as __pathResolve } from "node:path";` and replace `contextDirFor` with
+  the mapped version (env `GRAFT_CONTEXT_MAP="<from>=<to>"`; `resolve(root) === from` →
+  `join(to, "_workspace")`; `resolve(root)` under `from/` → `join(to, <first path segment>)`;
+  otherwise `join(root, "graft")`). Run `npx patch-package @nanonets/graft` to write
+  `patches/@nanonets+graft+<version>.patch`; add `"postinstall": "patch-package"` to
+  `package.json` scripts; add `!patches/` and `!patches/**` to `.gitignore`. Prove it: `rm -rf
+  node_modules/@nanonets/graft && npm i` (sandbox off) re-applies the patch; a Node one-liner
+  importing `contextDirFor` with the env set returns the mapped paths.
+- Commit: `.gitignore`, `scripts/hooks/bash-guardrails.sh`, `tests/hooks/`, `package.json`,
+  `package-lock.json`, `patches/`, the plan doc.
+
+#### Step 13: federation-mode index script
+
+- Rewrite `scripts/graft-index.sh` for decision 15. Keep the subcommand names (`build`,
+  `build --background`, `dirs`, `status`, `check`, `nodes`, `nodes --background`, `nodes-stale`)
+  and add `run -- <graft args>` (the `./cb graft` pass-through: `cd repos && npx graft "$@"` with
+  the env from decision 16). Semantics now: `dirs` prints `<name><TAB><only-dir list or ->`; `build`
+  removes the Phase 1 root artifacts once (`graft/.graph`, `graft/.cache`, `graft/INDEX.md`, root
+  `graft/*.md` cards and node files, root card dirs, `.graft/`) then builds each selected child
+  present under `repos/` into `graft/children/<name>` (child-relative `--only-dir` rows from
+  `only-dirs.conf`), writes `_workspace/workspace.json`, `_workspace/INDEX.md`, aggregated
+  `_workspace/.cache/stats.json`, `_workspace/.cache/aiw-only-dirs.txt` (workspace-relative
+  `repos/<name>[/<sub>]` lines for the nudge), then the bridge nodes; `status` compares
+  `workspace.json` children with the selection and each child's fingerprint `onlyDirs` with its
+  conf row (exit 1 on drift, 2 when `workspace.json` is missing); `check` runs `graft check` at
+  `repos/` through `run`; `nodes-stale` compares against the newest `graft/children/*/xrepo-*.md`.
+- `cb`: `graft` case passes `ask|grep|callers|skeleton|map|blast|check|stats|version` and anything
+  unknown to `graft-index.sh run -- "$@"`; the script's own subcommands stay direct. Help text updated.
+- Tests: update `tests/graft-index/` fixtures (children under a fixture `repos/`, fixture
+  `graft/children/_workspace/workspace.json`, per-child fixture fingerprints); the `run` wrapper is
+  tested with a stub `npx` on `PATH` that records cwd, args, and env.
+- Real build: `./cb graft build`. Record elapsed, per-child `✓ wiring:` lines, `du -sh
+  graft/children`, and, for every selected repo, `git -C repos/<name> status --porcelain | grep -c
+  'graft\|\.ignore'` (must be 0). Then `./cb graft ask "authorization drawer" --in mfd-payments/`
+  and `./cb graft map | head -40`.
+- Commit: `scripts/graft-index.sh`, `cb`, `tests/graft-index/`, the plan doc.
+
+#### Step 14: shims, sync, MCP, bridge nodes
+
+- Shims (`graft-hooks.cjs`, `graft-statusline.cjs`, `graft-mark-dirty.cjs`): compute `ws` from
+  the shim's own location, then set `process.env.CLAUDE_PROJECT_DIR = <ws>/repos`,
+  `GRAFT_DIR = <ws>/graft/children/_workspace`, `GRAFT_CONTEXT_MAP`, `GRAFT_NO_GITIGNORE=1`,
+  `GRAFT_NO_IGNORE=1`, and in the hooks shim `GRAFT_TEST_SYNC_RUN = <ws>/.claude/helpers/graft-sync-run.mjs`
+  before importing graft's code. Fix the nudge's path test for workspace-relative
+  `repos/<name>` lines and the `aiw-only-dirs.txt` location. Keep the flag-file handoff for
+  bridge nodes.
+- New `.claude/helpers/graft-sync-run.mjs`: argv[2] is the project dir (`<ws>/repos`); run
+  `scripts/graft-index.sh build` (foreground inside the detached process, sandbox not involved),
+  then `patchStats(dir, { dirty: false, syncing: false, syncedAt, ...aggregated counts })` and
+  `releaseLock(dir)` from graft's `dist/util/state.js`. Never throws.
+- `.mcp.json` and `.mcp.json.example`: graft server `args: ["graft","mcp","repos"]`, `env` with
+  `GRAFT_NO_REFRESH=1`, `GRAFT_NO_GITIGNORE=1`, `GRAFT_NO_IGNORE=1`, and `GRAFT_CONTEXT_MAP`. Test
+  whether `${CLAUDE_PROJECT_DIR}` expands in `.mcp.json` env values; if it does, use it in both
+  files; if not, `.mcp.json.example` carries a `__WORKSPACE__` placeholder and
+  `scripts/setup/setup.sh` gains a small step that writes `.mcp.json` from the example with the
+  absolute path filled in (only when `.mcp.json` lacks a graft entry or its map is wrong).
+- `scripts/graft/generate-bridge-nodes.mjs`: output dirs per decision 17, child-relative
+  `covers:`, delete stale `xrepo-*.md` in every `graft/children/*/`. `scripts/graft/mcp-smoke.mjs`:
+  pass `repos` and the env.
+- Measure: hooks (`session-start`, mark-dirty, `tool-savings`, `stop`) with the Step 8 stdin
+  shapes; MCP first and second call via the smoke script; `./cb graft ask ... --no-refresh`.
+- Commit: the shims, `graft-sync-run.mjs`, `.mcp.json.example`, `scripts/setup/setup.sh` if
+  changed, `scripts/graft/*.mjs`, tests, the plan doc.
+
+#### Step 15: docs, rule, upstream draft, trial reset
+
+- `CLAUDE.md` "Graft in this workspace", `.claude/rules/graft-first.md`, `AGENTS.md` workspace
+  block, `.claude/skills/graft/SKILL.md` workspace notes, `README.md`: the graph is graft's
+  workspace mode rooted at `repos/`; scopes are `<name>/`; output paths are relative to `repos/`;
+  run the CLI only as `./cb graft <args>`; MCP tools first; child graphs live in
+  `graft/children/`; `repos/` is ignored by git and nothing is ever written into a child repo;
+  remove every mention of `?? repos/` and the `git add` guardrail; document the patch and how to
+  refresh it after a graft upgrade (`npx patch-package @nanonets/graft` after re-applying the edit).
+- `docs/reference/graft-upstream-context-map-proposal.md`: a short issue body for trailhq/Graft
+  proposing `GRAFT_CONTEXT_MAP` (or a per-child `contextDir` in `workspace.json`), with the
+  biome and `.gitignore` reasoning and the patch diff. Andrew posts it.
+- `docs/todos/todo.md`: reset the two-week trial start to the day Step 15 lands (review two weeks
+  later), same kill criterion as decision 12; add "drop the patch when upstream ships the map".
+- Final verification: `./cb test`; `./cb graft status` exits 0; `git check-ignore -q repos/mfd`;
+  for every selected repo `git -C repos/<name> status --porcelain` shows nothing graft-related;
+  `scripts/hooks/graft-selection-check.sh` prints nothing; `git status --short` at the root shows
+  only the intended files.
+- Commit: docs, rule, skill, todo, the plan doc.
+
 ## Status — 2026-09-10 — step 1: tooling baseline
 
 Branch `feat/graft-workspace-init` created off `feat/graft-init`. Plan doc committed first
