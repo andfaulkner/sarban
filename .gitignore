@@ -1,10 +1,6 @@
 # Deny everything by default
 *
 
-# Nested repo clones stay untracked, but must be visible to `git ls-files --others`
-# so graft can index them. Never `git add` them (pre-commit-guard refuses gitlinks).
-!repos/
-!repos/*
 # graft's local build settings and graph cache — regenerable, never committed.
 /.graft/
 /graft/
@@ -28,6 +24,10 @@
 !scripts/
 !scripts/**
 scripts/**/node_modules/
+
+# ─── Patches (committed) ───────────────────────
+!patches/
+!patches/**
 
 # ─── Tests (committed) ─────────────────────────
 !tests/
