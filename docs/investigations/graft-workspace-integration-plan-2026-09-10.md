@@ -1843,3 +1843,181 @@ not yet been rewritten for federation mode (decision 15). The patch and guardrai
 clones under it (`mfd`, `mfd-common`, etc.) were never touched by this step — no `graft/`, `.graft/`,
 `.gitignore`, or `.ignore` was written into any child repo, since nothing in this step ran a real
 `graft build` yet.
+
+## Status — 2026-09-15 — step 13: federation-mode index script
+
+Branch confirmed as `feat/graft-federation-mode` before starting. All work done in place at the
+workspace root, no worktree.
+
+1. **`scripts/graft-index.sh` rewritten for decision 15.** Constants: `REPOS_DIR=$WORKSPACE/repos`
+   (kept the existing name rather than renaming to `REPOS`, since `DIR_PATH`/`_load-repo-paths.sh`
+   already key off it), `STORE=$GRAFT_DIR/children`, `WS_DIR=$STORE/_workspace`,
+   `WS_CACHE_DIR=$WS_DIR/.cache`. `graft_env()` exports `GRAFT_CONTEXT_MAP="$REPOS_DIR=$STORE"`,
+   `GRAFT_NO_GITIGNORE=1`, `GRAFT_NO_IGNORE=1`; `run_graft()` runs `(graft_env; cd "$REPOS_DIR"; npx
+   graft "$@")` in a subshell so the env/cwd changes never leak into the calling script.
+   - `run -- <args>`: `cmd_run` strips a leading `--` and calls `run_graft "$@"`.
+   - `dirs`: `<name><TAB><child-relative subdirs from only-dirs.conf, or ->`, one line per selected
+     repo present under `repos/` (via a new `list_selected_children` helper, shared with
+     `build`/`status`). Not-indexable (outside `repos/`) and missing-on-disk repos are warned to
+     stderr and skipped, same wording as before.
+   - `build`: `cleanup_legacy_artifacts` removes root `graft/.graph`, `graft/.cache`,
+     `graft/INDEX.md`, root `graft/*.md`, every other top-level dir under `graft/` except
+     `children/`, and `.graft/` (printing what it removed, no-op once nothing is left); then for
+     each selected+present child, `run_graft build "$abs_path" [--only-dir <sub> ...]` (child-relative
+     subdirs, never a `repos/<name>/` prefix — `--only-dir` is relative to the `dir` argument, which
+     is already the child's absolute path); then writes `WS_DIR/workspace.json` (`{version:1,
+     children:[...]}` sorted, via a small ESM `node -e` script — matches
+     `dist/graph/workspace.js`'s own `writeWorkspace` format exactly), `WS_DIR/INDEX.md` (a roster:
+     one row per child with its scope, node/edge counts read from that child's own
+     `STORE/<name>/.graph/wiring.json` meta, its one-liner from `repo-oneliners.txt`, and a header
+     naming `repos/`-relative paths and `./cb graft <args>`), `WS_CACHE_DIR/aiw-only-dirs.txt`
+     (workspace-relative `repos/<name>[/<sub>]` lines), and refreshes `WS_CACHE_DIR/stats.json` by
+     summing `nodeCount`/`edgeCount` and unioning `languages` across every child's `wiring.json` via
+     `patchStats("$REPOS_DIR", {...})` with `GRAFT_DIR="$WS_DIR"` set on that one `node` invocation
+     so the write lands there instead of the default `<projectDir>/graft`; then runs
+     `generate-bridge-nodes.mjs` if it exists (unchanged in this step — it still writes to the root
+     `graft/xrepo-*.md`, which the cleanup step at the *start* of the next build removes again; Step
+     14 relocates its output into `graft/children/<name>/` per decision 17). Never calls `graft
+     build` with `repos/` itself or with no dir argument — every `run_graft build` call passes the
+     specific child's absolute path.
+   - `status`: exit 2 when `WS_DIR/workspace.json` is missing; else compares its `children` against
+     `list_selected_children`'s current set (`+`/`-` lines, exit 1 on drift); when children match,
+     also compares each child's newest `STORE/<name>/.cache/fingerprint.*.json` `.onlyDirs` (sorted,
+     space-joined; missing `onlyDirs` normalizes to `-`, same as a repo with no `only-dirs.conf`
+     row) against the conf row, emitting a `~ <name>: expected [...] built [...]` line and exit 1 on
+     a mismatch (including "never built at all", which prints `built [?]`); otherwise `graft: in
+     sync (N repos)`, exit 0.
+   - `check`: `run_graft check` (federated `graft check` from `repos/`).
+   - `nodes` / `nodes --background` / `nodes-stale`: unchanged behavior, glob moved from
+     `$GRAFT_DIR/xrepo-*.md` to `$STORE/*/xrepo-*.md` per the plan — currently always "stale" since
+     the generator hasn't moved its output there yet (expected, Step 14's job).
+   - `build --background`: unchanged lock/log semantics, moved to `$WS_CACHE_DIR/aiw-build.lock` and
+     `.../aiw-build.log`.
+   - Found and fixed one real bug while smoke-testing by hand before writing the test suite:
+     `printf '%s\n' "${names[@]}"` on a genuinely empty bash array still prints one blank line
+     (`printf` reuses its format string at least once even with zero data args) — `list_selected_children`
+     now returns early on an empty array instead of piping that phantom blank line into `sort -u`,
+     which previously turned "no repos selected" into a build attempting to index a repo named `""`.
+   - Also had to convert the three `write_workspace_json`/`write_index_md`/`refresh_stats` `node -e`
+     helpers from double-quoted bash heredocs (as the old `refresh_stats` used) to single-quoted ones
+     with values passed through `process.env`, because the new INDEX.md/workspace.json generators use
+     JS template literals and `${...}` interpolation — inside a double-quoted bash string those
+     backticks and `$` sequences would have been consumed by bash itself (command substitution and
+     variable expansion) before node ever saw them. Caught this by hand-testing each function against
+     a stub `npx` before running the test suite, not by a test catching it — worth remembering next
+     time a `node -e` block grows JS-side template literals.
+2. **`cb`**: the `graft` case now branches — `build|dirs|status|check|nodes|nodes-stale|-h|--help` go
+   straight to `graft-index.sh "$@"`; anything else (`ask`, `grep`, `callers`, `skeleton`, `map`,
+   `blast`, `stats`, `version`, ...) goes to `graft-index.sh run -- "$@"`. Updated the `COMMANDS`
+   table string, the `show_help` `_row`, and the `interactive_select` description to say "build,
+   status, dirs, nodes, check, or any graft CLI args" instead of listing the old flat subcommand set.
+3. **Tests**: rewrote all four `tests/graft-index/*.test.ts` files that touched the old root-`graft/`
+   layout (fixture builders now create `repos/<name>/` dirs and, where needed,
+   `graft/children/_workspace/workspace.json` plus per-child `graft/children/<name>/.cache/
+   fingerprint.*.json` and `graft/children/<name>/xrepo-*.md`; lock/log paths moved to
+   `graft/children/_workspace/.cache/`). `generate-graft-index.test.ts` and
+   `branch-change-trigger.test.ts` needed no changes — both stub `graft-index.sh` entirely and never
+   touch its internal layout.
+   - `unit.test.ts`: `dirs` tests updated for the `<name><TAB><dirs|->` format; new `run` describe
+     block with a stub `npx` that writes its own `cwd`/`args`/env to a JSON file (verifies `cd
+     repos/`, `GRAFT_CONTEXT_MAP`, `GRAFT_NO_GITIGNORE=1`, `GRAFT_NO_IGNORE=1`, and that a leading
+     `--` is stripped) — had to compare its recorded `cwd` against `realpathSync(fx.dir)` rather than
+     the raw fixture path, because Node's `process.cwd()` resolves the sandbox's `/tmp` → `/private/tmp`
+     symlink (via the OS's `getcwd()`) while bash's own `$PWD`-derived `GRAFT_CONTEXT_MAP` value stays
+     logical/unresolved — both name the same directory, just spelled differently, so the `cwd`
+     assertion resolves and the `GRAFT_CONTEXT_MAP` assertion doesn't; a new `build` describe block
+     with a stub `npx` that fakes a per-child `wiring.json` checks the roster `INDEX.md` lists every
+     child with its counts and one-liner, and that `workspace.json` lists them sorted; a new "refuses
+     on an empty selection" test for `build`; `status` tests rewritten around
+     `graft/children/_workspace/workspace.json` + per-child fingerprints, covering exit 0 (in sync),
+     1 (repo added/removed), 1 (only-dirs drifted for an unchanged repo set), and 2 (no
+     `workspace.json`). 15 tests, all passing.
+   - `background-build.test.ts`: stub `npx` now reads `$GRAFT_CONTEXT_MAP` itself to compute the
+     mapped child output dir (`<dir arg>` minus the `repos/` prefix, joined onto `$STORE`), same as
+     real graft would; lock path moved to `graft/children/_workspace/.cache/aiw-build.lock`; the
+     stats-refresh tests' fixture `state.js` was rewritten to honor `GRAFT_DIR` the way the real
+     `resolveContextDir` does (the old fixture assumed the single-graph `<projectDir>/graft` default,
+     which no longer matches where `refresh_stats` points `GRAFT_DIR`). Bumped
+     `waitUntilGone`'s timeout from 5s to 15s (the project's `testTimeout` is already 30s) — the
+     30-minutes-stale-lock case passed reliably every time run standalone but flaked once under the
+     full suite's parallel load (heavy `cb-agents` PTY/curses subprocess tests contending for CPU
+     delayed the detached background process past 5s); not a logic bug in the script, confirmed by
+     rerunning the file alone 3x with zero failures before making the change. 7 tests, all passing.
+   - `hook.test.ts`: fixture now writes `graft/children/_workspace/workspace.json` (`workspaceChildren`
+     option) plus a per-child fingerprint, and `graft/children/repo-a/xrepo-roster.md` for the
+     bridge-node-freshness case — `graft-selection-check.sh` itself needed no changes, since it only
+     shells out to `graft-index.sh status`/`nodes-stale`/`build --background`/`nodes --background`
+     and reads their exit codes/stdout, all of which kept the same contract. 5 tests, all passing.
+   - `nodes-stale.test.ts`: node path moved to `graft/children/repo-a/xrepo-roster.md`. 5 tests, all
+     passing.
+   - `tests/graft-index` project total: 38 tests across 6 files, all passing.
+4. **`./cb test`**: full suite run twice. First run surfaced two failures beyond the known
+   pre-existing curses ones: `tests/hooks/graft-grep-nudge.test.ts` (the Phase 2 grep-nudge test) and
+   a flaky `background-build.test.ts` lock-release case. Root cause of the first: **not** a Step 13
+   regression — a real `./cb graft build` had run for real, in the background, sometime mid-session
+   (the SessionStart hook's `graft: rebuilding index in the background` message from the very start
+   of this chain step, using whatever `graft-index.sh` content existed on disk at the moment the
+   detached process actually reached `"$SELF" build` — by then, apparently, my in-progress rewrite),
+   and that real `npx graft` invocation triggered graft's own version-upkeep pass (documented as a
+   known risk back in step 1's status) which rewrote `.claude/helpers/graft-hooks.cjs` back to the
+   stock 0.18.0 template — wiping out the Phase 2 hand-added `maybeNudgeGrep`/
+   `maybeRegenerateBridgeNodes` logic entirely — plus re-added the `UserPromptSubmit` prompt hook and
+   a duplicate `post-edit` entry to `.claude/settings.json`, and trimmed 9 lines back out of
+   `.claude/skills/graft/SKILL.md`. None of this is caused by anything in this step's diff; it is
+   graft's pre-existing self-upkeep behavior colliding with a background build that happened to run
+   mid-task. Fixed by `git checkout --` on those three files (required `dangerouslyDisableSandbox`
+   — `.claude/settings.json` and `.claude/skills/` are sandbox-write-denied paths). **This recurred a
+   second time** after the real verification build in task 5 (`.claude/helpers/graft-statusline.cjs`
+   was pulled in too that time) and was reverted the same way; anyone running a real `./cb graft
+   build` in this workspace before Step 14 lands (which redirects the Stop-hook sync and these
+   shims onto our own federation-aware entry points) should expect the same and check `git status`
+   for those four files afterward. Fixed the genuine flake by bumping `background-build.test.ts`'s
+   `waitUntilGone` timeout (see above). Second full run: **627 passed, 7 failed, 20 skipped** — all 7
+   failures are the same pre-existing, graft-unrelated Python-curses `_curses.error: must call
+   initscr() first` / PTY-supervisor cases in `tests/cb-agents/{unit,attach}.test.ts` that every
+   prior step (1–12) has already identified and ruled out. No new failures.
+5. **Real build** (`./cb graft build`, explicit foreground run for the record; two earlier real
+   builds had already run via the session's own automatic background upkeep while this step's edits
+   were in flight, per point 4 above — all three produced identical, consistent results):
+   - Elapsed: cold background build **202s**; warm background rebuild **110s**; this step's own
+     explicit foreground run (warm, most caches replayed) **77s** build time / **1m17.020s real** per
+     `time`.
+   - Every child's `✓ wiring:` line (22 repos): bookingengine-front 3146 nodes/7745 edges;
+     gx-whistle-guest 0/0 (no `src/` on disk, per the existing `only-dirs.conf` note); mfd 65099
+     nodes/134119 edges [php]; mfd-common 9261/19509; mfd-common-externals 70/96;
+     mfd-common-libs 355/782; mfd-common-permissions 250/448; mfd-core 23381/48510;
+     mfd-docker-frontend 269/524; mfd-folio 4000/9530; mfd-heads-and-beds 3747/8887;
+     mfd-integrations 640/1288; mfd-manage 6916/16823; mfd-modules 587/1129;
+     mfd-nextgen-components 2308/5190; mfd-payments 2766/6466; mfd-remotes 406/966;
+     mfd-root 381/897; mfd-translations 54/100; payment-sdk-workspaces 1541/3167;
+     payments-configuration-service 7687/37385; webpack-module-federation-types-plugin 105/244.
+   - `du -sh graft/children` → **811M**.
+   - `cat graft/children/_workspace/workspace.json` → `{"version":1,"children":[...]}` listing
+     exactly the 22 selected-and-present repos, alphabetically sorted (shown above).
+   - For every one of the 22 selected repos, `git -C repos/<name> status --porcelain | grep -E
+     'graft|\.ignore|\.gitignore'` printed nothing (`clean`) — no child repo was ever touched.
+   - `./cb graft status` → `✔ graft: in sync (22 repos)`, exit 0.
+   - `./cb graft ask "authorization drawer" --in mfd-payments/ -n 3` → all 3 hits scoped inside
+     `mfd-payments/` (`AuthorizationReleaseDateModal.tsx`, `DisputeDetailsDrawer`,
+     `useMutationUpdateAuthorizationSettings.ts`).
+   - `./cb graft map | head -40` → `workspace map — 22 repo(s)`, per-repo `## <name>/` sections with
+     directory clusters and hubs, confirming the federated scoping works end to end.
+   - `git status --short` at the root: only this step's intended files (`cb`, `scripts/graft-index.sh`,
+     `tests/graft-index/*.test.ts`, this plan doc) — no `repos/` mention, and (after the two
+     `git checkout --` reverts in point 4) no leftover graft self-upkeep noise.
+6. **Commit**: staged by explicit path — `scripts/graft-index.sh`, `cb`, `tests/graft-index/`, this
+   plan doc. Never used `git add -A` / `git add .` / `--no-verify`. `graft/` was never staged (it's
+   gitignored). Message: `feat: build the graft index per selected repo in workspace mode rooted at
+   repos/`, with the `Co-Authored-By: Claude <noreply@anthropic.com>` trailer.
+
+**For step 14**: shims (`graft-hooks.cjs`, `graft-statusline.cjs`, `graft-mark-dirty.cjs`) still
+compute paths for the old single-graph layout and need the federation-mode env vars
+(`CLAUDE_PROJECT_DIR=<ws>/repos`, `GRAFT_DIR=<ws>/graft/children/_workspace`, `GRAFT_CONTEXT_MAP`,
+`GRAFT_NO_GITIGNORE=1`, `GRAFT_NO_IGNORE=1`) plus the `GRAFT_TEST_SYNC_RUN` redirect (decision 16) —
+until that lands, any real `graft build`/`ask`/etc. invocation risks graft's own self-upkeep
+clobbering the Phase 2 hook customizations again (observed twice this step, see point 4). The grep
+nudge's `aiw-only-dirs.txt` path also needs updating from `graft/.cache/aiw-only-dirs.txt` to
+`graft/children/_workspace/.cache/aiw-only-dirs.txt` (Step 14's task list already calls this out).
+`generate-bridge-nodes.mjs` still writes to root `graft/xrepo-*.md`; Step 14 relocates its output
+into `graft/children/<name>/` per decision 17, which will also make `nodes-stale`'s new
+`$STORE/*/xrepo-*.md` glob start finding real nodes instead of always reporting stale.

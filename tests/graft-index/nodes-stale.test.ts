@@ -15,16 +15,15 @@ function runScript(scriptPath: string, args: string[], cwd: string): { code: num
 
 /**
  * Builds a throwaway workspace with a single selected repo (repos/repo-a) and
- * an empty graft/ dir, so tests can drop a webpack.config.ts and/or a
- * graft/xrepo-*.md node at controlled mtimes.
+ * an empty graft/children/ dir, so tests can drop a webpack.config.ts and/or a
+ * graft/children/repo-a/xrepo-*.md node at controlled mtimes.
  */
 function createFixture(): { dir: string; scriptPath: string } {
   const dir = mkdtempSync(path.join(tmpdir(), 'graft-nodes-stale-'));
   mkdirSync(path.join(dir, 'scripts', 'graft'), { recursive: true });
   mkdirSync(path.join(dir, '.claude'), { recursive: true });
-  mkdirSync(path.join(dir, 'tests'), { recursive: true });
   mkdirSync(path.join(dir, 'repos', 'repo-a'), { recursive: true });
-  mkdirSync(path.join(dir, 'graft'), { recursive: true });
+  mkdirSync(path.join(dir, 'graft', 'children', 'repo-a'), { recursive: true });
   writeFileSync(path.join(dir, 'cb'), '#!/usr/bin/env bash\n');
 
   copyFileSync(GRAFT_INDEX_SRC, path.join(dir, 'scripts', 'graft-index.sh'));
@@ -34,8 +33,12 @@ function createFixture(): { dir: string; scriptPath: string } {
   return { dir, scriptPath: path.join(dir, 'scripts', 'graft-index.sh') };
 }
 
+function nodePath(dir: string): string {
+  return path.join(dir, 'graft', 'children', 'repo-a', 'xrepo-roster.md');
+}
+
 describe('graft-index.sh nodes-stale', () => {
-  it('exits 1 when no graft/xrepo-*.md node exists yet', () => {
+  it('exits 1 when no graft/children/*/xrepo-*.md node exists yet', () => {
     const fx = createFixture();
     try {
       const { code } = runScript(fx.scriptPath, ['nodes-stale'], fx.dir);
@@ -54,7 +57,7 @@ describe('graft-index.sh nodes-stale', () => {
       utimesSync(configPath, past, past);
 
       // Node written after the (backdated) config, so it's the newer of the two.
-      writeFileSync(path.join(fx.dir, 'graft', 'xrepo-roster.md'), '# roster\n');
+      writeFileSync(nodePath(fx.dir), '# roster\n');
 
       const { code } = runScript(fx.scriptPath, ['nodes-stale'], fx.dir);
       expect(code).toBe(0);
@@ -66,10 +69,9 @@ describe('graft-index.sh nodes-stale', () => {
   it('exits 1 when a federation config is newer than the newest node', () => {
     const fx = createFixture();
     try {
-      const nodePath = path.join(fx.dir, 'graft', 'xrepo-roster.md');
-      writeFileSync(nodePath, '# roster\n');
+      writeFileSync(nodePath(fx.dir), '# roster\n');
       const past = new Date(Date.now() - 60_000);
-      utimesSync(nodePath, past, past);
+      utimesSync(nodePath(fx.dir), past, past);
 
       // Written after (and thus newer than) the backdated node.
       writeFileSync(path.join(fx.dir, 'repos', 'repo-a', 'webpack.config.ts'), '// config\n');
@@ -84,10 +86,9 @@ describe('graft-index.sh nodes-stale', () => {
   it('exits 1 when package.json is newer than the newest node', () => {
     const fx = createFixture();
     try {
-      const nodePath = path.join(fx.dir, 'graft', 'xrepo-roster.md');
-      writeFileSync(nodePath, '# roster\n');
+      writeFileSync(nodePath(fx.dir), '# roster\n');
       const past = new Date(Date.now() - 60_000);
-      utimesSync(nodePath, past, past);
+      utimesSync(nodePath(fx.dir), past, past);
 
       writeFileSync(path.join(fx.dir, 'repos', 'repo-a', 'package.json'), '{"name":"repo-a"}\n');
 
@@ -101,7 +102,7 @@ describe('graft-index.sh nodes-stale', () => {
   it('finishes in well under a second', () => {
     const fx = createFixture();
     try {
-      writeFileSync(path.join(fx.dir, 'graft', 'xrepo-roster.md'), '# roster\n');
+      writeFileSync(nodePath(fx.dir), '# roster\n');
       const start = Date.now();
       runScript(fx.scriptPath, ['nodes-stale'], fx.dir);
       expect(Date.now() - start).toBeLessThan(1000);

@@ -1,25 +1,36 @@
 #!/usr/bin/env bash
 # =============================================================================
-# graft-index.sh — selection-driven graft index builder and status checker
+# graft-index.sh — federation-mode graft index builder and status checker
 #
-# Computes the graft --only-dir whitelist from .claude/selected-repos.txt (plus
-# per-repo subtree overrides in scripts/graft/only-dirs.conf) and drives graft
-# with it, so the code graph tracks whatever repos the developer has selected
-# instead of drifting out of sync.
+# graft indexes `repos/` in graft's own "workspace" mode: each selected repo
+# gets its own child graph, and `repos/graft/workspace.json` lists which
+# children participate. `repos/` stays git-ignored and untouched — child
+# graphs are redirected out of the repos entirely, into graft/children/<name>/,
+# via a patched `contextDirFor` driven by GRAFT_CONTEXT_MAP (see patches/).
 #
 # Usage:
-#   ./scripts/graft-index.sh build              Build the graph over the current selection
+#   ./scripts/graft-index.sh build              Build every selected+present child
 #   ./scripts/graft-index.sh build --background Same, detached and rate-limited (one at a time)
-#   ./scripts/graft-index.sh dirs                Print the computed --only-dir list
+#   ./scripts/graft-index.sh dirs                Print each child's only-dir override, or -
 #   ./scripts/graft-index.sh status              Compare the built index against the selection
-#   ./scripts/graft-index.sh check               Run `npx graft check` (pass-through exit code)
+#   ./scripts/graft-index.sh check               Run `graft check` over the workspace
 #   ./scripts/graft-index.sh nodes               Regenerate the cross-repo bridge nodes alone
 #   ./scripts/graft-index.sh nodes --background  Same, detached and rate-limited
 #   ./scripts/graft-index.sh nodes-stale         Exit 1 if a federation config or package.json
 #                                                is newer than the newest bridge node
+#   ./scripts/graft-index.sh run -- <args>       Run any other graft CLI command with the
+#                                                federation-mode environment set — this is
+#                                                what `./cb graft <anything else>` calls.
 #
 # GRAFT_SKIP_BUILD=1 makes both --background forms exit 0 silently (used by CI/tests
 # and by anything that wants to skip the background upkeep entirely).
+#
+# Every real graft invocation goes through run_graft(), which cd's into repos/
+# and sets GRAFT_CONTEXT_MAP (plus GRAFT_NO_GITIGNORE/GRAFT_NO_IGNORE) so child
+# graphs land in graft/children/<name>/ and never inside a child repo. Never
+# call `graft build` with repos/ itself or with no dir argument — that would
+# let graft's own workspace discovery run unguarded over every clone under
+# repos/, selected or not (see the plan's Phase 3 experiments).
 # =============================================================================
 
 set -euo pipefail
@@ -32,15 +43,15 @@ SELECTED_REPOS_FILE="$CLAUDE_DIR/selected-repos.txt"
 ONLY_DIRS_CONF="$SCRIPT_DIR/graft/only-dirs.conf"
 BRIDGE_NODES_SCRIPT="$SCRIPT_DIR/graft/generate-bridge-nodes.mjs"
 GRAFT_DIR="$WORKSPACE/graft"
-GRAFT_CACHE_DIR="$GRAFT_DIR/.cache"
-FINGERPRINT_GLOB="$GRAFT_CACHE_DIR/fingerprint.*.json"
-ONLY_DIRS_CACHE_FILE="$GRAFT_CACHE_DIR/aiw-only-dirs.txt"
-BUILD_LOCK="$GRAFT_CACHE_DIR/aiw-build.lock"
-BUILD_LOG="$GRAFT_CACHE_DIR/aiw-build.log"
+STORE="$GRAFT_DIR/children"
+WS_DIR="$STORE/_workspace"
+WS_CACHE_DIR="$WS_DIR/.cache"
+BUILD_LOCK="$WS_CACHE_DIR/aiw-build.lock"
+BUILD_LOG="$WS_CACHE_DIR/aiw-build.log"
 BUILD_LOCK_STALE_SECONDS=1800
-WIRING_JSON="$GRAFT_DIR/.graph/wiring.json"
 STATE_JS="$WORKSPACE/node_modules/@nanonets/graft/dist/util/state.js"
 SELF="$SCRIPT_DIR/graft-index.sh"
+GRAFT_CONTEXT_MAP_VALUE="$REPOS_DIR=$STORE"
 
 # Federation config filenames the bridge-node generator (generate-bridge-nodes.mjs's
 # CONFIG_CANDIDATES) looks for at a repo's root. Kept in sync by hand — there's no
@@ -68,6 +79,29 @@ ok()    { echo -e "${GREEN}✔${RESET} $*"; }
 warn()  { echo -e "${YELLOW}▸${RESET} $*" >&2; }
 die()   { echo -e "${RED}✘${RESET} $*" >&2; exit 1; }
 
+# ─── The one true way to invoke graft ───────────────────────────────────────
+
+# Exports the three env vars every real graft invocation needs: the context
+# map that redirects a child's graph to graft/children/<name>/ (and repos/
+# itself to graft/children/_workspace/), and the two flags that keep graft
+# from writing .gitignore/.ignore entries into a child repo (pointless once
+# the graph never lands there, and `repos/` is meant to stay untouched).
+graft_env() {
+  export GRAFT_CONTEXT_MAP="$GRAFT_CONTEXT_MAP_VALUE"
+  export GRAFT_NO_GITIGNORE=1
+  export GRAFT_NO_IGNORE=1
+}
+
+# Runs `npx graft "$@"` from repos/ with the federation-mode environment set.
+# Every other function in this script that talks to graft goes through this.
+run_graft() {
+  (
+    graft_env
+    cd "$REPOS_DIR"
+    npx graft "$@"
+  )
+}
+
 # ─── Only-dir computation ────────────────────────────────────────────────────
 
 # Look up scripts/graft/only-dirs.conf's subdir override for repo $1.
@@ -83,32 +117,14 @@ lookup_subdirs() {
   ' "$ONLY_DIRS_CONF"
 }
 
-# Appends $1 (a workspace-relative path) to the ONLY_DIRS_ACC accumulator if it
-# exists on disk, otherwise warns and skips it.
-_add_only_dir() {
-  local rel="$1"
-  if [[ -e "$WORKSPACE/$rel" ]]; then
-    ONLY_DIRS_ACC+=("$rel")
-  else
-    warn "missing on disk, skipping: $rel"
-  fi
-}
-
-declare -a ONLY_DIRS_ACC=()
-
-# Computes the sorted --only-dir whitelist for the current repo selection.
-# Writes the list to stdout, one path per line. Writes diagnostics (missing
-# paths, repos that live outside repos/ and can't be indexed) to stderr.
-compute_only_dirs() {
+# Prints, one per line, the selected repos that are present under repos/ and
+# indexable (sorted, de-duplicated). Warns to stderr and skips a repo that
+# lives outside repos/ ("not indexable") or has no directory on disk yet
+# ("missing on disk").
+list_selected_children() {
   [[ -f "$SELECTED_REPOS_FILE" ]] || die "No selected-repos.txt — run ./cb setup first."
 
-  ONLY_DIRS_ACC=()
-
-  local base
-  for base in scripts tests cb; do
-    _add_only_dir "$base"
-  done
-
+  local -a names=()
   local repo
   while IFS= read -r repo; do
     [[ -z "$repo" ]] && continue
@@ -118,98 +134,215 @@ compute_only_dirs() {
       warn "not indexable (outside repos/): $repo -> $abs_path"
       continue
     fi
-
-    local subdirs
-    subdirs="$(lookup_subdirs "$repo")"
-    if [[ -z "$subdirs" ]]; then
-      _add_only_dir "repos/$repo"
-    else
-      local sub
-      for sub in $subdirs; do
-        _add_only_dir "repos/$repo/$sub"
-      done
+    if [[ ! -d "$abs_path" ]]; then
+      warn "missing on disk, skipping: repos/$repo"
+      continue
     fi
+
+    names+=("$repo")
   done < <(grep -v '^[[:space:]]*$' "$SELECTED_REPOS_FILE")
 
-  printf '%s\n' "${ONLY_DIRS_ACC[@]}" | sort -u
+  [[ ${#names[@]} -eq 0 ]] && return 0
+  printf '%s\n' "${names[@]}" | sort -u
+}
+
+# Resolves repo $1's absolute path the same way list_selected_children does.
+child_path() {
+  local name="$1"
+  printf '%s\n' "${DIR_PATH[$name]:-$REPOS_DIR/$name}"
 }
 
 # ─── Commands ────────────────────────────────────────────────────────────────
 
+# One line per selected+present repo: "<name><TAB><subdirs>", or "<name>\t-"
+# when the repo has no only-dirs.conf override (indexed in full).
 cmd_dirs() {
-  compute_only_dirs
+  local repo
+  while IFS= read -r repo; do
+    [[ -z "$repo" ]] && continue
+    local subdirs
+    subdirs="$(lookup_subdirs "$repo")"
+    if [[ -z "$subdirs" ]]; then
+      printf '%s\t-\n' "$repo"
+    else
+      printf '%s\t%s\n' "$repo" "$subdirs"
+    fi
+  done < <(list_selected_children)
 }
 
-cmd_build() {
-  local -a only_dirs=()
-  while IFS= read -r d; do
-    only_dirs+=("$d")
-  done < <(compute_only_dirs)
-
-  [[ ${#only_dirs[@]} -gt 0 ]] || die "No indexable paths computed — check selected-repos.txt"
-
-  mkdir -p "$GRAFT_CACHE_DIR"
-  printf '%s\n' "${only_dirs[@]}" > "$ONLY_DIRS_CACHE_FILE"
-
-  local -a graft_args=(build --follow-nested-repos)
-  local d
-  for d in "${only_dirs[@]}"; do
-    graft_args+=(--only-dir "$d")
+# One-time cleanup of Phase 1/2 single-graph artifacts at the workspace root
+# (graft/.graph, graft/.cache, graft/INDEX.md, root graft/*.md cards, every
+# other dir directly under graft/ except children/, and .graft/). Safe to run
+# every build — no-ops once nothing is left to remove.
+cleanup_legacy_artifacts() {
+  local -a removed=()
+  local p
+  for p in "$GRAFT_DIR/.graph" "$GRAFT_DIR/.cache" "$GRAFT_DIR/INDEX.md"; do
+    [[ -e "$p" ]] && { rm -rf "$p"; removed+=("$p"); }
   done
 
-  info "Building graft index over ${#only_dirs[@]} paths..."
+  local f
+  for f in "$GRAFT_DIR"/*.md; do
+    [[ -e "$f" ]] || continue
+    rm -f "$f"
+    removed+=("$f")
+  done
 
-  local log
-  log="$(mktemp)"
-  local start end elapsed
-  start=$(date +%s)
-  (
-    cd "$WORKSPACE"
-    GRAFT_NO_GITIGNORE=1 GRAFT_NO_IGNORE=1 npx graft "${graft_args[@]}"
-  ) 2>&1 | tee "$log"
-  end=$(date +%s)
-  elapsed=$((end - start))
+  local d base
+  for d in "$GRAFT_DIR"/*/; do
+    [[ -d "$d" ]] || continue
+    base="$(basename "$d")"
+    [[ "$base" == "children" ]] && continue
+    rm -rf "$d"
+    removed+=("${d%/}")
+  done
 
-  if [[ -f "$BRIDGE_NODES_SCRIPT" ]]; then
-    info "Generating cross-repo bridge nodes..."
-    node "$BRIDGE_NODES_SCRIPT"
+  if [[ -e "$WORKSPACE/.graft" ]]; then
+    rm -rf "$WORKSPACE/.graft"
+    removed+=("$WORKSPACE/.graft")
   fi
 
-  refresh_stats
-
-  local wiring_line
-  wiring_line="$(grep '✓ wiring:' "$log" | tail -1 || true)"
-  rm -f "$log"
-
-  echo ""
-  ok "Build complete in ${elapsed}s"
-  [[ -n "$wiring_line" ]] && echo "$wiring_line"
+  if [[ ${#removed[@]} -gt 0 ]]; then
+    info "Removed Phase 1/2 artifacts:"
+    printf '    %s\n' "${removed[@]}"
+  fi
 }
 
-# Refreshes graft/.cache/stats.json from graft/.graph/wiring.json's own meta, so
-# the statusline reports the real graph size instead of whatever the last hook
-# sync happened to see. Best-effort: warns and returns 0 if either file is missing
-# rather than failing the build over a statusline nicety.
+# Writes graft/children/_workspace/workspace.json — {"version":1,"children":[...]}
+# sorted, matching graft's own workspace-federation format exactly (see
+# node_modules/@nanonets/graft/dist/graph/workspace.js's writeWorkspace).
+write_workspace_json() {
+  local children_json="$1"
+  mkdir -p "$WS_DIR"
+  WS_DIR="$WS_DIR" CHILDREN_JSON="$children_json" node --input-type=module -e '
+import { writeFileSync } from "node:fs";
+const wsDir = process.env.WS_DIR;
+const children = [...new Set(JSON.parse(process.env.CHILDREN_JSON))].sort();
+writeFileSync(`${wsDir}/workspace.json`, JSON.stringify({ version: 1, children }, null, 2) + "\n");
+'
+}
+
+# Writes graft/children/_workspace/INDEX.md — a roster of every built child
+# with its scope, node/edge counts (from that child's own wiring.json meta),
+# and one-liner, plus a header pointing at ./cb graft as the entry point.
+write_index_md() {
+  local children_json="$1"
+  WS_DIR="$WS_DIR" STORE="$STORE" ONELINERS_PATH="$CLAUDE_DIR/repo-oneliners.txt" \
+    CHILDREN_JSON="$children_json" node --input-type=module -e '
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+const children = JSON.parse(process.env.CHILDREN_JSON);
+const store = process.env.STORE;
+const onelinersPath = process.env.ONELINERS_PATH;
+
+const oneliners = new Map();
+if (existsSync(onelinersPath)) {
+  for (const line of readFileSync(onelinersPath, "utf8").split("\n")) {
+    const idx = line.indexOf("\t");
+    if (idx === -1) continue;
+    oneliners.set(line.slice(0, idx).trim(), line.slice(idx + 1).trim());
+  }
+}
+
+const lines = [
+  "# Workspace graft index",
+  "",
+  "One graph per selected repo, federated from `repos/`. Every graft output path" +
+    " (hits, cards, callers) is relative to `repos/` — e.g. `mfd-common/src/...`.",
+  "Query it with `./cb graft <args>` from the workspace root; it sets" +
+    " GRAFT_CONTEXT_MAP so child graphs land here, in `graft/children/`, and never" +
+    " inside a child repo.",
+  "",
+  "| Repo | Nodes | Edges | Description |",
+  "|---|---|---|---|",
+];
+
+for (const child of [...children].sort()) {
+  const wiringPath = join(store, child, ".graph", "wiring.json");
+  let nodeCount = "-";
+  let edgeCount = "-";
+  if (existsSync(wiringPath)) {
+    try {
+      const meta = JSON.parse(readFileSync(wiringPath, "utf8")).meta ?? {};
+      nodeCount = meta.nodeCount ?? "-";
+      edgeCount = meta.edgeCount ?? "-";
+    } catch {}
+  }
+  const desc = oneliners.get(child) ?? "";
+  lines.push(`| ${child}/ | ${nodeCount} | ${edgeCount} | ${desc} |`);
+}
+
+writeFileSync(`${process.env.WS_DIR}/INDEX.md`, lines.join("\n") + "\n");
+'
+}
+
+# Writes graft/children/_workspace/.cache/aiw-only-dirs.txt — workspace-relative
+# repos/<name>[/<sub>] lines, one per only-dir the selection actually covers.
+# Consumed by the SessionStart grep-nudge (Step 14) to know which paths are indexed.
+write_only_dirs_cache() {
+  local children_json="$1"
+  mkdir -p "$WS_CACHE_DIR"
+
+  local -a lines=()
+  local repo
+  while IFS= read -r repo; do
+    [[ -z "$repo" ]] && continue
+    local subdirs
+    subdirs="$(lookup_subdirs "$repo")"
+    if [[ -z "$subdirs" ]]; then
+      lines+=("repos/$repo")
+    else
+      local sub
+      for sub in $subdirs; do
+        lines+=("repos/$repo/$sub")
+      done
+    fi
+  done < <(printf '%s' "$children_json" | jq -r '.[]')
+
+  printf '%s\n' "${lines[@]}" | sort -u > "$WS_CACHE_DIR/aiw-only-dirs.txt"
+}
+
+# Refreshes graft/children/_workspace/.cache/stats.json by summing nodeCount/
+# edgeCount and unioning languages across every built child's wiring.json, via
+# patchStats (with GRAFT_DIR pointed at WS_DIR so it lands there instead of at
+# the default repos/graft). Best-effort: warns and returns 0 when the graft
+# package isn't found, rather than failing the whole build over a statusline nicety.
 refresh_stats() {
-  if [[ ! -f "$WIRING_JSON" ]]; then
-    warn "no wiring.json at $WIRING_JSON — skipping stats refresh"
-    return 0
-  fi
+  local children_json="$1"
+
   if [[ ! -f "$STATE_JS" ]]; then
     warn "graft package not found at $STATE_JS — skipping stats refresh"
     return 0
   fi
 
-  node --input-type=module -e "
-import { readFileSync } from 'node:fs';
+  GRAFT_DIR="$WS_DIR" node --input-type=module -e "
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { patchStats } from '$STATE_JS';
-const wiring = JSON.parse(readFileSync('$WIRING_JSON', 'utf8'));
-const { nodeCount, edgeCount, languages } = wiring.meta;
-patchStats('$WORKSPACE', {
+
+const children = $children_json;
+const store = '$STORE';
+let nodeCount = 0;
+let edgeCount = 0;
+const languages = new Set();
+
+for (const child of children) {
+  const wiringPath = join(store, child, '.graph', 'wiring.json');
+  if (!existsSync(wiringPath)) continue;
+  try {
+    const meta = JSON.parse(readFileSync(wiringPath, 'utf8')).meta ?? {};
+    nodeCount += meta.nodeCount ?? 0;
+    edgeCount += meta.edgeCount ?? 0;
+    for (const lang of meta.languages ?? []) languages.add(lang);
+  } catch {}
+}
+
+patchStats('$REPOS_DIR', {
   nodeCount,
   edgeCount,
   totalCount: nodeCount,
-  languages,
+  languages: [...languages].sort(),
   dirty: false,
   syncing: false,
   syncedAt: new Date().toISOString(),
@@ -217,26 +350,87 @@ patchStats('$WORKSPACE', {
 " || warn "stats.json refresh failed"
 }
 
-cmd_status() {
-  local fp
-  fp="$(ls -t $FINGERPRINT_GLOB 2>/dev/null | head -1 || true)"
+cmd_build() {
+  local -a children=()
+  while IFS= read -r d; do
+    children+=("$d")
+  done < <(list_selected_children)
 
-  if [[ -z "$fp" ]]; then
+  [[ ${#children[@]} -gt 0 ]] || die "No indexable repos — check selected-repos.txt"
+
+  cleanup_legacy_artifacts
+  mkdir -p "$WS_DIR"
+
+  info "Building graft index over ${#children[@]} repo(s)..."
+
+  local start end elapsed
+  start=$(date +%s)
+
+  local -a wiring_lines=()
+  local repo
+  for repo in "${children[@]}"; do
+    local abs_path
+    abs_path="$(child_path "$repo")"
+
+    local -a only_dir_args=()
+    local subdirs
+    subdirs="$(lookup_subdirs "$repo")"
+    if [[ -n "$subdirs" ]]; then
+      local sub
+      for sub in $subdirs; do
+        only_dir_args+=(--only-dir "$sub")
+      done
+    fi
+
+    local log
+    log="$(mktemp)"
+    run_graft build "$abs_path" "${only_dir_args[@]}" 2>&1 | tee "$log"
+    local wiring_line
+    wiring_line="$(grep '✓ wiring:' "$log" | tail -1 || true)"
+    rm -f "$log"
+    [[ -n "$wiring_line" ]] && wiring_lines+=("$repo: $wiring_line")
+  done
+
+  local children_json
+  children_json="$(printf '%s\n' "${children[@]}" | sort -u | jq -R -s -c 'split("\n") | map(select(length > 0))')"
+
+  write_workspace_json "$children_json"
+  write_index_md "$children_json"
+  write_only_dirs_cache "$children_json"
+  refresh_stats "$children_json"
+
+  if [[ -f "$BRIDGE_NODES_SCRIPT" ]]; then
+    info "Generating cross-repo bridge nodes..."
+    node "$BRIDGE_NODES_SCRIPT"
+  fi
+
+  end=$(date +%s)
+  elapsed=$((end - start))
+
+  echo ""
+  ok "Build complete in ${elapsed}s (${#children[@]} repos)"
+  local wl
+  for wl in "${wiring_lines[@]}"; do echo "$wl"; done
+}
+
+cmd_status() {
+  local ws_json="$WS_DIR/workspace.json"
+  if [[ ! -f "$ws_json" ]]; then
     echo "graft: no index yet"
     return 2
   fi
 
-  command -v jq &>/dev/null || die "jq not found — required to read $fp"
+  command -v jq &>/dev/null || die "jq not found — required to read $ws_json"
 
   local -a indexed=()
   while IFS= read -r d; do
     [[ -n "$d" ]] && indexed+=("$d")
-  done < <(jq -r '.onlyDirs[]? // empty' "$fp" | sort -u)
+  done < <(jq -r '.children[]? // empty' "$ws_json" | sort -u)
 
   local -a current=()
   while IFS= read -r d; do
-    current+=("$d")
-  done < <(compute_only_dirs)
+    [[ -n "$d" ]] && current+=("$d")
+  done < <(list_selected_children)
 
   local -a added=() removed=()
   local d
@@ -247,24 +441,53 @@ cmd_status() {
     printf '%s\n' "${current[@]:-}" | grep -qxF "$d" || removed+=("$d")
   done
 
+  local -a drifted=()
   if [[ ${#added[@]} -eq 0 && ${#removed[@]} -eq 0 ]]; then
-    ok "graft: in sync (${#current[@]} paths)"
+    for d in "${current[@]}"; do
+      local conf_subdirs expected
+      conf_subdirs="$(lookup_subdirs "$d")"
+      if [[ -z "$conf_subdirs" ]]; then
+        expected="-"
+      else
+        expected="$(printf '%s\n' $conf_subdirs | sort | paste -sd' ' -)"
+      fi
+
+      local fp built
+      fp="$(ls -t "$STORE/$d/.cache"/fingerprint.*.json 2>/dev/null | head -1 || true)"
+      if [[ -z "$fp" ]]; then
+        built="?"
+      else
+        built="$(jq -r '.onlyDirs[]? // empty' "$fp" | sort | paste -sd' ' -)"
+        [[ -z "$built" ]] && built="-"
+      fi
+
+      [[ "$built" != "$expected" ]] && drifted+=("~ $d: expected [$expected] built [$built]")
+    done
+  fi
+
+  if [[ ${#added[@]} -eq 0 && ${#removed[@]} -eq 0 && ${#drifted[@]} -eq 0 ]]; then
+    ok "graft: in sync (${#current[@]} repos)"
     return 0
   fi
 
   for d in "${added[@]}"; do echo "+ $d"; done
   for d in "${removed[@]}"; do echo "- $d"; done
+  for d in "${drifted[@]}"; do echo "$d"; done
   return 1
 }
 
 cmd_check() {
-  cd "$WORKSPACE"
-  npx graft check
+  run_graft check
 }
 
 cmd_nodes() {
   [[ -f "$BRIDGE_NODES_SCRIPT" ]] || die "Bridge node generator not found: $BRIDGE_NODES_SCRIPT"
   node "$BRIDGE_NODES_SCRIPT"
+}
+
+cmd_run() {
+  [[ "${1:-}" == "--" ]] && shift
+  run_graft "$@"
 }
 
 # ─── Background upkeep (locking) ─────────────────────────────────────────────
@@ -277,10 +500,10 @@ _build_lock_stale() {
   (( now - mtime >= BUILD_LOCK_STALE_SECONDS ))
 }
 
-# Acquires graft/.cache/aiw-build.lock (mkdir-based, so it's atomic). Removes a
-# stale (>30min) lock first. Returns 1 without side effects if a live lock is held.
+# Acquires the build lock (mkdir-based, so it's atomic). Removes a stale
+# (>30min) lock first. Returns 1 without side effects if a live lock is held.
 _acquire_build_lock() {
-  mkdir -p "$GRAFT_CACHE_DIR"
+  mkdir -p "$WS_CACHE_DIR"
   if [[ -d "$BUILD_LOCK" ]]; then
     if _build_lock_stale; then
       rm -rf "$BUILD_LOCK"
@@ -310,16 +533,16 @@ cmd_nodes_background() {
   echo "graft: refreshing cross-repo nodes in the background"
 }
 
-# Exit 1 when no graft/xrepo-*.md exists yet, or when a federation config or
-# package.json under a selected repo's root is newer than the newest one.
-# Exit 0 otherwise. Only stats a handful of known filenames — no directory
-# walk — so this stays well under a second even on the full selection.
+# Exit 1 when no graft/children/*/xrepo-*.md exists yet, or when a federation
+# config or package.json under a selected repo's root is newer than the newest
+# one. Exit 0 otherwise. Only stats a handful of known filenames — no
+# directory walk — so this stays well under a second even on the full selection.
 cmd_nodes_stale() {
-  local -a nodes=("$GRAFT_DIR"/xrepo-*.md)
+  local -a nodes=("$STORE"/*/xrepo-*.md)
   [[ -e "${nodes[0]}" ]] || return 1
 
   local newest
-  newest="$(ls -t "$GRAFT_DIR"/xrepo-*.md 2>/dev/null | head -1)"
+  newest="$(ls -t "$STORE"/*/xrepo-*.md 2>/dev/null | head -1)"
   [[ -n "$newest" ]] || return 1
 
   local -a check_paths=()
@@ -357,20 +580,26 @@ cmd_help() {
   cat <<EOF
 Usage: ./cb graft <command>
 
-Build or check the graft code graph over the selected repos.
+Build or query the graft code graph over the selected repos, federated from
+repos/ (graft's own workspace mode — each repo is its own child graph under
+graft/children/<name>/, never inside the repo itself).
 
 Commands:
-  build              Compute the selection's --only-dir list and run npx graft build
+  build              Build every selected, present repo into its own child graph
   build --background Same, detached and lock-serialized; prints one line, exits immediately
-  dirs               Print the computed --only-dir list, one per line
+  dirs               Print each repo's only-dir override, one "<name><TAB><dirs|->" per line
   status             Compare the built index against the current selection
-  check              Run npx graft check (pass-through exit code)
-  nodes              Regenerate the cross-repo bridge nodes (graft/xrepo-*.md) alone
+  check              Run graft check across the workspace
+  nodes              Regenerate the cross-repo bridge nodes alone
   nodes --background Same, detached and lock-serialized; prints one line, exits immediately
   nodes-stale        Exit 1 if a federation config/package.json is newer than the newest node
+  run -- <args>      Run any other graft CLI command (ask, grep, callers, skeleton, map, ...)
+                     with the federation-mode environment set
   -h                 Show this help
 
-GRAFT_SKIP_BUILD=1 makes both --background forms exit 0 silently.
+Any command not in this list (./cb graft ask ..., ./cb graft map, ...) is
+equivalent to run -- <args>. GRAFT_SKIP_BUILD=1 makes both --background forms
+exit 0 silently.
 EOF
 }
 
@@ -399,6 +628,7 @@ main() {
       fi
       ;;
     nodes-stale)    cmd_nodes_stale "$@" ;;
+    run)            cmd_run "$@" ;;
     -h|--help|help) cmd_help ;;
     *)
       echo -e "${RED}Unknown command: $cmd${RESET}" >&2
