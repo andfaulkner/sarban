@@ -76,24 +76,24 @@ describe('pre-commit-guard.sh: gitlink detection', () => {
   });
 });
 
-describe('bash-guardrails.sh: git add scoping around repos/', () => {
+describe('bash-guardrails.sh: direct graft invocations', () => {
   const tmp = REPO_ROOT; // cwd is irrelevant to this guard; it only inspects the command string
 
   const blocked = [
-    'git add -A',
-    'git add .',
-    'git add repos/mfd',
+    'npx graft ask x',
+    'graft build',
   ];
   const allowed = [
-    'git add scripts/x.sh',
-    'git -C repos/mfd add -A',
-    'cd repos/mfd && git add .',
+    './cb graft ask x',
+    'scripts/graft-index.sh build',
+    'node scripts/graft/mcp-smoke.mjs',
   ];
 
   it.each(blocked)('blocks "%s"', (cmd) => {
     const result = runHook(BASH_GUARDRAILS, cmd, tmp);
     expect(result.code).toBe(2);
     expect(result.stderr).toMatch(/Blocked by guardrail/);
+    expect(result.stderr).toMatch(/\.\/cb graft/);
   });
 
   it.each(allowed)('allows "%s"', (cmd) => {
