@@ -102,6 +102,20 @@ run_graft() {
   )
 }
 
+# Same, for read-only query commands (ask, grep, callers, skeleton, map, stats).
+# Also points GRAFT_DIR at the workspace graph so graft reads and writes its
+# session/stats state under graft/children/_workspace/.cache instead of the
+# non-existent repos/graft/.cache. Never used for build: a build must not
+# redirect per-child cache writes.
+run_graft_query() {
+  (
+    graft_env
+    export GRAFT_DIR="$WS_DIR"
+    cd "$REPOS_DIR"
+    npx graft "$@"
+  )
+}
+
 # ─── Only-dir computation ────────────────────────────────────────────────────
 
 # Look up scripts/graft/only-dirs.conf's subdir override for repo $1.
@@ -176,6 +190,20 @@ cmd_dirs() {
 # every build — no-ops once nothing is left to remove.
 cleanup_legacy_artifacts() {
   local -a removed=()
+
+  # A graft process running at the workspace root (an unconfigured MCP server, a
+  # shim graft rewrote) records sessions under graft/.cache/session/. Fold them
+  # into the workspace session dir before that cache is removed so savings
+  # history is not lost. Existing workspace files win.
+  if [[ -d "$GRAFT_DIR/.cache/session" ]]; then
+    mkdir -p "$WS_CACHE_DIR/session"
+    local s
+    for s in "$GRAFT_DIR/.cache/session"/*.json; do
+      [[ -f "$s" ]] || continue
+      [[ -e "$WS_CACHE_DIR/session/$(basename "$s")" ]] || cp "$s" "$WS_CACHE_DIR/session/"
+    done
+  fi
+
   local p
   for p in "$GRAFT_DIR/.graph" "$GRAFT_DIR/.cache" "$GRAFT_DIR/INDEX.md"; do
     [[ -e "$p" ]] && { rm -rf "$p"; removed+=("$p"); }
@@ -487,7 +515,11 @@ cmd_nodes() {
 
 cmd_run() {
   [[ "${1:-}" == "--" ]] && shift
-  run_graft "$@"
+  run_graft_query "$@"
+}
+
+cmd_stats() {
+  run_graft_query stats "$@"
 }
 
 # ─── Background upkeep (locking) ─────────────────────────────────────────────
@@ -681,6 +713,7 @@ Commands:
   nodes --background Same, detached and lock-serialized; prints one line, exits immediately
   nodes-stale        Exit 1 if a federation config/package.json is newer than the newest node
   savings            Show token savings across sessions (billed, saved, % saved, read counts)
+  stats              Show the latest session's graft-vs-source mix and tokens saved
   run -- <args>      Run any other graft CLI command (ask, grep, callers, skeleton, map, ...)
                      with the federation-mode environment set
   -h                 Show this help
@@ -717,6 +750,7 @@ main() {
       ;;
     nodes-stale)    cmd_nodes_stale "$@" ;;
     savings)        cmd_savings "$@" ;;
+    stats)          cmd_stats "$@" ;;
     run)            cmd_run "$@" ;;
     -h|--help|help) cmd_help ;;
     *)

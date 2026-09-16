@@ -28,4 +28,18 @@ if [[ $? -eq 1 ]]; then
   "$GRAFT_INDEX" nodes --background
 fi
 
+# graft's own upkeep rewrites the shims (and .mcp.json's graft entry) back to
+# their stock shape whenever a stock `graft` process runs at the workspace root.
+# Stock shims point graft at the root, so session/savings state lands in the
+# wrong place and `graft stats` reports nothing. Warn only: the shims are
+# committed (restore from git) and `./cb setup` repairs .mcp.json.
+if grep -q 'const BAKED' "$ROOT/.claude/helpers/graft-hooks.cjs" "$ROOT/.claude/helpers/graft-statusline.cjs" 2>/dev/null; then
+  echo "graft: shims were rewritten to their stock shape - run: git checkout -- .claude/helpers/graft-hooks.cjs .claude/helpers/graft-statusline.cjs"
+fi
+if [[ -f "$ROOT/.mcp.json" ]] && command -v jq >/dev/null 2>&1; then
+  if [[ "$(jq -r '.mcpServers.graft.command // empty' "$ROOT/.mcp.json" 2>/dev/null)" == "graft" ]]; then
+    echo "graft: .mcp.json graft entry is the stock shape (serves the wrong graph) - run ./cb setup to repair it"
+  fi
+fi
+
 exit 0
