@@ -27,6 +27,7 @@ DEFAULT_JOBS_DIR = Path.home() / ".claude" / "jobs"
 DEFAULT_SIDECAR = Path.home() / ".claude" / "aiw-agents-meta.json"
 DEFAULT_ARCHIVE_DIR = Path.home() / ".claude" / "jobs-archive"
 DEFAULT_ARCHIVE_LOG = Path.home() / ".claude" / "aiw-agents-archive.log"
+DASH_PREFS_FILE = Path.home() / ".claude" / "aiw-dash-prefs.json"
 
 # ── Chain regex ─────────────────────────────────────────────────────────────
 
@@ -104,6 +105,16 @@ def save_sidecar(path, data):
     with open(path, "w") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write("\n")
+
+
+def load_hidden_columns():
+    if DASH_PREFS_FILE.exists():
+        try:
+            with open(DASH_PREFS_FILE) as f:
+                return set(json.load(f).get("hidden_columns", []))
+        except (json.JSONDecodeError, TypeError):
+            pass
+    return set()
 
 
 # ── Categories ──────────────────────────────────────────────────────────────
@@ -509,6 +520,7 @@ def cmd_list(args):
     sidecar = load_sidecar(sidecar_path)
     pins = read_pins(jobs_dir)
     pin_set = set(pins)
+    hidden = load_hidden_columns()
 
     source_dir = archive_dir if args.archived else jobs_dir
     jobs = read_jobs(source_dir)
@@ -590,15 +602,17 @@ def cmd_list(args):
         if standalone:
             print()
             for job in standalone:
-                _print_job_row(job, sidecar, pin_set)
+                _print_job_row(job, sidecar, pin_set, hidden)
         return
 
     # Flat listing
     for job in jobs:
-        _print_job_row(job, sidecar, pin_set)
+        _print_job_row(job, sidecar, pin_set, hidden)
 
 
-def _print_job_row(job, sidecar, pin_set):
+def _print_job_row(job, sidecar, pin_set, hidden=None):
+    if hidden is None:
+        hidden = set()
     jid = job["_id"][:8]
     name = job.get("name", "(unnamed)")
     state = job.get("state", "?")
@@ -609,15 +623,23 @@ def _print_job_row(job, sidecar, pin_set):
     pinned = "📌" if job["_id"] in pin_set else "  "
 
     cat_display = f"[{cat}]" if cat else ""
-    # Colour only the chip, then pad outside it - a background colour (e.g.
-    # [C]'s white) must not paint the padding spaces.
     cat_padded = c(cat_color(cat), cat_display) + " " * max(0, 12 - len(cat_display))
 
-    print(
-        f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
-        f"{c(DIM, created)} {age:>3s} {pinned} "
-        f"{cat_padded} {name[:60]}"
-    )
+    parts = ["  "]
+    if "id" not in hidden:
+        parts.append(f"{c(DIM, jid)} ")
+    if "state" not in hidden:
+        parts.append(f"{c(state_color(state), state):18s} ")
+    if "datetime" not in hidden:
+        parts.append(f"{c(DIM, created)} ")
+    if "age" not in hidden:
+        parts.append(f"{age:>3s} ")
+    if "pin" not in hidden:
+        parts.append(f"{pinned} ")
+    if "category" not in hidden:
+        parts.append(f"{cat_padded} ")
+    parts.append(name[:60])
+    print("".join(parts))
 
 
 def cmd_tag(args):

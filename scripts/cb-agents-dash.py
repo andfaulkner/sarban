@@ -67,59 +67,92 @@ ZOMBIE_STATES = {"blocked", "working"}
 # Age is right-aligned (numeric column) and 4 wide to fit values like "12mo".
 # Mem is the live process-tree RSS of the job's worker (same source as
 # `cb agents-cli zombies`); jobs with no live worker show "-".
+# Each tuple: (label, sort_key, col_id).  col_id is used for the
+# hide-columns setting; None means the column cannot be hidden.
 HEADER_SEGMENTS = [
-    ("  ", None),                  # left margin
-    ("Sel ", None),                # 1-cell mark + 3 spaces in rows
-    ("ID       ", None),           # 8-char id + space
-    ("State    ", "state"),        # 8-char state + space
-    ("Date/Time      ", "date"),   # 14-char yy-mm-dd hh:mm + space
-    (" Age ", "age"),              # 4-char right-aligned age + space
-    ("  Mem ", "mem"),              # 5-char right-aligned RSS + space
-    ("Pin ", None),                # 2-cell pin glyph + 2 spaces
-    ("Category     ", "category"), # 12-char category + space
-    ("Name", "name"),
+    ("  ", None, None),                  # left margin
+    ("Sel ", None, None),                # 1-cell mark + 3 spaces in rows
+    ("ID       ", None, "id"),           # 8-char id + space
+    ("State    ", "state", "state"),     # 8-char state + space
+    ("Date/Time      ", "date", "datetime"),  # 14-char yy-mm-dd hh:mm + space
+    (" Age ", "age", "age"),             # 4-char right-aligned age + space
+    ("  Mem ", "mem", "mem"),            # 5-char right-aligned RSS + space
+    ("Pin ", None, "pin"),               # 2-cell pin glyph + 2 spaces
+    ("Category     ", "category", "category"), # 12-char category + space
+    ("Name", "name", None),
+]
+
+HIDEABLE_COLUMNS = [
+    ("id", "ID"),
+    ("state", "State"),
+    ("datetime", "Date/Time"),
+    ("age", "Age"),
+    ("mem", "Mem"),
+    ("pin", "Pin"),
+    ("category", "Category"),
 ]
 
 
-def sort_key_at_x(x):
+def visible_segments(hidden=None):
+    if not hidden:
+        return HEADER_SEGMENTS
+    return [seg for seg in HEADER_SEGMENTS if seg[2] not in hidden]
+
+
+def sort_key_at_x(x, hidden=None):
     """
     Map a click x-position on the column-header row to a SORT_MODES key,
     or None for non-sortable segments. Clicks beyond the last label fall
     into the Name column (it visually extends to the screen edge).
     """
+    segs = visible_segments(hidden)
     pos = 0
-    for label, key in HEADER_SEGMENTS:
+    for label, key, _col_id in segs:
         end = pos + len(label)
         if pos <= x < end:
             return key
         pos = end
-    return HEADER_SEGMENTS[-1][1] if x >= pos else None
+    return segs[-1][1] if x >= pos else None
 
 
-def job_row_parts(row, width):
+def job_row_parts(row, width, hidden=None):
     """
-    Build the five drawn parts of a job row — (prefix, state_text, mid,
-    cat_text, name_text) — with field widths matching HEADER_SEGMENTS so
-    every column lines up under its header. The category is its own part so
-    it can be drawn in a per-category colour (see CATEGORY_COLORS). The pin
-    glyph is 1 char but renders 2 cells, so pinned rows use one fewer
-    padding space to keep cell alignment.
+    Build the five drawn parts of a job row - (prefix, state_text, mid,
+    cat_text, name_text) - with field widths matching HEADER_SEGMENTS so
+    every column lines up under its header. Hidden columns are omitted.
     """
+    if hidden is None:
+        hidden = set()
     indent = "      " if row.get("indent") else "  "
     sel_mark = "●" if row.get("_selected") else " "
-    if row.get("current"):
-        pin = "🔥  "
-    elif row["pinned"]:
-        pin = "📌  "
-    else:
-        pin = "    "
+
+    prefix = indent + sel_mark + "   "
+    if "id" not in hidden:
+        prefix += f"{row['id'][:8]} "
+
+    state_text = f"{row['state']:8s} " if "state" not in hidden else ""
+
+    mid = ""
+    if "datetime" not in hidden:
+        mid += f"{row['date_display']:14s} "
+    if "age" not in hidden:
+        mid += f"{row['age']:>4s} "
+    if "mem" not in hidden:
+        mem = row.get("mem", "") or "-"
+        mid += f"{mem:>5s} "
+    if "pin" not in hidden:
+        if row.get("current"):
+            mid += "🔥  "
+        elif row["pinned"]:
+            mid += "📌  "
+        else:
+            mid += "    "
+
     cat = f"[{row['category']}]" if row["category"] else ""
-    prefix = f"{indent}{sel_mark}   {row['id'][:8]} "
-    state_text = f"{row['state']:8s} "
-    mem = row.get("mem", "") or "-"
-    mid = f"{row['date_display']:14s} {row['age']:>4s} {mem:>5s} {pin}"
-    cat_text = f"{cat[:12]:12s} "
-    name_text = row["name"][: max(0, width - 67)]
+    cat_text = f"{cat[:12]:12s} " if "category" not in hidden else ""
+
+    used = len(prefix) + len(state_text) + len(mid) + len(cat_text)
+    name_text = row["name"][: max(0, width - used)]
     return prefix, state_text, mid, cat_text, name_text
 
 
@@ -850,8 +883,10 @@ def split_category(name):
     return m.group(1).upper(), rest
 
 
-def format_row_plain(row, max_name=55):
+def format_row_plain(row, max_name=55, hidden=None):
     """Format a row as plain text for --render mode."""
+    if hidden is None:
+        hidden = set()
     if row["kind"] == ROW_SEPARATOR:
         return "  " + "─" * 80
     if row["kind"] == ROW_GROUP_HEADER:
@@ -864,14 +899,26 @@ def format_row_plain(row, max_name=55):
             f"{row['summary']})"
         )
     indent = "      " if row.get("indent") else "  "
-    pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
-    cat = f"[{row['category']}]" if row["category"] else ""
-    mem = row.get("mem", "") or "-"
-    return (
-        f"{indent}{row['id'][:8]} {row['state']:8s} "
-        f"{row['date_display']:14s} {row['age']:>4s} {mem:>5s} {pin} "
-        f"{cat:12s} {row['name'][:max_name]}"
-    )
+    parts = [indent]
+    if "id" not in hidden:
+        parts.append(f"{row['id'][:8]} ")
+    if "state" not in hidden:
+        parts.append(f"{row['state']:8s} ")
+    if "datetime" not in hidden:
+        parts.append(f"{row['date_display']:14s} ")
+    if "age" not in hidden:
+        parts.append(f"{row['age']:>4s} ")
+    if "mem" not in hidden:
+        mem = row.get("mem", "") or "-"
+        parts.append(f"{mem:>5s} ")
+    if "pin" not in hidden:
+        pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
+        parts.append(f"{pin} ")
+    if "category" not in hidden:
+        cat = f"[{row['category']}]" if row["category"] else ""
+        parts.append(f"{cat:12s} ")
+    parts.append(row["name"][:max_name])
+    return "".join(parts)
 
 
 def _shell_quote(s):
@@ -1024,6 +1071,7 @@ class Dashboard:
         self.total_jobs = 0
         self.handoff_exit = False
         self.zombie_mode = False  # z: showing the zombie sub-view
+        self.hidden_columns = set(_load_dash_prefs().get("hidden_columns", []))
 
         self._paste_buf = None  # set by _drain_paste when bracketed paste arrives
 
@@ -1438,7 +1486,7 @@ class Dashboard:
         if my == 2:
             if self.zombie_mode:
                 return
-            key = sort_key_at_x(mx)
+            key = sort_key_at_x(mx, self.hidden_columns)
             if key:
                 self.sort_idx = SORT_MODES.index(key)
                 self._rebuild_rows()
@@ -1773,7 +1821,7 @@ class Dashboard:
         y = 2
         x = 0
         active_sort = SORT_MODES[self.sort_idx]
-        for label, key in HEADER_SEGMENTS:
+        for label, key, _col_id in visible_segments(self.hidden_columns):
             if key == active_sort:
                 attr = curses.A_BOLD | curses.A_UNDERLINE
             else:
@@ -1859,7 +1907,7 @@ class Dashboard:
         state = row["state"]
         state_cp = STATE_COLORS.get(state, C_DEFAULT)
         line, state_text, mid, cat_text, name_text = job_row_parts(
-            {**row, "_selected": is_sel}, w
+            {**row, "_selected": is_sel}, w, self.hidden_columns
         )
         state_start = len(line)
 
@@ -2921,7 +2969,7 @@ class Dashboard:
         ]),
         ("Elsewhere", [
             ("z", "Zombie view: blocked / working jobs, oldest first"),
-            ("S", "Settings (tag colours)"),
+            ("S", "Settings (tag colours, columns)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
         ]),
@@ -2964,6 +3012,7 @@ class Dashboard:
     def _action_settings(self):
         MENU_ITEMS = [
             ("Customize tag colours", self._settings_tag_colours),
+            ("Hide/show columns", self._settings_columns),
         ]
         sel = 0
         while True:
@@ -3155,11 +3204,57 @@ class Dashboard:
             elif ch == ord("q"):
                 return
 
+    def _settings_columns(self):
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Hide/show columns", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            for i, (col_id, col_label) in enumerate(HIDEABLE_COLUMNS):
+                visible = col_id not in self.hidden_columns
+                mark = "✓" if visible else " "
+                attr = curses.A_REVERSE if i == sel else 0
+                self._safe_addstr(3 + i, 2, f" [{mark}] {col_label} ", attr)
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=navigate  Space/Enter=toggle  Esc/q=back",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    self._rebuild_rows()
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_DOWN:
+                sel = min(sel + 1, len(HIDEABLE_COLUMNS) - 1)
+            elif ch == curses.KEY_UP:
+                sel = max(sel - 1, 0)
+            elif ch in (ord(" "), 10, curses.KEY_ENTER):
+                col_id = HIDEABLE_COLUMNS[sel][0]
+                if col_id in self.hidden_columns:
+                    self.hidden_columns.discard(col_id)
+                else:
+                    self.hidden_columns.add(col_id)
+                prefs = _load_dash_prefs()
+                prefs["hidden_columns"] = sorted(self.hidden_columns)
+                _save_dash_prefs(prefs)
+            elif ch == ord("q"):
+                self._rebuild_rows()
+                return
+
     def _action_zombie(self):
         """
-        z: enter the zombie sub-view — every blocked/working job (oldest
+        z: enter the zombie sub-view - every blocked/working job (oldest
         first) in the same table layout, with age and worker memory. It is
-        fully navigable: ↑/↓ and Space select, K stops and x deletes the
+        fully navigable: up/down and Space select, K stops and x deletes the
         selected jobs, Enter/v open or peek. Esc, z or q return to the
         main list.
         """
@@ -3329,8 +3424,9 @@ def main():
                 safe_rows.append(sr)
             print(json.dumps(safe_rows, indent=2))
         else:
+            hidden = set(_load_dash_prefs().get("hidden_columns", []))
             for r in rows:
-                print(format_row_plain(r))
+                print(format_row_plain(r, hidden=hidden))
         return
 
     if not sys.stdin.isatty():
