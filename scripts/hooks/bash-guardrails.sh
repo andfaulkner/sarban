@@ -3,8 +3,8 @@
 # that previously lived as prose in CLAUDE.md / .claude/rules:
 #   1. Bulk-destructive git commands (git reset --hard, git checkout
 #      origin/<branch> -- .) are blocked — they silently discard work.
-#   2. git commit with an inline -m message must carry a Co-Authored-By
-#      trailer (was .claude/rules/co-authored-by.md).
+#   2. git commit with an inline -m message must NOT carry a Co-Authored-By
+#      (or similar attribution) trailer (.claude/rules/no-co-authored-by.md).
 #   3. gh, npm install/ci, and git config writes fail on the sandbox
 #      proxy/deny list — blocked unless the call disables the sandbox.
 #   4. Direct graft invocations (bare graft, npx graft, graft-dev, the graft
@@ -33,13 +33,12 @@ if printf '%s' "$cmd" | grep -qE "${GIT_AT_CMD}checkout[[:space:]]+origin/[^[:sp
   exit 2
 fi
 
-# 2. Co-Authored-By trailer on commits with an inline message. Skips
-# amend/reuse forms, which legitimately carry no new message text.
+# 2. No attribution trailers (Co-Authored-By, Generated-by, Written-by,
+# Created-with) on commits with an inline message.
 if printf '%s' "$cmd" | grep -qE "${GIT_AT_CMD}commit" \
   && printf '%s' "$cmd" | grep -qE '(^|[[:space:]])(-m|--message)([[:space:]=]|$)' \
-  && ! printf '%s' "$cmd" | grep -qE -- '--amend|--no-edit|--reuse-message|--fixup|--squash' \
-  && ! printf '%s' "$cmd" | grep -q 'Co-Authored-By:'; then
-  echo "Blocked by guardrail: commit message is missing the Co-Authored-By trailer. Re-run with a second -m flag: -m \"Co-Authored-By: Claude <noreply@anthropic.com>\"" >&2
+  && printf '%s' "$cmd" | grep -qiE 'co-authored-by:|generated[- ]by:|written[- ]by:|created[- ]with:'; then
+  echo "Blocked by guardrail: commit message contains an attribution trailer (Co-Authored-By/Generated-by/etc). Remove it — .claude/rules/no-co-authored-by.md forbids these." >&2
   exit 2
 fi
 

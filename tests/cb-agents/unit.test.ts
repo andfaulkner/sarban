@@ -1382,7 +1382,7 @@ import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-hdr = "".join(l for l, _ in mod.HEADER_SEGMENTS)
+hdr = "".join(l for l, _, _ in mod.HEADER_SEGMENTS)
 print("HEADER=" + hdr)
 checks = [
     (0, None), (7, None),          # Sel / ID: not sortable
@@ -1410,7 +1410,7 @@ mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 offs = {}
 pos = 0
-for label, key in mod.HEADER_SEGMENTS:
+for label, key, _ in mod.HEADER_SEGMENTS:
     offs[label.strip() or "margin"] = pos
     pos += len(label)
 row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
@@ -1513,6 +1513,7 @@ class FakeDash:
     entered = False
     rebuilt = False
     zombie_mode = False
+    hidden_columns = set()
     def _rebuild_rows(self): self.rebuilt = True
     def _clamp_scroll(self): pass
     def _move_cursor(self, d): pass
