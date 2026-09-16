@@ -12,6 +12,7 @@ process.env.GRAFT_DIR = path.join(STORE_DIR, '_workspace');
 process.env.GRAFT_CONTEXT_MAP = `${REPOS_DIR}=${STORE_DIR}`;
 process.env.GRAFT_NO_GITIGNORE = '1';
 process.env.GRAFT_NO_IGNORE = '1';
+process.env.GRAFT_TEST_SYNC_RUN = path.join(WS, '.claude', 'helpers', 'graft-sync-run.mjs');
 
 const dir = process.env.CLAUDE_PROJECT_DIR;
 
