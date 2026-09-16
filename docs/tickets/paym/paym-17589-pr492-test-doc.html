@@ -1,0 +1,1301 @@
+<title>PAYM-17589 Test Plan</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&family=IBM+Plex+Serif:wght@600&display=swap">
+<style>
+  :root {
+    --ground: #F6F7F9;
+    --surface: #FFFFFF;
+    --surface-2: #F0F2F5;
+    --ink: #1B1F27;
+    --muted: #5B6472;
+    --rule: #D9DEE5;
+    --rule-soft: #E7EBF0;
+    --accent: #0F6E68;
+    --accent-wash: rgba(15, 110, 104, 0.09);
+    --pass: #2E7D4F;
+    --pass-wash: rgba(46, 125, 79, 0.10);
+    --open: #9A6700;
+    --open-wash: rgba(154, 103, 0, 0.11);
+    --fail: #B3261E;
+    --fail-wash: rgba(179, 38, 30, 0.09);
+    --skip: #5B6472;
+    --skip-wash: rgba(91, 100, 114, 0.09);
+    --serif: "IBM Plex Serif", Georgia, "Times New Roman", serif;
+    --sans: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground: #0F1318;
+      --surface: #171C23;
+      --surface-2: #1E242C;
+      --ink: #E6EAF0;
+      --muted: #9AA4B2;
+      --rule: #2A313B;
+      --rule-soft: #232A33;
+      --accent: #4FB8AF;
+      --accent-wash: rgba(79, 184, 175, 0.13);
+      --pass: #5FBF86;
+      --pass-wash: rgba(95, 191, 134, 0.13);
+      --open: #E0A82E;
+      --open-wash: rgba(224, 168, 46, 0.14);
+      --fail: #F28B82;
+      --fail-wash: rgba(242, 139, 130, 0.13);
+      --skip: #9AA4B2;
+      --skip-wash: rgba(154, 164, 178, 0.11);
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground: #0F1318;
+    --surface: #171C23;
+    --surface-2: #1E242C;
+    --ink: #E6EAF0;
+    --muted: #9AA4B2;
+    --rule: #2A313B;
+    --rule-soft: #232A33;
+    --accent: #4FB8AF;
+    --accent-wash: rgba(79, 184, 175, 0.13);
+    --pass: #5FBF86;
+    --pass-wash: rgba(95, 191, 134, 0.13);
+    --open: #E0A82E;
+    --open-wash: rgba(224, 168, 46, 0.14);
+    --fail: #F28B82;
+    --fail-wash: rgba(242, 139, 130, 0.13);
+    --skip: #9AA4B2;
+    --skip-wash: rgba(154, 164, 178, 0.11);
+  }
+
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .page {
+    max-width: 1180px;
+    margin: 0 auto;
+    padding: 2.5rem 1.25rem 6rem;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.5rem;
+    align-items: start;
+  }
+
+  @media (min-width: 1040px) {
+    .page {
+      grid-template-columns: 14rem minmax(0, 1fr);
+      column-gap: 3.5rem;
+      padding-top: 3.5rem;
+    }
+    .rail { position: sticky; top: 2rem; }
+  }
+
+  /* ---- contents rail ---- */
+  .rail { font-size: 13px; }
+  .rail h2 {
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 0.75rem;
+  }
+  .rail ol { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.35rem; }
+  .rail ol ol { margin: 0.35rem 0 0.35rem 0.85rem; gap: 0.25rem; }
+  .rail a { color: var(--muted); text-decoration: none; display: block; padding: 0.1rem 0; border-left: 2px solid transparent; padding-left: 0.6rem; }
+  .rail a:hover, .rail a:focus-visible { color: var(--accent); border-left-color: var(--accent); }
+  .rail .rail-num { font-family: var(--mono); font-size: 11px; color: var(--muted); opacity: 0.75; margin-right: 0.35rem; }
+
+  /* ---- masthead ---- */
+  .masthead { margin-bottom: 2.25rem; }
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 12px;
+    letter-spacing: 0.06em;
+    color: var(--accent);
+    margin: 0 0 0.5rem;
+  }
+  h1 {
+    font-family: var(--serif);
+    font-weight: 600;
+    font-size: clamp(1.9rem, 1.4rem + 1.8vw, 2.6rem);
+    line-height: 1.15;
+    letter-spacing: -0.01em;
+    text-wrap: balance;
+    margin: 0 0 0.65rem;
+  }
+  .standfirst { color: var(--muted); max-width: 64ch; margin: 0; }
+  .dateline {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--muted);
+    margin: 1rem 0 0;
+    padding-top: 0.85rem;
+    border-top: 1px solid var(--rule);
+  }
+
+  /* ---- headings ---- */
+  h2.sec {
+    font-family: var(--serif);
+    font-weight: 600;
+    font-size: 1.5rem;
+    line-height: 1.25;
+    text-wrap: balance;
+    margin: 3.25rem 0 0.75rem;
+    padding-top: 1.25rem;
+    border-top: 2px solid var(--ink);
+  }
+  h2.sec .sec-num {
+    display: block;
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 400;
+    letter-spacing: 0.08em;
+    color: var(--accent);
+    margin-bottom: 0.3rem;
+  }
+  h3 {
+    font-family: var(--serif);
+    font-weight: 600;
+    font-size: 1.15rem;
+    text-wrap: balance;
+    margin: 2.25rem 0 0.6rem;
+  }
+  h4 {
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 1.75rem 0 0.5rem;
+  }
+  p { max-width: 68ch; margin: 0 0 0.9rem; }
+  .lede { max-width: 68ch; color: var(--muted); margin: 0 0 1.25rem; }
+  a { color: var(--accent); }
+
+  /* ---- status strip ---- */
+  .strip {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1px;
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  @media (min-width: 680px) { .strip { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .pr {
+    background: var(--surface);
+    padding: 1.1rem 1.25rem 1.25rem;
+  }
+  .pr-head { display: flex; align-items: baseline; justify-content: space-between; gap: 0.75rem; margin-bottom: 0.9rem; }
+  .pr-head .pr-name { font-family: var(--serif); font-weight: 600; font-size: 1.05rem; }
+  .pr-head .pr-name a { text-decoration: none; }
+  .pr-head .pr-name a:hover { text-decoration: underline; }
+  .kv { display: grid; grid-template-columns: 7.5rem minmax(0, 1fr); gap: 0.3rem 0.75rem; font-size: 13.5px; }
+  .kv dt { color: var(--muted); }
+  .kv dd { margin: 0; }
+  .kv dd code { font-size: 12.5px; }
+
+  /* ---- needed list ---- */
+  .needed {
+    counter-reset: need;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    max-width: 72ch;
+  }
+  .needed > li {
+    counter-increment: need;
+    display: grid;
+    grid-template-columns: 1.6rem minmax(0, 1fr);
+    gap: 0.75rem;
+  }
+  .needed > li::before {
+    content: counter(need);
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--accent);
+    background: var(--accent-wash);
+    border-radius: 2px;
+    height: 1.35rem;
+    display: grid;
+    place-items: center;
+    margin-top: 0.1rem;
+  }
+  .needed p { margin: 0 0 0.35rem; }
+  .needed p:last-child { margin-bottom: 0; }
+
+  .callout {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-left: 3px solid var(--accent);
+    border-radius: 2px;
+    padding: 0.9rem 1.1rem;
+    margin: 1.5rem 0;
+    max-width: 72ch;
+  }
+  .callout p:last-child { margin-bottom: 0; }
+  .callout.warn { border-left-color: var(--open); }
+
+  /* ---- tables ---- */
+  .tw { overflow-x: auto; margin: 0.75rem 0 1.25rem; border: 1px solid var(--rule); border-radius: 3px; background: var(--surface); }
+  table { border-collapse: collapse; width: 100%; font-size: 13.5px; }
+  thead th {
+    text-align: left;
+    font-family: var(--sans);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.09em;
+    text-transform: uppercase;
+    color: var(--muted);
+    background: var(--surface-2);
+    padding: 0.6rem 0.85rem;
+    border-bottom: 1px solid var(--rule);
+    white-space: nowrap;
+  }
+  tbody td { padding: 0.62rem 0.85rem; border-bottom: 1px solid var(--rule-soft); vertical-align: top; }
+  tbody tr:last-child td { border-bottom: 0; }
+  td.ref { font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--muted); }
+  td.num { font-family: var(--mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .cov-table col.c-ref { width: 5.5rem; }
+  .cov-table col.c-cov { width: 11rem; }
+  .cov-table { min-width: 44rem; }
+  .plain-table { min-width: 30rem; }
+
+  code, .mono { font-family: var(--mono); font-size: 0.875em; }
+  code { background: var(--surface-2); padding: 0.08em 0.3em; border-radius: 2px; }
+
+  /* ---- pills ---- */
+  .pill {
+    display: inline-block;
+    font-family: var(--sans);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    line-height: 1.35;
+    padding: 0.16rem 0.5rem;
+    border-radius: 2px;
+    white-space: nowrap;
+  }
+  .pill.pass { color: var(--pass); background: var(--pass-wash); }
+  .pill.stage { color: var(--open); background: var(--open-wash); }
+  .pill.skip { color: var(--skip); background: var(--skip-wash); white-space: normal; }
+  .pill.fail { color: var(--fail); background: var(--fail-wash); }
+  .pill.tick-count { color: var(--muted); background: var(--surface-2); font-variant-numeric: tabular-nums; }
+  .skip-why { display: block; margin-top: 0.35rem; color: var(--muted); font-size: 12.5px; }
+
+  .count-note { font-family: var(--mono); font-size: 12px; color: var(--muted); margin: 0 0 0.5rem; }
+
+  /* ---- question lists ---- */
+  .questions { max-width: 72ch; margin: 0.5rem 0 0; padding-left: 1.3rem; }
+  .questions li { margin-bottom: 0.6rem; }
+  .questions li::marker { color: var(--accent); font-family: var(--mono); font-size: 0.85em; }
+
+  ol.bugs { max-width: 72ch; margin: 0; padding-left: 1.4rem; }
+  ol.bugs > li { margin-bottom: 1rem; }
+  ol.bugs > li::marker { font-family: var(--mono); color: var(--muted); }
+  .bug-title { font-weight: 600; }
+
+  /* ---- change blocks ---- */
+  .change { border-top: 1px solid var(--rule); padding-top: 1.25rem; margin-top: 2rem; }
+  .change h3 { margin-top: 0; }
+  .ba { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1px; background: var(--rule); border: 1px solid var(--rule); border-radius: 3px; margin: 0.9rem 0 1rem; max-width: 72ch; }
+  @media (min-width: 720px) { .ba { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  .ba > div { background: var(--surface); padding: 0.85rem 1rem; }
+  .ba h5 { font-family: var(--sans); font-size: 10.5px; font-weight: 600; letter-spacing: 0.1em; text-transform: uppercase; color: var(--muted); margin: 0 0 0.4rem; }
+  .ba p { margin: 0; font-size: 14px; }
+  .proof { font-size: 14px; color: var(--muted); max-width: 72ch; }
+  .proof strong { color: var(--ink); }
+
+  /* ---- manual plan checks ---- */
+  .ticks-bar {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    flex-wrap: wrap;
+    margin: 1rem 0 1.5rem;
+    padding: 0.7rem 0.9rem;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    max-width: 72ch;
+  }
+  .ticks-bar p { margin: 0; font-size: 13px; color: var(--muted); max-width: none; }
+  button.clear {
+    font-family: var(--sans);
+    font-size: 12.5px;
+    color: var(--ink);
+    background: var(--surface-2);
+    border: 1px solid var(--rule);
+    border-radius: 2px;
+    padding: 0.3rem 0.7rem;
+    cursor: pointer;
+    margin-left: auto;
+  }
+  button.clear:hover { border-color: var(--accent); color: var(--accent); }
+
+  ul.checks { list-style: none; margin: 0.5rem 0 0; padding: 0; display: flex; flex-direction: column; gap: 0.6rem; max-width: 74ch; }
+  ul.checks > li {
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    padding: 0.75rem 0.95rem;
+    display: grid;
+    grid-template-columns: 1.15rem minmax(0, 1fr);
+    gap: 0.7rem;
+  }
+  ul.checks.slim > li { background: none; border: 0; border-bottom: 1px solid var(--rule-soft); border-radius: 0; padding: 0.55rem 0; }
+  ul.checks input.tick { margin: 0.25rem 0 0; width: 1.05rem; height: 1.05rem; accent-color: var(--accent); cursor: pointer; }
+  .check-title { font-weight: 600; display: block; margin-bottom: 0.2rem; }
+  .check-title .cid { font-family: var(--mono); color: var(--accent); margin-right: 0.4rem; }
+  dl.detail { display: grid; grid-template-columns: 6.5rem minmax(0, 1fr); gap: 0.25rem 0.8rem; margin: 0.4rem 0 0; font-size: 13.5px; }
+  dl.detail dt { color: var(--muted); font-size: 11px; font-weight: 600; letter-spacing: 0.07em; text-transform: uppercase; padding-top: 0.15rem; }
+  dl.detail dd { margin: 0; }
+  ul.checks label { cursor: pointer; }
+
+  pre {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    padding: 0.9rem 1rem;
+    overflow-x: auto;
+    margin: 0.75rem 0 1rem;
+  }
+  pre code { background: none; padding: 0; font-size: inherit; }
+
+  details.appendix {
+    border: 1px solid var(--rule);
+    border-radius: 3px;
+    background: var(--surface);
+    padding: 0.75rem 1rem;
+    margin-top: 1rem;
+  }
+  details.appendix > summary {
+    cursor: pointer;
+    font-family: var(--sans);
+    font-weight: 600;
+    font-size: 13.5px;
+    color: var(--accent);
+  }
+  details.appendix[open] > summary { margin-bottom: 0.75rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--rule-soft); }
+  details.appendix h4 { margin-top: 1.25rem; }
+  details.appendix p { font-size: 13.5px; }
+  .spec-path { font-family: var(--mono); font-size: 12.5px; color: var(--ink); }
+
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; border-radius: 2px; }
+
+  footer.colophon {
+    margin-top: 4rem;
+    padding-top: 1.25rem;
+    border-top: 1px solid var(--rule);
+    font-size: 12.5px;
+    color: var(--muted);
+    max-width: 72ch;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<div class="page">
+
+<nav class="rail" aria-label="Contents">
+  <h2>Contents</h2>
+  <ol>
+    <li><a href="#state">Where this stands</a></li>
+    <li><a href="#needed">What is still needed</a></li>
+    <li><a href="#coverage"><span class="rail-num">1</span>Coverage list</a>
+      <ol>
+        <li><a href="#be">Booking Engine</a></li>
+        <li><a href="#pbl">Pay by Link</a></li>
+        <li><a href="#mfd">MFD card entry</a></li>
+      </ol>
+    </li>
+    <li><a href="#changes"><span class="rail-num">2</span>Behaviour changes</a></li>
+    <li><a href="#manual"><span class="rail-num">3</span>Manual plan</a></li>
+    <li><a href="#bugs"><span class="rail-num">4</span>Known open bugs</a></li>
+    <li><a href="#post"><span class="rail-num">5</span>Post-release check</a></li>
+    <li><a href="#jira"><span class="rail-num">6</span>Jira evidence</a></li>
+  </ol>
+</nav>
+
+<main>
+
+<header class="masthead">
+  <p class="eyebrow">PAYM-17589</p>
+  <h1>Payment SDK end-to-end suites: coverage, state and the manual run</h1>
+  <p class="standfirst">Marcos asked for a human readable list of what the new tests cover, so the squad can review it and help close the gaps. This is that list, plus the state of the two pull requests and the manual run-through Andrew does by hand once the code is merged and released.</p>
+  <p class="dateline">Updated 2026-09-15 &nbsp;&middot;&nbsp; <a href="https://cloudbeds.atlassian.net/browse/PAYM-17589">PAYM-17589</a> &nbsp;&middot;&nbsp; repo <span class="mono">cloudbeds/payment-sdk-workspaces</span></p>
+</header>
+
+<h2 class="sec" id="state"><span class="sec-num">Live state</span>The two pull requests</h2>
+
+<p class="lede">PR 493 carries five behaviour changes to the payment SDK and the MFD card component. It is the one that changes what a guest or a consuming app sees. PR 492 carries the test suites plus the hooks the tests need to find things on the page. 492 already contains 493's commits, so 493 merges first.</p>
+
+<div class="strip">
+  <div class="pr">
+    <div class="pr-head"><span class="pr-name"><a href="https://github.com/cloudbeds/payment-sdk-workspaces/pull/493">PR 493</a></span> <span class="pill pass">9 / 9 checks pass</span></div>
+    <dl class="kv">
+      <dt>What it is</dt><dd>Five behaviour changes</dd>
+      <dt>Branch</dt><dd><code>fix/PAYM-17589-sdk-tokenization-behaviour-fixes</code></dd>
+      <dt>Head</dt><dd><code>0259a368</code></dd>
+      <dt>Base</dt><dd><code>main</code> at <code>f89dd050</code>, not moved</dd>
+      <dt>Review</dt><dd>No decision yet. Blocked on an approval.</dd>
+      <dt>Threads</dt><dd>2 unresolved, both on <code>useGateway.ts</code>, both replied to as fixed</dd>
+      <dt>Files</dt><dd>9</dd>
+    </dl>
+  </div>
+  <div class="pr">
+    <div class="pr-head"><span class="pr-name"><a href="https://github.com/cloudbeds/payment-sdk-workspaces/pull/492">PR 492</a></span> <span class="pill pass">10 / 10 checks pass</span></div>
+    <dl class="kv">
+      <dt>What it is</dt><dd>Test suites and page hooks</dd>
+      <dt>Branch</dt><dd><code>feat/PAYM-17589-e2e-tests</code></dd>
+      <dt>Head</dt><dd><code>24bb2e18</code></dd>
+      <dt>Base</dt><dd><code>main</code> at <code>f89dd050</code>, not moved</dd>
+      <dt>Review</dt><dd>No decision yet. Blocked on an approval.</dd>
+      <dt>Threads</dt><dd>3 unresolved: <code>e2e-create-pbl.sh</code>, <code>fixtures.ts</code>, <code>card-reader.spec.ts</code>. All replied to.</dd>
+      <dt>Files</dt><dd>130, of which 94 are the test package and 19 are shipped source</dd>
+    </dl>
+  </div>
+</div>
+
+<div class="callout">
+  <p><strong>Nothing more is needed in the code to merge.</strong> Both pull requests are green, mergeable and blocked only on an approving review. Everything left is human or post-merge: the approval, the merge order, resolving the review threads, one missing ticket, and then the publish and the manual run.</p>
+  <p>Nothing publishes on merge. Every publish and deploy workflow in the repo is <code>workflow_dispatch</code> only.</p>
+</div>
+
+<h2 class="sec" id="needed"><span class="sec-num">What is still needed</span>Five things, in order</h2>
+
+<ol class="needed">
+  <li>
+    <p><strong>An approving review on 493, then on 492.</strong> Both are green and both sit at <code>BLOCKED</code> only because no one has approved them.</p>
+  </li>
+  <li>
+    <p><strong>Merge 493 first, then 492.</strong> 492 already contains 493's commits through merge <code>dbb8e4a2</code>, so merging 492 first would make 493 look empty.</p>
+  </li>
+  <li>
+    <p><strong>Resolve the five review threads.</strong> Three on 492, two on 493. Every one has a reply saying what was fixed and where; only a writer can mark them resolved.</p>
+  </li>
+  <li>
+    <p><strong>A ticket for the swallowed field-level errors on Pay by Link</strong> (open bug 2 below). Pay by Link only shows an error when the SDK reports a <code>global</code> key, so the card form's <code>{processPayment}</code>, <code>{createPaymentMethod}</code> and <code>{hashError}</code> errors are swallowed: the spinner stops and the guest sees nothing. <code>Form.tsx:520-532</code> in pay-by-link. <strong>No ticket exists for this yet.</strong> The other two findings are filed: <a href="https://cloudbeds.atlassian.net/browse/PAYM-17620">PAYM-17620</a> for the Pay by Link decline page and <a href="https://cloudbeds.atlassian.net/browse/PAYM-17621">PAYM-17621</a> for the MFD adoption of <code>onAuthExpired</code>, both In Review.</p>
+  </li>
+  <li>
+    <p><strong>After merge: publish, bump, release, then run the manual plan.</strong> Run <code>psdk.publish_to_npm</code> and <code>ptok.publish_to_npm</code> by hand, bump the booking engine's lockfile (it pins <code>^5.10.1</code> today), release Pay by Link, then work through section 3 and the post-release booking engine check in section 5. Report <em>released</em> and <em>verified</em> as two separate lines. Evidence goes in the ticket in the PAYM-17412 comment format.</p>
+  </li>
+</ol>
+
+<h4>Deliberately left open at head <code>24bb2e18</code></h4>
+<p class="lede">All re-verified as still present, all recorded as deliberate or as follow-ups. None of them blocks the merge.</p>
+<div class="tw">
+  <table class="plain-table">
+    <thead><tr><th>Where</th><th>What is left open</th></tr></thead>
+    <tbody>
+      <tr><td class="ref">src/fixtures.ts</td><td>The base console allowlist still carries the broad <code>'Failed to load resource'</code> and <code>'net::ERR'</code> entries. Narrowing them needs per-spec opt-ins across the Pay by Link suite.</td></tr>
+      <tr><td class="ref">e2e-stage.yml</td><td>Does not pass <code>E2E_STAGE_PT_PROPERTY_ID</code> or <code>E2E_STAGE_PBL_BASE</code>, so a dispatched staging run uses the defaults.</td></tr>
+      <tr><td class="ref">sdk-stage.spec.ts</td><td>Still asserts the classic card form and defaults to property 177070, where the Stripe Payment Element flag is on, so it fails on staging unless pointed at a card-only property. <code>E2E_STAGE_SDK_API_KEY</code> is the property's <code>payment_hash</code> (<code>be.</code> prefix), not a Stripe key.</td></tr>
+      <tr><td class="ref">tokenization-stage.spec.ts</td><td>Cannot pass from a localhost origin: staging returns 403 for the TokenEx auth key unless the origin is a Cloudbeds host.</td></tr>
+      <tr><td class="ref">BankForm.tsx</td><td>The ref type still declares <code>submit: () =&gt; void</code>. Widening it needs a <code>PaymentElement.tsx</code> change, which would cross the behaviour and test-id split between the two pull requests.</td></tr>
+      <tr><td class="ref">pbl fixtures</td><td>The <code>load.*</code>, <code>pay.*</code> and <code>status.*</code> families still use invented shapes. The decline fixture is <code>success:false, status:"declined"</code> where staging returns <code>success:true, data.status:"failed", error_message</code>. Left for the <a href="https://cloudbeds.atlassian.net/browse/PAYM-17620">PAYM-17620</a> change, because the truthful fixture is what makes that bug testable.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h2 class="sec" id="coverage"><span class="sec-num">Section 1</span>What the tests actually cover</h2>
+
+<p class="lede">206 automated checks across the three surfaces: 81 for the Booking Engine, 57 for Pay by Link, 68 for MFD card entry. Of the Playwright suite, 182 tests pass with 2 documented skips. Nine more tests run against real staging by hand, and 13 new Jest cases gate in the packages themselves.</p>
+
+<div class="tw">
+  <table class="plain-table">
+    <thead><tr><th>Coverage</th><th>What it means</th></tr></thead>
+    <tbody>
+      <tr><td><span class="pill pass">every PR</span></td><td>Runs on every push to either package. A break blocks the merge.</td></tr>
+      <tr><td><span class="pill stage">staging, manual run</span></td><td>Runs only when someone starts it by hand, against real staging. Needs a real payment link and a real token.</td></tr>
+      <tr><td><span class="pill skip">skipped</span></td><td>A test exists but is switched off. The reason is in the row.</td></tr>
+    </tbody>
+  </table>
+</div>
+
+<h3 id="be">1a. Booking Engine</h3>
+<p class="count-note">81 automated checks &nbsp;&middot;&nbsp; payment SDK, booking-engine-shaped harness</p>
+<p>Where one row covers several near-identical runs, one per environment or one per capture mode, the row says so.</p>
+
+<h4>Load and boot</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">BE-01</td><td>A guest opens the payment step of a booking.</td><td>The form loads once, tells the page it has started and finished loading, and hands the booking engine working Pay and Validate controls. The settings request carries the property's own key.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-02</td><td>Before loading settings, the SDK asks which data centre the property lives in.</td><td>The lookup happens first and every later call goes to the address it returned.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-03</td><td>The data centre lookup is down while the guest is on a staging booking engine.</td><td>The SDK falls back to staging addresses, never to production, and the guest sees an explicit error instead of a silent wrong-environment call.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-04</td><td>The data centre lookup is down on production.</td><td>The SDK falls back to production addresses and the form still loads.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-05</td><td>A developer has pinned the data centre address locally.</td><td>The lookup is skipped entirely.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-06</td><td>The settings call fails with a server error.</td><td>The guest sees an error box, no payment methods are offered, and the booking engine is told.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-07</td><td>The booking engine's own styling and our QA suite point at specific containers on the card form.</td><td>The card number, expiry and security code containers each still wrap exactly one Stripe field, and the method accordion still carries the class names the booking engine styles.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-08</td><td>The booking engine has already loaded Stripe's script before the SDK mounts.</td><td>The SDK reuses it instead of loading a second copy.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-09</td><td>The booking engine changes the amount and remounts the form.</td><td>Exactly one settings call per mount, and the new form can take a payment.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-10</td><td>Three different consuming apps mount the component with their own prop shapes.</td><td>Each one's settings request carries the right key, property and filters. Runs three times, once per consumer shape.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-11</td><td>The form boots against real staging settings for a real property.</td><td>The form loads and shows the card fields.</td><td><span class="pill stage">staging, manual run</span></td></tr>
+</tbody></table></div>
+
+<h4>Card entry and validation</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">BE-12</td><td>A guest types a valid card and books.</td><td>The card validates, is tokenised, and the booking engine is handed a payment reference.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-13</td><td>A guest books with the card fields empty.</td><td>Validation fails, inline errors appear, nothing is submitted.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-14</td><td>The booking is authorise-only rather than charge-now.</td><td>The card data sent is identical either way. Runs twice, once per capture mode.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-15</td><td>The host asks for the card token only, with no payment.</td><td>Submit returns the token and no follow-up action.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-16</td><td>A pay-later booking collects a card at a zero amount.</td><td>The card still validates and is still tokenised for later use.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-17</td><td>A guest presses Book now before choosing a payment method.</td><td>Both validate and submit report failure and the method heading is highlighted. Nothing is submitted.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Guest details and billing</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">BE-18</td><td>A guest whose booking already has an address reaches the card form.</td><td>A "same as address" checkbox appears and ticking it fills the billing fields.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-19</td><td>A guest with no street address on the booking.</td><td>No "same as address" checkbox, and the billing fields render empty.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-20</td><td>The booking carries an unknown country code.</td><td>It is dropped rather than shown as a country choice.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-21</td><td>The property requires extra billing fields.</td><td>Those fields appear, are required, and their error messages use the field labels.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Submit success and handoff</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">BE-22</td><td>The backend says the payment is complete with nothing more to do.</td><td>The booking engine's success callback runs.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-23</td><td>The booking engine's own prepare step fails and returns nothing.</td><td>The form does not crash and does not report success.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-24</td><td>A full mount, validate and submit round trip runs against the built, shippable bundle.</td><td>The host receives the completed payment in the documented shape.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-25</td><td>A real card is submitted against live staging.</td><td>Staging answers the tokenisation request and hands back a payment reference.</td><td><span class="pill stage">staging, manual run</span></td></tr>
+</tbody></table></div>
+
+<h4>Declines and errors</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">BE-26</td><td>Tokenising the card fails.</td><td>The failure is reported to our error endpoint with no card data in it, and the booking engine is told.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-27</td><td>PR 493. The booking engine's own error handler throws while handling a failed payment.</td><td>The Pay promise still settles, so the page is never left spinning. Two checks: it settles when the host handler throws, and it settles only once.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-28</td><td>A card known to be declined is submitted on staging.</td><td>It still tokenises, because the decline happens later on the consuming app's backend.</td><td><span class="pill stage">staging, manual run</span></td></tr>
+</tbody></table></div>
+
+<h4>3DS and redirects</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">BE-29</td><td>The bank wants a 3DS step and the booking engine has said it will handle redirects itself.</td><td>The SDK hands the redirect back and does not navigate.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-30</td><td>The bank wants a redirect and the SDK owns it.</td><td>The guest is sent to the bank's page.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-31</td><td>The host asked for redirects in a new tab.</td><td>The tab opens and the host is told which one.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-32</td><td>The host asked for redirects in a popup.</td><td>The popup opens and the host is told which one.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-33</td><td>The bank redirect needs form data posted to it.</td><td>A form is posted rather than a plain link followed, with the bank's fields intact.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-34</td><td>The same posted redirect arrives while the host has said it will handle redirects.</td><td>Nothing is posted and nothing navigates.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-35</td><td>An OXXO cash voucher is issued.</td><td>The guest is taken to the voucher in the current tab even when the host asked for no redirect. This is the SDK's existing behaviour, pinned so it cannot change by accident.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Alternative payment methods</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">BE-36</td><td>A property offers several payment methods.</td><td>Exactly the configured methods are listed, in a fixed order.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-37</td><td>A property offers cards only.</td><td>The card form shows with no method picker.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-38</td><td>A booking is flagged as offline payment only.</td><td>Every method that needs card tokenising is hidden.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-39</td><td>The amount is zero.</td><td>Methods that need an amount are hidden; card and bank transfer stay.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-40</td><td>The booking is authorise-only.</td><td>Methods that can only charge immediately are hidden.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-41</td><td>The amount is below, then inside, a method's configured range.</td><td>The method is hidden below the minimum and offered inside the range. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-42</td><td>A guest picks a different payment method.</td><td>The booking engine is told which one was chosen.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-43</td><td>A guest pays by bank transfer.</td><td>Instructions show, the booking engine is told the method is bank transfer, no card is tokenised, and success is reported.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-44</td><td>A guest pays by PromptPay.</td><td>Name and email are prefilled from the booking and submitted with Thailand as the country.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-45</td><td>A guest clears their name on the PromptPay form.</td><td>Validation fails and nothing is submitted.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-46</td><td>A guest pays by OXXO.</td><td>Name and email prefilled, an OXXO payment method is created and submitted.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-47</td><td>A guest pays by Affirm.</td><td>Affirm's instructions show and an Affirm payment method is created and submitted.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-48</td><td>A guest on a browser with no wallet sees Apple Pay and Google Pay.</td><td>Both are listed while there is an amount, both show an "unavailable" message when tapped, and both disappear at a zero amount.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-49</td><td>A guest pays by PayPal.</td><td>The buttons are built from the property's own PayPal account, and the script carries the security token so it works under a strict content security policy.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-50</td><td>The amount is below PayPal's minimum.</td><td>PayPal is not offered; the card form still is.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-51</td><td>A guest approves a PayPal payment.</td><td>The order is created, submitted, captured, and success is reported.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-52</td><td>A guest cancels in PayPal.</td><td>The booking engine's cancel callback runs and nothing is submitted.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-53</td><td>The backend answers a PayPal order with something that is not PayPal details.</td><td>The order fails and the guest sees an error.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-54</td><td>Tokenising a PayPal order fails.</td><td>The failure is reported to the error endpoint, the host is told, and nothing is submitted.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-55</td><td>A property routes cards through TokenEx rather than Stripe.</td><td>The MFD card component renders inside the booking engine form, tokenises, and submits as a TokenEx card.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Host content, theme and localisation</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">BE-56</td><td>The host wants its own notice above or below the card form.</td><td>The content renders in the requested position and not in the other. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-57</td><td>A guest browses in Spanish, or in a language we do not ship.</td><td>Spanish labels show; an unknown language falls back to English. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-58</td><td>The booking engine sends its own label overrides per language.</td><td>The overrides are used, including the booking engine's Brazilian Portuguese mapping. Untouched labels fall back to English. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-59</td><td>The host sends its own theme.</td><td>The form's styling follows it.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Feature flags</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">BE-60</td><td>The Stripe Payment Element is gated on four things at once: the host prop, the LaunchDarkly flag, a non-zero amount, and a Stripe configuration on the property.</td><td>It appears only when all four hold, and turning the flag off on a live page puts the classic card form back. Five checks across the combinations.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-61</td><td>The flag is on but the amount is zero (the April 2026 incident).</td><td>The Payment Element never mounts, the classic card form still renders, and nothing throws.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-62</td><td>The booking engine sends its own theme shape with the Payment Element on (the PAYM-16506 incident).</td><td>The Payment Element renders with no styling error from Stripe.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-63</td><td>Flags are read for a production, staging, dev or local booking engine (the August 2026 incident).</td><td>Each environment reads from its own LaunchDarkly project, keyed on the property. Four checks, one per environment.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-64</td><td>A production booking engine page runs on a hostname we do not recognise.</td><td>Flags are still read from production, never from dev.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-65</td><td>The hermetic test run must not touch the real flag service.</td><td>No flag request leaves the browser.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">BE-66</td><td>The test harness itself boots.</td><td>The form mounts and hands back working controls.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Gaps we know about: Booking Engine</h4>
+<p>Questions for the squad. Each is something the suite does not cover today.</p>
+<ol class="questions">
+  <li><strong>3DS on a plain card.</strong> The classic card flow cannot handle a 3DS confirmation from the backend; it resolves silently. Only the wallets and the Stripe Payment Element handle 3DS today. Should we cover this, and should the classic flow handle it at all?</li>
+  <li><strong>Wallet payments.</strong> Apple Pay and Google Pay are only covered as far as "listed, and unavailable in a plain browser". No actual wallet payment is tested anywhere. Should we cover this on a real device, manually and on a schedule?</li>
+  <li><strong>Co-badged cards.</strong> The setting that is meant to let a guest choose the card network is declared but never read, so the preferred network always applies. Should we cover it, or remove the setting?</li>
+  <li><strong>Chinese, Ukrainian and Vietnamese label overrides.</strong> The booking engine maps those three languages to different codes than the SDK looks up, so those overrides are silently dropped. Should this be a ticket?</li>
+  <li><strong>The hermetic card tests still load Stripe's real script.</strong> Deliberate, because the card fields have to be real, but it means an outage at Stripe fails our pull requests. Do we accept that?</li>
+  <li><strong>"Empty card" does not assert the error callback.</strong> The test proves nothing is submitted but cannot reliably prove the host's error callback fired. Do we need that separately?</li>
+</ol>
+
+<h3 id="pbl">1b. Pay by Link</h3>
+<p class="count-note">57 automated checks &nbsp;&middot;&nbsp; the guest-facing payment link page</p>
+
+<h4>Load and boot</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">PBL-01</td><td>A guest opens a payment link.</td><td>The property name, address, phone and email show.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-02</td><td>The same page.</td><td>The amount owed and the guest's own details show.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-03</td><td>The same page.</td><td>The card form area renders.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-04</td><td>The same page.</td><td>The terms checkbox and the Pay button render.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-05</td><td>The page loads its content.</td><td>Wording and terms are fetched before the payment details, so nothing renders untranslated.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-06</td><td>The page has no stored data centre address.</td><td>It looks the property up by its code, not by an internal id, and uses the address it gets back.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-07</td><td>That lookup fails.</td><td>The page still loads, falls back, and does not spin forever.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-08</td><td>A stored data centre address is present.</td><td>The lookup is skipped entirely.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-09</td><td>A guest opens the link on a phone.</td><td>The page renders at phone width, there is no sideways scrolling, and the amount is fully on screen. Three checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-10</td><td>The page renders the property title from a link at all.</td><td>It does.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-11</td><td>A real staging link is opened.</td><td>The payment page loads with its Pay button and card fields.</td><td><span class="pill stage">staging, manual run</span></td></tr>
+</tbody></table></div>
+
+<h4>Link status gates</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">PBL-12</td><td>The link has already been paid.</td><td>The guest goes straight to the paid page.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-13</td><td>The link has expired.</td><td>The guest goes to the expired page.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-14</td><td>The link was cancelled.</td><td>The guest goes to the expired page.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-15</td><td>A payment on the link is still processing.</td><td>The guest goes to the waiting page.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-16</td><td>The link is live and unpaid.</td><td>The payment form shows.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-17</td><td>A guest lands directly on the expired page for a link.</td><td>It says "Link expired".</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Terms and conditions</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">PBL-18</td><td>A guest presses Pay without accepting the terms.</td><td>The page stays on the form.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-19</td><td>A guest opens the terms.</td><td>A dialog opens with the property's terms in it.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-20</td><td>A guest presses Escape.</td><td>The dialog closes.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-21</td><td>The property has no auto-agree wording configured.</td><td>The terms show as a checkbox the guest has to tick.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Card entry and submit success</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">PBL-22</td><td>A guest pays with a good card.</td><td>The payment goes through and the guest reaches the paid page.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-23</td><td>The same payment.</td><td>The request to our backend carries the link id and the chosen payment method.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-24</td><td>The new payment API is turned off by its flag.</td><td>The payment goes to the old endpoint instead, and not to the new one.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-25</td><td>Any of the above.</td><td>Nothing in the flow reaches a real production Cloudbeds address.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-26</td><td>A real card payment on a real staging link.</td><td>The guest reaches the paid page, or the 3DS page if the bank asks for it.</td><td><span class="pill stage">staging, manual run</span></td></tr>
+</tbody></table></div>
+
+<h4>Declines and errors</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">PBL-27</td><td>The guest's card was declined.</td><td>The declined page says "Payment not accepted" and the form is still usable below it so they can try another card. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-28</td><td>Something goes wrong loading or paying.</td><td>A "Something went wrong" panel with an error icon. Two checks, one per error route.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-29</td><td>The guest lands on an address that does not exist, or on the bare site root.</td><td>A 404 panel explaining the page cannot be found. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-30</td><td>The property's wording fails to load.</td><td>The guest is told the payment could not be found.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-31</td><td>The link's details come back empty.</td><td>The guest is told, rather than seeing a blank page.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-32</td><td>A real declined card on a real staging link.</td><td>The guest should see the declined page. <strong>This currently fails</strong> - see open bug 1, filed as <a href="https://cloudbeds.atlassian.net/browse/PAYM-17620">PAYM-17620</a> (In Review).</td><td><span class="pill stage">staging, manual run</span></td></tr>
+</tbody></table></div>
+
+<h4>Waiting, 3DS and redirects</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">PBL-33</td><td>The payment is still settling when the guest arrives at the waiting page.</td><td>The page checks back and moves to the paid page once it clears.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-34</td><td>The payment is declined while the guest waits.</td><td>The page moves to the declined page.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-35</td><td>The payment is still unsettled after three checks.</td><td>The guest is told the payment is being processed, with an information icon rather than an error.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-36</td><td>The bank asks for a 3DS step.</td><td>The 3DS waiting message shows. Also the default when the backend gives no action type. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-37</td><td>A cash voucher is issued instead.</td><td>The pending message shows.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-38</td><td>The bank wants the guest sent to its own page.</td><td>The guest is redirected there.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Convenience fee and vouchers</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">PBL-39</td><td>The property charges a card convenience fee.</td><td>A "show payment details" toggle appears.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-40</td><td>The guest opens it.</td><td>Subtotal, fee and total are all shown.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-41</td><td>The same breakdown.</td><td>The arithmetic is right: 386.99 plus a 11.59 fee gives 398.58.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-42</td><td>The headline amount on the page.</td><td>It already includes the fee.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-43</td><td>The property charges no fee.</td><td>None of the fee elements appear.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-44</td><td>An OXXO voucher payment is pending.</td><td>The pending page shows a button to open the voucher.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-45</td><td>The guest presses it.</td><td>They are taken to the voucher.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Accessibility and feature flags</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">PBL-46</td><td>A guest using a screen reader opens the payment page, the paid page or the expired page.</td><td>No serious or critical accessibility violations on the parts of the page we control. Three checks. Colour contrast, hidden-element focus and image alt text are excluded from this audit.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-47</td><td>Front-end error logging is on for the property.</td><td>Browser errors are reported back to our backend.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-48</td><td>It is off.</td><td>Nothing is reported.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">PBL-49</td><td>Either way, during the hermetic run.</td><td>No error report leaves the browser, even though the reporter targets a production address.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Gaps we know about: Pay by Link</h4>
+<ol class="questions">
+  <li><strong>The declined path is broken on real staging</strong> (open bug 1, now <a href="https://cloudbeds.atlassian.net/browse/PAYM-17620">PAYM-17620</a>) and the hermetic test passes because the mock decline does not match what staging actually returns. The mock should be corrected in the same change that fixes the bug. Do we agree that is one ticket, not two?</li>
+  <li><strong>"The card form area renders" does not prove the card form works.</strong> That check only looks for the terms checkbox. The real proof is the card payment test, which does fill Stripe's fields. Should the weaker check be rewritten or dropped?</li>
+  <li><strong>"Pay without accepting terms" does not prove no payment was attempted.</strong> It only proves the page did not navigate. Should it also assert that no payment request went out?</li>
+  <li><strong>Colour contrast is excluded from the accessibility audit.</strong> Should it be turned on, and do we have a design decision behind the current colours?</li>
+  <li><strong>Field-level errors from the card form are swallowed</strong> (open bug 2): the spinner stops but the guest is shown nothing. Not covered by any test, and still without a ticket. Should it be?</li>
+  <li><strong>No test covers two people paying the same link at once.</strong> This actually happened during the staging run and the backend answered with a server error. Should we cover it, and what should the guest see?</li>
+</ol>
+
+<h3 id="mfd">1c. MFD card entry</h3>
+<p class="count-note">68 automated checks &nbsp;&middot;&nbsp; the payment tokenization component MFD embeds, for example in folio</p>
+
+<h4>Load and boot</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">MFD-01</td><td>A user opens a card form on a TokenEx property.</td><td>The form loads and tells the host it is ready.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-02</td><td>The same load.</td><td>A plain browser event also fires, for hosts that listen that way rather than through a callback.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-03</td><td>The property is in test mode.</td><td>The secure card field is fetched from TokenEx's test address, not the live one.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-04</td><td>The property routes cards through Stripe instead.</td><td>Stripe's own card fields load.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-05</td><td>The host mounts the form for each of our six environments.</td><td>Each one asks its own API address for the gateway configuration. Six checks, one per environment.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-06</td><td>A developer has pinned the API address locally.</td><td>That wins over the environment.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-07</td><td>The gateway configuration call fails with a server error.</td><td>The user sees a "could not load" panel rather than a broken form. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-08</td><td>The TokenEx key request fails.</td><td>The form falls back to the payment settings endpoint and still loads.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-09</td><td>Both the key request and the fallback fail.</td><td>The user sees the "could not load" panel.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-10</td><td>Debug mode is switched on locally.</td><td>A version banner is printed, so support can tell which build is on the page.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-11</td><td>The form mounts at all.</td><td>It does, and reports load.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-12</td><td>The form is loaded against real staging.</td><td>The real TokenEx test frame renders, not our stand-in.</td><td><span class="pill stage">staging, manual run</span></td></tr>
+</tbody></table></div>
+
+<h4>Session expiry (PR 493)</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">MFD-13</td><td>The user's MFD session has expired by the time the card form asks for the gateway configuration.</td><td>The form tells MFD the session expired and shows its own load error, instead of failing silently.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-14</td><td>The same, seen end to end in a browser.</td><td>The host's session-expired callback fires.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-15</td><td>The configuration call fails for some other reason.</td><td>The session-expired callback does <strong>not</strong> fire.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-16</td><td>The host swaps its session-expired handler while a request is in flight.</td><td>The newest handler is used, not the one captured when the request started.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-17</td><td>An old request that has since been superseded comes back with a session error.</td><td>It is ignored, so a stale response cannot log the user out of the current form.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-18</td><td>MFD re-authenticates and passes a fresh token.</td><td>The form retries and loads. This is the point of the feature; before PR 493 it stayed stuck on the old error.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-19</td><td>The same credentials fail again.</td><td>The form does not retry them in a loop.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-20</td><td>The host's session-expired handler throws.</td><td>The form still shows its error state rather than dying.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Card entry and validation</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">MFD-21</td><td>A user submits with required fields empty, then fills them.</td><td>Each empty required field shows its error, and the error clears once filled. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-22</td><td>A user types a card brand the property does not accept.</td><td>"Unsupported card type".</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-23</td><td>A user types an accepted brand.</td><td>The brand logo appears.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-24</td><td>A user types a past expiry date, or an impossible month.</td><td>Both are rejected. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-25</td><td>A user types four digits into the expiry field.</td><td>It formats itself as MM / YY.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-26</td><td>The property's gateway does or does not require a security code.</td><td>The field is required or optional to match. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-27</td><td>Billing fields are configured as required or optional.</td><td>Required ones are enforced, optional ones are not.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-28</td><td>The host supplies the guest's details.</td><td>The contact fields are prefilled.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-29</td><td>PR 493. The host asks for validation on leaving a field, or asks for it off.</td><td>With it on, leaving a field empty shows its error straight away. With it off, it does not. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-30</td><td>A filled form is validated against the real TokenEx frame on staging.</td><td>It validates.</td><td><span class="pill stage">staging, manual run</span></td></tr>
+</tbody></table></div>
+
+<h4>Submit and the host controls</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">MFD-31</td><td>The host calls validate on a complete, then an empty, form.</td><td>Success on the first, failure with details on the second. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-32</td><td>The host also listens for the validation callback.</td><td>It reports the same answer as the call.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-33</td><td>The host submits a complete form.</td><td>The card is tokenised and a TokenEx token comes back.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-34</td><td>The same token payload.</td><td>It has the shape MFD's folio card form reads: token, first six digits, last four digits and brand.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-35</td><td>The host submits an incomplete form.</td><td>Nothing is tokenised.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-36</td><td>The host mounts the form twice on the same element.</td><td>It is not drawn twice.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-37</td><td>The host asks whether the form is mounted.</td><td>It answers correctly.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-38</td><td>A user edits a field.</td><td>The host is told.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-39</td><td>A user types an invalid card number.</td><td>The host's error callback fires.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-40</td><td>A card is submitted through the real TokenEx frame on staging.</td><td>A real token comes back with the right last four digits.</td><td><span class="pill stage">staging, manual run</span></td></tr>
+</tbody></table></div>
+
+<h4>Card readers</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">MFD-41</td><td>A front desk agent swipes a Visa through a card reader.</td><td>Cardholder name and expiry are filled from the stripe.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-42</td><td>They swipe a Mastercard.</td><td>The name is filled.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-43</td><td>The name on the card has several words.</td><td>Each word is capitalised properly.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-44</td><td>Any successful swipe.</td><td>The secure card number field is filled too.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-45</td><td>The same.</td><td>Focus moves into the card number field shortly after, so the agent can carry on typing.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-46</td><td>The same.</td><td>The page does not jump or scroll.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-47</td><td>A partial or garbled swipe.</td><td>The fields are left alone.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-48</td><td>An agent pastes a swipe string, or pastes ordinary text.</td><td>The swipe string fills the fields; ordinary text does not. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Accessibility, localisation and theme</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">MFD-49</td><td>A user with a screen reader opens the card form, in the current and the legacy theme.</td><td>No serious or critical accessibility violations. Two checks.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-50</td><td>A user tabs through the form.</td><td>Every visible field is reachable by keyboard, in order.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-51</td><td>A user works in Spanish.</td><td>Spanish labels show, and a host override in Spanish wins over the shipped translation.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-52</td><td>The host overrides an English label.</td><td>The override is used.</td><td><span class="pill pass">every PR</span></td></tr>
+<tr><td class="ref">MFD-53</td><td>The host sends its own theme.</td><td>The form's styling follows it.</td><td><span class="pill pass">every PR</span></td></tr>
+</tbody></table></div>
+
+<h4>Not covered</h4>
+<div class="tw"><table class="cov-table">
+<colgroup><col class="c-ref"><col><col><col class="c-cov"></colgroup>
+<thead><tr><th>Ref</th><th>Scenario</th><th>Expected outcome</th><th>Coverage</th></tr></thead>
+<tbody>
+<tr><td class="ref">MFD-54</td><td>The host locks the guest's contact fields so they cannot be edited.</td><td>The fields would be read-only.</td><td><span class="pill skip">skipped</span><span class="skip-why">The setting only locks billing fields today, and only when the address-matching option is on with a matching prefilled value. The behaviour the test describes does not exist.</span></td></tr>
+<tr><td class="ref">MFD-55</td><td>A user fills and submits a card on a Stripe-routed property through this component.</td><td>The card would tokenise through Stripe.</td><td><span class="pill skip">skipped</span><span class="skip-why">Each Stripe field sits in its own separate secure frame, and the filling logic for that is not stable yet. The Stripe load path is covered by MFD-04.</span></td></tr>
+</tbody></table></div>
+
+<h4>Gaps we know about: MFD card entry</h4>
+<ol class="questions">
+  <li><strong>Only a fifth of this package's unit tests run in CI.</strong> The build only runs the tests marked critical: 205 of 989. The new session-expiry tests are inside that set, so they do gate, but most of the package does not. Should we turn the rest on, and who owns the fallout?</li>
+  <li><strong>Submitting a Stripe card through this component is untested</strong> (MFD-55). Is that acceptable given MFD's Stripe properties, or does it need a ticket?</li>
+  <li><strong>Locking guest contact fields does not work the way the setting reads</strong> (MFD-54). Is the setting wrong, or the documentation?</li>
+  <li><strong>An ordinary invalid card field logs an error internally.</strong> The secure field reports "validation timeout or error" for a plain invalid entry, so a genuine timeout looks the same as a typo to whatever collects those errors. Should that be a ticket?</li>
+  <li><strong>A token refresh mid-session does not reload the gateway.</strong> PR 493 fixes recovery from an expired session, but once a gateway has loaded successfully the form never asks again. No consumer needs that today. Do we want it, or do we document "remount to refresh"?</li>
+  <li><strong>The staging run for this surface cannot pass from a developer machine.</strong> Staging refuses to issue a TokenEx key to a local address, so MFD-12, MFD-30 and MFD-40 only work from a Cloudbeds-hosted origin. Should we host the harness somewhere, or drop those three?</li>
+</ol>
+
+<h2 class="sec" id="changes"><span class="sec-num">Section 2</span>The five behaviour changes in PR 493</h2>
+
+<p class="lede">For each change: what it means for a person or a consuming app, what proves it automatically, and the manual check in section 3 that confirms it on staging.</p>
+
+<div class="change">
+<h3>2.1 The data centre fallback now matches the environment</h3>
+<div class="ba">
+  <div><h5>Before</h5><p>When the service that tells us which data centre a property lives in was unavailable, the SDK fell back to one fixed set of addresses: production. A booking engine on staging would then send its next request, carrying a staging credential, to production. It would fail, and the guest would see a broken payment form for a reason nobody could see from the page.</p></div>
+  <div><h5>After</h5><p>The fallback is per environment. A staging failure falls back to staging, a dev failure to dev, a production failure to production. A developer's local override still wins over both.</p></div>
+</div>
+<p class="proof"><strong>Proved by</strong> BE-03 (staging falls back to staging and never to production, and shows an error) and BE-04 (production falls back to production and still loads). Both fail if the change is reverted. <strong>Manual check:</strong> section A.</p>
+</div>
+
+<div class="change">
+<h3>2.2 The card form always answers, even when payment fails</h3>
+<div class="ba">
+  <div><h5>Before</h5><p>Three failure paths inside the card form left the host's Pay promise pending forever: a failed token, a failed payment method, and a failed payment reference. A fourth was found on the last review pass: the host's own error handler throwing.</p></div>
+  <div><h5>After</h5><p>The Pay promise always settles, once, with a clear failure. The error callback still fires first, exactly as before.</p></div>
+</div>
+<p>For the booking engine, nothing changes: its error callback is what releases the page, and it discards the promise's value anyway. This closes a leak rather than an outage. Pay by Link benefits slightly more, because it waits for that promise before it finishes.</p>
+<p class="proof"><strong>Proved by</strong> BE-27 (two unit checks: it settles when the host's handler throws, and it settles only once), BE-26 (a failed payment reference is reported and the host is told), and two of the guest and billing checks. Reverting the change turns them red. <strong>Manual check:</strong> section B.</p>
+</div>
+
+<div class="change">
+<h3>2.3 Bank transfer now reports which method was used</h3>
+<div class="ba">
+  <div><h5>Before</h5><p>The bank transfer form dropped the promise from its own submit, and read the payment method from a property name that never existed, so the method came through as undefined.</p></div>
+  <div><h5>After</h5><p>The submit promise is returned and the method comes through as bank transfer.</p></div>
+</div>
+<p>The booking engine will not notice: it ignores that field for bank transfers and uses its own record instead. Other consumers now get a populated field where they previously got nothing.</p>
+<p class="proof"><strong>Proved by</strong> BE-43 (bank transfer submits with the method named, with no card tokenising, and reports success) plus a component test in the package. <strong>Manual check:</strong> section C.</p>
+</div>
+
+<div class="change">
+<h3>2.4 An expired MFD session is now reported to MFD</h3>
+<div class="ba">
+  <div><h5>Before</h5><p>If the user's MFD session had expired when the card form asked for the property's gateway configuration, the request came back rejected and the form simply showed a load failure. MFD was never told, so it could not offer to sign the user back in. A callback for this existed in one code path and was silently thrown away.</p></div>
+  <div><h5>After</h5><p>An expired session is reported to MFD through a dedicated callback, the form shows its load error, and once MFD re-authenticates and passes a fresh token the form retries and loads. A superseded request cannot expire the current session, and a host callback that throws does not stop the form showing its error.</p></div>
+</div>
+<p>A user sees nothing today: MFD does not pass that callback yet, so this is groundwork. The MFD side is tracked as <a href="https://cloudbeds.atlassian.net/browse/PAYM-17621">PAYM-17621</a> (In Review). Once MFD adopts it, a user whose session times out mid-folio gets a sign-in prompt instead of a dead card form.</p>
+<p class="proof"><strong>Proved by</strong> MFD-13 through MFD-20, eight checks in total. Seven are unit checks that do not even compile against the old code; one is an end-to-end check in a browser. <strong>Manual check:</strong> section D.</p>
+</div>
+
+<div class="change">
+<h3>2.5 The host can now choose validate-on-blur</h3>
+<div class="ba">
+  <div><h5>Before</h5><p>The MFD-facing wrapper forced validation-on-leaving-a-field on, whatever the host asked for.</p></div>
+  <div><h5>After</h5><p>The host's choice is honoured, and the previous behaviour is still the default when the host says nothing.</p></div>
+</div>
+<p>Nothing changes for a consuming app today. MFD's folio card form does not pass this option at all, so the default applies exactly as before. It is forward-looking.</p>
+<p class="proof"><strong>Proved by</strong> MFD-29, two checks: on, the error shows on leaving an empty field; off, it does not. <strong>Manual check:</strong> section E, which is a no-regression check rather than a new-behaviour one.</p>
+</div>
+
+<h2 class="sec" id="manual"><span class="sec-num">Section 3</span>Manual verification plan</h2>
+
+<p class="lede">Everything below is done by hand, on staging, against real LaunchDarkly state. No flag overrides, no local stubs. Tick each box as it passes and capture the evidence named.</p>
+
+<div class="ticks-bar">
+  <p>Ticks are kept in this browser only, per viewer. <span class="pill tick-count" id="tick-count">0 of 0 ticked</span></p>
+  <button type="button" class="clear" id="clear-ticks">Clear ticks</button>
+</div>
+
+<h3>3.0 Preconditions</h3>
+<ul class="checks slim">
+  <li><input type="checkbox" class="tick" id="p1"><label for="p1"><span class="check-title"><span class="cid">P1</span>Merge order</span>PR 493 first, then PR 492. 492 already contains 493's commits, so merging it first would make 493 look empty.</label></li>
+  <li><input type="checkbox" class="tick" id="p2"><label for="p2"><span class="check-title"><span class="cid">P2</span>Nothing publishes on merge</span>Every publish and deploy workflow in the repo is manual only. Merging to the main branch runs checks and ships nothing.</label></li>
+  <li><input type="checkbox" class="tick" id="p3"><label for="p3"><span class="check-title"><span class="cid">P3</span>Publish the SDK and the card component</span>Run <code>psdk.publish_to_npm</code> and <code>ptok.publish_to_npm</code> by hand when a release is wanted.</label></li>
+  <li><input type="checkbox" class="tick" id="p4"><label for="p4"><span class="check-title"><span class="cid">P4</span>Bump the booking engine</span>It depends on <code>@cloudbeds/payment-sdk</code> at <code>^5.10.1</code> with a lockfile, so nothing reaches a booking engine until that lockfile is refreshed against the new version. Confirm which version was published and record it.</label></li>
+  <li><input type="checkbox" class="tick" id="p5"><label for="p5"><span class="check-title"><span class="cid">P5</span>Release Pay by Link</span>Run <code>pay-by-link--release-stage-prod</code>. Pay by Link bundles the SDK from inside the repo, so a release cut from the main branch carries the SDK changes even with no version bump of its own.</label></li>
+  <li><input type="checkbox" class="tick" id="p6"><label for="p6"><span class="check-title"><span class="cid">P6</span>Read and record the LaunchDarkly flags in stage-ga. Do not change any of them.</span>Record the state, the targeting and the link for each of <code>feature.payment-processing.enable-stripe-payment-element</code>, <code>feature.payment-processing.use-v3-pay-api-in-pbl</code> and <code>feature.payment-processing.pay-by-link-front-error-logging</code>. Observe them one at a time, so each screenshot shows a single flag's real state.</label></li>
+</ul>
+
+<h4>Staging properties</h4>
+<div class="tw"><table class="plain-table">
+<thead><tr><th>Property</th><th>Id</th><th>Gateway</th><th>Payment Element flag</th><th>Booking engine code</th></tr></thead>
+<tbody>
+<tr><td>Home sweet home</td><td class="num">177070</td><td>Stripe</td><td>on (targeted)</td><td class="num">QuHmMz</td></tr>
+<tr><td>Phoenix Test</td><td class="num">883351</td><td>Stripe</td><td>off</td><td class="num">uChhHN</td></tr>
+<tr><td>Vanilla Villas</td><td class="num">923344</td><td>TokenEx (dLocal)</td><td>off</td><td>n/a</td></tr>
+<tr><td>Godzilla Drunk</td><td class="num">176970</td><td>Adyen</td><td>n/a</td><td>n/a</td></tr>
+</tbody></table></div>
+<p>Pay by Link links are minted with <code>./cb create-pbl</code>. A link is consumed by the first successful payment, so mint a fresh one for every scenario that pays. Stripe test cards: <code>4242 4242 4242 4242</code> succeeds, <code>4000 0000 0000 0002</code> is declined.</p>
+
+<h3>Section A - the data centre fallback matches the environment</h3>
+<p class="count-note">Covers change 2.1</p>
+<ul class="checks">
+  <li><input type="checkbox" class="tick" id="a1"><div><label for="a1"><span class="check-title"><span class="cid">A1</span>Normal load, staging booking engine</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>The booking engine for property 177070 (code <code>QuHmMz</code>), on staging, at the payment step.</dd>
+      <dt>Steps</dt><dd>Open the network tab before the payment step renders. Reach the payment step.</dd>
+      <dt>Expected</dt><dd>The data centre lookup happens, then the settings call goes to the address it returned. Every request stays on staging hosts.</dd>
+      <dt>Evidence</dt><dd>Network tab screenshot showing both requests and their hosts.</dd>
+    </dl></div></li>
+  <li><input type="checkbox" class="tick" id="a2"><div><label for="a2"><span class="check-title"><span class="cid">A2</span>Forced failure of the lookup</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>The same page.</dd>
+      <dt>How to force</dt><dd>In the browser's network conditions, block the data centre lookup request (block the request URL, not the whole domain), then reload the payment step.</dd>
+      <dt>Expected</dt><dd>The settings request that follows goes to a <strong>staging</strong> host. It must not go to <code>api.cloudbeds.com</code> or <code>hotels.cloudbeds.com</code>. The guest sees an explicit error rather than a silently broken form.</dd>
+      <dt>Evidence</dt><dd>Network tab screenshot showing the blocked lookup and the host of the next request. This is the whole point of the change; capture it carefully.</dd>
+    </dl></div></li>
+</ul>
+
+<h3>Section B - the card form always answers</h3>
+<p class="count-note">Covers change 2.2</p>
+<ul class="checks">
+  <li><input type="checkbox" class="tick" id="b1"><div><label for="b1"><span class="check-title"><span class="cid">B1</span>Happy path, unchanged</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>Booking engine, property 177070, payment step.</dd>
+      <dt>Steps</dt><dd>Pay with <code>4242 4242 4242 4242</code>, expiry <code>12/30</code>, any security code. Book.</dd>
+      <dt>Expected</dt><dd>The booking completes as it always has. Nothing about this changes; this is the no-regression check.</dd>
+      <dt>Evidence</dt><dd>Screenshot of the confirmation.</dd>
+    </dl></div></li>
+  <li><input type="checkbox" class="tick" id="b2"><div><label for="b2"><span class="check-title"><span class="cid">B2</span>Forced tokenisation failure</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>The same page.</dd>
+      <dt>How to force</dt><dd>Block the payment reference request (the <code>hash</code> call) in the network tab, then fill a valid card and book.</dd>
+      <dt>Expected</dt><dd>The Book button releases rather than spinning forever, the guest sees an error, and the page is usable again. Before this change the promise behind that button never settled.</dd>
+      <dt>Evidence</dt><dd>Screenshot of the page after the failure, plus the network tab showing the blocked request.</dd>
+    </dl></div></li>
+  <li><input type="checkbox" class="tick" id="b3"><div><label for="b3"><span class="check-title"><span class="cid">B3</span>Pay by Link, same failure</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>A fresh Pay by Link on property 177070.</dd>
+      <dt>How to force</dt><dd>Block the payment request and press Pay with a valid card.</dd>
+      <dt>Expected</dt><dd>The Pay button stops spinning. Note what the guest is actually shown: today the field-level error is swallowed (open bug 2, still without a ticket), so expect the spinner to stop with no message. Record what you see rather than expecting a pass.</dd>
+      <dt>Evidence</dt><dd>Screenshot.</dd>
+    </dl></div></li>
+</ul>
+
+<h3>Section C - bank transfer reports its method</h3>
+<p class="count-note">Covers change 2.3</p>
+<ul class="checks">
+  <li><input type="checkbox" class="tick" id="c1"><div><label for="c1"><span class="check-title"><span class="cid">C1</span>Bank transfer on a property that offers it</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>A staging booking engine on a property configured with bank transfer. If none of the four properties above offers it, record that and skip: the automated check (BE-43) covers the behaviour.</dd>
+      <dt>Steps</dt><dd>Choose bank transfer, read the instructions, book.</dd>
+      <dt>Expected</dt><dd>The booking completes, the transfer instructions show, and no card tokenisation request is made.</dd>
+      <dt>Evidence</dt><dd>Screenshot of the instructions plus the network tab showing no tokenisation call.</dd>
+    </dl></div></li>
+</ul>
+
+<h3>Section D - expired MFD session</h3>
+<p class="count-note">Covers change 2.4</p>
+<ul class="checks">
+  <li><input type="checkbox" class="tick" id="d1"><div><label for="d1"><span class="check-title"><span class="cid">D1</span>Card form loads normally</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>MFD on staging, property 923344 (TokenEx), a folio card entry form.</dd>
+      <dt>Steps</dt><dd>Open the card entry form.</dd>
+      <dt>Expected</dt><dd>The form loads with the secure card field.</dd>
+      <dt>Evidence</dt><dd>Screenshot.</dd>
+    </dl></div></li>
+  <li><input type="checkbox" class="tick" id="d2"><div><label for="d2"><span class="check-title"><span class="cid">D2</span>Forced expired session</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>The same form.</dd>
+      <dt>How to force</dt><dd>With the form open, let the MFD token expire, or replace it with a known expired token before the form asks for the gateway configuration. The simplest reliable route is to keep an expired token from a previous session and mount the form with it.</dd>
+      <dt>Expected</dt><dd>The form shows its load error rather than a blank or half-drawn form, and the request that failed is visible in the network tab as rejected for authentication. MFD does not yet pass the session-expired callback (that is <a href="https://cloudbeds.atlassian.net/browse/PAYM-17621">PAYM-17621</a>), so <strong>no sign-in prompt is expected</strong>. What is being confirmed is that the form fails visibly and does not hang. Record that.</dd>
+      <dt>Evidence</dt><dd>Screenshot of the error state plus the network tab showing the rejected request.</dd>
+    </dl></div></li>
+  <li><input type="checkbox" class="tick" id="d3"><div><label for="d3"><span class="check-title"><span class="cid">D3</span>Recovery after re-authentication</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>The same form.</dd>
+      <dt>Steps</dt><dd>Sign back in so a fresh token is issued, then reopen the card form.</dd>
+      <dt>Expected</dt><dd>The form loads. Before PR 493 the component stayed stuck on the old error even with a fresh token.</dd>
+      <dt>Evidence</dt><dd>Screenshot of the loaded form.</dd>
+    </dl></div></li>
+</ul>
+
+<h3>Section E - validate-on-blur is not forced</h3>
+<p class="count-note">Covers change 2.5. A no-regression check: MFD does not pass the option, so the behaviour should be identical to today.</p>
+<ul class="checks">
+  <li><input type="checkbox" class="tick" id="e1"><div><label for="e1"><span class="check-title"><span class="cid">E1</span>Default behaviour unchanged</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>MFD on staging, property 923344, a folio card entry form.</dd>
+      <dt>Steps</dt><dd>Click into the cardholder name field, then click away without typing.</dd>
+      <dt>Expected</dt><dd>The required-field error appears immediately, exactly as it does today.</dd>
+      <dt>Evidence</dt><dd>Screenshot.</dd>
+    </dl></div></li>
+</ul>
+
+<h3>Section F - page hooks and no visual regression</h3>
+<p class="count-note">PR 492 adds identifying attributes so the tests can find elements, plus one wrapper around the card form and a hidden placeholder while settings load. These are the only changes a consumer's styling could notice.</p>
+<ul class="checks">
+  <li><input type="checkbox" class="tick" id="f1"><div><label for="f1"><span class="check-title"><span class="cid">F1</span>Booking engine, Payment Element on</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>Property 177070 (code <code>QuHmMz</code>) booking engine, payment step, on staging.</dd>
+      <dt>Expected</dt><dd>The payment step looks exactly as it did before the release. No shifted spacing, no changed borders, no new gap above or below the card fields.</dd>
+      <dt>Evidence</dt><dd>Before and after screenshots of the payment step at desktop width.</dd>
+    </dl></div></li>
+  <li><input type="checkbox" class="tick" id="f2"><div><label for="f2"><span class="check-title"><span class="cid">F2</span>Booking engine, classic card form</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>Property 883351 (code <code>uChhHN</code>) booking engine, payment step.</dd>
+      <dt>Expected</dt><dd>The same. The classic card form is where the new wrapper element sits.</dd>
+      <dt>Evidence</dt><dd>Before and after screenshots.</dd>
+    </dl></div></li>
+  <li><input type="checkbox" class="tick" id="f3"><div><label for="f3"><span class="check-title"><span class="cid">F3</span>QA selectors still present in classic mode</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>The same page as F2, browser developer tools.</dd>
+      <dt>Steps</dt><dd>Run a document query for <code>#card-number</code>, <code>#card-expiry</code> and <code>#card-cvc</code>.</dd>
+      <dt>Expected</dt><dd>All three exist, each containing exactly one Stripe frame. Our booking engine QA suite fills cards through these.</dd>
+      <dt>Evidence</dt><dd>Console screenshot showing all three found.</dd>
+    </dl></div></li>
+  <li><input type="checkbox" class="tick" id="f4"><div><label for="f4"><span class="check-title"><span class="cid">F4</span>Pay by Link page</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>A fresh Pay by Link on property 177070.</dd>
+      <dt>Expected</dt><dd>The page looks exactly as it did before the release, at desktop and at phone width.</dd>
+      <dt>Evidence</dt><dd>Before and after screenshots at both widths.</dd>
+    </dl></div></li>
+  <li><input type="checkbox" class="tick" id="f5"><div><label for="f5"><span class="check-title"><span class="cid">F5</span>Loading state</span></label>
+    <dl class="detail">
+      <dt>Where</dt><dd>Any of the above, with the network throttled so the settings call is slow.</dd>
+      <dt>Expected</dt><dd>No visible element appears where nothing appeared before, and no layout jump when the form finally renders. The new placeholder is hidden and takes no space.</dd>
+      <dt>Evidence</dt><dd>Screenshot mid-load.</dd>
+    </dl></div></li>
+</ul>
+
+<h2 class="sec" id="bugs"><span class="sec-num">Section 4</span>Known open product bugs</h2>
+
+<p class="lede">These were found by writing the suites and are <strong>not</strong> fixed by either pull request. Record the current behaviour when you see it rather than expecting a pass.</p>
+
+<ol class="bugs">
+  <li><span class="bug-title">A declined card on Pay by Link shows a generic error instead of the declined page.</span> <span class="pill stage">PAYM-17620, In Review</span><br>
+    The backend declines correctly and says so. The Pay by Link page reads the wrong field from the answer, so the guest gets "Something went wrong" and never reaches the declined page with its "try another card" form. This is pre-existing in the shipped Pay by Link, not caused by these pull requests, and it is why the staging declined test (PBL-32) fails. The hermetic mock for a decline also does not match what staging returns, which is why the hermetic test passes; both should be fixed together.</li>
+  <li><span class="bug-title">Pay by Link swallows field-level errors from the card form.</span> <span class="pill fail">no ticket yet</span><br>
+    Pay by Link only shows an error when the card form reports a page-level one. The card form's three failure paths all report field-level errors instead, so Pay by Link stops the spinner and shows the guest nothing. Found on the last review pass. <code>Form.tsx:520-532</code> in pay-by-link. This is the one item in the "still needed" list above that nobody has filed.</li>
+  <li><span class="bug-title">An ordinary invalid card field is logged as a validation timeout.</span><br>
+    In the MFD card component, a plain invalid entry and a secure frame that never answered look identical to whatever collects errors. Not a delay for the user; a reporting problem.</li>
+  <li><span class="bug-title">The classic card flow cannot complete a 3DS challenge.</span><br>
+    If the backend ever asks for one on a plain card, the payment resolves silently and is left unconfirmed. Only the wallets and the Stripe Payment Element handle 3DS today.</li>
+  <li><span class="bug-title">The co-badged card setting is declared but never read.</span> The preferred network always applies.</li>
+  <li><span class="bug-title">Chinese, Ukrainian and Vietnamese label overrides from the booking engine are dropped.</span> The booking engine maps those languages to one set of codes and the SDK looks up another.</li>
+  <li><span class="bug-title">An OXXO voucher always opens in the current tab,</span> even when the host has said it will handle redirects itself.</li>
+  <li><span class="bug-title">Several host options are dead or only half wired:</span> the host-form-validity option, the content slot outside the card form, the token-only option outside the card form, and the cancel callback outside PayPal.</li>
+  <li><span class="bug-title">A PayPal payment that is told it is already done runs the success callback and then throws.</span></li>
+  <li><span class="bug-title">The MFD card component cannot reload a gateway it has already loaded.</span> PR 493 fixes recovery from a failure; a successful load is never refreshed. No consumer needs it today.</li>
+  <li><span class="bug-title">Our linting does not flag unreachable code in this repo.</span> This let a broken branch pass every gate during the earlier split work. Worth fixing at the repo level.</li>
+</ol>
+
+<h2 class="sec" id="post"><span class="sec-num">Section 5</span>Post-release booking engine check</h2>
+
+<p class="lede">This is the commitment to Marcos. The automated flag test only proves the SDK <em>asks</em> LaunchDarkly for the right environment. It does not prove the flag actually evaluates true for a real property and the Payment Element actually renders. That needs a real page.</p>
+
+<div class="callout warn"><p>Do this <strong>after</strong> the SDK is published and the booking engine is bumped, not before.</p></div>
+
+<ul class="checks slim">
+  <li><input type="checkbox" class="tick" id="pr1"><label for="pr1">Open the staging booking engine for property 177070 (code <code>QuHmMz</code>) and reach the payment step.</label></li>
+  <li><input type="checkbox" class="tick" id="pr2"><label for="pr2">In the network tab, find the LaunchDarkly <code>stream</code> or <code>evalx</code> request. Confirm the client id in its path is the <strong>stage-ga</strong> one: <code>63619e1610a3d90b9775aecb</code>.</label></li>
+  <li><input type="checkbox" class="tick" id="pr3"><label for="pr3">Confirm the Stripe Payment Element renders (the accordion, not the classic three-field card form).</label></li>
+  <li><input type="checkbox" class="tick" id="pr4"><label for="pr4">Screenshot both into PAYM-17589.</label></li>
+  <li><input type="checkbox" class="tick" id="pr5"><label for="pr5">Report <strong>released</strong> and <strong>verified</strong> as two separate lines in the squad channel. Do not collapse them into one.</label></li>
+</ul>
+
+<h2 class="sec" id="jira"><span class="sec-num">Section 6</span>Jira evidence template</h2>
+
+<p class="lede">Use the format Marcos used on PAYM-17412. First line is the staging link, then one label plus one inline screenshot per scenario, then the flag states.</p>
+
+<pre><code>Tested in stage: &lt;link to the page or the payment link&gt;
+
+A2 - mapping failure falls back to staging, never production
+!a2-mapping-fallback.png|width=700!
+
+B2 - card form releases the Book button on a tokenisation failure
+!b2-submit-settles.png|width=700!
+
+D2 - expired MFD session shows the load error, no hang
+!d2-session-expired.png|width=700!
+
+F1 - booking engine payment step, Payment Element on, no visual change
+!f1-beng-spe-before.png|width=700!
+!f1-beng-spe-after.png|width=700!
+
+F3 - QA selectors present in classic mode
+!f3-qa-selectors.png|width=700!
+
+Post-release BEng check - stage-ga client id and Payment Element rendering
+!beng-ld-clientid.png|width=700!
+!beng-payment-element.png|width=700!
+
+LaunchDarkly (stage-ga, read only, observed one at a time, no overrides):
+- feature.payment-processing.enable-stripe-payment-element: &lt;state&gt; - &lt;link&gt;
+- feature.payment-processing.use-v3-pay-api-in-pbl: &lt;state&gt; - &lt;link&gt;
+- feature.payment-processing.pay-by-link-front-error-logging: &lt;state&gt; - &lt;link&gt;</code></pre>
+
+<p>Attach screenshots through the Jira attachments API with <code>X-Atlassian-Token: no-check</code>, then post the comment in wiki markup so <code>!file.png|width=700!</code> renders inline.</p>
+
+<details class="appendix">
+<summary>Appendix: where each row's test lives</summary>
+<p>For engineers finding the test behind a row. Spec files are under <span class="spec-path">packages/e2e-tests/tests/</span> in <span class="spec-path">cloudbeds/payment-sdk-workspaces</span> unless stated otherwise. Unit tests sit in the package they test.</p>
+
+<h4>Booking Engine</h4>
+<p><span class="spec-path">tests/payment-sdk/boot-settings.spec.ts</span> - BE-01 to BE-09, plus BE-60 (five Payment Element gating checks), BE-61 (amount 0, PAYM-16388) and BE-62 (BEng object-style Chakra theme, PAYM-16506).<br>
+<span class="spec-path">tests/payment-sdk/card-stripe.spec.ts</span> - BE-12, BE-13, BE-14, BE-15, BE-26.<br>
+<span class="spec-path">tests/payment-sdk/guest-billing-l10n-theme.spec.ts</span> - BE-09, BE-16, BE-18 to BE-21, BE-57 to BE-59.<br>
+<span class="spec-path">tests/payment-sdk/launchdarkly-env.spec.ts</span> - BE-63, BE-64, BE-65.<br>
+<span class="spec-path">tests/payment-sdk/methods.spec.ts</span> - BE-17, BE-36 to BE-48, BE-55, BE-56.<br>
+<span class="spec-path">tests/payment-sdk/next-action.spec.ts</span> - BE-22, BE-23, BE-29 to BE-35.<br>
+<span class="spec-path">tests/payment-sdk/paypal.spec.ts</span> - BE-49 to BE-54.<br>
+<span class="spec-path">tests/payment-sdk/smoke.spec.ts</span> - BE-66.<br>
+<span class="spec-path">tests/stage/sdk-stage.spec.ts</span> - BE-11, BE-25, BE-28.<br>
+<span class="spec-path">packages/payment-sdk/src/__tests__/payload-contract.spec.tsx</span> - BE-10 (beng, pbl, gx presets) and BE-24 (full round trip against the built bundle).<br>
+<span class="spec-path">packages/payment-sdk/src/components/payment-methods/CreditCard/__tests__/CreditCardForm.spec.tsx</span> - BE-27, under "PAYM-17589 submit() always settles".</p>
+
+<h4>Pay by Link</h4>
+<p><span class="spec-path">tests/pay-by-link/load.spec.ts</span> - PBL-01 to PBL-07.<br>
+<span class="spec-path">tests/pay-by-link/errors.spec.ts</span> - PBL-08, PBL-28 to PBL-31.<br>
+<span class="spec-path">tests/pay-by-link/mobile.spec.ts</span> - PBL-09.<br>
+<span class="spec-path">tests/pay-by-link/smoke.spec.ts</span> - PBL-10.<br>
+<span class="spec-path">tests/pay-by-link/status-gates.spec.ts</span> - PBL-12 to PBL-16.<br>
+<span class="spec-path">tests/pay-by-link/terms.spec.ts</span> - PBL-18 to PBL-21.<br>
+<span class="spec-path">tests/pay-by-link/card-success.spec.ts</span> - PBL-22 to PBL-25.<br>
+<span class="spec-path">tests/pay-by-link/declined-pending-expired.spec.ts</span> - PBL-17, PBL-27, PBL-33 to PBL-38.<br>
+<span class="spec-path">tests/pay-by-link/conv-fee-voucher.spec.ts</span> - PBL-39 to PBL-45.<br>
+<span class="spec-path">tests/pay-by-link/a11y.spec.ts</span> - PBL-46.<br>
+<span class="spec-path">tests/pay-by-link/flags.spec.ts</span> - PBL-47 to PBL-49.<br>
+<span class="spec-path">tests/stage/pbl-stage.spec.ts</span> - PBL-11, PBL-26, PBL-32.</p>
+
+<h4>MFD card entry</h4>
+<p><span class="spec-path">tests/tokenization/load-config.spec.ts</span> - MFD-01 to MFD-10, MFD-14, MFD-51 to MFD-53.<br>
+<span class="spec-path">tests/tokenization/fields-validation.spec.ts</span> - MFD-21 to MFD-29, and the skipped MFD-54.<br>
+<span class="spec-path">tests/tokenization/imperative-api.spec.ts</span> - MFD-07 (second check), MFD-31 to MFD-39, and the skipped MFD-55.<br>
+<span class="spec-path">tests/tokenization/card-reader.spec.ts</span> - MFD-41 to MFD-48.<br>
+<span class="spec-path">tests/tokenization/a11y.spec.ts</span> - MFD-49, MFD-50.<br>
+<span class="spec-path">tests/tokenization/smoke.spec.ts</span> - MFD-11.<br>
+<span class="spec-path">tests/stage/tokenization-stage.spec.ts</span> - MFD-12, MFD-30, MFD-40.<br>
+<span class="spec-path">packages/payment-tokenization/src/hooks/__tests__/useGateway.spec.ts</span>, describe "[CRITICAL] useGateway &gt; auth expiry (401)" - MFD-13, MFD-15 to MFD-20.</p>
+
+<h4>Where each suite runs</h4>
+<div class="tw"><table class="plain-table">
+<thead><tr><th>Suite</th><th>Trigger</th></tr></thead>
+<tbody>
+<tr><td>Tier 1 Playwright (Booking Engine, Pay by Link, MFD card entry)</td><td>The <code>E2E tests</code> job on every push or pull request to the main branch.</td></tr>
+<tr><td>Jest in each package</td><td>The <code>Run tests</code> jobs on every push or pull request. The card component's job runs only its tests marked critical, 205 of 989. The session-expiry tests are inside that set.</td></tr>
+<tr><td>Tier 2 staging Playwright</td><td>The <code>E2E staging tests</code> workflow, started by hand, with a real payment link and a staging token.</td></tr>
+</tbody></table></div>
+</details>
+
+<footer class="colophon">
+  <p>Heads stated on this page: PR 492 at <span class="mono">24bb2e18</span>, PR 493 at <span class="mono">0259a368</span>, both verified against GitHub on 2026-09-15. Source documents live in the ai-workspace repo under <span class="mono">docs/tickets/paym/</span>.</p>
+</footer>
+
+</main>
+</div>
+
+<script>
+(function () {
+  var KEY = 'paym17589.ticks.v1';
+  var boxes = Array.prototype.slice.call(document.querySelectorAll('input.tick'));
+  var counter = document.getElementById('tick-count');
+  var state = {};
+
+  try {
+    var raw = window.localStorage.getItem(KEY);
+    if (raw) {
+      var parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') { state = parsed; }
+    }
+  } catch (e) {
+    state = {};
+  }
+
+  function save() {
+    try { window.localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* storage unavailable */ }
+  }
+
+  function render() {
+    if (!counter) { return; }
+    var done = 0;
+    for (var i = 0; i < boxes.length; i++) { if (boxes[i].checked) { done++; } }
+    counter.textContent = done + ' of ' + boxes.length + ' ticked';
+  }
+
+  boxes.forEach(function (box) {
+    if (state[box.id] === true) { box.checked = true; }
+    box.addEventListener('change', function () {
+      if (box.checked) { state[box.id] = true; } else { delete state[box.id]; }
+      save();
+      render();
+    });
+  });
+
+  var clear = document.getElementById('clear-ticks');
+  if (clear) {
+    clear.addEventListener('click', function () {
+      boxes.forEach(function (box) { box.checked = false; });
+      state = {};
+      try { window.localStorage.removeItem(KEY); } catch (e) { /* storage unavailable */ }
+      render();
+    });
+  }
+
+  render();
+})();
+</script>

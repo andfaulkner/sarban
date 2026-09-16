@@ -1,6 +1,10 @@
 # Deny everything by default
 *
 
+# graft's local build settings and graph cache — regenerable, never committed.
+/.graft/
+/graft/
+
 # ─── Committed root files ────────────────────────
 !CHANGELOG.md
 !CLAUDE.md
@@ -20,6 +24,10 @@
 !scripts/
 !scripts/**
 scripts/**/node_modules/
+
+# ─── Patches (committed) ───────────────────────
+!patches/
+!patches/**
 
 # ─── Tests (committed) ─────────────────────────
 !tests/
@@ -75,6 +83,3 @@ docs/todos/user/
 # .mcp.json    — developer MCP config
 scripts/__pycache__/
 **/__pycache__/
-
-# graft's local graph cache — regenerable, not committed (run `graft build`).
-/graft/

@@ -1,0 +1,37 @@
+diff --git a/node_modules/@nanonets/graft/dist/context/node-file.js b/node_modules/@nanonets/graft/dist/context/node-file.js
+index c6549a9..7d5e458 100644
+--- a/node_modules/@nanonets/graft/dist/context/node-file.js
++++ b/node_modules/@nanonets/graft/dist/context/node-file.js
+@@ -22,7 +22,7 @@
+  * LLM and without re-reading every node body.
+  */
+ import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, rmSync } from "node:fs";
+-import { join } from "node:path";
++import { join, resolve as __pathResolve } from "node:path";
+ import matter from "gray-matter";
+ import { contentHash, normalizeName } from "../util/id.js";
+ import { relPosix, stripTrailingSlashes } from "../util/paths.js";
+@@ -60,6 +60,23 @@ export function digestSources(sources) {
+ export function contextDirFor(root, override) {
+     if (override)
+         return override;
++    // GRAFT_CONTEXT_MAP="<from>=<to>" redirects a child repo's graph out of the
++    // repo itself (ai-workspace: keeps repos/<child>/graft from ever existing,
++    // so a gitignored child repo stays untouched). <from> maps to <to>/_workspace;
++    // anything under <from>/ maps to <to>/<first path segment under from>.
++    const map = process.env.GRAFT_CONTEXT_MAP;
++    if (map) {
++        const eq = map.indexOf("=");
++        if (eq !== -1) {
++            const from = map.slice(0, eq);
++            const to = map.slice(eq + 1);
++            const abs = __pathResolve(root);
++            if (abs === from)
++                return join(to, "_workspace");
++            if (abs.startsWith(from + "/"))
++                return join(to, abs.slice(from.length + 1).split("/")[0]);
++        }
++    }
+     return join(root, "graft");
+ }
+ /**

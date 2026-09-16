@@ -1052,3 +1052,82 @@ Unchanged: 184 tier 1 (182 pass, 2 documented skips), ~37 s single pass locally.
 
 - Post-release BEng check (LD stream/evalx uses the stage-ga client id; SPE renders on a staging BEng property).
 - Suite follow-ups from tier 2, not changed in PR 492: serialize or per-test PBL links in `pbl-stage.spec.ts`; SPE-aware or card-only `sdk-stage.spec.ts`; tokenization stage spec needs a Cloudbeds-origin host; fix the default PBL host; PBL v3 decline handling and the matching fixture.
+
+## Status - 2026-09-15 - chain step 1: re-verified PR 492/493 state
+
+Confirmed the handoff `tmp/handoffs/paym-17589-pr492-state-2026-09-15.md` (sections 1 and 2) against
+live state: no change from what it recorded. Heads unchanged (492 `24bb2e18`, 493 `0259a368`), both
+`MERGEABLE`/`BLOCKED` with no review decision, `main` still `ahead_by 0`. Checks 11/11 pass on 492,
+9/9 on 493. Review threads: 3 unresolved on 492 (`e2e-create-pbl.sh`, `fixtures.ts`,
+`card-reader.spec.ts`), 2 unresolved on 493 (both on `useGateway.ts`) - same files as recorded.
+Jira PAYM-17589 still "In Progress" with 2 comments; PAYM-17620 and PAYM-17621 both "In Review";
+no ticket found yet for the swallowed SDK field-level errors bug. Added a one-line
+"re-verified, no change" note to the top of handoff section 1. Did not read the PR diff, merge
+anything, or transition the ticket. Next step can proceed straight to the artifact using the
+handoff as-is.
+
+## Status - 2026-09-15 - chain step 2: published the test-doc artifact
+
+**Artifact:** https://claude.ai/code/artifact/6216ec77-4e55-4262-8142-e44091d2c16c
+
+### What was written
+
+`docs/tickets/paym/paym-17589-pr492-test-doc.html` (new, ~104 KB), published as a private artifact
+with favicon 🧾 and the description "Coverage list, PR 492 and 493 state, and the manual staging
+plan for the payment SDK end-to-end suites." Built to the design plan in handoff section 6:
+IBM Plex Serif/Sans/Mono from Google Fonts, teal accent on an off-white ground with a full dark
+palette (bare `:root` tokens, redefined under `@media (prefers-color-scheme: dark)` guarded
+`:root:not([data-theme="light"])` and again under `:root[data-theme="dark"]`), sticky contents rail
+on wide screens, every table in an `overflow-x: auto` wrapper, no em dashes.
+
+Content carried over from `paym-17589-manual-test-plan.md` sections 1 to 6 in full: all 170
+coverage rows with their BE-xx / PBL-xx / MFD-xx refs, the eighteen per-surface gap questions, the
+five PR 493 behaviour changes, the manual plan with Where / How to force / Expected / Evidence on
+every check, the eleven known open bugs, the post-release BEng check and the Jira evidence
+template. Section 7 (the spec appendix) is folded into a collapsed `<details>` at the end, in
+condensed form. The opening block is the live state and the numbered "still needed" list from
+handoff sections 1 and 2, dated, saying plainly that nothing more is needed in the code to merge.
+
+Ticket references updated against the previous doc: open bug 1 (PBL decline) now cites PAYM-17620
+(In Review); the MFD adoption of `onAuthExpired` cites PAYM-17621 (In Review); open bug 2 (PBL
+swallows SDK field-level errors) is marked "no ticket yet" in three places, matching step 1's
+Jira search.
+
+Counts stated on the page: Booking Engine 81 checks, Pay by Link 57, MFD card entry 68, 206
+automated in total; 182 Playwright tests pass with 2 documented skips; 9 staging tests; 13 new
+Jest cases.
+
+The manual plan's 21 checkboxes are real inputs. Their state is kept per viewer in `localStorage`
+under `paym17589.ticks.v1`, every read and write wrapped in try/catch, with a live "n of 21 ticked"
+counter and a "Clear ticks" button. The page renders correctly with no stored state.
+
+### Verified
+
+- PR heads re-checked live with `gh pr view` at run time and stated on the page: **492 at
+  `24bb2e18`**, **493 at `0259a368`**. No change from what step 1 recorded.
+- No em dashes in the file (`grep -c` returns 0).
+- The rendered page could not be inspected: PinchTab's Chrome profile is not signed in to
+  claude.ai, so the artifact URL served the sign-in page. The one allowed look was spent on that
+  attempt and not retried; nothing was republished after the first publish.
+
+### Left for Andrew
+
+1. Approve 493, then 492; merge in that order.
+2. Resolve the five review threads (3 on 492, 2 on 493).
+3. File the ticket for open bug 2 (PBL swallows SDK field-level errors, `Form.tsx:520-532`).
+4. After merge: publish both packages by hand, bump the BEng lockfile, release PBL, then work the
+   manual plan and the post-release BEng check, reporting "released" and "verified" separately.
+5. Open the artifact once signed in and confirm it renders as intended; it can be shared from the
+   page's share menu.
+
+Nothing was merged, no ticket transitioned, nothing posted to Slack or Jira, no LaunchDarkly write.
+
+## Status - 2026-09-15 - chain step 3: verified artifact, wrote Jira handoff, committed
+
+Confirmed `docs/tickets/paym/paym-17589-pr492-test-doc.html` exists, contains `PAYM-17589 Test Plan`,
+and has zero em dashes - no edit needed. Wrote
+`tmp/handoffs/paym-17589-still-needed-2026-09-15.md`: the "still needed" list from handoff section 2
+in Jira wiki markup, artifact URL first, PAYM-17620 and PAYM-17621 linked. Not posted anywhere;
+left for Andrew to decide. Staged and committed exactly the three named files in ai-workspace
+(this workspace root, no worktree): the chain prompt file, the test-doc HTML, and this plan doc.
+Nothing under `repos/` staged. Did not merge, transition the ticket, or post anywhere.
