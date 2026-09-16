@@ -161,6 +161,7 @@ The `docs/reference/` directory contains generated reference documents that map 
 | Document | Contents |
 |----------|----------|
 | `docs/reference/api-route-map.md` | Comprehensive map of every API route to its source repo/file, plus frontend callers, backend-to-backend calls, and gRPC routes |
+| `docs/reference/graft.md` | Graft code graph reference - commands, cross-repo queries, background upkeep, token savings tracking, MCP tools |
 
 These documents are regenerable. To update the API route map, run `./cb regenerate-api-routes` (or the script directly at `scripts/recreate-api-routes/regenerate-api-route-map.sh`).
 
