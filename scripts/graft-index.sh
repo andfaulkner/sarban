@@ -576,6 +576,93 @@ cmd_nodes_stale() {
   return 0
 }
 
+cmd_savings() {
+  local session_dir="$WS_DIR/.cache/session"
+  local legacy_dir="$WORKSPACE/graft/.cache/session"
+
+  if [[ ! -d "$session_dir" && ! -d "$legacy_dir" ]]; then
+    echo "No session data yet."
+    return
+  fi
+
+  command -v jq &>/dev/null || die "jq not found"
+
+  local -a all_files=()
+  local -A seen_ids=()
+
+  # Federation path first (preferred), then legacy, deduplicating by session ID
+  for dir in "$session_dir" "$legacy_dir"; do
+    [[ -d "$dir" ]] || continue
+    for f in "$dir"/*.json; do
+      [[ -f "$f" ]] || continue
+      local sid
+      sid="$(basename "$f" .json)"
+      if [[ -z "${seen_ids[$sid]:-}" ]]; then
+        seen_ids[$sid]=1
+        all_files+=("$f")
+      fi
+    done
+  done
+
+  if [[ ${#all_files[@]} -eq 0 ]]; then
+    echo "No session data yet."
+    return
+  fi
+
+  local total_saved=0 total_billed=0 total_graft=0 total_source=0 session_count=0
+
+  printf "${BOLD}%-14s %10s %10s %8s %8s %10s${RESET}\n" \
+    "Session" "Billed" "Saved" "%" "gReads" "sReads"
+  printf '%.0s─' {1..66}; echo ""
+
+  for f in "${all_files[@]}"; do
+    local sid saved billed greads sreads pct
+    sid="$(basename "$f" .json)"
+    saved="$(jq -r '.savedTokens // 0' "$f")"
+    billed="$(jq -r '.inputTokensBilled // 0' "$f")"
+    greads="$(jq -r '.graftReads // 0' "$f")"
+    sreads="$(jq -r '.sourceReads // 0' "$f")"
+
+    [[ "$billed" == "null" ]] && billed=0
+    [[ "$saved" == "null" ]] && saved=0
+    [[ "$greads" == "null" ]] && greads=0
+    [[ "$sreads" == "null" ]] && sreads=0
+
+    if (( billed > 0 )); then
+      pct="$(awk "BEGIN { printf \"%.1f\", ($saved / ($billed + $saved)) * 100 }")"
+    else
+      pct="0.0"
+    fi
+
+    local short_sid="${sid:0:12}.."
+
+    printf "%-14s %10s %10s %7s%% %8s %10s\n" \
+      "$short_sid" \
+      "$(printf "%'d" "$billed" 2>/dev/null || echo "$billed")" \
+      "$(numfmt --grouping "$saved" 2>/dev/null || echo "$saved")" \
+      "$pct" "$greads" "$sreads"
+
+    total_saved=$((total_saved + saved))
+    total_billed=$((total_billed + billed))
+    total_graft=$((total_graft + greads))
+    total_source=$((total_source + sreads))
+    session_count=$((session_count + 1))
+  done
+
+  printf '%.0s─' {1..66}; echo ""
+
+  local total_pct="0.0"
+  if (( total_billed > 0 )); then
+    total_pct="$(awk "BEGIN { printf \"%.1f\", ($total_saved / ($total_billed + $total_saved)) * 100 }")"
+  fi
+
+  printf "${BOLD}%-14s %10s %10s %7s%% %8s %10s${RESET}\n" \
+    "TOTAL ($session_count)" \
+    "$(numfmt --grouping "$total_billed" 2>/dev/null || echo "$total_billed")" \
+    "$(numfmt --grouping "$total_saved" 2>/dev/null || echo "$total_saved")" \
+    "$total_pct" "$total_graft" "$total_source"
+}
+
 cmd_help() {
   cat <<EOF
 Usage: ./cb graft <command>
@@ -593,6 +680,7 @@ Commands:
   nodes              Regenerate the cross-repo bridge nodes alone
   nodes --background Same, detached and lock-serialized; prints one line, exits immediately
   nodes-stale        Exit 1 if a federation config/package.json is newer than the newest node
+  savings            Show token savings across sessions (billed, saved, % saved, read counts)
   run -- <args>      Run any other graft CLI command (ask, grep, callers, skeleton, map, ...)
                      with the federation-mode environment set
   -h                 Show this help
@@ -628,6 +716,7 @@ main() {
       fi
       ;;
     nodes-stale)    cmd_nodes_stale "$@" ;;
+    savings)        cmd_savings "$@" ;;
     run)            cmd_run "$@" ;;
     -h|--help|help) cmd_help ;;
     *)

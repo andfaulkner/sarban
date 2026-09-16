@@ -241,7 +241,7 @@ run_command() {
       ;;
     graft)
       case "${1:-}" in
-        build|dirs|status|check|nodes|nodes-stale|-h|--help)
+        build|dirs|status|check|nodes|nodes-stale|savings|-h|--help)
           exec "$SCRIPTS_DIR/graft-index.sh" "$@"
           ;;
         *)
