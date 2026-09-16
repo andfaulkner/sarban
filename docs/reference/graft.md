@@ -25,6 +25,7 @@ All commands go through `./cb graft`. Never run bare `graft` or `npx graft` - a 
 | `./cb graft status` | Compare the built index against the current selection. |
 | `./cb graft dirs` | Print each repo's indexed directories. |
 | `./cb graft savings` | Token savings report across sessions. |
+| `./cb graft stats` | Graft's own readout for the latest session: graft-vs-source read mix and tokens saved. |
 
 ## Cross-repo queries
 
@@ -64,11 +65,44 @@ TOTAL (2)      47,611,006    204,600     0.4%       20         29
 - **%** - `saved / (billed + saved)` - the fraction of tokens that weren't needed.
 - **gReads / sReads** - graft retrievals vs raw source-file reads.
 
-Session data lives in `graft/children/_workspace/.cache/session/` (federation path) and `graft/.cache/session/` (legacy path). The command deduplicates and reads both.
+Which commands feed the numbers:
+
+- `./cb graft grep` and `./cb graft callers` (and the MCP `graft_find_all` / `graft_trace_calls`) print a `[graft] tokens saved` header on every hit.
+- `./cb graft ask` prints one too, but only because of the local patch in `patches/` - upstream graft drops the baseline when it fuses results across repos. The MCP `graft_find_code` result is formatted upstream without the header, so MCP asks never contribute to savings.
+- `skeleton` and `map` usually print nothing. Their output is small, so there is little to claim.
+
+The header is also what tells Claude to close a reply with the tally line. No header, no tally.
+
+Session data lives in `graft/children/_workspace/.cache/session/`, one JSON file per Claude Code session. `./cb graft stats` reads the most recent one. `./cb graft savings` reads them all. If a stock graft process ran at the workspace root, its sessions land in `graft/.cache/session/` instead. `./cb graft build` folds those into the workspace directory before removing the root cache, and `savings` reads both while they coexist.
+
+## Keeping the wiring intact
+
+Graft maintains its own wiring. Every session start and every MCP server boot runs a reconcile step that rewrites `.claude/helpers/graft-hooks.cjs`, `.claude/helpers/graft-statusline.cjs`, `.claude/skills/graft/SKILL.md`, and the graft entry in `.mcp.json` from its templates whenever its version stamp is missing or stale. The stamp lives in the cache directory of whatever root graft was running at.
+
+The committed shims point graft at `repos/` and `graft/children/_workspace`. From there graft sees no `.claude/helpers/`, so it never rewrites anything. The workspace stays safe as long as every graft process starts through those shims or through `./cb graft`.
+
+A stock graft process at the workspace root breaks that. It builds a tiny graph of ai-workspace itself under `graft/`, rewrites both shims with an absolute `BAKED` path to one machine's nvm install, and resets the `.mcp.json` entry to `"command": "graft"`. The next `./cb graft build` removes the root graph as a legacy artifact, which also removes graft's stamp, so the next stock process rewrites everything again.
+
+Symptoms:
+
+- `./cb graft stats` says `no session recorded yet`.
+- Replies never end with a `graft saved` tally.
+- The session-start banner reports a graph of about 100 files instead of tens of thousands.
+- `git status` shows the two shims modified with a `BAKED` line.
+
+Recovery:
+
+1. `git checkout -- .claude/helpers/graft-hooks.cjs .claude/helpers/graft-statusline.cjs`
+2. `./cb setup` (its `.mcp.json` step repairs the graft entry from `.mcp.json.example`)
+3. Restart Claude Code so the MCP server picks up the new entry.
+
+The session-start hook prints a one-line warning when it sees either drift.
 
 ## MCP tools
 
 When the graft MCP server is connected, the same queries are available as tools. The MCP server keeps the parsed graph in memory so repeated calls are sub-second.
+
+The `.mcp.json` graft entry must match `.mcp.json.example`: the `npx`-wrapped `mcp repos` command with `GRAFT_CONTEXT_MAP` and the two no-ignore flags set to absolute paths. `./cb setup` writes and repairs it. A stock `"command": "graft"` entry serves the workspace's own graph instead of the selected repos.
 
 | MCP tool | CLI equivalent |
 |---|---|
