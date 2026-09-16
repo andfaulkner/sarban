@@ -45,6 +45,7 @@ const { values: args } = parseArgs({
     "expires-after": { type: "string", default: "5" },
     description: { type: "string", default: "" },
     "auth-payment": { type: "boolean", default: false },
+    "smart-policy": { type: "boolean", default: false },
     "folio-id": { type: "string", default: "0" },
     "inventory-type": { type: "string", default: "reservation_room" },
     "cdp-port": { type: "string", default: "9222" },
@@ -74,6 +75,7 @@ ${BOLD}Optional:${RESET}
   --expires-after DAYS          Days until expiry (default: 5)
   --description TEXT            Private note
   --auth-payment                Auth (hold) instead of charge
+  --smart-policy                Assign to Smart Policy (card-only guest page)
   --folio-id ID                 Folio ID (default: 0)
   --inventory-type TYPE         reservation_room (default), reservation,
                                 group_profile, house_account, accounts_receivable_ledger
@@ -102,7 +104,7 @@ function prompt(rl, question) {
 // PBL creation
 // ---------------------------------------------------------------------------
 
-async function createPBL({ domain, propertyId, reservationRoomId, amount, email, expiresAfter, description, authPayment, folioId, inventoryType }) {
+async function createPBL({ domain, propertyId, reservationRoomId, amount, email, expiresAfter, description, authPayment, smartPolicy, folioId, inventoryType }) {
   const payment = JSON.stringify({
     paid: amount,
     expiresAfter,
@@ -113,6 +115,9 @@ async function createPBL({ domain, propertyId, reservationRoomId, amount, email,
       type: inventoryType || "reservation_room",
       id: String(reservationRoomId),
     },
+    ...(smartPolicy && {
+      metadata: { assign_to_smart_policy: true },
+    }),
   });
   const inventoryObject = JSON.stringify({
     type: inventoryType || "reservation_room",
@@ -314,6 +319,7 @@ async function wizard() {
       expiresAfter: parseInt(args["expires-after"], 10),
       description: args.description,
       authPayment: args["auth-payment"],
+      smartPolicy: args["smart-policy"],
       folioId: args["folio-id"],
       inventoryType: args["inventory-type"],
     });
@@ -360,6 +366,7 @@ async function cli() {
     expiresAfter: parseInt(args["expires-after"], 10),
     description: args.description,
     authPayment: args["auth-payment"],
+    smartPolicy: args["smart-policy"],
     folioId: args["folio-id"],
     inventoryType: args["inventory-type"],
   });

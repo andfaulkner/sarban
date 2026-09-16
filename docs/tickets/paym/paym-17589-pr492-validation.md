@@ -150,4 +150,136 @@ The SDK and tokenization suites are stable over 5 repeats. The PBL suite has two
 - Follow-ups for the e2e package, none blocking merge: regenerate `gateway.tokenex*`, `pay.*`, `load.*` from the captured staging bodies and add `fixture-drift.py` as a gate; exclude Stripe frames from the axe audit; guard `route.abort()` in `PayByLinkApp`; serialize the PBL stage tests or use one link per test; fix the `paylink.` host default; make `sdk-stage.spec.ts` SPE-aware; consider failing fast when a reused local server is not the expected build.
 - Follow-ups for shipped code (belong in the fix PR): unit tests for the 401 -> `onAuthExpired` path and the ref timing; PBL's v3 decline handling (`postSubmitCardV3` ignores `status: "failed"` / `error_message`), which is a pre-existing bug the fixtures hid.
 
+## Step 6 - Behaviour fixes split into PR 493 (2026-09-10)
+
+The 7 behaviour files were split out of PR 492 into `fix/PAYM-17589-sdk-tokenization-behaviour-fixes` -> https://github.com/cloudbeds/payment-sdk-workspaces/pull/493 (base `main` at `f77bf899`), one commit per fix plus `test(pt)` with three `useGateway` cases for the 401 -> `onAuthExpired` path (they do not compile against `main`'s hook, so they have teeth). Test-id hooks stay in 492. 493 was then merged into `feat/PAYM-17589-e2e-tests` (`d7025127`, reconciled with upstream as `476910e5`), so 492's tier 1 keeps passing and merging 493 first leaves 492 with only test code and DOM hooks.
+
+How the split was done and verified: `scripts/psw-validation/split-behaviour-hunks.py` classifies each `-U0` hunk as behaviour or test-id (test-id lines, punctuation-only lines, and JSX attribute re-wrapping whose only new content is `data-testid`). The behaviour patch is applied to `main`'s files. Verification is byte-level: applying the behaviour patch and then the test-id patch must reproduce PR 492's files, and the merge of 493 into 492 must leave the 7 files with an empty diff against `f4ecc2df`. Both held on the final run.
+
+Lesson recorded because the first attempt got it wrong: dropping hunks from a `-U0` diff leaves later hunks with stale new-side start lines, and `git apply --unidiff-zero` then lands them too low. The first fix branch had `CreditCardForm`'s resolve blocks after `return;` (dead code) and `PaymentCardForm`'s `onAuthExpired,` inside comment blocks. Build, `lint:check` and Jest all passed on that broken branch; only the byte-level merge check caught it. The script now renumbers new-side starts after dropping hunks, and the branch was rebuilt and force-pushed (own branch, no PR yet, nobody had pulled) before PR 493 was opened. Two side findings: eslint does not flag unreachable code in this repo, and the `--test-ids` side of the split still places pure-insertion attribute hunks two lines early, which is harmless (that side is never applied) but means the tool is only trusted for the behaviour side.
+
+Still owed after 493 merges: run `psdk.publish_to_npm` / `ptok.publish_to_npm` when a release is wanted (nothing publishes on merge), staging verification per the BEng commitments, then bump consumers.
+
 How to rerun: the four scripts live in `scripts/psw-validation/` (`bundle-diff.sh`, `teeth-check.sh`, `extract-trace-bodies.py`, `fixture-drift.py`) and print their usage when run without arguments. The scratch worktrees used here were removed after the runs; recreate one with `git worktree add --detach <path> <ref>` followed by `npm ci` in it.
+
+## Status - 2026-09-11 - third pass on both PRs
+
+A third review pass read every file on both PRs and fixed what it found. Full record:
+`docs/tickets/paym/paym-17589-third-pass.md`. Summary of what changed since this doc was written:
+
+- Heads moved. 493 is now `0259a368` (was `818497c6` here), 492 is now `24bb2e18` (was
+  `f4ecc2df`). `main` moved from `f77bf899` to `f89dd050`; both branches sit on it.
+- 493's head is **not** an ancestor of 492's - 492 carried the superseded-request fix as its own
+  commit rather than through a merge. Content parity across the 7 behaviour files was verified
+  instead and holds: they differ only by test-id material.
+- Two shipped-code defects found and fixed on 493: `CreditCardForm.submit()` could still hang on
+  three paths the earlier fix did not cover (reachable through a consumer `onError` that throws),
+  and `useGateway` never retried after a 401 because the skip guard included `error`, so a
+  consumer that re-authenticated and passed a fresh `apiToken` stayed stuck - which defeats the
+  `onAuthExpired` feature the PR ships. Both have failing-first tests.
+- Nine test-package fixes on 492: the `route.abort()` teardown race, third-party frames excluded
+  from the PBL axe audit (both step 5 flakes), the `paylink.` host default, serialized PBL stage
+  specs, a fail-fast guard against a mock API from another checkout, the `[PT]` blanket console
+  allowlist, a misnamed mapping test, dead `TEST_IDS` entries, and the `gateway.tokenex*`
+  fixtures regenerated from the staging body captured on 2026-09-09.
+- Step 4's fixture drift is therefore partly closed. The `pbl/load.*`, `pbl/pay.*` and
+  `pbl/status.*` families are deliberately left: making the decline fixture truthful turns the
+  tier 1 decline test red by exposing the PBL v3 decline bug, and that family only drives the
+  pay-by-link project, which could not be run on this machine. It belongs with the PBL fix.
+- Three claims in the earlier docs are corrected in the third-pass doc: the BEng "hang" is
+  covered by `onError`; MFD never passed `validateOnBlur`; and Greptile's P1 was not benign.
+- `/tmp/claude-502/real-bodies` still exists (23 captured responses) and was used for the gateway
+  fixtures. Move it somewhere durable before finishing the PBL families.
+
+Gates: 493 green locally and 9/9 in CI. 492 green locally for lint, all four Jest suites and the
+payment-sdk + tokenization Playwright projects (128 passed / 2 skipped); the pay-by-link project
+could not run locally because port 3000 is held by a dev server from 2026-09-04, and is covered by
+CI's E2E job, which passed at `0b92d152`.
+
+Next: both PRs need an approving review (`mergeStateStatus: BLOCKED`), the five review threads
+need resolving by a writer, and the open product bugs listed in the third-pass doc need tickets.
+
+## Status - 2026-09-11 - step 2: behaviour test list and manual verification plan
+
+Written: `docs/tickets/paym/paym-17589-manual-test-plan.md` (committed) and a parts-1-and-2-only
+copy at `tmp/handoffs/paym-17589-behaviour-test-list-shareable.md` (local, not committed). The
+second file is the artifact Andrew promised the squad after Marcos asked for "a human readable
+format of tests, in a list, so we can review what's covered and get help in ensuring all cases are
+covered". It has no repo paths, no test ids and no appendix, so it can be pasted straight into Jira
+or Confluence.
+
+What was done:
+
+- Fetched `origin` in `repos/payment-sdk-workspaces` and read every spec from a detached worktree
+  at PR 492's head, plus the Jest specs added on 492 and 493. Heads are unchanged from the
+  third-pass doc: 492 `24bb2e18`, 493 `0259a368`.
+- Read every `test(` and `test.skip(` title **and its body**. Several tests assert less than their
+  name; those are recorded as gaps rather than counted as coverage.
+- Built a behaviour coverage list of **206 automated checks** across three surfaces, grouped by
+  user-visible feature rather than by file: Booking Engine 81, Pay by Link 57, MFD card entry 68.
+  Every automated test appears exactly once; parametrised families (per environment, per capture
+  mode) are one row that says how many runs it covers.
+- Recorded the two skipped tests with their real reasons: locking guest contact fields (the
+  behaviour the test describes does not exist in the component) and submitting a Stripe card
+  through the tokenization component (per-iframe fill logic not stable).
+- Wrote the five PR 493 behaviour changes as before/after in plain English, each with the test that
+  proves it and the manual check that confirms it.
+- Wrote the manual plan: preconditions (merge order, nothing publishes on merge, the two manual
+  publish workflows, the BEng lockfile bump, the PBL release workflow, the three LaunchDarkly flags
+  to read and never change), staging properties, then six checklist sections A to F including the
+  DOM-hook and no-visual-regression checks and the QA selector check in classic mode.
+- Carried the eleven known open product bugs forward with current behaviour written down, so Andrew
+  records what he sees rather than expecting a pass. The PBL v3 decline bug is first.
+- Added the post-release BEng check owed to Marcos and the PAYM-17412-format Jira evidence
+  template.
+
+Verified at run time, not taken from earlier steps:
+
+- PR 492: open, head `24bb2e18`, `mergeStateStatus: BLOCKED`, no approving review, 9 checks green
+  and the "E2E tests" job genuinely in progress (started 2026-09-11 19:55 UTC, checked five minutes
+  later).
+- PR 493: open, head `0259a368`, `mergeStateStatus: BLOCKED`, no approving review, 9/9 green.
+- BEng's committed dependency on `@cloudbeds/payment-sdk` is `^5.10.1`; the workspace package is at
+  5.10.1 and the card component at 3.8.14. The working tree has a local yalc override, which is not
+  what ships.
+- Both CI workflows re-read: the `E2E tests` job runs all three tier 1 projects on every push or
+  pull request; `E2E staging tests` is `workflow_dispatch` only and still does not pass the
+  tokenization property or the PBL host (finding 17 of the third pass).
+
+For the next step: nothing in this step changed code. What is still owed is unchanged - an
+approving review on both PRs, merge 493 then 492, resolve the five review threads, and tickets for
+the open product bugs. The scratch worktree used to read PR 492 was removed.
+
+## Status - 2026-09-11 - step 3: BEng coordination prep
+
+Chain step 3. Read the plan docs in order, re-verified PR state at run time (no code changed, no
+posting done):
+
+- PR 493 and PR 492 both still OPEN in `cloudbeds/payment-sdk-workspaces` as of 2026-09-11
+  (`gh pr view` re-check, not taken from earlier steps).
+- `repos/bookingengine-front` on `main`, 12 commits behind origin, not pulled. Its uncommitted
+  `package.json`/`package-lock.json` yalc override was left untouched as instructed; confirmed the
+  committed dependency is `@cloudbeds/payment-sdk: ^5.10.1`.
+- Used `graft grep "@cloudbeds/payment-sdk" --in repos/bookingengine-front/` to enumerate every SDK
+  call site (29 hits, 26 symbols, 25 files) before writing Part A, rather than assuming the three
+  named files were the only consumers.
+- Read `PaymentProcessor.tsx`, `payment.ts`, `Payment.tsx:270-300`, `styles.module.scss`, and
+  `PaymentComponent.tsx`'s `scheduleHeightCheck`/`onRender` wiring directly to verify each BEng-visible
+  claim in the third-pass doc (mapping-env fallback wiring, the `isPaymentSubmitData` guard that
+  makes `paymentMethod` unobservable for ebanking, the CSS selector scoping, and the loading
+  placeholder being inert during `onRender`) rather than repeating them from the doc unchecked.
+- Wrote `tmp/handoffs/paym-17589-beng-coordination.md`: Part A (per-change BEng behaviour table with
+  file:line evidence), Part B (a 7-item staging checklist scoped to what BEng's environment exercises
+  differently - env-specific mapping fallback, DOM/visual check on both flag states, QA selectors,
+  a real payment, bank transfer if offered, the stage-ga LaunchDarkly client id, and BEng's own error
+  path), Part C (the two Slack drafts), and a "what Andrew does next" list (publish order, bump PR
+  owner, who to tag, ticket evidence).
+- Drafted both Slack messages via `/ghost-write-slack-af`: one for `#squad_booking_engine` (under 12
+  lines, links both PRs, states nothing publishes on merge, asks for a named volunteer, points at the
+  shareable test list) and a two-line follow-up for `#squad_payment_proc` to Marcos. Neither posted.
+  No DMs drafted, per standing instruction that decisions go in public channels.
+
+What the next step needs: the BEng Slack message has an open slot for a volunteer's name once
+someone responds. The staging checklist in Part B assumes the SDK has been published and BEng has
+bumped - do not run it before that. Everything else still owed from this doc (approving reviews,
+merge order, the five review threads, tickets for the open product bugs) is unchanged.

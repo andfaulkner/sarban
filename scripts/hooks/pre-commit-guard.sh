@@ -19,6 +19,19 @@ case "$cmd" in
   *) exit 0 ;;
 esac
 
+workspace_root=$(pwd)
+
+# Nested repo clones under repos/ are visible to git enumeration but must
+# never be staged as gitlinks (mode 160000) — only a full guard here catches
+# a `git add` run before this hook existed, or from outside our own guardrail.
+gitlinks=$(git -C "$workspace_root" diff --cached --raw 2>/dev/null | awk '$2 == "160000" {print $NF}')
+if [ -n "$gitlinks" ]; then
+  echo "Blocked: staged gitlink(s) found — nested repo clones must never be committed:" >&2
+  printf '%s\n' "$gitlinks" | sed 's/^/  /' >&2
+  echo "unstage with: git rm --cached <path>" >&2
+  exit 2
+fi
+
 dir="."
 cd_prefix=$(printf '%s' "$cmd" | sed -nE "s/^[[:space:]]*cd[[:space:]]+(\"([^\"]*)\"|'([^']*)'|([^;&|[:space:]]+)).*$/\2\3\4/p")
 c_flag=$(printf '%s' "$cmd" | sed -nE "s/.*git[[:space:]]+-C[[:space:]]+(\"([^\"]*)\"|'([^']*)'|([^[:space:]]+)).*/\2\3\4/p")
