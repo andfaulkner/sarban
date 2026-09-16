@@ -32,6 +32,7 @@ Hotkeys
 - [x] Remove navigation with j and k keys
 
 New jobs
+- [x] Fix pasting multi-line text into the "new job" prompt submitting the job - bracketed paste mode (ESC[200~/201~) now drains the full paste as a block; in the editor it's inserted as text (CRs become newlines), on the main dashboard it's discarded with a flash message
 - [x] Fix Shift-Enter in new job prompt submitting instead of inserting a newline - curses CR->LF translation made Enter and iTerm2's Shift-Enter (bare LF) the same byte; editor now runs with nonl() so LF = newline, CR = submit. `CB_AGENTS_KEYLOG=<file>` logs editor key bytes for future key-encoding debugging
 - [x] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
 - [x] On creating a new job, highlight it immediately when you've submitted it
@@ -41,6 +42,7 @@ New jobs
 - [x] When creating a new job, Shift-Backspace (arrives as ESC[27;2;127~ or ESC[127;2u) acts as plain backspace instead of showing "Unrecognised key"
 - [x] When creating a new job, wrap the text when it passes the right side of the screen.
 - [x] When creating a new job, add skill autocompletion if what you type starts with `/`
+- [ ] Strip `[TAG]` prefixes from the prompt sent to Claude but keep them in the job name - e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`
 
 Notifications
 - [x] Notification click opens a new TAB in the current iTerm2 window (via notification-open-job.sh + the ~/.local/bin/claude wrapper), and closes the throwaway window Claude Code opens

@@ -985,6 +985,8 @@ CATEGORY_COLORS.update(_load_tag_colors())
 # bold black renders as grey on many terminals and muddies the contrast.
 BACKGROUND_PAIRS = {C_BLACK_ON_WHITE}
 
+_PASTE_SEQ = "<PASTE>"
+
 
 def category_attr(cat):
     """curses attribute for a category chip, or None if it has no override."""
@@ -1023,11 +1025,14 @@ class Dashboard:
         self.handoff_exit = False
         self.zombie_mode = False  # z: showing the zombie sub-view
 
+        self._paste_buf = None  # set by _drain_paste when bracketed paste arrives
+
         _init_colors()
         curses.curs_set(0)
         self.scr.keypad(True)
         self.scr.timeout(100)
         self._enable_mouse()
+        self._enable_bracketed_paste()
 
         self.reload()
         if select_id:
@@ -1044,6 +1049,48 @@ class Dashboard:
             )
         except curses.error:
             pass
+
+    def _enable_bracketed_paste(self):
+        sys.stdout.write("\x1b[?2004h")
+        sys.stdout.flush()
+
+    def _disable_bracketed_paste(self):
+        sys.stdout.write("\x1b[?2004l")
+        sys.stdout.flush()
+
+    def _drain_paste(self):
+        """Read remaining bracketed-paste content until ESC[201~.
+
+        Called when _read_escape_seq got [200~ and some content but
+        the end marker wasn't in the nodelay burst. Appends to the
+        partial content already in self._paste_buf.
+        """
+        buf = []
+        cap = 100_000
+        _raw = self.scr.getch
+        while len(buf) < cap:
+            byte = _raw()
+            if byte == -1:
+                continue
+            if byte == 27:
+                trail = ""
+                self.scr.nodelay(True)
+                try:
+                    while True:
+                        nxt = _raw()
+                        if nxt == -1:
+                            break
+                        trail += chr(nxt) if 0 <= nxt <= 255 else ""
+                finally:
+                    self.scr.nodelay(False)
+                    self.scr.timeout(100)
+                if trail == "[201~":
+                    break
+                buf.append("\x1b" + trail)
+                continue
+            if 0 <= byte <= 255:
+                buf.append(chr(byte))
+        self._paste_buf += "".join(buf)
 
     def _read_current(self):
         """Read current.json from the jobs directory."""
@@ -1123,21 +1170,24 @@ class Dashboard:
                 return
 
     def run(self):
-        while True:
-            self.draw()
-            ch = self._getch()
-            if ch == -1:
-                continue
-            if self.flash_msg:
-                self.flash_msg = ""
-            if self.searching:
-                if not self._handle_search_key(ch):
+        try:
+            while True:
+                self.draw()
+                ch = self._getch()
+                if ch == -1:
+                    continue
+                if self.flash_msg:
+                    self.flash_msg = ""
+                if self.searching:
+                    if not self._handle_search_key(ch):
+                        return
+                else:
+                    if not self._handle_key(ch):
+                        return
+                if self.handoff_exit:
                     return
-            else:
-                if not self._handle_key(ch):
-                    return
-            if self.handoff_exit:
-                return
+        finally:
+            self._disable_bracketed_paste()
 
     def _getch(self):
         """
@@ -1169,6 +1219,9 @@ class Dashboard:
         or "b" for meta-b style alt keys). Keys ncurses already translated
         (e.g. the backspace of alt-backspace) are recorded by name, as
         "<KEY_BACKSPACE>", so they are not mistaken for a lone Esc.
+
+        Returns _PASTE_SEQ when a bracketed-paste start marker (ESC[200~)
+        is detected; the paste content is stored in self._paste_buf.
         """
         seq = ""
         self.scr.nodelay(True)
@@ -1176,12 +1229,10 @@ class Dashboard:
             while True:
                 nxt = self.scr.getch()
                 if nxt == -1:
-                    return seq
+                    break
                 if 0 <= nxt <= 255:
                     seq += chr(nxt)
                 else:
-                    # Known editing keys get a stable name (keyname needs
-                    # a live screen, which tests don't have).
                     if nxt == curses.KEY_BACKSPACE:
                         name = "KEY_BACKSPACE"
                     else:
@@ -1194,6 +1245,17 @@ class Dashboard:
         finally:
             self.scr.nodelay(False)
             self.scr.timeout(100)
+        if seq.startswith("[200~"):
+            content = seq[5:]
+            end = "\x1b[201~"
+            idx = content.find(end)
+            if idx >= 0:
+                self._paste_buf = content[:idx]
+            else:
+                self._paste_buf = content
+                self._drain_paste()
+            return _PASTE_SEQ
+        return seq
 
     def _real_escape(self):
         """
@@ -1242,11 +1304,13 @@ class Dashboard:
             seq = self._read_escape_seq()
             if seq == "":
                 return False
+            if seq == _PASTE_SEQ:
+                nlines = self._paste_buf.count("\n") + self._paste_buf.count("\r")
+                self.flash_msg = f"Pasted text ignored ({nlines} lines) — press n first"
+                self._paste_buf = None
+                return True
             decoded = self.decode_csi_key(seq)
             if decoded is None:
-                # Report only numeric CSI key sequences (CSI-u /
-                # modifyOtherKeys). Bare focus/paste sequences (ESC[I,
-                # ESC[O, ESC[200~) are ignored silently so they don't spam.
                 if re.match(r"\[\d", seq):
                     shown = seq.replace("\x1b", "ESC")
                     self.flash_msg = f"Unrecognised key: ESC{shown!r}"
@@ -1635,6 +1699,7 @@ class Dashboard:
         curses.curs_set(0)
         self.scr.timeout(100)
         self._enable_mouse()
+        self._enable_bracketed_paste()
         self.reload()
         self._select_by_id(jid)
 
@@ -1892,9 +1957,17 @@ class Dashboard:
             ch = self._getch()
             if ch == -1:
                 continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == _PASTE_SEQ:
+                    self._paste_buf = None
+                    continue
+                if seq == "":
+                    return False  # real Esc = cancel
+                continue  # other escape sequences: ignore
             if ch == ord("y") or ch == ord("Y"):
                 return True
-            if ch == ord("n") or ch == ord("N") or ch == 27:
+            if ch == ord("n") or ch == ord("N"):
                 return False
 
     def _input_prompt(self, prompt_text, allow_empty=False, initial=""):
@@ -2020,6 +2093,20 @@ class Dashboard:
                 if ch == 27:
                     seq = self._read_escape_seq()
                     self._keylog(f"escape seq={seq!r}")
+                    if seq == _PASTE_SEQ:
+                        text = self._paste_buf or ""
+                        self._paste_buf = None
+                        if multiline:
+                            text = text.replace("\r\n", "\n").replace("\r", "\n")
+                        else:
+                            text = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+                        text = "".join(c for c in text if c == "\n" or (32 <= ord(c) <= 126))
+                        nlines = text.count("\n")
+                        buf = buf[:cur] + text + buf[cur:]
+                        cur += len(text)
+                        if nlines > 0:
+                            self.flash_msg = f"Pasted {nlines + 1} lines"
+                        continue
                     if seq == "" and cands:
                         ac_hidden_for = token  # hide popup, keep editing
                         continue

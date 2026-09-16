@@ -11,6 +11,8 @@
 - [ ] graft: run a scoped `--deep` pass (e.g. one small selected repo) once an API key is agreed, measuring cost first — see docs/investigations/graft-workspace-integration-plan-2026-09-10.md
 - [ ] graft: consider a `graft blast --format markdown` step in `/create-pr` for the PR body — see docs/investigations/graft-workspace-integration-plan-2026-09-10.md
 - [ ] graft: decide whether a ticket worktree under `repos/<parent>-wt-<branch>` should temporarily replace its parent in the index (worktrees aren't selected, so aren't indexed today) — see docs/investigations/graft-workspace-integration-plan-2026-09-10.md
+- [x] agents dashboard: Fix pasting multi-line text into "new job" prompt submitting the job instead of inserting the text
+- [ ] agents dashboard: Strip `[TAG]` prefixes from the prompt sent to Claude when launching a new job via `n` hotkey, but keep the tag in the job name (e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`)
 - [x] slack-catchup: Convert markdown links to clickable terminal hyperlinks (OSC 8)
 - [x] slack-catchup: Store raw NDJSON data and add --prev flag for replay
 - [x] Add todo list location (docs/todos/todo.md) to CLAUDE.md directory structure
