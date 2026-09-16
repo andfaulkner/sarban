@@ -639,7 +639,7 @@ cmd_savings() {
     printf "%-14s %10s %10s %7s%% %8s %10s\n" \
       "$short_sid" \
       "$(printf "%'d" "$billed" 2>/dev/null || echo "$billed")" \
-      "$(numfmt --grouping "$saved" 2>/dev/null || echo "$saved")" \
+      "$(printf "%'d" "$saved" 2>/dev/null || echo "$saved")" \
       "$pct" "$greads" "$sreads"
 
     total_saved=$((total_saved + saved))
@@ -658,8 +658,8 @@ cmd_savings() {
 
   printf "${BOLD}%-14s %10s %10s %7s%% %8s %10s${RESET}\n" \
     "TOTAL ($session_count)" \
-    "$(numfmt --grouping "$total_billed" 2>/dev/null || echo "$total_billed")" \
-    "$(numfmt --grouping "$total_saved" 2>/dev/null || echo "$total_saved")" \
+    "$(printf "%'d" "$total_billed" 2>/dev/null || echo "$total_billed")" \
+    "$(printf "%'d" "$total_saved" 2>/dev/null || echo "$total_saved")" \
     "$total_pct" "$total_graft" "$total_source"
 }
 
