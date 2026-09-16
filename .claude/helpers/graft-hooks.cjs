@@ -3,7 +3,17 @@ const path = require('path');
 const fs = require('fs');
 const { pathToFileURL } = require('url');
 const { execFileSync } = require('child_process');
-const dir = process.env.CLAUDE_PROJECT_DIR || process.cwd();
+
+const WS = path.resolve(__dirname, '..', '..');
+const REPOS_DIR = path.join(WS, 'repos');
+const STORE_DIR = path.join(WS, 'graft', 'children');
+process.env.CLAUDE_PROJECT_DIR = REPOS_DIR;
+process.env.GRAFT_DIR = path.join(STORE_DIR, '_workspace');
+process.env.GRAFT_CONTEXT_MAP = `${REPOS_DIR}=${STORE_DIR}`;
+process.env.GRAFT_NO_GITIGNORE = '1';
+process.env.GRAFT_NO_IGNORE = '1';
+
+const dir = process.env.CLAUDE_PROJECT_DIR;
 
 // The dist/claude dir of @nanonets/graft resolved from a base whose node_modules is searched.
 function fromPkg(base) {
