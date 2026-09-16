@@ -169,9 +169,8 @@ Chain steps are background agents without conversation context. They follow
 CLAUDE.md rules but cannot read the chain-level prose. If a rule is critical
 to the task, restate it in each step's prompt. Common ones:
 
-- **Commit conventions**: conventional commits, lines under 100 chars,
-  `Co-Authored-By: Claude <noreply@anthropic.com>` trailer. Never use
-  `--no-verify`.
+- **Commit conventions**: conventional commits, lines under 100 chars.
+  No AI attribution trailers. Never use `--no-verify`.
 - **Worktree policy**: if the main checkout may be dirty, tell the step to
   use a worktree in the child repo. Never worktree the top-level
   ai-workspace.
