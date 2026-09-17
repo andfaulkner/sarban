@@ -70,7 +70,7 @@ function runHook(fx: { dir: string; binDir: string }): { code: number; stdout: s
   const result = spawnSync('bash', [path.join(fx.dir, 'scripts', 'hooks', 'graft-selection-check.sh')], {
     cwd: fx.dir,
     encoding: 'utf-8',
-    env: { ...process.env, CLAUDE_PROJECT_DIR: fx.dir, PATH: `${fx.binDir}:${process.env.PATH}` },
+    env: { ...process.env, CLAUDE_PROJECT_DIR: fx.dir, HOME: fx.dir, PATH: `${fx.binDir}:${process.env.PATH}` },
   });
   return { code: result.status ?? -1, stdout: result.stdout };
 }
