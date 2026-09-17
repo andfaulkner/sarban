@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { spawnSync } from "node:child_process";
+import fs from "node:fs";
 import path from "node:path";
 import {
   isPRInWindow,
@@ -558,5 +559,30 @@ describe("edge case: rebased commits", () => {
       committerDate: "2026-06-10T12:00:00Z",
     });
     expect(isCommitInWindow(commit, WINDOW)).toBe(true);
+  });
+});
+
+describe("guard: no backslash-escaped f-string quotes (G1-G3 regression)", () => {
+  // The G1-G3 defect was `f"{pr[\"number\"]}"` inside a python3 -c block: a
+  // backslash-escaped quote inside an f-string expression is a SyntaxError
+  // on Python 3.13, and `2>/dev/null || true` let it fail silently.
+  it("standup.sh has no python3 -c block with an escaped quote inside an f-string", () => {
+    const standupSh = fs.readFileSync(
+      path.join(REPO_ROOT, "scripts", "standup.sh"),
+      "utf-8",
+    );
+    expect(/f"[^\n]*\\"/.test(standupSh)).toBe(false);
+  });
+
+  it("every scripts/_standup-*.py file compiles", () => {
+    const scriptsDir = path.join(REPO_ROOT, "scripts");
+    const files = fs
+      .readdirSync(scriptsDir)
+      .filter((f: string) => f.startsWith("_standup-") && f.endsWith(".py"));
+    expect(files.length).toBeGreaterThan(0);
+    for (const file of files) {
+      const result = spawnSync("python3", ["-m", "py_compile", path.join(scriptsDir, file)]);
+      expect(result.status, `py_compile failed for ${file}: ${result.stderr}`).toBe(0);
+    }
   });
 });

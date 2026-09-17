@@ -183,6 +183,7 @@ trap 'rm -rf "$TMPDIR_STANDUP"' EXIT
 if [[ "$ACTIVITY_LOG" == "true" ]]; then
   : > "$TMPDIR_STANDUP/activity_local_commits.tsv"
   : > "$TMPDIR_STANDUP/activity_uncommitted_unpushed.txt"
+  : > "$TMPDIR_STANDUP/activity_unselected_commits.tsv"
 fi
 
 # ─── Lockfile-only filter ────────────────────────────────────────────────────
@@ -323,6 +324,80 @@ for repo in "${QUALIFYING_REPOS[@]}"; do
   fi
 done
 
+# ─── Unselected repos + worktrees (G4, G6, D9) ──────────────────────────────
+# Bounded: only repos/*/ (including *-wt-* worktrees) NOT in selected-repos.txt
+# with in-window commits by this user are surfaced. Selection itself is
+# untouched — ./cb setup still owns it.
+
+declare -A SELECTED_SET=()
+for repo in "${QUALIFYING_REPOS[@]}"; do
+  SELECTED_SET["$repo"]=1
+done
+
+unselected_commits_section=""
+UNSELECTED_REPOS_WITH_ACTIVITY=()
+
+if [[ -d "$REPOS_DIR" ]]; then
+  while IFS= read -r -d '' repo_git_entry; do
+    u_repo_dir="$(dirname "$repo_git_entry")"
+    u_repo_name="$(basename "$u_repo_dir")"
+    [[ -n "${SELECTED_SET[$u_repo_name]:-}" ]] && continue
+
+    u_recent_branches=()
+    while IFS=$'\t' read -r bname bepoch; do
+      [[ -z "$bname" ]] && continue
+      if (( bepoch >= CUTOFF_EPOCH )); then
+        u_recent_branches+=("$bname")
+      fi
+    done < <(git -C "$u_repo_dir" for-each-ref \
+      --sort=-committerdate \
+      --format='%(refname:short)	%(committerdate:unix)' \
+      refs/heads/ 2>/dev/null)
+
+    [[ ${#u_recent_branches[@]} -eq 0 ]] && continue
+
+    declare -A u_seen_hashes=()
+    u_commit_lines=""
+    for branch in "${u_recent_branches[@]}"; do
+      while IFS=$'\x1e' read -r hash subject reltime refs atepoch; do
+        [[ -z "$hash" ]] && continue
+        # G15: refs/heads/ shouldn't surface stash commits, but filter
+        # defensively since this scan reaches repos the main loop never did.
+        [[ "$subject" =~ ^(index|untracked\ files)\ on\  ]] && continue
+        [[ -n "${u_seen_hashes[$hash]+x}" ]] && continue
+        u_seen_hashes["$hash"]=1
+        u_commit_lines+="    $hash - $subject ($reltime)"
+        [[ -n "$refs" ]] && u_commit_lines+=" [$refs]"
+        u_commit_lines+=$'\n'
+        if [[ "$ACTIVITY_LOG" == "true" ]]; then
+          commit_day=$(TZ=America/Toronto date -r "$atepoch" '+%Y-%m-%d')
+          printf '%s\t%s\t%s\t%s\n' "$commit_day" "$u_repo_name" "$hash" "$subject" \
+            >> "$TMPDIR_STANDUP/activity_unselected_commits.tsv"
+        fi
+      done < <(git -C "$u_repo_dir" log "$branch" \
+        --since="$CUTOFF_GIT" \
+        --author="$full_name" --author="$email" \
+        --pretty=format:"%h%x1e%s%x1e%cr%x1e%D%x1e%at" \
+        --abbrev=8 \
+        --no-merges 2>/dev/null || true)
+    done
+    unset u_seen_hashes
+
+    if [[ -n "$u_commit_lines" ]]; then
+      unselected_commits_section+="[$u_repo_name] (not in selected-repos.txt)"$'\n'"$u_commit_lines"
+      UNSELECTED_REPOS_WITH_ACTIVITY+=("$u_repo_name")
+    fi
+  done < <(find "$REPOS_DIR" -mindepth 2 -maxdepth 2 -name .git -print0 2>/dev/null)
+fi
+
+if [[ ${#UNSELECTED_REPOS_WITH_ACTIVITY[@]} -gt 0 ]]; then
+  info "Found in-window commits in ${#UNSELECTED_REPOS_WITH_ACTIVITY[@]} unselected repo(s): ${UNSELECTED_REPOS_WITH_ACTIVITY[*]}"
+fi
+
+# Feeds the PR-fetching section below so unselected repos with real activity
+# also get authored-PR listings and === PR Detail === records.
+PR_SCAN_REPOS=("${QUALIFYING_REPOS[@]}" "${UNSELECTED_REPOS_WITH_ACTIVITY[@]}")
+
 # ─── GitHub activity + PRs (parallelized) ────────────────────────────────────
 
 info "Fetching GitHub activity and PRs..."
@@ -337,7 +412,7 @@ info "Fetching GitHub activity and PRs..."
 (
   if gh api "/users/$github_username/events" --paginate \
       --jq ".[] | select(.created_at > \"$CUTOFF_ISO\") | \"\(.type) \(.repo.name) \(.created_at) \(.payload.action // \"\")\"" \
-      2>/dev/null | head -100 > "$TMPDIR_STANDUP/gh_events"; then
+      2>/dev/null > "$TMPDIR_STANDUP/gh_events"; then
     :
   else
     touch "$TMPDIR_STANDUP/gh_fail_events"
@@ -345,7 +420,7 @@ info "Fetching GitHub activity and PRs..."
 ) &
 GH_EVENTS_PID=$!
 
-# Background: PRs reviewed
+# Background: PRs reviewed (formal reviews only — reviewed-by:)
 (
   if review_json=$(gh api graphql -f query="
 {
@@ -361,15 +436,31 @@ GH_EVENTS_PID=$!
     }
   }
 }" 2>/dev/null); then
-    echo "$review_json" | jq -r '.data.search.nodes[] | "  #\(.number) [\(.state)] \(.title) (\(.repository.name)) — \(.url)"' \
-      > "$TMPDIR_STANDUP/review_prs" 2>/dev/null || true
-    echo "$review_json" | jq -r '.data.search.nodes[] | "\(.repository.name),\(.number)"' \
-      > "$TMPDIR_STANDUP/pr_from_reviewed" 2>/dev/null || true
+    echo "$review_json" | jq -c '.data.search.nodes // []' \
+      > "$TMPDIR_STANDUP/review_prs_raw.json" 2>/dev/null \
+      || echo '[]' > "$TMPDIR_STANDUP/review_prs_raw.json"
   else
     touch "$TMPDIR_STANDUP/gh_fail_review_prs"
+    echo '[]' > "$TMPDIR_STANDUP/review_prs_raw.json"
   fi
 ) &
 REVIEW_PRS_PID=$!
+
+# Background: PRs commented on without a formal review (G8) — reviewed-by:
+# only matches submitted reviews, so a PR you commented on but never
+# approved/requested-changes on is otherwise invisible.
+(
+  if commenter_json=$(gh search issues --commenter="$github_username" \
+      --updated=">=${CUTOFF_DATE}" \
+      --json number,title,url,repository,state \
+      --limit 50 -- org:cloudbeds is:pr 2>/dev/null); then
+    echo "$commenter_json" > "$TMPDIR_STANDUP/commenter_prs_raw.json"
+  else
+    touch "$TMPDIR_STANDUP/gh_fail_commenter_prs"
+    echo '[]' > "$TMPDIR_STANDUP/commenter_prs_raw.json"
+  fi
+) &
+COMMENTER_PRS_PID=$!
 
 # Background: PRs awaiting user's review
 (
@@ -406,22 +497,10 @@ REVIEW_AWAITING_PID=$!
       --created="${CUTOFF_DATE}..${TODAY_DATE}" \
       --json number,title,url,state,createdAt,repository,isDraft \
       --limit 50 -- org:cloudbeds 2>/dev/null); then
-    echo "$created_json" | python3 -c '
-import json, sys
-prs = json.load(sys.stdin)
-for pr in prs:
-    repo = (pr.get("repository") or {}).get("name", "unknown")
-    draft = " (draft)" if pr.get("isDraft") else ""
-    print(f"  #{pr[\"number\"]} [{repo}] {pr[\"state\"]}{draft} created={pr[\"createdAt\"]}")
-    print(f"    URL: {pr[\"url\"]}")
-' > "$TMPDIR_STANDUP/prs_created" 2>/dev/null || true
-    echo "$created_json" | python3 -c '
-import json, sys
-prs = json.load(sys.stdin)
-for pr in prs:
-    repo = (pr.get("repository") or {}).get("name", "unknown")
-    print(f"{repo},{pr[\"number\"]}")
-' > "$TMPDIR_STANDUP/pr_from_created" 2>/dev/null || true
+    echo "$created_json" | python3 "$SCRIPT_DIR/_standup-prs.py" created \
+      > "$TMPDIR_STANDUP/prs_created" 2>/dev/null || true
+    echo "$created_json" | python3 "$SCRIPT_DIR/_standup-prs.py" created-ids \
+      > "$TMPDIR_STANDUP/pr_from_created" 2>/dev/null || true
   else
     touch "$TMPDIR_STANDUP/gh_fail_prs_created"
   fi
@@ -465,8 +544,10 @@ with open(sys.argv[1], "w") as f:
 COMMITS_WINDOW_PID=$!
 
 # Background: authored PRs per repo (batched — 5 concurrent)
+# Includes unselected repos with in-window commit activity (G4/G6/D9) so
+# their PRs surface too, not just their bare commit hashes.
 pr_pids=()
-for repo in "${QUALIFYING_REPOS[@]}"; do
+for repo in "${PR_SCAN_REPOS[@]}"; do
   (
     : > "$TMPDIR_STANDUP/pr_ids_${repo}"
     if ! pr_data=$(gh pr list \
@@ -549,6 +630,7 @@ done
 # Wait for all background jobs
 wait "$GH_EVENTS_PID" 2>/dev/null || true
 wait "$REVIEW_PRS_PID" 2>/dev/null || true
+wait "$COMMENTER_PRS_PID" 2>/dev/null || true
 wait "$REVIEW_AWAITING_PID" 2>/dev/null || true
 wait "$PRS_CREATED_PID" 2>/dev/null || true
 wait "$COMMITS_WINDOW_PID" 2>/dev/null || true
@@ -556,19 +638,26 @@ for pid in "${pr_pids[@]}"; do
   wait "$pid" 2>/dev/null || true
 done
 
+# Merge formal reviews + comment-only PRs (G8) now, before pr_targets below
+# is assembled — pr_from_reviewed must exist by then.
+review_merged=$(python3 "$SCRIPT_DIR/_standup-prs.py" reviewed \
+  --reviewed "$TMPDIR_STANDUP/review_prs_raw.json" \
+  --commenter "$TMPDIR_STANDUP/commenter_prs_raw.json" \
+  --ids-out "$TMPDIR_STANDUP/pr_from_reviewed" 2>/dev/null || true)
+
 # Collect results
 gh_events_section=""
 if [[ -s "$TMPDIR_STANDUP/gh_events" ]]; then
-  gh_events_section="GitHub Events:"$'\n'
-  gh_events_section+="$(sed 's/^/  /' < "$TMPDIR_STANDUP/gh_events")"$'\n'
+  gh_events_section="$(sed 's/^/  /' < "$TMPDIR_STANDUP/gh_events")"$'\n'
 fi
 
-prs_section=""
-for repo in "${QUALIFYING_REPOS[@]}"; do
+authored_prs_section=""
+for repo in "${PR_SCAN_REPOS[@]}"; do
   if [[ -s "$TMPDIR_STANDUP/prs_${repo}" ]]; then
-    prs_section+="$(cat "$TMPDIR_STANDUP/prs_${repo}")"$'\n'
+    authored_prs_section+="$(cat "$TMPDIR_STANDUP/prs_${repo}")"$'\n'
   fi
 done
+prs_section="$authored_prs_section"
 
 prs_created_section=""
 if [[ -s "$TMPDIR_STANDUP/prs_created" ]]; then
@@ -583,7 +672,7 @@ fi
 # ─── Per-PR detail (batched — 8 concurrent) ─────────────────────────────────
 
 pr_targets_raw=""
-for repo in "${QUALIFYING_REPOS[@]}"; do
+for repo in "${PR_SCAN_REPOS[@]}"; do
   [[ -s "$TMPDIR_STANDUP/pr_ids_${repo}" ]] && pr_targets_raw+="$(cat "$TMPDIR_STANDUP/pr_ids_${repo}")"$'\n'
 done
 pr_targets_raw+="$(cat "$TMPDIR_STANDUP/pr_from_created")"$'\n'
@@ -621,30 +710,8 @@ while IFS=',' read -r d_repo d_num; do
   [[ -z "$d_repo" || -z "$d_num" ]] && continue
   detail_file="$TMPDIR_STANDUP/prdetail_${d_repo}_${d_num}"
   [[ -s "$detail_file" ]] || continue
-  block=$(python3 -c '
-import json, sys
-BOTS = {"greptile-apps", "unblocked", "github-advanced-security", "dependabot", "dependabot[bot]"}
-repo, num, me = sys.argv[1], sys.argv[2], sys.argv[3]
-data = json.load(sys.stdin)
-author = (data.get("author") or {}).get("login", "")
-state = data.get("state", "")
-created = data.get("createdAt", "")
-merged = data.get("mergedAt") or "-"
-merged_by = (data.get("mergedBy") or {}).get("login") or "-"
-bucket = "A" if author == me else "B"
-checks = data.get("statusCheckRollup") or []
-total = len(checks)
-success = sum(1 for c in checks if (c.get("conclusion") or c.get("state") or "").upper() in ("SUCCESS", "NEUTRAL"))
-rr = data.get("reviewRequests") or []
-reviewers = [r.get("login") or r.get("name") for r in rr if (r.get("login") or r.get("name")) and (r.get("login") or r.get("name")) not in BOTS]
-rev_str = ", ".join(reviewers) if reviewers else "-"
-print(f"#{num} {repo} | {state} | author={author} | created={created} | merged={merged} by={merged_by} | bucket={bucket} | checks={success}/{total} | reviewers={rev_str}")
-for rv in data.get("reviews") or []:
-    rlogin = (rv.get("author") or {}).get("login", "")
-    if rlogin != me or rlogin in BOTS:
-        continue
-    print(f"  review: {rv.get(\"state\", \"\")} {rv.get(\"submittedAt\", \"\")}")
-' "$d_repo" "$d_num" "$github_username" < "$detail_file" 2>/dev/null || true)
+  block=$(python3 "$SCRIPT_DIR/_standup-prs.py" detail "$d_repo" "$d_num" "$github_username" \
+    --coworkers "$CLAUDE_DIR/coworkers-common.md" < "$detail_file" 2>/dev/null || true)
   [[ -n "$block" ]] && pr_detail_section+="$block"$'\n'
 done <<< "$pr_targets"
 
@@ -665,9 +732,8 @@ else
   gh_status_line="GitHub: ok ($GH_LOGIN)"
 fi
 
-if [[ -s "$TMPDIR_STANDUP/review_prs" ]]; then
-  prs_section+="PRs reviewed:"$'\n'
-  prs_section+="$(cat "$TMPDIR_STANDUP/review_prs")"$'\n'
+if [[ -n "$review_merged" ]]; then
+  prs_section+="$review_merged"$'\n'
 fi
 
 if [[ -s "$TMPDIR_STANDUP/review_awaiting" ]]; then
@@ -677,7 +743,7 @@ fi
 
 # ─── Extract referenced Jira ticket IDs ─────────────────────────────────────
 
-all_text="$OUTPUT$prs_section$gh_events_section$commits_window_section$prs_created_section$pr_detail_section"
+all_text="$OUTPUT$commits_window_section$prs_created_section$pr_detail_section$unselected_commits_section"
 jira_ids=$(echo "$all_text" | grep -oE '[A-Z][A-Z0-9]+-[0-9]+' | sort -u 2>/dev/null || true)
 
 # ─── Jira: assigned + updated in window (background, runs alongside enrichment below) ─
@@ -937,6 +1003,12 @@ else
   DATA_PAYLOAD+="=== No commit activity found in any repo ==="$'\n'
 fi
 
+if [[ -n "$unselected_commits_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== Commits In Unselected Repos ==="$'\n'
+  DATA_PAYLOAD+="$unselected_commits_section"
+fi
+
 if [[ -n "$prs_section" ]]; then
   DATA_PAYLOAD+=""$'\n'
   DATA_PAYLOAD+="=== Pull Requests ==="$'\n'
@@ -959,11 +1031,6 @@ if [[ -n "$pr_detail_section" ]]; then
   DATA_PAYLOAD+=""$'\n'
   DATA_PAYLOAD+="=== PR Detail ==="$'\n'
   DATA_PAYLOAD+="$pr_detail_section"
-fi
-
-if [[ -n "$gh_events_section" ]]; then
-  DATA_PAYLOAD+=""$'\n'
-  DATA_PAYLOAD+="$gh_events_section"
 fi
 
 if [[ -n "$blocker_text" ]]; then
@@ -1000,9 +1067,15 @@ if [[ -n "$slack_blocker_section" ]]; then
   DATA_PAYLOAD+="$slack_blocker_section"$'\n'
 fi
 
+if [[ -n "$gh_events_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== GitHub Events (raw, low signal) ==="$'\n'
+  DATA_PAYLOAD+="$gh_events_section"
+fi
+
 # ─── Check if there's anything to summarize ──────────────────────────────────
 
-if [[ -z "$OUTPUT" && -z "$prs_section" && -z "$gh_events_section" \
+if [[ -z "$OUTPUT" && -z "$unselected_commits_section" && -z "$prs_section" && -z "$gh_events_section" \
       && -z "$prs_created_section" && -z "$commits_window_section" && -z "$pr_detail_section" \
       && -z "$jira_assigned_section" && -z "$slack_messages_section" && -z "$slack_blocker_section" ]]; then
   echo ""

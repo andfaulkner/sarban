@@ -1123,3 +1123,124 @@ cutoff) — no changes needed to the PR/GitHub code on their account. `WINDOW_ST
 `WINDOW_END_ISO`, `COVERS`, `HEADER_HINT`, `ARG_KIND` are new and available if useful. The
 `python3 -c` block introduced in this step (`standup.sh` lines ~131–145) does not contain any
 f-string with a backslash-escaped quote, so it won't trip the D8 guard test.
+
+## Status — 2026-09-17 — step 3: GitHub data
+
+Confirmed on `feat/standup-async-improvements` before starting. Worked in place, no worktrees.
+Only `docs/investigations/cfar-billing-fields-not-showing.md` was untracked and unrelated; never
+staged.
+
+**Built:**
+- `scripts/_standup-prs.py` (new). Stdlib-only. Four subcommands: `created` and `created-ids`
+  (replace `standup.sh:432–440` and `:441–447`), `detail` (replaces `:647–670`, adds `state=` and
+  `squad_reviewers=` per requirement C — `state=` uses the same ladder as the old per-repo
+  `gh pr list` formatter: `MERGED` → `DRAFT` → `APPROVED`/`CHANGES_REQUESTED` → `OPENED`;
+  `squad_reviewers=` parses `.claude/coworkers-common.md` for `GitHub:` → first-name, filtered to
+  `Same squad: true`), and `reviewed` (new — merges the `reviewed-by:` GraphQL result with the new
+  commenter-PR search, dedupes on `(repo, number)`, tags comment-only entries, and writes the
+  merged `repo,number` ids for `pr_targets`). No `python3 -c` block anywhere in this file, so
+  nothing here can reintroduce the G1–G3 defect class.
+- `scripts/standup.sh`:
+  - G1–G3: the three broken `python3 -c` blocks replaced with calls into `_standup-prs.py`.
+    `=== PRs Created In Window ===` and `=== PR Detail ===` both render again.
+  - G4/G6/D9: a new pass after the per-repo loop walks `find repos/ -mindepth 2 -maxdepth 2 -name
+    .git` (matches both real `.git` dirs and worktree `.git` gitdir-pointer files), skips anything
+    in `selected-repos.txt`, and applies the identical recent-branch/author/since commit filter.
+    Matches render under `=== Commits In Unselected Repos ===` with a `(not in selected-repos.txt)`
+    note per repo, and stash-subject lines (`^(index|untracked files) on `) are filtered
+    defensively per G15 even though `refs/heads/`-only scanning shouldn't surface them. Repos with
+    matches feed a new `PR_SCAN_REPOS` array (`QUALIFYING_REPOS` + these) that the authored-PR
+    fetch, the `Pull Requests` collection, and the `pr_targets` collection all now iterate, so
+    unselected-repo PRs get full `=== PR Detail ===` records, not just bare commit hashes. Bounded
+    to repos with actual in-window commits, per D9.
+  - G8: a new background job (`gh search issues --commenter=... --updated=">=..." is:pr`)
+    alongside the existing `reviewed-by:` GraphQL query. Both now write raw JSON instead of
+    formatting inline; `_standup-prs.py reviewed` merges them right after the `wait` block (before
+    `pr_targets` is assembled — merging later, where the old `review_prs`/`review_awaiting`
+    concatenation used to sit, would have fed `pr_targets` too late for the PR-detail fetch loop).
+    Comment-only entries are marked `(comments only)` in `PRs reviewed:`.
+  - G7: dropped `| head -100` from the GitHub events job (the `--jq select(.created_at > cutoff)`
+    filter already existed — only the arbitrary post-filter truncation was the bug). Moved the
+    section to the very end of the payload, relabeled `=== GitHub Events (raw, low signal) ===`.
+  - G13/D11: `all_text` for the Jira ID scrape now excludes `prs_section` entirely (it carried
+    `PRs awaiting your review` and `PRs reviewed:`, both other people's titles) and is built from
+    `$OUTPUT`, `$commits_window_section`, `$prs_created_section`, `$pr_detail_section`, and the new
+    `$unselected_commits_section` — exactly the step-3 task list's enumeration, taken literally
+    over D11's looser "Bucket A sources" prose. One consequence worth flagging: `pr_detail_section`
+    is included unfiltered by bucket (not just Bucket A) because the task list says so explicitly
+    — but this turns out to cost nothing, since the PR Detail line never carries a PR title in the
+    first place (verified: no `title=` field exists in that format), so there is nothing for a
+    Bucket B entry to pollute with. Verified the fix directly: `PRs awaiting your review` in the
+    default run carries RG-6274, RG-6215, PAYM-17668, INT-4148, RINT-230, PS-4171 and none of them
+    leak into `=== Referenced Jira Tickets ===`, which held exactly the 3 tickets legitimately
+    reachable from Bucket A sources (BENG-4441, PAYM-17460, PAYM-17589 — the latter two via branch
+    refs on the user's own worktree commits, not PR titles).
+- `scripts/_standup-activity-log.py`: reads the new `activity_unselected_commits.tsv` (same
+  4-column shape as the existing local-commits TSV) and renders a flat `**Commits In Unselected
+  Repos**` section, grouped by repo, after `**Uncommitted / unpushed**`. Not bucketed per day like
+  the main commit table — the doc only requires the matches be visible under a distinct heading,
+  and a flat list was simpler and sufficient.
+- Guard test (D8, item 7): added to both `.claude/skills/write-standup-info*/tests/unit.test.ts`
+  (edited via Write/Edit — Bash writes under `.claude/skills/` are denied; the async copy required
+  a full `Write` since `cp` is also denied there, then diffed to confirm byte-identical). Two new
+  tests under `describe("guard: no backslash-escaped f-string quotes (G1-G3 regression)")`:
+  a regex assertion that `standup.sh` contains no `f"..."` with a `\"` before the next newline, and
+  a loop that runs `python3 -m py_compile` over every `scripts/_standup-*.py` file. Did not create
+  a new test directory or touch `vitest.config.ts`, per the step-2 note.
+
+**Bug found during verification, not in the plan doc:** none — the shell-variable-parsing bug and
+the `arg_consumed`/`shift` bug from step 2 were the only surprises so far; step 3's changes matched
+their design on the first run.
+
+**Verified (sandbox disabled):**
+- `bash -n scripts/standup.sh` — OK. `python3 -m py_compile scripts/_standup-prs.py
+  scripts/_standup-cutoff.py scripts/_standup-activity-log.py` — OK.
+- `npm test -- --project standup --project standup-async` — 118 tests passed (59 each, byte
+  -identical files, `diff` confirmed empty).
+- Default-window `--activity-log` run: exit 0, ~24s (within the 21–25s step-1 baseline). Every
+  section from step 1's "Current behaviour" table renders, plus the three restored/new ones:
+  `=== PRs Created In Window ===`, `=== PR Detail ===`, `=== Commits In Unselected Repos ===`.
+  `grep -c 'bucket='` and `grep -c 'squad_reviewers='` both return 11, matching. `friday`, `3`, `7`
+  runs: all exit 0, 24–27s, correct `Window start:`/`Covers:`/`Header hint:` values, `bucket=`/
+  `squad_reviewers=` counts equal (23/23 on the 7-day run).
+- G1/G2 ground truth: `gh search prs --author=andrew-s-faulkner --created="2026-09-16..2026-09-17"
+  -- org:cloudbeds` returns the same 5 PRs from step 1's evidence
+  (payment-sdk-workspaces#501/499/498, bookingengine-front#1726, bookingengine-extension#6) — all
+  5 now appear in `=== PRs Created In Window ===` and got `=== PR Detail ===` records, confirmed by
+  exact `#<num> [<repo>]` grep for each.
+- G4/G6 ground truth: `git -C repos/bookingengine-extension log --all --author=<email>
+  --since=2026-09-16` still shows the same 4 BENG-4441 commits from step 1; all 3 appear (one is a
+  merge commit, filtered by `--no-merges` in the new scan too, matching the local per-repo scan's
+  existing behavior) under `=== Commits In Unselected Repos ===`, plus both worktrees
+  (`bookingengine-front-wt-paym17309`, `payment-sdk-workspaces-wt-paym17182`) with their own
+  in-window commits, none of which were visible before this step.
+- G8 ground truth: `gh search issues --commenter=andrew-s-faulkner --updated=">=2026-09-16" --
+  org:cloudbeds is:pr` returns 5 PRs (payment-sdk-workspaces#500/497/493/492, ai-workspace#23); all
+  5 appear in `PRs reviewed:`, with ai-workspace#23 correctly marked `(comments only)` since it has
+  no formal review, and no duplicates against the `reviewed-by:` set.
+- G7: the 7-day run's `=== GitHub Events (raw, low signal) ===` section has 213 lines — confirms
+  the old 100-line cap is gone (step 1 measured 188 events in a 7-day window, this is a slightly
+  wider window today so a higher count is expected either way, but well past 100 either way).
+- G13: confirmed above (Jira ID scrape) — the 10 pre-fix wasted lookups from
+  `PRs awaiting your review` (INT-2208, INT-4148, INT-4427, PS-4171, RG-5945, RG-6215, RG-6274,
+  RINT-230, SEC-2632, PAYM-16865) do not reappear.
+- `grep -i 'xoxp\|SLACK_USER_TOKEN\|JIRA_API_TOKEN'` on every run's output found nothing but the
+  literal `Slack: not configured (set slack_user_id and SLACK_USER_TOKEN in .env...)` status text
+  — no token value ever printed.
+- `npm test` (full suite): 694 passed, 7 failed, all 7 in `tests/cb-agents/unit.test.ts` (a curses
+  `initscr()` failure unrelated to standup) — matches step 7's documented pre-existing/unrelated
+  failure, confirmed by `git diff --stat` showing this branch touches only
+  `.claude/skills/write-standup-info*/tests/unit.test.ts`, `scripts/_standup-activity-log.py`,
+  `scripts/standup.sh`, and the new `scripts/_standup-prs.py`.
+- `git status --short` after every run showed only the one pre-existing untracked doc.
+
+**Deferred, as instructed:** G5 (`gh search commits` is default-branch-only — GitHub-side
+limitation, no fix possible; item 3's unselected-repo local scan is the compensating control,
+confirmed above) and G12 (Jira assignee-only — D12 says not to add a transition query; unchanged).
+
+**For step 4:** `unselected_commits_section`, `PR_SCAN_REPOS`, and `review_merged` are new
+variables available if useful. `gh_events_section` no longer carries an inline `GitHub Events:`
+label (the `=== ... ===` header is added at payload-assembly time instead) — anything that greps
+for the old inline label needs updating. `squad_channel` and the Slack deep-blocker-scan queries
+are entirely unbuilt; nothing in this step touched the Slack block (lines now shifted — search for
+`### Slack: messages + blocker signals` rather than a line number).
