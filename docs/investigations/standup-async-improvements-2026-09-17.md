@@ -1244,3 +1244,122 @@ label (the `=== ... ===` header is added at payload-assembly time instead) — a
 for the old inline label needs updating. `squad_channel` and the Slack deep-blocker-scan queries
 are entirely unbuilt; nothing in this step touched the Slack block (lines now shifted — search for
 `### Slack: messages + blocker signals` rather than a line number).
+
+## Status — 2026-09-17 — step 5: Slack draft renderer and the post script
+
+Confirmed on `feat/standup-async-improvements` before starting (`git branch --show-current`).
+Worked in place, no worktrees. Only `docs/investigations/cfar-billing-fields-not-showing.md` was
+untracked and unrelated; never staged.
+
+**Step 4 had not run yet** (checked: no `squad_channel` in `.env.example`, no rewritten
+`=== Slack Blocker Signals ===` scan in `standup.sh` — only the pre-existing single-query
+version). This step does not own that work and did not do it. Instead the Slack-draft renderer
+keys the `*Blockers*` section off whatever `=== Slack Blocker Signals ===` content exists at run
+time — empty today (no `SLACK_USER_TOKEN` in `.env`), non-empty once step 4 lands — so behavior
+is correct either way and needed no step-4 change to verify.
+
+**Built:**
+- `scripts/_standup-slack-draft.py` (new). Stdlib-only. Reads the same tmp/* artifacts
+  `_standup-activity-log.py` parses (`pr_data_*.json`, `prdetail_*`, `jira_assigned_raw`,
+  `jira_account_id`, the commit TSVs, `commits_window.json`, `slack/day_*`) directly rather than
+  importing that module — its filename has a hyphen (not a valid bare Python import target) and
+  this script only needs the flat Bucket A/B/Jira picture, not the day-by-day bucketing. Renders
+  `=== Slack Draft ===` wrapping a `=== Paste into Slack ===` / `=== End paste ===` block per the
+  task's exact contract: `*<Header hint, capitalized>*` label; one bullet per Bucket A PR (state
+  phrase from the same ladder as `_standup-prs.py`'s `cmd_detail`, ticket key from the PR title,
+  squad reviewer's first name leading the bullet when `reviewRequests` includes one, sorted so
+  same-ticket PRs sit together); one bullet per qualifying standalone Jira ticket (in-window
+  comment, or key seen in a Bucket A commit/PR title, and not already covered by a PR bullet);
+  one bullet per Slack message that references a ticket key or a `/pull/` link (the message's own
+  URL is stripped from the snippet so the trailing permalink stays the only link — see bug below);
+  a `• Reviews:` bullet listing Bucket B PRs by `repo#number`; `*Today*` placeholders from open
+  Bucket A PRs and in-progress tickets (or one placeholder bullet when there's nothing to
+  continue); `*Blockers*` only when `activity_slack_blockers.txt` is non-empty. A no-signal window
+  still renders a valid block (`• Nothing new to report` under the label, a placeholder under
+  `*Today*`) instead of an empty section. `squad_reviewers` is recomputed from
+  `.claude/coworkers-common.md` locally (mirrors `_standup-prs.py`'s `load_squad_first_names`
+  rather than importing it, same hyphen-filename constraint).
+- `scripts/standup.sh`: invocation added right after the activity-log call (my owned insertion
+  point). Also persists the existing `slack_blocker_section` shell variable (plain text, no
+  secrets) to `$TMPDIR_STANDUP/activity_slack_blockers.txt` so the draft script can read it
+  without a second Slack call — a one-line addition at the invocation site, not a change to step
+  4's owned Slack-block lines.
+- `scripts/standup-post.sh` (new, executable). `[--dry-run] [file]`; reads the paste block from a
+  file arg or stdin; strips the `=== Paste into Slack ===` / `=== End paste ===` delimiters if
+  present (a no-op if they're absent, so a bare paste block works too); wraps bare `https://` URLs
+  in `<...>` (Slack webhook mrkdwn needs the brackets the composer supplies automatically); builds
+  `{"text": ...}` with Python's `json.dumps` (no hand-built JSON); posts to `slack_webhook_url`
+  from `.env`; never echoes the webhook value. `--dry-run` prints the payload and exits before any
+  network call. Empty input is rejected before either mode-specific branch runs, so `--dry-run`
+  with no content still fails clearly instead of "succeeding" on nothing.
+- Tests: two new `describe` blocks in
+  `.claude/skills/write-standup-info-async/tests/unit.test.ts` only — `write-standup-info`'s copy
+  is untouched. This matches the plan's port list: P13/P14 are marked async-only ("sync skill may
+  ignore the section" / "only the async skill posts"), so the two test files are expected to
+  diverge from this step on, unlike the shared `resolveArg`/`computeWindow`/guard blocks from
+  steps 2–3. Fixtures live under `tests/mock-data/standup/slack-draft/` (a realistic Bucket A PR
+  with a squad reviewer, a Bucket B PR, a qualifying commented ticket, a qualifying
+  commit-referenced ticket, one notable Slack message, one blocker) and
+  `tests/mock-data/standup/slack-draft-empty/` (a `.gitkeep`-only tmpdir for the no-data path).
+
+**Bug found and fixed during verification, not in the plan doc:** the first draft of
+`notable_slack_bullets` appended the Slack permalink after a message snippet that could itself
+already contain the PR URL being discussed (the same URL that made the message "notable" in the
+first place) — two links in one bullet, violating requirement B's "one link per bullet." Fixed by
+stripping any `https?://` URL out of the message text before truncating it, so the permalink stays
+the bullet's only link. Caught by the manual smoke test before the vitest suite was written, then
+locked in by the "carries at most one bare link per bullet" test and confirmed again on the real
+`--activity-log` run below.
+
+**Verified (sandbox disabled):**
+- `bash -n scripts/standup.sh scripts/standup-post.sh` — OK.
+  `python3 -m py_compile scripts/_standup-slack-draft.py` — OK.
+- `npm test -- --project standup-async` — 73 tests passed (59 pre-existing + 14 new). `npm test --
+  --project standup` — 59 tests passed, untouched (this step's tests live only in the async copy,
+  per the port list).
+- Real `./scripts/standup.sh --activity-log` run (sandbox disabled): exit 0, ~20s (within the
+  21–25s step-1 baseline). Every section through `=== Comprehensive Activity Log ===` still
+  renders, plus the new `=== Slack Draft ===` / `=== Paste into Slack ===` / `=== End paste ===`
+  block. Forbidden-markup grep (`<url|text>`, `**`, `^#`, code fences, `[text](url)`) on the paste
+  block: clean. Per-bullet link count: every `•` line has 0 or 1 `https://` occurrences, none
+  more. Real paste block piped into `./scripts/standup-post.sh --dry-run <file>`: valid JSON via
+  `python3 -m json.tool`, every URL wrapped in `<...>`, exit 0, nothing posted. **Never posted to
+  Slack, not even once** — `.env`'s `slack_webhook_url` value doesn't even parse as a URL (24
+  chars, no `http` prefix; verified only its length and prefix, never its content), so the
+  non-dry-run path was exercised only far enough to confirm it fails cleanly (`slack_webhook_url
+  is not set (or not a URL) in .env`, exit 1, no traceback, no network attempt) rather than
+  crashing with a raw Python `ValueError` traceback as an earlier revision did.
+- Sample real output (from the default window, today):
+  ```
+  *Yesterday*
+  • PR opened for BENG-4441: BENG-4441: Redirect locale JSON and allow CORS on XHR https://github.com/cloudbeds/bookingengine-extension/pull/6
+  • Ruslan: PR opened for PAYM-17589: PAYM-17589: Unit coverage for frontend-logger, card-reader, feature-flag-manager-payments https://github.com/cloudbeds/payment-sdk-workspaces/pull/491
+  • PR merged for ai-workspace#23: feat: graft code graph over selected repos in workspace mode rooted at repos/ https://github.com/cloudbeds/ai-workspace/pull/23
+  • Reviews: payment-sdk-workspaces#497, payment-sdk-workspaces#500
+  *Today*
+  • Continue BENG-4441: BENG-4441: Redirect locale JSON and allow CORS on XHR https://github.com/cloudbeds/bookingengine-extension/pull/6
+  ```
+  No `*Blockers*` section, correctly — `SLACK_USER_TOKEN` is unset, so
+  `activity_slack_blockers.txt` is empty.
+- `grep -i 'xoxp\|SLACK_USER_TOKEN\|JIRA_API_TOKEN\|slack_webhook_url'` over both the run's stdout
+  and stderr: only the literal `Slack: not configured (set slack_user_id and SLACK_USER_TOKEN in
+  .env...)` status text — no value ever printed.
+- `npm test` (full suite): 688 passed, 8 failed (up from step 3's 7), all 8 still confined to
+  `tests/cb-agents/*` (7 in `unit.test.ts`'s curses `initscr()` path, 1 in
+  `attach.test.ts`'s PTY supervisor integration test) — confirmed unrelated by
+  `git diff origin/main..HEAD --stat -- tests/cb-agents/ scripts/cb-agents-dash.py` and
+  `git status --short` on the same paths both being empty; this branch has never touched either.
+  The one extra failure over step 3's count looks like environment flakiness in the PTY test, not
+  a regression this step caused.
+- `git status --short` after every run showed only the one pre-existing untracked doc; after
+  staging, `git status --short` showed exactly the files this step owns (plus that one untracked
+  doc) via `git add --` on explicit paths — no `git add -A`/`git add .` anywhere.
+
+**For step 6:** the async skill's rewrite can point at `=== Slack Draft ===` as the source for the
+paste block — this step already renders it fully paste-ready (delimiters, sections, one link per
+bullet), so per the task's framing the model's job is closer to "rewrite the prose, keep the
+delimiters and links" than "build the block from scratch." `--header-hint` is passed through
+verbatim as `HEADER_HINT` from `standup.sh` — no new derivation needed. The `*Blockers*` section
+will start showing real content once step 4 wires up `squad_channel` and the four-query deep scan;
+nothing here needs to change when that lands, since it only reads
+`activity_slack_blockers.txt`'s presence and content, not how it was produced.

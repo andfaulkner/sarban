@@ -1,0 +1,33 @@
+{
+  "issues": [
+    {
+      "key": "PAYM-99999",
+      "fields": {
+        "status": {"name": "In Progress"},
+        "summary": "Fix billing edge case",
+        "comment": {"comments": []}
+      }
+    },
+    {
+      "key": "PAYM-77777",
+      "fields": {
+        "status": {"name": "In Progress"},
+        "summary": "Investigate flaky test",
+        "comment": {
+          "comments": [
+            {
+              "author": {"accountId": "acct1"},
+              "created": "2026-09-16T14:00:00Z",
+              "body": {
+                "type": "doc",
+                "content": [
+                  {"type": "paragraph", "content": [{"type": "text", "text": "posted an update"}]}
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

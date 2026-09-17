@@ -1,0 +1,3 @@
+Deliberately empty tmpdir fixture: no PRs, no Jira data, no Slack data, no
+blocker file. Used to assert _standup-slack-draft.py degrades to placeholder
+bullets and omits *Blockers* when it has nothing to report.
