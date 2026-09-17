@@ -586,3 +586,183 @@ describe("guard: no backslash-escaped f-string quotes (G1-G3 regression)", () =>
     }
   });
 });
+
+const SLACK_DRAFT_SCRIPT = path.join(REPO_ROOT, "scripts", "_standup-slack-draft.py");
+const STANDUP_POST_SCRIPT = path.join(REPO_ROOT, "scripts", "standup-post.sh");
+const SLACK_DRAFT_FIXTURE = path.join(REPO_ROOT, "tests", "mock-data", "standup", "slack-draft");
+const SLACK_DRAFT_EMPTY_FIXTURE = path.join(
+  REPO_ROOT,
+  "tests",
+  "mock-data",
+  "standup",
+  "slack-draft-empty",
+);
+const COWORKERS_FIXTURE = path.join(
+  REPO_ROOT,
+  "tests",
+  "mock-data",
+  "standup",
+  "coworkers-fixture.md",
+);
+
+/** Runs scripts/_standup-slack-draft.py against a fixture tmpdir and returns stdout. */
+function runSlackDraft(opts: { tmpdir: string; headerHint: string }): string {
+  const result = spawnSync(
+    "python3",
+    [
+      SLACK_DRAFT_SCRIPT,
+      "--tmpdir",
+      opts.tmpdir,
+      "--window-start",
+      "2026-09-16T00:00:00-04:00",
+      "--window-end",
+      "2026-09-17T00:58:00-04:00",
+      "--github-username",
+      "andrew-s-faulkner",
+      "--header-hint",
+      opts.headerHint,
+      "--coworkers",
+      COWORKERS_FIXTURE,
+    ],
+    { encoding: "utf-8" },
+  );
+  if (result.status !== 0) {
+    throw new Error(`_standup-slack-draft.py failed: ${result.stderr}`);
+  }
+  return result.stdout;
+}
+
+/** Extracts the '=== Paste into Slack ===' ... '=== End paste ===' body. */
+function pasteBlock(draft: string): string {
+  const match = draft.match(/=== Paste into Slack ===\n([\s\S]*?)\n=== End paste ===/);
+  if (!match) {
+    throw new Error("draft has no === Paste into Slack === block");
+  }
+  return match[1];
+}
+
+const FORBIDDEN_MARKUP = /<https?:\/\/[^|]*\||\*\*|^#|```|\[[^\]]*\]\(/m;
+
+describe("slack draft", () => {
+  it("wraps a paste-ready block in the paste markers", () => {
+    const draft = runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" });
+    expect(draft).toContain("=== Slack Draft ===");
+    expect(draft).toContain("=== Paste into Slack ===");
+    expect(draft).toContain("=== End paste ===");
+  });
+
+  it("has no forbidden Slack markup anywhere in the paste block", () => {
+    const block = pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }));
+    expect(FORBIDDEN_MARKUP.test(block)).toBe(false);
+  });
+
+  it("carries at most one bare link per bullet", () => {
+    const block = pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }));
+    const bulletLines = block.split("\n").filter((line) => line.startsWith("• "));
+    expect(bulletLines.length).toBeGreaterThan(0);
+    for (const line of bulletLines) {
+      const linkCount = (line.match(/https?:\/\//g) || []).length;
+      expect(linkCount, `too many links in bullet: ${line}`).toBeLessThanOrEqual(1);
+    }
+  });
+
+  it("labels the section from --header-hint, capitalized", () => {
+    expect(pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }))).toContain(
+      "*Yesterday*",
+    );
+    expect(
+      pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "since Friday" })),
+    ).toContain("*Since Friday*");
+  });
+
+  it("leads a Bucket A PR bullet with a squad reviewer's first name", () => {
+    const block = pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }));
+    expect(block).toContain("Leandro: Changes requested for PAYM-12345");
+  });
+
+  it("adds a Reviews bullet listing Bucket B PRs by repo and number", () => {
+    const block = pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }));
+    expect(block).toContain("• Reviews: repo2#501");
+  });
+
+  it("adds a standalone bullet for a qualifying ticket with no PR", () => {
+    const block = pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }));
+    expect(block).toContain("PAYM-99999: Fix billing edge case");
+    expect(block).toContain("PAYM-77777: Investigate flaky test");
+  });
+
+  it("includes *Blockers* only when activity_slack_blockers.txt has content", () => {
+    const withBlockers = pasteBlock(
+      runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }),
+    );
+    expect(withBlockers).toContain("*Blockers*");
+    expect(withBlockers).toContain("waiting on API access from platform team");
+
+    const withoutBlockers = pasteBlock(
+      runSlackDraft({ tmpdir: SLACK_DRAFT_EMPTY_FIXTURE, headerHint: "since Friday" }),
+    );
+    expect(withoutBlockers).not.toContain("*Blockers*");
+  });
+
+  it("degrades to placeholder bullets when the tmpdir has no data", () => {
+    const block = pasteBlock(
+      runSlackDraft({ tmpdir: SLACK_DRAFT_EMPTY_FIXTURE, headerHint: "since Friday" }),
+    );
+    expect(block).toContain("*Since Friday*");
+    expect(block).toContain("Nothing new to report");
+    expect(block).toContain("*Today*");
+    expect(FORBIDDEN_MARKUP.test(block)).toBe(false);
+  });
+});
+
+describe("standup-post", () => {
+  /** Runs scripts/standup-post.sh --dry-run [file] with the given stdin. */
+  function runPostDryRun(input: string, extraArgs: string[] = []) {
+    return spawnSync(STANDUP_POST_SCRIPT, ["--dry-run", ...extraArgs], {
+      input,
+      encoding: "utf-8",
+    });
+  }
+
+  it("prints a valid JSON payload and posts nothing on --dry-run", () => {
+    const result = runPostDryRun(
+      "*Yesterday*\n• Shipped X https://github.com/cloudbeds/x/pull/1\n",
+    );
+    expect(result.status).toBe(0);
+    const payload = JSON.parse(result.stdout);
+    expect(typeof payload.text).toBe("string");
+  });
+
+  it("wraps bare URLs in angle brackets for Slack webhook mrkdwn", () => {
+    const result = runPostDryRun(
+      "*Yesterday*\n• Shipped X https://github.com/cloudbeds/x/pull/1\n",
+    );
+    const payload = JSON.parse(result.stdout);
+    expect(payload.text).toContain("<https://github.com/cloudbeds/x/pull/1>");
+    expect(payload.text).not.toMatch(/[^<]https:\/\/github\.com\/cloudbeds\/x\/pull\/1/);
+  });
+
+  it("strips the paste markers before building the payload", () => {
+    const input =
+      "=== Paste into Slack ===\n*Yesterday*\n• X https://example.com\n=== End paste ===\n";
+    const result = runPostDryRun(input);
+    expect(result.status).toBe(0);
+    const payload = JSON.parse(result.stdout);
+    expect(payload.text).not.toContain("=== Paste into Slack ===");
+    expect(payload.text).not.toContain("=== End paste ===");
+  });
+
+  it("exits non-zero with a clear message on empty input", () => {
+    const result = runPostDryRun("");
+    expect(result.status).not.toBe(0);
+    expect(result.stderr).toMatch(/no content/i);
+  });
+
+  it("keeps *bold*, _italic_, and bullet syntax untouched", () => {
+    const result = runPostDryRun("*Bold* and _italic_\n• bullet one\n");
+    const payload = JSON.parse(result.stdout);
+    expect(payload.text).toContain("*Bold*");
+    expect(payload.text).toContain("_italic_");
+    expect(payload.text).toContain("• bullet one");
+  });
+});

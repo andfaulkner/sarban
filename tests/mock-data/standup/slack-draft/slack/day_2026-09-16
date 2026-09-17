@@ -1,0 +1,18 @@
+{
+  "messages": {
+    "matches": [
+      {
+        "ts": "1758000000.000100",
+        "channel": {"name": "payments_devs"},
+        "text": "PAYM-12345 PR is up for review https://github.com/cloudbeds/repo1/pull/500",
+        "permalink": "https://cloudbeds.slack.com/archives/C1/p1758000000000100"
+      },
+      {
+        "ts": "1758000100.000100",
+        "channel": {"name": "payments_devs"},
+        "text": "just chatting about lunch",
+        "permalink": "https://cloudbeds.slack.com/archives/C1/p1758000100000100"
+      }
+    ]
+  }
+}

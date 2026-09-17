@@ -1,0 +1,2 @@
+2026-09-16 09:15 #payments_devs: waiting on API access from platform team
+    https://cloudbeds.slack.com/archives/C2/p1758001000000100

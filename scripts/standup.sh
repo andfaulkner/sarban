@@ -1098,6 +1098,20 @@ if [[ "$ACTIVITY_LOG" == "true" ]]; then
     --window-end "$WINDOW_END_ISO" \
     --github-username "$github_username"
   echo ""
+
+  # slack_blocker_section is a plain-text render of Slack search matches (no
+  # secrets) — persisted so _standup-slack-draft.py can read it without a
+  # second Slack call. Never echoes SLACK_USER_TOKEN.
+  printf '%s' "$slack_blocker_section" > "$TMPDIR_STANDUP/activity_slack_blockers.txt"
+
+  python3 "$SCRIPT_DIR/_standup-slack-draft.py" \
+    --tmpdir "$TMPDIR_STANDUP" \
+    --window-start "$WINDOW_START_ISO" \
+    --window-end "$WINDOW_END_ISO" \
+    --github-username "$github_username" \
+    --header-hint "$HEADER_HINT" \
+    --coworkers "$CLAUDE_DIR/coworkers-common.md"
+  echo ""
 fi
 
 # ─── Data-only mode: skip Claude handoff ────────────────────────────────────

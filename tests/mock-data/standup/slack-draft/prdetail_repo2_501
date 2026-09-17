@@ -1,0 +1,14 @@
+{
+  "author": {"login": "someone-else"},
+  "createdAt": "2026-09-16T09:00:00Z",
+  "mergedAt": null,
+  "mergedBy": null,
+  "reviews": [{"author": {"login": "andrew-s-faulkner"}, "state": "APPROVED", "submittedAt": "2026-09-16T12:00:00Z"}],
+  "reviewRequests": [],
+  "statusCheckRollup": [],
+  "url": "https://github.com/cloudbeds/repo2/pull/501",
+  "title": "Fix something",
+  "state": "OPEN",
+  "isDraft": false,
+  "reviewDecision": null
+}
