@@ -1,343 +1,299 @@
 ---
 name: write-standup-info-async
-description: Generate an async standup write-up with linked Jira tickets, PRs, and Slack threads
-argument-hint: "[day-name|N] [blockers...] — e.g. friday, thursday, 3"
-tools: Bash, Read, Grep, Glob, ToolSearch, AskUserQuestion
+description: >
+  Generate an async standup update formatted for Slack. One script call gathers
+  git, GitHub, Jira, and Slack, renders the activity log, and pre-builds a
+  composer-safe Slack draft; the skill prints the source-status table, rewrites
+  the draft's prose, and hands back a paste block.
+  Suggest when the user mentions async standup, a written standup, posting a
+  standup to Slack, or a daily update they want to paste into a channel.
+argument-hint: "[day-name|N|YYYY-MM-DD] [--dry-run] [blockers...]"
+allowed-tools:
+  - Bash(./scripts/standup.sh *)
+  - Bash(./scripts/standup-post.sh *)
+  - Read
+  - ToolSearch
+  - mcp__slack__slack_search_public
+  - mcp__slack__slack_search_public_and_private
+  - mcp__slack__slack_read_user_profile
 ---
 
-## Command Overview
+# write-standup-info-async — Async Standup for Slack
 
-This command generates a concise async standup update based on git commits, GitHub activity, Slack activity, and Jira context across all locally selected repositories since a midnight America/New_York boundary. Unlike the verbal standup variant (`/write-standup-info`), this variant formats output for Slack — ticket titles are hyperlinked to Jira, PRs are linked, and Slack threads are linked where relevant.
+## Overview
 
-### Optional Argument: Start Day
+`scripts/standup.sh --activity-log` does all the data gathering: local repo
+scanning, every GitHub query, Jira, Slack (when configured), the Comprehensive
+Activity Log, and a composer-safe `=== Slack Draft ===`. This skill runs it once
+and turns that draft into a paste block. The sibling skill `/write-standup-info`
+produces a spoken standup from the same script.
 
-The user can optionally specify a **day name** — the cutoff becomes **midnight America/New_York on that day**:
+**A default run is two model turns.** Turn 1 fires every call in one message.
+Turn 2 prints and composes. The only thing that adds a turn is the script
+printing `=== Slack MCP Queries To Run ===` (see Turn 2).
 
-- `/write-standup-info-async` — default: since the previous working day, midnight
-- `/write-standup-info-async friday` — since **Friday midnight** (use on **Mondays** to cover Fri–Sun)
-- `/write-standup-info-async thursday` — since **Thursday midnight** (use on **Tuesdays after a holiday Monday**)
+## Input
 
-The user can also pass a **number** of days back, or an **ISO date**, instead:
+`$ARGUMENTS` is a first token (day name, number of days back, ISO date, or
+absent), optionally `--dry-run`, and any remaining text as blocker context.
 
-- `/write-standup-info-async 3` — look back 3 days, midnight boundary
-- `/write-standup-info-async 2026-09-11` — since midnight on that date
+The script decides the window. **Never compute a date, a cutoff, or a day
+boundary yourself.** Pass the first token through verbatim; strip `--dry-run`
+and the blocker text before passing.
 
-Any text after the day name, number, or date is treated as blocker/context input.
+All boundaries are midnight America/New_York. The window always ends now.
 
-**Parsing rules for the first token:**
-1. Day name (monday–sunday, case-insensitive, abbreviations accepted): use midnight America/New_York on the most recent past occurrence strictly before today.
-2. Positive integer: use as days-back from today.
-3. `YYYY-MM-DD`: use midnight America/New_York on that date.
-4. Anything else or absent: default to the previous working day, midnight.
+| First token | Window start |
+|---|---|
+| absent | 00:00 on the previous working day (Mon–Fri) |
+| day name (`friday`, `fri`) | 00:00 of the day **after** that day — it names the last day your previous update already covered |
+| positive integer `N` | 00:00 on the day N calendar days before today |
+| `YYYY-MM-DD` | 00:00 on that day |
 
-### How Arguments Are Passed
+```
+Monday, no argument            → Friday 00:00 (weekend rolls back to Friday)
+Monday, "thursday"             → Friday 00:00 (same window as the default)
+Monday, "friday"               → Saturday 00:00 (weekend only)
+Tuesday after a holiday Monday → "wednesday" gives Thursday 00:00
+Any day, "2026-09-11"          → Sep 11 00:00 — the unambiguous form
+/write-standup-info-async 3 --dry-run         → raw data only
+/write-standup-info-async friday blocked on X → include blocker note
+```
 
-Arguments appear at the very end of this prompt as `ARGUMENTS: <value>`. If absent, use default behavior.
+A day name always resolves to the most recent occurrence strictly before today.
+`STANDUP_NOW=<ISO datetime>` overrides "now" for the whole script — for tests
+and for backfilling a missed day.
 
-## Setup: Load User Config
+## Turn 1 — Fire everything in one message
 
-Read `.env` at the repository root for:
-- `full_name` — filter git commits by author
-- `email` — filter git commits by author
-- `github_username` — query GitHub activity
-- `slack_webhook_url` — Slack incoming webhook URL for posting (optional)
+Put **all three** of these calls in a single message. Do not run them one at a
+time, and do not wait for one before firing the next.
 
-If `.env` doesn't exist, tell the user to create it from `.env.example` and stop.
-If `slack_webhook_url` is empty or missing, the command will still generate the standup but skip posting (copy-paste mode only).
+### 1. Load MCP tools
 
-## Data Accuracy Rules
+```
+ToolSearch("select:mcp__slack__slack_search_public_and_private,mcp__slack__slack_read_user_profile")
+```
 
-These rules are non-negotiable. Violations have caused repeated corrections in past sessions.
+Loaded only so they are ready if the script asks for them. Do not call them in
+this turn.
 
-### Slack search syntax
-- **Always use Slack user IDs** (e.g., `from:<@U12345>`) for Slack queries, never display names (e.g., NOT `from:@Andrew Faulkner`). Display-name queries silently return zero results.
-- To find the user ID: read `.env` for `slack_user_id`. If empty or missing, look it up via `mcp__slack__slack_search_users` using the `full_name` from `.env`, then use the returned user ID for all queries.
+### 2. Run the script — **sandbox disabled**
 
-### PR attribution timing
-- **Attribute PRs by creation date**, not push/update/merge date. A PR created on Monday and pushed on Tuesday belongs to Monday's standup window.
-- When searching GitHub PRs, use `--created=RANGE` (not `--updated`).
-- The standup.sh script already handles this correctly — do not override its timestamps.
-
-### Tool availability
-- **At startup, verify every data source** (GitHub CLI, Slack MCP, Jira MCP, Calendar MCP) and print a status table with ✅/❌ before gathering data.
-- **If any MCP tool is unavailable**, state it explicitly in the output: "Note: Slack data unavailable — standup reflects git/GitHub activity only."
-- **Never silently produce partial output.** The user must know what's missing so they can supplement manually.
-
-### Bucket A / Bucket B classification
-- **Bucket A (own work):** PRs authored by the user (created in window), commits authored by the user. Eligible for primary standup bullets.
-- **Bucket B (review-only):** PRs the user reviewed, approved, or merged but did NOT author. Eligible ONLY for a "Reviews" summary bullet.
-- A Bucket B PR NEVER becomes a primary standup line item.
-
-### Completeness and concision
-- **Scan ALL active work-in-progress** (uncommitted changes, recently-touched branches, active PRs) before composing the output — never compose from a partial picture.
-- Filter out trivial/minor items unless explicitly requested.
-- Prefer concise summaries by default; expand only on request.
-
-## Step 1: Parallel Data Gathering
-
-**DO NOT compute the time window yourself.** The script calculates it correctly from the argument you pass. You will extract the cutoff from its output for use in Slack queries.
-
-**CRITICAL: Fire ALL of the following tool calls in a SINGLE message.** These are independent and must run concurrently.
-
-### 1a — Git + GitHub Data (via script)
 ```bash
-./scripts/standup.sh --data-only [day-name-or-number-if-provided]
-```
-Pass the user's day-name or number argument directly (e.g., `./scripts/standup.sh --data-only friday`). If no argument, just `./scripts/standup.sh --data-only`.
-
-**Run this with the sandbox disabled (`dangerouslyDisableSandbox: true`).** `gh` cannot reach GitHub from inside the Bash sandbox; the script detects that and exits 2 with an error naming the sandbox. Rerun unsandboxed rather than running `gh` yourself.
-
-You may use `--activity-log` instead of `--data-only` (it implies `--data-only`) to have the script also render the `=== Comprehensive Activity Log ===` section for you.
-
-The script outputs a `Cutoff ISO:` line (e.g., `Cutoff ISO: 2026-05-26T13:00:00Z`) and a `Time window: since ...` line — **extract the `Cutoff ISO` value and use it for ALL subsequent time-bounding** (Slack queries, etc.). Do NOT calculate timestamps yourself.
-
-### 1b — Squad Members
-```
-Read .claude/coworkers-common.md
+./scripts/standup.sh --activity-log [ARGUMENT]
 ```
 
-### 1c — Load Slack MCP Tools
-```
-ToolSearch: select:mcp__slack__slack_search_public_and_private,mcp__slack__slack_read_thread
-```
+Run this with `dangerouslyDisableSandbox: true`. **`gh` cannot reach GitHub from
+inside the Bash sandbox**, so the script checks up front and **exits 2** with
+`[standup] ERROR: gh cannot reach GitHub...`. If you see that, rerun with the
+sandbox disabled. Do **not** fall back to running `gh` yourself, and do not use
+`--allow-partial` unless the user asks for a degraded run. `--activity-log`
+implies `--data-only`.
 
-### 1d — Load Jira MCP Tool
-```
-ToolSearch: select:mcp__claude_ai_Atlassian__getJiraIssue
-```
+### 3. Squad members — `Read .claude/coworkers-common.md`
 
-## Step 2: Slack + Jira Enrichment
+## Turn 2 — Print, then compose
 
-After Step 1 completes, **extract the `Cutoff ISO:` value from the script output** — this is your authoritative cutoff timestamp for all time-bounding below. Do NOT recompute or estimate the cutoff yourself.
+Print these in order. The paste block is **last**, so it sits at the bottom of
+the terminal where it is easy to copy.
 
-Fire these MCP calls **in parallel** in a single message:
-
-### 2a — Slack: Your Activity
-
-Search for messages you sent or that mention you within the standup time window.
-**Use Slack user ID syntax** (from `.env` `slack_user_id`), NOT display names:
-```
-mcp__slack__slack_search_public_and_private
-query: "from:<@SLACK_USER_ID>"
-```
-Look for: discussions, questions answered, decisions made, reviews discussed, work coordination. Capture Slack thread URLs for linking in the async standup.
-
-### 2b — Slack: #payment_devs PR Context
-
-Search for PR-related discussion:
-```
-mcp__slack__slack_search_public_and_private
-query: "in:#payment_devs (PR OR pull request OR review OR merged)"
-```
-Determine who your PRs are relevant to and capture thread URLs for linking.
-
-### 2c — Slack: Blocker Detection (DEEP SCAN — last 2 days)
-
-**Run MULTIPLE search queries to find blocking signals.**
-
-Query 1 — Direct blocker language from you (use Slack user ID):
-```
-query: "from:<@SLACK_USER_ID> (blocked OR blocking OR waiting on OR stuck OR can't proceed OR need from OR dependent on)"
-```
-
-Query 2 — Others identifying blockers involving you (use Slack user ID):
-```
-query: "<@SLACK_USER_ID> (blocked OR blocking OR waiting OR need OR can you OR are you)"
-```
-
-Query 3 — Stale request threads:
-```
-query: "from:<@SLACK_USER_ID> in:#payment_devs"
-```
-For recent results, read the thread and check if the last message is yours (unanswered question = potential blocker). Capture thread URLs.
-
-Query 4 — Environment/infrastructure blockers:
-```
-query: "in:#payment_devs (down OR broken OR failing OR outage OR degraded)"
-```
-Filter to last 2 days.
-
-A blocker is real if: you explicitly said "blocked", a question went unanswered for 24h+, or an environment issue is preventing work.
-
-### 2d — Jira: Ticket Name Lookup
-
-For each Jira ticket ID in the standup.sh output (under `=== Referenced Jira Tickets ===`):
-```
-mcp__claude_ai_Atlassian__getJiraIssue
-issueKey: <TICKET-ID>
-fields: ["summary"]
-```
-Build a map of ticket ID to ticket name and Jira URL. **Fire all lookups in parallel if >5 tickets.**
-
-## Step 3: PR Classification and Enrichment
-
-The standup.sh script outputs enriched PR data with status classifications:
-- `OPENED` — PR exists, not yet reviewed or merged
-- `DRAFT` — draft PR
-- `APPROVED` — approved, ready to merge
-- `CHANGES_REQUESTED` — reviewer requested changes
-- `MERGED` — merged
-
-**Apply these rules in the standup (using Slack mrkdwn hyperlink format):**
-
-| Status | Standup Language |
-|--------|-----------------|
-| OPENED | `PR opened for <jira-link\|'[ticket name]'> ticket — <pr-link\|PR>` |
-| DRAFT | `Draft PR up for <jira-link\|'[ticket name]'> ticket — <pr-link\|PR>` |
-| APPROVED | `PR approved for <jira-link\|'[ticket name]'> ticket — ready to merge — <pr-link\|PR>` |
-| CHANGES_REQUESTED | `PR for <jira-link\|'[ticket name]'> ticket — addressing review feedback — <pr-link\|PR>` |
-| MERGED | `PR merged for <jira-link\|'[ticket name]'> ticket — <pr-link\|PR>` |
-
-Where `<jira-link>` = `https://cloudbeds.atlassian.net/browse/TICKET-ID` and `<pr-link>` = the PR URL.
-
-**Reviewer identification:**
-1. Cross-reference PR `REVIEWERS` against squad members in `.claude/coworkers-common.md`
-2. If a reviewer is a squad member, put their **first name** at the START of the bullet
-3. Example: `Leandro — PR opened for <https://cloudbeds.atlassian.net/browse/PAYM-123|'Bulk VCC Card Ingestion Page'> ticket, needs your review — <https://github.com/cloudbeds/mfd-payments/pull/456|PR>`
-
-## Step 4: Output — Comprehensive Activity Log
-
-**This section is NOT for Slack posting — it's for the user's reference (plain text, not mrkdwn).**
-
-Output under `=== Comprehensive Activity Log ===`:
-
-- Every commit (hash, subject, branch, time) grouped by repo
-- All uncommitted/staged/unpushed work
-- Every PR with enriched status, reviewers, Jira ticket name, and URL
-- Slack activity highlights (threads, discussions, decisions) with thread URLs
-- Jira tickets referenced (ID, name, URL)
-- PRs awaiting YOUR review
-- Blocker signals from Slack
-- Cross-repo patterns
-
-## Step 5: Output — Async Standup (Slack mrkdwn)
-
-The standup MUST use **Slack mrkdwn format** — directly copy-pasteable into Slack.
-
-**Slack mrkdwn rules:**
-- Links: `<url|display text>` (NOT `[display text](url)`)
-- Bold: `*bold*` (NOT `**bold**`)
-- Italic: `_italic_` (NOT `*italic*`)
-- Bulleted lists: `- ` or `• ` both work
-- No heading syntax — use `*bold*` for section labels
-
-**Structure:**
-```
-- <https://cloudbeds.atlassian.net/browse/TICKET-ID|Ticket title> brief status — <https://github.com/cloudbeds/repo/pull/N|PR>
-  - Sub-detail if needed
-- Another work item
-
-*Next:*
-- What's planned
-```
-
-**PR language — MUST follow classification rules from Step 3 using Slack hyperlink format.**
-
-**Include Slack-sourced activity.** Link to Slack threads where relevant: `<slack-thread-url|thread>`.
-
-**Formatting rules:**
-- MUST output in Slack mrkdwn format
-- MUST hyperlink Jira ticket titles using `<url|text>` syntax
-- MUST hyperlink PR references using `<url|text>` syntax
-- MUST NOT use bare ticket IDs without links
-- SHOULD describe work in terms of both technical change and problem solved
-- SHOULD mention repos when it adds clarity
-- DO NOT include minor config/tooling changes unless significant
-
-## Step 6: Output — Suggested Next Steps (Slack mrkdwn)
-
-Generate a prioritized list of 3-6 items using Slack mrkdwn format:
+### 2a. Status table — from the script's `=== Source Status ===` lines
 
 ```
-*Suggested next steps:*
-- _[In progress]_ Finish and open PR for <jira-link|'VCC bulk ingestion'> work in mfd-payments
-- _[Merge ready]_ Merge approved PR for <jira-link|'payment error reporting'>
-- _[Unblock team]_ Review Leandro's <pr-link|PR #567> in mfd-common (3 days waiting)
-- _[Follow up]_ Reply to <slack-link|Cindy's question> in #payment_devs
+Data source status:
+  GitHub CLI       ✅ andrew-s-faulkner
+  Jira             ✅ ok
+  Slack            ✅ via script (user-ID search)
+  Gmail            ❌ not available — email activity excluded
+  Breadcrumbs      ❌ not installed — local session work excluded
 ```
+
+Copy the GitHub / Jira / Slack rows verbatim (`ok`, `not configured`,
+`failed (...)`, `ok ... — degraded: ...`). Gmail and Breadcrumbs are always ❌.
+If GitHub is `failed`, the script already exited 2 and there is nothing to
+compose — say so and stop. If Jira failed, continue with the ❌.
+
+**HARD RULE:** Never silently produce partial output. Every gap appears here.
+
+### 2b. Slack MCP queries (only if the script printed them)
+
+If the output contains `=== Slack MCP Queries To Run ===`, run **exactly** the
+queries listed there with `mcp__slack__slack_search_public_and_private`, all in
+one message. This is the one case that costs an extra turn. Do not rewrite,
+merge, drop, or invent a query, and do not substitute a channel or a date of
+your own. Page past the first 20 results — a busy day truncates otherwise. Fold
+the results into the activity log's day sections and into `*Blockers*`.
+
+If that section is absent, the script already did the Slack work and printed
+`=== Slack Messages In Window ===` and `=== Slack Blocker Signals ===`. Use
+those and make no Slack calls.
+
+### 2c. Print the activity log verbatim
+
+The script's `=== Comprehensive Activity Log ===` block is the reference artifact.
+**Print it as-is.** Do not regenerate, re-sort, summarize, or drop lines from it.
+Weave in Slack lines from 2b if that ran; change nothing else.
+
+### 2d. `Suggested next steps`
+
+A reference section, outside the paste block. 3–6 items, e.g.
+`1. [In progress] Finish auth widget — mfd-folio PR #586 needs feedback addressed`.
 
 Priority order:
-1. In-flight work (uncommitted, unpushed, draft PRs)
-2. PRs needing your action (approved to merge, changes requested)
+1. In-flight work (uncommitted, unpushed, draft PRs — from the log's
+   `Uncommitted / unpushed` and `Other open PRs (pre-window)` sections)
+2. PRs needing your action (from `state=`, `checks=`, and `reviewers=` in
+   `=== PR Detail ===`)
 3. PRs awaiting your review (unblock teammates)
 4. Jira follow-through
 5. Slack follow-ups
-6. Prep work (demos, presentations)
 
-## Step 7: Output — Blockers (Slack mrkdwn)
+### 2e. The paste block — print it last
 
-If Step 2c found genuine blockers:
+Start from the script's `=== Slack Draft ===` section. It already carries the
+`=== Paste into Slack ===` / `=== End paste ===` delimiters, the right sections,
+and one link per bullet. **Rewrite the prose only. Keep every link and
+delimiter.**
 
 ```
-*Blockers:*
-- Waiting on API access from platform team (<slack-link|asked 2 days ago>, no response)
-- Staging VCC environment down (<slack-link|reported yesterday>)
+=== Paste into Slack ===
+*Since Friday*
+• Shipped the locale redirect fix for the BE dev tools extension https://github.com/cloudbeds/bookingengine-extension/pull/6
+• Reviews: payment-sdk-workspaces#497, payment-sdk-workspaces#500
+*Today*
+• Land BENG-4441 once review comes back https://cloudbeds.atlassian.net/browse/BENG-4441
+=== End paste ===
 ```
 
-If NO blockers found, omit this section. Do not fabricate blockers.
+- Lead each bullet with the **outcome**, not the PR number. Group bullets by
+  ticket; collapse several PRs serving one goal into one bullet.
+- The section label comes from the script's `Header hint:` line — `*Yesterday*`
+  for a one-working-day window, `*Since <Weekday>*` otherwise.
+- `*Today*` comes from open Bucket A PRs and in-progress tickets, plus any
+  calendar context the user gave you. This skill does not call Calendar.
+- `*Blockers*` only when a real blocking signal exists — from
+  `=== Slack Blocker Signals ===`, the 2b queries, or the user's own blocker
+  text. Omit the section entirely otherwise. Never fabricate a blocker.
+- One link per bullet, at the end: the PR URL for PR items, the Jira browse URL
+  for ticket-only items, a Slack permalink for discussion items.
 
-## Step 8: Review with User (MANDATORY — NEVER SKIP)
+**Composer-safe syntax only.** The Slack composer renders these from pasted
+plain text: `*bold*` labels, `• ` bullets, two-space indent for sub-bullets,
+`_italic_`, and bare URLs (it auto-links them). **Never use** `<url|text>`,
+`[text](url)`, `**`, `#` headings, or code fences — they paste as literal
+characters and the message looks broken.
 
-**THIS STEP IS ABSOLUTELY MANDATORY. NEVER post to Slack without completing this step.**
+## Dry-Run Mode
 
-1. Display the generated standup message (Steps 5-7 combined) in a code block so the user sees exactly what will be posted.
-2. Ask the user to review. Offer: "Would you like to edit anything before posting?"
-3. If the user requests edits, apply them and show updated message.
-4. Repeat until explicit confirmation ("looks good", "post it", "send it", "yes").
-5. Only proceed to Step 9 after clear confirmation.
+If `--dry-run` was passed: print the status table (2a), print the full raw
+script output, then **STOP**. Do not run Slack queries, compose the paste
+block, or post.
 
-**If the user says "no", "cancel", "don't post" — STOP. Do not post.**
+## Review gate and posting
 
-## Step 9: Post to Slack
+After printing the paste block, ask the user plainly: post it, or edit it first?
+Then wait.
 
-Only after explicit user confirmation in Step 8.
+**Paste is the normal path.** Copying the block into Slack posts as the user, in
+whatever channel they choose. Posting is optional: `slack_webhook_url` is an
+incoming webhook, so `./scripts/standup-post.sh` posts **as a bot**, under the
+app's name and icon, in the one channel the webhook is bound to.
 
-If `slack_webhook_url` is empty/missing:
-- Inform the user the message is ready for manual copy-paste
-- Suggest adding a webhook URL to `.env` for auto-posting
-- STOP
+Only on an explicit yes, run the post script on the confirmed text:
 
-If `slack_webhook_url` is present:
 ```bash
-curl -X POST -H 'Content-type: application/json' \
-  --data '{"text":"<the standup message>"}' \
-  "<slack_webhook_url>"
+./scripts/standup-post.sh --dry-run draft.txt   # prints the payload, posts nothing
+./scripts/standup-post.sh draft.txt             # posts
 ```
 
-Check for success (`ok` response). Confirm or show error for manual fallback.
+**Never post without explicit confirmation**, and never post text the user has
+not seen. If they asked for edits, show the revised block and ask again.
 
-## Example Output
+## Reading the script's output
+
+### Bucket A / Bucket B — read `bucket=` from `=== PR Detail ===`
 
 ```
-=== Comprehensive Activity Log ===
-[Dense listing of commits, PRs, Slack activity, Jira tickets...]
-
-=== Standup Summary (for Slack) ===
-
-- PR merged for <https://cloudbeds.atlassian.net/browse/PAYM-15355|'Payment error reporting'> ticket — <https://github.com/cloudbeds/payment-sdk-workspaces/pull/404|PR>
-- Leandro — PR opened for <https://cloudbeds.atlassian.net/browse/PAYM-15400|'Bulk VCC Card Ingestion Page'> ticket, needs your review — <https://github.com/cloudbeds/mfd-payments/pull/456|PR>
-  - Multi-repo changes across mfd-common and mfd-payments
-- Continued on the <https://cloudbeds.atlassian.net/browse/PAYM-15339|PBL v3 migration> — most endpoints converted
-- Discussed PBL test scenarios with Cindy in <https://cloudbeds.slack.com/archives/C04TETL4YE8/p1773765183|this thread>
-
-*Next:*
-- Address VCC PR feedback
-- Finish PBL migration edge cases
-- Start on default error handling in Payment SDK
-
-*Suggested next steps:*
-- _[In progress]_ Finish PBL v3 migration in mfd-payments
-- _[Merge ready]_ Merge approved <https://github.com/cloudbeds/mfd-payments/pull/450|PBL migration PR>
-- _[Unblock team]_ Review Marcos's <https://github.com/cloudbeds/mfd-folio/pull/89|PR #89> in mfd-folio
-- _[Follow up]_ Reply to <https://cloudbeds.slack.com/archives/C04TETL4YE8/p1773800000|Alex's thread> about VCC testing
-
-*Blockers:*
-- Waiting on staging env fix from devops (<https://cloudbeds.slack.com/archives/C01INFRA/p1773700000|asked 2 days ago>)
+#492 payment-sdk-workspaces | OPEN | author=andrew-s-faulkner | created=... |
+merged=... by=... | bucket=A | state=OPENED | checks=12/14 |
+reviewers=leandro,cindy | squad_reviewers=Leandro
 ```
 
-## Notes
+- **`bucket=A`** — the user authored it. Eligible as a primary bullet.
+- **`bucket=B`** — the user only reviewed or merged it. Eligible **only** for
+  the single `• Reviews` bullet.
 
-- Time window always looks back to a midnight America/New_York boundary
-- Common patterns: normal day = default, Monday = `friday`, post-holiday = `thursday`/`friday`
-- Keep concise — same brevity as the verbal standup, just with links added
-- **NEVER post to Slack without showing the user the message first and getting explicit confirmation**
+**HARD RULE:** A Bucket B PR never becomes a primary bullet, however significant
+it looks. Do not recompute the bucket — the script derived it from the real PR
+author. `state=` is `OPENED`, `DRAFT`, `APPROVED`, `CHANGES_REQUESTED`, or
+`MERGED`; use it for phrasing. `squad_reviewers=` holds the first names of squad
+members reviewing it.
+
+### Jira cross-validation — read the assignee-only marker
+
+Under `=== Jira Assigned Updated In Window ===`, a ticket with no comment the
+user authored inside the window prints
+`  (no user activity in window: assignee only)`. Those tickets do **not** become
+standup items — being the assignee alone is not enough. A ticket qualifies when
+it has an in-window comment line, or when its key appears in a Bucket A commit
+or PR title. The query is assignee-scoped, so a ticket the user transitioned but
+does not own will not appear — a known limitation, not a bug to work around.
+
+`=== Commits In Unselected Repos ===` holds work in repos outside
+`.claude/selected-repos.txt`. It counts exactly like the main commit sections.
+
+### PR dates
+
+The script already applies creation-date attribution: a PR belongs to the day it
+was **created**, not the day it was merged or pushed. A merge in-window of a PR
+opened earlier shows up with an `(opened <date>, context only)` note — treat it
+as context, never as a headline.
+
+### A missing or wrong section is a script bug
+
+Report it. `gh`, `gh search`, `gh pr view`, Jira calls, and `curl` to a webhook
+belong in `scripts/`, not in the session. Do not work around a gap by running
+them yourself.
+
+## Data Accuracy Rules (Non-Negotiable)
+
+These have caused repeated corrections in past sessions. They are absolute.
+
+### 1. Slack user IDs only
+Any Slack search you run uses `from:<@USER_ID>`, never `from:@Display Name`.
+Display-name queries silently return zero results.
+
+### 2. PR attribution = creation date
+A PR belongs to the window in which it was **created**; one created Monday and
+merged Tuesday is Monday's work. The script handles this — do not override its
+timestamps or re-derive dates from `updatedAt`.
+
+### 3. Tool unavailability must be explicit
+Every unavailable source appears in the status table, and the update notes
+what's missing (`Note: Slack data unavailable — discussion context excluded.`).
+Never silently produce partial output.
+
+### 4. Do not compute timestamps
+The window comes from the script's `Window start:`, `Window end:`, `Covers:`,
+`Header hint:`, `Cutoff ISO:`, and `Cutoff epoch:` lines. Use `on:YYYY-MM-DD`
+for Slack. Do not calculate UTC offsets or epoch timestamps by hand.
+
+### 5. Bucket B never promotes
+A PR the user only reviewed, approved, or merged (`bucket=B`) belongs in the
+`• Reviews` bullet or nowhere.
+
+### 6. Compose from the whole picture
+The activity log already covers uncommitted work, recently-touched branches, and
+active PRs. Read all of it — never compose from the day headings alone.
+
+### 7. Filter trivial items; stay concise
+Filter trivial/minor items out of the paste block unless asked otherwise. The
+activity log stays exhaustive; the paste block stays short.
+
+## Sensitive content
+
+Filter before composing: HR topics, customer PII, security incidents,
+confidential business discussions, private DMs, private calendar events. Omit
+CAB tickets. Log anything filtered to the terminal, never into the paste
+block — `Filtered from standup: PAYM-XXXX — HR-sensitive`.

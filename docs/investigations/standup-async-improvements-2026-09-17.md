@@ -1363,3 +1363,100 @@ verbatim as `HEADER_HINT` from `standup.sh` — no new derivation needed. The `*
 will start showing real content once step 4 wires up `squad_channel` and the four-query deep scan;
 nothing here needs to change when that lands, since it only reads
 `activity_slack_blockers.txt`'s presence and content, not how it was produced.
+
+## Status — 2026-09-17 — step 6: rewrite the async skill
+
+Confirmed on `feat/standup-async-improvements` before starting. Worked in place, no worktrees.
+Only `docs/investigations/cfar-billing-fields-not-showing.md` was untracked and unrelated; never
+staged. Invoked `/claude-expertise` before writing, per `.claude/rules/skill-creation.md`.
+
+**Scope note:** this step owns the async rewrite only. The plan's step 6 also lists a port into
+`/write-standup-info` (P1–P12); the task brief for this run did not include it, and
+`.claude/skills/write-standup-info/SKILL.md` is untouched here. Step 2 already removed its 9 AM
+references, so the two files do not contradict each other, but the sync skill still describes
+`=== PR Detail ===` without `state=`/`squad_reviewers=`, has no `=== Commits In Unselected Repos
+===` section, and still hand-writes its Slack fallback queries instead of pointing at
+`=== Slack MCP Queries To Run ===`. **That port is still outstanding.**
+
+**Built:** `.claude/skills/write-standup-info-async/SKILL.md`, full rewrite, 299 lines (was 341).
+Written with the Write/Edit tools — Bash writes under `.claude/skills/` are denied.
+
+- Frontmatter: `tools:` replaced with `allowed-tools:` (D1) — `Bash(./scripts/standup.sh *)`,
+  `Bash(./scripts/standup-post.sh *)`, `Read`, `ToolSearch`, and the three Slack MCP tools.
+  `Grep`, `Glob`, and `AskUserQuestion` dropped. Multi-line `description` with a "Suggest when"
+  trigger sentence; `argument-hint: "[day-name|N|YYYY-MM-DD] [--dry-run] [blockers...]"`.
+- **No Calendar.** The plan's async Turn 1 is "ToolSearch, the script, read coworkers — nothing
+  else", so `mcp__claude_ai_Google_Calendar__list_events` is not in `allowed-tools` and the skill
+  does not call Calendar. `*Today*` is built from open Bucket A PRs and in-progress tickets, plus
+  any calendar context the user supplies in the prompt; the file says so explicitly.
+- **No Jira MCP.** The script does Jira itself, so `getJiraIssue` is gone from both the tool list
+  and the body (D1 listed it; the task brief's `allowed-tools` enumeration did not, and nothing in
+  the rewritten flow calls it). Deviation from D1, recorded here.
+- Input section states requirement A's four argument forms as a table plus the Monday,
+  Tuesday-after-holiday, and ISO-date worked examples, with `STANDUP_NOW`. Says in bold that the
+  script decides the window and the skill never computes a date.
+- Turn 1 is one message: `ToolSearch` for the Slack tools, `./scripts/standup.sh --activity-log
+  [ARGUMENT]` with the sandbox disabled, `Read .claude/coworkers-common.md`.
+- Turn 2 in fixed order: 2a status table from `=== Source Status ===`; 2b the conditional
+  `=== Slack MCP Queries To Run ===` block (the only thing that adds a turn, run verbatim, page
+  past 20); 2c the activity log printed verbatim; 2d `Suggested next steps` as a reference section
+  with the sync skill's priority order; 2e the paste block last, built from `=== Slack Draft ===`
+  by rewriting prose only and keeping every link and delimiter.
+- `--dry-run`: status table, raw script output, stop.
+- Review gate: show the block, ask post-or-edit, run `./scripts/standup-post.sh` only on explicit
+  confirmation. States plainly that the webhook posts as a bot in one fixed channel, so pasting is
+  the normal path and posting is optional (D6).
+- Data accuracy rules 1–7 copied from the sync skill, with rule 4 updated to name the new window
+  labels (`Window start:`/`Window end:`/`Covers:`/`Header hint:`/`Cutoff ISO:`/`Cutoff epoch:`).
+  Bucket B never promotes, assignee-only Jira tickets do not qualify, never compute timestamps,
+  never silently produce partial output — all present. No added rule contradicts them.
+- Deleted: the hard-coded `#payment_devs` Slack queries (G9 — the channel name now comes from the
+  script's query block, never from skill text), the per-ticket `getJiraIssue` loop, the Step 3 PR
+  classification table (`state=` and the draft carry it), the inline `curl` to the webhook, and
+  the `*Next:*` / `Suggested next steps` duplication.
+
+**Verified:**
+- `wc -l` = 299 (under the 300 limit).
+- `grep -n 'payment_devs'` — nothing. `grep -niE '9 ?AM|9:00|09:00'` — nothing.
+  `grep -n '^tools:'` — nothing. `grep -n 'getJiraIssue'` — nothing. The only `curl` mention is
+  the prohibition in "A missing or wrong section is a script bug".
+- Every `=== Section ===` named in the file exists in `scripts/` except
+  `=== Slack MCP Queries To Run ===`, which **step 4 has not built yet** (there is still no
+  `squad_channel` in `.env.example` and no rewritten blocker scan in `standup.sh`). The skill
+  handles it conditionally — "if the output contains ... otherwise use the sections the script
+  already printed" — so it is correct both before and after step 4 lands. Same posture step 5 took.
+- `claude -p --no-session-persistence "/write-standup-info-async --dry-run"` (sandbox disabled):
+  printed the status table, then the full raw script output, then stopped with "Dry run stops here.
+  Nothing was posted and no Slack queries were run." No compose, no post.
+- `claude -p --no-session-persistence "/write-standup-info-async"` (sandbox disabled): status
+  table, activity log verbatim, `Suggested next steps`, then the paste block **last**, then the
+  review question "Post it as-is via the webhook ... or edit first?" and a stop. Nothing posted.
+  Forbidden-markup grep on the block (`<url|text>`, `**`, `^#`, code fences, `[text](url)`):
+  clean. Every `•` line carries at most one bare URL.
+
+**Paste block produced by the smoke run** (default window, Thu Sep 17):
+
+```
+=== Paste into Slack ===
+*Yesterday*
+• BENG-4441: fixed the BE dev tools extension so Override Frontend boots a stage booking engine page from the local Vite server with translations resolved. Two PRs up, root cause and test evidence on the ticket https://cloudbeds.atlassian.net/browse/BENG-4441
+• PAYM-17589: added web component Playwright coverage (24 specs) to the shared e2e suite https://github.com/cloudbeds/payment-sdk-workspaces/pull/499
+• PAYM-17589: isolated the PBL preview port and fixed the Stripe Payment Element flake in e2e https://github.com/cloudbeds/payment-sdk-workspaces/pull/498
+• PAYM-17589: pushed fixes to the side-package unit test PR for the feature flag manager and card reader, plus coverage thresholds now enforced in CI https://github.com/cloudbeds/payment-sdk-workspaces/pull/491
+• Wired the graft code graph into ai-workspace: workspace-mode hooks, savings and stats commands, guardrail tests https://github.com/cloudbeds/ai-workspace/pull/23
+• Reviews: Wylan's terminal PRs payment-sdk-workspaces#497 and #500, changes requested on both and pushed reader-matching fixes to #500
+*Today*
+• BENG-4441: verify by hand in my own Chrome, then get reviews on the extension and bookingengine-front PRs https://github.com/cloudbeds/bookingengine-front/pull/1726
+• PAYM-17589: get the three open e2e and unit test PRs through review with Ruslan and Wylan https://github.com/cloudbeds/payment-sdk-workspaces/pull/492
+• Review the two payments PRs in mfd waiting on me https://github.com/cloudbeds/mfd/pull/10733
+=== End paste ===
+```
+
+No `*Blockers*` section, correctly — `SLACK_USER_TOKEN` is unset so
+`activity_slack_blockers.txt` is empty, and the run surfaced no user-reported blocker.
+
+**For step 7:** the `/write-standup-info` port (P1–P12) is unfinished — see the scope note above.
+Step 7's verification loop
+(`grep -ohE '=== [A-Za-z ,()/-]+ ===' .claude/skills/write-standup-info*/SKILL.md`) will report
+`=== Slack MCP Queries To Run ===` as MISSING until step 4 lands; that is expected, not a defect
+in this file.
