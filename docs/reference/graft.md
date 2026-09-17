@@ -77,26 +77,28 @@ Session data lives in `graft/children/_workspace/.cache/session/`, one JSON file
 
 ## Keeping the wiring intact
 
-Graft maintains its own wiring. Every session start and every MCP server boot runs a reconcile step that rewrites `.claude/helpers/graft-hooks.cjs`, `.claude/helpers/graft-statusline.cjs`, `.claude/skills/graft/SKILL.md`, and the graft entry in `.mcp.json` from its templates whenever its version stamp is missing or stale. The stamp lives in the cache directory of whatever root graft was running at.
+Graft maintains its own wiring. Every session start and every MCP server boot runs a reconcile step. If it finds a shim at `.claude/helpers/graft-hooks.cjs`, or a settings entry naming one, or a version stamp for the repo, it re-runs its init: it rewrites the shims with an absolute `BAKED` path to one machine's nvm install, re-merges its hook blocks into `.claude/settings.json`, and resets the `.mcp.json` graft entry to `"command": "graft"`.
 
-The committed shims point graft at `repos/` and `graft/children/_workspace`. From there graft sees no `.claude/helpers/`, so it never rewrites anything. The workspace stays safe as long as every graft process starts through those shims or through `./cb graft`.
+This workspace keeps its graft wiring where graft does not look:
 
-A stock graft process at the workspace root breaks that. It builds a tiny graph of ai-workspace itself under `graft/`, rewrites both shims with an absolute `BAKED` path to one machine's nvm install, and resets the `.mcp.json` entry to `"command": "graft"`. The next `./cb graft build` removes the root graph as a legacy artifact, which also removes graft's stamp, so the next stock process rewrites everything again.
+- `scripts/graft/claude-hook.sh` sets the federation environment and execs the entry. Every graft hook in `settings.json` and the graft statusline line go through it.
+- `scripts/graft/graft-entry.cjs` loads `hooks.js` or `statusline.js` from the installed package. It has no machine-specific path, so it never needs regenerating.
+- Nothing lives at `.claude/helpers/graft-hooks.cjs` or `graft-statusline.cjs`, and no settings entry names them.
 
-Symptoms:
+With nothing to recognise, graft treats the workspace as unwired and leaves it alone. `tests/graft-wiring/unit.test.ts` pins this: no shims in `.claude/helpers`, every hook routed through the wrapper, graft pinned to the exact version the patch was made for, the patch applied, and `.mcp.json.example` in workspace-mode shape.
 
-- `./cb graft stats` says `no session recorded yet`.
-- Replies never end with a `graft saved` tally.
-- The session-start banner reports a graph of about 100 files instead of tens of thousands.
-- `git status` shows the two shims modified with a `BAKED` line.
+Graft can also wire the **user level**. `graft init` without `--no-global` writes a stock shim to `~/.claude/helpers/graft-hooks.cjs`, five hook blocks into `~/.claude/settings.json` that point at it, and a stock `mcpServers.graft` entry into `~/.claude.json`. All three run in every Claude session on the machine, at each project's root, with no federation environment. In this workspace that means a second graph of ai-workspace itself under `graft/`, session files under `graft/.cache/session/`, a stock MCP server per session, and the reconcile that rewrites repo files. The session-start hook warns when either user-level piece is present. To remove them:
 
-Recovery:
+```
+jq '.hooks |= with_entries(.value |= map(select(((.hooks // []) | any(.command // "" | tostring | contains("graft-hooks.cjs"))) | not)))' \
+  ~/.claude/settings.json > /tmp/settings.json && mv /tmp/settings.json ~/.claude/settings.json
+jq 'del(.mcpServers.graft)' ~/.claude.json > /tmp/claude.json && mv /tmp/claude.json ~/.claude.json
+rm ~/.claude/helpers/graft-hooks.cjs
+```
 
-1. `git checkout -- .claude/helpers/graft-hooks.cjs .claude/helpers/graft-statusline.cjs`
-2. `./cb setup` (its `.mcp.json` step repairs the graft entry from `.mcp.json.example`)
-3. Restart Claude Code so the MCP server picks up the new entry.
+Then restart Claude Code. If you ever run `graft init` again, pass `--no-global`.
 
-The session-start hook prints a one-line warning when it sees either drift.
+If someone runs `graft init` at the root anyway, graft adds its stock files and blocks next to ours. Symptoms: two shim files appear under `.claude/helpers`, `settings.json` gains hook entries naming `graft-hooks.cjs`, and the session-start hook prints a `stock wiring found` warning. Recovery: delete the two shim files, remove the added blocks from `settings.json`, run `./cb setup` to repair `.mcp.json`, and delete `graft/.cache/wiring-stamp.json`. The test suite fails until that is done.
 
 ## MCP tools
 
