@@ -28,13 +28,33 @@ if [[ $? -eq 1 ]]; then
   "$GRAFT_INDEX" nodes --background
 fi
 
-# graft's own upkeep rewrites the shims (and .mcp.json's graft entry) back to
-# their stock shape whenever a stock `graft` process runs at the workspace root.
-# Stock shims point graft at the root, so session/savings state lands in the
-# wrong place and `graft stats` reports nothing. Warn only: the shims are
-# committed (restore from git) and `./cb setup` repairs .mcp.json.
-if grep -q 'const BAKED' "$ROOT/.claude/helpers/graft-hooks.cjs" "$ROOT/.claude/helpers/graft-statusline.cjs" 2>/dev/null; then
-  echo "graft: shims were rewritten to their stock shape - run: git checkout -- .claude/helpers/graft-hooks.cjs .claude/helpers/graft-statusline.cjs"
+# Upkeep inside the graft package rewires a repo (settings.json hook blocks,
+# the .mcp.json entry, shims at .claude/helpers/graft-*.cjs) whenever it finds
+# a shim there or a stamp naming this repo. This workspace keeps its wiring
+# under scripts/graft/ so the package sees nothing to rewrite. Warn if something
+# re-wired it anyway (a stray init, or a stock MCP server started at the root);
+# the fix is to delete what it wrote.
+stray=""
+for f in "$ROOT/.claude/helpers/graft-hooks.cjs" "$ROOT/.claude/helpers/graft-statusline.cjs"; do
+  [[ -e "$f" ]] && stray="$stray ${f#"$ROOT"/}"
+done
+if grep -qE 'graft-(hooks|statusline)\.cjs' "$ROOT/.claude/settings.json" 2>/dev/null; then
+  stray="$stray .claude/settings.json(stock hook blocks)"
+fi
+if [[ -n "$stray" ]]; then
+  echo "graft: stock wiring found -$stray - delete it and graft/.cache/wiring-stamp.json (see docs/reference/graft.md)"
+fi
+
+# The same package can also wire the USER level (`init` without --no-global):
+# hook blocks in ~/.claude/settings.json pointing at ~/.claude/helpers/graft-hooks.cjs,
+# and an mcpServers.graft entry in ~/.claude.json. Both run stock, at this
+# project's root, in every session - which is what rebuilds a root-level
+# graft/ here and re-triggers the rewrite above. Warn; the fix is in the docs.
+if grep -q 'graft-hooks.cjs' "$HOME/.claude/settings.json" 2>/dev/null; then
+  echo "graft: user-level hook blocks in ~/.claude/settings.json run stock at this repo's root - remove them (see docs/reference/graft.md)"
+fi
+if command -v jq >/dev/null 2>&1 && [[ "$(jq -r '.mcpServers.graft.command // empty' "$HOME/.claude.json" 2>/dev/null)" == "graft" ]]; then
+  echo "graft: user-level mcpServers.graft in ~/.claude.json starts a stock server at this repo's root - remove it (see docs/reference/graft.md)"
 fi
 if [[ -f "$ROOT/.mcp.json" ]] && command -v jq >/dev/null 2>&1; then
   if [[ "$(jq -r '.mcpServers.graft.command // empty' "$ROOT/.mcp.json" 2>/dev/null)" == "graft" ]]; then
