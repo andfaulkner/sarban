@@ -370,7 +370,7 @@ if [[ -d "$REPOS_DIR" ]]; then
         [[ -n "$refs" ]] && u_commit_lines+=" [$refs]"
         u_commit_lines+=$'\n'
         if [[ "$ACTIVITY_LOG" == "true" ]]; then
-          commit_day=$(TZ=America/Toronto date -r "$atepoch" '+%Y-%m-%d')
+          commit_day=$(TZ=America/New_York date -r "$atepoch" '+%Y-%m-%d')
           printf '%s\t%s\t%s\t%s\n' "$commit_day" "$u_repo_name" "$hash" "$subject" \
             >> "$TMPDIR_STANDUP/activity_unselected_commits.tsv"
         fi
