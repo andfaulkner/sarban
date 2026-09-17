@@ -106,9 +106,9 @@ fi
 # Graft's own statusline also prints "ctx NN%", which the meter above already covers, so
 # that segment is stripped and the remaining "last: <file>" tail is folded onto one line.
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GRAFT_SHIM="${SCRIPT_DIR}/helpers/graft-statusline.cjs"
-if [ -f "$GRAFT_SHIM" ] && command -v node >/dev/null 2>&1; then
-  GRAFT_OUT=$(printf '%s' "$input" | CLAUDE_PROJECT_DIR="${CLAUDE_PROJECT_DIR:-$(dirname "$SCRIPT_DIR")}" node "$GRAFT_SHIM" 2>/dev/null)
+GRAFT_SHIM="$(dirname "$SCRIPT_DIR")/scripts/graft/claude-hook.sh"
+if [ -x "$GRAFT_SHIM" ] && command -v node >/dev/null 2>&1; then
+  GRAFT_OUT=$(printf '%s' "$input" | "$GRAFT_SHIM" statusline 2>/dev/null)
   if [ -n "$GRAFT_OUT" ]; then
     # Drop the "ctx NN%" segment (with its trailing separator), fold line 2 into line 1.
     GRAFT_LINE=$(printf '%s' "$GRAFT_OUT" | perl -0777 -pe '
