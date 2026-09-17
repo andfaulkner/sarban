@@ -2,6 +2,11 @@
 
 Date: 2026-09-09. No Jira ticket. Chain: `docs/prompts/standup-speedup-2026-09-09-prompt.md`.
 
+**Superseded by** `docs/investigations/standup-async-improvements-2026-09-17.md`, which fixes
+the script bugs and window-boundary issues this doc's speedup work left in place (the 9 AM
+cutoff, the dead `=== PR Detail ===`/`=== PRs Created In Window ===` sections, and unselected-repo
+coverage), and rewrites `/write-standup-info-async` around the same script.
+
 ## Problem
 
 A default `/write-standup-info` run took 2m29s on 2026-09-09. The script itself is

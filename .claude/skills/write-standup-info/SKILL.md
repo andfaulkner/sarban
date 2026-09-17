@@ -7,7 +7,7 @@ description: >
   table, and composes the spoken standup.
   Suggest when the user mentions standup, daily update, or what they did
   yesterday.
-argument-hint: "[day-name|N] [--dry-run] [blockers...]"
+argument-hint: "[day-name|N|YYYY-MM-DD] [--dry-run] [blockers...]"
 allowed-tools:
   - Bash(./scripts/standup.sh *)
   - Read
@@ -29,26 +29,40 @@ Comprehensive Activity Log. This skill runs it once, adds Google Calendar, and
 composes the write-up.
 
 **A default run is two model turns.** Turn 1 fires every call in one message.
-Turn 2 prints and composes. The only thing that adds a turn is Slack falling
-back to the MCP (see Turn 2).
+Turn 2 prints and composes. The only thing that adds a turn is the script
+printing `=== Slack MCP Queries To Run ===` (see Turn 2).
 
 **Input:** `$ARGUMENTS`
-- First token: a **day name** (`friday`, `mon`), a **number** of days back
-  (`3`), an **ISO date** (`2026-09-11`), or absent (default: since the
-  previous working day, midnight America/New_York).
-- `--dry-run`: print the status table and the script output, then stop.
-- Remaining text: blocker context.
+
+The script decides the window. **Never compute a date, a cutoff, or a day
+boundary yourself.** Pass the first token through verbatim; strip `--dry-run`
+and the blocker text before passing.
+
+All boundaries are midnight America/New_York. The window always ends now.
+
+| First token | Window start |
+|---|---|
+| absent | 00:00 on the previous working day (Mon–Fri) |
+| day name (`friday`, `fri`) | 00:00 of the day **after** that day — it names the last day your previous update already covered |
+| positive integer `N` | 00:00 on the day N calendar days before today |
+| `YYYY-MM-DD` | 00:00 on that day |
 
 ```
-/write-standup-info                     → since yesterday (midnight)
-/write-standup-info friday              → since Friday midnight (for Mondays)
-/write-standup-info 3                   → three working days back
+Monday, no argument            → Friday 00:00 (weekend rolls back to Friday)
+Monday, "thursday"             → Friday 00:00 (same window as the default)
+Monday, "friday"               → Saturday 00:00 (weekend only)
+Tuesday after a holiday Monday → "wednesday" gives Thursday 00:00
+Any day, "2026-09-11"          → Sep 11 00:00 — the unambiguous form
 /write-standup-info 3 --dry-run         → raw data only, no standup compose
 /write-standup-info friday blocked on X → include blocker note
 ```
 
-Pass the day-name/number token to the script verbatim. Strip `--dry-run` and
-the blocker text before passing.
+A day name always resolves to the most recent occurrence strictly before
+today. `STANDUP_NOW=<ISO datetime>` overrides "now" for the whole script —
+for tests and for backfilling a missed day.
+
+`--dry-run`: print the status table and the script output, then stop.
+Remaining text after the first token is blocker context.
 
 ## Turn 1 — Fire everything in one message
 
@@ -62,7 +76,8 @@ ToolSearch("select:mcp__claude_ai_Google_Calendar__list_events,mcp__slack__slack
 ```
 
 Calendar is always used. The Slack tools are loaded here only so they are ready
-if the script reports `Slack: not configured` — do not call them in this turn.
+if the script prints `=== Slack MCP Queries To Run ===` — do not call them in
+this turn.
 
 ### 2. Run the script — **sandbox disabled**
 
@@ -119,24 +134,16 @@ Data source status:
 
 **HARD RULE:** Never silently produce partial output. Every gap appears here.
 
-### 2b. Slack fallback (only if the script said `not configured`)
+### 2b. Slack MCP queries (only if the script printed them)
 
-If `Source Status` shows `Slack: not configured`, run the searches now — the one
-case that costs an extra turn. Fire them all in one message, one per day in the
-window plus one blocker search, with `mcp__slack__slack_search_public_and_private`:
+If the output contains `=== Slack MCP Queries To Run ===`, run **exactly** the
+queries listed there with `mcp__slack__slack_search_public_and_private`, all in
+one message. This is the one case that costs an extra turn. Do not rewrite,
+merge, drop, or invent a query, and do not substitute a channel or a date of
+your own. Page past the first 20 results — a busy day truncates otherwise. Fold
+the results into the activity log's day sections and the Blockers section.
 
-```
-query: "from:<@SLACK_USER_ID> on:YYYY-MM-DD", sort: "timestamp",
-       response_format: "concise"
-query: "from:<@SLACK_USER_ID> (blocked OR blocking OR waiting on OR stuck)"
-```
-
-Get `SLACK_USER_ID` from `.env` (`slack_user_id`), or from
-`mcp__slack__slack_read_user_profile` if it is missing. **User ID only** —
-display-name queries silently return zero results. Fold the results into the
-activity log's day sections and the Blockers section.
-
-If Slack is `ok`, the script already printed
+If that section is absent, the script already did the Slack work and printed
 `=== Slack Messages In Window ===` and `=== Slack Blocker Signals ===`. Use
 those and make no Slack calls.
 
@@ -151,7 +158,7 @@ it. It is already grouped by day → repo, and already contains the
 Two additions are allowed, woven into the matching day:
 - Calendar context lines (`Calendar: OOO 10:30–12:30`), after the filtering
   rules below.
-- Slack lines from the 2b fallback, if it ran.
+- Slack lines from 2b, if it ran.
 
 ### 2d. Compose the rest
 
@@ -172,7 +179,8 @@ If `--dry-run` was passed:
 
 ```
 #492 payment-sdk-workspaces | OPEN | author=andrew-s-faulkner | created=... |
-merged=... by=... | bucket=A | checks=12/14 | reviewers=leandro,cindy
+merged=... by=... | bucket=A | state=OPENED | checks=12/14 |
+reviewers=leandro,cindy | squad_reviewers=Leandro
 ```
 
 - **`bucket=A`** — the user authored it. Eligible to become a primary standup
@@ -182,7 +190,9 @@ merged=... by=... | bucket=A | checks=12/14 | reviewers=leandro,cindy
 
 **HARD RULE:** A Bucket B PR never becomes a primary line item, however
 significant it looks. Do not recompute the bucket — the script derived it from
-the real PR author.
+the real PR author. `state=` is `OPENED`, `DRAFT`, `APPROVED`,
+`CHANGES_REQUESTED`, or `MERGED`; use it for phrasing. `squad_reviewers=` holds
+the first names of squad members reviewing it.
 
 ### Jira cross-validation — read the assignee-only marker
 
@@ -191,7 +201,12 @@ user authored inside the window prints
 `  (no user activity in window: assignee only)`. Those tickets do **not** become
 standup items — being the assignee alone is not enough. A ticket qualifies when
 it has an in-window comment line, or when its key appears in a Bucket A commit
-or PR title.
+or PR title. The query is assignee-scoped, so a ticket the user transitioned
+but does not own will not appear — a known limitation, not a bug to work
+around.
+
+`=== Commits In Unselected Repos ===` holds work in repos outside
+`.claude/selected-repos.txt`. It counts exactly like the main commit sections.
 
 ### PR dates
 
@@ -285,7 +300,7 @@ Priority order:
 1. In-flight work (uncommitted, unpushed, draft PRs — from the log's
    `Uncommitted / unpushed` and `Other open PRs (pre-window)` sections)
 2. PRs needing your action (approved to merge, changes requested — from
-   `checks=` and `reviewers=` in `=== PR Detail ===`)
+   `state=`, `checks=`, and `reviewers=` in `=== PR Detail ===`)
 3. PRs awaiting your review (unblock teammates)
 4. Jira follow-through
 5. Slack follow-ups
@@ -294,7 +309,7 @@ Priority order:
 ## Output: `Blockers`
 
 If genuine blocking signals turned up (script `=== Slack Blocker Signals ===`,
-the 2b fallback search, or the user's own blocker text in `$ARGUMENTS`):
+the 2b queries, or the user's own blocker text in `$ARGUMENTS`):
 
 ```
 Blockers:
@@ -325,9 +340,9 @@ Note: Calendar data unavailable — meeting context excluded.
 Never silently produce partial output.
 
 ### 4. Do not compute timestamps
-The cutoff comes from the script's `Cutoff ISO:` / `Cutoff epoch:` lines. Use
-`on:YYYY-MM-DD` for Slack. Do not calculate UTC offsets or epoch timestamps by
-hand.
+The window comes from the script's `Window start:`, `Window end:`, `Covers:`,
+`Header hint:`, `Cutoff ISO:`, and `Cutoff epoch:` lines. Use `on:YYYY-MM-DD`
+for Slack. Do not calculate UTC offsets or epoch timestamps by hand.
 
 ### 5. Bucket B never promotes
 A PR the user only reviewed, approved, or merged (`bucket=B`) belongs in the
@@ -347,7 +362,8 @@ activity log stays exhaustive; the summary stays short.
 - The window always looks back to a midnight America/New_York boundary.
   Common patterns: normal day (Tue–Fri) = default, Monday = `friday`,
   post-holiday = `thursday`.
-- Adapt the header: "What I did yesterday" for a 1-day window, "What I worked
-  on since Friday" for `friday`.
+- Use the script's `Header hint:` line for the header, verbatim: "What I did
+  yesterday" when it says `yesterday`, "What I worked on since Friday" when it
+  says `since Friday`. Never derive the header yourself.
 - Ticket IDs are fine in the activity log — it is for the user's own reference.
   The spoken summary uses ticket names instead.

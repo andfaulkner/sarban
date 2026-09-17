@@ -1460,3 +1460,109 @@ Step 7's verification loop
 (`grep -ohE '=== [A-Za-z ,()/-]+ ===' .claude/skills/write-standup-info*/SKILL.md`) will report
 `=== Slack MCP Queries To Run ===` as MISSING until step 4 lands; that is expected, not a defect
 in this file.
+
+## Status — 2026-09-17 — step: port shared changes to `/write-standup-info`
+
+Confirmed on `feat/standup-async-improvements` before starting (`git branch --show-current`).
+Worked in place, no worktrees. Only `docs/investigations/cfar-billing-fields-not-showing.md` was
+untracked and unrelated; never staged.
+
+**Context:** step 6's own status section left this port outstanding ("that port is still
+outstanding"). Step 4 (P10 `squad_channel`, the four-query Slack blocker scan, the
+`=== Slack MCP Queries To Run ===` fallback) still has not landed — confirmed by `git log
+--oneline` (no step-4 commit) and `grep -n squad_channel scripts/standup.sh .env.example`
+(nothing). This step ports what actually exists in `scripts/` today; it does not invent
+script behavior step 4 hasn't built.
+
+**Ported into `.claude/skills/write-standup-info/SKILL.md`** (Write/Edit tools only — Bash writes
+under `.claude/skills/` are denied):
+- Frontmatter `argument-hint` gains `YYYY-MM-DD`.
+- Overview + Input section rewritten to requirement A's full table and worked examples (absent /
+  day-name / integer / ISO date), `STANDUP_NOW`, and "never compute a date yourself" — matching
+  the async skill's Input section verbatim in substance. No 9 AM reference existed already (step
+  2 removed it); confirmed by grep before and after.
+- Turn 1 and 2b Slack text: replaced the hand-composed `from:<@SLACK_USER_ID> on:YYYY-MM-DD`
+  query text with "if the output contains `=== Slack MCP Queries To Run ===`, run exactly the
+  queries listed there... page past the first 20 results", matching the async skill's 2b
+  verbatim. This is correct whether or not step 4 has landed yet — same posture steps 5/6 took
+  for the same section.
+- `=== PR Detail ===` example and Bucket A/B prose: added `state=` and `squad_reviewers=` fields
+  and their meaning (P6).
+- Jira cross-validation: added the assignee-scoped limitation sentence (mirrors G12/D12 — no new
+  query, just documents the known gap, matching the async skill's wording).
+- Added a paragraph for `=== Commits In Unselected Repos ===` (P7 — this section did land in
+  step 3 and the sync skill had never mentioned it).
+- `Suggested next steps` priority order: added `state=` to the "PRs needing your action" bullet.
+- Data Accuracy Rule 4: replaced the stale `Cutoff ISO:` / `Cutoff epoch:`-only wording with
+  `Window start:` / `Window end:` / `Covers:` / `Header hint:` / `Cutoff ISO:` / `Cutoff epoch:`.
+- Notes: replaced the vague "adapt the header" bullet with an explicit instruction to use the
+  script's `Header hint:` line verbatim for the header ("What I worked on since Friday" comes from
+  `Header hint: since Friday`), matching requirement A's `Header hint:` contract.
+- Minor cross-reference fixes so 2c/`Blockers` still read correctly after 2b's rewrite (`2b
+  fallback` → `2b`, since it is no longer a fallback-only path).
+
+**Deliberately not added:**
+- `=== GitHub Comments In Window ===` — no such section exists anywhere in `scripts/`. Grepped
+  `scripts/*.py` and `scripts/*.sh`; the actual G8 behavior is a `(comments only)` suffix inside
+  `PRs reviewed:` text within the activity log, which both skills already print verbatim in 2c.
+  Neither skill documents that suffix by name (the async skill doesn't either), so nothing was
+  added here to avoid inventing a header the step-6 grep check
+  (`grep -qr "$s" scripts/`) would flag as MISSING.
+- A Jira transition query or any new script behavior for it — D12 explicitly says not to add one;
+  G12 is recorded, not scheduled. Only the assignee-scoped limitation sentence was ported.
+- `squad_channel` / `author_emails` in `.env.example` — neither key exists in `scripts/standup.sh`
+  today (`grep -n squad_channel\|author_emails scripts/standup.sh` returns nothing) because step 4
+  hasn't landed. `SLACK_USER_TOKEN`'s existing comment was checked against actual script usage and
+  is already accurate; no change needed. Adding `squad_channel` now would document a config key the
+  script doesn't read yet — left for whoever runs step 4.
+- `date-filter.ts` consolidation — D4 says keep both copies, do not consolidate; nothing to do here
+  and nothing was touched. `vitest.config.ts` was not read for editing, only referenced for
+  context, and was not modified.
+- `README.md` — grepped for `9 ?AM|9:00|09:00` and for standup argument documentation; the one
+  standup row is a generic one-line table entry with no argument or 9 AM detail, so nothing
+  needed changing.
+
+**Diffed both SKILL.md files** (`diff .claude/skills/write-standup-info/SKILL.md
+.claude/skills/write-standup-info-async/SKILL.md`) end to end: every remaining difference is one
+of the async-only Port list items (frontmatter description/tools, the paste block and its 2e
+step, the review/posting gate, Calendar-specific Turn 1/2a/2c content, the Sensitive Content
+section naming, minor "PR"/"bullet" vs "line item" phrasing already present before this step).
+Shared sections — window semantics and examples, Turn 1/2 structure, `bucket=`/`state=`/
+`squad_reviewers=`, the Jira assignee-only marker and its limitation note, `=== Commits In
+Unselected Repos ===`, PR-creation-date attribution, "a missing section is a script bug", and all
+seven Data Accuracy Rules — now agree in substance between the two files.
+
+**Verified:**
+- `git status --short` after edits: only the two files this step owns
+  (`.claude/skills/write-standup-info/SKILL.md`,
+  `docs/investigations/standup-skill-speedup-2026-09-09.md`) plus the one pre-existing untracked
+  doc — confirmed before staging by explicit path.
+- `grep -niE '9 ?AM|9:00|09:00' .claude/skills/write-standup-info/SKILL.md` — nothing.
+- `claude -p --no-session-persistence "/write-standup-info --dry-run"` (sandbox disabled): printed
+  the status table, then the full raw script output (activity log, `=== Slack Draft ===`), then
+  stopped — "Dry run stopped here. No summary, next steps, or blockers were composed." No compose.
+  The model also flagged, unprompted, that the script's Slack Draft lists PRs #491/#492/#493 as
+  "opened yesterday" even though the same run's `Filtered:` lines exclude them as pre-window — a
+  real script-side inconsistency, out of this step's scope (owned by whichever step next touches
+  `_standup-slack-draft.py`), noted here for step 7.
+- `claude -p --no-session-persistence "/write-standup-info"` (sandbox disabled), captured to a file
+  (not piped through `tail`, to avoid clipping the status table as an earlier capture attempt
+  did): status table present (`Data source status:` at line 1), `Window start`/`Covers`/`Header
+  hint` line present, activity log printed, then `=== Standup Summary ===` headed "What I did
+  yesterday:" — matching the script's `Header hint: yesterday` exactly — then `Today:` and
+  `Suggested next steps`. The model correctly reported Slack as ❌ and explained *why* (script
+  emitted no `=== Slack MCP Queries To Run ===` block) instead of inventing a fallback query or
+  silently omitting the gap — exactly the "missing section is a script bug" rule and the "tool
+  unavailability must be explicit" rule working as intended pre-step-4.
+- Full `npm test -- --project standup --project standup-async` was not re-run — this step made no
+  code or test changes, only SKILL.md/doc prose, so the step-5 test counts stand.
+
+**For step 7:** two script-side items surfaced by these smoke runs, both pre-existing and out of
+this step's scope: (1) step 4 (`squad_channel`, the deep Slack blocker scan, the
+`=== Slack MCP Queries To Run ===` fallback) has still not landed — `Slack: not configured` runs
+never get a Slack MCP fallback in either skill today; (2) `scripts/_standup-slack-draft.py`'s
+Bucket A bullets can list a PR as "opened" in the paste block even when the same run's `Filtered:`
+lines exclude that PR as pre-window (observed for #491/#492/#493 in the smoke run above) — a
+draft/filter disagreement worth a line in step 7's verification pass. Neither blocks this step's
+deliverable: the SKILL.md port is complete and consistent with the async skill given what the
+script currently emits.
