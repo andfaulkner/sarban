@@ -1640,4 +1640,6 @@ depends on the still-unbuilt step 4 Slack scan; G12 — D12 says don't add a tra
 G14/G15 — verified clean, no work needed).
 
 **PR:** opened against `main` via `/create-pr` after pushing
-`feat/standup-async-improvements`. URL recorded below once available.
+`feat/standup-async-improvements`: https://github.com/cloudbeds/ai-workspace/pull/24. All three
+checks (CodeQL, Analyze javascript-typescript, Analyze python) passed on `gh pr checks 24
+--watch`. Not merged.
