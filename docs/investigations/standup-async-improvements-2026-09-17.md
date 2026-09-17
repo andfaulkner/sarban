@@ -1015,3 +1015,111 @@ step 3 needs the new window labels to exist first.
    files, kept byte-identical.
 2. `docs/investigations/cfar-billing-fields-not-showing.md` is untracked and unrelated. Stage by
    explicit path every time.
+
+## Status — 2026-09-17 — step 2: window semantics
+
+Confirmed on `feat/standup-async-improvements` before starting (`git branch --show-current`).
+Worked in place, no worktrees. Only `docs/investigations/cfar-billing-fields-not-showing.md` was
+untracked and unrelated; it was never staged.
+
+**Built:**
+- `scripts/_standup-cutoff.py` (new). Stdlib-only (`argparse`, `json`, `zoneinfo`). Implements
+  requirement A exactly: `--arg` (day name/abbreviation, positive integer, `YYYY-MM-DD`, or
+  absent), `--now` (falls back to `$STANDUP_NOW`, then the real clock), `--json`. Unrecognized
+  tokens return the default window with `arg_consumed: false`. Plain-text mode prints the six
+  required lines (`Window start:`, `Window end:`, `Covers:`, `Header hint:`, `Cutoff ISO:`,
+  `Cutoff epoch:`); `--json` emits `{window_start, window_end, window_start_epoch, covers,
+  header_hint, arg_consumed, arg_kind}`.
+- `scripts/standup.sh` lines 110–184 (old `resolve_day()` plus the inline 9 AM `python3 -c`
+  block) replaced with a call to `_standup-cutoff.py --json`, parsed into shell variables via one
+  small `python3 -c` (plain `.join`/`print`, no f-string backslash-escapes — does not trip the
+  D8 guard). `CUTOFF_EPOCH`, `CUTOFF_GIT`, `CUTOFF_ISO`, `CUTOFF_DATE`, `TODAY_DATE` are kept
+  (derived from the new `window_start_epoch`) since step 3/4's owned code and the Slack day loop
+  still read them verbatim, per the doc's compatibility note. `CUTOFF_HUMAN` and
+  `cutoff_day_name` are gone (nothing outside my owned lines referenced them — verified by grep);
+  their two call sites (an `info` line and the "no activity found" warning) now use
+  `WINDOW_START_ISO`. `CUTOFF_DATE_TORONTO`/`TODAY_DATE_TORONTO` are gone too — their only use
+  was the activity-log invocation, which now passes `--window-start`/`--window-end` directly.
+  Usage header (lines 8–11) rewritten: adds the `YYYY-MM-DD` form and documents `STANDUP_NOW`,
+  drops the 9 AM framing.
+- `DATA_PAYLOAD` header block (not explicitly owned by any step, but a direct consequence of
+  requirement A with no other owner) now prints `Window start:`, `Window end:`, `Covers:`,
+  `Header hint:`, `Cutoff ISO:`, `Cutoff epoch:` in that order, replacing the old `Time window:`/
+  `Cutoff day:` lines.
+- `scripts/_standup-activity-log.py`: `--cutoff-date`/`--today-date`/`--cutoff-iso` replaced by
+  `--window-start`/`--window-end` (both full ISO8601). The script derives `cutoff_date`/
+  `today_date` (Eastern calendar-date strings) from these itself instead of receiving them
+  pre-computed, and uses `window_start` directly as `cutoff_dt` for the exact-instant
+  comparisons — `--cutoff-iso` was redundant once `--window-start` existed. Renamed
+  `TORONTO`/`toronto_day` to `EASTERN`/`eastern_day` and the zone to `America/New_York`
+  throughout, per the doc's "pick one name" instruction. (The per-commit `commit_day` computation
+  in `standup.sh`'s repo-scan loop, outside my owned lines, still says `TZ=America/Toronto`
+  literally — left untouched since it doesn't read the removed variables and is out of scope.)
+- Both `date-filter.ts` copies: `computeCutoff9amEST`, `computeCutoffForDayName`, and
+  `parseDayArgument` replaced with `resolveArg(token, today)` (classification + resolution in one
+  step, mirroring `_standup-cutoff.py`'s `resolve_arg`) and `computeWindow(now, arg?)`. Verified
+  `parseDayArgument`/`computeCutoff9amEST` had zero callers outside the two test files before
+  removing them. DST handled by probing the EST-assumed midnight instant against `isEasternDST`
+  (reused unchanged) — correct even on the transition day itself, since US transitions happen at
+  2 AM local, after midnight. Both copies confirmed byte-identical (`diff`, empty).
+- Both `tests/unit.test.ts` copies: old `parseDayArgument`/`computeCutoff9amEST` describe blocks
+  replaced with `resolveArg`/`computeWindow` unit tests, plus a new `describe("standup cutoff
+  (scripts/_standup-cutoff.py)")` block that spawns the real script via `child_process.spawnSync`
+  and asserts the full requirement-A truth table (Monday/Tuesday/Saturday defaults, Monday
+  `friday`/`thursday`, Tuesday `wednesday`, `fri`/`FRIDAY` equivalence, `3` on a Monday, an ISO
+  date, same-weekday-as-today resolving 7 days back then +1 day, both `Header hint:` cases, an
+  unrecognized token falling back to the default with `arg_consumed: false`, and DST
+  spring-forward/fall-back). Both copies confirmed byte-identical.
+- Minimal 9 AM removal (steps 5/6 own the full rewrite): `.claude/skills/write-standup-info/
+  SKILL.md:37,42-43,346` and `.claude/skills/write-standup-info-async/SKILL.md:10,14-29,338`
+  edited via the Write/Edit tools (sandbox blocks Bash writes under `.claude/skills/`). Per
+  `.claude/rules/skill-creation.md`, invoked `/claude-expertise` before touching either SKILL.md;
+  it confirmed body-text edits with no frontmatter change need nothing beyond Edit/Write.
+
+**Bug found and fixed during verification, not in the plan doc:** the shell-variable-parsing
+`python3 -c` used `sys.stdout.write(...)` with no trailing newline. Process substitution then fed
+`read` a stream with no final newline, so `read` returned 1 on EOF; under `set -euo pipefail` this
+silently killed the whole script (exit 1, no output, nothing on stderr). Fixed by using `print()`
+instead of `sys.stdout.write()`. A second, related bug: when no first token is given at all,
+`arg_consumed` is still `true` (the "default" resolution is itself a consumed classification), but
+there is no positional argument to `shift`. Fixed by guarding the `shift` on `-n "$first_token"`
+as well as `arg_consumed`. Both were caught by actually running `./scripts/standup.sh
+--activity-log`, not by the unit tests (which never invoke the shell script itself).
+
+**Verified (sandbox disabled):**
+- `python3 -m py_compile scripts/_standup-cutoff.py scripts/_standup-activity-log.py` — OK.
+- `bash -n scripts/standup.sh` — OK.
+- Full requirement-A truth table (all 10 cases from the plan, including both DST transitions) —
+  every value matches the plan's worked example exactly, including the sample `Window
+  start`/`Window end`/`Covers`/`Header hint`/`Cutoff ISO`/`Cutoff epoch` block for
+  `STANDUP_NOW=2026-09-17T00:58:12-04:00`, byte-for-byte.
+- `Monday + thursday` and the default produce the same window (Fri Sep 11 00:00) — requirement
+  A's own sharpest test of the day-name rule, confirmed.
+- `npm test -- --project standup --project standup-async` — 114 tests passed (57 each, byte
+  -identical files).
+- `diff` on both `date-filter.ts` copies and both `tests/unit.test.ts` copies — empty.
+- `STANDUP_NOW=2026-09-14T09:30:00-04:00 ./scripts/standup.sh --activity-log` (a Monday): printed
+  `Covers: Fri Sep 11, Sat Sep 12, Sun Sep 13, Mon Sep 14 (today, so far)` and `Header hint: since
+  Friday` exactly; the activity log had day headings for Fri, Sat, Sun, Mon.
+- Default-window run today (Thu Sep 17): exit 0, ~17s (within the 21–25s step-1 baseline), and
+  every section the plan's "Current behaviour" table lists appeared (`=== Commits & Work Per
+  Repo ===`, `=== Pull Requests ===`, `=== GitHub Commits In Window ===`, `=== Jira Assigned
+  Updated In Window ===`, `=== Referenced Jira Tickets ===`, `=== Comprehensive Activity Log
+  ===`). `=== PRs Created In Window ===` and `=== PR Detail ===` are still absent — that's G1/G2,
+  owned by step 3, unaffected by this step.
+- `friday`, `3`, and `7` runs today: all exit 0 with correct `Window start:`/`Covers:`/`Header
+  hint:` values (Sat Sep 12 "since Saturday", Mon Sep 14 "since Monday", Thu Sep 10 "since
+  Thursday" respectively).
+- Blocker-text passthrough still works both with a day-name arg (`friday blocked on API access`)
+  and without one (`blocked on something`) — `=== User-Reported Blockers ===` renders correctly
+  in both cases.
+- `git status --short` after every run showed only the one pre-existing untracked doc; `git diff
+  --stat` against `HEAD` before committing touched only the 8 files this step owns plus the one
+  new script.
+
+**For step 3:** `CUTOFF_EPOCH`, `CUTOFF_GIT`, `CUTOFF_ISO`, `CUTOFF_DATE`, `TODAY_DATE` all still
+exist with the same names and semantics (now derived from the window start rather than a 9 AM
+cutoff) — no changes needed to the PR/GitHub code on their account. `WINDOW_START_ISO`,
+`WINDOW_END_ISO`, `COVERS`, `HEADER_HINT`, `ARG_KIND` are new and available if useful. The
+`python3 -c` block introduced in this step (`standup.sh` lines ~131–145) does not contain any
+f-string with a backslash-escaped quote, so it won't trip the D8 guard test.
