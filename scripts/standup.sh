@@ -6,9 +6,13 @@
 # Claude only does analysis and standup generation.
 #
 # Usage:
-#   ./scripts/standup.sh [day-name|N] [blocker text...]
+#   ./scripts/standup.sh [day-name|N|YYYY-MM-DD] [blocker text...]
 #   ./scripts/standup.sh friday
 #   ./scripts/standup.sh 3 blocked on API access
+#   ./scripts/standup.sh 2026-09-11
+#
+# Window boundaries are always midnight America/New_York (no 9 AM rule).
+# STANDUP_NOW=<ISO8601> overrides the clock (tests, backfilling a missed day).
 # =============================================================================
 
 set -euo pipefail
@@ -107,79 +111,52 @@ if ! GH_LOGIN=$(gh api user -q .login 2>&1); then
   fi
 fi
 
-# ─── Parse arguments ─────────────────────────────────────────────────────────
+# ─── Parse arguments / compute the data window ──────────────────────────────
+#
+# All window math (requirement A: America/New_York, midnight boundaries, no
+# 9 AM rule) lives in scripts/_standup-cutoff.py. It classifies the raw first
+# token (day name, integer, YYYY-MM-DD, or absent) and reports whether it
+# consumed that token, so this script knows whether to shift it off before
+# assembling blocker_text from what remains.
 
 first_token="${1:-}"
 blocker_text=""
 
-resolve_day() {
-  local name="$1"
-  case "$name" in
-    monday|mon)       echo "monday" ;;
-    tuesday|tue|tues) echo "tuesday" ;;
-    wednesday|wed)    echo "wednesday" ;;
-    thursday|thu|thur|thurs) echo "thursday" ;;
-    friday|fri)       echo "friday" ;;
-    saturday|sat)     echo "saturday" ;;
-    sunday|sun)       echo "sunday" ;;
-    *)                return 1 ;;
-  esac
-}
+cutoff_cmd_args=()
+[[ -n "$first_token" ]] && cutoff_cmd_args+=(--arg "$first_token")
+[[ -n "${STANDUP_NOW:-}" ]] && cutoff_cmd_args+=(--now "$STANDUP_NOW")
 
-token_lower="$(echo "$first_token" | tr '[:upper:]' '[:lower:]')"
-target_day=""
-days_back=""
+cutoff_json=$(python3 "$SCRIPT_DIR/_standup-cutoff.py" "${cutoff_cmd_args[@]}" --json)
 
-if [[ -n "$token_lower" ]] && target_day=$(resolve_day "$token_lower" 2>/dev/null); then
+IFS=$'\x1e' read -r WINDOW_START_ISO WINDOW_END_ISO CUTOFF_EPOCH COVERS HEADER_HINT ARG_CONSUMED ARG_KIND < <(
+  printf '%s' "$cutoff_json" | python3 -c '
+import json, sys
+d = json.load(sys.stdin)
+fields = [
+    d["window_start"],
+    d["window_end"],
+    str(d["window_start_epoch"]),
+    d["covers"],
+    d["header_hint"],
+    str(d["arg_consumed"]),
+    d["arg_kind"],
+]
+print("\x1e".join(fields))
+'
+)
+
+if [[ -n "$first_token" && "$ARG_CONSUMED" == "True" ]]; then
   shift
-  blocker_text="$*"
-elif [[ "$token_lower" =~ ^[0-9]+$ && -n "$token_lower" ]]; then
-  days_back="$token_lower"
-  shift
-  blocker_text="$*"
-else
-  blocker_text="${*:-}"
 fi
-
-# Compute cutoff epoch via python3 (handles all cases reliably)
-read -r CUTOFF_EPOCH cutoff_day_name < <(TZ=America/New_York python3 -c "
-import datetime
-now = datetime.datetime.now()
-
-target_day = '${target_day}'
-days_back = '${days_back}'
-
-weekday_map = {'monday':0,'tuesday':1,'wednesday':2,'thursday':3,'friday':4,'saturday':5,'sunday':6}
-day_names = ['monday','tuesday','wednesday','thursday','friday','saturday','sunday']
-
-if target_day:
-    target = weekday_map[target_day]
-    delta = (now.weekday() - target) % 7
-    if delta == 0 and now.hour >= 9:
-        delta = 0
-    elif delta == 0:
-        delta = 7
-    d = now - datetime.timedelta(days=delta)
-    cutoff = d.replace(hour=9, minute=0, second=0, microsecond=0)
-elif days_back:
-    d = now - datetime.timedelta(days=int(days_back))
-    cutoff = d.replace(hour=9, minute=0, second=0, microsecond=0)
-else:
-    today_9am = now.replace(hour=9, minute=0, second=0, microsecond=0)
-    cutoff = today_9am if now >= today_9am else today_9am - datetime.timedelta(days=1)
-
-print(int(cutoff.timestamp()), day_names[cutoff.weekday()])
-")
+blocker_text="${*:-}"
 
 CUTOFF_GIT=$(date -r "$CUTOFF_EPOCH" '+%Y-%m-%dT%H:%M:%S%z')
 CUTOFF_ISO=$(date -u -r "$CUTOFF_EPOCH" '+%Y-%m-%dT%H:%M:%SZ')
-CUTOFF_HUMAN=$(TZ=America/New_York date -r "$CUTOFF_EPOCH" '+%A %B %d, %Y at %I:%M %p %Z')
 CUTOFF_DATE=$(date -u -r "$CUTOFF_EPOCH" '+%Y-%m-%d')
 TODAY_DATE=$(date -u '+%Y-%m-%d')
-CUTOFF_DATE_TORONTO=$(TZ=America/Toronto date -r "$CUTOFF_EPOCH" '+%Y-%m-%d')
-TODAY_DATE_TORONTO=$(TZ=America/Toronto date '+%Y-%m-%d')
 
-info "Cutoff: ${BOLD}$CUTOFF_HUMAN${RESET}"
+info "Window: ${BOLD}$WINDOW_START_ISO${RESET} → $WINDOW_END_ISO"
+info "Covers: $COVERS"
 info "Author: $full_name <$email> / @$github_username"
 
 # ─── Determine repos to scan ─────────────────────────────────────────────────
@@ -939,9 +916,11 @@ fi
 # ─── Assemble the data payload ───────────────────────────────────────────────
 
 DATA_PAYLOAD="=== Standup Data Collection ==="$'\n'
-DATA_PAYLOAD+="Time window: since $CUTOFF_HUMAN"$'\n'
-DATA_PAYLOAD+="Cutoff day: $cutoff_day_name"$'\n'
-DATA_PAYLOAD+="Cutoff ISO: $CUTOFF_ISO"$'\n'
+DATA_PAYLOAD+="Window start: $WINDOW_START_ISO"$'\n'
+DATA_PAYLOAD+="Window end:   $WINDOW_END_ISO"$'\n'
+DATA_PAYLOAD+="Covers:       $COVERS"$'\n'
+DATA_PAYLOAD+="Header hint:  $HEADER_HINT"$'\n'
+DATA_PAYLOAD+="Cutoff ISO:   $CUTOFF_ISO"$'\n'
 DATA_PAYLOAD+="Cutoff epoch: $CUTOFF_EPOCH"$'\n'
 DATA_PAYLOAD+="Author: $full_name <$email>"$'\n'
 DATA_PAYLOAD+=""$'\n'
@@ -1027,7 +1006,7 @@ if [[ -z "$OUTPUT" && -z "$prs_section" && -z "$gh_events_section" \
       && -z "$prs_created_section" && -z "$commits_window_section" && -z "$pr_detail_section" \
       && -z "$jira_assigned_section" && -z "$slack_messages_section" && -z "$slack_blocker_section" ]]; then
   echo ""
-  warn "No activity found since $CUTOFF_HUMAN"
+  warn "No activity found since $WINDOW_START_ISO"
   echo ""
   exit 0
 fi
@@ -1042,9 +1021,8 @@ echo ""
 if [[ "$ACTIVITY_LOG" == "true" ]]; then
   python3 "$SCRIPT_DIR/_standup-activity-log.py" \
     --tmpdir "$TMPDIR_STANDUP" \
-    --cutoff-date "$CUTOFF_DATE_TORONTO" \
-    --today-date "$TODAY_DATE_TORONTO" \
-    --cutoff-iso "$CUTOFF_ISO" \
+    --window-start "$WINDOW_START_ISO" \
+    --window-end "$WINDOW_END_ISO" \
     --github-username "$github_username"
   echo ""
 fi

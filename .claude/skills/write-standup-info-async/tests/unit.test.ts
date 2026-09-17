@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { spawnSync } from "node:child_process";
+import path from "node:path";
 import {
   isPRInWindow,
   isCommitInWindow,
@@ -7,13 +9,39 @@ import {
   filterPRsByCreationDate,
   filterCommitsByAuthorDate,
   classifyAllPRs,
-  parseDayArgument,
-  computeCutoff9amEST,
+  resolveArg,
+  computeWindow,
   type PR,
   type Commit,
   type JiraTicket,
   type DateWindow,
 } from "../date-filter";
+
+const REPO_ROOT = path.resolve(__dirname, "..", "..", "..", "..");
+const CUTOFF_SCRIPT = path.join(REPO_ROOT, "scripts", "_standup-cutoff.py");
+
+/** Runs scripts/_standup-cutoff.py --json and returns the parsed payload. */
+function runCutoff(opts: { now: string; arg?: string }): {
+  window_start: string;
+  window_end: string;
+  window_start_epoch: number;
+  covers: string;
+  header_hint: string;
+  arg_consumed: boolean;
+  arg_kind: string;
+} {
+  const args = ["--json", "--now", opts.now];
+  if (opts.arg !== undefined) {
+    args.push("--arg", opts.arg);
+  }
+  const result = spawnSync("python3", [CUTOFF_SCRIPT, ...args], {
+    encoding: "utf-8",
+  });
+  if (result.status !== 0) {
+    throw new Error(`_standup-cutoff.py failed: ${result.stderr}`);
+  }
+  return JSON.parse(result.stdout);
+}
 
 // Window: Monday Jun 16 9AM EST to Tuesday Jun 17 midnight EST
 // In UTC: Mon Jun 16 13:00Z to Tue Jun 17 03:59:59Z (EDT = UTC-4)
@@ -272,89 +300,202 @@ describe("Jira ticket eligibility", () => {
   });
 });
 
-describe("parseDayArgument", () => {
+describe("resolveArg", () => {
+  // Monday Sep 14, 2026
+  const monday = { y: 2026, m: 8, d: 14 };
+
   it("parses full day names", () => {
-    expect(parseDayArgument("friday")).toEqual({
-      type: "day",
-      dayName: "friday",
-    });
-    expect(parseDayArgument("Monday")).toEqual({
-      type: "day",
-      dayName: "monday",
+    expect(resolveArg("friday", monday)).toEqual({
+      kind: "day",
+      start: { y: 2026, m: 8, d: 12 }, // Saturday, the day after Fri Sep 11
     });
   });
 
   it("parses abbreviated day names", () => {
-    expect(parseDayArgument("fri")).toEqual({
-      type: "day",
-      dayName: "friday",
+    expect(resolveArg("fri", monday)).toEqual({
+      kind: "day",
+      start: { y: 2026, m: 8, d: 12 },
     });
-    expect(parseDayArgument("thu")).toEqual({
-      type: "day",
-      dayName: "thursday",
+    expect(resolveArg("thu", monday)).toEqual({
+      kind: "day",
+      start: { y: 2026, m: 8, d: 11 }, // Friday, the day after Thu Sep 10
     });
-    expect(parseDayArgument("thurs")).toEqual({
-      type: "day",
-      dayName: "thursday",
+    expect(resolveArg("thurs", monday)).toEqual({
+      kind: "day",
+      start: { y: 2026, m: 8, d: 11 },
     });
   });
 
   it("parses numeric days-back", () => {
-    expect(parseDayArgument("3")).toEqual({ type: "number", days: 3 });
-    expect(parseDayArgument("1")).toEqual({ type: "number", days: 1 });
+    expect(resolveArg("3", monday)).toEqual({
+      kind: "number",
+      start: { y: 2026, m: 8, d: 11 },
+    });
+    expect(resolveArg("1", monday)).toEqual({
+      kind: "number",
+      start: { y: 2026, m: 8, d: 13 },
+    });
   });
 
-  it("returns null for non-day, non-number text", () => {
-    expect(parseDayArgument("blocked")).toBeNull();
-    expect(parseDayArgument("--dry-run")).toBeNull();
-    expect(parseDayArgument("hello")).toBeNull();
+  it("parses an ISO date", () => {
+    expect(resolveArg("2026-09-11", monday)).toEqual({
+      kind: "iso-date",
+      start: { y: 2026, m: 8, d: 11 },
+    });
+  });
+
+  it("returns null for non-day, non-number, non-date text (blocker text)", () => {
+    expect(resolveArg("blocked", monday)).toBeNull();
+    expect(resolveArg("--dry-run", monday)).toBeNull();
+    expect(resolveArg("hello", monday)).toBeNull();
   });
 
   it("returns null for zero or negative", () => {
-    expect(parseDayArgument("0")).toBeNull();
-    expect(parseDayArgument("-1")).toBeNull();
+    expect(resolveArg("0", monday)).toBeNull();
+    expect(resolveArg("-1", monday)).toBeNull();
   });
 
   it("is case-insensitive", () => {
-    expect(parseDayArgument("FRIDAY")).toEqual({
-      type: "day",
-      dayName: "friday",
+    expect(resolveArg("FRIDAY", monday)).toEqual({
+      kind: "day",
+      start: { y: 2026, m: 8, d: 12 },
     });
-    expect(parseDayArgument("Mon")).toEqual({
-      type: "day",
-      dayName: "monday",
+    expect(resolveArg("Mon", monday)).toEqual({
+      // Same weekday as today resolves to the most recent Monday strictly
+      // before today (7 days back), then the day after that (6 days back).
+      kind: "day",
+      start: { y: 2026, m: 8, d: 8 },
+    });
+  });
+
+  it("defaults to the previous working day when absent", () => {
+    expect(resolveArg(undefined, monday)).toEqual({
+      kind: "default",
+      start: { y: 2026, m: 8, d: 11 }, // Friday
     });
   });
 });
 
-describe("computeCutoff9amEST", () => {
-  it("summer (EDT): 9 AM Eastern = 13:00 UTC", () => {
-    const now = new Date("2026-06-16T15:00:00Z");
-    const window = computeCutoff9amEST(now, 0);
-    expect(window.start.toISOString()).toBe("2026-06-16T13:00:00.000Z");
-    expect(window.end.toISOString()).toBe("2026-06-17T03:59:59.999Z");
+describe("computeWindow", () => {
+  it("Monday default: window starts Friday 00:00 Eastern (EDT)", () => {
+    const now = new Date("2026-09-14T14:00:00Z"); // Mon 10:00 EDT
+    const window = computeWindow(now);
+    expect(window.start.toISOString()).toBe("2026-09-11T04:00:00.000Z");
+    expect(window.end).toBe(now);
   });
 
-  it("winter (EST): 9 AM Eastern = 14:00 UTC", () => {
-    const now = new Date("2026-01-15T15:00:00Z");
-    const window = computeCutoff9amEST(now, 0);
-    expect(window.start.toISOString()).toBe("2026-01-15T14:00:00.000Z");
-    expect(window.end.toISOString()).toBe("2026-01-16T04:59:59.999Z");
+  it("Tuesday default: window starts Monday 00:00 (yesterday)", () => {
+    const now = new Date("2026-09-15T14:00:00Z"); // Tue 10:00 EDT
+    const window = computeWindow(now);
+    expect(window.start.toISOString()).toBe("2026-09-14T04:00:00.000Z");
   });
 
-  it("daysBack shifts start but not end", () => {
-    const now = new Date("2026-06-16T15:00:00Z");
-    const window = computeCutoff9amEST(now, 3);
-    expect(window.start.toISOString()).toBe("2026-06-13T13:00:00.000Z");
-    expect(window.end.toISOString()).toBe("2026-06-17T03:59:59.999Z");
+  it("winter (EST): midnight Eastern = 05:00 UTC", () => {
+    const now = new Date("2026-01-15T15:00:00Z"); // Thu 10:00 EST
+    const window = computeWindow(now);
+    expect(window.start.toISOString()).toBe("2026-01-14T05:00:00.000Z");
   });
 
-  it("late-night UTC resolves to correct Eastern date", () => {
-    // 2 AM UTC on Jun 17 = 10 PM EDT on Jun 16
-    const now = new Date("2026-06-17T02:00:00Z");
-    const window = computeCutoff9amEST(now, 0);
-    expect(window.start.toISOString()).toBe("2026-06-16T13:00:00.000Z");
-    expect(window.end.toISOString()).toBe("2026-06-17T03:59:59.999Z");
+  it("day-name arg resolves against the given now", () => {
+    const now = new Date("2026-09-14T14:00:00Z"); // Mon 10:00 EDT
+    const window = computeWindow(now, "friday");
+    expect(window.start.toISOString()).toBe("2026-09-12T04:00:00.000Z"); // Sat
+  });
+
+  it("DST spring-forward: N-day-back window spans the transition correctly", () => {
+    const now = new Date("2026-03-08T15:00:00Z"); // Sun 10:00 EDT (post-transition)
+    const window = computeWindow(now, "3");
+    // Thu Mar 5, still EST -> 05:00 UTC
+    expect(window.start.toISOString()).toBe("2026-03-05T05:00:00.000Z");
+  });
+
+  it("DST fall-back: N-day-back window spans the transition correctly", () => {
+    const now = new Date("2026-11-02T15:00:00Z"); // Mon 10:00 EST (post-transition)
+    const window = computeWindow(now, "3");
+    // Fri Oct 30, still EDT -> 04:00 UTC
+    expect(window.start.toISOString()).toBe("2026-10-30T04:00:00.000Z");
+  });
+});
+
+describe("standup cutoff (scripts/_standup-cutoff.py)", () => {
+  it("Monday default resolves to Friday 00:00", () => {
+    const result = runCutoff({ now: "2026-09-14T10:00:00-04:00" });
+    expect(result.window_start).toBe("2026-09-11T00:00:00-04:00");
+    expect(result.header_hint).toBe("since Friday");
+  });
+
+  it("Tuesday default resolves to Monday 00:00 (yesterday)", () => {
+    const result = runCutoff({ now: "2026-09-15T10:00:00-04:00" });
+    expect(result.window_start).toBe("2026-09-14T00:00:00-04:00");
+    expect(result.header_hint).toBe("yesterday");
+  });
+
+  it("Saturday default resolves to Friday 00:00", () => {
+    const result = runCutoff({ now: "2026-09-12T10:00:00-04:00" });
+    expect(result.window_start).toBe("2026-09-11T00:00:00-04:00");
+  });
+
+  it("Monday `friday` resolves to Saturday 00:00", () => {
+    const result = runCutoff({ now: "2026-09-14T10:00:00-04:00", arg: "friday" });
+    expect(result.window_start).toBe("2026-09-12T00:00:00-04:00");
+  });
+
+  it("Monday `thursday` resolves to Friday 00:00 (same as the default)", () => {
+    const result = runCutoff({ now: "2026-09-14T10:00:00-04:00", arg: "thursday" });
+    expect(result.window_start).toBe("2026-09-11T00:00:00-04:00");
+  });
+
+  it("Tuesday `wednesday` resolves to Thursday 00:00", () => {
+    const result = runCutoff({ now: "2026-09-15T10:00:00-04:00", arg: "wednesday" });
+    expect(result.window_start).toBe("2026-09-10T00:00:00-04:00");
+  });
+
+  it("`fri` and `FRIDAY` resolve the same as `friday`", () => {
+    const fri = runCutoff({ now: "2026-09-14T10:00:00-04:00", arg: "fri" });
+    const FRIDAY = runCutoff({ now: "2026-09-14T10:00:00-04:00", arg: "FRIDAY" });
+    expect(fri.window_start).toBe("2026-09-12T00:00:00-04:00");
+    expect(FRIDAY.window_start).toBe("2026-09-12T00:00:00-04:00");
+  });
+
+  it("`3` on a Monday resolves to Friday 00:00", () => {
+    const result = runCutoff({ now: "2026-09-14T10:00:00-04:00", arg: "3" });
+    expect(result.window_start).toBe("2026-09-11T00:00:00-04:00");
+  });
+
+  it("an ISO date resolves to midnight on that date", () => {
+    const result = runCutoff({ now: "2026-09-17T00:58:00-04:00", arg: "2026-09-11" });
+    expect(result.window_start).toBe("2026-09-11T00:00:00-04:00");
+  });
+
+  it("a day name equal to today's weekday resolves 7 days back, then +1 day", () => {
+    // Monday + "monday": the most recent Monday strictly before today is
+    // 7 days back; the window start is the day after that (6 days back).
+    const result = runCutoff({ now: "2026-09-14T10:00:00-04:00", arg: "monday" });
+    expect(result.window_start).toBe("2026-09-08T00:00:00-04:00");
+  });
+
+  it("Header hint is 'yesterday' for a one-working-day window", () => {
+    const result = runCutoff({ now: "2026-09-17T00:58:00-04:00" }); // Thursday
+    expect(result.header_hint).toBe("yesterday");
+  });
+
+  it("Header hint is 'since Friday' on a Monday", () => {
+    const result = runCutoff({ now: "2026-09-14T10:00:00-04:00" });
+    expect(result.header_hint).toBe("since Friday");
+  });
+
+  it("unrecognized token is blocker text: falls back to the default window", () => {
+    const result = runCutoff({ now: "2026-09-17T00:58:00-04:00", arg: "blocked" });
+    expect(result.arg_consumed).toBe(false);
+    expect(result.arg_kind).toBe("default");
+    expect(result.window_start).toBe("2026-09-16T00:00:00-04:00");
+  });
+
+  it("DST spring-forward and fall-back match the TS mirror", () => {
+    const spring = runCutoff({ now: "2026-03-08T10:00:00-05:00", arg: "3" });
+    expect(spring.window_start).toBe("2026-03-05T00:00:00-05:00");
+    const fall = runCutoff({ now: "2026-11-02T10:00:00-05:00", arg: "3" });
+    expect(fall.window_start).toBe("2026-10-30T00:00:00-04:00");
   });
 });
 

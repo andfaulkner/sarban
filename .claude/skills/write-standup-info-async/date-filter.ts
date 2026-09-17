@@ -46,64 +46,165 @@ export interface DateWindow {
   end: Date;
 }
 
-export function computeCutoff9amEST(
-  now: Date,
-  daysBack: number
-): DateWindow {
-  const offset = isEasternDST(now) ? -4 : -5;
-
-  // Derive the current Eastern date from the UTC instant
-  const easternMs = now.getTime() + offset * 3_600_000;
-  const eastern = new Date(easternMs);
-  const y = eastern.getUTCFullYear();
-  const m = eastern.getUTCMonth();
-  const d = eastern.getUTCDate();
-
-  // 9:00 AM Eastern, daysBack days ago → UTC
-  const startUTC = new Date(
-    Date.UTC(y, m, d - daysBack, 9 - offset, 0, 0, 0)
-  );
-
-  // 23:59:59.999 Eastern today → UTC
-  const endUTC = new Date(
-    Date.UTC(y, m, d, 23 - offset, 59, 59, 999)
-  );
-
-  return { start: startUTC, end: endUTC };
+/** An Eastern calendar date, stored as UTC-style y/m/d components. */
+interface EasternDate {
+  y: number;
+  m: number;
+  d: number;
 }
 
-export function computeCutoffForDayName(
-  now: Date,
-  dayName: string
-): DateWindow {
-  const dayMap: Record<string, number> = {
-    sunday: 0,
-    monday: 1,
-    tuesday: 2,
-    wednesday: 3,
-    thursday: 4,
-    friday: 5,
-    saturday: 6,
-  };
-  const targetDay = dayMap[dayName.toLowerCase()];
-  if (targetDay === undefined) {
-    throw new Error(`Unknown day name: ${dayName}`);
+/** How `resolveArg` classified the raw first CLI token. */
+export type ArgKind = "default" | "day" | "number" | "iso-date";
+
+/** Result of classifying and resolving a raw CLI token against `today`. */
+export interface ResolvedArg {
+  kind: ArgKind;
+  start: EasternDate;
+}
+
+const DAY_ALIASES: Record<string, string> = {
+  mon: "monday",
+  monday: "monday",
+  tue: "tuesday",
+  tues: "tuesday",
+  tuesday: "tuesday",
+  wed: "wednesday",
+  wednesday: "wednesday",
+  thu: "thursday",
+  thur: "thursday",
+  thurs: "thursday",
+  thursday: "thursday",
+  fri: "friday",
+  friday: "friday",
+  sat: "saturday",
+  saturday: "saturday",
+  sun: "sunday",
+  sunday: "sunday",
+};
+
+/** `Date.getUTCDay()`-style weekday index (0 = Sunday) for a day name. */
+const WEEKDAY_INDEX: Record<string, number> = {
+  sunday: 0,
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6,
+};
+
+function addDays(date: EasternDate, delta: number): EasternDate {
+  const dt = new Date(Date.UTC(date.y, date.m, date.d + delta));
+  return { y: dt.getUTCFullYear(), m: dt.getUTCMonth(), d: dt.getUTCDate() };
+}
+
+function weekdayIndexOf(date: EasternDate): number {
+  return new Date(Date.UTC(date.y, date.m, date.d)).getUTCDay();
+}
+
+/** The most recent Mon-Fri strictly before `today`. */
+function previousWorkingDay(today: EasternDate): EasternDate {
+  const wd = weekdayIndexOf(today);
+  let delta: number;
+  if (wd === 1) delta = 3; // Monday -> Friday
+  else if (wd === 6) delta = 1; // Saturday -> Friday
+  else if (wd === 0) delta = 2; // Sunday -> Friday
+  else delta = 1; // Tue-Fri -> yesterday
+  return addDays(today, -delta);
+}
+
+/** The most recent date with `targetWeekday` strictly before `today`. */
+function mostRecentWeekdayBefore(
+  today: EasternDate,
+  targetWeekday: number
+): EasternDate {
+  const wd = weekdayIndexOf(today);
+  let delta = (wd - targetWeekday + 7) % 7;
+  if (delta === 0) delta = 7;
+  return addDays(today, -delta);
+}
+
+/**
+ * Classifies the raw first CLI token against `today` (an Eastern calendar
+ * date) and resolves it to a window-start date, mirroring
+ * `scripts/_standup-cutoff.py`'s `resolve_arg`. Returns `null` when the
+ * token is not a recognized cutoff argument (i.e. it is blocker text) — the
+ * caller falls back to the default window in that case.
+ */
+export function resolveArg(
+  token: string | undefined,
+  today: EasternDate
+): ResolvedArg | null {
+  if (!token) {
+    return { kind: "default", start: previousWorkingDay(today) };
   }
 
-  const offset = isEasternDST(now) ? -4 : -5;
-  const easternMs = now.getTime() + offset * 3_600_000;
+  const lower = token.toLowerCase();
+  if (DAY_ALIASES[lower]) {
+    const dayName = DAY_ALIASES[lower];
+    const occurrence = mostRecentWeekdayBefore(today, WEEKDAY_INDEX[dayName]);
+    return { kind: "day", start: addDays(occurrence, 1) };
+  }
+
+  if (/^[0-9]+$/.test(token) && parseInt(token, 10) > 0) {
+    return { kind: "number", start: addDays(today, -parseInt(token, 10)) };
+  }
+
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(token);
+  if (isoMatch) {
+    return {
+      kind: "iso-date",
+      start: {
+        y: parseInt(isoMatch[1], 10),
+        m: parseInt(isoMatch[2], 10) - 1,
+        d: parseInt(isoMatch[3], 10),
+      },
+    };
+  }
+
+  return null;
+}
+
+/** The Eastern calendar date for a UTC instant. */
+function easternDateParts(date: Date): EasternDate {
+  const offset = isEasternDST(date) ? -4 : -5;
+  const easternMs = date.getTime() + offset * 3_600_000;
   const eastern = new Date(easternMs);
-  const currentDay = eastern.getUTCDay();
-  const currentHour = eastern.getUTCHours();
+  return {
+    y: eastern.getUTCFullYear(),
+    m: eastern.getUTCMonth(),
+    d: eastern.getUTCDate(),
+  };
+}
 
-  let delta = (currentDay - targetDay + 7) % 7;
-  if (delta === 0 && currentHour >= 9) {
-    delta = 0;
-  } else if (delta === 0) {
-    delta = 7;
-  }
+/**
+ * UTC instant for 00:00 Eastern on the given Eastern calendar date. Correct
+ * across a DST transition day itself: US transitions happen at 2 AM local,
+ * well after midnight, so probing DST status at the EST-assumed midnight
+ * instant (never later than the transition) always lands on the correct
+ * side.
+ */
+function easternMidnightUTC(date: EasternDate): Date {
+  const guess = new Date(Date.UTC(date.y, date.m, date.d, 5, 0, 0, 0));
+  const offset = isEasternDST(guess) ? -4 : -5;
+  return new Date(Date.UTC(date.y, date.m, date.d, -offset, 0, 0, 0));
+}
 
-  return computeCutoff9amEST(now, delta);
+/**
+ * Computes the standup data window per requirement A: America/New_York,
+ * midnight boundaries, no 9 AM rule. `arg` is the raw first CLI token — a
+ * day name/abbreviation, a positive integer, a `YYYY-MM-DD` date, or
+ * absent/unrecognized (falls back to the default window). The window always
+ * ends at `now`.
+ */
+export function computeWindow(now: Date, arg?: string): DateWindow {
+  const today = easternDateParts(now);
+  const resolved = resolveArg(arg, today);
+  const start = resolved ? resolved.start : previousWorkingDay(today);
+  return {
+    start: easternMidnightUTC(start),
+    end: now,
+  };
 }
 
 /**
@@ -228,40 +329,4 @@ export function classifyAllPRs(
   }
 
   return { bucketA, bucketB };
-}
-
-export function parseDayArgument(
-  token: string
-): { type: "day"; dayName: string } | { type: "number"; days: number } | null {
-  const lower = token.toLowerCase();
-  const dayAliases: Record<string, string> = {
-    mon: "monday",
-    monday: "monday",
-    tue: "tuesday",
-    tues: "tuesday",
-    tuesday: "tuesday",
-    wed: "wednesday",
-    wednesday: "wednesday",
-    thu: "thursday",
-    thur: "thursday",
-    thurs: "thursday",
-    thursday: "thursday",
-    fri: "friday",
-    friday: "friday",
-    sat: "saturday",
-    saturday: "saturday",
-    sun: "sunday",
-    sunday: "sunday",
-  };
-
-  if (dayAliases[lower]) {
-    return { type: "day", dayName: dayAliases[lower] };
-  }
-
-  const num = parseInt(lower, 10);
-  if (!isNaN(num) && num > 0 && String(num) === lower) {
-    return { type: "number", days: num };
-  }
-
-  return null;
 }

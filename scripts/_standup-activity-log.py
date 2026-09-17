@@ -12,7 +12,7 @@ import sys
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
-TORONTO = ZoneInfo("America/Toronto")
+EASTERN = ZoneInfo("America/New_York")
 TICKET_RE = re.compile(r"[A-Z][A-Z0-9]+-[0-9]+")
 BOTS = {"greptile-apps", "unblocked", "github-advanced-security",
         "dependabot", "dependabot[bot]"}
@@ -27,8 +27,8 @@ def parse_iso(ts):
         return None
 
 
-def toronto_day(dt):
-    return dt.astimezone(TORONTO).strftime("%Y-%m-%d")
+def eastern_day(dt):
+    return dt.astimezone(EASTERN).strftime("%Y-%m-%d")
 
 
 def day_heading(day_str):
@@ -70,17 +70,17 @@ def day_range(cutoff_date, today_date):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--tmpdir", required=True)
-    ap.add_argument("--cutoff-date", required=True, help="YYYY-MM-DD (America/Toronto)")
-    ap.add_argument("--today-date", required=True, help="YYYY-MM-DD (America/Toronto)")
-    ap.add_argument("--cutoff-iso", required=True, help="Full cutoff timestamp, e.g. 2026-09-09T13:00:00Z")
+    ap.add_argument("--window-start", required=True, help="ISO8601, e.g. 2026-09-16T00:00:00-04:00")
+    ap.add_argument("--window-end", required=True, help="ISO8601, e.g. 2026-09-17T09:15:00-04:00")
     ap.add_argument("--github-username", required=True)
     args = ap.parse_args()
 
     tmp = args.tmpdir
     me = args.github_username
-    cutoff_date = args.cutoff_date
-    today_date = args.today_date
-    cutoff_dt = parse_iso(args.cutoff_iso)
+    cutoff_dt = parse_iso(args.window_start)
+    window_end_dt = parse_iso(args.window_end)
+    cutoff_date = eastern_day(cutoff_dt)
+    today_date = eastern_day(window_end_dt)
     days = day_range(cutoff_date, today_date)
     day_set = set(days)
 
@@ -116,7 +116,7 @@ def main():
         referenced_text_blobs.append(msg)
         if not dt or not sha:
             continue
-        day = toronto_day(dt)
+        day = eastern_day(dt)
         if day not in day_set:
             continue
         commits_by_day_repo.setdefault(day, {}).setdefault(repo, {})
@@ -164,10 +164,10 @@ def main():
         url = pr.get("url") or ""
         state = pr.get("state") or ""
 
-        merged_day = toronto_day(merged_dt) if merged_dt else None
+        merged_day = eastern_day(merged_dt) if merged_dt else None
         merged_in_window = merged_day in day_set if merged_day else False
 
-        created_day = toronto_day(created_dt) if created_dt else None
+        created_day = eastern_day(created_dt) if created_dt else None
         if created_day in day_set:
             opened_by_day_repo.setdefault(created_day, {}).setdefault(repo, [])
             opened_by_day_repo[created_day][repo].append((num, title, url))
@@ -214,7 +214,7 @@ def main():
             submitted_dt = parse_iso(rv.get("submittedAt"))
             if not submitted_dt:
                 continue
-            submitted_day = toronto_day(submitted_dt)
+            submitted_day = eastern_day(submitted_dt)
             if submitted_day in day_set:
                 key = (submitted_day, repo, num)
                 if key in seen_reviewed:
@@ -267,10 +267,10 @@ def main():
             except (TypeError, ValueError):
                 continue
             dt = datetime.fromtimestamp(ts, tz=ZoneInfo("UTC"))
-            day = toronto_day(dt)
+            day = eastern_day(dt)
             if day not in day_set:
                 continue
-            hhmm = dt.astimezone(TORONTO).strftime("%H:%M")
+            hhmm = dt.astimezone(EASTERN).strftime("%H:%M")
             channel = (m.get("channel") or {}).get("name", "unknown")
             text = " ".join((m.get("text") or "")[:200].split())
             permalink = m.get("permalink", "")
@@ -308,7 +308,7 @@ def main():
                 created_dt = parse_iso(c.get("created"))
                 if not created_dt:
                     continue
-                day = toronto_day(created_dt)
+                day = eastern_day(created_dt)
                 if day not in day_set:
                     continue
                 had_window_comment = True

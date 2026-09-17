@@ -34,13 +34,14 @@ back to the MCP (see Turn 2).
 
 **Input:** `$ARGUMENTS`
 - First token: a **day name** (`friday`, `mon`), a **number** of days back
-  (`3`), or absent (default: since previous 9 AM EST).
+  (`3`), an **ISO date** (`2026-09-11`), or absent (default: since the
+  previous working day, midnight America/New_York).
 - `--dry-run`: print the status table and the script output, then stop.
 - Remaining text: blocker context.
 
 ```
-/write-standup-info                     → since yesterday 9 AM EST
-/write-standup-info friday              → since Friday 9 AM EST (for Mondays)
+/write-standup-info                     → since yesterday (midnight)
+/write-standup-info friday              → since Friday midnight (for Mondays)
 /write-standup-info 3                   → three working days back
 /write-standup-info 3 --dry-run         → raw data only, no standup compose
 /write-standup-info friday blocked on X → include blocker note
@@ -343,8 +344,9 @@ activity log stays exhaustive; the summary stays short.
 
 ## Notes
 
-- The window always looks back to a 9 AM EST boundary. Common patterns: normal
-  day (Tue–Fri) = default, Monday = `friday`, post-holiday = `thursday`.
+- The window always looks back to a midnight America/New_York boundary.
+  Common patterns: normal day (Tue–Fri) = default, Monday = `friday`,
+  post-holiday = `thursday`.
 - Adapt the header: "What I did yesterday" for a 1-day window, "What I worked
   on since Friday" for `friday`.
 - Ticket IDs are fine in the activity log — it is for the user's own reference.
