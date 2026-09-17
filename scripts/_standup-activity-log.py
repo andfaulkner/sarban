@@ -255,6 +255,21 @@ def main():
         with open(uncommitted_path) as f:
             uncommitted_text = f.read().rstrip("\n")
 
+    # ─── Commits in unselected repos + worktrees (G4/G6/D9), flat by repo ───
+    unselected_by_repo = {}  # repo -> [(sha, subject), ...]
+    unselected_tsv = os.path.join(tmp, "activity_unselected_commits.tsv")
+    if os.path.isfile(unselected_tsv):
+        with open(unselected_tsv) as f:
+            for line in f:
+                parts = line.rstrip("\n").split("\t")
+                if len(parts) != 4:
+                    continue
+                day, repo, sha, subject = parts
+                if day not in day_set:
+                    continue
+                unselected_by_repo.setdefault(repo, []).append((sha, subject))
+                referenced_text_blobs.append(subject)
+
     # ─── Slack messages, bucketed by real Toronto day of the message ts ─────
     slack_by_day = {d: [] for d in days}
     for path in glob.glob(os.path.join(tmp, "slack", "day_*")):
@@ -364,6 +379,14 @@ def main():
         out.append("")
         out.append("**Uncommitted / unpushed**")
         out.append(uncommitted_text)
+
+    if unselected_by_repo:
+        out.append("")
+        out.append("**Commits In Unselected Repos**")
+        for repo in sorted(unselected_by_repo):
+            out.append(f"  [{repo}] (not in selected-repos.txt)")
+            for sha, subject in unselected_by_repo[repo]:
+                out.append(f"    - {sha} {subject}")
 
     if other_open_prs:
         out.append("")
