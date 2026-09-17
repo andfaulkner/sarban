@@ -7,26 +7,28 @@ tools: Bash, Read, Grep, Glob, ToolSearch, AskUserQuestion
 
 ## Command Overview
 
-This command generates a concise async standup update based on git commits, GitHub activity, Slack activity, and Jira context across all locally selected repositories since a configurable 9AM EST boundary. Unlike the verbal standup variant (`/write-standup-info`), this variant formats output for Slack — ticket titles are hyperlinked to Jira, PRs are linked, and Slack threads are linked where relevant.
+This command generates a concise async standup update based on git commits, GitHub activity, Slack activity, and Jira context across all locally selected repositories since a midnight America/New_York boundary. Unlike the verbal standup variant (`/write-standup-info`), this variant formats output for Slack — ticket titles are hyperlinked to Jira, PRs are linked, and Slack threads are linked where relevant.
 
 ### Optional Argument: Start Day
 
-The user can optionally specify a **day name** — the cutoff becomes **9AM EST on that day**:
+The user can optionally specify a **day name** — the cutoff becomes **midnight America/New_York on that day**:
 
-- `/write-standup-info-async` — default: since the previous 9AM EST
-- `/write-standup-info-async friday` — since **Friday 9AM EST** (use on **Mondays** to cover Fri–Sun)
-- `/write-standup-info-async thursday` — since **Thursday 9AM EST** (use on **Tuesdays after a holiday Monday**)
+- `/write-standup-info-async` — default: since the previous working day, midnight
+- `/write-standup-info-async friday` — since **Friday midnight** (use on **Mondays** to cover Fri–Sun)
+- `/write-standup-info-async thursday` — since **Thursday midnight** (use on **Tuesdays after a holiday Monday**)
 
-The user can also pass a **number** of days back instead:
+The user can also pass a **number** of days back, or an **ISO date**, instead:
 
-- `/write-standup-info-async 3` — look back 3 days to 9AM EST
+- `/write-standup-info-async 3` — look back 3 days, midnight boundary
+- `/write-standup-info-async 2026-09-11` — since midnight on that date
 
-Any text after the day name or number is treated as blocker/context input.
+Any text after the day name, number, or date is treated as blocker/context input.
 
 **Parsing rules for the first token:**
-1. Day name (monday–sunday, case-insensitive, abbreviations accepted): use 9AM EST on the most recent past occurrence.
+1. Day name (monday–sunday, case-insensitive, abbreviations accepted): use midnight America/New_York on the most recent past occurrence strictly before today.
 2. Positive integer: use as days-back from today.
-3. Anything else or absent: default to previous 9AM EST (1 day back).
+3. `YYYY-MM-DD`: use midnight America/New_York on that date.
+4. Anything else or absent: default to the previous working day, midnight.
 
 ### How Arguments Are Passed
 
@@ -335,7 +337,7 @@ Check for success (`ok` response). Confirm or show error for manual fallback.
 
 ## Notes
 
-- Time window always looks back to a 9AM EST boundary
+- Time window always looks back to a midnight America/New_York boundary
 - Common patterns: normal day = default, Monday = `friday`, post-holiday = `thursday`/`friday`
 - Keep concise — same brevity as the verbal standup, just with links added
 - **NEVER post to Slack without showing the user the message first and getting explicit confirmation**
