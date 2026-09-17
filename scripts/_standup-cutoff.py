@@ -102,6 +102,9 @@ def compute_window(now, arg):
         kind = "default"
         start_date = previous_working_day(today)
 
+    if start_date > today:
+        start_date = today
+
     window_start = midnight(start_date)
     window_end = now
 
