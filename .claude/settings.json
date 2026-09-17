@@ -379,7 +379,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs\" stop",
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/graft/claude-hook.sh\" stop",
             "timeout": 8000
           }
         ]
@@ -412,7 +412,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs\" post-edit",
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/graft/claude-hook.sh\" post-edit",
             "timeout": 10000
           }
         ]
@@ -422,7 +422,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs\" tool-savings",
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/graft/claude-hook.sh\" tool-savings",
             "timeout": 8000
           }
         ]
@@ -455,7 +455,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs\" session-start",
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/graft/claude-hook.sh\" session-start",
             "timeout": 8000
           }
         ]
@@ -478,7 +478,7 @@
         "hooks": [
           {
             "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs\" prompt",
+            "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/graft/claude-hook.sh\" prompt",
             "timeout": 15000
           }
         ]
@@ -586,7 +586,7 @@
   },
   "subagentStatusLine": {
     "type": "command",
-    "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-statusline.cjs\""
+    "command": "\"${CLAUDE_PROJECT_DIR:-.}/scripts/graft/claude-hook.sh\" statusline"
   },
   "footerLinksRegexes": [
     "graft/[\\w./-]+\\.md"
