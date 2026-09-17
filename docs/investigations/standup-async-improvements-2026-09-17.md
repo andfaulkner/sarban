@@ -1622,16 +1622,29 @@ file (`docs/investigations/cfar-billing-fields-not-showing.md`); it was never st
   valid `{"text": ...}` JSON object (parses via `json.tool`), every bare URL rewritten to
   `<https://...>`, exit 0, no network call.
 
-**Known issue recorded, not fixed (out of this step's scope):** the smoke run's paste block
-listed PAYM-17589 PRs #491/#492/#493 as "opened yesterday" even though they were created well
-before the window (2026-09-04/08) — `_standup-slack-draft.py` doesn't apply the same
-`Filtered: pre-window` exclusion the rest of the payload uses for Bucket A items. Flagged by
-step 6's own status section as a pre-existing draft/filter disagreement; confirmed again here on
-a live run. Does not violate requirement B (still one link per bullet, no forbidden markup) and
-is not a gate failure, so left for a human to triage rather than patched under a verification
-step. Step 4 (`squad_channel`, the deep Slack blocker scan, `=== Slack MCP Queries To Run ===`)
-also remains unbuilt — confirmed again by `grep -n squad_channel scripts/standup.sh
-.env.example` returning nothing — and is the other open item.
+**Known issue recorded in the original step-7 pass, fixed afterward at user request:** the smoke
+run's paste block listed PAYM-17589 PRs #491/#492/#493 as "opened yesterday" even though they
+were created well before the window (2026-09-04/08) — `_standup-slack-draft.py`'s
+`bucket_a_pr_bullets()` had no window check at all, unlike `_standup-activity-log.py`, which only
+headlines a PR as opened/merged when `created_dt`/`merged_dt` actually falls inside
+`[window_start, window_end]`. Fixed by adding the identical predicate to `bucket_a_pr_bullets()`
+(now takes `window_start_dt`/`window_end_dt`) — a PR headlines only if `created_in_window or
+merged_in_window`; a pre-window PR that's simply still open now drops out of the headline
+section but still surfaces under `*Today*` via `today_bullets()`, which was already
+window-agnostic by design (open work is "in progress" regardless of when it started). New fixture
+`tests/mock-data/standup/slack-draft/prdetail_repo1_300` (a Bucket A PR created 2026-09-04, still
+open, no merge) plus a new test — "does not headline a Bucket A PR that was neither created nor
+merged in the window" — locks this in. `npm test -- --project standup-async`: 74 passed (was 73).
+Re-ran the live default window: PAYM-17589 #491/#492/#493 no longer appear under `*Yesterday*`,
+appear only as `Continue` bullets under `*Today*`; #498/#499 (genuinely merged in-window) still
+headline as `PR merged`. This change is async-only (`_standup-slack-draft.py` and its test have
+no sync-skill counterpart, matching P13's original async-only scope), so
+`write-standup-info/tests/unit.test.ts` was not touched. Committed as
+`fix(standup): only headline Bucket A PRs opened or merged in the window`.
+
+Step 4 (`squad_channel`, the deep Slack blocker scan, `=== Slack MCP Queries To Run ===`) still
+remains unbuilt — confirmed again by `grep -n squad_channel scripts/standup.sh .env.example`
+returning nothing — and is the other open item from this chain.
 
 **Gap summary re-check:** every gap in the "Gap summary" table above is either closed (G1–G4,
 G6–G9, G11, G13, verified again in this step or in steps 3–6's own status sections) or
