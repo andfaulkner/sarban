@@ -213,15 +213,33 @@ def squad_reviewer_for(data, squad_names):
     return None
 
 
-def bucket_a_pr_bullets(detail_prs, me, squad_names):
+def bucket_a_pr_bullets(detail_prs, me, squad_names, window_start_dt, window_end_dt):
     """One bullet per Bucket A PR, sorted so PRs sharing a ticket key sit
     together (requirement C: 'grouped by ticket key'). Returns the bullets
     plus the set of ticket keys they already cover, so standalone ticket
-    bullets don't duplicate them."""
+    bullets don't duplicate them.
+
+    Only headlines a PR that was actually created or merged inside the
+    window — same predicate _standup-activity-log.py uses to decide
+    opened_by_day_repo/merged_by_day_repo membership. A PR that's merely
+    still open or was touched (commented, re-reviewed) from before the
+    window is real "in progress" work, not something that happened
+    yesterday — it surfaces via today_bullets() instead, so nothing here
+    is lost, only mislabeled headlines are dropped."""
     rows = []
     for (repo, num), data in detail_prs.items():
         author_login = (data.get("author") or {}).get("login", "")
         if author_login != me:
+            continue
+        created_dt = parse_iso(data.get("createdAt"))
+        merged_dt = parse_iso(data.get("mergedAt"))
+        created_in_window = bool(
+            created_dt and window_start_dt <= created_dt <= window_end_dt
+        )
+        merged_in_window = bool(
+            merged_dt and window_start_dt <= merged_dt <= window_end_dt
+        )
+        if not (created_in_window or merged_in_window):
             continue
         title = data.get("title") or ""
         url = data.get("url") or ""
@@ -374,7 +392,9 @@ def main():
     bucket_a_source_keys = load_bucket_a_source_keys(tmp)
     jira_issues = load_jira_issues(tmp, window_start_dt, window_end_dt)
 
-    pr_bullets, covered_tickets = bucket_a_pr_bullets(detail_prs, me, squad_names)
+    pr_bullets, covered_tickets = bucket_a_pr_bullets(
+        detail_prs, me, squad_names, window_start_dt, window_end_dt
+    )
     ticket_bullets = standalone_ticket_bullets(jira_issues, bucket_a_source_keys, covered_tickets)
     slack_bullets = notable_slack_bullets(tmp)
     reviews = reviews_bullet(detail_prs, me)

@@ -691,6 +691,13 @@ describe("slack draft", () => {
     expect(block).toContain("PAYM-77777: Investigate flaky test");
   });
 
+  it("does not headline a Bucket A PR that was neither created nor merged in the window", () => {
+    const block = pasteBlock(runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }));
+    const headline = block.split("*Today*")[0];
+    expect(headline).not.toContain("PAYM-55555");
+    expect(block).toContain("Continue PAYM-55555: PAYM-55555 old still-open work");
+  });
+
   it("includes *Blockers* only when activity_slack_blockers.txt has content", () => {
     const withBlockers = pasteBlock(
       runSlackDraft({ tmpdir: SLACK_DRAFT_FIXTURE, headerHint: "yesterday" }),
