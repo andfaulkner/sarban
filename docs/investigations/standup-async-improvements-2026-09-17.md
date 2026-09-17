@@ -1566,3 +1566,78 @@ lines exclude that PR as pre-window (observed for #491/#492/#493 in the smoke ru
 draft/filter disagreement worth a line in step 7's verification pass. Neither blocks this step's
 deliverable: the SKILL.md port is complete and consistent with the async skill given what the
 script currently emits.
+
+## Status — 2026-09-17 — step 7: verification and PR
+
+Confirmed on `feat/standup-async-improvements` before starting (`git branch --show-current`).
+Worked in place, no worktrees. `git status --short` showed only the one pre-existing untracked
+file (`docs/investigations/cfar-billing-fields-not-showing.md`); it was never staged.
+`git diff --stat origin/main..HEAD` touched only `scripts/*`,
+`.claude/skills/write-standup-info*/`, `tests/*`, and the two docs this chain owns —
+`vitest.config.ts` does not appear.
+
+**Gates (one Bash call, sandbox default):**
+- `bash -n scripts/standup.sh scripts/standup-post.sh` — OK.
+- `python3 -m py_compile scripts/_standup-*.py` — OK.
+- `npm run lint` — no `lint` script defined in `package.json`; skipped, nothing to run.
+- `npm test` (full suite): 688 passed, 8 failed, all 8 confined to `tests/cb-agents/unit.test.ts`
+  and `tests/cb-agents/attach.test.ts` (curses `initscr()`/PTY failures). Confirmed unrelated:
+  `git diff --stat origin/main..HEAD -- tests/cb-agents/ scripts/cb-agents-dash.py` and
+  `git status --short` on the same paths both print nothing — this branch has never touched
+  either file. Matches the count and cause step 3 and step 5 already recorded.
+
+**End-to-end checks (sandbox disabled throughout):**
+- `STANDUP_NOW=2026-09-14T09:30:00-04:00 ./scripts/standup.sh --activity-log` (Monday):
+  `Window start: 2026-09-11T00:00:00-04:00`, `Covers: Fri Sep 11, Sat Sep 12, Sun Sep 13, Mon
+  Sep 14 (today, so far)`, `Header hint: since Friday` — exact match.
+- `STANDUP_NOW=2026-09-15T09:30:00-04:00 ./scripts/standup.sh --activity-log` (Tuesday):
+  `Window start: 2026-09-14T00:00:00-04:00`, `Covers: Mon Sep 14, Tue Sep 15 (today, so far)`,
+  `Header hint: yesterday` — exact match.
+- `STANDUP_NOW=2026-09-14T09:30:00-04:00 ./scripts/standup.sh --activity-log friday` (Monday):
+  `Window start: 2026-09-12T00:00:00-04:00` — Saturday 00:00, correct.
+- `./scripts/standup.sh --activity-log 2026-09-10`: `Window start: 2026-09-10T00:00:00-04:00` —
+  starts that day, correct.
+- Default run (today, Thu Sep 17): `time` reported `real 0m19.766s`, under the 60s bar and inside
+  the 21–25s step-1/step-3 baseline range. All sections from the plan's "Current behaviour" table
+  rendered, plus the new ones: `=== PRs Created In Window ===`, `=== PR Detail ===`,
+  `=== Commits In Unselected Repos ===`, `=== Slack Draft ===`, `=== Paste into Slack ===`.
+- Ground-truth re-diff, two gaps:
+  - **G1/G2** — `gh search prs --author=andrew-s-faulkner --created="2026-09-16..2026-09-17" --
+    org:cloudbeds` returned the same 5 PRs step 1/3 found
+    (payment-sdk-workspaces#501/499/498, bookingengine-front#1726, bookingengine-extension#6);
+    all 5 appear in `=== PRs Created In Window ===` and all 5 have `=== PR Detail ===` records
+    (11 `bucket=` lines total in the default run). Closed.
+  - **G4** — `git -C repos/bookingengine-extension log --all
+    --author=andrew.faulkner@cloudbeds.com --since="2026-09-16T00:00:00-04:00" --oneline
+    --no-merges` returned the same 4 BENG-4441 commits step 1 found; 3 (the non-merge subset)
+    appear verbatim under `=== Commits In Unselected Repos ===` → `[bookingengine-extension]
+    (not in selected-repos.txt)`, alongside the two worktrees. Closed.
+- `claude -p --no-session-persistence "/write-standup-info-async"` (sandbox disabled): printed
+  the status table, activity log, `Suggested next steps`, then the paste block **last**
+  (`=== Paste into Slack ===` … `=== End paste ===`), then stopped on "Post it as-is, or edit it
+  first?" with no post. Forbidden-markup grep
+  (`<url|text>`, `**`, `^#` heading, code fence, `[text](url)`) on the extracted block: clean
+  (grep exit 1, no matches).
+- Piped that same paste block through `./scripts/standup-post.sh --dry-run`: printed a single
+  valid `{"text": ...}` JSON object (parses via `json.tool`), every bare URL rewritten to
+  `<https://...>`, exit 0, no network call.
+
+**Known issue recorded, not fixed (out of this step's scope):** the smoke run's paste block
+listed PAYM-17589 PRs #491/#492/#493 as "opened yesterday" even though they were created well
+before the window (2026-09-04/08) — `_standup-slack-draft.py` doesn't apply the same
+`Filtered: pre-window` exclusion the rest of the payload uses for Bucket A items. Flagged by
+step 6's own status section as a pre-existing draft/filter disagreement; confirmed again here on
+a live run. Does not violate requirement B (still one link per bullet, no forbidden markup) and
+is not a gate failure, so left for a human to triage rather than patched under a verification
+step. Step 4 (`squad_channel`, the deep Slack blocker scan, `=== Slack MCP Queries To Run ===`)
+also remains unbuilt — confirmed again by `grep -n squad_channel scripts/standup.sh
+.env.example` returning nothing — and is the other open item.
+
+**Gap summary re-check:** every gap in the "Gap summary" table above is either closed (G1–G4,
+G6–G9, G11, G13, verified again in this step or in steps 3–6's own status sections) or
+deliberately deferred with a recorded reason (G5 — GitHub-side limitation, no fix possible; G10 —
+depends on the still-unbuilt step 4 Slack scan; G12 — D12 says don't add a transition query;
+G14/G15 — verified clean, no work needed).
+
+**PR:** opened against `main` via `/create-pr` after pushing
+`feat/standup-async-improvements`. URL recorded below once available.
