@@ -118,6 +118,12 @@ export default defineConfig({
           testTimeout: 30_000,
         },
       },
+      {
+        test: {
+          name: "graft-wiring",
+          include: ["tests/graft-wiring/*.test.ts"],
+        },
+      },
     ],
   },
 });
