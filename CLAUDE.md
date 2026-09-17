@@ -188,10 +188,10 @@ selection). See `.claude/rules/graft-first.md` for the tool-to-task mapping.
   `./cb checkout`/`pull`/`ticket`/`worktree` change branches, and after edits to federation configs
   or `package.json`. `./cb graft build` is only for forcing a rebuild by hand.
 - Repos outside `repos/` (the `REPO_SOURCES=external` case) are not indexed.
-- graft's own upkeep rewrites `.claude/helpers/graft-*.cjs` and the `.mcp.json` graft entry to
-  its stock shape whenever a stock `graft` process runs at the workspace root. If a shim regains a
-  `BAKED` path or `.mcp.json` shows `"command": "graft"`, restore the shims from git and run
-  `./cb setup` (it repairs `.mcp.json`). See `docs/reference/graft.md`, "Keeping the wiring intact".
+- graft's own upkeep rewires any repo where it finds `.claude/helpers/graft-*.cjs` or a settings
+  entry naming one. This workspace keeps its graft hook wiring under `scripts/graft/` instead, so
+  never create those shim files or point a hook at them. `tests/graft-wiring/` enforces this. See
+  `docs/reference/graft.md`, "Keeping the wiring intact".
 
 ## Git Workflow (for Child Repos)
 
