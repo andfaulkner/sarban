@@ -10,6 +10,7 @@ COST=$(echo "$input" | jq -r '.cost.total_cost_usd // 0')
 LINES_ADDED=$(echo "$input" | jq -r '.cost.total_lines_added // 0')
 LINES_REMOVED=$(echo "$input" | jq -r '.cost.total_lines_removed // 0')
 RATE_5H=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty')
+RATE_7D=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')
 EFFORT=$(echo "$input" | jq -r '.effort.level // empty')
 
 # Colors
@@ -65,16 +66,26 @@ if [ "$LINES_ADDED" -gt 0 ] || [ "$LINES_REMOVED" -gt 0 ]; then
   LINES_BLOCK=" | ${GREEN}+${LINES_ADDED}${RESET}/${RED}-${LINES_REMOVED}${RESET}"
 fi
 
-# Rate limit usage (always shown)
+# Rate limit usage (5h session + 7d weekly)
 RATE_BLOCK=""
 if [ -n "$RATE_5H" ]; then
   RATE_INT=$(printf '%.0f' "$RATE_5H")
   if [ "$RATE_INT" -ge 90 ]; then
-    RATE_BLOCK=" | ${RED}[RATE ${RATE_INT}%]${RESET}"
+    RATE_BLOCK=" | ${RED}[5h ${RATE_INT}%]${RESET}"
   elif [ "$RATE_INT" -ge 70 ]; then
-    RATE_BLOCK=" | ${YELLOW}[RATE ${RATE_INT}%]${RESET}"
+    RATE_BLOCK=" | ${YELLOW}[5h ${RATE_INT}%]${RESET}"
   else
-    RATE_BLOCK=" | ${GREEN}[RATE ${RATE_INT}%]${RESET}"
+    RATE_BLOCK=" | ${GREEN}[5h ${RATE_INT}%]${RESET}"
+  fi
+fi
+if [ -n "$RATE_7D" ]; then
+  WEEK_INT=$(printf '%.0f' "$RATE_7D")
+  if [ "$WEEK_INT" -ge 90 ]; then
+    RATE_BLOCK="${RATE_BLOCK} ${RED}[7d ${WEEK_INT}%]${RESET}"
+  elif [ "$WEEK_INT" -ge 70 ]; then
+    RATE_BLOCK="${RATE_BLOCK} ${YELLOW}[7d ${WEEK_INT}%]${RESET}"
+  else
+    RATE_BLOCK="${RATE_BLOCK} ${GREEN}[7d ${WEEK_INT}%]${RESET}"
   fi
 fi
 
