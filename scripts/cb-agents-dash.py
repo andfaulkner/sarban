@@ -57,6 +57,9 @@ ROW_CHAIN_STEP = "chain_step"
 ROW_GROUP_HEADER = "group_header"
 ROW_SEPARATOR = "separator"
 
+# Shown in the Category column for chain headers/steps instead of "[C]".
+CHAIN_CATEGORY_GLYPH = "⛓️"
+
 TERMINAL_STATES = {"done", "failed", "stopped"}
 ZOMBIE_STATES = {"blocked", "working"}
 
@@ -149,7 +152,10 @@ def job_row_parts(row, width, hidden=None):
         else:
             mid += "    "
 
-    cat = f"[{row['category']}]" if row["category"] else ""
+    if row.get("kind") == ROW_CHAIN_STEP:
+        cat = CHAIN_CATEGORY_GLYPH
+    else:
+        cat = f"[{row['category']}]" if row["category"] else ""
     cat_text = f"{cat[:12]:12s} " if "category" not in hidden else ""
 
     used = len(prefix) + len(state_text) + len(mid) + len(cat_text)
@@ -895,7 +901,7 @@ def format_row_plain(row, max_name=55, hidden=None):
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         return (
-            f"  {arrow} {row['name']} "
+            f"  {arrow} {CHAIN_CATEGORY_GLYPH} {row['name']} "
             f"({row['step_count']}/{row['total']} steps: "
             f"{row['summary']})"
         )
@@ -916,7 +922,10 @@ def format_row_plain(row, max_name=55, hidden=None):
         pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
         parts.append(f"{pin} ")
     if "category" not in hidden:
-        cat = f"[{row['category']}]" if row["category"] else ""
+        if row.get("kind") == ROW_CHAIN_STEP:
+            cat = CHAIN_CATEGORY_GLYPH
+        else:
+            cat = f"[{row['category']}]" if row["category"] else ""
         parts.append(f"{cat:12s} ")
     parts.append(row["name"][:max_name])
     return "".join(parts)
@@ -2058,17 +2067,21 @@ class Dashboard:
             arrow = "▾" if row.get("expanded") else "▸"
             sel_mark = "●" if is_sel else " "
             prefix = f"  {sel_mark} "
+            glyph = f"{arrow} {CHAIN_CATEGORY_GLYPH} "
             text = (
-                f"{arrow} {row['name']} "
+                f"{row['name']} "
                 f"({row['step_count']}/{row['total']} steps: "
                 f"{row['summary']})"
             )
             attr = curses.A_BOLD
             if is_cursor:
                 attr |= curses.A_REVERSE
+            glyph_attr = attr | (category_attr("C") or curses.color_pair(C_CYAN))
             self._safe_addstr(y, 0, prefix, attr)
+            self._safe_addstr(y, len(prefix), glyph, glyph_attr)
+            x = len(prefix) + len(glyph)
             self._safe_addstr(
-                y, len(prefix), text[:w - len(prefix)],
+                y, x, text[:max(0, w - x)],
                 attr | curses.color_pair(C_CYAN)
             )
             return
