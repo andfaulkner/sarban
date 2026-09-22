@@ -63,10 +63,11 @@ Chain
 - [x] Change the `[C]` to `⛓️[C]⛓️` for chains. Put `⛓️` in the Category column for chain items
 - [x] Collapse chains into foldable accordions in the dashboard. Each step in the chain should go under the accordion. The top of the accordion should contain the name before the step count e.g.
 - [x] Have hotkey to expand and contract chains. Make it clear when chains are contracteds
-- [x] Add ✅ emoji to the right of the ⛓️ icon in the chain header for chains that are complete
+- [ ] Add ✅ emoji to the right of the ⛓️ icon in the chain header for chains that are complete
 - [ ] Ensure chains can only be pinned or sent to the topmost area together - no hoising chained jobs one at a time
-- [x] When a chain is open, left arrow should collapse it (but left arrow shouldn't expand a chain)
-- [x] Change Category column for chains to contain `⛓️⛓️⛓️⛓️⛓️`
+- [ ] When a chain is open, left arrow should collapse it (but left arrow shouldn't expand a chain)
+- [ ] Change Category column for chains to contain `⛓️⛓️⛓️⛓️⛓️`
+- [ ] For chain header rows, keep `⛓️` as the icon. Only use `⛓️⛓️⛓️⛓️⛓️` for chain jobs
 
 Memory screen
 - [ ] In the memory screen (accessed with `m`) allow expanding `(# more)` [e.g. `(7 more)`] when it's selected (press enter or right arrow)
