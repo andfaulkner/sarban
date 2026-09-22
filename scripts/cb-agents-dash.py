@@ -1097,25 +1097,29 @@ def _top_mem_processes(n: int = 20) -> list:
 
     Processes with the same executable name (or the same alias in
     _MEM_GROUP_ALIASES) are collapsed into one group dict:
-    {name, total_rss, count, children: [{rss, pid, name}]}, largest first.
+    {name, total_rss, count, children: [{rss, pid, name, etime, pcpu}]},
+    largest first.
     """
     out = subprocess.check_output(
-        ["/bin/ps", "-eo", "rss=,pid=,comm="], stderr=subprocess.DEVNULL
+        ["/bin/ps", "-eo", "rss=,pid=,etime=,pcpu=,comm="],
+        stderr=subprocess.DEVNULL,
     ).decode("utf-8", "replace")
     groups: dict = {}
     for line in out.splitlines():
         line = line.strip()
         if not line:
             continue
-        parts = line.split(None, 2)
-        if len(parts) < 3:
+        parts = line.split(None, 4)
+        if len(parts) < 5:
             continue
         try:
             rss = int(parts[0]) * 1024
             pid = int(parts[1])
         except ValueError:
             continue
-        name = os.path.basename(parts[2])
+        etime = parts[2]
+        pcpu = parts[3]
+        name = os.path.basename(parts[4])
         display = _MEM_GROUP_ALIASES.get(name, name)
         if display not in groups:
             groups[display] = {
@@ -1123,7 +1127,10 @@ def _top_mem_processes(n: int = 20) -> list:
             }
         groups[display]["total_rss"] += rss
         groups[display]["count"] += 1
-        groups[display]["children"].append({"rss": rss, "pid": pid, "name": name})
+        groups[display]["children"].append({
+            "rss": rss, "pid": pid, "name": name,
+            "etime": etime, "pcpu": pcpu,
+        })
     result = sorted(groups.values(), key=lambda g: g["total_rss"], reverse=True)
     for g in result:
         g["children"].sort(key=lambda c: c["rss"], reverse=True)
@@ -1159,6 +1166,45 @@ def _fmt_bytes(b: float) -> str:
     if b >= 1024 ** 3:
         return f"{b / 1024**3:.1f}G"
     return f"{b / 1024**2:.0f}M"
+
+
+def _fmt_etime(raw: str) -> str:
+    """ps etime like '01-02:34:56' → '1d', '12:34:56' → '12h', '34:56' → '35m'."""
+    m = re.match(r"(?:(\d+)-)?(?:(\d+):)?(\d+):(\d+)$", raw.strip())
+    if not m:
+        return raw.strip()[:5]
+    days, hours, mins = (
+        int(m.group(1) or 0), int(m.group(2) or 0), int(m.group(3)),
+    )
+    if days:
+        return f"{days}d"
+    if hours:
+        return f"{hours}h"
+    return f"{mins}m"
+
+
+def _fmt_cpu(raw: str) -> str:
+    """ps pcpu like '95.3' → '95%', '0.7' → '<1%', '0.0' → '0%'."""
+    try:
+        v = float(raw)
+    except (ValueError, TypeError):
+        return ""
+    if v == 0:
+        return "0%"
+    if v < 1:
+        return "<1%"
+    return f"{v:.0f}%"
+
+
+def _copy_to_clipboard(text: str) -> bool:
+    try:
+        proc = subprocess.Popen(
+            ["pbcopy"], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL,
+        )
+        proc.communicate(text.encode("utf-8"), timeout=2)
+        return proc.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 class Dashboard:
@@ -3234,8 +3280,17 @@ class Dashboard:
                 sy + 1, sx, f"│{head:{inner}s}│",
                 yellow | curses.A_BOLD,
             )
-            cols = f"  {'RSS':>7}  Process"
-            self._safe_addstr(sy + 2, sx, f"│{cols:{inner}s}│", curses.A_DIM)
+            if self.flash_msg:
+                flash = f" {self.flash_msg}"
+                self._safe_addstr(
+                    sy + 2, sx, f"│{flash:{inner}s}│",
+                    curses.color_pair(C_GREEN) | curses.A_BOLD,
+                )
+            else:
+                cols = f"  {'RSS':>7}  Process"
+                self._safe_addstr(
+                    sy + 2, sx, f"│{cols:{inner}s}│", curses.A_DIM
+                )
 
             for vi in range(shown):
                 ri = scroll + vi
@@ -3269,11 +3324,14 @@ class Dashboard:
                 elif rtype == "child_head":
                     child = row[1]
                     pid_s = str(child["pid"])
-                    max_cname = max(0, inner - 20 - len(pid_s))
+                    cpu = _fmt_cpu(child.get("pcpu", ""))
+                    age = _fmt_etime(child.get("etime", ""))
+                    fixed = 20 + len(pid_s) + len(cpu) + len(age)
+                    max_cname = max(0, inner - fixed)
                     cname = child["name"][:max_cname]
                     line = (
                         f"    {_fmt_bytes(child['rss']):>7}"
-                        f"  {pid_s}  {cname}"
+                        f"  {pid_s}  {cpu:>4}  {age:>4}  {cname}"
                     )
                     attr = curses.A_REVERSE if is_cur else 0
                     self._safe_addstr(
@@ -3303,7 +3361,7 @@ class Dashboard:
 
             y_foot = sy + 3 + shown
             self._safe_addstr(y_foot, sx, f"│{' ' * inner}│", yellow)
-            hint = " ↑/↓=nav  Enter/→=expand  ←/Esc/q=close"
+            hint = " ↑/↓=nav  Enter/→=expand  c=copy  ←/Esc/q=close"
             self._safe_addstr(
                 y_foot + 1, sx, f"│{hint:{inner}s}│",
                 curses.color_pair(C_DIM),
@@ -3316,8 +3374,26 @@ class Dashboard:
                 continue
             if ch == curses.KEY_MOUSE:
                 continue
+            if self.flash_msg:
+                self.flash_msg = ""
             if ch == ord("q"):
                 return
+            if ch == ord("c"):
+                if vis:
+                    row = vis[cursor]
+                    if row[0] == "child_head":
+                        child = row[1]
+                        cmd = cmd_cache.get(child["pid"], "")
+                        text = cmd or f"PID {child['pid']} {child['name']}"
+                        if _copy_to_clipboard(text):
+                            snip = text[:50] + ("..." if len(text) > 50 else "")
+                            self.flash_msg = f"Copied: {snip}"
+                    elif row[0] == "group":
+                        g = row[1]
+                        text = f"{g['name']} ({g['count']} processes, {_fmt_bytes(g['total_rss'])})"
+                        if _copy_to_clipboard(text):
+                            self.flash_msg = f"Copied: {text}"
+                continue
             if ch == 27:
                 seq = self._read_escape_seq()
                 if seq == _PASTE_SEQ:
