@@ -110,9 +110,8 @@ COMMANDS=(
   "standup:Generate daily standup write-up via Claude Code:standup"
   "briefing:View or generate morning standup briefing (auto-runs at 8\:15 AM):briefing"
   "test:Run workspace tests:test"
-  "regenerate-context:Regenerate stale repo-details.md, integration-map, and graft index (--all, --repo-details, --integration-map, --graft):regenerate-context.sh"
+  "regenerate-context:Regenerate stale repo-details.md and integration-map/ (--all, --repo-details, --integration-map):regenerate-context.sh"
   "regenerate-api-routes:Regenerate the API route map (scans all repos, ~30 min):recreate-api-routes/regenerate-api-route-map.sh"
-  "graft:Build or query the graft code graph over the selected repos (build|status|dirs|nodes|check|savings|stats, or any graft CLI args):graft-index.sh"
   "rebuild-frontend:Rebuild all MFE Docker containers (clears cache, restarts):rebuild-frontend.sh"
   "docker-monitor:Real-time Docker container monitor TUI (stats, logs, actions):docker-monitor/bin/docker-monitor.js"
   "chain:Run a sequence of Claude prompts as chained background agents:claude-chain"
@@ -239,16 +238,6 @@ run_command() {
     regenerate-api-routes)
       exec "$SCRIPTS_DIR/recreate-api-routes/regenerate-api-route-map.sh" "$@"
       ;;
-    graft)
-      case "${1:-}" in
-        build|dirs|status|check|nodes|nodes-stale|savings|stats|-h|--help)
-          exec "$SCRIPTS_DIR/graft-index.sh" "$@"
-          ;;
-        *)
-          exec "$SCRIPTS_DIR/graft-index.sh" run -- "$@"
-          ;;
-      esac
-      ;;
     test)
       cd "$SCRIPT_DIR"
       exec npx vitest run "$@"
@@ -318,9 +307,8 @@ show_help() {
   _row create-pbl         "Create a Pay By Link on a staging property"
   echo ""
   echo -e "  ${BOLD}Docs${RESET}"
-  _row regenerate-context    "Regenerate stale repo-details.md, integration-map/, and graft index (--graft)"
+  _row regenerate-context    "Regenerate stale repo-details.md and integration-map/"
   _row regenerate-api-routes "Regenerate docs/reference/api-route-map.md (~30 min)"
-  _row graft                 "Build or query the graft code graph (build|status|dirs|nodes|check|savings|stats, or any graft CLI args)"
   echo ""
   echo -e "  ${BOLD}Agents${RESET}"
   _row agents     "Interactive agent dashboard TUI (Enter/→/click opens job, n=new, p=pin)"
@@ -373,7 +361,6 @@ interactive_select() {
     "create-pbl|Create a Pay By Link on a staging property|create-pbl|Staging"
     "regenerate-context|Regenerate stale repo-details.md and integration-map|regenerate-context|Docs"
     "regenerate-api-routes|Regenerate API route map (scans all repos, ~30 min)|regenerate-api-routes|Docs"
-    "graft|Build or query the graft code graph over the selected repos|graft|Docs"
     "chain|Run a sequence of Claude prompts as chained background agents|chain-pick|Productivity"
     "agents|Interactive agent dashboard TUI|agents|Productivity"
     "bg|Launch a categorized background agent|bg|Productivity"
