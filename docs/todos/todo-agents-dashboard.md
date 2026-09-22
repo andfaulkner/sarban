@@ -61,7 +61,7 @@ Staging tooling (chrome-api / create-pbl)
 Chain
 - [x] Fix `./cb chain` steps hanging at "working" after completion - detect output via state.json instead of relying on CLI state field
 - [x] Change the `[C]` to `⛓️[C]⛓️` for chains. Put `⛓️` in the Category column for chain items
-- [ ] Collapse chains into foldable accordions in the dashboard. Each step in the chain should go under the accordion. The top of the accordion should contain the name before the step count e.g.
+- [x] Collapse chains into foldable accordions in the dashboard. Each step in the chain should go under the accordion. The top of the accordion should contain the name before the step count e.g.
 - [ ] Have hotkey to expand and contract chains. Make it clear when chains are contracteds
 
 More
