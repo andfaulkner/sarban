@@ -1088,33 +1088,67 @@ _MEM_GROUP_ALIASES = {
 }
 
 
-def _top_mem_processes(n: int = 10) -> list:
-    """Top-n process names by summed resident memory.
+def _top_mem_processes(n: int = 20) -> list:
+    """Top-n process groups by summed resident memory.
 
     Processes with the same executable name (or the same alias in
-    _MEM_GROUP_ALIASES) are collapsed into one entry:
-    [(total_rss_bytes, count, name), ...], largest first.
+    _MEM_GROUP_ALIASES) are collapsed into one group dict:
+    {name, total_rss, count, children: [{rss, pid, name}]}, largest first.
     """
     out = subprocess.check_output(
-        ["/bin/ps", "-axo", "rss=,comm="], stderr=subprocess.DEVNULL
+        ["/bin/ps", "-eo", "rss=,pid=,comm="], stderr=subprocess.DEVNULL
     ).decode("utf-8", "replace")
-    totals: dict = {}
-    counts: dict = {}
+    groups: dict = {}
     for line in out.splitlines():
-        parts = line.split(None, 1)
-        if len(parts) < 2:
+        line = line.strip()
+        if not line:
+            continue
+        parts = line.split(None, 2)
+        if len(parts) < 3:
             continue
         try:
             rss = int(parts[0]) * 1024
+            pid = int(parts[1])
         except ValueError:
             continue
-        name = os.path.basename(parts[1].strip())
-        name = _MEM_GROUP_ALIASES.get(name, name)
-        totals[name] = totals.get(name, 0) + rss
-        counts[name] = counts.get(name, 0) + 1
-    groups = [(rss, counts[name], name) for name, rss in totals.items()]
-    groups.sort(reverse=True)
-    return groups[:n]
+        name = parts[2]
+        display = _MEM_GROUP_ALIASES.get(name, name)
+        if display not in groups:
+            groups[display] = {
+                "name": display, "total_rss": 0, "count": 0, "children": [],
+            }
+        groups[display]["total_rss"] += rss
+        groups[display]["count"] += 1
+        groups[display]["children"].append({"rss": rss, "pid": pid, "name": name})
+    result = sorted(groups.values(), key=lambda g: g["total_rss"], reverse=True)
+    for g in result:
+        g["children"].sort(key=lambda c: c["rss"], reverse=True)
+    return result[:n]
+
+
+def _fetch_process_commands(pids):
+    """Full command strings for specific PIDs via ps."""
+    if not pids:
+        return {}
+    try:
+        out = subprocess.check_output(
+            ["/bin/ps", "-p", ",".join(str(p) for p in pids), "-o", "pid=,command="],
+            stderr=subprocess.DEVNULL,
+        ).decode("utf-8", "replace")
+    except subprocess.CalledProcessError:
+        return {}
+    result = {}
+    for line in out.splitlines():
+        line = line.strip()
+        if not line:
+            continue
+        parts = line.split(None, 1)
+        if len(parts) >= 2:
+            try:
+                result[int(parts[0])] = parts[1]
+            except ValueError:
+                pass
+    return result
 
 
 def _fmt_bytes(b: float) -> str:
@@ -3094,11 +3128,19 @@ class Dashboard:
                 return
 
     def _show_top_memory(self):
-        """m : centred modal listing the top 20 processes by resident memory.
+        """m : interactive modal listing top processes by resident memory.
 
-        Refreshes every 2 s while open; any key closes it.
+        ↑/↓ navigate, Enter/→ expand grouped processes to show individual
+        PIDs and full commands, ←/Esc/q close. Refreshes every 2 s.
         """
-        procs, fetched = [], 0.0
+        procs = []
+        fetched = 0.0
+        cursor = 0
+        scroll = 0
+        expanded = set()
+        cmd_cache = {}
+        MAX_EXPAND = 20
+
         while True:
             if time.monotonic() - fetched > 2:
                 try:
@@ -3107,49 +3149,188 @@ class Dashboard:
                     self.flash_msg = "Could not read process list (ps failed)"
                     return
                 fetched = time.monotonic()
+                live_pids = set()
+                for g in procs:
+                    for c in g["children"]:
+                        live_pids.add(c["pid"])
+                cmd_cache = {
+                    k: v for k, v in cmd_cache.items() if k in live_pids
+                }
+
+            vis_rows = []
+            for g in procs:
+                vis_rows.append(("group", g))
+                if g["name"] in expanded:
+                    for child in g["children"][:MAX_EXPAND]:
+                        cmd = cmd_cache.get(child["pid"], "")
+                        vis_rows.append(("child", child, cmd))
+                    remaining = len(g["children"]) - MAX_EXPAND
+                    if remaining > 0:
+                        vis_rows.append(("more", remaining, g["name"]))
+
+            if not vis_rows:
+                cursor, scroll = 0, 0
+            else:
+                cursor = max(0, min(cursor, len(vis_rows) - 1))
+
             h, w = self.scr.getmaxyx()
-            box_w = min(w - 4, 60)
+            has_expanded = bool(expanded)
+            box_w = min(w - 2, 100) if has_expanded else min(w - 4, 60)
             inner = box_w - 2
-            shown = procs[: max(1, h - 6)]  # keep the box on screen
-            box_h = len(shown) + 6
+            max_visible = max(1, h - 8)
+            shown = min(len(vis_rows), max_visible)
+
+            if cursor < scroll:
+                scroll = cursor
+            if cursor >= scroll + max_visible:
+                scroll = cursor - max_visible + 1
+            scroll = max(0, min(scroll, max(0, len(vis_rows) - max_visible)))
+
+            box_h = shown + 6
             sy = max(0, (h - box_h) // 2)
             sx = max(0, (w - box_w) // 2)
-            border = "─" * inner
+            border_line = "─" * inner
             yellow = curses.color_pair(C_YELLOW)
 
             self.scr.erase()
-            self._safe_addstr(sy, sx, f"┌{border}┐", yellow)
-            title = "Top 20 processes by memory"
+            self._safe_addstr(sy, sx, f"┌{border_line}┐", yellow)
+            title = "Top processes by memory"
             ram = _get_system_ram()
             head = f" {title}"
             if ram and len(head) + len(ram) + 3 <= inner:
-                head = f"{head}{' ' * (inner - len(head) - len(ram) - 1)}{ram} "
-            self._safe_addstr(sy + 1, sx, f"│{head:{inner}s}│", yellow | curses.A_BOLD)
+                head = (
+                    f"{head}"
+                    f"{' ' * (inner - len(head) - len(ram) - 1)}"
+                    f"{ram} "
+                )
+            self._safe_addstr(
+                sy + 1, sx, f"│{head:{inner}s}│",
+                yellow | curses.A_BOLD,
+            )
             cols = f"  {'RSS':>7}  Process"
             self._safe_addstr(sy + 2, sx, f"│{cols:{inner}s}│", curses.A_DIM)
-            for i, (rss, count, name) in enumerate(shown):
-                suffix = f" ({count})" if count > 1 else ""
-                name = name[: max(0, inner - 13 - len(suffix))]
-                line = f"  {_fmt_bytes(rss):>7}  {name}{suffix}"
-                self._safe_addstr(sy + 3 + i, sx, f"│{line:{inner}s}│")
-            y = sy + 3 + len(shown)
-            self._safe_addstr(y, sx, f"│{' ' * inner}│", yellow)
-            hint = " Refreshes every 2s. Press any key to close"
-            self._safe_addstr(y + 1, sx, f"│{hint:{inner}s}│", curses.color_pair(C_DIM))
-            self._safe_addstr(y + 2, sx, f"└{border}┘", yellow)
+
+            for vi in range(shown):
+                ri = scroll + vi
+                if ri >= len(vis_rows):
+                    break
+                row = vis_rows[ri]
+                is_cur = ri == cursor
+                y_pos = sy + 3 + vi
+
+                if row[0] == "group":
+                    g = row[1]
+                    suffix = f" ({g['count']})" if g["count"] > 1 else ""
+                    if g["count"] > 1:
+                        arrow = "▾ " if g["name"] in expanded else "▸ "
+                    else:
+                        arrow = ""
+                    max_name = max(
+                        0, inner - 13 - len(suffix) - len(arrow)
+                    )
+                    gname = g["name"][:max_name]
+                    line = (
+                        f"  {_fmt_bytes(g['total_rss']):>7}"
+                        f"  {arrow}{gname}{suffix}"
+                    )
+                    attr = curses.A_REVERSE if is_cur else 0
+                    self._safe_addstr(
+                        y_pos, sx, f"│{line:{inner}s}│", attr
+                    )
+
+                elif row[0] == "child":
+                    child = row[1]
+                    cmd = row[2]
+                    detail = cmd if cmd else f"PID {child['pid']}"
+                    max_detail = max(0, inner - 15)
+                    detail = detail[:max_detail]
+                    line = f"    {_fmt_bytes(child['rss']):>7}  {detail}"
+                    attr = (
+                        curses.A_REVERSE if is_cur
+                        else curses.color_pair(C_DIM)
+                    )
+                    self._safe_addstr(
+                        y_pos, sx, f"│{line:{inner}s}│", attr
+                    )
+
+                elif row[0] == "more":
+                    remaining = row[1]
+                    line = f"    ({remaining} more)"
+                    attr = curses.A_REVERSE if is_cur else curses.A_DIM
+                    self._safe_addstr(
+                        y_pos, sx, f"│{line:{inner}s}│", attr
+                    )
+
+            y_foot = sy + 3 + shown
+            self._safe_addstr(y_foot, sx, f"│{' ' * inner}│", yellow)
+            hint = " ↑/↓=nav  Enter/→=expand  ←/Esc/q=close"
+            self._safe_addstr(
+                y_foot + 1, sx, f"│{hint:{inner}s}│",
+                curses.color_pair(C_DIM),
+            )
+            self._safe_addstr(y_foot + 2, sx, f"└{border_line}┘", yellow)
             self.scr.refresh()
 
             ch = self._getch()
-            if ch == -1 or ch in (curses.KEY_RESIZE, curses.KEY_MOUSE):
+            if ch == -1 or ch == curses.KEY_RESIZE:
                 continue
+            if ch == curses.KEY_MOUSE:
+                continue
+            if ch == ord("q"):
+                return
             if ch == 27:
                 seq = self._read_escape_seq()
                 if seq == _PASTE_SEQ:
                     self._paste_buf = None
                     continue
-                if seq != "":
-                    continue
-            return
+                if seq == "":
+                    return
+                continue
+            if ch == curses.KEY_DOWN:
+                if vis_rows and cursor < len(vis_rows) - 1:
+                    cursor += 1
+            elif ch == curses.KEY_UP:
+                if cursor > 0:
+                    cursor -= 1
+            elif ch == curses.KEY_NPAGE:
+                cursor = min(
+                    cursor + max_visible, max(0, len(vis_rows) - 1)
+                )
+            elif ch == curses.KEY_PPAGE:
+                cursor = max(cursor - max_visible, 0)
+            elif ch == curses.KEY_HOME:
+                cursor = 0
+            elif ch == curses.KEY_END:
+                cursor = max(0, len(vis_rows) - 1)
+            elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT):
+                if vis_rows and vis_rows[cursor][0] == "group":
+                    g = vis_rows[cursor][1]
+                    if g["count"] > 1:
+                        if g["name"] in expanded:
+                            expanded.discard(g["name"])
+                        else:
+                            expanded.add(g["name"])
+                            pids = [
+                                c["pid"] for c in g["children"]
+                                if c["pid"] not in cmd_cache
+                            ]
+                            if pids:
+                                cmd_cache.update(
+                                    _fetch_process_commands(pids)
+                                )
+            elif ch == curses.KEY_LEFT:
+                if vis_rows and vis_rows[cursor][0] in ("child", "more"):
+                    for i in range(cursor, -1, -1):
+                        if vis_rows[i][0] == "group":
+                            expanded.discard(vis_rows[i][1]["name"])
+                            cursor = i
+                            break
+                elif vis_rows and vis_rows[cursor][0] == "group":
+                    g = vis_rows[cursor][1]
+                    if g["name"] in expanded:
+                        expanded.discard(g["name"])
+                    else:
+                        return
 
     # ── Settings menu ──────────────────────────────────────────────────
 
