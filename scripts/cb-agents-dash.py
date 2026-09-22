@@ -1085,6 +1085,10 @@ _MEM_GROUP_ALIASES = {
     "claude bg-pty-host": "claude bg-spare + bg-pty-host",
     "Google Chrome Helper": "Google Chrome Helper + GCH Renderer",
     "Google Chrome Helper (Renderer)": "Google Chrome Helper + GCH Renderer",
+    "Slack Helper": "Slack Helper + SH Renderer",
+    "Slack Helper (Renderer)": "Slack Helper + SH Renderer",
+    "Dropbox Helper": "Dropbox Helper + DH Renderer",
+    "Dropbox Helper (Renderer)": "Dropbox Helper + DH Renderer",
 }
 
 
