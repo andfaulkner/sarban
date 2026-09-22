@@ -2764,6 +2764,40 @@ class Dashboard:
                 result.append(rid)
         return list(dict.fromkeys(result))
 
+    def _chain_ids_for_step(self, step_id):
+        """If step_id belongs to a chain, return every step ID of that
+        chain; otherwise return [step_id] unchanged."""
+        for row in self.rows:
+            if (
+                row["kind"] == ROW_CHAIN_HEADER
+                and step_id in row.get("step_ids", [])
+            ):
+                return row["step_ids"]
+        return [step_id]
+
+    def _get_action_ids_wholechain(self):
+        """Like _resolve_ids(_get_action_ids()), but a single chain step
+        (cursor or selected) always pulls in every step of its chain —
+        chains can only be pinned/tiered/marked current as a whole, never
+        one step at a time."""
+        ids = self._resolve_ids(self._get_action_ids())
+        expanded = []
+        for i in ids:
+            expanded.extend(self._chain_ids_for_step(i))
+        return list(dict.fromkeys(expanded))
+
+    def _chain_label_for_ids(self, ids):
+        """If ids exactly match one chain's steps, return that chain's
+        step count (for a "chain (N steps)" flash message); else None."""
+        idset = set(ids)
+        for row in self.rows:
+            if (
+                row["kind"] == ROW_CHAIN_HEADER
+                and set(row.get("step_ids", [])) == idset
+            ):
+                return len(row["step_ids"])
+        return None
+
     def _action_new_job(self):
         """
         n: launch a new background job without leaving the dashboard.
@@ -2852,14 +2886,17 @@ class Dashboard:
         return ""
 
     def _action_current(self):
-        """c: toggle current-task on the cursor/selected job(s)."""
+        """c: toggle current-task on the cursor/selected job(s). A chain
+        step (cursor or selected) always acts on its whole chain."""
         ids = [
-            i for i in self._resolve_ids(self._get_action_ids())
+            i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:"))
         ]
         if not ids:
             self.flash_msg = "No jobs selected"
             return
+
+        chain_steps = self._chain_label_for_ids(ids)
 
         to_remove = [i for i in ids if i in self.current_set]
         to_add = [i for i in ids if i not in self.current_set]
@@ -2880,8 +2917,12 @@ class Dashboard:
             self.flash_msg = (
                 f"Marked {len(to_add)} current, unmarked {len(to_remove)}"
             )
+        elif to_add and chain_steps:
+            self.flash_msg = f"Marked chain ({chain_steps} steps) as current task"
         elif to_add:
             self.flash_msg = f"Marked {len(to_add)} as current task"
+        elif chain_steps:
+            self.flash_msg = f"Unmarked chain ({chain_steps} steps) current task"
         else:
             self.flash_msg = f"Unmarked {len(to_remove)} current task(s)"
 
@@ -2920,15 +2961,19 @@ class Dashboard:
         """
         p: toggle pins on the current/selected job(s). Newly pinned jobs
         jump straight to the top of the list (pinned-first sorting); the
-        cursor follows the job it was on.
+        cursor follows the job it was on. A chain step (cursor or
+        selected) always acts on its whole chain — chains pin/unpin as a
+        group, never one step at a time.
         """
         ids = [
-            i for i in self._resolve_ids(self._get_action_ids())
+            i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:"))
         ]
         if not ids:
             self.flash_msg = "No jobs selected"
             return
+
+        chain_steps = self._chain_label_for_ids(ids)
 
         to_unpin = [i for i in ids if i in self.pin_set]
         to_pin = [i for i in ids if i not in self.pin_set]
@@ -2951,8 +2996,12 @@ class Dashboard:
             self.flash_msg = (
                 f"Pinned {len(to_pin)}, unpinned {len(to_unpin)} job(s)"
             )
+        elif to_pin and chain_steps:
+            self.flash_msg = f"Pinned chain ({chain_steps} steps)"
         elif to_pin:
             self.flash_msg = f"Pinned {len(to_pin)} job(s) — moved to top"
+        elif chain_steps:
+            self.flash_msg = f"Unpinned chain ({chain_steps} steps)"
         else:
             self.flash_msg = f"Unpinned {len(to_unpin)} job(s)"
 
@@ -2971,15 +3020,19 @@ class Dashboard:
         """
         +/-: promote or demote the cursor/selected job(s) one importance
         tier (standard → pinned → current, and back). A current job is
-        also kept pinned so demoting it lands on the pinned tier.
+        also kept pinned so demoting it lands on the pinned tier. A
+        chain step (cursor or selected) always acts on its whole chain —
+        chains move between tiers as a group, never one step at a time.
         """
         ids = [
-            i for i in self._resolve_ids(self._get_action_ids())
+            i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:"))
         ]
         if not ids:
             self.flash_msg = "No jobs selected"
             return
+
+        chain_steps = self._chain_label_for_ids(ids)
 
         pins = list(self.pins)
         current = list(self.current)
@@ -3018,7 +3071,10 @@ class Dashboard:
         summary = ", ".join(
             f"{n} to {tier}" for tier, n in changed.items()
         )
-        self.flash_msg = f"{verb} {summary}"
+        if chain_steps and len(changed) == 1 and sum(changed.values()) == chain_steps:
+            self.flash_msg = f"{verb} chain ({chain_steps} steps) to {next(iter(changed))}"
+        else:
+            self.flash_msg = f"{verb} {summary}"
 
     def _action_archive(self):
         ids = self._resolve_ids(self._get_action_ids())
