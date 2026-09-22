@@ -2650,7 +2650,14 @@ class Dashboard:
         if prompt is None:
             return
         cat, name = split_category(name_from_prompt(prompt))
-        self._launch_job(cat, name, prompt)
+        # The job name keeps the "[CAT] " prefix; the prompt sent to
+        # Claude does not.
+        stripped_prompt = prompt
+        if cat:
+            stripped_prompt = re.sub(
+                r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", prompt, count=1
+            )
+        self._launch_job(cat, name, stripped_prompt)
 
     def _launch_job(self, cat, name, prompt):
         """
