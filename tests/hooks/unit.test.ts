@@ -6,7 +6,6 @@ import path from 'node:path';
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const PRE_COMMIT_GUARD = path.join(REPO_ROOT, 'scripts', 'hooks', 'pre-commit-guard.sh');
-const BASH_GUARDRAILS = path.join(REPO_ROOT, 'scripts', 'hooks', 'bash-guardrails.sh');
 
 /**
  * Run a hook script the way Claude Code's PreToolUse invokes it: JSON payload
@@ -73,31 +72,5 @@ describe('pre-commit-guard.sh: gitlink detection', () => {
     const result = runHook(PRE_COMMIT_GUARD, 'git commit -m "normal file"', tmp);
     expect(result.code).toBe(0);
     execFileSync('git', ['reset'], { cwd: tmp, stdio: 'ignore' });
-  });
-});
-
-describe('bash-guardrails.sh: direct graft invocations', () => {
-  const tmp = REPO_ROOT; // cwd is irrelevant to this guard; it only inspects the command string
-
-  const blocked = [
-    'npx graft ask x',
-    'graft build',
-  ];
-  const allowed = [
-    './cb graft ask x',
-    'scripts/graft-index.sh build',
-    'node scripts/graft/mcp-smoke.mjs',
-  ];
-
-  it.each(blocked)('blocks "%s"', (cmd) => {
-    const result = runHook(BASH_GUARDRAILS, cmd, tmp);
-    expect(result.code).toBe(2);
-    expect(result.stderr).toMatch(/Blocked by guardrail/);
-    expect(result.stderr).toMatch(/\.\/cb graft/);
-  });
-
-  it.each(allowed)('allows "%s"', (cmd) => {
-    const result = runHook(BASH_GUARDRAILS, cmd, tmp);
-    expect(result.code).toBe(0);
   });
 });

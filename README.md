@@ -51,11 +51,6 @@ cloudbeds/
     mfd-common/            ...
     ...                    ...
 
-  graft/                 Code graph over the selected repos (regenerable, gitignored)
-    children/               One graph per selected repo, plus a _workspace/ roster (never inside repos/)
-  .graft/                Graft's local build settings (regenerable, gitignored)
-  patches/                patch-package diffs applied on install (committed)
-
   docs/                  Documentation, investigations, reference materials
   scratch/               Developer workspace for experiments (direct use)
   tmp/                   Programmatic temp files (automated use)
@@ -82,7 +77,6 @@ cloudbeds/
 5. **Generates `.claude/local-repos.md`** — summary of what's available
 6. **Generates `.claude/repo-details.md`** — architecture, commands, and conventions for each selected repo (pulled from their CLAUDE.md, package.json, README, and a quick scan of the codebase)
 7. **Generates `/repo-expert-<name>` skills** — one Claude Code skill per selected repo, so you can invoke `/repo-expert-mfd-common` for repo-specific expertise
-8. **Builds the graft code graph** over the selected repos (`./cb graft build`), unless the selection is unchanged and an index already exists — skip this step with `--no-graft` or `GRAFT_SKIP_BUILD=1`
 
 Everything downstream (cb-git, skills, repo-details) reads from `selected-repos.txt`. Change your selection, re-run setup, and the entire workspace adapts.
 
@@ -157,44 +151,6 @@ Operates across all your selected repos:
 ./cb pr [repo]       # Your open PRs (requires gh CLI)
 ```
 
-## Graft Code Graph
-
-`./cb graft` builds and queries a code graph in graft's workspace mode, rooted at `repos/`: each
-selected repo gets its own child graph and its own scope, `<name>/` (not `repos/<name>/`). Prefer
-the `graft_*` MCP tools day to day — the CLI below is the fallback and the way to force a rebuild.
-Always go through `./cb graft`; a bare `graft`/`npx graft` invocation is blocked by a guardrail,
-because unguarded discovery would index every clone under `repos/`, not just your selection:
-
-```bash
-./cb graft build     # Rebuild the index for the current selection (also runs after ./cb setup)
-./cb graft status    # Check whether the index matches the current selection
-./cb graft dirs      # Print the computed --only-dir list per repo
-./cb graft nodes     # Regenerate the cross-repo xrepo-*.md nodes alone
-./cb graft check     # Pass-through to `graft check`
-./cb graft ask "..." --in <name>/   # Any other graft CLI args, run through the workspace env
-```
-
-Each child graph lands in `graft/children/<name>/` — never inside the repo itself — via a
-`patch-package` patch (`patches/@nanonets+graft+<version>.patch`, applied by `postinstall`) that
-redirects graft's context directory through a `GRAFT_CONTEXT_MAP` env var `./cb graft` sets for
-every invocation. This keeps `repos/` fully ignored by git and every child repo's working tree
-untouched. If a graft upgrade breaks the patch, re-apply the `contextDirFor` edit described in
-`docs/investigations/graft-workspace-integration-plan-2026-09-10.md` (Phase 3, decision 14) and
-run `npx patch-package @nanonets/graft` to regenerate it.
-
-The build also generates `graft/children/<name>/xrepo-*.md` nodes describing federation
-providers, `@cloudbeds/*` packages, and the repo roster, so `graft ask`/`grep` can answer
-cross-repo questions graft's own resolver can't (bare specifiers like federation aliases get no
-edges) — scope with `--in <name>/` to reliably surface them. See CLAUDE.md's "Graft in this
-workspace" section for the query recipes.
-
-**Upkeep is automatic and self-healing.** A SessionStart hook and `./cb checkout`/`pull`/
-`ticket`/`worktree` trigger a detached background rebuild when the selection drifts, the index is
-missing, or a federation config/`package.json` changed since the last bridge-node run. Progress
-logs to `graft/children/_workspace/.cache/aiw-build.log`. Set `GRAFT_SKIP_BUILD=1` to suppress
-these background builds (useful in CI or a constrained shell); `./cb graft build`/`nodes` still
-work in the foreground.
-
 ## Claude Code Skills
 
 | Skill | Purpose |
@@ -256,8 +212,3 @@ You don't need all of these. Select only what you work with — the setup script
 - **Module Federation mismatches** — Ensure remotes are running, then `npm run download-types`
 - **Container startup failures** — Bundlers fetch types before remotes are ready; restart once all services are up
 - **Wrong repos or stale context** — Re-run `./cb setup`
-- **`graft: index built for a different repo selection`** — Your `selected-repos.txt` changed since the last build. A background rebuild starts automatically; check progress with `tail graft/children/_workspace/.cache/aiw-build.log`
-- **A graft background build is running** — Check `graft/children/_workspace/.cache/aiw-build.log` for progress; it releases its lock (`graft/children/_workspace/.cache/aiw-build.lock`) when done
-- **Force a graft rebuild** — `./cb graft build` (foreground) or `./cb graft build --background`
-- **`Blocked by guardrail: run graft through ./cb graft <args>`** — You ran `graft`/`npx graft` directly. Use `./cb graft <args>` instead — it sets `GRAFT_CONTEXT_MAP` so child graphs never land inside `repos/`
-- **After `npm i @nanonets/graft@<newer>` the graft patch stops applying** — Re-apply the `contextDirFor` edit from `docs/investigations/graft-workspace-integration-plan-2026-09-10.md` (Phase 3, decision 14) to `node_modules/@nanonets/graft/dist/context/node-file.js`, then run `npx patch-package @nanonets/graft` to regenerate `patches/@nanonets+graft+<version>.patch`
