@@ -1115,7 +1115,7 @@ def _top_mem_processes(n: int = 20) -> list:
             pid = int(parts[1])
         except ValueError:
             continue
-        name = parts[2]
+        name = os.path.basename(parts[2])
         display = _MEM_GROUP_ALIASES.get(name, name)
         if display not in groups:
             groups[display] = {
