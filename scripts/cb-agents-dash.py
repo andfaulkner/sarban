@@ -3134,8 +3134,9 @@ class Dashboard:
     def _show_top_memory(self):
         """m : interactive modal listing top processes by resident memory.
 
-        ↑/↓ navigate, Enter/→ expand grouped processes to show individual
-        PIDs and full commands, ←/Esc/q close. Refreshes every 2 s.
+        ↑/↓ navigate between items, Enter/→ expand grouped processes to
+        show individual PIDs, names, and wrapped full commands.
+        ←/Esc/q close. Refreshes every 2 s.
         """
         procs = []
         fetched = 0.0
@@ -3144,6 +3145,7 @@ class Dashboard:
         expanded = set()
         cmd_cache = {}
         MAX_EXPAND = 20
+        CMD_INDENT = 14
 
         while True:
             if time.monotonic() - fetched > 2:
@@ -3161,40 +3163,61 @@ class Dashboard:
                     k: v for k, v in cmd_cache.items() if k in live_pids
                 }
 
-            vis_rows = []
+            h, w = self.scr.getmaxyx()
+            has_expanded = bool(expanded)
+            box_w = min(w - 2, 120) if has_expanded else min(w - 4, 60)
+            inner = box_w - 2
+            cmd_wrap_w = max(20, inner - CMD_INDENT)
+
+            # Each visual row: (type, ..., is_anchor).
+            # Anchors are cursor stops; non-anchors are continuation lines
+            # highlighted with their parent child_head.
+            vis = []
             for g in procs:
-                vis_rows.append(("group", g))
+                vis.append(("group", g, True))
                 if g["name"] in expanded:
                     for child in g["children"][:MAX_EXPAND]:
                         cmd = cmd_cache.get(child["pid"], "")
-                        vis_rows.append(("child", child, cmd))
+                        vis.append(("child_head", child, True))
+                        if cmd:
+                            for cl in textwrap.wrap(cmd, cmd_wrap_w):
+                                vis.append((
+                                    "child_cmd", cl, child["pid"], False,
+                                ))
                     remaining = len(g["children"]) - MAX_EXPAND
                     if remaining > 0:
-                        vis_rows.append(("more", remaining, g["name"]))
+                        vis.append(("more", remaining, g["name"], True))
 
-            if not vis_rows:
+            if not vis:
                 cursor, scroll = 0, 0
             else:
-                cursor = max(0, min(cursor, len(vis_rows) - 1))
+                cursor = max(0, min(cursor, len(vis) - 1))
+                if not vis[cursor][-1]:
+                    for i in range(cursor, -1, -1):
+                        if vis[i][-1]:
+                            cursor = i
+                            break
 
-            h, w = self.scr.getmaxyx()
-            has_expanded = bool(expanded)
-            box_w = min(w - 2, 100) if has_expanded else min(w - 4, 60)
-            inner = box_w - 2
             max_visible = max(1, h - 8)
-            shown = min(len(vis_rows), max_visible)
+            shown = min(len(vis), max_visible)
 
             if cursor < scroll:
                 scroll = cursor
             if cursor >= scroll + max_visible:
                 scroll = cursor - max_visible + 1
-            scroll = max(0, min(scroll, max(0, len(vis_rows) - max_visible)))
+            scroll = max(
+                0, min(scroll, max(0, len(vis) - max_visible))
+            )
 
             box_h = shown + 6
             sy = max(0, (h - box_h) // 2)
             sx = max(0, (w - box_w) // 2)
             border_line = "─" * inner
             yellow = curses.color_pair(C_YELLOW)
+
+            sel_pid = None
+            if vis and vis[cursor][0] == "child_head":
+                sel_pid = vis[cursor][1]["pid"]
 
             self.scr.erase()
             self._safe_addstr(sy, sx, f"┌{border_line}┐", yellow)
@@ -3216,13 +3239,14 @@ class Dashboard:
 
             for vi in range(shown):
                 ri = scroll + vi
-                if ri >= len(vis_rows):
+                if ri >= len(vis):
                     break
-                row = vis_rows[ri]
+                row = vis[ri]
+                rtype = row[0]
                 is_cur = ri == cursor
                 y_pos = sy + 3 + vi
 
-                if row[0] == "group":
+                if rtype == "group":
                     g = row[1]
                     suffix = f" ({g['count']})" if g["count"] > 1 else ""
                     if g["count"] > 1:
@@ -3242,22 +3266,34 @@ class Dashboard:
                         y_pos, sx, f"│{line:{inner}s}│", attr
                     )
 
-                elif row[0] == "child":
+                elif rtype == "child_head":
                     child = row[1]
-                    cmd = row[2]
-                    detail = cmd if cmd else f"PID {child['pid']}"
-                    max_detail = max(0, inner - 15)
-                    detail = detail[:max_detail]
-                    line = f"    {_fmt_bytes(child['rss']):>7}  {detail}"
+                    pid_s = str(child["pid"])
+                    max_cname = max(0, inner - 20 - len(pid_s))
+                    cname = child["name"][:max_cname]
+                    line = (
+                        f"    {_fmt_bytes(child['rss']):>7}"
+                        f"  {pid_s}  {cname}"
+                    )
+                    attr = curses.A_REVERSE if is_cur else 0
+                    self._safe_addstr(
+                        y_pos, sx, f"│{line:{inner}s}│", attr
+                    )
+
+                elif rtype == "child_cmd":
+                    text = row[1]
+                    cpid = row[2]
+                    line = " " * CMD_INDENT + text
+                    highlight = cpid == sel_pid
                     attr = (
-                        curses.A_REVERSE if is_cur
+                        curses.A_REVERSE if highlight
                         else curses.color_pair(C_DIM)
                     )
                     self._safe_addstr(
                         y_pos, sx, f"│{line:{inner}s}│", attr
                     )
 
-                elif row[0] == "more":
+                elif rtype == "more":
                     remaining = row[1]
                     line = f"    ({remaining} more)"
                     attr = curses.A_REVERSE if is_cur else curses.A_DIM
@@ -3291,24 +3327,41 @@ class Dashboard:
                     return
                 continue
             if ch == curses.KEY_DOWN:
-                if vis_rows and cursor < len(vis_rows) - 1:
-                    cursor += 1
+                i = cursor + 1
+                while i < len(vis) and not vis[i][-1]:
+                    i += 1
+                if i < len(vis):
+                    cursor = i
             elif ch == curses.KEY_UP:
-                if cursor > 0:
-                    cursor -= 1
+                i = cursor - 1
+                while i >= 0 and not vis[i][-1]:
+                    i -= 1
+                if i >= 0:
+                    cursor = i
             elif ch == curses.KEY_NPAGE:
-                cursor = min(
-                    cursor + max_visible, max(0, len(vis_rows) - 1)
+                target = min(
+                    cursor + max_visible, len(vis) - 1
                 )
+                while target > cursor and not vis[target][-1]:
+                    target -= 1
+                if target > cursor:
+                    cursor = target
             elif ch == curses.KEY_PPAGE:
-                cursor = max(cursor - max_visible, 0)
+                target = max(cursor - max_visible, 0)
+                while target < cursor and not vis[target][-1]:
+                    target += 1
+                if target < cursor:
+                    cursor = target
             elif ch == curses.KEY_HOME:
                 cursor = 0
             elif ch == curses.KEY_END:
-                cursor = max(0, len(vis_rows) - 1)
+                i = len(vis) - 1
+                while i > 0 and not vis[i][-1]:
+                    i -= 1
+                cursor = i
             elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT):
-                if vis_rows and vis_rows[cursor][0] == "group":
-                    g = vis_rows[cursor][1]
+                if vis and vis[cursor][0] == "group":
+                    g = vis[cursor][1]
                     if g["count"] > 1:
                         if g["name"] in expanded:
                             expanded.discard(g["name"])
@@ -3323,18 +3376,23 @@ class Dashboard:
                                     _fetch_process_commands(pids)
                                 )
             elif ch == curses.KEY_LEFT:
-                if vis_rows and vis_rows[cursor][0] in ("child", "more"):
+                collapsed = False
+                if vis and vis[cursor][0] in (
+                    "child_head", "child_cmd", "more",
+                ):
                     for i in range(cursor, -1, -1):
-                        if vis_rows[i][0] == "group":
-                            expanded.discard(vis_rows[i][1]["name"])
+                        if vis[i][0] == "group":
+                            expanded.discard(vis[i][1]["name"])
                             cursor = i
+                            collapsed = True
                             break
-                elif vis_rows and vis_rows[cursor][0] == "group":
-                    g = vis_rows[cursor][1]
+                elif vis and vis[cursor][0] == "group":
+                    g = vis[cursor][1]
                     if g["name"] in expanded:
                         expanded.discard(g["name"])
-                    else:
-                        return
+                        collapsed = True
+                if not collapsed:
+                    return
 
     # ── Settings menu ──────────────────────────────────────────────────
 
