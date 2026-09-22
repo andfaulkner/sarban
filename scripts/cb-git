@@ -80,17 +80,6 @@ pad() {
   printf "%-${2}s" "$1"
 }
 
-# Starts a detached graft index rebuild after a branch change, so the next
-# graft query doesn't pay the refresh cost. Never changes the caller's exit
-# code and honors GRAFT_SKIP_BUILD=1 (checked here, not just inside
-# graft-index.sh, so a stubbed graft-index.sh in tests is never invoked either).
-trigger_graft_background_build() {
-  [[ "${GRAFT_SKIP_BUILD:-}" == "1" ]] && return 0
-  local script="$SCRIPT_DIR/graft-index.sh"
-  [[ -f "$script" ]] || return 0
-  "$script" build --background || true
-}
-
 # ─── Commands ────────────────────────────────────────────────────────────────
 
 cmd_status() {
@@ -338,7 +327,6 @@ cmd_pull() {
       echo -e "  ${GREEN}•${RESET} ${repo} ${CYAN}(${branch})${RESET}"
     done
     printed=true
-    trigger_graft_background_build
   fi
 
   if [[ ${#failed_repos[@]} -gt 0 ]]; then
@@ -359,8 +347,6 @@ cmd_checkout() {
     exit 1
   fi
 
-  local any_checked_out=false
-
   while IFS= read -r repo; do
     repo_exists "$repo" || continue
     printf "  %-35s " "$repo"
@@ -370,7 +356,6 @@ cmd_checkout() {
        run_in_repo "$repo" rev-parse --verify "origin/$target_branch" &>/dev/null; then
       if run_in_repo "$repo" checkout "$target_branch" &>/dev/null; then
         echo -e "${GREEN}checked out${RESET}"
-        any_checked_out=true
       else
         echo -e "${RED}failed (dirty working tree?)${RESET}"
       fi
@@ -378,10 +363,6 @@ cmd_checkout() {
       echo -e "${DIM}branch not found${RESET}"
     fi
   done < <(get_selected_repos)
-
-  if [[ "$any_checked_out" == true ]]; then
-    trigger_graft_background_build
-  fi
 }
 
 cmd_log() {

@@ -68,19 +68,6 @@ is_docker_service() {
   return 1
 }
 
-# Starts a detached graft index rebuild, so the next graft query doesn't pay
-# the refresh cost. Never changes the caller's exit code and honors
-# GRAFT_SKIP_BUILD=1 (checked here, not just inside graft-index.sh, so a
-# stubbed graft-index.sh in tests is never invoked either). Callers whose own
-# stdout is captured (cmd_enter's path, read via command substitution) must
-# redirect this call's stdout themselves — this function never assumes it.
-trigger_graft_background_build() {
-  [[ "${GRAFT_SKIP_BUILD:-}" == "1" ]] && return 0
-  local script="$SCRIPT_DIR/graft-index.sh"
-  [[ -f "$script" ]] || return 0
-  "$script" build --background || true
-}
-
 # ─── create ──────────────────────────────────────────────────────────────────
 
 cmd_create() {
@@ -213,10 +200,6 @@ cmd_enter() {
 
   local set_dir="$WORKTREE_SETS_DIR/$ticket"
   [[ -d "$set_dir" ]] || die "No worktree set for $ticket. Run 'cb-worktree create $ticket' first."
-
-  # Callers capture this command's stdout (cd "$(cb worktree enter PAYM-1234)"),
-  # so the background-build trigger's own output goes to stderr, never stdout.
-  trigger_graft_background_build >&2
 
   # Print the path for cd; callers use: cd "$(cb worktree enter PAYM-1234)"
   echo "$set_dir"

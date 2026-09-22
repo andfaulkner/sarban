@@ -112,21 +112,3 @@ if [ -n "$BRANCH" ]; then
 else
   printf '%b\n' "${BAR_COLOR}${BAR}${RESET} ${WHITE}${PCT}%${LINES_BLOCK}${REPO_LINK}${RATE_BLOCK}${RESET}"
 fi
-
-# Line 3: graft index status (nodes/edges, sync state, tokens saved, last indexed file).
-# Graft's own statusline also prints "ctx NN%", which the meter above already covers, so
-# that segment is stripped and the remaining "last: <file>" tail is folded onto one line.
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-GRAFT_SHIM="$(dirname "$SCRIPT_DIR")/scripts/graft/claude-hook.sh"
-if [ -x "$GRAFT_SHIM" ] && command -v node >/dev/null 2>&1; then
-  GRAFT_OUT=$(printf '%s' "$input" | "$GRAFT_SHIM" statusline 2>/dev/null)
-  if [ -n "$GRAFT_OUT" ]; then
-    # Drop the "ctx NN%" segment (with its trailing separator), fold line 2 into line 1.
-    GRAFT_LINE=$(printf '%s' "$GRAFT_OUT" | perl -0777 -pe '
-      s/\e\[38;5;251mctx \d+%\e\[0m(\e\[38;5;244m · \e\[0m)?//g;
-      s/\n\e\[38;5;244m▸ \e\[0m(?=\S)/\e[38;5;244m · \e[0m/;
-      s/\n\e\[38;5;244m▸ \e\[0m\s*$//;
-    ')
-    printf '%s\n' "$GRAFT_LINE"
-  fi
-fi

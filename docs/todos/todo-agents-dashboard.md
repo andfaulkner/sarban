@@ -42,7 +42,7 @@ New jobs
 - [x] When creating a new job, Shift-Backspace (arrives as ESC[27;2;127~ or ESC[127;2u) acts as plain backspace instead of showing "Unrecognised key"
 - [x] When creating a new job, wrap the text when it passes the right side of the screen.
 - [x] When creating a new job, add skill autocompletion if what you type starts with `/`
-- [ ] Strip `[TAG]` prefixes from the prompt sent to Claude but keep them in the job name - e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`
+- [x] Strip `[TAG]` prefixes from the prompt sent to Claude but keep them in the job name - e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`
 
 Notifications
 - [x] Notification click opens a new TAB in the current iTerm2 window (via notification-open-job.sh + the ~/.local/bin/claude wrapper), and closes the throwaway window Claude Code opens
@@ -60,9 +60,167 @@ Staging tooling (chrome-api / create-pbl)
 
 Chain
 - [x] Fix `./cb chain` steps hanging at "working" after completion - detect output via state.json instead of relying on CLI state field
-- [ ] Change the `[C]` to `⛓️[C]⛓️` for chains. Put `⛓️` in the Category column for chain items
-- [ ] Collapse chains into foldable accordions in the dashboard. Each step in the chain should go under the accordion. The top of the accordion should contain the name before the step count e.g.
-- [ ] Have hotkey to expand and contract chains. Make it clear when chains are contracteds
+- [x] Change the `[C]` to `⛓️[C]⛓️` for chains. Put `⛓️` in the Category column for chain items
+- [x] Collapse chains into foldable accordions in the dashboard. Each step in the chain should go under the accordion. The top of the accordion should contain the name before the step count e.g.
+- [x] Have hotkey to expand and contract chains. Make it clear when chains are contracteds
+- [x] Add ✅ emoji to the right of the ⛓️ icon in the chain header for chains that are complete
+- [x] Ensure chains can only be pinned or sent to the topmost area together - no hoising chained jobs one at a time
+- [ ] When a chain is open, left arrow should collapse it (but left arrow shouldn't expand a chain)
+- [ ] Change Category column for chains to contain `⛓️⛓️⛓️⛓️⛓️`
+- [ ] For chain header rows, keep `⛓️` as the icon. Only use `⛓️⛓️⛓️⛓️⛓️` for chain jobs
+- [ ] When a new chain item is added to a chain that is already pinned (or hoisted to the top with `c`), that new chain item should immediately be pinned (or hoisted to the top with `c`) too. It shouldn't be possible to split chains up bertween sections.
+
+Memory screen
+- [x] In the memory screen (accessed with `m`) allow expanding `(# more)` [e.g. `(7 more)`] when it's selected (press enter or right arrow)
+- [x] Mouse wheel should allow navigation in memory screen
+- [x] Allow displaying up to 30 items, but require scrolling downward below the 20th item
+- [x] Allow process killing with a hotkey (same hotkeys as delete and kill in main dashboard screen) - but confirm first
 
 More
-- [ ] Make it possible to copy dashboard items
+- [x] Make it possible to copy dashboard items
+- [x] Allow pressing escape from `new job` (opened by pressing `n`) to just exit without prompt, if no text is inputted
+- [x] Allow pasting images in new job prompt [This one is hard - you may want to use Fable] - Ctrl-V in the editor saves the clipboard image to `tmp/agent-images/` and inserts an `[image: /path]` marker; a pasted image-file path (Finder drag) becomes a marker too; at launch markers become `[Image #N]` plus a footer of paths the job reads with its Read tool
+- [ ] Get notifications to open up jobs through `./cb agents` instead of `claude agents`, so when you press the left arrow key inside a job, it goes back to the `./cb agents` dashboard
+
+## Status - 2026-09-22 - step: chain group pin/tier/current
+
+Made pin (`p`), tier (`+`/`-`), and current-task (`c`) actions operate on
+whole chains, not individual steps, in `scripts/cb-agents-dash.py`:
+
+- Added `_chain_ids_for_step`, `_get_action_ids_wholechain`, and
+  `_chain_label_for_ids` helpers (near `_get_action_ids`/`_resolve_ids`,
+  ~line 2740). `_get_action_ids_wholechain` expands any chain step ID
+  (whether the cursor sits on a `ROW_CHAIN_STEP` or one is in the
+  multi-select) up to every step ID in its parent chain.
+- `_action_pin`, `_action_tier`, and `_action_current` now call
+  `_get_action_ids_wholechain()` instead of `_resolve_ids(_get_action_ids())`
+  directly, so pressing any of these hotkeys on a single chain step now
+  acts on the entire chain. Pinning/tiering/marking-current via a chain
+  header already worked (unaffected).
+- Flash messages now say "Pinned chain (N steps)" /
+  "Unpinned chain (N steps)" / "Marked chain (N steps) as current task" /
+  "Promoted chain (N steps) to <tier>" when the resolved ID set exactly
+  matches one chain's steps; otherwise the existing per-job wording is
+  unchanged.
+
+Verified with `python3 -m py_compile scripts/cb-agents-dash.py` (no
+interactive TUI test harness exists for this script, so behavior wasn't
+exercised in a live curses session).
+
+Next: remaining unchecked Chain items - collapsed-header ✅ emoji, left-arrow
+collapse-only behavior, and the two icon/glyph changes for chain header vs.
+chain job rows.
+
+## Status - 2026-09-22 - step: memory screen improvements
+
+Implemented all four Memory screen TODO items in `_show_top_memory`
+(`scripts/cb-agents-dash.py`):
+
+- **Expand "(N more)"**: added a `fully_expanded` set alongside the
+  existing `expanded` set. The `vis`-building loop now only slices a
+  group's children to `MAX_EXPAND` when its name isn't in
+  `fully_expanded`; the Enter/→ handler gained a branch for `"more"`
+  rows that adds the group name to `fully_expanded` and prefetches
+  full commands for the newly-shown PIDs.
+- **Mouse wheel navigation**: `KEY_MOUSE` is no longer swallowed - it
+  now calls `curses.getmouse()` and reuses the existing anchor-skipping
+  up/down stepping logic (3 steps per wheel tick), driven by
+  `curses.BUTTON4_PRESSED` (up) and the existing `_is_wheel_down`
+  classmethod (down), matching the main dashboard's `_on_mouse` pattern.
+- **30 visible items**: `_top_mem_processes(20)` → `_top_mem_processes(30)`.
+  Existing scroll/`max_visible` logic already handles the rest; updated
+  the stale "Top 20 processes" wording in the `?` help overlay to drop
+  the count.
+- **Kill hotkeys**: added `K` (SIGTERM) and `x` (SIGKILL) handlers.
+  On a `child_head` row they target that one PID; on a `group` row
+  they target every PID in `g["children"]`. Both go through
+  `self._confirm(...)` (same dialog the main dashboard delete/stop
+  actions use) before calling `os.kill`, catching
+  `ProcessLookupError`/`PermissionError` per-PID, and set a flash
+  message plus force an immediate process-list refresh
+  (`fetched = 0.0`). Hint bar and docstring updated to mention
+  `K=stop  x=kill`.
+
+Verified with `python3 -m py_compile scripts/cb-agents-dash.py` (compiles
+clean). No interactive TUI test harness exists for this script, so the
+curses rendering/input paths weren't exercised in a live session -
+worth a manual smoke test of scroll, "(N more)" expand, and K/x kill on
+a throwaway process next time `./cb agents` is run interactively.
+
+Next: nothing outstanding under Memory screen. Remaining chain items and
+"More" section items are unrelated to this step.
+
+## Status - 2026-09-22 - step: escape-to-cancel and duplicate hotkey
+
+Implemented two "More" section items in `scripts/cb-agents-dash.py`:
+
+- **Escape exits empty new-job prompt without confirmation**: in
+  `_edit_text` (~line 2444), the `confirm_cancel` Esc branch now also
+  checks `buf.strip() == ""` and returns `None` immediately when the
+  buffer is empty, skipping the "press y to discard" dialog. Any typed
+  text still asks for confirmation before discarding.
+- **`d` duplicate hotkey**: added `_action_duplicate` (near
+  `_action_new_job`/`_launch_job`, ~line 2830) and wired it to `d` in
+  the main key dispatch. It recovers the job's original prompt via a
+  new `_original_prompt_for_row` helper, which uses the existing
+  `find_transcript`/`parse_transcript` helpers to read the first
+  "user" message out of the job's session transcript
+  (`~/.claude/projects/*/<session_id>.jsonl`). That text pre-populates
+  the new-job editor (same multiline editor as `n`, with
+  `confirm_cancel=True`), so it can be edited before relaunching via
+  the existing `_launch_job`. Falls back to the job's name as the
+  editor's initial text when no session/transcript/user-message is
+  found. Documented in the `?` help overlay under "Manage jobs".
+
+Verified with `python3 -m py_compile scripts/cb-agents-dash.py` (compiles
+clean). No interactive TUI test harness exists for this script, so the
+Esc-cancel and duplicate-and-relaunch paths weren't exercised in a live
+curses session - worth a manual smoke test next time `./cb agents` is
+run interactively (empty-buffer Esc, and `d` on a job with and without
+a resolvable transcript).
+
+Next: remaining "More" items - pasting images in the new-job prompt, and
+routing notification-opened jobs back through `./cb agents` instead of
+`claude agents`.
+
+## Status - 2026-09-22 - step: image paste in new-job prompt
+
+Added image attachments to the new-job / duplicate prompt editor in
+`scripts/cb-agents-dash.py`. `claude --bg` has no image flag (checked
+`claude --help`; `--file` only downloads cloud resources by id), and a
+terminal pastes nothing for picture data, so the design is: save the
+image to a file, mark it in the text, and have the job read the file.
+
+- `Ctrl-V` in the editor (`_edit_text(..., allow_images=True)`, raw byte
+  22 and the CSI-u/modifyOtherKeys form) calls `clipboard_image_to_file`,
+  which uses `osascript` to write `the clipboard as «class PNGf»` straight
+  to `tmp/agent-images/paste-YYYYMMDD-HHMMSS.png` (workspace `tmp/`, so
+  the file sits inside the job's cwd). A file copied in Finder (`furl` on
+  the clipboard) is referenced in place when it is an image. Text/empty
+  clipboard flashes "No image on the clipboard". Ctrl-I was not usable
+  (it is Tab, already the autocomplete accept key).
+- The marker `[image: /abs/path.png]` is inserted at the cursor
+  (`insert_image_marker`) and highlighted bold magenta in the box.
+- A bracketed paste that is just an existing image-file path (Finder
+  drag-and-drop, or Cmd-V after copying a file; plain, shell-escaped,
+  quoted or `file://`) also becomes a marker (`pasted_image_path`).
+- `_launch_job` runs `prompt_with_attachments`: markers become
+  `[Image #N]` inline and a footer lists `[Image #N]: path` with an
+  instruction to view each with the Read tool. `name_from_prompt` skips
+  markers when picking the name line (an image-only prompt is named
+  `Image: <file>`). A marker whose file is missing reopens the editor
+  with the text intact and the path flashed (`_edit_and_launch`, now
+  shared by `n` and `d`).
+- Help overlay (`?`) and the editor hint line mention Ctrl-V.
+
+Verified: `py_compile` clean; 5 new Vitest cases in
+`tests/cb-agents/unit.test.ts` ("dash image attachments") pass; the
+clipboard round-trip was run for real outside the sandbox (PNG on the
+clipboard -> byte-identical file, second call gets a `-2` suffix, text
+and empty clipboard -> "No image on the clipboard"). Not verified: the
+Finder file-copy (`furl`) branch - scripting Finder to set one up
+triggers a macOS automation permission prompt that an unattended run
+can't answer - and the live curses key path, since there is no TUI
+harness. Worth a manual smoke test: `n`, take a screenshot with
+Cmd-Ctrl-Shift-4, press Ctrl-V, launch, and check the job reads the
+image.

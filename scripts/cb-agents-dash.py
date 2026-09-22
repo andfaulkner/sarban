@@ -57,6 +57,12 @@ ROW_CHAIN_STEP = "chain_step"
 ROW_GROUP_HEADER = "group_header"
 ROW_SEPARATOR = "separator"
 
+# Shown in the Category column for chain headers/steps instead of "[C]".
+# Five links (10 chars/cells) fit the 12-cell Category column with room to
+# spare - each "⛓️" is a 2-codepoint base+VS16 glyph that also renders as 2
+# terminal cells, so Python len() tracks visual width 1:1 here.
+CHAIN_CATEGORY_GLYPH = "⛓️⛓️⛓️⛓️⛓️"
+
 TERMINAL_STATES = {"done", "failed", "stopped"}
 ZOMBIE_STATES = {"blocked", "working"}
 
@@ -149,7 +155,10 @@ def job_row_parts(row, width, hidden=None):
         else:
             mid += "    "
 
-    cat = f"[{row['category']}]" if row["category"] else ""
+    if row.get("kind") == ROW_CHAIN_STEP:
+        cat = CHAIN_CATEGORY_GLYPH
+    else:
+        cat = f"[{row['category']}]" if row["category"] else ""
     cat_text = f"{cat[:12]:12s} " if "category" not in hidden else ""
 
     used = len(prefix) + len(state_text) + len(mid) + len(cat_text)
@@ -519,7 +528,7 @@ def prepare_rows(
         return _build_chain_rows(enriched, expanded_chains)
     if group_mode in ("category", "date", "state"):
         return _build_grouped_rows(enriched, group_mode)
-    return _insert_tier_separators([_make_job_row(e) for e in enriched])
+    return _build_none_rows(enriched, expanded_chains)
 
 
 def _make_separator():
@@ -540,13 +549,20 @@ def _make_separator():
 
 
 def _insert_tier_separators(rows):
-    """Insert thin separator lines between current/pinned/regular tiers."""
+    """
+    Insert thin separator lines between current/pinned/regular tiers.
+    Chain step rows (indented under an expanded chain header) are left
+    alone - they never split from their header or trigger a separator.
+    """
     if not rows:
         return rows
     result = []
     prev_tier = None
     for row in rows:
         if row["kind"] == ROW_SEPARATOR:
+            continue
+        if row["kind"] == ROW_CHAIN_STEP:
+            result.append(row)
             continue
         if row.get("current"):
             tier = "current"
@@ -619,9 +635,14 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
     }
 
 
-def _build_chain_rows(enriched, expanded_chains):
+def _cluster_chains(enriched):
+    """
+    Split enriched jobs into chain clusters (keyed by chain name, steps
+    sorted by step number) and a standalone list, preserving `enriched`'s
+    relative order in both.
+    """
     match_chain = _helper.match_chain
-    clusters = {}
+    clusters = OrderedDict()
     standalone = []
 
     for e in enriched:
@@ -642,46 +663,70 @@ def _build_chain_rows(enriched, expanded_chains):
         else:
             standalone.append(e)
 
+    for cl in clusters.values():
+        cl["steps"].sort(key=lambda s: s["_step_num"])
+
+    return clusters, standalone
+
+
+def _chain_header_row(cname, cl, expanded_chains):
+    counts = Counter(s["state"] for s in cl["steps"])
+    summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
+    dates = [s["created"] for s in cl["steps"] if s["created"]]
+    updates = [s["updated"] for s in cl["steps"] if s["updated"]]
+    expanded = cname in expanded_chains
+
+    return {
+        "kind": ROW_CHAIN_HEADER,
+        "id": f"chain:{cname}",
+        "name": cname,
+        "state": summary,
+        "date_display": _helper.format_date(min(dates)) if dates else "",
+        "age": _helper.format_age(max(updates)) if updates else "",
+        "mem": format_mem_short(
+            sum(s["mem_kb"] for s in cl["steps"] if s.get("mem_kb"))
+            or None
+        ),
+        "category": cl["steps"][0]["category"] if cl["steps"] else "",
+        "current": any(s.get("current") for s in cl["steps"]),
+        "pinned": any(s["pinned"] for s in cl["steps"]),
+        "all_done": all(s["state"] in TERMINAL_STATES for s in cl["steps"]),
+        "selectable": True,
+        "indent": 0,
+        "expanded": expanded,
+        "step_count": len(cl["steps"]),
+        "total": cl["total"],
+        "summary": summary,
+        "step_ids": [s["id"] for s in cl["steps"]],
+    }
+
+
+def _chain_header_text(row):
+    """
+    Chain header descriptor text, flagging hidden steps when collapsed.
+    Complete chains (every step in a terminal state) get a ✅ right after
+    the chain glyph, before the name.
+    """
+    check = "✅ " if row.get("all_done") else ""
+    text = (
+        f"{check}{row['name']} "
+        f"({row['step_count']}/{row['total']} steps: "
+        f"{row['summary']})"
+    )
+    if not row.get("expanded"):
+        n = row["step_count"]
+        text += f" — {n} step{'s' if n != 1 else ''} hidden"
+    return text
+
+
+def _build_chain_rows(enriched, expanded_chains):
+    clusters, standalone = _cluster_chains(enriched)
+
     rows = []
     for cname, cl in clusters.items():
-        cl["steps"].sort(key=lambda s: s["_step_num"])
-        counts = Counter(s["state"] for s in cl["steps"])
-        summary = ", ".join(
-            f"{v} {k}" for k, v in sorted(counts.items())
-        )
-        dates = [s["created"] for s in cl["steps"] if s["created"]]
-        updates = [s["updated"] for s in cl["steps"] if s["updated"]]
-        expanded = cname in expanded_chains
-
-        rows.append({
-            "kind": ROW_CHAIN_HEADER,
-            "id": f"chain:{cname}",
-            "name": cname,
-            "state": summary,
-            "date_display": (
-                _helper.format_date(min(dates)) if dates else ""
-            ),
-            "age": (
-                _helper.format_age(max(updates)) if updates else ""
-            ),
-            "mem": format_mem_short(
-                sum(s["mem_kb"] for s in cl["steps"] if s.get("mem_kb"))
-                or None
-            ),
-            "category": (
-                cl["steps"][0]["category"] if cl["steps"] else ""
-            ),
-            "pinned": False,
-            "selectable": True,
-            "indent": 0,
-            "expanded": expanded,
-            "step_count": len(cl["steps"]),
-            "total": cl["total"],
-            "summary": summary,
-            "step_ids": [s["id"] for s in cl["steps"]],
-        })
-
-        if expanded:
+        header = _chain_header_row(cname, cl, expanded_chains)
+        rows.append(header)
+        if header["expanded"]:
             for step in cl["steps"]:
                 rows.append(_make_job_row(
                     step, kind=ROW_CHAIN_STEP, indent=1
@@ -690,6 +735,38 @@ def _build_chain_rows(enriched, expanded_chains):
     for e in standalone:
         rows.append(_make_job_row(e))
     return rows
+
+
+def _build_none_rows(enriched, expanded_chains):
+    """
+    Default ("none" grouping) rows: preserves the sorted job order, but
+    collapses each chain's steps into a single accordion header shown at
+    the position of that chain's first (highest-sorted) step.
+    """
+    clusters, _ = _cluster_chains(enriched)
+    match_chain = _helper.match_chain
+    emitted = set()
+
+    rows = []
+    for e in enriched:
+        m = match_chain(e["name"])
+        if not m:
+            rows.append(_make_job_row(e))
+            continue
+        cname = m.group(1).strip()
+        if cname in emitted:
+            continue
+        emitted.add(cname)
+        cl = clusters[cname]
+        header = _chain_header_row(cname, cl, expanded_chains)
+        rows.append(header)
+        if header["expanded"]:
+            for step in cl["steps"]:
+                rows.append(_make_job_row(
+                    step, kind=ROW_CHAIN_STEP, indent=1
+                ))
+
+    return _insert_tier_separators(rows)
 
 
 def find_transcript(session_id):
@@ -841,23 +918,192 @@ def _build_grouped_rows(enriched, group_mode):
     return rows
 
 
+# ── Image attachments for the new-job prompt ───────────────────────────
+#
+# `claude --bg` takes the prompt as a plain argument and has no flag for
+# attaching an image, and a terminal pastes nothing for picture data on
+# the clipboard. So the editor saves the clipboard image to a file
+# (Ctrl-V, see clipboard_image_to_file), shows an "[image: /path]" marker
+# in the text, and at launch the marker becomes an "[Image #N]" reference
+# plus a footer telling the job to view the file with its Read tool.
+# The files live in the workspace's gitignored tmp/, i.e. inside the
+# launched job's working directory.
+
+AGENT_IMAGES_DIR = SCRIPT_DIR.parent / "tmp" / "agent-images"
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
+_IMAGE_MARK_RE = re.compile(r"\[image: ([^\]\n]+)\]")
+
+
+def image_marker(path):
+    """Editor placeholder for an attached image: "[image: /abs/path.png]"."""
+    return f"[image: {path}]"
+
+
+def find_image_markers(text):
+    """Paths of every [image: …] marker in text, in order of appearance."""
+    return [m.group(1).strip() for m in _IMAGE_MARK_RE.finditer(text or "")]
+
+
+def strip_image_markers(text):
+    """text with every [image: …] marker removed."""
+    return _IMAGE_MARK_RE.sub("", text or "")
+
+
+def insert_image_marker(buf, cur, path):
+    """
+    Insert an [image: …] marker at cur, space-separated from any text it
+    touches. Returns (buf, cur) with cur just after the inserted text.
+    """
+    marker = image_marker(path)
+    before = "" if cur == 0 or buf[cur - 1] in " \n" else " "
+    after = "" if cur < len(buf) and buf[cur] in " \n" else " "
+    text = before + marker + after
+    return buf[:cur] + text + buf[cur:], cur + len(text)
+
+
+def prompt_with_attachments(prompt):
+    """
+    Turn a prompt's [image: PATH] markers into what the job receives:
+    each marker becomes "[Image #N]" inline and a footer lists the paths
+    with an instruction to view them with the Read tool. Returns
+    (prompt_text, paths); a prompt without markers comes back unchanged.
+    """
+    paths = find_image_markers(prompt)
+    if not paths:
+        return prompt, []
+    counter = iter(range(1, len(paths) + 1))
+    body = _IMAGE_MARK_RE.sub(lambda _m: f"[Image #{next(counter)}]", prompt)
+    footer = [
+        "",
+        "Attached images - view each with the Read tool before starting:",
+    ]
+    footer += [f"[Image #{i}]: {p}" for i, p in enumerate(paths, 1)]
+    return body.rstrip() + "\n" + "\n".join(footer) + "\n", paths
+
+
+def pasted_image_path(text):
+    """
+    If a paste is a lone path to an existing image file - what dragging
+    a file from Finder into the terminal, or Cmd-V after copying one,
+    sends - return its absolute path; else None. Accepts shell-escaped
+    paths ("My\\ Shot.png") and file:// URLs.
+    """
+    line = (text or "").strip()
+    if not line or "\n" in line or "\r" in line:
+        return None
+    cands = [line]
+    if line.startswith("file://"):
+        from urllib.parse import unquote, urlparse
+        cands.append(unquote(urlparse(line).path))
+    try:
+        cands.extend(shlex.split(line))
+    except ValueError:
+        pass
+    for cand in cands:
+        cand = os.path.expanduser(cand)
+        if (
+            os.path.splitext(cand)[1].lower() in IMAGE_EXTS
+            and os.path.isfile(cand)
+        ):
+            return os.path.abspath(cand)
+    return None
+
+
+def _osascript(script, timeout=10):
+    """Run an AppleScript source string. Returns (ok, stdout or stderr)."""
+    try:
+        proc = subprocess.run(
+            ["osascript", "-e", script], capture_output=True, text=True,
+            timeout=timeout,
+        )
+    except (subprocess.SubprocessError, FileNotFoundError) as exc:
+        return False, str(exc)
+    out = (proc.stdout if proc.returncode == 0 else proc.stderr).strip()
+    return proc.returncode == 0, out
+
+
+def _applescript_str(s):
+    """Quote s as an AppleScript string literal."""
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def clipboard_image_to_file(dest_dir=None):
+    """
+    Save the macOS clipboard image as a PNG under dest_dir (default
+    AGENT_IMAGES_DIR) and return (path, ""), or (None, reason) when
+    there is nothing usable. A file copied in Finder (a furl on the
+    clipboard) is referenced in place when it is an image. Picture data
+    - a screenshot taken with Cmd-Ctrl-Shift-4, a copied selection from
+    Preview, a browser image - is coerced to PNG by AppleScript and
+    written out; text or an empty clipboard fails with AppleScript
+    error -1700, reported as "No image on the clipboard".
+    """
+    if sys.platform != "darwin":
+        return None, "Image paste needs macOS (uses the system clipboard)"
+    ok, out = _osascript("POSIX path of (the clipboard as «class furl»)")
+    if ok and out:
+        path = os.path.abspath(out)
+        if os.path.isfile(path):
+            if os.path.splitext(path)[1].lower() in IMAGE_EXTS:
+                return path, ""
+            return None, f"Copied file isn't an image: {os.path.basename(path)}"
+    dest_dir = Path(dest_dir or AGENT_IMAGES_DIR)
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return None, f"Can't create {dest_dir}: {exc}"
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dest = dest_dir / f"paste-{stamp}.png"
+    n = 1
+    while dest.exists():
+        n += 1
+        dest = dest_dir / f"paste-{stamp}-{n}.png"
+    target = _applescript_str(str(dest))
+    script = "\n".join([
+        f"set f to open for access POSIX file {target} with write permission",
+        "try",
+        "set eof of f to 0",
+        "write (the clipboard as «class PNGf») to f",
+        "close access f",
+        "on error msg number errnum",
+        "close access f",
+        "error msg number errnum",
+        "end try",
+    ])
+    ok, out = _osascript(script)
+    if ok and dest.is_file() and dest.stat().st_size > 0:
+        return str(dest), ""
+    try:
+        dest.unlink()
+    except OSError:
+        pass
+    if "-1700" in out:
+        return None, "No image on the clipboard"
+    return None, f"Clipboard read failed: {out[:60] or 'unknown error'}"
+
+
 def name_from_prompt(prompt, max_len=60):
     """
     Derive a job name from a prompt: the first non-empty line with
-    bullet/whitespace noise collapsed, first letter capitalised, trailing
-    period dropped, and truncated on a word boundary to max_len (the
-    dashboard truncates names there). Returns "Untitled job" for a blank
-    prompt.
+    bullet/whitespace noise and [image: …] markers removed, first letter
+    capitalised, trailing period dropped, and truncated on a word
+    boundary to max_len (the dashboard truncates names there). A prompt
+    that is only image markers is named after its first image; a blank
+    prompt returns "Untitled job".
     """
     line = ""
     for raw in (prompt or "").splitlines():
-        cand = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*", "", raw).strip()
+        cand = strip_image_markers(raw)
+        cand = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*", "", cand).strip()
         if cand:
             line = cand
             break
     line = re.sub(r"\s+", " ", line).rstrip(".").strip()
     if not line:
-        return "Untitled job"
+        images = find_image_markers(prompt)
+        if not images:
+            return "Untitled job"
+        line = "Image: " + os.path.basename(images[0])
     if line[0].isalpha():
         line = line[0].upper() + line[1:]
     if len(line) <= max_len:
@@ -894,11 +1140,7 @@ def format_row_plain(row, max_name=55, hidden=None):
         return row["name"]
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
-        return (
-            f"  {arrow} {row['name']} "
-            f"({row['step_count']}/{row['total']} steps: "
-            f"{row['summary']})"
-        )
+        return f"  {arrow} {CHAIN_CATEGORY_GLYPH} {_chain_header_text(row)}"
     indent = "      " if row.get("indent") else "  "
     parts = [indent]
     if "id" not in hidden:
@@ -916,7 +1158,10 @@ def format_row_plain(row, max_name=55, hidden=None):
         pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
         parts.append(f"{pin} ")
     if "category" not in hidden:
-        cat = f"[{row['category']}]" if row["category"] else ""
+        if row.get("kind") == ROW_CHAIN_STEP:
+            cat = CHAIN_CATEGORY_GLYPH
+        else:
+            cat = f"[{row['category']}]" if row["category"] else ""
         parts.append(f"{cat:12s} ")
     parts.append(row["name"][:max_name])
     return "".join(parts)
@@ -1556,14 +1801,24 @@ class Dashboard:
             self.group_idx = (self.group_idx + 1) % len(GROUP_MODES)
             self.selected.clear()
             self._rebuild_rows()
+        elif ch == ord("e"):
+            self._toggle_expand()
+        elif ch == ord("E"):
+            self._action_expand_all()
+        elif ch == curses.KEY_LEFT:
+            self._collapse_chain_at_cursor()
         elif ch == 10 or ch == curses.KEY_ENTER or ch == curses.KEY_RIGHT or ch == ord("l"):
             self._enter_job()
         elif ch == ord("v"):
             self._peek_job()
         elif ch == ord("n"):
             self._action_new_job()
+        elif ch == ord("d"):
+            self._action_duplicate()
         elif ch == ord("c"):
             self._action_current()
+        elif ch == ord("y"):
+            self._action_copy()
         elif ch in (ord("p"), ord("t")):
             self._action_pin()
         elif ch in (ord("+"), ord("=")):
@@ -1726,6 +1981,52 @@ class Dashboard:
             self.expanded_chains.discard(cname)
         else:
             self.expanded_chains.add(cname)
+        self._rebuild_rows()
+
+    def _collapse_chain(self, cname):
+        """Collapse chain `cname` if expanded (no-op if already collapsed),
+        then move the cursor to its header row."""
+        if cname not in self.expanded_chains:
+            return
+        self.expanded_chains.discard(cname)
+        self._rebuild_rows()
+        for i, r in enumerate(self.rows):
+            if r["kind"] == ROW_CHAIN_HEADER and r["name"] == cname:
+                self.cursor = i
+                break
+        self._clamp_scroll()
+
+    def _collapse_chain_at_cursor(self):
+        """←: collapse an expanded chain (never expands one). On a chain
+        step, collapses its parent chain and jumps the cursor to the
+        header row."""
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row["kind"] == ROW_CHAIN_HEADER:
+            self._collapse_chain(row["name"])
+        elif row["kind"] == ROW_CHAIN_STEP:
+            for i in range(self.cursor - 1, -1, -1):
+                if self.rows[i]["kind"] == ROW_CHAIN_HEADER:
+                    self._collapse_chain(self.rows[i]["name"])
+                    break
+
+    def _action_expand_all(self):
+        """E: expand every visible chain, or collapse them all if every
+        visible chain is already expanded (one key toggles both ways)."""
+        chain_names = {
+            row["name"] for row in self.rows
+            if row["kind"] == ROW_CHAIN_HEADER
+        }
+        if not chain_names:
+            self.flash_msg = "No chains to expand"
+            return
+        if chain_names <= self.expanded_chains:
+            self.expanded_chains -= chain_names
+            self.flash_msg = f"Collapsed {len(chain_names)} chain(s)"
+        else:
+            self.expanded_chains |= chain_names
+            self.flash_msg = f"Expanded {len(chain_names)} chain(s)"
         self._rebuild_rows()
 
     def _enter_job(self):
@@ -2028,7 +2329,7 @@ class Dashboard:
             )
         else:
             foot = (
-                " /=search  s=sort  g=group  n=new  t=pin  "
+                " /=search  s=sort  g=group  e/E=expand  n=new  t=pin  "
                 "c=current  +/-=tier  K=stop  x=delete  ?=help  q=quit"
             )
         self._safe_addstr(
@@ -2055,20 +2356,24 @@ class Dashboard:
             return
 
         if kind == ROW_CHAIN_HEADER:
-            arrow = "▾" if row.get("expanded") else "▸"
+            expanded = row.get("expanded")
+            arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
             prefix = f"  {sel_mark} "
-            text = (
-                f"{arrow} {row['name']} "
-                f"({row['step_count']}/{row['total']} steps: "
-                f"{row['summary']})"
-            )
-            attr = curses.A_BOLD
+            glyph = f"{arrow} {CHAIN_CATEGORY_GLYPH} "
+            text = _chain_header_text(row)
+            # Collapsed headers are dimmed (on top of the cursor's reverse
+            # video) so the accordion's open/shut state reads at a glance,
+            # not just from the arrow glyph.
+            attr = curses.A_BOLD if expanded else curses.A_DIM
             if is_cursor:
                 attr |= curses.A_REVERSE
+            glyph_attr = attr | (category_attr("C") or curses.color_pair(C_CYAN))
             self._safe_addstr(y, 0, prefix, attr)
+            self._safe_addstr(y, len(prefix), glyph, glyph_attr)
+            x = len(prefix) + len(glyph)
             self._safe_addstr(
-                y, len(prefix), text[:w - len(prefix)],
+                y, x, text[:max(0, w - x)],
                 attr | curses.color_pair(C_CYAN)
             )
             return
@@ -2233,7 +2538,7 @@ class Dashboard:
     def _edit_text(
         self, label, multiline=False, allow_empty=False,
         required=False, confirm_cancel=False, hint="", initial="",
-        complete_slash=False,
+        complete_slash=False, allow_images=False,
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -2263,6 +2568,12 @@ class Dashboard:
           (see discover_skills). ↑/↓ pick, Tab or Enter accept (Enter
           submits once the word already is a listed name), Esc hides the
           popup until the word changes.
+        - allow_images: Ctrl-V saves the clipboard image to a file and
+          inserts an "[image: /path]" marker at the cursor (see
+          clipboard_image_to_file); a paste that is just the path of an
+          existing image file (a Finder drag-and-drop) becomes a marker
+          too. Markers are highlighted in the box. _launch_job turns them
+          into "[Image #N]" references for the job.
         """
         buf, cur = initial, len(initial)
         ac_sel, ac_hidden_for = 0, None
@@ -2313,6 +2624,11 @@ class Dashboard:
                     if seq == _PASTE_SEQ:
                         text = self._paste_buf or ""
                         self._paste_buf = None
+                        img = pasted_image_path(text) if allow_images else None
+                        if img:
+                            buf, cur = insert_image_marker(buf, cur, img)
+                            self.flash_msg = f"Attached image: {os.path.basename(img)}"
+                            continue
                         if multiline:
                             text = text.replace("\r\n", "\n").replace("\r", "\n")
                         else:
@@ -2328,7 +2644,7 @@ class Dashboard:
                         ac_hidden_for = token  # hide popup, keep editing
                         continue
                     if seq == "":
-                        if not confirm_cancel:
+                        if not confirm_cancel or buf.strip() == "":
                             return None
                         if self._confirm(
                             "Cancel this new job?",
@@ -2366,6 +2682,8 @@ class Dashboard:
                         decoded = self.decode_csi_key(seq)
                         if decoded == 4 and cands:  # Ctrl-D via CSI
                             self._ac_expand = not self._ac_expand
+                        elif decoded == 22 and allow_images:  # Ctrl-V via CSI
+                            buf, cur = self._attach_clipboard_image(buf, cur)
                         elif decoded is not None:
                             pass
                         else:
@@ -2380,6 +2698,8 @@ class Dashboard:
                 elif ch in (10, 14) and multiline:  # LF (Shift-Enter, Ctrl-J) or Ctrl-N: newline
                     buf = buf[:cur] + "\n" + buf[cur:]
                     cur += 1
+                elif ch == 22 and allow_images:  # Ctrl-V: attach clipboard image
+                    buf, cur = self._attach_clipboard_image(buf, cur)
                 elif ch == 23:  # Ctrl-W: delete word left
                     buf, cur = delete_word_left(buf, cur)
                 elif ch in (127, curses.KEY_BACKSPACE, 8):
@@ -2420,6 +2740,21 @@ class Dashboard:
                 curses.nl()
             self._ac = None
             curses.curs_set(0)
+
+    def _attach_clipboard_image(self, buf, cur):
+        """
+        Ctrl-V in an image-enabled editor: save the clipboard image (or
+        reference the image file copied in Finder) and insert its
+        [image: …] marker at the cursor. When the clipboard holds no
+        image the reason is flashed and the text is left alone.
+        """
+        path, err = clipboard_image_to_file()
+        if not path:
+            self.flash_msg = err
+            return buf, cur
+        buf, cur = insert_image_marker(buf, cur, path)
+        self.flash_msg = f"Attached image: {os.path.basename(path)}"
+        return buf, cur
 
     def _wrap_text(self, text, width):
         """Word-wrap text into lines of at most `width` columns."""
@@ -2577,6 +2912,8 @@ class Dashboard:
                     curses.color_pair(C_DIM) | curses.A_DIM
                 )
             ghost = self._arg_hint_ghost(buf)
+            marks = [(m.start(), m.end()) for m in _IMAGE_MARK_RE.finditer(buf)]
+            mark_attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
             cy, cx = top + 2, 2
             for i in range(box_h):
                 y = top + 2 + i
@@ -2586,6 +2923,10 @@ class Dashboard:
                     continue
                 start, end, _ = segs[li]
                 self._safe_addstr(y, 2, buf[start:end])
+                for ms, me in marks:  # [image: …] markers stand out
+                    a, b = max(start, ms), min(end, me)
+                    if a < b:
+                        self._safe_addstr(y, 2 + a - start, buf[a:b], mark_attr)
                 if li == 0 and ghost:
                     gcol = 2 + (end - start)
                     if gcol < w - 2:
@@ -2630,36 +2971,134 @@ class Dashboard:
                 result.append(rid)
         return list(dict.fromkeys(result))
 
+    def _chain_ids_for_step(self, step_id):
+        """If step_id belongs to a chain, return every step ID of that
+        chain; otherwise return [step_id] unchanged."""
+        for row in self.rows:
+            if (
+                row["kind"] == ROW_CHAIN_HEADER
+                and step_id in row.get("step_ids", [])
+            ):
+                return row["step_ids"]
+        return [step_id]
+
+    def _get_action_ids_wholechain(self):
+        """Like _resolve_ids(_get_action_ids()), but a single chain step
+        (cursor or selected) always pulls in every step of its chain —
+        chains can only be pinned/tiered/marked current as a whole, never
+        one step at a time."""
+        ids = self._resolve_ids(self._get_action_ids())
+        expanded = []
+        for i in ids:
+            expanded.extend(self._chain_ids_for_step(i))
+        return list(dict.fromkeys(expanded))
+
+    def _chain_label_for_ids(self, ids):
+        """If ids exactly match one chain's steps, return that chain's
+        step count (for a "chain (N steps)" flash message); else None."""
+        idset = set(ids)
+        for row in self.rows:
+            if (
+                row["kind"] == ROW_CHAIN_HEADER
+                and set(row.get("step_ids", [])) == idset
+            ):
+                return len(row["step_ids"])
+        return None
+
+    JOB_EDITOR_HINT = (
+        "Enter=launch · Shift-Enter=newline · Ctrl-V=attach clipboard image · "
+        "[CAT] prefix sets category · /skill autocompletes · Esc=cancel"
+    )
+
     def _action_new_job(self):
         """
         n: launch a new background job without leaving the dashboard.
-        One step: the prompt (required, multiline). The job name is the
-        prompt's first line (see name_from_prompt); an optional "[CAT] "
-        prefix on that line sets the category. Esc asks for confirmation
-        before discarding.
+        One step: the prompt (required, multiline) - see _edit_and_launch.
         """
-        prompt = self._edit_text(
-            "New job — prompt", multiline=True, required=True,
-            confirm_cancel=True, complete_slash=True,
-            hint=(
-                "Enter=launch · Shift-Enter=newline · "
-                "[CAT] prefix sets category · /skill autocompletes · "
-                "Esc=cancel"
-            ),
-        )
-        if prompt is None:
-            return
+        self._edit_and_launch("New job — prompt")
+
+    def _edit_and_launch(self, label, initial=""):
+        """
+        Shared tail of new-job and duplicate: run the prompt editor (with
+        image attachments enabled), then launch. The job name is the
+        prompt's first text line (see name_from_prompt); an optional
+        "[CAT] " prefix on that line sets the category and is dropped
+        from the prompt sent to Claude. Esc asks for confirmation before
+        discarding. If an [image: …] marker points at a file that no
+        longer exists, the editor reopens with the text intact and the
+        missing path flashed so the marker can be fixed or removed.
+        """
+        while True:
+            prompt = self._edit_text(
+                label, multiline=True, required=True, confirm_cancel=True,
+                complete_slash=True, allow_images=True, initial=initial,
+                hint=self.JOB_EDITOR_HINT,
+            )
+            if prompt is None:
+                return
+            missing = [
+                p for p in find_image_markers(prompt) if not os.path.isfile(p)
+            ]
+            if not missing:
+                break
+            self.flash_msg = f"Image not found: {missing[0]}"
+            initial = prompt
         cat, name = split_category(name_from_prompt(prompt))
-        self._launch_job(cat, name, prompt)
+        # The job name keeps the "[CAT] " prefix; the prompt sent to
+        # Claude does not.
+        stripped_prompt = prompt
+        if cat:
+            stripped_prompt = re.sub(
+                r"^\s*(?:\[image: [^\]\n]+\]\s*)+", "", prompt, count=1
+            )
+            stripped_prompt = re.sub(
+                r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", stripped_prompt, count=1
+            )
+        self._launch_job(cat, name, stripped_prompt)
+
+    def _original_prompt_for_row(self, row):
+        """
+        Best-effort recovery of the prompt a job was launched with, from
+        its session transcript's first user message. Returns "" if the
+        job has no session or transcript, or the transcript has no user
+        message to recover.
+        """
+        session_id = row.get("session_id", "")
+        path = find_transcript(session_id)
+        if not path:
+            return ""
+        for kind, text in parse_transcript(path):
+            if kind == "user":
+                return text
+        return ""
+
+    def _action_duplicate(self):
+        """
+        d: duplicate the job under the cursor - opens the new-job editor
+        pre-populated with its original prompt (recovered from the
+        session transcript) so it can be tweaked before relaunching.
+        Falls back to the job name when the prompt can't be recovered.
+        """
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
+            return
+
+        initial = self._original_prompt_for_row(row) or row["name"]
+        self._edit_and_launch("Duplicate job — prompt", initial=initial)
 
     def _launch_job(self, cat, name, prompt):
         """
         Launch a named background job via `claude --bg --name`. The name
         carries the "[CAT] " prefix when a category was given, and the
-        category is also recorded in the sidecar for the new job.
+        category is also recorded in the sidecar for the new job. Any
+        [image: …] markers in the prompt become "[Image #N]" references
+        plus a footer of paths (see prompt_with_attachments).
         """
         full_name = f"[{cat}] {name}" if cat else name
         before = {j["_id"] for j in self.jobs}
+        prompt, images = prompt_with_attachments(prompt)
         cmd = ["claude", "--bg", "--name", full_name, prompt]
         try:
             proc = subprocess.run(
@@ -2690,6 +3129,8 @@ class Dashboard:
         if new_id:
             self._select_by_id(new_id)
         self.flash_msg = f"Launched: {full_name}"
+        if images:
+            self.flash_msg += f" (+{len(images)} image{'s' if len(images) > 1 else ''})"
 
     def _find_new_job(self, before, full_name, attempts=10):
         """
@@ -2711,14 +3152,17 @@ class Dashboard:
         return ""
 
     def _action_current(self):
-        """c: toggle current-task on the cursor/selected job(s)."""
+        """c: toggle current-task on the cursor/selected job(s). A chain
+        step (cursor or selected) always acts on its whole chain."""
         ids = [
-            i for i in self._resolve_ids(self._get_action_ids())
+            i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:"))
         ]
         if not ids:
             self.flash_msg = "No jobs selected"
             return
+
+        chain_steps = self._chain_label_for_ids(ids)
 
         to_remove = [i for i in ids if i in self.current_set]
         to_add = [i for i in ids if i not in self.current_set]
@@ -2739,24 +3183,63 @@ class Dashboard:
             self.flash_msg = (
                 f"Marked {len(to_add)} current, unmarked {len(to_remove)}"
             )
+        elif to_add and chain_steps:
+            self.flash_msg = f"Marked chain ({chain_steps} steps) as current task"
         elif to_add:
             self.flash_msg = f"Marked {len(to_add)} as current task"
+        elif chain_steps:
+            self.flash_msg = f"Unmarked chain ({chain_steps} steps) current task"
         else:
             self.flash_msg = f"Unmarked {len(to_remove)} current task(s)"
+
+    def _action_copy(self):
+        """
+        y: copy job name(s) to the clipboard. With a multi-select active,
+        copies every selected row's name (one per line, chain headers
+        copy the chain name, not their steps). Otherwise copies the name
+        of the row under the cursor.
+        """
+        if self.selected:
+            ids = set(self.selected)
+            names = [
+                row["name"] for row in self.rows if row["id"] in ids
+            ]
+            if not names:
+                self.flash_msg = "No jobs selected"
+                return
+            if _copy_to_clipboard("\n".join(names)):
+                self.flash_msg = f"Copied {len(names)} job name(s)"
+            else:
+                self.flash_msg = "Copy failed (pbcopy unavailable)"
+            return
+
+        if not self.rows or not self.rows[self.cursor].get("selectable"):
+            self.flash_msg = "Nothing to copy"
+            return
+
+        name = self.rows[self.cursor]["name"]
+        if _copy_to_clipboard(name):
+            self.flash_msg = f"Copied: {name}"
+        else:
+            self.flash_msg = "Copy failed (pbcopy unavailable)"
 
     def _action_pin(self):
         """
         p: toggle pins on the current/selected job(s). Newly pinned jobs
         jump straight to the top of the list (pinned-first sorting); the
-        cursor follows the job it was on.
+        cursor follows the job it was on. A chain step (cursor or
+        selected) always acts on its whole chain — chains pin/unpin as a
+        group, never one step at a time.
         """
         ids = [
-            i for i in self._resolve_ids(self._get_action_ids())
+            i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:"))
         ]
         if not ids:
             self.flash_msg = "No jobs selected"
             return
+
+        chain_steps = self._chain_label_for_ids(ids)
 
         to_unpin = [i for i in ids if i in self.pin_set]
         to_pin = [i for i in ids if i not in self.pin_set]
@@ -2779,8 +3262,12 @@ class Dashboard:
             self.flash_msg = (
                 f"Pinned {len(to_pin)}, unpinned {len(to_unpin)} job(s)"
             )
+        elif to_pin and chain_steps:
+            self.flash_msg = f"Pinned chain ({chain_steps} steps)"
         elif to_pin:
             self.flash_msg = f"Pinned {len(to_pin)} job(s) — moved to top"
+        elif chain_steps:
+            self.flash_msg = f"Unpinned chain ({chain_steps} steps)"
         else:
             self.flash_msg = f"Unpinned {len(to_unpin)} job(s)"
 
@@ -2799,15 +3286,19 @@ class Dashboard:
         """
         +/-: promote or demote the cursor/selected job(s) one importance
         tier (standard → pinned → current, and back). A current job is
-        also kept pinned so demoting it lands on the pinned tier.
+        also kept pinned so demoting it lands on the pinned tier. A
+        chain step (cursor or selected) always acts on its whole chain —
+        chains move between tiers as a group, never one step at a time.
         """
         ids = [
-            i for i in self._resolve_ids(self._get_action_ids())
+            i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:"))
         ]
         if not ids:
             self.flash_msg = "No jobs selected"
             return
+
+        chain_steps = self._chain_label_for_ids(ids)
 
         pins = list(self.pins)
         current = list(self.current)
@@ -2846,7 +3337,10 @@ class Dashboard:
         summary = ", ".join(
             f"{n} to {tier}" for tier, n in changed.items()
         )
-        self.flash_msg = f"{verb} {summary}"
+        if chain_steps and len(changed) == 1 and sum(changed.values()) == chain_steps:
+            self.flash_msg = f"{verb} chain ({chain_steps} steps) to {next(iter(changed))}"
+        else:
+            self.flash_msg = f"{verb} {summary}"
 
     def _action_archive(self):
         ids = self._resolve_ids(self._get_action_ids())
@@ -3123,6 +3617,10 @@ class Dashboard:
             ("Enter / → / click", "Attach in Claude (← returns here)"),
             ("v", "Peek at the transcript without leaving"),
         ]),
+        ("Chain accordions", [
+            ("Enter / → / e", "Expand / collapse the chain under cursor"),
+            ("E", "Expand / collapse all chains (toggles)"),
+        ]),
         ("Prioritise", [
             ("c", "Toggle current task (🔥, sorts to top)"),
             ("t or p", "Toggle pin (📌, sorts above regular)"),
@@ -3131,15 +3629,18 @@ class Dashboard:
         ("Manage jobs", [
             ("Space", "Select for a bulk action"),
             ("n", "New background job"),
+            ("d", "Duplicate: relaunch with the same prompt"),
+            ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-R", "Rename"),
             ("K", "Stop a running job"),
             ("a", "Archive (done / failed / stopped only)"),
             ("x", "Delete (stops first if running)"),
+            ("y", "Copy job name(s) to clipboard"),
         ]),
         ("Elsewhere", [
             ("z", "Zombie view: blocked / working jobs, oldest first"),
             ("S", "Settings (tag colours, columns)"),
-            ("m", "Top 20 processes by memory (system-wide)"),
+            ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
         ]),
@@ -3180,15 +3681,19 @@ class Dashboard:
     def _show_top_memory(self):
         """m : interactive modal listing top processes by resident memory.
 
-        ↑/↓ navigate between items, Enter/→ expand grouped processes to
-        show individual PIDs, names, and wrapped full commands.
-        ←/Esc/q close. Refreshes every 2 s.
+        ↑/↓ or mouse wheel navigate between items, Enter/→ expand grouped
+        processes to show individual PIDs, names, and wrapped full
+        commands (Enter/→ on a "(N more)" row shows the rest of that
+        group). K/x stop/force-kill the process or group under the
+        cursor (confirmation required). ←/Esc/q close. Refreshes every
+        2 s.
         """
         procs = []
         fetched = 0.0
         cursor = 0
         scroll = 0
         expanded = set()
+        fully_expanded = set()
         cmd_cache = {}
         MAX_EXPAND = 20
         CMD_INDENT = 14
@@ -3196,7 +3701,7 @@ class Dashboard:
         while True:
             if time.monotonic() - fetched > 2:
                 try:
-                    procs = _top_mem_processes(20)
+                    procs = _top_mem_processes(30)
                 except Exception:
                     self.flash_msg = "Could not read process list (ps failed)"
                     return
@@ -3222,7 +3727,14 @@ class Dashboard:
             for g in procs:
                 vis.append(("group", g, True))
                 if g["name"] in expanded:
-                    for child in g["children"][:MAX_EXPAND]:
+                    limit = (
+                        None if g["name"] in fully_expanded else MAX_EXPAND
+                    )
+                    shown_children = (
+                        g["children"] if limit is None
+                        else g["children"][:limit]
+                    )
+                    for child in shown_children:
                         cmd = cmd_cache.get(child["pid"], "")
                         vis.append(("child_head", child, True))
                         if cmd:
@@ -3230,9 +3742,10 @@ class Dashboard:
                                 vis.append((
                                     "child_cmd", cl, child["pid"], False,
                                 ))
-                    remaining = len(g["children"]) - MAX_EXPAND
-                    if remaining > 0:
-                        vis.append(("more", remaining, g["name"], True))
+                    if limit is not None:
+                        remaining = len(g["children"]) - limit
+                        if remaining > 0:
+                            vis.append(("more", remaining, g["name"], True))
 
             if not vis:
                 cursor, scroll = 0, 0
@@ -3361,7 +3874,10 @@ class Dashboard:
 
             y_foot = sy + 3 + shown
             self._safe_addstr(y_foot, sx, f"│{' ' * inner}│", yellow)
-            hint = " ↑/↓=nav  Enter/→=expand  c=copy  ←/Esc/q=close"
+            hint = (
+                " ↑/↓=nav  Enter/→=expand  c=copy  K=stop  x=kill"
+                "  ←/Esc/q=close"
+            )
             self._safe_addstr(
                 y_foot + 1, sx, f"│{hint:{inner}s}│",
                 curses.color_pair(C_DIM),
@@ -3373,6 +3889,24 @@ class Dashboard:
             if ch == -1 or ch == curses.KEY_RESIZE:
                 continue
             if ch == curses.KEY_MOUSE:
+                try:
+                    _, _, _, _, bstate = curses.getmouse()
+                except curses.error:
+                    continue
+                if bstate & curses.BUTTON4_PRESSED:
+                    for _ in range(3):
+                        i = cursor - 1
+                        while i >= 0 and not vis[i][-1]:
+                            i -= 1
+                        if i >= 0:
+                            cursor = i
+                elif self._is_wheel_down(bstate):
+                    for _ in range(3):
+                        i = cursor + 1
+                        while i < len(vis) and not vis[i][-1]:
+                            i += 1
+                        if i < len(vis):
+                            cursor = i
                 continue
             if self.flash_msg:
                 self.flash_msg = ""
@@ -3393,6 +3927,43 @@ class Dashboard:
                         text = f"{g['name']} ({g['count']} processes, {_fmt_bytes(g['total_rss'])})"
                         if _copy_to_clipboard(text):
                             self.flash_msg = f"Copied: {text}"
+                continue
+            if ch in (ord("K"), ord("x")):
+                targets = []
+                label = ""
+                if vis:
+                    row = vis[cursor]
+                    if row[0] == "child_head":
+                        child = row[1]
+                        targets = [child]
+                        label = f"PID {child['pid']} ({child['name']})"
+                    elif row[0] == "group":
+                        g = row[1]
+                        targets = g["children"]
+                        plural = "es" if len(targets) != 1 else ""
+                        label = f"{g['name']} ({len(targets)} process{plural})"
+                if not targets:
+                    self.flash_msg = "Select a process or group first"
+                    continue
+                is_force = ch == ord("x")
+                sig = signal.SIGKILL if is_force else signal.SIGTERM
+                action = "Force kill" if is_force else "Stop"
+                verb = "Force killed" if is_force else "Stopped"
+                items = [
+                    f"{c['pid']:<8} {_fmt_bytes(c['rss']):>7}  {c['name']}"
+                    for c in targets
+                ]
+                if not self._confirm(f"{action} {label}?", items):
+                    continue
+                ok = 0
+                for c in targets:
+                    try:
+                        os.kill(c["pid"], sig)
+                        ok += 1
+                    except (ProcessLookupError, PermissionError):
+                        pass
+                fetched = 0.0
+                self.flash_msg = f"{verb} {ok}/{len(targets)} process(es)"
                 continue
             if ch == 27:
                 seq = self._read_escape_seq()
@@ -3451,6 +4022,21 @@ class Dashboard:
                                 cmd_cache.update(
                                     _fetch_process_commands(pids)
                                 )
+                elif vis and vis[cursor][0] == "more":
+                    gname = vis[cursor][2]
+                    fully_expanded.add(gname)
+                    group = next(
+                        (g for g in procs if g["name"] == gname), None
+                    )
+                    if group:
+                        pids = [
+                            c["pid"] for c in group["children"]
+                            if c["pid"] not in cmd_cache
+                        ]
+                        if pids:
+                            cmd_cache.update(
+                                _fetch_process_commands(pids)
+                            )
             elif ch == curses.KEY_LEFT:
                 collapsed = False
                 if vis and vis[cursor][0] in (

@@ -1,10 +1,6 @@
 # Deny everything by default
 *
 
-# graft's local build settings and graph cache — regenerable, never committed.
-/.graft/
-/graft/
-
 # ─── Committed root files ────────────────────────
 !CHANGELOG.md
 !CLAUDE.md
