@@ -697,6 +697,19 @@ def _chain_header_row(cname, cl, expanded_chains):
     }
 
 
+def _chain_header_text(row):
+    """Chain header descriptor text, flagging hidden steps when collapsed."""
+    text = (
+        f"{row['name']} "
+        f"({row['step_count']}/{row['total']} steps: "
+        f"{row['summary']})"
+    )
+    if not row.get("expanded"):
+        n = row["step_count"]
+        text += f" — {n} step{'s' if n != 1 else ''} hidden"
+    return text
+
+
 def _build_chain_rows(enriched, expanded_chains):
     clusters, standalone = _cluster_chains(enriched)
 
@@ -949,11 +962,7 @@ def format_row_plain(row, max_name=55, hidden=None):
         return row["name"]
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
-        return (
-            f"  {arrow} {CHAIN_CATEGORY_GLYPH} {row['name']} "
-            f"({row['step_count']}/{row['total']} steps: "
-            f"{row['summary']})"
-        )
+        return f"  {arrow} {CHAIN_CATEGORY_GLYPH} {_chain_header_text(row)}"
     indent = "      " if row.get("indent") else "  "
     parts = [indent]
     if "id" not in hidden:
@@ -1614,6 +1623,10 @@ class Dashboard:
             self.group_idx = (self.group_idx + 1) % len(GROUP_MODES)
             self.selected.clear()
             self._rebuild_rows()
+        elif ch == ord("e"):
+            self._toggle_expand()
+        elif ch == ord("E"):
+            self._action_expand_all()
         elif ch == 10 or ch == curses.KEY_ENTER or ch == curses.KEY_RIGHT or ch == ord("l"):
             self._enter_job()
         elif ch == ord("v"):
@@ -1784,6 +1797,24 @@ class Dashboard:
             self.expanded_chains.discard(cname)
         else:
             self.expanded_chains.add(cname)
+        self._rebuild_rows()
+
+    def _action_expand_all(self):
+        """E: expand every visible chain, or collapse them all if every
+        visible chain is already expanded (one key toggles both ways)."""
+        chain_names = {
+            row["name"] for row in self.rows
+            if row["kind"] == ROW_CHAIN_HEADER
+        }
+        if not chain_names:
+            self.flash_msg = "No chains to expand"
+            return
+        if chain_names <= self.expanded_chains:
+            self.expanded_chains -= chain_names
+            self.flash_msg = f"Collapsed {len(chain_names)} chain(s)"
+        else:
+            self.expanded_chains |= chain_names
+            self.flash_msg = f"Expanded {len(chain_names)} chain(s)"
         self._rebuild_rows()
 
     def _enter_job(self):
@@ -2086,7 +2117,7 @@ class Dashboard:
             )
         else:
             foot = (
-                " /=search  s=sort  g=group  n=new  t=pin  "
+                " /=search  s=sort  g=group  e/E=expand  n=new  t=pin  "
                 "c=current  +/-=tier  K=stop  x=delete  ?=help  q=quit"
             )
         self._safe_addstr(
@@ -2113,16 +2144,16 @@ class Dashboard:
             return
 
         if kind == ROW_CHAIN_HEADER:
-            arrow = "▾" if row.get("expanded") else "▸"
+            expanded = row.get("expanded")
+            arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
             prefix = f"  {sel_mark} "
             glyph = f"{arrow} {CHAIN_CATEGORY_GLYPH} "
-            text = (
-                f"{row['name']} "
-                f"({row['step_count']}/{row['total']} steps: "
-                f"{row['summary']})"
-            )
-            attr = curses.A_BOLD
+            text = _chain_header_text(row)
+            # Collapsed headers are dimmed (on top of the cursor's reverse
+            # video) so the accordion's open/shut state reads at a glance,
+            # not just from the arrow glyph.
+            attr = curses.A_BOLD if expanded else curses.A_DIM
             if is_cursor:
                 attr |= curses.A_REVERSE
             glyph_attr = attr | (category_attr("C") or curses.color_pair(C_CYAN))
@@ -3191,6 +3222,10 @@ class Dashboard:
         ("Open a job", [
             ("Enter / → / click", "Attach in Claude (← returns here)"),
             ("v", "Peek at the transcript without leaving"),
+        ]),
+        ("Chain accordions", [
+            ("Enter / → / e", "Expand / collapse the chain under cursor"),
+            ("E", "Expand / collapse all chains (toggles)"),
         ]),
         ("Prioritise", [
             ("c", "Toggle current task (🔥, sorts to top)"),
