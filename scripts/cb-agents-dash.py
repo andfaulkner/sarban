@@ -1644,6 +1644,8 @@ class Dashboard:
             self._peek_job()
         elif ch == ord("n"):
             self._action_new_job()
+        elif ch == ord("d"):
+            self._action_duplicate()
         elif ch == ord("c"):
             self._action_current()
         elif ch == ord("y"):
@@ -2462,7 +2464,7 @@ class Dashboard:
                         ac_hidden_for = token  # hide popup, keep editing
                         continue
                     if seq == "":
-                        if not confirm_cancel:
+                        if not confirm_cancel or buf.strip() == "":
                             return None
                         if self._confirm(
                             "Cancel this new job?",
@@ -2820,6 +2822,56 @@ class Dashboard:
         cat, name = split_category(name_from_prompt(prompt))
         # The job name keeps the "[CAT] " prefix; the prompt sent to
         # Claude does not.
+        stripped_prompt = prompt
+        if cat:
+            stripped_prompt = re.sub(
+                r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", prompt, count=1
+            )
+        self._launch_job(cat, name, stripped_prompt)
+
+    def _original_prompt_for_row(self, row):
+        """
+        Best-effort recovery of the prompt a job was launched with, from
+        its session transcript's first user message. Returns "" if the
+        job has no session or transcript, or the transcript has no user
+        message to recover.
+        """
+        session_id = row.get("session_id", "")
+        path = find_transcript(session_id)
+        if not path:
+            return ""
+        for kind, text in parse_transcript(path):
+            if kind == "user":
+                return text
+        return ""
+
+    def _action_duplicate(self):
+        """
+        d: duplicate the job under the cursor - opens the new-job editor
+        pre-populated with its original prompt (recovered from the
+        session transcript) so it can be tweaked before relaunching.
+        Falls back to the job name when the prompt can't be recovered.
+        """
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
+            return
+
+        initial = self._original_prompt_for_row(row) or row["name"]
+
+        prompt = self._edit_text(
+            "Duplicate job — prompt", multiline=True, required=True,
+            confirm_cancel=True, complete_slash=True, initial=initial,
+            hint=(
+                "Enter=launch · Shift-Enter=newline · "
+                "[CAT] prefix sets category · /skill autocompletes · "
+                "Esc=cancel"
+            ),
+        )
+        if prompt is None:
+            return
+        cat, name = split_category(name_from_prompt(prompt))
         stripped_prompt = prompt
         if cat:
             stripped_prompt = re.sub(
@@ -3363,6 +3415,7 @@ class Dashboard:
         ("Manage jobs", [
             ("Space", "Select for a bulk action"),
             ("n", "New background job"),
+            ("d", "Duplicate: relaunch with the same prompt"),
             ("Ctrl-R", "Rename"),
             ("K", "Stop a running job"),
             ("a", "Archive (done / failed / stopped only)"),

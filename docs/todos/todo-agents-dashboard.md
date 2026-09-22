@@ -77,8 +77,8 @@ Memory screen
 - [x] Allow process killing with a hotkey (same hotkeys as delete and kill in main dashboard screen) - but confirm first
 
 More
-- [ ] Make it possible to copy dashboard items
-- [ ] Allow pressing escape from `new job` (opened by pressing `n`) to just exit without prompt, if no text is inputted
+- [x] Make it possible to copy dashboard items
+- [x] Allow pressing escape from `new job` (opened by pressing `n`) to just exit without prompt, if no text is inputted
 - [ ] Allow pasting images in new job prompt [This one is hard - you may want to use Fable]
 - [ ] Get notifications to open up jobs through `./cb agents` instead of `claude agents`, so when you press the left arrow key inside a job, it goes back to the `./cb agents` dashboard
 
@@ -149,3 +149,36 @@ a throwaway process next time `./cb agents` is run interactively.
 
 Next: nothing outstanding under Memory screen. Remaining chain items and
 "More" section items are unrelated to this step.
+
+## Status - 2026-09-22 - step: escape-to-cancel and duplicate hotkey
+
+Implemented two "More" section items in `scripts/cb-agents-dash.py`:
+
+- **Escape exits empty new-job prompt without confirmation**: in
+  `_edit_text` (~line 2444), the `confirm_cancel` Esc branch now also
+  checks `buf.strip() == ""` and returns `None` immediately when the
+  buffer is empty, skipping the "press y to discard" dialog. Any typed
+  text still asks for confirmation before discarding.
+- **`d` duplicate hotkey**: added `_action_duplicate` (near
+  `_action_new_job`/`_launch_job`, ~line 2830) and wired it to `d` in
+  the main key dispatch. It recovers the job's original prompt via a
+  new `_original_prompt_for_row` helper, which uses the existing
+  `find_transcript`/`parse_transcript` helpers to read the first
+  "user" message out of the job's session transcript
+  (`~/.claude/projects/*/<session_id>.jsonl`). That text pre-populates
+  the new-job editor (same multiline editor as `n`, with
+  `confirm_cancel=True`), so it can be edited before relaunching via
+  the existing `_launch_job`. Falls back to the job's name as the
+  editor's initial text when no session/transcript/user-message is
+  found. Documented in the `?` help overlay under "Manage jobs".
+
+Verified with `python3 -m py_compile scripts/cb-agents-dash.py` (compiles
+clean). No interactive TUI test harness exists for this script, so the
+Esc-cancel and duplicate-and-relaunch paths weren't exercised in a live
+curses session - worth a manual smoke test next time `./cb agents` is
+run interactively (empty-buffer Esc, and `d` on a job with and without
+a resolvable transcript).
+
+Next: remaining "More" items - pasting images in the new-job prompt, and
+routing notification-opened jobs back through `./cb agents` instead of
+`claude agents`.
