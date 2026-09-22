@@ -80,3 +80,32 @@ More
 - [ ] Allow pressing escape from `new job` (opened by pressing `n`) to just exit without prompt, if no text is inputted
 - [ ] Allow pasting images in new job prompt [This one is hard - you may want to use Fable]
 - [ ] Get notifications to open up jobs through `./cb agents` instead of `claude agents`, so when you press the left arrow key inside a job, it goes back to the `./cb agents` dashboard
+
+## Status - 2026-09-22 - step: chain group pin/tier/current
+
+Made pin (`p`), tier (`+`/`-`), and current-task (`c`) actions operate on
+whole chains, not individual steps, in `scripts/cb-agents-dash.py`:
+
+- Added `_chain_ids_for_step`, `_get_action_ids_wholechain`, and
+  `_chain_label_for_ids` helpers (near `_get_action_ids`/`_resolve_ids`,
+  ~line 2740). `_get_action_ids_wholechain` expands any chain step ID
+  (whether the cursor sits on a `ROW_CHAIN_STEP` or one is in the
+  multi-select) up to every step ID in its parent chain.
+- `_action_pin`, `_action_tier`, and `_action_current` now call
+  `_get_action_ids_wholechain()` instead of `_resolve_ids(_get_action_ids())`
+  directly, so pressing any of these hotkeys on a single chain step now
+  acts on the entire chain. Pinning/tiering/marking-current via a chain
+  header already worked (unaffected).
+- Flash messages now say "Pinned chain (N steps)" /
+  "Unpinned chain (N steps)" / "Marked chain (N steps) as current task" /
+  "Promoted chain (N steps) to <tier>" when the resolved ID set exactly
+  matches one chain's steps; otherwise the existing per-job wording is
+  unchanged.
+
+Verified with `python3 -m py_compile scripts/cb-agents-dash.py` (no
+interactive TUI test harness exists for this script, so behavior wasn't
+exercised in a live curses session).
+
+Next: remaining unchecked Chain items - collapsed-header ✅ emoji, left-arrow
+collapse-only behavior, and the two icon/glyph changes for chain header vs.
+chain job rows.
