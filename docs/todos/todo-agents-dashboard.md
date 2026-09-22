@@ -42,7 +42,7 @@ New jobs
 - [x] When creating a new job, Shift-Backspace (arrives as ESC[27;2;127~ or ESC[127;2u) acts as plain backspace instead of showing "Unrecognised key"
 - [x] When creating a new job, wrap the text when it passes the right side of the screen.
 - [x] When creating a new job, add skill autocompletion if what you type starts with `/`
-- [ ] Strip `[TAG]` prefixes from the prompt sent to Claude but keep them in the job name - e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`
+- [x] Strip `[TAG]` prefixes from the prompt sent to Claude but keep them in the job name - e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`
 
 Notifications
 - [x] Notification click opens a new TAB in the current iTerm2 window (via notification-open-job.sh + the ~/.local/bin/claude wrapper), and closes the throwaway window Claude Code opens
