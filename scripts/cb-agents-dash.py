@@ -1083,8 +1083,8 @@ def _get_system_ram() -> str:
 _MEM_GROUP_ALIASES = {
     "claude bg-spare": "claude bg-spare + bg-pty-host",
     "claude bg-pty-host": "claude bg-spare + bg-pty-host",
-    "Google Chrome Helper": "Google Chrome Helper (and GCH Renderer)",
-    "Google Chrome Helper (Renderer)": "Google Chrome Helper (and GCH Renderer)",
+    "Google Chrome Helper": "Google Chrome Helper + GCH Renderer",
+    "Google Chrome Helper (Renderer)": "Google Chrome Helper + GCH Renderer",
 }
 
 
