@@ -33,6 +33,7 @@ import signal
 import subprocess
 import sys
 import textwrap
+import time
 from collections import Counter, OrderedDict
 from pathlib import Path
 
@@ -1046,6 +1047,38 @@ def category_attr(cat):
     return attr
 
 
+# ── System RAM ─────────────────────────────────────────────────────────────
+
+_ram_cache: dict = {"text": "", "ts": 0.0}
+
+
+def _get_system_ram() -> str:
+    """Return e.g. 'RAM: 22.8GB / 36GB used', cached for 5 s."""
+    now = time.monotonic()
+    if now - _ram_cache["ts"] < 5 and _ram_cache["text"]:
+        return _ram_cache["text"]
+    text = ""
+    try:
+        total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        vm = subprocess.check_output(
+            ["/usr/bin/vm_stat"], stderr=subprocess.DEVNULL
+        ).decode()
+        ps = int(re.search(r"page size of (\d+)", vm).group(1))
+
+        def _p(label: str) -> int:
+            m = re.search(rf"{label}:\s+(\d+)", vm)
+            return int(m.group(1)) if m else 0
+
+        used = (_p("Pages active")
+                + _p("Pages wired down")
+                + _p("Pages occupied by compressor")) * ps
+        text = f"RAM: {used / (1024**3):.1f}GB / {total / (1024**3):.0f}GB used"
+    except Exception:
+        pass
+    _ram_cache.update(text=text, ts=now)
+    return text
+
+
 class Dashboard:
     # Exit code that signals the bash wrapper to run the resume command.
     EXIT_HANDOFF = 42
@@ -1790,6 +1823,12 @@ class Dashboard:
             0, len(title) + len(counts), opts,
             curses.color_pair(C_DIM) | curses.A_DIM
         )
+
+        # System RAM — a few spaces to the right of the sort/group options
+        ram_text = _get_system_ram()
+        if ram_text:
+            rx = len(title) + len(counts) + len(opts) + 4
+            self._safe_addstr(0, rx, ram_text, curses.color_pair(C_DIM))
 
         # Search bar or flash message
         y = 1
