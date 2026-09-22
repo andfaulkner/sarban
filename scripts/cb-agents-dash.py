@@ -58,7 +58,10 @@ ROW_GROUP_HEADER = "group_header"
 ROW_SEPARATOR = "separator"
 
 # Shown in the Category column for chain headers/steps instead of "[C]".
-CHAIN_CATEGORY_GLYPH = "⛓️"
+# Five links (10 chars/cells) fit the 12-cell Category column with room to
+# spare - each "⛓️" is a 2-codepoint base+VS16 glyph that also renders as 2
+# terminal cells, so Python len() tracks visual width 1:1 here.
+CHAIN_CATEGORY_GLYPH = "⛓️⛓️⛓️⛓️⛓️"
 
 TERMINAL_STATES = {"done", "failed", "stopped"}
 ZOMBIE_STATES = {"blocked", "working"}
@@ -687,6 +690,7 @@ def _chain_header_row(cname, cl, expanded_chains):
         "category": cl["steps"][0]["category"] if cl["steps"] else "",
         "current": any(s.get("current") for s in cl["steps"]),
         "pinned": any(s["pinned"] for s in cl["steps"]),
+        "all_done": all(s["state"] in TERMINAL_STATES for s in cl["steps"]),
         "selectable": True,
         "indent": 0,
         "expanded": expanded,
@@ -698,9 +702,14 @@ def _chain_header_row(cname, cl, expanded_chains):
 
 
 def _chain_header_text(row):
-    """Chain header descriptor text, flagging hidden steps when collapsed."""
+    """
+    Chain header descriptor text, flagging hidden steps when collapsed.
+    Complete chains (every step in a terminal state) get a ✅ right after
+    the chain glyph, before the name.
+    """
+    check = "✅ " if row.get("all_done") else ""
     text = (
-        f"{row['name']} "
+        f"{check}{row['name']} "
         f"({row['step_count']}/{row['total']} steps: "
         f"{row['summary']})"
     )
@@ -1627,6 +1636,8 @@ class Dashboard:
             self._toggle_expand()
         elif ch == ord("E"):
             self._action_expand_all()
+        elif ch == curses.KEY_LEFT:
+            self._collapse_chain_at_cursor()
         elif ch == 10 or ch == curses.KEY_ENTER or ch == curses.KEY_RIGHT or ch == ord("l"):
             self._enter_job()
         elif ch == ord("v"):
@@ -1800,6 +1811,34 @@ class Dashboard:
         else:
             self.expanded_chains.add(cname)
         self._rebuild_rows()
+
+    def _collapse_chain(self, cname):
+        """Collapse chain `cname` if expanded (no-op if already collapsed),
+        then move the cursor to its header row."""
+        if cname not in self.expanded_chains:
+            return
+        self.expanded_chains.discard(cname)
+        self._rebuild_rows()
+        for i, r in enumerate(self.rows):
+            if r["kind"] == ROW_CHAIN_HEADER and r["name"] == cname:
+                self.cursor = i
+                break
+        self._clamp_scroll()
+
+    def _collapse_chain_at_cursor(self):
+        """←: collapse an expanded chain (never expands one). On a chain
+        step, collapses its parent chain and jumps the cursor to the
+        header row."""
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row["kind"] == ROW_CHAIN_HEADER:
+            self._collapse_chain(row["name"])
+        elif row["kind"] == ROW_CHAIN_STEP:
+            for i in range(self.cursor - 1, -1, -1):
+                if self.rows[i]["kind"] == ROW_CHAIN_HEADER:
+                    self._collapse_chain(self.rows[i]["name"])
+                    break
 
     def _action_expand_all(self):
         """E: expand every visible chain, or collapse them all if every
