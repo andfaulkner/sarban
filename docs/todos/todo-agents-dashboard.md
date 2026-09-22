@@ -64,7 +64,10 @@ Chain
 - [x] Collapse chains into foldable accordions in the dashboard. Each step in the chain should go under the accordion. The top of the accordion should contain the name before the step count e.g.
 - [x] Have hotkey to expand and contract chains. Make it clear when chains are contracteds
 
+Memory screen
+- [ ] In the memory screen (accessed with `m`) allow expanding `(# more)` - such as `(7 more)` - when it's selected (press enter or right arrow)
+- Mouse wheel should allow navigation in memory screen
+
 More
-- [ ] Make it possible to copy dashboard items
+- [x] Make it possible to copy dashboard items
 - [ ] Allow pressing escape from `new job` (opened by pressing `n`) to just exit without prompt, if no text is inputted
-- [ ] In the memory screen (accessed with `m`) allow expanding `(# more)` - such as `(7 more)`
