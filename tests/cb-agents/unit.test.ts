@@ -1742,7 +1742,8 @@ import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
-src = inspect.getsource(mod.Dashboard._action_new_job)
+# n delegates to _edit_and_launch (shared with d/duplicate); inspect both
+src = inspect.getsource(mod.Dashboard._action_new_job) + inspect.getsource(mod.Dashboard._edit_and_launch)
 launch = inspect.getsource(mod.Dashboard._launch_job)
 print("ONE_STEP=" + str(src.count("_edit_text(") == 1 and "category (blank" not in src))
 print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src and "confirm_cancel=True" in src))
@@ -2319,5 +2320,94 @@ describe("claude-chain category", () => {
     const result = execaSync("bash", [CLAUDE_CHAIN, chainFile, "--dry-run"]);
     expect(result.stdout).toContain("agent name: [WCAG] My Chain [1/2] First Step");
     expect(result.stdout).toContain("agent name: [WCAG] My Chain [2/2] Second Step");
+  });
+});
+
+// ── Dash image attachments in the new-job editor ─────────────────────────
+
+describe("dash image attachments", () => {
+  const pyDash = async (body: string): Promise<string> => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect, json, os
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+${body}
+`]);
+    return stdout;
+  };
+
+  it("prompt_with_attachments numbers markers and appends a path footer", async () => {
+    const out = await pyDash(`
+body, paths = mod.prompt_with_attachments("Look at [image: /a.png] and\\n[image: /b c.png]\\nfix it")
+print(json.dumps({"body": body, "paths": paths}))
+print(json.dumps(mod.prompt_with_attachments("plain prompt")))
+`);
+    const [first, second] = out.trim().split("\n").map((l) => JSON.parse(l));
+    expect(first.paths).toEqual(["/a.png", "/b c.png"]);
+    expect(first.body).toContain("Look at [Image #1] and\n[Image #2]\nfix it");
+    expect(first.body).toContain("view each with the Read tool");
+    expect(first.body).toContain("[Image #1]: /a.png");
+    expect(first.body).toContain("[Image #2]: /b c.png");
+    expect(second).toEqual(["plain prompt", []]);
+  });
+
+  it("name_from_prompt ignores image markers and names image-only prompts", async () => {
+    const out = await pyDash(`
+print(mod.name_from_prompt("[image: /tmp/x.png] what is wrong here?"))
+print(mod.name_from_prompt("[image: /tmp/shot.png]"))
+print(mod.name_from_prompt("- fix the bug."))
+`);
+    expect(out.trim().split("\n")).toEqual([
+      "What is wrong here?",
+      "Image: shot.png",
+      "Fix the bug",
+    ]);
+  });
+
+  it("insert_image_marker keeps a space between the marker and text", async () => {
+    const out = await pyDash(`
+print(json.dumps(mod.insert_image_marker("abc", 3, "/p.png")))
+print(json.dumps(mod.insert_image_marker("ab cd", 3, "/p.png")))
+`);
+    const [a, b] = out.trim().split("\n").map((l) => JSON.parse(l));
+    expect(a).toEqual(["abc [image: /p.png] ", 20]);
+    expect(b).toEqual(["ab [image: /p.png] cd", 19]);
+  });
+
+  it("pasted_image_path resolves plain, shell-escaped, quoted and file:// paths", async () => {
+    const dir = join(fixtureDir, "dir with space");
+    mkdirSync(dir, { recursive: true });
+    const img = join(dir, "My Shot.png");
+    writeFileSync(img, "not really a png");
+    writeFileSync(join(dir, "notes.txt"), "text");
+    const out = await pyDash(`
+p = ${JSON.stringify(img)}
+print(json.dumps([
+    mod.pasted_image_path(p),
+    mod.pasted_image_path(p.replace(" ", "\\\\ ") + "\\n"),
+    mod.pasted_image_path("'" + p + "'"),
+    mod.pasted_image_path("file://" + p.replace(" ", "%20")),
+    mod.pasted_image_path("hello world"),
+    mod.pasted_image_path("a\\nb"),
+    mod.pasted_image_path("/nonexistent.png"),
+    mod.pasted_image_path(os.path.join(os.path.dirname(p), "notes.txt")),
+]))
+`);
+    const res = JSON.parse(out.trim());
+    expect(res.slice(0, 4)).toEqual([img, img, img, img]);
+    expect(res.slice(4)).toEqual([null, null, null, null]);
+  });
+
+  it("the job editor handles Ctrl-V and _launch_job expands markers", async () => {
+    const out = await pyDash(`
+print("CTRL_V_RAW" if "ch == 22 and allow_images" in inspect.getsource(mod.Dashboard._edit_text) else "no")
+print("CTRL_V_CSI" if "decoded == 22 and allow_images" in inspect.getsource(mod.Dashboard._edit_text) else "no")
+print("LAUNCH" if "prompt_with_attachments(prompt)" in inspect.getsource(mod.Dashboard._launch_job) else "no")
+print("EDITOR" if "allow_images=True" in inspect.getsource(mod.Dashboard._edit_and_launch) else "no")
+print("HELP" if any(k.startswith("Ctrl-V") for _, keys in mod.Dashboard.HELP_SECTIONS for k, _ in keys) else "no")
+`);
+    expect(out.trim().split("\n")).toEqual(["CTRL_V_RAW", "CTRL_V_CSI", "LAUNCH", "EDITOR", "HELP"]);
   });
 });
