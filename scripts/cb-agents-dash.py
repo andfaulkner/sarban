@@ -1079,6 +1079,39 @@ def _get_system_ram() -> str:
     return text
 
 
+def _top_mem_processes(n: int = 10) -> list:
+    """Top-n process names by summed resident memory.
+
+    Processes with the same executable name are collapsed into one entry:
+    [(total_rss_bytes, count, name), ...], largest first.
+    """
+    out = subprocess.check_output(
+        ["/bin/ps", "-axo", "rss=,comm="], stderr=subprocess.DEVNULL
+    ).decode("utf-8", "replace")
+    totals: dict = {}
+    counts: dict = {}
+    for line in out.splitlines():
+        parts = line.split(None, 1)
+        if len(parts) < 2:
+            continue
+        try:
+            rss = int(parts[0]) * 1024
+        except ValueError:
+            continue
+        name = os.path.basename(parts[1].strip())
+        totals[name] = totals.get(name, 0) + rss
+        counts[name] = counts.get(name, 0) + 1
+    groups = [(rss, counts[name], name) for name, rss in totals.items()]
+    groups.sort(reverse=True)
+    return groups[:n]
+
+
+def _fmt_bytes(b: float) -> str:
+    if b >= 1024 ** 3:
+        return f"{b / 1024**3:.1f}G"
+    return f"{b / 1024**2:.0f}M"
+
+
 class Dashboard:
     # Exit code that signals the bash wrapper to run the resume command.
     EXIT_HANDOFF = 42
@@ -1456,6 +1489,8 @@ class Dashboard:
             self._action_settings()
         elif ch == ord("?"):
             self._show_help()
+        elif ch == ord("m"):
+            self._show_top_memory()
         elif ch == curses.KEY_MOUSE:
             self._handle_mouse()
         elif ch == curses.KEY_RESIZE:
@@ -3009,6 +3044,7 @@ class Dashboard:
         ("Elsewhere", [
             ("z", "Zombie view: blocked / working jobs, oldest first"),
             ("S", "Settings (tag colours, columns)"),
+            ("m", "Top 10 processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
         ]),
@@ -3045,6 +3081,63 @@ class Dashboard:
             ch = self._getch()
             if ch != -1:
                 return
+
+    def _show_top_memory(self):
+        """m : centred modal listing the top 10 processes by resident memory.
+
+        Refreshes every 2 s while open; any key closes it.
+        """
+        procs, fetched = [], 0.0
+        while True:
+            if time.monotonic() - fetched > 2:
+                try:
+                    procs = _top_mem_processes(10)
+                except Exception:
+                    self.flash_msg = "Could not read process list (ps failed)"
+                    return
+                fetched = time.monotonic()
+            h, w = self.scr.getmaxyx()
+            box_w = min(w - 4, 60)
+            inner = box_w - 2
+            box_h = len(procs) + 6
+            sy = max(0, (h - box_h) // 2)
+            sx = max(0, (w - box_w) // 2)
+            border = "─" * inner
+            yellow = curses.color_pair(C_YELLOW)
+
+            self.scr.erase()
+            self._safe_addstr(sy, sx, f"┌{border}┐", yellow)
+            title = "Top 10 processes by memory"
+            ram = _get_system_ram()
+            head = f" {title}"
+            if ram and len(head) + len(ram) + 3 <= inner:
+                head = f"{head}{' ' * (inner - len(head) - len(ram) - 1)}{ram} "
+            self._safe_addstr(sy + 1, sx, f"│{head:{inner}s}│", yellow | curses.A_BOLD)
+            cols = f"  {'RSS':>7}  Process"
+            self._safe_addstr(sy + 2, sx, f"│{cols:{inner}s}│", curses.A_DIM)
+            for i, (rss, count, name) in enumerate(procs):
+                suffix = f" ({count})" if count > 1 else ""
+                name = name[: max(0, inner - 13 - len(suffix))]
+                line = f"  {_fmt_bytes(rss):>7}  {name}{suffix}"
+                self._safe_addstr(sy + 3 + i, sx, f"│{line:{inner}s}│")
+            y = sy + 3 + len(procs)
+            self._safe_addstr(y, sx, f"│{' ' * inner}│", yellow)
+            hint = " Refreshes every 2s. Press any key to close"
+            self._safe_addstr(y + 1, sx, f"│{hint:{inner}s}│", curses.color_pair(C_DIM))
+            self._safe_addstr(y + 2, sx, f"└{border}┘", yellow)
+            self.scr.refresh()
+
+            ch = self._getch()
+            if ch == -1 or ch in (curses.KEY_RESIZE, curses.KEY_MOUSE):
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == _PASTE_SEQ:
+                    self._paste_buf = None
+                    continue
+                if seq != "":
+                    continue
+            return
 
     # ── Settings menu ──────────────────────────────────────────────────
 
