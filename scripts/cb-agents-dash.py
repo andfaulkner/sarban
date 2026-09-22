@@ -3049,7 +3049,10 @@ class Dashboard:
         stripped_prompt = prompt
         if cat:
             stripped_prompt = re.sub(
-                r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", prompt, count=1
+                r"^\s*(?:\[image: [^\]\n]+\]\s*)+", "", prompt, count=1
+            )
+            stripped_prompt = re.sub(
+                r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", stripped_prompt, count=1
             )
         self._launch_job(cat, name, stripped_prompt)
 
