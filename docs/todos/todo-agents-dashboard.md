@@ -64,7 +64,7 @@ Chain
 - [x] Collapse chains into foldable accordions in the dashboard. Each step in the chain should go under the accordion. The top of the accordion should contain the name before the step count e.g.
 - [x] Have hotkey to expand and contract chains. Make it clear when chains are contracteds
 - [ ] Add ✅ emoji to the right of the ⛓️ icon in the chain header for chains that are complete
-- [ ] Ensure chains can only be pinned or sent to the topmost area together - no hoising chained jobs one at a time
+- [x] Ensure chains can only be pinned or sent to the topmost area together - no hoising chained jobs one at a time
 - [ ] When a chain is open, left arrow should collapse it (but left arrow shouldn't expand a chain)
 - [ ] Change Category column for chains to contain `⛓️⛓️⛓️⛓️⛓️`
 - [ ] For chain header rows, keep `⛓️` as the icon. Only use `⛓️⛓️⛓️⛓️⛓️` for chain jobs
@@ -79,3 +79,4 @@ More
 - [ ] Make it possible to copy dashboard items
 - [ ] Allow pressing escape from `new job` (opened by pressing `n`) to just exit without prompt, if no text is inputted
 - [ ] Allow pasting images in new job prompt [This one is hard - you may want to use Fable]
+- [ ] Get notifications to open up jobs through `./cb agents` instead of `claude agents`, so when you press the left arrow key inside a job, it goes back to the `./cb agents` dashboard
