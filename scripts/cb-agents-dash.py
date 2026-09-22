@@ -1635,6 +1635,8 @@ class Dashboard:
             self._action_new_job()
         elif ch == ord("c"):
             self._action_current()
+        elif ch == ord("y"):
+            self._action_copy()
         elif ch in (ord("p"), ord("t")):
             self._action_pin()
         elif ch in (ord("+"), ord("=")):
@@ -2844,6 +2846,37 @@ class Dashboard:
         else:
             self.flash_msg = f"Unmarked {len(to_remove)} current task(s)"
 
+    def _action_copy(self):
+        """
+        y: copy job name(s) to the clipboard. With a multi-select active,
+        copies every selected row's name (one per line, chain headers
+        copy the chain name, not their steps). Otherwise copies the name
+        of the row under the cursor.
+        """
+        if self.selected:
+            ids = set(self.selected)
+            names = [
+                row["name"] for row in self.rows if row["id"] in ids
+            ]
+            if not names:
+                self.flash_msg = "No jobs selected"
+                return
+            if _copy_to_clipboard("\n".join(names)):
+                self.flash_msg = f"Copied {len(names)} job name(s)"
+            else:
+                self.flash_msg = "Copy failed (pbcopy unavailable)"
+            return
+
+        if not self.rows or not self.rows[self.cursor].get("selectable"):
+            self.flash_msg = "Nothing to copy"
+            return
+
+        name = self.rows[self.cursor]["name"]
+        if _copy_to_clipboard(name):
+            self.flash_msg = f"Copied: {name}"
+        else:
+            self.flash_msg = "Copy failed (pbcopy unavailable)"
+
     def _action_pin(self):
         """
         p: toggle pins on the current/selected job(s). Newly pinned jobs
@@ -3239,6 +3272,7 @@ class Dashboard:
             ("K", "Stop a running job"),
             ("a", "Archive (done / failed / stopped only)"),
             ("x", "Delete (stops first if running)"),
+            ("y", "Copy job name(s) to clipboard"),
         ]),
         ("Elsewhere", [
             ("z", "Zombie view: blocked / working jobs, oldest first"),
