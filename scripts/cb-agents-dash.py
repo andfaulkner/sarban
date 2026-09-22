@@ -3055,7 +3055,7 @@ class Dashboard:
         ("Elsewhere", [
             ("z", "Zombie view: blocked / working jobs, oldest first"),
             ("S", "Settings (tag colours, columns)"),
-            ("m", "Top 10 processes by memory (system-wide)"),
+            ("m", "Top 20 processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
         ]),
@@ -3094,7 +3094,7 @@ class Dashboard:
                 return
 
     def _show_top_memory(self):
-        """m : centred modal listing the top 10 processes by resident memory.
+        """m : centred modal listing the top 20 processes by resident memory.
 
         Refreshes every 2 s while open; any key closes it.
         """
@@ -3102,7 +3102,7 @@ class Dashboard:
         while True:
             if time.monotonic() - fetched > 2:
                 try:
-                    procs = _top_mem_processes(10)
+                    procs = _top_mem_processes(20)
                 except Exception:
                     self.flash_msg = "Could not read process list (ps failed)"
                     return
@@ -3110,7 +3110,8 @@ class Dashboard:
             h, w = self.scr.getmaxyx()
             box_w = min(w - 4, 60)
             inner = box_w - 2
-            box_h = len(procs) + 6
+            shown = procs[: max(1, h - 6)]  # keep the box on screen
+            box_h = len(shown) + 6
             sy = max(0, (h - box_h) // 2)
             sx = max(0, (w - box_w) // 2)
             border = "─" * inner
@@ -3118,7 +3119,7 @@ class Dashboard:
 
             self.scr.erase()
             self._safe_addstr(sy, sx, f"┌{border}┐", yellow)
-            title = "Top 10 processes by memory"
+            title = "Top 20 processes by memory"
             ram = _get_system_ram()
             head = f" {title}"
             if ram and len(head) + len(ram) + 3 <= inner:
@@ -3126,12 +3127,12 @@ class Dashboard:
             self._safe_addstr(sy + 1, sx, f"│{head:{inner}s}│", yellow | curses.A_BOLD)
             cols = f"  {'RSS':>7}  Process"
             self._safe_addstr(sy + 2, sx, f"│{cols:{inner}s}│", curses.A_DIM)
-            for i, (rss, count, name) in enumerate(procs):
+            for i, (rss, count, name) in enumerate(shown):
                 suffix = f" ({count})" if count > 1 else ""
                 name = name[: max(0, inner - 13 - len(suffix))]
                 line = f"  {_fmt_bytes(rss):>7}  {name}{suffix}"
                 self._safe_addstr(sy + 3 + i, sx, f"│{line:{inner}s}│")
-            y = sy + 3 + len(procs)
+            y = sy + 3 + len(shown)
             self._safe_addstr(y, sx, f"│{' ' * inner}│", yellow)
             hint = " Refreshes every 2s. Press any key to close"
             self._safe_addstr(y + 1, sx, f"│{hint:{inner}s}│", curses.color_pair(C_DIM))
