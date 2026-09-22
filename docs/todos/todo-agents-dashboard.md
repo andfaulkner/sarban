@@ -63,17 +63,18 @@ Chain
 - [x] Change the `[C]` to `⛓️[C]⛓️` for chains. Put `⛓️` in the Category column for chain items
 - [x] Collapse chains into foldable accordions in the dashboard. Each step in the chain should go under the accordion. The top of the accordion should contain the name before the step count e.g.
 - [x] Have hotkey to expand and contract chains. Make it clear when chains are contracteds
-- [ ] Add ✅ emoji to the right of the ⛓️ icon in the chain header for chains that are complete
+- [x] Add ✅ emoji to the right of the ⛓️ icon in the chain header for chains that are complete
 - [x] Ensure chains can only be pinned or sent to the topmost area together - no hoising chained jobs one at a time
 - [ ] When a chain is open, left arrow should collapse it (but left arrow shouldn't expand a chain)
 - [ ] Change Category column for chains to contain `⛓️⛓️⛓️⛓️⛓️`
 - [ ] For chain header rows, keep `⛓️` as the icon. Only use `⛓️⛓️⛓️⛓️⛓️` for chain jobs
+- [ ] When a new chain item is added to a chain that is already pinned (or hoisted to the top with `c`), that new chain item should immediately be pinned (or hoisted to the top with `c`) too. It shouldn't be possible to split chains up bertween sections.
 
 Memory screen
-- [ ] In the memory screen (accessed with `m`) allow expanding `(# more)` [e.g. `(7 more)`] when it's selected (press enter or right arrow)
-- Mouse wheel should allow navigation in memory screen
-- [ ] Allow displaying up to 30 items, but require scrolling downward below the 20th item
-- [ ] Allow process killing with a hotkey (same hotkeys as delete and kill in main dashboard screen) - but confirm first
+- [x] In the memory screen (accessed with `m`) allow expanding `(# more)` [e.g. `(7 more)`] when it's selected (press enter or right arrow)
+- [x] Mouse wheel should allow navigation in memory screen
+- [x] Allow displaying up to 30 items, but require scrolling downward below the 20th item
+- [x] Allow process killing with a hotkey (same hotkeys as delete and kill in main dashboard screen) - but confirm first
 
 More
 - [ ] Make it possible to copy dashboard items
@@ -109,3 +110,42 @@ exercised in a live curses session).
 Next: remaining unchecked Chain items - collapsed-header ✅ emoji, left-arrow
 collapse-only behavior, and the two icon/glyph changes for chain header vs.
 chain job rows.
+
+## Status - 2026-09-22 - step: memory screen improvements
+
+Implemented all four Memory screen TODO items in `_show_top_memory`
+(`scripts/cb-agents-dash.py`):
+
+- **Expand "(N more)"**: added a `fully_expanded` set alongside the
+  existing `expanded` set. The `vis`-building loop now only slices a
+  group's children to `MAX_EXPAND` when its name isn't in
+  `fully_expanded`; the Enter/→ handler gained a branch for `"more"`
+  rows that adds the group name to `fully_expanded` and prefetches
+  full commands for the newly-shown PIDs.
+- **Mouse wheel navigation**: `KEY_MOUSE` is no longer swallowed - it
+  now calls `curses.getmouse()` and reuses the existing anchor-skipping
+  up/down stepping logic (3 steps per wheel tick), driven by
+  `curses.BUTTON4_PRESSED` (up) and the existing `_is_wheel_down`
+  classmethod (down), matching the main dashboard's `_on_mouse` pattern.
+- **30 visible items**: `_top_mem_processes(20)` → `_top_mem_processes(30)`.
+  Existing scroll/`max_visible` logic already handles the rest; updated
+  the stale "Top 20 processes" wording in the `?` help overlay to drop
+  the count.
+- **Kill hotkeys**: added `K` (SIGTERM) and `x` (SIGKILL) handlers.
+  On a `child_head` row they target that one PID; on a `group` row
+  they target every PID in `g["children"]`. Both go through
+  `self._confirm(...)` (same dialog the main dashboard delete/stop
+  actions use) before calling `os.kill`, catching
+  `ProcessLookupError`/`PermissionError` per-PID, and set a flash
+  message plus force an immediate process-list refresh
+  (`fetched = 0.0`). Hint bar and docstring updated to mention
+  `K=stop  x=kill`.
+
+Verified with `python3 -m py_compile scripts/cb-agents-dash.py` (compiles
+clean). No interactive TUI test harness exists for this script, so the
+curses rendering/input paths weren't exercised in a live session -
+worth a manual smoke test of scroll, "(N more)" expand, and K/x kill on
+a throwaway process next time `./cb agents` is run interactively.
+
+Next: nothing outstanding under Memory screen. Remaining chain items and
+"More" section items are unrelated to this step.

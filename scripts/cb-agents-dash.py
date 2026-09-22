@@ -3372,7 +3372,7 @@ class Dashboard:
         ("Elsewhere", [
             ("z", "Zombie view: blocked / working jobs, oldest first"),
             ("S", "Settings (tag colours, columns)"),
-            ("m", "Top 20 processes by memory (system-wide)"),
+            ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
         ]),
@@ -3413,15 +3413,19 @@ class Dashboard:
     def _show_top_memory(self):
         """m : interactive modal listing top processes by resident memory.
 
-        ↑/↓ navigate between items, Enter/→ expand grouped processes to
-        show individual PIDs, names, and wrapped full commands.
-        ←/Esc/q close. Refreshes every 2 s.
+        ↑/↓ or mouse wheel navigate between items, Enter/→ expand grouped
+        processes to show individual PIDs, names, and wrapped full
+        commands (Enter/→ on a "(N more)" row shows the rest of that
+        group). K/x stop/force-kill the process or group under the
+        cursor (confirmation required). ←/Esc/q close. Refreshes every
+        2 s.
         """
         procs = []
         fetched = 0.0
         cursor = 0
         scroll = 0
         expanded = set()
+        fully_expanded = set()
         cmd_cache = {}
         MAX_EXPAND = 20
         CMD_INDENT = 14
@@ -3429,7 +3433,7 @@ class Dashboard:
         while True:
             if time.monotonic() - fetched > 2:
                 try:
-                    procs = _top_mem_processes(20)
+                    procs = _top_mem_processes(30)
                 except Exception:
                     self.flash_msg = "Could not read process list (ps failed)"
                     return
@@ -3455,7 +3459,14 @@ class Dashboard:
             for g in procs:
                 vis.append(("group", g, True))
                 if g["name"] in expanded:
-                    for child in g["children"][:MAX_EXPAND]:
+                    limit = (
+                        None if g["name"] in fully_expanded else MAX_EXPAND
+                    )
+                    shown_children = (
+                        g["children"] if limit is None
+                        else g["children"][:limit]
+                    )
+                    for child in shown_children:
                         cmd = cmd_cache.get(child["pid"], "")
                         vis.append(("child_head", child, True))
                         if cmd:
@@ -3463,9 +3474,10 @@ class Dashboard:
                                 vis.append((
                                     "child_cmd", cl, child["pid"], False,
                                 ))
-                    remaining = len(g["children"]) - MAX_EXPAND
-                    if remaining > 0:
-                        vis.append(("more", remaining, g["name"], True))
+                    if limit is not None:
+                        remaining = len(g["children"]) - limit
+                        if remaining > 0:
+                            vis.append(("more", remaining, g["name"], True))
 
             if not vis:
                 cursor, scroll = 0, 0
@@ -3594,7 +3606,10 @@ class Dashboard:
 
             y_foot = sy + 3 + shown
             self._safe_addstr(y_foot, sx, f"│{' ' * inner}│", yellow)
-            hint = " ↑/↓=nav  Enter/→=expand  c=copy  ←/Esc/q=close"
+            hint = (
+                " ↑/↓=nav  Enter/→=expand  c=copy  K=stop  x=kill"
+                "  ←/Esc/q=close"
+            )
             self._safe_addstr(
                 y_foot + 1, sx, f"│{hint:{inner}s}│",
                 curses.color_pair(C_DIM),
@@ -3606,6 +3621,24 @@ class Dashboard:
             if ch == -1 or ch == curses.KEY_RESIZE:
                 continue
             if ch == curses.KEY_MOUSE:
+                try:
+                    _, _, _, _, bstate = curses.getmouse()
+                except curses.error:
+                    continue
+                if bstate & curses.BUTTON4_PRESSED:
+                    for _ in range(3):
+                        i = cursor - 1
+                        while i >= 0 and not vis[i][-1]:
+                            i -= 1
+                        if i >= 0:
+                            cursor = i
+                elif self._is_wheel_down(bstate):
+                    for _ in range(3):
+                        i = cursor + 1
+                        while i < len(vis) and not vis[i][-1]:
+                            i += 1
+                        if i < len(vis):
+                            cursor = i
                 continue
             if self.flash_msg:
                 self.flash_msg = ""
@@ -3626,6 +3659,43 @@ class Dashboard:
                         text = f"{g['name']} ({g['count']} processes, {_fmt_bytes(g['total_rss'])})"
                         if _copy_to_clipboard(text):
                             self.flash_msg = f"Copied: {text}"
+                continue
+            if ch in (ord("K"), ord("x")):
+                targets = []
+                label = ""
+                if vis:
+                    row = vis[cursor]
+                    if row[0] == "child_head":
+                        child = row[1]
+                        targets = [child]
+                        label = f"PID {child['pid']} ({child['name']})"
+                    elif row[0] == "group":
+                        g = row[1]
+                        targets = g["children"]
+                        plural = "es" if len(targets) != 1 else ""
+                        label = f"{g['name']} ({len(targets)} process{plural})"
+                if not targets:
+                    self.flash_msg = "Select a process or group first"
+                    continue
+                is_force = ch == ord("x")
+                sig = signal.SIGKILL if is_force else signal.SIGTERM
+                action = "Force kill" if is_force else "Stop"
+                verb = "Force killed" if is_force else "Stopped"
+                items = [
+                    f"{c['pid']:<8} {_fmt_bytes(c['rss']):>7}  {c['name']}"
+                    for c in targets
+                ]
+                if not self._confirm(f"{action} {label}?", items):
+                    continue
+                ok = 0
+                for c in targets:
+                    try:
+                        os.kill(c["pid"], sig)
+                        ok += 1
+                    except (ProcessLookupError, PermissionError):
+                        pass
+                fetched = 0.0
+                self.flash_msg = f"{verb} {ok}/{len(targets)} process(es)"
                 continue
             if ch == 27:
                 seq = self._read_escape_seq()
@@ -3684,6 +3754,21 @@ class Dashboard:
                                 cmd_cache.update(
                                     _fetch_process_commands(pids)
                                 )
+                elif vis and vis[cursor][0] == "more":
+                    gname = vis[cursor][2]
+                    fully_expanded.add(gname)
+                    group = next(
+                        (g for g in procs if g["name"] == gname), None
+                    )
+                    if group:
+                        pids = [
+                            c["pid"] for c in group["children"]
+                            if c["pid"] not in cmd_cache
+                        ]
+                        if pids:
+                            cmd_cache.update(
+                                _fetch_process_commands(pids)
+                            )
             elif ch == curses.KEY_LEFT:
                 collapsed = False
                 if vis and vis[cursor][0] in (
