@@ -525,7 +525,7 @@ def prepare_rows(
         return _build_chain_rows(enriched, expanded_chains)
     if group_mode in ("category", "date", "state"):
         return _build_grouped_rows(enriched, group_mode)
-    return _insert_tier_separators([_make_job_row(e) for e in enriched])
+    return _build_none_rows(enriched, expanded_chains)
 
 
 def _make_separator():
@@ -546,13 +546,20 @@ def _make_separator():
 
 
 def _insert_tier_separators(rows):
-    """Insert thin separator lines between current/pinned/regular tiers."""
+    """
+    Insert thin separator lines between current/pinned/regular tiers.
+    Chain step rows (indented under an expanded chain header) are left
+    alone - they never split from their header or trigger a separator.
+    """
     if not rows:
         return rows
     result = []
     prev_tier = None
     for row in rows:
         if row["kind"] == ROW_SEPARATOR:
+            continue
+        if row["kind"] == ROW_CHAIN_STEP:
+            result.append(row)
             continue
         if row.get("current"):
             tier = "current"
@@ -625,9 +632,14 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
     }
 
 
-def _build_chain_rows(enriched, expanded_chains):
+def _cluster_chains(enriched):
+    """
+    Split enriched jobs into chain clusters (keyed by chain name, steps
+    sorted by step number) and a standalone list, preserving `enriched`'s
+    relative order in both.
+    """
     match_chain = _helper.match_chain
-    clusters = {}
+    clusters = OrderedDict()
     standalone = []
 
     for e in enriched:
@@ -648,46 +660,51 @@ def _build_chain_rows(enriched, expanded_chains):
         else:
             standalone.append(e)
 
+    for cl in clusters.values():
+        cl["steps"].sort(key=lambda s: s["_step_num"])
+
+    return clusters, standalone
+
+
+def _chain_header_row(cname, cl, expanded_chains):
+    counts = Counter(s["state"] for s in cl["steps"])
+    summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
+    dates = [s["created"] for s in cl["steps"] if s["created"]]
+    updates = [s["updated"] for s in cl["steps"] if s["updated"]]
+    expanded = cname in expanded_chains
+
+    return {
+        "kind": ROW_CHAIN_HEADER,
+        "id": f"chain:{cname}",
+        "name": cname,
+        "state": summary,
+        "date_display": _helper.format_date(min(dates)) if dates else "",
+        "age": _helper.format_age(max(updates)) if updates else "",
+        "mem": format_mem_short(
+            sum(s["mem_kb"] for s in cl["steps"] if s.get("mem_kb"))
+            or None
+        ),
+        "category": cl["steps"][0]["category"] if cl["steps"] else "",
+        "current": any(s.get("current") for s in cl["steps"]),
+        "pinned": any(s["pinned"] for s in cl["steps"]),
+        "selectable": True,
+        "indent": 0,
+        "expanded": expanded,
+        "step_count": len(cl["steps"]),
+        "total": cl["total"],
+        "summary": summary,
+        "step_ids": [s["id"] for s in cl["steps"]],
+    }
+
+
+def _build_chain_rows(enriched, expanded_chains):
+    clusters, standalone = _cluster_chains(enriched)
+
     rows = []
     for cname, cl in clusters.items():
-        cl["steps"].sort(key=lambda s: s["_step_num"])
-        counts = Counter(s["state"] for s in cl["steps"])
-        summary = ", ".join(
-            f"{v} {k}" for k, v in sorted(counts.items())
-        )
-        dates = [s["created"] for s in cl["steps"] if s["created"]]
-        updates = [s["updated"] for s in cl["steps"] if s["updated"]]
-        expanded = cname in expanded_chains
-
-        rows.append({
-            "kind": ROW_CHAIN_HEADER,
-            "id": f"chain:{cname}",
-            "name": cname,
-            "state": summary,
-            "date_display": (
-                _helper.format_date(min(dates)) if dates else ""
-            ),
-            "age": (
-                _helper.format_age(max(updates)) if updates else ""
-            ),
-            "mem": format_mem_short(
-                sum(s["mem_kb"] for s in cl["steps"] if s.get("mem_kb"))
-                or None
-            ),
-            "category": (
-                cl["steps"][0]["category"] if cl["steps"] else ""
-            ),
-            "pinned": False,
-            "selectable": True,
-            "indent": 0,
-            "expanded": expanded,
-            "step_count": len(cl["steps"]),
-            "total": cl["total"],
-            "summary": summary,
-            "step_ids": [s["id"] for s in cl["steps"]],
-        })
-
-        if expanded:
+        header = _chain_header_row(cname, cl, expanded_chains)
+        rows.append(header)
+        if header["expanded"]:
             for step in cl["steps"]:
                 rows.append(_make_job_row(
                     step, kind=ROW_CHAIN_STEP, indent=1
@@ -696,6 +713,38 @@ def _build_chain_rows(enriched, expanded_chains):
     for e in standalone:
         rows.append(_make_job_row(e))
     return rows
+
+
+def _build_none_rows(enriched, expanded_chains):
+    """
+    Default ("none" grouping) rows: preserves the sorted job order, but
+    collapses each chain's steps into a single accordion header shown at
+    the position of that chain's first (highest-sorted) step.
+    """
+    clusters, _ = _cluster_chains(enriched)
+    match_chain = _helper.match_chain
+    emitted = set()
+
+    rows = []
+    for e in enriched:
+        m = match_chain(e["name"])
+        if not m:
+            rows.append(_make_job_row(e))
+            continue
+        cname = m.group(1).strip()
+        if cname in emitted:
+            continue
+        emitted.add(cname)
+        cl = clusters[cname]
+        header = _chain_header_row(cname, cl, expanded_chains)
+        rows.append(header)
+        if header["expanded"]:
+            for step in cl["steps"]:
+                rows.append(_make_job_row(
+                    step, kind=ROW_CHAIN_STEP, indent=1
+                ))
+
+    return _insert_tier_separators(rows)
 
 
 def find_transcript(session_id):
