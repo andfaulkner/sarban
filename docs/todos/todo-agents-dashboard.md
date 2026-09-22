@@ -47,9 +47,6 @@ New jobs
 Notifications
 - [x] Notification click opens a new TAB in the current iTerm2 window (via notification-open-job.sh + the ~/.local/bin/claude wrapper), and closes the throwaway window Claude Code opens
 
-Chain
-- [x] Fix `./cb chain` steps hanging at "working" after completion - detect output via state.json instead of relying on CLI state field
-
 Performance
 - [x] Speed up return to the `./cb agents` dashboard
 - [x] Fix backspace/delete/character input lag (up to 2s) [AttachGate quiet_max_bytes too low and hold_cap_s too high]
@@ -60,3 +57,12 @@ Staging tooling (chrome-api / create-pbl)
 - [x] Diagnostic error messages when tab not found - detects SSO redirect, missing Automation permissions, or lists which domains are visible
 - [x] Suppress noisy AppleScript stderr on fallback (`stdio: "pipe"`)
 - [x] Print `PBL URL:` line at the bottom of `create-pbl` output
+
+Chain
+- [x] Fix `./cb chain` steps hanging at "working" after completion - detect output via state.json instead of relying on CLI state field
+- [ ] Change the `[C]` to `⛓️[C]⛓️` for chains. Put `⛓️` in the Category column for chain items
+- [ ] Collapse chains into foldable accordions in the dashboard. Each step in the chain should go under the accordion. The top of the accordion should contain the name before the step count e.g.
+- [ ] Have hotkey to expand and contract chains. Make it clear when chains are contracteds
+
+More
+- [ ] Make it possible to copy dashboard items
