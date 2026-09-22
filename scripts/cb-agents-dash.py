@@ -1079,10 +1079,20 @@ def _get_system_ram() -> str:
     return text
 
 
+# Executable names folded into a single row in the top-memory modal.
+_MEM_GROUP_ALIASES = {
+    "claude bg-spare": "claude bg-spare + bg-pty-host",
+    "claude bg-pty-host": "claude bg-spare + bg-pty-host",
+    "Google Chrome Helper": "Google Chrome Helper (and GCH Renderer)",
+    "Google Chrome Helper (Renderer)": "Google Chrome Helper (and GCH Renderer)",
+}
+
+
 def _top_mem_processes(n: int = 10) -> list:
     """Top-n process names by summed resident memory.
 
-    Processes with the same executable name are collapsed into one entry:
+    Processes with the same executable name (or the same alias in
+    _MEM_GROUP_ALIASES) are collapsed into one entry:
     [(total_rss_bytes, count, name), ...], largest first.
     """
     out = subprocess.check_output(
@@ -1099,6 +1109,7 @@ def _top_mem_processes(n: int = 10) -> list:
         except ValueError:
             continue
         name = os.path.basename(parts[1].strip())
+        name = _MEM_GROUP_ALIASES.get(name, name)
         totals[name] = totals.get(name, 0) + rss
         counts[name] = counts.get(name, 0) + 1
     groups = [(rss, counts[name], name) for name, rss in totals.items()]
