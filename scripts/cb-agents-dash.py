@@ -918,23 +918,192 @@ def _build_grouped_rows(enriched, group_mode):
     return rows
 
 
+# ── Image attachments for the new-job prompt ───────────────────────────
+#
+# `claude --bg` takes the prompt as a plain argument and has no flag for
+# attaching an image, and a terminal pastes nothing for picture data on
+# the clipboard. So the editor saves the clipboard image to a file
+# (Ctrl-V, see clipboard_image_to_file), shows an "[image: /path]" marker
+# in the text, and at launch the marker becomes an "[Image #N]" reference
+# plus a footer telling the job to view the file with its Read tool.
+# The files live in the workspace's gitignored tmp/, i.e. inside the
+# launched job's working directory.
+
+AGENT_IMAGES_DIR = SCRIPT_DIR.parent / "tmp" / "agent-images"
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".tif", ".tiff"}
+_IMAGE_MARK_RE = re.compile(r"\[image: ([^\]\n]+)\]")
+
+
+def image_marker(path):
+    """Editor placeholder for an attached image: "[image: /abs/path.png]"."""
+    return f"[image: {path}]"
+
+
+def find_image_markers(text):
+    """Paths of every [image: …] marker in text, in order of appearance."""
+    return [m.group(1).strip() for m in _IMAGE_MARK_RE.finditer(text or "")]
+
+
+def strip_image_markers(text):
+    """text with every [image: …] marker removed."""
+    return _IMAGE_MARK_RE.sub("", text or "")
+
+
+def insert_image_marker(buf, cur, path):
+    """
+    Insert an [image: …] marker at cur, space-separated from any text it
+    touches. Returns (buf, cur) with cur just after the inserted text.
+    """
+    marker = image_marker(path)
+    before = "" if cur == 0 or buf[cur - 1] in " \n" else " "
+    after = "" if cur < len(buf) and buf[cur] in " \n" else " "
+    text = before + marker + after
+    return buf[:cur] + text + buf[cur:], cur + len(text)
+
+
+def prompt_with_attachments(prompt):
+    """
+    Turn a prompt's [image: PATH] markers into what the job receives:
+    each marker becomes "[Image #N]" inline and a footer lists the paths
+    with an instruction to view them with the Read tool. Returns
+    (prompt_text, paths); a prompt without markers comes back unchanged.
+    """
+    paths = find_image_markers(prompt)
+    if not paths:
+        return prompt, []
+    counter = iter(range(1, len(paths) + 1))
+    body = _IMAGE_MARK_RE.sub(lambda _m: f"[Image #{next(counter)}]", prompt)
+    footer = [
+        "",
+        "Attached images - view each with the Read tool before starting:",
+    ]
+    footer += [f"[Image #{i}]: {p}" for i, p in enumerate(paths, 1)]
+    return body.rstrip() + "\n" + "\n".join(footer) + "\n", paths
+
+
+def pasted_image_path(text):
+    """
+    If a paste is a lone path to an existing image file - what dragging
+    a file from Finder into the terminal, or Cmd-V after copying one,
+    sends - return its absolute path; else None. Accepts shell-escaped
+    paths ("My\\ Shot.png") and file:// URLs.
+    """
+    line = (text or "").strip()
+    if not line or "\n" in line or "\r" in line:
+        return None
+    cands = [line]
+    if line.startswith("file://"):
+        from urllib.parse import unquote, urlparse
+        cands.append(unquote(urlparse(line).path))
+    try:
+        cands.extend(shlex.split(line))
+    except ValueError:
+        pass
+    for cand in cands:
+        cand = os.path.expanduser(cand)
+        if (
+            os.path.splitext(cand)[1].lower() in IMAGE_EXTS
+            and os.path.isfile(cand)
+        ):
+            return os.path.abspath(cand)
+    return None
+
+
+def _osascript(script, timeout=10):
+    """Run an AppleScript source string. Returns (ok, stdout or stderr)."""
+    try:
+        proc = subprocess.run(
+            ["osascript", "-e", script], capture_output=True, text=True,
+            timeout=timeout,
+        )
+    except (subprocess.SubprocessError, FileNotFoundError) as exc:
+        return False, str(exc)
+    out = (proc.stdout if proc.returncode == 0 else proc.stderr).strip()
+    return proc.returncode == 0, out
+
+
+def _applescript_str(s):
+    """Quote s as an AppleScript string literal."""
+    return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+def clipboard_image_to_file(dest_dir=None):
+    """
+    Save the macOS clipboard image as a PNG under dest_dir (default
+    AGENT_IMAGES_DIR) and return (path, ""), or (None, reason) when
+    there is nothing usable. A file copied in Finder (a furl on the
+    clipboard) is referenced in place when it is an image. Picture data
+    - a screenshot taken with Cmd-Ctrl-Shift-4, a copied selection from
+    Preview, a browser image - is coerced to PNG by AppleScript and
+    written out; text or an empty clipboard fails with AppleScript
+    error -1700, reported as "No image on the clipboard".
+    """
+    if sys.platform != "darwin":
+        return None, "Image paste needs macOS (uses the system clipboard)"
+    ok, out = _osascript("POSIX path of (the clipboard as «class furl»)")
+    if ok and out:
+        path = os.path.abspath(out)
+        if os.path.isfile(path):
+            if os.path.splitext(path)[1].lower() in IMAGE_EXTS:
+                return path, ""
+            return None, f"Copied file isn't an image: {os.path.basename(path)}"
+    dest_dir = Path(dest_dir or AGENT_IMAGES_DIR)
+    try:
+        dest_dir.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        return None, f"Can't create {dest_dir}: {exc}"
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    dest = dest_dir / f"paste-{stamp}.png"
+    n = 1
+    while dest.exists():
+        n += 1
+        dest = dest_dir / f"paste-{stamp}-{n}.png"
+    target = _applescript_str(str(dest))
+    script = "\n".join([
+        f"set f to open for access POSIX file {target} with write permission",
+        "try",
+        "set eof of f to 0",
+        "write (the clipboard as «class PNGf») to f",
+        "close access f",
+        "on error msg number errnum",
+        "close access f",
+        "error msg number errnum",
+        "end try",
+    ])
+    ok, out = _osascript(script)
+    if ok and dest.is_file() and dest.stat().st_size > 0:
+        return str(dest), ""
+    try:
+        dest.unlink()
+    except OSError:
+        pass
+    if "-1700" in out:
+        return None, "No image on the clipboard"
+    return None, f"Clipboard read failed: {out[:60] or 'unknown error'}"
+
+
 def name_from_prompt(prompt, max_len=60):
     """
     Derive a job name from a prompt: the first non-empty line with
-    bullet/whitespace noise collapsed, first letter capitalised, trailing
-    period dropped, and truncated on a word boundary to max_len (the
-    dashboard truncates names there). Returns "Untitled job" for a blank
-    prompt.
+    bullet/whitespace noise and [image: …] markers removed, first letter
+    capitalised, trailing period dropped, and truncated on a word
+    boundary to max_len (the dashboard truncates names there). A prompt
+    that is only image markers is named after its first image; a blank
+    prompt returns "Untitled job".
     """
     line = ""
     for raw in (prompt or "").splitlines():
-        cand = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*", "", raw).strip()
+        cand = strip_image_markers(raw)
+        cand = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*", "", cand).strip()
         if cand:
             line = cand
             break
     line = re.sub(r"\s+", " ", line).rstrip(".").strip()
     if not line:
-        return "Untitled job"
+        images = find_image_markers(prompt)
+        if not images:
+            return "Untitled job"
+        line = "Image: " + os.path.basename(images[0])
     if line[0].isalpha():
         line = line[0].upper() + line[1:]
     if len(line) <= max_len:
@@ -2369,7 +2538,7 @@ class Dashboard:
     def _edit_text(
         self, label, multiline=False, allow_empty=False,
         required=False, confirm_cancel=False, hint="", initial="",
-        complete_slash=False,
+        complete_slash=False, allow_images=False,
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -2399,6 +2568,12 @@ class Dashboard:
           (see discover_skills). ↑/↓ pick, Tab or Enter accept (Enter
           submits once the word already is a listed name), Esc hides the
           popup until the word changes.
+        - allow_images: Ctrl-V saves the clipboard image to a file and
+          inserts an "[image: /path]" marker at the cursor (see
+          clipboard_image_to_file); a paste that is just the path of an
+          existing image file (a Finder drag-and-drop) becomes a marker
+          too. Markers are highlighted in the box. _launch_job turns them
+          into "[Image #N]" references for the job.
         """
         buf, cur = initial, len(initial)
         ac_sel, ac_hidden_for = 0, None
@@ -2449,6 +2624,11 @@ class Dashboard:
                     if seq == _PASTE_SEQ:
                         text = self._paste_buf or ""
                         self._paste_buf = None
+                        img = pasted_image_path(text) if allow_images else None
+                        if img:
+                            buf, cur = insert_image_marker(buf, cur, img)
+                            self.flash_msg = f"Attached image: {os.path.basename(img)}"
+                            continue
                         if multiline:
                             text = text.replace("\r\n", "\n").replace("\r", "\n")
                         else:
@@ -2502,6 +2682,8 @@ class Dashboard:
                         decoded = self.decode_csi_key(seq)
                         if decoded == 4 and cands:  # Ctrl-D via CSI
                             self._ac_expand = not self._ac_expand
+                        elif decoded == 22 and allow_images:  # Ctrl-V via CSI
+                            buf, cur = self._attach_clipboard_image(buf, cur)
                         elif decoded is not None:
                             pass
                         else:
@@ -2516,6 +2698,8 @@ class Dashboard:
                 elif ch in (10, 14) and multiline:  # LF (Shift-Enter, Ctrl-J) or Ctrl-N: newline
                     buf = buf[:cur] + "\n" + buf[cur:]
                     cur += 1
+                elif ch == 22 and allow_images:  # Ctrl-V: attach clipboard image
+                    buf, cur = self._attach_clipboard_image(buf, cur)
                 elif ch == 23:  # Ctrl-W: delete word left
                     buf, cur = delete_word_left(buf, cur)
                 elif ch in (127, curses.KEY_BACKSPACE, 8):
@@ -2556,6 +2740,21 @@ class Dashboard:
                 curses.nl()
             self._ac = None
             curses.curs_set(0)
+
+    def _attach_clipboard_image(self, buf, cur):
+        """
+        Ctrl-V in an image-enabled editor: save the clipboard image (or
+        reference the image file copied in Finder) and insert its
+        [image: …] marker at the cursor. When the clipboard holds no
+        image the reason is flashed and the text is left alone.
+        """
+        path, err = clipboard_image_to_file()
+        if not path:
+            self.flash_msg = err
+            return buf, cur
+        buf, cur = insert_image_marker(buf, cur, path)
+        self.flash_msg = f"Attached image: {os.path.basename(path)}"
+        return buf, cur
 
     def _wrap_text(self, text, width):
         """Word-wrap text into lines of at most `width` columns."""
@@ -2713,6 +2912,8 @@ class Dashboard:
                     curses.color_pair(C_DIM) | curses.A_DIM
                 )
             ghost = self._arg_hint_ghost(buf)
+            marks = [(m.start(), m.end()) for m in _IMAGE_MARK_RE.finditer(buf)]
+            mark_attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
             cy, cx = top + 2, 2
             for i in range(box_h):
                 y = top + 2 + i
@@ -2722,6 +2923,10 @@ class Dashboard:
                     continue
                 start, end, _ = segs[li]
                 self._safe_addstr(y, 2, buf[start:end])
+                for ms, me in marks:  # [image: …] markers stand out
+                    a, b = max(start, ms), min(end, me)
+                    if a < b:
+                        self._safe_addstr(y, 2 + a - start, buf[a:b], mark_attr)
                 if li == 0 and ghost:
                     gcol = 2 + (end - start)
                     if gcol < w - 2:
@@ -2800,25 +3005,44 @@ class Dashboard:
                 return len(row["step_ids"])
         return None
 
+    JOB_EDITOR_HINT = (
+        "Enter=launch · Shift-Enter=newline · Ctrl-V=attach clipboard image · "
+        "[CAT] prefix sets category · /skill autocompletes · Esc=cancel"
+    )
+
     def _action_new_job(self):
         """
         n: launch a new background job without leaving the dashboard.
-        One step: the prompt (required, multiline). The job name is the
-        prompt's first line (see name_from_prompt); an optional "[CAT] "
-        prefix on that line sets the category. Esc asks for confirmation
-        before discarding.
+        One step: the prompt (required, multiline) - see _edit_and_launch.
         """
-        prompt = self._edit_text(
-            "New job — prompt", multiline=True, required=True,
-            confirm_cancel=True, complete_slash=True,
-            hint=(
-                "Enter=launch · Shift-Enter=newline · "
-                "[CAT] prefix sets category · /skill autocompletes · "
-                "Esc=cancel"
-            ),
-        )
-        if prompt is None:
-            return
+        self._edit_and_launch("New job — prompt")
+
+    def _edit_and_launch(self, label, initial=""):
+        """
+        Shared tail of new-job and duplicate: run the prompt editor (with
+        image attachments enabled), then launch. The job name is the
+        prompt's first text line (see name_from_prompt); an optional
+        "[CAT] " prefix on that line sets the category and is dropped
+        from the prompt sent to Claude. Esc asks for confirmation before
+        discarding. If an [image: …] marker points at a file that no
+        longer exists, the editor reopens with the text intact and the
+        missing path flashed so the marker can be fixed or removed.
+        """
+        while True:
+            prompt = self._edit_text(
+                label, multiline=True, required=True, confirm_cancel=True,
+                complete_slash=True, allow_images=True, initial=initial,
+                hint=self.JOB_EDITOR_HINT,
+            )
+            if prompt is None:
+                return
+            missing = [
+                p for p in find_image_markers(prompt) if not os.path.isfile(p)
+            ]
+            if not missing:
+                break
+            self.flash_msg = f"Image not found: {missing[0]}"
+            initial = prompt
         cat, name = split_category(name_from_prompt(prompt))
         # The job name keeps the "[CAT] " prefix; the prompt sent to
         # Claude does not.
@@ -2859,34 +3083,19 @@ class Dashboard:
             return
 
         initial = self._original_prompt_for_row(row) or row["name"]
-
-        prompt = self._edit_text(
-            "Duplicate job — prompt", multiline=True, required=True,
-            confirm_cancel=True, complete_slash=True, initial=initial,
-            hint=(
-                "Enter=launch · Shift-Enter=newline · "
-                "[CAT] prefix sets category · /skill autocompletes · "
-                "Esc=cancel"
-            ),
-        )
-        if prompt is None:
-            return
-        cat, name = split_category(name_from_prompt(prompt))
-        stripped_prompt = prompt
-        if cat:
-            stripped_prompt = re.sub(
-                r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", prompt, count=1
-            )
-        self._launch_job(cat, name, stripped_prompt)
+        self._edit_and_launch("Duplicate job — prompt", initial=initial)
 
     def _launch_job(self, cat, name, prompt):
         """
         Launch a named background job via `claude --bg --name`. The name
         carries the "[CAT] " prefix when a category was given, and the
-        category is also recorded in the sidecar for the new job.
+        category is also recorded in the sidecar for the new job. Any
+        [image: …] markers in the prompt become "[Image #N]" references
+        plus a footer of paths (see prompt_with_attachments).
         """
         full_name = f"[{cat}] {name}" if cat else name
         before = {j["_id"] for j in self.jobs}
+        prompt, images = prompt_with_attachments(prompt)
         cmd = ["claude", "--bg", "--name", full_name, prompt]
         try:
             proc = subprocess.run(
@@ -2917,6 +3126,8 @@ class Dashboard:
         if new_id:
             self._select_by_id(new_id)
         self.flash_msg = f"Launched: {full_name}"
+        if images:
+            self.flash_msg += f" (+{len(images)} image{'s' if len(images) > 1 else ''})"
 
     def _find_new_job(self, before, full_name, attempts=10):
         """
@@ -3416,6 +3627,7 @@ class Dashboard:
             ("Space", "Select for a bulk action"),
             ("n", "New background job"),
             ("d", "Duplicate: relaunch with the same prompt"),
+            ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-R", "Rename"),
             ("K", "Stop a running job"),
             ("a", "Archive (done / failed / stopped only)"),
