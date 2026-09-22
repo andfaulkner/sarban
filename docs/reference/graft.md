@@ -49,16 +49,17 @@ The graph stays fresh automatically:
 
 Graft tracks how many tokens each query saves compared to reading the same files directly. The `tool-savings` PostToolUse hook records savings per session alongside the total tokens billed for that session.
 
-Run `./cb graft savings` to see the report:
+Run `./cb graft savings` for the per-session table, or `./cb graft savings --trend` for the daily trend:
 
 ```
-Session            Billed      Saved        %   gReads     sReads
-──────────────────────────────────────────────────────────────────
-b600816c-6f4.. 33,065,795    120,400     0.4%       12         23
-df06db15-568.. 14,545,211     84,200     0.6%        8          6
-──────────────────────────────────────────────────────────────────
-TOTAL (2)      47,611,006    204,600     0.4%       20         29
+Date         Sessions    w/Graft         Billed      Saved      %  gReads  sReads  gTurns
+────────────────────────────────────────────────────────────────────────────────────────────
+2026-09-15          2  1/2 (50%)     48,054,507          0   0.0%       1      23       1
+2026-09-16         37  0/37 (0%)    186,708,766          0   0.0%       0     148       0
+...
 ```
+
+`--weekly` groups by ISO week instead of day. The trend shows the real adoption story: what fraction of sessions use graft at all, and how that changes over time.
 
 - **Billed** - input tokens the session consumed.
 - **Saved** - tokens graft saved by answering from the graph instead of file reads.
