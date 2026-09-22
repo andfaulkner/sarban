@@ -617,6 +617,18 @@ cmd_savings() {
     return
   fi
 
+  # --trend or --weekly: delegate to the node aggregation script
+  if [[ "${1:-}" == "--trend" || "${1:-}" == "--weekly" ]]; then
+    local -a agg_args=()
+    [[ -d "$session_dir" ]] && agg_args+=("$session_dir")
+    [[ -d "$legacy_dir" ]] && agg_args+=("$legacy_dir")
+    for arg in "$@"; do
+      [[ "$arg" == "--weekly" ]] && agg_args+=("--weekly")
+    done
+    node "$SCRIPT_DIR/graft/aggregate-sessions.mjs" "${agg_args[@]}"
+    return
+  fi
+
   command -v jq &>/dev/null || die "jq not found"
 
   local -a all_files=()
@@ -713,6 +725,8 @@ Commands:
   nodes --background Same, detached and lock-serialized; prints one line, exits immediately
   nodes-stale        Exit 1 if a federation config/package.json is newer than the newest node
   savings            Show token savings across sessions (billed, saved, % saved, read counts)
+  savings --trend    Show savings grouped by day (adoption ratio, graft turns, caveats)
+  savings --weekly   Same, grouped by ISO week
   stats              Show the latest session's graft-vs-source mix and tokens saved
   run -- <args>      Run any other graft CLI command (ask, grep, callers, skeleton, map, ...)
                      with the federation-mode environment set
