@@ -2411,3 +2411,146 @@ print("HELP" if any(k.startswith("Ctrl-V") for _, keys in mod.Dashboard.HELP_SEC
     expect(out.trim().split("\n")).toEqual(["CTRL_V_RAW", "CTRL_V_CSI", "LAUNCH", "EDITOR", "HELP"]);
   });
 });
+
+describe("dash chain expansion persistence", () => {
+  const pyDash = async (body: string): Promise<string> => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, json, os, tempfile, pathlib
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+tmp = pathlib.Path(tempfile.mkdtemp()) / "prefs.json"
+mod.DASH_PREFS_FILE = tmp
+
+class FakeScr:
+    def getmaxyx(self): return (30, 100)
+
+class FakeDash(mod.Dashboard):
+    def __init__(self, jobs):
+        self.scr = FakeScr()
+        self.jobs = jobs
+        self.sidecar = {}; self.pins = []; self.pin_set = set()
+        self.current = []; self.current_set = set()
+        self.mem_map = {}
+        self.sort_idx = 0; self.group_idx = 0; self.search = ""
+        self.expanded_chains = mod._load_expanded_chains()
+        self.selected = set()
+        self.cursor = 0; self.scroll = 0; self.flash_msg = ""
+        self.handoff_exit = False; self.zombie_mode = False
+        self.total_jobs = len(self.jobs)
+        self._rebuild_rows()
+    def _clamp_scroll(self): pass
+
+def job(jid, name):
+    return {"_id": jid, "name": name, "state": "done",
+            "createdAt": "2026-01-01T00:00:00Z",
+            "updatedAt": "2026-01-01T00:00:00Z"}
+
+JOBS = [job("a0000001", "Alpha [1/2] one"), job("a0000002", "Alpha [2/2] two"),
+        job("b0000001", "Beta [1/1] only")]
+${body}
+`]);
+    return stdout;
+  };
+
+  it("an expanded chain is written to the prefs file and restored next open", async () => {
+    const out = await pyDash(`
+d = FakeDash(JOBS)
+print("START=" + json.dumps(sorted(d.expanded_chains)))
+d.cursor = [i for i, r in enumerate(d.rows) if r["kind"] == mod.ROW_CHAIN_HEADER and r["name"] == "Alpha"][0]
+d._toggle_expand()
+print("AFTER_EXPAND=" + json.dumps(sorted(d.expanded_chains)))
+print("FILE=" + json.dumps(json.load(open(tmp))["expanded_chains"]))
+
+# a fresh dashboard picks the state back up
+d2 = FakeDash(JOBS)
+print("REOPEN=" + json.dumps(sorted(d2.expanded_chains)))
+hdr = [r for r in d2.rows if r["kind"] == mod.ROW_CHAIN_HEADER and r["name"] == "Alpha"][0]
+print("REOPEN_EXPANDED=" + str(hdr["expanded"]))
+print("REOPEN_STEPS=" + str(len([r for r in d2.rows if r["kind"] == mod.ROW_CHAIN_STEP])))
+
+# collapsing it again clears the stored entry
+d2.cursor = d2.rows.index(hdr)
+d2._toggle_expand()
+print("AFTER_COLLAPSE=" + json.dumps(json.load(open(tmp))["expanded_chains"]))
+print("REOPEN2=" + json.dumps(sorted(FakeDash(JOBS).expanded_chains)))
+`);
+    const res = Object.fromEntries(
+      out.trim().split("\n").map((l) => {
+        const i = l.indexOf("=");
+        return [l.slice(0, i), l.slice(i + 1)];
+      }),
+    );
+    expect(JSON.parse(res.START)).toEqual([]);
+    expect(JSON.parse(res.AFTER_EXPAND)).toEqual(["Alpha"]);
+    expect(JSON.parse(res.FILE)).toEqual(["Alpha"]);
+    expect(JSON.parse(res.REOPEN)).toEqual(["Alpha"]);
+    expect(res.REOPEN_EXPANDED).toBe("True");
+    expect(res.REOPEN_STEPS).toBe("2");
+    expect(JSON.parse(res.AFTER_COLLAPSE)).toEqual([]);
+    expect(JSON.parse(res.REOPEN2)).toEqual([]);
+  });
+
+  it("E expand-all persists, and names of vanished chains are pruned", async () => {
+    const out = await pyDash(`
+d = FakeDash(JOBS)
+d._action_expand_all()
+print("ALL=" + json.dumps(json.load(open(tmp))["expanded_chains"]))
+
+# Beta disappears; the next write drops it, Alpha survives
+d2 = FakeDash([j for j in JOBS if not j["name"].startswith("Beta")])
+print("LOADED=" + json.dumps(sorted(d2.expanded_chains)))
+d2._persist_expanded()
+print("PRUNED=" + json.dumps(json.load(open(tmp))["expanded_chains"]))
+
+# left-arrow collapse persists too
+d3 = FakeDash(JOBS)
+d3._action_expand_all()
+d3.cursor = [i for i, r in enumerate(d3.rows)
+             if r["kind"] == mod.ROW_CHAIN_STEP and r["name"].startswith("Alpha")][0]
+d3._collapse_chain_at_cursor()
+print("LEFT=" + json.dumps(json.load(open(tmp))["expanded_chains"]))
+`);
+    const res = Object.fromEntries(
+      out.trim().split("\n").map((l) => {
+        const i = l.indexOf("=");
+        return [l.slice(0, i), l.slice(i + 1)];
+      }),
+    );
+    expect(JSON.parse(res.ALL)).toEqual(["Alpha", "Beta"]);
+    expect(JSON.parse(res.LOADED)).toEqual(["Alpha", "Beta"]);
+    expect(JSON.parse(res.PRUNED)).toEqual(["Alpha"]);
+    expect(JSON.parse(res.LEFT)).toEqual(["Beta"]);
+  });
+
+  it("a corrupt or missing prefs entry falls back to no expanded chains", async () => {
+    const out = await pyDash(`
+tmp.write_text('{"expanded_chains": "nope", "hidden_columns": ["mem"]}')
+print("BAD=" + json.dumps(sorted(mod._load_expanded_chains())))
+tmp.write_text('{"expanded_chains": ["Alpha", 3, null]}')
+print("MIXED=" + json.dumps(sorted(mod._load_expanded_chains())))
+tmp.unlink()
+print("MISSING=" + json.dumps(sorted(mod._load_expanded_chains())))
+
+# saving keeps other prefs intact
+tmp.write_text('{"hidden_columns": ["mem"]}')
+mod._save_expanded_chains({"Beta", "Alpha"})
+print("MERGED=" + json.dumps(json.load(open(tmp)), sort_keys=True))
+`);
+    const res = Object.fromEntries(
+      out.trim().split("\n").map((l) => {
+        const i = l.indexOf("=");
+        return [l.slice(0, i), l.slice(i + 1)];
+      }),
+    );
+    expect(JSON.parse(res.BAD)).toEqual([]);
+    expect(JSON.parse(res.MIXED)).toEqual(["Alpha"]);
+    expect(JSON.parse(res.MISSING)).toEqual([]);
+    expect(JSON.parse(res.MERGED)).toEqual({
+      expanded_chains: ["Alpha", "Beta"],
+      hidden_columns: ["mem"],
+    });
+  });
+});
