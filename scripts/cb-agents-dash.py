@@ -1209,6 +1209,23 @@ def _save_dash_prefs(prefs):
         json.dump(prefs, f, indent=2, ensure_ascii=False)
         f.write("\n")
 
+
+def _load_expanded_chains(prefs=None):
+    """Chain names that were expanded when the dashboard last exited."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("expanded_chains", [])
+    if not isinstance(stored, list):
+        return set()
+    return {n for n in stored if isinstance(n, str)}
+
+
+def _save_expanded_chains(names):
+    """Persist the expanded-chain set (sorted, so the file stays stable)."""
+    prefs = _load_dash_prefs()
+    prefs["expanded_chains"] = sorted(names)
+    _save_dash_prefs(prefs)
+
 COLOR_CHOICES = OrderedDict([
     ("green", C_GREEN),
     ("red", C_RED),
@@ -1471,7 +1488,7 @@ class Dashboard:
         self.search = ""
         self.searching = False
         self.selected = set()
-        self.expanded_chains = set()
+        self.expanded_chains = _load_expanded_chains()
         self.flash_msg = ""
         self.rows = []
         self.total_jobs = 0
@@ -1970,6 +1987,30 @@ class Dashboard:
             self.selected.add(rid)
         self._move_cursor(1)
 
+    def _known_chain_names(self):
+        """Every chain name in the current job list (ignores the filter)."""
+        names = set()
+        for j in self.jobs:
+            m = _helper.match_chain(j.get("name", ""))
+            if m:
+                names.add(m.group(1).strip())
+        return names
+
+    def _persist_expanded(self):
+        """Write the expanded-chain set to the prefs file so the accordion
+        state survives quitting and reopening `./cb agents`.
+
+        Names for chains that no longer exist are dropped so the file
+        doesn't grow forever; anything the current job list doesn't know
+        about yet is kept, in case the chain is just not loaded.
+        """
+        known = self._known_chain_names()
+        self.expanded_chains &= known
+        try:
+            _save_expanded_chains(self.expanded_chains)
+        except OSError:
+            pass
+
     def _toggle_expand(self):
         if not self.rows:
             return
@@ -1981,6 +2022,7 @@ class Dashboard:
             self.expanded_chains.discard(cname)
         else:
             self.expanded_chains.add(cname)
+        self._persist_expanded()
         self._rebuild_rows()
 
     def _collapse_chain(self, cname):
@@ -1989,6 +2031,7 @@ class Dashboard:
         if cname not in self.expanded_chains:
             return
         self.expanded_chains.discard(cname)
+        self._persist_expanded()
         self._rebuild_rows()
         for i, r in enumerate(self.rows):
             if r["kind"] == ROW_CHAIN_HEADER and r["name"] == cname:
@@ -2027,6 +2070,7 @@ class Dashboard:
         else:
             self.expanded_chains |= chain_names
             self.flash_msg = f"Expanded {len(chain_names)} chain(s)"
+        self._persist_expanded()
         self._rebuild_rows()
 
     def _enter_job(self):
@@ -3620,6 +3664,8 @@ class Dashboard:
         ("Chain accordions", [
             ("Enter / → / e", "Expand / collapse the chain under cursor"),
             ("E", "Expand / collapse all chains (toggles)"),
+            ("←", "Collapse the chain (never expands)"),
+            ("", "Expansion is remembered between sessions"),
         ]),
         ("Prioritise", [
             ("c", "Toggle current task (🔥, sorts to top)"),

@@ -68,7 +68,10 @@ Chain
 - [ ] When a chain is open, left arrow should collapse it (but left arrow shouldn't expand a chain)
 - [ ] Change Category column for chains to contain `⛓️⛓️⛓️⛓️⛓️`
 - [ ] For chain header rows, keep `⛓️` as the icon. Only use `⛓️⛓️⛓️⛓️⛓️` for chain jobs
+- [x] Persist chain expansion state in the dashboard between each open and
+      close of `./cb agents`
 - [ ] When a new chain item is added to a chain that is already pinned (or hoisted to the top with `c`), that new chain item should immediately be pinned (or hoisted to the top with `c`) too. It shouldn't be possible to split chains up bertween sections.
+- [ ] Add ability to rename entire chains (ctrl-r works when chain header is highlighted)
 
 Memory screen
 - [x] In the memory screen (accessed with `m`) allow expanding `(# more)` [e.g. `(7 more)`] when it's selected (press enter or right arrow)
@@ -224,3 +227,47 @@ can't answer - and the live curses key path, since there is no TUI
 harness. Worth a manual smoke test: `n`, take a screenshot with
 Cmd-Ctrl-Shift-4, press Ctrl-V, launch, and check the job reads the
 image.
+
+## Status - 2026-09-22 - step: persist chain expansion between sessions
+
+Expanded/collapsed chain accordions now survive quitting and reopening
+`./cb agents`, in `scripts/cb-agents-dash.py`:
+
+- Added `_load_expanded_chains()` / `_save_expanded_chains()` next to the
+  existing `_load_dash_prefs`/`_save_dash_prefs` helpers. State lives under
+  an `expanded_chains` key in the same `~/.claude/aiw-dash-prefs.json` file
+  that already holds `hidden_columns`, so saving merges rather than
+  overwrites. A non-list or mixed-type value falls back to no expanded
+  chains.
+- `Dashboard.__init__` seeds `self.expanded_chains` from the prefs file
+  instead of an empty set, so the first draw after launch already shows the
+  chains that were open last time.
+- New `_persist_expanded()` writes after every mutation: `_toggle_expand`
+  (Enter/→/`e`), `_collapse_chain` (← on a chain or one of its steps), and
+  `_action_expand_all` (`E`). It first intersects the set with
+  `_known_chain_names()` - every chain name in the current job list - so
+  names of chains that no longer exist get dropped and the file can't grow
+  forever. Write errors are swallowed; a read-only home dir shouldn't take
+  the dashboard down.
+- Help overlay (`?`) gained the `←` collapse line and a note that expansion
+  is remembered between sessions.
+
+The `--render` / `--render-json` ANSI surface was deliberately left alone:
+its `--expand-chains` flag stays an explicit opt-in, and reading the prefs
+file there would make the one-shot listing depend on TUI session state.
+
+Verified: `py_compile` clean; 3 new Vitest cases in
+`tests/cb-agents/unit.test.ts` ("dash chain expansion persistence") pass -
+they cover the write-on-expand/restore-on-reopen round trip, `E` expand-all,
+←-collapse, pruning of a vanished chain, corrupt/missing prefs values, and
+that `hidden_columns` survives a save. The 9 pre-existing failures in
+`tests/cb-agents/` are unchanged from `main` (verified by stashing this
+change and re-running) - they come from the real
+`~/.claude/aiw-dash-prefs.json` hiding the ID column and from the editor/PTY
+harness, not from this work. No interactive TUI harness exists, so a manual
+smoke test is still worth doing: expand a chain, quit, reopen, confirm it is
+still open.
+
+Next: remaining Chain items - the two ⛓️ glyph changes for header vs. step
+rows, auto-pinning new steps into an already-pinned chain, and renaming a
+whole chain from its header.
