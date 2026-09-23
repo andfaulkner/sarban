@@ -30,6 +30,7 @@ Hotkeys
 - [x] The `z` "zombie" hotkey opens a navigable zombie sub-view (select, K=stop, x=delete; Esc/z/q back) instead of bulk-removing
 - [x] Get rid of "ctrl-A" hotkey for select all (it doesn't work and has no use)
 - [x] Remove navigation with j and k keys
+- [x] `r` hotkey refreshes the list - re-reads jobs, pins and the sidecar from disk, keeps the cursor on the same row, flashes the new job count. Works in the zombie view too.
 
 New jobs
 - [x] Fix pasting multi-line text into the "new job" prompt submitting the job - bracketed paste mode (ESC[200~/201~) now drains the full paste as a block; in the editor it's inserted as text (CRs become newlines), on the main dashboard it's discarded with a flash message
