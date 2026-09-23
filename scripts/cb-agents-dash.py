@@ -66,6 +66,10 @@ CHAIN_CATEGORY_GLYPH = "⛓️⛓️⛓️⛓️⛓️"
 TERMINAL_STATES = {"done", "failed", "stopped"}
 ZOMBIE_STATES = {"blocked", "working"}
 
+# How many jobs Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump past. Fixed
+# rather than half-a-screen so the distance is the same on every terminal.
+JUMP_ROWS = 10
+
 # Column-header layout for the job table. Concatenated labels must render the
 # exact header line; the second element is the SORT_MODES key a mouse click on
 # that segment activates (None = not sortable). Header labels and the row
@@ -1839,6 +1843,22 @@ class Dashboard:
             return codepoint - 64  # Ctrl-A=1 … Ctrl-R=18 … Ctrl-Z=26
         return None
 
+    @staticmethod
+    def decode_csi_arrow(seq):
+        """
+        Decode a shifted up/down arrow ("[1;2A" / "[1;2B") into the
+        KEY_SR / KEY_SF constants ncurses uses for them. Terminals whose
+        terminfo lacks the shifted-arrow capabilities leak the raw
+        sequence through instead, so decode it here too. Returns None for
+        anything else.
+        """
+        m = re.match(r"\[1;(\d+)([AB])$", seq)
+        if not m:
+            return None
+        if not (int(m.group(1)) - 1) & 1:  # modifier bitmask: Shift is bit 0
+            return None
+        return curses.KEY_SR if m.group(2) == "A" else curses.KEY_SF
+
     def _handle_key(self, ch):
         nrows = len(self.rows)
 
@@ -1857,6 +1877,8 @@ class Dashboard:
                 return True
             decoded = self.decode_csi_key(seq)
             if decoded is None:
+                decoded = self.decode_csi_arrow(seq)
+            if decoded is None:
                 if re.match(r"\[\d", seq):
                     shown = seq.replace("\x1b", "ESC")
                     self.flash_msg = f"Unrecognised key: ESC{shown!r}"
@@ -1869,6 +1891,10 @@ class Dashboard:
             self._move_cursor(1)
         elif ch == curses.KEY_UP:
             self._move_cursor(-1)
+        elif ch in (4, curses.KEY_SF):  # Ctrl-D / Shift+↓
+            self._jump_cursor(JUMP_ROWS)
+        elif ch in (21, curses.KEY_SR):  # Ctrl-U / Shift+↑
+            self._jump_cursor(-JUMP_ROWS)
         elif ch == curses.KEY_NPAGE:
             h, _ = self.scr.getmaxyx()
             self._move_cursor(h - 6)
@@ -2049,6 +2075,28 @@ class Dashboard:
         ):
             self.cursor += (1 if delta > 0 else -1)
         self.cursor = max(0, min(nrows - 1, self.cursor))
+        self._clamp_scroll()
+
+    def _jump_cursor(self, count):
+        """
+        Move the cursor past `count` jobs (negative counts move up).
+        Unlike _move_cursor, which steps a raw row delta, group headers and
+        other non-selectable rows do not eat into the count. Stops on the
+        last job when there are fewer than `count` left.
+        """
+        nrows = len(self.rows)
+        if nrows == 0:
+            return
+        step = 1 if count > 0 else -1
+        pos, i, moved = self.cursor, self.cursor, 0
+        while moved < abs(count):
+            i += step
+            if not 0 <= i < nrows:
+                break
+            if self.rows[i].get("selectable", True):
+                pos = i
+                moved += 1
+        self.cursor = pos
         self._clamp_scroll()
 
     def _toggle_select(self):
@@ -3732,6 +3780,7 @@ class Dashboard:
             ("s or Tab", "Cycle sort (or click a column header)"),
             ("g", "Cycle grouping: chain, category, date, state"),
             ("↑ / ↓", "Move cursor"),
+            ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} jobs down / up (Shift+↓/↑)"),
             ("PgUp / PgDn", "Page up / down"),
             ("Home / End", "Jump to top / bottom"),
         ]),
@@ -4480,6 +4529,10 @@ class Dashboard:
             self._move_cursor(1)
         elif ch == curses.KEY_UP:
             self._move_cursor(-1)
+        elif ch in (4, curses.KEY_SF):  # Ctrl-D / Shift+↓
+            self._jump_cursor(JUMP_ROWS)
+        elif ch in (21, curses.KEY_SR):  # Ctrl-U / Shift+↑
+            self._jump_cursor(-JUMP_ROWS)
         elif ch == curses.KEY_NPAGE:
             h, _ = self.scr.getmaxyx()
             self._move_cursor(h - 6)

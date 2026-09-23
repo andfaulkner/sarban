@@ -7,6 +7,7 @@ const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
 const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
 const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
 const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
+const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
 const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
 const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
@@ -843,6 +844,13 @@ describe("dash", () => {
     execaSync("python3", ["-m", "py_compile", CB_AGENTS_DASH]);
   });
 
+  it("cursor navigation unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_NAV_TESTS]);
+    // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+
   it("--render-json produces valid JSON rows", async () => {
     makeJob("aaaa1111", { name: "Alpha", state: "done" });
     makeJob("bbbb2222", { name: "Beta", state: "failed" });
@@ -1328,7 +1336,7 @@ print("CTRL_SHIFT_R=" + str(D("[114;6u")))      # ctrl+shift still has ctrl bit
   it("_handle_key: Ctrl-R triggers rename as raw byte 18 AND via CSI-u escape", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
-import importlib.util, types
+import curses, importlib.util, types
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
@@ -1339,7 +1347,9 @@ def make(escape_seq=""):
                               scr=None, flash_msg="")
     d._read_escape_seq = lambda: escape_seq
     d._action_rename = lambda: calls.append("rename")
+    d._jump_cursor = lambda n: calls.append(("jump", n))
     d.decode_csi_key = mod.Dashboard.decode_csi_key
+    d.decode_csi_arrow = mod.Dashboard.decode_csi_arrow
     d._handle_key = types.MethodType(mod.Dashboard._handle_key, d)
     return d, calls
 
@@ -1367,12 +1377,32 @@ print("UNKNOWN=" + str(r is True and calls == [] and "Unrecognised" in d.flash_m
 d, calls = make("[O")
 r = d._handle_key(27)
 print("FOCUS_SILENT=" + str(r is True and calls == [] and d.flash_msg == ""))
+
+# Ctrl-D / Ctrl-U jump by JUMP_ROWS jobs
+d, calls = make()
+d._handle_key(4)
+d._handle_key(21)
+print("CTRL_DU=" + str(calls == [("jump", mod.JUMP_ROWS), ("jump", -mod.JUMP_ROWS)]))
+
+# Shift+\u2193 / Shift+\u2191 as ncurses reports them, and as raw escape sequences
+d, calls = make()
+d._handle_key(curses.KEY_SF)
+d._handle_key(curses.KEY_SR)
+print("SHIFT_ARROW_KEYS=" + str(calls == [("jump", mod.JUMP_ROWS), ("jump", -mod.JUMP_ROWS)]))
+
+d, calls = make("[1;2B")
+r = d._handle_key(27)
+print("SHIFT_ARROW_CSI=" + str(r is True and calls == [("jump", mod.JUMP_ROWS)]
+                               and d.flash_msg == ""))
 `]);
     expect(stdout).toContain("RAW18=True");
     expect(stdout).toContain("CSIU=True");
     expect(stdout).toContain("BARE_ESC_QUITS=True");
     expect(stdout).toContain("UNKNOWN=True");
     expect(stdout).toContain("FOCUS_SILENT=True");
+    expect(stdout).toContain("CTRL_DU=True");
+    expect(stdout).toContain("SHIFT_ARROW_KEYS=True");
+    expect(stdout).toContain("SHIFT_ARROW_CSI=True");
   });
 
   it("sort_key_at_x maps header columns to sort modes", async () => {
