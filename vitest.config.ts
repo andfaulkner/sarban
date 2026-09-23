@@ -99,6 +99,12 @@ export default defineConfig({
       },
       {
         test: {
+          name: "claude-chain",
+          include: ["tests/claude-chain/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "hooks",
           include: ["tests/hooks/*.test.ts"],
           testTimeout: 30_000,
