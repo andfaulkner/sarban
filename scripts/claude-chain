@@ -36,7 +36,9 @@
 # Every step's prompt body must begin with the standard chain-step preamble,
 # copied verbatim from the marked block in docs/prompts/chain-step-preamble.md
 # (plan-doc-first, pinchtab-only browser work, runtime PR/Jira re-verification,
-# dated status section on completion). Generators of chain files include it.
+# dated status section on completion, closing `result:` line). Generators of
+# chain files include it. The closing `result:` line is what makes a step's
+# completion detectable: see --settle-timeout below for why.
 #
 # Preflight checks (metadata key `preflight:`, chain-level or per-step —
 # per-step overrides chain-level). Comma/space-separated tokens, verified
@@ -65,6 +67,12 @@
 #   --blocked-timeout S  Fail a step whose agent sits blocked on a permission
 #                     prompt for S seconds (default: 900; the agent is left
 #                     running for manual triage via: claude agents)
+#   --settle-timeout S  Treat a step as complete once its agent has been idle
+#                     with nothing in flight for S seconds while still
+#                     reporting "working" (default: 120). A background agent's
+#                     final state is inferred from the wording of its last
+#                     message; when that inference does not resolve, the job
+#                     keeps reporting "working" forever. This is the backstop.
 #   --stop-on-fail    Abort the chain if any step fails (default: continue)
 #   --pick            Show interactive file picker (used by ./cb menu)
 #   -h, --help        Show this help
@@ -90,6 +98,7 @@ fi
 
 POLL_INTERVAL=10
 BLOCKED_TIMEOUT=900
+SETTLE_TIMEOUT=120
 START_FROM=1
 DRY_RUN=false
 STOP_ON_FAIL=false
@@ -117,6 +126,7 @@ while [[ $# -gt 0 ]]; do
     --dry-run)     DRY_RUN=true; shift ;;
     --poll-interval) POLL_INTERVAL="$2"; shift 2 ;;
     --blocked-timeout) BLOCKED_TIMEOUT="$2"; shift 2 ;;
+    --settle-timeout) SETTLE_TIMEOUT="$2"; shift 2 ;;
     --stop-on-fail)  STOP_ON_FAIL=true; shift ;;
     --pick)        PICK_MODE=true; shift ;;
     -h|--help)     usage 0 ;;
@@ -784,11 +794,62 @@ echo ""
 
 # ─── Agent lifecycle ────────────────────────────────────────────────────────
 
+# Read the fields of a job's state.json that decide whether it is still
+# working, as one tab-separated line. Any parse failure prints nothing.
+# Empty values are emitted as "-": tab is an IFS whitespace character, so a
+# genuinely empty field would collapse and shift every field after it.
+#
+#   1 state      2 tempo       3 has_output  4 queued   5 busy_tasks
+#   6 has_wake   7 live_fan    8 updatedAt   9 needs_you
+#  10 block_qs  11 needs
+read_job_state() {
+  jq -r '
+    def nonempty: if . == null then false
+                  elif type == "object" or type == "array" then (length > 0)
+                  elif type == "string" then (length > 0)
+                  else true end;
+    def dash: if . == null or . == "" then "-" else . end;
+    [ (.state // "unknown"),
+      (.tempo | dash),
+      (if (.output | nonempty) then "yes" else "no" end),
+      (.inFlight.queued // 0),
+      ((.inFlight.tasks // 0) - (.inFlight.drainableMonitors // 0)),
+      (if .inFlight.wake != null then "yes" else "no" end),
+      ([ (.fan // [])[] | select(.doneAt == null) ] | length),
+      (.updatedAt | dash),
+      (if (.needs_you // false) then "yes" else "no" end),
+      ((.block.questions // []) | length),
+      (.needs | dash)
+    ] | @tsv
+  ' "$1" 2>/dev/null
+}
+
+# True when the harness has nothing left in flight for this job: not actively
+# working, nothing queued, no undrained tasks, no scheduled self-wake and no
+# live fan-out entry. This mirrors the CLI's own "settled" predicate.
+#
+# A background agent's terminal state is *inferred* from the wording of its
+# final message (a regex pre-pass, then an LLM classifier). When neither
+# resolves it, the job keeps the state it had while running — "working" — with
+# no output, forever. Settled-and-unchanged is the signal that the agent has
+# actually stopped, independent of how it phrased its last sentence.
+job_is_settled() {
+  local tempo="$1" queued="$2" busy="$3" wake="$4" live_fan="$5"
+  [[ "$tempo" == "active" ]] && return 1
+  [[ "${queued:-0}" -gt 0 ]] && return 1
+  [[ "${busy:-0}" -gt 0 ]] && return 1
+  [[ "$wake" == "yes" ]] && return 1
+  [[ "${live_fan:-0}" -gt 0 ]] && return 1
+  return 0
+}
+
 wait_for_agent() {
   local agent_name="$1"
   local agent_id="${2:-}"
   local blocked_since=0
   local blocked_warned=false
+  local settled_since=0
+  local settled_mark=""
 
   if ! command -v jq &>/dev/null; then
     echo "Error: jq is required for polling (brew install jq)" >&2
@@ -798,34 +859,47 @@ wait_for_agent() {
   local state_json=""
   if [[ -n "$agent_id" ]]; then
     state_json="$HOME/.claude/jobs/$agent_id/state.json"
+  else
+    echo "  ${YELLOW}!! could not read the agent id from the launch output —" \
+         "falling back to name matching${RESET}"
   fi
 
   while true; do
     sleep "$POLL_INTERVAL"
 
-    # Primary signal: check state.json on disk for a non-null output field.
-    # Background agents stay "working" after finishing their prompt because the
-    # session process keeps running. The output field is the real completion
-    # indicator - it's set when the agent produces its final answer.
+    local state="" tempo="" has_output="no" queued=0 busy=0 wake="no"
+    local live_fan=0 updated="" needs_you="no" block_qs=0 needs=""
+    local line=""
+
     if [[ -n "$state_json" && -f "$state_json" ]]; then
-      local has_output
-      has_output=$(jq -r 'if .output != null and .output != "" then "yes" else "no" end' "$state_json" 2>/dev/null)
-      if [[ "$has_output" == "yes" ]]; then
-        echo "  -> completed"
-        claude stop "$agent_id" &>/dev/null || true
-        return 0
-      fi
+      line=$(read_job_state "$state_json")
     fi
 
-    local state
-    state=$(claude agents --json --all 2>/dev/null \
-      | jq -r --arg name "$agent_name" '
-          [.[] | select(.name == $name)] | last | .state // "unknown"
-        ')
+    if [[ -n "$line" ]]; then
+      IFS=$'\t' read -r state tempo has_output queued busy wake \
+        live_fan updated needs_you block_qs needs <<<"$line"
+    else
+      # No readable state.json — fall back to the agents list, which only
+      # carries the coarse state field.
+      state=$(claude agents --json --all 2>/dev/null \
+        | jq -r --arg name "$agent_name" '
+            [.[] | select(.name == $name)] | last | .state // "unknown"
+          ') || state="unknown"
+      [[ -n "$state" ]] || state="unknown"
+    fi
+
+    # Primary signal: the agent produced a final answer. The harness only
+    # writes .output when it classified the closing message as done or failed.
+    if [[ "$has_output" == "yes" ]]; then
+      echo "  -> completed"
+      claude stop "$agent_id" &>/dev/null || true
+      return 0
+    fi
 
     case "$state" in
       done)
         echo "  -> completed"
+        [[ -z "$agent_id" ]] || claude stop "$agent_id" &>/dev/null || true
         return 0 ;;
       failed)
         echo "  -> FAILED"
@@ -835,8 +909,14 @@ wait_for_agent() {
         return 2 ;;
       unknown)
         blocked_since=0
-        echo "  -> agent not found (may still be starting...)" ;;
+        settled_since=0
+        echo "  -> agent not found (may still be starting...)"
+        continue ;;
       blocked)
+        # "blocked" rarely means a permission prompt. It is mostly what the
+        # classifier returns when the closing message reads like a question,
+        # and it also covers transient rate limits and API errors that the
+        # agent recovers from on its own — so keep waiting out the timeout.
         local now
         now=$(date +%s)
         if [[ "$blocked_since" -eq 0 ]]; then
@@ -845,22 +925,50 @@ wait_for_agent() {
         if ! $blocked_warned; then
           blocked_warned=true
           echo ""
-          echo "  ${YELLOW}!! agent is blocked on a permission prompt — approve it via:" \
-               "claude agents (auto-fails after ${BLOCKED_TIMEOUT}s)${RESET}"
+          echo "  ${YELLOW}!! agent is blocked — check it via: claude agents" \
+               "(auto-fails after ${BLOCKED_TIMEOUT}s)${RESET}"
+          [[ "$needs" != "-" ]] && echo "  ${DIM}it needs: ${needs}${RESET}"
         fi
         if [[ $((now - blocked_since)) -ge "$BLOCKED_TIMEOUT" ]]; then
           echo ""
-          echo "  ${RED}-> BLOCKED for over ${BLOCKED_TIMEOUT}s with no approval —" \
-               "marking step failed. The agent is still blocked; resolve or stop" \
-               "it via: claude agents${RESET}"
+          echo "  ${RED}-> BLOCKED for over ${BLOCKED_TIMEOUT}s — marking step" \
+               "failed. The agent is still blocked; resolve or stop it via:" \
+               "claude agents${RESET}"
           return 1
         fi
         printf "\r  status: %-12s (waiting on input %ss/%ss — check: claude agents)" \
-          "$state" "$((now - blocked_since))" "$BLOCKED_TIMEOUT" ;;
-      *)
-        blocked_since=0
-        printf "\r  status: %-12s" "$state" ;;
+          "$state" "$((now - blocked_since))" "$BLOCKED_TIMEOUT"
+        settled_since=0
+        continue ;;
     esac
+
+    blocked_since=0
+
+    # Non-terminal state with nothing in flight. If that holds — with an
+    # unchanged updatedAt — for SETTLE_TIMEOUT, the agent has finished and the
+    # harness simply never reclassified its closing message.
+    if [[ -n "$line" ]] && job_is_settled "$tempo" "$queued" "$busy" "$wake" "$live_fan"; then
+      local mark="${state}|${tempo}|${updated}"
+      local now
+      now=$(date +%s)
+      if [[ "$mark" != "$settled_mark" ]]; then
+        settled_mark="$mark"
+        settled_since=$now
+      elif [[ $((now - settled_since)) -ge "$SETTLE_TIMEOUT" ]]; then
+        echo ""
+        echo "  ${GREEN}-> completed${RESET} ${DIM}(idle and unchanged for" \
+             "${SETTLE_TIMEOUT}s while still reporting '${state}' — the harness" \
+             "never reclassified the closing message)${RESET}"
+        claude stop "$agent_id" &>/dev/null || true
+        return 0
+      fi
+      printf "\r  status: %-12s (idle %ss/%ss — no work in flight)" \
+        "$state" "$((now - settled_since))" "$SETTLE_TIMEOUT"
+    else
+      settled_since=0
+      settled_mark=""
+      printf "\r  status: %-12s" "$state"
+    fi
   done
 }
 
