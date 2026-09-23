@@ -522,6 +522,7 @@ def prepare_rows(
             )
         ]
 
+    enriched = _propagate_chain_tiers(enriched)
     enriched = _sort_enriched(enriched, sort_key)
 
     if group_mode == "chain":
@@ -575,6 +576,29 @@ def _insert_tier_separators(rows):
         result.append(row)
         prev_tier = tier
     return result
+
+
+def _propagate_chain_tiers(enriched):
+    """
+    Put every step of a chain on the same importance tier: if any step is
+    pinned (or marked current), all of them are. A job that starts into a
+    chain that is already pinned - or hoisted to the top with `c` - joins
+    it there instead of landing in the regular tier, so sorting can never
+    split a chain across sections. Mutates and returns `enriched`.
+    """
+    match_chain = _helper.match_chain
+    by_chain = {}
+    for e in enriched:
+        m = match_chain(e["name"])
+        if m:
+            by_chain.setdefault(m.group(1).strip(), []).append(e)
+
+    for steps in by_chain.values():
+        for key in ("pinned", "current"):
+            if any(s.get(key) for s in steps):
+                for s in steps:
+                    s[key] = True
+    return enriched
 
 
 def _sort_enriched(items, sort_key):
@@ -1586,9 +1610,60 @@ class Dashboard:
         self.pin_set = set(self.pins)
         self.current = self._read_current()
         self.current_set = set(self.current)
+        self._sync_chain_tiers()
         self.mem_map = build_mem_map(self.jobs)
         self.total_jobs = len(self.jobs)
         self._rebuild_rows()
+
+    def _sync_chain_tiers(self):
+        """
+        Keep every step of a chain on one importance tier in the stored
+        state: a job that starts into a chain that is already pinned (or
+        hoisted with `c`) is pinned/hoisted too. Without this the new step
+        would sit on the regular tier, and a later pin toggle on the chain
+        would pin it while unpinning its siblings.
+
+        Runs on every reload, so a step that appears between refreshes is
+        picked up as soon as it shows. Write failures are swallowed - the
+        in-memory sets are still corrected, so the display is right even
+        if the jobs dir is read-only.
+        """
+        match_chain = _helper.match_chain
+        chains = {}
+        for j in self.jobs:
+            m = match_chain(j.get("name", ""))
+            if m:
+                chains.setdefault(m.group(1).strip(), []).append(j["_id"])
+        if not chains:
+            return
+
+        pins, pin_set = list(self.pins), set(self.pins)
+        current, current_set = list(self.current), set(self.current)
+        for ids in chains.values():
+            if any(i in pin_set for i in ids):
+                for i in ids:
+                    if i not in pin_set:
+                        pins.append(i)
+                        pin_set.add(i)
+            if any(i in current_set for i in ids):
+                for i in ids:
+                    if i not in current_set:
+                        current.append(i)
+                        current_set.add(i)
+
+        if len(pins) != len(self.pins):
+            self.pins, self.pin_set = pins, pin_set
+            try:
+                with open(self.jobs_dir / "pins.json", "w") as f:
+                    json.dump(pins, f)
+            except OSError:
+                pass
+        if len(current) != len(self.current):
+            self.current, self.current_set = current, current_set
+            try:
+                self._write_current(current)
+            except OSError:
+                pass
 
     def _rebuild_rows(self):
         if self.zombie_mode:
@@ -1852,6 +1927,8 @@ class Dashboard:
             self._action_kill()
         elif ch == ord("z"):
             self._action_zombie()
+        elif ch == ord("r"):
+            self._action_refresh()
         elif ch == ord("S"):
             self._action_settings()
         elif ch == ord("?"):
@@ -2369,12 +2446,13 @@ class Dashboard:
         elif self.zombie_mode:
             foot = (
                 " ↑/↓=nav  Space=sel  Enter/→/click=open  v=peek  "
-                "K=stop  x=delete  Esc/z/q=back"
+                "K=stop  x=delete  r=refresh  Esc/z/q=back"
             )
         else:
             foot = (
                 " /=search  s=sort  g=group  e/E=expand  n=new  t=pin  "
-                "c=current  +/-=tier  K=stop  x=delete  ?=help  q=quit"
+                "c=current  +/-=tier  K=stop  x=delete  r=refresh  "
+                "?=help  q=quit"
             )
         self._safe_addstr(
             foot_y, 0, foot[:w],
@@ -3684,6 +3762,7 @@ class Dashboard:
             ("y", "Copy job name(s) to clipboard"),
         ]),
         ("Elsewhere", [
+            ("r", "Refresh: re-read jobs from disk"),
             ("z", "Zombie view: blocked / working jobs, oldest first"),
             ("S", "Settings (tag colours, columns)"),
             ("m", "Top processes by memory (system-wide)"),
@@ -4345,6 +4424,15 @@ class Dashboard:
                 self._rebuild_rows()
                 return
 
+    def _action_refresh(self):
+        """r: re-read jobs, pins and sidecar from disk, keeping the cursor
+        on whatever row it was on."""
+        keep_id = self.rows[self.cursor]["id"] if self.rows else None
+        self.reload()
+        if keep_id:
+            self._select_by_id(keep_id)
+        self.flash_msg = f"Refreshed — {self.total_jobs} job(s)"
+
     def _action_zombie(self):
         """
         z: enter the zombie sub-view - every blocked/working job (oldest
@@ -4414,6 +4502,8 @@ class Dashboard:
             self._action_stop()
         elif ch == ord("x"):
             self._action_kill()
+        elif ch == ord("r"):
+            self._action_refresh()
         elif ch == curses.KEY_MOUSE:
             self._handle_mouse()
         elif ch == curses.KEY_RESIZE:

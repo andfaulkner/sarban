@@ -70,7 +70,7 @@ Chain
 - [ ] For chain header rows, keep `⛓️` as the icon. Only use `⛓️⛓️⛓️⛓️⛓️` for chain jobs
 - [x] Persist chain expansion state in the dashboard between each open and
       close of `./cb agents`
-- [ ] When a new chain item is added to a chain that is already pinned (or hoisted to the top with `c`), that new chain item should immediately be pinned (or hoisted to the top with `c`) too. It shouldn't be possible to split chains up bertween sections.
+- [x] When a new job starts that matches an existing chain, it nests under that chain's header straight away - including when the chain is pinned or hoisted to the top with `c`, where the new step inherits the chain's tier. Chains can't split across sections.
 - [ ] Add ability to rename entire chains (ctrl-r works when chain header is highlighted)
 
 Memory screen
@@ -271,3 +271,40 @@ still open.
 Next: remaining Chain items - the two ⛓️ glyph changes for header vs. step
 rows, auto-pinning new steps into an already-pinned chain, and renaming a
 whole chain from its header.
+
+## Status - 2026-09-22 - step: new chain steps inherit the chain's tier
+
+A job that starts into an existing chain now joins that chain wherever the
+chain sits - pinned, hoisted with `c`, or regular - instead of landing in
+the regular tier. Two changes in `scripts/cb-agents-dash.py`:
+
+- `_propagate_chain_tiers(enriched)` (new, just above `_sort_enriched`) is
+  called from `prepare_rows` after filtering and **before** sorting: within
+  each chain name, if any step is pinned or current, every step is. Sorting
+  is tier-first, so this is what keeps the header and all its steps in one
+  block; it also fixes the display, where a new step used to render without
+  the pin glyph its siblings had. Applies to the `--render` surface too,
+  since that goes through `prepare_rows`.
+- `Dashboard._sync_chain_tiers()` (new, above `_rebuild_rows`) does the same
+  to the stored state and is called from `reload()`, so the new step is
+  written into `pins.json` / `current.json` as soon as it shows up. Without
+  it the tiers stayed mixed on disk and the next `p` (or `c`) on the chain
+  inverted them - pinning the one odd step while unpinning its siblings,
+  which is exactly how a chain got split. Write errors are swallowed; the
+  in-memory sets are corrected either way.
+
+Verified: `py_compile` clean; 4 new Vitest cases in
+`tests/cb-agents/unit.test.ts` ("dash chain tier inheritance") pass - row
+order/tier for a new step under a pinned and a current chain, a clean
+whole-chain unpin/unmark afterwards, an untouched chain staying regular
+with nothing rewritten, and a standalone pinned job left alone. The
+pre-fix behaviour was confirmed by running the same scenario against
+`git show HEAD:scripts/cb-agents-dash.py`: the new step stayed unpinned and
+`p` on the header left `pins.json` holding only that step. The 9 failures
+in `tests/cb-agents/` are unchanged from `main` (checked by stashing) -
+PTY/editor harness and prefs-file issues, unrelated. No TUI harness exists,
+so a live smoke test is still worth doing: pin a running chain, let the next
+step start, and check it appears under the header in the pinned section.
+
+Next: remaining Chain items - the two ⛓️ glyph changes for header vs. step
+rows, left-arrow collapse-only, and renaming a whole chain from its header.
