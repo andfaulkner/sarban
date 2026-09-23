@@ -1190,7 +1190,7 @@ print("MOUSE=" + str('KEY_MOUSE' in src and '_handle_mouse' in src))
     expect(stdout).toContain("MOUSE=True");
   });
 
-  it("hotkey map: Ctrl-R renames (plain r is free), t pins (tag removed)", async () => {
+  it("hotkey map: Ctrl-R renames, plain r refreshes, t pins (tag removed)", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import importlib.util, inspect, re
@@ -1200,7 +1200,7 @@ spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._handle_key)
 draw = inspect.getsource(mod.Dashboard.draw)
 print("CTRL_R_RENAME=" + str("ch == 18" in src and "_action_rename" in src))
-print("PLAIN_R_FREE=" + str('ord("r")' not in src))
+print("PLAIN_R_REFRESH=" + str('ord("r")' in src and "_action_refresh" in src))
 print("FOOTER=" + str("^R=rename" in draw and " r=rename" not in draw))
 print("T_PINS=" + str('ord("t")' in src and "_action_tag" not in src
                       and not hasattr(mod.Dashboard, "_action_tag")))
@@ -1211,7 +1211,7 @@ print("NO_CTRL_A=" + str(re.search(r"ch == 1\\b", src) is None and "Ctrl-A=all" 
                          and not hasattr(mod.Dashboard, "_select_all_toggle")))
 `]);
     expect(stdout).toContain("CTRL_R_RENAME=True");
-    expect(stdout).toContain("PLAIN_R_FREE=True");
+    expect(stdout).toContain("PLAIN_R_REFRESH=True");
     expect(stdout).toContain("FOOTER=True");
     expect(stdout).toContain("T_PINS=True");
     expect(stdout).toContain("FOOTER_T=True");
@@ -2552,5 +2552,270 @@ print("MERGED=" + json.dumps(json.load(open(tmp)), sort_keys=True))
       expanded_chains: ["Alpha", "Beta"],
       hidden_columns: ["mem"],
     });
+  });
+});
+
+describe("dash chain tier inheritance", () => {
+  const pyDash = async (body: string): Promise<Record<string, string>> => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, json, pathlib, tempfile
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+mod.build_mem_map = lambda jobs: {}
+JOBS_DIR = pathlib.Path(tempfile.mkdtemp())
+
+def add_job(jid, name, created):
+    d = JOBS_DIR / jid
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "state.json").write_text(json.dumps({
+        "name": name, "state": "done",
+        "createdAt": created, "updatedAt": created,
+    }))
+
+def write(fname, ids):
+    (JOBS_DIR / fname).write_text(json.dumps(ids))
+
+def read(fname):
+    f = JOBS_DIR / fname
+    return json.loads(f.read_text()) if f.exists() else []
+
+class FakeScr:
+    def getmaxyx(self): return (40, 120)
+
+class FakeDash(mod.Dashboard):
+    def __init__(self):
+        self.scr = FakeScr()
+        self.jobs_dir = JOBS_DIR
+        self.sidecar_path = JOBS_DIR / "sidecar.json"
+        self.sort_idx = 0; self.group_idx = 0; self.search = ""
+        self.expanded_chains = {"Alpha"}
+        self.selected = set(); self.cursor = 0; self.scroll = 0
+        self.flash_msg = ""; self.handoff_exit = False; self.zombie_mode = False
+        self.reload()
+    def _clamp_scroll(self): pass
+    def _persist_expanded(self): pass
+
+def header(d, name="Alpha"):
+    return [i for i, r in enumerate(d.rows)
+            if r["kind"] == mod.ROW_CHAIN_HEADER and r["name"] == name][0]
+
+add_job("a0000001", "Alpha [1/3] one", "2026-01-01T00:00:00Z")
+add_job("a0000002", "Alpha [2/3] two", "2026-01-02T00:00:00Z")
+add_job("z0000001", "Zeta standalone", "2026-01-04T00:00:00Z")
+${body}
+`]);
+    return Object.fromEntries(
+      stdout.trim().split("\n").map((l) => {
+        const i = l.indexOf("=");
+        return [l.slice(0, i), l.slice(i + 1)];
+      }),
+    );
+  };
+
+  it("prepare_rows puts a new chain step on its chain's tier", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, json
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+def job(jid, name, created):
+    return {"_id": jid, "name": name, "state": "done",
+            "createdAt": created, "updatedAt": created}
+
+jobs = [
+    job("a0000001", "Alpha [1/3] one", "2026-01-01T00:00:00Z"),
+    job("a0000002", "Alpha [2/3] two", "2026-01-02T00:00:00Z"),
+    job("a0000003", "Alpha [3/3] three", "2026-01-05T00:00:00Z"),
+    job("z0000001", "Zeta standalone", "2026-01-04T00:00:00Z"),
+]
+rows = mod.prepare_rows(
+    jobs, {}, {"a0000001"}, current_set={"a0000002"},
+    expanded_chains={"Alpha"},
+)
+print("KINDS=" + json.dumps([r["kind"] for r in rows]))
+print("NEW_PINNED=" + str([r for r in rows if r["id"] == "a0000003"][0]["pinned"]))
+print("NEW_CURRENT=" + str([r for r in rows if r["id"] == "a0000003"][0]["current"]))
+print("STANDALONE=" + str([r for r in rows if r["id"] == "z0000001"][0]["pinned"]))
+
+# an untouched chain stays on the regular tier
+rows2 = mod.prepare_rows(jobs, {}, set(), expanded_chains={"Alpha"})
+print("UNPINNED=" + json.dumps(
+    sorted({r.get("pinned") for r in rows2 if r["kind"] != "separator"})))
+`]);
+    const res = Object.fromEntries(
+      stdout.trim().split("\n").map((l) => {
+        const i = l.indexOf("=");
+        return [l.slice(0, i), l.slice(i + 1)];
+      }),
+    );
+    // header + 3 steps together, then the separator, then the standalone job
+    expect(JSON.parse(res.KINDS)).toEqual([
+      "chain_header", "chain_step", "chain_step", "chain_step",
+      "separator", "job",
+    ]);
+    expect(res.NEW_PINNED).toBe("True");
+    expect(res.NEW_CURRENT).toBe("True");
+    expect(res.STANDALONE).toBe("False");
+    expect(JSON.parse(res.UNPINNED)).toEqual([false]);
+  });
+
+  it("a job that starts into a pinned chain is pinned on the next reload", async () => {
+    const res = await pyDash(`
+write("pins.json", ["a0000001", "a0000002"])
+d = FakeDash()
+add_job("a0000003", "Alpha [3/3] three", "2026-01-05T00:00:00Z")
+d.reload()
+print("PINS=" + json.dumps(sorted(read("pins.json"))))
+print("ROWS=" + json.dumps([r["id"] for r in d.rows]))
+
+# and the chain still pins/unpins as one unit afterwards
+d.cursor = header(d)
+d._action_pin()
+print("FLASH=" + d.flash_msg)
+print("AFTER_UNPIN=" + json.dumps(read("pins.json")))
+`);
+    expect(JSON.parse(res.PINS)).toEqual(["a0000001", "a0000002", "a0000003"]);
+    expect(JSON.parse(res.ROWS)).toEqual([
+      "chain:Alpha", "a0000001", "a0000002", "a0000003", "", "z0000001",
+    ]);
+    expect(res.FLASH).toBe("Unpinned chain (3 steps)");
+    expect(JSON.parse(res.AFTER_UNPIN)).toEqual([]);
+  });
+
+  it("a job that starts into a chain hoisted with c is hoisted too", async () => {
+    const res = await pyDash(`
+write("pins.json", ["z0000001"])
+write("current.json", ["a0000001", "a0000002"])
+d = FakeDash()
+add_job("a0000003", "Alpha [3/3] three", "2026-01-05T00:00:00Z")
+d.reload()
+print("CURRENT=" + json.dumps(sorted(read("current.json"))))
+print("PINS=" + json.dumps(read("pins.json")))
+print("TIERS=" + json.dumps([
+    [r["id"], r.get("current"), r.get("pinned")] for r in d.rows]))
+
+d.cursor = header(d)
+d._action_current()
+print("FLASH=" + d.flash_msg)
+print("AFTER=" + json.dumps(read("current.json")))
+`);
+    expect(JSON.parse(res.CURRENT)).toEqual([
+      "a0000001", "a0000002", "a0000003",
+    ]);
+    // the standalone pinned job is left alone
+    expect(JSON.parse(res.PINS)).toEqual(["z0000001"]);
+    expect(JSON.parse(res.TIERS)).toEqual([
+      ["chain:Alpha", true, false],
+      ["a0000001", true, false],
+      ["a0000002", true, false],
+      ["a0000003", true, false],
+      ["", false, false],
+      ["z0000001", false, true],
+    ]);
+    expect(res.FLASH).toBe("Unmarked chain (3 steps) current task");
+    expect(JSON.parse(res.AFTER)).toEqual([]);
+  });
+
+  it("chains nobody pinned are left alone and nothing is rewritten", async () => {
+    const res = await pyDash(`
+write("pins.json", ["z0000001"])
+d = FakeDash()
+add_job("a0000003", "Alpha [3/3] three", "2026-01-05T00:00:00Z")
+d.reload()
+print("PINS=" + json.dumps(read("pins.json")))
+print("CURRENT_FILE=" + str((JOBS_DIR / "current.json").exists()))
+print("CHAIN_PINNED=" + str(d.rows[[i for i, r in enumerate(d.rows)
+    if r["kind"] == mod.ROW_CHAIN_HEADER][0]]["pinned"]))
+`);
+    expect(JSON.parse(res.PINS)).toEqual(["z0000001"]);
+    expect(res.CURRENT_FILE).toBe("False");
+    expect(res.CHAIN_PINNED).toBe("False");
+  });
+});
+
+describe("dash refresh hotkey", () => {
+  const pyDash = async (body: string): Promise<string> => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+${body}
+`]);
+    return stdout;
+  };
+
+  it("r calls _action_refresh in the main list and the zombie view", async () => {
+    const out = await pyDash(`
+def make(handler):
+    calls = []
+    d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
+                              scr=None, flash_msg="")
+    d._action_refresh = lambda: calls.append("refresh")
+    d._handle = types.MethodType(handler, d)
+    return d, calls
+
+d, calls = make(mod.Dashboard._handle_key)
+print("MAIN=" + str(d._handle(ord("r")) is True and calls == ["refresh"]))
+
+d, calls = make(mod.Dashboard._handle_zombie_key)
+print("ZOMBIE=" + str(d._handle(ord("r")) is True and calls == ["refresh"]))
+`);
+    expect(out.trim().split("\n")).toEqual(["MAIN=True", "ZOMBIE=True"]);
+  });
+
+  it("_action_refresh reloads and keeps the cursor on the same job", async () => {
+    const out = await pyDash(`
+class FakeDash(mod.Dashboard):
+    def __init__(self):
+        self.rows = [{"id": "a"}, {"id": "b"}, {"id": "c"}]
+        self.cursor = 2          # on "c"
+        self.flash_msg = ""
+        self.total_jobs = 3
+        self.reloaded = 0
+    def reload(self):
+        self.reloaded += 1
+        # a new job appeared at the top, so "c" shifts down a row
+        self.rows = [{"id": "new"}, {"id": "a"}, {"id": "b"}, {"id": "c"}]
+        self.total_jobs = 4
+    def _clamp_scroll(self):
+        pass
+
+d = FakeDash()
+d._action_refresh()
+print("RELOADED=" + str(d.reloaded))
+print("CURSOR=" + str(d.cursor))
+print("FLASH=" + d.flash_msg)
+
+# empty list: no cursor to keep, still reloads without blowing up
+e = FakeDash()
+e.rows = []
+e.cursor = 0
+e._action_refresh()
+print("EMPTY_RELOADED=" + str(e.reloaded))
+`);
+    const res = Object.fromEntries(
+      out.trim().split("\n").map((l) => l.split("=") as [string, string]),
+    );
+    expect(res.RELOADED).toBe("1");
+    expect(res.CURSOR).toBe("3");
+    expect(res.FLASH).toBe("Refreshed — 4 job(s)");
+    expect(res.EMPTY_RELOADED).toBe("1");
+  });
+
+  it("r is documented in the help screen and both footers", async () => {
+    const out = await pyDash(`
+print("HELP" if any(k == "r" for _, keys in mod.Dashboard.HELP_SECTIONS
+                    for k, _ in keys) else "no")
+src = inspect.getsource(mod.Dashboard.draw)
+print("FOOTERS" if src.count("r=refresh") == 2 else "no")
+`);
+    expect(out.trim().split("\n")).toEqual(["HELP", "FOOTERS"]);
   });
 });
