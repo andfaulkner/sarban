@@ -31,6 +31,7 @@ Hotkeys
 - [x] Get rid of "ctrl-A" hotkey for select all (it doesn't work and has no use)
 - [x] Remove navigation with j and k keys
 - [x] `r` hotkey refreshes the list - re-reads jobs, pins and the sidecar from disk, keeps the cursor on the same row, flashes the new job count. Works in the zombie view too.
+- [x] Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump the cursor 10 jobs down / up - vim/less/fzf convention, counts jobs rather than raw rows so group headers don't shorten the jump. Works in the zombie view too.
 
 New jobs
 - [x] Fix pasting multi-line text into the "new job" prompt submitting the job - bracketed paste mode (ESC[200~/201~) now drains the full paste as a block; in the editor it's inserted as text (CRs become newlines), on the main dashboard it's discarded with a flash message
