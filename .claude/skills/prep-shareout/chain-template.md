@@ -25,6 +25,11 @@ effort: low
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 
 You are step 1 of a 4-step chain preparing material for the payments monthly shareout (covering work since {{SINCE}}). Your working directory is the ai-workspace root.
 
@@ -66,6 +71,11 @@ effort: low
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 
 You are step 2 of a 4-step chain preparing material for the payments monthly shareout. Working directory is the ai-workspace root.
 
@@ -104,6 +114,11 @@ effort: medium
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 
 You are step 3 of a 4-step chain preparing material for the payments monthly shareout. Working directory is the ai-workspace root.
 
@@ -149,6 +164,11 @@ effort: high
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 
 You are step 4 (final) of a 4-step chain preparing material for the payments monthly shareout. Working directory is the ai-workspace root.
 
