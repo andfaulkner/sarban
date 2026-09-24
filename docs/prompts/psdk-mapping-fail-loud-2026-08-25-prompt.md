@@ -30,6 +30,11 @@ effort: medium
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 
 **Task:** Read `docs/investigations/beng-staging-payment-failure-20260825.md` in full
 (especially the "Follow-up Investigation" and "Fix decision" sections). Then:
@@ -78,6 +83,11 @@ effort: high
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 
 **Task:** Read the ticket doc created by Step 1
 (`docs/tickets/paym/paym-*-psdk-mapping-fail-loud.md`) and the investigation doc it

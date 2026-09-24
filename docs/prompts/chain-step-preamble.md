@@ -7,6 +7,11 @@ step's prompt body — after the step's `## heading` and any metadata lines
 (`model:`, `effort:`, `permissions:`, `preflight:`), before the step's task
 text.
 
+Constraint 5 (the closing `result:` line) is what lets `./cb chain` detect that
+a step finished. A background agent's state is inferred from the wording of its
+last message; a bare `result:` line on the last line is the one shape that
+resolves deterministically to "done".
+
 This file is deliberately named without the `-prompt.md` suffix so the
 `./cb chain` picker does not list it as a runnable chain.
 
@@ -29,4 +34,9 @@ This file is deliberately named without the `-prompt.md` suffix so the
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->

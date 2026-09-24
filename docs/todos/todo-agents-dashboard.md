@@ -31,6 +31,7 @@ Hotkeys
 - [x] Get rid of "ctrl-A" hotkey for select all (it doesn't work and has no use)
 - [x] Remove navigation with j and k keys
 - [x] `r` hotkey refreshes the list - re-reads jobs, pins and the sidecar from disk, keeps the cursor on the same row, flashes the new job count. Works in the zombie view too.
+- [x] The list auto-refreshes every 30s - the idle tick polls the jobs dir, so jobs that start, change state or finish show up without pressing `r`. Silent (keeps the cursor, never stomps a flash message), paused while a search is being typed, and shown as `auto:30s` on the title row. `CB_AGENTS_REFRESH_SECS` changes the interval, 0 turns it off. Works in the zombie view too.
 - [x] Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump the cursor 10 jobs down / up - vim/less/fzf convention, counts jobs rather than raw rows so group headers don't shorten the jump. Works in the zombie view too.
 
 New jobs
