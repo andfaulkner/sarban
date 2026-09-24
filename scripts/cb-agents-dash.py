@@ -16,6 +16,10 @@ Mouse: click a column header to sort by it, click a job row to open it,
 scroll wheel moves the cursor. Pinned jobs always sort to the top, and
 p toggles the pin on the current/selected jobs. q/Esc/Ctrl-C quits.
 
+The table polls the jobs dir every 30s so a job that starts, changes state
+or finishes shows up on its own; r forces a reload. Set
+CB_AGENTS_REFRESH_SECS to change the interval, or 0 to turn polling off.
+
 Non-interactive modes (for testing):
   --render         Plain-text table to stdout
   --render-json    Row data as JSON to stdout
@@ -69,6 +73,24 @@ ZOMBIE_STATES = {"blocked", "working"}
 # How many jobs Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump past. Fixed
 # rather than half-a-screen so the distance is the same on every terminal.
 JUMP_ROWS = 10
+
+# Seconds between automatic reloads of the job list. The main table and the
+# zombie sub-view poll the jobs dir on their idle tick, so state changes show
+# up without pressing r. CB_AGENTS_REFRESH_SECS overrides it; 0 or less turns
+# polling off (tests set it to keep the loop deterministic).
+AUTO_REFRESH_SECS = 30
+
+
+def auto_refresh_secs():
+    """Poll interval in seconds. 0 means auto-refresh is switched off."""
+    raw = os.environ.get("CB_AGENTS_REFRESH_SECS", "").strip()
+    if not raw:
+        return AUTO_REFRESH_SECS
+    try:
+        secs = float(raw)
+    except ValueError:
+        return AUTO_REFRESH_SECS
+    return secs if secs > 0 else 0
 
 # Column-header layout for the job table. Concatenated labels must render the
 # exact header line; the second element is the SORT_MODES key a mouse click on
@@ -1369,6 +1391,92 @@ def _get_system_ram() -> str:
     return text
 
 
+# ── Claude rate limits (5h / 7d) ────────────────────────────────────────────
+# The statusline script (.claude/statusline.sh) receives rate_limits on stdin
+# from Claude Code and mirrors them into this file. The dashboard never gets
+# that stdin, so it reads the mirror instead.
+
+RATE_LIMITS_FILE = Path.home() / ".claude" / "aiw-rate-limits.json"
+RATE_LIMITS_STALE_SECS = 15 * 60
+
+_rate_cache: dict = {"segs": [], "ts": 0.0}
+
+
+def _rate_color(pct: float) -> int:
+    """Same thresholds as the statusline: red >= 90, yellow >= 70."""
+    if pct >= 90:
+        return C_RED
+    if pct >= 70:
+        return C_YELLOW
+    return C_GREEN
+
+
+def _fmt_reset(resets_at, now: float) -> str:
+    """'14:30' when the window resets today, else 'Mon 09:00'."""
+    try:
+        t = time.localtime(float(resets_at))
+    except (TypeError, ValueError, OverflowError):
+        return ""
+    today = time.localtime(now)
+    if (t.tm_year, t.tm_yday) == (today.tm_year, today.tm_yday):
+        return time.strftime("%H:%M", t)
+    return time.strftime("%a %H:%M", t)
+
+
+def format_rate_limits(data, now=None) -> list:
+    """Turn the statusline mirror into [(text, color_pair), ...] segments.
+
+    Windows whose resets_at has passed are dropped (Claude Code does the
+    same). Returns [] when nothing is displayable. Appends a dim age note
+    when the mirror hasn't been refreshed for RATE_LIMITS_STALE_SECS.
+    """
+    if now is None:
+        now = time.time()
+    if not isinstance(data, dict):
+        return []
+    rl = data.get("rate_limits") or {}
+    segs: list = []
+    for key, label in (("five_hour", "5h"), ("seven_day", "7d")):
+        win = rl.get(key) or {}
+        pct = win.get("used_percentage")
+        if not isinstance(pct, (int, float)):
+            continue
+        resets_at = win.get("resets_at")
+        if isinstance(resets_at, (int, float)) and resets_at <= now:
+            continue
+        if segs:
+            segs.append(("  ", C_DIM))
+        segs.append((f"{label}: {pct:.0f}%", _rate_color(pct)))
+        reset = _fmt_reset(resets_at, now) if resets_at is not None else ""
+        if reset:
+            segs.append((f" ({reset})", C_DIM))
+    if not segs:
+        return []
+    updated = data.get("updated_at")
+    if isinstance(updated, (int, float)):
+        age = now - updated
+        if age > RATE_LIMITS_STALE_SECS:
+            mins = int(age // 60)
+            age_txt = f"{mins}m" if mins < 120 else f"{mins // 60}h"
+            segs.append((f"  ({age_txt} old)", C_DIM))
+    return segs
+
+
+def _get_rate_limits() -> list:
+    """Read RATE_LIMITS_FILE and format it, cached for 5 s."""
+    now = time.monotonic()
+    if now - _rate_cache["ts"] < 5:
+        return _rate_cache["segs"]
+    segs: list = []
+    try:
+        with open(RATE_LIMITS_FILE) as f:
+            segs = format_rate_limits(json.load(f))
+    except Exception:
+        pass
+    _rate_cache.update(segs=segs, ts=now)
+    return segs
+
+
 # Executable names folded into a single row in the top-memory modal.
 _MEM_GROUP_ALIASES = {
     "claude bg-spare": "claude bg-spare + bg-pty-host",
@@ -1523,6 +1631,7 @@ class Dashboard:
         self.handoff_exit = False
         self.zombie_mode = False  # z: showing the zombie sub-view
         self.hidden_columns = set(_load_dash_prefs().get("hidden_columns", []))
+        self.last_reload = time.monotonic()  # restamped by reload()
 
         self._paste_buf = None  # set by _drain_paste when bracketed paste arrives
 
@@ -1608,6 +1717,7 @@ class Dashboard:
             json.dump(ids, f)
 
     def reload(self):
+        self.last_reload = time.monotonic()
         self.jobs = _helper.read_jobs(self.jobs_dir)
         self.sidecar = _helper.load_sidecar(self.sidecar_path)
         self.pins = _helper.read_pins(self.jobs_dir)
@@ -1725,6 +1835,7 @@ class Dashboard:
                 self.draw()
                 ch = self._getch()
                 if ch == -1:
+                    self._maybe_auto_refresh()
                     continue
                 if self.flash_msg:
                     self.flash_msg = ""
@@ -2419,6 +2530,9 @@ class Dashboard:
             "  (oldest first)" if self.zombie_mode
             else f"  sort:{sort_name}  group:{group_name}"
         )
+        every = auto_refresh_secs()
+        if every:
+            opts += f"  auto:{every:g}s"
         self._safe_addstr(
             0, len(title) + len(counts), opts,
             curses.color_pair(C_DIM) | curses.A_DIM
@@ -2426,9 +2540,23 @@ class Dashboard:
 
         # System RAM — a few spaces to the right of the sort/group options
         ram_text = _get_system_ram()
+        rx = len(title) + len(counts) + len(opts) + 4
         if ram_text:
-            rx = len(title) + len(counts) + len(opts) + 4
             self._safe_addstr(0, rx, ram_text, curses.color_pair(C_DIM))
+            rx += len(ram_text) + 3
+
+        # Claude rate limits (5h / 7d) — right of RAM, mirrored from the
+        # statusline via ~/.claude/aiw-rate-limits.json
+        rate_segs = _get_rate_limits()
+        if rate_segs:
+            self._safe_addstr(0, rx, "Claude ", curses.color_pair(C_DIM))
+            rx += len("Claude ")
+            for text, cp in rate_segs:
+                attr = curses.color_pair(cp)
+                if cp != C_DIM:
+                    attr |= curses.A_BOLD
+                self._safe_addstr(0, rx, text, attr)
+                rx += len(text)
 
         # Search bar or flash message
         y = 1
@@ -3812,6 +3940,7 @@ class Dashboard:
         ]),
         ("Elsewhere", [
             ("r", "Refresh: re-read jobs from disk"),
+            ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: blocked / working jobs, oldest first"),
             ("S", "Settings (tag colours, columns)"),
             ("m", "Top processes by memory (system-wide)"),
@@ -4473,6 +4602,30 @@ class Dashboard:
                 self._rebuild_rows()
                 return
 
+    def _maybe_auto_refresh(self):
+        """
+        Idle-tick poll. Once AUTO_REFRESH_SECS has passed, re-read jobs,
+        pins and the sidecar from disk so the table keeps up with jobs
+        that start, change state or finish while the dashboard sits open.
+
+        Silent by design: it holds the cursor on the same job and leaves
+        flash_msg alone, so a poll never stomps the message from the last
+        action. Skipped while a search is being typed, so rows do not move
+        under a half-finished query.
+
+        Returns True when a reload actually happened.
+        """
+        every = auto_refresh_secs()
+        if not every or self.searching:
+            return False
+        if time.monotonic() - self.last_reload < every:
+            return False
+        keep_id = self.rows[self.cursor]["id"] if self.rows else None
+        self.reload()
+        if keep_id:
+            self._select_by_id(keep_id)
+        return True
+
     def _action_refresh(self):
         """r: re-read jobs, pins and sidecar from disk, keeping the cursor
         on whatever row it was on."""
@@ -4507,6 +4660,7 @@ class Dashboard:
                 self.draw()
                 ch = self._getch()
                 if ch == -1:
+                    self._maybe_auto_refresh()
                     continue
                 if self.flash_msg:
                     self.flash_msg = ""
