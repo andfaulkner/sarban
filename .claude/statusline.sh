@@ -13,6 +13,23 @@ RATE_5H=$(echo "$input" | jq -r '.rate_limits.five_hour.used_percentage // empty
 RATE_7D=$(echo "$input" | jq -r '.rate_limits.seven_day.used_percentage // empty')
 EFFORT=$(echo "$input" | jq -r '.effort.level // empty')
 
+# Persist the rate-limit windows so tools that don't get statusline stdin
+# (e.g. `./cb agents`) can show them. Atomic write so readers never see a
+# partial file. Skipped when rate_limits is absent (API-key / gateway users).
+RATE_CACHE="$HOME/.claude/aiw-rate-limits.json"
+RATE_JSON=$(echo "$input" | jq -c '.rate_limits // empty' 2>/dev/null)
+if [ -n "$RATE_JSON" ] && [ "$RATE_JSON" != "{}" ]; then
+  SESSION_ID=$(echo "$input" | jq -r '.session_id // empty')
+  RATE_TMP="${RATE_CACHE}.tmp.$$"
+  if jq -nc --argjson rl "$RATE_JSON" --arg sid "$SESSION_ID" \
+      '{rate_limits: $rl, updated_at: now | floor, session_id: $sid}' \
+      > "$RATE_TMP" 2>/dev/null; then
+    mv -f "$RATE_TMP" "$RATE_CACHE" 2>/dev/null || rm -f "$RATE_TMP"
+  else
+    rm -f "$RATE_TMP"
+  fi
+fi
+
 # Colors
 WHITE='\033[97m'
 PURPLE='\033[35m'
