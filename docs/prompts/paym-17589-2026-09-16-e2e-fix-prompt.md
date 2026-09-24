@@ -54,6 +54,11 @@ effort: medium
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->
 
 Ticket PAYM-17589. Plan doc: `docs/tickets/paym/paym-17589-e2e-local-failures.md`. It does not exist
@@ -149,6 +154,11 @@ effort: high
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->
 
 Ticket PAYM-17589. Plan doc: `docs/tickets/paym/paym-17589-e2e-local-failures.md`. Read it in full,
@@ -225,6 +235,11 @@ preflight: gh
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->
 
 Ticket PAYM-17589. Plan doc: `docs/tickets/paym/paym-17589-e2e-local-failures.md`. Read it in full,

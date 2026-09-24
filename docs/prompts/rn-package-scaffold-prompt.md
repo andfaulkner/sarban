@@ -28,6 +28,11 @@ Plan doc for every step: `docs/tickets/paym/paym-17456-rn-package-scaffold.md`. 
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->
 
 **Plan doc:** `docs/tickets/paym/paym-17456-rn-package-scaffold.md`. Read it in full first. All shell commands below run inside `repos/payment-sdk-workspaces` unless stated otherwise.
@@ -68,6 +73,11 @@ effort: high
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->
 
 **Plan doc:** `docs/tickets/paym/paym-17456-rn-package-scaffold.md`. Read it in full first. All shell commands run inside `repos/payment-sdk-workspaces`; confirm `git branch --show-current` prints `feat/PAYM-17456-rn-package-scaffold` before touching anything.
@@ -106,6 +116,11 @@ effort: high
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->
 
 **Plan doc:** `docs/tickets/paym/paym-17456-rn-package-scaffold.md`. Read it in full first. All shell commands run inside `repos/payment-sdk-workspaces` on branch `feat/PAYM-17456-rn-package-scaffold`.
@@ -143,6 +158,11 @@ effort: high
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->
 
 **Plan doc:** `docs/tickets/paym/paym-17456-rn-package-scaffold.md`. Read it in full first. All shell commands run inside `repos/payment-sdk-workspaces` on branch `feat/PAYM-17456-rn-package-scaffold`.
@@ -181,6 +201,11 @@ effort: high
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->
 
 **Plan doc:** `docs/tickets/paym/paym-17456-rn-package-scaffold.md`. Read it in full first. All shell commands run inside `repos/payment-sdk-workspaces` on branch `feat/PAYM-17456-rn-package-scaffold`.
@@ -219,6 +244,11 @@ effort: high
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->
 
 **Plan doc:** `docs/tickets/paym/paym-17456-rn-package-scaffold.md`. Read it in full first, especially the "Root registration spec" section. All shell commands run inside `repos/payment-sdk-workspaces` on branch `feat/PAYM-17456-rn-package-scaffold`.
@@ -260,6 +290,11 @@ preflight: gh
    `## Status — YYYY-MM-DD — step N: <name>`) recording what was done, what was
    verified, and anything the next step needs. Use today's real date. If the
    step has no plan doc, put the same summary in your final message instead.
+5. **End your final message with a `result:` line.** The very last line must be
+   `result: <one-line summary of what this step did>` — nothing after it, not a
+   sign-off, not a question, not a tool tally. The chain reads that line to know
+   the step finished. Without it the runner has to infer completion from how
+   your closing sentence is phrased, which is what makes chains stall.
 <!-- END CHAIN-STEP-PREAMBLE -->
 
 **Plan doc:** `docs/tickets/paym/paym-17456-rn-package-scaffold.md`. Read it in full first, including every status section from steps 1-6. All shell commands run inside `repos/payment-sdk-workspaces` on branch `feat/PAYM-17456-rn-package-scaffold`.
