@@ -772,6 +772,18 @@ def _chain_header_text(row):
     return text
 
 
+def rename_chain_step(name, new_chain):
+    """
+    Rewrite the chain-title part of a step name, keeping the step marker
+    and the rest: "Old [2/5] Step 2: x" -> "New [2/5] Step 2: x". A name
+    that isn't a chain step comes back unchanged.
+    """
+    m = _helper.match_chain(name)
+    if not m:
+        return name
+    return new_chain + name[m.end(1):]
+
+
 def _build_chain_rows(enriched, expanded_chains):
     clusters, standalone = _cluster_chains(enriched)
 
@@ -3770,6 +3782,9 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if row.get("kind") == ROW_CHAIN_HEADER:
+            self._rename_chain(row)
+            return
         if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
             return
         jid = row["id"]
@@ -3780,22 +3795,34 @@ class Dashboard:
         if not new_name:
             return
 
+        problem = self._write_job_name(jid, new_name)
+        if problem:
+            self.flash_msg = problem
+            return
+
+        self.reload()
+        self._select_by_id(jid)
+        self.flash_msg = f"Renamed → {new_name[:50]}"
+
+    def _write_job_name(self, jid, new_name):
+        """
+        Write new_name into the job's state.json and note the rename in
+        the sidecar (original name, timestamp, [CAT] prefix). Returns None
+        on success, else the flash message explaining why nothing changed.
+        """
         state_file = self.jobs_dir / jid / "state.json"
         if not state_file.exists():
-            self.flash_msg = "state.json not found"
-            return
+            return "state.json not found"
 
         try:
             with open(state_file) as f:
                 sdata = json.load(f)
         except (OSError, json.JSONDecodeError):
-            self.flash_msg = "Failed to read state.json"
-            return
+            return "Failed to read state.json"
 
         old_name = sdata.get("name", "")
         if old_name == new_name:
-            self.flash_msg = "Name unchanged"
-            return
+            return "Name unchanged"
 
         sdata["name"] = new_name
         sdata["nameSource"] = "user"
@@ -3813,10 +3840,58 @@ class Dashboard:
         if cat_match:
             self.sidecar[jid]["category"] = cat_match.group(1)
         _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        return None
 
+    def _rename_chain(self, row):
+        """
+        Ctrl-R on a chain header: rename the whole chain. The title part of
+        every step's name is rewritten ("Old [n/m] rest" -> "New [n/m]
+        rest") so the steps keep clustering under one header, the
+        expanded/collapsed state follows the new name, and the cursor
+        lands back on the renamed header.
+        """
+        old = row["name"]
+        new = self._input_prompt("Rename chain", initial=old)
+        if new is None:
+            return
+        new = new.strip()
+        if not new or new == old:
+            self.flash_msg = "Name unchanged"
+            return
+
+        renamed = 0
+        failed = 0
+        for jid in row.get("step_ids", []):
+            state_file = self.jobs_dir / jid / "state.json"
+            try:
+                with open(state_file) as f:
+                    step_name = json.load(f).get("name", "")
+            except (OSError, json.JSONDecodeError):
+                failed += 1
+                continue
+            new_step = rename_chain_step(step_name, new)
+            if new_step == step_name:
+                failed += 1
+                continue
+            if self._write_job_name(jid, new_step) is None:
+                renamed += 1
+            else:
+                failed += 1
+
+        if renamed == 0:
+            self.flash_msg = "Rename failed: no step could be renamed"
+            return
+
+        if old in self.expanded_chains:
+            self.expanded_chains.discard(old)
+            self.expanded_chains.add(new)
         self.reload()
-        self._select_by_id(jid)
-        self.flash_msg = f"Renamed → {new_name[:50]}"
+        self._persist_expanded()
+        self._select_by_id(f"chain:{new}")
+        msg = f"Renamed chain ({renamed} steps) → {new[:40]}"
+        if failed:
+            msg += f" ({failed} step(s) skipped)"
+        self.flash_msg = msg
 
     def _action_stop(self):
         ids = self._resolve_ids(self._get_action_ids())
@@ -3935,7 +4010,7 @@ class Dashboard:
             ("n", "New background job"),
             ("d", "Duplicate: relaunch with the same prompt"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
-            ("Ctrl-R", "Rename"),
+            ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
             ("K", "Stop a running job"),
             ("a", "Archive (done / failed / stopped only)"),
             ("x", "Delete (stops first if running)"),

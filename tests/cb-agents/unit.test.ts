@@ -2889,3 +2889,142 @@ describe("dash chain header glyph", () => {
     expect(plain).not.toContain("⛓️");
   });
 });
+
+describe("dash chain rename", () => {
+  const pyDash = async (body: string): Promise<Record<string, string>> => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, json, os, tempfile, pathlib
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+mod.DASH_PREFS_FILE = pathlib.Path(tempfile.mkdtemp()) / "prefs.json"
+
+class FakeScr:
+    def getmaxyx(self): return (30, 100)
+
+class FakeDash(mod.Dashboard):
+    def __init__(self, answer):
+        self.scr = FakeScr()
+        self.jobs_dir = pathlib.Path('${"__JOBS__"}')
+        self.sidecar_path = pathlib.Path('${"__SIDECAR__"}')
+        self.answer = answer
+        self.sort_idx = 0; self.group_idx = 0; self.search = ""
+        self.expanded_chains = set()
+        self.selected = set()
+        self.cursor = 0; self.scroll = 0; self.flash_msg = ""
+        self.handoff_exit = False; self.zombie_mode = False
+        self.reload()
+    def _clamp_scroll(self): pass
+    def _read_current(self): return []
+    def _input_prompt(self, prompt_text, allow_empty=False, initial=""):
+        self.prompt_seen = (prompt_text, initial)
+        return self.answer
+
+def names():
+    out = {}
+    for d in sorted(os.listdir('${"__JOBS__"}')):
+        sf = os.path.join('${"__JOBS__"}', d, "state.json")
+        if os.path.isfile(sf):
+            out[d] = json.load(open(sf))["name"]
+    return out
+
+def header_index(d, name):
+    return [i for i, r in enumerate(d.rows)
+            if r["kind"] == mod.ROW_CHAIN_HEADER and r["name"] == name][0]
+${body}
+`.replace(/__JOBS__/g, jobsDir).replace(/__SIDECAR__/g, sidecarPath)]);
+    return Object.fromEntries(
+      stdout.trim().split("\n").map((l) => {
+        const i = l.indexOf("=");
+        return [l.slice(0, i), l.slice(i + 1)];
+      }),
+    );
+  };
+
+  it("rename_chain_step swaps the title and keeps the step marker", async () => {
+    const res = await pyDash(`
+print("A=" + mod.rename_chain_step("[C] Old title [2/5] Step 2: do x", "[C] New"))
+print("B=" + mod.rename_chain_step("Old Chain [1/3] first", "New"))
+print("C=" + mod.rename_chain_step("Not a chain", "New"))
+`);
+    expect(res.A).toBe("[C] New [2/5] Step 2: do x");
+    expect(res.B).toBe("New Chain [1/3] first");
+    expect(res.C).toBe("Not a chain");
+  });
+
+  it("Ctrl-R on a chain header renames every step and keeps them clustered", async () => {
+    makeJob("a0000001", { name: "[C] Alpha [1/2] Step 1: one" });
+    makeJob("a0000002", { name: "[C] Alpha [2/2] Step 2: two" });
+    makeJob("b0000001", { name: "[C] Beta [1/1] only" });
+    makeJob("d0000001", { name: "Plain job" });
+    const res = await pyDash(`
+d = FakeDash("[C] Alpha renamed")
+d.expanded_chains = {"[C] Alpha"}
+d._rebuild_rows()
+d.cursor = header_index(d, "[C] Alpha")
+d._action_rename()
+print("PROMPT=" + json.dumps(d.prompt_seen))
+print("NAMES=" + json.dumps(names(), sort_keys=True))
+print("FLASH=" + d.flash_msg)
+print("EXPANDED=" + json.dumps(sorted(d.expanded_chains)))
+print("CURSOR=" + d.rows[d.cursor]["id"])
+print("HEADERS=" + json.dumps([r["name"] for r in d.rows if r["kind"] == mod.ROW_CHAIN_HEADER]))
+sc = json.load(open('${"__SIDECAR__"}'))
+print("SIDECAR=" + json.dumps({k: v.get("originalName") for k, v in sc.items()}, sort_keys=True))
+`);
+    expect(JSON.parse(res.PROMPT)).toEqual(["Rename chain", "[C] Alpha"]);
+    expect(JSON.parse(res.NAMES)).toEqual({
+      a0000001: "[C] Alpha renamed [1/2] Step 1: one",
+      a0000002: "[C] Alpha renamed [2/2] Step 2: two",
+      b0000001: "[C] Beta [1/1] only",
+      d0000001: "Plain job",
+    });
+    expect(res.FLASH).toContain("Renamed chain (2 steps)");
+    expect(JSON.parse(res.EXPANDED)).toEqual(["[C] Alpha renamed"]);
+    expect(res.CURSOR).toBe("chain:[C] Alpha renamed");
+    expect(JSON.parse(res.HEADERS)).toContain("[C] Alpha renamed");
+    expect(JSON.parse(res.HEADERS)).not.toContain("[C] Alpha");
+    expect(JSON.parse(res.SIDECAR)).toEqual({
+      a0000001: "[C] Alpha [1/2] Step 1: one",
+      a0000002: "[C] Alpha [2/2] Step 2: two",
+    });
+  });
+
+  it("Esc, blank and unchanged answers leave the chain alone", async () => {
+    makeJob("a0000001", { name: "Alpha [1/2] one" });
+    makeJob("a0000002", { name: "Alpha [2/2] two" });
+    const res = await pyDash(`
+for label, answer in (("ESC", None), ("SAME", "Alpha"), ("BLANK", "   ")):
+    d = FakeDash(answer)
+    d.cursor = header_index(d, "Alpha")
+    d._action_rename()
+    print(label + "=" + json.dumps([sorted(names().values()), d.flash_msg]))
+`);
+    for (const key of ["ESC", "SAME", "BLANK"]) {
+      const [names, flash] = JSON.parse(res[key]);
+      expect(names).toEqual(["Alpha [1/2] one", "Alpha [2/2] two"]);
+      if (key === "ESC") expect(flash).toBe("");
+      else expect(flash).toBe("Name unchanged");
+    }
+  });
+
+  it("a single step still renames on its own", async () => {
+    makeJob("a0000001", { name: "Alpha [1/2] one" });
+    makeJob("a0000002", { name: "Alpha [2/2] two" });
+    const res = await pyDash(`
+d = FakeDash("Alpha [2/2] two (edited)")
+d.expanded_chains = {"Alpha"}
+d._rebuild_rows()
+d.cursor = [i for i, r in enumerate(d.rows) if r["id"] == "a0000002"][0]
+d._action_rename()
+print("NAMES=" + json.dumps(names(), sort_keys=True))
+print("FLASH=" + d.flash_msg)
+`);
+    expect(JSON.parse(res.NAMES)).toEqual({
+      a0000001: "Alpha [1/2] one",
+      a0000002: "Alpha [2/2] two (edited)",
+    });
+    expect(res.FLASH).toContain("Renamed →");
+  });
+});
