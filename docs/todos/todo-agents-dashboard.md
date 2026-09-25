@@ -68,13 +68,13 @@ Chain
 - [x] Have hotkey to expand and contract chains. Make it clear when chains are contracteds
 - [x] Add ✅ emoji to the right of the ⛓️ icon in the chain header for chains that are complete
 - [x] Ensure chains can only be pinned or sent to the topmost area together - no hoising chained jobs one at a time
-- [ ] When a chain is open, left arrow should collapse it (but left arrow shouldn't expand a chain)
-- [ ] Change Category column for chains to contain `⛓️⛓️⛓️⛓️⛓️`
-- [ ] For chain header rows, keep `⛓️` as the icon. Only use `⛓️⛓️⛓️⛓️⛓️` for chain jobs
+- [x] When a chain is open, left arrow should collapse it (but left arrow shouldn't expand a chain)
+- [x] Change Category column for chains to contain `⛓️⛓️⛓️⛓️⛓️`
+- [x] For chain header rows, keep `⛓️` as the icon. Only use `⛓️⛓️⛓️⛓️⛓️` for chain jobs
 - [x] Persist chain expansion state in the dashboard between each open and
       close of `./cb agents`
 - [x] When a new job starts that matches an existing chain, it nests under that chain's header straight away - including when the chain is pinned or hoisted to the top with `c`, where the new step inherits the chain's tier. Chains can't split across sections.
-- [ ] Add ability to rename entire chains (ctrl-r works when chain header is highlighted)
+- [x] Add ability to rename entire chains (ctrl-r works when chain header is highlighted)
 
 Memory screen
 - [x] In the memory screen (accessed with `m`) allow expanding `(# more)` [e.g. `(7 more)`] when it's selected (press enter or right arrow)
@@ -86,7 +86,7 @@ More
 - [x] Make it possible to copy dashboard items
 - [x] Allow pressing escape from `new job` (opened by pressing `n`) to just exit without prompt, if no text is inputted
 - [x] Allow pasting images in new job prompt [This one is hard - you may want to use Fable] - Ctrl-V in the editor saves the clipboard image to `tmp/agent-images/` and inserts an `[image: /path]` marker; a pasted image-file path (Finder drag) becomes a marker too; at launch markers become `[Image #N]` plus a footer of paths the job reads with its Read tool
-- [ ] Get notifications to open up jobs through `./cb agents` instead of `claude agents`, so when you press the left arrow key inside a job, it goes back to the `./cb agents` dashboard
+- [x] Get notifications to open up jobs through `./cb agents` instead of `claude agents`, so when you press the left arrow key inside a job, it goes back to the `./cb agents` dashboard
 
 ## Status - 2026-09-22 - step: chain group pin/tier/current
 
@@ -311,3 +311,48 @@ step start, and check it appears under the header in the pinned section.
 
 Next: remaining Chain items - the two ⛓️ glyph changes for header vs. step
 rows, left-arrow collapse-only, and renaming a whole chain from its header.
+
+## Status - 2026-09-25 - step: chain header glyph, chain rename, notifications via ./cb agents
+
+Closed out the last five unchecked items. Two of them were already in the
+code and only needed ticking: ← collapses a chain and never expands one
+(`_collapse_chain_at_cursor`), and step rows already show `⛓️⛓️⛓️⛓️⛓️`
+in the Category column. The other three are new work:
+
+- **Header icon** (`scripts/cb-agents-dash.py`): chain header rows now use
+  a single `⛓️` (`CHAIN_HEADER_GLYPH`) next to the ▸/▾ arrow, in both the
+  curses draw path and `--render`. The five-link glyph is only used for
+  step rows.
+- **Rename whole chains**: Ctrl-R on a chain header opens "Rename chain"
+  pre-filled with the chain title. `rename_chain_step(name, new_chain)`
+  rewrites the title part of each step name and keeps the `[n/m] rest`
+  marker, so the steps stay clustered under the new header. The per-step
+  state.json + sidecar write was pulled out of `_action_rename` into
+  `_write_job_name` and is shared by both paths. The expanded/collapsed
+  state follows the new name, the cursor lands on the renamed header, and
+  the flash says "Renamed chain (N steps) → …". Esc, a blank answer or the
+  same name leaves everything untouched.
+- **Notification clicks open via `./cb agents`**: the dash gained
+  `--open <id>`, which writes the supervised `claude attach` hand-off to
+  the resume file and exits 42 before drawing anything. The `cb-agents`
+  loop strips `--open` after the first launch and re-launches with
+  `--select <id>`, so ← inside the job lands on the table with the job
+  selected. `notification-open-job.sh` now runs
+  `cd <dir> && <workspace>/cb agents --open <id>` in the new tab (`CB_BIN`
+  overrides the cb path; `CLAUDE_BIN` is no longer read). The
+  `~/.local/bin/claude` wrapper was left alone (outside the workspace); its
+  in-place fallbacks still run `claude attach` directly. Also added
+  `CB_AGENTS_DASH_BIN` to `scripts/cb-agents` so tests can drive the real
+  loop with a fake dash.
+
+Verified: `py_compile` and `bash -n` clean; 8 new Vitest cases in
+`tests/cb-agents/unit.test.ts` ("dash chain header glyph", "dash chain
+rename", "dash --open launch") pass, and `test_notification_open.py` was
+updated for the new command (plus a `CB_BIN` scenario). `tests/cb-agents/`
+shows the same 9 pre-existing failures as `main` (checked by stashing) -
+prefs-file and editor/PTY harness, unrelated. No TUI harness exists, so a
+live smoke test is still worth doing: click a job notification, press ←
+in the job, confirm the `./cb agents` table appears with the job selected;
+and Ctrl-R on a chain header.
+
+Next: nothing unchecked in this file.
