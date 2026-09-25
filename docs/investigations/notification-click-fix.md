@@ -269,3 +269,19 @@ iTerm restart.
 A real notification click from a live bg agent. Every component up to and
 including the iTerm2 manipulation is verified; the physical click needs a
 human.
+
+## Update 2026-09-25: clicks open the job through `./cb agents`
+
+The tab opened by a notification click now runs `cb agents --open <job-id>`
+instead of `claude attach <job-id>`. The dashboard hands straight off to the
+supervised `claude attach` (the same path as opening a job from the table),
+so pressing ← inside the job lands on the `./cb agents` table with that job
+selected rather than on Claude's built-in `claude agents` view.
+
+- `scripts/hooks/notification-open-job.sh` builds the `cb agents --open`
+  command (`CB_BIN` overrides the `cb` path; `CLAUDE_BIN` is no longer read).
+- `scripts/cb-agents-dash.py` gained `--open <id>`; `scripts/cb-agents`
+  strips the flag after the first launch so the loop doesn't reopen the job.
+- The `~/.local/bin/claude` wrapper is unchanged. Its fallbacks (opener
+  reports we are the only iTerm2 window, or the opener is missing) still run
+  `claude attach` in place, so ← goes to `claude agents` on those paths.

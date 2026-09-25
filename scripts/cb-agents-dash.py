@@ -23,6 +23,10 @@ CB_AGENTS_REFRESH_SECS to change the interval, or 0 to turn polling off.
 Non-interactive modes (for testing):
   --render         Plain-text table to stdout
   --render-json    Row data as JSON to stdout
+
+`--open <job-id>` skips the table and attaches to that job straight away
+(the notification-click path); leaving the job with ← lands on the table
+with that job selected, the same as opening it from the table.
 """
 
 import argparse
@@ -1620,6 +1624,39 @@ def _copy_to_clipboard(text: str) -> bool:
         return False
 
 
+# ── Hand-off to `claude attach` (shared by the table and `--open`) ─────────
+
+
+def attach_handoff_cmd(jid, run_cwd):
+    """Shell command the bash wrapper loop runs to open a job: the
+    cb-agents-attach supervisor around `claude attach <jid>`."""
+    attach = str(SCRIPT_DIR / "cb-agents-attach.py")
+    return (
+        f"{_shell_quote(sys.executable)} {_shell_quote(attach)} "
+        f"{_shell_quote(jid)} --cwd {_shell_quote(run_cwd)}"
+    )
+
+
+def write_handoff(resume_file, jid, run_cwd):
+    """Line 1: command for the wrapper to run. Line 2: job to re-select
+    when the dashboard comes back."""
+    with open(resume_file, "w") as f:
+        f.write(attach_handoff_cmd(jid, run_cwd) + "\n")
+        f.write(jid + "\n")
+
+
+def job_cwd(jobs_dir, jid):
+    """The job's recorded cwd if it still exists, else the current dir."""
+    try:
+        with open(Path(jobs_dir) / jid / "state.json") as f:
+            cwd = json.load(f).get("cwd", "")
+    except (OSError, json.JSONDecodeError, AttributeError):
+        cwd = ""
+    if cwd and os.path.isdir(cwd):
+        return cwd
+    return os.getcwd()
+
+
 class Dashboard:
     # Exit code that signals the bash wrapper to run the resume command.
     EXIT_HANDOFF = 42
@@ -2479,16 +2516,9 @@ class Dashboard:
         run_cwd = row.get("cwd", "")
         if not (run_cwd and os.path.isdir(run_cwd)):
             run_cwd = os.getcwd()
-        attach = str(SCRIPT_DIR / "cb-agents-attach.py")
 
         if self.resume_file:
-            cmd = (
-                f"{_shell_quote(sys.executable)} {_shell_quote(attach)} "
-                f"{_shell_quote(jid)} --cwd {_shell_quote(run_cwd)}"
-            )
-            with open(self.resume_file, "w") as f:
-                f.write(cmd + "\n")
-                f.write(jid + "\n")
+            write_handoff(self.resume_file, jid, run_cwd)
             self.handoff_exit = True
             return
 
@@ -2497,7 +2527,8 @@ class Dashboard:
         curses.endwin()
         try:
             subprocess.run(
-                [sys.executable, attach, jid, "--cwd", run_cwd]
+                [sys.executable, str(SCRIPT_DIR / "cb-agents-attach.py"),
+                 jid, "--cwd", run_cwd]
             )
         except (subprocess.SubprocessError, FileNotFoundError):
             pass
@@ -4818,6 +4849,9 @@ def _build_args():
                    help="Temp file for bash-wrapper hand-off commands")
     p.add_argument("--select", default="",
                    help="Job ID to pre-select on launch (cursor lands here)")
+    p.add_argument("--open", default="",
+                   help="Job ID to attach to straight away (as if opened "
+                        "from the table); ← then returns to the dashboard")
     return p
 
 
@@ -4899,6 +4933,15 @@ def main():
                 print(format_row_plain(r, hidden=hidden))
         return
 
+    open_id = args.open or ""
+    if open_id and args.resume_file and (jobs_dir / open_id).is_dir():
+        # `cb agents --open <id>` (notification clicks): hand off to the
+        # supervised `claude attach` before drawing anything, exactly as
+        # if the job had been opened from the table. The wrapper loop
+        # relaunches the dashboard with the job selected on the way back.
+        write_handoff(args.resume_file, open_id, job_cwd(jobs_dir, open_id))
+        sys.exit(Dashboard.EXIT_HANDOFF)
+
     if not sys.stdin.isatty():
         print("Not a terminal — use --render or --render-json",
               file=sys.stderr)
@@ -4911,7 +4954,7 @@ def main():
     os.environ.setdefault("ESCDELAY", "25")
 
     resume_file = args.resume_file or ""
-    select_id = args.select or ""
+    select_id = args.select or open_id
     handoff = [False]
 
     def curses_main(stdscr):

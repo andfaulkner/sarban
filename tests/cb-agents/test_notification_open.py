@@ -97,8 +97,11 @@ check("A: closes own window", "close-window" in ms, ms)
 opentab = next(c for c in calls if c[0] == "open-tab")
 # open-tab args: <targetId> <cmd>
 check("A: opens tab in target window", opentab[1] == "200", opentab)
-check("A: runs attach for the job",
-      "attach 'abc12345'" in opentab[2] and "cd '/tmp/proj'" in opentab[2],
+check("A: opens the job through cb agents --open",
+      "agents --open 'abc12345'" in opentab[2]
+      and "cd '/tmp/proj'" in opentab[2]
+      and "/cb' agents" in opentab[2]
+      and "attach" not in opentab[2],
       opentab)
 # find-own-window is asked for OUR session uuid (after the "w..:" prefix)
 own = next(c for c in calls if c[0] == "find-own-window")
@@ -136,8 +139,8 @@ check("D: exit 0", rc == 0, f"rc={rc} err={err}")
 check("D: reports new-window", out == "new-window", out)
 check("D: creates a window", "create-window" in ms, ms)
 create = next(c for c in calls if c[0] == "create-window")
-check("D: new window runs the attach command",
-      "attach 'job1234'" in create[1], create)
+check("D: new window runs cb agents --open",
+      "agents --open 'job1234'" in create[1], create)
 
 # ── Scenario E: open-tab fails ─────────────────────────────────────────────
 rc, out, calls, err = run(
@@ -154,6 +157,15 @@ opentab = next(c for c in calls if c[0] == "open-tab")
 check("F: custom command passed through",
       opentab[1] == "400" and opentab[2] == "echo custom-command-here",
       opentab)
+
+# ── Scenario F2: CB_BIN override picks the cb executable ───────────────────
+rc, out, calls, err = run(
+    iterm_session=None, target="400",
+    extra_env={"CB_BIN": "/opt/elsewhere/cb"},
+)
+opentab = next(c for c in calls if c[0] == "open-tab")
+check("F2: CB_BIN used for the command",
+      "'/opt/elsewhere/cb' agents --open 'job1234'" in opentab[2], opentab)
 
 # ── Scenario G: missing job id is a usage error ────────────────────────────
 proc = subprocess.run(["bash", OPENER], capture_output=True, text=True)
