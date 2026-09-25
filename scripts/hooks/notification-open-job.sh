@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Open a background-agent job in a NEW TAB of the user's current iTerm2
-# window and run `claude attach <job-id>` there.
+# window and run `cb agents --open <job-id>` there: the workspace dashboard
+# attaches to the job straight away, and leaving the job with ← lands on
+# the `./cb agents` table (not Claude's built-in `claude agents` view).
 #
 # Two callers:
 #   1. The terminal-notifier click action installed by notification-redirect.sh
@@ -26,9 +28,10 @@
 # Usage: notification-open-job.sh <job-id> [project-dir]
 #
 # Environment:
-#   CLAUDE_BIN        claude executable to use (default: `claude` via PATH)
+#   CB_BIN            the workspace `cb` CLI (default: ../../cb next to this
+#                     script)
 #   CB_OPEN_JOB_CMD   full shell command to run in the tab instead of the
-#                     default `cd <dir> && <claude> attach <id>` (tests)
+#                     default `cd <dir> && <cb> agents --open <id>` (tests)
 #   CB_OSASCRIPT      osascript executable (tests substitute a fake)
 #   CB_CLOSE_DELAY    seconds before closing our throwaway window (default 0.6)
 #
@@ -46,8 +49,8 @@ project_dir="${2:-$HOME/projects/cloudbeds}"
 [[ -z "$job_id" ]] && { echo "usage: $0 <job-id> [project-dir]" >&2; exit 1; }
 
 OSA="${CB_OSASCRIPT:-/usr/bin/osascript}"
-claude_bin="${CLAUDE_BIN:-claude}"
-cmd="${CB_OPEN_JOB_CMD:-cd '$project_dir' && '$claude_bin' attach '$job_id'}"
+cb_bin="${CB_BIN:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/cb}"
+cmd="${CB_OPEN_JOB_CMD:-cd '$project_dir' && '$cb_bin' agents --open '$job_id'}"
 
 # ── Our own window (only when running inside iTerm2) ─────────────────────
 own_window=""

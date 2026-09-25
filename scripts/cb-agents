@@ -96,8 +96,12 @@ fi
 # and automatically re-launch the dashboard when that command exits.
 # The TUI signals a hand-off by writing a shell command to $RESUME_FILE
 # and exiting with code 42.
+#
+# `dash --open <id>` (notification clicks) attaches to the job before the
+# table is ever drawn; the flag only applies to the first launch, so it is
+# stripped before the dashboard is re-launched on the way back.
 if [[ "$1" == "dash" ]]; then
-  DASH="$SCRIPT_DIR/cb-agents-dash.py"
+  DASH="${CB_AGENTS_DASH_BIN:-$SCRIPT_DIR/cb-agents-dash.py}"
   if [[ ! -f "$DASH" ]]; then
     echo -e "${RED}Error: dash not found at $DASH${RESET}" >&2
     exit 1
@@ -106,12 +110,15 @@ if [[ "$1" == "dash" ]]; then
   RESUME_FILE="$(mktemp "${TMPDIR:-/tmp}/cb-agents-resume.XXXXXX")"
   trap 'rm -f "$RESUME_FILE"' EXIT
   SELECT_ID=""
+  DASH_ARGS=("$@")
   while true; do
     SELECT_ARGS=()
     if [[ -n "$SELECT_ID" ]]; then
       SELECT_ARGS=(--select "$SELECT_ID")
     fi
-    python3 "$DASH" --resume-file "$RESUME_FILE" "${SELECT_ARGS[@]}" "$@" || rc=$?
+    python3 "$DASH" --resume-file "$RESUME_FILE" \
+      ${SELECT_ARGS[@]+"${SELECT_ARGS[@]}"} \
+      ${DASH_ARGS[@]+"${DASH_ARGS[@]}"} || rc=$?
     rc=${rc:-0}
     if [[ $rc -ne 42 ]] || [[ ! -s "$RESUME_FILE" ]]; then
       break
@@ -122,6 +129,18 @@ if [[ "$1" == "dash" ]]; then
     eval "$HANDOFF_CMD" || true
     : > "$RESUME_FILE"
     rc=0
+    # --open is a first-launch-only instruction: later launches show the table.
+    KEPT=()
+    skip=0
+    for a in ${DASH_ARGS[@]+"${DASH_ARGS[@]}"}; do
+      if (( skip )); then skip=0; continue; fi
+      case "$a" in
+        --open) skip=1 ;;
+        --open=*) ;;
+        *) KEPT+=("$a") ;;
+      esac
+    done
+    DASH_ARGS=(${KEPT[@]+"${KEPT[@]}"})
   done
   exit 0
 fi

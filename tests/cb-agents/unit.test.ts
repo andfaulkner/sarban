@@ -3028,3 +3028,74 @@ print("FLASH=" + d.flash_msg)
     expect(res.FLASH).toContain("Renamed →");
   });
 });
+
+describe("dash --open launch (notification click path)", () => {
+  it("writes the supervised attach hand-off and exits 42 without a terminal", async () => {
+    const { execaSync } = await import("execa");
+    makeJob("e0000001", { name: "Open me", cwd: fixtureDir });
+    const resumeFile = join(fixtureDir, "resume.txt");
+    writeFileSync(resumeFile, "");
+    let exitCode = 0;
+    try {
+      execaSync("python3", [
+        CB_AGENTS_DASH, "--open", "e0000001", "--resume-file", resumeFile,
+        "--jobs-dir", jobsDir, "--sidecar", sidecarPath,
+      ], { stdin: "ignore" });
+    } catch (err: any) {
+      exitCode = err.exitCode;
+    }
+    expect(exitCode).toBe(42);
+    const [cmd, selectId] = readFileSync(resumeFile, "utf8").trim().split("\n");
+    expect(cmd).toContain("cb-agents-attach.py");
+    expect(cmd).toContain("e0000001");
+    expect(cmd).toContain(`--cwd ${fixtureDir}`);
+    expect(selectId).toBe("e0000001");
+  });
+
+  it("an unknown job id falls back to the normal launch path", async () => {
+    const { execaSync } = await import("execa");
+    const resumeFile = join(fixtureDir, "resume.txt");
+    writeFileSync(resumeFile, "");
+    let exitCode = 0;
+    let stderr = "";
+    try {
+      execaSync("python3", [
+        CB_AGENTS_DASH, "--open", "nope0000", "--resume-file", resumeFile,
+        "--jobs-dir", jobsDir, "--sidecar", sidecarPath,
+      ], { stdin: "ignore" });
+    } catch (err: any) {
+      exitCode = err.exitCode;
+      stderr = err.stderr;
+    }
+    expect(exitCode).toBe(1);
+    expect(stderr).toContain("Not a terminal");
+    expect(readFileSync(resumeFile, "utf8")).toBe("");
+  });
+
+  it("the real cb-agents loop passes --open once, then re-launches with --select", async () => {
+    const { execaSync } = await import("execa");
+    const argLog = join(fixtureDir, "args.log");
+    const fakeDash = join(fixtureDir, "fake-dash.py");
+    writeFileSync(fakeDash, [
+      "import sys",
+      "args = sys.argv[1:]",
+      `with open("${argLog}", "a") as f: f.write(" ".join(args) + "\\n")`,
+      "resume = args[args.index('--resume-file') + 1]",
+      "if '--open' in args:",
+      "    with open(resume, 'w') as f: f.write('true\\n' + args[args.index('--open') + 1] + '\\n')",
+      "    sys.exit(42)",
+      "print('TABLE_SHOWN')",
+    ].join("\n"));
+    const result = execaSync("bash", [CB_AGENTS, "dash", "--open", "job1234", "--sort", "name"], {
+      env: { ...process.env, CB_AGENTS_DASH_BIN: fakeDash },
+    });
+    expect(result.stdout).toContain("TABLE_SHOWN");
+    const launches = readFileSync(argLog, "utf8").trim().split("\n");
+    expect(launches).toHaveLength(2);
+    expect(launches[0]).toContain("--open job1234");
+    expect(launches[0]).toContain("--sort name");
+    expect(launches[1]).not.toContain("--open");
+    expect(launches[1]).toContain("--select job1234");
+    expect(launches[1]).toContain("--sort name");
+  });
+});
