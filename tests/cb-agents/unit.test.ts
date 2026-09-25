@@ -2865,3 +2865,27 @@ print("FOOTERS" if src.count("r=refresh") == 2 else "no")
     expect(out.trim().split("\n")).toEqual(["HELP", "FOOTERS"]);
   });
 });
+
+// ── Chain header glyph, chain rename, --open launch ─────────────────────────
+
+describe("dash chain header glyph", () => {
+  it("header rows get one link, step rows get five", async () => {
+    const { execaSync } = await import("execa");
+    makeJob("c0000001", { name: "Alpha [1/2] one" });
+    makeJob("c0000002", { name: "Alpha [2/2] two" });
+    makeJob("d0000001", { name: "Plain job" });
+    const { stdout } = execaSync("python3", [CB_AGENTS_DASH, "--render", "--expand-chains"], {
+      env: { ...process.env, CB_AGENTS_JOBS_DIR: jobsDir, CB_AGENTS_SIDECAR: sidecarPath },
+    });
+    const lines = stdout.split("\n");
+    const header = lines.find((l) => l.includes("Alpha (2/2 steps"));
+    expect(header).toBeDefined();
+    expect(header).toContain("▾ ⛓️ ");
+    expect(header).not.toContain("⛓️⛓️");
+    const steps = lines.filter((l) => /Alpha \[\d\/2\]/.test(l));
+    expect(steps).toHaveLength(2);
+    for (const s of steps) expect(s).toContain("⛓️⛓️⛓️⛓️⛓️");
+    const plain = lines.find((l) => l.includes("Plain job"));
+    expect(plain).not.toContain("⛓️");
+  });
+});

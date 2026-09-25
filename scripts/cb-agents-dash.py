@@ -61,11 +61,14 @@ ROW_CHAIN_STEP = "chain_step"
 ROW_GROUP_HEADER = "group_header"
 ROW_SEPARATOR = "separator"
 
-# Shown in the Category column for chain headers/steps instead of "[C]".
+# Shown in the Category column for chain step rows instead of "[C]".
 # Five links (10 chars/cells) fit the 12-cell Category column with room to
 # spare - each "⛓️" is a 2-codepoint base+VS16 glyph that also renders as 2
 # terminal cells, so Python len() tracks visual width 1:1 here.
 CHAIN_CATEGORY_GLYPH = "⛓️⛓️⛓️⛓️⛓️"
+# Chain header rows get a single link next to the ▸/▾ arrow; the five-link
+# glyph is reserved for the step rows underneath.
+CHAIN_HEADER_GLYPH = "⛓️"
 
 TERMINAL_STATES = {"done", "failed", "stopped"}
 ZOMBIE_STATES = {"blocked", "working"}
@@ -1190,7 +1193,7 @@ def format_row_plain(row, max_name=55, hidden=None):
         return row["name"]
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
-        return f"  {arrow} {CHAIN_CATEGORY_GLYPH} {_chain_header_text(row)}"
+        return f"  {arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
     indent = "      " if row.get("indent") else "  "
     parts = [indent]
     if "id" not in hidden:
@@ -2658,7 +2661,7 @@ class Dashboard:
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
             prefix = f"  {sel_mark} "
-            glyph = f"{arrow} {CHAIN_CATEGORY_GLYPH} "
+            glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
             text = _chain_header_text(row)
             # Collapsed headers are dimmed (on top of the cursor's reverse
             # video) so the accordion's open/shut state reads at a glance,
