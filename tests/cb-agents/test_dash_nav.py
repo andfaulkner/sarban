@@ -3,7 +3,9 @@
 
 Covers _jump_cursor (Ctrl-D / Ctrl-U / Shift+arrow "jump 10 jobs") and
 decode_csi_arrow, the fallback that turns a raw shifted-arrow escape
-sequence into the KEY_SR / KEY_SF constants ncurses normally supplies.
+sequence into the KEY_SR / KEY_SF constants ncurses normally supplies, and
+decode_csi_key, which turns CSI-u / modifyOtherKeys sequences for Ctrl+letter
+and Shift-Space into the byte the key handler expects.
 
 Run directly:  python3 tests/cb-agents/test_dash_nav.py
 """
@@ -111,6 +113,29 @@ class DecodeCsiArrowTest(unittest.TestCase):
 
     def test_ctrl_letter_sequence_is_not_decoded(self):
         self.assertIsNone(dash.Dashboard.decode_csi_arrow("[114;5u"))
+
+
+class DecodeCsiKeyTest(unittest.TestCase):
+    def test_ctrl_r_csi_u(self):
+        self.assertEqual(dash.Dashboard.decode_csi_key("[114;5u"), 18)
+
+    def test_ctrl_r_modify_other_keys(self):
+        self.assertEqual(dash.Dashboard.decode_csi_key("[27;5;114~"), 18)
+
+    def test_shift_space_modify_other_keys_is_a_space(self):
+        self.assertEqual(dash.Dashboard.decode_csi_key("[27;2;32~"), 32)
+
+    def test_shift_space_csi_u_is_a_space(self):
+        self.assertEqual(dash.Dashboard.decode_csi_key("[32;2u"), 32)
+
+    def test_ctrl_space_is_not_decoded(self):
+        self.assertIsNone(dash.Dashboard.decode_csi_key("[27;5;32~"))
+
+    def test_shift_letter_is_not_decoded(self):
+        self.assertIsNone(dash.Dashboard.decode_csi_key("[27;2;114~"))
+
+    def test_shifted_arrow_is_not_decoded(self):
+        self.assertIsNone(dash.Dashboard.decode_csi_key("[1;2B"))
 
 
 if __name__ == "__main__":
