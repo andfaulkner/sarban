@@ -1496,6 +1496,92 @@ def _get_rate_limits() -> list:
     return segs
 
 
+# ── Claude effort level ─────────────────────────────────────────────────────
+# Jobs launched without --effort run at the effort Claude Code resolves from
+# settings (this is what CLAUDE_EFFORT ends up being in the job's env). Same
+# precedence as Claude Code: project-local, then project, then user settings;
+# within a file, modelSettings[<model>].effortLevel beats effortLevel.
+
+# Same colours as the effort badge in .claude/statusline.sh. Plain text
+# rather than its ⚡ glyph: wide glyphs break the title row's cursor math.
+EFFORT_COLORS = {
+    "low": C_GREEN,
+    "medium": C_YELLOW,
+    "high": C_CYAN,
+    "xhigh": C_MAGENTA,
+    "max": C_RED,
+}
+
+_effort_cache: dict = {"segs": [], "ts": 0.0}
+
+
+def effort_settings_files(project_dir=None) -> list:
+    """Settings files that can set effortLevel, highest precedence first."""
+    project = Path(project_dir) if project_dir else Path.cwd()
+    return [
+        project / ".claude" / "settings.local.json",
+        project / ".claude" / "settings.json",
+        Path.home() / ".claude" / "settings.json",
+    ]
+
+
+def _model_key(model) -> str:
+    """'claude-fable-5-1[1m]' -> 'claude-fable-5-1' (modelSettings key)."""
+    if not isinstance(model, str):
+        return ""
+    return re.sub(r"\[.*\]$", "", model).strip()
+
+
+def resolve_effort(settings_list) -> str:
+    """Effort level from a list of parsed settings dicts (highest first).
+
+    The model is taken from the first file that names one so a per-model
+    override in a lower-precedence file still applies to it. Returns ""
+    when nothing sets an effort level.
+    """
+    dicts = [d for d in settings_list if isinstance(d, dict)]
+    model = ""
+    for d in dicts:
+        model = _model_key(d.get("model"))
+        if model:
+            break
+    for d in dicts:
+        per_model = d.get("modelSettings") or {}
+        if model and isinstance(per_model, dict):
+            entry = per_model.get(model) or {}
+            level = entry.get("effortLevel") if isinstance(entry, dict) else None
+            if isinstance(level, str) and level:
+                return level
+        level = d.get("effortLevel")
+        if isinstance(level, str) and level:
+            return level
+    return ""
+
+
+def format_effort(level) -> list:
+    """Turn an effort level into [(text, color_pair)] for the title row."""
+    if not isinstance(level, str) or not level:
+        return []
+    return [(f"effort: {level}", EFFORT_COLORS.get(level, C_DIM))]
+
+
+def _get_effort() -> list:
+    """Read the settings files and format the effort, cached for 5 s."""
+    now = time.monotonic()
+    if now - _effort_cache["ts"] < 5:
+        return _effort_cache["segs"]
+    parsed = []
+    for f in effort_settings_files():
+        try:
+            with open(f) as fh:
+                parsed.append(json.load(fh))
+        except Exception:
+            continue
+    segs = format_effort(resolve_effort(parsed))
+    _effort_cache.update(segs=segs, ts=now)
+    return segs
+
+
 # Executable names folded into a single row in the top-memory modal.
 _MEM_GROUP_ALIASES = {
     "claude bg-spare": "claude bg-spare + bg-pty-host",
@@ -1987,8 +2073,10 @@ class Dashboard:
         — e.g. Ctrl-R arrives as "[114;5u" (CSI-u) or "[27;5;114~"
         (modifyOtherKeys) when the terminal has that mode on (as Claude
         Code's /terminal-setup enables for iTerm2), not as raw byte 18.
-        Returns the control byte (1-26) or None. Only Ctrl+letter is
-        decoded; other modifiers/keys return None.
+        Returns the control byte (1-26) or None. Shift-Space ("[27;2;32~"
+        / "[32;2u") decodes to a plain space (32) so it acts like the
+        spacebar. Only Ctrl+letter and Shift-Space are decoded; other
+        modifiers/keys return None.
         """
         m = re.match(r"\[(\d+);(\d+)u$", seq)
         if m:
@@ -1998,6 +2086,8 @@ class Dashboard:
             if not m:
                 return None
             mods, codepoint = int(m.group(1)), int(m.group(2))
+        if codepoint == 32:
+            return 32 if mods - 1 == 1 else None  # Shift only
         if not (mods - 1) & 4:  # modifier bitmask: Ctrl is bit 2 (value 4)
             return None
         if 97 <= codepoint <= 122:  # lower-case → upper
@@ -2591,13 +2681,18 @@ class Dashboard:
             self._safe_addstr(0, rx, ram_text, curses.color_pair(C_DIM))
             rx += len(ram_text) + 3
 
-        # Claude rate limits (5h / 7d) — right of RAM, mirrored from the
-        # statusline via ~/.claude/aiw-rate-limits.json
+        # Claude effort level + rate limits (5h / 7d) — right of RAM. The
+        # effort comes from settings (what jobs run at unless launched with
+        # --effort); the rate limits are mirrored from the statusline via
+        # ~/.claude/aiw-rate-limits.json.
+        effort_segs = _get_effort()
         rate_segs = _get_rate_limits()
-        if rate_segs:
+        if effort_segs and rate_segs:
+            effort_segs = effort_segs + [("  ", C_DIM)]
+        if effort_segs or rate_segs:
             self._safe_addstr(0, rx, "Claude ", curses.color_pair(C_DIM))
             rx += len("Claude ")
-            for text, cp in rate_segs:
+            for text, cp in effort_segs + rate_segs:
                 attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     attr |= curses.A_BOLD
@@ -3028,6 +3123,9 @@ class Dashboard:
                             self._ac_expand = not self._ac_expand
                         elif decoded == 22 and allow_images:  # Ctrl-V via CSI
                             buf, cur = self._attach_clipboard_image(buf, cur)
+                        elif decoded == 32:  # Shift-Space via CSI
+                            buf = buf[:cur] + " " + buf[cur:]
+                            cur += 1
                         elif decoded is not None:
                             pass
                         else:
