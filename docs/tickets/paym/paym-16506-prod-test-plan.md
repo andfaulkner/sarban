@@ -441,7 +441,7 @@ curl -s "https://api.us1.cloudbeds-stage.com/payments-configuration/v1.0/propert
   -H "X-Property-Id: 177070" -H "Origin: https://hotels.cloudbeds-stage.com"
 
 # Property name / status registry
-gh api repos/cloudbeds/automation-hub/contents/properties/index.json?ref=hub/properties \
+gh api repos/cloudbeds/automation-hub-data/contents/properties/index.json \
   -q .content | base64 -d | jq '.properties[] | select(.id=="170727")'
 
 # Agent-navigable prod properties
