@@ -481,17 +481,20 @@ def format_mem_short(kb):
 
 def build_mem_map(jobs):
     """
-    {job_id: rss_kb} for jobs with a live worker in the daemon roster,
-    summing the worker's whole process tree (one ps call). Jobs without a
-    worker are omitted.
+    {job_id: rss_kb} for jobs with a live worker in the daemon roster
+    (or, for Devin sessions, a live lock PID), summing the worker's whole
+    process tree (one ps call). Jobs without a worker are omitted.
     """
     roster = _helper.read_roster()
-    if not roster:
+    if not roster and not any(j.get("_pid") for j in jobs):
         return {}
     rss_map, children = _helper._read_process_table()
     mem = {}
     for j in jobs:
-        pid = roster.get(j["_id"])
+        if j.get("backend") == "devin":
+            pid = j.get("_pid")
+        else:
+            pid = roster.get(j["_id"])
         if not pid:
             continue
         kb = _helper.get_tree_rss_kb(pid, rss_map, children)
@@ -509,7 +512,10 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
     jid = job["_id"]
     meta = sidecar.get(jid, {})
     name = job.get("name", "(unnamed)")
+    backend = job.get("backend", "claude")
     cat = meta.get("category", "") or _helper.auto_categorize(name)
+    if not cat and backend == "devin":
+        cat = "DEVIN"
     return {
         "id": jid,
         "name": name,
@@ -527,6 +533,8 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
         "tags": meta.get("tags", []),
         "session_id": job.get("sessionId", ""),
         "cwd": job.get("cwd", ""),
+        "backend": backend,
+        "pid": job.get("_pid"),
     }
 
 
@@ -689,6 +697,8 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "tags": e.get("tags", []),
         "session_id": e.get("session_id", ""),
         "cwd": e.get("cwd", ""),
+        "backend": e.get("backend", "claude"),
+        "updated": e.get("updated", ""),
     }
 
 
@@ -921,6 +931,63 @@ def parse_transcript(path):
                             ))
     except OSError:
         return []
+    return segments
+
+
+def find_devin_transcript(session_id, transcripts_dir=DEVIN_TRANSCRIPTS_DIR):
+    """Locate a Devin session's ATIF transcript, or "" if not written yet."""
+    if not session_id:
+        return ""
+    path = Path(transcripts_dir) / f"{session_id}.json"
+    return str(path) if path.is_file() else ""
+
+
+def _devin_tool_hint(args):
+    """First line of the most informative tool-call argument, ~80 chars."""
+    if not isinstance(args, dict):
+        return ""
+    for key in ("command", "file_path", "pattern", "message"):
+        val = args.get(key)
+        if val:
+            lines = str(val).strip().splitlines()
+            if lines:
+                return lines[0][:80]
+    return json.dumps(args, ensure_ascii=False)[:80] if args else ""
+
+
+def parse_devin_transcript(path):
+    """
+    Parse a Devin ATIF transcript into the same (kind, text) segments as
+    parse_transcript. System steps are skipped; missing or invalid files
+    yield [].
+    """
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return []
+    steps = data.get("steps") if isinstance(data, dict) else None
+    if not isinstance(steps, list):
+        return []
+    segments = []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        source = step.get("source")
+        message = step.get("message")
+        message = message.strip() if isinstance(message, str) else ""
+        if source == "user":
+            if message:
+                segments.append(("user", message))
+        elif source == "agent":
+            if message:
+                segments.append(("assistant", message))
+            for call in step.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                name = call.get("function_name") or "?"
+                hint = _devin_tool_hint(call.get("arguments"))
+                segments.append(("tool", f"{name}: {hint}".rstrip(": ")))
     return segments
 
 
@@ -1347,6 +1414,7 @@ STATE_COLORS = {
     "blocked": C_YELLOW,
     "working": C_CYAN,
     "stopped": C_DIM,
+    "open": C_CYAN,
 }
 
 # Per-category colour for the Category column; categories not listed here
@@ -1711,6 +1779,24 @@ def _copy_to_clipboard(text: str) -> bool:
 
 
 # ── Hand-off to `claude attach` (shared by the table and `--open`) ─────────
+
+
+def devin_launch_cmd(prompt, cwd):
+    """Shell command that starts a new interactive Devin session."""
+    extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", ""))
+    parts = [_shell_quote(DEVIN_BIN)] + [_shell_quote(a) for a in extra]
+    return (
+        f"cd {_shell_quote(cwd)} && {' '.join(parts)} -- "
+        f"{_shell_quote(prompt)}"
+    )
+
+
+def devin_resume_cmd(session_id, cwd):
+    """Shell command that resumes an existing Devin session."""
+    return (
+        f"cd {_shell_quote(cwd)} && {_shell_quote(DEVIN_BIN)} "
+        f"--resume {_shell_quote(session_id)}"
+    )
 
 
 def attach_handoff_cmd(jid, run_cwd):
