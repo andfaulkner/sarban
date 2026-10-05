@@ -1481,6 +1481,8 @@ def _init_colors():
     curses.init_pair(C_BLACK_ON_WHITE, curses.COLOR_BLACK, curses.COLOR_WHITE)
 
 
+DEVIN_UNSUPPORTED_MSG = "Not available for Devin sessions"
+
 STATE_COLORS = {
     "done": C_GREEN,
     "failed": C_RED,
@@ -2375,6 +2377,8 @@ class Dashboard:
             self._peek_job()
         elif ch == ord("n"):
             self._action_new_job()
+        elif ch == 14:
+            self._action_new_devin()
         elif ch == ord("d"):
             self._action_duplicate()
         elif ch == ord("c"):
@@ -2804,19 +2808,34 @@ class Dashboard:
         if not (run_cwd and os.path.isdir(run_cwd)):
             run_cwd = os.getcwd()
 
+        if row.get("backend") == "devin":
+            self._handoff_or_run(devin_resume_cmd(jid, run_cwd), jid)
+            return
+
         if self.resume_file:
             write_handoff(self.resume_file, jid, run_cwd)
             self.handoff_exit = True
             return
 
         # Fallback when no resume file (e.g. standalone testing).
+        self._run_foreground(attach_handoff_cmd(jid, run_cwd), jid)
+
+    def _handoff_or_run(self, cmd, select_token):
+        """Run `cmd` via the wrapper's resume file, else in the foreground."""
+        if self.resume_file:
+            with open(self.resume_file, "w") as f:
+                f.write(cmd + "\n")
+                f.write(select_token + "\n")
+            self.handoff_exit = True
+            return
+        self._run_foreground(cmd, select_token)
+
+    def _run_foreground(self, cmd, select_token):
+        """Suspend curses, run a shell command, then reload and re-select."""
         curses.def_prog_mode()
         curses.endwin()
         try:
-            subprocess.run(
-                [sys.executable, str(SCRIPT_DIR / "cb-agents-attach.py"),
-                 jid, "--cwd", run_cwd]
-            )
+            subprocess.run(cmd, shell=True)
         except (subprocess.SubprocessError, FileNotFoundError):
             pass
         curses.reset_prog_mode()
@@ -2825,8 +2844,8 @@ class Dashboard:
         self.scr.timeout(100)
         self._enable_mouse()
         self._enable_bracketed_paste()
-        self.reload()
-        self._select_by_id(jid)
+        self.reload(force_devin=True)
+        self._select_by_id(select_token)
 
     # ── Drawing ────────────────────────────────────────────────────────
 
@@ -2964,8 +2983,8 @@ class Dashboard:
             )
         else:
             foot = (
-                " /=search  s=sort  g=group  e/E=expand  n=new  t=pin  "
-                "c=current  +/-=tier  K=stop  x=delete  r=refresh  "
+                " /=search  s=sort  g=group  e/E=expand  n=new  ^n=devin  "
+                "t=pin  c=current  +/-=tier  K=stop  x=delete  r=refresh  "
                 "?=help  q=quit"
             )
         self._safe_addstr(
@@ -3656,7 +3675,21 @@ class Dashboard:
         """
         self._edit_and_launch("New job — prompt")
 
-    def _edit_and_launch(self, label, initial=""):
+    def _action_new_devin(self):
+        """Ctrl-N: start a new interactive Devin CLI session."""
+        if shutil.which(DEVIN_BIN) is None:
+            self.flash_msg = "devin CLI not found"
+            return
+        self._edit_and_launch("New Devin session — prompt", backend="devin")
+
+    def _launch_devin(self, cat, prompt):
+        """Hand off to an interactive `devin -- <prompt>` session."""
+        prompt, _images = prompt_with_attachments(prompt)
+        cmd = devin_launch_cmd(prompt, os.getcwd())
+        token = f"{DEVIN_LATEST}:{cat}" if cat else DEVIN_LATEST
+        self._handoff_or_run(cmd, token)
+
+    def _edit_and_launch(self, label, initial="", backend="claude"):
         """
         Shared tail of new-job and duplicate: run the prompt editor (with
         image attachments enabled), then launch. The job name is the
@@ -3693,7 +3726,10 @@ class Dashboard:
             stripped_prompt = re.sub(
                 r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", stripped_prompt, count=1
             )
-        self._launch_job(cat, name, stripped_prompt)
+        if backend == "devin":
+            self._launch_devin(cat, stripped_prompt)
+        else:
+            self._launch_job(cat, name, stripped_prompt)
 
     def _original_prompt_for_row(self, row):
         """
@@ -3730,6 +3766,12 @@ class Dashboard:
             return
 
         initial = self._original_prompt_for_row(row) or row["name"]
+        if row.get("backend") == "devin":
+            self._edit_and_launch(
+                "Duplicate Devin session — prompt", initial=initial,
+                backend="devin",
+            )
+            return
         self._edit_and_launch("Duplicate job — prompt", initial=initial)
 
     def _launch_job(self, cat, name, prompt):
@@ -3934,12 +3976,16 @@ class Dashboard:
         chain step (cursor or selected) always acts on its whole chain —
         chains move between tiers as a group, never one step at a time.
         """
-        ids = [
+        all_ids = [
             i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:"))
         ]
+        devin_ids = self._devin_ids()
+        ids = [i for i in all_ids if i not in devin_ids]
         if not ids:
-            self.flash_msg = "No jobs selected"
+            self.flash_msg = (
+                DEVIN_UNSUPPORTED_MSG if all_ids else "No jobs selected"
+            )
             return
 
         chain_steps = self._chain_label_for_ids(ids)
@@ -3986,6 +4032,13 @@ class Dashboard:
         else:
             self.flash_msg = f"{verb} {summary}"
 
+    def _devin_ids(self):
+        """IDs of all Devin rows currently loaded."""
+        return {r["id"] for r in self.rows if r.get("backend") == "devin"}
+
+    def _ids_include_devin(self, ids):
+        return bool(set(ids) & self._devin_ids())
+
     def _action_archive(self):
         ids = self._resolve_ids(self._get_action_ids())
         eligible = []
@@ -3994,10 +4047,14 @@ class Dashboard:
                 row["id"] in ids
                 and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
                 and row.get("state") in TERMINAL_STATES
+                and row.get("backend") != "devin"
             ):
                 eligible.append(row)
         if not eligible:
-            self.flash_msg = "No terminal-state jobs selected"
+            self.flash_msg = (
+                DEVIN_UNSUPPORTED_MSG if self._ids_include_devin(ids)
+                else "No terminal-state jobs selected"
+            )
             return
 
         items = [
@@ -4119,6 +4176,9 @@ class Dashboard:
         if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
             return
         jid = row["id"]
+        if row.get("backend") == "devin":
+            self.flash_msg = DEVIN_UNSUPPORTED_MSG
+            return
 
         new_name = self._input_prompt(
             f"Rename {jid[:8]}", initial=row["name"],
@@ -4227,10 +4287,14 @@ class Dashboard:
     def _action_stop(self):
         ids = self._resolve_ids(self._get_action_ids())
         live_rows = []
+        devin_seen = False
         for row in self.rows:
             if row["id"] not in ids:
                 continue
             if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
+                continue
+            if row.get("backend") == "devin":
+                devin_seen = True
                 continue
             if row.get("state") not in TERMINAL_STATES:
                 live_rows.append(row)
@@ -4238,7 +4302,10 @@ class Dashboard:
                 live_rows.append(row)
 
         if not live_rows:
-            self.flash_msg = "No running jobs selected"
+            self.flash_msg = (
+                "Devin sessions are interactive — close them in their terminal"
+                if devin_seen else "No running jobs selected"
+            )
             return
 
         items = [
@@ -4280,7 +4347,9 @@ class Dashboard:
             return
 
         items = [
-            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:40]}"
+            f"{r['id'][:8]}  {r['state']:8s}  "
+            f"{'[devin] ' if r.get('backend') == 'devin' else ''}"
+            f"{r['name'][:40]}"
             for r in eligible
         ]
         if not self._confirm(
@@ -4291,6 +4360,16 @@ class Dashboard:
         deleted = 0
         for row in eligible:
             jid = row["id"]
+            if row.get("backend") == "devin":
+                try:
+                    subprocess.run(
+                        [DEVIN_BIN, "rm", jid],
+                        capture_output=True, timeout=10,
+                    )
+                    deleted += 1
+                except (subprocess.SubprocessError, FileNotFoundError):
+                    pass
+                continue
             try:
                 if row.get("state") not in TERMINAL_STATES:
                     subprocess.run(
@@ -4306,7 +4385,7 @@ class Dashboard:
                 pass
 
         self.selected.clear()
-        self.reload()
+        self.reload(force_devin=True)
         self.flash_msg = f"Deleted {deleted} job(s)"
 
     # ── Help overlay ──────────────────────────────────────────────────
@@ -4323,6 +4402,7 @@ class Dashboard:
         ]),
         ("Open a job", [
             ("Enter / → / click", "Attach in Claude (← returns here)"),
+            ("", "On a Devin row: resume it with `devin --resume`"),
             ("v", "Peek at the transcript without leaving"),
         ]),
         ("Chain accordions", [
@@ -4339,6 +4419,7 @@ class Dashboard:
         ("Manage jobs", [
             ("Space", "Select for a bulk action"),
             ("n", "New background job"),
+            ("Ctrl-N", "New Devin session (interactive)"),
             ("d", "Duplicate: relaunch with the same prompt"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
