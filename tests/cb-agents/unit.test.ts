@@ -8,6 +8,7 @@ const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
 const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
 const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
 const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
+const DASH_DEVIN_TESTS = join(__dirname, "test_dash_devin.py");
 const DASH_RATE_TESTS = join(__dirname, "test_dash_rate_limits.py");
 const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
@@ -851,6 +852,12 @@ describe("dash", () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_NAV_TESTS]);
     // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("devin session unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_DEVIN_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
