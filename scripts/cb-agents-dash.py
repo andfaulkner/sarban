@@ -1060,7 +1060,7 @@ def parse_devin_transcript(path):
                     continue
                 name = call.get("function_name") or "?"
                 hint = _devin_tool_hint(call.get("arguments"))
-                segments.append(("tool", f"{name}: {hint}".rstrip(": ")))
+                segments.append(("tool", f"{name}: {hint}" if hint else name))
     return segments
 
 
@@ -1861,16 +1861,16 @@ def devin_launch_cmd(prompt, cwd):
     extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", ""))
     parts = [_shell_quote(DEVIN_BIN)] + [_shell_quote(a) for a in extra]
     return (
-        f"cd {_shell_quote(cwd)} && {' '.join(parts)} -- "
-        f"{_shell_quote(prompt)}"
+        f"(cd {_shell_quote(cwd)} && {' '.join(parts)} -- "
+        f"{_shell_quote(prompt)})"
     )
 
 
 def devin_resume_cmd(session_id, cwd):
     """Shell command that resumes an existing Devin session."""
     return (
-        f"cd {_shell_quote(cwd)} && {_shell_quote(DEVIN_BIN)} "
-        f"--resume {_shell_quote(session_id)}"
+        f"(cd {_shell_quote(cwd)} && {_shell_quote(DEVIN_BIN)} "
+        f"--resume {_shell_quote(session_id)})"
     )
 
 
