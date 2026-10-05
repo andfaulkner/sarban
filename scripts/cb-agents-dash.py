@@ -31,12 +31,14 @@ with that job selected, the same as opening it from the table.
 
 import argparse
 import curses
+import datetime
 import glob
 import importlib.util
 import json
 import re
 import shlex
 import os
+import shutil
 import signal
 import subprocess
 import sys
@@ -55,6 +57,16 @@ _helper = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_helper)
 
 # ── Constants ──────────────────────────────────────────────────────────────
+
+DEVIN_BIN = os.environ.get("CB_AGENTS_DEVIN_BIN", "devin")
+DEVIN_DATA_DIR = Path(
+    os.environ.get("CB_AGENTS_DEVIN_DATA_DIR", "")
+    or Path.home() / ".local/share/devin/cli"
+)
+DEVIN_LOCKS_DIR = DEVIN_DATA_DIR / "session_locks"
+DEVIN_TRANSCRIPTS_DIR = DEVIN_DATA_DIR / "transcripts"
+DEVIN_CACHE_TTL = 5.0
+DEVIN_LATEST = "devin:latest"
 
 SORT_MODES = ["date", "name", "category", "state", "age", "mem"]
 GROUP_MODES = ["none", "chain", "category", "date", "state"]
@@ -932,6 +944,67 @@ def parse_transcript(path):
     except OSError:
         return []
     return segments
+
+
+def devin_lock_pid(session_id, locks_dir=DEVIN_LOCKS_DIR):
+    """PID holding the session's lock if that process is alive, else None."""
+    try:
+        pid = int((Path(locks_dir) / f"{session_id}.lock").read_text().strip())
+    except (OSError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        pass
+    except OSError:
+        return None
+    return pid
+
+
+def list_devin_sessions(cwd, timeout=5):
+    """Devin sessions for `cwd` via `devin list --format json`; [] on any failure."""
+    try:
+        proc = subprocess.run(
+            [DEVIN_BIN, "list", "--format", "json"],
+            cwd=cwd, capture_output=True, text=True, timeout=timeout,
+        )
+        if proc.returncode != 0:
+            return []
+        data = json.loads(proc.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return []
+    return [s for s in data if isinstance(s, dict) and s.get("id")] \
+        if isinstance(data, list) else []
+
+
+def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR):
+    """Map a `devin list` entry onto the job-dict shape read_jobs returns."""
+    sid = sess["id"]
+    pid = devin_lock_pid(sid, locks_dir)
+    stamp = ""
+    try:
+        stamp = datetime.datetime.fromtimestamp(
+            int(sess["last_activity_at"]), datetime.timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        pass
+    return {
+        "_id": sid,
+        "_dir": "",
+        "backend": "devin",
+        "name": sess.get("title") or sid,
+        "state": "open" if pid else "stopped",
+        "_pid": pid,
+        "createdAt": stamp,
+        "updatedAt": stamp,
+        "cwd": sess.get("working_directory", ""),
+        "sessionId": sid,
+        "template": "devin",
+    }
 
 
 def find_devin_transcript(session_id, transcripts_dir=DEVIN_TRANSCRIPTS_DIR):
@@ -1866,7 +1939,7 @@ class Dashboard:
         self._enable_mouse()
         self._enable_bracketed_paste()
 
-        self.reload()
+        self.reload(force_devin=select_id.startswith(DEVIN_LATEST))
         if select_id:
             self._select_by_id(select_id)
 
@@ -1940,9 +2013,21 @@ class Dashboard:
         with open(self.jobs_dir / "current.json", "w") as f:
             json.dump(ids, f)
 
-    def reload(self):
+    def _devin_sessions(self, force=False):
+        """Devin sessions for the cwd, cached for DEVIN_CACHE_TTL seconds."""
+        cached = getattr(self, "_devin_cache", None)
+        now = time.monotonic()
+        if not force and cached and now - cached[0] < DEVIN_CACHE_TTL:
+            return cached[1]
+        sessions = list_devin_sessions(os.getcwd())
+        self._devin_cache = (now, sessions)
+        return sessions
+
+    def reload(self, force_devin=False):
         self.last_reload = time.monotonic()
-        self.jobs = _helper.read_jobs(self.jobs_dir)
+        self.jobs = _helper.read_jobs(self.jobs_dir) + [
+            devin_session_to_job(s) for s in self._devin_sessions(force_devin)
+        ]
         self.sidecar = _helper.load_sidecar(self.sidecar_path)
         self.pins = _helper.read_pins(self.jobs_dir)
         self.pin_set = set(self.pins)
@@ -2047,11 +2132,31 @@ class Dashboard:
 
     def _select_by_id(self, jid):
         """Position the cursor on the row matching job ID."""
+        if jid.startswith(DEVIN_LATEST):
+            jid = self._resolve_latest_devin(jid)
+            if not jid:
+                return
         for i, r in enumerate(self.rows):
             if r["id"] == jid:
                 self.cursor = i
                 self._clamp_scroll()
                 return
+
+    def _resolve_latest_devin(self, token):
+        """
+        Turn "devin:latest[:CAT]" into the id of the most recently active
+        Devin row, recording CAT as its category. Returns "" if none.
+        """
+        devin_rows = [r for r in self.rows if r.get("backend") == "devin"]
+        if not devin_rows:
+            return ""
+        latest = max(devin_rows, key=lambda r: r.get("updated", ""))
+        cat = token[len(DEVIN_LATEST):].lstrip(":")
+        if cat:
+            self.sidecar.setdefault(latest["id"], {})["category"] = cat
+            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+            self._rebuild_rows()
+        return latest["id"]
 
     def run(self):
         try:
@@ -2569,8 +2674,14 @@ class Dashboard:
         with the view pinned at the end, new turns appear as they land.
         """
         session_id = row.get("session_id", "")
-        path = find_transcript(session_id)
-        segments = parse_transcript(path) if path else []
+        if row.get("backend") == "devin":
+            find_transcript_fn, parse_fn = (
+                find_devin_transcript, parse_devin_transcript
+            )
+        else:
+            find_transcript_fn, parse_fn = find_transcript, parse_transcript
+        path = find_transcript_fn(session_id)
+        segments = parse_fn(path) if path else []
         stamp = _file_stamp(path)
         lines, wrapped_w = [], -1
         scroll, follow_end = 0, True
@@ -2579,11 +2690,11 @@ class Dashboard:
         while True:
             ticks += 1
             if ticks % 10 == 0:  # ~1s at the 100ms getch timeout
-                new_path = path or find_transcript(session_id)
+                new_path = path or find_transcript_fn(session_id)
                 new_stamp = _file_stamp(new_path)
                 if new_path != path or new_stamp != stamp:
                     path, stamp = new_path, new_stamp
-                    segments = parse_transcript(path) if path else []
+                    segments = parse_fn(path) if path else []
                     wrapped_w = -1
 
             h, w = self.scr.getmaxyx()
@@ -2623,9 +2734,9 @@ class Dashboard:
                 self._open_in_claude(row)
                 if self.handoff_exit:
                     return
-                path = path or find_transcript(session_id)
+                path = path or find_transcript_fn(session_id)
                 stamp = _file_stamp(path)
-                segments = parse_transcript(path) if path else []
+                segments = parse_fn(path) if path else []
                 wrapped_w = -1
 
     def _draw_thread(self, row, lines, scroll, h, w):
@@ -3592,10 +3703,15 @@ class Dashboard:
         message to recover.
         """
         session_id = row.get("session_id", "")
-        path = find_transcript(session_id)
+        if row.get("backend") == "devin":
+            path = find_devin_transcript(session_id)
+            parse_fn = parse_devin_transcript
+        else:
+            path = find_transcript(session_id)
+            parse_fn = parse_transcript
         if not path:
             return ""
-        for kind, text in parse_transcript(path):
+        for kind, text in parse_fn(path):
             if kind == "user":
                 return text
         return ""
