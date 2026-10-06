@@ -27,7 +27,25 @@ disable that. The dashboard hands off to this supervisor, which:
 5. any other way the user exits claude (Ctrl+Z detach, Ctrl+D, /exit)
    simply ends the child, and the wrapper relaunches the dashboard too.
 
-Standalone usage:  cb-agents-attach.py <job-id> [--cwd DIR] [--claude-bin BIN]
+Devin sessions (`cb agents` lists them next to Claude jobs) run under the
+same supervisor so ← leaves them the same way. Devin's TUI treats ← as a
+plain cursor move: nothing to detect in its output, and it repaints only
+the cells that changed, so the prompt line is not even redrawn. The
+supervisor therefore PROBES on ←: it sends Ctrl-L, which makes Devin
+redraw just its input area (the conversation is untouched), and holds the
+output. If the redraw carries the idle-prompt placeholder ("Ask Devin to
+build features, …") the prompt is empty and Devin is idle, so the held
+bytes are dropped and Ctrl-D is sent — Devin's clean quit (~0.2 s; SIGTERM
+is the fallback) — and the wrapper relaunches the dashboard. Otherwise the
+redraw is released and the ← is forwarded, so cursor movement in typed
+text and history recall via ↑ behave normally. While Devin is mid-turn
+the placeholder reads "Guide Devin while it works", so ← is forwarded
+unchanged rather than aborting the turn; Ctrl-D still quits by hand.
+
+Standalone usage:
+  cb-agents-attach.py <job-id> [--cwd DIR] [--claude-bin BIN]
+  cb-agents-attach.py --devin [--cwd DIR] -- <devin argv…>
+      e.g. -- devin --resume <session-id>   or   -- devin -- "<prompt>"
 """
 
 import argparse
@@ -197,11 +215,147 @@ class AttachGate:
         return [("write", out)] if out else []
 
 
+# ── Devin sessions ─────────────────────────────────────────────────────────
+
+# Placeholder Devin paints in an EMPTY, IDLE prompt (devin 3000.11.3). It is
+# repainted whenever the prompt becomes empty and on every Ctrl-L redraw;
+# typed text replaces it, and mid-turn it reads "Guide Devin while it
+# works" — which deliberately does not match, so ← never aborts a turn.
+DEVIN_IDLE_PLACEHOLDER = b"Ask Devin to build features, fix bugs, or work on your code"
+
+# Ctrl-L: Devin redraws its input area only (no clear, conversation kept).
+DEVIN_PROBE = b"\x0c"
+# Ctrl-D at an empty prompt quits Devin cleanly (with text it is a
+# forward-delete, which is why the gate only sends it after the probe).
+DEVIN_QUIT = b"\x04"
+# How long Devin gets to exit on Ctrl-D before SIGTERM (measured ~0.2 s).
+DEVIN_QUIT_GRACE_S = 3.0
+
+
+class DevinGate:
+    """
+    Decides what a left arrow means in a Devin session.
+
+    on_input: a ← is not forwarded straight away. The gate enters a probe:
+    it emits ("send", DEVIN_PROBE) (Ctrl-L), remembers the ← and anything
+    typed after it in `pending_input`, and HOLDS the child's output.
+
+    on_output / on_tick while probing:
+    - the idle placeholder appears (ANSI-stripped, across chunks) ->
+      ("quit",): held bytes and pending input are dropped, `quit` is set;
+    - otherwise, once the redraw has gone quiet for `quiet_s` (or at
+      `probe_s` from the ← if nothing ever arrived, or when the hold
+      grows past `max_held_bytes`) -> the held bytes are written and the
+      pending input (← first) is sent to the child, in order.
+
+    Outside a probe everything passes through in both directions. Timing
+    is injected via `now` so the logic is unit-testable without a PTY.
+    """
+
+    # probe_s is a ceiling, not the usual wait: the redraw normally lands
+    # within ~10 ms and is released `quiet_s` after it goes quiet. The
+    # first redraw after startup was measured at ~310 ms, hence the slack.
+    def __init__(
+        self,
+        probe_s=0.75,
+        quiet_s=0.08,
+        placeholder=DEVIN_IDLE_PLACEHOLDER,
+        max_held_bytes=1_048_576,
+        max_scan_bytes=65_536,
+    ):
+        self.probe_s = probe_s
+        self.quiet_s = quiet_s
+        self.placeholder = placeholder
+        self.max_held_bytes = max_held_bytes
+        self.max_scan_bytes = max_scan_bytes
+
+        self.probing = False
+        self.quit = False
+        self.held = b""
+        self.scan_buf = b""
+        self.pending_input = b""
+        self.probe_started = 0.0
+        self.last_output = 0.0
+
+    @staticmethod
+    def _first_left(data: bytes) -> int:
+        hits = [i for i in (data.find(seq) for seq in LEFT_SEQS) if i >= 0]
+        return min(hits) if hits else -1
+
+    def on_input(self, data: bytes, now: float):
+        """User keystrokes -> actions. A ← starts a probe instead of being
+        forwarded; input typed during a probe is queued behind it."""
+        if self.quit:
+            return []
+        if self.probing:
+            self.pending_input += data
+            return []
+        idx = self._first_left(data)
+        if idx < 0:
+            return [("send", data)]
+        before, rest = data[:idx], data[idx:]
+        self.probing = True
+        self.probe_started = now
+        self.last_output = 0.0
+        self.held = b""
+        self.scan_buf = b""
+        self.pending_input = rest
+        actions = [("send", before)] if before else []
+        actions.append(("send", DEVIN_PROBE))
+        return actions
+
+    def on_output(self, data: bytes, now: float):
+        """Child output -> actions ("write" to the terminal, or "quit")."""
+        if not self.probing:
+            return [("write", data)]
+        self.held += data
+        self.scan_buf = (self.scan_buf + data)[-self.max_scan_bytes:]
+        self.last_output = now
+        if self.placeholder in strip_ansi(self.scan_buf):
+            return self._quit()
+        if len(self.held) > self.max_held_bytes:
+            return self._release()
+        return []
+
+    def on_tick(self, now: float):
+        """Periodic check: end the probe once the redraw has settled."""
+        if not self.probing:
+            return []
+        if now - self.probe_started >= self.probe_s:
+            return self._release()
+        if self.last_output and now - self.last_output >= self.quiet_s:
+            return self._release()
+        return []
+
+    def _quit(self):
+        self.probing = False
+        self.quit = True
+        self.held = b""
+        self.scan_buf = b""
+        self.pending_input = b""
+        return [("quit",)]
+
+    def _release(self):
+        self.probing = False
+        held, self.held = self.held, b""
+        pending, self.pending_input = self.pending_input, b""
+        self.scan_buf = b""
+        actions = [("write", held)] if held else []
+        if pending:
+            actions.append(("send", pending))
+        return actions
+
+
 # ── Terminal plumbing ──────────────────────────────────────────────────────
 
 # Conservative cleanup in case suppressed frames contained mode changes:
-# reset SGR, show cursor, disable bracketed paste and mouse reporting.
-TERMINAL_RESET = b"\x1b[0m\x1b[?25h\x1b[?2004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l"
+# reset SGR, show cursor, disable bracketed paste, mouse reporting, focus
+# events and any open synchronized-output block (Devin uses the last two
+# and its own resets are dropped with the rest of the exit output).
+TERMINAL_RESET = (
+    b"\x1b[0m\x1b[?25h\x1b[?2004l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006l"
+    b"\x1b[?1004l\x1b[?2026l"
+)
 
 
 def _copy_winsize(from_fd, to_fd):
@@ -276,11 +430,14 @@ def _terminate(pid, master_fd, term_wait_s=1.0, kill_wait_s=2.0, dbg=None):
         return None
 
 
-def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
-    """Run `claude attach <job_id>` under the bounce-detecting supervisor.
+def supervise(argv, cwd="", gate=None, debug_log=""):
+    """Run `argv` (e.g. ["claude", "attach", <job>] or ["devin", "--resume",
+    <sid>]) on a PTY under `gate` (AttachGate by default; DevinGate for
+    Devin sessions).
 
-    Returns the reason the session ended: "bounce" (left-arrow back to
-    dashboard) or "child-exit" (user quit claude some other way).
+    Returns the reason the session ended: "bounce" (Claude: left-arrow
+    back to the dashboard), "quit" (Devin: left-arrow at an empty idle
+    prompt) or "child-exit" (the user left the child some other way).
     """
     gate = gate or AttachGate()
 
@@ -303,9 +460,9 @@ def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
             os.chdir(cwd)
         os.environ.setdefault("TERM", "xterm-256color")
         try:
-            os.execvp(claude_bin, [claude_bin, "attach", job_id])
+            os.execvp(argv[0], list(argv))
         except OSError as exc:
-            sys.stderr.write(f"cb-agents-attach: cannot run {claude_bin}: {exc}\n")
+            sys.stderr.write(f"cb-agents-attach: cannot run {argv[0]}: {exc}\n")
             os._exit(127)
 
     if os.isatty(stdout_fd):
@@ -323,14 +480,50 @@ def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
         saved_termios = termios.tcgetattr(stdin_fd)
         tty.setraw(stdin_fd)
 
+    def apply(actions):
+        """Perform gate actions; returns "bounce"/"quit" if one asked
+        for the session to end, else None."""
+        ending = None
+        for action in actions:
+            if action[0] == "write":
+                os.write(stdout_fd, action[1])
+            elif action[0] == "send":
+                os.write(master, action[1])
+            elif action[0] in ("bounce", "quit"):
+                ending = action[0]
+        return ending
+
+    def end_session(how):
+        if how == "bounce":
+            dbg("BOUNCE -> Esc + SIGTERM")
+            # Esc quits the agents view on older claude; current claude
+            # ignores it, so do not wait for it - end the child right
+            # away (see _terminate / BOUNCE_TERM_GRACE_S).
+            os.write(master, b"\x1b")
+            _terminate(pid, master, term_wait_s=BOUNCE_TERM_GRACE_S, dbg=dbg)
+        else:
+            dbg("QUIT -> Ctrl-D")
+            # Devin quits cleanly on Ctrl-D at an empty prompt; its exit
+            # text is drained (never painted). SIGTERM if it lingers.
+            os.write(master, DEVIN_QUIT)
+            if _drain_and_wait(pid, master, DEVIN_QUIT_GRACE_S) is None:
+                _terminate(pid, master, dbg=dbg)
+        dbg("TEARDOWN DONE")
+
+    def gate_state():
+        return (f"holding={gate.holding}" if hasattr(gate, "holding")
+                else f"probing={gate.probing}")
+
     reason = "child-exit"
     stdin_open = True
     try:
         while True:
             now = time.time()
-            for action in gate.on_tick(now):
-                if action[0] == "write":
-                    os.write(stdout_fd, action[1])
+            ending = apply(gate.on_tick(now))
+            if ending:
+                reason = ending
+                end_session(ending)
+                break
 
             rfds = [master] + ([stdin_fd] if stdin_open else [])
             try:
@@ -344,9 +537,12 @@ def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
                 except OSError:
                     data = b""
                 if data:
-                    gate.on_input(data, time.time())
-                    dbg(f"IN  {data[:48]!r} holding={gate.holding}")
-                    os.write(master, data)
+                    actions = gate.on_input(data, time.time())
+                    dbg(f"IN  {data[:48]!r} {gate_state()}")
+                    if actions is None:
+                        os.write(master, data)  # AttachGate: forward as-is
+                    else:
+                        apply(actions)
                 else:
                     stdin_open = False  # EOF: keep serving child output
 
@@ -358,31 +554,19 @@ def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
                 if not data:
                     dbg("CHILD EOF")
                     break  # child exited / PTY closed
-                bounce = False
                 actions = gate.on_output(data, time.time())
-                if gate.holding or actions != [("write", data)]:
+                if actions != [("write", data)]:
                     dbg(
-                        f"OUT len={len(data)} holding={gate.holding} "
+                        f"OUT len={len(data)} {gate_state()} "
                         f"actions={[(a[0], len(a[1]) if len(a) > 1 else 0) for a in actions]}"
                     )
-                for action in actions:
-                    if action[0] == "write":
-                        os.write(stdout_fd, action[1])
-                    elif action[0] == "bounce":
-                        bounce = True
-                if bounce:
-                    dbg("BOUNCE -> Esc + SIGTERM")
-                    reason = "bounce"
-                    # Esc quits the agents view on older claude; current
-                    # claude ignores it, so do not wait for it - end the
-                    # child right away (see _terminate / BOUNCE_TERM_GRACE_S).
-                    os.write(master, b"\x1b")
-                    _terminate(pid, master,
-                               term_wait_s=BOUNCE_TERM_GRACE_S, dbg=dbg)
-                    dbg("TEARDOWN DONE")
+                ending = apply(actions)
+                if ending:
+                    reason = ending
+                    end_session(ending)
                     break
 
-        if reason != "bounce":
+        if reason == "child-exit":
             # Forward anything still held (child died mid-hold) and reap.
             if gate.held:
                 os.write(stdout_fd, gate.held)
@@ -402,18 +586,41 @@ def supervise(job_id, claude_bin="claude", cwd="", gate=None, debug_log=""):
     return reason
 
 
-def main():
-    parser = argparse.ArgumentParser(prog="cb-agents-attach")
-    parser.add_argument("job_id", help="background job id (claude attach target)")
-    parser.add_argument("--cwd", default="", help="working directory for claude")
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    # Everything after a bare `--` is the Devin command line, verbatim.
+    devin_argv = None
+    if "--" in argv:
+        cut = argv.index("--")
+        devin_argv, argv = argv[cut + 1:], argv[:cut]
+
+    parser = argparse.ArgumentParser(
+        prog="cb-agents-attach",
+        usage="%(prog)s <job-id> [--cwd DIR] [--claude-bin BIN]\n"
+              "       %(prog)s --devin [--cwd DIR] -- <devin argv…>",
+    )
+    parser.add_argument("job_id", nargs="?", default="",
+                        help="background job id (claude attach target)")
+    parser.add_argument("--devin", action="store_true",
+                        help="supervise the Devin command given after --")
+    parser.add_argument("--cwd", default="", help="working directory for the child")
     parser.add_argument("--claude-bin", default="claude",
                         help="claude binary (overridable for tests)")
     parser.add_argument("--debug-log", default="",
                         help="append gate/IO event log to this file")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
-    supervise(args.job_id, claude_bin=args.claude_bin, cwd=args.cwd,
-              debug_log=args.debug_log)
+    if args.devin:
+        if args.job_id or not devin_argv:
+            parser.error("--devin takes no job id and needs the Devin "
+                         "command after -- (e.g. -- devin --resume <id>)")
+        child, gate = devin_argv, DevinGate()
+    else:
+        if not args.job_id:
+            parser.error("a job id is required (or --devin -- <devin argv…>)")
+        child, gate = [args.claude_bin, "attach", args.job_id], AttachGate()
+
+    supervise(child, cwd=args.cwd, gate=gate, debug_log=args.debug_log)
     return 0
 
 
