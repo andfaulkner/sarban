@@ -21,6 +21,20 @@ user-visible scenarios:
 6. fallback: sticky, but the fake never leaves the alternate screen ->
              the agents-view text signature alone must still bounce.
 
+Devin sessions (supervisor `--devin -- <argv>` against fake-devin.py):
+
+7. devin-quit:    LEFT at an empty idle prompt -> Ctrl-L probe redraw is
+                  never painted, Ctrl-D sent, fake exits, supervisor exits
+                  0 and the resume hint never reaches the terminal.
+8. devin-editing: typed text then LEFT -> probe redraw released, cursor
+                  echo forwarded, no quit.
+9. devin-history: UP recalls text, then LEFT -> no quit (the probe sees
+                  the recalled text even though no key was "typed").
+10. devin-busy:   mid-turn placeholder -> LEFT is forwarded, no quit.
+11. devin-sticky: the fake ignores Ctrl-D -> SIGTERM fallback still ends
+                  it promptly.
+12. devin-exit:   Ctrl-C -> fake exits by itself, supervisor exits 0.
+
 Run directly:  python3 tests/cb-agents/integration_attach.py
 Prints ALL PASS and exits 0 on success.
 """
@@ -35,6 +49,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 SUPERVISOR = HERE.parent.parent / "scripts" / "cb-agents-attach.py"
 FAKE = HERE / "fake-claude.py"
+FAKE_DEVIN = HERE / "fake-devin.py"
 
 SIG = "describe a task for a new session"
 HINT = "← for agents"
@@ -52,12 +67,17 @@ def check(label, cond, detail=""):
 class Supervisor:
     """Runs the supervisor with piped stdio and non-blocking reads."""
 
-    def __init__(self, *extra_args, env=None):
+    def __init__(self, *extra_args, env=None, devin=False):
         run_env = dict(os.environ)
         run_env.update(env or {})
+        if devin:
+            cmd = [sys.executable, str(SUPERVISOR), "--devin", *extra_args,
+                   "--", str(FAKE_DEVIN), "--resume", "fake-session"]
+        else:
+            cmd = [sys.executable, str(SUPERVISOR), "test-job",
+                   "--claude-bin", str(FAKE), *extra_args]
         self.proc = subprocess.Popen(
-            [sys.executable, str(SUPERVISOR), "test-job",
-             "--claude-bin", str(FAKE), *extra_args],
+            cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -245,9 +265,119 @@ def scenario_passthru():
         sup.cleanup()
 
 
+# ── Devin scenarios ────────────────────────────────────────────────────────
+
+DEVIN_IDLE = "Ask Devin to build features"
+DEVIN_REDRAW = "REDRAW"
+DEVIN_EXIT_HINT = "resumes this session"
+
+
+def scenario_devin_quit():
+    sup = Supervisor(devin=True)
+    try:
+        ok = sup.wait_output(DEVIN_IDLE, 10)
+        check("devin-quit: banner forwarded", ok)
+        fake_pid = _fake_pid(sup.out)
+        check("devin-quit: fake pid parsed from banner", fake_pid is not None)
+        t0 = time.time()
+        sup.send(b"\x1b[D")
+        rc = sup.wait_exit(8)
+        elapsed = time.time() - t0
+        check("devin-quit: supervisor exits after LEFT", rc is not None, f"rc={rc}")
+        check("devin-quit: exit code 0", rc == 0, f"rc={rc}")
+        check("devin-quit: return within 1s", elapsed < 1.0, f"took {elapsed:.2f}s")
+        sup.read_for(0.2)
+        check("devin-quit: probe redraw never reached terminal",
+              DEVIN_REDRAW.encode() not in sup.out)
+        check("devin-quit: resume hint never reached terminal",
+              DEVIN_EXIT_HINT.encode() not in sup.out)
+        if fake_pid is not None:
+            time.sleep(0.1)
+            check("devin-quit: fake devin process is gone",
+                  not _pid_alive(fake_pid), f"pid {fake_pid} alive")
+    finally:
+        sup.cleanup()
+
+
+def _devin_no_quit(label, prime, expect_echo, env=None):
+    sup = Supervisor(env=env, devin=True)
+    try:
+        ok = sup.wait_output("DEVIN banner", 10)
+        check(f"{label}: banner forwarded", ok)
+        if prime:
+            sup.send(prime)
+            ok = sup.wait_output(expect_echo, 3)
+            check(f"{label}: prompt text echoed", ok)
+        sup.send(b"\x1b[D")
+        ok = sup.wait_output(DEVIN_REDRAW, 3)
+        check(f"{label}: probe redraw released to terminal", ok)
+        sup.read_for(0.3)
+        alive = sup.proc.poll() is None
+        check(f"{label}: no quit (supervisor still running)", alive)
+        if prime:
+            check(f"{label}: LEFT forwarded as cursor move",
+                  b"\x1b[1D" in sup.out)
+        else:
+            check(f"{label}: LEFT forwarded to the child",
+                  b"\x1b[?2026h\x1b[?2026l" in sup.out)
+        sup.send(b"\x03")
+        rc = sup.wait_exit(5)
+        check(f"{label}: clean exit by hand", rc == 0, f"rc={rc}")
+    finally:
+        sup.cleanup()
+
+
+def scenario_devin_editing():
+    _devin_no_quit("devin-editing", b"hi", "hi")
+
+
+def scenario_devin_history():
+    _devin_no_quit("devin-history", b"\x1b[A", "continue")
+
+
+def scenario_devin_busy():
+    _devin_no_quit("devin-busy", b"", "", env={"FAKE_DEVIN_BUSY": "1"})
+
+
+def scenario_devin_sticky():
+    sup = Supervisor(env={"FAKE_DEVIN_IGNORE_CTRL_D": "1"}, devin=True)
+    try:
+        ok = sup.wait_output(DEVIN_IDLE, 10)
+        check("devin-sticky: banner forwarded", ok)
+        fake_pid = _fake_pid(sup.out)
+        t0 = time.time()
+        sup.send(b"\x1b[D")
+        rc = sup.wait_exit(10)
+        elapsed = time.time() - t0
+        check("devin-sticky: supervisor exits after LEFT", rc is not None, f"rc={rc}")
+        check("devin-sticky: exit code 0", rc == 0, f"rc={rc}")
+        check("devin-sticky: SIGTERM fallback within 5s", elapsed < 5.0,
+              f"took {elapsed:.2f}s")
+        if fake_pid is not None:
+            time.sleep(0.1)
+            check("devin-sticky: fake devin process is gone",
+                  not _pid_alive(fake_pid), f"pid {fake_pid} alive")
+    finally:
+        sup.cleanup()
+
+
+def scenario_devin_exit():
+    sup = Supervisor(devin=True)
+    try:
+        sup.wait_output(DEVIN_IDLE, 10)
+        sup.send(b"\x03")
+        rc = sup.wait_exit(5)
+        check("devin-exit: supervisor exits 0 when child exits", rc == 0, f"rc={rc}")
+    finally:
+        sup.cleanup()
+
+
 def main():
     for fn in (scenario_bounce, scenario_sticky, scenario_fallback,
-               scenario_editing, scenario_detach, scenario_passthru):
+               scenario_editing, scenario_detach, scenario_passthru,
+               scenario_devin_quit, scenario_devin_editing,
+               scenario_devin_history, scenario_devin_busy,
+               scenario_devin_sticky, scenario_devin_exit):
         print(f"--- {fn.__name__} ---")
         fn()
     if FAILURES:
