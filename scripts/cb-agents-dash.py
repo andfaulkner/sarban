@@ -10,7 +10,9 @@ a new background job). Tagging/categorising lives in `cb agents-cli tag`.
 Enter/→ (or a mouse click on the row) opens the selected job via
 `claude attach` under the cb-agents-attach supervisor: the real Claude
 thread view, with ← wired to return HERE (not to Claude's built-in
-agents view). v opens a quick in-dash transcript peek instead.
+agents view). Devin sessions open under the same supervisor, so ← at an
+empty idle prompt quits Devin and lands back here too. v opens a quick
+in-dash transcript peek instead.
 
 Mouse: click a column header to sort by it, click a job row to open it,
 scroll wheel moves the cursor. Pinned jobs always sort to the top, and
@@ -1856,22 +1858,37 @@ def _copy_to_clipboard(text: str) -> bool:
 # ── Hand-off to `claude attach` (shared by the table and `--open`) ─────────
 
 
+def devin_launch_argv(prompt):
+    """Devin command line that starts a new interactive session."""
+    extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", ""))
+    return [DEVIN_BIN, *extra, "--", prompt]
+
+
+def devin_resume_argv(session_id):
+    """Devin command line that resumes an existing session."""
+    return [DEVIN_BIN, "--resume", session_id]
+
+
+def devin_attach_cmd(devin_argv, run_cwd):
+    """Shell command the bash wrapper loop runs to open a Devin session:
+    the cb-agents-attach supervisor around `devin_argv`, so ← at an
+    empty idle prompt quits Devin and returns to the dashboard."""
+    attach = str(SCRIPT_DIR / "cb-agents-attach.py")
+    return (
+        f"{_shell_quote(sys.executable)} {_shell_quote(attach)} --devin "
+        f"--cwd {_shell_quote(run_cwd)} -- "
+        + " ".join(_shell_quote(a) for a in devin_argv)
+    )
+
+
 def devin_launch_cmd(prompt, cwd):
     """Shell command that starts a new interactive Devin session."""
-    extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", ""))
-    parts = [_shell_quote(DEVIN_BIN)] + [_shell_quote(a) for a in extra]
-    return (
-        f"(cd {_shell_quote(cwd)} && {' '.join(parts)} -- "
-        f"{_shell_quote(prompt)})"
-    )
+    return devin_attach_cmd(devin_launch_argv(prompt), cwd)
 
 
 def devin_resume_cmd(session_id, cwd):
     """Shell command that resumes an existing Devin session."""
-    return (
-        f"(cd {_shell_quote(cwd)} && {_shell_quote(DEVIN_BIN)} "
-        f"--resume {_shell_quote(session_id)})"
-    )
+    return devin_attach_cmd(devin_resume_argv(session_id), cwd)
 
 
 def attach_handoff_cmd(jid, run_cwd):
@@ -2800,6 +2817,9 @@ class Dashboard:
         Claude's built-in agents view, exiting instead. The bash wrapper
         loop then re-launches this dashboard, so ← lands the user back
         here. Any other exit (Ctrl+Z, Ctrl+D, /exit) returns here too.
+
+        Devin rows go through the same supervisor (`--devin`): there ←
+        at an empty idle prompt quits Devin (Ctrl-D) and returns here.
         """
         jid = row.get("id", "")
         if not jid or jid.startswith(("chain:", "group:")):

@@ -111,34 +111,60 @@ class TestTranscript(unittest.TestCase):
 
 
 class TestCommands(unittest.TestCase):
+    """Devin sessions open under the cb-agents-attach supervisor
+    (`--devin --cwd DIR -- <devin argv>`) so ← returns to the dashboard."""
+
+    @staticmethod
+    def _split(cmd):
+        import shlex
+        argv = shlex.split(cmd)
+        cut = argv.index("--")
+        return argv[:cut], argv[cut + 1:]
+
     def test_launch_quotes_prompt(self):
         prompt = "fix 'it' now $HOME \"x\""
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("CB_AGENTS_DEVIN_ARGS", None)
             cmd = dash.devin_launch_cmd(prompt, "/tmp/my dir")
-        self.assertTrue(cmd.startswith("(cd '/tmp/my dir' && "))
-        self.assertTrue(cmd.endswith(")"))
-        import shlex
-        argv = shlex.split(cmd[:-1].split(" && ", 1)[1])
-        self.assertEqual(argv, [dash.DEVIN_BIN, "--", prompt])
+        sup, devin = self._split(cmd)
+        self.assertTrue(sup[1].endswith("cb-agents-attach.py"), sup)
+        self.assertEqual(sup[2:], ["--devin", "--cwd", "/tmp/my dir"])
+        self.assertEqual(devin, [dash.DEVIN_BIN, "--", prompt])
 
     def test_launch_extra_args_before_separator(self):
-        import shlex
         with mock.patch.dict(
             os.environ, {"CB_AGENTS_DEVIN_ARGS": "--permission-mode smart"}
         ):
             cmd = dash.devin_launch_cmd("hi", "/tmp")
-        argv = shlex.split(cmd[:-1].split(" && ", 1)[1])
+        _sup, devin = self._split(cmd)
         self.assertEqual(
-            argv,
+            devin,
             [dash.DEVIN_BIN, "--permission-mode", "smart", "--", "hi"],
         )
 
     def test_resume(self):
         cmd = dash.devin_resume_cmd("sid 1", "/tmp/x")
-        self.assertEqual(
-            cmd, f"(cd /tmp/x && {dash.DEVIN_BIN} --resume 'sid 1')"
+        sup, devin = self._split(cmd)
+        self.assertTrue(sup[1].endswith("cb-agents-attach.py"), sup)
+        self.assertEqual(sup[2:], ["--devin", "--cwd", "/tmp/x"])
+        self.assertEqual(devin, [dash.DEVIN_BIN, "--resume", "sid 1"])
+
+    def test_supervisor_accepts_the_generated_command(self):
+        # The supervisor's own parser must agree with what the dash emits.
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "attach", SCRIPTS_DIR / "cb-agents-attach.py"
         )
+        attach = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(attach)
+        import shlex
+        argv = shlex.split(dash.devin_resume_cmd("abc", "/tmp"))[2:]
+        with mock.patch.object(attach, "supervise") as sup:
+            attach.main(argv)
+        (child,), kwargs = sup.call_args
+        self.assertEqual(child, [dash.DEVIN_BIN, "--resume", "abc"])
+        self.assertEqual(kwargs["cwd"], "/tmp")
+        self.assertIsInstance(kwargs["gate"], attach.DevinGate)
 
 
 class TestEnrich(unittest.TestCase):
