@@ -6,7 +6,9 @@ to the terminal, held (while we check if a left-arrow triggered the switch
 to Claude's built-in agents view), flushed (false alarm — cursor movement),
 or dropped entirely with a "bounce" (agents view detected — the supervisor
 sends Esc + SIGTERM so claude exits and the cb-agents dashboard is
-relaunched). Also covers _terminate, the teardown helper.
+relaunched). Also covers DevinGate — the Devin-session counterpart that
+probes the prompt with Ctrl-L on a left arrow and quits Devin with Ctrl-D
+when the idle placeholder shows — and _terminate, the teardown helper.
 
 Run directly:  python3 tests/cb-agents/test_attach_gate.py
 """
@@ -253,6 +255,135 @@ class GateMemoryTest(unittest.TestCase):
         for i in range(200):
             gate.on_output(b"z" * 4096, now=float(i))
         self.assertLessEqual(len(gate.held), 1_048_576)
+
+
+PH = attach.DEVIN_IDLE_PLACEHOLDER
+BUSY_PH = b"Guide Devin while it works"
+PROBE = attach.DEVIN_PROBE
+LEFT = b"\x1b[D"
+
+
+class DevinGateIdleTest(unittest.TestCase):
+    """No left arrow: everything passes straight through in both directions."""
+
+    def setUp(self):
+        self.gate = attach.DevinGate()
+
+    def test_output_forwarded_when_idle(self):
+        self.assertEqual(self.gate.on_output(b"frame", 1.0), [("write", b"frame")])
+
+    def test_input_forwarded_when_idle(self):
+        self.assertEqual(self.gate.on_input(b"hello", 1.0), [("send", b"hello")])
+        self.assertFalse(self.gate.probing)
+
+    def test_placeholder_without_left_is_forwarded(self):
+        # Startup and every "prompt became empty" repaint paint the
+        # placeholder; without a ← that must never quit.
+        actions = self.gate.on_output(b"\xe2\x9d\xad " + PH, 1.0)
+        self.assertEqual(actions, [("write", b"\xe2\x9d\xad " + PH)])
+        self.assertFalse(self.gate.quit)
+
+    def test_other_arrows_do_not_probe(self):
+        self.assertEqual(
+            self.gate.on_input(b"\x1b[A\x1b[B\x1b[C", 1.0),
+            [("send", b"\x1b[A\x1b[B\x1b[C")],
+        )
+        self.assertFalse(self.gate.probing)
+
+
+class DevinGateProbeTest(unittest.TestCase):
+    def setUp(self):
+        self.gate = attach.DevinGate(probe_s=0.4, quiet_s=0.08)
+
+    def test_left_sends_probe_and_defers_the_key(self):
+        actions = self.gate.on_input(LEFT, 1.0)
+        self.assertEqual(actions, [("send", PROBE)])
+        self.assertTrue(self.gate.probing)
+        self.assertEqual(self.gate.pending_input, LEFT)
+
+    def test_application_mode_left_probes(self):
+        self.assertEqual(self.gate.on_input(b"\x1bOD", 1.0), [("send", PROBE)])
+        self.assertTrue(self.gate.probing)
+
+    def test_bytes_before_left_are_sent_first(self):
+        actions = self.gate.on_input(b"ab" + LEFT + b"cd", 1.0)
+        self.assertEqual(actions, [("send", b"ab"), ("send", PROBE)])
+        self.assertEqual(self.gate.pending_input, LEFT + b"cd")
+
+    def test_output_held_while_probing(self):
+        self.gate.on_input(LEFT, 1.0)
+        self.assertEqual(self.gate.on_output(b"\x1b[?2026h", 1.01), [])
+        self.assertEqual(self.gate.held, b"\x1b[?2026h")
+
+    def test_placeholder_in_redraw_quits_and_drops_everything(self):
+        self.gate.on_input(LEFT, 1.0)
+        self.gate.on_output(b"\x1b[?2026h\x1b[5;1H", 1.005)
+        redraw = b"\x1b[2m\xe2\x9d\xad \x1b[0m\x1b[2m" + PH + b"\x1b[0m\x1b[?2026l"
+        actions = self.gate.on_output(redraw, 1.007)
+        self.assertEqual(actions, [("quit",)])
+        self.assertTrue(self.gate.quit)
+        self.assertFalse(self.gate.probing)
+        self.assertEqual(self.gate.held, b"")
+        self.assertEqual(self.gate.pending_input, b"")
+        # Nothing further is sent to the child or the terminal by the gate.
+        self.assertEqual(self.gate.on_tick(1.5), [])
+
+    def test_placeholder_split_across_chunks_quits(self):
+        self.gate.on_input(LEFT, 1.0)
+        half = len(PH) // 2
+        self.assertEqual(self.gate.on_output(PH[:half], 1.005), [])
+        self.assertEqual(self.gate.on_output(PH[half:], 1.007), [("quit",)])
+
+    def test_redraw_with_typed_text_is_released_after_quiet(self):
+        self.gate.on_input(LEFT, 1.0)
+        redraw = b"\xe2\x9d\xad abc\x1b[?2026l"
+        self.assertEqual(self.gate.on_output(redraw, 1.007), [])
+        self.assertEqual(self.gate.on_tick(1.05), [])  # still quiet-waiting
+        actions = self.gate.on_tick(1.1)  # > quiet_s since last output
+        self.assertEqual(actions, [("write", redraw), ("send", LEFT)])
+        self.assertFalse(self.gate.probing)
+        self.assertFalse(self.gate.quit)
+
+    def test_busy_placeholder_does_not_quit(self):
+        self.gate.on_input(LEFT, 1.0)
+        redraw = b"\xe2\x9d\xad " + BUSY_PH
+        self.assertEqual(self.gate.on_output(redraw, 1.007), [])
+        actions = self.gate.on_tick(1.2)
+        self.assertEqual(actions, [("write", redraw), ("send", LEFT)])
+        self.assertFalse(self.gate.quit)
+
+    def test_input_typed_during_probe_is_forwarded_in_order(self):
+        self.gate.on_input(LEFT, 1.0)
+        self.assertEqual(self.gate.on_input(b"xy", 1.002), [])
+        self.gate.on_output(b"\xe2\x9d\xad abc", 1.007)
+        actions = self.gate.on_tick(1.2)
+        self.assertEqual(actions, [("write", b"\xe2\x9d\xad abc"), ("send", LEFT + b"xy")])
+
+    def test_no_redraw_at_all_releases_at_cap(self):
+        self.gate.on_input(LEFT, 1.0)
+        self.assertEqual(self.gate.on_tick(1.3), [])
+        self.assertEqual(self.gate.on_tick(1.45), [("send", LEFT)])
+        self.assertFalse(self.gate.probing)
+
+    def test_quiet_release_needs_some_output_first(self):
+        # Silence right after the probe is not "redraw finished"; wait for
+        # the redraw (or the cap), otherwise a slow repaint would be
+        # released and then painted un-held, defeating the hold.
+        self.gate.on_input(LEFT, 1.0)
+        self.assertEqual(self.gate.on_tick(1.2), [])
+        self.assertTrue(self.gate.probing)
+
+    def test_oversized_hold_is_released(self):
+        gate = attach.DevinGate(max_held_bytes=1024)
+        gate.on_input(LEFT, 1.0)
+        actions = gate.on_output(b"z" * 2048, 1.01)
+        self.assertEqual(actions, [("write", b"z" * 2048), ("send", LEFT)])
+        self.assertFalse(gate.probing)
+
+    def test_second_left_during_probe_is_deferred_not_reprobed(self):
+        self.gate.on_input(LEFT, 1.0)
+        self.assertEqual(self.gate.on_input(LEFT, 1.01), [])
+        self.assertEqual(self.gate.pending_input, LEFT + LEFT)
 
 
 def _spawn(code):
