@@ -116,9 +116,10 @@ class TestCommands(unittest.TestCase):
         with mock.patch.dict(os.environ, {}, clear=False):
             os.environ.pop("CB_AGENTS_DEVIN_ARGS", None)
             cmd = dash.devin_launch_cmd(prompt, "/tmp/my dir")
-        self.assertTrue(cmd.startswith("cd '/tmp/my dir' && "))
+        self.assertTrue(cmd.startswith("(cd '/tmp/my dir' && "))
+        self.assertTrue(cmd.endswith(")"))
         import shlex
-        argv = shlex.split(cmd.split(" && ", 1)[1])
+        argv = shlex.split(cmd[:-1].split(" && ", 1)[1])
         self.assertEqual(argv, [dash.DEVIN_BIN, "--", prompt])
 
     def test_launch_extra_args_before_separator(self):
@@ -127,7 +128,7 @@ class TestCommands(unittest.TestCase):
             os.environ, {"CB_AGENTS_DEVIN_ARGS": "--permission-mode smart"}
         ):
             cmd = dash.devin_launch_cmd("hi", "/tmp")
-        argv = shlex.split(cmd.split(" && ", 1)[1])
+        argv = shlex.split(cmd[:-1].split(" && ", 1)[1])
         self.assertEqual(
             argv,
             [dash.DEVIN_BIN, "--permission-mode", "smart", "--", "hi"],
@@ -136,7 +137,7 @@ class TestCommands(unittest.TestCase):
     def test_resume(self):
         cmd = dash.devin_resume_cmd("sid 1", "/tmp/x")
         self.assertEqual(
-            cmd, f"cd /tmp/x && {dash.DEVIN_BIN} --resume 'sid 1'"
+            cmd, f"(cd /tmp/x && {dash.DEVIN_BIN} --resume 'sid 1')"
         )
 
 

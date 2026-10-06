@@ -16,6 +16,9 @@ const CB_BG = join(SCRIPTS_DIR, "cb-bg");
 const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
 const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
 
+// Keep the dashboard from listing the developer's real Devin sessions.
+process.env.CB_AGENTS_DEVIN_BIN = "cb-agents-test-no-devin";
+
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
 let fixtureDir: string;
