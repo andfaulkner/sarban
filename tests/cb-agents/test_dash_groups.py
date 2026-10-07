@@ -551,7 +551,7 @@ class RealDash(dash.Dashboard):
         self.reload()
 
     def _devin_sessions(self, force=False):
-        return [], False
+        return [], set(), set()
 
     def _clamp_scroll(self):
         pass

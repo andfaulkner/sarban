@@ -12,6 +12,7 @@ const DASH_GROUPS_TESTS = join(__dirname, "test_dash_groups.py");
 const DASH_DEVIN_TESTS = join(__dirname, "test_dash_devin.py");
 const CLI_DEVIN_TESTS = join(__dirname, "test_cli_devin.py");
 const DASH_DEVIN_INPUT_TESTS = join(__dirname, "test_dash_devin_input.py");
+const DEVIN_PROMPT_WRAP_TESTS = join(__dirname, "test_devin_prompt_wrap.py");
 const DASH_RATE_TESTS = join(__dirname, "test_dash_rate_limits.py");
 const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
@@ -953,6 +954,12 @@ describe("dash", () => {
   it("devin needs-input detection unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_DEVIN_INPUT_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("devin prompt wrapping unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DEVIN_PROMPT_WRAP_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
