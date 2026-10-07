@@ -2226,6 +2226,9 @@ class Dashboard:
     # Exit code that signals the bash wrapper to run the resume command.
     EXIT_HANDOFF = 42
 
+    groups = ()
+    expanded_groups = frozenset()
+
     def __init__(self, stdscr, paths, resume_file=None, select_id=""):
         self.scr = stdscr
         self.jobs_dir = paths[0]

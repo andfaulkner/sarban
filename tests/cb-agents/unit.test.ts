@@ -8,6 +8,7 @@ const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
 const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
 const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
 const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
+const DASH_GROUPS_TESTS = join(__dirname, "test_dash_groups.py");
 const DASH_DEVIN_TESTS = join(__dirname, "test_dash_devin.py");
 const CLI_DEVIN_TESTS = join(__dirname, "test_cli_devin.py");
 const DASH_DEVIN_INPUT_TESTS = join(__dirname, "test_dash_devin_input.py");
@@ -58,6 +59,10 @@ function makeJob(
 
 function writePins(ids: string[]): void {
   writeFileSync(join(jobsDir, "pins.json"), JSON.stringify(ids));
+}
+
+function writeGroups(groups: object[]): void {
+  writeFileSync(join(jobsDir, "groups.json"), JSON.stringify(groups));
 }
 
 async function run(
@@ -923,6 +928,12 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
+  it("job group unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_GROUPS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
   it("devin session unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_DEVIN_TESTS]);
@@ -1137,6 +1148,47 @@ describe("dash", () => {
     );
     expect(steps).toHaveLength(2);
     expect(steps[0].indent).toBe(1);
+  });
+
+  it("job groups fold their members under a header", async () => {
+    makeJob("grpa1111", {
+      name: "Group member A", createdAt: "2026-06-15T10:00:00.000Z",
+    });
+    makeJob("grpb2222", {
+      name: "Group member B", createdAt: "2026-06-15T11:00:00.000Z",
+    });
+    makeJob("lone3333", {
+      name: "Standalone", createdAt: "2026-06-15T12:00:00.000Z",
+    });
+    writeGroups([{
+      id: "g1234567", name: "My group",
+      created: "2026-06-15T09:00:00.000Z",
+      jobs: ["grpa1111", "grpb2222", "missing99"],
+    }]);
+
+    const { stdout } = await runDash(
+      "--render-json", "--expand-groups",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows.map((r: any) => r.kind)).toEqual([
+      "job", "jobgroup_header", "jobgroup_member", "jobgroup_member",
+    ]);
+    const header = rows[1];
+    expect(header.id).toBe("jobgroup:g1234567");
+    expect(header.name).toBe("My group");
+    expect(header.expanded).toBe(true);
+    expect(header.member_count).toBe(2);
+    expect(header.member_rows).toBeUndefined();
+    expect(rows[2].id).toBe("grpb2222");
+    expect(rows[2].indent).toBe(1);
+
+    const collapsed = JSON.parse(
+      (await runDash("--render-json")).stdout,
+    );
+    expect(collapsed.map((r: any) => r.kind)).toEqual([
+      "job", "jobgroup_header",
+    ]);
+    expect(collapsed[1].expanded).toBe(false);
   });
 
   it("category grouping adds section headers", async () => {
