@@ -116,10 +116,12 @@ class TestCommands(unittest.TestCase):
     """Devin sessions open under the cb-agents-attach supervisor
     (`--devin-tmux [--session-id SID] --cwd DIR -- <devin argv>`) so ← returns to the dashboard."""
 
-    @staticmethod
-    def _split(cmd):
-        import shlex
-        argv = shlex.split(cmd)
+    @classmethod
+    def _split(cls, cmd):
+        """(supervisor argv, devin argv) as bash's eval would split `cmd`;
+        the wrapped prompt is multi-line, so it arrives $'…'-quoted, which
+        shlex.split cannot parse."""
+        argv = cls._bash_argv(cmd)
         cut = argv.index("--")
         return argv[:cut], argv[cut + 1:]
 
