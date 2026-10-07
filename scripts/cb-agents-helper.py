@@ -15,6 +15,7 @@ import shutil
 import sqlite3
 import subprocess
 import sys
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -545,6 +546,45 @@ def read_pins(jobs_dir):
         except (json.JSONDecodeError, OSError):
             pass
     return []
+
+
+def read_groups(jobs_dir):
+    """groups.json from the jobs dir: [{"id","name","created","jobs":[...]}, ...]. [] when missing/corrupt."""
+    groups_file = jobs_dir / "groups.json"
+    try:
+        with open(groups_file) as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [
+        g for g in data
+        if isinstance(g, dict)
+        and g.get("id") and isinstance(g.get("id"), str)
+        and g.get("name") and isinstance(g.get("name"), str)
+        and isinstance(g.get("jobs"), list)
+    ]
+
+
+def write_groups(jobs_dir, groups):
+    """Write groups.json (json.dump, indent=2)."""
+    with open(jobs_dir / "groups.json", "w") as f:
+        json.dump(groups, f, indent=2)
+
+
+def new_group(name, job_ids, now=None):
+    """A new job-group record with a short random id and a UTC created stamp."""
+    now = now or datetime.now(timezone.utc)
+    created = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
+        f"{now.microsecond // 1000:03d}Z"
+    )
+    return {
+        "id": uuid.uuid4().hex[:8],
+        "name": name,
+        "created": created,
+        "jobs": list(dict.fromkeys(job_ids)),
+    }
 
 
 def read_roster():
