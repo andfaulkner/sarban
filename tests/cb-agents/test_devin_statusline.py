@@ -168,6 +168,13 @@ class EndToEndTests(unittest.TestCase):
             ("s1", 1, json.dumps(chat),
              json.dumps({"num_tokens_preceding": 100000}), 1000),
         )
+        side = {"role": "assistant", "metadata": {
+            "generation_model": "claude-sonnet-5-5-medium", "num_tokens": 0}}
+        conn.execute(
+            "insert into message_nodes values(?,?,?,?,?)",
+            ("s1", 2, json.dumps(side),
+             json.dumps({"num_tokens_preceding": 500000}), 1001),
+        )
         conn.execute(
             "insert into tool_call_state values(?,?,?,?)",
             ("s1", "tc1", "{}", json.dumps({"status": "completed"})),
@@ -200,6 +207,21 @@ class EndToEndTests(unittest.TestCase):
             cache.unlink()
         small = self.run_line(2, CB_DEVIN_CONTEXT_WINDOW="200000")
         self.assertIn("50%", small.stdout)
+
+    def test_capture_pane_target(self):
+        calls = []
+
+        def fake_run(argv, **kwargs):
+            calls.append(argv)
+            return subprocess.CompletedProcess(argv, 0, stdout="out", stderr="")
+
+        original = sl.subprocess.run
+        sl.subprocess.run = fake_run
+        try:
+            self.assertEqual(sl.capture_pane("/sock", "devin-x"), "out")
+        finally:
+            sl.subprocess.run = original
+        self.assertEqual(calls[0][-1], "=devin-x:")
 
     def test_footer_precedence(self):
         original = sl.capture_pane
