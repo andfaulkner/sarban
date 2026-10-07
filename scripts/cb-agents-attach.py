@@ -28,24 +28,35 @@ disable that. The dashboard hands off to this supervisor, which:
    simply ends the child, and the wrapper relaunches the dashboard too.
 
 Devin sessions (`cb agents` lists them next to Claude jobs) run under the
-same supervisor so ← leaves them the same way. Devin's TUI treats ← as a
-plain cursor move: nothing to detect in its output, and it repaints only
-the cells that changed, so the prompt line is not even redrawn. The
-supervisor therefore PROBES on ←: it sends Ctrl-L, which makes Devin
-redraw just its input area (the conversation is untouched), and holds the
-output. If the redraw carries the idle-prompt placeholder ("Ask Devin to
-build features, …") the prompt is empty and Devin is idle, so the held
-bytes are dropped and Ctrl-D is sent — Devin's clean quit (~0.2 s; SIGTERM
-is the fallback) — and the wrapper relaunches the dashboard. Otherwise the
-redraw is released and the ← is forwarded, so cursor movement in typed
-text and history recall via ↑ behave normally. While Devin is mid-turn
-the placeholder reads "Guide Devin while it works", so ← is forwarded
-unchanged rather than aborting the turn; Ctrl-D still quits by hand.
+same supervisor so ← leaves them the same way. Devin has no detach of its
+own, so each session is hosted in a dedicated tmux server (socket
+`cb-agents`, config cb-agents-tmux.conf: no prefix, no status line, keys go
+straight to Devin). `--devin-tmux` is the outer entry point: it creates or
+re-finds the session `devin-<session-id>` and attaches to it; the inner
+supervisor (`--devin --tmux-detach`) runs inside the pane.
+
+Devin's TUI treats ← as a plain cursor move: nothing to detect in its
+output, and it repaints only the cells that changed, so the prompt line is
+not even redrawn. The supervisor therefore PROBES on ←: it sends Ctrl-L,
+which makes Devin redraw just its input area (the conversation is
+untouched), and holds the output. The redraw decides the outcome:
+- idle placeholder ("Ask Devin to build features, …"): the prompt is empty
+  and Devin is idle -> the held bytes are dropped and Ctrl-D is sent —
+  Devin's clean quit (~0.2 s; SIGTERM is the fallback). The tmux session
+  ends with it and the wrapper relaunches the dashboard;
+- busy placeholder ("Guide Devin while it works"): empty prompt mid-turn ->
+  the tmux client is detached; Devin keeps running inside tmux, the row
+  shows as open, and re-opening it reattaches;
+- neither (text in the prompt): the redraw is released and the ← is
+  forwarded, so cursor movement and history recall via ↑ behave normally.
+Without tmux (or outside our tmux session) a busy ← is forwarded as before
+and Ctrl-D still quits by hand.
 
 Standalone usage:
   cb-agents-attach.py <job-id> [--cwd DIR] [--claude-bin BIN]
-  cb-agents-attach.py --devin [--cwd DIR] -- <devin argv…>
+  cb-agents-attach.py --devin [--cwd DIR] [--tmux-detach] -- <devin argv…>
       e.g. -- devin --resume <session-id>   or   -- devin -- "<prompt>"
+  cb-agents-attach.py --devin-tmux [--session-id SID] --cwd DIR -- <devin argv…>
 """
 
 import argparse
@@ -54,8 +65,11 @@ import os
 import pty
 import re
 import select
+import shlex
+import shutil
 import signal
 import struct
+import subprocess
 import sys
 import termios
 import time
@@ -225,6 +239,8 @@ DEVIN_IDLE_PLACEHOLDER = b"Ask Devin to build features, fix bugs, or work on you
 
 # Ctrl-L: Devin redraws its input area only (no clear, conversation kept).
 DEVIN_PROBE = b"\x0c"
+# Placeholder Devin shows in an empty prompt while a turn is running.
+DEVIN_BUSY_PLACEHOLDER = b"Guide Devin while it works"
 # Ctrl-D at an empty prompt quits Devin cleanly (with text it is a
 # forward-delete, which is why the gate only sends it after the probe).
 DEVIN_QUIT = b"\x04"
@@ -243,6 +259,8 @@ class DevinGate:
     on_output / on_tick while probing:
     - the idle placeholder appears (ANSI-stripped, across chunks) ->
       ("quit",): held bytes and pending input are dropped, `quit` is set;
+    - with `detach` on, the busy placeholder appears -> ("write", held),
+      ("detach",): the child keeps running, the gate stays usable;
     - otherwise, once the redraw has gone quiet for `quiet_s` (or at
       `probe_s` from the ← if nothing ever arrived, or when the hold
       grows past `max_held_bytes`) -> the held bytes are written and the
@@ -262,12 +280,16 @@ class DevinGate:
         placeholder=DEVIN_IDLE_PLACEHOLDER,
         max_held_bytes=1_048_576,
         max_scan_bytes=65_536,
+        busy_placeholder=DEVIN_BUSY_PLACEHOLDER,
+        detach=False,
     ):
         self.probe_s = probe_s
         self.quiet_s = quiet_s
         self.placeholder = placeholder
         self.max_held_bytes = max_held_bytes
         self.max_scan_bytes = max_scan_bytes
+        self.busy_placeholder = busy_placeholder
+        self.detach = detach
 
         self.probing = False
         self.quit = False
@@ -305,7 +327,7 @@ class DevinGate:
         return actions
 
     def on_output(self, data: bytes, now: float):
-        """Child output -> actions ("write" to the terminal, or "quit")."""
+        """Child output -> actions ("write" to the terminal, "quit", "detach")."""
         if not self.probing:
             return [("write", data)]
         self.held += data
@@ -313,6 +335,8 @@ class DevinGate:
         self.last_output = now
         if self.placeholder in strip_ansi(self.scan_buf):
             return self._quit()
+        if self.detach and self.busy_placeholder in strip_ansi(self.scan_buf):
+            return self._detach()
         if len(self.held) > self.max_held_bytes:
             return self._release()
         return []
@@ -334,6 +358,15 @@ class DevinGate:
         self.scan_buf = b""
         self.pending_input = b""
         return [("quit",)]
+
+    def _detach(self):
+        self.probing = False
+        held, self.held = self.held, b""
+        self.scan_buf = b""
+        self.pending_input = b""
+        actions = [("write", held)] if held else []
+        actions.append(("detach",))
+        return actions
 
     def _release(self):
         self.probing = False
@@ -430,6 +463,32 @@ def _terminate(pid, master_fd, term_wait_s=1.0, kill_wait_s=2.0, dbg=None):
         return None
 
 
+def _tmux_env():
+    """Environment for talking to our own tmux server even when the user is
+    inside another tmux (a set $TMUX makes `attach-session` refuse)."""
+    env = dict(os.environ)
+    env.pop("TMUX", None)
+    return env
+
+
+def detach_client(dbg=None):
+    """Detach every client of the tmux session hosting this pane. The
+    session name is resolved now, not at startup, because the outer renames
+    it once the Devin session id is known. Run from inside the pane,
+    `tmux` finds the right server through $TMUX."""
+    dbg = dbg or (lambda msg: None)
+    try:
+        name = subprocess.check_output(
+            ["tmux", "display-message", "-p", "-t", os.environ["TMUX_PANE"],
+             "#{session_name}"],
+            text=True,
+        ).strip()
+        subprocess.run(["tmux", "detach-client", "-s", name], check=True)
+        dbg(f"DETACHED tmux session {name}")
+    except (OSError, KeyError, subprocess.SubprocessError) as exc:
+        dbg(f"DETACH FAILED {exc!r}")
+
+
 def supervise(argv, cwd="", gate=None, debug_log=""):
     """Run `argv` (e.g. ["claude", "attach", <job>] or ["devin", "--resume",
     <sid>]) on a PTY under `gate` (AttachGate by default; DevinGate for
@@ -438,6 +497,7 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
     Returns the reason the session ended: "bounce" (Claude: left-arrow
     back to the dashboard), "quit" (Devin: left-arrow at an empty idle
     prompt) or "child-exit" (the user left the child some other way).
+    A gate "detach" only detaches the tmux client and keeps supervising.
     """
     gate = gate or AttachGate()
 
@@ -482,14 +542,15 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
 
     def apply(actions):
         """Perform gate actions; returns "bounce"/"quit" if one asked
-        for the session to end, else None."""
+        for the session to end, "detach" if the client should be detached
+        (the session lives on), else None."""
         ending = None
         for action in actions:
             if action[0] == "write":
                 os.write(stdout_fd, action[1])
             elif action[0] == "send":
                 os.write(master, action[1])
-            elif action[0] in ("bounce", "quit"):
+            elif action[0] in ("bounce", "quit", "detach"):
                 ending = action[0]
         return ending
 
@@ -520,7 +581,9 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
         while True:
             now = time.time()
             ending = apply(gate.on_tick(now))
-            if ending:
+            if ending == "detach":
+                detach_client(dbg)
+            elif ending:
                 reason = ending
                 end_session(ending)
                 break
@@ -561,7 +624,9 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
                         f"actions={[(a[0], len(a[1]) if len(a) > 1 else 0) for a in actions]}"
                     )
                 ending = apply(actions)
-                if ending:
+                if ending == "detach":
+                    detach_client(dbg)
+                elif ending:
                     reason = ending
                     end_session(ending)
                     break
@@ -586,6 +651,113 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
     return reason
 
 
+# ── Devin hosted in tmux ───────────────────────────────────────────────────
+
+TMUX_SOCKET = os.environ.get("CB_AGENTS_TMUX_SOCKET") or "cb-agents"
+TMUX_CONF = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "cb-agents-tmux.conf"
+)
+
+
+def _tmux(*args, **kwargs):
+    return subprocess.run(
+        ["tmux", "-L", TMUX_SOCKET, *args],
+        env=_tmux_env(), capture_output=True, text=True, **kwargs,
+    )
+
+
+def _devin_lock_pid(session_id):
+    data_dir = os.environ.get("CB_AGENTS_DEVIN_DATA_DIR") or os.path.expanduser(
+        "~/.local/share/devin/cli"
+    )
+    try:
+        with open(os.path.join(data_dir, "session_locks", f"{session_id}.lock")) as f:
+            pid = int(f.read().strip())
+        os.kill(pid, 0)
+    except (OSError, ValueError):
+        return None
+    return pid if pid > 0 else None
+
+
+def _ancestors(pid, max_levels=8):
+    for _ in range(max_levels):
+        out = subprocess.run(
+            ["ps", "-o", "ppid=", "-p", str(pid)], capture_output=True, text=True
+        ).stdout.strip()
+        if not out.isdigit() or int(out) <= 1:
+            return
+        pid = int(out)
+        yield pid
+
+
+def _owning_session(lock_pid):
+    """Our tmux session whose pane process is an ancestor of `lock_pid`."""
+    listing = _tmux("list-panes", "-a", "-F", "#{session_name} #{pane_pid}")
+    panes = {}
+    for line in listing.stdout.splitlines():
+        name, _, pane_pid = line.rpartition(" ")
+        if pane_pid.isdigit():
+            panes[int(pane_pid)] = name
+    for ancestor in _ancestors(lock_pid):
+        if ancestor in panes:
+            return panes[ancestor]
+    return None
+
+
+def _session_name(session_id):
+    if not session_id:
+        return f"devin-new-{os.getpid()}-{int(time.time())}"
+    return "devin-" + session_id.replace(".", "_").replace(":", "_")
+
+
+def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log=""):
+    """Attach to (creating or adopting if needed) the tmux session hosting
+    this Devin session; returns only when tmux is unavailable."""
+    if not shutil.which("tmux"):
+        return supervise(devin_argv, cwd=cwd, gate=DevinGate(), debug_log=debug_log)
+
+    attach_script = attach_script or os.path.abspath(__file__)
+    name = _session_name(session_id)
+    target = "=" + name
+
+    exists = _tmux("has-session", "-t", target).returncode == 0
+    if not exists and session_id:
+        lock_pid = _devin_lock_pid(session_id)
+        owner = _owning_session(lock_pid) if lock_pid else None
+        if owner:
+            exists = _tmux("rename-session", "-t", "=" + owner, name).returncode == 0
+            if not exists:
+                name, target = owner, "=" + owner
+                exists = True
+    if not exists:
+        inner = [sys.executable, attach_script, "--devin", "--tmux-detach",
+                 "--cwd", cwd]
+        if debug_log:
+            inner += ["--debug-log", debug_log]
+        inner += ["--", *devin_argv]
+        size = shutil.get_terminal_size()
+        env_args = []
+        for key, value in _tmux_env().items():
+            if key != "TMUX_PANE" and "=" not in key:
+                env_args += ["-e", f"{key}={value}"]
+        created = _tmux(
+            "-f", TMUX_CONF, "new-session", "-d", "-s", name,
+            "-c", cwd or os.getcwd(),
+            "-x", str(size.columns), "-y", str(size.lines),
+            *env_args, shlex.join(inner),
+        )
+        if created.returncode != 0:
+            sys.stderr.write(f"cb-agents-attach: tmux new-session failed: "
+                             f"{created.stderr}\n")
+            return supervise(devin_argv, cwd=cwd, gate=DevinGate(),
+                             debug_log=debug_log)
+
+    os.execvpe(
+        "tmux", ["tmux", "-L", TMUX_SOCKET, "attach-session", "-t", target],
+        _tmux_env(),
+    )
+
+
 def main(argv=None):
     argv = list(sys.argv[1:] if argv is None else argv)
     # Everything after a bare `--` is the Devin command line, verbatim.
@@ -597,12 +769,21 @@ def main(argv=None):
     parser = argparse.ArgumentParser(
         prog="cb-agents-attach",
         usage="%(prog)s <job-id> [--cwd DIR] [--claude-bin BIN]\n"
-              "       %(prog)s --devin [--cwd DIR] -- <devin argv…>",
+              "       %(prog)s --devin [--cwd DIR] [--tmux-detach] -- <devin argv…>\n"
+              "       %(prog)s --devin-tmux [--session-id SID] --cwd DIR -- <devin argv…>",
     )
     parser.add_argument("job_id", nargs="?", default="",
                         help="background job id (claude attach target)")
     parser.add_argument("--devin", action="store_true",
                         help="supervise the Devin command given after --")
+    parser.add_argument("--devin-tmux", action="store_true",
+                        help="attach to (or create) the tmux session hosting "
+                             "the Devin command given after --")
+    parser.add_argument("--session-id", default="",
+                        help="Devin session id (names the tmux session)")
+    parser.add_argument("--tmux-detach", action="store_true",
+                        help="with --devin: ← at an empty busy prompt detaches "
+                             "the tmux client (needs to run inside tmux)")
     parser.add_argument("--cwd", default="", help="working directory for the child")
     parser.add_argument("--claude-bin", default="claude",
                         help="claude binary (overridable for tests)")
@@ -610,11 +791,20 @@ def main(argv=None):
                         help="append gate/IO event log to this file")
     args = parser.parse_args(argv)
 
+    if args.devin_tmux:
+        if args.devin or args.job_id or not devin_argv:
+            parser.error("--devin-tmux takes no job id or --devin and needs "
+                         "the Devin command after --")
+        open_in_tmux(args.session_id, args.cwd, devin_argv,
+                     debug_log=args.debug_log)
+        return 0
     if args.devin:
         if args.job_id or not devin_argv:
             parser.error("--devin takes no job id and needs the Devin "
                          "command after -- (e.g. -- devin --resume <id>)")
-        child, gate = devin_argv, DevinGate()
+        can_detach = (args.tmux_detach and os.environ.get("TMUX_PANE")
+                      and shutil.which("tmux"))
+        child, gate = devin_argv, DevinGate(detach=bool(can_detach))
     else:
         if not args.job_id:
             parser.error("a job id is required (or --devin -- <devin argv…>)")
