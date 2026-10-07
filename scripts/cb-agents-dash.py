@@ -3166,7 +3166,7 @@ class Dashboard:
         if not bstate & click_mask:
             return
         if my == 2:
-            if self.zombie_mode:
+            if self.zombie_mode or self.tab == TAB_PRS:
                 return
             key = sort_key_at_x(mx, self.hidden_columns)
             if key:
@@ -3181,7 +3181,10 @@ class Dashboard:
             return
         self.cursor = ri
         self._clamp_scroll()
-        self._enter_job()
+        if self.tab == TAB_PRS:
+            self._action_pr_open()
+        else:
+            self._enter_job()
 
     def _handle_search_key(self, ch):
         if ch == 27 and not self._real_escape():
@@ -3616,22 +3619,44 @@ class Dashboard:
             title = " cb agents — zombies"
             counts = f" {vis} blocked/working job(s)"
         else:
-            title = " cb agents"
-            counts = f" {vis}/{self.total_jobs} jobs"
+            title = " cb agents  "
+            if self.tab == TAB_PRS:
+                counts = (
+                    f" {len(self.prs_mine)} mine  "
+                    f"{len(self.prs_review)} to review"
+                )
+            else:
+                counts = f" {vis}/{self.total_jobs} jobs"
         if sel:
             counts += f"  [{sel} selected]"
-        self._safe_addstr(
-            0, 0, title, curses.A_BOLD
-        )
+        if self.zombie_mode:
+            self._safe_addstr(0, 0, title, curses.A_BOLD)
+        else:
+            self._safe_addstr(0, 0, title, curses.A_BOLD)
+            x = len(title)
+            for name, label in ((TAB_JOBS, "1:Jobs"), (TAB_PRS, "2:PRs")):
+                attr = (
+                    curses.A_BOLD | curses.A_UNDERLINE if name == self.tab
+                    else curses.A_DIM
+                )
+                self._safe_addstr(0, x, label, attr)
+                x += len(label) + 2
+            title = " " * (x - 2)
         self._safe_addstr(
             0, len(title), counts,
             curses.color_pair(C_DIM)
         )
-        opts = (
-            "  (oldest first)" if self.zombie_mode
-            else f"  sort:{sort_name}  group:{group_name}"
-        )
-        every = auto_refresh_secs()
+        if self.zombie_mode:
+            opts = "  (oldest first)"
+        elif self.tab == TAB_PRS:
+            if self.prs_fetched_at is None:
+                opts = "  not fetched"
+            else:
+                ago = int(time.monotonic() - self.prs_fetched_at)
+                opts = f"  fetched {ago}s ago"
+        else:
+            opts = f"  sort:{sort_name}  group:{group_name}"
+        every = pr_refresh_secs() if self.tab == TAB_PRS else auto_refresh_secs()
         if every:
             opts += f"  auto:{every:g}s"
         self._safe_addstr(
@@ -3686,6 +3711,11 @@ class Dashboard:
                 y, 0, f" {self.flash_msg}",
                 curses.color_pair(C_YELLOW) | curses.A_BOLD
             )
+        elif self.tab == TAB_PRS and self.prs_error:
+            self._safe_addstr(
+                y, 0, f" gh error: {self.prs_error}  (r=retry)",
+                curses.color_pair(C_YELLOW)
+            )
         else:
             self._safe_addstr(y, 0, "")
 
@@ -3694,13 +3724,16 @@ class Dashboard:
         y = 2
         x = 0
         active_sort = SORT_MODES[self.sort_idx]
-        for label, key, _col_id in visible_segments(self.hidden_columns):
-            if key == active_sort:
-                attr = curses.A_BOLD | curses.A_UNDERLINE
-            else:
-                attr = curses.A_DIM
-            self._safe_addstr(y, x, label, attr)
-            x += len(label)
+        if self.tab == TAB_PRS and not self.zombie_mode:
+            self._safe_addstr(y, 0, PR_COLUMN_HEADER, curses.A_DIM)
+        else:
+            for label, key, _col_id in visible_segments(self.hidden_columns):
+                if key == active_sort:
+                    attr = curses.A_BOLD | curses.A_UNDERLINE
+                else:
+                    attr = curses.A_DIM
+                self._safe_addstr(y, x, label, attr)
+                x += len(label)
 
         # Separator
         y = 3
@@ -3730,9 +3763,15 @@ class Dashboard:
                 " ↑/↓=nav  Space=sel  Enter/→/click=open  v=peek  "
                 "K=stop  x=delete  r=refresh  Esc/z/q=back"
             )
+        elif self.tab == TAB_PRS:
+            foot = (
+                " 1/2=tabs  ↑/↓=nav  Space=sel  Enter/o=open in browser  "
+                "O=open all to-review  R=AI review  y=copy url  /=filter  "
+                "r=refresh  ?=help  q=quit"
+            )
         else:
             foot = (
-                " /=search  s=sort  g=group  e/E=expand  n=new  ^n=devin  "
+                " 1/2=tabs  /=search  s=sort  g=group  e/E=expand  n=new  ^n=devin  "
                 "t=pin  c=current  G/^g=group  +/-=tier  K=stop  x=delete  r=refresh  "
                 "?=help  q=quit"
             )
@@ -3748,6 +3787,27 @@ class Dashboard:
 
         if kind == ROW_SEPARATOR:
             self._safe_addstr(y, 2, "─" * min(w - 4, 80), curses.A_DIM)
+            return
+
+        if kind == ROW_PR_SECTION:
+            self._safe_addstr(
+                y, 0, f"   {row['name']}"[:w],
+                curses.color_pair(C_MAGENTA) | curses.A_BOLD,
+            )
+            return
+
+        if kind == ROW_PR:
+            parts = pr_row_parts(row, w, selected=is_sel)
+            base = curses.A_REVERSE if is_cursor else 0
+            state_cp = C_YELLOW if row.get("is_draft") else C_GREEN
+            attrs = (
+                base | curses.A_DIM, base | curses.color_pair(state_cp),
+                base, base, base | curses.A_DIM, base, base,
+            )
+            x = 0
+            for text, attr in zip(parts, attrs):
+                self._safe_addstr(y, x, text, attr)
+                x += display_width(text)
             return
 
         if kind == ROW_GROUP_HEADER:
@@ -5628,6 +5688,20 @@ class Dashboard:
     # ── Help overlay ──────────────────────────────────────────────────
 
     HELP_SECTIONS = [
+        ("Tabs", [
+            ("1 / 2", "Jobs tab / PRs tab"),
+            ("[ / ]", "Previous / next tab"),
+        ]),
+        ("PRs tab", [
+            ("Enter / o / click", "Open the PR in the browser"),
+            ("O", "Open every PR awaiting your review (confirms first)"),
+            ("R", "Dispatch an AI review job (/review-pr if installed, else /cb:review) — confirms first"),
+            ("y", "Copy PR URL(s)"),
+            ("Space", "Select PRs for O/R/y"),
+            ("/ or f", "Filter by repo, title, author or #number"),
+            ("r", "Re-fetch from GitHub"),
+            ("", f"(auto re-fetch every {PR_REFRESH_SECS}s; CB_AGENTS_PR_REFRESH_SECS overrides, 0 = off)"),
+        ]),
         ("Find a job", [
             ("/ or f", "Search / filter by name, category, state"),
             ("s or Tab", "Cycle sort (or click a column header)"),
@@ -6541,16 +6615,25 @@ class Dashboard:
 
         Returns True when a reload actually happened.
         """
+        if self.searching:
+            return False
+        reloaded = False
         every = auto_refresh_secs()
-        if not every or self.searching:
-            return False
-        if time.monotonic() - self.last_reload < every:
-            return False
-        keep_id = self.rows[self.cursor]["id"] if self.rows else None
-        self.reload()
-        if keep_id:
-            self._select_by_id(keep_id)
-        return True
+        if every and time.monotonic() - self.last_reload >= every:
+            keep_id = self.rows[self.cursor]["id"] if self.rows else None
+            self.reload()
+            if keep_id:
+                self._select_by_id(keep_id)
+            reloaded = True
+        pr_every = pr_refresh_secs()
+        if (
+            self.tab == TAB_PRS and pr_every
+            and not self.zombie_mode
+            and self.prs_fetched_at is not None
+            and time.monotonic() - self.prs_fetched_at >= pr_every
+        ):
+            self._fetch_prs()
+        return reloaded
 
     def _action_refresh(self):
         """r: re-read jobs, pins and sidecar from disk, keeping the cursor
@@ -6560,6 +6643,79 @@ class Dashboard:
         if keep_id:
             self._select_by_id(keep_id)
         self.flash_msg = f"Refreshed — {self.total_jobs} job(s)"
+
+    def _pr_targets(self):
+        """Selected PR rows (row order), else the PR under the cursor."""
+        if self.selected:
+            return [
+                r for r in self.rows
+                if r["kind"] == ROW_PR and r["id"] in self.selected
+            ]
+        if self.rows and self.cursor < len(self.rows):
+            row = self.rows[self.cursor]
+            if row["kind"] == ROW_PR:
+                return [row]
+        return []
+
+    @staticmethod
+    def _pr_label(pr):
+        return f"{pr['repo_short']}#{pr['number']}  {pr['title'][:50]}"
+
+    def _action_pr_open(self):
+        targets = self._pr_targets()
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        n = open_urls([r["url"] for r in targets])
+        self.flash_msg = f"Opened {n} PR(s) in browser"
+
+    def _action_pr_open_all_review(self):
+        prs = self.prs_review
+        if not prs:
+            self.flash_msg = "No PRs awaiting your review"
+            return
+        if not self._confirm(
+            f"Open {len(prs)} PR(s) awaiting review in the browser?",
+            [self._pr_label(p) for p in prs],
+        ):
+            return
+        n = open_urls([p["url"] for p in prs])
+        self.flash_msg = f"Opened {n} PR(s) in browser"
+
+    def _action_pr_review(self):
+        targets = self._pr_targets()
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        skill = review_skill_name(self._skills())
+        if not self._confirm(
+            f"Dispatch AI review via /{skill} for {len(targets)} PR(s)?",
+            [self._pr_label(p) for p in targets],
+        ):
+            return
+        launched = 0
+        for pr in targets:
+            self._launch_job(
+                "REVIEW", review_job_name(pr), review_job_prompt(skill, pr),
+            )
+            if self.flash_msg.startswith("Launch failed"):
+                return
+            launched += 1
+        self.selected.clear()
+        self.flash_msg = (
+            f"Dispatched {launched} review job(s) via /{skill} "
+            "— see Jobs tab (1)"
+        )
+
+    def _action_pr_copy(self):
+        targets = self._pr_targets()
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        if _copy_to_clipboard("\n".join(r["url"] for r in targets)):
+            self.flash_msg = f"Copied {len(targets)} URL(s)"
+        else:
+            self.flash_msg = "Copy failed (pbcopy unavailable)"
 
     def _action_zombie(self):
         """
@@ -6657,6 +6813,8 @@ def _build_args():
     p.add_argument("--group", default="none",
                    choices=GROUP_MODES)
     p.add_argument("--filter", default="")
+    p.add_argument("--tab", default=TAB_JOBS, choices=TABS,
+                   help="Tab to start on (default: jobs)")
     p.add_argument("--expand-chains", action="store_true")
     p.add_argument("--expand-groups", action="store_true")
     p.add_argument("--jobs-dir", default="")
@@ -6713,6 +6871,20 @@ def main():
 
     paths = _resolve_dash_paths(args)
     jobs_dir, sidecar_path = paths[0], paths[1]
+
+    if (args.render or args.render_json) and args.tab == TAB_PRS:
+        mine, err_mine = fetch_prs("mine")
+        review, err_review = fetch_prs("review")
+        err = err_mine or err_review
+        if err:
+            print(f"gh error: {err}", file=sys.stderr)
+        rows = build_pr_rows(mine, review, args.filter)
+        if args.render_json:
+            print(json.dumps(rows, indent=2))
+        else:
+            for r in rows:
+                print(format_pr_row_plain(r))
+        return
 
     jobs = _helper.read_jobs(jobs_dir)
     sidecar = _helper.load_sidecar(sidecar_path)
@@ -6786,6 +6958,7 @@ def main():
             stdscr, paths,
             resume_file=resume_file or None,
             select_id=select_id,
+            tab=args.tab,
         )
         dash.run()
         handoff[0] = dash.handoff_exit
