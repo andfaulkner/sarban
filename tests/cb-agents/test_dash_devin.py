@@ -295,7 +295,7 @@ class TestSidecarHelpers(unittest.TestCase):
                 self.sidecar_path = Path("/nonexistent/sidecar.json")
 
             def _devin_sessions(self, force=False):
-                return [_session("keep"), _session("gone")], set()
+                return [_session("keep"), _session("gone")], set(), set()
 
             def _read_current(self):
                 return []
@@ -342,7 +342,7 @@ class MemMapDash:
         self.rebuilt_with = []
 
     def _devin_sessions(self, force=False):
-        return [_session("aaa"), _session("bbb")], set()
+        return [_session("aaa"), _session("bbb")], set(), set()
 
     def _read_current(self):
         return []

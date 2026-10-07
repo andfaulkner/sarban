@@ -2238,7 +2238,7 @@ def _copy_to_clipboard(text: str) -> bool:
 def devin_launch_argv(prompt):
     """Devin command line that starts a new interactive session."""
     extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", DEVIN_DEFAULT_ARGS))
-    return [DEVIN_BIN, *extra, "--", prompt]
+    return [DEVIN_BIN, *extra, "--", _helper.wrap_devin_prompt(prompt)]
 
 
 def devin_resume_argv(session_id):
@@ -2691,26 +2691,30 @@ class Dashboard:
 
     def _devin_sessions(self, force=False):
         """
-        (sessions, pending) for the cwd, cached for DEVIN_CACHE_TTL seconds.
-        `pending` is the set of session ids waiting on a user answer.
+        (sessions, pending, ignored) for the cwd, cached for DEVIN_CACHE_TTL
+        seconds. `pending` waits on a user answer; `ignored` greeted instead
+        of starting its prompt.
         """
         cached = getattr(self, "_devin_cache", None)
         now = time.monotonic()
         if not force and cached and now - cached[0] < DEVIN_CACHE_TTL:
             return cached[1]
         sessions = list_devin_sessions(os.getcwd())
-        pending = _helper.devin_pending_question_ids()
-        self._devin_cache = (now, (sessions, pending))
-        return sessions, pending
+        pending, ignored = _helper.devin_session_signals()
+        self._devin_cache = (now, (sessions, pending, ignored))
+        return sessions, pending, ignored
 
     def reload(self, force_devin=False):
         self.last_reload = time.monotonic()
         self.sidecar = _helper.load_sidecar(self.sidecar_path)
         devin_archived = _helper.devin_archived_ids(self.sidecar)
-        devin_sessions, devin_pending = self._devin_sessions(force_devin)
+        devin_sessions, devin_pending, devin_ignored = \
+            self._devin_sessions(force_devin)
         self.jobs = _helper.read_jobs(self.jobs_dir) + [
             j for j in (
-                devin_session_to_job(s, pending=devin_pending)
+                devin_session_to_job(
+                    s, pending=devin_pending, ignored=devin_ignored
+                )
                 for s in devin_sessions
             )
             if j["_id"] not in devin_archived
