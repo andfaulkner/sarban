@@ -38,12 +38,32 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb rebuild-frontend` | Rebuild frontend Docker containers (stale-cache hypothesis) |
 | `./cb bg` | Launch a categorized background agent (`./cb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `CB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
 | `./cb chain` | Run a sequence of Claude prompts as chained background agents |
+| `./cb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
 | `./cb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
 | `./cb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
 | `./cb regenerate-api-routes` | Regenerate the API route map reference doc |
 | `./cb test` | Run workspace tests |
 
 Run `./cb help` for the full command list (Jira/GitHub views, Slack tools, standup, staging helpers, and more).
+
+### Where the `./cb agents` code lives
+
+The agent dashboard (`./cb agents`, `./cb agents-cli`, `./cb bg`) is workspace code under `scripts/`, not in any repo under `repos/`. Go straight to these files — do not search for them:
+
+| Path | Role |
+|------|------|
+| `scripts/cb-agents` | Bash entry point; `dash` → TUI, every other subcommand → the helper |
+| `scripts/cb-agents-helper.py` | `list`/`tag`/`archive`/`restore`/`prompts`/`rename`/`zombies`/`pins`/`doctor`, Devin session primitives, jobs/sidecar/pins/groups I/O |
+| `scripts/cb-agents-dash.py` | Curses TUI (`./cb agents`, `--open <id>`) |
+| `scripts/cb-agents-attach.py` | PTY/tmux supervisor that opens a job and routes ← back to the dashboard |
+| `scripts/cb-agents-devin-statusline.py` | tmux status line for Devin sessions (reads Devin's local `sessions.db`) |
+| `scripts/cb-agents-tmux.conf` | tmux config for the hosting session |
+| `scripts/cb-bg` | `./cb bg [--devin]` launcher |
+| `scripts/hooks/notification-open-job.sh` | Notification click → `cb agents --open <id>` in a new iTerm2 tab |
+| `scripts/automation/agents-sessionend-hook.sh` | SessionEnd hook appending to the events log |
+| `tests/cb-agents/` | Vitest project `cb-agents` (`npx vitest run --project cb-agents`); the `*.test.ts` files drive the `test_*.py` suites |
+
+Runtime state (each overridable via `CB_AGENTS_*` env vars read in `cb-agents-helper.py`): jobs in `~/.claude/jobs/<id>/state.json` plus `pins.json` and `groups.json` alongside; sidecar `~/.claude/aiw-agents-meta.json`; archive `~/.claude/jobs-archive/` and `~/.claude/aiw-agents-archive.log`; events `~/.claude/aiw-agents-events.jsonl`. Work history: `docs/todos/todo-agents-dashboard.md` and `docs/todos/todo-devin-integration.md`.
 
 ## Dynamic Repository Context
 
