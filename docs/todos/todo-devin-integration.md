@@ -21,12 +21,18 @@ Dashboard (`scripts/cb-agents-dash.py`)
 - [x] Support tier (`+`/`-`/`c`), rename (`Ctrl-R`), stop (`K`) and archive on Devin rows - Devin CLI only exposes `list`/`rm`, so renames and archives live in the cb-agents sidecar (keyed by session id, `backend=devin`) and stop sends SIGTERM to the session's lock pid; Devin primitives moved into `cb-agents-helper.py` [0607297]
 - [x] `x` delete on Devin rows: force `devin rm`, SIGTERM running sessions first, and surface `rm` failures as a flash message [633f5bf]
 - [x] Mark Devin rows with a cloud glyph in the left margin instead of relying on column position alone [2c2fca5]
-- [x] Show `blocked` on a Devin row when the session is waiting on an `ask_user_question` answer - read once per reload from `sessions.db` (`message_nodes`: newest node is an assistant message with that tool call); live sessions otherwise stay `open`. `is_zombie` covers both [uncommitted]
+- [x] Fix the Devin glyph's wcwidth drift with a `display_width` helper [789776d]
+- [x] Show `blocked` on a Devin row when the session is waiting on an `ask_user_question` answer - read once per reload from `sessions.db` (`message_nodes`: newest node is an assistant message with that tool call); live sessions otherwise stay `open`. `is_zombie` covers both. Same commit switches the chain-link glyph to bare U+26D3 (no VS16) since terminals draw VS16 as 2 cells while libc wcwidth reports 1 [e0c58b2]
+- [x] Dashboard `Ctrl-N` and `./cb bg --devin` launch Devin in bypass mode by default (`--permission-mode dangerous`); override via `CB_AGENTS_DEVIN_ARGS`. CLAUDE.md `bg` row documents it [de25f93, c4591d3]
+- [x] Per-tag icon column with an emoji picker in settings [3880980]; icons restricted to wide-class glyphs so the cursor doesn't drift [b7beb74]
+- [x] Esc/q from a settings sub-screen (tag colours, tag icons, columns) lands back on the settings menu instead of the dashboard [1295292]
 
 Attach supervisor (`scripts/cb-agents-attach.py`)
 - [x] Support Devin sessions under the attach supervisor - `DevinGate` probes with `Ctrl-L` and reads the idle-prompt placeholder to decide between quitting Devin (`Ctrl-D`) or forwarding the arrow, since Devin's TUI gives no output signal for a left-arrow bounce [dc8b783]
 - [x] Host Devin sessions in tmux so a mid-turn left-arrow detaches (session keeps running) instead of aborting the turn [962aee6]
 - [x] Add `scripts/cb-agents-tmux.conf` to keep the hosting tmux session invisible (no status bar, no prefix) and detachable [fead895]
+- [x] In a shared Devin session (two tabs on the same `devin-<id>`), left-arrow detaches only the pressing tmux client instead of the whole session [3681c62]; a root-table `←` binding records the presser in `@cb_last_client` before forwarding, with the focus / most-recent-activity guess as fallback [1953d4c]
+- [x] Two-line Devin tmux status bar showing model, ACU and context usage - `scripts/cb-agents-devin-statusline.py` mirrors `~/.claude/statusline.sh` off `sessions.db`, never raises, degrades to a minimal line [9b9e3a3]; sidekick model entries are ignored when picking the label [e563415]
 
 CLI (`./cb agents-cli`, `scripts/cb-agents-helper.py`)
 - [x] Handle Devin sessions in every subcommand - `list`, `tag`, `archive`, `restore`, `prompts`, `rename`, `zombies`, `pins`, `doctor`. Devin rows merge in from a single cwd-scoped `devin list` per command, partial session ids resolve like job ids, and rename/archive share the sidecar writer with the dashboard [6ea70df]
@@ -47,6 +53,10 @@ Tests (`tests/cb-agents/`)
 - [x] `cb bg --devin` and trailing-flag rejection tests [e356c73]
 - [x] Devin `rm` force / SIGTERM / failure-reporting tests [633f5bf]
 - [x] tmux-hosted Devin detach/adopt and gate behaviour tests [b76c251]
+- [x] `blocked` (waiting on `ask_user_question`) detection tests (`test_dash_devin_input.py`) [e0c58b2]; `test_dash_devin` mock updated for the `_devin_sessions` tuple return [b88b0a6]
+- [x] Bypass-mode default launch argv tests for the dashboard and `cb bg --devin` [de25f93]
+- [x] Shared-session detach tests - presser selection and `@cb_last_client` fallback (`test_attach_gate.py`) [3681c62, 1953d4c]
+- [x] Devin tmux statusline unit tests (`test_devin_statusline.py`) [16a0e35]
 
 ## Also on this branch (not Devin-specific)
 
@@ -54,13 +64,19 @@ Tests (`tests/cb-agents/`)
 - [x] Unicode paste/typing in the prompt editor - reassemble UTF-8 bytes from curses and lay out text by display width so wide chars wrap and move the cursor correctly [2c2fca5]
 - [x] Require bash >= 4 in `scripts/standup.sh` and dedupe the Slack day-window / blocker-query logic [7fd96fe]
 - [x] Record the psw test sandbox `TMPDIR` investigation and fix (`docs/investigations/psw-test-sandbox-tmpdir-2026-09-28.md`) [72d2745]
-
-## TODO
+- [x] Settings sub-screen navigation tests (`test_dash_settings.py`) [1295292]; tag icon column / wide-glyph picker tests in `unit.test.ts` [3880980, b7beb74]
 
 Job groups (`./cb agents` dashboard) - user-defined groups of related jobs, Claude or Devin,
 shown as accordions like chains. Stored in `groups.json` next to `pins.json` / `current.json`.
 
-- [ ] Group storage and rendering - `groups.json` (`{id, name, created, jobs}`) read/written through `cb-agents-helper.py`; members fold under a selectable group header row in every grouping mode and the `--render`/`--render-json` surfaces; expansion state persisted in `aiw-dash-prefs.json` like chains
+- [x] Group storage and rendering - `groups.json` (`{id, name, created, jobs}`) read/written/created through `read_groups` / `write_groups` / `new_group` in `cb-agents-helper.py` (corrupt or malformed entries dropped); members fold under a selectable group header row in chain, none and every grouped mode plus the plain / curses render surfaces [e2bd0de, 6d5dc95, cfc08b9, 718ba1e]
+- [x] Expand/collapse on group header rows like chain headers, with expansion state persisted in `aiw-dash-prefs.json` (`expanded_groups`, pruned to live group ids) and class-level defaults so rendering works without per-instance setup [eab1350, 718ba1e, f86e583]
+- [x] Job-group tests - folding, storage, dashboard plumbing and `_toggle_group` (`test_dash_groups.py`, `unit.test.ts`) [db7935f, 95eb8f8, f86e583]
+
+## TODO
+
+Job groups - remaining interaction work on top of the storage/rendering above.
+
 - [ ] `G` creates a new group from the selected jobs (or the job under the cursor), prompting for a name; the group opens expanded with the cursor on its header
 - [ ] `Ctrl-G` adds the selected jobs to an existing group via a picker: fuzzy search narrows the list, groups sort by creation date (newest first) and `Tab` switches to sorting by name
 - [ ] Group management - `Ctrl-R` on a header renames the group, `x` on a header dissolves it (jobs are kept), `Ctrl-G` on a member offers "remove from group"; `?` help and footer updated
