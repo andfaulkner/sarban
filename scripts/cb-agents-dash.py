@@ -4347,8 +4347,14 @@ class Dashboard:
 
         chain_steps = self._chain_label_for_ids(ids)
 
-        to_remove = [i for i in ids if i in self.current_set]
-        to_add = [i for i in ids if i not in self.current_set]
+        group = self._group_under_cursor()
+        if group and all(i in self.current_set for i in ids):
+            to_remove, to_add = list(ids), []
+        elif group:
+            to_remove, to_add = [], [i for i in ids if i not in self.current_set]
+        else:
+            to_remove = [i for i in ids if i in self.current_set]
+            to_add = [i for i in ids if i not in self.current_set]
         new_current = [c for c in self.current if c not in to_remove] + to_add
         self._write_current(new_current)
 
@@ -4362,7 +4368,11 @@ class Dashboard:
                     break
             self._clamp_scroll()
 
-        if to_add and to_remove:
+        if group:
+            verb = "Marked" if to_add else "Unmarked"
+            tail = " as current" if to_add else ""
+            self.flash_msg = f"{verb} group {group['name']!r}{tail}"
+        elif to_add and to_remove:
             self.flash_msg = (
                 f"Marked {len(to_add)} current, unmarked {len(to_remove)}"
             )
@@ -4650,8 +4660,14 @@ class Dashboard:
 
         chain_steps = self._chain_label_for_ids(ids)
 
-        to_unpin = [i for i in ids if i in self.pin_set]
-        to_pin = [i for i in ids if i not in self.pin_set]
+        group = self._group_under_cursor()
+        if group and all(i in self.pin_set for i in ids):
+            to_unpin, to_pin = list(ids), []
+        elif group:
+            to_unpin, to_pin = [], [i for i in ids if i not in self.pin_set]
+        else:
+            to_unpin = [i for i in ids if i in self.pin_set]
+            to_pin = [i for i in ids if i not in self.pin_set]
         new_pins = [p for p in self.pins if p not in to_unpin] + to_pin
         pins_file = self.jobs_dir / "pins.json"
         with open(pins_file, "w") as f:
@@ -4667,7 +4683,10 @@ class Dashboard:
                     break
             self._clamp_scroll()
 
-        if to_pin and to_unpin:
+        if group:
+            verb = "Pinned" if to_pin else "Unpinned"
+            self.flash_msg = f"{verb} group {group['name']!r} ({len(ids)} jobs)"
+        elif to_pin and to_unpin:
             self.flash_msg = (
                 f"Pinned {len(to_pin)}, unpinned {len(to_unpin)} job(s)"
             )
@@ -4691,6 +4710,14 @@ class Dashboard:
             return 1
         return 0
 
+    def _group_under_cursor(self):
+        """The job-group header row under the cursor when nothing is
+        selected, else None; tier actions treat it as one unit."""
+        if self.selected or not self.rows:
+            return None
+        row = self.rows[self.cursor]
+        return row if row["kind"] == ROW_JOBGROUP_HEADER else None
+
     def _action_tier(self, delta):
         """
         +/-: promote or demote the cursor/selected job(s) one importance
@@ -4709,12 +4736,20 @@ class Dashboard:
 
         chain_steps = self._chain_label_for_ids(ids)
 
+        group = self._group_under_cursor()
+        if group:
+            top = max(self._job_tier(i) for i in ids)
+            target = max(0, min(2, top + delta))
+            if target == top:
+                self.flash_msg = f"Already {self.TIER_NAMES[top]}"
+                return
+
         pins = list(self.pins)
         current = list(self.current)
         changed = Counter()
         for jid in ids:
             old = self._job_tier(jid)
-            new = max(0, min(2, old + delta))
+            new = target if group else max(0, min(2, old + delta))
             if new == old:
                 continue
             if new >= 1 and jid not in pins:
@@ -4746,7 +4781,11 @@ class Dashboard:
         summary = ", ".join(
             f"{n} to {tier}" for tier, n in changed.items()
         )
-        if chain_steps and len(changed) == 1 and sum(changed.values()) == chain_steps:
+        if group:
+            self.flash_msg = (
+                f"{verb} group {group['name']!r} to {self.TIER_NAMES[target]}"
+            )
+        elif chain_steps and len(changed) == 1 and sum(changed.values()) == chain_steps:
             self.flash_msg = f"{verb} chain ({chain_steps} steps) to {next(iter(changed))}"
         else:
             self.flash_msg = f"{verb} {summary}"
@@ -4898,10 +4937,75 @@ class Dashboard:
         self.reload()
         self.flash_msg = f"Unpinned {len(pinned_ids)} job(s)"
 
+    def _write_groups_or_flash(self, new_groups):
+        """Write groups.json; flash and return False when it fails."""
+        try:
+            _helper.write_groups(self.jobs_dir, new_groups)
+        except OSError as exc:
+            self.flash_msg = f"Could not write groups.json: {exc}"
+            return False
+        return True
+
+    def _rename_group(self, row):
+        new = self._input_prompt("Rename group", initial=row["name"])
+        new = new.strip() if new else ""
+        if not new:
+            return
+        if new == row["name"]:
+            self.flash_msg = "Name unchanged"
+            return
+        gid = row["group_id"]
+        if any(
+            g["id"] != gid and g["name"].lower() == new.lower()
+            for g in self.groups
+        ):
+            self.flash_msg = f"A group named {new!r} already exists"
+            return
+        new_groups = [
+            {**g, "name": new} if g["id"] == gid else g for g in self.groups
+        ]
+        if not self._write_groups_or_flash(new_groups):
+            return
+        self.groups = new_groups
+        self.reload()
+        self._select_by_id(row["id"])
+        self.flash_msg = f"Renamed group → {new[:50]}"
+
+    def _dissolve_group(self, row):
+        members = [r for r in self.rows if r["id"] in row["member_ids"]
+                   and r["kind"] == ROW_JOBGROUP_MEMBER]
+        n = len(row["member_ids"])
+        items = [
+            f"{i[:8]}  {self._member_summary(row, i)}"
+            for i in row["member_ids"]
+        ] if not members else [
+            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:40]}"
+            for r in members
+        ]
+        if not self._confirm(
+            f"Dissolve group {row['name']!r}? ({n} jobs are kept)", items
+        ):
+            return
+        gid = row["group_id"]
+        new_groups = [g for g in self.groups if g["id"] != gid]
+        if not self._write_groups_or_flash(new_groups):
+            return
+        self.groups = new_groups
+        self.expanded_groups = self.expanded_groups - {gid}
+        self._persist_expanded_groups()
+        self.reload()
+        self._select_by_id(row["member_ids"][0])
+        self.flash_msg = (
+            f"Dissolved group {row['name']!r} ({n} job{'s' if n != 1 else ''})"
+        )
+
     def _action_rename(self):
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if row.get("kind") == ROW_JOBGROUP_HEADER:
+            self._rename_group(row)
+            return
         if row.get("kind") == ROW_CHAIN_HEADER:
             self._rename_chain(row)
             return
