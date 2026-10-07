@@ -5188,7 +5188,6 @@ class Dashboard:
                 sel = max(sel - 1, 0)
             elif ch in (10, curses.KEY_ENTER):
                 MENU_ITEMS[sel][1]()
-                return
             elif ch == ord("q"):
                 return
 
