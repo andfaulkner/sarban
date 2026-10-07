@@ -7,7 +7,7 @@
 # Validates CATEGORY against .claude/agent-categories.txt (or accepts Jira
 # keys like PAYM-12345), launches claude --bg --name "[CAT] name",
 # captures the new job id, and tags it in the sidecar immediately.
-# With --devin, runs a detached `devin -p` instead, logging to tmp/, and
+# With --devin, runs a detached `devin -p` (bypass mode) instead, logging to tmp/, and
 # records "[CAT] name" as the session's display name once it appears.
 #
 # Options:
@@ -44,7 +44,8 @@ usage() {
   echo "  or a Jira issue key (e.g. PAYM-12345)."
   echo ""
   echo -e "  ${BOLD}Options${RESET}"
-  echo "    --devin      Run as a detached Devin session (devin -p), logged under tmp/"
+  echo "    --devin      Run as a detached Devin session (devin -p) in bypass mode
+                 (--permission-mode dangerous; override via CB_AGENTS_DEVIN_ARGS), logged under tmp/"
   echo "    -f, --file   Read the prompt from a file instead of inline args"
   echo "    --dry-run    Print what would be launched without actually launching"
   echo "    -h, --help   Show this help"
@@ -149,12 +150,14 @@ AGENT_NAME="[${CAT}] ${NAME}"
 # ─── Dry run ─────────────────────────────────────────────────────────────────
 
 DEVIN_BIN="${CB_AGENTS_DEVIN_BIN:-devin}"
+DEVIN_DEFAULT_ARGS="--permission-mode dangerous"
+read -r -a DEVIN_ARGS <<< "${CB_AGENTS_DEVIN_ARGS-$DEVIN_DEFAULT_ARGS}"
 
 if $DRY_RUN; then
   echo -e "${CYAN}Dry run:${RESET}"
   if $USE_DEVIN; then
     echo "  backend: devin"
-    echo "  command: $DEVIN_BIN -p \"${PROMPT:0:200}...\""
+    echo "  command: $DEVIN_BIN ${DEVIN_ARGS[*]:+${DEVIN_ARGS[*]} }-p \"${PROMPT:0:200}...\""
   fi
   echo "  category: $CAT"
   echo "  agent name: $AGENT_NAME"
@@ -186,7 +189,7 @@ if $USE_DEVIN; then
   NAME_SLUG="$(printf '%s' "$NAME" | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9\n' '-' | sed 's/--*/-/g; s/^-//; s/-$//' | cut -c1-40)"
   LOG_FILE="$LOG_DIR/devin-bg-$(date +%Y%m%d-%H%M%S)-${NAME_SLUG:-agent}.log"
 
-  nohup "$DEVIN_BIN" -p "$PROMPT" > "$LOG_FILE" 2>&1 < /dev/null &
+  nohup "$DEVIN_BIN" ${DEVIN_ARGS[@]+"${DEVIN_ARGS[@]}"} -p "$PROMPT" > "$LOG_FILE" 2>&1 < /dev/null &
   disown 2>/dev/null || true
   echo -e "${DIM}Log: ${LOG_FILE}${RESET}"
 

@@ -796,8 +796,17 @@ describe("cb bg", () => {
     const { execaSync } = await import("execa");
     const result = execaSync("bash", [CB_BG, "--devin", "--dry-run", "WCAG", "Audit", "prompt text"]);
     expect(result.stdout).toContain("backend: devin");
-    expect(result.stdout).toContain("-p \"prompt text");
+    expect(result.stdout).toContain("--permission-mode dangerous -p \"prompt text");
     expect(result.stdout).toContain("agent name: [WCAG] Audit");
+  });
+
+  it("--devin dry-run omits the permission mode when CB_AGENTS_DEVIN_ARGS is empty", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CB_BG, "--devin", "--dry-run", "WCAG", "Audit", "prompt text"], {
+      env: { ...process.env, CB_AGENTS_DEVIN_ARGS: "" },
+    });
+    expect(result.stdout).toContain("-p \"prompt text");
+    expect(result.stdout).not.toContain("--permission-mode");
   });
 
   it("rejects --dry-run placed after the positionals without launching", async () => {

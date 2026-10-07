@@ -129,7 +129,15 @@ class TestCommands(unittest.TestCase):
         sup, devin = self._split(cmd)
         self.assertTrue(sup[1].endswith("cb-agents-attach.py"), sup)
         self.assertEqual(sup[2:], ["--devin-tmux", "--cwd", "/tmp/my dir"])
-        self.assertEqual(devin, [dash.DEVIN_BIN, "--", prompt])
+        self.assertEqual(
+            devin, [dash.DEVIN_BIN, "--permission-mode", "dangerous", "--", prompt]
+        )
+
+    def test_launch_empty_args_disables_default(self):
+        with mock.patch.dict(os.environ, {"CB_AGENTS_DEVIN_ARGS": ""}):
+            cmd = dash.devin_launch_cmd("hi", "/tmp")
+        _sup, devin = self._split(cmd)
+        self.assertEqual(devin, [dash.DEVIN_BIN, "--", "hi"])
 
     def test_launch_extra_args_before_separator(self):
         with mock.patch.dict(
