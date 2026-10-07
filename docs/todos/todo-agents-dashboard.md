@@ -403,3 +403,51 @@ renderer thinks is on screen.
   leave/enter, mouse/paste modes) with that evidence.
 
 Next: nothing unchecked in this file except the evidence follow-up above.
+
+## Status - 2026-10-07 - step: tabs + PRs tab
+
+Added a tab strip to `scripts/cb-agents-dash.py`: `1:Jobs` (everything
+that existed before, untouched) and `2:PRs`. Module-level, curses-free
+helpers do the work so they unit test cleanly: `gh_search_prs_argv` /
+`fetch_prs` / `normalize_prs` (two `gh search prs` calls, `--author=@me`
+and `--review-requested=@me`, newest `createdAt` first, never raise),
+`build_pr_rows` (section header + rows for "My PRs" then "Review
+requested", filter-aware counts), `pr_row_parts` / `format_pr_row_plain`
+(State / Repo / # / Age / Author / Title columns, also used by
+`--render --tab prs`), `open_urls` (`open` on macOS, `xdg-open` elsewhere,
+injectable opener), and `review_skill_name` / `review_job_name` /
+`review_job_prompt` for the `R` dispatch.
+
+On the `Dashboard`: `tab` + a per-tab `_tab_state` so `_switch_tab`
+saves and restores cursor/scroll/selection/filter; `_fetch_prs` draws
+"Fetching PRs…" then blocks on the two gh calls (first switch, `r`, and
+every `pr_refresh_secs()` from `_maybe_auto_refresh`); `_rebuild_rows` is
+tab-aware; `_handle_key` decodes ESC, handles the global `1`/`2`/`[`/`]`
+keys, then hands off to `_handle_prs_key` on the PRs tab so none of the
+job-mutating hotkeys can fire there. `R` launches one `[REVIEW]` job per
+target through the existing `_launch_job` with prompt `/review-pr <url>`
+(or `/cb:review <url>` when `review-pr` is not in `discover_skills()`),
+behind a `_confirm`. `O` confirms then opens every "Review requested" PR;
+Enter/`o`/click open the cursor/selected PRs; `y` copies URLs. Help
+overlay and footer gained the new keys. `--tab {jobs,prs}` added to the
+CLI; `scripts/cb-agents` already passes it through.
+
+Compromises: `_handle_key` keeps its body in place (existing vitest cases
+bind it onto fakes and grep its source), so the tab reads use
+`getattr(self, "tab", TAB_JOBS)`; the PRs footer says `r=re-fetch`
+because a test asserts `r=refresh` appears exactly twice; Home/End on the
+PRs tab land on the first/last selectable row rather than row 0.
+
+Verified: `py_compile` clean; `tests/cb-agents/test_dash_prs.py` (30
+cases: argv, fetch happy/error/timeout, row building + filter, skill
+fallback, name truncation, tab switching + state restore, PRs-tab key
+isolation, review dispatch with confirm yes/no/no-target, open-all uses
+only review URLs, darwin vs linux opener, row formatting) passes and is
+wired into `unit.test.ts`; nav (36), settings (4), auto-refresh (16) and
+groups (81) still pass. `./cb agents --tab prs --render` lists the real
+"My PRs (8)" / "Review requested (100)" sections. No curses harness, so
+a live smoke test is still worth doing: press `2`, `R` on a PR, confirm,
+press `1` and check the `[REVIEW]` job appears.
+
+Next: the four unchecked Tabs / PRs items above (review decision / CI
+status column, already-reviewed marker, threaded fetch, `./cb prs`).

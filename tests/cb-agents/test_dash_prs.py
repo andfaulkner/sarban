@@ -8,8 +8,11 @@ Run directly:  python3 tests/cb-agents/test_dash_prs.py
 
 import curses
 import importlib.util
+import datetime
 import json
+import os
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -21,6 +24,20 @@ _spec = importlib.util.spec_from_file_location(
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
+
+_tmp_cache_dir = tempfile.TemporaryDirectory()
+_env_patch = mock.patch.dict(os.environ, {
+    "CB_AGENTS_PRS_CACHE": str(Path(_tmp_cache_dir.name) / "default-prs.json"),
+})
+
+
+def setUpModule():
+    _env_patch.start()
+
+
+def tearDownModule():
+    _env_patch.stop()
+    _tmp_cache_dir.cleanup()
 
 
 def gh_item(number, title, created, repo="mfd", author="alice", draft=False):
@@ -64,12 +81,17 @@ def make_dash(tab=dash.TAB_JOBS):
     d.prs_review = []
     d.prs_fetched_at = None
     d.prs_error = ""
+    d.prs_data_at = ""
+    d._prs_thread = None
+    d._prs_result = None
+    d._prs_announce = False
+    d._prs_cache_loaded = False
     d.zombie_mode = False
     d.flash_msg = ""
     d.fetch_calls = 0
     d._rebuild_rows = lambda: None
 
-    def fake_fetch():
+    def fake_fetch(announce=False):
         d.fetch_calls += 1
         d.prs_fetched_at = 1.0
 
@@ -158,6 +180,127 @@ class BuildRowsTests(unittest.TestCase):
         self.assertEqual(rows[0]["name"], "No open PRs")
         self.assertFalse(rows[0]["selectable"])
 
+    def test_loading_placeholder(self):
+        rows = dash.build_pr_rows([], [], loading=True)
+        self.assertEqual([r["name"] for r in rows], ["Fetching PRs…"])
+        self.assertFalse(rows[0]["selectable"])
+        rows = dash.build_pr_rows([], [], "zzz", loading=True)
+        self.assertEqual([r["name"] for r in rows],
+                         ["My PRs (0)", "Review requested (0)"])
+        self.assertEqual(dash.build_pr_rows([], [])[0]["name"], "No open PRs")
+
+
+class CacheTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "prs.json"
+
+    def test_round_trip(self):
+        now = datetime.datetime(2026, 10, 7, 18, 0, tzinfo=datetime.timezone.utc)
+        mine, review = [make_pr(1)], [make_pr(2)]
+        stamp = dash.save_prs_cache(mine, review, path=self.path, now=now)
+        self.assertEqual(stamp, "2026-10-07T18:00:00Z")
+        self.assertEqual(dash.load_prs_cache(self.path), (mine, review, stamp))
+        self.assertEqual(os.listdir(self.tmp.name), ["prs.json"])
+
+    def test_missing_file(self):
+        self.assertIsNone(dash.load_prs_cache(self.path))
+
+    def test_corrupt_json(self):
+        self.path.write_text("{not json")
+        self.assertIsNone(dash.load_prs_cache(self.path))
+
+    def test_wrong_shape(self):
+        self.path.write_text("[]")
+        self.assertIsNone(dash.load_prs_cache(self.path))
+        self.path.write_text(json.dumps({"mine": "x", "review": []}))
+        self.assertIsNone(dash.load_prs_cache(self.path))
+
+    def test_cache_path_env(self):
+        with mock.patch.dict(os.environ, {"CB_AGENTS_PRS_CACHE": "/x/y.json"}):
+            self.assertEqual(dash.prs_cache_path(), Path("/x/y.json"))
+        with mock.patch.dict(os.environ, {"CB_AGENTS_PRS_CACHE": "  "}):
+            self.assertEqual(dash.prs_cache_path(), dash.PRS_CACHE_FILE)
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CB_AGENTS_PRS_CACHE", None)
+            self.assertEqual(dash.prs_cache_path(), dash.PRS_CACHE_FILE)
+
+
+class BackgroundFetchTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.cache = Path(self.tmp.name) / "prs.json"
+        patcher = mock.patch.dict(os.environ, {"CB_AGENTS_PRS_CACHE": str(self.cache)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        d = self.d = make_dash(dash.TAB_PRS)
+        for name in ("_fetch_prs", "_poll_prs_fetch", "_prs_fetch_in_flight"):
+            setattr(d, name, getattr(dash.Dashboard, name).__get__(d))
+        d._rebuild_rows = mock.Mock()
+
+    def _fake_fetch(self, kind):
+        return ([make_pr(1)], "") if kind == "mine" else ([make_pr(2)], "")
+
+    def _run_fetch(self, **kw):
+        self.d._fetch_prs(**kw)
+        self.d._prs_thread.join(5)
+
+    def test_fetch_and_apply(self):
+        d = self.d
+        with mock.patch.object(dash, "fetch_prs", side_effect=self._fake_fetch):
+            self._run_fetch()
+        self.assertTrue(d._poll_prs_fetch())
+        self.assertEqual(d.prs_mine[0]["number"], 1)
+        self.assertEqual(d.prs_review[0]["number"], 2)
+        self.assertIsNotNone(d.prs_fetched_at)
+        self.assertEqual(d.prs_error, "")
+        mine, review, stamp = dash.load_prs_cache(self.cache)
+        self.assertEqual((mine[0]["number"], review[0]["number"]), (1, 2))
+        self.assertEqual(d.prs_data_at, stamp)
+        d._rebuild_rows.assert_called()
+
+    def test_poll_before_result(self):
+        d = self.d
+        self.assertFalse(d._poll_prs_fetch())
+        self.assertIsNone(d.prs_fetched_at)
+        d._rebuild_rows.assert_not_called()
+
+    def test_poll_deferred_while_searching(self):
+        d = self.d
+        with mock.patch.object(dash, "fetch_prs", side_effect=self._fake_fetch):
+            self._run_fetch()
+        d.searching = True
+        self.assertFalse(d._poll_prs_fetch())
+        self.assertIsNotNone(d._prs_result)
+        d.searching = False
+        self.assertTrue(d._poll_prs_fetch())
+
+    def test_error_keeps_previous_list(self):
+        d = self.d
+        d.prs_mine = [make_pr(9)]
+        with mock.patch.object(dash, "fetch_prs", return_value=([], "bad creds")):
+            self._run_fetch()
+        self.assertTrue(d._poll_prs_fetch())
+        self.assertEqual(d.prs_error, "bad creds")
+        self.assertEqual(d.prs_mine[0]["number"], 9)
+        self.assertFalse(self.cache.exists())
+
+    def test_no_second_thread_while_in_flight(self):
+        d = self.d
+        d._prs_thread = mock.Mock(is_alive=lambda: True)
+        with mock.patch.object(dash.threading, "Thread") as thread:
+            d._fetch_prs()
+        thread.assert_not_called()
+
+    def test_announce_flash(self):
+        d = self.d
+        with mock.patch.object(dash, "fetch_prs", side_effect=self._fake_fetch):
+            self._run_fetch(announce=True)
+        d._poll_prs_fetch()
+        self.assertTrue(d.flash_msg.startswith("Refreshed — 1 mine, 1 to review"))
+
 
 class HelperTests(unittest.TestCase):
     def test_review_skill_name(self):
@@ -218,6 +361,21 @@ class TabSwitchTests(unittest.TestCase):
         d._switch_tab(dash.TAB_PRS)
         self.assertEqual(d.fetch_calls, 1)
 
+    def test_first_switch_shows_cache_then_fetches(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "prs.json"
+            stamp = dash.save_prs_cache([make_pr(5)], [], path=path)
+            d = make_dash()
+            with mock.patch.dict(os.environ, {"CB_AGENTS_PRS_CACHE": str(path)}):
+                d._switch_tab(dash.TAB_PRS)
+                self.assertEqual(d.prs_mine[0]["number"], 5)
+                self.assertEqual(d.prs_data_at, stamp)
+                self.assertEqual(d.fetch_calls, 1)
+                d._switch_tab(dash.TAB_JOBS)
+                with mock.patch.object(dash, "load_prs_cache") as load:
+                    d._switch_tab(dash.TAB_PRS)
+                load.assert_not_called()
+
     def test_state_restored_per_tab(self):
         d = make_dash()
         d.cursor, d.scroll, d.selected, d.search = 5, 2, {"a"}, "foo"
@@ -267,6 +425,12 @@ class PrsKeyTests(unittest.TestCase):
             ["_action_pr_review", "_action_pr_open_all_review",
              "_action_pr_open", "_action_pr_open"],
         )
+
+    def test_refresh_key_is_non_blocking(self):
+        self.d._fetch_prs = mock.Mock()
+        self.d._handle_key(ord("r"))
+        self.d._fetch_prs.assert_called_once_with(announce=True)
+        self.assertEqual(self.d.flash_msg, "Refreshing PRs…")
 
     def test_quit(self):
         self.assertFalse(self.d._handle_key(ord("q")))
@@ -387,6 +551,30 @@ class DrawSmokeTests(unittest.TestCase):
         texts = [c.args[2] for c in d.scr.addnstr.call_args_list]
         self.assertTrue(any("2:PRs" in t for t in texts))
         self.assertTrue(any("gh error: boom" in t for t in texts))
+
+    def _draw_texts(self, in_flight):
+        d = make_dash(dash.TAB_PRS)
+        d.sort_idx = d.group_idx = 0
+        d.hidden_columns = set()
+        d.total_jobs = 0
+        d.prs_data_at = "2026-01-01T00:00:00Z"
+        d.rows = dash.build_pr_rows([], [])
+        d._prs_fetch_in_flight = lambda: in_flight
+        with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+                mock.patch.object(dash, "_get_system_ram", return_value=""), \
+                mock.patch.object(dash, "_get_effort", return_value=[]), \
+                mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+            d.draw()
+        return [c.args[2] for c in d.scr.addnstr.call_args_list]
+
+    def test_header_fetching_with_cache(self):
+        texts = self._draw_texts(True)
+        self.assertTrue(any("fetching…" in t and "cached" in t for t in texts))
+
+    def test_header_cached_only(self):
+        texts = self._draw_texts(False)
+        self.assertTrue(any("cached" in t for t in texts))
+        self.assertFalse(any("fetching…" in t for t in texts))
 
 
 if __name__ == "__main__":

@@ -47,6 +47,7 @@ import subprocess
 import sys
 import termios
 import textwrap
+import threading
 import time
 import unicodedata
 from collections import Counter, OrderedDict
@@ -2180,7 +2181,6 @@ def _fmt_cpu(raw: str) -> str:
     return f"{v:.0f}%"
 
 
-def _copy_to_clipboard(text: str) -> bool:
 def _disable_tty_extensions(fd=None):
     """
     Clear IEXTEN on the dashboard's tty. macOS maps ^Y to dsusp (SIGTSTP on
@@ -2199,6 +2199,7 @@ def _disable_tty_extensions(fd=None):
     return True
 
 
+def _copy_to_clipboard(text: str) -> bool:
     try:
         proc = subprocess.Popen(
             ["pbcopy"], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -2384,12 +2385,57 @@ def _pr_matches(pr, query):
     return q in hay
 
 
-def build_pr_rows(mine, review, filter_query=""):
+PRS_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-prs.json"
+
+
+def prs_cache_path():
+    raw = os.environ.get("CB_AGENTS_PRS_CACHE", "").strip()
+    return Path(raw) if raw else PRS_CACHE_FILE
+
+
+def load_prs_cache(path=None):
+    """(mine, review, fetched_at_iso) from the on-disk cache, else None."""
+    try:
+        data = json.loads((path or prs_cache_path()).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    mine, review = data.get("mine"), data.get("review")
+    if not isinstance(mine, list) or not isinstance(review, list):
+        return None
+    stamp = data.get("fetched_at")
+    return mine, review, stamp if isinstance(stamp, str) else ""
+
+
+def save_prs_cache(mine, review, path=None, now=None):
+    """Atomic write; returns the ISO timestamp written. Never raises."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
+    path = path or prs_cache_path()
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(
+            {"fetched_at": stamp, "mine": mine, "review": review}))
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+    return stamp
+
+
+def build_pr_rows(mine, review, filter_query="", loading=False):
     """Section header + PR rows for 'mine', then the same for 'review'."""
     if filter_query:
         mine = [p for p in mine if _pr_matches(p, filter_query)]
         review = [p for p in review if _pr_matches(p, filter_query)]
     if not mine and not review and not filter_query:
+        if loading:
+            return [{"kind": ROW_PR_SECTION, "id": "prsec:loading",
+                     "name": "Fetching PRs…", "selectable": False}]
         return [{"kind": ROW_PR_SECTION, "id": "prsec:empty",
                  "name": "No open PRs", "selectable": False}]
     rows = []
@@ -2489,6 +2535,11 @@ class Dashboard:
         self.prs_review = []
         self.prs_fetched_at = None
         self.prs_error = ""
+        self.prs_data_at = ""
+        self._prs_thread = None
+        self._prs_result = None
+        self._prs_announce = False
+        self._prs_cache_loaded = False
         self.jobs_dir = paths[0]
         self.sidecar_path = paths[1]
         self.archive_dir = paths[2]
@@ -2520,6 +2571,7 @@ class Dashboard:
         self.scr.keypad(True)
         self.scr.timeout(100)
         self._enable_mouse()
+        _disable_tty_extensions()
         self._enable_bracketed_paste()
 
         self.reload(force_devin=select_id.startswith(DEVIN_LATEST))
@@ -2571,7 +2623,6 @@ class Dashboard:
         while len(buf) < cap:
             byte = _raw()
             if byte == -1:
-        _disable_tty_extensions()
                 continue
             if byte == 27:
                 trail = ""
@@ -2726,28 +2777,61 @@ class Dashboard:
         self.selected = set(selected)
         self.searching = False
         self.rows = []
+        if name == TAB_PRS and not self._prs_cache_loaded:
+            self._prs_cache_loaded = True
+            cached = load_prs_cache()
+            if cached:
+                self.prs_mine, self.prs_review, self.prs_data_at = cached
         if name == TAB_PRS and self.prs_fetched_at is None:
             self._fetch_prs()
-        else:
-            self._rebuild_rows()
-
-    def _fetch_prs(self):
-        self._safe_addstr(1, 0, " " * 60)
-        self._safe_addstr(
-            1, 0, " Fetching PRs…", curses.color_pair(C_YELLOW) | curses.A_BOLD
-        )
-        self.scr.refresh()
-        keep_id = (
-            self.rows[self.cursor]["id"]
-            if self.rows and self.cursor < len(self.rows) else None
-        )
-        self.prs_mine, err_mine = fetch_prs("mine")
-        self.prs_review, err_review = fetch_prs("review")
-        self.prs_fetched_at = time.monotonic()
-        self.prs_error = err_mine or err_review
         self._rebuild_rows()
-        if keep_id:
-            self._select_by_id(keep_id)
+
+    def _prs_fetch_in_flight(self):
+        return self._prs_thread is not None and self._prs_thread.is_alive()
+
+    def _fetch_prs(self, announce=False):
+        """Start a background gh fetch; no-op while one is already running."""
+        if self._prs_fetch_in_flight():
+            return
+        self._prs_announce = self._prs_announce or announce
+        self._prs_result = None
+
+        def work():
+            mine, err_mine = fetch_prs("mine")
+            review, err_review = fetch_prs("review")
+            self._prs_result = (mine, review, err_mine or err_review)
+
+        self._prs_thread = threading.Thread(target=work, daemon=True)
+        self._prs_thread.start()
+
+    def _poll_prs_fetch(self):
+        """Apply a finished background fetch. Returns True when it applied."""
+        result = self._prs_result
+        if result is None or self.searching:
+            return False
+        self._prs_result = None
+        mine, review, err = result
+        self.prs_error = err
+        self.prs_fetched_at = time.monotonic()
+        if not err:
+            self.prs_mine, self.prs_review = mine, review
+            self.prs_data_at = save_prs_cache(mine, review)
+        if self.tab == TAB_PRS and not self.zombie_mode:
+            keep_id = (
+                self.rows[self.cursor]["id"]
+                if self.rows and self.cursor < len(self.rows) else None
+            )
+            self._rebuild_rows()
+            if keep_id:
+                self._select_by_id(keep_id)
+        if self._prs_announce:
+            self._prs_announce = False
+            self.flash_msg = (
+                f"Refreshed — {len(self.prs_mine)} mine, "
+                f"{len(self.prs_review)} to review"
+                if not err else f"gh error: {err}"
+            )
+        return True
 
     def _rebuild_rows(self):
         if self.zombie_mode:
@@ -2755,6 +2839,7 @@ class Dashboard:
         elif self.tab == TAB_PRS:
             self.rows = build_pr_rows(
                 self.prs_mine, self.prs_review, self.search,
+                loading=self._prs_fetch_in_flight(),
             )
             if self.cursor < len(self.rows) and not self.rows[self.cursor].get(
                 "selectable", True
@@ -2858,6 +2943,7 @@ class Dashboard:
                 self.draw()
                 ch = self._getch()
                 if ch == -1:
+                    self._poll_prs_fetch()
                     self._maybe_auto_refresh()
                     continue
                 if self.flash_msg:
@@ -3041,11 +3127,8 @@ class Dashboard:
         elif ch == ord("y"):
             self._action_pr_copy()
         elif ch == ord("r"):
-            self._fetch_prs()
-            self.flash_msg = (
-                f"Refreshed — {len(self.prs_mine)} mine, "
-                f"{len(self.prs_review)} to review"
-            )
+            self._fetch_prs(announce=True)
+            self.flash_msg = "Refreshing PRs…"
         elif ch == ord("S"):
             self._action_settings()
         elif ch == ord("?"):
@@ -3723,11 +3806,17 @@ class Dashboard:
         if self.zombie_mode:
             opts = "  (oldest first)"
         elif self.tab == TAB_PRS:
-            if self.prs_fetched_at is None:
-                opts = "  not fetched"
-            else:
+            if self._prs_fetch_in_flight():
+                opts = "  fetching…"
+                if self.prs_data_at:
+                    opts += f" (cached {pr_age(self.prs_data_at)} ago)"
+            elif self.prs_fetched_at is not None:
                 ago = int(time.monotonic() - self.prs_fetched_at)
                 opts = f"  fetched {ago}s ago"
+            elif self.prs_data_at:
+                opts = f"  cached {pr_age(self.prs_data_at)} ago"
+            else:
+                opts = "  not fetched"
         else:
             opts = f"  sort:{sort_name}  group:{group_name}"
         every = pr_refresh_secs() if self.tab == TAB_PRS else auto_refresh_secs()
@@ -5783,7 +5872,8 @@ class Dashboard:
             ("y", "Copy PR URL(s)"),
             ("Space", "Select PRs for O/R/y"),
             ("/ or f", "Filter by repo, title, author or #number"),
-            ("r", "Re-fetch from GitHub"),
+            ("r", "Re-fetch from GitHub (runs in the background)"),
+            ("", "Shows the last fetched list instantly (~/.claude/aiw-agents-prs.json); a fresh fetch replaces it when it lands"),
             ("", f"(auto re-fetch every {PR_REFRESH_SECS}s; CB_AGENTS_PR_REFRESH_SECS overrides, 0 = off)"),
         ]),
         ("Find a job", [
@@ -7005,6 +7095,8 @@ def main():
         err = err_mine or err_review
         if err:
             print(f"gh error: {err}", file=sys.stderr)
+        else:
+            save_prs_cache(mine, review)
         rows = build_pr_rows(mine, review, args.filter)
         if args.render_json:
             print(json.dumps(rows, indent=2))
