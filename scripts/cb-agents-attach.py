@@ -65,6 +65,7 @@ Standalone usage:
 
 import argparse
 import fcntl
+import json
 import os
 import pty
 import re
@@ -231,6 +232,160 @@ class AttachGate:
         self.held = b""
         self.scan_buf = b""
         return [("write", out)] if out else []
+
+
+# ── Startup capture ────────────────────────────────────────────────────────
+#
+# `claude attach` sometimes opens on a blank thread view (prompt line only,
+# transcript missing) - intermittent, never reproduced headlessly, and
+# consistent with Claude Code's fullscreen-renderer first-paint bugs
+# (anthropics/claude-code #93611, #85744). To get evidence from the next
+# real occurrence, the supervisor records the first few seconds of the
+# child's output and the user's input, plus the PTY size, under
+# tmp/attach-debug/. Replay the .out file through a terminal emulator
+# (python3 -m pip install pyte; feed the bytes to a pyte.Screen of the
+# recorded size) to see exactly what claude painted.
+
+CAPTURE_WINDOW_S = 5.0
+CAPTURE_MAX_OUT = 1_048_576
+CAPTURE_MAX_IN = 16_384
+CAPTURE_KEEP = 20
+ALT_SCREEN_ON = b"\x1b[?1049h"
+
+
+class StartupCapture:
+    """Records the first `window_s` seconds of a supervised session.
+
+    Three files per session in `directory`: <label>-<stamp>.out (raw child
+    output), .in (raw user input) and .json (PTY size, argv, timings).
+    Only the newest `keep` sessions are retained. Every write is best-effort:
+    a failure here must never affect the session itself.
+    """
+
+    def __init__(self, directory, label, window_s=CAPTURE_WINDOW_S,
+                 max_out=CAPTURE_MAX_OUT, max_in=CAPTURE_MAX_IN,
+                 keep=CAPTURE_KEEP):
+        self.directory = str(directory)
+        self.label = label
+        self.window_s = window_s
+        self.max_out = max_out
+        self.max_in = max_in
+        self.keep = keep
+        self.out = bytearray()
+        self.inp = bytearray()
+        self.meta = {}
+        self.t0 = None
+        self.done = False
+        self.paths = ()
+
+    def start(self, now, **meta):
+        self.t0 = now
+        self.meta = dict(meta)
+        self.meta["started"] = time.strftime("%Y-%m-%dT%H:%M:%S")
+
+    def _expired(self, now):
+        return self.t0 is not None and now - self.t0 >= self.window_s
+
+    def on_output(self, data, now):
+        if self.done or self.t0 is None:
+            return
+        if self._expired(now):
+            self.flush("window")
+            return
+        if "first_output_s" not in self.meta:
+            self.meta["first_output_s"] = round(now - self.t0, 3)
+        if "alt_screen_s" not in self.meta and ALT_SCREEN_ON in data:
+            self.meta["alt_screen_s"] = round(now - self.t0, 3)
+        room = self.max_out - len(self.out)
+        if room > 0:
+            self.out += data[:room]
+        self.meta["bytes_out"] = self.meta.get("bytes_out", 0) + len(data)
+
+    def on_input(self, data, now):
+        if self.done or self.t0 is None:
+            return
+        if self._expired(now):
+            self.flush("window")
+            return
+        room = self.max_in - len(self.inp)
+        if room > 0:
+            self.inp += data[:room]
+        self.meta["bytes_in"] = self.meta.get("bytes_in", 0) + len(data)
+
+    def on_tick(self, now):
+        if not self.done and self._expired(now):
+            self.flush("window")
+
+    def flush(self, reason):
+        """Write the capture files once; later calls are no-ops."""
+        if self.done:
+            return
+        self.done = True
+        self.meta["flush_reason"] = reason
+        self.meta.setdefault("bytes_out", 0)
+        self.meta.setdefault("bytes_in", 0)
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        base = os.path.join(self.directory, f"{self.label}-{stamp}")
+        try:
+            os.makedirs(self.directory, exist_ok=True)
+            with open(base + ".out", "wb") as f:
+                f.write(self.out)
+            with open(base + ".in", "wb") as f:
+                f.write(self.inp)
+            with open(base + ".json", "w") as f:
+                json.dump(self.meta, f, indent=2, sort_keys=True)
+            self.paths = (base + ".out", base + ".in", base + ".json")
+            self._rotate()
+        except OSError:
+            pass
+
+    def _rotate(self):
+        metas = sorted(
+            (os.path.join(self.directory, n) for n in os.listdir(self.directory)
+             if n.endswith(".json")),
+            key=os.path.getmtime,
+        )
+        for old in metas[:-self.keep] if self.keep > 0 else metas:
+            for ext in (".json", ".out", ".in"):
+                try:
+                    os.remove(old[:-5] + ext)
+                except OSError:
+                    pass
+
+
+def capture_dir_from_env(env=None):
+    """Capture directory from CB_AGENTS_ATTACH_CAPTURE_DIR, the default
+    tmp/attach-debug next to the workspace scripts, or "" when
+    CB_AGENTS_ATTACH_CAPTURE=0 turns capturing off."""
+    env = os.environ if env is None else env
+    if env.get("CB_AGENTS_ATTACH_CAPTURE", "1") == "0":
+        return ""
+    explicit = env.get("CB_AGENTS_ATTACH_CAPTURE_DIR", "")
+    if explicit:
+        return explicit
+    return os.path.join(
+        os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+        "tmp", "attach-debug",
+    )
+
+
+def claude_child_env(env=None):
+    """Extra environment for a supervised `claude attach`.
+
+    CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1 makes Claude's fullscreen renderer
+    repaint the whole alternate screen on every frame instead of diffing
+    against what it believes is already on screen - the knob Claude itself
+    turns on for background sessions on Windows. It sidesteps the
+    first-paint bug where the thread view opens blank. Set
+    CB_AGENTS_ATTACH_FULL_REPAINT=0 to leave the renderer's default, and a
+    value the user already exported always wins.
+    """
+    env = os.environ if env is None else env
+    if env.get("CB_AGENTS_ATTACH_FULL_REPAINT", "1") == "0":
+        return {}
+    if "CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT" in env:
+        return {}
+    return {"CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT": "1"}
 
 
 # ── Devin sessions ─────────────────────────────────────────────────────────
@@ -410,6 +565,16 @@ def _copy_winsize(from_fd, to_fd):
         pass
 
 
+def _winsize_meta(fd):
+    """{"rows": r, "cols": c} of the PTY, or {} if it cannot be read."""
+    try:
+        ws = fcntl.ioctl(fd, termios.TIOCGWINSZ, b"\0" * 8)
+        rows, cols = struct.unpack("HHHH", ws)[:2]
+        return {"rows": rows, "cols": cols}
+    except OSError:
+        return {}
+
+
 def _set_default_winsize(fd, rows=50, cols=220):
     try:
         fcntl.ioctl(
@@ -557,10 +722,12 @@ def detach_client(dbg=None):
         dbg(f"DETACH FAILED {exc!r}")
 
 
-def supervise(argv, cwd="", gate=None, debug_log=""):
+def supervise(argv, cwd="", gate=None, debug_log="", child_env=None,
+              capture=None):
     """Run `argv` (e.g. ["claude", "attach", <job>] or ["devin", "--resume",
     <sid>]) on a PTY under `gate` (AttachGate by default; DevinGate for
-    Devin sessions).
+    Devin sessions). `child_env` adds variables to the child's environment;
+    `capture` (a StartupCapture) records the session's first seconds.
 
     Returns the reason the session ended: "bounce" (Claude: left-arrow
     back to the dashboard), "quit" (Devin: left-arrow at an empty idle
@@ -587,6 +754,8 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
         if cwd and os.path.isdir(cwd):
             os.chdir(cwd)
         os.environ.setdefault("TERM", "xterm-256color")
+        for key, value in (child_env or {}).items():
+            os.environ[key] = value
         try:
             os.execvp(argv[0], list(argv))
         except OSError as exc:
@@ -597,6 +766,13 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
         _copy_winsize(stdout_fd, master)
     else:
         _set_default_winsize(master)
+    if capture is not None:
+        capture.start(
+            time.time(), argv=list(argv), cwd=cwd, **_winsize_meta(master),
+            term=os.environ.get("TERM", ""),
+            term_program=os.environ.get("TERM_PROGRAM", ""),
+            child_env=dict(child_env or {}),
+        )
 
     if stdin_tty:
         def _on_winch(signum, frame):
@@ -648,6 +824,8 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
     try:
         while True:
             now = time.time()
+            if capture is not None:
+                capture.on_tick(now)
             ending = apply(gate.on_tick(now))
             if ending == "detach":
                 detach_client(dbg)
@@ -668,6 +846,8 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
                 except OSError:
                     data = b""
                 if data:
+                    if capture is not None:
+                        capture.on_input(data, time.time())
                     actions = gate.on_input(data, time.time())
                     dbg(f"IN  {data[:48]!r} {gate_state()}")
                     if actions is None:
@@ -685,6 +865,8 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
                 if not data:
                     dbg("CHILD EOF")
                     break  # child exited / PTY closed
+                if capture is not None:
+                    capture.on_output(data, time.time())
                 actions = gate.on_output(data, time.time())
                 if actions != [("write", data)]:
                     dbg(
@@ -707,6 +889,8 @@ def supervise(argv, cwd="", gate=None, debug_log=""):
             if _drain_and_wait(pid, master, 2.0) is None:
                 _terminate(pid, master, dbg=dbg)
     finally:
+        if capture is not None:
+            capture.flush(reason)
         if saved_termios is not None:
             termios.tcsetattr(stdin_fd, termios.TCSADRAIN, saved_termios)
         if os.isatty(stdout_fd):
@@ -882,6 +1066,7 @@ def main(argv=None):
         open_in_tmux(args.session_id, args.cwd, devin_argv,
                      debug_log=args.debug_log)
         return 0
+    child_env, capture = None, None
     if args.devin:
         if args.job_id or not devin_argv:
             parser.error("--devin takes no job id and needs the Devin "
@@ -896,8 +1081,13 @@ def main(argv=None):
         if not args.job_id:
             parser.error("a job id is required (or --devin -- <devin argv…>)")
         child, gate = [args.claude_bin, "attach", args.job_id], AttachGate()
+        child_env = claude_child_env()
+        cap_dir = capture_dir_from_env()
+        if cap_dir:
+            capture = StartupCapture(cap_dir, f"attach-{args.job_id}")
 
-    supervise(child, cwd=args.cwd, gate=gate, debug_log=args.debug_log)
+    supervise(child, cwd=args.cwd, gate=gate, debug_log=args.debug_log,
+              child_env=child_env, capture=capture)
     return 0
 
 
