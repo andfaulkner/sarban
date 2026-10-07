@@ -1,16 +1,19 @@
 #!/usr/bin/env bash
 #
-# cb-agents — Manage Claude Code background agents (list, tag, archive, restore)
+# cb-agents — Manage Claude Code background agents and Devin sessions (list, tag, archive, restore)
+#
+# Devin sessions (for the current directory, from `devin list`) appear alongside
+# Claude jobs; their rename/archive state lives in the cb-agents sidecar only.
 #
 # Usage (via ./cb: bare `cb agents` opens the dash; subcommands go through `cb agents-cli`):
 #   cb agents                       Interactive TUI dashboard (= cb-agents dash)
-#   cb agents-cli list              List jobs (--state, --tag, --sort, --chain, --archived, --json)
+#   cb agents-cli list              List jobs (--state, --tag, --sort, --chain, --archived, --backend, --json)
 #   cb agents-cli tag <id> [tags]   Tag a job (--auto for regex-based bulk categorization)
 #   cb agents-cli archive <id>     Archive a terminal job (--older-than 30d --yes for bulk)
 #   cb agents-cli restore <id>     Restore an archived job
 #   cb agents-cli prompts <id>     Show the user prompts from a job's session
 #   cb agents-cli rename <id> NAME Rename a terminal job (--force for live jobs)
-#   cb agents-cli zombies          List stale blocked/working jobs
+#   cb agents-cli zombies          List stale blocked/working jobs and open Devin sessions
 #   cb agents-cli pins             Show pinned jobs and orphaned pins
 #   cb agents-cli doctor           Validate state.json schema, pins, sidecar integrity
 #   cb agents-cli help             Show this help message
@@ -35,7 +38,7 @@ show_help() {
   _row() { printf "    ${CYAN}%-30s${RESET} %s\n" "$1" "$2"; }
 
   echo ""
-  echo -e "${BOLD}cb agents-cli${RESET} — Manage Claude Code background agents"
+  echo -e "${BOLD}cb agents-cli${RESET} — Manage Claude Code background agents and Devin sessions"
   echo ""
   echo -e "  ${BOLD}Usage:${RESET} ./cb agents-cli <command> [options]"
   echo -e "  ${DIM}(bare ./cb agents opens the interactive dashboard)${RESET}"
@@ -48,6 +51,7 @@ show_help() {
   _row "  --sort date|name|state"  "Sort order (default: date)"
   _row "  --chain"                 "Cluster chain steps together"
   _row "  --archived"              "List archived jobs instead"
+  _row "  --backend all|claude|devin" "Show only one backend (default: all)"
   _row "  --json"                  "JSON output"
   _row "  --since/--before DATE"   "Filter by createdAt"
   echo ""
@@ -65,10 +69,10 @@ show_help() {
   _row "  --json"                  "JSON output"
   _row "  --max-chars N"           "Truncate each prompt (default 1000, 0 = full)"
   echo ""
-  _row "rename <id> <name...>"     "Rename a job (terminal states only)"
+  _row "rename <id> <name...>"     "Rename a job (Claude: terminal states only; Devin: any)"
   _row "  --force"                 "Rename a live job anyway (may be overwritten)"
   echo ""
-  _row "zombies"                   "List stale blocked/working jobs"
+  _row "zombies"                   "List stale blocked/working jobs and open Devin sessions"
   _row "pins"                      "Show pins and detect orphaned entries"
   _row "doctor"                    "Validate schema and data integrity"
   echo ""
