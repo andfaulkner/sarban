@@ -322,9 +322,12 @@ class ActionDash:
     _action_stop = dash.Dashboard._action_stop
     _action_kill = dash.Dashboard._action_kill
     _resolve_ids = dash.Dashboard._resolve_ids
+    _prune_groups = dash.Dashboard._prune_groups
+    groups = ()
 
     def __init__(self, rows, ids):
         self.rows = rows
+        self.cursor = 0
         self._ids = ids
         self.sidecar = {}
         self.sidecar_path = Path("/nonexistent/sidecar.json")

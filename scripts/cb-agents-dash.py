@@ -2246,7 +2246,6 @@ class Dashboard:
     groups = ()
     expanded_groups = frozenset()
     group_picker_sort = "created"
-    cursor = 0
 
     def __init__(self, stdscr, paths, resume_file=None, select_id=""):
         self.scr = stdscr
