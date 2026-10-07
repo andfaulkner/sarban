@@ -421,6 +421,30 @@ class PickClientTest(unittest.TestCase):
         self.assertEqual(attach._pick_client([(False, 5, "only")]), "only")
 
 
+class DetachTargetTest(unittest.TestCase):
+    CLIENTS = [(True, 900, "/dev/ttys1"), (False, 100, "/dev/ttys2")]
+
+    def test_recorded_client_wins_over_focus_and_activity(self):
+        self.assertEqual(
+            attach._detach_target("/dev/ttys2", self.CLIENTS), "/dev/ttys2"
+        )
+
+    def test_empty_record_falls_back(self):
+        self.assertEqual(
+            attach._detach_target("", self.CLIENTS), attach._pick_client(self.CLIENTS)
+        )
+
+    def test_stale_record_falls_back(self):
+        self.assertEqual(
+            attach._detach_target("/dev/gone", self.CLIENTS),
+            attach._pick_client(self.CLIENTS),
+        )
+
+    def test_bind_argv_uses_literal_escaped_separator(self):
+        self.assertIn("\\;", attach.LAST_CLIENT_BIND)
+        self.assertEqual(attach.LAST_CLIENT_BIND[-2:], ["send-keys", "Left"])
+
+
 class DevinGateProbeTest(unittest.TestCase):
     def setUp(self):
         self.gate = attach.DevinGate(probe_s=0.4, quiet_s=0.08)

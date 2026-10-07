@@ -49,8 +49,8 @@ untouched), and holds the output. The redraw decides the outcome:
   shows as open, and re-opening it reattaches;
   When a second tab has the same session open (two tmux clients on
   `devin-<id>`), ← only detaches the client that pressed it — idle or busy —
-  so the other tab keeps its Devin; the most recently active / focused
-  client is taken as the presser.
+  so the other tab keeps its Devin; a root-table binding records the
+  pressing client (`@cb_last_client`) before forwarding the arrow.
 - neither (text in the prompt): the redraw is released and the ← is
   forwarded, so cursor movement and history recall via ↑ behave normally.
 Without tmux (or outside our tmux session) a busy ← is forwarded as before
@@ -505,11 +505,29 @@ def _session_clients(name):
 
 
 def _pick_client(clients):
-    """The client that most plausibly sent the last keystroke: a focused
+    """Fallback when the ← binding has not recorded a client: a focused
     client (focus-events on, terminal reports focus) beats the rest, then
     the most recent activity. tmux does not say which client a key came
     from, so a same-second tie is unresolvable and the last listed wins."""
     return max(clients, key=lambda c: (c[0], c[1]))[2]
+
+
+def _pressing_client():
+    """Client the root-table ← binding recorded for this pane's session ("" if none)."""
+    try:
+        return subprocess.check_output(
+            ["tmux", "show", "-v", "-t", os.environ["TMUX_PANE"], LAST_CLIENT_OPT],
+            text=True).strip()
+    except (OSError, KeyError, subprocess.SubprocessError):
+        return ""
+
+
+def _detach_target(recorded, clients):
+    """Prefer the client the ← binding recorded; fall back to the focus /
+    activity guess when it is missing or has already gone."""
+    if recorded in {c[2] for c in clients}:
+        return recorded
+    return _pick_client(clients)
 
 
 def session_is_shared():
@@ -529,7 +547,7 @@ def detach_client(dbg=None):
         name = _pane_session()
         clients = _session_clients(name)
         if len(clients) > 1:
-            client = _pick_client(clients)
+            client = _detach_target(_pressing_client(), clients)
             subprocess.run(["tmux", "detach-client", "-t", client], check=True)
             dbg(f"DETACHED tmux client {client} from {name}")
         else:
@@ -711,6 +729,13 @@ STATUSLINE_SCRIPT = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "cb-agents-devin-statusline.py"
 )
 
+# Session option the root-table ← binding fills with the pressing client.
+LAST_CLIENT_OPT = "@cb_last_client"
+# tmux cannot tell a pane which client a key came from, but a root-table
+# binding runs as that client: record it, then forward the arrow unchanged.
+LAST_CLIENT_BIND = ["bind", "-n", "Left", "set", "-F", LAST_CLIENT_OPT,
+                    "#{client_name}", "\\;", "send-keys", "Left"]
+
 
 def _tmux(*args, **kwargs):
     return subprocess.run(
@@ -810,6 +835,7 @@ def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log=""):
         _tmux("set-option", "-g", f"status-format[{idx}]",
               f"#({shlex.quote(sys.executable)} {shlex.quote(STATUSLINE_SCRIPT)} "
               f"--line {idx + 1} '#{{session_name}}')")
+    _tmux(*LAST_CLIENT_BIND)
     os.execvpe(
         "tmux", ["tmux", "-L", TMUX_SOCKET, "attach-session", "-t", target],
         _tmux_env(),
