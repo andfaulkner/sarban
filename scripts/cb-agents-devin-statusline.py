@@ -199,6 +199,7 @@ def compute_segments(session_id, now=None):
             raise LookupError(session_id)
         cwd, model = row[0] or "", row[1] or _default_model()
 
+        sidekick = model.split("-sidekick-", 1)[1] if "-sidekick-" in model else None
         stamps, acu, label = [], 0.0, None
         ctx_tokens, ctx_node = 0, -1
         edits = []
@@ -217,7 +218,7 @@ def compute_segments(session_id, now=None):
             acu += float(cmeta.get("committed_acu_cost") or 0)
             if chat.get("role") == "assistant":
                 found = _model_label({"metadata": cmeta})
-                if found:
+                if found and cmeta.get("generation_model") != sidekick:
                     label = found
                 for call in chat.get("tool_calls") or []:
                     if call.get("name") in ("edit", "write"):
