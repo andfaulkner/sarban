@@ -58,10 +58,14 @@ def completed(returncode=0, stdout="", stderr=""):
 
 
 def make_pr(number, repo="mfd", title="Fix thing", created="2026-01-01T00:00:00Z",
-            author="alice", draft=False):
+            author="alice", draft=False, kind="mine"):
     return dash.normalize_prs(
-        [gh_item(number, title, created, repo, author, draft)], "mine"
+        [gh_item(number, title, created, repo, author, draft)], kind
     )[0]
+
+
+def prs_of(**kw):
+    return {k: kw.get(k, []) for k in dash.PR_KINDS}
 
 
 def make_dash(tab=dash.TAB_JOBS):
@@ -77,8 +81,10 @@ def make_dash(tab=dash.TAB_JOBS):
     d.searching = False
     d.rows = []
     d.jobs = []
-    d.prs_mine = []
-    d.prs_review = []
+    d.prs = prs_of()
+    d.pr_pinned = []
+    d.pr_current = []
+    d.jobs_dir = Path(tempfile.mkdtemp())
     d.prs_fetched_at = None
     d.prs_error = ""
     d.prs_data_at = ""
@@ -111,6 +117,31 @@ class FetchTests(unittest.TestCase):
         argv = dash.gh_search_prs_argv("review")
         self.assertIn("--review-requested=@me", argv)
         self.assertNotIn("--author=@me", argv)
+
+    def test_argv_assigned_is_issue_search(self):
+        argv = dash.gh_search_prs_argv("assigned")
+        self.assertEqual(argv[:3], ["gh", "search", "issues"])
+        self.assertIn("--assignee=@me", argv)
+        self.assertIn("--state=open", argv)
+        fields = argv[argv.index("--json") + 1]
+        self.assertIn("isPullRequest", fields)
+        self.assertNotIn("isDraft", fields)
+
+    def test_argv_involves(self):
+        argv = dash.gh_search_prs_argv("involves")
+        self.assertEqual(argv[:3], ["gh", "search", "prs"])
+        self.assertIn("--involves=@me", argv)
+        self.assertIn("--state=open", argv)
+
+    def test_normalize_issue_items(self):
+        issue = {**gh_item(5, "bug", "2026-01-01T00:00:00Z"), "isPullRequest": False}
+        pr_item = {**gh_item(6, "pr", "2026-01-02T00:00:00Z"), "isPullRequest": True}
+        out = dash.normalize_prs([issue, pr_item], "assigned")
+        self.assertEqual([p["number"] for p in out], [5])
+        self.assertIs(out[0]["is_issue"], True)
+        self.assertIs(out[0]["is_draft"], False)
+        self.assertIs(make_pr(1)["is_issue"], False)
+        self.assertIs(make_pr(1, kind="involves")["is_issue"], False)
 
     def test_fetch_normalizes_and_sorts_newest_first(self):
         data = [
@@ -150,44 +181,124 @@ class BuildRowsTests(unittest.TestCase):
     def setUp(self):
         self.mine = [make_pr(756, title="Add tabs"), make_pr(12, title="Other")]
         self.review = [make_pr(99, repo="mfd-core", title="Review me")]
+        self.assigned = [make_pr(50, title="Issue", kind="assigned")]
+        self.involves = [make_pr(70, title="Wide"), make_pr(756, title="Add tabs")]
+        self.all = prs_of(mine=self.mine, assigned=self.assigned,
+                          review=self.review, involves=self.involves)
+
+    def _sections(self, rows):
+        return [r["name"] for r in rows if r["kind"] == dash.ROW_PR_SECTION]
 
     def test_sections_and_rows(self):
-        rows = dash.build_pr_rows(self.mine, self.review)
+        rows = dash.build_pr_rows(prs_of(mine=self.mine, review=self.review))
         kinds = [r["kind"] for r in rows]
         self.assertEqual(
             kinds,
             [dash.ROW_PR_SECTION, dash.ROW_PR, dash.ROW_PR,
-             dash.ROW_PR_SECTION, dash.ROW_PR],
+             dash.ROW_PR_SECTION, dash.ROW_PR_SECTION,
+             dash.ROW_PR, dash.ROW_PR_SECTION],
         )
         self.assertEqual(rows[0]["name"], "My PRs (2)")
-        self.assertEqual(rows[3]["name"], "Review requested (1)")
+        self.assertEqual(rows[4]["name"], "Review requested (1)")
         self.assertFalse(rows[0]["selectable"])
-        self.assertFalse(rows[3]["selectable"])
         self.assertTrue(rows[1]["selectable"])
         self.assertEqual([r["number"] for r in rows if r["kind"] == dash.ROW_PR],
                          [756, 12, 99])
 
+    def test_four_sections_in_order_and_dedupe(self):
+        rows = dash.build_pr_rows(self.all)
+        self.assertEqual(
+            self._sections(rows),
+            ["My PRs (2)", "Assigned to me (1)", "Review requested (1)",
+             "Wider scope (1)"],
+        )
+        names = [r.get("name") for r in rows]
+        wider = rows[names.index("Wider scope (1)") + 1:]
+        self.assertEqual([r["number"] for r in wider], [70])
+
+    def test_hoisting(self):
+        url_mine = self.mine[0]["url"]
+        url_review = self.review[0]["url"]
+        rows = dash.build_pr_rows(
+            self.all, pinned=[url_mine, url_review], current=[url_review],
+        )
+        self.assertEqual(rows[0]["name"], "Current / pinned (2)")
+        self.assertEqual(rows[0]["id"], "prsec:pinned")
+        self.assertEqual([rows[1]["url"], rows[2]["url"]], [url_review, url_mine])
+        self.assertEqual([rows[1]["tier"], rows[2]["tier"]], [2, 1])
+        self.assertEqual(
+            self._sections(rows),
+            ["Current / pinned (2)", "My PRs (1)", "Assigned to me (1)",
+             "Review requested (0)", "Wider scope (1)"],
+        )
+        shown = [r["url"] for r in rows[3:] if r["kind"] == dash.ROW_PR]
+        self.assertNotIn(url_mine, shown)
+        self.assertNotIn(url_review, shown)
+        self.assertTrue(all(r["tier"] == 0 for r in rows[3:] if r["kind"] == dash.ROW_PR))
+
+    def test_no_hoisted_section_without_pins(self):
+        rows = dash.build_pr_rows(self.all)
+        self.assertNotIn("Current / pinned", " ".join(self._sections(rows)))
+        self.assertTrue(all(r["tier"] == 0 for r in rows if r["kind"] == dash.ROW_PR))
+
+    def test_filter_drops_empty_hoisted_section(self):
+        rows = dash.build_pr_rows(
+            self.all, "Other", pinned=[self.review[0]["url"]],
+        )
+        self.assertEqual(
+            self._sections(rows),
+            ["My PRs (1)", "Assigned to me (0)", "Review requested (0)",
+             "Wider scope (0)"],
+        )
+
+    def test_filter_applies_to_hoisted(self):
+        rows = dash.build_pr_rows(
+            self.all, "Review me", pinned=[self.review[0]["url"]],
+        )
+        self.assertEqual(rows[0]["name"], "Current / pinned (1)")
+
     def test_filter_by_number(self):
-        rows = dash.build_pr_rows(self.mine, self.review, "#756")
+        rows = dash.build_pr_rows(prs_of(mine=self.mine, review=self.review), "#756")
         prs = [r for r in rows if r["kind"] == dash.ROW_PR]
         self.assertEqual([r["number"] for r in prs], [756])
         self.assertEqual(rows[0]["name"], "My PRs (1)")
-        self.assertEqual(rows[2]["name"], "Review requested (0)")
+        self.assertEqual(self._sections(rows)[2], "Review requested (0)")
 
     def test_empty(self):
-        rows = dash.build_pr_rows([], [])
+        rows = dash.build_pr_rows(prs_of())
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["name"], "No open PRs")
         self.assertFalse(rows[0]["selectable"])
 
     def test_loading_placeholder(self):
-        rows = dash.build_pr_rows([], [], loading=True)
+        rows = dash.build_pr_rows(prs_of(), loading=True)
         self.assertEqual([r["name"] for r in rows], ["Fetching PRs…"])
         self.assertFalse(rows[0]["selectable"])
-        rows = dash.build_pr_rows([], [], "zzz", loading=True)
-        self.assertEqual([r["name"] for r in rows],
-                         ["My PRs (0)", "Review requested (0)"])
-        self.assertEqual(dash.build_pr_rows([], [])[0]["name"], "No open PRs")
+        rows = dash.build_pr_rows(prs_of(), "zzz", loading=True)
+        self.assertEqual(
+            [r["name"] for r in rows],
+            ["My PRs (0)", "Assigned to me (0)", "Review requested (0)",
+             "Wider scope (0)"],
+        )
+        self.assertEqual(dash.build_pr_rows(prs_of())[0]["name"], "No open PRs")
+
+
+class PrPinsFileTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "pr-pins.json"
+
+    def test_round_trip(self):
+        dash.write_pr_pins(self.tmp.name, ["a", "b"], ["b"])
+        self.assertEqual(dash.read_pr_pins(self.tmp.name), (["a", "b"], ["b"]))
+
+    def test_unusable_files(self):
+        self.assertEqual(dash.read_pr_pins(self.tmp.name), ([], []))
+        for text in ("{nope", "[]", json.dumps({"pinned": "x", "current": []}),
+                     json.dumps({"pinned": [], "current": {}})):
+            self.path.write_text(text)
+            self.assertEqual(dash.read_pr_pins(self.tmp.name), ([], []))
 
 
 class CacheTests(unittest.TestCase):
@@ -198,11 +309,23 @@ class CacheTests(unittest.TestCase):
 
     def test_round_trip(self):
         now = datetime.datetime(2026, 10, 7, 18, 0, tzinfo=datetime.timezone.utc)
-        mine, review = [make_pr(1)], [make_pr(2)]
-        stamp = dash.save_prs_cache(mine, review, path=self.path, now=now)
+        prs = prs_of(mine=[make_pr(1)], review=[make_pr(2)],
+                     assigned=[make_pr(3, kind="assigned")],
+                     involves=[make_pr(4)])
+        stamp = dash.save_prs_cache(prs, path=self.path, now=now)
         self.assertEqual(stamp, "2026-10-07T18:00:00Z")
-        self.assertEqual(dash.load_prs_cache(self.path), (mine, review, stamp))
+        self.assertEqual(dash.load_prs_cache(self.path), (prs, stamp))
         self.assertEqual(os.listdir(self.tmp.name), ["prs.json"])
+
+    def test_old_format_loads(self):
+        self.path.write_text(json.dumps(
+            {"fetched_at": "2026-01-01T00:00:00Z", "mine": [make_pr(1)],
+             "review": [make_pr(2)]}))
+        prs, stamp = dash.load_prs_cache(self.path)
+        self.assertEqual(prs["assigned"], [])
+        self.assertEqual(prs["involves"], [])
+        self.assertEqual(prs["mine"][0]["number"], 1)
+        self.assertEqual(stamp, "2026-01-01T00:00:00Z")
 
     def test_missing_file(self):
         self.assertIsNone(dash.load_prs_cache(self.path))
@@ -241,7 +364,8 @@ class BackgroundFetchTests(unittest.TestCase):
         d._rebuild_rows = mock.Mock()
 
     def _fake_fetch(self, kind):
-        return ([make_pr(1)], "") if kind == "mine" else ([make_pr(2)], "")
+        n = {"mine": 1, "assigned": 3, "review": 2, "involves": 4}[kind]
+        return [make_pr(n)], ""
 
     def _run_fetch(self, **kw):
         self.d._fetch_prs(**kw)
@@ -252,12 +376,14 @@ class BackgroundFetchTests(unittest.TestCase):
         with mock.patch.object(dash, "fetch_prs", side_effect=self._fake_fetch):
             self._run_fetch()
         self.assertTrue(d._poll_prs_fetch())
-        self.assertEqual(d.prs_mine[0]["number"], 1)
-        self.assertEqual(d.prs_review[0]["number"], 2)
+        self.assertEqual(d.prs["mine"][0]["number"], 1)
+        self.assertEqual(d.prs["review"][0]["number"], 2)
+        self.assertEqual(d.prs["assigned"][0]["number"], 3)
+        self.assertEqual(d.prs["involves"][0]["number"], 4)
         self.assertIsNotNone(d.prs_fetched_at)
         self.assertEqual(d.prs_error, "")
-        mine, review, stamp = dash.load_prs_cache(self.cache)
-        self.assertEqual((mine[0]["number"], review[0]["number"]), (1, 2))
+        prs, stamp = dash.load_prs_cache(self.cache)
+        self.assertEqual((prs["mine"][0]["number"], prs["review"][0]["number"]), (1, 2))
         self.assertEqual(d.prs_data_at, stamp)
         d._rebuild_rows.assert_called()
 
@@ -279,13 +405,29 @@ class BackgroundFetchTests(unittest.TestCase):
 
     def test_error_keeps_previous_list(self):
         d = self.d
-        d.prs_mine = [make_pr(9)]
+        d.prs["mine"] = [make_pr(9)]
         with mock.patch.object(dash, "fetch_prs", return_value=([], "bad creds")):
             self._run_fetch()
         self.assertTrue(d._poll_prs_fetch())
         self.assertEqual(d.prs_error, "bad creds")
-        self.assertEqual(d.prs_mine[0]["number"], 9)
+        self.assertEqual(d.prs["mine"][0]["number"], 9)
         self.assertFalse(self.cache.exists())
+
+    def test_prune_after_success_only(self):
+        d = self.d
+        gone = "https://github.com/cloudbeds/mfd/pull/999"
+        live = make_pr(1)["url"]
+        d.pr_pinned, d.pr_current = [live, gone], [gone]
+        dash.write_pr_pins(d.jobs_dir, d.pr_pinned, d.pr_current)
+        with mock.patch.object(dash, "fetch_prs", return_value=([], "bad creds")):
+            self._run_fetch()
+        d._poll_prs_fetch()
+        self.assertEqual(d.pr_pinned, [live, gone])
+        with mock.patch.object(dash, "fetch_prs", side_effect=self._fake_fetch):
+            self._run_fetch()
+        d._poll_prs_fetch()
+        self.assertEqual((d.pr_pinned, d.pr_current), ([live], []))
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([live], []))
 
     def test_no_second_thread_while_in_flight(self):
         d = self.d
@@ -299,7 +441,7 @@ class BackgroundFetchTests(unittest.TestCase):
         with mock.patch.object(dash, "fetch_prs", side_effect=self._fake_fetch):
             self._run_fetch(announce=True)
         d._poll_prs_fetch()
-        self.assertTrue(d.flash_msg.startswith("Refreshed — 1 mine, 1 to review"))
+        self.assertTrue(d.flash_msg.startswith("Refreshed — 1 mine, 1 assigned, 1 to review, 1 wider"))
 
 
 class HelperTests(unittest.TestCase):
@@ -337,6 +479,8 @@ class HelperTests(unittest.TestCase):
 
     def test_row_parts_and_plain(self):
         draft = make_pr(756, draft=True)
+        issue = make_pr(8, kind="assigned")
+        self.assertEqual(dash.pr_row_parts(issue, 120)[1], "Issue ")
         ready = make_pr(757, title="t" * 300)
         self.assertEqual(dash.pr_row_parts(draft, 120)[1], "Draft ")
         self.assertEqual(dash.pr_row_parts(ready, 120)[1], "Ready ")
@@ -353,6 +497,25 @@ class HelperTests(unittest.TestCase):
         )
 
 
+class RowPartsTierTests(unittest.TestCase):
+    def test_prefix_by_tier(self):
+        for tier, glyph in ((2, "🔥"), (1, "📌"), (0, None)):
+            for selected in (False, True):
+                row = {**make_pr(1), "tier": tier}
+                prefix = dash.pr_row_parts(row, 120, selected=selected)[0]
+                self.assertEqual(dash.display_width(prefix), 4)
+                if glyph:
+                    self.assertIn(glyph, prefix)
+                else:
+                    self.assertNotIn("🔥", prefix)
+                    self.assertNotIn("📌", prefix)
+                self.assertEqual("●" in prefix, selected)
+
+    def test_plain_contains_pin(self):
+        plain = dash.format_pr_row_plain({**make_pr(1), "tier": 1})
+        self.assertIn("📌", plain)
+
+
 class TabSwitchTests(unittest.TestCase):
     def test_fetch_once_on_first_switch(self):
         d = make_dash()
@@ -364,11 +527,11 @@ class TabSwitchTests(unittest.TestCase):
     def test_first_switch_shows_cache_then_fetches(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "prs.json"
-            stamp = dash.save_prs_cache([make_pr(5)], [], path=path)
+            stamp = dash.save_prs_cache(prs_of(mine=[make_pr(5)]), path=path)
             d = make_dash()
             with mock.patch.dict(os.environ, {"CB_AGENTS_PRS_CACHE": str(path)}):
                 d._switch_tab(dash.TAB_PRS)
-                self.assertEqual(d.prs_mine[0]["number"], 5)
+                self.assertEqual(d.prs["mine"][0]["number"], 5)
                 self.assertEqual(d.prs_data_at, stamp)
                 self.assertEqual(d.fetch_calls, 1)
                 d._switch_tab(dash.TAB_JOBS)
@@ -407,8 +570,12 @@ class PrsKeyTests(unittest.TestCase):
         self.calls = []
         for name in ("_action_kill", "_action_stop", "_action_pr_review",
                      "_action_pr_open_all_review", "_action_pr_open",
-                     "_enter_job"):
+                     "_enter_job", "_action_pin", "_action_current"):
             setattr(self.d, name, lambda n=name: self.calls.append(n))
+        for name in ("_action_pr_current", "_action_pr_pin"):
+            setattr(self.d, name, lambda n=name: self.calls.append(n))
+        self.d._action_pr_tier = lambda delta: self.calls.append(("tier", delta))
+        self.d._action_tier = lambda delta: self.calls.append(("jobtier", delta))
 
     def test_job_actions_unreachable(self):
         self.d._handle_key(ord("x"))
@@ -426,6 +593,15 @@ class PrsKeyTests(unittest.TestCase):
              "_action_pr_open", "_action_pr_open"],
         )
 
+    def test_prioritise_keys(self):
+        for ch in "ctp+-=":
+            self.d._handle_key(ord(ch))
+        self.assertEqual(
+            self.calls,
+            ["_action_pr_current", "_action_pr_pin", "_action_pr_pin",
+             ("tier", 1), ("tier", -1), ("tier", 1)],
+        )
+
     def test_refresh_key_is_non_blocking(self):
         self.d._fetch_prs = mock.Mock()
         self.d._handle_key(ord("r"))
@@ -437,11 +613,12 @@ class PrsKeyTests(unittest.TestCase):
 
     def test_home_end_skip_headers(self):
         d = self.d
-        d.rows = dash.build_pr_rows([make_pr(1), make_pr(2)], [make_pr(3)])
+        d.rows = dash.build_pr_rows(
+            prs_of(mine=[make_pr(1), make_pr(2)], review=[make_pr(3)]))
         d._handle_key(curses.KEY_HOME)
         self.assertEqual(d.cursor, 1)
         d._handle_key(curses.KEY_END)
-        self.assertEqual(d.cursor, 4)
+        self.assertEqual(d.cursor, 5)
 
 
 class PrActionTests(unittest.TestCase):
@@ -449,8 +626,8 @@ class PrActionTests(unittest.TestCase):
         self.d = make_dash(dash.TAB_PRS)
         self.mine = [make_pr(1, title="A"), make_pr(2, title="B")]
         self.review = [make_pr(3, repo="mfd-core", title="C")]
-        self.d.prs_mine, self.d.prs_review = self.mine, self.review
-        self.d.rows = dash.build_pr_rows(self.mine, self.review)
+        self.d.prs = prs_of(mine=self.mine, review=self.review)
+        self.d.rows = dash.build_pr_rows(self.d.prs)
         self.launched = []
         self.d._launch_job = lambda *a: self.launched.append(a)
 
@@ -475,6 +652,24 @@ class PrActionTests(unittest.TestCase):
         d.cursor = 1
         d._action_pr_review()
         self.assertEqual(self.launched[0][2], f"/cb:review {self.mine[0]['url']}")
+
+    def test_review_skips_issue_rows(self):
+        d = self.d
+        d._confirm = mock.Mock(return_value=True)
+        d._skills = lambda: []
+        issue = make_pr(50, title="Issue", kind="assigned")
+        d.prs = prs_of(mine=self.mine, assigned=[issue])
+        d.rows = dash.build_pr_rows(d.prs)
+        d.cursor = next(i for i, r in enumerate(d.rows) if r.get("is_issue"))
+        d._action_pr_review()
+        self.assertEqual(self.launched, [])
+        d._confirm.assert_not_called()
+        self.assertIn("Issues can't be AI-reviewed", d.flash_msg)
+        d.selected = {issue["id"], self.mine[0]["id"]}
+        d._action_pr_review()
+        self.assertEqual(len(self.launched), 1)
+        self.assertEqual(self.launched[0][2], f"/cb:review {self.mine[0]['url']}")
+        self.assertEqual(len(d._confirm.call_args.args[1]), 1)
 
     def test_review_declined(self):
         d = self.d
@@ -519,7 +714,7 @@ class PrActionTests(unittest.TestCase):
 
     def test_open_all_review_none(self):
         d = self.d
-        d.prs_review = []
+        d.prs["review"] = []
         with mock.patch.object(dash, "open_urls") as opener:
             d._action_pr_open_all_review()
         opener.assert_not_called()
@@ -533,14 +728,115 @@ class PrActionTests(unittest.TestCase):
         opener.assert_called_once_with([self.mine[0]["url"]])
 
 
+class PrPinActionTests(unittest.TestCase):
+    def setUp(self):
+        d = self.d = make_dash(dash.TAB_PRS)
+        self.mine = [make_pr(1, title="A"), make_pr(2, title="B")]
+        d.prs = prs_of(mine=self.mine)
+        d._rebuild_rows = dash.Dashboard._rebuild_rows.__get__(d)
+        d._prs_fetch_in_flight = lambda: False
+        for name in ("_action_pr_current", "_action_pr_pin", "_action_pr_tier",
+                     "_pr_tier", "_commit_pr_pins", "_pr_targets",
+                     "_select_by_id", "_clamp_scroll"):
+            setattr(d, name, getattr(dash.Dashboard, name).__get__(d))
+        d._toggle_urls = dash.Dashboard._toggle_urls
+        d.TIER_NAMES = dash.Dashboard.TIER_NAMES
+        d.rows = dash.build_pr_rows(d.prs)
+        d.cursor = 2
+        self.url = self.mine[1]["url"]
+        self.id = self.mine[1]["id"]
+
+    def _cursor_id(self):
+        return self.d.rows[self.d.cursor]["id"]
+
+    def test_pin_hoists_and_unpins(self):
+        d = self.d
+        d.selected = {self.id}
+        d._action_pr_pin()
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([self.url], []))
+        self.assertEqual(d.rows[0]["name"], "Current / pinned (1)")
+        self.assertEqual(self._cursor_id(), self.id)
+        self.assertEqual(d.selected, set())
+        self.assertIn("Pinned 1", d.flash_msg)
+        d._action_pr_pin()
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([], []))
+        self.assertIn("Unpinned 1", d.flash_msg)
+        self.assertEqual(self._cursor_id(), self.id)
+
+    def test_current_toggles(self):
+        d = self.d
+        d._action_pr_current()
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([], [self.url]))
+        self.assertEqual(d.flash_msg, "Marked 1 as current")
+        d._action_pr_current()
+        self.assertEqual(d.pr_current, [])
+        self.assertEqual(d.flash_msg, "Unmarked 1 current")
+
+    def test_tier_up_twice(self):
+        d = self.d
+        d._action_pr_tier(1)
+        self.assertEqual((d.pr_pinned, d.pr_current), ([self.url], []))
+        self.assertEqual(self._cursor_id(), self.id)
+        d._action_pr_tier(1)
+        self.assertEqual((d.pr_pinned, d.pr_current), ([self.url], [self.url]))
+        self.assertEqual(d.rows[1]["tier"], 2)
+        self.assertEqual(d.flash_msg, "Promoted 1 to current")
+        d._action_pr_tier(1)
+        self.assertEqual(d.flash_msg, "Already current")
+
+    def test_tier_down(self):
+        d = self.d
+        d.pr_pinned, d.pr_current = [self.url], [self.url]
+        d._rebuild_rows()
+        d._select_by_id(self.id)
+        d._action_pr_tier(-1)
+        self.assertEqual((d.pr_pinned, d.pr_current), ([self.url], []))
+        self.assertEqual(d.flash_msg, "Demoted 1 to pinned")
+        d._action_pr_tier(-1)
+        self.assertEqual((d.pr_pinned, d.pr_current), ([], []))
+        d._action_pr_tier(-1)
+        self.assertEqual(d.flash_msg, "Already standard")
+
+    def test_no_target(self):
+        d = self.d
+        d.cursor = 0
+        for action in (d._action_pr_pin, d._action_pr_current,
+                       lambda: d._action_pr_tier(1)):
+            d.flash_msg = ""
+            action()
+            self.assertEqual(d.flash_msg, "Select a PR first")
+
+
+class HelpTests(unittest.TestCase):
+    def _titles(self, tab):
+        d = make_dash(tab)
+        return [t for t, _ in d._help_sections()]
+
+    def test_prs_tab(self):
+        titles = self._titles(dash.TAB_PRS)
+        self.assertIn("PRs", titles)
+        self.assertIn("Prioritise", titles)
+        for t in ("Manage jobs", "Chain accordions", "Job groups"):
+            self.assertNotIn(t, titles)
+
+    def test_jobs_tab(self):
+        titles = self._titles(dash.TAB_JOBS)
+        self.assertIn("Manage jobs", titles)
+        self.assertNotIn("PRs", titles)
+
+    def test_sections_composition(self):
+        D = dash.Dashboard
+        self.assertEqual(D.HELP_SECTIONS, D.HELP_TABS + D.HELP_JOBS_SECTIONS)
+
+
 class DrawSmokeTests(unittest.TestCase):
     def test_draw_prs_tab(self):
         d = make_dash(dash.TAB_PRS)
         d.sort_idx = d.group_idx = 0
         d.hidden_columns = set()
         d.total_jobs = 0
-        d.prs_mine = [make_pr(1)]
-        d.rows = dash.build_pr_rows(d.prs_mine, [])
+        d.prs["mine"] = [make_pr(1)]
+        d.rows = dash.build_pr_rows(d.prs)
         d.cursor = 1
         d.prs_error = "boom"
         with mock.patch.object(dash.curses, "color_pair", return_value=0), \
@@ -551,6 +847,8 @@ class DrawSmokeTests(unittest.TestCase):
         texts = [c.args[2] for c in d.scr.addnstr.call_args_list]
         self.assertTrue(any("2:PRs" in t for t in texts))
         self.assertTrue(any("gh error: boom" in t for t in texts))
+        self.assertTrue(any("assigned" in t and "wider" in t for t in texts))
+        self.assertTrue(any("c=current" in t for t in texts))
 
     def _draw_texts(self, in_flight):
         d = make_dash(dash.TAB_PRS)
@@ -558,7 +856,7 @@ class DrawSmokeTests(unittest.TestCase):
         d.hidden_columns = set()
         d.total_jobs = 0
         d.prs_data_at = "2026-01-01T00:00:00Z"
-        d.rows = dash.build_pr_rows([], [])
+        d.rows = dash.build_pr_rows(prs_of())
         d._prs_fetch_in_flight = lambda: in_flight
         with mock.patch.object(dash.curses, "color_pair", return_value=0), \
                 mock.patch.object(dash, "_get_system_ram", return_value=""), \

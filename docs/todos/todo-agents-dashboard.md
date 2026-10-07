@@ -97,6 +97,10 @@ Tabs / PRs
 - [x] `/` filters PRs by repo, title, author or `#number`; `r` re-fetches; auto re-fetch every 120s (`CB_AGENTS_PR_REFRESH_SECS` overrides, 0 = off) - deliberately slower than the jobs poll because the GitHub search API quota is shared org-wide
 - [x] Jobs-only hotkeys (`x`, `K`, `a`, `p`, `+`/`-`, `n`, …) are inert on the PRs tab
 - [x] Unit tests for all of the above in `tests/cb-agents/test_dash_prs.py`, wired into `tests/cb-agents/unit.test.ts`
+- [x] "Assigned to me" section: open GitHub issues assigned to me (`gh search issues --assignee=@me`, PR-shaped results dropped), shown with an `Issue` state in cyan
+- [x] "Wider scope" section: open PRs that involve me (`--involves=@me`), deduped against My PRs / Assigned / Review requested
+- [x] `c` / `t` / `p` / `+` / `-` on the PRs tab mark PRs current (🔥) or pinned (📌); they are hoisted into a leading "Current / pinned" section and stored by URL in `pr-pins.json` next to `pins.json` (pruned on a successful fetch)
+- [x] `?` help is per tab: the PRs tab shows only PR keys, the Jobs tab only job keys
 - [ ] Show review decision / CI status per PR (needs a per-PR `gh pr view` call - watch the API budget; maybe only for the "Review requested" section, cached)
 - [ ] Show a `⟳` marker on PRs that already have a `[REVIEW]` job running or done, by matching the PR URL against job prompts
 - [ ] Fetch PRs in a background thread so switching to the tab never blocks the UI (today it draws "Fetching PRs…" and blocks ~2-4s)
@@ -451,3 +455,25 @@ press `1` and check the `[REVIEW]` job appears.
 
 Next: the four unchecked Tabs / PRs items above (review decision / CI
 status column, already-reviewed marker, threaded fetch, `./cb prs`).
+
+## Status - 2026-10-07 - step: PRs tab sections + pins + per-tab help
+
+Changed (`scripts/cb-agents-dash.py`): `PR_KINDS` (mine / assigned / review /
+involves) with one `gh` call each per refresh; `self.prs` is a dict keyed by
+kind and the cache stores all four (old two-kind caches still load);
+`build_pr_rows` takes the dict plus `pinned`/`current` URLs and hoists them
+into a "Current / pinned" section; `read_pr_pins`/`write_pr_pins` and
+`_action_pr_current/_pin/_tier` mirror the Jobs-tab semantics; `HELP_TABS` /
+`HELP_PRS_SECTIONS` / `HELP_JOBS_SECTIONS` with `_help_sections()`.
+
+Verified: `py_compile`; `tests/cb-agents/test_dash_prs.py` (argv, normalize,
+sections/dedupe/hoisting, cache + pr-pins files, keys, actions, prune, help,
+row parts, draw smoke); nav/groups suites pass.
+`npx vitest run --project cb-agents` has 7 pre-existing failures that also fail
+on `feat/add-devin` (rate-limit and effort segment tests, `--render` text
+output, hotkey-map footer, Ctrl-C pty, and the `_action_pin` / `_action_tier`
+FakeDash tests); nothing new fails.
+
+Compromise: the PRs footer moves `c=current  t=pin  +/-=tier` ahead of
+`O`/`R` so it survives narrow terminals; a live curses smoke test is still
+worth doing.
