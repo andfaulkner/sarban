@@ -323,12 +323,12 @@ class FoldTests(unittest.TestCase):
 
     def test_hoisting_applies_within_each_member_tier_of_current_group(self):
         jobs = [
-            job("cur_done", "2026-01-01T09:00:00Z"),
-            job("cur_open", "2026-01-01T08:00:00Z", state="open"),
-            job("pin_done", "2026-01-01T07:00:00Z"),
-            job("pin_blocked", "2026-01-01T06:00:00Z", state="blocked"),
-            job("std_stopped", "2026-01-01T05:00:00Z", state="stopped"),
-            job("std_open", "2026-01-01T04:00:00Z", state="open"),
+            job("cur_done", "cur_done", "2026-01-01T09:00:00Z"),
+            job("cur_open", "cur_open", "2026-01-01T08:00:00Z", state="open"),
+            job("pin_done", "pin_done", "2026-01-01T07:00:00Z"),
+            job("pin_blocked", "pin_blocked", "2026-01-01T06:00:00Z", state="blocked"),
+            job("std_stopped", "std_stopped", "2026-01-01T05:00:00Z", state="stopped"),
+            job("std_open", "std_open", "2026-01-01T04:00:00Z", state="open"),
         ]
         ids = [j["_id"] for j in jobs]
         expected = [
