@@ -1,0 +1,400 @@
+#!/usr/bin/env python3
+"""Unit tests for user-defined job groups in scripts/cb-agents-dash.py.
+
+Covers groups.json storage (read_groups / write_groups / new_group), row
+folding in prepare_rows for every grouping mode, expanded-group prefs, and
+the Dashboard plumbing (toggle, collapse, expand-all, action ids).
+
+Run directly:  python3 tests/cb-agents/test_dash_groups.py
+"""
+
+import importlib.util
+import json
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+
+
+def _load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS_DIR / filename)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+dash = _load("dash", "cb-agents-dash.py")
+helper = dash._helper
+
+
+def job(jid, name, created, state="done", **extra):
+    return {
+        "_id": jid, "name": name, "state": state,
+        "createdAt": created, "updatedAt": created, **extra,
+    }
+
+
+J1 = job("j1", "One", "2026-01-01T01:00:00Z")
+J2 = job("j2", "Two", "2026-01-01T02:00:00Z", state="working")
+J3 = job("j3", "Three", "2026-01-01T03:00:00Z")
+J4 = job("j4", "Four", "2026-01-01T04:00:00Z")
+J5 = job("j5", "Five", "2026-01-01T05:00:00Z")
+JOBS = [J1, J2, J3, J4, J5]
+
+
+def group(gid, name, jobs, created="2026-01-01T00:00:00.000Z"):
+    return {"id": gid, "name": name, "created": created, "jobs": jobs}
+
+
+def rows_for(jobs=JOBS, groups=(), expanded=(), pins=(), **kw):
+    kw.setdefault("sort_key", "date")
+    kw.setdefault("group_mode", "none")
+    return dash.prepare_rows(
+        jobs, {}, set(pins),
+        groups=list(groups), expanded_groups=set(expanded), **kw
+    )
+
+
+def kinds(rows):
+    return [(r["kind"], r["id"]) for r in rows]
+
+
+class StorageTests(unittest.TestCase):
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp())
+
+    def test_missing_file(self):
+        self.assertEqual(helper.read_groups(self.dir), [])
+
+    def test_corrupt_file(self):
+        (self.dir / "groups.json").write_text("{not json")
+        self.assertEqual(helper.read_groups(self.dir), [])
+        (self.dir / "groups.json").write_text('{"a": 1}')
+        self.assertEqual(helper.read_groups(self.dir), [])
+
+    def test_malformed_entries_dropped(self):
+        good = group("g1", "Good", ["a"])
+        (self.dir / "groups.json").write_text(json.dumps([
+            good, "str", 3, None,
+            {"name": "no id", "jobs": []},
+            {"id": "x", "jobs": []},
+            {"id": "y", "name": "bad jobs", "jobs": "abc"},
+            {"id": "z", "name": "no jobs"},
+        ]))
+        self.assertEqual(helper.read_groups(self.dir), [good])
+
+    def test_new_group(self):
+        g = helper.new_group("Name", ["a", "b", "a", "c"])
+        self.assertEqual(len(g["id"]), 8)
+        self.assertEqual(g["name"], "Name")
+        self.assertEqual(g["jobs"], ["a", "b", "c"])
+        self.assertRegex(g["created"], r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z$")
+        self.assertNotEqual(g["id"], helper.new_group("Name", [])["id"])
+
+    def test_write_round_trip(self):
+        groups = [group("g1", "A", ["x", "y"]), group("g2", "B", [])]
+        helper.write_groups(self.dir, groups)
+        self.assertEqual(helper.read_groups(self.dir), groups)
+
+    def test_read_jobs_ignores_groups_file(self):
+        helper.write_groups(self.dir, [group("g1", "A", [])])
+        self.assertEqual(helper.read_jobs(self.dir), [])
+
+
+class FoldTests(unittest.TestCase):
+    def test_collapsed_group_header_at_first_member(self):
+        rows = rows_for(groups=[group("g1", "Grp", ["j2", "j4"])])
+        self.assertEqual(
+            [r["id"] for r in rows], ["j5", "jobgroup:g1", "j3", "j1"]
+        )
+        header = rows[1]
+        self.assertEqual(header["kind"], dash.ROW_JOBGROUP_HEADER)
+        self.assertEqual(header["member_count"], 2)
+        self.assertEqual(header["member_ids"], ["j4", "j2"])
+        self.assertFalse(header["expanded"])
+        self.assertTrue(dash._jobgroup_header_text(header).endswith("— 2 hidden"))
+        self.assertNotIn("member_rows", header)
+        json.dumps(rows)
+
+    def test_expanded_group_emits_indented_members(self):
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j2", "j4"])], expanded=["g1"]
+        )
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["j5", "jobgroup:g1", "j4", "j2", "j3", "j1"],
+        )
+        members = rows[2:4]
+        self.assertTrue(all(
+            r["kind"] == dash.ROW_JOBGROUP_MEMBER and r["indent"] == 1
+            for r in members
+        ))
+        self.assertTrue(rows[1]["expanded"])
+        self.assertNotIn("hidden", dash._jobgroup_header_text(rows[1]))
+        self.assertNotIn("member_rows", rows[1])
+
+    def test_header_text_singular_and_done(self):
+        rows = rows_for(groups=[group("g1", "Solo", ["j1"])])
+        header = [r for r in rows if r["kind"] == dash.ROW_JOBGROUP_HEADER][0]
+        self.assertEqual(
+            dash._jobgroup_header_text(header),
+            "✅ Solo (1 job: 1 done) — 1 hidden",
+        )
+
+    def test_pinned_member_hoists_header(self):
+        rows = rows_for(groups=[group("g1", "Grp", ["j1", "j2"])], pins=["j1"])
+        self.assertEqual(rows[0]["id"], "jobgroup:g1")
+        self.assertTrue(rows[0]["pinned"])
+        self.assertEqual(rows[1]["kind"], dash.ROW_SEPARATOR)
+        self.assertEqual(rows[2]["id"], "j5")
+
+    def test_separators_never_split_header_from_members(self):
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j1", "j2"])],
+            expanded=["g1"], pins=["j1"],
+        )
+        self.assertEqual(
+            [r["kind"] for r in rows[:4]],
+            [dash.ROW_JOBGROUP_HEADER, dash.ROW_JOBGROUP_MEMBER,
+             dash.ROW_JOBGROUP_MEMBER, dash.ROW_SEPARATOR],
+        )
+
+    def test_job_in_two_groups_goes_to_first(self):
+        rows = rows_for(
+            groups=[group("g1", "A", ["j1", "j2"]), group("g2", "B", ["j2", "j3"])],
+            expanded=["g1", "g2"],
+        )
+        by_header = {}
+        current = None
+        for r in rows:
+            if r["kind"] == dash.ROW_JOBGROUP_HEADER:
+                current = r["group_id"]
+                by_header[current] = []
+            elif r["kind"] == dash.ROW_JOBGROUP_MEMBER:
+                by_header[current].append(r["id"])
+        self.assertEqual(by_header, {"g1": ["j2", "j1"], "g2": ["j3"]})
+
+    def test_group_with_no_present_members_emits_nothing(self):
+        rows = rows_for(groups=[group("g1", "Ghost", ["x", "y"])])
+        self.assertEqual([r["id"] for r in rows], ["j5", "j4", "j3", "j2", "j1"])
+
+    def test_chain_step_in_group_is_flat_member(self):
+        jobs = [
+            job("c1", "Chain [1/2] first", "2026-01-01T01:00:00Z"),
+            job("c2", "Chain [2/2] second", "2026-01-01T02:00:00Z"),
+            J3,
+        ]
+        rows = rows_for(
+            jobs=jobs, groups=[group("g1", "Grp", ["c1"])],
+            expanded=["g1"], expanded_chains={"Chain"},
+        )
+        header = [r for r in rows if r["kind"] == dash.ROW_CHAIN_HEADER][0]
+        self.assertEqual(header["step_count"], 1)
+        self.assertEqual(header["step_ids"], ["c2"])
+        member = [r for r in rows if r["kind"] == dash.ROW_JOBGROUP_MEMBER]
+        self.assertEqual([m["id"] for m in member], ["c1"])
+        self.assertEqual(
+            len([r for r in rows if r["id"] == "c1"]), 1
+        )
+
+    def test_chain_group_mode_folds(self):
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j2", "j4"])], group_mode="chain"
+        )
+        ids = [r["id"] for r in rows]
+        self.assertIn("jobgroup:g1", ids)
+        self.assertNotIn("j2", ids)
+        self.assertNotIn("j4", ids)
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j2", "j4"])],
+            group_mode="chain", expanded=["g1"],
+        )
+        self.assertEqual(
+            [r["id"] for r in rows if r["kind"] == dash.ROW_JOBGROUP_MEMBER],
+            ["j4", "j2"],
+        )
+
+    def test_category_group_mode_folds(self):
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j2", "j4"])], group_mode="category"
+        )
+        ids = [r["id"] for r in rows]
+        self.assertEqual(ids.count("jobgroup:g1"), 1)
+        self.assertNotIn("j2", ids)
+        self.assertNotIn("j4", ids)
+        section = rows[0]
+        self.assertEqual(section["kind"], dash.ROW_GROUP_HEADER)
+        self.assertIn("(5)", section["name"])
+
+    def test_filter_keeps_header_with_matching_members(self):
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j2", "j4"])], filter_query="Four"
+        )
+        header = [r for r in rows if r["kind"] == dash.ROW_JOBGROUP_HEADER]
+        self.assertEqual(len(header), 1)
+        self.assertEqual(header[0]["member_count"], 1)
+
+    def test_plain_render(self):
+        rows = rows_for(groups=[group("g1", "Grp", ["j2", "j4"])])
+        header = [r for r in rows if r["kind"] == dash.ROW_JOBGROUP_HEADER][0]
+        text = dash.format_row_plain(header)
+        self.assertIn("▸ ▣ Grp (2 jobs:", text)
+        header["expanded"] = True
+        self.assertIn("▾ ▣", dash.format_row_plain(header))
+
+
+class PrefsTests(unittest.TestCase):
+    def setUp(self):
+        self.prefs = Path(tempfile.mkdtemp()) / "prefs.json"
+        self._orig = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig
+
+    def test_missing_and_corrupt(self):
+        self.assertEqual(dash._load_expanded_groups(), set())
+        self.prefs.write_text("{broken")
+        self.assertEqual(dash._load_expanded_groups(), set())
+        self.prefs.write_text('{"expanded_groups": "nope"}')
+        self.assertEqual(dash._load_expanded_groups(), set())
+        self.prefs.write_text('{"expanded_groups": ["a", 3, null, "b"]}')
+        self.assertEqual(dash._load_expanded_groups(), {"a", "b"})
+
+    def test_save_merges_with_other_prefs(self):
+        self.prefs.write_text(json.dumps({
+            "hidden_columns": ["mem"], "expanded_chains": ["C"],
+        }))
+        dash._save_expanded_groups({"b", "a"})
+        saved = json.loads(self.prefs.read_text())
+        self.assertEqual(saved["expanded_groups"], ["a", "b"])
+        self.assertEqual(saved["hidden_columns"], ["mem"])
+        self.assertEqual(saved["expanded_chains"], ["C"])
+        self.assertEqual(dash._load_expanded_groups(), {"a", "b"})
+
+
+class FakeScr:
+    def getmaxyx(self):
+        return (30, 100)
+
+
+class FakeDash(dash.Dashboard):
+    def __init__(self, jobs, groups):
+        self.scr = FakeScr()
+        self.jobs = jobs
+        self.groups = groups
+        self.sidecar = {}
+        self.pins = []
+        self.pin_set = set()
+        self.current = []
+        self.current_set = set()
+        self.mem_map = {}
+        self.sort_idx = 0
+        self.group_idx = 0
+        self.search = ""
+        self.expanded_chains = dash._load_expanded_chains()
+        self.expanded_groups = dash._load_expanded_groups()
+        self.selected = set()
+        self.cursor = 0
+        self.scroll = 0
+        self.flash_msg = ""
+        self.handoff_exit = False
+        self.zombie_mode = False
+        self.total_jobs = len(jobs)
+        self._rebuild_rows()
+
+    def _clamp_scroll(self):
+        pass
+
+    def goto(self, kind, **match):
+        for i, r in enumerate(self.rows):
+            if r["kind"] == kind and all(r.get(k) == v for k, v in match.items()):
+                self.cursor = i
+                return
+        raise AssertionError(f"no {kind} row {match}")
+
+
+class DashboardTests(unittest.TestCase):
+    GROUPS = [group("g1", "Grp", ["j2", "j4"])]
+
+    def setUp(self):
+        self.prefs = Path(tempfile.mkdtemp()) / "prefs.json"
+        self._orig = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig
+
+    def stored(self):
+        return json.loads(self.prefs.read_text())["expanded_groups"]
+
+    def test_toggle_persists_and_restores(self):
+        d = FakeDash(JOBS, self.GROUPS)
+        d.goto(dash.ROW_JOBGROUP_HEADER)
+        d._toggle_expand()
+        self.assertEqual(d.expanded_groups, {"g1"})
+        self.assertEqual(self.stored(), ["g1"])
+        self.assertEqual(
+            len([r for r in d.rows if r["kind"] == dash.ROW_JOBGROUP_MEMBER]), 2
+        )
+        d2 = FakeDash(JOBS, self.GROUPS)
+        self.assertEqual(d2.expanded_groups, {"g1"})
+        d.goto(dash.ROW_JOBGROUP_HEADER)
+        d._toggle_expand()
+        self.assertEqual(self.stored(), [])
+
+    def test_enter_on_header_toggles(self):
+        d = FakeDash(JOBS, self.GROUPS)
+        d.goto(dash.ROW_JOBGROUP_HEADER)
+        d._enter_job()
+        self.assertEqual(d.expanded_groups, {"g1"})
+
+    def test_unknown_group_ids_not_persisted(self):
+        self.prefs.write_text(json.dumps({"expanded_groups": ["g1", "stale"]}))
+        d = FakeDash(JOBS, self.GROUPS)
+        d.goto(dash.ROW_JOBGROUP_HEADER)
+        d._toggle_expand()
+        d.goto(dash.ROW_JOBGROUP_HEADER)
+        d._toggle_expand()
+        d._toggle_group("g1")
+        self.assertEqual(self.stored(), ["g1"])
+
+    def test_left_on_member_collapses_and_lands_on_header(self):
+        self.prefs.write_text(json.dumps({"expanded_groups": ["g1"]}))
+        d = FakeDash(JOBS, self.GROUPS)
+        d.goto(dash.ROW_JOBGROUP_MEMBER, id="j2")
+        d._collapse_chain_at_cursor()
+        self.assertEqual(d.expanded_groups, set())
+        self.assertEqual(d.rows[d.cursor]["kind"], dash.ROW_JOBGROUP_HEADER)
+        self.assertEqual(self.stored(), [])
+
+    def test_expand_all_toggles_chains_and_groups(self):
+        jobs = JOBS + [
+            job("c1", "Chain [1/2] a", "2026-01-01T06:00:00Z"),
+            job("c2", "Chain [2/2] b", "2026-01-01T07:00:00Z"),
+        ]
+        d = FakeDash(jobs, self.GROUPS)
+        d._action_expand_all()
+        self.assertEqual(d.expanded_groups, {"g1"})
+        self.assertEqual(d.expanded_chains, {"Chain"})
+        d._action_expand_all()
+        self.assertEqual(d.expanded_groups, set())
+        self.assertEqual(d.expanded_chains, set())
+
+    def test_action_ids_and_resolve(self):
+        d = FakeDash(JOBS, self.GROUPS)
+        d.goto(dash.ROW_JOBGROUP_HEADER)
+        self.assertEqual(d._get_action_ids(), ["j4", "j2"])
+        self.assertEqual(d._resolve_ids(["jobgroup:g1", "j1"]), ["j4", "j2", "j1"])
+
+    def test_member_row_is_actionable_job_row(self):
+        self.prefs.write_text(json.dumps({"expanded_groups": ["g1"]}))
+        d = FakeDash(JOBS, self.GROUPS)
+        d.goto(dash.ROW_JOBGROUP_MEMBER, id="j4")
+        self.assertEqual(d._get_action_ids(), ["j4"])
+
+
+if __name__ == "__main__":
+    unittest.main()
