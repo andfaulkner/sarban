@@ -276,6 +276,7 @@ class ActionDash:
     _archive_devin_row = dash.Dashboard._archive_devin_row
     _action_archive = dash.Dashboard._action_archive
     _action_stop = dash.Dashboard._action_stop
+    _action_kill = dash.Dashboard._action_kill
     _resolve_ids = dash.Dashboard._resolve_ids
 
     def __init__(self, rows, ids):
@@ -382,6 +383,64 @@ class TestDevinStop(unittest.TestCase):
             d._action_stop()
         kill.assert_not_called()
         self.assertEqual(d.flash_msg, "No running jobs selected")
+
+
+class TestDevinDelete(unittest.TestCase):
+    def _run(self, d, **run_kwargs):
+        with mock.patch.object(dash.subprocess, "run", **run_kwargs) as run, \
+                mock.patch.object(dash.os, "kill") as kill, \
+                mock.patch.object(dash._helper, "save_sidecar") as save:
+            d._action_kill()
+        return run, kill, save
+
+    def test_stopped_devin_rm_forced_without_prompt(self):
+        d = ActionDash([_row("s1", "stopped")], ["s1"])
+        d.sidecar = {"s1": {"backend": "devin", "displayName": "x"}}
+        run, kill, save = self._run(
+            d, return_value=mock.Mock(returncode=0, stderr="")
+        )
+        run.assert_called_once()
+        self.assertEqual(run.call_args.args[0], [dash.DEVIN_BIN, "rm", "--force", "s1"])
+        self.assertEqual(run.call_args.kwargs["stdin"], dash.subprocess.DEVNULL)
+        self.assertNotIn("s1", d.sidecar)
+        save.assert_called_once()
+        self.assertEqual(d.reloads, [True])
+        self.assertEqual(d.flash_msg, "Deleted 1 job(s)")
+        self.assertIn("Delete", d.confirms[0][0])
+        self.assertIn("[devin]", d.confirms[0][1][0])
+        kill.assert_not_called()
+
+    def test_open_devin_sigterm_before_rm(self):
+        d = ActionDash([_row("s1", "open", pid=4242)], ["s1"])
+        run, kill, _ = self._run(
+            d, return_value=mock.Mock(returncode=0, stderr="")
+        )
+        kill.assert_called_once_with(4242, dash.signal.SIGTERM)
+        self.assertEqual(run.call_args.args[0], [dash.DEVIN_BIN, "rm", "--force", "s1"])
+
+    def test_rm_failure_not_counted(self):
+        d = ActionDash([_row("s1", "stopped")], ["s1"])
+        d.sidecar = {"s1": {"backend": "devin"}}
+        _, _, save = self._run(
+            d,
+            return_value=mock.Mock(
+                returncode=1, stderr="Error: no session found matching 's1'\n"
+            ),
+        )
+        self.assertIn("s1", d.sidecar)
+        save.assert_not_called()
+        self.assertTrue(d.flash_msg.startswith("Deleted 0 job(s)"))
+        self.assertIn("no session found", d.flash_msg)
+        self.assertEqual(d.reloads, [True])
+
+    def test_rm_timeout_not_counted(self):
+        d = ActionDash([_row("s1", "stopped")], ["s1"])
+        self._run(
+            d,
+            side_effect=dash.subprocess.TimeoutExpired(cmd="devin", timeout=10),
+        )
+        self.assertTrue(d.flash_msg.startswith("Deleted 0 job(s)"))
+        self.assertIn("1 failed", d.flash_msg)
 
 
 if __name__ == "__main__":
