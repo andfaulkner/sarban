@@ -335,7 +335,7 @@ def icon_cell_for_row(row):
 HEADER_SEGMENTS = [
     ("I  ", None, "icon"),               # 2-cell tag icon + space
     ("  ", None, None),                  # left margin
-    ("Sel ", None, None),                # 1-cell mark + 3 spaces in rows
+    ("Sel ", None, None),                # space + 1-cell mark + 2 spaces in rows
     ("ID       ", None, "id"),           # 8-char id + space
     ("State    ", "state", "state"),     # 8-char state + space
     ("Date/Time      ", "date", "datetime"),  # 14-char yy-mm-dd hh:mm + space
