@@ -2557,6 +2557,10 @@ class Dashboard:
         self._prs_result = None
         self._prs_announce = False
         self._prs_cache_loaded = False
+        self.mem_map = {}
+        self._mem_map_thread = None
+        self._mem_map_result = None
+        self._mem_map_rerun = False
         self.jobs_dir = paths[0]
         self.sidecar_path = paths[1]
         self.archive_dir = paths[2]
@@ -2711,9 +2715,44 @@ class Dashboard:
         self.current = self._read_current()
         self.current_set = set(self.current)
         self._sync_chain_tiers()
-        self.mem_map = build_mem_map(self.jobs)
         self.total_jobs = len(self.jobs)
         self._rebuild_rows()
+        self._start_mem_map()
+
+    def _start_mem_map(self):
+        """Compute RSS per job off-thread; one follow-up pass if jobs changed."""
+        thread = getattr(self, "_mem_map_thread", None)
+        if thread is not None and thread.is_alive():
+            self._mem_map_rerun = True
+            return
+        self._mem_map_rerun = False
+        jobs = list(self.jobs)
+
+        def work():
+            self._mem_map_result = build_mem_map(jobs)
+
+        self._mem_map_thread = threading.Thread(target=work, daemon=True)
+        self._mem_map_thread.start()
+
+    def _poll_mem_map(self):
+        """Apply a finished mem-map pass. Returns True when it applied."""
+        thread = getattr(self, "_mem_map_thread", None)
+        if (getattr(self, "_mem_map_rerun", False)
+                and thread is not None and not thread.is_alive()):
+            self._start_mem_map()
+        result = getattr(self, "_mem_map_result", None)
+        if result is None:
+            return False
+        self._mem_map_result = None
+        self.mem_map = result
+        keep_id = (
+            self.rows[self.cursor]["id"]
+            if self.rows and self.cursor < len(self.rows) else None
+        )
+        self._rebuild_rows()
+        if keep_id:
+            self._select_by_id(keep_id)
+        return True
 
     def _apply_state(self, pins=None, current=None, groups=None):
         """
@@ -2961,6 +3000,7 @@ class Dashboard:
                 ch = self._getch()
                 if ch == -1:
                     self._poll_prs_fetch()
+                    self._poll_mem_map()
                     self._maybe_auto_refresh()
                     continue
                 if self.flash_msg:
