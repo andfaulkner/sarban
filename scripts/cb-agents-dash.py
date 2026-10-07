@@ -421,7 +421,7 @@ def job_row_parts(row, width, hidden=None):
     cat_text = f"{cat[:12]:12s} " if "category" not in hidden else ""
 
     used = sum(display_width(p) for p in (prefix, state_text, mid, cat_text))
-    name_text = row["name"][: max(0, width - used)]
+    name_text = fit_cells(row["name"], width - used)
     return prefix, state_text, mid, cat_text, name_text
 
 
@@ -499,6 +499,26 @@ def char_width(c):
 def display_width(s):
     """Terminal columns `s` occupies (see char_width)."""
     return sum(char_width(c) for c in s)
+
+
+def fit_cells(s, cells):
+    """
+    Longest prefix of `s` that fits in `cells` terminal columns. Slicing
+    by len() overshoots when the text holds emoji (1 char, 2 cells): the
+    row then runs past the right margin and ncurses wraps the tail onto
+    the next screen line - on top of a tier divider when the row sits
+    right above one. A wide char that would straddle the limit is dropped;
+    zero-width marks (VS16, combining accents) stay with their base char.
+    """
+    if cells <= 0:
+        return ""
+    used = 0
+    for i, c in enumerate(s):
+        w = char_width(c)
+        if used + w > cells:
+            return s[:i]
+        used += w
+    return s
 
 
 def strip_control_chars(text, keep="\n"):
@@ -5765,36 +5785,45 @@ class Dashboard:
     ]
 
     def _show_help(self):
-        """? : full-screen hotkey reference, dismissed by any key."""
-        while True:
-            h, w = self.scr.getmaxyx()
-            self.scr.erase()
-            self._safe_addstr(0, 0, " Keyboard shortcuts", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
-            y = 3
-            for section, keys in self.HELP_SECTIONS:
-                if y >= h - 2:
-                    break
-                self._safe_addstr(
-                    y, 2, section,
-                    curses.color_pair(C_CYAN) | curses.A_BOLD,
-                )
-                y += 1
-                for key, desc in keys:
+        """? : full-screen hotkey reference, dismissed by any key.
+
+        Mouse reporting is off while it is open so the terminal's own
+        drag-select can copy a shortcut; clicks never dismiss it.
+        """
+        self._disable_mouse()
+        try:
+            while True:
+                h, w = self.scr.getmaxyx()
+                self.scr.erase()
+                self._safe_addstr(0, 0, " Keyboard shortcuts", curses.A_BOLD)
+                self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+                y = 3
+                for section, keys in self.HELP_SECTIONS:
                     if y >= h - 2:
                         break
-                    self._safe_addstr(y, 4, f"{key:22s}", curses.A_BOLD)
-                    self._safe_addstr(y, 26, desc)
+                    self._safe_addstr(
+                        y, 2, section,
+                        curses.color_pair(C_CYAN) | curses.A_BOLD,
+                    )
                     y += 1
-                y += 1
-            self._safe_addstr(
-                h - 1, 0, " Press any key to close",
-                curses.color_pair(C_DIM) | curses.A_DIM,
-            )
-            self.scr.refresh()
-            ch = self._getch()
-            if ch != -1:
-                return
+                    for key, desc in keys:
+                        if y >= h - 2:
+                            break
+                        self._safe_addstr(y, 4, f"{key:22s}", curses.A_BOLD)
+                        self._safe_addstr(y, 26, desc)
+                        y += 1
+                    y += 1
+                self._safe_addstr(
+                    h - 1, 0,
+                    " Press any key to close · drag with the mouse to select & copy",
+                    curses.color_pair(C_DIM) | curses.A_DIM,
+                )
+                self.scr.refresh()
+                ch = self._getch()
+                if ch not in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
+                    return
+        finally:
+            self._enable_mouse()
 
     def _show_top_memory(self):
         """m : interactive modal listing top processes by resident memory.
