@@ -57,4 +57,10 @@ Tests (`tests/cb-agents/`)
 
 ## TODO
 
-- [ ] (nothing outstanding - add follow-ups here)
+Job groups (`./cb agents` dashboard) - user-defined groups of related jobs, Claude or Devin,
+shown as accordions like chains. Stored in `groups.json` next to `pins.json` / `current.json`.
+
+- [ ] Group storage and rendering - `groups.json` (`{id, name, created, jobs}`) read/written through `cb-agents-helper.py`; members fold under a selectable group header row in every grouping mode and the `--render`/`--render-json` surfaces; expansion state persisted in `aiw-dash-prefs.json` like chains
+- [ ] `G` creates a new group from the selected jobs (or the job under the cursor), prompting for a name; the group opens expanded with the cursor on its header
+- [ ] `Ctrl-G` adds the selected jobs to an existing group via a picker: fuzzy search narrows the list, groups sort by creation date (newest first) and `Tab` switches to sorting by name
+- [ ] Group management - `Ctrl-R` on a header renames the group, `x` on a header dissolves it (jobs are kept), `Ctrl-G` on a member offers "remove from group"; `?` help and footer updated
