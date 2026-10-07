@@ -2758,7 +2758,7 @@ print("HANDOFF=" + str(fake.handoff_exit))
       `marker = "${markerFile}"`,
       `if not os.path.exists(marker):`,
       `    with open(resume_file, "w") as f:`,
-      `        f.write("printf '%s' $'## Task\\n\\nfix it\\n' > " + marker + "\n")`,
+      `        f.write("printf '%s' $'## Task\\\\n\\\\nfix it\\\\n' > " + marker + "\n")`,
       `        f.write("devin:latest:AIW\n")`,
       `    sys.exit(42)`,
       `print("DASHBOARD_RESTORED argv=" + " ".join(sys.argv[1:]))`,
