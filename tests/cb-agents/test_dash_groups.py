@@ -393,5 +393,192 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(d._get_action_ids(), ["j4"])
 
 
+class RealDash(dash.Dashboard):
+    """Dashboard over a real temp jobs dir so reload() runs for real."""
+
+    def __init__(self, jobs_dir):
+        self.scr = FakeScr()
+        self.jobs_dir = jobs_dir
+        self.sidecar_path = jobs_dir / "sidecar.json"
+        self.pins = []
+        self.pin_set = set()
+        self.current = []
+        self.current_set = set()
+        self.mem_map = {}
+        self.sort_idx = 0
+        self.group_idx = 0
+        self.search = ""
+        self.expanded_chains = dash._load_expanded_chains()
+        self.expanded_groups = dash._load_expanded_groups()
+        self.groups = []
+        self.selected = set()
+        self.cursor = 0
+        self.scroll = 0
+        self.flash_msg = ""
+        self.handoff_exit = False
+        self.zombie_mode = False
+        self.jobs = []
+        self.total_jobs = 0
+        self.reload()
+
+    def _devin_sessions(self, force=False):
+        return [], False
+
+    def _clamp_scroll(self):
+        pass
+
+    def goto(self, kind, **match):
+        for i, r in enumerate(self.rows):
+            if r["kind"] == kind and all(r.get(k) == v for k, v in match.items()):
+                self.cursor = i
+                return
+        raise AssertionError(f"no {kind} row {match}")
+
+
+class NewGroupTests(unittest.TestCase):
+    def setUp(self):
+        base = Path(tempfile.mkdtemp())
+        self.prefs = base / "prefs.json"
+        self._orig = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+        self.jobs_dir = base / "jobs"
+        self.jobs_dir.mkdir()
+        for j in JOBS + [
+            job("c1", "Chain [1/2] a", "2026-01-01T06:00:00Z"),
+            job("c2", "Chain [2/2] b", "2026-01-01T07:00:00Z"),
+        ]:
+            d = self.jobs_dir / j["_id"]
+            d.mkdir()
+            state = {k: v for k, v in j.items() if k != "_id"}
+            (d / "state.json").write_text(json.dumps(state))
+        self.d = RealDash(self.jobs_dir)
+        self.name = "Release work"
+        self.d._input_prompt = lambda *a, **k: self.name
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig
+
+    @property
+    def groups_file(self):
+        return self.jobs_dir / "groups.json"
+
+    def stored(self):
+        return json.loads(self.groups_file.read_text())
+
+    def test_creates_group_from_selection(self):
+        d = self.d
+        d.selected = {"j1", "j3"}
+        d.flash_msg = ""
+        d._action_new_group()
+        (g,) = self.stored()
+        self.assertRegex(g["id"], r"^[0-9a-f]{8}$")
+        self.assertEqual(g["name"], "Release work")
+        self.assertRegex(g["created"], r"^\d{4}-\d\d-\d\dT[\d:.]+Z$")
+        self.assertEqual(sorted(g["jobs"]), ["j1", "j3"])
+        self.assertEqual(len(set(g["jobs"])), 2)
+        self.assertIn(g["id"], d.expanded_groups)
+        self.assertEqual(d.rows[d.cursor]["id"], f"jobgroup:{g['id']}")
+        self.assertEqual(d.selected, set())
+        self.assertIn("'Release work'", d.flash_msg)
+        self.assertIn("2 jobs", d.flash_msg)
+        self.assertEqual(
+            len([r for r in d.rows if r["kind"] == dash.ROW_JOBGROUP_MEMBER]), 2
+        )
+
+    def test_cursor_only_makes_single_job_group(self):
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j2")
+        d._action_new_group()
+        (g,) = self.stored()
+        self.assertEqual(g["jobs"], ["j2"])
+        self.assertIn("1 job)", d.flash_msg)
+
+    def test_cancel_and_blank_write_nothing(self):
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j2")
+        d.flash_msg = "before"
+        for answer in (None, "", "   "):
+            d._input_prompt = lambda *a, _a=answer, **k: _a
+            d._action_new_group()
+            self.assertFalse(self.groups_file.exists())
+            self.assertEqual(d.flash_msg, "before")
+
+    def test_duplicate_name_rejected(self):
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j2")
+        d._action_new_group()
+        before = self.groups_file.read_text()
+        d.goto(dash.ROW_JOB, id="j1")
+        self.name = "RELEASE work"
+        d._action_new_group()
+        self.assertIn("already exists", d.flash_msg)
+        self.assertEqual(self.groups_file.read_text(), before)
+
+    def test_chain_step_pulls_whole_chain(self):
+        d = self.d
+        d.selected = {"c1"}
+        d._action_new_group()
+        (g,) = self.stored()
+        self.assertEqual(sorted(g["jobs"]), ["c1", "c2"])
+
+    def test_moving_job_empties_old_group(self):
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j2")
+        self.name = "A"
+        d._action_new_group()
+        gid_a = self.stored()[0]["id"]
+        self.assertIn(gid_a, dash._load_expanded_groups())
+        d.goto(dash.ROW_JOBGROUP_MEMBER, id="j2")
+        self.name = "B"
+        d._action_new_group()
+        groups = self.stored()
+        self.assertEqual([g["name"] for g in groups], ["B"])
+        self.assertEqual(groups[0]["jobs"], ["j2"])
+        self.assertNotIn(gid_a, d.expanded_groups)
+        self.assertNotIn(gid_a, dash._load_expanded_groups())
+
+    def test_moving_job_keeps_nonempty_old_group(self):
+        d = self.d
+        d.selected = {"j1", "j2"}
+        self.name = "A"
+        d._action_new_group()
+        d.goto(dash.ROW_JOBGROUP_MEMBER, id="j2")
+        self.name = "B"
+        d._action_new_group()
+        by_name = {g["name"]: g["jobs"] for g in self.stored()}
+        self.assertEqual(by_name, {"A": ["j1"], "B": ["j2"]})
+
+    def test_write_failure_leaves_state_untouched(self):
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j2")
+        orig = dash._helper.write_groups
+
+        def boom(*a, **k):
+            raise OSError("read-only")
+
+        dash._helper.write_groups = boom
+        try:
+            d._action_new_group()
+        finally:
+            dash._helper.write_groups = orig
+        self.assertTrue(d.flash_msg.startswith("Could not write"))
+        self.assertEqual(d.groups, [])
+        self.assertEqual(d.expanded_groups, set())
+
+    def test_no_jobs_selected(self):
+        d = self.d
+        d.rows = []
+        d._action_new_group()
+        self.assertEqual(d.flash_msg, "No jobs selected")
+        self.assertFalse(self.groups_file.exists())
+
+    def test_G_key_dispatches(self):
+        d = self.d
+        calls = []
+        d._action_new_group = lambda: calls.append(1)
+        d._handle_key(ord("G"))
+        self.assertEqual(calls, [1])
+
+
 if __name__ == "__main__":
     unittest.main()
