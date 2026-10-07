@@ -12,6 +12,7 @@ import importlib.util
 import json
 import re
 import tempfile
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -1190,6 +1191,114 @@ class LocalRefreshTests(TempJobsBase):
         self.assertEqual(self.reload_calls, [])
         self.assertEqual(self.read_json("pins.json"), [])
         self.assertIs(self.row("j2")["pinned"], False)
+
+
+class LaunchIntoGroupTests(TempJobsBase):
+    def setUp(self):
+        super().setUp()
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j2")
+        d._action_new_group()
+        self.gid = self.stored()[0]["id"]
+        d._edit_text = lambda *a, **k: "Follow-up task"
+
+    def launch(self, action="_action_new_job"):
+        d = self.d
+
+        def fake_find(before, full_name, attempts=10):
+            new = self.jobs_dir / "new1"
+            new.mkdir(exist_ok=True)
+            (new / "state.json").write_text(json.dumps({
+                "name": full_name, "state": "working",
+                "createdAt": "2026-01-02T00:00:00Z",
+                "updatedAt": "2026-01-02T00:00:00Z",
+            }))
+            return "new1"
+
+        done = types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        with mock.patch.object(dash.subprocess, "run", return_value=done), \
+                mock.patch.object(d, "_find_new_job", side_effect=fake_find):
+            getattr(d, action)()
+
+    def assert_joined(self):
+        d = self.d
+        self.assertEqual(self.stored()[0]["jobs"], ["j2", "new1"])
+        self.assertIn(self.gid, d.expanded_groups)
+        self.assertEqual(d.rows[d.cursor]["id"], "new1")
+        self.assertEqual(d.rows[d.cursor]["kind"], dash.ROW_JOBGROUP_MEMBER)
+        self.assertIn("→ 'Release work'", d.flash_msg)
+
+    def test_new_job_on_group_header_joins_group(self):
+        self.d.goto(dash.ROW_JOBGROUP_HEADER, group_id=self.gid)
+        self.launch()
+        self.assert_joined()
+
+    def test_new_job_on_group_member_joins_group(self):
+        self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j2")
+        self.launch()
+        self.assert_joined()
+
+    def test_new_job_on_plain_row_is_ungrouped(self):
+        self.d.goto(dash.ROW_JOB, id="j1")
+        self.launch()
+        self.assertEqual(self.stored()[0]["jobs"], ["j2"])
+        self.assertNotIn("→", self.d.flash_msg)
+
+    def test_group_id_at_cursor(self):
+        d = self.d
+        d.goto(dash.ROW_JOBGROUP_HEADER, group_id=self.gid)
+        self.assertEqual(d._group_id_at_cursor(), self.gid)
+        d.goto(dash.ROW_JOBGROUP_MEMBER, id="j2")
+        self.assertEqual(d._group_id_at_cursor(), self.gid)
+        d.goto(dash.ROW_JOB, id="j1")
+        self.assertIsNone(d._group_id_at_cursor())
+        d.rows = []
+        self.assertIsNone(d._group_id_at_cursor())
+
+    def devin_token(self, prompt):
+        d = self.d
+        d._edit_text = lambda *a, **k: prompt
+        d._handoff_or_run = mock.Mock()
+        d.goto(dash.ROW_JOBGROUP_HEADER, group_id=self.gid)
+        with mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"):
+            d._action_new_devin()
+        return d._handoff_or_run.call_args[0][1]
+
+    def test_devin_launch_token_carries_group(self):
+        self.assertEqual(
+            self.devin_token("[FOO] do things"), f"devin:latest:FOO@{self.gid}"
+        )
+        self.assertEqual(
+            self.devin_token("do things"), f"devin:latest@{self.gid}"
+        )
+
+    def test_resolve_latest_devin_joins_group(self):
+        d = self.d
+        d.rows = d.rows + [{
+            "id": "dv1", "backend": "devin",
+            "updated": "2030-01-01T00:00:00Z", "kind": dash.ROW_JOB,
+        }]
+        with mock.patch.object(dash._helper, "save_sidecar") as save, \
+                mock.patch.object(d, "_rebuild_rows") as rebuild:
+            result = d._select_by_id(f"devin:latest:FOO@{self.gid}")
+        self.assertEqual(result, "dv1") if result is not None else None
+        self.assertIn("dv1", self.stored()[0]["jobs"])
+        self.assertEqual(d.sidecar["dv1"]["category"], "FOO")
+        save.assert_called_once()
+        rebuild.assert_called_once()
+
+    def test_add_job_to_group_unknown_gid_is_noop(self):
+        before = self.groups_file.read_text()
+        self.assertIsNone(self.d._add_job_to_group("nope", "j1"))
+        self.assertEqual(self.groups_file.read_text(), before)
+
+    def test_add_job_to_group_write_failure_flashes(self):
+        d = self.d
+        before = list(d.groups)
+        with mock.patch.object(dash._helper, "write_groups", side_effect=OSError("boom")):
+            self.assertIsNone(d._add_job_to_group(self.gid, "j1"))
+        self.assertEqual(d.groups, before)
+        self.assertTrue(d.flash_msg.startswith("Could not write"))
 
 
 if __name__ == "__main__":
