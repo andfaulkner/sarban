@@ -4326,17 +4326,35 @@ class Dashboard:
             return
 
         deleted = 0
+        failures = []
+        sidecar_dirty = False
         for row in eligible:
             jid = row["id"]
             if row.get("backend") == "devin":
+                if row.get("pid"):
+                    try:
+                        os.kill(row["pid"], signal.SIGTERM)
+                    except (ProcessLookupError, PermissionError):
+                        pass
                 try:
-                    subprocess.run(
-                        [DEVIN_BIN, "rm", jid],
-                        capture_output=True, timeout=10,
+                    # devin rm prompts y/N without --force
+                    res = subprocess.run(
+                        [DEVIN_BIN, "rm", "--force", jid],
+                        capture_output=True, text=True,
+                        stdin=subprocess.DEVNULL, timeout=10,
                     )
-                    deleted += 1
-                except (subprocess.SubprocessError, FileNotFoundError):
-                    pass
+                except (subprocess.SubprocessError, FileNotFoundError) as exc:
+                    failures.append(f"{jid[:8]}: {exc}")
+                    continue
+                if res.returncode != 0:
+                    err = (res.stderr or "").strip().splitlines()
+                    failures.append(
+                        f"{jid[:8]}: {err[0] if err else f'exit {res.returncode}'}"
+                    )
+                    continue
+                deleted += 1
+                if self.sidecar.pop(jid, None) is not None:
+                    sidecar_dirty = True
                 continue
             try:
                 if row.get("state") not in TERMINAL_STATES:
@@ -4352,9 +4370,13 @@ class Dashboard:
             except (subprocess.SubprocessError, FileNotFoundError):
                 pass
 
+        if sidecar_dirty:
+            _helper.save_sidecar(self.sidecar_path, self.sidecar)
         self.selected.clear()
         self.reload(force_devin=True)
         self.flash_msg = f"Deleted {deleted} job(s)"
+        if failures:
+            self.flash_msg += f" — {len(failures)} failed: {failures[0]}"
 
     # ── Help overlay ──────────────────────────────────────────────────
 
