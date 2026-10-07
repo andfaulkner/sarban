@@ -2957,7 +2957,7 @@ class Dashboard:
                 idx = (TABS.index(self.tab) + step) % len(TABS)
                 self._switch_tab(TABS[idx])
             return True
-        if self.tab == TAB_PRS:
+        if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             return self._handle_prs_key(ch)
         return self._handle_jobs_key(ch)
 
@@ -3168,7 +3168,7 @@ class Dashboard:
         if not bstate & click_mask:
             return
         if my == 2:
-            if self.zombie_mode or self.tab == TAB_PRS:
+            if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
                 return
             key = sort_key_at_x(mx, self.hidden_columns)
             if key:
@@ -3183,7 +3183,7 @@ class Dashboard:
             return
         self.cursor = ri
         self._clamp_scroll()
-        if self.tab == TAB_PRS:
+        if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             self._action_pr_open()
         else:
             self._enter_job()
@@ -3769,7 +3769,7 @@ class Dashboard:
             foot = (
                 " 1/2=tabs  ↑/↓=nav  Space=sel  Enter/o=open in browser  "
                 "O=open all to-review  R=AI review  y=copy url  /=filter  "
-                "r=refresh  ?=help  q=quit"
+                "r=re-fetch  ?=help  q=quit"
             )
         else:
             foot = (
