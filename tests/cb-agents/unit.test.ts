@@ -2741,6 +2741,37 @@ print("HANDOFF=" + str(fake.handoff_exit))
     expect(result.stdout).toContain("DASHBOARD_RESTORED");
     expect(existsSync(markerFile)).toBe(true);
   });
+  it("real wrapper loop evals a $'…' hand-off command and re-selects the token", async () => {
+    // Hand-off commands carry the wrapped Devin prompt, which is
+    // multi-line; the dash quotes it as $'…' so line 1 of the resume
+    // file stays one line. The real scripts/cb-agents loop must eval
+    // that form intact and pass line 2 back as --select.
+    const { execaSync } = await import("execa");
+    const markerFile = join(fixtureDir, "marker-ansi-c.txt");
+    const fakeDash = join(fixtureDir, "fake-dash-ansi-c.py");
+    writeFileSync(fakeDash, [
+      "import sys, os",
+      `resume_file = ""`,
+      `for i, arg in enumerate(sys.argv):`,
+      `    if arg == "--resume-file" and i + 1 < len(sys.argv):`,
+      `        resume_file = sys.argv[i + 1]`,
+      `marker = "${markerFile}"`,
+      `if not os.path.exists(marker):`,
+      `    with open(resume_file, "w") as f:`,
+      `        f.write("printf '%s' $'## Task\\n\\nfix it\\n' > " + marker + "\n")`,
+      `        f.write("devin:latest:AIW\n")`,
+      `    sys.exit(42)`,
+      `print("DASHBOARD_RESTORED argv=" + " ".join(sys.argv[1:]))`,
+      `sys.exit(0)`,
+    ].join("\n"));
+
+    const result = execaSync("bash", [CB_AGENTS, "dash"], {
+      env: { ...process.env, CB_AGENTS_DASH_BIN: fakeDash },
+    });
+    expect(result.stdout).toContain("DASHBOARD_RESTORED");
+    expect(result.stdout).toContain("--select devin:latest:AIW");
+    expect(readFileSync(markerFile, "utf8")).toBe("## Task\n\nfix it\n");
+  });
 });
 
 // ── claude-chain category ──────────────────────────────────────────────────
