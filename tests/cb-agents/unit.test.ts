@@ -18,6 +18,7 @@ const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
 const DASH_EDITOR_UNICODE_TESTS = join(__dirname, "test_dash_editor_unicode.py");
 const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
+const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
@@ -989,6 +990,12 @@ describe("dash", () => {
   it("settings menu unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_SETTINGS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("PRs tab unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PRS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

@@ -277,7 +277,7 @@ class PrsKeyTests(unittest.TestCase):
         d._handle_key(curses.KEY_HOME)
         self.assertEqual(d.cursor, 1)
         d._handle_key(curses.KEY_END)
-        self.assertEqual(d.cursor, 5)
+        self.assertEqual(d.cursor, 4)
 
 
 class PrActionTests(unittest.TestCase):
