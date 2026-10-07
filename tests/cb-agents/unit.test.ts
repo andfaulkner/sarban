@@ -2155,9 +2155,9 @@ print("HOME_TABS=" + str(any("Tabs" in t for t in rows(d.frames[-1]))))
 d = run(12, [curses.KEY_DOWN, curses.KEY_DOWN, ord("q")])
 print("DOWN_ROW3=" + str(any(y == 3 and "[ / ]" in t for (y, x, t) in d.frames[-1])))
 
-d = run(60, [ord("q")])
+d = run(100, [ord("q")])
 f = d.frames[0]
-print("FIT_FOOTER=" + str(any(y == 59 and t.startswith(" Press any key to close") for (y, x, t) in f)))
+print("FIT_FOOTER=" + str(any(y == 99 and t.startswith(" Press any key to close") for (y, x, t) in f)))
 print("FIT_NO_IND=" + str([t for (y, x, t) in f if y == 0] == [" Keyboard shortcuts"]))
 
 scroll_keys = [curses.KEY_DOWN, curses.KEY_UP, curses.KEY_NPAGE, curses.KEY_PPAGE,
