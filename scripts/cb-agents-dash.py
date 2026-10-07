@@ -863,6 +863,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
         "mem": format_mem_short(mem_map.get(jid)),
         "category": cat,
         "current": jid in current_set,
+        "group_current": False,
         "pinned": jid in pin_set,
         "template": job.get("template", ""),
         "tags": meta.get("tags", []),
@@ -900,6 +901,13 @@ def prepare_rows(
                 f"{e['name']} {e['category']} {e['state']}"
             )
         ]
+
+    for g in groups or []:
+        if g.get("current"):
+            member_ids = set(g["jobs"])
+            for e in enriched:
+                if e["id"] in member_ids:
+                    e["group_current"] = True
 
     enriched = _propagate_chain_tiers(enriched)
     enriched = _sort_enriched(enriched, sort_key)
@@ -988,7 +996,7 @@ def _sort_enriched(items, sort_key):
     """Sort enriched jobs; current > pinned > unpinned."""
 
     def _tier(e):
-        if e["current"]:
+        if e["current"] or e.get("group_current"):
             return 2
         if e["pinned"]:
             return 1
@@ -1159,7 +1167,8 @@ def _jobgroup_header_row(group, members, expanded_groups):
             sum(m["mem_kb"] for m in members if m.get("mem_kb")) or None
         ),
         "category": "",
-        "current": any(m.get("current") for m in members),
+        "current": bool(group.get("current"))
+        or any(m.get("current") for m in members),
         "pinned": any(m["pinned"] for m in members),
         "all_done": all(m["state"] in TERMINAL_STATES for m in members),
         "selectable": True,
@@ -3758,12 +3767,13 @@ class Dashboard:
 
     # ── Drawing ────────────────────────────────────────────────────────
 
-    def draw(self):
+    def draw(self, flush=True):
         self.scr.erase()
         h, w = self.scr.getmaxyx()
         if h < 6 or w < 40:
             self._safe_addstr(0, 0, "Terminal too small")
-            self.scr.refresh()
+            if flush:
+                self.scr.refresh()
             return
 
         sort_name = SORT_MODES[self.sort_idx]
@@ -4895,7 +4905,8 @@ class Dashboard:
 
     def _action_current(self):
         """c: toggle current-task on the cursor/selected job(s). A chain
-        step (cursor or selected) always acts on its whole chain."""
+        step (cursor or selected) always acts on its whole chain. A group
+        header toggles the group's own current flag, not its members."""
         ids = [
             i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:", "jobgroup:"))
@@ -4907,19 +4918,35 @@ class Dashboard:
         chain_steps = self._chain_label_for_ids(ids)
 
         group = self._group_under_cursor()
-        if group and all(i in self.current_set for i in ids):
-            to_remove, to_add = list(ids), []
-        elif group:
-            to_remove, to_add = [], [i for i in ids if i not in self.current_set]
+        new_groups = None
+        if group:
+            gid = group["group_id"]
+            turn_on = not group["current"]
+            if turn_on:
+                new_groups = [
+                    {**g, "current": True} if g["id"] == gid else g
+                    for g in self.groups
+                ]
+                to_remove, to_add = [], []
+            else:
+                new_groups = [
+                    {k: v for k, v in g.items() if k != "current"}
+                    if g["id"] == gid else g
+                    for g in self.groups
+                ]
+                to_remove, to_add = list(ids), []
+            if not self._write_groups_or_flash(new_groups):
+                return
         else:
             to_remove = [i for i in ids if i in self.current_set]
             to_add = [i for i in ids if i not in self.current_set]
         new_current = [c for c in self.current if c not in to_remove] + to_add
-        self._write_current(new_current)
+        if new_current != self.current:
+            self._write_current(new_current)
 
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self._apply_state(current=new_current)
+        self._apply_state(current=new_current, groups=new_groups)
         if keep_id:
             for i, r in enumerate(self.rows):
                 if r["id"] == keep_id:
@@ -4928,8 +4955,8 @@ class Dashboard:
             self._clamp_scroll()
 
         if group:
-            verb = "Marked" if to_add else "Unmarked"
-            tail = " as current" if to_add else ""
+            verb = "Marked" if turn_on else "Unmarked"
+            tail = " as current" if turn_on else ""
             self.flash_msg = f"{verb} group {group['name']!r}{tail}"
         elif to_add and to_remove:
             self.flash_msg = (
