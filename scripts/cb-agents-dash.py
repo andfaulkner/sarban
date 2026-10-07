@@ -4922,7 +4922,9 @@ class Dashboard:
         new_groups = None
         if group:
             gid = group["group_id"]
-            turn_on = not group["current"]
+            turn_on = not any(
+                g.get("current") for g in self.groups if g["id"] == gid
+            )
             if turn_on:
                 new_groups = [
                     {**g, "current": True} if g["id"] == gid else g
