@@ -147,6 +147,10 @@ fi
 
 AGENT_NAME="[${CAT}] ${NAME}"
 
+if $USE_DEVIN; then
+  PROMPT="$(printf '%s' "$PROMPT" | python3 "$HELPER" wrap-prompt)"
+fi
+
 # ─── Dry run ─────────────────────────────────────────────────────────────────
 
 DEVIN_BIN="${CB_AGENTS_DEVIN_BIN:-devin}"

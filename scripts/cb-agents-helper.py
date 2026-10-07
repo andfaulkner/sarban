@@ -206,24 +206,58 @@ def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
         if isinstance(data, list) else []
 
 
-def devin_pending_question_ids(db_path=DEVIN_SESSIONS_DB):
-    """
-    IDs of Devin sessions waiting on an answer from the user.
+DEVIN_TASK_HEADER = "## Task"
+DEVIN_TASK_FOOTER = "Begin this task now. Do not ask what to work on — the task is above."
+
+DEVIN_GREETING_RE = re.compile(
+    r"(?is)\b(?:i'm|i’m|i am)\s+(?:all\s+)?(?:set up|ready(?:\s+to\s+help)?)\b"
+    r".*\bwhat would you like to work on\b"
+)
+DEVIN_GREETING_MAX_CHARS = 300
+
+
+def wrap_devin_prompt(prompt):
+    """Prompt as Devin receives it: a delimited task block the model can't
+    mistake for the system context around it. Idempotent; blank passes through."""
+    if not prompt or not prompt.strip():
+        return prompt
+    body = prompt.strip()
+    lines = body.splitlines()
+    if lines and lines[0].strip() == DEVIN_TASK_HEADER \
+            and body.endswith(DEVIN_TASK_FOOTER):
+        return prompt
+    return f"{DEVIN_TASK_HEADER}\n\n{body}\n\n{DEVIN_TASK_FOOTER}\n"
+
+
+def unwrap_devin_prompt(text):
+    """Inverse of wrap_devin_prompt; text that isn't wrapped comes back unchanged."""
+    if not isinstance(text, str):
+        return text
+    body = text.strip()
+    lines = body.splitlines()
+    if not (lines and lines[0].strip() == DEVIN_TASK_HEADER
+            and body.endswith(DEVIN_TASK_FOOTER)):
+        return text
+    inner = body[len(lines[0]):len(body) - len(DEVIN_TASK_FOOTER)]
+    return inner.strip()
+
+
+def devin_session_signals(db_path=DEVIN_SESSIONS_DB):
+    """(pending, ignored): session ids whose newest node is an unanswered
+    ask_user_question (pending) or a tool-less greeting that shows Devin
+    never picked up its prompt (ignored). Read-only; any failure → (set(), set()).
 
     Devin CLI stores each session's conversation in sessions.db
-    (message_nodes). When Devin asks the user something, the session's
-    newest node is an assistant message with an `ask_user_question` tool
-    call; the answer arrives as a later `tool` node, so "newest node is an
-    unanswered ask" is exactly "needs input". Read-only; any failure
-    (missing DB, locked, schema drift) yields an empty set.
+    (message_nodes); the answer to a question arrives as a later `tool`
+    node, so "newest node is an unanswered ask" is exactly "needs input".
     """
     path = Path(db_path)
     if not path.is_file():
-        return set()
+        return set(), set()
     try:
         con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.5)
     except sqlite3.Error:
-        return set()
+        return set(), set()
     try:
         rows = con.execute(
             "SELECT m.session_id, m.chat_message FROM message_nodes m"
@@ -232,10 +266,10 @@ def devin_pending_question_ids(db_path=DEVIN_SESSIONS_DB):
             " ON h.session_id = m.session_id AND h.mx = m.node_id"
         ).fetchall()
     except sqlite3.Error:
-        return set()
+        return set(), set()
     finally:
         con.close()
-    pending = set()
+    pending, ignored = set(), set()
     for sid, raw in rows:
         try:
             msg = json.loads(raw)
@@ -249,22 +283,43 @@ def devin_pending_question_ids(db_path=DEVIN_SESSIONS_DB):
             for c in calls
         ):
             pending.add(sid)
-    return pending
+            continue
+        content = msg.get("content")
+        if (not calls and isinstance(content, str)
+                and len(content) <= DEVIN_GREETING_MAX_CHARS
+                and DEVIN_GREETING_RE.search(content)):
+            ignored.add(sid)
+    return pending, ignored
 
 
-def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR, pending=None):
+def devin_pending_question_ids(db_path=DEVIN_SESSIONS_DB):
+    """IDs of Devin sessions waiting on an answer from the user."""
+    return devin_session_signals(db_path)[0]
+
+
+def devin_ignored_prompt_ids(db_path=DEVIN_SESSIONS_DB):
+    """IDs of Devin sessions that greeted instead of starting their prompt."""
+    return devin_session_signals(db_path)[1]
+
+
+def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR, pending=None,
+                         ignored=None):
     """
     Map a `devin list` entry onto the job-dict shape read_jobs returns.
 
-    `pending` is the set from devin_pending_question_ids; a live session in
-    it is "blocked" (waiting on the user), otherwise "open".
+    A live session in `pending` (waiting on the user) or `ignored` (greeted
+    instead of starting its prompt) is "blocked", otherwise "open".
     """
     sid = sess["id"]
     pid = devin_lock_pid(sid, locks_dir)
+    detail = ""
     if not pid:
         state = "stopped"
     elif pending and sid in pending:
         state = "blocked"
+    elif ignored and sid in ignored:
+        state = "blocked"
+        detail = "prompt not picked up — resend it"
     else:
         state = "open"
     stamp = ""
@@ -274,7 +329,7 @@ def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR, pending=None):
         ).strftime("%Y-%m-%dT%H:%M:%SZ")
     except (KeyError, TypeError, ValueError, OverflowError, OSError):
         pass
-    return {
+    job = {
         "_id": sid,
         "_dir": "",
         "backend": "devin",
@@ -287,6 +342,9 @@ def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR, pending=None):
         "sessionId": sid,
         "template": "devin",
     }
+    if detail:
+        job["detail"] = detail
+    return job
 
 
 def find_devin_transcript(session_id, transcripts_dir=DEVIN_TRANSCRIPTS_DIR):
@@ -332,6 +390,7 @@ def parse_devin_transcript(path):
         message = step.get("message")
         message = message.strip() if isinstance(message, str) else ""
         if source == "user":
+            message = unwrap_devin_prompt(message)
             if message:
                 segments.append(("user", message))
         elif source == "agent":
@@ -349,10 +408,10 @@ def parse_devin_transcript(path):
 def devin_jobs_split(sidecar, cwd=None):
     """(live, archived) Devin job dicts for `cwd` from a single `devin list`."""
     archived_ids = devin_archived_ids(sidecar)
-    pending = devin_pending_question_ids()
+    pending, ignored = devin_session_signals()
     live, archived = [], []
     for sess in list_devin_sessions(cwd or os.getcwd()):
-        job = devin_session_to_job(sess, pending=pending)
+        job = devin_session_to_job(sess, pending=pending, ignored=ignored)
         (archived if job["_id"] in archived_ids else live).append(job)
     return live, archived
 
@@ -1492,6 +1551,10 @@ def _rename_devin(job, new_name, sidecar, sidecar_path, archive_log):
         print(f"  Category synced: {c(cat_color(synced), f'[{synced}]')}")
 
 
+def cmd_wrap_prompt(args):
+    sys.stdout.write(wrap_devin_prompt(sys.stdin.read()))
+
+
 def cmd_zombies(args):
     jobs_dir, sidecar_path, _, _ = resolve_paths(args)
     sidecar = load_sidecar(sidecar_path)
@@ -1797,6 +1860,9 @@ def build_parser():
     # doctor
     sub.add_parser("doctor")
 
+    # wrap-prompt
+    sub.add_parser("wrap-prompt")
+
     return parser
 
 
@@ -1818,6 +1884,7 @@ def main():
         "zombies": cmd_zombies,
         "pins": cmd_pins,
         "doctor": cmd_doctor,
+        "wrap-prompt": cmd_wrap_prompt,
     }
 
     fn = dispatch.get(args.command)
