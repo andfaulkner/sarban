@@ -436,7 +436,7 @@ class RealDash(dash.Dashboard):
         raise AssertionError(f"no {kind} row {match}")
 
 
-class NewGroupTests(unittest.TestCase):
+class TempJobsBase(unittest.TestCase):
     def setUp(self):
         base = Path(tempfile.mkdtemp())
         self.prefs = base / "prefs.json"
@@ -466,6 +466,9 @@ class NewGroupTests(unittest.TestCase):
     def stored(self):
         return json.loads(self.groups_file.read_text())
 
+
+
+class NewGroupTests(TempJobsBase):
     def test_creates_group_from_selection(self):
         d = self.d
         d.selected = {"j1", "j3"}
@@ -676,7 +679,7 @@ class PickGroupTests(unittest.TestCase):
         self.assertEqual(r["id"], "b")
 
 
-class AddToGroupTests(NewGroupTests):
+class AddToGroupTests(TempJobsBase):
     def make(self, name, ids):
         self.d.selected = set(ids)
         self.name = name
