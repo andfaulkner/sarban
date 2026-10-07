@@ -15,8 +15,10 @@ import json
 import os
 import sqlite3
 import tempfile
+import subprocess
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
@@ -63,6 +65,67 @@ def _make_db(path, rows):
     )
     con.commit()
     con.close()
+
+
+def _make_sessions_db(path, rows, with_hidden=True):
+    """rows: (id, title, working_directory, last_activity_at, hidden)."""
+    con = sqlite3.connect(path)
+    cols = "id TEXT, title TEXT, working_directory TEXT, last_activity_at INTEGER"
+    if with_hidden:
+        con.execute(f"CREATE TABLE sessions ({cols}, hidden INTEGER)")
+        con.executemany("INSERT INTO sessions VALUES (?, ?, ?, ?, ?)", rows)
+    else:
+        con.execute(f"CREATE TABLE sessions ({cols})")
+        con.executemany(
+            "INSERT INTO sessions VALUES (?, ?, ?, ?)", [r[:4] for r in rows]
+        )
+    con.commit()
+    con.close()
+
+
+class TestListDevinSessions(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = os.path.join(self.tmp.name, "sessions.db")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_reads_visible_rows_for_cwd_newest_first(self):
+        _make_sessions_db(self.db, [
+            ("old", "Old one", "/w", 100, 0),
+            ("new", None, "/w", 200, 0),
+            ("hid", "Hidden", "/w", 300, 1),
+            ("oth", "Other", "/elsewhere", 400, 0),
+        ])
+        with mock.patch.object(helper.subprocess, "run") as run:
+            got = helper.list_devin_sessions("/w", db_path=self.db)
+        run.assert_not_called()
+        self.assertEqual(got, [
+            {"id": "new", "short_id": "new", "title": "",
+             "working_directory": "/w", "last_activity_at": "200"},
+            {"id": "old", "short_id": "old", "title": "Old one",
+             "working_directory": "/w", "last_activity_at": "100"},
+        ])
+
+    def test_missing_db_falls_back_to_cli(self):
+        out = json.dumps([_session("cli1")])
+        proc = subprocess.CompletedProcess([], 0, out, "")
+        with mock.patch.object(helper.subprocess, "run", return_value=proc) as run:
+            got = helper.list_devin_sessions(
+                "/w", db_path=os.path.join(self.tmp.name, "nope.db")
+            )
+        run.assert_called_once()
+        self.assertEqual([s["id"] for s in got], ["cli1"])
+
+    def test_schema_drift_falls_back_to_cli(self):
+        _make_sessions_db(self.db, [("a", "A", "/w", 1, 0)], with_hidden=False)
+        out = json.dumps([_session("cli2")])
+        proc = subprocess.CompletedProcess([], 0, out, "")
+        with mock.patch.object(helper.subprocess, "run", return_value=proc) as run:
+            got = helper.list_devin_sessions("/w", db_path=self.db)
+        run.assert_called_once()
+        self.assertEqual([s["id"] for s in got], ["cli2"])
 
 
 def _session(sid="abc123", **kw):

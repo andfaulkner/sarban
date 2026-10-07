@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 
@@ -28,6 +28,8 @@ const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
 
 // Keep the dashboard from listing the developer's real Devin sessions.
 process.env.CB_AGENTS_DEVIN_BIN = "cb-agents-test-no-devin";
+// Same for sessions.db, which list_devin_sessions reads before shelling out.
+process.env.CB_AGENTS_DEVIN_DATA_DIR = mkdtempSync(join(tmpdir(), "cb-agents-devin-"));
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 

@@ -12,6 +12,7 @@ import importlib.util
 import json
 import os
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -305,6 +306,8 @@ class TestSidecarHelpers(unittest.TestCase):
             def _rebuild_rows(self):
                 pass
 
+            _start_mem_map = dash.Dashboard._start_mem_map
+
         sidecar = {"gone": {"backend": "devin", "archivedAt": "2025-01-01"}}
         d = Reloader()
         with mock.patch.object(dash._helper, "read_jobs", return_value=[]), \
@@ -313,6 +316,99 @@ class TestSidecarHelpers(unittest.TestCase):
                 mock.patch.object(dash, "build_mem_map", return_value={}):
             d.reload()
         self.assertEqual([j["_id"] for j in d.jobs], ["keep"])
+
+
+class MemMapDash:
+    reload = dash.Dashboard.reload
+    _start_mem_map = dash.Dashboard._start_mem_map
+    _poll_mem_map = dash.Dashboard._poll_mem_map
+    _select_by_id = dash.Dashboard._select_by_id
+    _clamp_scroll = dash.Dashboard._clamp_scroll
+
+    def __init__(self):
+        self.jobs_dir = Path("/nonexistent")
+        self.sidecar_path = Path("/nonexistent/sidecar.json")
+        self.mem_map = {}
+        self._mem_map_thread = None
+        self._mem_map_result = None
+        self._mem_map_rerun = False
+        self.scr = mock.Mock()
+        self.scr.getmaxyx.return_value = (40, 120)
+        self.scroll = 0
+        self.cursor = 0
+        self.rows = []
+        self.rebuilt_with = []
+
+    def _devin_sessions(self, force=False):
+        return [_session("aaa"), _session("bbb")], set()
+
+    def _read_current(self):
+        return []
+
+    def _sync_chain_tiers(self):
+        pass
+
+    def _rebuild_rows(self):
+        self.rebuilt_with.append(dict(self.mem_map))
+        mem = self.mem_map
+        self.rows = [{"id": j["_id"], "mem": mem.get(j["_id"])} for j in self.jobs]
+
+
+class TestMemMapAsync(unittest.TestCase):
+    def _reload(self, d, result):
+        with mock.patch.object(dash._helper, "read_jobs", return_value=[]), \
+                mock.patch.object(dash._helper, "load_sidecar", return_value={}), \
+                mock.patch.object(dash._helper, "read_pins", return_value=[]), \
+                mock.patch.object(dash, "build_mem_map", return_value=result):
+            d.reload()
+            if d._mem_map_thread:
+                d._mem_map_thread.join(5)
+
+    def test_reload_defers_mem_map_until_poll(self):
+        d = MemMapDash()
+        self._reload(d, {"aaa": 12345})
+        self.assertEqual(d.mem_map, {})
+        self.assertEqual(d.rows[0]["mem"], None)
+        self.assertTrue(d._poll_mem_map())
+        self.assertEqual(d.mem_map, {"aaa": 12345})
+        self.assertEqual(d.rows[0]["mem"], 12345)
+
+    def test_poll_without_pending_result_is_false(self):
+        d = MemMapDash()
+        self.assertFalse(d._poll_mem_map())
+        self._reload(d, {})
+        self.assertTrue(d._poll_mem_map())
+        self.assertFalse(d._poll_mem_map())
+
+    def test_poll_keeps_cursor_on_same_row(self):
+        d = MemMapDash()
+        self._reload(d, {"bbb": 1})
+        d.cursor = 1
+        keep = d.rows[1]["id"]
+        d._rebuild_rows = lambda: setattr(d, "rows", list(reversed(d.rows)))
+        self.assertTrue(d._poll_mem_map())
+        self.assertEqual(d.rows[d.cursor]["id"], keep)
+
+    def test_rerun_after_in_flight_pass(self):
+        d = MemMapDash()
+        gate = threading.Event()
+        calls = []
+
+        def slow(jobs):
+            calls.append(1)
+            gate.wait(5)
+            return {"aaa": len(calls)}
+
+        with mock.patch.object(dash, "build_mem_map", side_effect=slow):
+            d.jobs = [{"_id": "aaa"}]
+            d._start_mem_map()
+            d._start_mem_map()
+            self.assertTrue(d._mem_map_rerun)
+            gate.set()
+            d._mem_map_thread.join(5)
+            d._poll_mem_map()
+            d._mem_map_thread.join(5)
+            self.assertEqual(len(calls), 2)
 
 
 class ActionDash:
