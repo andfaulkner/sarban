@@ -47,6 +47,10 @@ untouched), and holds the output. The redraw decides the outcome:
 - busy placeholder ("Guide Devin while it works"): empty prompt mid-turn ->
   the tmux client is detached; Devin keeps running inside tmux, the row
   shows as open, and re-opening it reattaches;
+  When a second tab has the same session open (two tmux clients on
+  `devin-<id>`), ← only detaches the client that pressed it — idle or busy —
+  so the other tab keeps its Devin; the most recently active / focused
+  client is taken as the presser.
 - neither (text in the prompt): the redraw is released and the ← is
   forwarded, so cursor movement and history recall via ↑ behave normally.
 Without tmux (or outside our tmux session) a busy ← is forwarded as before
@@ -261,6 +265,9 @@ class DevinGate:
       ("quit",): held bytes and pending input are dropped, `quit` is set;
     - with `detach` on, the busy placeholder appears -> ("write", held),
       ("detach",): the child keeps running, the gate stays usable;
+    - with `detach` on and `shared()` true (another tmux client is
+      attached), the idle placeholder detaches instead of quitting, so ← in
+      one tab never kills Devin for the other;
     - otherwise, once the redraw has gone quiet for `quiet_s` (or at
       `probe_s` from the ← if nothing ever arrived, or when the hold
       grows past `max_held_bytes`) -> the held bytes are written and the
@@ -282,6 +289,7 @@ class DevinGate:
         max_scan_bytes=65_536,
         busy_placeholder=DEVIN_BUSY_PLACEHOLDER,
         detach=False,
+        shared=None,
     ):
         self.probe_s = probe_s
         self.quiet_s = quiet_s
@@ -290,6 +298,7 @@ class DevinGate:
         self.max_scan_bytes = max_scan_bytes
         self.busy_placeholder = busy_placeholder
         self.detach = detach
+        self.shared = shared
 
         self.probing = False
         self.quit = False
@@ -334,6 +343,8 @@ class DevinGate:
         self.scan_buf = (self.scan_buf + data)[-self.max_scan_bytes:]
         self.last_output = now
         if self.placeholder in strip_ansi(self.scan_buf):
+            if self.detach and self.shared and self.shared():
+                return self._detach()
             return self._quit()
         if self.detach and self.busy_placeholder in strip_ansi(self.scan_buf):
             return self._detach()
@@ -471,21 +482,60 @@ def _tmux_env():
     return env
 
 
+def _pane_session():
+    """Name of the tmux session hosting this pane (resolved late: the outer
+    renames it once the Devin session id is known)."""
+    return subprocess.check_output(
+        ["tmux", "display-message", "-p", "-t", os.environ["TMUX_PANE"], "#{session_name}"],
+        text=True).strip()
+
+
+def _session_clients(name):
+    """(focused, activity, client_name) per client attached to `name`."""
+    out = subprocess.check_output(
+        ["tmux", "list-clients", "-t", "=" + name, "-F",
+         "#{client_flags}\t#{client_activity}\t#{client_name}"], text=True)
+    clients = []
+    for line in out.splitlines():
+        flags, _, rest = line.partition("\t")
+        activity, _, client = rest.partition("\t")
+        if client:
+            clients.append(("focused" in flags.split(","), int(activity or 0), client))
+    return clients
+
+
+def _pick_client(clients):
+    """The client that most plausibly sent the last keystroke: a focused
+    client (focus-events on, terminal reports focus) beats the rest, then
+    the most recent activity. tmux does not say which client a key came
+    from, so a same-second tie is unresolvable and the last listed wins."""
+    return max(clients, key=lambda c: (c[0], c[1]))[2]
+
+
+def session_is_shared():
+    """True when more than one tmux client is attached to this pane's session."""
+    try:
+        return len(_session_clients(_pane_session())) > 1
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError):
+        return False
+
+
 def detach_client(dbg=None):
-    """Detach every client of the tmux session hosting this pane. The
-    session name is resolved now, not at startup, because the outer renames
-    it once the Devin session id is known. Run from inside the pane,
-    `tmux` finds the right server through $TMUX."""
+    """Detach the client that pressed ← from the tmux session hosting this
+    pane; with a single client that is the whole session. Run from inside
+    the pane, `tmux` finds the right server through $TMUX."""
     dbg = dbg or (lambda msg: None)
     try:
-        name = subprocess.check_output(
-            ["tmux", "display-message", "-p", "-t", os.environ["TMUX_PANE"],
-             "#{session_name}"],
-            text=True,
-        ).strip()
-        subprocess.run(["tmux", "detach-client", "-s", name], check=True)
-        dbg(f"DETACHED tmux session {name}")
-    except (OSError, KeyError, subprocess.SubprocessError) as exc:
+        name = _pane_session()
+        clients = _session_clients(name)
+        if len(clients) > 1:
+            client = _pick_client(clients)
+            subprocess.run(["tmux", "detach-client", "-t", client], check=True)
+            dbg(f"DETACHED tmux client {client} from {name}")
+        else:
+            subprocess.run(["tmux", "detach-client", "-s", name], check=True)
+            dbg(f"DETACHED tmux session {name}")
+    except (OSError, KeyError, ValueError, subprocess.SubprocessError) as exc:
         dbg(f"DETACH FAILED {exc!r}")
 
 
@@ -804,7 +854,10 @@ def main(argv=None):
                          "command after -- (e.g. -- devin --resume <id>)")
         can_detach = (args.tmux_detach and os.environ.get("TMUX_PANE")
                       and shutil.which("tmux"))
-        child, gate = devin_argv, DevinGate(detach=bool(can_detach))
+        child, gate = devin_argv, DevinGate(
+            detach=bool(can_detach),
+            shared=session_is_shared if can_detach else None,
+        )
     else:
         if not args.job_id:
             parser.error("a job id is required (or --devin -- <devin argv…>)")

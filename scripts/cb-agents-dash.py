@@ -2033,7 +2033,8 @@ def devin_attach_cmd(devin_argv, run_cwd, session_id=""):
     """Shell command the bash wrapper loop runs to open a Devin session:
     the cb-agents-attach tmux outer around `devin_argv`. ← at an empty idle
     prompt quits Devin; mid-turn it detaches and Devin keeps running in
-    tmux. Either way the dashboard comes back."""
+    tmux. Either way the dashboard comes back. With the same session open
+    in another tab, ← just detaches this tab."""
     attach = str(SCRIPT_DIR / "cb-agents-attach.py")
     sid = f"--session-id {_shell_quote(session_id)} " if session_id else ""
     return (
