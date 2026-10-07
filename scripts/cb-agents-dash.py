@@ -10,8 +10,9 @@ a new background job). Tagging/categorising lives in `cb agents-cli tag`.
 Enter/→ (or a mouse click on the row) opens the selected job via
 `claude attach` under the cb-agents-attach supervisor: the real Claude
 thread view, with ← wired to return HERE (not to Claude's built-in
-agents view). Devin sessions open under the same supervisor, so ← at an
-empty idle prompt quits Devin and lands back here too. v opens a quick
+agents view). Devin sessions open under the same supervisor inside tmux:
+← at an empty idle prompt quits Devin, mid-turn it detaches (Devin keeps
+running; the row shows as open) and lands back here too. v opens a quick
 in-dash transcript peek instead.
 
 Mouse: click a column header to sort by it, click a job row to open it,
@@ -1750,26 +1751,28 @@ def devin_resume_argv(session_id):
     return [DEVIN_BIN, "--resume", session_id]
 
 
-def devin_attach_cmd(devin_argv, run_cwd):
+def devin_attach_cmd(devin_argv, run_cwd, session_id=""):
     """Shell command the bash wrapper loop runs to open a Devin session:
-    the cb-agents-attach supervisor around `devin_argv`, so ← at an
-    empty idle prompt quits Devin and returns to the dashboard."""
+    the cb-agents-attach tmux outer around `devin_argv`. ← at an empty idle
+    prompt quits Devin; mid-turn it detaches and Devin keeps running in
+    tmux. Either way the dashboard comes back."""
     attach = str(SCRIPT_DIR / "cb-agents-attach.py")
+    sid = f"--session-id {_shell_quote(session_id)} " if session_id else ""
     return (
-        f"{_shell_quote(sys.executable)} {_shell_quote(attach)} --devin "
-        f"--cwd {_shell_quote(run_cwd)} -- "
+        f"{_shell_quote(sys.executable)} {_shell_quote(attach)} --devin-tmux "
+        f"{sid}--cwd {_shell_quote(run_cwd)} -- "
         + " ".join(_shell_quote(a) for a in devin_argv)
     )
 
 
 def devin_launch_cmd(prompt, cwd):
-    """Shell command that starts a new interactive Devin session."""
+    """Shell command that starts a new interactive Devin session (in tmux)."""
     return devin_attach_cmd(devin_launch_argv(prompt), cwd)
 
 
 def devin_resume_cmd(session_id, cwd):
-    """Shell command that resumes an existing Devin session."""
-    return devin_attach_cmd(devin_resume_argv(session_id), cwd)
+    """Shell command that resumes (or reattaches to) a Devin session."""
+    return devin_attach_cmd(devin_resume_argv(session_id), cwd, session_id)
 
 
 def attach_handoff_cmd(jid, run_cwd):
@@ -2714,8 +2717,9 @@ class Dashboard:
         loop then re-launches this dashboard, so ← lands the user back
         here. Any other exit (Ctrl+Z, Ctrl+D, /exit) returns here too.
 
-        Devin rows go through the same supervisor (`--devin`): there ←
-        at an empty idle prompt quits Devin (Ctrl-D) and returns here.
+        Devin rows run in tmux under the same supervisor: ← at an empty
+        idle prompt quits Devin (Ctrl-D); mid-turn it detaches and Devin
+        keeps running in tmux. Both return here.
         """
         jid = row.get("id", "")
         if not jid or jid.startswith(("chain:", "group:")):
