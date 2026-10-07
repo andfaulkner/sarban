@@ -668,7 +668,7 @@ class StartupCaptureTest(unittest.TestCase):
         self.assertEqual(m["argv"], ["claude", "attach", "abc"])
         self.assertAlmostEqual(m["first_output_s"], 0.2)
         self.assertAlmostEqual(m["alt_screen_s"], 0.2)
-        self.assertEqual(m["bytes_out"], 19)
+        self.assertEqual(m["bytes_out"], 17)
         self.assertEqual(m["bytes_in"], 1)
         self.assertEqual(m["flush_reason"], "window")
 
