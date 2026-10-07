@@ -1520,18 +1520,18 @@ spec.loader.exec_module(mod)
 hdr = "".join(l for l, _, _ in mod.HEADER_SEGMENTS)
 print("HEADER=" + hdr)
 checks = [
-    (0, None), (7, None),          # Sel / ID: not sortable
-    (16, "state"), (25, "date"),
-    (40, "age"), (46, "mem"),        # Age and Mem sortable
-    (51, None),                    # Pin not sortable
-    (56, "category"), (68, "name"),
+    (0, None), (1, None), (10, None),  # Icon / Sel / ID: not sortable
+    (19, "state"), (28, "date"),
+    (43, "age"), (49, "mem"),        # Age and Mem sortable
+    (54, None),                    # Pin not sortable
+    (59, "category"), (71, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=  Sel ID       State    Date/Time       Age   Mem Pin Category     Name",
+      "HEADER=I    Sel ID       State    Date/Time       Age   Mem Pin Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -1578,7 +1578,7 @@ spec.loader.exec_module(mod)
 G = mod.DEVIN_GLYPH
 base = {"kind": mod.ROW_JOB, "id": "job-aaaa1111", "state": "done",
         "date_display": "26-07-30 14:32", "age": "<1d", "mem": "42M",
-        "category": "PAYM", "pinned": False, "name": "Some job", "indent": 0}
+        "category": "ZZZZ", "pinned": False, "name": "Some job", "indent": 0}
 dev = dict(base, backend="devin")
 cla = dict(base, backend="claude")
 dp = mod.job_row_parts(dev, 120)
@@ -1586,14 +1586,116 @@ cp = mod.job_row_parts(cla, 120)
 dind = mod.job_row_parts(dict(dev, indent=1), 120)[0]
 dplain = mod.format_row_plain(dev)
 cplain = mod.format_row_plain(cla)
-print("A=" + str(dp[0].startswith(G)))
+print("A=" + str(dp[0].startswith("   " + G)))
 print("B=" + str(mod.display_width(dp[0]) == mod.display_width(cp[0])))
 print("C=" + str(dp[1:] == cp[1:]))
-print("D=" + str(dplain.startswith(G) and cplain.startswith("  ") and mod.display_width(dplain) == mod.display_width(cplain)))
-print("E=" + str(dind.startswith("    " + G)))
+print("D=" + str(dplain.startswith("   " + G) and cplain.startswith("     ") and mod.display_width(dplain) == mod.display_width(cplain)))
+print("E=" + str(dind.startswith("   " + "    " + G)))
+print("H=" + str(mod.job_row_parts(dev, 120, {"icon"})[0].startswith(G)
+                 and mod.format_row_plain(dev, hidden={"icon"}).startswith(G)))
 print("F=" + str(mod.display_width("📌") == 2 and mod.display_width(G) == 2 and mod.display_width("  ") == 2))
 `]);
-    for (const k of ["A", "B", "C", "D", "E", "F"]) expect(stdout).toContain(k + "=True");
+    for (const k of ["A", "B", "C", "D", "E", "F", "H"]) expect(stdout).toContain(k + "=True");
+  });
+
+  it("icon column: icon_cell normalises every palette emoji and default to 2 chars / 2 cells", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+VS = "\\ufe0f"
+emojis = [e for _, items in mod.EMOJI_PALETTE for e, _ in items]
+bad = []
+for e in emojis + list(mod._DEFAULT_TAG_ICONS.values()):
+    c = mod.icon_cell(e)
+    if not (len(c) == 2 and c[1] == VS and c != "  " and mod.display_width(c[0]) in (1, 2)):
+        bad.append(e)
+print("BAD=" + repr(bad))
+print("NODUP=" + str(len(emojis) == len(set(emojis))))
+print("DEFAULTS_IN_PALETTE=" + str(all(v in emojis for v in mod._DEFAULT_TAG_ICONS.values())))
+print("BIG=" + str(len(emojis) >= 200))
+print("EMPTY=" + str(mod.icon_cell("") == "  "))
+print("ZWJ=" + str(mod.icon_cell("\\U0001F468\u200d\\U0001F4BB") == "  "))
+print("FIRE=" + str(mod.icon_cell("\\U0001F525") == "\\U0001F525" + VS))
+print("CLOUD=" + str(mod.icon_cell("\u2601" + VS) == "\u2601" + VS))
+`]);
+    expect(stdout).toContain("BAD=[]");
+    for (const k of ["NODUP", "DEFAULTS_IN_PALETTE", "BIG", "EMPTY", "ZWJ", "FIRE", "CLOUD"]) {
+      expect(stdout).toContain(k + "=True");
+    }
+  });
+
+  it("tag icons persist as overrides and load back", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, json, tempfile
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+tmp = Path(tempfile.mkdtemp()) / "sub" / "aiw-tag-icons.json"
+mod.TAG_ICONS_FILE = tmp
+print("MISSING=" + str(mod._load_tag_icons() == {}))
+saved = {"PAYM": "", "FOO": "\\U0001F680"}
+mod._save_tag_icons(saved)
+print("FILE=" + str(json.loads(tmp.read_text()) == saved))
+print("LOAD=" + str(mod._load_tag_icons() == saved))
+tmp.write_text(json.dumps({"A": "\\U0001F468\u200d\\U0001F4BB", "B": 5, "C": "abc", "D": "\\U0001F680", "E": ""}))
+print("FILTER=" + str(mod._load_tag_icons() == {"D": "\\U0001F680", "E": ""}))
+tmp.write_text("{not json")
+print("CORRUPT=" + str(mod._load_tag_icons() == {}))
+tmp.write_text("[1, 2]")
+print("NOTDICT=" + str(mod._load_tag_icons() == {}))
+`]);
+    for (const k of ["MISSING", "FILE", "LOAD", "FILTER", "CORRUPT", "NOTDICT"]) {
+      expect(stdout).toContain(k + "=True");
+    }
+  });
+
+  it("icon column renders the tag icon and hides with the icon column", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+VS = "\\ufe0f"
+mod.TAG_ICONS["FOO"] = "\\U0001F680"
+row = {"kind": mod.ROW_JOB, "id": "job-aaaa1111", "state": "done",
+       "date_display": "26-07-30 14:32", "age": "<1d", "mem": "42M",
+       "category": "FOO", "pinned": False, "name": "Some job", "indent": 0}
+rocket = "\\U0001F680" + VS + " "
+print("PARTS=" + str(mod.job_row_parts(row, 120)[0].startswith(rocket)))
+print("PARTS_HIDDEN=" + str(mod.job_row_parts(row, 120, {"icon"})[0].startswith("  ")
+                            and "\\U0001F680" not in mod.job_row_parts(row, 120, {"icon"})[0]))
+print("PLAIN=" + str(mod.format_row_plain(row).startswith(rocket)))
+print("PLAIN_HIDDEN=" + str(mod.format_row_plain(row, hidden={"icon"}).startswith("  ")))
+chain = {"kind": mod.ROW_CHAIN_HEADER, "category": "FOO", "name": "x", "expanded": True,
+         "step_count": 2, "total": 2, "summary": "done"}
+print("CHAIN=" + str(mod.format_row_plain(chain).startswith(rocket)))
+group = {"kind": mod.ROW_GROUP_HEADER, "name": "Today"}
+print("GROUP=" + str(mod.format_row_plain(group) == "   Today"
+                     and mod.format_row_plain(group, hidden={"icon"}) == "Today"))
+`]);
+    for (const k of ["PARTS", "PARTS_HIDDEN", "PLAIN", "PLAIN_HIDDEN", "CHAIN", "GROUP"]) {
+      expect(stdout).toContain(k + "=True");
+    }
+  });
+
+  it("icon column and tag-icon settings are wired into the dash", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print("MENU=" + str("Customize tag icons" in inspect.getsource(mod.Dashboard._action_settings)))
+print("HIDEABLE=" + str(mod.HIDEABLE_COLUMNS[0][0] == "icon"))
+print("SEGMENT=" + str(mod.HEADER_SEGMENTS[0] == ("I  ", None, "icon")))
+`]);
+    for (const k of ["MENU", "HIDEABLE", "SEGMENT"]) expect(stdout).toContain(k + "=True");
   });
 
   it("AIW (blue), PR (magenta) and C (black on white) categories have dedicated colours in dash and CLI list", async () => {
@@ -1687,8 +1789,8 @@ class FakeDash:
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
-# Click x=68 (Name column) on the header row (y=2)
-fake._on_mouse(68, 2, curses.BUTTON1_CLICKED)
+# Click x=71 (Name column) on the header row (y=2)
+fake._on_mouse(71, 2, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))

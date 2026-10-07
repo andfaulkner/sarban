@@ -133,6 +133,191 @@ def row_indent(row):
     return ("    " if row.get("indent") else "") + margin
 
 
+VS16 = "\ufe0f"
+ICON_CELL_BLANK = "  "
+
+
+def icon_cell(emoji):
+    """Normalise an emoji to a fixed 2-char/2-cell cell ("  " when empty).
+    Single-codepoint emoji get VS16 appended (emoji presentation, zero width)
+    so len() == cells == 2, matching the DEVIN_GLYPH convention."""
+    if not emoji:
+        return ICON_CELL_BLANK
+    if len(emoji) == 1 and unicodedata.east_asian_width(emoji) in ("W", "F"):
+        return emoji + VS16
+    if len(emoji) == 2 and emoji[1] == VS16:
+        return emoji
+    return ICON_CELL_BLANK
+
+
+def _palette_emoji(emoji):
+    return emoji + VS16 if len(emoji) == 1 else emoji
+
+
+def _build_palette(sections):
+    palette = []
+    for section, lines in sections:
+        items = []
+        for line in lines:
+            emoji, name = line.split(" ", 1)
+            items.append((_palette_emoji(emoji), name))
+        palette.append((section, items))
+    return palette
+
+
+EMOJI_PALETTE = _build_palette([
+    ("Work & code", [
+        "💻 laptop", "🖥 desktop computer", "⌨ keyboard", "🖱 mouse", "🔧 wrench",
+        "🔨 hammer", "🛠 hammer and wrench", "⚙ gear", "🧰 toolbox", "🧪 test tube",
+        "🧬 dna", "🔬 microscope", "🔭 telescope", "📦 package", "🗂 card index dividers",
+        "📁 folder", "📂 open folder", "📋 clipboard", "📝 memo", "📄 page",
+        "📑 bookmark tabs", "🗒 spiral notepad", "📊 bar chart", "📈 chart increasing",
+        "📉 chart decreasing", "🧮 abacus", "🔗 link", "⛓ chains", "🧩 puzzle piece",
+        "🧲 magnet", "🤖 robot", "👾 alien monster", "🧠 brain", "📚 books",
+        "📖 open book", "🔍 magnifier left", "🔎 magnifier right", "💾 floppy disk",
+        "💿 optical disc", "🔌 electric plug", "🔋 battery", "🗃 card file box",
+        "🗄 file cabinet", "📐 triangular ruler", "📏 ruler", "✂ scissors",
+        "🗑 wastebasket", "🔀 shuffle", "🔃 clockwise arrows", "🧱 brick", "🔩 nut and bolt",
+        "⛏ pick", "📡 satellite antenna", "🧾 receipt", "🏗 construction crane",
+    ]),
+    ("Status & flow", [
+        "✅ check mark button", "❌ cross mark", "⚠ warning", "🚧 construction",
+        "🔥 fire", "⭐ star", "🌟 glowing star", "✨ sparkles", "💡 light bulb",
+        "🔔 bell", "🔕 bell off", "⏳ hourglass flowing", "⌛ hourglass done", "⏰ alarm clock",
+        "🔄 counterclockwise arrows", "♻ recycle", "🔁 repeat", "▶ play", "⏸ pause",
+        "⏹ stop", "🚀 rocket", "🏁 chequered flag", "🎯 bullseye", "🎉 party popper",
+        "🏆 trophy", "🥇 gold medal", "💯 hundred points", "🆕 new", "🆗 ok", "🆙 up",
+        "🔝 top", "🔒 locked", "🔓 unlocked", "🔑 key", "🗝 old key", "🛡 shield",
+        "🚨 siren", "🩹 bandage", "🐛 bug", "🐞 lady beetle", "🦠 microbe", "💣 bomb",
+        "💥 collision", "☠ skull and crossbones", "👻 ghost", "🧯 fire extinguisher",
+        "❓ question mark", "❗ exclamation mark", "💤 sleeping", "🚫 prohibited",
+        "⛔ no entry", "🆘 sos", "🔙 back", "🔚 end", "➕ plus", "➖ minus", "✔ check mark",
+        "💫 dizzy", "🔰 beginner",
+    ]),
+    ("Business & hospitality", [
+        "🏨 hotel", "🏩 love hotel", "🛎 bellhop bell", "🛏 bed", "🧳 luggage",
+        "🗺 world map", "🧭 compass", "🌐 globe with meridians", "🏦 bank", "💳 credit card",
+        "💰 money bag", "💵 dollar", "💸 money with wings", "📅 calendar", "📆 tear-off calendar",
+        "🗓 spiral calendar", "📧 e-mail", "✉ envelope", "📨 incoming envelope",
+        "📬 mailbox", "💬 speech balloon", "💭 thought balloon", "🗨 left speech bubble",
+        "📢 loudspeaker", "📣 megaphone", "📞 telephone receiver", "☎ telephone",
+        "🎫 ticket", "🎟 admission tickets", "🏷 label", "🔖 bookmark", "📌 pushpin",
+        "📍 round pushpin", "🧷 safety pin", "📎 paperclip", "🖇 linked paperclips",
+        "🔐 locked with key", "♿ wheelchair", "🏢 office building", "🏪 convenience store",
+        "🛒 shopping cart", "🛍 shopping bags", "💼 briefcase", "📇 card index",
+        "🖨 printer", "🧹 broom", "🛁 bathtub", "🚿 shower", "🍽 fork and knife with plate",
+    ]),
+    ("People", [
+        "👤 bust in silhouette", "👥 busts in silhouette", "🧑 person", "👷 construction worker",
+        "🕵 detective", "🧙 mage", "👀 eyes", "👁 eye", "💪 flexed biceps", "🤝 handshake",
+        "👋 waving hand", "✋ raised hand", "👍 thumbs up", "👎 thumbs down", "🙏 folded hands",
+        "✍ writing hand", "👏 clapping hands", "🙌 raising hands", "👆 pointing up",
+        "👇 pointing down", "👈 pointing left", "👉 pointing right", "🤞 crossed fingers",
+        "👶 baby", "👴 old man", "👵 old woman",
+    ]),
+    ("Transport", [
+        "🚗 car", "🚕 taxi", "🚙 suv", "🚌 bus", "🚒 fire engine", "🚜 tractor",
+        "🏎 racing car", "🚲 bicycle", "🛵 motor scooter", "✈ airplane", "🚁 helicopter",
+        "🚂 locomotive", "🚢 ship", "⛵ sailboat", "🛸 flying saucer", "🛰 satellite",
+        "🚓 police car", "🚑 ambulance", "🚚 delivery truck", "🚤 speedboat", "⚓ anchor",
+        "🚦 traffic light", "⛽ fuel pump", "🚏 bus stop",
+    ]),
+    ("Nature & weather", [
+        "☀ sun", "🌤 sun behind small cloud", "⛅ sun behind cloud", "🌧 rain cloud",
+        "⛈ thunderstorm", "❄ snowflake", "🌈 rainbow", "🌊 wave", "🌪 tornado", "🌋 volcano",
+        "🌍 globe europe-africa", "🌙 crescent moon", "⚡ lightning", "💧 droplet",
+        "🌱 seedling", "🌿 herb", "🍀 four leaf clover", "🌲 evergreen tree",
+        "🌳 deciduous tree", "🌵 cactus", "🌸 cherry blossom", "🌻 sunflower", "🍁 maple leaf",
+        "🍂 fallen leaf", "☁ cloud", "🌞 sun with face", "🌛 moon face", "🌠 shooting star",
+        "⛄ snowman", "🏔 snow-capped mountain", "🏝 desert island", "🌅 sunrise",
+    ]),
+    ("Animals", [
+        "🐶 dog", "🐱 cat", "🐭 mouse face", "🐹 hamster", "🐰 rabbit", "🦊 fox",
+        "🐻 bear", "🐼 panda", "🐨 koala", "🐯 tiger", "🦁 lion", "🐮 cow", "🐷 pig",
+        "🐸 frog", "🐵 monkey", "🐔 chicken", "🐧 penguin", "🐦 bird", "🦅 eagle",
+        "🦉 owl", "🦇 bat", "🐺 wolf", "🐴 horse", "🦄 unicorn", "🐝 bee", "🐢 turtle",
+        "🐍 snake", "🦎 lizard", "🐙 octopus", "🦑 squid", "🦀 crab", "🐠 tropical fish",
+        "🐬 dolphin", "🐳 whale", "🦈 shark", "🐊 crocodile", "🦖 t-rex", "🦕 sauropod",
+        "🐘 elephant", "🦒 giraffe", "🦘 kangaroo", "🐪 camel", "🦋 butterfly", "🐌 snail",
+        "🕷 spider", "🦂 scorpion", "🐜 ant",
+    ]),
+    ("Food & drink", [
+        "🍎 apple", "🍊 orange", "🍋 lemon", "🍇 grapes", "🍓 strawberry", "🍒 cherries",
+        "🍑 peach", "🥑 avocado", "🌶 hot pepper", "🍕 pizza", "🍔 hamburger", "🌮 taco",
+        "🍣 sushi", "🍜 noodles", "🍩 doughnut", "🍪 cookie", "🎂 birthday cake", "🍰 cake",
+        "☕ coffee", "🍵 tea", "🍺 beer", "🍷 wine", "🥂 clinking glasses", "🧃 juice box",
+        "🍿 popcorn", "🥐 croissant", "🍞 bread", "🧀 cheese", "🍳 cooking", "🍦 ice cream",
+    ]),
+    ("Shapes & colours", [
+        "🔴 red circle", "🟠 orange circle", "🟡 yellow circle", "🟢 green circle",
+        "🔵 blue circle", "🟣 purple circle", "⚫ black circle", "⚪ white circle",
+        "🟤 brown circle", "🟥 red square", "🟧 orange square", "🟨 yellow square",
+        "🟩 green square", "🟦 blue square", "🟪 purple square", "⬛ black square",
+        "⬜ white square", "🔶 large orange diamond", "🔷 large blue diamond",
+        "🔸 small orange diamond", "🔹 small blue diamond", "🔺 red triangle up",
+        "🔻 red triangle down", "💠 diamond with dot", "🔘 radio button", "❤ red heart",
+        "🧡 orange heart", "💛 yellow heart", "💚 green heart", "💙 blue heart",
+        "💜 purple heart", "🖤 black heart", "🤍 white heart", "💔 broken heart",
+        "🔱 trident", "⚜ fleur-de-lis", "⚛ atom", "☢ radioactive", "☣ biohazard", "♾ infinity",
+    ]),
+    ("Fun & misc", [
+        "🎮 video game", "🕹 joystick", "🎲 dice", "🎨 palette", "🎭 performing arts",
+        "🎬 clapper board", "🎤 microphone", "🎧 headphone", "🎵 musical note",
+        "🎶 musical notes", "🎸 guitar", "🥁 drum", "🎺 trumpet", "🎻 violin", "🎹 piano",
+        "🎪 circus tent", "🎡 ferris wheel", "🎢 roller coaster", "🎈 balloon", "🎁 gift",
+        "🎀 ribbon", "🎊 confetti ball", "🔮 crystal ball", "🧸 teddy bear", "📷 camera",
+        "📸 camera with flash", "📹 video camera", "🎥 movie camera", "📺 television",
+        "📻 radio", "📱 mobile phone", "💎 gem", "👑 crown", "🎩 top hat", "🧢 cap",
+        "👓 glasses", "🕶 sunglasses", "💍 ring", "🌂 closed umbrella", "☂ umbrella",
+        "🏀 basketball", "⚽ soccer ball", "🏈 football", "⚾ baseball", "🎾 tennis",
+        "🏓 ping pong", "🎳 bowling", "⛳ golf", "🎣 fishing", "🧶 yarn", "🧵 thread",
+    ]),
+])
+
+_DEFAULT_TAG_ICONS = {
+    tag: icon_cell(emoji) for tag, emoji in {
+        "AIW": "🛠️", "PR": "🔀", "REVIEW": "🔍", "C": "⛓️", "JIRA": "🎫",
+        "SLACK": "💬", "PAYM": "💳", "PSW": "🔐", "WCAG": "♿", "INSIGHTS": "📊",
+        "CLAUDE": "🤖", "BENG": "🏨",
+    }.items()
+}
+TAG_ICONS_FILE = Path.home() / ".claude" / "aiw-tag-icons.json"
+EMOJI_NAMES = {emoji: name for _, items in EMOJI_PALETTE for emoji, name in items}
+
+
+def _load_tag_icons():
+    if TAG_ICONS_FILE.exists():
+        try:
+            with open(TAG_ICONS_FILE) as f:
+                raw = json.load(f)
+            return {
+                k: v for k, v in raw.items()
+                if isinstance(v, str) and (v == "" or icon_cell(v) != ICON_CELL_BLANK)
+            }
+        except (json.JSONDecodeError, AttributeError, TypeError, OSError):
+            pass
+    return {}
+
+
+def _save_tag_icons(overrides):
+    TAG_ICONS_FILE.parent.mkdir(parents=True, exist_ok=True)
+    with open(TAG_ICONS_FILE, "w") as f:
+        json.dump(overrides, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+
+
+TAG_ICONS = dict(_DEFAULT_TAG_ICONS)
+TAG_ICONS.update(_load_tag_icons())
+
+
+def icon_for_tag(tag):
+    return TAG_ICONS.get(tag or "", "")
+
+
+def icon_cell_for_row(row):
+    return icon_cell(icon_for_tag(row.get("category"))) + " "
+
+
 # Column-header layout for the job table. Concatenated labels must render the
 # exact header line; the second element is the SORT_MODES key a mouse click on
 # that segment activates (None = not sortable). Header labels and the row
@@ -144,6 +329,7 @@ def row_indent(row):
 # Each tuple: (label, sort_key, col_id).  col_id is used for the
 # hide-columns setting; None means the column cannot be hidden.
 HEADER_SEGMENTS = [
+    ("I  ", None, "icon"),               # 2-cell tag icon + space
     ("  ", None, None),                  # left margin
     ("Sel ", None, None),                # 1-cell mark + 3 spaces in rows
     ("ID       ", None, "id"),           # 8-char id + space
@@ -157,6 +343,7 @@ HEADER_SEGMENTS = [
 ]
 
 HIDEABLE_COLUMNS = [
+    ("icon", "Icon"),
     ("id", "ID"),
     ("state", "State"),
     ("datetime", "Date/Time"),
@@ -200,7 +387,8 @@ def job_row_parts(row, width, hidden=None):
     indent = row_indent(row)
     sel_mark = "●" if row.get("_selected") else " "
 
-    prefix = indent + sel_mark + "   "
+    icon_part = icon_cell_for_row(row) if "icon" not in hidden else ""
+    prefix = icon_part + indent + sel_mark + "   "
     if "id" not in hidden:
         prefix += f"{row['id'][:8]} "
 
@@ -1319,12 +1507,15 @@ def format_row_plain(row, max_name=55, hidden=None):
         hidden = set()
     if row["kind"] == ROW_SEPARATOR:
         return "  " + "─" * 80
+    icon_visible = "icon" not in hidden
     if row["kind"] == ROW_GROUP_HEADER:
-        return row["name"]
+        return ("   " if icon_visible else "") + row["name"]
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
-        return f"  {arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
-    parts = [row_indent(row)]
+        icon_part = icon_cell_for_row(row) if icon_visible else ""
+        return f"{icon_part}  {arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
+    parts = [icon_cell_for_row(row)] if icon_visible else []
+    parts.append(row_indent(row))
     if "id" not in hidden:
         parts.append(f"{row['id'][:8]} ")
     if "state" not in hidden:
@@ -3017,14 +3208,16 @@ class Dashboard:
             attr = category_attr(row.get("name", ""))
             if attr is None:
                 attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
-            self._safe_addstr(y, 0, f"  {row['name']}"[:w], attr)
+            lead = "   " if "icon" not in self.hidden_columns else ""
+            self._safe_addstr(y, 0, f"{lead}  {row['name']}"[:w], attr)
             return
 
         if kind == ROW_CHAIN_HEADER:
             expanded = row.get("expanded")
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
-            prefix = f"  {sel_mark} "
+            icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
+            prefix = f"{icon_part}  {sel_mark} "
             glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
             text = _chain_header_text(row)
             # Collapsed headers are dimmed (on top of the cursor's reverse
@@ -4542,7 +4735,7 @@ class Dashboard:
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: blocked / working jobs and open Devin sessions"),
-            ("S", "Settings (tag colours, columns)"),
+            ("S", "Settings (tag colours, icons, columns)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
@@ -4964,6 +5157,7 @@ class Dashboard:
     def _action_settings(self):
         MENU_ITEMS = [
             ("Customize tag colours", self._settings_tag_colours),
+            ("Customize tag icons", self._settings_tag_icons),
             ("Hide/show columns", self._settings_columns),
         ]
         sel = 0
@@ -5155,6 +5349,193 @@ class Dashboard:
                 return
             elif ch == ord("q"):
                 return
+
+    def _settings_tag_icons(self):
+        registry = set(_helper.load_categories())
+        detected = {r.get("category", "") for r in self.rows if r.get("category")}
+        all_tags = registry | detected | set(TAG_ICONS)
+        if not all_tags:
+            self.flash_msg = "No tags found"
+            return
+        defaults = sorted(t for t in all_tags if t in _DEFAULT_TAG_ICONS)
+        others = sorted(t for t in all_tags if t not in _DEFAULT_TAG_ICONS)
+        items = [("tag", t) for t in defaults]
+        if defaults and others:
+            items.append(("sep", "Other tags"))
+        items += [("tag", t) for t in others]
+        selectable = [i for i, (kind, _) in enumerate(items) if kind == "tag"]
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Tag icons", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            avail = h - 5
+            scroll = max(0, selectable[sel] - avail + 1)
+            for vi in range(min(avail, len(items) - scroll)):
+                i = scroll + vi
+                kind, val = items[i]
+                if kind == "sep":
+                    self._safe_addstr(3 + vi, 2, f"── {val} ──", dim)
+                    continue
+                tag = val
+                icon = TAG_ICONS.get(tag, "")
+                is_customised = icon != _DEFAULT_TAG_ICONS.get(tag, "")
+                marker = " *" if is_customised else ""
+                row_attr = curses.A_REVERSE if i == selectable[sel] else 0
+                tag_display = f" [{tag}]"
+                self._safe_addstr(3 + vi, 2, tag_display, row_attr)
+                icon_x = 2 + len(tag_display) + 2
+                if icon:
+                    self._safe_addstr(3 + vi, icon_x, icon_cell(icon), 0)
+                    self._safe_addstr(
+                        3 + vi, icon_x + 3,
+                        f"{EMOJI_NAMES.get(icon_cell(icon), '')}{marker}", 0,
+                    )
+                else:
+                    self._safe_addstr(3 + vi, icon_x, f"  (none){marker}", dim)
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=navigate  Enter=change icon  Esc/q=back",
+                dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    self._rebuild_rows()
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_DOWN:
+                sel = min(sel + 1, len(selectable) - 1)
+            elif ch == curses.KEY_UP:
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                _, tag = items[selectable[sel]]
+                self._pick_tag_icon(tag)
+            elif ch == ord("q"):
+                self._rebuild_rows()
+                return
+
+    def _pick_tag_icon(self, tag):
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        header_attr = curses.color_pair(C_CYAN) | curses.A_BOLD
+        current = icon_cell(TAG_ICONS.get(tag, ""))
+        filter_text = ""
+        flat = []
+        cursor = 0
+
+        def rebuild(keep_current):
+            needle = filter_text.lower()
+            sections = [("None", [("", "none")])]
+            for section, entries in EMOJI_PALETTE:
+                matched = [e for e in entries if needle in e[1].lower()]
+                if matched:
+                    sections.append((section, matched))
+            items = [(sec, e) for sec, entries in sections for e in entries]
+            idx = 0
+            if keep_current:
+                for i, (_, (emoji, _name)) in enumerate(items):
+                    if emoji and emoji == current:
+                        idx = i
+                        break
+            return sections, items, idx
+
+        sections, flat, cursor = rebuild(True)
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            cols = max(1, (w - 4) // 4)
+            self._safe_addstr(0, 0, f" Icon for [{tag}]", curses.A_BOLD)
+            if filter_text:
+                self._safe_addstr(1, 0, f" filter: {filter_text}")
+            else:
+                self._safe_addstr(1, 0, " filter: (type to filter)", dim)
+            self._safe_addstr(2, 0, "─" * min(w, 50), curses.A_DIM)
+
+            lines = []
+            cursor_line = 0
+            flat_i = 0
+            for section, entries in sections:
+                lines.append(("hdr", section))
+                for start in range(0, len(entries), cols):
+                    chunk = list(range(flat_i + start, flat_i + min(start + cols, len(entries))))
+                    if cursor in chunk:
+                        cursor_line = len(lines)
+                    lines.append(("cells", chunk))
+                flat_i += len(entries)
+
+            top = 3
+            avail = max(1, h - top - 2)
+            scroll = 0
+            if cursor_line >= avail:
+                scroll = cursor_line - avail + 1
+            for vi, (kind, val) in enumerate(lines[scroll:scroll + avail]):
+                y = top + vi
+                if kind == "hdr":
+                    self._safe_addstr(y, 1, f" {val} ", header_attr)
+                    continue
+                for col, fi in enumerate(val):
+                    emoji = flat[fi][1][0]
+                    cell = icon_cell(emoji) if emoji else "--"
+                    attr = curses.A_REVERSE if fi == cursor else 0
+                    self._safe_addstr(y, 2 + col * 4, cell, attr)
+
+            self._safe_addstr(h - 2, 1, f" {flat[cursor][1][1]}", curses.A_BOLD)
+            self._safe_addstr(
+                h - 1, 0,
+                " ←/→/↑/↓=navigate  type=filter  Enter=confirm  Esc=back",
+                dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    if filter_text:
+                        filter_text = ""
+                        sections, flat, cursor = rebuild(False)
+                        continue
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_RIGHT:
+                cursor = (cursor + 1) % len(flat)
+            elif ch == curses.KEY_LEFT:
+                cursor = (cursor - 1) % len(flat)
+            elif ch == curses.KEY_DOWN:
+                cursor = min(cursor + cols, len(flat) - 1)
+            elif ch == curses.KEY_UP:
+                cursor = max(cursor - cols, 0)
+            elif ch == curses.KEY_HOME:
+                cursor = 0
+            elif ch == curses.KEY_END:
+                cursor = len(flat) - 1
+            elif ch in (10, curses.KEY_ENTER):
+                chosen, name = flat[cursor][1]
+                TAG_ICONS[tag] = chosen
+                _save_tag_icons({
+                    k: v for k, v in TAG_ICONS.items()
+                    if _DEFAULT_TAG_ICONS.get(k, "") != v
+                })
+                self.flash_msg = f"[{tag}] icon set to {name}"
+                return
+            elif ch in (curses.KEY_BACKSPACE, 127, 8):
+                if filter_text:
+                    filter_text = filter_text[:-1]
+                    sections, flat, cursor = rebuild(False)
+            elif 32 <= ch < 127:
+                filter_text += chr(ch)
+                sections, flat, cursor = rebuild(False)
 
     def _settings_columns(self):
         sel = 0
