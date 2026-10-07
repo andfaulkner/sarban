@@ -117,9 +117,15 @@ def auto_refresh_secs():
         return AUTO_REFRESH_SECS
     return secs if secs > 0 else 0
 
-# Devin rows carry this in the 2-cell left margin; same width as the blank
-# margin, so column offsets stay identical for both backends.
-DEVIN_GLYPH = "☁️"
+# 1 char / 2 cells, filling the left margin. Chosen because ncurses' wcwidth
+# agrees with the terminal; U+2601+FE0F counts as 1 cell there and drifts the cursor.
+DEVIN_GLYPH = "⛅"
+WIDE_GLYPHS = ("📌", "🔥", DEVIN_GLYPH)
+
+
+def display_width(text):
+    """Terminal cells for row text: len() plus one per 1-char/2-cell glyph."""
+    return len(text) + sum(text.count(g) for g in WIDE_GLYPHS)
 
 
 def row_indent(row):
@@ -222,7 +228,7 @@ def job_row_parts(row, width, hidden=None):
         cat = f"[{row['category']}]" if row["category"] else ""
     cat_text = f"{cat[:12]:12s} " if "category" not in hidden else ""
 
-    used = len(prefix) + len(state_text) + len(mid) + len(cat_text)
+    used = sum(display_width(p) for p in (prefix, state_text, mid, cat_text))
     name_text = row["name"][: max(0, width - used)]
     return prefix, state_text, mid, cat_text, name_text
 
@@ -3047,9 +3053,8 @@ class Dashboard:
         base_attr = curses.A_REVERSE if is_cursor else 0
         cat_override = category_attr(row.get("category", ""))
         cat_attr = base_attr | cat_override if cat_override is not None else base_attr
-        # The pin glyph in mid is 1 char / 2 cells; track x by string length
-        # (curses places by cell, so subsequent segments start where the
-        # previous addnstr ended — _safe_addstr clamps to the screen width).
+        # The glyphs in prefix/mid are 1 char / 2 cells; display_width tracks
+        # cells (_safe_addstr clamps to the screen width).
         x = 0
         for text, attr in (
             (line, base_attr | curses.A_DIM),
@@ -3059,7 +3064,7 @@ class Dashboard:
             (name_text, base_attr),
         ):
             self._safe_addstr(y, x, text, attr)
-            x += len(text) + (1 if ("📌" in text or "🔥" in text) else 0)
+            x += display_width(text)
 
     def _safe_addstr(self, y, x, text, attr=0):
         h, w = self.scr.getmaxyx()
@@ -4505,7 +4510,7 @@ class Dashboard:
         ]),
         ("Open a job", [
             ("Enter / → / click", "Attach in Claude (← returns here)"),
-            ("", "On a Devin row (☁️ in the left margin): resume it with `devin --resume`"),
+            ("", "On a Devin row (⛅ in the left margin): resume it with `devin --resume`"),
             ("v", "Peek at the transcript without leaving"),
         ]),
         ("Chain accordions", [

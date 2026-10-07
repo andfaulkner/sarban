@@ -1587,12 +1587,13 @@ dind = mod.job_row_parts(dict(dev, indent=1), 120)[0]
 dplain = mod.format_row_plain(dev)
 cplain = mod.format_row_plain(cla)
 print("A=" + str(dp[0].startswith(G)))
-print("B=" + str(len(dp[0]) == len(cp[0])))
+print("B=" + str(mod.display_width(dp[0]) == mod.display_width(cp[0])))
 print("C=" + str(dp[1:] == cp[1:]))
-print("D=" + str(dplain.startswith(G) and cplain.startswith("  ") and len(dplain) == len(cplain)))
+print("D=" + str(dplain.startswith(G) and cplain.startswith("  ") and mod.display_width(dplain) == mod.display_width(cplain)))
 print("E=" + str(dind.startswith("    " + G)))
+print("F=" + str(mod.display_width("📌") == 2 and mod.display_width(G) == 2 and mod.display_width("  ") == 2))
 `]);
-    for (const k of ["A", "B", "C", "D", "E"]) expect(stdout).toContain(k + "=True");
+    for (const k of ["A", "B", "C", "D", "E", "F"]) expect(stdout).toContain(k + "=True");
   });
 
   it("AIW (blue), PR (magenta) and C (black on white) categories have dedicated colours in dash and CLI list", async () => {
