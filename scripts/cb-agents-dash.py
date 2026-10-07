@@ -2739,9 +2739,29 @@ class Dashboard:
                 groups=self.groups,
                 expanded_groups=self.expanded_groups,
             )
-        if self.cursor >= len(self.rows):
-            self.cursor = max(0, len(self.rows) - 1)
+        self._settle_cursor()
         self._clamp_scroll()
+
+    def _settle_cursor(self):
+        """
+        Keep the cursor on a selectable row after the row list changes.
+        A rebuild can slide a tier divider (or a group header) under the
+        cursor - delete, stop or archive the last pinned job and the
+        divider takes its index. Dividers draw no highlight and ignore
+        Enter/Space, so the cursor would seem to vanish. Prefer the next
+        job below (where the eye already is), else the nearest one above.
+        """
+        nrows = len(self.rows)
+        if nrows == 0:
+            self.cursor = 0
+            return
+        self.cursor = max(0, min(nrows - 1, self.cursor))
+        if self.rows[self.cursor].get("selectable", True):
+            return
+        for i in (*range(self.cursor + 1, nrows), *range(self.cursor - 1, -1, -1)):
+            if self.rows[i].get("selectable", True):
+                self.cursor = i
+                return
 
     def _zombie_rows(self):
         """
@@ -3911,6 +3931,10 @@ class Dashboard:
         h, w = self.scr.getmaxyx()
         if y >= h or x >= w:
             return
+        # Clip by screen cells, not characters: addnstr's limit counts
+        # chars, so text with emoji would still cross the right margin and
+        # ncurses would wrap the overflow onto the next line.
+        text = fit_cells(text, w - x)
         try:
             self.scr.addnstr(y, x, text, w - x, attr)
         except curses.error:
