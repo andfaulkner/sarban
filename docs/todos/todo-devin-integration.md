@@ -21,6 +21,7 @@ Dashboard (`scripts/cb-agents-dash.py`)
 - [x] Support tier (`+`/`-`/`c`), rename (`Ctrl-R`), stop (`K`) and archive on Devin rows - Devin CLI only exposes `list`/`rm`, so renames and archives live in the cb-agents sidecar (keyed by session id, `backend=devin`) and stop sends SIGTERM to the session's lock pid; Devin primitives moved into `cb-agents-helper.py` [0607297]
 - [x] `x` delete on Devin rows: force `devin rm`, SIGTERM running sessions first, and surface `rm` failures as a flash message [633f5bf]
 - [x] Mark Devin rows with a cloud glyph in the left margin instead of relying on column position alone [2c2fca5]
+- [x] Show `blocked` on a Devin row when the session is waiting on an `ask_user_question` answer - read once per reload from `sessions.db` (`message_nodes`: newest node is an assistant message with that tool call); live sessions otherwise stay `open`. `is_zombie` covers both [uncommitted]
 
 Attach supervisor (`scripts/cb-agents-attach.py`)
 - [x] Support Devin sessions under the attach supervisor - `DevinGate` probes with `Ctrl-L` and reads the idle-prompt placeholder to decide between quitting Devin (`Ctrl-D`) or forwarding the arrow, since Devin's TUI gives no output signal for a left-arrow bounce [dc8b783]

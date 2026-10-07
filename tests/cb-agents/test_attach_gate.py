@@ -346,6 +346,81 @@ class DevinGateDetachTest(unittest.TestCase):
         )
 
 
+class DevinGateSharedTest(unittest.TestCase):
+    REDRAW = b"\x1b[2m\xe2\x9d\xad \x1b[0m\x1b[2m" + PH + b"\x1b[0m"
+
+    def test_idle_placeholder_detaches_when_shared(self):
+        gate = attach.DevinGate(detach=True, shared=lambda: True)
+        gate.on_input(LEFT, 1.0)
+        self.assertEqual(gate.on_output(b"\x1b[?2026h", 1.005), [])
+        self.assertEqual(
+            gate.on_output(self.REDRAW, 1.007),
+            [("write", b"\x1b[?2026h" + self.REDRAW), ("detach",)],
+        )
+        self.assertFalse(gate.quit)
+        self.assertFalse(gate.probing)
+        self.assertEqual(gate.held, b"")
+        self.assertEqual(gate.pending_input, b"")
+
+    def test_idle_placeholder_quits_when_not_shared(self):
+        gate = attach.DevinGate(detach=True, shared=lambda: False)
+        gate.on_input(LEFT, 1.0)
+        self.assertEqual(gate.on_output(self.REDRAW, 1.007), [("quit",)])
+        self.assertTrue(gate.quit)
+
+    def test_shared_ignored_without_detach(self):
+        gate = attach.DevinGate(detach=False, shared=lambda: True)
+        gate.on_input(LEFT, 1.0)
+        self.assertEqual(gate.on_output(self.REDRAW, 1.007), [("quit",)])
+
+    def test_shared_is_only_consulted_on_idle_placeholder(self):
+        calls = []
+        gate = attach.DevinGate(
+            detach=True, quiet_s=0.08, shared=lambda: calls.append(1) or True
+        )
+        gate.on_input(LEFT, 1.0)
+        busy = b"\x1b[2m" + BUSY_PH + b"\x1b[0m"
+        self.assertEqual(
+            gate.on_output(busy, 1.007), [("write", busy), ("detach",)]
+        )
+        self.assertEqual(len(calls), 0)
+
+        gate.on_input(LEFT, 2.0)
+        gate.on_output(b"REDRAW hi", 2.01)
+        self.assertEqual(
+            gate.on_tick(2.2), [("write", b"REDRAW hi"), ("send", LEFT)]
+        )
+        self.assertEqual(len(calls), 0)
+
+        gate.on_input(LEFT, 3.0)
+        gate.on_output(self.REDRAW, 3.01)
+        self.assertEqual(len(calls), 1)
+
+    def test_gate_keeps_working_after_shared_detach(self):
+        state = {"shared": True}
+        gate = attach.DevinGate(detach=True, shared=lambda: state["shared"])
+        gate.on_input(LEFT, 1.0)
+        gate.on_output(self.REDRAW, 1.007)
+        state["shared"] = False
+        self.assertEqual(gate.on_input(LEFT, 5.0), [("send", PROBE)])
+        self.assertTrue(gate.probing)
+        self.assertEqual(gate.on_output(self.REDRAW, 5.01), [("quit",)])
+        self.assertTrue(gate.quit)
+
+
+class PickClientTest(unittest.TestCase):
+    def test_focused_client_wins_over_newer_activity(self):
+        clients = [(False, 200, "/dev/ttys1"), (True, 100, "/dev/ttys2")]
+        self.assertEqual(attach._pick_client(clients), "/dev/ttys2")
+
+    def test_latest_activity_wins_without_focus(self):
+        clients = [(False, 100, "a"), (False, 300, "b"), (False, 200, "c")]
+        self.assertEqual(attach._pick_client(clients), "b")
+
+    def test_single_client(self):
+        self.assertEqual(attach._pick_client([(False, 5, "only")]), "only")
+
+
 class DevinGateProbeTest(unittest.TestCase):
     def setUp(self):
         self.gate = attach.DevinGate(probe_s=0.4, quiet_s=0.08)
