@@ -3039,8 +3039,6 @@ class Dashboard:
         return True
 
     def _handle_key(self, ch):
-        nrows = len(self.rows)
-
         # A bare Esc quits; an Esc-prefixed sequence is a modified key the
         # terminal sent in CSI-u / modifyOtherKeys form. Decode Ctrl+letter
         # (so Ctrl-R reaches rename even when the terminal reports it as an
