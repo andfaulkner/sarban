@@ -161,8 +161,37 @@ def devin_lock_pid(session_id, locks_dir=DEVIN_LOCKS_DIR):
     return pid
 
 
-def list_devin_sessions(cwd, timeout=5):
-    """Devin sessions for `cwd` via `devin list --format json`; [] on any failure."""
+def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
+    """
+    Devin sessions for `cwd`; [] on any failure.
+
+    `devin list` boots every configured MCP server per call, so read the same
+    rows from sessions.db and only shell out when the DB is unusable.
+    """
+    if Path(db_path).is_file():
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.5)
+            try:
+                rows = con.execute(
+                    "SELECT id, title, working_directory, last_activity_at"
+                    " FROM sessions WHERE working_directory = ? AND hidden = 0"
+                    " ORDER BY last_activity_at DESC",
+                    (cwd,),
+                ).fetchall()
+            finally:
+                con.close()
+            return [
+                {
+                    "id": sid,
+                    "short_id": sid,
+                    "title": title or "",
+                    "working_directory": wd,
+                    "last_activity_at": str(ts) if ts is not None else "",
+                }
+                for sid, title, wd, ts in rows if sid
+            ]
+        except (sqlite3.Error, OSError):
+            pass
     try:
         proc = subprocess.run(
             [DEVIN_BIN, "list", "--format", "json"],
