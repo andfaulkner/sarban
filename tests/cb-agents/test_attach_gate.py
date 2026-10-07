@@ -291,6 +291,61 @@ class DevinGateIdleTest(unittest.TestCase):
         self.assertFalse(self.gate.probing)
 
 
+class DevinGateDetachTest(unittest.TestCase):
+    BUSY = b"Guide Devin while it works"
+
+    def _busy_redraw(self):
+        return b"\x1b[2m\xe2\x9d\xad \x1b[0m\x1b[2m" + self.BUSY + b"\x1b[0m"
+
+    def test_busy_placeholder_detaches_after_writing_held(self):
+        gate = attach.DevinGate(detach=True)
+        gate.on_input(LEFT, 1.0)
+        self.assertEqual(gate.on_output(b"\x1b[?2026h", 1.005), [])
+        redraw = self._busy_redraw()
+        actions = gate.on_output(redraw, 1.007)
+        self.assertEqual(
+            actions, [("write", b"\x1b[?2026h" + redraw), ("detach",)]
+        )
+        self.assertFalse(gate.probing)
+        self.assertFalse(gate.quit)
+        self.assertEqual(gate.held, b"")
+        self.assertEqual(gate.pending_input, b"")
+        self.assertEqual(gate.on_tick(1.5), [])
+
+    def test_detach_off_releases_busy_redraw_and_forwards_left(self):
+        gate = attach.DevinGate(detach=False, quiet_s=0.08)
+        gate.on_input(LEFT, 1.0)
+        redraw = self._busy_redraw()
+        self.assertEqual(gate.on_output(redraw, 1.007), [])
+        self.assertEqual(
+            gate.on_tick(1.1), [("write", redraw), ("send", LEFT)]
+        )
+
+    def test_gate_keeps_working_after_a_detach(self):
+        gate = attach.DevinGate(detach=True)
+        gate.on_input(LEFT, 1.0)
+        gate.on_output(self._busy_redraw(), 1.007)
+        self.assertEqual(gate.on_input(LEFT, 5.0), [("send", PROBE)])
+        self.assertTrue(gate.probing)
+        self.assertEqual(
+            gate.on_output(b"\x1b[2m" + PH + b"\x1b[0m", 5.01), [("quit",)]
+        )
+        self.assertTrue(gate.quit)
+
+    def test_idle_placeholder_still_quits_with_detach_on(self):
+        gate = attach.DevinGate(detach=True)
+        gate.on_input(LEFT, 1.0)
+        self.assertEqual(gate.on_output(PH, 1.01), [("quit",)])
+
+    def test_text_in_prompt_still_forwards_with_detach_on(self):
+        gate = attach.DevinGate(detach=True, quiet_s=0.08)
+        gate.on_input(LEFT, 1.0)
+        gate.on_output(b"REDRAW hi", 1.01)
+        self.assertEqual(
+            gate.on_tick(1.2), [("write", b"REDRAW hi"), ("send", LEFT)]
+        )
+
+
 class DevinGateProbeTest(unittest.TestCase):
     def setUp(self):
         self.gate = attach.DevinGate(probe_s=0.4, quiet_s=0.08)

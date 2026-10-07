@@ -112,7 +112,7 @@ class TestTranscript(unittest.TestCase):
 
 class TestCommands(unittest.TestCase):
     """Devin sessions open under the cb-agents-attach supervisor
-    (`--devin --cwd DIR -- <devin argv>`) so ← returns to the dashboard."""
+    (`--devin-tmux [--session-id SID] --cwd DIR -- <devin argv>`) so ← returns to the dashboard."""
 
     @staticmethod
     def _split(cmd):
@@ -128,7 +128,7 @@ class TestCommands(unittest.TestCase):
             cmd = dash.devin_launch_cmd(prompt, "/tmp/my dir")
         sup, devin = self._split(cmd)
         self.assertTrue(sup[1].endswith("cb-agents-attach.py"), sup)
-        self.assertEqual(sup[2:], ["--devin", "--cwd", "/tmp/my dir"])
+        self.assertEqual(sup[2:], ["--devin-tmux", "--cwd", "/tmp/my dir"])
         self.assertEqual(devin, [dash.DEVIN_BIN, "--", prompt])
 
     def test_launch_extra_args_before_separator(self):
@@ -146,7 +146,7 @@ class TestCommands(unittest.TestCase):
         cmd = dash.devin_resume_cmd("sid 1", "/tmp/x")
         sup, devin = self._split(cmd)
         self.assertTrue(sup[1].endswith("cb-agents-attach.py"), sup)
-        self.assertEqual(sup[2:], ["--devin", "--cwd", "/tmp/x"])
+        self.assertEqual(sup[2:], ["--devin-tmux", "--session-id", "sid 1", "--cwd", "/tmp/x"])
         self.assertEqual(devin, [dash.DEVIN_BIN, "--resume", "sid 1"])
 
     def test_supervisor_accepts_the_generated_command(self):
@@ -159,12 +159,48 @@ class TestCommands(unittest.TestCase):
         spec.loader.exec_module(attach)
         import shlex
         argv = shlex.split(dash.devin_resume_cmd("abc", "/tmp"))[2:]
-        with mock.patch.object(attach, "supervise") as sup:
+        with mock.patch.object(attach, "open_in_tmux") as outer:
+            attach.main(argv)
+        args, kwargs = outer.call_args
+        self.assertEqual(args[0], "abc")
+        self.assertEqual(args[1], "/tmp")
+        self.assertEqual(args[2], [dash.DEVIN_BIN, "--resume", "abc"])
+
+    def test_outer_without_tmux_falls_back_to_plain_supervisor(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "attach", SCRIPTS_DIR / "cb-agents-attach.py"
+        )
+        attach = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(attach)
+        import shlex
+        argv = shlex.split(dash.devin_resume_cmd("abc", "/tmp"))[2:]
+        with mock.patch.object(attach.shutil, "which", return_value=None), \
+                mock.patch.object(attach, "supervise") as sup:
             attach.main(argv)
         (child,), kwargs = sup.call_args
         self.assertEqual(child, [dash.DEVIN_BIN, "--resume", "abc"])
         self.assertEqual(kwargs["cwd"], "/tmp")
         self.assertIsInstance(kwargs["gate"], attach.DevinGate)
+        self.assertFalse(kwargs["gate"].detach)
+
+    def test_inner_detach_needs_tmux_pane(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            "attach", SCRIPTS_DIR / "cb-agents-attach.py"
+        )
+        attach = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(attach)
+        argv = ["--devin", "--tmux-detach", "--cwd", "/tmp", "--", "devin"]
+        for pane, expected in (("%1", True), (None, False)):
+            env = {"TMUX_PANE": pane} if pane else {}
+            with mock.patch.dict(os.environ, env, clear=False), \
+                    mock.patch.object(attach.shutil, "which", return_value="/x/tmux"), \
+                    mock.patch.object(attach, "supervise") as sup:
+                if not pane:
+                    os.environ.pop("TMUX_PANE", None)
+                attach.main(argv)
+            self.assertEqual(sup.call_args[1]["gate"].detach, expected)
 
 
 class TestEnrich(unittest.TestCase):
