@@ -2980,17 +2980,23 @@ class Dashboard:
 
     def _resolve_latest_devin(self, token):
         """
-        Turn "devin:latest[:CAT]" into the id of the most recently active
-        Devin row, recording CAT as its category. Returns "" if none.
+        Turn "devin:latest[:CAT][@GID]" into the id of the most recently
+        active Devin row, recording CAT as its category and adding it to
+        job group GID. Categories are [A-Za-z][A-Za-z0-9-]* and group ids
+        are hex, so "@" is unambiguous. Returns "" if none.
         """
         devin_rows = [r for r in self.rows if r.get("backend") == "devin"]
         if not devin_rows:
             return ""
         latest = max(devin_rows, key=lambda r: r.get("updated", ""))
-        cat = token[len(DEVIN_LATEST):].lstrip(":")
+        rest, _, gid = token[len(DEVIN_LATEST):].partition("@")
+        cat = rest.lstrip(":")
         if cat:
             self.sidecar.setdefault(latest["id"], {})["category"] = cat
             _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        if gid:
+            self._add_job_to_group(gid, latest["id"])
+        if cat or gid:
             self._rebuild_rows()
         return latest["id"]
 
@@ -4798,11 +4804,13 @@ class Dashboard:
             return
         self._edit_and_launch("New Devin session — prompt", backend="devin")
 
-    def _launch_devin(self, cat, prompt):
+    def _launch_devin(self, cat, prompt, group_id=None):
         """Hand off to an interactive `devin -- <prompt>` session."""
         prompt, _images = prompt_with_attachments(prompt)
         cmd = devin_launch_cmd(prompt, os.getcwd())
         token = f"{DEVIN_LATEST}:{cat}" if cat else DEVIN_LATEST
+        if group_id:
+            token += f"@{group_id}"
         self._handoff_or_run(cmd, token)
 
     def _edit_and_launch(self, label, initial="", backend="claude"):
@@ -4816,6 +4824,7 @@ class Dashboard:
         longer exists, the editor reopens with the text intact and the
         missing path flashed so the marker can be fixed or removed.
         """
+        group_id = self._group_id_at_cursor()
         while True:
             prompt = self._edit_text(
                 label, multiline=True, required=True, confirm_cancel=True,
@@ -4843,9 +4852,9 @@ class Dashboard:
                 r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", stripped_prompt, count=1
             )
         if backend == "devin":
-            self._launch_devin(cat, stripped_prompt)
+            self._launch_devin(cat, stripped_prompt, group_id=group_id)
         else:
-            self._launch_job(cat, name, stripped_prompt)
+            self._launch_job(cat, name, stripped_prompt, group_id=group_id)
 
     def _original_prompt_for_row(self, row):
         """
@@ -4890,7 +4899,7 @@ class Dashboard:
             return
         self._edit_and_launch("Duplicate job — prompt", initial=initial)
 
-    def _launch_job(self, cat, name, prompt):
+    def _launch_job(self, cat, name, prompt, group_id=None):
         """
         Launch a named background job via `claude --bg --name`. The name
         carries the "[CAT] " prefix when a category was given, and the
@@ -4922,6 +4931,9 @@ class Dashboard:
         if new_id and cat:
             self.sidecar.setdefault(new_id, {})["category"] = cat
             _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        joined = None
+        if new_id and group_id:
+            joined = self._add_job_to_group(group_id, new_id)
         # Land the cursor on the new job: drop any filter that would hide
         # it, then select it by id.
         if new_id and self.search:
@@ -4930,7 +4942,10 @@ class Dashboard:
         self.reload()
         if new_id:
             self._select_by_id(new_id)
-        self.flash_msg = f"Launched: {full_name}"
+        if joined:
+            self.flash_msg = f"Launched: {full_name} → {joined['name']!r}"
+        else:
+            self.flash_msg = f"Launched: {full_name}"
         if images:
             self.flash_msg += f" (+{len(images)} image{'s' if len(images) > 1 else ''})"
 
@@ -5053,6 +5068,40 @@ class Dashboard:
             self.flash_msg = f"Copied: {name}"
         else:
             self.flash_msg = "Copy failed (pbcopy unavailable)"
+
+    def _group_id_at_cursor(self):
+        """Group id when the cursor is on a group header or member row."""
+        if not self.rows or not 0 <= self.cursor < len(self.rows):
+            return None
+        row = self.rows[self.cursor]
+        kind = row.get("kind")
+        if kind == ROW_JOBGROUP_HEADER:
+            return row["group_id"]
+        if kind == ROW_JOBGROUP_MEMBER:
+            for g in self.groups:
+                if row["id"] in g["jobs"]:
+                    return g["id"]
+        return None
+
+    def _add_job_to_group(self, gid, job_id):
+        """Append job_id to group gid and expand it. Returns the group, or
+        None when the group is gone or groups.json could not be written."""
+        group = next((g for g in self.groups if g["id"] == gid), None)
+        if group is None:
+            return None
+        updated = group
+        if job_id not in group["jobs"]:
+            updated = {**group, "jobs": group["jobs"] + [job_id]}
+        new_groups = [updated if g["id"] == gid else g for g in self.groups]
+        try:
+            _helper.write_groups(self.jobs_dir, new_groups)
+        except OSError as exc:
+            self.flash_msg = f"Could not write groups.json: {exc}"
+            return None
+        self.groups = new_groups
+        self.expanded_groups = self.expanded_groups | {gid}
+        self._persist_expanded_groups()
+        return updated
 
     def _selected_job_ids(self):
         """Action ids (whole chains) minus chain/group header pseudo-ids."""
@@ -6018,6 +6067,7 @@ class Dashboard:
             ("t/p (on header)", "Pin / unpin every job in the group"),
             ("c, +/- (on header)", "Mark the group itself current (members untouched)"),
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
+            ("", "n / Ctrl-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
         ]),
         ("Prioritise", [
