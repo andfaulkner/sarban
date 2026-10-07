@@ -13,6 +13,7 @@ import argparse
 import difflib
 import json
 import os
+import re
 import sqlite3
 import subprocess
 import sys
@@ -67,6 +68,38 @@ def parse_model(model_str, label=None):
     if fusion:
         display = "Fusion: " + display
     return display, effort
+
+
+CONTEXT_FOOTER_RE = re.compile(
+    r"Context:\s*([\d.]+)\s*([kKM]?)\s*/\s*([\d.]+)\s*([kKM]?)\s*tokens\s*\((\d+)%\)"
+)
+_UNITS = {"": 1, "k": 1_000, "K": 1_000, "M": 1_000_000}
+
+
+def parse_context_footer(text):
+    matches = CONTEXT_FOOTER_RE.findall(text or "")
+    if not matches:
+        return None
+    used, used_u, window, window_u, pct = matches[-1]
+    try:
+        return {
+            "pct": int(pct),
+            "used": int(float(used) * _UNITS[used_u]),
+            "window": int(float(window) * _UNITS[window_u]),
+        }
+    except ValueError:
+        return None
+
+
+def capture_pane(socket_path, session_name):
+    try:
+        res = subprocess.run(
+            ["tmux", "-S", socket_path, "capture-pane", "-p", "-t", "=" + session_name],
+            capture_output=True, text=True, timeout=1,
+        )
+        return res.stdout if res.returncode == 0 else ""
+    except Exception:
+        return ""
 
 
 def format_duration(seconds):
@@ -132,7 +165,7 @@ def render_line1(seg):
 
 
 def render_line2(seg):
-    pct = int(seg.get("pct", 0))
+    pct = min(100, int(seg.get("pct", 0)))
     bar, color = context_bar(pct)
     lines = ""
     added, removed = seg.get("added", 0), seg.get("removed", 0)
@@ -186,7 +219,7 @@ def _model_label(chat):
     return None
 
 
-def compute_segments(session_id, now=None):
+def compute_segments(session_id, now=None, tmux_session=None, socket=None):
     now = time.time() if now is None else now
     db = os.path.join(_data_dir(), "sessions.db")
     conn = sqlite3.connect(f"file:{db}?mode=ro", uri=True, timeout=1)
@@ -259,7 +292,16 @@ def compute_segments(session_id, now=None):
         added += a
         removed += r
 
-    window = int(os.environ.get("CB_DEVIN_CONTEXT_WINDOW") or 200000)
+    window = int(os.environ.get("CB_DEVIN_CONTEXT_WINDOW") or 1_000_000)
+    pct = int(ctx_tokens / window * 100) if ctx_node >= 0 and window > 0 else 0
+    ctx_source = "db"
+    footer = None
+    if socket:
+        footer = parse_context_footer(
+            capture_pane(socket, tmux_session or "devin-" + session_id)
+        )
+    if footer:
+        pct, ctx_source = footer["pct"], "footer"
     display, effort = parse_model(model, label)
     return {
         "model": display,
@@ -267,7 +309,8 @@ def compute_segments(session_id, now=None):
         "short_dir": short_dir(cwd),
         "acu": round(acu, 4),
         "active_seconds": active_seconds(stamps, now),
-        "pct": int(ctx_tokens / window * 100) if ctx_node >= 0 and window > 0 else 0,
+        "pct": pct,
+        "ctx_source": ctx_source,
         "added": added,
         "removed": removed,
         "branch": _git(cwd, "branch", "--show-current") if cwd else "",
@@ -283,7 +326,7 @@ def _cache_path(session_id):
     )
 
 
-def load_segments(session_id):
+def load_segments(session_id, tmux_session=None, socket=None):
     path = _cache_path(session_id)
     try:
         if time.time() - os.path.getmtime(path) < CACHE_TTL:
@@ -291,7 +334,7 @@ def load_segments(session_id):
                 return json.load(fh)
     except Exception:
         pass
-    seg = compute_segments(session_id)
+    seg = compute_segments(session_id, tmux_session=tmux_session, socket=socket)
     try:
         tmp = f"{path}.{os.getpid()}"
         with open(tmp, "w") as fh:
@@ -305,17 +348,19 @@ def load_segments(session_id):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--line", type=int, choices=(1, 2), required=True)
+    parser.add_argument("--socket", default=None)
     parser.add_argument("session")
     try:
         args = parser.parse_args(argv)
     except SystemExit:
         print(FALLBACK_LINE1)
         return 0
+    tmux_session = args.session
     session_id = args.session
     if session_id.startswith("devin-"):
         session_id = session_id[len("devin-"):]
     try:
-        seg = load_segments(session_id)
+        seg = load_segments(session_id, tmux_session=tmux_session, socket=args.socket)
         print(render_line1(seg) if args.line == 1 else render_line2(seg))
     except Exception:
         print(FALLBACK_LINE1 if args.line == 1 else "")
