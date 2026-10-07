@@ -354,10 +354,7 @@ class DashboardTests(unittest.TestCase):
     def test_unknown_group_ids_not_persisted(self):
         self.prefs.write_text(json.dumps({"expanded_groups": ["g1", "stale"]}))
         d = FakeDash(JOBS, self.GROUPS)
-        d.goto(dash.ROW_JOBGROUP_HEADER)
-        d._toggle_expand()
-        d.goto(dash.ROW_JOBGROUP_HEADER)
-        d._toggle_expand()
+        d._toggle_group("g1")
         d._toggle_group("g1")
         self.assertEqual(self.stored(), ["g1"])
 
