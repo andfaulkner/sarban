@@ -2438,6 +2438,8 @@ class Dashboard:
     groups = ()
     expanded_groups = frozenset()
     group_picker_sort = "created"
+    tab = TAB_JOBS
+    prs_fetched_at = None
 
     def __init__(self, stdscr, paths, resume_file=None, select_id="",
                  tab=TAB_JOBS):
