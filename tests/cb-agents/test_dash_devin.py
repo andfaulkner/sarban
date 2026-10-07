@@ -307,6 +307,8 @@ class TestSidecarHelpers(unittest.TestCase):
                 pass
 
             _start_mem_map = dash.Dashboard._start_mem_map
+            _mem_map_thread = None
+            _mem_map_rerun = False
 
         sidecar = {"gone": {"backend": "devin", "archivedAt": "2025-01-01"}}
         d = Reloader()
