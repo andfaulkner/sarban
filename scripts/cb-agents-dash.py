@@ -1974,6 +1974,16 @@ class Dashboard:
         except curses.error:
             pass
 
+    def _disable_mouse(self):
+        """
+        Turn mouse reporting off so the terminal's own drag-select (and
+        its copy) works again - used while the prompt editor is open.
+        """
+        try:
+            curses.mousemask(0)
+        except curses.error:
+            pass
+
     def _enable_bracketed_paste(self):
         sys.stdout.write("\x1b[?2004h")
         sys.stdout.flush()
@@ -3243,6 +3253,9 @@ class Dashboard:
           (see discover_skills). ↑/↓ pick, Tab or Enter accept (Enter
           submits once the word already is a listed name), Esc hides the
           popup until the word changes.
+        - Ctrl-Y copies the whole text to the clipboard. Mouse reporting
+          is off while the editor is open, so dragging over the box
+          selects text the normal terminal way and Cmd-C copies it.
         - allow_images: Ctrl-V saves the clipboard image to a file and
           inserts an "[image: /path]" marker at the cursor (see
           clipboard_image_to_file); a paste that is just the path of an
@@ -3257,6 +3270,7 @@ class Dashboard:
             prefs = _load_dash_prefs()
             self._ac_expand = prefs.get("skill_desc_expanded", True)
         curses.curs_set(1)
+        self._disable_mouse()
         if multiline:
             # The tty translates CR to LF by default, which makes Enter (CR)
             # and iTerm2's Shift-Enter mapping (bare LF) arrive as the same
@@ -3359,6 +3373,8 @@ class Dashboard:
                             self._ac_expand = not self._ac_expand
                         elif decoded == 22 and allow_images:  # Ctrl-V via CSI
                             buf, cur = self._attach_clipboard_image(buf, cur)
+                        elif decoded == 25:  # Ctrl-Y via CSI
+                            self._copy_editor_text(buf)
                         elif decoded == 32:  # Shift-Space via CSI
                             buf = buf[:cur] + " " + buf[cur:]
                             cur += 1
@@ -3378,6 +3394,8 @@ class Dashboard:
                     cur += 1
                 elif ch == 22 and allow_images:  # Ctrl-V: attach clipboard image
                     buf, cur = self._attach_clipboard_image(buf, cur)
+                elif ch == 25:  # Ctrl-Y: copy the whole text
+                    self._copy_editor_text(buf)
                 elif ch == 23:  # Ctrl-W: delete word left
                     buf, cur = delete_word_left(buf, cur)
                 elif ch in (127, curses.KEY_BACKSPACE, 8):
@@ -3418,6 +3436,17 @@ class Dashboard:
                 curses.nl()
             self._ac = None
             curses.curs_set(0)
+            self._enable_mouse()
+
+    def _copy_editor_text(self, buf):
+        """Ctrl-Y in the editor: put the whole buffer on the clipboard."""
+        if not buf:
+            self.flash_msg = "Nothing to copy"
+        elif _copy_to_clipboard(buf):
+            n = buf.count("\n") + 1
+            self.flash_msg = f"Copied prompt ({n} line{'s' if n != 1 else ''})"
+        else:
+            self.flash_msg = "Copy failed (pbcopy unavailable)"
 
     def _attach_clipboard_image(self, buf, cur):
         """
@@ -3685,7 +3714,8 @@ class Dashboard:
 
     JOB_EDITOR_HINT = (
         "Enter=launch · Shift-Enter=newline · Ctrl-V=attach clipboard image · "
-        "[CAT] prefix sets category · /skill autocompletes · Esc=cancel"
+        "Ctrl-Y=copy prompt · [CAT] prefix sets category · /skill autocompletes · "
+        "Esc=cancel"
     )
 
     def _action_new_job(self):
@@ -4442,6 +4472,8 @@ class Dashboard:
             ("Ctrl-N", "New Devin session (interactive)"),
             ("d", "Duplicate: relaunch with the same prompt"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
+            ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
+            ("", "(mouse drag-select also works while the editor is open)"),
             ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
             ("K", "Stop a running job"),
             ("a", "Archive (done / failed / stopped only)"),

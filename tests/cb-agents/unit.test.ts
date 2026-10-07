@@ -12,6 +12,7 @@ const DASH_DEVIN_TESTS = join(__dirname, "test_dash_devin.py");
 const DASH_RATE_TESTS = join(__dirname, "test_dash_rate_limits.py");
 const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
+const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
 const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
 const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
@@ -881,6 +882,13 @@ describe("dash", () => {
   it("auto-refresh unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_REFRESH_TESTS]);
+    // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("editor copy unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_EDITOR_COPY_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
@@ -1974,6 +1982,8 @@ def run_editor(keys, multiline=True, initial=""):
     d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
     d._draw_editor = lambda *a, **k: flashes.append(d.flash_msg)
     d._confirm = lambda *a, **k: True
+    d._disable_mouse = lambda: None
+    d._enable_mouse = lambda: None
     d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
     out = d._edit_text("t", multiline=multiline, initial=initial, allow_empty=True)
     return out, [f for f in flashes if f]
@@ -2082,6 +2092,8 @@ def run_wide(keys):
     d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
     d._draw_editor = lambda *a, **k: None
     d._confirm = lambda *a, **k: True
+    d._disable_mouse = lambda: None
+    d._enable_mouse = lambda: None
     d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
     return d._edit_text("t", multiline=True, allow_empty=True)
 # type 25 chars, Home (line start), ↓ (to visual row 2), insert "|"
@@ -2148,6 +2160,8 @@ def run_ac(keys):
     d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
     d._draw_editor = lambda *a, **k: popups.append(d._ac)
     d._confirm = lambda *a, **k: True
+    d._disable_mouse = lambda: None
+    d._enable_mouse = lambda: None
     d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
     out = d._edit_text("t", multiline=True, allow_empty=True, complete_slash=True)
     return out, popups
