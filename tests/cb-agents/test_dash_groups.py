@@ -321,6 +321,34 @@ class FoldTests(unittest.TestCase):
         rows = rows_for(jobs=jobs, groups=[group("g1", "Grp", ["a", "b"])], expanded=["g1"])
         self.assertEqual([r["id"] for r in rows], ["x", "jobgroup:g1", "b", "a", "y"])
 
+    def test_hoisting_applies_within_each_member_tier_of_current_group(self):
+        jobs = [
+            job("cur_done", "2026-01-01T09:00:00Z"),
+            job("cur_open", "2026-01-01T08:00:00Z", state="open"),
+            job("pin_done", "2026-01-01T07:00:00Z"),
+            job("pin_blocked", "2026-01-01T06:00:00Z", state="blocked"),
+            job("std_stopped", "2026-01-01T05:00:00Z", state="stopped"),
+            job("std_open", "2026-01-01T04:00:00Z", state="open"),
+        ]
+        ids = [j["_id"] for j in jobs]
+        expected = [
+            "cur_open", "cur_done", "pin_blocked", "pin_done",
+            "std_open", "std_stopped",
+        ]
+        for current in (False, True):
+            with self.subTest(group_current=current):
+                rows = rows_for(
+                    jobs=jobs,
+                    groups=[{**group("g1", "Grp", ids), "current": current}],
+                    expanded=["g1"], pins=["pin_done", "pin_blocked"],
+                    current_set={"cur_done", "cur_open"},
+                )
+                members = [
+                    r["id"] for r in rows
+                    if r["kind"] == dash.ROW_JOBGROUP_MEMBER
+                ]
+                self.assertEqual(members, expected)
+
 
 class PrefsTests(unittest.TestCase):
     def setUp(self):
