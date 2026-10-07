@@ -55,6 +55,7 @@ Tests (`tests/cb-agents/`)
 - [x] tmux-hosted Devin detach/adopt and gate behaviour tests [b76c251]
 - [x] `blocked` (waiting on `ask_user_question`) detection tests (`test_dash_devin_input.py`) [e0c58b2]; `test_dash_devin` mock updated for the `_devin_sessions` tuple return [b88b0a6]
 - [x] Bypass-mode default launch argv tests for the dashboard and `cb bg --devin` [de25f93]
+- [x] Devin prompt delivered as a `## Task` block + sessions that greet instead of starting show `blocked` (prompt overlooked between rules and the 159K-char skills block)
 - [x] Shared-session detach tests - presser selection and `@cb_last_client` fallback (`test_attach_gate.py`) [3681c62, 1953d4c]
 - [x] Devin tmux statusline unit tests (`test_devin_statusline.py`) [16a0e35]
 
