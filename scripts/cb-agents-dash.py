@@ -1727,9 +1727,41 @@ def format_row_plain(row, max_name=55, hidden=None):
     return "".join(parts)
 
 
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
 def _shell_quote(s):
-    """Quote a string for safe embedding in a shell command."""
-    return shlex.quote(s)
+    """Quote a string for safe embedding in a shell command.
+
+    The commands built here go through the bash wrapper loop's resume
+    file, which is line-based (line 1 = command, line 2 = job to
+    re-select), so the quoted form must never contain a raw newline.
+    shlex.quote keeps newlines verbatim inside '...'; a string with a
+    newline or any other control character is therefore emitted as
+    bash's $'...' form, where they become \\n, \\t, \\xHH escapes.
+    Everything else keeps shlex.quote's output.
+    """
+    if not _CONTROL_CHAR_RE.search(s):
+        return shlex.quote(s)
+    out = []
+    for ch in s:
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == "'":
+            out.append("\\'")
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            # Always two hex digits so a following hex-digit character
+            # can't be read as part of the escape.
+            out.append(f"\\x{ord(ch):02x}")
+        else:
+            out.append(ch)
+    return "$'" + "".join(out) + "'"
 
 
 def _strip_ansi_text(s):
