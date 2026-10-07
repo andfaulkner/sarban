@@ -1200,10 +1200,15 @@ def _jobgroup_header_text(row):
     return text
 
 
+def _member_tier(e):
+    """A member's own tier; group_current hoists the header, not its members."""
+    return 2 if e["current"] else 1 if e["pinned"] else 0
+
+
 def _hoist_open_members(members):
-    """Open/blocked members float to the top of their group, under its pinned/current ones."""
+    """Within each tier (current > pinned > rest), open/blocked members come first."""
     return sorted(
-        members, key=lambda e: (-_tier(e), e["state"] not in OPEN_STATES)
+        members, key=lambda e: (-_member_tier(e), e["state"] not in OPEN_STATES)
     )
 
 
