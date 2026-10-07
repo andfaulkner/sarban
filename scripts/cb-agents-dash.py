@@ -1631,6 +1631,10 @@ def format_row_plain(row, max_name=55, hidden=None):
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
         return f"{icon_part}  {arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
+    if row["kind"] == ROW_JOBGROUP_HEADER:
+        arrow = "▾" if row.get("expanded") else "▸"
+        icon_part = icon_cell_for_row(row) if icon_visible else ""
+        return f"{icon_part}  {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     parts = [icon_cell_for_row(row)] if icon_visible else []
     parts.append(row_indent(row))
     if "id" not in hidden:
@@ -1714,6 +1718,22 @@ def _save_expanded_chains(names):
     """Persist the expanded-chain set (sorted, so the file stays stable)."""
     prefs = _load_dash_prefs()
     prefs["expanded_chains"] = sorted(names)
+    _save_dash_prefs(prefs)
+
+
+def _load_expanded_groups(prefs=None):
+    """Job-group ids that were expanded when the dashboard last exited."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("expanded_groups", [])
+    if not isinstance(stored, list):
+        return set()
+    return {n for n in stored if isinstance(n, str)}
+
+
+def _save_expanded_groups(ids):
+    prefs = _load_dash_prefs()
+    prefs["expanded_groups"] = sorted(ids)
     _save_dash_prefs(prefs)
 
 COLOR_CHOICES = OrderedDict([
@@ -3357,6 +3377,24 @@ class Dashboard:
                 y, x, text[:max(0, w - x)],
                 attr | curses.color_pair(C_CYAN)
             )
+            return
+
+        if kind == ROW_JOBGROUP_HEADER:
+            expanded = row.get("expanded")
+            arrow = "▾" if expanded else "▸"
+            sel_mark = "●" if is_sel else " "
+            icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
+            prefix = f"{icon_part}  {sel_mark} "
+            glyph = f"{arrow} {JOBGROUP_HEADER_GLYPH} "
+            text = _jobgroup_header_text(row)
+            attr = curses.A_BOLD if expanded else curses.A_DIM
+            if is_cursor:
+                attr |= curses.A_REVERSE
+            magenta = curses.color_pair(C_MAGENTA)
+            self._safe_addstr(y, 0, prefix, attr)
+            self._safe_addstr(y, len(prefix), glyph, attr | magenta)
+            x = len(prefix) + len(glyph)
+            self._safe_addstr(y, x, text[:max(0, w - x)], attr | magenta)
             return
 
         state = row["state"]
