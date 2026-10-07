@@ -47,6 +47,7 @@ import subprocess
 import sys
 import textwrap
 import time
+import unicodedata
 from collections import Counter, OrderedDict
 from pathlib import Path
 
@@ -116,6 +117,16 @@ def auto_refresh_secs():
         return AUTO_REFRESH_SECS
     return secs if secs > 0 else 0
 
+# Devin rows carry this in the 2-cell left margin; same width as the blank
+# margin, so column offsets stay identical for both backends.
+DEVIN_GLYPH = "☁️"
+
+
+def row_indent(row):
+    margin = DEVIN_GLYPH if row.get("backend") == "devin" else "  "
+    return ("    " if row.get("indent") else "") + margin
+
+
 # Column-header layout for the job table. Concatenated labels must render the
 # exact header line; the second element is the SORT_MODES key a mouse click on
 # that segment activates (None = not sortable). Header labels and the row
@@ -180,7 +191,7 @@ def job_row_parts(row, width, hidden=None):
     """
     if hidden is None:
         hidden = set()
-    indent = "      " if row.get("indent") else "  "
+    indent = row_indent(row)
     sel_mark = "●" if row.get("_selected") else " "
 
     prefix = indent + sel_mark + "   "
@@ -275,14 +286,60 @@ def line_down(buf, cur):
     return min(next_ls + col, line_end(buf, next_ls))
 
 
+def char_width(c):
+    """
+    Terminal columns a character occupies: 0 for combining and format
+    characters (accents, ZWJ, variation selectors) and controls, 2 for
+    wide/fullwidth (emoji, CJK), else 1.
+    """
+    cat = unicodedata.category(c)
+    if cat in ("Mn", "Me", "Cf", "Cc"):
+        return 0
+    return 2 if unicodedata.east_asian_width(c) in ("W", "F") else 1
+
+
+def display_width(s):
+    """Terminal columns `s` occupies (see char_width)."""
+    return sum(char_width(c) for c in s)
+
+
+def strip_control_chars(text, keep="\n"):
+    """Drop control characters (category Cc) except those in `keep`."""
+    return "".join(
+        c for c in text if c in keep or unicodedata.category(c) != "Cc"
+    )
+
+
+def _latin1_to_utf8(s):
+    """
+    Reassemble text read byte-by-byte through curses getch (each byte
+    stored as chr(byte)) into real UTF-8 characters, so emoji and
+    accents pasted into the editor survive. Bytes that are not valid
+    UTF-8 become U+FFFD rather than being lost.
+    """
+    return s.encode("latin-1", "ignore").decode("utf-8", "replace")
+
+
+def utf8_tail_length(lead):
+    """Continuation bytes that follow a UTF-8 lead byte, or 0 if not one."""
+    if 0xC2 <= lead <= 0xDF:
+        return 1
+    if 0xE0 <= lead <= 0xEF:
+        return 2
+    if 0xF0 <= lead <= 0xF4:
+        return 3
+    return 0
+
+
 def wrap_segments(buf, width):
     """
     Soft-wrap buf for display at `width` columns. Returns a list of
     (start, end, final) index ranges into buf, one per visual row: each
-    logical line (split on "\n") is cut into chunks no longer than width,
-    breaking after the last space that fits when there is one. `final` is
-    True for the last row of a logical line (its end is the "\n" or the
-    end of the buffer). An empty buffer yields a single empty row.
+    logical line (split on "\n") is cut into chunks no wider than width
+    display columns (see display_width), breaking after the last space
+    that fits when there is one. `final` is True for the last row of a
+    logical line (its end is the "\n" or the end of the buffer). An
+    empty buffer yields a single empty row.
     """
     width = max(1, width)
     segs = []
@@ -292,10 +349,20 @@ def wrap_segments(buf, width):
         nl = buf.find("\n", pos)
         line_end_ = n if nl < 0 else nl
         start = pos
-        while line_end_ - start > width:
-            cut = buf.rfind(" ", start + 1, start + width + 1)
+        while True:
+            # Walk forward until one more character would overflow the row.
+            cols, i = 0, start
+            while i < line_end_:
+                cw = char_width(buf[i])
+                if cols + cw > width and i > start:
+                    break
+                cols += cw
+                i += 1
+            if i >= line_end_:
+                break
+            cut = buf.rfind(" ", start + 1, i + 1)
             if cut < 0:
-                cut = start + width
+                cut = i
             else:
                 cut += 1  # the space stays on this row
             segs.append((start, cut, False))
@@ -306,33 +373,49 @@ def wrap_segments(buf, width):
         pos = nl + 1
 
 
-def cursor_rowcol(segs, cur):
-    """Visual (row, col) of buffer offset cur within wrap_segments output."""
+def cursor_rowcol(buf, segs, cur):
+    """
+    Visual (row, col) of buffer offset cur within wrap_segments output.
+    col is in display columns, so the cursor sits after an emoji's two
+    cells rather than one.
+    """
     for row, (start, end, final) in enumerate(segs):
         if start <= cur < end or (final and cur == end):
-            return row, cur - start
+            return row, display_width(buf[start:cur])
     row = len(segs) - 1
-    return row, segs[row][1] - segs[row][0]
+    start, end, _ = segs[row]
+    return row, display_width(buf[start:end])
 
 
-def offset_at(segs, row, col):
-    """Buffer offset for a visual (row, col), clamped to that row."""
+def offset_at(buf, segs, row, col):
+    """
+    Buffer offset for a visual (row, display col), clamped to that row.
+    Lands on a character boundary: a column inside a wide character
+    maps to the offset before it.
+    """
     row = max(0, min(len(segs) - 1, row))
     start, end, final = segs[row]
-    max_col = end - start if final else max(0, end - start - 1)
-    return start + max(0, min(col, max_col))
+    last = end if final else max(start, end - 1)
+    cols, i = 0, start
+    while i < last:
+        cw = char_width(buf[i])
+        if cols + cw > col:
+            break
+        cols += cw
+        i += 1
+    return i
 
 
 def visual_up(buf, cur, width):
     segs = wrap_segments(buf, width)
-    row, col = cursor_rowcol(segs, cur)
-    return cur if row == 0 else offset_at(segs, row - 1, col)
+    row, col = cursor_rowcol(buf, segs, cur)
+    return cur if row == 0 else offset_at(buf, segs, row - 1, col)
 
 
 def visual_down(buf, cur, width):
     segs = wrap_segments(buf, width)
-    row, col = cursor_rowcol(segs, cur)
-    return cur if row >= len(segs) - 1 else offset_at(segs, row + 1, col)
+    row, col = cursor_rowcol(buf, segs, cur)
+    return cur if row >= len(segs) - 1 else offset_at(buf, segs, row + 1, col)
 
 
 # ── Slash-command (skill) autocompletion ───────────────────────────────────
@@ -1235,8 +1318,7 @@ def format_row_plain(row, max_name=55, hidden=None):
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         return f"  {arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
-    indent = "      " if row.get("indent") else "  "
-    parts = [indent]
+    parts = [row_indent(row)]
     if "id" not in hidden:
         parts.append(f"{row['id'][:8]} ")
     if "state" not in hidden:
@@ -1908,7 +1990,9 @@ class Dashboard:
                 continue
             if 0 <= byte <= 255:
                 buf.append(chr(byte))
-        self._paste_buf += "".join(buf)
+        # Decode once the whole paste is in hand: a multi-byte character
+        # can straddle the first burst and this drain.
+        self._paste_buf = _latin1_to_utf8(self._paste_buf + "".join(buf))
 
     def _read_current(self):
         """Read current.json from the jobs directory."""
@@ -2158,7 +2242,7 @@ class Dashboard:
             end = "\x1b[201~"
             idx = content.find(end)
             if idx >= 0:
-                self._paste_buf = content[:idx]
+                self._paste_buf = _latin1_to_utf8(content[:idx])
             else:
                 self._paste_buf = content
                 self._drain_paste()
@@ -3212,7 +3296,7 @@ class Dashboard:
                             text = text.replace("\r\n", "\n").replace("\r", "\n")
                         else:
                             text = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
-                        text = "".join(c for c in text if c == "\n" or (32 <= ord(c) <= 126))
+                        text = strip_control_chars(text)
                         nlines = text.count("\n")
                         buf = buf[:cur] + text + buf[cur:]
                         cur += len(text)
@@ -3310,6 +3394,12 @@ class Dashboard:
                 elif 32 <= ch <= 126:
                     buf = buf[:cur] + chr(ch) + buf[cur:]
                     cur += 1
+                elif utf8_tail_length(ch):
+                    # A typed emoji or accented letter arrives as its
+                    # UTF-8 bytes one getch at a time; read the rest.
+                    text = self._read_utf8_tail(ch)
+                    buf = buf[:cur] + text + buf[cur:]
+                    cur += len(text)
                 else:
                     # Terminfo-translated alt-arrows arrive as extended
                     # keycodes with no python constant — match by name.
@@ -3327,6 +3417,23 @@ class Dashboard:
             self._ac = None
             curses.curs_set(0)
             self._enable_mouse()
+
+    def _read_utf8_tail(self, lead):
+        """
+        Finish reading a UTF-8 character whose lead byte `lead` was just
+        read. Returns the decoded character, or "" if the continuation
+        bytes did not arrive (getch timeout) or were not valid UTF-8.
+        """
+        raw = bytes([lead])
+        for _ in range(utf8_tail_length(lead)):
+            nxt = self._getch()
+            if not (0x80 <= nxt <= 0xBF):
+                return ""
+            raw += bytes([nxt])
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return ""
 
     def _copy_editor_text(self, buf):
         """Ctrl-Y in the editor: put the whole buffer on the clipboard."""
@@ -3480,11 +3587,11 @@ class Dashboard:
             self._safe_addstr(
                 h - 1, len(prefix), buf[off:off + max_text]
             )
-            cy, cx = h - 1, min(w - 1, len(prefix) + cur - off)
+            cy, cx = h - 1, min(w - 1, len(prefix) + display_width(buf[off:cur]))
         else:
             width = self._editor_width()
             segs = wrap_segments(buf, width)
-            cl, col = cursor_rowcol(segs, cur)
+            cl, col = cursor_rowcol(buf, segs, cur)
             box_h = min(self.MAX_EDIT_LINES, max(3, len(segs)))
             top = max(0, h - box_h - 2)
             voff = max(0, cl - box_h + 1)
@@ -3523,9 +3630,11 @@ class Dashboard:
                 for ms, me in marks:  # [image: …] markers stand out
                     a, b = max(start, ms), min(end, me)
                     if a < b:
-                        self._safe_addstr(y, 2 + a - start, buf[a:b], mark_attr)
+                        self._safe_addstr(
+                            y, 2 + display_width(buf[start:a]), buf[a:b], mark_attr
+                        )
                 if li == 0 and ghost:
-                    gcol = 2 + (end - start)
+                    gcol = 2 + display_width(buf[start:end])
                     if gcol < w - 2:
                         self._safe_addstr(
                             y, gcol, ghost[: w - gcol - 1],
@@ -4396,7 +4505,7 @@ class Dashboard:
         ]),
         ("Open a job", [
             ("Enter / → / click", "Attach in Claude (← returns here)"),
-            ("", "On a Devin row: resume it with `devin --resume`"),
+            ("", "On a Devin row (☁️ in the left margin): resume it with `devin --resume`"),
             ("v", "Peek at the transcript without leaving"),
         ]),
         ("Chain accordions", [

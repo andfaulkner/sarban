@@ -14,6 +14,7 @@ const DASH_RATE_TESTS = join(__dirname, "test_dash_rate_limits.py");
 const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
+const DASH_EDITOR_UNICODE_TESTS = join(__dirname, "test_dash_editor_unicode.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
 const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
 const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
@@ -949,6 +950,12 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
+  it("editor unicode (emoji paste) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_EDITOR_UNICODE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
   it("--render-json produces valid JSON rows", async () => {
     makeJob("aaaa1111", { name: "Alpha", state: "done" });
     makeJob("bbbb2222", { name: "Beta", state: "failed" });
@@ -1561,6 +1568,33 @@ print("ROW=" + full)
     expect(stdout).toContain("ROW_ALIGN=True");
   });
 
+  it("devin rows put the cloud glyph in the left margin without shifting columns", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+G = mod.DEVIN_GLYPH
+base = {"kind": mod.ROW_JOB, "id": "job-aaaa1111", "state": "done",
+        "date_display": "26-07-30 14:32", "age": "<1d", "mem": "42M",
+        "category": "PAYM", "pinned": False, "name": "Some job", "indent": 0}
+dev = dict(base, backend="devin")
+cla = dict(base, backend="claude")
+dp = mod.job_row_parts(dev, 120)
+cp = mod.job_row_parts(cla, 120)
+dind = mod.job_row_parts(dict(dev, indent=1), 120)[0]
+dplain = mod.format_row_plain(dev)
+cplain = mod.format_row_plain(cla)
+print("A=" + str(dp[0].startswith(G)))
+print("B=" + str(len(dp[0]) == len(cp[0])))
+print("C=" + str(dp[1:] == cp[1:]))
+print("D=" + str(dplain.startswith(G) and cplain.startswith("  ") and len(dplain) == len(cplain)))
+print("E=" + str(dind.startswith("    " + G)))
+`]);
+    for (const k of ["A", "B", "C", "D", "E"]) expect(stdout).toContain(k + "=True");
+  });
+
   it("AIW (blue), PR (magenta) and C (black on white) categories have dedicated colours in dash and CLI list", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
@@ -2020,6 +2054,8 @@ spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 mod.curses.curs_set = lambda *_: None
+mod.curses.nonl = lambda *_: None
+mod.curses.nl = lambda *_: None
 
 class FakeScr:
     def __init__(self, keys): self.keys = list(keys)
@@ -2037,6 +2073,8 @@ def run_editor(keys, multiline=True, initial=""):
     d._getch = types.MethodType(mod.Dashboard._getch, d)
     d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
     d._draw_editor = lambda *a, **k: flashes.append(d.flash_msg)
+    d._keylog = lambda *a, **k: None
+    d.decode_csi_key = mod.Dashboard.decode_csi_key
     d._confirm = lambda *a, **k: True
     d._disable_mouse = lambda: None
     d._enable_mouse = lambda: None
@@ -2053,14 +2091,14 @@ def esc(*bytes_): return [ESC, *bytes_, -1]
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
 import curses
-print("ESC_DEL=" + repr(run_editor(typed("hello big world") + esc(0x7f) + [10])[0]))
-print("ESC_BS=" + repr(run_editor(typed("hello big world") + esc(0x08) + [10])[0]))
-print("ESC_KEYBS=" + repr(run_editor(typed("hello big world") + esc(curses.KEY_BACKSPACE) + [10])[0]))
-print("CTRL_W=" + repr(run_editor(typed("hello big world") + [23, 23, 10])[0]))
+print("ESC_DEL=" + repr(run_editor(typed("hello big world") + esc(0x7f) + [13])[0]))
+print("ESC_BS=" + repr(run_editor(typed("hello big world") + esc(0x08) + [13])[0]))
+print("ESC_KEYBS=" + repr(run_editor(typed("hello big world") + esc(curses.KEY_BACKSPACE) + [13])[0]))
+print("CTRL_W=" + repr(run_editor(typed("hello big world") + [23, 23, 13])[0]))
 # alt-backspace must NOT be taken as a lone Esc (which would cancel → None)
-print("NOT_CANCELLED=" + str(run_editor(typed("abc") + esc(curses.KEY_BACKSPACE) + [10])[0] is not None))
+print("NOT_CANCELLED=" + str(run_editor(typed("abc") + esc(curses.KEY_BACKSPACE) + [13])[0] is not None))
 # an unknown sequence is reported, not swallowed silently
-out, flashes = run_editor(typed("abc") + esc(*b"[1;7Z") + [10])
+out, flashes = run_editor(typed("abc") + esc(*b"[1;7Z") + [13])
 print("UNKNOWN_FLASH=" + (flashes[-1] if flashes else ""))
 print("UNKNOWN_KEEPS_TEXT=" + repr(out))
 print("DELETE_WORD_FN=" + repr(mod.delete_word_left("one two  ", 9)))
@@ -2080,7 +2118,7 @@ print("DELETE_WORD_FN=" + repr(mod.delete_word_left("one two  ", 9)))
     const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
 # Type "abc def", jump to line start, insert "X", jump to end, insert "Y".
 def probe(start_seq, end_seq):
-    keys = typed("abc def") + esc(*start_seq) + typed("X") + esc(*end_seq) + typed("Y") + [10]
+    keys = typed("abc def") + esc(*start_seq) + typed("X") + esc(*end_seq) + typed("Y") + [13]
     return run_editor(keys)[0]
 print("CMD=" + repr(probe(b"[1;9D", b"[1;9C")))
 print("SHIFT=" + repr(probe(b"[1;2D", b"[1;2C")))
@@ -2088,8 +2126,8 @@ print("RAW_HOME_END=" + repr(probe(b"[H", b"[F")))
 print("SS3_HOME_END=" + repr(probe(b"OH", b"OF")))
 print("VT_HOME_END=" + repr(probe(b"[1~", b"[4~")))
 # alt-left is still a word move: from the end, alt-left lands before "def"
-print("ALT_WORD=" + repr(run_editor(typed("abc def") + esc(*b"[1;3D") + typed("X") + [10])[0]))
-print("META_B=" + repr(run_editor(typed("abc def") + esc(ord("b")) + typed("X") + [10])[0]))
+print("ALT_WORD=" + repr(run_editor(typed("abc def") + esc(*b"[1;3D") + typed("X") + [13])[0]))
+print("META_B=" + repr(run_editor(typed("abc def") + esc(ord("b")) + typed("X") + [13])[0]))
 `]);
     expect(stdout).toContain("CMD='Xabc defY'");
     expect(stdout).toContain("SHIFT='Xabc defY'");
@@ -2104,14 +2142,14 @@ print("META_B=" + repr(run_editor(typed("abc def") + esc(ord("b")) + typed("X") 
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
 def nl(seq_keys):
-    return run_editor(typed("one") + seq_keys + typed("two") + [10])[0]
+    return run_editor(typed("one") + seq_keys + typed("two") + [13])[0]
 print("CSI_U=" + repr(nl(esc(*b"[13;2u"))))
 print("XTERM=" + repr(nl(esc(*b"[27;2;13~"))))
 print("ESC_CR=" + repr(nl(esc(13))))
 print("CTRL_N=" + repr(nl([14])))
-print("ENTER_SUBMITS=" + repr(run_editor(typed("one") + [10] + typed("ignored"))[0]))
+print("ENTER_SUBMITS=" + repr(run_editor(typed("one") + [13] + typed("ignored"))[0]))
 # single-line editors never take a newline
-print("SINGLE_LINE=" + repr(run_editor(typed("one") + esc(*b"[13;2u") + typed("two") + [10], multiline=False)[0]))
+print("SINGLE_LINE=" + repr(run_editor(typed("one") + esc(*b"[13;2u") + typed("two") + [13], multiline=False)[0]))
 `]);
     expect(stdout).toContain("CSI_U='one\\ntwo'");
     expect(stdout).toContain("XTERM='one\\ntwo'");
@@ -2132,8 +2170,8 @@ print("ROWS=" + repr(rows))
 print("FINALS=" + repr([f for _, _, f in segs]))
 print("EMPTY=" + repr(mod.wrap_segments("", 10)))
 # cursor at the wrap point belongs to the next visual row, col 0
-print("CUR_AT_BREAK=" + repr(mod.cursor_rowcol(segs, 10)))
-print("CUR_END=" + repr(mod.cursor_rowcol(segs, len(buf))))
+print("CUR_AT_BREAK=" + repr(mod.cursor_rowcol(buf, segs, 10)))
+print("CUR_END=" + repr(mod.cursor_rowcol(buf, segs, len(buf))))
 # visual up/down keep the column and clamp to the row length
 print("DOWN_FROM_0=" + str(mod.visual_down(buf, 2, 10)))       # "the quick " -> "brown fox " col 2
 print("UP_FROM_ROW1=" + str(mod.visual_up(buf, 12, 10)))       # back to row 0 col 2
@@ -2147,13 +2185,15 @@ def run_wide(keys):
     d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
     d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
     d._draw_editor = lambda *a, **k: None
+    d._keylog = lambda *a, **k: None
+    d.decode_csi_key = mod.Dashboard.decode_csi_key
     d._confirm = lambda *a, **k: True
     d._disable_mouse = lambda: None
     d._enable_mouse = lambda: None
     d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
     return d._edit_text("t", multiline=True, allow_empty=True)
 # type 25 chars, Home (line start), ↓ (to visual row 2), insert "|"
-out = run_wide(typed("the quick brown fox jumps") + [curses.KEY_HOME, curses.KEY_DOWN] + typed("|") + [10])
+out = run_wide(typed("the quick brown fox jumps") + [curses.KEY_HOME, curses.KEY_DOWN] + typed("|") + [13])
 print("EDIT_DOWN=" + repr(out))
 `]);
     expect(stdout).toContain("ROWS=['the quick ', 'brown fox ', 'jumps', 'xxxxxxxxxx', 'xx', 'end']");
@@ -2215,24 +2255,26 @@ def run_ac(keys):
     d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
     d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
     d._draw_editor = lambda *a, **k: popups.append(d._ac)
+    d._keylog = lambda *a, **k: None
+    d.decode_csi_key = mod.Dashboard.decode_csi_key
     d._confirm = lambda *a, **k: True
     d._disable_mouse = lambda: None
     d._enable_mouse = lambda: None
     d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
     out = d._edit_text("t", multiline=True, allow_empty=True, complete_slash=True)
     return out, popups
-out, popups = run_ac(typed("/rev") + [9] + typed("https://x") + [10])
+out, popups = run_ac(typed("/rev") + [9] + typed("https://x") + [13])
 print("TAB_ACCEPT=" + repr(out))
 print("POPUP_SHOWN=" + repr(popups[4]))                # after typing "/rev"
 print("POPUP_GONE_AFTER=" + str(popups[5] is None))    # cursor now past the word
-out, _ = run_ac(typed("/re") + [curses.KEY_DOWN, 10] + typed("x") + [10])
+out, _ = run_ac(typed("/re") + [curses.KEY_DOWN, 13] + typed("x") + [13])
 print("ENTER_PICKS_SECOND=" + repr(out))
-out, _ = run_ac(typed("/review-pr") + [10])
+out, _ = run_ac(typed("/review-pr") + [13])
 print("ENTER_EXACT_SUBMITS=" + repr(out))
-out, popups = run_ac(typed("/re") + esc() + typed("x") + [10])
+out, popups = run_ac(typed("/re") + esc() + typed("x") + [13])
 print("ESC_HIDES_NOT_CANCELS=" + repr(out))
 print("HIDDEN_POPUP=" + str(popups[4] is None))
-out, popups = run_ac(typed("fix /re") + [10])
+out, popups = run_ac(typed("fix /re") + [13])
 print("NO_POPUP_MID_TEXT=" + str(all(p_ is None for p_ in popups)) + " " + repr(out))
 `]);
     expect(stdout).toContain("DISCOVER=['cb:review', 'cb:ship', 'dirname-only', 'qc', 'review-pr', 'user-skill']");
