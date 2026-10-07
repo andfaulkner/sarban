@@ -2239,6 +2239,198 @@ def job_cwd(jobs_dir, jid):
     return os.getcwd()
 
 
+# ── PRs tab ────────────────────────────────────────────────────────────────
+
+TAB_JOBS = "jobs"
+TAB_PRS = "prs"
+TABS = [TAB_JOBS, TAB_PRS]
+
+ROW_PR = "pr"
+ROW_PR_SECTION = "pr_section"
+
+# GitHub's search API budget is shared org-wide, so never poll faster than this
+# by default. CB_AGENTS_PR_REFRESH_SECS overrides; 0 or less turns it off.
+PR_REFRESH_SECS = 120
+
+PR_FIELDS = "number,title,url,repository,isDraft,createdAt,updatedAt,author"
+
+PR_COLUMN_HEADER = (
+    "     State  Repo               #      Age  Author            Title"
+)
+
+
+def pr_refresh_secs():
+    """PR re-fetch interval in seconds. 0 means auto re-fetch is off."""
+    raw = os.environ.get("CB_AGENTS_PR_REFRESH_SECS", "").strip()
+    if not raw:
+        return PR_REFRESH_SECS
+    try:
+        secs = float(raw)
+    except ValueError:
+        return PR_REFRESH_SECS
+    return secs if secs > 0 else 0
+
+
+def gh_search_prs_argv(kind):
+    flag = "--author=@me" if kind == "mine" else "--review-requested=@me"
+    return ["gh", "search", "prs", flag, "--state=open", "--limit", "100",
+            "--sort", "created", "--order", "desc", "--json", PR_FIELDS]
+
+
+def normalize_prs(raw, kind):
+    """Map `gh search prs --json` items to PR dicts, newest created first."""
+    prs = []
+    for item in raw or []:
+        repo = item.get("repository") or {}
+        author = item.get("author") or {}
+        prs.append({
+            "id": item.get("url", ""),
+            "kind": kind,
+            "repo": repo.get("nameWithOwner", ""),
+            "repo_short": repo.get("name", ""),
+            "number": int(item.get("number") or 0),
+            "title": item.get("title") or "",
+            "url": item.get("url") or "",
+            "author": author.get("login") or "",
+            "is_draft": bool(item.get("isDraft")),
+            "created": item.get("createdAt") or "",
+            "updated": item.get("updatedAt") or "",
+        })
+    prs.sort(key=lambda p: p["created"], reverse=True)
+    return prs
+
+
+def fetch_prs(kind, runner=subprocess.run):
+    """Returns (list_of_pr_dicts, error_str). Never raises."""
+    try:
+        proc = runner(
+            gh_search_prs_argv(kind), capture_output=True, text=True,
+            timeout=30,
+        )
+        if proc.returncode != 0:
+            lines = (proc.stderr or proc.stdout or "").strip().splitlines()
+            return [], (lines[0][:80] if lines else "gh failed")
+        return normalize_prs(json.loads(proc.stdout or "[]"), kind), ""
+    except Exception as exc:  # noqa: BLE001 - the dashboard must never crash on a fetch
+        return [], (str(exc).splitlines() or ["gh failed"])[0][:80]
+
+
+def pr_age(created_iso, now=None):
+    """Short age string: 5m, 3h, 2d, 3w, 4mo."""
+    if not created_iso:
+        return ""
+    try:
+        dt = datetime.datetime.fromisoformat(created_iso.replace("Z", "+00:00"))
+    except ValueError:
+        return ""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    secs = max(0, int((now - dt).total_seconds()))
+    if secs < 3600:
+        return f"{secs // 60}m"
+    if secs < 86400:
+        return f"{secs // 3600}h"
+    days = secs // 86400
+    if days < 14:
+        return f"{days}d"
+    if days < 60:
+        return f"{days // 7}w"
+    return f"{days // 30}mo"
+
+
+def _pr_matches(pr, query):
+    q = query.lower()
+    hay = " ".join((
+        pr["repo"], pr["title"], pr["author"], f"#{pr['number']}",
+    )).lower()
+    return q in hay
+
+
+def build_pr_rows(mine, review, filter_query=""):
+    """Section header + PR rows for 'mine', then the same for 'review'."""
+    if filter_query:
+        mine = [p for p in mine if _pr_matches(p, filter_query)]
+        review = [p for p in review if _pr_matches(p, filter_query)]
+    if not mine and not review and not filter_query:
+        return [{"kind": ROW_PR_SECTION, "id": "prsec:empty",
+                 "name": "No open PRs", "selectable": False}]
+    rows = []
+    for key, title, prs in (
+        ("mine", "My PRs", mine), ("review", "Review requested", review),
+    ):
+        rows.append({"kind": ROW_PR_SECTION, "id": f"prsec:{key}",
+                     "name": f"{title} ({len(prs)})", "selectable": False})
+        rows.extend({**p, "kind": ROW_PR, "selectable": True} for p in prs)
+    return rows
+
+
+def _fit(text, width):
+    """Truncate to `width` cells (with an ellipsis) and pad to it."""
+    text = text.replace("\n", " ")
+    if display_width(text) > width:
+        out, used = "", 0
+        for c in text:
+            cw = char_width(c)
+            if used + cw > width - 1:
+                break
+            out += c
+            used += cw
+        text = out + "…"
+    return text + " " * (width - display_width(text))
+
+
+def pr_row_parts(row, width, selected=False):
+    """(prefix, state, repo, num, age, author, title) with fixed widths."""
+    prefix = "  ● " if selected else "    "
+    state = "Draft " if row.get("is_draft") else "Ready "
+    repo = _fit(row.get("repo_short", ""), 18) + " "
+    num = _fit(f"#{row.get('number', 0)}", 7)
+    age = pr_age(row.get("created", "")).rjust(4) + "  "
+    author = _fit(row.get("author", ""), 17) + " "
+    used = len(prefix) + len(state) + len(repo) + len(num) + len(age) + len(author)
+    title = row.get("title", "").replace("\n", " ")
+    title_w = max(0, width - used)
+    if display_width(title) > title_w:
+        title = _fit(title, title_w).rstrip() if title_w else ""
+    return prefix, state, repo, num, age, author, title
+
+
+def format_pr_row_plain(row):
+    if row["kind"] == ROW_PR_SECTION:
+        return f"   {row['name']}"
+    parts = pr_row_parts(row, 120)
+    return "".join(parts).rstrip()
+
+
+def open_urls(urls, opener=None):
+    """Open each URL in the default browser. Returns the number opened."""
+    opener = opener or (
+        lambda argv: subprocess.Popen(
+            argv, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+    )
+    cmd = "open" if sys.platform == "darwin" else "xdg-open"
+    count = 0
+    for url in urls:
+        try:
+            opener([cmd, url])
+            count += 1
+        except OSError:
+            pass
+    return count
+
+
+def review_skill_name(skills):
+    return "review-pr" if "review-pr" in skills else "cb:review"
+
+
+def review_job_name(pr):
+    return f"Review {pr['repo_short']}#{pr['number']}: {pr['title']}"[:60]
+
+
+def review_job_prompt(skill, pr):
+    return f"/{skill} {pr['url']}"
+
+
 class Dashboard:
     # Exit code that signals the bash wrapper to run the resume command.
     EXIT_HANDOFF = 42
