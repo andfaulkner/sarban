@@ -790,6 +790,55 @@ describe("cb bg", () => {
     expect(result.stdout).toContain("agent name: [PAYM-16872] Fix payment");
   });
 
+  it("--devin dry-run shows the devin command without launching", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CB_BG, "--devin", "--dry-run", "WCAG", "Audit", "prompt text"]);
+    expect(result.stdout).toContain("backend: devin");
+    expect(result.stdout).toContain("-p \"prompt text");
+    expect(result.stdout).toContain("agent name: [WCAG] Audit");
+  });
+
+  it("rejects --dry-run placed after the positionals without launching", async () => {
+    const { execaSync } = await import("execa");
+    try {
+      execaSync("bash", [CB_BG, "WCAG", "name", "prompt", "--dry-run"]);
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("must come before CATEGORY");
+      expect(err.stdout).not.toContain("Launching");
+    }
+  });
+
+  it("rejects --devin placed after the positionals without launching", async () => {
+    const { execaSync } = await import("execa");
+    try {
+      execaSync("bash", [CB_BG, "WCAG", "name", "prompt", "--devin"]);
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("'--devin' must come before CATEGORY");
+      expect(err.stdout).not.toContain("Launching");
+    }
+  });
+
+  it("allows a flag name mentioned mid-prompt", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CB_BG, "--dry-run", "WCAG", "name", "explain the --devin flag"]);
+    expect(result.stdout).toContain("prompt: explain the --devin flag");
+  });
+
+  it("--devin still validates the category", async () => {
+    const { execaSync } = await import("execa");
+    try {
+      execaSync("bash", [CB_BG, "--devin", "--dry-run", "BOGUS", "name", "prompt"]);
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("unknown category");
+    }
+  });
+
   it("rejects invalid categories", async () => {
     const { execaSync } = await import("execa");
     try {

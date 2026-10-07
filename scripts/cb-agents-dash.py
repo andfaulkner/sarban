@@ -4393,15 +4393,15 @@ class Dashboard:
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
             ("", "(mouse drag-select also works while the editor is open)"),
             ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
-            ("K", "Stop a running job"),
-            ("a", "Archive (done / failed / stopped only)"),
+            ("K", "Stop a running job (SIGTERM for a Devin session)"),
+            ("a", "Archive (done / failed / stopped only; stop Devin first)"),
             ("x", "Delete (stops first if running)"),
             ("y", "Copy job name(s) to clipboard"),
         ]),
         ("Elsewhere", [
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
-            ("z", "Zombie view: blocked / working jobs, oldest first"),
+            ("z", "Zombie view: blocked / working jobs and open Devin sessions"),
             ("S", "Settings (tag colours, columns)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
@@ -5104,7 +5104,7 @@ class Dashboard:
         main list.
         """
         if not any(_helper.is_zombie(j) for j in self.jobs):
-            self.flash_msg = "No zombie jobs (blocked/working)"
+            self.flash_msg = "No zombie jobs (blocked/working/open Devin)"
             return
 
         saved_cursor, saved_scroll = self.cursor, self.scroll
