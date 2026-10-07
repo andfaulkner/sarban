@@ -26,6 +26,7 @@ Dashboard (`scripts/cb-agents-dash.py`)
 - [x] Dashboard `Ctrl-N` and `./cb bg --devin` launch Devin in bypass mode by default (`--permission-mode dangerous`); override via `CB_AGENTS_DEVIN_ARGS`. CLAUDE.md `bg` row documents it [de25f93, c4591d3]
 - [x] Per-tag icon column with an emoji picker in settings [3880980]; icons restricted to wide-class glyphs so the cursor doesn't drift [b7beb74]
 - [x] Esc/q from a settings sub-screen (tag colours, tag icons, columns) lands back on the settings menu instead of the dashboard [1295292]
+- [x] Fix `Ctrl-N` Devin launches dying on creation: the hand-off command carries the wrapped (multi-line) prompt, but the `cb-agents` wrapper loop reads only line 1 of the resume file, so bash hit an unterminated quote and relaunched the dashboard. `_shell_quote` now emits bash `$'…'` for strings with newlines or control characters, keeping the command on one line; covered by `test_dash_devin.py` (single-line command, round trip through bash eval) and a `unit.test.ts` test that drives the real wrapper loop
 
 Attach supervisor (`scripts/cb-agents-attach.py`)
 - [x] Support Devin sessions under the attach supervisor - `DevinGate` probes with `Ctrl-L` and reads the idle-prompt placeholder to decide between quitting Devin (`Ctrl-D`) or forwarding the arrow, since Devin's TUI gives no output signal for a left-arrow bounce [dc8b783]
