@@ -799,5 +799,181 @@ class AddToGroupTests(TempJobsBase):
         self.assertEqual(dash.Dashboard.decode_csi_key("[103;5u"), 7)
 
 
+class ManageGroupTests(TempJobsBase):
+    def make(self, name, ids):
+        self.d.selected = set(ids)
+        self.name = name
+        self.d._action_new_group()
+        self.d.selected = set()
+        return [g for g in self.stored() if g["name"] == name][0]
+
+    def on_header(self, g):
+        self.d.goto(dash.ROW_JOBGROUP_HEADER, group_id=g["id"])
+
+    def pins(self):
+        f = self.jobs_dir / "pins.json"
+        return set(json.loads(f.read_text())) if f.exists() else set()
+
+    def currents(self):
+        f = self.jobs_dir / "current.json"
+        return set(json.loads(f.read_text())) if f.exists() else set()
+
+    def failing_write(self):
+        def boom(*a, **k):
+            raise OSError("ro")
+
+        orig = dash._helper.write_groups
+        dash._helper.write_groups = boom
+        self.addCleanup(setattr, dash._helper, "write_groups", orig)
+
+    # rename
+    def test_rename_happy_path(self):
+        g = self.make("A", ["j1", "j2"])
+        self.on_header(g)
+        self.d._input_prompt = lambda *a, **k: "  Renamed  "
+        self.d._action_rename()
+        self.assertEqual(self.stored()[0]["name"], "Renamed")
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], f"jobgroup:{g['id']}")
+        self.assertEqual(self.d.flash_msg, "Renamed group → Renamed")
+
+    def test_rename_unchanged_clash_cancel(self):
+        g = self.make("A", ["j1"])
+        self.make("B", ["j2"])
+        self.on_header(g)
+        before = self.groups_file.read_text()
+        self.d._input_prompt = lambda *a, **k: "A"
+        self.d._action_rename()
+        self.assertEqual(self.d.flash_msg, "Name unchanged")
+        self.d._input_prompt = lambda *a, **k: "b"
+        self.d._action_rename()
+        self.assertIn("already exists", self.d.flash_msg)
+        self.d.flash_msg = ""
+        self.d._input_prompt = lambda *a, **k: None
+        self.d._action_rename()
+        self.assertEqual(self.d.flash_msg, "")
+        self.assertEqual(self.groups_file.read_text(), before)
+
+    def test_rename_write_failure(self):
+        g = self.make("A", ["j1"])
+        self.on_header(g)
+        self.d._input_prompt = lambda *a, **k: "New"
+        self.failing_write()
+        self.d._action_rename()
+        self.assertTrue(self.d.flash_msg.startswith("Could not write"))
+        self.assertEqual(self.d.groups[0]["name"], "A")
+
+    # dissolve
+    def test_dissolve_yes(self):
+        g = self.make("A", ["j1", "j3"])
+        self.on_header(g)
+        self.d._confirm = lambda *a, **k: True
+        self.d._action_kill()
+        self.assertEqual(self.stored(), [])
+        self.assertNotIn(g["id"], dash._load_expanded_groups())
+        self.assertTrue((self.jobs_dir / "j1" / "state.json").exists())
+        self.assertEqual(
+            [r["kind"] for r in self.d.rows if r["id"] in ("j1", "j3")],
+            [dash.ROW_JOB, dash.ROW_JOB],
+        )
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], g["jobs"][0])
+        self.assertIn("Dissolved group 'A' (2 jobs)", self.d.flash_msg)
+
+    def test_dissolve_no(self):
+        g = self.make("A", ["j1"])
+        self.on_header(g)
+        before = self.groups_file.read_text()
+        self.d._confirm = lambda *a, **k: False
+        self.d._action_kill()
+        self.assertEqual(self.groups_file.read_text(), before)
+
+    def test_selected_header_deletes_members_and_prunes(self):
+        g = self.make("A", ["j1", "j2"])
+        self.d.selected = {f"jobgroup:{g['id']}"}
+        self.d._confirm = lambda *a, **k: True
+        calls = []
+
+        def fake_run(cmd, **k):
+            calls.append(cmd)
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(dash.subprocess, "run", fake_run):
+            self.d._action_kill()
+        rm = [c[2] for c in calls if c[:2] == ["claude", "rm"]]
+        self.assertEqual(sorted(rm), ["j1", "j2"])
+        self.assertEqual(self.stored(), [])
+        self.assertNotIn(g["id"], self.d.expanded_groups)
+
+    def test_prune_partial_and_full(self):
+        g = self.make("A", ["j1", "j2"])
+        self.d._prune_groups(["j1"])
+        self.assertEqual(self.stored()[0]["jobs"], ["j2"])
+        self.d._prune_groups(["j2"])
+        self.assertEqual(self.stored(), [])
+        self.assertNotIn(g["id"], self.d.expanded_groups)
+        self.assertNotIn(g["id"], dash._load_expanded_groups())
+
+    def test_prune_write_failure_ignored(self):
+        self.make("A", ["j1"])
+        self.failing_write()
+        self.d._prune_groups(["j1"])
+        self.assertEqual(len(self.d.groups), 1)
+
+    # tiers
+    def test_pin_whole_group(self):
+        g = self.make("A", ["j1", "j2", "j3"])
+        self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j1")
+        self.d._action_pin()
+        self.assertEqual(self.pins(), {"j1"})
+        self.on_header(g)
+        self.d._action_pin()
+        self.assertEqual(self.pins(), {"j1", "j2", "j3"})
+        self.assertIn("Pinned group 'A' (3 jobs)", self.d.flash_msg)
+        self.on_header(g)
+        self.d._action_pin()
+        self.assertEqual(self.pins(), set())
+        self.assertIn("Unpinned group 'A'", self.d.flash_msg)
+
+    def test_current_whole_group(self):
+        g = self.make("A", ["j1", "j2"])
+        self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j1")
+        self.d._action_current()
+        self.assertEqual(self.currents(), {"j1"})
+        self.on_header(g)
+        self.d._action_current()
+        self.assertEqual(self.currents(), {"j1", "j2"})
+        self.assertIn("Marked group 'A' as current", self.d.flash_msg)
+        self.on_header(g)
+        self.d._action_current()
+        self.assertEqual(self.currents(), set())
+        self.assertIn("Unmarked group 'A'", self.d.flash_msg)
+
+    def test_tier_promote_demote_group(self):
+        g = self.make("A", ["j1", "j2"])
+        self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j1")
+        self.d._action_pin()
+        self.on_header(g)
+        self.d._action_tier(1)
+        self.assertEqual(self.currents(), {"j1", "j2"})
+        self.assertIn("Promoted group 'A' to current", self.d.flash_msg)
+        self.on_header(g)
+        self.d._action_tier(1)
+        self.assertIn("Already current", self.d.flash_msg)
+        self.on_header(g)
+        self.d._action_tier(-1)
+        self.assertEqual(self.currents(), set())
+        self.assertEqual(self.pins(), {"j1", "j2"})
+        self.assertIn("Demoted group 'A' to pinned", self.d.flash_msg)
+
+    def test_plain_rows_and_multiselect_unchanged(self):
+        self.make("A", ["j1", "j2"])
+        self.d.goto(dash.ROW_JOB, id="j4")
+        self.d._action_pin()
+        self.assertEqual(self.pins(), {"j4"})
+        self.d.selected = {"j4", "j5"}
+        self.d._action_pin()
+        self.assertEqual(self.pins(), {"j5"})
+        self.assertIsNone(self.d._group_under_cursor())
+
+
 if __name__ == "__main__":
     unittest.main()
