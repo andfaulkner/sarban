@@ -2722,7 +2722,7 @@ class Dashboard:
 
     def _start_mem_map(self):
         """Compute RSS per job off-thread; one follow-up pass if jobs changed."""
-        thread = getattr(self, "_mem_map_thread", None)
+        thread = self._mem_map_thread
         if thread is not None and thread.is_alive():
             self._mem_map_rerun = True
             return
@@ -2737,11 +2737,11 @@ class Dashboard:
 
     def _poll_mem_map(self):
         """Apply a finished mem-map pass. Returns True when it applied."""
-        thread = getattr(self, "_mem_map_thread", None)
-        if (getattr(self, "_mem_map_rerun", False)
+        thread = self._mem_map_thread
+        if (self._mem_map_rerun
                 and thread is not None and not thread.is_alive()):
             self._start_mem_map()
-        result = getattr(self, "_mem_map_result", None)
+        result = self._mem_map_result
         if result is None:
             return False
         self._mem_map_result = None
