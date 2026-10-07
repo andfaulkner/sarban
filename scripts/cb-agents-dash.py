@@ -770,6 +770,23 @@ def fuzzy_match(query, target):
     return qi == len(q)
 
 
+GROUP_PICKER_SORTS = ("created", "name")
+
+
+def filter_sort_groups(groups, query, sort_mode):
+    """Groups whose name fuzzy-matches `query` (fuzzy_match), ordered by
+    sort_mode: "created" = newest first (ISO string desc, ties by name),
+    "name" = case-insensitive A→Z (ties by created desc)."""
+    matches = [g for g in groups if fuzzy_match(query, g["name"])]
+    if sort_mode == "name":
+        matches.sort(key=lambda g: g.get("created", ""), reverse=True)
+        matches.sort(key=lambda g: g["name"].lower())
+        return matches
+    matches.sort(key=lambda g: g["name"].lower())
+    matches.sort(key=lambda g: g.get("created", ""), reverse=True)
+    return matches
+
+
 def format_mem_short(kb):
     """RSS in KB as a compact column value ('42M', '1.2G'); '-' if unknown."""
     if kb is None:
@@ -2228,6 +2245,7 @@ class Dashboard:
 
     groups = ()
     expanded_groups = frozenset()
+    group_picker_sort = "created"
 
     def __init__(self, stdscr, paths, resume_file=None, select_id=""):
         self.scr = stdscr
@@ -2733,6 +2751,8 @@ class Dashboard:
             self._action_current()
         elif ch == ord("G"):
             self._action_new_group()
+        elif ch == 7:
+            self._action_add_to_group()
         elif ch == ord("y"):
             self._action_copy()
         elif ch in (ord("p"), ord("t")):
@@ -3387,7 +3407,7 @@ class Dashboard:
         else:
             foot = (
                 " /=search  s=sort  g=group  e/E=expand  n=new  ^n=devin  "
-                "t=pin  c=current  G=group  +/-=tier  K=stop  x=delete  r=refresh  "
+                "t=pin  c=current  G/^g=group  +/-=tier  K=stop  x=delete  r=refresh  "
                 "?=help  q=quit"
             )
         self._safe_addstr(
@@ -4386,14 +4406,195 @@ class Dashboard:
         else:
             self.flash_msg = "Copy failed (pbcopy unavailable)"
 
+    def _selected_job_ids(self):
+        """Action ids (whole chains) minus chain/group header pseudo-ids."""
+        return [
+            i for i in self._get_action_ids_wholechain()
+            if not i.startswith(("chain:", "group:", "jobgroup:"))
+        ]
+
+    def _ordered_ids(self, ids):
+        """ids in on-screen row order; ids without a visible row trail in
+        their given order."""
+        pos = {}
+        for i, r in enumerate(self.rows):
+            pos.setdefault(r["id"], i)
+        ids = list(dict.fromkeys(ids))
+        visible = sorted((i for i in ids if i in pos), key=pos.__getitem__)
+        return visible + [i for i in ids if i not in pos]
+
+    def _action_add_to_group(self):
+        """Ctrl-G: add the selected jobs (or the one under the cursor) to
+        an existing group chosen from a fuzzy picker, or remove them from
+        their current group(s)."""
+        ids = self._selected_job_ids()
+        if not ids:
+            self.flash_msg = "No jobs selected"
+            return
+        ids = self._ordered_ids(ids)
+        idset = set(ids)
+        source_gids = {
+            g["id"] for g in self.groups if idset & set(g["jobs"])
+        }
+        candidates = [
+            g for g in self.groups if not set(g["jobs"]) <= idset
+        ]
+        if not candidates and not source_gids:
+            self.flash_msg = "No groups yet — press G to create one"
+            return
+        n = len(ids)
+        plural = "s" if n != 1 else ""
+        choice = self._pick_group(
+            f"Add {n} job{plural} to group", candidates,
+            allow_remove=bool(source_gids),
+        )
+        if choice is None:
+            return
+
+        new_groups = []
+        dropped = set()
+        for g in self.groups:
+            remaining = [j for j in g["jobs"] if j not in idset]
+            if isinstance(choice, dict) and g["id"] == choice["id"]:
+                remaining = remaining + ids
+            if remaining:
+                new_groups.append({**g, "jobs": remaining})
+            else:
+                dropped.add(g["id"])
+        try:
+            _helper.write_groups(self.jobs_dir, new_groups)
+        except OSError as exc:
+            self.flash_msg = f"Could not write groups.json: {exc}"
+            return
+
+        self.groups = new_groups
+        self.expanded_groups = self.expanded_groups - dropped
+        if isinstance(choice, dict):
+            self.expanded_groups = self.expanded_groups | {choice["id"]}
+        self._persist_expanded_groups()
+        self.selected.clear()
+        self.reload()
+        if isinstance(choice, dict):
+            self._select_by_id(f"jobgroup:{choice['id']}")
+            self.flash_msg = f"Added {n} job{plural} to {choice['name']!r}"
+        else:
+            self._select_by_id(ids[0])
+            self.flash_msg = (
+                f"Removed {n} job{plural} from {len(source_gids)} group(s)"
+            )
+
+    def _pick_group(self, title, groups, allow_remove=False):
+        """Full-screen fuzzy picker over `groups`. Returns a group dict,
+        "remove" (when allow_remove and the ✕ row is chosen) or None."""
+        query = ""
+        cursor = 0
+        while True:
+            matches = filter_sort_groups(
+                groups, query, self.group_picker_sort
+            )
+            entries = (["remove"] if allow_remove else []) + matches
+            cursor = max(0, min(cursor, len(entries) - 1))
+            sort_mode = self.group_picker_sort
+            other = GROUP_PICKER_SORTS[
+                (GROUP_PICKER_SORTS.index(sort_mode) + 1)
+                % len(GROUP_PICKER_SORTS)
+            ]
+
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, f" {title}", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            bar = f" > {query}"
+            self._safe_addstr(2, 0, bar, curses.color_pair(C_GREEN))
+            self._safe_addstr(
+                2, display_width(bar),
+                f"  {len(matches)} match(es)",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self._safe_addstr(
+                3, 0, f" sort: {sort_mode}  (Tab switches to {other})",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            name_w = min(40, max((len(g["name"]) for g in matches), default=0))
+            avail = max(1, h - 6)
+            scroll = max(0, cursor - avail + 1)
+            for row_i, entry in enumerate(entries[scroll:scroll + avail]):
+                if entry == "remove":
+                    label = " ✕ Remove from current group "
+                else:
+                    gname = entry["name"]
+                    if len(gname) > name_w:
+                        gname = gname[:max(0, name_w - 1)] + "…"
+                    count = len(entry["jobs"])
+                    label = (
+                        f" {gname:<{name_w}} {count} job"
+                        f"{'s' if count != 1 else ''}  "
+                        f"{_helper.format_date(entry.get('created', ''))}"
+                    )
+                attr = curses.A_REVERSE if scroll + row_i == cursor else 0
+                self._safe_addstr(5 + row_i, 0, label, attr)
+            self._safe_addstr(
+                h - 1, 0,
+                " Type to filter  ↑/↓=move  Tab=sort  Enter=pick  Esc=cancel",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return None
+                if seq == _PASTE_SEQ:
+                    self._paste_buf = None
+                    continue
+                decoded = self.decode_csi_key(seq)
+                if decoded is None:
+                    continue
+                ch = decoded
+            if ch == curses.KEY_DOWN:
+                cursor = min(cursor + 1, len(entries) - 1)
+            elif ch == curses.KEY_UP:
+                cursor = max(cursor - 1, 0)
+            elif ch == 9:
+                current = (
+                    entries[cursor] if entries and cursor < len(entries)
+                    else None
+                )
+                self.group_picker_sort = other
+                matches = filter_sort_groups(groups, query, other)
+                entries = (["remove"] if allow_remove else []) + matches
+                cursor = 0
+                if current is not None:
+                    for i, e in enumerate(entries):
+                        if e is current or (
+                            isinstance(e, dict) and isinstance(current, dict)
+                            and e["id"] == current["id"]
+                        ):
+                            cursor = i
+                            break
+            elif ch in (10, curses.KEY_ENTER):
+                if not entries:
+                    return None
+                entry = entries[cursor]
+                return entry
+            elif ch in (127, 8, curses.KEY_BACKSPACE):
+                query = query[:-1]
+                cursor = 0
+            elif ch == 21:
+                query = ""
+                cursor = 0
+            elif 32 <= ch <= 126:
+                query += chr(ch)
+                cursor = 0
+
     def _action_new_group(self):
         """G: put the selected jobs (or the job under the cursor) into a
         new named job group. Membership is exclusive: the jobs leave any
         group they were in, and groups left empty are dropped."""
-        ids = [
-            i for i in self._get_action_ids_wholechain()
-            if not i.startswith(("chain:", "group:", "jobgroup:"))
-        ]
+        ids = self._selected_job_ids()
         if not ids:
             self.flash_msg = "No jobs selected"
             return
@@ -4414,7 +4615,7 @@ class Dashboard:
                 new_groups.append({**g, "jobs": remaining})
             else:
                 dropped.add(g["id"])
-        g = _helper.new_group(name, ids)
+        g = _helper.new_group(name, self._ordered_ids(ids))
         new_groups.append(g)
         try:
             _helper.write_groups(self.jobs_dir, new_groups)
@@ -4989,6 +5190,8 @@ class Dashboard:
         ]),
         ("Job groups", [
             ("G", "New group from the selected jobs (or the job under cursor)"),
+            ("Ctrl-G", "Add selected jobs to an existing group (fuzzy picker; Tab sorts by date/name)"),
+            ("", "In the picker, ✕ removes the jobs from their current group"),
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
             ("", "Groups live in groups.json next to pins.json"),
         ]),
