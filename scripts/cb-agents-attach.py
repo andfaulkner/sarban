@@ -56,6 +56,16 @@ untouched), and holds the output. The redraw decides the outcome:
 Without tmux (or outside our tmux session) a busy ← is forwarded as before
 and Ctrl-D still quits by hand.
 
+Blank first paint: `claude attach` occasionally opens on an empty thread
+view (just the prompt line). It never reproduced headlessly and matches
+Claude Code's fullscreen-renderer first-paint bugs, so the supervisor (a)
+runs claude with CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1, which makes every
+frame a full repaint of the alternate screen (CB_AGENTS_ATTACH_FULL_REPAINT=0
+turns that off), and (b) records the first 5 s of output/input and the PTY
+size under tmp/attach-debug/ (CB_AGENTS_ATTACH_CAPTURE=0 turns that off,
+CB_AGENTS_ATTACH_CAPTURE_DIR relocates it) so the next occurrence leaves
+evidence. See StartupCapture below.
+
 Standalone usage:
   cb-agents-attach.py <job-id> [--cwd DIR] [--claude-bin BIN]
   cb-agents-attach.py --devin [--cwd DIR] [--tmux-detach] -- <devin argv…>

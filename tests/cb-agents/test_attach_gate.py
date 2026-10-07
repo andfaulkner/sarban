@@ -629,5 +629,125 @@ class TerminateTest(unittest.TestCase):
         self.assertLessEqual(attach.BOUNCE_TERM_GRACE_S, 1.5)
 
 
+
+class StartupCaptureTest(unittest.TestCase):
+    """StartupCapture records the first seconds of a session to disk."""
+
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+
+    def tearDown(self):
+        import shutil
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _files(self):
+        return sorted(os.listdir(self.tmp))
+
+    def test_records_output_input_and_meta_within_window(self):
+        import json
+        cap = attach.StartupCapture(self.tmp, "attach-abc", window_s=5.0)
+        cap.start(100.0, argv=["claude", "attach", "abc"], rows=40, cols=140)
+        cap.on_output(b"\x1b[?1049h\x1b[2J", 100.2)
+        cap.on_output(b"frame", 100.3)
+        cap.on_input(b"\r", 100.4)
+        cap.on_tick(103.0)
+        self.assertFalse(cap.done, "window still open: nothing written yet")
+        self.assertEqual(self._files(), [])
+        cap.on_tick(105.0)
+        self.assertTrue(cap.done)
+        names = self._files()
+        self.assertEqual(len(names), 3)
+        self.assertTrue(all(n.startswith("attach-abc-") for n in names))
+        out, inp, meta = cap.paths
+        self.assertEqual(open(out, "rb").read(), b"\x1b[?1049h\x1b[2Jframe")
+        self.assertEqual(open(inp, "rb").read(), b"\r")
+        m = json.load(open(meta))
+        self.assertEqual(m["rows"], 40)
+        self.assertEqual(m["cols"], 140)
+        self.assertEqual(m["argv"], ["claude", "attach", "abc"])
+        self.assertAlmostEqual(m["first_output_s"], 0.2)
+        self.assertAlmostEqual(m["alt_screen_s"], 0.2)
+        self.assertEqual(m["bytes_out"], 19)
+        self.assertEqual(m["bytes_in"], 1)
+        self.assertEqual(m["flush_reason"], "window")
+
+    def test_output_after_window_is_not_recorded(self):
+        cap = attach.StartupCapture(self.tmp, "attach-abc", window_s=1.0)
+        cap.start(0.0)
+        cap.on_output(b"early", 0.5)
+        cap.on_output(b"late", 1.5)
+        self.assertTrue(cap.done)
+        self.assertEqual(open(cap.paths[0], "rb").read(), b"early")
+
+    def test_caps_bytes_but_counts_them(self):
+        import json
+        cap = attach.StartupCapture(self.tmp, "x", window_s=1.0, max_out=4,
+                                    max_in=2)
+        cap.start(0.0)
+        cap.on_output(b"abcdef", 0.1)
+        cap.on_input(b"xyz", 0.2)
+        cap.flush("exit")
+        self.assertEqual(open(cap.paths[0], "rb").read(), b"abcd")
+        self.assertEqual(open(cap.paths[1], "rb").read(), b"xy")
+        m = json.load(open(cap.paths[2]))
+        self.assertEqual((m["bytes_out"], m["bytes_in"]), (6, 3))
+        self.assertEqual(m["flush_reason"], "exit")
+
+    def test_flush_is_idempotent_and_before_start_is_harmless(self):
+        cap = attach.StartupCapture(self.tmp, "x")
+        cap.on_output(b"ignored", 1.0)  # not started: nothing recorded
+        cap.flush("exit")
+        cap.flush("window")
+        self.assertEqual(len(self._files()), 3)
+        self.assertEqual(open(cap.paths[0], "rb").read(), b"")
+
+    def test_rotation_keeps_newest_sessions(self):
+        for i in range(4):
+            cap = attach.StartupCapture(self.tmp, f"s{i}", keep=2)
+            cap.start(0.0)
+            cap.flush("exit")
+            os.utime(cap.paths[2], (i + 1, i + 1))
+        names = self._files()
+        self.assertEqual(len(names), 6)
+        self.assertTrue(all(n.startswith(("s2-", "s3-")) for n in names),
+                        names)
+
+    def test_unwritable_directory_is_swallowed(self):
+        cap = attach.StartupCapture(os.path.join(self.tmp, "f", "x"), "x")
+        open(os.path.join(self.tmp, "f"), "w").close()  # a file, not a dir
+        cap.start(0.0)
+        cap.flush("exit")  # must not raise
+        self.assertTrue(cap.done)
+        self.assertEqual(cap.paths, ())
+
+
+class CaptureEnvTest(unittest.TestCase):
+    def test_capture_dir_default_is_workspace_tmp(self):
+        d = attach.capture_dir_from_env({})
+        self.assertTrue(d.endswith(os.path.join("tmp", "attach-debug")), d)
+        self.assertNotIn("scripts", os.path.relpath(d, os.path.dirname(d)))
+
+    def test_capture_dir_override_and_off_switch(self):
+        self.assertEqual(
+            attach.capture_dir_from_env({"CB_AGENTS_ATTACH_CAPTURE_DIR": "/x"}),
+            "/x")
+        self.assertEqual(
+            attach.capture_dir_from_env({"CB_AGENTS_ATTACH_CAPTURE": "0",
+                                         "CB_AGENTS_ATTACH_CAPTURE_DIR": "/x"}),
+            "")
+
+    def test_full_repaint_on_by_default(self):
+        self.assertEqual(attach.claude_child_env({}),
+                         {"CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT": "1"})
+
+    def test_full_repaint_opt_out_and_user_value_wins(self):
+        self.assertEqual(
+            attach.claude_child_env({"CB_AGENTS_ATTACH_FULL_REPAINT": "0"}), {})
+        self.assertEqual(
+            attach.claude_child_env({"CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT": "0"}),
+            {})
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

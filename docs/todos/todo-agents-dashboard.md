@@ -355,4 +355,37 @@ live smoke test is still worth doing: click a job notification, press ←
 in the job, confirm the `./cb agents` table appears with the job selected;
 and Ctrl-R on a chain header.
 
-Next: nothing unchecked in this file.
+## 2026-10-07: blank thread view on open (prompt line only)
+
+Reported: `./cb agents` sometimes opens a job on an empty screen with just
+the prompt line near the top. Investigation (`tmp/attach-probe/`): the
+supervised `claude attach` was replayed headlessly on a PTY for every live
+job, every job state, a 0x0 window size, a late window-size change and
+with the AttachGate in every state - the first frame always carried the
+full transcript, so the supervisor and the dashboard hand-off are not
+dropping it. The user's settings have `"tui": "fullscreen"`, and the
+symptom matches Claude Code's fullscreen renderer first-paint bugs
+(anthropics/claude-code #93611 "transcript region renders blank until a
+key is pressed", #85744 "session transcript renders blank on first
+open"). claude 2.1.260 has a `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT` switch
+(it enables it itself for bg sessions on Windows) that makes every frame
+a full repaint of the alternate screen instead of a diff against what the
+renderer thinks is on screen.
+
+- [x] `scripts/cb-agents-attach.py`: run `claude attach` with
+  `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` (`CB_AGENTS_ATTACH_FULL_REPAINT=0`
+  opts out; an exported value wins).
+- [x] `StartupCapture`: record the first 5 s of child output + user input
+  and the PTY size to `tmp/attach-debug/attach-<job>-<stamp>.{out,in,json}`
+  (newest 20 kept; `CB_AGENTS_ATTACH_CAPTURE=0` off,
+  `CB_AGENTS_ATTACH_CAPTURE_DIR` relocates). If it happens again, replay
+  the `.out` bytes through `pyte.Screen(cols, rows)` to see what claude
+  painted: an empty transcript in the replay means claude never sent it
+  (upstream bug); a full one means the terminal lost it.
+- [x] Tests: `StartupCaptureTest` + `CaptureEnvTest` in
+  `tests/cb-agents/test_attach_gate.py`.
+- [ ] If a capture shows claude painting the transcript but the terminal
+  blank, look at the dashboard→attach terminal hand-off (alt-screen
+  leave/enter, mouse/paste modes) with that evidence.
+
+Next: nothing unchecked in this file except the evidence follow-up above.
