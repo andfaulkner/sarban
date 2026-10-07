@@ -707,6 +707,9 @@ TMUX_SOCKET = os.environ.get("CB_AGENTS_TMUX_SOCKET") or "cb-agents"
 TMUX_CONF = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "cb-agents-tmux.conf"
 )
+STATUSLINE_SCRIPT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "cb-agents-devin-statusline.py"
+)
 
 
 def _tmux(*args, **kwargs):
@@ -802,6 +805,11 @@ def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log=""):
             return supervise(devin_argv, cwd=cwd, gate=DevinGate(),
                              debug_log=debug_log)
 
+    _tmux("set-option", "-g", "status", "2")
+    for idx in (0, 1):
+        _tmux("set-option", "-g", f"status-format[{idx}]",
+              f"#({shlex.quote(sys.executable)} {shlex.quote(STATUSLINE_SCRIPT)} "
+              f"--line {idx + 1} '#{{session_name}}')")
     os.execvpe(
         "tmux", ["tmux", "-L", TMUX_SOCKET, "attach-session", "-t", target],
         _tmux_env(),
