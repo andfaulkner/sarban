@@ -975,5 +975,104 @@ class ManageGroupTests(TempJobsBase):
         self.assertIsNone(self.d._group_under_cursor())
 
 
+class LocalRefreshTests(ManageGroupTests):
+    def setUp(self):
+        super().setUp()
+        self.reload_calls = []
+        self.d.reload = lambda *a, **k: self.reload_calls.append(1)
+
+    def row(self, jid):
+        return next(r for r in self.d.rows if r["id"] == jid)
+
+    def read_json(self, name):
+        return json.loads((self.jobs_dir / name).read_text())
+
+    def test_pin_does_not_reload(self):
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.d._action_pin()
+        self.assertEqual(self.reload_calls, [])
+        self.assertEqual(self.read_json("pins.json"), ["j2"])
+        self.assertIs(self.row("j2")["pinned"], True)
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], "j2")
+
+    def test_current_does_not_reload(self):
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.d._action_current()
+        self.assertEqual(self.reload_calls, [])
+        self.assertEqual(self.read_json("current.json"), ["j2"])
+        self.assertIs(self.row("j2")["current"], True)
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], "j2")
+
+    def test_tier_does_not_reload(self):
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.d._action_tier(1)
+        self.assertEqual(self.read_json("pins.json"), ["j2"])
+        self.assertEqual(self.read_json("current.json"), [])
+        self.d._action_tier(1)
+        self.assertEqual(self.read_json("current.json"), ["j2"])
+        self.assertEqual(self.reload_calls, [])
+
+    def test_pin_chain_step_propagates_without_reload(self):
+        ids = [r["id"] for r in self.d.rows]
+        self.assertIn("c1", ids, kinds(self.d.rows))
+        self.d.goto(dash.ROW_JOB, id="c1")
+        self.d._action_pin()
+        self.assertEqual(self.reload_calls, [])
+        self.assertEqual(self.pins(), {"c1", "c2"})
+        self.assertEqual(self.d.pin_set, {"c1", "c2"})
+
+    def test_new_group_does_not_reload(self):
+        self.d.selected = {"j1", "j3"}
+        self.d._action_new_group()
+        self.assertEqual(self.reload_calls, [])
+        (g,) = self.stored()
+        headers = [
+            r for r in self.d.rows if r["kind"] == dash.ROW_JOBGROUP_HEADER
+        ]
+        self.assertEqual([h["group_id"] for h in headers], [g["id"]])
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], f"jobgroup:{g['id']}")
+
+    def test_add_to_group_does_not_reload(self):
+        self.make("A", ["j1"])
+        self.reload_calls.clear()
+        self.d._pick_group = lambda *a, **k: self.d.groups[0]
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.d._action_add_to_group()
+        self.assertEqual(self.reload_calls, [])
+        (g,) = self.stored()
+        self.assertEqual(set(g["jobs"]), {"j1", "j2"})
+        self.assertEqual(len(g["jobs"]), 2)
+
+    def test_rename_and_dissolve_do_not_reload(self):
+        g = self.make("A", ["j1", "j2"])
+        self.on_header(g)
+        header = self.d.rows[self.d.cursor]
+        self.d._input_prompt = lambda *a, **k: "B"
+        self.d._rename_group(header)
+        self.assertEqual(self.reload_calls, [])
+        self.assertEqual(self.stored()[0]["name"], "B")
+        self.on_header(g)
+        header = self.d.rows[self.d.cursor]
+        self.assertEqual(header["name"], "B")
+        self.d._confirm = lambda *a, **k: True
+        self.d._dissolve_group(header)
+        self.assertEqual(self.reload_calls, [])
+        self.assertEqual(self.stored(), [])
+        self.assertFalse(
+            [r for r in self.d.rows if r["kind"] == dash.ROW_JOBGROUP_HEADER]
+        )
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], header["member_ids"][0])
+
+    def test_unpin_does_not_reload(self):
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.d._action_pin()
+        self.d._confirm = lambda *a, **k: True
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.d._action_unpin()
+        self.assertEqual(self.reload_calls, [])
+        self.assertEqual(self.read_json("pins.json"), [])
+        self.assertIs(self.row("j2")["pinned"], False)
+
+
 if __name__ == "__main__":
     unittest.main()

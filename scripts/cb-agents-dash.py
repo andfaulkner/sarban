@@ -2627,6 +2627,22 @@ class Dashboard:
         self.total_jobs = len(self.jobs)
         self._rebuild_rows()
 
+    def _apply_state(self, pins=None, current=None, groups=None):
+        """
+        Adopt pins/current/groups that were just written and rebuild the
+        rows from the job list already in memory. Tier and group edits
+        never change the job set, so a full reload() - jobs-dir rescan,
+        `devin list`, sessions.db, `ps` - is 1-2s of work for nothing.
+        """
+        if pins is not None:
+            self.pins, self.pin_set = list(pins), set(pins)
+        if current is not None:
+            self.current, self.current_set = list(current), set(current)
+        if groups is not None:
+            self.groups = groups
+        self._sync_chain_tiers()
+        self._rebuild_rows()
+
     def _sync_chain_tiers(self):
         """
         Keep every step of a chain on one importance tier in the stored
@@ -4792,7 +4808,7 @@ class Dashboard:
 
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self.reload()
+        self._apply_state(current=new_current)
         if keep_id:
             for i, r in enumerate(self.rows):
                 if r["id"] == keep_id:
@@ -4915,7 +4931,7 @@ class Dashboard:
             self.expanded_groups = self.expanded_groups | {choice["id"]}
         self._persist_expanded_groups()
         self.selected.clear()
-        self.reload()
+        self._apply_state()
         if isinstance(choice, dict):
             self._select_by_id(f"jobgroup:{choice['id']}")
             self.flash_msg = f"Added {n} job{plural} to {choice['name']!r}"
@@ -5069,7 +5085,7 @@ class Dashboard:
         self.expanded_groups = (self.expanded_groups - dropped) | {g["id"]}
         self._persist_expanded_groups()
         self.selected.clear()
-        self.reload()
+        self._apply_state()
         self._select_by_id(f"jobgroup:{g['id']}")
         n = len(g["jobs"])
         self.flash_msg = f"Created group {name!r} ({n} job{'s' if n != 1 else ''})"
@@ -5107,7 +5123,7 @@ class Dashboard:
 
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self.reload()
+        self._apply_state(pins=new_pins)
         if keep_id:
             for i, r in enumerate(self.rows):
                 if r["id"] == keep_id:
@@ -5205,7 +5221,7 @@ class Dashboard:
 
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self.reload()
+        self._apply_state(pins=pins, current=current)
         if keep_id:
             self._select_by_id(keep_id)
 
@@ -5366,7 +5382,7 @@ class Dashboard:
             json.dump(new_pins, f)
 
         self.selected.clear()
-        self.reload()
+        self._apply_state(pins=new_pins)
         self.flash_msg = f"Unpinned {len(pinned_ids)} job(s)"
 
     def _write_groups_or_flash(self, new_groups):
@@ -5421,7 +5437,7 @@ class Dashboard:
         if not self._write_groups_or_flash(new_groups):
             return
         self.groups = new_groups
-        self.reload()
+        self._apply_state()
         self._select_by_id(row["id"])
         self.flash_msg = f"Renamed group → {new[:50]}"
 
@@ -5446,7 +5462,7 @@ class Dashboard:
         self.groups = new_groups
         self.expanded_groups = self.expanded_groups - {gid}
         self._persist_expanded_groups()
-        self.reload()
+        self._apply_state()
         self._select_by_id(row["member_ids"][0])
         self.flash_msg = (
             f"Dissolved group {row['name']!r} ({n} job{'s' if n != 1 else ''})"
