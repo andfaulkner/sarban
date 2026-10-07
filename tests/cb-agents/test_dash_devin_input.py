@@ -208,7 +208,92 @@ class TestPendingQuestionIds(unittest.TestCase):
         self.assertFalse(self.db.exists())
 
 
+GREETING = (
+    "Hi — I'm set up in the `cloudbeds` ai-workspace. "
+    "What would you like to work on?"
+)
+
+
+class TestIgnoredPromptIds(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "sessions.db"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_tool_less_greeting_is_ignored_not_pending(self):
+        _make_db(self.db, [
+            ("g", 1, _node("user", "do the thing")),
+            ("g", 2, _node("assistant", GREETING)),
+        ])
+        pending, ignored = helper.devin_session_signals(self.db)
+        self.assertEqual(ignored, {"g"})
+        self.assertEqual(pending, set())
+        self.assertEqual(helper.devin_ignored_prompt_ids(self.db), {"g"})
+
+    def test_greeting_with_tool_call_is_not_ignored(self):
+        _make_db(self.db, [("g", 1, _node("assistant", GREETING, _exec()))])
+        self.assertEqual(helper.devin_session_signals(self.db)[1], set())
+
+    def test_finished_work_followup_is_not_ignored(self):
+        _make_db(self.db, [("g", 1, _node(
+            "assistant",
+            "I've finished the refactor and pushed. "
+            "What would you like to work on next?",
+        ))])
+        self.assertEqual(helper.devin_session_signals(self.db)[1], set())
+
+    def test_user_message_after_greeting_is_not_ignored(self):
+        _make_db(self.db, [
+            ("g", 1, _node("assistant", GREETING)),
+            ("g", 2, _node("user", "do the thing")),
+        ])
+        self.assertEqual(helper.devin_session_signals(self.db)[1], set())
+
+    def test_long_message_is_not_ignored(self):
+        _make_db(self.db, [
+            ("g", 1, _node("assistant", GREETING + " " + "x" * 400)),
+        ])
+        self.assertEqual(helper.devin_session_signals(self.db)[1], set())
+
+    def test_missing_db_is_empty_pair(self):
+        self.assertEqual(
+            helper.devin_session_signals(self.db / "nope.db"), (set(), set())
+        )
+
+
 class TestSessionToJobState(unittest.TestCase):
+    def test_live_ignored_prompt_is_blocked_with_detail(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            locks = Path(tmp)
+            (locks / "abc123.lock").write_text(str(os.getpid()))
+            job = dash.devin_session_to_job(
+                _session(), locks, ignored={"abc123"}
+            )
+        self.assertEqual(job["state"], "blocked")
+        self.assertEqual(job["detail"], "prompt not picked up — resend it")
+
+    def test_ignored_prompt_without_lock_is_stopped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            job = dash.devin_session_to_job(
+                _session(), Path(tmp), ignored={"abc123"}
+            )
+        self.assertEqual(job["state"], "stopped")
+        self.assertNotIn("detail", job)
+
+    def test_pending_wins_over_ignored(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            locks = Path(tmp)
+            (locks / "abc123.lock").write_text(str(os.getpid()))
+            job = dash.devin_session_to_job(
+                _session(), locks, pending={"abc123"}, ignored={"abc123"}
+            )
+        self.assertEqual(job["state"], "blocked")
+        self.assertNotIn("detail", job)
+
+
+class TestSessionToJobStateLocks(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.locks = Path(self.tmp.name)
