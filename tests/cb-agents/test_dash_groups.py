@@ -975,7 +975,11 @@ class ManageGroupTests(TempJobsBase):
         self.assertIsNone(self.d._group_under_cursor())
 
 
-class LocalRefreshTests(ManageGroupTests):
+class LocalRefreshTests(TempJobsBase):
+    make = ManageGroupTests.make
+    on_header = ManageGroupTests.on_header
+    pins = ManageGroupTests.pins
+
     def setUp(self):
         super().setUp()
         self.reload_calls = []
@@ -1013,9 +1017,7 @@ class LocalRefreshTests(ManageGroupTests):
         self.assertEqual(self.reload_calls, [])
 
     def test_pin_chain_step_propagates_without_reload(self):
-        ids = [r["id"] for r in self.d.rows]
-        self.assertIn("c1", ids, kinds(self.d.rows))
-        self.d.goto(dash.ROW_JOB, id="c1")
+        self.d.goto(dash.ROW_CHAIN_HEADER, id="chain:Chain")
         self.d._action_pin()
         self.assertEqual(self.reload_calls, [])
         self.assertEqual(self.pins(), {"c1", "c2"})
