@@ -63,6 +63,7 @@ _spec.loader.exec_module(_helper)
 # ── Constants ──────────────────────────────────────────────────────────────
 
 DEVIN_BIN = _helper.DEVIN_BIN
+DEVIN_DEFAULT_ARGS = "--permission-mode dangerous"
 DEVIN_DATA_DIR = _helper.DEVIN_DATA_DIR
 DEVIN_LOCKS_DIR = _helper.DEVIN_LOCKS_DIR
 DEVIN_TRANSCRIPTS_DIR = _helper.DEVIN_TRANSCRIPTS_DIR
@@ -2019,7 +2020,7 @@ def _copy_to_clipboard(text: str) -> bool:
 
 def devin_launch_argv(prompt):
     """Devin command line that starts a new interactive session."""
-    extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", ""))
+    extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", DEVIN_DEFAULT_ARGS))
     return [DEVIN_BIN, *extra, "--", prompt]
 
 
