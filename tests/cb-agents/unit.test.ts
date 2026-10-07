@@ -1616,13 +1616,17 @@ print("BAD=" + repr(bad))
 print("NODUP=" + str(len(emojis) == len(set(emojis))))
 print("DEFAULTS_IN_PALETTE=" + str(all(v in emojis for v in mod._DEFAULT_TAG_ICONS.values())))
 print("BIG=" + str(len(emojis) >= 200))
+import unicodedata
+print("WIDE=" + str(all(unicodedata.east_asian_width(e[0]) in ("W", "F")
+                        for e in emojis + list(mod._DEFAULT_TAG_ICONS.values()))))
+print("NARROW=" + str(mod.icon_cell("\u26a0" + VS) == "  "))
 print("EMPTY=" + str(mod.icon_cell("") == "  "))
 print("ZWJ=" + str(mod.icon_cell("\\U0001F468\u200d\\U0001F4BB") == "  "))
 print("FIRE=" + str(mod.icon_cell("\\U0001F525") == "\\U0001F525" + VS))
-print("CLOUD=" + str(mod.icon_cell("\u2601" + VS) == "\u2601" + VS))
+print("CLOUD=" + str(mod.icon_cell("\u2601" + VS) == "  "))
 `]);
     expect(stdout).toContain("BAD=[]");
-    for (const k of ["NODUP", "DEFAULTS_IN_PALETTE", "BIG", "EMPTY", "ZWJ", "FIRE", "CLOUD"]) {
+    for (const k of ["NODUP", "DEFAULTS_IN_PALETTE", "BIG", "WIDE", "NARROW", "EMPTY", "ZWJ", "FIRE", "CLOUD"]) {
       expect(stdout).toContain(k + "=True");
     }
   });
@@ -1642,7 +1646,7 @@ saved = {"PAYM": "", "FOO": "\\U0001F680"}
 mod._save_tag_icons(saved)
 print("FILE=" + str(json.loads(tmp.read_text()) == saved))
 print("LOAD=" + str(mod._load_tag_icons() == saved))
-tmp.write_text(json.dumps({"A": "\\U0001F468\u200d\\U0001F4BB", "B": 5, "C": "abc", "D": "\\U0001F680", "E": ""}))
+tmp.write_text(json.dumps({"A": "\\U0001F468\u200d\\U0001F4BB", "B": 5, "C": "abc", "D": "\\U0001F680", "E": "", "X": "\u2601" + "\ufe0f"}))
 print("FILTER=" + str(mod._load_tag_icons() == {"D": "\\U0001F680", "E": ""}))
 tmp.write_text("{not json")
 print("CORRUPT=" + str(mod._load_tag_icons() == {}))

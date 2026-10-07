@@ -120,12 +120,6 @@ def auto_refresh_secs():
 # 1 char / 2 cells, filling the left margin. Chosen because ncurses' wcwidth
 # agrees with the terminal; U+2601+FE0F counts as 1 cell there and drifts the cursor.
 DEVIN_GLYPH = "⛅"
-WIDE_GLYPHS = ("📌", "🔥", DEVIN_GLYPH)
-
-
-def display_width(text):
-    """Terminal cells for row text: len() plus one per 1-char/2-cell glyph."""
-    return len(text) + sum(text.count(g) for g in WIDE_GLYPHS)
 
 
 def row_indent(row):
@@ -139,11 +133,12 @@ ICON_CELL_BLANK = "  "
 
 def icon_cell(emoji):
     """Normalise an emoji to a fixed 2-char/2-cell cell ("  " when empty).
-    Single-codepoint emoji get VS16 appended (emoji presentation, zero width)
-    so len() == cells == 2, matching the DEVIN_GLYPH convention."""
-    if not emoji:
+    Only wide-class (W/F) bases are accepted: ncurses' wcwidth gives N-class
+    + VS16 one cell while terminals draw two, drifting the cursor (see
+    DEVIN_GLYPH). Wide bases get VS16 appended so len() == cells == 2."""
+    if not emoji or unicodedata.east_asian_width(emoji[0]) not in ("W", "F"):
         return ICON_CELL_BLANK
-    if len(emoji) == 1 and unicodedata.east_asian_width(emoji) in ("W", "F"):
+    if len(emoji) == 1:
         return emoji + VS16
     if len(emoji) == 2 and emoji[1] == VS16:
         return emoji
@@ -160,76 +155,79 @@ def _build_palette(sections):
         items = []
         for line in lines:
             emoji, name = line.split(" ", 1)
-            items.append((_palette_emoji(emoji), name))
+            emoji = _palette_emoji(emoji)
+            if icon_cell(emoji) != emoji:
+                raise ValueError(f"palette emoji {emoji!r} is not wide-class")
+            items.append((emoji, name))
         palette.append((section, items))
     return palette
 
 
 EMOJI_PALETTE = _build_palette([
     ("Work & code", [
-        "💻 laptop", "🖥 desktop computer", "⌨ keyboard", "🖱 mouse", "🔧 wrench",
-        "🔨 hammer", "🛠 hammer and wrench", "⚙ gear", "🧰 toolbox", "🧪 test tube",
-        "🧬 dna", "🔬 microscope", "🔭 telescope", "📦 package", "🗂 card index dividers",
+        "💻 laptop", "🔧 wrench",
+        "🔨 hammer", "🧰 toolbox", "🧪 test tube",
+        "🧬 dna", "🔬 microscope", "🔭 telescope", "📦 package",
         "📁 folder", "📂 open folder", "📋 clipboard", "📝 memo", "📄 page",
-        "📑 bookmark tabs", "🗒 spiral notepad", "📊 bar chart", "📈 chart increasing",
-        "📉 chart decreasing", "🧮 abacus", "🔗 link", "⛓ chains", "🧩 puzzle piece",
+        "📑 bookmark tabs", "📊 bar chart", "📈 chart increasing",
+        "📉 chart decreasing", "🧮 abacus", "🔗 link", "🧩 puzzle piece",
         "🧲 magnet", "🤖 robot", "👾 alien monster", "🧠 brain", "📚 books",
         "📖 open book", "🔍 magnifier left", "🔎 magnifier right", "💾 floppy disk",
-        "💿 optical disc", "🔌 electric plug", "🔋 battery", "🗃 card file box",
-        "🗄 file cabinet", "📐 triangular ruler", "📏 ruler", "✂ scissors",
-        "🗑 wastebasket", "🔀 shuffle", "🔃 clockwise arrows", "🧱 brick", "🔩 nut and bolt",
-        "⛏ pick", "📡 satellite antenna", "🧾 receipt", "🏗 construction crane",
+        "💿 optical disc", "🔌 electric plug", "🔋 battery",
+        "📐 triangular ruler", "📏 ruler",
+        "🔀 shuffle", "🔃 clockwise arrows", "🧱 brick", "🔩 nut and bolt",
+        "📡 satellite antenna", "🧾 receipt",
     ]),
     ("Status & flow", [
-        "✅ check mark button", "❌ cross mark", "⚠ warning", "🚧 construction",
+        "✅ check mark button", "❌ cross mark", "🚧 construction",
         "🔥 fire", "⭐ star", "🌟 glowing star", "✨ sparkles", "💡 light bulb",
         "🔔 bell", "🔕 bell off", "⏳ hourglass flowing", "⌛ hourglass done", "⏰ alarm clock",
-        "🔄 counterclockwise arrows", "♻ recycle", "🔁 repeat", "▶ play", "⏸ pause",
-        "⏹ stop", "🚀 rocket", "🏁 chequered flag", "🎯 bullseye", "🎉 party popper",
+        "🔄 counterclockwise arrows", "🔁 repeat",
+        "🚀 rocket", "🏁 chequered flag", "🎯 bullseye", "🎉 party popper",
         "🏆 trophy", "🥇 gold medal", "💯 hundred points", "🆕 new", "🆗 ok", "🆙 up",
-        "🔝 top", "🔒 locked", "🔓 unlocked", "🔑 key", "🗝 old key", "🛡 shield",
+        "🔝 top", "🔒 locked", "🔓 unlocked", "🔑 key",
         "🚨 siren", "🩹 bandage", "🐛 bug", "🐞 lady beetle", "🦠 microbe", "💣 bomb",
-        "💥 collision", "☠ skull and crossbones", "👻 ghost", "🧯 fire extinguisher",
+        "💥 collision", "👻 ghost", "🧯 fire extinguisher",
         "❓ question mark", "❗ exclamation mark", "💤 sleeping", "🚫 prohibited",
-        "⛔ no entry", "🆘 sos", "🔙 back", "🔚 end", "➕ plus", "➖ minus", "✔ check mark",
+        "⛔ no entry", "🆘 sos", "🔙 back", "🔚 end", "➕ plus", "➖ minus",
         "💫 dizzy", "🔰 beginner",
     ]),
     ("Business & hospitality", [
-        "🏨 hotel", "🏩 love hotel", "🛎 bellhop bell", "🛏 bed", "🧳 luggage",
-        "🗺 world map", "🧭 compass", "🌐 globe with meridians", "🏦 bank", "💳 credit card",
+        "🏨 hotel", "🏩 love hotel", "🧳 luggage",
+        "🧭 compass", "🌐 globe with meridians", "🏦 bank", "💳 credit card",
         "💰 money bag", "💵 dollar", "💸 money with wings", "📅 calendar", "📆 tear-off calendar",
-        "🗓 spiral calendar", "📧 e-mail", "✉ envelope", "📨 incoming envelope",
-        "📬 mailbox", "💬 speech balloon", "💭 thought balloon", "🗨 left speech bubble",
-        "📢 loudspeaker", "📣 megaphone", "📞 telephone receiver", "☎ telephone",
-        "🎫 ticket", "🎟 admission tickets", "🏷 label", "🔖 bookmark", "📌 pushpin",
-        "📍 round pushpin", "🧷 safety pin", "📎 paperclip", "🖇 linked paperclips",
+        "📧 e-mail", "📨 incoming envelope",
+        "📬 mailbox", "💬 speech balloon", "💭 thought balloon",
+        "📢 loudspeaker", "📣 megaphone", "📞 telephone receiver",
+        "🎫 ticket", "🔖 bookmark", "📌 pushpin",
+        "📍 round pushpin", "🧷 safety pin", "📎 paperclip",
         "🔐 locked with key", "♿ wheelchair", "🏢 office building", "🏪 convenience store",
-        "🛒 shopping cart", "🛍 shopping bags", "💼 briefcase", "📇 card index",
-        "🖨 printer", "🧹 broom", "🛁 bathtub", "🚿 shower", "🍽 fork and knife with plate",
+        "🛒 shopping cart", "💼 briefcase", "📇 card index",
+        "🧹 broom", "🛁 bathtub", "🚿 shower",
     ]),
     ("People", [
         "👤 bust in silhouette", "👥 busts in silhouette", "🧑 person", "👷 construction worker",
-        "🕵 detective", "🧙 mage", "👀 eyes", "👁 eye", "💪 flexed biceps", "🤝 handshake",
+        "🧙 mage", "👀 eyes", "💪 flexed biceps", "🤝 handshake",
         "👋 waving hand", "✋ raised hand", "👍 thumbs up", "👎 thumbs down", "🙏 folded hands",
-        "✍ writing hand", "👏 clapping hands", "🙌 raising hands", "👆 pointing up",
+        "👏 clapping hands", "🙌 raising hands", "👆 pointing up",
         "👇 pointing down", "👈 pointing left", "👉 pointing right", "🤞 crossed fingers",
         "👶 baby", "👴 old man", "👵 old woman",
     ]),
     ("Transport", [
         "🚗 car", "🚕 taxi", "🚙 suv", "🚌 bus", "🚒 fire engine", "🚜 tractor",
-        "🏎 racing car", "🚲 bicycle", "🛵 motor scooter", "✈ airplane", "🚁 helicopter",
-        "🚂 locomotive", "🚢 ship", "⛵ sailboat", "🛸 flying saucer", "🛰 satellite",
+        "🚲 bicycle", "🛵 motor scooter", "🛫 airplane departure", "🚁 helicopter",
+        "🚂 locomotive", "🚢 ship", "⛵ sailboat", "🛸 flying saucer",
         "🚓 police car", "🚑 ambulance", "🚚 delivery truck", "🚤 speedboat", "⚓ anchor",
         "🚦 traffic light", "⛽ fuel pump", "🚏 bus stop",
     ]),
     ("Nature & weather", [
-        "☀ sun", "🌤 sun behind small cloud", "⛅ sun behind cloud", "🌧 rain cloud",
-        "⛈ thunderstorm", "❄ snowflake", "🌈 rainbow", "🌊 wave", "🌪 tornado", "🌋 volcano",
+        "⛅ sun behind cloud",
+        "🌈 rainbow", "🌊 wave", "🌋 volcano",
         "🌍 globe europe-africa", "🌙 crescent moon", "⚡ lightning", "💧 droplet",
         "🌱 seedling", "🌿 herb", "🍀 four leaf clover", "🌲 evergreen tree",
         "🌳 deciduous tree", "🌵 cactus", "🌸 cherry blossom", "🌻 sunflower", "🍁 maple leaf",
-        "🍂 fallen leaf", "☁ cloud", "🌞 sun with face", "🌛 moon face", "🌠 shooting star",
-        "⛄ snowman", "🏔 snow-capped mountain", "🏝 desert island", "🌅 sunrise",
+        "🍂 fallen leaf", "🌞 sun with face", "🌛 moon face", "🌠 shooting star",
+        "⛄ snowman", "🌅 sunrise",
     ]),
     ("Animals", [
         "🐶 dog", "🐱 cat", "🐭 mouse face", "🐹 hamster", "🐰 rabbit", "🦊 fox",
@@ -239,11 +237,11 @@ EMOJI_PALETTE = _build_palette([
         "🐍 snake", "🦎 lizard", "🐙 octopus", "🦑 squid", "🦀 crab", "🐠 tropical fish",
         "🐬 dolphin", "🐳 whale", "🦈 shark", "🐊 crocodile", "🦖 t-rex", "🦕 sauropod",
         "🐘 elephant", "🦒 giraffe", "🦘 kangaroo", "🐪 camel", "🦋 butterfly", "🐌 snail",
-        "🕷 spider", "🦂 scorpion", "🐜 ant",
+        "🦂 scorpion", "🐜 ant",
     ]),
     ("Food & drink", [
         "🍎 apple", "🍊 orange", "🍋 lemon", "🍇 grapes", "🍓 strawberry", "🍒 cherries",
-        "🍑 peach", "🥑 avocado", "🌶 hot pepper", "🍕 pizza", "🍔 hamburger", "🌮 taco",
+        "🍑 peach", "🥑 avocado", "🍕 pizza", "🍔 hamburger", "🌮 taco",
         "🍣 sushi", "🍜 noodles", "🍩 doughnut", "🍪 cookie", "🎂 birthday cake", "🍰 cake",
         "☕ coffee", "🍵 tea", "🍺 beer", "🍷 wine", "🥂 clinking glasses", "🧃 juice box",
         "🍿 popcorn", "🥐 croissant", "🍞 bread", "🧀 cheese", "🍳 cooking", "🍦 ice cream",
@@ -255,20 +253,20 @@ EMOJI_PALETTE = _build_palette([
         "🟩 green square", "🟦 blue square", "🟪 purple square", "⬛ black square",
         "⬜ white square", "🔶 large orange diamond", "🔷 large blue diamond",
         "🔸 small orange diamond", "🔹 small blue diamond", "🔺 red triangle up",
-        "🔻 red triangle down", "💠 diamond with dot", "🔘 radio button", "❤ red heart",
+        "🔻 red triangle down", "💠 diamond with dot", "🔘 radio button", "💖 sparkling heart",
         "🧡 orange heart", "💛 yellow heart", "💚 green heart", "💙 blue heart",
         "💜 purple heart", "🖤 black heart", "🤍 white heart", "💔 broken heart",
-        "🔱 trident", "⚜ fleur-de-lis", "⚛ atom", "☢ radioactive", "☣ biohazard", "♾ infinity",
+        "🔱 trident",
     ]),
     ("Fun & misc", [
-        "🎮 video game", "🕹 joystick", "🎲 dice", "🎨 palette", "🎭 performing arts",
+        "🎮 video game", "🎲 dice", "🎨 palette", "🎭 performing arts",
         "🎬 clapper board", "🎤 microphone", "🎧 headphone", "🎵 musical note",
         "🎶 musical notes", "🎸 guitar", "🥁 drum", "🎺 trumpet", "🎻 violin", "🎹 piano",
         "🎪 circus tent", "🎡 ferris wheel", "🎢 roller coaster", "🎈 balloon", "🎁 gift",
         "🎀 ribbon", "🎊 confetti ball", "🔮 crystal ball", "🧸 teddy bear", "📷 camera",
         "📸 camera with flash", "📹 video camera", "🎥 movie camera", "📺 television",
         "📻 radio", "📱 mobile phone", "💎 gem", "👑 crown", "🎩 top hat", "🧢 cap",
-        "👓 glasses", "🕶 sunglasses", "💍 ring", "🌂 closed umbrella", "☂ umbrella",
+        "👓 glasses", "💍 ring", "🌂 closed umbrella",
         "🏀 basketball", "⚽ soccer ball", "🏈 football", "⚾ baseball", "🎾 tennis",
         "🏓 ping pong", "🎳 bowling", "⛳ golf", "🎣 fishing", "🧶 yarn", "🧵 thread",
     ]),
@@ -276,7 +274,7 @@ EMOJI_PALETTE = _build_palette([
 
 _DEFAULT_TAG_ICONS = {
     tag: icon_cell(emoji) for tag, emoji in {
-        "AIW": "🛠️", "PR": "🔀", "REVIEW": "🔍", "C": "⛓️", "JIRA": "🎫",
+        "AIW": "🧰", "PR": "🔀", "REVIEW": "🔍", "C": "🔗", "JIRA": "🎫",
         "SLACK": "💬", "PAYM": "💳", "PSW": "🔐", "WCAG": "♿", "INSIGHTS": "📊",
         "CLAUDE": "🤖", "BENG": "🏨",
     }.items()
