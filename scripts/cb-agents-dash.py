@@ -2242,6 +2242,8 @@ class Dashboard:
         self.searching = False
         self.selected = set()
         self.expanded_chains = _load_expanded_chains()
+        self.expanded_groups = _load_expanded_groups()
+        self.groups = []
         self.flash_msg = ""
         self.rows = []
         self.total_jobs = 0
@@ -2373,6 +2375,7 @@ class Dashboard:
         ]
         self.pins = _helper.read_pins(self.jobs_dir)
         self.pin_set = set(self.pins)
+        self.groups = _helper.read_groups(self.jobs_dir)
         self.current = self._read_current()
         self.current_set = set(self.current)
         self._sync_chain_tiers()
@@ -2442,6 +2445,8 @@ class Dashboard:
                 expanded_chains=self.expanded_chains,
                 current_set=self.current_set,
                 mem_map=self.mem_map,
+                groups=self.groups,
+                expanded_groups=self.expanded_groups,
             )
         if self.cursor >= len(self.rows):
             self.cursor = max(0, len(self.rows) - 1)
@@ -2924,10 +2929,30 @@ class Dashboard:
         except OSError:
             pass
 
+    def _persist_expanded_groups(self):
+        """Write the expanded job-group set to the prefs file, dropping ids
+        of groups that no longer exist."""
+        self.expanded_groups &= {g["id"] for g in self.groups}
+        try:
+            _save_expanded_groups(self.expanded_groups)
+        except OSError:
+            pass
+
+    def _toggle_group(self, gid):
+        if gid in self.expanded_groups:
+            self.expanded_groups.discard(gid)
+        else:
+            self.expanded_groups.add(gid)
+        self._persist_expanded_groups()
+        self._rebuild_rows()
+
     def _toggle_expand(self):
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if row["kind"] == ROW_JOBGROUP_HEADER:
+            self._toggle_group(row["group_id"])
+            return
         if row["kind"] != ROW_CHAIN_HEADER:
             return
         cname = row["name"]
@@ -2966,24 +2991,53 @@ class Dashboard:
                 if self.rows[i]["kind"] == ROW_CHAIN_HEADER:
                     self._collapse_chain(self.rows[i]["name"])
                     break
+        elif row["kind"] == ROW_JOBGROUP_HEADER:
+            self._collapse_group(row["group_id"])
+        elif row["kind"] == ROW_JOBGROUP_MEMBER:
+            for i in range(self.cursor - 1, -1, -1):
+                if self.rows[i]["kind"] == ROW_JOBGROUP_HEADER:
+                    self._collapse_group(self.rows[i]["group_id"])
+                    break
+
+    def _collapse_group(self, gid):
+        """Collapse job group `gid` if expanded, then land on its header."""
+        if gid not in self.expanded_groups:
+            return
+        self.expanded_groups.discard(gid)
+        self._persist_expanded_groups()
+        self._rebuild_rows()
+        for i, r in enumerate(self.rows):
+            if r["kind"] == ROW_JOBGROUP_HEADER and r["group_id"] == gid:
+                self.cursor = i
+                break
+        self._clamp_scroll()
 
     def _action_expand_all(self):
-        """E: expand every visible chain, or collapse them all if every
-        visible chain is already expanded (one key toggles both ways)."""
+        """E: expand every visible chain and job group, or collapse them
+        all if every one is already expanded (one key toggles both ways)."""
         chain_names = {
             row["name"] for row in self.rows
             if row["kind"] == ROW_CHAIN_HEADER
         }
-        if not chain_names:
-            self.flash_msg = "No chains to expand"
+        group_ids = {
+            row["group_id"] for row in self.rows
+            if row["kind"] == ROW_JOBGROUP_HEADER
+        }
+        if not chain_names and not group_ids:
+            self.flash_msg = "No chains or groups to expand"
             return
-        if chain_names <= self.expanded_chains:
+        total = len(chain_names) + len(group_ids)
+        if (chain_names <= self.expanded_chains
+                and group_ids <= self.expanded_groups):
             self.expanded_chains -= chain_names
-            self.flash_msg = f"Collapsed {len(chain_names)} chain(s)"
+            self.expanded_groups -= group_ids
+            self.flash_msg = f"Collapsed {total} chain(s)/group(s)"
         else:
             self.expanded_chains |= chain_names
-            self.flash_msg = f"Expanded {len(chain_names)} chain(s)"
+            self.expanded_groups |= group_ids
+            self.flash_msg = f"Expanded {total} chain(s)/group(s)"
         self._persist_expanded()
+        self._persist_expanded_groups()
         self._rebuild_rows()
 
     def _enter_job(self):
@@ -2998,7 +3052,7 @@ class Dashboard:
         row = self.rows[self.cursor]
         if row["kind"] == ROW_CHAIN_HEADER:
             self._toggle_expand()
-        elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP):
+        elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._open_in_claude(row)
 
     def _peek_job(self):
@@ -3008,7 +3062,7 @@ class Dashboard:
         row = self.rows[self.cursor]
         if row["kind"] == ROW_CHAIN_HEADER:
             self._toggle_expand()
-        elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP):
+        elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._view_thread(row)
 
     def _view_thread(self, row):
@@ -3146,7 +3200,7 @@ class Dashboard:
         keeps running in tmux. Both return here.
         """
         jid = row.get("id", "")
-        if not jid or jid.startswith(("chain:", "group:")):
+        if not jid or jid.startswith(("chain:", "group:", "jobgroup:")):
             return
         run_cwd = row.get("cwd", "")
         if not (run_cwd and os.path.isdir(run_cwd)):
@@ -4170,7 +4224,7 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
+        if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             return
 
         initial = self._original_prompt_for_row(row) or row["name"]
@@ -4250,7 +4304,7 @@ class Dashboard:
         step (cursor or selected) always acts on its whole chain."""
         ids = [
             i for i in self._get_action_ids_wholechain()
-            if not i.startswith(("chain:", "group:"))
+            if not i.startswith(("chain:", "group:", "jobgroup:"))
         ]
         if not ids:
             self.flash_msg = "No jobs selected"
@@ -4327,7 +4381,7 @@ class Dashboard:
         """
         ids = [
             i for i in self._get_action_ids_wholechain()
-            if not i.startswith(("chain:", "group:"))
+            if not i.startswith(("chain:", "group:", "jobgroup:"))
         ]
         if not ids:
             self.flash_msg = "No jobs selected"
@@ -4386,7 +4440,7 @@ class Dashboard:
         """
         ids = [
             i for i in self._get_action_ids_wholechain()
-            if not i.startswith(("chain:", "group:"))
+            if not i.startswith(("chain:", "group:", "jobgroup:"))
         ]
         if not ids:
             self.flash_msg = "No jobs selected"
@@ -4443,7 +4497,7 @@ class Dashboard:
         for row in self.rows:
             if (
                 row["id"] not in ids
-                or row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP)
+                or row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
             ):
                 continue
             if row.get("backend") == "devin" and row.get("state") != "stopped":
@@ -4590,7 +4644,7 @@ class Dashboard:
         if row.get("kind") == ROW_CHAIN_HEADER:
             self._rename_chain(row)
             return
-        if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
+        if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             return
         jid = row["id"]
 
@@ -4723,7 +4777,7 @@ class Dashboard:
         for row in self.rows:
             if row["id"] not in ids:
                 continue
-            if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
+            if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
                 continue
             if row.get("backend") == "devin":
                 if row.get("pid"):
@@ -4778,7 +4832,7 @@ class Dashboard:
         for row in self.rows:
             if (
                 row["id"] in ids
-                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
+                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
             ):
                 eligible.append(row)
 
