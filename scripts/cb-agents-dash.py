@@ -102,6 +102,7 @@ CHAIN_CATEGORY_GLYPH = "⛓" * 5
 CHAIN_HEADER_GLYPH = "⛓"
 
 TERMINAL_STATES = {"done", "failed", "stopped"}
+OPEN_STATES = {"open", "blocked"}
 
 # How many jobs Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump past. Fixed
 # rather than half-a-screen so the distance is the same on every terminal.
@@ -992,16 +993,16 @@ def _propagate_chain_tiers(enriched):
     return enriched
 
 
+def _tier(e):
+    if e["current"] or e.get("group_current"):
+        return 2
+    if e["pinned"]:
+        return 1
+    return 0
+
+
 def _sort_enriched(items, sort_key):
     """Sort enriched jobs; current > pinned > unpinned."""
-
-    def _tier(e):
-        if e["current"] or e.get("group_current"):
-            return 2
-        if e["pinned"]:
-            return 1
-        return 0
-
     if sort_key == "date":
         return sorted(
             items, key=lambda e: (_tier(e), e["created"]), reverse=True
@@ -1194,6 +1195,13 @@ def _jobgroup_header_text(row):
     return text
 
 
+def _hoist_open_members(members):
+    """Open/blocked members float to the top of their group, under its pinned/current ones."""
+    return sorted(
+        members, key=lambda e: (-_tier(e), e["state"] not in OPEN_STATES)
+    )
+
+
 def _fold_jobgroups(enriched, groups, expanded_groups):
     """
     Return (ungrouped_enriched, header_at) where header_at maps the id of
@@ -1216,7 +1224,7 @@ def _fold_jobgroups(enriched, groups, expanded_groups):
             continue
         grouped_ids.update(ids)
         header_at[members[0]["id"]] = _jobgroup_header_row(
-            g, members, expanded_groups
+            g, _hoist_open_members(members), expanded_groups
         )
     ungrouped = [e for e in enriched if e["id"] not in grouped_ids]
     return ungrouped, header_at
