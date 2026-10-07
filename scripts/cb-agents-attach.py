@@ -834,7 +834,7 @@ def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log=""):
     for idx in (0, 1):
         _tmux("set-option", "-g", f"status-format[{idx}]",
               f"#({shlex.quote(sys.executable)} {shlex.quote(STATUSLINE_SCRIPT)} "
-              f"--line {idx + 1} '#{{session_name}}')")
+              f"--line {idx + 1} --socket '#{{socket_path}}' '#{{session_name}}')")
     _tmux(*LAST_CLIENT_BIND)
     os.execvpe(
         "tmux", ["tmux", "-L", TMUX_SOCKET, "attach-session", "-t", target],

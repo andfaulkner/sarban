@@ -44,6 +44,30 @@ class ParseModelTests(unittest.TestCase):
         )
 
 
+FOOTER = ("Fusion · Claude Fable 5.1 ◆ Claude Sonnet 5.5 Medium        "
+          "Context: 232k / 1.0M tokens (23%)")
+
+
+class ContextFooterTests(unittest.TestCase):
+    def test_footer(self):
+        self.assertEqual(
+            sl.parse_context_footer(FOOTER),
+            {"pct": 23, "used": 232_000, "window": 1_000_000},
+        )
+
+    def test_last_match_wins(self):
+        text = "Context: 1k / 2k tokens (50%)\nstuff\n" + FOOTER
+        self.assertEqual(sl.parse_context_footer(text)["pct"], 23)
+
+    def test_no_footer(self):
+        self.assertIsNone(sl.parse_context_footer("nothing here"))
+
+    def test_high(self):
+        self.assertEqual(
+            sl.parse_context_footer("Context: 950k / 1.0M tokens (95%)")["pct"], 95
+        )
+
+
 class HelperTests(unittest.TestCase):
     def test_context_bar(self):
         for pct, fill, color in ((0, 0, "green"), (45, 4, "green"),
@@ -52,6 +76,14 @@ class HelperTests(unittest.TestCase):
             self.assertEqual(len(bar), 10)
             self.assertEqual(bar.count("█"), fill)
             self.assertEqual(c, color)
+
+    def test_context_bar_clamps(self):
+        bar, color = sl.context_bar(150)
+        self.assertEqual(bar.count("█"), 10)
+        self.assertEqual(color, "red")
+        out = sl.render_line2({"pct": 150})
+        self.assertIn("100%", out)
+        self.assertNotIn("150%", out)
 
     def test_format_duration(self):
         self.assertEqual(sl.format_duration(723), "12m 3s")
@@ -150,10 +182,10 @@ class EndToEndTests(unittest.TestCase):
     def tearDown(self):
         self.tmp.cleanup()
 
-    def run_line(self, line, sid="devin-s1"):
+    def run_line(self, line, sid="devin-s1", **env):
         return subprocess.run(
             [sys.executable, str(SCRIPT), "--line", str(line), sid],
-            env=self.env, capture_output=True, text=True,
+            env=dict(self.env, **env), capture_output=True, text=True,
         )
 
     def test_lines(self):
@@ -162,8 +194,26 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("1.50 ACU", one.stdout)
         self.assertIn("Fusion: Claude Fable 5.1", one.stdout)
         two = self.run_line(2)
-        self.assertIn("50%", two.stdout)
+        self.assertIn("10%", two.stdout)
         self.assertIn("+1", two.stdout)
+        for cache in Path(self.tmp.name).glob("cb-devin-statusline-*.json"):
+            cache.unlink()
+        small = self.run_line(2, CB_DEVIN_CONTEXT_WINDOW="200000")
+        self.assertIn("50%", small.stdout)
+
+    def test_footer_precedence(self):
+        original = sl.capture_pane
+        os.environ["CB_AGENTS_DEVIN_DATA_DIR"] = self.tmp.name
+        try:
+            sl.capture_pane = lambda sock, name: FOOTER
+            seg = sl.compute_segments("s1", socket="/x", tmux_session="devin-s1")
+            self.assertEqual((seg["pct"], seg["ctx_source"]), (23, "footer"))
+            sl.capture_pane = lambda sock, name: ""
+            seg = sl.compute_segments("s1", socket="/x", tmux_session="devin-s1")
+            self.assertEqual((seg["pct"], seg["ctx_source"]), (10, "db"))
+        finally:
+            sl.capture_pane = original
+            os.environ.pop("CB_AGENTS_DEVIN_DATA_DIR", None)
 
     def test_unknown_session(self):
         one = self.run_line(1, "devin-nope")
