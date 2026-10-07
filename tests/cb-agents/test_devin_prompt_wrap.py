@@ -73,7 +73,7 @@ class TestCallers(unittest.TestCase):
         env = {**os.environ, "CB_AGENTS_DEVIN_BIN": "cb-agents-test-no-devin"}
         out = subprocess.run(
             ["bash", str(SCRIPTS_DIR / "cb-bg"), "--devin", "--dry-run",
-             "CBA", "name", "do x"],
+             "WCAG", "name", "do x"],
             capture_output=True, text=True, env=env, timeout=30,
         )
         self.assertEqual(out.returncode, 0, out.stderr)
