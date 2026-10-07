@@ -2099,6 +2099,85 @@ print("NO_RM=" + str('"rm"' not in src and "subprocess" not in src))
     expect(stdout).toContain("NO_RM=True");
   });
 
+  it("? help overlay scrolls when the terminal is too short", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, curses
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+curses.color_pair = lambda n: 0
+
+class FakeScr:
+    def __init__(self, h, w): self.hw = (h, w)
+    def getmaxyx(self): return self.hw
+    def erase(self): pass
+    def refresh(self): pass
+
+class FakeDash(mod.Dashboard):
+    def __init__(self, h, keys):
+        self.scr = FakeScr(h, 100)
+        self.keys = list(keys)
+        self.frames = []
+    def _disable_mouse(self): pass
+    def _enable_mouse(self): pass
+    def _safe_addstr(self, y, x, text, attr=0):
+        if y == 0 and x == 0: self.frames.append([])
+        self.frames[-1].append((y, x, text))
+    def _getch(self): return self.keys.pop(0)
+
+def run(h, keys):
+    d = FakeDash(h, keys)
+    d._show_help()
+    return d
+
+def rows(frame, lo=3, hi=10):
+    return [t for (y, x, t) in frame if lo <= y <= hi]
+
+total = sum(len(k) + 2 for _, k in mod.Dashboard.HELP_SECTIONS) - 1
+
+d = run(12, [ord("q")])
+f = d.frames[0]
+print("F1_TABS=" + str(any("Tabs" in t for t in rows(f))))
+print("F1_NO_ELSEWHERE=" + str(not any("Elsewhere" in t for t in rows(f))))
+print("F1_FOOTER=" + str(any(y == 11 and "scroll" in t for (y, x, t) in f)))
+print("F1_IND=" + str(any(y == 0 and "/" in t and str(total) in t for (y, x, t) in f)))
+
+d = run(12, [curses.KEY_END, ord("q")])
+f = d.frames[-1]
+print("END_ELSEWHERE=" + str(any("Elsewhere" in t for t in rows(f))))
+print("END_QESC=" + str(any("q / Esc" in t for t in rows(f))))
+print("END_NO_TABS=" + str(not any("Tabs" in t for t in rows(f))))
+
+d = run(12, [curses.KEY_END, curses.KEY_HOME, ord("q")])
+print("HOME_TABS=" + str(any("Tabs" in t for t in rows(d.frames[-1]))))
+
+d = run(12, [curses.KEY_DOWN, curses.KEY_DOWN, ord("q")])
+print("DOWN_ROW3=" + str(any(y == 3 and "[ / ]" in t for (y, x, t) in d.frames[-1])))
+
+d = run(60, [ord("q")])
+f = d.frames[0]
+print("FIT_FOOTER=" + str(any(y == 59 and t.startswith(" Press any key to close") for (y, x, t) in f)))
+print("FIT_NO_IND=" + str([t for (y, x, t) in f if y == 0] == [" Keyboard shortcuts"]))
+
+scroll_keys = [curses.KEY_DOWN, curses.KEY_UP, curses.KEY_NPAGE, curses.KEY_PPAGE,
+               ord("j"), ord("k"), ord(" "), ord("b"), ord("g"), ord("G"),
+               curses.KEY_RESIZE, ord("x")]
+d = run(12, scroll_keys)
+print("SCROLL_KEYS_LEFT=" + str(len(d.keys)))
+d = run(12, [ord("q"), ord("z")])
+print("Q_KEYS_LEFT=" + str(len(d.keys)))
+`]);
+    for (const m of [
+      "F1_TABS=True", "F1_NO_ELSEWHERE=True", "F1_FOOTER=True", "F1_IND=True",
+      "END_ELSEWHERE=True", "END_QESC=True", "END_NO_TABS=True", "HOME_TABS=True",
+      "DOWN_ROW3=True", "FIT_FOOTER=True", "FIT_NO_IND=True",
+      "SCROLL_KEYS_LEFT=0", "Q_KEYS_LEFT=1",
+    ]) {
+      expect(stdout).toContain(m);
+    }
+  });
+
   it("_action_new_job: single prompt step; [CAT] prefix sets category; direct claude --bg launch", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `

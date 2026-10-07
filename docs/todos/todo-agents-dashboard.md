@@ -88,6 +88,20 @@ More
 - [x] Allow pasting images in new job prompt [This one is hard - you may want to use Fable] - Ctrl-V in the editor saves the clipboard image to `tmp/agent-images/` and inserts an `[image: /path]` marker; a pasted image-file path (Finder drag) becomes a marker too; at launch markers become `[Image #N]` plus a footer of paths the job reads with its Read tool
 - [x] Get notifications to open up jobs through `./cb agents` instead of `claude agents`, so when you press the left arrow key inside a job, it goes back to the `./cb agents` dashboard
 
+Tabs / PRs
+- [x] Add a `tabs` concept to the dashboard - tab 1 is Jobs (the existing table), tab 2 is PRs. `1`/`2` jump to a tab, `[`/`]` cycle; the active tab is underlined in the title row. Cursor, scroll, selection and filter are remembered per tab. `./cb agents --tab prs` starts on the PRs tab.
+- [x] PRs tab, first section: every open PR I authored (`gh search prs --author=@me`), newest first
+- [x] PRs tab, second section: every open PR where my review is requested (`--review-requested=@me`), newest first
+- [x] `R` hotkey dispatches an AI review as a `[REVIEW]` background job - `/review-pr <url>` when that skill is installed locally, `/cb:review <url>` otherwise. Works on the PR under the cursor or every Space-selected PR; confirms first because the review posts to GitHub
+- [x] `O` hotkey opens every PR awaiting my review in the browser (confirms first); Enter / `o` / click opens the PR under the cursor (or the selected PRs); `y` copies PR URL(s)
+- [x] `/` filters PRs by repo, title, author or `#number`; `r` re-fetches; auto re-fetch every 120s (`CB_AGENTS_PR_REFRESH_SECS` overrides, 0 = off) - deliberately slower than the jobs poll because the GitHub search API quota is shared org-wide
+- [x] Jobs-only hotkeys (`x`, `K`, `a`, `p`, `+`/`-`, `n`, …) are inert on the PRs tab
+- [x] Unit tests for all of the above in `tests/cb-agents/test_dash_prs.py`, wired into `tests/cb-agents/unit.test.ts`
+- [ ] Show review decision / CI status per PR (needs a per-PR `gh pr view` call - watch the API budget; maybe only for the "Review requested" section, cached)
+- [ ] Show a `⟳` marker on PRs that already have a `[REVIEW]` job running or done, by matching the PR URL against job prompts
+- [ ] Fetch PRs in a background thread so switching to the tab never blocks the UI (today it draws "Fetching PRs…" and blocks ~2-4s)
+- [ ] `--render --tab prs` prints the PR table; consider a `./cb prs` shortcut for it
+
 ## Status - 2026-09-22 - step: chain group pin/tier/current
 
 Made pin (`p`), tier (`+`/`-`), and current-task (`c`) actions operate on

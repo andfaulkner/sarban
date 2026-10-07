@@ -5827,42 +5827,76 @@ class Dashboard:
     ]
 
     def _show_help(self):
-        """? : full-screen hotkey reference, dismissed by any key.
+        """? : scrollable full-screen hotkey reference.
 
+        Arrows/j/k/PgUp/PgDn/Home/End scroll; any other key closes it.
         Mouse reporting is off while it is open so the terminal's own
         drag-select can copy a shortcut; clicks never dismiss it.
         """
+        lines = []
+        for section, keys in self.HELP_SECTIONS:
+            lines.append(("section", section))
+            for key, desc in keys:
+                lines.append(("key", key, desc))
+            lines.append(("blank",))
+        lines.pop()
+        top = 3
+        scroll = 0
         self._disable_mouse()
         try:
             while True:
                 h, w = self.scr.getmaxyx()
+                visible = max(1, h - top - 1)
+                scroll = max(0, min(scroll, len(lines) - visible))
+                scrollable = len(lines) > visible
                 self.scr.erase()
-                self._safe_addstr(0, 0, " Keyboard shortcuts", curses.A_BOLD)
-                self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
-                y = 3
-                for section, keys in self.HELP_SECTIONS:
-                    if y >= h - 2:
-                        break
-                    self._safe_addstr(
-                        y, 2, section,
-                        curses.color_pair(C_CYAN) | curses.A_BOLD,
+                title = " Keyboard shortcuts"
+                self._safe_addstr(0, 0, title, curses.A_BOLD)
+                if scrollable:
+                    indicator = (
+                        f"{scroll + 1}-{min(scroll + visible, len(lines))}"
+                        f"/{len(lines)}"
                     )
-                    y += 1
-                    for key, desc in keys:
-                        if y >= h - 2:
-                            break
-                        self._safe_addstr(y, 4, f"{key:22s}", curses.A_BOLD)
-                        self._safe_addstr(y, 26, desc)
-                        y += 1
-                    y += 1
+                    col = max(0, w - len(indicator) - 1)
+                    if col > len(title):
+                        self._safe_addstr(0, col, indicator, curses.A_DIM)
+                self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+                for i, line in enumerate(lines[scroll:scroll + visible]):
+                    y = top + i
+                    if line[0] == "section":
+                        self._safe_addstr(
+                            y, 2, line[1],
+                            curses.color_pair(C_CYAN) | curses.A_BOLD,
+                        )
+                    elif line[0] == "key":
+                        self._safe_addstr(y, 4, f"{line[1]:22s}", curses.A_BOLD)
+                        self._safe_addstr(y, 26, line[2])
+                footer = (
+                    " ↑/↓ PgUp/PgDn scroll · any other key closes · "
+                    "drag with the mouse to select & copy"
+                    if scrollable else
+                    " Press any key to close · drag with the mouse to select & copy"
+                )
                 self._safe_addstr(
-                    h - 1, 0,
-                    " Press any key to close · drag with the mouse to select & copy",
-                    curses.color_pair(C_DIM) | curses.A_DIM,
+                    h - 1, 0, footer, curses.color_pair(C_DIM) | curses.A_DIM,
                 )
                 self.scr.refresh()
                 ch = self._getch()
-                if ch not in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
+                if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
+                    continue
+                if ch in (curses.KEY_DOWN, ord("j")):
+                    scroll += 1
+                elif ch in (curses.KEY_UP, ord("k")):
+                    scroll -= 1
+                elif ch in (curses.KEY_NPAGE, ord(" "), 4):
+                    scroll += visible
+                elif ch in (curses.KEY_PPAGE, ord("b"), 21):
+                    scroll -= visible
+                elif ch in (curses.KEY_HOME, ord("g")):
+                    scroll = 0
+                elif ch in (curses.KEY_END, ord("G")):
+                    scroll = len(lines)
+                else:
                     return
         finally:
             self._enable_mouse()
