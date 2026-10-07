@@ -392,7 +392,7 @@ def job_row_parts(row, width, hidden=None):
     sel_mark = "●" if row.get("_selected") else " "
 
     icon_part = icon_cell_for_row(row) if "icon" not in hidden else ""
-    prefix = icon_part + indent + sel_mark + "   "
+    prefix = icon_part + indent + " " + sel_mark + "  "
     if "id" not in hidden:
         prefix += f"{row['id'][:8]} "
 
@@ -3439,7 +3439,7 @@ class Dashboard:
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
             icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
-            prefix = f"{icon_part}  {sel_mark} "
+            prefix = f"{icon_part}   {sel_mark}"
             glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
             text = _chain_header_text(row)
             # Collapsed headers are dimmed (on top of the cursor's reverse
@@ -3463,7 +3463,7 @@ class Dashboard:
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
             icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
-            prefix = f"{icon_part}  {sel_mark} "
+            prefix = f"{icon_part}   {sel_mark}"
             glyph = f"{arrow} {JOBGROUP_HEADER_GLYPH} "
             text = _jobgroup_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
