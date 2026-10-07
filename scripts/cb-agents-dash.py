@@ -3953,7 +3953,8 @@ class Dashboard:
             curses.color_pair(C_DIM) | curses.A_DIM
         )
 
-        self.scr.refresh()
+        if flush:
+            self.scr.refresh()
 
     def _draw_row(self, y, w, row, is_cursor, is_sel):
         kind = row["kind"]
@@ -4580,7 +4581,7 @@ class Dashboard:
         region that grows with the buffer (capped at MAX_EDIT_LINES, then
         scrolls to keep the cursor line visible).
         """
-        self.draw()
+        self.draw(flush=False)
         h, w = self.scr.getmaxyx()
         if not multiline:
             prefix = f" {label}: "
@@ -5296,6 +5297,16 @@ class Dashboard:
             return 1
         return 0
 
+    def _group_tier(self, group_row):
+        rec = next(
+            (g for g in self.groups if g["id"] == group_row["group_id"]), {}
+        )
+        if rec.get("current"):
+            return 2
+        return max(
+            (self._job_tier(i) for i in group_row["member_ids"]), default=0
+        )
+
     def _group_under_cursor(self):
         """The job-group header row under the cursor when nothing is
         selected, else None; tier actions treat it as one unit."""
@@ -5323,19 +5334,43 @@ class Dashboard:
         chain_steps = self._chain_label_for_ids(ids)
 
         group = self._group_under_cursor()
+        new_groups = None
         if group:
-            top = max(self._job_tier(i) for i in ids)
+            top = self._group_tier(group)
             target = max(0, min(2, top + delta))
             if target == top:
                 self.flash_msg = f"Already {self.TIER_NAMES[top]}"
+                return
+            gid = group["group_id"]
+            if target == 2:
+                new_groups = [
+                    {**g, "current": True} if g["id"] == gid else g
+                    for g in self.groups
+                ]
+            else:
+                new_groups = [
+                    {k: v for k, v in g.items() if k != "current"}
+                    if g["id"] == gid else g
+                    for g in self.groups
+                ]
+            if not self._write_groups_or_flash(new_groups):
                 return
 
         pins = list(self.pins)
         current = list(self.current)
         changed = Counter()
         for jid in ids:
+            if group:
+                new = min(target, 1)
+                if target < 2 and jid in current:
+                    current.remove(jid)
+                if new == 1 and jid not in pins:
+                    pins.append(jid)
+                if new == 0 and jid in pins:
+                    pins.remove(jid)
+                continue
             old = self._job_tier(jid)
-            new = target if group else max(0, min(2, old + delta))
+            new = max(0, min(2, old + delta))
             if new == old:
                 continue
             if new >= 1 and jid not in pins:
@@ -5348,7 +5383,7 @@ class Dashboard:
                 current.remove(jid)
             changed[self.TIER_NAMES[new]] += 1
 
-        if not changed:
+        if not group and not changed:
             edge = "current" if delta > 0 else "standard"
             self.flash_msg = f"Already {edge}"
             return
@@ -5359,7 +5394,7 @@ class Dashboard:
 
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self._apply_state(pins=pins, current=current)
+        self._apply_state(pins=pins, current=current, groups=new_groups)
         if keep_id:
             self._select_by_id(keep_id)
 
@@ -5929,7 +5964,8 @@ class Dashboard:
             ("", "In the picker, ✕ removes the jobs from their current group"),
             ("Ctrl-R (on header)", "Rename the group"),
             ("x (on header)", "Dissolve the group — jobs are kept"),
-            ("t/p, c, +/- (on header)", "Pin / current / tier the whole group"),
+            ("t/p (on header)", "Pin / unpin every job in the group"),
+            ("c, +/- (on header)", "Mark the group itself current (members untouched)"),
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
             ("", "Groups live in groups.json next to pins.json"),
         ]),
