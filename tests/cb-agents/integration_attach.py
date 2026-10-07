@@ -46,6 +46,12 @@ client; SKIPped when tmux is missing):
                        lock PID lives in its pane is renamed to
                        devin-<sid> and attached.
 
+Startup capture:
+
+15. capture: the claude-attach scenarios leave startup captures (raw
+             output, input, PTY-size meta) in a scratch dir; Devin
+             sessions leave none.
+
 Run directly:  python3 tests/cb-agents/integration_attach.py
 Prints ALL PASS and exits 0 on success.
 """
