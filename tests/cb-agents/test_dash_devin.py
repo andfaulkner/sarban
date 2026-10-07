@@ -11,6 +11,7 @@ Run directly:  python3 tests/cb-agents/test_dash_devin.py
 import importlib.util
 import json
 import os
+import subprocess
 import tempfile
 import threading
 import unittest
@@ -134,6 +135,38 @@ class TestCommands(unittest.TestCase):
             devin, [dash.DEVIN_BIN, "--permission-mode", "dangerous", "--",
                     dash._helper.wrap_devin_prompt(prompt)]
         )
+
+    @staticmethod
+    def _bash_argv(cmd):
+        """Argv bash's eval would run `cmd` with (what the wrapper loop does)."""
+        out = subprocess.run(
+            ["bash", "-c", 'eval "set -- $1"; printf "%s\\0" "$@"', "_", cmd],
+            capture_output=True, check=True,
+        ).stdout.decode()
+        return out.split("\0")[:-1]
+
+    def test_launch_cmd_stays_on_one_line(self):
+        """The wrapper loop evals line 1 of the resume file only, so the
+        wrapped (multi-line) prompt must not break the command across lines."""
+        prompt = "## Task\n\nfix 'it' — now\n\nBegin.\n"
+        with mock.patch.dict(os.environ, {"CB_AGENTS_DEVIN_ARGS": ""}):
+            cmd = dash.devin_launch_cmd(prompt, "/tmp/my dir")
+        self.assertNotIn("\n", cmd)
+        argv = self._bash_argv(cmd)
+        self.assertEqual(argv[-1], dash._helper.wrap_devin_prompt(prompt))
+        self.assertEqual(argv[-2], "--")
+        self.assertIn("/tmp/my dir", argv)
+
+    def test_shell_quote_round_trips_control_chars(self):
+        cases = [
+            "plain", "", "a b", "it's", "$HOME \"x\"", "a\nb", "a\n\nab",
+            "tab\there", "cr\rlf\n", "back\\slash'n\n", "\x01ctl\x7f",
+            "em — dash\n", "\n", "\\",
+        ]
+        for text in cases:
+            quoted = dash._shell_quote(text)
+            self.assertNotIn("\n", quoted, text)
+            self.assertEqual(self._bash_argv(f"x {quoted}"), ["x", text], text)
 
     def test_launch_empty_args_disables_default(self):
         with mock.patch.dict(os.environ, {"CB_AGENTS_DEVIN_ARGS": ""}):
