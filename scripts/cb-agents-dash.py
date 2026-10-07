@@ -865,7 +865,6 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
         "category": cat,
         "current": jid in current_set,
         "group_current": False,
-        "group_pinned": False,
         "pinned": jid in pin_set,
         "template": job.get("template", ""),
         "tags": meta.get("tags", []),
@@ -905,14 +904,11 @@ def prepare_rows(
         ]
 
     for g in groups or []:
-        if g.get("current") or g.get("pinned"):
+        if g.get("current"):
             member_ids = set(g["jobs"])
             for e in enriched:
                 if e["id"] in member_ids:
-                    if g.get("current"):
-                        e["group_current"] = True
-                    if g.get("pinned"):
-                        e["group_pinned"] = True
+                    e["group_current"] = True
 
     enriched = _propagate_chain_tiers(enriched)
     enriched = _sort_enriched(enriched, sort_key)
@@ -1000,7 +996,7 @@ def _propagate_chain_tiers(enriched):
 def _tier(e):
     if e["current"] or e.get("group_current"):
         return 2
-    if e["pinned"] or e.get("group_pinned"):
+    if e["pinned"]:
         return 1
     return 0
 
@@ -1174,8 +1170,7 @@ def _jobgroup_header_row(group, members, expanded_groups):
         "category": "",
         "current": bool(group.get("current"))
         or any(m.get("current") for m in members),
-        "pinned": bool(group.get("pinned"))
-        or any(m["pinned"] for m in members),
+        "pinned": any(m["pinned"] for m in members),
         "all_done": all(m["state"] in TERMINAL_STATES for m in members),
         "selectable": True,
         "indent": 0,
@@ -5006,7 +5001,7 @@ class Dashboard:
                     if g["id"] == gid else g
                     for g in self.groups
                 ]
-                to_remove, to_add = [], []
+                to_remove, to_add = list(ids), []
             if not self._write_groups_or_flash(new_groups):
                 return
         else:
@@ -5340,8 +5335,7 @@ class Dashboard:
         jump straight to the top of the list (pinned-first sorting); the
         cursor follows the job it was on. A chain step (cursor or
         selected) always acts on its whole chain — chains pin/unpin as a
-        group, never one step at a time. A group header toggles the
-        group's own pinned flag in groups.json; member jobs are untouched.
+        group, never one step at a time.
         """
         ids = [
             i for i in self._get_action_ids_wholechain()
@@ -5354,37 +5348,21 @@ class Dashboard:
         chain_steps = self._chain_label_for_ids(ids)
 
         group = self._group_under_cursor()
-        new_groups = None
-        new_pins = self.pins
-        if group:
-            gid = group["group_id"]
-            to_pin = not any(
-                g.get("pinned") for g in self.groups if g["id"] == gid
-            )
-            if to_pin:
-                new_groups = [
-                    {**g, "pinned": True} if g["id"] == gid else g
-                    for g in self.groups
-                ]
-            else:
-                new_groups = [
-                    {k: v for k, v in g.items() if k != "pinned"}
-                    if g["id"] == gid else g
-                    for g in self.groups
-                ]
-            if not self._write_groups_or_flash(new_groups):
-                return
+        if group and all(i in self.pin_set for i in ids):
+            to_unpin, to_pin = list(ids), []
+        elif group:
+            to_unpin, to_pin = [], [i for i in ids if i not in self.pin_set]
         else:
             to_unpin = [i for i in ids if i in self.pin_set]
             to_pin = [i for i in ids if i not in self.pin_set]
-            new_pins = [p for p in self.pins if p not in to_unpin] + to_pin
-            pins_file = self.jobs_dir / "pins.json"
-            with open(pins_file, "w") as f:
-                json.dump(new_pins, f)
+        new_pins = [p for p in self.pins if p not in to_unpin] + to_pin
+        pins_file = self.jobs_dir / "pins.json"
+        with open(pins_file, "w") as f:
+            json.dump(new_pins, f)
 
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self._apply_state(pins=new_pins, groups=new_groups)
+        self._apply_state(pins=new_pins)
         if keep_id:
             for i, r in enumerate(self.rows):
                 if r["id"] == keep_id:
@@ -5394,7 +5372,7 @@ class Dashboard:
 
         if group:
             verb = "Pinned" if to_pin else "Unpinned"
-            self.flash_msg = f"{verb} group {group['name']!r}"
+            self.flash_msg = f"{verb} group {group['name']!r} ({len(ids)} jobs)"
         elif to_pin and to_unpin:
             self.flash_msg = (
                 f"Pinned {len(to_pin)}, unpinned {len(to_unpin)} job(s)"
@@ -5420,16 +5398,14 @@ class Dashboard:
         return 0
 
     def _group_tier(self, group_row):
-        """The group's own tier from its flags in groups.json; member
-        jobs' tiers are not considered."""
         rec = next(
             (g for g in self.groups if g["id"] == group_row["group_id"]), {}
         )
         if rec.get("current"):
             return 2
-        if rec.get("pinned"):
-            return 1
-        return 0
+        return max(
+            (self._job_tier(i) for i in group_row["member_ids"]), default=0
+        )
 
     def _group_under_cursor(self):
         """The job-group header row under the cursor when nothing is
@@ -5446,8 +5422,6 @@ class Dashboard:
         also kept pinned so demoting it lands on the pinned tier. A
         chain step (cursor or selected) always acts on its whole chain —
         chains move between tiers as a group, never one step at a time.
-        On a group header only the group's own current/pinned flags change;
-        member jobs are never touched.
         """
         ids = [
             i for i in self._get_action_ids_wholechain()
@@ -5468,24 +5442,33 @@ class Dashboard:
                 self.flash_msg = f"Already {self.TIER_NAMES[top]}"
                 return
             gid = group["group_id"]
-            drop = {"current", "pinned"} if target == 0 else (
-                {"current"} if target == 1 else set()
-            )
-            flags = {"current": True, "pinned": True} if target == 2 else (
-                {"pinned": True} if target == 1 else {}
-            )
-            new_groups = [
-                {**{k: v for k, v in g.items() if k not in drop}, **flags}
-                if g["id"] == gid else g
-                for g in self.groups
-            ]
+            if target == 2:
+                new_groups = [
+                    {**g, "current": True} if g["id"] == gid else g
+                    for g in self.groups
+                ]
+            else:
+                new_groups = [
+                    {k: v for k, v in g.items() if k != "current"}
+                    if g["id"] == gid else g
+                    for g in self.groups
+                ]
             if not self._write_groups_or_flash(new_groups):
                 return
 
         pins = list(self.pins)
         current = list(self.current)
         changed = Counter()
-        for jid in () if group else ids:
+        for jid in ids:
+            if group:
+                new = min(target, 1)
+                if target < 2 and jid in current:
+                    current.remove(jid)
+                if new == 1 and jid not in pins:
+                    pins.append(jid)
+                if new == 0 and jid in pins:
+                    pins.remove(jid)
+                continue
             old = self._job_tier(jid)
             new = max(0, min(2, old + delta))
             if new == old:
@@ -5505,10 +5488,9 @@ class Dashboard:
             self.flash_msg = f"Already {edge}"
             return
 
-        if not group:
-            with open(self.jobs_dir / "pins.json", "w") as f:
-                json.dump(pins, f)
-            self._write_current(current)
+        with open(self.jobs_dir / "pins.json", "w") as f:
+            json.dump(pins, f)
+        self._write_current(current)
 
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
@@ -6082,7 +6064,7 @@ class Dashboard:
             ("", "In the picker, ✕ removes the jobs from their current group"),
             ("Ctrl-R (on header)", "Rename the group"),
             ("x (on header)", "Dissolve the group — jobs are kept"),
-            ("t/p (on header)", "Pin / unpin the group itself (members untouched)"),
+            ("t/p (on header)", "Pin / unpin every job in the group"),
             ("c, +/- (on header)", "Mark the group itself current (members untouched)"),
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
             ("", "n / Ctrl-N / d with a group highlighted: the new job joins that group"),
