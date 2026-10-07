@@ -2543,6 +2543,11 @@ class Dashboard:
     tab = TAB_JOBS
     prs_fetched_at = None
 
+    mem_map = {}  # replaced, never mutated
+    _mem_map_thread = None
+    _mem_map_result = None
+    _mem_map_rerun = False
+
     def __init__(self, stdscr, paths, resume_file=None, select_id="",
                  tab=TAB_JOBS):
         self.scr = stdscr
@@ -2557,10 +2562,6 @@ class Dashboard:
         self._prs_result = None
         self._prs_announce = False
         self._prs_cache_loaded = False
-        self.mem_map = {}
-        self._mem_map_thread = None
-        self._mem_map_result = None
-        self._mem_map_rerun = False
         self.jobs_dir = paths[0]
         self.sidecar_path = paths[1]
         self.archive_dir = paths[2]
