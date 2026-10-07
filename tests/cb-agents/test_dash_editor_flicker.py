@@ -36,6 +36,11 @@ def _editor_shell():
 
 
 class TestEditorRefreshCount(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(dash.curses, "color_pair", return_value=0)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_draw_editor_refreshes_screen_once(self):
         d = _editor_shell()
         d._draw_editor("Prompt", "hello", 5, True, "hint")
