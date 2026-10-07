@@ -72,11 +72,10 @@ shown as accordions like chains. Stored in `groups.json` next to `pins.json` / `
 - [x] Group storage and rendering - `groups.json` (`{id, name, created, jobs}`) read/written/created through `read_groups` / `write_groups` / `new_group` in `cb-agents-helper.py` (corrupt or malformed entries dropped); members fold under a selectable group header row in chain, none and every grouped mode plus the plain / curses render surfaces [e2bd0de, 6d5dc95, cfc08b9, 718ba1e]
 - [x] Expand/collapse on group header rows like chain headers, with expansion state persisted in `aiw-dash-prefs.json` (`expanded_groups`, pruned to live group ids) and class-level defaults so rendering works without per-instance setup [eab1350, 718ba1e, f86e583]
 - [x] Job-group tests - folding, storage, dashboard plumbing and `_toggle_group` (`test_dash_groups.py`, `unit.test.ts`) [db7935f, 95eb8f8, f86e583]
+- [x] `G` creates a new group from the selected jobs (or the job under the cursor), prompting for a name; membership is exclusive (jobs leave their old group, emptied groups are dropped), duplicate names are refused, and the group opens expanded with the cursor on its header [88ebd06, 60e045f]
+- [x] `Ctrl-G` adds the selected jobs to an existing group via a full-screen picker: fuzzy search (`filter_sort_groups`) narrows the list, groups sort by creation date (newest first) and `Tab` switches to sorting by name; a `✕` entry removes the jobs from their current group. Member ids are stored in on-screen order (`_ordered_ids`) [ff50e69, b208d19, 4adcde6]
+- [x] Group management - `Ctrl-R` on a header renames the group, `x` on a header dissolves it (jobs are kept; `x` with a selection still deletes), `t`/`p`/`c`/`+`/`-` on a header act on the whole group all-or-nothing instead of per member, deleted jobs are pruned from `groups.json`; `?` help, footer and `./cb help` updated [7a51b12, 9828904, ecc041d]
 
 ## TODO
 
-Job groups - remaining interaction work on top of the storage/rendering above.
-
-- [ ] `G` creates a new group from the selected jobs (or the job under the cursor), prompting for a name; the group opens expanded with the cursor on its header
-- [ ] `Ctrl-G` adds the selected jobs to an existing group via a picker: fuzzy search narrows the list, groups sort by creation date (newest first) and `Tab` switches to sorting by name
-- [ ] Group management - `Ctrl-R` on a header renames the group, `x` on a header dissolves it (jobs are kept), `Ctrl-G` on a member offers "remove from group"; `?` help and footer updated
+- [ ] (nothing outstanding - add follow-ups here)
