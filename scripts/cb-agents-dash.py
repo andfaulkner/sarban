@@ -2439,8 +2439,15 @@ class Dashboard:
     expanded_groups = frozenset()
     group_picker_sort = "created"
 
-    def __init__(self, stdscr, paths, resume_file=None, select_id=""):
+    def __init__(self, stdscr, paths, resume_file=None, select_id="",
+                 tab=TAB_JOBS):
         self.scr = stdscr
+        self.tab = TAB_JOBS
+        self._tab_state = {}
+        self.prs_mine = []
+        self.prs_review = []
+        self.prs_fetched_at = None
+        self.prs_error = ""
         self.jobs_dir = paths[0]
         self.sidecar_path = paths[1]
         self.archive_dir = paths[2]
@@ -2477,6 +2484,8 @@ class Dashboard:
         self.reload(force_devin=select_id.startswith(DEVIN_LATEST))
         if select_id:
             self._select_by_id(select_id)
+        if tab == TAB_PRS:
+            self._switch_tab(TAB_PRS)
 
     def _enable_mouse(self):
         """Turn on click + wheel reporting (re-run after curses suspends)."""
@@ -2646,9 +2655,56 @@ class Dashboard:
             except OSError:
                 pass
 
+    def _switch_tab(self, name):
+        if name == self.tab or name not in TABS:
+            return
+        self._tab_state[self.tab] = (
+            self.cursor, self.scroll, set(self.selected), self.search,
+        )
+        self.tab = name
+        self.cursor, self.scroll, selected, self.search = self._tab_state.get(
+            name, (0, 0, set(), ""),
+        )
+        self.selected = set(selected)
+        self.searching = False
+        self.rows = []
+        if name == TAB_PRS and self.prs_fetched_at is None:
+            self._fetch_prs()
+        else:
+            self._rebuild_rows()
+
+    def _fetch_prs(self):
+        self._safe_addstr(1, 0, " " * 60)
+        self._safe_addstr(
+            1, 0, " Fetching PRs…", curses.color_pair(C_YELLOW) | curses.A_BOLD
+        )
+        self.scr.refresh()
+        keep_id = (
+            self.rows[self.cursor]["id"]
+            if self.rows and self.cursor < len(self.rows) else None
+        )
+        self.prs_mine, err_mine = fetch_prs("mine")
+        self.prs_review, err_review = fetch_prs("review")
+        self.prs_fetched_at = time.monotonic()
+        self.prs_error = err_mine or err_review
+        self._rebuild_rows()
+        if keep_id:
+            self._select_by_id(keep_id)
+
     def _rebuild_rows(self):
         if self.zombie_mode:
             self.rows = self._zombie_rows()
+        elif self.tab == TAB_PRS:
+            self.rows = build_pr_rows(
+                self.prs_mine, self.prs_review, self.search,
+            )
+            if self.cursor < len(self.rows) and not self.rows[self.cursor].get(
+                "selectable", True
+            ):
+                self.cursor = next(
+                    (i for i, r in enumerate(self.rows) if r.get("selectable")),
+                    self.cursor,
+                )
         else:
             self.rows = prepare_rows(
                 self.jobs, self.sidecar, self.pin_set,
@@ -2888,6 +2944,84 @@ class Dashboard:
                     self.flash_msg = f"Unrecognised key: ESC{shown!r}"
                 return True
             ch = decoded  # dispatch as the control byte below
+
+        if ch in (ord("1"), ord("2"), ord("["), ord("]")):
+            if ch == ord("1"):
+                self._switch_tab(TAB_JOBS)
+            elif ch == ord("2"):
+                self._switch_tab(TAB_PRS)
+            else:
+                step = 1 if ch == ord("]") else -1
+                idx = (TABS.index(self.tab) + step) % len(TABS)
+                self._switch_tab(TABS[idx])
+            return True
+        if self.tab == TAB_PRS:
+            return self._handle_prs_key(ch)
+        return self._handle_jobs_key(ch)
+
+    def _handle_prs_key(self, ch):
+        nrows = len(self.rows)
+        if ch == ord("q"):
+            return False
+        elif ch == curses.KEY_DOWN:
+            self._move_cursor(1)
+        elif ch == curses.KEY_UP:
+            self._move_cursor(-1)
+        elif ch in (4, curses.KEY_SF):
+            self._jump_cursor(JUMP_ROWS)
+        elif ch in (21, curses.KEY_SR):
+            self._jump_cursor(-JUMP_ROWS)
+        elif ch == curses.KEY_NPAGE:
+            h, _ = self.scr.getmaxyx()
+            self._move_cursor(h - 6)
+        elif ch == curses.KEY_PPAGE:
+            h, _ = self.scr.getmaxyx()
+            self._move_cursor(-(h - 6))
+        elif ch == curses.KEY_HOME:
+            self.cursor = next(
+                (i for i, r in enumerate(self.rows) if r.get("selectable")), 0
+            )
+            self._clamp_scroll()
+        elif ch == curses.KEY_END:
+            self.cursor = next(
+                (i for i in range(nrows - 1, -1, -1)
+                 if self.rows[i].get("selectable")),
+                0,
+            )
+            self._clamp_scroll()
+        elif ch == ord(" "):
+            self._toggle_select()
+        elif ch == ord("/") or ch == ord("f"):
+            self.searching = True
+            self.search = ""
+        elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l"), ord("o")):
+            self._action_pr_open()
+        elif ch == ord("O"):
+            self._action_pr_open_all_review()
+        elif ch == ord("R"):
+            self._action_pr_review()
+        elif ch == ord("y"):
+            self._action_pr_copy()
+        elif ch == ord("r"):
+            self._fetch_prs()
+            self.flash_msg = (
+                f"Refreshed — {len(self.prs_mine)} mine, "
+                f"{len(self.prs_review)} to review"
+            )
+        elif ch == ord("S"):
+            self._action_settings()
+        elif ch == ord("?"):
+            self._show_help()
+        elif ch == ord("m"):
+            self._show_top_memory()
+        elif ch == curses.KEY_MOUSE:
+            self._handle_mouse()
+        elif ch == curses.KEY_RESIZE:
+            self._clamp_scroll()
+        return True
+
+    def _handle_jobs_key(self, ch):
+        nrows = len(self.rows)
 
         if ch == ord("q"):
             return False
