@@ -14,6 +14,7 @@ import re
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
@@ -474,8 +475,7 @@ class NewGroupTests(unittest.TestCase):
         self.assertRegex(g["id"], r"^[0-9a-f]{8}$")
         self.assertEqual(g["name"], "Release work")
         self.assertRegex(g["created"], r"^\d{4}-\d\d-\d\dT[\d:.]+Z$")
-        self.assertEqual(sorted(g["jobs"]), ["j1", "j3"])
-        self.assertEqual(len(set(g["jobs"])), 2)
+        self.assertEqual(g["jobs"], ["j3", "j1"])
         self.assertIn(g["id"], d.expanded_groups)
         self.assertEqual(d.rows[d.cursor]["id"], f"jobgroup:{g['id']}")
         self.assertEqual(d.selected, set())
@@ -578,6 +578,222 @@ class NewGroupTests(unittest.TestCase):
         d._action_new_group = lambda: calls.append(1)
         d._handle_key(ord("G"))
         self.assertEqual(calls, [1])
+
+
+def named(gid, name, created):
+    return {"id": gid, "name": name, "created": created, "jobs": ["x"]}
+
+
+class FilterSortGroupsTests(unittest.TestCase):
+    GS = [
+        named("a", "release work", "2026-01-02T00:00:00.000Z"),
+        named("b", "Bugfix", "2026-01-03T00:00:00.000Z"),
+        named("c", "Alpha", "2026-01-01T00:00:00.000Z"),
+        named("d", "alpha", "2026-01-01T00:00:00.000Z"),
+    ]
+
+    def ids(self, q, mode):
+        return [g["id"] for g in dash.filter_sort_groups(self.GS, q, mode)]
+
+    def test_created_newest_first_with_name_ties(self):
+        self.assertEqual(self.ids("", "created"), ["b", "a", "c", "d"])
+
+    def test_name_sort_case_insensitive(self):
+        self.assertEqual(self.ids("", "name"), ["c", "d", "b", "a"])
+
+    def test_name_ties_by_created_desc(self):
+        gs = [
+            named("old", "Same", "2026-01-01T00:00:00.000Z"),
+            named("new", "same", "2026-02-01T00:00:00.000Z"),
+        ]
+        self.assertEqual(
+            [g["id"] for g in dash.filter_sort_groups(gs, "", "name")],
+            ["new", "old"],
+        )
+
+    def test_fuzzy_subsequence(self):
+        self.assertEqual(self.ids("rw", "created"), ["a"])
+        self.assertEqual(self.ids("zzz", "created"), [])
+
+
+class PickerDash(dash.Dashboard):
+    def __init__(self, keys):
+        self.scr = mock.Mock()
+        self.scr.getmaxyx.return_value = (30, 100)
+        self._keys = iter(keys)
+        self._read_escape_seq = lambda: ""
+
+    def _getch(self):
+        return next(self._keys)
+
+
+def pick(keys, groups, allow_remove=False, sort=None):
+    d = PickerDash(keys)
+    if sort:
+        d.group_picker_sort = sort
+    with mock.patch.object(dash.curses, "color_pair", return_value=0):
+        return d, d._pick_group("T", groups, allow_remove)
+
+
+class PickGroupTests(unittest.TestCase):
+    GS = FilterSortGroupsTests.GS
+
+    def test_enter_returns_highlighted(self):
+        _, r = pick([10], self.GS)
+        self.assertEqual(r["id"], "b")
+        _, r = pick([dash.curses.KEY_DOWN, 10], self.GS)
+        self.assertEqual(r["id"], "a")
+
+    def test_typing_narrows(self):
+        _, r = pick([ord("r"), ord("w"), 10], self.GS)
+        self.assertEqual(r["id"], "a")
+
+    def test_tab_flips_sort(self):
+        d, r = pick([9, 10], self.GS)
+        self.assertEqual(d.group_picker_sort, "name")
+        self.assertEqual(r["id"], "b")  # cursor stays on the same group
+        d, r = pick([9, ord("a"), 10], self.GS)
+        self.assertEqual(r["id"], "c")
+
+    def test_esc_cancels(self):
+        _, r = pick([27], self.GS)
+        self.assertIsNone(r)
+
+    def test_remove_row_first(self):
+        _, r = pick([10], self.GS, allow_remove=True)
+        self.assertEqual(r, "remove")
+        _, r = pick([ord("z"), ord("z"), 10], self.GS, allow_remove=True)
+        self.assertEqual(r, "remove")
+
+    def test_empty_list_returns_none(self):
+        _, r = pick([ord("z"), 10], self.GS)
+        self.assertIsNone(r)
+
+    def test_backspace_and_ctrl_u_restore(self):
+        _, r = pick([ord("z"), 127, 10], self.GS)
+        self.assertEqual(r["id"], "b")
+        _, r = pick([ord("z"), ord("z"), 21, 10], self.GS)
+        self.assertEqual(r["id"], "b")
+
+
+class AddToGroupTests(NewGroupTests):
+    def make(self, name, ids):
+        self.d.selected = set(ids)
+        self.name = name
+        self.d._action_new_group()
+        self.d.selected = set()
+        return [g for g in self.stored() if g["name"] == name][0]
+
+    def pick_returns(self, value):
+        seen = {}
+
+        def fake(title, groups, allow_remove=False):
+            seen.update(title=title, groups=groups, allow_remove=allow_remove)
+            return value(groups) if callable(value) else value
+
+        self.d._pick_group = fake
+        return seen
+
+    def test_ordered_ids(self):
+        d = self.d
+        order = [r["id"] for r in d.rows]
+        self.assertEqual(d._ordered_ids(["j1", "j5"]), ["j5", "j1"])
+        self.assertLess(order.index("j5"), order.index("j1"))
+        self.assertEqual(
+            d._ordered_ids(["zz", "j1", "yy", "j5"]), ["j5", "j1", "zz", "yy"]
+        )
+
+    def test_adds_cursor_job_to_chosen_group(self):
+        a = self.make("A", ["j1"])
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.pick_returns(lambda gs: [g for g in gs if g["id"] == a["id"]][0])
+        self.d._action_add_to_group()
+        (g,) = self.stored()
+        self.assertEqual(g["jobs"], ["j1", "j2"])
+        self.assertIn(a["id"], self.d.expanded_groups)
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], f"jobgroup:{a['id']}")
+        self.assertIn("Added 1 job to 'A'", self.d.flash_msg)
+
+    def test_move_between_groups(self):
+        a = self.make("A", ["j1", "j2"])
+        b = self.make("B", ["j3"])
+        self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j2")
+        self.pick_returns(lambda gs: [g for g in gs if g["id"] == b["id"]][0])
+        self.d._action_add_to_group()
+        by_name = {g["name"]: g["jobs"] for g in self.stored()}
+        self.assertEqual(by_name, {"A": ["j1"], "B": ["j3", "j2"]})
+
+    def test_move_empties_source(self):
+        a = self.make("A", ["j1"])
+        b = self.make("B", ["j3"])
+        self.assertIn(a["id"], dash._load_expanded_groups())
+        self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j1")
+        seen = self.pick_returns(lambda gs: [g for g in gs if g["id"] == b["id"]][0])
+        self.d._action_add_to_group()
+        self.assertEqual([g["name"] for g in self.stored()], ["B"])
+        self.assertNotIn(a["id"], self.d.expanded_groups)
+        self.assertNotIn(a["id"], dash._load_expanded_groups())
+        self.assertEqual([g["name"] for g in seen["groups"]], ["B"])
+        self.assertTrue(seen["allow_remove"])
+
+    def test_remove_path(self):
+        a = self.make("A", ["j1", "j2"])
+        self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j2")
+        self.pick_returns("remove")
+        self.d._action_add_to_group()
+        (g,) = self.stored()
+        self.assertEqual(g["jobs"], ["j1"])
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], "j2")
+        self.assertIn("Removed 1 job from 1 group(s)", self.d.flash_msg)
+
+    def test_no_groups_flash(self):
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.pick_returns(None)
+        self.d._action_add_to_group()
+        self.assertIn("press G", self.d.flash_msg)
+
+    def test_cancel_writes_nothing(self):
+        self.make("A", ["j1"])
+        before = self.groups_file.read_text()
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.pick_returns(None)
+        self.d._action_add_to_group()
+        self.assertEqual(self.groups_file.read_text(), before)
+
+    def test_write_failure_leaves_state(self):
+        a = self.make("A", ["j1"])
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.pick_returns(lambda gs: gs[0])
+        before = [dict(g) for g in self.d.groups]
+        orig = dash._helper.write_groups
+
+        def boom(*a, **k):
+            raise OSError("ro")
+
+        dash._helper.write_groups = boom
+        try:
+            self.d._action_add_to_group()
+        finally:
+            dash._helper.write_groups = orig
+        self.assertTrue(self.d.flash_msg.startswith("Could not write"))
+        self.assertEqual(self.d.groups, before)
+
+    def test_fully_selected_group_not_offered(self):
+        a = self.make("A", ["j1", "j2"])
+        b = self.make("B", ["j3"])
+        self.d.selected = {"j1", "j2"}
+        seen = self.pick_returns(None)
+        self.d._action_add_to_group()
+        self.assertEqual([g["name"] for g in seen["groups"]], ["B"])
+
+    def test_ctrl_g_key_dispatches(self):
+        calls = []
+        self.d._action_add_to_group = lambda: calls.append(1)
+        self.d._handle_key(7)
+        self.assertEqual(calls, [1])
+
+    def test_csi_u_ctrl_g_decodes(self):
+        self.assertEqual(dash.Dashboard.decode_csi_key("[103;5u"), 7)
 
 
 if __name__ == "__main__":
