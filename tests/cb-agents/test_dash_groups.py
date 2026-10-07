@@ -268,6 +268,34 @@ class FoldTests(unittest.TestCase):
         header["expanded"] = True
         self.assertIn("▾ ▣", dash.format_row_plain(header))
 
+    def test_open_and_blocked_members_hoisted_under_pinned(self):
+        jobs = [
+            job("a", "A", "2026-01-01T06:00:00Z"),
+            job("b", "B", "2026-01-01T05:00:00Z", state="open"),
+            job("c", "C", "2026-01-01T04:00:00Z", state="working"),
+            job("d", "D", "2026-01-01T03:00:00Z", state="blocked"),
+            job("e", "E", "2026-01-01T02:00:00Z", state="open"),
+            job("p", "P", "2026-01-01T01:00:00Z"),
+        ]
+        rows = rows_for(
+            jobs=jobs, groups=[group("g1", "Grp", ["a", "b", "c", "d", "e", "p"])],
+            expanded=["g1"], pins=["p"],
+        )
+        self.assertEqual(rows[0]["id"], "jobgroup:g1")
+        members = [r["id"] for r in rows if r["kind"] == dash.ROW_JOBGROUP_MEMBER]
+        self.assertEqual(members, ["p", "b", "d", "e", "a", "c"])
+        self.assertEqual(rows[0]["member_ids"], ["p", "b", "d", "e", "a", "c"])
+
+    def test_hoisting_does_not_move_group_header(self):
+        jobs = [
+            job("x", "X", "2026-01-01T09:00:00Z"),
+            job("a", "A", "2026-01-01T08:00:00Z"),
+            job("y", "Y", "2026-01-01T07:00:00Z"),
+            job("b", "B", "2026-01-01T06:00:00Z", state="open"),
+        ]
+        rows = rows_for(jobs=jobs, groups=[group("g1", "Grp", ["a", "b"])], expanded=["g1"])
+        self.assertEqual([r["id"] for r in rows], ["x", "jobgroup:g1", "b", "a", "y"])
+
 
 class PrefsTests(unittest.TestCase):
     def setUp(self):
