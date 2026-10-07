@@ -2731,6 +2731,8 @@ class Dashboard:
             self._action_duplicate()
         elif ch == ord("c"):
             self._action_current()
+        elif ch == ord("G"):
+            self._action_new_group()
         elif ch == ord("y"):
             self._action_copy()
         elif ch in (ord("p"), ord("t")):
@@ -3385,7 +3387,7 @@ class Dashboard:
         else:
             foot = (
                 " /=search  s=sort  g=group  e/E=expand  n=new  ^n=devin  "
-                "t=pin  c=current  +/-=tier  K=stop  x=delete  r=refresh  "
+                "t=pin  c=current  G=group  +/-=tier  K=stop  x=delete  r=refresh  "
                 "?=help  q=quit"
             )
         self._safe_addstr(
@@ -4384,6 +4386,51 @@ class Dashboard:
         else:
             self.flash_msg = "Copy failed (pbcopy unavailable)"
 
+    def _action_new_group(self):
+        """G: put the selected jobs (or the job under the cursor) into a
+        new named job group. Membership is exclusive: the jobs leave any
+        group they were in, and groups left empty are dropped."""
+        ids = [
+            i for i in self._get_action_ids_wholechain()
+            if not i.startswith(("chain:", "group:", "jobgroup:"))
+        ]
+        if not ids:
+            self.flash_msg = "No jobs selected"
+            return
+        name = self._input_prompt("New group name")
+        name = name.strip() if name else ""
+        if not name:
+            return
+        if any(g["name"].lower() == name.lower() for g in self.groups):
+            self.flash_msg = f"A group named {name!r} already exists"
+            return
+
+        moved = set(ids)
+        new_groups = []
+        dropped = set()
+        for g in self.groups:
+            remaining = [j for j in g["jobs"] if j not in moved]
+            if remaining:
+                new_groups.append({**g, "jobs": remaining})
+            else:
+                dropped.add(g["id"])
+        g = _helper.new_group(name, ids)
+        new_groups.append(g)
+        try:
+            _helper.write_groups(self.jobs_dir, new_groups)
+        except OSError as exc:
+            self.flash_msg = f"Could not write groups.json: {exc}"
+            return
+
+        self.groups = new_groups
+        self.expanded_groups = (self.expanded_groups - dropped) | {g["id"]}
+        self._persist_expanded_groups()
+        self.selected.clear()
+        self.reload()
+        self._select_by_id(f"jobgroup:{g['id']}")
+        n = len(g["jobs"])
+        self.flash_msg = f"Created group {name!r} ({n} job{'s' if n != 1 else ''})"
+
     def _action_pin(self):
         """
         p: toggle pins on the current/selected job(s). Newly pinned jobs
@@ -4939,6 +4986,11 @@ class Dashboard:
             ("E", "Expand / collapse all chains (toggles)"),
             ("←", "Collapse the chain (never expands)"),
             ("", "Expansion is remembered between sessions"),
+        ]),
+        ("Job groups", [
+            ("G", "New group from the selected jobs (or the job under cursor)"),
+            ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
+            ("", "Groups live in groups.json next to pins.json"),
         ]),
         ("Prioritise", [
             ("c", "Toggle current task (🔥, sorts to top)"),
