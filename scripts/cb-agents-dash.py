@@ -4946,6 +4946,28 @@ class Dashboard:
             return False
         return True
 
+    def _prune_groups(self, gone_ids):
+        """Drop deleted jobs from groups.json (and groups left empty).
+        Best effort: the jobs are already gone, so a write error is ignored."""
+        gone = set(gone_ids)
+        if not gone or not any(gone & set(g["jobs"]) for g in self.groups):
+            return
+        new_groups = []
+        dropped = set()
+        for g in self.groups:
+            remaining = [j for j in g["jobs"] if j not in gone]
+            if remaining:
+                new_groups.append({**g, "jobs": remaining})
+            else:
+                dropped.add(g["id"])
+        try:
+            _helper.write_groups(self.jobs_dir, new_groups)
+        except OSError:
+            return
+        self.groups = new_groups
+        self.expanded_groups = self.expanded_groups - dropped
+        self._persist_expanded_groups()
+
     def _rename_group(self, row):
         new = self._input_prompt("Rename group", initial=row["name"])
         new = new.strip() if new else ""
@@ -4972,16 +4994,15 @@ class Dashboard:
         self.flash_msg = f"Renamed group → {new[:50]}"
 
     def _dissolve_group(self, row):
-        members = [r for r in self.rows if r["id"] in row["member_ids"]
-                   and r["kind"] == ROW_JOBGROUP_MEMBER]
         n = len(row["member_ids"])
-        items = [
-            f"{i[:8]}  {self._member_summary(row, i)}"
-            for i in row["member_ids"]
-        ] if not members else [
-            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:40]}"
-            for r in members
-        ]
+        by_id = {j["_id"]: j for j in self.jobs}
+        items = []
+        for jid in row["member_ids"]:
+            if jid not in by_id:
+                continue
+            e = enrich_job(by_id[jid], self.sidecar, self.pin_set,
+                           self.current_set, self.mem_map)
+            items.append(f"{jid[:8]}  {e['state']:8s}  {e['name'][:40]}")
         if not self._confirm(
             f"Dissolve group {row['name']!r}? ({n} jobs are kept)", items
         ):
@@ -5192,6 +5213,11 @@ class Dashboard:
         self.flash_msg = f"Stopped {stopped} job(s)"
 
     def _action_kill(self):
+        if self.rows and not self.selected:
+            row = self.rows[self.cursor]
+            if row["kind"] == ROW_JOBGROUP_HEADER:
+                self._dissolve_group(row)
+                return
         ids = self._resolve_ids(self._get_action_ids())
         eligible = []
         for row in self.rows:
@@ -5217,6 +5243,7 @@ class Dashboard:
             return
 
         deleted = 0
+        deleted_ids = []
         failures = []
         sidecar_dirty = False
         for row in eligible:
@@ -5244,6 +5271,7 @@ class Dashboard:
                     )
                     continue
                 deleted += 1
+                deleted_ids.append(jid)
                 if self.sidecar.pop(jid, None) is not None:
                     sidecar_dirty = True
                 continue
@@ -5258,11 +5286,13 @@ class Dashboard:
                     capture_output=True, timeout=10,
                 )
                 deleted += 1
+                deleted_ids.append(jid)
             except (subprocess.SubprocessError, FileNotFoundError):
                 pass
 
         if sidecar_dirty:
             _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        self._prune_groups(deleted_ids)
         self.selected.clear()
         self.reload(force_devin=True)
         self.flash_msg = f"Deleted {deleted} job(s)"
@@ -5296,6 +5326,9 @@ class Dashboard:
             ("G", "New group from the selected jobs (or the job under cursor)"),
             ("Ctrl-G", "Add selected jobs to an existing group (fuzzy picker; Tab sorts by date/name)"),
             ("", "In the picker, ✕ removes the jobs from their current group"),
+            ("Ctrl-R (on header)", "Rename the group"),
+            ("x (on header)", "Dissolve the group — jobs are kept"),
+            ("t/p, c, +/- (on header)", "Pin / current / tier the whole group"),
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
             ("", "Groups live in groups.json next to pins.json"),
         ]),
