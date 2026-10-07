@@ -15,6 +15,7 @@ const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
 const DASH_EDITOR_UNICODE_TESTS = join(__dirname, "test_dash_editor_unicode.py");
+const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
 const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
 const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
@@ -953,6 +954,12 @@ describe("dash", () => {
   it("editor unicode (emoji paste) unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_EDITOR_UNICODE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("settings menu unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_SETTINGS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
