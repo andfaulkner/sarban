@@ -83,7 +83,12 @@ ROW_JOB = "job"
 ROW_CHAIN_HEADER = "chain_header"
 ROW_CHAIN_STEP = "chain_step"
 ROW_GROUP_HEADER = "group_header"
+ROW_JOBGROUP_HEADER = "jobgroup_header"
+ROW_JOBGROUP_MEMBER = "jobgroup_member"
 ROW_SEPARATOR = "separator"
+
+# Plain 1-cell glyph (not an emoji) so libc wcwidth and the terminal agree.
+JOBGROUP_HEADER_GLYPH = "▣"
 
 # Shown in the Category column for chain step rows instead of "[C]".
 # Five links (5 cells) fit the 12-cell Category column. Bare U+26D3 on purpose:
@@ -834,10 +839,13 @@ def prepare_rows(
     sort_key="date", group_mode="none",
     filter_query="", expanded_chains=None,
     current_set=None, mem_map=None,
+    groups=None, expanded_groups=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
         expanded_chains = set()
+    if expanded_groups is None:
+        expanded_groups = set()
     if current_set is None:
         current_set = set()
 
@@ -858,10 +866,14 @@ def prepare_rows(
     enriched = _sort_enriched(enriched, sort_key)
 
     if group_mode == "chain":
-        return _build_chain_rows(enriched, expanded_chains)
+        return _build_chain_rows(
+            enriched, expanded_chains, groups, expanded_groups
+        )
     if group_mode in ("category", "date", "state"):
-        return _build_grouped_rows(enriched, group_mode)
-    return _build_none_rows(enriched, expanded_chains)
+        return _build_grouped_rows(
+            enriched, group_mode, groups, expanded_groups
+        )
+    return _build_none_rows(enriched, expanded_chains, groups, expanded_groups)
 
 
 def _make_separator():
@@ -894,7 +906,7 @@ def _insert_tier_separators(rows):
     for row in rows:
         if row["kind"] == ROW_SEPARATOR:
             continue
-        if row["kind"] == ROW_CHAIN_STEP:
+        if row["kind"] in (ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             result.append(row)
             continue
         if row.get("current"):
@@ -1171,10 +1183,12 @@ def _jobgroup_rows(header):
 def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=None):
     enriched, header_at = _fold_jobgroups(
         enriched, groups, expanded_groups or set()
-    ) if False else (None, None)
+    )
     clusters, standalone = _cluster_chains(enriched)
 
     rows = []
+    for header in header_at.values():
+        rows.extend(_jobgroup_rows(header))
     for cname, cl in clusters.items():
         header = _chain_header_row(cname, cl, expanded_chains)
         rows.append(header)
@@ -1189,18 +1203,28 @@ def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=No
     return rows
 
 
-def _build_none_rows(enriched, expanded_chains):
+def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=None):
     """
     Default ("none" grouping) rows: preserves the sorted job order, but
     collapses each chain's steps into a single accordion header shown at
-    the position of that chain's first (highest-sorted) step.
+    the position of that chain's first (highest-sorted) step. Job groups
+    fold the same way, ahead of chain clustering.
     """
-    clusters, _ = _cluster_chains(enriched)
+    ungrouped, header_at = _fold_jobgroups(
+        enriched, groups, expanded_groups or set()
+    )
+    clusters, _ = _cluster_chains(ungrouped)
+    ungrouped_ids = {e["id"] for e in ungrouped}
     match_chain = _helper.match_chain
     emitted = set()
 
     rows = []
     for e in enriched:
+        if e["id"] in header_at:
+            rows.extend(_jobgroup_rows(header_at[e["id"]]))
+            continue
+        if e["id"] not in ungrouped_ids:
+            continue
         m = match_chain(e["name"])
         if not m:
             rows.append(_make_job_row(e))
@@ -1343,7 +1367,7 @@ def _file_stamp(path):
         return None
 
 
-def _build_grouped_rows(enriched, group_mode):
+def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None):
     if group_mode == "category":
         key_fn = lambda e: e["category"] or "(uncategorized)"
     elif group_mode == "date":
@@ -1351,22 +1375,34 @@ def _build_grouped_rows(enriched, group_mode):
     else:
         key_fn = lambda e: e["state"]
 
-    groups = OrderedDict()
+    ungrouped, header_at = _fold_jobgroups(
+        enriched, groups, expanded_groups or set()
+    )
+    ungrouped_ids = {e["id"] for e in ungrouped}
+
+    sections = OrderedDict()
     for e in enriched:
-        groups.setdefault(key_fn(e), []).append(e)
+        if e["id"] in header_at:
+            header = header_at[e["id"]]
+            section = sections.setdefault(key_fn(e), {"rows": [], "count": 0})
+            section["count"] += header["member_count"]
+            section["rows"].extend(_jobgroup_rows(header))
+        elif e["id"] in ungrouped_ids:
+            section = sections.setdefault(key_fn(e), {"rows": [], "count": 0})
+            section["count"] += 1
+            section["rows"].append(_make_job_row(e))
 
     rows = []
-    for gname, items in groups.items():
+    for gname, section in sections.items():
         rows.append({
             "kind": ROW_GROUP_HEADER,
             "id": f"group:{gname}",
-            "name": f"── {gname} ({len(items)}) ──",
+            "name": f"── {gname} ({section['count']}) ──",
             "state": "", "date_display": "", "age": "", "mem": "",
             "category": "", "pinned": False,
             "selectable": False, "indent": 0,
         })
-        for e in items:
-            rows.append(_make_job_row(e))
+        rows.extend(section["rows"])
     return rows
 
 
