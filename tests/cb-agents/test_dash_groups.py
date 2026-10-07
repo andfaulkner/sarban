@@ -95,7 +95,10 @@ class StorageTests(unittest.TestCase):
         self.assertNotEqual(g["id"], helper.new_group("Name", [])["id"])
 
     def test_write_round_trip(self):
-        groups = [group("g1", "A", ["x", "y"]), group("g2", "B", [])]
+        groups = [
+            {**group("g1", "A", ["x", "y"]), "current": True},
+            group("g2", "B", []),
+        ]
         helper.write_groups(self.dir, groups)
         self.assertEqual(helper.read_groups(self.dir), groups)
 
@@ -143,6 +146,26 @@ class FoldTests(unittest.TestCase):
             dash._jobgroup_header_text(header),
             "✅ Solo (1 job: 1 done) — 1 hidden",
         )
+
+    def test_current_group_header_hoisted_members_not_current(self):
+        rows = rows_for(
+            groups=[{**group("g1", "Grp", ["j2", "j4"]), "current": True}],
+            expanded=["g1"],
+        )
+        self.assertEqual(rows[0]["id"], "jobgroup:g1")
+        self.assertIs(rows[0]["current"], True)
+        members = [r for r in rows if r["kind"] == dash.ROW_JOBGROUP_MEMBER]
+        self.assertEqual(len(members), 2)
+        self.assertTrue(all(r["current"] is False for r in members))
+        self.assertEqual(rows[3]["kind"], dash.ROW_SEPARATOR)
+        self.assertEqual(rows[4]["id"], "j5")
+
+    def test_legacy_member_current_still_hoists_header(self):
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j2", "j4"])], current_set={"j2"}
+        )
+        self.assertEqual(rows[0]["id"], "jobgroup:g1")
+        self.assertIs(rows[0]["current"], True)
 
     def test_pinned_member_hoists_header(self):
         rows = rows_for(groups=[group("g1", "Grp", ["j1", "j2"])], pins=["j1"])
@@ -985,17 +1008,24 @@ class ManageGroupTests(TempJobsBase):
         self.assertEqual(self.pins(), set())
         self.assertIn("Unpinned group 'A'", self.d.flash_msg)
 
-    def test_current_whole_group(self):
+    def test_current_marks_group_not_members(self):
         g = self.make("A", ["j1", "j2"])
         self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j1")
         self.d._action_current()
         self.assertEqual(self.currents(), {"j1"})
         self.on_header(g)
         self.d._action_current()
-        self.assertEqual(self.currents(), {"j1", "j2"})
+        self.assertIs(self.stored()[0].get("current"), True)
+        self.assertEqual(self.currents(), {"j1"})
+        self.assertIs(self.d.rows[self.d.cursor]["current"], True)
         self.assertIn("Marked group 'A' as current", self.d.flash_msg)
+        self.d.expanded_groups.add(g["id"])
+        self.d._apply_state()
+        member = next(r for r in self.d.rows if r["id"] == "j2")
+        self.assertIs(member["current"], False)
         self.on_header(g)
         self.d._action_current()
+        self.assertNotIn("current", self.stored()[0])
         self.assertEqual(self.currents(), set())
         self.assertIn("Unmarked group 'A'", self.d.flash_msg)
 
@@ -1005,16 +1035,22 @@ class ManageGroupTests(TempJobsBase):
         self.d._action_pin()
         self.on_header(g)
         self.d._action_tier(1)
-        self.assertEqual(self.currents(), {"j1", "j2"})
+        self.assertEqual(self.currents(), set())
+        self.assertEqual(self.pins(), {"j1", "j2"})
+        self.assertIs(self.stored()[0]["current"], True)
         self.assertIn("Promoted group 'A' to current", self.d.flash_msg)
         self.on_header(g)
         self.d._action_tier(1)
         self.assertIn("Already current", self.d.flash_msg)
         self.on_header(g)
         self.d._action_tier(-1)
-        self.assertEqual(self.currents(), set())
+        self.assertNotIn("current", self.stored()[0])
         self.assertEqual(self.pins(), {"j1", "j2"})
         self.assertIn("Demoted group 'A' to pinned", self.d.flash_msg)
+        self.on_header(g)
+        self.d._action_tier(-1)
+        self.assertEqual(self.pins(), set())
+        self.assertIn("Demoted group 'A' to standard", self.d.flash_msg)
 
     def test_plain_rows_and_multiselect_unchanged(self):
         self.make("A", ["j1", "j2"])
