@@ -94,7 +94,7 @@ def parse_context_footer(text):
 def capture_pane(socket_path, session_name):
     try:
         res = subprocess.run(
-            ["tmux", "-S", socket_path, "capture-pane", "-p", "-t", "=" + session_name],
+            ["tmux", "-S", socket_path, "capture-pane", "-p", "-t", "=" + session_name + ":"],
             capture_output=True, text=True, timeout=1,
         )
         return res.stdout if res.returncode == 0 else ""
