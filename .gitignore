@@ -83,6 +83,3 @@ docs/todos/user/
 # .mcp.json    — developer MCP config
 scripts/__pycache__/
 **/__pycache__/
-
-# graft's local graph cache — regenerable, not committed (run `graft build`).
-/graft/

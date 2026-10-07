@@ -301,11 +301,7 @@
       "mcp__slack__slack_read_thread",
       "mcp__slack__slack_search_public_and_private",
       "mcp__unblocked__research_task",
-      "mcp__unblocked__unblocked_context_engine",
-      "Bash(graft:*)",
-      "Bash(npx graft:*)",
-      "Bash(graft-dev:*)",
-      "Bash(node dist/cli.js:*)"
+      "mcp__unblocked__unblocked_context_engine"
     ],
     "deny": []
   },
@@ -374,15 +370,6 @@
             "timeout": 30
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs\" stop",
-            "timeout": 8000
-          }
-        ]
       }
     ],
     "PostToolUse": [
@@ -394,26 +381,6 @@
             "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/post-edit-typecheck.sh\"",
             "timeout": 15,
             "statusMessage": "Auto-formatting edited file"
-          }
-        ]
-      },
-      {
-        "matcher": "Write|Edit|MultiEdit",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs\" post-edit",
-            "timeout": 10000
-          }
-        ]
-      },
-      {
-        "matcher": "Bash|mcp__graft__|Read|Grep|Glob",
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs\" tool-savings",
-            "timeout": 8000
           }
         ]
       }
@@ -429,15 +396,6 @@
             "statusMessage": "Verifying GitHub/Jira auth"
           }
         ]
-      },
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs\" session-start",
-            "timeout": 8000
-          }
-        ]
       }
     ],
     "Notification": [
@@ -448,17 +406,6 @@
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/notification-redirect.sh\"",
             "timeout": 5
-          }
-        ]
-      }
-    ],
-    "UserPromptSubmit": [
-      {
-        "hooks": [
-          {
-            "type": "command",
-            "command": "node \"${CLAUDE_PROJECT_DIR:-.}/.claude/helpers/graft-hooks.cjs\" prompt",
-            "timeout": 15000
           }
         ]
       }
@@ -562,8 +509,5 @@
     "type": "command",
     "command": "bash \"${CLAUDE_PROJECT_DIR:-.}/.claude/statusline.sh\"",
     "padding": 2
-  },
-  "footerLinksRegexes": [
-    "graft/[\\w./-]+\\.md"
-  ]
+  }
 }
