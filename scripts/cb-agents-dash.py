@@ -2315,6 +2315,16 @@ ROW_PR_SECTION = "pr_section"
 PR_REFRESH_SECS = 120
 
 PR_FIELDS = "number,title,url,repository,isDraft,createdAt,updatedAt,author"
+ISSUE_FIELDS = "number,title,url,repository,isPullRequest,createdAt,updatedAt,author"
+
+PR_KINDS = ("mine", "assigned", "review", "involves")
+PR_SECTION_TITLES = {
+    "mine": "My PRs",
+    "assigned": "Assigned to me",
+    "review": "Review requested",
+    "involves": "Wider scope",
+}
+PR_PINNED_SECTION_ID = "prsec:pinned"
 
 PR_COLUMN_HEADER = (
     "     State  Repo               #      Age  Author            Title"
@@ -2334,7 +2344,15 @@ def pr_refresh_secs():
 
 
 def gh_search_prs_argv(kind):
-    flag = "--author=@me" if kind == "mine" else "--review-requested=@me"
+    if kind == "assigned":
+        return ["gh", "search", "issues", "--assignee=@me", "--state=open",
+                "--limit", "100", "--sort", "created", "--order", "desc",
+                "--json", ISSUE_FIELDS]
+    flag = {
+        "mine": "--author=@me",
+        "review": "--review-requested=@me",
+        "involves": "--involves=@me",
+    }[kind]
     return ["gh", "search", "prs", flag, "--state=open", "--limit", "100",
             "--sort", "created", "--order", "desc", "--json", PR_FIELDS]
 
@@ -2342,7 +2360,10 @@ def gh_search_prs_argv(kind):
 def normalize_prs(raw, kind):
     """Map `gh search prs --json` items to PR dicts, newest created first."""
     prs = []
+    is_issue = kind == "assigned"
     for item in raw or []:
+        if is_issue and item.get("isPullRequest"):
+            continue
         repo = item.get("repository") or {}
         author = item.get("author") or {}
         prs.append({
@@ -2354,7 +2375,8 @@ def normalize_prs(raw, kind):
             "title": item.get("title") or "",
             "url": item.get("url") or "",
             "author": author.get("login") or "",
-            "is_draft": bool(item.get("isDraft")),
+            "is_draft": False if is_issue else bool(item.get("isDraft")),
+            "is_issue": is_issue,
             "created": item.get("createdAt") or "",
             "updated": item.get("updatedAt") or "",
         })
@@ -2416,21 +2438,25 @@ def prs_cache_path():
 
 
 def load_prs_cache(path=None):
-    """(mine, review, fetched_at_iso) from the on-disk cache, else None."""
+    """(prs_by_kind, fetched_at_iso) from the on-disk cache, else None."""
     try:
         data = json.loads((path or prs_cache_path()).read_text())
     except (OSError, ValueError):
         return None
     if not isinstance(data, dict):
         return None
-    mine, review = data.get("mine"), data.get("review")
-    if not isinstance(mine, list) or not isinstance(review, list):
+    if not isinstance(data.get("mine"), list) or not isinstance(
+        data.get("review"), list
+    ):
         return None
+    prs = {
+        k: data[k] if isinstance(data.get(k), list) else [] for k in PR_KINDS
+    }
     stamp = data.get("fetched_at")
-    return mine, review, stamp if isinstance(stamp, str) else ""
+    return prs, stamp if isinstance(stamp, str) else ""
 
 
-def save_prs_cache(mine, review, path=None, now=None):
+def save_prs_cache(prs, path=None, now=None):
     """Atomic write; returns the ISO timestamp written. Never raises."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
     stamp = now.strftime("%Y-%m-%dT%H:%M:%SZ")
@@ -2439,7 +2465,7 @@ def save_prs_cache(mine, review, path=None, now=None):
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp.write_text(json.dumps(
-            {"fetched_at": stamp, "mine": mine, "review": review}))
+            {"fetched_at": stamp, **{k: prs.get(k, []) for k in PR_KINDS}}))
         os.replace(tmp, path)
     except OSError:
         try:
@@ -2449,24 +2475,65 @@ def save_prs_cache(mine, review, path=None, now=None):
     return stamp
 
 
-def build_pr_rows(mine, review, filter_query="", loading=False):
-    """Section header + PR rows for 'mine', then the same for 'review'."""
-    if filter_query:
-        mine = [p for p in mine if _pr_matches(p, filter_query)]
-        review = [p for p in review if _pr_matches(p, filter_query)]
-    if not mine and not review and not filter_query:
+def read_pr_pins(jobs_dir):
+    """(pinned_urls, current_urls) from pr-pins.json; ([], []) if unusable."""
+    try:
+        data = json.loads((Path(jobs_dir) / "pr-pins.json").read_text())
+    except (OSError, ValueError):
+        return [], []
+    if not isinstance(data, dict):
+        return [], []
+    pinned, current = data.get("pinned"), data.get("current")
+    if not isinstance(pinned, list) or not isinstance(current, list):
+        return [], []
+    return list(pinned), list(current)
+
+
+def write_pr_pins(jobs_dir, pinned, current):
+    with open(Path(jobs_dir) / "pr-pins.json", "w") as f:
+        json.dump({"pinned": list(pinned), "current": list(current)}, f)
+
+
+def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=()):
+    """Pinned section (when non-empty), then one section per PR kind."""
+    pinned, current = set(pinned), set(current)
+    seen = set()
+    per_kind = {}
+    for kind in PR_KINDS:
+        items = prs.get(kind, [])
+        if kind == "involves":
+            items = [p for p in items if p["url"] not in seen]
+        seen.update(p["url"] for p in prs.get(kind, []))
+        if filter_query:
+            items = [p for p in items if _pr_matches(p, filter_query)]
+        per_kind[kind] = items
+    if not any(per_kind.values()) and not filter_query:
         if loading:
             return [{"kind": ROW_PR_SECTION, "id": "prsec:loading",
                      "name": "Fetching PRs…", "selectable": False}]
         return [{"kind": ROW_PR_SECTION, "id": "prsec:empty",
                  "name": "No open PRs", "selectable": False}]
+
+    def tier(p):
+        return 2 if p["url"] in current else 1 if p["url"] in pinned else 0
+
+    hoisted = []
+    for kind in PR_KINDS:
+        hoisted.extend(p for p in per_kind[kind] if tier(p))
+        per_kind[kind] = [p for p in per_kind[kind] if not tier(p)]
+    hoisted.sort(key=lambda p: p["created"], reverse=True)
+    hoisted.sort(key=lambda p: -tier(p))
+
     rows = []
-    for key, title, prs in (
-        ("mine", "My PRs", mine), ("review", "Review requested", review),
-    ):
-        rows.append({"kind": ROW_PR_SECTION, "id": f"prsec:{key}",
-                     "name": f"{title} ({len(prs)})", "selectable": False})
-        rows.extend({**p, "kind": ROW_PR, "selectable": True} for p in prs)
+    sections = [(PR_PINNED_SECTION_ID, "Current / pinned", hoisted)] if hoisted else []
+    sections += [(f"prsec:{k}", PR_SECTION_TITLES[k], per_kind[k]) for k in PR_KINDS]
+    for sec_id, title, items in sections:
+        rows.append({"kind": ROW_PR_SECTION, "id": sec_id,
+                     "name": f"{title} ({len(items)})", "selectable": False})
+        rows.extend(
+            {**p, "kind": ROW_PR, "selectable": True, "tier": tier(p)}
+            for p in items
+        )
     return rows
 
 
@@ -2487,13 +2554,17 @@ def _fit(text, width):
 
 def pr_row_parts(row, width, selected=False):
     """(prefix, state, repo, num, age, author, title) with fixed widths."""
-    prefix = "  ● " if selected else "    "
-    state = "Draft " if row.get("is_draft") else "Ready "
+    glyph = {2: "🔥", 1: "📌"}.get(row.get("tier", 0), "  ")
+    prefix = glyph + ("●" if selected else " ") + " "
+    if row.get("is_issue"):
+        state = "Issue "
+    else:
+        state = "Draft " if row.get("is_draft") else "Ready "
     repo = _fit(row.get("repo_short", ""), 18) + " "
     num = _fit(f"#{row.get('number', 0)}", 7)
     age = pr_age(row.get("created", "")).rjust(4) + "  "
     author = _fit(row.get("author", ""), 17) + " "
-    used = len(prefix) + len(state) + len(repo) + len(num) + len(age) + len(author)
+    used = display_width(prefix) + len(state) + len(repo) + len(num) + len(age) + len(author)
     title = row.get("title", "").replace("\n", " ")
     title_w = max(0, width - used)
     if display_width(title) > title_w:
@@ -2558,8 +2629,9 @@ class Dashboard:
         self.scr = stdscr
         self.tab = TAB_JOBS
         self._tab_state = {}
-        self.prs_mine = []
-        self.prs_review = []
+        self.prs = {k: [] for k in PR_KINDS}
+        self.pr_pinned = []
+        self.pr_current = []
         self.prs_fetched_at = None
         self.prs_error = ""
         self.prs_data_at = ""
@@ -2568,6 +2640,7 @@ class Dashboard:
         self._prs_announce = False
         self._prs_cache_loaded = False
         self.jobs_dir = paths[0]
+        self.pr_pinned, self.pr_current = read_pr_pins(self.jobs_dir)
         self.sidecar_path = paths[1]
         self.archive_dir = paths[2]
         self.archive_log = paths[3]
@@ -2847,7 +2920,7 @@ class Dashboard:
             self._prs_cache_loaded = True
             cached = load_prs_cache()
             if cached:
-                self.prs_mine, self.prs_review, self.prs_data_at = cached
+                self.prs, self.prs_data_at = cached
         if name == TAB_PRS and self.prs_fetched_at is None:
             self._fetch_prs()
         self._rebuild_rows()
@@ -2863,9 +2936,11 @@ class Dashboard:
         self._prs_result = None
 
         def work():
-            mine, err_mine = fetch_prs("mine")
-            review, err_review = fetch_prs("review")
-            self._prs_result = (mine, review, err_mine or err_review)
+            prs, first_err = {}, ""
+            for kind in PR_KINDS:
+                prs[kind], err = fetch_prs(kind)
+                first_err = first_err or err
+            self._prs_result = (prs, first_err)
 
         self._prs_thread = threading.Thread(target=work, daemon=True)
         self._prs_thread.start()
@@ -2876,12 +2951,13 @@ class Dashboard:
         if result is None or self.searching:
             return False
         self._prs_result = None
-        mine, review, err = result
+        prs, err = result
         self.prs_error = err
         self.prs_fetched_at = time.monotonic()
         if not err:
-            self.prs_mine, self.prs_review = mine, review
-            self.prs_data_at = save_prs_cache(mine, review)
+            self.prs = prs
+            self.prs_data_at = save_prs_cache(prs)
+            self._prune_pr_pins()
         if self.tab == TAB_PRS and not self.zombie_mode:
             keep_id = (
                 self.rows[self.cursor]["id"]
@@ -2893,19 +2969,34 @@ class Dashboard:
         if self._prs_announce:
             self._prs_announce = False
             self.flash_msg = (
-                f"Refreshed — {len(self.prs_mine)} mine, "
-                f"{len(self.prs_review)} to review"
+                f"Refreshed — {len(self.prs['mine'])} mine, "
+                f"{len(self.prs['assigned'])} assigned, "
+                f"{len(self.prs['review'])} to review, "
+                f"{len(self.prs['involves'])} wider"
                 if not err else f"gh error: {err}"
             )
         return True
+
+    def _prune_pr_pins(self):
+        live = {p["url"] for kind in PR_KINDS for p in self.prs.get(kind, [])}
+        pinned = [u for u in self.pr_pinned if u in live]
+        current = [u for u in self.pr_current if u in live]
+        if pinned == self.pr_pinned and current == self.pr_current:
+            return
+        self.pr_pinned, self.pr_current = pinned, current
+        try:
+            write_pr_pins(self.jobs_dir, pinned, current)
+        except OSError:
+            pass
 
     def _rebuild_rows(self):
         if self.zombie_mode:
             self.rows = self._zombie_rows()
         elif self.tab == TAB_PRS:
             self.rows = build_pr_rows(
-                self.prs_mine, self.prs_review, self.search,
+                self.prs, self.search,
                 loading=self._prs_fetch_in_flight(),
+                pinned=self.pr_pinned, current=self.pr_current,
             )
             if self.cursor < len(self.rows) and not self.rows[self.cursor].get(
                 "selectable", True
@@ -3199,6 +3290,14 @@ class Dashboard:
             self._action_pr_review()
         elif ch == ord("y"):
             self._action_pr_copy()
+        elif ch == ord("c"):
+            self._action_pr_current()
+        elif ch in (ord("t"), ord("p")):
+            self._action_pr_pin()
+        elif ch in (ord("+"), ord("=")):
+            self._action_pr_tier(1)
+        elif ch in (ord("_"), ord("-")):
+            self._action_pr_tier(-1)
         elif ch == ord("r"):
             self._fetch_prs(announce=True)
             self.flash_msg = "Refreshing PRs…"
@@ -3853,8 +3952,10 @@ class Dashboard:
             title = " cb agents  "
             if self.tab == TAB_PRS:
                 counts = (
-                    f" {len(self.prs_mine)} mine  "
-                    f"{len(self.prs_review)} to review"
+                    f" {len(self.prs['mine'])} mine  "
+                    f"{len(self.prs['assigned'])} assigned  "
+                    f"{len(self.prs['review'])} to review  "
+                    f"{len(self.prs['involves'])} wider"
                 )
             else:
                 counts = f" {vis}/{self.total_jobs} jobs"
@@ -4002,9 +4103,9 @@ class Dashboard:
             )
         elif self.tab == TAB_PRS:
             foot = (
-                " 1/2=tabs  ↑/↓=nav  Space=sel  Enter/o=open in browser  "
-                "O=open all to-review  R=AI review  y=copy url  /=filter  "
-                "r=re-fetch  ?=help  q=quit"
+                " 1/2=tabs  ↑/↓=nav  Space=sel  Enter/o=open  "
+                "c=current  t=pin  +/-=tier  O=open to-review  R=AI review  "
+                "y=copy  /=filter  r=re-fetch  ?=help  q=quit"
             )
         else:
             foot = (
@@ -4037,7 +4138,10 @@ class Dashboard:
         if kind == ROW_PR:
             parts = pr_row_parts(row, w, selected=is_sel)
             base = curses.A_REVERSE if is_cursor else 0
-            state_cp = C_YELLOW if row.get("is_draft") else C_GREEN
+            if row.get("is_issue"):
+                state_cp = C_CYAN
+            else:
+                state_cp = C_YELLOW if row.get("is_draft") else C_GREEN
             attrs = (
                 base | curses.A_DIM, base | curses.color_pair(state_cp),
                 base, base, base | curses.A_DIM, base, base,
@@ -6044,22 +6148,45 @@ class Dashboard:
 
     # ── Help overlay ──────────────────────────────────────────────────
 
-    HELP_SECTIONS = [
+    HELP_TABS = [
         ("Tabs", [
             ("1 / 2", "Jobs tab / PRs tab"),
             ("[ / ]", "Previous / next tab"),
         ]),
-        ("PRs tab", [
+    ]
+
+    HELP_PRS_SECTIONS = [
+        ("PRs", [
+            ("↑ / ↓", "Move cursor"),
+            ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} PRs down / up (Shift+↓/↑)"),
+            ("PgUp / PgDn", "Page up / down"),
+            ("Home / End", "Jump to first / last PR"),
             ("Enter / o / click", "Open the PR in the browser"),
             ("O", "Open every PR awaiting your review (confirms first)"),
             ("R", "Dispatch an AI review job (/review-pr if installed, else /cb:review) — confirms first"),
             ("y", "Copy PR URL(s)"),
-            ("Space", "Select PRs for O/R/y"),
+            ("Space", "Select PRs for O/R/y and the pin keys"),
             ("/ or f", "Filter by repo, title, author or #number"),
             ("r", "Re-fetch from GitHub (runs in the background)"),
             ("", "Shows the last fetched list instantly (~/.claude/aiw-agents-prs.json); a fresh fetch replaces it when it lands"),
             ("", f"(auto re-fetch every {PR_REFRESH_SECS}s; CB_AGENTS_PR_REFRESH_SECS overrides, 0 = off)"),
+            ("", "Sections: My PRs, Assigned to me (issues), Review requested, Wider scope (involves you, deduped)"),
         ]),
+        ("Prioritise", [
+            ("c", "Toggle current (🔥, hoisted to the top section)"),
+            ("t or p", "Toggle pin (📌, hoisted to the top section)"),
+            ("+ / -", "Promote / demote: regular → pinned → current"),
+            ("", "Stored by URL in pr-pins.json next to pins.json; pins for PRs that disappear from GitHub are dropped on the next fetch"),
+        ]),
+        ("Elsewhere", [
+            ("S", "Settings (tag colours, icons, columns)"),
+            ("m", "Top processes by memory (system-wide)"),
+            ("?", "This help"),
+            ("q / Esc", "Quit"),
+        ]),
+    ]
+
+    HELP_JOBS_SECTIONS = [
         ("Find a job", [
             ("/ or f", "Search / filter by name, category, state"),
             ("s or Tab", "Cycle sort (or click a column header)"),
@@ -6120,7 +6247,14 @@ class Dashboard:
             ("?", "This help"),
             ("q / Esc", "Quit"),
         ]),
-    ]
+        ]
+
+    HELP_SECTIONS = HELP_TABS + HELP_JOBS_SECTIONS
+
+    def _help_sections(self):
+        if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
+            return self.HELP_TABS + self.HELP_PRS_SECTIONS
+        return self.HELP_SECTIONS
 
     def _show_help(self):
         """? : scrollable full-screen hotkey reference.
@@ -6130,7 +6264,7 @@ class Dashboard:
         drag-select can copy a shortcut; clicks never dismiss it.
         """
         lines = []
-        for section, keys in self.HELP_SECTIONS:
+        for section, keys in self._help_sections():
             lines.append(("section", section))
             for key, desc in keys:
                 lines.append(("key", key, desc))
@@ -7060,6 +7194,94 @@ class Dashboard:
                 return [row]
         return []
 
+    def _pr_tier(self, url):
+        if url in self.pr_current:
+            return 2
+        if url in self.pr_pinned:
+            return 1
+        return 0
+
+    def _commit_pr_pins(self, pinned, current):
+        keep_id = self.rows[self.cursor]["id"] if self.rows else None
+        self.pr_pinned, self.pr_current = pinned, current
+        write_pr_pins(self.jobs_dir, pinned, current)
+        self.selected.clear()
+        self._rebuild_rows()
+        if keep_id:
+            self._select_by_id(keep_id)
+        self._clamp_scroll()
+
+    @staticmethod
+    def _toggle_urls(urls, targets):
+        urls = list(urls)
+        on = off = 0
+        for url in targets:
+            if url in urls:
+                urls.remove(url)
+                off += 1
+            else:
+                urls.append(url)
+                on += 1
+        return urls, on, off
+
+    def _action_pr_current(self):
+        targets = [r["url"] for r in self._pr_targets()]
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        current, on, off = self._toggle_urls(self.pr_current, targets)
+        self._commit_pr_pins(list(self.pr_pinned), current)
+        if on and off:
+            self.flash_msg = f"Marked {on} current, unmarked {off}"
+        elif on:
+            self.flash_msg = f"Marked {on} as current"
+        else:
+            self.flash_msg = f"Unmarked {off} current"
+
+    def _action_pr_pin(self):
+        targets = [r["url"] for r in self._pr_targets()]
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        pinned, on, off = self._toggle_urls(self.pr_pinned, targets)
+        self._commit_pr_pins(pinned, list(self.pr_current))
+        if on and off:
+            self.flash_msg = f"Pinned {on}, unpinned {off} PR(s)"
+        elif on:
+            self.flash_msg = f"Pinned {on} PR(s) — moved to top"
+        else:
+            self.flash_msg = f"Unpinned {off} PR(s)"
+
+    def _action_pr_tier(self, delta):
+        targets = [r["url"] for r in self._pr_targets()]
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        pinned, current = list(self.pr_pinned), list(self.pr_current)
+        changed = Counter()
+        for url in targets:
+            old = self._pr_tier(url)
+            new = max(0, min(2, old + delta))
+            if new == old:
+                continue
+            if new >= 1 and url not in pinned:
+                pinned.append(url)
+            if new == 0 and url in pinned:
+                pinned.remove(url)
+            if new == 2 and url not in current:
+                current.append(url)
+            if new < 2 and url in current:
+                current.remove(url)
+            changed[self.TIER_NAMES[new]] += 1
+        if not changed:
+            edge = 2 if delta > 0 else 0
+            self.flash_msg = f"Already {self.TIER_NAMES[edge]}"
+            return
+        self._commit_pr_pins(pinned, current)
+        verb = "Promoted" if delta > 0 else "Demoted"
+        summary = ", ".join(f"{n} to {tier}" for tier, n in changed.items())
+        self.flash_msg = f"{verb} {summary}"
+
     @staticmethod
     def _pr_label(pr):
         return f"{pr['repo_short']}#{pr['number']}  {pr['title'][:50]}"
@@ -7073,7 +7295,7 @@ class Dashboard:
         self.flash_msg = f"Opened {n} PR(s) in browser"
 
     def _action_pr_open_all_review(self):
-        prs = self.prs_review
+        prs = self.prs["review"]
         if not prs:
             self.flash_msg = "No PRs awaiting your review"
             return
@@ -7089,6 +7311,10 @@ class Dashboard:
         targets = self._pr_targets()
         if not targets:
             self.flash_msg = "Select a PR first"
+            return
+        targets = [r for r in targets if not r.get("is_issue")]
+        if not targets:
+            self.flash_msg = "Issues can't be AI-reviewed — select a PR"
             return
         skill = review_skill_name(self._skills())
         if not self._confirm(
@@ -7276,14 +7502,18 @@ def main():
     jobs_dir, sidecar_path = paths[0], paths[1]
 
     if (args.render or args.render_json) and args.tab == TAB_PRS:
-        mine, err_mine = fetch_prs("mine")
-        review, err_review = fetch_prs("review")
-        err = err_mine or err_review
+        prs, err = {}, ""
+        for kind in PR_KINDS:
+            prs[kind], kind_err = fetch_prs(kind)
+            err = err or kind_err
         if err:
             print(f"gh error: {err}", file=sys.stderr)
         else:
-            save_prs_cache(mine, review)
-        rows = build_pr_rows(mine, review, args.filter)
+            save_prs_cache(prs)
+        pr_pinned, pr_current = read_pr_pins(jobs_dir)
+        rows = build_pr_rows(
+            prs, args.filter, pinned=pr_pinned, current=pr_current,
+        )
         if args.render_json:
             print(json.dumps(rows, indent=2))
         else:
