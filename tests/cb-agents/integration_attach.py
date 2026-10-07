@@ -73,6 +73,11 @@ HINT = "← for agents"
 
 FAILURES = []
 
+# Startup captures from these runs go to a scratch dir, never the real
+# tmp/attach-debug/ (they would rotate out genuine evidence).
+CAPTURE_DIR = tempfile.mkdtemp(prefix="cb-attach-capture-")
+os.environ["CB_AGENTS_ATTACH_CAPTURE_DIR"] = CAPTURE_DIR
+
 
 def check(label, cond, detail=""):
     status = "PASS" if cond else "FAIL"
@@ -602,6 +607,15 @@ def main():
                scenario_devin_tmux_detach, scenario_devin_tmux_adopt):
         print(f"--- {fn.__name__} ---")
         fn()
+    # 15. capture: every claude-attach scenario above left a startup
+    #     capture (raw output, input, PTY-size meta) in the scratch dir.
+    captures = [n for n in os.listdir(CAPTURE_DIR) if n.endswith(".json")]
+    check("capture: claude attach sessions wrote startup captures",
+          len(captures) >= 1, f"files={os.listdir(CAPTURE_DIR)}")
+    check("capture: Devin sessions are not captured",
+          not any(n.startswith("devin") for n in captures), str(captures))
+    shutil.rmtree(CAPTURE_DIR, ignore_errors=True)
+
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILURE(S): {FAILURES}")
         return 1

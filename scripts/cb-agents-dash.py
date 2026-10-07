@@ -3911,11 +3911,17 @@ class Dashboard:
             attr = curses.A_BOLD if expanded else curses.A_DIM
             if is_cursor:
                 attr |= curses.A_REVERSE
-            magenta = curses.color_pair(C_MAGENTA)
+            # Name stays full-strength: dim magenta is unreadable off-cursor;
+            # arrow + "N hidden" already show collapsed state.
+            text_attr = (
+                (curses.A_BOLD if expanded else 0)
+                | (curses.A_REVERSE if is_cursor else 0)
+                | curses.color_pair(C_MAGENTA)
+            )
             self._safe_addstr(y, 0, prefix, attr)
-            self._safe_addstr(y, len(prefix), glyph, attr | magenta)
+            self._safe_addstr(y, len(prefix), glyph, text_attr)
             x = len(prefix) + len(glyph)
-            self._safe_addstr(y, x, text[:max(0, w - x)], attr | magenta)
+            self._safe_addstr(y, x, text[:max(0, w - x)], text_attr)
             return
 
         state = row["state"]
