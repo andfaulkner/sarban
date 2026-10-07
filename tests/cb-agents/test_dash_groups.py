@@ -394,6 +394,58 @@ class DashboardTests(unittest.TestCase):
         self.assertEqual(d._get_action_ids(), ["j4"])
 
 
+class RecScr:
+    def __init__(self):
+        self.calls = []
+
+    def getmaxyx(self):
+        return (30, 100)
+
+    def addnstr(self, y, x, text, n, attr=0):
+        self.calls.append((x, text, attr))
+
+
+class JobGroupHeaderDrawTests(unittest.TestCase):
+    GROUPS = [group("g1", "Grp", ["j2", "j4"])]
+
+    def setUp(self):
+        self.prefs = Path(tempfile.mkdtemp()) / "prefs.json"
+        self._orig = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig
+
+    def draw_header(self, expanded):
+        d = FakeDash(JOBS, self.GROUPS)
+        d.hidden_columns = set()
+        d.scr = RecScr()
+        if expanded:
+            d.expanded_groups.add("g1")
+            d._rebuild_rows()
+        d.goto(dash.ROW_JOBGROUP_HEADER)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._draw_row(0, 100, d.rows[d.cursor], is_cursor=False, is_sel=False)
+        return d.scr.calls
+
+    def attr_for(self, calls, needle):
+        return next(a for _, t, a in calls if needle in t)
+
+    def test_collapsed_group_name_is_not_dimmed(self):
+        calls = self.draw_header(expanded=False)
+        name_attr = self.attr_for(calls, "Grp")
+        self.assertEqual(name_attr & dash.curses.A_DIM, 0)
+        self.assertEqual(name_attr & dash.curses.A_BOLD, 0)
+        glyph_attr = self.attr_for(calls, dash.JOBGROUP_HEADER_GLYPH)
+        self.assertEqual(glyph_attr & dash.curses.A_DIM, 0)
+
+    def test_expanded_group_name_is_bold(self):
+        calls = self.draw_header(expanded=True)
+        name_attr = self.attr_for(calls, "Grp")
+        self.assertNotEqual(name_attr & dash.curses.A_BOLD, 0)
+        self.assertEqual(name_attr & dash.curses.A_DIM, 0)
+
+
 class RealDash(dash.Dashboard):
     """Dashboard over a real temp jobs dir so reload() runs for real."""
 
