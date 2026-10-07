@@ -294,7 +294,7 @@ class TestSidecarHelpers(unittest.TestCase):
                 self.sidecar_path = Path("/nonexistent/sidecar.json")
 
             def _devin_sessions(self, force=False):
-                return [_session("keep"), _session("gone")]
+                return [_session("keep"), _session("gone")], set()
 
             def _read_current(self):
                 return []
