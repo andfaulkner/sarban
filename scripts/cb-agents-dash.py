@@ -2977,46 +2977,6 @@ class Dashboard:
             return None
         return curses.KEY_SR if m.group(2) == "A" else curses.KEY_SF
 
-    def _handle_key(self, ch):
-        nrows = len(self.rows)
-
-        # A bare Esc quits; an Esc-prefixed sequence is a modified key the
-        # terminal sent in CSI-u / modifyOtherKeys form. Decode Ctrl+letter
-        # (so Ctrl-R reaches rename even when the terminal reports it as an
-        # escape sequence) and fall through; report anything unrecognised.
-        if ch == 27:
-            seq = self._read_escape_seq()
-            if seq == "":
-                return False
-            if seq == _PASTE_SEQ:
-                nlines = self._paste_buf.count("\n") + self._paste_buf.count("\r")
-                self.flash_msg = f"Pasted text ignored ({nlines} lines) — press n first"
-                self._paste_buf = None
-                return True
-            decoded = self.decode_csi_key(seq)
-            if decoded is None:
-                decoded = self.decode_csi_arrow(seq)
-            if decoded is None:
-                if re.match(r"\[\d", seq):
-                    shown = seq.replace("\x1b", "ESC")
-                    self.flash_msg = f"Unrecognised key: ESC{shown!r}"
-                return True
-            ch = decoded  # dispatch as the control byte below
-
-        if ch in (ord("1"), ord("2"), ord("["), ord("]")):
-            if ch == ord("1"):
-                self._switch_tab(TAB_JOBS)
-            elif ch == ord("2"):
-                self._switch_tab(TAB_PRS)
-            else:
-                step = 1 if ch == ord("]") else -1
-                idx = (TABS.index(self.tab) + step) % len(TABS)
-                self._switch_tab(TABS[idx])
-            return True
-        if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
-            return self._handle_prs_key(ch)
-        return self._handle_jobs_key(ch)
-
     def _handle_prs_key(self, ch):
         nrows = len(self.rows)
         if ch == ord("q"):
@@ -3078,7 +3038,45 @@ class Dashboard:
             self._clamp_scroll()
         return True
 
-    def _handle_jobs_key(self, ch):
+    def _handle_key(self, ch):
+        nrows = len(self.rows)
+
+        # A bare Esc quits; an Esc-prefixed sequence is a modified key the
+        # terminal sent in CSI-u / modifyOtherKeys form. Decode Ctrl+letter
+        # (so Ctrl-R reaches rename even when the terminal reports it as an
+        # escape sequence) and fall through; report anything unrecognised.
+        if ch == 27:
+            seq = self._read_escape_seq()
+            if seq == "":
+                return False
+            if seq == _PASTE_SEQ:
+                nlines = self._paste_buf.count("\n") + self._paste_buf.count("\r")
+                self.flash_msg = f"Pasted text ignored ({nlines} lines) — press n first"
+                self._paste_buf = None
+                return True
+            decoded = self.decode_csi_key(seq)
+            if decoded is None:
+                decoded = self.decode_csi_arrow(seq)
+            if decoded is None:
+                if re.match(r"\[\d", seq):
+                    shown = seq.replace("\x1b", "ESC")
+                    self.flash_msg = f"Unrecognised key: ESC{shown!r}"
+                return True
+            ch = decoded  # dispatch as the control byte below
+
+        if ch in (ord("1"), ord("2"), ord("["), ord("]")):
+            if ch == ord("1"):
+                self._switch_tab(TAB_JOBS)
+            elif ch == ord("2"):
+                self._switch_tab(TAB_PRS)
+            else:
+                step = 1 if ch == ord("]") else -1
+                idx = (TABS.index(self.tab) + step) % len(TABS)
+                self._switch_tab(TABS[idx])
+            return True
+        if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
+            return self._handle_prs_key(ch)
+
         nrows = len(self.rows)
 
         if ch == ord("q"):
