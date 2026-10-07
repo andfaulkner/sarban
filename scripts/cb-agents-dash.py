@@ -3050,7 +3050,7 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if row["kind"] == ROW_CHAIN_HEADER:
+        if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER):
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._open_in_claude(row)
@@ -3060,7 +3060,7 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if row["kind"] == ROW_CHAIN_HEADER:
+        if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER):
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._view_thread(row)
@@ -4071,6 +4071,8 @@ class Dashboard:
             row = self.rows[self.cursor]
             if row["kind"] == ROW_CHAIN_HEADER:
                 return row.get("step_ids", [])
+            if row["kind"] == ROW_JOBGROUP_HEADER:
+                return row["member_ids"]
             return [row["id"]]
         return []
 
@@ -4085,6 +4087,14 @@ class Dashboard:
                         and row["id"] == rid
                     ):
                         result.extend(row.get("step_ids", []))
+                        break
+            elif rid.startswith("jobgroup:"):
+                for row in self.rows:
+                    if (
+                        row["kind"] == ROW_JOBGROUP_HEADER
+                        and row["id"] == rid
+                    ):
+                        result.extend(row["member_ids"])
                         break
             else:
                 result.append(rid)
@@ -5927,6 +5937,7 @@ def _build_args():
                    choices=GROUP_MODES)
     p.add_argument("--filter", default="")
     p.add_argument("--expand-chains", action="store_true")
+    p.add_argument("--expand-groups", action="store_true")
     p.add_argument("--jobs-dir", default="")
     p.add_argument("--sidecar", default="")
     p.add_argument("--archive-dir", default="")
@@ -5986,6 +5997,10 @@ def main():
     sidecar = _helper.load_sidecar(sidecar_path)
     pins = _helper.read_pins(jobs_dir)
     pin_set = set(pins)
+    groups = _helper.read_groups(jobs_dir)
+    expanded_groups = (
+        {g["id"] for g in groups} if args.expand_groups else set()
+    )
 
     expanded = set()
     if args.expand_chains:
@@ -6002,6 +6017,8 @@ def main():
             filter_query=args.filter,
             expanded_chains=expanded,
             mem_map=build_mem_map(jobs),
+            groups=groups,
+            expanded_groups=expanded_groups,
         )
         if args.render_json:
             safe_rows = []
