@@ -45,6 +45,7 @@ import shutil
 import signal
 import subprocess
 import sys
+import termios
 import textwrap
 import time
 import unicodedata
@@ -2180,6 +2181,24 @@ def _fmt_cpu(raw: str) -> str:
 
 
 def _copy_to_clipboard(text: str) -> bool:
+def _disable_tty_extensions(fd=None):
+    """
+    Clear IEXTEN on the dashboard's tty. macOS maps ^Y to dsusp (SIGTSTP on
+    read), ^O to discard and ^T to status; curses cbreak() leaves them on and
+    ^Y suspended the dashboard from the prompt editor. endwin() restores the
+    shell's modes afterwards, so nothing leaks past exit.
+    """
+    if fd is None:
+        fd = sys.stdin.fileno()
+    try:
+        attrs = termios.tcgetattr(fd)
+        attrs[3] &= ~termios.IEXTEN
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
+    except (termios.error, ValueError, OSError):
+        return False
+    return True
+
+
     try:
         proc = subprocess.Popen(
             ["pbcopy"], stdin=subprocess.PIPE, stderr=subprocess.DEVNULL,
@@ -2552,6 +2571,7 @@ class Dashboard:
         while len(buf) < cap:
             byte = _raw()
             if byte == -1:
+        _disable_tty_extensions()
                 continue
             if byte == 27:
                 trail = ""

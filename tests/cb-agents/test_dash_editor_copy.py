@@ -10,6 +10,9 @@ Run directly:  python3 tests/cb-agents/test_dash_editor_copy.py
 """
 
 import importlib.util
+import os
+import pty
+import termios
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -100,6 +103,35 @@ class TestEditorCopy(unittest.TestCase):
                 mock.patch.object(dash, "_copy_to_clipboard", return_value=False):
             d._edit_text("Prompt")
         self.assertIn("Copy failed", d.flashes[-1])
+
+
+class TestTtyExtensions(unittest.TestCase):
+    def test_clears_iexten_only(self):
+        master, slave = pty.openpty()
+        try:
+            attrs = termios.tcgetattr(slave)
+            attrs[3] |= termios.IEXTEN
+            termios.tcsetattr(slave, termios.TCSANOW, attrs)
+            before = termios.tcgetattr(slave)[3]
+            self.assertTrue(before & termios.IEXTEN)
+
+            self.assertTrue(dash._disable_tty_extensions(slave))
+
+            after = termios.tcgetattr(slave)[3]
+            self.assertEqual(after & termios.IEXTEN, 0)
+            for flag in (termios.ISIG, termios.ICANON, termios.ECHO):
+                self.assertEqual(after & flag, before & flag)
+        finally:
+            os.close(master)
+            os.close(slave)
+
+    def test_tolerates_non_tty(self):
+        r, w = os.pipe()
+        try:
+            self.assertFalse(dash._disable_tty_extensions(r))
+        finally:
+            os.close(r)
+            os.close(w)
 
 
 if __name__ == "__main__":
