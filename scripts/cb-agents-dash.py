@@ -6629,9 +6629,9 @@ class Dashboard:
             reloaded = True
         pr_every = pr_refresh_secs()
         if (
-            self.tab == TAB_PRS and pr_every
-            and not self.zombie_mode
-            and self.prs_fetched_at is not None
+            getattr(self, "tab", TAB_JOBS) == TAB_PRS and pr_every
+            and not getattr(self, "zombie_mode", False)
+            and getattr(self, "prs_fetched_at", None) is not None
             and time.monotonic() - self.prs_fetched_at >= pr_every
         ):
             self._fetch_prs()
