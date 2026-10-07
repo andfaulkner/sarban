@@ -257,6 +257,58 @@ def parse_devin_transcript(path):
     return segments
 
 
+def devin_jobs_split(sidecar, cwd=None):
+    """(live, archived) Devin job dicts for `cwd` from a single `devin list`."""
+    archived_ids = devin_archived_ids(sidecar)
+    live, archived = [], []
+    for sess in list_devin_sessions(cwd or os.getcwd()):
+        job = devin_session_to_job(sess)
+        (archived if job["_id"] in archived_ids else live).append(job)
+    return live, archived
+
+
+def devin_jobs(sidecar, archived=False, cwd=None):
+    """Devin sessions for `cwd` as job dicts, live or sidecar-archived."""
+    return devin_jobs_split(sidecar, cwd)[1 if archived else 0]
+
+
+def is_devin(job):
+    return job.get("backend") == "devin"
+
+
+def job_category(job, meta):
+    """Sidecar category, else auto-detected from the display name, else DEVIN."""
+    cat = meta.get("category") or auto_categorize(display_name(job, meta))
+    if not cat and is_devin(job):
+        cat = "DEVIN"
+    return cat
+
+
+def write_devin_name(sidecar, jid, new_name, current_name, cwd=""):
+    """Record a Devin display name in `sidecar` (caller saves). Returns None,
+    or "Name unchanged" when nothing would change."""
+    if new_name == current_name:
+        return "Name unchanged"
+    meta = sidecar.setdefault(jid, {})
+    meta["backend"] = "devin"
+    if cwd:
+        meta["cwd"] = cwd
+    meta["displayName"] = new_name
+    meta["renamedAt"] = datetime.now(timezone.utc).isoformat()
+    meta.setdefault("originalName", current_name)
+    cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
+    if cat_match:
+        meta["category"] = cat_match.group(1)
+    return None
+
+
+def is_zombie(job):
+    """Claude: blocked/working. Devin: a live lock (state "open")."""
+    if is_devin(job):
+        return job.get("state") == "open"
+    return job.get("state") in {"blocked", "working"}
+
+
 def load_hidden_columns():
     if DASH_PREFS_FILE.exists():
         try:
@@ -673,7 +725,12 @@ def cmd_list(args):
     hidden = load_hidden_columns()
 
     source_dir = archive_dir if args.archived else jobs_dir
-    jobs = read_jobs(source_dir)
+    jobs = read_jobs(source_dir) + devin_jobs(sidecar, archived=args.archived)
+    if args.backend != "all":
+        jobs = [
+            j for j in jobs
+            if j.get("backend", "claude") == args.backend
+        ]
 
     if not jobs:
         label = "archived" if args.archived else "live"
@@ -689,8 +746,7 @@ def cmd_list(args):
         jobs = [
             j for j in jobs
             if tags_filter & set(sidecar.get(j["_id"], {}).get("tags", []))
-            or sidecar.get(j["_id"], {}).get("category", "") in tags_filter
-            or auto_categorize(j.get("name", "")) in tags_filter
+            or job_category(j, sidecar.get(j["_id"], {})) in tags_filter
         ]
     if args.since:
         jobs = [
@@ -708,26 +764,28 @@ def cmd_list(args):
     if sort_key == "date":
         jobs.sort(key=lambda j: j.get("createdAt", ""), reverse=True)
     elif sort_key == "name":
-        jobs.sort(key=lambda j: j.get("name", "").lower())
+        jobs.sort(
+            key=lambda j: display_name(j, sidecar.get(j["_id"], {})).lower()
+        )
     elif sort_key == "state":
         jobs.sort(key=lambda j: j.get("state", ""))
     elif sort_key == "category":
-        jobs.sort(key=lambda j: auto_categorize(j.get("name", "")))
+        jobs.sort(key=lambda j: job_category(j, sidecar.get(j["_id"], {})))
 
     if args.json_output:
         output = []
         for job in jobs:
             meta = sidecar.get(job["_id"], {})
-            cat = auto_categorize(job.get("name", ""))
             output.append({
                 "id": job["_id"],
-                "name": job.get("name", ""),
+                "backend": job.get("backend", "claude"),
+                "name": display_name(job, meta),
                 "nameSource": job.get("nameSource", ""),
                 "state": job.get("state", ""),
                 "template": job.get("template", ""),
                 "createdAt": job.get("createdAt", ""),
                 "updatedAt": job.get("updatedAt", ""),
-                "category": meta.get("category", cat),
+                "category": job_category(job, meta),
                 "tags": meta.get("tags", []),
                 "pinned": job["_id"] in pin_set,
             })
@@ -764,12 +822,12 @@ def _print_job_row(job, sidecar, pin_set, hidden=None):
     if hidden is None:
         hidden = set()
     jid = job["_id"][:8]
-    name = job.get("name", "(unnamed)")
+    meta = sidecar.get(job["_id"], {})
+    name = display_name(job, meta) or "(unnamed)"
     state = job.get("state", "?")
     created = format_date(job.get("createdAt", ""))
     age = format_age(job.get("updatedAt", ""))
-    meta = sidecar.get(job["_id"], {})
-    cat = meta.get("category", "") or auto_categorize(name)
+    cat = job_category(job, meta)
     pinned = "📌" if job["_id"] in pin_set else "  "
 
     cat_display = f"[{cat}]" if cat else ""
@@ -797,12 +855,12 @@ def cmd_tag(args):
     sidecar = load_sidecar(sidecar_path)
 
     if args.auto:
-        jobs = read_jobs(jobs_dir)
+        jobs = read_jobs(jobs_dir) + devin_jobs(sidecar)
         tagged_count = 0
         for job in jobs:
             jid = job["_id"]
-            name = job.get("name", "")
             meta = sidecar.get(jid, {})
+            name = display_name(job, meta)
 
             if meta.get("category"):
                 continue
@@ -823,7 +881,8 @@ def cmd_tag(args):
         print("Error: job ID required (or use --auto)", file=sys.stderr)
         sys.exit(1)
 
-    jid = _resolve_job_id(args.job_id, jobs_dir)
+    devin_ids = [j["_id"] for j in devin_jobs(sidecar)]
+    jid = _resolve_job_id(args.job_id, jobs_dir, devin_ids)
     if not jid:
         print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
         sys.exit(1)
@@ -852,14 +911,16 @@ def cmd_archive(args):
     sidecar = load_sidecar(sidecar_path)
     pins = read_pins(jobs_dir)
     pin_set = set(pins)
-    jobs = read_jobs(jobs_dir)
+    jobs = read_jobs(jobs_dir) + devin_jobs(sidecar)
 
     terminal_states = {"done", "failed", "stopped"}
     skipped_external = 0
 
     if args.job_id:
         # Archive specific job
-        jid = _resolve_job_id(args.job_id, jobs_dir)
+        jid = _resolve_job_id(
+            args.job_id, jobs_dir, [j["_id"] for j in jobs if is_devin(j)]
+        )
         if not jid:
             print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
             sys.exit(1)
@@ -870,6 +931,13 @@ def cmd_archive(args):
         ]
         if non_terminal:
             st = non_terminal[0].get("state", "?")
+            if is_devin(non_terminal[0]):
+                print(
+                    f"Error: Devin session {jid[:8]} is still open — "
+                    f"stop it before archiving",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
             print(
                 f"Error: job {jid[:8]} is in non-terminal state '{st}' "
                 f"(only done/failed/stopped can be archived)",
@@ -921,14 +989,36 @@ def cmd_archive(args):
 
     if dry_run:
         print(f"Would archive {len(candidates)} job(s) (pass --yes to execute):\n")
-    else:
+    elif any(not is_devin(j) for j in candidates):
         archive_dir.mkdir(parents=True, exist_ok=True)
 
     for job in candidates:
         jid = job["_id"]
-        name = job.get("name", "(unnamed)")
+        name = display_name(job, sidecar.get(jid, {})) or "(unnamed)"
         created = job.get("createdAt", "")
         date_str = format_date(created)
+
+        if is_devin(job):
+            if dry_run:
+                print(f"  {c(DIM, jid[:8])} [devin] {name[:50]}")
+            else:
+                meta = sidecar.setdefault(jid, {})
+                meta["backend"] = "devin"
+                if job.get("cwd"):
+                    meta["cwd"] = job["cwd"]
+                meta["archivedAt"] = datetime.now(timezone.utc).isoformat()
+                meta.setdefault("originalName", name)
+                cat = job_category(job, meta)
+                if cat and not meta.get("category"):
+                    meta["category"] = cat
+                archive_log.parent.mkdir(parents=True, exist_ok=True)
+                with open(archive_log, "a") as f:
+                    f.write(
+                        f"{datetime.now(timezone.utc).isoformat()} "
+                        f"ARCHIVE {jid} \"{name}\" → \"{name}\"\n"
+                    )
+                print(f"  Archived {c(DIM, jid[:8])} [devin] {name[:50]}")
+            continue
 
         # Build archived name: YY-MM-DD [CAT] Title
         cat = (
@@ -1017,13 +1107,29 @@ def cmd_restore(args):
         print("Error: job ID required", file=sys.stderr)
         sys.exit(1)
 
-    jid = _resolve_job_id(args.job_id, archive_dir)
+    archived_devin = {
+        j["_id"]: j for j in devin_jobs(sidecar, archived=True)
+    }
+    jid = _resolve_job_id(args.job_id, archive_dir, list(archived_devin))
     if not jid:
         print(
             f"Error: no archived job matching '{args.job_id}'",
             file=sys.stderr,
         )
         sys.exit(1)
+
+    if jid in archived_devin:
+        sidecar[jid].pop("archivedAt", None)
+        save_sidecar(sidecar_path, sidecar)
+        name = display_name(archived_devin[jid], sidecar[jid])
+        archive_log.parent.mkdir(parents=True, exist_ok=True)
+        with open(archive_log, "a") as f:
+            f.write(
+                f"{datetime.now(timezone.utc).isoformat()} "
+                f"RESTORE {jid} \"{name}\"\n"
+            )
+        print(f"Restored {c(DIM, jid[:8])} [devin] {name[:60]}")
+        return
 
     src = archive_dir / jid
     dst = jobs_dir / jid
@@ -1067,15 +1173,23 @@ def cmd_restore(args):
     print(f"Restored {c(DIM, jid[:8])} {restored_name[:60]}")
 
 
-def _load_job(partial_id, jobs_dir, archive_dir):
-    """Resolve a partial ID against live then archived jobs.
+def _load_job(partial_id, jobs_dir, archive_dir, devin_job_list=()):
+    """Resolve a partial ID against live then archived jobs, plus any Devin
+    jobs passed in.
 
     Returns (job_dict, state_file_path) with _id/_dir set, or (None, None).
+    Devin jobs come back as (job, None): they have no state.json.
     """
+    devin_by_id = {j["_id"]: j for j in devin_job_list}
     for search_dir in (jobs_dir, archive_dir):
-        jid = _resolve_job_id(partial_id, search_dir)
+        jid = _resolve_job_id(
+            partial_id, search_dir,
+            devin_by_id if search_dir == jobs_dir else (),
+        )
         if not jid:
             continue
+        if jid in devin_by_id:
+            return devin_by_id[jid], None
         state_file = search_dir / jid / "state.json"
         if not state_file.exists():
             continue
@@ -1091,13 +1205,20 @@ def _load_job(partial_id, jobs_dir, archive_dir):
 
 
 def cmd_prompts(args):
-    jobs_dir, _, archive_dir, _ = resolve_paths(args)
-    job, _ = _load_job(args.job_id, jobs_dir, archive_dir)
+    jobs_dir, sidecar_path, archive_dir, _ = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
+    job, _ = _load_job(
+        args.job_id, jobs_dir, archive_dir,
+        sum(devin_jobs_split(sidecar), []),
+    )
     if not job:
         print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
         sys.exit(1)
 
-    transcript = transcript_path(job)
+    if is_devin(job):
+        transcript = find_devin_transcript(job.get("sessionId", ""))
+    else:
+        transcript = transcript_path(job)
     if not transcript:
         print(
             f"Error: no transcript found for job {job['_id'][:8]} "
@@ -1106,7 +1227,13 @@ def cmd_prompts(args):
         )
         sys.exit(1)
 
-    prompts = extract_prompts(transcript)
+    if is_devin(job):
+        prompts = [
+            text for kind, text in parse_devin_transcript(transcript)
+            if kind == "user"
+        ]
+    else:
+        prompts = extract_prompts(transcript)
     if args.max_chars > 0:
         prompts = [
             p if len(p) <= args.max_chars else p[: args.max_chars] + " …[truncated]"
@@ -1116,7 +1243,7 @@ def cmd_prompts(args):
     if args.json_output:
         print(json.dumps({
             "id": job["_id"],
-            "name": job.get("name", ""),
+            "name": display_name(job, sidecar.get(job["_id"], {})),
             "state": job.get("state", ""),
             "transcript": str(transcript),
             "prompts": prompts,
@@ -1127,7 +1254,8 @@ def cmd_prompts(args):
         print("No user prompts found in transcript.")
         return
 
-    print(f"{c(BOLD, job.get('name', '(unnamed)'))} {c(DIM, job['_id'][:8])}\n")
+    shown = display_name(job, sidecar.get(job["_id"], {})) or "(unnamed)"
+    print(f"{c(BOLD, shown)} {c(DIM, job['_id'][:8])}\n")
     for i, prompt in enumerate(prompts, 1):
         print(c(CYAN, f"── prompt {i}/{len(prompts)} " + "─" * 40))
         print(prompt)
@@ -1142,12 +1270,20 @@ def cmd_rename(args):
         print("Error: new name must not be empty", file=sys.stderr)
         sys.exit(1)
 
-    job, state_file = _load_job(args.job_id, jobs_dir, archive_dir)
+    sidecar = load_sidecar(sidecar_path)
+    job, state_file = _load_job(
+        args.job_id, jobs_dir, archive_dir,
+        sum(devin_jobs_split(sidecar), []),
+    )
     if not job:
         print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
         sys.exit(1)
 
     jid = job["_id"]
+    if is_devin(job):
+        _rename_devin(job, new_name, sidecar, sidecar_path, archive_log)
+        return
+
     old_name = job.get("name", "")
     if old_name == new_name:
         print(f"Name unchanged on {jid[:8]}: {new_name[:60]}")
@@ -1165,7 +1301,6 @@ def cmd_rename(args):
         )
         sys.exit(1)
 
-    sidecar = load_sidecar(sidecar_path)
     if jid not in sidecar:
         sidecar[jid] = {}
     # Keep the earliest pre-rename name so repeated renames stay auditable.
@@ -1202,12 +1337,38 @@ def cmd_rename(args):
         print(f"  Category synced: {c(cat_color(synced), f'[{synced}]')}")
 
 
+def _rename_devin(job, new_name, sidecar, sidecar_path, archive_log):
+    jid = job["_id"]
+    old_name = display_name(job, sidecar.get(jid, {}))
+    if write_devin_name(
+        sidecar, jid, new_name, old_name, job.get("cwd", "")
+    ):
+        print(f"Name unchanged on {jid[:8]}: {new_name[:60]}")
+        return
+    save_sidecar(sidecar_path, sidecar)
+
+    archive_log.parent.mkdir(parents=True, exist_ok=True)
+    with open(archive_log, "a") as f:
+        f.write(
+            f"{datetime.now(timezone.utc).isoformat()} "
+            f"RENAME {jid} \"{old_name}\" → \"{new_name}\"\n"
+        )
+
+    print(f"Renamed {c(DIM, jid[:8])} [devin]")
+    print(f"  {c(DIM, old_name[:70] or '(unnamed)')}")
+    print(f"  → {new_name[:70]}")
+    cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
+    if cat_match:
+        synced = cat_match.group(1)
+        print(f"  Category synced: {c(cat_color(synced), f'[{synced}]')}")
+
+
 def cmd_zombies(args):
     jobs_dir, sidecar_path, _, _ = resolve_paths(args)
-    jobs = read_jobs(jobs_dir)
+    sidecar = load_sidecar(sidecar_path)
+    jobs = read_jobs(jobs_dir) + devin_jobs(sidecar)
 
-    zombie_states = {"blocked", "working"}
-    zombies = [j for j in jobs if j.get("state") in zombie_states]
+    zombies = [j for j in jobs if is_zombie(j)]
 
     if not zombies:
         print("No zombie jobs found.")
@@ -1222,11 +1383,14 @@ def cmd_zombies(args):
     print(f"Found {len(zombies)} zombie job(s):\n")
     for job in zombies:
         jid = job["_id"][:8]
-        name = job.get("name", "(unnamed)")
+        tag = "[devin] " if is_devin(job) else ""
+        name = tag + (
+            display_name(job, sidecar.get(job["_id"], {})) or "(unnamed)"
+        )
         state = job.get("state", "?")
         age = format_age(job.get("updatedAt", ""))
         created = format_date(job.get("createdAt", ""))
-        pid = roster.get(job["_id"])
+        pid = job.get("_pid") if is_devin(job) else roster.get(job["_id"])
         rss = get_tree_rss_kb(pid, rss_map, children) if pid else None
         mem = format_mem(rss)
         print(
@@ -1237,13 +1401,18 @@ def cmd_zombies(args):
     print(
         f"\n  {c(DIM, 'To remove, use: claude rm <id> (interactive, per-job)')}"
     )
+    if any(is_devin(j) for j in zombies):
+        print(f"  {c(DIM, 'Devin sessions: devin rm <id>')}")
 
 
 def cmd_pins(args):
-    jobs_dir, _, _, _ = resolve_paths(args)
+    jobs_dir, sidecar_path, _, _ = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
     pins = read_pins(jobs_dir)
-    jobs = read_jobs(jobs_dir)
+    live_devin, archived_devin = devin_jobs_split(sidecar)
+    jobs = read_jobs(jobs_dir) + live_devin + archived_devin
     job_ids = {j["_id"] for j in jobs}
+    archived_ids = {j["_id"] for j in archived_devin}
 
     if not pins:
         print("No pinned jobs.")
@@ -1254,8 +1423,10 @@ def cmd_pins(args):
     for pid in pins:
         if pid in job_ids:
             job = next(j for j in jobs if j["_id"] == pid)
-            name = job.get("name", "(unnamed)")
-            state = job.get("state", "?")
+            name = display_name(job, sidecar.get(pid, {})) or "(unnamed)"
+            state = "archived" if pid in archived_ids else job.get("state", "?")
+            if is_devin(job):
+                name = f"[devin] {name}"
             print(
                 f"  📌 {c(DIM, pid[:8])} "
                 f"{c(state_color(state), state):18s} {name[:60]}"
@@ -1281,8 +1452,11 @@ def cmd_doctor(args):
         _doctor_report(issues)
         return
 
+    sidecar = load_sidecar(sidecar_path)
     jobs = read_jobs(jobs_dir)
     print(f"Scanned {len(jobs)} live job(s).\n")
+    live_devin, archived_devin = devin_jobs_split(sidecar)
+    devin_known = {j["_id"] for j in live_devin + archived_devin}
 
     # 2. Validate state.json schema for each job
     required_fields = ["state", "name", "createdAt", "sessionId"]
@@ -1292,6 +1466,8 @@ def cmd_doctor(args):
     ]
 
     for job in jobs:
+        if is_devin(job):
+            continue
         jid = job["_id"]
         missing = [f for f in required_fields if f not in job]
         if missing:
@@ -1300,7 +1476,7 @@ def cmd_doctor(args):
             )
 
     # 3. Check for unexpected states
-    known_states = {"done", "failed", "blocked", "working", "stopped"}
+    known_states = {"done", "failed", "blocked", "working", "stopped", "open"}
     for job in jobs:
         state = job.get("state", "")
         if state and state not in known_states:
@@ -1308,7 +1484,7 @@ def cmd_doctor(args):
 
     # 4. Validate pins.json
     pins = read_pins(jobs_dir)
-    job_id_set = {j["_id"] for j in jobs}
+    job_id_set = {j["_id"] for j in jobs} | devin_known
     orphaned_pins = [p for p in pins if p not in job_id_set]
     if orphaned_pins:
         issues.append(
@@ -1317,7 +1493,6 @@ def cmd_doctor(args):
         )
 
     # 5. Validate sidecar
-    sidecar = load_sidecar(sidecar_path)
     if sidecar:
         archived_ids = set()
         if archive_dir.exists():
@@ -1328,7 +1503,8 @@ def cmd_doctor(args):
             }
         all_known = job_id_set | archived_ids
         orphaned_meta = [
-            k for k in sidecar if k not in all_known
+            k for k, m in sidecar.items()
+            if k not in all_known and m.get("backend") != "devin"
         ]
         if orphaned_meta:
             issues.append(
@@ -1336,7 +1512,24 @@ def cmd_doctor(args):
                 f"unknown job IDs"
             )
 
-    # 6. Check categories file
+    # 6. Stale Devin sidecar records. `devin list` is cwd-scoped, so only
+    # records made in this cwd can be judged; it is also skipped when the
+    # list is empty (indistinguishable from the CLI being unavailable).
+    if devin_known:
+        here = os.getcwd()
+        stale = [
+            k for k, m in sidecar.items()
+            if m.get("backend") == "devin"
+            and m.get("cwd") == here
+            and k not in devin_known
+        ]
+        if stale:
+            issues.append(
+                f"Sidecar has {len(stale)} stale Devin record(s) not in "
+                f"`devin list`: " + ", ".join(k[:8] for k in stale[:5])
+            )
+
+    # 7. Check categories file
     if not CATEGORIES_FILE.exists():
         issues.append(
             f"Category registry missing: {CATEGORIES_FILE}"
@@ -1356,14 +1549,21 @@ def _doctor_report(issues):
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
 
-def _resolve_job_id(partial, search_dir):
-    """Resolve a partial job ID to a full ID by prefix match."""
-    if not search_dir.exists():
-        return None
-    candidates = [
-        e.name
-        for e in search_dir.iterdir()
-        if e.is_dir() and e.name.startswith(partial)
+def _resolve_job_id(partial, search_dir, extra_ids=()):
+    """Resolve a partial job ID to a full ID by prefix match.
+
+    extra_ids (e.g. Devin session ids) are matched alongside directory entries.
+    """
+    candidates = []
+    if search_dir.exists():
+        candidates = [
+            e.name
+            for e in search_dir.iterdir()
+            if e.is_dir() and e.name.startswith(partial)
+        ]
+    candidates += [
+        i for i in extra_ids
+        if i.startswith(partial) and i not in candidates
     ]
     if len(candidates) == 1:
         return candidates[0]
@@ -1425,6 +1625,9 @@ def build_parser():
     p_list.add_argument("--sort", default="date")
     p_list.add_argument("--chain", action="store_true")
     p_list.add_argument("--archived", action="store_true")
+    p_list.add_argument(
+        "--backend", choices=["all", "claude", "devin"], default="all"
+    )
     p_list.add_argument("--json", dest="json_output", action="store_true")
 
     # tag

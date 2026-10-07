@@ -92,7 +92,6 @@ CHAIN_CATEGORY_GLYPH = "⛓️⛓️⛓️⛓️⛓️"
 CHAIN_HEADER_GLYPH = "⛓️"
 
 TERMINAL_STATES = {"done", "failed", "stopped"}
-ZOMBIE_STATES = {"blocked", "working"}
 
 # How many jobs Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump past. Fixed
 # rather than half-a-screen so the distance is the same on every terminal.
@@ -530,9 +529,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
     meta = sidecar.get(jid, {})
     name = _helper.display_name(job, meta) or "(unnamed)"
     backend = job.get("backend", "claude")
-    cat = meta.get("category", "") or _helper.auto_categorize(name)
-    if not cat and backend == "devin":
-        cat = "DEVIN"
+    cat = _helper.job_category(job, meta)
     return {
         "id": jid,
         "name": name,
@@ -2031,7 +2028,7 @@ class Dashboard:
         enriched = [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
                        self.mem_map)
-            for j in self.jobs if j.get("state") in ZOMBIE_STATES
+            for j in self.jobs if _helper.is_zombie(j)
         ]
         enriched.sort(key=lambda e: e["updated"])
         return [_make_job_row(e) for e in enriched]
@@ -4187,19 +4184,13 @@ class Dashboard:
         has no rename). Same None-or-flash-message contract as
         _write_job_name.
         """
-        current = next((r["name"] for r in self.rows if r["id"] == jid), "")
-        if current == new_name:
-            return "Name unchanged"
-        meta = self.sidecar.setdefault(jid, {})
-        meta["backend"] = "devin"
-        meta["displayName"] = new_name
-        meta["renamedAt"] = datetime.datetime.now(
-            datetime.timezone.utc
-        ).isoformat()
-        meta.setdefault("originalName", current)
-        cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
-        if cat_match:
-            meta["category"] = cat_match.group(1)
+        row = next((r for r in self.rows if r["id"] == jid), {})
+        problem = _helper.write_devin_name(
+            self.sidecar, jid, new_name, row.get("name", ""),
+            row.get("cwd", ""),
+        )
+        if problem:
+            return problem
         _helper.save_sidecar(self.sidecar_path, self.sidecar)
         return None
 
@@ -5112,7 +5103,7 @@ class Dashboard:
         selected jobs, Enter/v open or peek. Esc, z or q return to the
         main list.
         """
-        if not any(j.get("state") in ZOMBIE_STATES for j in self.jobs):
+        if not any(_helper.is_zombie(j) for j in self.jobs):
             self.flash_msg = "No zombie jobs (blocked/working)"
             return
 
