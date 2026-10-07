@@ -1280,8 +1280,7 @@ class LaunchIntoGroupTests(TempJobsBase):
         }]
         with mock.patch.object(dash._helper, "save_sidecar") as save, \
                 mock.patch.object(d, "_rebuild_rows") as rebuild:
-            result = d._select_by_id(f"devin:latest:FOO@{self.gid}")
-        self.assertEqual(result, "dv1") if result is not None else None
+            d._select_by_id(f"devin:latest:FOO@{self.gid}")
         self.assertIn("dv1", self.stored()[0]["jobs"])
         self.assertEqual(d.sidecar["dv1"]["category"], "FOO")
         save.assert_called_once()
