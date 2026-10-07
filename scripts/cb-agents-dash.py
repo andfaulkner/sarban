@@ -1089,7 +1089,89 @@ def rename_chain_step(name, new_chain):
     return new_chain + name[m.end(1):]
 
 
-def _build_chain_rows(enriched, expanded_chains):
+def _jobgroup_header_row(group, members, expanded_groups):
+    counts = Counter(m["state"] for m in members)
+    summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
+    updates = [m["updated"] for m in members if m["updated"]]
+    created = group.get("created", "")
+    expanded = group["id"] in expanded_groups
+
+    return {
+        "kind": ROW_JOBGROUP_HEADER,
+        "id": f"jobgroup:{group['id']}",
+        "group_id": group["id"],
+        "name": group["name"],
+        "state": summary,
+        "date_display": _helper.format_date(created) if created else "",
+        "age": _helper.format_age(max(updates)) if updates else "",
+        "mem": format_mem_short(
+            sum(m["mem_kb"] for m in members if m.get("mem_kb")) or None
+        ),
+        "category": "",
+        "current": any(m.get("current") for m in members),
+        "pinned": any(m["pinned"] for m in members),
+        "all_done": all(m["state"] in TERMINAL_STATES for m in members),
+        "selectable": True,
+        "indent": 0,
+        "expanded": expanded,
+        "member_count": len(members),
+        "member_ids": [m["id"] for m in members],
+        "summary": summary,
+        "created": created,
+        "member_rows": [
+            _make_job_row(m, kind=ROW_JOBGROUP_MEMBER, indent=1)
+            for m in members
+        ] if expanded else [],
+    }
+
+
+def _jobgroup_header_text(row):
+    check = "✅ " if row.get("all_done") else ""
+    n = row["member_count"]
+    text = f"{check}{row['name']} ({n} job{'s' if n != 1 else ''}: {row['summary']})"
+    if not row.get("expanded"):
+        text += f" — {n} hidden"
+    return text
+
+
+def _fold_jobgroups(enriched, groups, expanded_groups):
+    """
+    Return (ungrouped_enriched, header_at) where header_at maps the id of
+    each group's first (highest-sorted) member present in `enriched` to the
+    group's header row, with its member rows attached under "member_rows".
+    A job listed in several groups belongs to the first one only.
+    """
+    claimed = set()
+    owned = []
+    for g in groups or []:
+        ids = [j for j in g["jobs"] if j not in claimed]
+        claimed.update(ids)
+        owned.append((g, set(ids)))
+
+    header_at = {}
+    grouped_ids = set()
+    for g, ids in owned:
+        members = [e for e in enriched if e["id"] in ids]
+        if not members:
+            continue
+        grouped_ids.update(ids)
+        header_at[members[0]["id"]] = _jobgroup_header_row(
+            g, members, expanded_groups
+        )
+    ungrouped = [e for e in enriched if e["id"] not in grouped_ids]
+    return ungrouped, header_at
+
+
+def _jobgroup_rows(header):
+    """Header followed by its member rows; detaches member_rows from the header."""
+    members = header.pop("member_rows")
+    return [header, *members]
+
+
+def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=None):
+    enriched, header_at = _fold_jobgroups(
+        enriched, groups, expanded_groups or set()
+    ) if False else (None, None)
     clusters, standalone = _cluster_chains(enriched)
 
     rows = []
