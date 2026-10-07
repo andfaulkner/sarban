@@ -207,6 +207,8 @@ You don't need all of these. Select only what you work with — the setup script
 
 Press `?` inside the dashboard for the key list that matches the code you are running.
 
+The guide's source is `docs/reference/cb-agents-guide.html`. To update it, edit that file, bump the date in the header stamp, and republish it to the same artifact URL (pass the URL as `url` to the Artifact tool).
+
 ## Documentation
 
 - **[CLAUDE.md](./CLAUDE.md)** — Full architecture, Module Federation, coding standards, cross-cutting concerns
