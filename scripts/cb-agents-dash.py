@@ -60,13 +60,16 @@ _spec.loader.exec_module(_helper)
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
-DEVIN_BIN = os.environ.get("CB_AGENTS_DEVIN_BIN", "devin")
-DEVIN_DATA_DIR = Path(
-    os.environ.get("CB_AGENTS_DEVIN_DATA_DIR", "")
-    or Path.home() / ".local/share/devin/cli"
-)
-DEVIN_LOCKS_DIR = DEVIN_DATA_DIR / "session_locks"
-DEVIN_TRANSCRIPTS_DIR = DEVIN_DATA_DIR / "transcripts"
+DEVIN_BIN = _helper.DEVIN_BIN
+DEVIN_DATA_DIR = _helper.DEVIN_DATA_DIR
+DEVIN_LOCKS_DIR = _helper.DEVIN_LOCKS_DIR
+DEVIN_TRANSCRIPTS_DIR = _helper.DEVIN_TRANSCRIPTS_DIR
+devin_lock_pid = _helper.devin_lock_pid
+list_devin_sessions = _helper.list_devin_sessions
+devin_session_to_job = _helper.devin_session_to_job
+find_devin_transcript = _helper.find_devin_transcript
+_devin_tool_hint = _helper._devin_tool_hint
+parse_devin_transcript = _helper.parse_devin_transcript
 DEVIN_CACHE_TTL = 5.0
 DEVIN_LATEST = "devin:latest"
 
@@ -525,7 +528,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
         mem_map = {}
     jid = job["_id"]
     meta = sidecar.get(jid, {})
-    name = job.get("name", "(unnamed)")
+    name = _helper.display_name(job, meta) or "(unnamed)"
     backend = job.get("backend", "claude")
     cat = meta.get("category", "") or _helper.auto_categorize(name)
     if not cat and backend == "devin":
@@ -948,124 +951,6 @@ def parse_transcript(path):
     return segments
 
 
-def devin_lock_pid(session_id, locks_dir=DEVIN_LOCKS_DIR):
-    """PID holding the session's lock if that process is alive, else None."""
-    try:
-        pid = int((Path(locks_dir) / f"{session_id}.lock").read_text().strip())
-    except (OSError, ValueError):
-        return None
-    if pid <= 0:
-        return None
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return None
-    except PermissionError:
-        pass
-    except OSError:
-        return None
-    return pid
-
-
-def list_devin_sessions(cwd, timeout=5):
-    """Devin sessions for `cwd` via `devin list --format json`; [] on any failure."""
-    try:
-        proc = subprocess.run(
-            [DEVIN_BIN, "list", "--format", "json"],
-            cwd=cwd, capture_output=True, text=True, timeout=timeout,
-        )
-        if proc.returncode != 0:
-            return []
-        data = json.loads(proc.stdout)
-    except (subprocess.SubprocessError, OSError, ValueError):
-        return []
-    return [s for s in data if isinstance(s, dict) and s.get("id")] \
-        if isinstance(data, list) else []
-
-
-def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR):
-    """Map a `devin list` entry onto the job-dict shape read_jobs returns."""
-    sid = sess["id"]
-    pid = devin_lock_pid(sid, locks_dir)
-    stamp = ""
-    try:
-        stamp = datetime.datetime.fromtimestamp(
-            int(sess["last_activity_at"]), datetime.timezone.utc
-        ).strftime("%Y-%m-%dT%H:%M:%SZ")
-    except (KeyError, TypeError, ValueError, OverflowError, OSError):
-        pass
-    return {
-        "_id": sid,
-        "_dir": "",
-        "backend": "devin",
-        "name": sess.get("title") or sid,
-        "state": "open" if pid else "stopped",
-        "_pid": pid,
-        "createdAt": stamp,
-        "updatedAt": stamp,
-        "cwd": sess.get("working_directory", ""),
-        "sessionId": sid,
-        "template": "devin",
-    }
-
-
-def find_devin_transcript(session_id, transcripts_dir=DEVIN_TRANSCRIPTS_DIR):
-    """Locate a Devin session's ATIF transcript, or "" if not written yet."""
-    if not session_id:
-        return ""
-    path = Path(transcripts_dir) / f"{session_id}.json"
-    return str(path) if path.is_file() else ""
-
-
-def _devin_tool_hint(args):
-    """First line of the most informative tool-call argument, ~80 chars."""
-    if not isinstance(args, dict):
-        return ""
-    for key in ("command", "file_path", "pattern", "message"):
-        val = args.get(key)
-        if val:
-            lines = str(val).strip().splitlines()
-            if lines:
-                return lines[0][:80]
-    return json.dumps(args, ensure_ascii=False)[:80] if args else ""
-
-
-def parse_devin_transcript(path):
-    """
-    Parse a Devin ATIF transcript into the same (kind, text) segments as
-    parse_transcript. System steps are skipped; missing or invalid files
-    yield [].
-    """
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except (OSError, ValueError, TypeError):
-        return []
-    steps = data.get("steps") if isinstance(data, dict) else None
-    if not isinstance(steps, list):
-        return []
-    segments = []
-    for step in steps:
-        if not isinstance(step, dict):
-            continue
-        source = step.get("source")
-        message = step.get("message")
-        message = message.strip() if isinstance(message, str) else ""
-        if source == "user":
-            if message:
-                segments.append(("user", message))
-        elif source == "agent":
-            if message:
-                segments.append(("assistant", message))
-            for call in step.get("tool_calls") or []:
-                if not isinstance(call, dict):
-                    continue
-                name = call.get("function_name") or "?"
-                hint = _devin_tool_hint(call.get("arguments"))
-                segments.append(("tool", f"{name}: {hint}" if hint else name))
-    return segments
-
-
 def wrap_transcript(segments, width):
     """
     Flatten parsed segments into (text, style) lines wrapped to width.
@@ -1483,7 +1368,6 @@ def _init_colors():
     curses.init_pair(C_BLACK_ON_WHITE, curses.COLOR_BLACK, curses.COLOR_WHITE)
 
 
-DEVIN_UNSUPPORTED_MSG = "Not available for Devin sessions"
 
 STATE_COLORS = {
     "done": C_GREEN,
@@ -2054,10 +1938,15 @@ class Dashboard:
 
     def reload(self, force_devin=False):
         self.last_reload = time.monotonic()
-        self.jobs = _helper.read_jobs(self.jobs_dir) + [
-            devin_session_to_job(s) for s in self._devin_sessions(force_devin)
-        ]
         self.sidecar = _helper.load_sidecar(self.sidecar_path)
+        devin_archived = _helper.devin_archived_ids(self.sidecar)
+        self.jobs = _helper.read_jobs(self.jobs_dir) + [
+            j for j in (
+                devin_session_to_job(s)
+                for s in self._devin_sessions(force_devin)
+            )
+            if j["_id"] not in devin_archived
+        ]
         self.pins = _helper.read_pins(self.jobs_dir)
         self.pin_set = set(self.pins)
         self.current = self._read_current()
@@ -4026,16 +3915,12 @@ class Dashboard:
         chain step (cursor or selected) always acts on its whole chain —
         chains move between tiers as a group, never one step at a time.
         """
-        all_ids = [
+        ids = [
             i for i in self._get_action_ids_wholechain()
             if not i.startswith(("chain:", "group:"))
         ]
-        devin_ids = self._devin_ids()
-        ids = [i for i in all_ids if i not in devin_ids]
         if not ids:
-            self.flash_msg = (
-                DEVIN_UNSUPPORTED_MSG if all_ids else "No jobs selected"
-            )
+            self.flash_msg = "No jobs selected"
             return
 
         chain_steps = self._chain_label_for_ids(ids)
@@ -4082,33 +3967,31 @@ class Dashboard:
         else:
             self.flash_msg = f"{verb} {summary}"
 
-    def _devin_ids(self):
-        """IDs of all Devin rows currently loaded."""
-        return {r["id"] for r in self.rows if r.get("backend") == "devin"}
-
-    def _ids_include_devin(self, ids):
-        return bool(set(ids) & self._devin_ids())
-
     def _action_archive(self):
         ids = self._resolve_ids(self._get_action_ids())
         eligible = []
+        devin_open = False
         for row in self.rows:
             if (
-                row["id"] in ids
-                and row.get("kind") in (ROW_JOB, ROW_CHAIN_STEP)
-                and row.get("state") in TERMINAL_STATES
-                and row.get("backend") != "devin"
+                row["id"] not in ids
+                or row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP)
             ):
+                continue
+            if row.get("backend") == "devin" and row.get("state") != "stopped":
+                devin_open = True
+            elif row.get("state") in TERMINAL_STATES:
                 eligible.append(row)
         if not eligible:
             self.flash_msg = (
-                DEVIN_UNSUPPORTED_MSG if self._ids_include_devin(ids)
+                "Stop the Devin session before archiving it" if devin_open
                 else "No terminal-state jobs selected"
             )
             return
 
         items = [
-            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:45]}"
+            f"{r['id'][:8]}  {r['state']:8s}  "
+            f"{'[devin] ' if r.get('backend') == 'devin' else ''}"
+            f"{r['name'][:40]}"
             for r in eligible
         ]
         if not self._confirm(
@@ -4116,10 +3999,15 @@ class Dashboard:
         ):
             return
 
-        self.archive_dir.mkdir(parents=True, exist_ok=True)
+        if any(r.get("backend") != "devin" for r in eligible):
+            self.archive_dir.mkdir(parents=True, exist_ok=True)
         count = 0
         for row in eligible:
             jid = row["id"]
+            if row.get("backend") == "devin":
+                self._archive_devin_row(row)
+                count += 1
+                continue
             job_dir = self.jobs_dir / jid
             if not job_dir.exists():
                 continue
@@ -4186,8 +4074,18 @@ class Dashboard:
 
         _helper.save_sidecar(self.sidecar_path, self.sidecar)
         self.selected.clear()
-        self.reload()
+        self.reload(force_devin=True)
         self.flash_msg = f"Archived {count} job(s)"
+
+    def _archive_devin_row(self, row):
+        meta = self.sidecar.setdefault(row["id"], {})
+        meta["backend"] = "devin"
+        meta["archivedAt"] = datetime.datetime.now(
+            datetime.timezone.utc
+        ).isoformat()
+        meta.setdefault("originalName", row["name"])
+        if row.get("category") and not meta.get("category"):
+            meta["category"] = row["category"]
 
     def _action_unpin(self):
         ids = self._resolve_ids(self._get_action_ids())
@@ -4226,9 +4124,6 @@ class Dashboard:
         if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
             return
         jid = row["id"]
-        if row.get("backend") == "devin":
-            self.flash_msg = DEVIN_UNSUPPORTED_MSG
-            return
 
         new_name = self._input_prompt(
             f"Rename {jid[:8]}", initial=row["name"],
@@ -4236,7 +4131,10 @@ class Dashboard:
         if not new_name:
             return
 
-        problem = self._write_job_name(jid, new_name)
+        if row.get("backend") == "devin":
+            problem = self._write_devin_name(jid, new_name)
+        else:
+            problem = self._write_job_name(jid, new_name)
         if problem:
             self.flash_msg = problem
             return
@@ -4280,6 +4178,28 @@ class Dashboard:
         cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
         if cat_match:
             self.sidecar[jid]["category"] = cat_match.group(1)
+        _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        return None
+
+    def _write_devin_name(self, jid, new_name):
+        """
+        Record a Devin session's display name in the sidecar only (Devin
+        has no rename). Same None-or-flash-message contract as
+        _write_job_name.
+        """
+        current = next((r["name"] for r in self.rows if r["id"] == jid), "")
+        if current == new_name:
+            return "Name unchanged"
+        meta = self.sidecar.setdefault(jid, {})
+        meta["backend"] = "devin"
+        meta["displayName"] = new_name
+        meta["renamedAt"] = datetime.datetime.now(
+            datetime.timezone.utc
+        ).isoformat()
+        meta.setdefault("originalName", current)
+        cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
+        if cat_match:
+            meta["category"] = cat_match.group(1)
         _helper.save_sidecar(self.sidecar_path, self.sidecar)
         return None
 
@@ -4337,14 +4257,14 @@ class Dashboard:
     def _action_stop(self):
         ids = self._resolve_ids(self._get_action_ids())
         live_rows = []
-        devin_seen = False
         for row in self.rows:
             if row["id"] not in ids:
                 continue
             if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP):
                 continue
             if row.get("backend") == "devin":
-                devin_seen = True
+                if row.get("pid"):
+                    live_rows.append(row)
                 continue
             if row.get("state") not in TERMINAL_STATES:
                 live_rows.append(row)
@@ -4352,23 +4272,30 @@ class Dashboard:
                 live_rows.append(row)
 
         if not live_rows:
-            self.flash_msg = (
-                "Devin sessions are interactive — close them in their terminal"
-                if devin_seen else "No running jobs selected"
-            )
+            self.flash_msg = "No running jobs selected"
             return
 
         items = [
-            f"{r['id'][:8]}  {r['state']:8s}  {r['name'][:40]}"
+            f"{r['id'][:8]}  {r['state']:8s}  "
+            f"{'[devin] ' if r.get('backend') == 'devin' else ''}"
+            f"{r['name'][:40]}"
             for r in live_rows
         ]
         if not self._confirm(
-            f"Stop {len(live_rows)} job(s)? (claude stop)", items
+            f"Stop {len(live_rows)} job(s)? (claude stop / SIGTERM for devin)",
+            items,
         ):
             return
 
         stopped = 0
         for row in live_rows:
+            if row.get("backend") == "devin":
+                try:
+                    os.kill(row["pid"], signal.SIGTERM)
+                    stopped += 1
+                except (ProcessLookupError, PermissionError):
+                    pass
+                continue
             try:
                 subprocess.run(
                     ["claude", "stop", row["id"]],
@@ -4379,7 +4306,7 @@ class Dashboard:
                 pass
 
         self.selected.clear()
-        self.reload()
+        self.reload(force_devin=True)
         self.flash_msg = f"Stopped {stopped} job(s)"
 
     def _action_kill(self):

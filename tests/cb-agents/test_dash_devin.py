@@ -53,7 +53,7 @@ class TestSessionToJob(unittest.TestCase):
 
     def test_stale_pid_is_stopped(self):
         (self.locks / "abc123.lock").write_text(str(2**22 - 1))
-        with mock.patch.object(dash.os, "kill", side_effect=ProcessLookupError):
+        with mock.patch.object(dash._helper.os, "kill", side_effect=ProcessLookupError):
             job = dash.devin_session_to_job(_session(), self.locks)
         self.assertEqual(job["state"], "stopped")
         self.assertIsNone(job["_pid"])
@@ -218,6 +218,170 @@ class TestSelectLatest(unittest.TestCase):
             d._select_by_id("devin:latest")
         save.assert_not_called()
         self.assertEqual(d.sidecar, {})
+
+
+
+class TestSidecarHelpers(unittest.TestCase):
+    def test_display_name_override(self):
+        job = {"name": "orig"}
+        self.assertEqual(dash._helper.display_name(job, {"displayName": "mine"}), "mine")
+        self.assertEqual(dash._helper.display_name(job, {}), "orig")
+        self.assertEqual(dash._helper.display_name({}, {}), "")
+
+    def test_enrich_uses_display_name(self):
+        job = dash.devin_session_to_job(_session(title="orig"), "/nonexistent")
+        row = dash.enrich_job(job, {"abc123": {"displayName": "mine"}}, set())
+        self.assertEqual(row["name"], "mine")
+
+    def test_devin_archived_ids_requires_backend_marker(self):
+        sidecar = {
+            "d1": {"backend": "devin", "archivedAt": "2025-01-01"},
+            "d2": {"backend": "devin"},
+            "c1": {"archivedAt": "2025-01-01"},
+        }
+        self.assertEqual(dash._helper.devin_archived_ids(sidecar), {"d1"})
+
+    def test_reload_drops_archived_devin_sessions(self):
+        class Reloader:
+            reload = dash.Dashboard.reload
+
+            def __init__(self):
+                self.jobs_dir = Path("/nonexistent")
+                self.sidecar_path = Path("/nonexistent/sidecar.json")
+
+            def _devin_sessions(self, force=False):
+                return [_session("keep"), _session("gone")]
+
+            def _read_current(self):
+                return []
+
+            def _sync_chain_tiers(self):
+                pass
+
+            def _rebuild_rows(self):
+                pass
+
+        sidecar = {"gone": {"backend": "devin", "archivedAt": "2025-01-01"}}
+        d = Reloader()
+        with mock.patch.object(dash._helper, "read_jobs", return_value=[]), \
+                mock.patch.object(dash._helper, "load_sidecar", return_value=sidecar), \
+                mock.patch.object(dash._helper, "read_pins", return_value=[]), \
+                mock.patch.object(dash, "build_mem_map", return_value={}):
+            d.reload()
+        self.assertEqual([j["_id"] for j in d.jobs], ["keep"])
+
+
+class ActionDash:
+    _write_devin_name = dash.Dashboard._write_devin_name
+    _archive_devin_row = dash.Dashboard._archive_devin_row
+    _action_archive = dash.Dashboard._action_archive
+    _action_stop = dash.Dashboard._action_stop
+    _resolve_ids = dash.Dashboard._resolve_ids
+
+    def __init__(self, rows, ids):
+        self.rows = rows
+        self._ids = ids
+        self.sidecar = {}
+        self.sidecar_path = Path("/nonexistent/sidecar.json")
+        self.selected = set()
+        self.flash_msg = ""
+        self.reloads = []
+        self.confirms = []
+
+    def _get_action_ids(self):
+        return self._ids
+
+    def _confirm(self, title, items):
+        self.confirms.append((title, items))
+        return True
+
+    def reload(self, force_devin=False):
+        self.reloads.append(force_devin)
+
+
+def _row(rid, state, pid=None, name="title", backend="devin"):
+    return {
+        "id": rid, "kind": dash.ROW_JOB, "state": state, "pid": pid,
+        "name": name, "backend": backend, "category": "", "date_display": "",
+    }
+
+
+class TestWriteDevinName(unittest.TestCase):
+    def _dash(self, name="orig"):
+        return ActionDash([_row("s1", "stopped", name=name)], ["s1"])
+
+    def test_writes_sidecar_only_with_category_sync(self):
+        d = self._dash()
+        with mock.patch.object(dash._helper, "save_sidecar") as save:
+            self.assertIsNone(d._write_devin_name("s1", "[ABC-1] new"))
+        meta = d.sidecar["s1"]
+        self.assertEqual(meta["displayName"], "[ABC-1] new")
+        self.assertEqual(meta["backend"], "devin")
+        self.assertEqual(meta["category"], "ABC-1")
+        self.assertEqual(meta["originalName"], "orig")
+        self.assertIn("renamedAt", meta)
+        save.assert_called_once()
+
+    def test_original_name_preserved_across_renames(self):
+        d = self._dash()
+        with mock.patch.object(dash._helper, "save_sidecar"):
+            d._write_devin_name("s1", "first")
+            d.rows[0]["name"] = "first"
+            d._write_devin_name("s1", "second")
+        self.assertEqual(d.sidecar["s1"]["originalName"], "orig")
+        self.assertEqual(d.sidecar["s1"]["displayName"], "second")
+
+    def test_unchanged_name_reports_problem(self):
+        d = self._dash()
+        with mock.patch.object(dash._helper, "save_sidecar") as save:
+            self.assertEqual(d._write_devin_name("s1", "orig"), "Name unchanged")
+        save.assert_not_called()
+
+
+class TestDevinArchive(unittest.TestCase):
+    def test_stopped_devin_archived_in_sidecar_only(self):
+        d = ActionDash([_row("s1", "stopped", name="orig")], ["s1"])
+        with mock.patch.object(dash._helper, "save_sidecar") as save:
+            d._action_archive()
+        meta = d.sidecar["s1"]
+        self.assertEqual(meta["backend"], "devin")
+        self.assertEqual(meta["originalName"], "orig")
+        self.assertIn("archivedAt", meta)
+        self.assertEqual(d.reloads, [True])
+        self.assertIn("[devin]", d.confirms[0][1][0])
+        save.assert_called_once()
+        self.assertEqual(d.flash_msg, "Archived 1 job(s)")
+
+    def test_open_devin_requires_stop_first(self):
+        d = ActionDash([_row("s1", "open", pid=99)], ["s1"])
+        d._action_archive()
+        self.assertEqual(d.flash_msg, "Stop the Devin session before archiving it")
+        self.assertEqual(d.sidecar, {})
+        self.assertEqual(d.confirms, [])
+
+
+class TestDevinStop(unittest.TestCase):
+    def test_live_devin_gets_sigterm(self):
+        d = ActionDash([_row("s1", "open", pid=4242)], ["s1"])
+        with mock.patch.object(dash.os, "kill") as kill:
+            d._action_stop()
+        kill.assert_called_once_with(4242, dash.signal.SIGTERM)
+        self.assertEqual(d.reloads, [True])
+        self.assertEqual(d.flash_msg, "Stopped 1 job(s)")
+        self.assertIn("[devin]", d.confirms[0][1][0])
+
+    def test_sigterm_errors_tolerated(self):
+        d = ActionDash([_row("s1", "open", pid=4242)], ["s1"])
+        with mock.patch.object(dash.os, "kill", side_effect=PermissionError):
+            d._action_stop()
+        self.assertEqual(d.reloads, [True])
+
+    def test_devin_without_pid_not_eligible(self):
+        d = ActionDash([_row("s1", "stopped")], ["s1"])
+        with mock.patch.object(dash.os, "kill") as kill:
+            d._action_stop()
+        kill.assert_not_called()
+        self.assertEqual(d.flash_msg, "No running jobs selected")
 
 
 if __name__ == "__main__":

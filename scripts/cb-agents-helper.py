@@ -107,6 +107,156 @@ def save_sidecar(path, data):
         f.write("\n")
 
 
+def display_name(job, meta):
+    """Sidecar display name if one was recorded, else the job's own name.
+
+    Devin sessions have no state.json to rename, so their renames live in
+    the sidecar; Claude jobs never set displayName.
+    """
+    return meta.get("displayName") or job.get("name", "")
+
+
+def devin_archived_ids(sidecar):
+    """IDs of Devin sessions archived in the sidecar.
+
+    Claude archives move the job dir into archive_dir; a Devin session has
+    no dir, so the backend marker is what makes the record unambiguous.
+    """
+    return {
+        jid for jid, m in sidecar.items()
+        if m.get("backend") == "devin" and m.get("archivedAt")
+    }
+
+
+# ── Devin sessions ─────────────────────────────────────────────────────────
+
+DEVIN_BIN = os.environ.get("CB_AGENTS_DEVIN_BIN", "devin")
+DEVIN_DATA_DIR = Path(
+    os.environ.get("CB_AGENTS_DEVIN_DATA_DIR", "")
+    or Path.home() / ".local/share/devin/cli"
+)
+DEVIN_LOCKS_DIR = DEVIN_DATA_DIR / "session_locks"
+DEVIN_TRANSCRIPTS_DIR = DEVIN_DATA_DIR / "transcripts"
+
+
+def devin_lock_pid(session_id, locks_dir=DEVIN_LOCKS_DIR):
+    """PID holding the session's lock if that process is alive, else None."""
+    try:
+        pid = int((Path(locks_dir) / f"{session_id}.lock").read_text().strip())
+    except (OSError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        pass
+    except OSError:
+        return None
+    return pid
+
+
+def list_devin_sessions(cwd, timeout=5):
+    """Devin sessions for `cwd` via `devin list --format json`; [] on any failure."""
+    try:
+        proc = subprocess.run(
+            [DEVIN_BIN, "list", "--format", "json"],
+            cwd=cwd, capture_output=True, text=True, timeout=timeout,
+        )
+        if proc.returncode != 0:
+            return []
+        data = json.loads(proc.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return []
+    return [s for s in data if isinstance(s, dict) and s.get("id")] \
+        if isinstance(data, list) else []
+
+
+def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR):
+    """Map a `devin list` entry onto the job-dict shape read_jobs returns."""
+    sid = sess["id"]
+    pid = devin_lock_pid(sid, locks_dir)
+    stamp = ""
+    try:
+        stamp = datetime.fromtimestamp(
+            int(sess["last_activity_at"]), timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        pass
+    return {
+        "_id": sid,
+        "_dir": "",
+        "backend": "devin",
+        "name": sess.get("title") or sid,
+        "state": "open" if pid else "stopped",
+        "_pid": pid,
+        "createdAt": stamp,
+        "updatedAt": stamp,
+        "cwd": sess.get("working_directory", ""),
+        "sessionId": sid,
+        "template": "devin",
+    }
+
+
+def find_devin_transcript(session_id, transcripts_dir=DEVIN_TRANSCRIPTS_DIR):
+    """Locate a Devin session's ATIF transcript, or "" if not written yet."""
+    if not session_id:
+        return ""
+    path = Path(transcripts_dir) / f"{session_id}.json"
+    return str(path) if path.is_file() else ""
+
+
+def _devin_tool_hint(args):
+    """First line of the most informative tool-call argument, ~80 chars."""
+    if not isinstance(args, dict):
+        return ""
+    for key in ("command", "file_path", "pattern", "message"):
+        val = args.get(key)
+        if val:
+            lines = str(val).strip().splitlines()
+            if lines:
+                return lines[0][:80]
+    return json.dumps(args, ensure_ascii=False)[:80] if args else ""
+
+
+def parse_devin_transcript(path):
+    """
+    Parse a Devin ATIF transcript into the same (kind, text) segments as
+    parse_transcript. System steps are skipped; missing or invalid files
+    yield [].
+    """
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return []
+    steps = data.get("steps") if isinstance(data, dict) else None
+    if not isinstance(steps, list):
+        return []
+    segments = []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        source = step.get("source")
+        message = step.get("message")
+        message = message.strip() if isinstance(message, str) else ""
+        if source == "user":
+            if message:
+                segments.append(("user", message))
+        elif source == "agent":
+            if message:
+                segments.append(("assistant", message))
+            for call in step.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                name = call.get("function_name") or "?"
+                hint = _devin_tool_hint(call.get("arguments"))
+                segments.append(("tool", f"{name}: {hint}" if hint else name))
+    return segments
+
+
 def load_hidden_columns():
     if DASH_PREFS_FILE.exists():
         try:
