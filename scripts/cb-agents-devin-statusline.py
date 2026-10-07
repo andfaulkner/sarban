@@ -260,7 +260,9 @@ def compute_segments(session_id, now=None, tmux_session=None, socket=None):
                 meta = json.loads(meta_json) if meta_json else None
             except Exception:
                 meta = None
-            if isinstance(meta, dict) and meta.get("num_tokens_preceding") is not None:
+            is_lead = sidekick is None or cmeta.get("generation_model") != sidekick
+            if (is_lead and isinstance(meta, dict)
+                    and meta.get("num_tokens_preceding") is not None):
                 ctx_tokens = int(meta["num_tokens_preceding"]) + int(
                     cmeta.get("num_tokens") or 0
                 )
