@@ -12,6 +12,7 @@ import json
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
 from datetime import datetime, timezone
@@ -137,6 +138,7 @@ DEVIN_DATA_DIR = Path(
 )
 DEVIN_LOCKS_DIR = DEVIN_DATA_DIR / "session_locks"
 DEVIN_TRANSCRIPTS_DIR = DEVIN_DATA_DIR / "transcripts"
+DEVIN_SESSIONS_DB = DEVIN_DATA_DIR / "sessions.db"
 
 
 def devin_lock_pid(session_id, locks_dir=DEVIN_LOCKS_DIR):
@@ -174,10 +176,67 @@ def list_devin_sessions(cwd, timeout=5):
         if isinstance(data, list) else []
 
 
-def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR):
-    """Map a `devin list` entry onto the job-dict shape read_jobs returns."""
+def devin_pending_question_ids(db_path=DEVIN_SESSIONS_DB):
+    """
+    IDs of Devin sessions waiting on an answer from the user.
+
+    Devin CLI stores each session's conversation in sessions.db
+    (message_nodes). When Devin asks the user something, the session's
+    newest node is an assistant message with an `ask_user_question` tool
+    call; the answer arrives as a later `tool` node, so "newest node is an
+    unanswered ask" is exactly "needs input". Read-only; any failure
+    (missing DB, locked, schema drift) yields an empty set.
+    """
+    path = Path(db_path)
+    if not path.is_file():
+        return set()
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.5)
+    except sqlite3.Error:
+        return set()
+    try:
+        rows = con.execute(
+            "SELECT m.session_id, m.chat_message FROM message_nodes m"
+            " JOIN (SELECT session_id, MAX(node_id) AS mx"
+            "       FROM message_nodes GROUP BY session_id) h"
+            " ON h.session_id = m.session_id AND h.mx = m.node_id"
+        ).fetchall()
+    except sqlite3.Error:
+        return set()
+    finally:
+        con.close()
+    pending = set()
+    for sid, raw in rows:
+        try:
+            msg = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(msg, dict) or msg.get("role") != "assistant":
+            continue
+        calls = msg.get("tool_calls") or []
+        if any(
+            isinstance(c, dict) and c.get("name") == "ask_user_question"
+            for c in calls
+        ):
+            pending.add(sid)
+    return pending
+
+
+def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR, pending=None):
+    """
+    Map a `devin list` entry onto the job-dict shape read_jobs returns.
+
+    `pending` is the set from devin_pending_question_ids; a live session in
+    it is "blocked" (waiting on the user), otherwise "open".
+    """
     sid = sess["id"]
     pid = devin_lock_pid(sid, locks_dir)
+    if not pid:
+        state = "stopped"
+    elif pending and sid in pending:
+        state = "blocked"
+    else:
+        state = "open"
     stamp = ""
     try:
         stamp = datetime.fromtimestamp(
@@ -190,7 +249,7 @@ def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR):
         "_dir": "",
         "backend": "devin",
         "name": sess.get("title") or sid,
-        "state": "open" if pid else "stopped",
+        "state": state,
         "_pid": pid,
         "createdAt": stamp,
         "updatedAt": stamp,
@@ -260,9 +319,10 @@ def parse_devin_transcript(path):
 def devin_jobs_split(sidecar, cwd=None):
     """(live, archived) Devin job dicts for `cwd` from a single `devin list`."""
     archived_ids = devin_archived_ids(sidecar)
+    pending = devin_pending_question_ids()
     live, archived = [], []
     for sess in list_devin_sessions(cwd or os.getcwd()):
-        job = devin_session_to_job(sess)
+        job = devin_session_to_job(sess, pending=pending)
         (archived if job["_id"] in archived_ids else live).append(job)
     return live, archived
 
@@ -303,9 +363,9 @@ def write_devin_name(sidecar, jid, new_name, current_name, cwd=""):
 
 
 def is_zombie(job):
-    """Claude: blocked/working. Devin: a live lock (state "open")."""
+    """Claude: blocked/working. Devin: a live lock (open or blocked)."""
     if is_devin(job):
-        return job.get("state") == "open"
+        return job.get("state") in {"open", "blocked"}
     return job.get("state") in {"blocked", "working"}
 
 

@@ -1,0 +1,189 @@
+#!/usr/bin/env python3
+"""Unit tests for Devin "needs input" detection in the cb agents dashboard.
+
+Devin's CLI keeps its conversation in ~/.local/share/devin/cli/sessions.db.
+When Devin asks the user something, the session's newest message node is an
+assistant message carrying an `ask_user_question` tool call; the answer lands
+as a later `tool` node. The dashboard reads that signal and shows a live
+session in the `blocked` state (same as a Claude job waiting on a question).
+
+Run directly:  python3 tests/cb-agents/test_dash_devin_input.py
+"""
+
+import importlib.util
+import json
+import os
+import sqlite3
+import tempfile
+import unittest
+from pathlib import Path
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+
+_spec = importlib.util.spec_from_file_location(
+    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+)
+dash = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(dash)
+helper = dash._helper
+
+
+def _node(role, content="", tool_calls=None):
+    return json.dumps({
+        "message_id": "x",
+        "role": role,
+        "content": content,
+        "tool_calls": tool_calls or [],
+    })
+
+
+def _ask():
+    return [{"id": "toolu_1", "name": "ask_user_question",
+             "arguments": {"questions": [{"question": "Which one?"}]}}]
+
+
+def _exec():
+    return [{"id": "toolu_2", "name": "exec", "arguments": {"command": "ls"}}]
+
+
+def _make_db(path, rows):
+    """rows: iterable of (session_id, node_id, chat_message_json)."""
+    con = sqlite3.connect(path)
+    con.execute(
+        "CREATE TABLE message_nodes (row_id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        " session_id TEXT NOT NULL, node_id INTEGER NOT NULL,"
+        " parent_node_id INTEGER, chat_message TEXT NOT NULL,"
+        " created_at INTEGER NOT NULL, metadata TEXT,"
+        " UNIQUE(session_id, node_id))"
+    )
+    con.executemany(
+        "INSERT INTO message_nodes (session_id, node_id, parent_node_id,"
+        " chat_message, created_at) VALUES (?, ?, NULL, ?, 0)",
+        rows,
+    )
+    con.commit()
+    con.close()
+
+
+def _session(sid="abc123", **kw):
+    sess = {
+        "id": sid,
+        "short_id": sid[:6],
+        "working_directory": "/tmp/work",
+        "last_activity_at": 1700000000,
+        "title": "My session",
+    }
+    sess.update(kw)
+    return sess
+
+
+class TestPendingQuestionIds(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.db = Path(self.tmp.name) / "sessions.db"
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_latest_assistant_ask_is_pending(self):
+        _make_db(self.db, [
+            ("asking", 1, _node("user", "do it")),
+            ("asking", 2, _node("assistant", "", _exec())),
+            ("asking", 3, _node("tool", "output")),
+            ("asking", 4, _node("assistant", "Two decisions:", _ask())),
+        ])
+        self.assertEqual(
+            helper.devin_pending_question_ids(self.db), {"asking"}
+        )
+
+    def test_answered_question_is_not_pending(self):
+        _make_db(self.db, [
+            ("answered", 1, _node("assistant", "", _ask())),
+            ("answered", 2, _node("tool", "User answered your questions:")),
+            ("answered", 3, _node("assistant", "", _exec())),
+        ])
+        self.assertEqual(helper.devin_pending_question_ids(self.db), set())
+
+    def test_finished_turn_without_question_is_not_pending(self):
+        _make_db(self.db, [
+            ("idle", 1, _node("user", "hi")),
+            ("idle", 2, _node("assistant", "Done.")),
+        ])
+        self.assertEqual(helper.devin_pending_question_ids(self.db), set())
+
+    def test_mid_turn_tool_call_is_not_pending(self):
+        _make_db(self.db, [
+            ("busy", 1, _node("assistant", "", _exec())),
+        ])
+        self.assertEqual(helper.devin_pending_question_ids(self.db), set())
+
+    def test_only_the_newest_node_counts(self):
+        # An old unanswered-looking ask earlier in the chain must not leak.
+        _make_db(self.db, [
+            ("old", 5, _node("assistant", "", _ask())),
+            ("old", 6, _node("tool", "User answered your questions:")),
+            ("old", 7, _node("assistant", "", _exec())),
+            ("old", 8, _node("tool", "ok")),
+            ("new", 1, _node("assistant", "", _ask())),
+        ])
+        self.assertEqual(helper.devin_pending_question_ids(self.db), {"new"})
+
+    def test_missing_db_is_empty(self):
+        self.assertEqual(
+            helper.devin_pending_question_ids(self.db / "nope.db"), set()
+        )
+
+    def test_unreadable_rows_are_skipped(self):
+        _make_db(self.db, [
+            ("junk", 1, "not json"),
+            ("ok", 1, _node("assistant", "", _ask())),
+        ])
+        self.assertEqual(helper.devin_pending_question_ids(self.db), {"ok"})
+
+    def test_does_not_create_a_db_file(self):
+        helper.devin_pending_question_ids(self.db)
+        self.assertFalse(self.db.exists())
+
+
+class TestSessionToJobState(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.locks = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_live_lock_with_pending_question_is_blocked(self):
+        (self.locks / "abc123.lock").write_text(str(os.getpid()))
+        job = dash.devin_session_to_job(
+            _session(), self.locks, pending={"abc123"}
+        )
+        self.assertEqual(job["state"], "blocked")
+
+    def test_live_lock_without_question_is_open(self):
+        (self.locks / "abc123.lock").write_text(str(os.getpid()))
+        job = dash.devin_session_to_job(_session(), self.locks, pending=set())
+        self.assertEqual(job["state"], "open")
+
+    def test_pending_question_without_lock_is_stopped(self):
+        job = dash.devin_session_to_job(
+            _session(), self.locks, pending={"abc123"}
+        )
+        self.assertEqual(job["state"], "stopped")
+
+    def test_default_pending_is_none(self):
+        (self.locks / "abc123.lock").write_text(str(os.getpid()))
+        job = dash.devin_session_to_job(_session(), self.locks)
+        self.assertEqual(job["state"], "open")
+
+    def test_blocked_devin_is_zombie(self):
+        self.assertTrue(helper.is_zombie({"backend": "devin", "state": "blocked"}))
+        self.assertTrue(helper.is_zombie({"backend": "devin", "state": "open"}))
+        self.assertFalse(helper.is_zombie({"backend": "devin", "state": "stopped"}))
+
+    def test_blocked_has_a_state_colour(self):
+        self.assertIn("blocked", dash.STATE_COLORS)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -10,6 +10,7 @@ const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
 const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
 const DASH_DEVIN_TESTS = join(__dirname, "test_dash_devin.py");
 const CLI_DEVIN_TESTS = join(__dirname, "test_cli_devin.py");
+const DASH_DEVIN_INPUT_TESTS = join(__dirname, "test_dash_devin_input.py");
 const DASH_RATE_TESTS = join(__dirname, "test_dash_rate_limits.py");
 const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
@@ -929,6 +930,12 @@ describe("dash", () => {
   it("devin CLI subcommand unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [CLI_DEVIN_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("devin needs-input detection unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_DEVIN_INPUT_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
@@ -3133,13 +3140,26 @@ describe("dash chain header glyph", () => {
     const lines = stdout.split("\n");
     const header = lines.find((l) => l.includes("Alpha (2/2 steps"));
     expect(header).toBeDefined();
-    expect(header).toContain("▾ ⛓️ ");
-    expect(header).not.toContain("⛓️⛓️");
+    expect(header).toContain("▾ ⛓ ");
+    expect(header).not.toContain("⛓⛓");
     const steps = lines.filter((l) => /Alpha \[\d\/2\]/.test(l));
     expect(steps).toHaveLength(2);
-    for (const s of steps) expect(s).toContain("⛓️⛓️⛓️⛓️⛓️");
+    for (const s of steps) expect(s).toContain("⛓⛓⛓⛓⛓");
     const plain = lines.find((l) => l.includes("Plain job"));
-    expect(plain).not.toContain("⛓️");
+    expect(plain).not.toContain("⛓");
+  });
+
+  it("chain glyphs use text presentation (no VS16) so wcwidth matches the terminal", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+gs = (mod.CHAIN_HEADER_GLYPH, mod.CHAIN_CATEGORY_GLYPH)
+print("OK=" + str(all("\\ufe0f" not in g for g in gs) and mod.display_width(mod.CHAIN_CATEGORY_GLYPH) == 5 and mod.display_width(mod.CHAIN_HEADER_GLYPH) == 1))
+`]);
+    expect(stdout).toContain("OK=True");
   });
 });
 
