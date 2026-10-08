@@ -5353,7 +5353,7 @@ class Dashboard:
         if self.jira is None or self.jira.client is None:
             return "jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env"
         if (self.jira.cache.get("error") or {}).get("kind") == "auth":
-            return self.jira_error
+            return self.jira_error or "jira: check JIRA_API_TOKEN  (r=retry)"
         if card.get("ghost"):
             return "Ghost tickets are read-only (o/y/Y only)"
         return None
