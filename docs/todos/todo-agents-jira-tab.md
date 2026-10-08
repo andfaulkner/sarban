@@ -1202,3 +1202,30 @@ one PR verifiable with `npx vitest run --project cb-agents`.
 
 Nothing was committed. Next: step 2 turns §6 into a `./cb chain` prompt file
 (one step per phase, each step pointed at this document).
+
+## Status — 2026-10-08 — step 2: display the plan and generate the implementation chain
+
+Wrote the implementation chain
+`docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md` (H1 "Agents Jira Tab
+Implementation", `category: C`, `backend: devin`, no `model` / `effort` /
+`permissions` / `cwd`): **8 steps** - one per phase of §6, headed with the
+phase name, plus a final "Verify and summarise" step. Every step body opens
+with the chain-step preamble copied verbatim from
+`docs/prompts/chain-step-preamble.md` (all 8 blocks byte-identical to the
+source), then a self-contained brief for a fresh `devin -p` session: read this
+doc first, implement exactly phase N, the phase's file list, acceptance
+bullets and tests, the verification commands (`python3 -m py_compile` of the
+three scripts, the phase's python suites, `npx vitest run --project
+cb-agents`), the git rules (branch `feat/NOTICKET-agents-jira-tab`, stage only
+own files, `feat(agents): …` under 100 chars, no AI trailers, no
+`--no-verify`, no push / PR / Jira / Slack, `.env` read-only, GETs only
+against real Jira, writes only against `tests/cb-agents/fake_jira.py`), and
+the requirement to append a dated status section here.
+
+Verified: `./cb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md
+--dry-run` exits 0, lists all 8 steps with `backend: devin` and no warnings;
+`grep -c 'BEGIN CHAIN-STEP-PREAMBLE'` = 8; 7 `-----[NEXT_PROMPT]-----`
+delimiters.
+
+Nothing was committed. Next: step 3 launches the implementation chain with
+`./cb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md --stop-on-fail`.
