@@ -477,3 +477,28 @@ FakeDash tests); nothing new fails.
 Compromise: the PRs footer moves `c=current  t=pin  +/-=tier` ahead of
 `O`/`R` so it survives narrow terminals; a live curses smoke test is still
 worth doing.
+
+## Status - 2026-10-08 - step: Slack review requests in "Assigned to me"
+
+Changed (`scripts/cb-agents-dash.py`): `fetch_all_prs()` runs the four `gh`
+searches plus `fetch_slack_review_prs()` and returns `(prs, gh_err, slack_err)`;
+it is used by `Dashboard._fetch_prs` and `--render --tab prs`. The Slack side
+searches `CB_AGENTS_REVIEW_CHANNELS` (via `slack.com/api/search.messages`, user
+token, last 10 days), parses "PR review request" posts (`parse_review_request`),
+keeps those listing `slack_user_id` as a reviewer, enriches each PR with one
+`gh pr view` and drops non-open ones. `merge_slack_assigned` folds them into
+`assigned` (skipping my own PRs and URLs already listed). `read_env_file` /
+`review_channel_config` read the keys from process env, else the workspace
+`.env` (`CB_AGENTS_ENV_FILE` overrides). `build_pr_rows` now dedupes every kind
+against earlier kinds. A Slack-only failure sets `prs_slack_error` (dim
+`slack: ...` status line) without blocking the gh result or its cache write.
+`.env` / `.env.example` gain `CB_AGENTS_REVIEW_CHANNELS`.
+
+Verified: `py_compile`; `test_dash_prs.py` (97 tests: env reader, parser, Slack
+fetch with fake API + gh runner, merge, `fetch_all_prs`, row dedupe, background
+fetch), `test_dash_nav.py`, `test_dash_auto_refresh.py`; `--render --tab prs`
+smoke with and without `.env` (outputs under `tmp/`).
+
+Compromise: no live Slack call was made (no `SLACK_USER_TOKEN` configured), so
+the real `search.messages` response shape is only covered by fakes. Channels are
+searched sequentially and the first Slack error stops the remaining channels.
