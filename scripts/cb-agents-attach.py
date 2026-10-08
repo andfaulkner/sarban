@@ -957,7 +957,14 @@ def supervise(argv, cwd="", gate=None, debug_log="", child_env=None,
                     if actions is None:
                         os.write(master, data)  # AttachGate: forward as-is
                     else:
-                        apply(actions)
+                        # DevinGate settles a ← from the screen right here.
+                        ending = apply(actions)
+                        if ending == "detach":
+                            detach_client(dbg)
+                        elif ending:
+                            reason = ending
+                            end_session(ending)
+                            break
                 else:
                     stdin_open = False  # EOF: keep serving child output
 
