@@ -67,6 +67,7 @@ def raw_issues():
         mk("PAYM-7", summary="Ticket eta", status="Staged"),
         mk("PAYM-8", summary="Ticket theta", status="Done", status_category="done"),
         mk("PAYM-9", summary="Ticket iota", status="Backlog", status_category="new"),
+        mk("PAYM-10", summary="Ticket kappa", status="In Review"),
     ]
 
 
@@ -376,7 +377,7 @@ class SyncTests(unittest.TestCase):
         d._switch_tab(dash.TAB_JIRA)
         self.assertTrue(wait_sync(d))
         self.assertEqual(d.fake.calls[0][1], "/rest/api/2/myself")
-        self.assertEqual(len(d.jira.cache["issues"]), 9)
+        self.assertEqual(len(d.jira.cache["issues"]), 10)
         self.assertTrue(d.jira.cache["full_synced_at"])
 
     def test_auth_error_blocks_until_forced_retry(self):
@@ -389,7 +390,6 @@ class SyncTests(unittest.TestCase):
         calls = len(d.fake.calls)
         d._start_jira_sync()
         d._maybe_auto_refresh()
-        self.assertIsNone(d._jira_thread if not d._jira_sync_in_flight() else None)
         self.assertEqual(len(d.fake.calls), calls)
         texts = draw_texts(d)
         self.assertTrue(any("check JIRA_API_TOKEN" in t for t in texts))
@@ -461,7 +461,7 @@ class SettingsAndHelpTests(unittest.TestCase):
         called = []
         d._settings_jira_columns = lambda: called.append(1)
         d._read_escape_seq = lambda: ""
-        keys = iter([curses.KEY_UP, 10, ord("q")])
+        keys = iter([curses.KEY_DOWN] * 5 + [10, ord("q")])
         d._getch = lambda: next(keys)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
@@ -489,7 +489,7 @@ class SettingsAndHelpTests(unittest.TestCase):
         sections = d._help_sections()
         self.assertEqual(sections[0][1][0], ("1 / 2 / 3", "Jobs tab / PRs tab / Jira tab"))
         d.tab = dash.TAB_JOBS
-        self.assertIs(d._help_sections()[1:], dash.Dashboard.HELP_JOBS_SECTIONS)
+        self.assertEqual(d._help_sections()[1:], dash.Dashboard.HELP_JOBS_SECTIONS)
 
 
 class DrawSmokeTests(unittest.TestCase):

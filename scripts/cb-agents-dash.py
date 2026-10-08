@@ -5319,14 +5319,16 @@ class Dashboard:
             self._action_jira_copy("key", "key")
         elif ch == ord("Y"):
             self._action_jira_copy("url", "URL")
-        elif ch == ord("r"):
-            self._start_jira_sync("incremental", announce=True, force=True)
-            self.flash_msg = "Syncing Jira…"
-        elif ch == ord("R"):
-            if self.jira is not None:
+        elif ch in (ord("r"), ord("R")):
+            if self.jira is None or self.jira.client is None:
+                self.flash_msg = "jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env"
+            elif ch == ord("r"):
+                self._start_jira_sync("incremental", announce=True, force=True)
+                self.flash_msg = "Syncing Jira…"
+            else:
                 self.jira.columns = _jira.load_columns_config()
-            self._start_jira_sync("full", announce=True, force=True)
-            self.flash_msg = "Full Jira sync…"
+                self._start_jira_sync("full", announce=True, force=True)
+                self.flash_msg = "Full Jira sync…"
         elif ch == ord("S"):
             self._action_settings()
         elif ch == ord("?"):
