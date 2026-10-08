@@ -43,6 +43,7 @@ import shlex
 import os
 import shutil
 import signal
+import sqlite3
 import subprocess
 import sys
 import termios
@@ -3228,6 +3229,11 @@ def format_pr_row_plain(row):
 PR_LINKS_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-pr-links.json"
 PR_SHORTHAND_RE = re.compile(r"(?<![\w/])(?:[\w.-]+/)?([A-Za-z][\w.-]*)#(\d+)\b")
 PR_LABEL_LIMIT = 2
+PR_LINK_SOURCES = ("manual", "name", "transcript", "jira")   # priority order
+PR_LINK_CONFIDENCE = {"manual": 3, "name": 3, "transcript": 2, "jira": 1}
+PR_LINK_GLYPH = {"manual": "", "name": "", "transcript": "~", "jira": "?"}
+PR_LINK_MIN_CHOICES = ("any", "medium", "certain")           # → min confidence 1 / 2 / 3
+REPO_ABBREVS_FILE = Path.home() / ".claude" / "aiw-repo-abbrevs.json"
 
 
 def pr_links_cache_path():
@@ -3235,41 +3241,87 @@ def pr_links_cache_path():
     return Path(raw) if raw else PR_LINKS_CACHE_FILE
 
 
-def load_pr_links_cache(path=None):
-    """{job_id: {path, offset, urls}} from disk; {} on any problem."""
-    try:
-        data = json.loads((path or pr_links_cache_path()).read_text())
-    except (OSError, ValueError):
-        return {}
-    if not isinstance(data, dict):
-        return {}
-    cache = {}
-    for jid, entry in data.items():
+def _clean_scan(raw):
+    scan = {}
+    for jid, entry in (raw or {}).items():
         if (isinstance(entry, dict)
                 and isinstance(entry.get("path"), str)
                 and isinstance(entry.get("offset"), int)
                 and isinstance(entry.get("urls"), list)):
-            cache[jid] = {
+            scan[jid] = {
                 "path": entry["path"],
                 "offset": entry["offset"],
                 "urls": [u for u in entry["urls"] if isinstance(u, str)],
             }
-    return cache
+    return scan
 
 
-def save_pr_links_cache(cache, path=None):
-    """Atomic write. Never raises."""
+def load_pr_links_data(path=None):
+    """{"scan", "links", "abbrevs"} from disk (v1 flat files migrate into
+    scan); empties on any problem."""
+    empty = {"scan": {}, "links": {}, "abbrevs": {}}
+    try:
+        data = json.loads((path or pr_links_cache_path()).read_text())
+    except (OSError, ValueError):
+        return empty
+    if not isinstance(data, dict):
+        return empty
+    if data.get("version") != 2:
+        return {**empty, "scan": _clean_scan(data)}
+    links = data.get("links")
+    abbrevs = data.get("abbrevs")
+    return {
+        "scan": _clean_scan(data.get("scan")),
+        "links": links if isinstance(links, dict) else {},
+        "abbrevs": abbrevs if isinstance(abbrevs, dict) else {},
+    }
+
+
+def load_pr_links_cache(path=None):
+    """{job_id: {path, offset, urls}} scan state; {} on any problem."""
+    return load_pr_links_data(path)["scan"]
+
+
+def save_pr_links_cache(scan, links=None, abbrevs=None, path=None):
+    """Atomic v2 write. Never raises."""
     path = path or pr_links_cache_path()
     tmp = path.with_name(path.name + ".tmp")
     try:
         path.parent.mkdir(parents=True, exist_ok=True)
-        tmp.write_text(json.dumps(cache))
+        tmp.write_text(json.dumps({
+            "version": 2, "scan": scan,
+            "links": links or {}, "abbrevs": abbrevs or {},
+        }))
         os.replace(tmp, path)
     except (OSError, TypeError, ValueError):
         try:
             tmp.unlink()
         except OSError:
             pass
+
+
+def repo_abbrevs_path():
+    raw = os.environ.get("CB_AGENTS_REPO_ABBREVS", "").strip()
+    return Path(raw) if raw else REPO_ABBREVS_FILE
+
+
+def load_repo_abbrev_overrides(path=None):
+    try:
+        data = json.loads((path or repo_abbrevs_path()).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        k: v.strip() for k, v in data.items()
+        if isinstance(k, str) and isinstance(v, str) and v.strip()
+    }
+
+
+def save_repo_abbrev_overrides(overrides, path=None):
+    path = path or repo_abbrevs_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(overrides, indent=2, ensure_ascii=False) + "\n")
 
 
 def canonical_pr_url(owner, repo, number):
