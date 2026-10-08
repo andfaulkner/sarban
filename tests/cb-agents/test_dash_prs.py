@@ -87,6 +87,7 @@ def make_dash(tab=dash.TAB_JOBS):
     d.jobs_dir = Path(tempfile.mkdtemp())
     d.prs_fetched_at = None
     d.prs_error = ""
+    d.prs_slack_error = ""
     d.prs_data_at = ""
     d._prs_thread = None
     d._prs_result = None
@@ -215,6 +216,13 @@ class BuildRowsTests(unittest.TestCase):
         names = [r.get("name") for r in rows]
         wider = rows[names.index("Wider scope (1)") + 1:]
         self.assertEqual([r["number"] for r in wider], [70])
+
+    def test_assigned_and_review_overlap_listed_once(self):
+        shared = make_pr(50, title="Both", kind="assigned")
+        rows = dash.build_pr_rows(prs_of(assigned=[shared], review=[dict(shared)]))
+        self.assertEqual(self._sections(rows)[1:3],
+                         ["Assigned to me (1)", "Review requested (0)"])
+        self.assertEqual([r["number"] for r in rows if r["kind"] == dash.ROW_PR], [50])
 
     def test_hoisting(self):
         url_mine = self.mine[0]["url"]
@@ -362,6 +370,13 @@ class BackgroundFetchTests(unittest.TestCase):
         for name in ("_fetch_prs", "_poll_prs_fetch", "_prs_fetch_in_flight"):
             setattr(d, name, getattr(dash.Dashboard, name).__get__(d))
         d._rebuild_rows = mock.Mock()
+        for target, value in (
+            ("review_channel_config", ([], "", "")),
+            ("fetch_slack_review_prs", ([], "")),
+        ):
+            patcher = mock.patch.object(dash, target, return_value=value)
+            patcher.start()
+            self.addCleanup(patcher.stop)
 
     def _fake_fetch(self, kind):
         n = {"mine": 1, "assigned": 3, "review": 2, "involves": 4}[kind]
@@ -436,12 +451,283 @@ class BackgroundFetchTests(unittest.TestCase):
             d._fetch_prs()
         thread.assert_not_called()
 
+    def test_slack_error_alone_still_applies_and_caches(self):
+        d = self.d
+        slack_pr = {**make_pr(77, kind="assigned"), "via": "slack"}
+        with mock.patch.object(dash, "fetch_prs", side_effect=self._fake_fetch), \
+                mock.patch.object(dash, "fetch_slack_review_prs",
+                                  return_value=([slack_pr], "missing_scope")):
+            self._run_fetch()
+        self.assertTrue(d._poll_prs_fetch())
+        self.assertEqual(d.prs_error, "")
+        self.assertEqual(d.prs_slack_error, "missing_scope")
+        self.assertIn(77, [p["number"] for p in d.prs["assigned"]])
+        self.assertTrue(self.cache.exists())
+
     def test_announce_flash(self):
         d = self.d
         with mock.patch.object(dash, "fetch_prs", side_effect=self._fake_fetch):
             self._run_fetch(announce=True)
         d._poll_prs_fetch()
-        self.assertTrue(d.flash_msg.startswith("Refreshed — 1 mine, 1 assigned, 1 to review, 1 wider"))
+        self.assertTrue(d.flash_msg.startswith("Refreshed — 1 mine, 1 assigned (0 via Slack), 1 to review, 1 wider"))
+
+
+class EnvFileTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = Path(self.tmp.name) / ".env"
+
+    def _config(self, text, environ=None):
+        self.env.write_text(text)
+        base = {"CB_AGENTS_ENV_FILE": str(self.env)}
+        with mock.patch.dict(os.environ, {**base, **(environ or {})}):
+            for key in ("CB_AGENTS_REVIEW_CHANNELS", "SLACK_USER_TOKEN", "slack_user_id"):
+                if key not in (environ or {}):
+                    os.environ.pop(key, None)
+            return dash.review_channel_config()
+
+    def test_read_env_file(self):
+        self.env.write_text(
+            "# comment\n\nA=1\nB=\"two\"\nC='three'\nD=a#b\n  # E=5\n"
+        )
+        self.assertEqual(
+            dash.read_env_file(self.env),
+            {"A": "1", "B": "two", "C": "three", "D": "a#b"},
+        )
+
+    def test_missing_file(self):
+        self.assertEqual(dash.read_env_file(Path(self.tmp.name) / "nope"), {})
+
+    def test_review_channel_config_from_file(self):
+        channels, token, user = self._config(
+            "CB_AGENTS_REVIEW_CHANNELS=#payments_devs, squad_payment_processing\n"
+            "SLACK_USER_TOKEN=xoxp-fake\nslack_user_id=U123\n"
+        )
+        self.assertEqual(channels, ["payments_devs", "squad_payment_processing"])
+        self.assertEqual((token, user), ("xoxp-fake", "U123"))
+
+    def test_environ_overrides_file(self):
+        channels, token, _ = self._config(
+            "CB_AGENTS_REVIEW_CHANNELS=a\nSLACK_USER_TOKEN=file\n",
+            {"CB_AGENTS_REVIEW_CHANNELS": "b,,#c", "SLACK_USER_TOKEN": "env"},
+        )
+        self.assertEqual((channels, token), (["b", "c"], "env"))
+
+    def test_env_path_override(self):
+        with mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": "/x/.env"}):
+            self.assertEqual(dash.workspace_env_path(), Path("/x/.env"))
+
+
+REVIEW_POST = (
+    ":point_right: *PR link* <https://github.com/cloudbeds/mfd-payments/pull/123>\n"
+    ":mag_right: *Reviewers*<@U111>, <@U222>\n"
+    ":technologist: *Requested by* <@U333>\n"
+    ":noted: *Additional info* please look"
+)
+
+
+class ParseReviewRequestTests(unittest.TestCase):
+    def test_skill_format(self):
+        self.assertEqual(dash.parse_review_request(REVIEW_POST), {
+            "url": "https://github.com/cloudbeds/mfd-payments/pull/123",
+            "owner": "cloudbeds", "repo": "mfd-payments", "number": 123,
+            "reviewers": ["U111", "U222"], "requested_by": "U333",
+        })
+
+    def test_labelled_link(self):
+        text = ("*PR link* <https://github.com/o/r/pull/9|my pr>\n"
+                "*Reviewers* <@UAAA>")
+        req = dash.parse_review_request(text)
+        self.assertEqual(req["url"], "https://github.com/o/r/pull/9")
+        self.assertEqual(req["reviewers"], ["UAAA"])
+        self.assertEqual(req["requested_by"], "")
+
+    def test_colon_variant(self):
+        text = "<https://github.com/o/r/pull/9>\n*Reviewers*: <@UAAA> <@UBBB>"
+        self.assertEqual(dash.parse_review_request(text)["reviewers"], ["UAAA", "UBBB"])
+
+    def test_no_pr_link(self):
+        self.assertIsNone(dash.parse_review_request("*Reviewers* <@UAAA>"))
+
+    def test_no_reviewers_line(self):
+        self.assertIsNone(
+            dash.parse_review_request("<https://github.com/o/r/pull/9> hi")
+        )
+
+
+NOW = datetime.datetime(2026, 3, 20, 12, 0, tzinfo=datetime.timezone.utc)
+
+
+def slack_msg(url, reviewers, age_days=1, ts=None):
+    text = (f"*PR link* <{url}>\n*Reviewers*"
+            + ", ".join(f"<@{u}>" for u in reviewers))
+    when = ts if ts is not None else NOW.timestamp() - age_days * 86400
+    return {"text": text, "ts": f"{when:.6f}", "permalink": "https://slack/p1"}
+
+
+def slack_page(matches, page=1, pages=1):
+    return {"ok": True, "messages": {
+        "matches": matches, "paging": {"page": page, "pages": pages}}}
+
+
+class FakeSlackApi:
+    def __init__(self, pages):
+        self.pages = list(pages)
+        self.calls = []
+
+    def __call__(self, url, params, token):
+        self.calls.append((url, dict(params), token))
+        page = self.pages.pop(0)
+        if isinstance(page, Exception):
+            raise page
+        return page
+
+
+def gh_runner(state="OPEN", fail=False):
+    def runner(argv, **kw):
+        if fail:
+            return completed(1, stderr="nope")
+        url = argv[3]
+        number = int(url.rsplit("/", 1)[1])
+        return completed(0, json.dumps({
+            "number": number, "title": f"Title {number}", "url": url,
+            "author": {"login": "bob"}, "isDraft": False, "state": state,
+            "createdAt": "2026-03-18T00:00:00Z",
+            "updatedAt": "2026-03-19T00:00:00Z",
+        }))
+    return runner
+
+
+PR1 = "https://github.com/cloudbeds/mfd-payments/pull/1"
+PR2 = "https://github.com/cloudbeds/mfd-payments/pull/2"
+
+
+class SlackFetchTests(unittest.TestCase):
+    def _fetch(self, api, runner=None, channels=("payments_devs",), token="t"):
+        return dash.fetch_slack_review_prs(
+            list(channels), token, "UME", now=NOW, api_get=api,
+            runner=runner or gh_runner(),
+        )
+
+    def test_no_channels(self):
+        api = FakeSlackApi([])
+        self.assertEqual(self._fetch(api, channels=()), ([], ""))
+        self.assertEqual(api.calls, [])
+
+    def test_no_token(self):
+        api = FakeSlackApi([])
+        prs, err = self._fetch(api, token="")
+        self.assertEqual(prs, [])
+        self.assertIn("SLACK_USER_TOKEN", err)
+        self.assertEqual(api.calls, [])
+
+    def test_no_user_id(self):
+        prs, err = dash.fetch_slack_review_prs(
+            ["c"], "t", "", now=NOW, api_get=FakeSlackApi([]))
+        self.assertIn("slack_user_id", err)
+
+    def test_query_and_item_shape(self):
+        api = FakeSlackApi([slack_page([slack_msg(PR1, ["UME"])])])
+        prs, err = self._fetch(api)
+        _, params, token = api.calls[0]
+        self.assertEqual(token, "t")
+        self.assertIn("in:#payments_devs", params["query"])
+        self.assertIn("Reviewers", params["query"])
+        self.assertIn("after:2026-03-09", params["query"])
+        self.assertEqual(err, "")
+        self.assertEqual(prs, [{
+            "id": PR1, "kind": "assigned", "repo": "cloudbeds/mfd-payments",
+            "repo_short": "mfd-payments", "number": 1, "title": "Title 1",
+            "url": PR1, "author": "bob", "is_draft": False, "is_issue": False,
+            "created": "2026-03-18T00:00:00Z", "updated": "2026-03-19T00:00:00Z",
+            "via": "slack", "slack_channel": "payments_devs",
+            "slack_permalink": "https://slack/p1",
+            "slack_ts": prs[0]["slack_ts"],
+        }])
+
+    def test_pagination(self):
+        api = FakeSlackApi([
+            slack_page([slack_msg(PR1, ["UME"])], page=1, pages=2),
+            slack_page([slack_msg(PR2, ["UME"])], page=2, pages=2),
+        ])
+        prs, _ = self._fetch(api)
+        self.assertEqual([c[1]["page"] for c in api.calls], [1, 2])
+        self.assertEqual(sorted(p["number"] for p in prs), [1, 2])
+
+    def test_other_reviewers_excluded(self):
+        api = FakeSlackApi([slack_page([slack_msg(PR1, ["UOTHER"])])])
+        self.assertEqual(self._fetch(api), ([], ""))
+
+    def test_old_message_excluded(self):
+        api = FakeSlackApi([slack_page([slack_msg(PR1, ["UME"], age_days=11)])])
+        self.assertEqual(self._fetch(api), ([], ""))
+
+    def test_dedupe_keeps_newest(self):
+        api = FakeSlackApi([slack_page([
+            slack_msg(PR1, ["UME"], age_days=5),
+            slack_msg(PR1, ["UME"], age_days=1),
+        ])])
+        prs, _ = self._fetch(api)
+        self.assertEqual(len(prs), 1)
+        self.assertEqual(float(prs[0]["slack_ts"]), NOW.timestamp() - 86400)
+
+    def test_closed_pr_dropped(self):
+        api = FakeSlackApi([slack_page([slack_msg(PR1, ["UME"])])])
+        self.assertEqual(self._fetch(api, gh_runner(state="MERGED")), ([], ""))
+
+    def test_gh_failure_keeps_fallback(self):
+        api = FakeSlackApi([slack_page([slack_msg(PR1, ["UME"])])])
+        prs, err = self._fetch(api, gh_runner(fail=True))
+        self.assertEqual(err, "")
+        self.assertIn("#payments_devs", prs[0]["title"])
+        self.assertEqual(prs[0]["author"], "")
+        self.assertRegex(prs[0]["created"], r"^2026-03-19T12:00:00Z$")
+
+    def test_slack_error_string(self):
+        api = FakeSlackApi([{"ok": False, "error": "missing_scope"}])
+        self.assertEqual(self._fetch(api), ([], "missing_scope"))
+
+    def test_api_exception_does_not_raise(self):
+        api = FakeSlackApi([OSError("boom\nsecond line")])
+        prs, err = self._fetch(api)
+        self.assertEqual((prs, err), ([], "boom"))
+
+    def test_earlier_channel_items_survive_error(self):
+        api = FakeSlackApi([
+            slack_page([slack_msg(PR1, ["UME"])]),
+            {"ok": False, "error": "ratelimited"},
+        ])
+        prs, err = self._fetch(api, channels=("a", "b"))
+        self.assertEqual(([p["number"] for p in prs], err), ([1], "ratelimited"))
+
+
+class MergeAndFetchAllTests(unittest.TestCase):
+    def test_merge_skips_mine_and_existing(self):
+        mine = make_pr(1)
+        existing = make_pr(2, kind="assigned", created="2026-01-02T00:00:00Z")
+        fresh = {**make_pr(3, kind="assigned", created="2026-01-03T00:00:00Z"),
+                 "via": "slack"}
+        dup_mine = {**make_pr(1, kind="assigned"), "via": "slack"}
+        dup_existing = {**existing, "via": "slack"}
+        prs = dash.merge_slack_assigned(
+            prs_of(mine=[mine], assigned=[existing]),
+            [dup_mine, dup_existing, fresh],
+        )
+        self.assertEqual([p["number"] for p in prs["assigned"]], [3, 2])
+        self.assertNotIn("via", prs["assigned"][1])
+
+    def test_fetch_all_prs_separates_errors(self):
+        slack_pr = {**make_pr(9, kind="assigned"), "via": "slack"}
+        with mock.patch.object(dash, "fetch_prs", return_value=([], "gh down")), \
+                mock.patch.object(dash, "review_channel_config",
+                                  return_value=(["c"], "t", "U")), \
+                mock.patch.object(dash, "fetch_slack_review_prs",
+                                  return_value=([slack_pr], "slack down")) as fs:
+            prs, gh_err, slack_err = dash.fetch_all_prs()
+        fs.assert_called_once_with(["c"], "t", "U")
+        self.assertEqual((gh_err, slack_err), ("gh down", "slack down"))
+        self.assertEqual([p["number"] for p in prs["assigned"]], [9])
 
 
 class HelperTests(unittest.TestCase):
