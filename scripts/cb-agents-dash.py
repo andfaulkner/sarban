@@ -3097,6 +3097,297 @@ def format_pr_row_plain(row):
     return "".join(parts).rstrip()
 
 
+# ── PR ↔ job links ─────────────────────────────────────────────────────────
+
+PR_LINKS_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-pr-links.json"
+PR_SHORTHAND_RE = re.compile(r"(?<![\w/])(?:[\w.-]+/)?([A-Za-z][\w.-]*)#(\d+)\b")
+PR_LABEL_LIMIT = 2
+
+
+def pr_links_cache_path():
+    raw = os.environ.get("CB_AGENTS_PR_LINKS_CACHE", "").strip()
+    return Path(raw) if raw else PR_LINKS_CACHE_FILE
+
+
+def load_pr_links_cache(path=None):
+    """{job_id: {path, offset, urls}} from disk; {} on any problem."""
+    try:
+        data = json.loads((path or pr_links_cache_path()).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    cache = {}
+    for jid, entry in data.items():
+        if (isinstance(entry, dict)
+                and isinstance(entry.get("path"), str)
+                and isinstance(entry.get("offset"), int)
+                and isinstance(entry.get("urls"), list)):
+            cache[jid] = {
+                "path": entry["path"],
+                "offset": entry["offset"],
+                "urls": [u for u in entry["urls"] if isinstance(u, str)],
+            }
+    return cache
+
+
+def save_pr_links_cache(cache, path=None):
+    """Atomic write. Never raises."""
+    path = path or pr_links_cache_path()
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(cache))
+        os.replace(tmp, path)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def canonical_pr_url(owner, repo, number):
+    return f"https://github.com/{owner}/{repo}/pull/{int(number)}"
+
+
+def known_repos_from_prs(prs_by_kind):
+    """{repo_short: "owner/repo"} for every repo in the PR cache."""
+    known = {}
+    for items in (prs_by_kind or {}).values():
+        for p in items:
+            short, full = p.get("repo_short"), p.get("repo")
+            if short and full and "/" in full:
+                known.setdefault(short, full)
+    return known
+
+
+def pr_urls_in_text(text, known_repos):
+    """
+    PR URLs in `text`, in order of appearance, de-duplicated. `repo#N` and
+    `owner/repo#N` count only for repos in `known_repos`, so `C#5` or an
+    unknown repo never matches.
+    """
+    found = []
+    for m in PR_URL_RE.finditer(text or ""):
+        found.append((m.start(), canonical_pr_url(*m.groups())))
+    for m in PR_SHORTHAND_RE.finditer(text or ""):
+        full = known_repos.get(m.group(1))
+        if full:
+            owner, _, repo = full.partition("/")
+            found.append((m.start(), canonical_pr_url(owner, repo, m.group(2))))
+    found.sort(key=lambda t: t[0])
+    return list(dict.fromkeys(url for _, url in found))
+
+
+def _claude_entry_texts(entry):
+    """Text a Claude job itself wrote or ran; never tool output."""
+    msg = entry.get("message")
+    content = msg.get("content") if isinstance(msg, dict) else None
+    blocks = content if isinstance(content, list) else []
+    kind = entry.get("type")
+    if kind == "user":
+        if entry.get("isMeta") or entry.get("isSidechain"):
+            return
+        if isinstance(content, str):
+            yield content
+    elif kind != "assistant":
+        return
+    for b in blocks:
+        if not isinstance(b, dict):
+            continue
+        if b.get("type") == "text" and isinstance(b.get("text"), str):
+            yield b["text"]
+        elif kind == "assistant" and b.get("type") == "tool_use":
+            args = b.get("input")
+            if isinstance(args, dict):
+                yield from (v for v in args.values() if isinstance(v, str))
+
+
+def _scan_claude_jsonl(path, offset):
+    urls, pos = [], offset
+    try:
+        with open(path, "rb") as f:
+            f.seek(offset)
+            for line in iter(f.readline, b""):
+                if not line.endswith(b"\n"):
+                    break
+                pos += len(line)
+                if b"/pull/" not in line:
+                    continue
+                try:
+                    entry = json.loads(line)
+                except ValueError:
+                    continue
+                if not isinstance(entry, dict):
+                    continue
+                for text in _claude_entry_texts(entry):
+                    urls.extend(
+                        canonical_pr_url(*m.groups())
+                        for m in PR_URL_RE.finditer(text)
+                    )
+    except OSError:
+        return [], offset
+    return list(dict.fromkeys(urls)), pos
+
+
+def scan_transcript_pr_urls(path, offset):
+    """
+    (new PR URLs, new offset) for the transcript at `path`. Claude .jsonl
+    files are read incrementally from `offset`; Devin .json files are
+    rewritten wholesale, so their size is the only change signal.
+    """
+    path = str(path)
+    try:
+        if path.endswith(".json"):
+            size = os.path.getsize(path)
+            if size == offset:
+                return [], offset
+            urls = []
+            for _kind, text in parse_devin_transcript(path):
+                urls.extend(
+                    canonical_pr_url(*m.groups())
+                    for m in PR_URL_RE.finditer(text)
+                )
+            return list(dict.fromkeys(urls)), size
+        return _scan_claude_jsonl(path, offset)
+    except OSError:
+        return [], offset
+
+
+def job_transcript_path(job):
+    if job.get("backend") == "devin":
+        return find_devin_transcript(job.get("sessionId") or job.get("_id")) or None
+    path = _helper.transcript_path(job)
+    return str(path) if path else None
+
+
+def build_pr_link_scan(jobs, cache):
+    """New scan cache after reading what each job's transcript gained."""
+    out = {jid: dict(entry) for jid, entry in cache.items()}
+    for job in jobs:
+        try:
+            jid = job["_id"]
+            path = job_transcript_path(job)
+            if not path:
+                continue
+            entry = cache.get(jid) or {}
+            same = entry.get("path") == path
+            offset = entry.get("offset", 0) if same else 0
+            old = list(entry.get("urls", [])) if same or not entry.get("path") else []
+            if not path.endswith(".json") and os.path.getsize(path) < offset:
+                offset = 0
+            new, new_offset = scan_transcript_pr_urls(path, offset)
+            out[jid] = {
+                "path": path,
+                "offset": new_offset,
+                "urls": list(dict.fromkeys(old + new)),
+            }
+        except (OSError, KeyError, TypeError, ValueError):
+            continue
+    return out
+
+
+def job_pr_links(job, meta, scan_urls, known_repos):
+    """
+    PR URLs linked to a job: manual links, then PRs named in the job's
+    name/prompt, then PRs its transcript produced; minus prUnlinks unless
+    the link is also manual.
+    """
+    manual = list(meta.get("prLinks") or [])
+    name = _helper.display_name(job, meta)
+    text = f"{name}\n{job.get('intent') or ''}"
+    urls = manual + pr_urls_in_text(text, known_repos) + list(scan_urls or [])
+    unlinked = set(meta.get("prUnlinks") or []) - set(manual)
+    return [u for u in dict.fromkeys(urls) if u not in unlinked]
+
+
+def pr_links_map(jobs, sidecar, scan_cache, known_repos):
+    """({job_id: [urls]}, {url: [job_ids]}), both in job order."""
+    by_job, by_pr = {}, {}
+    for job in jobs:
+        jid = job["_id"]
+        scan = (scan_cache.get(jid) or {}).get("urls", [])
+        urls = job_pr_links(job, sidecar.get(jid, {}), scan, known_repos)
+        if urls:
+            by_job[jid] = urls
+            for u in urls:
+                by_pr.setdefault(u, []).append(jid)
+    return by_job, by_pr
+
+
+def toggle_pr_link(meta, url, auto_linked):
+    """
+    Sidecar meta copy with `url` toggled for the job. `auto_linked` = the
+    URL would still be linked automatically (name/prompt/transcript), so
+    unlinking it must be remembered in prUnlinks.
+    """
+    links = list(meta.get("prLinks") or [])
+    unlinks = list(meta.get("prUnlinks") or [])
+    if url in links:
+        links.remove(url)
+        if auto_linked and url not in unlinks:
+            unlinks.append(url)
+    elif url in unlinks:
+        unlinks.remove(url)
+    elif auto_linked:
+        unlinks.append(url)
+    else:
+        links.append(url)
+    out = {k: v for k, v in meta.items() if k not in ("prLinks", "prUnlinks")}
+    if links:
+        out["prLinks"] = links
+    if unlinks:
+        out["prUnlinks"] = unlinks
+    return out
+
+
+def repo_abbrev(repo_short):
+    segments = [s for s in re.split(r"[-_]", repo_short) if s]
+    return "".join(s[0].upper() for s in segments) or repo_short[:1].upper()
+
+
+def repo_abbrevs(repo_names):
+    """
+    {repo: short label}: segment initials (`mfd-folio` → `MF`); repos whose
+    initials collide grow their last segment letter by letter (`MCor`,
+    `MCom`) until distinct.
+    """
+    names = sorted(set(repo_names))
+    groups = {}
+    for n in names:
+        groups.setdefault(repo_abbrev(n), []).append(n)
+    out = {}
+    for initials, group in groups.items():
+        if len(group) == 1:
+            out[group[0]] = initials
+            continue
+
+        def grown(name, k):
+            segs = [s for s in re.split(r"[-_]", name) if s] or [name]
+            head = "".join(s[0].upper() for s in segs[:-1])
+            return head + segs[-1][0].upper() + segs[-1][1:k]
+
+        longest = max(len(re.split(r"[-_]", n)[-1]) or 1 for n in group)
+        for k in range(1, longest + 1):
+            labels = {n: grown(n, k) for n in group}
+            if len(set(labels.values())) == len(group):
+                break
+        out.update(labels)
+    return out
+
+
+def pr_short_label(url, abbrevs):
+    m = PR_URL_RE.search(url)
+    if not m:
+        return url
+    repo = m.group(2)
+    return f"{abbrevs.get(repo) or repo_abbrev(repo)}#{m.group(3)}"
+
+
+def format_job_prs(urls, abbrevs, limit=PR_LABEL_LIMIT):
+    return ", ".join(pr_short_label(u, abbrevs) for u in urls[:limit])
+
+
 def open_urls(urls, opener=None):
     """Open each URL in the default browser. Returns the number opened."""
     opener = opener or (
