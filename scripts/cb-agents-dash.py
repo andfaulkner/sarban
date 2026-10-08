@@ -8022,13 +8022,15 @@ class Dashboard:
             ("x", "Delete (stops first if running)"),
             ("y", "Copy job name(s) to clipboard"),
         ]),
+        ("State column", [
+            ("", "Live: working = output landing now (incl. background subagents), idle = worker"),
+            ("", "alive but quiet, blocked = waiting on you, stale = state file says active but"),
+            ("", "no process. Age = time since last output."),
+        ]),
         ("Elsewhere", [
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: idle / blocked / stale jobs (workers not producing output)"),
-            ("", "State is live: working = output landing now (incl. background subagents),"),
-            ("", "idle = worker alive but quiet, blocked = waiting on you, stale = state file"),
-            ("", "says active but no process; Age = time since last output"),
             ("S", "Settings (tag colours, icons, columns)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
