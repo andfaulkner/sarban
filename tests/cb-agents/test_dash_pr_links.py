@@ -306,7 +306,7 @@ class ColumnTests(unittest.TestCase):
         self.assertEqual(full.index("▸ 2 PRs"), offs["PRs"])
         self.assertEqual(full.index("[PAYM]"), offs["Category"])
         self.assertEqual(full.index("Some job"), offs["Name"])
-        self.assertEqual(dash.sort_key_at_x(offs["PRs"]), None)
+        self.assertEqual(dash.sort_key_at_x(offs["PRs"]), "prs")
         self.assertEqual(dash.sort_key_at_x(offs["Category"]), "category")
 
     def test_pr_count_cell(self):
