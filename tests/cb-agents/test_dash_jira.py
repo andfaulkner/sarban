@@ -71,7 +71,7 @@ def raw_issues():
     ]
 
 
-def make_dash(tab=dash.TAB_JIRA, client=True):
+def make_dash(tab=dash.TAB_JIRA, client=True, issues=None, comments=None):
     d = dash.Dashboard.__new__(dash.Dashboard)
     d.scr = mock.Mock()
     d.scr.getmaxyx.return_value = (40, 120)
@@ -102,7 +102,8 @@ def make_dash(tab=dash.TAB_JIRA, client=True):
     d.hidden_columns = set()
     d.total_jobs = 0
     d.last_reload = time.monotonic()
-    d.fake = fake = fake_jira.FakeJira(issues=raw_issues())
+    issues = raw_issues() if issues is None else issues
+    d.fake = fake = fake_jira.FakeJira(issues=issues, comments=comments)
     opener_client = _jira.JiraClient(
         "https://jira.test", "me@example.com", "tok", opener=fake
     )
@@ -110,7 +111,7 @@ def make_dash(tab=dash.TAB_JIRA, client=True):
     cache["identity"] = dict(fake_jira.ME)
     cache["issues"] = {
         raw["key"]: _jira.normalize_issue(raw, base_url="https://jira.test")
-        for raw in raw_issues()
+        for raw in issues
     }
     cache["synced_at"] = cache["full_synced_at"] = _jira.iso_utc(time.time())
     d.jira = _jira.JiraState(
@@ -119,6 +120,8 @@ def make_dash(tab=dash.TAB_JIRA, client=True):
     )
     d.jira_row, d.jira_vscroll = {}, {}
     d.jira_expanded, d.jira_ghosts_session = set(), set()
+    d._jira_rich_warned = set()
+    d._jira_render_memo = {}
     d.jira_hits = []
     real_rebuild = d._rebuild_rows
     d._rebuild_rows = lambda: real_rebuild() if d.tab == dash.TAB_JIRA else None
