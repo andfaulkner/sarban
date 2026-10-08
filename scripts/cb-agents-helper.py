@@ -62,6 +62,7 @@ def workspace_env_path():
 def env_value(key):
     return os.environ.get(key) or read_env_file(workspace_env_path()).get(key, "")
 
+
 # ── Chain regex ─────────────────────────────────────────────────────────────
 
 CHAIN_RE = re.compile(r"^(.*) Chain \[(\d+)/(\d+)\]\s*(.*)")
