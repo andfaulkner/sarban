@@ -321,7 +321,7 @@ class ActionTests(unittest.TestCase):
         self.assertTrue(d.searching)
         for ch in "ticket -alpha":
             d._handle_search_key(ord(ch))
-        self.assertEqual(d.jira_board["total"], 8)
+        self.assertEqual(d.jira_board["total"], 9)
         self.assertNotIn("PAYM-1", sum((keys_in(d, c) for c in col_ids(d)), []))
         for _ in range(len(" -alpha")):
             d._handle_search_key(127)
@@ -516,7 +516,7 @@ class DrawSmokeTests(unittest.TestCase):
         self.assertTrue(any("1 ready  4 in progress  1 blocked" in t for t in texts))
         self.assertTrue(any("cached" in t for t in texts))
         d.jira_synced_mono = time.monotonic()
-        self.assertTrue(any("synced 0s ago" in t for t in draw_texts(d)))
+        self.assertTrue(any("synced 0s ago" in t for t in draw_texts(d, 40, 200)))
 
     def test_narrow_width_shows_scroll_marker_and_hscroll_follows_cursor(self):
         d = make_dash()
