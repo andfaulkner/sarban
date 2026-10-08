@@ -2012,6 +2012,44 @@ def _save_dash_prefs(prefs):
         f.write("\n")
 
 
+PROMPT_HISTORY_FILE = Path.home() / ".claude" / "aiw-agents-prompt-history.json"
+PROMPT_HISTORY_MAX = 200
+
+
+def prompt_history_path():
+    raw = os.environ.get("CB_AGENTS_PROMPT_HISTORY", "").strip()
+    return Path(raw) if raw else PROMPT_HISTORY_FILE
+
+
+def load_prompt_history(path=None):
+    """Prompts launched from the editor, oldest first. [] when missing/corrupt."""
+    try:
+        data = json.loads((path or prompt_history_path()).read_text())
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [p for p in data if isinstance(p, str)]
+
+
+def record_prompt_history(prompt, path=None):
+    """
+    Append `prompt` as newest; an identical earlier entry is moved rather
+    than duplicated; keep the newest PROMPT_HISTORY_MAX. Returns the list.
+    """
+    path = path or prompt_history_path()
+    history = load_prompt_history(path)
+    if not prompt.strip():
+        return history
+    history = [p for p in history if p != prompt] + [prompt]
+    history = history[-PROMPT_HISTORY_MAX:]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(history, f, indent=2, ensure_ascii=False)
+        f.write("\n")
+    return history
+
+
 def _load_expanded_chains(prefs=None):
     """Chain names that were expanded when the dashboard last exited."""
     if prefs is None:
@@ -5993,7 +6031,7 @@ class Dashboard:
     def _edit_text(
         self, label, multiline=False, allow_empty=False,
         required=False, confirm_cancel=False, hint="", initial="",
-        complete_slash=False, allow_images=False,
+        complete_slash=False, allow_images=False, history=None,
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -6032,8 +6070,13 @@ class Dashboard:
           existing image file (a Finder drag-and-drop) becomes a marker
           too. Markers are highlighted in the box. _launch_job turns them
           into "[Image #N]" references for the job.
+        - history: prompts, oldest first. ↑ in an empty box recalls the
+          newest; while the recalled text is unmodified ↑/↓ (on its
+          first/last visual row) step older/newer, and ↓ past the newest
+          empties the box. Any edit leaves history browsing.
         """
         buf, cur = initial, len(initial)
+        hist_idx = hist_text = None
         ac_sel, ac_hidden_for = 0, None
         self._ac = None  # (candidates, selected) while the popup shows
         if not hasattr(self, "_ac_expand"):
@@ -6062,6 +6105,11 @@ class Dashboard:
                     continue
                 self._keylog(f"key ch={ch}")
                 self.flash_msg = ""
+                hist_row = hist_last = None
+                if history is not None and hist_idx is not None and buf == hist_text:
+                    segs = wrap_segments(buf, self._editor_width())
+                    hist_row, _ = cursor_rowcol(buf, segs, cur)
+                    hist_last = len(segs) - 1
                 if cands and ch in (curses.KEY_DOWN, curses.KEY_UP):
                     ac_sel = (ac_sel + (1 if ch == curses.KEY_DOWN else -1)) % len(cands)
                     continue
@@ -6183,6 +6231,30 @@ class Dashboard:
                     cur = line_start(buf, cur)
                 elif ch in (curses.KEY_SRIGHT, curses.KEY_END, 5):
                     cur = line_end(buf, cur)
+                elif ch == curses.KEY_UP and history is not None and buf == "":
+                    if not history:
+                        self.flash_msg = "No prior prompts"
+                    else:
+                        hist_idx = len(history) - 1
+                        buf = hist_text = history[hist_idx]
+                        cur = len(buf)
+                        self.flash_msg = self._history_flash(hist_idx, history)
+                elif ch == curses.KEY_UP and hist_row == 0:
+                    if hist_idx == 0:
+                        self.flash_msg = "Oldest prompt"
+                    else:
+                        hist_idx -= 1
+                        buf = hist_text = history[hist_idx]
+                        cur = len(buf)
+                        self.flash_msg = self._history_flash(hist_idx, history)
+                elif ch == curses.KEY_DOWN and hist_row is not None and hist_row == hist_last:
+                    if hist_idx == len(history) - 1:
+                        buf, cur, hist_idx, hist_text = "", 0, None, None
+                    else:
+                        hist_idx += 1
+                        buf = hist_text = history[hist_idx]
+                        cur = len(buf)
+                        self.flash_msg = self._history_flash(hist_idx, history)
                 elif ch == curses.KEY_UP and multiline:
                     cur = visual_up(buf, cur, self._editor_width())
                 elif ch == curses.KEY_DOWN and multiline:
@@ -6213,6 +6285,10 @@ class Dashboard:
             self._ac = None
             curses.curs_set(0)
             self._enable_mouse()
+
+    @staticmethod
+    def _history_flash(idx, history):
+        return f"Prompt {idx + 1}/{len(history)} from history (↑ older · ↓ newer)"
 
     def _read_utf8_tail(self, lead):
         """
@@ -6521,7 +6597,7 @@ class Dashboard:
 
     JOB_EDITOR_HINT = (
         "Enter=launch · Shift-Enter=newline · Ctrl-V=attach clipboard image · "
-        "Ctrl-Y=copy prompt · [CAT] prefix sets category · /skill autocompletes · "
+        "Ctrl-Y=copy prompt · ↑ (empty)=prior prompts · [CAT] prefix sets category · /skill autocompletes · "
         "Esc=cancel"
     )
 
@@ -6560,11 +6636,12 @@ class Dashboard:
         missing path flashed so the marker can be fixed or removed.
         """
         group_id = self._group_id_at_cursor()
+        history = load_prompt_history()
         while True:
             prompt = self._edit_text(
                 label, multiline=True, required=True, confirm_cancel=True,
                 complete_slash=True, allow_images=True, initial=initial,
-                hint=self.JOB_EDITOR_HINT,
+                hint=self.JOB_EDITOR_HINT, history=history,
             )
             if prompt is None:
                 return
@@ -6575,6 +6652,7 @@ class Dashboard:
                 break
             self.flash_msg = f"Image not found: {missing[0]}"
             initial = prompt
+        record_prompt_history(prompt)
         cat, name = split_category(name_from_prompt(prompt))
         # The job name keeps the "[CAT] " prefix; the prompt sent to
         # Claude does not.
@@ -8024,6 +8102,7 @@ class Dashboard:
             ("d", "Duplicate: relaunch with the same prompt"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
+            ("↑ (in editor, empty)", "Recall prior prompts (↓ back toward newest)"),
             ("", "(mouse drag-select also works while the editor is open)"),
             ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
             ("K", "Stop a running job (SIGTERM for a Devin session)"),
