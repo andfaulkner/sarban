@@ -5347,6 +5347,276 @@ class Dashboard:
         else:
             self.flash_msg = "Copy failed (pbcopy unavailable)"
 
+    def _jira_write_ready(self, card):
+        if card is None:
+            return "Select a ticket first"
+        if self.jira is None or self.jira.client is None:
+            return "jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env"
+        if (self.jira.cache.get("error") or {}).get("kind") == "auth":
+            return self.jira_error
+        if card.get("ghost"):
+            return "Ghost tickets are read-only (o/y/Y only)"
+        return None
+
+    def _jira_multi_note(self, key):
+        if self.selected:
+            self.flash_msg = (
+                f"Acting on {key} (cursor); {len(self.selected)} selected ignored"
+            )
+
+    def _jira_card_for(self, key):
+        for col in self._jira_visible_columns():
+            for card in col["cards"]:
+                if card["key"] == key:
+                    return card
+        return None
+
+    def _action_jira_expand(self):
+        key = self._jira_cursor_key()
+        if key is None:
+            self.flash_msg = "Select a ticket first"
+            return
+        self.jira_expanded.symmetric_difference_update({key})
+        self._jira_multi_note(key)
+
+    def _action_jira_expand_all(self):
+        keys = {
+            card["key"] for col in self._jira_visible_columns()
+            for card in col["cards"]
+        }
+        if keys & set(self.jira_expanded):
+            self.jira_expanded.clear()
+        else:
+            self.jira_expanded.update(keys)
+
+    def _jira_merge_issue(self, key):
+        jira = self.jira
+        field_ids = jira.columns.get("field_ids")
+        try:
+            status, data = jira.client.issue(key, _jira.jira_fields(field_ids))
+        except _jira.JiraError:
+            return None
+        if status != 200 or not isinstance(data, dict):
+            return None
+        issue = _jira.normalize_issue(data, field_ids, jira.client.base_url)
+        jira.cache["issues"][key] = issue
+        _jira.save_jira_cache(jira.cache)
+        return issue
+
+    def _jira_reselect(self, key):
+        self._rebuild_rows()
+        self._jira_select_key(key)
+
+    def _action_jira_edit_description(self):
+        card = self._jira_cursor_card()
+        err = self._jira_write_ready(card)
+        if err:
+            self.flash_msg = err
+            return
+        key = card["key"]
+        client = self.jira.client
+        self._jira_multi_note(key)
+        updated = _jira.parse_jira_time(card.get("updated"))
+        if updated is None or time.time() - updated > _jira.JIRA_DESC_CONFLICT_SECS:
+            fresh = self._jira_merge_issue(key)
+            if fresh and fresh["description"] != card["description"]:
+                self.flash_msg = "Description changed on Jira - reloaded"
+                self._jira_reselect(key)
+            text0 = (fresh or card)["description"]
+        else:
+            text0 = card["description"]
+        prefs = _load_dash_prefs()
+        if (
+            prefs.get("jira_warn_rich_desc", True)
+            and _jira.has_rich_blocks(text0)
+            and key not in self._jira_rich_warned
+        ):
+            self._jira_rich_warned.add(key)
+            if not self._confirm(
+                f"{key} has media / rich blocks",
+                ["Editing here may flatten them.", "Continue?"],
+            ):
+                return
+        initial = text0
+        while True:
+            text = self._edit_text(
+                f"Edit description — {key}", multiline=True, initial=initial,
+                confirm_cancel=True, allow_images=False, complete_slash=False,
+                hint=JIRA_DESC_EDITOR_HINT,
+                cancel_title="Discard the description edit?",
+            )
+            if text is None:
+                return
+            if text == text0.strip():
+                self.flash_msg = "No changes"
+                return
+            try:
+                status, data = client.set_description(key, text)
+            except _jira.JiraError as exc:
+                status, data = 0, {"errorMessages": [exc.msg]}
+            if status in (200, 204):
+                issue = self.jira.cache["issues"][key]
+                issue["description"] = text
+                issue["updated"] = _jira.iso_utc(time.time())
+                _jira.save_jira_cache(self.jira.cache)
+                self._jira_reselect(key)
+                self.flash_msg = f"Saved description for {key}"
+                if self._jira_merge_issue(key):
+                    self._jira_reselect(key)
+                return
+            self.flash_msg = "jira: " + _jira.write_error_message(status, data)
+            initial = text
+
+    def _action_jira_comments(self):
+        card = self._jira_cursor_card()
+        if card is None:
+            self.flash_msg = "Select a ticket first"
+            return
+        if self.jira is None or self.jira.client is None:
+            self.flash_msg = "jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env"
+            return
+        self._jira_multi_note(card["key"])
+        self._jira_comments(card["key"])
+
+    def _jira_comments_load(self, key, force=False):
+        comments = self.jira.cache.setdefault("comments", {})
+        entry = comments.get(key)
+        stale = entry["items"] if isinstance(entry, dict) else []
+        if not force and _jira.comments_fresh(entry, time.time()):
+            return entry["items"]
+        try:
+            status, items = self.jira.client.comments(key)
+        except _jira.JiraError as exc:
+            self.flash_msg = "jira: " + exc.msg
+            return stale
+        if status != 200 or items is None:
+            self.flash_msg = "jira: " + _jira.write_error_message(status, None)
+            return stale
+        comments[key] = {"fetched_at": _jira.iso_utc(time.time()), "items": items}
+        _jira.save_jira_cache(self.jira.cache)
+        return items
+
+    def _jira_comment_lines(self, items, w):
+        if not items:
+            return [([("(no comments)", "dim")], 0)]
+        now = time.time()
+        lines = []
+        for item in items:
+            author = (item.get("author") or {}).get("displayName") or "unknown"
+            age = _jira.age_text(item.get("created"), now)
+            lines.append(([(f"{author} · {age}", "bold")], 0))
+            for rendered in _jira.render_wiki_lines(item.get("body"), w - 2):
+                lines.append(([("  ", "")] + rendered, 0))
+            lines.append(([("", "")], 0))
+        return lines
+
+    def _draw_jira_comments(self, key, count, summary, lines, scroll, h, w):
+        self.scr.erase()
+        title = f" {key} — comments ({count})"
+        self._safe_addstr(0, 0, title, curses.A_BOLD)
+        self._safe_addstr(
+            0, len(title), _jira.fit(f"  {summary}", max(0, w - len(title) - 1)).rstrip(),
+            curses.A_DIM,
+        )
+        self._safe_addstr(1, 0, "─" * (w - 1), curses.A_DIM)
+        for i in range(max(1, h - 3)):
+            if scroll + i >= len(lines):
+                break
+            segments, attr = lines[scroll + i]
+            self._jira_draw_segments(2 + i, 0, segments, attr, w - 1)
+        self._safe_addstr(
+            h - 1, 0,
+            " ←/q=back  j/k=scroll  PgUp/PgDn  g/G=top/end  a=add comment  "
+            "r=refresh  o=browser",
+            curses.color_pair(C_DIM) | curses.A_DIM,
+        )
+        self.scr.refresh()
+
+    def _jira_add_comment(self, key):
+        """Returns the posted comment, or None when the user discards it."""
+        initial = ""
+        while True:
+            text = self._edit_text(
+                f"Add comment — {key}", multiline=True, required=True,
+                confirm_cancel=True, allow_images=False, complete_slash=False,
+                hint=JIRA_COMMENT_EDITOR_HINT, cancel_title="Discard this comment?",
+                initial=initial,
+            )
+            if text is None:
+                return None
+            try:
+                status, result = self.jira.client.add_comment(key, text)
+            except _jira.JiraError as exc:
+                status, result = 0, {"errorMessages": [exc.msg]}
+            if status in (200, 201) and isinstance(result, dict):
+                return result
+            self.flash_msg = "jira: " + _jira.write_error_message(status, result)
+            initial = text
+
+    def _jira_comments(self, key):
+        card = self._jira_card_for(key) or {}
+        items = self._jira_comments_load(key)
+        lines, wrapped_w = [], -1
+        scroll, follow_end = 0, True
+        while True:
+            h, w = self.scr.getmaxyx()
+            if w != wrapped_w:
+                lines = self._jira_comment_lines(items, w)
+                wrapped_w = w
+            avail = max(1, h - 3)
+            max_scroll = max(0, len(lines) - avail)
+            if follow_end:
+                scroll = max_scroll
+            scroll = min(max(0, scroll), max_scroll)
+            self._draw_jira_comments(
+                key, len(items), card.get("summary", ""), lines, scroll, h, w
+            )
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch in (curses.KEY_LEFT, ord("h"), ord("q")) or (
+                    ch == 27 and self._real_escape()):
+                return
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                scroll += 1
+                follow_end = scroll >= max_scroll
+            elif ch in (curses.KEY_UP, ord("k")):
+                scroll -= 1
+                follow_end = False
+            elif ch == curses.KEY_NPAGE:
+                scroll += avail
+                follow_end = scroll >= max_scroll
+            elif ch == curses.KEY_PPAGE:
+                scroll -= avail
+                follow_end = False
+            elif ch in (curses.KEY_HOME, ord("g")):
+                scroll, follow_end = 0, False
+            elif ch in (curses.KEY_END, ord("G")):
+                follow_end = True
+            elif ch == ord("r"):
+                items = self._jira_comments_load(key, force=True)
+                wrapped_w = -1
+            elif ch == ord("o"):
+                if card.get("url"):
+                    open_urls([card["url"]])
+            elif ch == ord("a"):
+                err = self._jira_write_ready(card or None)
+                if err:
+                    self.flash_msg = err
+                    continue
+                posted = self._jira_add_comment(key)
+                if posted is not None:
+                    comments = self.jira.cache.setdefault("comments", {})
+                    entry = comments.setdefault(
+                        key, {"fetched_at": _jira.iso_utc(time.time()), "items": []}
+                    )
+                    entry["items"].append(posted)
+                    items = entry["items"]
+                    _jira.save_jira_cache(self.jira.cache)
+                    self.flash_msg = f"Comment added to {key}"
+                    follow_end = True
+                wrapped_w = -1
+
     def _handle_jira_key(self, ch):
         h, _ = self.scr.getmaxyx()
         page = max(1, (h - 5) // JIRA_CARD_LINES)
@@ -5359,7 +5629,18 @@ class Dashboard:
         elif ch in (curses.KEY_RIGHT, 9):
             self._jira_move_col(1)
         elif ch in (curses.KEY_LEFT, curses.KEY_BTAB):
-            self._jira_move_col(-1)
+            if self._jira_cursor_key() in self.jira_expanded:
+                self.jira_expanded.discard(self._jira_cursor_key())
+            else:
+                self._jira_move_col(-1)
+        elif ch == ord("e"):
+            self._action_jira_expand()
+        elif ch == ord("E"):
+            self._action_jira_expand_all()
+        elif ch == ord("D"):
+            self._action_jira_edit_description()
+        elif ch == ord("v"):
+            self._action_jira_comments()
         elif ch in (4, curses.KEY_SF):
             self._jira_move_row(JUMP_ROWS)
         elif ch in (21, curses.KEY_SR):
@@ -5440,11 +5721,14 @@ class Dashboard:
                 )
             elif kind == "header":
                 self.jira_col = payload
-            elif kind == "card":
+            elif kind in ("card", "desc"):
                 ci, ri = payload
                 self.jira_col = ci
                 self.jira_row[columns[ci]["id"]] = ri
-                self._action_jira_open()
+                if kind == "desc":
+                    self._action_jira_expand()
+                else:
+                    self._action_jira_open()
             return
 
 
