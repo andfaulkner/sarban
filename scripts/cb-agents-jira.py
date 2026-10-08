@@ -1,0 +1,949 @@
+#!/usr/bin/env python3
+"""
+cb-agents-jira — curses-free Jira data layer for the cb agents dashboard.
+
+HTTP client (urllib only), issue normalisation, status -> column mapping,
+board building, card rendering, cache + sync planning/merging. The dashboard
+(scripts/cb-agents-dash.py) imports this file via importlib, the same way it
+imports cb-agents-helper.py; nothing here touches curses or the helper.
+"""
+
+import base64
+import copy
+import datetime
+import json
+import math
+import os
+import re
+import socket
+import time
+import unicodedata
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+# ── Constants ───────────────────────────────────────────────────────────────
+
+JIRA_BASE_URL_DEFAULT = "https://cloudbeds.atlassian.net"
+JIRA_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-jira.json"
+JIRA_COLUMNS_FILE = Path.home() / ".claude" / "aiw-jira-columns.json"
+JIRA_REFRESH_SECS = 120
+JIRA_OFFTAB_REFRESH_SECS = 600
+JIRA_FULL_SYNC_SECS = 900
+JIRA_DONE_DAYS = 14
+JIRA_GHOST_TTL_MINS = 10
+JIRA_BACKOFF_MIN_SECS = 120
+JIRA_BACKOFF_MAX_SECS = 900
+JIRA_RETRY_AFTER_DEFAULT = 60
+JIRA_SEARCH_PAGE = 100
+JIRA_TIMEOUT = 20
+JIRA_SEARCH_TIMEOUT = 30
+JIRA_COL_MIN = 24
+JIRA_COL_MAX = 60
+
+# Cloudbeds site custom fields: Flagged = multicheckboxes ("Impediment"),
+# Sprint = gh-sprint, Feature Flag = text. Overridable in the columns file.
+FIELD_IDS_DEFAULT = {
+    "flagged": "customfield_10100",
+    "sprint": "customfield_10105",
+    "feature_flag": "customfield_12021",
+}
+JIRA_BASE_FIELDS = [
+    "summary", "status", "issuetype", "priority", "assignee", "reporter",
+    "labels", "created", "updated", "resolutiondate", "project", "parent",
+    "description",
+]
+
+TYPE_GLYPH = {"Bug": "✹", "Task": "☐", "Story": "▲", "Epic": "◆", "Sub-task": "↳"}
+TYPE_GLYPH_OTHER = "◇"
+PRIORITY_LETTER = {"Blocker": "B", "Critical": "C", "Major": "M", "Minor": "m", "Trivial": "t"}
+
+DEFAULT_COLUMNS = [
+    {"id": "ready", "title": "Ready", "statuses": ["Ready for Development"]},
+    {"id": "progress", "title": "In Progress", "statuses": ["In Progress", "In Development"]},
+    {"id": "blocked", "title": "Blocked", "statuses": ["Blocked", "On Hold", "Impeded"]},
+    {"id": "review", "title": "In Review", "statuses": ["In Review", "Code Review"]},
+    {"id": "stage", "title": "Stage",
+     "statuses": ["Staged", "Staging", "Testing", "QA", "Ready for QA"]},
+    {"id": "deploying", "title": "Deploying", "statuses": ["Deploying"]},
+    {"id": "deployed", "title": "Deployed", "statuses": ["Deployed"]},
+    {"id": "done", "title": "Done",
+     "statuses": ["Done", "Done - Deployed", "Closed", "Resolved"]},
+    {"id": "other", "title": "Other", "statuses": []},
+]
+REQUIRED_COLUMN_IDS = tuple(c["id"] for c in DEFAULT_COLUMNS)
+
+
+def jira_fields(field_ids=None):
+    ids = dict(FIELD_IDS_DEFAULT)
+    ids.update(field_ids or {})
+    return ",".join(
+        JIRA_BASE_FIELDS + [ids["flagged"], ids["sprint"], ids["feature_flag"]]
+    )
+
+
+# ── Env / prefs readers ─────────────────────────────────────────────────────
+
+def _env_path(name, default):
+    raw = os.environ.get(name, "").strip()
+    return Path(raw) if raw else default
+
+
+def jira_cache_path():
+    return _env_path("CB_AGENTS_JIRA_CACHE", JIRA_CACHE_FILE)
+
+
+def jira_columns_path():
+    return _env_path("CB_AGENTS_JIRA_COLUMNS", JIRA_COLUMNS_FILE)
+
+
+def jira_base_url():
+    raw = os.environ.get("CB_AGENTS_JIRA_BASE_URL", "").strip()
+    return raw.rstrip("/") if raw else JIRA_BASE_URL_DEFAULT
+
+
+def _env_secs(name, default):
+    raw = os.environ.get(name, "").strip()
+    if not raw:
+        return default
+    try:
+        secs = float(raw)
+    except ValueError:
+        return default
+    return secs if secs > 0 else 0
+
+
+def jira_refresh_secs():
+    return _env_secs("CB_AGENTS_JIRA_REFRESH_SECS", JIRA_REFRESH_SECS)
+
+
+def jira_offtab_refresh_secs():
+    return _env_secs("CB_AGENTS_JIRA_OFFTAB_REFRESH_SECS", JIRA_OFFTAB_REFRESH_SECS)
+
+
+def jira_full_sync_secs():
+    return _env_secs("CB_AGENTS_JIRA_FULL_SYNC_SECS", JIRA_FULL_SYNC_SECS)
+
+
+def _pref_or_env_int(prefs, pref_key, env_name, default):
+    value = (prefs or {}).get(pref_key)
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        return max(0, int(value))
+    raw = os.environ.get(env_name, "").strip()
+    if raw:
+        try:
+            return max(0, int(float(raw)))
+        except ValueError:
+            pass
+    return default
+
+
+def jira_done_days(prefs=None):
+    return _pref_or_env_int(prefs, "jira_done_days", "CB_AGENTS_JIRA_DONE_DAYS", JIRA_DONE_DAYS)
+
+
+def jira_ghost_ttl_mins(prefs=None):
+    return _pref_or_env_int(
+        prefs, "jira_ghost_ttl_mins", "CB_AGENTS_JIRA_GHOST_TTL_MINS", JIRA_GHOST_TTL_MINS
+    )
+
+
+def jira_credentials(env_value):
+    return (env_value("JIRA_EMAIL") or "").strip(), (env_value("JIRA_API_TOKEN") or "").strip()
+
+
+# ── Time helpers ────────────────────────────────────────────────────────────
+
+_TIME_FORMATS = (
+    "%Y-%m-%dT%H:%M:%S.%f%z",
+    "%Y-%m-%dT%H:%M:%S%z",
+    "%Y-%m-%dT%H:%M:%S.%f",
+    "%Y-%m-%dT%H:%M:%S",
+)
+
+
+def parse_jira_time(text):
+    if not isinstance(text, str) or not text.strip():
+        return None
+    text = text.strip()
+    for fmt in _TIME_FORMATS:
+        try:
+            parsed = datetime.datetime.strptime(text, fmt)
+        except ValueError:
+            continue
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+        return parsed.timestamp()
+    return None
+
+
+def iso_utc(epoch):
+    return datetime.datetime.fromtimestamp(
+        float(epoch), datetime.timezone.utc
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def age_text(iso_or_epoch, now):
+    if isinstance(iso_or_epoch, (int, float)) and not isinstance(iso_or_epoch, bool):
+        then = float(iso_or_epoch)
+    else:
+        then = parse_jira_time(iso_or_epoch)
+    if then is None:
+        return ""
+    delta = now - then
+    if delta < 60:
+        return "now"
+    if delta < 3600:
+        return "%dm" % (delta // 60)
+    if delta < 86400:
+        return "%dh" % (delta // 3600)
+    return "%dd" % (delta // 86400)
+
+
+def _now_value(now):
+    if now is None:
+        return time.time()
+    return now() if callable(now) else now
+
+
+# ── HTTP client ─────────────────────────────────────────────────────────────
+
+class JiraError(Exception):
+    """Transport problem (no HTTP status); kind is 'net' or 'timeout'."""
+
+    def __init__(self, kind, msg):
+        super().__init__(msg)
+        self.kind = kind
+        self.msg = msg
+
+
+def error_kind(status):
+    if status in (401, 403):
+        return "auth"
+    if status == 429:
+        return "rate"
+    if isinstance(status, int) and status >= 500:
+        return "net"
+    return None
+
+
+def _first_line(text):
+    return (str(text).strip().splitlines() or [""])[0]
+
+
+def _parse_reset(value, now):
+    value = (value or "").strip()
+    if not value:
+        return now + JIRA_RETRY_AFTER_DEFAULT
+    try:
+        number = float(value)
+    except ValueError:
+        parsed = parse_jira_time(value)
+        return parsed if parsed is not None else now + JIRA_RETRY_AFTER_DEFAULT
+    return number if number > 1e9 else now + number
+
+
+class JiraClient:
+    def __init__(self, base_url, email, token, opener=None, now=time.time):
+        self.base_url = (base_url or JIRA_BASE_URL_DEFAULT).rstrip("/")
+        self.email = email
+        self.token = token
+        self.opener = opener or urllib.request.urlopen
+        self.now = now
+        self.retry_at = None
+        self.search_incomplete = False
+
+    def _auth_header(self):
+        raw = ("%s:%s" % (self.email, self.token)).encode("utf-8")
+        return "Basic " + base64.b64encode(raw).decode("ascii")
+
+    def _note_rate_limit(self, status, headers):
+        now = self.now()
+        if status == 429:
+            try:
+                secs = float(headers.get("retry-after", ""))
+            except ValueError:
+                secs = JIRA_RETRY_AFTER_DEFAULT
+            self.retry_at = now + secs
+        elif headers.get("x-ratelimit-remaining", "").strip() == "0":
+            self.retry_at = _parse_reset(headers.get("x-ratelimit-reset"), now)
+
+    def request(self, method, path, query=None, body=None, timeout=None):
+        if self.retry_at is not None and self.retry_at <= self.now():
+            self.retry_at = None
+        url = self.base_url + path
+        if query:
+            url += "?" + urllib.parse.urlencode(query, doseq=True)
+        data = None if body is None else json.dumps(body).encode("utf-8")
+        req = urllib.request.Request(url, data=data, method=method)
+        req.add_header("Authorization", self._auth_header())
+        req.add_header("Accept", "application/json")
+        req.add_header("Content-Type", "application/json")
+        try:
+            try:
+                resp = self.opener(req, timeout=timeout or JIRA_TIMEOUT)
+            except urllib.error.HTTPError as exc:
+                resp = exc
+            status = getattr(resp, "status", None) or getattr(resp, "code", 0)
+            raw_headers = getattr(resp, "headers", None)
+            headers = {
+                str(k).lower(): str(v)
+                for k, v in (raw_headers.items() if raw_headers else [])
+            }
+            raw = resp.read()
+            closer = getattr(resp, "close", None)
+            if closer:
+                closer()
+        except (socket.timeout, TimeoutError) as exc:
+            raise JiraError("timeout", _first_line(exc) or "timed out")
+        except urllib.error.URLError as exc:
+            reason = getattr(exc, "reason", exc)
+            kind = "timeout" if isinstance(reason, (socket.timeout, TimeoutError)) else "net"
+            raise JiraError(kind, _first_line(reason))
+        except (ConnectionError, OSError) as exc:
+            raise JiraError("net", _first_line(exc))
+        payload = None
+        if raw:
+            try:
+                payload = json.loads(raw.decode("utf-8", "replace"))
+            except ValueError:
+                payload = None
+        self._note_rate_limit(status, headers)
+        return status, payload, headers
+
+    def get(self, path, query=None, timeout=None):
+        return self.request("GET", path, query=query, timeout=timeout)
+
+    def put(self, path, body):
+        return self.request("PUT", path, body=body)
+
+    def post(self, path, body):
+        return self.request("POST", path, body=body)
+
+    def myself(self):
+        status, data, _ = self.get("/rest/api/2/myself")
+        if status != 200 or not isinstance(data, dict):
+            return status, None
+        return status, {
+            "accountId": data.get("accountId", ""),
+            "displayName": data.get("displayName", ""),
+            "emailAddress": data.get("emailAddress", ""),
+        }
+
+    def search(self, jql, fields, page_size=JIRA_SEARCH_PAGE):
+        query = {"jql": jql, "fields": fields, "maxResults": page_size}
+        issues = []
+        headers = {}
+        self.search_incomplete = False
+        while True:
+            status, data, headers = self.get(
+                "/rest/api/2/search/jql", query=query, timeout=JIRA_SEARCH_TIMEOUT
+            )
+            if status != 200 or not isinstance(data, dict):
+                return status, issues, headers
+            issues.extend(i for i in data.get("issues") or [] if isinstance(i, dict))
+            token = data.get("nextPageToken")
+            if not token or data.get("isLast"):
+                return status, issues, headers
+            if self.retry_at is not None:
+                self.search_incomplete = True
+                return status, issues, headers
+            query = dict(query, nextPageToken=token)
+
+    def issue(self, key, fields):
+        status, data, _ = self.get(
+            "/rest/api/2/issue/" + urllib.parse.quote(key, safe=""),
+            query={"fields": fields},
+        )
+        return status, data
+
+
+# ── Issue normalisation ─────────────────────────────────────────────────────
+
+def _person(value):
+    if not isinstance(value, dict):
+        return None
+    return {
+        "accountId": value.get("accountId", ""),
+        "displayName": value.get("displayName", ""),
+    }
+
+
+def _pick_sprint(value):
+    if not isinstance(value, list):
+        return None
+    entries = [e for e in value if isinstance(e, dict)]
+    if not entries:
+        return None
+    chosen = next((e for e in entries if e.get("state") == "active"), entries[-1])
+    return {
+        "id": chosen.get("id"),
+        "name": chosen.get("name", ""),
+        "state": chosen.get("state", ""),
+    }
+
+
+def normalize_issue(raw, field_ids=None, base_url=JIRA_BASE_URL_DEFAULT, now=None):
+    ids = dict(FIELD_IDS_DEFAULT)
+    ids.update(field_ids or {})
+    fields = raw.get("fields") or {}
+    key = raw.get("key", "")
+    status = fields.get("status") or {}
+    category = status.get("statusCategory") or {}
+    parent = fields.get("parent")
+    parent_out = None
+    if isinstance(parent, dict) and parent.get("key"):
+        parent_out = {
+            "key": parent["key"],
+            "summary": (parent.get("fields") or {}).get("summary", ""),
+        }
+    description = fields.get("description")
+    feature_flag = fields.get(ids["feature_flag"])
+    flagged = fields.get(ids["flagged"])
+    return {
+        "key": key,
+        "id": raw.get("id", ""),
+        "project": (fields.get("project") or {}).get("key", key.split("-")[0]),
+        "summary": fields.get("summary") or "",
+        "status": status.get("name", ""),
+        "status_category": category.get("key", ""),
+        "type": (fields.get("issuetype") or {}).get("name", ""),
+        "priority": (fields.get("priority") or {}).get("name", ""),
+        "labels": [l for l in (fields.get("labels") or []) if isinstance(l, str)],
+        "assignee": _person(fields.get("assignee")),
+        "reporter": _person(fields.get("reporter")),
+        "created": fields.get("created"),
+        "updated": fields.get("updated"),
+        "resolved": fields.get("resolutiondate") or None,
+        "parent": parent_out,
+        "sprint": _pick_sprint(fields.get(ids["sprint"])),
+        "flagged": bool(flagged) if isinstance(flagged, list) else False,
+        "feature_flag": feature_flag if isinstance(feature_flag, str) else "",
+        "description": description if isinstance(description, str) else "",
+        "url": "%s/browse/%s" % (base_url.rstrip("/"), key),
+        "fetched_at": iso_utc(_now_value(now)),
+    }
+
+
+# ── Columns ─────────────────────────────────────────────────────────────────
+
+def default_columns():
+    return copy.deepcopy(DEFAULT_COLUMNS)
+
+
+def default_columns_config():
+    return {
+        "columns": default_columns(),
+        "blocked_by_flag": True,
+        "field_ids": dict(FIELD_IDS_DEFAULT),
+    }
+
+
+def load_columns_config(path=None):
+    config = default_columns_config()
+    try:
+        data = json.loads(Path(path or jira_columns_path()).read_text())
+    except (OSError, ValueError):
+        return config
+    if not isinstance(data, dict):
+        return config
+    defaults = {c["id"]: c for c in DEFAULT_COLUMNS}
+    columns = []
+    seen = set()
+    for entry in data.get("columns") or []:
+        if not isinstance(entry, dict) or not isinstance(entry.get("id"), str):
+            continue
+        col_id = entry["id"]
+        if col_id in seen:
+            continue
+        seen.add(col_id)
+        base = defaults.get(col_id, {})
+        title = entry.get("title")
+        statuses = entry.get("statuses")
+        columns.append({
+            "id": col_id,
+            "title": title if isinstance(title, str) and title else base.get("title", col_id.title()),
+            "statuses": [s for s in statuses if isinstance(s, str)]
+            if isinstance(statuses, list) else list(base.get("statuses", [])),
+        })
+    for col in DEFAULT_COLUMNS:
+        if col["id"] not in seen:
+            columns.append(copy.deepcopy(col))
+    config["columns"] = columns
+    config["blocked_by_flag"] = bool(data.get("blocked_by_flag", True))
+    if isinstance(data.get("field_ids"), dict):
+        config["field_ids"].update(
+            {k: v for k, v in data["field_ids"].items() if isinstance(v, str)}
+        )
+    return config
+
+
+def column_for(issue, config):
+    if issue.get("flagged") and config.get("blocked_by_flag", True):
+        return "blocked"
+    status = (issue.get("status") or "").strip().lower()
+    for col in config["columns"]:
+        if any(status == s.strip().lower() for s in col.get("statuses", [])):
+            return col["id"]
+    if issue.get("status_category") == "done":
+        return "done"
+    return "other"
+
+
+# ── Filter + board ──────────────────────────────────────────────────────────
+
+def _haystack(card):
+    assignee = card.get("assignee") or {}
+    sprint = card.get("sprint") or {}
+    parent = card.get("parent") or {}
+    parts = [
+        card.get("key", ""), card.get("summary", ""), " ".join(card.get("labels") or []),
+        card.get("status", ""), card.get("type", ""), card.get("priority", ""),
+        card.get("project", ""), assignee.get("displayName", ""),
+        sprint.get("name", ""), parent.get("key", ""),
+    ]
+    return " ".join(parts).lower()
+
+
+def filter_matches(card, query):
+    hay = _haystack(card)
+    for token in (query or "").split():
+        if token.startswith("-"):
+            word = token[1:].lower()
+            if word and word in hay:
+                return False
+        elif token.lower() not in hay:
+            return False
+    return True
+
+
+def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=None,
+                now=None, hide_empty=True):
+    pins = pins or {}
+    ghosts = ghosts or {}
+    current = set(pins.get("current") or [])
+    pinned = set(pins.get("pinned") or [])
+    by_col = {c["id"]: [] for c in config["columns"]}
+    total = 0
+    for issue in issues:
+        if not filter_matches(issue, filter_query):
+            continue
+        col = column_for(issue, config)
+        if col not in by_col:
+            col = "other" if "other" in by_col else config["columns"][-1]["id"]
+        key = issue["key"]
+        card = dict(issue)
+        card["col"] = col
+        card["tier"] = 2 if key in current else 1 if key in pinned else 0
+        card["ghost"] = ghosts.get(key) or None
+        card["status_badge"] = issue.get("status", "") if col in ("blocked", "other") else ""
+        by_col[col].append(card)
+        total += 1
+    hidden = set(hidden)
+    columns = []
+    for col in config["columns"]:
+        cards = sorted(by_col[col["id"]], key=lambda c: -c["tier"])
+        if col["id"] in hidden or (hide_empty and not cards):
+            continue
+        columns.append({"id": col["id"], "title": col["title"], "cards": cards})
+    return {
+        "columns": columns,
+        "counts": {cid: len(cards) for cid, cards in by_col.items()},
+        "total": total,
+    }
+
+
+# ── Card rendering ──────────────────────────────────────────────────────────
+
+def cell_width(ch):
+    if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+        return 0
+    if unicodedata.east_asian_width(ch) in ("W", "F") or ord(ch) >= 0x1F300:
+        return 2
+    return 1
+
+
+def text_width(text):
+    return sum(cell_width(ch) for ch in text)
+
+
+def fit(text, width):
+    """Truncate to `width` cells with an ellipsis, then pad to exactly `width`."""
+    if width <= 0:
+        return ""
+    if text_width(text) > width:
+        out, used = "", 0
+        for ch in text:
+            w = cell_width(ch)
+            if used + w > width - 1:
+                break
+            out += ch
+            used += w
+        text = out + "…"
+    return text + " " * (width - text_width(text))
+
+
+def _ghost_label(ghost):
+    to = (ghost.get("to") or "").strip()
+    if to:
+        return to
+    return "resolved" if ghost.get("reason") == "resolved" else "unassigned"
+
+
+def _badges(card):
+    badges = [" " + TYPE_GLYPH.get(card.get("type"), TYPE_GLYPH_OTHER)]
+    letter = PRIORITY_LETTER.get(card.get("priority"), "")
+    if letter:
+        badges.append(" " + letter)
+    if card.get("flagged"):
+        badges.append(" ⚑")
+    if card.get("ghost"):
+        badges.append(" ↷ " + _ghost_label(card["ghost"]).split()[0])
+    return badges
+
+
+def _tier_prefix(card, selected):
+    glyph = "🔥" if card.get("tier") == 2 else "📌" if card.get("tier") == 1 else "  "
+    return glyph + ("●" if selected else " ") + " "
+
+
+def card_lines(card, width, lines=2, selected=False, now=None):
+    now = _now_value(now)
+    prefix = _tier_prefix(card, selected)
+    key = card.get("key", "")
+    age = age_text(card.get("updated"), now)
+    if lines == 1:
+        base = prefix + key
+        room = width - text_width(base) - (1 + len(age) if age else 0)
+        if room < 0 and age:
+            age = ""
+            room = width - text_width(base)
+        summary = " " + card.get("summary", "")
+        body = base + (fit(summary, room) if room > 1 else "")
+        body = fit(body, width - (1 + len(age) if age else 0))
+        return [body + (" " + age if age else "")]
+    base = prefix + key
+    tail = (1 + len(age)) if age else 0
+    if text_width(base) + tail > width:
+        age, tail = "", 0
+    used = text_width(base)
+    out = base
+    for badge in _badges(card):
+        bw = text_width(badge)
+        if used + bw + tail > width:
+            break
+        out += badge
+        used += bw
+    gap = max(0, width - used - tail)
+    line1 = fit(out + " " * gap + (age if tail else "").rjust(tail), width)
+    badge = card.get("status_badge") or ""
+    text = ("[" + badge + "] " if badge else "") + card.get("summary", "")
+    return [line1, "   " + fit(text, width - 3)]
+
+
+def _osc8(url, text):
+    return "\x1b]8;;%s\x1b\\%s\x1b]8;;\x1b\\" % (url, text)
+
+
+def format_board_plain(board, hyperlinks=False, now=None):
+    now = _now_value(now)
+    sections = []
+    for col in board["columns"]:
+        rows = ["## %s (%d)" % (col["title"], len(col["cards"]))]
+        for card in col["cards"]:
+            key = card["key"]
+            shown = _osc8(card.get("url", ""), key) if hyperlinks else key
+            pad = " " * max(0, 12 - len(key))
+            badge = "[%s] " % card["status_badge"] if card.get("status_badge") else ""
+            row = "  %s%s  %s %s %s  %s%s" % (
+                shown, pad, (card.get("type") or "").ljust(8),
+                (card.get("priority") or "").ljust(9),
+                age_text(card.get("updated"), now).rjust(4), badge, card.get("summary", ""),
+            )
+            if card.get("ghost"):
+                row += " ↷ " + _ghost_label(card["ghost"])
+            rows.append(row)
+        sections.append("\n".join(rows))
+    return "\n\n".join(sections)
+
+
+# ── Cache ───────────────────────────────────────────────────────────────────
+
+def fresh_cache(base_url=None):
+    return {
+        "version": 1,
+        "base_url": base_url or jira_base_url(),
+        "identity": {},
+        "jql": "",
+        "full_synced_at": "",
+        "synced_at": "",
+        "issues": {},
+        "ghosts": {},
+        "hidden": {},
+        "editmeta": {},
+        "comments": {},
+        "assignees_recent": [],
+        "error": None,
+    }
+
+
+def load_jira_cache(path=None):
+    try:
+        data = json.loads(Path(path or jira_cache_path()).read_text())
+    except (OSError, ValueError):
+        return fresh_cache()
+    if not isinstance(data, dict) or not isinstance(data.get("issues"), dict):
+        return fresh_cache()
+    cache = fresh_cache()
+    for key, value in data.items():
+        cache[key] = value
+    return cache
+
+
+def save_jira_cache(cache, path=None):
+    target = Path(path or jira_cache_path())
+    tmp = target.with_name(target.name + ".tmp")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(cache, indent=2))
+        os.replace(tmp, target)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def load_jira_pins(jobs_dir):
+    pins = {"pinned": [], "current": [], "watched": []}
+    try:
+        data = json.loads((Path(jobs_dir) / "jira-pins.json").read_text())
+    except (OSError, ValueError):
+        return pins
+    if not isinstance(data, dict):
+        return pins
+    for name in pins:
+        value = data.get(name)
+        if isinstance(value, list):
+            pins[name] = [v for v in value if isinstance(v, str)]
+    return pins
+
+
+# ── Sync ────────────────────────────────────────────────────────────────────
+
+_JQL_ORDER = " ORDER BY Rank ASC"
+
+
+def _who_clause(keys):
+    keys = list(keys)
+    if keys:
+        return "(assignee = currentUser() OR key in (%s))" % ", ".join(keys)
+    return "(assignee = currentUser())"
+
+
+def base_jql(watched=(), done_days=JIRA_DONE_DAYS):
+    if done_days:
+        window = "(resolution = Unresolved OR resolutiondate >= -%dd)" % done_days
+    else:
+        window = "resolution = Unresolved"
+    return "%s AND %s%s" % (_who_clause(watched), window, _JQL_ORDER)
+
+
+def incremental_jql(cached_keys, since_epoch, watched=()):
+    keys = list(dict.fromkeys(list(cached_keys) + list(watched)))
+    stamp = datetime.datetime.fromtimestamp(
+        since_epoch - 120, datetime.timezone.utc
+    ).strftime("%Y-%m-%d %H:%M")
+    return '%s AND updated >= "%s"%s' % (_who_clause(keys), stamp, _JQL_ORDER)
+
+
+def plan_sync(cache, now, visible, refresh_secs=None, offtab_secs=None, full_secs=None):
+    error = cache.get("error") or {}
+    if error.get("kind") == "auth":
+        return None
+    retry_at = parse_jira_time(error.get("retry_at"))
+    if retry_at is not None and retry_at > now:
+        return None
+    full_secs = jira_full_sync_secs() if full_secs is None else full_secs
+    full_at = parse_jira_time(cache.get("full_synced_at"))
+    if full_at is None or (full_secs and now - full_at >= full_secs):
+        return "full"
+    if visible:
+        interval = jira_refresh_secs() if refresh_secs is None else refresh_secs
+    else:
+        interval = jira_offtab_refresh_secs() if offtab_secs is None else offtab_secs
+    if not interval:
+        return None
+    synced_at = parse_jira_time(cache.get("synced_at"))
+    if synced_at is None or now - synced_at >= interval:
+        return "incremental"
+    return None
+
+
+def record_sync_error(cache, kind, msg, now, retry_after=None):
+    previous = cache.get("error") or {}
+    retry_at = None
+    backoff = 0
+    if kind == "rate":
+        retry_at = iso_utc(now + (retry_after or JIRA_RETRY_AFTER_DEFAULT))
+    elif kind == "net":
+        if previous.get("kind") == "net" and previous.get("backoff_secs"):
+            backoff = min(previous["backoff_secs"] * 2, JIRA_BACKOFF_MAX_SECS)
+        else:
+            backoff = JIRA_BACKOFF_MIN_SECS
+        retry_at = iso_utc(now + backoff)
+    cache["error"] = {
+        "kind": kind, "msg": msg, "at": iso_utc(now),
+        "retry_at": retry_at, "backoff_secs": backoff,
+    }
+    return cache
+
+
+def _is_mine(issue, identity):
+    return (issue.get("assignee") or {}).get("accountId") == identity.get("accountId")
+
+
+def merge_sync(cache, issues, identity, kind, now, watched=()):
+    watched = set(watched)
+    identity = identity or cache.get("identity") or {}
+    cache["identity"] = identity
+    stamp = iso_utc(now)
+    ghosts = cache.setdefault("ghosts", {})
+    old = cache.get("issues") or {}
+    new_ghosts = []
+    can_judge = bool(identity.get("accountId"))
+    if kind == "full":
+        merged = {i["key"]: i for i in issues}
+        for key, issue in old.items():
+            if key in merged:
+                continue
+            if key in ghosts and key not in watched and not _is_mine(issue, identity):
+                continue
+            if _is_mine(issue, identity) or key in watched:
+                merged[key] = issue
+                if key not in ghosts:
+                    reason = "resolved" if issue.get("resolved") else "reassigned"
+                    ghosts[key] = {"reason": reason, "to": "", "at": stamp}
+                    new_ghosts.append(key)
+        for key in list(ghosts):
+            if key not in merged or any(i["key"] == key for i in issues):
+                ghosts.pop(key, None)
+        cache["issues"] = merged
+        cache["full_synced_at"] = stamp
+    else:
+        merged = dict(old)
+        for issue in issues:
+            key = issue["key"]
+            merged[key] = issue
+            if can_judge and not _is_mine(issue, identity) and key not in watched:
+                if key not in ghosts:
+                    new_ghosts.append(key)
+                    ghosts[key] = {
+                        "reason": "reassigned",
+                        "to": (issue.get("assignee") or {}).get("displayName") or "unassigned",
+                        "at": stamp,
+                    }
+            else:
+                ghosts.pop(key, None)
+        cache["issues"] = merged
+    cache["synced_at"] = stamp
+    cache["jql"] = base_jql(watched, jira_done_days())
+    cache["error"] = None
+    return cache, new_ghosts
+
+
+def _status_error(status, client, now):
+    kind = error_kind(status)
+    if kind == "auth":
+        return {"kind": "auth", "msg": "%d - check JIRA_API_TOKEN" % status, "retry_after": None}
+    if kind == "rate":
+        return _rate_error(client, now)
+    return {"kind": "net", "msg": "HTTP %d" % status, "retry_after": None}
+
+
+def _rate_error(client, now):
+    wait = max(1, math.ceil((client.retry_at or now + JIRA_RETRY_AFTER_DEFAULT) - now))
+    return {"kind": "rate", "msg": "rate limited", "retry_after": wait}
+
+
+def perform_sync(client, cache, kind, config, now=time.time, done_days=None, watched=()):
+    t = _now_value(now)
+    identity = cache.get("identity") or {}
+    result = {"kind": kind, "ok": False, "issues": [], "identity": identity, "error": None}
+    try:
+        if not identity.get("accountId"):
+            status, identity = client.myself()
+            if identity is None:
+                result["error"] = _status_error(status, client, t)
+                return result
+            result["identity"] = identity
+        since = parse_jira_time(cache.get("synced_at"))
+        if kind == "incremental" and since is not None:
+            jql = incremental_jql(list(cache.get("issues") or {}), since, watched)
+        else:
+            kind = result["kind"] = "full"
+            jql = base_jql(watched, jira_done_days() if done_days is None else done_days)
+        status, raw_issues, _ = client.search(jql, jira_fields(config.get("field_ids")))
+    except JiraError as exc:
+        result["error"] = {"kind": "net", "msg": exc.msg, "retry_after": None}
+        return result
+    if status != 200:
+        result["error"] = _status_error(status, client, t)
+        return result
+    if client.search_incomplete:
+        result["error"] = _rate_error(client, t)
+        return result
+    field_ids = config.get("field_ids")
+    result["issues"] = [
+        normalize_issue(raw, field_ids, client.base_url, t) for raw in raw_issues
+    ]
+    result["ok"] = True
+    if client.retry_at is not None and client.retry_at > t:
+        result["retry_after"] = max(1, math.ceil(client.retry_at - t))
+    return result
+
+
+def apply_sync_result(cache, result, now, watched=()):
+    new_ghosts = []
+    if result.get("ok"):
+        cache, new_ghosts = merge_sync(
+            cache, result["issues"], result.get("identity"), result["kind"], now, watched
+        )
+        summary = "Jira synced — %d tickets" % len(cache["issues"])
+        if result.get("retry_after"):
+            record_sync_error(cache, "rate", "rate limited", now, result["retry_after"])
+    else:
+        err = result.get("error") or {"kind": "net", "msg": "sync failed", "retry_after": None}
+        record_sync_error(cache, err["kind"], err["msg"], now, err.get("retry_after"))
+        if err["kind"] == "rate":
+            summary = "jira: rate limited, retry in %ds" % (err.get("retry_after") or JIRA_RETRY_AFTER_DEFAULT)
+        else:
+            summary = "jira: " + err["msg"]
+    save_jira_cache(cache)
+    return cache, new_ghosts, summary
+
+
+def error_status_text(cache_error, now):
+    if not cache_error:
+        return ""
+    kind = cache_error.get("kind")
+    if kind == "auth":
+        return "jira: %s  (r=retry)" % cache_error.get("msg", "")
+    if kind == "rate":
+        retry_at = parse_jira_time(cache_error.get("retry_at"))
+        wait = max(0, math.ceil(retry_at - now)) if retry_at is not None else 0
+        return "jira: rate limited, retry in %ds" % wait
+    return "jira: %s" % cache_error.get("msg", "")
+
+
+class JiraState:
+    def __init__(self, cache, columns, hidden=(), collapsed=(), pins=None, client=None):
+        self.cache = cache
+        self.columns = columns
+        self.hidden = set(hidden)
+        self.collapsed = set(collapsed)
+        self.pins = pins or {"pinned": [], "current": [], "watched": []}
+        self.client = client
