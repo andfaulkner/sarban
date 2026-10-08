@@ -23,6 +23,7 @@ const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
+const DASH_FULL_NAME_TESTS = join(__dirname, "test_dash_full_name.py");
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
