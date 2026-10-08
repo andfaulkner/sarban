@@ -1289,9 +1289,11 @@ class TabSwitchTests(unittest.TestCase):
         d._handle_key(ord("]"))
         self.assertEqual(d.tab, dash.TAB_PRS)
         d._handle_key(ord("]"))
+        self.assertEqual(d.tab, dash.TAB_JIRA)
+        d._handle_key(ord("]"))
         self.assertEqual(d.tab, dash.TAB_JOBS)
         d._handle_key(ord("["))
-        self.assertEqual(d.tab, dash.TAB_PRS)
+        self.assertEqual(d.tab, dash.TAB_JIRA)
 
 
 class PrsKeyTests(unittest.TestCase):
