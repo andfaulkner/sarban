@@ -378,6 +378,10 @@ class BackgroundFetchTests(unittest.TestCase):
         patcher = mock.patch.object(dash, "review_channel_config", return_value=([], ""))
         patcher.start()
         self.addCleanup(patcher.stop)
+        # never let the state lookup reach the real gh
+        patcher = mock.patch.object(dash, "_graphql_pr_states", return_value=None)
+        patcher.start()
+        self.addCleanup(patcher.stop)
 
     def _fake_fetch(self, kind):
         n = {"mine": 1, "assigned": 3, "review": 2, "involves": 4}[kind]
@@ -1119,6 +1123,7 @@ class MergeAndFetchAllTests(unittest.TestCase):
             store["threads"][url1] = dict(thread)
             return ""
         with mock.patch.object(dash, "fetch_prs", side_effect=fetch_prs), \
+                mock.patch.object(dash, "_graphql_pr_states", return_value=None), \
                 mock.patch.object(dash, "review_channel_config",
                                   return_value=(["payments_devs"], "UME")), \
                 mock.patch.object(dash, "slack_token", return_value=("t", "")), \
@@ -1295,6 +1300,7 @@ class PrsKeyTests(unittest.TestCase):
         self.calls = []
         for name in ("_action_kill", "_action_stop", "_action_pr_review",
                      "_action_pr_open_all_review", "_action_pr_open",
+                     "_action_pr_fix",
                      "_enter_job", "_action_pin", "_action_current"):
             setattr(self.d, name, lambda n=name: self.calls.append(n))
         for name in ("_action_pr_current", "_action_pr_pin"):
@@ -1312,10 +1318,11 @@ class PrsKeyTests(unittest.TestCase):
         self.d._handle_key(ord("O"))
         self.d._handle_key(ord("o"))
         self.d._handle_key(10)
+        self.d._handle_key(ord("n"))
         self.assertEqual(
             self.calls,
             ["_action_pr_review", "_action_pr_open_all_review",
-             "_action_pr_open", "_action_pr_open"],
+             "_action_pr_open", "_action_pr_open", "_action_pr_fix"],
         )
 
     def test_prioritise_keys(self):

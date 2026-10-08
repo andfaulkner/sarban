@@ -28,6 +28,7 @@ const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.
 const CLI_DOCTOR_PRS_TESTS = join(__dirname, "test_cli_doctor_prs.py");
 const DASH_FULL_NAME_TESTS = join(__dirname, "test_dash_full_name.py");
 const DASH_SEARCH_TESTS = join(__dirname, "test_dash_search.py");
+const DASH_PR_STATE_TESTS = join(__dirname, "test_dash_pr_state.py");
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
@@ -1067,6 +1068,12 @@ describe("dash", () => {
   it("doctor PR-link checks, cache pruning and pr-for tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [CLI_DOCTOR_PRS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("PR state (checks column, fix job) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PR_STATE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
