@@ -127,6 +127,76 @@ class TestListDevinSessions(unittest.TestCase):
         run.assert_called_once()
         self.assertEqual([s["id"] for s in got], ["cli2"])
 
+    LEAKED = 'functions.execute:0{"command": "find . -maxdepth 2"}'
+
+    @staticmethod
+    def _node(sid, node_id, role, content, user_input=None):
+        msg = {"message_id": "x", "role": role, "content": content,
+               "metadata": {"is_user_input": user_input}}
+        return (sid, node_id, json.dumps(msg))
+
+    def _list(self):
+        with mock.patch.object(helper.subprocess, "run") as run:
+            got = helper.list_devin_sessions("/w", db_path=self.db)
+        return got, run
+
+    def test_leaked_tool_call_title_replaced_by_first_prompt(self):
+        _make_sessions_db(self.db, [("s", self.LEAKED, "/w", 1, 0)])
+        wrapped = ("## Task\n\nFix the kill hotkey in cb agents\n\n"
+                   "Begin this task now. Do not ask what to work on"
+                   " \u2014 the task is above.\n")
+        _make_db(self.db, [
+            self._node("s", 0, "system", "sys"),
+            self._node("s", 1, "user", wrapped, True),
+        ])
+        got, _ = self._list()
+        self.assertEqual(got[0]["title"], "Fix the kill hotkey in cb agents")
+
+    def test_leaked_title_without_prompt_is_kept(self):
+        _make_sessions_db(self.db, [("s", self.LEAKED, "/w", 1, 0)])
+        _make_db(self.db, [self._node("other", 1, "user", "hi", True)])
+        got, _ = self._list()
+        self.assertEqual(got[0]["title"], self.LEAKED)
+
+    def test_leaked_title_with_no_message_nodes_table_is_kept(self):
+        _make_sessions_db(self.db, [("s", self.LEAKED, "/w", 1, 0)])
+        got, run = self._list()
+        run.assert_not_called()
+        self.assertEqual(got[0]["title"], self.LEAKED)
+
+    def test_empty_title_uses_first_prompt(self):
+        _make_sessions_db(self.db, [("s", None, "/w", 1, 0)])
+        _make_db(self.db, [
+            self._node("s", 1, "user", "Review PR #534\nmore detail", True),
+        ])
+        got, _ = self._list()
+        self.assertEqual(got[0]["title"], "Review PR #534")
+
+    def test_good_title_is_not_touched(self):
+        _make_sessions_db(self.db, [("s", "Write standup info", "/w", 1, 0)])
+        _make_db(self.db, [self._node("s", 1, "user", "Something else", True)])
+        with mock.patch.object(helper, "devin_first_prompt") as fp:
+            got, _ = self._list()
+        fp.assert_not_called()
+        self.assertEqual(got[0]["title"], "Write standup info")
+
+
+class TestDevinTitleFromPrompt(unittest.TestCase):
+    def test_long_first_line_truncated(self):
+        got = helper.devin_title_from_prompt("x" * 200)
+        self.assertEqual(got, "x" * 79 + "\u2026")
+        self.assertEqual(len(got), 80)
+
+    def test_blank_and_none(self):
+        self.assertEqual(helper.devin_title_from_prompt(None), "")
+        self.assertEqual(helper.devin_title_from_prompt("  \n \n"), "")
+
+    def test_leading_blank_lines_skipped(self):
+        self.assertEqual(
+            helper.devin_title_from_prompt("\n\n  Hello there \nrest"),
+            "Hello there",
+        )
+
 
 def _session(sid="abc123", **kw):
     sess = {

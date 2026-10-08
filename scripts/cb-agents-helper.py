@@ -259,6 +259,47 @@ def remove_devin_lock(session_id, locks_dir=DEVIN_LOCKS_DIR):
         pass
 
 
+# Devin's title generator sometimes leaks a raw tool call instead of a title.
+DEVIN_LEAKED_TITLE_RE = re.compile(r"^\s*functions\.[\w.-]+:\d+\s*\{")
+
+
+def devin_title_from_prompt(prompt, limit=80):
+    """First non-empty line of the (unwrapped) first user prompt, ≤ limit chars."""
+    text = unwrap_devin_prompt(prompt)
+    if not isinstance(text, str):
+        return ""
+    for line in text.splitlines():
+        line = line.strip()
+        if line:
+            return line if len(line) <= limit else line[:limit - 1] + "…"
+    return ""
+
+
+def devin_first_prompt(con, session_id):
+    """Content of the session's first user-typed message, "" if none/unreadable."""
+    try:
+        rows = con.execute(
+            "SELECT chat_message FROM message_nodes WHERE session_id = ?"
+            " ORDER BY node_id",
+            (session_id,),
+        ).fetchall()
+    except sqlite3.Error:
+        return ""
+    for (raw,) in rows:
+        try:
+            msg = json.loads(raw)
+            if not isinstance(msg, dict) or msg.get("role") != "user":
+                continue
+            if not (msg.get("metadata") or {}).get("is_user_input"):
+                continue
+        except (ValueError, TypeError, AttributeError):
+            continue
+        content = msg.get("content")
+        if isinstance(content, str) and content.strip():
+            return content
+    return ""
+
+
 def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
     """
     Devin sessions for `cwd`; [] on any failure.
@@ -276,18 +317,24 @@ def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
                     " ORDER BY last_activity_at DESC",
                     (cwd,),
                 ).fetchall()
+                sessions = []
+                for sid, title, wd, ts in rows:
+                    if not sid:
+                        continue
+                    if not title or DEVIN_LEAKED_TITLE_RE.match(title):
+                        title = devin_title_from_prompt(
+                            devin_first_prompt(con, sid)
+                        ) or (title or "")
+                    sessions.append({
+                        "id": sid,
+                        "short_id": sid,
+                        "title": title,
+                        "working_directory": wd,
+                        "last_activity_at": str(ts) if ts is not None else "",
+                    })
             finally:
                 con.close()
-            return [
-                {
-                    "id": sid,
-                    "short_id": sid,
-                    "title": title or "",
-                    "working_directory": wd,
-                    "last_activity_at": str(ts) if ts is not None else "",
-                }
-                for sid, title, wd, ts in rows if sid
-            ]
+            return sessions
         except (sqlite3.Error, OSError):
             pass
     try:
