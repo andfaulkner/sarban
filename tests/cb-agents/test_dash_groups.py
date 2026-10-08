@@ -292,6 +292,50 @@ class FoldTests(unittest.TestCase):
         self.assertEqual(section["kind"], dash.ROW_GROUP_HEADER)
         self.assertIn("(5)", section["name"])
 
+    def test_date_group_mode_still_folds(self):
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j2", "j4"])], group_mode="date"
+        )
+        self.assertIn("jobgroup:g1", [r["id"] for r in rows])
+
+    def test_state_group_mode_lists_members_flat(self):
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j2", "j4"])], group_mode="state"
+        )
+        self.assertFalse([
+            r for r in rows
+            if r["kind"] in (dash.ROW_JOBGROUP_HEADER, dash.ROW_JOBGROUP_MEMBER)
+        ])
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["group:working", "j2", "group:done", "j5", "j4", "j3", "j1"],
+        )
+        names = [r["name"] for r in rows if r["kind"] == dash.ROW_GROUP_HEADER]
+        self.assertEqual(names, ["── working (1) ──", "── done (4) ──"])
+
+    def test_state_group_mode_section_order_follows_state_rank(self):
+        states = ["done", "failed", "working", "stopped", "blocked"]
+        jobs = [
+            job(f"s{i}", f"S{i}", f"2026-01-01T0{i}:00:00Z", state=s)
+            for i, s in enumerate(states, 1)
+        ]
+        groups = [group("g1", "Grp", ["s1", "s3"])]
+        rows = rows_for(jobs, groups=groups, group_mode="state")
+        headers = [
+            r["id"] for r in rows if r["kind"] == dash.ROW_GROUP_HEADER
+        ]
+        self.assertEqual(
+            headers,
+            ["group:working", "group:blocked", "group:done",
+             "group:failed", "group:stopped"],
+        )
+        expanded = rows_for(
+            jobs, groups=groups, group_mode="state", expanded=["g1"]
+        )
+        self.assertEqual(
+            [r["id"] for r in expanded], [r["id"] for r in rows]
+        )
+
     def test_filter_keeps_header_with_matching_members(self):
         rows = rows_for(
             groups=[group("g1", "Grp", ["j2", "j4"])], filter_query="Four"

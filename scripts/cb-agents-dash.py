@@ -1635,9 +1635,13 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None)
     else:
         key_fn = lambda e: e["state"]
 
-    ungrouped, header_at = _fold_jobgroups(
-        enriched, groups, expanded_groups or set()
-    )
+    # status view lists jobs by their own state; a collection header would hide mixed states
+    if group_mode == "state":
+        ungrouped, header_at = enriched, {}
+    else:
+        ungrouped, header_at = _fold_jobgroups(
+            enriched, groups, expanded_groups or set()
+        )
     ungrouped_ids = {e["id"] for e in ungrouped}
 
     sections = OrderedDict()
@@ -1651,6 +1655,11 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None)
             section = sections.setdefault(key_fn(e), {"rows": [], "count": 0})
             section["count"] += 1
             section["rows"].append(_make_job_row(e))
+
+    if group_mode == "state":
+        sections = OrderedDict(
+            sorted(sections.items(), key=lambda kv: state_rank(kv[0]))
+        )
 
     rows = []
     for gname, section in sections.items():
