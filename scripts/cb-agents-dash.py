@@ -1839,6 +1839,22 @@ def _save_expanded_chains(names):
     _save_dash_prefs(prefs)
 
 
+def _load_expanded_prs(prefs=None):
+    """PR URLs whose linked-job rows were expanded at last exit."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("expanded_prs", [])
+    if not isinstance(stored, list):
+        return set()
+    return {u for u in stored if isinstance(u, str)}
+
+
+def _save_expanded_prs(urls):
+    prefs = _load_dash_prefs()
+    prefs["expanded_prs"] = sorted(urls)
+    _save_dash_prefs(prefs)
+
+
 def _load_expanded_groups(prefs=None):
     """Job-group ids that were expanded when the dashboard last exited."""
     if prefs is None:
@@ -3485,6 +3501,15 @@ class Dashboard:
     _mem_map_result = None
     _mem_map_rerun = False
 
+    pr_link_scan = {}  # replaced, never mutated
+    pr_links_by_job = {}
+    pr_links_by_pr = {}
+    pr_abbrevs = {}
+    expanded_prs = frozenset()
+    _pr_scan_thread = None
+    _pr_scan_result = None
+    _pr_scan_rerun = False
+
     def __init__(self, stdscr, paths, resume_file=None, select_id="",
                  tab=TAB_JOBS):
         self.scr = stdscr
@@ -3500,7 +3525,12 @@ class Dashboard:
         self._prs_thread = None
         self._prs_result = None
         self._prs_announce = False
-        self._prs_cache_loaded = False
+        cached = load_prs_cache()
+        if cached:
+            self.prs, self.prs_data_at = cached
+        self._prs_cache_loaded = True
+        self.pr_link_scan = load_pr_links_cache()
+        self.expanded_prs = _load_expanded_prs()
         self.jobs_dir = paths[0]
         self.pr_pinned, self.pr_current = read_pr_pins(self.jobs_dir)
         self.sidecar_path = paths[1]
@@ -3661,8 +3691,66 @@ class Dashboard:
         self.current_set = set(self.current)
         self._sync_chain_tiers()
         self.total_jobs = len(self.jobs)
+        self._recompute_pr_links()
         self._rebuild_rows()
         self._start_mem_map()
+        self._start_pr_link_scan()
+
+    def _recompute_pr_links(self):
+        known = known_repos_from_prs(self.prs)
+        self.pr_links_by_job, self.pr_links_by_pr = pr_links_map(
+            self.jobs, self.sidecar, self.pr_link_scan, known
+        )
+        repos = set(known)
+        for url in self.pr_links_by_pr:
+            m = PR_URL_RE.search(url)
+            if m:
+                repos.add(m.group(2))
+        self.pr_abbrevs = repo_abbrevs(repos)
+
+    def _start_pr_link_scan(self):
+        """Scan job transcripts for PR URLs off-thread; one follow-up pass if jobs changed."""
+        thread = self._pr_scan_thread
+        if thread is not None and thread.is_alive():
+            self._pr_scan_rerun = True
+            return
+        self._pr_scan_rerun = False
+        jobs, cache = list(self.jobs), dict(self.pr_link_scan)
+
+        def work():
+            self._pr_scan_result = build_pr_link_scan(jobs, cache)
+
+        self._pr_scan_thread = threading.Thread(target=work, daemon=True)
+        self._pr_scan_thread.start()
+
+    def _poll_pr_link_scan(self):
+        """Adopt a finished transcript scan. Returns True when it applied."""
+        thread = self._pr_scan_thread
+        if (self._pr_scan_rerun
+                and thread is not None and not thread.is_alive()):
+            self._start_pr_link_scan()
+        result = self._pr_scan_result
+        if result is None:
+            return False
+        self._pr_scan_result = None
+        if result == self.pr_link_scan:
+            return False
+        self.pr_link_scan = result
+        save_pr_links_cache(result)
+        before = self.pr_links_by_job
+        self._recompute_pr_links()
+        if self.pr_links_by_job != before:
+            self._rebuild_keeping_cursor()
+        return True
+
+    def _rebuild_keeping_cursor(self):
+        keep_id = (
+            self.rows[self.cursor]["id"]
+            if self.rows and self.cursor < len(self.rows) else None
+        )
+        self._rebuild_rows()
+        if keep_id:
+            self._select_by_id(keep_id)
 
     def _start_mem_map(self):
         """Compute RSS per job off-thread; one follow-up pass if jobs changed."""
@@ -3817,14 +3905,11 @@ class Dashboard:
             self.prs = prs
             self.prs_data_at = save_prs_cache(prs)
             self._prune_pr_pins()
-        if self.tab == TAB_PRS and not self.zombie_mode:
-            keep_id = (
-                self.rows[self.cursor]["id"]
-                if self.rows and self.cursor < len(self.rows) else None
-            )
-            self._rebuild_rows()
-            if keep_id:
-                self._select_by_id(keep_id)
+        links_before = (self.pr_links_by_job, self.pr_abbrevs)
+        self._recompute_pr_links()
+        links_changed = links_before != (self.pr_links_by_job, self.pr_abbrevs)
+        if (self.tab == TAB_PRS or links_changed) and not self.zombie_mode:
+            self._rebuild_keeping_cursor()
         if self._prs_announce:
             self._prs_announce = False
             n_slack = sum(p.get("via") == "slack" for p in self.prs["assigned"])
@@ -3857,6 +3942,9 @@ class Dashboard:
                 self.prs, self.search,
                 loading=self._prs_fetch_in_flight(),
                 pinned=self.pr_pinned, current=self.pr_current,
+                job_links=self.pr_links_by_pr,
+                jobs_by_id=self._pr_jobs_by_id(),
+                expanded_prs=self.expanded_prs,
             )
             if self.cursor < len(self.rows) and not self.rows[self.cursor].get(
                 "selectable", True
@@ -3881,6 +3969,18 @@ class Dashboard:
             )
         self._settle_cursor()
         self._clamp_scroll()
+
+    def _pr_jobs_by_id(self):
+        if not self.pr_links_by_pr:
+            return {}
+        return {e["id"]: e for e in self._enriched_jobs()}
+
+    def _enriched_jobs(self):
+        return [
+            enrich_job(j, self.sidecar, self.pin_set, self.current_set,
+                       self.mem_map, self.pr_links_by_job, self.pr_abbrevs)
+            for j in self.jobs
+        ]
 
     def _settle_cursor(self):
         """
@@ -3970,6 +4070,7 @@ class Dashboard:
                 if ch == -1:
                     self._poll_prs_fetch()
                     self._poll_mem_map()
+                    self._poll_pr_link_scan()
                     self._maybe_auto_refresh()
                     continue
                 if self.flash_msg:
@@ -4146,6 +4247,16 @@ class Dashboard:
             self.search = ""
         elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l"), ord("o")):
             self._action_pr_open()
+        elif ch == ord("e"):
+            self._toggle_pr_expand()
+        elif ch == ord("E"):
+            self._action_pr_expand_all()
+        elif ch == curses.KEY_LEFT:
+            self._collapse_pr_at_cursor()
+        elif ch == ord("v"):
+            self._peek_pr_job()
+        elif ch == ord("L"):
+            self._action_pr_link_job()
         elif ch == ord("O"):
             self._action_pr_open_all_review()
         elif ch == ord("R"):
@@ -4258,6 +4369,10 @@ class Dashboard:
             self._enter_job()
         elif ch == ord("v"):
             self._peek_job()
+        elif ch == ord("L"):
+            self._action_link_pr()
+        elif ch == ord("P"):
+            self._action_open_job_prs()
         elif ch == ord("n"):
             self._action_new_job()
         elif ch == 14:
@@ -4441,7 +4556,7 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if not row.get("selectable"):
+        if not row.get("selectable") or row["kind"] == ROW_PR_JOB:
             return
         rid = row["id"]
         if rid in self.selected:
@@ -4972,13 +5087,13 @@ class Dashboard:
             foot = (
                 " 1/2=tabs  ↑/↓=nav  Space=sel  Enter/o=open  "
                 "c=current  t=pin  +/-=tier  O=open to-review  R=AI review  "
-                "y=copy  /=filter  r=re-fetch  ?=help  q=quit"
+                "y=copy  e/E=jobs  L=link job  /=filter  r=re-fetch  ?=help  q=quit"
             )
         else:
             foot = (
                 " 1/2=tabs  /=search  s=sort  g=group  e/E=expand  n=new  ^n=devin  "
-                "t=pin  c=current  G/^g=group  +/-=tier  K=stop  x=delete  r=refresh  "
-                "?=help  q=quit"
+                "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  K=stop  "
+                "x=delete  r=refresh  ?=help  q=quit"
             )
         self._safe_addstr(
             foot_y, 0, foot[:w],
