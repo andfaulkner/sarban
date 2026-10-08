@@ -3189,6 +3189,8 @@ def pr_row_parts(row, width, selected=False):
     author = _fit(row.get("author", ""), 17) + " "
     used = display_width(prefix) + len(state) + len(repo) + len(num) + len(age) + len(author)
     title = row.get("title", "").replace("\n", " ")
+    if row.get("slack_permalink"):
+        title = "💬 " + title
     if jobs_n:
         title += f"  [{jobs_n} job{'s' if jobs_n != 1 else ''}]"
     title_w = max(0, width - used)
@@ -4330,6 +4332,8 @@ class Dashboard:
             self._action_pr_review()
         elif ch == ord("y"):
             self._action_pr_copy()
+        elif ch == ord("s"):
+            self._action_pr_open_slack()
         elif ch == ord("c"):
             self._action_pr_current()
         elif ch in (ord("t"), ord("p")):
@@ -7338,12 +7342,14 @@ class Dashboard:
             ("O", "Open every PR awaiting your review (confirms first)"),
             ("R", "Dispatch an AI review job (/review-pr if installed, else /cb:review) — confirms first"),
             ("y", "Copy PR URL(s)"),
-            ("Space", "Select PRs for O/R/y and the pin keys"),
+            ("s", "Open the PR's Slack review thread (💬 = one is known)"),
+            ("Space", "Select PRs for O/R/y/s and the pin keys"),
             ("/ or f", "Filter by repo, title, author or #number"),
             ("r", "Re-fetch from GitHub (runs in the background)"),
             ("", "Shows the last fetched list instantly (~/.claude/aiw-agents-prs.json); a fresh fetch replaces it when it lands"),
             ("", f"(auto re-fetch every {PR_REFRESH_SECS}s; CB_AGENTS_PR_REFRESH_SECS overrides, 0 = off)"),
             ("", "Sections: My PRs, Assigned to me (issues), Review requested, Wider scope (involves you, deduped)"),
+            ("", "Slack threads: any PR URL posted in CB_AGENTS_REVIEW_CHANNELS (review-request posts win over plain mentions); kept in aiw-agents-slack-reviews.json and on the PR row in aiw-agents-prs.json"),
         ]),
         ("Prioritise", [
             ("c", "Toggle current (🔥, hoisted to the top section)"),
@@ -8706,6 +8712,30 @@ class Dashboard:
             return
         n = open_urls([r["url"] for r in targets])
         self.flash_msg = f"Opened {n} PR(s) in browser"
+
+    def _action_pr_open_slack(self):
+        """s (PRs tab): open the Slack review thread of the selected PR(s)."""
+        targets = self._pr_targets()
+        job = self._pr_job_at_cursor()
+        if not targets and job:
+            targets = [
+                r for r in self.rows
+                if r["kind"] == ROW_PR and r["url"] == job["pr_url"]
+            ]
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        urls = [t["slack_permalink"] for t in targets if t.get("slack_permalink")]
+        if not urls:
+            self.flash_msg = "No Slack thread known for " + (
+                "these PRs" if len(targets) > 1 else "this PR"
+            )
+            return
+        n = open_urls(urls)
+        missing = len(targets) - len(urls)
+        self.flash_msg = f"Opened {n} Slack thread(s)" + (
+            f" — {missing} PR(s) have none" if missing else ""
+        )
 
     def _action_pr_open_all_review(self):
         prs = self.prs["review"]
