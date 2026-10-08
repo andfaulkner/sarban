@@ -786,12 +786,17 @@ class PickerDash(dash.Dashboard):
         return next(self._keys)
 
 
-def pick(keys, groups, allow_remove=False, sort=None):
+def pick(keys, groups, allow_remove=False, sort=None, names=()):
     d = PickerDash(keys)
     if sort:
         d.group_picker_sort = sort
     with mock.patch.object(dash.curses, "color_pair", return_value=0):
-        return d, d._pick_group("T", groups, allow_remove)
+        return d, d._pick_group("T", groups, allow_remove, names=names)
+
+
+def drawn(d):
+    """(y, text) of every addnstr call on the picker's mock screen."""
+    return [(c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list]
 
 
 class PickGroupTests(unittest.TestCase):
@@ -834,6 +839,35 @@ class PickGroupTests(unittest.TestCase):
         _, r = pick([ord("z"), ord("z"), 21, 10], self.GS)
         self.assertEqual(r["id"], "b")
 
+    def test_names_do_not_affect_navigation(self):
+        _, r = pick([10], self.GS, names=["A long job name"])
+        self.assertEqual(r["id"], "b")
+
+    def test_names_block_shifts_layout(self):
+        d, _ = pick([10], self.GS, names=["A long job name"])
+        calls = drawn(d)
+        self.assertIn((1, "  • A long job name"), calls)
+        self.assertIn((3, " > "), calls)
+
+    def test_long_name_wraps_within_screen(self):
+        name = " ".join(["word"] * 40)
+        self.assertGreater(len(name), 100)
+        d, _ = pick([10], self.GS, names=[name])
+        block = [t for y, t in drawn(d) if t.startswith(("  • ", "    "))
+                 and y < 5]
+        self.assertGreaterEqual(len(block), 2)
+        for t in block:
+            self.assertLessEqual(dash.display_width(t), 100)
+
+    def test_names_block_capped_with_more_line(self):
+        names = [f"job {i}" for i in range(20)]
+        d, _ = pick([10], self.GS, names=names)
+        ys = {y: t for y, t in drawn(d) if y <= 9}
+        self.assertEqual(ys[8], "  … and 13 more")
+        self.assertEqual(ys[1], "  • job 0")
+        self.assertEqual(ys[7], "  • job 6")
+        self.assertTrue(ys[9].startswith("─"))
+
 
 class AddToGroupTests(TempJobsBase):
     def make(self, name, ids):
@@ -846,12 +880,22 @@ class AddToGroupTests(TempJobsBase):
     def pick_returns(self, value):
         seen = {}
 
-        def fake(title, groups, allow_remove=False):
-            seen.update(title=title, groups=groups, allow_remove=allow_remove)
+        def fake(title, groups, allow_remove=False, names=()):
+            seen.update(
+                title=title, groups=groups, allow_remove=allow_remove,
+                names=list(names),
+            )
             return value(groups) if callable(value) else value
 
         self.d._pick_group = fake
         return seen
+
+    def test_passes_selected_names_in_row_order(self):
+        a = self.make("A", ["j3"])
+        self.d.selected = {"j1", "j5"}
+        seen = self.pick_returns(None)
+        self.d._action_add_to_group()
+        self.assertEqual(seen["names"], ["Five", "One"])
 
     def test_ordered_ids(self):
         d = self.d
