@@ -2601,7 +2601,8 @@ def slack_reviews_cache_path():
 
 
 def fresh_review_store():
-    return {"version": 1, "identity": {}, "channels": {}, "requests": {}, "prs": {}}
+    return {"version": 1, "identity": {}, "channels": {}, "requests": {}, "prs": {},
+            "threads": {}}
 
 
 def load_review_store(path=None):
@@ -2612,16 +2613,24 @@ def load_review_store(path=None):
         return store
     if not isinstance(data, dict):
         return store
-    for key in ("identity", "channels", "requests", "prs"):
+    for key in ("identity", "channels", "requests", "prs", "threads"):
         if isinstance(data.get(key), dict):
             store[key] = data[key]
     return store
 
 
-def save_review_store(store, path=None, now=None):
-    """Prune expired requests and orphaned PR entries, then write atomically."""
+def save_review_store(store, path=None, now=None, live_urls=None):
+    """Prune expired requests/threads and orphaned PR entries, then write atomically.
+
+    Threads of PRs in live_urls outlive the lookback; live_urls=None keeps every thread.
+    """
     now = now or datetime.datetime.now(datetime.timezone.utc)
     cutoff = now.timestamp() - SLACK_REVIEW_LOOKBACK_DAYS * 86400
+    if live_urls is not None:
+        store["threads"] = {
+            url: t for url, t in store["threads"].items()
+            if float(t.get("ts") or 0) >= cutoff or url in live_urls
+        }
     store["requests"] = {
         url: req for url, req in store["requests"].items()
         if float(req.get("ts") or 0) >= cutoff
@@ -2725,6 +2734,20 @@ def _resolve_channels(store, names, token, api_get):
     return pending, ""
 
 
+def _slack_permalink(channel_id, ts):
+    return f"https://cloudbeds.slack.com/archives/{channel_id}/p{ts.replace('.', '')}"
+
+
+def _thread_wins(prev, ts_val, is_request):
+    if not prev:
+        return True
+    if prev.get("is_request") and not is_request:
+        return False
+    if is_request and not prev.get("is_request"):
+        return True
+    return ts_val > float(prev["ts"])
+
+
 def _sync_channel(store, name, token, user_id, now, api_get):
     entry = store["channels"][name]
     floor = now.timestamp() - SLACK_REVIEW_LOOKBACK_DAYS * 86400
@@ -2747,16 +2770,22 @@ def _sync_channel(store, name, token, user_id, now, api_get):
                 continue
             if ts_val > float(newest or 0):
                 newest = ts
-            req = parse_review_request(msg.get("text") or "")
+            text = msg.get("text") or ""
+            req = parse_review_request(text)
+            permalink = _slack_permalink(entry["id"], ts)
+            for url in {m.group(0) for m in PR_URL_RE.finditer(text)}:
+                if _thread_wins(store["threads"].get(url), ts_val, req is not None):
+                    store["threads"][url] = {
+                        "channel": name, "ts": ts, "permalink": permalink,
+                        "is_request": req is not None,
+                    }
             if not req or user_id not in req["reviewers"]:
                 continue
             prev = store["requests"].get(req["url"])
             if prev and float(prev["ts"]) >= ts_val:
                 continue
             store["requests"][req["url"]] = {
-                "channel": name, "ts": ts,
-                "permalink": f"https://cloudbeds.slack.com/archives/{entry['id']}"
-                             f"/p{ts.replace('.', '')}",
+                "channel": name, "ts": ts, "permalink": permalink,
                 "requested_by": req["requested_by"],
             }
         cursor = (data.get("response_metadata") or {}).get("next_cursor") or ""
@@ -2910,6 +2939,18 @@ def merge_slack_assigned(prs, slack_items):
     return prs
 
 
+def attach_slack_threads(prs, store):
+    """Stamp the known Slack thread onto every PR dict."""
+    for kind in PR_KINDS:
+        for pr in prs[kind]:
+            info = store["threads"].get(pr["url"]) or store["requests"].get(pr["url"])
+            if info:
+                pr["slack_permalink"] = info.get("permalink") or ""
+                pr["slack_channel"] = info["channel"]
+                pr["slack_ts"] = info["ts"]
+    return prs
+
+
 def fetch_all_prs():
     """(prs_by_kind, gh_err, slack_err). Never raises."""
     prs, gh_err = {}, ""
@@ -2927,7 +2968,9 @@ def fetch_all_prs():
         if token:
             slack_err = sync_slack_requests(store, channels, token, user_id, now)
         refresh_slack_pr_state(store, prs, now)
-        save_review_store(store, now=now)
+        attach_slack_threads(prs, store)
+        live_urls = None if gh_err else {p["url"] for k in PR_KINDS for p in prs[k]}
+        save_review_store(store, now=now, live_urls=live_urls)
         merge_slack_assigned(prs, slack_assigned_items(store))
     except Exception as exc:  # noqa: BLE001 - the dashboard must never crash on a fetch
         slack_err = slack_err or _first_line(exc, "slack failed")
