@@ -1374,6 +1374,17 @@ def format_date(iso_str):
         return iso_str[:14] if len(iso_str) >= 14 else iso_str
 
 
+def format_day(iso_str):
+    """Format ISO date to YY-MM-DD (local time) — the day bucket behind format_date."""
+    if not iso_str:
+        return ""
+    try:
+        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        return dt.astimezone().strftime("%y-%m-%d")
+    except (ValueError, TypeError):
+        return iso_str[:10]
+
+
 def format_age(iso_str):
     """Return human-readable age like '3d', '2w', '1mo'."""
     if not iso_str:
