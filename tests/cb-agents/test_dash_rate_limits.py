@@ -101,11 +101,11 @@ class FormatRateLimits(unittest.TestCase):
 class GetRateLimits(unittest.TestCase):
     def setUp(self):
         self._orig_file = dash.RATE_LIMITS_FILE
-        dash._rate_cache.update(segs=[], ts=0.0)
+        dash._rate_cache.update(segs=[], ts=float("-inf"))
 
     def tearDown(self):
         dash.RATE_LIMITS_FILE = self._orig_file
-        dash._rate_cache.update(segs=[], ts=0.0)
+        dash._rate_cache.update(segs=[], ts=float("-inf"))
 
     def test_reads_mirror_file(self):
         with tempfile.TemporaryDirectory() as d:
