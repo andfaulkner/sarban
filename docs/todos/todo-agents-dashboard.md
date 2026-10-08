@@ -502,3 +502,27 @@ smoke with and without `.env` (outputs under `tmp/`).
 Compromise: no live Slack call was made (no `SLACK_USER_TOKEN` configured), so
 the real `search.messages` response shape is only covered by fakes. Channels are
 searched sequentially and the first Slack error stops the remaining channels.
+
+## Status - 2026-10-08 - step: incremental Slack review sync + Claude Code token
+
+Changed (`scripts/cb-agents-dash.py`): dropped `search.messages` (the Claude Code
+token lacks `search:read`) and the per-PR `gh pr view`. `slack_token()` takes
+`SLACK_USER_TOKEN` (env/.env) else `claude_code_slack_token()` (macOS keychain
+item `Claude Code-credentials`, or `~/.claude/.credentials.json`; read-only, no
+refresh, expiry reported). New store `~/.claude/aiw-agents-slack-reviews.json`
+(`CB_AGENTS_SLACK_REVIEWS_CACHE`): identity (`auth.test` + `auth.teams.list`,
+once), channel name -> ID + `last_ts`, requests naming me, PR metadata/state.
+`sync_slack_requests` reads `conversations.history` from `last_ts` (else
+now-10d), cursor-paginated, `team_id` on every call, and only advances
+`last_ts` after a channel was fully read. `refresh_slack_pr_state` copies
+metadata from the gh searches, else one batched GraphQL call (50 per call) for
+unknown/OPEN URLs; MERGED/CLOSED/MISSING are tombstoned until pruned.
+`PR_REFRESH_SECS` is now 180.
+
+Verified: `py_compile`; `test_dash_prs.py` (115), nav (36), auto-refresh (16).
+Live smoke with the keychain token: first run 4 Slack calls, second run only
+`conversations.history` with `oldest=last_ts`; 12 requests tracked, 4 open rows.
+
+Compromise: history is read once per message, so a post edited later to add me
+as a reviewer is missed until it ages out. An expired Claude Code token shows
+`slack: ... reconnect slack` and the stored rows stay visible (stale).
