@@ -393,6 +393,8 @@ HEADER_SEGMENTS = [
 ]
 
 PRS_COL_CELLS = 8
+GROUP_COL_CELLS = 14
+GROUP_SEGMENT = ("Group          ", None, "group")
 
 
 def format_pr_count(n, expanded=False):
@@ -410,22 +412,34 @@ HIDEABLE_COLUMNS = [
     ("pin", "Pin"),
     ("prs", "PRs"),
     ("category", "Category"),
+    ("group", "Group (state grouping)"),
 ]
 
 
-def visible_segments(hidden=None):
+def visible_segments(hidden=None, show_group=False):
+    segs = HEADER_SEGMENTS
+    if show_group:
+        at = next(
+            i for i, seg in enumerate(segs) if seg[2] is None and seg[0] == "Name"
+        )
+        segs = segs[:at] + [GROUP_SEGMENT] + segs[at:]
     if not hidden:
-        return HEADER_SEGMENTS
-    return [seg for seg in HEADER_SEGMENTS if seg[2] not in hidden]
+        return segs
+    return [seg for seg in segs if seg[2] not in hidden]
 
 
-def sort_key_at_x(x, hidden=None):
+def _group_cell(row):
+    cell = fit_cells(row.get("group_name") or "", GROUP_COL_CELLS)
+    return cell + " " * (GROUP_COL_CELLS - display_width(cell) + 1)
+
+
+def sort_key_at_x(x, hidden=None, show_group=False):
     """
     Map a click x-position on the column-header row to a SORT_MODES key,
     or None for non-sortable segments. Clicks beyond the last label fall
     into the Name column (it visually extends to the screen edge).
     """
-    segs = visible_segments(hidden)
+    segs = visible_segments(hidden, show_group)
     pos = 0
     for label, key, _col_id in segs:
         end = pos + len(label)
@@ -435,11 +449,12 @@ def sort_key_at_x(x, hidden=None):
     return segs[-1][1] if x >= pos else None
 
 
-def job_row_parts(row, width, hidden=None):
+def job_row_parts(row, width, hidden=None, show_group=False):
     """
-    Build the five drawn parts of a job row - (prefix, state_text, mid,
-    cat_text, name_text) - with field widths matching HEADER_SEGMENTS so
-    every column lines up under its header. Hidden columns are omitted.
+    Build the six drawn parts of a job row - (prefix, state_text, mid,
+    cat_text, group_text, name_text) - with field widths matching
+    HEADER_SEGMENTS so every column lines up under its header. Hidden
+    columns are omitted; group_text is empty unless show_group.
     """
     if hidden is None:
         hidden = set()
@@ -481,9 +496,13 @@ def job_row_parts(row, width, hidden=None):
         cat = f"[{row['category']}]" if row["category"] else ""
     cat_text = f"{cat[:12]:12s} " if "category" not in hidden else ""
 
-    used = sum(display_width(p) for p in (prefix, state_text, mid, cat_text))
+    group_text = _group_cell(row) if show_group and "group" not in hidden else ""
+
+    used = sum(
+        display_width(p) for p in (prefix, state_text, mid, cat_text, group_text)
+    )
     name_text = fit_cells(row["name"], width - used)
-    return prefix, state_text, mid, cat_text, name_text
+    return prefix, state_text, mid, cat_text, group_text, name_text
 
 
 # ── Text-editor cursor movement (pure, testable) ───────────────────────────
@@ -1390,6 +1409,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "mem_kb": e.get("mem_kb"),
         "category": e["category"],
         "current": e.get("current", False),
+        "group_name": e.get("group_name", ""),
         "pinned": e["pinned"],
         "selectable": True,
         "indent": indent,
