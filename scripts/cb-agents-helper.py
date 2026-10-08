@@ -972,28 +972,61 @@ def read_roster():
         return {}
 
 
-def _read_process_table():
-    """Return (pid_to_rss, pid_to_children) from a single ps call."""
+def parse_cpu_time(text):
+    """Parse ps `time` ([[dd-]hh:]mm:ss[.cs]) into seconds; None if invalid."""
+    try:
+        days = 0
+        if "-" in text:
+            d, text = text.split("-", 1)
+            days = int(d)
+        fields = [float(p) for p in text.split(":")]
+        if not 1 <= len(fields) <= 3:
+            return None
+        secs = 0.0
+        for f in fields:
+            secs = secs * 60 + f
+        return days * 86400 + secs
+    except ValueError:
+        return None
+
+
+def read_process_table():
+    """Return (procs, children) from a single ps call.
+
+    procs[pid] = {"ppid", "rss" (KB), "cpu" (cumulative seconds), "comm"}.
+    """
     try:
         out = subprocess.check_output(
-            ["ps", "-eo", "pid=,ppid=,rss="],
+            ["ps", "-eo", "pid=,ppid=,rss=,time=,comm="],
             text=True, stderr=subprocess.DEVNULL,
         )
     except (subprocess.CalledProcessError, OSError):
         return {}, {}
-    rss_map = {}
+    procs = {}
     children = {}
     for line in out.strip().splitlines():
-        parts = line.split()
-        if len(parts) < 3:
+        parts = line.split(None, 4)
+        if len(parts) < 4:
             continue
         try:
             pid, ppid, rss = int(parts[0]), int(parts[1]), int(parts[2])
         except ValueError:
             continue
-        rss_map[pid] = rss
+        cpu = parse_cpu_time(parts[3])
+        procs[pid] = {
+            "ppid": ppid,
+            "rss": rss,
+            "cpu": cpu or 0.0,
+            "comm": parts[4] if len(parts) > 4 else "",
+        }
         children.setdefault(ppid, []).append(pid)
-    return rss_map, children
+    return procs, children
+
+
+def _read_process_table():
+    """Return (pid_to_rss, pid_to_children) from a single ps call."""
+    procs, children = read_process_table()
+    return {pid: p["rss"] for pid, p in procs.items()}, children
 
 
 def get_tree_rss_kb(pid, rss_map, children):
