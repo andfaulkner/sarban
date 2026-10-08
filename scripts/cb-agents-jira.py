@@ -752,12 +752,10 @@ def base_jql(watched=(), done_days=JIRA_DONE_DAYS):
     return "%s AND %s%s" % (_who_clause(watched), window, _JQL_ORDER)
 
 
-def incremental_jql(cached_keys, since_epoch, watched=()):
+def incremental_jql(cached_keys, since_epoch, now, watched=()):
     keys = list(dict.fromkeys(list(cached_keys) + list(watched)))
-    stamp = datetime.datetime.fromtimestamp(
-        since_epoch - 120, datetime.timezone.utc
-    ).strftime("%Y-%m-%d %H:%M")
-    return '%s AND updated >= "%s"%s' % (_who_clause(keys), stamp, _JQL_ORDER)
+    minutes = max(1, math.ceil((now - since_epoch) / 60) + 2)
+    return "%s AND updated >= -%dm%s" % (_who_clause(keys), minutes, _JQL_ORDER)
 
 
 def plan_sync(cache, now, visible, refresh_secs=None, offtab_secs=None, full_secs=None):
@@ -880,7 +878,7 @@ def perform_sync(client, cache, kind, config, now=time.time, done_days=None, wat
             result["identity"] = identity
         since = parse_jira_time(cache.get("synced_at"))
         if kind == "incremental" and since is not None:
-            jql = incremental_jql(list(cache.get("issues") or {}), since, watched)
+            jql = incremental_jql(list(cache.get("issues") or {}), since, t, watched)
         else:
             kind = result["kind"] = "full"
             jql = base_jql(watched, jira_done_days() if done_days is None else done_days)
