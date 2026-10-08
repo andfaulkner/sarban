@@ -118,6 +118,7 @@ COMMANDS=(
   "agents:Interactive agent dashboard TUI (Claude jobs and Devin sessions):cb-agents"
   "agents-cli:Manage Claude jobs and Devin sessions (list, tag, archive, restore, zombies):cb-agents"
   "prs:Print the PRs tab with linked jobs (from cache; --filter Q to narrow):cb-agents-dash.py"
+  "jira:Print your Jira board by column (from cache; --filter Q, --hyperlinks always|never):cb-agents-dash.py"
   "bg:Launch a categorized background agent ([--devin] CAT name prompt):bg"
   "help:Show this help message:"
 )
@@ -223,6 +224,9 @@ run_command() {
       ;;
     prs)
       exec python3 "$SCRIPTS_DIR/cb-agents-dash.py" --render --tab prs --prs-from-cache --expand-prs "$@"
+      ;;
+    jira)
+      exec python3 "$SCRIPTS_DIR/cb-agents-dash.py" --render --tab jira --jira-from-cache "$@"
       ;;
     bg)
       exec "$SCRIPTS_DIR/cb-bg" "$@"
@@ -760,7 +764,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
