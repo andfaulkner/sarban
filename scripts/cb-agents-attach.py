@@ -37,13 +37,13 @@ supervisor (`--devin --tmux-detach`) runs inside the pane.
 
 Devin's TUI treats ← as a plain cursor move: nothing to detect in its
 output, and it repaints only the cells that changed, so the prompt line is
-not even redrawn. The supervisor therefore PROBES on ←: it sends Ctrl-L,
-which makes Devin redraw just its input area (the conversation is
-untouched), and holds the output. The redraw decides the outcome:
+not even redrawn. The supervisor therefore READS THE SCREEN on ←: inside
+tmux, `tmux capture-pane` returns exactly what the pane shows, and the
+last prompt line (`❭ …`) says what the ← means:
 - idle placeholder ("Ask Devin to build features, …"): the prompt is empty
-  and Devin is idle -> the held bytes are dropped and Ctrl-D is sent —
-  Devin's clean quit (~0.2 s; SIGTERM is the fallback). The tmux session
-  ends with it and the wrapper relaunches the dashboard;
+  and Devin is idle -> Ctrl-D is sent — Devin's clean quit (~0.2 s;
+  SIGTERM is the fallback). The tmux session ends with it and the wrapper
+  relaunches the dashboard;
 - busy placeholder ("Guide Devin while it works"): empty prompt mid-turn ->
   the tmux client is detached; Devin keeps running inside tmux, the row
   shows as open, and re-opening it reattaches;
@@ -51,10 +51,17 @@ untouched), and holds the output. The redraw decides the outcome:
   `devin-<id>`), ← only detaches the client that pressed it — idle or busy —
   so the other tab keeps its Devin; a root-table binding records the
   pressing client (`@cb_last_client`) before forwarding the arrow.
-- neither (text in the prompt): the redraw is released and the ← is
-  forwarded, so cursor movement and history recall via ↑ behave normally.
-Without tmux (or outside our tmux session) a busy ← is forwarded as before
-and Ctrl-D still quits by hand.
+- neither (text in the prompt, or no prompt line on screen): the ← is
+  forwarded unchanged, so cursor movement and history recall via ↑
+  behave normally.
+Without tmux (no `tmux` binary, or the capture fails) the supervisor falls
+back to PROBING: it sends Ctrl-L and holds Devin's redraw until a
+placeholder shows or it goes quiet, then releases it and forwards the ←.
+That fallback is cosmetic-lossy: Devin's Ctrl-L clears the whole screen
+(ESC[1;1H ESC[J, measured on 3000.11.3) and repaints only its input box
+and footer, so any conversation text above the prompt is wiped — which is
+why the screen read comes first. Without tmux a busy ← is forwarded and
+Ctrl-D still quits by hand.
 
 Blank first paint: `claude attach` occasionally opens on an empty thread
 view (just the prompt line). It never reproduced headlessly and matches
@@ -406,7 +413,9 @@ def claude_child_env(env=None):
 # works" — which deliberately does not match, so ← never aborts a turn.
 DEVIN_IDLE_PLACEHOLDER = b"Ask Devin to build features, fix bugs, or work on your code"
 
-# Ctrl-L: Devin redraws its input area only (no clear, conversation kept).
+# Ctrl-L: Devin repaints its input area — after clearing the whole screen
+# (ESC[1;1H ESC[J on 3000.11.3), which wipes the conversation above the
+# prompt. Only used as the fallback when the pane cannot be read.
 DEVIN_PROBE = b"\x0c"
 # Placeholder Devin shows in an empty prompt while a turn is running.
 DEVIN_BUSY_PLACEHOLDER = b"Guide Devin while it works"
@@ -416,14 +425,71 @@ DEVIN_QUIT = b"\x04"
 # How long Devin gets to exit on Ctrl-D before SIGTERM (measured ~0.2 s).
 DEVIN_QUIT_GRACE_S = 3.0
 
+# Glyph Devin's TUI puts in front of the prompt line (U+276D).
+DEVIN_PROMPT_GLYPH = "\u276d"
+
+
+def _placeholder_shown(shown, placeholder):
+    """True if `shown` (the prompt line after the glyph) is the placeholder,
+    allowing a narrow pane to have truncated it."""
+    return shown.startswith(placeholder) or (
+        len(shown) >= 16 and placeholder.startswith(shown))
+
+
+def devin_prompt_state(text, idle=DEVIN_IDLE_PLACEHOLDER,
+                       busy=DEVIN_BUSY_PLACEHOLDER):
+    """What Devin's prompt shows on a captured screen: "idle" (empty prompt,
+    idle placeholder), "busy" (empty prompt, mid-turn placeholder), "text"
+    (something typed) or None when no prompt line is visible. The LAST line
+    starting with the prompt glyph is the input box — the conversation
+    above it may quote the placeholder itself."""
+    if isinstance(idle, bytes):
+        idle = idle.decode("utf-8", "replace")
+    if isinstance(busy, bytes):
+        busy = busy.decode("utf-8", "replace")
+    prompt = None
+    for line in text.splitlines():
+        if line.lstrip().startswith(DEVIN_PROMPT_GLYPH):
+            prompt = line.lstrip()[len(DEVIN_PROMPT_GLYPH):].strip()
+    if prompt is None:
+        return None
+    if _placeholder_shown(prompt, idle):
+        return "idle"
+    if _placeholder_shown(prompt, busy):
+        return "busy"
+    return "text"
+
+
+def pane_text():
+    """Text currently shown on this tmux pane (`tmux capture-pane`), or
+    None when it cannot be read (not inside tmux, server gone, timeout)."""
+    pane = os.environ.get("TMUX_PANE")
+    if not pane:
+        return None
+    try:
+        out = subprocess.run(["tmux", "capture-pane", "-p", "-t", pane],
+                             capture_output=True, text=True, timeout=2)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return out.stdout if out.returncode == 0 else None
+
 
 class DevinGate:
     """
     Decides what a left arrow means in a Devin session.
 
-    on_input: a ← is not forwarded straight away. The gate enters a probe:
-    it emits ("send", DEVIN_PROBE) (Ctrl-L), remembers the ← and anything
-    typed after it in `pending_input`, and HOLDS the child's output.
+    on_input: with a `screen` callable (tmux capture-pane), a ← is decided
+    on the spot from the prompt line it shows (devin_prompt_state): idle
+    placeholder -> ("quit",) (or ("detach",) when `shared()`), busy
+    placeholder -> ("detach",) when `detach` is on, anything else -> the ←
+    is forwarded unchanged. Nothing is sent to Devin and nothing is held.
+    Bytes typed before the ← in the same read make the prompt non-empty,
+    so that case is forwarded too rather than judged from a stale screen.
+
+    Without `screen` (or when it returns None) the gate falls back to a
+    probe: it emits ("send", DEVIN_PROBE) (Ctrl-L), remembers the ← and
+    anything typed after it in `pending_input`, and HOLDS the child's
+    output.
 
     on_output / on_tick while probing:
     - the idle placeholder appears (ANSI-stripped, across chunks) ->
@@ -455,6 +521,7 @@ class DevinGate:
         busy_placeholder=DEVIN_BUSY_PLACEHOLDER,
         detach=False,
         shared=None,
+        screen=None,
     ):
         self.probe_s = probe_s
         self.quiet_s = quiet_s
@@ -464,6 +531,7 @@ class DevinGate:
         self.busy_placeholder = busy_placeholder
         self.detach = detach
         self.shared = shared
+        self.screen = screen
 
         self.probing = False
         self.quit = False
@@ -490,6 +558,10 @@ class DevinGate:
         if idx < 0:
             return [("send", data)]
         before, rest = data[:idx], data[idx:]
+        if self.screen is not None:
+            decided = self._decide_from_screen(before, rest)
+            if decided is not None:
+                return decided
         self.probing = True
         self.probe_started = now
         self.last_output = 0.0
@@ -499,6 +571,27 @@ class DevinGate:
         actions = [("send", before)] if before else []
         actions.append(("send", DEVIN_PROBE))
         return actions
+
+    def _decide_from_screen(self, before, rest):
+        """Settle a ← from the captured pane text; None means the screen
+        could not be read and the probe should run instead."""
+        if before:
+            return [("send", before + rest)]  # prompt is about to get text
+        try:
+            text = self.screen()
+        except Exception:
+            text = None
+        if text is None:
+            return None
+        state = devin_prompt_state(text, self.placeholder, self.busy_placeholder)
+        if state == "idle":
+            if self.detach and self.shared and self.shared():
+                return [("detach",)]
+            self.quit = True
+            return [("quit",)]
+        if state == "busy" and self.detach:
+            return [("detach",)]
+        return [("send", rest)]
 
     def on_output(self, data: bytes, now: float):
         """Child output -> actions ("write" to the terminal, "quit", "detach")."""
@@ -1081,11 +1174,12 @@ def main(argv=None):
         if args.job_id or not devin_argv:
             parser.error("--devin takes no job id and needs the Devin "
                          "command after -- (e.g. -- devin --resume <id>)")
-        can_detach = (args.tmux_detach and os.environ.get("TMUX_PANE")
-                      and shutil.which("tmux"))
+        in_tmux = bool(os.environ.get("TMUX_PANE") and shutil.which("tmux"))
+        can_detach = args.tmux_detach and in_tmux
         child, gate = devin_argv, DevinGate(
             detach=bool(can_detach),
             shared=session_is_shared if can_detach else None,
+            screen=pane_text if in_tmux else None,
         )
     else:
         if not args.job_id:
