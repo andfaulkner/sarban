@@ -5030,20 +5030,24 @@ class Dashboard:
         if not self.rows:
             self.scroll = 0
             return
+        if getattr(self, "show_full_name", False) or getattr(
+            self, "expanded_names", None
+        ):
+            height = lambda i: self._row_height(i, w)
+        else:
+            height = lambda i: 1
         if self.cursor < self.scroll:
             self.scroll = self.cursor
         while (
             self.scroll < self.cursor
-            and sum(
-                self._row_height(i, w)
-                for i in range(self.scroll, self.cursor + 1)
-            ) > avail
+            and sum(height(i) for i in range(self.scroll, self.cursor + 1))
+            > avail
         ):
             self.scroll += 1
         cap = 0
         total = 0
         for i in range(len(self.rows) - 1, -1, -1):
-            total += self._row_height(i, w)
+            total += height(i)
             if total >= avail:
                 cap = i if total == avail else min(i + 1, len(self.rows) - 1)
                 break
