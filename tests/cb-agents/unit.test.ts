@@ -1752,7 +1752,7 @@ for label, key, _ in mod.HEADER_SEGMENTS:
 row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
        "age": "<1d", "mem": "42M", "category": "PAYM", "pinned": False,
        "name": "Some job", "indent": 0}
-prefix, state_text, mid, cat_text, name_text = mod.job_row_parts(row, 120)
+prefix, state_text, mid, cat_text, group_text, name_text = mod.job_row_parts(row, 120)
 full = prefix + state_text + mid + cat_text + name_text
 ok = (
     len(prefix) == offs["State"]
