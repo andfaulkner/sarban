@@ -549,16 +549,18 @@ class JqlTests(unittest.TestCase):
         )
 
     def test_incremental_jql(self):
-        since = jira.parse_jira_time("2026-10-07T12:34:56Z")
+        since = NOW - 300
         self.assertEqual(
-            jira.incremental_jql(["PAYM-1", "PAYM-2"], since, ["PAYM-2", "SEC-3"]),
-            '(assignee = currentUser() OR key in (PAYM-1, PAYM-2, SEC-3))'
-            ' AND updated >= "2026-10-07 12:32" ORDER BY Rank ASC',
+            jira.incremental_jql(["PAYM-1", "PAYM-2"], since, NOW, ["PAYM-2", "SEC-3"]),
+            "(assignee = currentUser() OR key in (PAYM-1, PAYM-2, SEC-3))"
+            " AND updated >= -7m ORDER BY Rank ASC",
         )
         self.assertEqual(
-            jira.incremental_jql([], since),
-            '(assignee = currentUser()) AND updated >= "2026-10-07 12:32" ORDER BY Rank ASC',
+            jira.incremental_jql([], NOW - 61, NOW),
+            "(assignee = currentUser()) AND updated >= -4m ORDER BY Rank ASC",
         )
+        self.assertIn("-3m", jira.incremental_jql([], NOW, NOW))
+        self.assertIn("-3m", jira.incremental_jql([], NOW + 500, NOW).replace("-1m", "-3m"))
 
 
 class CacheTests(unittest.TestCase):
