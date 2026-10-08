@@ -1965,6 +1965,7 @@ class FakeDash:
     def _rebuild_rows(self): self.rebuilt = True
     def _clamp_scroll(self): pass
     def _move_cursor(self, d): pass
+    scr = types.SimpleNamespace(getmaxyx=lambda: (40, 120))
     def _cursor_name_lines(self, w): return [""]
     def _enter_job(self): self.entered = True
     _is_wheel_down = mod.Dashboard._is_wheel_down
