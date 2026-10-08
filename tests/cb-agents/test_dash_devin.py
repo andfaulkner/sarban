@@ -349,6 +349,12 @@ class TestSidecarHelpers(unittest.TestCase):
             _mem_map_thread = None
             _mem_map_rerun = False
 
+            def _recompute_pr_links(self):
+                pass
+
+            def _start_pr_link_scan(self):
+                pass
+
         sidecar = {"gone": {"backend": "devin", "archivedAt": "2025-01-01"}}
         d = Reloader()
         with mock.patch.object(dash._helper, "read_jobs", return_value=[]), \
@@ -365,6 +371,12 @@ class MemMapDash:
     _poll_mem_map = dash.Dashboard._poll_mem_map
     _select_by_id = dash.Dashboard._select_by_id
     _clamp_scroll = dash.Dashboard._clamp_scroll
+
+    def _recompute_pr_links(self):
+        pass
+
+    def _start_pr_link_scan(self):
+        pass
 
     def __init__(self):
         self.jobs_dir = Path("/nonexistent")
