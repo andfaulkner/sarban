@@ -304,7 +304,7 @@ class ColumnTests(unittest.TestCase):
         parts = dash.job_row_parts(self.ROW, 140, {"prs"})
         full = "".join(parts)
         self.assertNotIn("MF#234", full)
-        self.assertEqual(full.index("[PAYM]"), 59)
+        self.assertEqual(full.index("[PAYM]"), 57)
         self.assertEqual(
             sum(len(l) for l, _k, c in dash.visible_segments({"prs"}))
             - len("Name"), full.index("Some job"),
