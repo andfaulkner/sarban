@@ -23,6 +23,7 @@ const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
+const DASH_PR_GROUPING_TESTS = join(__dirname, "test_dash_pr_grouping.py");
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
@@ -1032,6 +1033,12 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
+  it("PR grouping, pr: filter, prs sort and PRs-cell click unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PR_GROUPING_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
   it("cb-agents-devin-statusline.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
     execaSync("python3", ["-m", "py_compile", DEVIN_STATUSLINE]);
@@ -1651,7 +1658,7 @@ checks = [
     (0, None), (1, None), (10, None),  # Icon / Sel / ID: not sortable
     (19, "state"), (28, "date"),
     (43, "age"), (49, "mem"),        # Age and Mem sortable
-    (54, None), (59, None),        # Pin and PRs not sortable
+    (54, None), (59, "prs"),       # Pin not sortable; PRs sorts by first PR
     (77, "category"), (90, "name"),
     (200, "name"),                 # far right falls into Name
 ]
