@@ -24,6 +24,7 @@ const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
 const DASH_FULL_NAME_TESTS = join(__dirname, "test_dash_full_name.py");
+const DASH_SEARCH_TESTS = join(__dirname, "test_dash_search.py");
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
@@ -1039,6 +1040,12 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
+  it("search -term exclusion unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_SEARCH_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
   it("cb-agents-devin-statusline.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
     execaSync("python3", ["-m", "py_compile", DEVIN_STATUSLINE]);
@@ -1095,6 +1102,18 @@ describe("dash", () => {
 
     const { stdout } = await runDash(
       "--render-json", "--filter", "pay",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].name).toBe("Fix payment bug");
+  });
+
+  it("filter excludes -terms", async () => {
+    makeJob("aaaa1111", { name: "Fix payment bug" });
+    makeJob("bbbb2222", { name: "Payment slack sync" });
+
+    const { stdout } = await runDash(
+      "--render-json", "--filter", "pay -slack",
     );
     const rows = JSON.parse(stdout);
     expect(rows).toHaveLength(1);
