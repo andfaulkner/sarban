@@ -1263,3 +1263,116 @@ The chain runs for hours and was deliberately not awaited here. To follow it:
 With `--stop-on-fail` the chain halts at the first step that does not end
 with a `result:` line or reports failure; each phase appends its own dated
 status section here as it completes. Nothing was committed by this step.
+
+## Status — 2026-10-08 — step 1: Phase 1 - data layer + read-only kanban tab + ./cb jira
+
+Built on branch `feat/NOTICKET-agents-jira-tab` (from `feat/add-devin` HEAD
+`1691403`). Commits `42e8d72` … `936fe90` plus the closing docs commit; the
+workspace has an auto-committer that committed each file as it landed, so the
+history is many small `feat:` / `test:` / `refactor:` commits rather than one
+`feat(agents):` commit - every line is under 100 chars and carries no AI
+trailer; history was not rewritten.
+
+What was built:
+
+- `scripts/cb-agents-jira.py` (~950 lines, curses-free, imported by the dash
+  via importlib like the helper; it does NOT import the helper - credentials
+  come through `jira_credentials(env_value)` with `_helper.env_value` passed
+  in). `JiraClient` (`request` / `get` / `put` / `post` / `myself` / `search`
+  paging over `nextPageToken` + `isLast` / `issue`; statuses returned, never
+  raised; `JiraError(kind="net"|"timeout")` for transport; 429 `Retry-After`
+  and `X-RateLimit-Remaining: 0` + `X-RateLimit-Reset` → `client.retry_at`;
+  paging stops once `retry_at` is set and flags `search_incomplete`),
+  `error_kind`, `normalize_issue`, `DEFAULT_COLUMNS` / `default_columns` /
+  `default_columns_config` / `load_columns_config` (required ids back-filled),
+  `column_for` (Flagged → blocked, done-category → done, else other),
+  `filter_matches` (free text + `-word`, substring), `build_board` →
+  `{"columns": [{id,title,cards}], "counts": {col_id: n}, "total": n}` with
+  cards = issue + `col` / `tier` / `ghost` / `status_badge`, `card_lines`
+  (2-line and 1-line cards, badges dropped from the right, key never),
+  `format_board_plain` (OSC 8 `\x1b]8;;url\x1b\\KEY\x1b]8;;\x1b\\`),
+  `fresh_cache` / `load_jira_cache` / `save_jira_cache` (atomic) /
+  `load_jira_pins`, `base_jql`, `incremental_jql`, `plan_sync`,
+  `record_sync_error` (net back-off 120→240→480→900), `merge_sync` (ghost
+  detection: full-sync vanish of a mine/watched key, incremental reassign),
+  `perform_sync` (runs HTTP; returns a result dict), `apply_sync_result`
+  (merge or record error + save; returns the flash text), `error_status_text`,
+  `JiraState(cache, columns, hidden, collapsed, pins, client)`. Env overrides:
+  `CB_AGENTS_JIRA_CACHE`, `_COLUMNS`, `_BASE_URL`, `_REFRESH_SECS`,
+  `_OFFTAB_REFRESH_SECS` (new, 600), `_FULL_SYNC_SECS`, `_DONE_DAYS`,
+  `_GHOST_TTL_MINS`.
+- `scripts/cb-agents-helper.py`: `read_env_file` / `workspace_env_path` /
+  `env_value` moved here; the dash aliases them (`_env_value`).
+- `scripts/cb-agents-dash.py`: `TAB_JIRA`, `TABS` of three, `3` / `[` / `]`,
+  `1:Jobs  2:PRs  3:Jira` strip, `_tab_state` fifth slot `(jira_col,
+  jira_row)` (legacy 4-tuples accepted), `_init_jira`, `_start_jira_sync(kind,
+  announce, force)` / `_poll_jira_sync` / `_jira_sync_in_flight` on the idle
+  tick, `_maybe_auto_refresh` Jira branch, `_draw_jira` (horizontal scroll via
+  `_jira_layout`, `‹` / `›` markers, per-column `jira_vscroll` via
+  `_jira_card_vscroll`, `jira_hits` for the mouse), `_jira_title_counts` /
+  `_jira_title_opts`, `_handle_jira_key`, `_jira_move_row` / `_jira_move_col`
+  (nearest screen y), `_jira_cursor_card` / `_jira_cursor_key` /
+  `_jira_select_key` / `_jira_clamp`, `_jira_targets`, `_jira_toggle_select`,
+  `_action_jira_open`, `_action_jira_copy`, `_jira_mouse`,
+  `_settings_jira_columns` (S → "Jira columns", pref `jira_hidden_columns`),
+  `HELP_JIRA_SECTIONS`, `JIRA_FOOTER`, `--jira-from-cache`, `--hyperlinks`,
+  the `--render --tab jira` branch in `main()`.
+- `cb`: `jira)` case, help row, no-setup-check entry. `CLAUDE.md`: file-map
+  row, command-table row, runtime-state sentence.
+
+Tests: `tests/cb-agents/fake_jira.py` (opener + `serve()` http.server mode,
+`fail_next`, `rate_limit`, `set_headers`, `incremental_keys`),
+`fixtures/jira-issue-v2.json` (one live GET of PAYM-17456, scrubbed; Flagged /
+Sprint / Feature Flag were null on the real ticket and were added by hand),
+`test_jira_client.py` 31, `test_jira_board.py` 65, `test_dash_jira.py` 44, all
+wired into `unit.test.ts` with `CB_AGENTS_JIRA_CACHE` / `_COLUMNS` /
+`CB_AGENTS_ENV_FILE` set to temp paths. `npx vitest run --project cb-agents`:
+181 passed (the pre-chain baseline was 178 on this branch, not the 174 the
+plan quotes; +3 new `it`s). `./cb jira --hyperlinks never` with no cache prints
+`No Jira cache yet - open ./cb agents and press 3` to stderr, exit 0.
+
+Assumptions / deviations from the plan:
+
+- **Incremental JQL uses a relative window** `updated >= -Nm` (N = minutes
+  since `synced_at` + 2) instead of an absolute `"yyyy-MM-dd HH:mm"` stamp:
+  Jira evaluates absolute stamps in the user's profile timezone, which would
+  have skipped recent updates for anyone not on UTC.
+- A v2 `assignee` carries no `emailAddress`; `normalize_issue` stores
+  `{accountId, displayName}` only.
+- Off-tab auto-sync (600 s) runs only once the Jira tab has been shown in this
+  process or a cache with `synced_at` exists, so a user who never opens the tab
+  pays nothing.
+- A forced sync happens only through `r` / `R` (they clear the recorded error
+  first); the empty-cache "full" sync is decided by `plan_sync`, so an auth /
+  rate block is never bypassed by the idle tick.
+- `r` / `R` with no credentials flash the hint and make no call.
+- `search_incomplete` (paging stopped by a 429 mid-way) is reported as a rate
+  error rather than merged as a partial full sync (which would have ghosted
+  every missing ticket).
+- Ghosts (phase 1 = detection only) stay in `cache["issues"]` and render dim
+  with `↷ <name>` in the column of their last status; they are dropped on the
+  next full sync that does not see them as mine. TTL / `H` are phase 3.
+- `test_dash_prs.py::TabSwitchTests.test_keys_switch_and_wrap` was updated for
+  the three-tab cycle (the only change in that file).
+- `JIRA_FOOTER` is ~110 cells and is clipped to the width like the other
+  footers (at 80 columns `r=sync` is off-screen).
+- The `cb` help string and the CLAUDE.md row avoid a bare `|` inside the table.
+
+For phase 2 (expand / edit description, comments):
+
+- Card height is the constant `JIRA_CARD_LINES` (2) in `_draw_jira`,
+  `_jira_card_vscroll` (cards per screen = `avail // JIRA_CARD_LINES`), the
+  `jira_hits` rectangles and the PgUp/PgDn page size; expanding needs a
+  per-card height function in all four places. `jira_expanded` (set of keys)
+  already exists on the Dashboard and is restored in `_init_jira`.
+- Cursor = `jira_col` (index into `jira_board["columns"]`) + `jira_row[col_id]`;
+  use `_jira_cursor_card()` / `_jira_cursor_key()` / `_jira_select_key(key)`.
+  Rebuild via `_rebuild_rows()` (sets `self.rows = []` and
+  `self.jira_board = self._jira_build_board()`).
+- Writes should go through `JiraClient.put` / `post` (exist, untested against
+  the fake yet) and follow with `client.issue(key, jira_fields(...))` +
+  `normalize_issue` merged into `self.jira.cache["issues"]` then
+  `save_jira_cache`.
+- `render_wiki_lines` does not exist yet (phase 2); `card_lines` draws no
+  description text.
+- `JiraState.collapsed` is loaded from `jira_collapsed_columns` but unused.
