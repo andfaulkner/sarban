@@ -104,10 +104,12 @@ class AbbrevTests(unittest.TestCase):
         self.assertEqual(dash.pr_short_label(url("mfd-folio", 234), ab), "MF#234")
         self.assertEqual(dash.pr_short_label(url("other-repo", 5), ab), "OR#5")
 
-    def test_format_job_prs_limits_to_two(self):
+    def test_format_job_prs_labels_all(self):
         ab = {"mfd-folio": "MF", "mfd-core": "MCor"}
         urls = [url("mfd-folio", 234), url("mfd-core", 2674), url("mfd-core", 9)]
-        self.assertEqual(dash.format_job_prs(urls, ab), "MF#234, MCor#2674")
+        self.assertEqual(
+            dash.format_job_prs(urls, ab), "MF#234, MCor#2674, MCor#9"
+        )
         self.assertEqual(dash.format_job_prs([], ab), "")
 
 
@@ -290,26 +292,38 @@ class ToggleTests(unittest.TestCase):
 class ColumnTests(unittest.TestCase):
     ROW = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
            "age": "<1d", "mem": "42M", "category": "PAYM", "pinned": False,
-           "name": "Some job", "indent": 0, "prs_text": "MF#234, MCor#2674"}
+           "name": "Some job", "indent": 0,
+           "prs": [url("mfd-folio", 234), url("mfd-core", 2674)]}
 
     def test_alignment(self):
         offs, pos = {}, 0
         for label, _k, _c in dash.HEADER_SEGMENTS:
             offs[label.strip() or "margin"] = pos
             pos += len(label)
-        self.assertEqual(len(dash.HEADER_SEGMENTS[-3][0]), 20)
+        self.assertEqual(len(dash.HEADER_SEGMENTS[-3][0]), 9)
         parts = dash.job_row_parts(self.ROW, 140)
         full = "".join(parts)
-        self.assertEqual(full.index("MF#234"), offs["PRs"])
+        self.assertEqual(full.index("▸ 2 PRs"), offs["PRs"])
         self.assertEqual(full.index("[PAYM]"), offs["Category"])
         self.assertEqual(full.index("Some job"), offs["Name"])
         self.assertEqual(dash.sort_key_at_x(offs["PRs"]), None)
         self.assertEqual(dash.sort_key_at_x(offs["Category"]), "category")
 
+    def test_pr_count_cell(self):
+        self.assertEqual(dash.format_pr_count(0), "")
+        self.assertEqual(dash.format_pr_count(1), "▸ 1 PR")
+        self.assertEqual(dash.format_pr_count(3, True), "▾ 3 PRs")
+        empty = "".join(dash.job_row_parts(dict(self.ROW, prs=[]), 140)[:3])
+        filled = "".join(dash.job_row_parts(self.ROW, 140)[:3])
+        self.assertEqual(
+            empty[len(filled) - len("▸ 2 PRs") - 1:][:dash.PRS_COL_CELLS + 1],
+            " " * (dash.PRS_COL_CELLS + 1),
+        )
+
     def test_hidden(self):
         parts = dash.job_row_parts(self.ROW, 140, {"prs"})
         full = "".join(parts)
-        self.assertNotIn("MF#234", full)
+        self.assertNotIn("PRs", full)
         self.assertEqual(full.index("[PAYM]"), 57)
         self.assertEqual(
             sum(len(l) for l, _k, c in dash.visible_segments({"prs"}))
@@ -331,6 +345,47 @@ class ColumnTests(unittest.TestCase):
             pr_abbrevs={"mfd-folio": "MF"},
         )
         self.assertEqual([r["id"] for r in rows], ["a"])
+
+
+class JobPrRowTests(unittest.TestCase):
+    U1 = url("mfd-folio", 234)
+    U2 = url("mfd-folio", 235)
+
+    def rows(self, **kw):
+        return dash.prepare_rows(
+            [job("a", "alpha")], {}, set(), pr_links={"a": [self.U1, self.U2]},
+            pr_abbrevs={"mfd-folio": "MF"}, **kw,
+        )
+
+    def test_collapsed_has_no_children(self):
+        rows = self.rows()
+        self.assertEqual([r["kind"] for r in rows], [dash.ROW_JOB])
+        self.assertFalse(rows[0]["prs_expanded"])
+
+    def test_expanded_children_follow_job(self):
+        rows = self.rows(
+            expanded_job_prs={"a"}, pr_titles={self.U1: "Folio fix"}
+        )
+        self.assertTrue(rows[0]["prs_expanded"])
+        kids = rows[1:]
+        self.assertEqual([r["kind"] for r in kids], [dash.ROW_JOB_PR] * 2)
+        self.assertEqual([r["job_id"] for r in kids], ["a", "a"])
+        self.assertEqual(kids[0]["name"], "mfd-folio#234")
+        self.assertEqual(kids[0]["title"], "Folio fix")
+        self.assertEqual(kids[1]["title"], "")
+        self.assertEqual(kids[0]["id"], f"jobpr:a:{self.U1}")
+        prefix, _label, _title = dash.job_pr_row_parts(kids[0], 120)
+        self.assertEqual(prefix, "     ├ ")
+        plain = dash.format_row_plain(kids[0])
+        self.assertIn("mfd-folio#234", plain)
+        self.assertIn("Folio fix", plain)
+
+    def test_transcript_source_note(self):
+        rows = dash.prepare_rows(
+            [job("a", "alpha")], {}, set(), pr_links={"a": [self.U1]},
+            pr_sources={"a": {self.U1: "transcript"}}, expanded_job_prs={"a"},
+        )
+        self.assertIn("~transcript", rows[1]["name"] + dash.format_row_plain(rows[1]))
 
 
 def enriched(jid, name="job", state="done"):
@@ -432,8 +487,14 @@ class RenderCliTests(unittest.TestCase):
         )
         return out.stdout
 
-    def test_jobs_render_shows_pr_label(self):
-        self.assertIn("MF#234", self.render("--render"))
+    def test_jobs_render_shows_pr_count_and_expands(self):
+        out = self.render("--render")
+        self.assertIn("▸ 1 PR", out)
+        self.assertNotIn("MF#234", out)
+        out = self.render("--render", "--expand-job-prs")
+        self.assertIn("▾ 1 PR", out)
+        self.assertIn("├", out)
+        self.assertIn("mfd-folio#234", out)
 
     def test_prs_render_expands_linked_jobs(self):
         prs = {k: [] for k in dash.PR_KINDS}
@@ -560,9 +621,99 @@ class DashboardFlowTests(unittest.TestCase):
             self.assertEqual(d.pr_links_by_job, {"jobaaaa1": [self.P1]})
             self.assertIn("Linked 1 job(s) → mfd#1", d.flash_msg)
             self.assertEqual(d.rows[d.cursor]["prs_text"], "M#1")
+            self.assertEqual(d.rows[d.cursor]["prs"], [self.P1])
             d._action_link_pr()
         self.assertEqual(self.sidecar_on_disk(d), {})
         self.assertIn("Unlinked 1", d.flash_msg)
+
+    P2 = url("mfd", 2)
+
+    def jobs_dash(self, expanded=False):
+        d = make_dash(dash.TAB_JOBS)
+        d.sidecar["jobaaaa1"] = {"prLinks": [self.P1, self.P2]}
+        if expanded:
+            d.expanded_job_prs = {"jobaaaa1"}
+        d._recompute_pr_links()
+        d._rebuild_rows()
+        return d
+
+    def child_index(self, d):
+        return next(
+            i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_JOB_PR
+        )
+
+    def test_toggle_job_prs_with_e_and_collapse(self):
+        d = self.jobs_dash()
+        d.cursor = 0
+        d._toggle_expand()
+        self.assertEqual(d.expanded_job_prs, {"jobaaaa1"})
+        self.assertEqual(
+            [r["kind"] for r in d.rows],
+            [dash.ROW_JOB, dash.ROW_JOB_PR, dash.ROW_JOB_PR],
+        )
+        self.assertEqual(d.cursor, 0)
+        d.cursor = 1
+        d._toggle_select()
+        self.assertEqual(d.selected, set())
+        self.assertEqual(d._get_action_ids(), [])
+        d._collapse_chain_at_cursor()
+        self.assertEqual(d.expanded_job_prs, set())
+        self.assertEqual(d.cursor, 0)
+        d2 = make_dash(dash.TAB_JOBS)
+        d2._rebuild_rows()
+        d2.cursor = 0
+        d2._toggle_expand()
+        self.assertIn("No PRs linked", d2.flash_msg)
+
+    def test_enter_on_pr_row_opens_browser(self):
+        d = self.jobs_dash(expanded=True)
+        d.cursor = self.child_index(d)
+        with mock.patch.object(dash, "open_urls", return_value=1) as op, \
+                mock.patch.object(d, "_open_in_claude") as claude:
+            d._enter_job()
+        op.assert_called_once_with([self.P1])
+        claude.assert_not_called()
+
+    def test_click_prs_cell_toggles_and_click_child_opens(self):
+        d = self.jobs_dash()
+        d.show_full_name = False
+        row = d.rows[0]
+        mx = next(x for x in range(120) if d._x_in_prs_cell(row, x))
+        click = dash.curses.BUTTON1_CLICKED
+        with mock.patch.object(d, "_open_in_claude") as claude:
+            d._on_mouse(mx, 4, click)
+            self.assertEqual(d.expanded_job_prs, {"jobaaaa1"})
+            d._on_mouse(mx, 4, click)
+            self.assertEqual(d.expanded_job_prs, set())
+            claude.assert_not_called()
+            d._on_mouse(119, 4, click)
+            claude.assert_called_once()
+        d._set_job_prs_expanded("jobaaaa1", True)
+        with mock.patch.object(dash, "open_urls", return_value=1) as op:
+            d._on_mouse(0, 5, click)
+        op.assert_called_once_with([self.P1])
+
+    def test_unlink_from_child_row_with_L(self):
+        d = self.jobs_dash(expanded=True)
+        d.cursor = self.child_index(d)
+        d._action_link_pr()
+        self.assertEqual(
+            self.sidecar_on_disk(d)["jobaaaa1"]["prUnlinks"], [self.P1]
+        )
+        self.assertEqual(
+            [r["url"] for r in d.rows if r["kind"] == dash.ROW_JOB_PR],
+            [self.P2],
+        )
+        self.assertEqual(d.rows[d.cursor]["id"], "jobaaaa1")
+
+    def test_persist_drops_unknown_jobs(self):
+        d = make_dash(dash.TAB_JOBS)
+        d.expanded_job_prs = {"jobaaaa1", "ghost"}
+        d._persist_expanded_job_prs()
+        self.assertEqual(d.expanded_job_prs, {"jobaaaa1"})
+        self.assertEqual(
+            dash._load_dash_prefs()["expanded_job_prs"], ["jobaaaa1"]
+        )
 
     def test_unlink_auto_link_from_jobs_tab(self):
         d = make_dash(dash.TAB_JOBS)

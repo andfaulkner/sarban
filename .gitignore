@@ -70,6 +70,10 @@ docs/prompts/
 !.devin/
 !.devin/config.json
 
+# ─── GitHub Actions ─────────────────────────────
+!.github/
+!.github/**
+
 # ─── User TODO snapshots (generated) ────────────
 docs/todos/user/
 

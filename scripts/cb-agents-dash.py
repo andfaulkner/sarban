@@ -870,6 +870,32 @@ def fuzzy_match(query, target):
     return qi == len(q)
 
 
+def parse_search_terms(query):
+    """Whitespace-split `query` into (include, exclude) term lists; a term
+    written `-foo` excludes `foo`. A bare `-` is ignored so rows do not
+    vanish while the user is still typing."""
+    include, exclude = [], []
+    for tok in query.split():
+        if tok.startswith("-"):
+            if len(tok) > 1:
+                exclude.append(tok[1:])
+        else:
+            include.append(tok)
+    return include, exclude
+
+
+def search_matches(query, haystack, matcher=fuzzy_match):
+    """True when every include term matches `haystack` via `matcher` and no
+    exclude term appears in it. Exclusion is always a case-insensitive
+    substring test — negating a fuzzy subsequence would wipe out nearly
+    every row."""
+    include, exclude = parse_search_terms(query)
+    hay = haystack.lower()
+    if any(term.lower() in hay for term in exclude):
+        return False
+    return all(matcher(term, haystack) for term in include)
+
+
 GROUP_PICKER_SORTS = ("created", "name")
 
 
@@ -918,15 +944,25 @@ def build_mem_map(jobs):
     return mem
 
 
+def build_live_map(jobs, prev_cpu=None, cache=None):
+    """(mem_map, activity_map, cpu_sample); a patched build_mem_map wins for mem."""
+    activity, cpu_sample, mem = _helper.build_activity_map(
+        jobs, prev_cpu=prev_cpu, cache=cache
+    )
+    return build_mem_map(jobs), activity, cpu_sample
+
+
 def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
                pr_links=None, pr_abbrevs=None, pr_sources=None,
-               pr_min="any"):
+               pr_min="any", activity_map=None):
     """Add computed display fields to a raw job dict."""
     if current_set is None:
         current_set = set()
     if mem_map is None:
         mem_map = {}
     jid = job["_id"]
+    activity = (activity_map or {}).get(jid)
+    last_output = activity["last_output"] if activity else None
     meta = sidecar.get(jid, {})
     name = _helper.display_name(job, meta) or "(unnamed)"
     backend = job.get("backend", "claude")
@@ -938,11 +974,19 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
     return {
         "id": jid,
         "name": name,
-        "state": job.get("state", "?"),
+        "state": _helper.effective_state(job, activity),
+        "raw_state": job.get("state", "?"),
+        "activity": activity["level"] if activity else "",
+        "bg_active": activity["bg_active"] if activity else 0,
+        "last_output": last_output,
+        "alive": activity["alive"] if activity else None,
         "created": job.get("createdAt", ""),
         "updated": job.get("updatedAt", ""),
         "date_display": _helper.format_date(job.get("createdAt", "")),
-        "age": _helper.format_age(job.get("updatedAt", "")),
+        "age": (
+            _helper.format_age_fine(last_output or job.get("updatedAt"))
+            if activity else _helper.format_age(job.get("updatedAt", ""))
+        ),
         "mem_kb": mem_map.get(jid),
         "mem": format_mem_short(mem_map.get(jid)),
         "category": cat,
@@ -969,7 +1013,7 @@ def prepare_rows(
     current_set=None, mem_map=None,
     groups=None, expanded_groups=None,
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
-    expanded_job_prs=None, pr_titles=None,
+    expanded_job_prs=None, pr_titles=None, activity_map=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
@@ -981,16 +1025,17 @@ def prepare_rows(
 
     enriched = [
         enrich_job(j, sidecar, pin_set, current_set, mem_map,
-                   pr_links, pr_abbrevs, pr_sources, pr_min)
+                   pr_links, pr_abbrevs, pr_sources, pr_min, activity_map)
         for j in jobs
     ]
 
     if filter_query:
         enriched = [
             e for e in enriched
-            if fuzzy_match(
+            if search_matches(
                 filter_query,
-                f"{e['name']} {e['category']} {e['state']} {e['prs_text']}"
+                f"{e['name']} {e['category']} {e['state']} "
+                f"{e['raw_state']} {e['prs_text']}"
             )
         ]
 
@@ -1130,6 +1175,13 @@ def _tier(e):
     return 0
 
 
+def _recency(e):
+    """Epoch of the newest output, falling back to the state file's updatedAt."""
+    if e.get("last_output"):
+        return e["last_output"]
+    return _helper._iso_to_epoch(e.get("updated")) or 0
+
+
 def _sort_enriched(items, sort_key):
     """Sort enriched jobs; current > pinned > unpinned."""
     if sort_key == "date":
@@ -1145,10 +1197,12 @@ def _sort_enriched(items, sort_key):
             items, key=lambda e: (-_tier(e), e["category"].lower())
         )
     if sort_key == "state":
-        return sorted(items, key=lambda e: (-_tier(e), e["state"]))
+        return sorted(
+            items, key=lambda e: (-_tier(e), state_rank(e["state"]))
+        )
     if sort_key == "age":
         return sorted(
-            items, key=lambda e: (_tier(e), e["updated"]), reverse=True
+            items, key=lambda e: (_tier(e), _recency(e)), reverse=True
         )
     if sort_key == "mem":
         return sorted(
@@ -1165,6 +1219,10 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "id": e["id"],
         "name": e["name"],
         "state": e["state"],
+        "raw_state": e.get("raw_state", e["state"]),
+        "activity": e.get("activity", ""),
+        "bg_active": e.get("bg_active", 0),
+        "last_output": e.get("last_output"),
         "date_display": e["date_display"],
         "age": e["age"],
         "mem": e.get("mem", "-"),
@@ -2055,6 +2113,9 @@ STATE_COLORS = {
     "working": C_CYAN,
     "stopped": C_DIM,
     "open": C_CYAN,
+    "running": C_CYAN,
+    "idle": C_DEFAULT,
+    "stale": C_DIM,
 }
 
 # Per-category colour for the Category column; categories not listed here
@@ -3136,12 +3197,13 @@ def pr_age(created_iso, now=None):
 
 
 def _pr_matches(pr, query):
-    q = query.lower()
     hay = " ".join((
         pr["repo"], pr["title"], pr["author"], f"#{pr['number']}",
         pr.get("slack_channel", ""), pr.get("jobs_text", ""),
-    )).lower()
-    return q in hay
+    ))
+    return search_matches(
+        query, hay, matcher=lambda term, hay_: term.lower() in hay_.lower()
+    )
 
 
 PRS_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-prs.json"
@@ -3210,9 +3272,10 @@ def write_pr_pins(jobs_dir, pinned, current):
 
 
 def sort_jobs_running_first(enriched):
-    """Non-terminal jobs first, then newest created first."""
+    """Live states first (working, blocked, idle, stale, then terminal),
+    newest created first within a rank."""
     by_created = sorted(enriched, key=lambda e: e["created"], reverse=True)
-    return sorted(by_created, key=lambda e: e["state"] in TERMINAL_STATES)
+    return sorted(by_created, key=lambda e: state_rank(e["state"]))
 
 
 def _pr_job_children(url, job_links, jobs_by_id):
@@ -7831,7 +7894,7 @@ class Dashboard:
             ("y", "Copy PR URL(s)"),
             ("s", "Open the PR's Slack review thread (💬 = one is known)"),
             ("Space", "Select PRs for O/R/y/s and the pin keys"),
-            ("/ or f", "Filter by repo, title, author or #number"),
+            ("/ or f", "Filter by repo, title, author or #number (-word excludes)"),
             ("r", "Re-fetch from GitHub (runs in the background)"),
             ("", "Shows the last fetched list instantly (~/.claude/aiw-agents-prs.json); a fresh fetch replaces it when it lands"),
             ("", f"(auto re-fetch every {PR_REFRESH_SECS}s; CB_AGENTS_PR_REFRESH_SECS overrides, 0 = off)"),
@@ -7864,7 +7927,7 @@ class Dashboard:
 
     HELP_JOBS_SECTIONS = [
         ("Find a job", [
-            ("/ or f", "Search / filter by name, category, state"),
+            ("/ or f", "Search / filter by name, category, state (-word excludes)"),
             ("s or Tab", "Cycle sort (or click a column header)"),
             ("g", "Cycle grouping: chain, category, date, state"),
             ("↑ / ↓", "Move cursor"),

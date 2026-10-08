@@ -5,6 +5,8 @@ gh is faked; no network.
 Run directly:  python3 tests/cb-agents/test_cli_doctor_prs.py
 """
 
+import contextlib
+import io
 import json
 import subprocess
 import unittest
@@ -124,16 +126,16 @@ class CacheTests(CliTestCase):
         self.assertEqual(helper.pr_links_cache_path().stat().st_mtime_ns, mtime)
 
     def test_archive_prunes_cache(self):
-        self.make_claude_job("aaaa1111")
+        self.make_claude_job("cccc4444")
         self.write_cache(
-            scan={"aaaa1111": {"path": "p", "offset": 1, "urls": []}},
-            links={"aaaa1111": [{"url": MFD, "source": "name"}]},
+            scan={"cccc4444": {"path": "p", "offset": 1, "urls": []}},
+            links={"cccc4444": [{"url": MFD, "source": "name"}]},
         )
-        self.run_cmd("archive", "aaaa1111")  # dry run keeps it
-        self.assertIn("aaaa1111", self.cache()["scan"])
-        self.run_cmd("archive", "aaaa1111", "--yes")
-        self.assertNotIn("aaaa1111", self.cache()["scan"])
-        self.assertNotIn("aaaa1111", self.cache()["links"])
+        self.run_cmd("archive", "cccc4444")  # dry run keeps it
+        self.assertIn("cccc4444", self.cache()["scan"])
+        self.run_cmd("archive", "cccc4444", "--yes")
+        self.assertNotIn("cccc4444", self.cache()["scan"])
+        self.assertNotIn("cccc4444", self.cache()["links"])
 
     def test_pr_for_returns_first_link(self):
         self.write_cache(links={"job1": [
@@ -141,10 +143,13 @@ class CacheTests(CliTestCase):
         self.assertEqual(helper.pr_for_job("job1"), CORE)
         self.assertEqual(helper.pr_for_job("job"), CORE)
         self.assertEqual(helper.pr_for_job("nope"), "")
-        out, _, code = self.run_cmd("pr-for", "job1")
-        self.assertEqual(out.strip(), CORE)
-        out, _, _ = self.run_cmd("pr-for", "nope")
-        self.assertEqual(out, "")
+        for job_id, want in (("job1", CORE + "\n"), ("nope", "")):
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                helper.cmd_pr_for(
+                    helper.build_parser().parse_args(["pr-for", job_id])
+                )
+            self.assertEqual(buf.getvalue(), want)
 
     def test_merge_abbrev_drift(self):
         new = {"mfd-folio": "MFo", "mfd": "M"}
