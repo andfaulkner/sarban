@@ -69,6 +69,13 @@ class FakeDash(dash.Dashboard):
         self.scroll = scroll
         self.selected = set()
         self.flash_msg = ""
+        self.sort_idx = 0
+        self.group_idx = 0
+        self.searching = False
+        self.search = ""
+        self.tab = dash.TAB_JOBS
+        self.zombie_mode = False
+        self.total_jobs = len(self.rows)
 
 
 class NameLinesTests(unittest.TestCase):
@@ -96,6 +103,7 @@ class NameLinesTests(unittest.TestCase):
     def test_clamp_scroll_keeps_expanded_row_visible(self):
         avail = H - 5
         d = FakeDash(cursor=avail - 1)
+        d.rows = make_rows(10)
         n = len(d._cursor_name_lines(W))
         self.assertGreaterEqual(n, 2)
         d._clamp_scroll()
@@ -131,15 +139,16 @@ class MouseTests(unittest.TestCase):
 class DrawTests(unittest.TestCase):
     def test_footer_untouched_and_next_row_shifted(self):
         d = FakeDash(cursor=1)
-        d._get_system_ram = lambda *a, **k: ""
-        d._get_effort = lambda *a, **k: ""
-        d._get_rate_limits = lambda *a, **k: []
         n = len(d._cursor_name_lines(W))
-        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+        with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+                mock.patch.object(dash, "_get_system_ram", return_value=""), \
+                mock.patch.object(dash, "_get_effort", return_value=[]), \
+                mock.patch.object(dash, "_get_rate_limits", return_value=[]):
             d.draw()
         calls = [(c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list]
         footer = [t for y, t in calls if y == H - 1]
-        self.assertTrue(all("w=full name" in t for t in footer))
+        self.assertEqual(len(footer), 1)
+        self.assertTrue(footer[0].startswith(" 1/2=tabs"))
         ys = {y for y, _ in calls}
         self.assertIn(4 + 1 + n, ys)
         below = [t for y, t in calls if y == 4 + 1 + n and t.strip()]
