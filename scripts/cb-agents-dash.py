@@ -5513,7 +5513,7 @@ class Dashboard:
         # Title
         if self.zombie_mode:
             title = " cb agents — zombies"
-            counts = f" {vis} blocked/working job(s)"
+            counts = f" {vis} idle/blocked/stale job(s)"
         else:
             title = " cb agents  "
             if self.tab == TAB_PRS:
@@ -7603,7 +7603,8 @@ class Dashboard:
             if jid not in by_id:
                 continue
             e = enrich_job(by_id[jid], self.sidecar, self.pin_set,
-                           self.current_set, self.mem_map)
+                           self.current_set, self.mem_map,
+                           activity_map=self.activity_map)
             items.append(f"{jid[:8]}  {e['state']:8s}  {e['name'][:40]}")
         if not self._confirm(
             f"Dissolve group {row['name']!r}? ({n} jobs are kept)", items
@@ -8024,7 +8025,10 @@ class Dashboard:
         ("Elsewhere", [
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
-            ("z", "Zombie view: blocked / working jobs and open Devin sessions"),
+            ("z", "Zombie view: idle / blocked / stale jobs (workers not producing output)"),
+            ("", "State is live: working = output landing now (incl. background subagents),"),
+            ("", "idle = worker alive but quiet, blocked = waiting on you, stale = state file"),
+            ("", "says active but no process; Age = time since last output"),
             ("S", "Settings (tag colours, icons, columns)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
@@ -9056,6 +9060,13 @@ class Dashboard:
             if keep_id:
                 self._select_by_id(keep_id)
             reloaded = True
+        live_every = activity_refresh_secs()
+        if (
+            live_every and not reloaded
+            and time.monotonic() - getattr(self, "_last_activity_poll", 0.0)
+            >= live_every
+        ):
+            self._start_mem_map()
         pr_every = pr_refresh_secs()
         if (
             getattr(self, "tab", TAB_JOBS) == TAB_PRS and pr_every
@@ -9536,14 +9547,17 @@ class Dashboard:
 
     def _action_zombie(self):
         """
-        z: enter the zombie sub-view - every blocked/working job (oldest
-        first) in the same table layout, with age and worker memory. It is
+        z: enter the zombie sub-view - every idle/blocked/stale job (oldest
+        output first) in the same table layout, with age and worker memory. It is
         fully navigable: up/down and Space select, K stops and x deletes the
         selected jobs, Enter/v open or peek. Esc, z or q return to the
         main list.
         """
-        if not any(_helper.is_zombie(j) for j in self.jobs):
-            self.flash_msg = "No zombie jobs (blocked/working/open Devin)"
+        if not any(
+            _helper.is_zombie(j, self.activity_map.get(j["_id"]))
+            for j in self.jobs
+        ):
+            self.flash_msg = "No zombie jobs (idle / blocked / stale)"
             return
 
         saved_cursor, saved_scroll = self.cursor, self.scroll
