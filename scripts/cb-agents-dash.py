@@ -5045,7 +5045,7 @@ class Dashboard:
         for i in range(len(self.rows) - 1, -1, -1):
             total += self._row_height(i, w)
             if total >= avail:
-                cap = i
+                cap = i if total == avail else min(i + 1, len(self.rows) - 1)
                 break
         if self.scroll > cap:
             self.scroll = cap
@@ -5514,15 +5514,24 @@ class Dashboard:
                 self._rebuild_rows()
                 self.flash_msg = f"Sorted by {key}"
             return
-        raw = self.scroll + (my - 4)
-        extra = max(0, len(self._cursor_name_lines(self.scr.getmaxyx()[1])) - 1)
-        if raw <= self.cursor:
-            ri = raw
-        elif raw <= self.cursor + extra:
-            ri = self.cursor
-        else:
-            ri = raw - extra
+        w = self.scr.getmaxyx()[1]
+        y = 4
+        ri = self.scroll
+        while ri < len(self.rows):
+            hgt = self._row_height(ri, w)
+            if my < y + hgt:
+                break
+            y += hgt
+            ri += 1
         if my < 4 or ri >= len(self.rows):
+            return
+        if (
+            my == y and mx >= w - BTN_CELLS
+            and getattr(self, "tab", TAB_JOBS) != TAB_PRS
+            and self._name_overflows(self.rows[ri], w)
+        ):
+            self.cursor = ri
+            self._toggle_name_expand(self.rows[ri])
             return
         if not self.rows[ri].get("selectable", True):
             return
@@ -6183,10 +6192,8 @@ class Dashboard:
             row = self.rows[ri]
             is_cursor = (ri == self.cursor)
             is_sel = row["id"] in self.selected
-            name_x, lines = 0, []
-            if is_cursor:
-                name_x, lines = self._name_lines(row, w)
-                lines = lines[:bottom - row_y]
+            name_x, lines = self._name_lines(row, w, is_cursor)
+            lines = lines[:bottom - row_y]
             self._draw_row(
                 row_y, w, row, is_cursor, is_sel,
                 name_lines=lines, name_x=name_x,
@@ -6364,18 +6371,32 @@ class Dashboard:
         cat_attr = base_attr | cat_override if cat_override is not None else base_attr
         # The glyphs in prefix/mid are 1 char / 2 cells; display_width tracks
         # cells (_safe_addstr clamps to the screen width).
+        button = ""
+        if name_lines:
+            name_part, button = name_lines[0], "[-]"
+        elif self._name_overflows(row, w):
+            room = w - sum(display_width(p) for p in (line, state_text, mid, cat_text))
+            keep = room - BTN_CELLS - 1
+            name_part = fit_cells(row.get("name") or "", keep) + "…" if keep > 0 else ""
+            button = "[+]"
+        else:
+            name_part = name_text
         x = 0
         for text, attr in (
             (line, base_attr | curses.A_DIM),
             (state_text, base_attr | curses.color_pair(state_cp)),
             (mid, base_attr),
             (cat_text, cat_attr),
-            (name_lines[0] if name_lines else name_text, base_attr),
+            (name_part, base_attr),
         ):
             self._safe_addstr(y, x, text, attr)
             x += display_width(text)
         for i, extra in enumerate(name_lines[1:] if name_lines else ()):
             self._safe_addstr(y + 1 + i, name_x, extra, base_attr)
+        if button:
+            self._safe_addstr(
+                y, w - 3, button, base_attr | curses.color_pair(C_CYAN)
+            )
 
     def _safe_addstr(self, y, x, text, attr=0):
         h, w = self.scr.getmaxyx()
@@ -8568,6 +8589,7 @@ class Dashboard:
             ("", "On a Devin row (⛅ in the left margin): resume it with `devin --resume`"),
             ("v", "Peek at the transcript without leaving"),
             ("w", "Show the full name of the row under the cursor, wrapped onto extra lines (toggles; this session only)"),
+            ("click [+] / [-]", "Expand / collapse a long name in place (also selects the row)"),
         ]),
         ("Chain accordions", [
             ("Enter / → / e", "Expand / collapse the chain under cursor"),
