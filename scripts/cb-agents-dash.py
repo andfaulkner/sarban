@@ -4406,8 +4406,9 @@ class Dashboard:
         name_x = sum(display_width(p) for p in parts[:4])
         width = w - name_x
         if width < 16:
-            name_x = 4
-            width = max(1, w - 4)
+            # no room beside the row's columns: the whole name goes below it
+            lines = wrap_cells(name, max(1, w - 4))
+            return 4, ([""] + lines if display_width(name) > width else [])
         lines = wrap_cells(name, width)
         if len(lines) <= 1:
             return name_x, []

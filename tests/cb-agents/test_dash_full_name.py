@@ -152,7 +152,10 @@ class DrawTests(unittest.TestCase):
         ys = {y for y, _ in calls}
         self.assertIn(4 + 1 + n, ys)
         below = [t for y, t in calls if y == 4 + 1 + n and t.strip()]
-        self.assertTrue(any(t.startswith("2 word000") for t in below))
+        self.assertTrue(
+            any(d.rows[2]["name"].startswith(t.strip()[:12]) for t in below
+                if t.strip()[:12].startswith(d.rows[2]["name"][:1]))
+        )
 
 
 if __name__ == "__main__":
