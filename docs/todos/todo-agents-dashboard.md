@@ -593,3 +593,21 @@ groups (101), nav (36), prs (127).
 Compromise: the mode is not persisted between sessions. A single name that
 wraps to more than 7 lines in the picker collapses to "… and 1 more" (the cap
 only shows whole names).
+
+## Status - 2026-10-08 - step: state grouping lists jobs flat by status
+
+Changed: in `./cb agents`, the `state` grouping mode (`g` cycle) no longer folds
+user-defined job groups (collections). `_build_grouped_rows` skips
+`_fold_jobgroups` for `state`, so every job is a plain row under the section of
+its own state and each section count is the number of jobs in that state (a
+`working` job in a collection with `done` jobs used to appear under the `done`
+section and inflate its count). `state` sections are now ordered by
+`state_rank` (working, blocked, idle, open, running, stale, done, failed,
+stopped, unknown last) instead of first-seen order; rows inside a section keep
+the existing sort. `category` and `date` modes are unchanged.
+
+Verified: `test_dash_groups.py` (new: state mode flat/no jobgroup rows, section
+order follows `state_rank` with collapsed == expanded, date mode still folds).
+
+Compromise: collection headers are not shown at all in state mode, so a job's
+collection membership is only visible in the other grouping modes.
