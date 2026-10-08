@@ -337,5 +337,59 @@ class PerformSyncTests(unittest.TestCase):
                 self.assertEqual(summary, "jira: refused")
 
 
+class WriteTests(unittest.TestCase):
+    def test_set_description_puts_exact_body(self):
+        fake = fake_jira.FakeJira(issues(1))
+        status, data = make_client(fake).set_description("PAYM-1", "new")
+        self.assertEqual(status, 204)
+        self.assertEqual(
+            fake.calls[-1],
+            ("PUT", "/rest/api/2/issue/PAYM-1", {}, {"fields": {"description": "new"}}),
+        )
+        self.assertEqual(fake.issues[0]["fields"]["description"], "new")
+
+    def test_set_description_error_returns_status_without_raising(self):
+        fake = fake_jira.FakeJira(issues(1))
+        fake.fail_next(400, {"errorMessages": ["nope"], "errors": {}})
+        status, data = make_client(fake).set_description("PAYM-1", "x")
+        self.assertEqual((status, data["errorMessages"]), (400, ["nope"]))
+
+    def test_comments_query_and_newest_last(self):
+        fake = fake_jira.FakeJira(
+            issues(1),
+            comments={"PAYM-1": [fake_jira.raw_comment(i, "c%d" % i) for i in range(1, 31)]},
+        )
+        status, items = make_client(fake).comments("PAYM-1")
+        self.assertEqual(status, 200)
+        self.assertEqual(
+            fake.calls[-1][:3],
+            ("GET", "/rest/api/2/issue/PAYM-1/comment",
+             {"orderBy": "-created", "maxResults": "25"}),
+        )
+        self.assertEqual(len(items), 25)
+        self.assertEqual([items[0]["id"], items[-1]["id"]], ["6", "30"])
+
+    def test_comments_failure_returns_none(self):
+        fake = fake_jira.FakeJira(issues(1))
+        self.assertEqual(make_client(fake).comments("NOPE-1"), (404, None))
+
+    def test_add_comment_posts_exact_body_and_normalises(self):
+        fake = fake_jira.FakeJira(issues(1))
+        status, item = make_client(fake).add_comment("PAYM-1", "hi")
+        self.assertEqual(status, 201)
+        self.assertEqual(
+            fake.calls[-1],
+            ("POST", "/rest/api/2/issue/PAYM-1/comment", {}, {"body": "hi"}),
+        )
+        self.assertEqual((item["id"], item["body"]), ("1000", "hi"))
+        self.assertEqual(item["author"]["displayName"], "Test User")
+
+    def test_add_comment_error_returns_raw_data(self):
+        fake = fake_jira.FakeJira(issues(1))
+        status, data = make_client(fake).add_comment("PAYM-1", " ")
+        self.assertEqual(status, 400)
+        self.assertEqual(data["errorMessages"], ["Comment body can not be empty"])
+
+
 if __name__ == "__main__":
     unittest.main()
