@@ -150,7 +150,9 @@ class PickerModalTests(unittest.TestCase):
         self.assertEqual(d.pinned_group_modes, [])
 
     def test_pinned_entries_come_first(self):
-        d = self.run_picker([curses.KEY_DOWN, 10], pinned=["pr"])
+        d = self.run_picker(
+            [curses.KEY_DOWN, 10], pinned=["pr"], group_idx=dash.GROUP_MODES.index("pr")
+        )
         self.assertEqual(self.mode(d), "none")
 
     def test_mouse_click_on_entry(self):
@@ -179,6 +181,9 @@ class FakeMouseDash:
         self.picked = mock.Mock()
         self._action_pick_group_mode = self.picked
         self._rebuild_rows = mock.Mock()
+
+    def _is_wheel_down(self, bstate):
+        return False
 
     def _show_group_column(self):
         return False
