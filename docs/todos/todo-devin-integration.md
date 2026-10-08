@@ -48,6 +48,11 @@ Background jobs (`./cb bg`, `scripts/cb-bg`)
 - [x] Record `[CAT] name` through the helper's rename at launch, since Devin titles sessions with the raw prompt text [e356c73]
 - [x] Reject flag tokens that appear after the positionals (previously folded silently into the prompt - with `--devin` that would have launched and billed a Claude job instead) [e356c73]
 
+Chains (`./cb chain`, `scripts/claude-chain`)
+- [x] Devin backend: `backend:` / `devin_model:` metadata (chain or step) and `--devin` / `--backend` flags run steps as detached `devin -p` sessions, renamed to the chain step name so the dashboard clusters them
+- [x] `devin-sessions` / `devin-state` helper subcommands drive launch capture, ask-question blocking, greeted-instead-of-started failure and ACU reporting
+- [x] Dry-run output, summary notes (session id, ACU) and tests with a fake `devin -p` (`tests/claude-chain/fake-devin-p.py`)
+
 Tests (`tests/cb-agents/`)
 - [x] Unit tests for Devin session support in the dashboard (`test_dash_devin.py`, wired into `unit.test.ts`) [45e93df]
 - [x] Update Devin launch/resume command tests for subshell wrapping [48d3af0]
