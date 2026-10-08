@@ -1703,14 +1703,14 @@ checks = [
     (19, "state"), (28, "date"),
     (43, "age"), (49, "mem"),        # Age and Mem sortable
     (54, None), (59, None),        # Pin and PRs not sortable
-    (77, "category"), (90, "name"),
+    (66, "category"), (79, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=I    Sel ID       State    Date/Time       Age   Mem Pin PRs                 Category     Name",
+      "HEADER=I    Sel ID       State    Date/Time       Age   Mem Pin PRs      Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -1973,8 +1973,8 @@ class FakeDash:
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
-# Click x=91 (Name column) on the header row (y=2)
-fake._on_mouse(91, 2, curses.BUTTON1_CLICKED)
+# Click x=80 (Name column) on the header row (y=2)
+fake._on_mouse(80, 2, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))
