@@ -1911,8 +1911,8 @@ class FakeDash:
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
-# Click x=71 (Name column) on the header row (y=2)
-fake._on_mouse(71, 2, curses.BUTTON1_CLICKED)
+# Click x=91 (Name column) on the header row (y=2)
+fake._on_mouse(91, 2, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))
