@@ -21,6 +21,7 @@ const DASH_EDITOR_UNICODE_TESTS = join(__dirname, "test_dash_editor_unicode.py")
 const DASH_EDITOR_FLICKER_TESTS = join(__dirname, "test_dash_editor_flicker.py");
 const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
+const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
@@ -1015,6 +1016,12 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
+  it("PR links unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PR_LINKS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
   it("cb-agents-devin-statusline.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
     execaSync("python3", ["-m", "py_compile", DEVIN_STATUSLINE]);
@@ -1634,15 +1641,15 @@ checks = [
     (0, None), (1, None), (10, None),  # Icon / Sel / ID: not sortable
     (19, "state"), (28, "date"),
     (43, "age"), (49, "mem"),        # Age and Mem sortable
-    (54, None),                    # Pin not sortable
-    (59, "category"), (71, "name"),
+    (54, None), (59, None),        # Pin and PRs not sortable
+    (79, "category"), (91, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=I    Sel ID       State    Date/Time       Age   Mem Pin Category     Name",
+      "HEADER=I    Sel ID       State    Date/Time       Age   Mem Pin PRs                 Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
