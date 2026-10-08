@@ -3943,6 +3943,10 @@ class Dashboard:
     prs_fetched_at = None
 
     mem_map = {}  # replaced, never mutated
+    activity_map = {}  # replaced, never mutated
+    _cpu_sample = None
+    _ts_cache = None
+    _last_activity_poll = 0.0
     sidecar = {}
     prs = {}
     _mem_map_thread = None
@@ -4223,16 +4227,23 @@ class Dashboard:
             self._select_by_id(keep_id)
 
     def _start_mem_map(self):
-        """Compute RSS per job off-thread; one follow-up pass if jobs changed."""
+        """Compute RSS + live activity per job off-thread; one follow-up pass if jobs changed."""
         thread = self._mem_map_thread
         if thread is not None and thread.is_alive():
             self._mem_map_rerun = True
             return
         self._mem_map_rerun = False
+        self._last_activity_poll = time.monotonic()
         jobs = list(self.jobs)
+        prev_cpu = self._cpu_sample
+        if self._ts_cache is None:
+            self._ts_cache = {}
+        cache = self._ts_cache
 
         def work():
-            self._mem_map_result = build_mem_map(jobs)
+            mem, activity, cpu_sample = build_live_map(jobs, prev_cpu, cache)
+            self._cpu_sample = cpu_sample
+            self._mem_map_result = (mem, activity)
 
         self._mem_map_thread = threading.Thread(target=work, daemon=True)
         self._mem_map_thread.start()
@@ -4247,7 +4258,16 @@ class Dashboard:
         if result is None:
             return False
         self._mem_map_result = None
-        self.mem_map = result
+        if isinstance(result, tuple):
+            mem, activity = result
+        else:
+            mem, activity = result, self.activity_map
+        if mem == self.mem_map and _activity_view(activity) == _activity_view(
+            self.activity_map
+        ):
+            return False
+        self.mem_map = mem
+        self.activity_map = activity
         keep_id = (
             self.rows[self.cursor]["id"]
             if self.rows and self.cursor < len(self.rows) else None
