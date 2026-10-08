@@ -347,9 +347,12 @@ HEADER_SEGMENTS = [
     (" Age ", "age", "age"),             # 4-char right-aligned age + space
     ("  Mem ", "mem", "mem"),            # 5-char right-aligned RSS + space
     ("Pin ", None, "pin"),               # 2-cell pin glyph + 2 spaces
+    ("PRs                 ", None, "prs"),  # first 2 linked PRs (19 cells) + space
     ("Category     ", "category", "category"), # 12-char category + space
     ("Name", "name", None),
 ]
+
+PRS_COL_CELLS = 19
 
 HIDEABLE_COLUMNS = [
     ("icon", "Icon"),
@@ -359,6 +362,7 @@ HIDEABLE_COLUMNS = [
     ("age", "Age"),
     ("mem", "Mem"),
     ("pin", "Pin"),
+    ("prs", "PRs"),
     ("category", "Category"),
 ]
 
@@ -418,6 +422,9 @@ def job_row_parts(row, width, hidden=None):
             mid += "📌  "
         else:
             mid += "    "
+    if "prs" not in hidden:
+        prs = fit_cells(row.get("prs_text", ""), PRS_COL_CELLS)
+        mid += prs + " " * (PRS_COL_CELLS - display_width(prs) + 1)
 
     if row.get("kind") == ROW_CHAIN_STEP:
         cat = CHAIN_CATEGORY_GLYPH
@@ -843,7 +850,8 @@ def build_mem_map(jobs):
     return mem
 
 
-def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
+def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
+               pr_links=None, pr_abbrevs=None):
     """Add computed display fields to a raw job dict."""
     if current_set is None:
         current_set = set()
@@ -854,6 +862,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
     name = _helper.display_name(job, meta) or "(unnamed)"
     backend = job.get("backend", "claude")
     cat = _helper.job_category(job, meta)
+    prs = (pr_links or {}).get(jid, [])
     return {
         "id": jid,
         "name": name,
@@ -875,6 +884,8 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None):
         "cwd": job.get("cwd", ""),
         "backend": backend,
         "pid": job.get("_pid"),
+        "prs": prs,
+        "prs_text": format_job_prs(prs, pr_abbrevs or {}),
     }
 
 
@@ -884,6 +895,7 @@ def prepare_rows(
     filter_query="", expanded_chains=None,
     current_set=None, mem_map=None,
     groups=None, expanded_groups=None,
+    pr_links=None, pr_abbrevs=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
@@ -894,7 +906,9 @@ def prepare_rows(
         current_set = set()
 
     enriched = [
-        enrich_job(j, sidecar, pin_set, current_set, mem_map) for j in jobs
+        enrich_job(j, sidecar, pin_set, current_set, mem_map,
+                   pr_links, pr_abbrevs)
+        for j in jobs
     ]
 
     if filter_query:
@@ -902,7 +916,7 @@ def prepare_rows(
             e for e in enriched
             if fuzzy_match(
                 filter_query,
-                f"{e['name']} {e['category']} {e['state']}"
+                f"{e['name']} {e['category']} {e['state']} {e['prs_text']}"
             )
         ]
 
@@ -1056,6 +1070,8 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "cwd": e.get("cwd", ""),
         "backend": e.get("backend", "claude"),
         "updated": e.get("updated", ""),
+        "prs": e.get("prs", []),
+        "prs_text": e.get("prs_text", ""),
     }
 
 
@@ -1719,6 +1735,8 @@ def format_row_plain(row, max_name=55, hidden=None):
     if "pin" not in hidden:
         pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
         parts.append(f"{pin} ")
+    if "prs" not in hidden:
+        parts.append(f"{fit_cells(row.get('prs_text', ''), PRS_COL_CELLS):{PRS_COL_CELLS}s} ")
     if "category" not in hidden:
         if row.get("kind") == ROW_CHAIN_STEP:
             cat = CHAIN_CATEGORY_GLYPH
@@ -3515,6 +3533,8 @@ class Dashboard:
                 mem_map=self.mem_map,
                 groups=self.groups,
                 expanded_groups=self.expanded_groups,
+                pr_links=self.pr_links_by_job,
+                pr_abbrevs=self.pr_abbrevs,
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -3547,7 +3567,7 @@ class Dashboard:
         """
         enriched = [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
-                       self.mem_map)
+                       self.mem_map, self.pr_links_by_job, self.pr_abbrevs)
             for j in self.jobs if _helper.is_zombie(j)
         ]
         enriched.sort(key=lambda e: e["updated"])
