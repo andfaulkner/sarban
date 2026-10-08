@@ -559,8 +559,8 @@ class JqlTests(unittest.TestCase):
             jira.incremental_jql([], NOW - 61, NOW),
             "(assignee = currentUser()) AND updated >= -4m ORDER BY Rank ASC",
         )
-        self.assertIn("-3m", jira.incremental_jql([], NOW, NOW))
-        self.assertIn("-3m", jira.incremental_jql([], NOW + 500, NOW).replace("-1m", "-3m"))
+        self.assertIn("updated >= -2m", jira.incremental_jql([], NOW, NOW))
+        self.assertIn("updated >= -1m", jira.incremental_jql([], NOW + 500, NOW))
 
 
 class CacheTests(unittest.TestCase):
