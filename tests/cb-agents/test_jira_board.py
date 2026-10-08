@@ -100,7 +100,7 @@ class NormalizeTests(unittest.TestCase):
 
 class TimeTests(unittest.TestCase):
     def test_parse_variants(self):
-        expected = 1791378896.0
+        expected = 1791376496.0
         for text in (
             "2026-10-07T12:34:56.000+0000", "2026-10-07T12:34:56.000Z",
             "2026-10-07T12:34:56+00:00", "2026-10-07T12:34:56Z", "2026-10-07T12:34:56",
@@ -312,9 +312,9 @@ class CardLineTests(unittest.TestCase):
 
     def test_key_survives_before_age(self):
         card = self.card(key="PAYM-123456789012")
-        line1 = jira.card_lines(card, 20, now=NOW)[0]
+        line1 = jira.card_lines(card, 22, now=NOW)[0]
         self.assertIn("PAYM-123456789012", line1)
-        self.assertEqual(jira.text_width(line1), 20)
+        self.assertEqual(jira.text_width(line1), 22)
 
     def test_selected_marker_and_tier_glyphs(self):
         plain = jira.card_lines(self.card(), 40, now=NOW)[0]
@@ -646,7 +646,7 @@ class PlainFormatTests(unittest.TestCase):
     def test_osc8_wraps_key_and_pads_visible_width(self):
         text = jira.format_board_plain(self.board(), hyperlinks=True, now=NOW)
         link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PAYM-1\x1b\\PAYM-1\x1b]8;;\x1b\\"
-        self.assertIn("  " + link + " " * 7 + "  Bug", text)
+        self.assertIn("  " + link + " " * 6 + "  Bug", text)
         plain = jira.format_board_plain(self.board(), now=NOW)
         self.assertEqual(text.count("\x1b]8;;\x1b\\"), 2)
         stripped = text

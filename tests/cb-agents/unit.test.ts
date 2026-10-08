@@ -24,6 +24,8 @@ const DASH_EDITOR_FLICKER_TESTS = join(__dirname, "test_dash_editor_flicker.py")
 const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
 const DASH_GROUP_PICKER_TESTS = join(__dirname, "test_dash_group_picker.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
+const JIRA_CLIENT_TESTS = join(__dirname, "test_jira_client.py");
+const JIRA_BOARD_TESTS = join(__dirname, "test_jira_board.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
 const CLI_DOCTOR_PRS_TESTS = join(__dirname, "test_cli_doctor_prs.py");
@@ -41,6 +43,9 @@ const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
 process.env.CB_AGENTS_DEVIN_BIN = "cb-agents-test-no-devin";
 // Same for the PR-link caches the dashboard writes on every recompute.
 process.env.CB_AGENTS_PR_LINKS_CACHE = join(tmpdir(), "cb-agents-test-pr-links.json");
+process.env.CB_AGENTS_JIRA_CACHE = join(tmpdir(), "cb-agents-test-jira.json");
+process.env.CB_AGENTS_JIRA_COLUMNS = join(tmpdir(), "cb-agents-test-jira-columns.json");
+process.env.CB_AGENTS_ENV_FILE = join(tmpdir(), "cb-agents-test-no-such.env");
 process.env.CB_AGENTS_PROMPT_HISTORY = join(tmpdir(), "cb-agents-test-prompt-history.json");
 process.env.CB_AGENTS_REPO_ABBREVS = join(tmpdir(), "cb-agents-test-repo-abbrevs.json");
 // Same for sessions.db, which list_devin_sessions reads before shelling out.
@@ -1046,6 +1051,18 @@ describe("dash", () => {
   it("PRs tab unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_PRS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira client unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [JIRA_CLIENT_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira board unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [JIRA_BOARD_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
