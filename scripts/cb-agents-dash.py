@@ -16,6 +16,7 @@ running; the row shows as open) and lands back here too. v opens a quick
 in-dash transcript peek instead.
 
 Mouse: click a column header to sort by it, click a job row to open it,
+click group:… in the title bar to pick a grouping,
 scroll wheel moves the cursor. Pinned jobs always sort to the top, and
 p toggles the pin on the current/selected jobs. q/Esc/Ctrl-C quits.
 
@@ -2340,6 +2341,66 @@ def _save_expanded_chains(names):
     _save_dash_prefs(prefs)
 
 
+GROUP_MODE_DESCRIPTIONS = {
+    "none": "Flat list; chains and job groups fold in place",
+    "chain": "One accordion per chain, standalone jobs below",
+    "pr": "One header per linked PR (open jobs first); \"No PR\" tail",
+    "category": "Sections by category tag",
+    "date": "Sections by creation date",
+    "state": "Sections by live state; adds a Group column",
+}
+
+
+def _load_pinned_group_modes(prefs=None):
+    """Pinned grouping modes, in pin order."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("pinned_group_modes", [])
+    if not isinstance(stored, list):
+        return []
+    modes = []
+    for m in stored:
+        if isinstance(m, str) and m in GROUP_MODES and m not in modes:
+            modes.append(m)
+    return modes
+
+
+def _save_pinned_group_modes(modes):
+    prefs = _load_dash_prefs()
+    prefs["pinned_group_modes"] = list(modes)
+    _save_dash_prefs(prefs)
+
+
+def group_mode_cycle(pinned):
+    if not pinned:
+        return list(GROUP_MODES)
+    return ["none"] + [m for m in pinned if m != "none"]
+
+
+def next_group_mode(current, pinned):
+    cycle = group_mode_cycle(pinned)
+    if current in cycle:
+        return cycle[(cycle.index(current) + 1) % len(cycle)]
+    return cycle[0]
+
+
+def group_picker_entries(pinned):
+    """(mode, is_pinned) rows: pinned first in pin order, then the rest."""
+    head = [(m, True) for m in pinned]
+    return head + [(m, False) for m in GROUP_MODES if m not in pinned]
+
+
+def title_group_span(x_start, opts):
+    """(x0, x1) of the `group:<mode>` label within the title-bar opts, or None."""
+    i = opts.find("group:")
+    if i < 0:
+        return None
+    end = opts.find("  ", i)
+    if end < 0:
+        end = len(opts)
+    return (x_start + i, x_start + end)
+
+
 def _load_expanded_prs(prefs=None):
     """PR URLs whose linked-job rows were expanded at last exit."""
     if prefs is None:
@@ -4451,6 +4512,8 @@ class Dashboard:
     collapsed_pr_groups = frozenset()
     collapsed_date_groups = frozenset()
     group_picker_sort = "created"
+    pinned_group_modes = ()
+    _group_label_span = None
     tab = TAB_JOBS
     prs_fetched_at = None
 
@@ -4517,6 +4580,8 @@ class Dashboard:
 
         self.sort_idx = 0
         self.group_idx = 0
+        self.pinned_group_modes = _load_pinned_group_modes()
+        self._group_label_span = None
         self.cursor = 0
         self.scroll = 0
         self.search = ""
@@ -5468,9 +5533,11 @@ class Dashboard:
             self.sort_idx = (self.sort_idx + 1) % len(SORT_MODES)
             self._rebuild_rows()
         elif ch == ord("g"):
-            self.group_idx = (self.group_idx + 1) % len(GROUP_MODES)
-            self.selected.clear()
-            self._rebuild_rows()
+            self._set_group_mode(
+                next_group_mode(GROUP_MODES[self.group_idx], self.pinned_group_modes)
+            )
+        elif ch == ord("b"):
+            self._action_pick_group_mode()
         elif ch == ord("e"):
             self._toggle_expand()
         elif ch == ord("E"):
@@ -5586,6 +5653,13 @@ class Dashboard:
             | curses.BUTTON1_DOUBLE_CLICKED
         )
         if not bstate & click_mask:
+            return
+        if my == 0:
+            span = getattr(self, "_group_label_span", None)
+            if (span and span[0] <= mx < span[1]
+                    and not getattr(self, "zombie_mode", False)
+                    and getattr(self, "tab", TAB_JOBS) == TAB_JOBS):
+                self._action_pick_group_mode()
             return
         if my == 2:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
@@ -6203,6 +6277,7 @@ class Dashboard:
             0, len(title), counts,
             curses.color_pair(C_DIM)
         )
+        self._group_label_span = None
         if self.zombie_mode:
             opts = "  (oldest first)"
         elif self.tab == TAB_PRS:
@@ -6219,6 +6294,9 @@ class Dashboard:
                 opts = "  not fetched"
         else:
             opts = f"  sort:{sort_name}  group:{group_name}"
+            self._group_label_span = title_group_span(
+                len(title) + len(counts), opts
+            )
         every = pr_refresh_secs() if self.tab == TAB_PRS else auto_refresh_secs()
         if every:
             opts += f"  auto:{every:g}s"
@@ -8711,7 +8789,8 @@ class Dashboard:
             ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
             ("", "pr:none / pr:any / pr:MF#234 / pr:mfd-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
             ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR)"),
-            ("g", "Cycle grouping: chain, pr, category, date, state (state adds a Group column with each job's group)"),
+            ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned)"),
+            ("b / click group:", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
             ("↑ / ↓", "Move cursor"),
             ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} jobs down / up (Shift+↓/↑)"),
@@ -9291,6 +9370,100 @@ class Dashboard:
                 sel = max(sel - 1, 0)
             elif ch in (10, curses.KEY_ENTER):
                 MENU_ITEMS[sel][1]()
+            elif ch == ord("q"):
+                return
+
+    def _set_group_mode(self, mode):
+        self.group_idx = GROUP_MODES.index(mode)
+        self.selected.clear()
+        self._rebuild_rows()
+        self.flash_msg = "Grouping off" if mode == "none" else f"Grouped by {mode}"
+
+    def _action_pick_group_mode(self):
+        pinned = list(self.pinned_group_modes)
+        entries = group_picker_entries(pinned)
+        modes = [m for m, _ in entries]
+        sel = modes.index(GROUP_MODES[self.group_idx])
+        click_mask = (
+            curses.BUTTON1_CLICKED
+            | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        )
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Group by", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            current = GROUP_MODES[self.group_idx]
+            y = 3
+            row_of = {}
+            for i, (mode, is_pinned) in enumerate(entries):
+                if pinned and i == 0:
+                    self._safe_addstr(y, 2, "── Pinned ──", dim)
+                    y += 1
+                elif pinned and i == len(pinned):
+                    self._safe_addstr(y, 2, "── All ──", dim)
+                    y += 1
+                row_of[y] = i
+                label = f" {i + 1}:{'★' if is_pinned else ' '} {mode:<9} "
+                self._safe_addstr(
+                    y, 2, label, curses.A_REVERSE if i == sel else 0
+                )
+                x = 2 + len(label) + 1
+                desc = GROUP_MODE_DESCRIPTIONS[mode]
+                self._safe_addstr(y, x, desc, dim)
+                if mode == current:
+                    self._safe_addstr(y, x + len(desc), " ◂ current", dim)
+                y += 1
+            self._safe_addstr(
+                h - 2, 0, " ★ pinned modes are what g cycles through (plus none)", dim
+            )
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=move  Enter=group by  1-6=pick  p=pin/unpin  Esc/q=cancel",
+                dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_MOUSE:
+                try:
+                    _id, mx, my, _z, bstate = curses.getmouse()
+                except curses.error:
+                    continue
+                if bstate & click_mask and my in row_of:
+                    self._set_group_mode(modes[row_of[my]])
+                    return
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                sel = min(sel + 1, len(entries) - 1)
+            elif ch in (curses.KEY_UP, ord("k")):
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l")):
+                self._set_group_mode(modes[sel])
+                return
+            elif ord("1") <= ch <= ord("0") + len(entries):
+                self._set_group_mode(modes[ch - ord("1")])
+                return
+            elif ch in (ord("p"), ord("t"), ord("*")):
+                mode = modes[sel]
+                if mode in pinned:
+                    pinned.remove(mode)
+                else:
+                    pinned.append(mode)
+                self.pinned_group_modes = pinned
+                _save_pinned_group_modes(pinned)
+                entries = group_picker_entries(pinned)
+                modes = [m for m, _ in entries]
+                sel = modes.index(mode)
             elif ch == ord("q"):
                 return
 
