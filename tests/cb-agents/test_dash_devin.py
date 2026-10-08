@@ -667,6 +667,7 @@ class TestStopDevinSession(unittest.TestCase):
             dead.update(dies_on.get((pid, sig), ()))
 
         with mock.patch.object(dash._helper, "_ps_parent", return_value=parent), \
+                mock.patch.object(dash._helper, "DEVIN_BIN", "devin"), \
                 mock.patch.object(dash._helper.os, "kill", side_effect=fake_kill), \
                 mock.patch.object(dash._helper.time, "sleep"):
             result = dash._helper.stop_devin_session(self.LOCK, grace_s=grace_s)
@@ -722,7 +723,7 @@ class TestStopDevinSession(unittest.TestCase):
         for parent, expected in cases:
             with self.subTest(parent=parent), mock.patch.object(
                 dash._helper, "_ps_parent", return_value=parent
-            ):
+            ), mock.patch.object(dash._helper, "DEVIN_BIN", "devin"):
                 self.assertEqual(dash._helper.devin_frontend_pid(self.LOCK), expected)
 
 
