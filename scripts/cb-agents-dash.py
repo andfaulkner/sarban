@@ -81,8 +81,17 @@ parse_devin_transcript = _helper.parse_devin_transcript
 DEVIN_CACHE_TTL = 5.0
 DEVIN_LATEST = "devin:latest"
 
-SORT_MODES = ["date", "name", "category", "state", "age", "mem"]
-GROUP_MODES = ["none", "chain", "category", "date", "state"]
+SORT_MODES = ["date", "name", "category", "state", "age", "mem", "prs"]
+GROUP_MODES = ["none", "chain", "pr", "category", "date", "state"]
+
+# Job-group ids synthesised by the "pr" grouping: one pseudo-group per linked
+# PR url. Never written to groups.json; expansion state lives in its own pref.
+PR_GROUP_PREFIX = "pr:"
+PR_GROUP_NONE = "No PR"
+
+# `prefix:value` words the filter box understands; everything else is fuzzy
+# free text. Only "pr" today, kept a tuple so more can slot in.
+FILTER_TOKEN_PREFIXES = ("pr",)
 
 ROW_JOB = "job"
 ROW_CHAIN_HEADER = "chain_header"
@@ -377,7 +386,7 @@ HEADER_SEGMENTS = [
     (" Age ", "age", "age"),             # 4-char right-aligned age + space
     ("  Mem ", "mem", "mem"),            # 5-char right-aligned RSS + space
     ("Pin ", None, "pin"),               # 2-cell pin glyph + 2 spaces
-    ("PRs      ", None, "prs"),       # linked-PR count (8 cells) + space
+    ("PRs      ", "prs", "prs"),       # linked-PR count (8 cells) + space
     ("Category     ", "category", "category"), # 12-char category + space
     ("Name", "name", None),
 ]
@@ -423,6 +432,22 @@ def sort_key_at_x(x, hidden=None):
             return key
         pos = end
     return segs[-1][1] if x >= pos else None
+
+
+def column_id_at_x(x, hidden=None):
+    """
+    Column id (third HEADER_SEGMENTS element) under x on a job row, or
+    None over an unnamed segment. Same cumulative walk as sort_key_at_x,
+    so a click lands on the column whose header sits above it.
+    """
+    segs = visible_segments(hidden)
+    pos = 0
+    for label, _key, col_id in segs:
+        end = pos + len(label)
+        if pos <= x < end:
+            return col_id
+        pos = end
+    return segs[-1][2] if x >= pos else None
 
 
 def job_row_parts(row, width, hidden=None):
@@ -896,6 +921,89 @@ def search_matches(query, haystack, matcher=fuzzy_match):
     return all(matcher(term, haystack) for term in include)
 
 
+def parse_filter_query(query):
+    """
+    Split the filter box into `prefix:value` tokens and free text:
+    ({"pr": ["none"]}, "review") for "pr:none review". Values are listed
+    per prefix so repeated tokens all have to match. A prefix with no
+    value yet (mid-typing "pr:") is dropped rather than treated as text.
+    """
+    tokens = {}
+    free = []
+    for word in (query or "").split():
+        prefix, sep, value = word.partition(":")
+        if sep and prefix.lower() in FILTER_TOKEN_PREFIXES:
+            if value:
+                tokens.setdefault(prefix.lower(), []).append(value)
+        else:
+            free.append(word)
+    return tokens, " ".join(free)
+
+
+_PR_TOKEN_REPO_RE = re.compile(r"(?:([\w.-]+)/)?([\w.-]+)#(\d+)")
+_PR_TOKEN_NUM_RE = re.compile(r"#?(\d+)")
+
+
+def pr_lookup_by_url(prs_by_kind):
+    """{url: pr} across every fetched PR list (first kind wins)."""
+    out = {}
+    for items in (prs_by_kind or {}).values():
+        for p in items or []:
+            out.setdefault(p.get("url", ""), p)
+    return out
+
+
+def job_matches_pr_token(value, prs, abbrevs, pr_by_url=None):
+    """
+    Does a job whose linked PRs are `prs` satisfy one `pr:` filter value?
+    none / any test for the presence of links; repo#N, owner/repo#N and
+    the short label (MF#234) match one PR exactly; #N or N match the
+    number in any repo; a bare label (MF) matches its repo; anything else
+    is a case-insensitive substring of the url, label or PR title.
+    """
+    v = (value or "").strip().lower()
+    if v == "none":
+        return not prs
+    if v == "any":
+        return bool(prs)
+    if not v:
+        return True
+    if not prs:
+        return False
+    pr_by_url = pr_by_url or {}
+    repo_m = _PR_TOKEN_REPO_RE.fullmatch(v)
+    num_m = None if repo_m else _PR_TOKEN_NUM_RE.fullmatch(v)
+    # A value that is exactly a repo's short label ("mf") means that repo,
+    # never a substring of other urls ("mf" in "mfd-core").
+    is_abbrev = v in {a.lower() for a in abbrevs.values()}
+    for url in prs:
+        um = PR_URL_RE.search(url)
+        owner, repo, num = (
+            (um.group(1).lower(), um.group(2).lower(), int(um.group(3)))
+            if um else ("", "", None)
+        )
+        label = pr_short_label(url, abbrevs).lower()
+        if repo_m:
+            o, r, n = repo_m.groups()
+            if int(n) != num or (o and o != owner):
+                continue
+            if r == repo or f"{r}#{n}" == label:
+                return True
+            continue
+        if num_m:
+            if int(num_m.group(1)) == num:
+                return True
+            continue
+        if v == label or v == label.split("#")[0]:
+            return True
+        if is_abbrev:
+            continue
+        title = ((pr_by_url.get(url) or {}).get("title") or "").lower()
+        if v in url.lower() or v in label or v in title:
+            return True
+    return False
+
+
 GROUP_PICKER_SORTS = ("created", "name")
 
 
@@ -1024,7 +1132,7 @@ def prepare_rows(
     groups=None, expanded_groups=None,
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
     expanded_job_prs=None, pr_titles=None, activity_map=None,
-    pr_by_url=None,
+    collapsed_pr_groups=None, pr_by_url=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
@@ -1042,10 +1150,16 @@ def prepare_rows(
     ]
 
     if filter_query:
+        tokens, free_text = parse_filter_query(filter_query)
+        pr_values = tokens.get("pr", [])
         enriched = [
             e for e in enriched
-            if search_matches(
-                filter_query,
+            if all(
+                job_matches_pr_token(v, e["prs"], pr_abbrevs or {}, pr_by_url)
+                for v in pr_values
+            )
+            and search_matches(
+                free_text,
                 f"{e['name']} {e['category']} {e['state']} "
                 f"{e['raw_state']} {e['prs_text']}"
             )
@@ -1067,6 +1181,11 @@ def prepare_rows(
     if group_mode == "chain":
         rows = _build_chain_rows(
             enriched, expanded_chains, groups, expanded_groups
+        )
+    elif group_mode == "pr":
+        rows = _build_pr_group_rows(
+            enriched, collapsed_pr_groups or set(), groups, expanded_groups,
+            pr_abbrevs or {}, pr_by_url=pr_by_url,
         )
     elif group_mode in ("category", "date", "state"):
         rows = _build_grouped_rows(
@@ -1222,7 +1341,26 @@ def _sort_enriched(items, sort_key):
             key=lambda e: (_tier(e), e.get("mem_kb") or 0),
             reverse=True,
         )
+    if sort_key == "prs":
+        # Stable second pass so ties (same first PR, or no PR) stay newest-first.
+        by_date = sorted(items, key=lambda e: e["created"], reverse=True)
+        return sorted(by_date, key=_prs_sort_key)
     return items
+
+
+def _first_pr_repo_number(prs):
+    """(repo, number) of a job's first linked PR; unparseable urls sort by text."""
+    if not prs:
+        return ("", 0)
+    m = PR_URL_RE.search(prs[0])
+    if not m:
+        return (prs[0].lower(), 0)
+    return (m.group(2).lower(), int(m.group(3)))
+
+
+def _prs_sort_key(e):
+    repo, number = _first_pr_repo_number(e.get("prs") or [])
+    return (-_tier(e), 0 if e.get("prs") else 1, repo, number)
 
 
 def _make_job_row(e, kind=ROW_JOB, indent=0):
@@ -1392,7 +1530,10 @@ def _jobgroup_header_row(group, members, expanded_groups):
 def _jobgroup_header_text(row):
     check = "✅ " if row.get("all_done") else ""
     n = row["member_count"]
-    text = f"{check}{row['name']} ({n} job{'s' if n != 1 else ''}: {row['summary']})"
+    if row.get("pr_url"):
+        text = f"{check}{row['name']}  [{n} job{'s' if n != 1 else ''}]"
+    else:
+        text = f"{check}{row['name']} ({n} job{'s' if n != 1 else ''}: {row['summary']})"
     if not row.get("expanded"):
         text += f" — {n} hidden"
     return text
@@ -1667,15 +1808,84 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None)
 
     rows = []
     for gname, section in sections.items():
-        rows.append({
-            "kind": ROW_GROUP_HEADER,
-            "id": f"group:{gname}",
-            "name": f"── {gname} ({section['count']}) ──",
-            "state": "", "date_display": "", "age": "", "mem": "",
-            "category": "", "pinned": False,
-            "selectable": False, "indent": 0,
-        })
+        rows.append(_section_header_row(gname, section["count"]))
         rows.extend(section["rows"])
+    return rows
+
+
+def _section_header_row(gname, count):
+    """Non-selectable, non-collapsible section divider used by the
+    category/date/state groupings and the "No PR" tail of the pr grouping."""
+    return {
+        "kind": ROW_GROUP_HEADER,
+        "id": f"group:{gname}",
+        "name": f"── {gname} ({count}) ──",
+        "state": "", "date_display": "", "age": "", "mem": "",
+        "category": "", "pinned": False,
+        "selectable": False, "indent": 0,
+    }
+
+
+def pr_group_label(url, abbrevs, pr_by_url=None):
+    """`MF#234  <title>` when the PR is in the fetched lists, else `MF#234`."""
+    label = pr_short_label(url, abbrevs)
+    title = ((pr_by_url or {}).get(url) or {}).get("title") or ""
+    return f"{label}  {title}" if title else label
+
+
+def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
+                         abbrevs, pr_by_url=None):
+    """
+    "pr" grouping: one collapsible header per linked PR url (a job linked
+    to several PRs is listed under each), followed by a "No PR" section.
+    PR groups with a non-terminal job come first, then newest member
+    first. Headers are expanded unless their url is in collapsed_pr_groups.
+    Jobs with no PR fold their user job-groups like the other groupings.
+    """
+    by_url = OrderedDict()
+    for e in enriched:
+        for url in e.get("prs") or []:
+            by_url.setdefault(url, []).append(e)
+
+    def active(members):
+        return any(m["state"] not in TERMINAL_STATES for m in members)
+
+    def newest(members):
+        return max((m["created"] for m in members), default="")
+
+    ordered = sorted(by_url.items(), key=lambda kv: newest(kv[1]), reverse=True)
+    ordered.sort(key=lambda kv: not active(kv[1]))
+
+    rows = []
+    expanded = {
+        f"{PR_GROUP_PREFIX}{url}" for url in by_url
+        if url not in collapsed_pr_groups
+    }
+    for url, members in ordered:
+        gid = f"{PR_GROUP_PREFIX}{url}"
+        pseudo = {
+            "id": gid,
+            "name": pr_group_label(url, abbrevs, pr_by_url),
+            "jobs": [m["id"] for m in members],
+        }
+        header = _jobgroup_header_row(
+            pseudo, _hoist_open_members(members), expanded
+        )
+        header["pr_url"] = url
+        rows.extend(_jobgroup_rows(header))
+
+    no_pr = [e for e in enriched if not e.get("prs")]
+    if no_pr:
+        ungrouped, header_at = _fold_jobgroups(
+            no_pr, groups, expanded_groups or set()
+        )
+        ungrouped_ids = {e["id"] for e in ungrouped}
+        rows.append(_section_header_row(PR_GROUP_NONE, len(no_pr)))
+        for e in no_pr:
+            if e["id"] in header_at:
+                rows.extend(_jobgroup_rows(header_at[e["id"]]))
+            elif e["id"] in ungrouped_ids:
+                rows.append(_make_job_row(e))
     return rows
 
 
@@ -2116,6 +2326,24 @@ def _load_expanded_groups(prefs=None):
 def _save_expanded_groups(ids):
     prefs = _load_dash_prefs()
     prefs["expanded_groups"] = sorted(ids)
+    _save_dash_prefs(prefs)
+
+
+def _load_collapsed_pr_groups(prefs=None):
+    """PR urls whose "pr" grouping header was collapsed when the dashboard
+    last exited (PR groups default to expanded, so the pref is the inverse
+    of expanded_groups)."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("collapsed_pr_groups", [])
+    if not isinstance(stored, list):
+        return set()
+    return {u for u in stored if isinstance(u, str)}
+
+
+def _save_collapsed_pr_groups(urls):
+    prefs = _load_dash_prefs()
+    prefs["collapsed_pr_groups"] = sorted(urls)
     _save_dash_prefs(prefs)
 
 COLOR_CHOICES = OrderedDict([
@@ -4150,6 +4378,7 @@ class Dashboard:
 
     groups = ()
     expanded_groups = frozenset()
+    collapsed_pr_groups = frozenset()
     group_picker_sort = "created"
     tab = TAB_JOBS
     prs_fetched_at = None
@@ -4224,6 +4453,7 @@ class Dashboard:
         self.selected = set()
         self.expanded_chains = _load_expanded_chains()
         self.expanded_groups = _load_expanded_groups()
+        self.collapsed_pr_groups = _load_collapsed_pr_groups()
         self.groups = []
         self.flash_msg = ""
         self.rows = []
@@ -4679,6 +4909,7 @@ class Dashboard:
                 expanded_job_prs=self.expanded_job_prs,
                 pr_titles=pr_titles_from_prs(self.prs),
                 activity_map=self.activity_map,
+                collapsed_pr_groups=self.collapsed_pr_groups,
                 pr_by_url=self.pr_by_url,
             )
         self._settle_cursor()
@@ -5213,7 +5444,8 @@ class Dashboard:
         Route a mouse event:
         - wheel scrolls the cursor;
         - a click on the column-header row (y=2) sorts by that column;
-        - a click on a job row opens it (chain headers toggle expansion).
+        - a click on a job row opens it (chain headers toggle expansion),
+          except on the PRs cell, which opens the row's first PR instead.
         """
         if bstate & curses.BUTTON4_PRESSED:
             self._move_cursor(-3)
@@ -5381,12 +5613,51 @@ class Dashboard:
         except OSError:
             pass
 
+    def _persist_collapsed_pr_groups(self):
+        """Write the collapsed PR-group urls to the prefs file, dropping
+        urls no job links to any more (skipped while no links are known yet,
+        so a not-yet-finished scan cannot wipe the pref)."""
+        live = {u for urls in self.pr_links_by_job.values() for u in urls}
+        if live:
+            self.collapsed_pr_groups = self.collapsed_pr_groups & live
+        try:
+            _save_collapsed_pr_groups(self.collapsed_pr_groups)
+        except OSError:
+            pass
+
+    @staticmethod
+    def _pr_group_url(gid):
+        """The PR url behind a `pr:` pseudo-group id, else None."""
+        if gid.startswith(PR_GROUP_PREFIX):
+            return gid[len(PR_GROUP_PREFIX):]
+        return None
+
+    def _group_expanded(self, gid):
+        url = self._pr_group_url(gid)
+        if url is not None:
+            return url not in self.collapsed_pr_groups
+        return gid in self.expanded_groups
+
+    def _set_groups_expanded(self, gids, on):
+        """Expand (on) or collapse every group id in gids and persist;
+        `pr:` pseudo-groups and real job groups each go to their own pref."""
+        urls = {u for u in map(self._pr_group_url, gids) if u is not None}
+        plain = {g for g in gids if self._pr_group_url(g) is None}
+        if urls:
+            self.collapsed_pr_groups = (
+                self.collapsed_pr_groups - urls if on
+                else self.collapsed_pr_groups | urls
+            )
+            self._persist_collapsed_pr_groups()
+        if plain:
+            self.expanded_groups = (
+                self.expanded_groups | plain if on
+                else self.expanded_groups - plain
+            )
+            self._persist_expanded_groups()
+
     def _toggle_group(self, gid):
-        if gid in self.expanded_groups:
-            self.expanded_groups.discard(gid)
-        else:
-            self.expanded_groups.add(gid)
-        self._persist_expanded_groups()
+        self._set_groups_expanded({gid}, not self._group_expanded(gid))
         self._rebuild_rows()
 
     def _toggle_expand(self):
@@ -5454,10 +5725,9 @@ class Dashboard:
 
     def _collapse_group(self, gid):
         """Collapse job group `gid` if expanded, then land on its header."""
-        if gid not in self.expanded_groups:
+        if not self._group_expanded(gid):
             return
-        self.expanded_groups.discard(gid)
-        self._persist_expanded_groups()
+        self._set_groups_expanded({gid}, False)
         self._rebuild_rows()
         for i, r in enumerate(self.rows):
             if r["kind"] == ROW_JOBGROUP_HEADER and r["group_id"] == gid:
@@ -5481,16 +5751,15 @@ class Dashboard:
             return
         total = len(chain_names) + len(group_ids)
         if (chain_names <= self.expanded_chains
-                and group_ids <= self.expanded_groups):
+                and all(self._group_expanded(g) for g in group_ids)):
             self.expanded_chains -= chain_names
-            self.expanded_groups -= group_ids
+            self._set_groups_expanded(group_ids, False)
             self.flash_msg = f"Collapsed {total} chain(s)/group(s)"
         else:
             self.expanded_chains |= chain_names
-            self.expanded_groups |= group_ids
+            self._set_groups_expanded(group_ids, True)
             self.flash_msg = f"Expanded {total} chain(s)/group(s)"
         self._persist_expanded()
-        self._persist_expanded_groups()
         self._rebuild_rows()
 
     def _enter_job(self):
@@ -7842,6 +8111,9 @@ class Dashboard:
         self._persist_expanded_groups()
 
     def _rename_group(self, row):
+        if row.get("pr_url"):
+            self.flash_msg = "PR groups follow the PR — use L to change links"
+            return
         new = self._input_prompt("Rename group", initial=row["name"])
         new = new.strip() if new else ""
         if not new:
@@ -7867,6 +8139,9 @@ class Dashboard:
         self.flash_msg = f"Renamed group → {new[:50]}"
 
     def _dissolve_group(self, row):
+        if row.get("pr_url"):
+            self.flash_msg = "PR groups follow the PR — use L to change links"
+            return
         n = len(row["member_ids"])
         by_id = {j["_id"]: j for j in self.jobs}
         items = []
@@ -8233,9 +8508,11 @@ class Dashboard:
 
     HELP_JOBS_SECTIONS = [
         ("Find a job", [
-            ("/ or f", "Search / filter by name, category, state (-word excludes)"),
-            ("s or Tab", "Cycle sort (or click a column header)"),
-            ("g", "Cycle grouping: chain, category, date, state"),
+            ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
+            ("", "pr:none / pr:any / pr:MF#234 / pr:mfd-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
+            ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR)"),
+            ("g", "Cycle grouping: chain, pr, category, date, state"),
+            ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
             ("↑ / ↓", "Move cursor"),
             ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} jobs down / up (Shift+↓/↑)"),
             ("PgUp / PgDn", "Page up / down"),
@@ -10119,7 +10396,8 @@ def main():
                 {j["_id"] for j in jobs} if args.expand_job_prs else set()
             ),
             pr_titles=pr_titles_from_prs(cached_prs[0] if cached_prs else {}),
-            pr_by_url=pr_states_by_url(cached_prs[0] if cached_prs else {}),
+            collapsed_pr_groups=_load_collapsed_pr_groups(),
+            pr_by_url=pr_lookup_by_url(cached_prs[0] if cached_prs else {}),
         )
         if args.render_json:
             safe_rows = []
