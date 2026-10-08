@@ -65,7 +65,7 @@
       "simplified": false
     },
     "reporter": {
-      "self": "https://cloudbeds.atlassian.net/rest/api/2/user?accountId=61a5080c6d002b006bc3bcc4",
+      "self": "https://cloudbeds.atlassian.net/rest/api/2/user?accountId=712020%3Aaaaa0000",
       "accountId": "712020:aaaa0000-0000-0000-0000-000000000002",
       "displayName": "John Roe",
       "active": true,
@@ -112,7 +112,7 @@
     ],
     "resolutiondate": null,
     "assignee": {
-      "self": "https://cloudbeds.atlassian.net/rest/api/2/user?accountId=712020%3Ac719bacf-82cc-45bb-91eb-1710a8254b62",
+      "self": "https://cloudbeds.atlassian.net/rest/api/2/user?accountId=712020%3Aaaaa0001",
       "accountId": "712020:aaaa0000-0000-0000-0000-000000000001",
       "displayName": "Jane Doe",
       "active": true,

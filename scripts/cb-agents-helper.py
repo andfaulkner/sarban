@@ -34,6 +34,34 @@ DEFAULT_ARCHIVE_DIR = Path.home() / ".claude" / "jobs-archive"
 DEFAULT_ARCHIVE_LOG = Path.home() / ".claude" / "aiw-agents-archive.log"
 DASH_PREFS_FILE = Path.home() / ".claude" / "aiw-dash-prefs.json"
 
+
+def read_env_file(path):
+    """KEY=VALUE pairs from a dotenv file; {} when unreadable."""
+    env = {}
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError:
+        return env
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        env[key.strip()] = value
+    return env
+
+
+def workspace_env_path():
+    raw = os.environ.get("CB_AGENTS_ENV_FILE", "").strip()
+    return Path(raw) if raw else WORKSPACE / ".env"
+
+
+def env_value(key):
+    return os.environ.get(key) or read_env_file(workspace_env_path()).get(key, "")
+
 # ── Chain regex ─────────────────────────────────────────────────────────────
 
 CHAIN_RE = re.compile(r"^(.*) Chain \[(\d+)/(\d+)\]\s*(.*)")

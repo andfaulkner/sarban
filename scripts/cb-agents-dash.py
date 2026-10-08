@@ -3169,32 +3169,9 @@ def _iso_utc(epoch):
     ).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def read_env_file(path):
-    """KEY=VALUE pairs from a dotenv file; {} when unreadable."""
-    env = {}
-    try:
-        lines = Path(path).read_text().splitlines()
-    except OSError:
-        return env
-    for line in lines:
-        line = line.strip()
-        if not line or line.startswith("#") or "=" not in line:
-            continue
-        key, value = line.split("=", 1)
-        value = value.strip()
-        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
-            value = value[1:-1]
-        env[key.strip()] = value
-    return env
-
-
-def workspace_env_path():
-    raw = os.environ.get("CB_AGENTS_ENV_FILE", "").strip()
-    return Path(raw) if raw else Path(__file__).resolve().parent.parent / ".env"
-
-
-def _env_value(key):
-    return os.environ.get(key) or read_env_file(workspace_env_path()).get(key, "")
+read_env_file = _helper.read_env_file
+workspace_env_path = _helper.workspace_env_path
+_env_value = _helper.env_value
 
 
 def review_channel_config():
