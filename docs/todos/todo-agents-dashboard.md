@@ -526,3 +526,23 @@ Live smoke with the keychain token: first run 4 Slack calls, second run only
 Compromise: history is read once per message, so a post edited later to add me
 as a reviewer is missed until it ages out. An expired Claude Code token shows
 `slack: ... reconnect slack` and the stored rows stay visible (stale).
+
+## Status - 2026-10-08 - step: PR ↔ job links
+
+Changed (`scripts/cb-agents-dash.py`): jobs are linked to PRs from the sidecar
+(`prLinks` / `prUnlinks`), from a PR URL or `repo#N` in the job name/prompt, and
+from PR URLs the job itself typed or ran in its transcript (scanned off-thread,
+incrementally; cache `~/.claude/aiw-agents-pr-links.json`,
+`CB_AGENTS_PR_LINKS_CACHE`). Jobs tab: `PRs` column (first two, `MF#234`),
+`L` link/unlink via fuzzy picker (paste a URL for PRs outside the cache), `P`
+opens linked PRs. PRs tab: `▸/▾ [N jobs]` accordion (`e`/`E`/`←`), Enter/`v` on
+a job row open/peek it, `L` links a job (or unlinks the job row). `--render`
+paths carry the links; `--expand-prs`, `--prs-from-cache` added.
+
+Verified: `test_dash_pr_links.py` (38), prs (115), nav (36), devin (50);
+vitest `cb-agents` 160 pass / 8 pre-existing env failures (same on baseline).
+Real-data smoke: 279 transcripts scanned in ~1 s, 114 jobs linked to 121 PRs.
+
+Compromise: standup / priorities-canvas jobs link to every PR they mention
+(they typed the URLs), so they appear under many PRs; terminal jobs sort last
+in the accordion. Ideas and follow-ups: `docs/todos/todo-agents-pr-job-links.md`.
