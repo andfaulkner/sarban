@@ -1072,7 +1072,7 @@ STATE_IDLE, STATE_STALE = "idle", "stale"
 TERMINAL_STATES = {"done", "failed", "stopped"}
 TRANSCRIPT_TAIL_BYTES = 64 * 1024
 SUBAGENT_MAX_AGE_SECS = 24 * 3600  # skip older subagent files without reading them
-_TS_RE = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
+FUTURE_TS_SLACK_SECS = 300  # clock skew allowance; later stamps are bogus
 
 
 def tree_pids(pid, children):
@@ -1117,9 +1117,13 @@ def _iso_to_epoch(value):
     return dt.timestamp()
 
 
-def transcript_last_ts(path, cache=None):
-    """Epoch of the newest "timestamp" in the last 64 KiB of a JSONL, or None."""
+def transcript_last_ts(path, cache=None, now=None):
+    """Epoch of the newest top-level entry "timestamp" in the last 64 KiB of a JSONL, or None.
+
+    Nested timestamps (tool results, API payloads) and future-dated ones are ignored.
+    """
     path = str(path)
+    now = time.time() if now is None else now
     try:
         st = os.stat(path)
     except OSError:
@@ -1132,13 +1136,27 @@ def transcript_last_ts(path, cache=None):
     result = None
     try:
         with open(path, "rb") as f:
-            f.seek(max(0, st.st_size - TRANSCRIPT_TAIL_BYTES))
+            offset = max(0, st.st_size - TRANSCRIPT_TAIL_BYTES)
+            f.seek(offset)
             tail = f.read().decode("utf-8", errors="replace")
     except OSError:
         return None
-    for m in _TS_RE.finditer(tail):
-        ts = _iso_to_epoch(m.group(1))
-        if ts is not None and (result is None or ts > result):
+    lines = tail.split("\n")
+    if offset > 0:
+        lines = lines[1:]
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        ts = _iso_to_epoch(entry.get("timestamp"))
+        if ts is None or ts > now + FUTURE_TS_SLACK_SECS:
+            continue
+        if result is None or ts > result:
             result = ts
     if cache is not None:
         cache[path] = (stamp, result)
