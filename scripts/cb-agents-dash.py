@@ -66,6 +66,12 @@ _spec = importlib.util.spec_from_file_location(
 _helper = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_helper)
 
+_jira_spec = importlib.util.spec_from_file_location(
+    "jira", SCRIPT_DIR / "cb-agents-jira.py"
+)
+_jira = importlib.util.module_from_spec(_jira_spec)
+_jira_spec.loader.exec_module(_jira)
+
 # ── Constants ──────────────────────────────────────────────────────────────
 
 DEVIN_BIN = _helper.DEVIN_BIN
@@ -2994,7 +3000,13 @@ def job_cwd(jobs_dir, jid):
 
 TAB_JOBS = "jobs"
 TAB_PRS = "prs"
-TABS = [TAB_JOBS, TAB_PRS]
+TAB_JIRA = "jira"
+TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA]
+JIRA_CARD_LINES = 2
+JIRA_FOOTER = (
+    " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter/o=open  y/Y=copy key/URL  "
+    "/=filter  r=sync  R=full sync  S=columns  ?=help  q=quit"
+)
 
 ROW_PR = "pr"
 ROW_PR_SECTION = "pr_section"
@@ -4516,6 +4528,21 @@ class Dashboard:
     _pr_links_persisted = None
     expanded_prs = frozenset()
     expanded_job_prs = frozenset()
+    jira = None
+    jira_col = 0
+    jira_row = None
+    jira_hscroll = 0
+    jira_vscroll = None
+    jira_expanded = frozenset()
+    jira_ghosts_session = frozenset()
+    jira_board = None
+    jira_hits = ()
+    _jira_thread = None
+    _jira_result = None
+    _jira_announce = False
+    _jira_shown = False
+    jira_error = ""
+    jira_synced_mono = None
     _pr_scan_thread = None
     _pr_scan_result = None
     _pr_scan_rerun = False
@@ -4589,11 +4616,33 @@ class Dashboard:
         _disable_tty_extensions()
         self._enable_bracketed_paste()
 
+        self._init_jira()
         self.reload(force_devin=select_id.startswith(DEVIN_LATEST))
         if select_id:
             self._select_by_id(select_id)
-        if tab == TAB_PRS:
-            self._switch_tab(TAB_PRS)
+        if tab in (TAB_PRS, TAB_JIRA):
+            self._switch_tab(tab)
+
+    def _init_jira(self):
+        prefs = _load_dash_prefs()
+        email, token = _jira.jira_credentials(_helper.env_value)
+        client = (
+            _jira.JiraClient(_jira.jira_base_url(), email, token)
+            if email and token else None
+        )
+        self.jira = _jira.JiraState(
+            cache=_jira.load_jira_cache(),
+            columns=_jira.load_columns_config(),
+            hidden=prefs.get("jira_hidden_columns", []),
+            collapsed=prefs.get("jira_collapsed_columns", []),
+            pins=_jira.load_jira_pins(self.jobs_dir),
+            client=client,
+        )
+        self.jira_row, self.jira_vscroll = {}, {}
+        self.jira_expanded, self.jira_ghosts_session = set(), set()
+        self.jira_error = _jira.error_status_text(
+            self.jira.cache.get("error"), time.time()
+        )
 
     def _enable_mouse(self):
         """Turn on click + wheel reporting (re-run after curses suspends)."""
@@ -4908,11 +4957,15 @@ class Dashboard:
             return
         self._tab_state[self.tab] = (
             self.cursor, self.scroll, set(self.selected), self.search,
+            (self.jira_col, dict(self.jira_row or {})),
         )
         self.tab = name
-        self.cursor, self.scroll, selected, self.search = self._tab_state.get(
-            name, (0, 0, set(), ""),
-        )
+        state = self._tab_state.get(name, (0, 0, set(), "", (0, {})))
+        if len(state) == 4:
+            state = state + ((0, {}),)
+        self.cursor, self.scroll, selected, self.search, jira_state = state
+        self.jira_col, jira_row = jira_state
+        self.jira_row = dict(jira_row)
         self.selected = set(selected)
         self.searching = False
         self.rows = []
@@ -4924,6 +4977,408 @@ class Dashboard:
         if name == TAB_PRS and self.prs_fetched_at is None:
             self._fetch_prs()
         self._rebuild_rows()
+        if name == TAB_JIRA and self.jira is not None:
+            self._jira_shown = True
+            self._start_jira_sync()
+
+    # ── Jira tab ──────────────────────────────────────────────────────
+
+    def _jira_build_board(self):
+        if self.jira is None:
+            return None
+        return _jira.build_board(
+            self.jira.cache["issues"].values(), self.jira.columns,
+            hidden=self.jira.hidden, filter_query=self.search,
+            pins=self.jira.pins, ghosts=self.jira.cache.get("ghosts"),
+            now=time.time(),
+        )
+
+    def _jira_sync_in_flight(self):
+        thread = self._jira_thread
+        return thread is not None and thread.is_alive()
+
+    def _start_jira_sync(self, kind=None, announce=False, force=False):
+        """Background Jira sync; no-op without credentials or while one runs."""
+        jira = self.jira
+        if jira is None or jira.client is None:
+            return
+        if self._jira_sync_in_flight():
+            self._jira_announce = self._jira_announce or announce
+            return
+        if force:
+            jira.cache["error"] = None
+            self.jira_error = ""
+        if kind is None:
+            kind = _jira.plan_sync(
+                jira.cache, time.time(), visible=self.tab == TAB_JIRA
+            )
+            if kind is None:
+                return
+        self._jira_announce = self._jira_announce or announce
+        self._jira_result = None
+        snapshot = copy.deepcopy(jira.cache)
+        client, columns = jira.client, jira.columns
+        watched = list(jira.pins["watched"])
+
+        def work():
+            self._jira_result = _jira.perform_sync(
+                client, snapshot, kind, columns, watched=watched
+            )
+
+        self._jira_thread = threading.Thread(target=work, daemon=True)
+        self._jira_thread.start()
+
+    def _poll_jira_sync(self):
+        """Apply a finished background sync. Returns True when it applied."""
+        result = self._jira_result
+        if result is None or self.searching or self.jira is None:
+            return False
+        self._jira_result = None
+        watched = list(self.jira.pins["watched"])
+        now = time.time()
+        keep = self._jira_cursor_key()
+        cache, new_ghosts, summary = _jira.apply_sync_result(
+            self.jira.cache, result, now, watched=watched
+        )
+        self.jira.cache = cache
+        self.jira_ghosts_session = set(self.jira_ghosts_session) | set(new_ghosts)
+        if result.get("ok"):
+            self.jira_synced_mono = time.monotonic()
+        self.jira_error = _jira.error_status_text(cache.get("error"), now)
+        if self.tab == TAB_JIRA and not self.zombie_mode:
+            self._rebuild_rows()
+            self._jira_select_key(keep)
+        if self._jira_announce:
+            self._jira_announce = False
+            self.flash_msg = summary
+        return True
+
+    def _jira_visible_columns(self):
+        return self.jira_board["columns"] if self.jira_board else []
+
+    def _jira_layout(self, w):
+        """(col_w, first, last_exclusive, has_left, has_right) for width w."""
+        n = len(self._jira_visible_columns())
+        if not n:
+            return 0, 0, 0, False, False
+        col_w = max(
+            _jira.JIRA_COL_MIN,
+            min(_jira.JIRA_COL_MAX, (w - (n - 1)) // n),
+        )
+        capacity = max(1, (w + 1) // (col_w + 1))
+        first = self.jira_hscroll
+        if self.jira_col < first:
+            first = self.jira_col
+        elif self.jira_col >= first + capacity:
+            first = self.jira_col - capacity + 1
+        first = max(0, min(first, max(0, n - capacity)))
+        self.jira_hscroll = first
+        last = min(n, first + capacity)
+        return col_w, first, last, first > 0, last < n
+
+    def _jira_card_vscroll(self, col_id, ncards, is_cursor, avail):
+        per = max(1, avail // JIRA_CARD_LINES)
+        vs = self.jira_vscroll.get(col_id, 0)
+        if is_cursor:
+            row = self.jira_row.get(col_id, 0)
+            vs = min(vs, row)
+            while (row - vs + 1) > per:
+                vs += 1
+        vs = max(0, min(vs, max(0, ncards - per)))
+        self.jira_vscroll[col_id] = vs
+        return vs
+
+    def _draw_jira(self, h, w):
+        columns = self._jira_visible_columns()
+        self.jira_hits = []
+        if not columns:
+            if self.jira is None or self.jira.client is None:
+                msg = "Set JIRA_EMAIL / JIRA_API_TOKEN in .env to load your tickets"
+            elif self._jira_sync_in_flight():
+                msg = "Syncing…"
+            elif self.search:
+                msg = "No tickets match"
+            else:
+                msg = "No tickets — press r to sync"
+            self._safe_addstr(4, 0, " " + msg, curses.A_DIM)
+            return
+        col_w, first, last, has_left, has_right = self._jira_layout(w)
+        avail = h - 5
+        per = max(1, avail // JIRA_CARD_LINES)
+        now = time.time()
+        hits = []
+        if has_left:
+            hits.append((2, 3, 0, 1, "hscroll", -1))
+        if has_right:
+            hits.append((2, 3, w - 1, w, "hscroll", 1))
+        for ci in range(first, last):
+            col = columns[ci]
+            x0 = (ci - first) * (col_w + 1)
+            is_cursor_col = ci == self.jira_col
+            head = _jira.fit(f"{col['title']} ({len(col['cards'])})", col_w)
+            attr = curses.A_BOLD
+            if is_cursor_col:
+                attr |= curses.A_UNDERLINE
+            self._safe_addstr(2, x0, head, attr)
+            self._safe_addstr(3, x0, "─" * col_w, curses.A_DIM)
+            hits.append((2, 3, x0, x0 + col_w, "header", ci))
+            vs = self._jira_card_vscroll(
+                col["id"], len(col["cards"]), is_cursor_col, avail
+            )
+            cursor_row = self.jira_row.get(col["id"], 0)
+            for k in range(per):
+                ri = vs + k
+                if ri >= len(col["cards"]):
+                    break
+                y0 = 4 + k * JIRA_CARD_LINES
+                if y0 + JIRA_CARD_LINES > 4 + avail:
+                    break
+                card = col["cards"][ri]
+                is_cursor = is_cursor_col and ri == cursor_row
+                attr = curses.A_REVERSE if is_cursor else (
+                    curses.A_DIM if card.get("ghost") else 0
+                )
+                lines = _jira.card_lines(
+                    card, col_w, JIRA_CARD_LINES,
+                    selected=card["key"] in self.selected, now=now,
+                )
+                for li, line in enumerate(lines):
+                    self._safe_addstr(y0 + li, x0, line, attr)
+                hits.append((
+                    y0, y0 + JIRA_CARD_LINES, x0, x0 + col_w, "card", (ci, ri)
+                ))
+        if has_left:
+            self._safe_addstr(2, 0, "‹", curses.A_BOLD)
+        if has_right:
+            self._safe_addstr(2, w - 1, "›", curses.A_BOLD)
+        self.jira_hits = hits
+
+    def _jira_title_counts(self):
+        board = self.jira_board
+        if not board or not board["total"]:
+            return " No tickets"
+        parts = []
+        for col in self.jira.columns["columns"]:
+            n = board["counts"].get(col["id"], 0)
+            if n and col["id"] not in self.jira.hidden:
+                parts.append(f"{n} {col['title'].lower()}")
+        return " " + "  ".join(parts)
+
+    def _jira_title_opts(self):
+        cache = self.jira.cache if self.jira else {}
+        synced = cache.get("synced_at")
+        cached = (
+            f" (cached {_jira.age_text(synced, time.time())} ago)"
+            if synced else ""
+        )
+        if self._jira_sync_in_flight():
+            return "  syncing…" + cached
+        if self.jira_synced_mono is not None:
+            ago = int(time.monotonic() - self.jira_synced_mono)
+            return f"  synced {ago}s ago"
+        if synced:
+            return f"  cached {_jira.age_text(synced, time.time())} ago"
+        return "  not synced"
+
+    def _jira_cursor_card(self):
+        columns = self._jira_visible_columns()
+        if not columns or not 0 <= self.jira_col < len(columns):
+            return None
+        col = columns[self.jira_col]
+        if not col["cards"]:
+            return None
+        row = max(0, min(self.jira_row.get(col["id"], 0), len(col["cards"]) - 1))
+        return col["cards"][row]
+
+    def _jira_cursor_key(self):
+        card = self._jira_cursor_card()
+        return card["key"] if card else None
+
+    def _jira_select_key(self, key):
+        if key:
+            for ci, col in enumerate(self._jira_visible_columns()):
+                for ri, card in enumerate(col["cards"]):
+                    if card["key"] == key:
+                        self.jira_col = ci
+                        self.jira_row[col["id"]] = ri
+                        return
+        self._jira_clamp()
+
+    def _jira_clamp(self):
+        columns = self._jira_visible_columns()
+        if not columns:
+            self.jira_col = 0
+            self.jira_row = {}
+            self.jira_vscroll = {}
+            return
+        self.jira_col = max(0, min(self.jira_col, len(columns) - 1))
+        ids = {c["id"] for c in columns}
+        for store in (self.jira_row, self.jira_vscroll):
+            for stale in [k for k in store if k not in ids]:
+                del store[stale]
+        for col in columns:
+            if col["id"] in self.jira_row:
+                self.jira_row[col["id"]] = max(
+                    0, min(self.jira_row[col["id"]], len(col["cards"]) - 1)
+                )
+
+    def _jira_move_row(self, delta):
+        columns = self._jira_visible_columns()
+        if not columns:
+            return
+        col = columns[self.jira_col]
+        if not col["cards"]:
+            return
+        cur = self.jira_row.get(col["id"], 0)
+        self.jira_row[col["id"]] = max(0, min(len(col["cards"]) - 1, cur + delta))
+
+    def _jira_move_col(self, delta):
+        columns = self._jira_visible_columns()
+        if not columns:
+            return
+        new = max(0, min(len(columns) - 1, self.jira_col + delta))
+        if new == self.jira_col:
+            return
+        cur_col, new_col = columns[self.jira_col], columns[new]
+        cur_row = self.jira_row.get(cur_col["id"], 0)
+        screen_y = cur_row - self.jira_vscroll.get(cur_col["id"], 0)
+        target = screen_y + self.jira_vscroll.get(new_col["id"], 0)
+        self.jira_row[new_col["id"]] = max(
+            0, min(len(new_col["cards"]) - 1, target)
+        ) if new_col["cards"] else 0
+        self.jira_col = new
+
+    def _jira_targets(self):
+        """Selected cards in board order, else the card under the cursor."""
+        if self.selected:
+            return [
+                card for col in self._jira_visible_columns()
+                for card in col["cards"] if card["key"] in self.selected
+            ]
+        card = self._jira_cursor_card()
+        return [card] if card else []
+
+    def _jira_toggle_select(self):
+        key = self._jira_cursor_key()
+        if key:
+            self.selected.symmetric_difference_update({key})
+
+    def _action_jira_open(self):
+        targets = self._jira_targets()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        n = open_urls([c["url"] for c in targets])
+        self.flash_msg = f"Opened {n} ticket(s) in browser"
+
+    def _action_jira_copy(self, field, label):
+        targets = self._jira_targets()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        if _copy_to_clipboard("\n".join(c[field] for c in targets)):
+            self.flash_msg = f"Copied {len(targets)} {label}(s)"
+        else:
+            self.flash_msg = "Copy failed (pbcopy unavailable)"
+
+    def _handle_jira_key(self, ch):
+        h, _ = self.scr.getmaxyx()
+        page = max(1, (h - 5) // JIRA_CARD_LINES)
+        if ch == ord("q"):
+            return False
+        elif ch == curses.KEY_DOWN:
+            self._jira_move_row(1)
+        elif ch == curses.KEY_UP:
+            self._jira_move_row(-1)
+        elif ch in (curses.KEY_RIGHT, 9):
+            self._jira_move_col(1)
+        elif ch in (curses.KEY_LEFT, curses.KEY_BTAB):
+            self._jira_move_col(-1)
+        elif ch in (4, curses.KEY_SF):
+            self._jira_move_row(JUMP_ROWS)
+        elif ch in (21, curses.KEY_SR):
+            self._jira_move_row(-JUMP_ROWS)
+        elif ch == curses.KEY_NPAGE:
+            self._jira_move_row(page)
+        elif ch == curses.KEY_PPAGE:
+            self._jira_move_row(-page)
+        elif ch == curses.KEY_HOME:
+            self._jira_move_row(-10 ** 6)
+        elif ch == curses.KEY_END:
+            self._jira_move_row(10 ** 6)
+        elif ch == ord(" "):
+            self._jira_toggle_select()
+        elif ch in (ord("/"), ord("f")):
+            self.searching = True
+            self.search = ""
+            self._rebuild_rows()
+        elif ch in (10, curses.KEY_ENTER, ord("o")):
+            self._action_jira_open()
+        elif ch == ord("y"):
+            self._action_jira_copy("key", "key")
+        elif ch == ord("Y"):
+            self._action_jira_copy("url", "URL")
+        elif ch == ord("r"):
+            self._start_jira_sync("incremental", announce=True, force=True)
+            self.flash_msg = "Syncing Jira…"
+        elif ch == ord("R"):
+            if self.jira is not None:
+                self.jira.columns = _jira.load_columns_config()
+            self._start_jira_sync("full", announce=True, force=True)
+            self.flash_msg = "Full Jira sync…"
+        elif ch == ord("S"):
+            self._action_settings()
+        elif ch == ord("?"):
+            self._show_help()
+        elif ch == ord("m"):
+            self._show_top_memory()
+        elif ch == curses.KEY_MOUSE:
+            self._handle_mouse()
+        elif ch == curses.KEY_RESIZE:
+            self._rebuild_rows()
+        return True
+
+    def _jira_mouse(self, mx, my, bstate):
+        hits = self.jira_hits or ()
+        if bstate & curses.BUTTON4_PRESSED or self._is_wheel_down(bstate):
+            for y0, y1, x0, x1, kind, payload in hits:
+                if kind == "header" and x0 <= mx < x1:
+                    self.jira_col = payload
+                    break
+            self._jira_move_row(-3 if bstate & curses.BUTTON4_PRESSED else 3)
+            return
+        click_mask = (
+            curses.BUTTON1_CLICKED
+            | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        )
+        if not bstate & click_mask:
+            return
+        columns = self._jira_visible_columns()
+        for y0, y1, x0, x1, kind, payload in hits:
+            if not (y0 <= my < y1 and x0 <= mx < x1):
+                continue
+            if kind == "hscroll":
+                w = self.scr.getmaxyx()[1]
+                col_w, _first, _last, _l, _r = self._jira_layout(w)
+                capacity = max(1, (w + 1) // (col_w + 1))
+                self.jira_hscroll += payload
+                self.jira_hscroll = max(
+                    0, min(self.jira_hscroll, max(0, len(columns) - capacity))
+                )
+                self.jira_col = max(
+                    self.jira_hscroll,
+                    min(self.jira_col, self.jira_hscroll + capacity - 1),
+                )
+            elif kind == "header":
+                self.jira_col = payload
+            elif kind == "card":
+                ci, ri = payload
+                self.jira_col = ci
+                self.jira_row[columns[ci]["id"]] = ri
+                self._action_jira_open()
+            return
+
 
     def _prs_fetch_in_flight(self):
         return self._prs_thread is not None and self._prs_thread.is_alive()
@@ -4989,6 +5444,10 @@ class Dashboard:
     def _rebuild_rows(self):
         if self.zombie_mode:
             self.rows = self._zombie_rows()
+        elif self.tab == TAB_JIRA:
+            self.rows = []
+            self.jira_board = self._jira_build_board()
+            self._jira_clamp()
         elif self.tab == TAB_PRS:
             self.rows = build_pr_rows(
                 self.prs, self.search,
@@ -5219,6 +5678,7 @@ class Dashboard:
                 ch = self._getch()
                 if ch == -1:
                     self._poll_prs_fetch()
+                    self._poll_jira_sync()
                     self._poll_mem_map()
                     self._poll_pr_link_scan()
                     self._maybe_auto_refresh()
@@ -5448,6 +5908,9 @@ class Dashboard:
         if ch == 27:
             seq = self._read_escape_seq()
             if seq == "":
+                if getattr(self, "tab", TAB_JOBS) == TAB_JIRA and self.selected:
+                    self.selected.clear()
+                    return True
                 return False
             if seq == _PASTE_SEQ:
                 nlines = self._paste_buf.count("\n") + self._paste_buf.count("\r")
@@ -5464,11 +5927,13 @@ class Dashboard:
                 return True
             ch = decoded  # dispatch as the control byte below
 
-        if ch in (ord("1"), ord("2"), ord("["), ord("]")):
+        if ch in (ord("1"), ord("2"), ord("3"), ord("["), ord("]")):
             if ch == ord("1"):
                 self._switch_tab(TAB_JOBS)
             elif ch == ord("2"):
                 self._switch_tab(TAB_PRS)
+            elif ch == ord("3"):
+                self._switch_tab(TAB_JIRA)
             else:
                 step = 1 if ch == ord("]") else -1
                 idx = (TABS.index(self.tab) + step) % len(TABS)
@@ -5476,6 +5941,8 @@ class Dashboard:
             return True
         if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             return self._handle_prs_key(ch)
+        if getattr(self, "tab", TAB_JOBS) == TAB_JIRA:
+            return self._handle_jira_key(ch)
 
         nrows = len(self.rows)
 
@@ -5618,6 +6085,10 @@ class Dashboard:
           except on the PRs cell, which opens the row's first PR instead;
         - a click on a date-group header toggles it.
         """
+        if (getattr(self, "tab", TAB_JOBS) == TAB_JIRA
+                and not getattr(self, "zombie_mode", False)):
+            self._jira_mouse(mx, my, bstate)
+            return
         if bstate & curses.BUTTON4_PRESSED:
             self._move_cursor(-3)
             return
@@ -8711,7 +9182,7 @@ class Dashboard:
 
     HELP_TABS = [
         ("Tabs", [
-            ("1 / 2", "Jobs tab / PRs tab"),
+            ("1 / 2 / 3", "Jobs tab / PRs tab / Jira tab"),
             ("[ / ]", "Previous / next tab"),
         ]),
     ]
@@ -8847,11 +9318,43 @@ class Dashboard:
         ]),
         ]
 
+    HELP_JIRA_SECTIONS = [
+        ("Board", [
+            ("↑ / ↓", "Move to the previous / next ticket in the column"),
+            ("← / →", "Move to the previous / next column (Tab / Shift-Tab too)"),
+            ("Ctrl-D / Ctrl-U", "Jump 10 tickets down / up (Shift+↓/↑)"),
+            ("PgUp / PgDn", "Page up / down"),
+            ("Home / End", "Jump to first / last ticket in the column"),
+            ("Space", "Select for a bulk action (Esc clears the selection)"),
+            ("/ or f", "Filter by text (key, summary, labels, status, assignee, sprint); -word excludes"),
+            ("r", "Sync: fetch what changed since the last sync (also lifts an error block)"),
+            ("R", "Full sync: re-read the columns file and the whole board"),
+            ("", f"(auto-sync every {_jira.JIRA_REFRESH_SECS}s on this tab; CB_AGENTS_JIRA_REFRESH_SECS, 0 = off)"),
+            ("", "Cache: ~/.claude/aiw-agents-jira.json (CB_AGENTS_JIRA_CACHE)"),
+            ("", "Columns: ~/.claude/aiw-jira-columns.json (CB_AGENTS_JIRA_COLUMNS)"),
+            ("", "Blocked = Flagged (Impediment) tickets; Blocked and Other cards show [Status] first"),
+            ("", "↷ marks a ticket that left your board (reassigned or resolved); it stays until the next full sync"),
+        ]),
+        ("Ticket", [
+            ("Enter / o / click", "Open the ticket(s) in the browser"),
+            ("y", "Copy ticket key(s)"),
+            ("Y", "Copy ticket URL(s)"),
+        ]),
+        ("Elsewhere", [
+            ("S", "Settings (Jira columns: hide / show)"),
+            ("m", "Top processes by memory (system-wide)"),
+            ("?", "This help"),
+            ("q / Esc", "Quit"),
+        ]),
+    ]
+
     HELP_SECTIONS = HELP_TABS + HELP_JOBS_SECTIONS
 
     def _help_sections(self):
         if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             return self.HELP_TABS + self.HELP_PRS_SECTIONS
+        if getattr(self, "tab", TAB_JOBS) == TAB_JIRA:
+            return self.HELP_TABS + self.HELP_JIRA_SECTIONS
         return self.HELP_SECTIONS
 
     def _show_help(self):
@@ -9316,6 +9819,7 @@ class Dashboard:
             ("Hide/show columns", self._settings_columns),
             ("Min PR link confidence", self._settings_pr_confidence),
             ("Repo abbreviations", self._settings_repo_abbrevs),
+            ("Jira columns", self._settings_jira_columns),
         ]
         sel = 0
         while True:
@@ -9942,6 +10446,55 @@ class Dashboard:
                 self._rebuild_rows()
                 return
 
+    def _settings_jira_columns(self):
+        if getattr(self, "jira", None) is None:
+            self.flash_msg = "Jira is not available"
+            return
+        columns = self.jira.columns["columns"]
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Jira columns", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            for i, col in enumerate(columns):
+                mark = " " if col["id"] in self.jira.hidden else "✓"
+                attr = curses.A_REVERSE if i == sel else 0
+                self._safe_addstr(3 + i, 2, f" [{mark}] {col['title']} ", attr)
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=navigate  Space/Enter=toggle  Esc/q=back",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    self._rebuild_rows()
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_DOWN:
+                sel = min(sel + 1, len(columns) - 1)
+            elif ch == curses.KEY_UP:
+                sel = max(sel - 1, 0)
+            elif ch in (ord(" "), 10, curses.KEY_ENTER):
+                col_id = columns[sel]["id"]
+                if col_id in self.jira.hidden:
+                    self.jira.hidden.discard(col_id)
+                else:
+                    self.jira.hidden.add(col_id)
+                prefs = _load_dash_prefs()
+                prefs["jira_hidden_columns"] = sorted(self.jira.hidden)
+                _save_dash_prefs(prefs)
+            elif ch == ord("q"):
+                self._rebuild_rows()
+                return
+
     def _maybe_auto_refresh(self):
         """
         Idle-tick poll. Once AUTO_REFRESH_SECS has passed, re-read jobs,
@@ -9980,6 +10533,13 @@ class Dashboard:
             and time.monotonic() - self.prs_fetched_at >= pr_every
         ):
             self._fetch_prs()
+        jira = getattr(self, "jira", None)
+        if (
+            jira is not None and jira.client is not None
+            and not getattr(self, "zombie_mode", False)
+            and (self._jira_shown or jira.cache.get("synced_at"))
+        ):
+            self._start_jira_sync()
         return reloaded
 
     def _action_refresh(self):
@@ -10616,6 +11176,11 @@ def _build_args():
                    help="Expand linked PRs under every job")
     p.add_argument("--prs-from-cache", action="store_true",
                    help="With --tab prs: read the on-disk PR cache, not gh")
+    p.add_argument("--jira-from-cache", action="store_true",
+                   help="With --tab jira: read the on-disk Jira cache, no HTTP")
+    p.add_argument("--hyperlinks", default="auto",
+                   choices=["auto", "always", "never"],
+                   help="With --tab jira: OSC 8 links on ticket keys")
     p.add_argument("--jobs-dir", default="")
     p.add_argument("--sidecar", default="")
     p.add_argument("--archive-dir", default="")
@@ -10670,6 +11235,44 @@ def main():
 
     paths = _resolve_dash_paths(args)
     jobs_dir, sidecar_path = paths[0], paths[1]
+
+    if (args.render or args.render_json) and args.tab == TAB_JIRA:
+        cache = _jira.load_jira_cache()
+        config = _jira.load_columns_config()
+        if args.jira_from_cache:
+            if not cache.get("synced_at"):
+                print("No Jira cache yet - open ./cb agents and press 3",
+                      file=sys.stderr)
+        else:
+            email, token = _jira.jira_credentials(_helper.env_value)
+            if not (email and token):
+                print("jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env",
+                      file=sys.stderr)
+                sys.exit(1)
+            client = _jira.JiraClient(_jira.jira_base_url(), email, token)
+            result = _jira.perform_sync(client, cache, "full", config)
+            cache, _, summary = _jira.apply_sync_result(
+                cache, result, time.time()
+            )
+            if not result["ok"]:
+                print(summary, file=sys.stderr)
+        board = _jira.build_board(
+            cache["issues"].values(), config,
+            hidden=_load_dash_prefs().get("jira_hidden_columns", []),
+            filter_query=args.filter, ghosts=cache.get("ghosts"),
+        )
+        if args.render_json:
+            print(json.dumps(
+                {c["id"]: c["cards"] for c in board["columns"]}, indent=2
+            ))
+        else:
+            hyper = args.hyperlinks == "always" or (
+                args.hyperlinks == "auto" and sys.stdout.isatty()
+            )
+            text = _jira.format_board_plain(board, hyperlinks=hyper)
+            if text:
+                print(text)
+        return
 
     if (args.render or args.render_json) and args.tab == TAB_PRS:
         if args.prs_from_cache:
