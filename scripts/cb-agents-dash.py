@@ -3497,6 +3497,7 @@ class Dashboard:
     prs_fetched_at = None
 
     mem_map = {}  # replaced, never mutated
+    sidecar = {}
     _mem_map_thread = None
     _mem_map_result = None
     _mem_map_rerun = False
@@ -6396,6 +6397,113 @@ class Dashboard:
                 query += chr(ch)
                 cursor = 0
 
+    def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
+                    synthetic=None):
+        """Full-screen fuzzy picker. `synthetic(query)` may return an extra
+        entry shown first. Returns the chosen entry, or None on Esc."""
+        query = ""
+        cursor = 0
+        while True:
+            extra = synthetic(query) if synthetic else None
+            matches = [i for i in items if fuzzy_match(query, haystack(i))]
+            entries = ([extra] if extra else []) + matches
+            cursor = max(0, min(cursor, len(entries) - 1))
+
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, f" {title}", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            bar = f" > {query}"
+            self._safe_addstr(2, 0, bar, curses.color_pair(C_GREEN))
+            self._safe_addstr(
+                2, display_width(bar), f"  {len(matches)} match(es)",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            avail = max(1, h - 5)
+            scroll = max(0, cursor - avail + 1)
+            for row_i, entry in enumerate(entries[scroll:scroll + avail]):
+                attr = curses.A_REVERSE if scroll + row_i == cursor else 0
+                self._safe_addstr(4 + row_i, 0, f" {label(entry)}", attr)
+            if not entries and empty_hint and not items:
+                self._safe_addstr(4, 0, f" {empty_hint}", curses.A_DIM)
+            self._safe_addstr(
+                h - 1, 0,
+                " Type to filter  ↑/↓=move  Enter=toggle link  Esc=cancel",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return None
+                if seq == _PASTE_SEQ:
+                    pasted = (self._paste_buf or "").strip().splitlines()
+                    query += pasted[0].strip() if pasted else ""
+                    self._paste_buf = None
+                    cursor = 0
+                    continue
+                decoded = self.decode_csi_key(seq)
+                if decoded is None:
+                    continue
+                ch = decoded
+            if ch == curses.KEY_DOWN:
+                cursor = min(cursor + 1, len(entries) - 1)
+            elif ch == curses.KEY_UP:
+                cursor = max(cursor - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                return entries[cursor] if entries else None
+            elif ch in (127, 8, curses.KEY_BACKSPACE):
+                query = query[:-1]
+                cursor = 0
+            elif ch == 21:
+                query = ""
+                cursor = 0
+            elif 32 <= ch <= 126:
+                query += chr(ch)
+                cursor = 0
+
+    def _pick_pr(self, title, candidates, linked_urls):
+        """Pick a PR (or paste a PR URL). Returns its canonical URL or None."""
+        def synthetic(query):
+            m = PR_URL_RE.search(query)
+            if not m:
+                return None
+            return {"url": canonical_pr_url(*m.groups()), "synthetic": True}
+
+        def label(p):
+            if p.get("synthetic"):
+                return f"+ Link {p['url']}"
+            mark = "✓" if p["url"] in linked_urls else " "
+            return f"{mark} {p['repo_short']}#{p['number']:<6} {p['title'][:60]}"
+
+        def haystack(p):
+            return f"{p['repo_short']}#{p['number']} {p['title']} {p.get('author', '')}"
+
+        choice = self._fuzzy_pick(
+            title, candidates, label, haystack,
+            empty_hint="No PRs loaded — press 2 to open the PRs tab, "
+                       "or paste a PR URL",
+            synthetic=synthetic,
+        )
+        return choice["url"] if choice else None
+
+    def _pick_job(self, title, candidates, linked_ids):
+        """Pick a job from enriched `candidates`. Returns its id or None."""
+        def label(e):
+            mark = "✓" if e["id"] in linked_ids else " "
+            glyph = "⛅" if e.get("backend") == "devin" else "  "
+            return f"{mark} {e['state']:8s} {glyph} {e['id'][:8]}  {e['name']}"
+
+        choice = self._fuzzy_pick(
+            title, candidates, label,
+            lambda e: f"{e['name']} {e['category']} {e['state']} {e['id']}",
+        )
+        return choice["id"] if choice else None
+
     def _action_new_group(self):
         """G: put the selected jobs (or the job under the cursor) into a
         new named job group. Membership is exclusive: the jobs leave any
@@ -8193,6 +8301,227 @@ class Dashboard:
                 return [row]
         return []
 
+    # ── PR ↔ job links ────────────────────────────────────────────────
+
+    @staticmethod
+    def _pr_flash_label(url):
+        m = PR_URL_RE.search(url)
+        return f"{m.group(2)}#{m.group(3)}" if m else url
+
+    def _apply_pr_link_toggles(self, pairs):
+        """Toggle each (job_id, url) in the sidecar; returns (linked,
+        unlinked) counts, or None when the sidecar could not be written."""
+        known = known_repos_from_prs(self.prs)
+        jobs = {j["_id"]: j for j in self.jobs}
+        linked = unlinked = 0
+        for jid, url in pairs:
+            job = jobs.get(jid)
+            if job is None:
+                continue
+            meta = self.sidecar.get(jid, {})
+            scan = (self.pr_link_scan.get(jid) or {}).get("urls", [])
+            bare = {**meta, "prLinks": [], "prUnlinks": []}
+            auto = url in job_pr_links(job, bare, scan, known)
+            new_meta = toggle_pr_link(meta, url, auto)
+            if new_meta:
+                self.sidecar[jid] = new_meta
+            else:
+                self.sidecar.pop(jid, None)
+            if url in job_pr_links(job, new_meta, scan, known):
+                linked += 1
+            else:
+                unlinked += 1
+        try:
+            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        except OSError as exc:
+            self.flash_msg = f"Could not write sidecar: {exc}"
+            return None
+        self._recompute_pr_links()
+        return linked, unlinked
+
+    @staticmethod
+    def _link_flash(counts, label):
+        linked, unlinked = counts
+        parts = []
+        if linked:
+            parts.append(f"Linked {linked} job(s) → {label}")
+        if unlinked:
+            parts.append(f"Unlinked {unlinked} job(s) from {label}")
+        return "; ".join(parts) or "No change"
+
+    def _pr_picker_candidates(self):
+        seen, prs = set(), []
+        for kind in PR_KINDS:
+            for p in self.prs.get(kind, []):
+                if p["url"] not in seen and not p.get("is_issue"):
+                    seen.add(p["url"])
+                    prs.append(p)
+        prs.sort(key=lambda p: p.get("created", ""), reverse=True)
+        prs.sort(key=lambda p: -self._pr_tier(p["url"]))
+        return prs
+
+    def _action_link_pr(self):
+        """L (Jobs tab): toggle a PR link on the selected job(s)."""
+        ids = self._selected_job_ids()
+        if not ids:
+            self.flash_msg = "Select a job first"
+            return
+        linked_urls = {
+            u for jid in ids for u in self.pr_links_by_job.get(jid, [])
+        }
+        n = len(ids)
+        url = self._pick_pr(
+            f"Link PR to {n} job{'s' if n != 1 else ''}",
+            self._pr_picker_candidates(), linked_urls,
+        )
+        if not url:
+            return
+        counts = self._apply_pr_link_toggles([(jid, url) for jid in ids])
+        if counts is None:
+            return
+        self._rebuild_keeping_cursor()
+        self.flash_msg = self._link_flash(counts, self._pr_flash_label(url))
+
+    def _action_open_job_prs(self):
+        """P (Jobs tab): open every PR linked to the job under the cursor."""
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row["kind"] not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
+            return
+        urls = self.pr_links_by_job.get(row["id"], [])
+        if not urls:
+            self.flash_msg = "No PRs linked — press L to link one"
+            return
+        self.flash_msg = f"Opened {open_urls(urls)} PR(s) in browser"
+
+    def _action_pr_link_job(self):
+        """L (PRs tab): unlink the highlighted job row, else pick a job to
+        toggle on the selected PR(s)."""
+        row = self.rows[self.cursor] if self.rows else None
+        if row and row["kind"] == ROW_PR_JOB:
+            counts = self._apply_pr_link_toggles(
+                [(row["job_id"], row["pr_url"])]
+            )
+            if counts is None:
+                return
+            self._rebuild_rows()
+            self._select_by_id(row["pr_url"])
+            self.flash_msg = self._link_flash(
+                counts, self._pr_flash_label(row["pr_url"])
+            )
+            return
+        targets = [
+            r["url"] for r in self._pr_targets() if not r.get("is_issue")
+        ]
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        tset = set(targets)
+        linked_ids = {
+            jid for url in tset for jid in self.pr_links_by_pr.get(url, [])
+        }
+        candidates = self._enriched_jobs()
+        candidates.sort(key=lambda e: e["created"], reverse=True)
+        candidates.sort(key=lambda e: e["state"] in TERMINAL_STATES)
+        n = len(targets)
+        jid = self._pick_job(
+            f"Link a job to {n} PR{'s' if n != 1 else ''}",
+            candidates, linked_ids,
+        )
+        if not jid:
+            return
+        counts = self._apply_pr_link_toggles([(jid, url) for url in targets])
+        if counts is None:
+            return
+        self.expanded_prs = set(self.expanded_prs) | tset
+        self._persist_expanded_prs()
+        self._rebuild_keeping_cursor()
+        label = (
+            self._pr_flash_label(targets[0]) if n == 1 else f"{n} PRs"
+        )
+        self.flash_msg = self._link_flash(counts, label)
+
+    def _persist_expanded_prs(self):
+        """Write the expanded-PR set to the prefs file, dropping URLs that
+        left the PR cache."""
+        live = {p["url"] for items in self.prs.values() for p in items}
+        if live:
+            self.expanded_prs = set(self.expanded_prs) & live
+        try:
+            _save_expanded_prs(self.expanded_prs)
+        except OSError:
+            pass
+
+    def _set_pr_expanded(self, urls, expanded, land_on=None):
+        urls = set(urls)
+        current = set(self.expanded_prs)
+        self.expanded_prs = current | urls if expanded else current - urls
+        self._persist_expanded_prs()
+        self._rebuild_rows()
+        if land_on:
+            self._select_by_id(land_on)
+
+    def _toggle_pr_expand(self):
+        """e (PRs tab): expand / collapse the linked jobs of the PR under
+        the cursor (or of a job row's parent PR)."""
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row["kind"] == ROW_PR_JOB:
+            url = row["pr_url"]
+        elif row["kind"] == ROW_PR:
+            url = row["url"]
+            if not row.get("job_count"):
+                self.flash_msg = "No jobs linked — press L to link one"
+                return
+        else:
+            return
+        self._set_pr_expanded(
+            [url], url not in self.expanded_prs, land_on=url
+        )
+
+    def _action_pr_expand_all(self):
+        """E (PRs tab): expand every PR that has linked jobs, or collapse
+        them all when every one is already expanded."""
+        urls = {
+            r["url"] for r in self.rows
+            if r["kind"] == ROW_PR and r.get("job_count")
+        }
+        if not urls:
+            self.flash_msg = "No linked jobs to expand"
+            return
+        expand = not urls <= set(self.expanded_prs)
+        self._set_pr_expanded(urls, expand)
+        self.flash_msg = (
+            f"{'Expanded' if expand else 'Collapsed'} {len(urls)} PR(s)"
+        )
+
+    def _collapse_pr_at_cursor(self):
+        """←: collapse the PR's job rows (never expands)."""
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row["kind"] == ROW_PR_JOB:
+            url = row["pr_url"]
+        elif row["kind"] == ROW_PR and row.get("expanded"):
+            url = row["url"]
+        else:
+            return
+        self._set_pr_expanded([url], False, land_on=url)
+
+    def _pr_job_at_cursor(self):
+        if self.rows and self.cursor < len(self.rows):
+            row = self.rows[self.cursor]
+            if row["kind"] == ROW_PR_JOB:
+                return {**row, "id": row["job_id"]}
+        return None
+
+    def _peek_pr_job(self):
+        job = self._pr_job_at_cursor()
+        if job:
+            self._view_thread(job)
+
     def _pr_tier(self, url):
         if url in self.pr_current:
             return 2
@@ -8286,6 +8615,10 @@ class Dashboard:
         return f"{pr['repo_short']}#{pr['number']}  {pr['title'][:50]}"
 
     def _action_pr_open(self):
+        job = self._pr_job_at_cursor()
+        if job:
+            self._open_in_claude(job)
+            return
         targets = self._pr_targets()
         if not targets:
             self.flash_msg = "Select a PR first"
