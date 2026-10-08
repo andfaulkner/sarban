@@ -316,7 +316,7 @@ class ColumnTests(unittest.TestCase):
         empty = "".join(dash.job_row_parts(dict(self.ROW, prs=[]), 140)[:3])
         filled = "".join(dash.job_row_parts(self.ROW, 140)[:3])
         self.assertEqual(
-            empty[len(filled) - len("▸ 2 PRs") - 1:][:dash.PRS_COL_CELLS + 1],
+            empty[len(filled) - dash.PRS_COL_CELLS - 1:][:dash.PRS_COL_CELLS + 1],
             " " * (dash.PRS_COL_CELLS + 1),
         )
 
@@ -698,7 +698,7 @@ class DashboardFlowTests(unittest.TestCase):
         d.cursor = self.child_index(d)
         d._action_link_pr()
         self.assertEqual(
-            self.sidecar_on_disk(d)["jobaaaa1"]["prUnlinks"], [self.P1]
+            self.sidecar_on_disk(d)["jobaaaa1"]["prLinks"], [self.P2]
         )
         self.assertEqual(
             [r["url"] for r in d.rows if r["kind"] == dash.ROW_JOB_PR],
