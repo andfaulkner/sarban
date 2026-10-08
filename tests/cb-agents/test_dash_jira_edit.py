@@ -162,6 +162,8 @@ class ExpandTests(unittest.TestCase):
 
     def test_expand_is_capped_at_twelve_lines_plus_hint(self):
         d = make(**{"PAYM-2": "\n".join("line %d" % i for i in range(30))})
+        d.search = "beta"
+        d._rebuild_rows()
         d._handle_jira_key(ord("e"))
         card = d._jira_cursor_card()
         col_w = d._jira_layout(120)[0]
