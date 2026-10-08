@@ -6075,13 +6075,13 @@ class Dashboard:
             return
 
         stopped = 0
+        still_running = []
         for row in live_rows:
             if row.get("backend") == "devin":
-                try:
-                    os.kill(row["pid"], signal.SIGTERM)
+                if _helper.stop_devin_session(row["pid"]):
                     stopped += 1
-                except (ProcessLookupError, PermissionError):
-                    pass
+                else:
+                    still_running.append(row["id"][:8])
                 continue
             try:
                 subprocess.run(
@@ -6095,6 +6095,10 @@ class Dashboard:
         self.selected.clear()
         self.reload(force_devin=True)
         self.flash_msg = f"Stopped {stopped} job(s)"
+        if still_running:
+            self.flash_msg += (
+                f" — {len(still_running)} still running: {still_running[0]}"
+            )
 
     def _action_kill(self):
         if self.rows and not self.selected:
@@ -6133,11 +6137,9 @@ class Dashboard:
         for row in eligible:
             jid = row["id"]
             if row.get("backend") == "devin":
-                if row.get("pid"):
-                    try:
-                        os.kill(row["pid"], signal.SIGTERM)
-                    except (ProcessLookupError, PermissionError):
-                        pass
+                if row.get("pid") and not _helper.stop_devin_session(row["pid"]):
+                    failures.append(f"{jid[:8]}: still running (pid {row['pid']})")
+                    continue
                 try:
                     # devin rm prompts y/N without --force
                     res = subprocess.run(
@@ -6156,6 +6158,7 @@ class Dashboard:
                     continue
                 deleted += 1
                 deleted_ids.append(jid)
+                _helper.remove_devin_lock(jid)
                 if self.sidecar.pop(jid, None) is not None:
                     sidecar_dirty = True
                 continue

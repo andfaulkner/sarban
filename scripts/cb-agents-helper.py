@@ -12,9 +12,11 @@ import json
 import os
 import re
 import shutil
+import signal
 import sqlite3
 import subprocess
 import sys
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -159,6 +161,102 @@ def devin_lock_pid(session_id, locks_dir=DEVIN_LOCKS_DIR):
     except OSError:
         return None
     return pid
+
+
+def _pid_alive(pid):
+    """True while `pid` exists (EPERM counts as alive)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def _wait_pid_gone(pid, timeout_s, poll_s=0.05):
+    """Poll until `pid` is gone; True if it went away within `timeout_s`."""
+    deadline = time.monotonic() + timeout_s
+    while _pid_alive(pid):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll_s)
+    return True
+
+
+def _ps_parent(pid):
+    """(ppid, parent argv[0]) of `pid` via ps, or (None, "") when unknown."""
+    try:
+        out = subprocess.run(
+            ["ps", "-o", "ppid=", "-p", str(pid)],
+            capture_output=True, text=True, timeout=5,
+        ).stdout
+        ppid = int(out.strip())
+        cmd = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(ppid)],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.split()
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None, ""
+    return ppid, (cmd[0] if cmd else "")
+
+
+def devin_frontend_pid(lock_pid):
+    """PID of the `devin` frontend (TUI or `devin -p`) whose `devin acp`
+    backend holds the session lock, or None when the backend is orphaned or
+    its parent is not a devin binary.
+
+    The lock names the backend; signalling only it leaves the frontend
+    alive ("Agent connection lost") and the frontend re-saves the session on
+    exit, resurrecting a deleted row.
+    """
+    ppid, argv0 = _ps_parent(lock_pid)
+    if not ppid or ppid <= 1:
+        return None
+    if os.path.basename(argv0) != os.path.basename(DEVIN_BIN):
+        return None
+    return ppid
+
+
+def _signal(pid, sig):
+    """os.kill that treats an already-gone process as success."""
+    try:
+        os.kill(pid, sig)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return True
+
+
+def stop_devin_session(lock_pid, grace_s=5.0):
+    """Terminate the process tree behind a live Devin session and wait for
+    the lock holder to go away. Returns True once nothing holds the lock.
+
+    SIGTERM the frontend first — it exits in ~250 ms and takes the ACP
+    backend with it — then fall back to SIGTERM and SIGKILL on the lock
+    holder itself (orphaned backend, or a frontend that would not exit).
+    """
+    frontend = devin_frontend_pid(lock_pid)
+    if frontend:
+        _signal(frontend, signal.SIGTERM)
+        if _wait_pid_gone(lock_pid, grace_s):
+            return True
+    _signal(lock_pid, signal.SIGTERM)
+    if _wait_pid_gone(lock_pid, grace_s):
+        return True
+    _signal(lock_pid, signal.SIGKILL)
+    return _wait_pid_gone(lock_pid, 1.0)
+
+
+def remove_devin_lock(session_id, locks_dir=DEVIN_LOCKS_DIR):
+    """Best-effort removal of a session's lock file (`devin rm` leaves it)."""
+    try:
+        (Path(locks_dir) / f"{session_id}.lock").unlink()
+    except OSError:
+        pass
 
 
 def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
