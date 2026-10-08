@@ -30,8 +30,9 @@ disable that. The dashboard hands off to this supervisor, which:
 Devin sessions (`cb agents` lists them next to Claude jobs) run under the
 same supervisor so ← leaves them the same way. Devin has no detach of its
 own, so each session is hosted in a dedicated tmux server (socket
-`cb-agents`, config cb-agents-tmux.conf: no prefix, no status line, keys go
-straight to Devin). `--devin-tmux` is the outer entry point: it creates or
+`cb-agents`, config cb-agents-tmux.conf: no prefix, status line is the Devin
+statusline, keys go straight to Devin; mouse on so the wheel scrolls the pane
+history instead of reaching Devin as ↑/↓). `--devin-tmux` is the outer entry point: it creates or
 re-finds the session `devin-<session-id>` and attaches to it; the inner
 supervisor (`--devin --tmux-detach`) runs inside the pane.
 
