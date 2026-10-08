@@ -3498,6 +3498,7 @@ class Dashboard:
 
     mem_map = {}  # replaced, never mutated
     sidecar = {}
+    prs = {}
     _mem_map_thread = None
     _mem_map_result = None
     _mem_map_rerun = False
