@@ -23,6 +23,7 @@ const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
+const CLI_DOCTOR_PRS_TESTS = join(__dirname, "test_cli_doctor_prs.py");
 const DASH_FULL_NAME_TESTS = join(__dirname, "test_dash_full_name.py");
 const DASH_SEARCH_TESTS = join(__dirname, "test_dash_search.py");
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
@@ -1043,6 +1044,12 @@ describe("dash", () => {
   it("search -term exclusion unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_SEARCH_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("doctor PR-link checks, cache pruning and pr-for tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [CLI_DOCTOR_PRS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

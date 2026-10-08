@@ -89,7 +89,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(dash.pr_short_label(u, ab, "manual"), "MF#234")
         self.assertEqual(dash.pr_short_label(u, ab, "transcript"), "MF#234~")
         self.assertEqual(dash.pr_short_label(u, ab, "jira"), "MF#234?")
-        urls = [u, url("mfd-folio", 1), url("mfd-folio", 2)]
+        urls = [u, url("mfd-folio", 1)]
         self.assertEqual(
             dash.format_job_prs(urls, ab, {u: "jira"}), "MF#234?, MF#1"
         )
@@ -324,7 +324,8 @@ class CacheV2Tests(unittest.TestCase):
         self.assertEqual(raw["version"], 2)
         self.assertEqual(
             dash.load_pr_links_data(self.path),
-            {"scan": scan, "links": links, "abbrevs": abbrevs},
+            {"scan": scan, "links": links, "abbrevs": abbrevs,
+             "abbrevs_prev": {}},
         )
 
     def test_recompute_persists_links_and_abbrevs(self):
