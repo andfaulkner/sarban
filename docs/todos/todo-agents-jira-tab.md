@@ -1257,7 +1257,8 @@ The chain runs for hours and was deliberately not awaited here. To follow it:
   Tab Implementation" (job names `[C] Agents Jira Tab Implementation [N/8] …`).
 - `tail -f tmp/chain-runs/agents-jira-tab-impl-launch.log` - per-step
   launch / session / status lines and the final chain summary.
-- Chain state file: `tmp/chain-runs/agents-jira-tab-impl-2026-10-08-prompt-3313e31a.state`.
+- Chain state file (written once step 1 finishes):
+  `tmp/chain-runs/agents-jira-tab-impl-2026-10-08-prompt-3313e31a.state`.
 
 With `--stop-on-fail` the chain halts at the first step that does not end
 with a `result:` line or reports failure; each phase appends its own dated
