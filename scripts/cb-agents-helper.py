@@ -4,7 +4,8 @@ cb-agents-helper — JSON-heavy operations for the cb agents CLI.
 
 Called by scripts/cb-agents (bash wrapper). Not intended for direct use.
 Subcommands mirror the bash wrapper's dispatch: list, tag, archive, restore,
-prompts, rename, zombies, pins, doctor.
+prompts, rename, zombies, pins, doctor. Chain-runner helpers: wrap-prompt,
+devin-sessions, devin-state.
 """
 
 import argparse
@@ -684,6 +685,50 @@ def parse_devin_transcript(path):
                 hint = _devin_tool_hint(call.get("arguments"))
                 segments.append(("tool", f"{name}: {hint}" if hint else name))
     return segments
+
+
+def devin_session_by_id(session_id, db_path=DEVIN_SESSIONS_DB):
+    """{id, title, working_directory, last_activity_at, acu} for one Devin
+    session, or None when missing/unreadable. `acu` is the session's
+    total_acu_cost when the DB carries it, else None."""
+    if Path(db_path).is_file():
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.5)
+            try:
+                row = con.execute(
+                    "SELECT id, title, working_directory, last_activity_at,"
+                    " metadata FROM sessions WHERE id = ?",
+                    (session_id,),
+                ).fetchone()
+            finally:
+                con.close()
+            if not row:
+                return None
+            acu = None
+            try:
+                meta = json.loads(row[4]) if row[4] else {}
+                cost = meta.get("total_acu_cost") if isinstance(meta, dict) else None
+                if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+                    acu = float(cost)
+            except (TypeError, ValueError):
+                pass
+            return {
+                "id": row[0], "title": row[1] or "",
+                "working_directory": row[2],
+                "last_activity_at": str(row[3]) if row[3] is not None else "",
+                "acu": acu,
+            }
+        except (sqlite3.Error, OSError):
+            pass
+    for sess in list_devin_sessions(os.getcwd()):
+        if sess.get("id") == session_id:
+            return {
+                "id": sess["id"], "title": sess.get("title") or "",
+                "working_directory": sess.get("working_directory", ""),
+                "last_activity_at": sess.get("last_activity_at", ""),
+                "acu": None,
+            }
+    return None
 
 
 def devin_jobs_split(sidecar, cwd=None):
@@ -2161,6 +2206,43 @@ def cmd_wrap_prompt(args):
     sys.stdout.write(wrap_devin_prompt(sys.stdin.read()))
 
 
+def cmd_devin_sessions(args):
+    try:
+        sessions = list_devin_sessions(args.cwd or os.getcwd())
+    except Exception:
+        return
+    for sess in sessions:
+        sid = sess.get("id") if isinstance(sess, dict) else None
+        if sid:
+            print(sid)
+
+
+def cmd_devin_state(args):
+    """One line: state<TAB>signal<TAB>acu (acu/signal "-" when absent)."""
+    try:
+        sess = devin_session_by_id(args.session_id)
+        if not sess:
+            print("unknown\t-\t-")
+            sys.exit(1)
+        pending, ignored = devin_session_signals()
+        state = devin_session_to_job(
+            sess, pending=pending, ignored=ignored
+        )["state"]
+        sid = sess["id"]
+        signal_name = (
+            "pending" if sid in pending
+            else "ignored" if sid in ignored else "-"
+        )
+        acu = sess.get("acu")
+        acu_text = f"{acu:.2f}" if isinstance(acu, (int, float)) else "-"
+    except SystemExit:
+        raise
+    except Exception:
+        print("unknown\t-\t-")
+        sys.exit(1)
+    print(f"{state}\t{signal_name}\t{acu_text}")
+
+
 def cmd_zombies(args):
     jobs_dir, sidecar_path, _, _ = resolve_paths(args)
     sidecar = load_sidecar(sidecar_path)
@@ -2738,6 +2820,14 @@ def build_parser():
     # wrap-prompt
     sub.add_parser("wrap-prompt")
 
+    # devin-sessions
+    p_dsessions = sub.add_parser("devin-sessions")
+    p_dsessions.add_argument("--cwd", default="")
+
+    # devin-state
+    p_dstate = sub.add_parser("devin-state")
+    p_dstate.add_argument("session_id")
+
     return parser
 
 
@@ -2761,6 +2851,8 @@ def main():
         "doctor": cmd_doctor,
         "pr-for": cmd_pr_for,
         "wrap-prompt": cmd_wrap_prompt,
+        "devin-sessions": cmd_devin_sessions,
+        "devin-state": cmd_devin_state,
     }
 
     fn = dispatch.get(args.command)
