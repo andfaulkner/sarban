@@ -1200,12 +1200,12 @@ def job_last_output(job, cache=None, now=None):
     else:
         tpath = transcript_path(job)
         if tpath:
-            ts = transcript_last_ts(tpath, cache)
+            ts = transcript_last_ts(tpath, cache, now)
             if ts is not None:
                 stamps.append(ts)
     bg_active = 0
     for sub in subagent_transcripts(job, now):
-        ts = transcript_last_ts(sub, cache)
+        ts = transcript_last_ts(sub, cache, now)
         if ts is None:
             continue
         stamps.append(ts)
