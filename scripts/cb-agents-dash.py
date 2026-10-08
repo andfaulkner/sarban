@@ -3439,20 +3439,85 @@ def job_transcript_path(job):
     return str(path) if path else None
 
 
+def scan_devin_db_pr_urls(session_id, after_row_id, db_path=None):
+    """
+    (PR URLs, last row id) from a Devin session's own user/assistant
+    messages and tool-call arguments in sessions.db, newer than
+    `after_row_id`. `tool` and `system` nodes are tool output, so skipped.
+    Raises sqlite3.Error when the db is missing or unreadable.
+    """
+    path = Path(db_path or _helper.DEVIN_SESSIONS_DB)
+    con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.5)
+    try:
+        rows = con.execute(
+            "SELECT row_id, chat_message FROM message_nodes"
+            " WHERE session_id=? AND row_id>? ORDER BY row_id",
+            (session_id, after_row_id),
+        ).fetchall()
+    finally:
+        con.close()
+    urls, last = [], after_row_id
+    for row_id, raw in rows:
+        last = row_id
+        try:
+            msg = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(msg, dict) or msg.get("role") not in ("user", "assistant"):
+            continue
+        texts = [msg["content"]] if isinstance(msg.get("content"), str) else []
+        for call in msg.get("tool_calls") or []:
+            args = call.get("arguments") if isinstance(call, dict) else None
+            if isinstance(args, dict):
+                texts.extend(v for v in args.values() if isinstance(v, str))
+        for text in texts:
+            urls.extend(
+                canonical_pr_url(*m.groups()) for m in PR_URL_RE.finditer(text)
+            )
+    return list(dict.fromkeys(urls)), last
+
+
+def _scan_devin_job(job, entry):
+    """New scan entry for a Devin job: sessions.db first, ATIF file when the
+    db is unavailable. URLs already found survive either route."""
+    sid = job.get("sessionId") or job["_id"]
+    old = list(entry.get("urls", []))
+    key = f"db:{sid}"
+    try:
+        offset = entry.get("offset", 0) if entry.get("path") == key else 0
+        new, last = scan_devin_db_pr_urls(sid, offset)
+        return {"path": key, "offset": last,
+                "urls": list(dict.fromkeys(old + new))}
+    except (sqlite3.Error, OSError):
+        pass
+    path = find_devin_transcript(sid)
+    if not path:
+        return None
+    offset = entry.get("offset", 0) if entry.get("path") == path else 0
+    new, size = scan_transcript_pr_urls(path, offset)
+    return {"path": path, "offset": size,
+            "urls": list(dict.fromkeys(old + new))}
+
+
 def build_pr_link_scan(jobs, cache):
     """New scan cache after reading what each job's transcript gained."""
     out = {jid: dict(entry) for jid, entry in cache.items()}
     for job in jobs:
         try:
             jid = job["_id"]
+            entry = cache.get(jid) or {}
+            if job.get("backend") == "devin":
+                fresh = _scan_devin_job(job, entry)
+                if fresh:
+                    out[jid] = fresh
+                continue
             path = job_transcript_path(job)
             if not path:
                 continue
-            entry = cache.get(jid) or {}
             same = entry.get("path") == path
             offset = entry.get("offset", 0) if same else 0
             old = list(entry.get("urls", [])) if same else []
-            if not path.endswith(".json") and os.path.getsize(path) < offset:
+            if os.path.getsize(path) < offset:
                 offset = 0
             new, new_offset = scan_transcript_pr_urls(path, offset)
             out[jid] = {
@@ -3465,43 +3530,139 @@ def build_pr_link_scan(jobs, cache):
     return out
 
 
-def job_pr_links(job, meta, scan_urls, known_repos):
+def branch_of_cwd(cwd):
+    """Branch checked out in `cwd`, read from .git/HEAD ("" when detached or
+    not a repo). A worktree's .git file is followed once."""
+    if not cwd:
+        return ""
+    try:
+        git = Path(cwd) / ".git"
+        gitdir = git
+        if git.is_file():
+            line = git.read_text().strip()
+            if not line.startswith("gitdir:"):
+                return ""
+            gitdir = Path(line[len("gitdir:"):].strip())
+            if not gitdir.is_absolute():
+                gitdir = Path(cwd) / gitdir
+        head = (gitdir / "HEAD").read_text().strip()
+    except (OSError, ValueError):
+        return ""
+    prefix = "ref: refs/heads/"
+    return head[len(prefix):] if head.startswith(prefix) else ""
+
+
+def _jira_pr_index(prs):
+    """{jira key: {url: pr}} over the cached PRs (issues excluded)."""
+    index = {}
+    for items in (prs or {}).values():
+        for p in items:
+            if p.get("is_issue") or not p.get("url"):
+                continue
+            text = f"{p.get('title', '')} {p.get('head_ref') or ''}"
+            for key in _helper.JIRA_KEY_RE.findall(text):
+                index.setdefault(key, {})[p["url"]] = p
+    return index
+
+
+def jira_pr_candidates(jobs, sidecar, known_repos, prs):
     """
-    PR URLs linked to a job: manual links, then PRs named in the job's
-    name/prompt, then PRs its transcript produced; minus prUnlinks unless
-    the link is also manual.
+    {job_id: {url: pr}} of PRs sharing a Jira key with the job (its name,
+    prompt or checked-out branch). A job running in a known repo's directory
+    only matches that repo's PRs.
+    """
+    index = _jira_pr_index(prs)
+    if not index:
+        return {}
+    branches = {}
+    out = {}
+    for job in jobs:
+        jid = job["_id"]
+        name = _helper.display_name(job, sidecar.get(jid, {}))
+        cwd = job.get("cwd") or ""
+        if cwd not in branches:
+            branches[cwd] = branch_of_cwd(cwd)
+        keys = set(_helper.JIRA_KEY_RE.findall(
+            f"{name}\n{job.get('intent') or ''}\n{branches[cwd]}"
+        ))
+        if not keys & index.keys():
+            continue
+        repo = os.path.basename(cwd.rstrip("/"))
+        only_repo = repo if repo in known_repos else None
+        found = {}
+        for key in keys:
+            for url, pr in index.get(key, {}).items():
+                if only_repo is None or pr.get("repo_short") == only_repo:
+                    found[url] = pr
+        if found:
+            out[jid] = found
+    return out
+
+
+def job_pr_links(job, meta, scan_urls, known_repos, jira_prs=None):
+    """
+    {url: source} linked to a job, in priority order (manual, name,
+    transcript, jira); the first source wins. prUnlinks drops everything
+    but manual links.
     """
     manual = list(meta.get("prLinks") or [])
     name = _helper.display_name(job, meta)
     text = f"{name}\n{job.get('intent') or ''}"
-    urls = manual + pr_urls_in_text(text, known_repos) + list(scan_urls or [])
+    found = {}
+    for source, urls in (
+        ("manual", manual),
+        ("name", pr_urls_in_text(text, known_repos)),
+        ("transcript", scan_urls or []),
+        ("jira", jira_prs or {}),
+    ):
+        for u in urls:
+            found.setdefault(u, source)
     unlinked = set(meta.get("prUnlinks") or []) - set(manual)
-    return [u for u in dict.fromkeys(urls) if u not in unlinked]
+    return {u: s for u, s in found.items() if u not in unlinked}
 
 
-def pr_links_map(jobs, sidecar, scan_cache, known_repos):
-    """({job_id: [urls]}, {url: [job_ids]}), both in job order."""
-    by_job, by_pr = {}, {}
+def pr_links_map(jobs, sidecar, scan_cache, known_repos, prs=None):
+    """({job_id: [urls]}, {url: [job_ids]}, {job_id: {url: source}}), in job order."""
+    by_job, by_pr, sources = {}, {}, {}
+    jira = jira_pr_candidates(jobs, sidecar, known_repos, prs)
     for job in jobs:
         jid = job["_id"]
         scan = (scan_cache.get(jid) or {}).get("urls", [])
-        urls = job_pr_links(job, sidecar.get(jid, {}), scan, known_repos)
-        if urls:
-            by_job[jid] = urls
-            for u in urls:
+        linked = job_pr_links(
+            job, sidecar.get(jid, {}), scan, known_repos, jira.get(jid)
+        )
+        if linked:
+            by_job[jid] = list(linked)
+            sources[jid] = linked
+            for u in linked:
                 by_pr.setdefault(u, []).append(jid)
-    return by_job, by_pr
+    return by_job, by_pr, sources
 
 
-def toggle_pr_link(meta, url, auto_linked):
+def pr_links_at_least(urls, sources_for_job, min_choice):
+    """URLs whose link confidence reaches `min_choice` ("any"/"medium"/"certain")."""
+    floor = PR_LINK_MIN_CHOICES.index(min_choice) + 1 \
+        if min_choice in PR_LINK_MIN_CHOICES else 1
+    return [
+        u for u in urls
+        if PR_LINK_CONFIDENCE[sources_for_job.get(u, "manual")] >= floor
+    ]
+
+
+def toggle_pr_link(meta, url, auto_linked, suggested=False):
     """
     Sidecar meta copy with `url` toggled for the job. `auto_linked` = the
-    URL would still be linked automatically (name/prompt/transcript), so
-    unlinking it must be remembered in prUnlinks.
+    URL would still be linked automatically (name/transcript/jira), so
+    unlinking it must be remembered in prUnlinks. `suggested` = the visible
+    link is only a Jira suggestion: toggling confirms it as a manual link.
     """
     links = list(meta.get("prLinks") or [])
     unlinks = list(meta.get("prUnlinks") or [])
-    if url in links:
+    if suggested and url not in links:
+        links.append(url)
+        if url in unlinks:
+            unlinks.remove(url)
+    elif url in links:
         links.remove(url)
         if auto_linked and url not in unlinks:
             unlinks.append(url)
@@ -3524,65 +3685,86 @@ def repo_abbrev(repo_short):
     return "".join(s[0].upper() for s in segments) or repo_short[:1].upper()
 
 
-def repo_abbrevs(repo_names):
+def _grown_abbrev(name, k):
+    segs = [s for s in re.split(r"[-_]", name) if s] or [name]
+    head = "".join(s[0].upper() for s in segs[:-1])
+    return head + segs[-1][0].upper() + segs[-1][1:k]
+
+
+def repo_abbrevs(repo_names, overrides=None):
     """
     {repo: short label}: segment initials (`mfd-folio` → `MF`); repos whose
     initials collide grow their last segment letter by letter (`MCor`,
-    `MCom`) until distinct.
+    `MCom`) until distinct. Overridden repos keep their override verbatim
+    and reserve it, so other repos grow past it.
     """
+    overrides = overrides or {}
     names = sorted(set(repo_names))
+    out = {n: overrides[n] for n in names if overrides.get(n)}
+    reserved = set(out.values())
     groups = {}
     for n in names:
-        groups.setdefault(repo_abbrev(n), []).append(n)
-    out = {}
+        if n not in out:
+            groups.setdefault(repo_abbrev(n), []).append(n)
     for initials, group in groups.items():
-        if len(group) == 1:
+        if len(group) == 1 and initials not in reserved:
             out[group[0]] = initials
             continue
-
-        def grown(name, k):
-            segs = [s for s in re.split(r"[-_]", name) if s] or [name]
-            head = "".join(s[0].upper() for s in segs[:-1])
-            return head + segs[-1][0].upper() + segs[-1][1:k]
-
         longest = max(len(re.split(r"[-_]", n)[-1]) or 1 for n in group)
         for k in range(1, longest + 1):
-            labels = {n: grown(n, k) for n in group}
-            if len(set(labels.values())) == len(group):
+            labels = {n: _grown_abbrev(n, k) for n in group}
+            if (len(set(labels.values())) == len(group)
+                    and not set(labels.values()) & reserved):
                 break
         out.update(labels)
     return out
 
 
-def pr_links_and_abbrevs(jobs, sidecar, scan_cache, prs):
-    """(by_job, by_pr, abbrevs) for the jobs and the cached PR lists."""
+def pr_links_and_abbrevs(jobs, sidecar, scan_cache, prs, abbrev_overrides=None):
+    """(by_job, by_pr, abbrevs, sources) for the jobs and the cached PR lists."""
     known = known_repos_from_prs(prs)
-    by_job, by_pr = pr_links_map(jobs, sidecar, scan_cache, known)
+    by_job, by_pr, sources = pr_links_map(jobs, sidecar, scan_cache, known, prs)
     repos = set(known)
     for url in by_pr:
         m = PR_URL_RE.search(url)
         if m:
             repos.add(m.group(2))
-    return by_job, by_pr, repo_abbrevs(repos)
+    return by_job, by_pr, repo_abbrevs(repos, abbrev_overrides), sources
+
+
+def resolved_links_for_disk(by_job, sources):
+    return {
+        jid: [{"url": u, "source": sources[jid][u]} for u in urls]
+        for jid, urls in by_job.items()
+    }
 
 
 def render_pr_links(jobs, sidecar, prs):
     """Synchronous scan + link map for the --render paths."""
     cache = build_pr_link_scan(jobs, load_pr_links_cache())
-    save_pr_links_cache(cache)
-    return pr_links_and_abbrevs(jobs, sidecar, cache, prs)
+    by_job, by_pr, abbrevs, sources = pr_links_and_abbrevs(
+        jobs, sidecar, cache, prs, load_repo_abbrev_overrides()
+    )
+    save_pr_links_cache(
+        cache, resolved_links_for_disk(by_job, sources), abbrevs
+    )
+    return by_job, by_pr, abbrevs, sources
 
 
-def pr_short_label(url, abbrevs):
+def pr_short_label(url, abbrevs, source=None):
     m = PR_URL_RE.search(url)
     if not m:
         return url
     repo = m.group(2)
-    return f"{abbrevs.get(repo) or repo_abbrev(repo)}#{m.group(3)}"
+    glyph = PR_LINK_GLYPH.get(source, "")
+    return f"{abbrevs.get(repo) or repo_abbrev(repo)}#{m.group(3)}{glyph}"
 
 
-def format_job_prs(urls, abbrevs, limit=PR_LABEL_LIMIT):
-    return ", ".join(pr_short_label(u, abbrevs) for u in urls[:limit])
+def format_job_prs(urls, abbrevs, sources=None, limit=PR_LABEL_LIMIT):
+    sources = sources or {}
+    return ", ".join(
+        pr_short_label(u, abbrevs, sources.get(u)) for u in urls[:limit]
+    )
 
 
 def open_urls(urls, opener=None):
