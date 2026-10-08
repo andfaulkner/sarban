@@ -516,6 +516,8 @@ CHAIN_EFFORT=""
 CHAIN_PERMISSIONS=""
 CHAIN_CATEGORY=""
 CHAIN_PREFLIGHT=""
+CHAIN_BACKEND=""
+CHAIN_DEVIN_MODEL=""
 
 step_names=()
 step_prompts=()
@@ -523,6 +525,8 @@ step_models=()
 step_efforts=()
 step_permissions=()
 step_preflights=()
+step_backends=()
+step_devin_models=()
 
 parse_md() {
   local file="$1"
@@ -533,6 +537,8 @@ parse_md() {
   local current_effort=""
   local current_permissions=""
   local current_preflight=""
+  local current_backend=""
+  local current_devin_model=""
   local in_step_meta=true
 
   while IFS= read -r line || [[ -n "$line" ]]; do
@@ -560,6 +566,8 @@ parse_md() {
           cwd)         CHAIN_CWD="$val" ;;
           category)    CHAIN_CATEGORY="$val" ;;
           preflight)   CHAIN_PREFLIGHT="$val" ;;
+          backend)     CHAIN_BACKEND="$val" ;;
+          devin_model) CHAIN_DEVIN_MODEL="$val" ;;
         esac
       fi
       continue
@@ -574,6 +582,8 @@ parse_md() {
       current_effort=""
       current_permissions=""
       current_preflight=""
+      current_backend=""
+      current_devin_model=""
       in_step_meta=true
       continue
     fi
@@ -598,6 +608,8 @@ parse_md() {
             effort)      current_effort="$val" ;;
             permissions) current_permissions="$val" ;;
             preflight)   current_preflight="$val" ;;
+            backend)     current_backend="$val" ;;
+            devin_model) current_devin_model="$val" ;;
           esac
           continue
         fi
@@ -625,9 +637,20 @@ _finalize_step() {
   step_efforts+=("$current_effort")
   step_permissions+=("$current_permissions")
   step_preflights+=("$current_preflight")
+  step_backends+=("$current_backend")
+  step_devin_models+=("$current_devin_model")
+  if [[ -n "$current_backend" && "$current_backend" != claude && "$current_backend" != devin ]]; then
+    echo "Error: step '$name': invalid backend '$current_backend' (expected claude or devin)" >&2
+    exit 1
+  fi
 }
 
 parse_md "$CHAIN_FILE"
+
+if [[ -n "$CHAIN_BACKEND" && "$CHAIN_BACKEND" != claude && "$CHAIN_BACKEND" != devin ]]; then
+  echo "Error: invalid chain-level backend '$CHAIN_BACKEND' (expected claude or devin)" >&2
+  exit 1
+fi
 
 # Resolve cwd metadata to an absolute path (relative values are taken from the
 # repo root, not the invocation directory).
@@ -815,6 +838,9 @@ run_preflight() {
 }
 
 echo "Chain: $CHAIN_NAME ($STEP_COUNT steps)"
+if [[ -n "$BACKEND_OVERRIDE" ]]; then
+  echo "Backend: $BACKEND_OVERRIDE (forced by $BACKEND_OVERRIDE_FLAG)"
+fi
 if [[ "$START_FROM" -gt 1 ]]; then
   echo "Starting from step $START_FROM"
 fi
