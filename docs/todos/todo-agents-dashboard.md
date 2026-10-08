@@ -569,3 +569,27 @@ and a plain mention is recorded as the thread when no review-request post
 exists. The sync is incremental from `last_ts`, so a store written before
 `threads` existed has every channel's `last_ts` reset on first load, which
 re-reads the 10-day window once to backfill threads.
+
+## Status - 2026-10-08 - step: w = full job name on the cursor row; names in the Add-to-group picker
+
+Changed (`scripts/cb-agents-dash.py`): `w` toggles full-name mode (jobs tab and
+zombie view, session-only). While on, the row under the cursor is drawn as a
+block when its name overflows the Name column: the first wrapped chunk sits in
+the Name column and the rest continue on the lines below at the same x, all in
+the cursor's reverse video; rows underneath shift down. When the Name column is
+narrower than 16 cells the whole name goes below the row at x=4 instead. Only
+the cursor row ever expands; chain/group headers and PR-tab rows are unchanged.
+`draw()` is now y-driven, `_clamp_scroll` keeps the whole block on screen, and
+`_on_mouse` maps clicks on continuation lines back to the cursor row. New pure
+helper `wrap_cells` (cell-accurate word wrap). Footer and `?` help updated.
+Ctrl-G "Add N job(s) to group" now lists the jobs being added under the title
+(`_pick_group(..., names=)`, `_picker_name_block`): full names, wrapped to the
+screen width, capped at 8 lines with "… and N more"; the picker's layout shifts
+down by that many lines.
+
+Verified: `test_dash_full_name.py` (13, new; wired into vitest `unit.test.ts`),
+groups (101), nav (36), prs (127).
+
+Compromise: the mode is not persisted between sessions. A single name that
+wraps to more than 7 lines in the picker collapses to "… and 1 more" (the cap
+only shows whole names).

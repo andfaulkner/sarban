@@ -1033,6 +1033,12 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
+  it("full-name wrap (w) and group-picker name block unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_FULL_NAME_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
   it("cb-agents-devin-statusline.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
     execaSync("python3", ["-m", "py_compile", DEVIN_STATUSLINE]);
