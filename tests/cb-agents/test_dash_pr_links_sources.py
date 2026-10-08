@@ -386,7 +386,7 @@ class DashboardConfirmTests(unittest.TestCase):
         d._recompute_pr_links()
         d._rebuild_rows = lambda: None
         self.assertEqual(d.pr_link_sources["jobaaaa1"], {self.P1: "jira"})
-        d.rows = [{"kind": dash.ROW_JOB, "id": "jobaaaa1", "selectable": True}]
+        d.rows = [r for r in dash.prepare_rows(d.jobs, {}, set()) if r["kind"] == dash.ROW_JOB]
         d.cursor = 0
         picks = []
         with mock.patch.object(
