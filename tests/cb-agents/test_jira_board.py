@@ -1,0 +1,669 @@
+#!/usr/bin/env python3
+"""Unit tests for the Jira board data layer in cb-agents-jira (no network, no curses).
+
+Run directly:  python3 tests/cb-agents/test_jira_board.py
+"""
+
+import importlib.util
+import json
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+HERE = Path(__file__).resolve().parent
+SCRIPTS_DIR = HERE.parent.parent / "scripts"
+sys.path.insert(0, str(HERE))
+
+import fake_jira  # noqa: E402
+
+_spec = importlib.util.spec_from_file_location("jira", SCRIPTS_DIR / "cb-agents-jira.py")
+jira = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(jira)
+
+NOW = jira.parse_jira_time("2026-10-07T13:00:00.000+0000")
+ME = fake_jira.ME
+FIXTURE = json.loads((HERE / "fixtures" / "jira-issue-v2.json").read_text())
+
+
+def norm(**kwargs):
+    key = kwargs.pop("key", "PAYM-1")
+    return jira.normalize_issue(fake_jira.raw_issue(key, **kwargs), now=NOW)
+
+
+def person(name="Jane Doe", account="712020:other"):
+    return {"accountId": account, "displayName": name}
+
+
+class NormalizeTests(unittest.TestCase):
+    def test_fixture_fields(self):
+        issue = jira.normalize_issue(FIXTURE, now=NOW)
+        self.assertEqual(issue["key"], "PAYM-17456")
+        self.assertEqual(issue["id"], "373994")
+        self.assertEqual(issue["project"], "PAYM")
+        self.assertEqual(issue["summary"], "Add retry handling to the sample payments flow")
+        self.assertEqual(issue["status"], "In Progress")
+        self.assertEqual(issue["status_category"], "indeterminate")
+        self.assertEqual(issue["type"], "Bug")
+        self.assertEqual(issue["priority"], "Major")
+        self.assertEqual(issue["labels"], ["backend", "payments"])
+        self.assertEqual(issue["assignee"]["displayName"], "Jane Doe")
+        self.assertEqual(issue["reporter"]["displayName"], "John Roe")
+        self.assertTrue(issue["created"].startswith("2026-08-24"))
+        self.assertIsNotNone(issue["updated"])
+        self.assertIsNone(issue["resolved"])
+        self.assertEqual(issue["parent"], {"key": "PAYM-17495", "summary": "Sample parent epic"})
+        self.assertEqual(issue["sprint"], {"id": 1234, "name": "PAYM 2026-20", "state": "active"})
+        self.assertTrue(issue["flagged"])
+        self.assertEqual(issue["feature_flag"], "payments.example-flag")
+        self.assertTrue(issue["description"].startswith("h2. Context"))
+        self.assertEqual(issue["url"], "https://cloudbeds.atlassian.net/browse/PAYM-17456")
+        self.assertEqual(issue["fetched_at"], jira.iso_utc(NOW))
+
+    def test_assignee_only_has_id_and_name(self):
+        issue = jira.normalize_issue(FIXTURE, now=NOW)
+        self.assertEqual(set(issue["assignee"]), {"accountId", "displayName"})
+
+    def test_sprint_falls_back_to_last_and_tolerates_junk(self):
+        closed = [{"id": 1, "name": "A", "state": "closed"}, {"id": 2, "name": "B", "state": "closed"}]
+        self.assertEqual(norm(sprint=closed)["sprint"]["name"], "B")
+        self.assertIsNone(norm(sprint=[])["sprint"])
+        self.assertIsNone(norm(sprint=None)["sprint"])
+        self.assertIsNone(norm(sprint=["com.atlassian...Sprint@1[id=1]"])["sprint"])
+
+    def test_adf_description_and_missing_optionals(self):
+        issue = norm(description=None, assignee=None, flagged=False)
+        self.assertEqual(issue["description"], "")
+        self.assertIsNone(issue["assignee"])
+        self.assertFalse(issue["flagged"])
+        raw = fake_jira.raw_issue("PAYM-2")
+        raw["fields"]["description"] = {"type": "doc", "content": []}
+        self.assertEqual(jira.normalize_issue(raw, now=NOW)["description"], "")
+
+    def test_custom_field_ids_and_base_url(self):
+        ids = {"flagged": "customfield_1", "sprint": "customfield_2", "feature_flag": "customfield_3"}
+        raw = fake_jira.raw_issue("PAYM-3", flagged=True, feature_flag="x.y", field_ids=ids)
+        issue = jira.normalize_issue(raw, field_ids=ids, base_url="https://j.test/", now=NOW)
+        self.assertTrue(issue["flagged"])
+        self.assertEqual(issue["feature_flag"], "x.y")
+        self.assertEqual(issue["url"], "https://j.test/browse/PAYM-3")
+
+    def test_jira_fields_string(self):
+        fields = jira.jira_fields().split(",")
+        self.assertIn("description", fields)
+        self.assertEqual(fields[-3:], ["customfield_10100", "customfield_10105", "customfield_12021"])
+        custom = jira.jira_fields({"flagged": "customfield_9"}).split(",")
+        self.assertIn("customfield_9", custom)
+
+
+class TimeTests(unittest.TestCase):
+    def test_parse_variants(self):
+        expected = 1791378896.0
+        for text in (
+            "2026-10-07T12:34:56.000+0000", "2026-10-07T12:34:56.000Z",
+            "2026-10-07T12:34:56+00:00", "2026-10-07T12:34:56Z", "2026-10-07T12:34:56",
+        ):
+            self.assertEqual(jira.parse_jira_time(text), expected, text)
+        self.assertEqual(jira.parse_jira_time("2026-10-07T05:34:56.000-0700"), expected)
+
+    def test_parse_unparseable(self):
+        for text in ("", None, "yesterday", 12):
+            self.assertIsNone(jira.parse_jira_time(text))
+
+    def test_age_text(self):
+        def at(delta):
+            return jira.age_text(jira.iso_utc(NOW - delta), NOW)
+        self.assertEqual(at(5), "now")
+        self.assertEqual(at(12 * 60), "12m")
+        self.assertEqual(at(5 * 3600 + 10), "5h")
+        self.assertEqual(at(3 * 86400), "3d")
+        self.assertEqual(at(-100), "now")
+        self.assertEqual(jira.age_text("garbage", NOW), "")
+        self.assertEqual(jira.age_text(NOW - 7200, NOW), "2h")
+
+    def test_iso_utc(self):
+        self.assertEqual(jira.iso_utc(0), "1970-01-01T00:00:00Z")
+
+
+class ColumnTests(unittest.TestCase):
+    def setUp(self):
+        self.config = jira.default_columns_config()
+
+    def test_every_default_status_maps_to_its_column(self):
+        for col in jira.DEFAULT_COLUMNS:
+            for status in col["statuses"]:
+                for variant in (status, status.upper()):
+                    issue = norm(status=variant)
+                    self.assertEqual(jira.column_for(issue, self.config), col["id"], variant)
+
+    def test_flagged_goes_to_blocked_with_real_status_badge(self):
+        board = jira.build_board([norm(status="In Review", flagged=True)], self.config)
+        self.assertEqual([c["id"] for c in board["columns"]], ["blocked"])
+        card = board["columns"][0]["cards"][0]
+        self.assertEqual(card["status_badge"], "In Review")
+
+    def test_blocked_by_flag_false_keeps_status_column(self):
+        self.config["blocked_by_flag"] = False
+        issue = norm(status="In Review", flagged=True)
+        self.assertEqual(jira.column_for(issue, self.config), "review")
+        board = jira.build_board([issue], self.config)
+        self.assertEqual(board["columns"][0]["cards"][0]["status_badge"], "")
+
+    def test_unknown_done_category_goes_to_done(self):
+        issue = norm(status="Won't Fix", status_category="done")
+        self.assertEqual(jira.column_for(issue, self.config), "done")
+
+    def test_unknown_other_goes_to_other_with_badge(self):
+        board = jira.build_board([norm(status="Product Definition", status_category="new")], self.config)
+        self.assertEqual(board["columns"][0]["id"], "other")
+        self.assertEqual(board["columns"][0]["cards"][0]["status_badge"], "Product Definition")
+
+    def test_load_columns_override_order_statuses_and_backfill(self):
+        data = {
+            "columns": [
+                {"id": "review", "title": "Review!", "statuses": ["In Review", "Peer Review"]},
+                {"id": "mine", "statuses": ["Weird"]},
+                {"id": "ready", "statuses": ["Ready for Development", "To Do"]},
+                {"id": "progress"},
+            ],
+            "blocked_by_flag": False,
+            "field_ids": {"sprint": "customfield_777"},
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cols.json"
+            path.write_text(json.dumps(data))
+            config = jira.load_columns_config(path)
+        ids = [c["id"] for c in config["columns"]]
+        self.assertEqual(ids[:4], ["review", "mine", "ready", "progress"])
+        self.assertEqual(ids[4:], [i for i in jira.REQUIRED_COLUMN_IDS if i not in ids[:4]])
+        by_id = {c["id"]: c for c in config["columns"]}
+        self.assertEqual(by_id["review"]["title"], "Review!")
+        self.assertEqual(by_id["mine"]["title"], "Mine")
+        self.assertEqual(by_id["ready"]["title"], "Ready")
+        self.assertEqual(by_id["progress"]["statuses"], ["In Progress", "In Development"])
+        self.assertFalse(config["blocked_by_flag"])
+        self.assertEqual(config["field_ids"]["sprint"], "customfield_777")
+        self.assertEqual(config["field_ids"]["flagged"], "customfield_10100")
+        self.assertEqual(jira.column_for(norm(status="To Do"), config), "ready")
+        self.assertEqual(jira.column_for(norm(status="weird"), config), "mine")
+
+    def test_load_columns_corrupt_missing_and_env(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "bad.json"
+            bad.write_text("{not json")
+            self.assertEqual(jira.load_columns_config(bad), jira.default_columns_config())
+            bad.write_text("[1, 2]")
+            self.assertEqual(jira.load_columns_config(bad), jira.default_columns_config())
+            self.assertEqual(
+                jira.load_columns_config(Path(tmp) / "missing.json"), jira.default_columns_config()
+            )
+            good = Path(tmp) / "env.json"
+            good.write_text(json.dumps({"columns": [{"id": "ready", "title": "Todo"}]}))
+            with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_COLUMNS": str(good)}):
+                self.assertEqual(jira.jira_columns_path(), good)
+                self.assertEqual(jira.load_columns_config()["columns"][0]["title"], "Todo")
+
+    def test_default_columns_is_a_copy(self):
+        cols = jira.default_columns()
+        cols[0]["statuses"].append("x")
+        self.assertNotIn("x", jira.DEFAULT_COLUMNS[0]["statuses"])
+
+
+class BoardTests(unittest.TestCase):
+    def setUp(self):
+        self.config = jira.default_columns_config()
+        self.issues = [
+            norm(key="PAYM-1", status="In Progress", summary="Alpha thing"),
+            norm(key="PAYM-2", status="In Progress", summary="Beta thing", labels=["urgent"]),
+            norm(key="PAYM-3", status="In Progress", summary="Gamma"),
+            norm(key="PAYM-4", status="Done", status_category="done", summary="Delta"),
+        ]
+
+    def keys(self, board, col):
+        return [c["key"] for c in next(c for c in board["columns"] if c["id"] == col)["cards"]]
+
+    def test_ordering_current_pinned_then_input(self):
+        pins = {"current": ["PAYM-3"], "pinned": ["PAYM-2"], "watched": []}
+        board = jira.build_board(self.issues, self.config, pins=pins)
+        self.assertEqual(self.keys(board, "progress"), ["PAYM-3", "PAYM-2", "PAYM-1"])
+        tiers = [c["tier"] for c in board["columns"][0]["cards"]]
+        self.assertEqual(tiers, [2, 1, 0])
+
+    def test_hidden_columns_and_counts(self):
+        board = jira.build_board(self.issues, self.config, hidden={"progress"})
+        self.assertEqual([c["id"] for c in board["columns"]], ["done"])
+        self.assertEqual(board["counts"]["progress"], 3)
+        self.assertEqual(board["total"], 4)
+        self.assertEqual(set(board["counts"]), {c["id"] for c in self.config["columns"]})
+
+    def test_hide_empty_toggle(self):
+        shown = jira.build_board(self.issues, self.config, hide_empty=False)
+        self.assertEqual(len(shown["columns"]), len(self.config["columns"]))
+        hidden = jira.build_board(self.issues, self.config)
+        self.assertEqual([c["id"] for c in hidden["columns"]], ["progress", "done"])
+
+    def test_filter_free_text_and_exclusion(self):
+        board = jira.build_board(self.issues, self.config, filter_query="thing")
+        self.assertEqual(board["total"], 2)
+        board = jira.build_board(self.issues, self.config, filter_query="thing -urgent")
+        self.assertEqual(self.keys(board, "progress"), ["PAYM-1"])
+        board = jira.build_board(self.issues, self.config, filter_query="BETA urgent")
+        self.assertEqual(board["total"], 1)
+        self.assertEqual(board["counts"]["done"], 0)
+        board = jira.build_board(self.issues, self.config, filter_query="- gamma")
+        self.assertEqual(board["total"], 1)
+
+    def test_filter_haystack_fields(self):
+        card = norm(
+            key="PAYM-9", assignee=person("Ada Lovelace"), parent=("PAYM-5", "Epic"),
+            sprint=[{"id": 1, "name": "Sprint Nine", "state": "active"}], issue_type="Bug",
+        )
+        for query in ("ada", "paym-5", "nine", "bug", "major", "paym", "in progress"):
+            self.assertTrue(jira.filter_matches(card, query), query)
+        self.assertFalse(jira.filter_matches(card, "-ada"))
+
+    def test_ghost_attached_to_card(self):
+        ghost = {"reason": "reassigned", "to": "Jane Doe", "at": "x"}
+        board = jira.build_board(self.issues, self.config, ghosts={"PAYM-1": ghost})
+        self.assertEqual(board["columns"][0]["cards"][0]["ghost"], ghost)
+        self.assertIsNone(board["columns"][0]["cards"][1]["ghost"])
+
+
+class CardLineTests(unittest.TestCase):
+    def card(self, **overrides):
+        card = dict(norm(key="PAYM-17456", issue_type="Bug", priority="Major", flagged=False,
+                         summary="Fix the retry handling for declined cards in the flow"))
+        card.update({"col": "progress", "tier": 0, "ghost": None, "status_badge": ""})
+        card.update(overrides)
+        return card
+
+    def check_width(self, lines, width):
+        for line in lines:
+            self.assertEqual(jira.text_width(line), width, repr(line))
+
+    def test_exact_widths(self):
+        for width in (24, 40, 60):
+            for tier in (0, 1, 2):
+                for selected in (False, True):
+                    card = self.card(tier=tier, flagged=True,
+                                     ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""})
+                    self.check_width(jira.card_lines(card, width, selected=selected, now=NOW), width)
+                    self.check_width(jira.card_lines(card, width, lines=1, now=NOW), width)
+
+    def test_wide_width_all_badges(self):
+        card = self.card(flagged=True, ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""},
+                         updated=jira.iso_utc(NOW - 3 * 86400))
+        line1 = jira.card_lines(card, 60, now=NOW)[0]
+        self.assertIn("PAYM-17456 ✹ M ⚑ ↷ Jane", line1)
+        self.assertTrue(line1.rstrip().endswith("3d"))
+
+    def test_narrow_width_drops_badges_keeps_key_and_age(self):
+        card = self.card(flagged=True, ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""},
+                         updated=jira.iso_utc(NOW - 12 * 60))
+        line1 = jira.card_lines(card, 24, now=NOW)[0]
+        self.assertIn("PAYM-17456", line1)
+        self.assertNotIn("↷", line1)
+        self.assertTrue(line1.rstrip().endswith("12m"))
+        tight = jira.card_lines(self.card(key="PAYM-1234567890", updated=jira.iso_utc(NOW - 12 * 60)), 24, now=NOW)[0]
+        self.assertNotIn("✹", tight)
+        self.assertIn("12m", tight)
+
+    def test_key_survives_before_age(self):
+        card = self.card(key="PAYM-123456789012")
+        line1 = jira.card_lines(card, 20, now=NOW)[0]
+        self.assertIn("PAYM-123456789012", line1)
+        self.assertEqual(jira.text_width(line1), 20)
+
+    def test_selected_marker_and_tier_glyphs(self):
+        plain = jira.card_lines(self.card(), 40, now=NOW)[0]
+        picked = jira.card_lines(self.card(), 40, selected=True, now=NOW)[0]
+        self.assertNotIn("●", plain)
+        self.assertEqual(picked[2], "●")
+        self.assertTrue(jira.card_lines(self.card(tier=2), 40, now=NOW)[0].startswith("🔥"))
+        self.assertTrue(jira.card_lines(self.card(tier=1), 40, now=NOW)[0].startswith("📌"))
+        self.assertTrue(plain.startswith("  "))
+
+    def test_ghost_badge_text_and_fallbacks(self):
+        ghost = {"reason": "reassigned", "to": "Jane Doe", "at": ""}
+        self.assertIn("↷ Jane", jira.card_lines(self.card(ghost=ghost), 60, now=NOW)[0])
+        empty = {"reason": "resolved", "to": "", "at": ""}
+        self.assertIn("↷ resolved", jira.card_lines(self.card(ghost=empty), 60, now=NOW)[0])
+        empty["reason"] = "reassigned"
+        self.assertIn("↷ unassigned", jira.card_lines(self.card(ghost=empty), 60, now=NOW)[0])
+
+    def test_blocked_line2_has_status_badge(self):
+        card = self.card(status_badge="In Review")
+        line2 = jira.card_lines(card, 40, now=NOW)[1]
+        self.assertTrue(line2.startswith("   [In Review] Fix"), repr(line2))
+
+    def test_line2_truncates_with_ellipsis(self):
+        line2 = jira.card_lines(self.card(), 24, now=NOW)[1]
+        self.assertTrue(line2.rstrip().endswith("…"))
+        self.assertEqual(jira.text_width(line2), 24)
+
+    def test_one_line_mode(self):
+        lines = jira.card_lines(self.card(updated=jira.iso_utc(NOW - 7200)), 60, lines=1, now=NOW)
+        self.assertEqual(len(lines), 1)
+        self.assertIn("PAYM-17456 Fix the retry", lines[0])
+        self.assertTrue(lines[0].rstrip().endswith("2h"))
+
+    def test_wide_characters_count_double(self):
+        card = self.card(summary="日本語のチケットタイトルがとても長い場合のテスト")
+        line2 = jira.card_lines(card, 30, now=NOW)[1]
+        self.assertEqual(jira.text_width(line2), 30)
+        self.assertEqual(jira.text_width("🔥"), 2)
+        self.assertEqual(jira.text_width("✹☐▲◆↳◇⚑↷●…"), 10)
+
+
+class SyncPlanTests(unittest.TestCase):
+    def cache(self, full_ago=None, synced_ago=None):
+        cache = jira.fresh_cache()
+        if full_ago is not None:
+            cache["full_synced_at"] = jira.iso_utc(NOW - full_ago)
+        if synced_ago is not None:
+            cache["synced_at"] = jira.iso_utc(NOW - synced_ago)
+        return cache
+
+    def plan(self, cache, visible=True, **kwargs):
+        return jira.plan_sync(cache, NOW, visible, refresh_secs=kwargs.get("refresh", 120),
+                              offtab_secs=kwargs.get("offtab", 600), full_secs=kwargs.get("full", 900))
+
+    def test_empty_cache_is_full(self):
+        self.assertEqual(self.plan(jira.fresh_cache()), "full")
+
+    def test_stale_full_is_full(self):
+        self.assertEqual(self.plan(self.cache(full_ago=1000, synced_ago=10)), "full")
+
+    def test_visible_vs_offtab_intervals(self):
+        cache = self.cache(full_ago=500, synced_ago=300)
+        self.assertEqual(self.plan(cache, visible=True), "incremental")
+        self.assertIsNone(self.plan(cache, visible=False))
+        cache = self.cache(full_ago=800, synced_ago=700)
+        self.assertEqual(self.plan(cache, visible=False), "incremental")
+        self.assertIsNone(self.plan(self.cache(full_ago=500, synced_ago=60)))
+
+    def test_zero_interval_disables(self):
+        cache = self.cache(full_ago=500, synced_ago=10000)
+        self.assertIsNone(self.plan(cache, refresh=0))
+        self.assertIsNone(self.plan(cache, visible=False, offtab=0))
+
+    def test_auth_error_blocks_sync(self):
+        cache = jira.record_sync_error(jira.fresh_cache(), "auth", "401", NOW)
+        self.assertIsNone(self.plan(cache))
+
+    def test_retry_at_future_and_past(self):
+        cache = jira.record_sync_error(jira.fresh_cache(), "rate", "rate", NOW, retry_after=30)
+        self.assertIsNone(jira.plan_sync(cache, NOW + 10, True))
+        self.assertEqual(jira.plan_sync(cache, NOW + 31, True), "full")
+
+    def test_env_readers(self):
+        env = {"CB_AGENTS_JIRA_REFRESH_SECS": "30", "CB_AGENTS_JIRA_FULL_SYNC_SECS": "-5",
+               "CB_AGENTS_JIRA_DONE_DAYS": "3", "CB_AGENTS_JIRA_GHOST_TTL_MINS": "abc"}
+        with mock.patch.dict(os.environ, env):
+            self.assertEqual(jira.jira_refresh_secs(), 30)
+            self.assertEqual(jira.jira_full_sync_secs(), 0)
+            self.assertEqual(jira.jira_offtab_refresh_secs(), 600)
+            self.assertEqual(jira.jira_done_days(), 3)
+            self.assertEqual(jira.jira_done_days({"jira_done_days": 7}), 7)
+            self.assertEqual(jira.jira_ghost_ttl_mins(), 10)
+            self.assertEqual(jira.jira_ghost_ttl_mins({"jira_ghost_ttl_mins": 2}), 2)
+
+    def test_credentials(self):
+        env = {"JIRA_EMAIL": " a@b.c ", "JIRA_API_TOKEN": "tok"}
+        self.assertEqual(jira.jira_credentials(lambda k: env.get(k, "")), ("a@b.c", "tok"))
+        self.assertEqual(jira.jira_credentials(lambda k: ""), ("", ""))
+
+
+class ErrorBackoffTests(unittest.TestCase):
+    def test_backoff_doubles_and_caps(self):
+        cache = jira.fresh_cache()
+        seen = []
+        for _ in range(5):
+            jira.record_sync_error(cache, "net", "down", NOW)
+            seen.append(cache["error"]["backoff_secs"])
+        self.assertEqual(seen, [120, 240, 480, 900, 900])
+        self.assertEqual(cache["error"]["retry_at"], jira.iso_utc(NOW + 900))
+
+    def test_backoff_restarts_after_other_kind_and_resets_on_success(self):
+        cache = jira.fresh_cache()
+        jira.record_sync_error(cache, "net", "down", NOW)
+        jira.record_sync_error(cache, "net", "down", NOW)
+        jira.record_sync_error(cache, "rate", "rate", NOW, retry_after=10)
+        jira.record_sync_error(cache, "net", "down", NOW)
+        self.assertEqual(cache["error"]["backoff_secs"], 120)
+        jira.record_sync_error(cache, "net", "down", NOW)
+        jira.merge_sync(cache, [], dict(ME), "full", NOW)
+        self.assertIsNone(cache["error"])
+        jira.record_sync_error(cache, "net", "down", NOW)
+        self.assertEqual(cache["error"]["backoff_secs"], 120)
+
+    def test_rate_default_and_auth_have_expected_retry_at(self):
+        cache = jira.record_sync_error(jira.fresh_cache(), "rate", "x", NOW)
+        self.assertEqual(cache["error"]["retry_at"], jira.iso_utc(NOW + 60))
+        cache = jira.record_sync_error(jira.fresh_cache(), "auth", "x", NOW)
+        self.assertIsNone(cache["error"]["retry_at"])
+
+    def test_error_status_text(self):
+        self.assertEqual(jira.error_status_text(None, NOW), "")
+        self.assertEqual(
+            jira.error_status_text({"kind": "auth", "msg": "401 - check JIRA_API_TOKEN"}, NOW),
+            "jira: 401 - check JIRA_API_TOKEN  (r=retry)",
+        )
+        rate = {"kind": "rate", "msg": "x", "retry_at": jira.iso_utc(NOW + 42)}
+        self.assertEqual(jira.error_status_text(rate, NOW), "jira: rate limited, retry in 42s")
+        self.assertEqual(jira.error_status_text({"kind": "net", "msg": "refused"}, NOW), "jira: refused")
+
+
+class MergeTests(unittest.TestCase):
+    def cached(self):
+        cache = jira.fresh_cache()
+        cache["issues"] = {
+            "PAYM-1": norm(key="PAYM-1"),
+            "PAYM-2": norm(key="PAYM-2"),
+            "PAYM-3": norm(key="PAYM-3", assignee=person()),
+            "PAYM-4": norm(key="PAYM-4", resolved="2026-10-06T10:00:00.000+0000"),
+        }
+        return cache
+
+    def test_full_vanished_mine_becomes_ghost_and_others_dropped(self):
+        cache = self.cached()
+        fetched = [norm(key="PAYM-1"), norm(key="PAYM-9")]
+        cache, new = jira.merge_sync(cache, fetched, dict(ME), "full", NOW)
+        self.assertEqual(list(cache["issues"])[:2], ["PAYM-1", "PAYM-9"])
+        self.assertIn("PAYM-2", cache["issues"])
+        self.assertNotIn("PAYM-3", cache["issues"])
+        self.assertEqual(sorted(new), ["PAYM-2", "PAYM-4"])
+        self.assertEqual(cache["ghosts"]["PAYM-2"]["reason"], "reassigned")
+        self.assertEqual(cache["ghosts"]["PAYM-4"]["reason"], "resolved")
+        self.assertEqual(cache["full_synced_at"], jira.iso_utc(NOW))
+        self.assertEqual(cache["synced_at"], jira.iso_utc(NOW))
+        self.assertEqual(cache["identity"], ME)
+        self.assertIn("ORDER BY Rank ASC", cache["jql"])
+        self.assertIsNone(cache["error"])
+
+    def test_full_watched_vanished_is_kept(self):
+        cache = self.cached()
+        cache, new = jira.merge_sync(cache, [], dict(ME), "full", NOW, watched=["PAYM-3"])
+        self.assertIn("PAYM-3", cache["issues"])
+        self.assertIn("PAYM-3", new)
+
+    def test_full_keeps_existing_ghost_once_and_clears_returned(self):
+        cache = self.cached()
+        jira.merge_sync(cache, [], dict(ME), "full", NOW)
+        stamp = cache["ghosts"]["PAYM-2"]["at"]
+        cache, new = jira.merge_sync(cache, [], dict(ME), "full", NOW + 100)
+        self.assertEqual(new, [])
+        self.assertEqual(cache["ghosts"]["PAYM-2"]["at"], stamp)
+        cache, _ = jira.merge_sync(cache, [norm(key="PAYM-2")], dict(ME), "full", NOW + 200)
+        self.assertNotIn("PAYM-2", cache["ghosts"])
+
+    def test_incremental_reassigned_becomes_ghost_with_to(self):
+        cache = self.cached()
+        update = norm(key="PAYM-1", assignee=person("Jane Doe"))
+        cache, new = jira.merge_sync(cache, [update], dict(ME), "incremental", NOW)
+        self.assertEqual(new, ["PAYM-1"])
+        self.assertEqual(cache["ghosts"]["PAYM-1"]["to"], "Jane Doe")
+        self.assertEqual(cache["ghosts"]["PAYM-1"]["reason"], "reassigned")
+        self.assertEqual(cache["issues"]["PAYM-1"]["assignee"]["displayName"], "Jane Doe")
+        self.assertNotIn("full_synced_at", {k for k, v in cache.items() if v and k == "full_synced_at"})
+
+    def test_incremental_unassigned_to_text(self):
+        cache = self.cached()
+        cache, _ = jira.merge_sync(cache, [norm(key="PAYM-1", assignee=None)], dict(ME), "incremental", NOW)
+        self.assertEqual(cache["ghosts"]["PAYM-1"]["to"], "unassigned")
+
+    def test_incremental_mine_again_clears_ghost(self):
+        cache = self.cached()
+        cache["ghosts"]["PAYM-1"] = {"reason": "reassigned", "to": "Jane Doe", "at": "x"}
+        cache, new = jira.merge_sync(cache, [norm(key="PAYM-1")], dict(ME), "incremental", NOW)
+        self.assertEqual(new, [])
+        self.assertNotIn("PAYM-1", cache["ghosts"])
+
+    def test_incremental_new_key_appended_and_watched_not_ghost(self):
+        cache = self.cached()
+        fetched = [norm(key="PAYM-7"), norm(key="PAYM-8", assignee=person())]
+        cache, new = jira.merge_sync(cache, fetched, dict(ME), "incremental", NOW, watched=["PAYM-8"])
+        self.assertEqual(list(cache["issues"])[-2:], ["PAYM-7", "PAYM-8"])
+        self.assertEqual(new, [])
+        self.assertEqual(cache["ghosts"], {})
+        self.assertEqual(cache["full_synced_at"], "")
+
+
+class JqlTests(unittest.TestCase):
+    def test_base_jql(self):
+        self.assertEqual(
+            jira.base_jql(),
+            "(assignee = currentUser()) AND (resolution = Unresolved OR resolutiondate >= -14d)"
+            " ORDER BY Rank ASC",
+        )
+        self.assertEqual(
+            jira.base_jql(["PAYM-1", "CAB-2"], 7),
+            "(assignee = currentUser() OR key in (PAYM-1, CAB-2)) AND"
+            " (resolution = Unresolved OR resolutiondate >= -7d) ORDER BY Rank ASC",
+        )
+        self.assertEqual(
+            jira.base_jql([], 0),
+            "(assignee = currentUser()) AND resolution = Unresolved ORDER BY Rank ASC",
+        )
+
+    def test_incremental_jql(self):
+        since = jira.parse_jira_time("2026-10-07T12:34:56Z")
+        self.assertEqual(
+            jira.incremental_jql(["PAYM-1", "PAYM-2"], since, ["PAYM-2", "SEC-3"]),
+            '(assignee = currentUser() OR key in (PAYM-1, PAYM-2, SEC-3))'
+            ' AND updated >= "2026-10-07 12:32" ORDER BY Rank ASC',
+        )
+        self.assertEqual(
+            jira.incremental_jql([], since),
+            '(assignee = currentUser()) AND updated >= "2026-10-07 12:32" ORDER BY Rank ASC',
+        )
+
+
+class CacheTests(unittest.TestCase):
+    def test_fresh_cache_shape(self):
+        cache = jira.fresh_cache("https://x.test")
+        self.assertEqual(cache["version"], 1)
+        self.assertEqual(cache["base_url"], "https://x.test")
+        for key in ("issues", "ghosts", "hidden", "editmeta", "comments"):
+            self.assertEqual(cache[key], {})
+        self.assertEqual(cache["assignees_recent"], [])
+        self.assertIsNone(cache["error"])
+
+    def test_round_trip_is_atomic(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "nested" / "jira.json"
+            cache = jira.fresh_cache()
+            cache["issues"]["PAYM-1"] = norm(key="PAYM-1")
+            self.assertTrue(jira.save_jira_cache(cache, path))
+            self.assertEqual(sorted(p.name for p in path.parent.iterdir()), ["jira.json"])
+            self.assertEqual(jira.load_jira_cache(path), cache)
+
+    def test_corrupt_or_wrong_shape_is_fresh(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "jira.json"
+            self.assertEqual(jira.load_jira_cache(path)["issues"], {})
+            for text in ("{broken", "[]", '{"issues": []}'):
+                path.write_text(text)
+                self.assertEqual(jira.load_jira_cache(path)["issues"], {})
+
+    def test_partial_cache_is_backfilled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "jira.json"
+            path.write_text(json.dumps({"issues": {"PAYM-1": {"key": "PAYM-1"}}}))
+            cache = jira.load_jira_cache(path)
+            self.assertEqual(cache["ghosts"], {})
+            self.assertEqual(cache["version"], 1)
+            self.assertIn("PAYM-1", cache["issues"])
+
+    def test_save_never_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            blocker = Path(tmp) / "file"
+            blocker.write_text("x")
+            self.assertFalse(jira.save_jira_cache(jira.fresh_cache(), blocker / "sub" / "c.json"))
+
+    def test_cache_path_env(self):
+        with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_CACHE": "/tmp/x/jira.json"}):
+            self.assertEqual(jira.jira_cache_path(), Path("/tmp/x/jira.json"))
+
+    def test_pins(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(jira.load_jira_pins(tmp), {"pinned": [], "current": [], "watched": []})
+            (Path(tmp) / "jira-pins.json").write_text(
+                json.dumps({"pinned": ["A-1"], "current": "bad", "watched": ["B-2", 3]})
+            )
+            self.assertEqual(
+                jira.load_jira_pins(tmp), {"pinned": ["A-1"], "current": [], "watched": ["B-2"]}
+            )
+            (Path(tmp) / "jira-pins.json").write_text("nope")
+            self.assertEqual(jira.load_jira_pins(tmp)["pinned"], [])
+
+
+class PlainFormatTests(unittest.TestCase):
+    def board(self):
+        config = jira.default_columns_config()
+        issues = [
+            norm(key="PAYM-1", summary="First", issue_type="Bug", priority="Major",
+                 updated=jira.iso_utc(NOW - 3 * 86400)),
+            norm(key="PAYM-22", summary="Flagged one", status="In Review", flagged=True,
+                 issue_type="Task", priority="Minor", updated=jira.iso_utc(NOW - 600)),
+        ]
+        ghosts = {"PAYM-1": {"reason": "reassigned", "to": "Jane Doe", "at": ""}}
+        return jira.build_board(issues, config, ghosts=ghosts)
+
+    def test_plain_format(self):
+        text = jira.format_board_plain(self.board(), now=NOW)
+        self.assertEqual(
+            text,
+            "## In Progress (1)\n"
+            "  PAYM-1        Bug      Major       3d  First ↷ Jane Doe\n"
+            "\n"
+            "## Blocked (1)\n"
+            "  PAYM-22       Task     Minor      10m  [In Review] Flagged one",
+        )
+
+    def test_osc8_wraps_key_and_pads_visible_width(self):
+        text = jira.format_board_plain(self.board(), hyperlinks=True, now=NOW)
+        link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PAYM-1\x1b\\PAYM-1\x1b]8;;\x1b\\"
+        self.assertIn("  " + link + " " * 7 + "  Bug", text)
+        plain = jira.format_board_plain(self.board(), now=NOW)
+        self.assertEqual(text.count("\x1b]8;;\x1b\\"), 2)
+        stripped = text
+        for card in ("PAYM-1", "PAYM-22"):
+            url = "https://cloudbeds.atlassian.net/browse/" + card
+            stripped = stripped.replace("\x1b]8;;%s\x1b\\" % url, "").replace("\x1b]8;;\x1b\\", "")
+        self.assertEqual(stripped, plain)
+
+
+class StateTests(unittest.TestCase):
+    def test_jira_state_defaults(self):
+        state = jira.JiraState(jira.fresh_cache(), jira.default_columns_config(), hidden=["done"])
+        self.assertEqual(state.hidden, {"done"})
+        self.assertEqual(state.collapsed, set())
+        self.assertEqual(state.pins, {"pinned": [], "current": [], "watched": []})
+        self.assertIsNone(state.client)
+
+
+if __name__ == "__main__":
+    unittest.main()
