@@ -3005,8 +3005,14 @@ TAB_JIRA = "jira"
 TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA]
 JIRA_CARD_LINES = 2
 JIRA_FOOTER = (
-    " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter/o=open  y/Y=copy key/URL  "
-    "/=filter  r=sync  R=full sync  S=columns  ?=help  q=quit"
+    " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter/o=open  e=desc  D=edit  v=comments  "
+    "y/Y=copy key/URL  /=filter  r=sync  R=full sync  S=settings  ?=help  q=quit"
+)
+JIRA_DESC_EDITOR_HINT = (
+    "Jira wiki markup · Enter=save · Shift-Enter=newline · Esc=discard"
+)
+JIRA_COMMENT_EDITOR_HINT = (
+    "Jira wiki markup · Enter=post · Shift-Enter=newline · Esc=discard"
 )
 
 ROW_PR = "pr"
@@ -4535,6 +4541,8 @@ class Dashboard:
     jira_hscroll = 0
     jira_vscroll = None
     jira_expanded = frozenset()
+    _jira_rich_warned = frozenset()
+    _jira_render_memo = None
     jira_ghosts_session = frozenset()
     jira_board = None
     jira_hits = ()
@@ -4641,6 +4649,8 @@ class Dashboard:
         )
         self.jira_row, self.jira_vscroll = {}, {}
         self.jira_expanded, self.jira_ghosts_session = set(), set()
+        self._jira_rich_warned = set()
+        self._jira_render_memo = {}
         self.jira_error = _jira.error_status_text(
             self.jira.cache.get("error"), time.time()
         )
@@ -4987,6 +4997,7 @@ class Dashboard:
     def _jira_build_board(self):
         if self.jira is None:
             return None
+        self._jira_render_memo = {}
         return _jira.build_board(
             self.jira.cache["issues"].values(), self.jira.columns,
             hidden=self.jira.hidden, filter_query=self.search,
@@ -5077,17 +5088,51 @@ class Dashboard:
         last = min(n, first + capacity)
         return col_w, first, last, first > 0, last < n
 
-    def _jira_card_vscroll(self, col_id, ncards, is_cursor, avail):
-        per = max(1, avail // JIRA_CARD_LINES)
+    def _jira_expanded_lines(self, card, width):
+        memo = self._jira_render_memo
+        key = (card["key"], width, card.get("updated"))
+        if memo is not None and key in memo:
+            return memo[key]
+        lines = _jira.render_wiki_lines(card.get("description"), width - 3)
+        if memo is not None:
+            memo[key] = lines
+        return lines
+
+    def _jira_card_height(self, card, col_w):
+        height = JIRA_CARD_LINES
+        if card["key"] in self.jira_expanded:
+            n = len(self._jira_expanded_lines(card, col_w))
+            height += min(n, _jira.JIRA_EXPAND_LINES)
+            if n > _jira.JIRA_EXPAND_LINES:
+                height += 1
+        return height
+
+    def _jira_card_vscroll(self, col_id, cards, is_cursor, avail, col_w):
         vs = self.jira_vscroll.get(col_id, 0)
         if is_cursor:
             row = self.jira_row.get(col_id, 0)
             vs = min(vs, row)
-            while (row - vs + 1) > per:
+            while vs < row and sum(
+                self._jira_card_height(cards[i], col_w) for i in range(vs, row + 1)
+            ) > avail:
                 vs += 1
-        vs = max(0, min(vs, max(0, ncards - per)))
+        vs = max(0, min(vs, max(0, len(cards) - 1)))
         self.jira_vscroll[col_id] = vs
         return vs
+
+    def _jira_draw_segments(self, y, x, segments, base_attr, width):
+        styles = {
+            "bold": curses.A_BOLD, "dim": curses.A_DIM,
+            "underline": curses.A_UNDERLINE,
+        }
+        used = 0
+        for text, style in segments:
+            room = width - used
+            if room <= 0:
+                break
+            shown = text if _jira.text_width(text) <= room else _jira.fit(text, room)
+            self._safe_addstr(y, x + used, shown, base_attr | styles.get(style, 0))
+            used += _jira.text_width(shown)
 
     def _draw_jira(self, h, w):
         columns = self._jira_visible_columns()
@@ -5105,7 +5150,6 @@ class Dashboard:
             return
         col_w, first, last, has_left, has_right = self._jira_layout(w)
         avail = h - 5
-        per = max(1, avail // JIRA_CARD_LINES)
         now = time.time()
         hits = []
         if has_left:
@@ -5124,17 +5168,15 @@ class Dashboard:
             self._safe_addstr(3, x0, "─" * col_w, curses.A_DIM)
             hits.append((2, 3, x0, x0 + col_w, "header", ci))
             vs = self._jira_card_vscroll(
-                col["id"], len(col["cards"]), is_cursor_col, avail
+                col["id"], col["cards"], is_cursor_col, avail, col_w
             )
             cursor_row = self.jira_row.get(col["id"], 0)
-            for k in range(per):
-                ri = vs + k
-                if ri >= len(col["cards"]):
-                    break
-                y0 = 4 + k * JIRA_CARD_LINES
-                if y0 + JIRA_CARD_LINES > 4 + avail:
+            y0 = 4
+            for ri in range(vs, len(col["cards"])):
+                if y0 >= 4 + avail:
                     break
                 card = col["cards"][ri]
+                height = self._jira_card_height(card, col_w)
                 is_cursor = is_cursor_col and ri == cursor_row
                 attr = curses.A_REVERSE if is_cursor else (
                     curses.A_DIM if card.get("ghost") else 0
@@ -5144,10 +5186,33 @@ class Dashboard:
                     selected=card["key"] in self.selected, now=now,
                 )
                 for li, line in enumerate(lines):
-                    self._safe_addstr(y0 + li, x0, line, attr)
-                hits.append((
-                    y0, y0 + JIRA_CARD_LINES, x0, x0 + col_w, "card", (ci, ri)
-                ))
+                    if y0 + li < 4 + avail:
+                        self._safe_addstr(y0 + li, x0, line, attr)
+                if height > JIRA_CARD_LINES:
+                    y_desc = y0 + JIRA_CARD_LINES
+                    desc_attr = curses.A_DIM | (curses.A_REVERSE if is_cursor else 0)
+                    rendered = self._jira_expanded_lines(card, col_w)
+                    shown = rendered[:_jira.JIRA_EXPAND_LINES]
+                    for li, segments in enumerate(shown):
+                        if y_desc + li >= 4 + avail:
+                            break
+                        self._safe_addstr(
+                            y_desc + li, x0, " " * col_w, desc_attr
+                        )
+                        self._jira_draw_segments(
+                            y_desc + li, x0 + 3, segments, desc_attr, col_w - 3
+                        )
+                    if len(rendered) > len(shown) and y_desc + len(shown) < 4 + avail:
+                        self._safe_addstr(
+                            y_desc + len(shown), x0,
+                            _jira.fit("   … (Enter for the full ticket)", col_w),
+                            desc_attr,
+                        )
+                    hits.append((
+                        y_desc, y0 + height, x0, x0 + col_w, "desc", (ci, ri)
+                    ))
+                hits.append((y0, y0 + height, x0, x0 + col_w, "card", (ci, ri)))
+                y0 += height
         if has_left:
             self._safe_addstr(2, 0, "‹", curses.A_BOLD)
         if has_right:
@@ -7231,6 +7296,7 @@ class Dashboard:
         self, label, multiline=False, allow_empty=False,
         required=False, confirm_cancel=False, hint="", initial="",
         complete_slash=False, allow_images=False, history=None,
+        cancel_title="Cancel this new job?",
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -7353,7 +7419,7 @@ class Dashboard:
                         if not confirm_cancel or buf.strip() == "":
                             return None
                         if self._confirm(
-                            "Cancel this new job?",
+                            cancel_title,
                             ["Your input will be discarded."],
                         ):
                             return None
@@ -9371,9 +9437,13 @@ class Dashboard:
             ("Enter / o / click", "Open the ticket(s) in the browser"),
             ("y", "Copy ticket key(s)"),
             ("Y", "Copy ticket URL(s)"),
+            ("e / E", "Expand / collapse the description in place (E = every card)"),
+            ("← on an expanded card", "Collapse it"),
+            ("D", "Edit the description in the prompt editor (Jira wiki markup, saved with PUT)"),
+            ("v", "Comments: newest 25, a = add one, r = refresh, G = end"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings (Jira columns: hide / show)"),
+            ("S", "Settings (Jira columns: hide / show; rich-description warning)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
@@ -9852,6 +9922,8 @@ class Dashboard:
             ("Min PR link confidence", self._settings_pr_confidence),
             ("Repo abbreviations", self._settings_repo_abbrevs),
             ("Jira columns", self._settings_jira_columns),
+            ("Jira: warn before editing rich descriptions",
+             self._settings_jira_rich_warning),
         ]
         sel = 0
         while True:
@@ -10477,6 +10549,13 @@ class Dashboard:
             elif ch == ord("q"):
                 self._rebuild_rows()
                 return
+
+    def _settings_jira_rich_warning(self):
+        prefs = _load_dash_prefs()
+        on = not prefs.get("jira_warn_rich_desc", True)
+        prefs["jira_warn_rich_desc"] = on
+        _save_dash_prefs(prefs)
+        self.flash_msg = "Rich-description warning " + ("on" if on else "off")
 
     def _settings_jira_columns(self):
         if getattr(self, "jira", None) is None:
