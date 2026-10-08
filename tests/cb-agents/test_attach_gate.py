@@ -7,8 +7,9 @@ to Claude's built-in agents view), flushed (false alarm — cursor movement),
 or dropped entirely with a "bounce" (agents view detected — the supervisor
 sends Esc + SIGTERM so claude exits and the cb-agents dashboard is
 relaunched). Also covers DevinGate — the Devin-session counterpart that
-probes the prompt with Ctrl-L on a left arrow and quits Devin with Ctrl-D
-when the idle placeholder shows — and _terminate, the teardown helper.
+reads the tmux pane on a left arrow (or, without tmux, probes the prompt
+with Ctrl-L) and quits Devin with Ctrl-D when the idle placeholder shows —
+and _terminate, the teardown helper.
 
 Run directly:  python3 tests/cb-agents/test_attach_gate.py
 """
@@ -562,6 +563,143 @@ def _reaped(pid):
     except ChildProcessError:
         return True
     return False
+
+
+IDLE_LINE = "\u276d " + PH.decode()
+BUSY_LINE = "\u276d " + BUSY_PH.decode()
+FOOTER = "Fusion \u00b7 Claude Fable 5.1\n"
+
+
+def screen(*lines):
+    return "\n".join(lines) + "\n" + FOOTER
+
+
+class DevinPromptStateTest(unittest.TestCase):
+    """devin_prompt_state reads the prompt line off a captured pane."""
+
+    def test_idle_placeholder(self):
+        self.assertEqual(attach.devin_prompt_state(screen("hi", IDLE_LINE)), "idle")
+
+    def test_busy_placeholder(self):
+        self.assertEqual(attach.devin_prompt_state(screen("hi", BUSY_LINE)), "busy")
+
+    def test_typed_text(self):
+        self.assertEqual(
+            attach.devin_prompt_state(screen("hi", "\u276d hello world")), "text")
+
+    def test_no_prompt_line(self):
+        self.assertIsNone(attach.devin_prompt_state(screen("just", "text")))
+
+    def test_last_prompt_line_wins_over_quoted_placeholder(self):
+        # The conversation above the input box may quote the placeholder.
+        text = screen("earlier: " + IDLE_LINE, IDLE_LINE, "\u276d typed")
+        self.assertEqual(attach.devin_prompt_state(text), "text")
+        text = screen("\u276d old prompt echoed", IDLE_LINE)
+        self.assertEqual(attach.devin_prompt_state(text), "idle")
+
+    def test_truncated_placeholder_on_narrow_pane(self):
+        text = screen("\u276d " + PH.decode()[:30])
+        self.assertEqual(attach.devin_prompt_state(text), "idle")
+
+    def test_short_prefix_of_placeholder_is_text(self):
+        self.assertEqual(attach.devin_prompt_state(screen("\u276d Ask")), "text")
+
+    def test_indented_prompt_line(self):
+        self.assertEqual(attach.devin_prompt_state(screen("  " + IDLE_LINE)), "idle")
+
+    def test_bytes_placeholders_accepted(self):
+        self.assertEqual(
+            attach.devin_prompt_state(screen(IDLE_LINE), idle=PH, busy=BUSY_PH),
+            "idle")
+
+
+class DevinGateScreenTest(unittest.TestCase):
+    """With a screen reader (tmux capture-pane) a ← is settled on the spot:
+    no Ctrl-L probe, nothing held, nothing wiped."""
+
+    def _gate(self, text, **kw):
+        self.reads = 0
+
+        def read():
+            self.reads += 1
+            return text
+        return attach.DevinGate(screen=read, **kw)
+
+    def test_idle_screen_quits_without_probing(self):
+        gate = self._gate(screen("conversation", IDLE_LINE))
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("quit",)])
+        self.assertTrue(gate.quit)
+        self.assertFalse(gate.probing)
+        self.assertEqual(self.reads, 1)
+        self.assertEqual(gate.on_input(b"x", 1.1), [])  # quitting: input dropped
+
+    def test_text_screen_forwards_left_unchanged(self):
+        gate = self._gate(screen("conversation", "\u276d hello"))
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("send", LEFT)])
+        self.assertFalse(gate.probing)
+        self.assertFalse(gate.quit)
+        # Nothing is held: Devin's output keeps flowing to the terminal.
+        self.assertEqual(gate.on_output(b"\x1b[1D", 1.01), [("write", b"\x1b[1D")])
+        self.assertEqual(gate.on_tick(2.0), [])
+
+    def test_bytes_after_left_are_forwarded_with_it(self):
+        gate = self._gate(screen("\u276d hello"))
+        self.assertEqual(gate.on_input(LEFT + b"cd", 1.0), [("send", LEFT + b"cd")])
+
+    def test_application_mode_left_is_settled_too(self):
+        gate = self._gate(screen(IDLE_LINE))
+        self.assertEqual(gate.on_input(b"\x1bOD", 1.0), [("quit",)])
+
+    def test_busy_screen_detaches_when_detach_on(self):
+        gate = self._gate(screen(BUSY_LINE), detach=True)
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("detach",)])
+        self.assertFalse(gate.quit)
+        self.assertFalse(gate.probing)
+        # Gate stays usable after the detach.
+        self.assertEqual(gate.on_input(b"x", 1.1), [("send", b"x")])
+
+    def test_busy_screen_forwards_left_without_detach(self):
+        gate = self._gate(screen(BUSY_LINE))
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("send", LEFT)])
+
+    def test_idle_screen_detaches_when_shared(self):
+        gate = self._gate(screen(IDLE_LINE), detach=True, shared=lambda: True)
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("detach",)])
+        self.assertFalse(gate.quit)
+
+    def test_idle_screen_quits_when_not_shared(self):
+        gate = self._gate(screen(IDLE_LINE), detach=True, shared=lambda: False)
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("quit",)])
+
+    def test_no_prompt_line_forwards_left(self):
+        gate = self._gate(screen("a dialog", "with no prompt"))
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("send", LEFT)])
+        self.assertFalse(gate.probing)
+
+    def test_typed_bytes_before_left_skip_the_screen(self):
+        # The screen predates those keystrokes; the prompt is non-empty now.
+        gate = self._gate(screen(IDLE_LINE))
+        self.assertEqual(gate.on_input(b"ab" + LEFT, 1.0), [("send", b"ab" + LEFT)])
+        self.assertEqual(self.reads, 0)
+        self.assertFalse(gate.quit)
+
+    def test_unreadable_screen_falls_back_to_probe(self):
+        gate = attach.DevinGate(screen=lambda: None)
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("send", PROBE)])
+        self.assertTrue(gate.probing)
+        self.assertEqual(gate.pending_input, LEFT)
+
+    def test_screen_error_falls_back_to_probe(self):
+        def boom():
+            raise OSError("tmux gone")
+        gate = attach.DevinGate(screen=boom)
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("send", PROBE)])
+        self.assertTrue(gate.probing)
+
+    def test_other_keys_never_read_the_screen(self):
+        gate = self._gate(screen(IDLE_LINE))
+        self.assertEqual(gate.on_input(b"abc\x1b[A", 1.0), [("send", b"abc\x1b[A")])
+        self.assertEqual(self.reads, 0)
 
 
 class TerminateTest(unittest.TestCase):

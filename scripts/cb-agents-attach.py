@@ -547,8 +547,9 @@ class DevinGate:
         return min(hits) if hits else -1
 
     def on_input(self, data: bytes, now: float):
-        """User keystrokes -> actions. A ← starts a probe instead of being
-        forwarded; input typed during a probe is queued behind it."""
+        """User keystrokes -> actions. A ← is settled from the screen when
+        one can be read, else it starts a probe instead of being forwarded;
+        input typed during a probe is queued behind it."""
         if self.quit:
             return []
         if self.probing:
