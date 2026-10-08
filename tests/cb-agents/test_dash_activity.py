@@ -121,49 +121,72 @@ class TranscriptLastTs(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.path = Path(self.tmp.name) / "t.jsonl"
 
+    def ts(self, cache=None):
+        return helper.transcript_last_ts(self.path, cache, now=NOW)
+
     def test_newest_timestamp_ignores_untimestamped_trailer(self):
         write_jsonl(
             self.path, [NOW - 300, NOW - 100],
             trailer=['{"type":"summary"}', '{"type":"meta","x":1}'],
         )
-        self.assertAlmostEqual(helper.transcript_last_ts(self.path), NOW - 100,
-                               places=3)
+        self.assertAlmostEqual(self.ts(), NOW - 100, places=3)
 
     def test_max_not_last(self):
         write_jsonl(self.path, [NOW - 10, NOW - 500])
-        self.assertAlmostEqual(helper.transcript_last_ts(self.path), NOW - 10,
-                               places=3)
+        self.assertAlmostEqual(self.ts(), NOW - 10, places=3)
+
+    def test_nested_timestamp_in_tool_result_is_ignored(self):
+        write_jsonl(
+            self.path, [NOW - 400, NOW - 200],
+            trailer=[json.dumps({
+                "type": "user",
+                "toolUseResult": {"timestamp": iso(NOW - 1)},
+                "message": {"content": '"timestamp":"%s"' % iso(NOW - 2)},
+            })],
+        )
+        self.assertAlmostEqual(self.ts(), NOW - 200, places=3)
+
+    def test_future_top_level_timestamp_is_ignored(self):
+        write_jsonl(self.path, [NOW - 50, NOW + 3600])
+        self.assertAlmostEqual(self.ts(), NOW - 50, places=3)
+
+    def test_small_clock_skew_is_tolerated(self):
+        write_jsonl(self.path, [NOW + 60])
+        self.assertAlmostEqual(self.ts(), NOW + 60, places=3)
+
+    def test_partial_first_line_in_tail_is_dropped(self):
+        pad = [NOW - 9000] * 1000
+        write_jsonl(self.path, pad)
+        with open(self.path, "a") as f:
+            f.write(json.dumps({"timestamp": iso(NOW - 30)}) + "\n")
+        self.assertGreater(os.path.getsize(self.path),
+                           helper.TRANSCRIPT_TAIL_BYTES)
+        self.assertAlmostEqual(self.ts(), NOW - 30, places=3)
 
     def test_only_reads_the_tail(self):
         write_jsonl(self.path, [NOW - 1])
         big = "x" * (helper.TRANSCRIPT_TAIL_BYTES + 10)
         with open(self.path, "a") as f:
             f.write(json.dumps({"pad": big}) + "\n")
-        self.assertIsNone(helper.transcript_last_ts(self.path))
+        self.assertIsNone(self.ts())
 
     def test_cache_reused_until_file_changes(self):
         write_jsonl(self.path, [NOW - 50])
         cache = {}
-        self.assertAlmostEqual(
-            helper.transcript_last_ts(self.path, cache), NOW - 50, places=3
-        )
+        self.assertAlmostEqual(self.ts(cache), NOW - 50, places=3)
         st = os.stat(self.path)
         os.utime(self.path, (st.st_atime, st.st_mtime))
         with mock.patch("builtins.open", side_effect=AssertionError("reread")):
-            self.assertAlmostEqual(
-                helper.transcript_last_ts(self.path, cache), NOW - 50, places=3
-            )
+            self.assertAlmostEqual(self.ts(cache), NOW - 50, places=3)
         os.utime(self.path, (st.st_atime, st.st_mtime + 5))
         write_jsonl(self.path, [NOW - 50, NOW - 5])
-        self.assertAlmostEqual(
-            helper.transcript_last_ts(self.path, cache), NOW - 5, places=3
-        )
+        self.assertAlmostEqual(self.ts(cache), NOW - 5, places=3)
 
     def test_missing_and_unreadable_give_none(self):
-        self.assertIsNone(helper.transcript_last_ts(self.path))
+        self.assertIsNone(self.ts())
         write_jsonl(self.path, [NOW])
         with mock.patch("builtins.open", side_effect=OSError):
-            self.assertIsNone(helper.transcript_last_ts(self.path))
+            self.assertIsNone(self.ts())
 
 
 class JobActivity(unittest.TestCase):
