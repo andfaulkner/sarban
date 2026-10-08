@@ -2366,6 +2366,7 @@ TABS = [TAB_JOBS, TAB_PRS]
 
 ROW_PR = "pr"
 ROW_PR_SECTION = "pr_section"
+ROW_PR_JOB = "pr_job"
 
 # GitHub's search API budget is shared org-wide, so never poll faster than this
 # by default. CB_AGENTS_PR_REFRESH_SECS overrides; 0 or less turns it off.
@@ -2943,7 +2944,7 @@ def _pr_matches(pr, query):
     q = query.lower()
     hay = " ".join((
         pr["repo"], pr["title"], pr["author"], f"#{pr['number']}",
-        pr.get("slack_channel", ""),
+        pr.get("slack_channel", ""), pr.get("jobs_text", ""),
     )).lower()
     return q in hay
 
@@ -3013,9 +3014,32 @@ def write_pr_pins(jobs_dir, pinned, current):
         json.dump({"pinned": list(pinned), "current": list(current)}, f)
 
 
-def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=()):
-    """Pinned section (when non-empty), then one section per PR kind."""
+def _pr_job_children(url, job_links, jobs_by_id):
+    return [jobs_by_id[j] for j in job_links.get(url, []) if j in jobs_by_id]
+
+
+def _pr_job_row(url, e):
+    return {
+        "kind": ROW_PR_JOB, "id": f"prjob:{url}:{e['id']}", "job_id": e["id"],
+        "pr_url": url, "selectable": True, "name": e["name"],
+        "state": e["state"], "backend": e.get("backend", "claude"),
+        "session_id": e.get("session_id", ""), "cwd": e.get("cwd", ""),
+        "category": e["category"], "age": e["age"],
+        "date_display": e["date_display"],
+    }
+
+
+def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=(),
+                  job_links=None, jobs_by_id=None, expanded_prs=()):
+    """
+    Pinned section (when non-empty), then one section per PR kind. PRs with
+    linked jobs carry job_count; expanded ones are followed by one
+    ROW_PR_JOB child per job.
+    """
     pinned, current = set(pinned), set(current)
+    job_links = job_links or {}
+    jobs_by_id = jobs_by_id or {}
+    expanded_prs = set(expanded_prs)
     seen = set()
     per_kind = {}
     for kind in PR_KINDS:
@@ -3023,7 +3047,14 @@ def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=()):
         items = [p for p in items if p["url"] not in seen]
         seen.update(p["url"] for p in prs.get(kind, []))
         if filter_query:
-            items = [p for p in items if _pr_matches(p, filter_query)]
+            items = [
+                p for p in items if _pr_matches({
+                    **p, "jobs_text": " ".join(
+                        f"{e['name']} {e['id']}" for e in
+                        _pr_job_children(p["url"], job_links, jobs_by_id)
+                    ),
+                }, filter_query)
+            ]
         per_kind[kind] = items
     if not any(per_kind.values()) and not filter_query:
         if loading:
@@ -3048,10 +3079,15 @@ def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=()):
     for sec_id, title, items in sections:
         rows.append({"kind": ROW_PR_SECTION, "id": sec_id,
                      "name": f"{title} ({len(items)})", "selectable": False})
-        rows.extend(
-            {**p, "kind": ROW_PR, "selectable": True, "tier": tier(p)}
-            for p in items
-        )
+        for p in items:
+            children = _pr_job_children(p["url"], job_links, jobs_by_id)
+            expanded = p["url"] in expanded_prs
+            rows.append({
+                **p, "kind": ROW_PR, "selectable": True, "tier": tier(p),
+                "job_count": len(children), "expanded": expanded,
+            })
+            if expanded:
+                rows.extend(_pr_job_row(p["url"], e) for e in children)
     return rows
 
 
@@ -3073,7 +3109,9 @@ def _fit(text, width):
 def pr_row_parts(row, width, selected=False):
     """(prefix, state, repo, num, age, author, title) with fixed widths."""
     glyph = {2: "🔥", 1: "📌"}.get(row.get("tier", 0), "  ")
-    prefix = glyph + ("●" if selected else " ") + " "
+    jobs_n = row.get("job_count", 0)
+    arrow = ("▾" if row.get("expanded") else "▸") if jobs_n else " "
+    prefix = glyph + ("●" if selected else " ") + arrow
     if row.get("is_issue"):
         state = "Issue "
     else:
@@ -3084,15 +3122,29 @@ def pr_row_parts(row, width, selected=False):
     author = _fit(row.get("author", ""), 17) + " "
     used = display_width(prefix) + len(state) + len(repo) + len(num) + len(age) + len(author)
     title = row.get("title", "").replace("\n", " ")
+    if jobs_n:
+        title += f"  [{jobs_n} job{'s' if jobs_n != 1 else ''}]"
     title_w = max(0, width - used)
     if display_width(title) > title_w:
         title = _fit(title, title_w).rstrip() if title_w else ""
     return prefix, state, repo, num, age, author, title
 
 
+def pr_job_row_parts(row, width):
+    """(prefix, state, rest) for a job linked under an expanded PR."""
+    prefix = "     ├ "
+    state = f"{row.get('state', ''):8s} "
+    glyph = "⛅ " if row.get("backend") == "devin" else "   "
+    rest = f"{glyph}{row.get('job_id', '')[:8]}  {row.get('age', ''):>4}  {row.get('name', '')}"
+    rest = fit_cells(rest, max(0, width - len(prefix) - len(state)))
+    return prefix, state, rest
+
+
 def format_pr_row_plain(row):
     if row["kind"] == ROW_PR_SECTION:
         return f"   {row['name']}"
+    if row["kind"] == ROW_PR_JOB:
+        return "".join(pr_job_row_parts(row, 120)).rstrip()
     parts = pr_row_parts(row, 120)
     return "".join(parts).rstrip()
 
@@ -4948,6 +5000,20 @@ class Dashboard:
                 y, 0, f"   {row['name']}"[:w],
                 curses.color_pair(C_MAGENTA) | curses.A_BOLD,
             )
+            return
+
+        if kind == ROW_PR_JOB:
+            prefix, state_text, rest = pr_job_row_parts(row, w)
+            base = curses.A_REVERSE if is_cursor else 0
+            state_cp = STATE_COLORS.get(row["state"], C_DEFAULT)
+            x = 0
+            for text, attr in (
+                (prefix, base | curses.A_DIM),
+                (state_text, base | curses.color_pair(state_cp)),
+                (rest, base),
+            ):
+                self._safe_addstr(y, x, text, attr)
+                x += display_width(text)
             return
 
         if kind == ROW_PR:
