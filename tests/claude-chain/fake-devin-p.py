@@ -17,7 +17,11 @@ GREETING = "I'm all set up and ready to help. What would you like to work on?"
 
 def main():
     argv = sys.argv[1:]
-    prompt = argv[argv.index("-p") + 1] if "-p" in argv else ""
+    if "-p" not in argv:
+        # the helper falls back to `devin list` while sessions.db is missing
+        print("[]")
+        sys.exit(0)
+    prompt = argv[argv.index("-p") + 1]
 
     out_dir = Path(os.environ["FAKE_DEVIN_OUT"])
     out_dir.mkdir(parents=True, exist_ok=True)
