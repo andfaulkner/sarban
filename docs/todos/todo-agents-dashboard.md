@@ -546,3 +546,25 @@ Real-data smoke: 279 transcripts scanned in ~1 s, 114 jobs linked to 121 PRs.
 Compromise: standup / priorities-canvas jobs link to every PR they mention
 (they typed the URLs), so they appear under many PRs; terminal jobs sort last
 in the accordion. Ideas and follow-ups: `docs/todos/todo-agents-pr-job-links.md`.
+
+## Status - 2026-10-08 - step: PR → Slack thread links + s hotkey
+
+Changed (`scripts/cb-agents-dash.py`): the Slack review sync now records a
+`threads` entry (`channel`, `ts`, `permalink`, `is_request`) for every PR URL
+posted in the configured review channels, not just requests naming me; a
+review-request post beats a plain mention, else the newest post wins.
+`attach_slack_threads` stamps `slack_permalink` / `slack_channel` / `slack_ts`
+onto every fetched PR dict (so they land in `aiw-agents-prs.json`), falling back
+to `requests`. `save_review_store(live_urls=)` keeps threads older than the
+10-day lookback while their PR is still open, and prunes nothing when the gh
+fetch failed. PRs tab: `s` opens the thread of the selected PR(s) (from a job
+row, its parent PR), rows with a known thread get a `💬` title prefix; help text
+updated.
+
+Verified: `py_compile`; `test_dash_prs.py` (126), pr-links (38), nav (36).
+
+Compromise: threads come only from top-level posts in the configured channels
+within the 10-day lookback (older threads are only retained, not discovered),
+and a plain mention is recorded as the thread when no review-request post
+exists. The sync is incremental from `last_ts`, so posts already read before
+this change are not backfilled into `threads` until they are re-read.
