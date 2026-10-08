@@ -128,12 +128,12 @@ class FoldTests(unittest.TestCase):
     def test_collapsed_group_header_at_first_member(self):
         rows = rows_for(groups=[group("g1", "Grp", ["j2", "j4"])])
         self.assertEqual(
-            [r["id"] for r in rows], ["j5", "jobgroup:g1", "j3", "j1"]
+            [r["id"] for r in rows], ["jobgroup:g1", "j5", "j3", "j1"]
         )
-        header = rows[1]
+        header = rows[0]
         self.assertEqual(header["kind"], dash.ROW_JOBGROUP_HEADER)
         self.assertEqual(header["member_count"], 2)
-        self.assertEqual(header["member_ids"], ["j4", "j2"])
+        self.assertEqual(header["member_ids"], ["j2", "j4"])
         self.assertFalse(header["expanded"])
         self.assertTrue(dash._jobgroup_header_text(header).endswith("— 2 hidden"))
         self.assertNotIn("member_rows", header)
@@ -145,16 +145,16 @@ class FoldTests(unittest.TestCase):
         )
         self.assertEqual(
             [r["id"] for r in rows],
-            ["j5", "jobgroup:g1", "j4", "j2", "j3", "j1"],
+            ["jobgroup:g1", "j2", "j4", "j5", "j3", "j1"],
         )
-        members = rows[2:4]
+        members = rows[1:3]
         self.assertTrue(all(
             r["kind"] == dash.ROW_JOBGROUP_MEMBER and r["indent"] == 1
             for r in members
         ))
-        self.assertTrue(rows[1]["expanded"])
-        self.assertNotIn("hidden", dash._jobgroup_header_text(rows[1]))
-        self.assertNotIn("member_rows", rows[1])
+        self.assertTrue(rows[0]["expanded"])
+        self.assertNotIn("hidden", dash._jobgroup_header_text(rows[0]))
+        self.assertNotIn("member_rows", rows[0])
 
     def test_header_text_singular_and_done(self):
         rows = rows_for(groups=[group("g1", "Solo", ["j1"])])
@@ -243,7 +243,7 @@ class FoldTests(unittest.TestCase):
 
     def test_group_with_no_present_members_emits_nothing(self):
         rows = rows_for(groups=[group("g1", "Ghost", ["x", "y"])])
-        self.assertEqual([r["id"] for r in rows], ["j5", "j4", "j3", "j2", "j1"])
+        self.assertEqual([r["id"] for r in rows], ["j2", "j5", "j4", "j3", "j1"])
 
     def test_chain_step_in_group_is_flat_member(self):
         jobs = [
@@ -278,7 +278,7 @@ class FoldTests(unittest.TestCase):
         )
         self.assertEqual(
             [r["id"] for r in rows if r["kind"] == dash.ROW_JOBGROUP_MEMBER],
-            ["j4", "j2"],
+            ["j2", "j4"],
         )
 
     def test_category_group_mode_folds(self):
@@ -327,7 +327,7 @@ class FoldTests(unittest.TestCase):
         ]
         self.assertEqual(
             headers,
-            ["group:working", "group:blocked", "group:done",
+            ["group:blocked", "group:working", "group:done",
              "group:failed", "group:stopped"],
         )
         expanded = rows_for(
@@ -368,10 +368,10 @@ class FoldTests(unittest.TestCase):
         )
         self.assertEqual(rows[0]["id"], "jobgroup:g1")
         members = [r["id"] for r in rows if r["kind"] == dash.ROW_JOBGROUP_MEMBER]
-        self.assertEqual(members, ["p", "b", "d", "e", "a", "c"])
-        self.assertEqual(rows[0]["member_ids"], ["p", "b", "d", "e", "a", "c"])
+        self.assertEqual(members, ["p", "d", "c", "b", "e", "a"])
+        self.assertEqual(rows[0]["member_ids"], ["p", "d", "c", "b", "e", "a"])
 
-    def test_hoisting_does_not_move_group_header(self):
+    def test_group_header_sits_at_highest_attention_member(self):
         jobs = [
             job("x", "X", "2026-01-01T09:00:00Z"),
             job("a", "A", "2026-01-01T08:00:00Z"),
@@ -379,7 +379,7 @@ class FoldTests(unittest.TestCase):
             job("b", "B", "2026-01-01T06:00:00Z", state="open"),
         ]
         rows = rows_for(jobs=jobs, groups=[group("g1", "Grp", ["a", "b"])], expanded=["g1"])
-        self.assertEqual([r["id"] for r in rows], ["x", "jobgroup:g1", "b", "a", "y"])
+        self.assertEqual([r["id"] for r in rows], ["jobgroup:g1", "b", "a", "x", "y"])
 
     def test_hoisting_applies_within_each_member_tier_of_current_group(self):
         jobs = [
@@ -548,8 +548,8 @@ class DashboardTests(unittest.TestCase):
     def test_action_ids_and_resolve(self):
         d = FakeDash(JOBS, self.GROUPS)
         d.goto(dash.ROW_JOBGROUP_HEADER)
-        self.assertEqual(d._get_action_ids(), ["j4", "j2"])
-        self.assertEqual(d._resolve_ids(["jobgroup:g1", "j1"]), ["j4", "j2", "j1"])
+        self.assertEqual(d._get_action_ids(), ["j2", "j4"])
+        self.assertEqual(d._resolve_ids(["jobgroup:g1", "j1"]), ["j2", "j4", "j1"])
 
     def test_member_row_is_actionable_job_row(self):
         self.prefs.write_text(json.dumps({"expanded_groups": ["g1"]}))
