@@ -7285,6 +7285,16 @@ class Dashboard:
             ("+ / -", "Promote / demote: regular → pinned → current"),
             ("", "Stored by URL in pr-pins.json next to pins.json; pins for PRs that disappear from GitHub are dropped on the next fetch"),
         ]),
+        ("Linked jobs", [
+            ("e / E", "Expand / collapse the jobs linked to a PR / to all PRs (toggles)"),
+            ("←", "Collapse the PR's jobs (never expands)"),
+            ("Enter / o / click", "On a job row: open the job in Claude (← returns here)"),
+            ("v", "On a job row: peek at its transcript"),
+            ("L", "Link a job to the selected PR(s) (fuzzy picker; ✓ = linked, Enter toggles); on a job row: unlink it"),
+            ("", "Links come from: L, a PR URL or repo#N in the job's name or prompt, and PR URLs the job itself typed or ran (never tool output)"),
+            ("", "Manual links and removed auto links are the prLinks / prUnlinks lists in aiw-agents-meta.json"),
+            ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
+        ]),
         ("Elsewhere", [
             ("S", "Settings (tag colours, icons, columns)"),
             ("m", "Top processes by memory (system-wide)"),
@@ -7325,6 +7335,13 @@ class Dashboard:
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
             ("", "n / Ctrl-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
+        ]),
+        ("PR links", [
+            ("L", "Link the selected job(s) to a PR: fuzzy picker (✓ = linked, Enter toggles); paste a PR URL to link one outside the list"),
+            ("P", "Open every PR linked to the job under the cursor"),
+            ("", "PRs column: the first 2 linked PRs; MF#234 = mfd-folio #234"),
+            ("", "Links come from: L, a PR URL or repo#N in the job's name or prompt, and PR URLs the job itself typed or ran (never tool output)"),
+            ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Prioritise", [
             ("c", "Toggle current task (🔥, sorts to top)"),
