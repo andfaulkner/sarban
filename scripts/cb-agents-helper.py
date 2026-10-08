@@ -1558,6 +1558,7 @@ def cmd_archive(args):
 
     if not dry_run:
         save_sidecar(sidecar_path, sidecar)
+        prune_pr_links_cache([j["_id"] for j in candidates])
         print(f"\nArchived {len(candidates)} job(s).")
     else:
         print(f"\nDry run — {len(candidates)} job(s) would be archived.")
@@ -1922,7 +1923,7 @@ def cmd_doctor(args):
     if not jobs_dir.exists():
         issues.append(f"Jobs directory does not exist: {jobs_dir}")
         _doctor_report(issues)
-        return
+        sys.exit(1)
 
     sidecar = load_sidecar(sidecar_path)
     jobs = read_jobs(jobs_dir)
@@ -2007,7 +2008,260 @@ def cmd_doctor(args):
             f"Category registry missing: {CATEGORIES_FILE}"
         )
 
+    recs = []
+    recs += _doctor_dead_pr_links(sidecar, sidecar_path, issues)
+    recs += _doctor_stale_pr_cache(
+        job_id_set | (archived_ids_for_doctor(archive_dir)),
+        devin_known, sidecar, issues,
+    )
+    recs += _doctor_abbrev_drift(issues)
+
     _doctor_report(issues)
+    _doctor_recommend(recs, args)
+    if issues:
+        sys.exit(1)
+
+
+GITHUB_PR_URL_RE = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)$")
+DEAD_PR_STATES = ("CLOSED", "MERGED", "NOT_FOUND")
+GH_GRAPHQL_BATCH = 50
+
+
+def archived_ids_for_doctor(archive_dir):
+    if not archive_dir.exists():
+        return set()
+    return {e.name for e in archive_dir.iterdir() if e.is_dir()}
+
+
+def _pr_state_query(urls):
+    """One GraphQL query aliasing p0..pN to each PR's state."""
+    parts = []
+    for i, url in enumerate(urls):
+        m = GITHUB_PR_URL_RE.match(url)
+        if not m:
+            continue
+        owner, repo, number = m.groups()
+        parts.append(
+            f"p{i}: repository(owner: {json.dumps(owner)}, "
+            f"name: {json.dumps(repo)}) "
+            f"{{ pullRequest(number: {int(number)}) {{ state }} }}"
+        )
+    return "query { " + " ".join(parts) + " }"
+
+
+def _run_gh(argv):
+    return subprocess.run(
+        argv, capture_output=True, text=True, timeout=60,
+    )
+
+
+def fetch_pr_states(urls, run=None):
+    """
+    {url: "OPEN"|"CLOSED"|"MERGED"|"NOT_FOUND"} via batched `gh api graphql`;
+    None when gh is missing or a batch fails outright.
+    """
+    run = run or _run_gh
+    valid = [u for u in dict.fromkeys(urls) if GITHUB_PR_URL_RE.match(u)]
+    states = {}
+    for start in range(0, len(valid), GH_GRAPHQL_BATCH):
+        batch = valid[start:start + GH_GRAPHQL_BATCH]
+        try:
+            proc = run([
+                "gh", "api", "graphql", "-f", f"query={_pr_state_query(batch)}",
+            ])
+            data = json.loads(proc.stdout or "")["data"]
+        except (OSError, subprocess.SubprocessError, ValueError,
+                KeyError, TypeError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        for i, url in enumerate(batch):
+            repo = data.get(f"p{i}")
+            pr = repo.get("pullRequest") if isinstance(repo, dict) else None
+            states[url] = (
+                pr.get("state") if isinstance(pr, dict) and pr.get("state")
+                else "NOT_FOUND"
+            )
+    return states
+
+
+def _doctor_dead_pr_links(sidecar, sidecar_path, issues):
+    urls = [
+        u for meta in sidecar.values() if isinstance(meta, dict)
+        for key in ("prLinks", "prUnlinks") for u in meta.get(key) or []
+        if isinstance(u, str)
+    ]
+    if not urls:
+        return []
+    states = fetch_pr_states(urls)
+    if states is None:
+        issues_note = "PR link check skipped: gh unavailable"
+        print(f"  {c(DIM, issues_note)}")
+        return []
+    dead = {u for u, st in states.items() if st in DEAD_PR_STATES}
+    if not dead:
+        return []
+    issues.append(
+        f"Sidecar has {len(dead)} manual PR link(s) to closed/merged/missing PRs"
+    )
+
+    def fix():
+        for meta in sidecar.values():
+            for key in ("prLinks", "prUnlinks"):
+                if key in meta:
+                    kept = [u for u in meta[key] if u not in dead]
+                    if kept:
+                        meta[key] = kept
+                    else:
+                        del meta[key]
+        save_sidecar(sidecar_path, sidecar)
+
+    return [(f"Remove {len(dead)} dead manual link(s)", fix)]
+
+
+def _doctor_stale_pr_cache(known_ids, devin_known, sidecar, issues):
+    data = load_pr_links_data()
+    here = os.getcwd()
+
+    def stale(jid):
+        if jid in known_ids:
+            return False
+        entry = data["scan"].get(jid)
+        devin_like = (
+            (entry or {}).get("path", "").startswith("db:")
+            or sidecar.get(jid, {}).get("backend") == "devin"
+        )
+        if not devin_like:
+            return True
+        # devin list is cwd-scoped: only judge sessions from this cwd
+        return bool(devin_known) and sidecar.get(jid, {}).get("cwd", here) == here
+
+    ids = sorted(j for j in set(data["scan"]) | set(data["links"]) if stale(j))
+    if not ids:
+        return []
+    issues.append(
+        f"PR link cache has {len(ids)} entr{'y' if len(ids) == 1 else 'ies'} "
+        "for unknown job IDs"
+    )
+    n = len(ids)
+    return [(
+        f"Prune {n} stale cache entr{'y' if n == 1 else 'ies'}",
+        lambda: prune_pr_links_cache(ids),
+    )]
+
+
+def abbrev_drift(data):
+    """{repo: (previous label, current label)} for repos whose label changed."""
+    return {
+        repo: (old, data["abbrevs"][repo])
+        for repo, old in data["abbrevs_prev"].items()
+        if repo in data["abbrevs"] and data["abbrevs"][repo] != old
+    }
+
+
+def _doctor_abbrev_drift(issues):
+    data = load_pr_links_data()
+    drift = abbrev_drift(data)
+    if not drift:
+        return []
+    issues.append(
+        "Repo abbreviations changed: "
+        + ", ".join(f"{r}: {o} → {n}" for r, (o, n) in sorted(drift.items()))
+    )
+
+    def fix():
+        overrides = load_repo_abbrev_overrides()
+        overrides.update({r: o for r, (o, _n) in drift.items()})
+        save_repo_abbrev_overrides(overrides)
+        fresh = load_pr_links_data()
+        save_pr_links_cache(
+            fresh["scan"], fresh["links"], fresh["abbrevs"],
+            abbrevs_prev={},
+        )
+
+    n = len(drift)
+    return [(f"Pin {n} changed abbreviation(s) to their previous label", fix)]
+
+
+def pick_recommendations(items, read_key, write):
+    """
+    Checklist over `items` (labels). Digits toggle, a = all, n = none,
+    Enter applies, q/Esc/Ctrl-C/EOF quits. Returns the chosen indices
+    (empty when quitting).
+    """
+    chosen = set()
+    drawn = [False]
+
+    def draw():
+        if drawn[0]:
+            write(f"\x1b[{len(items) + 1}A")
+        for i, label in enumerate(items):
+            mark = "x" if i in chosen else " "
+            write(f"\x1b[2K  [{mark}] {i + 1}. {label}\n")
+        write("\x1b[2K  digits=toggle  a=all  n=none  Enter=apply  q=quit\n")
+        drawn[0] = True
+
+    draw()
+    while True:
+        key = read_key()
+        if key in ("\r", "\n"):
+            return sorted(chosen)
+        if key in ("q", "\x1b", "\x03", ""):
+            return []
+        if key == "a":
+            chosen = set(range(len(items)))
+        elif key == "n":
+            chosen = set()
+        elif key.isdigit() and 1 <= int(key) <= len(items):
+            chosen ^= {int(key) - 1}
+        else:
+            continue
+        draw()
+
+
+def _read_key_cbreak():
+    """One keypress from stdin; arrow-key escape sequences read as "other"."""
+    import select
+    fd = sys.stdin.fileno()
+    first = os.read(fd, 1).decode("utf-8", "ignore")
+    if first == "\x1b" and select.select([fd], [], [], 0.05)[0]:
+        os.read(fd, 8)
+        return "other"
+    return first
+
+
+def _interactive_pick(labels):
+    import termios
+    import tty
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd)
+        return pick_recommendations(
+            labels, _read_key_cbreak,
+            lambda text: (sys.stdout.write(text), sys.stdout.flush()),
+        )
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+def _doctor_recommend(recs, args):
+    if not recs:
+        return
+    labels = [label for label, _fn in recs]
+    print(f"\n  {c(BOLD, 'Recommended fixes:')}")
+    if getattr(args, "fix", False):
+        chosen = range(len(recs))
+    elif getattr(args, "no_fix", False) or not sys.stdin.isatty():
+        for i, label in enumerate(labels, 1):
+            print(f"  [ ] {i}. {label}")
+        print(c(DIM, "\n  Re-run with --fix to apply, or in a terminal to pick."))
+        return
+    else:
+        chosen = _interactive_pick(labels)
+    for i in chosen:
+        recs[i][1]()
+        print(f"  {c(GREEN, '✓')} applied {labels[i]}")
 
 
 def _doctor_report(issues):
@@ -2074,6 +2328,12 @@ def _parse_duration(spec):
 
 # ── CLI parser ──────────────────────────────────────────────────────────────
 
+def cmd_pr_for(args):
+    url = pr_for_job(args.job_id)
+    if url:
+        print(url)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="cb-agents-helper",
@@ -2138,7 +2398,13 @@ def build_parser():
     sub.add_parser("pins")
 
     # doctor
-    sub.add_parser("doctor")
+    p_doctor = sub.add_parser("doctor")
+    p_doctor.add_argument("--fix", action="store_true")
+    p_doctor.add_argument("--no-fix", dest="no_fix", action="store_true")
+
+    # pr-for
+    p_prfor = sub.add_parser("pr-for")
+    p_prfor.add_argument("job_id")
 
     # wrap-prompt
     sub.add_parser("wrap-prompt")
@@ -2164,6 +2430,7 @@ def main():
         "zombies": cmd_zombies,
         "pins": cmd_pins,
         "doctor": cmd_doctor,
+        "pr-for": cmd_pr_for,
         "wrap-prompt": cmd_wrap_prompt,
     }
 
