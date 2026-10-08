@@ -42,6 +42,73 @@ PRs tab:
 
 Tests: `tests/cb-agents/test_dash_pr_links.py` (38), wired into `unit.test.ts`.
 
+## Shipped - 2026-10-08 (round 2)
+
+Link model:
+- Every link has a `source`: `manual` > `name` (job name/prompt) >
+  `transcript` > `jira`. Glyph after the label: none / none / `~` / `?`
+  (`MF#234~`, `MF#234?`). Jira-suggested job rows are dimmed in the PRs-tab
+  accordion. `S` → "Min PR link confidence" (`any` / `medium` / `certain`,
+  pref `pr_link_min_confidence`) hides weaker links from the Jobs tab; the
+  PRs-tab accordion always shows everything.
+- Jira-key bridge (`jira`): a key (`JIRA_KEY_RE`) in the job name / prompt /
+  the branch checked out in its `cwd` (read from `.git/HEAD`, worktrees
+  followed, no subprocess) ↔ the same key in a PR title or `head_ref`. A job
+  running inside a known repo only matches that repo's PRs. `L` on a suggested
+  link confirms it (lands in `prLinks`), on a confirmed one unlinks it.
+- Devin sessions are scanned from `sessions.db` `message_nodes` (user and
+  assistant text + tool-call arguments, never `tool` output; incremental by
+  `row_id`) instead of the ATIF file, which is now the fallback. Note:
+  `sessions.metadata` holds only ACU costs — no PR data — so this is still a
+  transcript-confidence source, not a "Devin told us" one.
+- Cache is v2: `{scan, links (per job, with source), abbrevs, abbrevs_prev}`,
+  migrated from the flat v1 on load. Repo-label overrides in
+  `~/.claude/aiw-repo-abbrevs.json` (`CB_AGENTS_REPO_ABBREVS`), edited from
+  `S` → "Repo abbreviations"; overridden labels are reserved so other repos
+  grow past them.
+
+PRs tab:
+- `Checks` column (7 cells): CI `✓`/`✗`/`●`/`·`, review `A`/`C`/`R`/`·`, `!`
+  when conflicting, `N⚑` unresolved review threads. One batched GraphQL call
+  per 50 PRs on each fetch (`attach_pr_states`), persisted in the PRs cache
+  as `ci`, `review_decision`, `mergeable`, `unresolved_threads`, `head_ref`.
+- `n` launches a fix job: `/fix-pr-checks <url>` (or `/cb:address-review` when
+  that skill isn't installed), opened in the prompt editor for one PR,
+  confirmed in bulk for a selection, manually linked to the PR on launch.
+- `s` on an accordion job row opens the parent PR's Slack review thread.
+
+Jobs tab:
+- `g` → "pr" grouping: one collapsible header per PR (`MF#234✓  <title>
+  [N jobs]`), running/blocked first, jobs without a PR under "No PR" last.
+  Collapsed state in pref `collapsed_pr_groups`.
+- Filter token `pr:` (`pr:none`, `pr:any`, `pr:mfd-folio#234`, `pr:#234`,
+  `pr:MF`, free text falls back to url/label/title substring); tokens AND the
+  usual fuzzy text. Sort mode `prs` (PRs header click sorts by it).
+- Per-job PR rows (`▸ 2 PRs` badge, expand with `e`) carry the CI + source
+  glyph (`PSW#547✓~`) and the checks cell; clicking one opens the PR.
+  (The badge replaced the inline "first two labels" column in a concurrent
+  change to the dashboard; the labels moved onto these rows.)
+
+Hygiene:
+- `agents-cli doctor` checks dead `prLinks`/`prUnlinks` (one batched GraphQL
+  state lookup), cache entries for unknown jobs, and abbreviation drift
+  (`abbrevs_prev` vs `abbrevs`). Recommendations print as a checklist;
+  digits toggle, `a` selects all, `n` clears, Enter applies, `q` quits;
+  `--fix` applies all, `--no-fix` / non-TTY just prints. Exit 1 while issues
+  remain.
+- Archive and delete prune the job's cache entries. `./cb prs` prints the PRs
+  accordion from cache (`./cb prs --filter foo`). `agents-cli pr-for <job>`
+  prints the job's first linked PR.
+- Notifications: subtitle `mfd-core#2674 · <job name>`; clicking opens the PR
+  in the browser as well as the job.
+- CI: `.github/workflows/cb-agents-tests.yml` runs `vitest --project
+  cb-agents` on PRs and pushes to `main` touching the agents code; the
+  long-standing env-dependent local failures were made hermetic (TMUX
+  stripped, temp HOME, `login_tty` fallback) rather than skipped.
+
+Tests: `test_dash_pr_links_sources.py` (25), `test_dash_pr_state.py` (54),
+`test_dash_pr_grouping.py` (59), `test_cli_doctor_prs.py` (19), plus updates.
+
 ## Ideas - what to build on top of this
 
 Ordered roughly by value / effort. None started.
@@ -51,61 +118,35 @@ Ordered roughly by value / effort. None started.
       register the PR they just opened. `/create-pr` and `/cb:ship` would call
       it with `$CLAUDE_JOB_ID` (or the Devin session id), making the transcript
       scan a fallback rather than the primary signal.
-- [ ] Branch matching: a job's `cwd` + the branch checked out there (or the
-      worktree name under `./cb worktree`) vs the PR's `headRefName`. Needs
-      `headRefName` in the PR fetch (`gh search prs` lacks it; one GraphQL batch
-      per fetch, same shape as `_graphql_pr_states`). Catches jobs that created
-      the PR in a subagent whose transcript we don't scan.
-- [ ] Jira-key bridge: `feature/PAYM-123-…` branch or `PAYM-123` in the job name
-      ↔ `PAYM-123` in a PR title, same repo. Lower confidence; show as a dimmed
-      "suggested" link the user confirms with `L`.
-- [ ] Confidence per link (manual > name/prompt > branch > transcript > Jira),
-      shown as a glyph in the accordion, and a setting for the minimum
-      confidence that counts in the `PRs` column.
-- [ ] Scan subagent / sidechain transcripts (`isSidechain`) and `./cb chain`
-      step siblings, attributing the PR to the parent job.
+- [ ] Branch matching: `branch_of_cwd(job["cwd"])` vs the PR's `head_ref` (now
+      in the cache) - a `branch` source between `name` and `transcript`.
+      Catches jobs that opened the PR from a subagent.
+- [ ] Scan subagent / sidechain transcripts and `./cb chain` step siblings,
+      attributing the PR to the parent job. Today only a job's main transcript
+      is read: a PR opened by a Task-tool subagent lives in a sidechain JSONL
+      the scan never sees, and in a chain the PR links to the step that opened
+      it but not to the chain row or the step that later fixed its checks.
+      Scan the sidechain files (`isSidechain`, same session dir) crediting the
+      parent job, and union links across chain steps onto the chain header.
 
 ### PRs tab
-- [ ] PR state on the accordion: CI status (✓/✗/●), review decision, mergeable,
-      and unresolved thread count, from one GraphQL call per visible PR, cached
-      alongside the PR cache. Then `R` could skip PRs that are already approved.
 - [ ] "Jobs with PRs that need me" section: PRs where a linked job is `blocked`
-      or `done` and CI is red / a review is pending - the PRs that need a human
-      next, surfaced above "My PRs".
-- [ ] `n` on a PR: new job pre-filled with the PR URL (e.g. `/fix-pr-checks
-      <url>` or `/cb:address-review <url>`), auto-linked. `d` on a job row:
-      duplicate that job against the same PR.
-- [ ] Section for merged/closed PRs still linked to running jobs ("stale work"),
-      so a job grinding on a merged PR is obvious.
-- [ ] Per-PR Slack thread: the review-request post we already track from
-      `CB_AGENTS_REVIEW_CHANNELS` - open it from the accordion (`s`).
+      or `done` and `ci` is `FAILURE` / `review_decision` is pending - the PRs
+      that need a human next, surfaced above "My PRs".
+- [ ] `R` skips PRs whose `review_decision` is already `APPROVED`.
+- [ ] `d` on an accordion job row: duplicate that job against the same PR.
+- [ ] Section for merged/closed PRs still linked to running jobs ("stale work").
 
 ### Jobs tab
-- [ ] `g` grouping mode "pr": one accordion per PR, jobs without a PR last.
-      Reuse the job-group header rendering.
-- [ ] Click on the `PRs` cell opens that PR; `P` with a count prefix (`2P`)
-      opens only the Nth; `Shift-P` copies the URLs.
-- [ ] Show the PR state glyph next to the label in the `PRs` column
-      (`MF#234✓`) once CI/review state is fetched.
-- [ ] Sort by "prs" (jobs with PRs first, then by PR number) and a filter token
-      `pr:mfd-folio#234` / `pr:none`.
-- [ ] Devin sessions: read `sessions.db` `metadata` for a PR URL (the Devin
-      harness records PRs it opens) instead of relying on the ATIF transcript.
+- [ ] `P` with a count prefix (`2P`) opens only the Nth PR; `Shift-P` copies
+      the URLs.
+- [ ] `pr:` token completion from the PR cache while typing.
 
 ### Hygiene and data
-- [ ] `agents-cli doctor` checks: `prLinks` pointing at PRs that no longer exist,
-      cache entries for archived jobs, abbreviation collisions that changed
-      between runs.
-- [ ] Repo abbreviation overrides in `~/.claude/aiw-repo-abbrevs.json`
-      (`{"mfd-common": "COM"}`) editable from `S` → "Repo abbreviations", so
-      labels stay stable when the repo set changes.
-- [ ] Prune scan-cache entries when a job is archived or deleted (today they
-      linger harmlessly).
-- [ ] `--render-json` exposes `prs` per job; `./cb prs` shortcut for
-      `--render --tab prs --prs-from-cache --expand-prs`.
-- [ ] Notifications: when a linked job finishes, the macOS notification names
-      the PR (`mfd-core#2674 review done`) and clicking it opens the PR, not
-      just the job.
+- [ ] Doctor: offer to confirm Jira-suggested links that have survived N days
+      (promote to `prLinks`) or drop them.
+- [ ] A Linux pass over the cb-agents suite (CI runs on ubuntu-latest; the
+      attach PTY scenarios were only verified on macOS).
 
 ### Interpretation note
 The brief said "associate a specific ticket with a specific PR". In this
