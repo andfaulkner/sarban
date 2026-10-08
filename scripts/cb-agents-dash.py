@@ -952,6 +952,14 @@ def build_live_map(jobs, prev_cpu=None, cache=None):
     return build_mem_map(jobs), activity, cpu_sample
 
 
+def _activity_view(activity_map):
+    """What the rows show from live activity; equal views need no rebuild."""
+    return {
+        jid: (a["level"], a["bg_active"], _helper.format_age_fine(a["last_output"]))
+        for jid, a in (activity_map or {}).items()
+    }
+
+
 def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
                pr_links=None, pr_abbrevs=None, pr_sources=None,
                pr_min="any", activity_map=None):
@@ -4260,14 +4268,14 @@ class Dashboard:
         self._mem_map_result = None
         if isinstance(result, tuple):
             mem, activity = result
+            if mem == self.mem_map and _activity_view(
+                activity
+            ) == _activity_view(self.activity_map):
+                return False
+            self.activity_map = activity
         else:
-            mem, activity = result, self.activity_map
-        if mem == self.mem_map and _activity_view(activity) == _activity_view(
-            self.activity_map
-        ):
-            return False
+            mem = result
         self.mem_map = mem
-        self.activity_map = activity
         keep_id = (
             self.rows[self.cursor]["id"]
             if self.rows and self.cursor < len(self.rows) else None
@@ -4461,6 +4469,7 @@ class Dashboard:
                 pr_min=self.pr_link_min,
                 expanded_job_prs=self.expanded_job_prs,
                 pr_titles=pr_titles_from_prs(self.prs),
+                activity_map=self.activity_map,
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -4474,7 +4483,8 @@ class Dashboard:
         return [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
                        self.mem_map, self.pr_links_by_job, self.pr_abbrevs,
-                       self.pr_link_sources, self.pr_link_min)
+                       self.pr_link_sources, self.pr_link_min,
+                       self.activity_map)
             for j in self.jobs
         ]
 
@@ -4501,16 +4511,18 @@ class Dashboard:
 
     def _zombie_rows(self):
         """
-        Rows for the zombie sub-view: every blocked/working job, oldest
-        update first, as plain job rows (no tiers, grouping, or filter).
+        Rows for the zombie sub-view: every idle/blocked/stale job, oldest
+        output first, as plain job rows (no tiers, grouping, or filter).
         """
         enriched = [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
                        self.mem_map, self.pr_links_by_job, self.pr_abbrevs,
-                       self.pr_link_sources, self.pr_link_min)
-            for j in self.jobs if _helper.is_zombie(j)
+                       self.pr_link_sources, self.pr_link_min,
+                       self.activity_map)
+            for j in self.jobs
+            if _helper.is_zombie(j, self.activity_map.get(j["_id"]))
         ]
-        enriched.sort(key=lambda e: e["updated"])
+        enriched.sort(key=_recency)
         return [_make_job_row(e) for e in enriched]
 
     def _name_lines(self, row, w):
