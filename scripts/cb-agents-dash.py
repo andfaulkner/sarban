@@ -102,6 +102,7 @@ ROW_JOBGROUP_MEMBER = "jobgroup_member"
 ROW_SEPARATOR = "separator"
 ROW_JOB_PR = "job_pr"
 JOB_ROW_KINDS = (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
+BTN_CELLS = 4  # expand/collapse name button: space + "[+]"
 
 # Plain 1-cell glyph (not an emoji) so libc wcwidth and the terminal agree.
 JOBGROUP_HEADER_GLYPH = "▣"
@@ -581,26 +582,35 @@ def fit_cells(s, cells):
     return s
 
 
-def wrap_cells(s, cells):
+def wrap_cells(s, cells, first_cells=None):
     """Word-wrap `s` into lines of at most `cells` terminal columns (see
-    display_width). Breaks at spaces; a word wider than `cells` is hard-split."""
-    if cells <= 0 or display_width(s) <= cells:
+    display_width); the first line may be limited to `first_cells` instead.
+    Breaks at spaces; a word wider than the line is hard-split."""
+    if cells <= 0:
         return [s]
+    if first_cells is None or first_cells <= 0:
+        first_cells = cells
+    if display_width(s) <= first_cells:
+        return [s]
+
+    def limit(lines):
+        return cells if lines else first_cells
+
     lines = []
     cur = ""
     for word in s.split(" "):
-        while display_width(word) > cells:
+        while display_width(word) > limit(lines):
             if cur:
                 lines.append(cur)
                 cur = ""
-            head = fit_cells(word, cells)
+            head = fit_cells(word, limit(lines))
             if not head:
                 head = word[0]
             lines.append(head)
             word = word[len(head):]
         if not cur:
             cur = word
-        elif display_width(cur) + 1 + display_width(word) <= cells:
+        elif display_width(cur) + 1 + display_width(word) <= limit(lines):
             cur += " " + word
         else:
             lines.append(cur)
@@ -4456,6 +4466,7 @@ class Dashboard:
         self.zombie_mode = False  # z: showing the zombie sub-view
         self.hidden_columns = set(_load_dash_prefs().get("hidden_columns", []))
         self.show_full_name = False  # w: wrap the cursor row's full name
+        self.expanded_names = set()  # row ids whose name was expanded by click
         self.last_reload = time.monotonic()  # restamped by reload()
 
         self._paste_buf = None  # set by _drain_paste when bracketed paste arrives
@@ -4960,42 +4971,82 @@ class Dashboard:
         enriched.sort(key=_recency)
         return [_make_job_row(e) for e in enriched]
 
-    def _name_lines(self, row, w):
-        """(name_x, lines): the wrapped full name of the cursor row when
-        full-name mode applies and the name overflows; lines == [] otherwise."""
-        if not getattr(self, "show_full_name", False) or not row:
-            return 0, []
-        if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
-            return 0, []
-        name = row.get("name") or ""
+    def _name_geometry(self, row, w):
         parts = job_row_parts(row, w, self.hidden_columns)
         name_x = sum(display_width(p) for p in parts[:4])
-        width = w - name_x
+        return name_x, w - name_x
+
+    def _name_overflows(self, row, w):
+        if not row or row.get("kind") not in JOB_ROW_KINDS:
+            return False
+        _, width = self._name_geometry(row, w)
+        return display_width(row.get("name") or "") > width
+
+    def _name_expanded(self, row, is_cursor):
+        return (
+            (self.show_full_name and is_cursor)
+            or row["id"] in self.expanded_names
+        )
+
+    def _name_lines(self, row, w, is_cursor=False):
+        """(name_x, lines): the wrapped full name when the row's name is
+        expanded and overflows; lines == [] otherwise."""
+        if not self._name_overflows(row, w) or not self._name_expanded(
+            row, is_cursor
+        ):
+            return 0, []
+        name = row.get("name") or ""
+        name_x, width = self._name_geometry(row, w)
         if width < 16:
             # no room beside the row's columns: the whole name goes below it
-            lines = wrap_cells(name, max(1, w - 4))
-            return 4, ([""] + lines if display_width(name) > width else [])
-        lines = wrap_cells(name, width)
-        if len(lines) <= 1:
-            return name_x, []
-        return name_x, lines
+            return 4, [""] + wrap_cells(name, max(1, w - 4))
+        return name_x, wrap_cells(name, width, first_cells=width - BTN_CELLS)
 
     def _cursor_name_lines(self, w):
         if not self.rows or not 0 <= self.cursor < len(self.rows):
             return []
-        return self._name_lines(self.rows[self.cursor], w)[1]
+        return self._name_lines(self.rows[self.cursor], w, True)[1]
+
+    def _row_height(self, ri, w):
+        lines = self._name_lines(self.rows[ri], w, ri == self.cursor)[1]
+        return max(1, len(lines))
+
+    def _toggle_name_expand(self, row):
+        rid = row["id"]
+        if rid in self.expanded_names:
+            self.expanded_names.discard(rid)
+        elif self.show_full_name:
+            self.show_full_name = False
+            self.flash_msg = "Full names: off"
+        else:
+            self.expanded_names.add(rid)
+        self._clamp_scroll()
 
     def _clamp_scroll(self):
         h, w = self.scr.getmaxyx()
         avail = h - 5
         if avail < 1:
             avail = 1
-        n = max(1, len(self._cursor_name_lines(w)))
+        if not self.rows:
+            self.scroll = 0
+            return
         if self.cursor < self.scroll:
             self.scroll = self.cursor
-        while self.cursor - self.scroll + n > avail and self.scroll < self.cursor:
+        while (
+            self.scroll < self.cursor
+            and sum(
+                self._row_height(i, w)
+                for i in range(self.scroll, self.cursor + 1)
+            ) > avail
+        ):
             self.scroll += 1
-        cap = max(0, len(self.rows) + n - 1 - avail)
+        cap = 0
+        total = 0
+        for i in range(len(self.rows) - 1, -1, -1):
+            total += self._row_height(i, w)
+            if total >= avail:
+                cap = i
+                break
         if self.scroll > cap:
             self.scroll = cap
 
