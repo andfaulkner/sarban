@@ -659,3 +659,25 @@ so only top-level entry timestamps count (nested tool-result timestamps and ones
 >300 s in the future are ignored). A long silent think with no tool child drops to
 idle after 90 s. The first poll has no CPU delta. Each poll makes two `ps` calls
 because `build_mem_map` stays patchable.
+
+## Status - 2026-10-08 - step: blocked > working > idle ordering within pin tiers
+
+Changed: jobs that need attention now display first inside each pin tier
+(current > pinned > rest): blocked, then working, then idle, then open, then
+everything else. `STATE_ORDER` now ranks blocked ahead of working, which also
+reorders the `state` sort, the `state` grouping sections, PR-tab job children, the
+link-a-job picker and the zombie view. The date, age and mem sorts apply a new
+`attention_rank` between tier and column key (stable two-pass, so the column order
+is kept within a rank). Job-group and PR-group members use the same rule via
+`_hoist_attention_members` (previously open/blocked/idle were hoisted but working
+stayed below done). `OPEN_STATES` is gone.
+
+Verified: `python3 -m py_compile`; `npx vitest run --project cb-agents` from the
+worktree. Updated expectations in `test_dash_activity.py`, `test_dash_groups.py`,
+`test_dash_pr_links.py` and `test_dash_pr_grouping.py`; new tests cover
+`attention_rank`, the date/age/mem hoist and the name/category/prs exemptions.
+
+Compromise: name, category and prs sorts deliberately keep their grouping order
+(alphabetical / per-PR) so a blocked job does not break up an alphabetical or
+per-PR list. `open` only appears when live activity is off, so in practice the
+order is blocked > working > idle.
