@@ -3273,7 +3273,7 @@ def build_pr_link_scan(jobs, cache):
             entry = cache.get(jid) or {}
             same = entry.get("path") == path
             offset = entry.get("offset", 0) if same else 0
-            old = list(entry.get("urls", [])) if same or not entry.get("path") else []
+            old = list(entry.get("urls", [])) if same else []
             if not path.endswith(".json") and os.path.getsize(path) < offset:
                 offset = 0
             new, new_offset = scan_transcript_pr_urls(path, offset)
@@ -3282,7 +3282,7 @@ def build_pr_link_scan(jobs, cache):
                 "offset": new_offset,
                 "urls": list(dict.fromkeys(old + new)),
             }
-        except (OSError, KeyError, TypeError, ValueError):
+        except Exception:
             continue
     return out
 
