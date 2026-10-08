@@ -818,19 +818,17 @@ def merge_sync(cache, issues, identity, kind, now, watched=()):
     if kind == "full":
         merged = {i["key"]: i for i in issues}
         for key, issue in old.items():
-            if key in merged:
+            if key in merged or not (_is_mine(issue, identity) or key in watched):
                 continue
-            if key in ghosts and key not in watched and not _is_mine(issue, identity):
-                continue
-            if _is_mine(issue, identity) or key in watched:
-                merged[key] = issue
-                if key not in ghosts:
-                    reason = "resolved" if issue.get("resolved") else "reassigned"
-                    ghosts[key] = {"reason": reason, "to": "", "at": stamp}
-                    new_ghosts.append(key)
+            merged[key] = issue
+            if key not in ghosts:
+                reason = "resolved" if issue.get("resolved") else "reassigned"
+                ghosts[key] = {"reason": reason, "to": "", "at": stamp}
+                new_ghosts.append(key)
+        fetched = {i["key"] for i in issues}
         for key in list(ghosts):
-            if key not in merged or any(i["key"] == key for i in issues):
-                ghosts.pop(key, None)
+            if key in fetched or key not in merged:
+                del ghosts[key]
         cache["issues"] = merged
         cache["full_synced_at"] = stamp
     else:
