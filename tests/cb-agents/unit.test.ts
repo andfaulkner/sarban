@@ -23,6 +23,7 @@ const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
+const DASH_PR_STATE_TESTS = join(__dirname, "test_dash_pr_state.py");
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
@@ -1029,6 +1030,12 @@ describe("dash", () => {
   it("PR link sources and Jira bridge unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_PR_LINKS_SOURCES_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("PR state (checks column, fix job) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PR_STATE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

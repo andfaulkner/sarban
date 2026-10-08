@@ -882,7 +882,7 @@ def build_mem_map(jobs):
 
 def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
                pr_links=None, pr_abbrevs=None, pr_sources=None,
-               pr_min="any"):
+               pr_min="any", pr_by_url=None):
     """Add computed display fields to a raw job dict."""
     if current_set is None:
         current_set = set()
@@ -919,7 +919,9 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
         "backend": backend,
         "pid": job.get("_pid"),
         "prs": prs,
-        "prs_text": format_job_prs(prs, pr_abbrevs or {}, job_sources),
+        "prs_text": format_job_prs(
+            prs, pr_abbrevs or {}, job_sources, pr_by_url=pr_by_url
+        ),
     }
 
 
@@ -930,6 +932,7 @@ def prepare_rows(
     current_set=None, mem_map=None,
     groups=None, expanded_groups=None,
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
+    pr_by_url=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
@@ -941,7 +944,7 @@ def prepare_rows(
 
     enriched = [
         enrich_job(j, sidecar, pin_set, current_set, mem_map,
-                   pr_links, pr_abbrevs, pr_sources, pr_min)
+                   pr_links, pr_abbrevs, pr_sources, pr_min, pr_by_url)
         for j in jobs
     ]
 
@@ -2435,8 +2438,57 @@ PR_SECTION_TITLES = {
 PR_PINNED_SECTION_ID = "prsec:pinned"
 
 PR_COLUMN_HEADER = (
-    "      State  Repo               #      Age  Author            Title"
+    "     State Checks  Repo               #       Age  Author            Title"
 )
+PR_CHECKS_CELLS = 7
+PR_CI_GLYPH = {
+    "SUCCESS": "✓", "FAILURE": "✗", "ERROR": "✗", "PENDING": "●", "EXPECTED": "●",
+}
+PR_REVIEW_GLYPH = {"APPROVED": "A", "CHANGES_REQUESTED": "C", "REVIEW_REQUIRED": "R"}
+PR_CI_BAD = ("FAILURE", "ERROR")
+PR_CI_PENDING = ("PENDING", "EXPECTED")
+
+
+def pr_checks_text(pr):
+    """
+    Fixed PR_CHECKS_CELLS-wide "CI review conflict threads" cell, e.g.
+    `✓ A  2⚑`, `✗ R! 1⚑`, `· ·    `. Issues and PRs without state
+    data (old caches) render as unknown / blank.
+    """
+    if pr.get("is_issue"):
+        return " " * PR_CHECKS_CELLS
+    ci = PR_CI_GLYPH.get(pr.get("ci"), "·")
+    review = PR_REVIEW_GLYPH.get(pr.get("review_decision"), "·")
+    conflict = "!" if pr.get("mergeable") == "CONFLICTING" else " "
+    n = pr.get("unresolved_threads") or 0
+    if n <= 0:
+        threads = "   "
+    elif n < 10:
+        threads = f" {n}⚑"
+    else:
+        threads = f"{min(n, 99)}⚑"
+    return f"{ci} {review}{conflict}{threads}"
+
+
+def pr_checks_tone(pr):
+    """
+    "bad" (CI failed, changes requested or conflicting), "ok" (CI green
+    and approved), "pending" (CI running), "none" (no state data) or
+    "mixed" (known but neither clearly good nor bad).
+    """
+    if pr.get("is_issue"):
+        return "none"
+    ci, review = pr.get("ci"), pr.get("review_decision")
+    if (ci in PR_CI_BAD or review == "CHANGES_REQUESTED"
+            or pr.get("mergeable") == "CONFLICTING"):
+        return "bad"
+    if ci == "SUCCESS" and review == "APPROVED":
+        return "ok"
+    if ci in PR_CI_PENDING:
+        return "pending"
+    if ci is None and review is None and pr.get("mergeable") is None:
+        return "none"
+    return "mixed"
 
 
 def pr_refresh_secs():
@@ -2857,6 +2909,13 @@ def sync_slack_requests(store, channels, token, user_id, now=None,
         return _first_line(exc, "slack failed")
 
 
+PR_STATE_GRAPHQL_FIELDS = (
+    "headRefName reviewDecision mergeable "
+    "reviewThreads(first:100) { totalCount nodes { isResolved } } "
+    "commits(last:1) { nodes { commit { statusCheckRollup { state } } } }"
+)
+
+
 def _graphql_query(urls):
     parts = []
     for i, url in enumerate(urls):
@@ -2864,7 +2923,8 @@ def _graphql_query(urls):
         parts.append(
             f'p{i}: repository(owner:"{owner}", name:"{repo}") {{ '
             f"pullRequest(number: {int(number)}) {{ number url title isDraft "
-            f"state createdAt updatedAt author {{ login }} }} }}"
+            f"state createdAt updatedAt author {{ login }} "
+            f"{PR_STATE_GRAPHQL_FIELDS} }} }}"
         )
     return "query { " + " ".join(parts) + " }"
 
@@ -2886,6 +2946,72 @@ def _graphql_pr_states(urls, runner):
         url: ((data.get(f"p{i}") or {}).get("pullRequest"))
         for i, url in enumerate(urls)
     }
+
+
+def pr_state_fields(node):
+    """
+    CI / review / mergeability fields from a pullRequest GraphQL node.
+    Every value is None (threads: 0) when the node lacks it, so old
+    caches and partial responses render as "unknown", never crash.
+    """
+    node = node or {}
+    threads = node.get("reviewThreads") or {}
+    nodes = [t for t in (threads.get("nodes") or []) if isinstance(t, dict)]
+    unresolved = sum(1 for t in nodes if t.get("isResolved") is False)
+    total = threads.get("totalCount")
+    if isinstance(total, int) and total > len(nodes):
+        # beyond the first page we can't tell resolved from open: count them all
+        unresolved += total - len(nodes)
+    commits = (node.get("commits") or {}).get("nodes") or [{}]
+    commit = (commits[0] or {}).get("commit") or {}
+    rollup = commit.get("statusCheckRollup") or {}
+    return {
+        "head_ref": node.get("headRefName") or None,
+        "review_decision": node.get("reviewDecision") or None,
+        "mergeable": node.get("mergeable") or None,
+        "ci": rollup.get("state") or None,
+        "unresolved_threads": unresolved,
+    }
+
+
+def attach_pr_states(prs_by_kind, runner=subprocess.run):
+    """
+    Stamp pr_state_fields onto every PR dict (issues excluded), batching
+    one gh GraphQL call per GRAPHQL_BATCH URLs. The same URL in several
+    kinds gets stamped in each; a failed batch leaves its dicts untouched.
+    """
+    by_url = {}
+    for kind in PR_KINDS:
+        for pr in prs_by_kind.get(kind, []):
+            url = pr.get("url") or ""
+            if pr.get("is_issue") or not PR_URL_RE.search(url):
+                continue
+            by_url.setdefault(url, []).append(pr)
+    urls = list(by_url)
+    for start in range(0, len(urls), GRAPHQL_BATCH):
+        batch = urls[start:start + GRAPHQL_BATCH]
+        states = _graphql_pr_states(batch, runner)
+        if states is None:
+            continue
+        for url in batch:
+            node = states.get(url)
+            if node is None:
+                continue
+            fields = pr_state_fields(node)
+            for pr in by_url[url]:
+                pr.update(fields)
+    return prs_by_kind
+
+
+def pr_states_by_url(prs_by_kind):
+    """{url: pr dict} across kinds; the first kind listing a URL wins."""
+    out = {}
+    for kind in PR_KINDS:
+        for pr in (prs_by_kind or {}).get(kind, []):
+            url = pr.get("url")
+            if url and url not in out:
+                out[url] = pr
+    return out
 
 
 def _pr_entry(pr, state, stamp):
@@ -2996,6 +3122,7 @@ def fetch_all_prs():
     for kind in PR_KINDS:
         prs[kind], err = fetch_prs(kind)
         gh_err = gh_err or err
+    attach_pr_states(prs)
     channels, user_id = review_channel_config()
     if not channels:
         return prs, gh_err, ""
@@ -3222,7 +3349,7 @@ def _fit(text, width):
 
 
 def pr_row_parts(row, width, selected=False):
-    """(prefix, state, repo, num, age, author, title) with fixed widths."""
+    """(prefix, state, checks, repo, num, age, author, title) with fixed widths."""
     glyph = {2: "🔥", 1: "📌"}.get(row.get("tier", 0), "  ")
     jobs_n = row.get("job_count", 0)
     arrow = ("▾" if row.get("expanded") else "▸") if jobs_n else " "
@@ -3231,11 +3358,13 @@ def pr_row_parts(row, width, selected=False):
         state = "Issue "
     else:
         state = "Draft " if row.get("is_draft") else "Ready "
+    checks = pr_checks_text(row) + " "
     repo = _fit(row.get("repo_short", ""), 18) + " "
     num = _fit(f"#{row.get('number', 0)}", 7)
     age = pr_age(row.get("created", "")).rjust(4) + "  "
     author = _fit(row.get("author", ""), 17) + " "
-    used = display_width(prefix) + len(state) + len(repo) + len(num) + len(age) + len(author)
+    used = (display_width(prefix) + len(state) + display_width(checks)
+            + len(repo) + len(num) + len(age) + len(author))
     title = row.get("title", "").replace("\n", " ")
     if row.get("slack_permalink"):
         title = "💬 " + title
@@ -3244,7 +3373,7 @@ def pr_row_parts(row, width, selected=False):
     title_w = max(0, width - used)
     if display_width(title) > title_w:
         title = _fit(title, title_w).rstrip() if title_w else ""
-    return prefix, state, repo, num, age, author, title
+    return prefix, state, checks, repo, num, age, author, title
 
 
 PR_JOB_SOURCE_NOTE = {"jira": " ?suggested", "transcript": " ~transcript"}
@@ -3797,19 +3926,25 @@ def render_pr_links(jobs, sidecar, prs):
     return by_job, by_pr, abbrevs, sources
 
 
-def pr_short_label(url, abbrevs, source=None):
+def pr_short_label(url, abbrevs, source=None, state=None):
+    """`MF#234✓~`: abbrev#number, then the CI glyph (when `state`, the PR
+    dict, carries one) and the link-source glyph."""
     m = PR_URL_RE.search(url)
     if not m:
         return url
     repo = m.group(2)
+    ci = PR_CI_GLYPH.get((state or {}).get("ci"), "")
     glyph = PR_LINK_GLYPH.get(source, "")
-    return f"{abbrevs.get(repo) or repo_abbrev(repo)}#{m.group(3)}{glyph}"
+    return f"{abbrevs.get(repo) or repo_abbrev(repo)}#{m.group(3)}{ci}{glyph}"
 
 
-def format_job_prs(urls, abbrevs, sources=None, limit=PR_LABEL_LIMIT):
+def format_job_prs(urls, abbrevs, sources=None, limit=PR_LABEL_LIMIT,
+                   pr_by_url=None):
     sources = sources or {}
+    pr_by_url = pr_by_url or {}
     return ", ".join(
-        pr_short_label(u, abbrevs, sources.get(u)) for u in urls[:limit]
+        pr_short_label(u, abbrevs, sources.get(u), pr_by_url.get(u))
+        for u in urls[:limit]
     )
 
 
@@ -3843,6 +3978,26 @@ def review_job_prompt(skill, pr):
     return f"/{skill} {pr['url']}"
 
 
+FIX_CATEGORY = "FIX"
+
+
+def fix_skill_name(skills):
+    return "fix-pr-checks" if "fix-pr-checks" in skills else "cb:address-review"
+
+
+def fix_job_name(pr):
+    return f"Fix {pr['repo_short']}#{pr['number']}: {pr['title']}"[:60]
+
+
+def fix_job_prompt(skill, pr):
+    return f"/{skill} {pr['url']}"
+
+
+def fix_job_category(categories):
+    """FIX when the registry knows it, else "" (the editor's [CAT] prefix decides)."""
+    return FIX_CATEGORY if FIX_CATEGORY in (categories or ()) else ""
+
+
 class Dashboard:
     # Exit code that signals the bash wrapper to run the resume command.
     EXIT_HANDOFF = 42
@@ -3863,6 +4018,7 @@ class Dashboard:
     pr_link_scan = {}  # replaced, never mutated
     pr_links_by_job = {}
     pr_links_by_pr = {}
+    pr_by_url = {}  # url → PR dict (CI / review state), rebuilt with self.prs
     pr_abbrevs = {}
     pr_link_sources = {}
     pr_link_min = "any"
@@ -3891,6 +4047,7 @@ class Dashboard:
         cached = load_prs_cache()
         if cached:
             self.prs, self.prs_data_at = cached
+        self.pr_by_url = pr_states_by_url(self.prs)
         self._prs_cache_loaded = True
         self.pr_link_scan = load_pr_links_cache()
         self.abbrev_overrides = load_repo_abbrev_overrides()
@@ -4066,6 +4223,7 @@ class Dashboard:
         self._start_pr_link_scan()
 
     def _recompute_pr_links(self):
+        self.pr_by_url = pr_states_by_url(self.prs)
         (self.pr_links_by_job, self.pr_links_by_pr, self.pr_abbrevs,
          self.pr_link_sources) = pr_links_and_abbrevs(
             self.jobs, self.sidecar, self.pr_link_scan, self.prs,
@@ -4278,9 +4436,11 @@ class Dashboard:
             self.prs = prs
             self.prs_data_at = save_prs_cache(prs)
             self._prune_pr_pins()
-        links_before = (self.pr_links_by_job, self.pr_abbrevs)
+        links_before = (self.pr_links_by_job, self.pr_abbrevs, self.pr_by_url)
         self._recompute_pr_links()
-        links_changed = links_before != (self.pr_links_by_job, self.pr_abbrevs)
+        links_changed = links_before != (
+            self.pr_links_by_job, self.pr_abbrevs, self.pr_by_url
+        )
         if (self.tab == TAB_PRS or links_changed) and not self.zombie_mode:
             self._rebuild_keeping_cursor()
         if self._prs_announce:
@@ -4342,6 +4502,7 @@ class Dashboard:
                 pr_abbrevs=self.pr_abbrevs,
                 pr_sources=self.pr_link_sources,
                 pr_min=self.pr_link_min,
+                pr_by_url=self.pr_by_url,
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -4355,7 +4516,7 @@ class Dashboard:
         return [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
                        self.mem_map, self.pr_links_by_job, self.pr_abbrevs,
-                       self.pr_link_sources, self.pr_link_min)
+                       self.pr_link_sources, self.pr_link_min, self.pr_by_url)
             for j in self.jobs
         ]
 
@@ -4671,6 +4832,8 @@ class Dashboard:
             self._action_pr_open_all_review()
         elif ch == ord("R"):
             self._action_pr_review()
+        elif ch == ord("n"):
+            self._action_pr_fix()
         elif ch == ord("y"):
             self._action_pr_copy()
         elif ch == ord("s"):
@@ -5515,7 +5678,7 @@ class Dashboard:
         elif self.tab == TAB_PRS:
             foot = (
                 " 1/2=tabs  ↑/↓=nav  Space=sel  Enter/o=open  "
-                "c=current  t=pin  +/-=tier  O=open to-review  R=AI review  "
+                "c=current  t=pin  +/-=tier  O=open to-review  R=AI review  n=fix  "
                 "y=copy  e/E=jobs  L=link job  /=filter  r=re-fetch  ?=help  q=quit"
             )
         else:
@@ -5569,8 +5732,15 @@ class Dashboard:
                 state_cp = C_CYAN
             else:
                 state_cp = C_YELLOW if row.get("is_draft") else C_GREEN
+            checks_attr = {
+                "ok": curses.color_pair(C_GREEN),
+                "bad": curses.color_pair(C_RED),
+                "pending": curses.color_pair(C_YELLOW),
+                "none": curses.A_DIM,
+            }.get(pr_checks_tone(row), 0)
             attrs = (
                 base | curses.A_DIM, base | curses.color_pair(state_cp),
+                base | checks_attr,
                 base, base, base | curses.A_DIM, base, base,
             )
             x = 0
@@ -6355,16 +6525,19 @@ class Dashboard:
             token += f"@{group_id}"
         self._handoff_or_run(cmd, token)
 
-    def _edit_and_launch(self, label, initial="", backend="claude"):
+    def _edit_and_launch(self, label, initial="", backend="claude",
+                         name=None, link_pr_url=None):
         """
         Shared tail of new-job and duplicate: run the prompt editor (with
         image attachments enabled), then launch. The job name is the
-        prompt's first text line (see name_from_prompt); an optional
-        "[CAT] " prefix on that line sets the category and is dropped
-        from the prompt sent to Claude. Esc asks for confirmation before
-        discarding. If an [image: …] marker points at a file that no
-        longer exists, the editor reopens with the text intact and the
-        missing path flashed so the marker can be fixed or removed.
+        prompt's first text line (see name_from_prompt) unless `name` is
+        given; an optional "[CAT] " prefix on that line sets the category
+        and is dropped from the prompt sent to Claude. `link_pr_url` is
+        recorded as a manual PR link on the new job. Esc asks for
+        confirmation before discarding. If an [image: …] marker points at
+        a file that no longer exists, the editor reopens with the text
+        intact and the missing path flashed so the marker can be fixed
+        or removed.
         """
         group_id = self._group_id_at_cursor()
         while True:
@@ -6382,7 +6555,8 @@ class Dashboard:
                 break
             self.flash_msg = f"Image not found: {missing[0]}"
             initial = prompt
-        cat, name = split_category(name_from_prompt(prompt))
+        cat, derived = split_category(name_from_prompt(prompt))
+        name = name or derived
         # The job name keeps the "[CAT] " prefix; the prompt sent to
         # Claude does not.
         stripped_prompt = prompt
@@ -6396,7 +6570,8 @@ class Dashboard:
         if backend == "devin":
             self._launch_devin(cat, stripped_prompt, group_id=group_id)
         else:
-            self._launch_job(cat, name, stripped_prompt, group_id=group_id)
+            self._launch_job(cat, name, stripped_prompt, group_id=group_id,
+                             link_pr_url=link_pr_url)
 
     def _original_prompt_for_row(self, row):
         """
@@ -6441,13 +6616,14 @@ class Dashboard:
             return
         self._edit_and_launch("Duplicate job — prompt", initial=initial)
 
-    def _launch_job(self, cat, name, prompt, group_id=None):
+    def _launch_job(self, cat, name, prompt, group_id=None, link_pr_url=None):
         """
         Launch a named background job via `claude --bg --name`. The name
         carries the "[CAT] " prefix when a category was given, and the
-        category is also recorded in the sidecar for the new job. Any
-        [image: …] markers in the prompt become "[Image #N]" references
-        plus a footer of paths (see prompt_with_attachments).
+        category is also recorded in the sidecar for the new job, as is
+        `link_pr_url` (a manual prLinks entry). Any [image: …] markers in
+        the prompt become "[Image #N]" references plus a footer of paths
+        (see prompt_with_attachments).
         """
         full_name = f"[{cat}] {name}" if cat else name
         before = {j["_id"] for j in self.jobs}
@@ -6470,8 +6646,14 @@ class Dashboard:
             return
 
         new_id = self._find_new_job(before, full_name)
-        if new_id and cat:
-            self.sidecar.setdefault(new_id, {})["category"] = cat
+        if new_id and (cat or link_pr_url):
+            meta = self.sidecar.setdefault(new_id, {})
+            if cat:
+                meta["category"] = cat
+            if link_pr_url:
+                self.sidecar[new_id] = toggle_pr_link(
+                    meta, link_pr_url, auto_linked=True, suggested=True
+                )
             _helper.save_sidecar(self.sidecar_path, self.sidecar)
         joined = None
         if new_id and group_id:
@@ -7738,9 +7920,11 @@ class Dashboard:
             ("Enter / o / click", "Open the PR in the browser"),
             ("O", "Open every PR awaiting your review (confirms first)"),
             ("R", "Dispatch an AI review job (/review-pr if installed, else /cb:review) — confirms first"),
+            ("n", "New job to fix the PR (/fix-pr-checks if installed, else /cb:address-review): one PR opens the prompt editor pre-filled, a selection confirms and launches one job each; the job is linked to the PR (category FIX when registered)"),
             ("y", "Copy PR URL(s)"),
             ("s", "Open the PR's Slack review thread (💬 = one is known)"),
-            ("Space", "Select PRs for O/R/y/s and the pin keys"),
+            ("Space", "Select PRs for O/R/n/y/s and the pin keys"),
+            ("", "Checks column: ✓ / ✗ / ● CI passed / failed / running · A / C / R review approved / changes requested / required · ! merge conflict · N⚑ unresolved review threads · green = mergeable, red = needs work, yellow = CI running"),
             ("/ or f", "Filter by repo, title, author or #number"),
             ("r", "Re-fetch from GitHub (runs in the background)"),
             ("", "Shows the last fetched list instantly (~/.claude/aiw-agents-prs.json); a fresh fetch replaces it when it lands"),
@@ -7809,7 +7993,7 @@ class Dashboard:
         ("PR links", [
             ("L", "Link the selected job(s) to a PR: fuzzy picker (✓ = linked, Enter toggles); paste a PR URL to link one outside the list"),
             ("P", "Open every PR linked to the job under the cursor"),
-            ("", "PRs column: the first 2 linked PRs; MF#234 = mfd-folio #234"),
+            ("", "PRs column: the first 2 linked PRs; MF#234 = mfd-folio #234, then CI ✓ / ✗ / ● (passed / failed / running, from the PRs tab fetch) and ~ / ? (link found in the transcript / suggested via Jira)"),
             ("", "Links come from: L, a PR URL or repo#N in the job's name or prompt, and PR URLs the job itself typed or ran (never tool output)"),
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
@@ -9301,6 +9485,61 @@ class Dashboard:
             "— see Jobs tab (1)"
         )
 
+    def _action_pr_fix(self):
+        """
+        n (PRs tab): launch a job that fixes the PR (failing checks,
+        review comments) and link it to the PR. One PR opens the prompt
+        editor pre-filled with the fix skill so it can be tweaked; a
+        selection confirms and launches one job per PR. On an expanded
+        PR's job row the parent PR is the target.
+        """
+        targets = self._pr_targets()
+        job = self._pr_job_at_cursor()
+        if not targets and job:
+            targets = [
+                r for r in self.rows
+                if r["kind"] == ROW_PR and r["url"] == job["pr_url"]
+            ]
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        targets = [r for r in targets if not r.get("is_issue")]
+        if not targets:
+            self.flash_msg = "Issues have no checks to fix — select a PR"
+            return
+        skill = fix_skill_name(self._skills())
+        cat = fix_job_category(_helper.load_categories())
+        if len(targets) == 1:
+            pr = targets[0]
+            short = self._pr_flash_label(pr["url"])
+            prompt = fix_job_prompt(skill, pr)
+            self._edit_and_launch(
+                f"Fix {short} — prompt",
+                initial=f"[{cat}] {prompt}" if cat else prompt,
+                name=fix_job_name(pr), link_pr_url=pr["url"],
+            )
+            if self.flash_msg.startswith("Launched"):
+                self.flash_msg = f"Launched fix job for {short}"
+            return
+        if not self._confirm(
+            f"Launch a fix job via /{skill} for {len(targets)} PR(s)?",
+            [self._pr_label(p) for p in targets],
+        ):
+            return
+        launched = 0
+        for pr in targets:
+            self._launch_job(
+                cat, fix_job_name(pr), fix_job_prompt(skill, pr),
+                link_pr_url=pr["url"],
+            )
+            if self.flash_msg.startswith("Launch failed"):
+                return
+            launched += 1
+        self.selected.clear()
+        self.flash_msg = (
+            f"Launched {launched} fix job(s) via /{skill} — see Jobs tab (1)"
+        )
+
     def _action_pr_copy(self):
         targets = self._pr_targets()
         if not targets:
@@ -9489,7 +9728,8 @@ def main():
         sidecar = _helper.load_sidecar(sidecar_path)
         by_job, by_pr, abbrevs, sources = render_pr_links(jobs, sidecar, prs)
         enriched = [
-            enrich_job(j, sidecar, set(), None, None, by_job, abbrevs, sources)
+            enrich_job(j, sidecar, set(), None, None, by_job, abbrevs, sources,
+                       pr_by_url=pr_states_by_url(prs))
             for j in jobs
         ]
         rows = build_pr_rows(
@@ -9540,6 +9780,7 @@ def main():
             pr_abbrevs=abbrevs,
             pr_sources=sources,
             pr_min=min_conf if min_conf in PR_LINK_MIN_CHOICES else "any",
+            pr_by_url=pr_states_by_url(cached_prs[0] if cached_prs else {}),
         )
         if args.render_json:
             safe_rows = []
