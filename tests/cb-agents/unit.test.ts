@@ -18,6 +18,7 @@ const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_ACTIVITY_TESTS = join(__dirname, "test_dash_activity.py");
 const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
+const DASH_EDITOR_HISTORY_TESTS = join(__dirname, "test_dash_editor_history.py");
 const DASH_EDITOR_UNICODE_TESTS = join(__dirname, "test_dash_editor_unicode.py");
 const DASH_EDITOR_FLICKER_TESTS = join(__dirname, "test_dash_editor_flicker.py");
 const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
@@ -37,6 +38,7 @@ const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
 process.env.CB_AGENTS_DEVIN_BIN = "cb-agents-test-no-devin";
 // Same for the PR-link caches the dashboard writes on every recompute.
 process.env.CB_AGENTS_PR_LINKS_CACHE = join(tmpdir(), "cb-agents-test-pr-links.json");
+process.env.CB_AGENTS_PROMPT_HISTORY = join(tmpdir(), "cb-agents-test-prompt-history.json");
 process.env.CB_AGENTS_REPO_ABBREVS = join(tmpdir(), "cb-agents-test-repo-abbrevs.json");
 // Same for sessions.db, which list_devin_sessions reads before shelling out.
 process.env.CB_AGENTS_DEVIN_DATA_DIR = mkdtempSync(join(tmpdir(), "cb-agents-devin-"));
@@ -1005,6 +1007,12 @@ describe("dash", () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_EDITOR_COPY_TESTS]);
     // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("editor prompt history unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_EDITOR_HISTORY_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

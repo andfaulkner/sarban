@@ -34,6 +34,7 @@ helper = dash._helper
 _tmp_links = tempfile.TemporaryDirectory()
 _env_patch = mock.patch.dict(os.environ, {
     "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_links.name) / "pr-links.json"),
+    "CB_AGENTS_PROMPT_HISTORY": str(Path(_tmp_links.name) / "prompt-history.json"),
 })
 
 

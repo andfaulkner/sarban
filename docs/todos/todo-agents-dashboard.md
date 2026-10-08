@@ -611,3 +611,22 @@ order follows `state_rank` with collapsed == expanded, date mode still folds).
 
 Compromise: collection headers are not shown at all in state mode, so a job's
 collection membership is only visible in the other grouping modes.
+
+## Status - 2026-10-08 - step: ↑ recalls prior prompts in the new-job editor
+
+Changed: in the new-job editor (n, Ctrl-N, d) ↑ on an empty box recalls the
+most recent launched prompt, shell-history style. While the recalled text is
+unedited, ↑/↓ on its first/last visual row step to older/newer prompts, and ↓
+past the newest empties the box; any edit leaves history browsing (a multi-line
+recall moves the cursor between rows first). Prompts are stored exactly as typed
+(`[CAT] ` prefix and `[image: …]` markers kept) in
+`~/.claude/aiw-agents-prompt-history.json` (`CB_AGENTS_PROMPT_HISTORY`), newest
+200, de-duplicated, recorded at launch for both Claude and Devin. `_edit_text`
+gained `history=`; hint line, `?` help and CLAUDE.md updated.
+
+Verified: `test_dash_editor_history.py` (new; wired into vitest `unit.test.ts`),
+plus the editor-adjacent suites (copy, unicode, flicker, groups, devin-input).
+
+Compromise: history only starts accumulating from this change - prompts of jobs
+launched earlier are not back-filled from transcripts. The history is shared
+between Claude and Devin launches.
