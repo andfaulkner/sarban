@@ -370,7 +370,7 @@ class JobPrRowTests(unittest.TestCase):
         kids = rows[1:]
         self.assertEqual([r["kind"] for r in kids], [dash.ROW_JOB_PR] * 2)
         self.assertEqual([r["job_id"] for r in kids], ["a", "a"])
-        self.assertEqual(kids[0]["name"], "mfd-folio#234")
+        self.assertEqual(kids[0]["name"], "MF#234")
         self.assertEqual(kids[0]["title"], "Folio fix")
         self.assertEqual(kids[1]["title"], "")
         self.assertEqual(kids[0]["id"], f"jobpr:a:{self.U1}")
@@ -494,7 +494,7 @@ class RenderCliTests(unittest.TestCase):
         out = self.render("--render", "--expand-job-prs")
         self.assertIn("▾ 1 PR", out)
         self.assertIn("├", out)
-        self.assertIn("mfd-folio#234", out)
+        self.assertIn("MF#234", out)
 
     def test_prs_render_expands_linked_jobs(self):
         prs = {k: [] for k in dash.PR_KINDS}
