@@ -2401,7 +2401,7 @@ PR_SECTION_TITLES = {
 PR_PINNED_SECTION_ID = "prsec:pinned"
 
 PR_COLUMN_HEADER = (
-    "     State  Repo               #      Age  Author            Title"
+    "      State  Repo               #      Age  Author            Title"
 )
 
 
@@ -3030,8 +3030,16 @@ def write_pr_pins(jobs_dir, pinned, current):
         json.dump({"pinned": list(pinned), "current": list(current)}, f)
 
 
+def sort_jobs_running_first(enriched):
+    """Non-terminal jobs first, then newest created first."""
+    by_created = sorted(enriched, key=lambda e: e["created"], reverse=True)
+    return sorted(by_created, key=lambda e: e["state"] in TERMINAL_STATES)
+
+
 def _pr_job_children(url, job_links, jobs_by_id):
-    return [jobs_by_id[j] for j in job_links.get(url, []) if j in jobs_by_id]
+    return sort_jobs_running_first(
+        [jobs_by_id[j] for j in job_links.get(url, []) if j in jobs_by_id]
+    )
 
 
 def _pr_job_row(url, e):
@@ -3127,7 +3135,7 @@ def pr_row_parts(row, width, selected=False):
     glyph = {2: "🔥", 1: "📌"}.get(row.get("tier", 0), "  ")
     jobs_n = row.get("job_count", 0)
     arrow = ("▾" if row.get("expanded") else "▸") if jobs_n else " "
-    prefix = glyph + ("●" if selected else " ") + arrow
+    prefix = glyph + ("●" if selected else " ") + arrow + " "
     if row.get("is_issue"):
         state = "Issue "
     else:
@@ -3444,6 +3452,25 @@ def repo_abbrevs(repo_names):
     return out
 
 
+def pr_links_and_abbrevs(jobs, sidecar, scan_cache, prs):
+    """(by_job, by_pr, abbrevs) for the jobs and the cached PR lists."""
+    known = known_repos_from_prs(prs)
+    by_job, by_pr = pr_links_map(jobs, sidecar, scan_cache, known)
+    repos = set(known)
+    for url in by_pr:
+        m = PR_URL_RE.search(url)
+        if m:
+            repos.add(m.group(2))
+    return by_job, by_pr, repo_abbrevs(repos)
+
+
+def render_pr_links(jobs, sidecar, prs):
+    """Synchronous scan + link map for the --render paths."""
+    cache = build_pr_link_scan(jobs, load_pr_links_cache())
+    save_pr_links_cache(cache)
+    return pr_links_and_abbrevs(jobs, sidecar, cache, prs)
+
+
 def pr_short_label(url, abbrevs):
     m = PR_URL_RE.search(url)
     if not m:
@@ -3699,16 +3726,11 @@ class Dashboard:
         self._start_pr_link_scan()
 
     def _recompute_pr_links(self):
-        known = known_repos_from_prs(self.prs)
-        self.pr_links_by_job, self.pr_links_by_pr = pr_links_map(
-            self.jobs, self.sidecar, self.pr_link_scan, known
+        self.pr_links_by_job, self.pr_links_by_pr, self.pr_abbrevs = (
+            pr_links_and_abbrevs(
+                self.jobs, self.sidecar, self.pr_link_scan, self.prs
+            )
         )
-        repos = set(known)
-        for url in self.pr_links_by_pr:
-            m = PR_URL_RE.search(url)
-            if m:
-                repos.add(m.group(2))
-        self.pr_abbrevs = repo_abbrevs(repos)
 
     def _start_pr_link_scan(self):
         """Scan job transcripts for PR URLs off-thread; one follow-up pass if jobs changed."""
@@ -8439,9 +8461,7 @@ class Dashboard:
         linked_ids = {
             jid for url in tset for jid in self.pr_links_by_pr.get(url, [])
         }
-        candidates = self._enriched_jobs()
-        candidates.sort(key=lambda e: e["created"], reverse=True)
-        candidates.sort(key=lambda e: e["state"] in TERMINAL_STATES)
+        candidates = sort_jobs_running_first(self._enriched_jobs())
         n = len(targets)
         jid = self._pick_job(
             f"Link a job to {n} PR{'s' if n != 1 else ''}",
@@ -8796,6 +8816,10 @@ def _build_args():
                    help="Tab to start on (default: jobs)")
     p.add_argument("--expand-chains", action="store_true")
     p.add_argument("--expand-groups", action="store_true")
+    p.add_argument("--expand-prs", action="store_true",
+                   help="With --tab prs: expand every PR that has linked jobs")
+    p.add_argument("--prs-from-cache", action="store_true",
+                   help="With --tab prs: read the on-disk PR cache, not gh")
     p.add_argument("--jobs-dir", default="")
     p.add_argument("--sidecar", default="")
     p.add_argument("--archive-dir", default="")
@@ -8852,16 +8876,29 @@ def main():
     jobs_dir, sidecar_path = paths[0], paths[1]
 
     if (args.render or args.render_json) and args.tab == TAB_PRS:
-        prs, err, slack_err = fetch_all_prs()
-        if slack_err:
-            print(f"slack: {slack_err}", file=sys.stderr)
-        if err:
-            print(f"gh error: {err}", file=sys.stderr)
+        if args.prs_from_cache:
+            cached = load_prs_cache()
+            prs = cached[0] if cached else {k: [] for k in PR_KINDS}
         else:
-            save_prs_cache(prs)
+            prs, err, slack_err = fetch_all_prs()
+            if slack_err:
+                print(f"slack: {slack_err}", file=sys.stderr)
+            if err:
+                print(f"gh error: {err}", file=sys.stderr)
+            else:
+                save_prs_cache(prs)
         pr_pinned, pr_current = read_pr_pins(jobs_dir)
+        jobs = _helper.read_jobs(jobs_dir)
+        sidecar = _helper.load_sidecar(sidecar_path)
+        by_job, by_pr, abbrevs = render_pr_links(jobs, sidecar, prs)
+        enriched = [
+            enrich_job(j, sidecar, set(), None, None, by_job, abbrevs)
+            for j in jobs
+        ]
         rows = build_pr_rows(
             prs, args.filter, pinned=pr_pinned, current=pr_current,
+            job_links=by_pr, jobs_by_id={e["id"]: e for e in enriched},
+            expanded_prs=set(by_pr) if args.expand_prs else (),
         )
         if args.render_json:
             print(json.dumps(rows, indent=2))
@@ -8887,6 +8924,10 @@ def main():
                 expanded.add(m.group(1).strip())
 
     if args.render or args.render_json:
+        cached_prs = load_prs_cache()
+        by_job, _by_pr, abbrevs = render_pr_links(
+            jobs, sidecar, cached_prs[0] if cached_prs else {}
+        )
         rows = prepare_rows(
             jobs, sidecar, pin_set,
             sort_key=args.sort,
@@ -8896,6 +8937,8 @@ def main():
             mem_map=build_mem_map(jobs),
             groups=groups,
             expanded_groups=expanded_groups,
+            pr_links=by_job,
+            pr_abbrevs=abbrevs,
         )
         if args.render_json:
             safe_rows = []
