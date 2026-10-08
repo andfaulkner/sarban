@@ -111,6 +111,141 @@ def save_sidecar(path, data):
         f.write("\n")
 
 
+# ── PR ↔ job link caches (written by the dashboard, read by doctor/hooks) ──
+
+PR_LINKS_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-pr-links.json"
+REPO_ABBREVS_FILE = Path.home() / ".claude" / "aiw-repo-abbrevs.json"
+
+
+def pr_links_cache_path():
+    raw = os.environ.get("CB_AGENTS_PR_LINKS_CACHE", "").strip()
+    return Path(raw) if raw else PR_LINKS_CACHE_FILE
+
+
+def _clean_scan(raw):
+    scan = {}
+    for jid, entry in (raw or {}).items():
+        if (isinstance(entry, dict)
+                and isinstance(entry.get("path"), str)
+                and isinstance(entry.get("offset"), int)
+                and isinstance(entry.get("urls"), list)):
+            scan[jid] = {
+                "path": entry["path"],
+                "offset": entry["offset"],
+                "urls": [u for u in entry["urls"] if isinstance(u, str)],
+            }
+    return scan
+
+
+def load_pr_links_data(path=None):
+    """{"scan", "links", "abbrevs", "abbrevs_prev"} from disk (v1 flat files
+    migrate into scan); empties on any problem."""
+    empty = {"scan": {}, "links": {}, "abbrevs": {}, "abbrevs_prev": {}}
+    try:
+        data = json.loads((path or pr_links_cache_path()).read_text())
+    except (OSError, ValueError):
+        return empty
+    if not isinstance(data, dict):
+        return empty
+    if data.get("version") != 2:
+        return {**empty, "scan": _clean_scan(data)}
+    out = {"scan": _clean_scan(data.get("scan"))}
+    for key in ("links", "abbrevs", "abbrevs_prev"):
+        out[key] = data[key] if isinstance(data.get(key), dict) else {}
+    return out
+
+
+def load_pr_links_cache(path=None):
+    """{job_id: {path, offset, urls}} scan state; {} on any problem."""
+    return load_pr_links_data(path)["scan"]
+
+
+def save_pr_links_cache(scan, links=None, abbrevs=None, path=None,
+                        abbrevs_prev=None):
+    """Atomic v2 write. Never raises."""
+    path = path or pr_links_cache_path()
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps({
+            "version": 2, "scan": scan,
+            "links": links or {}, "abbrevs": abbrevs or {},
+            "abbrevs_prev": abbrevs_prev or {},
+        }))
+        os.replace(tmp, path)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def merge_abbrev_drift(prev, stored, new):
+    """
+    abbrevs_prev for a recompute: remember the label a repo had before it
+    changed (the oldest one wins), forget repos whose label is back to what
+    was remembered or that left the map.
+    """
+    out = {r: lbl for r, lbl in (prev or {}).items() if new.get(r, lbl) != lbl}
+    for repo, label in (stored or {}).items():
+        if repo in new and new[repo] != label:
+            out.setdefault(repo, label)
+    return out
+
+
+def prune_pr_links_cache(ids, path=None):
+    """Drop `ids` from the cache's scan and links; returns how many ids were
+    present. Rewrites the file only when something was removed."""
+    ids = set(ids)
+    data = load_pr_links_data(path)
+    hit = ids & (set(data["scan"]) | set(data["links"]))
+    if not hit:
+        return 0
+    save_pr_links_cache(
+        {k: v for k, v in data["scan"].items() if k not in hit},
+        {k: v for k, v in data["links"].items() if k not in hit},
+        data["abbrevs"], path, data["abbrevs_prev"],
+    )
+    return len(hit)
+
+
+def pr_for_job(job_id, path=None):
+    """First (highest-priority) PR url linked to the job, else ""."""
+    links = load_pr_links_data(path)["links"]
+    entries = links.get(job_id)
+    if entries is None:
+        hits = [k for k in links if job_id and k.startswith(job_id)]
+        entries = links[hits[0]] if len(hits) == 1 else []
+    for entry in entries or []:
+        if isinstance(entry, dict) and isinstance(entry.get("url"), str):
+            return entry["url"]
+    return ""
+
+
+def repo_abbrevs_path():
+    raw = os.environ.get("CB_AGENTS_REPO_ABBREVS", "").strip()
+    return Path(raw) if raw else REPO_ABBREVS_FILE
+
+
+def load_repo_abbrev_overrides(path=None):
+    try:
+        data = json.loads((path or repo_abbrevs_path()).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        k: v.strip() for k, v in data.items()
+        if isinstance(k, str) and isinstance(v, str) and v.strip()
+    }
+
+
+def save_repo_abbrev_overrides(overrides, path=None):
+    path = path or repo_abbrevs_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(overrides, indent=2, ensure_ascii=False) + "\n")
+
+
 def display_name(job, meta):
     """Sidecar display name if one was recorded, else the job's own name.
 
