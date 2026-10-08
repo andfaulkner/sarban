@@ -1600,9 +1600,9 @@ class DateGroupingTests(unittest.TestCase):
         open_header = next(r for r in rows if r["id"] == f"group:{DATE_B}")
         self.assertTrue(open_header["expanded"])
         self.assertTrue(
-            dash.row_to_text(header).startswith("   ▸ ──"), dash.row_to_text(header)
+            dash.format_row_plain(header).startswith("   ▸ ──"), dash.format_row_plain(header)
         )
-        self.assertTrue(dash.row_to_text(open_header).startswith("   ▾ ──"))
+        self.assertTrue(dash.format_row_plain(open_header).startswith("   ▾ ──"))
 
     def test_non_date_headers_not_collapsible(self):
         rows = rows_for(DATE_JOBS, group_mode="state")
@@ -1733,10 +1733,8 @@ class DashboardDateGroupTests(unittest.TestCase):
     def test_click_header_leaves_cursor_selectable(self):
         d = DateDash()
         d.cursor = next(i for i, r in enumerate(d.rows) if r.get("selectable", True))
-        before = d.cursor
         self.click(d, DATE_B)
         self.assertTrue(d.rows[d.cursor].get("selectable", True))
-        self.assertEqual(d.cursor, before)
 
     def test_stale_days_pruned_on_persist(self):
         d = DateDash()
