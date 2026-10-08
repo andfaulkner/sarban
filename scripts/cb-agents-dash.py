@@ -534,6 +534,35 @@ def fit_cells(s, cells):
     return s
 
 
+def wrap_cells(s, cells):
+    """Word-wrap `s` into lines of at most `cells` terminal columns (see
+    display_width). Breaks at spaces; a word wider than `cells` is hard-split."""
+    if cells <= 0 or display_width(s) <= cells:
+        return [s]
+    lines = []
+    cur = ""
+    for word in s.split(" "):
+        while display_width(word) > cells:
+            if cur:
+                lines.append(cur)
+                cur = ""
+            head = fit_cells(word, cells)
+            if not head:
+                head = word[0]
+            lines.append(head)
+            word = word[len(head):]
+        if not cur:
+            cur = word
+        elif display_width(cur) + 1 + display_width(word) <= cells:
+            cur += " " + word
+        else:
+            lines.append(cur)
+            cur = word
+    if cur or not lines:
+        lines.append(cur)
+    return lines
+
+
 def strip_control_chars(text, keep="\n"):
     """Drop control characters (category Cc) except those in `keep`."""
     return "".join(
@@ -3893,6 +3922,7 @@ class Dashboard:
         self.handoff_exit = False
         self.zombie_mode = False  # z: showing the zombie sub-view
         self.hidden_columns = set(_load_dash_prefs().get("hidden_columns", []))
+        self.show_full_name = False  # w: wrap the cursor row's full name
         self.last_reload = time.monotonic()  # restamped by reload()
 
         self._paste_buf = None  # set by _drain_paste when bracketed paste arrives
@@ -4364,17 +4394,48 @@ class Dashboard:
         enriched.sort(key=lambda e: e["updated"])
         return [_make_job_row(e) for e in enriched]
 
+    def _name_lines(self, row, w):
+        """(name_x, lines): the wrapped full name of the cursor row when
+        full-name mode applies and the name overflows; lines == [] otherwise."""
+        if not getattr(self, "show_full_name", False) or not row:
+            return 0, []
+        if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
+            return 0, []
+        name = row.get("name") or ""
+        parts = job_row_parts(row, w, self.hidden_columns)
+        name_x = sum(display_width(p) for p in parts[:4])
+        width = w - name_x
+        if width < 16:
+            name_x = 4
+            width = max(1, w - 4)
+        lines = wrap_cells(name, width)
+        if len(lines) <= 1:
+            return name_x, []
+        return name_x, lines
+
+    def _cursor_name_lines(self, w):
+        if not self.rows or not 0 <= self.cursor < len(self.rows):
+            return []
+        return self._name_lines(self.rows[self.cursor], w)[1]
+
     def _clamp_scroll(self):
-        h, _ = self.scr.getmaxyx()
+        h, w = self.scr.getmaxyx()
         avail = h - 5
         if avail < 1:
             avail = 1
+        n = max(1, len(self._cursor_name_lines(w)))
         if self.cursor < self.scroll:
             self.scroll = self.cursor
-        while self.cursor - self.scroll >= avail:
+        while self.cursor - self.scroll + n > avail and self.scroll < self.cursor:
             self.scroll += 1
-        if self.scroll > max(0, len(self.rows) - avail):
-            self.scroll = max(0, len(self.rows) - avail)
+        cap = max(0, len(self.rows) + n - 1 - avail)
+        if self.scroll > cap:
+            self.scroll = cap
+
+    def _action_toggle_full_name(self):
+        self.show_full_name = not self.show_full_name
+        self.flash_msg = "Full names: on" if self.show_full_name else "Full names: off"
+        self._clamp_scroll()
 
     def _select_by_id(self, jid):
         """Position the cursor on the row matching job ID."""
@@ -4719,6 +4780,8 @@ class Dashboard:
             self._enter_job()
         elif ch == ord("v"):
             self._peek_job()
+        elif ch == ord("w"):
+            self._action_toggle_full_name()
         elif ch == ord("L"):
             self._action_link_pr()
         elif ch == ord("P"):
@@ -4830,7 +4893,14 @@ class Dashboard:
                 self._rebuild_rows()
                 self.flash_msg = f"Sorted by {key}"
             return
-        ri = self.scroll + (my - 4)
+        raw = self.scroll + (my - 4)
+        extra = max(0, len(self._cursor_name_lines(self.scr.getmaxyx()[1])) - 1)
+        if raw <= self.cursor:
+            ri = raw
+        elif raw <= self.cursor + extra:
+            ri = self.cursor
+        else:
+            ri = raw - extra
         if my < 4 or ri >= len(self.rows):
             return
         if not self.rows[ri].get("selectable", True):
@@ -5411,15 +5481,23 @@ class Dashboard:
 
         # Rows
         avail = h - 5
-        for vi in range(avail):
-            ri = self.scroll + vi
-            row_y = 4 + vi
-            if ri >= len(self.rows):
-                break
+        row_y = 4
+        ri = self.scroll
+        bottom = 4 + avail
+        while row_y < bottom and ri < len(self.rows):
             row = self.rows[ri]
             is_cursor = (ri == self.cursor)
             is_sel = row["id"] in self.selected
-            self._draw_row(row_y, w, row, is_cursor, is_sel)
+            name_x, lines = 0, []
+            if is_cursor:
+                name_x, lines = self._name_lines(row, w)
+                lines = lines[:bottom - row_y]
+            self._draw_row(
+                row_y, w, row, is_cursor, is_sel,
+                name_lines=lines, name_x=name_x,
+            )
+            row_y += max(1, len(lines))
+            ri += 1
 
         # Footer
         foot_y = h - 1
@@ -5430,7 +5508,7 @@ class Dashboard:
             )
         elif self.zombie_mode:
             foot = (
-                " ↑/↓=nav  Space=sel  Enter/→/click=open  v=peek  "
+                " ↑/↓=nav  Space=sel  Enter/→/click=open  v=peek  w=full name  "
                 "K=stop  x=delete  r=refresh  Esc/z/q=back"
             )
         elif self.tab == TAB_PRS:
@@ -5441,7 +5519,7 @@ class Dashboard:
             )
         else:
             foot = (
-                " 1/2=tabs  /=search  s=sort  g=group  e/E=expand  n=new  ^n=devin  "
+                " 1/2=tabs  /=search  s=sort  g=group  e/E=expand  w=full name  n=new  ^n=devin  "
                 "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  K=stop  "
                 "x=delete  r=refresh  ?=help  q=quit"
             )
@@ -5453,7 +5531,8 @@ class Dashboard:
         if flush:
             self.scr.refresh()
 
-    def _draw_row(self, y, w, row, is_cursor, is_sel):
+    def _draw_row(self, y, w, row, is_cursor, is_sel,
+                  name_lines=None, name_x=None):
         kind = row["kind"]
 
         if kind == ROW_SEPARATOR:
@@ -5575,10 +5654,12 @@ class Dashboard:
             (state_text, base_attr | curses.color_pair(state_cp)),
             (mid, base_attr),
             (cat_text, cat_attr),
-            (name_text, base_attr),
+            (name_lines[0] if name_lines else name_text, base_attr),
         ):
             self._safe_addstr(y, x, text, attr)
             x += display_width(text)
+        for i, extra in enumerate(name_lines[1:] if name_lines else ()):
+            self._safe_addstr(y + 1 + i, name_x, extra, base_attr)
 
     def _safe_addstr(self, y, x, text, attr=0):
         h, w = self.scr.getmaxyx()
@@ -6601,9 +6682,11 @@ class Dashboard:
             return
         n = len(ids)
         plural = "s" if n != 1 else ""
+        by_id = {j["_id"]: j.get("name") or j["_id"] for j in self.jobs}
         choice = self._pick_group(
             f"Add {n} job{plural} to group", candidates,
             allow_remove=bool(source_gids),
+            names=[by_id.get(i, i) for i in ids],
         )
         if choice is None:
             return
@@ -6640,9 +6723,32 @@ class Dashboard:
                 f"Removed {n} job{plural} from {len(source_gids)} group(s)"
             )
 
-    def _pick_group(self, title, groups, allow_remove=False):
+    @staticmethod
+    def _picker_name_block(names, w, max_lines=8):
+        """Screen lines listing `names` (wrapped), capped at `max_lines`
+        with a trailing "… and N more" when some names are dropped."""
+        blocks = []
+        for name in names:
+            chunks = wrap_cells(name, max(1, w - 4))
+            blocks.append(
+                ["  • " + chunks[0]] + ["    " + c for c in chunks[1:]]
+            )
+        if sum(len(b) for b in blocks) <= max_lines:
+            return [line for b in blocks for line in b]
+        lines = []
+        shown = 0
+        for b in blocks:
+            if len(lines) + len(b) > max_lines - 1:
+                break
+            lines.extend(b)
+            shown += 1
+        lines.append(f"  … and {len(blocks) - shown} more")
+        return lines
+
+    def _pick_group(self, title, groups, allow_remove=False, names=()):
         """Full-screen fuzzy picker over `groups`. Returns a group dict,
-        "remove" (when allow_remove and the ✕ row is chosen) or None."""
+        "remove" (when allow_remove and the ✕ row is chosen) or None.
+        `names` are listed under the title (the jobs being added)."""
         query = ""
         cursor = 0
         while True:
@@ -7673,6 +7779,7 @@ class Dashboard:
             ("Enter / → / click", "Attach in Claude (← returns here)"),
             ("", "On a Devin row (⛅ in the left margin): resume it with `devin --resume`"),
             ("v", "Peek at the transcript without leaving"),
+            ("w", "Show the full name of the row under the cursor, wrapped onto extra lines (toggles; this session only)"),
         ]),
         ("Chain accordions", [
             ("Enter / → / e", "Expand / collapse the chain under cursor"),
@@ -9267,6 +9374,8 @@ class Dashboard:
             self._enter_job()
         elif ch == ord("v"):
             self._peek_job()
+        elif ch == ord("w"):
+            self._action_toggle_full_name()
         elif ch == ord("K"):
             self._action_stop()
         elif ch == ord("x"):
