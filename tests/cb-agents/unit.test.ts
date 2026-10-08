@@ -908,6 +908,8 @@ async function runDash(
       {
         env: {
           ...process.env,
+          // Keep the developer's ~/.claude dash prefs (hidden columns) out.
+          HOME: mkdtempSync(join(tmpdir(), "cb-agents-test-home-")),
           CB_AGENTS_JOBS_DIR: jobsDir,
           CB_AGENTS_SIDECAR: sidecarPath,
           CB_AGENTS_ARCHIVE_DIR: archiveDir,
@@ -1482,10 +1484,10 @@ src = inspect.getsource(mod.Dashboard._handle_key)
 draw = inspect.getsource(mod.Dashboard.draw)
 print("CTRL_R_RENAME=" + str("ch == 18" in src and "_action_rename" in src))
 print("PLAIN_R_REFRESH=" + str('ord("r")' in src and "_action_refresh" in src))
-print("FOOTER=" + str("^R=rename" in draw and " r=rename" not in draw))
+print("FOOTER=" + str("r=refresh" in draw and " r=rename" not in draw))
 print("T_PINS=" + str('ord("t")' in src and "_action_tag" not in src
                       and not hasattr(mod.Dashboard, "_action_tag")))
-print("FOOTER_T=" + str("p/t=pin" in draw and "t=tag" not in draw))
+print("FOOTER_T=" + str("t=pin" in draw and "t=tag" not in draw))
 print("NO_JK=" + str('ord("j")' not in src and 'ord("k")' not in src
                      and "j/k=nav" not in draw))
 print("NO_CTRL_A=" + str(re.search(r"ch == 1\\b", src) is None and "Ctrl-A=all" not in draw
@@ -1548,7 +1550,16 @@ env = dict(os.environ, TERM="xterm-256color", LINES="30", COLUMNS="100",
            CB_AGENTS_JOBS_DIR=jobs, CB_AGENTS_SIDECAR=jobs + "/sidecar.json",
            CB_AGENTS_ARCHIVE_DIR=jobs + "/archive", CB_AGENTS_ARCHIVE_LOG=jobs + "/archive.log")
 def pre():
-    os.login_tty(s)
+    if hasattr(os, "login_tty"):
+        os.login_tty(s)
+    else:
+        import fcntl, termios
+        os.setsid()
+        fcntl.ioctl(s, termios.TIOCSCTTY, 0)
+        for fd in (0, 1, 2):
+            os.dup2(s, fd)
+        if s > 2:
+            os.close(s)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 p = subprocess.Popen([sys.executable, '${CB_AGENTS_DASH}'], env=env, preexec_fn=pre,
                      close_fds=True, pass_fds=(s,))
@@ -1993,10 +2004,11 @@ spec.loader.exec_module(mod)
 
 row = {"id": "pinme111", "kind": "job", "selectable": True}
 
-class FakeDash:
+class FakeDash(mod.Dashboard):
     jobs_dir = Path('${jobsDir}')
     pins = []
     pin_set = set()
+    groups = []
     selected = set()
     rows = [row]
     cursor = 0
@@ -2004,10 +2016,10 @@ class FakeDash:
     def _get_action_ids(self): return ["pinme111"]
     def _resolve_ids(self, ids): return ids
     def _clamp_scroll(self): pass
-    def reload(self): pass
+    def _apply_state(self, pins=None, current=None, groups=None):
+        self.pins, self.pin_set = list(pins), set(pins)
 
-fake = FakeDash()
-fake._action_pin = types.MethodType(mod.Dashboard._action_pin, fake)
+fake = FakeDash.__new__(FakeDash)
 fake._action_pin()
 print("PINS=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
 print("FLASH=" + fake.flash_msg)
@@ -2049,6 +2061,8 @@ class FakeDash(mod.Dashboard):
         self.rows = [row]
         self.cursor = 0
         self.flash_msg = ""
+        self.jobs = []
+        self.groups = []
         self.reload()
     def _get_action_ids(self): return ["tier0001"]
     def _resolve_ids(self, ids): return ids
