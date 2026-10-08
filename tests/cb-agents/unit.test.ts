@@ -1642,7 +1642,7 @@ checks = [
     (19, "state"), (28, "date"),
     (43, "age"), (49, "mem"),        # Age and Mem sortable
     (54, None), (59, None),        # Pin and PRs not sortable
-    (79, "category"), (91, "name"),
+    (77, "category"), (90, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
