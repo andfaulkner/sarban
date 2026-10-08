@@ -9401,6 +9401,9 @@ def main():
     if (args.render or args.render_json) and args.tab == TAB_PRS:
         if args.prs_from_cache:
             cached = load_prs_cache()
+            if not cached:
+                print("No PR cache yet - open ./cb agents and press 2 (or r) to fetch.",
+                      file=sys.stderr)
             prs = cached[0] if cached else {k: [] for k in PR_KINDS}
         else:
             prs, err, slack_err = fetch_all_prs()

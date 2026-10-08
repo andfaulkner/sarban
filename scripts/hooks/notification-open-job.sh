@@ -25,7 +25,8 @@
 #     Iterating `windows` (or `id of windows`) inline yields references that
 #     will not coerce (-1700 again).
 #
-# Usage: notification-open-job.sh <job-id> [project-dir]
+# Usage: notification-open-job.sh <job-id> [project-dir] [pr-url]
+#   pr-url (https://github.com/...) is also opened in the browser.
 #
 # Environment:
 #   CB_BIN            the workspace `cb` CLI (default: ../../cb next to this
@@ -46,7 +47,11 @@ set -uo pipefail
 
 job_id="${1:-}"
 project_dir="${2:-$HOME/projects/cloudbeds}"
-[[ -z "$job_id" ]] && { echo "usage: $0 <job-id> [project-dir]" >&2; exit 1; }
+pr_url="${3:-}"
+[[ -z "$job_id" ]] && { echo "usage: $0 <job-id> [project-dir] [pr-url]" >&2; exit 1; }
+if [[ "$pr_url" =~ ^https://github\.com/ ]]; then
+  open "$pr_url" >/dev/null 2>&1 || true
+fi
 
 OSA="${CB_OSASCRIPT:-/usr/bin/osascript}"
 cb_bin="${CB_BIN:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/cb}"
