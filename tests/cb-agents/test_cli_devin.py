@@ -61,7 +61,11 @@ class CliTestCase(unittest.TestCase):
         self.sessions = list(SESSIONS)
 
         env = mock.patch.dict(
-            os.environ, {"CB_AGENTS_DEVIN_BIN": "cb-agents-test-no-devin"}
+            os.environ, {
+                "CB_AGENTS_DEVIN_BIN": "cb-agents-test-no-devin",
+                "CB_AGENTS_PR_LINKS_CACHE": str(root / "pr-links.json"),
+                "CB_AGENTS_REPO_ABBREVS": str(root / "abbrevs.json"),
+            }
         )
         env.start()
         self.addCleanup(env.stop)

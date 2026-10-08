@@ -107,7 +107,18 @@ CHAIN_CATEGORY_GLYPH = "⛓" * 5
 CHAIN_HEADER_GLYPH = "⛓"
 
 TERMINAL_STATES = {"done", "failed", "stopped"}
-OPEN_STATES = {"open", "blocked"}
+OPEN_STATES = {"open", "blocked", "idle"}
+STATE_ORDER = ["working", "blocked", "idle", "open", "running", "stale",
+               "done", "failed", "stopped"]
+
+
+def state_rank(state):
+    """Sort rank of a (live) state; unknown states sort last."""
+    try:
+        return STATE_ORDER.index(state)
+    except ValueError:
+        return len(STATE_ORDER)
+
 
 # How many jobs Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump past. Fixed
 # rather than half-a-screen so the distance is the same on every terminal.
@@ -129,6 +140,22 @@ def auto_refresh_secs():
         secs = float(raw)
     except ValueError:
         return AUTO_REFRESH_SECS
+    return secs if secs > 0 else 0
+
+
+# Seconds between live-activity polls (process table + transcript tails),
+# independent of the full reload. CB_AGENTS_ACTIVITY_SECS overrides; 0 = off.
+ACTIVITY_REFRESH_SECS = 5
+
+
+def activity_refresh_secs():
+    raw = os.environ.get("CB_AGENTS_ACTIVITY_SECS", "").strip()
+    if not raw:
+        return ACTIVITY_REFRESH_SECS
+    try:
+        secs = float(raw)
+    except ValueError:
+        return ACTIVITY_REFRESH_SECS
     return secs if secs > 0 else 0
 
 # 1 char / 2 cells, filling the left margin. Chosen because ncurses' wcwidth
@@ -4349,6 +4376,8 @@ class Dashboard:
                 pr_abbrevs=self.pr_abbrevs,
                 pr_sources=self.pr_link_sources,
                 pr_min=self.pr_link_min,
+                expanded_job_prs=self.expanded_job_prs,
+                pr_titles=pr_titles_from_prs(self.prs),
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -4917,8 +4946,27 @@ class Dashboard:
         self._clamp_scroll()
         if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             self._action_pr_open()
+            return
+        row = self.rows[ri]
+        if row["kind"] == ROW_JOB_PR:
+            self._open_job_pr(row)
+        elif (
+            row["kind"] in JOB_ROW_KINDS and row.get("prs")
+            and self._x_in_prs_cell(row, mx)
+        ):
+            self._toggle_job_prs(row)
         else:
             self._enter_job()
+
+    def _x_in_prs_cell(self, row, mx):
+        if "prs" in self.hidden_columns:
+            return False
+        w = self.scr.getmaxyx()[1]
+        prefix, state_text, mid, _cat, _name = job_row_parts(
+            row, w, self.hidden_columns
+        )
+        end = display_width(prefix) + display_width(state_text) + display_width(mid)
+        return end - PRS_COL_CELLS - 1 <= mx < end
 
     def _handle_search_key(self, ch):
         if ch == 27 and not self._real_escape():
@@ -4984,7 +5032,7 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if not row.get("selectable") or row["kind"] == ROW_PR_JOB:
+        if not row.get("selectable") or row["kind"] in (ROW_PR_JOB, ROW_JOB_PR):
             return
         rid = row["id"]
         if rid in self.selected:
@@ -5041,6 +5089,12 @@ class Dashboard:
         if row["kind"] == ROW_JOBGROUP_HEADER:
             self._toggle_group(row["group_id"])
             return
+        if row["kind"] in JOB_ROW_KINDS:
+            self._toggle_job_prs(row)
+            return
+        if row["kind"] == ROW_JOB_PR:
+            self._set_job_prs_expanded(row["job_id"], False)
+            return
         if row["kind"] != ROW_CHAIN_HEADER:
             return
         cname = row["name"]
@@ -5072,7 +5126,11 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if row["kind"] == ROW_CHAIN_HEADER:
+        if row["kind"] == ROW_JOB_PR:
+            self._set_job_prs_expanded(row["job_id"], False)
+        elif row["kind"] in JOB_ROW_KINDS and row.get("prs_expanded"):
+            self._set_job_prs_expanded(row["id"], False)
+        elif row["kind"] == ROW_CHAIN_HEADER:
             self._collapse_chain(row["name"])
         elif row["kind"] == ROW_CHAIN_STEP:
             for i in range(self.cursor - 1, -1, -1):
@@ -5142,6 +5200,14 @@ class Dashboard:
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._open_in_claude(row)
+        elif row["kind"] == ROW_JOB_PR:
+            self._open_job_pr(row)
+
+    def _open_job_pr(self, row):
+        if open_urls([row["url"]]):
+            self.flash_msg = f"Opened {row['name']} in browser"
+        else:
+            self.flash_msg = f"Could not open {row['name']}"
 
     def _peek_job(self):
         """v: quick in-dash transcript peek (no Claude launch)."""
@@ -5552,6 +5618,20 @@ class Dashboard:
                 y, 0, f"   {row['name']}"[:w],
                 curses.color_pair(C_MAGENTA) | curses.A_BOLD,
             )
+            return
+
+        if kind == ROW_JOB_PR:
+            prefix, label, title = job_pr_row_parts(row, w)
+            base = curses.A_REVERSE if is_cursor else 0
+            suggested = curses.A_DIM if row.get("source") == "jira" else 0
+            x = 0
+            for text, attr in (
+                (prefix, base | curses.A_DIM),
+                (label, base | curses.color_pair(C_MAGENTA) | suggested),
+                (title, base | curses.A_DIM),
+            ):
+                self._safe_addstr(y, x, text, attr)
+                x += display_width(text)
             return
 
         if kind == ROW_PR_JOB:
@@ -6268,6 +6348,8 @@ class Dashboard:
             return list(self.selected)
         if self.rows and self.rows[self.cursor].get("selectable"):
             row = self.rows[self.cursor]
+            if row["kind"] == ROW_JOB_PR:
+                return []
             if row["kind"] == ROW_CHAIN_HEADER:
                 return row.get("step_ids", [])
             if row["kind"] == ROW_JOBGROUP_HEADER:
@@ -7817,7 +7899,11 @@ class Dashboard:
         ("PR links", [
             ("L", "Link the selected job(s) to a PR: fuzzy picker (✓ = linked, Enter toggles); paste a PR URL to link one outside the list"),
             ("P", "Open every PR linked to the job under the cursor"),
-            ("", "PRs column: the first 2 linked PRs; MF#234 = mfd-folio #234"),
+            ("", "PRs column: how many PRs are linked; MF#234-style labels show once expanded"),
+            ("e / click PRs cell", "Expand / collapse the job's linked PRs below it"),
+            ("Enter / click (on a PR row)", "Open that PR in the browser"),
+            ("← (on a PR row)", "Collapse back to the job"),
+            ("L (on a PR row)", "Unlink that PR from the job"),
             ("", "Links come from: L, a PR URL or repo#N in the job's name or prompt, and PR URLs the job itself typed or ran (never tool output)"),
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
@@ -8977,7 +9063,19 @@ class Dashboard:
         return prs
 
     def _action_link_pr(self):
-        """L (Jobs tab): toggle a PR link on the selected job(s)."""
+        """L (Jobs tab): toggle a PR link on the selected job(s); on a PR
+        row, unlink that PR."""
+        row = self.rows[self.cursor] if self.rows else None
+        if not self.selected and row and row["kind"] == ROW_JOB_PR:
+            counts = self._apply_pr_link_toggles([(row["job_id"], row["url"])])
+            if counts is None:
+                return
+            self._rebuild_rows()
+            self._select_by_id(row["job_id"])
+            self.flash_msg = self._link_flash(
+                counts, self._pr_flash_label(row["url"])
+            )
+            return
         ids = self._selected_job_ids()
         if not ids:
             self.flash_msg = "Select a job first"
@@ -9006,9 +9104,10 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if row["kind"] not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
+        job_id = row["job_id"] if row["kind"] == ROW_JOB_PR else row["id"]
+        if row["kind"] not in JOB_ROW_KINDS + (ROW_JOB_PR,):
             return
-        urls = self.pr_links_by_job.get(row["id"], [])
+        urls = self.pr_links_by_job.get(job_id, [])
         if not urls:
             self.flash_msg = "No PRs linked — press L to link one"
             return
@@ -9069,6 +9168,27 @@ class Dashboard:
             _save_expanded_prs(self.expanded_prs)
         except OSError:
             pass
+
+    def _persist_expanded_job_prs(self):
+        live = {j["_id"] for j in self.jobs}
+        self.expanded_job_prs = set(self.expanded_job_prs) & live
+        try:
+            _save_expanded_job_prs(self.expanded_job_prs)
+        except OSError:
+            pass
+
+    def _set_job_prs_expanded(self, jid, expanded):
+        current = set(self.expanded_job_prs)
+        self.expanded_job_prs = current | {jid} if expanded else current - {jid}
+        self._persist_expanded_job_prs()
+        self._rebuild_rows()
+        self._select_by_id(jid)
+
+    def _toggle_job_prs(self, row):
+        if not row.get("prs"):
+            self.flash_msg = "No PRs linked — press L to link one"
+            return
+        self._set_job_prs_expanded(row["id"], row["id"] not in self.expanded_job_prs)
 
     def _set_pr_expanded(self, urls, expanded, land_on=None):
         urls = set(urls)
@@ -9423,6 +9543,8 @@ def _build_args():
     p.add_argument("--expand-groups", action="store_true")
     p.add_argument("--expand-prs", action="store_true",
                    help="With --tab prs: expand every PR that has linked jobs")
+    p.add_argument("--expand-job-prs", action="store_true",
+                   help="Expand linked PRs under every job")
     p.add_argument("--prs-from-cache", action="store_true",
                    help="With --tab prs: read the on-disk PR cache, not gh")
     p.add_argument("--jobs-dir", default="")
@@ -9551,6 +9673,10 @@ def main():
             pr_abbrevs=abbrevs,
             pr_sources=sources,
             pr_min=min_conf if min_conf in PR_LINK_MIN_CHOICES else "any",
+            expanded_job_prs=(
+                {j["_id"] for j in jobs} if args.expand_job_prs else set()
+            ),
+            pr_titles=pr_titles_from_prs(cached_prs[0] if cached_prs else {}),
         )
         if args.render_json:
             safe_rows = []

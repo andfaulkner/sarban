@@ -186,10 +186,11 @@ def merge_abbrev_drift(prev, stored, new):
     changed (the oldest one wins), forget repos whose label is back to what
     was remembered or that left the map.
     """
-    out = {r: lbl for r, lbl in (prev or {}).items() if new.get(r, lbl) != lbl}
+    prev = prev or {}
+    out = {r: lbl for r, lbl in prev.items() if new.get(r, lbl) != lbl}
     for repo, label in (stored or {}).items():
-        if repo in new and new[repo] != label:
-            out.setdefault(repo, label)
+        if repo in new and new[repo] != label and repo not in prev:
+            out[repo] = label
     return out
 
 
@@ -1477,10 +1478,18 @@ def cmd_list(args):
         print(f"No {label} jobs found.")
         return
 
+    activity_map = {}
+    if not args.archived:
+        activity_map = build_activity_map(jobs)[0]
+
     # Apply filters
     if args.state:
         states = set(args.state.split(","))
-        jobs = [j for j in jobs if j.get("state") in states]
+        jobs = [
+            j for j in jobs
+            if j.get("state") in states
+            or effective_state(j, activity_map.get(j["_id"])) in states
+        ]
     if args.tag:
         tags_filter = set(args.tag.split(","))
         jobs = [
@@ -1508,7 +1517,7 @@ def cmd_list(args):
             key=lambda j: display_name(j, sidecar.get(j["_id"], {})).lower()
         )
     elif sort_key == "state":
-        jobs.sort(key=lambda j: j.get("state", ""))
+        jobs.sort(key=lambda j: effective_state(j, activity_map.get(j["_id"])))
     elif sort_key == "category":
         jobs.sort(key=lambda j: job_category(j, sidecar.get(j["_id"], {})))
 
@@ -1516,12 +1525,22 @@ def cmd_list(args):
         output = []
         for job in jobs:
             meta = sidecar.get(job["_id"], {})
+            act = activity_map.get(job["_id"])
+            last_out = act["last_output"] if act else None
             output.append({
                 "id": job["_id"],
                 "backend": job.get("backend", "claude"),
                 "name": display_name(job, meta),
                 "nameSource": job.get("nameSource", ""),
                 "state": job.get("state", ""),
+                "rawState": job.get("state", ""),
+                "effectiveState": effective_state(job, act),
+                "activity": act["level"] if act else "",
+                "lastOutputAt": (
+                    datetime.fromtimestamp(last_out, timezone.utc)
+                    .strftime("%Y-%m-%dT%H:%M:%SZ") if last_out else ""
+                ),
+                "bgActive": act["bg_active"] if act else 0,
                 "template": job.get("template", ""),
                 "createdAt": job.get("createdAt", ""),
                 "updatedAt": job.get("updatedAt", ""),
@@ -1545,28 +1564,33 @@ def cmd_list(args):
             )
             for step in cl["steps"]:
                 sid = step["_id"][:8]
-                st = step.get("state", "?")
+                st = effective_state(step, activity_map.get(step["_id"]))
                 print(f"      {c(DIM, sid)} {c(state_color(st), st):18s}")
         if standalone:
             print()
             for job in standalone:
-                _print_job_row(job, sidecar, pin_set, hidden)
+                _print_job_row(job, sidecar, pin_set, hidden,
+                               activity_map.get(job["_id"]))
         return
 
     # Flat listing
     for job in jobs:
-        _print_job_row(job, sidecar, pin_set, hidden)
+        _print_job_row(job, sidecar, pin_set, hidden,
+                       activity_map.get(job["_id"]))
 
 
-def _print_job_row(job, sidecar, pin_set, hidden=None):
+def _print_job_row(job, sidecar, pin_set, hidden=None, activity=None):
     if hidden is None:
         hidden = set()
     jid = job["_id"][:8]
     meta = sidecar.get(job["_id"], {})
     name = display_name(job, meta) or "(unnamed)"
-    state = job.get("state", "?")
+    state = effective_state(job, activity)
     created = format_date(job.get("createdAt", ""))
-    age = format_age(job.get("updatedAt", ""))
+    if activity is not None:
+        age = format_age_fine(activity["last_output"] or job.get("updatedAt"))
+    else:
+        age = format_age(job.get("updatedAt", ""))
     cat = job_category(job, meta)
     pinned = "📌" if job["_id"] in pin_set else "  "
 
@@ -1581,7 +1605,7 @@ def _print_job_row(job, sidecar, pin_set, hidden=None):
     if "datetime" not in hidden:
         parts.append(f"{c(DIM, created)} ")
     if "age" not in hidden:
-        parts.append(f"{age:>3s} ")
+        parts.append(f"{age:>4s} ")
     if "pin" not in hidden:
         parts.append(f"{pinned} ")
     if "category" not in hidden:
@@ -2113,17 +2137,17 @@ def cmd_zombies(args):
     sidecar = load_sidecar(sidecar_path)
     jobs = read_jobs(jobs_dir) + devin_jobs(sidecar)
 
-    zombies = [j for j in jobs if is_zombie(j)]
+    activity_map, _, mem_map = build_activity_map(jobs)
+    zombies = [j for j in jobs if is_zombie(j, activity_map.get(j["_id"]))]
 
     if not zombies:
         print("No zombie jobs found.")
         return
 
-    # Sort oldest first
-    zombies.sort(key=lambda j: j.get("updatedAt", ""))
-
-    roster = read_roster()
-    rss_map, children = _read_process_table()
+    # Oldest output first
+    zombies.sort(
+        key=lambda j: activity_map[j["_id"]]["last_output"] or 0
+    )
 
     print(f"Found {len(zombies)} zombie job(s):\n")
     for job in zombies:
@@ -2132,15 +2156,14 @@ def cmd_zombies(args):
         name = tag + (
             display_name(job, sidecar.get(job["_id"], {})) or "(unnamed)"
         )
-        state = job.get("state", "?")
-        age = format_age(job.get("updatedAt", ""))
+        act = activity_map[job["_id"]]
+        state = effective_state(job, act)
+        age = format_age_fine(act["last_output"] or job.get("updatedAt"))
         created = format_date(job.get("createdAt", ""))
-        pid = job.get("_pid") if is_devin(job) else roster.get(job["_id"])
-        rss = get_tree_rss_kb(pid, rss_map, children) if pid else None
-        mem = format_mem(rss)
+        mem = format_mem(mem_map.get(job["_id"]))
         print(
             f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
-            f"{c(DIM, created)} {age:>3s}  {mem:>5s}  {name[:60]}"
+            f"{c(DIM, created)} {age:>4s}  {mem:>5s}  {name[:60]}"
         )
 
     print(
@@ -2378,14 +2401,19 @@ def _doctor_dead_pr_links(sidecar, sidecar_path, issues):
     )
 
     def fix():
-        for meta in sidecar.values():
+        for jid in list(sidecar):
+            meta = sidecar[jid]
+            touched = False
             for key in ("prLinks", "prUnlinks"):
                 if key in meta:
+                    touched = True
                     kept = [u for u in meta[key] if u not in dead]
                     if kept:
                         meta[key] = kept
                     else:
                         del meta[key]
+            if touched and not meta:
+                del sidecar[jid]
         save_sidecar(sidecar_path, sidecar)
 
     return [(f"Remove {len(dead)} dead manual link(s)", fix)]
