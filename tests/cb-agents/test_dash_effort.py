@@ -92,11 +92,11 @@ class FormatEffort(unittest.TestCase):
 class GetEffort(unittest.TestCase):
     def setUp(self):
         self._orig = dash.effort_settings_files
-        dash._effort_cache.update(segs=[], ts=0.0)
+        dash._effort_cache.update(segs=[], ts=float("-inf"))
 
     def tearDown(self):
         dash.effort_settings_files = self._orig
-        dash._effort_cache.update(segs=[], ts=0.0)
+        dash._effort_cache.update(segs=[], ts=float("-inf"))
 
     def test_reads_settings_files_in_order(self):
         with tempfile.TemporaryDirectory() as d:

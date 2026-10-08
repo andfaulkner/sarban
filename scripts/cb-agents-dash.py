@@ -3954,7 +3954,7 @@ class Dashboard:
     activity_map = {}  # replaced, never mutated
     _cpu_sample = None
     _ts_cache = None
-    _last_activity_poll = 0.0
+    _last_activity_poll = None  # set by _start_mem_map
     sidecar = {}
     prs = {}
     _mem_map_thread = None
@@ -9061,10 +9061,10 @@ class Dashboard:
                 self._select_by_id(keep_id)
             reloaded = True
         live_every = activity_refresh_secs()
+        last_poll = getattr(self, "_last_activity_poll", None)
         if (
-            live_every and not reloaded
-            and time.monotonic() - getattr(self, "_last_activity_poll", 0.0)
-            >= live_every
+            live_every and not reloaded and last_poll is not None
+            and time.monotonic() - last_poll >= live_every
         ):
             self._start_mem_map()
         pr_every = pr_refresh_secs()
