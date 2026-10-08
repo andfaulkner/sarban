@@ -380,12 +380,14 @@ class JobPrRowTests(unittest.TestCase):
         self.assertIn("MF#234", plain)
         self.assertIn("Folio fix", plain)
 
-    def test_transcript_source_note(self):
+    def test_transcript_source_glyph_only(self):
         rows = dash.prepare_rows(
             [job("a", "alpha")], {}, set(), pr_links={"a": [self.U1]},
             pr_sources={"a": {self.U1: "transcript"}}, expanded_job_prs={"a"},
         )
-        self.assertIn("~transcript", rows[1]["name"] + dash.format_row_plain(rows[1]))
+        plain = dash.format_row_plain(rows[1])
+        self.assertIn("MF#234~", plain)
+        self.assertNotIn("~transcript", plain)
 
 
 def enriched(jid, name="job", state="done"):
