@@ -7,6 +7,8 @@ Run directly:  python3 tests/cb-agents/test_dash_pr_links.py
 import importlib.util
 import json
 import os
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -376,6 +378,73 @@ class PrRowTests(unittest.TestCase):
         self.assertEqual(
             [r["url"] for r in rows if r["kind"] == dash.ROW_PR], [self.P1]
         )
+
+
+class ChildOrderTests(unittest.TestCase):
+    def test_running_first_then_newest(self):
+        def e(jid, state, created):
+            return {**enriched(jid, state=state), "created": created}
+
+        jobs = {
+            "old-run": e("old-run", "working", "2026-01-01"),
+            "new-done": e("new-done", "done", "2026-03-01"),
+            "new-run": e("new-run", "blocked", "2026-02-01"),
+            "old-done": e("old-done", "failed", "2026-01-15"),
+        }
+        u = url("mfd", 1)
+        got = dash._pr_job_children(u, {u: list(jobs)}, jobs)
+        self.assertEqual(
+            [x["id"] for x in got],
+            ["new-run", "old-run", "new-done", "old-done"],
+        )
+
+
+class RenderCliTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.jobs = self.dir / "jobs"
+        (self.jobs / "jobaaaa1").mkdir(parents=True)
+        (self.jobs / "jobaaaa1" / "state.json").write_text(json.dumps({
+            "state": "done", "name": "Fix the thing",
+            "intent": f"please look at {url('mfd-folio', 234)}",
+            "createdAt": "2026-06-15T10:00:00.000Z",
+            "updatedAt": "2026-06-15T10:05:00.000Z",
+            "sessionId": "s", "cwd": str(self.dir),
+        }))
+        self.env = dict(
+            os.environ,
+            CB_AGENTS_JOBS_DIR=str(self.jobs),
+            CB_AGENTS_SIDECAR=str(self.dir / "meta.json"),
+            CB_AGENTS_PR_LINKS_CACHE=str(self.dir / "links.json"),
+            CB_AGENTS_PRS_CACHE=str(self.dir / "prs.json"),
+        )
+
+    def render(self, *args):
+        out = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"), *args],
+            env=self.env, capture_output=True, text=True, check=True,
+        )
+        return out.stdout
+
+    def test_jobs_render_shows_pr_label(self):
+        self.assertIn("MF#234", self.render("--render"))
+
+    def test_prs_render_expands_linked_jobs(self):
+        prs = {k: [] for k in dash.PR_KINDS}
+        prs["mine"] = [pr_item("mfd-folio", 234, "folio thing")]
+        dash.save_prs_cache(prs, Path(self.env["CB_AGENTS_PRS_CACHE"]))
+        collapsed = self.render("--render", "--tab", "prs", "--prs-from-cache")
+        self.assertIn("▸", collapsed)
+        self.assertIn("[1 job]", collapsed)
+        self.assertNotIn("Fix the thing", collapsed)
+        out = self.render(
+            "--render", "--tab", "prs", "--prs-from-cache", "--expand-prs"
+        )
+        self.assertIn("▾", out)
+        self.assertIn("├", out)
+        self.assertIn("Fix the thing", out)
 
 
 def make_dash(tab=dash.TAB_PRS):
