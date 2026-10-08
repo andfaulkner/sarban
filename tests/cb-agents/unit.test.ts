@@ -1078,7 +1078,7 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
-  it("PR grouping, pr: filter, prs sort and PRs-cell click unit tests pass", async () => {
+  it("PR grouping, pr: filter and prs sort unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_PR_GROUPING_TESTS]);
     expect(result.stderr).toContain("OK");

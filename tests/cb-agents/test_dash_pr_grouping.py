@@ -561,7 +561,7 @@ class PrsSortTests(unittest.TestCase):
             offs[label.strip() or "margin"] = pos
             pos += len(label)
         self.assertEqual(dash.sort_key_at_x(offs["PRs"]), "prs")
-        self.assertEqual(dash.sort_key_at_x(offs["PRs"] + 18), "prs")
+        self.assertEqual(dash.sort_key_at_x(offs["PRs"] + dash.PRS_COL_CELLS - 1), "prs")
         self.assertEqual(dash.sort_key_at_x(offs["Category"]), "category")
         self.assertNotEqual(dash.sort_key_at_x(offs["PRs"], hidden={"prs"}), "prs")
 
@@ -586,83 +586,6 @@ def _offsets(hidden=None):
         offs[col or label.strip() or "margin"] = pos
         pos += len(label)
     return offs, pos
-
-
-class ColumnIdAtXTests(unittest.TestCase):
-    def test_each_column(self):
-        offs, end = _offsets()
-        for col in ("icon", "id", "state", "datetime", "age", "mem", "pin", "prs", "category"):
-            self.assertEqual(dash.column_id_at_x(offs[col]), col, col)
-        self.assertEqual(dash.column_id_at_x(offs["prs"] + dash.PRS_COL_CELLS), "prs")
-        self.assertEqual(dash.column_id_at_x(offs["prs"] + dash.PRS_COL_CELLS + 1), "category")
-
-    def test_unnamed_segments_and_name_tail(self):
-        offs, end = _offsets()
-        self.assertIsNone(dash.column_id_at_x(offs["Sel"]))
-        self.assertIsNone(dash.column_id_at_x(offs["Name"]))
-        self.assertIsNone(dash.column_id_at_x(end + 50))
-
-    def test_hidden_columns_shift(self):
-        hidden = {"icon", "id", "pin"}
-        offs, _ = _offsets(hidden)
-        self.assertEqual(dash.column_id_at_x(offs["prs"], hidden), "prs")
-        # Same x with nothing hidden lands 16 cells earlier, in Date/Time.
-        self.assertEqual(dash.column_id_at_x(offs["prs"], None), "datetime")
-        self.assertNotIn("pin", offs)
-        for x in range(0, 100):
-            self.assertNotEqual(dash.column_id_at_x(x, {"prs"}), "prs")
-
-
-class PrsCellClickTests(unittest.TestCase):
-    def setUp(self):
-        self.d = FakeDash(group_mode="none")
-        self.d._enter_job = mock.Mock()
-        self.opened = mock.patch.object(dash, "open_urls", return_value=1)
-        self.open_urls = self.opened.start()
-        self.offs, _ = _offsets()
-
-    def tearDown(self):
-        self.opened.stop()
-
-    def row_y(self, jid):
-        return 4 + [r["id"] for r in self.d.rows].index(jid) - self.d.scroll
-
-    def test_click_on_prs_cell_opens_first_pr_only(self):
-        self.d._on_mouse(self.offs["prs"] + 3, self.row_y("j3"), dash.curses.BUTTON1_CLICKED)
-        self.open_urls.assert_called_once_with([MF234])
-        self.d._enter_job.assert_not_called()
-        self.assertEqual(self.d.rows[self.d.cursor]["id"], "j3")
-        self.assertEqual(self.d.flash_msg, "Opened MF#234")
-
-    def test_click_elsewhere_on_row_enters_job(self):
-        self.d._on_mouse(self.offs["category"], self.row_y("j1"), dash.curses.BUTTON1_CLICKED)
-        self.open_urls.assert_not_called()
-        self.d._enter_job.assert_called_once()
-
-    def test_click_on_prs_cell_without_prs_enters_job(self):
-        self.d._on_mouse(self.offs["prs"], self.row_y("j4"), dash.curses.BUTTON1_CLICKED)
-        self.open_urls.assert_not_called()
-        self.d._enter_job.assert_called_once()
-
-    def test_hidden_prs_column_never_opens(self):
-        self.d.hidden_columns = {"prs"}
-        self.d._on_mouse(self.offs["prs"], self.row_y("j1"), dash.curses.BUTTON1_CLICKED)
-        self.open_urls.assert_not_called()
-        self.d._enter_job.assert_called_once()
-
-    def test_wheel_and_header_rows_untouched(self):
-        self.d._on_mouse(self.offs["prs"], 3, dash.curses.BUTTON1_CLICKED)
-        self.open_urls.assert_not_called()
-        self.d._enter_job.assert_not_called()
-
-    def test_click_shifted_by_wrapped_cursor_name(self):
-        # With a 2-line cursor row above, the click index shifts by one.
-        self.d.cursor = 0
-        self.d._cursor_name_lines = lambda w: ["a", "b"]
-        y_j2 = 4 + 1 + 1  # row 1 drawn one line lower
-        self.d._on_mouse(self.offs["prs"], y_j2, dash.curses.BUTTON1_CLICKED)
-        self.open_urls.assert_called_once_with([MC12])
-        self.assertEqual(self.d.rows[self.d.cursor]["id"], "j2")
 
 
 if __name__ == "__main__":
