@@ -1,0 +1,1204 @@
+# cb agents: Jira tab
+
+Plan for a third tab in the `./cb agents` dashboard (`scripts/cb-agents-dash.py`)
+that shows the current user's Jira tickets as a kanban board, lets them be
+edited in place (status, assignee, description, fields), and ties them to the
+jobs and PRs the dashboard already knows about. Written 2026-10-08 as the input
+to an implementation chain; nothing below is built yet.
+
+## 1. Goal and scope
+
+The dashboard already answers "what are my agents doing" (Jobs tab) and "what
+is waiting on me in GitHub" (PRs tab). The third question of a working day -
+"what tickets am I on, what state are they in, and what do I need to move" -
+still means a browser tab and the `/my-jira-tickets` skill. The Jira tab puts
+the tickets assigned to the user into one curses screen as columns by status
+(Ready for Development, In Progress, Blocked, In Review, Stage, Deploying,
+Deployed, Done, plus Other), navigable with the arrow keys, with the same
+multi-select, pin / current tiers, filter, `?` help, settings and `--render`
+surfaces the other two tabs have.
+
+It is not a read-only view. From the board the user can open a ticket in the
+browser, expand its description in place, edit the description with the
+existing prompt editor, change status through the ticket's real transitions,
+reassign it with a user picker, and open a modal that edits summary, priority,
+labels and the checkbox / select custom fields `editmeta` says are editable.
+Tickets reassigned away stay visible for a while so the hand-off is not lost
+from view. Everything goes through a thin REST client that reuses the
+`JIRA_EMAIL` / `JIRA_API_TOKEN` pair already in the workspace `.env`.
+
+The second half of the value is the bridge to the rest of the dashboard: the
+Jira key already links jobs to PRs (`JIRA_KEY_RE` in `cb-agents-helper.py`);
+the same key links a ticket card to its PRs (CI / review state from the PRs
+cache) and to the jobs working on it, and `n` launches an "implement this
+ticket" job with the ticket's content as the prompt. Out of scope: creating
+tickets (that is `/cb:spec-assistant`), sprint planning / ranking, worklogs,
+attachments, and anything that writes to Jira without the user pressing a key
+in the TUI (the data layer never auto-transitions or auto-assigns).
+
+## 2. Data layer
+
+All Jira I/O lives in a new module `scripts/cb-agents-jira.py` (see §4),
+loaded by the dash the way `cb-agents-helper.py` is (`importlib`, `_jira`).
+It is curses-free so it unit-tests in isolation.
+
+### 2.1 Auth and base URL
+
+- Credentials: `JIRA_EMAIL` + `JIRA_API_TOKEN`, process env first, else the
+  workspace `.env` via the dash's existing `read_env_file(workspace_env_path())`
+  (`CB_AGENTS_ENV_FILE` overrides the file). Missing either → the tab shows
+  one line, `jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env`, and never calls
+  out. The reader moves from the dash into the helper (`_helper.env_value`)
+  so both modules share it.
+- HTTP Basic (`Authorization: Basic base64(email:token)`), `Accept` /
+  `Content-Type: application/json`, `urllib.request` with a 20 s timeout
+  (30 s for search pages). No third-party deps - the dash has none.
+- Base URL `https://cloudbeds.atlassian.net`, overridable with
+  `CB_AGENTS_JIRA_BASE_URL` (tests point it at a local `http.server`).
+- Identity: `GET /rest/api/2/myself` once per cache lifetime →
+  `{accountId, displayName, emailAddress}` stored in the cache; used to tell
+  "mine" from "reassigned away" without re-querying.
+
+### 2.2 REST API version: v2 (wiki markup), not v3 (ADF) - decision
+
+Jira Cloud serves the same resources at `/rest/api/2/` and `/rest/api/3/`;
+the difference is the body format of rich-text fields: v3 returns and expects
+Atlassian Document Format (a JSON tree - `{"type":"doc","version":1,
+"content":[…]}`, confirmed on PAYM-17456), v2 returns and expects Jira wiki
+markup (a string - confirmed with `GET /rest/api/2/search/jql?fields=
+description`, which returned a plain `str`). Everything else (status,
+transitions, editmeta, assignee, user search, labels, options) is identical.
+
+Tradeoff:
+
+| | v3 / ADF | v2 / wiki markup |
+|---|---|---|
+| In-place description edit in the prompt editor | needs an ADF⇄text converter we write and maintain; anything outside the subset we implement (tables, panels, media, mentions, expand, status lozenges, nested lists) is flattened or lost on save | the editor shows the markup Jira users already know (`h2.`, `*bold*`, `{code}`, `[text\|url]`); Jira's own converter does the round trip server-side |
+| Read-only display | `expand=renderedFields` gives HTML (still needs stripping) or our converter | light regex render (`h2.` → bold, `{code}` → indented, `*x*` → bold) |
+| Comments (add) | ADF body | plain / wiki string |
+| Longevity | Atlassian's recommended version for new integrations | still fully supported on Cloud, no sunset announced; `search/jql` exists in both |
+| Code / tests | converter + its tests (~300 lines) | none |
+
+Decision: **v2 for every issue read and write** (search, issue GET/PUT,
+editmeta, transitions, assignee, comments, user search). One version, no
+converter. The existing skill's v3 search is untouched; it reads no rich
+text. The client exposes `get_description(key)` / `set_description(key,
+text)` / `add_comment(key, text)` so a later switch to ADF is one module
+change. Known loss: ADF-only nodes (media, expand, inline cards) degrade in
+wiki markup the way Jira's converter degrades them - before the first edit of
+a description that contains `!…!` (media) or `{adf}` blocks, the dash warns
+once ("has media / rich blocks; editing here may flatten them - continue?").
+
+### 2.3 Endpoints used
+
+| Purpose | Call | Notes |
+|---|---|---|
+| Identity | `GET /rest/api/2/myself` | once; cached |
+| Board tickets | `GET /rest/api/2/search/jql?jql=…&fields=…&maxResults=100[&nextPageToken=…]` | response is `{issues, isLast, nextPageToken?}` (no `total`); loop until `isLast` |
+| One ticket (modal refresh, after a write) | `GET /rest/api/2/issue/{key}?fields=<same list>` | |
+| Edit fields | `PUT /rest/api/2/issue/{key}` body `{"fields": {...}}` or `{"update": {"labels": [{"add": "x"}]}}` | 204 on success; 400 body `{errorMessages: [], errors: {field: msg}}` |
+| What is editable | `GET /rest/api/2/issue/{key}/editmeta` | `fields.<id>.{name, required, schema{type, items, custom}, operations[], allowedValues[]}`; cached per `(project, issuetype)` for 1 h |
+| Transitions | `GET /rest/api/2/issue/{key}/transitions` → `POST` same URL `{"transition": {"id": "…"}}` | PAYM lists two transitions to the same destination (`In Review` id 91 and `In Review (2)` id 201): dedupe by `to.name`, display the destination, never the button label |
+| Assign | `PUT /rest/api/2/issue/{key}/assignee` `{"accountId": "…"}`; `{"accountId": null}` unassigns | 204 |
+| User picker | `GET /rest/api/2/user/assignable/search?issueKey={key}&query={q}&maxResults=20` | returns only users who may be assigned; works with the user token (confirmed 200) |
+| Comments | `GET /rest/api/2/issue/{key}/comment?orderBy=-created&maxResults=25`; `POST …/comment` `{"body": "<wiki>"}` | |
+| Sprint join (optional, §5.9) | `GET /rest/agile/1.0/board?projectKeyOrId={project}` → `GET /rest/agile/1.0/board/{id}/sprint?state=active` → `POST /rest/agile/1.0/sprint/{id}/issue` `{"issues": ["KEY"]}` | confirmed reachable (200) |
+
+Search field list (`JIRA_FIELDS`): `summary,status,issuetype,priority,
+assignee,reporter,labels,created,updated,resolutiondate,project,parent,
+description,customfield_10100,customfield_10105,customfield_12021` - that is
+Flagged (`multicheckboxes`, the one value is `Impediment`; this is what Jira
+boards mean by "blocked"), Sprint (`gh-sprint`; an array of `{id, name,
+state}`), and Feature Flag (text). Field ids are constants at the top of the
+module with a comment naming them, overridable through the columns config
+file (§2.6) because other Jira sites number them differently. Description is
+fetched with the list (one ticket's wiki text is a few KB; 70 tickets is well
+under a megabyte) so expand is instant; comments and editmeta are lazy.
+
+### 2.4 JQL and the Done window
+
+Base query:
+
+```
+(assignee = currentUser() OR key in (<watched>))
+AND (resolution = Unresolved OR resolutiondate >= -14d)
+ORDER BY Rank ASC
+```
+
+- `watched` is the key list from `jira-pins.json` (§2.7); omitted when empty.
+- Done / Closed / Done - Deployed tickets are bounded by resolution date:
+  default 14 days, pref `jira_done_days` (settings) and env
+  `CB_AGENTS_JIRA_DONE_DAYS`; `0` hides the Done column's contents entirely.
+  Unresolved tickets in a `done`-category status (it happens) are included
+  by the first clause regardless.
+- `ORDER BY Rank` gives board order inside each column; sort modes (§5.6)
+  re-sort client-side.
+
+### 2.5 Sync model and cache
+
+Cache file `~/.claude/aiw-agents-jira.json` (`CB_AGENTS_JIRA_CACHE`), atomic
+write like `save_prs_cache`:
+
+```json
+{
+  "version": 1,
+  "base_url": "https://cloudbeds.atlassian.net",
+  "identity": {"accountId": "712020:…", "displayName": "Andrew Faulkner", "emailAddress": "…"},
+  "jql": "<base query actually used>",
+  "full_synced_at": "2026-10-08T09:00:00Z",
+  "synced_at": "2026-10-08T09:12:00Z",
+  "issues": {
+    "PAYM-17456": {
+      "key": "PAYM-17456", "id": "123456", "project": "PAYM",
+      "summary": "…", "status": "In Progress", "status_category": "indeterminate",
+      "type": "Bug", "priority": "Major", "labels": ["x"],
+      "assignee": {"accountId": "…", "displayName": "…"}, "reporter": {…},
+      "created": "…", "updated": "…", "resolved": null,
+      "parent": {"key": "PAYM-17000", "summary": "…"},
+      "sprint": {"id": 1234, "name": "PAYM 2026-20", "state": "active"},
+      "flagged": true, "feature_flag": "payments.foo",
+      "description": "h2. Context\n…", "url": "https://cloudbeds.atlassian.net/browse/PAYM-17456",
+      "fetched_at": "…"
+    }
+  },
+  "ghosts": {"PAYM-17300": {"reason": "reassigned", "to": "Jane Doe", "at": "…"}},
+  "hidden": {"PAYM-17300": "<updated stamp when hidden>"},
+  "editmeta": {"PAYM/Bug": {"fetched_at": "…", "fields": {…}}},
+  "comments": {"PAYM-17456": {"fetched_at": "…", "items": [...]}},
+  "assignees_recent": [{"accountId": "…", "displayName": "…"}],
+  "error": {"kind": "auth|rate|net", "msg": "…", "at": "…", "retry_at": "…"}
+}
+```
+
+Sync kinds (all in a background thread, applied on the idle tick exactly like
+`_fetch_prs` / `_poll_prs_fetch`):
+
+- **Full sync**: the base query, all pages. Runs when the tab is first shown
+  and the cache's `full_synced_at` is older than `JIRA_FULL_SYNC_SECS`
+  (900 s), on `R`, and after the watch list or the Done window changes. It
+  replaces `issues` (keys that vanished become ghosts if they were mine - see
+  §3.7 - or are dropped if they were not).
+- **Incremental sync**: `(assignee = currentUser() OR key in (<all cached
+  keys>)) AND updated >= "<synced_at - 2 min, formatted yyyy-MM-dd HH:mm>"`,
+  merged over the cache. The `key in (cached)` half is what catches a ticket
+  reassigned away or resolved outside the window: it comes back with a new
+  assignee / resolution and the ghost rules apply. Runs every
+  `JIRA_REFRESH_SECS` = 120 s while the Jira tab is visible
+  (`CB_AGENTS_JIRA_REFRESH_SECS`; 0 = off), every 600 s on the other tabs
+  (so PR badges and notifications stay fresh), and on `r`.
+- **Reconcile**: every full-sync interval, a keys-only page walk
+  (`fields=key`) of the base query so tickets deleted or moved out of reach
+  disappear. Folded into the full sync - it is the same query with fewer
+  fields, so the full sync simply is the reconcile.
+- **After a write** (transition, assign, PUT, comment): one `GET /issue/{key}`
+  and merge; the optimistic local change is kept until that lands and rolled
+  back if the GET disagrees or the write failed.
+
+Cost: a full sync is 1 + ceil(n / 100) calls; incremental is 1 call. The
+dash makes no Jira call while another is in flight (same single-thread guard
+as `_prs_fetch_in_flight`).
+
+Error handling (`error` block in the cache, mirrored to `self.jira_error`):
+
+- `401` / `403`: `kind=auth`, status line `jira: 401 - check JIRA_API_TOKEN
+  (r=retry)`, automatic syncs stop until `r`. Writes are refused locally with
+  the same message.
+- `429`: read `Retry-After` (seconds; default 60), set `retry_at`, status line
+  `jira: rate limited, retry in 42s`, no automatic call before `retry_at`,
+  never a retry loop. Also honoured when `X-RateLimit-Remaining: 0` arrives
+  on a 2xx (Jira sends it ahead of a 429): the next automatic sync waits for
+  `X-RateLimit-Reset`.
+- Network / timeout / 5xx: `kind=net`, cached data stays on screen with the
+  `cached 7m ago` age in the title row; next automatic sync after a doubling
+  back-off (120 s → 240 s → … capped at 900 s) that resets on success.
+- Write errors (`400`, `409`, `404`): flash the first `errorMessages[]` entry
+  or `errors.<field>` message (truncated to the width), roll back the
+  optimistic change, keep the modal / menu open when there is one.
+
+### 2.6 Status → column map
+
+Statuses actually present on the user's board today (72 tickets, PAYM /
+CAB / SEC / BENG): Ready for Development 17, Staged 8, Product Definition 7,
+In Progress 7, In Review 6, Staging 6, In Refinement 6, Done 4, Closed 3,
+Pending 3, Deployed 2, Done - Deployed 2, Backlog 1. PAYM's workflow also has
+Open, To Do and Deploying. There is **no "Blocked" status** in PAYM; blocked
+is the `Flagged = Impediment` field, so the Blocked column is derived from it.
+
+Default map (`JIRA_COLUMNS`, in display order; matching is case-insensitive
+on the status name):
+
+| id | Header | Statuses |
+|---|---|---|
+| `ready` | Ready | Ready for Development |
+| `progress` | In Progress | In Progress, In Development |
+| `blocked` | Blocked | any status named Blocked / On Hold / Impeded, **or** any ticket with `flagged` true (its real status shows as a badge on the card) |
+| `review` | In Review | In Review, Code Review |
+| `stage` | Stage | Staged, Staging, Testing, QA, Ready for QA |
+| `deploying` | Deploying | Deploying |
+| `deployed` | Deployed | Deployed |
+| `done` | Done | Done, Done - Deployed, Closed, Resolved, plus any unmatched status whose `statusCategory.key` is `done` |
+| `other` | Other | everything else (Backlog, To Do, Open, Pending, Product Definition, In Refinement, …); the card shows the status name |
+
+`Other` is a real column (hideable like the rest), not a dustbin: the user has
+16 tickets in those statuses today. Override file
+`~/.claude/aiw-jira-columns.json` (`CB_AGENTS_JIRA_COLUMNS`):
+
+```json
+{
+  "columns": [
+    {"id": "ready", "title": "Ready", "statuses": ["Ready for Development", "To Do"]},
+    …
+  ],
+  "blocked_by_flag": true,
+  "field_ids": {"flagged": "customfield_10100", "sprint": "customfield_10105", "feature_flag": "customfield_12021"}
+}
+```
+
+Any key may be omitted; unknown column ids are accepted (they get a column);
+the eight required ids plus `other` are always present (filled from the
+defaults when missing) so hidden-column prefs stay valid. The file is
+re-read on `R` and listed under `S` → "Jira columns" (edit-in-place of the
+status lists is §5.6; phase 1 just reads the file).
+
+### 2.7 Other state files
+
+- `jira-pins.json` next to `pins.json` in the jobs dir:
+  `{"pinned": [keys], "current": [keys], "watched": [keys]}` - mirrors
+  `pr-pins.json`; pruned of keys that have not been in the cache for 30 days.
+- Sidecar (`~/.claude/aiw-agents-meta.json`) per job: `jiraLinks` /
+  `jiraUnlinks` key lists, the exact shape of `prLinks` / `prUnlinks`.
+- Dash prefs (`~/.claude/aiw-dash-prefs.json`): `jira_hidden_columns`,
+  `jira_collapsed_columns`, `jira_done_days`, `jira_sort`, `jira_card_lines`,
+  `jira_filters` (last-used project / sprint / type preset),
+  `jira_ghost_ttl_mins`, `jira_hide_empty_columns`, `jira_notify_watched`.
+
+## 3. UI spec
+
+### 3.1 Tab and layout
+
+- `TAB_JIRA = "jira"` appended to `TABS`; title strip `1:Jobs  2:PRs  3:Jira`;
+  `3` jumps to it, `[` / `]` cycle through it. `--tab jira` starts on it.
+  Counts in the title row: `17 ready  7 in progress  2 blocked  6 review  14
+  stage  … [N selected]`, then `synced 42s ago · auto:120s` (or `cached 7m
+  ago`, `syncing…`, `jira: <error>`).
+- The board replaces the column header + rows area (y = 2 … h-2). Row 1 is
+  the filter / flash line as on the other tabs. Row h-1 is the footer.
+- **Visible columns** = `JIRA_COLUMNS` order minus `jira_hidden_columns`
+  minus (when `jira_hide_empty_columns`, default on) columns with no cards
+  after filtering. Each column has a 1-cell gutter; width is
+  `max(JIRA_COL_MIN = 24, (w - gutters) // n_visible)` capped at
+  `JIRA_COL_MAX = 60`. When `n_visible × 24 + gutters > w` the board scrolls
+  horizontally: `jira_hscroll` (first visible column index) moves so the
+  cursor column is always fully on screen, and `‹` / `›` markers at the
+  edges of the header row say more columns exist that way.
+- Column header (y = 2): `In Progress (7)` bold; the cursor column's header
+  is bold + underline (same as the active sort column on the Jobs tab); a
+  collapsed column (§5.6) is a 3-cell strip `│7│` with its title vertical
+  letters dropped - just the count.
+- Separator (y = 3): `─` under each column, `┼`-free, gutters blank.
+- Cards start at y = 4. Each column keeps its own vertical scroll offset
+  (`jira_vscroll[col_id]`), clamped so the cursor card is visible when the
+  cursor is in that column.
+
+### 3.2 Card
+
+Two lines per card by default (`jira_card_lines` = 2; 1 = key + summary on
+one line for dense boards, 3 = adds the links line always):
+
+```
+🔥● PAYM-17456 ⚠B  3d  MC#2674✓ ⚙2         ← line 1: tier glyph, selection dot, key, badges
+   Fix webhook retries for 3DS declines…   ← line 2: summary, fitted with "…"
+   MC#2674✓~ PSW#547●  jobs: 2 working     ← line 3 only in 3-line mode or when expanded
+```
+
+Line 1, left to right, each dropped from the right when the column is too
+narrow (never the key): tier glyph `🔥` / `📌` / two spaces; `●` when
+multi-selected (space otherwise); the key, bold (colour by priority, §5.5);
+badges: type glyph (`✹` Bug, `☐` Task, `▲` Story, `◆` Epic, `↳` Sub-task,
+`◇` other), priority letter (`B`/`C`/`M` for Blocker / Critical / Major in
+red; Standard blank; `m`/`t` Minor / Trivial dim), `⚑` when flagged, `◷`
+when stale (§5.5), `↷` for a ghost (§3.7), `👁` watched-not-mine; age since
+`updated` right-aligned (`3d`, `5h`, `12m`); then, if there is still room,
+the first linked PR label with its CI glyph (`MC#2674✓`, from the PRs cache
+through the Jira-key bridge, §5.1) and `⚙N` = N linked jobs, `⚙N!` when one
+is `blocked`.
+
+Line 2: `summary` through `_fit(width - 3)`. In the `blocked` column line 2
+is prefixed with the real status in brackets (`[In Review] summary…`); in
+`other` likewise with the status name.
+
+Cursor card: both lines in reverse video (same as job rows). Selected cards
+keep the `●`. A card's `id` for the selection set is its key.
+
+Expanded card (§3.5) adds up to `JIRA_EXPAND_LINES` = 12 wrapped lines of the
+rendered description below line 2, indented 3 cells, dim; a 13th line
+`… (Enter for the full ticket)` when truncated. Column heights are
+independent, so expanding a card only moves cards in its own column.
+
+### 3.3 Navigation and selection
+
+State on the `Dashboard`: `jira_col` (visible-column index), `jira_row`
+(per column: `{col_id: row index}`), `selected` (keys; the per-tab
+`_tab_state` tuple grows a fifth slot for `(jira_col, jira_row)` so switching
+tabs restores the board position), `jira_hscroll`, `jira_vscroll`,
+`jira_expanded` (set of keys), `jira_ghosts_session` (set of keys), the sync
+thread / result / announce triple and `jira_error`.
+
+| Key | Moves |
+|---|---|
+| `↓` / `↑` | next / previous card in the column (wraps nowhere; stops at the ends) |
+| `→` / `←` | next / previous visible column, landing on the card whose top line is nearest the current card's screen y (so moving across a board of unequal columns feels like a grid); on an expanded card `←` first collapses it (same convention as chains and PRs) |
+| `Ctrl-D` / `Ctrl-U`, `Shift+↓` / `Shift+↑` | 10 cards down / up in the column |
+| `PgDn` / `PgUp` | one screen of cards |
+| `Home` / `End` | first / last card in the column |
+| `Tab` / `Shift-Tab` | same as `→` / `←` (Tab is sort on the Jobs tab; the Jira tab has its own keymap, see §3.4) |
+| `Space` | toggle the card in `selected`; the cursor does not move |
+| `Esc` | clear the selection if any, else quit (as elsewhere) |
+| wheel | moves the cursor in the column under the mouse pointer |
+| click | see §3.9 |
+
+Selection target rule, used by every hotkey below: `_jira_targets()` returns
+the selected cards in board order if `selected` is non-empty, else the
+cursor card - the exact `_pr_targets` contract. Keys that cannot sensibly
+act on several tickets (expand, edit description, modal, status menu,
+assignee picker) act on the cursor card and say so in the flash when a
+selection exists ("Acting on PAYM-17456 (cursor); 3 selected ignored") -
+except status and assignee, which apply the chosen transition / user to
+every selected ticket after a `_confirm` listing them (bulk move to In
+Review, bulk hand-off to a colleague are the two real use cases).
+
+### 3.4 Hotkeys
+
+The Jira tab gets its own handler, `_handle_jira_key`, dispatched from
+`_handle_key` after the global `1` / `2` / `3` / `[` / `]` block, exactly as
+`_handle_prs_key` is. So a key may mean something else on the Jobs or PRs tab
+without conflict; the table notes where the Jira meaning differs from an
+existing tab so the help text can say so. Where the same key exists on a
+sibling tab with a compatible meaning (`o`, `y`, `/`, `r`, `e`/`E`, `←`, `v`,
+`L`, `P`, `n`, `c`/`t`/`p`/`+`/`-`, `S`, `?`, `m`, `q`) the Jira tab keeps
+that meaning.
+
+| Key | Action | Multi-select | Phase |
+|---|---|---|---|
+| `Enter` / click key or summary | Open the ticket detail modal (§3.6) | cursor only | 4 (Enter opens the browser until the modal exists) |
+| `o` | Open ticket(s) in the browser (`open_urls`) | yes | 1 |
+| `O` | Open every ticket in the cursor column (confirms) | n/a | 6 |
+| `e` | Expand / collapse the description in place | cursor only | 2 |
+| `E` | Expand / collapse all cards (toggles; remembers nothing) | n/a | 2 |
+| `←` on an expanded card | Collapse (never expands) | cursor only | 2 |
+| `D` | Edit the description in the prompt editor, save with PUT (§3.5) | cursor only | 2 |
+| `v` | Comments pane: read the newest 25, `a` adds one (§5.7) | cursor only | 2 |
+| `s` / click status cell | Status menu of allowed transitions → POST (§3.7) | yes, with confirm | 3 |
+| `a` / click assignee badge | Assignee picker (§3.8) | yes, with confirm | 3 |
+| `A` | Assign to me (no picker; confirms when > 1) | yes | 3 |
+| `H` | Hide a ghost / Done ticket now (§3.7) | yes | 3 |
+| `w` | Watch / unwatch: keep a ticket on the board even when not assigned to me (`jira-pins.json` `watched`) | yes | 7 |
+| `W` | Watch a ticket by key (prompt; validates with one GET) | n/a | 7 |
+| `n` | New job "Implement <KEY>" with the ticket as the prompt, editor pre-filled, job linked to the ticket (§5.3) | one opens the editor; several confirm and launch one each | 5 |
+| `Ctrl-N` | Same, as an interactive Devin session | cursor only | 5 |
+| `L` | Link / unlink a job to the ticket (fuzzy job picker, ✓ = linked) | yes (one picker, applies to all) | 5 |
+| `P` | Open the PR(s) linked to the ticket(s) in the browser | yes | 5 |
+| `J` | Jump to the Jobs tab filtered to `jira:<KEY>` | cursor only | 5 |
+| `y` | Copy key(s), one per line | yes | 1 |
+| `Y` | Copy URL(s) | yes | 1 |
+| `c` / `t` or `p` / `+` / `-` | Current 🔥 / pin 📌 / promote / demote, hoisted to the top of their column; `jira-pins.json` | yes | 6 |
+| `/` or `f` | Filter (fuzzy over key, summary, labels, status, assignee, sprint, linked PR / job names; `-word` excludes; tokens `type:bug`, `pri:major`, `label:x`, `sprint:active`, `proj:PAYM`, `pr:any`/`pr:none`, `job:any`/`job:none`, `flag:any`) | n/a | 1 (tokens 6) |
+| `F` | Filter presets picker: project, sprint, type, mine / watched / ghosts (§5.4) | n/a | 6 |
+| `S` | Settings; new items "Jira columns", "Jira: done window", "Jira: card lines", "Jira: ghost TTL" | n/a | 1 (first item) |
+| `x` | Collapse / expand the cursor column to a count strip (§5.6) | n/a | 6 |
+| `r` | Incremental sync now | n/a | 1 |
+| `R` | Full sync (also re-reads the columns file) | n/a | 1 |
+| `?` | Help (Jira sections, §3.10) | n/a | 1 |
+| `m` | Top processes (as elsewhere) | n/a | 1 |
+| `q` / `Esc` | Quit (Esc clears a selection first) | | 1 |
+
+Collision notes for the help text: on the Jobs tab `a` archives, `d`
+duplicates, `s` sorts, `x` deletes, `w` wraps the name, `H` is unused; on the
+PRs tab `s` opens the Slack thread. None of those fire on the Jira tab
+because `_handle_jira_key` owns the key. `D` and `H` are chosen as capitals
+so a Jobs-tab reflex (`d` = duplicate, `h` = nothing) cannot edit or hide a
+ticket by accident. `J` is new everywhere.
+
+Footer (fits 180 cells, truncated to `w` like the others):
+
+```
+ 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  s=status  a=assign  A=me  n=implement  L=link job  P=PRs  /=filter  r=sync  ?=help  q=quit
+```
+
+### 3.5 In-place expand and edit (phase 2)
+
+- `e` toggles `key ∈ jira_expanded`. The card grows by the rendered
+  description: `render_wiki_lines(text, width - 3)` → `h1.`-`h6.` lines bold
+  without the prefix, `*bold*` bold, `{{mono}}` and `{code}` … `{code}`
+  blocks dim with a 2-cell indent, `[text|url]` → `text` underlined (the
+  URL is dropped on screen; the modal shows it), `* ` / `# ` list markers
+  kept, `{noformat}` as code, `----` → a dim rule, blank lines collapsed to
+  one. Capped at 12 lines + the "…" line. An empty description expands to
+  one dim line `(no description)`.
+- `D` opens `_edit_text("Edit description — PAYM-17456", multiline=True,
+  initial=<wiki text>, confirm_cancel=True, allow_images=False,
+  complete_slash=False, hint=JIRA_DESC_EDITOR_HINT)` - the prompt editor
+  with its word movement, soft wrap, Shift-Enter newlines, Ctrl-Y copy, and
+  bracketed paste. The hint line says `Jira wiki markup · Enter=save ·
+  Shift-Enter=newline · Esc=discard`. Note the editor's Enter-submits
+  convention is kept on purpose (same muscle memory as the job prompt;
+  Shift-Enter / Ctrl-J for newlines).
+- Save: `PUT /issue/{key}` `{"fields": {"description": text}}`; on 204 the
+  card's description is replaced locally, `updated` bumped, the card
+  re-expanded if it was, flash `Saved description for PAYM-17456`; one
+  follow-up GET merges Jira's canonical copy. On error the editor reopens
+  with the text intact and the error flashed (the pattern `_edit_and_launch`
+  uses for a missing image).
+- Unchanged text → no call, flash `No changes`.
+- Conflict guard: if the ticket's `updated` in the cache is older than 10
+  minutes, the dash does the GET first and reopens the editor on the fresh
+  text if it differs (flash `Description changed on Jira - reloaded`).
+- Media / ADF-only warning (§2.2) before the editor opens, once per key per
+  session; `S` → "Jira: warn before editing rich descriptions" turns it off.
+
+### 3.6 Ticket detail modal (phase 4)
+
+Opened by `Enter` or a click on the key / summary. Full-screen like the
+settings and picker screens (the dashboard has no windowed modals; every
+"modal" is a full-screen loop with its own key handler - this one is
+`_jira_modal(key)`). Layout:
+
+```
+ PAYM-17456  Bug · Major · In Progress · PAYM 2026-20 · updated 3d ago         [o=browser]
+ ─────────────────────────────────────────────────────────────────────────────
+ Summary      Fix webhook retries for 3DS declines                              ← Enter: single-line editor
+ Status       In Progress                      ▸ s / Enter: transition menu
+ Assignee     Andrew Faulkner                  ▸ a / Enter: picker
+ Priority     Major                            ▸ Enter: ◂ Blocker Critical [Major] Standard Minor Trivial ▸
+ Labels       payments, 3ds                    ▸ Enter: comma-separated editor (add/remove diff → update ops)
+ Parent       PAYM-17000 Webhook hardening     (read-only; Enter opens it in the modal)
+ Flagged      [x] Impediment                   ▸ Space toggles (multicheckboxes)
+ Quality Ch.  [ ] Unit tests  [x] E2E  [ ] …   ▸ ←/→ moves between boxes, Space toggles (multiselect)
+ Red Alert?   ( ) Yes  (•) No                  ▸ ←/→ picks (select)
+ Feature Flag payments.foo                     ▸ Enter: single-line editor (textfield)
+ Links        MC#2674 ✓ A   PSW#547 ●          ▸ Enter opens; jobs: 2 (J jumps)
+ ─────────────────────────────────────────────────────────────────────────────
+ Description  (D=edit · e=expand/collapse)
+   h2. Context
+   …
+ ─────────────────────────────────────────────────────────────────────────────
+ Comments (3)  (v=all · a=add)
+   Jane Doe · 2d ago: …
+ ↑/↓=field  Enter=edit  Space=toggle  s=status  a=assign  D=desc  v=comments  o=browser  Esc=close (unsaved → asks)
+```
+
+Editing model:
+
+- Fields come from two lists: the fixed set (summary, status, assignee,
+  priority, labels, parent, description) and then every `editmeta` field
+  whose schema is `option` (select; rendered as radio boxes when ≤ 6
+  `allowedValues`, as a picker list otherwise), `array/option`
+  (`multicheckboxes` and `multiselect`; rendered as `[ ]` boxes, wrapped
+  across lines), `string` with `custom` ending `textfield` (single-line
+  editor), `number` (single-line editor, validated), or `array/string`
+  labels-type. Everything else editmeta lists (dates, users other than
+  assignee, versions, components, sprint, team, timetracking, attachment,
+  issuelinks) is shown read-only with its current value and a dim
+  `(edit in browser)`; the brief asked for checkbox / multi-select custom
+  fields and those are covered. A field with `operations == []` is
+  read-only.
+- Field cursor `↑` / `↓`; `Enter` edits the field under the cursor in its
+  widget; `Space` toggles a box; `←` / `→` move between boxes / radio
+  options on the current field. Boxes and radios are also clickable
+  (`row_of` map like the group-mode picker).
+- Changes are staged in `pending = {field_id: value}` and shown with a `*`
+  before the label; the title row says `3 unsaved`. `Ctrl-S` or `Enter` on
+  the `[ Save ]` line at the bottom sends **one** `PUT /issue/{key}` with
+  `{"fields": {...}}` for `set`-able fields and `{"update": {"labels":
+  [{"add":..},{"remove":..}]}}` for labels (Jira accepts `fields` and
+  `update` in one body as long as a field is in only one of them). Status
+  and assignee are not staged - they are their own endpoints and apply
+  immediately through the status menu / picker (§3.7, §3.8), because a
+  transition can change which fields are editable.
+- `Esc` with pending changes asks `Discard 3 unsaved changes? (y)`; without,
+  closes. After a successful save the modal stays open on the refreshed
+  ticket and flashes `Saved summary, labels, Flagged`.
+- `o` opens the browser, `y` copies the key, `[` / `]` move to the previous /
+  next card in the same column without closing the modal (so a review of a
+  column is one pass).
+- Allowed values and editability come from `editmeta`, cached per
+  `project/issuetype` for an hour, re-fetched on a 400 that names a field.
+
+### 3.7 Status menu, and keeping tickets visible
+
+Status menu (`s`, or a click on the status badge / the `[In Review]` prefix
+of a blocked card; `_jira_status_menu(keys)`): a centred list in the style of
+`_confirm`, one row per **destination** status - `GET /transitions`,
+deduplicated by `to.name` keeping the transition whose `name == to.name`
+(else the lowest id), sorted in `JIRA_COLUMNS` order, then the rest
+alphabetically. Rows show `→ In Review` and dim `(via "In Review (2)")` when
+the button label differs. `↑` / `↓` / digits / click pick, `Enter` applies,
+`Esc` cancels. Applying = `POST /transitions` `{"transition": {"id"}}`;
+success moves the card to its new column immediately (optimistic), keeps the
+cursor on it (column changes, `jira_row` follows), flashes `PAYM-17456 → In
+Review`; the follow-up GET confirms. A transition that returns 400 with
+required-field errors flashes `Needs fields (Resolution): o to finish in the
+browser` - the modal is not reused for transition screens in this plan
+(open question, §7). With several targets: the menu is built from the
+intersection of their transition destinations (empty → flash `No common
+transition for 3 tickets`), one `_confirm` lists the tickets, then one POST
+per ticket; failures are reported per key in the flash.
+
+Keeping tickets visible after they leave the query (`reassigned` or newly
+resolved outside the Done window, or a watched ticket unwatched) - the three
+mechanisms the brief asks for and how they combine:
+
+1. **Session**: a ticket that was on the board in this `./cb agents` process
+   and then dropped out of the base query (detected on sync: present in
+   `issues` before, absent or no longer mine after) is added to
+   `jira_ghosts_session` (in-memory) and to `ghosts` in the cache with
+   `reason` (`reassigned`, `resolved`, `unwatched`) and `at`.
+2. **TTL**: `ghosts[key].at + jira_ghost_ttl_mins` (default 10, setting +
+   `CB_AGENTS_JIRA_GHOST_TTL_MINS`) - this is what survives a restart: a
+   ghost re-appears after reopening the dash while the TTL has not run out.
+3. **Hide key**: `H` on a ghost removes it from both sets and writes
+   `hidden[key] = <updated stamp>`; it is not shown again until the ticket's
+   `updated` changes (then `hidden` is cleared for the key because something
+   happened). `H` on a Done-column ticket does the same (hides it until it
+   changes) - a way to clear the Done column without shrinking the window.
+
+Visible iff `(key ∈ ghosts_session OR ttl not expired) AND key ∉ hidden`.
+In words: while the dash stays open the ticket stays until `H`; after a
+restart it stays for the rest of the TTL unless `H` was pressed. Ghosts
+render dim with `↷ Jane Doe` after the key (the new assignee's first name /
+"unassigned" / "resolved") in the column of their last known status; they
+are read-only for everything except `o`, `y`, `Y`, `w` (watching a ghost
+converts it into a watched ticket and it stops being a ghost), and `H`.
+Pinned / current / watched tickets never ghost. Reassigning *in the dash*
+(§3.8) pre-registers the ghost before the sync sees it, so the card never
+flickers out.
+
+### 3.8 Assignee picker
+
+`a` (or click on the assignee badge in the modal; the board card does not
+show the assignee because it is me, except on ghosts and watched tickets):
+`_fuzzy_pick("Assign PAYM-17456", …)`, the existing full-screen picker, with
+entries in this order: `● Me (Andrew Faulkner)`, `○ Unassigned`, up to 10
+`assignees_recent` from the cache (people picked before, newest first, plus
+reporters / assignees seen on the board), then live results from
+`user/assignable/search?issueKey=…&query=<typed>` fetched 300 ms after the
+last keystroke (one request in flight at a time; the picker re-renders when
+it lands - `_fuzzy_pick` gains an optional `fetch(query)` callback for
+this). Each row: `displayName  <emailAddress, dim>`; `✓` marks the current
+assignee. `Enter` → `PUT /issue/{key}/assignee` → flash `PAYM-17456 → Jane
+Doe`; the ghost rule from §3.7 kicks in when the new assignee is not me.
+`A` is the shortcut for the first entry. With several targets the picker
+runs once and a `_confirm` lists the tickets. The chosen user is pushed to
+`assignees_recent` (capped at 20).
+
+### 3.9 Mouse
+
+`_on_mouse` gains a Jira branch before the row loop (the board is not
+row-based): hit-testing uses a `jira_hits` list rebuilt by `_draw_jira`, one
+entry per drawn element `(y0, y1, x0, x1, kind, payload)`:
+
+- column header → move the cursor to that column (double-click: `x`
+  collapse);
+- key or summary cell → cursor there + modal (Enter) - phase 1 opens the
+  browser;
+- status badge (blocked / other prefix) → status menu;
+- assignee / ghost badge → assignee picker;
+- PR label → open that PR; `⚙N` → `J` (Jobs tab filtered);
+- expanded description area → toggles the expand;
+- `‹` / `›` edge markers → scroll the board one column;
+- wheel over a column → that column's cursor moves 3 cards.
+
+### 3.10 Help screen
+
+`HELP_JIRA_SECTIONS` in the shape of `HELP_PRS_SECTIONS`, returned by
+`_help_sections()` when `tab == TAB_JIRA`, after `HELP_TABS` (whose first
+row becomes `1 / 2 / 3`, `Jobs tab / PRs tab / Jira tab`). Sections: "Board"
+(navigation, Space, filter tokens, sync keys, auto interval, cache path,
+column map file), "Ticket" (Enter, o, e/E/←, D, v, y/Y), "Change" (s, a, A,
+H, the three keep-visible rules in one line each), "Jobs & PRs" (n, Ctrl-N,
+L, P, J, what a `MC#2674✓~` badge means), "Prioritise" (c, t/p, +/-, w/W),
+"Elsewhere" (S, m, ?, q). Every line is one tuple so the test that greps
+the help for each key in the footer keeps passing.
+
+## 4. Architecture
+
+### 4.1 Where the code lives
+
+- **`scripts/cb-agents-jira.py`** (new, ~900 lines by the end of phase 7,
+  curses-free): everything that can be tested without a terminal.
+  - `JiraClient(base_url, email, token, opener=urllib.request.urlopen,
+    now=time.time)`: `get`, `put`, `post` returning `(status, json | None,
+    headers)`, never raising for HTTP errors (returns the status) and
+    raising only `JiraError(kind, msg)` for transport problems; the 429 /
+    `X-RateLimit` bookkeeping (`retry_at`); `search(jql, fields)` paging;
+    `issue`, `editmeta`, `transitions`, `transition`, `assign`,
+    `assignable_users`, `comments`, `add_comment`, `update_fields`,
+    `set_description`, `myself`, agile `active_sprint(project)`,
+    `add_to_sprint`.
+  - Pure functions: `normalize_issue(raw, field_ids)`, `load_columns_config`
+    / `default_columns()`, `column_for(issue, columns, blocked_by_flag)`,
+    `build_board(issues, columns, hidden, filter, pins, ghosts, now)` →
+    `{col_id: [card dicts]}` plus counts, `card_lines(card, width, lines)`,
+    `render_wiki_lines(text, width)`, `filter_matches(card, query)` with the
+    token grammar, `dedupe_transitions(raw)`, `ghost_visible(key, ghosts,
+    hidden, session, ttl, now)`, `plan_sync(cache, now, visible)` →
+    `"full" | "incremental" | None`, `merge_sync(cache, issues, identity,
+    kind, now)` (computes new ghosts), `implement_prompt(issue, pr_labels)`,
+    `jira_links_map(jobs, sidecar, issues, prs)` (the ticket ↔ job ↔ PR
+    bridge, §5.1), `notifications_for(before, after, watched)`.
+  - Cache: `jira_cache_path()`, `load_jira_cache()`, `save_jira_cache()`
+    (atomic), `load_jira_pins` / `save_jira_pins`.
+  - Rendering for `--render`: `format_board_plain(board, hyperlinks)` and
+    JSON.
+- **`scripts/cb-agents-dash.py`**: `TAB_JIRA`, the `Dashboard` state and
+  `_switch_tab` / `_tab_state` growth, `_start_jira_sync` /
+  `_poll_jira_sync` (idle tick, after `_poll_prs_fetch`), `_draw_jira`
+  (called from `draw()` where the PRs branch picks its header),
+  `_handle_jira_key`, `_jira_targets`, the modal, status menu, assignee
+  picker, comments pane, the `_on_mouse` branch, `HELP_JIRA_SECTIONS`,
+  settings items, `_maybe_auto_refresh` Jira interval, `--tab jira` render
+  path in `main()`, `--jira-from-cache`, `--hyperlinks`.
+- **`scripts/cb-agents-helper.py`**: `env_value()` (moved from the dash),
+  `read_jira_pins`, `JIRA_LINK_KEYS` sidecar handling shared with
+  `agents-cli doctor` / `link` / `jira-for` (phase 5/7),
+  `prune_jira_links_cache` on archive / delete.
+- **`cb`**: `jira)` case (`--render --tab jira --jira-from-cache "$@"`), the
+  help row, and `jira` added to the no-setup-check list on line ~763.
+- **`CLAUDE.md`**: the runtime-state paragraph gains the Jira cache, pins
+  and columns files; the file-map table gains `scripts/cb-agents-jira.py`.
+
+Why a separate module and not the helper: the helper is imported by the CLI
+for every subcommand (`list`, `tag`, …); loading HTTP / Jira code there slows
+and widens every call for no benefit, and the helper is already 2.9k lines.
+The dash imports the new module the same way it imports the helper
+(`_spec = spec_from_file_location("jira", SCRIPT_DIR / "cb-agents-jira.py")`),
+and the helper imports it lazily inside the two CLI subcommands that need it.
+
+### 4.2 Tab state object
+
+```python
+# Dashboard.__init__
+self.jira = _jira.JiraState(
+    cache=_jira.load_jira_cache(),           # dict from §2.5 (or fresh)
+    pins=_jira.load_jira_pins(self.jobs_dir),  # {"pinned","current","watched"}
+    columns=_jira.load_columns_config(),      # §2.6
+    hidden=set(prefs.get("jira_hidden_columns", [])),
+    collapsed=set(prefs.get("jira_collapsed_columns", [])),
+)
+self.jira_col, self.jira_row = 0, {}          # cursor
+self.jira_hscroll, self.jira_vscroll = 0, {}
+self.jira_expanded = set()
+self.jira_ghosts_session = set()
+self.jira_board = {}                          # build_board() output, rebuilt in _rebuild_rows
+self.jira_hits = []                           # mouse hit boxes from the last draw
+self._jira_thread = self._jira_result = None  # background sync
+self._jira_announce = False
+self.jira_error = ""
+```
+
+`JiraState` is a small dataclass-like holder in the module so tests can build
+one without a `Dashboard`. `_rebuild_rows` on the Jira tab sets
+`self.rows = []` (nothing row-based) and `self.jira_board = build_board(…)`;
+`_settle_cursor` / `_clamp_scroll` are skipped and `_jira_clamp()` keeps
+`jira_col` / `jira_row` inside the board (a card that vanished moves the
+cursor to the next card in the column, else the previous, else the nearest
+non-empty column - the `_settle_cursor` rule in two dimensions).
+
+### 4.3 `--render --tab jira`
+
+`main()` grows a branch next to the PRs one: `--jira-from-cache` reads the
+cache (prints `No Jira cache yet - open ./cb agents and press 3` to stderr
+when absent), otherwise runs a full sync synchronously and saves it. Output
+is one section per visible column (kanban side-by-side is unreadable in a
+pipe) in `JIRA_COLUMNS` order:
+
+```
+## In Progress (7)
+  PAYM-17456  Bug  Major     3d  Fix webhook retries for 3DS declines        MC#2674✓  jobs:2
+  …
+```
+
+`--hyperlinks auto|always|never` (default `auto` = when stdout is a tty)
+wraps the key in OSC 8 (`\x1b]8;;<url>\x1b\\KEY\x1b]8;;\x1b\\`), the same
+sequence `my-jira-tickets.sh` emits. `--render-json` prints the board as
+`{col_id: [card]}`. `--filter` applies the same grammar as `/`. `./cb jira`
+= `--render --tab jira --jira-from-cache` plus pass-through args.
+
+### 4.4 Env overrides
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `CB_AGENTS_JIRA_CACHE` | `~/.claude/aiw-agents-jira.json` | cache file |
+| `CB_AGENTS_JIRA_COLUMNS` | `~/.claude/aiw-jira-columns.json` | status → column map |
+| `CB_AGENTS_JIRA_BASE_URL` | `https://cloudbeds.atlassian.net` | tests / other sites |
+| `CB_AGENTS_JIRA_REFRESH_SECS` | `120` | incremental interval on the tab; 0 = off |
+| `CB_AGENTS_JIRA_FULL_SYNC_SECS` | `900` | full sync interval |
+| `CB_AGENTS_JIRA_DONE_DAYS` | `14` | Done window (pref wins when set) |
+| `CB_AGENTS_JIRA_GHOST_TTL_MINS` | `10` | keep-visible TTL (pref wins) |
+| `CB_AGENTS_ENV_FILE` | workspace `.env` | already exists; credentials |
+| `CB_AGENTS_JIRA_NOTIFY` | `1` | desktop notifications for watched tickets (phase 7); 0 = off |
+
+Tests set `CB_AGENTS_JIRA_CACHE`, `CB_AGENTS_JIRA_COLUMNS` and
+`CB_AGENTS_ENV_FILE` to temp paths in `unit.test.ts` (next to the existing
+`CB_AGENTS_PR_LINKS_CACHE` line) so no suite reads the real `.env` or writes
+the real cache.
+
+### 4.5 Test strategy
+
+Python `unittest` suites under `tests/cb-agents/`, each run by one `it(...)`
+in `unit.test.ts` (`execaSync("python3", [SUITE])`, `expect(stderr)
+.toContain("OK")`), the pattern every `test_dash_*.py` uses:
+
+- `tests/cb-agents/fake_jira.py` (shared helper, not a suite): a scripted
+  in-process Jira. `FakeJira(issues=[…], transitions={…}, editmeta={…},
+  users=[…])` records every request (`fake.calls`: method, path, query,
+  body) and answers from its tables; `fake.fail_next(status, body)` and
+  `fake.rate_limit(retry_after)` script errors. It plugs in as the client's
+  `opener` (returns an object with `status`, `headers`, `read()`), so
+  `JiraClient` is exercised end-to-end including auth header, query encoding
+  and pagination. A second mode starts it as a real `http.server` on
+  `127.0.0.1:0` for the three tests that need the actual socket path
+  (timeouts, connection refused, `CB_AGENTS_JIRA_BASE_URL`).
+- `test_jira_client.py` (phase 1): auth header; `search` paging with
+  `nextPageToken` / `isLast`; 401 → `kind=auth`; 429 + `Retry-After` →
+  `retry_at`, no second call; `X-RateLimit-Remaining: 0`; transport error →
+  `JiraError`; `transition`, `assign`, `update_fields` bodies; `set_description`
+  sends the wiki string; `add_comment`; `assignable_users` query.
+- `test_jira_board.py` (phase 1, grows): `normalize_issue` on a captured
+  v2 payload fixture (`fixtures/jira-issue-v2.json`, scrubbed); every
+  default status → column, Flagged → blocked with status badge, unknown
+  done-category → done, unknown other → other; columns file override and
+  defaults back-fill; `build_board` ordering (current → pinned → rank),
+  hidden / empty columns, filter tokens; `card_lines` at widths 24 / 40 / 60
+  with badge dropping; `render_wiki_lines`; `plan_sync` / `merge_sync`
+  (ghost creation on reassign / resolve / unwatch, TTL expiry, `H` hidden
+  cleared on `updated` change); `dedupe_transitions` on the real PAYM list;
+  `format_board_plain` with and without OSC 8.
+- `test_dash_jira.py` (phase 1, grows): a `make_dash(tab=TAB_JIRA)` like
+  the one in `test_dash_prs.py` with a `FakeJira` client injected
+  (`d.jira.client = …`); tab switch and `_tab_state` round trip; `3` / `]`;
+  arrow navigation across unequal columns and `Tab`; Space + `_jira_targets`;
+  `o` uses the injected opener; `/` filter; `r` / `R` plan the right sync and
+  `_poll_jira_sync` applies it keeping the cursor; hidden columns setting
+  round-trips through a temp prefs file; `?` sections contain every footer
+  key; `draw()` smoke on a `Mock` screen at 80 / 120 / 200 columns (no
+  exceptions, every column header written); `--render` text and JSON via
+  `main()` with `CB_AGENTS_JIRA_CACHE` pointing at a fixture.
+- Later phases extend `test_dash_jira.py` (or split `test_dash_jira_edit.py`,
+  `test_dash_jira_modal.py`, `test_dash_jira_links.py` when a file passes
+  ~600 lines): the editor is driven with the key-feeding `FakeScreen` used
+  by `test_dash_editor_history.py`; the status menu / picker / modal loops
+  are driven by scripted `_getch` sequences; every write asserts the exact
+  request the fake recorded and the optimistic + rollback paths.
+- Live smoke (manual, noted in each phase's status section as the existing
+  docs do): `./cb agents`, `3`, move, `e`, `s` on a scratch ticket - never
+  part of the vitest run.
+
+`npx vitest run --project cb-agents` must stay green after every phase; the
+baseline today is 174/174 (per `todo-agents-dashboard.md`).
+
+## 5. Additional features
+
+Each is a paragraph: UI location, data source, persistence. Phase numbers
+refer to §6.
+
+### 5.1 Ticket ↔ job ↔ PR bridge (phase 5)
+Reuses the Jira-key bridge. `jira_links_map(jobs, sidecar, issues, prs)`
+returns `{key: {"jobs": [(job_id, source)], "prs": [(url, source)]}}`: a job
+links to a ticket when its sidecar `jiraLinks` names the key (`manual`), its
+name / prompt contains the key (`name`), or the branch in its `cwd` does
+(`branch`; `branch_of_cwd` already exists) - `jiraUnlinks` removes an auto
+link; a PR links when its title or `head_ref` contains the key (the existing
+`_jira_pr_index`). Cards show the first PR label with CI glyph and `⚙N`; the
+modal lists all. The Jobs tab gains a `jira:` filter token (`jira:PAYM-17456`,
+`jira:any`, `jira:none`) and the PRs tab's `/` matches ticket keys through the
+same map. Persistence: sidecar lists; the derived map is recomputed in
+`_recompute_pr_links` (it already walks jobs + PRs) so there is no new cache.
+
+### 5.2 PR state on the card (phase 5)
+From `aiw-agents-prs.json` only (no extra GitHub calls): the first linked
+PR's `ci` / `review_decision` / `mergeable` through `pr_checks_text` logic
+reduced to one glyph (`✓` green mergeable, `✗` red, `●` yellow pending, `·`
+unknown) plus `A`/`C` when reviewed; a merged PR (tombstoned in the Slack
+store, or absent from an open-PR fetch while linked manually) shows `⇡`.
+Cards whose ticket is In Review with no PR get a dim `no PR` hint in the
+badge slot - the mismatch `/cb-squad-reports:reviews` nags about.
+
+### 5.3 Dispatch a job from a ticket (phase 5)
+`n`: `implement_prompt(issue, prs)` builds
+`[<KEY>] Implement <KEY>: <summary>\n\nJira: <url>\nStatus: … · Priority: … ·
+Type: …\nLinked PRs: …\n\n## Description\n<wiki text>` - the `[KEY]` prefix
+is a valid `cb bg` category (`JIRA_KEY_RE` in `scripts/cb-bg`) and
+`split_category` keeps it as the job category, so the job auto-links back by
+name. When `/implement-ticket` is in `discover_skills()` the first line is
+`/implement-ticket <KEY>` instead and the ticket text follows as context.
+One target opens `_edit_and_launch` pre-filled (editable, images allowed);
+several confirm and launch one job each. `Ctrl-N` does the same through
+`_launch_devin`. The new job gets `jiraLinks: [KEY]` in its sidecar entry via
+`_launch_job(..., link_jira_key=KEY)` (a sibling of `link_pr_url`).
+Persistence: sidecar; prompt history records the prompt as usual.
+
+### 5.4 Filter presets (phase 6)
+`F` opens a picker (the group-mode picker layout) with sections Project
+(keys seen in the cache with counts), Sprint (`active` / `future` / `none` /
+each sprint name seen), Type, and Scope (mine / watched / ghosts / all).
+Choosing one sets the corresponding filter token(s) in `self.search` (so the
+filter line shows `proj:PAYM sprint:active` and `/` can refine it). The last
+preset is remembered in `jira_filters` and re-applied on start; `Esc` in the
+picker clears the preset. Data source: the cached issues only.
+
+### 5.5 Priority, type, age colouring and stale indicator (phase 6)
+Key colour by priority: Blocker / Critical red bold, Major yellow, Standard
+default, Minor / Trivial dim. Type glyphs as in §3.2. Age (`updated`) dim
+under 2 days, default 2-7 days, yellow over 7, and `◷` plus red age when a
+ticket in `progress` / `review` has not been updated for `JIRA_STALE_DAYS` =
+5 (`S` → "Jira: stale after N days"). Ghosts and hidden-soon tickets dim.
+Blocked column cards get a red `⚑`. All of it in `card_lines` as
+`(text, tone)` segments so `--render` can map tones to ANSI the way
+`format_pr_row_plain` does.
+
+### 5.6 Board ergonomics (phase 6)
+`x` collapses the cursor column to a 3-cell count strip (and `x` again
+expands it; a click on the strip expands); persisted in
+`jira_collapsed_columns`. `S` → "Jira columns" lists every column with `[✓]`
+visible, `[-]` collapsed, Space cycles, and an `e` sub-screen edits a column's
+status list in a single-line editor (comma-separated) and writes the columns
+file. `S` → "Jira: sort within column" = rank (default) / priority / updated
+/ created, pref `jira_sort`; `s` is taken, so sorting lives in settings and
+in a click on the board's title-row `sort:` label. `O` opens every ticket in
+the cursor column after a confirm. `jira_hide_empty_columns` toggle in `S`.
+
+### 5.7 Comments (phase 2)
+`v` opens `_jira_comments(key)`: a scrollable full-screen pane (the
+`_view_thread` loop with a static list) showing the newest 25 comments
+(`author · age`, body through `render_wiki_lines`), newest last, `G` jumps to
+the end; `a` opens the prompt editor (`Add comment — PAYM-17456`, multiline,
+wiki hint) and `POST`s it; the pane refreshes from the response. Comments are
+cached per key with `fetched_at` and re-fetched when older than 5 minutes or
+on `r` inside the pane. The modal's Comments section is the same data,
+limited to the last 3.
+
+### 5.8 Watching tickets not assigned to me (phase 7)
+`w` toggles the cursor ticket in `watched`; `W` prompts for a key (or a Jira
+URL - the key is extracted), validates it with one `GET /issue/{key}?fields=
+summary`, adds it and triggers an incremental sync. Watched tickets join the
+base query through `key in (…)`, carry `👁` and show their assignee's first
+name on line 1 (`👁 jane`). Unwatching a ticket that is not mine turns it
+into a ghost (`unwatched`) so it fades out rather than vanishing. The
+`F` Scope preset isolates them.
+
+### 5.9 Sprint join on In Progress / In Review (phase 7)
+Cloudbeds convention: a ticket moving to In Progress or In Review joins its
+project's active sprint. When `S` → "Jira: add to active sprint on In
+Progress / In Review" is on (default **on**, confirm-per-transition the first
+time per session), a transition into those two columns looks up the active
+sprint - from the issue's own `sprint` field if active, else from another
+cached issue of the same project with an active sprint, else
+`GET /rest/agile/1.0/board?projectKeyOrId=` → `/sprint?state=active` (cached
+per project for an hour) - and calls `POST /rest/agile/1.0/sprint/{id}/issue`.
+Failure is a flash, never a rollback of the transition.
+
+### 5.10 `./cb jira` and OSC 8 (phase 1)
+Described in §4.3. `./cb jira --filter 'proj:PAYM sprint:active'` is the
+non-interactive view; `./cb jira --json` for scripts; links clickable in
+iTerm2.
+
+### 5.11 Desktop notifications for watched tickets (phase 7)
+After each sync, `notifications_for(before, after, watched ∪ pinned ∪
+current)` yields `(key, "In Review → Staged")` for status changes and `(key,
+"assigned to Jane Doe")` for assignee changes on those tickets. Delivered
+through `terminal-notifier -title "PAYM-17456 → Staged" -subtitle "<summary>"
+-open "<url>"` when it is installed (the same binary
+`notification-redirect.sh` relies on), else `osascript -e 'display
+notification …'` via the dash's `_osascript`; at most one notification per
+key per 10 minutes; `CB_AGENTS_JIRA_NOTIFY=0` or the `S` toggle silences
+them. Notifications fire only from syncs the dash performed (never from
+`--render`).
+
+### 5.12 Hygiene (phase 7)
+`agents-cli doctor` gains: dead `jiraLinks` (key no longer in the cache and
+a one-shot `GET` says 404), ghosts past TTL still in the cache, `hidden`
+entries older than 30 days, `watched` keys that 404; `--fix` prunes them.
+`agents-cli link <job> <KEY>` / `unlink` and `agents-cli jira-for <job>`
+(prints the job's first linked key) so skills can register the ticket they
+work on - the counterpart of the PR `link` idea in
+`todo-agents-pr-job-links.md`. Archive / delete prune the job's `jiraLinks`.
+
+### 5.13 Dropped
+- An embedded Jira *create ticket* form - the spec skills own creation and
+  the required-field matrix per project is large.
+- Rank / drag-and-drop ordering inside a column - mouse drag is unreliable
+  in curses and `/pm:jira-rank` exists.
+- Time tracking / worklogs, attachments, issue links editing - read-only in
+  the modal with "edit in browser".
+- Per-transition screens with required fields inside the TUI - flash + open
+  in browser (see §7).
+
+## 6. Implementation phases
+
+Each phase is one PR against `main` of ai-workspace, ends with
+`npx vitest run --project cb-agents` green and `./cb agents` working on all
+three tabs, and appends a dated status section to this file.
+
+### Phase 1 - data layer + read-only kanban tab + `./cb jira`
+
+Files: `scripts/cb-agents-jira.py` (new), `scripts/cb-agents-dash.py`,
+`scripts/cb-agents-helper.py` (`env_value`), `cb`, `CLAUDE.md`,
+`tests/cb-agents/fake_jira.py`, `tests/cb-agents/fixtures/jira-issue-v2.json`,
+`tests/cb-agents/test_jira_client.py`, `test_jira_board.py`,
+`test_dash_jira.py`, `tests/cb-agents/unit.test.ts`.
+
+Build: `JiraClient` (get / search paging / myself; error kinds; 429 and
+rate-limit headers), `normalize_issue`, columns config + defaults + the
+status → column map with Flagged → blocked, `build_board`, `card_lines`,
+`render_wiki_lines` (needed for nothing on screen yet but used by `--render`
+of nothing - defer to phase 2 if time is short), cache load / save,
+`plan_sync` / `merge_sync` (full + incremental; ghost *detection* lands here
+but ghosts are simply kept visible for the session - the TTL / `H` rules are
+phase 3), `format_board_plain` + OSC 8. Dash: `TAB_JIRA`, `3`, tab strip,
+`_tab_state` fifth slot, `JiraState`, background sync on first show + `r` /
+`R` + `_maybe_auto_refresh` interval, `_draw_jira` with horizontal scroll and
+per-column vertical scroll, `_handle_jira_key` with navigation, Space, `o`,
+`y` / `Y`, `/` (free text + `-word`), `S` → "Jira columns" (hide / show
+only), `HELP_JIRA_SECTIONS`, footer, mouse: header click, card click (opens
+the browser for now), wheel. `main()`: `--tab jira`, `--jira-from-cache`,
+`--hyperlinks`; `cb jira`.
+
+Acceptance: `./cb agents --tab jira` shows the user's tickets in the right
+columns within 100 ms from cache and refreshes in the background; a missing
+token shows the one-line hint and makes no call; `./cb jira` prints the
+sections with clickable keys in iTerm2; hidden columns persist across
+restarts; 401 / 429 / offline each degrade as §2.5 says; the Jobs and PRs
+tabs are unchanged (`test_dash_prs.py`, `test_dash_nav.py` pass untouched).
+
+Tests: the phase-1 lists in §4.5 (client ≥ 12 cases, board ≥ 25, dash ≥ 20),
+all wired into `unit.test.ts`; `CB_AGENTS_JIRA_*` / `CB_AGENTS_ENV_FILE` set
+at the top of `unit.test.ts`.
+
+### Phase 2 - description in place + comments
+
+Files: `cb-agents-jira.py` (`set_description`, `comments`, `add_comment`,
+`render_wiki_lines` final, media warning detector), `cb-agents-dash.py`
+(`e` / `E` / `←`, `D`, `v`, hint constants), `test_jira_board.py`,
+`test_dash_jira.py` (or `test_dash_jira_edit.py`).
+
+Build: §3.5 expand and edit including the conflict guard and the error
+reopen; §5.7 comments pane. Card heights become variable: `_draw_jira` and
+the hit list handle expanded cards; `jira_vscroll` clamps on line counts.
+
+Acceptance: `e` shows the description under the card without moving other
+columns; `D` round-trips a description through the fake with the exact
+`{"fields": {"description": "<text>"}}` body and the rolled-back path on
+400; `v` lists comments newest last and `a` posts one; an unchanged edit
+makes no request.
+
+Tests: render cases for headings / lists / code / links / rules; expand
+toggles and `E`; editor save / no-change / error-reopen / conflict reload;
+comments fetch + cache TTL + post.
+
+### Phase 3 - status transitions, assignee, keep-visible rules
+
+Files: `cb-agents-jira.py` (`transitions`, `dedupe_transitions`,
+`transition`, `assign`, `assignable_users`, `ghost_visible`, ghost
+bookkeeping in `merge_sync`, `hidden` handling, `assignees_recent`),
+`cb-agents-dash.py` (`s` + click, `a` / `A`, `H`, status menu, picker with
+`fetch` callback in `_fuzzy_pick`, bulk confirm paths, settings "Jira: ghost
+TTL" and "Jira: done window"), tests.
+
+Build: §3.7 and §3.8 in full; the three visibility rules and their
+combination; `jira_ghosts_session`; the settings items.
+
+Acceptance: `s` lists destinations once each (the PAYM duplicate case),
+applies the transition, moves the card and keeps the cursor on it; a failed
+transition rolls the card back; `a` finds a user by typing and the ticket
+turns into a dim `↷ jane` ghost that survives a restart within the TTL and
+disappears on `H`; bulk `s` / `a` with 3 selected tickets confirms once and
+issues three requests.
+
+Tests: dedupe on the real transition list fixture; optimistic + rollback;
+intersection menu for multi-select; picker ordering and debounced fetch;
+ghost matrix (session × TTL × H × restart) as a table-driven test; `A`.
+
+### Phase 4 - ticket detail modal
+
+Files: `cb-agents-jira.py` (`editmeta` cache, `editable_fields(editmeta)`
+→ widget descriptors, `build_update_body(pending, editmeta)`),
+`cb-agents-dash.py` (`_jira_modal`, widgets, `[`/`]` paging, Enter rebinding
+from browser to modal, click on key / summary), tests
+(`test_dash_jira_modal.py`).
+
+Build: §3.6 in full.
+
+Acceptance: Enter opens the modal on the cursor ticket; summary, priority,
+labels, Flagged (multicheckboxes), Quality Check (multiselect), Red Alert?
+(select) and Feature Flag (textfield) are editable; one Save sends one PUT
+whose body matches the fake's expectation (`fields` + `update.labels`
+add/remove); read-only fields say so; Esc with pending changes asks; status
+and assignee open the phase-3 menus from inside the modal.
+
+Tests: widget derivation from the captured PAYM editmeta fixture (schema →
+widget per field, `operations == []` → read-only); body builder for each
+widget type; modal key loop: stage, save, discard, paging; click map.
+
+### Phase 5 - jobs and PRs bridge, dispatch
+
+Files: `cb-agents-jira.py` (`jira_links_map`, `implement_prompt`),
+`cb-agents-dash.py` (card badges, `n` / `Ctrl-N` / `L` / `P` / `J`,
+`_launch_job(link_jira_key=)`, Jobs-tab `jira:` token, PRs-tab filter
+through the map, `_recompute_pr_links` extension), `cb-agents-helper.py`
+(`jiraLinks` prune on archive / delete), tests (`test_dash_jira_links.py`).
+
+Build: §5.1, §5.2, §5.3; the modal's Links section.
+
+Acceptance: a job named `[PAYM-17456] …` and a PR titled `… PAYM-17456 …`
+both show on the card without any manual step; `L` links / unlinks through
+the sidecar; `n` on a ticket opens the editor with the generated prompt and
+the launched job carries `jiraLinks: ["PAYM-17456"]` and category
+`PAYM-17456`; `P` opens the PRs; `J` lands on the Jobs tab with
+`jira:PAYM-17456` in the filter; `jira:none` on the Jobs tab lists jobs with
+no ticket.
+
+Tests: map building from jobs / sidecar / PR cache fixtures with every
+source and unlink; prompt text with and without `/implement-ticket`
+installed; launch argv and sidecar write (the `_launch_job` seam the PR fix
+tests use); token filter on the Jobs tab; PRs-tab filter by key.
+
+### Phase 6 - prioritise, colour, filter presets, board ergonomics
+
+Files: `cb-agents-jira.py` (sort modes, tones, token grammar completion,
+collapsed columns in `build_board`), `cb-agents-dash.py` (`c` / `t` / `p` /
+`+` / `-`, `jira-pins.json`, `F` picker, `x`, `O`, settings sub-screens
+for columns editing / sort / stale days / card lines / hide-empty), tests.
+
+Build: §5.4, §5.5, §5.6, the rest of the `/` tokens, pins.
+
+Acceptance: pinned / current cards hoist within their column and persist;
+`F` sets and remembers a preset; priority / age / stale colouring visible in
+the TUI and as ANSI in `./cb jira`; `x` collapses a column and the board
+re-flows; `S` edits a column's status list and the file round-trips.
+
+Tests: pins file round trip and hoist order; every token; tone mapping;
+collapse + hscroll interplay at 80 columns; settings sub-screens with a
+temp prefs file (the `test_dash_settings.py` approach).
+
+### Phase 7 - watching, notifications, sprint join, hygiene
+
+Files: `cb-agents-jira.py` (`notifications_for`, agile sprint helpers),
+`cb-agents-dash.py` (`w` / `W`, notification dispatch, sprint-join setting),
+`cb-agents-helper.py` + `scripts/cb-agents` (`doctor` checks, `link` /
+`unlink` / `jira-for` subcommands), `tests/cb-agents/test_cli_doctor_jira.py`,
+`test_dash_jira.py` additions, `CLAUDE.md`.
+
+Build: §5.8, §5.9, §5.11, §5.12.
+
+Acceptance: a watched ticket shows with `👁` and its assignee, unwatch fades
+it out as a ghost; a status change on a watched ticket between two syncs
+produces exactly one notification (fake notifier records it) with the URL
+as the click target; moving a ticket to In Progress with the setting on
+adds it to the active sprint through the agile endpoint (fake records the
+call) and a failure there leaves the transition in place; `agents-cli
+doctor` reports and `--fix` prunes dead links and stale ghosts; `agents-cli
+link <job> PAYM-1` writes `jiraLinks`.
+
+Tests: notification diffing and throttling; sprint lookup order (own field →
+sibling issue → board API) and failure isolation; doctor checks as in
+`test_cli_doctor_prs.py`; CLI link / unlink / jira-for.
+
+## 7. Assumptions and open questions
+
+Decisions taken without being able to ask:
+
+- **REST v2 over v3** for all issue traffic (§2.2) to avoid writing an ADF
+  converter; confirmed live that v2 `search/jql`, `user/assignable/search`
+  and the agile board endpoint answer 200 with the user's token. If Atlassian
+  announces a v2 sunset, the client boundary is the switch point.
+- **"Blocked" is derived from `Flagged = Impediment`** (plus any status
+  literally named Blocked / On Hold); PAYM has no Blocked status. A flagged
+  ticket leaves its status column for Blocked and carries its status as a
+  badge. Toggle `blocked_by_flag: false` in the columns file to keep flagged
+  tickets in their status column with a `⚑`.
+- **"Stage/Staging" is one column** holding both `Staged` and `Staging`
+  (both are live in PAYM today), plus the QA-flavoured statuses.
+- **Done window = 14 days** by resolution date; `Done - Deployed` and
+  `Closed` count as Done.
+- **"Other" is a visible ninth column** rather than an invisible bucket,
+  because 16 of the user's 72 tickets sit in Product Definition / In
+  Refinement / Pending / Backlog today.
+- **Enter opens the modal, `o` the browser** - the PRs tab's Enter opens
+  the browser only because it has no detail view. Phase 1 binds Enter to
+  the browser until the modal exists (phase 4), then rebinds.
+- **The Jira tab has its own keymap** (`_handle_jira_key`), so `a` / `s` /
+  `x` / `w` / `d` mean Jira things there; capitals for the two destructive-ish
+  keys (`D` edit, `H` hide).
+- **Status and assignee apply immediately**; the modal stages everything
+  else for one PUT. Mixing both in one "save" would need transition-screen
+  handling.
+- **Keep-visible = (session OR TTL) AND NOT hidden**, TTL 10 minutes,
+  persisted in the cache; pinned / current / watched never ghost.
+- **Field ids** (`customfield_10100` Flagged, `customfield_10105` Sprint,
+  `customfield_12021` Feature Flag) are the Cloudbeds site's, confirmed on
+  PAYM-17456; they are overridable in the columns file.
+- **Description is fetched with the list** (one search, no per-ticket GET on
+  expand); editmeta and comments are lazy.
+- **No Jira write without a keypress**; the only automatic writes are the
+  optional sprint join (§5.9, confirmed per session) and nothing else.
+- **Multi-select semantics**: status / assign / open / copy / pin / link /
+  dispatch act on the selection; expand / edit / modal / comments act on the
+  cursor and say so.
+- **Transition screens with required fields are not handled in the TUI**;
+  the dash flashes the missing field and `o` finishes in the browser.
+- **Sprint-join default on** because it is the written Cloudbeds convention;
+  it asks the first time per session.
+- **No new dependencies**: `urllib`, `json`, `threading`, `curses` only, as
+  the dash today.
+
+Open questions for whoever reviews phase 1:
+
+1. Should the `Other` column be hidden by default for users whose boards are
+   small, or should `jira_hide_empty_columns` be enough? (Plan: visible,
+   auto-hidden when empty.)
+2. Is a 2-line card the right default, or should wide terminals (≥ 200
+   cells) default to 1 line? (Plan: 2, pref to change.)
+3. Should `n` prefer `/implement-ticket` or `/cb:tandem` when both are
+   installed? (Plan: `/implement-ticket`, then a plain prompt; `tandem`
+   assigns and transitions on its own, which the dash user may not want.)
+4. Transition screens: worth a generic required-fields prompt in a later
+   phase (`Resolution` is the common one on Done / Closed)?
+5. Should the incremental sync also run while the Jobs tab is active at the
+   120 s cadence, for fresher card badges on the Jobs tab's future
+   `Ticket` column? (Plan: 600 s off-tab.)
+6. Cache the whole wiki description for every ticket - fine at 72 tickets;
+   if someone has 500, cap descriptions at 8 KB each and fetch the rest on
+   expand.
+
+## Status — 2026-10-08 — step 1: plan the Jira tab
+
+Wrote this document from a read of `CLAUDE.md`, the three sibling todo docs,
+the tab / keymap / prefs / picker / editor / render / mouse / auto-refresh
+code paths in `scripts/cb-agents-dash.py`, the `.env` reader, sidecar and
+`JIRA_KEY_RE` bridge in `scripts/cb-agents-helper.py`,
+`.claude/skills/my-jira-tickets/my-jira-tickets.sh`, and the vitest wiring
+in `tests/cb-agents/unit.test.ts` + `test_dash_prs.py`.
+
+Verified against Jira with read-only GETs using the `.env` credentials (no
+ticket was modified; probe files were deleted): the statuses actually on the
+user's board (72 tickets; no `Blocked` status exists in PAYM, `Flagged =
+Impediment` is the blocked marker; `Staged` and `Staging` both exist;
+`Done - Deployed` and `Closed` are done-category), the `editmeta` shape and
+field ids (`customfield_10100` multicheckboxes Flagged, `customfield_10105`
+Sprint, `customfield_12021` Feature Flag, `Quality Check` multiselect,
+`Red Alert?` select), the duplicate-destination transition list (`In Review`
+id 91 and `In Review (2)` id 201), that v3 returns ADF and v2 returns wiki
+markup strings for `description`, that `/rest/api/{2,3}/search/jql` pages
+with `nextPageToken` / `isLast` (no `total`), and that
+`user/assignable/search` and `/rest/agile/1.0/board` answer 200.
+
+Decisions the next step must keep: REST v2 (wiki markup) throughout, a new
+curses-free `scripts/cb-agents-jira.py` module imported like the helper, a
+tab-scoped keymap, Blocked derived from Flagged, the 14-day Done window, the
+(session OR TTL) AND NOT hidden visibility rule, and the seven phases in §6 -
+phase 1 is the data layer + read-only board + `./cb jira`, each later phase is
+one PR verifiable with `npx vitest run --project cb-agents`.
+
+Nothing was committed. Next: step 2 turns §6 into a `./cb chain` prompt file
+(one step per phase, each step pointed at this document).
