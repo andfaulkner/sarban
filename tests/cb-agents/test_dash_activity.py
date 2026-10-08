@@ -155,7 +155,7 @@ class TranscriptLastTs(unittest.TestCase):
         self.assertAlmostEqual(self.ts(), NOW + 60, places=3)
 
     def test_partial_first_line_in_tail_is_dropped(self):
-        pad = [NOW - 9000] * 1000
+        pad = [NOW - 9000] * 1200
         write_jsonl(self.path, pad)
         with open(self.path, "a") as f:
             f.write(json.dumps({"timestamp": iso(NOW - 30)}) + "\n")
