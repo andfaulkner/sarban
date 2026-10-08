@@ -91,6 +91,8 @@ ROW_GROUP_HEADER = "group_header"
 ROW_JOBGROUP_HEADER = "jobgroup_header"
 ROW_JOBGROUP_MEMBER = "jobgroup_member"
 ROW_SEPARATOR = "separator"
+ROW_JOB_PR = "job_pr"
+JOB_ROW_KINDS = (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
 
 # Plain 1-cell glyph (not an emoji) so libc wcwidth and the terminal agree.
 JOBGROUP_HEADER_GLYPH = "▣"
@@ -348,12 +350,18 @@ HEADER_SEGMENTS = [
     (" Age ", "age", "age"),             # 4-char right-aligned age + space
     ("  Mem ", "mem", "mem"),            # 5-char right-aligned RSS + space
     ("Pin ", None, "pin"),               # 2-cell pin glyph + 2 spaces
-    ("PRs                 ", None, "prs"),  # first 2 linked PRs (19 cells) + space
+    ("PRs      ", None, "prs"),       # linked-PR count (8 cells) + space
     ("Category     ", "category", "category"), # 12-char category + space
     ("Name", "name", None),
 ]
 
-PRS_COL_CELLS = 19
+PRS_COL_CELLS = 8
+
+
+def format_pr_count(n, expanded=False):
+    if not n:
+        return ""
+    return f"{'▾' if expanded else '▸'} {n} PR{'s' if n != 1 else ''}"
 
 HIDEABLE_COLUMNS = [
     ("icon", "Icon"),
@@ -424,7 +432,10 @@ def job_row_parts(row, width, hidden=None):
         else:
             mid += "    "
     if "prs" not in hidden:
-        prs = fit_cells(row.get("prs_text", ""), PRS_COL_CELLS)
+        prs = fit_cells(
+            format_pr_count(len(row.get("prs", [])), row.get("prs_expanded", False)),
+            PRS_COL_CELLS,
+        )
         mid += prs + " " * (PRS_COL_CELLS - display_width(prs) + 1)
 
     if row.get("kind") == ROW_CHAIN_STEP:
@@ -920,6 +931,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
         "pid": job.get("_pid"),
         "prs": prs,
         "prs_text": format_job_prs(prs, pr_abbrevs or {}, job_sources),
+        "pr_sources": job_sources,
     }
 
 
@@ -930,6 +942,7 @@ def prepare_rows(
     current_set=None, mem_map=None,
     groups=None, expanded_groups=None,
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
+    expanded_job_prs=None, pr_titles=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
@@ -968,14 +981,49 @@ def prepare_rows(
     enriched = _sort_enriched(enriched, sort_key)
 
     if group_mode == "chain":
-        return _build_chain_rows(
+        rows = _build_chain_rows(
             enriched, expanded_chains, groups, expanded_groups
         )
-    if group_mode in ("category", "date", "state"):
-        return _build_grouped_rows(
+    elif group_mode in ("category", "date", "state"):
+        rows = _build_grouped_rows(
             enriched, group_mode, groups, expanded_groups
         )
-    return _build_none_rows(enriched, expanded_chains, groups, expanded_groups)
+    else:
+        rows = _build_none_rows(
+            enriched, expanded_chains, groups, expanded_groups
+        )
+    return attach_job_pr_rows(rows, expanded_job_prs or (), pr_titles)
+
+
+def job_pr_row(parent, url, title=""):
+    m = PR_URL_RE.search(url)
+    repo, number = (m.group(2), m.group(3)) if m else ("", "")
+    return {
+        "kind": ROW_JOB_PR, "id": f"jobpr:{parent['id']}:{url}",
+        "job_id": parent["id"], "url": url, "repo": repo, "number": number,
+        "title": title,
+        "source": parent.get("pr_sources", {}).get(url, "manual"),
+        "name": f"{repo}#{number}", "selectable": True,
+        "indent": parent.get("indent", 0), "state": "", "date_display": "",
+        "age": "", "mem": "", "category": "", "pinned": False,
+        "current": False,
+    }
+
+
+def attach_job_pr_rows(rows, expanded_job_prs, pr_titles=None):
+    pr_titles = pr_titles or {}
+    out = []
+    for row in rows:
+        out.append(row)
+        if row["kind"] not in JOB_ROW_KINDS:
+            continue
+        row["prs_expanded"] = bool(row.get("prs")) and row["id"] in expanded_job_prs
+        if row["prs_expanded"]:
+            out.extend(
+                job_pr_row(row, url, pr_titles.get(url, ""))
+                for url in row["prs"]
+            )
+    return out
 
 
 def _make_separator():
@@ -1106,6 +1154,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "updated": e.get("updated", ""),
         "prs": e.get("prs", []),
         "prs_text": e.get("prs_text", ""),
+        "pr_sources": e.get("pr_sources", {}),
     }
 
 
@@ -1753,6 +1802,8 @@ def format_row_plain(row, max_name=55, hidden=None):
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
         return f"{icon_part}  {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
+    if row["kind"] == ROW_JOB_PR:
+        return "".join(job_pr_row_parts(row, 120)).rstrip()
     parts = [icon_cell_for_row(row)] if icon_visible else []
     parts.append(row_indent(row))
     if "id" not in hidden:
@@ -1770,7 +1821,10 @@ def format_row_plain(row, max_name=55, hidden=None):
         pin = "C" if row.get("current") else ("P" if row["pinned"] else " ")
         parts.append(f"{pin} ")
     if "prs" not in hidden:
-        parts.append(f"{fit_cells(row.get('prs_text', ''), PRS_COL_CELLS):{PRS_COL_CELLS}s} ")
+        count = format_pr_count(
+            len(row.get("prs", [])), row.get("prs_expanded", False)
+        )
+        parts.append(f"{fit_cells(count, PRS_COL_CELLS):{PRS_COL_CELLS}s} ")
     if "category" not in hidden:
         if row.get("kind") == ROW_CHAIN_STEP:
             cat = CHAIN_CATEGORY_GLYPH
@@ -1886,6 +1940,22 @@ def _load_expanded_prs(prefs=None):
 def _save_expanded_prs(urls):
     prefs = _load_dash_prefs()
     prefs["expanded_prs"] = sorted(urls)
+    _save_dash_prefs(prefs)
+
+
+def _load_expanded_job_prs(prefs=None):
+    """Job ids whose linked-PR rows were expanded at last exit."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("expanded_job_prs", [])
+    if not isinstance(stored, list):
+        return set()
+    return {j for j in stored if isinstance(j, str)}
+
+
+def _save_expanded_job_prs(ids):
+    prefs = _load_dash_prefs()
+    prefs["expanded_job_prs"] = sorted(ids)
     _save_dash_prefs(prefs)
 
 
@@ -3261,6 +3331,19 @@ def pr_job_row_parts(row, width):
     return prefix, state, rest
 
 
+def job_pr_row_parts(row, width):
+    """(prefix, label, title) for a PR linked under an expanded job."""
+    prefix = ("    " if row.get("indent") else "") + "     ├ "
+    label = row["name"] + PR_JOB_SOURCE_NOTE.get(row.get("source"), "")
+    title = ("  " + row["title"]) if row.get("title") else ""
+    title = fit_cells(title, max(0, width - display_width(prefix) - display_width(label)))
+    return prefix, label, title
+
+
+def pr_titles_from_prs(prs):
+    return {p["url"]: p["title"] for items in (prs or {}).values() for p in items}
+
+
 def format_pr_row_plain(row):
     if row["kind"] == ROW_PR_SECTION:
         return f"   {row['name']}"
@@ -3273,7 +3356,6 @@ def format_pr_row_plain(row):
 # ── PR ↔ job links ─────────────────────────────────────────────────────────
 
 PR_SHORTHAND_RE = re.compile(r"(?<![\w/])(?:[\w.-]+/)?([A-Za-z][\w.-]*)#(\d+)\b")
-PR_LABEL_LIMIT = 2
 PR_LINK_SOURCES = ("manual", "name", "transcript", "jira")   # priority order
 PR_LINK_CONFIDENCE = {"manual": 3, "name": 3, "transcript": 2, "jira": 1}
 PR_LINK_GLYPH = {"manual": "", "name": "", "transcript": "~", "jira": "?"}
@@ -3725,11 +3807,9 @@ def pr_short_label(url, abbrevs, source=None):
     return f"{abbrevs.get(repo) or repo_abbrev(repo)}#{m.group(3)}{glyph}"
 
 
-def format_job_prs(urls, abbrevs, sources=None, limit=PR_LABEL_LIMIT):
+def format_job_prs(urls, abbrevs, sources=None):
     sources = sources or {}
-    return ", ".join(
-        pr_short_label(u, abbrevs, sources.get(u)) for u in urls[:limit]
-    )
+    return ", ".join(pr_short_label(u, abbrevs, sources.get(u)) for u in urls)
 
 
 def open_urls(urls, opener=None):
@@ -3788,6 +3868,7 @@ class Dashboard:
     abbrev_overrides = {}
     _pr_links_persisted = None
     expanded_prs = frozenset()
+    expanded_job_prs = frozenset()
     _pr_scan_thread = None
     _pr_scan_result = None
     _pr_scan_rerun = False
@@ -3818,6 +3899,7 @@ class Dashboard:
             stored_min if stored_min in PR_LINK_MIN_CHOICES else "any"
         )
         self.expanded_prs = _load_expanded_prs()
+        self.expanded_job_prs = _load_expanded_job_prs()
         self.jobs_dir = paths[0]
         self.pr_pinned, self.pr_current = read_pr_pins(self.jobs_dir)
         self.sidecar_path = paths[1]

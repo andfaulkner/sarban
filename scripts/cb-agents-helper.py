@@ -1054,6 +1054,237 @@ def format_mem(kb):
     return f"{mb / 1024:.1f}G"
 
 
+# ── Live activity ───────────────────────────────────────────────────────────
+
+ACTIVITY_WINDOW_SECS = 90      # newest transcript entry younger than this = output is landing
+ACTIVITY_CPU_BUSY = 0.10       # tree cpu-seconds per wall-second; idle TUIs sit at ~0.015
+TOOL_SHELLS = {"bash", "zsh", "sh", "dash", "fish"}
+ACTIVITY_ACTIVE, ACTIVITY_IDLE, ACTIVITY_STALE, ACTIVITY_NONE = (
+    "active", "idle", "stale", "none"
+)
+STATE_IDLE, STATE_STALE = "idle", "stale"
+TERMINAL_STATES = {"done", "failed", "stopped"}
+TRANSCRIPT_TAIL_BYTES = 64 * 1024
+SUBAGENT_MAX_AGE_SECS = 24 * 3600  # skip older subagent files without reading them
+_TS_RE = re.compile(r'"timestamp"\s*:\s*"([^"]+)"')
+
+
+def tree_pids(pid, children):
+    """The pid plus every descendant."""
+    seen = []
+    stack = [pid]
+    while stack:
+        cur = stack.pop()
+        seen.append(cur)
+        stack.extend(children.get(cur, []))
+    return seen
+
+
+def tree_cpu_secs(pid, procs, children):
+    """Cumulative cpu seconds across a process tree."""
+    return sum(procs[p]["cpu"] for p in tree_pids(pid, children) if p in procs)
+
+
+def _comm_basename(comm):
+    parts = (comm or "").split()
+    # login shells show up as "-zsh"
+    return os.path.basename(parts[0]).lstrip("-") if parts else ""
+
+
+def tree_tool_shells(pid, procs, children):
+    """Shell descendants: a running Bash tool call shows as one."""
+    return sum(
+        1 for p in tree_pids(pid, children)[1:]
+        if p in procs and _comm_basename(procs[p]["comm"]) in TOOL_SHELLS
+    )
+
+
+def _iso_to_epoch(value):
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def transcript_last_ts(path, cache=None):
+    """Epoch of the newest "timestamp" in the last 64 KiB of a JSONL, or None."""
+    path = str(path)
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (st.st_mtime, st.st_size)
+    if cache is not None:
+        hit = cache.get(path)
+        if hit and hit[0] == stamp:
+            return hit[1]
+    result = None
+    try:
+        with open(path, "rb") as f:
+            f.seek(max(0, st.st_size - TRANSCRIPT_TAIL_BYTES))
+            tail = f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    for m in _TS_RE.finditer(tail):
+        ts = _iso_to_epoch(m.group(1))
+        if ts is not None and (result is None or ts > result):
+            result = ts
+    if cache is not None:
+        cache[path] = (stamp, result)
+    return result
+
+
+def subagent_transcripts(job, now=None):
+    """agent-*.jsonl files under the job's subagents dir, touched in the last 24 h."""
+    link = job.get("linkScanPath") or ""
+    sid = job.get("sessionId") or ""
+    if not link or not sid:
+        return []
+    now = time.time() if now is None else now
+    found = []
+    try:
+        for p in (Path(link).parent / sid / "subagents").glob("agent-*.jsonl"):
+            try:
+                if now - p.stat().st_mtime <= SUBAGENT_MAX_AGE_SECS:
+                    found.append(p)
+            except OSError:
+                continue
+    except OSError:
+        return []
+    return found
+
+
+def job_last_output(job, cache=None, now=None):
+    """(epoch of newest output or None, count of subagents active right now)."""
+    now = time.time() if now is None else now
+    stamps = []
+    updated = _iso_to_epoch(job.get("updatedAt"))
+    if updated is not None:
+        stamps.append(updated)
+    if is_devin(job):
+        tpath = find_devin_transcript(job.get("sessionId", ""))
+        if tpath:
+            try:
+                stamps.append(os.stat(tpath).st_mtime)
+            except OSError:
+                pass
+    else:
+        tpath = transcript_path(job)
+        if tpath:
+            ts = transcript_last_ts(tpath, cache)
+            if ts is not None:
+                stamps.append(ts)
+    bg_active = 0
+    for sub in subagent_transcripts(job, now):
+        ts = transcript_last_ts(sub, cache)
+        if ts is None:
+            continue
+        stamps.append(ts)
+        if now - ts <= ACTIVITY_WINDOW_SECS:
+            bg_active += 1
+    return (max(stamps) if stamps else None), bg_active
+
+
+def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
+                 cache=None, mono=None):
+    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, level)."""
+    now = time.time() if now is None else now
+    mono = time.monotonic() if mono is None else mono
+    pid = job.get("_pid") if is_devin(job) else roster.get(job.get("_id"))
+    alive = bool(pid) and pid in procs
+    last_output, bg_active = job_last_output(job, cache, now)
+    tool_shells = 0
+    cpu_secs = None
+    cpu_busy = False
+    if alive:
+        tool_shells = tree_tool_shells(pid, procs, children)
+        cpu_secs = tree_cpu_secs(pid, procs, children)
+        prev = (prev_cpu or {}).get(job.get("_id"))
+        if prev:
+            elapsed = max(mono - prev[1], 1)
+            cpu_busy = (cpu_secs - prev[0]) / elapsed >= ACTIVITY_CPU_BUSY
+    if not alive:
+        level = (ACTIVITY_NONE if job.get("state") in TERMINAL_STATES
+                 else ACTIVITY_STALE)
+    else:
+        recent = (last_output is not None
+                  and now - last_output <= ACTIVITY_WINDOW_SECS)
+        busy = recent or bg_active > 0 or tool_shells > 0 or cpu_busy
+        level = ACTIVITY_ACTIVE if busy else ACTIVITY_IDLE
+    return {
+        "alive": alive,
+        "pid": pid,
+        "last_output": last_output,
+        "bg_active": bg_active,
+        "tool_shells": tool_shells,
+        "cpu_secs": cpu_secs,
+        "cpu_mono": mono,
+        "cpu_busy": cpu_busy,
+        "level": level,
+    }
+
+
+def effective_state(job, activity=None):
+    """State shown to the user; raw state file is only trusted without activity."""
+    raw = job.get("state", "?")
+    if activity is None:
+        return raw
+    level = activity.get("level")
+    if level == ACTIVITY_ACTIVE:
+        return "working"
+    if level == ACTIVITY_IDLE:
+        return "blocked" if raw == "blocked" else STATE_IDLE
+    if level == ACTIVITY_STALE:
+        return STATE_STALE
+    return raw
+
+
+def build_activity_map(jobs, prev_cpu=None, now=None, cache=None):
+    """One roster + ps pass for all jobs -> (activity_by_job, cpu_sample, mem_by_job)."""
+    roster = read_roster()
+    procs, children = read_process_table()
+    activity, cpu_sample, mem = {}, {}, {}
+    for job in jobs:
+        jid = job.get("_id")
+        if not jid:
+            continue
+        act = job_activity(job, roster, procs, children, prev_cpu, now, cache)
+        activity[jid] = act
+        if act["alive"]:
+            cpu_sample[jid] = (act["cpu_secs"], act["cpu_mono"])
+            rss_map = {p: v["rss"] for p, v in procs.items()}
+            mem[jid] = get_tree_rss_kb(act["pid"], rss_map, children)
+    return activity, cpu_sample, mem
+
+
+def format_age_fine(value):
+    """Compact age (<=4 chars) from an epoch or ISO string: 12s, 5m, 3h, 2d, 2w, 3mo."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        epoch = float(value)
+    else:
+        epoch = _iso_to_epoch(value)
+    if epoch is None:
+        return "   "
+    secs = max(0, int(time.time() - epoch))
+    if secs < 60:
+        return f"{secs}s"
+    if secs < 3600:
+        return f"{secs // 60}m"
+    if secs < 86400:
+        return f"{secs // 3600}h"
+    days = secs // 86400
+    if days < 7:
+        return f"{days}d"
+    if days < 30:
+        return f"{days // 7}w"
+    return f"{days // 30}mo"
+
+
 # ── Chain clustering ────────────────────────────────────────────────────────
 
 def cluster_chains(jobs):
