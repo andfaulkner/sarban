@@ -6766,20 +6766,26 @@ class Dashboard:
             self.scr.erase()
             h, w = self.scr.getmaxyx()
             self._safe_addstr(0, 0, f" {title}", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            name_lines = self._picker_name_block(names, w) if names else []
+            k = len(name_lines)
+            for i, line in enumerate(name_lines):
+                self._safe_addstr(
+                    1 + i, 0, line, curses.color_pair(C_DIM) | curses.A_DIM
+                )
+            self._safe_addstr(1 + k, 0, "─" * min(w, 60), curses.A_DIM)
             bar = f" > {query}"
-            self._safe_addstr(2, 0, bar, curses.color_pair(C_GREEN))
+            self._safe_addstr(2 + k, 0, bar, curses.color_pair(C_GREEN))
             self._safe_addstr(
-                2, display_width(bar),
+                2 + k, display_width(bar),
                 f"  {len(matches)} match(es)",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
             self._safe_addstr(
-                3, 0, f" sort: {sort_mode}  (Tab switches to {other})",
+                3 + k, 0, f" sort: {sort_mode}  (Tab switches to {other})",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
             name_w = min(40, max((len(g["name"]) for g in matches), default=0))
-            avail = max(1, h - 6)
+            avail = max(1, h - 6 - k)
             scroll = max(0, cursor - avail + 1)
             for row_i, entry in enumerate(entries[scroll:scroll + avail]):
                 if entry == "remove":
@@ -6795,7 +6801,7 @@ class Dashboard:
                         f"{_helper.format_date(entry.get('created', ''))}"
                     )
                 attr = curses.A_REVERSE if scroll + row_i == cursor else 0
-                self._safe_addstr(5 + row_i, 0, label, attr)
+                self._safe_addstr(5 + k + row_i, 0, label, attr)
             self._safe_addstr(
                 h - 1, 0,
                 " Type to filter  ↑/↓=move  Tab=sort  Enter=pick  Esc=cancel",
