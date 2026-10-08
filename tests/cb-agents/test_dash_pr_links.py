@@ -377,7 +377,7 @@ class JobPrRowTests(unittest.TestCase):
         prefix, _label, _title = dash.job_pr_row_parts(kids[0], 120)
         self.assertEqual(prefix, "     ├ ")
         plain = dash.format_row_plain(kids[0])
-        self.assertIn("mfd-folio#234", plain)
+        self.assertIn("MF#234", plain)
         self.assertIn("Folio fix", plain)
 
     def test_transcript_source_note(self):
