@@ -2436,6 +2436,222 @@ def fetch_prs(kind, runner=subprocess.run):
         return [], (str(exc).splitlines() or ["gh failed"])[0][:80]
 
 
+SLACK_REVIEW_LOOKBACK_DAYS = 10
+SLACK_SEARCH_URL = "https://slack.com/api/search.messages"
+SLACK_SEARCH_MAX_PAGES = 5
+PR_URL_RE = re.compile(r"https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)")
+SLACK_USER_RE = re.compile(r"<@(U[A-Z0-9]+)>")
+REVIEWERS_LINE_RE = re.compile(r"\*reviewers\*:?[ \t]*([^\n]*)", re.IGNORECASE)
+REQUESTED_BY_RE = re.compile(
+    r"\*requested by\*:?[ \t]*<@(U[A-Z0-9]+)>", re.IGNORECASE
+)
+
+
+def read_env_file(path):
+    """KEY=VALUE pairs from a dotenv file; {} when unreadable."""
+    env = {}
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError:
+        return env
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        env[key.strip()] = value
+    return env
+
+
+def workspace_env_path():
+    raw = os.environ.get("CB_AGENTS_ENV_FILE", "").strip()
+    return Path(raw) if raw else Path(__file__).resolve().parent.parent / ".env"
+
+
+def review_channel_config():
+    """(channels, slack_user_token, slack_user_id); process env beats .env."""
+    file_env = read_env_file(workspace_env_path())
+
+    def get(key):
+        return os.environ.get(key) or file_env.get(key, "")
+
+    channels = [
+        c.strip().lstrip("#").strip()
+        for c in get("CB_AGENTS_REVIEW_CHANNELS").split(",")
+    ]
+    return (
+        [c for c in channels if c],
+        get("SLACK_USER_TOKEN"),
+        get("slack_user_id"),
+    )
+
+
+def slack_api_get(url, params, token, timeout=15):
+    req = urllib.request.Request(
+        f"{url}?{urllib.parse.urlencode(params)}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def parse_review_request(text):
+    """Parse a "PR review request" Slack post; None when it isn't one."""
+    pr = PR_URL_RE.search(text or "")
+    reviewers_line = REVIEWERS_LINE_RE.search(text or "")
+    if not pr or not reviewers_line:
+        return None
+    requested_by = REQUESTED_BY_RE.search(text)
+    return {
+        "url": pr.group(0),
+        "owner": pr.group(1),
+        "repo": pr.group(2),
+        "number": int(pr.group(3)),
+        "reviewers": SLACK_USER_RE.findall(reviewers_line.group(1)),
+        "requested_by": requested_by.group(1) if requested_by else "",
+    }
+
+
+def _search_slack_channel(channel, token, after, api_get):
+    """(matches, error) for one channel, following pagination."""
+    matches = []
+    for page in range(1, SLACK_SEARCH_MAX_PAGES + 1):
+        data = api_get(SLACK_SEARCH_URL, {
+            "query": f"in:#{channel} Reviewers after:{after}",
+            "count": 100, "sort": "timestamp", "sort_dir": "desc",
+            "page": page,
+        }, token)
+        if not data.get("ok"):
+            return matches, str(data.get("error") or "slack error")
+        block = data.get("messages") or {}
+        matches.extend(block.get("matches") or [])
+        paging = block.get("paging") or {}
+        if page >= int(paging.get("pages") or 1):
+            break
+    return matches, ""
+
+
+def _gh_pr_view(url, runner):
+    """gh pr view JSON for url, or None when gh fails."""
+    proc = runner(
+        ["gh", "pr", "view", url, "--json",
+         "number,title,url,author,isDraft,state,createdAt,updatedAt"],
+        capture_output=True, text=True, timeout=30,
+    )
+    if proc.returncode != 0:
+        return None
+    return json.loads(proc.stdout or "{}")
+
+
+def _slack_review_pr(req, channel, match, view):
+    owner, repo, number = req["owner"], req["repo"], req["number"]
+    ts = str(match.get("ts") or "")
+    posted = datetime.datetime.fromtimestamp(
+        float(ts), datetime.timezone.utc
+    ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    view = view or {}
+    return {
+        "id": req["url"],
+        "kind": "assigned",
+        "repo": f"{owner}/{repo}",
+        "repo_short": repo,
+        "number": int(view.get("number") or number),
+        "title": view.get("title")
+        or f"{owner}/{repo}#{number} (review requested in #{channel})",
+        "url": req["url"],
+        "author": (view.get("author") or {}).get("login") or "",
+        "is_draft": bool(view.get("isDraft")),
+        "is_issue": False,
+        "created": view.get("createdAt") or posted,
+        "updated": view.get("updatedAt") or posted,
+        "via": "slack",
+        "slack_channel": channel,
+        "slack_permalink": match.get("permalink") or "",
+        "slack_ts": ts,
+    }
+
+
+def fetch_slack_review_prs(channels, token, user_id, now=None,
+                           api_get=slack_api_get, runner=subprocess.run):
+    """(pr_dicts, error_str) for review-request posts naming user_id. Never raises."""
+    if not channels:
+        return [], ""
+    if not token:
+        return [], "set SLACK_USER_TOKEN in .env"
+    if not user_id:
+        return [], "set slack_user_id in .env"
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    after = (
+        now - datetime.timedelta(days=SLACK_REVIEW_LOOKBACK_DAYS + 1)
+    ).strftime("%Y-%m-%d")
+    cutoff = now.timestamp() - SLACK_REVIEW_LOOKBACK_DAYS * 86400
+    newest = {}
+    err = ""
+    for channel in channels:
+        try:
+            matches, err = _search_slack_channel(channel, token, after, api_get)
+        except Exception as exc:  # noqa: BLE001 - the dashboard must never crash on a fetch
+            return _enrich_slack_prs(newest, runner), (
+                str(exc).splitlines() or ["slack failed"])[0][:80]
+        for match in matches:
+            try:
+                if float(match.get("ts") or 0) < cutoff:
+                    continue
+            except ValueError:
+                continue
+            req = parse_review_request(match.get("text") or "")
+            if not req or user_id not in req["reviewers"]:
+                continue
+            prev = newest.get(req["url"])
+            if prev is None or float(match["ts"]) > float(prev[2]["ts"]):
+                newest[req["url"]] = (req, channel, match)
+        if err:
+            break
+    return _enrich_slack_prs(newest, runner), err
+
+
+def _enrich_slack_prs(newest, runner):
+    prs = []
+    for req, channel, match in newest.values():
+        try:
+            view = _gh_pr_view(req["url"], runner)
+        except Exception:  # noqa: BLE001 - fall back to the Slack-derived fields
+            view = None
+        if view and view.get("state", "OPEN") != "OPEN":
+            continue
+        prs.append(_slack_review_pr(req, channel, match, view))
+    prs.sort(key=lambda p: p["created"], reverse=True)
+    return prs
+
+
+def merge_slack_assigned(prs, slack_items):
+    """Fold Slack-sourced PRs into prs["assigned"]; my own PRs never qualify."""
+    known = {p["url"] for p in prs.get("assigned", [])}
+    known.update(p["url"] for p in prs.get("mine", []))
+    extra = []
+    for item in slack_items:
+        if item["url"] not in known:
+            known.add(item["url"])
+            extra.append(item)
+    prs["assigned"] = sorted(
+        extra + prs.get("assigned", []), key=lambda p: p["created"], reverse=True
+    )
+    return prs
+
+
+def fetch_all_prs(runner=subprocess.run):
+    """(prs_by_kind, gh_err, slack_err). Never raises."""
+    prs, gh_err = {}, ""
+    for kind in PR_KINDS:
+        prs[kind], err = fetch_prs(kind, runner=runner)
+        gh_err = gh_err or err
+    slack_items, slack_err = fetch_slack_review_prs(*review_channel_config())
+    return merge_slack_assigned(prs, slack_items), gh_err, slack_err
+
+
 def pr_age(created_iso, now=None):
     """Short age string: 5m, 3h, 2d, 3w, 4mo."""
     if not created_iso:
