@@ -749,6 +749,18 @@ class ReviewStoreTests(unittest.TestCase):
             "version": 1, "identity": {}, "channels": {}, "requests": {}, "prs": {}}))
         self.assertEqual(dash.load_review_store(self.path)["threads"], {})
 
+    def test_legacy_store_resets_last_ts_for_backfill(self):
+        channels = {"payments_devs": {"id": CHAN_ID, "last_ts": "1700000000.000000"}}
+        legacy = {"version": 1, "identity": {}, "channels": channels,
+                  "requests": {}, "prs": {}}
+        self.path.write_text(json.dumps(legacy))
+        loaded = dash.load_review_store(self.path)
+        self.assertEqual(loaded["channels"]["payments_devs"]["last_ts"], "")
+        self.path.write_text(json.dumps({**legacy, "threads": {}}))
+        loaded = dash.load_review_store(self.path)
+        self.assertEqual(
+            loaded["channels"]["payments_devs"]["last_ts"], "1700000000.000000")
+
     def test_missing_and_corrupt_give_fresh_store(self):
         self.assertEqual(dash.load_review_store(self.path), dash.fresh_review_store())
         self.path.write_text("{not json")

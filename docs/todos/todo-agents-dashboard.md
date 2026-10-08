@@ -566,5 +566,6 @@ Verified: `py_compile`; `test_dash_prs.py` (126), pr-links (38), nav (36).
 Compromise: threads come only from top-level posts in the configured channels
 within the 10-day lookback (older threads are only retained, not discovered),
 and a plain mention is recorded as the thread when no review-request post
-exists. The sync is incremental from `last_ts`, so posts already read before
-this change are not backfilled into `threads` until they are re-read.
+exists. The sync is incremental from `last_ts`, so a store written before
+`threads` existed has every channel's `last_ts` reset on first load, which
+re-reads the 10-day window once to backfill threads.
