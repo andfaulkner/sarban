@@ -13,6 +13,7 @@ import json
 import os
 import subprocess
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -363,7 +364,10 @@ class BackgroundFetchTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.cache = Path(self.tmp.name) / "prs.json"
-        patcher = mock.patch.dict(os.environ, {"CB_AGENTS_PRS_CACHE": str(self.cache)})
+        patcher = mock.patch.dict(os.environ, {
+            "CB_AGENTS_PRS_CACHE": str(self.cache),
+            "CB_AGENTS_SLACK_REVIEWS_CACHE": str(Path(self.tmp.name) / "slack.json"),
+        })
         patcher.start()
         self.addCleanup(patcher.stop)
         d = self.d = make_dash(dash.TAB_PRS)
@@ -449,15 +453,30 @@ class BackgroundFetchTests(unittest.TestCase):
 
     def test_slack_error_alone_still_applies_and_caches(self):
         d = self.d
-        slack_pr = {**make_pr(77, kind="assigned"), "via": "slack"}
+        url = "https://github.com/cloudbeds/mfd/pull/77"
+
+        def fake_sync(store, *args, **kw):
+            store["requests"][url] = {
+                "channel": "payments_devs", "ts": f"{time.time():.6f}",
+                "permalink": "", "requested_by": ""}
+            return "missing_scope"
+
         with mock.patch.object(dash, "fetch_prs", side_effect=self._fake_fetch), \
-                mock.patch.object(dash, "fetch_slack_review_prs",
-                                  return_value=([slack_pr], "missing_scope")):
+                mock.patch.object(dash, "review_channel_config",
+                                  return_value=(["payments_devs"], "UME")), \
+                mock.patch.object(dash, "slack_token", return_value=("t", "")), \
+                mock.patch.object(dash, "sync_slack_requests", side_effect=fake_sync), \
+                mock.patch.object(dash, "refresh_slack_pr_state",
+                                  side_effect=lambda store, *a, **k: store["prs"].update(
+                                      {url: {"title": "Slack only", "author": "", "is_draft": False,
+                                             "created": "2026-01-01T00:00:00Z", "updated": "",
+                                             "state": "OPEN", "checked_at": ""}})):
             self._run_fetch()
         self.assertTrue(d._poll_prs_fetch())
         self.assertEqual(d.prs_error, "")
         self.assertEqual(d.prs_slack_error, "missing_scope")
         self.assertIn(77, [p["number"] for p in d.prs["assigned"]])
+        self.assertIn("slack", [p.get("via") for p in d.prs["assigned"]])
         self.assertTrue(self.cache.exists())
 
     def test_announce_flash(self):
@@ -972,15 +991,12 @@ class MergeAndFetchAllTests(unittest.TestCase):
 
     def test_slack_error_keeps_stored_rows_and_gh_err_separate(self):
         store = tracked_store(PR1)
+        store["requests"][PR1]["ts"] = f"{time_now() - 3600:.6f}"
         store["prs"][PR1] = {
             "title": "Stored", "author": "bob", "is_draft": False,
             "created": "2026-03-18T00:00:00Z", "updated": "2026-03-19T00:00:00Z",
             "state": "OPEN", "checked_at": ""}
-        dash.save_review_store(store, now=datetime.datetime.now(datetime.timezone.utc))
-        stored = dash.load_review_store()
-        # request ts is relative to NOW; keep it inside the real 10-day window
-        stored["requests"][PR1]["ts"] = f"{time_now() - 3600:.6f}"
-        dash.save_review_store(stored)
+        dash.save_review_store(store)
         with mock.patch.object(dash, "fetch_prs", return_value=([], "")), \
                 mock.patch.object(dash, "review_channel_config",
                                   return_value=(["payments_devs"], "UME")), \
