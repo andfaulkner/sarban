@@ -434,22 +434,6 @@ def sort_key_at_x(x, hidden=None):
     return segs[-1][1] if x >= pos else None
 
 
-def column_id_at_x(x, hidden=None):
-    """
-    Column id (third HEADER_SEGMENTS element) under x on a job row, or
-    None over an unnamed segment. Same cumulative walk as sort_key_at_x,
-    so a click lands on the column whose header sits above it.
-    """
-    segs = visible_segments(hidden)
-    pos = 0
-    for label, _key, col_id in segs:
-        end = pos + len(label)
-        if pos <= x < end:
-            return col_id
-        pos = end
-    return segs[-1][2] if x >= pos else None
-
-
 def job_row_parts(row, width, hidden=None):
     """
     Build the five drawn parts of a job row - (prefix, state_text, mid,
@@ -3445,15 +3429,7 @@ def attach_pr_states(prs_by_kind, runner=subprocess.run):
     return prs_by_kind
 
 
-def pr_states_by_url(prs_by_kind):
-    """{url: pr dict} across kinds; the first kind listing a URL wins."""
-    out = {}
-    for kind in PR_KINDS:
-        for pr in (prs_by_kind or {}).get(kind, []):
-            url = pr.get("url")
-            if url and url not in out:
-                out[url] = pr
-    return out
+pr_states_by_url = pr_lookup_by_url
 
 
 def _pr_entry(pr, state, stamp):
@@ -4427,7 +4403,7 @@ class Dashboard:
         cached = load_prs_cache()
         if cached:
             self.prs, self.prs_data_at = cached
-        self.pr_by_url = pr_states_by_url(self.prs)
+        self.pr_by_url = pr_lookup_by_url(self.prs)
         self._prs_cache_loaded = True
         self.pr_link_scan = load_pr_links_cache()
         self.abbrev_overrides = load_repo_abbrev_overrides()
@@ -4605,7 +4581,7 @@ class Dashboard:
         self._start_pr_link_scan()
 
     def _recompute_pr_links(self):
-        self.pr_by_url = pr_states_by_url(self.prs)
+        self.pr_by_url = pr_lookup_by_url(self.prs)
         (self.pr_links_by_job, self.pr_links_by_pr, self.pr_abbrevs,
          self.pr_link_sources) = pr_links_and_abbrevs(
             self.jobs, self.sidecar, self.pr_link_scan, self.prs,
@@ -10341,7 +10317,7 @@ def main():
         by_job, by_pr, abbrevs, sources = render_pr_links(jobs, sidecar, prs)
         enriched = [
             enrich_job(j, sidecar, set(), None, None, by_job, abbrevs, sources,
-                       pr_by_url=pr_states_by_url(prs))
+                       pr_by_url=pr_lookup_by_url(prs))
             for j in jobs
         ]
         rows = build_pr_rows(

@@ -25,14 +25,11 @@ const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
-<<<<<<< HEAD
 const CLI_DOCTOR_PRS_TESTS = join(__dirname, "test_cli_doctor_prs.py");
 const DASH_FULL_NAME_TESTS = join(__dirname, "test_dash_full_name.py");
 const DASH_SEARCH_TESTS = join(__dirname, "test_dash_search.py");
 const DASH_PR_STATE_TESTS = join(__dirname, "test_dash_pr_state.py");
-=======
 const DASH_PR_GROUPING_TESTS = join(__dirname, "test_dash_pr_grouping.py");
->>>>>>> feat/NOTICKET-agents-pr-grouping
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
@@ -1057,7 +1054,6 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
-<<<<<<< HEAD
   it("full-name wrap (w) and group-picker name block unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_FULL_NAME_TESTS]);
@@ -1079,11 +1075,12 @@ describe("dash", () => {
   it("PR state (checks column, fix job) unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_PR_STATE_TESTS]);
-=======
+    expect(result.stderr).toContain("OK");
+  });
+
   it("PR grouping, pr: filter, prs sort and PRs-cell click unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_PR_GROUPING_TESTS]);
->>>>>>> feat/NOTICKET-agents-pr-grouping
     expect(result.stderr).toContain("OK");
   });
 
@@ -1727,13 +1724,8 @@ checks = [
     (0, None), (1, None), (10, None),  # Icon / Sel / ID: not sortable
     (19, "state"), (28, "date"),
     (43, "age"), (49, "mem"),        # Age and Mem sortable
-<<<<<<< HEAD
-    (54, None), (59, None),        # Pin and PRs not sortable
+    (54, None), (57, "prs"),       # Pin not sortable; PRs sorts by first PR
     (66, "category"), (79, "name"),
-=======
-    (54, None), (59, "prs"),       # Pin not sortable; PRs sorts by first PR
-    (77, "category"), (90, "name"),
->>>>>>> feat/NOTICKET-agents-pr-grouping
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
