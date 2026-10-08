@@ -950,9 +950,9 @@ Files: `scripts/cb-agents-jira.py` (new), `scripts/cb-agents-dash.py`,
 
 Build: `JiraClient` (get / search paging / myself; error kinds; 429 and
 rate-limit headers), `normalize_issue`, columns config + defaults + the
-status → column map with Flagged → blocked, `build_board`, `card_lines`,
-`render_wiki_lines` (needed for nothing on screen yet but used by `--render`
-of nothing - defer to phase 2 if time is short), cache load / save,
+status → column map with Flagged → blocked, `build_board`, `card_lines`
+(`render_wiki_lines` is phase 2; phase 1 draws no description text), cache
+load / save,
 `plan_sync` / `merge_sync` (full + incremental; ghost *detection* lands here
 but ghosts are simply kept visible for the session - the TTL / `H` rules are
 phase 3), `format_board_plain` + OSC 8. Dash: `TAB_JIRA`, `3`, tab strip,
