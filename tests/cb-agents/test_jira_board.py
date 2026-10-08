@@ -667,5 +667,126 @@ class StateTests(unittest.TestCase):
         self.assertIsNone(state.client)
 
 
+class RenderWikiTests(unittest.TestCase):
+    def render(self, text, width=40):
+        return jira.render_wiki_lines(text, width)
+
+    def test_heading_is_one_bold_line(self):
+        self.assertEqual(self.render("h2. Title"), [[("Title", "bold")]])
+
+    def test_bold_mid_sentence_drops_stars(self):
+        self.assertEqual(
+            self.render("Some *bold* text"),
+            [[("Some ", ""), ("bold", "bold"), (" text", "")]],
+        )
+
+    def test_star_without_boundary_stays_literal(self):
+        self.assertEqual(self.render("a*b"), [[("a*b", "")]])
+
+    def test_monospace_is_dim(self):
+        self.assertEqual(self.render("{{mono}}"), [[("mono", "dim")]])
+
+    def test_code_block_is_indented_dim_without_tag_lines(self):
+        self.assertEqual(
+            self.render("{code:java}\nx = 1\n{code}"), [[("  x = 1", "dim")]]
+        )
+
+    def test_noformat_block_matches_code(self):
+        self.assertEqual(
+            self.render("{noformat}\nx = 1\n{noformat}"), [[("  x = 1", "dim")]]
+        )
+
+    def test_one_line_code_block(self):
+        self.assertEqual(self.render("{code}foo{code}"), [[("  foo", "dim")]])
+
+    def test_unterminated_code_runs_to_end(self):
+        self.assertEqual(
+            self.render("{code}\na *b*\nc"),
+            [[("  a *b*", "dim")], [("  c", "dim")]],
+        )
+
+    def test_links_underline_their_visible_text(self):
+        self.assertEqual(self.render("[Docs|https://x]"), [[("Docs", "underline")]])
+        self.assertEqual(self.render("[https://x]"), [[("https://x", "underline")]])
+
+    def test_list_markers_kept_verbatim(self):
+        self.assertEqual(self.render("* item"), [[("* item", "")]])
+        self.assertEqual(self.render("# item"), [[("# item", "")]])
+        self.assertEqual(
+            self.render("** *x*"), [[("** ", ""), ("x", "bold")]]
+        )
+
+    def test_rule_fills_width(self):
+        self.assertEqual(self.render("----", 10), [[("─" * 10, "dim")]])
+
+    def test_blank_runs_collapse_and_edges_drop(self):
+        lines = self.render("\n\na\n\n\n\nb\n\n")
+        self.assertEqual([jira.line_text(l) for l in lines], ["a", "", "b"])
+
+    def test_empty_description_placeholder(self):
+        for text in ("", None, "  \n"):
+            self.assertEqual(self.render(text), [[("(no description)", "dim")]])
+
+    def test_color_tags_dropped(self):
+        self.assertEqual(self.render("{color:red}hot{color}"), [[("hot", "")]])
+
+    def test_wrap_at_spaces_without_leading_spaces(self):
+        text = "this is a forty char sentence for wrap"
+        lines = self.render(text, 16)
+        self.assertGreater(len(lines), 1)
+        for line in lines:
+            row = jira.line_text(line)
+            self.assertLessEqual(jira.text_width(row), 16)
+            self.assertFalse(row.startswith(" "))
+        self.assertEqual(" ".join(jira.line_text(l) for l in lines), text)
+
+    def test_bold_run_spanning_a_wrap_keeps_style_on_both_rows(self):
+        lines = self.render("x *one two three four five* y", 12)
+        bold_rows = [l for l in lines if any(st == "bold" for _, st in l)]
+        self.assertGreaterEqual(len(bold_rows), 2)
+
+    def test_long_unbroken_word_hard_wraps(self):
+        lines = self.render("a" * 25, 10)
+        self.assertEqual([jira.text_width(jira.line_text(l)) for l in lines], [10, 10, 5])
+
+    def test_has_rich_blocks(self):
+        for text in ("!img.png!", "see !img.png|thumbnail! ok", "{panel}x{panel}",
+                     "{adf:display=block}", "{expand:t}x{expand}"):
+            self.assertTrue(jira.has_rich_blocks(text), text)
+        for text in ("plain text!", "{code}x{code}", "wow! really!", "", None):
+            self.assertFalse(jira.has_rich_blocks(text), text)
+
+    def test_write_error_message(self):
+        self.assertEqual(
+            jira.write_error_message(400, {"errorMessages": ["bad"], "errors": {}}), "bad"
+        )
+        self.assertEqual(
+            jira.write_error_message(400, {"errorMessages": [], "errors": {"description": "no"}}),
+            "description: no",
+        )
+        self.assertEqual(jira.write_error_message(500, None), "HTTP 500")
+        self.assertEqual(jira.write_error_message(500, ["x"]), "HTTP 500")
+        self.assertEqual(jira.write_error_message(400, {}), "HTTP 400")
+
+    def test_normalize_comment(self):
+        raw = fake_jira.raw_comment(7, "hi")
+        self.assertEqual(
+            jira.normalize_comment(raw),
+            {
+                "id": "7", "author": {"accountId": "712020:other", "displayName": "Jane Doe"},
+                "body": "hi", "created": "2026-10-07T10:00:00.000+0000",
+                "updated": "2026-10-07T10:00:00.000+0000",
+            },
+        )
+        self.assertIsNone(jira.normalize_comment({"id": 1, "body": None})["author"])
+
+    def test_comments_fresh_ttl_boundary(self):
+        entry = {"fetched_at": jira.iso_utc(1000)}
+        self.assertTrue(jira.comments_fresh(entry, 1299))
+        self.assertFalse(jira.comments_fresh(entry, 1301))
+        self.assertFalse(jira.comments_fresh(None, 1000))
+        self.assertFalse(jira.comments_fresh({"fetched_at": "junk"}, 1000))
+
+
 if __name__ == "__main__":
     unittest.main()
