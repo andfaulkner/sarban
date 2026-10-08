@@ -112,6 +112,8 @@ class CliTestCase(unittest.TestCase):
             "prompts": helper.cmd_prompts, "rename": helper.cmd_rename,
             "zombies": helper.cmd_zombies, "pins": helper.cmd_pins,
             "doctor": helper.cmd_doctor,
+            "devin-sessions": helper.cmd_devin_sessions,
+            "devin-state": helper.cmd_devin_state,
         }[args.command]
         out, err = io.StringIO(), io.StringIO()
         code = 0
