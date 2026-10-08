@@ -23,6 +23,7 @@ Settings
 Hotkeys
 - [x] `?` hotkey shows all keyboard shortcuts in a full-screen overlay (any key dismisses)
 - [x] Rename hotkey should be ctrl-r, not `r` - frees up `r` for other uses
+- [x] State column reflects live activity (working / idle / stale) and Age is time since last output; `z` lists idle / blocked / stale workers
 - [x] Shift-+ should upgrade job from standard to pinned, and from pinned to current (i.e. the 3 levels of importance of jobs). Shift-- (shift-minus button) should do the opposite.
 - [x] ctrl-c should kill the `./cb agents` process cleanly instead of being swallowed
 - [x] Remove the tag hotkey (`t`) from the dashboard
@@ -630,3 +631,31 @@ plus the editor-adjacent suites (copy, unicode, flicker, groups, devin-input).
 Compromise: history only starts accumulating from this change - prompts of jobs
 launched earlier are not back-filled from transcripts. The history is shared
 between Claude and Devin launches.
+
+## Status - 2026-10-08 - step: live job activity: working / idle / stale
+
+Changed: the State column no longer trusts `state.json`. It is derived from live
+evidence: worker pid (daemon roster, or the Devin lock), the newest top-level
+`timestamp` in the transcript tail (incl. `subagents/agent-*.jsonl`, so background
+subagents count), shell descendants of the worker (a running tool), and tree CPU
+>= 10% of a core between polls. Effective states: working (output landing within
+90 s), blocked (idle but waiting on you), idle (worker alive, quiet), stale (state
+says active, no process). Age = time since last output, fine-grained (12s, 5m, 3h).
+Activity polls every 5 s (`CB_AGENTS_ACTIVITY_SECS`, 0 = off) without a full reload.
+The zombie view (`z`, `agents-cli zombies`) is idle/blocked/stale; active jobs are
+excluded. `agents-cli list --json` gained rawState / effectiveState / activity /
+lastOutputAt / bgActive; `--state` matches raw or effective state.
+
+Basis (measured): idle worker trees burn ~1.5% of a core; streaming is well above
+that. `state` / `tempo` / `inFlight` / `fan` are stale (a job with 15 "in-flight"
+fan tasks had been silent for 2 days) and are deliberately not used as evidence.
+
+Verified: `test_dash_activity.py` (47 tests, wired into vitest `unit.test.ts`),
+`test_cli_devin.py` (30); full `npx vitest run --project cb-agents` 174/174. Real
+data: raw running/done-with-worker rows come out idle, process-less blocked rows stale.
+
+Compromise: transcript mtime is unreliable (files are touched without new entries),
+so only top-level entry timestamps count (nested tool-result timestamps and ones
+>300 s in the future are ignored). A long silent think with no tool child drops to
+idle after 90 s. The first poll has no CPU delta. Each poll makes two `ps` calls
+because `build_mem_map` stays patchable.
