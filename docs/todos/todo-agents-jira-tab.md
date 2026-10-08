@@ -1229,3 +1229,36 @@ delimiters.
 
 Nothing was committed. Next: step 3 launches the implementation chain with
 `./cb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md --stop-on-fail`.
+
+## Status — 2026-10-08 — step 3: launch the implementation chain
+
+Re-validated `./cb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md
+--dry-run`: exit 0, all 8 steps `backend: devin`, no warnings - the chain file
+needed no changes.
+
+Launched the implementation chain detached from this session
+(`subprocess.Popen(..., start_new_session=True)`, stdin closed, stdout/stderr
+appended to the launch log) so it outlives this step:
+
+- Command: `./cb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md
+  --stop-on-fail --fresh`
+- Launch time: 2026-10-08 19:16:34 EDT (2026-10-08T23:16:34Z)
+- Launcher pid: 49292 (`bash scripts/claude-chain …`, own session group)
+- Launch log: `tmp/chain-runs/agents-jira-tab-impl-launch.log`
+- Within ~10 s the log showed `Chain: Agents Jira Tab Implementation (8
+  steps)`, `[1/8] Phase 1 - data layer + read-only kanban tab + ./cb jira`,
+  `launching...`, `session: changeable-gateway` (the step-1 Devin session) and
+  `status: running`. Step-1 session log:
+  `tmp/chain-runs/logs/agents-jira-tab-impl-2026-10-08-prompt-3313e31a-step1-20261008-191635.log`.
+
+The chain runs for hours and was deliberately not awaited here. To follow it:
+
+- `./cb agents` - the eight steps appear under the chain name "Agents Jira
+  Tab Implementation" (job names `[C] Agents Jira Tab Implementation [N/8] …`).
+- `tail -f tmp/chain-runs/agents-jira-tab-impl-launch.log` - per-step
+  launch / session / status lines and the final chain summary.
+- Chain state file: `tmp/chain-runs/agents-jira-tab-impl-2026-10-08-prompt-3313e31a.state`.
+
+With `--stop-on-fail` the chain halts at the first step that does not end
+with a `result:` line or reports failure; each phase appends its own dated
+status section here as it completes. Nothing was committed by this step.
