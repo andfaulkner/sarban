@@ -1,0 +1,591 @@
+#!/usr/bin/env python3
+"""Unit tests for live job-activity detection (helper + dashboard wiring).
+
+A job's state file is stale, so "working" comes from evidence: output landing
+in the main or subagent transcripts, a live worker tree running tool shells,
+or busy cpu. Covers the process-table parser, transcript tail timestamps,
+job_activity levels, effective_state / is_zombie, and the dash wiring.
+
+Run directly:  python3 tests/cb-agents/test_dash_activity.py
+"""
+
+import importlib.util
+import json
+import os
+import tempfile
+import time
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+
+_spec = importlib.util.spec_from_file_location(
+    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+)
+dash = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(dash)
+helper = dash._helper
+
+NOW = 1_800_000_000.0
+
+
+def iso(epoch):
+    return datetime.fromtimestamp(epoch, timezone.utc).strftime(
+        "%Y-%m-%dT%H:%M:%S.000Z"
+    )
+
+
+def write_jsonl(path, stamps, trailer=()):
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    lines = [
+        json.dumps({"type": "assistant", "timestamp": iso(s)}) for s in stamps
+    ]
+    lines.extend(trailer)
+    Path(path).write_text("\n".join(lines) + "\n")
+
+
+def proc(ppid, comm="claude", cpu=0.0, rss=1000):
+    return {"ppid": ppid, "rss": rss, "cpu": cpu, "comm": comm}
+
+
+def table(procs):
+    children = {}
+    for pid, p in procs.items():
+        children.setdefault(p["ppid"], []).append(pid)
+    return procs, children
+
+
+class ProcessTable(unittest.TestCase):
+    PS = (
+        "    1     0   4000   0:00.77 /sbin/launchd\n"
+        "  100     1  20000  75:11.62 /Applications/My App/bin/claude\n"
+        "  101   100   3000 1-02:03:04 -zsh\n"
+        "  102   100   2000  01:02:03 node\n"
+        "garbage line\n"
+    )
+
+    def parsed(self):
+        with mock.patch.object(
+            helper.subprocess, "check_output", return_value=self.PS
+        ):
+            return helper.read_process_table()
+
+    def test_cpu_time_formats(self):
+        procs, _ = self.parsed()
+        self.assertAlmostEqual(procs[1]["cpu"], 0.77)
+        self.assertAlmostEqual(procs[100]["cpu"], 75 * 60 + 11.62)
+        self.assertEqual(procs[101]["cpu"], 86400 + 2 * 3600 + 3 * 60 + 4)
+        self.assertEqual(procs[102]["cpu"], 3600 + 2 * 60 + 3)
+
+    def test_fields_and_comm_with_spaces(self):
+        procs, children = self.parsed()
+        self.assertEqual(procs[100]["ppid"], 1)
+        self.assertEqual(procs[100]["rss"], 20000)
+        self.assertEqual(procs[100]["comm"], "/Applications/My App/bin/claude")
+        self.assertEqual(sorted(children[100]), [101, 102])
+        self.assertNotIn("garbage", procs)
+
+    def test_legacy_wrapper_returns_rss_and_children(self):
+        with mock.patch.object(
+            helper.subprocess, "check_output", return_value=self.PS
+        ):
+            rss_map, children = helper._read_process_table()
+        self.assertEqual(rss_map[100], 20000)
+        self.assertEqual(sorted(children[100]), [101, 102])
+
+    def test_ps_failure_gives_empty_tables(self):
+        with mock.patch.object(
+            helper.subprocess, "check_output", side_effect=OSError
+        ):
+            self.assertEqual(helper.read_process_table(), ({}, {}))
+
+    def test_tree_helpers(self):
+        procs, children = table({
+            10: proc(1, cpu=1.0),
+            11: proc(10, "-zsh", cpu=0.5),
+            12: proc(10, "/bin/bash", cpu=0.25),
+            13: proc(11, "node", cpu=2.0),
+            99: proc(1, "zsh", cpu=9.0),
+        })
+        self.assertEqual(sorted(helper.tree_pids(10, children)),
+                         [10, 11, 12, 13])
+        self.assertAlmostEqual(helper.tree_cpu_secs(10, procs, children), 3.75)
+        self.assertEqual(helper.tree_tool_shells(10, procs, children), 2)
+
+
+class TranscriptLastTs(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "t.jsonl"
+
+    def test_newest_timestamp_ignores_untimestamped_trailer(self):
+        write_jsonl(
+            self.path, [NOW - 300, NOW - 100],
+            trailer=['{"type":"summary"}', '{"type":"meta","x":1}'],
+        )
+        self.assertAlmostEqual(helper.transcript_last_ts(self.path), NOW - 100,
+                               places=3)
+
+    def test_max_not_last(self):
+        write_jsonl(self.path, [NOW - 10, NOW - 500])
+        self.assertAlmostEqual(helper.transcript_last_ts(self.path), NOW - 10,
+                               places=3)
+
+    def test_only_reads_the_tail(self):
+        write_jsonl(self.path, [NOW - 1])
+        big = "x" * (helper.TRANSCRIPT_TAIL_BYTES + 10)
+        with open(self.path, "a") as f:
+            f.write(json.dumps({"pad": big}) + "\n")
+        self.assertIsNone(helper.transcript_last_ts(self.path))
+
+    def test_cache_reused_until_file_changes(self):
+        write_jsonl(self.path, [NOW - 50])
+        cache = {}
+        self.assertAlmostEqual(
+            helper.transcript_last_ts(self.path, cache), NOW - 50, places=3
+        )
+        st = os.stat(self.path)
+        os.utime(self.path, (st.st_atime, st.st_mtime))
+        with mock.patch("builtins.open", side_effect=AssertionError("reread")):
+            self.assertAlmostEqual(
+                helper.transcript_last_ts(self.path, cache), NOW - 50, places=3
+            )
+        os.utime(self.path, (st.st_atime, st.st_mtime + 5))
+        write_jsonl(self.path, [NOW - 50, NOW - 5])
+        self.assertAlmostEqual(
+            helper.transcript_last_ts(self.path, cache), NOW - 5, places=3
+        )
+
+    def test_missing_and_unreadable_give_none(self):
+        self.assertIsNone(helper.transcript_last_ts(self.path))
+        write_jsonl(self.path, [NOW])
+        with mock.patch("builtins.open", side_effect=OSError):
+            self.assertIsNone(helper.transcript_last_ts(self.path))
+
+
+class JobActivity(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.main = self.root / "proj" / "sess1.jsonl"
+
+    def job(self, state="working", main_age=3600, updated_age=3600,
+            backend="claude", **extra):
+        if main_age is not None:
+            write_jsonl(self.main, [NOW - main_age])
+        j = {
+            "_id": "job1",
+            "state": state,
+            "updatedAt": iso(NOW - updated_age),
+            "linkScanPath": str(self.main),
+            "sessionId": "sess1",
+        }
+        j.update(extra)
+        return j
+
+    def subagent(self, age, name="agent-a.jsonl"):
+        path = self.main.parent / "sess1" / "subagents" / name
+        write_jsonl(path, [NOW - age])
+        os.utime(path, (NOW - age, NOW - age))
+        return path
+
+    def act(self, job, pids=None, roster=None, prev_cpu=None, mono=1000.0):
+        procs, children = table(pids or {})
+        return helper.job_activity(
+            job, roster if roster is not None else {}, procs, children,
+            prev_cpu, now=NOW, cache={}, mono=mono,
+        )
+
+    def test_dead_working_is_stale(self):
+        a = self.act(self.job("working"), roster={"job1": 50})
+        self.assertFalse(a["alive"])
+        self.assertEqual(a["level"], helper.ACTIVITY_STALE)
+
+    def test_dead_done_is_none(self):
+        a = self.act(self.job("done"))
+        self.assertEqual(a["level"], helper.ACTIVITY_NONE)
+
+    def test_alive_recent_main_transcript_is_active(self):
+        a = self.act(self.job(main_age=20), {50: proc(1)}, {"job1": 50})
+        self.assertTrue(a["alive"])
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+        self.assertAlmostEqual(a["last_output"], NOW - 20, places=3)
+
+    def test_alive_old_with_tool_shell_is_active(self):
+        pids = {50: proc(1), 51: proc(50, "/bin/zsh")}
+        a = self.act(self.job(), pids, {"job1": 50})
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+        self.assertEqual(a["tool_shells"], 1)
+
+    def test_alive_old_with_recent_subagent_is_active(self):
+        job = self.job()
+        self.subagent(10)
+        self.subagent(5000, "agent-b.jsonl")
+        a = self.act(job, {50: proc(1)}, {"job1": 50})
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+        self.assertEqual(a["bg_active"], 1)
+        self.assertAlmostEqual(a["last_output"], NOW - 10, places=3)
+
+    def test_alive_old_with_cpu_delta_is_active(self):
+        pids = {50: proc(1, cpu=100.0)}
+        prev = {"job1": (90.0, 990.0)}  # 10s over 10s = 1.0 cpu/s
+        a = self.act(self.job(), pids, {"job1": 50}, prev_cpu=prev, mono=1000.0)
+        self.assertTrue(a["cpu_busy"])
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+
+    def test_idle_cpu_delta_stays_idle(self):
+        pids = {50: proc(1, cpu=90.15)}
+        prev = {"job1": (90.0, 990.0)}  # 0.015 cpu/s
+        a = self.act(self.job(), pids, {"job1": 50}, prev_cpu=prev, mono=1000.0)
+        self.assertFalse(a["cpu_busy"])
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+
+    def test_first_pass_old_transcript_is_idle(self):
+        a = self.act(self.job(), {50: proc(1, cpu=500.0)}, {"job1": 50})
+        self.assertFalse(a["cpu_busy"])
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+        self.assertEqual(a["cpu_secs"], 500.0)
+
+    def test_old_subagent_files_are_not_scanned(self):
+        job = self.job()
+        path = self.subagent(10)
+        os.utime(path, (NOW - 3 * 86400, NOW - 3 * 86400))
+        self.assertEqual(helper.subagent_transcripts(job, NOW), [])
+
+    def test_devin_uses_lock_pid(self):
+        job = {"_id": "dev1", "backend": "devin", "state": "open",
+               "_pid": 77, "updatedAt": iso(NOW - 9999), "sessionId": "dev1"}
+        a = self.act(job, {77: proc(1)})
+        self.assertTrue(a["alive"])
+        self.assertEqual(a["pid"], 77)
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+        dead = self.act(dict(job, _pid=78), {77: proc(1)})
+        self.assertEqual(dead["level"], helper.ACTIVITY_STALE)
+
+    def test_devin_transcript_mtime_counts_as_output(self):
+        tdir = self.root / "transcripts"
+        tdir.mkdir()
+        tfile = tdir / "dev1.json"
+        tfile.write_text("{}")
+        os.utime(tfile, (NOW - 5, NOW - 5))
+        job = {"_id": "dev1", "backend": "devin", "state": "open",
+               "_pid": 77, "updatedAt": iso(NOW - 9999), "sessionId": "dev1"}
+        with mock.patch.object(helper, "DEVIN_TRANSCRIPTS_DIR", tdir):
+            with mock.patch.object(
+                helper, "find_devin_transcript",
+                side_effect=lambda sid: str(tfile),
+            ):
+                a = self.act(job, {77: proc(1)})
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+
+
+class EffectiveState(unittest.TestCase):
+    def level(self, name, bg=0):
+        return {"level": name, "bg_active": bg, "last_output": None,
+                "alive": True}
+
+    def test_mapping(self):
+        eff = helper.effective_state
+        act, idle = self.level("active"), self.level("idle")
+        stale, none = self.level("stale"), self.level("none")
+        for raw in ("done", "running", "open", "blocked", "working"):
+            self.assertEqual(eff({"state": raw}, act), "working")
+        self.assertEqual(eff({"state": "blocked"}, idle), "blocked")
+        for raw in ("running", "done", "working", "open"):
+            self.assertEqual(eff({"state": raw}, idle), "idle")
+        self.assertEqual(eff({"state": "working"}, stale), "stale")
+        self.assertEqual(eff({"state": "done"}, none), "done")
+
+    def test_no_activity_returns_raw(self):
+        self.assertEqual(helper.effective_state({"state": "running"}), "running")
+        self.assertEqual(helper.effective_state({}), "?")
+
+
+class IsZombie(unittest.TestCase):
+    def test_raw_rules_without_activity(self):
+        self.assertTrue(helper.is_zombie({"state": "working"}))
+        self.assertTrue(helper.is_zombie({"state": "blocked"}))
+        self.assertFalse(helper.is_zombie({"state": "done"}))
+        self.assertTrue(helper.is_zombie({"backend": "devin", "state": "open"}))
+        self.assertFalse(helper.is_zombie({"backend": "devin",
+                                           "state": "stopped"}))
+
+    def test_with_activity(self):
+        def lv(name):
+            return {"level": name}
+        self.assertFalse(helper.is_zombie({"state": "working"}, lv("active")))
+        self.assertTrue(helper.is_zombie({"state": "done"}, lv("idle")))
+        self.assertTrue(helper.is_zombie({"state": "blocked"}, lv("idle")))
+        self.assertTrue(helper.is_zombie({"state": "working"}, lv("stale")))
+        self.assertFalse(helper.is_zombie({"state": "done"}, lv("none")))
+        self.assertFalse(helper.is_zombie(
+            {"backend": "devin", "state": "stopped"}, lv("none")))
+
+
+class FormatAgeFine(unittest.TestCase):
+    def test_buckets(self):
+        now = time.time()
+        f = helper.format_age_fine
+        self.assertEqual(f(now - 12), "12s")
+        self.assertEqual(f(now - 5 * 60 - 3), "5m")
+        self.assertEqual(f(now - 3 * 3600 - 9), "3h")
+        self.assertEqual(f(now - 2 * 86400 - 9), "2d")
+        self.assertEqual(f(now - 15 * 86400), "2w")
+        self.assertEqual(f(now - 95 * 86400), "3mo")
+        self.assertEqual(f(iso(now - 3 * 3600 - 9)), "3h")
+        self.assertEqual(f(None), "   ")
+        self.assertEqual(f("nope"), "   ")
+
+
+class BuildActivityMap(unittest.TestCase):
+    def test_one_pass_returns_activity_cpu_and_mem(self):
+        job = {"_id": "job1", "state": "running", "updatedAt": iso(NOW - 9999)}
+        procs, children = table({50: proc(1, cpu=3.0, rss=700),
+                                 51: proc(50, "node", cpu=1.0, rss=300)})
+        with mock.patch.object(helper, "read_roster", return_value={"job1": 50}), \
+                mock.patch.object(helper, "read_process_table",
+                                  return_value=(procs, children)), \
+                mock.patch.object(helper, "transcript_path", return_value=None):
+            activity, cpu, mem = helper.build_activity_map(
+                [job], now=NOW, cache={}
+            )
+        self.assertEqual(activity["job1"]["level"], "idle")
+        self.assertEqual(cpu["job1"][0], 4.0)
+        self.assertEqual(mem["job1"], 1000)
+
+
+def enriched(state, created, **kw):
+    e = {"id": state, "state": state, "created": created, "current": False,
+         "pinned": False, "name": state, "category": "", "updated": ""}
+    e.update(kw)
+    return e
+
+
+class DashEnrich(unittest.TestCase):
+    def test_enrich_job_uses_activity(self):
+        job = {"_id": "job1", "state": "running", "createdAt": iso(NOW - 9999),
+               "updatedAt": iso(NOW - 99999)}
+        act = {"level": "active", "bg_active": 2, "alive": True,
+               "last_output": time.time() - 30}
+        e = dash.enrich_job(job, {}, set(), activity_map={"job1": act})
+        self.assertEqual(e["state"], "working")
+        self.assertEqual(e["raw_state"], "running")
+        self.assertEqual(e["activity"], "active")
+        self.assertEqual(e["bg_active"], 2)
+        self.assertEqual(e["age"], "30s")
+        self.assertTrue(e["alive"])
+        row = dash._make_job_row(e)
+        self.assertEqual(row["raw_state"], "running")
+        self.assertEqual(row["bg_active"], 2)
+
+    def test_enrich_job_without_activity_keeps_raw(self):
+        job = {"_id": "job1", "state": "running", "createdAt": "",
+               "updatedAt": ""}
+        e = dash.enrich_job(job, {}, set())
+        self.assertEqual(e["state"], "running")
+        self.assertEqual(e["activity"], "")
+
+    def test_filter_matches_raw_state(self):
+        job = {"_id": "job1", "state": "running", "name": "alpha",
+               "createdAt": "", "updatedAt": ""}
+        act = {"level": "idle", "bg_active": 0, "alive": True,
+               "last_output": None}
+        rows = dash.prepare_rows(
+            [job], {}, set(), filter_query="running",
+            activity_map={"job1": act},
+        )
+        self.assertEqual([r["id"] for r in rows], ["job1"])
+        self.assertEqual(rows[0]["state"], "idle")
+
+
+class DashSorting(unittest.TestCase):
+    def test_state_rank_order(self):
+        order = ["working", "blocked", "idle", "open", "running", "stale",
+                 "done", "failed", "stopped"]
+        ranks = [dash.state_rank(s) for s in order]
+        self.assertEqual(ranks, sorted(ranks))
+        self.assertEqual(dash.state_rank("mystery"), len(order))
+
+    def test_sort_jobs_running_first(self):
+        items = [
+            enriched("done", "2026-01-05"),
+            enriched("stale", "2026-01-04"),
+            enriched("idle", "2026-01-01"),
+            enriched("idle", "2026-01-03"),
+            enriched("blocked", "2026-01-02"),
+            enriched("working", "2026-01-01"),
+        ]
+        got = dash.sort_jobs_running_first(items)
+        self.assertEqual(
+            [(e["state"], e["created"]) for e in got],
+            [("working", "2026-01-01"), ("blocked", "2026-01-02"),
+             ("idle", "2026-01-03"), ("idle", "2026-01-01"),
+             ("stale", "2026-01-04"), ("done", "2026-01-05")],
+        )
+
+    def test_sort_by_state_uses_rank(self):
+        items = [enriched("stale", "1"), enriched("done", "2"),
+                 enriched("working", "3"), enriched("idle", "4")]
+        got = dash._sort_enriched(items, "state")
+        self.assertEqual([e["state"] for e in got],
+                         ["working", "idle", "stale", "done"])
+
+    def test_sort_by_age_prefers_last_output(self):
+        items = [
+            enriched("a", "1", last_output=100.0, updated=iso(NOW)),
+            enriched("b", "2", last_output=300.0),
+            enriched("c", "3", last_output=None, updated=iso(200.0)),
+        ]
+        got = dash._sort_enriched(items, "age")
+        self.assertEqual([e["id"] for e in got], ["b", "c", "a"])
+
+
+class ActivityRefreshSecs(unittest.TestCase):
+    def env(self, **kw):
+        base = {k: v for k, v in os.environ.items()
+                if k != "CB_AGENTS_ACTIVITY_SECS"}
+        base.update(kw)
+        return mock.patch.dict(os.environ, base, clear=True)
+
+    def test_default_and_override(self):
+        with self.env():
+            self.assertEqual(dash.activity_refresh_secs(), 5)
+        with self.env(CB_AGENTS_ACTIVITY_SECS="2"):
+            self.assertEqual(dash.activity_refresh_secs(), 2)
+        with self.env(CB_AGENTS_ACTIVITY_SECS="0"):
+            self.assertEqual(dash.activity_refresh_secs(), 0)
+        with self.env(CB_AGENTS_ACTIVITY_SECS="-3"):
+            self.assertEqual(dash.activity_refresh_secs(), 0)
+        with self.env(CB_AGENTS_ACTIVITY_SECS="junk"):
+            self.assertEqual(dash.activity_refresh_secs(), 5)
+
+
+class FakeDash:
+    _maybe_auto_refresh = dash.Dashboard._maybe_auto_refresh
+    _select_by_id = dash.Dashboard._select_by_id
+
+    def __init__(self, since_activity, since_reload=0.0):
+        self.rows = [{"id": "j0", "selectable": True}]
+        self.cursor = 0
+        self.searching = False
+        self.flash_msg = ""
+        self.last_reload = time.monotonic() - since_reload
+        self._last_activity_poll = time.monotonic() - since_activity
+        self.reloads = 0
+        self.polls = 0
+
+    def reload(self):
+        self.reloads += 1
+        self.last_reload = time.monotonic()
+
+    def _start_mem_map(self):
+        self.polls += 1
+        self._last_activity_poll = time.monotonic()
+
+    def _clamp_scroll(self):
+        pass
+
+
+class MaybeAutoRefreshActivity(unittest.TestCase):
+    def setUp(self):
+        base = {k: v for k, v in os.environ.items()
+                if not k.startswith("CB_AGENTS_")}
+        patcher = mock.patch.dict(os.environ, base, clear=True)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_polls_activity_after_interval_without_reload(self):
+        d = FakeDash(since_activity=6)
+        self.assertFalse(d._maybe_auto_refresh())
+        self.assertEqual(d.polls, 1)
+        self.assertEqual(d.reloads, 0)
+
+    def test_no_poll_before_interval(self):
+        d = FakeDash(since_activity=1)
+        d._maybe_auto_refresh()
+        self.assertEqual(d.polls, 0)
+
+    def test_reload_covers_the_poll(self):
+        d = FakeDash(since_activity=60, since_reload=60)
+        self.assertTrue(d._maybe_auto_refresh())
+        self.assertEqual(d.reloads, 1)
+        self.assertEqual(d.polls, 0)
+
+    def test_no_poll_while_searching_or_disabled(self):
+        d = FakeDash(since_activity=60)
+        d.searching = True
+        d._maybe_auto_refresh()
+        self.assertEqual(d.polls, 0)
+        d.searching = False
+        with mock.patch.dict(os.environ, {"CB_AGENTS_ACTIVITY_SECS": "0"}):
+            d._maybe_auto_refresh()
+        self.assertEqual(d.polls, 0)
+
+
+class PollMemMap(unittest.TestCase):
+    class Fake:
+        _poll_mem_map = dash.Dashboard._poll_mem_map
+        _select_by_id = dash.Dashboard._select_by_id
+
+        def __init__(self):
+            self.mem_map = {"a": 1}
+            self.activity_map = {}
+            self._mem_map_thread = None
+            self._mem_map_rerun = False
+            self._mem_map_result = None
+            self.rows = [{"id": "a"}]
+            self.cursor = 0
+            self.rebuilds = 0
+
+        def _rebuild_rows(self):
+            self.rebuilds += 1
+
+        def _clamp_scroll(self):
+            pass
+
+    def act(self, level, last=None):
+        return {"level": level, "bg_active": 0, "last_output": last}
+
+    def test_unchanged_result_skips_rebuild(self):
+        d = self.Fake()
+        d.activity_map = {"a": self.act("idle", 100.0)}
+        d._mem_map_result = ({"a": 1}, {"a": self.act("idle", 100.0)})
+        self.assertFalse(d._poll_mem_map())
+        self.assertEqual(d.rebuilds, 0)
+
+    def test_changed_level_rebuilds_and_adopts(self):
+        d = self.Fake()
+        d.activity_map = {"a": self.act("idle", 100.0)}
+        new = {"a": self.act("active", 100.0)}
+        d._mem_map_result = ({"a": 1}, new)
+        self.assertTrue(d._poll_mem_map())
+        self.assertEqual(d.rebuilds, 1)
+        self.assertIs(d.activity_map, new)
+
+    def test_changed_mem_rebuilds(self):
+        d = self.Fake()
+        d._mem_map_result = ({"a": 2}, {})
+        self.assertTrue(d._poll_mem_map())
+        self.assertEqual(d.mem_map, {"a": 2})
+
+
+class BuildLiveMap(unittest.TestCase):
+    def test_patched_build_mem_map_wins_for_mem(self):
+        with mock.patch.object(dash, "build_mem_map", return_value={"x": 9}), \
+                mock.patch.object(
+                    helper, "build_activity_map",
+                    return_value=({"x": {"level": "idle"}}, {"x": (1.0, 2.0)},
+                                  {"x": 1}),
+                ):
+            mem, activity, cpu = dash.build_live_map([{"_id": "x"}], None, {})
+        self.assertEqual(mem, {"x": 9})
+        self.assertEqual(activity["x"]["level"], "idle")
+        self.assertEqual(cpu, {"x": (1.0, 2.0)})
+
+
+if __name__ == "__main__":
+    unittest.main()
