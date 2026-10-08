@@ -78,7 +78,7 @@ class RequestTests(unittest.TestCase):
         self.assertEqual(fake.calls[1][2]["nextPageToken"], "p1")
 
     def test_query_encoding_round_trips(self):
-        jql = '(assignee = currentUser()) AND updated >= "2026-10-07 12:30" ORDER BY Rank ASC'
+        jql = '(assignee = currentUser()) AND updated >= -7m ORDER BY Rank ASC'
         fake = fake_jira.FakeJira(issues(1))
         make_client(fake).search(jql, "summary,status")
         query = fake.calls[0][2]
