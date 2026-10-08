@@ -1092,7 +1092,7 @@ class RowPartsTierTests(unittest.TestCase):
             for selected in (False, True):
                 row = {**make_pr(1), "tier": tier}
                 prefix = dash.pr_row_parts(row, 120, selected=selected)[0]
-                self.assertEqual(dash.display_width(prefix), 4)
+                self.assertEqual(dash.display_width(prefix), 5)
                 if glyph:
                     self.assertIn(glyph, prefix)
                 else:
