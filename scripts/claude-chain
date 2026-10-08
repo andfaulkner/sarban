@@ -1029,9 +1029,131 @@ wait_for_agent() {
   done
 }
 
+# ─── Devin lifecycle ────────────────────────────────────────────────────────
+
+# Launch one step as a detached `devin -p` session. Sets DEVIN_PID, DEVIN_SID
+# (empty when the session id could not be captured) and DEVIN_LOG. The process
+# is not disowned: wait_for_devin needs `wait` for its exit code.
+launch_devin_step() {
+  local attempt_name="$1" prompt="$2" devin_model="$3" log_file="$4"
+  local wrapped before
+  wrapped=$(printf '%s' "$prompt" | python3 "$HELPER" wrap-prompt)
+  before=$(python3 "$HELPER" devin-sessions 2>/dev/null || true)
+
+  mkdir -p "$(dirname "$log_file")"
+  DEVIN_LOG="$log_file"
+  DEVIN_SID=""
+
+  local -a cmd=("$DEVIN_BIN" ${DEVIN_ARGS[@]+"${DEVIN_ARGS[@]}"})
+  [[ -n "$devin_model" ]] && cmd+=(--model "$devin_model")
+  cmd+=(-p "$wrapped")
+
+  nohup "${cmd[@]}" > "$log_file" 2>&1 < /dev/null &
+  DEVIN_PID=$!
+
+  local n id
+  for (( n=0; n<30; n++ )); do
+    sleep 1
+    while IFS= read -r id; do
+      [[ -z "$id" ]] && continue
+      if ! grep -qxF "$id" <<< "$before"; then
+        DEVIN_SID="$id"
+        break
+      fi
+    done <<< "$(python3 "$HELPER" devin-sessions 2>/dev/null || true)"
+    [[ -n "$DEVIN_SID" ]] && break
+    kill -0 "$DEVIN_PID" 2>/dev/null || break
+  done
+
+  if [[ -n "$DEVIN_SID" ]]; then
+    echo "  ${DIM}session: $DEVIN_SID${RESET}"
+    if ! python3 "$HELPER" rename "$DEVIN_SID" "$attempt_name" >/dev/null 2>&1; then
+      echo "  ${YELLOW}!! could not rename the Devin session to '$attempt_name'${RESET}"
+    fi
+  else
+    echo "  ${YELLOW}!! could not capture the Devin session id — waiting on the process only${RESET}"
+  fi
+  echo "  ${DIM}log: $log_file${RESET}"
+}
+
+# Wait for a launched Devin process. Process exit is the terminal signal.
+# Sets DEVIN_ACU (empty unless known). Returns 0 on success, 1 on failure.
+wait_for_devin() {
+  local pid="$1" sid="${2:-}"
+  local start blocked_since=0 blocked_warned=false shown=false
+  start=$(date +%s)
+  DEVIN_ACU=""
+
+  while true; do
+    sleep "$POLL_INTERVAL"
+
+    local now elapsed
+    now=$(date +%s)
+    elapsed=$((now - start))
+
+    local dstate="" signal="-" acu="-" line=""
+    if [[ -n "$sid" ]]; then
+      line=$(python3 "$HELPER" devin-state "$sid" 2>/dev/null) || line=""
+      [[ -n "$line" ]] && IFS=$'\t' read -r dstate signal acu <<<"$line"
+    fi
+
+    if ! kill -0 "$pid" 2>/dev/null; then
+      local rc=0
+      wait "$pid" 2>/dev/null || rc=$?
+      $shown && echo ""
+      if [[ "$rc" -ne 0 ]]; then
+        echo "  -> FAILED (devin exited $rc)"
+        if [[ -n "${DEVIN_LOG:-}" && -f "$DEVIN_LOG" ]]; then
+          grep -v '^[[:space:]]*$' "$DEVIN_LOG" | tail -5 | sed 's/^/    /'
+        fi
+        return 1
+      fi
+      if [[ "$signal" == "ignored" ]]; then
+        echo "  -> FAILED (Devin greeted instead of starting the prompt)"
+        return 1
+      fi
+      if [[ "$acu" =~ ^[0-9]+(\.[0-9]+)?$ ]]; then
+        DEVIN_ACU="$acu"
+        echo "  -> completed ($acu ACU)"
+      else
+        echo "  -> completed"
+      fi
+      return 0
+    fi
+
+    if [[ "$signal" == "pending" ]]; then
+      if [[ "$blocked_since" -eq 0 ]]; then
+        blocked_since=$now
+      fi
+      if ! $blocked_warned; then
+        blocked_warned=true
+        echo ""
+        echo "  ${YELLOW}!! devin is waiting on a question — resume it with: devin -r $sid" \
+             "(auto-fails after ${BLOCKED_TIMEOUT}s)${RESET}"
+      fi
+      if [[ $((now - blocked_since)) -ge "$BLOCKED_TIMEOUT" ]]; then
+        echo ""
+        echo "  ${RED}-> BLOCKED for over ${BLOCKED_TIMEOUT}s — marking step" \
+             "failed. The session is still running; resume it with:" \
+             "devin -r $sid${RESET}"
+        return 1
+      fi
+      printf "\r  status: %-12s (waiting on input %ss/%ss — resume: devin -r %s)" \
+        "blocked" "$((now - blocked_since))" "$BLOCKED_TIMEOUT" "$sid"
+      shown=true
+      continue
+    fi
+
+    blocked_since=0
+    printf "\r  status: %-12s (devin %s, %ss)" "running" "${sid:-?}" "$elapsed"
+    shown=true
+  done
+}
+
 # ─── Run steps ──────────────────────────────────────────────────────────────
 
 results=()
+step_notes=()
 
 for (( i=0; i<STEP_COUNT; i++ )); do
   step_num=$((i + 1))
@@ -1047,6 +1169,14 @@ for (( i=0; i<STEP_COUNT; i++ )); do
   effort="${step_efforts[$i]:-$CHAIN_EFFORT}"
   permissions="${step_permissions[$i]:-$CHAIN_PERMISSIONS}"
   step_preflight="${step_preflights[$i]:-$CHAIN_PREFLIGHT}"
+  backend="${BACKEND_OVERRIDE:-${step_backends[$i]:-${CHAIN_BACKEND:-claude}}}"
+  devin_model="${step_devin_models[$i]:-$CHAIN_DEVIN_MODEL}"
+  cwd_note=""
+  devin_prompt="$step_prompt"
+  if [[ "$backend" == devin && -n "$CHAIN_CWD" ]]; then
+    cwd_note="Working directory for this task: $CHAIN_CWD (relative paths in this task are relative to it)."
+    devin_prompt="${step_prompt}"$'\n\n'"${cwd_note}"
+  fi
 
   if [[ -n "$CHAIN_CATEGORY" ]]; then
     agent_name="[${CHAIN_CATEGORY}] ${CHAIN_NAME} [${step_num}/${STEP_COUNT}] ${step_name}"
@@ -1065,9 +1195,27 @@ for (( i=0; i<STEP_COUNT; i++ )); do
 
   if $DRY_RUN; then
     echo "  prompt: ${step_prompt:0:120}..."
-    [[ -n "$model" ]] && echo "  model: $model"
-    [[ -n "$effort" ]] && echo "  effort: $effort"
-    [[ -n "$permissions" ]] && echo "  permissions: $permissions"
+    echo "  backend: $backend"
+    if [[ "$backend" == devin ]]; then
+      [[ -n "$devin_model" ]] && echo "  devin_model: $devin_model"
+      dry_wrapped=$(printf '%s' "$devin_prompt" | python3 "$HELPER" wrap-prompt)
+      dry_model_arg=""
+      [[ -n "$devin_model" ]] && dry_model_arg="--model $devin_model "
+      echo "  command: $DEVIN_BIN ${DEVIN_ARGS[*]:+${DEVIN_ARGS[*]} }${dry_model_arg}-p \"${dry_wrapped:0:120}...\""
+      [[ -n "$cwd_note" ]] && echo "  cwd note: $cwd_note"
+      ignored_keys=()
+      [[ -n "$model" ]] && ignored_keys+=("model=$model")
+      [[ -n "$effort" ]] && ignored_keys+=("effort=$effort")
+      [[ -n "$permissions" ]] && ignored_keys+=("permissions=$permissions")
+      if [[ ${#ignored_keys[@]} -gt 0 ]]; then
+        ignored_joined=$(printf '%s, ' "${ignored_keys[@]}")
+        echo "  ${DIM}ignored on devin: ${ignored_joined%, }${RESET}"
+      fi
+    else
+      [[ -n "$model" ]] && echo "  model: $model"
+      [[ -n "$effort" ]] && echo "  effort: $effort"
+      [[ -n "$permissions" ]] && echo "  permissions: $permissions"
+    fi
     [[ -n "$step_preflight" ]] && echo "  preflight: $step_preflight"
     echo "  agent name: $agent_name"
     echo ""
@@ -1094,36 +1242,44 @@ for (( i=0; i<STEP_COUNT; i++ )); do
       echo "  launching..."
     fi
 
-    # --add-dir is variadic: if it is the last flag before the prompt, it
-    # swallows the prompt as a directory path and the agent starts idle.
-    # --name always follows it, so it can never sit adjacent to the prompt.
-    cmd=(claude --bg)
-    [[ -n "$CHAIN_CWD" ]] && cmd+=(--add-dir "$CHAIN_CWD")
-    cmd+=(--name "$attempt_name")
-    [[ -n "$model" ]] && cmd+=(--model "$model")
-    [[ -n "$effort" ]] && cmd+=(--effort "$effort")
-    [[ -n "$permissions" ]] && cmd+=(--permission-mode "$permissions")
-    cmd+=("$step_prompt")
+    if [[ "$backend" == devin ]]; then
+      launch_devin_step "$attempt_name" "$devin_prompt" "$devin_model" \
+        "$STATE_DIR/logs/${_slug}-${_path_hash}-step${step_num}-$(date +%Y%m%d-%H%M%S).log"
+      wait_cmd=(wait_for_devin "$DEVIN_PID" "$DEVIN_SID")
+    else
+      # --add-dir is variadic: if it is the last flag before the prompt, it
+      # swallows the prompt as a directory path and the agent starts idle.
+      # --name always follows it, so it can never sit adjacent to the prompt.
+      cmd=(claude --bg)
+      [[ -n "$CHAIN_CWD" ]] && cmd+=(--add-dir "$CHAIN_CWD")
+      cmd+=(--name "$attempt_name")
+      [[ -n "$model" ]] && cmd+=(--model "$model")
+      [[ -n "$effort" ]] && cmd+=(--effort "$effort")
+      [[ -n "$permissions" ]] && cmd+=(--permission-mode "$permissions")
+      cmd+=("$step_prompt")
 
-    launch_exit=0
-    launch_output=$("${cmd[@]}" 2>&1) || launch_exit=$?
-    filtered_output=$(echo "$launch_output" | grep -v '^$')
+      launch_exit=0
+      launch_output=$("${cmd[@]}" 2>&1) || launch_exit=$?
+      filtered_output=$(echo "$launch_output" | grep -v '^$')
 
-    if [[ "$launch_exit" -ne 0 ]] || [[ -z "$filtered_output" ]]; then
-      echo "  -> failed to launch agent" >&2
-      step_result="launch-failed"
-      if [[ "$attempt" -lt "$max_attempts" ]]; then
-        echo "  -> retrying..."
-        continue
+      if [[ "$launch_exit" -ne 0 ]] || [[ -z "$filtered_output" ]]; then
+        echo "  -> failed to launch agent" >&2
+        step_result="launch-failed"
+        if [[ "$attempt" -lt "$max_attempts" ]]; then
+          echo "  -> retrying..."
+          continue
+        fi
+        break
       fi
-      break
+      echo "$filtered_output"
+
+      # Extract the agent ID from claude --bg output (first 8-char hex token)
+      agent_id=$(echo "$filtered_output" | grep -oE '[0-9a-f]{8}' | head -1)
+
+      wait_cmd=(wait_for_agent "$attempt_name" "$agent_id")
     fi
-    echo "$filtered_output"
 
-    # Extract the agent ID from claude --bg output (first 8-char hex token)
-    agent_id=$(echo "$filtered_output" | grep -oE '[0-9a-f]{8}' | head -1)
-
-    if wait_for_agent "$attempt_name" "$agent_id"; then
+    if "${wait_cmd[@]}"; then
       step_result="done"
       break
     else
@@ -1141,6 +1297,9 @@ for (( i=0; i<STEP_COUNT; i++ )); do
   done
 
   results+=("$step_result")
+  if [[ "$backend" == devin && -n "${DEVIN_SID:-}" ]]; then
+    step_notes[$i]="devin $DEVIN_SID${DEVIN_ACU:+, $DEVIN_ACU ACU}"
+  fi
   save_state
 
   if [[ "$step_result" == "preflight-failed" ]]; then
@@ -1165,7 +1324,9 @@ echo "=== Chain Summary ==="
 for (( i=0; i<STEP_COUNT; i++ )); do
   step_num=$((i + 1))
   status="${results[$i]:-not-run}"
-  printf "  [%d] %-40s %s\n" "$step_num" "${step_names[$i]}" "$status"
+  printf "  [%d] %-40s %s" "$step_num" "${step_names[$i]}" "$status"
+  [[ -n "${step_notes[$i]:-}" ]] && printf "  ${DIM}%s${RESET}" "${step_notes[$i]}"
+  printf "\n"
 done
 
 failed_count=0
