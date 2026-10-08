@@ -378,6 +378,9 @@ class MemMapDash:
     def _start_pr_link_scan(self):
         pass
 
+    def _cursor_name_lines(self, w):
+        return [""]
+
     def __init__(self):
         self.jobs_dir = Path("/nonexistent")
         self.sidecar_path = Path("/nonexistent/sidecar.json")
