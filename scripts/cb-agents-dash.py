@@ -50,6 +50,8 @@ import textwrap
 import threading
 import time
 import unicodedata
+import urllib.parse
+import urllib.request
 from collections import Counter, OrderedDict
 from pathlib import Path
 
@@ -2642,11 +2644,11 @@ def merge_slack_assigned(prs, slack_items):
     return prs
 
 
-def fetch_all_prs(runner=subprocess.run):
+def fetch_all_prs():
     """(prs_by_kind, gh_err, slack_err). Never raises."""
     prs, gh_err = {}, ""
     for kind in PR_KINDS:
-        prs[kind], err = fetch_prs(kind, runner=runner)
+        prs[kind], err = fetch_prs(kind)
         gh_err = gh_err or err
     slack_items, slack_err = fetch_slack_review_prs(*review_channel_config())
     return merge_slack_assigned(prs, slack_items), gh_err, slack_err
@@ -2678,6 +2680,7 @@ def _pr_matches(pr, query):
     q = query.lower()
     hay = " ".join((
         pr["repo"], pr["title"], pr["author"], f"#{pr['number']}",
+        pr.get("slack_channel", ""),
     )).lower()
     return q in hay
 
@@ -2754,8 +2757,7 @@ def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=()):
     per_kind = {}
     for kind in PR_KINDS:
         items = prs.get(kind, [])
-        if kind == "involves":
-            items = [p for p in items if p["url"] not in seen]
+        items = [p for p in items if p["url"] not in seen]
         seen.update(p["url"] for p in prs.get(kind, []))
         if filter_query:
             items = [p for p in items if _pr_matches(p, filter_query)]
@@ -2887,6 +2889,7 @@ class Dashboard:
         self.pr_current = []
         self.prs_fetched_at = None
         self.prs_error = ""
+        self.prs_slack_error = ""
         self.prs_data_at = ""
         self._prs_thread = None
         self._prs_result = None
@@ -3189,11 +3192,7 @@ class Dashboard:
         self._prs_result = None
 
         def work():
-            prs, first_err = {}, ""
-            for kind in PR_KINDS:
-                prs[kind], err = fetch_prs(kind)
-                first_err = first_err or err
-            self._prs_result = (prs, first_err)
+            self._prs_result = fetch_all_prs()
 
         self._prs_thread = threading.Thread(target=work, daemon=True)
         self._prs_thread.start()
@@ -3204,8 +3203,9 @@ class Dashboard:
         if result is None or self.searching:
             return False
         self._prs_result = None
-        prs, err = result
+        prs, err, slack_err = result
         self.prs_error = err
+        self.prs_slack_error = slack_err
         self.prs_fetched_at = time.monotonic()
         if not err:
             self.prs = prs
@@ -3221,9 +3221,10 @@ class Dashboard:
                 self._select_by_id(keep_id)
         if self._prs_announce:
             self._prs_announce = False
+            n_slack = sum(p.get("via") == "slack" for p in self.prs["assigned"])
             self.flash_msg = (
                 f"Refreshed — {len(self.prs['mine'])} mine, "
-                f"{len(self.prs['assigned'])} assigned, "
+                f"{len(self.prs['assigned'])} assigned ({n_slack} via Slack), "
                 f"{len(self.prs['review'])} to review, "
                 f"{len(self.prs['involves'])} wider"
                 if not err else f"gh error: {err}"
@@ -4306,6 +4307,11 @@ class Dashboard:
             self._safe_addstr(
                 y, 0, f" gh error: {self.prs_error}  (r=retry)",
                 curses.color_pair(C_YELLOW)
+            )
+        elif self.tab == TAB_PRS and self.prs_slack_error:
+            self._safe_addstr(
+                y, 0, f" slack: {self.prs_slack_error}  (r=retry)",
+                curses.color_pair(C_DIM)
             )
         else:
             self._safe_addstr(y, 0, "")
@@ -7758,10 +7764,9 @@ def main():
     jobs_dir, sidecar_path = paths[0], paths[1]
 
     if (args.render or args.render_json) and args.tab == TAB_PRS:
-        prs, err = {}, ""
-        for kind in PR_KINDS:
-            prs[kind], kind_err = fetch_prs(kind)
-            err = err or kind_err
+        prs, err, slack_err = fetch_all_prs()
+        if slack_err:
+            print(f"slack: {slack_err}", file=sys.stderr)
         if err:
             print(f"gh error: {err}", file=sys.stderr)
         else:
