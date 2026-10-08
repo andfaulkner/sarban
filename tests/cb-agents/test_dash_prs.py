@@ -725,6 +725,30 @@ class ReviewStoreTests(unittest.TestCase):
         self.assertEqual(list(loaded["requests"]), [PR1])
         self.assertEqual(list(loaded["prs"]), [PR1])
 
+    def test_threads_pruned_by_age_unless_live(self):
+        pr3 = "https://github.com/o/r/pull/9"
+        old_ts = f"{NOW_TS - 11 * 86400:.6f}"
+
+        def make_store():
+            store = dash.fresh_review_store()
+            store["threads"] = {
+                PR1: {"channel": "c", "ts": f"{NOW_TS - 86400:.6f}",
+                      "permalink": "", "is_request": False},
+                PR2: {"channel": "c", "ts": old_ts, "permalink": "", "is_request": False},
+                pr3: {"channel": "c", "ts": old_ts, "permalink": "", "is_request": False},
+            }
+            return store
+        dash.save_review_store(make_store(), self.path, NOW, live_urls={pr3})
+        self.assertEqual(set(dash.load_review_store(self.path)["threads"]), {PR1, pr3})
+        dash.save_review_store(make_store(), self.path, NOW, live_urls=None)
+        self.assertEqual(
+            set(dash.load_review_store(self.path)["threads"]), {PR1, PR2, pr3})
+
+    def test_legacy_store_without_threads_loads_empty(self):
+        self.path.write_text(json.dumps({
+            "version": 1, "identity": {}, "channels": {}, "requests": {}, "prs": {}}))
+        self.assertEqual(dash.load_review_store(self.path)["threads"], {})
+
     def test_missing_and_corrupt_give_fresh_store(self):
         self.assertEqual(dash.load_review_store(self.path), dash.fresh_review_store())
         self.path.write_text("{not json")
@@ -759,6 +783,50 @@ class SlackSyncTests(unittest.TestCase):
         self.assertEqual(
             req["permalink"],
             f"https://cloudbeds.slack.com/archives/{CHAN_ID}/p{ts.replace('.', '')}")
+
+    def _plain(self, text, age_days):
+        return {"ts": f"{NOW_TS - age_days * 86400:.6f}", "text": text}
+
+    def test_threads_recorded_for_any_pr_mention(self):
+        request = history_msg(PR1, ["UOTHER"])
+        plain = self._plain(f"merged <{PR2}> finally", 2)
+        store, _ = self._sync(FakeSlack(**{"conversations.history": [
+            history_page([request, plain])]}))
+        self.assertEqual(store["requests"], {})
+        self.assertEqual(set(store["threads"]), {PR1, PR2})
+        self.assertIs(store["threads"][PR1]["is_request"], True)
+        self.assertIs(store["threads"][PR2]["is_request"], False)
+        for url, msg in ((PR1, request), (PR2, plain)):
+            thread = store["threads"][url]
+            self.assertEqual(thread["channel"], "payments_devs")
+            self.assertEqual(
+                thread["permalink"],
+                f"https://cloudbeds.slack.com/archives/{CHAN_ID}"
+                f"/p{msg['ts'].replace('.', '')}")
+
+    def test_thread_request_beats_plain_mention(self):
+        old_request = history_msg(PR1, ["UOTHER"], age_days=3)
+        new_mention = self._plain(f"see {PR1}", 1)
+        for msgs in ([new_mention, old_request], [old_request, new_mention]):
+            store, _ = self._sync(FakeSlack(**{"conversations.history": [
+                history_page(msgs)]}))
+            self.assertEqual(store["threads"][PR1]["ts"], old_request["ts"])
+        old_mention = self._plain(f"see {PR1}", 3)
+        new_request = history_msg(PR1, ["UOTHER"], age_days=1)
+        store, _ = self._sync(FakeSlack(**{"conversations.history": [
+            history_page([old_mention, new_request])]}))
+        self.assertEqual(store["threads"][PR1]["ts"], new_request["ts"])
+        older, newer = self._plain(f"a {PR2}", 3), self._plain(f"b {PR2}", 1)
+        for msgs in ([older, newer], [newer, older]):
+            store, _ = self._sync(FakeSlack(**{"conversations.history": [
+                history_page(msgs)]}))
+            self.assertEqual(store["threads"][PR2]["ts"], newer["ts"])
+
+    def test_multi_pr_message_records_each_url(self):
+        msg = self._plain(f"{PR1} and {PR2} and {PR1}/files", 1)
+        store, _ = self._sync(FakeSlack(**{"conversations.history": [
+            history_page([msg])]}))
+        self.assertEqual(set(store["threads"]), {PR1, PR2})
 
     def test_identity_and_channel_resolved_once(self):
         api = FakeSlack()
@@ -1028,6 +1096,58 @@ class MergeAndFetchAllTests(unittest.TestCase):
         self.assertEqual(slack_err, dash.SLACK_NO_TOKEN)
         self.assertEqual(len(prs["assigned"]), 1)
 
+    def _fetch_with_old_thread(self, fetch_prs):
+        url1 = make_pr(1)["url"]
+        thread = {"channel": "payments_devs", "ts": f"{time_now() - 11 * 86400:.6f}",
+                  "permalink": "https://cloudbeds.slack.com/archives/G/p2",
+                  "is_request": True}
+
+        def sync(store, *a, **k):
+            store["threads"][url1] = dict(thread)
+            return ""
+        with mock.patch.object(dash, "fetch_prs", side_effect=fetch_prs), \
+                mock.patch.object(dash, "review_channel_config",
+                                  return_value=(["payments_devs"], "UME")), \
+                mock.patch.object(dash, "slack_token", return_value=("t", "")), \
+                mock.patch.object(dash, "sync_slack_requests", side_effect=sync), \
+                mock.patch.object(dash, "refresh_slack_pr_state"):
+            return url1, dash.fetch_all_prs()
+
+    def test_fetch_all_attaches_threads_and_keeps_live_old_threads(self):
+        url1, (prs, _, _) = self._fetch_with_old_thread(
+            lambda kind: ([make_pr(1)] if kind == "mine" else [], ""))
+        link = "https://cloudbeds.slack.com/archives/G/p2"
+        self.assertEqual(prs["mine"][0]["slack_permalink"], link)
+        self.assertIn(url1, dash.load_review_store()["threads"])
+        dash.save_prs_cache(prs)
+        self.assertEqual(dash.load_prs_cache()[0]["mine"][0]["slack_permalink"], link)
+
+    def test_fetch_all_gh_error_does_not_prune_threads(self):
+        url1, (_, gh_err, _) = self._fetch_with_old_thread(
+            lambda kind: ([], "gh failed"))
+        self.assertEqual(gh_err, "gh failed")
+        self.assertIn(url1, dash.load_review_store()["threads"])
+
+
+class AttachThreadsTests(unittest.TestCase):
+    def test_attach_from_threads_then_requests_fallback(self):
+        prs = prs_of(mine=[make_pr(1)], review=[make_pr(2)], involves=[make_pr(3)])
+        url1, url2 = prs["mine"][0]["url"], prs["review"][0]["url"]
+        store = tracked_store(url2)
+        store["threads"][url1] = {
+            "channel": "payments_devs", "ts": "111.000000",
+            "permalink": "https://cloudbeds.slack.com/archives/G/p111000000",
+            "is_request": False}
+        dash.attach_slack_threads(prs, store)
+        self.assertEqual(
+            (prs["mine"][0]["slack_permalink"], prs["mine"][0]["slack_channel"],
+             prs["mine"][0]["slack_ts"]),
+            ("https://cloudbeds.slack.com/archives/G/p111000000",
+             "payments_devs", "111.000000"))
+        self.assertEqual(prs["review"][0]["slack_permalink"],
+                         "https://cloudbeds.slack.com/archives/G/p1")
+        self.assertNotIn("slack_permalink", prs["involves"][0])
+
 
 def time_now():
     return datetime.datetime.now(datetime.timezone.utc).timestamp()
@@ -1075,6 +1195,9 @@ class HelperTests(unittest.TestCase):
         self.assertEqual(dash.pr_row_parts(ready, 120)[1], "Ready ")
         parts = dash.pr_row_parts(ready, 100)
         self.assertLessEqual(len("".join(parts)), 100)
+        linked = {**make_pr(5), "slack_permalink": "x"}
+        self.assertTrue(dash.pr_row_parts(linked, 120)[-1].startswith("💬 "))
+        self.assertFalse(dash.pr_row_parts(make_pr(5), 120)[-1].startswith("💬 "))
         plain = dash.format_pr_row_plain(draft)
         self.assertIn("#756", plain)
         self.assertIn("Draft", plain)
@@ -1315,6 +1438,37 @@ class PrActionTests(unittest.TestCase):
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
             d._action_pr_open()
         opener.assert_called_once_with([self.mine[0]["url"]])
+
+    def _with_thread(self, *indexes):
+        for i in indexes:
+            self.mine[i]["slack_permalink"] = f"https://cloudbeds.slack.com/archives/G/p{i}"
+        self.d.rows = dash.build_pr_rows(self.d.prs)
+
+    def test_s_opens_slack_thread_for_cursor_pr(self):
+        d = self.d
+        self._with_thread(0)
+        d.cursor = 1
+        with mock.patch.object(dash, "open_urls", return_value=1) as opener:
+            d._handle_prs_key(ord("s"))
+        opener.assert_called_once_with([self.mine[0]["slack_permalink"]])
+        self.assertTrue(d.flash_msg.startswith("Opened 1 Slack thread"))
+
+    def test_s_without_thread_flashes(self):
+        d = self.d
+        d.cursor = 1
+        with mock.patch.object(dash, "open_urls") as opener:
+            d._handle_prs_key(ord("s"))
+        opener.assert_not_called()
+        self.assertEqual(d.flash_msg, "No Slack thread known for this PR")
+
+    def test_s_mixed_selection_reports_missing(self):
+        d = self.d
+        self._with_thread(0)
+        d.selected = {self.mine[0]["id"], self.mine[1]["id"]}
+        with mock.patch.object(dash, "open_urls", return_value=1) as opener:
+            d._handle_prs_key(ord("s"))
+        opener.assert_called_once_with([self.mine[0]["slack_permalink"]])
+        self.assertIn("1 PR(s) have none", d.flash_msg)
 
 
 class PrPinActionTests(unittest.TestCase):
