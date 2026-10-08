@@ -1555,5 +1555,195 @@ class GroupColumnTests(unittest.TestCase):
         self.assertFalse(d._show_group_column())
 
 
+DAY_A = ["2026-01-01T12:00:00Z", "2026-01-01T14:00:00Z", "2026-01-01T16:00:00Z"]
+DAY_B = ["2026-01-03T12:00:00Z", "2026-01-03T14:00:00Z"]
+DATE_JOBS = [
+    job(f"d{i}", f"Job{i}", iso) for i, iso in enumerate(DAY_A + DAY_B)
+]
+DATE_A = helper.format_day(DAY_A[0])
+DATE_B = helper.format_day(DAY_B[0])
+
+
+def section_headers(rows):
+    return [r for r in rows if r["kind"] == dash.ROW_GROUP_HEADER]
+
+
+class DateGroupingTests(unittest.TestCase):
+    def date_rows(self, **kw):
+        return rows_for(DATE_JOBS, group_mode="date", **kw)
+
+    def test_groups_by_day_not_minute(self):
+        headers = section_headers(self.date_rows())
+        self.assertEqual(
+            sorted(h["name"] for h in headers),
+            sorted([f"── {DATE_A} (3) ──", f"── {DATE_B} (2) ──"]),
+        )
+
+    def test_format_day(self):
+        self.assertEqual(helper.format_day(""), "")
+        iso = "2026-01-01T12:00:00Z"
+        self.assertEqual(helper.format_day(iso), helper.format_date(iso)[:8])
+        self.assertEqual(helper.format_day("garbage-value"), "garbage-va")
+
+    def test_collapsed_day_hides_members_keeps_count(self):
+        rows = self.date_rows(collapsed_date_groups={DATE_A})
+        header = next(r for r in rows if r["id"] == f"group:{DATE_A}")
+        self.assertFalse(header["expanded"])
+        self.assertTrue(header["collapsible"])
+        self.assertEqual(header["group_id"], f"date:{DATE_A}")
+        self.assertIn("(3)", header["name"])
+        ids = [r["id"] for r in rows]
+        self.assertEqual(ids.count(f"group:{DATE_B}"), 1)
+        self.assertEqual(
+            [i for i in ids if i.startswith("d")], ["d4", "d3"]
+        )
+        open_header = next(r for r in rows if r["id"] == f"group:{DATE_B}")
+        self.assertTrue(open_header["expanded"])
+        self.assertTrue(
+            dash.row_to_text(header).startswith("   ▸ ──"), dash.row_to_text(header)
+        )
+        self.assertTrue(dash.row_to_text(open_header).startswith("   ▾ ──"))
+
+    def test_non_date_headers_not_collapsible(self):
+        rows = rows_for(DATE_JOBS, group_mode="state")
+        for h in section_headers(rows):
+            self.assertFalse(h.get("collapsible"))
+
+    def test_date_header_still_folds_user_groups(self):
+        groups = [group("g1", "Grp", ["d3", "d4"])]
+        open_rows = self.date_rows(groups=groups)
+        self.assertIn("jobgroup:g1", [r["id"] for r in open_rows])
+        collapsed = self.date_rows(groups=groups, collapsed_date_groups={DATE_B})
+        self.assertNotIn("jobgroup:g1", [r["id"] for r in collapsed])
+        self.assertIn("(2)", next(
+            r for r in collapsed if r["id"] == f"group:{DATE_B}"
+        )["name"])
+
+
+class CollapsedDateGroupsPrefTests(unittest.TestCase):
+    def setUp(self):
+        self.prefs = Path(tempfile.mkdtemp()) / "prefs.json"
+        self._orig = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig
+
+    def test_round_trip_keeps_other_prefs(self):
+        dash._save_dash_prefs({
+            "expanded_groups": ["g1"], "collapsed_pr_groups": ["u"],
+        })
+        dash._save_collapsed_date_groups({"26-01-01"})
+        self.assertEqual(dash._load_collapsed_date_groups(), {"26-01-01"})
+        saved = json.loads(self.prefs.read_text())
+        self.assertEqual(saved["expanded_groups"], ["g1"])
+        self.assertEqual(saved["collapsed_pr_groups"], ["u"])
+
+    def test_bad_pref(self):
+        self.assertEqual(dash._load_collapsed_date_groups(), set())
+        self.assertEqual(
+            dash._load_collapsed_date_groups({"collapsed_date_groups": "x"}), set()
+        )
+        self.assertEqual(
+            dash._load_collapsed_date_groups({"collapsed_date_groups": ["a", 3]}),
+            {"a"},
+        )
+
+
+class DateDash(dash.Dashboard):
+    def __init__(self, jobs=DATE_JOBS):
+        self.scr = FakeScr()
+        self.jobs = jobs
+        self.groups = []
+        self.sidecar = {}
+        self.pins = []
+        self.pin_set = set()
+        self.current = []
+        self.current_set = set()
+        self.mem_map = {}
+        self.sort_idx = 0
+        self.group_idx = dash.GROUP_MODES.index("date")
+        self.search = ""
+        self.hidden_columns = set()
+        self.expanded_chains = set()
+        self.expanded_groups = set()
+        self.collapsed_pr_groups = dash._load_collapsed_pr_groups()
+        self.collapsed_date_groups = dash._load_collapsed_date_groups()
+        self.pr_links_by_job = {}
+        self.pr_abbrevs = {}
+        self.pr_link_sources = {}
+        self.prs = {}
+        self.selected = set()
+        self.cursor = 0
+        self.scroll = 0
+        self.flash_msg = ""
+        self.handoff_exit = False
+        self.zombie_mode = False
+        self.tab = dash.TAB_JOBS
+        self.total_jobs = len(jobs)
+        self._rebuild_rows()
+
+    def _clamp_scroll(self):
+        pass
+
+    def header_y(self, day):
+        idx = next(i for i, r in enumerate(self.rows) if r["id"] == f"group:{day}")
+        return 4 + idx
+
+    def job_ids(self):
+        return [r["id"] for r in self.rows if r["kind"] in dash.JOB_ROW_KINDS]
+
+
+class DashboardDateGroupTests(unittest.TestCase):
+    def setUp(self):
+        self.prefs = Path(tempfile.mkdtemp()) / "prefs.json"
+        self._orig = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig
+
+    def stored(self):
+        return json.loads(self.prefs.read_text()).get("collapsed_date_groups", [])
+
+    def click(self, d, day):
+        d._on_mouse(5, d.header_y(day), dash.curses.BUTTON1_CLICKED)
+
+    def test_click_header_toggles_and_persists(self):
+        d = DateDash()
+        self.assertEqual(len(d.job_ids()), 5)
+        self.click(d, DATE_A)
+        self.assertEqual(d.collapsed_date_groups, {DATE_A})
+        self.assertEqual(self.stored(), [DATE_A])
+        self.assertEqual(sorted(d.job_ids()), ["d3", "d4"])
+        self.click(d, DATE_A)
+        self.assertEqual(d.collapsed_date_groups, set())
+        self.assertEqual(self.stored(), [])
+        self.assertEqual(len(d.job_ids()), 5)
+
+    def test_expand_all_toggles_days(self):
+        d = DateDash()
+        d._action_expand_all()
+        self.assertEqual(d.collapsed_date_groups, {DATE_A, DATE_B})
+        self.assertEqual(d.job_ids(), [])
+        d._action_expand_all()
+        self.assertEqual(d.collapsed_date_groups, set())
+        self.assertEqual(len(d.job_ids()), 5)
+
+    def test_click_header_leaves_cursor_selectable(self):
+        d = DateDash()
+        d.cursor = next(i for i, r in enumerate(d.rows) if r.get("selectable", True))
+        before = d.cursor
+        self.click(d, DATE_B)
+        self.assertTrue(d.rows[d.cursor].get("selectable", True))
+        self.assertEqual(d.cursor, before)
+
+    def test_stale_days_pruned_on_persist(self):
+        d = DateDash()
+        d.collapsed_date_groups = frozenset({DATE_A, "20-01-01"})
+        d._persist_collapsed_date_groups()
+        self.assertEqual(self.stored(), [DATE_A])
+
+
 if __name__ == "__main__":
     unittest.main()
