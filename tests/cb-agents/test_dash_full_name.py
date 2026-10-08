@@ -21,6 +21,7 @@ dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
 W, H = 60, 12
+WIDE = 140
 LONG = " ".join(f"word{i:03d}" for i in range(25))
 
 
@@ -42,6 +43,19 @@ class WrapCellsTests(unittest.TestCase):
     def test_empty(self):
         self.assertEqual(dash.wrap_cells("", 5), [""])
 
+    def test_first_cells_limits_only_first_line(self):
+        s = " ".join(f"w{i:02d}" for i in range(20))
+        lines = dash.wrap_cells(s, 20, first_cells=10)
+        self.assertGreater(len(lines), 2)
+        self.assertLessEqual(dash.display_width(lines[0]), 10)
+        for line in lines[1:]:
+            self.assertLessEqual(dash.display_width(line), 20)
+        self.assertEqual("".join(lines).replace(" ", ""), s.replace(" ", ""))
+
+    def test_first_cells_hard_split(self):
+        lines = dash.wrap_cells("abcdefghijkl", 5, first_cells=3)
+        self.assertEqual(lines, ["abc", "defgh", "ijkl"])
+
 
 def make_rows(n=6):
     jobs = [
@@ -59,9 +73,10 @@ def make_rows(n=6):
 
 
 class FakeDash(dash.Dashboard):
-    def __init__(self, show=True, cursor=0, scroll=0):
+    def __init__(self, show=True, cursor=0, scroll=0, w=W):
         self.scr = mock.Mock()
-        self.scr.getmaxyx.return_value = (H, W)
+        self.scr.getmaxyx.return_value = (H, w)
+        self.expanded_names = set()
         self.hidden_columns = set()
         self.show_full_name = show
         self.rows = make_rows()
@@ -83,6 +98,21 @@ class NameLinesTests(unittest.TestCase):
         d = FakeDash(show=False)
         self.assertEqual(d._name_lines(d.rows[0], W)[1], [])
 
+    def test_expanded_by_set_without_mode(self):
+        d = FakeDash(show=False, w=WIDE)
+        row = d.rows[0]
+        d.expanded_names.add(row["id"])
+        name_x, lines = d._name_lines(row, WIDE)
+        self.assertGreaterEqual(len(lines), 2)
+        self.assertLessEqual(
+            dash.display_width(lines[0]), WIDE - name_x - dash.BTN_CELLS
+        )
+
+    def test_mode_applies_to_cursor_row_only(self):
+        d = FakeDash(show=True, cursor=0, w=WIDE)
+        self.assertEqual(d._name_lines(d.rows[1], WIDE)[1], [])
+        self.assertEqual(d._name_lines(d.rows[1], WIDE, True)[1] != [], True)
+
     def test_empty_rows_safe(self):
         d = FakeDash()
         d.rows = []
@@ -91,7 +121,7 @@ class NameLinesTests(unittest.TestCase):
     def test_wraps_without_losing_text(self):
         d = FakeDash()
         row = d.rows[0]
-        name_x, lines = d._name_lines(row, W)
+        name_x, lines = d._name_lines(row, W, True)
         self.assertGreaterEqual(len(lines), 2)
         for line in lines:
             self.assertLessEqual(dash.display_width(line), W - name_x)
@@ -134,6 +164,111 @@ class MouseTests(unittest.TestCase):
         n = len(FakeDash(cursor=2)._cursor_name_lines(W))
         self.assertEqual(self.click(4 + 2 + n).cursor, 3)
         self.assertEqual(self.click(4 + 1).cursor, 1)
+
+
+def addstr_calls(d):
+    return [
+        (c.args[0], c.args[1], c.args[2]) for c in d.scr.addnstr.call_args_list
+    ]
+
+
+def draw(d):
+    with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+            mock.patch.object(dash, "_get_system_ram", return_value=""), \
+            mock.patch.object(dash, "_get_effort", return_value=[]), \
+            mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+        d.draw()
+    return addstr_calls(d)
+
+
+class ButtonDrawTests(unittest.TestCase):
+    def buttons(self, calls):
+        return [(y, t) for y, x, t in calls
+                if x == WIDE - 3 and t in ("[+]", "[-]")]
+
+    def test_collapsed_overflowing_row_has_plus_and_ellipsis(self):
+        d = FakeDash(show=False, w=WIDE)
+        calls = draw(d)
+        self.assertEqual(
+            self.buttons(calls)[:2], [(4, "[+]"), (5, "[+]")]
+        )
+        self.assertTrue(any(t.endswith("…") for _, _, t in calls))
+
+    def test_expanded_row_has_minus_and_continuation(self):
+        d = FakeDash(show=False, w=WIDE)
+        d.expanded_names.add(d.rows[1]["id"])
+        n = len(d._name_lines(d.rows[1], WIDE)[1])
+        self.assertGreaterEqual(n, 2)
+        calls = draw(d)
+        self.assertIn((5, "[-]"), self.buttons(calls))
+        name_x = d._name_lines(d.rows[1], WIDE)[0]
+        self.assertIn(5 + 1, {y for y, x, _ in calls if x == name_x})
+        self.assertIn(
+            d.rows[2]["id"], "".join(t for y, _, t in calls if y == 5 + n)
+        )
+
+    def test_short_name_has_no_button(self):
+        d = FakeDash(show=False, w=WIDE)
+        for r in d.rows:
+            r["name"] = "short"
+        self.assertEqual(self.buttons(draw(d)), [])
+
+
+class ButtonClickTests(unittest.TestCase):
+    def setUp(self):
+        self.d = FakeDash(show=False, w=WIDE)
+        self.d._enter_job = mock.Mock()
+
+    def click(self, mx, my):
+        self.d._on_mouse(mx, my, dash.curses.BUTTON1_CLICKED)
+
+    def test_plus_expands_selects_and_toggles_back(self):
+        d = self.d
+        rid = d.rows[1]["id"]
+        self.click(WIDE - 2, 4 + 1)
+        self.assertEqual(d.cursor, 1)
+        self.assertIn(rid, d.expanded_names)
+        d._enter_job.assert_not_called()
+        self.click(WIDE - 2, 4 + 1)
+        self.assertNotIn(rid, d.expanded_names)
+        d._enter_job.assert_not_called()
+
+    def test_continuation_click_of_sticky_row_opens_it(self):
+        d = self.d
+        d.expanded_names.add(d.rows[1]["id"])
+        self.click(10, 4 + 2)
+        self.assertEqual(d.cursor, 1)
+        d._enter_job.assert_called_once()
+
+    def test_minus_collapses_mode_expansion(self):
+        d = self.d
+        d.show_full_name = True
+        d.cursor = 1
+        self.click(WIDE - 2, 4 + 1)
+        self.assertFalse(d.show_full_name)
+        self.assertEqual(d.cursor, 1)
+        d._enter_job.assert_not_called()
+
+    def test_button_column_on_fitting_name_opens_row(self):
+        d = self.d
+        d.rows[1]["name"] = "short"
+        self.click(WIDE - 2, 4 + 1)
+        d._enter_job.assert_called_once()
+        self.assertEqual(d.expanded_names, set())
+
+
+class StickyScrollTests(unittest.TestCase):
+    def test_clamp_accounts_for_expanded_rows_above_cursor(self):
+        d = FakeDash(show=False, cursor=3, w=WIDE)
+        d._clamp_scroll()
+        self.assertEqual(d.scroll, 0)
+        for r in d.rows[:2]:
+            d.expanded_names.add(r["id"])
+        heights = [d._row_height(i, WIDE) for i in range(4)]
+        self.assertGreater(sum(heights), H - 5)
+        d._clamp_scroll()
+        self.assertGreater(d.scroll, 0)
+        self.assertLessEqual(sum(heights[d.scroll:]), H - 5)
 
 
 class DrawTests(unittest.TestCase):

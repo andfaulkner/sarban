@@ -1988,7 +1988,8 @@ class FakeDash:
     def _clamp_scroll(self): pass
     def _move_cursor(self, d): pass
     scr = types.SimpleNamespace(getmaxyx=lambda: (40, 120))
-    def _cursor_name_lines(self, w): return [""]
+    def _row_height(self, ri, w): return 1
+    def _name_overflows(self, row, w): return False
     def _enter_job(self): self.entered = True
     _is_wheel_down = mod.Dashboard._is_wheel_down
     _BUTTON_BITS = mod.Dashboard._BUTTON_BITS
