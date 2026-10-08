@@ -3839,7 +3839,7 @@ def pr_job_row_parts(row, width):
 def job_pr_row_parts(row, width):
     """(prefix, label, title) for a PR linked under an expanded job."""
     prefix = ("    " if row.get("indent") else "") + "     ├ "
-    label = row["name"] + PR_JOB_SOURCE_NOTE.get(row.get("source"), "")
+    label = row["name"]
     title = ("  " + row["title"]) if row.get("title") else ""
     if row.get("checks"):
         title += "  " + row["checks"]
