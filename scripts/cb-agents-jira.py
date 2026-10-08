@@ -41,6 +41,10 @@ JIRA_TIMEOUT = 20
 JIRA_SEARCH_TIMEOUT = 30
 JIRA_COL_MIN = 24
 JIRA_COL_MAX = 60
+JIRA_EXPAND_LINES = 12
+JIRA_COMMENTS_MAX = 25
+JIRA_COMMENTS_TTL_SECS = 300
+JIRA_DESC_CONFLICT_SECS = 600
 
 # Cloudbeds site custom fields: Flagged = multicheckboxes ("Impediment"),
 # Sprint = gh-sprint, Feature Flag = text. Overridable in the columns file.
@@ -358,6 +362,32 @@ class JiraClient:
         )
         return status, data
 
+    def set_description(self, key, text):
+        status, data, _ = self.put(
+            "/rest/api/2/issue/" + urllib.parse.quote(key, safe=""),
+            {"fields": {"description": text}},
+        )
+        return status, data
+
+    def comments(self, key, max_results=JIRA_COMMENTS_MAX):
+        status, data, _ = self.get(
+            "/rest/api/2/issue/%s/comment" % urllib.parse.quote(key, safe=""),
+            query={"orderBy": "-created", "maxResults": max_results},
+        )
+        if status != 200 or not isinstance(data, dict):
+            return status, None
+        raw = [c for c in data.get("comments") or [] if isinstance(c, dict)]
+        return status, [normalize_comment(c) for c in reversed(raw)]
+
+    def add_comment(self, key, text):
+        status, data, _ = self.post(
+            "/rest/api/2/issue/%s/comment" % urllib.parse.quote(key, safe=""),
+            {"body": text},
+        )
+        if status in (200, 201) and isinstance(data, dict):
+            return status, normalize_comment(data)
+        return status, data
+
 
 # ── Issue normalisation ─────────────────────────────────────────────────────
 
@@ -424,6 +454,206 @@ def normalize_issue(raw, field_ids=None, base_url=JIRA_BASE_URL_DEFAULT, now=Non
         "url": "%s/browse/%s" % (base_url.rstrip("/"), key),
         "fetched_at": iso_utc(_now_value(now)),
     }
+
+
+def normalize_comment(raw):
+    body = raw.get("body")
+    return {
+        "id": str(raw.get("id", "")),
+        "author": _person(raw.get("author")),
+        "body": body if isinstance(body, str) else "",
+        "created": raw.get("created"),
+        "updated": raw.get("updated"),
+    }
+
+
+def write_error_message(status, data):
+    fallback = "HTTP %s" % status
+    if not isinstance(data, dict):
+        return fallback
+    messages = data.get("errorMessages")
+    if isinstance(messages, list) and messages and messages[0]:
+        return str(messages[0])
+    errors = data.get("errors")
+    if isinstance(errors, dict) and errors:
+        field, msg = next(iter(errors.items()))
+        return "%s: %s" % (field, msg)
+    return fallback
+
+
+def has_rich_blocks(text):
+    if not text:
+        return False
+    return bool(
+        re.search(r"!\S[^!\n]*!", text)
+        or re.search(r"\{(adf|panel|expand)\b", text, re.I)
+    )
+
+
+def comments_fresh(entry, now, ttl=JIRA_COMMENTS_TTL_SECS):
+    if not isinstance(entry, dict):
+        return False
+    fetched = parse_jira_time(entry.get("fetched_at"))
+    return fetched is not None and now - fetched <= ttl
+
+
+# ── Wiki markup rendering ───────────────────────────────────────────────────
+
+_BLOCK_OPEN_RE = re.compile(r"^\{(code|noformat)(?::[^}]*)?\}")
+_HEADING_RE = re.compile(r"^h[1-6]\.\s*(.*)")
+_RULE_RE = re.compile(r"^-{4,}\s*$")
+_LIST_RE = re.compile(r"^(?:[*#]+ |- )")
+_INLINE_RE = re.compile(
+    r"(?P<bold>(?<!\w)\*(\S(?:[^*\n]*?\S)?)\*(?!\w))"
+    r"|(?P<mono>\{\{(.+?)\}\})"
+    r"|(?P<link>\[([^\]|]+)\|[^\]]+\])"
+    r"|(?P<url>\[((?:https?|mailto):[^\]]+)\])"
+    r"|(?P<color>\{color(?::[^}]*)?\})"
+)
+_INLINE_STYLES = (("bold", 2, "bold"), ("mono", 4, "dim"), ("link", 6, "underline"),
+                  ("url", 8, "underline"))
+
+
+def line_text(line):
+    return "".join(seg[0] for seg in line)
+
+
+def _inline_segments(text):
+    out = []
+    pos = 0
+    for m in _INLINE_RE.finditer(text):
+        if m.start() > pos:
+            out.append((text[pos:m.start()], ""))
+        for group, idx, style in _INLINE_STYLES:
+            if m.group(group) is not None:
+                out.append((m.group(idx), style))
+                break
+        pos = m.end()
+    if pos < len(text):
+        out.append((text[pos:], ""))
+    return out
+
+
+def _wrap_chars(chars, width):
+    rows = []
+    start, n = 0, len(chars)
+    while True:
+        cols, i = 0, start
+        while i < n:
+            cw = cell_width(chars[i][0])
+            if cols + cw > width and i > start:
+                break
+            cols += cw
+            i += 1
+        if i >= n:
+            rows.append(chars[start:n])
+            return rows
+        cut = i
+        if chars[i][0] != " ":
+            for j in range(i - 1, start, -1):
+                if chars[j][0] == " ":
+                    cut = j + 1
+                    break
+        rows.append(chars[start:cut])
+        start = cut
+        while start < n and chars[start][0] == " ":
+            start += 1
+        if start >= n:
+            return rows
+
+
+def _merge_chars(chars):
+    out = []
+    for ch, style in chars:
+        if out and out[-1][1] == style:
+            out[-1] = (out[-1][0] + ch, style)
+        else:
+            out.append((ch, style))
+    return out
+
+
+def _wrap_segments(segments, width):
+    chars = [(ch, style) for text, style in segments for ch in text]
+    rows = []
+    for row in _wrap_chars(chars, width):
+        while row and row[-1][0] == " ":
+            row = row[:-1]
+        rows.append(_merge_chars(row) or [("", "")])
+    return rows
+
+
+def _code_rows(raw, width):
+    inner = max(1, width - 2)
+    chars = [(ch, "dim") for ch in raw]
+    rows = []
+    start = 0
+    while True:
+        cols, i = 0, start
+        while i < len(chars):
+            cw = cell_width(chars[i][0])
+            if cols + cw > inner and i > start:
+                break
+            cols += cw
+            i += 1
+        rows.append([("  " + "".join(c for c, _ in chars[start:i]), "dim")])
+        if i >= len(chars):
+            return rows
+        start = i
+
+
+def _is_blank(line):
+    return line == [("", "")]
+
+
+def render_wiki_lines(text, width):
+    width = max(1, width)
+    if not isinstance(text, str) or not text.strip():
+        return [[("(no description)", "dim")]]
+    out = []
+    block = None
+    for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
+        rest = raw
+        if block is None:
+            opener = _BLOCK_OPEN_RE.match(raw)
+            if opener:
+                block = opener.group(1)
+                rest = raw[opener.end():]
+        else:
+            opener = True
+        if block is not None:
+            closer = re.search(r"\{%s\}" % block, rest)
+            body = rest[:closer.start()] if closer else rest
+            if body or not closer and rest:
+                out.extend(_code_rows(body, width))
+            if not closer:
+                continue
+            block = None
+            rest = rest[closer.end():]
+            if not rest.strip():
+                continue
+        if not rest.strip():
+            out.append([("", "")])
+            continue
+        heading = _HEADING_RE.match(rest)
+        if heading:
+            plain = "".join(t for t, _ in _inline_segments(heading.group(1)))
+            out.extend(_wrap_segments([(plain, "bold")], width))
+        elif _RULE_RE.match(rest):
+            out.append([("─" * width, "dim")])
+        else:
+            marker = _LIST_RE.match(rest)
+            segments = _inline_segments(rest[marker.end():] if marker else rest)
+            if marker:
+                segments = [(marker.group(0), "")] + segments
+            out.extend(_wrap_segments(segments, width))
+    lines = []
+    for line in out:
+        if _is_blank(line) and (not lines or _is_blank(lines[-1])):
+            continue
+        lines.append(line)
+    while lines and _is_blank(lines[-1]):
+        lines.pop()
+    return lines or [[("(no description)", "dim")]]
 
 
 # ── Columns ─────────────────────────────────────────────────────────────────
