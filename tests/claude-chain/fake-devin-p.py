@@ -46,23 +46,34 @@ def main():
         " parent_node_id INTEGER, chat_message TEXT NOT NULL,"
         " created_at INTEGER NOT NULL, metadata TEXT)"
     )
+    late = os.environ.get("FAKE_DEVIN_LATE_META") == "1"
+    meta = json.dumps({"total_acu_cost": 0.42})
     con.execute(
         "INSERT INTO sessions (id, title, working_directory, last_activity_at,"
         " hidden, metadata) VALUES (?, ?, ?, ?, 0, ?)",
-        (sid, "fake", os.getcwd(), now, json.dumps({"total_acu_cost": 0.42})),
+        (sid, "fake", os.getcwd(), now, None if late else meta),
     )
     (data_dir / "session_locks" / f"{sid}.lock").write_text(str(os.getpid()))
     content = GREETING if os.environ.get("FAKE_DEVIN_GREET") == "1" else "done"
-    con.execute(
-        "INSERT INTO message_nodes (session_id, node_id, parent_node_id,"
-        " chat_message, created_at) VALUES (?, 1, NULL, ?, ?)",
-        (sid, json.dumps({"role": "assistant", "content": content,
-                          "tool_calls": []}), now),
-    )
+
+    def write_final():
+        con.execute("UPDATE sessions SET metadata = ? WHERE id = ?", (meta, sid))
+        con.execute(
+            "INSERT INTO message_nodes (session_id, node_id, parent_node_id,"
+            " chat_message, created_at) VALUES (?, 1, NULL, ?, ?)",
+            (sid, json.dumps({"role": "assistant", "content": content,
+                              "tool_calls": []}), now),
+        )
+        con.commit()
+
+    if not late:
+        write_final()
     con.commit()
-    con.close()
 
     time.sleep(float(os.environ.get("FAKE_DEVIN_SLEEP", "2")))
+    if late:
+        write_final()
+    con.close()
     print("done")
     sys.exit(int(os.environ.get("FAKE_DEVIN_EXIT", "0")))
 

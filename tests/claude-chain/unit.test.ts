@@ -259,4 +259,20 @@ ${STEP_TEXT}
     expect(result.stdout).toContain("greeted instead of starting");
     expect(result.stdout).toMatch(/Only step\s+failed/);
   }, 30_000);
+
+  it("reads ACU written only at exit", async () => {
+    const { result } = await runFake({ FAKE_DEVIN_LATE_META: "1", FAKE_DEVIN_SLEEP: "3" });
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout).toContain("0.42 ACU");
+  }, 30_000);
+
+  it("catches a greeting written only at exit", async () => {
+    const { result } = await runFake({
+      FAKE_DEVIN_LATE_META: "1",
+      FAKE_DEVIN_GREET: "1",
+      FAKE_DEVIN_SLEEP: "3",
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("greeted instead of starting");
+  }, 30_000);
 });
