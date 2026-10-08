@@ -1474,5 +1474,86 @@ class LaunchIntoGroupTests(TempJobsBase):
         self.assertTrue(d.flash_msg.startswith("Could not write"))
 
 
+class GroupColumnTests(unittest.TestCase):
+    ROW = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
+           "age": "<1d", "mem": "42M", "category": "PAYM", "pinned": False,
+           "name": "Some job", "indent": 0, "group_name": "Grp"}
+
+    def test_state_rows_carry_group_name(self):
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j2", "j4"])], group_mode="state"
+        )
+        names = {r["id"]: r["group_name"] for r in rows if r["id"].startswith("j")}
+        self.assertEqual(
+            names, {"j1": "", "j2": "Grp", "j3": "", "j4": "Grp", "j5": ""}
+        )
+
+    def test_first_group_wins(self):
+        rows = rows_for(
+            groups=[group("g1", "A", ["j2"]), group("g2", "B", ["j2", "j3"])],
+            group_mode="state",
+        )
+        names = {r["id"]: r["group_name"] for r in rows if r["id"].startswith("j")}
+        self.assertEqual(names["j2"], "A")
+        self.assertEqual(names["j3"], "B")
+
+    def test_segments(self):
+        ids = [s[2] for s in dash.visible_segments(show_group=True)]
+        self.assertEqual(ids[-3:], ["category", "group", None])
+        self.assertNotIn("group", [s[2] for s in dash.visible_segments()])
+        self.assertNotIn(
+            "group", [s[2] for s in dash.visible_segments({"group"}, show_group=True)]
+        )
+
+    def test_sort_key_at_x(self):
+        offs, pos = {}, 0
+        for label, _k, _c in dash.visible_segments(show_group=True):
+            offs[label.strip() or "margin"] = pos
+            pos += len(label)
+        self.assertIsNone(dash.sort_key_at_x(offs["Group"] + 2, show_group=True))
+        self.assertEqual(dash.sort_key_at_x(offs["Name"] + 1, show_group=True), "name")
+
+    def test_row_parts(self):
+        parts = dash.job_row_parts(self.ROW, 140)
+        self.assertEqual(len(parts), 6)
+        self.assertEqual(parts[4], "")
+        parts = dash.job_row_parts(self.ROW, 140, show_group=True)
+        self.assertEqual(dash.display_width(parts[4]), dash.GROUP_COL_CELLS + 1)
+        self.assertTrue(parts[4].startswith("Grp"))
+        offs, pos = {}, 0
+        for label, _k, _c in dash.visible_segments(show_group=True):
+            offs[label.strip() or "margin"] = pos
+            pos += len(label)
+        full = "".join(parts)
+        self.assertEqual(full.index("Grp"), offs["Group"])
+        self.assertEqual(full.index("Some job"), offs["Name"])
+
+    def test_row_parts_hidden_and_truncated(self):
+        parts = dash.job_row_parts(self.ROW, 140, {"group"}, show_group=True)
+        self.assertEqual(parts[4], "")
+        long_row = dict(self.ROW, group_name="G" * 30)
+        cell = dash.job_row_parts(long_row, 140, show_group=True)[4]
+        self.assertEqual(cell.rstrip(), "G" * dash.GROUP_COL_CELLS)
+        self.assertEqual(dash.display_width(cell), dash.GROUP_COL_CELLS + 1)
+
+    def test_format_row_plain(self):
+        row = dict(self.ROW, kind=dash.ROW_JOB)
+        self.assertIn("Grp", dash.format_row_plain(row, show_group=True))
+        self.assertNotIn("Grp", dash.format_row_plain(row))
+
+    def test_show_group_column(self):
+        state = dash.GROUP_MODES.index("state")
+        none = dash.GROUP_MODES.index("none")
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        self.assertFalse(d._show_group_column())
+        d.group_idx = state
+        self.assertTrue(d._show_group_column())
+        d.group_idx = none
+        self.assertFalse(d._show_group_column())
+        d.group_idx = state
+        d.zombie_mode = True
+        self.assertFalse(d._show_group_column())
+
+
 if __name__ == "__main__":
     unittest.main()
