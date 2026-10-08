@@ -22,6 +22,7 @@ const DASH_EDITOR_FLICKER_TESTS = join(__dirname, "test_dash_editor_flicker.py")
 const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
+const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
 const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
@@ -30,6 +31,9 @@ const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
 
 // Keep the dashboard from listing the developer's real Devin sessions.
 process.env.CB_AGENTS_DEVIN_BIN = "cb-agents-test-no-devin";
+// Same for the PR-link caches the dashboard writes on every recompute.
+process.env.CB_AGENTS_PR_LINKS_CACHE = join(tmpdir(), "cb-agents-test-pr-links.json");
+process.env.CB_AGENTS_REPO_ABBREVS = join(tmpdir(), "cb-agents-test-repo-abbrevs.json");
 // Same for sessions.db, which list_devin_sessions reads before shelling out.
 process.env.CB_AGENTS_DEVIN_DATA_DIR = mkdtempSync(join(tmpdir(), "cb-agents-devin-"));
 
@@ -1019,6 +1023,12 @@ describe("dash", () => {
   it("PR links unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_PR_LINKS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("PR link sources and Jira bridge unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PR_LINKS_SOURCES_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

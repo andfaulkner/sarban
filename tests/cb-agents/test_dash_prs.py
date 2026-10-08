@@ -29,6 +29,7 @@ _spec.loader.exec_module(dash)
 _tmp_cache_dir = tempfile.TemporaryDirectory()
 _env_patch = mock.patch.dict(os.environ, {
     "CB_AGENTS_PRS_CACHE": str(Path(_tmp_cache_dir.name) / "default-prs.json"),
+    "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_cache_dir.name) / "pr-links.json"),
 })
 
 
