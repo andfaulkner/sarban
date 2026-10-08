@@ -1199,7 +1199,7 @@ def job_pr_row(parent, url, title="", pr=None, abbrevs=None):
     repo, number = (m.group(2), m.group(3)) if m else ("", "")
     source = parent.get("pr_sources", {}).get(url, "manual")
     if abbrevs is None:
-        name = f"{repo}#{number}"
+        name = f"{repo}#{number}{PR_LINK_GLYPH.get(source, '')}"
     else:
         name = pr_short_label(url, abbrevs, source, pr)
     checks = pr_checks_text(pr) if pr and pr_checks_tone(pr) != "none" else ""
