@@ -1103,6 +1103,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
         "current": jid in current_set,
         "group_current": False,
         "group_pinned": False,
+        "group_name": "",
         "pinned": jid in pin_set,
         "template": job.get("template", ""),
         "tags": meta.get("tags", []),
@@ -1160,14 +1161,15 @@ def prepare_rows(
         ]
 
     for g in groups or []:
-        if g.get("current") or g.get("pinned"):
-            member_ids = set(g["jobs"])
-            for e in enriched:
-                if e["id"] in member_ids:
-                    if g.get("current"):
-                        e["group_current"] = True
-                    if g.get("pinned"):
-                        e["group_pinned"] = True
+        member_ids = set(g["jobs"])
+        for e in enriched:
+            if e["id"] in member_ids:
+                if not e["group_name"]:
+                    e["group_name"] = g["name"]
+                if g.get("current"):
+                    e["group_current"] = True
+                if g.get("pinned"):
+                    e["group_pinned"] = True
 
     enriched = _propagate_chain_tiers(enriched)
     enriched = _sort_enriched(enriched, sort_key)
@@ -2111,7 +2113,7 @@ def split_category(name):
     return m.group(1).upper(), rest
 
 
-def format_row_plain(row, max_name=55, hidden=None):
+def format_row_plain(row, max_name=55, hidden=None, show_group=False):
     """Format a row as plain text for --render mode."""
     if hidden is None:
         hidden = set()
@@ -2157,6 +2159,8 @@ def format_row_plain(row, max_name=55, hidden=None):
         else:
             cat = f"[{row['category']}]" if row["category"] else ""
         parts.append(f"{cat:12s} ")
+    if show_group and "group" not in hidden:
+        parts.append(_group_cell(row))
     parts.append(row["name"][:max_name])
     return "".join(parts)
 
@@ -4971,9 +4975,17 @@ class Dashboard:
         enriched.sort(key=_recency)
         return [_make_job_row(e) for e in enriched]
 
+    def _show_group_column(self):
+        return (
+            GROUP_MODES[getattr(self, "group_idx", 0)] == "state"
+            and not getattr(self, "zombie_mode", False)
+        )
+
     def _name_geometry(self, row, w):
-        parts = job_row_parts(row, w, self.hidden_columns)
-        name_x = sum(display_width(p) for p in parts[:4])
+        parts = job_row_parts(
+            row, w, self.hidden_columns, show_group=self._show_group_column()
+        )
+        name_x = sum(display_width(p) for p in parts[:-1])
         return name_x, w - name_x
 
     def _name_overflows(self, row, w):
@@ -5512,7 +5524,9 @@ class Dashboard:
         if my == 2:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
                 return
-            key = sort_key_at_x(mx, self.hidden_columns)
+            key = sort_key_at_x(
+                mx, self.hidden_columns, show_group=self._show_group_column()
+            )
             if key:
                 self.sort_idx = SORT_MODES.index(key)
                 self._rebuild_rows()
@@ -5559,8 +5573,8 @@ class Dashboard:
         if "prs" in self.hidden_columns:
             return False
         w = self.scr.getmaxyx()[1]
-        prefix, state_text, mid, _cat, _name = job_row_parts(
-            row, w, self.hidden_columns
+        prefix, state_text, mid, *_ = job_row_parts(
+            row, w, self.hidden_columns, show_group=self._show_group_column()
         )
         end = display_width(prefix) + display_width(state_text) + display_width(mid)
         return end - PRS_COL_CELLS - 1 <= mx < end
@@ -6175,7 +6189,9 @@ class Dashboard:
         if self.tab == TAB_PRS and not self.zombie_mode:
             self._safe_addstr(y, 0, PR_COLUMN_HEADER, curses.A_DIM)
         else:
-            for label, key, _col_id in visible_segments(self.hidden_columns):
+            for label, key, _col_id in visible_segments(
+                self.hidden_columns, show_group=self._show_group_column()
+            ):
                 if key == active_sort:
                     attr = curses.A_BOLD | curses.A_UNDERLINE
                 else:
@@ -6365,8 +6381,9 @@ class Dashboard:
 
         state = row["state"]
         state_cp = STATE_COLORS.get(state, C_DEFAULT)
-        line, state_text, mid, cat_text, name_text = job_row_parts(
-            {**row, "_selected": is_sel}, w, self.hidden_columns
+        line, state_text, mid, cat_text, group_text, name_text = job_row_parts(
+            {**row, "_selected": is_sel}, w, self.hidden_columns,
+            show_group=self._show_group_column(),
         )
         state_start = len(line)
 
@@ -6379,7 +6396,10 @@ class Dashboard:
         if name_lines:
             name_part, button = name_lines[0], "[-]"
         elif self._name_overflows(row, w):
-            room = w - sum(display_width(p) for p in (line, state_text, mid, cat_text))
+            room = w - sum(
+                display_width(p)
+                for p in (line, state_text, mid, cat_text, group_text)
+            )
             keep = room - BTN_CELLS - 1
             name_part = fit_cells(row.get("name") or "", keep) + "…" if keep > 0 else ""
             button = "[+]"
@@ -6391,6 +6411,7 @@ class Dashboard:
             (state_text, base_attr | curses.color_pair(state_cp)),
             (mid, base_attr),
             (cat_text, cat_attr),
+            (group_text, base_attr | curses.color_pair(C_MAGENTA)),
             (name_part, base_attr),
         ):
             self._safe_addstr(y, x, text, attr)
@@ -8581,7 +8602,7 @@ class Dashboard:
             ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
             ("", "pr:none / pr:any / pr:MF#234 / pr:mfd-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
             ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR)"),
-            ("g", "Cycle grouping: chain, pr, category, date, state"),
+            ("g", "Cycle grouping: chain, pr, category, date, state (state adds a Group column with each job's group)"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
             ("↑ / ↓", "Move cursor"),
             ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} jobs down / up (Shift+↓/↑)"),
@@ -10483,7 +10504,9 @@ def main():
         else:
             hidden = set(_load_dash_prefs().get("hidden_columns", []))
             for r in rows:
-                print(format_row_plain(r, hidden=hidden))
+                print(format_row_plain(
+                    r, hidden=hidden, show_group=(args.group == "state")
+                ))
         return
 
     open_id = args.open or ""
