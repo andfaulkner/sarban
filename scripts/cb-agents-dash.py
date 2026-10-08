@@ -4243,8 +4243,8 @@ class Dashboard:
         self._mem_map_rerun = False
         self._last_activity_poll = time.monotonic()
         jobs = list(self.jobs)
-        prev_cpu = self._cpu_sample
-        if self._ts_cache is None:
+        prev_cpu = getattr(self, "_cpu_sample", None)
+        if getattr(self, "_ts_cache", None) is None:
             self._ts_cache = {}
         cache = self._ts_cache
 
@@ -4270,7 +4270,7 @@ class Dashboard:
             mem, activity = result
             if mem == self.mem_map and _activity_view(
                 activity
-            ) == _activity_view(self.activity_map):
+            ) == _activity_view(getattr(self, "activity_map", None)):
                 return False
             self.activity_map = activity
         else:
