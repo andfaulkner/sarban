@@ -2616,6 +2616,11 @@ def load_review_store(path=None):
     for key in ("identity", "channels", "requests", "prs", "threads"):
         if isinstance(data.get(key), dict):
             store[key] = data[key]
+    if "threads" not in data:
+        # pre-threads store: re-read the lookback window once to backfill
+        for entry in store["channels"].values():
+            if isinstance(entry, dict):
+                entry["last_ts"] = ""
     return store
 
 
