@@ -384,6 +384,7 @@ class JobPrRowTests(unittest.TestCase):
         rows = dash.prepare_rows(
             [job("a", "alpha")], {}, set(), pr_links={"a": [self.U1]},
             pr_sources={"a": {self.U1: "transcript"}}, expanded_job_prs={"a"},
+            pr_abbrevs={"mfd-folio": "MF"},
         )
         plain = dash.format_row_plain(rows[1])
         self.assertIn("MF#234~", plain)
