@@ -21,7 +21,14 @@ describe("cb-agents-attach supervisor", () => {
 
   it("supervisor integration scenarios pass (PTY + fake claude)", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [INTEGRATION], { timeout: 120_000 });
+    // Inside tmux the supervisor reads the caller's pane to settle ←, which
+    // breaks the direct-Devin scenarios; run them as if outside tmux.
+    const { TMUX, TMUX_PANE, ...env } = process.env;
+    const result = execaSync("python3", [INTEGRATION], {
+      timeout: 120_000,
+      env,
+      extendEnv: false,
+    });
     expect(result.stdout).toContain("ALL PASS");
   }, 130_000);
 });
