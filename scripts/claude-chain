@@ -29,9 +29,24 @@
 #
 #   Prompt text for the second step.
 #
-# Chain-level metadata (model, effort, permissions, cwd, category, preflight)
-# goes between the H1 and the first H2. Per-step metadata goes right after the
-# H2 heading. The delimiter -----[NEXT_PROMPT]----- separates steps.
+# Chain-level metadata (model, effort, permissions, cwd, category, preflight,
+# backend, devin_model) goes between the H1 and the first H2. Per-step metadata
+# goes right after the H2 heading. The delimiter -----[NEXT_PROMPT]-----
+# separates steps.
+#
+# Backends (metadata key `backend:`, chain-level or per-step — per-step
+# overrides chain-level; default claude):
+#   claude   each step is a `claude --bg` job (default)
+#   devin    each step is a detached `devin -p` session, run with
+#            CB_AGENTS_DEVIN_ARGS (default: --permission-mode dangerous), the
+#            same as `cb bg --devin`. The session is renamed to the step's
+#            agent name so ./cb agents folds it into the chain.
+# Devin steps ignore model/effort/permissions (Claude-only); use
+# `devin_model:` (an id from `devin models list`) to pick the Devin model.
+# Devin has no --add-dir, so `cwd:` is passed to the agent as a "Working
+# directory for this task" line appended to the step prompt. `devin -p` cannot
+# answer questions: prompts must be self-contained. category, preflight,
+# retries, resume, --stop-on-fail and --start-from work the same on both.
 #
 # Every step's prompt body must begin with the standard chain-step preamble,
 # copied verbatim from the marked block in docs/prompts/chain-step-preamble.md
@@ -74,6 +89,9 @@
 #                     message; when that inference does not resolve, the job
 #                     keeps reporting "working" forever. This is the backstop.
 #   --stop-on-fail    Abort the chain if any step fails (default: continue)
+#   --devin           Run every step on the Devin backend (same as
+#                     --backend devin), regardless of file metadata
+#   --backend B       Force every step's backend: claude or devin
 #   --pick            Show interactive file picker (used by ./cb menu)
 #   -h, --help        Show this help
 
@@ -84,6 +102,11 @@ set -euo pipefail
 SELF_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SELF_DIR/.." && pwd)"
 PROMPTS_DIR="$REPO_ROOT/docs/prompts"
+HELPER="$SELF_DIR/cb-agents-helper.py"
+
+DEVIN_BIN="${CB_AGENTS_DEVIN_BIN:-devin}"
+DEVIN_DEFAULT_ARGS="--permission-mode dangerous"
+read -r -a DEVIN_ARGS <<< "${CB_AGENTS_DEVIN_ARGS-$DEVIN_DEFAULT_ARGS}"
 
 # ─── Colors ─────────────────────────────────────────────────────────────────
 
@@ -109,6 +132,8 @@ FRESH=false
 RETRIES=1
 SKIP_PREFLIGHT=false
 PREFLIGHT_TIMEOUT=300
+BACKEND_OVERRIDE=""
+BACKEND_OVERRIDE_FLAG=""
 
 usage() {
   sed -nE '2,/^$/s/^# ?//p' "$0"
@@ -128,6 +153,12 @@ while [[ $# -gt 0 ]]; do
     --blocked-timeout) BLOCKED_TIMEOUT="$2"; shift 2 ;;
     --settle-timeout) SETTLE_TIMEOUT="$2"; shift 2 ;;
     --stop-on-fail)  STOP_ON_FAIL=true; shift ;;
+    --devin)       BACKEND_OVERRIDE="devin"; BACKEND_OVERRIDE_FLAG="--devin"; shift ;;
+    --backend)
+      case "${2:-}" in
+        claude|devin) BACKEND_OVERRIDE="$2"; BACKEND_OVERRIDE_FLAG="--backend $2"; shift 2 ;;
+        *) echo "Error: --backend must be 'claude' or 'devin' (got '${2:-}')" >&2; exit 1 ;;
+      esac ;;
     --pick)        PICK_MODE=true; shift ;;
     -h|--help)     usage 0 ;;
     -*)            echo "Unknown option: $1" >&2; usage 1 ;;
