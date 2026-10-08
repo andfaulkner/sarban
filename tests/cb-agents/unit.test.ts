@@ -1993,6 +1993,7 @@ class FakeDash:
     def _enter_job(self): self.entered = True
     _is_wheel_down = mod.Dashboard._is_wheel_down
     _BUTTON_BITS = mod.Dashboard._BUTTON_BITS
+    _show_group_column = mod.Dashboard._show_group_column
 
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
