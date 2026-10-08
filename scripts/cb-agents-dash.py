@@ -852,7 +852,8 @@ def build_mem_map(jobs):
 
 
 def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
-               pr_links=None, pr_abbrevs=None):
+               pr_links=None, pr_abbrevs=None, pr_sources=None,
+               pr_min="any"):
     """Add computed display fields to a raw job dict."""
     if current_set is None:
         current_set = set()
@@ -863,7 +864,10 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
     name = _helper.display_name(job, meta) or "(unnamed)"
     backend = job.get("backend", "claude")
     cat = _helper.job_category(job, meta)
-    prs = (pr_links or {}).get(jid, [])
+    job_sources = (pr_sources or {}).get(jid, {})
+    prs = pr_links_at_least(
+        (pr_links or {}).get(jid, []), job_sources, pr_min
+    )
     return {
         "id": jid,
         "name": name,
@@ -886,7 +890,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
         "backend": backend,
         "pid": job.get("_pid"),
         "prs": prs,
-        "prs_text": format_job_prs(prs, pr_abbrevs or {}),
+        "prs_text": format_job_prs(prs, pr_abbrevs or {}, job_sources),
     }
 
 
@@ -896,7 +900,7 @@ def prepare_rows(
     filter_query="", expanded_chains=None,
     current_set=None, mem_map=None,
     groups=None, expanded_groups=None,
-    pr_links=None, pr_abbrevs=None,
+    pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
@@ -908,7 +912,7 @@ def prepare_rows(
 
     enriched = [
         enrich_job(j, sidecar, pin_set, current_set, mem_map,
-                   pr_links, pr_abbrevs)
+                   pr_links, pr_abbrevs, pr_sources, pr_min)
         for j in jobs
     ]
 
@@ -3091,8 +3095,9 @@ def _pr_job_children(url, job_links, jobs_by_id):
     )
 
 
-def _pr_job_row(url, e):
+def _pr_job_row(url, e, source="manual"):
     return {
+        "source": source,
         "kind": ROW_PR_JOB, "id": f"prjob:{url}:{e['id']}", "job_id": e["id"],
         "pr_url": url, "selectable": True, "name": e["name"],
         "state": e["state"], "backend": e.get("backend", "claude"),
@@ -3103,7 +3108,8 @@ def _pr_job_row(url, e):
 
 
 def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=(),
-                  job_links=None, jobs_by_id=None, expanded_prs=()):
+                  job_links=None, jobs_by_id=None, expanded_prs=(),
+                  job_sources=None):
     """
     Pinned section (when non-empty), then one section per PR kind. PRs with
     linked jobs carry job_count; expanded ones are followed by one
@@ -3112,6 +3118,7 @@ def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=(),
     pinned, current = set(pinned), set(current)
     job_links = job_links or {}
     jobs_by_id = jobs_by_id or {}
+    job_sources = job_sources or {}
     expanded_prs = set(expanded_prs)
     seen = set()
     per_kind = {}
@@ -3160,7 +3167,13 @@ def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=(),
                 "job_count": len(children), "expanded": expanded,
             })
             if expanded:
-                rows.extend(_pr_job_row(p["url"], e) for e in children)
+                rows.extend(
+                    _pr_job_row(
+                        p["url"], e,
+                        job_sources.get(e["id"], {}).get(p["url"], "manual"),
+                    )
+                    for e in children
+                )
     return rows
 
 
@@ -3205,12 +3218,16 @@ def pr_row_parts(row, width, selected=False):
     return prefix, state, repo, num, age, author, title
 
 
+PR_JOB_SOURCE_NOTE = {"jira": " ?suggested", "transcript": " ~transcript"}
+
+
 def pr_job_row_parts(row, width):
     """(prefix, state, rest) for a job linked under an expanded PR."""
     prefix = "     ├ "
     state = f"{row.get('state', ''):8s} "
     glyph = "⛅ " if row.get("backend") == "devin" else "   "
-    rest = f"{glyph}{row.get('job_id', '')[:8]}  {row.get('age', ''):>4}  {row.get('name', '')}"
+    note = PR_JOB_SOURCE_NOTE.get(row.get("source"), "")
+    rest = f"{glyph}{row.get('job_id', '')[:8]}  {row.get('age', ''):>4}  {row.get('name', '')}{note}"
     rest = fit_cells(rest, max(0, width - len(prefix) - len(state)))
     return prefix, state, rest
 
@@ -3818,6 +3835,10 @@ class Dashboard:
     pr_links_by_job = {}
     pr_links_by_pr = {}
     pr_abbrevs = {}
+    pr_link_sources = {}
+    pr_link_min = "any"
+    abbrev_overrides = {}
+    _pr_links_persisted = None
     expanded_prs = frozenset()
     _pr_scan_thread = None
     _pr_scan_result = None
@@ -3843,6 +3864,11 @@ class Dashboard:
             self.prs, self.prs_data_at = cached
         self._prs_cache_loaded = True
         self.pr_link_scan = load_pr_links_cache()
+        self.abbrev_overrides = load_repo_abbrev_overrides()
+        stored_min = _load_dash_prefs().get("pr_link_min_confidence")
+        self.pr_link_min = (
+            stored_min if stored_min in PR_LINK_MIN_CHOICES else "any"
+        )
         self.expanded_prs = _load_expanded_prs()
         self.jobs_dir = paths[0]
         self.pr_pinned, self.pr_current = read_pr_pins(self.jobs_dir)
@@ -4010,11 +4036,21 @@ class Dashboard:
         self._start_pr_link_scan()
 
     def _recompute_pr_links(self):
-        self.pr_links_by_job, self.pr_links_by_pr, self.pr_abbrevs = (
-            pr_links_and_abbrevs(
-                self.jobs, self.sidecar, self.pr_link_scan, self.prs
-            )
+        (self.pr_links_by_job, self.pr_links_by_pr, self.pr_abbrevs,
+         self.pr_link_sources) = pr_links_and_abbrevs(
+            self.jobs, self.sidecar, self.pr_link_scan, self.prs,
+            self.abbrev_overrides,
         )
+        self._persist_pr_links()
+
+    def _persist_pr_links(self):
+        links = resolved_links_for_disk(
+            self.pr_links_by_job, self.pr_link_sources
+        )
+        state = (self.pr_link_scan, links, self.pr_abbrevs)
+        if state != self._pr_links_persisted:
+            self._pr_links_persisted = state
+            save_pr_links_cache(self.pr_link_scan, links, self.pr_abbrevs)
 
     def _start_pr_link_scan(self):
         """Scan job transcripts for PR URLs off-thread; one follow-up pass if jobs changed."""
@@ -4044,7 +4080,6 @@ class Dashboard:
         if result == self.pr_link_scan:
             return False
         self.pr_link_scan = result
-        save_pr_links_cache(result)
         before = self.pr_links_by_job
         self._recompute_pr_links()
         if self.pr_links_by_job != before:
@@ -4253,6 +4288,7 @@ class Dashboard:
                 job_links=self.pr_links_by_pr,
                 jobs_by_id=self._pr_jobs_by_id(),
                 expanded_prs=self.expanded_prs,
+                job_sources=self.pr_link_sources,
             )
             if self.cursor < len(self.rows) and not self.rows[self.cursor].get(
                 "selectable", True
@@ -4274,6 +4310,8 @@ class Dashboard:
                 expanded_groups=self.expanded_groups,
                 pr_links=self.pr_links_by_job,
                 pr_abbrevs=self.pr_abbrevs,
+                pr_sources=self.pr_link_sources,
+                pr_min=self.pr_link_min,
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -4286,7 +4324,8 @@ class Dashboard:
     def _enriched_jobs(self):
         return [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
-                       self.mem_map, self.pr_links_by_job, self.pr_abbrevs)
+                       self.mem_map, self.pr_links_by_job, self.pr_abbrevs,
+                       self.pr_link_sources, self.pr_link_min)
             for j in self.jobs
         ]
 
@@ -4318,7 +4357,8 @@ class Dashboard:
         """
         enriched = [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
-                       self.mem_map, self.pr_links_by_job, self.pr_abbrevs)
+                       self.mem_map, self.pr_links_by_job, self.pr_abbrevs,
+                       self.pr_link_sources, self.pr_link_min)
             for j in self.jobs if _helper.is_zombie(j)
         ]
         enriched.sort(key=lambda e: e["updated"])
@@ -5431,11 +5471,12 @@ class Dashboard:
             prefix, state_text, rest = pr_job_row_parts(row, w)
             base = curses.A_REVERSE if is_cursor else 0
             state_cp = STATE_COLORS.get(row["state"], C_DEFAULT)
+            suggested = curses.A_DIM if row.get("source") == "jira" else 0
             x = 0
             for text, attr in (
                 (prefix, base | curses.A_DIM),
-                (state_text, base | curses.color_pair(state_cp)),
-                (rest, base),
+                (state_text, base | curses.color_pair(state_cp) | suggested),
+                (rest, base | suggested),
             ):
                 self._safe_addstr(y, x, text, attr)
                 x += display_width(text)
