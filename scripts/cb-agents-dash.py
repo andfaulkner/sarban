@@ -6816,8 +6816,9 @@ class Dashboard:
                 query += chr(ch)
                 cursor = 0
 
-    def _pick_pr(self, title, candidates, linked_urls):
-        """Pick a PR (or paste a PR URL). Returns its canonical URL or None."""
+    def _pick_pr(self, title, candidates, linked_urls, suggested_urls=()):
+        """Pick a PR (or paste a PR URL). Returns its canonical URL or None.
+        ✓ = linked, ? = suggested via a shared Jira key."""
         def synthetic(query):
             m = PR_URL_RE.search(query)
             if not m:
@@ -6827,7 +6828,10 @@ class Dashboard:
         def label(p):
             if p.get("synthetic"):
                 return f"+ Link {p['url']}"
-            mark = "✓" if p["url"] in linked_urls else " "
+            mark = (
+                "✓" if p["url"] in linked_urls
+                else "?" if p["url"] in suggested_urls else " "
+            )
             return f"{mark} {p['repo_short']}#{p['number']:<6} {p['title'][:60]}"
 
         def haystack(p):
@@ -8192,6 +8196,8 @@ class Dashboard:
             ("Customize tag colours", self._settings_tag_colours),
             ("Customize tag icons", self._settings_tag_icons),
             ("Hide/show columns", self._settings_columns),
+            ("Min PR link confidence", self._settings_pr_confidence),
+            ("Repo abbreviations", self._settings_repo_abbrevs),
         ]
         sel = 0
         while True:
@@ -8569,6 +8575,115 @@ class Dashboard:
                 filter_text += chr(ch)
                 sections, flat, cursor = rebuild(False)
 
+    PR_CONFIDENCE_HELP = {
+        "any": "every link, including Jira-key suggestions (?) and transcript guesses (~)",
+        "medium": "hide Jira-key suggestions (?)",
+        "certain": "only manual links and PRs named in the job's name or prompt",
+    }
+
+    def _settings_pr_confidence(self):
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        while True:
+            self.scr.erase()
+            h, _w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Min PR link confidence", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * 50, curses.A_DIM)
+            self._safe_addstr(3, 2, f" ◂ {self.pr_link_min} ▸ ", curses.A_REVERSE)
+            self._safe_addstr(5, 2, self.PR_CONFIDENCE_HELP[self.pr_link_min], dim)
+            self._safe_addstr(
+                h - 1, 0, " ←/→/Enter=change  Esc/q=back", dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    self._rebuild_rows()
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            step = {curses.KEY_RIGHT: 1, 10: 1, curses.KEY_ENTER: 1,
+                    curses.KEY_LEFT: -1}.get(ch)
+            if step:
+                idx = PR_LINK_MIN_CHOICES.index(self.pr_link_min)
+                self.pr_link_min = PR_LINK_MIN_CHOICES[
+                    (idx + step) % len(PR_LINK_MIN_CHOICES)
+                ]
+                prefs = _load_dash_prefs()
+                prefs["pr_link_min_confidence"] = self.pr_link_min
+                _save_dash_prefs(prefs)
+            elif ch == ord("q"):
+                self._rebuild_rows()
+                return
+
+    def _settings_repo_abbrevs(self):
+        repos = sorted(self.pr_abbrevs)
+        if not repos:
+            self.flash_msg = "No repos with PRs yet"
+            return
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, _w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Repo abbreviations", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * 50, curses.A_DIM)
+            avail = max(1, h - 5)
+            scroll = max(0, sel - avail + 1)
+            for vi, repo in enumerate(repos[scroll:scroll + avail]):
+                mark = " *" if repo in self.abbrev_overrides else ""
+                attr = curses.A_REVERSE if scroll + vi == sel else 0
+                self._safe_addstr(
+                    3 + vi, 2, f" {self.pr_abbrevs[repo]:<8} {repo}{mark} ", attr
+                )
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=navigate  Enter=edit (empty clears)  Esc/q=back", dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    self._rebuild_rows()
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_DOWN:
+                sel = min(sel + 1, len(repos) - 1)
+            elif ch == curses.KEY_UP:
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                repo = repos[sel]
+                value = self._input_prompt(
+                    f"Abbreviation for {repo}", allow_empty=True,
+                    initial=self.abbrev_overrides.get(repo, ""),
+                )
+                if value is None:
+                    continue
+                overrides = dict(self.abbrev_overrides)
+                if value.strip():
+                    overrides[repo] = value.strip()
+                else:
+                    overrides.pop(repo, None)
+                try:
+                    save_repo_abbrev_overrides(overrides)
+                except OSError as exc:
+                    self.flash_msg = f"Could not save abbreviations: {exc}"
+                    continue
+                self.abbrev_overrides = overrides
+                self._recompute_pr_links()
+                repos = sorted(self.pr_abbrevs)
+            elif ch == ord("q"):
+                self._rebuild_rows()
+                return
+
     def _settings_columns(self):
         sel = 0
         while True:
@@ -8678,25 +8793,33 @@ class Dashboard:
         return f"{m.group(2)}#{m.group(3)}" if m else url
 
     def _apply_pr_link_toggles(self, pairs):
-        """Toggle each (job_id, url) in the sidecar; returns (linked,
-        unlinked) counts, or None when the sidecar could not be written."""
+        """Toggle each (job_id, url) in the sidecar (a Jira suggestion is
+        confirmed instead); returns (linked, unlinked, confirmed) counts, or
+        None when the sidecar could not be written."""
         known = known_repos_from_prs(self.prs)
         jobs = {j["_id"]: j for j in self.jobs}
-        linked = unlinked = 0
+        linked = unlinked = confirmed = 0
         for jid, url in pairs:
             job = jobs.get(jid)
             if job is None:
                 continue
             meta = self.sidecar.get(jid, {})
             scan = (self.pr_link_scan.get(jid) or {}).get("urls", [])
+            jira = jira_pr_candidates(
+                [job], self.sidecar, known, self.prs
+            ).get(jid)
             bare = {**meta, "prLinks": [], "prUnlinks": []}
-            auto = url in job_pr_links(job, bare, scan, known)
-            new_meta = toggle_pr_link(meta, url, auto)
+            auto = url in job_pr_links(job, bare, scan, known, jira)
+            current = job_pr_links(job, meta, scan, known, jira)
+            suggested = current.get(url) == "jira"
+            new_meta = toggle_pr_link(meta, url, auto, suggested)
             if new_meta:
                 self.sidecar[jid] = new_meta
             else:
                 self.sidecar.pop(jid, None)
-            if url in job_pr_links(job, new_meta, scan, known):
+            if suggested:
+                confirmed += 1
+            elif url in job_pr_links(job, new_meta, scan, known, jira):
                 linked += 1
             else:
                 unlinked += 1
@@ -8706,12 +8829,14 @@ class Dashboard:
             self.flash_msg = f"Could not write sidecar: {exc}"
             return None
         self._recompute_pr_links()
-        return linked, unlinked
+        return linked, unlinked, confirmed
 
     @staticmethod
     def _link_flash(counts, label):
-        linked, unlinked = counts
+        linked, unlinked, confirmed = counts
         parts = []
+        if confirmed:
+            parts.append(f"Confirmed {confirmed} job(s) → {label}")
         if linked:
             parts.append(f"Linked {linked} job(s) → {label}")
         if unlinked:
@@ -8735,13 +8860,16 @@ class Dashboard:
         if not ids:
             self.flash_msg = "Select a job first"
             return
-        linked_urls = {
-            u for jid in ids for u in self.pr_links_by_job.get(jid, [])
-        }
+        by_source = [
+            (u, src) for jid in ids
+            for u, src in self.pr_link_sources.get(jid, {}).items()
+        ]
+        linked_urls = {u for u, src in by_source if src != "jira"}
+        suggested_urls = {u for u, src in by_source if src == "jira"} - linked_urls
         n = len(ids)
         url = self._pick_pr(
             f"Link PR to {n} job{'s' if n != 1 else ''}",
-            self._pr_picker_candidates(), linked_urls,
+            self._pr_picker_candidates(), linked_urls, suggested_urls,
         )
         if not url:
             return
@@ -9243,15 +9371,16 @@ def main():
         pr_pinned, pr_current = read_pr_pins(jobs_dir)
         jobs = _helper.read_jobs(jobs_dir)
         sidecar = _helper.load_sidecar(sidecar_path)
-        by_job, by_pr, abbrevs = render_pr_links(jobs, sidecar, prs)
+        by_job, by_pr, abbrevs, sources = render_pr_links(jobs, sidecar, prs)
         enriched = [
-            enrich_job(j, sidecar, set(), None, None, by_job, abbrevs)
+            enrich_job(j, sidecar, set(), None, None, by_job, abbrevs, sources)
             for j in jobs
         ]
         rows = build_pr_rows(
             prs, args.filter, pinned=pr_pinned, current=pr_current,
             job_links=by_pr, jobs_by_id={e["id"]: e for e in enriched},
             expanded_prs=set(by_pr) if args.expand_prs else (),
+            job_sources=sources,
         )
         if args.render_json:
             print(json.dumps(rows, indent=2))
@@ -9278,9 +9407,10 @@ def main():
 
     if args.render or args.render_json:
         cached_prs = load_prs_cache()
-        by_job, _by_pr, abbrevs = render_pr_links(
+        by_job, _by_pr, abbrevs, sources = render_pr_links(
             jobs, sidecar, cached_prs[0] if cached_prs else {}
         )
+        min_conf = _load_dash_prefs().get("pr_link_min_confidence")
         rows = prepare_rows(
             jobs, sidecar, pin_set,
             sort_key=args.sort,
@@ -9292,6 +9422,8 @@ def main():
             expanded_groups=expanded_groups,
             pr_links=by_job,
             pr_abbrevs=abbrevs,
+            pr_sources=sources,
+            pr_min=min_conf if min_conf in PR_LINK_MIN_CHOICES else "any",
         )
         if args.render_json:
             safe_rows = []
