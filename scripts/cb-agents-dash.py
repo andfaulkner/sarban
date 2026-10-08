@@ -1874,6 +1874,14 @@ def _section_header_row(gname, count, collapsible=False, expanded=True):
     return row
 
 
+def _group_header_name(row):
+    """Section header text, with a fold arrow when the header is collapsible."""
+    if not row.get("collapsible"):
+        return row["name"]
+    arrow = "▾" if row.get("expanded") else "▸"
+    return f"{arrow} {row['name']}"
+
+
 def pr_group_label(url, abbrevs, pr_by_url=None):
     """`MF#234  <title>` when the PR is in the fetched lists, else `MF#234`."""
     pr = (pr_by_url or {}).get(url) or {}
@@ -2158,7 +2166,7 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         return "  " + "─" * 80
     icon_visible = "icon" not in hidden
     if row["kind"] == ROW_GROUP_HEADER:
-        return ("   " if icon_visible else "") + row["name"]
+        return ("   " if icon_visible else "") + _group_header_name(row)
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
@@ -2395,6 +2403,23 @@ def _load_collapsed_pr_groups(prefs=None):
 def _save_collapsed_pr_groups(urls):
     prefs = _load_dash_prefs()
     prefs["collapsed_pr_groups"] = sorted(urls)
+    _save_dash_prefs(prefs)
+
+
+def _load_collapsed_date_groups(prefs=None):
+    """YY-MM-DD buckets whose "date" grouping header was collapsed when the
+    dashboard last exited (days default to expanded)."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("collapsed_date_groups", [])
+    if not isinstance(stored, list):
+        return set()
+    return {d for d in stored if isinstance(d, str)}
+
+
+def _save_collapsed_date_groups(days):
+    prefs = _load_dash_prefs()
+    prefs["collapsed_date_groups"] = sorted(days)
     _save_dash_prefs(prefs)
 
 COLOR_CHOICES = OrderedDict([
@@ -4424,6 +4449,7 @@ class Dashboard:
     groups = ()
     expanded_groups = frozenset()
     collapsed_pr_groups = frozenset()
+    collapsed_date_groups = frozenset()
     group_picker_sort = "created"
     tab = TAB_JOBS
     prs_fetched_at = None
@@ -4499,6 +4525,7 @@ class Dashboard:
         self.expanded_chains = _load_expanded_chains()
         self.expanded_groups = _load_expanded_groups()
         self.collapsed_pr_groups = _load_collapsed_pr_groups()
+        self.collapsed_date_groups = _load_collapsed_date_groups()
         self.groups = []
         self.flash_msg = ""
         self.rows = []
@@ -4956,6 +4983,7 @@ class Dashboard:
                 pr_titles=pr_titles_from_prs(self.prs),
                 activity_map=self.activity_map,
                 collapsed_pr_groups=self.collapsed_pr_groups,
+                collapsed_date_groups=self.collapsed_date_groups,
                 pr_by_url=self.pr_by_url,
             )
         self._settle_cursor()
@@ -5543,7 +5571,8 @@ class Dashboard:
         - wheel scrolls the cursor;
         - a click on the column-header row (y=2) sorts by that column;
         - a click on a job row opens it (chain headers toggle expansion),
-          except on the PRs cell, which opens the row's first PR instead.
+          except on the PRs cell, which opens the row's first PR instead;
+        - a click on a date-group header toggles it.
         """
         if bstate & curses.BUTTON4_PRESSED:
             self._move_cursor(-3)
@@ -5587,6 +5616,13 @@ class Dashboard:
         ):
             self.cursor = ri
             self._toggle_name_expand(self.rows[ri])
+            return
+        if (
+            self.rows[ri]["kind"] == ROW_GROUP_HEADER
+            and self.rows[ri].get("collapsible")
+            and getattr(self, "tab", TAB_JOBS) != TAB_PRS
+        ):
+            self._toggle_group(self.rows[ri]["group_id"])
             return
         if not self.rows[ri].get("selectable", True):
             return
@@ -5734,6 +5770,17 @@ class Dashboard:
         except OSError:
             pass
 
+    def _persist_collapsed_date_groups(self):
+        """Write the collapsed day buckets to the prefs file, dropping days
+        no job was created on any more."""
+        live = {_helper.format_day(j.get("createdAt", "")) for j in self.jobs} - {""}
+        if live:
+            self.collapsed_date_groups = self.collapsed_date_groups & live
+        try:
+            _save_collapsed_date_groups(self.collapsed_date_groups)
+        except OSError:
+            pass
+
     @staticmethod
     def _pr_group_url(gid):
         """The PR url behind a `pr:` pseudo-group id, else None."""
@@ -5741,17 +5788,38 @@ class Dashboard:
             return gid[len(PR_GROUP_PREFIX):]
         return None
 
+    @staticmethod
+    def _date_group_day(gid):
+        """The YY-MM-DD bucket behind a `date:` pseudo-group id, else None."""
+        if gid.startswith(DATE_GROUP_PREFIX):
+            return gid[len(DATE_GROUP_PREFIX):]
+        return None
+
     def _group_expanded(self, gid):
         url = self._pr_group_url(gid)
         if url is not None:
             return url not in self.collapsed_pr_groups
+        day = self._date_group_day(gid)
+        if day is not None:
+            return day not in self.collapsed_date_groups
         return gid in self.expanded_groups
 
     def _set_groups_expanded(self, gids, on):
         """Expand (on) or collapse every group id in gids and persist;
-        `pr:` pseudo-groups and real job groups each go to their own pref."""
+        `pr:` / `date:` pseudo-groups and real job groups each go to their
+        own pref."""
         urls = {u for u in map(self._pr_group_url, gids) if u is not None}
-        plain = {g for g in gids if self._pr_group_url(g) is None}
+        days = {d for d in map(self._date_group_day, gids) if d is not None}
+        plain = {
+            g for g in gids
+            if self._pr_group_url(g) is None and self._date_group_day(g) is None
+        }
+        if days:
+            self.collapsed_date_groups = (
+                self.collapsed_date_groups - days if on
+                else self.collapsed_date_groups | days
+            )
+            self._persist_collapsed_date_groups()
         if urls:
             self.collapsed_pr_groups = (
                 self.collapsed_pr_groups - urls if on
@@ -5854,6 +5922,7 @@ class Dashboard:
         group_ids = {
             row["group_id"] for row in self.rows
             if row["kind"] == ROW_JOBGROUP_HEADER
+            or (row["kind"] == ROW_GROUP_HEADER and row.get("collapsible"))
         }
         if not chain_names and not group_ids:
             self.flash_msg = "No chains or groups to expand"
@@ -6365,7 +6434,10 @@ class Dashboard:
             if attr is None:
                 attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
             lead = "   " if "icon" not in self.hidden_columns else ""
-            self._safe_addstr(y, 0, f"{lead}  {row['name']}"[:w], attr)
+            name = _group_header_name(row)
+            if row.get("collapsible") and not row.get("expanded"):
+                attr |= curses.A_DIM
+            self._safe_addstr(y, 0, f"{lead}  {name}"[:w], attr)
             return
 
         if kind == ROW_CHAIN_HEADER:
@@ -10526,6 +10598,7 @@ def main():
             ),
             pr_titles=pr_titles_from_prs(cached_prs[0] if cached_prs else {}),
             collapsed_pr_groups=_load_collapsed_pr_groups(),
+            collapsed_date_groups=_load_collapsed_date_groups(),
             pr_by_url=pr_lookup_by_url(cached_prs[0] if cached_prs else {}),
         )
         if args.render_json:
