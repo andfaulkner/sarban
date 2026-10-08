@@ -731,8 +731,13 @@ def write_devin_name(sidecar, jid, new_name, current_name, cwd=""):
     return None
 
 
-def is_zombie(job):
-    """Claude: blocked/working. Devin: a live lock (open or blocked)."""
+def is_zombie(job, activity=None):
+    """Raw state: Claude blocked/working, Devin live lock. With live activity:
+    a worker that is idle, waiting on the user, or gone but marked active."""
+    if activity is not None:
+        return effective_state(job, activity) in {
+            STATE_IDLE, "blocked", STATE_STALE
+        }
     if is_devin(job):
         return job.get("state") in {"open", "blocked"}
     return job.get("state") in {"blocked", "working"}
@@ -1248,6 +1253,7 @@ def build_activity_map(jobs, prev_cpu=None, now=None, cache=None):
     """One roster + ps pass for all jobs -> (activity_by_job, cpu_sample, mem_by_job)."""
     roster = read_roster()
     procs, children = read_process_table()
+    rss_map = {p: v["rss"] for p, v in procs.items()}
     activity, cpu_sample, mem = {}, {}, {}
     for job in jobs:
         jid = job.get("_id")
@@ -1257,7 +1263,6 @@ def build_activity_map(jobs, prev_cpu=None, now=None, cache=None):
         activity[jid] = act
         if act["alive"]:
             cpu_sample[jid] = (act["cpu_secs"], act["cpu_mono"])
-            rss_map = {p: v["rss"] for p, v in procs.items()}
             mem[jid] = get_tree_rss_kb(act["pid"], rss_map, children)
     return activity, cpu_sample, mem
 
@@ -1377,6 +1382,9 @@ def state_color(state):
         "failed": "\033[31m",    # red
         "blocked": "\033[33m",   # yellow
         "working": "\033[36m",   # cyan
+        "running": "\033[36m",   # cyan
+        "open": "\033[36m",      # cyan
+        "stale": "\033[2m",      # dim
         "stopped": "\033[2m",    # dim
     }
     return colors.get(state, "")
