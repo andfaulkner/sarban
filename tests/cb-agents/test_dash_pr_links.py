@@ -225,7 +225,7 @@ class ScanTests(unittest.TestCase):
     def test_cache_roundtrip_and_bad_file(self):
         path = self.dir / "c.json"
         cache = {"j": {"path": "p", "offset": 3, "urls": ["u"]}}
-        dash.save_pr_links_cache(cache, path)
+        dash.save_pr_links_cache(cache, path=path)
         self.assertEqual(dash.load_pr_links_cache(path), cache)
         path.write_text("{bad")
         self.assertEqual(dash.load_pr_links_cache(path), {})
@@ -238,23 +238,27 @@ class LinkMapTests(unittest.TestCase):
         j = job("j1", name="Review mfd-core#2: x", intent="")
         meta = {"prLinks": [manual]}
         got = dash.job_pr_links(j, meta, [scanned, named], KNOWN)
-        self.assertEqual(got, [manual, named, scanned])
+        self.assertEqual(list(got), [manual, named, scanned])
+        self.assertEqual(
+            got, {manual: "manual", named: "name", scanned: "transcript"}
+        )
         meta = {"prLinks": [manual], "prUnlinks": [named, manual]}
         got = dash.job_pr_links(j, meta, [scanned], KNOWN)
-        self.assertEqual(got, [manual, scanned])
+        self.assertEqual(list(got), [manual, scanned])
 
     def test_intent_is_scanned(self):
         j = job("j1", intent="please do mfd#44")
         self.assertEqual(
-            dash.job_pr_links(j, {}, [], KNOWN), [url("mfd", 44)]
+            list(dash.job_pr_links(j, {}, [], KNOWN)), [url("mfd", 44)]
         )
 
     def test_map(self):
         u = url("mfd", 1)
         jobs = [job("a"), job("b"), job("c")]
         scan = {"a": {"urls": [u]}, "c": {"urls": [u]}}
-        by_job, by_pr = dash.pr_links_map(jobs, {}, scan, KNOWN)
+        by_job, by_pr, sources = dash.pr_links_map(jobs, {}, scan, KNOWN)
         self.assertEqual(by_job, {"a": [u], "c": [u]})
+        self.assertEqual(sources, {"a": {u: "transcript"}, "c": {u: "transcript"}})
         self.assertEqual(by_pr, {u: ["a", "c"]})
 
 
