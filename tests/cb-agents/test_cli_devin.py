@@ -394,5 +394,53 @@ class TestRecordsCwd(CliTestCase):
         self.assertEqual(helper.list_devin_sessions.call_count, 1)
 
 
+class TestChainRunnerCommands(CliTestCase):
+    def state(self, sess, signals=(set(), set())):
+        with mock.patch.object(
+            helper, "devin_session_by_id", return_value=sess
+        ), mock.patch.object(
+            helper, "devin_session_signals", return_value=signals
+        ):
+            return self.run_cmd("devin-state", OPEN_ID)
+
+    def test_devin_sessions_prints_ids(self):
+        out, _, code = self.run_cmd("devin-sessions")
+        self.assertEqual(out.split(), [OPEN_ID, STOPPED_ID, OTHER_ID])
+        self.assertEqual(code, 0)
+
+    def test_devin_sessions_empty_on_failure(self):
+        with mock.patch.object(
+            helper, "list_devin_sessions", side_effect=OSError("boom")
+        ):
+            out, _, code = self.run_cmd("devin-sessions")
+        self.assertEqual((out, code), ("", 0))
+
+    def test_state_open(self):
+        sess = dict(_session(OPEN_ID, "t"), acu=0.5)
+        out, _, code = self.state(sess)
+        self.assertEqual(out, "open\t-\t0.50\n")
+        self.assertEqual(code, 0)
+
+    def test_state_pending_is_blocked(self):
+        sess = dict(_session(OPEN_ID, "t"), acu=None)
+        out, _, _ = self.state(sess, ({OPEN_ID}, set()))
+        self.assertEqual(out, "blocked\tpending\t-\n")
+
+    def test_state_stopped_keeps_ignored_signal(self):
+        sess = dict(_session(STOPPED_ID, "t"), acu=1.0)
+        with mock.patch.object(
+            helper, "devin_session_by_id", return_value=sess
+        ), mock.patch.object(
+            helper, "devin_session_signals", return_value=(set(), {STOPPED_ID})
+        ):
+            out, _, _ = self.run_cmd("devin-state", STOPPED_ID)
+        self.assertEqual(out, "stopped\tignored\t1.00\n")
+
+    def test_state_unknown_session(self):
+        out, _, code = self.state(None)
+        self.assertEqual(out, "unknown\t-\t-\n")
+        self.assertEqual(code, 1)
+
+
 if __name__ == "__main__":
     unittest.main()

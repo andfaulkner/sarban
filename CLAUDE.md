@@ -37,7 +37,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb fix-environment` | Diagnose and fix local dev environment issues |
 | `./cb rebuild-frontend` | Rebuild frontend Docker containers (stale-cache hypothesis) |
 | `./cb bg` | Launch a categorized background agent (`./cb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `CB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
-| `./cb chain` | Run a sequence of Claude prompts as chained background agents |
+| `./cb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
 | `./cb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
 | `./cb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
 | `./cb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
