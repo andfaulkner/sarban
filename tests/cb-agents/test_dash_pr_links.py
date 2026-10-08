@@ -1,0 +1,556 @@
+#!/usr/bin/env python3
+"""Unit tests for PR <-> job links in cb-agents-dash.
+
+Run directly:  python3 tests/cb-agents/test_dash_pr_links.py
+"""
+
+import importlib.util
+import json
+import os
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+
+_spec = importlib.util.spec_from_file_location(
+    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+)
+dash = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(dash)
+
+_tmp_dir = tempfile.TemporaryDirectory()
+_env_patch = mock.patch.dict(os.environ, {
+    "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_dir.name) / "pr-links.json"),
+    "CB_AGENTS_PRS_CACHE": str(Path(_tmp_dir.name) / "prs.json"),
+})
+_prefs_patch = mock.patch.object(
+    dash, "DASH_PREFS_FILE", Path(_tmp_dir.name) / "prefs.json"
+)
+
+
+def setUpModule():
+    _env_patch.start()
+    _prefs_patch.start()
+
+
+def tearDownModule():
+    _prefs_patch.stop()
+    _env_patch.stop()
+    _tmp_dir.cleanup()
+
+
+def url(repo, n, owner="cloudbeds"):
+    return f"https://github.com/{owner}/{repo}/pull/{n}"
+
+
+KNOWN = {"mfd-core": "cloudbeds/mfd-core", "mfd": "cloudbeds/mfd"}
+
+
+def pr_item(repo, n, title="t", created="2026-01-01T00:00:00Z", **kw):
+    return {
+        "id": url(repo, n), "url": url(repo, n), "repo": f"cloudbeds/{repo}",
+        "repo_short": repo, "number": n, "title": title, "author": "al",
+        "is_draft": False, "is_issue": False, "created": created,
+        "updated": created, **kw,
+    }
+
+
+def job(jid, name="job", backend="claude", **kw):
+    return {
+        "_id": jid, "name": name, "state": "done", "backend": backend,
+        "createdAt": "2026-01-01T00:00:00Z", "updatedAt": "2026-01-01T00:00:00Z",
+        "sessionId": jid, "cwd": "/tmp", **kw,
+    }
+
+
+def jsonl_line(obj):
+    return json.dumps(obj) + "\n"
+
+
+def user(content, **kw):
+    return {"type": "user", "message": {"content": content}, **kw}
+
+
+def assistant(blocks):
+    return {"type": "assistant", "message": {"content": blocks}}
+
+
+class AbbrevTests(unittest.TestCase):
+    def test_single_and_multi_segment(self):
+        self.assertEqual(dash.repo_abbrevs({"mfd-folio"}), {"mfd-folio": "MF"})
+        self.assertEqual(dash.repo_abbrevs({"mfd"}), {"mfd": "M"})
+        self.assertEqual(dash.repo_abbrev("a_b-c"), "ABC")
+
+    def test_collisions_extend_last_segment(self):
+        out = dash.repo_abbrevs({"mfd-core", "mfd-common"})
+        self.assertEqual(out, {"mfd-core": "MCor", "mfd-common": "MCom"})
+        out = dash.repo_abbrevs({"mfd-core", "mfd-common", "mfd-cache", "mfd-folio"})
+        self.assertEqual(len(set(out.values())), 4)
+        self.assertTrue(all(v.startswith("MC") for k, v in out.items() if k != "mfd-folio"))
+        self.assertEqual(out["mfd-folio"], "MF")
+
+    def test_deterministic_regardless_of_order(self):
+        names = ["mfd-core", "mfd-common", "mfd-cache", "x"]
+        self.assertEqual(
+            dash.repo_abbrevs(names), dash.repo_abbrevs(reversed(names))
+        )
+
+    def test_labels(self):
+        ab = {"mfd-folio": "MF", "mfd-core": "MCor"}
+        self.assertEqual(dash.pr_short_label(url("mfd-folio", 234), ab), "MF#234")
+        self.assertEqual(dash.pr_short_label(url("other-repo", 5), ab), "OR#5")
+
+    def test_format_job_prs_limits_to_two(self):
+        ab = {"mfd-folio": "MF", "mfd-core": "MCor"}
+        urls = [url("mfd-folio", 234), url("mfd-core", 2674), url("mfd-core", 9)]
+        self.assertEqual(dash.format_job_prs(urls, ab), "MF#234, MCor#2674")
+        self.assertEqual(dash.format_job_prs([], ab), "")
+
+
+class UrlsInTextTests(unittest.TestCase):
+    def test_full_urls(self):
+        u = url("mfd-core", 5)
+        self.assertEqual(dash.pr_urls_in_text(f"see {u}.", {}), [u])
+        self.assertEqual(dash.pr_urls_in_text(f"({u})", {}), [u])
+
+    def test_shorthand_needs_known_repo(self):
+        got = dash.pr_urls_in_text("fix mfd-core#2674 now", KNOWN)
+        self.assertEqual(got, [url("mfd-core", 2674)])
+        got = dash.pr_urls_in_text("cloudbeds/mfd-core#2674", KNOWN)
+        self.assertEqual(got, [url("mfd-core", 2674)])
+        self.assertEqual(dash.pr_urls_in_text("nope#12 C#5", KNOWN), [])
+        self.assertEqual(dash.pr_urls_in_text("mfd-core#1", {}), [])
+        self.assertEqual(dash.pr_urls_in_text("C#5", {"C": "x/C"}), [url("C", 5, "x")])
+
+    def test_dedupe_and_order(self):
+        u = url("mfd", 7)
+        text = f"mfd-core#2 {u} mfd#7 mfd-core#2"
+        self.assertEqual(
+            dash.pr_urls_in_text(text, KNOWN), [url("mfd-core", 2), u]
+        )
+
+
+class ScanTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+
+    def write(self, name, lines, mode="w"):
+        p = self.dir / name
+        with open(p, mode) as f:
+            f.write("".join(lines))
+        return str(p)
+
+    def test_claude_sources(self):
+        a, b, c, d, e = (url("r", n) for n in range(1, 6))
+        lines = [
+            jsonl_line(user(f"look at {a}")),
+            jsonl_line(user([{"type": "tool_result", "content": b}])),
+            jsonl_line(assistant([{"type": "text", "text": f"opened {c}"}])),
+            jsonl_line(assistant([{
+                "type": "tool_use", "name": "Bash",
+                "input": {"command": f"gh pr view {d}"}}])),
+            jsonl_line(user(f"meta {e}", isMeta=True)),
+            "garbage /pull/ not json\n",
+        ]
+        path = self.write("t.jsonl", lines)
+        urls, off = dash.scan_transcript_pr_urls(path, 0)
+        self.assertEqual(urls, [a, c, d])
+        self.assertEqual(off, os.path.getsize(path))
+
+    def test_incremental_and_partial_line(self):
+        a, b, c = url("r", 1), url("r", 2), url("r", 3)
+        path = self.write("t.jsonl", [jsonl_line(user(a))])
+        urls, off = dash.scan_transcript_pr_urls(path, 0)
+        self.assertEqual(urls, [a])
+        partial = json.dumps(user(c))
+        self.write("t.jsonl", [jsonl_line(user(b)), partial], mode="a")
+        urls, off2 = dash.scan_transcript_pr_urls(path, off)
+        self.assertEqual(urls, [b])
+        self.assertEqual(off2, off + len(jsonl_line(user(b)).encode()))
+        self.write("t.jsonl", ["\n"], mode="a")
+        urls, off3 = dash.scan_transcript_pr_urls(path, off2)
+        self.assertEqual(urls, [c])
+        self.assertEqual(off3, os.path.getsize(path))
+
+    def test_missing_file(self):
+        self.assertEqual(
+            dash.scan_transcript_pr_urls(str(self.dir / "nope.jsonl"), 7),
+            ([], 7),
+        )
+
+    def test_devin_atif(self):
+        u = url("r", 9)
+        path = self.write("s.json", [json.dumps({"steps": [
+            {"source": "agent", "message": f"opened {u}"},
+        ]})])
+        size = os.path.getsize(path)
+        self.assertEqual(dash.scan_transcript_pr_urls(path, 0), ([u], size))
+        self.assertEqual(dash.scan_transcript_pr_urls(path, size), ([], size))
+
+    def test_build_scan_merges_and_survives(self):
+        a, b = url("r", 1), url("r", 2)
+        p1 = self.write("one.jsonl", [jsonl_line(user(a))])
+        p2 = self.write("two.jsonl", [jsonl_line(user(b))])
+        jobs = [job("j1"), job("j2"), job("j3"), job("j4")]
+        paths = {"j1": p1, "j2": None, "j3": p2}
+
+        def fake_path(j):
+            if j["_id"] == "j4":
+                raise RuntimeError("boom")
+            return paths.get(j["_id"])
+
+        old = {
+            "j1": {"path": p1, "offset": 0, "urls": [url("r", 99)]},
+            "j2": {"path": "/gone", "offset": 3, "urls": [url("r", 98)]},
+        }
+        snapshot = json.loads(json.dumps(old))
+        with mock.patch.object(dash, "job_transcript_path", fake_path):
+            out = dash.build_pr_link_scan(jobs, old)
+        self.assertEqual(old, snapshot)
+        self.assertIsNot(out, old)
+        self.assertEqual(out["j1"]["urls"], [url("r", 99), a])
+        self.assertEqual(out["j2"], snapshot["j2"])
+        self.assertEqual(out["j3"]["urls"], [b])
+        self.assertNotIn("j4", out)
+        with mock.patch.object(dash, "job_transcript_path", fake_path):
+            again = dash.build_pr_link_scan(jobs, out)
+        self.assertEqual(again["j1"]["urls"], out["j1"]["urls"])
+
+    def test_cache_roundtrip_and_bad_file(self):
+        path = self.dir / "c.json"
+        cache = {"j": {"path": "p", "offset": 3, "urls": ["u"]}}
+        dash.save_pr_links_cache(cache, path)
+        self.assertEqual(dash.load_pr_links_cache(path), cache)
+        path.write_text("{bad")
+        self.assertEqual(dash.load_pr_links_cache(path), {})
+        self.assertEqual(dash.load_pr_links_cache(self.dir / "none"), {})
+
+
+class LinkMapTests(unittest.TestCase):
+    def test_order_and_unlinks(self):
+        manual, named, scanned = url("mfd", 1), url("mfd-core", 2), url("mfd", 3)
+        j = job("j1", name="Review mfd-core#2: x", intent="")
+        meta = {"prLinks": [manual]}
+        got = dash.job_pr_links(j, meta, [scanned, named], KNOWN)
+        self.assertEqual(got, [manual, named, scanned])
+        meta = {"prLinks": [manual], "prUnlinks": [named, manual]}
+        got = dash.job_pr_links(j, meta, [scanned], KNOWN)
+        self.assertEqual(got, [manual, scanned])
+
+    def test_intent_is_scanned(self):
+        j = job("j1", intent="please do mfd#44")
+        self.assertEqual(
+            dash.job_pr_links(j, {}, [], KNOWN), [url("mfd", 44)]
+        )
+
+    def test_map(self):
+        u = url("mfd", 1)
+        jobs = [job("a"), job("b"), job("c")]
+        scan = {"a": {"urls": [u]}, "c": {"urls": [u]}}
+        by_job, by_pr = dash.pr_links_map(jobs, {}, scan, KNOWN)
+        self.assertEqual(by_job, {"a": [u], "c": [u]})
+        self.assertEqual(by_pr, {u: ["a", "c"]})
+
+
+class ToggleTests(unittest.TestCase):
+    U = url("mfd", 1)
+
+    def test_link_and_unlink_manual(self):
+        meta = dash.toggle_pr_link({"category": "X"}, self.U, False)
+        self.assertEqual(meta, {"category": "X", "prLinks": [self.U]})
+        self.assertEqual(
+            dash.toggle_pr_link(meta, self.U, False), {"category": "X"}
+        )
+
+    def test_unlink_auto_and_relink(self):
+        meta = dash.toggle_pr_link({}, self.U, True)
+        self.assertEqual(meta, {"prUnlinks": [self.U]})
+        self.assertEqual(dash.toggle_pr_link(meta, self.U, True), {})
+
+    def test_unlink_manual_that_is_also_auto(self):
+        meta = dash.toggle_pr_link({"prLinks": [self.U]}, self.U, True)
+        self.assertEqual(meta, {"prUnlinks": [self.U]})
+
+    def test_pure(self):
+        orig = {"prLinks": [self.U]}
+        dash.toggle_pr_link(orig, self.U, False)
+        self.assertEqual(orig, {"prLinks": [self.U]})
+
+
+class ColumnTests(unittest.TestCase):
+    ROW = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
+           "age": "<1d", "mem": "42M", "category": "PAYM", "pinned": False,
+           "name": "Some job", "indent": 0, "prs_text": "MF#234, MCor#2674"}
+
+    def test_alignment(self):
+        offs, pos = {}, 0
+        for label, _k, _c in dash.HEADER_SEGMENTS:
+            offs[label.strip() or "margin"] = pos
+            pos += len(label)
+        self.assertEqual(len(dash.HEADER_SEGMENTS[-3][0]), 20)
+        parts = dash.job_row_parts(self.ROW, 140)
+        full = "".join(parts)
+        self.assertEqual(full.index("MF#234"), offs["PRs"])
+        self.assertEqual(full.index("[PAYM]"), offs["Category"])
+        self.assertEqual(full.index("Some job"), offs["Name"])
+        self.assertEqual(dash.sort_key_at_x(offs["PRs"]), None)
+        self.assertEqual(dash.sort_key_at_x(offs["Category"]), "category")
+
+    def test_hidden(self):
+        parts = dash.job_row_parts(self.ROW, 140, {"prs"})
+        full = "".join(parts)
+        self.assertNotIn("MF#234", full)
+        self.assertEqual(full.index("[PAYM]"), 59)
+        self.assertEqual(
+            sum(len(l) for l, _k, c in dash.visible_segments({"prs"}))
+            - len("Name"), full.index("Some job"),
+        )
+
+    def test_enrich_and_filter(self):
+        u = url("mfd-folio", 234)
+        rows = dash.prepare_rows(
+            [job("a", "alpha"), job("b", "beta")], {}, set(),
+            pr_links={"a": [u]}, pr_abbrevs={"mfd-folio": "MF"},
+        )
+        by_id = {r["id"]: r for r in rows if r.get("id")}
+        self.assertEqual(by_id["a"]["prs_text"], "MF#234")
+        self.assertEqual(by_id["b"]["prs_text"], "")
+        rows = dash.prepare_rows(
+            [job("a", "alpha"), job("b", "beta")], {}, set(),
+            filter_query="MF#2", pr_links={"a": [u]},
+            pr_abbrevs={"mfd-folio": "MF"},
+        )
+        self.assertEqual([r["id"] for r in rows], ["a"])
+
+
+def enriched(jid, name="job", state="done"):
+    return dash.enrich_job(job(jid, name, state=state), {}, set())
+
+
+class PrRowTests(unittest.TestCase):
+    P1 = url("mfd", 1)
+    P2 = url("mfd", 2)
+
+    def prs(self):
+        return {"mine": [pr_item("mfd", 1, "one"), pr_item("mfd", 2, "two")],
+                "assigned": [], "review": [], "involves": []}
+
+    def build(self, expanded=(), **kw):
+        by_id = {"a": enriched("a", "alpha"), "b": enriched("b", "beta")}
+        return dash.build_pr_rows(
+            self.prs(), job_links={self.P1: ["a", "ghost", "b"]},
+            jobs_by_id=by_id, expanded_prs=expanded, **kw,
+        )
+
+    def test_collapsed(self):
+        rows = self.build()
+        self.assertFalse([r for r in rows if r["kind"] == dash.ROW_PR_JOB])
+        pr = next(r for r in rows if r.get("url") == self.P1)
+        self.assertEqual(pr["job_count"], 2)
+        prefix, *_rest, title = dash.pr_row_parts(pr, 120)
+        self.assertTrue(prefix.endswith("▸"))
+        self.assertIn("[2 jobs]", title)
+        other = next(r for r in rows if r.get("url") == self.P2)
+        self.assertEqual(other["job_count"], 0)
+        self.assertTrue(dash.pr_row_parts(other, 120)[0].endswith(" "))
+
+    def test_expanded(self):
+        rows = self.build(expanded={self.P1})
+        i = next(i for i, r in enumerate(rows) if r.get("url") == self.P1)
+        kids = rows[i + 1:i + 3]
+        self.assertEqual([k["job_id"] for k in kids], ["a", "b"])
+        self.assertTrue(all(k["kind"] == dash.ROW_PR_JOB for k in kids))
+        self.assertEqual(rows[i + 3]["url"], self.P2)
+        self.assertTrue(dash.pr_row_parts(rows[i], 120)[0].endswith("▾"))
+        parts = dash.pr_job_row_parts(kids[0], 100)
+        self.assertEqual(parts[0], "     ├ ")
+        self.assertIn("alpha", parts[2])
+        self.assertIn("alpha", dash.format_pr_row_plain(kids[0]))
+
+    def test_filter_matches_job_names(self):
+        rows = self.build(filter_query="beta")
+        self.assertEqual(
+            [r["url"] for r in rows if r["kind"] == dash.ROW_PR], [self.P1]
+        )
+
+
+def make_dash(tab=dash.TAB_PRS):
+    d = dash.Dashboard.__new__(dash.Dashboard)
+    d.scr = mock.Mock()
+    d.scr.getmaxyx.return_value = (40, 120)
+    d.tab = tab
+    d._tab_state = {}
+    d.cursor = 0
+    d.scroll = 0
+    d.selected = set()
+    d.search = ""
+    d.searching = False
+    d.rows = []
+    d.prs = {"mine": [pr_item("mfd", 1, "one")], "assigned": [],
+             "review": [], "involves": []}
+    d.pr_pinned = []
+    d.pr_current = []
+    d.pin_set = set()
+    d.current_set = set()
+    d.mem_map = {}
+    d.jobs_dir = Path(tempfile.mkdtemp())
+    d.sidecar_path = d.jobs_dir / "meta.json"
+    d.sidecar = {}
+    d.jobs = [job("jobaaaa1", "alpha")]
+    d.zombie_mode = False
+    d.flash_msg = ""
+    d._prs_thread = None
+    d.pr_link_scan = {}
+    d.expanded_prs = set()
+    d.groups = []
+    d.expanded_chains = set()
+    d.expanded_groups = set()
+    d.sort_idx = 0
+    d.group_idx = 0
+    d.hidden_columns = set()
+    d._recompute_pr_links()
+    return d
+
+
+class DashboardFlowTests(unittest.TestCase):
+    P1 = url("mfd", 1)
+
+    def sidecar_on_disk(self, d):
+        return json.loads(d.sidecar_path.read_text())
+
+    def test_select_does_nothing_on_child_and_expand_collapse(self):
+        d = make_dash()
+        d.sidecar["jobaaaa1"] = {"prLinks": [self.P1]}
+        d._recompute_pr_links()
+        d._rebuild_rows()
+        pr_i = next(i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_PR)
+        d.cursor = pr_i
+        d._toggle_pr_expand()
+        self.assertEqual(d.expanded_prs, {self.P1})
+        child_i = next(
+            i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_PR_JOB
+        )
+        d.cursor = child_i
+        d._toggle_select()
+        self.assertEqual(d.selected, set())
+        d._toggle_pr_expand()
+        self.assertEqual(d.expanded_prs, set())
+        self.assertEqual(d.rows[d.cursor]["kind"], dash.ROW_PR)
+        d._toggle_pr_expand()
+        d.cursor = child_i
+        d._collapse_pr_at_cursor()
+        self.assertEqual(d.expanded_prs, set())
+        d.cursor = pr_i
+        d._collapse_pr_at_cursor()
+        self.assertEqual(d.expanded_prs, set())
+
+    def test_expand_all_and_no_jobs_flash(self):
+        d = make_dash()
+        d._rebuild_rows()
+        d.cursor = next(i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_PR)
+        d._toggle_pr_expand()
+        self.assertIn("No jobs linked", d.flash_msg)
+        d.sidecar["jobaaaa1"] = {"prLinks": [self.P1]}
+        d._recompute_pr_links()
+        d._rebuild_rows()
+        d._action_pr_expand_all()
+        self.assertEqual(d.expanded_prs, {self.P1})
+        d._action_pr_expand_all()
+        self.assertEqual(d.expanded_prs, set())
+
+    def test_child_opens_job(self):
+        d = make_dash()
+        d.sidecar["jobaaaa1"] = {"prLinks": [self.P1]}
+        d.expanded_prs = {self.P1}
+        d._recompute_pr_links()
+        d._rebuild_rows()
+        d.cursor = next(
+            i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_PR_JOB
+        )
+        with mock.patch.object(d, "_open_in_claude") as op:
+            d._action_pr_open()
+        self.assertEqual(op.call_args[0][0]["id"], "jobaaaa1")
+
+    def test_link_from_jobs_tab_toggles(self):
+        d = make_dash(dash.TAB_JOBS)
+        d._rebuild_rows()
+        d.cursor = next(i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_JOB)
+        with mock.patch.object(d, "_pick_pr", return_value=self.P1):
+            d._action_link_pr()
+            self.assertEqual(
+                self.sidecar_on_disk(d), {"jobaaaa1": {"prLinks": [self.P1]}}
+            )
+            self.assertEqual(d.pr_links_by_job, {"jobaaaa1": [self.P1]})
+            self.assertIn("Linked 1 job(s) → mfd#1", d.flash_msg)
+            self.assertEqual(d.rows[d.cursor]["prs_text"], "M#1")
+            d._action_link_pr()
+        self.assertEqual(self.sidecar_on_disk(d), {})
+        self.assertIn("Unlinked 1", d.flash_msg)
+
+    def test_unlink_auto_link_from_jobs_tab(self):
+        d = make_dash(dash.TAB_JOBS)
+        d.jobs = [job("jobaaaa1", "Review mfd#1: one")]
+        d._recompute_pr_links()
+        d._rebuild_rows()
+        self.assertEqual(d.pr_links_by_job, {"jobaaaa1": [self.P1]})
+        d.cursor = next(i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_JOB)
+        with mock.patch.object(d, "_pick_pr", return_value=self.P1):
+            d._action_link_pr()
+        self.assertEqual(
+            self.sidecar_on_disk(d), {"jobaaaa1": {"prUnlinks": [self.P1]}}
+        )
+        self.assertEqual(d.pr_links_by_job, {})
+
+    def test_link_from_prs_tab_and_unlink_child(self):
+        d = make_dash()
+        d._rebuild_rows()
+        d.cursor = next(i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_PR)
+        with mock.patch.object(d, "_pick_job", return_value="jobaaaa1"):
+            d._action_pr_link_job()
+        self.assertEqual(
+            self.sidecar_on_disk(d), {"jobaaaa1": {"prLinks": [self.P1]}}
+        )
+        self.assertEqual(d.expanded_prs, {self.P1})
+        child = next(
+            i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_PR_JOB
+        )
+        d.cursor = child
+        d._action_pr_link_job()
+        self.assertEqual(self.sidecar_on_disk(d), {})
+        self.assertFalse([r for r in d.rows if r["kind"] == dash.ROW_PR_JOB])
+        self.assertEqual(d.rows[d.cursor]["kind"], dash.ROW_PR)
+
+    def test_open_job_prs(self):
+        d = make_dash(dash.TAB_JOBS)
+        d.sidecar["jobaaaa1"] = {"prLinks": [self.P1, url("mfd", 2)]}
+        d._recompute_pr_links()
+        d._rebuild_rows()
+        d.cursor = next(i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_JOB)
+        with mock.patch.object(dash, "open_urls", return_value=2) as op:
+            d._action_open_job_prs()
+        op.assert_called_once_with([self.P1, url("mfd", 2)])
+        d.sidecar = {}
+        d._recompute_pr_links()
+        d._rebuild_rows()
+        d._action_open_job_prs()
+        self.assertIn("No PRs linked", d.flash_msg)
+
+    def test_scan_poll_adopts_result(self):
+        d = make_dash(dash.TAB_JOBS)
+        d._rebuild_rows()
+        d._pr_scan_result = {
+            "jobaaaa1": {"path": "p", "offset": 1, "urls": [self.P1]}
+        }
+        self.assertTrue(d._poll_pr_link_scan())
+        self.assertEqual(d.pr_links_by_job, {"jobaaaa1": [self.P1]})
+        self.assertEqual(
+            dash.load_pr_links_cache()["jobaaaa1"]["urls"], [self.P1]
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()
