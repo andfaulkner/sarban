@@ -1376,3 +1376,125 @@ For phase 2 (expand / edit description, comments):
 - `render_wiki_lines` does not exist yet (phase 2); `card_lines` draws no
   description text.
 - `JiraState.collapsed` is loaded from `jira_collapsed_columns` but unused.
+
+## Status — 2026-10-08 — step 2: Phase 2 - description in place + comments
+
+Built on branch `feat/NOTICKET-agents-jira-tab` on top of the Phase 1 commits
+(`d10a3e3`). As in Phase 1 the workspace auto-committer landed each file as it
+changed, so the work is nine small commits rather than one `feat(agents):`
+commit: `19c3291`, `5a7e7b6`, `3959770`, `cf2b75d`, `b3ae408`, `e56cd61`,
+`feeb941`, `c86da76`, `c095857` (every line under 100 chars, no AI trailers,
+history not rewritten). Nothing was pushed; no PR; no real Jira write - every
+PUT / POST in the tests hit `tests/cb-agents/fake_jira.py`.
+
+What was built:
+
+- `scripts/cb-agents-jira.py`: constants `JIRA_EXPAND_LINES` 12,
+  `JIRA_COMMENTS_MAX` 25, `JIRA_COMMENTS_TTL_SECS` 300,
+  `JIRA_DESC_CONFLICT_SECS` 600; `JiraClient.set_description(key, text)`
+  (`PUT /rest/api/2/issue/{key}` with exactly `{"fields": {"description":
+  text}}`), `comments(key)` (`GET …/comment?orderBy=-created&maxResults=25`,
+  normalised, returned newest LAST), `add_comment(key, text)` (`POST …/comment`
+  `{"body": text}`; returns the normalised comment on 200/201, the raw error
+  payload otherwise); pure helpers `normalize_comment`, `write_error_message`
+  (first `errorMessages[]`, else first `errors.<field>`, else `HTTP n`),
+  `has_rich_blocks` (`!media!` or `{adf|panel|expand`), `comments_fresh`,
+  `line_text`, and `render_wiki_lines(text, width)` → list of visual lines,
+  each a list of `(text, style)` segments with style in `""` / `bold` / `dim` /
+  `underline`: `h1.`-`h6.` bold without the prefix, `*bold*` (word-boundary
+  only), `{{mono}}` dim, `{code}` / `{noformat}` blocks (incl. `{code:lang}`
+  and the one-line `{code}x{code}` form; unterminated runs to the end) as dim
+  2-cell-indented rows with no inline parsing, `[text|url]` and `[http…]`
+  underlined, `{color}` tags dropped, `* ` / `# ` / `- ` list markers kept,
+  `----` → dim `─` rule, blank lines collapsed to one and trimmed at both ends,
+  word-wrap at the last space within the width (continuation rows drop leading
+  spaces), empty → one dim `(no description)`.
+- `scripts/cb-agents-dash.py`: `JIRA_DESC_EDITOR_HINT`,
+  `JIRA_COMMENT_EDITOR_HINT`, footer now `… e=desc  D=edit  v=comments …
+  S=settings …`; `_edit_text` gained `cancel_title=` (default unchanged).
+  Variable-height cards: `_jira_expanded_lines` (memoised per `(key, width,
+  updated)` in `_jira_render_memo`, cleared on each board rebuild),
+  `_jira_card_height`, `_jira_card_vscroll(col_id, cards, is_cursor, avail,
+  col_w)` advancing the first visible card until the cursor card's lines fit,
+  `_jira_draw_segments`, `_draw_jira` drawing up to 12 rendered lines indented
+  3 (dim; reversed on the cursor card) plus `… (Enter for the full ticket)`
+  when truncated, and a `desc` hit rectangle (click toggles the expand) ahead
+  of the `card` hit. Keys: `e` toggle (cursor card), `E` all-visible toggle,
+  `←` collapses an expanded cursor card before moving columns, `D`
+  `_action_jira_edit_description`, `v` `_action_jira_comments`.
+  `_jira_write_ready` refuses writes with no card / no client / an `auth`
+  error / a ghost; `_jira_multi_note` flashes `Acting on <KEY> (cursor); N
+  selected ignored`. `D`: conflict guard (cache `updated` older than 10 min →
+  `GET /issue/{key}` first, `Description changed on Jira - reloaded` when it
+  differs), rich-blocks `_confirm` once per key per session gated by pref
+  `jira_warn_rich_desc` (S → "Jira: warn before editing rich descriptions"
+  toggles it), editor loop: unchanged → `No changes` and no request; 200/204
+  → local description + `updated` replaced, cache saved, board rebuilt with the
+  cursor kept, `Saved description for <KEY>`, then one follow-up GET merged;
+  any other status / transport error → `jira: <message>` flashed and the
+  editor reopens with the text intact (nothing local changes before the 204,
+  so the 400 path is a no-op rollback). `v`: `_jira_comments(key)` pane in the
+  `_view_thread` loop shape (`←`/`h`/`q`/Esc back, `j`/`k`/PgUp/PgDn/`g`/`G`,
+  newest last and pinned to the end on open, `r` re-fetch, `o` browser, `a`
+  add via the prompt editor → POST, appended to the cached list without a
+  re-fetch, `Comment added to <KEY>`); comments cached per key under
+  `cache["comments"][key] = {"fetched_at", "items"}` and re-fetched when older
+  than 5 min. Help "Ticket" section gained `e / E`, `← on an expanded card`,
+  `D`, `v`; settings menu gained the warning toggle after "Jira columns".
+- Tests: `fake_jira.py` gained `raw_comment`, `FakeJira(comments=)`, and
+  routes for `PUT /issue/{key}` (204 only for the exact description body, 400
+  otherwise), `GET /issue/{key}/comment` (honours `orderBy=-created` and
+  `maxResults`), `POST /issue/{key}/comment` (201 + the stored comment).
+  `test_jira_client.py` 31 → 37, `test_jira_board.py` 65 → 86 (render /
+  rich-blocks / error-message / comment helpers), `test_dash_jira.py` stays
+  44 (`make_dash` takes `issues=` / `comments=`), new
+  `tests/cb-agents/test_dash_jira_edit.py` 33 (expand / `E` / `←` / cap /
+  vscroll / click; editor save, no-change, Esc, error-reopen, conflict reload,
+  ghost / no-client / auth refusals, multi-select note; rich warning once per
+  key and pref-off; comments load / TTL / `r` / post / post-error / ghost
+  read-only / load error; settings toggle and menu reach; help rows) wired
+  into `unit.test.ts` as "Jira tab edit/comments unit tests pass".
+  `npx vitest run --project cb-agents`: 182 passed (181 after Phase 1).
+  `./cb jira --hyperlinks never` exits 0.
+
+Assumptions / deviations:
+
+- The `_edit_text` contract strips the returned text, so a description whose
+  first or last line is indented loses that indentation on save; "unchanged"
+  is judged against `text0.strip()`. A blank submit (`allow_empty` False) is a
+  cancel, so a description cannot be emptied from the TUI.
+- A successful description PUT accepts 200 as well as 204.
+- The closing `{code}` / `{noformat}` tag is matched anywhere in a line; text
+  after it renders as a normal line. Blank lines inside a code block are
+  dropped.
+- `render_wiki_lines` wraps with its own `_wrap_chars` (never one cell past the
+  width, leading spaces dropped on continuation rows) rather than the dash's
+  `wrap_segments`.
+- PgUp / PgDn still page by `avail // JIRA_CARD_LINES` cards (an approximation
+  once cards are expanded); `jira_vscroll` stays a first-visible-card index,
+  clamped so the cursor card's line count fits.
+- The follow-up GET after a save is synchronous (one 20 s-timeout request on
+  the UI thread), not a background sync.
+- Ghosts can view comments (`v`) but `a` and `D` are refused.
+- The comments pane shows a `(no comments)` line and keeps stale cached items
+  when a re-fetch fails (the error is flashed).
+- No live smoke against the real site was run in this unattended step (GETs
+  only would have been allowed; none were needed - the payload shapes came
+  from the plan doc).
+
+For phase 3 (transitions, assignee, keep-visible rules):
+
+- Write refusal + multi-select note live in `_jira_write_ready(card)` /
+  `_jira_multi_note(key)`; reuse them for `s` / `a` / `A` / `H`.
+- `_jira_merge_issue(key)` does the post-write `GET /issue/{key}` + normalise
+  + cache save and returns the issue (None on any failure);
+  `_jira_reselect(key)` rebuilds the board and re-places the cursor.
+- `_jira.write_error_message(status, data)` is the flash text for 400 / 404 /
+  409 bodies; `JiraClient.put` / `post` return `(status, payload, headers)`.
+- `_edit_text(..., cancel_title=…)` exists for any further editors;
+  `_confirm(title, items)` is the dialog used for the rich-blocks warning.
+- `_jira_card_for(key)` finds a card by key across visible columns.
+- `jira_expanded` membership survives a rebuild, so a card re-expands itself
+  after any cache merge; keep that when moving cards between columns.
+- Ghosts (`card["ghost"]`) are still detection-only; TTL / `H` / `hidden` are
+  phase 3 as planned.
