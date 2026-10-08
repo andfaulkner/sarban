@@ -546,41 +546,49 @@ class TestDevinArchive(unittest.TestCase):
 
 
 class TestDevinStop(unittest.TestCase):
-    def test_live_devin_gets_sigterm(self):
+    def test_live_devin_stopped_through_helper(self):
         d = ActionDash([_row("s1", "open", pid=4242)], ["s1"])
-        with mock.patch.object(dash.os, "kill") as kill:
+        with mock.patch.object(
+            dash._helper, "stop_devin_session", return_value=True
+        ) as stop:
             d._action_stop()
-        kill.assert_called_once_with(4242, dash.signal.SIGTERM)
+        stop.assert_called_once_with(4242)
         self.assertEqual(d.reloads, [True])
         self.assertEqual(d.flash_msg, "Stopped 1 job(s)")
         self.assertIn("[devin]", d.confirms[0][1][0])
 
-    def test_sigterm_errors_tolerated(self):
+    def test_frontend_that_will_not_die_is_reported(self):
         d = ActionDash([_row("s1", "open", pid=4242)], ["s1"])
-        with mock.patch.object(dash.os, "kill", side_effect=PermissionError):
+        with mock.patch.object(
+            dash._helper, "stop_devin_session", return_value=False
+        ):
             d._action_stop()
+        self.assertEqual(d.flash_msg, "Stopped 0 job(s) \u2014 1 still running: s1")
         self.assertEqual(d.reloads, [True])
 
     def test_devin_without_pid_not_eligible(self):
         d = ActionDash([_row("s1", "stopped")], ["s1"])
-        with mock.patch.object(dash.os, "kill") as kill:
+        with mock.patch.object(dash._helper, "stop_devin_session") as stop:
             d._action_stop()
-        kill.assert_not_called()
+        stop.assert_not_called()
         self.assertEqual(d.flash_msg, "No running jobs selected")
 
 
 class TestDevinDelete(unittest.TestCase):
-    def _run(self, d, **run_kwargs):
+    def _run(self, d, stop_result=True, **run_kwargs):
         with mock.patch.object(dash.subprocess, "run", **run_kwargs) as run, \
-                mock.patch.object(dash.os, "kill") as kill, \
+                mock.patch.object(
+                    dash._helper, "stop_devin_session", return_value=stop_result
+                ) as stop, \
+                mock.patch.object(dash._helper, "remove_devin_lock") as rm_lock, \
                 mock.patch.object(dash._helper, "save_sidecar") as save:
             d._action_kill()
-        return run, kill, save
+        return run, stop, rm_lock, save
 
     def test_stopped_devin_rm_forced_without_prompt(self):
         d = ActionDash([_row("s1", "stopped")], ["s1"])
         d.sidecar = {"s1": {"backend": "devin", "displayName": "x"}}
-        run, kill, save = self._run(
+        run, stop, rm_lock, save = self._run(
             d, return_value=mock.Mock(returncode=0, stderr="")
         )
         run.assert_called_once()
@@ -592,20 +600,33 @@ class TestDevinDelete(unittest.TestCase):
         self.assertEqual(d.flash_msg, "Deleted 1 job(s)")
         self.assertIn("Delete", d.confirms[0][0])
         self.assertIn("[devin]", d.confirms[0][1][0])
-        kill.assert_not_called()
+        stop.assert_not_called()
+        rm_lock.assert_called_once_with("s1")
 
-    def test_open_devin_sigterm_before_rm(self):
+    def test_open_devin_stopped_before_rm(self):
         d = ActionDash([_row("s1", "open", pid=4242)], ["s1"])
-        run, kill, _ = self._run(
+        run, stop, _, _ = self._run(
             d, return_value=mock.Mock(returncode=0, stderr="")
         )
-        kill.assert_called_once_with(4242, dash.signal.SIGTERM)
+        stop.assert_called_once_with(4242)
         self.assertEqual(run.call_args.args[0], [dash.DEVIN_BIN, "rm", "--force", "s1"])
+
+    def test_open_devin_still_running_skips_rm(self):
+        d = ActionDash([_row("s1", "open", pid=4242)], ["s1"])
+        d.sidecar = {"s1": {"backend": "devin"}}
+        run, _, rm_lock, save = self._run(d, stop_result=False)
+        run.assert_not_called()
+        rm_lock.assert_not_called()
+        self.assertIn("s1", d.sidecar)
+        save.assert_not_called()
+        self.assertTrue(d.flash_msg.startswith("Deleted 0 job(s)"))
+        self.assertIn("still running (pid 4242)", d.flash_msg)
+        self.assertEqual(d.reloads, [True])
 
     def test_rm_failure_not_counted(self):
         d = ActionDash([_row("s1", "stopped")], ["s1"])
         d.sidecar = {"s1": {"backend": "devin"}}
-        _, _, save = self._run(
+        _, _, rm_lock, save = self._run(
             d,
             return_value=mock.Mock(
                 returncode=1, stderr="Error: no session found matching 's1'\n"
@@ -613,6 +634,7 @@ class TestDevinDelete(unittest.TestCase):
         )
         self.assertIn("s1", d.sidecar)
         save.assert_not_called()
+        rm_lock.assert_not_called()
         self.assertTrue(d.flash_msg.startswith("Deleted 0 job(s)"))
         self.assertIn("no session found", d.flash_msg)
         self.assertEqual(d.reloads, [True])
@@ -625,6 +647,101 @@ class TestDevinDelete(unittest.TestCase):
         )
         self.assertTrue(d.flash_msg.startswith("Deleted 0 job(s)"))
         self.assertIn("1 failed", d.flash_msg)
+
+
+class TestStopDevinSession(unittest.TestCase):
+    LOCK = 901
+    FRONTEND = 900
+
+    def _stop(self, parent, dies_on, grace_s=5.0):
+        """dies_on: {(pid, signal): [pids that die]}"""
+        dead = set()
+        sent = []
+
+        def fake_kill(pid, sig):
+            if sig == 0:
+                if pid in dead:
+                    raise ProcessLookupError
+                return
+            sent.append((pid, sig))
+            dead.update(dies_on.get((pid, sig), ()))
+
+        with mock.patch.object(dash._helper, "_ps_parent", return_value=parent), \
+                mock.patch.object(dash._helper.os, "kill", side_effect=fake_kill), \
+                mock.patch.object(dash._helper.time, "sleep"):
+            result = dash._helper.stop_devin_session(self.LOCK, grace_s=grace_s)
+        return result, sent
+
+    def test_frontend_signalled_not_backend(self):
+        term = dash.signal.SIGTERM
+        result, sent = self._stop(
+            (self.FRONTEND, "/Users/x/.local/bin/devin"),
+            {(self.FRONTEND, term): [self.FRONTEND, self.LOCK]},
+        )
+        self.assertTrue(result)
+        self.assertEqual(sent, [(self.FRONTEND, term)])
+
+    def test_orphaned_backend_signalled_directly(self):
+        term = dash.signal.SIGTERM
+        result, sent = self._stop((1, "launchd"), {(self.LOCK, term): [self.LOCK]})
+        self.assertTrue(result)
+        self.assertEqual(sent, [(self.LOCK, term)])
+
+    def test_non_devin_parent_not_signalled(self):
+        term = dash.signal.SIGTERM
+        result, sent = self._stop(
+            (500, "/Applications/Devin.app/Contents/MacOS/Devin"),
+            {(self.LOCK, term): [self.LOCK]},
+        )
+        self.assertTrue(result)
+        self.assertEqual(sent, [(self.LOCK, term)])
+
+    def test_escalates_to_sigkill(self):
+        term, kill = dash.signal.SIGTERM, dash.signal.SIGKILL
+        result, sent = self._stop(
+            (self.FRONTEND, "devin"), {(self.LOCK, kill): [self.LOCK]}, grace_s=0
+        )
+        self.assertTrue(result)
+        self.assertEqual(
+            sent,
+            [(self.FRONTEND, term), (self.LOCK, term), (self.LOCK, kill)],
+        )
+
+    def test_nothing_dies(self):
+        result, sent = self._stop((self.FRONTEND, "devin"), {}, grace_s=0)
+        self.assertFalse(result)
+        self.assertEqual(sent[-1], (self.LOCK, dash.signal.SIGKILL))
+
+    def test_frontend_pid_basename_matching(self):
+        cases = [
+            ((900, "devin"), 900),
+            ((900, "/x/devin"), 900),
+            ((900, "python3"), None),
+            ((None, ""), None),
+        ]
+        for parent, expected in cases:
+            with self.subTest(parent=parent), mock.patch.object(
+                dash._helper, "_ps_parent", return_value=parent
+            ):
+                self.assertEqual(dash._helper.devin_frontend_pid(self.LOCK), expected)
+
+
+class TestPsParent(unittest.TestCase):
+    def test_parses_ppid_and_argv0(self):
+        outs = [
+            mock.Mock(stdout=" 900\n"),
+            mock.Mock(
+                stdout="/Users/x/.local/bin/devin --permission-mode dangerous -- prompt\n"
+            ),
+        ]
+        with mock.patch.object(dash._helper.subprocess, "run", side_effect=outs):
+            self.assertEqual(
+                dash._helper._ps_parent(901), (900, "/Users/x/.local/bin/devin")
+            )
+
+    def test_failure_is_unknown(self):
+        with mock.patch.object(dash._helper.subprocess, "run", side_effect=OSError):
+            self.assertEqual(dash._helper._ps_parent(901), (None, ""))
 
 
 if __name__ == "__main__":
