@@ -34,6 +34,7 @@ with that job selected, the same as opening it from the table.
 """
 
 import argparse
+import copy
 import curses
 import datetime
 import glob
@@ -6689,6 +6690,8 @@ class Dashboard:
         sort_name = SORT_MODES[self.sort_idx]
         group_name = GROUP_MODES[self.group_idx]
         vis = len(self.rows)
+        if self.tab == TAB_JIRA and not self.zombie_mode and self.jira_board:
+            vis = self.jira_board["total"]
         sel = len(self.selected)
 
         # Title
@@ -6704,6 +6707,8 @@ class Dashboard:
                     f"{len(self.prs['review'])} to review  "
                     f"{len(self.prs['involves'])} wider"
                 )
+            elif self.tab == TAB_JIRA:
+                counts = self._jira_title_counts()
             else:
                 counts = f" {vis}/{self.total_jobs} jobs"
         if sel:
@@ -6713,7 +6718,9 @@ class Dashboard:
         else:
             self._safe_addstr(0, 0, title, curses.A_BOLD)
             x = len(title)
-            for name, label in ((TAB_JOBS, "1:Jobs"), (TAB_PRS, "2:PRs")):
+            for name, label in (
+                (TAB_JOBS, "1:Jobs"), (TAB_PRS, "2:PRs"), (TAB_JIRA, "3:Jira"),
+            ):
                 attr = (
                     curses.A_BOLD | curses.A_UNDERLINE if name == self.tab
                     else curses.A_DIM
@@ -6740,12 +6747,19 @@ class Dashboard:
                 opts = f"  cached {pr_age(self.prs_data_at)} ago"
             else:
                 opts = "  not fetched"
+        elif self.tab == TAB_JIRA:
+            opts = self._jira_title_opts()
         else:
             opts = f"  sort:{sort_name}  group:{group_name}"
             self._group_label_span = title_group_span(
                 len(title) + len(counts), opts
             )
-        every = pr_refresh_secs() if self.tab == TAB_PRS else auto_refresh_secs()
+        if self.tab == TAB_PRS:
+            every = pr_refresh_secs()
+        elif self.tab == TAB_JIRA:
+            every = _jira.jira_refresh_secs()
+        else:
+            every = auto_refresh_secs()
         if every:
             opts += f"  auto:{every:g}s"
         self._safe_addstr(
@@ -6800,6 +6814,17 @@ class Dashboard:
                 y, 0, f" {self.flash_msg}",
                 curses.color_pair(C_YELLOW) | curses.A_BOLD
             )
+        elif self.tab == TAB_JIRA and (
+            self.jira is None or self.jira.client is None
+        ):
+            self._safe_addstr(
+                y, 0, " jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env",
+                curses.color_pair(C_YELLOW)
+            )
+        elif self.tab == TAB_JIRA and self.jira_error:
+            self._safe_addstr(
+                y, 0, f" {self.jira_error}", curses.color_pair(C_YELLOW)
+            )
         elif self.tab == TAB_PRS and self.prs_error:
             self._safe_addstr(
                 y, 0, f" gh error: {self.prs_error}  (r=retry)",
@@ -6813,45 +6838,48 @@ class Dashboard:
         else:
             self._safe_addstr(y, 0, "")
 
-        # Column header — segment by segment so clicks map to columns and
-        # the active sort column is highlighted.
-        y = 2
-        x = 0
-        active_sort = SORT_MODES[self.sort_idx]
-        if self.tab == TAB_PRS and not self.zombie_mode:
-            self._safe_addstr(y, 0, PR_COLUMN_HEADER, curses.A_DIM)
+        if self.tab == TAB_JIRA and not self.zombie_mode:
+            self._draw_jira(h, w)
         else:
-            for label, key, _col_id in visible_segments(
-                self.hidden_columns, show_group=self._show_group_column()
-            ):
-                if key == active_sort:
-                    attr = curses.A_BOLD | curses.A_UNDERLINE
-                else:
-                    attr = curses.A_DIM
-                self._safe_addstr(y, x, label, attr)
-                x += len(label)
+            # Column header — segment by segment so clicks map to columns and
+            # the active sort column is highlighted.
+            y = 2
+            x = 0
+            active_sort = SORT_MODES[self.sort_idx]
+            if self.tab == TAB_PRS and not self.zombie_mode:
+                self._safe_addstr(y, 0, PR_COLUMN_HEADER, curses.A_DIM)
+            else:
+                for label, key, _col_id in visible_segments(
+                    self.hidden_columns, show_group=self._show_group_column()
+                ):
+                    if key == active_sort:
+                        attr = curses.A_BOLD | curses.A_UNDERLINE
+                    else:
+                        attr = curses.A_DIM
+                    self._safe_addstr(y, x, label, attr)
+                    x += len(label)
 
-        # Separator
-        y = 3
-        self._safe_addstr(y, 0, "─" * min(w, 84), curses.A_DIM)
+            # Separator
+            y = 3
+            self._safe_addstr(y, 0, "─" * min(w, 84), curses.A_DIM)
 
-        # Rows
-        avail = h - 5
-        row_y = 4
-        ri = self.scroll
-        bottom = 4 + avail
-        while row_y < bottom and ri < len(self.rows):
-            row = self.rows[ri]
-            is_cursor = (ri == self.cursor)
-            is_sel = row["id"] in self.selected
-            name_x, lines = self._name_lines(row, w, is_cursor)
-            lines = lines[:bottom - row_y]
-            self._draw_row(
-                row_y, w, row, is_cursor, is_sel,
-                name_lines=lines, name_x=name_x,
-            )
-            row_y += max(1, len(lines))
-            ri += 1
+            # Rows
+            avail = h - 5
+            row_y = 4
+            ri = self.scroll
+            bottom = 4 + avail
+            while row_y < bottom and ri < len(self.rows):
+                row = self.rows[ri]
+                is_cursor = (ri == self.cursor)
+                is_sel = row["id"] in self.selected
+                name_x, lines = self._name_lines(row, w, is_cursor)
+                lines = lines[:bottom - row_y]
+                self._draw_row(
+                    row_y, w, row, is_cursor, is_sel,
+                    name_lines=lines, name_x=name_x,
+                )
+                row_y += max(1, len(lines))
+                ri += 1
 
         # Footer
         foot_y = h - 1
@@ -6865,6 +6893,8 @@ class Dashboard:
                 " ↑/↓=nav  Space=sel  Enter/→/click=open  v=peek  w=full name  "
                 "K=stop  x=delete  r=refresh  Esc/z/q=back"
             )
+        elif self.tab == TAB_JIRA:
+            foot = JIRA_FOOTER
         elif self.tab == TAB_PRS:
             foot = (
                 " 1/2=tabs  ↑/↓=nav  Space=sel  Enter/o=open  "
