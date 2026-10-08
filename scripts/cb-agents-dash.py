@@ -1179,26 +1179,36 @@ def prepare_rows(
         rows = _build_none_rows(
             enriched, expanded_chains, groups, expanded_groups
         )
-    return attach_job_pr_rows(rows, expanded_job_prs or (), pr_titles)
+    return attach_job_pr_rows(
+        rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
+    )
 
 
-def job_pr_row(parent, url, title=""):
+def job_pr_row(parent, url, title="", pr=None, abbrevs=None):
     m = PR_URL_RE.search(url)
     repo, number = (m.group(2), m.group(3)) if m else ("", "")
+    source = parent.get("pr_sources", {}).get(url, "manual")
+    if abbrevs is None:
+        name = f"{repo}#{number}"
+    else:
+        name = pr_short_label(url, abbrevs, source, pr)
+    checks = pr_checks_text(pr) if pr and pr_checks_tone(pr) != "none" else ""
     return {
         "kind": ROW_JOB_PR, "id": f"jobpr:{parent['id']}:{url}",
         "job_id": parent["id"], "url": url, "repo": repo, "number": number,
-        "title": title,
-        "source": parent.get("pr_sources", {}).get(url, "manual"),
-        "name": f"{repo}#{number}", "selectable": True,
+        "title": title, "checks": checks,
+        "source": source,
+        "name": name, "selectable": True,
         "indent": parent.get("indent", 0), "state": "", "date_display": "",
         "age": "", "mem": "", "category": "", "pinned": False,
         "current": False,
     }
 
 
-def attach_job_pr_rows(rows, expanded_job_prs, pr_titles=None):
+def attach_job_pr_rows(rows, expanded_job_prs, pr_titles=None, pr_by_url=None,
+                       abbrevs=None):
     pr_titles = pr_titles or {}
+    pr_by_url = pr_by_url or {}
     out = []
     for row in rows:
         out.append(row)
@@ -1207,7 +1217,12 @@ def attach_job_pr_rows(rows, expanded_job_prs, pr_titles=None):
         row["prs_expanded"] = bool(row.get("prs")) and row["id"] in expanded_job_prs
         if row["prs_expanded"]:
             out.extend(
-                job_pr_row(row, url, pr_titles.get(url, ""))
+                job_pr_row(
+                    row, url,
+                    (pr_by_url.get(url) or {}).get("title")
+                    or pr_titles.get(url, ""),
+                    pr_by_url.get(url), abbrevs,
+                )
                 for url in row["prs"]
             )
     return out
@@ -1812,8 +1827,9 @@ def _section_header_row(gname, count):
 
 def pr_group_label(url, abbrevs, pr_by_url=None):
     """`MF#234  <title>` when the PR is in the fetched lists, else `MF#234`."""
-    label = pr_short_label(url, abbrevs)
-    title = ((pr_by_url or {}).get(url) or {}).get("title") or ""
+    pr = (pr_by_url or {}).get(url) or {}
+    label = pr_short_label(url, abbrevs, state=pr)
+    title = pr.get("title") or ""
     return f"{label}  {title}" if title else label
 
 
@@ -3815,6 +3831,8 @@ def job_pr_row_parts(row, width):
     prefix = ("    " if row.get("indent") else "") + "     ├ "
     label = row["name"] + PR_JOB_SOURCE_NOTE.get(row.get("source"), "")
     title = ("  " + row["title"]) if row.get("title") else ""
+    if row.get("checks"):
+        title += "  " + row["checks"]
     title = fit_cells(title, max(0, width - display_width(prefix) - display_width(label)))
     return prefix, label, title
 
