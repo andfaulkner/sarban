@@ -89,6 +89,9 @@ GROUP_MODES = ["none", "chain", "pr", "category", "date", "state"]
 PR_GROUP_PREFIX = "pr:"
 PR_GROUP_NONE = "No PR"
 
+# Pseudo-group id for a day bucket of the "date" grouping; same idea as PR_GROUP_PREFIX.
+DATE_GROUP_PREFIX = "date:"
+
 # `prefix:value` words the filter box understands; everything else is fuzzy
 # free text. Only "pr" today, kept a tuple so more can slot in.
 FILTER_TOKEN_PREFIXES = ("pr",)
@@ -1146,7 +1149,7 @@ def prepare_rows(
     groups=None, expanded_groups=None,
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
     expanded_job_prs=None, pr_titles=None, activity_map=None,
-    collapsed_pr_groups=None, pr_by_url=None,
+    collapsed_pr_groups=None, collapsed_date_groups=None, pr_by_url=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
@@ -1204,7 +1207,8 @@ def prepare_rows(
         )
     elif group_mode in ("category", "date", "state"):
         rows = _build_grouped_rows(
-            enriched, group_mode, groups, expanded_groups
+            enriched, group_mode, groups, expanded_groups,
+            collapsed_date_groups or set(),
         )
     else:
         rows = _build_none_rows(
@@ -1803,11 +1807,13 @@ def _file_stamp(path):
         return None
 
 
-def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None):
+def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
+                        collapsed_date_groups=None):
+    collapsed_date_groups = collapsed_date_groups or set()
     if group_mode == "category":
         key_fn = lambda e: e["category"] or "(uncategorized)"
     elif group_mode == "date":
-        key_fn = lambda e: e["date_display"].strip() or "(no date)"
+        key_fn = lambda e: _helper.format_day(e["created"]) or "(no date)"
     else:
         key_fn = lambda e: e["state"]
 
@@ -1838,23 +1844,34 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None)
         )
 
     rows = []
+    collapsible = group_mode == "date"
     for gname, section in sections.items():
-        rows.append(_section_header_row(gname, section["count"]))
-        rows.extend(section["rows"])
+        expanded = gname not in collapsed_date_groups
+        rows.append(_section_header_row(
+            gname, section["count"], collapsible=collapsible, expanded=expanded,
+        ))
+        if expanded or not collapsible:
+            rows.extend(section["rows"])
     return rows
 
 
-def _section_header_row(gname, count):
-    """Non-selectable, non-collapsible section divider used by the
-    category/date/state groupings and the "No PR" tail of the pr grouping."""
-    return {
+def _section_header_row(gname, count, collapsible=False, expanded=True):
+    """Non-selectable section divider used by the category/date/state
+    groupings and the "No PR" tail of the pr grouping; only the date
+    grouping's headers are collapsible (by mouse click or E)."""
+    row = {
         "kind": ROW_GROUP_HEADER,
         "id": f"group:{gname}",
         "name": f"── {gname} ({count}) ──",
         "state": "", "date_display": "", "age": "", "mem": "",
         "category": "", "pinned": False,
         "selectable": False, "indent": 0,
+        "collapsible": collapsible,
     }
+    if collapsible:
+        row["group_id"] = f"{DATE_GROUP_PREFIX}{gname}"
+        row["expanded"] = expanded
+    return row
 
 
 def pr_group_label(url, abbrevs, pr_by_url=None):
