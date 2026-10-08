@@ -10,6 +10,7 @@ Run directly:  python3 tests/cb-agents/test_dash_groups.py
 
 import importlib.util
 import json
+import os
 import re
 import tempfile
 import types
@@ -29,6 +30,20 @@ def _load(name, filename):
 
 dash = _load("dash", "cb-agents-dash.py")
 helper = dash._helper
+
+_tmp_links = tempfile.TemporaryDirectory()
+_env_patch = mock.patch.dict(os.environ, {
+    "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_links.name) / "pr-links.json"),
+})
+
+
+def setUpModule():
+    _env_patch.start()
+
+
+def tearDownModule():
+    _env_patch.stop()
+    _tmp_links.cleanup()
 
 
 def job(jid, name, created, state="done", **extra):
