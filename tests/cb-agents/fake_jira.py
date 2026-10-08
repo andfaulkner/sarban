@@ -62,6 +62,17 @@ def raw_issue(key, summary="A sample ticket", status="In Progress",
     return {"id": str(abs(hash(key)) % 10 ** 6), "key": key, "fields": fields}
 
 
+def raw_comment(cid, body, author=OTHER, created="2026-10-07T10:00:00.000+0000"):
+    return {
+        "id": str(cid), "author": author, "body": body,
+        "created": created, "updated": created,
+    }
+
+
+def _now_stamp():
+    return time.strftime("%Y-%m-%dT%H:%M:%S.000+0000", time.gmtime())
+
+
 class FakeResponse:
     def __init__(self, status, body=b"", headers=None):
         self.status = status
@@ -74,8 +85,10 @@ class FakeResponse:
 
 
 class FakeJira:
-    def __init__(self, issues=(), identity=ME, page_size=100):
+    def __init__(self, issues=(), identity=ME, page_size=100, comments=None):
         self.issues = list(issues)
+        self.comments = {k: list(v) for k, v in (comments or {}).items()}
+        self._next_comment_id = 1000
         self.identity = identity
         self.page_size = page_size
         self.calls = []
@@ -101,6 +114,10 @@ class FakeJira:
             return 200, self.identity, dict(self._extra_headers)
         if method == "GET" and path == "/rest/api/2/search/jql":
             return self._search(query)
+        if path.startswith("/rest/api/2/issue/"):
+            routed = self._route_issue_write(method, path, query, body)
+            if routed is not None:
+                return routed
         if method == "GET" and path.startswith("/rest/api/2/issue/"):
             key = urllib.parse.unquote(path.rsplit("/", 1)[1])
             for issue in self.issues:
@@ -108,6 +125,51 @@ class FakeJira:
                     return 200, issue, dict(self._extra_headers)
             return 404, {"errorMessages": ["Issue does not exist"]}, {}
         return 404, {"errorMessages": ["not found"]}, {}
+
+    def _find_issue(self, key):
+        return next((i for i in self.issues if i["key"] == key), None)
+
+    def _route_issue_write(self, method, path, query, body):
+        parts = urllib.parse.unquote(path[len("/rest/api/2/issue/"):]).split("/")
+        missing = (404, {"errorMessages": ["Issue does not exist"]}, {})
+        if len(parts) == 1 and method == "PUT":
+            issue = self._find_issue(parts[0])
+            if issue is None:
+                return missing
+            fields = body.get("fields") if isinstance(body, dict) else None
+            if (
+                isinstance(body, dict) and list(body) == ["fields"]
+                and isinstance(fields, dict) and list(fields) == ["description"]
+                and isinstance(fields["description"], str)
+            ):
+                issue["fields"]["description"] = fields["description"]
+                issue["fields"]["updated"] = _now_stamp()
+                return 204, None, {}
+            return 400, {"errorMessages": [], "errors": {"description": "unsupported body"}}, {}
+        if len(parts) == 2 and parts[1] == "comment" and method in ("GET", "POST"):
+            key = parts[0]
+            if self._find_issue(key) is None:
+                return missing
+            if method == "GET":
+                items = list(self.comments.get(key, []))
+                if query.get("orderBy") == "-created":
+                    items.reverse()
+                limit = int(query.get("maxResults", len(items) or 1))
+                return 200, {
+                    "comments": items[:limit], "total": len(items),
+                    "maxResults": limit, "startAt": 0,
+                }, {}
+            text = (body or {}).get("body")
+            if not isinstance(text, str) or not text.strip():
+                return 400, {"errorMessages": ["Comment body can not be empty"], "errors": {}}, {}
+            comment = raw_comment(
+                self._next_comment_id, text, author=_person(self.identity),
+                created=_now_stamp(),
+            )
+            self._next_comment_id += 1
+            self.comments.setdefault(key, []).append(comment)
+            return 201, comment, {}
+        return None
 
     def _search(self, query):
         issues = self.issues

@@ -618,12 +618,10 @@ def render_wiki_lines(text, width):
             if opener:
                 block = opener.group(1)
                 rest = raw[opener.end():]
-        else:
-            opener = True
         if block is not None:
             closer = re.search(r"\{%s\}" % block, rest)
             body = rest[:closer.start()] if closer else rest
-            if body or not closer and rest:
+            if body or (not closer and rest):
                 out.extend(_code_rows(body, width))
             if not closer:
                 continue
