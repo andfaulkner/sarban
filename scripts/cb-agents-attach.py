@@ -32,9 +32,9 @@ same supervisor so ← leaves them the same way. Devin has no detach of its
 own, so each session is hosted in a dedicated tmux server (socket
 `cb-agents`, config cb-agents-tmux.conf: no prefix, status line is the Devin
 statusline, keys go straight to Devin; mouse on so the wheel scrolls the pane
-history instead of reaching Devin as ↑/↓). `--devin-tmux` is the outer entry point: it creates or
-re-finds the session `devin-<session-id>` and attaches to it; the inner
-supervisor (`--devin --tmux-detach`) runs inside the pane.
+history instead of reaching Devin as ↑/↓). `--devin-tmux` is the outer entry
+point: it creates or re-finds the session `devin-<session-id>` and attaches to
+it; the inner supervisor (`--devin --tmux-detach`) runs inside the pane.
 
 Devin's TUI treats ← as a plain cursor move: nothing to detect in its
 output, and it repaints only the cells that changed, so the prompt line is
