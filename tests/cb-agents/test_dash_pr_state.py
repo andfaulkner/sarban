@@ -329,6 +329,45 @@ class PrRowPartsTests(unittest.TestCase):
         self.assertEqual(sum(dash.display_width(p) for p in parts), 100)
 
 
+class JobPrRowTests(unittest.TestCase):
+    ABBR = {"mfd-folio": "MF"}
+
+    def test_row_label_title_and_checks(self):
+        u = url("mfd-folio", 234)
+        pr = {"title": "Fix it", "ci": "SUCCESS", "review_decision": "APPROVED",
+              "mergeable": "MERGEABLE", "unresolved_threads": 0}
+        parent = {"id": "j1", "pr_sources": {u: "transcript"}}
+        row = dash.job_pr_row(parent, u, "Fix it", pr, self.ABBR)
+        self.assertEqual(row["name"], "MF#234✓~")
+        self.assertEqual(row["checks"], dash.pr_checks_text(pr))
+        _prefix, label, title = dash.job_pr_row_parts(row, 120)
+        self.assertIn("MF#234✓~", label)
+        self.assertIn("Fix it", title)
+        self.assertTrue(title.rstrip().endswith(dash.pr_checks_text(pr).rstrip()))
+
+    def test_unknown_state_has_no_checks(self):
+        u = url("mfd-folio", 7)
+        row = dash.job_pr_row({"id": "j1"}, u, "", None, self.ABBR)
+        self.assertEqual((row["name"], row["checks"]), ("MF#7", ""))
+
+    def test_attach_threads_pr_by_url(self):
+        u = url("mfd-folio", 234)
+        parent = {"kind": dash.ROW_JOB, "id": "j1", "prs": [u]}
+        rows = dash.attach_job_pr_rows(
+            [parent], {"j1"}, None, {u: {"title": "T", "ci": "FAILURE"}},
+            self.ABBR,
+        )
+        self.assertEqual(rows[1]["name"], "MF#234✗")
+        self.assertEqual(rows[1]["title"], "T")
+
+    def test_group_label_has_ci_glyph(self):
+        u = url("mfd-folio", 234)
+        self.assertEqual(
+            dash.pr_group_label(u, self.ABBR, {u: {"title": "T", "ci": "SUCCESS"}}),
+            "MF#234✓  T",
+        )
+
+
 class JobLabelTests(unittest.TestCase):
     ABBR = {"mfd-folio": "MF"}
 
@@ -353,7 +392,7 @@ class JobLabelTests(unittest.TestCase):
         self.assertEqual(
             dash.format_job_prs([u1, u2, u3], self.ABBR, {u1: "transcript"},
                                 pr_by_url=by_url),
-            "MF#234✓~, MF#9")
+            "MF#234✓~, MF#9, MF#10✗")
         self.assertEqual(
             dash.format_job_prs([u1, u2], self.ABBR, {u1: "transcript"}),
             "MF#234~, MF#9")
@@ -775,7 +814,7 @@ class RenderCliTests(unittest.TestCase):
         self.assertEqual((pr["ci"], pr["head_ref"]), ("SUCCESS", "feat/F-1"))
 
     def test_jobs_render_shows_ci_glyph(self):
-        out = self.render("--render")
+        out = self.render("--render", "--expand-job-prs")
         self.assertIn("MF#234✓", out)
 
 
