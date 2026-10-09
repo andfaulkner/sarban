@@ -369,6 +369,44 @@ class JiraClient:
         )
         return status, data
 
+    def transitions(self, key):
+        status, data, _ = self.get(
+            "/rest/api/2/issue/%s/transitions" % urllib.parse.quote(key, safe="")
+        )
+        if status != 200 or not isinstance(data, dict):
+            return status, None
+        return status, [t for t in data.get("transitions") or [] if isinstance(t, dict)]
+
+    def transition(self, key, transition_id):
+        status, data, _ = self.post(
+            "/rest/api/2/issue/%s/transitions" % urllib.parse.quote(key, safe=""),
+            {"transition": {"id": str(transition_id)}},
+        )
+        return status, data
+
+    def assign(self, key, account_id):
+        status, data, _ = self.put(
+            "/rest/api/2/issue/%s/assignee" % urllib.parse.quote(key, safe=""),
+            {"accountId": account_id},
+        )
+        return status, data
+
+    def assignable_users(self, key, query, max_results=20):
+        status, data, _ = self.get(
+            "/rest/api/2/user/assignable/search",
+            query={"issueKey": key, "query": query, "maxResults": max_results},
+        )
+        if status != 200 or not isinstance(data, list):
+            return status, None
+        return status, [
+            {
+                "accountId": u.get("accountId", ""),
+                "displayName": u.get("displayName", ""),
+                "emailAddress": u.get("emailAddress", ""),
+            }
+            for u in data if isinstance(u, dict)
+        ]
+
     def comments(self, key, max_results=JIRA_COMMENTS_MAX):
         status, data, _ = self.get(
             "/rest/api/2/issue/%s/comment" % urllib.parse.quote(key, safe=""),
@@ -479,6 +517,111 @@ def write_error_message(status, data):
         field, msg = next(iter(errors.items()))
         return "%s: %s" % (field, msg)
     return fallback
+
+
+def needs_fields_message(data):
+    errors = data.get("errors") if isinstance(data, dict) else None
+    if not isinstance(errors, dict) or not errors:
+        return None
+    return "Needs fields (%s): o to finish in the browser" % ", ".join(errors)
+
+
+def _transition_sort_id(entry):
+    raw = str(entry.get("id", ""))
+    return (0, int(raw), "") if raw.isdigit() else (1, 0, raw)
+
+
+def dedupe_transitions(raw, config=None):
+    config = config or default_columns_config()
+    by_to = {}
+    for t in raw or []:
+        if not isinstance(t, dict):
+            continue
+        to = t.get("to") if isinstance(t.get("to"), dict) else {}
+        to_name = to.get("name") or ""
+        if not to_name:
+            continue
+        category = (to.get("statusCategory") or {}).get("key", "")
+        entry = {
+            "id": str(t.get("id", "")),
+            "name": t.get("name") or "",
+            "to": to_name,
+            "category": category if isinstance(category, str) else "",
+            "via": "",
+        }
+        by_to.setdefault(to_name, []).append(entry)
+    out = []
+    for to_name, entries in by_to.items():
+        exact = [e for e in entries if e["name"] == to_name]
+        chosen = exact[0] if exact else min(entries, key=_transition_sort_id)
+        chosen["via"] = chosen["name"] if chosen["name"] != to_name else ""
+        out.append(chosen)
+    statuses = [
+        [s.strip().lower() for s in col.get("statuses", [])] for col in config["columns"]
+    ]
+
+    def order(entry):
+        low = entry["to"].strip().lower()
+        idx = next((i for i, group in enumerate(statuses) if low in group), len(statuses))
+        return (idx, low)
+
+    return sorted(out, key=order)
+
+
+def common_destinations(per_key):
+    lists = [[e["to"] for e in entries] for entries in per_key.values()]
+    if not lists:
+        return []
+    shared = set(lists[0]).intersection(*lists[1:])
+    return [to for to in lists[0] if to in shared]
+
+
+def ghost_visible(key, ghosts, session, ttl_mins, now):
+    if key not in ghosts:
+        return True
+    if key in session:
+        return True
+    if ttl_mins is None:
+        return False
+    at = parse_jira_time((ghosts[key] or {}).get("at"))
+    return at is not None and at + ttl_mins * 60 > now
+
+
+def is_hidden(issue, hidden):
+    return bool(hidden) and hidden.get(issue["key"]) == issue.get("updated")
+
+
+def prune_hidden(cache):
+    hidden = cache.get("hidden")
+    if not isinstance(hidden, dict):
+        return []
+    issues = cache.get("issues") or {}
+    dropped = [
+        key for key, stamp in hidden.items()
+        if key not in issues or issues[key].get("updated") != stamp
+    ]
+    for key in dropped:
+        del hidden[key]
+    return dropped
+
+
+def push_recent_assignee(cache, user, cap=20):
+    recent = cache.setdefault("assignees_recent", [])
+    if not user.get("accountId"):
+        return recent
+    entry = {
+        "accountId": user["accountId"],
+        "displayName": user.get("displayName", ""),
+        "emailAddress": user.get("emailAddress", ""),
+    }
+    recent[:] = [entry] + [u for u in recent if u.get("accountId") != entry["accountId"]]
+    del recent[cap:]
+    return recent
+
+
+def first_name(display_name):
+    parts = (display_name or "").split()
+    return parts[0] if parts else ""
 
 
 def has_rich_blocks(text):
@@ -747,7 +890,8 @@ def filter_matches(card, query):
 
 
 def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=None,
-                now=None, hide_empty=True):
+                now=None, hide_empty=True, hidden_keys=None, ghost_session=(),
+                ghost_ttl_mins=None):
     pins = pins or {}
     ghosts = ghosts or {}
     current = set(pins.get("current") or [])
@@ -756,6 +900,13 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
     total = 0
     for issue in issues:
         if not filter_matches(issue, filter_query):
+            continue
+        if is_hidden(issue, hidden_keys):
+            continue
+        # ttl None = caller does not enforce keep-visible rules
+        if (ghost_ttl_mins is not None and issue["key"] in ghosts
+                and not ghost_visible(issue["key"], ghosts, ghost_session, ghost_ttl_mins,
+                                      _now_value(now))):
             continue
         col = column_for(issue, config)
         if col not in by_col:
@@ -827,7 +978,7 @@ def _badges(card):
     if card.get("flagged"):
         badges.append(" ⚑")
     if card.get("ghost"):
-        badges.append(" ↷ " + _ghost_label(card["ghost"]).split()[0])
+        badges.append(" ↷ " + first_name(_ghost_label(card["ghost"])))
     return badges
 
 
@@ -1032,8 +1183,10 @@ def _is_mine(issue, identity):
     return (issue.get("assignee") or {}).get("accountId") == identity.get("accountId")
 
 
-def merge_sync(cache, issues, identity, kind, now, watched=()):
+def merge_sync(cache, issues, identity, kind, now, watched=(), protected=(), session=(),
+               ttl_mins=None, done_days=None):
     watched = set(watched)
+    never_ghost = watched | set(protected)
     identity = identity or cache.get("identity") or {}
     cache["identity"] = identity
     stamp = iso_utc(now)
@@ -1044,7 +1197,10 @@ def merge_sync(cache, issues, identity, kind, now, watched=()):
     if kind == "full":
         merged = {i["key"]: i for i in issues}
         for key, issue in old.items():
-            if key in merged or not (_is_mine(issue, identity) or key in watched):
+            if key in merged:
+                continue
+            keep_ghost = key in ghosts and ghost_visible(key, ghosts, session, ttl_mins, now)
+            if not (_is_mine(issue, identity) or key in never_ghost or keep_ghost):
                 continue
             merged[key] = issue
             if key not in ghosts:
@@ -1062,7 +1218,7 @@ def merge_sync(cache, issues, identity, kind, now, watched=()):
         for issue in issues:
             key = issue["key"]
             merged[key] = issue
-            if can_judge and not _is_mine(issue, identity) and key not in watched:
+            if can_judge and not _is_mine(issue, identity) and key not in never_ghost:
                 if key not in ghosts:
                     new_ghosts.append(key)
                     ghosts[key] = {
@@ -1074,8 +1230,9 @@ def merge_sync(cache, issues, identity, kind, now, watched=()):
                 ghosts.pop(key, None)
         cache["issues"] = merged
     cache["synced_at"] = stamp
-    cache["jql"] = base_jql(watched, jira_done_days())
+    cache["jql"] = base_jql(watched, jira_done_days() if done_days is None else done_days)
     cache["error"] = None
+    prune_hidden(cache)
     return cache, new_ghosts
 
 
@@ -1130,11 +1287,13 @@ def perform_sync(client, cache, kind, config, now=time.time, done_days=None, wat
     return result
 
 
-def apply_sync_result(cache, result, now, watched=()):
+def apply_sync_result(cache, result, now, watched=(), protected=(), session=(),
+                      ttl_mins=None, done_days=None):
     new_ghosts = []
     if result.get("ok"):
         cache, new_ghosts = merge_sync(
-            cache, result["issues"], result.get("identity"), result["kind"], now, watched
+            cache, result["issues"], result.get("identity"), result["kind"], now, watched,
+            protected, session, ttl_mins, done_days,
         )
         summary = "Jira synced — %d tickets" % len(cache["issues"])
         if result.get("retry_after"):
