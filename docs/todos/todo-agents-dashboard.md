@@ -855,3 +855,9 @@ Verified: `test_dash_help_search.py` (new), `test_dash_search.py`, `test_dash_ji
 Changed (`scripts/cb-agents-dash.py`): `_input_prompt` now passes `editor_mode="normal"` to `_edit_text`, so single-line edits (rename job/group/chain, new group, watch a ticket, Jira field edits, settings values) always use plain editing regardless of the vim pref. The pref still applies to the multiline editors (new-job prompt, Jira description, Jira comment). Settings label is now "Editor mode: vim keybindings in multiline prompts".
 
 Verified: `test_dash_editor_vim.py` (+3 tests in `TestInputPromptIgnoresVim`), `test_dash_settings.py`, `py_compile`, vitest project `cb-agents` `-t "editor vim"`.
+
+## Status - 2026-10-09 - step: tabs on their own row
+
+Changed (`scripts/cb-agents-dash.py`): the `1:Jobs  2:PRs  3:Jira` tabs moved off the title row onto their own row (`TABS_Y`); counts/opts/RAM/Claude stay on `TITLE_Y`. Main-screen rows are now named constants (`TITLE_Y`, `TABS_Y`, `MSG_Y`, `HEADER_Y`, `SEP_Y`, `ROWS_Y`) used by `draw`, `_draw_jira`, mouse routing, PgUp/PgDn and `_clamp_scroll`, so everything below the tabs shifted down one row. `draw` records `_tab_spans` and `_on_mouse` switches tab on a click of a tab label (zombie mode has no tabs). Sub-screen pickers keep their own layouts.
+
+Verified: existing y-offset tests moved to the constants (`test_dash_full_name.py` fixture height 12→13 to keep the same row capacity); new `TabRowTests` in `test_dash_jira.py` (tab row, zombie mode, click routing on Jobs and Jira); all dash `test_*.py` suites, `py_compile`, vitest project `cb-agents`.
