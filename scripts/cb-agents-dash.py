@@ -5759,7 +5759,7 @@ class Dashboard:
             self.jira_ghosts_session = set(self.jira_ghosts_session) - {key}
         elif key not in keep:
             ghosts[key] = {
-                "reason": "reassigned", "to": name or "unassigned",
+                "reason": "reassigned", "to": (name if new_id else "") or "unassigned",
                 "at": _jira.iso_utc(time.time()),
             }
             self.jira_ghosts_session = set(self.jira_ghosts_session) | {key}
