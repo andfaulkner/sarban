@@ -821,6 +821,14 @@ class TestShiftWithMotion(unittest.TestCase):
 
 
 class TestDollarWantAndFailures(unittest.TestCase):
+    def test_yw_on_empty_line_keeps_cursor(self):
+        self.assertEqual(run("\n\nx\n\n", "yw", 4)[1], 4)
+        self.assertEqual(run("\n\nx\n\n", "ywP", 4)[:2], ("\n\nx\n\n\n", 4))
+
+    def test_yb_from_column_zero_lands_on_target(self):
+        v = vim("one\ntwo", "yb", 4)
+        self.assertEqual((v.cur, v.register, v.register_linewise), (0, "one\n", True))
+
     def test_cb_at_buffer_start_fails(self):
         v = vim("foo", "cB", 0)
         self.assertEqual((v.buf, v.mode), ("foo", "normal"))
