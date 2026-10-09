@@ -629,10 +629,10 @@ class SettingsTests(Base):
             self.assertEqual(d.jira_card_lines, expected)
             self.assertEqual(self.prefs()["jira_card_lines"], expected)
             heights.append(d._jira_card_height(card, 24))
-        self.assertEqual(heights, [3, 1, 2])
+        self.assertEqual(heights, [4, 1, 3])
         d.jira_card_lines = 1
         d.jira_expanded = {card["key"]}
-        self.assertEqual(d._jira_card_base_lines(card), 2)
+        self.assertEqual(d._jira_card_base_lines(card), 3)
 
     def test_card_lines_drawn_height(self):
         d = make_dash()
@@ -644,8 +644,8 @@ class SettingsTests(Base):
         d.jira_card_lines = 3
         calls = draw_calls(d, color_pair=lambda n: 0)
         ys = sorted({c[0] for c in calls if "PAYM-2" in c[2] and len(c[2]) > 8})
-        self.assertEqual(d._jira_card_height(d.jira_board["columns"][1]["cards"][0], 24), 3)
-        self.assertEqual(ys[0] + 3, sorted({c[0] for c in calls if "PAYM-3" in c[2] and len(c[2]) > 8})[0])
+        self.assertEqual(d._jira_card_height(d.jira_board["columns"][1]["cards"][0], 24), 4)
+        self.assertEqual(ys[0] + 4, sorted({c[0] for c in calls if "PAYM-3" in c[2] and len(c[2]) > 8})[0])
 
     def test_hide_empty_toggle(self):
         d = make_dash()

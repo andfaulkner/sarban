@@ -338,10 +338,34 @@ class CardLineTests(unittest.TestCase):
         line2 = jira.card_lines(card, 40, now=NOW)[1]
         self.assertTrue(line2.startswith("   [In Review] Fix"), repr(line2))
 
-    def test_line2_truncates_with_ellipsis(self):
-        line2 = jira.card_lines(self.card(), 24, now=NOW)[1]
-        self.assertTrue(line2.rstrip().endswith("…"))
-        self.assertEqual(jira.text_width(line2), 24)
+    def test_summary_wraps_to_two_rows_then_ellipsis(self):
+        rows = jira.card_lines(self.card(), 24, now=NOW)
+        self.assertEqual(len(rows), 3)
+        self.assertTrue(rows[1].startswith("   Fix the retry"), repr(rows[1]))
+        self.assertNotIn("…", rows[1])
+        self.assertTrue(rows[2].startswith("   handling for"), repr(rows[2]))
+        self.assertTrue(rows[2].rstrip().endswith("…"))
+        for row in rows:
+            self.assertEqual(jira.text_width(row), 24)
+
+    def test_short_summary_pads_blank_second_row(self):
+        rows = jira.card_lines(self.card(summary="Short"), 24, now=NOW)
+        self.assertTrue(rows[1].startswith("   Short"))
+        self.assertEqual(rows[2].strip(), "")
+        self.assertEqual(jira.text_width(rows[1]), 24)
+        self.assertEqual(jira.text_width(rows[2]), 24)
+
+    def test_badge_only_on_first_summary_row(self):
+        rows = jira.card_lines(self.card(status_badge="In Review"), 24, now=NOW)
+        self.assertTrue(rows[1].startswith("   [In Review] Fix"), repr(rows[1]))
+        self.assertNotIn("[", rows[2])
+
+    def test_long_word_summary_still_fits(self):
+        rows = jira.card_lines(self.card(summary="x" * 80), 24, now=NOW)
+        self.assertEqual(len(rows), 3)
+        for row in rows:
+            self.assertEqual(jira.text_width(row), 24)
+        self.assertTrue(rows[2].rstrip().endswith("…"))
 
     def test_one_line_mode(self):
         lines = jira.card_lines(self.card(updated=jira.iso_utc(NOW - 7200)), 60, lines=1, now=NOW)
@@ -1384,9 +1408,10 @@ class ToneTests(unittest.TestCase):
         lines = self.segs(self.card(status_badge="In Review"), lines=3)
         self.assertEqual(self.tone_of(lines[1], "[In Review]"), "dim")
         self.assertEqual(self.tone_of(lines[1], "Fix the"), "")
-        self.assertEqual(self.tone_of(lines[2], "(no PRs"), "dim")
+        self.assertEqual("".join(t for t, _ in lines[2]).strip(), "")
+        self.assertEqual(self.tone_of(lines[3], "(no PRs"), "dim")
         lines = self.segs(self.card(links={"prs": [("MC#1", "u")], "jobs": 1}), lines=3)
-        self.assertEqual(self.tone_of(lines[2], "MC#1"), "")
+        self.assertEqual(self.tone_of(lines[3], "MC#1"), "")
 
     def test_card_lines_equals_joined_segments(self):
         for width in (24, 40, 60):
@@ -1400,7 +1425,7 @@ class ToneTests(unittest.TestCase):
                             segs = jira.card_segments(card, width, lines, selected, NOW, stale)
                             plain = jira.card_lines(card, width, lines, selected, NOW, stale)
                             self.assertEqual(plain, ["".join(t for t, _ in ln) for ln in segs])
-                            self.assertEqual(len(plain), lines)
+                            self.assertEqual(len(plain), {1: 1, 2: 3, 3: 4}[lines])
                             for text in plain:
                                 self.assertEqual(jira.text_width(text), width, repr(text))
                             for ln in segs:

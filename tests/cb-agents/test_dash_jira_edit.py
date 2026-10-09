@@ -168,7 +168,7 @@ class ExpandTests(unittest.TestCase):
         d._handle_jira_key(ord("e"))
         card = d._jira_cursor_card()
         col_w = d._jira_layout(120)[0][0][2]
-        self.assertEqual(d._jira_card_height(card, col_w), 2 + 12 + 1)
+        self.assertEqual(d._jira_card_height(card, col_w), 3 + 12 + 1)
         texts = base.draw_texts(d)
         self.assertEqual(len([t for t in texts if re.match(r"line \d+$", t)]), 12)
         self.assertTrue(any("… (Enter for the full ticket)" in t for t in texts))
