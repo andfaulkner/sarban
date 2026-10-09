@@ -6912,6 +6912,7 @@ class Dashboard:
         )
         self.last_reload = time.monotonic()
         self.sidecar = _helper.load_sidecar(self.sidecar_path)
+        self._sidecar_seen = set(self.sidecar)
         devin_archived = _helper.devin_archived_ids(self.sidecar)
         devin_sessions, devin_pending, devin_ignored = \
             self._devin_sessions(force_devin)
@@ -6927,6 +6928,7 @@ class Dashboard:
         self.pins = _helper.read_pins(self.jobs_dir)
         self.pin_set = set(self.pins)
         self.groups = _helper.read_groups(self.jobs_dir)
+        self._groups_seen = {g["id"]: set(g["jobs"]) for g in self.groups}
         self.queue = _helper.read_queue(self.jobs_dir)
         _helper.ensure_queue_watcher(
             self.jobs_dir, self.sidecar_path,
@@ -7281,7 +7283,7 @@ class Dashboard:
             return
         self.groups = new_groups
         try:
-            _helper.write_groups(self.jobs_dir, new_groups)
+            self.groups = self._save_groups(new_groups)
         except OSError:
             pass
 
@@ -13380,8 +13382,10 @@ class Dashboard:
                     for g in self.groups
                 ]
                 to_remove, to_add = [], []
-            if not self._write_groups_or_flash(new_groups):
+            merged = self._write_groups_or_flash(new_groups)
+            if merged is None:
                 return
+            new_groups = merged
         else:
             to_remove = [i for i in ids if i in self.current_set]
             to_add = [i for i in ids if i not in self.current_set]
@@ -13485,7 +13489,7 @@ class Dashboard:
             updated = {**group, "jobs": group["jobs"] + [job_id]}
         new_groups = [updated if g["id"] == gid else g for g in self.groups]
         try:
-            _helper.write_groups(self.jobs_dir, new_groups)
+            new_groups = self._save_groups(new_groups)
         except OSError as exc:
             self.flash_msg = f"Could not write groups.json: {exc}"
             return None
@@ -13575,7 +13579,7 @@ class Dashboard:
             else:
                 dropped.add(g["id"])
         try:
-            _helper.write_groups(self.jobs_dir, new_groups)
+            new_groups = self._save_groups(new_groups)
         except OSError as exc:
             self.flash_msg = f"Could not write groups.json: {exc}"
             return
@@ -13974,7 +13978,7 @@ class Dashboard:
         g = _helper.new_group(name, self._ordered_ids(ids))
         new_groups.append(g)
         try:
-            _helper.write_groups(self.jobs_dir, new_groups)
+            new_groups = self._save_groups(new_groups)
         except OSError as exc:
             self.flash_msg = f"Could not write groups.json: {exc}"
             return
@@ -14026,8 +14030,10 @@ class Dashboard:
                     if g["id"] == gid else g
                     for g in self.groups
                 ]
-            if not self._write_groups_or_flash(new_groups):
+            merged = self._write_groups_or_flash(new_groups)
+            if merged is None:
                 return
+            new_groups = merged
         else:
             to_unpin = [i for i in ids if i in self.pin_set]
             to_pin = [i for i in ids if i not in self.pin_set]
@@ -14222,8 +14228,10 @@ class Dashboard:
                 if g["id"] == gid else g
                 for g in self.groups
             ]
-            if not self._write_groups_or_flash(new_groups):
+            merged = self._write_groups_or_flash(new_groups)
+            if merged is None:
                 return
+            new_groups = merged
 
         pins = list(self.pins)
         current = list(self.current)
@@ -14422,14 +14430,51 @@ class Dashboard:
         self._apply_state(pins=new_pins)
         self.flash_msg = f"Unpinned {len(pinned_ids)} job(s)"
 
+    def _save_sidecar(self):
+        """Write self.sidecar under the shared lock, first folding in entries the
+        queue watcher added for jobs this dash has not loaded yet."""
+        seen = getattr(self, "_sidecar_seen", None)
+        if seen is None:
+            seen = self._sidecar_seen = set()
+        with _helper.meta_lock(self.jobs_dir):
+            for jid, meta in _helper.load_sidecar(self.sidecar_path).items():
+                if jid not in seen:
+                    self.sidecar.setdefault(jid, meta)
+            seen.update(self.sidecar)
+            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+
+    def _save_groups(self, new_groups):
+        """Write new_groups under the shared lock, keeping job ids the queue
+        watcher appended to a group since this dash last loaded it. Returns the
+        list actually written."""
+        seen = getattr(self, "_groups_seen", None)
+        if seen is None:
+            seen = self._groups_seen = {}
+        with _helper.meta_lock(self.jobs_dir):
+            on_disk = {g["id"]: g for g in _helper.read_groups(self.jobs_dir)}
+            merged = []
+            for g in new_groups:
+                disk = on_disk.get(g["id"])
+                if disk:
+                    known = seen.get(g["id"], set())
+                    extra = [j for j in disk["jobs"]
+                             if j not in known and j not in g["jobs"]]
+                    if extra:
+                        g = {**g, "jobs": g["jobs"] + extra}
+                merged.append(g)
+            seen.clear()
+            seen.update({g["id"]: set(g["jobs"]) for g in merged})
+            _helper.write_groups(self.jobs_dir, merged)
+        return merged
+
     def _write_groups_or_flash(self, new_groups):
-        """Write groups.json; flash and return False when it fails."""
+        """Write groups.json; flash and return None when it fails, else the
+        list written."""
         try:
-            _helper.write_groups(self.jobs_dir, new_groups)
+            return self._save_groups(new_groups)
         except OSError as exc:
             self.flash_msg = f"Could not write groups.json: {exc}"
-            return False
-        return True
+            return None
 
     def _prune_groups(self, gone_ids):
         """Drop deleted jobs from groups.json (and groups left empty).
@@ -14446,10 +14491,10 @@ class Dashboard:
             else:
                 dropped.add(g["id"])
         try:
-            _helper.write_groups(self.jobs_dir, new_groups)
+            merged = self._save_groups(new_groups)
         except OSError:
             return
-        self.groups = new_groups
+        self.groups = merged
         self.expanded_groups = self.expanded_groups - dropped
         self._persist_expanded_groups()
 
@@ -14474,9 +14519,10 @@ class Dashboard:
         new_groups = [
             {**g, "name": new} if g["id"] == gid else g for g in self.groups
         ]
-        if not self._write_groups_or_flash(new_groups):
+        merged = self._write_groups_or_flash(new_groups)
+        if merged is None:
             return
-        self.groups = new_groups
+        self.groups = merged
         self._apply_state()
         self._select_by_id(row["id"])
         self.flash_msg = f"Renamed group → {new[:50]}"
@@ -14501,9 +14547,10 @@ class Dashboard:
             return
         gid = row["group_id"]
         new_groups = [g for g in self.groups if g["id"] != gid]
-        if not self._write_groups_or_flash(new_groups):
+        merged = self._write_groups_or_flash(new_groups)
+        if merged is None:
             return
-        self.groups = new_groups
+        self.groups = merged
         self.expanded_groups = self.expanded_groups - {gid}
         self._persist_expanded_groups()
         self._apply_state()
