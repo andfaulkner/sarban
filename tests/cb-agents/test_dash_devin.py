@@ -250,6 +250,73 @@ class TestCommands(unittest.TestCase):
                 attach.main(argv)
             self.assertEqual(sup.call_args[1]["gate"].detach, expected)
 
+    @staticmethod
+    def _load_attach():
+        spec = importlib.util.spec_from_file_location(
+            "attach", SCRIPTS_DIR / "cb-agents-attach.py"
+        )
+        attach = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(attach)
+        return attach
+
+    def test_launch_detached_adds_flag(self):
+        with mock.patch.dict(os.environ, {"CB_AGENTS_DEVIN_ARGS": ""}):
+            cmd = dash.devin_launch_cmd("hi", "/tmp/my dir", detached=True)
+        sup, devin = self._split(cmd)
+        self.assertEqual(
+            sup[2:], ["--devin-tmux", "--detached", "--cwd", "/tmp/my dir"]
+        )
+        self.assertEqual(
+            devin, [dash.DEVIN_BIN, "--", dash._helper.wrap_devin_prompt("hi")]
+        )
+
+    def test_supervisor_detached_skips_attach(self):
+        attach = self._load_attach()
+        import shlex
+        with mock.patch.dict(os.environ, {"CB_AGENTS_DEVIN_ARGS": ""}):
+            cmd = dash.devin_launch_cmd("hi", "/tmp", detached=True)
+        argv = self._bash_argv(cmd)[2:]
+        with mock.patch.object(attach, "open_in_tmux", return_value=0) as outer:
+            self.assertEqual(attach.main(argv), 0)
+        self.assertIs(outer.call_args[1]["attach"], False)
+        argv = shlex.split(dash.devin_resume_cmd("abc", "/tmp"))[2:]
+        with mock.patch.object(attach, "open_in_tmux", return_value=0) as outer:
+            attach.main(argv)
+        self.assertTrue(outer.call_args[1].get("attach", True))
+
+    def test_detached_requires_devin_tmux(self):
+        attach = self._load_attach()
+        with self.assertRaises(SystemExit):
+            attach.main(["--detached", "--devin", "--cwd", "/tmp", "--", "devin"])
+
+    def test_open_in_tmux_detached_creates_without_attaching(self):
+        attach = self._load_attach()
+        results = {"has-session": 1}
+
+        def fake_tmux(*args, **kw):
+            rc = results.get(args[0] if args[0] != "-f" else args[2], 0)
+            return mock.Mock(returncode=rc, stdout="", stderr="")
+
+        with mock.patch.object(attach.shutil, "which", return_value="/x/tmux"), \
+                mock.patch.object(attach, "_tmux", side_effect=fake_tmux) as tmux, \
+                mock.patch.object(attach.os, "execvpe") as execvpe:
+            rc = attach.open_in_tmux("", "/tmp", ["devin"], attach=False)
+        self.assertEqual(rc, 0)
+        execvpe.assert_not_called()
+        created = [c for c in tmux.call_args_list if "new-session" in c[0]]
+        self.assertEqual(len(created), 1)
+        self.assertIn("-d", created[0][0])
+
+    def test_open_in_tmux_detached_without_tmux_fails(self):
+        attach = self._load_attach()
+        with mock.patch.object(attach.shutil, "which", return_value=None), \
+                mock.patch.object(attach, "supervise") as sup, \
+                mock.patch.object(attach.sys, "stderr") as err:
+            rc = attach.open_in_tmux("", "/tmp", ["devin"], attach=False)
+        self.assertEqual(rc, 1)
+        sup.assert_not_called()
+        self.assertIn("tmux is required", err.write.call_args[0][0])
+
 
 class TestEnrich(unittest.TestCase):
     def test_devin_has_no_default_category(self):
@@ -764,6 +831,120 @@ class TestPsParent(unittest.TestCase):
     def test_failure_is_unknown(self):
         with mock.patch.object(dash._helper.subprocess, "run", side_effect=OSError):
             self.assertEqual(dash._helper._ps_parent(901), (None, ""))
+
+
+class LaunchDash(dash.Dashboard):
+    def __init__(self, tmp):
+        self.scr = mock.Mock()
+        self.scr.getmaxyx.return_value = (40, 120)
+        self.jobs = [{"_id": "old1", "backend": "devin"},
+                     {"_id": "c1", "backend": "claude"}]
+        self.sidecar = {}
+        self.sidecar_path = Path(tmp) / "sidecar.json"
+        self.tab = dash.TAB_JOBS
+        self.flash_msg = ""
+        self._handoff_or_run = mock.Mock()
+        self.reload = mock.Mock()
+        self._select_by_id = mock.Mock()
+        self._add_job_to_group = mock.Mock(return_value={"name": "grp"})
+
+
+class TestLaunchDevin(unittest.TestCase):
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.d = LaunchDash(self._tmp.name)
+
+    def _done(self, rc=0, out="", err=""):
+        return mock.Mock(returncode=rc, stdout=out, stderr=err)
+
+    def test_off_launches_detached_and_records_pending(self):
+        d = self.d
+        d.open_new_jobs = False
+        with mock.patch.object(dash.subprocess, "run",
+                               return_value=self._done()) as run:
+            d._launch_devin("FOO", "do it", group_id="g1")
+        run.assert_called_once()
+        self.assertIn("--detached", run.call_args[0][0])
+        env = run.call_args[1]["env"]
+        self.assertEqual((env["COLUMNS"], env["LINES"]), ("120", "40"))
+        d._handoff_or_run.assert_not_called()
+        p = d._devin_launch_pending
+        self.assertEqual(p["before"], {"old1"})
+        self.assertEqual((p["cat"], p["gid"]), ("FOO", "g1"))
+        self.assertEqual(d.flash_msg, "Starting Devin session…")
+
+    def test_off_failure_flashes(self):
+        d = self.d
+        with mock.patch.object(dash.subprocess, "run",
+                               return_value=self._done(1, "", "boom\nmore")):
+            d._launch_devin("", "do it")
+        self.assertTrue(d.flash_msg.startswith("Devin launch failed"))
+        self.assertIn("boom", d.flash_msg)
+        self.assertIsNone(getattr(d, "_devin_launch_pending", None))
+
+    def test_on_hands_off(self):
+        d = self.d
+        d.open_new_jobs = True
+        with mock.patch.object(dash.subprocess, "run") as run:
+            d._launch_devin("FOO", "do it", group_id="gid")
+        run.assert_not_called()
+        self.assertEqual(d._handoff_or_run.call_args[0][1], "devin:latest:FOO@gid")
+
+    def _pending(self, **kw):
+        p = {"before": {"old1"}, "cat": "FOO", "gid": "gid",
+             "deadline": dash.time.monotonic() + 60, "next_poll": 0.0}
+        p.update(kw)
+        self.d._devin_launch_pending = p
+
+    def _listing(self):
+        return [{"id": "old1", "last_activity_at": "1"},
+                {"id": "new1", "title": "T", "last_activity_at": "2"}]
+
+    def test_poll_selects_new_session(self):
+        d = self.d
+        self._pending()
+        with mock.patch.object(dash, "list_devin_sessions",
+                               return_value=self._listing()), \
+                mock.patch.object(dash._helper, "save_sidecar") as save:
+            d._poll_devin_launch()
+        self.assertEqual(d.sidecar["new1"]["category"], "FOO")
+        save.assert_called_once()
+        d._add_job_to_group.assert_called_once_with("gid", "new1")
+        d.reload.assert_called_once_with(force_devin=True)
+        d._select_by_id.assert_called_once_with("new1")
+        self.assertIsNone(d._devin_launch_pending)
+        self.assertTrue(d.flash_msg.startswith("Launched Devin session"))
+
+    def test_poll_other_tab_does_not_select(self):
+        d = self.d
+        d.tab = dash.TAB_PRS
+        self._pending()
+        with mock.patch.object(dash, "list_devin_sessions",
+                               return_value=self._listing()), \
+                mock.patch.object(dash._helper, "save_sidecar"):
+            d._poll_devin_launch()
+        d._select_by_id.assert_not_called()
+        self.assertIn("Jobs tab", d.flash_msg)
+
+    def test_poll_deadline_gives_up(self):
+        d = self.d
+        self._pending(deadline=dash.time.monotonic() - 1)
+        with mock.patch.object(dash, "list_devin_sessions",
+                               return_value=[{"id": "old1"}]):
+            d._poll_devin_launch()
+        self.assertIsNone(d._devin_launch_pending)
+        self.assertIn("not listed yet", d.flash_msg)
+
+    def test_poll_throttles(self):
+        d = self.d
+        self._pending()
+        with mock.patch.object(dash, "list_devin_sessions",
+                               return_value=[{"id": "old1"}]) as lst:
+            d._poll_devin_launch()
+            d._poll_devin_launch()
+        self.assertEqual(lst.call_count, 1)
+        self.assertIsNotNone(d._devin_launch_pending)
 
 
 if __name__ == "__main__":

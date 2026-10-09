@@ -2004,6 +2004,22 @@ class LaunchIntoGroupTests(TempJobsBase):
         self.assertEqual(self.stored()[0]["jobs"], ["j2"])
         self.assertNotIn("→", self.d.flash_msg)
 
+    def test_new_job_stays_in_table_by_default(self):
+        d = self.d
+        d._open_in_claude = mock.Mock()
+        self.launch()
+        d._open_in_claude.assert_not_called()
+
+    def test_new_job_opens_when_open_new_jobs_on(self):
+        d = self.d
+        d._open_in_claude = mock.Mock()
+        d.open_new_jobs = True
+        self.launch()
+        d._open_in_claude.assert_called_once()
+        row = d._open_in_claude.call_args[0][0]
+        self.assertEqual(row["id"], "new1")
+        self.assertEqual(row["backend"], "claude")
+
     def test_group_id_at_cursor(self):
         d = self.d
         d.goto(dash.ROW_JOBGROUP_HEADER, group_id=self.gid)
@@ -2019,10 +2035,27 @@ class LaunchIntoGroupTests(TempJobsBase):
         d = self.d
         d._edit_text = lambda *a, **k: prompt
         d._handoff_or_run = mock.Mock()
+        d.open_new_jobs = True
         d.goto(dash.ROW_JOBGROUP_HEADER, group_id=self.gid)
         with mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"):
             d._action_new_devin()
         return d._handoff_or_run.call_args[0][1]
+
+    def test_devin_launch_detached_when_open_new_jobs_off(self):
+        d = self.d
+        d._edit_text = lambda *a, **k: "[FOO] do things"
+        d._handoff_or_run = mock.Mock()
+        d.open_new_jobs = False
+        d.goto(dash.ROW_JOBGROUP_HEADER, group_id=self.gid)
+        done = types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        with mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"), \
+                mock.patch.object(dash.subprocess, "run", return_value=done) as run:
+            d._action_new_devin()
+        d._handoff_or_run.assert_not_called()
+        run.assert_called_once()
+        self.assertIn("--detached", run.call_args[0][0])
+        self.assertEqual(d._devin_launch_pending["gid"], self.gid)
+        self.assertEqual(d._devin_launch_pending["cat"], "FOO")
 
     def test_devin_launch_token_carries_group(self):
         self.assertEqual(
