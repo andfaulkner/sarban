@@ -599,5 +599,46 @@ class TestEditTextVim(unittest.TestCase):
         self.assertEqual(calls[-1]["selection"], (2, 3))
 
 
+class TestInputPromptIgnoresVim(unittest.TestCase):
+    def _curses_patches(self):
+        return (
+            mock.patch.object(dash.curses, "curs_set"),
+            mock.patch.object(dash.curses, "nonl"),
+            mock.patch.object(dash.curses, "nl"),
+            mock.patch.object(dash.curses, "mousemask"),
+        )
+
+    def _call(self, keys, fn):
+        d = _editor(keys)
+        p = self._curses_patches()
+        with mock.patch.object(dash, "resolve_editor_mode", return_value="vim"), \
+                p[0], p[1], p[2], p[3]:
+            return fn(d)
+
+    def test_input_prompt_uses_normal_editing_when_vim_pref_set(self):
+        r = self._call(
+            [27] + K("x") + [10],
+            lambda d: d._input_prompt("Rename group", initial="abc"),
+        )
+        self.assertIsNone(r)
+
+    def test_input_prompt_passes_editor_mode_normal(self):
+        d = _editor([])
+        d._edit_text = mock.Mock(return_value="ok")
+        self.assertEqual(
+            d._input_prompt("Rename", allow_empty=True, initial="z"), "ok")
+        kwargs = d._edit_text.call_args.kwargs
+        self.assertEqual(kwargs["editor_mode"], "normal")
+        self.assertTrue(kwargs["allow_empty"])
+        self.assertEqual(kwargs["initial"], "z")
+
+    def test_multiline_editor_still_honours_vim_pref(self):
+        r = self._call(
+            K("abc") + [27, ord("x"), 13],
+            lambda d: d._edit_text("P", multiline=True),
+        )
+        self.assertEqual(r, "ab")
+
+
 if __name__ == "__main__":
     unittest.main()

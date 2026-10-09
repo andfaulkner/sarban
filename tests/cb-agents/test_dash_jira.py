@@ -610,7 +610,7 @@ class TabRowTests(unittest.TestCase):
                 self.assertEqual(
                     [t for y, t in calls if t in self.LABELS], list(self.LABELS)
                 )
-                counts = "jobs" if tab == dash.TAB_JOBS else "No tickets"
+                counts = "jobs" if tab == dash.TAB_JOBS else d._jira_title_counts().strip()
                 self.assertTrue(any(
                     y == dash.TITLE_Y and counts in t for y, t in calls
                 ))
