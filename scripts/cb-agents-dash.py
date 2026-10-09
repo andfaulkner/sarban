@@ -102,8 +102,8 @@ PR_GROUP_NONE = "No PR"
 DATE_GROUP_PREFIX = "date:"
 
 # `prefix:value` words the filter box understands; everything else is fuzzy
-# free text. Only "pr" today, kept a tuple so more can slot in.
-FILTER_TOKEN_PREFIXES = ("pr",)
+# free text.
+FILTER_TOKEN_PREFIXES = ("pr", "jira")
 
 ROW_JOB = "job"
 ROW_CHAIN_HEADER = "chain_header"
@@ -978,6 +978,28 @@ def pr_lookup_by_url(prs_by_kind):
     return out
 
 
+def job_matches_jira_token(value, keys):
+    """
+    Does a job linked to Jira `keys` satisfy one `jira:` filter value?
+    none / any test for links; an exact key matches case-insensitively; a
+    bare project (PAYM) matches that project's keys; anything else is a
+    substring of any key.
+    """
+    v = (value or "").strip().lower()
+    if v == "none":
+        return not keys
+    if v == "any":
+        return bool(keys)
+    if not v:
+        return True
+    lowered = [k.lower() for k in keys]
+    if re.fullmatch(r"[a-z]{2,}-\d+", v):
+        return v in lowered
+    if not re.search(r"[\d-]", v):
+        return any(k.split("-")[0] == v for k in lowered)
+    return any(v in k for k in lowered)
+
+
 def job_matches_pr_token(value, prs, abbrevs, pr_by_url=None):
     """
     Does a job whose linked PRs are `prs` satisfy one `pr:` filter value?
@@ -1095,7 +1117,7 @@ def _activity_view(activity_map):
 
 def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
                pr_links=None, pr_abbrevs=None, pr_sources=None,
-               pr_min="any", activity_map=None, pr_by_url=None):
+               pr_min="any", activity_map=None, pr_by_url=None, jira_keys=None):
     """Add computed display fields to a raw job dict."""
     if current_set is None:
         current_set = set()
@@ -1147,6 +1169,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
             prs, pr_abbrevs or {}, job_sources, pr_by_url=pr_by_url
         ),
         "pr_sources": job_sources,
+        "jira_keys": list((jira_keys or {}).get(jid, [])),
     }
 
 
@@ -1159,6 +1182,7 @@ def prepare_rows(
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
     expanded_job_prs=None, pr_titles=None, activity_map=None,
     collapsed_pr_groups=None, collapsed_date_groups=None, pr_by_url=None,
+    jira_keys=None,
 ):
     """Build display rows from raw job data."""
     if expanded_chains is None:
@@ -1171,23 +1195,25 @@ def prepare_rows(
     enriched = [
         enrich_job(j, sidecar, pin_set, current_set, mem_map,
                    pr_links, pr_abbrevs, pr_sources, pr_min, activity_map,
-                   pr_by_url)
+                   pr_by_url, jira_keys)
         for j in jobs
     ]
 
     if filter_query:
         tokens, free_text = parse_filter_query(filter_query)
         pr_values = tokens.get("pr", [])
+        jira_values = tokens.get("jira", [])
         enriched = [
             e for e in enriched
             if all(
                 job_matches_pr_token(v, e["prs"], pr_abbrevs or {}, pr_by_url)
                 for v in pr_values
             )
+            and all(job_matches_jira_token(v, e["jira_keys"]) for v in jira_values)
             and search_matches(
                 free_text,
                 f"{e['name']} {e['category']} {e['state']} "
-                f"{e['raw_state']} {e['prs_text']}"
+                f"{e['raw_state']} {e['prs_text']} {' '.join(e['jira_keys'])}"
             )
         ]
 
@@ -3007,12 +3033,13 @@ TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA]
 JIRA_CARD_LINES = 2
 JIRA_FOOTER = (
     " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
-    "v=comments  s=status  a=assign  A=me  H=hide  y/Y=copy key/URL  /=filter  "
+    "v=comments  s=status  a=assign  A=me  H=hide  n=implement  L=link job  P=PRs  "
+    "J=jobs  y/Y=copy key/URL  /=filter  "
     "r=sync  R=full sync  S=settings  ?=help  q=quit"
 )
 JIRA_MODAL_FOOTER = (
     " ↑/↓=field  Enter=edit  Space=toggle  ←/→=option  Ctrl-S=save  s=status  "
-    "a=assign  D=desc  e=expand  v=comments  [/]=prev/next  o=browser  y=copy  Esc=close"
+    "a=assign  D=desc  n=implement  L=link  P=PRs  J=jobs  e=expand  v=comments  [/]=prev/next  o=browser  y=copy  Esc=close"
 )
 JIRA_DESC_EDITOR_HINT = (
     "Jira wiki markup · Enter=save · Shift-Enter=newline · Esc=discard"
@@ -3072,6 +3099,28 @@ def pr_checks_text(pr):
     else:
         threads = f"{min(n, 99)}⚑"
     return f"{ci} {review}{conflict}{threads}"
+
+
+def pr_card_glyph(pr):
+    """Compact PR state for a Jira card badge: `✓A`, `✗`, `●`, `·C`, or `⇡`
+    (merged / closed / not in the cache)."""
+    if pr is None:
+        return "⇡"
+    if pr.get("is_issue"):
+        return ""
+    if pr.get("state") in ("MERGED", "CLOSED"):
+        return "⇡"
+    ci = pr.get("ci")
+    if ci == "SUCCESS":
+        glyph = "✓"
+    elif ci in PR_CI_BAD or pr.get("mergeable") == "CONFLICTING":
+        glyph = "✗"
+    elif ci in PR_CI_PENDING:
+        glyph = "●"
+    else:
+        glyph = "·"
+    review = pr.get("review_decision")
+    return glyph + ("A" if review == "APPROVED" else "C" if review == "CHANGES_REQUESTED" else "")
 
 
 def pr_checks_tone(pr):
@@ -3741,7 +3790,7 @@ def pr_age(created_iso, now=None):
 def _pr_matches(pr, query):
     hay = " ".join((
         pr["repo"], pr["title"], pr["author"], f"#{pr['number']}",
-        pr.get("slack_channel", ""), pr.get("jobs_text", ""),
+        pr.get("slack_channel", ""), pr.get("jobs_text", ""), pr.get("jira_text", ""),
     ))
     return search_matches(
         query, hay, matcher=lambda term, hay_: term.lower() in hay_.lower()
@@ -3840,7 +3889,7 @@ def _pr_job_row(url, e, source="manual"):
 
 def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=(),
                   job_links=None, jobs_by_id=None, expanded_prs=(),
-                  job_sources=None):
+                  job_sources=None, jira_keys=None):
     """
     Pinned section (when non-empty), then one section per PR kind. PRs with
     linked jobs carry job_count; expanded ones are followed by one
@@ -3864,6 +3913,7 @@ def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=(),
                         f"{e['name']} {e['id']}" for e in
                         _pr_job_children(p["url"], job_links, jobs_by_id)
                     ),
+                    "jira_text": " ".join((jira_keys or {}).get(p["url"], [])),
                 }, filter_query)
             ]
         per_kind[kind] = items
