@@ -846,12 +846,14 @@ class PickerDash(dash.Dashboard):
         return next(self._keys)
 
 
-def pick(keys, groups, allow_remove=False, sort=None, names=()):
+def pick(keys, groups, allow_remove=False, sort=None, names=(), allow_new=False):
     d = PickerDash(keys)
     if sort:
         d.group_picker_sort = sort
     with mock.patch.object(dash.curses, "color_pair", return_value=0):
-        return d, d._pick_group("T", groups, allow_remove, names=names)
+        return d, d._pick_group(
+            "T", groups, allow_remove, names=names, allow_new=allow_new
+        )
 
 
 def drawn(d):
@@ -919,6 +921,35 @@ class PickGroupTests(unittest.TestCase):
         for t in block:
             self.assertLessEqual(dash.display_width(t), 100)
 
+    def test_new_row_absent_by_default(self):
+        d, _ = pick([10], self.GS)
+        self.assertFalse(any("New group" in t for _, t in drawn(d)))
+
+    def test_new_row_is_last_and_returns_query(self):
+        # 4 groups + the new row: Enter on the top row still picks a group
+        _, r = pick([10], self.GS, allow_new=True)
+        self.assertEqual(r["id"], "b")
+        keys = [dash.curses.KEY_DOWN] * 4 + [10]
+        _, r = pick(keys, self.GS, allow_new=True)
+        self.assertEqual(r, ("new", ""))
+
+    def test_new_row_survives_filter_and_carries_query(self):
+        _, r = pick([ord("z"), ord("z"), 10], self.GS, allow_new=True)
+        self.assertEqual(r, ("new", "zz"))
+
+    def test_new_row_after_remove_row_when_both(self):
+        _, r = pick([10], self.GS, allow_remove=True, allow_new=True)
+        self.assertEqual(r, "remove")
+        keys = [ord("z")] + [dash.curses.KEY_DOWN, 10]
+        _, r = pick(keys, self.GS, allow_remove=True, allow_new=True)
+        self.assertEqual(r, ("new", "z"))
+
+    def test_new_row_keeps_cursor_across_tab(self):
+        keys = [ord("z"), 9, 10]
+        d, r = pick(keys, self.GS, allow_new=True)
+        self.assertEqual(d.group_picker_sort, "name")
+        self.assertEqual(r, ("new", "z"))
+
     def test_names_block_capped_with_more_line(self):
         names = [f"job {i}" for i in range(20)]
         d, _ = pick([10], self.GS, names=names)
@@ -940,10 +971,10 @@ class AddToGroupTests(TempJobsBase):
     def pick_returns(self, value):
         seen = {}
 
-        def fake(title, groups, allow_remove=False, names=()):
+        def fake(title, groups, allow_remove=False, names=(), allow_new=False):
             seen.update(
                 title=title, groups=groups, allow_remove=allow_remove,
-                names=list(names),
+                names=list(names), allow_new=allow_new,
             )
             return value(groups) if callable(value) else value
 
@@ -1009,11 +1040,72 @@ class AddToGroupTests(TempJobsBase):
         self.assertEqual(self.d.rows[self.d.cursor]["id"], "j2")
         self.assertIn("Removed 1 job from 1 group(s)", self.d.flash_msg)
 
-    def test_no_groups_flash(self):
+    def test_no_groups_goes_straight_to_name_prompt(self):
+        self.d.goto(dash.ROW_JOB, id="j2")
+        seen = self.pick_returns(None)
+        self.name = "Fresh"
+        self.d._action_add_to_group()
+        self.assertEqual(seen, {})
+        (g,) = self.stored()
+        self.assertEqual((g["name"], g["jobs"]), ("Fresh", ["j2"]))
+        self.assertIn("Created group 'Fresh'", self.d.flash_msg)
+
+    def test_no_groups_cancelled_prompt_writes_nothing(self):
         self.d.goto(dash.ROW_JOB, id="j2")
         self.pick_returns(None)
+        self.d._input_prompt = lambda *a, **k: None
         self.d._action_add_to_group()
-        self.assertIn("press G", self.d.flash_msg)
+        self.assertFalse(self.groups_file.exists())
+
+    def test_new_choice_creates_group_prefilled_with_query(self):
+        a = self.make("A", ["j1"])
+        self.d.selected = {"j2", "j3"}
+        prompts = []
+
+        def prompt(text, allow_empty=False, initial=""):
+            prompts.append((text, initial))
+            return "Rel work"
+
+        self.d._input_prompt = prompt
+        seen = self.pick_returns(("new", "Rel"))
+        self.d._action_add_to_group()
+        self.assertTrue(seen["allow_new"])
+        self.assertEqual(prompts, [("New group name", "Rel")])
+        by_name = {g["name"]: g["jobs"] for g in self.stored()}
+        self.assertEqual(by_name, {"A": ["j1"], "Rel work": ["j3", "j2"]})
+        new = [g for g in self.d.groups if g["name"] == "Rel work"][0]
+        self.assertIn(new["id"], self.d.expanded_groups)
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], f"jobgroup:{new['id']}")
+        self.assertEqual(self.d.selected, set())
+        self.assertIn("Created group 'Rel work' (2 jobs)", self.d.flash_msg)
+
+    def test_new_choice_moves_job_out_of_old_group(self):
+        a = self.make("A", ["j1", "j2"])
+        self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j2")
+        self.name = "B"
+        self.pick_returns(("new", ""))
+        self.d._action_add_to_group()
+        by_name = {g["name"]: g["jobs"] for g in self.stored()}
+        self.assertEqual(by_name, {"A": ["j1"], "B": ["j2"]})
+
+    def test_new_choice_duplicate_name_rejected(self):
+        a = self.make("A", ["j1"])
+        before = self.groups_file.read_text()
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.name = "a"
+        self.pick_returns(("new", ""))
+        self.d._action_add_to_group()
+        self.assertIn("already exists", self.d.flash_msg)
+        self.assertEqual(self.groups_file.read_text(), before)
+
+    def test_new_choice_cancelled_prompt_writes_nothing(self):
+        self.make("A", ["j1"])
+        before = self.groups_file.read_text()
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.d._input_prompt = lambda *a, **k: None
+        self.pick_returns(("new", ""))
+        self.d._action_add_to_group()
+        self.assertEqual(self.groups_file.read_text(), before)
 
     def test_cancel_writes_nothing(self):
         self.make("A", ["j1"])
