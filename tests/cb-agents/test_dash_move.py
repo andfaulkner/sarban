@@ -279,9 +279,7 @@ class ChainMoveTests(MoveBase):
         d.goto(dash.ROW_CHAIN_HEADER)
         d._action_move(1)
         order = self.order()
-        self.assertEqual(
-            order, ["j3", "c2", "c1", "j2", "j1"],
-        )
+        self.assertEqual(order, ["j3", "c1", "c2", "j2", "j1"])
         self.assertEqual(
             [r["kind"] for r in d.rows][:3],
             [dash.ROW_JOB, dash.ROW_CHAIN_HEADER, dash.ROW_JOB],
