@@ -37,6 +37,9 @@ JIRA_SORT_MODES = ("rank", "priority", "updated", "created")
 JIRA_CARD_LINE_CHOICES = (1, 2, 3)
 JIRA_PINS_PRUNE_DAYS = 30
 JIRA_GHOST_TTL_MINS = 10
+JIRA_NOTIFY_WINDOW_SECS = 600
+JIRA_SPRINT_CACHE_SECS = 3600
+JIRA_HIDDEN_PRUNE_DAYS = 30
 JIRA_BACKOFF_MIN_SECS = 120
 JIRA_BACKOFF_MAX_SECS = 900
 JIRA_RETRY_AFTER_DEFAULT = 60
@@ -197,6 +200,21 @@ def jira_card_lines_pref(prefs=None):
 
 def jira_hide_empty(prefs=None):
     return bool((prefs or {}).get("jira_hide_empty_columns", True))
+
+
+def jira_notify_enabled(prefs=None):
+    if os.environ.get("CB_AGENTS_JIRA_NOTIFY", "").strip() == "0":
+        return False
+    return bool((prefs or {}).get("jira_notify_watched", True))
+
+
+def jira_sprint_join(prefs=None):
+    return bool((prefs or {}).get("jira_sprint_join", True))
+
+
+def extract_jira_key(text):
+    match = JIRA_KEY_RE.search((text or "").strip().upper())
+    return match.group(1) if match else None
 
 
 def jira_credentials(env_value):
@@ -405,6 +423,29 @@ class JiraClient:
         status, data, _ = self.get(
             "/rest/api/2/issue/" + urllib.parse.quote(key, safe=""),
             query={"fields": fields},
+        )
+        return status, data
+
+    def active_sprint(self, project):
+        status, data, _ = self.get("/rest/agile/1.0/board", query={"projectKeyOrId": project})
+        if status != 200:
+            return status, None
+        boards = data.get("values") if isinstance(data, dict) else None
+        if not boards:
+            return 200, None
+        status, data, _ = self.get(
+            "/rest/agile/1.0/board/%s/sprint" % boards[0].get("id"), query={"state": "active"}
+        )
+        if status != 200:
+            return status, None
+        sprints = data.get("values") if isinstance(data, dict) else None
+        if not sprints:
+            return 200, None
+        return 200, {"id": sprints[0].get("id"), "name": sprints[0].get("name", "")}
+
+    def add_to_sprint(self, sprint_id, keys):
+        status, data, _ = self.post(
+            "/rest/agile/1.0/sprint/%s/issue" % sprint_id, {"issues": list(keys)}
         )
         return status, data
 
@@ -1452,6 +1493,8 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
         card["tier"] = 2 if key in current else 1 if key in pinned else 0
         card["ghost"] = ghosts.get(key) or None
         card["links"] = (links or {}).get(key)
+        card["watched"] = key in watched
+        card["mine"] = _is_mine(issue, identity) if (identity or {}).get("accountId") else True
         card["status_badge"] = issue.get("status", "") if col in ("blocked", "other") else ""
         if not filter_matches(card, filter_query, identity=identity, watched=watched):
             continue
@@ -1549,6 +1592,11 @@ def _badges(card, now=None, stale_days=JIRA_STALE_DAYS):
         badges.append((" ◷", "red"))
     if ghost:
         badges.append((" ↷ " + first_name(_ghost_label(card["ghost"])), "dim"))
+    if card.get("watched"):
+        who = ""
+        if not card.get("mine"):
+            who = " " + (first_name((card.get("assignee") or {}).get("displayName")) or "unassigned")
+        badges.append((" 👁" + who, "dim" if ghost else ""))
     links = card.get("links")
     if links:
         prs = links.get("prs") or []
@@ -1769,6 +1817,7 @@ def fresh_cache(base_url=None):
         "issues": {},
         "ghosts": {},
         "hidden": {},
+        "sprints": {},
         "editmeta": {},
         "comments": {},
         "assignees_recent": [],
@@ -1941,6 +1990,114 @@ def record_sync_error(cache, kind, msg, now, retry_after=None):
 
 def _is_mine(issue, identity):
     return (issue.get("assignee") or {}).get("accountId") == identity.get("accountId")
+
+
+def issue_active_sprint(issue):
+    sprint = (issue or {}).get("sprint") or {}
+    if sprint.get("state") != "active":
+        return None
+    return {"id": sprint.get("id"), "name": sprint.get("name", "")}
+
+
+def sibling_active_sprint(issues, project, exclude_key=None):
+    for key, issue in issues.items():
+        if key == exclude_key or issue.get("project") != project:
+            continue
+        sprint = issue_active_sprint(issue)
+        if sprint:
+            return sprint
+    return None
+
+
+def cached_sprint(cache, project, now):
+    entry = (cache.get("sprints") or {}).get(project)
+    fetched = parse_jira_time((entry or {}).get("fetched_at"))
+    if fetched is None or fetched + JIRA_SPRINT_CACHE_SECS <= _now_value(now):
+        return False, None
+    if entry.get("id") is None:
+        return True, None
+    return True, {"id": entry["id"], "name": entry.get("name", "")}
+
+
+def remember_sprint(cache, project, sprint, now):
+    cache.setdefault("sprints", {})[project] = {
+        "fetched_at": iso_utc(_now_value(now)),
+        "id": sprint["id"] if sprint else None,
+        "name": sprint["name"] if sprint else "",
+    }
+
+
+def column_id_for_status(status, config):
+    wanted = (status or "").strip().lower()
+    for col in config["columns"]:
+        if wanted in [str(s).strip().lower() for s in col.get("statuses") or []]:
+            return col["id"]
+    return None
+
+
+def notifications_for(before, after, keys):
+    out = []
+    for key in sorted(set(keys)):
+        old, new = before.get(key), after.get(key)
+        if not old or not new:
+            continue
+        parts = []
+        if old.get("status") != new.get("status"):
+            parts.append("%s → %s" % (old.get("status"), new.get("status")))
+        old_id = (old.get("assignee") or {}).get("accountId")
+        new_assignee = new.get("assignee")
+        if old_id != (new_assignee or {}).get("accountId"):
+            parts.append("assigned to " + (new_assignee.get("displayName") or "unknown")
+                         if new_assignee else "unassigned")
+        if parts:
+            out.append((key, " · ".join(parts)))
+    return out
+
+
+def notification_title(key, text):
+    if " → " in text:
+        return "%s → %s" % (key, text.split(" → ", 1)[1].split(" · ", 1)[0])
+    return "%s %s" % (key, text)
+
+
+def throttle_notifications(items, sent, now, window=JIRA_NOTIFY_WINDOW_SECS):
+    sent = dict(sent)
+    deliver = []
+    for key, text in items:
+        if key in sent and now - sent[key] < window:
+            continue
+        deliver.append((key, text))
+        sent[key] = now
+    return deliver, sent
+
+
+def stale_ghost_keys(cache, ttl_mins, now):
+    ghosts = cache.get("ghosts") or {}
+    return sorted(k for k in ghosts if not ghost_visible(k, ghosts, (), ttl_mins, now))
+
+
+def stale_hidden_keys(cache, now, days=JIRA_HIDDEN_PRUNE_DAYS):
+    out = []
+    for key, stamp in (cache.get("hidden") or {}).items():
+        at = parse_jira_time(stamp)
+        if at is None or at < now - days * 86400:
+            out.append(key)
+    return sorted(out)
+
+
+def prune_cache_keys(cache, ghost_keys, hidden_keys, watched=(), protected=()):
+    keep = set(watched) | set(protected)
+    identity = cache.get("identity") or {}
+    issues = cache.get("issues") or {}
+    for key in ghost_keys:
+        if (cache.get("ghosts") or {}).pop(key, None) is None:
+            continue
+        issue = issues.get(key)
+        if issue and key not in keep and not _is_mine(issue, identity):
+            del issues[key]
+    for key in hidden_keys:
+        (cache.get("hidden") or {}).pop(key, None)
+    return cache
 
 
 def merge_sync(cache, issues, identity, kind, now, watched=(), protected=(), session=(),
