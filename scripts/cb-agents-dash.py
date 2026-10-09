@@ -3006,7 +3006,8 @@ TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA]
 JIRA_CARD_LINES = 2
 JIRA_FOOTER = (
     " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter/o=open  e=desc  D=edit  v=comments  "
-    "y/Y=copy key/URL  /=filter  r=sync  R=full sync  S=settings  ?=help  q=quit"
+    "s=status  a=assign  A=me  H=hide  y/Y=copy key/URL  /=filter  r=sync  R=full sync  "
+    "S=settings  ?=help  q=quit"
 )
 JIRA_DESC_EDITOR_HINT = (
     "Jira wiki markup · Enter=save · Shift-Enter=newline · Esc=discard"
@@ -4544,6 +4545,8 @@ class Dashboard:
     _jira_rich_warned = frozenset()
     _jira_render_memo = None
     jira_ghosts_session = frozenset()
+    jira_ghost_ttl = _jira.JIRA_GHOST_TTL_MINS
+    jira_done_days = _jira.JIRA_DONE_DAYS
     jira_board = None
     jira_hits = ()
     _jira_thread = None
@@ -4634,6 +4637,8 @@ class Dashboard:
 
     def _init_jira(self):
         prefs = _load_dash_prefs()
+        self.jira_ghost_ttl = _jira.jira_ghost_ttl_mins(prefs)
+        self.jira_done_days = _jira.jira_done_days(prefs)
         email, token = _jira.jira_credentials(_helper.env_value)
         client = (
             _jira.JiraClient(_jira.jira_base_url(), email, token)
@@ -5002,8 +5007,13 @@ class Dashboard:
             self.jira.cache["issues"].values(), self.jira.columns,
             hidden=self.jira.hidden, filter_query=self.search,
             pins=self.jira.pins, ghosts=self.jira.cache.get("ghosts"),
-            now=time.time(),
+            now=time.time(), hidden_keys=self.jira.cache.get("hidden"),
+            ghost_session=self.jira_ghosts_session, ghost_ttl_mins=self.jira_ghost_ttl,
         )
+
+    def _jira_protected_keys(self):
+        pins = self.jira.pins
+        return set(pins["pinned"]) | set(pins["current"])
 
     def _jira_sync_in_flight(self):
         thread = self._jira_thread
@@ -5031,10 +5041,11 @@ class Dashboard:
         snapshot = copy.deepcopy(jira.cache)
         client, columns = jira.client, jira.columns
         watched = list(jira.pins["watched"])
+        done_days = self.jira_done_days
 
         def work():
             self._jira_result = _jira.perform_sync(
-                client, snapshot, kind, columns, watched=watched
+                client, snapshot, kind, columns, done_days=done_days, watched=watched
             )
 
         self._jira_thread = threading.Thread(target=work, daemon=True)
@@ -5050,10 +5061,14 @@ class Dashboard:
         now = time.time()
         keep = self._jira_cursor_key()
         cache, new_ghosts, summary = _jira.apply_sync_result(
-            self.jira.cache, result, now, watched=watched
+            self.jira.cache, result, now, watched=watched,
+            protected=self._jira_protected_keys(), session=self.jira_ghosts_session,
+            ttl_mins=self.jira_ghost_ttl, done_days=self.jira_done_days,
         )
         self.jira.cache = cache
-        self.jira_ghosts_session = set(self.jira_ghosts_session) | set(new_ghosts)
+        self.jira_ghosts_session = (
+            set(self.jira_ghosts_session) | set(new_ghosts)
+        ) & set(cache.get("ghosts") or {})
         if result.get("ok"):
             self.jira_synced_mono = time.monotonic()
         self.jira_error = _jira.error_status_text(cache.get("error"), now)
