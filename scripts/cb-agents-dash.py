@@ -2460,6 +2460,42 @@ def job_matches_pr_token(value, prs, abbrevs, pr_by_url=None):
 
 GROUP_PICKER_SORTS = ("created", "name")
 
+ACTION_MENU_SORTS = ("menu", "name", "key")
+
+_HOTKEY_MODIFIERS = ("Ctrl-Alt-", "Ctrl-", "Alt-", "Shift-", "S-")
+
+
+def hotkey_sort_key(key):
+    """Order hotkeys by their base key so `g`, `G` and `Ctrl-G` sit together:
+    single-character keys first (A→Z, lower before upper, unmodified before
+    modified), then named keys (Enter, Space, ←) alphabetically."""
+    first = key.split(" / ")[0].strip()
+    mods = 0
+    base = first
+    changed = True
+    while changed:
+        changed = False
+        for m in _HOTKEY_MODIFIERS:
+            if base.startswith(m):
+                base = base[len(m):]
+                mods += 1
+                changed = True
+    single = len(base) == 1
+    return (
+        0 if single else 1, base.lower(),
+        0 if base.islower() or not single else 1, mods, key,
+    )
+
+
+def sort_action_entries(entries, sort_mode):
+    """Actions-menu entries in `sort_mode` order: "menu" = as built,
+    "name" = label A→Z (case-insensitive), "key" = by hotkey_sort_key."""
+    if sort_mode == "name":
+        return sorted(entries, key=lambda e: e[0].lower())
+    if sort_mode == "key":
+        return sorted(entries, key=lambda e: hotkey_sort_key(e[1]))
+    return list(entries)
+
 
 def filter_sort_groups(groups, query, sort_mode):
     """Groups whose name fuzzy-matches `query` (fuzzy_match), ordered by
@@ -4101,6 +4137,19 @@ def _load_group_clustering(prefs=None):
         prefs = _load_dash_prefs()
     stored = prefs.get("group_clustering", True)
     return stored if isinstance(stored, bool) else True
+
+
+def _load_action_menu_sort(prefs=None):
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("action_menu_sort")
+    return stored if stored in ACTION_MENU_SORTS else ACTION_MENU_SORTS[0]
+
+
+def _save_action_menu_sort(sort_mode):
+    prefs = _load_dash_prefs()
+    prefs["action_menu_sort"] = sort_mode
+    _save_dash_prefs(prefs)
 
 
 def _load_open_new_jobs(prefs=None):
@@ -6563,6 +6612,7 @@ class Dashboard:
     collapsed_pr_groups = frozenset()
     collapsed_sections = frozenset()
     group_picker_sort = "created"
+    action_menu_sort = "menu"
     pinned_group_modes = ()
     _group_label_span = None
     _tab_spans = None
@@ -6669,6 +6719,7 @@ class Dashboard:
         self.group_idx = GROUP_MODES.index(group_mode)
         self.pinned_group_modes = _load_pinned_group_modes()
         self.group_clustering = _load_group_clustering()
+        self.action_menu_sort = _load_action_menu_sort()
         self.open_new_jobs = _load_open_new_jobs()
         self.name_display = _load_name_display()
         self._group_label_span = None
@@ -12882,12 +12933,18 @@ class Dashboard:
 
         choice = self._fuzzy_pick(
             title, entries, label, lambda e: f"{e[0]} {e[1]}",
-            footer=" Type to filter  ↑/↓=move  Enter=run  Esc=cancel",
-            rank=True,
+            footer=" Type to filter  ↑/↓=move  Tab=sort  Enter=run  Esc=cancel",
+            rank=True, sort_modes=ACTION_MENU_SORTS,
+            sort_mode=self.action_menu_sort, sorter=sort_action_entries,
+            on_sort=self._set_action_menu_sort,
         )
         if choice is None:
             return
         getattr(self, choice[2])(*choice[3])
+
+    def _set_action_menu_sort(self, sort_mode):
+        self.action_menu_sort = sort_mode
+        _save_action_menu_sort(sort_mode)
 
     def _action_new_job(self):
         """
@@ -13696,14 +13753,18 @@ class Dashboard:
 
     def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
                     synthetic=None, fetch=None, ident=None, footer=None,
-                    rank=False):
+                    rank=False, sort_modes=(), sort_mode=None, sorter=None,
+                    on_sort=None):
         """Full-screen fuzzy picker. `synthetic(query)` may return an extra
         entry shown first. `fetch(query)` (debounced, one in flight) appends
         remote rows after the fuzzy matches; `ident` dedupes them. `label`
-        returns text or a list of (text, attr) segments. Returns the chosen
-        entry, or None on Esc."""
+        returns text or a list of (text, attr) segments. With `sort_modes`,
+        Tab cycles them: `sorter(items, mode)` sets the base order and
+        `on_sort(mode)` is told the new mode. Returns the chosen entry, or
+        None on Esc."""
         query = ""
         cursor = 0
+        relocate = None
         fetch_query_at = time.monotonic()
         fetched, fetched_for = [], None
         slot = {}
@@ -13732,7 +13793,8 @@ class Dashboard:
                         self._pick_fetch_thread = threading.Thread(target=run, daemon=True)
                         self._pick_fetch_thread.start()
             extra = synthetic(query) if synthetic else None
-            matches = [i for i in items if fuzzy_match(query, haystack(i))]
+            ordered = sorter(items, sort_mode) if sorter else items
+            matches = [i for i in ordered if fuzzy_match(query, haystack(i))]
             if rank and query:
                 matches = sorted(
                     matches, key=lambda i: fuzzy_rank(query, haystack(i))
@@ -13741,6 +13803,16 @@ class Dashboard:
             remote = [f for f in fetched if ident is None or ident(f) not in seen]
             entries = ([extra] if extra else []) + matches + remote
             cursor = max(0, min(cursor, len(entries) - 1))
+            if relocate is not None:
+                for i, e in enumerate(entries):
+                    if e is relocate:
+                        cursor = i
+                        break
+                relocate = None
+            if sort_modes:
+                next_sort = sort_modes[
+                    (sort_modes.index(sort_mode) + 1) % len(sort_modes)
+                ]
 
             self.scr.erase()
             h, w = self.scr.getmaxyx()
@@ -13752,6 +13824,11 @@ class Dashboard:
                 2, display_width(bar), f"  {len(entries)} match(es)",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
+            if sort_modes:
+                self._safe_addstr(
+                    3, 0, f" sort: {sort_mode}  (Tab switches to {next_sort})",
+                    curses.color_pair(C_DIM) | curses.A_DIM,
+                )
             avail = max(1, h - 5)
             scroll = max(0, cursor - avail + 1)
             for row_i, entry in enumerate(entries[scroll:scroll + avail]):
@@ -13801,6 +13878,11 @@ class Dashboard:
                 cursor = min(cursor + 1, len(entries) - 1)
             elif ch == curses.KEY_UP:
                 cursor = max(cursor - 1, 0)
+            elif ch == 9 and sort_modes:
+                relocate = entries[cursor] if entries else None
+                sort_mode = next_sort
+                if on_sort:
+                    on_sort(sort_mode)
             elif ch in (10, curses.KEY_ENTER):
                 return entries[cursor] if entries else None
             elif ch in (127, 8, curses.KEY_BACKSPACE):
