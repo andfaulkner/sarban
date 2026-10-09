@@ -342,6 +342,9 @@ class TestSidecarHelpers(unittest.TestCase):
             def _sync_chain_tiers(self):
                 pass
 
+            def _sync_chain_groups(self):
+                pass
+
             def _rebuild_rows(self):
                 pass
 
@@ -402,6 +405,9 @@ class MemMapDash:
         return []
 
     def _sync_chain_tiers(self):
+        pass
+
+    def _sync_chain_groups(self):
         pass
 
     def _rebuild_rows(self):
