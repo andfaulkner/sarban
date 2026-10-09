@@ -4606,6 +4606,12 @@ class Dashboard:
     jira_ghosts_session = frozenset()
     jira_ghost_ttl = _jira.JIRA_GHOST_TTL_MINS
     jira_done_days = _jira.JIRA_DONE_DAYS
+    jira_sort = "rank"
+    jira_stale_days = _jira.JIRA_STALE_DAYS
+    jira_card_lines = 2
+    jira_hide_empty = True
+    jira_preset = ""
+    _jira_sort_span = None
     jira_board = None
     jira_hits = ()
     _jira_thread = None
@@ -4698,6 +4704,14 @@ class Dashboard:
         prefs = _load_dash_prefs()
         self.jira_ghost_ttl = _jira.jira_ghost_ttl_mins(prefs)
         self.jira_done_days = _jira.jira_done_days(prefs)
+        self.jira_sort = _jira.jira_sort_mode(prefs)
+        self.jira_stale_days = _jira.jira_stale_days(prefs)
+        self.jira_card_lines = _jira.jira_card_lines_pref(prefs)
+        self.jira_hide_empty = _jira.jira_hide_empty(prefs)
+        preset = prefs.get("jira_filters")
+        self.jira_preset = preset if isinstance(preset, str) else ""
+        if self.jira_preset and TAB_JIRA not in self._tab_state:
+            self._tab_state[TAB_JIRA] = (0, 0, set(), self.jira_preset, (0, {}))
         email, token = _jira.jira_credentials(_helper.env_value)
         client = (
             _jira.JiraClient(_jira.jira_base_url(), email, token)
@@ -5110,7 +5124,9 @@ class Dashboard:
             pins=self.jira.pins, ghosts=self.jira.cache.get("ghosts"),
             now=time.time(), hidden_keys=self.jira.cache.get("hidden"),
             ghost_session=self.jira_ghosts_session, ghost_ttl_mins=self.jira_ghost_ttl,
-            links=self.jira_card_links,
+            links=self.jira_card_links, sort_mode=self.jira_sort,
+            collapsed=self.jira.collapsed, hide_empty=self.jira_hide_empty,
+            identity=self.jira.cache.get("identity"),
         )
 
     def _jira_protected_keys(self):
@@ -5168,6 +5184,10 @@ class Dashboard:
             ttl_mins=self.jira_ghost_ttl, done_days=self.jira_done_days,
         )
         self.jira.cache = cache
+        pins, _dropped = _jira.prune_jira_pins(self.jira.pins, cache, now)
+        if self._jira_pins_signature(pins) != self._jira_pins_signature(self.jira.pins):
+            self.jira.pins = pins
+            _jira.save_jira_pins(self.jobs_dir, pins)
         self.jira_ghosts_session = (
             set(self.jira_ghosts_session) | set(new_ghosts)
         ) & set(cache.get("ghosts") or {})
@@ -5183,28 +5203,59 @@ class Dashboard:
             self.flash_msg = summary
         return True
 
+    @staticmethod
+    def _jira_pins_signature(pins):
+        return (
+            list(pins.get("pinned") or []), list(pins.get("current") or []),
+            list(pins.get("watched") or []), dict(pins.get("seen") or {}),
+        )
+
     def _jira_visible_columns(self):
         return self.jira_board["columns"] if self.jira_board else []
 
+    @staticmethod
+    def _jira_strip_width(col):
+        return max(3, len(str(len(col["cards"]))) + 2)
+
     def _jira_layout(self, w):
-        """(col_w, first, last_exclusive, has_left, has_right) for width w."""
-        n = len(self._jira_visible_columns())
+        """([(col_index, x0, width)], has_left, has_right) for width w."""
+        columns = self._jira_visible_columns()
+        n = len(columns)
         if not n:
-            return 0, 0, 0, False, False
-        col_w = max(
-            _jira.JIRA_COL_MIN,
-            min(_jira.JIRA_COL_MAX, (w - (n - 1)) // n),
-        )
-        capacity = max(1, (w + 1) // (col_w + 1))
-        first = self.jira_hscroll
-        if self.jira_col < first:
-            first = self.jira_col
-        elif self.jira_col >= first + capacity:
-            first = self.jira_col - capacity + 1
-        first = max(0, min(first, max(0, n - capacity)))
+            return [], False, False
+        normal = [c for c in columns if not c.get("collapsed")]
+        strips = sum(self._jira_strip_width(c) for c in columns if c.get("collapsed"))
+        col_w = 0
+        if normal:
+            col_w = max(
+                _jira.JIRA_COL_MIN,
+                min(_jira.JIRA_COL_MAX, (w - (n - 1) - strips) // len(normal)),
+            )
+
+        def width_of(ci):
+            col = columns[ci]
+            return self._jira_strip_width(col) if col.get("collapsed") else col_w
+
+        def pack(first):
+            slots, x = [], 0
+            for ci in range(first, n):
+                cw = width_of(ci)
+                if slots and x + cw > w:
+                    break
+                slots.append((ci, x, cw))
+                x += cw + 1
+            return slots
+
+        cursor = max(0, min(self.jira_col, n - 1))
+        first = max(0, min(self.jira_hscroll, n - 1))
+        if cursor < first:
+            first = cursor
+        slots = pack(first)
+        while first < cursor and not any(ci == cursor for ci, _x, _w in slots):
+            first += 1
+            slots = pack(first)
         self.jira_hscroll = first
-        last = min(n, first + capacity)
-        return col_w, first, last, first > 0, last < n
+        return slots, first > 0, slots[-1][0] + 1 < n
 
     def _jira_expanded_lines(self, card, width):
         memo = self._jira_render_memo
@@ -5217,8 +5268,13 @@ class Dashboard:
         return lines
 
     def _jira_card_base_lines(self, card):
-        if card["key"] in self.jira_expanded and card.get("links"):
+        expanded = card["key"] in self.jira_expanded
+        if self.jira_card_lines == 3:
+            return 3
+        if expanded and card.get("links"):
             return JIRA_CARD_LINES + 1
+        if self.jira_card_lines == 1 and not expanded:
+            return 1
         return JIRA_CARD_LINES
 
     def _jira_card_height(self, card, col_w):
@@ -5247,6 +5303,10 @@ class Dashboard:
         styles = {
             "bold": curses.A_BOLD, "dim": curses.A_DIM,
             "underline": curses.A_UNDERLINE,
+            "red": curses.color_pair(C_RED),
+            "red_bold": curses.color_pair(C_RED) | curses.A_BOLD,
+            "yellow": curses.color_pair(C_YELLOW),
+            "green": curses.color_pair(C_GREEN),
         }
         used = 0
         for text, style in segments:
@@ -5271,7 +5331,7 @@ class Dashboard:
                 msg = "No tickets — press r to sync"
             self._safe_addstr(4, 0, " " + msg, curses.A_DIM)
             return
-        col_w, first, last, has_left, has_right = self._jira_layout(w)
+        slots, has_left, has_right = self._jira_layout(w)
         avail = h - 5
         now = time.time()
         hits = []
@@ -5279,10 +5339,21 @@ class Dashboard:
             hits.append((2, 3, 0, 1, "hscroll", -1))
         if has_right:
             hits.append((2, 3, w - 1, w, "hscroll", 1))
-        for ci in range(first, last):
+        for ci, x0, col_w in slots:
             col = columns[ci]
-            x0 = (ci - first) * (col_w + 1)
             is_cursor_col = ci == self.jira_col
+            if col.get("collapsed"):
+                attr = curses.A_BOLD | (curses.A_UNDERLINE if is_cursor_col else 0)
+                self._safe_addstr(
+                    2, x0, _jira.fit("│%d│" % len(col["cards"]), col_w), attr
+                )
+                self._safe_addstr(3, x0, "─" * col_w, curses.A_DIM)
+                for y in range(4, 4 + avail):
+                    self._safe_addstr(y, x0, "│", curses.A_DIM)
+                    self._safe_addstr(y, x0 + col_w - 1, "│", curses.A_DIM)
+                hits.append((2, 3, x0, x0 + col_w, "header", ci))
+                hits.append((4, 4 + avail, x0, x0 + col_w, "strip", ci))
+                continue
             head = _jira.fit(f"{col['title']} ({len(col['cards'])})", col_w)
             attr = curses.A_BOLD
             if is_cursor_col:
@@ -5305,13 +5376,15 @@ class Dashboard:
                     curses.A_DIM if card.get("ghost") else 0
                 )
                 base_lines = self._jira_card_base_lines(card)
-                lines = _jira.card_lines(
+                segs = _jira.card_segments(
                     card, col_w, base_lines,
                     selected=card["key"] in self.selected, now=now,
+                    stale_days=self.jira_stale_days,
                 )
-                for li, line in enumerate(lines):
+                lines = ["".join(t for t, _ in seg) for seg in segs]
+                for li, seg in enumerate(segs):
                     if y0 + li < 4 + avail:
-                        self._safe_addstr(y0 + li, x0, line, attr)
+                        self._jira_draw_segments(y0 + li, x0, seg, attr, col_w)
                 links = card.get("links") or {}
                 if links.get("prs"):
                     label, url = links["prs"][0]
