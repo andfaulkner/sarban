@@ -8707,16 +8707,51 @@ class Dashboard:
                 query += chr(ch)
                 cursor = 0
 
+    PICK_FETCH_DEBOUNCE_SECS = 0.3
+    _pick_fetch_thread = None
+
     def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
-                    synthetic=None):
+                    synthetic=None, fetch=None, ident=None, footer=None):
         """Full-screen fuzzy picker. `synthetic(query)` may return an extra
-        entry shown first. Returns the chosen entry, or None on Esc."""
+        entry shown first. `fetch(query)` (debounced, one in flight) appends
+        remote rows after the fuzzy matches; `ident` dedupes them. `label`
+        returns text or a list of (text, attr) segments. Returns the chosen
+        entry, or None on Esc."""
         query = ""
         cursor = 0
+        fetch_query_at = time.monotonic()
+        fetched, fetched_for = [], None
+        fetch_result = None
+        slot = {}
+        self._pick_fetch_thread = None
         while True:
+            if fetch is not None:
+                thread = self._pick_fetch_thread
+                if thread is not None and thread.is_alive():
+                    pass
+                else:
+                    if "result" in slot:
+                        fetched, fetched_for = slot.pop("result")
+                    if not query:
+                        fetched, fetched_for = [], None
+                    elif (
+                        query != fetched_for
+                        and time.monotonic() - fetch_query_at >= self.PICK_FETCH_DEBOUNCE_SECS
+                    ):
+                        def run(q=query):
+                            try:
+                                rows = list(fetch(q) or [])
+                            except Exception:
+                                rows = []
+                            slot["result"] = (rows, q)
+
+                        self._pick_fetch_thread = threading.Thread(target=run, daemon=True)
+                        self._pick_fetch_thread.start()
             extra = synthetic(query) if synthetic else None
             matches = [i for i in items if fuzzy_match(query, haystack(i))]
-            entries = ([extra] if extra else []) + matches
+            seen = {ident(m) for m in matches} if ident else set()
+            remote = [f for f in fetched if ident is None or ident(f) not in seen]
+            entries = ([extra] if extra else []) + matches + remote
             cursor = max(0, min(cursor, len(entries) - 1))
 
             self.scr.erase()
@@ -8726,19 +8761,32 @@ class Dashboard:
             bar = f" > {query}"
             self._safe_addstr(2, 0, bar, curses.color_pair(C_GREEN))
             self._safe_addstr(
-                2, display_width(bar), f"  {len(matches)} match(es)",
+                2, display_width(bar), f"  {len(entries)} match(es)",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
             avail = max(1, h - 5)
             scroll = max(0, cursor - avail + 1)
             for row_i, entry in enumerate(entries[scroll:scroll + avail]):
-                attr = curses.A_REVERSE if scroll + row_i == cursor else 0
-                self._safe_addstr(4 + row_i, 0, f" {label(entry)}", attr)
+                is_cur = scroll + row_i == cursor
+                rendered = label(entry)
+                if isinstance(rendered, str):
+                    self._safe_addstr(
+                        4 + row_i, 0, f" {rendered}", curses.A_REVERSE if is_cur else 0
+                    )
+                    continue
+                x = 1
+                if is_cur:
+                    self._safe_addstr(4 + row_i, 0, " " * max(0, w - 1), curses.A_REVERSE)
+                for text, attr in rendered:
+                    self._safe_addstr(
+                        4 + row_i, x, text, attr | (curses.A_REVERSE if is_cur else 0)
+                    )
+                    x += display_width(text)
             if not entries and empty_hint and not items:
                 self._safe_addstr(4, 0, f" {empty_hint}", curses.A_DIM)
             self._safe_addstr(
                 h - 1, 0,
-                " Type to filter  ↑/↓=move  Enter=toggle link  Esc=cancel",
+                footer or " Type to filter  ↑/↓=move  Enter=toggle link  Esc=cancel",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
             self.scr.refresh()
@@ -8755,6 +8803,7 @@ class Dashboard:
                     query += pasted[0].strip() if pasted else ""
                     self._paste_buf = None
                     cursor = 0
+                    fetch_query_at = time.monotonic()
                     continue
                 decoded = self.decode_csi_key(seq)
                 if decoded is None:
@@ -8769,12 +8818,15 @@ class Dashboard:
             elif ch in (127, 8, curses.KEY_BACKSPACE):
                 query = query[:-1]
                 cursor = 0
+                fetch_query_at = time.monotonic()
             elif ch == 21:
                 query = ""
                 cursor = 0
+                fetch_query_at = time.monotonic()
             elif 32 <= ch <= 126:
                 query += chr(ch)
                 cursor = 0
+                fetch_query_at = time.monotonic()
 
     def _pick_pr(self, title, candidates, linked_urls, suggested_urls=()):
         """Pick a PR (or paste a PR URL). Returns its canonical URL or None.
