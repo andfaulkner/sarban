@@ -509,7 +509,8 @@ class TestEditTextVim(unittest.TestCase):
         self.assertEqual(r, "ab")
 
     def test_ctrl_r_in_insert_is_noop(self):
-        _, r = self._run(K("ab") + [18] + K("c") + [13], multiline=True)
+        with mock.patch.object(dash.curses, "keyname", return_value=b""):
+            _, r = self._run(K("ab") + [18] + K("c") + [13], multiline=True)
         self.assertEqual(r, "abc")
 
     def test_redo_flash_at_newest(self):
