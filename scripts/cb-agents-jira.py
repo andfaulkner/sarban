@@ -32,6 +32,10 @@ JIRA_REFRESH_SECS = 120
 JIRA_OFFTAB_REFRESH_SECS = 600
 JIRA_FULL_SYNC_SECS = 900
 JIRA_DONE_DAYS = 14
+JIRA_STALE_DAYS = 5
+JIRA_SORT_MODES = ("rank", "priority", "updated", "created")
+JIRA_CARD_LINE_CHOICES = (1, 2, 3)
+JIRA_PINS_PRUNE_DAYS = 30
 JIRA_GHOST_TTL_MINS = 10
 JIRA_BACKOFF_MIN_SECS = 120
 JIRA_BACKOFF_MAX_SECS = 900
@@ -71,6 +75,19 @@ JIRA_BASE_FIELDS = [
 TYPE_GLYPH = {"Bug": "✹", "Task": "☐", "Story": "▲", "Epic": "◆", "Sub-task": "↳"}
 TYPE_GLYPH_OTHER = "◇"
 PRIORITY_LETTER = {"Blocker": "B", "Critical": "C", "Major": "M", "Minor": "m", "Trivial": "t"}
+PRIORITY_RANK = {"Blocker": 0, "Critical": 1, "Major": 2, "Standard": 3, "Minor": 4, "Trivial": 5}
+PRIORITY_RANK_UNKNOWN = 3
+PRIORITY_TONE = {
+    "Blocker": "red_bold", "Critical": "red_bold", "Major": "yellow", "Minor": "dim", "Trivial": "dim",
+}
+PRIORITY_LETTER_TONE = {"B": "red", "C": "red", "M": "red", "m": "dim", "t": "dim"}
+TONE_ANSI = {
+    "bold": "1", "dim": "2", "red": "31", "red_bold": "1;31", "yellow": "33", "green": "32",
+    "underline": "4",
+}
+PRESET_PREFIXES = ("proj:", "sprint:", "type:", "is:")
+FILTER_TOKEN_PREFIXES = ("type", "pri", "label", "proj", "sprint", "pr", "job", "flag", "is")
+PR_GLYPH_TONES = (("✓", "green"), ("✗", "red"), ("●", "yellow"), ("⇡", "dim"))
 
 DEFAULT_COLUMNS = [
     {"id": "ready", "title": "Ready", "statuses": ["Ready for Development"]},
@@ -160,6 +177,26 @@ def jira_ghost_ttl_mins(prefs=None):
     return _pref_or_env_int(
         prefs, "jira_ghost_ttl_mins", "CB_AGENTS_JIRA_GHOST_TTL_MINS", JIRA_GHOST_TTL_MINS
     )
+
+
+def jira_stale_days(prefs=None):
+    return _pref_or_env_int(prefs, "jira_stale_days", "CB_AGENTS_JIRA_STALE_DAYS", JIRA_STALE_DAYS)
+
+
+def jira_sort_mode(prefs=None):
+    value = (prefs or {}).get("jira_sort")
+    return value if value in JIRA_SORT_MODES else "rank"
+
+
+def jira_card_lines_pref(prefs=None):
+    value = (prefs or {}).get("jira_card_lines")
+    if isinstance(value, bool) or value not in JIRA_CARD_LINE_CHOICES:
+        return 2
+    return value
+
+
+def jira_hide_empty(prefs=None):
+    return bool((prefs or {}).get("jira_hide_empty_columns", True))
 
 
 def jira_credentials(env_value):
@@ -1105,6 +1142,41 @@ def load_columns_config(path=None):
     return config
 
 
+def save_columns_config(config, path=None):
+    data = {
+        "columns": [
+            {"id": c["id"], "title": c["title"], "statuses": list(c.get("statuses", []))}
+            for c in config["columns"]
+        ],
+        "blocked_by_flag": bool(config.get("blocked_by_flag", True)),
+        "field_ids": dict(config.get("field_ids") or {}),
+    }
+    target = Path(path or jira_columns_path())
+    tmp = target.with_name(target.name + ".tmp")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(data, indent=2))
+        os.replace(tmp, target)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def parse_status_list(text):
+    out = []
+    seen = set()
+    for part in (text or "").split(","):
+        name = part.strip()
+        if name and name.lower() not in seen:
+            seen.add(name.lower())
+            out.append(name)
+    return out
+
+
 def column_for(issue, config):
     if issue.get("flagged") and config.get("blocked_by_flag", True):
         return "blocked"
@@ -1132,16 +1204,175 @@ def _haystack(card):
     return " ".join(parts).lower()
 
 
-def filter_matches(card, query):
-    hay = _haystack(card)
-    for token in (query or "").split():
-        if token.startswith("-"):
-            word = token[1:].lower()
-            if word and word in hay:
-                return False
-        elif token.lower() not in hay:
+def _raw_tokens(query):
+    return re.findall(r'(?:[^\s"]|"[^"]*"?)+', query or "")
+
+
+def parse_filter(query):
+    """[(negate, prefix | None, value)]; a double-quoted value may contain spaces."""
+    out = []
+    for raw in _raw_tokens(query):
+        negate = raw.startswith("-")
+        body = (raw[1:] if negate else raw).replace('"', "")
+        if not body:
+            continue
+        head, sep, rest = body.partition(":")
+        if sep and head.lower() in FILTER_TOKEN_PREFIXES:
+            if not rest:
+                continue
+            out.append((negate, head.lower(), rest))
+        else:
+            out.append((negate, None, body))
+    return out
+
+
+def _prefix_or_equal(actual, value):
+    actual = (actual or "").lower()
+    return actual == value or actual.startswith(value)
+
+
+def _token_match(card, prefix, value, identity, watched):
+    v = value.lower()
+    links = card.get("links") or {}
+    if prefix == "type":
+        return _prefix_or_equal(card.get("type"), v)
+    if prefix == "pri":
+        return _prefix_or_equal(card.get("priority"), v)
+    if prefix == "label":
+        return v in [str(x).lower() for x in card.get("labels") or []]
+    if prefix == "proj":
+        return (card.get("project") or "").lower() == v
+    if prefix == "sprint":
+        sprint = card.get("sprint")
+        if v == "none":
+            return not sprint
+        if not sprint:
+            return False
+        if v in ("active", "future"):
+            return (sprint.get("state") or "").lower() == v
+        return v in (sprint.get("name") or "").lower()
+    if prefix == "pr":
+        return bool(links.get("prs")) if v == "any" else (v == "none" and not links.get("prs"))
+    if prefix == "job":
+        has = links.get("jobs", 0) > 0
+        return has if v == "any" else (v == "none" and not has)
+    if prefix == "flag":
+        flag = card.get("feature_flag") or ""
+        if v == "any":
+            return bool(flag)
+        if v == "none":
+            return not flag
+        return v in flag.lower()
+    if prefix == "is":
+        if v == "all":
+            return True
+        if v == "mine":
+            mine = (identity or {}).get("accountId")
+            return bool(mine) and (card.get("assignee") or {}).get("accountId") == mine
+        if v == "watched":
+            return card.get("key") in watched
+        if v == "ghost":
+            return bool(card.get("ghost"))
+    return False
+
+
+def filter_matches(card, query, identity=None, watched=()):
+    hay = None
+    for negate, prefix, value in parse_filter(query):
+        if prefix is None:
+            if hay is None:
+                hay = _haystack(card)
+            hit = value.lower() in hay
+        else:
+            hit = _token_match(card, prefix, value, identity, watched)
+        if hit == negate:
             return False
     return True
+
+
+def preset_tokens(search):
+    return " ".join(t for t in _raw_tokens(search) if t.lower().startswith(PRESET_PREFIXES))
+
+
+def strip_prefix(search, prefix):
+    prefix = prefix.lower()
+    return " ".join(t for t in _raw_tokens(search) if not t.lower().startswith(prefix))
+
+
+def set_token(search, token):
+    prefix = token.split(":")[0] + ":"
+    base = strip_prefix(search, prefix)
+    if token == "is:all":
+        return base
+    return (base + " " + token).strip()
+
+
+def clear_presets(search):
+    return " ".join(t for t in _raw_tokens(search) if not t.lower().startswith(PRESET_PREFIXES))
+
+
+def _sprint_token(name):
+    return 'sprint:"%s"' % name if any(ch.isspace() for ch in name) else "sprint:" + name
+
+
+def preset_sections(issues, pins, ghosts, identity):
+    items = list(issues.values()) if isinstance(issues, dict) else list(issues or [])
+    watched = set((pins or {}).get("watched") or [])
+    ghosts = ghosts or {}
+    mine_id = (identity or {}).get("accountId")
+    projects, types, sprints = {}, {}, {}
+    counts = {"active": 0, "future": 0, "none": 0, "mine": 0, "watched": 0, "ghost": 0}
+    for issue in items:
+        if issue.get("project"):
+            projects[issue["project"]] = projects.get(issue["project"], 0) + 1
+        if issue.get("type"):
+            types[issue["type"]] = types.get(issue["type"], 0) + 1
+        sprint = issue.get("sprint")
+        if sprint:
+            state = (sprint.get("state") or "").lower()
+            if state in ("active", "future"):
+                counts[state] += 1
+            if sprint.get("name"):
+                sprints[sprint["name"]] = sprints.get(sprint["name"], 0) + 1
+        else:
+            counts["none"] += 1
+        if mine_id and (issue.get("assignee") or {}).get("accountId") == mine_id:
+            counts["mine"] += 1
+        if issue.get("key") in watched:
+            counts["watched"] += 1
+        if issue.get("key") in ghosts:
+            counts["ghost"] += 1
+    by_count = lambda d: sorted(d.items(), key=lambda kv: (-kv[1], kv[0]))
+    return [
+        ("Project", [("proj:" + k, k, n) for k, n in by_count(projects)]),
+        ("Sprint", [
+            ("sprint:active", "active", counts["active"]),
+            ("sprint:future", "future", counts["future"]),
+            ("sprint:none", "none", counts["none"]),
+        ] + [(_sprint_token(k), k, sprints[k]) for k in sorted(sprints)]),
+        ("Type", [("type:" + k, k, n) for k, n in by_count(types)]),
+        ("Scope", [
+            ("is:mine", "mine", counts["mine"]),
+            ("is:watched", "watched", counts["watched"]),
+            ("is:ghost", "ghosts", counts["ghost"]),
+            ("is:all", "all", len(items)),
+        ]),
+    ]
+
+
+def sort_cards(cards, mode="rank", now=None):
+    cards = list(cards)
+    if mode == "priority":
+        def secondary(c):
+            return PRIORITY_RANK.get(c.get("priority"), PRIORITY_RANK_UNKNOWN)
+    elif mode in ("updated", "created"):
+        def secondary(c):
+            ts = parse_jira_time(c.get(mode))
+            return (1, 0) if ts is None else (0, -ts)
+    else:
+        def secondary(c):
+            return 0
+    return sorted(cards, key=lambda c: (-(c.get("tier") or 0), secondary(c)))
 
 
 def jira_links_map(jobs, sidecar, issues, prs, name_of=None, branch_of=None):
@@ -1195,16 +1426,16 @@ def jira_links_map(jobs, sidecar, issues, prs, name_of=None, branch_of=None):
 
 def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=None,
                 now=None, hide_empty=True, hidden_keys=None, ghost_session=(),
-                ghost_ttl_mins=None, links=None):
+                ghost_ttl_mins=None, links=None, sort_mode="rank", collapsed=(), identity=None):
     pins = pins or {}
     ghosts = ghosts or {}
     current = set(pins.get("current") or [])
     pinned = set(pins.get("pinned") or [])
+    watched = set(pins.get("watched") or [])
+    collapsed = set(collapsed)
     by_col = {c["id"]: [] for c in config["columns"]}
     total = 0
     for issue in issues:
-        if not filter_matches(issue, filter_query):
-            continue
         if is_hidden(issue, hidden_keys):
             continue
         # ttl None = caller does not enforce keep-visible rules
@@ -1222,15 +1453,20 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
         card["ghost"] = ghosts.get(key) or None
         card["links"] = (links or {}).get(key)
         card["status_badge"] = issue.get("status", "") if col in ("blocked", "other") else ""
+        if not filter_matches(card, filter_query, identity=identity, watched=watched):
+            continue
         by_col[col].append(card)
         total += 1
     hidden = set(hidden)
     columns = []
     for col in config["columns"]:
-        cards = sorted(by_col[col["id"]], key=lambda c: -c["tier"])
-        if col["id"] in hidden or (hide_empty and not cards):
+        cards = sort_cards(by_col[col["id"]], sort_mode, now)
+        is_collapsed = col["id"] in collapsed
+        if col["id"] in hidden or (hide_empty and not cards and not is_collapsed):
             continue
-        columns.append({"id": col["id"], "title": col["title"], "cards": cards})
+        columns.append({
+            "id": col["id"], "title": col["title"], "cards": cards, "collapsed": is_collapsed,
+        })
     return {
         "columns": columns,
         "counts": {cid: len(cards) for cid, cards in by_col.items()},
@@ -1275,24 +1511,55 @@ def _ghost_label(ghost):
     return "resolved" if ghost.get("reason") == "resolved" else "unassigned"
 
 
-def _badges(card):
-    badges = [" " + TYPE_GLYPH.get(card.get("type"), TYPE_GLYPH_OTHER)]
+def is_stale(card, now, stale_days=JIRA_STALE_DAYS):
+    if not stale_days or card.get("col") not in ("progress", "review"):
+        return False
+    updated = parse_jira_time(card.get("updated"))
+    return updated is not None and _now_value(now) - updated >= stale_days * 86400
+
+
+def age_tone(updated, now, stale=False):
+    if stale:
+        return "red"
+    then = parse_jira_time(updated)
+    if then is None:
+        return ""
+    age = _now_value(now) - then
+    if age < 2 * 86400:
+        return "dim"
+    return "yellow" if age > 7 * 86400 else ""
+
+
+def _pr_tone(label):
+    for glyph, tone in PR_GLYPH_TONES:
+        if glyph in label:
+            return tone
+    return ""
+
+
+def _badges(card, now=None, stale_days=JIRA_STALE_DAYS):
+    ghost = bool(card.get("ghost"))
+    badges = [(" " + TYPE_GLYPH.get(card.get("type"), TYPE_GLYPH_OTHER), "dim" if ghost else "")]
     letter = PRIORITY_LETTER.get(card.get("priority"), "")
     if letter:
-        badges.append(" " + letter)
+        badges.append((" " + letter, PRIORITY_LETTER_TONE.get(letter, "")))
     if card.get("flagged"):
-        badges.append(" ⚑")
-    if card.get("ghost"):
-        badges.append(" ↷ " + first_name(_ghost_label(card["ghost"])))
+        badges.append((" ⚑", "red" if card.get("col") == "blocked" else ""))
+    if is_stale(card, now, stale_days):
+        badges.append((" ◷", "red"))
+    if ghost:
+        badges.append((" ↷ " + first_name(_ghost_label(card["ghost"])), "dim"))
     links = card.get("links")
     if links:
         prs = links.get("prs") or []
         if prs:
-            badges.append(" " + prs[0][0])
+            badges.append((" " + prs[0][0], _pr_tone(prs[0][0])))
         elif card.get("col") == "review":
-            badges.append(" no PR")
+            badges.append((" no PR", "dim"))
         if links.get("jobs", 0) > 0:
-            badges.append(" ⚙%d%s" % (links["jobs"], "!" if links.get("blocked", 0) > 0 else ""))
+            blocked = links.get("blocked", 0) > 0
+            badges.append((" ⚙%d%s" % (links["jobs"], "!" if blocked else ""),
+                           "red" if blocked else ""))
     return badges
 
 
@@ -1339,69 +1606,148 @@ def _tier_prefix(card, selected):
     return glyph + ("●" if selected else " ") + " "
 
 
-def card_lines(card, width, lines=2, selected=False, now=None):
+def _merge_segments(segments):
+    out = []
+    for text, tone in segments:
+        if not text:
+            continue
+        if out and out[-1][1] == tone:
+            out[-1] = (out[-1][0] + text, tone)
+        else:
+            out.append((text, tone))
+    return out
+
+
+def _fit_segments(segments, width):
+    """Segment twin of fit(): truncate with an ellipsis, then pad to exactly `width`."""
+    if width <= 0:
+        return []
+    if sum(text_width(t) for t, _ in segments) <= width:
+        used = sum(text_width(t) for t, _ in segments)
+        return segments + [(" " * (width - used), "")]
+    out, used, tone = [], 0, ""
+    for text, seg_tone in segments:
+        chunk = ""
+        done = False
+        for ch in text:
+            w = cell_width(ch)
+            if used + w > width - 1:
+                done = True
+                break
+            chunk += ch
+            used += w
+        if chunk:
+            out.append((chunk, seg_tone))
+            tone = seg_tone
+        if done:
+            break
+    out.append(("…", tone))
+    used += 1
+    return out + [(" " * (width - used), "")]
+
+
+def card_segments(card, width, lines=2, selected=False, now=None, stale_days=JIRA_STALE_DAYS):
     now = _now_value(now)
-    prefix = _tier_prefix(card, selected)
-    key = card.get("key", "")
-    age = age_text(card.get("updated"), now)
+    ghost = bool(card.get("ghost"))
+    base = [(_tier_prefix(card, selected), ""),
+            (card.get("key", ""), "dim" if ghost else PRIORITY_TONE.get(card.get("priority"), ""))]
+    updated = card.get("updated")
+    age = age_text(updated, now)
+    atone = age_tone(updated, now, is_stale(card, now, stale_days))
+    base_width = sum(text_width(t) for t, _ in base)
+    summary_tone = "dim" if ghost else ""
     if lines == 1:
-        base = prefix + key
-        room = width - text_width(base) - (1 + len(age) if age else 0)
+        tail = 1 + len(age) if age else 0
+        room = width - base_width - tail
         if room < 0 and age:
-            age = ""
-            room = width - text_width(base)
-        summary = " " + card.get("summary", "")
-        body = base + (fit(summary, room) if room > 1 else "")
-        body = fit(body, width - (1 + len(age) if age else 0))
-        return [body + (" " + age if age else "")]
-    base = prefix + key
+            age, tail = "", 0
+            room = width - base_width
+        body = list(base)
+        if room > 1:
+            body += _fit_segments([(" " + card.get("summary", ""), summary_tone)], room)
+        body = _fit_segments(body, width - tail)
+        if age:
+            body += [(" ", ""), (age, atone)]
+        return [_merge_segments(body)]
     tail = (1 + len(age)) if age else 0
-    if text_width(base) + tail > width:
+    if base_width + tail > width:
         age, tail = "", 0
-    used = text_width(base)
-    out = base
-    for badge in _badges(card):
-        bw = text_width(badge)
+    used = base_width
+    out = list(base)
+    for text, tone in _badges(card, now, stale_days):
+        bw = text_width(text)
         if used + bw + tail > width:
             break
-        out += badge
+        out += [(text[:1], ""), (text[1:], tone)]
         used += bw
-    gap = max(0, width - used - tail)
-    line1 = fit(out + " " * gap + (age if tail else "").rjust(tail), width)
+    out.append((" " * max(0, width - used - tail), ""))
+    if tail:
+        out += [(" ", ""), (age, atone)]
+    result = [_merge_segments(_fit_segments(_merge_segments(out), width))]
     badge = card.get("status_badge") or ""
-    text = ("[" + badge + "] " if badge else "") + card.get("summary", "")
-    out_lines = [line1, "   " + fit(text, width - 3)]
+    line2 = ([("[" + badge + "] ", "dim")] if badge else []) + [(card.get("summary", ""), summary_tone)]
+    if ghost:
+        line2 = [(t, "dim") for t, _ in line2]
+    result.append(_merge_segments([("   ", "")] + _fit_segments(line2, width - 3)))
     if lines >= 3:
-        out_lines.append("   " + fit(links_line(card), width - 3))
-    return out_lines
+        text = links_line(card)
+        tone = "dim" if text == "(no PRs or jobs)" else ""
+        result.append(_merge_segments([("   ", "")] + _fit_segments([(text, tone)], width - 3)))
+    return result
+
+
+def card_lines(card, width, lines=2, selected=False, now=None, stale_days=JIRA_STALE_DAYS):
+    return ["".join(t for t, _ in line)
+            for line in card_segments(card, width, lines, selected, now, stale_days)]
 
 
 def _osc8(url, text):
     return "\x1b]8;;%s\x1b\\%s\x1b]8;;\x1b\\" % (url, text)
 
 
-def format_board_plain(board, hyperlinks=False, now=None):
+def ansi(text, tone):
+    if text and tone in TONE_ANSI:
+        return "\x1b[%sm%s\x1b[0m" % (TONE_ANSI[tone], text)
+    return text
+
+
+def format_board_plain(board, hyperlinks=False, now=None, ansi=False, stale_days=JIRA_STALE_DAYS):
+    paint = globals()["ansi"] if ansi else (lambda text, tone: text)
     now = _now_value(now)
     sections = []
     for col in board["columns"]:
+        if col.get("collapsed"):
+            sections.append("## %s (%d) [collapsed]" % (col["title"], len(col["cards"])))
+            continue
         rows = ["## %s (%d)" % (col["title"], len(col["cards"]))]
         for card in col["cards"]:
             key = card["key"]
+            ghost = card.get("ghost")
             shown = _osc8(card.get("url", ""), key) if hyperlinks else key
+            key_tone = "dim" if ghost else PRIORITY_TONE.get(card.get("priority"), "")
             pad = " " * max(0, 12 - len(key))
             badge = "[%s] " % card["status_badge"] if card.get("status_badge") else ""
-            row = "  %s%s  %s %s %s  %s%s" % (
-                shown, pad, (card.get("type") or "").ljust(8),
-                (card.get("priority") or "").ljust(9),
-                age_text(card.get("updated"), now).rjust(4), badge, card.get("summary", ""),
+            priority = card.get("priority") or ""
+            letter = PRIORITY_LETTER.get(priority, "")
+            prio_tone = PRIORITY_LETTER_TONE.get(letter, "") if letter in ("B", "C", "M", "m", "t") else ""
+            age = age_text(card.get("updated"), now)
+            stale = is_stale(card, now, stale_days)
+            age_cell = " " * max(0, 4 - len(age)) + paint(age, age_tone(card.get("updated"), now, stale))
+            if ansi and stale:
+                age_cell += " " + paint("◷", "red")
+            row = "  %s%s  %s %s%s %s  %s%s" % (
+                paint(shown, key_tone), pad, (card.get("type") or "").ljust(8),
+                paint(priority, prio_tone), " " * max(0, 9 - len(priority)),
+                age_cell, badge, card.get("summary", ""),
             )
             links = card.get("links") or {}
             if links.get("prs"):
-                row += "  " + links["prs"][0][0]
+                label = links["prs"][0][0]
+                row += "  " + paint(label, _pr_tone(label))
             if links.get("jobs", 0) > 0:
                 row += "  jobs:%d" % links["jobs"]
-            if card.get("ghost"):
-                row += " ↷ " + _ghost_label(card["ghost"])
+            if ghost:
+                row += " " + paint("↷ " + _ghost_label(ghost), "dim")
             rows.append(row)
         sections.append("\n".join(rows))
     return "\n\n".join(sections)
@@ -1464,11 +1810,62 @@ def load_jira_pins(jobs_dir):
         return pins
     if not isinstance(data, dict):
         return pins
-    for name in pins:
+    for name in list(pins):
         value = data.get(name)
         if isinstance(value, list):
             pins[name] = [v for v in value if isinstance(v, str)]
+    seen = data.get("seen")
+    if isinstance(seen, dict):
+        seen = {k: v for k, v in seen.items() if isinstance(k, str) and isinstance(v, str)}
+        if seen:
+            pins["seen"] = seen
     return pins
+
+
+def save_jira_pins(jobs_dir, pins):
+    target = Path(jobs_dir) / "jira-pins.json"
+    tmp = target.with_name(target.name + ".tmp")
+    data = {name: list(pins.get(name) or []) for name in ("pinned", "current", "watched")}
+    data["seen"] = dict(pins.get("seen") or {})
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(data, indent=2))
+        os.replace(tmp, target)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def pin_tier(pins, key):
+    if key in (pins.get("current") or []):
+        return 2
+    return 1 if key in (pins.get("pinned") or []) else 0
+
+
+def prune_jira_pins(pins, cache, now, days=JIRA_PINS_PRUNE_DAYS):
+    now = _now_value(now)
+    lists = ("pinned", "current", "watched")
+    out = {name: list(pins.get(name) or []) for name in lists}
+    seen = dict(pins.get("seen") or {})
+    issues = (cache or {}).get("issues") or {}
+    listed = {key for name in lists for key in out[name]}
+    dropped = []
+    for key in sorted(listed):
+        if key in issues or key not in seen:
+            seen[key] = iso_utc(now)
+            continue
+        last = parse_jira_time(seen[key])
+        if last is None or now - last > days * 86400:
+            for name in lists:
+                out[name] = [k for k in out[name] if k != key]
+            seen.pop(key, None)
+            dropped.append(key)
+    out["seen"] = {k: v for k, v in seen.items() if k in listed and k not in dropped}
+    return out, dropped
 
 
 # ── Sync ────────────────────────────────────────────────────────────────────
