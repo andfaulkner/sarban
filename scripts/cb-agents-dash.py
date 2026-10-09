@@ -9409,7 +9409,7 @@ class Dashboard:
         - a click on the column-header row (y=2) sorts by that column;
         - a click on a job row opens it (chain headers toggle expansion),
           except on the PRs cell, which opens the row's first PR instead;
-        - a click on a date-group header toggles it.
+        - a click on a category/date/state section header folds/unfolds it.
         """
         if (getattr(self, "tab", TAB_JOBS) == TAB_JIRA
                 and not getattr(self, "zombie_mode", False)):
@@ -12949,6 +12949,7 @@ class Dashboard:
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned)"),
             ("b / click group:", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
+            ("click header / E", "category, date and state: click a section header to fold / unfold it (E toggles all); folded headers are remembered"),
             ("↑ / ↓", "Move cursor"),
             ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} jobs down / up (Shift+↓/↑)"),
             ("PgUp / PgDn", "Page up / down"),

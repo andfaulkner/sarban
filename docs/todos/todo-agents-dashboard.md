@@ -11,6 +11,7 @@ Tracking remaining work and polish for the `./cb agents` interactive TUI dashboa
 - [x] Remove standalone unpin hotkey (`u`) - pin toggle (`p`) already handles unpinning
 - [x] `c` hotkey for "current task" superpin - sorts above pinned jobs, 🔥 icon
 - [x] Solid line separators between current/pinned/regular tiers
+- [x] Category, date and state grouping headers fold like the date ones did (click or `E`); folded sections remembered in the `collapsed_sections` pref (legacy `collapsed_date_groups` migrates)
 
 ## TODO
 UI
