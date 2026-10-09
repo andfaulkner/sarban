@@ -390,6 +390,20 @@ def icon_cell_for_row(row):
     return icon_cell(icon_for_tag(row.get("category"))) + " "
 
 
+TIER_GLYPH_BLANK = "  "
+
+
+def tier_glyph(row, hidden=None):
+    """🔥 / 📌 / 2 blank cells for a row's importance tier; blank when the Pin column is hidden."""
+    if hidden and "pin" in hidden:
+        return TIER_GLYPH_BLANK
+    if row.get("current"):
+        return "🔥"
+    if row.get("pinned"):
+        return "📌"
+    return TIER_GLYPH_BLANK
+
+
 # Column-header layout for the job table. Concatenated labels must render the
 # exact header line; the second element is the SORT_MODES key a mouse click on
 # that segment activates (None = not sortable). Header labels and the row
@@ -500,12 +514,7 @@ def job_row_parts(row, width, hidden=None, show_group=False):
         mem = row.get("mem", "") or "-"
         mid += f"{mem:>5s} "
     if "pin" not in hidden:
-        if row.get("current"):
-            mid += "🔥  "
-        elif row["pinned"]:
-            mid += "📌  "
-        else:
-            mid += "    "
+        mid += tier_glyph(row) + "  "
     if "prs" not in hidden:
         prs = fit_cells(
             format_pr_count(len(row.get("prs", [])), row.get("prs_expanded", False)),
@@ -2422,7 +2431,35 @@ def rename_chain_step(name, new_chain):
     return new_chain + name[m.end(1):]
 
 
-def _jobgroup_header_row(group, members, expanded_groups):
+def _member_rows(members, expanded_chains):
+    """Rows under an expanded group header: plain members at indent 1; a
+    chain's steps stay together under a nested chain header (indent 1, steps
+    at indent 2 when that chain is expanded), placed where the chain's
+    first-sorted step fell."""
+    clusters, _ = _cluster_chains(members)
+    emitted = set()
+    rows = []
+    for m in members:
+        match = _helper.match_chain(m["name"])
+        if not match:
+            rows.append(_make_job_row(m, kind=ROW_JOBGROUP_MEMBER, indent=1))
+            continue
+        cname = match.group(1).strip()
+        if cname in emitted:
+            continue
+        emitted.add(cname)
+        header = _chain_header_row(cname, clusters[cname], expanded_chains)
+        header["indent"] = 1
+        rows.append(header)
+        if header["expanded"]:
+            rows.extend(
+                _make_job_row(s, kind=ROW_CHAIN_STEP, indent=2)
+                for s in clusters[cname]["steps"]
+            )
+    return rows
+
+
+def _jobgroup_header_row(group, members, expanded_groups, expanded_chains=()):
     counts = Counter(m["state"] for m in members)
     summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
     updates = [m["updated"] for m in members if m["updated"]]
@@ -2453,10 +2490,7 @@ def _jobgroup_header_row(group, members, expanded_groups):
         "member_ids": [m["id"] for m in members],
         "summary": summary,
         "created": created,
-        "member_rows": [
-            _make_job_row(m, kind=ROW_JOBGROUP_MEMBER, indent=1)
-            for m in members
-        ] if expanded else [],
+        "member_rows": _member_rows(members, expanded_chains) if expanded else [],
     }
 
 
@@ -2486,19 +2520,35 @@ def _hoist_attention_members(members):
     )
 
 
-def _fold_jobgroups(enriched, groups, expanded_groups):
+def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=()):
     """
     Return (ungrouped_enriched, header_at) where header_at maps the id of
     each group's first (highest-sorted) member present in `enriched` to the
     group's header row, with its member rows attached under "member_rows".
-    A job listed in several groups belongs to the first one only.
+    A job listed in several groups belongs to the first one only; a chain
+    belongs wholly to the first group holding any of its steps.
     """
+    chain_of = {}
+    by_chain = {}
+    for e in enriched:
+        m = _helper.match_chain(e["name"])
+        if m:
+            cname = m.group(1).strip()
+            chain_of[e["id"]] = cname
+            by_chain.setdefault(cname, []).append(e["id"])
+
     claimed = set()
     owned = []
     for g in groups or []:
-        ids = [j for j in g["jobs"] if j not in claimed]
-        claimed.update(ids)
-        owned.append((g, set(ids)))
+        ids = set()
+        for j in g["jobs"]:
+            if j in claimed:
+                continue
+            ids.add(j)
+            ids.update(by_chain.get(chain_of.get(j), ()))
+        ids -= claimed
+        claimed |= ids
+        owned.append((g, ids))
 
     header_at = {}
     grouped_ids = set()
@@ -2508,7 +2558,8 @@ def _fold_jobgroups(enriched, groups, expanded_groups):
             continue
         grouped_ids.update(ids)
         header_at[members[0]["id"]] = _jobgroup_header_row(
-            g, _hoist_attention_members(members), expanded_groups
+            g, _hoist_attention_members(members), expanded_groups,
+            expanded_chains,
         )
     ungrouped = [e for e in enriched if e["id"] not in grouped_ids]
     return ungrouped, header_at
@@ -2522,7 +2573,7 @@ def _jobgroup_rows(header):
 
 def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=None):
     enriched, header_at = _fold_jobgroups(
-        enriched, groups, expanded_groups or set()
+        enriched, groups, expanded_groups or set(), expanded_chains
     )
     clusters, standalone = _cluster_chains(enriched)
 
@@ -2551,7 +2602,7 @@ def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=Non
     fold the same way, ahead of chain clustering.
     """
     ungrouped, header_at = _fold_jobgroups(
-        enriched, groups, expanded_groups or set()
+        enriched, groups, expanded_groups or set(), expanded_chains
     )
     clusters, _ = _cluster_chains(ungrouped)
     ungrouped_ids = {e["id"] for e in ungrouped}
@@ -3086,11 +3137,11 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
-        return f"{icon_part}  {arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
+        return f"{icon_part} {tier_glyph(row, hidden)}{arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
     if row["kind"] == ROW_JOBGROUP_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
-        return f"{icon_part}  {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
+        return f"{icon_part} {tier_glyph(row, hidden)}{arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     if row["kind"] == ROW_JOB_PR:
         return "".join(job_pr_row_parts(row, 120)).rstrip()
     parts = [icon_cell_for_row(row)] if icon_visible else []
@@ -5765,14 +5816,7 @@ class Dashboard:
 
     def _read_current(self):
         """Read current.json from the jobs directory."""
-        current_file = self.jobs_dir / "current.json"
-        if current_file.exists():
-            try:
-                with open(current_file) as f:
-                    return json.load(f)
-            except (json.JSONDecodeError, OSError):
-                pass
-        return []
+        return read_current(self.jobs_dir)
 
     def _write_current(self, ids):
         """Write current.json to the jobs directory."""
@@ -10064,7 +10108,7 @@ class Dashboard:
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
             icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
-            prefix = f"{icon_part}   {sel_mark}"
+            prefix = f"{icon_part} {tier_glyph(row, self.hidden_columns)}{sel_mark}"
             glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
             text = _chain_header_text(row)
             # Collapsed headers are dimmed (on top of the cursor's reverse
@@ -10075,8 +10119,8 @@ class Dashboard:
                 attr |= curses.A_REVERSE
             glyph_attr = attr | (category_attr("C") or curses.color_pair(C_CYAN))
             self._safe_addstr(y, 0, prefix, attr)
-            self._safe_addstr(y, len(prefix), glyph, glyph_attr)
-            x = len(prefix) + len(glyph)
+            self._safe_addstr(y, display_width(prefix), glyph, glyph_attr)
+            x = display_width(prefix) + display_width(glyph)
             self._safe_addstr(
                 y, x, text[:max(0, w - x)],
                 attr | curses.color_pair(C_CYAN)
@@ -10088,7 +10132,7 @@ class Dashboard:
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
             icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
-            prefix = f"{icon_part}   {sel_mark}"
+            prefix = f"{icon_part} {tier_glyph(row, self.hidden_columns)}{sel_mark}"
             glyph = f"{arrow} {JOBGROUP_HEADER_GLYPH} "
             text = _jobgroup_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
@@ -10102,8 +10146,8 @@ class Dashboard:
                 | curses.color_pair(C_MAGENTA)
             )
             self._safe_addstr(y, 0, prefix, attr)
-            self._safe_addstr(y, len(prefix), glyph, text_attr)
-            x = len(prefix) + len(glyph)
+            self._safe_addstr(y, display_width(prefix), glyph, text_attr)
+            x = display_width(prefix) + display_width(glyph)
             self._safe_addstr(y, x, text[:max(0, w - x)], text_attr)
             return
 
@@ -14916,6 +14960,7 @@ def main():
         min_conf = _load_dash_prefs().get("pr_link_min_confidence")
         rows = prepare_rows(
             jobs, sidecar, pin_set,
+            current_set=set(read_current(jobs_dir)),
             sort_key=args.sort,
             group_mode=args.group,
             filter_query=args.filter,
