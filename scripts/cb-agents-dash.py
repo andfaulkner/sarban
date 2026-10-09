@@ -198,7 +198,7 @@ DEVIN_GLYPH = "⛅"
 
 def row_indent(row):
     margin = DEVIN_GLYPH if row.get("backend") == "devin" else "  "
-    return ("    " if row.get("indent") else "") + margin
+    return "    " * (row.get("indent") or 0) + margin
 
 
 VS16 = "\ufe0f"
@@ -2092,11 +2092,13 @@ def prepare_rows(
         rows = _build_pr_group_rows(
             enriched, collapsed_pr_groups or set(), groups, expanded_groups,
             pr_abbrevs or {}, pr_by_url=pr_by_url,
+            expanded_chains=expanded_chains,
         )
     elif group_mode in ("category", "date", "state"):
         rows = _build_grouped_rows(
             enriched, group_mode, groups, expanded_groups,
             collapsed_date_groups or set(),
+            expanded_chains=expanded_chains,
         )
     else:
         rows = _build_none_rows(
@@ -2171,8 +2173,9 @@ def _make_separator():
 def _insert_tier_separators(rows):
     """
     Insert thin separator lines between current/pinned/regular tiers.
-    Chain step rows (indented under an expanded chain header) are left
-    alone - they never split from their header or trigger a separator.
+    Indented rows - chain steps, group members, chains nested in a group -
+    are left alone: they never split from their header or trigger a
+    separator.
     """
     if not rows:
         return rows
@@ -2181,7 +2184,7 @@ def _insert_tier_separators(rows):
     for row in rows:
         if row["kind"] == ROW_SEPARATOR:
             continue
-        if row["kind"] in (ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
+        if row["kind"] in (ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER) or row.get("indent"):
             result.append(row)
             continue
         if row.get("current"):
