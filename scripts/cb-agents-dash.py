@@ -2039,10 +2039,12 @@ class VimEditor:
                                k == "<", c1 or 1)
         elif k == "J":
             self.mode = "normal"
-            if self.multiline and line_end(b, s) < len(b):
-                self.cur = s
-                spanned = b.count("\n", lo, hi) + 1
-                self._join(max(2, spanned))
+            if self.multiline:
+                joinable = line_end(b, s) < len(b)
+                if joinable or not self._replaying:
+                    self.cur = s
+                if joinable:
+                    self._join(max(2, b.count("\n", lo, hi) + 1))
         else:
             return None
         if record:
