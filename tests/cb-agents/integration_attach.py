@@ -21,25 +21,68 @@ user-visible scenarios:
 6. fallback: sticky, but the fake never leaves the alternate screen ->
              the agents-view text signature alone must still bounce.
 
+Devin sessions (supervisor `--devin -- <argv>` against fake-devin.py):
+
+7. devin-quit:    LEFT at an empty idle prompt -> Ctrl-L probe redraw is
+                  never painted, Ctrl-D sent, fake exits, supervisor exits
+                  0 and the resume hint never reaches the terminal.
+8. devin-editing: typed text then LEFT -> probe redraw released, cursor
+                  echo forwarded, no quit.
+9. devin-history: UP recalls text, then LEFT -> no quit (the probe sees
+                  the recalled text even though no key was "typed").
+10. devin-busy:   mid-turn placeholder -> LEFT is forwarded, no quit.
+11. devin-sticky: the fake ignores Ctrl-D -> SIGTERM fallback still ends
+                  it promptly.
+12. devin-exit:   Ctrl-C -> fake exits by itself, supervisor exits 0.
+
+Devin hosted in tmux (outer `--devin-tmux`, private tmux socket, PTY
+client; SKIPped when tmux is missing):
+
+13. devin-tmux-detach: LEFT at an empty BUSY prompt detaches the client
+                       (outer exits) while the tmux session and the fake
+                       stay alive; re-running the outer reattaches to the
+                       same fake; Ctrl-C then ends the session.
+14. devin-tmux-adopt:  a session started under another name whose Devin
+                       lock PID lives in its pane is renamed to
+                       devin-<sid> and attached.
+
+Startup capture:
+
+15. capture: the claude-attach scenarios leave startup captures (raw
+             output, input timings, PTY-size meta) in a scratch dir; Devin
+             sessions leave none.
+
 Run directly:  python3 tests/cb-agents/integration_attach.py
 Prints ALL PASS and exits 0 on success.
 """
 
+import fcntl
 import os
+import pty
 import re
+import shutil
+import struct
 import subprocess
 import sys
+import tempfile
+import termios
 import time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 SUPERVISOR = HERE.parent.parent / "scripts" / "cb-agents-attach.py"
 FAKE = HERE / "fake-claude.py"
+FAKE_DEVIN = HERE / "fake-devin.py"
 
 SIG = "describe a task for a new session"
 HINT = "← for agents"
 
 FAILURES = []
+
+# Startup captures from these runs go to a scratch dir, never the real
+# tmp/attach-debug/ (they would rotate out genuine evidence).
+CAPTURE_DIR = tempfile.mkdtemp(prefix="cb-attach-capture-")
+os.environ["CB_AGENTS_ATTACH_CAPTURE_DIR"] = CAPTURE_DIR
 
 
 def check(label, cond, detail=""):
@@ -52,12 +95,17 @@ def check(label, cond, detail=""):
 class Supervisor:
     """Runs the supervisor with piped stdio and non-blocking reads."""
 
-    def __init__(self, *extra_args, env=None):
+    def __init__(self, *extra_args, env=None, devin=False):
         run_env = dict(os.environ)
         run_env.update(env or {})
+        if devin:
+            cmd = [sys.executable, str(SUPERVISOR), "--devin", *extra_args,
+                   "--", str(FAKE_DEVIN), "--resume", "fake-session"]
+        else:
+            cmd = [sys.executable, str(SUPERVISOR), "test-job",
+                   "--claude-bin", str(FAKE), *extra_args]
         self.proc = subprocess.Popen(
-            [sys.executable, str(SUPERVISOR), "test-job",
-             "--claude-bin", str(FAKE), *extra_args],
+            cmd,
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
@@ -245,11 +293,335 @@ def scenario_passthru():
         sup.cleanup()
 
 
+# ── Devin scenarios ────────────────────────────────────────────────────────
+
+DEVIN_IDLE = "Ask Devin to build features"
+DEVIN_REDRAW = "REDRAW"
+DEVIN_EXIT_HINT = "resumes this session"
+
+
+def scenario_devin_quit():
+    sup = Supervisor(devin=True)
+    try:
+        ok = sup.wait_output(DEVIN_IDLE, 10)
+        check("devin-quit: banner forwarded", ok)
+        fake_pid = _fake_pid(sup.out)
+        check("devin-quit: fake pid parsed from banner", fake_pid is not None)
+        t0 = time.time()
+        sup.send(b"\x1b[D")
+        rc = sup.wait_exit(8)
+        elapsed = time.time() - t0
+        check("devin-quit: supervisor exits after LEFT", rc is not None, f"rc={rc}")
+        check("devin-quit: exit code 0", rc == 0, f"rc={rc}")
+        check("devin-quit: return within 1s", elapsed < 1.0, f"took {elapsed:.2f}s")
+        sup.read_for(0.2)
+        check("devin-quit: probe redraw never reached terminal",
+              DEVIN_REDRAW.encode() not in sup.out)
+        check("devin-quit: resume hint never reached terminal",
+              DEVIN_EXIT_HINT.encode() not in sup.out)
+        if fake_pid is not None:
+            time.sleep(0.1)
+            check("devin-quit: fake devin process is gone",
+                  not _pid_alive(fake_pid), f"pid {fake_pid} alive")
+    finally:
+        sup.cleanup()
+
+
+def _devin_no_quit(label, prime, expect_echo, env=None):
+    sup = Supervisor(env=env, devin=True)
+    try:
+        ok = sup.wait_output("DEVIN banner", 10)
+        check(f"{label}: banner forwarded", ok)
+        if prime:
+            sup.send(prime)
+            ok = sup.wait_output(expect_echo, 3)
+            check(f"{label}: prompt text echoed", ok)
+        sup.send(b"\x1b[D")
+        ok = sup.wait_output(DEVIN_REDRAW, 3)
+        check(f"{label}: probe redraw released to terminal", ok)
+        sup.read_for(0.3)
+        alive = sup.proc.poll() is None
+        check(f"{label}: no quit (supervisor still running)", alive)
+        if prime:
+            check(f"{label}: LEFT forwarded as cursor move",
+                  b"\x1b[1D" in sup.out)
+        else:
+            check(f"{label}: LEFT forwarded to the child",
+                  b"\x1b[?2026h\x1b[?2026l" in sup.out)
+        sup.send(b"\x03")
+        rc = sup.wait_exit(5)
+        check(f"{label}: clean exit by hand", rc == 0, f"rc={rc}")
+    finally:
+        sup.cleanup()
+
+
+def scenario_devin_editing():
+    _devin_no_quit("devin-editing", b"hi", "hi")
+
+
+def scenario_devin_history():
+    _devin_no_quit("devin-history", b"\x1b[A", "continue")
+
+
+def scenario_devin_busy():
+    _devin_no_quit("devin-busy", b"", "", env={"FAKE_DEVIN_BUSY": "1"})
+
+
+def scenario_devin_sticky():
+    sup = Supervisor(env={"FAKE_DEVIN_IGNORE_CTRL_D": "1"}, devin=True)
+    try:
+        ok = sup.wait_output(DEVIN_IDLE, 10)
+        check("devin-sticky: banner forwarded", ok)
+        fake_pid = _fake_pid(sup.out)
+        t0 = time.time()
+        sup.send(b"\x1b[D")
+        rc = sup.wait_exit(10)
+        elapsed = time.time() - t0
+        check("devin-sticky: supervisor exits after LEFT", rc is not None, f"rc={rc}")
+        check("devin-sticky: exit code 0", rc == 0, f"rc={rc}")
+        check("devin-sticky: SIGTERM fallback within 5s", elapsed < 5.0,
+              f"took {elapsed:.2f}s")
+        if fake_pid is not None:
+            time.sleep(0.1)
+            check("devin-sticky: fake devin process is gone",
+                  not _pid_alive(fake_pid), f"pid {fake_pid} alive")
+    finally:
+        sup.cleanup()
+
+
+def scenario_devin_exit():
+    sup = Supervisor(devin=True)
+    try:
+        sup.wait_output(DEVIN_IDLE, 10)
+        sup.send(b"\x03")
+        rc = sup.wait_exit(5)
+        check("devin-exit: supervisor exits 0 when child exits", rc == 0, f"rc={rc}")
+    finally:
+        sup.cleanup()
+
+
+class PtyClient:
+    """Runs a command with a real PTY as its terminal (tmux attach needs
+    one) and non-blocking reads of what it paints."""
+
+    def __init__(self, cmd, env):
+        self.master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 30, 100, 0, 0))
+        self.proc = subprocess.Popen(
+            cmd, stdin=slave, stdout=slave, stderr=slave, env=env,
+            start_new_session=True,
+        )
+        os.close(slave)
+        os.set_blocking(self.master, False)
+        self.out = b""
+
+    def _drain(self):
+        try:
+            chunk = os.read(self.master, 65536)
+        except (BlockingIOError, OSError):
+            chunk = b""
+        self.out += chunk
+
+    def wait_output(self, needle, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            self._drain()
+            if needle.encode() in self.out:
+                return True
+            time.sleep(0.03)
+        return False
+
+    def send(self, data: bytes):
+        os.write(self.master, data)
+
+    def wait_exit(self, timeout):
+        deadline = time.time() + timeout
+        while time.time() < deadline:
+            self._drain()
+            rc = self.proc.poll()
+            if rc is not None:
+                return rc
+            time.sleep(0.03)
+        return None
+
+    def cleanup(self):
+        if self.proc.poll() is None:
+            self.proc.kill()
+            self.proc.wait()
+        os.close(self.master)
+
+
+class TmuxEnv:
+    """Private tmux socket + Devin data dir; kills the server on exit."""
+
+    def __init__(self, busy=True):
+        self.sock = f"cb-agents-test-{os.getpid()}"
+        self.data_dir = tempfile.mkdtemp(prefix="cb-agents-devin-")
+        self.cwd = tempfile.mkdtemp(prefix="cb-agents-cwd-")
+        self.env = dict(os.environ)
+        self.env.update({
+            "CB_AGENTS_TMUX_SOCKET": self.sock,
+            "CB_AGENTS_DEVIN_DATA_DIR": self.data_dir,
+            "TERM": "xterm-256color",
+        })
+        self.env.pop("TMUX", None)
+        if busy:
+            self.env["FAKE_DEVIN_BUSY"] = "1"
+
+    def tmux(self, *args):
+        return subprocess.run(["tmux", "-L", self.sock, *args],
+                              capture_output=True, text=True, env=self.env)
+
+    def has(self, name):
+        return self.tmux("has-session", "-t", "=" + name).returncode == 0
+
+    def sessions(self):
+        return self.tmux("list-sessions", "-F", "#{session_name}").stdout.split()
+
+    def fake_cmd(self, sid):
+        return [sys.executable, str(FAKE_DEVIN), "--resume", sid]
+
+    def outer(self, sid):
+        return PtyClient(
+            [sys.executable, str(SUPERVISOR), "--devin-tmux",
+             "--session-id", sid, "--cwd", self.cwd, "--",
+             *self.fake_cmd(sid)],
+            self.env,
+        )
+
+    def close(self):
+        self.tmux("kill-server")
+        shutil.rmtree(self.data_dir, ignore_errors=True)
+        shutil.rmtree(self.cwd, ignore_errors=True)
+
+
+def _wait_for(pred, timeout):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if pred():
+            return True
+        time.sleep(0.05)
+    return False
+
+
+def scenario_devin_tmux_detach():
+    if not shutil.which("tmux"):
+        print("SKIP: tmux not installed")
+        return
+    tenv = TmuxEnv(busy=True)
+    name = "devin-fake-session"
+    first = second = None
+    try:
+        first = tenv.outer("fake-session")
+        check("devin-tmux-detach: fake devin banner via tmux",
+              first.wait_output("DEVIN banner", 10))
+        fake_pid = _fake_pid(first.out)
+        check("devin-tmux-detach: session created under canonical name",
+              tenv.has(name), str(tenv.sessions()))
+        t0 = time.time()
+        first.send(b"\x1b[D")
+        rc = first.wait_exit(3)
+        check("devin-tmux-detach: outer exits (client detached) within 3s",
+              rc is not None, f"rc={rc} after {time.time() - t0:.2f}s")
+        check("devin-tmux-detach: tmux session survives", tenv.has(name))
+        check("devin-tmux-detach: fake devin still alive",
+              fake_pid is not None and _pid_alive(fake_pid), f"pid={fake_pid}")
+
+        second = tenv.outer("fake-session")
+        check("devin-tmux-detach: re-open reattaches to the live fake",
+              second.wait_output("DEVIN banner", 10))
+        check("devin-tmux-detach: no second session created",
+              tenv.sessions() == [name], str(tenv.sessions()))
+        second.send(b"\x1b[D")
+        check("devin-tmux-detach: second detach works (gate still usable)",
+              second.wait_exit(3) is not None)
+        check("devin-tmux-detach: fake devin still alive after 2nd detach",
+              fake_pid is not None and _pid_alive(fake_pid))
+
+        third = tenv.outer("fake-session")
+        try:
+            third.wait_output("DEVIN banner", 10)
+            third.send(b"\x03")
+            check("devin-tmux-detach: Ctrl-C ends the outer",
+                  third.wait_exit(5) is not None)
+        finally:
+            third.cleanup()
+        check("devin-tmux-detach: session gone after fake exits",
+              _wait_for(lambda: not tenv.has(name), 3))
+        if fake_pid is not None:
+            check("devin-tmux-detach: fake devin process is gone",
+                  _wait_for(lambda: not _pid_alive(fake_pid), 2))
+    finally:
+        for c in (first, second):
+            if c:
+                c.cleanup()
+        tenv.close()
+
+
+def scenario_devin_tmux_adopt():
+    if not shutil.which("tmux"):
+        print("SKIP: tmux not installed")
+        return
+    tenv = TmuxEnv(busy=False)
+    sid = "fake-session"
+    client = None
+    try:
+        inner = [sys.executable, str(SUPERVISOR), "--devin", "--tmux-detach",
+                 "--cwd", tenv.cwd, "--", *tenv.fake_cmd(sid)]
+        import shlex
+        created = tenv.tmux("new-session", "-d", "-s", "devin-new-1-1",
+                            "-x", "100", "-y", "30",
+                            *sum((["-e", f"{k}={v}"] for k, v in tenv.env.items()), []),
+                            shlex.join(inner))
+        check("devin-tmux-adopt: seed session created",
+              created.returncode == 0, created.stderr)
+        pane = ""
+        fake_pid = None
+        def banner():
+            nonlocal pane, fake_pid
+            pane = tenv.tmux("capture-pane", "-p", "-t", "=devin-new-1-1:").stdout
+            m = re.search(r"pid=(\d+)", pane)
+            fake_pid = int(m.group(1)) if m else None
+            return fake_pid is not None
+        check("devin-tmux-adopt: fake banner in seed pane", _wait_for(banner, 10))
+        if fake_pid is None:
+            return
+        Path(tenv.data_dir, "session_locks").mkdir()
+        Path(tenv.data_dir, "session_locks", f"{sid}.lock").write_text(str(fake_pid))
+
+        client = tenv.outer(sid)
+        check("devin-tmux-adopt: outer attaches to the live fake",
+              client.wait_output("DEVIN banner", 10))
+        check("devin-tmux-adopt: seed session renamed to canonical name",
+              tenv.sessions() == ["devin-" + sid], str(tenv.sessions()))
+        check("devin-tmux-adopt: same fake still running", _pid_alive(fake_pid))
+        client.send(b"\x03")
+        check("devin-tmux-adopt: Ctrl-C ends the outer",
+              client.wait_exit(5) is not None)
+    finally:
+        if client:
+            client.cleanup()
+        tenv.close()
+
+
 def main():
     for fn in (scenario_bounce, scenario_sticky, scenario_fallback,
-               scenario_editing, scenario_detach, scenario_passthru):
+               scenario_editing, scenario_detach, scenario_passthru,
+               scenario_devin_quit, scenario_devin_editing,
+               scenario_devin_history, scenario_devin_busy,
+               scenario_devin_sticky, scenario_devin_exit,
+               scenario_devin_tmux_detach, scenario_devin_tmux_adopt):
         print(f"--- {fn.__name__} ---")
         fn()
+    # 15. capture: every claude-attach scenario above left a startup
+    #     capture (raw output, input timings, PTY-size meta) in the scratch dir.
+    captures = [n for n in os.listdir(CAPTURE_DIR) if n.endswith(".json")]
+    check("capture: claude attach sessions wrote startup captures",
+          len(captures) >= 1, f"files={os.listdir(CAPTURE_DIR)}")
+    check("capture: Devin sessions are not captured",
+          not any(n.startswith("devin") for n in captures), str(captures))
+    shutil.rmtree(CAPTURE_DIR, ignore_errors=True)
+
     if FAILURES:
         print(f"\n{len(FAILURES)} FAILURE(S): {FAILURES}")
         return 1

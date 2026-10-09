@@ -121,11 +121,53 @@ vi.mock('../shared/chrome-api.js', () => ({
 }));
 
 const { fetchJson } = await import('../shared/chrome-api.js');
-const { getReservations, createReservation } = await import(
+const { getReservations, getReservationDetail, createReservation } = await import(
   '../shared/reservation-api.js'
 );
 
 const mockFetchJson = fetchJson as ReturnType<typeof vi.fn>;
+
+describe('getReservationDetail', () => {
+  beforeEach(() => {
+    mockFetchJson.mockReset();
+  });
+
+  it('maps booking_rooms and property_id', async () => {
+    mockFetchJson.mockResolvedValue({
+      success: true,
+      property_id: '177070',
+      guest_email: 'a@b.com',
+      first_name: 'Ann',
+      last_name: 'Lee',
+      booking_rooms: [{ id: 'BR1', room_identifier: 'ABC', room_type_name: 'Deluxe' }],
+    });
+
+    const result = await getReservationDetail('hotels.cloudbeds-stage.com', '177070', 'R1');
+
+    expect(mockFetchJson).toHaveBeenCalledWith(
+      'hotels.cloudbeds-stage.com',
+      '/connect/reservations/get_reservation',
+      { id: 'R1', property_id: '177070', is_identifier: 'false', include_requirements_data: 'false' },
+    );
+    expect(result.propertyId).toBe('177070');
+    expect(result.rooms).toEqual([{ id: 'BR1', roomName: 'ABC', roomType: 'Deluxe' }]);
+    expect(result.guestEmail).toBe('a@b.com');
+    expect(result.guestName).toBe('Ann Lee');
+  });
+
+  it('throws on API failure', async () => {
+    mockFetchJson.mockResolvedValue({ success: false });
+    await expect(
+      getReservationDetail('hotels.cloudbeds-stage.com', '177070', 'R1'),
+    ).rejects.toThrow('get_reservation failed');
+  });
+
+  it('returns empty propertyId when absent', async () => {
+    mockFetchJson.mockResolvedValue({ success: true, booking_rooms: [] });
+    const result = await getReservationDetail('hotels.cloudbeds-stage.com', '177070', 'R1');
+    expect(result.propertyId).toBe('');
+  });
+});
 
 describe('getReservations', () => {
   beforeEach(() => {
@@ -138,6 +180,7 @@ describe('getReservations', () => {
       aaData: [
         {
           id: 'R001',
+          property_id: '177070',
           customer_name: 'John Doe',
           first_name: 'John',
           last_name: 'Doe',
@@ -167,7 +210,7 @@ describe('getReservations', () => {
     expect(mockFetchJson).toHaveBeenCalledWith(
       'hotels.cloudbeds-stage.com',
       '/connect/reservations/get_reservations',
-      { property_id: '177070', 'roomsData[0]': 'room_numbers', iDisplayLength: '100', iDisplayStart: '0' },
+      { property_id: '177070', 'propertyIds[]': '177070', 'roomsData[0]': 'room_numbers', iDisplayLength: '100', iDisplayStart: '0' },
     );
 
     expect(result).toHaveLength(2);
@@ -178,6 +221,7 @@ describe('getReservations', () => {
     expect(result[0].checkIn).toBe('2026-05-10');
     expect(result[0].checkOut).toBe('2026-05-12');
     expect(result[0].balance).toBe(150);
+    expect(result[0].propertyId).toBe('177070');
 
     expect(result[1].id).toBe('R002');
     expect(result[1].guestName).toBe('Jane Smith');
@@ -194,7 +238,7 @@ describe('getReservations', () => {
     expect(mockFetchJson).toHaveBeenCalledWith(
       'hotels.cloudbeds-stage.com',
       '/connect/reservations/get_reservations',
-      { property_id: '177070', 'roomsData[0]': 'room_numbers', iDisplayLength: '5', iDisplayStart: '0', status: 'confirmed' },
+      { property_id: '177070', 'propertyIds[]': '177070', 'roomsData[0]': 'room_numbers', iDisplayLength: '5', iDisplayStart: '0', status: 'confirmed' },
     );
   });
 

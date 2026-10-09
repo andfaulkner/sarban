@@ -11,6 +11,7 @@ Tracking remaining work and polish for the `./cb agents` interactive TUI dashboa
 - [x] Remove standalone unpin hotkey (`u`) - pin toggle (`p`) already handles unpinning
 - [x] `c` hotkey for "current task" superpin - sorts above pinned jobs, 🔥 icon
 - [x] Solid line separators between current/pinned/regular tiers
+- [x] Category, date and state grouping headers fold like the date ones did (click or `E`); folded sections remembered in the `collapsed_sections` pref (legacy `collapsed_date_groups` migrates)
 
 ## TODO
 UI
@@ -23,6 +24,7 @@ Settings
 Hotkeys
 - [x] `?` hotkey shows all keyboard shortcuts in a full-screen overlay (any key dismisses)
 - [x] Rename hotkey should be ctrl-r, not `r` - frees up `r` for other uses
+- [x] State column reflects live activity (working / idle / stale) and Age is time since last output; `z` lists idle / blocked / stale workers
 - [x] Shift-+ should upgrade job from standard to pinned, and from pinned to current (i.e. the 3 levels of importance of jobs). Shift-- (shift-minus button) should do the opposite.
 - [x] ctrl-c should kill the `./cb agents` process cleanly instead of being swallowed
 - [x] Remove the tag hotkey (`t`) from the dashboard
@@ -39,6 +41,7 @@ New jobs
 - [x] Fix Shift-Enter in new job prompt submitting instead of inserting a newline - curses CR->LF translation made Enter and iTerm2's Shift-Enter (bare LF) the same byte; editor now runs with nonl() so LF = newline, CR = submit. `CB_AGENTS_KEYLOG=<file>` logs editor key bytes for future key-encoding debugging
 - [x] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
 - [x] On creating a new job, highlight it immediately when you've submitted it
+- [x] New jobs show a highlighted `starting` placeholder row the instant the prompt is submitted (Devin `n`/Ctrl-N and Claude Ctrl-Alt-N), swapped in place for the real row once it exists - Devin sessions are polled every 0.3s (was 1s + a full reload, ~3s before the row appeared), several launches can be in flight at once (one `_pending_launches` entry each, resolved oldest-first, ignoring sessions that predate the launch), and the landed session is seeded as `working` so it never lands in a collapsed `state:open` section where the cursor would miss it. Placeholder rows can't be opened, selected or acted on until they resolve.
 - [x] When creating a new job, alt-delete should delete entire words.
 - [x] When creating a new job, command-left should go to the start, command-right should go to the end
 - [x] When creating a new job, Shift-Enter inserts a newline (CSI u, xterm and ESC CR encodings); Ctrl-N and Alt-Enter remain as fallbacks
@@ -87,6 +90,24 @@ More
 - [x] Allow pressing escape from `new job` (opened by pressing `n`) to just exit without prompt, if no text is inputted
 - [x] Allow pasting images in new job prompt [This one is hard - you may want to use Fable] - Ctrl-V in the editor saves the clipboard image to `tmp/agent-images/` and inserts an `[image: /path]` marker; a pasted image-file path (Finder drag) becomes a marker too; at launch markers become `[Image #N]` plus a footer of paths the job reads with its Read tool
 - [x] Get notifications to open up jobs through `./cb agents` instead of `claude agents`, so when you press the left arrow key inside a job, it goes back to the `./cb agents` dashboard
+
+Tabs / PRs
+- [x] Add a `tabs` concept to the dashboard - tab 1 is Jobs (the existing table), tab 2 is PRs. `1`/`2` jump to a tab, `[`/`]` cycle; the active tab is underlined in the title row. Cursor, scroll, selection and filter are remembered per tab. `./cb agents --tab prs` starts on the PRs tab.
+- [x] PRs tab, first section: every open PR I authored (`gh search prs --author=@me`), newest first
+- [x] PRs tab, second section: every open PR where my review is requested (`--review-requested=@me`), newest first
+- [x] `R` hotkey dispatches an AI review as a `[REVIEW]` background job - `/review-pr <url>` when that skill is installed locally, `/cb:review <url>` otherwise. Works on the PR under the cursor or every Space-selected PR; confirms first because the review posts to GitHub
+- [x] `O` hotkey opens every PR awaiting my review in the browser (confirms first); Enter / `o` / click opens the PR under the cursor (or the selected PRs); `y` copies PR URL(s)
+- [x] `/` filters PRs by repo, title, author or `#number`; `r` re-fetches; auto re-fetch every 120s (`CB_AGENTS_PR_REFRESH_SECS` overrides, 0 = off) - deliberately slower than the jobs poll because the GitHub search API quota is shared org-wide
+- [x] Jobs-only hotkeys (`x`, `K`, `a`, `p`, `+`/`-`, `n`, …) are inert on the PRs tab
+- [x] Unit tests for all of the above in `tests/cb-agents/test_dash_prs.py`, wired into `tests/cb-agents/unit.test.ts`
+- [x] "Assigned to me" section: open GitHub issues assigned to me (`gh search issues --assignee=@me`, PR-shaped results dropped), shown with an `Issue` state in cyan
+- [x] "Wider scope" section: open PRs that involve me (`--involves=@me`), deduped against My PRs / Assigned / Review requested
+- [x] `c` / `t` / `p` / `+` / `-` on the PRs tab mark PRs current (🔥) or pinned (📌); they are hoisted into a leading "Current / pinned" section and stored by URL in `pr-pins.json` next to `pins.json` (pruned on a successful fetch)
+- [x] `?` help is per tab: the PRs tab shows only PR keys, the Jobs tab only job keys
+- [ ] Show review decision / CI status per PR (needs a per-PR `gh pr view` call - watch the API budget; maybe only for the "Review requested" section, cached)
+- [ ] Show a `⟳` marker on PRs that already have a `[REVIEW]` job running or done, by matching the PR URL against job prompts
+- [ ] Fetch PRs in a background thread so switching to the tab never blocks the UI (today it draws "Fetching PRs…" and blocks ~2-4s)
+- [ ] `--render --tab prs` prints the PR table; consider a `./cb prs` shortcut for it
 
 ## Status - 2026-09-22 - step: chain group pin/tier/current
 
@@ -355,4 +376,685 @@ live smoke test is still worth doing: click a job notification, press ←
 in the job, confirm the `./cb agents` table appears with the job selected;
 and Ctrl-R on a chain header.
 
-Next: nothing unchecked in this file.
+## 2026-10-07: blank thread view on open (prompt line only)
+
+Reported: `./cb agents` sometimes opens a job on an empty screen with just
+the prompt line near the top. Investigation (`tmp/attach-probe/`): the
+supervised `claude attach` was replayed headlessly on a PTY for every live
+job, every job state, a 0x0 window size, a late window-size change and
+with the AttachGate in every state - the first frame always carried the
+full transcript, so the supervisor and the dashboard hand-off are not
+dropping it. The user's settings have `"tui": "fullscreen"`, and the
+symptom matches Claude Code's fullscreen renderer first-paint bugs
+(anthropics/claude-code #93611 "transcript region renders blank until a
+key is pressed", #85744 "session transcript renders blank on first
+open"). claude 2.1.260 has a `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT` switch
+(it enables it itself for bg sessions on Windows) that makes every frame
+a full repaint of the alternate screen instead of a diff against what the
+renderer thinks is on screen.
+
+- [x] `scripts/cb-agents-attach.py`: run `claude attach` with
+  `CLAUDE_CODE_ALT_SCREEN_FULL_REPAINT=1` (`CB_AGENTS_ATTACH_FULL_REPAINT=0`
+  opts out; an exported value wins).
+- [x] `StartupCapture`: record the first 5 s of child output + user input
+  and the PTY size to `tmp/attach-debug/attach-<job>-<stamp>.{out,in,json}`
+  (newest 20 kept; `CB_AGENTS_ATTACH_CAPTURE=0` off,
+  `CB_AGENTS_ATTACH_CAPTURE_DIR` relocates). If it happens again, replay
+  the `.out` bytes through `pyte.Screen(cols, rows)` to see what claude
+  painted: an empty transcript in the replay means claude never sent it
+  (upstream bug); a full one means the terminal lost it.
+- [x] Tests: `StartupCaptureTest` + `CaptureEnvTest` in
+  `tests/cb-agents/test_attach_gate.py`.
+- [ ] If a capture shows claude painting the transcript but the terminal
+  blank, look at the dashboard→attach terminal hand-off (alt-screen
+  leave/enter, mouse/paste modes) with that evidence.
+
+Next: nothing unchecked in this file except the evidence follow-up above.
+
+## 2026-10-09: startup flashed wrong state sections
+
+Reported: `./cb agents` drew its first frame with raw state.json states and
+then re-sectioned once live activity landed. `Dashboard.__init__` waits at
+most `FIRST_LIVE_MAP_WAIT_SECS` (1.0 s) for the live map; with 285 jobs the
+cold pass took ~1.9 s: `build_activity_map` 0.26 s, `build_run_map`
+(reads ~394 MB of transcripts for the Run column) 1.76 s, `build_mem_map`
+0.05 s. A warm pass (`_ts_cache` populated) is 0.13 s, but the cache was
+in-memory only, so every launch and every relaunch after opening a job was
+cold.
+
+- [x] `build_live_map(..., on_states=)`: publishes `(mem, activity copy)`
+  after the activity pass and before the run-map parse; `_start_mem_map`
+  stores it in `_mem_map_result`, so the first frame has live states and
+  the Run durations arrive in a second publish (same levels, no re-section).
+- [x] Transcript cache persisted: `LiveCache` / `load_live_cache` /
+  `save_live_cache` in `cb-agents-helper.py`, file
+  `~/.claude/aiw-agents-live-cache.json` (`CB_AGENTS_LIVE_CACHE`). Loaded
+  in `Dashboard.__init__`, saved off-thread after a pass that parsed
+  something (dirty); entries for deleted transcripts are dropped on save.
+- [x] Tests in `tests/cb-agents/test_dash_activity.py`: `BuildLiveMap`
+  on_states ordering/no-mutation, `AwaitLiveMap` first frame while the run
+  map is blocked, `LiveCachePersistence`, `StartMemMapSavesCache`;
+  `unit.test.ts` isolates `CB_AGENTS_LIVE_CACHE`.
+
+## Status - 2026-10-07 - step: tabs + PRs tab
+
+Added a tab strip to `scripts/cb-agents-dash.py`: `1:Jobs` (everything
+that existed before, untouched) and `2:PRs`. Module-level, curses-free
+helpers do the work so they unit test cleanly: `gh_search_prs_argv` /
+`fetch_prs` / `normalize_prs` (two `gh search prs` calls, `--author=@me`
+and `--review-requested=@me`, newest `createdAt` first, never raise),
+`build_pr_rows` (section header + rows for "My PRs" then "Review
+requested", filter-aware counts), `pr_row_parts` / `format_pr_row_plain`
+(State / Repo / # / Age / Author / Title columns, also used by
+`--render --tab prs`), `open_urls` (`open` on macOS, `xdg-open` elsewhere,
+injectable opener), and `review_skill_name` / `review_job_name` /
+`review_job_prompt` for the `R` dispatch.
+
+On the `Dashboard`: `tab` + a per-tab `_tab_state` so `_switch_tab`
+saves and restores cursor/scroll/selection/filter; `_fetch_prs` draws
+"Fetching PRs…" then blocks on the two gh calls (first switch, `r`, and
+every `pr_refresh_secs()` from `_maybe_auto_refresh`); `_rebuild_rows` is
+tab-aware; `_handle_key` decodes ESC, handles the global `1`/`2`/`[`/`]`
+keys, then hands off to `_handle_prs_key` on the PRs tab so none of the
+job-mutating hotkeys can fire there. `R` launches one `[REVIEW]` job per
+target through the existing `_launch_job` with prompt `/review-pr <url>`
+(or `/cb:review <url>` when `review-pr` is not in `discover_skills()`),
+behind a `_confirm`. `O` confirms then opens every "Review requested" PR;
+Enter/`o`/click open the cursor/selected PRs; `y` copies URLs. Help
+overlay and footer gained the new keys. `--tab {jobs,prs}` added to the
+CLI; `scripts/cb-agents` already passes it through.
+
+Compromises: `_handle_key` keeps its body in place (existing vitest cases
+bind it onto fakes and grep its source), so the tab reads use
+`getattr(self, "tab", TAB_JOBS)`; the PRs footer says `r=re-fetch`
+because a test asserts `r=refresh` appears exactly twice; Home/End on the
+PRs tab land on the first/last selectable row rather than row 0.
+
+Verified: `py_compile` clean; `tests/cb-agents/test_dash_prs.py` (30
+cases: argv, fetch happy/error/timeout, row building + filter, skill
+fallback, name truncation, tab switching + state restore, PRs-tab key
+isolation, review dispatch with confirm yes/no/no-target, open-all uses
+only review URLs, darwin vs linux opener, row formatting) passes and is
+wired into `unit.test.ts`; nav (36), settings (4), auto-refresh (16) and
+groups (81) still pass. `./cb agents --tab prs --render` lists the real
+"My PRs (8)" / "Review requested (100)" sections. No curses harness, so
+a live smoke test is still worth doing: press `2`, `R` on a PR, confirm,
+press `1` and check the `[REVIEW]` job appears.
+
+Next: the four unchecked Tabs / PRs items above (review decision / CI
+status column, already-reviewed marker, threaded fetch, `./cb prs`).
+
+## Status - 2026-10-07 - step: PRs tab sections + pins + per-tab help
+
+Changed (`scripts/cb-agents-dash.py`): `PR_KINDS` (mine / assigned / review /
+involves) with one `gh` call each per refresh; `self.prs` is a dict keyed by
+kind and the cache stores all four (old two-kind caches still load);
+`build_pr_rows` takes the dict plus `pinned`/`current` URLs and hoists them
+into a "Current / pinned" section; `read_pr_pins`/`write_pr_pins` and
+`_action_pr_current/_pin/_tier` mirror the Jobs-tab semantics; `HELP_TABS` /
+`HELP_PRS_SECTIONS` / `HELP_JOBS_SECTIONS` with `_help_sections()`.
+
+Verified: `py_compile`; `tests/cb-agents/test_dash_prs.py` (argv, normalize,
+sections/dedupe/hoisting, cache + pr-pins files, keys, actions, prune, help,
+row parts, draw smoke); nav/groups suites pass.
+`npx vitest run --project cb-agents` has 7 pre-existing failures that also fail
+on `feat/add-devin` (rate-limit and effort segment tests, `--render` text
+output, hotkey-map footer, Ctrl-C pty, and the `_action_pin` / `_action_tier`
+FakeDash tests); nothing new fails.
+
+Compromise: the PRs footer moves `c=current  t=pin  +/-=tier` ahead of
+`O`/`R` so it survives narrow terminals; a live curses smoke test is still
+worth doing.
+
+## Status - 2026-10-08 - step: Slack review requests in "Assigned to me"
+
+Changed (`scripts/cb-agents-dash.py`): `fetch_all_prs()` runs the four `gh`
+searches plus `fetch_slack_review_prs()` and returns `(prs, gh_err, slack_err)`;
+it is used by `Dashboard._fetch_prs` and `--render --tab prs`. The Slack side
+searches `CB_AGENTS_REVIEW_CHANNELS` (via `slack.com/api/search.messages`, user
+token, last 10 days), parses "PR review request" posts (`parse_review_request`),
+keeps those listing `slack_user_id` as a reviewer, enriches each PR with one
+`gh pr view` and drops non-open ones. `merge_slack_assigned` folds them into
+`assigned` (skipping my own PRs and URLs already listed). `read_env_file` /
+`review_channel_config` read the keys from process env, else the workspace
+`.env` (`CB_AGENTS_ENV_FILE` overrides). `build_pr_rows` now dedupes every kind
+against earlier kinds. A Slack-only failure sets `prs_slack_error` (dim
+`slack: ...` status line) without blocking the gh result or its cache write.
+`.env` / `.env.example` gain `CB_AGENTS_REVIEW_CHANNELS`.
+
+Verified: `py_compile`; `test_dash_prs.py` (97 tests: env reader, parser, Slack
+fetch with fake API + gh runner, merge, `fetch_all_prs`, row dedupe, background
+fetch), `test_dash_nav.py`, `test_dash_auto_refresh.py`; `--render --tab prs`
+smoke with and without `.env` (outputs under `tmp/`).
+
+Compromise: no live Slack call was made (no `SLACK_USER_TOKEN` configured), so
+the real `search.messages` response shape is only covered by fakes. Channels are
+searched sequentially and the first Slack error stops the remaining channels.
+
+## Status - 2026-10-08 - step: incremental Slack review sync + Claude Code token
+
+Changed (`scripts/cb-agents-dash.py`): dropped `search.messages` (the Claude Code
+token lacks `search:read`) and the per-PR `gh pr view`. `slack_token()` takes
+`SLACK_USER_TOKEN` (env/.env) else `claude_code_slack_token()` (macOS keychain
+item `Claude Code-credentials`, or `~/.claude/.credentials.json`; read-only, no
+refresh, expiry reported). New store `~/.claude/aiw-agents-slack-reviews.json`
+(`CB_AGENTS_SLACK_REVIEWS_CACHE`): identity (`auth.test` + `auth.teams.list`,
+once), channel name -> ID + `last_ts`, requests naming me, PR metadata/state.
+`sync_slack_requests` reads `conversations.history` from `last_ts` (else
+now-10d), cursor-paginated, `team_id` on every call, and only advances
+`last_ts` after a channel was fully read. `refresh_slack_pr_state` copies
+metadata from the gh searches, else one batched GraphQL call (50 per call) for
+unknown/OPEN URLs; MERGED/CLOSED/MISSING are tombstoned until pruned.
+`PR_REFRESH_SECS` is now 180.
+
+Verified: `py_compile`; `test_dash_prs.py` (115), nav (36), auto-refresh (16).
+Live smoke with the keychain token: first run 4 Slack calls, second run only
+`conversations.history` with `oldest=last_ts`; 12 requests tracked, 4 open rows.
+
+Compromise: history is read once per message, so a post edited later to add me
+as a reviewer is missed until it ages out. An expired Claude Code token shows
+`slack: ... reconnect slack` and the stored rows stay visible (stale).
+
+## Status - 2026-10-08 - step: PR ↔ job links
+
+Changed (`scripts/cb-agents-dash.py`): jobs are linked to PRs from the sidecar
+(`prLinks` / `prUnlinks`), from a PR URL or `repo#N` in the job name/prompt, and
+from PR URLs the job itself typed or ran in its transcript (scanned off-thread,
+incrementally; cache `~/.claude/aiw-agents-pr-links.json`,
+`CB_AGENTS_PR_LINKS_CACHE`). Jobs tab: `PRs` column (first two, `MF#234`),
+`L` link/unlink via fuzzy picker (paste a URL for PRs outside the cache), `P`
+opens linked PRs. PRs tab: `▸/▾ [N jobs]` accordion (`e`/`E`/`←`), Enter/`v` on
+a job row open/peek it, `L` links a job (or unlinks the job row). `--render`
+paths carry the links; `--expand-prs`, `--prs-from-cache` added.
+
+Verified: `test_dash_pr_links.py` (38), prs (115), nav (36), devin (50);
+vitest `cb-agents` 160 pass / 8 pre-existing env failures (same on baseline).
+Real-data smoke: 279 transcripts scanned in ~1 s, 114 jobs linked to 121 PRs.
+
+Compromise: standup / priorities-canvas jobs link to every PR they mention
+(they typed the URLs), so they appear under many PRs; terminal jobs sort last
+in the accordion. Ideas and follow-ups: `docs/todos/todo-agents-pr-job-links.md`.
+
+## Status - 2026-10-08 - step: PR → Slack thread links + s hotkey
+
+Changed (`scripts/cb-agents-dash.py`): the Slack review sync now records a
+`threads` entry (`channel`, `ts`, `permalink`, `is_request`) for every PR URL
+posted in the configured review channels, not just requests naming me; a
+review-request post beats a plain mention, else the newest post wins.
+`attach_slack_threads` stamps `slack_permalink` / `slack_channel` / `slack_ts`
+onto every fetched PR dict (so they land in `aiw-agents-prs.json`), falling back
+to `requests`. `save_review_store(live_urls=)` keeps threads older than the
+10-day lookback while their PR is still open, and prunes nothing when the gh
+fetch failed. PRs tab: `s` opens the thread of the selected PR(s) (from a job
+row, its parent PR), rows with a known thread get a `💬` title prefix; help text
+updated.
+
+Verified: `py_compile`; `test_dash_prs.py` (126), pr-links (38), nav (36).
+
+Compromise: threads come only from top-level posts in the configured channels
+within the 10-day lookback (older threads are only retained, not discovered),
+and a plain mention is recorded as the thread when no review-request post
+exists. The sync is incremental from `last_ts`, so a store written before
+`threads` existed has every channel's `last_ts` reset on first load, which
+re-reads the 10-day window once to backfill threads.
+
+## Status - 2026-10-08 - step: w = full job name on the cursor row; names in the Add-to-group picker
+
+Changed (`scripts/cb-agents-dash.py`): `w` toggles full-name mode (jobs tab and
+zombie view, session-only). While on, the row under the cursor is drawn as a
+block when its name overflows the Name column: the first wrapped chunk sits in
+the Name column and the rest continue on the lines below at the same x, all in
+the cursor's reverse video; rows underneath shift down. When the Name column is
+narrower than 16 cells the whole name goes below the row at x=4 instead. Only
+the cursor row ever expands; chain/group headers and PR-tab rows are unchanged.
+`draw()` is now y-driven, `_clamp_scroll` keeps the whole block on screen, and
+`_on_mouse` maps clicks on continuation lines back to the cursor row. New pure
+helper `wrap_cells` (cell-accurate word wrap). Footer and `?` help updated.
+Ctrl-G "Add N job(s) to group" now lists the jobs being added under the title
+(`_pick_group(..., names=)`, `_picker_name_block`): full names, wrapped to the
+screen width, capped at 8 lines with "… and N more"; the picker's layout shifts
+down by that many lines.
+
+Verified: `test_dash_full_name.py` (13, new; wired into vitest `unit.test.ts`),
+groups (101), nav (36), prs (127).
+
+Compromise: the mode is not persisted between sessions. A single name that
+wraps to more than 7 lines in the picker collapses to "… and 1 more" (the cap
+only shows whole names).
+
+## Status - 2026-10-08 - step: state grouping lists jobs flat by status
+
+Changed: in `./cb agents`, the `state` grouping mode (`g` cycle) no longer folds
+user-defined job groups (collections). `_build_grouped_rows` skips
+`_fold_jobgroups` for `state`, so every job is a plain row under the section of
+its own state and each section count is the number of jobs in that state (a
+`working` job in a collection with `done` jobs used to appear under the `done`
+section and inflate its count). `state` sections are now ordered by
+`state_rank` (working, blocked, idle, open, running, stale, done, failed,
+stopped, unknown last) instead of first-seen order; rows inside a section keep
+the existing sort. `category` and `date` modes are unchanged.
+
+Verified: `test_dash_groups.py` (new: state mode flat/no jobgroup rows, section
+order follows `state_rank` with collapsed == expanded, date mode still folds).
+
+Compromise: collection headers are not shown at all in state mode, so a job's
+collection membership is only visible in the other grouping modes.
+
+## Status - 2026-10-08 - step: ↑ recalls prior prompts in the new-job editor
+
+Changed: in the new-job editor (n, Ctrl-N, d) ↑ on an empty box recalls the
+most recent launched prompt, shell-history style. While the recalled text is
+unedited, ↑/↓ on its first/last visual row step to older/newer prompts, and ↓
+past the newest empties the box; any edit leaves history browsing (a multi-line
+recall moves the cursor between rows first). Prompts are stored exactly as typed
+(`[CAT] ` prefix and `[image: …]` markers kept) in
+`~/.claude/aiw-agents-prompt-history.json` (`CB_AGENTS_PROMPT_HISTORY`), newest
+200, de-duplicated, recorded at launch for both Claude and Devin. `_edit_text`
+gained `history=`; hint line, `?` help and CLAUDE.md updated.
+
+Verified: `test_dash_editor_history.py` (new; wired into vitest `unit.test.ts`),
+plus the editor-adjacent suites (copy, unicode, flicker, groups, devin-input).
+
+Compromise: history only starts accumulating from this change - prompts of jobs
+launched earlier are not back-filled from transcripts. The history is shared
+between Claude and Devin launches.
+
+## Status - 2026-10-08 - step: live job activity: working / idle / stale
+
+Changed: the State column no longer trusts `state.json`. It is derived from live
+evidence: worker pid (daemon roster, or the Devin lock), the newest top-level
+`timestamp` in the transcript tail (incl. `subagents/agent-*.jsonl`, so background
+subagents count), shell descendants of the worker (a running tool), and tree CPU
+>= 10% of a core between polls. Effective states: working (output landing within
+90 s), blocked (idle but waiting on you), idle (worker alive, quiet), stale (state
+says active, no process). Age = time since last output, fine-grained (12s, 5m, 3h).
+Activity polls every 5 s (`CB_AGENTS_ACTIVITY_SECS`, 0 = off) without a full reload.
+The zombie view (`z`, `agents-cli zombies`) is idle/blocked/stale; active jobs are
+excluded. `agents-cli list --json` gained rawState / effectiveState / activity /
+lastOutputAt / bgActive; `--state` matches raw or effective state.
+
+Basis (measured): idle worker trees burn ~1.5% of a core; streaming is well above
+that. `state` / `tempo` / `inFlight` / `fan` are stale (a job with 15 "in-flight"
+fan tasks had been silent for 2 days) and are deliberately not used as evidence.
+
+Verified: `test_dash_activity.py` (47 tests, wired into vitest `unit.test.ts`),
+`test_cli_devin.py` (30); full `npx vitest run --project cb-agents` 174/174. Real
+data: raw running/done-with-worker rows come out idle, process-less blocked rows stale.
+
+Compromise: transcript mtime is unreliable (files are touched without new entries),
+so only top-level entry timestamps count (nested tool-result timestamps and ones
+>300 s in the future are ignored). A long silent think with no tool child drops to
+idle after 90 s. The first poll has no CPU delta. Each poll makes two `ps` calls
+because `build_mem_map` stays patchable.
+
+## Status - 2026-10-08 - step: vim mode in the prompt editor
+
+Changed: `_edit_text` (the one editor behind n / Ctrl-N / d / tag+rename / Jira
+editors) has an optional vim mode mirroring Claude Code's: a pure `VimEditor` state
+machine (modes, counts, motions, d/c/y operators, text objects, visual/V-LINE,
+registers, `u`, `.`, `jj`-style insert remaps). Starts in INSERT; Esc -> NORMAL, Esc
+again cancels (confirm still applies); Enter submits in every mode; j/k at the
+buffer edge recall prompt history. Mode tag and visual selection are drawn in
+`_draw_editor`; cursor shape switches. Toggle: Settings -> "Editor mode" (pref
+`editor_mode`), falling back to Claude's `editorMode` / `vimInsertModeRemaps` in
+`~/.claude/settings.json` (user file only).
+
+Verified: `test_dash_editor_vim.py` (wired into vitest `unit.test.ts`); editor-adjacent
+suites unchanged in normal mode.
+
+Compromise: `/` history search is not implemented (flashes a hint); `I` goes to the
+first non-blank like vim; `.` does not repeat visual-mode operators; cursor column is
+not remembered across j/k (no curswant); Ctrl-V block mode unsupported.
+
+## Status - 2026-10-08 - step: blocked > working > idle ordering within pin tiers
+
+Changed: jobs that need attention now display first inside each pin tier
+(current > pinned > rest): blocked, then working, then idle, then open, then
+everything else. `STATE_ORDER` now ranks blocked ahead of working, which also
+reorders the `state` sort, the `state` grouping sections, PR-tab job children, the
+link-a-job picker and the zombie view. The date, age and mem sorts apply a new
+`attention_rank` between tier and column key (stable two-pass, so the column order
+is kept within a rank). Job-group and PR-group members use the same rule via
+`_hoist_attention_members` (previously open/blocked/idle were hoisted but working
+stayed below done). `OPEN_STATES` is gone.
+
+Verified: `python3 -m py_compile`; `npx vitest run --project cb-agents` from the
+worktree. Updated expectations in `test_dash_activity.py`, `test_dash_groups.py`,
+`test_dash_pr_links.py` and `test_dash_pr_grouping.py`; new tests cover
+`attention_rank`, the date/age/mem hoist and the name/category/prs exemptions.
+
+Compromise: name, category and prs sorts deliberately keep their grouping order
+(alphabetical / per-PR) so a blocked job does not break up an alphabetical or
+per-PR list. `open` only appears when live activity is off, so in practice the
+order is blocked > working > idle.
+
+## Status - 2026-10-09 - step: current value next to Settings toggles
+
+Changed (`scripts/cb-agents-dash.py`): Settings menu items may carry a third
+element, a callable returning the current value, drawn dimmed after the label
+and re-read on every repaint. The "Editor mode" row now shows `vim` / `normal`,
+with `(default)` or `(from Claude Code settings)` when no dash pref is set, so
+the state is visible and updates in place after Enter toggles it.
+
+Verified: `test_dash_settings.py` (row value flips after the toggle) and
+`test_dash_editor_vim.py` (value label for all three sources).
+
+## Status - 2026-10-09 - step: "+ New group…" row in the Ctrl-G picker
+
+Changed (`scripts/cb-agents-dash.py`): the Ctrl-G "Add N job(s) to group"
+picker now ends with a `+ New group…` row (`_pick_group(..., allow_new=True)`).
+Like the ✕ remove row it is never filtered out, so with a query that matches
+nothing it is the only entry and Enter goes straight to it. Picking it returns
+`("new", query)`; the caller opens the usual "New group name" prompt with the
+filter text prefilled, then moves the jobs into the new group exactly as `G`
+does. The name prompt + duplicate check + move/write now live in
+`_new_group_from_prompt(ids, initial="")`, shared by `G` and Ctrl-G. When there
+are no groups to offer at all, Ctrl-G no longer flashes "press G" and instead
+opens the name prompt directly. `?` help and the guide updated.
+
+Verified: `test_dash_groups.py` (133, +9 new), vitest project `cb-agents`.
+
+## Status - 2026-10-09 - step: sort/group mode survives opening a job
+
+Changed (`scripts/cb-agents-dash.py`): opening a job exits the dash with
+`EXIT_HANDOFF` and the wrapper relaunches it, which reset sort and grouping to
+date/none every time. The Jobs tab now writes `sort_mode` / `group_mode` to the
+dash prefs (`_save_view_mode`, called from `_persist_view_mode` on `s`/Tab,
+header click and `_set_group_mode`) and `__init__` reads them back through
+`_load_view_mode`, which falls back to the defaults for unknown values. Same
+on-change pattern as expanded chains / collapsed groups; `--sort` / `--group`
+stay render-only.
+
+Verified: new `test_dash_view_mode.py` (10), `test_dash_group_picker.py` and
+`test_dash_pr_grouping.py` now patch `DASH_PREFS_FILE` where they drive the
+sort/group paths so the real prefs file is never written by tests; vitest
+project `cb-agents` 190/190.
+
+## Status - 2026-10-09 - step: whole chains in groups
+
+Changed (`scripts/cb-agents-dash.py`): a chain can only be in a group as a
+whole, and it stays one accordion inside the group. `_chain_ids_for_step` /
+`_chain_label_for_ids` / `_known_chain_names` now resolve chains from every
+loaded job via the new `_chains_by_name()` instead of the visible
+`ROW_CHAIN_HEADER` rows, so G / Ctrl-G on a step pulls in the whole chain in
+the category / date / state / pr groupings and under a filter too (before,
+only the one step moved there). `_fold_jobgroups` claims every step of a
+chain for the first group holding any of them, and the new `_member_rows`
+renders a chain inside an expanded group as a nested `ROW_CHAIN_HEADER`
+(indent 1) with `ROW_CHAIN_STEP` rows at indent 2 — steps in step order, not
+scattered by the open-first hoisting. New `_sync_chain_groups()` runs after
+`_sync_chain_tiers()` on every reload and `_apply_state`, writing groups.json
+so a step that starts into a grouped chain joins the group (first group
+holding a sibling wins; other groups drop the chain; empty groups are
+dropped). `row_indent` / `job_pr_row_parts` / the chain-header draw paths
+handle indent 2; `_insert_tier_separators` skips every indented row;
+`_group_id_at_cursor` walks back through the indented block to the group
+header (so `n` inside a nested chain joins the group and ← on a shut nested
+chain header collapses the group). The Ctrl-G picker lists a whole chain once
+as `⛓ name (N steps)` and flashes "Added chain (N steps) to …". `?` help and
+the guide updated.
+
+Verified: `test_dash_groups.py` (155, +22 new: nested rendering in none /
+category modes, whole-chain claim, step order, no separator inside a group,
+category-mode G, Ctrl-G moving a chain, `_sync_chain_groups` reload cases,
+`_group_id_at_cursor` / ← on nested chain rows), `test_dash_pr_grouping.py`,
+`test_dash_nav.py`, `test_dash_group_picker.py`, `test_dash_devin.py`,
+vitest project `cb-agents` (190). `--render` smoke on a scratch jobs dir: a
+group listing only step 2 of a 3-step chain shows the whole chain nested
+under the group header, in none and category grouping.
+
+## Status - 2026-10-09 - step: group tier comes from the group only
+
+Changed (`scripts/cb-agents-dash.py`): a job-group header is 🔥 / 📌 and
+sits in the current / pinned tier only when the group record in groups.json
+carries `current` / `pinned`. A member being current or pinned no longer
+hoists or marks the header, so `c` / `p` / `+` / `-` on a header can now
+visibly move a group out of the current or pinned tier (before, a current
+member kept the header there whatever the group's own flag said).
+`_jobgroup_header_row` reads only the group's flags; `prepare_rows` marks
+members `grouped` and `_tier` sorts a grouped job in its group's tier,
+ignoring its own flags, which is what places the header (the header sits at
+its first member). `_propagate_chain_tiers` also spreads `grouped` /
+`group_current` / `group_pinned` across a chain so an absorbed chain sorts
+with its group. Members keep their own glyphs and the within-group order is
+unchanged. Exceptions: the `state` grouping lists jobs flat, so `grouped` is
+not set there and jobs sort by their own tier; PR pseudo-groups have no flags
+of their own, so `_build_pr_group_rows` still derives header current / pinned
+from members.
+
+Verified: `test_dash_groups.py` (159; the two member-hoists-header tests
+inverted, +4 new: current / pinned member leaves the header standard, `c` on
+the header moves the group out of the current tier, chain step current does
+not hoist the group, state grouping keeps own-tier order),
+`test_dash_pr_grouping.py` (+1: PR headers still inherit member tier),
+vitest project `cb-agents` 190/190.
+
+## Status - 2026-10-09 - step: actions menu (.)
+
+Changed (`scripts/cb-agents-dash.py`): `.` opens an Actions menu on the Jobs
+and PRs tabs, a filterable command palette (the existing `_fuzzy_pick`) listing
+every action that applies to the cursor row or the selection, each with its
+hotkey; Enter runs it. The pure builders `job_action_entries(row, n_selected)`
+and `pr_action_entries(row, targets)` return `(label, key, method, args)`
+tuples, so the list follows the row kind (job, chain header, job group header,
+expanded PR row, collapsible group header; PR, issue, PR-job row), job state
+(Stop only while live, Archive only when finished) and the selection (bulk
+list). `Dashboard._action_menu` builds the title, shows the picker and calls
+the chosen method; Esc is silent. Footers gain `.=actions` and both help
+tables document the key. The Jira tab and zombie mode are untouched.
+
+`_fuzzy_pick(rank=True)` (used only by the menu) stable-sorts matches by `fuzzy_rank` (word prefix, then substring, then subsequence) so typing `pin` lands on "Toggle pin 📌"; other callers keep original order.
+
+Verified: `test_dash_actions_menu.py` (26), `test_dash_nav.py` (36),
+`test_dash_prs.py` (127), `py_compile`, vitest project `cb-agents`
+`-t "actions menu"` 1/1.
+
+## Status - 2026-10-09 - step: Ctrl-R redo in the vim prompt editor
+
+Changed (`scripts/cb-agents-dash.py`): `VimEditor` gained a redo stack. `u` pushes
+the current state onto it before popping undo, Ctrl-R (NORMAL mode) pops it back
+(pushing onto undo without `_snap`), and any new change through `_snap` clears
+it. An empty stack returns `"newest"`, which the host flashes as "Already at
+newest change". `_edit_text` routes raw byte 18 and the CSI-u / modifyOtherKeys
+form (`decode_csi_key == 18`) to the editor in NORMAL mode only; insert mode and
+non-vim editors still ignore Ctrl-R.
+
+Verified: `test_dash_editor_vim.py` (+4 engine tests, +4 host-loop tests incl.
+the CSI-u form and the insert-mode no-op), `py_compile`, vitest project
+`cb-agents` `-t "editor_vim"`.
+
+Compromise: vim's `U` (line undo) and insert-mode Ctrl-R (register insert) are
+not implemented.
+
+## Status - 2026-10-09 - step: Settings control for the `g` grouping cycle
+
+- [x] Settings → General has a "Grouping modes in g cycle" checklist (`_settings_group_cycle`, value shown via `group_cycle_summary`), backed by the same `pinned_group_modes` pref as the Group-by picker's ★ pins; `none` is always in the cycle. Help text updated; tests in `test_dash_group_picker.py`.
+
+## Status - 2026-10-09 - step: / search in the ? help overlay
+
+Changed (`scripts/cb-agents-dash.py`): new pure `help_lines(sections, query)` flattens the help sections and, with a query, keeps only rows whose section/key/description contain every term (case-insensitive substring via `search_matches`, `-word` excludes) and drops emptied sections. `_show_help` uses it: `/` starts typing (prompt on row 2 with a match count), Enter keeps the filter (`filter: …`), Esc clears it (a second Esc closes), Backspace/Ctrl-U edit, arrows/PgUp/PgDn/Home/End still scroll while typing, other keys are ignored while typing. Footers mention `/ search`; all three tab help tables gained a `/` row under "Elsewhere".
+
+Verified: `test_dash_help_search.py` (new), `test_dash_search.py`, `test_dash_jira_board.py`, `test_dash_jira_change.py`, `py_compile`, vitest project `cb-agents` `-t "help"`.
+
+## Status - 2026-10-09 - step: vim mode only in multiline editors
+
+Changed (`scripts/cb-agents-dash.py`): `_input_prompt` now passes `editor_mode="normal"` to `_edit_text`, so single-line edits (rename job/group/chain, new group, watch a ticket, Jira field edits, settings values) always use plain editing regardless of the vim pref. The pref still applies to the multiline editors (new-job prompt, Jira description, Jira comment). Settings label is now "Editor mode: vim keybindings in multiline prompts".
+
+Verified: `test_dash_editor_vim.py` (+3 tests in `TestInputPromptIgnoresVim`), `test_dash_settings.py`, `py_compile`, vitest project `cb-agents` `-t "editor vim"`.
+
+## Status - 2026-10-09 - step: tabs on their own row
+
+Changed (`scripts/cb-agents-dash.py`): the `1:Jobs  2:PRs  3:Jira` tabs moved off the title row onto their own row (`TABS_Y`); counts/opts/RAM/Claude stay on `TITLE_Y`. Main-screen rows are now named constants (`TITLE_Y`, `TABS_Y`, `MSG_Y`, `HEADER_Y`, `SEP_Y`, `ROWS_Y`) used by `draw`, `_draw_jira`, mouse routing, PgUp/PgDn and `_clamp_scroll`, so everything below the tabs shifted down one row. `draw` records `_tab_spans` and `_on_mouse` switches tab on a click of a tab label (zombie mode has no tabs). Sub-screen pickers keep their own layouts.
+
+Verified: existing y-offset tests moved to the constants (`test_dash_full_name.py` fixture height 12→13 to keep the same row capacity); new `TabRowTests` in `test_dash_jira.py` (tab row, zombie mode, click routing on Jobs and Jira); all dash `test_*.py` suites, `py_compile`, vitest project `cb-agents`.
+
+## Status - 2026-10-09 - step: Settings toggle for job-group clustering
+
+Changed (`scripts/cb-agents-dash.py`): Settings → General gained "Cluster jobs by their group" (`_settings_group_clustering`, value `on`/`off`), persisted in the dash prefs as `group_clustering` (default on; `_load_group_clustering`). Off makes every grouping mode treat job groups the way `state` already did: `prepare_rows(..., cluster_groups=False)` still stamps `group_name` / `group_current` / `group_pinned` but hands `None` to the row builders (no `_fold_jobgroups` headers) and leaves `grouped` False so tiers follow the job's own pin/current. New `group_column_shown(group_mode, cluster_groups)` drives both `_show_group_column` and `_load_view_mode`, so the Group column and the `group` sort key are available whenever clustering is off; turning clustering back on while sorted by group falls back to date (same as `_set_group_mode`). The `--render` CLI path reads the pref too. Help: the `S` rows mention group clustering and the "Job groups" section describes the toggle.
+
+Verified: `test_dash_groups.py` (`ClusteringOffTests`), `test_dash_view_mode.py` (`GroupClusteringPrefTests` + group-sort-kept case), `test_dash_settings.py` (`GroupClusteringToggleTests`; row indices shifted for the new General item), `test_dash_group_picker.py`, `test_dash_pr_grouping.py`, `py_compile`, `--render` smoke, vitest project `cb-agents` `-t "settings"`.
+
+- [x] Jobs tab: `<` / `>` (Ctrl-↑/↓ as alias) move the job, chain or group under the cursor within its importance tier (current > pinned > regular), switching to the new `manual` sort, which persists the order in `order.json` beside `pins.json` (`_action_move`, `_write_order`, `sorted_enriched_jobs`); tests in `test_dash_move.py`.
+
+## 2026-10-09 state grouping: done + stopped share one section
+
+Changed: in `./cb agents` with `group:state`, `stopped` jobs now sit under the
+`done` section instead of their own. `state_section()` (driven by
+`STATE_SECTION_MERGES`) is the key function for the state grouping; rows still
+show each job's own state in the State column, and the section's collapse id
+stays `state:done`. `failed` keeps its own section.
+
+Verified: `test_dash_groups.py` (new: stopped jobs land under `done` with the
+merged count, fold with `state:done`; section-order test updated).
+
+## Status - 2026-10-09 - step: section headers selectable
+
+Changed (scripts/cb-agents-dash.py): the category / date / state section
+headers (`_section_header_row` with a group_id) are now selectable, so the
+cursor lands on them and Enter/→/e/v toggle them like chain and job-group
+headers; ← collapses the section from its header or from a top-level row inside
+it and lands on the header (`_collapse_section`, `_section_id_at_cursor`).
+Clicking a header moves the cursor to it; the cursor header draws reversed.
+Space, copy and stop/archive/delete/pin ignore section headers
+(`_get_action_ids` returns `[]`), and `_jump_cursor` does not count them. The
+"No PR" header stays non-selectable. Actions-menu key label, menu title and a
+"Section headers" help section updated.
+
+Verified: test_dash_groups.py, test_dash_nav.py, test_dash_actions_menu.py,
+test_dash_pr_grouping.py, test_dash_help_search.py, test_dash_move.py,
+`npx vitest run --project cb-agents`.
+
+## Status - 2026-10-09 - step: PRs section in Settings
+
+Changed (scripts/cb-agents-dash.py): the Settings menu (`_action_settings`)
+has a "PRs" section between General and Jira holding "Min PR link confidence"
+and "Repo abbreviations", which used to sit under General. The Jira help's
+`S` row lists the three sections. Jira item indices are unchanged; the
+editor-mode and open-new-jobs rows moved up two.
+
+Verified: test_dash_settings.py (row indices updated), test_dash_jira*.py,
+test_dash_group_picker.py, test_dash_editor_vim.py,
+`npx vitest run --project cb-agents` (settings tests green; the attach PTY,
+editor-copy and Jira-client failures are sandbox-only).
+
+## Status - 2026-10-09 - step: i = original prompt modal; Name column can show prompts
+
+Changed (`scripts/cb-agents-dash.py`, `scripts/cb-agents-helper.py`): `i` on a job row opens a read-only scrollable modal (`_action_view_prompt`) with two sections, "Original prompt" and "Name"; `y` copies the prompt, q/Esc/←/h close, mouse off so drag-select works. Settings → General gained "Name column: given name / original prompt" (dash pref `name_display`, `"name"` default or `"prompt"`): in prompt mode `apply_name_display` relabels job rows (not chain/group headers) with `prompt_label` (first line of the prompt via `name_from_prompt`, re-prefixed with the row category) after `prepare_rows` / `_zombie_rows` / `--render` build them, stashing the stored name in `row["given_name"]`; the modal then leads with the name, and the actions-menu label flips to "View given name". Writers that persist a name (`_action_archive`, `_archive_devin_row`, `_action_rename` initial) read `given_name(row)` so the prompt line is never written to disk. Rows carry `intent` (enrich_job → `_make_job_row`); Devin sessions get it from `devin_first_prompt` in `list_devin_sessions` (now iterating the cursor so it stops at the first user-input node) via `devin_session_to_job`. `d` duplicate prefers `intent` over the transcript.
+
+Verified: `test_dash_name_display.py` (new, 26 tests), `test_dash_devin_input.py` (+2, good-title test now asserts intent), `test_dash_full_name.py`, `test_dash_actions_menu.py`, `test_dash_help_search.py`, `test_dash_nav.py`, `test_dash_groups.py`, `test_cli_devin.py`, `py_compile`. `test_dash_settings.py` has 2 failures that are identical on the base commit (row positions after the group-clustering item).
+
+## Status - 2026-10-09 - step: vim mode fixes
+
+Changed (`scripts/cb-agents-dash.py`, `VimEditor` + `_edit_text`): word motions ported from vim's `fwd_word`/`end_word`/`bck_word`/`bckend_word` (empty lines are words, `dw`/`d2w` stop at end of line, new `ge`/`gE`); exclusive-linewise adjustment (`dw`/`db`/`d}`/`d{`) and the charwise-to-linewise rule for `d`; `G`/`gg` land on the first non-blank; counted `$` and `2dd`/`2yy`/`2cc`/`2>>` failing on the last line; `X`; visual `D X Y C S R`, counted `V2>`, cursor on the newline (`v$`, `vl`), `ip`/`ap` (switch to V-LINE), `J` line counting, linewise-register paste over a charwise selection; paste cursor/body fixes; `J` spacing rules, one undo per `NJ`, `gJ`; `f,` remembered even when it fails; bracket objects search forward on the line; `{ }` and `ip`/`ap`; `aw`/`iw` counts and indent handling; `gu`/`gU`/`g~` (motions, text objects, doubled); swallowed `"x`, `"_`, `m?`, `q?`, `@?`, `` `? ``, `'?`, `z?`, `Z?`, `[?`, `]?`; counted `i a I A o O`; `N.` replaces the count; `.` now repeats visual-mode operators; curswant for `j`/`k`; insert-mode Backspace/Ctrl-W go through the engine (one undo, `.`-aware); single-line mode never gets a newline. `_edit_text`: Ctrl-W / Alt-Backspace / Shift-Backspace are ignored outside INSERT (they edited without an undo snapshot), Shift-Space is `l` in NORMAL, arrow history recall snapshots like `j`/`k`. Also `>j`/`<j` shift by motion, `ygg`/`yk` move the cursor to the range start, `cb`/`dh` at the start of the buffer fail like vim, `S` honours its count, V-LINE `iw`/`aw`/quote/bracket objects switch to V. These supersede the earlier compromises about `.` and visual mode and about curswant.
+
+Verified: `test_dash_editor_vim.py` (+103 tests: engine per section and `_edit_text` host loop), `tmp/vimprobe/fuzz.py` seeds 1-2 (0 failures), differential harness against real vim 9.1 (`tmp/vimprobe/diff_vim.py`: 5406 -> 1861 of 28458 cases differ; the rest are harness artifacts or the compromises below), vitest project `cb-agents` `-t "editor"`. One existing assertion changed: `jk` from column 2 now returns to column 2 (curswant) instead of column 1.
+
+Compromise: sentence motions `(`/`)`, `dv`/`dV` motion forcing, `aw`/`iw` crossing lines and on empty lines, a visual `iw`/`aw` does not extend an existing selection, `ap` on trailing blank lines, `d2$` landing on an empty line, `de` on empty lines, `gu`/`gU`/`g~` doubled forms leave the cursor on the first line start (vim keeps its own column rule), `3J` on too few lines joins what exists, block visual, insert-mode Ctrl-R, counts on `ip`/`ap`, `gq`/`gw` swallowed.
+
+## Status - 2026-10-09 - step: `w` explains why the cursor row didn't change
+
+Changed (`scripts/cb-agents-dash.py`): `_action_toggle_full_name` now appends a hint from the new `_full_name_hint` when turning the mode on and the cursor row has nothing to expand: not a job row (or no rows) → "move to a job row to see its full name"; name cut at creation with no recovered `full_name` (e.g. Devin rows without an intent) → "this name was cut at creation and the full text wasn't recorded"; name already fits → "this name already fits; move to a [+] row to expand one". Overflowing rows keep the plain "Full names: on". Cursor-only semantics unchanged.
+
+Verified: `test_dash_full_name.py` (+4 hint tests), `py_compile`, vitest project `cb-agents` `-t full_name`.
+- [x] Ctrl/Cmd-arrow bindings for job moves were rejected as the primary keys: macOS grabs Ctrl-↑/↓ (Mission Control / App Exposé) and iTerm2 does not forward Cmd-arrows, so `<` / `>` are the keys and the Cmd (`[1;9A`) mapping was dropped.
+
+## Status - 2026-10-09 - step: Run column (time actually working)
+
+Changed: new `Run` column after Age (hideable, sortable via header click / `s`, listed
+in the column picker) showing how long the agent has actually been working: the sum of
+its turns, not time since creation. A turn starts at a user prompt and ends at the last
+timestamped entry before the next prompt; the open (last) turn ends at `now` while the
+job's live activity level is working, otherwise at its own last entry, so waiting on
+you never counts. Claude: `transcript_turns` (incremental JSONL parse, cached per path
+by offset + `(mtime, size)`); Devin: `devin_transcript_turns` (steps with
+`source == "user"` start turns). Chain / job-group headers show the sum of their
+members. No transcript renders `-`. Computed in `build_live_map` via
+`build_run_map`, deliberately outside `job_activity` so `agents-cli list` / `zombies`
+do not pay the parse cost. Help overlay explains the column.
+
+Basis (measured): slash-command launches (`<command-message>…<command-name>`) are real
+turn starts, so SKIP_PROMPT_PREFIXES filtering is not reused; tool_result user entries,
+`isMeta` and `isSidechain` entries only extend the open turn. First full pass over 282
+jobs takes ~2 s off-thread; later polls only read appended bytes (~0.1 s).
+
+Verified: `test_dash_activity.py` (+turn parsing, job_run_secs, format, dash wiring),
+`unit.test.ts` header / hit-test / row-alignment updates, `test_dash_pr_links.py`
+hidden-column offset, `test_dash_devin.py`, `test_dash_nav.py`; real-data smoke over
+all current jobs incl. Devin sessions.
+
+Compromise: up to `ACTIVITY_WINDOW_SECS` (90 s) over-count per turn, because the open
+turn is extended to now while the job still reads as working. Silent harness-side
+waits with no transcript entry (e.g. a long bash tool call) count only while the tool
+shell / cpu evidence keeps the level active.
+
+## Status - 2026-10-09 - step: ⌥←/⌥→ in the vim prompt editor
+
+Changed (`scripts/cb-agents-dash.py`, `_edit_text`): the vim-mode rule that replays a batched "Esc + NORMAL keys" sequence one key at a time now exempts `ESC b/f/B/F` (iTerm2's ⌥←/⌥→), like it already did for ⌥⌫ and ⌥⏎. Before, ⌥← dropped the editor into NORMAL (so →/⇧→ then stopped one short of the line end) and a second ⌥-arrow in NORMAL was read as Esc and cancelled the new-job prompt.
+
+Verified: `test_dash_editor_vim.py` (+3 in `TestBatchedEscape`), `py_compile`, vitest project `cb-agents` `-t "editor vim"`.
+
+## Status - 2026-10-09 - step: queued-after-job chains (queue.json + chain editor)
+
+Added (`scripts/cb-agents-helper.py`, `scripts/cb-agents-dash.py`): jobs that run only after other jobs finish. Entries live in `~/.claude/jobs/queue.json` (`id`, `after` list, `backend`, `category`, `name`, `prompt`, `cwd`, `group_id`, `paused`, `error`); a detached pid-locked `cb agents-cli queue-watch` (spawned by the dash whenever something is pending) polls every 5 s and launches an entry once every parent is finished. Finished = Claude `done` / `stopped` / `output` written, Devin session stopped, or idle and unchanged for 2 min (`blocked` is waited on). A `failed` parent holds the entry with `parent <id> failed`; a missing parent with `parent job not found`. Devin works on both ends (parent lookup via `sessions.db`, child launched through the detached tmux path).
+
+Dash: `A` queues a Devin session after the cursor job (or after every selected job / queued row), Ctrl-Alt-A a Claude job; `↳ queued` rows sit under their first parent (siblings = parallel, nested = sequential). On a queued row: Enter launch now, `x` remove (selection ok), `p` pause/resume (selection ok), `<`/`>` reorder siblings, `}`/`{` nest / un-nest, Ctrl-R rename, `i` edit prompt, `v` view, `B` switch Claude ↔ Devin, Space select. `C` opens the chain editor (full-screen tree with the same edits; `a`/`c` add steps, Tab/Shift-Tab nest). CLI: `agents-cli queue [--rm|--pause|--resume ID] [--json]`; `doctor` reports orphaned / failed entries.
+
+Verified: `tests/cb-agents/test_dash_queue.py` (136), `test_dash_actions_menu`, `test_dash_help_search`, `test_dash_move`, `test_dash_nav`; `--render` and `agents-cli queue` against a temp jobs dir. Not yet run through a real terminal: the chain editor and the `}`/`{`/Ctrl-Alt-A chords.
+
+## Status - 2026-10-09 - step: Z pauses / resumes jobs
+
+Changed (`scripts/cb-agents-helper.py`, `scripts/cb-agents-dash.py`): `Z` freezes the job under the cursor or the selection with SIGSTOP and resumes it with SIGCONT. "paused" is derived from `ps` (stat starting with `T`, new `stopped` flag in `read_process_table`), never stored, so it survives dash restarts. Pause targets (`pause_targets`): Claude = the children of the daemon's `bg-pty-host` (the session subtree; the host keeps running), Devin = the `devin` frontend's whole tree (the `devin acp` lock holder when orphaned). A paused job gets activity level / state `paused` (blue, sorted after running, not a zombie), and a queued dependent keeps waiting on a paused parent. `Z` on a mixed selection pauses the running rows; once all are paused it resumes them. Enter / K / x on a paused job resume it first (a frozen process ignores `claude stop` / SIGTERM and shows a dead attach screen). CLI: `agents-cli pause <id>…` / `resume <id>…` (`pause_resume_ids`).
+
+Basis (measured): freezing the whole tree including the pty host stopped the daemon's heartbeat; after ~2m10–2m30s the daemon killed the frozen processes and re-hosted the session on a new pid (roster pid changed, in-flight turn lost, session back at an idle prompt). Freezing only the pty host's children with the host running: no respawn in 3.5 min, `claude agents --json` kept working, SIGCONT brought the session back, and `claude stop` then returned in 0.45 s.
+
+Verified: `test_dash_pause.py` (new), `test_dash_activity.py` (+stat column, pause targets / tree order / paused level), `test_dash_queue.py` (paused parents), `test_dash_devin.py`, `test_dash_actions_menu.py`, `test_dash_help_search.py`, vitest project `cb-agents`; real smoke on a throwaway `claude --bg` job (`tmp/pause-smoke.log`): host `S`, session subtree `T`, `list` shows `paused`, roster pid unchanged after 150 s, resume restores `S`.
+
+Compromise: an API request that was mid-stream during a long pause is dead on resume and relies on the backend's own retry. Devin pause was checked structurally only (frontend / backend tree, unit tests), not over a long pause.
+
+## Status - 2026-10-09 - step: sorting in the actions menu (.)
+
+Changed (`scripts/cb-agents-dash.py`): the `.` Actions menu can be re-sorted with Tab, the same gesture as the group picker: `ACTION_MENU_SORTS = ("menu", "name", "key")` — `menu` is the hand-written builder order, `name` label A→Z, `key` by hotkey via `hotkey_sort_key` (base key first so `g`, `G` and `Ctrl-G` sit together, lower before upper, unmodified before modified, named keys such as Enter / ← after every single-character key). `sort_action_entries` is the pure ordering; `_fuzzy_pick` gained `sort_modes` / `sort_mode` / `sorter` / `on_sort`: the sorter sets the base order before filtering, so with a query the `fuzzy_rank` tiers still win and the sort only orders within a tier; a dim ` sort: … (Tab switches to …)` line sits under the query bar and Tab keeps the cursor on the same entry across the re-sort. Other `_fuzzy_pick` callers are untouched (Tab stays ignored there). The mode is `action_menu_sort` in the dash prefs (`_load_action_menu_sort` / `_save_action_menu_sort`, default `menu`, unknown values fall back) because opening a job relaunches the dash. Both help tables' `.` rows mention it.
+
+Verified: `test_dash_actions_menu.py` (38: `SortEntriesTests`, `ActionMenuSortPrefTests`, `SortPickerTests` with `DASH_PREFS_FILE` patched to a tempfile), `test_dash_group_picker.py` (32), `test_dash_pr_links.py` (47), `test_dash_view_mode.py` (18), `py_compile`, vitest project `cb-agents` `-t "actions menu"`. Not yet opened in a real terminal.
+
+## Status - 2026-10-09 - step: PR #27 review findings
+
+Devin Review findings on [PR #27](https://github.com/cloudbeds/ai-workspace/pull/27), all in `scripts/cb-agents-dash.py` unless noted, with the commit that closed each:
+
+- [x] Older Slack review requests disappear - `_sync_channel` advanced `last_ts` past unread pages - `d7809de`
+- [x] Same-size Devin updates lose PR links - `scan_transcript_pr_urls` skipped rewrites that kept the byte size - `d7809de`
+- [x] Jira settings hidden on short terminals - Settings rows drawn under the footer, selectable but invisible - `d7809de`, `6e1b194`
+- [x] PR-group actions fail silently - group actions offered on PR pseudo-group headers - `3737c28`
+- [x] Selected PR actions target the wrong row - PR actions acted on the cursor job instead of the selected PR - `3737c28`
+- [x] Issue rows offer unusable job linking - "Link a job" offered for an issue-only selection - `3737c28`
+- [x] Undated jobs refuse to stay collapsed - `_persist_collapsed_sections` dropped the `(no date)` fold - `acb723b`
+- [x] Page keys stall on seven-row terminals - PgUp / PgDn passed 0 to `_move_cursor` - `acb723b`
+- [x] Saved order ignored in rendered output - `--render --sort manual` omitted `manual_order` - `acb723b`
+- [x] PR batches stop after one job - `open_new_jobs` handed off during the first `_launch_job` of a batch - `638a331`
+- [x] Hidden Group column remains sortable - `_show_group_column` now honours `hidden_columns`
+- [x] Repeated insert drops the wrong character - `_restart_insert_if_moved` resets the typed buffer when the cursor moves inside an insert
+
+Review thread (`scripts/cb-agents-helper.py`, `launch_queued`): the queue watcher and the dash both wrote `aiw-agents-meta.json` and `groups.json` whole with plain `open(..., "w")`, so a timer reload mid-write could raise `JSONDecodeError` and a dash save could drop the watcher's category / group membership.
+
+- [x] `save_sidecar` / `write_groups` write tmp + `os.replace`; `meta_lock(jobs_dir)` (flock on `meta.lock`, same shape as `queue_lock`) wraps the watcher's writes in `launch_queued` and `add_job_to_group` - `89e9f97`
+- [x] Dash writes go through `_save_sidecar` / `_save_groups`, which re-read under the lock and fold in entries added since the last `reload()`; `_sidecar_seen` / `_groups_seen` snapshots keep the dash's own pops and ungroups from being resurrected - `9ebccc2`, `b66faa6`
+
+Verified: `test_dash_queue.py` (tmp-file / round-trip, lock held across both watcher writes), `test_dash_groups.py` (`SharedMetaWriteTests`: merge, deletion respected, group merge, rename adopts merged jobs, removal respected), vitest project `cb-agents` (197) - `72ac16f`, `ff33d24`.
+
+## Status - 2026-10-10 - step: Username setting
+
+Changed (`scripts/cb-agents-dash.py`, `scripts/cb-agents-helper.py`): Settings
+(`S`) gets a first "Username (GitHub / Slack handle)" row showing the saved
+value (or "not set"). Enter prompts (Esc cancels, blank clears) and saves
+`username=` into the workspace `.env` (honours `CB_AGENTS_ENV_FILE`), also
+filling `github_username=` when that is unset. New helpers `write_env_values`
+(in-place dotenv update, comments/other keys untouched, new files mode 0600),
+`username`, `save_username`. `.env.example` and CLAUDE.md updated.
+
+`scripts/setup/setup.sh` `setup_env` now updates `.env` in place via
+`env_get`/`env_set` (`scripts/setup/_env-utils.sh`) instead of rewriting it
+with four keys, so existing keys and comments survive; it also prompts for
+`username` and `slack_user_id`. Tests: vitest project `setup-env`.
+
+Verified: `test_dash_username.py` (new), `test_dash_settings.py` (indices
+shifted for the new first item).

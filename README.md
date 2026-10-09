@@ -199,9 +199,20 @@ You don't need all of these. Select only what you work with — the setup script
 | `bin/mfd phpcs` / `phpstan` | Code style and static analysis |
 | `bin/mfd logs` | View container logs |
 
+## Agent Dashboard
+
+`./cb agents` is a terminal dashboard for Claude Code background jobs and Devin sessions. It has grown a lot of keys, so there is a guide:
+
+- **[cb agents field guide](https://claude.ai/code/artifact/11c80ea9-43f4-4206-b617-aad97b60eb35)** (dated 2026-10-07) — keys, table columns and states, `./cb bg`, `./cb agents-cli`, where state lives, troubleshooting
+
+Press `?` inside the dashboard for the key list that matches the code you are running.
+
+The guide's source is `docs/reference/cb-agents-guide.html`. To update it, edit that file, bump the date in the header stamp, and republish it to the same artifact URL (pass the URL as `url` to the Artifact tool).
+
 ## Documentation
 
 - **[CLAUDE.md](./CLAUDE.md)** — Full architecture, Module Federation, coding standards, cross-cutting concerns
+- **[cb agents field guide](https://claude.ai/code/artifact/11c80ea9-43f4-4206-b617-aad97b60eb35)** — How to use the `./cb agents` dashboard (dated 2026-10-07)
 - **`.claude/repo-details.md`** — Generated per-repo reference for your selected repos
 - **`docs/investigations/`** — Research documents and architectural decisions
 - **Individual repo CLAUDE.md files** — Detailed repo-specific guidance (in `repos/<name>/CLAUDE.md`)

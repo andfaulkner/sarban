@@ -17,6 +17,14 @@
 
 set -euo pipefail
 
+if (( BASH_VERSINFO[0] < 4 )); then
+  for _b in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+    [[ -x "$_b" ]] && exec "$_b" "$0" "$@"
+  done
+  echo "[standup] ERROR: bash >= 4 required (found $BASH_VERSION). Install with: brew install bash" >&2
+  exit 1
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$SCRIPT_DIR/.." && pwd)"
 CLAUDE_DIR="$ROOT_DIR/.claude"
@@ -891,16 +899,28 @@ fi
 
 slack_messages_section=""
 slack_blocker_section=""
+slack_mcp_queries_section=""
+
+slack_window_days() {
+  local epoch="$CUTOFF_EPOCH" today_epoch
+  today_epoch=$(date -u '+%s')
+  while (( epoch <= today_epoch )); do
+    date -u -r "$epoch" '+%Y-%m-%d'
+    epoch=$((epoch + 86400))
+  done
+}
+
+slack_blocker_query() {
+  echo "from:<@$1> after:$(date -u -r "$((CUTOFF_EPOCH - 86400))" '+%Y-%m-%d') blocked"
+}
+
 if [[ -n "$slack_user_id" && -n "$SLACK_USER_TOKEN" ]]; then
   info "Searching Slack for messages in window..."
   mkdir -p "$TMPDIR_STANDUP/slack"
 
-  slack_day_epoch="$CUTOFF_EPOCH"
-  today_epoch=$(date -u '+%s')
   slack_day_pids=()
   day_count=0
-  while (( slack_day_epoch <= today_epoch )); do
-    day_str=$(date -u -r "$slack_day_epoch" '+%Y-%m-%d')
+  while IFS= read -r day_str; do
     (
       query="from:<@${slack_user_id}> on:${day_str}"
       encoded_query=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$query")
@@ -915,8 +935,7 @@ if [[ -n "$slack_user_id" && -n "$SLACK_USER_TOKEN" ]]; then
     ) &
     slack_day_pids+=($!)
     day_count=$((day_count + 1))
-    slack_day_epoch=$((slack_day_epoch + 86400))
-  done
+  done < <(slack_window_days)
   for pid in "${slack_day_pids[@]}"; do
     wait "$pid" 2>/dev/null || true
   done
@@ -941,9 +960,7 @@ for m in data.get("messages", {}).get("matches", []):
   done
 
   if [[ "$day_count" -gt 0 ]]; then
-    blocker_day=$((CUTOFF_EPOCH - 86400))
-    blocker_day_str=$(date -u -r "$blocker_day" '+%Y-%m-%d')
-    blocker_query="from:<@${slack_user_id}> after:${blocker_day_str} blocked"
+    blocker_query=$(slack_blocker_query "$slack_user_id")
     blocker_encoded=$(python3 -c "import urllib.parse, sys; print(urllib.parse.quote(sys.argv[1]))" "$blocker_query")
     blocker_resp=$(curl -sf -H "Authorization: Bearer $SLACK_USER_TOKEN" \
       "https://slack.com/api/search.messages?query=${blocker_encoded}&sort=timestamp&count=50" \
@@ -975,8 +992,14 @@ for m in data.get("messages", {}).get("matches", []):
   else
     slack_status_line="Slack: ok"
   fi
+elif [[ -n "$slack_user_id" ]]; then
+  while IFS= read -r day_str; do
+    slack_mcp_queries_section+="from:<@${slack_user_id}> on:${day_str}"$'\n'
+  done < <(slack_window_days)
+  slack_mcp_queries_section+="$(slack_blocker_query "$slack_user_id")"$'\n'
+  slack_status_line="Slack: not configured (no SLACK_USER_TOKEN in .env — Slack MCP queries emitted for the skill)"
 else
-  slack_status_line="Slack: not configured (set slack_user_id and SLACK_USER_TOKEN in .env, or the skill will use the Slack MCP)"
+  slack_status_line="Slack: not configured (slack_user_id and SLACK_USER_TOKEN both missing in .env)"
 fi
 
 # ─── Assemble the data payload ───────────────────────────────────────────────
@@ -1065,6 +1088,12 @@ if [[ -n "$slack_blocker_section" ]]; then
   DATA_PAYLOAD+=""$'\n'
   DATA_PAYLOAD+="=== Slack Blocker Signals ==="$'\n'
   DATA_PAYLOAD+="$slack_blocker_section"$'\n'
+fi
+
+if [[ -n "$slack_mcp_queries_section" ]]; then
+  DATA_PAYLOAD+=""$'\n'
+  DATA_PAYLOAD+="=== Slack MCP Queries To Run ==="$'\n'
+  DATA_PAYLOAD+="$slack_mcp_queries_section"
 fi
 
 if [[ -n "$gh_events_section" ]]; then

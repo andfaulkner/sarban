@@ -157,7 +157,7 @@ describe('form field encoding via reservation-api', () => {
     expect(mockFetchJson).toHaveBeenCalledWith(
       'hotels.cloudbeds-stage.com',
       '/connect/reservations/get_reservations',
-      { property_id: '177070', 'roomsData[0]': 'room_numbers', iDisplayLength: '5', iDisplayStart: '0' },
+      { property_id: '177070', 'propertyIds[]': '177070', 'roomsData[0]': 'room_numbers', iDisplayLength: '5', iDisplayStart: '0' },
     );
   });
 

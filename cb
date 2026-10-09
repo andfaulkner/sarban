@@ -114,10 +114,12 @@ COMMANDS=(
   "regenerate-api-routes:Regenerate the API route map (scans all repos, ~30 min):recreate-api-routes/regenerate-api-route-map.sh"
   "rebuild-frontend:Rebuild all MFE Docker containers (clears cache, restarts):rebuild-frontend.sh"
   "docker-monitor:Real-time Docker container monitor TUI (stats, logs, actions):docker-monitor/bin/docker-monitor.js"
-  "chain:Run a sequence of Claude prompts as chained background agents:claude-chain"
-  "agents:Interactive agent dashboard TUI:cb-agents"
-  "agents-cli:Manage background agents (list, tag, archive, restore, zombies):cb-agents"
-  "bg:Launch a categorized background agent (CAT name prompt):bg"
+  "chain:Run a sequence of prompts as chained background agents (Claude, or Devin with --devin):claude-chain"
+  "agents:Interactive agent dashboard TUI (Claude jobs and Devin sessions):cb-agents"
+  "agents-cli:Manage Claude jobs and Devin sessions (list, tag, archive, restore, zombies):cb-agents"
+  "prs:Print the PRs tab with linked jobs (from cache; --filter Q to narrow):cb-agents-dash.py"
+  "jira:Print your Jira board by column (from cache; --filter Q, --hyperlinks always|never):cb-agents-dash.py"
+  "bg:Launch a categorized background agent ([--devin] CAT name prompt):bg"
   "help:Show this help message:"
 )
 
@@ -220,6 +222,12 @@ run_command() {
     agents-cli)
       exec "$SCRIPTS_DIR/cb-agents" "$@"
       ;;
+    prs)
+      exec python3 "$SCRIPTS_DIR/cb-agents-dash.py" --render --tab prs --prs-from-cache --expand-prs "$@"
+      ;;
+    jira)
+      exec python3 "$SCRIPTS_DIR/cb-agents-dash.py" --render --tab jira --jira-from-cache "$@"
+      ;;
     bg)
       exec "$SCRIPTS_DIR/cb-bg" "$@"
       ;;
@@ -299,7 +307,7 @@ show_help() {
   _row standup       "Generate daily standup write-up (accepts day name or N days back)"
   _row briefing      "Morning standup briefing (--install to set up 8:15 AM daemon)"
   _row post-pr       "Post a PR to Slack with tagged reviewers"
-  _row chain         "Run a sequence of Claude prompts as chained background agents"
+  _row chain         "Run a sequence of prompts as chained background agents (Claude, or Devin with --devin)"
   echo ""
   echo -e "  ${BOLD}Staging${RESET}"
   _row create-reservation "Create a reservation on a staging property"
@@ -311,9 +319,11 @@ show_help() {
   _row regenerate-api-routes "Regenerate docs/reference/api-route-map.md (~30 min)"
   echo ""
   echo -e "  ${BOLD}Agents${RESET}"
-  _row agents     "Interactive agent dashboard TUI (Enter/→/click opens job, n=new, p=pin)"
-  _row agents-cli "Manage background agents (list, tag, archive, restore, zombies)"
-  _row bg         "Launch a categorized background agent (cb bg CAT \"name\" prompt)"
+  _row agents     "Interactive agent dashboard TUI for Claude jobs + Devin sessions (Enter/→/click opens, n=new, p=pin, G=group)"
+  _row agents-cli "Manage Claude jobs + Devin sessions (list, tag, archive, restore, zombies)"
+  _row prs        "Print the PRs tab with linked jobs from the cache (cb prs --filter foo)"
+  _row jira       "Print your Jira board by column from the cache (cb jira --filter 'proj:PAYM')"
+  _row bg         "Launch a categorized background agent (cb bg [--devin] CAT \"name\" prompt)"
   echo ""
   echo -e "  ${BOLD}Testing${RESET}"
   _row test "Run workspace tests (pass vitest args, e.g. --project clone-repos)"
@@ -361,9 +371,9 @@ interactive_select() {
     "create-pbl|Create a Pay By Link on a staging property|create-pbl|Staging"
     "regenerate-context|Regenerate stale repo-details.md and integration-map|regenerate-context|Docs"
     "regenerate-api-routes|Regenerate API route map (scans all repos, ~30 min)|regenerate-api-routes|Docs"
-    "chain|Run a sequence of Claude prompts as chained background agents|chain-pick|Productivity"
+    "chain|Run a sequence of prompts as chained background agents (Claude, or Devin with --devin)|chain-pick|Productivity"
     "agents|Interactive agent dashboard TUI|agents|Productivity"
-    "bg|Launch a categorized background agent|bg|Productivity"
+    "bg|Launch a categorized background agent (Claude, or --devin)|bg|Productivity"
     "test|Run workspace tests|test|Testing"
   )
 
@@ -755,7 +765,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"

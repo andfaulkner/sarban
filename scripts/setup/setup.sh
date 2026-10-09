@@ -42,23 +42,25 @@ ok()    { echo -e "${GREEN}✔${RESET} $*"; }
 
 # ─── Phase 0: Environment setup ──────────────────────────────────────────────
 
+# prompt_env_value LABEL CURRENT DETECTED — ask with the current .env value
+# (else the detected one) as the default; Enter keeps the default.
+prompt_env_value() {
+  local label="$1" default="${2:-$3}" answer
+  printf '  %s [%s]: ' "$label" "$default" >&2
+  read -r answer
+  echo "${answer:-$default}"
+}
+
 setup_env() {
   local env_file="$WORKSPACE/.env"
   local env_example="$WORKSPACE/.env.example"
 
   [[ ! -f "$env_example" ]] && return
 
-  # Load existing values for defaults (safe parsing, no source)
-  local cur_full_name cur_email cur_github_username cur_slack_webhook_url
+  echo ""
+  echo -e "${BOLD}Environment Configuration${RESET}"
   if [[ -f "$env_file" ]]; then
-    cur_full_name=$(grep '^full_name=' "$env_file" 2>/dev/null | cut -d= -f2-)
-    cur_email=$(grep '^email=' "$env_file" 2>/dev/null | cut -d= -f2-)
-    cur_github_username=$(grep '^github_username=' "$env_file" 2>/dev/null | cut -d= -f2-)
-    cur_slack_webhook_url=$(grep '^slack_webhook_url=' "$env_file" 2>/dev/null | cut -d= -f2-)
-
-    echo ""
-    echo -e "${BOLD}Environment Configuration${RESET}"
-    echo -e "${DIM}.env already exists — reconfigure?${RESET}"
+    echo -e "${DIM}.env already exists — reconfigure? (other keys are kept as-is)${RESET}"
     echo -n "  [y/N] > "
     local answer
     read -r answer
@@ -67,9 +69,7 @@ setup_env() {
       *) ok "Keeping existing .env"; return ;;
     esac
   else
-    echo ""
-    echo -e "${BOLD}Environment Configuration${RESET}"
-    echo -e "${DIM}Setting up .env from template...${RESET}"
+    echo -e "${DIM}Creating .env (see .env.example for every supported key)...${RESET}"
     echo ""
   fi
 
@@ -84,31 +84,33 @@ setup_env() {
   detected_name=$(git config user.name 2>/dev/null || true)
   detected_email=$(git config user.email 2>/dev/null || true)
 
-  local name_default="${cur_full_name:-${detected_name:-}}"
-  local email_default="${cur_email:-${detected_email:-}}"
-  local gh_default="${cur_github_username:-${detected_gh:-}}"
-  local slack_default="${cur_slack_webhook_url:-}"
+  local cur_username cur_github_username
+  cur_username=$(env_get username "$env_file")
+  cur_github_username=$(env_get github_username "$env_file")
 
-  local new_full_name new_email new_github_username new_slack_webhook_url
+  local value
 
-  read -rp "  Full name [${name_default}]: " new_full_name
-  new_full_name="${new_full_name:-${name_default}}"
+  value=$(prompt_env_value "Full name" "$(env_get full_name "$env_file")" "$detected_name")
+  env_set full_name "$value" "$env_file"
 
-  read -rp "  Email [${email_default}]: " new_email
-  new_email="${new_email:-${email_default}}"
+  value=$(prompt_env_value "Email" "$(env_get email "$env_file")" "$detected_email")
+  env_set email "$value" "$env_file"
 
-  read -rp "  GitHub username [${gh_default}]: " new_github_username
-  new_github_username="${new_github_username:-${gh_default}}"
+  # One handle shared by GitHub, Slack and the other tools (./cb agents → S → Username)
+  local username
+  username=$(prompt_env_value "Username (shared GitHub / Slack handle)" \
+    "$cur_username" "${cur_github_username:-$detected_gh}")
+  env_set username "$username" "$env_file"
 
-  read -rp "  Slack webhook URL (optional) [${slack_default}]: " new_slack_webhook_url
-  new_slack_webhook_url="${new_slack_webhook_url:-${slack_default}}"
+  value=$(prompt_env_value "GitHub username" "$cur_github_username" "${detected_gh:-$username}")
+  env_set github_username "$value" "$env_file"
 
-  cat > "$env_file" <<EOF
-full_name=${new_full_name}
-email=${new_email}
-github_username=${new_github_username}
-slack_webhook_url=${new_slack_webhook_url}
-EOF
+  value=$(prompt_env_value "Slack member ID (optional, starts with U — profile > ⋮ > Copy member ID)" \
+    "$(env_get slack_user_id "$env_file")" "")
+  env_set slack_user_id "$value" "$env_file"
+
+  value=$(prompt_env_value "Slack webhook URL (optional)" "$(env_get slack_webhook_url "$env_file")" "")
+  env_set slack_webhook_url "$value" "$env_file"
 
   ok "Saved .env"
 }
@@ -234,6 +236,8 @@ load_org_repo_list() {
 
 # shellcheck source=_repo-utils.sh
 source "$SCRIPT_DIR/_repo-utils.sh"
+# shellcheck source=_env-utils.sh
+source "$SCRIPT_DIR/_env-utils.sh"
 
 # Initialized empty (`=()`) so that `${#NAME[@]}` is safely 0 under
 # `set -u` even before any writes — bash treats an unassigned associative

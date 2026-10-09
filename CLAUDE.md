@@ -36,14 +36,36 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb launch-frontend` | Start the MFE Docker development environment |
 | `./cb fix-environment` | Diagnose and fix local dev environment issues |
 | `./cb rebuild-frontend` | Rebuild frontend Docker containers (stale-cache hypothesis) |
-| `./cb bg` | Launch a categorized background agent (`./cb bg CAT "name" prompt`) |
-| `./cb chain` | Run a sequence of Claude prompts as chained background agents |
-| `./cb agents-cli` | Manage background agents (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
+| `./cb bg` | Launch a categorized background agent (`./cb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `CB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
+| `./cb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
+| `./cb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
+| `./cb jira` | Print your Jira board by column from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
+| `./cb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
 | `./cb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
 | `./cb regenerate-api-routes` | Regenerate the API route map reference doc |
 | `./cb test` | Run workspace tests |
 
 Run `./cb help` for the full command list (Jira/GitHub views, Slack tools, standup, staging helpers, and more).
+
+### Where the `./cb agents` code lives
+
+The agent dashboard (`./cb agents`, `./cb agents-cli`, `./cb bg`) is workspace code under `scripts/`, not in any repo under `repos/`. Go straight to these files — do not search for them:
+
+| Path | Role |
+|------|------|
+| `scripts/cb-agents` | Bash entry point; `dash` → TUI, every other subcommand → the helper |
+| `scripts/cb-agents-helper.py` | `list`/`tag`/`archive`/`restore`/`prompts`/`rename`/`zombies`/`pins`/`doctor`/`pause`/`resume`, Devin session primitives, jobs/sidecar/pins/groups I/O |
+| `scripts/cb-agents-dash.py` | Curses TUI (`./cb agents`, `--open <id>`) |
+| `scripts/cb-agents-jira.py` | Curses-free Jira data layer for the Jira tab: REST v2 client, status → column map, board, cache + sync; `./cb jira` renders it |
+| `scripts/cb-agents-attach.py` | PTY/tmux supervisor that opens a job and routes ← back to the dashboard |
+| `scripts/cb-agents-devin-statusline.py` | tmux status line for Devin sessions (reads Devin's local `sessions.db`) |
+| `scripts/cb-agents-tmux.conf` | tmux config for the hosting session |
+| `scripts/cb-bg` | `./cb bg [--devin]` launcher |
+| `scripts/hooks/notification-open-job.sh` | Notification click → `cb agents --open <id>` in a new iTerm2 tab |
+| `scripts/automation/agents-sessionend-hook.sh` | SessionEnd hook appending to the events log |
+| `tests/cb-agents/` | Vitest project `cb-agents` (`npx vitest run --project cb-agents`); the `*.test.ts` files drive the `test_*.py` suites |
+
+Runtime state (each overridable via `CB_AGENTS_*` env vars read in `cb-agents-helper.py`): jobs in `~/.claude/jobs/<id>/state.json` plus `pins.json`, `groups.json`, `order.json` (manual job order, < / >) and `queue.json` (jobs queued to run after other jobs finish — `after` is a list of job / Devin-session / `queued:<id>` ids, plus `paused` / `error`; a detached, pid-locked `cb agents-cli queue-watch` launches them, logging to `queue-watch.log`; `A` / Ctrl-Alt-A queue, `C` opens the chain editor, `cb agents-cli queue` lists / pauses / removes) alongside; sidecar `~/.claude/aiw-agents-meta.json`; archive `~/.claude/jobs-archive/` and `~/.claude/aiw-agents-archive.log`; events `~/.claude/aiw-agents-events.jsonl`; PR-tab cache `~/.claude/aiw-agents-prs.json` (`CB_AGENTS_PRS_CACHE`); new-job prompt history `~/.claude/aiw-agents-prompt-history.json` (`CB_AGENTS_PROMPT_HISTORY`); transcript parse cache (Run column / last-output) `~/.claude/aiw-agents-live-cache.json` (`CB_AGENTS_LIVE_CACHE`); PR↔job link cache `~/.claude/aiw-agents-pr-links.json` (`CB_AGENTS_PR_LINKS_CACHE`; v2: `scan` per job, resolved `links` with a `source` each, `abbrevs`/`abbrevs_prev`; manual links/unlinks are `prLinks`/`prUnlinks` per job in the sidecar; repo-label overrides `~/.claude/aiw-repo-abbrevs.json` (`CB_AGENTS_REPO_ABBREVS`); `./cb prs` prints the PRs tab from cache and `agents-cli doctor --fix` prunes dead links / stale entries — see `docs/todos/todo-agents-pr-job-links.md`); the PRs tab also reads `CB_AGENTS_REVIEW_CHANNELS`, `SLACK_USER_TOKEN` (optional: falls back to Claude Code's Slack login in the macOS keychain, read-only) and `slack_user_id` from the workspace `.env` (override the file with `CB_AGENTS_ENV_FILE`), and keeps its incremental Slack sync state in `~/.claude/aiw-agents-slack-reviews.json` (`CB_AGENTS_SLACK_REVIEWS_CACHE`), which also records PR→Slack-thread links (`threads`) that are stamped onto PR rows as `slack_permalink` in the PRs cache and opened with `s`. Jira tab: cache `~/.claude/aiw-agents-jira.json` (`CB_AGENTS_JIRA_CACHE`), status→column overrides `~/.claude/aiw-jira-columns.json` (`CB_AGENTS_JIRA_COLUMNS`), hidden Jira columns in the dash prefs as `jira_hidden_columns`, credentials `JIRA_EMAIL` / `JIRA_API_TOKEN` from the workspace `.env`, and `./cb jira` prints the board from cache; `jira-pins.json` beside `pins.json` holds pinned / current / watched keys; `agents-cli link <job> <KEY>` / `unlink` / `jira-for <job>` manage a job's `jiraLinks` / `jiraUnlinks` in the sidecar and `agents-cli doctor --fix` prunes dead Jira links, stale ghosts / hidden entries and missing watched keys; desktop notifications for watched / pinned tickets are silenced with `CB_AGENTS_JIRA_NOTIFY=0`; work history `docs/todos/todo-agents-jira-tab.md`. The `.` Actions menu's sort (Tab cycles `menu` / `name` / `key`) lives in the dash prefs as `action_menu_sort`. Prompt-editor mode (vim/normal) lives in the dash prefs as `editor_mode` (Settings toggle), falling back to Claude Code's `editorMode` / `vimInsertModeRemaps` in `~/.claude/settings.json`. Whether a newly launched job (n / Ctrl-N / d) is opened at once or left selected in the table is the dash pref `open_new_jobs` (Settings › General, default off). Name column shows each job's stored name by default or the first line of its original prompt (`intent` in state.json; the first user message in Devin's `sessions.db`) when the dash pref `name_display` is `prompt` (Settings → General); `i` opens the job's original prompt (or, in prompt mode, its given name) in a scrollable modal. The Jobs tab's active sort and grouping live in the dash prefs (`~/.claude/aiw-dash-prefs.json`) as `sort_mode` / `group_mode` (and the modes `g` cycles through as `pinned_group_modes`: Settings → General, or ★ pins in the Group-by picker; `group_clustering: false` — Settings → General "Cluster jobs by their group" — lists job-group members flat with a Group column in every grouping mode instead of folding them under a group header), written on change so they survive the exit-and-relaunch that opening a job does. Settings → Username writes `username=` (and `github_username=` when that is unset) to the same `.env` via `write_env_values`/`save_username` in `cb-agents-helper.py`. Work history: `docs/todos/todo-agents-dashboard.md` and `docs/todos/todo-devin-integration.md`.
 
 ## Dynamic Repository Context
 

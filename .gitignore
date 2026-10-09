@@ -66,6 +66,14 @@ docs/claude-sessions/
 docs/tickets/
 docs/prompts/
 
+# ─── Devin configuration ────────────────────────
+!.devin/
+!.devin/config.json
+
+# ─── GitHub Actions ─────────────────────────────
+!.github/
+!.github/**
+
 # ─── User TODO snapshots (generated) ────────────
 docs/todos/user/
 

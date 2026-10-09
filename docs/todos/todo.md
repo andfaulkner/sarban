@@ -6,7 +6,7 @@
 - [ ] PAYM-16402: Implement the ticket (pending go-ahead)
 - [x] 2026-09-22: graft trial kill criterion fired — removed graft entirely from ai-workspace (patch, guardrails, hooks, MCP entry, settings, dependency); superseded the trial/watch items below — see docs/investigations/graft-workspace-integration-plan-2026-09-10.md
 - [x] agents dashboard: Fix pasting multi-line text into "new job" prompt submitting the job instead of inserting the text
-- [ ] agents dashboard: Strip `[TAG]` prefixes from the prompt sent to Claude when launching a new job via `n` hotkey, but keep the tag in the job name (e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`)
+- [x] agents dashboard: Strip `[TAG]` prefixes from the prompt sent to Claude when launching a new job via `n` hotkey, but keep the tag in the job name (e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`) — done in `Dashboard._edit_and_launch` (scripts/cb-agents-dash.py), covered by `test_edit_and_launch_forwards_key_and_strips_prefix`
 - [x] slack-catchup: Convert markdown links to clickable terminal hyperlinks (OSC 8)
 - [x] slack-catchup: Store raw NDJSON data and add --prev flag for replay
 - [x] Add todo list location (docs/todos/todo.md) to CLAUDE.md directory structure
