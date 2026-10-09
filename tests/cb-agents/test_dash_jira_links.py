@@ -462,6 +462,39 @@ class LaunchTests(unittest.TestCase):
         on_disk = json.loads(d.sidecar_path.read_text())
         self.assertEqual(on_disk["newjob01"], {"category": "PAYM-2", "jiraLinks": ["PAYM-2"]})
 
+    def _launch_seen(self, run_result):
+        d = make_dash()
+        d.reload = mock.Mock()
+        d._select_by_id = mock.Mock()
+        d._rebuild_rows = mock.Mock()
+        d.draw = mock.Mock()
+        d._find_new_job = lambda before, name: None
+        seen = {}
+
+        def fake_run(*a, **k):
+            seen["pending"] = [j for j in d.jobs if j.get("_pending")]
+            seen["drawn"] = d.draw.called
+            if isinstance(run_result, Exception):
+                raise run_result
+            return run_result
+
+        with mock.patch.object(dash.subprocess, "run", side_effect=fake_run), \
+                mock.patch.object(dash, "prompt_with_attachments",
+                                  side_effect=lambda p: (p, [])):
+            d._launch_job("FIX", "go", "body")
+        return d, seen
+
+    def test_launch_job_shows_placeholder_while_blocking(self):
+        for result in (subprocess.CompletedProcess([], 0, "", ""),
+                       subprocess.CompletedProcess([], 1, "", "boom"),
+                       OSError("nope")):
+            d, seen = self._launch_seen(result)
+            (ph,) = seen["pending"]
+            self.assertEqual((ph["backend"], ph["name"]), ("claude", "[FIX] go"))
+            self.assertTrue(seen["drawn"])
+            d._select_by_id.assert_any_call(ph["_id"])
+            self.assertFalse(any(j.get("_pending") for j in d.jobs))
+
     def test_launch_job_does_not_duplicate_link(self):
         d = make_dash(sidecar={"newjob01": {"jiraLinks": ["PAYM-2"]}})
         d.reload = mock.Mock()
