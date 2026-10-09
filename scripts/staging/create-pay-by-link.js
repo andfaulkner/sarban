@@ -144,6 +144,9 @@ function displayResult(data, { interactive = false, region = "" } = {}) {
   if (!data.success) {
     process.stderr.write(`${RED}API returned success=false:${RESET}\n`);
     process.stderr.write(JSON.stringify(data, null, 2) + "\n");
+    if (data.statusMessage === "Entity not related to this property") {
+      process.stderr.write(`${DIM}Hint: the reservation room belongs to a different property than --property-id. On multi-property organisations, make sure the room ID comes from a reservation on this property.${RESET}\n`);
+    }
     process.exit(1);
   }
 
@@ -250,6 +253,13 @@ async function wizard() {
     // 3. Fetch reservation detail to get room IDs
     process.stderr.write(`${DIM}Fetching room details...${RESET}\n`);
     const detail = await getReservationDetail(domain, propertyId, selected.id);
+
+    if (detail.propertyId && String(detail.propertyId) !== String(propertyId)) {
+      throw new Error(
+        `Reservation ${selected.id} belongs to property ${detail.propertyId}, not ${propertyId} ` +
+        `(multi-property organisation). Pick a reservation on the selected property.`
+      );
+    }
 
     let reservationRoomId;
     if (detail.rooms.length === 0) {

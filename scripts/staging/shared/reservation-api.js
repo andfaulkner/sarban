@@ -10,6 +10,7 @@ import { fetchJson } from "./chrome-api.js";
  * The connect API returns { success, aaData: [...], iTotalDisplayRecords }.
  * Each item has: id, customer_name, first_name, last_name, checkin_date,
  * checkout_date, status, balance_due, grand_total, room_types_names.
+ * propertyIds[] is required: multi-property orgs otherwise return sibling properties' reservations.
  *
  * @param {string} domain
  * @param {string} propertyId
@@ -22,6 +23,7 @@ export async function getReservations(domain, propertyId, opts = {}) {
   const { status, pageSize = 100 } = opts;
   const fields = {
     property_id: propertyId,
+    "propertyIds[]": propertyId,
     "roomsData[0]": "room_numbers",
     iDisplayLength: String(pageSize),
     iDisplayStart: "0",
@@ -48,6 +50,7 @@ export async function getReservations(domain, propertyId, opts = {}) {
     grandTotal: parseFloat(r.grand_total) || 0,
     roomTypes: r.room_types_names || "",
     nights: r.nights,
+    propertyId: r.property_id,
   }));
 }
 
@@ -62,7 +65,7 @@ export async function getReservations(domain, propertyId, opts = {}) {
  * @param {string} domain
  * @param {string} propertyId
  * @param {string} reservationId
- * @returns {Promise<{rooms: Array<{id: string, roomName: string, roomType: string}>, guestEmail: string}>}
+ * @returns {Promise<{rooms: Array<{id: string, roomName: string, roomType: string}>, guestEmail: string, guestName: string, propertyId: string}>}
  */
 export async function getReservationDetail(domain, propertyId, reservationId) {
   const data = await fetchJson(domain, "/connect/reservations/get_reservation", {
@@ -86,6 +89,7 @@ export async function getReservationDetail(domain, propertyId, reservationId) {
     rooms,
     guestEmail: data.guest_email || data.email || "",
     guestName: data.customer_name || `${data.first_name || ""} ${data.last_name || ""}`.trim(),
+    propertyId: data.property_id || "",
   };
 }
 
