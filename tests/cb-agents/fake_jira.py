@@ -207,13 +207,11 @@ class FakeJira:
         return None
 
     def _editmeta_for(self, key):
-        if "fields" in self.editmeta and isinstance(self.editmeta["fields"], dict) and False:
-            return self.editmeta["fields"]
-        if key in self.editmeta and isinstance(self.editmeta[key], dict) and (
-            "operations" not in self.editmeta[key]
-        ):
+        if key in self.editmeta:
             return self.editmeta[key]
-        return self.editmeta
+        if any(isinstance(v, dict) and "schema" in v for v in self.editmeta.values()):
+            return self.editmeta
+        return {}
 
     def _apply_update(self, issue, body):
         def bad(errors):
