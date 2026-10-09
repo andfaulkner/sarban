@@ -29,6 +29,7 @@ def _run_settings(keys):
     d.scr.getmaxyx.return_value = (40, 100)
     d._read_escape_seq = lambda: ""  # a bare Esc
     d.consumed = []
+    d.pinned_group_modes = []
 
     it = iter(keys)
 
@@ -78,6 +79,7 @@ class SettingsMenuTests(unittest.TestCase):
         d.scr.getmaxyx.return_value = (40, 100)
         d._read_escape_seq = lambda: ""
         d.flash_msg = ""
+        d.pinned_group_modes = []
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
         state = {"mode": "normal"}
         d._settings_editor_mode_value = lambda: state["mode"]
@@ -88,13 +90,13 @@ class SettingsMenuTests(unittest.TestCase):
             state["mode"] = "vim"
 
         d._settings_editor_mode = toggle
-        keys = [curses.KEY_DOWN] * 5 + [10, ord("q")]
+        keys = [curses.KEY_DOWN] * 6 + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertEqual(toggled, [1])
-        row = 9
+        row = 10
         values = [t for y, t in drawn if y == row and t in ("normal", "vim")]
         # drawn once per repaint: every keypress repaints, the toggle repaints too
         self.assertEqual(values[0], "normal")
