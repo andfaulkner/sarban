@@ -252,10 +252,10 @@ class TestCommands(unittest.TestCase):
 
 
 class TestEnrich(unittest.TestCase):
-    def test_devin_default_category(self):
+    def test_devin_has_no_default_category(self):
         job = dash.devin_session_to_job(_session(title="zzz qqq"), "/nonexistent")
         row = dash.enrich_job(job, {}, set())
-        self.assertEqual(row["category"], "DEVIN")
+        self.assertEqual(row["category"], "")
         self.assertEqual(row["backend"], "devin")
 
     def test_sidecar_category_wins(self):

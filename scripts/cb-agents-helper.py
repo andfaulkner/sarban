@@ -845,11 +845,8 @@ def is_devin(job):
 
 
 def job_category(job, meta):
-    """Sidecar category, else auto-detected from the display name, else DEVIN."""
-    cat = meta.get("category") or auto_categorize(display_name(job, meta))
-    if not cat and is_devin(job):
-        cat = "DEVIN"
-    return cat
+    """Sidecar category, else auto-detected from the display name."""
+    return meta.get("category") or auto_categorize(display_name(job, meta))
 
 
 def write_devin_name(sidecar, jid, new_name, current_name, cwd=""):
