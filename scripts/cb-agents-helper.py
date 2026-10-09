@@ -2751,6 +2751,9 @@ def _doctor_jira(sidecar, sidecar_path, jobs_dir, issues):
             return recs
         if status == 404:
             dead.add(key)
+        elif status != 200:
+            print(f"  {c(DIM, f'Jira link check skipped: HTTP {status}')}")
+            return recs
     dead_links = dead & link_keys
     if dead_links:
         n = len(dead_links)
