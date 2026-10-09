@@ -2124,9 +2124,10 @@ class GroupColumnTests(unittest.TestCase):
         self.assertEqual(done, ["j3", "j1", "j5", "j4"])
 
     def test_next_sort_mode(self):
-        self.assertEqual(dash.next_sort_mode("prs", False), "date")
+        self.assertEqual(dash.next_sort_mode("prs", False), "manual")
         self.assertEqual(dash.next_sort_mode("prs", True), "group")
-        self.assertEqual(dash.next_sort_mode("group", True), "date")
+        self.assertEqual(dash.next_sort_mode("group", True), "manual")
+        self.assertEqual(dash.next_sort_mode("manual", True), "date")
         self.assertEqual(dash.next_sort_mode("group", False), "date")
         self.assertNotIn("group", dash.sort_modes_for(False))
 
