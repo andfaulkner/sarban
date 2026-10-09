@@ -382,6 +382,252 @@ class BuildActivityMap(unittest.TestCase):
         self.assertEqual(mem["job1"], 1000)
 
 
+def user_line(epoch, content="do it", **extra):
+    return json.dumps({"type": "user", "timestamp": iso(epoch),
+                       "message": {"role": "user", "content": content}, **extra})
+
+
+def asst_line(epoch, **extra):
+    return json.dumps({"type": "assistant", "timestamp": iso(epoch), **extra})
+
+
+def tool_result_line(epoch):
+    return user_line(epoch, [{"type": "tool_result", "content": "ok"}])
+
+
+class TranscriptTurns(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "t.jsonl"
+
+    def write(self, lines, tail=""):
+        self.path.write_text("\n".join(lines) + "\n" + tail)
+
+    def test_two_turns_closed_plus_open(self):
+        self.write([
+            user_line(1000), asst_line(1060), asst_line(1100),
+            user_line(5000), asst_line(5030),
+        ])
+        closed, cur = helper.transcript_turns(self.path, now=NOW)
+        self.assertEqual(closed, 100)
+        self.assertEqual(cur, (5000, 5030))
+
+    def test_no_prompt_means_no_open_turn(self):
+        self.write([asst_line(1000)])
+        self.assertEqual(helper.transcript_turns(self.path, now=NOW), (0.0, None))
+
+    def test_tool_results_meta_and_sidechain_extend_not_split(self):
+        self.write([
+            user_line(1000), tool_result_line(1050),
+            user_line(1100, isMeta=True),
+            user_line(1200, isSidechain=True),
+            asst_line(1300),
+        ])
+        self.assertEqual(
+            helper.transcript_turns(self.path, now=NOW), (0.0, (1000, 1300))
+        )
+
+    def test_text_block_list_is_a_prompt(self):
+        self.write([
+            user_line(1000), user_line(2000, [{"type": "text", "text": "hi"}]),
+        ])
+        self.assertEqual(
+            helper.transcript_turns(self.path, now=NOW), (0.0, (2000, 2000))
+        )
+
+    def test_slash_command_launch_is_a_boundary(self):
+        cmd = ("<command-message>x</command-message>\n"
+               "<command-name>/implement-ticket</command-name>")
+        self.write([user_line(1000, cmd), asst_line(1500), user_line(2000)])
+        closed, cur = helper.transcript_turns(self.path, now=NOW)
+        self.assertEqual((closed, cur), (500, (2000, 2000)))
+
+    def test_entries_without_timestamp_skipped(self):
+        self.write([
+            user_line(1000), json.dumps({"type": "attachment"}),
+            "not json", "[1]", asst_line(1200),
+        ])
+        self.assertEqual(
+            helper.transcript_turns(self.path, now=NOW), (0.0, (1000, 1200))
+        )
+
+    def test_future_timestamp_ignored(self):
+        self.write([user_line(NOW - 100), asst_line(NOW + 10_000)])
+        self.assertEqual(
+            helper.transcript_turns(self.path, now=NOW), (0.0, (NOW - 100, NOW - 100))
+        )
+
+    def test_incremental_append_and_partial_line(self):
+        cache = {}
+        self.write([user_line(1000), asst_line(1100)])
+        helper.transcript_turns(self.path, cache, NOW)
+        first_offset = cache[("turns", str(self.path))]["offset"]
+        self.assertEqual(first_offset, self.path.stat().st_size)
+        partial = user_line(3000)
+        with open(self.path, "a") as f:
+            f.write(partial[:20])
+        self.assertEqual(
+            helper.transcript_turns(self.path, cache, NOW), (0.0, (1000, 1100))
+        )
+        self.assertEqual(cache[("turns", str(self.path))]["offset"], first_offset)
+        with open(self.path, "a") as f:
+            f.write(partial[20:] + "\n" + asst_line(3050) + "\n")
+        self.assertEqual(
+            helper.transcript_turns(self.path, cache, NOW), (100, (3000, 3050))
+        )
+        self.assertGreater(cache[("turns", str(self.path))]["offset"], first_offset)
+
+    def test_truncation_resets(self):
+        cache = {}
+        self.write([user_line(1000), asst_line(1100), user_line(2000),
+                    asst_line(2100)])
+        helper.transcript_turns(self.path, cache, NOW)
+        self.write([user_line(9000)])
+        self.assertEqual(
+            helper.transcript_turns(self.path, cache, NOW), (0.0, (9000, 9000))
+        )
+
+    def test_missing_file(self):
+        self.assertIsNone(helper.transcript_turns(self.path, now=NOW))
+
+
+class DevinTranscriptTurns(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "s.json"
+
+    def write(self, steps):
+        self.path.write_text(json.dumps({"steps": [
+            {"step_id": i, "timestamp": iso(t), "source": src, "message": "m"}
+            for i, (src, t) in enumerate(steps)
+        ]}))
+
+    def test_system_before_first_user_ignored(self):
+        self.write([("system", 500), ("user", 1000), ("agent", 1090),
+                    ("user", 2000), ("agent", 2010), ("system", 2020)])
+        self.assertEqual(
+            helper.devin_transcript_turns(self.path, now=NOW), (90, (2000, 2020))
+        )
+
+    def test_cache_hit_and_bad_file(self):
+        self.write([("user", 1000), ("agent", 1010)])
+        cache = {}
+        helper.devin_transcript_turns(self.path, cache, NOW)
+        self.assertIn(("turns", str(self.path)), cache)
+        self.path.write_text("{broken")
+        self.assertIsNone(helper.devin_transcript_turns(self.path, {}, NOW))
+
+
+class JobRunSecs(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.path = Path(self.tmp.name) / "t.jsonl"
+        self.path.write_text("\n".join([
+            user_line(1000), asst_line(1100),
+            user_line(NOW - 600), asst_line(NOW - 500),
+        ]) + "\n")
+        self.job = {"_id": "j", "sessionId": "s"}
+
+    def run_secs(self, activity):
+        with mock.patch.object(helper, "transcript_path", return_value=self.path):
+            return helper.job_run_secs(self.job, activity, {}, NOW)
+
+    def test_active_open_turn_ends_now(self):
+        self.assertEqual(self.run_secs({"level": "active"}), 100 + 600)
+
+    def test_idle_open_turn_ends_at_last_entry(self):
+        self.assertEqual(self.run_secs({"level": "idle"}), 100 + 100)
+        self.assertEqual(self.run_secs(None), 200)
+
+    def test_no_transcript_is_none(self):
+        with mock.patch.object(helper, "transcript_path", return_value=None):
+            self.assertIsNone(helper.job_run_secs(self.job, None, {}, NOW))
+
+    def test_devin_job_uses_devin_transcript(self):
+        dpath = Path(self.tmp.name) / "d.json"
+        dpath.write_text(json.dumps({"steps": [
+            {"timestamp": iso(1000), "source": "user"},
+            {"timestamp": iso(1300), "source": "agent"},
+        ]}))
+        job = {"_id": "d", "backend": "devin", "sessionId": "sid"}
+        with mock.patch.object(helper, "find_devin_transcript",
+                               return_value=str(dpath)):
+            self.assertEqual(helper.job_run_secs(job, {"level": "idle"}, {}, NOW), 300)
+        with mock.patch.object(helper, "find_devin_transcript", return_value=None):
+            self.assertIsNone(helper.job_run_secs(job, None, {}, NOW))
+
+    def test_build_run_map(self):
+        with mock.patch.object(helper, "transcript_path", return_value=self.path):
+            got = helper.build_run_map(
+                [self.job, {"_id": ""}], {"j": {"level": "idle"}}, {}, NOW
+            )
+        self.assertEqual(got, {"j": 200})
+
+
+class FormatDurationShort(unittest.TestCase):
+    def test_buckets(self):
+        f = helper.format_duration_short
+        self.assertEqual(f(None), "-")
+        self.assertEqual(f(12), "12s")
+        self.assertEqual(f(2700), "45m")
+        self.assertEqual(f(3900), "1h05")
+        self.assertEqual(f(26 * 3600), "26h")
+        self.assertEqual(f(3 * 86400), "3d")
+
+    def test_always_fits_four_chars(self):
+        for secs in (0, 59, 60, 3599, 3600, 9 * 3600 + 3599, 10 * 3600,
+                     47 * 3600, 48 * 3600, 400 * 86400):
+            self.assertLessEqual(len(helper.format_duration_short(secs)), 4, secs)
+
+
+class DashRunColumn(unittest.TestCase):
+    def test_enrich_job_carries_run(self):
+        job = {"_id": "job1", "state": "running", "createdAt": "", "updatedAt": ""}
+        act = {"level": "idle", "bg_active": 0, "alive": True,
+               "last_output": None, "run_secs": 3900}
+        e = dash.enrich_job(job, {}, set(), activity_map={"job1": act})
+        self.assertEqual((e["run_secs"], e["run"]), (3900, "1h05"))
+        self.assertEqual(dash._make_job_row(e)["run"], "1h05")
+        bare = dash.enrich_job(job, {}, set())
+        self.assertEqual((bare["run_secs"], bare["run"]), (None, "-"))
+
+    def test_sort_by_run_desc_with_attention_first(self):
+        items = [
+            enriched("done", "1", id="short", run_secs=10),
+            enriched("done", "2", id="long", run_secs=999),
+            enriched("done", "3", id="none", run_secs=None),
+            enriched("blocked", "4", id="b", run_secs=1),
+        ]
+        got = dash._sort_enriched(items, "run")
+        self.assertEqual([e["id"] for e in got], ["b", "long", "short", "none"])
+
+    def test_hidden_run_drops_segment(self):
+        ids = [s[2] for s in dash.visible_segments({"run"})]
+        self.assertNotIn("run", ids)
+        self.assertIn("run", [s[2] for s in dash.visible_segments()])
+
+    def test_activity_view_changes_with_run_secs(self):
+        def act(run):
+            return {"x": {"level": "active", "bg_active": 0,
+                          "last_output": None, "run_secs": run}}
+
+        self.assertNotEqual(dash._activity_view(act(60)), dash._activity_view(act(120)))
+        self.assertEqual(dash._activity_view(act(60)), dash._activity_view(act(65)))
+
+    def test_build_live_map_stamps_run_secs(self):
+        with mock.patch.object(dash, "build_mem_map", return_value={}), \
+                mock.patch.object(
+                    helper, "build_activity_map",
+                    return_value=({"x": {"level": "idle"}}, {}, {}),
+                ), mock.patch.object(helper, "build_run_map",
+                                     return_value={"x": 42.0}):
+            _, activity, _ = dash.build_live_map([{"_id": "x"}], None, {})
+        self.assertEqual(activity["x"]["run_secs"], 42.0)
+
+
 def enriched(state, created, **kw):
     e = {"id": state, "state": state, "created": created, "current": False,
          "pinned": False, "name": state, "category": "", "updated": ""}
