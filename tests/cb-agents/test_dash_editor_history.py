@@ -55,7 +55,7 @@ class TestEditorHistory(unittest.TestCase):
                 mock.patch.object(dash.curses, "nonl"), \
                 mock.patch.object(dash.curses, "nl"), \
                 mock.patch.object(dash.curses, "mousemask"):
-            result = d._edit_text("Prompt", **kw)
+            result = d._edit_text("Prompt", **{"editor_mode": "normal", **kw})
         return d, result
 
     def test_up_on_empty_recalls_newest_then_older(self):

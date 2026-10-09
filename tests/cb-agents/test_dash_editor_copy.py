@@ -56,7 +56,7 @@ class TestEditorCopy(unittest.TestCase):
                 mock.patch.object(dash.curses, "nl"), \
                 mock.patch.object(dash.curses, "mousemask") as mm, \
                 mock.patch.object(dash, "_copy_to_clipboard", return_value=True) as cp:
-            result = d._edit_text("Prompt", **kw)
+            result = d._edit_text("Prompt", **{"editor_mode": "normal", **kw})
         return d, result, mm, cp
 
     def test_mouse_reporting_off_while_editing_and_restored_after(self):
@@ -86,7 +86,7 @@ class TestEditorCopy(unittest.TestCase):
         with mock.patch.object(dash.curses, "curs_set"), \
                 mock.patch.object(dash.curses, "mousemask"), \
                 mock.patch.object(dash, "_copy_to_clipboard", return_value=True) as cp:
-            result = d._edit_text("Prompt")
+            result = d._edit_text("Prompt", editor_mode="normal")
         self.assertEqual(result, "a")
         cp.assert_called_once_with("a")
 
@@ -101,7 +101,7 @@ class TestEditorCopy(unittest.TestCase):
         with mock.patch.object(dash.curses, "curs_set"), \
                 mock.patch.object(dash.curses, "mousemask"), \
                 mock.patch.object(dash, "_copy_to_clipboard", return_value=False):
-            d._edit_text("Prompt")
+            d._edit_text("Prompt", editor_mode="normal")
         self.assertIn("Copy failed", d.flashes[-1])
 
 
