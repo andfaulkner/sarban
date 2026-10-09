@@ -3718,11 +3718,11 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
         nest = "    " * (row.get("indent") or 0)
-        return f"{icon_part}{nest} {tier_glyph(row, hidden)}{arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
+        return f"{icon_part}{nest}{tier_glyph(row, hidden)} {arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
     if row["kind"] == ROW_JOBGROUP_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
-        return f"{icon_part} {tier_glyph(row, hidden)}{arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
+        return f"{icon_part}{tier_glyph(row, hidden)} {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     if row["kind"] == ROW_JOB_PR:
         return "".join(job_pr_row_parts(row, 120)).rstrip()
     parts = [icon_cell_for_row(row)] if icon_visible else []
@@ -11088,7 +11088,7 @@ class Dashboard:
             sel_mark = "●" if is_sel else " "
             icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
             nest = "    " * (row.get("indent") or 0)
-            prefix = f"{icon_part}{nest} {tier_glyph(row, self.hidden_columns)}{sel_mark}"
+            prefix = f"{icon_part}{nest}{tier_glyph(row, self.hidden_columns)} {sel_mark}"
             glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
             text = _chain_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
@@ -11115,7 +11115,7 @@ class Dashboard:
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
             icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
-            prefix = f"{icon_part} {tier_glyph(row, self.hidden_columns)}{sel_mark}"
+            prefix = f"{icon_part}{tier_glyph(row, self.hidden_columns)} {sel_mark}"
             glyph = f"{arrow} {JOBGROUP_HEADER_GLYPH} "
             text = _jobgroup_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
