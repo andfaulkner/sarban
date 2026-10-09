@@ -107,13 +107,17 @@ class FakeResponse:
 
 class FakeJira:
     def __init__(self, issues=(), identity=ME, page_size=100, comments=None,
-                 transitions=None, users=None, editmeta=None):
+                 transitions=None, users=None, editmeta=None, boards=None, sprints=None):
         self.issues = list(issues)
         self.editmeta = default_editmeta() if editmeta is None else editmeta
         self.transitions = default_transitions() if transitions is None else transitions
         self.users = [dict(u) for u in (DEFAULT_USERS if users is None else users)]
         self.comments = {k: list(v) for k, v in (comments or {}).items()}
         self._next_comment_id = 1000
+        self.boards = {"PAYM": 7} if boards is None else dict(boards)
+        self.sprints = ({7: [{"id": 1234, "name": "PAYM 2026-20", "state": "active"}]}
+                        if sprints is None else {k: list(v) for k, v in sprints.items()})
+        self.sprint_adds = []
         self.identity = identity
         self.page_size = page_size
         self.calls = []
@@ -151,7 +155,46 @@ class FakeJira:
                 if issue["key"] == key:
                     return 200, issue, dict(self._extra_headers)
             return 404, {"errorMessages": ["Issue does not exist"]}, {}
+        if path.startswith("/rest/agile/1.0/"):
+            routed = self._route_agile(method, path, query, body)
+            if routed is not None:
+                return routed
         return 404, {"errorMessages": ["not found"]}, {}
+
+    def _route_agile(self, method, path, query, body):
+        parts = path[len("/rest/agile/1.0/"):].split("/")
+        if method == "GET" and parts == ["board"]:
+            project = query.get("projectKeyOrId")
+            bid = self.boards.get(project)
+            values = [] if bid is None else [{"id": bid, "name": "%s board" % project}]
+            return 200, {"values": values}, {}
+        if method == "GET" and len(parts) == 3 and parts[0] == "board" and parts[2] == "sprint":
+            listed = next((v for k, v in self.sprints.items() if str(k) == parts[1]), None)
+            if listed is None:
+                return 404, {"errorMessages": ["Board does not exist"]}, {}
+            state = query.get("state")
+            return 200, {"values": [s for s in listed if state in (None, s["state"])]}, {}
+        if method == "POST" and len(parts) == 3 and parts[0] == "sprint" and parts[2] == "issue":
+            return self._add_to_sprint(parts[1], body)
+        return None
+
+    def _add_to_sprint(self, sprint_id, body):
+        keys = (body or {}).get("issues") if isinstance(body, dict) else None
+        if not (list(body or {}) == ["issues"] and isinstance(keys, list)
+                and all(isinstance(k, str) for k in keys)):
+            return 400, {"errorMessages": ["unsupported body"]}, {}
+        sprint = next((s for listed in self.sprints.values() for s in listed
+                       if str(s["id"]) == sprint_id), None)
+        if sprint is None:
+            return 404, {"errorMessages": ["Sprint does not exist"]}, {}
+        found = [self._find_issue(k) for k in keys]
+        if any(i is None for i in found):
+            return 404, {"errorMessages": ["Issue does not exist"]}, {}
+        for issue in found:
+            issue["fields"][FIELD_IDS_DEFAULT["sprint"]] = [dict(sprint)]
+            issue["fields"]["updated"] = _now_stamp()
+        self.sprint_adds.append((sprint["id"], list(keys)))
+        return 204, None, {}
 
     def _find_issue(self, key):
         return next((i for i in self.issues if i["key"] == key), None)
