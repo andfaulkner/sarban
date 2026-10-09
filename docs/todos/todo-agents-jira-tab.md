@@ -314,8 +314,9 @@ word-wrapped over 2 rows, the second ellipsised if it still overflows; 1 = key
 ```
 
 Line 1, left to right, each dropped from the right when the column is too
-narrow (never the key): tier glyph `🔥` / `📌` / two spaces; `●` when
-multi-selected (space otherwise); the key, bold (colour by priority, §5.5);
+narrow (never the key): tier glyph `🔥` / `📌` when pinned or current; `●` when
+multi-selected; one space after the markers when there are any, so a plain
+card's key sits at the column's left edge; the key, bold (colour by priority, §5.5);
 badges: type glyph (`✹` Bug, `☐` Task, `▲` Story, `◆` Epic, `↳` Sub-task,
 `◇` other), priority letter (`B`/`C`/`M` for Blocker / Critical / Major in
 red; Standard blank; `m`/`t` Minor / Trivial dim), `⚑` when flagged, `◷`
