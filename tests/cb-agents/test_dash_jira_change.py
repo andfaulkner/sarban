@@ -164,7 +164,7 @@ class StatusMenuTests(unittest.TestCase):
         self.assertEqual(len(snaps), 2)
         self.assertEqual(len(calls(d, "GET", "/transitions")), 3)
         self.assertEqual(d.confirms, [
-            ("Move 3 tickets → In Review", ["PAYM-2", "PAYM-3", "PAYM-4"])
+            ("Move 3 tickets → In Review?", ["PAYM-2", "PAYM-3", "PAYM-4"])
         ])
         self.assertEqual(len(calls(d, "POST", "/transitions")), 3)
         self.assertEqual(d.flash_msg, "Moved 3 → In Review")
@@ -174,7 +174,8 @@ class StatusMenuTests(unittest.TestCase):
     def test_no_common_transition(self):
         d = make()
         only_done = [t for t in RAW_TRANSITIONS if t["to"]["name"] == "Done"]
-        d.fake.transitions = {"PAYM-2": RAW_TRANSITIONS, "PAYM-3": only_done}
+        no_done = [t for t in RAW_TRANSITIONS if t["to"]["name"] != "Done"]
+        d.fake.transitions = {"PAYM-2": no_done, "PAYM-3": only_done}
         d.selected = {"PAYM-2", "PAYM-3"}
         self.status(d, [])
         self.assertEqual(d.flash_msg, "No common transition for 2 tickets")
@@ -249,7 +250,7 @@ class AssigneePickerTests(unittest.TestCase):
         self.assertEqual(in_col(d, "PAYM-2"), "progress")
         self.assertTrue(d._jira_card_for("PAYM-2")["ghost"])
         self.assertEqual(d.jira.cache["assignees_recent"][0]["accountId"], "712020:other")
-        self.assertTrue(any("↷ Jane" in t for t in base.draw_texts(d)))
+        self.assertTrue(any("↷ Jane" in t for t in base.draw_texts(d, 40, 400)))
 
     def test_rows_order_and_current_mark(self):
         d = make()
@@ -313,7 +314,7 @@ class AssigneePickerTests(unittest.TestCase):
         self.assign(d, [curses.KEY_DOWN, ENTER])
         self.assertEqual(len(picks), 1)
         self.assertEqual(d.confirms, [
-            ("Assign 3 tickets → Unassigned", ["PAYM-2", "PAYM-3", "PAYM-4"])
+            ("Assign 3 tickets → Unassigned?", ["PAYM-2", "PAYM-3", "PAYM-4"])
         ])
         self.assertEqual(len(calls(d, "PUT", "/assignee")), 3)
         self.assertTrue({"PAYM-2", "PAYM-3", "PAYM-4"} <= set(d.jira_ghosts_session))
