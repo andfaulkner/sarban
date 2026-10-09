@@ -294,11 +294,11 @@ class CardRenderTests(unittest.TestCase):
             "PAYM-3": self.links(),
         })
         lines = _jira.card_lines(cards["PAYM-2"], 60, 3)
-        self.assertEqual(len(lines), 3)
-        self.assertIn("MF#234✓A  jobs: 2 · 1 working · 1 blocked", lines[2])
-        self.assertIn("(no PRs or jobs)", _jira.card_lines(cards["PAYM-3"], 60, 3)[2])
-        self.assertIn("(no PRs or jobs)", _jira.card_lines(cards["PAYM-1"], 60, 3)[2])
-        self.assertEqual(len(_jira.card_lines(cards["PAYM-2"], 60)), 2)
+        self.assertEqual(len(lines), 4)
+        self.assertIn("MF#234✓A  jobs: 2 · 1 working · 1 blocked", lines[3])
+        self.assertIn("(no PRs or jobs)", _jira.card_lines(cards["PAYM-3"], 60, 3)[3])
+        self.assertIn("(no PRs or jobs)", _jira.card_lines(cards["PAYM-1"], 60, 3)[3])
+        self.assertEqual(len(_jira.card_lines(cards["PAYM-2"], 60)), 3)
 
     def test_plain_board(self):
         issues = [
