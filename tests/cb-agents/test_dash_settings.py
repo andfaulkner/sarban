@@ -76,7 +76,7 @@ class SettingsMenuTests(unittest.TestCase):
             c.args[2] for c in d.scr.addnstr.call_args_list
             if len(c.args) > 4 and c.args[4] == curses.A_REVERSE
         ][-1]
-        self.assertIn("Customize tag colours", last_hl)
+        self.assertIn("Username", last_hl)
 
     def test_escape_from_sub_screen_returns_to_settings_menu(self):
         calls, consumed = _run_settings([curses.KEY_DOWN, 10, 27])
@@ -143,7 +143,7 @@ class SettingsMenuTests(unittest.TestCase):
         d.pinned_group_modes = []
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
         d._settings_editor_mode_value = lambda: "normal"
-        keys = [curses.KEY_DOWN] * 6 + [10, ord("q")]
+        keys = [curses.KEY_DOWN] * 7 + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with tempfile.TemporaryDirectory() as tmp:
@@ -152,7 +152,7 @@ class SettingsMenuTests(unittest.TestCase):
                     mock.patch.object(dash.curses, "color_pair", return_value=0):
                 d._action_settings()
             self.assertTrue(json.loads(prefs.read_text())["open_new_jobs"])
-        row = 10
+        row = 11
         values = [t for y, t in drawn if y == row and t in ("on", "off")]
         self.assertEqual(values[0], "off")
         self.assertEqual(values[-1], "on")
@@ -171,10 +171,10 @@ class SettingsMenuTests(unittest.TestCase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertIn((3, "── General ──"), drawn)
-        self.assertIn((13, "── PRs ──"), drawn)
-        self.assertIn((14, " Min PR link confidence "), drawn)
-        self.assertIn((17, "── Jira ──"), drawn)
-        self.assertIn((18, " Columns "), drawn)
+        self.assertIn((14, "── PRs ──"), drawn)
+        self.assertIn((15, " Min PR link confidence "), drawn)
+        self.assertIn((18, "── Jira ──"), drawn)
+        self.assertIn((19, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
 
 
