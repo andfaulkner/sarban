@@ -87,6 +87,7 @@ shown as accordions like chains. Stored in `groups.json` next to `pins.json` / `
 - [x] Group management - `Ctrl-R` on a header renames the group, `x` on a header dissolves it (jobs are kept; `x` with a selection still deletes), `t`/`p`/`c`/`+`/`-` on a header act on the whole group all-or-nothing instead of per member, deleted jobs are pruned from `groups.json`; `?` help, footer and `./cb help` updated [7a51b12, 9828904, ecc041d]
 - [x] Devin sessions no longer get a default `[DEVIN]` category; `job_category` only returns the sidecar category or an auto-detected one, same as Claude jobs
 - [x] Settings › General › "Open new jobs" (`open_new_jobs` dash pref, default off): new jobs from `n` / `Ctrl-N` / `d` (and the Jira / PRs tab launches) stay in the table with the new job selected; when on, the new job is opened straight away. Devin sessions launched from the dashboard start detached in tmux via `cb-agents-attach.py --devin-tmux --detached` and the table polls `sessions.db` to select the new session; Claude jobs open after launch only when the setting is on
+- [x] Jobs tab hotkeys swapped: `n` now starts a new Devin session and `Ctrl-N` a new Claude background job (group-header actions menu, footer and help overlay updated); Jira tab (`n` implement) and PRs tab unchanged
 
 ## TODO
 

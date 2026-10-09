@@ -437,8 +437,8 @@
       <h3>Manage jobs</h3>
       <table class="keys">
         <tr><td><kbd>Space</kbd></td><td>Select the row. Most actions below apply to every selected row.</td></tr>
-        <tr><td><kbd>n</kbd></td><td>New background job. Opens a prompt editor that asks for a category, a name, and the prompt, then runs <code>claude --bg</code>.</td></tr>
-        <tr><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>New Devin session, interactive.</td></tr>
+        <tr><td><kbd>n</kbd></td><td>New Devin session, interactive.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>New background job. Opens a prompt editor that asks for a category, a name, and the prompt, then runs <code>claude --bg</code>.</td></tr>
         <tr><td><kbd>d</kbd></td><td>Duplicate: relaunch the job under the cursor with the same prompt, editable first.</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd> in the editor</td><td>Attach the clipboard image to the prompt.</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd> in the editor</td><td>Copy the whole prompt to the clipboard. Mouse drag-select also works there.</td></tr>
@@ -502,7 +502,7 @@
       <p class="sub">Four ways to start a job. They all land in the same table.</p>
 
       <h3>From the dashboard</h3>
-      <p>Press <kbd>n</kbd>. Pick a category, give it a short name, write the prompt. <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes an image from the clipboard into the prompt. Press <kbd>d</kbd> on an existing job to start from its prompt instead of a blank one.</p>
+      <p>Press <kbd>Ctrl</kbd>+<kbd>N</kbd>. Pick a category, give it a short name, write the prompt. <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes an image from the clipboard into the prompt. Press <kbd>d</kbd> on an existing job to start from its prompt instead of a blank one.</p>
 
       <h3>From the shell</h3>
       <pre>./cb bg &lt;CATEGORY&gt; "&lt;name&gt;" "&lt;prompt&gt;"
