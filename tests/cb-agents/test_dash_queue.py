@@ -329,6 +329,16 @@ class QueueTickTests(TempDirCase):
         self.tick(launch, {"j1": "finished"})
         launch.assert_called_once()
 
+    def test_raising_launch_keeps_entry_with_error(self):
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        launch = mock.Mock(side_effect=OSError("db locked"))
+        events = self.tick(launch, {"j1": "finished"})
+        [e] = self.queue()
+        self.assertTrue(e["error"].startswith("launch error:"))
+        self.assertEqual([(q, o) for q, o, _ in events], [("a", "error")])
+        self.tick(launch, {"j1": "finished"})
+        launch.assert_called_once()
+
     def test_running_parent_untouched(self):
         helper.write_queue(self.jobs_dir, [entry("a")])
         launch = mock.Mock()
@@ -838,6 +848,15 @@ class QueuedRowActionTests(DashBase):
         row = d.rows[d.cursor]
         self.assertEqual((row["id"], row["state"]), ("queued:q1", "failed"))
         self.assertIn("Launch failed", d.flash_msg)
+
+    def test_enter_raising_launch_puts_entry_back_as_failed(self):
+        d = self.d
+        with mock.patch.object(helper, "launch_queued",
+                               side_effect=RuntimeError("kaboom")):
+            d._enter_job()
+        self.assertTrue(self.queue()[0]["error"].startswith("launch error:"))
+        self.assertEqual(d.rows[d.cursor]["state"], "failed")
+        self.assertTrue(d.flash_msg.startswith("Launch failed"))
 
     def test_enter_when_already_claimed(self):
         helper.claim_queue_entry(self.jobs_dir, "q1")

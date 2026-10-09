@@ -3044,7 +3044,10 @@ def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
         claimed = claim_queue_entry(jobs_dir, qid)
         if claimed is None:
             continue
-        jid, err = launch(claimed, jobs_dir, sidecar_path)
+        try:
+            jid, err = launch(claimed, jobs_dir, sidecar_path)
+        except Exception as exc:
+            jid, err = "", f"launch error: {exc}"[:200]
         if err:
             enqueue(jobs_dir, {**claimed, "error": err})
             events.append((qid, "error", err))
