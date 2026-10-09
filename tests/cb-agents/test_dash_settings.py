@@ -88,18 +88,34 @@ class SettingsMenuTests(unittest.TestCase):
             state["mode"] = "vim"
 
         d._settings_editor_mode = toggle
-        n_items = 16
-        keys = [curses.KEY_DOWN] * (n_items - 1) + [10, ord("q")]
+        keys = [curses.KEY_DOWN] * 5 + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertEqual(toggled, [1])
-        row = 3 + n_items - 1
+        row = 9
         values = [t for y, t in drawn if y == row and t in ("normal", "vim")]
         # drawn once per repaint: every keypress repaints, the toggle repaints too
         self.assertEqual(values[0], "normal")
         self.assertEqual(values[-1], "vim")
+
+    def test_sections_are_drawn_as_headers(self):
+        drawn = []
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        d._read_escape_seq = lambda: ""
+        d.flash_msg = ""
+        d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
+        d._settings_editor_mode_value = lambda: "normal"
+        d._getch = iter([ord("q")]).__next__
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._action_settings()
+        self.assertIn((3, "── General ──"), drawn)
+        self.assertIn((11, "── Jira ──"), drawn)
+        self.assertIn((12, " Columns "), drawn)
+        self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
 
 
 if __name__ == "__main__":
