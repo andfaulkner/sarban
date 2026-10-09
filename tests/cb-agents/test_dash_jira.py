@@ -297,7 +297,7 @@ class ActionTests(unittest.TestCase):
             d.selected = {"PAYM-1", "PAYM-6"}
             opener.reset_mock(return_value=True)
             opener.return_value = 2
-            d._handle_jira_key(10)
+            d._handle_jira_key(ord("o"))
             urls = opener.call_args.args[0]
         self.assertEqual(urls, ["https://jira.test/browse/PAYM-1", "https://jira.test/browse/PAYM-6"])
 
