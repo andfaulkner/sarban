@@ -397,30 +397,34 @@ class CollapseTests(Base):
         self.assertEqual(d.jira_col, 0)
 
 
-class OpenColumnTests(Base):
-    def test_confirmed_declined_and_empty(self):
+class OpenCurrentTests(Base):
+    def test_opens_current_tickets_or_flashes(self):
         d = make_dash()
-        focus(d, "progress")
-        urls = [c["url"] for c in d.jira_board["columns"][1]["cards"]]
-        d._confirm = mock.Mock(return_value=True)
-        with mock.patch.object(dash, "open_urls", return_value=5) as opener:
-            d._handle_jira_key(ord("O"))
-        opener.assert_called_once_with(urls)
-        self.assertEqual(d.flash_msg, "Opened 5 ticket(s) in browser")
-        self.assertIn("Open 5 ticket(s) from In Progress", d._confirm.call_args.args[0])
-        d._confirm = mock.Mock(return_value=False)
         with mock.patch.object(dash, "open_urls") as opener:
             d._handle_jira_key(ord("O"))
         opener.assert_not_called()
-        d = make_dash()
-        d.jira_hide_empty = False
-        d.search = "PAYM-2"
+        self.assertEqual(d.flash_msg, "No current ticket - press c to mark one")
+        focus(d, "progress", "PAYM-2")
+        d._handle_jira_key(ord("c"))
+        url = d.jira.cache["issues"]["PAYM-2"]["url"]
+        with mock.patch.object(dash, "open_urls", return_value=1) as opener:
+            d._handle_jira_key(ord("O"))
+        opener.assert_called_once_with([url])
+        self.assertEqual(d.flash_msg, "Opened PAYM-2 in browser")
+        d.jira.pins["current"] = ["PAYM-2", "PAYM-3"]
         d._rebuild_rows()
-        d.jira_col = 0
-        with mock.patch.object(dash, "open_urls") as opener:
+        with mock.patch.object(dash, "open_urls", return_value=2) as opener:
             d._handle_jira_key(ord("O"))
-        opener.assert_not_called()
-        self.assertEqual(d.flash_msg, "Column is empty")
+        self.assertEqual(opener.call_args.args[0], [url, d.jira.cache["issues"]["PAYM-3"]["url"]])
+        self.assertEqual(d.flash_msg, "Opened 2 current ticket(s) in browser")
+
+    def test_falls_back_to_browse_url_when_key_not_cached(self):
+        d = make_dash()
+        d.jira.pins["current"] = ["PAYM-999"]
+        with mock.patch.object(dash, "open_urls", return_value=1) as opener, \
+                mock.patch.object(_jira, "jira_base_url", return_value="https://x.atlassian.net/"):
+            d._handle_jira_key(ord("O"))
+        opener.assert_called_once_with(["https://x.atlassian.net/browse/PAYM-999"])
 
 
 class PresetTests(Base):
