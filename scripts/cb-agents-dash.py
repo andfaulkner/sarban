@@ -4989,7 +4989,8 @@ class Dashboard:
             ) == _activity_view(getattr(self, "activity_map", None)):
                 return False
             self.activity_map = activity
-            self._recompute_jira_links()
+            if hasattr(self, "_recompute_jira_links"):
+                self._recompute_jira_links()
         else:
             mem = result
         self.mem_map = mem
