@@ -8,6 +8,8 @@ Run directly:  python3 tests/cb-agents/test_dash_actions_menu.py
 """
 
 import importlib.util
+import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -246,6 +248,104 @@ class MenuDispatchTests(unittest.TestCase):
 
     def test_unranked_picker_keeps_order(self):
         d = make_dash([job()], keys=[ord(c) for c in "pin"] + [10])
+        entries = dash.job_action_entries(job(), 0)
+        got = d._fuzzy_pick(
+            "t", entries, lambda e: e[0], lambda e: f"{e[0]} {e[1]}",
+        )
+        self.assertEqual(got[0], "Open in Claude")
+
+
+class SortEntriesTests(unittest.TestCase):
+    def test_menu_keeps_order_in_new_list(self):
+        entries = dash.job_action_entries(job(), 0)
+        got = dash.sort_action_entries(entries, "menu")
+        self.assertEqual(got, entries)
+        self.assertIsNot(got, entries)
+
+    def test_name_is_case_insensitive(self):
+        entries = dash.job_action_entries(job(), 0)
+        got = labels(dash.sort_action_entries(entries, "name"))
+        self.assertEqual(got, sorted(got, key=str.lower))
+        self.assertCountEqual(got, labels(entries))
+
+    def test_key_sort(self):
+        got = dash.sort_action_entries(dash.job_action_entries(job(), 0), "key")
+        keys = [e[1] for e in got]
+        self.assertLess(keys.index("G"), keys.index("Ctrl-G"))
+        self.assertLess(keys.index("c"), keys.index("C"))
+        named = [i for i, k in enumerate(keys)
+                 if k in ("Enter", "Enter / e") or k.startswith("←")]
+        single = [i for i, k in enumerate(keys) if len(k) == 1]
+        self.assertTrue(named and single)
+        self.assertLess(max(single), min(named))
+
+    def test_hotkey_sort_key(self):
+        k = dash.hotkey_sort_key
+        self.assertLess(k("g"), k("G"))
+        self.assertLess(k("G"), k("Ctrl-G"))
+        self.assertLess(k("+"), k("a"))
+        self.assertLess(k("a"), k("Enter"))
+
+
+class ActionMenuSortPrefTests(unittest.TestCase):
+    def test_load(self):
+        self.assertEqual(dash._load_action_menu_sort({}), "menu")
+        self.assertEqual(
+            dash._load_action_menu_sort({"action_menu_sort": "key"}), "key")
+        self.assertEqual(
+            dash._load_action_menu_sort({"action_menu_sort": "bogus"}), "menu")
+
+
+class SortPickerTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.prefs = Path(self.tmp.name) / "prefs.json"
+        for p in (
+            mock.patch.object(dash.curses, "color_pair", return_value=0),
+            mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def stored(self):
+        return json.loads(self.prefs.read_text())
+
+    def run_menu(self, keys):
+        d = make_dash([job()], keys=keys)
+        d.action_menu_sort = "menu"
+        d._enter_job = mock.Mock()
+        d._action_pin = mock.Mock()
+        d._action_menu()
+        return d
+
+    def test_tab_keeps_cursor_on_entry_and_saves(self):
+        d = self.run_menu([9, 10])
+        self.assertEqual(d.action_menu_sort, "name")
+        self.assertEqual(self.stored()["action_menu_sort"], "name")
+        d._enter_job.assert_called_once()
+
+    def test_tab_cycles(self):
+        d = self.run_menu([9, 9, 10])
+        self.assertEqual(d.action_menu_sort, "key")
+        d = self.run_menu([9, 9, 9, 10])
+        self.assertEqual(d.action_menu_sort, "menu")
+        self.assertEqual(self.stored()["action_menu_sort"], "menu")
+
+    def test_query_ranking_survives_sort(self):
+        keys = [ord(c) for c in "pin"] + [9, 10]
+        d = self.run_menu(keys)
+        d._action_pin.assert_called_once_with()
+
+    def test_sort_line_rendered(self):
+        d = make_dash([job()], keys=[27])
+        d._safe_addstr = mock.Mock()
+        d._action_menu()
+        texts = [c.args[2] for c in d._safe_addstr.call_args_list]
+        self.assertIn(" sort: menu  (Tab switches to name)", texts)
+
+    def test_tab_ignored_without_sort_modes(self):
+        d = make_dash([job()], keys=[9, 10])
         entries = dash.job_action_entries(job(), 0)
         got = d._fuzzy_pick(
             "t", entries, lambda e: e[0], lambda e: f"{e[0]} {e[1]}",
