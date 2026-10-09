@@ -2688,6 +2688,484 @@ def cmd_pins(args):
         )
 
 
+# ── Run-after queue ─────────────────────────────────────────────────────────
+
+QUEUE_SETTLE_SECS = 120
+QUEUE_POLL_SECS = 5
+QUEUE_PREFIX = "queued:"
+
+
+def _queue_path(jobs_dir):
+    return Path(jobs_dir) / "queue.json"
+
+
+@contextlib.contextmanager
+def queue_lock(jobs_dir):
+    """Exclusive flock held across every queue.json read-modify-write."""
+    Path(jobs_dir).mkdir(parents=True, exist_ok=True)
+    with open(Path(jobs_dir) / "queue.lock", "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def read_queue(jobs_dir):
+    """queue.json entries; [] when missing/corrupt, invalid items dropped."""
+    try:
+        with open(_queue_path(jobs_dir)) as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [
+        e for e in data
+        if isinstance(e, dict)
+        and all(isinstance(e.get(k), str) and e.get(k)
+                for k in ("id", "after", "prompt"))
+    ]
+
+
+def write_queue(jobs_dir, entries):
+    """Atomic replace of queue.json."""
+    path = _queue_path(jobs_dir)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(entries, f, indent=2)
+    os.replace(tmp, path)
+
+
+def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
+                    now=None):
+    now = now or datetime.now(timezone.utc)
+    created = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
+        f"{now.microsecond // 1000:03d}Z"
+    )
+    return {
+        "id": uuid.uuid4().hex[:8],
+        "after": after,
+        "backend": backend,
+        "category": category or "",
+        "name": name,
+        "prompt": prompt,
+        "cwd": cwd,
+        "group_id": group_id or "",
+        "created": created,
+    }
+
+
+def enqueue(jobs_dir, entry):
+    with queue_lock(jobs_dir):
+        write_queue(jobs_dir, read_queue(jobs_dir) + [entry])
+
+
+def remove_queue_entry(jobs_dir, qid):
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        kept = [e for e in entries if e["id"] != qid]
+        if len(kept) == len(entries):
+            return False
+        write_queue(jobs_dir, kept)
+        return True
+
+
+def set_queue_error(jobs_dir, qid, text):
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        changed = False
+        for e in entries:
+            if e["id"] == qid:
+                e["error"] = text
+                changed = True
+        if changed:
+            write_queue(jobs_dir, entries)
+
+
+def claim_queue_entry(jobs_dir, qid):
+    """Pop and return the entry, or None when someone else already took it."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        claimed = next((e for e in entries if e["id"] == qid), None)
+        if claimed is None:
+            return None
+        write_queue(jobs_dir, [e for e in entries if e["id"] != qid])
+        return claimed
+
+
+def rewrite_queue_after(jobs_dir, old, new):
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        changed = False
+        for e in entries:
+            if e["after"] == old:
+                e["after"] = new
+                changed = True
+        if changed:
+            write_queue(jobs_dir, entries)
+
+
+def queue_pending(entries):
+    return [e for e in entries if not e.get("error")]
+
+
+def _as_int(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def claude_state_settled(state):
+    """Nothing left in flight (mirrors claude-chain's job_is_settled)."""
+    if state.get("tempo") == "active":
+        return False
+    inflight = state.get("inFlight")
+    inflight = inflight if isinstance(inflight, dict) else {}
+    if _as_int(inflight.get("queued")) > 0:
+        return False
+    if _as_int(inflight.get("tasks")) - _as_int(inflight.get("drainableMonitors")) > 0:
+        return False
+    if inflight.get("wake") is not None:
+        return False
+    fan = state.get("fan")
+    if isinstance(fan, list) and any(
+        isinstance(f, dict) and f.get("doneAt") is None for f in fan
+    ):
+        return False
+    return True
+
+
+def _unchanged_for_settle(marks, key, mark, now):
+    """True once `mark` has held steady for QUEUE_SETTLE_SECS."""
+    prev = marks.get(key)
+    if prev is None or prev[0] != mark:
+        marks[key] = (mark, now)
+        return False
+    return now - prev[1] >= QUEUE_SETTLE_SECS
+
+
+def _read_state_file(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
+                  procs=None, children=None):
+    """"finished" | "running" | "missing" for the job a queued entry waits on."""
+    if after.startswith(QUEUE_PREFIX):
+        return "running"
+    state_file = Path(jobs_dir) / after / "state.json"
+    if state_file.is_file():
+        state = _read_state_file(state_file)
+        if state is None:
+            return "running"
+        status = state.get("state") or "unknown"
+        if status in TERMINAL_STATES or state.get("output"):
+            return "finished"
+        if status == "blocked":
+            marks.pop(after, None)
+            return "running"
+        roster = read_roster() if roster is None else roster
+        if after in roster and not claude_state_settled(state):
+            marks.pop(after, None)
+            return "running"
+        mark = (status, state.get("tempo"), state.get("updatedAt"))
+        if _unchanged_for_settle(marks, after, mark, now):
+            return "finished"
+        return "running"
+    if (Path(archive_dir) / after / "state.json").is_file():
+        return "finished"
+    try:
+        sess = devin_session_by_id(after)
+        if sess is None:
+            return "missing"
+        pending, ignored = devin_session_signals()
+        job = devin_session_to_job(sess, pending=pending, ignored=ignored)
+        if job["state"] == "stopped":
+            return "finished"
+        if job["state"] == "blocked":
+            marks.pop(after, None)
+            return "running"
+        if procs is None:
+            procs, children = read_process_table()
+        act = job_activity(job, {}, procs, children, now=now)
+    except (sqlite3.Error, OSError):
+        return "running"
+    if act["level"] == ACTIVITY_ACTIVE:
+        marks.pop(after, None)
+        return "running"
+    if _unchanged_for_settle(marks, after, ("idle", act["last_output"]), now):
+        return "finished"
+    return "running"
+
+
+def find_new_job(jobs_dir, before, full_name, attempts=10):
+    """
+    Poll the jobs dir (up to ~2s) for the job that appeared after a
+    launch. Prefers a new id whose name matches; falls back to the
+    single new id if only one appeared. Returns "" when none shows up.
+    """
+    for _ in range(attempts):
+        jobs = read_jobs(Path(jobs_dir))
+        new = [j for j in jobs if j["_id"] not in before]
+        named = [j for j in new if j.get("name") == full_name]
+        if named:
+            named.sort(key=lambda j: j.get("createdAt", ""))
+            return named[-1]["_id"]
+        if len(new) == 1:
+            return new[0]["_id"]
+        time.sleep(0.2)
+    return ""
+
+
+def add_job_to_group(jobs_dir, gid, job_id):
+    """Append job_id to group gid; returns the group, or None when it is gone."""
+    groups = read_groups(Path(jobs_dir))
+    group = next((g for g in groups if g["id"] == gid), None)
+    if group is None:
+        return None
+    if job_id not in group["jobs"]:
+        group["jobs"] = group["jobs"] + [job_id]
+        write_groups(Path(jobs_dir), groups)
+    return group
+
+
+def _first_line(text, limit=120):
+    lines = (text or "").strip().splitlines()
+    return lines[0][:limit] if lines else ""
+
+
+def _launch_queued_devin(entry, cwd):
+    before = {s["id"] for s in list_devin_sessions(cwd)}
+    try:
+        proc = subprocess.run(
+            devin_launch_cmd(entry["prompt"], cwd, detached=True),
+            shell=True, capture_output=True, text=True, timeout=30,
+            env={**os.environ, "COLUMNS": "200", "LINES": "50"},
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        return "", str(exc)
+    if proc.returncode != 0:
+        return "", _first_line(proc.stderr or proc.stdout) or "devin launch failed"
+    deadline = time.monotonic() + 60
+    while True:
+        new = [s for s in list_devin_sessions(cwd) if s["id"] not in before]
+        if new:
+            return max(new, key=lambda s: str(s.get("last_activity_at", "")))["id"], ""
+        if time.monotonic() >= deadline:
+            return "", ""
+        time.sleep(1)
+
+
+def launch_queued(entry, jobs_dir, sidecar_path):
+    """Start a queued entry -> (job_id, error). Devin may return ("", "") when
+    the session started but could not be identified."""
+    cat = entry.get("category") or ""
+    cwd = entry.get("cwd") or ""
+    cwd = cwd if os.path.isdir(cwd) else os.getcwd()
+    if entry.get("backend") == "devin":
+        jid, err = _launch_queued_devin(entry, cwd)
+    else:
+        full_name = f"[{cat}] {entry['name']}" if cat else entry["name"]
+        before = {j["_id"] for j in read_jobs(Path(jobs_dir))}
+        try:
+            proc = subprocess.run(
+                ["claude", "--bg", "--name", full_name, entry["prompt"]],
+                cwd=cwd, capture_output=True, text=True, timeout=90,
+            )
+        except (subprocess.SubprocessError, OSError) as exc:
+            return "", str(exc)
+        if proc.returncode != 0:
+            err = _first_line(proc.stderr or proc.stdout) or "claude launch failed"
+            return "", err
+        jid = find_new_job(jobs_dir, before, full_name)
+        err = "" if jid else "launched but the new job id was not found"
+    if jid:
+        if cat:
+            sidecar = load_sidecar(sidecar_path)
+            sidecar.setdefault(jid, {})["category"] = cat
+            save_sidecar(sidecar_path, sidecar)
+        if entry.get("group_id"):
+            add_job_to_group(jobs_dir, entry["group_id"], jid)
+    return jid, err
+
+
+def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
+               launch=None, status=None):
+    """One watcher pass -> [(qid, outcome, detail)] events for the log."""
+    launch = launch or launch_queued
+    status = status or parent_status
+    now = time.time() if now is None else now
+    entries = read_queue(jobs_dir)
+    pending = queue_pending(entries)
+    if not pending:
+        return []
+    by_id = {e["id"]: e for e in entries}
+    roster = read_roster()
+    procs, children = read_process_table()
+    events = []
+    for entry in pending:
+        qid, after = entry["id"], entry["after"]
+        if after.startswith(QUEUE_PREFIX):
+            parent = by_id.get(after[len(QUEUE_PREFIX):])
+            if parent is None or parent.get("error"):
+                text = ("parent job not found" if parent is None
+                        else "parent queued job failed to launch")
+                set_queue_error(jobs_dir, qid, text)
+                events.append((qid, "error", text))
+            continue
+        verdict = status(after, jobs_dir, archive_dir, marks, now,
+                         roster=roster, procs=procs, children=children)
+        if verdict == "missing":
+            set_queue_error(jobs_dir, qid, "parent job not found")
+            events.append((qid, "error", "parent job not found"))
+            continue
+        if verdict != "finished":
+            continue
+        claimed = claim_queue_entry(jobs_dir, qid)
+        if claimed is None:
+            continue
+        jid, err = launch(claimed, jobs_dir, sidecar_path)
+        if err:
+            enqueue(jobs_dir, {**claimed, "error": err})
+            events.append((qid, "error", err))
+            continue
+        dependents = f"{QUEUE_PREFIX}{qid}"
+        if jid:
+            rewrite_queue_after(jobs_dir, dependents, jid)
+            events.append((qid, "launched", jid))
+            continue
+        for dep in read_queue(jobs_dir):
+            if dep["after"] == dependents:
+                set_queue_error(
+                    jobs_dir, dep["id"],
+                    "launched, but the new session could not be identified; "
+                    "chained entries need a new parent",
+                )
+        events.append((qid, "launched", "session not identified"))
+    return events
+
+
+def _queue_pidfile(jobs_dir):
+    return Path(jobs_dir) / "queue-watch.pid"
+
+
+def _queue_watcher_alive(jobs_dir):
+    try:
+        pid = int(_queue_pidfile(jobs_dir).read_text().strip())
+    except (OSError, ValueError):
+        return False
+    return pid > 0 and _pid_alive(pid)
+
+
+def ensure_queue_watcher(jobs_dir, sidecar_path, archive_dir,
+                         spawn=subprocess.Popen):
+    """Start the detached watcher when entries are pending and none is running."""
+    if not queue_pending(read_queue(jobs_dir)) or _queue_watcher_alive(jobs_dir):
+        return False
+    argv = [
+        sys.executable, str(HELPER_PATH),
+        "--jobs-dir", str(jobs_dir), "--sidecar", str(sidecar_path),
+        "--archive-dir", str(archive_dir), "queue-watch",
+    ]
+    try:
+        with open(Path(jobs_dir) / "queue-watch.log", "ab") as log:
+            spawn(
+                argv, stdin=subprocess.DEVNULL, stdout=log,
+                stderr=subprocess.STDOUT, start_new_session=True,
+                cwd=str(WORKSPACE),
+            )
+    except OSError:
+        return False
+    return True
+
+
+def _queue_log(jobs_dir, line):
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with open(Path(jobs_dir) / "queue-watch.log", "a") as f:
+        f.write(f"{stamp} {line}\n")
+
+
+def cmd_queue_watch(args):
+    jobs_dir, sidecar_path, archive_dir, _ = resolve_paths(args)
+    if _queue_watcher_alive(jobs_dir):
+        return
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    pidfile = _queue_pidfile(jobs_dir)
+    pidfile.write_text(str(os.getpid()))
+    marks = {}
+    try:
+        while True:
+            try:
+                for qid, outcome, detail in queue_tick(
+                    jobs_dir, sidecar_path, archive_dir, marks
+                ):
+                    _queue_log(jobs_dir, f"{qid} {outcome} {detail}")
+            except Exception as exc:  # keep watching through a bad tick
+                _queue_log(jobs_dir, f"- tick-error {exc}")
+            if not queue_pending(read_queue(jobs_dir)):
+                return
+            time.sleep(args.poll)
+    finally:
+        with contextlib.suppress(OSError):
+            pidfile.unlink()
+
+
+def cmd_queue(args):
+    jobs_dir, _, _, _ = resolve_paths(args)
+    if args.rm:
+        if remove_queue_entry(jobs_dir, args.rm):
+            print(f"Removed queued job {args.rm}")
+            return
+        print(f"No queued job {args.rm}", file=sys.stderr)
+        sys.exit(1)
+    entries = read_queue(jobs_dir)
+    if args.json_output:
+        print(json.dumps(entries, indent=2))
+        return
+    if not entries:
+        print("No queued jobs.")
+        return
+    for e in entries:
+        label = f"[{e['category']}] {e.get('name', '')}" if e.get("category") else e.get("name", "")
+        tail = f"  {c(RED, '(' + e['error'] + ')')}" if e.get("error") else ""
+        print(f"{e['id']}  {e.get('backend', 'claude'):6s}  {e['after'][:8]:8s}  {label}{tail}")
+
+
+def _doctor_queue(jobs_dir, archive_dir, known_ids, issues):
+    entries = read_queue(jobs_dir)
+    if not entries:
+        return []
+    queued_ids = {e["id"] for e in entries}
+    gone = []
+    for e in entries:
+        after = e["after"]
+        if after.startswith(QUEUE_PREFIX):
+            alive = after[len(QUEUE_PREFIX):] in queued_ids
+        else:
+            alive = (
+                after in known_ids
+                or (Path(archive_dir) / after / "state.json").is_file()
+                or devin_session_by_id(after) is not None
+            )
+        if not alive:
+            gone.append(e["id"])
+            issues.append(f"queue {e['id']}: parent {after[:8]} not found")
+        elif e.get("error"):
+            issues.append(f"queue {e['id']}: {e['error']}")
+    if not gone:
+        return []
+
+    def fix():
+        for qid in gone:
+            remove_queue_entry(jobs_dir, qid)
+
+    return [(f"Remove {len(gone)} queued job(s) whose parent is gone", fix)]
+
+
 def cmd_doctor(args):
     jobs_dir, sidecar_path, archive_dir, _ = resolve_paths(args)
     issues = []
@@ -2789,6 +3267,10 @@ def cmd_doctor(args):
     )
     recs += _doctor_abbrev_drift(issues)
     recs += _doctor_jira(sidecar, sidecar_path, jobs_dir, issues)
+    recs += _doctor_queue(
+        jobs_dir, archive_dir,
+        job_id_set | archived_ids_for_doctor(archive_dir), issues,
+    )
 
     _doctor_report(issues)
     _doctor_recommend(recs, args)
@@ -3366,6 +3848,13 @@ def build_parser():
     p_jirafor = sub.add_parser("jira-for")
     p_jirafor.add_argument("job_id")
 
+    # queue / queue-watch
+    p_queue = sub.add_parser("queue")
+    p_queue.add_argument("--rm", default="")
+    p_queue.add_argument("--json", dest="json_output", action="store_true")
+    p_qwatch = sub.add_parser("queue-watch")
+    p_qwatch.add_argument("--poll", type=float, default=QUEUE_POLL_SECS)
+
     # wrap-prompt
     sub.add_parser("wrap-prompt")
 
@@ -3402,6 +3891,8 @@ def main():
         "link": cmd_link,
         "unlink": cmd_unlink,
         "jira-for": cmd_jira_for,
+        "queue": cmd_queue,
+        "queue-watch": cmd_queue_watch,
         "wrap-prompt": cmd_wrap_prompt,
         "devin-sessions": cmd_devin_sessions,
         "devin-state": cmd_devin_state,
