@@ -91,7 +91,7 @@ parse_devin_transcript = _helper.parse_devin_transcript
 DEVIN_CACHE_TTL = 5.0
 DEVIN_LATEST = "devin:latest"
 
-SORT_MODES = ["date", "name", "category", "state", "age", "mem", "prs", "group"]
+SORT_MODES = ["date", "name", "category", "state", "age", "mem", "prs", "group", "manual"]
 GROUP_MODES = ["none", "chain", "pr", "category", "date", "state"]
 GROUP_COLUMN_MODES = ("state",)
 
@@ -2094,26 +2094,13 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
     }
 
 
-def prepare_rows(
-    jobs, sidecar, pin_set,
-    sort_key="date", group_mode="none",
-    filter_query="", expanded_chains=None,
-    current_set=None, mem_map=None,
-    groups=None, expanded_groups=None,
-    pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
-    expanded_job_prs=None, pr_titles=None, activity_map=None,
-    collapsed_pr_groups=None, collapsed_sections=None, pr_by_url=None,
-    jira_keys=None, cluster_groups=True,
+def sorted_enriched_jobs(
+    jobs, sidecar, pin_set, sort_key, filter_query, current_set, mem_map,
+    groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
+    activity_map, pr_by_url, jira_keys, manual_order=None, cluster_groups=True,
 ):
-    """Build display rows from raw job data."""
-    folded_groups = groups if cluster_groups else None
-    if expanded_chains is None:
-        expanded_chains = set()
-    if expanded_groups is None:
-        expanded_groups = set()
-    if current_set is None:
-        current_set = set()
-
+    """Enrich, filter, flag group tiers and sort: the job order the row
+    builders then fold into chains and groups."""
     enriched = [
         enrich_job(j, sidecar, pin_set, current_set, mem_map,
                    pr_links, pr_abbrevs, pr_sources, pr_min, activity_map,
@@ -2152,7 +2139,35 @@ def prepare_rows(
                     e["group_pinned"] = True
 
     enriched = _propagate_chain_tiers(enriched)
-    enriched = _sort_enriched(enriched, sort_key)
+    return _sort_enriched(enriched, sort_key, manual_order)
+
+
+def prepare_rows(
+    jobs, sidecar, pin_set,
+    sort_key="date", group_mode="none",
+    filter_query="", expanded_chains=None,
+    current_set=None, mem_map=None,
+    groups=None, expanded_groups=None,
+    pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
+    expanded_job_prs=None, pr_titles=None, activity_map=None,
+    collapsed_pr_groups=None, collapsed_sections=None, pr_by_url=None,
+    jira_keys=None, cluster_groups=True, manual_order=None,
+):
+    """Build display rows from raw job data."""
+    folded_groups = groups if cluster_groups else None
+    if expanded_chains is None:
+        expanded_chains = set()
+    if expanded_groups is None:
+        expanded_groups = set()
+    if current_set is None:
+        current_set = set()
+    hoist = sort_key != "manual"
+
+    enriched = sorted_enriched_jobs(
+        jobs, sidecar, pin_set, sort_key, filter_query, current_set, mem_map,
+        groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
+        activity_map, pr_by_url, jira_keys, manual_order, cluster_groups,
+    )
 
     if group_mode == "chain":
         rows = _build_chain_rows(
