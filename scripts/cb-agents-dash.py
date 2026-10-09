@@ -17016,6 +17016,7 @@ class Dashboard:
         for pr in targets:
             self._launch_job(
                 "REVIEW", review_job_name(pr), review_job_prompt(skill, pr),
+                open_after=False,
             )
             if self.flash_msg.startswith("Launch failed"):
                 return
@@ -17071,7 +17072,7 @@ class Dashboard:
         for pr in targets:
             self._launch_job(
                 cat, fix_job_name(pr), fix_job_prompt(skill, pr),
-                link_pr_url=pr["url"],
+                link_pr_url=pr["url"], open_after=False,
             )
             if self.flash_msg.startswith("Launch failed"):
                 return

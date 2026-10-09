@@ -556,7 +556,9 @@ class FixActionTests(unittest.TestCase):
             self.assertEqual(cat, "FIX")
             self.assertTrue(name.startswith("Fix mfd#"))
             self.assertTrue(prompt.startswith("/fix-pr-checks https://"))
-            self.assertEqual(kw, {"link_pr_url": prompt.split()[-1]})
+            self.assertEqual(
+                kw, {"link_pr_url": prompt.split()[-1], "open_after": False}
+            )
         self.assertIn("/fix-pr-checks", d._confirm.call_args.args[0])
         self.assertEqual(d.selected, set())
         self.assertIn("Launched 2 fix job(s)", d.flash_msg)
