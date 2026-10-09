@@ -4124,6 +4124,13 @@ TAB_JOBS = "jobs"
 TAB_PRS = "prs"
 TAB_JIRA = "jira"
 TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA]
+# main-screen rows, top to bottom
+TITLE_Y = 0
+TABS_Y = 1
+MSG_Y = 2
+HEADER_Y = 3
+SEP_Y = 4
+ROWS_Y = 5
 JIRA_CARD_LINES = 1 + _jira.JIRA_SUMMARY_LINES
 JIRA_FOOTER = (
     " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
@@ -5797,6 +5804,7 @@ class Dashboard:
     group_picker_sort = "created"
     pinned_group_modes = ()
     _group_label_span = None
+    _tab_spans = None
     tab = TAB_JOBS
     prs_fetched_at = None
 
@@ -10083,7 +10091,8 @@ class Dashboard:
     def draw(self, flush=True):
         self.scr.erase()
         h, w = self.scr.getmaxyx()
-        if h < 6 or w < 40:
+        self._tab_spans = []
+        if h < ROWS_Y + 2 or w < 40:
             self._safe_addstr(0, 0, "Terminal too small")
             if flush:
                 self.scr.refresh()
@@ -10101,7 +10110,7 @@ class Dashboard:
             title = " cb agents — zombies"
             counts = f" {vis} idle/blocked/stale job(s)"
         else:
-            title = " cb agents  "
+            title = " cb agents "
             if self.tab == TAB_PRS:
                 counts = (
                     f" {len(self.prs['mine'])} mine  "
@@ -10115,11 +10124,9 @@ class Dashboard:
                 counts = f" {vis}/{self.total_jobs} jobs"
         if sel:
             counts += f"  [{sel} selected]"
-        if self.zombie_mode:
-            self._safe_addstr(0, 0, title, curses.A_BOLD)
-        else:
-            self._safe_addstr(0, 0, title, curses.A_BOLD)
-            x = len(title)
+        self._safe_addstr(TITLE_Y, 0, title, curses.A_BOLD)
+        if not self.zombie_mode:
+            x = 1
             for name, label in (
                 (TAB_JOBS, "1:Jobs"), (TAB_PRS, "2:PRs"), (TAB_JIRA, "3:Jira"),
             ):
@@ -10127,11 +10134,11 @@ class Dashboard:
                     curses.A_BOLD | curses.A_UNDERLINE if name == self.tab
                     else curses.A_DIM
                 )
-                self._safe_addstr(0, x, label, attr)
+                self._safe_addstr(TABS_Y, x, label, attr)
+                self._tab_spans.append((x, x + len(label), name))
                 x += len(label) + 2
-            title = " " * (x - 2)
         self._safe_addstr(
-            0, len(title), counts,
+            TITLE_Y, len(title), counts,
             curses.color_pair(C_DIM)
         )
         self._group_label_span = None
@@ -10200,7 +10207,7 @@ class Dashboard:
                 rx += len(text)
 
         # Search bar or flash message
-        y = 1
+        y = MSG_Y
         if self.searching:
             prompt = f" > {self.search}"
             self._safe_addstr(
@@ -10250,7 +10257,7 @@ class Dashboard:
         else:
             # Column header — segment by segment so clicks map to columns and
             # the active sort column is highlighted.
-            y = 2
+            y = HEADER_Y
             x = 0
             active_sort = SORT_MODES[self.sort_idx]
             if self.tab == TAB_PRS and not self.zombie_mode:
@@ -10267,14 +10274,14 @@ class Dashboard:
                     x += len(label)
 
             # Separator
-            y = 3
+            y = SEP_Y
             self._safe_addstr(y, 0, "─" * min(w, 84), curses.A_DIM)
 
             # Rows
-            avail = h - 5
-            row_y = 4
+            avail = h - ROWS_Y - 1
+            row_y = ROWS_Y
             ri = self.scroll
-            bottom = 4 + avail
+            bottom = ROWS_Y + avail
             while row_y < bottom and ri < len(self.rows):
                 row = self.rows[ri]
                 is_cursor = (ri == self.cursor)
