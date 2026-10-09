@@ -884,8 +884,11 @@ class LaunchDash(dash.Dashboard):
         self.sidecar_path = Path(tmp) / "sidecar.json"
         self.tab = dash.TAB_JOBS
         self.flash_msg = ""
+        self._pending_launches = []
         self._handoff_or_run = mock.Mock()
         self.reload = mock.Mock()
+        self._rebuild_rows = mock.Mock()
+        self._start_mem_map = mock.Mock()
         self._select_by_id = mock.Mock()
         self._add_job_to_group = mock.Mock(return_value={"name": "grp"})
 
@@ -895,25 +898,47 @@ class TestLaunchDevin(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self._tmp.cleanup)
         self.d = LaunchDash(self._tmp.name)
+        signals = mock.patch.object(
+            dash._helper, "devin_session_signals", return_value=(set(), set())
+        )
+        signals.start()
+        self.addCleanup(signals.stop)
 
     def _done(self, rc=0, out="", err=""):
         return mock.Mock(returncode=rc, stdout=out, stderr=err)
 
+    def _launch(self, prompt="do it", cat="FOO", gid="g1"):
+        with mock.patch.object(dash.subprocess, "run",
+                               return_value=self._done()) as run:
+            self.d._launch_devin(cat, prompt, group_id=gid)
+        return run
+
     def test_off_launches_detached_and_records_pending(self):
         d = self.d
         d.open_new_jobs = False
-        with mock.patch.object(dash.subprocess, "run",
-                               return_value=self._done()) as run:
-            d._launch_devin("FOO", "do it", group_id="g1")
+        run = self._launch()
         run.assert_called_once()
         self.assertIn("--detached", run.call_args[0][0])
         env = run.call_args[1]["env"]
         self.assertEqual((env["COLUMNS"], env["LINES"]), ("120", "40"))
         d._handoff_or_run.assert_not_called()
-        p = d._devin_launch_pending
+        (p,) = d._pending_launches
         self.assertEqual(p["before"], {"old1"})
         self.assertEqual((p["cat"], p["gid"]), ("FOO", "g1"))
         self.assertEqual(d.flash_msg, "Starting Devin session…")
+
+    def test_off_adds_selected_placeholder_row(self):
+        d = self.d
+        d.open_new_jobs = False
+        self._launch()
+        ph = d._pending_launches[0]["job"]
+        self.assertIn(ph, d.jobs)
+        self.assertTrue(ph["_pending"])
+        self.assertEqual(ph["backend"], "devin")
+        self.assertEqual(ph["state"], "starting")
+        self.assertEqual(ph["name"], "[FOO] do it")
+        d._rebuild_rows.assert_called()
+        d._select_by_id.assert_called_once_with(ph["_id"])
 
     def test_off_failure_flashes(self):
         d = self.d
@@ -922,7 +947,8 @@ class TestLaunchDevin(unittest.TestCase):
             d._launch_devin("", "do it")
         self.assertTrue(d.flash_msg.startswith("Devin launch failed"))
         self.assertIn("boom", d.flash_msg)
-        self.assertIsNone(getattr(d, "_devin_launch_pending", None))
+        self.assertEqual(d._pending_launches, [])
+        self.assertFalse(any(j.get("_pending") for j in d.jobs))
 
     def test_on_hands_off(self):
         d = self.d
@@ -931,20 +957,25 @@ class TestLaunchDevin(unittest.TestCase):
             d._launch_devin("FOO", "do it", group_id="gid")
         run.assert_not_called()
         self.assertEqual(d._handoff_or_run.call_args[0][1], "devin:latest:FOO@gid")
+        self.assertEqual(d._pending_launches, [])
 
     def _pending(self, **kw):
-        p = {"before": {"old1"}, "cat": "FOO", "gid": "gid",
+        ph = dash.pending_launch_job("devin", "FOO", "T", "p", "/tmp")
+        p = {"job": ph, "before": {"old1"}, "cat": "FOO", "gid": "gid",
              "deadline": dash.time.monotonic() + 60, "next_poll": 0.0}
         p.update(kw)
-        self.d._devin_launch_pending = p
+        self.d.jobs.append(p["job"])
+        self.d._pending_launches.append(p)
+        return p
 
     def _listing(self):
         return [{"id": "old1", "last_activity_at": "1"},
                 {"id": "new1", "title": "T", "last_activity_at": "2"}]
 
-    def test_poll_selects_new_session(self):
+    def test_poll_swaps_placeholder_for_new_session(self):
         d = self.d
-        self._pending()
+        p = self._pending()
+        d._devin_cache = (0, ([], set(), set()))
         with mock.patch.object(dash, "list_devin_sessions",
                                return_value=self._listing()), \
                 mock.patch.object(dash._helper, "save_sidecar") as save:
@@ -952,9 +983,15 @@ class TestLaunchDevin(unittest.TestCase):
         self.assertEqual(d.sidecar["new1"]["category"], "FOO")
         save.assert_called_once()
         d._add_job_to_group.assert_called_once_with("gid", "new1")
-        d.reload.assert_called_once_with(force_devin=True)
+        d.reload.assert_not_called()
+        d._rebuild_rows.assert_called()
+        d._start_mem_map.assert_called_once()
         d._select_by_id.assert_called_once_with("new1")
-        self.assertIsNone(d._devin_launch_pending)
+        self.assertIsNone(d._devin_cache)
+        self.assertEqual(d._pending_launches, [])
+        ids = [j["_id"] for j in d.jobs]
+        self.assertNotIn(p["job"]["_id"], ids)
+        self.assertIn("new1", ids)
         self.assertTrue(d.flash_msg.startswith("Launched Devin session"))
 
     def test_poll_other_tab_does_not_select(self):
@@ -970,11 +1007,12 @@ class TestLaunchDevin(unittest.TestCase):
 
     def test_poll_deadline_gives_up(self):
         d = self.d
-        self._pending(deadline=dash.time.monotonic() - 1)
+        p = self._pending(deadline=dash.time.monotonic() - 1)
         with mock.patch.object(dash, "list_devin_sessions",
                                return_value=[{"id": "old1"}]):
             d._poll_devin_launch()
-        self.assertIsNone(d._devin_launch_pending)
+        self.assertEqual(d._pending_launches, [])
+        self.assertNotIn(p["job"], d.jobs)
         self.assertIn("not listed yet", d.flash_msg)
 
     def test_poll_throttles(self):
@@ -985,7 +1023,183 @@ class TestLaunchDevin(unittest.TestCase):
             d._poll_devin_launch()
             d._poll_devin_launch()
         self.assertEqual(lst.call_count, 1)
-        self.assertIsNotNone(d._devin_launch_pending)
+        self.assertEqual(len(d._pending_launches), 1)
+
+    def test_back_to_back_launches_resolve_by_age(self):
+        d = self.d
+        d.open_new_jobs = False
+        self._launch(prompt="first", cat="A", gid="")
+        self._launch(prompt="second", cat="B", gid="")
+        self.assertEqual(
+            len([j for j in d.jobs if j.get("_pending")]), 2
+        )
+        listing = [
+            {"id": "old1"},
+            {"id": "newer", "title": "second", "created_at": "2026-01-02"},
+            {"id": "older", "title": "first", "created_at": "2026-01-01"},
+        ]
+        with mock.patch.object(dash, "list_devin_sessions",
+                               return_value=listing), \
+                mock.patch.object(dash._helper, "save_sidecar"):
+            d._poll_devin_launch()
+        self.assertEqual(d._pending_launches, [])
+        self.assertEqual(d.sidecar["older"]["category"], "A")
+        self.assertEqual(d.sidecar["newer"]["category"], "B")
+        self.assertFalse(any(j.get("_pending") for j in d.jobs))
+
+    def test_second_launch_does_not_drop_first(self):
+        d = self.d
+        d.open_new_jobs = False
+        self._launch(prompt="first", cat="A")
+        self._launch(prompt="second", cat="B")
+        self.assertEqual([p["cat"] for p in d._pending_launches], ["A", "B"])
+
+
+class TestPendingRows(unittest.TestCase):
+    def test_effective_state_ignores_activity(self):
+        job = {"_pending": True, "state": "starting"}
+        act = {"level": dash._helper.ACTIVITY_STALE}
+        self.assertEqual(dash._helper.effective_state(job, act), "starting")
+
+    def test_state_known_to_ui(self):
+        self.assertIn("starting", dash.STATE_COLORS)
+        self.assertEqual(dash.attention_rank("starting"), 0)
+
+    def _jobs(self):
+        old = {"_id": "a", "name": "old", "state": "running", "backend": "claude",
+               "createdAt": "2026-01-01T00:00:00Z",
+               "updatedAt": "2026-01-01T00:00:00Z"}
+        newer = {"_id": "b", "name": "newer", "state": "running",
+                 "backend": "claude", "createdAt": "2026-01-02T00:00:00Z",
+                 "updatedAt": "2026-01-02T00:00:00Z"}
+        ph = dash.pending_launch_job("devin", "FOO", "go", "p", "/tmp")
+        return [old, newer, ph], ph
+
+    def test_pending_row_leads_its_tier(self):
+        for sort in ("date", "manual"):
+            jobs, ph = self._jobs()
+            act = {j["_id"]: {"level": dash._helper.ACTIVITY_IDLE,
+                              "bg_active": 0, "alive": True,
+                              "last_output": None}
+                   for j in jobs[:2]}
+            rows = dash.prepare_rows(
+                jobs, {}, set(), sort_key=sort, activity_map=act
+            )
+            self.assertEqual(rows[0]["id"], ph["_id"], sort)
+            self.assertEqual(rows[0]["state"], "starting")
+            self.assertEqual(rows[0]["category"], "FOO")
+
+    def _key_dash(self):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.tab = dash.TAB_JOBS
+        d.cursor = 0
+        d.scroll = 0
+        d.selected = set()
+        d.flash_msg = ""
+        d.rows = [{"id": "pending:abc", "kind": dash.ROW_JOB, "selectable": True}]
+        return d
+
+    def test_destructive_keys_are_blocked_on_pending_row(self):
+        for ch, attr in (
+            (ord("x"), "_action_kill"), (10, "_enter_job"),
+            (ord(" "), "_toggle_select"), (ord("c"), "_action_current"),
+            (ord("t"), "_action_pin"),
+        ):
+            d = self._key_dash()
+            m = mock.Mock()
+            setattr(d, attr, m)
+            self.assertTrue(d._handle_key(ch))
+            m.assert_not_called()
+            self.assertEqual(d.flash_msg, dash.PENDING_ROW_MSG, attr)
+
+    def test_navigation_keys_still_dispatch_on_pending_row(self):
+        d = self._key_dash()
+        d._move_cursor = mock.Mock()
+        d._action_refresh = mock.Mock()
+        d._action_new_devin = mock.Mock()
+        d._handle_key(dash.curses.KEY_DOWN)
+        d._handle_key(ord("r"))
+        d._handle_key(ord("n"))
+        d._move_cursor.assert_called_once_with(1)
+        d._action_refresh.assert_called_once()
+        d._action_new_devin.assert_called_once()
+
+    def test_action_ids_drop_pending(self):
+        d = self._key_dash()
+        self.assertEqual(d._get_action_ids(), [])
+        d.selected = {"pending:abc", "real"}
+        self.assertEqual(d._get_action_ids(), ["real"])
+        self.assertEqual(d._resolve_ids(["pending:abc", "real"]), ["real"])
+
+
+class TestReloadKeepsPending(unittest.TestCase):
+    def _reloader(self, launches, sessions):
+        class Reloader:
+            reload = dash.Dashboard.reload
+            _merge_pending_launches = dash.Dashboard._merge_pending_launches
+            _next_launch_session = dash.Dashboard._next_launch_session
+            _land_launch = dash.Dashboard._land_launch
+            _cursor_row_id = dash.Dashboard._cursor_row_id
+
+            def __init__(self):
+                self.jobs_dir = Path("/nonexistent")
+                self.sidecar_path = Path("/nonexistent/sidecar.json")
+                self._pending_launches = launches
+                self.rows = []
+                self.cursor = 0
+                self._add_job_to_group = mock.Mock()
+
+            def _devin_sessions(self, force=False):
+                return sessions, set(), set()
+
+            def _read_current(self):
+                return []
+
+            def _sync_chain_tiers(self):
+                pass
+
+            def _sync_chain_groups(self):
+                pass
+
+            def _rebuild_rows(self):
+                pass
+
+            _start_mem_map = dash.Dashboard._start_mem_map
+            _mem_map_thread = None
+            _mem_map_rerun = False
+
+            def _recompute_pr_links(self):
+                pass
+
+            def _start_pr_link_scan(self):
+                pass
+
+        return Reloader()
+
+    def _reload(self, d):
+        with mock.patch.object(dash._helper, "read_jobs", return_value=[]), \
+                mock.patch.object(dash._helper, "load_sidecar", return_value={}), \
+                mock.patch.object(dash._helper, "read_pins", return_value=[]), \
+                mock.patch.object(dash, "build_mem_map", return_value={}):
+            d.reload()
+
+    def test_unresolved_placeholder_survives_reload(self):
+        ph = dash.pending_launch_job("devin", "", "x", "x", "/tmp")
+        launch = {"job": ph, "before": {"old"}, "cat": "", "gid": "",
+                  "deadline": 1e12, "next_poll": 0.0}
+        d = self._reloader([launch], [_session("old")])
+        self._reload(d)
+        self.assertEqual([j["_id"] for j in d.jobs], ["old", ph["_id"]])
+
+    def test_listed_session_resolves_placeholder(self):
+        ph = dash.pending_launch_job("devin", "", "x", "x", "/tmp")
+        launch = {"job": ph, "before": {"old"}, "cat": "", "gid": "",
+                  "deadline": 1e12, "next_poll": 0.0}
+        d = self._reloader([launch], [_session("old"), _session("new1")])
+        self._reload(d)
+        self.assertEqual([j["_id"] for j in d.jobs], ["old", "new1"])
+        self.assertEqual(d._pending_launches, [])
 
 
 if __name__ == "__main__":
