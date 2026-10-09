@@ -5174,6 +5174,7 @@ class Dashboard:
         if result.get("ok"):
             self.jira_synced_mono = time.monotonic()
         self.jira_error = _jira.error_status_text(cache.get("error"), now)
+        self._recompute_jira_links()
         if self.tab == TAB_JIRA and not self.zombie_mode:
             self._rebuild_rows()
             self._jira_select_key(keep)
