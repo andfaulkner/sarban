@@ -14898,7 +14898,7 @@ class Dashboard:
             ("PgUp / PgDn", "Page up / down"),
             ("Home / End", "Jump to first / last PR"),
             ("Enter / o / click", "Open the PR in the browser"),
-            (".", "Actions menu for the selected PR(s) — or the job row under the cursor — with hotkeys; type to filter, Enter runs it"),
+            (".", "Actions menu for the selected PR(s) — or the job row under the cursor — with hotkeys; type to filter, Tab sorts by menu order / name / hotkey, Enter runs it"),
             ("O", "Open every PR awaiting your review (confirms first)"),
             ("R", "Dispatch an AI review job (/review-pr if installed, else /cb:review) — confirms first"),
             ("n", "New job to fix the PR (/fix-pr-checks if installed, else /cb:address-review): one PR opens the prompt editor pre-filled, a selection confirms and launches one job each; the job is linked to the PR (category FIX when registered)"),
@@ -15006,7 +15006,7 @@ class Dashboard:
             ("< / >", "Move the job (or chain / group) up / down within its tier — switches to sort:manual, remembered in order.json (also Ctrl-↑/↓ where the OS doesn't grab it)"),
         ]),
         ("Manage jobs", [
-            (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Enter runs it"),
+            (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Tab sorts by menu order / name / hotkey (remembered), Enter runs it"),
             ("Space", "Select for a bulk action"),
             ("n / Ctrl-N", "New Devin session (runs in tmux; Enter opens it — "
                   "Settings › Open new jobs opens it straight away)"),
