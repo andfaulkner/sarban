@@ -6391,6 +6391,29 @@ class Dashboard:
             if widget == "description":
                 text = text.split("\n", 1)[0]
             add(head + [(_jira.fit(text, room).rstrip(), "")], idx, [whole])
+        links = self.jira_card_links.get(key)
+        if links and (links.get("prs") or links.get("jobs")):
+            segs = [(" ", bold), (_jira.fit("Links", 12), bold if cursor == "links" else ""),
+                    (" ", "")]
+            hits, x = [], 14
+            for label, url in links.get("prs") or []:
+                tw = _jira.text_width(label)
+                if x > 14:
+                    segs.append(("  ", ""))
+                    x += 2
+                segs.append((label, ""))
+                hits.append((x, x + tw, "pr", url))
+                x += tw
+            if links.get("jobs"):
+                text = f"jobs: {links['jobs']}"
+                if links.get("working"):
+                    text += f" · {links['working']} working"
+                if links.get("blocked"):
+                    text += f" · {links['blocked']} blocked"
+                segs.append(("  " if x > 14 else "", ""))
+                segs.append((text, ""))
+            segs.append(("  ▸ Enter/P=open PRs · L=link job · J=jobs tab", dim))
+            add(segs, "links", hits + [(0, w, "field", "links")])
         add([(" " * 14, ""), ("[ Save ]", bold if pending else dim)], "save",
             [(14, 22, "save", None), (0, w, "field", "save")])
         add([("─" * max(1, w - 1), dim)])
@@ -6426,7 +6449,9 @@ class Dashboard:
         sprint = (issue.get("sprint") or {}).get("name", "")
         age = _jira.age_text(issue.get("updated"), time.time())
         updated = "" if not age else ("updated now" if age == "now" else f"updated {age} ago")
-        parts = [issue.get("type"), issue.get("priority"), issue.get("status"), sprint, updated]
+        pr_labels = self._jira_pr_labels(st.key)
+        parts = [issue.get("type"), issue.get("priority"), issue.get("status"), sprint, updated,
+                 pr_labels[0] if pr_labels else ""]
         title = f" {st.key}  " + " · ".join(p for p in parts if p)
         self._safe_addstr(0, 0, title, curses.A_BOLD)
         right = w - 1
@@ -6674,7 +6699,10 @@ class Dashboard:
                     if hit is None:
                         continue
                     kind, payload = hit
-                    if kind == "save":
+                    if kind == "pr":
+                        open_urls([payload])
+                        self.flash_msg = "Opened PR in browser"
+                    elif kind == "save":
                         st.cursor = order.index("save")
                         self._jira_modal_save(st)
                     elif kind == "box":
@@ -6684,12 +6712,12 @@ class Dashboard:
                         self._jira_modal_toggle(st, idx, option)
                     elif kind == "field":
                         st.cursor = order.index(payload)
-                        if payload != "save" and st.descs[payload]["widget"] in (
+                        if isinstance(payload, int) and st.descs[payload]["widget"] in (
                                 "status", "assignee"):
                             if not self._jira_modal_edit(st, payload):
                                 return
                     continue
-                desc = st.descs[cur] if cur != "save" else None
+                desc = st.descs[cur] if isinstance(cur, int) else None
                 if ch in (curses.KEY_DOWN, ord("j")):
                     st.cursor = min(st.cursor + 1, len(order) - 1)
                 elif ch in (curses.KEY_UP, ord("k")):
@@ -6715,7 +6743,10 @@ class Dashboard:
                     if desc and desc["widget"] in ("checkboxes", "radio"):
                         self._jira_modal_toggle(st, cur, self._jira_modal_sub(st, cur))
                 elif ch in (10, 13, curses.KEY_ENTER):
-                    if desc is None:
+                    if cur == "links":
+                        if not self._jira_modal_phase3(st, self._action_jira_open_prs):
+                            return
+                    elif desc is None:
                         self._jira_modal_save(st)
                     elif not self._jira_modal_edit(st, cur):
                         return
@@ -6730,6 +6761,18 @@ class Dashboard:
                     }[ch]
                     if not self._jira_modal_phase3(st, action):
                         return
+                elif ch in (ord("n"), ord("L"), ord("P")):
+                    action = {
+                        ord("n"): self._action_jira_implement,
+                        ord("L"): self._action_jira_link_job,
+                        ord("P"): self._action_jira_open_prs,
+                    }[ch]
+                    if not self._jira_modal_phase3(st, action):
+                        return
+                elif ch == ord("J"):
+                    self._jira_select_key(st.key)
+                    self._action_jira_jump_jobs()
+                    return
                 elif ch == ord("e"):
                     st.expanded = not st.expanded
                 elif ch == ord("v"):
