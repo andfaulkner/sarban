@@ -3467,6 +3467,11 @@ def group_mode_cycle(pinned):
     return ["none"] + [m for m in pinned if m != "none"]
 
 
+def group_cycle_summary(pinned):
+    """Settings-menu value: "all" when nothing is pinned, else the g cycle in order."""
+    return "all" if not pinned else ", ".join(group_mode_cycle(pinned))
+
+
 def next_group_mode(current, pinned):
     cycle = group_mode_cycle(pinned)
     if current in cycle:
@@ -12933,7 +12938,7 @@ class Dashboard:
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings (tag colours, icons, columns, editor mode)"),
+            ("S", "Settings (tag colours, icons, columns, grouping cycle, editor mode)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
@@ -12946,7 +12951,7 @@ class Dashboard:
             ("", "pr:none / pr:any / pr:MF#234 / pr:mfd-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
             ("", "jira:none / jira:any / jira:PAYM-17456 / jira:PAYM narrows by linked Jira ticket (name, prompt, branch or L on the Jira tab)"),
             ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown)"),
-            ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned)"),
+            ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
             ("b / click group:", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
             ("click header / E", "category, date and state: click a section header to fold / unfold it (E toggles all); folded headers are remembered"),
@@ -13025,7 +13030,7 @@ class Dashboard:
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: idle / blocked / stale jobs (workers not producing output)"),
-            ("S", "Settings (tag colours, icons, columns, editor mode)"),
+            ("S", "Settings (tag colours, icons, columns, grouping cycle, editor mode)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
@@ -13116,7 +13121,7 @@ class Dashboard:
                  "(S → Jira → Stale after N days); red ⚑ = blocked"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings — General (tag colours, icons, columns, PR link confidence, repo abbreviations, editor mode) "
+            ("S", "Settings — General (tag colours, icons, columns, grouping cycle, PR link confidence, repo abbreviations, editor mode) "
                   "and Jira (columns: ✓/-/hidden + e edits statuses; rich-description warning; ghost TTL; done window; "
                   "sort within column; stale days; card lines; hide empty columns; sprint join; notifications)"),
             ("m", "Top processes by memory (system-wide)"),
@@ -13595,6 +13600,8 @@ class Dashboard:
                 ("Customize tag colours", self._settings_tag_colours),
                 ("Customize tag icons", self._settings_tag_icons),
                 ("Hide/show columns", self._settings_columns),
+                ("Grouping modes in g cycle", self._settings_group_cycle,
+                 self._settings_group_cycle_value),
                 ("Min PR link confidence", self._settings_pr_confidence),
                 ("Repo abbreviations", self._settings_repo_abbrevs),
                 ("Editor mode: vim keybindings in prompts",
@@ -14260,6 +14267,66 @@ class Dashboard:
                 _save_dash_prefs(prefs)
             elif ch == ord("q"):
                 self._rebuild_rows()
+                return
+
+    def _settings_group_cycle_value(self):
+        return group_cycle_summary(self.pinned_group_modes)
+
+    def _settings_group_cycle(self):
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Grouping modes in g cycle", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            for i, mode in enumerate(GROUP_MODES):
+                checked = mode == "none" or mode in self.pinned_group_modes
+                mark = "✓" if checked else " "
+                attr = curses.A_REVERSE if i == sel else 0
+                label = f" [{mark}] {mode:<9} "
+                self._safe_addstr(3 + i, 2, label, attr)
+                desc = GROUP_MODE_DESCRIPTIONS[mode]
+                if mode == "none":
+                    desc += "  (always in cycle)"
+                self._safe_addstr(3 + i, 2 + len(label), desc, curses.A_DIM)
+            self._safe_addstr(
+                h - 2, 0,
+                " Nothing checked = g cycles through every mode. "
+                "Same as ★ pins in the Group-by picker (G).",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=navigate  Space/Enter=toggle  Esc/q=back",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_DOWN:
+                sel = min(sel + 1, len(GROUP_MODES) - 1)
+            elif ch == curses.KEY_UP:
+                sel = max(sel - 1, 0)
+            elif ch in (ord(" "), 10, curses.KEY_ENTER):
+                mode = GROUP_MODES[sel]
+                if mode == "none":
+                    continue
+                pinned = list(self.pinned_group_modes)
+                if mode in pinned:
+                    pinned.remove(mode)
+                else:
+                    pinned.append(mode)
+                self.pinned_group_modes = pinned
+                _save_pinned_group_modes(pinned)
+            elif ch == ord("q"):
                 return
 
     def _settings_jira_rich_warning(self):
