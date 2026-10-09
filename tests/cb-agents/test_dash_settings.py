@@ -9,6 +9,8 @@ Run directly:  python3 tests/cb-agents/test_dash_settings.py
 
 import curses
 import importlib.util
+import json
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -90,13 +92,13 @@ class SettingsMenuTests(unittest.TestCase):
             state["mode"] = "vim"
 
         d._settings_editor_mode = toggle
-        keys = [curses.KEY_DOWN] * 6 + [10, ord("q")]
+        keys = [curses.KEY_DOWN] * 7 + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertEqual(toggled, [1])
-        row = 10
+        row = 11
         values = [t for y, t in drawn if y == row and t in ("normal", "vim")]
         # drawn once per repaint: every keypress repaints, the toggle repaints too
         self.assertEqual(values[0], "normal")
@@ -115,9 +117,58 @@ class SettingsMenuTests(unittest.TestCase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertIn((3, "── General ──"), drawn)
-        self.assertIn((12, "── Jira ──"), drawn)
-        self.assertIn((13, " Columns "), drawn)
+        self.assertIn((13, "── Jira ──"), drawn)
+        self.assertIn((14, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
+
+
+class GroupClusteringToggleTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.prefs = Path(self.tmp.name) / "prefs.json"
+        p = mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs)
+        p.start()
+        self.addCleanup(p.stop)
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.sort_idx = 0
+        d.group_idx = 0
+        d.selected = {"j1"}
+        d.zombie_mode = False
+        d.flash_msg = ""
+        d._rebuild_rows = mock.Mock()
+        d._persist_view_mode = mock.Mock()
+        d.group_clustering = True
+        self.d = d
+
+    def test_toggle_flips_persists_and_rebuilds(self):
+        d = self.d
+        self.assertEqual(d._settings_group_clustering_value(), "on")
+        d._settings_group_clustering()
+        self.assertFalse(d.group_clustering)
+        self.assertEqual(d._settings_group_clustering_value(), "off")
+        self.assertIs(json.loads(self.prefs.read_text())["group_clustering"], False)
+        d._rebuild_rows.assert_called_once()
+        self.assertEqual(d.selected, set())
+        d._persist_view_mode.assert_not_called()
+
+    def test_turning_clustering_on_resets_group_sort(self):
+        d = self.d
+        d.sort_idx = dash.SORT_MODES.index("group")
+        d.group_idx = dash.GROUP_MODES.index("none")
+        d.group_clustering = False
+        d._settings_group_clustering()
+        self.assertTrue(d.group_clustering)
+        self.assertEqual(d.sort_idx, 0)
+        d._persist_view_mode.assert_called_once()
+
+    def test_turning_clustering_off_keeps_sort(self):
+        d = self.d
+        d.sort_idx = dash.SORT_MODES.index("group")
+        d.group_idx = dash.GROUP_MODES.index("state")
+        d._settings_group_clustering()
+        d.group_clustering = True
+        self.assertEqual(d.sort_idx, dash.SORT_MODES.index("group"))
 
 
 if __name__ == "__main__":
