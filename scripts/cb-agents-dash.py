@@ -11282,8 +11282,11 @@ class Dashboard:
 
     def _action_add_to_group(self):
         """Ctrl-G: add the selected jobs (or the one under the cursor) to
-        an existing group chosen from a fuzzy picker, or remove them from
-        their current group(s)."""
+        an existing group chosen from a fuzzy picker, put them in a new
+        group (the picker's last row, name prefilled with the filter
+        text), or remove them from their current group(s). With no
+        groups to offer at all it goes straight to the new-group name
+        prompt."""
         ids = self._selected_job_ids()
         if not ids:
             self.flash_msg = "No jobs selected"
@@ -11297,7 +11300,7 @@ class Dashboard:
             g for g in self.groups if not set(g["jobs"]) <= idset
         ]
         if not candidates and not source_gids:
-            self.flash_msg = "No groups yet — press G to create one"
+            self._new_group_from_prompt(ids)
             return
         n = len(ids)
         plural = "s" if n != 1 else ""
@@ -11306,8 +11309,12 @@ class Dashboard:
             f"Add {n} job{plural} to group", candidates,
             allow_remove=bool(source_gids),
             names=[by_id.get(i, i) for i in ids],
+            allow_new=True,
         )
         if choice is None:
+            return
+        if isinstance(choice, tuple) and choice[0] == "new":
+            self._new_group_from_prompt(ids, initial=choice[1])
             return
 
         new_groups = []
@@ -11364,17 +11371,29 @@ class Dashboard:
         lines.append(f"  … and {len(blocks) - shown} more")
         return lines
 
-    def _pick_group(self, title, groups, allow_remove=False, names=()):
+    def _pick_group(self, title, groups, allow_remove=False, names=(),
+                    allow_new=False):
         """Full-screen fuzzy picker over `groups`. Returns a group dict,
-        "remove" (when allow_remove and the ✕ row is chosen) or None.
+        "remove" (when allow_remove and the ✕ row is chosen),
+        ("new", query) (when allow_new and the + row is chosen; `query`
+        is the filter text at that moment) or None. The ✕ row is always
+        first and the + row always last; neither is filtered out.
         `names` are listed under the title (the jobs being added)."""
         query = ""
         cursor = 0
+
+        def build(matches):
+            return (
+                (["remove"] if allow_remove else [])
+                + matches
+                + (["new"] if allow_new else [])
+            )
+
         while True:
             matches = filter_sort_groups(
                 groups, query, self.group_picker_sort
             )
-            entries = (["remove"] if allow_remove else []) + matches
+            entries = build(matches)
             cursor = max(0, min(cursor, len(entries) - 1))
             sort_mode = self.group_picker_sort
             other = GROUP_PICKER_SORTS[
@@ -11409,6 +11428,8 @@ class Dashboard:
             for row_i, entry in enumerate(entries[scroll:scroll + avail]):
                 if entry == "remove":
                     label = " ✕ Remove from current group "
+                elif entry == "new":
+                    label = " + New group… "
                 else:
                     gname = entry["name"]
                     if len(gname) > name_w:
@@ -11453,7 +11474,7 @@ class Dashboard:
                 )
                 self.group_picker_sort = other
                 matches = filter_sort_groups(groups, query, other)
-                entries = (["remove"] if allow_remove else []) + matches
+                entries = build(matches)
                 cursor = 0
                 if current is not None:
                     for i, e in enumerate(entries):
@@ -11467,6 +11488,8 @@ class Dashboard:
                 if not entries:
                     return None
                 entry = entries[cursor]
+                if entry == "new":
+                    return ("new", query)
                 return entry
             elif ch in (127, 8, curses.KEY_BACKSPACE):
                 query = query[:-1]
@@ -11648,7 +11671,13 @@ class Dashboard:
         if not ids:
             self.flash_msg = "No jobs selected"
             return
-        name = self._input_prompt("New group name")
+        self._new_group_from_prompt(ids)
+
+    def _new_group_from_prompt(self, ids, initial=""):
+        """Ask for a group name (prefilled with `initial`) and move `ids`
+        into a new group of that name. Blank or Esc does nothing; a
+        case-insensitive duplicate name is refused with a flash."""
+        name = self._input_prompt("New group name", initial=initial)
         name = name.strip() if name else ""
         if not name:
             return
@@ -12483,7 +12512,7 @@ class Dashboard:
         ]),
         ("Job groups", [
             ("G", "New group from the selected jobs (or the job under cursor)"),
-            ("Ctrl-G", "Add selected jobs to an existing group (fuzzy picker; Tab sorts by date/name)"),
+            ("Ctrl-G", "Add selected jobs to a group (fuzzy picker; Tab sorts by date/name; last row makes a new group)"),
             ("", "In the picker, ✕ removes the jobs from their current group"),
             ("Ctrl-R (on header)", "Rename the group"),
             ("x (on header)", "Dissolve the group — jobs are kept"),
