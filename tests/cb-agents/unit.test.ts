@@ -1425,7 +1425,7 @@ describe("dash", () => {
       headers.some((h: any) => h.name.includes("WCAG")),
     ).toBe(true);
     expect(
-      headers.every((h: any) => !h.selectable),
+      headers.every((h: any) => h.selectable && h.collapsible),
     ).toBe(true);
   });
 

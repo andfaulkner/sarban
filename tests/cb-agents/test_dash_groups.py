@@ -2488,6 +2488,72 @@ class DashboardSectionGroupTests(unittest.TestCase):
         self.click(d, DATE_B)
         self.assertTrue(d.rows[d.cursor].get("selectable", True))
 
+    def test_section_headers_selectable_and_cursor_lands_on_them(self):
+        d = SectionDash()
+        self.assertTrue(all(h["selectable"] for h in section_headers(d.rows)))
+        d.cursor = 1
+        d._move_cursor(-1)
+        self.assertEqual(d.cursor, 0)
+        self.assertEqual(d.rows[0]["kind"], dash.ROW_GROUP_HEADER)
+
+    def test_enter_toggles_section_and_keeps_cursor_on_header(self):
+        d = SectionDash()
+        d.cursor = d.header_y(DATE_A) - dash.ROWS_Y
+        d._enter_job()
+        self.assertEqual(d.collapsed_sections, {f"date:{DATE_A}"})
+        self.assertEqual(self.stored(), [f"date:{DATE_A}"])
+        self.assertEqual(d.rows[d.cursor]["id"], f"group:{DATE_A}")
+        self.assertEqual(sorted(d.job_ids()), ["d3", "d4"])
+        d._toggle_expand()
+        self.assertEqual(d.collapsed_sections, set())
+        self.assertEqual(len(d.job_ids()), 5)
+        d._peek_job()
+        self.assertEqual(d.collapsed_sections, {f"date:{DATE_A}"})
+
+    def test_left_collapses_section_from_header_and_from_member(self):
+        d = SectionDash()
+        d.cursor = d.header_y(DATE_A) - dash.ROWS_Y
+        d._collapse_chain_at_cursor()
+        self.assertEqual(d.collapsed_sections, {f"date:{DATE_A}"})
+        self.assertEqual(d.rows[d.cursor]["id"], f"group:{DATE_A}")
+        cursor = d.cursor
+        d._collapse_chain_at_cursor()
+        self.assertEqual(d.collapsed_sections, {f"date:{DATE_A}"})
+        self.assertEqual(d.cursor, cursor)
+
+        d = SectionDash()
+        d.cursor = d.header_y(DATE_B) - dash.ROWS_Y + 1
+        self.assertEqual(d.rows[d.cursor]["kind"], dash.ROW_JOB)
+        d._collapse_chain_at_cursor()
+        self.assertEqual(d.collapsed_sections, {f"date:{DATE_B}"})
+        self.assertEqual(d.rows[d.cursor]["id"], f"group:{DATE_B}")
+
+    def test_click_header_moves_cursor_to_it(self):
+        d = SectionDash()
+        self.click(d, DATE_B)
+        self.assertEqual(d.rows[d.cursor]["id"], f"group:{DATE_B}")
+        self.assertEqual(d.collapsed_sections, {f"date:{DATE_B}"})
+
+    def test_space_and_actions_ignore_section_header(self):
+        d = SectionDash()
+        d.cursor = d.header_y(DATE_A) - dash.ROWS_Y
+        d._toggle_select()
+        self.assertEqual(d.selected, set())
+        self.assertEqual(d.cursor, d.header_y(DATE_A) - dash.ROWS_Y)
+        self.assertEqual(d._get_action_ids(), [])
+
+    def test_cursor_header_draws_reversed(self):
+        d = SectionDash()
+        header = d.rows[0]
+        drawn = []
+        d._safe_addstr = lambda y, x, text, attr=0: drawn.append((text, attr))
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._draw_row(0, 100, header, True, False)
+            d._draw_row(0, 100, header, False, False)
+        self.assertEqual(len(drawn), 2)
+        self.assertTrue(drawn[0][1] & dash.curses.A_REVERSE)
+        self.assertFalse(drawn[1][1] & dash.curses.A_REVERSE)
+
     def test_stale_sections_pruned_on_persist(self):
         d = SectionDash(sidecar={"d0": {"category": "alpha"}})
         d.collapsed_sections = frozenset({
