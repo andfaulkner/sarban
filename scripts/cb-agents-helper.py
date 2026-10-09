@@ -1937,6 +1937,7 @@ def state_color(state):
         "open": "\033[36m",      # cyan
         "stale": "\033[2m",      # dim
         "stopped": "\033[2m",    # dim
+        "paused": "\033[34m",    # blue
     }
     return colors.get(state, "")
 
@@ -3107,6 +3108,12 @@ def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
         if after in roster and not claude_state_settled(state):
             marks.pop(after, None)
             return "running"
+        if after in roster:
+            if procs is None:
+                procs, children = read_process_table()
+            if job_paused("claude", roster[after], procs, children):
+                marks.pop(after, None)
+                return "running"
         mark = (status, state.get("tempo"), state.get("updatedAt"))
         if _unchanged_for_settle(marks, after, mark, now):
             return "finished"
@@ -3129,7 +3136,7 @@ def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
         act = job_activity(job, {}, procs, children, now=now)
     except (sqlite3.Error, OSError):
         return "running"
-    if act["level"] == ACTIVITY_ACTIVE:
+    if act["level"] in (ACTIVITY_ACTIVE, ACTIVITY_PAUSED):
         marks.pop(after, None)
         return "running"
     if _unchanged_for_settle(marks, after, ("idle", act["last_output"]), now):
