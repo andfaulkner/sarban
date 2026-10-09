@@ -118,6 +118,13 @@ def editmeta_gets(d):
     return calls(d, "GET", "/editmeta")
 
 
+def arm_before(d, keys, marker, status, body):
+    for key in keys:
+        if key == marker:
+            d.fake.fail_next(status, body)
+        yield key
+
+
 def downs(n):
     return [DOWN] * n
 
@@ -314,10 +321,8 @@ class EditTests(unittest.TestCase):
     def test_400_naming_a_field_refreshes_editmeta_and_keeps_pending(self):
         d = make()
         keys = downs(9) + [RIGHT, CTRL_S, ESC]
-        d.fake.fail_next(
-            400, {"errorMessages": [], "errors": {CF_RED: "Option id 'x' is not valid"}}
-        )
-        frames = play(d, keys)
+        body = {"errorMessages": [], "errors": {CF_RED: "Option id 'x' is not valid"}}
+        frames = play(d, arm_before(d, keys, CTRL_S, 400, body))
         self.assertEqual(len(editmeta_gets(d)), 2)
         self.assertEqual(d.flashes[-1], "jira: Red Alert?: Option id 'x' is not valid")
         self.assertIn("1 unsaved", frames[-1][0])
@@ -326,8 +331,8 @@ class EditTests(unittest.TestCase):
 
     def test_other_failure_keeps_modal_open(self):
         d = make()
-        d.fake.fail_next(409, {"errorMessages": ["conflict"]})
-        frames = play(d, downs(7) + [SPACE, CTRL_S, ESC])
+        keys = downs(7) + [SPACE, CTRL_S, ESC]
+        frames = play(d, arm_before(d, keys, CTRL_S, 409, {"errorMessages": ["conflict"]}))
         self.assertEqual(d.flashes[-1], "jira: conflict")
         self.assertIn("1 unsaved", frames[-1][0])
         self.assertEqual(len(editmeta_gets(d)), 1)
@@ -469,7 +474,7 @@ class ViewTests(unittest.TestCase):
         d._jira_comments.assert_called_once_with("PAYM-2")
 
     def test_cached_comments_are_shown_without_fetching(self):
-        d = make(comments=None) if False else make()
+        d = make()
         d.jira.cache["comments"]["PAYM-2"] = {
             "fetched_at": _jira.iso_utc(0),
             "items": [{"id": "1", "author": fake_jira.OTHER, "body": "hello there",
