@@ -306,7 +306,7 @@ class CardLineTests(unittest.TestCase):
         self.assertIn("PAYM-17456", line1)
         self.assertNotIn("↷", line1)
         self.assertTrue(line1.rstrip().endswith("12m"))
-        tight = jira.card_lines(self.card(key="PAYM-1234567890", updated=jira.iso_utc(NOW - 12 * 60)), 24, now=NOW)[0]
+        tight = jira.card_lines(self.card(key="PAYM-1234567890", updated=jira.iso_utc(NOW - 12 * 60)), 20, now=NOW)[0]
         self.assertNotIn("✹", tight)
         self.assertIn("12m", tight)
 
