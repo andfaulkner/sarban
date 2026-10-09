@@ -11,6 +11,7 @@ import time
 import urllib.error
 import urllib.parse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 
 FIELD_IDS_DEFAULT = {
     "flagged": "customfield_10100",
@@ -18,12 +19,25 @@ FIELD_IDS_DEFAULT = {
     "feature_flag": "customfield_12021",
 }
 
+TRANSITIONS_FIXTURE = Path(__file__).parent / "fixtures" / "jira-transitions-paym.json"
+
 ME = {
     "accountId": "712020:me",
     "displayName": "Test User",
     "emailAddress": "me@example.com",
 }
 OTHER = {"accountId": "712020:other", "displayName": "Jane Doe"}
+
+
+def default_transitions():
+    return json.loads(TRANSITIONS_FIXTURE.read_text())["transitions"]
+
+
+DEFAULT_USERS = [
+    ME,
+    dict(OTHER, emailAddress="jane@example.com"),
+    {"accountId": "712020:bob", "displayName": "Bob Stone", "emailAddress": "bob@example.com"},
+]
 
 
 def _person(person):
@@ -85,8 +99,11 @@ class FakeResponse:
 
 
 class FakeJira:
-    def __init__(self, issues=(), identity=ME, page_size=100, comments=None):
+    def __init__(self, issues=(), identity=ME, page_size=100, comments=None,
+                 transitions=None, users=None):
         self.issues = list(issues)
+        self.transitions = default_transitions() if transitions is None else transitions
+        self.users = [dict(u) for u in (DEFAULT_USERS if users is None else users)]
         self.comments = {k: list(v) for k, v in (comments or {}).items()}
         self._next_comment_id = 1000
         self.identity = identity
@@ -114,6 +131,8 @@ class FakeJira:
             return 200, self.identity, dict(self._extra_headers)
         if method == "GET" and path == "/rest/api/2/search/jql":
             return self._search(query)
+        if method == "GET" and path == "/rest/api/2/user/assignable/search":
+            return self._assignable_search(query)
         if path.startswith("/rest/api/2/issue/"):
             routed = self._route_issue_write(method, path, query, body)
             if routed is not None:
@@ -169,7 +188,68 @@ class FakeJira:
             self._next_comment_id += 1
             self.comments.setdefault(key, []).append(comment)
             return 201, comment, {}
+        if len(parts) == 2 and parts[1] == "transitions" and method in ("GET", "POST"):
+            issue = self._find_issue(parts[0])
+            if issue is None:
+                return missing
+            listed = self._transitions_for(parts[0])
+            if method == "GET":
+                return 200, {"expand": "transitions", "transitions": listed}, {}
+            return self._apply_transition(issue, listed, body)
+        if len(parts) == 2 and parts[1] == "assignee" and method == "PUT":
+            issue = self._find_issue(parts[0])
+            if issue is None:
+                return missing
+            return self._apply_assignee(issue, body)
         return None
+
+    def _transitions_for(self, key):
+        if isinstance(self.transitions, dict):
+            return self.transitions.get(key, [])
+        return self.transitions
+
+    def _apply_transition(self, issue, listed, body):
+        tid = None
+        if (
+            isinstance(body, dict) and list(body) == ["transition"]
+            and isinstance(body["transition"], dict) and list(body["transition"]) == ["id"]
+        ):
+            tid = body["transition"]["id"]
+        chosen = next((t for t in listed if isinstance(tid, str) and t.get("id") == tid), None)
+        if chosen is None:
+            return 400, {"errorMessages": ["Transition id is not valid"], "errors": {}}, {}
+        to = chosen["to"]
+        issue["fields"]["status"] = {
+            "name": to["name"],
+            "statusCategory": {"key": (to.get("statusCategory") or {}).get("key", "")},
+        }
+        issue["fields"]["updated"] = _now_stamp()
+        return 204, None, {}
+
+    def _apply_assignee(self, issue, body):
+        if not (isinstance(body, dict) and list(body) == ["accountId"]):
+            return 400, {"errorMessages": [], "errors": {"assignee": "unsupported body"}}, {}
+        account_id = body["accountId"]
+        if account_id is None:
+            issue["fields"]["assignee"] = None
+        else:
+            user = next((u for u in self.users if u["accountId"] == account_id), None)
+            if user is None:
+                return 400, {"errorMessages": [],
+                             "errors": {"assignee": "User does not exist"}}, {}
+            issue["fields"]["assignee"] = _person(user)
+        issue["fields"]["updated"] = _now_stamp()
+        return 204, None, {}
+
+    def _assignable_search(self, query):
+        if self._find_issue(query.get("issueKey", "")) is None:
+            return 404, {"errorMessages": ["Issue does not exist"]}, {}
+        needle = (query.get("query") or "").lower()
+        found = [
+            u for u in self.users
+            if needle in u["displayName"].lower() or needle in u.get("emailAddress", "").lower()
+        ]
+        return 200, found[:int(query.get("maxResults", len(found) or 1))], {}
 
     def _search(self, query):
         issues = self.issues
