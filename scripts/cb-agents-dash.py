@@ -5631,11 +5631,10 @@ class Dashboard:
             return
         key = card["key"]
         self._jira_multi_note(key)
-        note = self.flash_msg
         self._switch_tab(TAB_JOBS)
         self.search = f"jira:{key}"
         self._rebuild_rows()
-        self.flash_msg = note if self.selected and note else f"Jobs tab filtered to jira:{key}"
+        self.flash_msg = f"Jobs tab filtered to jira:{key}"
 
     def _action_jira_copy(self, field, label):
         targets = self._jira_targets()
