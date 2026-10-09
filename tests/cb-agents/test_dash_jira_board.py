@@ -309,6 +309,36 @@ class CollapseTests(Base):
         self.assertEqual(self.prefs()["jira_collapsed_columns"], [])
         self.assertTrue(any(t.startswith("In Progress (5)") for t in self.draw_texts(d)))
 
+    def test_dividers_between_columns(self):
+        d = make_dash()
+        slots, _l, _r = d._jira_layout(120)
+        self.assertGreaterEqual(len(slots), 2)
+        drawn = [(y, x, t) for y, x, t, _a in draw_calls(d, 40, 120)]
+        for (_ci, x0, cw), (_nci, nx, _nw) in zip(slots, slots[1:]):
+            gutter = x0 + cw
+            self.assertEqual(nx, gutter + 1)
+            self.assertIn((dash.HEADER_Y, gutter, "│"), drawn)
+            self.assertIn((dash.SEP_Y, gutter, "┼"), drawn)
+            self.assertIn((dash.ROWS_Y, gutter, "│"), drawn)
+            self.assertIn((40 - 2 - 1, gutter, "│"), drawn)
+        _ci, last_x, last_w = slots[-1]
+        self.assertNotIn((dash.ROWS_Y, last_x + last_w, "│"), drawn)
+
+    def test_no_double_divider_beside_collapsed_strip(self):
+        d = make_dash()
+        d.scr.getmaxyx.return_value = (40, 80)
+        focus(d, "progress")
+        d._handle_jira_key(ord("x"))
+        slots, _l, _r = d._jira_layout(80)
+        drawn = [(y, x, t) for y, x, t, _a in draw_calls(d, 40, 80)]
+        cols = d._jira_visible_columns()
+        touched = 0
+        for (ci, x0, cw), (nci, _nx, _nw) in zip(slots, slots[1:]):
+            if cols[ci].get("collapsed") or cols[nci].get("collapsed"):
+                touched += 1
+                self.assertNotIn((dash.ROWS_Y, x0 + cw, "│"), drawn)
+        self.assertGreater(touched, 0)
+
     def test_cursor_card_is_none_on_collapsed_column(self):
         d = make_dash()
         focus(d, "progress")

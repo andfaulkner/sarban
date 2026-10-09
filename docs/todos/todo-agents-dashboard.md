@@ -880,3 +880,20 @@ stays `state:done`. `failed` keeps its own section.
 
 Verified: `test_dash_groups.py` (new: stopped jobs land under `done` with the
 merged count, fold with `state:done`; section-order test updated).
+
+## Status - 2026-10-09 - step: section headers selectable
+
+Changed (scripts/cb-agents-dash.py): the category / date / state section
+headers (`_section_header_row` with a group_id) are now selectable, so the
+cursor lands on them and Enter/→/e/v toggle them like chain and job-group
+headers; ← collapses the section from its header or from a top-level row inside
+it and lands on the header (`_collapse_section`, `_section_id_at_cursor`).
+Clicking a header moves the cursor to it; the cursor header draws reversed.
+Space, copy and stop/archive/delete/pin ignore section headers
+(`_get_action_ids` returns `[]`), and `_jump_cursor` does not count them. The
+"No PR" header stays non-selectable. Actions-menu key label, menu title and a
+"Section headers" help section updated.
+
+Verified: test_dash_groups.py, test_dash_nav.py, test_dash_actions_menu.py,
+test_dash_pr_grouping.py, test_dash_help_search.py, test_dash_move.py,
+`npx vitest run --project cb-agents`.
