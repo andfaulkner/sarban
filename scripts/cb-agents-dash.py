@@ -1839,6 +1839,30 @@ def search_matches(query, haystack, matcher=fuzzy_match):
     return all(matcher(term, haystack) for term in include)
 
 
+def help_lines(sections, query=""):
+    """Flatten help sections into overlay lines; with a query keep only
+    the rows whose section, key or description contains every term
+    (`-word` excludes) and drop sections left empty."""
+    lines = []
+    for section, keys in sections:
+        rows = [
+            (key, desc) for key, desc in keys
+            if not query or search_matches(
+                query, f"{section} {key} {desc}",
+                lambda term, hay: term.lower() in hay.lower(),
+            )
+        ]
+        if not rows:
+            continue
+        lines.append(("section", section))
+        for key, desc in rows:
+            lines.append(("key", key, desc))
+        lines.append(("blank",))
+    if lines:
+        lines.pop()
+    return lines
+
+
 def parse_filter_query(query):
     """
     Split the filter box into `prefix:value` tokens and free text:
