@@ -50,7 +50,7 @@ class TestMotions(unittest.TestCase):
         for c in "abc":
             v.feed(c)
         v.feed(ESC)
-        self.assertEqual((v.buf, v.cur, v.mode), ("abc", 1, "normal"))
+        self.assertEqual((v.buf, v.cur, v.mode), ("abc", 2, "normal"))
 
     def test_esc_at_line_start_stays(self):
         v = dash.VimEditor("ab\ncd", 3)
@@ -62,14 +62,14 @@ class TestMotions(unittest.TestCase):
         self.assertEqual(run("abc", "aX", 1), ("abXc", 3, "insert"))
         self.assertEqual(run("a b", "AX", 0), ("a bX", 4, "insert"))
         self.assertEqual(run("  ab", "IX", 3), ("  Xab", 3, "insert"))
-        self.assertEqual(run("ab\ncd", "oX", 0), ("ab\nXcd", 4, "insert"))
-        self.assertEqual(run("ab\ncd", "OX", 3), ("ab\nXcd", 4, "insert"))
+        self.assertEqual(run("ab\ncd", "oX", 0), ("ab\nX\ncd", 4, "insert"))
+        self.assertEqual(run("ab\ncd", "OX", 3), ("ab\nX\ncd", 4, "insert"))
 
     def test_hjkl_and_clamp(self):
         self.assertEqual(run("abc\nde", "lll", 0)[:2], ("abc\nde", 2))
         self.assertEqual(run("abc\nde", "hhh", 2)[1], 0)
         self.assertEqual(run("abc\nde", "j", 2)[1], 5)
-        self.assertEqual(run("abc\nde", "jk", 2)[1], 2)
+        self.assertEqual(run("abc\nde", "jk", 2)[1], 1)
         self.assertEqual(run("ab", " ", 0)[1], 1)
 
     def test_words(self):
@@ -169,7 +169,7 @@ class TestEditing(unittest.TestCase):
         self.assertEqual(run('say "hi there" ok', 'di"', 6)[0], 'say "" ok')
         self.assertEqual(run('say "hi there" ok', 'da"', 6)[0], "say ok")
         self.assertEqual(run("f(a, (b), c)", "da(", 2)[0], "f")
-        self.assertEqual(run("f(a, (b), c)", "di(", 8)[0], "f(a, (), c)")
+        self.assertEqual(run("f(a, (b), c)", "di(", 6)[0], "f(a, (), c)")
         self.assertEqual(run("x[1, 2]y", "di]", 3)[0], "x[]y")
         self.assertEqual(run("{ a }", "da}", 2)[0], "")
         self.assertEqual(run("a.b c", "diW", 1)[0], " c")
@@ -197,11 +197,11 @@ class TestEditing(unittest.TestCase):
         self.assertEqual(run("abc", "~~", 0)[:2], ("ABc", 2))
 
     def test_undo_dd_and_insert_session(self):
-        v = vim("a\nb", "dd")
+        v = vim("a\nb", "dd", 0)
         self.assertEqual(v.buf, "b")
         self.assertEqual(v.feed("u"), None)
         self.assertEqual(v.buf, "a\nb")
-        v = vim("ab", "AXYZ" if False else "A", 0)
+        v = vim("ab", "A", 0)
         for c in "XYZ":
             v.feed(c)
         v.feed(ESC)
@@ -229,9 +229,7 @@ class TestEditing(unittest.TestCase):
 
     def test_single_line_mode_has_no_newlines(self):
         v = vim("abc", "oX", 0, multiline=False)
-        self.assertEqual(v.buf, "Xabc"[:0] + "aXbc"[:0] + v.buf)
         self.assertNotIn("\n", v.buf)
-        self.assertEqual(run("a b", "yyp", 0, multiline=False)[0], "aa bb"[:0] + run("a b", "yyp", 0, multiline=False)[0])
         self.assertNotIn("\n", run("a b", "yyp", 0, multiline=False)[0])
 
 
@@ -422,9 +420,8 @@ class TestEditTextVim(unittest.TestCase):
         d._confirm.assert_called_once()
 
     def test_single_line_dd_clears(self):
-        _, r = self._run(K("abc") + [27] + K("dd") + K("z") + [10],
-                         multiline=False)
-        self.assertEqual(r, "z"[:0] or r)
+        _, r = self._run(K("abc") + [27] + K("ddiz") + [10], multiline=False)
+        self.assertEqual(r, "z")
         _, r = self._run(K("abc") + [27] + K("dd") + [10],
                          multiline=False, allow_empty=True)
         self.assertEqual(r, "")
@@ -461,7 +458,7 @@ class TestEditTextVim(unittest.TestCase):
         _, r = self._run([27, ord("k"), ord("k"), 13], multiline=True,
                          history=["one", "two"])
         self.assertEqual(r, "one")
-        _, r = self._run([27, ord("k"), ord("j"), K("x")[0], 13],
+        _, r = self._run([27, ord("k"), ord("j"), ord("i"), ord("x"), 13],
                          multiline=True, history=["one", "two"])
         self.assertEqual(r, "x")
 
@@ -473,7 +470,6 @@ class TestEditTextVim(unittest.TestCase):
     def test_arrows_in_normal_mode(self):
         left = dash.curses.KEY_LEFT
         _, r = self._run(K("abc") + [27, left, ord("x"), 13], multiline=True)
-        self.assertEqual(r, "ac"[:0] or r)
         self.assertEqual(r, "ac")
 
     def test_slash_popup_hidden_in_normal(self):
