@@ -1445,6 +1445,155 @@ def build_activity_map(jobs, prev_cpu=None, now=None, cache=None):
     return activity, cpu_sample, mem
 
 
+def _is_prompt_entry(entry):
+    """A real user prompt (turn start) in a Claude transcript, slash-command launches included."""
+    if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isSidechain"):
+        return False
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return True
+    if not isinstance(content, list):
+        return False
+    kinds = {b.get("type") for b in content if isinstance(b, dict)}
+    return "text" in kinds and "tool_result" not in kinds
+
+
+def _advance_turn(state, is_prompt, ts):
+    cur = state["open"]
+    if is_prompt:
+        if cur:
+            state["closed"] += max(0.0, cur[1] - cur[0])
+        state["open"] = [ts, ts]
+    elif cur and ts > cur[1]:
+        cur[1] = ts
+
+
+def _turns_result(state):
+    return state["closed"], (tuple(state["open"]) if state["open"] else None)
+
+
+def transcript_turns(path, cache=None, now=None):
+    """(closed_secs, open_turn) for a Claude JSONL; open_turn = (start_epoch, last_epoch) or None.
+
+    A turn runs from a user prompt to the last timestamped entry before the next prompt.
+    Parsed incrementally: only complete lines past the cached offset are read.
+    """
+    path = str(path)
+    now = time.time() if now is None else now
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (st.st_mtime, st.st_size)
+    key = ("turns", path)
+    state = cache.get(key) if cache is not None else None
+    if state and state["stamp"] == stamp:
+        return _turns_result(state)
+    if not state or st.st_size < state["offset"]:
+        state = {"stamp": stamp, "offset": 0, "closed": 0.0, "open": None}
+    try:
+        with open(path, "rb") as f:
+            f.seek(state["offset"])
+            data = f.read()
+    except OSError:
+        return None
+    end = data.rfind(b"\n") + 1
+    for raw in data[:end].split(b"\n"):
+        if b'"timestamp"' not in raw:
+            continue
+        try:
+            entry = json.loads(raw.decode("utf-8", errors="replace"))
+        except ValueError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        ts = _iso_to_epoch(entry.get("timestamp"))
+        if ts is None or ts > now + FUTURE_TS_SLACK_SECS:
+            continue
+        _advance_turn(state, _is_prompt_entry(entry), ts)
+    state["offset"] += end
+    state["stamp"] = stamp
+    if cache is not None:
+        cache[key] = state
+    return _turns_result(state)
+
+
+def devin_transcript_turns(path, cache=None, now=None):
+    """Same shape as transcript_turns for a Devin transcript (steps with source == "user" start turns)."""
+    path = str(path)
+    now = time.time() if now is None else now
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (st.st_mtime, st.st_size)
+    key = ("turns", path)
+    hit = cache.get(key) if cache is not None else None
+    if hit and hit["stamp"] == stamp:
+        return _turns_result(hit)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            steps = json.load(f).get("steps") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    state = {"stamp": stamp, "closed": 0.0, "open": None}
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        ts = _iso_to_epoch(step.get("timestamp"))
+        if ts is None or ts > now + FUTURE_TS_SLACK_SECS:
+            continue
+        _advance_turn(state, step.get("source") == "user", ts)
+    if cache is not None:
+        cache[key] = state
+    return _turns_result(state)
+
+
+def job_run_secs(job, activity, cache=None, now=None):
+    """Seconds the agent has actually been working (sum of turns), or None without a transcript."""
+    now = time.time() if now is None else now
+    if is_devin(job):
+        tpath = find_devin_transcript(job.get("sessionId", ""))
+        turns = devin_transcript_turns(tpath, cache, now) if tpath else None
+    else:
+        tpath = transcript_path(job)
+        turns = transcript_turns(tpath, cache, now) if tpath else None
+    if turns is None:
+        return None
+    closed, cur = turns
+    total = closed
+    if cur:
+        end = now if activity and activity.get("level") == ACTIVITY_ACTIVE else cur[1]
+        total += end - cur[0]
+    return max(0.0, total)
+
+
+def build_run_map(jobs, activity_map, cache=None, now=None):
+    """{job id: run seconds or None}; kept apart from the activity map so list/zombies skip the parse."""
+    run = {}
+    for job in jobs:
+        jid = job.get("_id")
+        if jid:
+            run[jid] = job_run_secs(job, (activity_map or {}).get(jid), cache, now)
+    return run
+
+
+def format_duration_short(secs):
+    """Compact duration (<=4 chars): 12s, 45m, 1h05, 26h, 3d; None -> '-'."""
+    if secs is None:
+        return "-"
+    secs = max(0, int(secs))
+    if secs < 60:
+        return f"{secs}s"
+    if secs < 3600:
+        return f"{secs // 60}m"
+    if secs < 10 * 3600:
+        return f"{secs // 3600}h{secs % 3600 // 60:02d}"
+    if secs < 48 * 3600:
+        return f"{secs // 3600}h"
+    return f"{secs // 86400}d"
+
+
 def format_age_fine(value):
     """Compact age (<=4 chars) from an epoch or ISO string: 12s, 5m, 3h, 2d, 2w, 3mo."""
     if isinstance(value, (int, float)) and not isinstance(value, bool):
