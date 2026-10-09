@@ -341,24 +341,35 @@ def save_repo_abbrev_overrides(overrides, path=None):
     path.write_text(json.dumps(overrides, indent=2, ensure_ascii=False) + "\n")
 
 
-TASK_PREFIX_RE = re.compile(r"^(\s*\[[A-Za-z][A-Za-z0-9-]*\]\s*)?\s*## Task in\s*")
+TASK_PREFIX_RE = re.compile(
+    r"^(?P<tag>\s*\[[A-Za-z][A-Za-z0-9-]*\]\s*)?\s*#+\s*task\b[\s:\-–—]*"
+    r"(?:in\s+(?:[/~]\S*|`[^`]*`)[\s:\-–—]*)?",
+    re.IGNORECASE,
+)
+TASK_FOOTER_RE = re.compile(
+    r"\s*Begin this task now\.?\s*Do not ask what to work on\b.*$", re.IGNORECASE | re.DOTALL
+)
 
 
 def strip_task_prefix(name):
-    """Drop a leading "## Task in " (after any "[CAT] " tag) from a job name.
+    """Drop the "## Task" launch header (after any "[CAT] " tag) from a job
+    name, and the "Begin this task now…" footer if a title swallowed it.
 
-    Some launchers head their prompt with "## Task in <context>", which
-    would otherwise become the job's name. Non-strings pass through.
+    wrap_devin_prompt heads every Devin prompt with "## Task"; Devin's own
+    early session title collapses that header onto the prompt's first
+    line ("## Task In ./cb agents, …"), and some launchers write
+    "## Task in <path>". Only the header goes: a prompt that itself starts
+    with "in …" keeps its first word. Non-strings pass through.
     """
     if not isinstance(name, str):
         return name
     m = TASK_PREFIX_RE.match(name)
     if not m:
         return name
-    rest = name[m.end():].strip()
+    rest = TASK_FOOTER_RE.sub("", name[m.end():]).strip()
     if rest and rest[0].isalpha():
         rest = rest[0].upper() + rest[1:]
-    tag = (m.group(1) or "").strip()
+    tag = (m.group("tag") or "").strip()
     return f"{tag} {rest}".strip() if tag else rest
 
 
@@ -573,7 +584,8 @@ def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
                     if not sid:
                         continue
                     first_prompt = devin_first_prompt(con, sid)
-                    if not title or DEVIN_LEAKED_TITLE_RE.match(title):
+                    if (not title or DEVIN_LEAKED_TITLE_RE.match(title)
+                            or TASK_PREFIX_RE.match(title)):
                         title = devin_title_from_prompt(first_prompt) or (
                             title or ""
                         )

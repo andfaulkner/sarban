@@ -67,41 +67,55 @@ class TaskPrefixTests(unittest.TestCase):
 
     def test_strip_task_prefix(self):
         strip = dash._helper.strip_task_prefix
-        self.assertEqual(strip("## Task in fix the thing"), "Fix the thing")
-        self.assertEqual(strip("  ## Task in   fix it"), "Fix it")
-        self.assertEqual(strip("[AIW] ## Task in fix it"), "[AIW] Fix it")
-        self.assertEqual(strip("## Task in "), "")
+        self.assertEqual(strip("## Task in fix the thing"), "In fix the thing")
+        self.assertEqual(strip("## Task In `./cb agents`, do it"), "In `./cb agents`, do it")
+        self.assertEqual(strip("## Task fix it"), "Fix it")
+        self.assertEqual(strip("## Task: fix it"), "Fix it")
+        self.assertEqual(strip("## task\nfix it"), "Fix it")
+        self.assertEqual(strip("## Task in /Users/me/repo fix it"), "Fix it")
+        self.assertEqual(strip("## Task in `repo` fix it"), "Fix it")
+        self.assertEqual(strip("  ## Task   fix it"), "Fix it")
+        self.assertEqual(strip("[AIW] ## Task fix it"), "[AIW] Fix it")
+        self.assertEqual(
+            strip("## Task fix it Begin this task now. Do not ask what to work on — the task is above."),
+            "Fix it",
+        )
+        self.assertEqual(strip("## Task"), "")
         self.assertEqual(strip("Task in the middle"), "Task in the middle")
-        self.assertEqual(strip("## Task"), "## Task")
+        self.assertEqual(strip("Tasks: do it"), "Tasks: do it")
+        self.assertEqual(strip("## Taskmaster"), "## Taskmaster")
         self.assertEqual(strip(""), "")
         self.assertEqual(strip(None), None)
 
     def test_display_name_strips_prefix(self):
         dn = dash._helper.display_name
-        self.assertEqual(dn({"name": "## Task in fix it"}, {}), "Fix it")
-        self.assertEqual(dn({"name": "x"}, {"displayName": "## Task in mine"}), "Mine")
+        self.assertEqual(dn({"name": "## Task fix it"}, {}), "Fix it")
+        self.assertEqual(dn({"name": "## Task In `./cb agents`, go"}, {}), "In `./cb agents`, go")
+        self.assertEqual(dn({"name": "x"}, {"displayName": "## Task mine"}), "Mine")
 
     def test_name_from_prompt_strips_prefix(self):
-        self.assertEqual(dash.name_from_prompt("## Task in fix it\nmore"), "Fix it")
+        self.assertEqual(dash.name_from_prompt("## Task fix it\nmore"), "Fix it")
+        self.assertEqual(dash.name_from_prompt("## Task\n\nfix it\nmore"), "Fix it")
         self.assertEqual(
-            dash.name_from_prompt("## Task in \nfix it\nmore"), "Fix it"
+            dash.name_from_prompt(dash._helper.wrap_devin_prompt("In x, fix it")),
+            "In x, fix it",
         )
 
     def test_prompt_label_strips_prefix(self):
         self.assertEqual(
-            dash.prompt_label("## Task in fix it\nmore", "PSW"), "[PSW] Fix it"
+            dash.prompt_label("## Task fix it\nmore", "PSW"), "[PSW] Fix it"
         )
 
     def test_devin_title_strips_prefix(self):
         self.assertEqual(
-            dash._helper.devin_title_from_prompt("## Task in fix it\nrest"), "Fix it"
+            dash._helper.devin_title_from_prompt("## Task fix it\nrest"), "Fix it"
         )
 
     def test_rows_strip_prefix(self):
-        rows = _rows([_job("a", "## Task in fix it", "## Task in fix it\nmore")])
+        rows = _rows([_job("a", "## Task fix it", "## Task fix it\nmore")])
         self.assertEqual(rows[0]["name"], "Fix it")
         rows = _rows(
-            [_job("a", "## Task in fix it", "## Task in do more\nx")],
+            [_job("a", "## Task fix it", "## Task do more\nx")],
             name_display="prompt",
         )
         self.assertEqual(rows[0]["name"], "Do more")

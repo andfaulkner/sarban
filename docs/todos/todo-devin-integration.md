@@ -89,6 +89,7 @@ shown as accordions like chains. Stored in `groups.json` next to `pins.json` / `
 - [x] Devin sessions no longer get a default `[DEVIN]` category; `job_category` only returns the sidecar category or an auto-detected one, same as Claude jobs
 - [x] Settings › General › "Open new jobs" (`open_new_jobs` dash pref, default off): new jobs from `n` / `Ctrl-N` / `d` (and the Jira / PRs tab launches) stay in the table with the new job selected; when on, the new job is opened straight away. Devin sessions launched from the dashboard start detached in tmux via `cb-agents-attach.py --devin-tmux --detached` and the table polls `sessions.db` to select the new session; Claude jobs open after launch only when the setting is on
 - [x] Jobs tab hotkeys swapped: `n` now starts a new Devin session and `Ctrl-N` a new Claude background job (group-header actions menu, footer and help overlay updated); Jira tab (`n` implement) and PRs tab unchanged
+- [x] Jobs tab: `Ctrl-N` now also starts a Devin session (same as `n`); the new chord `Ctrl-Alt-N` starts the Claude background job (ESC+Ctrl-N, CSI-u `[110;7u` and modifyOtherKeys `[27;7;110~` all decode via `Dashboard.decode_ctrl_alt_key`); Jira tab gains `Ctrl-Alt-N` = Claude implement; menu, footer and help updated
 
 ## TODO
 

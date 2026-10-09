@@ -816,8 +816,18 @@ class HelpTests(unittest.TestCase):
         titles = [t for t, _ in dash.Dashboard.HELP_JIRA_SECTIONS]
         self.assertIn("Jobs & PRs", titles)
         keys = [k for t, rows in dash.Dashboard.HELP_JIRA_SECTIONS for k, _ in rows]
-        for key in ("n", "Ctrl-N", "L", "P", "J"):
+        for key in ("n", "Ctrl-N", "Ctrl-Alt-N", "L", "P", "J"):
             self.assertIn(key, keys)
+
+    def test_ctrl_alt_n_runs_claude_implement_on_jira_tab(self):
+        d = make_dash()
+        d.tab = dash.TAB_JIRA
+        calls = []
+        d._action_jira_implement = lambda devin=False: calls.append(devin)
+        d._read_escape_seq = lambda: "\x0e"
+        self.assertTrue(d._handle_key(27))
+        d._handle_key(14)
+        self.assertEqual(calls, [False, True])
 
     def test_jobs_help_mentions_jira_token(self):
         text = " ".join(
