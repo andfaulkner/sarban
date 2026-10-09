@@ -639,5 +639,393 @@ class RenderCliTests(unittest.TestCase):
         self.assertEqual(ctx.exception.code, 1)
 
 
+def jane_issue(key="PAYM-11", **kw):
+    kw.setdefault("summary", "Ticket from Jane")
+    kw.setdefault("assignee", fake_jira.OTHER)
+    return fake_jira.raw_issue(key, **kw)
+
+
+def make_with(*extra, **kw):
+    (TMP / "prefs.json").unlink(missing_ok=True)
+    d = make_dash(issues=raw_issues() + list(extra), **kw)
+    d.jira_error = ""
+    return d
+
+
+def issue_gets(d, key):
+    return [c for c in d.fake.calls if c[0] == "GET" and c[1] == "/rest/api/2/issue/" + key]
+
+
+def search_calls(d):
+    return [c for c in d.fake.calls if c[1] == "/rest/api/2/search/jql"]
+
+
+def agile_calls(d):
+    return [c for c in d.fake.calls if "/rest/agile/" in c[1]]
+
+
+def set_status(d, key, name, category="indeterminate"):
+    raw = next(i for i in d.fake.issues if i["key"] == key)
+    raw["fields"]["status"] = {"name": name, "statusCategory": {"key": category}}
+
+
+def set_assignee(d, key, person):
+    raw = next(i for i in d.fake.issues if i["key"] == key)
+    raw["fields"]["assignee"] = None if person is None else {
+        k: v for k, v in person.items() if k != "emailAddress"
+    }
+
+
+def disk_pins(d):
+    return _jira.load_jira_pins(d.jobs_dir)
+
+
+class WatchTests(unittest.TestCase):
+    def test_w_watches_then_unwatches_with_ghost(self):
+        d = make_with(jane_issue())
+        d._jira_select_key("PAYM-11")
+        d._handle_jira_key(ord("w"))
+        self.assertEqual(d.flash_msg, "Watching PAYM-11")
+        self.assertEqual(disk_pins(d)["watched"], ["PAYM-11"])
+        self.assertIsNotNone(d._jira_thread)
+        self.assertIn("👁 " + _jira.first_name("Jane Doe"), " ".join(draw_texts(d)))
+        wait_sync(d)
+        d._handle_jira_key(ord("w"))
+        self.assertEqual(d.flash_msg, "Unwatched PAYM-11")
+        ghost = d.jira.cache["ghosts"]["PAYM-11"]
+        self.assertEqual((ghost["reason"], ghost["to"]), ("unwatched", "Jane Doe"))
+        self.assertIn("PAYM-11", d.jira_ghosts_session)
+        self.assertEqual(disk_pins(d)["watched"], [])
+        card = d._jira_card_for("PAYM-11")
+        self.assertTrue(card["ghost"])
+        self.assertIn("↷", " ".join(draw_texts(d)))
+
+    def test_unwatch_of_mine_creates_no_ghost(self):
+        d = make_with()
+        d.jira.pins["watched"] = ["PAYM-2"]
+        d._jira_select_key("PAYM-2")
+        d._handle_jira_key(ord("w"))
+        self.assertEqual(d.flash_msg, "Unwatched PAYM-2")
+        self.assertNotIn("PAYM-2", d.jira.cache["ghosts"])
+        self.assertNotIn("PAYM-2", d.jira_ghosts_session)
+
+    def test_w_on_ghost_converts_to_watch(self):
+        d = make_with(jane_issue())
+        d.jira.cache["ghosts"]["PAYM-11"] = {"reason": "reassigned", "to": "Jane Doe",
+                                             "at": _jira.iso_utc(time.time())}
+        d.jira_ghosts_session = {"PAYM-11"}
+        d._rebuild_rows()
+        d._jira_select_key("PAYM-11")
+        d._handle_jira_key(ord("w"))
+        self.assertNotIn("PAYM-11", d.jira.cache["ghosts"])
+        self.assertNotIn("PAYM-11", d.jira_ghosts_session)
+        self.assertEqual(disk_pins(d)["watched"], ["PAYM-11"])
+        self.assertFalse(d._jira_card_for("PAYM-11")["ghost"])
+
+    def test_multi_select_watch(self):
+        d = make_with(jane_issue(), jane_issue("PAYM-12"))
+        d.selected = {"PAYM-11", "PAYM-12"}
+        d._handle_jira_key(ord("w"))
+        self.assertEqual(d.flash_msg, "Watching 2 ticket(s)")
+        self.assertEqual(set(disk_pins(d)["watched"]), {"PAYM-11", "PAYM-12"})
+        self.assertEqual(d.selected, set())
+
+    def test_w_without_target_flashes(self):
+        d = make_with()
+        d._jira_cursor_card = lambda: None
+        d._handle_jira_key(ord("w"))
+        self.assertEqual(d.flash_msg, "Select a ticket first")
+
+    def test_watch_key_by_url_validates_with_one_get(self):
+        d = make_with()
+        d.fake.issues.append(jane_issue("PAYM-12"))
+        d._input_prompt = lambda *a, **k: "https://jira.test/browse/PAYM-12"
+        d._handle_jira_key(ord("W"))
+        self.assertEqual(d.flash_msg, "Watching PAYM-12")
+        self.assertEqual(len(issue_gets(d, "PAYM-12")), 1)
+        self.assertIn("PAYM-12", keys_in(d, "progress"))
+        self.assertEqual(disk_pins(d)["watched"], ["PAYM-12"])
+        wait_sync(d)
+        calls = d.fake.calls
+        self.assertLess(calls.index(issue_gets(d, "PAYM-12")[0]), calls.index(search_calls(d)[0]))
+        self.assertEqual(len(issue_gets(d, "PAYM-12")), 1)
+        d._handle_jira_key(ord("W"))
+        self.assertEqual(d.flash_msg, "Already watching PAYM-12")
+
+    def test_watch_key_rejections(self):
+        d = make_with()
+        for text, want in (("PAYM-999", "PAYM-999 not found on Jira"),
+                           ("garbage", "Not a Jira key: garbage")):
+            d._input_prompt = lambda *a, text=text, **k: text
+            d._handle_jira_key(ord("W"))
+            self.assertEqual(d.flash_msg, want)
+            self.assertEqual(disk_pins(d)["watched"], [])
+        d.flash_msg = ""
+        d._input_prompt = lambda *a, **k: None
+        n = len(d.fake.calls)
+        d._handle_jira_key(ord("W"))
+        self.assertEqual((d.flash_msg, len(d.fake.calls)), ("", n))
+
+    def test_watch_key_without_credentials(self):
+        d = make_with(client=False)
+        d._input_prompt = lambda *a, **k: self.fail("prompted")
+        d._handle_jira_key(ord("W"))
+        self.assertIn("JIRA_EMAIL", d.flash_msg)
+
+    def test_watched_key_enters_full_sync_jql_and_filter(self):
+        d = make_with(jane_issue())
+        d._jira_select_key("PAYM-11")
+        d._handle_jira_key(ord("w"))
+        wait_sync(d)
+        d._start_jira_sync("full", force=True)
+        wait_sync(d)
+        self.assertIn("key in (PAYM-11)", search_calls(d)[-1][2]["jql"])
+        d.search = "is:watched"
+        d._rebuild_rows()
+        shown = [c["key"] for col in d.jira_board["columns"] for c in col["cards"]]
+        self.assertEqual(shown, ["PAYM-11"])
+
+
+class NotifyTests(unittest.TestCase):
+    def setUp(self):
+        self.d = d = make_with(jane_issue())
+        self.sent = []
+        d._jira_notifier = lambda *a: self.sent.append(a)
+        d.jira.pins["watched"] = ["PAYM-11"]
+        d.fake.incremental_keys = {"PAYM-11"}
+
+    def sync(self):
+        self.d._start_jira_sync("incremental", force=True)
+        wait_sync(self.d)
+
+    def test_status_change_notifies_once(self):
+        set_status(self.d, "PAYM-11", "Staged")
+        self.sync()
+        self.assertEqual(self.sent, [(
+            "PAYM-11 → Staged", "Ticket from Jane", "https://jira.test/browse/PAYM-11")])
+        self.sync()
+        self.assertEqual(len(self.sent), 1)
+
+    def test_throttle_per_ticket(self):
+        set_status(self.d, "PAYM-11", "Staged")
+        self.sync()
+        set_assignee(self.d, "PAYM-11", {"accountId": "712020:bob", "displayName": "Bob Stone"})
+        self.sync()
+        self.assertEqual(len(self.sent), 1)
+        self.d._jira_notified["PAYM-11"] -= 601
+        set_assignee(self.d, "PAYM-11", None)
+        self.sync()
+        self.assertEqual([s[0] for s in self.sent], ["PAYM-11 → Staged", "PAYM-11 unassigned"])
+
+    def test_status_and_assignee_in_one_notification(self):
+        set_status(self.d, "PAYM-11", "Staged")
+        set_assignee(self.d, "PAYM-11", {"accountId": "712020:bob", "displayName": "Bob Stone"})
+        self.sync()
+        self.assertEqual([s[0] for s in self.sent], ["PAYM-11 → Staged"])
+
+    def test_only_watched_or_pinned_tickets(self):
+        d = self.d
+        d.fake.incremental_keys = {"PAYM-11", "PAYM-3", "PAYM-4"}
+        d.jira.pins["pinned"] = ["PAYM-3"]
+        for key in ("PAYM-3", "PAYM-4"):
+            set_status(d, key, "In Review")
+        self.sync()
+        self.assertEqual([s[0] for s in self.sent], ["PAYM-3 → In Review"])
+
+    def test_disabled(self):
+        self.d.jira_notify = False
+        set_status(self.d, "PAYM-11", "Staged")
+        self.sync()
+        self.assertEqual(self.sent, [])
+
+    def test_failed_sync_does_not_notify(self):
+        set_status(self.d, "PAYM-11", "Staged")
+        self.d.fake.fail_next(500, {"errorMessages": ["boom"]})
+        self.sync()
+        self.assertEqual(self.sent, [])
+
+    def test_env_silences(self):
+        with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_NOTIFY": "0"}):
+            self.assertFalse(_jira.jira_notify_enabled({"jira_notify_watched": True}))
+
+    def test_default_delivery_prefers_terminal_notifier(self):
+        with mock.patch.object(dash.shutil, "which", return_value="/bin/tn"), \
+                mock.patch.object(dash.subprocess, "Popen") as popen:
+            dash._deliver_jira_notification("T", "S", "U")
+        self.assertEqual(popen.call_args.args[0],
+                         ["terminal-notifier", "-title", "T", "-subtitle", "S", "-open", "U"])
+        with mock.patch.object(dash.shutil, "which", return_value=None), \
+                mock.patch.object(dash, "_osascript") as osa:
+            dash._deliver_jira_notification("T", "S", "U")
+        self.assertIn('display notification "S" with title "T"', osa.call_args.args[0])
+
+    def test_render_never_notifies(self):
+        cache = _jira.fresh_cache("https://jira.test")
+        cache["synced_at"] = _jira.iso_utc(time.time())
+        for raw in raw_issues():
+            issue = _jira.normalize_issue(raw, base_url="https://jira.test")
+            cache["issues"][issue["key"]] = issue
+        _jira.save_jira_cache(cache)
+        argv = ["cb-agents-dash.py", "--render", "--tab", "jira", "--jira-from-cache"]
+        with mock.patch.object(sys, "argv", argv), \
+                mock.patch.object(dash, "_deliver_jira_notification") as deliver, \
+                contextlib.redirect_stdout(io.StringIO()):
+            dash.main()
+        deliver.assert_not_called()
+
+
+class SprintJoinTests(unittest.TestCase):
+    ENTRY = {"id": "91", "name": "In Review", "to": "In Review",
+             "category": "indeterminate", "via": ""}
+    ACTIVE = [{"id": 1234, "name": "PAYM 2026-20", "state": "active"}]
+    CLOSED = [{"id": 99, "name": "PAYM 2026-19", "state": "closed"}]
+
+    def make(self, *extra, answer=True):
+        d = make_with(*extra)
+        d.confirms = []
+
+        def confirm(title, items, **_):
+            d.confirms.append(title)
+            return answer
+
+        d._confirm = confirm
+        d._jira_sprint_notes = []
+        return d
+
+    def move(self, d, key="PAYM-2", entry=None):
+        return d._jira_apply_transition(key, entry or self.ENTRY, key)
+
+    def posts(self, d):
+        return [c for c in agile_calls(d) if c[0] == "POST"]
+
+    def test_own_active_sprint_skips_agile(self):
+        d = self.make(fake_jira.raw_issue("PAYM-20", sprint=self.ACTIVE))
+        d.fake.issues = [i for i in d.fake.issues if i["key"] != "PAYM-2"] + [
+            fake_jira.raw_issue("PAYM-2", status="In Progress", sprint=self.ACTIVE)]
+        d.jira.cache["issues"]["PAYM-2"] = _jira.normalize_issue(
+            d.fake.issues[-1], base_url="https://jira.test")
+        self.assertIsNone(self.move(d))
+        self.assertEqual(agile_calls(d), [])
+        self.assertEqual(d._jira_sprint_notes, [])
+
+    def test_sibling_sprint_posts_without_board_lookup(self):
+        d = self.make(fake_jira.raw_issue("PAYM-20", sprint=self.ACTIVE))
+        d.jira.cache["issues"]["PAYM-2"]["sprint"] = {"id": 99, "name": "old", "state": "closed"}
+        self.assertIsNone(self.move(d))
+        self.assertEqual([(c[1], c[3]) for c in agile_calls(d)],
+                         [("/rest/agile/1.0/sprint/1234/issue", {"issues": ["PAYM-2"]})])
+        self.assertEqual(d._jira_sprint_notes, ["added to PAYM 2026-20"])
+
+    def test_board_lookup_cached_for_next_ticket(self):
+        d = self.make()
+        self.move(d)
+        self.assertEqual([c[1] for c in agile_calls(d)], [
+            "/rest/agile/1.0/board", "/rest/agile/1.0/board/7/sprint",
+            "/rest/agile/1.0/sprint/1234/issue"])
+        self.assertEqual(d.jira.cache["sprints"]["PAYM"]["id"], 1234)
+        d.jira.cache["issues"]["PAYM-2"]["sprint"] = None
+        d.fake.calls.clear()
+        self.move(d, "PAYM-3")
+        self.assertEqual([c[1] for c in agile_calls(d)], ["/rest/agile/1.0/sprint/1234/issue"])
+
+    def test_no_active_sprint_note_and_negative_cache(self):
+        d = self.make()
+        d.fake.sprints = {7: []}
+        self.assertIsNone(self.move(d))
+        self.assertEqual(d._jira_sprint_notes, ["sprint: no active sprint for PAYM"])
+        n = len(agile_calls(d))
+        self.move(d, "PAYM-3")
+        self.assertEqual(len(agile_calls(d)), n)
+
+    def test_failure_only_flashes_and_keeps_status(self):
+        d = self.make()
+        d.jira.client.add_to_sprint = lambda sid, keys: (
+            400, {"errorMessages": ["Issue cannot be added"]})
+        self.assertIsNone(self.move(d))
+        self.assertEqual(d.jira.cache["issues"]["PAYM-2"]["status"], "In Review")
+        raw = next(i for i in d.fake.issues if i["key"] == "PAYM-2")
+        self.assertEqual(raw["fields"]["status"]["name"], "In Review")
+        self.assertEqual(d._jira_sprint_notes, ["sprint: Issue cannot be added"])
+
+    def test_disabled(self):
+        d = self.make()
+        d.jira_sprint_join = False
+        self.move(d)
+        self.assertEqual(agile_calls(d), [])
+        self.assertEqual(d.confirms, [])
+
+    def test_declined_once_stays_off_for_session(self):
+        d = self.make(answer=False)
+        self.move(d)
+        self.assertEqual(agile_calls(d), [])
+        self.assertEqual(d._jira_sprint_notes, ["sprint join off for this session"])
+        self.move(d, "PAYM-3")
+        self.assertEqual(len(d.confirms), 1)
+        self.assertEqual(agile_calls(d), [])
+
+    def test_accepted_once_asks_once(self):
+        d = self.make()
+        self.move(d)
+        self.move(d, "PAYM-3")
+        self.assertEqual(len(d.confirms), 1)
+        self.assertIn("PAYM-2", d.confirms[0])
+        self.assertEqual(len(self.posts(d)), 2)
+
+    def test_done_transition_ignored(self):
+        d = self.make()
+        entry = dict(self.ENTRY, to="Done", name="Done", category="done")
+        self.move(d, entry=entry)
+        self.assertEqual(agile_calls(d), [])
+        self.assertEqual(d.confirms, [])
+
+    def test_no_notes_list_is_tolerated(self):
+        d = self.make()
+        d._jira_sprint_notes = None
+        self.assertIsNone(self.move(d))
+
+    def test_status_menu_flash(self):
+        d = self.make()
+        d._jira_select_key("PAYM-2")
+        keys = iter([curses.KEY_DOWN, 10])
+        d._getch = lambda: next(keys)
+        d._read_escape_seq = lambda: ""
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._handle_jira_key(ord("s"))
+        self.assertEqual(d.flash_msg, "PAYM-2 → In Review · added to PAYM 2026-20")
+
+    def test_settings_toggle(self):
+        d = self.make()
+        d._jira_sprint_join_session = True
+        d._settings_jira_sprint_join()
+        self.assertFalse(d.jira_sprint_join)
+        self.assertIsNone(d._jira_sprint_join_session)
+        self.assertEqual(d.flash_msg, "Sprint join off")
+        self.assertFalse(json.loads((TMP / "prefs.json").read_text())["jira_sprint_join"])
+
+    def test_notify_settings_toggle(self):
+        d = self.make()
+        with mock.patch.dict(os.environ):
+            os.environ.pop("CB_AGENTS_JIRA_NOTIFY", None)
+            d._settings_jira_notify()
+            self.assertFalse(d.jira_notify)
+            self.assertEqual(d.flash_msg, "Jira notifications off")
+            self.assertFalse(json.loads((TMP / "prefs.json").read_text())["jira_notify_watched"])
+            d._settings_jira_notify()
+            self.assertTrue(d.jira_notify)
+            os.environ["CB_AGENTS_JIRA_NOTIFY"] = "0"
+            d._settings_jira_notify()
+            self.assertFalse(d.jira_notify)
+            self.assertIn("CB_AGENTS_JIRA_NOTIFY=0", d.flash_msg)
+
+
+class WatchHelpTests(unittest.TestCase):
+    def test_help_and_footer_list_watch_keys(self):
+        d = make_dash()
+        help_keys = [k for _, rows in d._help_sections() for k, _ in rows]
+        self.assertIn("w", help_keys)
+        self.assertIn("W", help_keys)
+        self.assertIn("w=watch  W=watch key", dash.JIRA_FOOTER)
+
+
 if __name__ == "__main__":
     unittest.main()
