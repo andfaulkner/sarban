@@ -2560,7 +2560,7 @@ def run_editor(keys, multiline=True, initial=""):
     d._disable_mouse = lambda: None
     d._enable_mouse = lambda: None
     d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
-    out = d._edit_text("t", multiline=multiline, initial=initial, allow_empty=True)
+    out = d._edit_text("t", multiline=multiline, initial=initial, allow_empty=True, editor_mode="normal")
     return out, [f for f in flashes if f]
 
 def typed(text): return [ord(c) for c in text]
