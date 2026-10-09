@@ -1410,19 +1410,24 @@ def tree_pids(pid, children):
     return seen
 
 
-def pause_targets(backend, pid, children):
+def pause_targets(backend, pid, children, procs=None):
     """Roots of the subtrees a pause freezes. Devin: the frontend's tree (the
     lock holder when orphaned). Claude: the session processes under the
     daemon's pty host; the host stays running because the daemon heartbeats it
     and respawns the job ~2 min after it stops answering."""
     if backend == "devin":
-        return [devin_frontend_pid(pid) or pid]
+        if procs is None:
+            return [devin_frontend_pid(pid) or pid]
+        ppid = procs.get(pid, {}).get("ppid") or 0
+        parent_comm = _comm_basename(procs.get(ppid, {}).get("comm"))
+        is_frontend = ppid > 1 and parent_comm == os.path.basename(DEVIN_BIN)
+        return [ppid if is_frontend else pid]
     return list(children.get(pid, []))
 
 
 def job_paused(backend, pid, procs, children):
     """True when every live pause target is stopped (derived from ps, never stored)."""
-    targets = pause_targets(backend, pid, children)
+    targets = pause_targets(backend, pid, children, procs)
     present = [t for t in targets if t in procs]
     return bool(present) and all(procs[t].get("stopped") for t in present)
 
@@ -1441,13 +1446,13 @@ def _signal_trees(targets, children, sig, parents_first):
 
 def pause_tree(backend, pid, procs, children):
     """SIGSTOP each pause target's tree, parents first. Returns processes signalled."""
-    targets = [t for t in pause_targets(backend, pid, children) if t in procs]
+    targets = [t for t in pause_targets(backend, pid, children, procs) if t in procs]
     return _signal_trees(targets, children, signal.SIGSTOP, True)
 
 
 def resume_tree(backend, pid, procs, children):
     """SIGCONT each pause target's tree, children first. Returns processes signalled."""
-    targets = [t for t in pause_targets(backend, pid, children) if t in procs]
+    targets = [t for t in pause_targets(backend, pid, children, procs) if t in procs]
     return _signal_trees(targets, children, signal.SIGCONT, False)
 
 
