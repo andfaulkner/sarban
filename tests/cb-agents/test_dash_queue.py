@@ -6,6 +6,7 @@ the ↳ queued rows / A / N keys in scripts/cb-agents-dash.py.
 Run directly:  python3 tests/cb-agents/test_dash_queue.py
 """
 
+import contextlib
 import importlib.util
 import json
 import os
@@ -94,6 +95,21 @@ class StorageTests(TempDirCase):
         helper.write_queue(self.jobs_dir, entries)
         self.assertEqual(self.queue(), entries)
         self.assertFalse((self.jobs_dir / "queue.json.tmp").exists())
+
+    def test_save_sidecar_round_trips_and_leaves_no_tmp(self):
+        data = {"j1": {"category": "FOO", "name": "naïve"}}
+        helper.save_sidecar(self.sidecar, data)
+        self.assertEqual(json.loads(self.sidecar.read_text()), data)
+        self.assertTrue(self.sidecar.read_text().endswith("}\n"))
+        self.assertEqual(list(self.base.glob("*.tmp")), [])
+
+    def test_write_groups_round_trips_and_leaves_no_tmp(self):
+        groups = [{"id": "g1", "name": "G", "created": "t", "jobs": ["j1"]}]
+        helper.write_groups(self.jobs_dir, groups)
+        self.assertEqual(
+            json.loads((self.jobs_dir / "groups.json").read_text()), groups
+        )
+        self.assertEqual(list(self.jobs_dir.glob("*.tmp")), [])
 
     def test_missing_corrupt_and_non_list(self):
         self.assertEqual(self.queue(), [])
@@ -450,6 +466,25 @@ class LaunchQueuedTests(TempDirCase):
         self.assertEqual(run.call_args[1]["cwd"], str(self.base))
         self.assertEqual(helper.load_sidecar(self.sidecar)["new1"]["category"], "FOO")
         self.assertEqual(helper.read_groups(self.jobs_dir)[0]["jobs"], ["j1", "new1"])
+
+    def test_claude_success_writes_meta_under_lock(self):
+        helper.write_groups(self.jobs_dir, [
+            {"id": "g1", "name": "G", "created": "t", "jobs": ["j1"]},
+        ])
+        events = []
+
+        @contextlib.contextmanager
+        def fake_lock(jobs_dir):
+            events.append("enter")
+            try:
+                yield
+            finally:
+                events.append("exit")
+
+        e = entry("a", category="FOO", group_id="g1", cwd=str(self.base))
+        with self.run_claude(), mock.patch.object(helper, "meta_lock", fake_lock):
+            helper.launch_queued(e, self.jobs_dir, self.sidecar)
+        self.assertEqual(events, ["enter", "exit", "enter", "exit"])
 
     def test_claude_nonzero_exit_reports_first_line(self):
         with self.run_claude(returncode=2, stderr="\nnope\nmore"):
