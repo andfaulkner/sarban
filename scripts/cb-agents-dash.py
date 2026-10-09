@@ -4851,6 +4851,48 @@ class Dashboard:
             self.abbrev_overrides,
         )
         self._persist_pr_links()
+        self._recompute_jira_links()
+
+    def _recompute_jira_links(self):
+        jira = getattr(self, "jira", None)
+        issues = jira.cache["issues"].values() if jira else ()
+        self.jira_links = _jira.jira_links_map(
+            self.jobs, self.sidecar, issues, self.prs,
+            name_of=_helper.display_name, branch_of=branch_of_cwd,
+        )
+        by_job, by_pr = {}, {}
+        for key, entry in self.jira_links.items():
+            for jid, _ in entry["jobs"]:
+                by_job.setdefault(jid, []).append(key)
+            for url, _ in entry["prs"]:
+                by_pr.setdefault(url, []).append(key)
+        self.jira_keys_by_job = {jid: sorted(keys) for jid, keys in by_job.items()}
+        self.jira_keys_by_pr = {url: sorted(keys) for url, keys in by_pr.items()}
+        activity = getattr(self, "activity_map", None) or {}
+        states = {
+            job["_id"]: _helper.effective_state(job, activity.get(job["_id"]))
+            for job in self.jobs
+        }
+        card_links = {}
+        for key, entry in self.jira_links.items():
+            if not entry["jobs"] and not entry["prs"]:
+                continue
+            labels = []
+            for url, _ in entry["prs"]:
+                m = PR_URL_RE.search(url)
+                repo, number = (m.group(2), m.group(3)) if m else ("", "")
+                abbrev = self.pr_abbrevs.get(repo) or repo_abbrev(repo)
+                labels.append((
+                    f"{abbrev}#{number}{pr_card_glyph(self.pr_by_url.get(url))}", url,
+                ))
+            job_states = [states.get(jid, "") for jid, _ in entry["jobs"]]
+            card_links[key] = {
+                "prs": labels,
+                "jobs": len(job_states),
+                "blocked": sum(1 for st in job_states if st == "blocked"),
+                "working": sum(1 for st in job_states if st not in _helper.TERMINAL_STATES),
+            }
+        self.jira_card_links = card_links
 
     def _persist_pr_links(self):
         links = resolved_links_for_disk(
@@ -4949,6 +4991,7 @@ class Dashboard:
             ) == _activity_view(getattr(self, "activity_map", None)):
                 return False
             self.activity_map = activity
+            self._recompute_jira_links()
         else:
             mem = result
         self.mem_map = mem
@@ -5068,6 +5111,7 @@ class Dashboard:
             pins=self.jira.pins, ghosts=self.jira.cache.get("ghosts"),
             now=time.time(), hidden_keys=self.jira.cache.get("hidden"),
             ghost_session=self.jira_ghosts_session, ghost_ttl_mins=self.jira_ghost_ttl,
+            links=self.jira_card_links,
         )
 
     def _jira_protected_keys(self):
@@ -5172,8 +5216,13 @@ class Dashboard:
             memo[key] = lines
         return lines
 
+    def _jira_card_base_lines(self, card):
+        if card["key"] in self.jira_expanded and card.get("links"):
+            return JIRA_CARD_LINES + 1
+        return JIRA_CARD_LINES
+
     def _jira_card_height(self, card, col_w):
-        height = JIRA_CARD_LINES
+        height = self._jira_card_base_lines(card)
         if card["key"] in self.jira_expanded:
             n = len(self._jira_expanded_lines(card, col_w))
             height += min(n, _jira.JIRA_EXPAND_LINES)
@@ -5255,15 +5304,35 @@ class Dashboard:
                 attr = curses.A_REVERSE if is_cursor else (
                     curses.A_DIM if card.get("ghost") else 0
                 )
+                base_lines = self._jira_card_base_lines(card)
                 lines = _jira.card_lines(
-                    card, col_w, JIRA_CARD_LINES,
+                    card, col_w, base_lines,
                     selected=card["key"] in self.selected, now=now,
                 )
                 for li, line in enumerate(lines):
                     if y0 + li < 4 + avail:
                         self._safe_addstr(y0 + li, x0, line, attr)
-                if height > JIRA_CARD_LINES:
-                    y_desc = y0 + JIRA_CARD_LINES
+                links = card.get("links") or {}
+                if links.get("prs"):
+                    label, url = links["prs"][0]
+                    pos = lines[0].find(label)
+                    if pos >= 0:
+                        xw = _jira.text_width(lines[0][:pos])
+                        hits.append((
+                            y0, y0 + 1, x0 + xw, x0 + xw + _jira.text_width(label),
+                            "pr", url,
+                        ))
+                if links.get("jobs", 0) > 0:
+                    token = "⚙%d%s" % (links["jobs"], "!" if links.get("blocked") else "")
+                    pos = lines[0].find(token)
+                    if pos >= 0:
+                        xw = _jira.text_width(lines[0][:pos])
+                        hits.append((
+                            y0, y0 + 1, x0 + xw, x0 + xw + _jira.text_width(token),
+                            "jobs", (ci, ri),
+                        ))
+                if height > base_lines:
+                    y_desc = y0 + base_lines
                     desc_attr = curses.A_DIM | (curses.A_REVERSE if is_cursor else 0)
                     rendered = self._jira_expanded_lines(card, col_w)
                     shown = rendered[:_jira.JIRA_EXPAND_LINES]
