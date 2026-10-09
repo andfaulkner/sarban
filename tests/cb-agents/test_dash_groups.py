@@ -1193,6 +1193,16 @@ class NewGroupTests(TempJobsBase):
         d._handle_key(ord("G"))
         self.assertEqual(calls, [1])
 
+    def test_n_is_devin_and_ctrl_n_is_claude(self):
+        d = self.d
+        d.tab = dash.TAB_JOBS
+        calls = []
+        d._action_new_devin = lambda: calls.append("devin")
+        d._action_new_job = lambda: calls.append("job")
+        d._handle_key(ord("n"))
+        d._handle_key(14)
+        self.assertEqual(calls, ["devin", "job"])
+
 
 def named(gid, name, created):
     return {"id": gid, "name": name, "created": created, "jobs": ["x"]}

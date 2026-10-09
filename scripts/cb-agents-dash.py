@@ -5774,8 +5774,8 @@ def job_action_entries(row, n_selected):
             ("Expand / collapse group", "Enter / e", "_toggle_expand", ()),
             ("Rename group…", "Ctrl-R", "_action_rename", ()),
             *tier,
-            ("New job in this group…", "n", "_action_new_job", ()),
-            ("New Devin session in this group…", "Ctrl-N", "_action_new_devin", ()),
+            ("New Devin session in this group…", "n", "_action_new_devin", ()),
+            ("New job in this group…", "Ctrl-N", "_action_new_job", ()),
             ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
         ]
     if kind != ROW_CHAIN_HEADER and kind not in JOB_ROW_KINDS:
@@ -9503,9 +9503,9 @@ class Dashboard:
         elif ch == ord("P"):
             self._action_open_job_prs()
         elif ch == ord("n"):
-            self._action_new_job()
-        elif ch == 14:
             self._action_new_devin()
+        elif ch == 14:
+            self._action_new_job()
         elif ch == ord("d"):
             self._action_duplicate()
         elif ch == ord("c"):
@@ -10459,7 +10459,7 @@ class Dashboard:
             )
         else:
             foot = (
-                " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n=new  ^n=devin  "
+                " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n=devin  ^n=new job  "
                 "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  K=stop  "
                 "x=delete  r=refresh  ?=help  q=quit"
             )
@@ -11561,13 +11561,13 @@ class Dashboard:
 
     def _action_new_job(self):
         """
-        n: launch a new background job without leaving the dashboard.
+        Ctrl-N: launch a new background job without leaving the dashboard.
         One step: the prompt (required, multiline) - see _edit_and_launch.
         """
         self._edit_and_launch("New job — prompt")
 
     def _action_new_devin(self):
-        """Ctrl-N: start a new Devin CLI session (in tmux; opened at once only when open_new_jobs is on)."""
+        """n: start a new Devin CLI session (in tmux; opened at once only when open_new_jobs is on)."""
         if shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found"
             return
@@ -13358,9 +13358,9 @@ class Dashboard:
         ("Manage jobs", [
             (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Enter runs it"),
             ("Space", "Select for a bulk action"),
-            ("n", "New background job"),
-            ("Ctrl-N", "New Devin session (runs in tmux; Enter opens it — "
-                       "Settings › Open new jobs opens it straight away)"),
+            ("n", "New Devin session (runs in tmux; Enter opens it — "
+                  "Settings › Open new jobs opens it straight away)"),
+            ("Ctrl-N", "New background job (Claude)"),
             ("d", "Duplicate: relaunch with the same prompt"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
