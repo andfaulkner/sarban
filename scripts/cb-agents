@@ -16,6 +16,9 @@
 #   cb agents-cli zombies          List idle/blocked/stale jobs (workers not producing output)
 #   cb agents-cli pins             Show pinned jobs and orphaned pins
 #   cb agents-cli doctor           Validate state.json schema, pins, sidecar integrity
+#   cb agents-cli link <id> <KEY>  Link a job to a Jira ticket (sidecar jiraLinks)
+#   cb agents-cli unlink <id> <KEY> Unlink it (and suppress the name/branch auto link)
+#   cb agents-cli jira-for <id>    Print the job's first linked Jira key
 #   cb agents-cli help             Show this help message
 
 set -euo pipefail
@@ -75,6 +78,9 @@ show_help() {
   _row "zombies"                   "List idle/blocked/stale jobs (workers not producing output)"
   _row "pins"                      "Show pins and detect orphaned entries"
   _row "doctor"                    "Validate schema and data integrity"
+  _row "link <id> <KEY>"           "Link a job to a Jira ticket (sidecar jiraLinks)"
+  _row "unlink <id> <KEY>"         "Unlink it (and suppress the name/branch auto link)"
+  _row "jira-for <id>"             "Print the job's first linked Jira key"
   echo ""
   echo -e "  ${BOLD}Overrides${RESET} (for testing)"
   _row "--jobs-dir PATH"           "Use alternate jobs directory"
