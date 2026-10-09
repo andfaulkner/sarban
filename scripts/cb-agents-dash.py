@@ -10890,6 +10890,7 @@ class Dashboard:
         ("Find a job", [
             ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
             ("", "pr:none / pr:any / pr:MF#234 / pr:mfd-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
+            ("", "jira:none / jira:any / jira:PAYM-17456 / jira:PAYM narrows by linked Jira ticket (name, prompt, branch or L on the Jira tab)"),
             ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR)"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned)"),
             ("b / click group:", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
@@ -11019,6 +11020,15 @@ class Dashboard:
             ("", "Keep-visible 1: a ticket that leaves your board stays for this session (↷ ghost)"),
             ("", f"Keep-visible 2: after a restart it stays for the ghost TTL ({_jira.JIRA_GHOST_TTL_MINS} min default; S → Jira: ghost TTL)"),
             ("", "Keep-visible 3: H hides it now; it comes back only when the ticket changes"),
+        ]),
+        ("Jobs & PRs", [
+            ("n", "New job \"Implement <KEY>\" with the ticket as the prompt (editor pre-filled; a selection confirms and launches one job each); the job is linked to the ticket"),
+            ("Ctrl-N", "Same as an interactive Devin session (cursor ticket)"),
+            ("L", "Link / unlink a job to the ticket(s): fuzzy job picker, ✓ = linked; stored in the jobs sidecar"),
+            ("P", "Open the PR(s) linked to the ticket(s) in the browser"),
+            ("J", "Jump to the Jobs tab filtered to jira:<KEY>"),
+            ("", "Card badges: MC#2674✓A = first linked PR (repo abbrev#n, CI ✓/✗/●/·, review A/C, ⇡ merged); ⚙N = N linked jobs, ⚙N! when one is blocked; dim \"no PR\" on In Review tickets without a PR"),
+            ("", "Links come from the Jira key in a job's name / prompt / checked-out branch and in a PR's title / branch; L overrides them"),
         ]),
         ("Elsewhere", [
             ("S", "Settings (Jira columns: hide / show; rich-description warning; "
