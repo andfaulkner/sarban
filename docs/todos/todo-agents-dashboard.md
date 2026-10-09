@@ -1016,3 +1016,27 @@ Compromise: an API request that was mid-stream during a long pause is dead on re
 Changed (`scripts/cb-agents-dash.py`): the `.` Actions menu can be re-sorted with Tab, the same gesture as the group picker: `ACTION_MENU_SORTS = ("menu", "name", "key")` — `menu` is the hand-written builder order, `name` label A→Z, `key` by hotkey via `hotkey_sort_key` (base key first so `g`, `G` and `Ctrl-G` sit together, lower before upper, unmodified before modified, named keys such as Enter / ← after every single-character key). `sort_action_entries` is the pure ordering; `_fuzzy_pick` gained `sort_modes` / `sort_mode` / `sorter` / `on_sort`: the sorter sets the base order before filtering, so with a query the `fuzzy_rank` tiers still win and the sort only orders within a tier; a dim ` sort: … (Tab switches to …)` line sits under the query bar and Tab keeps the cursor on the same entry across the re-sort. Other `_fuzzy_pick` callers are untouched (Tab stays ignored there). The mode is `action_menu_sort` in the dash prefs (`_load_action_menu_sort` / `_save_action_menu_sort`, default `menu`, unknown values fall back) because opening a job relaunches the dash. Both help tables' `.` rows mention it.
 
 Verified: `test_dash_actions_menu.py` (38: `SortEntriesTests`, `ActionMenuSortPrefTests`, `SortPickerTests` with `DASH_PREFS_FILE` patched to a tempfile), `test_dash_group_picker.py` (32), `test_dash_pr_links.py` (47), `test_dash_view_mode.py` (18), `py_compile`, vitest project `cb-agents` `-t "actions menu"`. Not yet opened in a real terminal.
+
+## Status - 2026-10-09 - step: PR #27 review findings
+
+Devin Review findings on [PR #27](https://github.com/cloudbeds/ai-workspace/pull/27), all in `scripts/cb-agents-dash.py` unless noted, with the commit that closed each:
+
+- [x] Older Slack review requests disappear - `_sync_channel` advanced `last_ts` past unread pages - `d7809de`
+- [x] Same-size Devin updates lose PR links - `scan_transcript_pr_urls` skipped rewrites that kept the byte size - `d7809de`
+- [x] Jira settings hidden on short terminals - Settings rows drawn under the footer, selectable but invisible - `d7809de`, `6e1b194`
+- [x] PR-group actions fail silently - group actions offered on PR pseudo-group headers - `3737c28`
+- [x] Selected PR actions target the wrong row - PR actions acted on the cursor job instead of the selected PR - `3737c28`
+- [x] Issue rows offer unusable job linking - "Link a job" offered for an issue-only selection - `3737c28`
+- [x] Undated jobs refuse to stay collapsed - `_persist_collapsed_sections` dropped the `(no date)` fold - `acb723b`
+- [x] Page keys stall on seven-row terminals - PgUp / PgDn passed 0 to `_move_cursor` - `acb723b`
+- [x] Saved order ignored in rendered output - `--render --sort manual` omitted `manual_order` - `acb723b`
+- [x] PR batches stop after one job - `open_new_jobs` handed off during the first `_launch_job` of a batch - `638a331`
+- [x] Hidden Group column remains sortable - `_show_group_column` now honours `hidden_columns`
+- [x] Repeated insert drops the wrong character - `_restart_insert_if_moved` resets the typed buffer when the cursor moves inside an insert
+
+Review thread (`scripts/cb-agents-helper.py`, `launch_queued`): the queue watcher and the dash both wrote `aiw-agents-meta.json` and `groups.json` whole with plain `open(..., "w")`, so a timer reload mid-write could raise `JSONDecodeError` and a dash save could drop the watcher's category / group membership.
+
+- [x] `save_sidecar` / `write_groups` write tmp + `os.replace`; `meta_lock(jobs_dir)` (flock on `meta.lock`, same shape as `queue_lock`) wraps the watcher's writes in `launch_queued` and `add_job_to_group` - `89e9f97`
+- [x] Dash writes go through `_save_sidecar` / `_save_groups`, which re-read under the lock and fold in entries added since the last `reload()`; `_sidecar_seen` / `_groups_seen` snapshots keep the dash's own pops and ungroups from being resurrected - `9ebccc2`, `b66faa6`
+
+Verified: `test_dash_queue.py` (tmp-file / round-trip, lock held across both watcher writes), `test_dash_groups.py` (`SharedMetaWriteTests`: merge, deletion respected, group merge, rename adopts merged jobs, removal respected), vitest project `cb-agents` (197) - `72ac16f`, `ff33d24`.
