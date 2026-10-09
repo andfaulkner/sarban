@@ -737,5 +737,10 @@ filling `github_username=` when that is unset. New helpers `write_env_values`
 (in-place dotenv update, comments/other keys untouched, new files mode 0600),
 `username`, `save_username`. `.env.example` and CLAUDE.md updated.
 
+`scripts/setup/setup.sh` `setup_env` now updates `.env` in place via
+`env_get`/`env_set` (`scripts/setup/_env-utils.sh`) instead of rewriting it
+with four keys, so existing keys and comments survive; it also prompts for
+`username` and `slack_user_id`. Tests: vitest project `setup-env`.
+
 Verified: `test_dash_username.py` (new), `test_dash_settings.py` (indices
 shifted for the new first item).

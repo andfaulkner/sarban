@@ -81,6 +81,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: "setup-env",
+          include: ["tests/setup-env/*.test.ts"],
+          testTimeout: 60_000,
+        },
+      },
+      {
+        test: {
           name: "standup",
           include: [".claude/skills/write-standup-info/tests/unit.test.ts"],
         },
