@@ -167,8 +167,9 @@ class GroupClusteringToggleTests(unittest.TestCase):
         d.sort_idx = dash.SORT_MODES.index("group")
         d.group_idx = dash.GROUP_MODES.index("state")
         d._settings_group_clustering()
-        d.group_clustering = True
+        self.assertFalse(d.group_clustering)
         self.assertEqual(d.sort_idx, dash.SORT_MODES.index("group"))
+        d._persist_view_mode.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -81,6 +81,30 @@ class LoadViewModeTests(unittest.TestCase):
             ("date", "none"),
         )
 
+    def test_group_sort_kept_without_clustering(self):
+        prefs = {"sort_mode": "group", "group_mode": "none",
+                 "group_clustering": False}
+        self.assertEqual(dash._load_view_mode(prefs), ("group", "none"))
+        prefs["group_clustering"] = True
+        self.assertEqual(dash._load_view_mode(prefs), ("date", "none"))
+
+
+class GroupClusteringPrefTests(unittest.TestCase):
+    def test_defaults_to_on(self):
+        self.assertTrue(dash._load_group_clustering({}))
+
+    def test_non_bool_falls_back_to_on(self):
+        for junk in ("false", 0, None, []):
+            self.assertTrue(dash._load_group_clustering({"group_clustering": junk}))
+
+    def test_stored_false(self):
+        self.assertFalse(dash._load_group_clustering({"group_clustering": False}))
+
+    def test_group_column_shown(self):
+        self.assertTrue(dash.group_column_shown("none", False))
+        self.assertFalse(dash.group_column_shown("none", True))
+        self.assertTrue(dash.group_column_shown("state", True))
+
 
 class SaveViewModeTests(PrefsFileTestCase):
     def test_writes_both_keys(self):
