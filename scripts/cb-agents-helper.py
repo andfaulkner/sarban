@@ -1320,11 +1320,12 @@ def parse_cpu_time(text):
 def read_process_table():
     """Return (procs, children) from a single ps call.
 
-    procs[pid] = {"ppid", "rss" (KB), "cpu" (cumulative seconds), "comm"}.
+    procs[pid] = {"ppid", "rss" (KB), "cpu" (cumulative seconds), "comm",
+    "stopped" (ps state T)}.
     """
     try:
         out = subprocess.check_output(
-            ["ps", "-eo", "pid=,ppid=,rss=,time=,comm="],
+            ["ps", "-eo", "pid=,ppid=,rss=,time=,stat=,comm="],
             text=True, stderr=subprocess.DEVNULL,
         )
     except (subprocess.CalledProcessError, OSError):
@@ -1332,8 +1333,8 @@ def read_process_table():
     procs = {}
     children = {}
     for line in out.strip().splitlines():
-        parts = line.split(None, 4)
-        if len(parts) < 4:
+        parts = line.split(None, 5)
+        if len(parts) < 5:
             continue
         try:
             pid, ppid, rss = int(parts[0]), int(parts[1]), int(parts[2])
@@ -1344,7 +1345,8 @@ def read_process_table():
             "ppid": ppid,
             "rss": rss,
             "cpu": cpu or 0.0,
-            "comm": parts[4] if len(parts) > 4 else "",
+            "stopped": parts[4].startswith("T"),
+            "comm": parts[5] if len(parts) > 5 else "",
         }
         children.setdefault(ppid, []).append(pid)
     return procs, children
@@ -1390,6 +1392,7 @@ ACTIVITY_ACTIVE, ACTIVITY_IDLE, ACTIVITY_STALE, ACTIVITY_NONE = (
     "active", "idle", "stale", "none"
 )
 STATE_IDLE, STATE_STALE = "idle", "stale"
+ACTIVITY_PAUSED = STATE_PAUSED = "paused"
 TERMINAL_STATES = {"done", "failed", "stopped"}
 TRANSCRIPT_TAIL_BYTES = 64 * 1024
 SUBAGENT_MAX_AGE_SECS = 24 * 3600  # skip older subagent files without reading them
@@ -1405,6 +1408,47 @@ def tree_pids(pid, children):
         seen.append(cur)
         stack.extend(children.get(cur, []))
     return seen
+
+
+def pause_targets(backend, pid, children):
+    """Roots of the subtrees a pause freezes. Devin: the frontend's tree (the
+    lock holder when orphaned). Claude: the session processes under the
+    daemon's pty host; the host stays running because the daemon heartbeats it
+    and respawns the job ~2 min after it stops answering."""
+    if backend == "devin":
+        return [devin_frontend_pid(pid) or pid]
+    return list(children.get(pid, []))
+
+
+def job_paused(backend, pid, procs, children):
+    """True when every live pause target is stopped (derived from ps, never stored)."""
+    targets = pause_targets(backend, pid, children)
+    present = [t for t in targets if t in procs]
+    return bool(present) and all(procs[t].get("stopped") for t in present)
+
+
+def _signal_trees(targets, children, sig, parents_first):
+    count = 0
+    for target in targets:
+        pids = tree_pids(target, children)
+        if not parents_first:
+            pids.reverse()
+        for p in pids:
+            _signal(p, sig)
+            count += 1
+    return count
+
+
+def pause_tree(backend, pid, procs, children):
+    """SIGSTOP each pause target's tree, parents first. Returns processes signalled."""
+    targets = [t for t in pause_targets(backend, pid, children) if t in procs]
+    return _signal_trees(targets, children, signal.SIGSTOP, True)
+
+
+def resume_tree(backend, pid, procs, children):
+    """SIGCONT each pause target's tree, children first. Returns processes signalled."""
+    targets = [t for t in pause_targets(backend, pid, children) if t in procs]
+    return _signal_trees(targets, children, signal.SIGCONT, False)
 
 
 def tree_cpu_secs(pid, procs, children):
@@ -1553,7 +1597,11 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
         if prev:
             elapsed = max(mono - prev[1], 1)
             cpu_busy = (cpu_secs - prev[0]) / elapsed >= ACTIVITY_CPU_BUSY
-    if not alive:
+    paused = alive and job_paused(
+        job.get("backend", "claude"), pid, procs, children)
+    if paused:
+        level = ACTIVITY_PAUSED
+    elif not alive:
         level = (ACTIVITY_NONE if job.get("state") in TERMINAL_STATES
                  else ACTIVITY_STALE)
     else:
@@ -1571,6 +1619,7 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
         "cpu_mono": mono,
         "cpu_busy": cpu_busy,
         "level": level,
+        "paused": paused,
     }
 
 
@@ -1586,6 +1635,8 @@ def effective_state(job, activity=None):
         return "blocked" if raw == "blocked" else STATE_IDLE
     if level == ACTIVITY_STALE:
         return STATE_STALE
+    if level == ACTIVITY_PAUSED:
+        return STATE_PAUSED
     return raw
 
 
