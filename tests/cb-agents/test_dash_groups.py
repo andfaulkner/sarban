@@ -247,24 +247,100 @@ class FoldTests(unittest.TestCase):
         rows = rows_for(groups=[group("g1", "Ghost", ["x", "y"])])
         self.assertEqual([r["id"] for r in rows], ["j2", "j5", "j4", "j3", "j1"])
 
-    def test_chain_step_in_group_is_flat_member(self):
-        jobs = [
-            job("c1", "Chain [1/2] first", "2026-01-01T01:00:00Z"),
-            job("c2", "Chain [2/2] second", "2026-01-01T02:00:00Z"),
-            J3,
-        ]
+    CHAIN_JOBS = [
+        job("c1", "Chain [1/2] first", "2026-01-01T01:00:00Z"),
+        job("c2", "Chain [2/2] second", "2026-01-01T02:00:00Z"),
+        J3,
+    ]
+
+    def _assert_nested_chain(self, rows):
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["jobgroup:g1", "chain:Chain", "c1", "c2", "j3"],
+        )
+        by_id = {r["id"]: r for r in rows}
+        header = by_id["chain:Chain"]
+        self.assertEqual(header["kind"], dash.ROW_CHAIN_HEADER)
+        self.assertEqual(header["indent"], 1)
+        self.assertEqual(header["step_ids"], ["c1", "c2"])
+        for sid in ("c1", "c2"):
+            self.assertEqual(by_id[sid]["kind"], dash.ROW_CHAIN_STEP)
+            self.assertEqual(by_id[sid]["indent"], 2)
+        self.assertEqual(by_id["jobgroup:g1"]["member_ids"], ["c1", "c2"])
+        self.assertEqual(by_id["jobgroup:g1"]["member_count"], 2)
+        json.dumps(rows)
+        self.assertFalse([
+            r for r in rows
+            if r["kind"] == dash.ROW_CHAIN_HEADER and not r["indent"]
+        ])
+
+    def test_chain_in_group_renders_nested_accordion(self):
         rows = rows_for(
-            jobs=jobs, groups=[group("g1", "Grp", ["c1"])],
+            jobs=self.CHAIN_JOBS, groups=[group("g1", "Grp", ["c1", "c2"])],
             expanded=["g1"], expanded_chains={"Chain"},
         )
-        header = [r for r in rows if r["kind"] == dash.ROW_CHAIN_HEADER][0]
-        self.assertEqual(header["step_count"], 1)
-        self.assertEqual(header["step_ids"], ["c2"])
-        member = [r for r in rows if r["kind"] == dash.ROW_JOBGROUP_MEMBER]
-        self.assertEqual([m["id"] for m in member], ["c1"])
-        self.assertEqual(
-            len([r for r in rows if r["id"] == "c1"]), 1
+        self._assert_nested_chain(rows)
+
+    def test_chain_in_group_collapsed_chain_hides_steps(self):
+        rows = rows_for(
+            jobs=self.CHAIN_JOBS, groups=[group("g1", "Grp", ["c1", "c2"])],
+            expanded=["g1"], expanded_chains=set(),
         )
+        self.assertEqual(
+            [r["id"] for r in rows], ["jobgroup:g1", "chain:Chain", "j3"]
+        )
+        header = rows[1]
+        self.assertFalse(header["expanded"])
+        self.assertTrue(dash._chain_header_text(header).endswith("hidden"))
+
+    def test_group_lists_one_step_claims_whole_chain(self):
+        rows = rows_for(
+            jobs=self.CHAIN_JOBS, groups=[group("g1", "Grp", ["c1"])],
+            expanded=["g1"], expanded_chains={"Chain"},
+        )
+        self._assert_nested_chain(rows)
+        self.assertFalse(
+            [r for r in rows if r["id"] == "c2" and r["kind"] == dash.ROW_JOB]
+        )
+
+    def test_chain_steps_stay_in_order_inside_group(self):
+        jobs = [
+            job("c1", "Chain [1/3] a", "2026-01-01T01:00:00Z"),
+            job("c2", "Chain [2/3] b", "2026-01-01T02:00:00Z", state="working"),
+            job("c3", "Chain [3/3] c", "2026-01-01T03:00:00Z"),
+        ]
+        rows = rows_for(
+            jobs=jobs, groups=[group("g1", "Grp", ["c1", "c2", "c3"])],
+            expanded=["g1"], expanded_chains={"Chain"},
+        )
+        self.assertEqual(
+            [r["id"] for r in rows if r["kind"] == dash.ROW_CHAIN_STEP],
+            ["c1", "c2", "c3"],
+        )
+
+    def test_nested_chain_never_triggers_separator(self):
+        g = {**group("g1", "Grp", ["c1", "c2"]), "pinned": True}
+        rows = rows_for(
+            jobs=self.CHAIN_JOBS, groups=[g],
+            expanded=["g1"], expanded_chains={"Chain"},
+        )
+        rows = dash._insert_tier_separators(rows)
+        ids = [r["id"] for r in rows]
+        seps = [i for i, r in enumerate(rows) if r["kind"] == dash.ROW_SEPARATOR]
+        self.assertEqual(seps, [ids.index("j3") - 1])
+        self.assertGreater(seps[0], ids.index("c2"))
+
+    def test_chain_in_group_in_category_mode(self):
+        rows = rows_for(
+            jobs=self.CHAIN_JOBS, groups=[group("g1", "Grp", ["c1", "c2"])],
+            expanded=["g1"], expanded_chains={"Chain"}, group_mode="category",
+        )
+        by_id = {r["id"]: r for r in rows}
+        self.assertEqual(by_id["chain:Chain"]["indent"], 1)
+        self.assertFalse([
+            r for r in rows
+            if r["id"] in ("c1", "c2") and r["kind"] == dash.ROW_JOB
+        ])
 
     def test_chain_group_mode_folds(self):
         rows = rows_for(
@@ -876,6 +952,15 @@ class NewGroupTests(TempJobsBase):
         (g,) = self.stored()
         self.assertEqual(sorted(g["jobs"]), ["c1", "c2"])
 
+    def test_chain_step_pulls_whole_chain_in_category_mode(self):
+        d = self.d
+        d.group_idx = dash.GROUP_MODES.index("category")
+        d._rebuild_rows()
+        d.goto(dash.ROW_JOB, id="c1")
+        d._action_new_group()
+        (g,) = self.stored()
+        self.assertEqual(sorted(g["jobs"]), ["c1", "c2"])
+
     def test_moving_job_empties_old_group(self):
         d = self.d
         d.goto(dash.ROW_JOB, id="j2")
@@ -1096,6 +1181,60 @@ class PickGroupTests(unittest.TestCase):
         self.assertTrue(ys[9].startswith("─"))
 
 
+class ChainGroupSyncTests(TempJobsBase):
+    def write(self, groups):
+        self.groups_file.write_text(json.dumps(groups))
+
+    def g(self, gid, name, jobs):
+        return group(gid, name, jobs)
+
+    def test_reload_pulls_missing_step_into_group(self):
+        self.write([self.g("g1", "A", ["c1"])])
+        self.d.reload()
+        self.assertEqual(self.stored()[0]["jobs"], ["c1", "c2"])
+        self.assertEqual(self.d.groups[0]["jobs"], ["c1", "c2"])
+
+    def test_reload_moves_chain_to_first_group_and_drops_empty(self):
+        self.write([
+            self.g("gA", "A", ["c1"]),
+            self.g("gB", "B", ["c2"]),
+            self.g("gC", "C", ["j1", "c2"]),
+        ])
+        self.d.reload()
+        by_name = {g["name"]: g["jobs"] for g in self.stored()}
+        self.assertEqual(by_name, {"A": ["c1", "c2"], "C": ["j1"]})
+
+    def test_reload_leaves_consistent_groups_untouched(self):
+        self.write([self.g("g1", "A", ["c1", "c2"])])
+        before = self.groups_file.read_text()
+        self.d.reload()
+        self.assertEqual(self.groups_file.read_text(), before)
+
+    def _nested_setup(self, chains):
+        self.write([self.g("g1", "A", ["c1", "c2"])])
+        d = self.d
+        d.expanded_groups = {"g1"}
+        d.expanded_chains = set(chains)
+        d.reload()
+        return d
+
+    def test_group_id_at_cursor_for_nested_chain_rows(self):
+        d = self._nested_setup({"Chain"})
+        d.goto(dash.ROW_CHAIN_HEADER, name="Chain")
+        self.assertEqual(d._group_id_at_cursor(), "g1")
+        d.goto(dash.ROW_CHAIN_STEP, id="c2")
+        self.assertEqual(d._group_id_at_cursor(), "g1")
+        d.goto(dash.ROW_JOB, id="j1")
+        self.assertIsNone(d._group_id_at_cursor())
+
+    def test_left_on_collapsed_nested_chain_collapses_group(self):
+        d = self._nested_setup(set())
+        d.goto(dash.ROW_CHAIN_HEADER, name="Chain")
+        d._collapse_chain_at_cursor()
+        self.assertNotIn("g1", d.expanded_groups)
+        self.assertEqual(d.rows[d.cursor]["id"], "jobgroup:g1")
+
+
 class AddToGroupTests(TempJobsBase):
     def make(self, name, ids):
         self.d.selected = set(ids)
@@ -1143,6 +1282,25 @@ class AddToGroupTests(TempJobsBase):
         self.assertIn(a["id"], self.d.expanded_groups)
         self.assertEqual(self.d.rows[self.d.cursor]["id"], f"jobgroup:{a['id']}")
         self.assertIn("Added 1 job to 'A'", self.d.flash_msg)
+
+    def test_chain_step_moves_whole_chain_into_group(self):
+        d = self.d
+        a = self.make("Release work", ["j2"])
+        d.expanded_chains = d.expanded_chains | {"Chain"}
+        d._rebuild_rows()
+        d.goto(dash.ROW_CHAIN_STEP, id="c1")
+        seen = self.pick_returns(lambda gs: [g for g in gs if g["id"] == a["id"]][0])
+        d._action_add_to_group()
+        (g,) = self.stored()
+        self.assertEqual(g["jobs"], ["j2", "c1", "c2"])
+        self.assertEqual(seen["names"], ["⛓ Chain (2 steps)"])
+        self.assertEqual(d.flash_msg, "Added chain (2 steps) to 'Release work'")
+        self.assertIn(a["id"], d.expanded_groups)
+        nested = [
+            r for r in d.rows
+            if r["kind"] == dash.ROW_CHAIN_HEADER and r["id"] == "chain:Chain"
+        ]
+        self.assertEqual([r["indent"] for r in nested], [1])
 
     def test_move_between_groups(self):
         a = self.make("A", ["j1", "j2"])
