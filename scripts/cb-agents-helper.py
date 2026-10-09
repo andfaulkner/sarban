@@ -142,9 +142,24 @@ def load_sidecar(path):
 
 def save_sidecar(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write("\n")
+    os.replace(tmp, path)
+
+
+@contextlib.contextmanager
+def meta_lock(jobs_dir):
+    """Exclusive flock held across every sidecar / groups.json read-modify-write
+    (the dash and the detached queue watcher both write them)."""
+    Path(jobs_dir).mkdir(parents=True, exist_ok=True)
+    with open(Path(jobs_dir) / "meta.lock", "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
 
 
 # ── PR ↔ job link caches (written by the dashboard, read by doctor/hooks) ──
@@ -1264,8 +1279,11 @@ def read_groups(jobs_dir):
 
 def write_groups(jobs_dir, groups):
     """Write groups.json (json.dump, indent=2)."""
-    with open(jobs_dir / "groups.json", "w") as f:
+    path = jobs_dir / "groups.json"
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w") as f:
         json.dump(groups, f, indent=2)
+    os.replace(tmp, path)
 
 
 def new_group(name, job_ids, now=None):
@@ -3173,14 +3191,15 @@ def find_new_job(jobs_dir, before, full_name, attempts=10):
 
 def add_job_to_group(jobs_dir, gid, job_id):
     """Append job_id to group gid; returns the group, or None when it is gone."""
-    groups = read_groups(Path(jobs_dir))
-    group = next((g for g in groups if g["id"] == gid), None)
-    if group is None:
-        return None
-    if job_id not in group["jobs"]:
-        group["jobs"] = group["jobs"] + [job_id]
-        write_groups(Path(jobs_dir), groups)
-    return group
+    with meta_lock(Path(jobs_dir)):
+        groups = read_groups(Path(jobs_dir))
+        group = next((g for g in groups if g["id"] == gid), None)
+        if group is None:
+            return None
+        if job_id not in group["jobs"]:
+            group["jobs"] = group["jobs"] + [job_id]
+            write_groups(Path(jobs_dir), groups)
+        return group
 
 
 def _first_line(text, limit=120):
@@ -3235,9 +3254,10 @@ def launch_queued(entry, jobs_dir, sidecar_path):
         err = "" if jid else "launched but the new job id was not found"
     if jid:
         if cat:
-            sidecar = load_sidecar(sidecar_path)
-            sidecar.setdefault(jid, {})["category"] = cat
-            save_sidecar(sidecar_path, sidecar)
+            with meta_lock(jobs_dir):
+                sidecar = load_sidecar(sidecar_path)
+                sidecar.setdefault(jid, {})["category"] = cat
+                save_sidecar(sidecar_path, sidecar)
         if entry.get("group_id"):
             add_job_to_group(jobs_dir, entry["group_id"], jid)
     return jid, err
