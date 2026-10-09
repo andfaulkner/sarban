@@ -43,6 +43,13 @@ class CycleTests(unittest.TestCase):
     def test_none_in_pins_not_duplicated(self):
         self.assertEqual(dash.group_mode_cycle(["none", "pr"]), ["none", "pr"])
 
+    def test_summary_all_when_unpinned(self):
+        self.assertEqual(dash.group_cycle_summary([]), "all")
+
+    def test_summary_lists_cycle(self):
+        self.assertEqual(dash.group_cycle_summary(["pr", "state"]), "none, pr, state")
+        self.assertEqual(dash.group_cycle_summary(["none", "pr"]), "none, pr")
+
 
 class EntriesTests(unittest.TestCase):
     def test_pinned_first_in_pin_order(self):
@@ -243,6 +250,53 @@ class GKeyTests(unittest.TestCase):
         self.assertEqual(dash.GROUP_MODES[d.group_idx], "pr")
         d._handle_key(ord("g"))
         self.assertEqual(dash.GROUP_MODES[d.group_idx], "none")
+
+
+class GroupCycleSettingsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.prefs = Path(self.tmp.name) / "prefs.json"
+        for p in (
+            mock.patch.object(dash.curses, "color_pair", return_value=0),
+            mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_screen(self, keys, **kw):
+        d = _make_dash(self.tmp, keys, **kw)
+        d._settings_group_cycle()
+        return d
+
+    def test_space_pins_mode_and_persists(self):
+        d = self.run_screen([curses.KEY_DOWN, ord(" "), 27])
+        self.assertEqual(d.pinned_group_modes, ["chain"])
+        text = self.prefs.read_text()
+        self.assertIn("pinned_group_modes", text)
+        self.assertIn("chain", text)
+
+    def test_none_row_is_locked(self):
+        d = self.run_screen([ord(" "), 27])
+        self.assertEqual(d.pinned_group_modes, [])
+        self.assertFalse(self.prefs.exists())
+
+    def test_enter_unpins(self):
+        d = self.run_screen([curses.KEY_DOWN, 10, ord("q")], pinned=["chain"])
+        self.assertEqual(d.pinned_group_modes, [])
+
+    def test_preserves_pin_order(self):
+        down, up = curses.KEY_DOWN, curses.KEY_UP
+        keys = [down] * 4 + [ord(" ")] + [up] * 3 + [ord(" "), 27]
+        d = self.run_screen(keys)
+        self.assertEqual(d.pinned_group_modes, ["date", "chain"])
+        self.assertEqual(
+            dash.group_mode_cycle(d.pinned_group_modes), ["none", "date", "chain"]
+        )
+
+    def test_no_rebuild_on_exit(self):
+        d = self.run_screen([27])
+        self.assertEqual(d.rebuilds, 0)
 
 
 if __name__ == "__main__":

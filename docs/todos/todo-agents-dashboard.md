@@ -839,3 +839,7 @@ the CSI-u form and the insert-mode no-op), `py_compile`, vitest project
 
 Compromise: vim's `U` (line undo) and insert-mode Ctrl-R (register insert) are
 not implemented.
+
+## Status - 2026-10-10 - step: Settings control for the `g` grouping cycle
+
+- [x] Settings → General has a "Grouping modes in g cycle" checklist (`_settings_group_cycle`, value shown via `group_cycle_summary`), backed by the same `pinned_group_modes` pref as the Group-by picker's ★ pins; `none` is always in the cycle. Help text updated; tests in `test_dash_group_picker.py`.
