@@ -10375,6 +10375,9 @@ class Dashboard:
             self._set_job_prs_expanded(row["job_id"], False)
         elif row["kind"] in JOB_ROW_KINDS and row.get("prs_expanded"):
             self._set_job_prs_expanded(row["id"], False)
+        elif row["kind"] == ROW_GROUP_HEADER:
+            if row.get("collapsible"):
+                self._collapse_section(row["group_id"])
         elif row["kind"] == ROW_CHAIN_HEADER:
             if row["name"] in self.expanded_chains:
                 self._collapse_chain(row["name"])
@@ -10382,18 +10385,43 @@ class Dashboard:
                 gid = self._group_id_at_cursor()
                 if gid:
                     self._collapse_group(gid)
+            else:
+                self._collapse_enclosing_section()
         elif row["kind"] == ROW_CHAIN_STEP:
             for i in range(self.cursor - 1, -1, -1):
                 if self.rows[i]["kind"] == ROW_CHAIN_HEADER:
                     self._collapse_chain(self.rows[i]["name"])
                     break
         elif row["kind"] == ROW_JOBGROUP_HEADER:
-            self._collapse_group(row["group_id"])
+            if self._group_expanded(row["group_id"]):
+                self._collapse_group(row["group_id"])
+            elif not row.get("indent"):
+                self._collapse_enclosing_section()
         elif row["kind"] == ROW_JOBGROUP_MEMBER:
             for i in range(self.cursor - 1, -1, -1):
                 if self.rows[i]["kind"] == ROW_JOBGROUP_HEADER:
                     self._collapse_group(self.rows[i]["group_id"])
                     break
+        elif row["kind"] == ROW_JOB and not row.get("indent"):
+            self._collapse_enclosing_section()
+
+    def _collapse_enclosing_section(self):
+        gid = self._section_id_at_cursor()
+        if gid:
+            self._collapse_section(gid)
+
+    def _collapse_section(self, gid):
+        """Collapse category/date/state section `gid` if expanded, then land
+        on its header."""
+        if not self._group_expanded(gid):
+            return
+        self._set_groups_expanded({gid}, False)
+        self._rebuild_rows()
+        for i, r in enumerate(self.rows):
+            if r["kind"] == ROW_GROUP_HEADER and r.get("group_id") == gid:
+                self.cursor = i
+                break
+        self._clamp_scroll()
 
     def _collapse_group(self, gid):
         """Collapse job group `gid` if expanded, then land on its header."""
@@ -11266,7 +11294,9 @@ class Dashboard:
           empties the box. Any edit leaves history browsing.
         - vim mode (Settings toggle, see resolve_editor_mode()): starts in INSERT;
           Esc enters NORMAL (see VimEditor) and Esc again cancels. Enter
-          submits in every mode. Single-line _input_prompt callers pass
+          submits in every mode. Backspace/Ctrl-W in INSERT go through the
+          engine (undoable, repeatable by `.`); NORMAL ignores the readline
+          deletes. Single-line _input_prompt callers pass
           editor_mode="normal", so the pref only affects multiline editors.
         """
         buf, cur = initial, len(initial)
@@ -11337,11 +11367,29 @@ class Dashboard:
                 self.flash_msg = self._history_flash(hist_idx, history)
             return True
 
+        def snap_replaced_text(before):
+            nonlocal buf, cur
+            if buf != before:
+                vim.buf, vim.cur = before, cur
+                vim.set_text(buf, cur)
+                vim.clamp_normal()
+                buf, cur = vim.buf, vim.cur
+
+        def recall(step):
+            before = buf
+            done = step()
+            if done and vim is not None and vim.mode != "insert":
+                snap_replaced_text(before)
+            return done
+
         def vim_char(text):
             nonlocal buf, cur
             vim.buf, vim.cur = buf, cur
             if vim.mode == "insert":
-                vim.insert_text(text)
+                if text in ("\x7f", "\x17"):
+                    vim.feed(text)
+                else:
+                    vim.insert_text(text)
                 buf, cur = vim.buf, vim.cur
                 return
             act = None
@@ -11365,11 +11413,8 @@ class Dashboard:
                 self.flash_msg = "Already at oldest change"
             elif act == "newest":
                 self.flash_msg = "Already at newest change"
-            if buf != before and act in ("history_prev", "history_next"):
-                vim.buf, vim.cur = before, cur
-                vim.set_text(buf, cur)
-                vim.clamp_normal()
-                buf, cur = vim.buf, vim.cur
+            if act in ("history_prev", "history_next"):
+                snap_replaced_text(before)
 
         try:
             while True:
@@ -11404,8 +11449,7 @@ class Dashboard:
                     continue
                 self._keylog(f"key ch={ch}")
                 self.flash_msg = ""
-                if vim is not None and vim.mode == "insert" and ch in (
-                        127, curses.KEY_BACKSPACE, 8, curses.KEY_DC, 23):
+                if vim is not None and vim.mode == "insert" and ch == curses.KEY_DC:
                     vim.buf, vim.cur = buf, cur
                     vim.begin_edit()
                 hist_row = hist_last = None
@@ -11489,6 +11533,11 @@ class Dashboard:
                     elif seq.endswith(("2C", "9C", "<KEY_END>")) or seq in (
                             "[F", "OF", "[4~", "[8~"):
                         cur = line_end(buf, cur)  # shift/cmd-→, End
+                    elif vim is not None and vim.mode != "insert" and (
+                        seq in ("\x7f", "\x08", "<KEY_BACKSPACE>")
+                        or seq.endswith(("27;2;127~", "127;2u"))
+                    ):
+                        pass  # readline deletes would bypass vim's undo
                     elif seq in ("\x7f", "\x08", "<KEY_BACKSPACE>"):
                         buf, cur = delete_word_left(buf, cur)  # alt-⌫
                     elif seq.endswith(("27;2;127~", "127;2u")):
@@ -11510,7 +11559,10 @@ class Dashboard:
                         elif decoded == 25:  # Ctrl-Y via CSI
                             self._copy_editor_text(buf)
                         elif decoded == 32:  # Shift-Space via CSI
-                            insert_at(" ")
+                            if vim is not None and vim.mode != "insert":
+                                vim_char(" ")
+                            else:
+                                insert_at(" ")
                         elif decoded == 18 and vim is not None and vim.mode != "insert":
                             vim_char("\x12")
                         elif decoded is not None:
@@ -11531,13 +11583,18 @@ class Dashboard:
                 elif ch == 25:  # Ctrl-Y: copy the whole text
                     self._copy_editor_text(buf)
                 elif ch == 23:  # Ctrl-W: delete word left
-                    buf, cur = delete_word_left(buf, cur)
+                    if vim is None:
+                        buf, cur = delete_word_left(buf, cur)
+                    elif vim.mode == "insert":
+                        vim_char("\x17")
                 elif ch == 18 and vim is not None and vim.mode != "insert":
                     vim_char("\x12")
                 elif vim is not None and vim.mode != "insert" and ch in (
                         127, curses.KEY_BACKSPACE, 8, curses.KEY_LEFT,
                         curses.KEY_RIGHT, curses.KEY_DC):
                     vim_char({curses.KEY_RIGHT: "l", curses.KEY_DC: "x"}.get(ch, "h"))
+                elif vim is not None and ch in (127, curses.KEY_BACKSPACE, 8):
+                    vim_char("\x7f")
                 elif ch in (127, curses.KEY_BACKSPACE, 8):
                     if cur > 0:
                         buf = buf[:cur - 1] + buf[cur:]
@@ -11553,9 +11610,9 @@ class Dashboard:
                     cur = line_start(buf, cur)
                 elif ch in (curses.KEY_SRIGHT, curses.KEY_END, 5):
                     cur = line_end(buf, cur)
-                elif ch == curses.KEY_UP and history_prev():
+                elif ch == curses.KEY_UP and recall(history_prev):
                     pass
-                elif ch == curses.KEY_DOWN and history_next():
+                elif ch == curses.KEY_DOWN and recall(history_next):
                     pass
                 elif ch == curses.KEY_UP and multiline:
                     cur = visual_up(buf, cur, self._editor_width())
@@ -12377,6 +12434,16 @@ class Dashboard:
                 return row["group_id"]
             if not row.get("indent"):
                 return None
+        return None
+
+    def _section_id_at_cursor(self):
+        """Group id of the collapsible section header at or above the cursor."""
+        if not self.rows or not 0 <= self.cursor < len(self.rows):
+            return None
+        for i in range(self.cursor, -1, -1):
+            row = self.rows[i]
+            if row.get("kind") == ROW_GROUP_HEADER:
+                return row["group_id"] if row.get("collapsible") else None
         return None
 
     def _add_job_to_group(self, gid, job_id):
@@ -13801,7 +13868,7 @@ class Dashboard:
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
             ("↑ (in editor, empty)", "Recall prior prompts (↓ back toward newest)"),
-            ("Esc (in editor, vim mode)", "NORMAL mode: hjkl/w/b/e, d/c/y + motions & text objects, v/V, u, . — Esc again cancels"),
+            ("Esc (in editor, vim mode)", "NORMAL mode: counts, hjkl/w/b/e/ge/{ }, x/X, d/c/y/gu/gU/g~ + motions & text objects (iw aw ip ap …), v/V, u, . — Esc again cancels"),
             ("", "Vim mode is a Settings (S) toggle; falls back to Claude Code's editorMode"),
             ("", "(mouse drag-select also works while the editor is open)"),
             ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
