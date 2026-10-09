@@ -2063,7 +2063,7 @@ class VimEditor:
         if reg_lw and not linewise:
             body = reg[:-1] if reg.endswith("\n") else reg
             self.buf = b[:s] + "\n" + body + "\n" + b[e:]
-            self.cur = s + 1
+            self.cur = _vim_first_nonblank(self.buf, s + 1)
             self.mode = "normal"
             return
         text = reg.rstrip("\n") if (reg_lw or linewise) else reg
