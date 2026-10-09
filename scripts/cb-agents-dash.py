@@ -2458,15 +2458,23 @@ def build_mem_map(jobs):
     return mem
 
 
-def build_live_map(jobs, prev_cpu=None, cache=None):
-    """(mem_map, activity_map, cpu_sample); a patched build_mem_map wins for mem."""
-    activity, cpu_sample, mem = _helper.build_activity_map(
+def build_live_map(jobs, prev_cpu=None, cache=None, on_states=None):
+    """(mem_map, activity_map, cpu_sample); a patched build_mem_map wins for mem.
+
+    on_states(mem, activity) fires before the slow run-map parse so the UI can
+    show live states early.
+    """
+    activity, cpu_sample, _mem = _helper.build_activity_map(
         jobs, prev_cpu=prev_cpu, cache=cache
     )
+    mem = build_mem_map(jobs)
+    if on_states is not None:
+        # copies: run_secs stamping below must not mutate what the UI thread holds
+        on_states(mem, {jid: dict(a) for jid, a in activity.items()})
     for jid, secs in _helper.build_run_map(jobs, activity, cache=cache).items():
         if jid in activity:
             activity[jid]["run_secs"] = secs
-    return build_mem_map(jobs), activity, cpu_sample
+    return mem, activity, cpu_sample
 
 
 def _activity_view(activity_map):
@@ -6857,9 +6865,15 @@ class Dashboard:
         cache = self._ts_cache
 
         def work():
-            mem, activity, cpu_sample = build_live_map(jobs, prev_cpu, cache)
+            mem, activity, cpu_sample = build_live_map(
+                jobs, prev_cpu, cache,
+                on_states=lambda m, a: setattr(self, "_mem_map_result", (m, a)),
+            )
             self._cpu_sample = cpu_sample
             self._mem_map_result = (mem, activity)
+            path = getattr(self, "_live_cache_path", None)
+            if getattr(cache, "dirty", False) and path:
+                _helper.save_live_cache(cache, path)
 
         self._mem_map_thread = threading.Thread(target=work, daemon=True)
         self._mem_map_thread.start()
