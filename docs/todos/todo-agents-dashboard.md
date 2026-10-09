@@ -679,6 +679,17 @@ Compromise: `/` history search is not implemented (flashes a hint); `I` goes to 
 first non-blank like vim; `.` does not repeat visual-mode operators; cursor column is
 not remembered across j/k (no curswant); Ctrl-V block mode unsupported.
 
+## Status - 2026-10-09 - step: current value next to Settings toggles
+
+Changed (`scripts/cb-agents-dash.py`): Settings menu items may carry a third
+element, a callable returning the current value, drawn dimmed after the label
+and re-read on every repaint. The "Editor mode" row now shows `vim` / `normal`,
+with `(default)` or `(from Claude Code settings)` when no dash pref is set, so
+the state is visible and updates in place after Enter toggles it.
+
+Verified: `test_dash_settings.py` (row value flips after the toggle) and
+`test_dash_editor_vim.py` (value label for all three sources).
+
 ## Status - 2026-10-09 - step: "+ New group…" row in the Ctrl-G picker
 
 Changed (`scripts/cb-agents-dash.py`): the Ctrl-G "Add N job(s) to group"
