@@ -541,6 +541,48 @@ class FoldTests(unittest.TestCase):
                 self.assertEqual(members, expected)
 
 
+class ClusteringOffTests(unittest.TestCase):
+    HEADER_KINDS = (dash.ROW_JOBGROUP_HEADER, dash.ROW_JOBGROUP_MEMBER)
+
+    def flat(self, group_mode, **kw):
+        return rows_for(
+            groups=[group("g1", "Grp", ["j1", "j3"])],
+            group_mode=group_mode, cluster_groups=False, **kw
+        )
+
+    def test_no_job_group_rows_in_any_mode(self):
+        for mode in ("none", "chain", "category", "pr"):
+            with self.subTest(mode=mode):
+                rows = self.flat(mode, expanded=["g1"])
+                self.assertFalse(
+                    [r for r in rows if r["kind"] in self.HEADER_KINDS]
+                )
+                self.assertEqual(
+                    sorted(r["id"] for r in rows if r["kind"] == dash.ROW_JOB),
+                    ["j1", "j2", "j3", "j4", "j5"],
+                )
+
+    def test_members_keep_group_name_but_are_not_grouped(self):
+        seen = {}
+
+        def capture(enriched):
+            seen.update({e["id"]: e for e in enriched})
+            return enriched
+
+        with mock.patch.object(dash, "_propagate_chain_tiers", capture):
+            self.flat("none")
+        for jid in ("j1", "j3"):
+            self.assertEqual(seen[jid]["group_name"], "Grp")
+            self.assertFalse(seen[jid]["grouped"])
+        self.assertEqual(seen["j2"]["group_name"], "")
+
+    def test_clustering_on_still_folds(self):
+        rows = rows_for(groups=[group("g1", "Grp", ["j1", "j3"])])
+        self.assertTrue(
+            [r for r in rows if r["kind"] == dash.ROW_JOBGROUP_HEADER]
+        )
+
+
 class PrefsTests(unittest.TestCase):
     def setUp(self):
         self.prefs = Path(tempfile.mkdtemp()) / "prefs.json"
