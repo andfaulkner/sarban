@@ -4875,8 +4875,6 @@ class Dashboard:
         }
         card_links = {}
         for key, entry in self.jira_links.items():
-            if not entry["jobs"] and not entry["prs"]:
-                continue
             labels = []
             for url, _ in entry["prs"]:
                 m = PR_URL_RE.search(url)
