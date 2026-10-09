@@ -2127,6 +2127,7 @@ row = {"id": "pinme111", "kind": "job", "selectable": True}
 
 class FakeDash(mod.Dashboard):
     jobs_dir = Path('${jobsDir}')
+    jobs = []
     pins = []
     pin_set = set()
     groups = []
