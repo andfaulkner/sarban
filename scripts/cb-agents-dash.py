@@ -10270,6 +10270,11 @@ class Dashboard:
                 break
             y += hgt
             ri += 1
+        self._keylog(
+            f"mouse: row ri={ri} row_y={y} "
+            f"kind={self.rows[ri]['kind'] if ri < len(self.rows) else None} "
+            f"id={self.rows[ri].get('id') if ri < len(self.rows) else None}"
+        )
         if my < ROWS_Y or ri >= len(self.rows):
             return
         if (
