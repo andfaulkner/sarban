@@ -233,6 +233,22 @@ class ParentStatusClaudeTests(TempDirCase):
         self.assertEqual(self.status(marks, 1000, roster={}), "running")
         self.assertEqual(self.status(marks, 1000 + SETTLE, roster={}), "finished")
 
+    def test_paused_parent_is_running_and_clears_mark(self):
+        write_state(self.jobs_dir, "p1", state="working", tempo="idle")
+        marks = {}
+        self.assertEqual(self.status(marks, 1000), "running")
+        self.assertIn("p1", marks)
+        procs = {
+            1: {"ppid": 0, "stopped": False, "comm": "claude bg-pty-host"},
+            2: {"ppid": 1, "stopped": True, "comm": "claude bg-spare"},
+        }
+        status = helper.parent_status(
+            "p1", self.jobs_dir, self.archive_dir, marks, 1000 + SETTLE * 5,
+            roster={"p1": 1}, procs=procs, children={1: [2]},
+        )
+        self.assertEqual(status, "running")
+        self.assertNotIn("p1", marks)
+
     def test_archived_parent_finished(self):
         write_state(self.archive_dir, "p1", state="done")
         self.assertEqual(self.status({}, 0), "finished")
@@ -276,6 +292,15 @@ class ParentStatusDevinTests(TempDirCase):
         marks = {}
         self.assertEqual(self.status(marks, 0, activity=act), "running")
         self.assertEqual(self.status(marks, SETTLE * 3, activity=act), "running")
+
+    def test_paused_running_and_clears_mark(self):
+        marks = {}
+        self.assertEqual(self.status(marks, 1000), "running")
+        self.assertIn("dv1", marks)
+        act = {"level": helper.ACTIVITY_PAUSED, "last_output": 5}
+        self.assertEqual(self.status(marks, 1000 + SETTLE * 3, activity=act),
+                         "running")
+        self.assertNotIn("dv1", marks)
 
     def test_idle_unchanged_finishes(self):
         marks = {}

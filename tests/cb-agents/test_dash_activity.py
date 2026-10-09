@@ -47,8 +47,9 @@ def write_jsonl(path, stamps, trailer=()):
     Path(path).write_text("\n".join(lines) + "\n")
 
 
-def proc(ppid, comm="claude", cpu=0.0, rss=1000):
-    return {"ppid": ppid, "rss": rss, "cpu": cpu, "comm": comm}
+def proc(ppid, comm="claude", cpu=0.0, rss=1000, stopped=False):
+    return {"ppid": ppid, "rss": rss, "cpu": cpu, "comm": comm,
+            "stopped": stopped}
 
 
 def table(procs):
@@ -60,10 +61,10 @@ def table(procs):
 
 class ProcessTable(unittest.TestCase):
     PS = (
-        "    1     0   4000   0:00.77 /sbin/launchd\n"
-        "  100     1  20000  75:11.62 /Applications/My App/bin/claude\n"
-        "  101   100   3000 1-02:03:04 -zsh\n"
-        "  102   100   2000  01:02:03 node\n"
+        "    1     0   4000   0:00.77 Ss /sbin/launchd\n"
+        "  100     1  20000  75:11.62 S+ /Applications/My App/bin/claude\n"
+        "  101   100   3000 1-02:03:04 Ss -zsh\n"
+        "  102   100   2000  01:02:03 TN node\n"
         "garbage line\n"
     )
 
@@ -87,6 +88,12 @@ class ProcessTable(unittest.TestCase):
         self.assertEqual(procs[100]["comm"], "/Applications/My App/bin/claude")
         self.assertEqual(sorted(children[100]), [101, 102])
         self.assertNotIn("garbage", procs)
+
+    def test_stopped_flag_from_stat(self):
+        procs, _ = self.parsed()
+        self.assertTrue(procs[102]["stopped"])
+        self.assertEqual(
+            [p for p, v in procs.items() if v["stopped"]], [102])
 
     def test_legacy_wrapper_returns_rss_and_children(self):
         with mock.patch.object(
@@ -305,6 +312,126 @@ class JobActivity(unittest.TestCase):
             ):
                 a = self.act(job, {77: proc(1)})
         self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+
+
+class PauseResume(unittest.TestCase):
+    def tree(self, host_stopped=False, child_stopped=True):
+        return table({
+            50: proc(1, "claude bg-pty-host", stopped=host_stopped),
+            51: proc(50, "claude bg-spare", stopped=child_stopped),
+            52: proc(51, "node", stopped=child_stopped),
+            53: proc(50, "caffeinate", stopped=child_stopped),
+        })
+
+    def test_claude_targets_are_host_children(self):
+        _, children = self.tree()
+        self.assertEqual(helper.pause_targets("claude", 50, children), [51, 53])
+        self.assertEqual(helper.pause_targets("claude", 99, children), [])
+
+    def test_devin_targets_frontend_when_parent_is_devin(self):
+        with mock.patch.object(helper, "_ps_parent",
+                               return_value=(40, "/usr/local/bin/devin")):
+            self.assertEqual(helper.pause_targets("devin", 77, {}), [40])
+        with mock.patch.object(helper, "_ps_parent",
+                               return_value=(40, "/bin/zsh")):
+            self.assertEqual(helper.pause_targets("devin", 77, {}), [77])
+        with mock.patch.object(helper, "_ps_parent", return_value=(1, "launchd")):
+            self.assertEqual(helper.pause_targets("devin", 77, {}), [77])
+
+    def test_devin_targets_from_process_table(self):
+        procs, children = table({
+            40: proc(10, "/usr/local/bin/devin"), 77: proc(40, "devin"),
+        })
+        self.assertEqual(helper.pause_targets("devin", 77, children, procs), [40])
+        orphan, ochildren = table({77: proc(1, "devin")})
+        self.assertEqual(helper.pause_targets("devin", 77, ochildren, orphan), [77])
+
+    def test_job_paused_claude(self):
+        procs, children = self.tree()
+        self.assertTrue(helper.job_paused("claude", 50, procs, children))
+        procs, children = self.tree(host_stopped=True, child_stopped=False)
+        self.assertFalse(helper.job_paused("claude", 50, procs, children))
+        procs, children = self.tree()
+        procs[53]["stopped"] = False
+        self.assertFalse(helper.job_paused("claude", 50, procs, children))
+        lone, lchildren = table({50: proc(1, stopped=True)})
+        self.assertFalse(helper.job_paused("claude", 50, lone, lchildren))
+
+    def test_job_paused_tolerates_missing_stopped_key(self):
+        procs = {50: {"ppid": 1, "rss": 1, "cpu": 0.0, "comm": "c"},
+                 51: {"ppid": 50, "rss": 1, "cpu": 0.0, "comm": "c"}}
+        _, children = table(procs)
+        self.assertFalse(helper.job_paused("claude", 50, procs, children))
+
+    def test_signal_order_and_counts(self):
+        procs, children = self.tree(child_stopped=False)
+        with mock.patch.object(helper.os, "kill") as kill:
+            n = helper.pause_tree("claude", 50, procs, children)
+        sent = [c.args for c in kill.call_args_list]
+        self.assertEqual(n, 3)
+        self.assertEqual({s for _, s in sent}, {helper.signal.SIGSTOP})
+        self.assertNotIn(50, [p for p, _ in sent])
+        order = [p for p, _ in sent]
+        self.assertLess(order.index(51), order.index(52))
+        with mock.patch.object(helper.os, "kill") as kill:
+            n = helper.resume_tree("claude", 50, procs, children)
+        sent = [c.args for c in kill.call_args_list]
+        order = [p for p, _ in sent]
+        self.assertEqual(n, 3)
+        self.assertEqual({s for _, s in sent}, {helper.signal.SIGCONT})
+        self.assertLess(order.index(52), order.index(51))
+
+    def test_nothing_to_signal(self):
+        lone, children = table({50: proc(1)})
+        with mock.patch.object(helper.os, "kill") as kill:
+            self.assertEqual(helper.pause_tree("claude", 50, lone, children), 0)
+            self.assertEqual(helper.resume_tree("claude", 50, lone, children), 0)
+        kill.assert_not_called()
+
+    def test_vanished_process_is_tolerated(self):
+        procs, children = self.tree(child_stopped=False)
+        with mock.patch.object(helper.os, "kill",
+                               side_effect=ProcessLookupError):
+            self.assertEqual(helper.pause_tree("claude", 50, procs, children), 3)
+
+    def test_devin_tree_signalled_from_frontend(self):
+        procs, children = table({
+            40: proc(10, "devin"), 77: proc(40, "devin"), 78: proc(77, "node"),
+        })
+        with mock.patch.object(helper.os, "kill") as kill:
+            n = helper.pause_tree("devin", 77, procs, children)
+        self.assertEqual(n, 3)
+        self.assertEqual(kill.call_args_list[0].args[0], 40)
+
+    def test_job_activity_paused_claude_and_devin(self):
+        procs, children = self.tree()
+        job = {"_id": "job1", "state": "working", "updatedAt": iso(NOW)}
+        a = helper.job_activity(job, {"job1": 50}, procs, children,
+                                now=NOW, cache={})
+        self.assertTrue(a["paused"])
+        self.assertEqual(a["level"], helper.ACTIVITY_PAUSED)
+        self.assertEqual(helper.effective_state(job, a), "paused")
+        self.assertFalse(helper.is_zombie(job, a))
+        dprocs, dchildren = table({
+            40: proc(10, "devin", stopped=True),
+            77: proc(40, "devin", stopped=True),
+        })
+        djob = {"_id": "d1", "backend": "devin", "state": "open", "_pid": 77,
+                "updatedAt": iso(NOW)}
+        a = helper.job_activity(djob, {}, dprocs, dchildren, now=NOW, cache={})
+        self.assertEqual(a["level"], helper.ACTIVITY_PAUSED)
+        self.assertEqual(helper.effective_state(djob, a), "paused")
+
+    def test_running_job_is_not_paused(self):
+        procs, children = self.tree(child_stopped=False)
+        job = {"_id": "job1", "state": "working", "updatedAt": iso(NOW)}
+        a = helper.job_activity(job, {"job1": 50}, procs, children,
+                                now=NOW, cache={})
+        self.assertFalse(a["paused"])
+        self.assertNotEqual(a["level"], helper.ACTIVITY_PAUSED)
+
+    def test_state_color(self):
+        self.assertEqual(helper.state_color("paused"), "\033[34m")
 
 
 class EffectiveState(unittest.TestCase):
@@ -674,8 +801,8 @@ class DashEnrich(unittest.TestCase):
 
 class DashSorting(unittest.TestCase):
     def test_state_rank_order(self):
-        order = ["blocked", "working", "idle", "open", "running", "stale",
-                 "done", "failed", "stopped"]
+        order = ["blocked", "working", "idle", "open", "running",
+                 "paused", "stale", "done", "failed", "stopped"]
         ranks = [dash.state_rank(s) for s in order]
         self.assertEqual(ranks, sorted(ranks))
         self.assertEqual(dash.state_rank("mystery"), len(order))
