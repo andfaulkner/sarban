@@ -816,6 +816,8 @@ list). `Dashboard._action_menu` builds the title, shows the picker and calls
 the chosen method; Esc is silent. Footers gain `.=actions` and both help
 tables document the key. The Jira tab and zombie mode are untouched.
 
-Verified: `test_dash_actions_menu.py` (24), `test_dash_nav.py` (36),
+`_fuzzy_pick(rank=True)` (used only by the menu) stable-sorts matches by `fuzzy_rank` (word prefix, then substring, then subsequence) so typing `pin` lands on "Toggle pin 📌"; other callers keep original order.
+
+Verified: `test_dash_actions_menu.py` (26), `test_dash_nav.py` (36),
 `test_dash_prs.py` (127), `py_compile`, vitest project `cb-agents`
 `-t "actions menu"` 1/1.
