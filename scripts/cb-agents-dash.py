@@ -6848,7 +6848,10 @@ class Dashboard:
         return sessions, pending, ignored
 
     def reload(self, force_devin=False):
-        cursor_id = self._cursor_row_id()
+        cursor_id = (
+            self._cursor_row_id() if getattr(self, "_pending_launches", None)
+            else None
+        )
         self.last_reload = time.monotonic()
         self.sidecar = _helper.load_sidecar(self.sidecar_path)
         devin_archived = _helper.devin_archived_ids(self.sidecar)
@@ -6874,9 +6877,11 @@ class Dashboard:
         self.current = self._read_current()
         self.current_set = set(self.current)
         self.order = read_order(self.jobs_dir)
-        landed_id = self._merge_pending_launches(
-            devin_sessions, devin_archived, cursor_id
-        )
+        landed_id = None
+        if getattr(self, "_pending_launches", None):
+            landed_id = self._merge_pending_launches(
+                devin_sessions, devin_archived, cursor_id
+            )
         self._sync_chain_tiers()
         self._sync_chain_groups()
         self.total_jobs = len(self.jobs)
@@ -6932,9 +6937,7 @@ class Dashboard:
         """Keep unresolved placeholders in the fresh job list; a launch whose
         session is already listed lands instead. Returns the id to select
         when the cursor was on a placeholder that landed."""
-        launches = getattr(self, "_pending_launches", None)
-        if not launches:
-            return None
+        launches = self._pending_launches
         taken, landed_id = set(), None
         for launch in list(launches):
             session = self._next_launch_session(
