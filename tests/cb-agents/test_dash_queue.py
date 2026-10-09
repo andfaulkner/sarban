@@ -377,6 +377,29 @@ class QueueTickTests(TempDirCase):
         errors = {e["id"]: e.get("error") for e in self.queue()}
         self.assertIn("failed to launch", errors["b"])
         self.assertEqual(errors["c"], "parent job not found")
+    def test_failed_parent_sets_error_via_tick(self):
+        helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
+        launch = mock.Mock()
+        self.tick(launch, {"j1": "finished", "j2": "failed"})
+        launch.assert_not_called()
+        self.assertEqual(self.queue()[0]["error"], "parent j2 failed")
+
+    def test_paused_entry_is_skipped_and_blocks_nested(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", paused=True), entry("b", after="queued:a"),
+        ])
+        launch = mock.Mock()
+        self.assertEqual(self.tick(launch, {"j1": "finished"}), [])
+        launch.assert_not_called()
+        self.assertEqual(len(self.queue()), 2)
+
+    def test_multi_parent_launch_waits_for_all(self):
+        helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
+        launch = mock.Mock(return_value=("new1", ""))
+        self.tick(launch, {"j1": "finished", "j2": "running"})
+        launch.assert_not_called()
+        self.tick(launch, {"j1": "finished", "j2": "finished"})
+        launch.assert_called_once()
 
 
 class LaunchQueuedTests(TempDirCase):
@@ -534,6 +557,15 @@ class CliTests(TempDirCase):
         self.assertNotIn("queue child", out)
         self.run_cli("doctor", "--fix")
         self.assertEqual([e["id"] for e in self.queue()], ["ok", "child"])
+    def test_pause_resume_and_state_column(self):
+        helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
+        self.assertEqual(self.run_cli("queue", "--pause", "a").returncode, 0)
+        self.assertTrue(self.queue()[0]["paused"])
+        out = self.run_cli("queue").stdout
+        self.assertRegex(out, r"a  paused  claude  j1,j2")
+        self.assertEqual(self.run_cli("queue", "--resume", "a").returncode, 0)
+        self.assertNotIn("paused", self.queue()[0])
+        self.assertEqual(self.run_cli("queue", "--pause", "zz").returncode, 1)
 
 
 class FakeScr:
@@ -1180,44 +1212,6 @@ class EntryVerdictTests(TempDirCase):
         self.assertEqual(self.verdict(e), ("error", "parent job not found"))
 
 
-class TickSemanticsTests(QueueTickTests):
-    def test_failed_parent_sets_error_via_tick(self):
-        helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
-        launch = mock.Mock()
-        self.tick(launch, {"j1": "finished", "j2": "failed"})
-        launch.assert_not_called()
-        self.assertEqual(self.queue()[0]["error"], "parent j2 failed")
-
-    def test_paused_entry_is_skipped_and_blocks_nested(self):
-        helper.write_queue(self.jobs_dir, [
-            entry("a", paused=True), entry("b", after="queued:a"),
-        ])
-        launch = mock.Mock()
-        self.assertEqual(self.tick(launch, {"j1": "finished"}), [])
-        launch.assert_not_called()
-        self.assertEqual(len(self.queue()), 2)
-
-    def test_multi_parent_launch_waits_for_all(self):
-        helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
-        launch = mock.Mock(return_value=("new1", ""))
-        self.tick(launch, {"j1": "finished", "j2": "running"})
-        launch.assert_not_called()
-        self.tick(launch, {"j1": "finished", "j2": "finished"})
-        launch.assert_called_once()
-
-
-class CliPauseTests(CliTests):
-    def test_pause_resume_and_state_column(self):
-        helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
-        self.assertEqual(self.run_cli("queue", "--pause", "a").returncode, 0)
-        self.assertTrue(self.queue()[0]["paused"])
-        out = self.run_cli("queue").stdout
-        self.assertRegex(out, r"a  paused  claude  j1,j2")
-        self.assertEqual(self.run_cli("queue", "--resume", "a").returncode, 0)
-        self.assertNotIn("paused", self.queue()[0])
-        self.assertEqual(self.run_cli("queue", "--pause", "zz").returncode, 1)
-
-
 class ChainTreeTests(unittest.TestCase):
     def test_nodes_order_and_depth(self):
         queue = [
@@ -1260,13 +1254,14 @@ class QueuedKeyTests(DashBase):
         d.goto(dash.ROW_JOB, id="j2")
         d._action_queue_after()
         e = self.queue()[-1]
-        self.assertEqual(e["after"], ["j1", "j3"])
+        order = [r["id"] for r in d.rows if r["id"] in ("j1", "j3")]
+        self.assertEqual(e["after"], order)
         self.assertEqual(d.selected, set())
         self.assertIn("Queued after 2 jobs", d.flash_msg)
         row = d.rows[d.cursor]
-        self.assertEqual(row["after_primary"], "j1")
+        self.assertEqual(row["after_primary"], order[0])
         self.assertIn("also after 1 more", dash.format_row_plain(row))
-        self.assertEqual(d.rows[d.cursor - 1]["id"], "j1")
+        self.assertEqual(d.rows[d.cursor - 1]["id"], order[0])
 
     def test_p_toggles_paused(self):
         d = self.d

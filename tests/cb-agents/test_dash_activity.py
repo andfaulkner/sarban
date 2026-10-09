@@ -1090,7 +1090,8 @@ class AwaitLiveMap(unittest.TestCase):
                 mock.patch.object(helper, "build_run_map", side_effect=run_map):
             d._start_mem_map()
             try:
-                self.assertTrue(d._await_live_map(timeout=5))
+                time.sleep(0.2)
+                self.assertTrue(d._await_live_map(timeout=0.2))
                 self.assertEqual(d.activity_map["a"]["level"], "active")
                 self.assertNotIn("run_secs", d.activity_map["a"])
             finally:
