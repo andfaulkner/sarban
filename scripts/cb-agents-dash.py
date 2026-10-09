@@ -404,6 +404,15 @@ def tier_glyph(row, hidden=None):
     return TIER_GLYPH_BLANK
 
 
+def read_current(jobs_dir):
+    """Ids in current.json under jobs_dir; [] when missing or corrupt."""
+    try:
+        with open(jobs_dir / "current.json") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
 # Column-header layout for the job table. Concatenated labels must render the
 # exact header line; the second element is the SORT_MODES key a mouse click on
 # that segment activates (None = not sortable). Header labels and the row
@@ -2759,7 +2768,7 @@ def _file_stamp(path):
 
 
 def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
-                        collapsed_date_groups=None):
+                        collapsed_date_groups=None, expanded_chains=()):
     collapsed_date_groups = collapsed_date_groups or set()
     if group_mode == "category":
         key_fn = lambda e: e["category"] or "(uncategorized)"
@@ -2773,7 +2782,7 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
         ungrouped, header_at = enriched, {}
     else:
         ungrouped, header_at = _fold_jobgroups(
-            enriched, groups, expanded_groups or set()
+            enriched, groups, expanded_groups or set(), expanded_chains
         )
     ungrouped_ids = {e["id"] for e in ungrouped}
 
@@ -2842,7 +2851,7 @@ def pr_group_label(url, abbrevs, pr_by_url=None):
 
 
 def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
-                         abbrevs, pr_by_url=None):
+                         abbrevs, pr_by_url=None, expanded_chains=()):
     """
     "pr" grouping: one collapsible header per linked PR url (a job linked
     to several PRs is listed under each), followed by a "No PR" section.
@@ -2877,7 +2886,8 @@ def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
             "jobs": [m["id"] for m in members],
         }
         header = _jobgroup_header_row(
-            pseudo, _hoist_attention_members(members), expanded
+            pseudo, _hoist_attention_members(members), expanded,
+            expanded_chains,
         )
         header["pr_url"] = url
         rows.extend(_jobgroup_rows(header))
@@ -2885,7 +2895,7 @@ def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
     no_pr = [e for e in enriched if not e.get("prs")]
     if no_pr:
         ungrouped, header_at = _fold_jobgroups(
-            no_pr, groups, expanded_groups or set()
+            no_pr, groups, expanded_groups or set(), expanded_chains
         )
         ungrouped_ids = {e["id"] for e in ungrouped}
         rows.append(_section_header_row(PR_GROUP_NONE, len(no_pr)))
@@ -3137,7 +3147,8 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
-        return f"{icon_part} {tier_glyph(row, hidden)}{arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
+        nest = "    " * (row.get("indent") or 0)
+        return f"{icon_part}{nest} {tier_glyph(row, hidden)}{arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
     if row["kind"] == ROW_JOBGROUP_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
@@ -5020,7 +5031,7 @@ def pr_job_row_parts(row, width):
 
 def job_pr_row_parts(row, width):
     """(prefix, label, title) for a PR linked under an expanded job."""
-    prefix = ("    " if row.get("indent") else "") + "     ├ "
+    prefix = "    " * (row.get("indent") or 0) + "     ├ "
     label = row["name"]
     title = ("  " + row["title"]) if row.get("title") else ""
     if row.get("checks"):
@@ -10108,7 +10119,8 @@ class Dashboard:
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
             icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
-            prefix = f"{icon_part} {tier_glyph(row, self.hidden_columns)}{sel_mark}"
+            nest = "    " * (row.get("indent") or 0)
+            prefix = f"{icon_part}{nest} {tier_glyph(row, self.hidden_columns)}{sel_mark}"
             glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
             text = _chain_header_text(row)
             # Collapsed headers are dimmed (on top of the cursor's reverse
