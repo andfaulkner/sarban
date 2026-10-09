@@ -524,6 +524,14 @@ class PrepareRowsFilterTests(unittest.TestCase):
 
 
 class PrsSortTests(unittest.TestCase):
+    def setUp(self):
+        self.prefs = Path(tempfile.mkdtemp()) / "prefs.json"
+        self._orig = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig
+
     def ids(self, jobs=JOBS, links=LINKS, pins=()):
         rows = rows_for(
             jobs=jobs, links=links, pins=set(pins), sort_key="prs", group_mode="none"

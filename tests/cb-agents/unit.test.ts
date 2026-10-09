@@ -2079,6 +2079,7 @@ class FakeDash:
     zombie_mode = False
     hidden_columns = set()
     def _rebuild_rows(self): self.rebuilt = True
+    def _persist_view_mode(self): pass
     def _clamp_scroll(self): pass
     def _move_cursor(self, d): pass
     scr = types.SimpleNamespace(getmaxyx=lambda: (40, 120))

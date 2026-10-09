@@ -91,8 +91,9 @@ parse_devin_transcript = _helper.parse_devin_transcript
 DEVIN_CACHE_TTL = 5.0
 DEVIN_LATEST = "devin:latest"
 
-SORT_MODES = ["date", "name", "category", "state", "age", "mem", "prs"]
+SORT_MODES = ["date", "name", "category", "state", "age", "mem", "prs", "group"]
 GROUP_MODES = ["none", "chain", "pr", "category", "date", "state"]
+GROUP_COLUMN_MODES = ("state",)
 
 # Job-group ids synthesised by the "pr" grouping: one pseudo-group per linked
 # PR url. Never written to groups.json; expansion state lives in its own pref.
@@ -416,7 +417,7 @@ HEADER_SEGMENTS = [
 
 PRS_COL_CELLS = 8
 GROUP_COL_CELLS = 14
-GROUP_SEGMENT = ("Group          ", None, "group")
+GROUP_SEGMENT = ("Group          ", "group", "group")
 
 
 def format_pr_count(n, expanded=False):
@@ -2268,6 +2269,11 @@ def _sort_enriched(items, sort_key):
         # Stable second pass so ties (same first PR, or no PR) stay newest-first.
         by_date = sorted(items, key=lambda e: e["created"], reverse=True)
         return sorted(by_date, key=_prs_sort_key)
+    if sort_key == "group":
+        by_date = sorted(items, key=lambda e: e["created"], reverse=True)
+        return sorted(by_date, key=lambda e: (
+            -_tier(e), 0 if e.get("group_name") else 1, (e.get("group_name") or "").lower()
+        ))
     return items
 
 
@@ -3319,10 +3325,24 @@ def _load_view_mode(prefs=None):
         prefs = _load_dash_prefs()
     sort_key = prefs.get("sort_mode")
     group_mode = prefs.get("group_mode")
-    return (
-        sort_key if sort_key in SORT_MODES else SORT_MODES[0],
-        group_mode if group_mode in GROUP_MODES else GROUP_MODES[0],
-    )
+    group_mode = group_mode if group_mode in GROUP_MODES else GROUP_MODES[0]
+    if sort_key not in SORT_MODES or (
+        sort_key == "group" and group_mode not in GROUP_COLUMN_MODES
+    ):
+        sort_key = SORT_MODES[0]
+    return sort_key, group_mode
+
+
+def sort_modes_for(show_group):
+    """Sort keys reachable from the s/Tab cycle; "group" only while the Group column is drawn."""
+    return list(SORT_MODES) if show_group else [m for m in SORT_MODES if m != "group"]
+
+
+def next_sort_mode(current, show_group):
+    modes = sort_modes_for(show_group)
+    if current not in modes:
+        return modes[0]
+    return modes[(modes.index(current) + 1) % len(modes)]
 
 
 def _save_view_mode(sort_key, group_mode):
@@ -8565,7 +8585,7 @@ class Dashboard:
 
     def _show_group_column(self):
         return (
-            GROUP_MODES[getattr(self, "group_idx", 0)] == "state"
+            GROUP_MODES[getattr(self, "group_idx", 0)] in GROUP_COLUMN_MODES
             and not getattr(self, "zombie_mode", False)
         )
 
@@ -8996,7 +9016,9 @@ class Dashboard:
             self.searching = True
             self.search = ""
         elif ch == ord("s") or ch == 9:  # Tab
-            self.sort_idx = (self.sort_idx + 1) % len(SORT_MODES)
+            self.sort_idx = SORT_MODES.index(
+                next_sort_mode(SORT_MODES[self.sort_idx], self._show_group_column())
+            )
             self._persist_view_mode()
             self._rebuild_rows()
         elif ch == ord("g"):
@@ -12532,7 +12554,7 @@ class Dashboard:
             ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
             ("", "pr:none / pr:any / pr:MF#234 / pr:mfd-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
             ("", "jira:none / jira:any / jira:PAYM-17456 / jira:PAYM narrows by linked Jira ticket (name, prompt, branch or L on the Jira tab)"),
-            ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR)"),
+            ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown)"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned)"),
             ("b / click group:", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
@@ -13237,10 +13259,16 @@ class Dashboard:
 
     def _set_group_mode(self, mode):
         self.group_idx = GROUP_MODES.index(mode)
+        reset_sort = (
+            SORT_MODES[self.sort_idx] == "group" and not self._show_group_column()
+        )
+        if reset_sort:
+            self.sort_idx = 0
         self._persist_view_mode()
         self.selected.clear()
         self._rebuild_rows()
-        self.flash_msg = "Grouping off" if mode == "none" else f"Grouped by {mode}"
+        flash = "Grouping off" if mode == "none" else f"Grouped by {mode}"
+        self.flash_msg = f"{flash} (sort by group → date)" if reset_sort else flash
 
     def _action_pick_group_mode(self):
         pinned = list(self.pinned_group_modes)

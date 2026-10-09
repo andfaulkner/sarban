@@ -726,3 +726,19 @@ are no groups to offer at all, Ctrl-G no longer flashes "press G" and instead
 opens the name prompt directly. `?` help and the guide updated.
 
 Verified: `test_dash_groups.py` (133, +9 new), vitest project `cb-agents`.
+
+## Status - 2026-10-09 - step: sort/group mode survives opening a job
+
+Changed (`scripts/cb-agents-dash.py`): opening a job exits the dash with
+`EXIT_HANDOFF` and the wrapper relaunches it, which reset sort and grouping to
+date/none every time. The Jobs tab now writes `sort_mode` / `group_mode` to the
+dash prefs (`_save_view_mode`, called from `_persist_view_mode` on `s`/Tab,
+header click and `_set_group_mode`) and `__init__` reads them back through
+`_load_view_mode`, which falls back to the defaults for unknown values. Same
+on-change pattern as expanded chains / collapsed groups; `--sort` / `--group`
+stay render-only.
+
+Verified: new `test_dash_view_mode.py` (10), `test_dash_group_picker.py` and
+`test_dash_pr_grouping.py` now patch `DASH_PREFS_FILE` where they drive the
+sort/group paths so the real prefs file is never written by tests; vitest
+project `cb-agents` 190/190.
