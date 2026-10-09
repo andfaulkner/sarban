@@ -1260,6 +1260,23 @@ class TestBatchedEscape(unittest.TestCase):
         _, r = self._run([27, 13], [("\x7f", [127])], initial="abc def")
         self.assertEqual(r, "abc")
 
+    def test_meta_b_is_alt_left_not_escape(self):
+        # ⌥← as "ESC b" moves a word left and stays in INSERT
+        _, r = self._run([27, ord("X"), 13], [("b", [98])], initial="abc def")
+        self.assertEqual(r, "abc Xdef")
+
+    def test_meta_f_is_alt_right_not_escape(self):
+        # ⌥→ as "ESC f" moves a word right; a stray `f` would eat the next key
+        _, r = self._run([27, 27, ord("X"), 13], [("b", [98]), ("f", [102])],
+                         initial="abc def")
+        self.assertEqual(r, "abc defX")
+
+    def test_meta_b_in_normal_moves_instead_of_cancelling(self):
+        d, r = self._run([27, 27, ord("i"), ord("X"), 13], [("", []), ("b", [98])],
+                         initial="abc def")
+        self.assertEqual(r, "abc Xdef")
+        d.flush.assert_not_called()
+
 
 class TestInputPromptIgnoresVim(unittest.TestCase):
     def _curses_patches(self):
