@@ -104,6 +104,31 @@ class SettingsMenuTests(unittest.TestCase):
         self.assertEqual(values[0], "normal")
         self.assertEqual(values[-1], "vim")
 
+    def test_open_new_jobs_row_toggles_and_persists(self):
+        drawn = []
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        d._read_escape_seq = lambda: ""
+        d.flash_msg = ""
+        d.pinned_group_modes = []
+        d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
+        d._settings_editor_mode_value = lambda: "normal"
+        keys = [curses.KEY_DOWN] * 8 + [10, ord("q")]
+        it = iter(keys)
+        d._getch = lambda: next(it)
+        with tempfile.TemporaryDirectory() as tmp:
+            prefs = Path(tmp) / "prefs.json"
+            with mock.patch.object(dash, "DASH_PREFS_FILE", prefs), \
+                    mock.patch.object(dash.curses, "color_pair", return_value=0):
+                d._action_settings()
+            self.assertTrue(json.loads(prefs.read_text())["open_new_jobs"])
+        row = 12
+        values = [t for y, t in drawn if y == row and t in ("on", "off")]
+        self.assertEqual(values[0], "off")
+        self.assertEqual(values[-1], "on")
+        self.assertTrue(d.open_new_jobs)
+
     def test_sections_are_drawn_as_headers(self):
         drawn = []
         d = dash.Dashboard.__new__(dash.Dashboard)
