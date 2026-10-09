@@ -190,7 +190,7 @@ ${STEP_TEXT}
 });
 
 describe("claude-chain devin backend (fake devin)", () => {
-  async function runFake(env: Record<string, string> = {}) {
+  async function runFake(env: Record<string, string> = {}, extraArgs: string[] = []) {
     const { execa } = await import("execa");
     const { dir, file } = tmpChain(`# Test Chain
 
@@ -205,7 +205,7 @@ ${STEP_TEXT}
     const out = join(dir, "out");
     const result = await execa(
       "bash",
-      [CHAIN, file, "--poll-interval", "1", "--retries", "0", "--fresh"],
+      [CHAIN, file, "--poll-interval", "1", "--retries", "0", "--fresh", ...extraArgs],
       {
         cwd: REPO_ROOT,
         reject: false,
@@ -275,4 +275,34 @@ ${STEP_TEXT}
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("greeted instead of starting");
   }, 30_000);
+
+  function alive(pid: number): boolean {
+    try {
+      process.kill(pid, 0);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  it("stops a session blocked past --blocked-timeout before retrying", async () => {
+    const { result, out } = await runFake(
+      { FAKE_DEVIN_ASK: "1", FAKE_DEVIN_SLEEP: "40" },
+      ["--blocked-timeout", "2", "--retries", "1"],
+    );
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("BLOCKED for over 2s");
+    expect(result.stdout).toContain("stopping the process");
+    expect(result.stdout).toContain("attempt 2/2");
+    expect(result.stdout).toMatch(/Only step\s+failed/);
+
+    // Both attempts were reaped: the chain never leaves a blocked session
+    // running alongside its retry or the steps after it.
+    const pids = readFileSync(join(out, "pids.txt"), "utf8")
+      .trim()
+      .split("\n")
+      .map(Number);
+    expect(pids).toHaveLength(2);
+    for (const pid of pids) expect(alive(pid)).toBe(false);
+  }, 45_000);
 });
