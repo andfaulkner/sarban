@@ -147,6 +147,7 @@ STATE_ORDER = ["starting", "blocked", "working", "idle", "open", "running",
 # float to the top of their pin tier; anything else keeps the column order.
 ATTENTION_ORDER = ["starting", "blocked", "working", "idle", "open"]
 PENDING_PREFIX = "pending:"
+PENDING_ROW_MSG = "Still starting — try again in a moment"
 
 
 def attention_rank(state):
@@ -10237,6 +10238,14 @@ class Dashboard:
             self._clamp_scroll()
         return True
 
+    _PENDING_ROW_KEYS = frozenset({
+        ord("q"), curses.KEY_UP, curses.KEY_DOWN, 4, 21, curses.KEY_SF,
+        curses.KEY_SR, curses.KEY_NPAGE, curses.KEY_PPAGE, curses.KEY_HOME,
+        curses.KEY_END, ord("G") - 32, ord("/"), ord("f"), ord("s"), 9,
+        ord("g"), ord("b"), ord("n"), 14, KEY_NEW_CLAUDE, ord("r"),
+        ord("S"), ord("?"), ord("m"), curses.KEY_MOUSE, curses.KEY_RESIZE,
+    })
+
     def _handle_key(self, ch):
         # A bare Esc quits; an Esc-prefixed sequence is a modified key the
         # terminal sent in CSI-u / modifyOtherKeys form. Decode Ctrl+letter
@@ -10289,6 +10298,11 @@ class Dashboard:
             return self._handle_jira_key(ch)
 
         nrows = len(self.rows)
+
+        if (is_pending_id(self._cursor_row_id())
+                and ch not in self._PENDING_ROW_KEYS):
+            self.flash_msg = PENDING_ROW_MSG
+            return True
 
         if ch == ord("q"):
             return False
@@ -10642,6 +10656,9 @@ class Dashboard:
         ):
             return
         rid = row["id"]
+        if is_pending_id(rid):
+            self.flash_msg = PENDING_ROW_MSG
+            return
         if rid in self.selected:
             self.selected.discard(rid)
         else:
@@ -10942,6 +10959,9 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if is_pending_id(row["id"]):
+            self.flash_msg = PENDING_ROW_MSG
+            return
         if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER, ROW_GROUP_HEADER):
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
@@ -11269,6 +11289,9 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if is_pending_id(row["id"]):
+            self.flash_msg = PENDING_ROW_MSG
+            return
         if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER, ROW_GROUP_HEADER):
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
@@ -12715,6 +12738,9 @@ class Dashboard:
 
     def _get_action_ids(self):
         """Get job IDs for the current action scope."""
+        return [i for i in self._action_scope_ids() if not is_pending_id(i)]
+
+    def _action_scope_ids(self):
         if self.selected:
             return list(self.selected)
         if self.rows and self.rows[self.cursor].get("selectable"):
@@ -12750,7 +12776,9 @@ class Dashboard:
                         break
             else:
                 result.append(rid)
-        return list(dict.fromkeys(result))
+        return [
+            i for i in dict.fromkeys(result) if not is_pending_id(i)
+        ]
 
     def _chain_ids_for_step(self, step_id):
         """If step_id belongs to a chain, return every step ID of that
@@ -13385,7 +13413,7 @@ class Dashboard:
         """Action ids (whole chains) minus chain/group header pseudo-ids."""
         return [
             i for i in self._get_action_ids_wholechain()
-            if not i.startswith(("chain:", "group:", "jobgroup:"))
+            if not i.startswith(("chain:", "group:", "jobgroup:", PENDING_PREFIX))
         ]
 
     def _ordered_ids(self, ids):
