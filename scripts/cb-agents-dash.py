@@ -119,6 +119,7 @@ ROW_JOB_PR = "job_pr"
 JOB_ROW_KINDS = (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
 KEY_MOVE_UP = curses.KEY_MAX + 1
 KEY_MOVE_DOWN = curses.KEY_MAX + 2
+KEY_NEW_CLAUDE = curses.KEY_MAX + 3
 BTN_CELLS = 4  # expand/collapse name button: space + "[+]"
 
 # Plain 1-cell glyph (not an emoji) so libc wcwidth and the terminal agree.
@@ -6269,8 +6270,8 @@ def job_action_entries(row, n_selected):
             ("Expand / collapse group", "Enter / e", "_toggle_expand", ()),
             ("Rename group…", "Ctrl-R", "_action_rename", ()),
             *tier,
-            ("New Devin session in this group…", "n", "_action_new_devin", ()),
-            ("New job in this group…", "Ctrl-N", "_action_new_job", ()),
+            ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
+            ("New Claude job in this group…", "Ctrl-Alt-N", "_action_new_job", ()),
             ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
         ]
     if kind != ROW_CHAIN_HEADER and kind not in JOB_ROW_KINDS:
@@ -9245,6 +9246,8 @@ class Dashboard:
             self._action_jira_implement()
         elif ch == 14:
             self._action_jira_implement(devin=True)
+        elif ch == KEY_NEW_CLAUDE:
+            self._action_jira_implement()
         elif ch == ord("L"):
             self._action_jira_link_job()
         elif ch == ord("P"):
@@ -9817,6 +9820,32 @@ class Dashboard:
         return None
 
     @staticmethod
+    def decode_ctrl_alt_key(seq):
+        """
+        Decode a Ctrl+Alt+letter chord to its C0 control byte, or None.
+        Terminals send it as ESC + the control byte (iTerm2 "Esc+" option),
+        as CSI-u "[110;7u" or as modifyOtherKeys "[27;7;110~" (mods 7 =
+        1 + Alt 2 + Ctrl 4); only sequences with BOTH bits set qualify.
+        """
+        if len(seq) == 1:
+            return ord(seq) if 1 <= ord(seq) <= 26 else None
+        m = re.match(r"\[(\d+);(\d+)u$", seq)
+        if m:
+            codepoint, mods = int(m.group(1)), int(m.group(2))
+        else:
+            m = re.match(r"\[27;(\d+);(\d+)~$", seq)
+            if not m:
+                return None
+            mods, codepoint = int(m.group(1)), int(m.group(2))
+        if (mods - 1) & 6 != 6:
+            return None
+        if 97 <= codepoint <= 122:
+            codepoint -= 32
+        if 65 <= codepoint <= 90:
+            return codepoint - 64
+        return None
+
+    @staticmethod
     def decode_csi_arrow(seq):
         """
         Decode a modified up/down arrow ("[1;5A" etc). Ctrl-arrows leak
@@ -9949,15 +9978,18 @@ class Dashboard:
                 self.flash_msg = f"Pasted text ignored ({nlines} lines) — press n first"
                 self._paste_buf = None
                 return True
-            decoded = self.decode_csi_key(seq)
-            if decoded is None:
-                decoded = self.decode_csi_arrow(seq)
-            if decoded is None:
-                if re.match(r"\[\d", seq):
-                    shown = seq.replace("\x1b", "ESC")
-                    self.flash_msg = f"Unrecognised key: ESC{shown!r}"
-                return True
-            ch = decoded  # dispatch as the control byte below
+            if self.decode_ctrl_alt_key(seq) == 14:
+                ch = KEY_NEW_CLAUDE
+            else:
+                decoded = self.decode_csi_key(seq)
+                if decoded is None:
+                    decoded = self.decode_csi_arrow(seq)
+                if decoded is None:
+                    if re.match(r"\[\d", seq):
+                        shown = seq.replace("\x1b", "ESC")
+                        self.flash_msg = f"Unrecognised key: ESC{shown!r}"
+                    return True
+                ch = decoded  # dispatch as the control byte below
 
         ch = Dashboard.translate_move_key(ch)
         if ch in (ord("1"), ord("2"), ord("3"), ord("["), ord("]")):
