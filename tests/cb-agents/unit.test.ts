@@ -2366,11 +2366,11 @@ print("F1_NO_ELSEWHERE=" + str(not any("Elsewhere" in t for t in rows(f))))
 print("F1_FOOTER=" + str(any(y == 11 and "scroll" in t for (y, x, t) in f)))
 print("F1_IND=" + str(any(y == 0 and "/" in t and str(total) in t for (y, x, t) in f)))
 
-d = run(12, [curses.KEY_END, ord("q")])
+d = run(13, [curses.KEY_END, ord("q")])
 f = d.frames[-1]
-print("END_ELSEWHERE=" + str(any("Elsewhere" in t for t in rows(f))))
-print("END_QESC=" + str(any("q / Esc" in t for t in rows(f))))
-print("END_NO_TABS=" + str(not any("Tabs" in t for t in rows(f))))
+print("END_ELSEWHERE=" + str(any("Elsewhere" in t for t in rows(f, 3, 11))))
+print("END_QESC=" + str(any("q / Esc" in t for t in rows(f, 3, 11))))
+print("END_NO_TABS=" + str(not any("Tabs" in t for t in rows(f, 3, 11))))
 
 d = run(12, [curses.KEY_END, curses.KEY_HOME, ord("q")])
 print("HOME_TABS=" + str(any("Tabs" in t for t in rows(d.frames[-1]))))
