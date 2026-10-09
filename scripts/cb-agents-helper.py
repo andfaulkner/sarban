@@ -1631,6 +1631,8 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
 def effective_state(job, activity=None):
     """State shown to the user; raw state file is only trusted without activity."""
     raw = job.get("state", "?")
+    if job.get("_pending"):
+        return "starting"
     if activity is None:
         return raw
     level = activity.get("level")
@@ -1940,6 +1942,7 @@ def state_color(state):
         "working": "\033[36m",   # cyan
         "running": "\033[36m",   # cyan
         "open": "\033[36m",      # cyan
+        "starting": "\033[36m",  # cyan
         "stale": "\033[2m",      # dim
         "stopped": "\033[2m",    # dim
         "paused": "\033[34m",    # blue
