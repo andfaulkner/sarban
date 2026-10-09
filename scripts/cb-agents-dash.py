@@ -2918,10 +2918,10 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
 
 
 def _section_header_row(gname, count, group_id=None, expanded=True):
-    """Non-selectable section divider used by the category/date/state
-    groupings and the "No PR" tail of the pr grouping. The category/date/
-    state headers (those given a group_id) fold by mouse click or E; the
-    "No PR" header does not."""
+    """Section divider used by the category/date/state groupings and the
+    "No PR" tail of the pr grouping. The category/date/state headers (those
+    given a group_id) are selectable and fold via Enter/→/e/←/click/E; the
+    "No PR" header is neither selectable nor foldable."""
     collapsible = group_id is not None
     row = {
         "kind": ROW_GROUP_HEADER,
@@ -2929,7 +2929,7 @@ def _section_header_row(gname, count, group_id=None, expanded=True):
         "name": f"── {gname} ({count}) ──",
         "state": "", "date_display": "", "age": "", "mem": "",
         "category": "", "pinned": False,
-        "selectable": False, "indent": 0,
+        "selectable": collapsible, "indent": 0,
         "collapsible": collapsible,
     }
     if collapsible:
@@ -5765,7 +5765,7 @@ def job_action_entries(row, n_selected):
     if kind == ROW_GROUP_HEADER:
         if not row.get("collapsible"):
             return []
-        return [("Expand / collapse", "click", "_toggle_group", (row["group_id"],))]
+        return [("Expand / collapse", "Enter / e", "_toggle_group", (row["group_id"],))]
     if kind == ROW_JOB_PR:
         return [
             ("Open PR in browser", "Enter", "_open_job_pr", (row,)),
@@ -8983,7 +8983,7 @@ class Dashboard:
     def _settle_cursor(self):
         """
         Keep the cursor on a selectable row after the row list changes.
-        A rebuild can slide a tier divider (or a group header) under the
+        A rebuild can slide a tier divider (or the "No PR" header) under the
         cursor - delete, stop or archive the last pinned job and the
         divider takes its index. Dividers draw no highlight and ignore
         Enter/Space, so the cursor would seem to vanish. Prefer the next
@@ -9672,7 +9672,9 @@ class Dashboard:
             and self.rows[ri].get("collapsible")
             and getattr(self, "tab", TAB_JOBS) != TAB_PRS
         ):
+            self.cursor = ri
             self._toggle_group(self.rows[ri]["group_id"])
+            self._clamp_scroll()
             return
         if not self.rows[ri].get("selectable", True):
             return
@@ -9745,9 +9747,9 @@ class Dashboard:
     def _jump_cursor(self, count):
         """
         Move the cursor past `count` jobs (negative counts move up).
-        Unlike _move_cursor, which steps a raw row delta, group headers and
-        other non-selectable rows do not eat into the count. Stops on the
-        last job when there are fewer than `count` left.
+        Unlike _move_cursor, which steps a raw row delta, section headers and
+        other non-job rows do not eat into the count. Stops on the last job
+        when there are fewer than `count` left.
         """
         nrows = len(self.rows)
         if nrows == 0:
@@ -9758,7 +9760,8 @@ class Dashboard:
             i += step
             if not 0 <= i < nrows:
                 break
-            if self.rows[i].get("selectable", True):
+            r = self.rows[i]
+            if r.get("selectable", True) and r.get("kind") != ROW_GROUP_HEADER:
                 pos = i
                 moved += 1
         self.cursor = pos
@@ -9768,7 +9771,9 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if not row.get("selectable") or row["kind"] in (ROW_PR_JOB, ROW_JOB_PR):
+        if not row.get("selectable") or row["kind"] in (
+            ROW_PR_JOB, ROW_JOB_PR, ROW_GROUP_HEADER
+        ):
             return
         rid = row["id"]
         if rid in self.selected:
@@ -9922,6 +9927,10 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if row["kind"] == ROW_GROUP_HEADER:
+            if row.get("collapsible"):
+                self._toggle_group(row["group_id"])
+            return
         if row["kind"] == ROW_JOBGROUP_HEADER:
             self._toggle_group(row["group_id"])
             return
@@ -10029,14 +10038,14 @@ class Dashboard:
     def _enter_job(self):
         """Enter/→: open the job in Claude, exactly like `claude agents`.
 
-        Chain headers toggle expansion; job rows hand off to the
-        cb-agents-attach supervisor (`claude attach` with left-arrow
-        bounce-back to this dashboard).
+        Chain, group and section headers toggle expansion; job rows hand
+        off to the cb-agents-attach supervisor (`claude attach` with
+        left-arrow bounce-back to this dashboard).
         """
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER):
+        if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER, ROW_GROUP_HEADER):
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._open_in_claude(row)
@@ -10054,7 +10063,7 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER):
+        if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER, ROW_GROUP_HEADER):
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._view_thread(row)
@@ -11447,7 +11456,7 @@ class Dashboard:
             return list(self.selected)
         if self.rows and self.rows[self.cursor].get("selectable"):
             row = self.rows[self.cursor]
-            if row["kind"] == ROW_JOB_PR:
+            if row["kind"] in (ROW_JOB_PR, ROW_GROUP_HEADER):
                 return []
             if row["kind"] == ROW_CHAIN_HEADER:
                 return row.get("step_ids", [])
@@ -11547,6 +11556,8 @@ class Dashboard:
                 title = "Actions — ⛓ " + name
             elif kind == ROW_JOBGROUP_HEADER:
                 title = "Actions — group " + name
+            elif kind == ROW_GROUP_HEADER:
+                title = "Actions — section " + name
             elif kind == ROW_JOB_PR:
                 title = "Actions — PR " + name
             else:
@@ -11937,7 +11948,11 @@ class Dashboard:
                 self.flash_msg = "Copy failed (pbcopy unavailable)"
             return
 
-        if not self.rows or not self.rows[self.cursor].get("selectable"):
+        if (
+            not self.rows
+            or not self.rows[self.cursor].get("selectable")
+            or self.rows[self.cursor]["kind"] == ROW_GROUP_HEADER
+        ):
             self.flash_msg = "Nothing to copy"
             return
 
