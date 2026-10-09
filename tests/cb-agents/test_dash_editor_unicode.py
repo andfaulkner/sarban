@@ -43,7 +43,7 @@ def _run(d, **kw):
             mock.patch.object(dash.curses, "nonl"), \
             mock.patch.object(dash.curses, "nl"), \
             mock.patch.object(dash.curses, "mousemask"):
-        return d._edit_text("Prompt", **kw)
+        return d._edit_text("Prompt", **{"editor_mode": "normal", **kw})
 
 
 class FakeScreen:
