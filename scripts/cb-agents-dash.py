@@ -1190,6 +1190,7 @@ class VimEditor:
         self._last_cur = cur
         self._typed = ""
         self._ins_count = None
+        self._ins_cur = None
         self._black_hole = False
         self._keep_black_hole = False
         self._op_motion_pos = 0
@@ -1224,6 +1225,7 @@ class VimEditor:
         return s, e
 
     def insert_text(self, text):
+        self._restart_insert_if_moved()
         if not self.multiline:
             text = text.replace("\n", "")
             if not text:
@@ -1241,6 +1243,7 @@ class VimEditor:
             self._typed += text
             if self._rec is not None:
                 self._rec[1] += text
+        self._ins_cur = self.cur
 
     def begin_edit(self):
         if self.mode == "insert" and not self._insert_snap:
@@ -1301,7 +1304,15 @@ class VimEditor:
         if self._rec is not None and self._rec[1]:
             self._rec[1] = self._rec[1][:max(0, len(self._rec[1]) - k)]
 
+    def _restart_insert_if_moved(self):
+        if self._ins_cur is not None and self.cur != self._ins_cur:
+            self._typed = ""
+            self._ins_count = None
+            if self._rec is not None:
+                self._rec[1] = ""
+
     def _insert_backspace(self):
+        self._restart_insert_if_moved()
         self.begin_edit()
         self.remap_pending = None
         if self.cur <= 0:
@@ -1309,14 +1320,17 @@ class VimEditor:
         self.buf = self.buf[:self.cur - 1] + self.buf[self.cur:]
         self.cur -= 1
         self._untype(1)
+        self._ins_cur = self.cur
 
     def _insert_delete_word(self):
+        self._restart_insert_if_moved()
         self.begin_edit()
         self.remap_pending = None
         buf, cur = delete_word_left(self.buf, self.cur)
         removed = self.cur - cur
         self.buf, self.cur = buf, cur
         self._untype(removed)
+        self._ins_cur = self.cur
 
     def _try_remap(self, ch):
         now = time.monotonic()
@@ -1338,6 +1352,7 @@ class VimEditor:
             self._typed += ch
             if self._rec is not None:
                 self._rec[1] += ch
+            self._ins_cur = self.cur
             self.remap_pending = ch
             self.remap_time = now
             return True
@@ -1377,6 +1392,7 @@ class VimEditor:
         self.remap_pending = None
         self._typed = ""
         self._ins_count = None
+        self._ins_cur = self.cur
 
     # ── undo / registers ──────────────────────────────────────────────
 
