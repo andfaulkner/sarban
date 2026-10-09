@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for the Settings menu in cb-agents-dash.
 
-Leaving a settings sub-screen (tag colours / tag icons / columns) with
+The first menu item is Username (one-shot prompt). Leaving a settings
+sub-screen (tag colours / tag icons / columns) with
 Esc or q must land back on the Settings menu, not the dashboard.
 
 Run directly:  python3 tests/cb-agents/test_dash_settings.py
@@ -40,6 +41,7 @@ def _run_settings(keys):
     d._getch = getch
 
     calls = []
+    d._settings_username = lambda: calls.append("username")
     d._settings_tag_colours = lambda: calls.append("colours")
     d._settings_tag_icons = lambda: calls.append("icons")
     d._settings_columns = lambda: calls.append("columns")
@@ -51,15 +53,19 @@ def _run_settings(keys):
 
 class SettingsMenuTests(unittest.TestCase):
     def test_escape_from_sub_screen_returns_to_settings_menu(self):
-        calls, consumed = _run_settings([10, 27])
+        calls, consumed = _run_settings([curses.KEY_DOWN, 10, 27])
         self.assertEqual(calls, ["colours"])
-        self.assertEqual(len(consumed), 2)
+        self.assertEqual(len(consumed), 3)
 
     def test_can_open_several_items_before_leaving(self):
-        keys = [10, curses.KEY_DOWN, 10, curses.KEY_DOWN, 10, ord("q")]
+        keys = [curses.KEY_DOWN, 10, curses.KEY_DOWN, 10, curses.KEY_DOWN, 10, ord("q")]
         calls, consumed = _run_settings(keys)
         self.assertEqual(calls, ["colours", "icons", "columns"])
-        self.assertEqual(len(consumed), 6)
+        self.assertEqual(len(consumed), 7)
+
+    def test_enter_on_first_item_opens_username(self):
+        calls, _ = _run_settings([10, 27])
+        self.assertEqual(calls, ["username"])
 
     def test_bare_escape_on_menu_leaves_settings(self):
         calls, consumed = _run_settings([27])
@@ -88,7 +94,7 @@ class SettingsMenuTests(unittest.TestCase):
             state["mode"] = "vim"
 
         d._settings_editor_mode = toggle
-        n_items = 16
+        n_items = 17
         keys = [curses.KEY_DOWN] * (n_items - 1) + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
