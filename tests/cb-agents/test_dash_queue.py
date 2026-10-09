@@ -67,7 +67,8 @@ def write_state(jobs_dir, jid, **fields):
 
 def entry(qid="q1", after="j1", **kw):
     return {
-        "id": qid, "after": after, "backend": "claude", "category": "",
+        "id": qid, "after": [after] if isinstance(after, str) else list(after),
+        "backend": "claude", "category": "",
         "name": f"name {qid}", "prompt": f"prompt {qid}", "cwd": "/tmp",
         "group_id": "", "created": "2026-01-01T00:00:00.000Z", **kw,
     }
