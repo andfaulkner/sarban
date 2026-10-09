@@ -931,3 +931,32 @@ Changed (`scripts/cb-agents-dash.py`): `_action_toggle_full_name` now appends a 
 
 Verified: `test_dash_full_name.py` (+4 hint tests), `py_compile`, vitest project `cb-agents` `-t full_name`.
 - [x] Ctrl/Cmd-arrow bindings for job moves were rejected as the primary keys: macOS grabs Ctrl-↑/↓ (Mission Control / App Exposé) and iTerm2 does not forward Cmd-arrows, so `<` / `>` are the keys and the Cmd (`[1;9A`) mapping was dropped.
+
+## Status - 2026-10-09 - step: Run column (time actually working)
+
+Changed: new `Run` column after Age (hideable, sortable via header click / `s`, listed
+in the column picker) showing how long the agent has actually been working: the sum of
+its turns, not time since creation. A turn starts at a user prompt and ends at the last
+timestamped entry before the next prompt; the open (last) turn ends at `now` while the
+job's live activity level is working, otherwise at its own last entry, so waiting on
+you never counts. Claude: `transcript_turns` (incremental JSONL parse, cached per path
+by offset + `(mtime, size)`); Devin: `devin_transcript_turns` (steps with
+`source == "user"` start turns). Chain / job-group headers show the sum of their
+members. No transcript renders `-`. Computed in `build_live_map` via
+`build_run_map`, deliberately outside `job_activity` so `agents-cli list` / `zombies`
+do not pay the parse cost. Help overlay explains the column.
+
+Basis (measured): slash-command launches (`<command-message>…<command-name>`) are real
+turn starts, so SKIP_PROMPT_PREFIXES filtering is not reused; tool_result user entries,
+`isMeta` and `isSidechain` entries only extend the open turn. First full pass over 282
+jobs takes ~2 s off-thread; later polls only read appended bytes (~0.1 s).
+
+Verified: `test_dash_activity.py` (+turn parsing, job_run_secs, format, dash wiring),
+`unit.test.ts` header / hit-test / row-alignment updates, `test_dash_pr_links.py`
+hidden-column offset, `test_dash_devin.py`, `test_dash_nav.py`; real-data smoke over
+all current jobs incl. Devin sessions.
+
+Compromise: up to `ACTIVITY_WINDOW_SECS` (90 s) over-count per turn, because the open
+turn is extended to now while the job still reads as working. Silent harness-side
+waits with no transcript entry (e.g. a long bash tool call) count only while the tool
+shell / cpu evidence keeps the level active.
