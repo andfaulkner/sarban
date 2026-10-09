@@ -1224,7 +1224,7 @@ class NewGroupTests(TempJobsBase):
         d._handle_key(ord("G"))
         self.assertEqual(calls, [1])
 
-    def test_n_is_devin_and_ctrl_n_is_claude(self):
+    def test_n_and_ctrl_n_are_devin_and_ctrl_alt_n_is_claude(self):
         d = self.d
         d.tab = dash.TAB_JOBS
         calls = []
@@ -1232,7 +1232,11 @@ class NewGroupTests(TempJobsBase):
         d._action_new_job = lambda: calls.append("job")
         d._handle_key(ord("n"))
         d._handle_key(14)
-        self.assertEqual(calls, ["devin", "job"])
+        self.assertEqual(calls, ["devin", "devin"])
+        for seq in ("\x0e", "[110;7u", "[27;7;110~", "[110;5u"):
+            d._read_escape_seq = lambda seq=seq: seq
+            self.assertTrue(d._handle_key(27))
+        self.assertEqual(calls, ["devin", "devin", "job", "job", "job", "devin"])
 
 
 def named(gid, name, created):

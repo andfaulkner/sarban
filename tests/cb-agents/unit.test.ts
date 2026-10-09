@@ -1754,6 +1754,35 @@ print("CTRL_SHIFT_R=" + str(D("[114;6u")))      # ctrl+shift still has ctrl bit
     expect(stdout).toContain("CTRL_SHIFT_R=18");
   });
 
+  it("decode_ctrl_alt_key: Ctrl+Alt+letter from ESC-prefixed byte / CSI-u / modifyOtherKeys → control byte", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+D = mod.Dashboard.decode_ctrl_alt_key
+print("ESC_BYTE=" + str(D("\\x0e")))
+print("CSI_U=" + str(D("[110;7u")))
+print("CSI_U_UPPER=" + str(D("[78;7u")))
+print("MODOTHER=" + str(D("[27;7;110~")))
+print("SHIFT_ALT_CTRL=" + str(D("[110;8u")))
+print("CTRL_ONLY=" + repr(D("[110;5u")))
+print("ALT_ONLY=" + repr(D("[110;3u")))
+print("ALT_B=" + repr(D("b")))
+print("EMPTY=" + repr(D("")))
+`]);
+    expect(stdout).toContain("ESC_BYTE=14");
+    expect(stdout).toContain("CSI_U=14");
+    expect(stdout).toContain("CSI_U_UPPER=14");
+    expect(stdout).toContain("MODOTHER=14");
+    expect(stdout).toContain("SHIFT_ALT_CTRL=14");
+    expect(stdout).toContain("CTRL_ONLY=None");
+    expect(stdout).toContain("ALT_ONLY=None");
+    expect(stdout).toContain("ALT_B=None");
+    expect(stdout).toContain("EMPTY=None");
+  });
+
   it("_handle_key: Ctrl-R triggers rename as raw byte 18 AND via CSI-u escape", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
@@ -1770,6 +1799,7 @@ def make(escape_seq=""):
     d._action_rename = lambda: calls.append("rename")
     d._jump_cursor = lambda n: calls.append(("jump", n))
     d.decode_csi_key = mod.Dashboard.decode_csi_key
+    d.decode_ctrl_alt_key = mod.Dashboard.decode_ctrl_alt_key
     d.decode_csi_arrow = mod.Dashboard.decode_csi_arrow
     d._handle_key = types.MethodType(mod.Dashboard._handle_key, d)
     return d, calls
