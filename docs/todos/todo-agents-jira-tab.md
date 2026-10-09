@@ -1498,3 +1498,166 @@ For phase 3 (transitions, assignee, keep-visible rules):
   after any cache merge; keep that when moving cards between columns.
 - Ghosts (`card["ghost"]`) are still detection-only; TTL / `H` / `hidden` are
   phase 3 as planned.
+
+## Status — 2026-10-08 — step 3: Phase 3 - status transitions, assignee, keep-visible rules
+
+Built on branch `feat/NOTICKET-agents-jira-tab` on top of the Phase 2 commits
+(`d2a44b1`). The workspace auto-committer again landed each file as it changed,
+so the work is 14 small commits rather than one `feat(agents):` commit:
+`0ccd4b0` (fixture), `068afac`, `dd727ee`, `db4a33b`, `677ecdd`, `5877000`,
+`8ceb3dd`, `5edc424`, `19efd8f`, `100ff80`, `8ad8c9c`, `08bd264`, `09b2b69`,
+`30ae79c` (every line under 100 chars, no AI trailers, history not rewritten),
+plus the closing docs commit. Nothing pushed; no PR. The only real-site call
+was one `GET /rest/api/2/issue/PAYM-17456/transitions` to capture the fixture;
+every POST / PUT in the tests hit `tests/cb-agents/fake_jira.py`.
+
+What was built:
+
+- `tests/cb-agents/fixtures/jira-transitions-paym.json`: the live PAYM-17456
+  transition list (`self` / `iconUrl` URLs stripped, otherwise verbatim): nine
+  transitions; `In Review` twice (`201 "In Review (2)"` listed *before*
+  `91 "In Review"`), and `In Progress` reachable only through
+  `191 "In Progress (2)"` - the "label differs from destination" case.
+- `scripts/cb-agents-jira.py`: `JiraClient.transitions(key)`,
+  `transition(key, id)` (`POST …/transitions` `{"transition": {"id": "…"}}`),
+  `assign(key, account_id)` (`PUT …/assignee` `{"accountId": id|null}`),
+  `assignable_users(key, query, max_results=20)` (`GET
+  /rest/api/2/user/assignable/search?issueKey&query&maxResults`); pure
+  `dedupe_transitions(raw, config)` → one `{id, name, to, category, via}` per
+  destination, keeping `name == to.name` else the lowest numeric id, ordered by
+  the position of the destination in the flattened column status lists (so
+  `Done` precedes `Closed`), unmatched statuses last alphabetically;
+  `common_destinations(per_key)` (intersection in the first key's order),
+  `needs_fields_message(data)` (`Needs fields (resolution): o to finish in the
+  browser` from a 400 `errors` dict - field ids, not display names, since
+  editmeta is phase 4), `ghost_visible(key, ghosts, session, ttl_mins, now)`,
+  `is_hidden(issue, hidden)`, `prune_hidden(cache)` (drops `hidden` entries
+  whose stamp no longer equals the issue's `updated`, or whose key is gone),
+  `push_recent_assignee(cache, user, cap=20)` (newest first, dedup by
+  accountId), `first_name`. `build_board(..., hidden_keys=None,
+  ghost_session=(), ghost_ttl_mins=None)` skips hidden issues and, **only when
+  `ghost_ttl_mins` is not None**, ghosts that are neither in the session set
+  nor inside the TTL (`None` keeps the old "every ghost visible" behaviour for
+  callers that do not enforce the rules). `merge_sync(..., protected=(),
+  session=(), ttl_mins=None, done_days=None)`: `never_ghost = watched ∪
+  protected` is the data-driven "pinned / current / watched never ghost" rule
+  (the dash passes `pinned ∪ current` from `jira-pins.json`); a full sync also
+  keeps an old issue that is a visible ghost (session or TTL) so the
+  15-minute full sync does not erase a hand-off the user is still looking at;
+  `cache["jql"]` honours `done_days`; `prune_hidden` runs after every merge.
+  `apply_sync_result` passes all of it through.
+- `scripts/cb-agents-dash.py`: `jira_ghost_ttl` / `jira_done_days` read from
+  prefs in `_init_jira` (class defaults for tests), `_jira_protected_keys()`,
+  the board / sync / render paths pass `hidden_keys`, `ghost_session`,
+  `ghost_ttl_mins`, `protected`, `done_days`; `_poll_jira_sync` keeps
+  `jira_ghosts_session ⊆ cache["ghosts"]`; `_jira_merge_issue` prunes
+  `hidden` after the GET. Keys: `s` `_action_jira_status` → one transitions
+  GET per target (`_jira_write_targets` refuses ghosts / no client / auth
+  error up front), `_jira_status_menu(keys, per_key, dests)` full-screen list
+  (`Move PAYM-2 (In Progress) →` / `Move 3 tickets →`; rows ` 1  → In Review`
+  with dim ` (via "In Review (2)")` when the label differs; ↑/↓/j/k move,
+  `1`-`9` move the cursor, Enter applies, click applies, Esc/q cancel), one
+  `_confirm` for several targets, then `_jira_apply_transition` per key:
+  optimistic `status` / `status_category` / `updated` + `_jira_reselect`
+  (cursor follows the card into its new column), `POST`, 200/204 → save +
+  follow-up `GET /issue/{key}` merged, else restore the deep-copied issue and
+  flash `needs_fields_message` or `jira: <write_error_message>`; multi flash
+  `Moved N → In Review; failed KEY (msg)`. Click on the `[Status]` prefix of a
+  blocked / other card (`status` hit rectangle) opens the menu. `a`
+  `_action_jira_assign()` → `_jira_pick_assignee` through `_fuzzy_pick` with
+  rows `✓ ● Me (<name>)`, `○ Unassigned`, up to 10 `assignees_recent`, then
+  live results; `A` = `_action_jira_assign(to_me=True)` (no picker; on a mixed
+  selection acts only on the tickets not already mine and confirms when more
+  than one; all mine → `<KEY> is already yours` / `All N already yours`, no
+  request); `_jira_apply_assign` optimistic assignee + `updated`, ghost
+  pre-registered (`reason reassigned`, `to` = name or `unassigned`, `at` now)
+  and added to the session set unless the key is watched / pinned / current,
+  assigning to me clears the ghost; `PUT`; success pushes the person to
+  `assignees_recent` (not me / unassigned) and merges the GET; failure
+  restores issue, ghost entry and session membership; flashes `PAYM-2 → Jane
+  Doe` / `→ Unassigned` / `→ me`; multi: picker once, `_confirm` lists the
+  keys, `Assigned N → Jane Doe; failed …`. `H` `_action_jira_hide`: acts on
+  ghosts and Done-column cards only (`H hides ghosts and Done tickets only`
+  otherwise), writes `hidden[key] = updated`, drops the ghost + session entry,
+  deselects, rebuilds (the cursor settles on the neighbour), flashes `Hidden
+  KEY until it changes`. `_fuzzy_pick(..., fetch=None, ident=None,
+  footer=None)` + `PICK_FETCH_DEBOUNCE_SECS = 0.3`: `label` may return
+  `(text, attr)` segments (email drawn dim), `fetch(query)` runs on a daemon
+  thread 300 ms after the last keystroke for a non-empty query, one in flight,
+  newest query wins when the current one lands, results appended after the
+  fuzzy matches and deduped by `ident`; the live thread is exposed as
+  `_pick_fetch_thread` for tests; the match count is `len(entries)`. Footer
+  gained `s=status  a=assign  A=me  H=hide`; help gained a "Change" section
+  (s, a, A, H, the three keep-visible rules one line each). Settings: "Jira:
+  ghost TTL" (`jira_ghost_ttl_mins`, via `_input_prompt`, whole number ≥ 0)
+  and "Jira: done window" (`jira_done_days`; a changed value starts a forced
+  full sync with the new window).
+- Tests: `fake_jira.py` gained `FakeJira(transitions=, users=)` (default
+  transitions = the fixture, per-key dict accepted; default users Me / Jane /
+  Bob with emails) and routes for `GET`/`POST …/transitions` (POST validates
+  the id against the issue's list, applies `to`, 204; else 400 `Transition id
+  is not valid`), `PUT …/assignee` (exact `{"accountId"}` body; unknown →
+  400 `assignee: User does not exist`), `GET user/assignable/search`
+  (substring over name / email, `maxResults`). New
+  `tests/cb-agents/test_jira_change.py` 25 (dedupe on the fixture, ordering,
+  lowest-id fallback, `common_destinations`, `needs_fields_message`,
+  `ghost_visible` table, hidden / prune, recent assignees, `build_board`
+  keep-visible, `merge_sync` session / TTL / protected / prune / done_days,
+  client bodies) and `tests/cb-agents/test_dash_jira_change.py` 29 (menu rows
+  + apply + cursor follow + follow-up GET, digit pick, Esc, needs-fields and
+  transport rollback, ghost refusal, bulk after one confirm, empty
+  intersection, one-of-three failing, badge click; live search debounced to
+  one request, row order / `✓`, unassign, failure restore, `A` single + bulk,
+  bulk picker, pinned never ghosts; one fetch in flight / newest wins; `H` on
+  ghost / Done / plain and hidden cleared by an incremental sync with a new
+  `updated`; the ghost matrix session × TTL × H × restart as a table; full
+  sync keeps a session ghost and drops an expired one; settings round trip
+  through the temp prefs file and the menu; help). Both wired into
+  `unit.test.ts`. `test_jira_client.py` 37, `test_jira_board.py` 86,
+  `test_dash_jira.py` 44, `test_dash_jira_edit.py` 33 unchanged in count.
+  `npx vitest run --project cb-agents`: **184 passed** (182 after Phase 2).
+  `./cb jira --hyperlinks never` exits 0.
+
+Assumptions / deviations:
+
+- "Optimistic" means the local cache is changed and the board rebuilt before
+  the request is sent; the request itself is synchronous on the UI thread
+  (same as the phase-2 description save), so there is no interim redraw - the
+  observable guarantee is the rollback, which the tests assert.
+- `dedupe_transitions` ranks by position in the flattened column status lists
+  rather than by column index, so the plan's "In Review, Deploying, Done,
+  Closed" order holds (`Done` before `Closed` inside the Done column).
+- `needs_fields_message` names the field ids Jira returns (`resolution`), not
+  display names; the modal (phase 4) has editmeta and can map them.
+- `A` on a mixed selection skips the tickets already assigned to me and
+  confirms only the rest.
+- Live user search runs only for a non-empty query (no request on opening the
+  picker); the debounce test patches `PICK_FETCH_DEBOUNCE_SECS` to 0.1.
+- Two phase-2 tests that built ghosts with no `at` now add the key to
+  `jira_ghosts_session` (the TTL rule would otherwise hide them);
+  `test_draw_at_widths` expects `r=sync` in the footer from 200 columns (the
+  footer is now 186 cells and clips below that).
+- Bulk `s` / `a` leave the selection in place afterwards.
+- No live smoke against the real site beyond the single transitions GET.
+
+For phase 4 (ticket detail modal):
+
+- Call the status menu as the board does: `per_key = {key:
+  _jira.dedupe_transitions(client.transitions(key)[1], self.jira.columns)}`,
+  `dests = _jira.common_destinations(per_key)`, `dest =
+  self._jira_status_menu([key], per_key, dests)`, then
+  `self._jira_apply_transition(key, entry, focus_key)` (returns None on
+  success, else the flash text); or simply call `_action_jira_status()` after
+  `_jira_select_key(key)` - it handles refusals, the menu, the confirm and the
+  flashes. Likewise `_action_jira_assign()` / `_action_jira_assign(to_me=True)`,
+  or `user = self._jira_pick_assignee([key])` +
+  `self._jira_apply_assign(key, user, focus_key)` for a custom flow.
+- Both apply helpers end with `_jira_merge_issue(key)` + `_jira_reselect`, so
+  the modal must re-read `self.jira.cache["issues"][key]` after calling them
+  (the dict object is replaced, not mutated).
+- `_fuzzy_pick(fetch=, ident=, footer=)` and segment labels are generic - the
+  modal's assignee row can reuse `_jira_pick_assignee`.
+- `_jira_write_ready(card)` / `_jira_write_targets()` are the refusal gates;
+  ghosts (`card["ghost"]`) stay read-only except `o` / `y` / `Y` / `H`.
+- `needs_fields_message` is where a required-fields transition screen would
+  hook in (open question §7.4).
