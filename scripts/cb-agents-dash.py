@@ -3116,9 +3116,8 @@ def name_from_prompt(prompt, max_len=60):
     bullet/whitespace noise and [image: …] markers removed, first letter
     capitalised, trailing period dropped, and truncated on a word
     boundary to max_len (None = no cap; the dashboard truncates names at
-    60). A prompt
-    that is only image markers is named after its first image; a blank
-    prompt returns "Untitled job".
+    60). A prompt that is only image markers is named after its first
+    image; a blank prompt returns "Untitled job".
     """
     line = ""
     for raw in (prompt or "").splitlines():
