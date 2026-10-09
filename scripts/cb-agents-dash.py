@@ -1507,7 +1507,7 @@ class VimEditor:
                 pos = line_start(b, n) if count is None else self._line_number_start(count)
             else:
                 pos = self._line_number_start(count or 1)
-            return (pos if op else _vim_first_nonblank(b, pos)), "line"
+            return _vim_first_nonblank(b, pos), "line"
         if k in "{}":
             return vim_paragraph_motion(b, c, cnt, k == "}")
         if k in "fFtT" and len(m) == 2:
@@ -2485,6 +2485,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
         "id": jid,
         "name": name,
         "full_name": full_job_name(job, name),
+        "intent": job.get("intent") or "",
         "state": _helper.effective_state(job, activity),
         "raw_state": job.get("state", "?"),
         "activity": activity["level"] if activity else "",
@@ -2579,7 +2580,7 @@ def prepare_rows(
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
     expanded_job_prs=None, pr_titles=None, activity_map=None,
     collapsed_pr_groups=None, collapsed_sections=None, pr_by_url=None,
-    jira_keys=None, cluster_groups=True, manual_order=None,
+    jira_keys=None, cluster_groups=True, manual_order=None, name_display="name",
 ):
     """Build display rows from raw job data."""
     folded_groups = groups if cluster_groups else None
@@ -2620,8 +2621,11 @@ def prepare_rows(
             enriched, expanded_chains, folded_groups, expanded_groups,
             hoist_attention=hoist,
         )
-    return attach_job_pr_rows(
-        rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
+    return apply_name_display(
+        attach_job_pr_rows(
+            rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
+        ),
+        name_display,
     )
 
 
@@ -2820,6 +2824,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "id": e["id"],
         "name": e["name"],
         "full_name": e.get("full_name") or e["name"],
+        "intent": e.get("intent", ""),
         "state": e["state"],
         "raw_state": e.get("raw_state", e["state"]),
         "activity": e.get("activity", ""),
@@ -3666,6 +3671,40 @@ def full_job_name(job, name):
     return f"[{cat}] {long}" if cat else long
 
 
+NAME_DISPLAY_MODES = ("name", "prompt")
+
+
+def given_name(row):
+    """The job's stored name even while the Name column shows prompts."""
+    return row.get("given_name") or row.get("name") or ""
+
+
+def prompt_label(intent, category=""):
+    """First line of a job's original prompt as a Name-column label, re-prefixed
+    with the row's category; "" when there is no usable prompt."""
+    if not (intent or "").strip():
+        return ""
+    _, line = split_category(name_from_prompt(intent, max_len=None))
+    if line == "Untitled job":
+        return ""
+    return f"[{category}] {line}" if category else line
+
+
+def apply_name_display(rows, mode):
+    """In "prompt" mode relabel job rows with prompt_label, keeping the stored name in given_name."""
+    if mode != "prompt":
+        return rows
+    for row in rows:
+        if row.get("kind") not in JOB_ROW_KINDS:
+            continue
+        label = prompt_label(row.get("intent"), row.get("category"))
+        if not label or label == row["name"]:
+            continue
+        row["given_name"] = row["name"]
+        row["name"] = row["full_name"] = label
+    return rows
+
+
 def format_row_plain(row, max_name=55, hidden=None, show_group=False):
     """Format a row as plain text for --render mode."""
     if hidden is None:
@@ -3927,6 +3966,13 @@ def _load_open_new_jobs(prefs=None):
         prefs = _load_dash_prefs()
     stored = prefs.get("open_new_jobs", False)
     return stored if isinstance(stored, bool) else False
+
+
+def _load_name_display(prefs=None):
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("name_display", "name")
+    return stored if stored in NAME_DISPLAY_MODES else "name"
 
 
 def group_column_shown(group_mode, cluster_groups=True):
@@ -6208,6 +6254,11 @@ def job_action_entries(row, n_selected):
         entries.append((open_label, "Enter", "_enter_job", ()))
         entries.append(("Peek at transcript", "v", "_peek_job", ()))
         entries.append(("Show full name", "w", "_action_toggle_full_name", ()))
+        entries.append((
+            "View given name" if row.get("given_name")
+            else "View original prompt",
+            "i", "_action_view_prompt", (),
+        ))
         if row.get("prs"):
             entries.append(
                 ("Expand / collapse linked PRs", "e", "_toggle_expand", ())
@@ -6331,6 +6382,7 @@ class Dashboard:
     jira_hide_empty = True
     group_clustering = True
     order = ()
+    name_display = "name"
     jira_notify = True
     jira_sprint_join = True
     _jira_notified = None
@@ -6392,6 +6444,7 @@ class Dashboard:
         self.pinned_group_modes = _load_pinned_group_modes()
         self.group_clustering = _load_group_clustering()
         self.open_new_jobs = _load_open_new_jobs()
+        self.name_display = _load_name_display()
         self._group_label_span = None
         self.cursor = 0
         self.scroll = 0
@@ -9368,6 +9421,7 @@ class Dashboard:
                 jira_keys=self.jira_keys_by_job,
                 cluster_groups=self.group_clustering,
                 manual_order=self.order,
+                name_display=self.name_display,
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -9435,7 +9489,9 @@ class Dashboard:
             if _helper.is_zombie(j, self.activity_map.get(j["_id"]))
         ]
         enriched.sort(key=_recency)
-        return [_make_job_row(e) for e in enriched]
+        return apply_name_display(
+            [_make_job_row(e) for e in enriched], self.name_display
+        )
 
     def _show_group_column(self):
         return (
@@ -9929,6 +9985,8 @@ class Dashboard:
             self._peek_job()
         elif ch == ord("w"):
             self._action_toggle_full_name()
+        elif ch == ord("i"):
+            self._action_view_prompt()
         elif ch == ord("L"):
             self._action_link_pr()
         elif ch == ord("P"):
@@ -12239,7 +12297,11 @@ class Dashboard:
         if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             return
 
-        initial = self._original_prompt_for_row(row) or row["name"]
+        initial = (
+            row.get("intent")
+            or self._original_prompt_for_row(row)
+            or given_name(row)
+        )
         if row.get("backend") == "devin":
             self._edit_and_launch(
                 "Duplicate Devin session — prompt", initial=initial,
@@ -13278,7 +13340,7 @@ class Dashboard:
             if not job_dir.exists():
                 continue
 
-            name = row["name"]
+            name = given_name(row)
             date_str = row["date_display"]
             cat = row["category"]
 
@@ -13350,7 +13412,7 @@ class Dashboard:
         meta["archivedAt"] = datetime.datetime.now(
             datetime.timezone.utc
         ).isoformat()
-        meta.setdefault("originalName", row["name"])
+        meta.setdefault("originalName", given_name(row))
         if row.get("category") and not meta.get("category"):
             meta["category"] = row["category"]
         for key in _helper.JIRA_LINK_KEYS:
@@ -13488,7 +13550,7 @@ class Dashboard:
         jid = row["id"]
 
         new_name = self._input_prompt(
-            f"Rename {jid[:8]}", initial=row["name"],
+            f"Rename {jid[:8]}", initial=given_name(row),
         )
         if not new_name:
             return
@@ -13804,7 +13866,7 @@ class Dashboard:
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings (tag colours, icons, columns, grouping cycle, group clustering, editor mode)"),
+            ("S", "Settings (tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -13832,6 +13894,7 @@ class Dashboard:
             ("", "On a Devin row (⛅ in the left margin): resume it with `devin --resume`"),
             ("v", "Peek at the transcript without leaving"),
             ("w", "Show the full name of the row under the cursor, wrapped onto extra lines — including the rest of the first prompt when the name was cut to 60 chars at creation (toggles; this session only)"),
+            ("i", "View the job's original prompt in a scrollable modal (y copies it, Esc/q closes); when Settings shows prompts in the Name column, the given / generated name is shown first instead"),
             ("click [+] / [-]", "Expand / collapse a long name in place (also selects the row)"),
         ]),
         ("Chain accordions", [
@@ -13906,7 +13969,7 @@ class Dashboard:
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: idle / blocked / stale jobs (workers not producing output)"),
-            ("S", "Settings (tag colours, icons, columns, grouping cycle, group clustering, editor mode)"),
+            ("S", "Settings (tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -13998,7 +14061,7 @@ class Dashboard:
                  "(S → Jira → Stale after N days); red ⚑ = blocked"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings — General (tag colours, icons, columns, grouping cycle, group clustering, editor mode, open new jobs), "
+            ("S", "Settings — General (tag colours, icons, columns, grouping cycle, group clustering, editor mode, open new jobs, name column), "
                   "PRs (PR link confidence, repo abbreviations) "
                   "and Jira (columns: ✓/-/hidden + e edits statuses; rich-description warning; ghost TTL; done window; "
                   "sort within column; stale days; card lines; hide empty columns; sprint join; notifications)"),
@@ -14017,6 +14080,118 @@ class Dashboard:
         if getattr(self, "tab", TAB_JOBS) == TAB_JIRA:
             return self.HELP_TABS + self.HELP_JIRA_SECTIONS
         return self.HELP_SECTIONS
+
+    @staticmethod
+    def _prompt_view_lines(sections, width):
+        """Display lines for the prompt modal: (kind, text) with kind in
+        "head" / "body" / "dim" / "blank"; bodies wrap to the width."""
+        lines = []
+        for i, (title, body) in enumerate(sections):
+            if i:
+                lines.append(("blank", ""))
+            lines.append(("head", title))
+            if not (body or "").strip():
+                lines.append(("dim", "  (no prompt recorded)"))
+                continue
+            for raw in body.split("\n"):
+                if not raw.strip():
+                    lines.append(("body", ""))
+                    continue
+                for part in wrap_cells(raw.rstrip(), max(1, width - 4)):
+                    lines.append(("body", "  " + part))
+        return lines
+
+    def _action_view_prompt(self):
+        """i: read-only scrollable modal with the job's original prompt and
+        its given name (the one the Name column is not showing first)."""
+        if not self.rows:
+            return
+        row = self.rows[self.cursor]
+        if row.get("kind") not in JOB_ROW_KINDS:
+            return
+        prompt = row.get("intent") or self._original_prompt_for_row(row)
+        name = given_name(row)
+        name_first = bool(row.get("given_name"))
+        sections = [("Original prompt", prompt), ("Name", name)]
+        if name_first:
+            sections.reverse()
+        if not (name or "").strip():
+            sections = [s for s in sections if s[0] != "Name"]
+        title = f" {sections[0][0]} — {row['id'][:8]}"
+        top = 2
+        scroll = 0
+        lines_for = {}
+        self._disable_mouse()
+        try:
+            while True:
+                h, w = self.scr.getmaxyx()
+                lines = lines_for.get(w)
+                if lines is None:
+                    lines = lines_for[w] = self._prompt_view_lines(sections, w)
+                visible = max(1, h - top - 1)
+                scroll = max(0, min(scroll, len(lines) - visible))
+                scrollable = len(lines) > visible
+                self.scr.erase()
+                self._safe_addstr(0, 0, title, curses.A_BOLD)
+                if scrollable:
+                    indicator = (
+                        f"{scroll + 1}-{min(scroll + visible, len(lines))}"
+                        f"/{len(lines)}"
+                    )
+                    col = max(0, w - len(indicator) - 1)
+                    if col > len(title):
+                        self._safe_addstr(0, col, indicator, curses.A_DIM)
+                self._safe_addstr(1, 0, "─" * max(0, w - 1), curses.A_DIM)
+                for i, (kind, text) in enumerate(lines[scroll:scroll + visible]):
+                    y = top + i
+                    if kind == "head":
+                        self._safe_addstr(
+                            y, 1, text,
+                            curses.color_pair(C_CYAN) | curses.A_BOLD,
+                        )
+                    elif kind == "dim":
+                        self._safe_addstr(
+                            y, 0, text,
+                            curses.color_pair(C_DIM) | curses.A_DIM,
+                        )
+                    elif text:
+                        self._safe_addstr(y, 0, text)
+                self._safe_addstr(
+                    h - 1, 0,
+                    " ↑/↓ PgUp/PgDn scroll · y copy prompt · q/Esc/← close",
+                    curses.color_pair(C_DIM) | curses.A_DIM,
+                )
+                self.scr.refresh()
+                ch = self._getch()
+                if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
+                    continue
+                if ch in (curses.KEY_DOWN, ord("j")):
+                    scroll += 1
+                elif ch in (curses.KEY_UP, ord("k")):
+                    scroll -= 1
+                elif ch in (curses.KEY_NPAGE, ord(" ")):
+                    scroll += visible
+                elif ch in (curses.KEY_PPAGE, ord("b")):
+                    scroll -= visible
+                elif ch in (curses.KEY_HOME, ord("g")):
+                    scroll = 0
+                elif ch in (curses.KEY_END, ord("G")):
+                    scroll = len(lines)
+                elif ch == ord("y"):
+                    if not prompt:
+                        self.flash_msg = "No prompt to copy"
+                    else:
+                        self.flash_msg = (
+                            "Copied prompt" if _copy_to_clipboard(prompt)
+                            else "Copy failed"
+                        )
+                    return
+                elif ch in (ord("q"), ord("h"), curses.KEY_LEFT):
+                    return
+                elif ch == 27 and self._real_escape():
+                    return
+        finally:
+            self._enable_mouse()
 
     def _show_help(self):
         """? : scrollable full-screen hotkey reference.
@@ -14542,6 +14717,8 @@ class Dashboard:
                 ("Open new jobs as they launch (n / Ctrl-N / d)",
                  self._settings_open_new_jobs,
                  self._settings_open_new_jobs_value),
+                ("Name column: given name / original prompt",
+                 self._settings_name_display, self._settings_name_display_value),
             ]),
             ("PRs", [
                 ("Min PR link confidence", self._settings_pr_confidence),
@@ -15384,6 +15561,20 @@ class Dashboard:
         self.flash_msg = f"Group clustering {state}" + (
             " (sort by group → date)" if reset_sort else ""
         )
+
+    def _settings_name_display(self):
+        self.name_display = "name" if self.name_display == "prompt" else "prompt"
+        prefs = _load_dash_prefs()
+        prefs["name_display"] = self.name_display
+        _save_dash_prefs(prefs)
+        self._rebuild_rows()
+        self.flash_msg = (
+            "Name column: original prompt" if self.name_display == "prompt"
+            else "Name column: given name"
+        )
+
+    def _settings_name_display_value(self):
+        return "original prompt" if self.name_display == "prompt" else "given name"
 
     def _settings_group_clustering_value(self):
         return "on" if self.group_clustering else "off"
@@ -16380,6 +16571,7 @@ def main():
             collapsed_sections=_load_collapsed_sections(),
             pr_by_url=pr_lookup_by_url(cached_prs[0] if cached_prs else {}),
             cluster_groups=_load_group_clustering(),
+            name_display=_load_name_display(),
         )
         if args.render_json:
             safe_rows = []
