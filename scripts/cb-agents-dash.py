@@ -2025,6 +2025,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
         "mem": format_mem_short(mem_map.get(jid)),
         "category": cat,
         "current": jid in current_set,
+        "grouped": False,
         "group_current": False,
         "group_pinned": False,
         "group_name": "",
@@ -2092,6 +2093,7 @@ def prepare_rows(
         member_ids = set(g["jobs"])
         for e in enriched:
             if e["id"] in member_ids:
+                e["grouped"] = group_mode != "state"
                 if not e["group_name"]:
                     e["group_name"] = g["name"]
                 if g.get("current"):
@@ -2234,7 +2236,7 @@ def _propagate_chain_tiers(enriched):
             by_chain.setdefault(m.group(1).strip(), []).append(e)
 
     for steps in by_chain.values():
-        for key in ("pinned", "current"):
+        for key in ("pinned", "current", "grouped", "group_current", "group_pinned"):
             if any(s.get(key) for s in steps):
                 for s in steps:
                     s[key] = True
@@ -2242,11 +2244,9 @@ def _propagate_chain_tiers(enriched):
 
 
 def _tier(e):
-    if e["current"] or e.get("group_current"):
-        return 2
-    if e["pinned"] or e.get("group_pinned"):
-        return 1
-    return 0
+    if e.get("grouped"):
+        return 2 if e.get("group_current") else 1 if e.get("group_pinned") else 0
+    return 2 if e["current"] else 1 if e["pinned"] else 0
 
 
 def _recency(e):
@@ -2487,10 +2487,8 @@ def _jobgroup_header_row(group, members, expanded_groups, expanded_chains=()):
             sum(m["mem_kb"] for m in members if m.get("mem_kb")) or None
         ),
         "category": "",
-        "current": bool(group.get("current"))
-        or any(m.get("current") for m in members),
-        "pinned": bool(group.get("pinned"))
-        or any(m["pinned"] for m in members),
+        "current": bool(group.get("current")),
+        "pinned": bool(group.get("pinned")),
         "all_done": all(m["state"] in TERMINAL_STATES for m in members),
         "selectable": True,
         "indent": 0,
@@ -2884,6 +2882,8 @@ def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
             "id": gid,
             "name": pr_group_label(url, abbrevs, pr_by_url),
             "jobs": [m["id"] for m in members],
+            "current": any(m.get("current") for m in members),
+            "pinned": any(m["pinned"] for m in members),
         }
         header = _jobgroup_header_row(
             pseudo, _hoist_attention_members(members), expanded,
