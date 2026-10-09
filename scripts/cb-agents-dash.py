@@ -1181,6 +1181,7 @@ class VimEditor:
         self._ins_count = None
         self._black_hole = False
         self._keep_black_hole = False
+        self._op_motion_pos = 0
         self._insert_snap = False
         self._rec = None
         self._replaying = False
@@ -1495,9 +1496,9 @@ class VimEditor:
                     break
                 t_ls = e + 1
             t_le = line_end(b, t_ls)
-            self._next_want = _VIM_EOL
             if op:
                 return t_le, "eol"
+            self._next_want = _VIM_EOL
             return (t_le if vis else max(t_ls, t_le - 1)), "excl"
         if k == "^":
             return _vim_first_nonblank(b, c), "excl"
@@ -1540,9 +1541,10 @@ class VimEditor:
         if res is None:
             return None
         t, kind = res
+        if t == c and m[0] in "jkhbB\x7f":
+            return None
         if kind == "line":
-            if t == c and m[0] in "jk":
-                return None
+            self._op_motion_pos = t
             return min(c, t), max(c, t), True
         lo, hi = min(c, t), max(c, t)
         if kind == "incl":
@@ -1806,8 +1808,7 @@ class VimEditor:
             self._apply_op("c", c, min(le, c + cnt), False)
             self._record(p)
         elif k == "S":
-            self._apply_op("c", c, c, True)
-            self._record(p)
+            return self._normal((str(c1) if c1 else "") + "cc")
         elif k in "iIaA":
             if k == "I":
                 i = ls
@@ -1932,6 +1933,8 @@ class VimEditor:
                 self._indent_lines(tgt[0], last, op == "<")
             else:
                 self._apply_op(op, tgt[0], tgt[1], tgt[2])
+                if op == "y" and tgt[2] and self._op_motion_pos < c:
+                    self.cur = self._op_motion_pos
         if op != "y":
             self._record(p)
         return None
@@ -1978,6 +1981,7 @@ class VimEditor:
                     self.mode = "vline"
                     self.anchor, self.cur = rng[0], line_start(b, rng[1])
                 else:
+                    self.mode = "visual"
                     self.anchor, self.cur = rng[0], rng[1] - 1
             return None
         if k in _VIM_MOTION_KEYS:
