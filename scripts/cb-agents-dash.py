@@ -977,7 +977,7 @@ class VimEditor:
 
     Pure: callers feed one character at a time and read back buf / cur /
     mode. feed() returns an action string for things the host must do
-    ("history_prev", "history_next", "help", "search", "cancel", "oldest")
+    ("history_prev", "history_next", "help", "search", "cancel", "oldest", "newest")
     or None.
     """
 
@@ -993,6 +993,7 @@ class VimEditor:
         self.last_find = None
         self.last_change = None
         self.undo = []
+        self.redo = []
         self.anchor = 0
         self.remap_pending = None
         self.remap_time = 0.0
@@ -1123,6 +1124,7 @@ class VimEditor:
         self.undo.append((self.buf, self.cur))
         if len(self.undo) > _VIM_UNDO_MAX:
             del self.undo[0]
+        self.redo.clear()
 
     def _set_reg(self, text, linewise):
         if not self.multiline:
@@ -1382,7 +1384,16 @@ class VimEditor:
         if k == "u":
             if not self.undo:
                 return "oldest"
+            self.redo.append((self.buf, self.cur))
             self.buf, self.cur = self.undo.pop()
+            return None
+        if k == "\x12":  # Ctrl-R
+            if not self.redo:
+                return "newest"
+            self.undo.append((self.buf, self.cur))  # not _snap(): must keep the redo stack
+            if len(self.undo) > _VIM_UNDO_MAX:
+                del self.undo[0]
+            self.buf, self.cur = self.redo.pop()
             return None
         if k == ".":
             self._repeat()
@@ -10676,6 +10687,8 @@ class Dashboard:
                 )
             elif act == "oldest":
                 self.flash_msg = "Already at oldest change"
+            elif act == "newest":
+                self.flash_msg = "Already at newest change"
             if buf != before and act in ("history_prev", "history_next"):
                 vim.buf, vim.cur = before, cur
                 vim.set_text(buf, cur)
@@ -10822,6 +10835,8 @@ class Dashboard:
                             self._copy_editor_text(buf)
                         elif decoded == 32:  # Shift-Space via CSI
                             insert_at(" ")
+                        elif decoded == 18 and vim is not None and vim.mode != "insert":
+                            vim_char("\x12")
                         elif decoded is not None:
                             pass
                         else:
@@ -10841,6 +10856,8 @@ class Dashboard:
                     self._copy_editor_text(buf)
                 elif ch == 23:  # Ctrl-W: delete word left
                     buf, cur = delete_word_left(buf, cur)
+                elif ch == 18 and vim is not None and vim.mode != "insert":
+                    vim_char("\x12")
                 elif vim is not None and vim.mode != "insert" and ch in (
                         127, curses.KEY_BACKSPACE, 8, curses.KEY_LEFT,
                         curses.KEY_RIGHT, curses.KEY_DC):
