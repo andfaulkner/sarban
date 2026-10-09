@@ -4695,7 +4695,7 @@ JIRA_CARD_LINES = 1 + _jira.JIRA_SUMMARY_LINES
 JIRA_FOOTER = (
     " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
     "v=comments  s=status  a=assign  A=me  H=hide  n=implement  L=link job  P=PRs  "
-    "J=jobs  c=current  t=pin  +/-=tier  F=presets  x=collapse  O=open col  "
+    "J=jobs  c=current  t=pin  +/-=tier  F=presets  x=collapse  O=open current  "
     "w=watch  W=watch key  "
     "y/Y=copy key/URL  /=filter  "
     "r=sync  R=full sync  S=settings  ?=help  q=quit"
@@ -7589,21 +7589,22 @@ class Dashboard:
             if self.jira_sort in modes else modes[0]
         self._jira_set_sort(nxt)
 
-    def _action_jira_open_column(self):
-        columns = self._jira_visible_columns()
-        if not columns or not 0 <= self.jira_col < len(columns):
-            self.flash_msg = "Column is empty"
+    def _action_jira_open_current(self):
+        keys = list((self.jira.pins if self.jira else {}).get("current") or [])
+        if not keys:
+            self.flash_msg = "No current ticket - press c to mark one"
             return
-        col = columns[self.jira_col]
-        if not col["cards"]:
-            self.flash_msg = "Column is empty"
-            return
-        n = len(col["cards"])
-        keys = [c["key"] for c in col["cards"]]
-        if not self._confirm(f"Open {n} ticket(s) from {col['title']} in the browser?", keys):
-            return
-        n = open_urls([c["url"] for c in col["cards"]])
-        self.flash_msg = f"Opened {n} ticket(s) in browser"
+        issues = self.jira.cache.get("issues") or {}
+        base_url = _jira.jira_base_url().rstrip("/")
+        urls = [
+            (issues.get(key) or {}).get("url") or "%s/browse/%s" % (base_url, key)
+            for key in keys
+        ]
+        n = open_urls(urls)
+        if len(keys) == 1:
+            self.flash_msg = f"Opened {keys[0]} in browser"
+        else:
+            self.flash_msg = f"Opened {n} current ticket(s) in browser"
 
     def _jira_save_preset_pref(self):
         tokens = _jira.preset_tokens(self.search)
@@ -9185,7 +9186,7 @@ class Dashboard:
         elif ch == ord("x"):
             self._jira_toggle_collapse()
         elif ch == ord("O"):
-            self._action_jira_open_column()
+            self._action_jira_open_current()
         elif ch == curses.KEY_DOWN:
             self._jira_move_row(1)
         elif ch == curses.KEY_UP:
@@ -14097,7 +14098,7 @@ class Dashboard:
                   "remembered across restarts; Esc in the picker clears them"),
             ("x", "Collapse / expand the cursor column to a count strip; click a strip to expand; "
                   "double-click a header to collapse"),
-            ("O", "Open every ticket in the cursor column (confirms)"),
+            ("O", "Open the current 🔥 ticket(s) in the browser"),
             ("w", "Watch / unwatch the ticket(s): keeps a ticket on the board when it is not assigned to you "
                   "(👁 + assignee); unwatching a ticket that is not yours fades it out as a ↷ ghost"),
             ("W", "Watch a ticket by key or Jira URL (validated with one GET)"),
