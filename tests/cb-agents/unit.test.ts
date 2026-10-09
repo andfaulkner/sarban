@@ -2145,6 +2145,7 @@ class FakeDash:
     def _row_height(self, ri, w): return 1
     def _name_overflows(self, row, w): return False
     def _enter_job(self): self.entered = True
+    def _keylog(self, msg): pass
     _is_wheel_down = mod.Dashboard._is_wheel_down
     _BUTTON_BITS = mod.Dashboard._BUTTON_BITS
     _show_group_column = mod.Dashboard._show_group_column
@@ -2896,6 +2897,7 @@ class FakeDash:
     resume_file = "${resumeFile}"
     handoff_exit = False
     scr = None
+    def _keylog(self, msg): pass
 fake = FakeDash()
 fake._open_in_claude = types.MethodType(mod.Dashboard._open_in_claude, fake)
 fake._open_in_claude(row)
@@ -2934,6 +2936,7 @@ class FakeDash:
     scr = None
     rows = [row]
     cursor = 0
+    def _keylog(self, msg): pass
 fake = FakeDash()
 fake._open_in_claude = types.MethodType(mod.Dashboard._open_in_claude, fake)
 fake._enter_job = types.MethodType(mod.Dashboard._enter_job, fake)
