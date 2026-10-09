@@ -960,3 +960,9 @@ Compromise: up to `ACTIVITY_WINDOW_SECS` (90 s) over-count per turn, because the
 turn is extended to now while the job still reads as working. Silent harness-side
 waits with no transcript entry (e.g. a long bash tool call) count only while the tool
 shell / cpu evidence keeps the level active.
+
+## Status - 2026-10-09 - step: ⌥←/⌥→ in the vim prompt editor
+
+Changed (`scripts/cb-agents-dash.py`, `_edit_text`): the vim-mode rule that replays a batched "Esc + NORMAL keys" sequence one key at a time now exempts `ESC b/f/B/F` (iTerm2's ⌥←/⌥→), like it already did for ⌥⌫ and ⌥⏎. Before, ⌥← dropped the editor into NORMAL (so →/⇧→ then stopped one short of the line end) and a second ⌥-arrow in NORMAL was read as Esc and cancelled the new-job prompt.
+
+Verified: `test_dash_editor_vim.py` (+3 in `TestBatchedEscape`), `py_compile`, vitest project `cb-agents` `-t "editor vim"`.
