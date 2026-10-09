@@ -2106,10 +2106,7 @@ def prepare_rows(
     jira_keys=None, cluster_groups=True,
 ):
     """Build display rows from raw job data."""
-    if not cluster_groups:
-        folded_groups = None
-    else:
-        folded_groups = groups
+    folded_groups = groups if cluster_groups else None
     if expanded_chains is None:
         expanded_chains = set()
     if expanded_groups is None:
@@ -5862,6 +5859,7 @@ class Dashboard:
     jira_stale_days = _jira.JIRA_STALE_DAYS
     jira_card_lines = 2
     jira_hide_empty = True
+    group_clustering = True
     jira_notify = True
     jira_sprint_join = True
     _jira_notified = None
@@ -5921,6 +5919,7 @@ class Dashboard:
         self.sort_idx = SORT_MODES.index(sort_key)
         self.group_idx = GROUP_MODES.index(group_mode)
         self.pinned_group_modes = _load_pinned_group_modes()
+        self.group_clustering = _load_group_clustering()
         self._group_label_span = None
         self.cursor = 0
         self.scroll = 0
@@ -13019,7 +13018,7 @@ class Dashboard:
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings (tag colours, icons, columns, grouping cycle, editor mode)"),
+            ("S", "Settings (tag colours, icons, columns, grouping cycle, group clustering, editor mode)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -13067,6 +13066,7 @@ class Dashboard:
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
             ("", "n / Ctrl-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
+            ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
         ]),
         ("PR links", [
             ("L", "Link the selected job(s) to a PR: fuzzy picker (✓ = linked, Enter toggles); paste a PR URL to link one outside the list"),
@@ -13112,7 +13112,7 @@ class Dashboard:
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: idle / blocked / stale jobs (workers not producing output)"),
-            ("S", "Settings (tag colours, icons, columns, grouping cycle, editor mode)"),
+            ("S", "Settings (tag colours, icons, columns, grouping cycle, group clustering, editor mode)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -13204,7 +13204,7 @@ class Dashboard:
                  "(S → Jira → Stale after N days); red ⚑ = blocked"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings — General (tag colours, icons, columns, grouping cycle, PR link confidence, repo abbreviations, editor mode) "
+            ("S", "Settings — General (tag colours, icons, columns, grouping cycle, group clustering, PR link confidence, repo abbreviations, editor mode) "
                   "and Jira (columns: ✓/-/hidden + e edits statuses; rich-description warning; ghost TTL; done window; "
                   "sort within column; stale days; card lines; hide empty columns; sprint join; notifications)"),
             ("m", "Top processes by memory (system-wide)"),
@@ -13740,6 +13740,8 @@ class Dashboard:
                 ("Hide/show columns", self._settings_columns),
                 ("Grouping modes in g cycle", self._settings_group_cycle,
                  self._settings_group_cycle_value),
+                ("Cluster jobs by their group", self._settings_group_clustering,
+                 self._settings_group_clustering_value),
                 ("Min PR link confidence", self._settings_pr_confidence),
                 ("Repo abbreviations", self._settings_repo_abbrevs),
                 ("Editor mode: vim keybindings in multiline prompts",
@@ -14564,6 +14566,27 @@ class Dashboard:
         if _load_claude_user_settings().get("editorMode") in EDITOR_MODES:
             return f"{mode} (from Claude Code settings)"
         return f"{mode} (default)"
+
+    def _settings_group_clustering(self):
+        self.group_clustering = not self.group_clustering
+        prefs = _load_dash_prefs()
+        prefs["group_clustering"] = self.group_clustering
+        _save_dash_prefs(prefs)
+        reset_sort = (
+            SORT_MODES[self.sort_idx] == "group" and not self._show_group_column()
+        )
+        if reset_sort:
+            self.sort_idx = 0
+            self._persist_view_mode()
+        self.selected.clear()
+        self._rebuild_rows()
+        state = "on" if self.group_clustering else "off (members listed flat; Group column shown)"
+        self.flash_msg = f"Group clustering {state}" + (
+            " (sort by group → date)" if reset_sort else ""
+        )
+
+    def _settings_group_clustering_value(self):
+        return "on" if self.group_clustering else "off"
 
     def _settings_jira_hide_empty(self):
         self.jira_hide_empty = not self.jira_hide_empty
