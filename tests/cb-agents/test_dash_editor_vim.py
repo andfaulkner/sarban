@@ -1190,6 +1190,66 @@ class TestEditTextVimNormalModeSafety(unittest.TestCase):
         self.assertEqual(r, "foo baz")
 
 
+class TestBatchedEscape(unittest.TestCase):
+    def _run(self, keys, escapes, **kw):
+        d = _editor([])
+        queue = list(keys)
+        esc = iter(escapes)
+
+        def getch():
+            return queue.pop(0)
+
+        def read_seq():
+            seq, codes = next(esc)
+            d._esc_codes = list(codes)
+            return seq
+
+        d._getch = getch
+        d._read_escape_seq = read_seq
+        d.ungetch = mock.Mock(side_effect=lambda c: queue.insert(0, c))
+        d.flush = mock.Mock()
+        kw.setdefault("editor_mode", "vim")
+        kw.setdefault("multiline", True)
+        with mock.patch.object(dash.curses, "curs_set"), \
+                mock.patch.object(dash.curses, "nonl"), \
+                mock.patch.object(dash.curses, "nl"), \
+                mock.patch.object(dash.curses, "mousemask"), \
+                mock.patch.object(dash.curses, "ungetch", d.ungetch), \
+                mock.patch.object(dash.curses, "flushinp", d.flush):
+            return d, d._edit_text("P", **kw)
+
+    def test_batched_normal_commands_after_esc(self):
+        _, r = self._run([27, 13], [("0dw", [48, 100, 119])], initial="abc def")
+        self.assertEqual(r, "def")
+
+    def test_batched_double_esc_cancels_and_flushes(self):
+        d, r = self._run([27], [("\x1b", [27]), ("", [])], initial="abc")
+        self.assertIsNone(r)
+        d.flush.assert_called()
+
+    def test_batched_double_esc_with_confirm(self):
+        d = None
+        with mock.patch.object(dash.Dashboard, "_confirm", create=True,
+                               return_value=True):
+            d, r = self._run([27], [("\x1b", [27]), ("", [])], initial="abc",
+                             confirm_cancel=True)
+        self.assertIsNone(r)
+        d.flush.assert_called()
+
+    def test_normal_editor_double_esc_cancels(self):
+        d, r = self._run(K("a") + [27], [("\x1b", [27])], editor_mode="normal")
+        self.assertIsNone(r)
+        d.flush.assert_called()
+
+    def test_alt_left_sequence_unchanged(self):
+        _, r = self._run([27, ord("X"), 13], [("[1;3D", [])], initial="abc def")
+        self.assertEqual(r, "abc Xdef")
+
+    def test_alt_backspace_sequence_unchanged(self):
+        _, r = self._run([27, 13], [("\x7f", [127])], initial="abc def")
+        self.assertEqual(r, "abc")
+
+
 class TestInputPromptIgnoresVim(unittest.TestCase):
     def _curses_patches(self):
         return (
