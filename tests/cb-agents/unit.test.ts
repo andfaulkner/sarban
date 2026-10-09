@@ -1824,6 +1824,7 @@ def make(escape_seq=""):
     calls = []
     d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
                               scr=None, flash_msg="")
+    d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._read_escape_seq = lambda: escape_seq
     d._action_rename = lambda: calls.append("rename")
     d._jump_cursor = lambda n: calls.append(("jump", n))
@@ -2532,6 +2533,7 @@ class FakeDash(mod.Dashboard):
         self.cursor = 0; self.scroll = 0; self.flash_msg = ""
         self.zombie_mode = False
         self.reload()
+    def draw(self): pass
 
 # Fake claude --bg: create the job dir the way the daemon would.
 _real_run = mod.subprocess.run
@@ -3538,6 +3540,7 @@ def make(handler):
     calls = []
     d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
                               scr=None, flash_msg="")
+    d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._action_refresh = lambda: calls.append("refresh")
     d._handle = types.MethodType(handler, d)
     return d, calls
