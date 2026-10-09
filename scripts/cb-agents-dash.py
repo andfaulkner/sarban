@@ -6846,6 +6846,7 @@ class Dashboard:
         return sessions, pending, ignored
 
     def reload(self, force_devin=False):
+        cursor_id = self._cursor_row_id()
         self.last_reload = time.monotonic()
         self.sidecar = _helper.load_sidecar(self.sidecar_path)
         devin_archived = _helper.devin_archived_ids(self.sidecar)
@@ -6871,13 +6872,80 @@ class Dashboard:
         self.current = self._read_current()
         self.current_set = set(self.current)
         self.order = read_order(self.jobs_dir)
+        landed_id = self._merge_pending_launches(
+            devin_sessions, devin_archived, cursor_id
+        )
         self._sync_chain_tiers()
         self._sync_chain_groups()
         self.total_jobs = len(self.jobs)
         self._recompute_pr_links()
         self._rebuild_rows()
+        if landed_id:
+            self._select_by_id(landed_id)
         self._start_mem_map()
         self._start_pr_link_scan()
+
+    def _cursor_row_id(self):
+        rows = getattr(self, "rows", None)
+        cursor = getattr(self, "cursor", 0)
+        if rows and 0 <= cursor < len(rows):
+            return rows[cursor].get("id")
+        return None
+
+    def _pending_jobs(self):
+        return [
+            launch["job"]
+            for launch in getattr(self, "_pending_launches", None) or []
+        ]
+
+    def _next_launch_session(self, launch, sessions, archived, taken):
+        """Oldest session this launch could have started, so back-to-back
+        launches resolve in submission order."""
+        candidates = [
+            s for s in sessions
+            if s["id"] not in launch["before"]
+            and s["id"] not in archived and s["id"] not in taken
+        ]
+        if not candidates:
+            return None
+        return min(
+            candidates,
+            key=lambda s: str(
+                s.get("created_at") or s.get("last_activity_at") or ""
+            ),
+        )
+
+    def _land_launch(self, launch, sid):
+        """Record the launch's category and group for the session it
+        became; returns the joined group, if any."""
+        self._pending_launches.remove(launch)
+        if launch["cat"]:
+            self.sidecar.setdefault(sid, {})["category"] = launch["cat"]
+            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        if launch["gid"]:
+            return self._add_job_to_group(launch["gid"], sid)
+        return None
+
+    def _merge_pending_launches(self, sessions, archived, cursor_id):
+        """Keep unresolved placeholders in the fresh job list; a launch whose
+        session is already listed lands instead. Returns the id to select
+        when the cursor was on a placeholder that landed."""
+        launches = getattr(self, "_pending_launches", None)
+        if not launches:
+            return None
+        taken, landed_id = set(), None
+        for launch in list(launches):
+            session = self._next_launch_session(
+                launch, sessions, archived, taken
+            )
+            if session is None:
+                self.jobs.append(launch["job"])
+                continue
+            taken.add(session["id"])
+            self._land_launch(launch, session["id"])
+            if launch["job"]["_id"] == cursor_id:
+                landed_id = session["id"]
+        return landed_id
 
     def _recompute_pr_links(self):
         self.pr_by_url = pr_lookup_by_url(self.prs)
