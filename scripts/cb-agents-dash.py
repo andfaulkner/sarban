@@ -6985,7 +6985,7 @@ class Dashboard:
         self._pending_launches.remove(launch)
         if launch["cat"]:
             self.sidecar.setdefault(sid, {})["category"] = launch["cat"]
-            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+            self._save_sidecar()
         if launch["gid"]:
             return self._add_job_to_group(launch["gid"], sid)
         return None
@@ -8132,7 +8132,7 @@ class Dashboard:
             else:
                 unlinked += 1
         try:
-            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+            self._save_sidecar()
         except OSError as exc:
             self.flash_msg = f"Could not write sidecar: {exc}"
             return None
@@ -10012,7 +10012,7 @@ class Dashboard:
         cat = rest.lstrip(":")
         if cat:
             self.sidecar.setdefault(latest["id"], {})["category"] = cat
-            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+            self._save_sidecar()
         if gid:
             self._add_job_to_group(gid, latest["id"])
         if cat or gid:
@@ -13317,7 +13317,7 @@ class Dashboard:
                 links = list(meta.get("jiraLinks") or [])
                 if link_jira_key not in links:
                     meta["jiraLinks"] = links + [link_jira_key]
-            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+            self._save_sidecar()
         joined = None
         if new_id and group_id:
             joined = self._add_job_to_group(group_id, new_id)
@@ -14378,7 +14378,7 @@ class Dashboard:
             count += 1
 
         _helper.prune_jira_links(self.sidecar, [r["id"] for r in eligible])
-        _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        self._save_sidecar()
         self.selected.clear()
         self.reload(force_devin=True)
         self.flash_msg = f"Archived {count} job(s)"
@@ -14583,7 +14583,7 @@ class Dashboard:
         cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
         if cat_match:
             self.sidecar[jid]["category"] = cat_match.group(1)
-        _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        self._save_sidecar()
         return None
 
     def _write_devin_name(self, jid, new_name):
@@ -14599,7 +14599,7 @@ class Dashboard:
         )
         if problem:
             return problem
-        _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        self._save_sidecar()
         return None
 
     def _rename_chain(self, row):
@@ -14873,7 +14873,7 @@ class Dashboard:
                 pass
 
         if sidecar_dirty:
-            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+            self._save_sidecar()
         self._prune_groups(deleted_ids)
         _helper.prune_pr_links_cache(deleted_ids)
         self.selected.clear()
@@ -16923,7 +16923,7 @@ class Dashboard:
             else:
                 unlinked += 1
         try:
-            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+            self._save_sidecar()
         except OSError as exc:
             self.flash_msg = f"Could not write sidecar: {exc}"
             return None
