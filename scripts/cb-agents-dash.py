@@ -10418,7 +10418,7 @@ class Dashboard:
             lead = "   " if "icon" not in self.hidden_columns else ""
             name = _group_header_name(row)
             if row.get("collapsible") and not row.get("expanded"):
-                attr |= curses.A_DIM
+                attr &= ~curses.A_BOLD
             self._safe_addstr(y, 0, f"{lead}  {name}"[:w], attr)
             return
 
@@ -10431,19 +10431,22 @@ class Dashboard:
             prefix = f"{icon_part}{nest} {tier_glyph(row, self.hidden_columns)}{sel_mark}"
             glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
             text = _chain_header_text(row)
-            # Collapsed headers are dimmed (on top of the cursor's reverse
-            # video) so the accordion's open/shut state reads at a glance,
-            # not just from the arrow glyph.
             attr = curses.A_BOLD if expanded else curses.A_DIM
             if is_cursor:
                 attr |= curses.A_REVERSE
-            glyph_attr = attr | (category_attr("C") or curses.color_pair(C_CYAN))
+            # Name stays full-strength: dim cyan is unreadable off-cursor;
+            # arrow already shows collapsed state.
+            text_attr = (
+                (curses.A_BOLD if expanded else 0)
+                | (curses.A_REVERSE if is_cursor else 0)
+            )
+            glyph_attr = text_attr | (category_attr("C") or curses.color_pair(C_CYAN))
             self._safe_addstr(y, 0, prefix, attr)
             self._safe_addstr(y, display_width(prefix), glyph, glyph_attr)
             x = display_width(prefix) + display_width(glyph)
             self._safe_addstr(
                 y, x, text[:max(0, w - x)],
-                attr | curses.color_pair(C_CYAN)
+                text_attr | curses.color_pair(C_CYAN)
             )
             return
 
