@@ -41,6 +41,7 @@ New jobs
 - [x] Fix Shift-Enter in new job prompt submitting instead of inserting a newline - curses CR->LF translation made Enter and iTerm2's Shift-Enter (bare LF) the same byte; editor now runs with nonl() so LF = newline, CR = submit. `CB_AGENTS_KEYLOG=<file>` logs editor key bytes for future key-encoding debugging
 - [x] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
 - [x] On creating a new job, highlight it immediately when you've submitted it
+- [x] New jobs show a highlighted `starting` placeholder row the instant the prompt is submitted (Devin `n`/Ctrl-N and Claude Ctrl-Alt-N), swapped in place for the real row once it exists - Devin sessions are polled every 0.3s (was 1s + a full reload, ~3s before the row appeared), several launches can be in flight at once (one `_pending_launches` entry each, resolved oldest-first, ignoring sessions that predate the launch), and the landed session is seeded as `working` so it never lands in a collapsed `state:open` section where the cursor would miss it. Placeholder rows can't be opened, selected or acted on until they resolve.
 - [x] When creating a new job, alt-delete should delete entire words.
 - [x] When creating a new job, command-left should go to the start, command-right should go to the end
 - [x] When creating a new job, Shift-Enter inserts a newline (CSI u, xterm and ESC CR encodings); Ctrl-N and Alt-Enter remain as fallbacks
