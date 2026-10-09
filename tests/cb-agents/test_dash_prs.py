@@ -1378,7 +1378,13 @@ class PrActionTests(unittest.TestCase):
         self.d.prs = prs_of(mine=self.mine, review=self.review)
         self.d.rows = dash.build_pr_rows(self.d.prs)
         self.launched = []
-        self.d._launch_job = lambda *a: self.launched.append(a)
+        self.launch_kwargs = []
+
+        def launch(*a, **k):
+            self.launched.append(a)
+            self.launch_kwargs.append(k)
+
+        self.d._launch_job = launch
 
     def test_review_dispatch_uses_skill_when_present(self):
         d = self.d
@@ -1393,6 +1399,21 @@ class PrActionTests(unittest.TestCase):
             self.assertEqual(prompt, f"/review-pr {pr['url']}")
         self.assertEqual(d.selected, set())
         self.assertIn("Dispatched 2", d.flash_msg)
+
+    def test_batch_dispatch_never_opens_the_launched_jobs(self):
+        d = self.d
+        d._confirm = lambda *a, **k: True
+        d._skills = lambda: []
+        d.open_new_jobs = True
+        d.selected = {p["id"] for p in self.mine}
+        d._action_pr_review()
+        self.assertEqual(len(self.launched), 2)
+        self.assertTrue(all(k.get("open_after") is False for k in self.launch_kwargs))
+        self.launch_kwargs.clear()
+        d.selected = {p["id"] for p in self.mine}
+        d._action_pr_fix()
+        self.assertEqual(len(self.launch_kwargs), 2)
+        self.assertTrue(all(k.get("open_after") is False for k in self.launch_kwargs))
 
     def test_review_dispatch_falls_back_to_cb_review(self):
         d = self.d
@@ -1443,7 +1464,7 @@ class PrActionTests(unittest.TestCase):
         d._skills = lambda: []
         d.selected = {p["id"] for p in self.mine}
 
-        def failing(*a):
+        def failing(*a, **k):
             self.launched.append(a)
             d.flash_msg = "Launch failed: boom"
 
