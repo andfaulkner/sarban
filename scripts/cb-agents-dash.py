@@ -13307,27 +13307,32 @@ class Dashboard:
     # ── Settings menu ──────────────────────────────────────────────────
 
     def _action_settings(self):
-        MENU_ITEMS = [
-            ("Customize tag colours", self._settings_tag_colours),
-            ("Customize tag icons", self._settings_tag_icons),
-            ("Hide/show columns", self._settings_columns),
-            ("Min PR link confidence", self._settings_pr_confidence),
-            ("Repo abbreviations", self._settings_repo_abbrevs),
-            ("Jira columns", self._settings_jira_columns),
-            ("Jira: warn before editing rich descriptions",
-             self._settings_jira_rich_warning),
-            ("Jira: ghost TTL", self._settings_jira_ghost_ttl),
-            ("Jira: done window", self._settings_jira_done_days),
-            ("Jira: sort within column", self._settings_jira_sort),
-            ("Jira: stale after N days", self._settings_jira_stale_days),
-            ("Jira: card lines", self._settings_jira_card_lines),
-            ("Jira: hide empty columns", self._settings_jira_hide_empty),
-            ("Jira: add to active sprint on In Progress / In Review",
-             self._settings_jira_sprint_join),
-            ("Jira: notify on watched/pinned ticket changes", self._settings_jira_notify),
-            ("Editor mode: vim keybindings in prompts",
-             self._settings_editor_mode, self._settings_editor_mode_value),
+        SECTIONS = [
+            ("General", [
+                ("Customize tag colours", self._settings_tag_colours),
+                ("Customize tag icons", self._settings_tag_icons),
+                ("Hide/show columns", self._settings_columns),
+                ("Min PR link confidence", self._settings_pr_confidence),
+                ("Repo abbreviations", self._settings_repo_abbrevs),
+                ("Editor mode: vim keybindings in prompts",
+                 self._settings_editor_mode, self._settings_editor_mode_value),
+            ]),
+            ("Jira", [
+                ("Columns", self._settings_jira_columns),
+                ("Warn before editing rich descriptions",
+                 self._settings_jira_rich_warning),
+                ("Ghost TTL", self._settings_jira_ghost_ttl),
+                ("Done window", self._settings_jira_done_days),
+                ("Sort within column", self._settings_jira_sort),
+                ("Stale after N days", self._settings_jira_stale_days),
+                ("Card lines", self._settings_jira_card_lines),
+                ("Hide empty columns", self._settings_jira_hide_empty),
+                ("Add to active sprint on In Progress / In Review",
+                 self._settings_jira_sprint_join),
+                ("Notify on watched/pinned ticket changes", self._settings_jira_notify),
+            ]),
         ]
+        MENU_ITEMS = [item for _, items in SECTIONS for item in items]
         # Items may carry a third element: a callable returning the current
         # value, drawn dimmed after the label and re-read on every repaint so
         # a toggle shows its new state without leaving the menu.
@@ -13338,13 +13343,19 @@ class Dashboard:
             h, w = self.scr.getmaxyx()
             self._safe_addstr(0, 0, " Settings", curses.A_BOLD)
             self._safe_addstr(1, 0, "─" * min(w, 40), curses.A_DIM)
-            for i, item in enumerate(MENU_ITEMS):
-                label = item[0]
-                attr = curses.A_REVERSE if i == sel else 0
-                text = f" {label} "
-                self._safe_addstr(3 + i, 2, text, attr)
-                if len(item) > 2:
-                    self._safe_addstr(3 + i, 2 + len(text) + 1, item[2](), dim)
+            y, i = 3, 0
+            for name, items in SECTIONS:
+                self._safe_addstr(y, 2, f"── {name} ──", dim)
+                y += 1
+                for item in items:
+                    attr = curses.A_REVERSE if i == sel else 0
+                    text = f" {item[0]} "
+                    self._safe_addstr(y, 2, text, attr)
+                    if len(item) > 2:
+                        self._safe_addstr(y, 2 + len(text) + 1, item[2](), dim)
+                    y += 1
+                    i += 1
+                y += 1
             self._safe_addstr(
                 h - 1, 0, " ↑/↓=navigate  Enter=select  Esc/q=back",
                 curses.color_pair(C_DIM) | curses.A_DIM,
