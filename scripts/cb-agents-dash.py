@@ -5305,8 +5305,9 @@ class Dashboard:
         self.jira_vscroll[col_id] = vs
         return vs
 
-    def _jira_draw_segments(self, y, x, segments, base_attr, width):
-        styles = {
+    @staticmethod
+    def _jira_tone_styles():
+        return {
             "bold": curses.A_BOLD, "dim": curses.A_DIM,
             "underline": curses.A_UNDERLINE,
             "red": curses.color_pair(C_RED),
@@ -5314,6 +5315,9 @@ class Dashboard:
             "yellow": curses.color_pair(C_YELLOW),
             "green": curses.color_pair(C_GREEN),
         }
+
+    def _jira_draw_segments(self, y, x, segments, base_attr, width):
+        styles = self._jira_tone_styles()
         used = 0
         for text, style in segments:
             room = width - used
@@ -5322,6 +5326,18 @@ class Dashboard:
             shown = text if _jira.text_width(text) <= room else _jira.fit(text, room)
             self._safe_addstr(y, x + used, shown, base_attr | styles.get(style, 0))
             used += _jira.text_width(shown)
+
+    def _jira_draw_card_line(self, y, x, segments, base_attr, width):
+        """Whole line in one call, then toned segments overdrawn in place."""
+        self._safe_addstr(y, x, "".join(t for t, _ in segments), base_attr)
+        styles = self._jira_tone_styles()
+        used = 0
+        for text, tone in segments:
+            if used >= width:
+                break
+            if tone:
+                self._safe_addstr(y, x + used, text, base_attr | styles.get(tone, 0))
+            used += _jira.text_width(text)
 
     def _draw_jira(self, h, w):
         columns = self._jira_visible_columns()
@@ -5390,7 +5406,7 @@ class Dashboard:
                 lines = ["".join(t for t, _ in seg) for seg in segs]
                 for li, seg in enumerate(segs):
                     if y0 + li < 4 + avail:
-                        self._jira_draw_segments(y0 + li, x0, seg, attr, col_w)
+                        self._jira_draw_card_line(y0 + li, x0, seg, attr, col_w)
                 links = card.get("links") or {}
                 if links.get("prs"):
                     label, url = links["prs"][0]

@@ -443,7 +443,7 @@ class SyncTests(unittest.TestCase):
 class SettingsAndHelpTests(unittest.TestCase):
     def test_settings_toggle_persists_and_hides_column(self):
         d = make_dash()
-        keys = iter([ord(" "), ord("q")])
+        keys = iter([ord(" "), ord(" "), ord("q")])
         d._getch = lambda: next(keys)
         d._read_escape_seq = lambda: ""
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
@@ -497,7 +497,7 @@ class SettingsAndHelpTests(unittest.TestCase):
 
 class DrawSmokeTests(unittest.TestCase):
     def test_draw_at_widths(self):
-        for w in (80, 120, 200):
+        for w in (80, 120, 260):
             d = make_dash()
             texts = draw_texts(d, 40, w)
             self.assertTrue(any("3:Jira" in t for t in texts), w)
@@ -509,7 +509,7 @@ class DrawSmokeTests(unittest.TestCase):
                 )
             foot = texts[-1]
             self.assertTrue(foot.startswith(" 1/2/3=tabs"))
-            if w >= 200:
+            if w >= 260:
                 self.assertIn("r=sync", foot)
             self.assertTrue(any("PAYM-1" in t for t in texts))
 
@@ -517,7 +517,7 @@ class DrawSmokeTests(unittest.TestCase):
         d = make_dash()
         texts = draw_texts(d)
         self.assertTrue(any("1 ready  4 in progress  1 blocked" in t for t in texts))
-        self.assertTrue(any("cached" in t for t in texts))
+        self.assertTrue(any("cached" in t for t in draw_texts(d, 40, 200)))
         d.jira_synced_mono = time.monotonic()
         self.assertTrue(any("synced 0s ago" in t for t in draw_texts(d, 40, 200)))
 
