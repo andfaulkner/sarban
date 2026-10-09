@@ -2993,6 +2993,22 @@ def launch_queued(entry, jobs_dir, sidecar_path):
     return jid, err
 
 
+def settle_queue_dependents(jobs_dir, qid, jid):
+    """Entries chained behind a launched one now wait on the real job; when
+    the launch could not be identified they get an error instead."""
+    behind = f"{QUEUE_PREFIX}{qid}"
+    if jid:
+        rewrite_queue_after(jobs_dir, behind, jid)
+        return
+    for dep in read_queue(jobs_dir):
+        if dep["after"] == behind:
+            set_queue_error(
+                jobs_dir, dep["id"],
+                "launched, but the new session could not be identified; "
+                "chained entries need a new parent",
+            )
+
+
 def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
                launch=None, status=None):
     """One watcher pass -> [(qid, outcome, detail)] events for the log."""
@@ -3033,19 +3049,8 @@ def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
             enqueue(jobs_dir, {**claimed, "error": err})
             events.append((qid, "error", err))
             continue
-        dependents = f"{QUEUE_PREFIX}{qid}"
-        if jid:
-            rewrite_queue_after(jobs_dir, dependents, jid)
-            events.append((qid, "launched", jid))
-            continue
-        for dep in read_queue(jobs_dir):
-            if dep["after"] == dependents:
-                set_queue_error(
-                    jobs_dir, dep["id"],
-                    "launched, but the new session could not be identified; "
-                    "chained entries need a new parent",
-                )
-        events.append((qid, "launched", "session not identified"))
+        settle_queue_dependents(jobs_dir, qid, jid)
+        events.append((qid, "launched", jid or "session not identified"))
     return events
 
 

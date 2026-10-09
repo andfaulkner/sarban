@@ -6270,6 +6270,15 @@ def job_action_entries(row, n_selected):
             ("Unlink PR from job", "L", "_action_link_pr", ()),
             ("Collapse back to the job", "←", "_collapse_chain_at_cursor", ()),
         ]
+    if kind == ROW_QUEUED:
+        return [
+            ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
+            ("View queued prompt", "i", "_action_view_prompt", ()),
+            ("Queue another job after this one…", "A", "_action_queue_after", ()),
+            ("Queue a Devin session after this one…", "N",
+             "_action_queue_after_devin", ()),
+            ("Remove from queue", "x", "_action_kill", ()),
+        ]
     tier = [
         ("Toggle current 🔥", "c", "_action_current", ()),
         ("Toggle pin 📌", "t", "_action_pin", ()),
@@ -6316,6 +6325,11 @@ def job_action_entries(row, n_selected):
     entries.append(("Link to a PR…", "L", "_action_link_pr", ()))
     if not is_chain:
         entries.append(("Duplicate (same prompt)", "d", "_action_duplicate", ()))
+        entries.append(("Run a job after this one…", "A", "_action_queue_after", ()))
+        entries.append((
+            "Run a Devin session after this one…", "N",
+            "_action_queue_after_devin", (),
+        ))
     entries.extend(tier)
     entries.append((
         "New group from this chain…" if is_chain else "New group from this job…",
@@ -14158,6 +14172,11 @@ class Dashboard:
                   "Settings › Open new jobs opens it straight away)"),
             ("Ctrl-Alt-N", "New background job (Claude)"),
             ("d", "Duplicate: relaunch with the same prompt"),
+            ("A", "Queue a background job (Claude) to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains another step"),
+            ("N", "Same, as a Devin session"),
+            ("Enter (on a queued row)", "Launch it now without waiting"),
+            ("x (on a queued row)", "Remove it from the queue"),
+            ("", "Queued jobs live in queue.json next to pins.json; a detached `cb agents-cli queue-watch` process polls the parent every 5s and launches the job when it is done/failed/stopped, has written its final answer, or has sat idle and unchanged for 2 min (blocked jobs are waited on); `cb agents-cli queue` lists them"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
             ("↑ (in editor, empty)", "Recall prior prompts (↓ back toward newest)"),
@@ -14336,12 +14355,14 @@ class Dashboard:
             sections.reverse()
         if not (name or "").strip():
             sections = [s for s in sections if s[0] != "Name"]
-        self._show_text_modal(f" {sections[0][0]} — {row['id'][:8]}", sections)
+        self._show_text_modal(
+            f" {sections[0][0]} — {row['id'][:8]}", sections, copy_text=prompt
+        )
 
-    def _show_text_modal(self, title, sections):
+    def _show_text_modal(self, title, sections, copy_text=None):
         """Scrollable read-only modal over (heading, text) sections; y copies
-        the first section."""
-        prompt = sections[0][1]
+        `copy_text` (default: the first section)."""
+        prompt = sections[0][1] if copy_text is None else copy_text
         top = 2
         scroll = 0
         lines_for = {}
