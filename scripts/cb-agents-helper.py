@@ -69,6 +69,50 @@ def env_value(key):
     return os.environ.get(key) or read_env_file(workspace_env_path()).get(key, "")
 
 
+USERNAME_KEY = "username"
+
+
+def write_env_values(path, updates):
+    """Set KEY=VALUE lines in a dotenv file in place, appending keys it lacks.
+    Comments, blank lines and other keys are left untouched."""
+    path = Path(path)
+    created = not path.exists()
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        lines = []
+    pending = dict(updates)
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key = stripped.split("=", 1)[0].strip()
+        if key in pending:
+            lines[i] = f"{key}={pending.pop(key)}"
+    lines += [f"{k}={v}" for k, v in pending.items()]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    if created:
+        path.chmod(0o600)
+
+
+def username():
+    """Shared handle (GitHub / Slack / elsewhere) from env or .env; '' when unset."""
+    return env_value(USERNAME_KEY).strip().lstrip("@")
+
+
+def save_username(value, path=None):
+    """Write username= to .env, also filling github_username= when it is unset.
+    Returns the sorted list of keys written."""
+    path = path or workspace_env_path()
+    value = value.strip().lstrip("@")
+    updates = {USERNAME_KEY: value}
+    if value and not read_env_file(path).get("github_username"):
+        updates["github_username"] = value
+    write_env_values(path, updates)
+    return sorted(updates)
+
+
 # ── Chain regex ─────────────────────────────────────────────────────────────
 
 CHAIN_RE = re.compile(r"^(.*) Chain \[(\d+)/(\d+)\]\s*(.*)")

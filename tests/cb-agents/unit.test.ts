@@ -25,6 +25,7 @@ const DASH_EDITOR_VIM_TESTS = join(__dirname, "test_dash_editor_vim.py");
 const DASH_EDITOR_UNICODE_TESTS = join(__dirname, "test_dash_editor_unicode.py");
 const DASH_EDITOR_FLICKER_TESTS = join(__dirname, "test_dash_editor_flicker.py");
 const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
+const DASH_USERNAME_TESTS = join(__dirname, "test_dash_username.py");
 const DASH_GROUP_PICKER_TESTS = join(__dirname, "test_dash_group_picker.py");
 const DASH_ACTIONS_MENU_TESTS = join(__dirname, "test_dash_actions_menu.py");
 const DASH_VIEW_MODE_TESTS = join(__dirname, "test_dash_view_mode.py");
@@ -1073,6 +1074,12 @@ describe("dash", () => {
   it("settings menu unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_SETTINGS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("username setting unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_USERNAME_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

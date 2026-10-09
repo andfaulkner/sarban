@@ -1040,3 +1040,21 @@ Review thread (`scripts/cb-agents-helper.py`, `launch_queued`): the queue watche
 - [x] Dash writes go through `_save_sidecar` / `_save_groups`, which re-read under the lock and fold in entries added since the last `reload()`; `_sidecar_seen` / `_groups_seen` snapshots keep the dash's own pops and ungroups from being resurrected - `9ebccc2`, `b66faa6`
 
 Verified: `test_dash_queue.py` (tmp-file / round-trip, lock held across both watcher writes), `test_dash_groups.py` (`SharedMetaWriteTests`: merge, deletion respected, group merge, rename adopts merged jobs, removal respected), vitest project `cb-agents` (197) - `72ac16f`, `ff33d24`.
+
+## Status - 2026-10-10 - step: Username setting
+
+Changed (`scripts/cb-agents-dash.py`, `scripts/cb-agents-helper.py`): Settings
+(`S`) gets a first "Username (GitHub / Slack handle)" row showing the saved
+value (or "not set"). Enter prompts (Esc cancels, blank clears) and saves
+`username=` into the workspace `.env` (honours `CB_AGENTS_ENV_FILE`), also
+filling `github_username=` when that is unset. New helpers `write_env_values`
+(in-place dotenv update, comments/other keys untouched, new files mode 0600),
+`username`, `save_username`. `.env.example` and CLAUDE.md updated.
+
+`scripts/setup/setup.sh` `setup_env` now updates `.env` in place via
+`env_get`/`env_set` (`scripts/setup/_env-utils.sh`) instead of rewriting it
+with four keys, so existing keys and comments survive; it also prompts for
+`username` and `slack_user_id`. Tests: vitest project `setup-env`.
+
+Verified: `test_dash_username.py` (new), `test_dash_settings.py` (indices
+shifted for the new first item).

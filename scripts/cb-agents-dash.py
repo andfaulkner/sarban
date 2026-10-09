@@ -14977,7 +14977,7 @@ class Dashboard:
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings (tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column)"),
+            ("S", "Settings (username, tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -15099,7 +15099,7 @@ class Dashboard:
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: idle / blocked / stale jobs (workers not producing output)"),
-            ("S", "Settings (tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column)"),
+            ("S", "Settings (username, tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -15849,6 +15849,8 @@ class Dashboard:
     def _action_settings(self):
         SECTIONS = [
             ("General", [
+                ("Username (GitHub / Slack handle)", self._settings_username,
+                 self._settings_username_value),
                 ("Customize tag colours", self._settings_tag_colours),
                 ("Customize tag icons", self._settings_tag_icons),
                 ("Hide/show columns", self._settings_columns),
@@ -16691,6 +16693,27 @@ class Dashboard:
         _save_dash_prefs(prefs)
         self._rebuild_rows()
         self.flash_msg = f"Card lines: {nxt}"
+
+    def _settings_username(self):
+        value = self._input_prompt(
+            "Username (GitHub / Slack handle; saved to .env)",
+            allow_empty=True, initial=_helper.username(),
+        )
+        if value is None:
+            return
+        try:
+            written = _helper.save_username(value)
+        except OSError as exc:
+            self.flash_msg = f"Could not save username: {exc}"
+            return
+        self.flash_msg = (
+            f"Saved {', '.join(written)} to {workspace_env_path()}"
+            if value.strip() else "Cleared username in .env"
+        )
+
+    @staticmethod
+    def _settings_username_value():
+        return _helper.username() or "not set"
 
     def _settings_editor_mode(self):
         prefs = _load_dash_prefs()
