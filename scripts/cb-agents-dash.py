@@ -5217,12 +5217,12 @@ class Dashboard:
     def _jira_strip_width(col):
         return max(3, len(str(len(col["cards"]))) + 2)
 
-    def _jira_layout(self, w):
-        """([(col_index, x0, width)], has_left, has_right) for width w."""
+    def _jira_packer(self, w):
+        """pack(first) -> [(col_index, x0, width)] for the visible columns, or None."""
         columns = self._jira_visible_columns()
         n = len(columns)
         if not n:
-            return [], False, False
+            return None
         normal = [c for c in columns if not c.get("collapsed")]
         strips = sum(self._jira_strip_width(c) for c in columns if c.get("collapsed"))
         col_w = 0
@@ -5232,20 +5232,25 @@ class Dashboard:
                 min(_jira.JIRA_COL_MAX, (w - (n - 1) - strips) // len(normal)),
             )
 
-        def width_of(ci):
-            col = columns[ci]
-            return self._jira_strip_width(col) if col.get("collapsed") else col_w
-
         def pack(first):
             slots, x = [], 0
             for ci in range(first, n):
-                cw = width_of(ci)
+                col = columns[ci]
+                cw = self._jira_strip_width(col) if col.get("collapsed") else col_w
                 if slots and x + cw > w:
                     break
                 slots.append((ci, x, cw))
                 x += cw + 1
             return slots
 
+        return pack
+
+    def _jira_layout(self, w):
+        """([(col_index, x0, width)], has_left, has_right) for width w."""
+        pack = self._jira_packer(w)
+        if pack is None:
+            return [], False, False
+        n = len(self._jira_visible_columns())
         cursor = max(0, min(self.jira_col, n - 1))
         first = max(0, min(self.jira_hscroll, n - 1))
         if cursor < first:
@@ -7239,8 +7244,9 @@ class Dashboard:
                 if payload > 0:
                     self.jira_col = max(self.jira_col, new_first)
                 else:
-                    last = self._jira_pack_last(w, new_first)
-                    self.jira_col = min(self.jira_col, last)
+                    self.jira_col = min(
+                        self.jira_col, self._jira_packer(w)(new_first)[-1][0]
+                    )
                 self._jira_layout(w)
             elif kind == "header":
                 col = columns[payload]
