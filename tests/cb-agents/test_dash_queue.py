@@ -38,6 +38,7 @@ _env_patch = mock.patch.dict(os.environ, {
     "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_links.name) / "pr-links.json"),
     "CB_AGENTS_PROMPT_HISTORY": str(Path(_tmp_links.name) / "prompt-history.json"),
 })
+real_ensure_queue_watcher = helper.ensure_queue_watcher
 _watcher_patch = mock.patch.object(helper, "ensure_queue_watcher")
 ensure_watcher = None
 
@@ -433,26 +434,9 @@ class LaunchQueuedTests(TempDirCase):
 
 
 class EnsureWatcherTests(TempDirCase):
-    def ensure(self):
-        spawn = mock.Mock()
-        spawned = helper.ensure_queue_watcher(
-            self.jobs_dir, self.sidecar, self.archive_dir, spawn=spawn
-        )
-        return spawned, spawn
-
-    def real_ensure(self, spawn):
-        # the module-wide patch hides the real function
-        return _watcher_patch.temp_original(
-            self.jobs_dir, self.sidecar, self.archive_dir, spawn=spawn
-        )
-
-    def setUp(self):
-        super().setUp()
-        self.real = _watcher_patch.temp_original
-
     def call(self):
         spawn = mock.Mock()
-        spawned = self.real(
+        spawned = real_ensure_queue_watcher(
             self.jobs_dir, self.sidecar, self.archive_dir, spawn=spawn
         )
         return spawned, spawn
@@ -929,7 +913,7 @@ class QueuedRowActionTests(DashBase):
         ensure_watcher.reset_mock()
         self.d.reload()
         ensure_watcher.assert_called_once_with(
-            self.jobs_dir, self.sidecar, self.archive_dir
+            self.jobs_dir, self.d.sidecar_path, self.archive_dir
         )
 
 
