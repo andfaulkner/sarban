@@ -576,7 +576,7 @@ class MouseTests(unittest.TestCase):
         draw_texts(d)
         d._jira_modal = mock.Mock()
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
-            d._on_mouse(26, 6, curses.BUTTON1_CLICKED)
+            d._on_mouse(26, 8, curses.BUTTON1_CLICKED)
         self.assertEqual((d.jira_col, d.jira_row["progress"]), (1, 1))
         d._jira_modal.assert_called_once_with("PAYM-3")
         opener.assert_not_called()
