@@ -12,6 +12,8 @@ import importlib.util
 import json
 import os
 import re
+import subprocess
+import sys
 import tempfile
 import types
 import unittest
@@ -608,6 +610,140 @@ class JobGroupHeaderDrawTests(unittest.TestCase):
         name_attr = self.attr_for(calls, "Grp")
         self.assertNotEqual(name_attr & dash.curses.A_BOLD, 0)
         self.assertEqual(name_attr & dash.curses.A_DIM, 0)
+
+
+class HeaderTierGlyphTests(unittest.TestCase):
+    CHAIN_JOBS = [
+        job("k1", "Alpha [1/2] one", "2026-01-01T01:00:00Z"),
+        job("k2", "Alpha [2/2] two", "2026-01-01T02:00:00Z"),
+    ]
+
+    def setUp(self):
+        self.prefs = Path(tempfile.mkdtemp()) / "prefs.json"
+        self._orig = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig
+
+    def group_header(self, flags=None, pins=()):
+        rows = rows_for(
+            groups=[{**group("g1", "Grp", ["j2", "j4"]), **(flags or {})}],
+            pins=pins,
+        )
+        return next(r for r in rows if r["kind"] == dash.ROW_JOBGROUP_HEADER)
+
+    def chain_header(self, **kw):
+        rows = rows_for(jobs=self.CHAIN_JOBS, **kw)
+        return next(r for r in rows if r["kind"] == dash.ROW_CHAIN_HEADER)
+
+    def test_group_header_glyphs(self):
+        cases = {
+            "current": self.group_header({"current": True}),
+            "pinned": self.group_header({"pinned": True}),
+            "member_pinned": self.group_header(pins=["j2"]),
+            "none": self.group_header(),
+        }
+        glyphs = {"current": "🔥", "pinned": "📌", "member_pinned": "📌"}
+        widths = set()
+        for name, header in cases.items():
+            text = dash.format_row_plain(header)
+            for glyph in ("🔥", "📌"):
+                self.assertEqual(glyph in text, glyphs.get(name) == glyph, name)
+            widths.add(dash.display_width(text[: text.index("▸") + 1]))
+        self.assertEqual(len(widths), 1)
+
+    def test_group_header_glyph_hidden_with_pin_column(self):
+        header = self.group_header({"current": True})
+        text = dash.format_row_plain(header, hidden={"pin"})
+        self.assertNotIn("🔥", text)
+        self.assertNotIn("📌", text)
+
+    def test_chain_header_glyphs(self):
+        pinned = self.chain_header(pins=["k1"])
+        self.assertIs(pinned["kind"], dash.ROW_CHAIN_HEADER)
+        self.assertTrue(pinned["pinned"])
+        self.assertIn("📌", dash.format_row_plain(pinned))
+        current = self.chain_header(current_set={"k1"})
+        self.assertIn("🔥", dash.format_row_plain(current))
+        plain = dash.format_row_plain(self.chain_header())
+        self.assertNotIn("🔥", plain)
+        self.assertNotIn("📌", plain)
+        self.assertEqual(
+            dash.display_width(plain[: plain.index("▸") + 1]),
+            dash.display_width(
+                dash.format_row_plain(pinned)[: dash.format_row_plain(pinned).index("▸") + 1]
+            ),
+        )
+
+    def draw(self, d, kind):
+        d.hidden_columns = set()
+        d.scr = RecScr()
+        d.goto(kind)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._draw_row(0, 100, d.rows[d.cursor], is_cursor=False, is_sel=False)
+        return d.scr.calls
+
+    def assert_glyph_drawn(self, d, kind, header_glyph):
+        calls = self.draw(d, kind)
+        self.assertTrue(any("🔥" in t or "📌" in t for _, t, _ in calls))
+        first_x, first_text, _ = calls[0]
+        glyph_x = next(x for x, t, _ in calls if header_glyph in t)
+        self.assertEqual(glyph_x, first_x + dash.display_width(first_text))
+        self.assertNotEqual(glyph_x, first_x + len(first_text))
+        d.hidden_columns = {"pin"}
+        d.scr = RecScr()
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._draw_row(0, 100, d.rows[d.cursor], is_cursor=False, is_sel=False)
+        self.assertFalse(any("🔥" in t or "📌" in t for _, t, _ in d.scr.calls))
+
+    def test_group_header_drawn_with_glyph(self):
+        d = FakeDash(JOBS, [{**group("g1", "Grp", ["j2", "j4"]), "current": True}])
+        calls = self.draw(d, dash.ROW_JOBGROUP_HEADER)
+        self.assertTrue(any("🔥" in t for _, t, _ in calls))
+        self.assert_glyph_drawn(d, dash.ROW_JOBGROUP_HEADER, dash.JOBGROUP_HEADER_GLYPH)
+
+    def test_chain_header_drawn_with_glyph(self):
+        d = FakeDash(self.CHAIN_JOBS, [])
+        d.pins = ["k1"]
+        d.pin_set = {"k1"}
+        d._rebuild_rows()
+        self.assert_glyph_drawn(d, dash.ROW_CHAIN_HEADER, dash.CHAIN_HEADER_GLYPH)
+
+    def test_read_current(self):
+        jobs_dir = Path(tempfile.mkdtemp())
+        self.assertEqual(dash.read_current(jobs_dir), [])
+        (jobs_dir / "current.json").write_text("{bad")
+        self.assertEqual(dash.read_current(jobs_dir), [])
+        (jobs_dir / "current.json").write_text('["a"]')
+        self.assertEqual(dash.read_current(jobs_dir), ["a"])
+
+    def test_render_mode_reads_current_json(self):
+        jobs_dir = Path(tempfile.mkdtemp())
+        for jid, name, created in (
+            ("aaaaaaaa", "Cur job", "2026-01-01T01:00:00Z"),
+            ("bbbbbbbb", "Other job", "2026-01-01T02:00:00Z"),
+        ):
+            (jobs_dir / jid).mkdir()
+            (jobs_dir / jid / "state.json").write_text(json.dumps({
+                "name": name, "state": "done",
+                "createdAt": created, "updatedAt": created,
+            }))
+        (jobs_dir / "current.json").write_text('["aaaaaaaa"]')
+        env = {
+            **os.environ,
+            "CB_AGENTS_JOBS_DIR": str(jobs_dir),
+            "CB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
+        }
+        out = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"),
+             "--render", "--color", "never"],
+            env=env, capture_output=True, text=True, check=True,
+        ).stdout.splitlines()
+        cur = next(l for l in out if "aaaaaaaa" in l)
+        other = next(l for l in out if "bbbbbbbb" in l)
+        self.assertRegex(cur, r"\bC \s")
+        self.assertNotRegex(other, r"\bC \s")
 
 
 class RealDash(dash.Dashboard):
