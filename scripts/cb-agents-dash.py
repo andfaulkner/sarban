@@ -5569,6 +5569,137 @@ def fix_job_category(categories):
     return FIX_CATEGORY if FIX_CATEGORY in (categories or ()) else ""
 
 
+def _job_row_finished(row):
+    if row.get("kind") == ROW_CHAIN_HEADER:
+        return bool(row.get("all_done"))
+    return row.get("state") in TERMINAL_STATES
+
+
+def job_action_entries(row, n_selected):
+    """Actions-menu entries (label, key, method, args) for the Jobs tab."""
+    if row is None:
+        return []
+    kind = row.get("kind")
+    if n_selected > 0:
+        return [
+            ("Link to a PR…", "L", "_action_link_pr", ()),
+            ("Toggle current 🔥", "c", "_action_current", ()),
+            ("Toggle pin 📌", "t", "_action_pin", ()),
+            ("Promote tier", "+", "_action_tier", (1,)),
+            ("Demote tier", "-", "_action_tier", (-1,)),
+            ("New group from selection…", "G", "_action_new_group", ()),
+            ("Add to a group…", "Ctrl-G", "_action_add_to_group", ()),
+            ("Stop", "K", "_action_stop", ()),
+            ("Archive", "a", "_action_archive", ()),
+            ("Delete", "x", "_action_kill", ()),
+            ("Copy names", "y", "_action_copy", ()),
+        ]
+    if kind == ROW_SEPARATOR:
+        return []
+    if kind == ROW_GROUP_HEADER:
+        if not row.get("collapsible"):
+            return []
+        return [("Expand / collapse", "click", "_toggle_group", (row["group_id"],))]
+    if kind == ROW_JOB_PR:
+        return [
+            ("Open PR in browser", "Enter", "_open_job_pr", (row,)),
+            ("Unlink PR from job", "L", "_action_link_pr", ()),
+            ("Collapse back to the job", "←", "_collapse_chain_at_cursor", ()),
+        ]
+    tier = [
+        ("Toggle current 🔥", "c", "_action_current", ()),
+        ("Toggle pin 📌", "t", "_action_pin", ()),
+        ("Promote tier", "+", "_action_tier", (1,)),
+        ("Demote tier", "-", "_action_tier", (-1,)),
+    ]
+    if kind == ROW_JOBGROUP_HEADER:
+        return [
+            ("Expand / collapse group", "Enter / e", "_toggle_expand", ()),
+            ("Rename group…", "Ctrl-R", "_action_rename", ()),
+            *tier,
+            ("New job in this group…", "n", "_action_new_job", ()),
+            ("New Devin session in this group…", "Ctrl-N", "_action_new_devin", ()),
+            ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
+        ]
+    if kind != ROW_CHAIN_HEADER and kind not in JOB_ROW_KINDS:
+        return []
+    is_chain = kind == ROW_CHAIN_HEADER
+    entries = []
+    if is_chain:
+        entries.append(("Expand / collapse chain", "Enter / e", "_toggle_expand", ()))
+    else:
+        open_label = (
+            "Resume Devin session" if row.get("backend") == "devin"
+            else "Open in Claude"
+        )
+        entries.append((open_label, "Enter", "_enter_job", ()))
+        entries.append(("Peek at transcript", "v", "_peek_job", ()))
+        entries.append(("Show full name", "w", "_action_toggle_full_name", ()))
+        if row.get("prs"):
+            entries.append(
+                ("Expand / collapse linked PRs", "e", "_toggle_expand", ())
+            )
+            entries.append(
+                ("Open linked PRs in browser", "P", "_action_open_job_prs", ())
+            )
+    entries.append(("Link to a PR…", "L", "_action_link_pr", ()))
+    if not is_chain:
+        entries.append(("Duplicate (same prompt)", "d", "_action_duplicate", ()))
+    entries.extend(tier)
+    entries.append((
+        "New group from this chain…" if is_chain else "New group from this job…",
+        "G", "_action_new_group", (),
+    ))
+    entries.append(("Add to a group…", "Ctrl-G", "_action_add_to_group", ()))
+    entries.append((
+        "Rename chain…" if is_chain else "Rename…", "Ctrl-R", "_action_rename", (),
+    ))
+    finished = _job_row_finished(row)
+    live = not finished or (not is_chain and (
+        bool(row.get("mem_kb"))
+        or (row.get("backend") == "devin" and bool(row.get("pid")))
+    ))
+    if live:
+        entries.append(("Stop", "K", "_action_stop", ()))
+    if finished:
+        entries.append(("Archive", "a", "_action_archive", ()))
+    entries.append(("Delete", "x", "_action_kill", ()))
+    entries.append(("Copy chain name" if is_chain else "Copy name", "y", "_action_copy", ()))
+    return entries
+
+
+def pr_action_entries(row, targets):
+    """Actions-menu entries (label, key, method, args) for the PRs tab."""
+    if row is not None and row.get("kind") == ROW_PR_JOB and not targets:
+        return [
+            ("Open job in Claude", "Enter", "_action_pr_open", ()),
+            ("Peek at transcript", "v", "_peek_pr_job", ()),
+            ("Unlink job from this PR", "L", "_action_pr_link_job", ()),
+            ("New fix job for the PR…", "n", "_action_pr_fix", ()),
+            ("Open the PR's Slack thread", "s", "_action_pr_open_slack", ()),
+            ("Collapse back to the PR", "←", "_collapse_pr_at_cursor", ()),
+        ]
+    if not targets:
+        return []
+    entries = [("Open in browser", "Enter / o", "_action_pr_open", ())]
+    if any(t.get("slack_permalink") for t in targets):
+        entries.append(("Open Slack review thread", "s", "_action_pr_open_slack", ()))
+    if any(not t.get("is_issue") for t in targets):
+        entries.append(("Dispatch AI review…", "R", "_action_pr_review", ()))
+        entries.append(("New fix job…", "n", "_action_pr_fix", ()))
+    entries.append(("Link a job…", "L", "_action_pr_link_job", ()))
+    if len(targets) == 1 and targets[0].get("job_count"):
+        entries.append(("Expand / collapse linked jobs", "e", "_toggle_pr_expand", ()))
+    entries.extend([
+        ("Toggle current 🔥", "c", "_action_pr_current", ()),
+        ("Toggle pin 📌", "t", "_action_pr_pin", ()),
+        ("Promote tier", "+", "_action_pr_tier", (1,)),
+        ("Demote tier", "-", "_action_pr_tier", (-1,)),
+        ("Copy URL(s)", "y", "_action_pr_copy", ()),
+    ])
+    return entries
+
+
 class Dashboard:
     # Exit code that signals the bash wrapper to run the resume command.
     EXIT_HANDOFF = 42
@@ -8991,6 +9122,8 @@ class Dashboard:
             self._action_pr_open()
         elif ch == ord("e"):
             self._toggle_pr_expand()
+        elif ch == ord("."):
+            self._action_menu()
         elif ch == ord("E"):
             self._action_pr_expand_all()
         elif ch == curses.KEY_LEFT:
@@ -9117,6 +9250,8 @@ class Dashboard:
             )
         elif ch == ord("b"):
             self._action_pick_group_mode()
+        elif ch == ord("."):
+            self._action_menu()
         elif ch == ord("e"):
             self._toggle_expand()
         elif ch == ord("E"):
@@ -10057,13 +10192,13 @@ class Dashboard:
             foot = JIRA_FOOTER
         elif self.tab == TAB_PRS:
             foot = (
-                " 1/2=tabs  ↑/↓=nav  Space=sel  Enter/o=open  "
+                " 1/2=tabs  .=actions  ↑/↓=nav  Space=sel  Enter/o=open  "
                 "c=current  t=pin  +/-=tier  O=open to-review  R=AI review  n=fix  "
                 "y=copy  e/E=jobs  L=link job  /=filter  r=re-fetch  ?=help  q=quit"
             )
         else:
             foot = (
-                " 1/2=tabs  /=search  s=sort  g=group  e/E=expand  w=full name  n=new  ^n=devin  "
+                " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n=new  ^n=devin  "
                 "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  K=stop  "
                 "x=delete  r=refresh  ?=help  q=quit"
             )
@@ -11089,6 +11224,60 @@ class Dashboard:
         "Ctrl-Y=copy prompt · ↑ (empty)=prior prompts · [CAT] prefix sets category · /skill autocompletes · "
         "Esc=cancel"
     )
+
+    def _action_menu(self):
+        """
+        .: command palette listing every action that applies to the row
+        under the cursor (or the selection); Enter runs the chosen one.
+        """
+        row = self.rows[self.cursor] if self.rows and self.cursor < len(self.rows) else None
+        if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
+            targets = self._pr_targets()
+            entries = pr_action_entries(row, targets)
+            if not entries:
+                self.flash_msg = "Select a PR first"
+                return
+            if len(targets) > 1:
+                title = f"Actions — {len(targets)} PRs selected"
+            elif targets:
+                title = "Actions — " + self._pr_label(targets[0])
+            else:
+                title = "Actions — job " + str(row.get("name", ""))
+        else:
+            n_sel = len(self.selected)
+            entries = job_action_entries(row, n_sel)
+            if not entries:
+                self.flash_msg = "Nothing to act on here"
+                return
+            name = str(row.get("name", ""))
+            kind = row.get("kind")
+            if n_sel:
+                title = f"Actions — {n_sel} selected"
+            elif kind == ROW_CHAIN_HEADER:
+                title = "Actions — ⛓ " + name
+            elif kind == ROW_JOBGROUP_HEADER:
+                title = "Actions — group " + name
+            elif kind == ROW_JOB_PR:
+                title = "Actions — PR " + name
+            else:
+                title = "Actions — " + name
+        title = fit_cells(title, 60)
+        lw = max(display_width(e[0]) for e in entries)
+
+        def label(e):
+            pad = " " * (lw - display_width(e[0]))
+            return [
+                (e[0] + pad, 0),
+                (f"  {e[1]}", curses.color_pair(C_DIM) | curses.A_DIM),
+            ]
+
+        choice = self._fuzzy_pick(
+            title, entries, label, lambda e: f"{e[0]} {e[1]}",
+            footer=" Type to filter  ↑/↓=move  Enter=run  Esc=cancel",
+        )
+        if choice is None:
+            return
+        getattr(self, choice[2])(*choice[3])
 
     def _action_new_job(self):
         """
@@ -12622,6 +12811,7 @@ class Dashboard:
             ("PgUp / PgDn", "Page up / down"),
             ("Home / End", "Jump to first / last PR"),
             ("Enter / o / click", "Open the PR in the browser"),
+            (".", "Actions menu for the selected PR(s) — or the job row under the cursor — with hotkeys; type to filter, Enter runs it"),
             ("O", "Open every PR awaiting your review (confirms first)"),
             ("R", "Dispatch an AI review job (/review-pr if installed, else /cb:review) — confirms first"),
             ("n", "New job to fix the PR (/fix-pr-checks if installed, else /cb:address-review): one PR opens the prompt editor pre-filled, a selection confirms and launches one job each; the job is linked to the PR (category FIX when registered)"),
@@ -12718,6 +12908,7 @@ class Dashboard:
             ("+ / -", "Promote / demote: regular → pinned → current"),
         ]),
         ("Manage jobs", [
+            (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Enter runs it"),
             ("Space", "Select for a bulk action"),
             ("n", "New background job"),
             ("Ctrl-N", "New Devin session (interactive)"),
