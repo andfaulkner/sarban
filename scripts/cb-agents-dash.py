@@ -11778,6 +11778,7 @@ class Dashboard:
                         buf, cur = vim.buf, vim.cur
                         if act != "cancel":
                             continue
+                        self._flush_keys()
                     if seq == "":
                         if not confirm_cancel or buf.strip() == "":
                             self._flush_keys()
