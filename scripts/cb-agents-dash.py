@@ -117,6 +117,8 @@ ROW_JOBGROUP_MEMBER = "jobgroup_member"
 ROW_SEPARATOR = "separator"
 ROW_JOB_PR = "job_pr"
 JOB_ROW_KINDS = (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
+KEY_MOVE_UP = curses.KEY_MAX + 1
+KEY_MOVE_DOWN = curses.KEY_MAX + 2
 BTN_CELLS = 4  # expand/collapse name button: space + "[+]"
 
 # Plain 1-cell glyph (not an emoji) so libc wcwidth and the terminal agree.
@@ -414,6 +416,16 @@ def read_current(jobs_dir):
             return json.load(f)
     except (json.JSONDecodeError, OSError):
         return []
+
+
+def read_order(jobs_dir):
+    """Job ids in order.json (manual order, top to bottom); [] when missing or corrupt."""
+    try:
+        with open(jobs_dir / "order.json") as f:
+            order = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return []
+    return order if isinstance(order, list) else []
 
 
 # Column-header layout for the job table. Concatenated labels must render the
@@ -5745,6 +5757,8 @@ def job_action_entries(row, n_selected):
         ("Toggle pin 📌", "t", "_action_pin", ()),
         ("Promote tier", "+", "_action_tier", (1,)),
         ("Demote tier", "-", "_action_tier", (-1,)),
+        ("Move up", "Ctrl-↑", "_action_move", (-1,)),
+        ("Move down", "Ctrl-↓", "_action_move", (1,)),
     ]
     if kind == ROW_JOBGROUP_HEADER:
         return [
@@ -5962,6 +5976,7 @@ class Dashboard:
         self.collapsed_pr_groups = _load_collapsed_pr_groups()
         self.collapsed_sections = _load_collapsed_sections()
         self.groups = []
+        self.order = []
         self.flash_msg = ""
         self.rows = []
         self.total_jobs = 0
@@ -6098,6 +6113,18 @@ class Dashboard:
         """Read current.json from the jobs directory."""
         return read_current(self.jobs_dir)
 
+    def _write_order(self, ids):
+        known = {j["_id"] for j in self.jobs}
+        ids = [i for i in ids if i in known]
+        try:
+            with open(self.jobs_dir / "order.json", "w") as f:
+                json.dump(ids, f)
+        except OSError as exc:
+            self.flash_msg = f"Could not write order.json: {exc}"
+            return False
+        self.order = ids
+        return True
+
     def _write_current(self, ids):
         """Write current.json to the jobs directory."""
         with open(self.jobs_dir / "current.json", "w") as f:
@@ -6138,6 +6165,7 @@ class Dashboard:
         self.groups = _helper.read_groups(self.jobs_dir)
         self.current = self._read_current()
         self.current_set = set(self.current)
+        self.order = read_order(self.jobs_dir)
         self._sync_chain_tiers()
         self._sync_chain_groups()
         self.total_jobs = len(self.jobs)
@@ -8896,9 +8924,24 @@ class Dashboard:
                 pr_by_url=self.pr_by_url,
                 jira_keys=self.jira_keys_by_job,
                 cluster_groups=self.group_clustering,
+                manual_order=self.order,
             )
         self._settle_cursor()
         self._clamp_scroll()
+
+    def _sorted_job_ids(self, sort_key):
+        """Every job id in on-screen sort order; unfiltered so jobs a search
+        hides keep their place."""
+        return [
+            e["id"] for e in sorted_enriched_jobs(
+                self.jobs, self.sidecar, self.pin_set, sort_key, "",
+                self.current_set, self.mem_map, self.groups,
+                GROUP_MODES[self.group_idx], self.pr_links_by_job,
+                self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
+                self.activity_map, self.pr_by_url, self.jira_keys_by_job,
+                self.order, self.group_clustering,
+            )
+        ]
 
     def _pr_jobs_by_id(self):
         if not self.pr_links_by_pr:
@@ -9225,18 +9268,36 @@ class Dashboard:
     @staticmethod
     def decode_csi_arrow(seq):
         """
-        Decode a shifted up/down arrow ("[1;2A" / "[1;2B") into the
-        KEY_SR / KEY_SF constants ncurses uses for them. Terminals whose
-        terminfo lacks the shifted-arrow capabilities leak the raw
-        sequence through instead, so decode it here too. Returns None for
-        anything else.
+        Decode a modified up/down arrow ("[1;5A" etc). Ctrl-arrows leak
+        through as "[1;5A" when terminfo lacks kUP5/kDN5, and Cmd arrives as
+        "[1;9A" from terminals that report Super; both become KEY_MOVE_*.
+        Shift-arrows become KEY_SR / KEY_SF. Returns None for anything else.
         """
         m = re.match(r"\[1;(\d+)([AB])$", seq)
         if not m:
             return None
-        if not (int(m.group(1)) - 1) & 1:  # modifier bitmask: Shift is bit 0
-            return None
-        return curses.KEY_SR if m.group(2) == "A" else curses.KEY_SF
+        mods = int(m.group(1)) - 1  # bitmask: Shift 1, Alt 2, Ctrl 4, Super/Meta 8
+        up = m.group(2) == "A"
+        if mods & (4 | 8):
+            return KEY_MOVE_UP if up else KEY_MOVE_DOWN
+        if mods & 1:
+            return curses.KEY_SR if up else curses.KEY_SF
+        return None
+
+    @staticmethod
+    def translate_move_key(ch):
+        """Map ncurses' extended Ctrl-↑/↓ keycodes (kUP5/kDN5) to KEY_MOVE_*."""
+        if ch <= 255:
+            return ch
+        try:
+            name = curses.keyname(ch)
+        except (ValueError, OverflowError, AttributeError, curses.error):
+            return ch
+        if name == b"kUP5":
+            return KEY_MOVE_UP
+        if name == b"kDN5":
+            return KEY_MOVE_DOWN
+        return ch
 
     def _handle_prs_key(self, ch):
         nrows = len(self.rows)
@@ -9347,6 +9408,7 @@ class Dashboard:
                 return True
             ch = decoded  # dispatch as the control byte below
 
+        ch = self.translate_move_key(ch)
         if ch in (ord("1"), ord("2"), ord("3"), ord("["), ord("]")):
             if ch == ord("1"):
                 self._switch_tab(TAB_JOBS)
@@ -9376,6 +9438,10 @@ class Dashboard:
             self._jump_cursor(JUMP_ROWS)
         elif ch in (21, curses.KEY_SR):  # Ctrl-U / Shift+↑
             self._jump_cursor(-JUMP_ROWS)
+        elif ch == KEY_MOVE_UP:
+            self._action_move(-1)
+        elif ch == KEY_MOVE_DOWN:
+            self._action_move(1)
         elif ch == curses.KEY_NPAGE:
             h, _ = self.scr.getmaxyx()
             self._move_cursor(h - ROWS_Y - 2)
@@ -12387,6 +12453,89 @@ class Dashboard:
             return None
         row = self.rows[self.cursor]
         return row if row["kind"] == ROW_JOBGROUP_HEADER else None
+
+    def _move_block_ids(self, row):
+        if row["kind"] == ROW_CHAIN_HEADER:
+            return list(row["step_ids"])
+        if row["kind"] == ROW_JOBGROUP_HEADER:
+            return list(row["member_ids"])
+        return [row["id"]]
+
+    def _move_target_row(self, delta):
+        """(row, why): first row past the cursor row, in direction delta, at
+        its indent or shallower; nested rows and decoration are skipped."""
+        indent = self.rows[self.cursor].get("indent", 0)
+        i = self.cursor + delta
+        while 0 <= i < len(self.rows):
+            r = self.rows[i]
+            if r["kind"] in (ROW_SEPARATOR, ROW_JOB_PR) or r.get("indent", 0) > indent:
+                i += delta
+                continue
+            if r["kind"] == ROW_GROUP_HEADER:
+                return None, "Can't move past the section"
+            if r.get("indent", 0) < indent:
+                return None, "Jobs stay inside their group"
+            return r, ""
+        return None, "Already at the " + ("top" if delta < 0 else "bottom")
+
+    def _action_move(self, delta):
+        """
+        Ctrl-↑/↓: move the row under the cursor (job, chain or group block)
+        one slot within its importance tier, then switch to sort:manual so
+        the order is kept in order.json.
+        """
+        if self.selected:
+            self.flash_msg = "Move works on one row — deselect first"
+            return
+        if not self.rows or self.cursor >= len(self.rows):
+            return
+        row = self.rows[self.cursor]
+        kind = row["kind"]
+        if kind == ROW_CHAIN_STEP:
+            self.flash_msg = "Chain steps keep their step order"
+            return
+        if kind not in (
+            ROW_JOB, ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER, ROW_JOBGROUP_MEMBER
+        ):
+            return
+        target, why = self._move_target_row(delta)
+        if target is None:
+            self.flash_msg = why
+            return
+        if not row.get("indent", 0):
+            tier = 2 if row.get("current") else 1 if row.get("pinned") else 0
+            target_tier = (
+                2 if target.get("current") else 1 if target.get("pinned") else 0
+            )
+            if tier != target_tier:
+                self.flash_msg = (
+                    f"{self.TIER_NAMES[tier].capitalize()} jobs stay "
+                    f"{'above' if tier > target_tier else 'below'} "
+                    f"{self.TIER_NAMES[target_tier]} ones"
+                )
+                return
+
+        block = self._move_block_ids(row)
+        target_block = self._move_block_ids(target)
+        ids = self._sorted_job_ids(SORT_MODES[self.sort_idx])
+        ids = [i for i in ids if i not in block]
+        spots = [ids.index(i) for i in target_block if i in ids]
+        if not spots:
+            return
+        at = min(spots) if delta < 0 else max(spots) + 1
+        ids[at:at] = block
+        if not self._write_order(ids):
+            return
+        word = "up" if delta < 0 else "down"
+        if SORT_MODES[self.sort_idx] != "manual":
+            self.sort_idx = SORT_MODES.index("manual")
+            self._persist_view_mode()
+            self.flash_msg = f"Moved {word} · sort is now manual (s/Tab cycles)"
+        else:
+            self.flash_msg = f"Moved {word}"
+        self._rebuild_rows()
+        self._select_by_id(row["id"])
+        self._clamp_scroll()
 
     def _action_tier(self, delta):
         """
