@@ -3115,7 +3115,8 @@ def name_from_prompt(prompt, max_len=60):
     Derive a job name from a prompt: the first non-empty line with
     bullet/whitespace noise and [image: …] markers removed, first letter
     capitalised, trailing period dropped, and truncated on a word
-    boundary to max_len (the dashboard truncates names there). A prompt
+    boundary to max_len (None = no cap; the dashboard truncates names at
+    60). A prompt
     that is only image markers is named after its first image; a blank
     prompt returns "Untitled job".
     """
@@ -3134,7 +3135,7 @@ def name_from_prompt(prompt, max_len=60):
         line = "Image: " + os.path.basename(images[0])
     if line[0].isalpha():
         line = line[0].upper() + line[1:]
-    if len(line) <= max_len:
+    if max_len is None or len(line) <= max_len:
         return line
     cut = line[: max_len - 1]
     if " " in cut:
@@ -3156,6 +3157,24 @@ def split_category(name):
     if rest[0].isalpha():
         rest = rest[0].upper() + rest[1:]
     return m.group(1).upper(), rest
+
+
+def full_job_name(job, name):
+    """
+    Untruncated name for a job whose stored name was cut at creation
+    (name_from_prompt's max_len, trailing "…"): the first line of the
+    job's intent (its first prompt), re-prefixed with the name's
+    category. Returns name unchanged when it isn't truncated, the job
+    has no intent, or it was renamed so the intent no longer matches.
+    """
+    intent = job.get("intent") if isinstance(job, dict) else None
+    if not name or not name.endswith("…") or not intent:
+        return name
+    cat, stem = split_category(name[:-1])
+    _, long = split_category(name_from_prompt(intent, max_len=None))
+    if long == "Untitled job" or not long.startswith(stem):
+        return name
+    return f"[{cat}] {long}" if cat else long
 
 
 def format_row_plain(row, max_name=55, hidden=None, show_group=False):
