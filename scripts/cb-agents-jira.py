@@ -45,6 +45,14 @@ JIRA_EXPAND_LINES = 12
 JIRA_COMMENTS_MAX = 25
 JIRA_COMMENTS_TTL_SECS = 300
 JIRA_DESC_CONFLICT_SECS = 600
+JIRA_EDITMETA_TTL_SECS = 3600
+JIRA_RADIO_MAX = 6
+JIRA_MODAL_DESC_LINES = 6
+JIRA_PRIORITY_DEFAULT = ["Blocker", "Critical", "Major", "Standard", "Minor", "Trivial"]
+JIRA_FIXED_FIELDS = ("summary", "status", "assignee", "priority", "labels", "parent", "description")
+JIRA_MODAL_SKIP = frozenset(
+    {"issuetype", "comment", "attachment", "issuelinks", "timetracking", "worklog"}
+)
 
 # Cloudbeds site custom fields: Flagged = multicheckboxes ("Impediment"),
 # Sprint = gh-sprint, Feature Flag = text. Overridable in the columns file.
@@ -369,6 +377,20 @@ class JiraClient:
         )
         return status, data
 
+    def editmeta(self, key):
+        status, data, _ = self.get(
+            "/rest/api/2/issue/%s/editmeta" % urllib.parse.quote(key, safe="")
+        )
+        if status == 200 and isinstance(data, dict) and isinstance(data.get("fields"), dict):
+            return status, data["fields"]
+        return status, None
+
+    def update_fields(self, key, body):
+        status, data, _ = self.put(
+            "/rest/api/2/issue/" + urllib.parse.quote(key, safe=""), body
+        )
+        return status, data
+
     def transitions(self, key):
         status, data, _ = self.get(
             "/rest/api/2/issue/%s/transitions" % urllib.parse.quote(key, safe="")
@@ -489,6 +511,9 @@ def normalize_issue(raw, field_ids=None, base_url=JIRA_BASE_URL_DEFAULT, now=Non
         "flagged": bool(flagged) if isinstance(flagged, list) else False,
         "feature_flag": feature_flag if isinstance(feature_flag, str) else "",
         "description": description if isinstance(description, str) else "",
+        "custom": {
+            fid: value for fid, value in fields.items() if fid.startswith("customfield_")
+        },
         "url": "%s/browse/%s" % (base_url.rstrip("/"), key),
         "fetched_at": iso_utc(_now_value(now)),
     }
@@ -637,6 +662,235 @@ def comments_fresh(entry, now, ttl=JIRA_COMMENTS_TTL_SECS):
         return False
     fetched = parse_jira_time(entry.get("fetched_at"))
     return fetched is not None and now - fetched <= ttl
+
+
+def editmeta_key(issue):
+    return "%s/%s" % (issue["project"], issue["type"])
+
+
+def editmeta_fresh(entry, now, ttl=JIRA_EDITMETA_TTL_SECS):
+    return comments_fresh(entry, now, ttl)
+
+
+def widget_for(field_id, meta):
+    ops = meta.get("operations")
+    if ops is None or ops == []:
+        return "readonly"
+    schema = meta.get("schema") or {}
+    kind = schema.get("type")
+    custom = schema.get("custom") or ""
+    if kind == "priority":
+        return "radio"
+    if kind == "option":
+        return "radio" if len(meta.get("allowedValues") or []) <= JIRA_RADIO_MAX else "picker"
+    if kind == "array":
+        items = schema.get("items")
+        if items == "option":
+            return "checkboxes"
+        if items == "string":
+            return "labels"
+        return "readonly"
+    if kind == "string":
+        if not custom or custom.endswith(":textfield"):
+            return "text"
+        return "readonly"
+    if kind == "number":
+        return "number"
+    return "readonly"
+
+
+def option_list(meta):
+    return [
+        {"id": str(v.get("id")), "value": v.get("value") or v.get("name") or ""}
+        for v in meta.get("allowedValues") or [] if isinstance(v, dict)
+    ]
+
+
+def _fixed_descriptors(meta_fields):
+    meta_fields = meta_fields or {}
+    prio_meta = meta_fields.get("priority") or {}
+    names = [
+        v.get("name") for v in prio_meta.get("allowedValues") or []
+        if isinstance(v, dict) and v.get("name")
+    ] or list(JIRA_PRIORITY_DEFAULT)
+
+    def desc(fid, name, widget, **extra):
+        meta = meta_fields.get(fid) or {}
+        out = {
+            "id": fid, "name": meta.get("name") or name, "widget": widget, "options": [],
+            "required": bool(meta.get("required")), "fixed": True, "readonly_reason": "",
+        }
+        out.update(extra)
+        return out
+
+    return [
+        desc("summary", "Summary", "text"),
+        desc("status", "Status", "status"),
+        desc("assignee", "Assignee", "assignee"),
+        desc("priority", "Priority", "radio", options=[{"id": n, "value": n} for n in names]),
+        desc("labels", "Labels", "labels"),
+        desc("parent", "Parent", "readonly", readonly_reason="(read-only)"),
+        desc("description", "Description", "description"),
+    ]
+
+
+def editable_fields(meta_fields, field_ids=None):
+    descs = _fixed_descriptors(meta_fields)
+    for fid, meta in (meta_fields or {}).items():
+        if fid in JIRA_FIXED_FIELDS or fid in JIRA_MODAL_SKIP or not isinstance(meta, dict):
+            continue
+        widget = widget_for(fid, meta)
+        reason = ""
+        if meta.get("operations") in (None, []):
+            reason = "(read-only)"
+        elif widget == "readonly":
+            reason = "(edit in browser)"
+        descs.append({
+            "id": fid, "name": meta.get("name") or fid, "widget": widget,
+            "options": option_list(meta) if widget in ("radio", "picker", "checkboxes") else [],
+            "required": bool(meta.get("required")), "fixed": False,
+            "readonly_reason": reason,
+        })
+    return descs
+
+
+def extra_fields_for(descs):
+    skip = set(JIRA_BASE_FIELDS) | {"status", "assignee", "parent"}
+    return sorted(d["id"] for d in descs if d["id"] not in skip)
+
+
+def raw_display(value):
+    if value is None:
+        return ""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return str(value)
+    if isinstance(value, (int, float)):
+        return str(int(value)) if float(value).is_integer() else str(value)
+    if isinstance(value, dict):
+        for name in ("value", "name", "displayName", "key", "id"):
+            if value.get(name) is not None:
+                return raw_display(value[name])
+        return ""
+    if isinstance(value, list):
+        return ", ".join(raw_display(v) for v in value)
+    return str(value)
+
+
+def current_value(issue, desc):
+    fid = desc["id"]
+    if fid == "summary":
+        return issue["summary"]
+    if fid == "status":
+        return issue["status"]
+    if fid == "assignee":
+        return (issue.get("assignee") or {}).get("displayName") or "Unassigned"
+    if fid == "priority":
+        return issue["priority"]
+    if fid == "labels":
+        return list(issue["labels"])
+    if fid == "parent":
+        parent = issue.get("parent")
+        return "%s  %s" % (parent["key"], parent["summary"]) if parent else ""
+    if fid == "description":
+        return issue["description"]
+    raw = (issue.get("custom") or {}).get(fid)
+    widget = desc["widget"]
+    if widget == "checkboxes":
+        return sorted(str(v["id"]) for v in raw or [] if isinstance(v, dict) and "id" in v)
+    if widget in ("radio", "picker"):
+        return str(raw["id"]) if isinstance(raw, dict) and "id" in raw else None
+    if widget == "text":
+        return raw if isinstance(raw, str) else ""
+    if widget == "number":
+        return raw if isinstance(raw, (int, float)) and not isinstance(raw, bool) else None
+    if widget == "labels":
+        return [v for v in raw or [] if isinstance(v, str)]
+    return raw_display(raw)
+
+
+def display_value(desc, value):
+    widget = desc["widget"]
+    if widget in ("checkboxes", "radio", "picker"):
+        names = {o["id"]: o["value"] for o in desc.get("options") or []}
+        ids = value if isinstance(value, list) else ([] if value is None else [value])
+        return ", ".join(names.get(i, str(i)) for i in ids)
+    if widget == "labels":
+        return ", ".join(value or [])
+    if widget == "number":
+        return raw_display(value)
+    if value is None:
+        return ""
+    return value if isinstance(value, str) else raw_display(value)
+
+
+def parse_number(text):
+    text = (text or "").strip()
+    if not text:
+        return None
+    number = float(text)
+    if not math.isfinite(number):
+        raise ValueError("not a number")
+    return int(number) if number.is_integer() else number
+
+
+def parse_labels(text):
+    out = []
+    for token in re.split(r"[,\s]+", text or ""):
+        token = token.strip()
+        if token and token not in out:
+            out.append(token)
+    return out
+
+
+def build_update_body(pending, descs, original):
+    by_id = {d["id"]: d for d in descs}
+    fields, update = {}, {}
+    for fid, value in pending.items():
+        desc = by_id.get(fid)
+        if desc is None:
+            continue
+        widget = desc["widget"]
+        if widget == "text":
+            fields[fid] = value if fid == "summary" else (value or None)
+        elif widget == "number":
+            fields[fid] = value
+        elif widget in ("radio", "picker"):
+            key = "name" if fid == "priority" else "id"
+            fields[fid] = None if value is None else {key: value}
+        elif widget == "checkboxes":
+            fields[fid] = [{"id": v} for v in value]
+        elif widget == "labels":
+            orig = (original or {}).get(fid) or []
+            ops = [{"add": x} for x in value if x not in orig]
+            ops += [{"remove": x} for x in orig if x not in value]
+            if ops:
+                update[fid] = ops
+        elif widget == "description":
+            fields[fid] = value
+    body = {}
+    if fields:
+        body["fields"] = fields
+    if update:
+        body["update"] = update
+    return body
+
+
+def error_field_ids(data):
+    errors = data.get("errors") if isinstance(data, dict) else None
+    return list(errors) if isinstance(errors, dict) else []
+
+
+def field_error_text(status, data, descs):
+    errors = data.get("errors") if isinstance(data, dict) else None
+    messages = data.get("errorMessages") if isinstance(data, dict) else None
+    has_message = isinstance(messages, list) and messages and messages[0]
+    if isinstance(errors, dict) and errors and not has_message:
+        fid, msg = next(iter(errors.items()))
+        name = next((d["name"] for d in descs if d["id"] == fid), fid)
+        return "%s: %s" % (name, msg)
+    return write_error_message(status, data)
 
 
 # ── Wiki markup rendering ───────────────────────────────────────────────────
