@@ -7268,7 +7268,7 @@ class Dashboard:
         if self._jira_sprint_join_session is None:
             ok = self._confirm(
                 f"Add {key} to the active sprint? (Cloudbeds convention for In Progress / In Review)",
-                ['Yes for this session; S → "Jira: add to active sprint" changes the default'],
+                ['Yes for this session; S → Jira → "Add to active sprint" changes the default'],
             )
             self._jira_sprint_join_session = bool(ok)
             if not ok:
@@ -12798,9 +12798,9 @@ class Dashboard:
             ("A", "Assign to me (confirms when several are selected)"),
             ("H", "Hide a ghost or Done ticket until it changes on Jira"),
             ("", "Moving a ticket to In Progress / In Review adds it to the project's active sprint "
-                 "(asks once per session; S → \"Jira: add to active sprint\" toggles; a failure only flashes)"),
+                 "(asks once per session; S → Jira → \"Add to active sprint\" toggles; a failure only flashes)"),
             ("", "Keep-visible 1: a ticket that leaves your board stays for this session (↷ ghost)"),
-            ("", f"Keep-visible 2: after a restart it stays for the ghost TTL ({_jira.JIRA_GHOST_TTL_MINS} min default; S → Jira: ghost TTL)"),
+            ("", f"Keep-visible 2: after a restart it stays for the ghost TTL ({_jira.JIRA_GHOST_TTL_MINS} min default; S → Jira → Ghost TTL)"),
             ("", "Keep-visible 3: H hides it now; it comes back only when the ticket changes"),
         ]),
         ("Jobs & PRs", [
@@ -12826,16 +12826,17 @@ class Dashboard:
             ("W", "Watch a ticket by key or Jira URL (validated with one GET)"),
             ("", "Notifications: a status or assignee change on a watched / pinned / current ticket between "
                  "two syncs raises one desktop notification per ticket per 10 min (terminal-notifier, else "
-                 "osascript); CB_AGENTS_JIRA_NOTIFY=0 or S → \"Jira: notify…\" silences them"),
-            ("", "Sort within a column: S → \"Jira: sort within column\" or click sort: in the title row "
+                 "osascript); CB_AGENTS_JIRA_NOTIFY=0 or S → Jira → \"Notify…\" silences them"),
+            ("", "Sort within a column: S → Jira → \"Sort within column\" or click sort: in the title row "
                  "(rank / priority / updated / created; 🔥 then 📌 always first)"),
             ("", "Colours: key red = Blocker/Critical, yellow = Major, dim = Minor/Trivial; "
                  "age dim < 2d, yellow > 7d; ◷ + red age = In Progress / In Review untouched for N days "
-                 "(S → Jira: stale after N days); red ⚑ = blocked"),
+                 "(S → Jira → Stale after N days); red ⚑ = blocked"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings (Jira columns: ✓/-/hidden + e edits statuses; rich-description warning; "
-                  "ghost TTL; done window; sort within column; stale days; card lines; hide empty columns; sprint join; notifications; editor mode)"),
+            ("S", "Settings — General (tag colours, icons, columns, PR link confidence, repo abbreviations, editor mode) "
+                  "and Jira (columns: ✓/-/hidden + e edits statuses; rich-description warning; ghost TTL; done window; "
+                  "sort within column; stale days; card lines; hide empty columns; sprint join; notifications)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
