@@ -10074,9 +10074,9 @@ class Dashboard:
             self._action_link_pr()
         elif ch == ord("P"):
             self._action_open_job_prs()
-        elif ch == ord("n"):
+        elif ch in (ord("n"), 14):
             self._action_new_devin()
-        elif ch == 14:
+        elif ch == KEY_NEW_CLAUDE:
             self._action_new_job()
         elif ch == ord("d"):
             self._action_duplicate()
@@ -11070,7 +11070,7 @@ class Dashboard:
             )
         else:
             foot = (
-                " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n=devin  ^n=new job  "
+                " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=devin  ^⌥n=claude  "
                 "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  K=stop  "
                 "x=delete  r=refresh  ?=help  q=quit"
             )
@@ -12205,7 +12205,7 @@ class Dashboard:
 
     def _action_new_job(self):
         """
-        Ctrl-N: launch a new background job without leaving the dashboard.
+        Ctrl-Alt-N: launch a new background job without leaving the dashboard.
         One step: the prompt (required, multiline) - see _edit_and_launch.
         """
         self._edit_and_launch("New job — prompt")
@@ -13996,7 +13996,7 @@ class Dashboard:
             ("t/p (on header)", "Pin / unpin the group itself (members untouched)"),
             ("c, +/- (on header)", "Mark the group itself current (members untouched)"),
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
-            ("", "n / Ctrl-N / d with a group highlighted: the new job joins that group"),
+            ("", "n / Ctrl-N / Ctrl-Alt-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
             ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
         ]),
@@ -14027,9 +14027,9 @@ class Dashboard:
         ("Manage jobs", [
             (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Enter runs it"),
             ("Space", "Select for a bulk action"),
-            ("n", "New Devin session (runs in tmux; Enter opens it — "
+            ("n / Ctrl-N", "New Devin session (runs in tmux; Enter opens it — "
                   "Settings › Open new jobs opens it straight away)"),
-            ("Ctrl-N", "New background job (Claude)"),
+            ("Ctrl-Alt-N", "New background job (Claude)"),
             ("d", "Duplicate: relaunch with the same prompt"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
@@ -14117,6 +14117,7 @@ class Dashboard:
         ("Jobs & PRs", [
             ("n", "New job \"Implement <KEY>\" with the ticket as the prompt (editor pre-filled; a selection confirms and launches one job each); the job is linked to the ticket"),
             ("Ctrl-N", "Same, as a Devin session (cursor ticket)"),
+            ("Ctrl-Alt-N", "Same as n (Claude), for symmetry with the Jobs tab"),
             ("L", "Link / unlink a job to the ticket(s): fuzzy job picker, ✓ = linked; stored in the jobs sidecar"),
             ("P", "Open the PR(s) linked to the ticket(s) in the browser"),
             ("J", "Jump to the Jobs tab filtered to jira:<KEY>"),
@@ -14798,7 +14799,7 @@ class Dashboard:
                  self._settings_group_clustering_value),
                 ("Editor mode: vim keybindings in multiline prompts",
                  self._settings_editor_mode, self._settings_editor_mode_value),
-                ("Open new jobs as they launch (n / Ctrl-N / d)",
+                ("Open new jobs as they launch (n / Ctrl-N / Ctrl-Alt-N / d)",
                  self._settings_open_new_jobs,
                  self._settings_open_new_jobs_value),
                 ("Name column: given name / original prompt",
