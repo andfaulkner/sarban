@@ -5140,6 +5140,7 @@ def _sync_channel(store, name, token, user_id, now, api_get):
     oldest = last_ts if last_ts and float(last_ts) > floor else f"{floor:.6f}"
     newest = last_ts
     cursor = ""
+    complete = False
     for _ in range(SLACK_HISTORY_MAX_PAGES):
         params = {"channel": entry["id"], "oldest": oldest, "limit": 200}
         if cursor:
@@ -5175,9 +5176,14 @@ def _sync_channel(store, name, token, user_id, now, api_get):
             }
         cursor = (data.get("response_metadata") or {}).get("next_cursor") or ""
         if not data.get("has_more") or not cursor:
+            complete = True
             break
-    # history is newest-first: only advance once every page was read
-    entry["last_ts"] = newest
+    # History is newest-first, so advancing last_ts after a sync that ran out
+    # of its page budget would skip the older pages for good: only advance
+    # once every page was read, and let the next sync pick up where this one
+    # stopped.
+    if complete:
+        entry["last_ts"] = newest
     return ""
 
 
@@ -5824,7 +5830,8 @@ def scan_transcript_pr_urls(path, offset):
     """
     (new PR URLs, new offset) for the transcript at `path`. Claude .jsonl
     files are read incrementally from `offset`; Devin .json files are
-    rewritten wholesale, so their size is the only change signal.
+    rewritten wholesale, so `offset` is their last seen size and a matching
+    size skips the parse. Pass 0 to force a full parse.
     """
     path = str(path)
     try:
@@ -5905,8 +5912,11 @@ def _scan_devin_job(job, entry):
     path = find_devin_transcript(sid)
     if not path:
         return None
-    offset = entry.get("offset", 0) if entry.get("path") == path else 0
-    new, size = scan_transcript_pr_urls(path, offset)
+    # Devin rewrites its .json transcript wholesale, so a rewrite that lands
+    # on the same byte length looks unchanged to a size check. Re-parse it
+    # every time instead: the URL set is unioned with `old`, so that is
+    # idempotent, and this path only runs while sessions.db is unreadable.
+    new, size = scan_transcript_pr_urls(path, 0)
     return {"path": path, "offset": size,
             "urls": list(dict.fromkeys(old + new))}
 
@@ -9574,6 +9584,7 @@ class Dashboard:
                 GROUP_MODES[getattr(self, "group_idx", 0)],
                 getattr(self, "group_clustering", True),
             )
+            and "group" not in getattr(self, "hidden_columns", set())
             and not getattr(self, "zombie_mode", False)
         )
 
@@ -15026,25 +15037,43 @@ class Dashboard:
         # value, drawn dimmed after the label and re-read on every repaint so
         # a toggle shows its new state without leaving the menu.
         sel = 0
+        top = 0
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         while True:
             self.scr.erase()
             h, w = self.scr.getmaxyx()
             self._safe_addstr(0, 0, " Settings", curses.A_BOLD)
             self._safe_addstr(1, 0, "─" * min(w, 40), curses.A_DIM)
-            y, i = 3, 0
+            # Lay the menu out as (rel_y, x, text, attr) lines first, then
+            # draw the window of them that fits between the rule and the
+            # footer. On a short terminal the list is taller than the
+            # screen, so the window scrolls to keep the selected item in
+            # view instead of letting ↑/↓ walk onto rows that never draw.
+            lines, y, i, sel_y = [], 0, 0, 0
             for name, items in SECTIONS:
-                self._safe_addstr(y, 2, f"── {name} ──", dim)
+                lines.append((y, 2, f"── {name} ──", dim))
                 y += 1
                 for item in items:
                     attr = curses.A_REVERSE if i == sel else 0
                     text = f" {item[0]} "
-                    self._safe_addstr(y, 2, text, attr)
+                    if i == sel:
+                        sel_y = y
+                    lines.append((y, 2, text, attr))
                     if len(item) > 2:
-                        self._safe_addstr(y, 2 + len(text) + 1, item[2](), dim)
+                        lines.append((y, 2 + len(text) + 1, item[2](), dim))
                     y += 1
                     i += 1
                 y += 1
+            visible = max(1, h - 4)  # rows 3 .. h-2; footer owns h-1
+            if sel_y < top:
+                top = sel_y
+            elif sel_y >= top + visible:
+                top = sel_y - visible + 1
+            if top > 0 and sel_y - top > 0 and lines and lines[0][0] == 0:
+                pass
+            for rel_y, x, text, attr in lines:
+                if top <= rel_y < top + visible:
+                    self._safe_addstr(3 + rel_y - top, x, text, attr)
             self._safe_addstr(
                 h - 1, 0, " ↑/↓=navigate  Enter=select  Esc/q=back",
                 curses.color_pair(C_DIM) | curses.A_DIM,
@@ -15664,6 +15693,13 @@ class Dashboard:
                 prefs = _load_dash_prefs()
                 prefs["hidden_columns"] = sorted(self.hidden_columns)
                 _save_dash_prefs(prefs)
+                # Hiding the Group column takes group sorting with it, the
+                # same way switching grouping off does, so jobs never sort
+                # by a value nobody can see.
+                if (SORT_MODES[self.sort_idx] == "group"
+                        and not self._show_group_column()):
+                    self.sort_idx = 0
+                    self._persist_view_mode()
             elif ch == ord("q"):
                 self._rebuild_rows()
                 return
