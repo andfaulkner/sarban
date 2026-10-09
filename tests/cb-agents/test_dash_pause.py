@@ -218,8 +218,7 @@ class Entries(unittest.TestCase):
         self.assertNotIn(("Pause", "Z", "_action_pause"), es)
 
     def test_selection_menu(self):
-        es = self.labels(row("j"), n_selected := 2)
-        self.assertEqual(n_selected, 2)
+        es = self.labels(row("j"), 2)
         names = [e[0] for e in es]
         self.assertEqual(names.index("Pause / resume"), names.index("Stop") + 1)
 
