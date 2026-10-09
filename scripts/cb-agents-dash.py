@@ -13264,6 +13264,7 @@ class Dashboard:
             ("c", "Toggle current task (🔥, sorts to top)"),
             ("t or p", "Toggle pin (📌, sorts above regular)"),
             ("+ / -", "Promote / demote: regular → pinned → current"),
+            ("Ctrl-↑ / Ctrl-↓", "Move the job (or chain / group) up / down within its tier — switches to sort:manual, which remembers the order in order.json; Cmd-↑/↓ works on terminals that forward Cmd (iTerm2: map Cmd-↑/↓ to send the escape sequence [1;9A / [1;9B)"),
         ]),
         ("Manage jobs", [
             (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Enter runs it"),
