@@ -56,6 +56,7 @@ import time
 import unicodedata
 import urllib.parse
 import urllib.request
+import uuid
 from collections import Counter, OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
@@ -152,6 +153,26 @@ def attention_rank(state):
         return ATTENTION_ORDER.index(state)
     except ValueError:
         return len(ATTENTION_ORDER)
+
+
+def pending_launch_job(backend, cat, name, prompt, cwd, now=None):
+    """Placeholder row shown from the moment a launch is submitted until
+    the real job/session shows up."""
+    ts = (now or datetime.datetime.now(datetime.timezone.utc)).strftime(
+        "%Y-%m-%dT%H:%M:%S.%fZ"
+    )
+    return {
+        "_id": PENDING_PREFIX + uuid.uuid4().hex[:8], "_dir": "",
+        "_pending": True, "backend": backend,
+        "name": f"[{cat}] {name}" if cat else name,
+        "state": "starting", "detail": "starting…", "_pid": None,
+        "createdAt": ts, "updatedAt": ts, "cwd": cwd, "sessionId": "",
+        "template": backend, "intent": prompt,
+    }
+
+
+def is_pending_id(rid):
+    return isinstance(rid, str) and rid.startswith(PENDING_PREFIX)
 
 
 # `state` grouping folds these states into one section (named after the
@@ -6654,6 +6675,7 @@ class Dashboard:
         self.groups = []
         self.order = []
         self.flash_msg = ""
+        self._pending_launches = []
         self.rows = []
         self.total_jobs = 0
         self.handoff_exit = False
@@ -6793,7 +6815,7 @@ class Dashboard:
 
     def _write_order(self, ids):
         known = {j["_id"] for j in self.jobs}
-        ids = [i for i in ids if i in known]
+        ids = [i for i in ids if i in known and not is_pending_id(i)]
         try:
             with open(self.jobs_dir / "order.json", "w") as f:
                 json.dump(ids, f)
