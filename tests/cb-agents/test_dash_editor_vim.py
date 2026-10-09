@@ -210,6 +210,48 @@ class TestEditing(unittest.TestCase):
         self.assertEqual(v.buf, "ab")
         self.assertEqual(v.feed("u"), "oldest")
 
+    def test_redo_after_undo(self):
+        v = vim("a\nb", "dd", 0)
+        v.feed("u")
+        self.assertEqual(v.buf, "a\nb")
+        self.assertIsNone(v.feed("\x12"))
+        self.assertEqual((v.buf, v.cur), ("b", 0))
+        self.assertEqual(v.feed("\x12"), "newest")
+        self.assertEqual(v.buf, "b")
+
+    def test_redo_restores_insert_session(self):
+        v = vim("ab", "A", 0)
+        for c in "XYZ":
+            v.feed(c)
+        v.feed(ESC)
+        v.feed("u")
+        self.assertEqual(v.buf, "ab")
+        v.feed("\x12")
+        self.assertEqual(v.buf, "abXYZ")
+        v.feed("u")
+        self.assertEqual(v.buf, "ab")
+
+    def test_new_edit_clears_redo(self):
+        v = vim("abc", "x", 0)
+        self.assertEqual(v.buf, "bc")
+        v.feed("u")
+        self.assertEqual(v.buf, "abc")
+        v.feed("l")
+        v.feed("x")
+        self.assertEqual(v.buf, "ac")
+        self.assertEqual(v.feed("\x12"), "newest")
+        self.assertEqual(v.buf, "ac")
+
+    def test_multi_undo_redo_order(self):
+        v = vim("abcd", "xxx", 0)
+        self.assertEqual(v.buf, "d")
+        for _ in "uuu":
+            v.feed("u")
+        self.assertEqual(v.buf, "abcd")
+        v.feed("\x12")
+        v.feed("\x12")
+        self.assertEqual(v.buf, "cd")
+
     def test_dot_repeats(self):
         self.assertEqual(run("a b c d", "dw.", 0)[0], "c d")
         self.assertEqual(run("a b c d", "2dw.", 0)[0], "")
@@ -461,6 +503,19 @@ class TestEditTextVim(unittest.TestCase):
                          multiline=True)
         self.assertEqual(d.flashes[-2], "Already at oldest change")
 
+    def test_redo_through_loop(self):
+        _, r = self._run(K("abc") + [27, ord("x"), ord("u"), 18, 13],
+                         multiline=True)
+        self.assertEqual(r, "ab")
+
+    def test_ctrl_r_in_insert_is_noop(self):
+        _, r = self._run(K("ab") + [18] + K("c") + [13], multiline=True)
+        self.assertEqual(r, "abc")
+
+    def test_redo_flash_at_newest(self):
+        d, _ = self._run(K("a") + [27, 18] + K("i") + [13], multiline=True)
+        self.assertEqual(d.flashes[-2], "Already at newest change")
+
     def test_jk_recall_history(self):
         _, r = self._run([27, ord("k"), 13], multiline=True,
                          history=["one", "two"])
@@ -513,6 +568,17 @@ class TestEditTextVim(unittest.TestCase):
                 mock.patch.object(dash.curses, "mousemask"):
             r = d._edit_text("P", multiline=True, editor_mode="vim")
         self.assertEqual(r, "abc")
+
+    def test_redo_via_csi_u(self):
+        d = _editor(K("abc") + [27, ord("x"), ord("u"), 27, 13])
+        d._read_escape_seq = lambda it=iter(["", "[114;5u"]): next(it)
+        d._getch = lambda it=iter(K("abc") + [27, ord("x"), ord("u"), 27, 13]): next(it)
+        with mock.patch.object(dash.curses, "curs_set"), \
+                mock.patch.object(dash.curses, "nonl"), \
+                mock.patch.object(dash.curses, "nl"), \
+                mock.patch.object(dash.curses, "mousemask"):
+            r = d._edit_text("P", multiline=True, editor_mode="vim")
+        self.assertEqual(r, "ab")
 
     def test_normal_mode_ignores_unknown_and_flashes_help(self):
         d, r = self._run(K("a") + [27, ord("?"), 13], multiline=True)
