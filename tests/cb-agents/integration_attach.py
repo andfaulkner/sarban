@@ -49,7 +49,7 @@ client; SKIPped when tmux is missing):
 Startup capture:
 
 15. capture: the claude-attach scenarios leave startup captures (raw
-             output, input, PTY-size meta) in a scratch dir; Devin
+             output, input timings, PTY-size meta) in a scratch dir; Devin
              sessions leave none.
 
 Run directly:  python3 tests/cb-agents/integration_attach.py
@@ -614,7 +614,7 @@ def main():
         print(f"--- {fn.__name__} ---")
         fn()
     # 15. capture: every claude-attach scenario above left a startup
-    #     capture (raw output, input, PTY-size meta) in the scratch dir.
+    #     capture (raw output, input timings, PTY-size meta) in the scratch dir.
     captures = [n for n in os.listdir(CAPTURE_DIR) if n.endswith(".json")]
     check("capture: claude attach sessions wrote startup captures",
           len(captures) >= 1, f"files={os.listdir(CAPTURE_DIR)}")

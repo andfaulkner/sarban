@@ -784,7 +784,8 @@ class StartupCaptureTest(unittest.TestCase):
 
     def test_records_output_input_and_meta_within_window(self):
         import json
-        cap = attach.StartupCapture(self.tmp, "attach-abc", window_s=5.0)
+        cap = attach.StartupCapture(self.tmp, "attach-abc", window_s=5.0,
+                                    record_input=True)
         cap.start(100.0, argv=["claude", "attach", "abc"], rows=40, cols=140)
         cap.on_output(b"\x1b[?1049h\x1b[2J", 100.2)
         cap.on_output(b"frame", 100.3)
@@ -810,6 +811,41 @@ class StartupCaptureTest(unittest.TestCase):
         self.assertEqual(m["bytes_in"], 1)
         self.assertEqual(m["flush_reason"], "window")
 
+    def test_default_capture_keeps_keystrokes_out_of_disk(self):
+        import json
+        cap = attach.StartupCapture(self.tmp, "x", window_s=5.0)
+        cap.start(10.0)
+        cap.on_input(b"hunter2", 10.5)
+        cap.on_input(b"\r", 11.0)
+        cap.flush("exit")
+        self.assertEqual(len(self._files()), 2)
+        self.assertFalse(any(n.endswith(".in") for n in self._files()))
+        self.assertIsNone(cap.paths[1])
+        raw = open(cap.paths[2]).read()
+        self.assertNotIn("hunter2", raw)
+        m = json.loads(raw)
+        self.assertEqual(m["input_events"], [[0.5, 7], [1.0, 1]])
+        self.assertEqual(m["bytes_in"], 8)
+
+    def test_input_events_are_capped(self):
+        cap = attach.StartupCapture(self.tmp, "x", window_s=100.0)
+        cap.start(0.0)
+        for i in range(attach.CAPTURE_MAX_INPUT_EVENTS + 50):
+            cap.on_input(b"k", 1.0)
+        self.assertEqual(len(cap.meta["input_events"]),
+                         attach.CAPTURE_MAX_INPUT_EVENTS)
+        self.assertEqual(cap.meta["bytes_in"], attach.CAPTURE_MAX_INPUT_EVENTS + 50)
+
+    def test_capture_files_are_owner_only(self):
+        import stat
+        base = os.path.join(self.tmp, "new")
+        cap = attach.StartupCapture(base, "x", record_input=True)
+        cap.start(0.0)
+        cap.flush("exit")
+        self.assertEqual(stat.S_IMODE(os.stat(base).st_mode), 0o700)
+        for path in cap.paths:
+            self.assertEqual(stat.S_IMODE(os.stat(path).st_mode), 0o600)
+
     def test_output_after_window_is_not_recorded(self):
         cap = attach.StartupCapture(self.tmp, "attach-abc", window_s=1.0)
         cap.start(0.0)
@@ -821,7 +857,7 @@ class StartupCaptureTest(unittest.TestCase):
     def test_caps_bytes_but_counts_them(self):
         import json
         cap = attach.StartupCapture(self.tmp, "x", window_s=1.0, max_out=4,
-                                    max_in=2)
+                                    max_in=2, record_input=True)
         cap.start(0.0)
         cap.on_output(b"abcdef", 0.1)
         cap.on_input(b"xyz", 0.2)
@@ -837,7 +873,7 @@ class StartupCaptureTest(unittest.TestCase):
         cap.on_output(b"ignored", 1.0)  # not started: nothing recorded
         cap.flush("exit")
         cap.flush("window")
-        self.assertEqual(len(self._files()), 3)
+        self.assertEqual(len(self._files()), 2)
         self.assertEqual(open(cap.paths[0], "rb").read(), b"")
 
     def test_rotation_keeps_newest_sessions(self):
@@ -847,7 +883,7 @@ class StartupCaptureTest(unittest.TestCase):
             cap.flush("exit")
             os.utime(cap.paths[2], (i + 1, i + 1))
         names = self._files()
-        self.assertEqual(len(names), 6)
+        self.assertEqual(len(names), 4)
         self.assertTrue(all(n.startswith(("s2-", "s3-")) for n in names),
                         names)
 
@@ -874,6 +910,13 @@ class CaptureEnvTest(unittest.TestCase):
             attach.capture_dir_from_env({"CB_AGENTS_ATTACH_CAPTURE": "0",
                                          "CB_AGENTS_ATTACH_CAPTURE_DIR": "/x"}),
             "")
+
+    def test_capture_input_is_opt_in(self):
+        self.assertFalse(attach.capture_input_from_env({}))
+        self.assertFalse(
+            attach.capture_input_from_env({"CB_AGENTS_ATTACH_CAPTURE_INPUT": "0"}))
+        self.assertTrue(
+            attach.capture_input_from_env({"CB_AGENTS_ATTACH_CAPTURE_INPUT": "1"}))
 
     def test_full_repaint_on_by_default(self):
         self.assertEqual(attach.claude_child_env({}),
