@@ -358,6 +358,16 @@ class TestEditorMode(unittest.TestCase):
         self.assertEqual(d.flash_msg, "Editor mode: vim")
         self.assertEqual(json.loads(self.prefs.read_text())["editor_mode"], "vim")
 
+    def test_settings_value_label(self):
+        value = dash.Dashboard._settings_editor_mode_value
+        self.assertEqual(value(), "normal (default)")
+        self.claude.write_text(json.dumps({"editorMode": "vim"}))
+        self.assertEqual(value(), "vim (from Claude Code settings)")
+        self.prefs.write_text(json.dumps({"editor_mode": "normal"}))
+        self.assertEqual(value(), "normal")
+        self.prefs.write_text(json.dumps({"editor_mode": "vim"}))
+        self.assertEqual(value(), "vim")
+
 
 def _editor(keys):
     d = dash.Dashboard.__new__(dash.Dashboard)

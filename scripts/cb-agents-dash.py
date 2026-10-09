@@ -13877,7 +13877,9 @@ class Dashboard:
         mode = resolve_editor_mode(prefs)
         if prefs.get("editor_mode") in EDITOR_MODES:
             return mode
-        return f"{mode} (from ~/.claude/settings.json)"
+        if _load_claude_user_settings().get("editorMode") in EDITOR_MODES:
+            return f"{mode} (from Claude Code settings)"
+        return f"{mode} (default)"
 
     def _settings_jira_hide_empty(self):
         self.jira_hide_empty = not self.jira_hide_empty

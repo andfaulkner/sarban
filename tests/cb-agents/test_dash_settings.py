@@ -70,6 +70,32 @@ class SettingsMenuTests(unittest.TestCase):
         calls, _ = _run_settings([ord("q")])
         self.assertEqual(calls, [])
 
+    def test_editor_mode_row_shows_current_value(self):
+        """The editor-mode row shows vim/normal and updates after toggling."""
+        drawn = []
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        d._read_escape_seq = lambda: ""
+        d.flash_msg = ""
+        d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
+        modes = iter(["normal", "vim"])
+        d._settings_editor_mode_value = lambda: next(modes)
+        toggled = []
+        d._settings_editor_mode = lambda: toggled.append(1)
+        n_items = 16
+        keys = [curses.KEY_DOWN] * (n_items - 1) + [10, ord("q")]
+        it = iter(keys)
+        d._getch = lambda: next(it)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._action_settings()
+        self.assertEqual(toggled, [1])
+        row = 3 + n_items - 1
+        values = [t for y, t in drawn if y == row and t in ("normal", "vim")]
+        # drawn once per repaint: every keypress repaints, the toggle repaints too
+        self.assertEqual(values[0], "normal")
+        self.assertEqual(values[-1], "vim")
+
 
 if __name__ == "__main__":
     unittest.main()
