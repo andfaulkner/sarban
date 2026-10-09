@@ -21,6 +21,8 @@ FIELD_IDS_DEFAULT = {
 
 TRANSITIONS_FIXTURE = Path(__file__).parent / "fixtures" / "jira-transitions-paym.json"
 
+EDITMETA_FIXTURE = Path(__file__).parent / "fixtures" / "jira-editmeta-paym.json"
+
 ME = {
     "accountId": "712020:me",
     "displayName": "Test User",
@@ -31,6 +33,10 @@ OTHER = {"accountId": "712020:other", "displayName": "Jane Doe"}
 
 def default_transitions():
     return json.loads(TRANSITIONS_FIXTURE.read_text())["transitions"]
+
+
+def default_editmeta():
+    return json.loads(EDITMETA_FIXTURE.read_text())["fields"]
 
 
 DEFAULT_USERS = [
@@ -52,7 +58,7 @@ def raw_issue(key, summary="A sample ticket", status="In Progress",
               created="2026-10-01T09:00:00.000+0000",
               updated="2026-10-07T12:34:56.000+0000", resolved=None,
               project="PAYM", parent=None, description="", flagged=False,
-              sprint=None, feature_flag="", field_ids=FIELD_IDS_DEFAULT):
+              sprint=None, feature_flag="", field_ids=FIELD_IDS_DEFAULT, custom=None):
     fields = {
         "summary": summary,
         "status": {"name": status, "statusCategory": {"key": status_category}},
@@ -71,6 +77,7 @@ def raw_issue(key, summary="A sample ticket", status="In Progress",
         field_ids["sprint"]: sprint,
         field_ids["feature_flag"]: feature_flag or None,
     }
+    fields.update(custom or {})
     if parent:
         fields["parent"] = {"key": parent[0], "fields": {"summary": parent[1]}}
     return {"id": str(abs(hash(key)) % 10 ** 6), "key": key, "fields": fields}
@@ -100,8 +107,9 @@ class FakeResponse:
 
 class FakeJira:
     def __init__(self, issues=(), identity=ME, page_size=100, comments=None,
-                 transitions=None, users=None):
+                 transitions=None, users=None, editmeta=None):
         self.issues = list(issues)
+        self.editmeta = default_editmeta() if editmeta is None else editmeta
         self.transitions = default_transitions() if transitions is None else transitions
         self.users = [dict(u) for u in (DEFAULT_USERS if users is None else users)]
         self.comments = {k: list(v) for k, v in (comments or {}).items()}
@@ -155,16 +163,11 @@ class FakeJira:
             issue = self._find_issue(parts[0])
             if issue is None:
                 return missing
-            fields = body.get("fields") if isinstance(body, dict) else None
-            if (
-                isinstance(body, dict) and list(body) == ["fields"]
-                and isinstance(fields, dict) and list(fields) == ["description"]
-                and isinstance(fields["description"], str)
-            ):
-                issue["fields"]["description"] = fields["description"]
-                issue["fields"]["updated"] = _now_stamp()
-                return 204, None, {}
-            return 400, {"errorMessages": [], "errors": {"description": "unsupported body"}}, {}
+            return self._apply_update(issue, body)
+        if len(parts) == 2 and parts[1] == "editmeta" and method == "GET":
+            if self._find_issue(parts[0]) is None:
+                return missing
+            return 200, {"fields": self._editmeta_for(parts[0])}, {}
         if len(parts) == 2 and parts[1] == "comment" and method in ("GET", "POST"):
             key = parts[0]
             if self._find_issue(key) is None:
@@ -202,6 +205,100 @@ class FakeJira:
                 return missing
             return self._apply_assignee(issue, body)
         return None
+
+    def _editmeta_for(self, key):
+        if "fields" in self.editmeta and isinstance(self.editmeta["fields"], dict) and False:
+            return self.editmeta["fields"]
+        if key in self.editmeta and isinstance(self.editmeta[key], dict) and (
+            "operations" not in self.editmeta[key]
+        ):
+            return self.editmeta[key]
+        return self.editmeta
+
+    def _apply_update(self, issue, body):
+        def bad(errors):
+            return 400, {"errorMessages": [], "errors": errors}, {}
+
+        if not isinstance(body, dict) or not set(body) <= {"fields", "update"} or not body:
+            return bad({"body": "unsupported body"})
+        fields = body.get("fields") or {}
+        update = body.get("update") or {}
+        if not isinstance(fields, dict) or not isinstance(update, dict):
+            return bad({"body": "unsupported body"})
+        for fid in fields:
+            if fid in update:
+                return bad({fid: "Field appears in both fields and update"})
+        meta = self._editmeta_for(issue["key"])
+        stored = {}
+        for fid, value in fields.items():
+            spec = meta.get(fid)
+            if spec is None or "set" not in (spec.get("operations") or []):
+                return bad({fid: "Field '%s' cannot be set. It is not on the appropriate "
+                                 "screen, or unknown." % fid})
+            ok, out = self._shape(spec, value)
+            if not ok:
+                return bad({fid: "unsupported body"})
+            stored[fid] = out
+        for fid, ops in update.items():
+            spec = meta.get(fid)
+            allowed = (spec or {}).get("operations") or []
+            if spec is None or not ({"add", "remove"} & set(allowed)):
+                return bad({fid: "Field '%s' cannot be set. It is not on the appropriate "
+                                 "screen, or unknown." % fid})
+            current = list(stored.get(fid, issue["fields"].get(fid)) or [])
+            if not isinstance(ops, list):
+                return bad({fid: "unsupported body"})
+            for op in ops:
+                if not (isinstance(op, dict) and len(op) == 1):
+                    return bad({fid: "unsupported body"})
+                verb, item = next(iter(op.items()))
+                if verb not in ("add", "remove") or not isinstance(item, str):
+                    return bad({fid: "unsupported body"})
+                if verb == "add" and item not in current:
+                    current.append(item)
+                if verb == "remove" and item in current:
+                    current.remove(item)
+            stored[fid] = current
+        issue["fields"].update(stored)
+        issue["fields"]["updated"] = _now_stamp()
+        return 204, None, {}
+
+    @staticmethod
+    def _shape(spec, value):
+        schema = spec.get("schema") or {}
+        kind = schema.get("type")
+        allowed = spec.get("allowedValues") or []
+        if kind == "priority":
+            match = next((v for v in allowed if isinstance(value, dict)
+                          and list(value) == ["name"] and v.get("name") == value["name"]), None)
+            return (True, {"name": value["name"]}) if match else (False, None)
+        if kind == "option":
+            if value is None:
+                return True, None
+            match = next((v for v in allowed if isinstance(value, dict)
+                          and list(value) == ["id"] and v.get("id") == value["id"]), None)
+            return (True, dict(match)) if match else (False, None)
+        if kind == "array" and schema.get("items") == "option":
+            if not isinstance(value, list):
+                return False, None
+            out = []
+            for entry in value:
+                match = next((v for v in allowed if isinstance(entry, dict)
+                              and list(entry) == ["id"] and v.get("id") == entry["id"]), None)
+                if match is None:
+                    return False, None
+                out.append(dict(match))
+            return True, out
+        if kind == "string":
+            return (True, value) if value is None or isinstance(value, str) else (False, None)
+        if kind == "number":
+            ok = value is None or (
+                isinstance(value, (int, float)) and not isinstance(value, bool))
+            return (True, value) if ok else (False, None)
+        if kind == "array" and schema.get("items") == "string":
+            ok = isinstance(value, list) and all(isinstance(v, str) for v in value)
+            return (True, value) if ok else (False, None)
+        return False, None
 
     def _transitions_for(self, key):
         if isinstance(self.transitions, dict):
