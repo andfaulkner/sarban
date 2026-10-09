@@ -386,6 +386,18 @@ class DashboardPrGroupTests(unittest.TestCase):
         d.goto(dash.ROW_JOBGROUP_HEADER, pr_url=MC12)
         self.assertEqual(d._get_action_ids(), ["j2", "j3"])
 
+    def test_pin_on_pr_header_pins_members_not_groups(self):
+        d = FakeDash()
+        d.jobs_dir = Path(tempfile.mkdtemp())
+        d._write_groups_or_flash = mock.Mock(side_effect=AssertionError("groups"))
+        d.goto(dash.ROW_JOBGROUP_HEADER, pr_url=MC12)
+        d._action_pin()
+        d._write_groups_or_flash.assert_not_called()
+        self.assertEqual(
+            json.loads((d.jobs_dir / "pins.json").read_text()), ["j2", "j3"]
+        )
+        self.assertFalse((d.jobs_dir / "groups.json").exists())
+
     def test_real_groups_still_toggle_via_expanded_groups(self):
         groups = [{"id": "g1", "name": "Grp", "created": "", "jobs": ["j4", "j5"]}]
         d = FakeDash(groups=groups, group_mode="none")

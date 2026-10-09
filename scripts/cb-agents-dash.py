@@ -6373,19 +6373,29 @@ def job_action_entries(row, n_selected):
             ("Chain editor…", "C", "_action_chain_editor", ()),
             ("Remove from queue", "x", "_action_kill", ()),
         ]
-    tier = [
+    flags = [
         ("Toggle current 🔥", "c", "_action_current", ()),
         ("Toggle pin 📌", "t", "_action_pin", ()),
         ("Promote tier", "+", "_action_tier", (1,)),
         ("Demote tier", "-", "_action_tier", (-1,)),
+    ]
+    moves = [
         ("Move up", "<", "_action_move", (-1,)),
         ("Move down", ">", "_action_move", (1,)),
     ]
+    if kind == ROW_JOBGROUP_HEADER and row.get("pr_url"):
+        return [
+            ("Expand / collapse group", "Enter / e", "_toggle_expand", ()),
+            ("Open PR in browser", "P", "_action_open_job_prs", ()),
+            *flags,
+            ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
+            ("New Claude job in this group…", "Ctrl-Alt-N", "_action_new_job", ()),
+        ]
     if kind == ROW_JOBGROUP_HEADER:
         return [
             ("Expand / collapse group", "Enter / e", "_toggle_expand", ()),
             ("Rename group…", "Ctrl-R", "_action_rename", ()),
-            *tier,
+            *flags, *moves,
             ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
             ("New Claude job in this group…", "Ctrl-Alt-N", "_action_new_job", ()),
             ("Pause / resume members", "Z", "_action_pause", ()),
@@ -6429,7 +6439,7 @@ def job_action_entries(row, n_selected):
             "_action_queue_after", (),
         ))
         entries.append(("Chain editor…", "C", "_action_chain_editor", ()))
-    entries.extend(tier)
+    entries.extend(flags + moves)
     entries.append((
         "New group from this chain…" if is_chain else "New group from this job…",
         "G", "_action_new_group", (),
@@ -6478,7 +6488,7 @@ def pr_action_entries(row, targets):
     if any(not t.get("is_issue") for t in targets):
         entries.append(("Dispatch AI review…", "R", "_action_pr_review", ()))
         entries.append(("New fix job…", "n", "_action_pr_fix", ()))
-    entries.append(("Link a job…", "L", "_action_pr_link_job", ()))
+        entries.append(("Link a job…", "L", "_action_pr_link_job", ()))
     if len(targets) == 1 and targets[0].get("job_count"):
         entries.append(("Expand / collapse linked jobs", "e", "_toggle_pr_expand", ()))
     entries.extend([
@@ -12837,6 +12847,10 @@ class Dashboard:
         queued to run once that job finishes instead of launching now.
         """
         group_id = self._group_id_at_cursor()
+        pr_group_url = self._pr_group_url(group_id) if group_id else None
+        if pr_group_url:
+            link_pr_url = link_pr_url or pr_group_url
+            group_id = None
         history = load_prompt_history()
         while True:
             prompt = self._edit_text(
@@ -13779,7 +13793,9 @@ class Dashboard:
         if self.selected or not self.rows:
             return None
         row = self.rows[self.cursor]
-        return row if row["kind"] == ROW_JOBGROUP_HEADER else None
+        if row["kind"] != ROW_JOBGROUP_HEADER or row.get("pr_url"):
+            return None
+        return row
 
     def _move_block_ids(self, row):
         if row["kind"] == ROW_CHAIN_HEADER:
@@ -16681,6 +16697,9 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if row["kind"] == ROW_JOBGROUP_HEADER and row.get("pr_url"):
+            self.flash_msg = f"Opened {open_urls([row['pr_url']])} PR(s) in browser"
+            return
         job_id = row["job_id"] if row["kind"] == ROW_JOB_PR else row["id"]
         if row["kind"] not in JOB_ROW_KINDS + (ROW_JOB_PR,):
             return
@@ -16694,7 +16713,7 @@ class Dashboard:
         """L (PRs tab): unlink the highlighted job row, else pick a job to
         toggle on the selected PR(s)."""
         row = self.rows[self.cursor] if self.rows else None
-        if row and row["kind"] == ROW_PR_JOB:
+        if row and row["kind"] == ROW_PR_JOB and not self.selected:
             counts = self._apply_pr_link_toggles(
                 [(row["job_id"], row["pr_url"])]
             )
@@ -16929,7 +16948,7 @@ class Dashboard:
         return f"{pr['repo_short']}#{pr['number']}  {pr['title'][:50]}"
 
     def _action_pr_open(self):
-        job = self._pr_job_at_cursor()
+        job = None if self.selected else self._pr_job_at_cursor()
         if job:
             self._open_in_claude(job)
             return

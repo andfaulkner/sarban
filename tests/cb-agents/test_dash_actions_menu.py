@@ -75,6 +75,16 @@ class JobEntriesTests(unittest.TestCase):
         self.assertNotIn("Stop", ls)
         self.assertNotIn("Archive", ls)
 
+    def test_pr_pseudo_group_header(self):
+        row = {"kind": dash.ROW_JOBGROUP_HEADER, "id": "jobgroup:pr:u",
+               "group_id": "pr:u", "pr_url": "u", "name": "MC#1"}
+        ls = labels(dash.job_action_entries(row, 0))
+        self.assertEqual(ls[:2], ["Expand / collapse group", "Open PR in browser"])
+        for gone in ("Rename group…", "Move up", "Move down",
+                     "Dissolve group (jobs are kept)"):
+            self.assertNotIn(gone, ls)
+        self.assertIn("Toggle pin 📌", ls)
+
     def test_job_pr_row(self):
         row = {"kind": dash.ROW_JOB_PR, "id": "x", "name": "MF#1"}
         es = dash.job_action_entries(row, 0)
@@ -105,6 +115,12 @@ class PrEntriesTests(unittest.TestCase):
         self.assertNotIn("Dispatch AI review…", ls)
         self.assertNotIn("New fix job…", ls)
         self.assertIn("Open in browser", ls)
+
+    def test_issue_only_targets_have_no_link_job(self):
+        t = [pr(is_issue=True)]
+        self.assertNotIn("Link a job…", labels(dash.pr_action_entries(t[0], t)))
+        t = [pr(is_issue=True), pr()]
+        self.assertIn("Link a job…", labels(dash.pr_action_entries(t[0], t)))
 
     def test_pr_has_review_and_fix(self):
         t = [pr()]

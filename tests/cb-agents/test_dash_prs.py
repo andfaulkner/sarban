@@ -1507,6 +1507,23 @@ class PrActionTests(unittest.TestCase):
         opener.assert_called_once_with([self.mine[0]["slack_permalink"]])
         self.assertIn("1 PR(s) have none", d.flash_msg)
 
+    def test_selection_wins_over_cursor_job_row(self):
+        d = self.d
+        pr_row = next(r for r in d.rows if r["kind"] == dash.ROW_PR)
+        d.rows = [pr_row, {"kind": dash.ROW_PR_JOB, "id": "prjob:x", "job_id": "j1",
+                           "pr_url": pr_row["url"]}]
+        d.cursor = 1
+        d.selected = {pr_row["id"]}
+        d._open_in_claude = mock.Mock()
+        d._apply_pr_link_toggles = mock.Mock()
+        with mock.patch.object(dash, "open_urls", return_value=1) as opener:
+            d._action_pr_open()
+        opener.assert_called_once_with([pr_row["url"]])
+        d._open_in_claude.assert_not_called()
+        d._pick_job = mock.Mock(return_value=None)
+        d._action_pr_link_job()
+        d._apply_pr_link_toggles.assert_not_called()
+
 
 class PrPinActionTests(unittest.TestCase):
     def setUp(self):
