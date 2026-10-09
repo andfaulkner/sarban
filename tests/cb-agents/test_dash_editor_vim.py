@@ -263,6 +263,16 @@ class TestEditing(unittest.TestCase):
         v.feed("\x12")
         self.assertEqual(v.buf, "cd")
 
+    def test_dot_after_cursor_move_mid_insert(self):
+        v = vim("", "iab", 0)
+        v.cur -= 1
+        v.feed("\x7f")
+        self.assertEqual(v.buf, "b")
+        v.insert_text("c")
+        v.feed(ESC)
+        v.feed(".")
+        self.assertEqual(v.buf, "ccb")
+
     def test_dot_repeats(self):
         self.assertEqual(run("a b c d", "dw.", 0)[0], "c d")
         self.assertEqual(run("a b c d", "2dw.", 0)[0], "")
