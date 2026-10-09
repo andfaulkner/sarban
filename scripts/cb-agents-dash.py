@@ -12826,8 +12826,7 @@ class Dashboard:
 
     def _settings_jira_notify(self):
         prefs = _load_dash_prefs()
-        prefs["jira_notify_watched"] = not _jira.jira_notify_enabled(prefs) if os.environ.get(
-            "CB_AGENTS_JIRA_NOTIFY", "").strip() != "0" else prefs.get("jira_notify_watched", True)
+        prefs["jira_notify_watched"] = not prefs.get("jira_notify_watched", True)
         _save_dash_prefs(prefs)
         self.jira_notify = _jira.jira_notify_enabled(prefs)
         if os.environ.get("CB_AGENTS_JIRA_NOTIFY", "").strip() == "0":
