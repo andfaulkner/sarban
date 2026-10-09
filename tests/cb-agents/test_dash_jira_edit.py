@@ -166,7 +166,7 @@ class ExpandTests(unittest.TestCase):
         d._rebuild_rows()
         d._handle_jira_key(ord("e"))
         card = d._jira_cursor_card()
-        col_w = d._jira_layout(120)[0]
+        col_w = d._jira_layout(120)[0][0][2]
         self.assertEqual(d._jira_card_height(card, col_w), 2 + 12 + 1)
         texts = base.draw_texts(d)
         self.assertEqual(len([t for t in texts if re.match(r"line \d+$", t)]), 12)
