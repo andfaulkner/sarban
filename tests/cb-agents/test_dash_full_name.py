@@ -210,7 +210,7 @@ class ButtonDrawTests(unittest.TestCase):
     def test_short_name_has_no_button(self):
         d = FakeDash(show=False, w=WIDE)
         for r in d.rows:
-            r["name"] = "short"
+            r["name"] = r["full_name"] = "short"
         self.assertEqual(self.buttons(draw(d)), [])
 
 
@@ -251,7 +251,7 @@ class ButtonClickTests(unittest.TestCase):
 
     def test_button_column_on_fitting_name_opens_row(self):
         d = self.d
-        d.rows[1]["name"] = "short"
+        d.rows[1]["name"] = d.rows[1]["full_name"] = "short"
         self.click(WIDE - 2, 4 + 1)
         d._enter_job.assert_called_once()
         self.assertEqual(d.expanded_names, set())
