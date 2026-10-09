@@ -9421,7 +9421,7 @@ class Dashboard:
                 return True
             ch = decoded  # dispatch as the control byte below
 
-        ch = self.translate_move_key(ch)
+        ch = Dashboard.translate_move_key(ch)
         if ch in (ord("1"), ord("2"), ord("3"), ord("["), ord("]")):
             if ch == ord("1"):
                 self._switch_tab(TAB_JOBS)
