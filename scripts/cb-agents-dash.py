@@ -5705,6 +5705,53 @@ def pr_job_row_parts(row, width):
     return prefix, state, rest
 
 
+def chain_tree_nodes(root_id, root_label, root_state, queue):
+    """Display-ordered nodes of a job and everything queued behind it:
+    the root, then descendants depth-first (queue.json order among siblings).
+    A multi-parent entry hangs under its first parent."""
+    nodes = [{
+        "kind": "root", "id": root_id, "qid": "", "depth": 0,
+        "label": root_label, "state": root_state, "backend": "", "after": [],
+        "paused": False, "error": "",
+    }]
+    children = {}
+    for entry in queue:
+        children.setdefault(entry["after"][0], []).append(entry)
+    seen = set()
+
+    def walk(key, depth):
+        for entry in children.get(key, []):
+            if entry["id"] in seen:
+                continue
+            seen.add(entry["id"])
+            cat = entry.get("category") or ""
+            name = f"[{cat}] {entry.get('name', '')}" if cat else entry.get("name", "")
+            error = entry.get("error") or ""
+            paused = bool(entry.get("paused"))
+            nodes.append({
+                "kind": "queued", "id": f"queued:{entry['id']}",
+                "qid": entry["id"], "depth": depth, "label": name,
+                "state": "failed" if error else "paused" if paused else "queued",
+                "backend": entry.get("backend", "claude"),
+                "after": list(entry["after"]), "paused": paused, "error": error,
+            })
+            walk(f"queued:{entry['id']}", depth + 1)
+
+    walk(root_id, 1)
+    return nodes
+
+
+def chain_node_line(node):
+    glyph = QUEUED_GLYPH if node["kind"] == "queued" else "●"
+    devin = DEVIN_GLYPH + " " if node.get("backend") == "devin" else ""
+    tail = ""
+    if node.get("error"):
+        tail = "  · " + node["error"]
+    elif len(node["after"]) > 1:
+        tail = f"  · also after {len(node['after']) - 1} more"
+    return f"  {'  ' * node['depth']}{glyph} {node['state']:8s} {devin}{node['label']}{tail}"
+
+
 def queued_row_parts(row, width):
     """(prefix, state_text, label, tail) for a job queued behind another."""
     prefix = "    " * (row.get("indent") or 0) + "     " + QUEUED_GLYPH + " "
@@ -11015,19 +11062,7 @@ class Dashboard:
                 elif ch == ord("q"):
                     return
                 elif ch in (ord("a"), ord("c")):
-                    self._edit_and_launch(
-                        "Queue after this step — prompt",
-                        backend="devin" if ch == ord("a") else "claude",
-                        after=node["id"],
-                    ) if (ch == ord("c") or shutil.which(DEVIN_BIN)) else setattr(
-                        self, "flash_msg", "devin CLI not found"
-                    )
-                    new = [
-                        e for e in _helper.read_queue(self.jobs_dir)
-                        if e["after"][0] == node["id"]
-                    ]
-                    if new:
-                        sel_id = f"queued:{new[-1]['id']}"
+                    sel_id = self._chain_editor_add(node, ch == ord("a")) or sel_id
                 elif node["kind"] == "root":
                     self.flash_msg = "Select a queued step first"
                 else:
@@ -11037,6 +11072,21 @@ class Dashboard:
             self.reload()
             exists = any(r["id"] == origin for r in self.rows)
             self._select_by_id(origin if exists else root)
+
+    def _chain_editor_add(self, node, devin):
+        """Queue a new step after `node`; returns its node id (or None)."""
+        if devin and shutil.which(DEVIN_BIN) is None:
+            self.flash_msg = "devin CLI not found"
+            return None
+        before = {e["id"] for e in _helper.read_queue(self.jobs_dir)}
+        self._edit_and_launch(
+            "Queue after this step — prompt",
+            backend="devin" if devin else "claude", after=[node["id"]],
+        )
+        added = [
+            e for e in _helper.read_queue(self.jobs_dir) if e["id"] not in before
+        ]
+        return f"queued:{added[-1]['id']}" if added else None
 
     def _chain_editor_key(self, ch, node, sel_id):
         """One key on a queued node of the chain editor; returns the node id
