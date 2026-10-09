@@ -248,8 +248,8 @@ class FoldTests(unittest.TestCase):
         self.assertEqual([r["id"] for r in rows], ["j2", "j5", "j4", "j3", "j1"])
 
     CHAIN_JOBS = [
-        job("c1", "Chain [1/2] first", "2026-01-01T01:00:00Z"),
-        job("c2", "Chain [2/2] second", "2026-01-01T02:00:00Z"),
+        job("c1", "Chain [1/2] first", "2026-01-01T05:00:00Z"),
+        job("c2", "Chain [2/2] second", "2026-01-01T06:00:00Z"),
         J3,
     ]
 
