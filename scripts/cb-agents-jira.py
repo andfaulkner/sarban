@@ -1711,8 +1711,11 @@ def ansi(text, tone):
     return text
 
 
+_ansi = ansi
+
+
 def format_board_plain(board, hyperlinks=False, now=None, ansi=False, stale_days=JIRA_STALE_DAYS):
-    paint = globals()["ansi"] if ansi else (lambda text, tone: text)
+    paint = _ansi if ansi else (lambda text, tone: text)
     now = _now_value(now)
     sections = []
     for col in board["columns"]:
