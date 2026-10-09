@@ -97,6 +97,7 @@ def _make_dash(tmp, keys, pinned=(), group_idx=0):
 
     d._rebuild_rows = rebuild
     d.flash_msg = ""
+    d.sort_idx = 0
     d.group_idx = group_idx
     d.pinned_group_modes = list(pinned)
     return d
