@@ -121,7 +121,7 @@ class StorageTests(TempDirCase):
         self.assertEqual(e["created"], "2026-02-03T04:05:06.789Z")
         self.assertEqual(
             {k: e[k] for k in e if k != "id"},
-            {"after": "j1", "backend": "devin", "category": "FOO",
+            {"after": ["j1"], "backend": "devin", "category": "FOO",
              "name": "Name", "prompt": "do it", "cwd": "/x",
              "group_id": "g1", "created": "2026-02-03T04:05:06.789Z"},
         )
@@ -157,7 +157,8 @@ class StorageTests(TempDirCase):
         ])
         helper.rewrite_queue_after(self.jobs_dir, "queued:a", "new1")
         self.assertEqual(
-            [e["after"] for e in self.queue()], ["j1", "new1", "queued:z"]
+            [e["after"] for e in self.queue()],
+            [["j1"], ["new1"], ["queued:z"]],
         )
 
     def test_queue_pending_skips_errors(self):
@@ -173,9 +174,13 @@ class ParentStatusClaudeTests(TempDirCase):
         )
 
     def test_terminal_states_finished(self):
-        for st in ("done", "failed", "stopped"):
+        for st in ("done", "stopped"):
             write_state(self.jobs_dir, "p1", state=st)
             self.assertEqual(self.status({}, 0), "finished", st)
+
+    def test_failed_state_is_failed(self):
+        write_state(self.jobs_dir, "p1", state="failed", output="oops")
+        self.assertEqual(self.status({}, 0), "failed")
 
     def test_output_with_working_state_finished(self):
         write_state(self.jobs_dir, "p1", state="working", output="all done")
@@ -319,7 +324,7 @@ class QueueTickTests(TempDirCase):
         launch.assert_called_once()
         self.assertEqual(launch.call_args[0][0]["id"], "a")
         self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
-                         [("b", "new1")])
+                         [("b", ["new1"])])
         self.assertEqual(events, [("a", "launched", "new1")])
 
     def test_launch_error_keeps_entry_and_is_not_retried(self):
@@ -503,7 +508,7 @@ class CliTests(TempDirCase):
             entry("a", category="FOO", error="boom"),
         ])
         out = self.run_cli("queue").stdout
-        self.assertIn("a  claude", out)
+        self.assertRegex(out, r"a  failed  claude")
         self.assertIn("[FOO] name a", out)
         self.assertIn("boom", out)
         self.assertEqual(json.loads(self.run_cli("queue", "--json").stdout)[0]["id"], "a")
@@ -683,7 +688,7 @@ class QueueAfterActionTests(DashBase):
         d._edit_text = lambda *a, **k: "Second step"
         d._action_queue_after()
         second = self.queue()[1]
-        self.assertEqual(second["after"], f"queued:{first['id']}")
+        self.assertEqual(second["after"], [f"queued:{first['id']}"])
         rows = {r["id"]: r for r in d.rows}
         self.assertEqual(
             rows[f"queued:{second['id']}"]["indent"],
@@ -862,7 +867,7 @@ class QueuedRowActionTests(DashBase):
             d._enter_job()
         self.assertEqual(launch.call_args[0][0]["id"], "q1")
         self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
-                         [("q2", "new1")])
+                         [("q2", ["new1"])])
         self.assertEqual(d.rows[d.cursor]["id"], "new1")
         self.assertIn("Launched", d.flash_msg)
 
@@ -905,8 +910,8 @@ class QueuedRowActionTests(DashBase):
 
     def test_space_does_not_select(self):
         self.d._toggle_select()
-        self.assertEqual(self.d.selected, set())
-        self.assertEqual(self.d._get_action_ids(), [])
+        self.assertEqual(self.d.selected, {"queued:q1"})
+        self.assertEqual(self.d._get_action_ids(), ["queued:q1"])
 
     def test_i_shows_prompt_modal(self):
         d = self.d
@@ -942,7 +947,7 @@ class QueuedRowActionTests(DashBase):
         self.assertIn("can't be renamed", self.d.flash_msg)
 
     def test_pin_and_copy_do_not_crash(self):
-        self.d._action_pin()
+        self.d._action_current()
         self.assertEqual(self.d.flash_msg, "No jobs selected")
         with mock.patch.object(dash, "_copy_to_clipboard", return_value=True) as cp:
             self.d._action_copy()
