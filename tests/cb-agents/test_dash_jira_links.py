@@ -487,7 +487,7 @@ class LaunchTests(unittest.TestCase):
     def test_launch_job_shows_placeholder_while_blocking(self):
         for result in (subprocess.CompletedProcess([], 0, "", ""),
                        subprocess.CompletedProcess([], 1, "", "boom"),
-                       OSError("nope")):
+                       FileNotFoundError("nope")):
             d, seen = self._launch_seen(result)
             (ph,) = seen["pending"]
             self.assertEqual((ph["backend"], ph["name"]), ("claude", "[FIX] go"))
