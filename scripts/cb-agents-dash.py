@@ -103,6 +103,7 @@ PR_GROUP_NONE = "No PR"
 # Pseudo-group ids for the section headers of these groupings
 # (`date:26-01-01`, `state:running`); same idea as PR_GROUP_PREFIX.
 SECTION_GROUP_MODES = ("category", "date", "state")
+NO_DATE_SECTION = "(no date)"
 
 # `prefix:value` words the filter box understands; everything else is fuzzy
 # free text.
@@ -3399,7 +3400,7 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
     if group_mode == "category":
         key_fn = lambda e: e["category"] or "(uncategorized)"
     elif group_mode == "date":
-        key_fn = lambda e: _helper.format_day(e["created"]) or "(no date)"
+        key_fn = lambda e: _helper.format_day(e["created"]) or NO_DATE_SECTION
     else:
         key_fn = lambda e: state_section(e["state"])
 
@@ -10060,11 +10061,9 @@ class Dashboard:
         elif ch in (21, curses.KEY_SR):
             self._jump_cursor(-JUMP_ROWS)
         elif ch == curses.KEY_NPAGE:
-            h, _ = self.scr.getmaxyx()
-            self._move_cursor(h - ROWS_Y - 2)
+            self._move_cursor(self._page_step())
         elif ch == curses.KEY_PPAGE:
-            h, _ = self.scr.getmaxyx()
-            self._move_cursor(-(h - ROWS_Y - 2))
+            self._move_cursor(-self._page_step())
         elif ch == curses.KEY_HOME:
             self.cursor = next(
                 (i for i, r in enumerate(self.rows) if r.get("selectable")), 0
@@ -10197,11 +10196,9 @@ class Dashboard:
         elif ch in (ord(">"), KEY_MOVE_DOWN):
             self._action_move(1)
         elif ch == curses.KEY_NPAGE:
-            h, _ = self.scr.getmaxyx()
-            self._move_cursor(h - ROWS_Y - 2)
+            self._move_cursor(self._page_step())
         elif ch == curses.KEY_PPAGE:
-            h, _ = self.scr.getmaxyx()
-            self._move_cursor(-(h - ROWS_Y - 2))
+            self._move_cursor(-self._page_step())
         elif ch == curses.KEY_HOME or ch == ord("G") - 32:
             self.cursor = 0
             self._clamp_scroll()
@@ -10487,6 +10484,9 @@ class Dashboard:
             self._rebuild_rows()
         return True
 
+    def _page_step(self):
+        return max(1, self.scr.getmaxyx()[0] - ROWS_Y - 2)
+
     def _move_cursor(self, delta):
         nrows = len(self.rows)
         if nrows == 0:
@@ -10603,8 +10603,9 @@ class Dashboard:
         vocabulary is fixed and a folded state should stay folded while it is
         momentarily empty."""
         live_days = {
-            _helper.format_day(j.get("createdAt", "")) for j in self.jobs
-        } - {""}
+            _helper.format_day(j.get("createdAt", "")) or NO_DATE_SECTION
+            for j in self.jobs
+        }
         live_cats = {
             _helper.job_category(j, self.sidecar.get(j["_id"], {}))
             or "(uncategorized)"
@@ -17146,11 +17147,9 @@ class Dashboard:
         elif ch in (21, curses.KEY_SR):  # Ctrl-U / Shift+↑
             self._jump_cursor(-JUMP_ROWS)
         elif ch == curses.KEY_NPAGE:
-            h, _ = self.scr.getmaxyx()
-            self._move_cursor(h - ROWS_Y - 2)
+            self._move_cursor(self._page_step())
         elif ch == curses.KEY_PPAGE:
-            h, _ = self.scr.getmaxyx()
-            self._move_cursor(-(h - ROWS_Y - 2))
+            self._move_cursor(-self._page_step())
         elif ch == curses.KEY_HOME:
             self.cursor = 0
             self._clamp_scroll()
@@ -17382,6 +17381,7 @@ def main():
             sort_key=args.sort,
             group_mode=args.group,
             filter_query=args.filter,
+            manual_order=read_order(jobs_dir),
             expanded_chains=expanded,
             mem_map=build_mem_map(jobs),
             groups=groups,

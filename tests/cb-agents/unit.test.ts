@@ -1264,6 +1264,20 @@ describe("dash", () => {
     expect(rows[1].name).toBe("Zebra");
   });
 
+  it("--sort manual follows order.json", async () => {
+    makeJob("aaaa1111", { name: "Alpha" });
+    makeJob("bbbb2222", { name: "Beta" });
+    makeJob("cccc3333", { name: "Gamma" });
+    writeFileSync(
+      join(jobsDir, "order.json"),
+      JSON.stringify(["cccc3333", "aaaa1111", "bbbb2222"]),
+    );
+
+    const { stdout } = await runDash("--render-json", "--sort", "manual");
+    const rows = JSON.parse(stdout);
+    expect(rows.map((r: any) => r.name)).toEqual(["Gamma", "Alpha", "Beta"]);
+  });
+
   it("filters with fuzzy match", async () => {
     makeJob("aaaa1111", { name: "Fix payment bug" });
     makeJob("bbbb2222", { name: "Slack catchup" });
