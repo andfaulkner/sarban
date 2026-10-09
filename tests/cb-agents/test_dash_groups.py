@@ -2239,7 +2239,7 @@ class SectionDash(dash.Dashboard):
 
     def header_y(self, name):
         idx = next(i for i, r in enumerate(self.rows) if r["id"] == f"group:{name}")
-        return 4 + idx
+        return dash.ROWS_Y + idx
 
     def job_ids(self):
         return [r["id"] for r in self.rows if r["kind"] in dash.JOB_ROW_KINDS]

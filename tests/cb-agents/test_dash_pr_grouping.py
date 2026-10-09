@@ -587,7 +587,7 @@ class PrsSortTests(unittest.TestCase):
             offs[label.strip() or "margin"] = pos
             pos += len(label)
         d = FakeDash(group_mode="none")
-        d._on_mouse(offs["PRs"] + 2, 2, dash.curses.BUTTON1_CLICKED)
+        d._on_mouse(offs["PRs"] + 2, dash.HEADER_Y, dash.curses.BUTTON1_CLICKED)
         self.assertEqual(dash.SORT_MODES[d.sort_idx], "prs")
         self.assertEqual(d.flash_msg, "Sorted by prs")
         self.assertEqual(

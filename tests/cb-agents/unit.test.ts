@@ -2107,14 +2107,14 @@ class FakeDash:
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
-# Click x=80 (Name column) on the header row (y=2)
-fake._on_mouse(80, 2, curses.BUTTON1_CLICKED)
+# Click x=80 (Name column) on the header row (y=3)
+fake._on_mouse(80, 3, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))
 
-# Click the first job row (y=4)
-fake._on_mouse(30, 4, curses.BUTTON1_CLICKED)
+# Click the first job row (y=5)
+fake._on_mouse(30, 5, curses.BUTTON1_CLICKED)
 print("ENTERED_AFTER_ROW=" + str(fake.entered))
 print("CURSOR=" + str(fake.cursor))
 `]);
