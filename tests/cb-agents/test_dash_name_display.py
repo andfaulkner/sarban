@@ -62,6 +62,51 @@ class PromptLabelTests(unittest.TestCase):
         self.assertEqual(dash.prompt_label("do it"), "Do it")
 
 
+class TaskPrefixTests(unittest.TestCase):
+    """A leading "## Task in " is dropped from every name surface."""
+
+    def test_strip_task_prefix(self):
+        strip = dash._helper.strip_task_prefix
+        self.assertEqual(strip("## Task in fix the thing"), "Fix the thing")
+        self.assertEqual(strip("  ## Task in   fix it"), "Fix it")
+        self.assertEqual(strip("[AIW] ## Task in fix it"), "[AIW] Fix it")
+        self.assertEqual(strip("## Task in "), "")
+        self.assertEqual(strip("Task in the middle"), "Task in the middle")
+        self.assertEqual(strip("## Task"), "## Task")
+        self.assertEqual(strip(""), "")
+        self.assertEqual(strip(None), None)
+
+    def test_display_name_strips_prefix(self):
+        dn = dash._helper.display_name
+        self.assertEqual(dn({"name": "## Task in fix it"}, {}), "Fix it")
+        self.assertEqual(dn({"name": "x"}, {"displayName": "## Task in mine"}), "Mine")
+
+    def test_name_from_prompt_strips_prefix(self):
+        self.assertEqual(dash.name_from_prompt("## Task in fix it\nmore"), "Fix it")
+        self.assertEqual(
+            dash.name_from_prompt("## Task in \nfix it\nmore"), "Fix it"
+        )
+
+    def test_prompt_label_strips_prefix(self):
+        self.assertEqual(
+            dash.prompt_label("## Task in fix it\nmore", "PSW"), "[PSW] Fix it"
+        )
+
+    def test_devin_title_strips_prefix(self):
+        self.assertEqual(
+            dash._helper.devin_title_from_prompt("## Task in fix it\nrest"), "Fix it"
+        )
+
+    def test_rows_strip_prefix(self):
+        rows = _rows([_job("a", "## Task in fix it", "## Task in fix it\nmore")])
+        self.assertEqual(rows[0]["name"], "Fix it")
+        rows = _rows(
+            [_job("a", "## Task in fix it", "## Task in do more\nx")],
+            name_display="prompt",
+        )
+        self.assertEqual(rows[0]["name"], "Do more")
+
+
 class PrepareRowsTests(unittest.TestCase):
     def test_prompt_mode_relabels_and_keeps_given_name(self):
         rows = _rows([_job("a", STORED, INTENT)], name_display="prompt")
