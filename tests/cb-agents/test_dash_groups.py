@@ -446,7 +446,7 @@ class FoldTests(unittest.TestCase):
         self.assertEqual(names, ["── working (1) ──", "── done (4) ──"])
 
     def test_state_group_mode_section_order_follows_state_rank(self):
-        states = ["done", "failed", "working", "stopped", "blocked"]
+        states = ["done", "failed", "working", "stale", "blocked"]
         jobs = [
             job(f"s{i}", f"S{i}", f"2026-01-01T0{i}:00:00Z", state=s)
             for i, s in enumerate(states, 1)
@@ -458,8 +458,8 @@ class FoldTests(unittest.TestCase):
         ]
         self.assertEqual(
             headers,
-            ["group:blocked", "group:working", "group:done",
-             "group:failed", "group:stopped"],
+            ["group:blocked", "group:working", "group:stale",
+             "group:done", "group:failed"],
         )
         expanded = rows_for(
             jobs, groups=groups, group_mode="state", expanded=["g1"]
