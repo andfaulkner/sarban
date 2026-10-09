@@ -79,10 +79,15 @@ class SettingsMenuTests(unittest.TestCase):
         d._read_escape_seq = lambda: ""
         d.flash_msg = ""
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
-        modes = iter(["normal", "vim"])
-        d._settings_editor_mode_value = lambda: next(modes)
+        state = {"mode": "normal"}
+        d._settings_editor_mode_value = lambda: state["mode"]
         toggled = []
-        d._settings_editor_mode = lambda: toggled.append(1)
+
+        def toggle():
+            toggled.append(1)
+            state["mode"] = "vim"
+
+        d._settings_editor_mode = toggle
         n_items = 16
         keys = [curses.KEY_DOWN] * (n_items - 1) + [10, ord("q")]
         it = iter(keys)
