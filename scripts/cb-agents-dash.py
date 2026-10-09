@@ -1496,7 +1496,9 @@ class VimEditor:
                 t_ls = e + 1
             t_le = line_end(b, t_ls)
             self._next_want = _VIM_EOL
-            return (t_le if (op or vis) else max(t_ls, t_le - 1)), "excl"
+            if op:
+                return t_le, "eol"
+            return (t_le if vis else max(t_ls, t_le - 1)), "excl"
         if k == "^":
             return _vim_first_nonblank(b, c), "excl"
         if k == "G" or m == "gg":
@@ -1545,6 +1547,8 @@ class VimEditor:
         lo, hi = min(c, t), max(c, t)
         if kind == "incl":
             return lo, min(len(b), hi + 1), False
+        if kind == "eol":
+            return lo, hi, False
         if hi > lo and b[hi - 1] == "\n":
             in_indent = not b[line_start(b, lo):lo].strip(" \t")
             return lo, hi - 1, in_indent
@@ -1579,8 +1583,7 @@ class VimEditor:
                 self._begin_insert(True)
                 return
             incl_nl = e < n
-            text = b[s:e + 1] if incl_nl else b[s:e]
-            self._set_reg(text if text.endswith("\n") else text + "\n", True)
+            self._set_reg(b[s:e + 1] if incl_nl else b[s:e] + "\n", True)
             if op == "y":
                 col = self.cur - line_start(b, self.cur)
                 self.cur = min(s + col, line_end(b, s))
@@ -1903,15 +1906,19 @@ class VimEditor:
             if op != "y":
                 self._record(p)
             return None
-        if op in (">", "<"):
-            return None
+        shift = op in (">", "<")
         if mot[0] in "ia":
             if len(mot) < 2:
                 return _VIM_WAIT
             rng = vim_text_object(b, c, mot[0] == "a", mot[1], count or 1)
             if rng is None:
                 return None
-            self._apply_op(op, rng[0], rng[1], rng[2])
+            if shift:
+                self._indent_lines(rng[0], max(rng[0], rng[1] - 1), op == "<")
+            else:
+                self._apply_op(op, rng[0], rng[1], rng[2])
+                if op == "y" and rng[2]:
+                    self.cur = rng[0]
         else:
             if mot[0] in "fFtT" and len(mot) < 2:
                 return _VIM_WAIT
@@ -1920,7 +1927,11 @@ class VimEditor:
             tgt = self._op_target(op, mot, count)
             if tgt is None:
                 return None
-            self._apply_op(op, tgt[0], tgt[1], tgt[2])
+            if shift:
+                last = tgt[1] if tgt[2] else max(tgt[0], tgt[1] - 1)
+                self._indent_lines(tgt[0], last, op == "<")
+            else:
+                self._apply_op(op, tgt[0], tgt[1], tgt[2])
         if op != "y":
             self._record(p)
         return None
@@ -2028,7 +2039,7 @@ class VimEditor:
                                k == "<", c1 or 1)
         elif k == "J":
             self.mode = "normal"
-            if self.multiline:
+            if self.multiline and line_end(b, s) < len(b):
                 self.cur = s
                 spanned = b.count("\n", lo, hi) + 1
                 self._join(max(2, spanned))
@@ -2055,7 +2066,10 @@ class VimEditor:
             return
         text = reg.rstrip("\n") if (reg_lw or linewise) else reg
         self.buf = b[:s] + text + b[e:]
-        self.cur = s + max(0, len(text) - 1) if text else s
+        if linewise:
+            self.cur = _vim_first_nonblank(self.buf, s)
+        else:
+            self.cur = s + max(0, len(text) - 1) if text else s
         self.mode = "normal"
 
 
