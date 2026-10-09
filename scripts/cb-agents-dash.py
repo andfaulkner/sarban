@@ -173,6 +173,13 @@ def pending_launch_job(backend, cat, name, prompt, cwd, now=None):
     }
 
 
+def _started_before(session, floor):
+    try:
+        return int(session.get("last_activity_at")) < floor
+    except (TypeError, ValueError):
+        return False
+
+
 def is_pending_id(rid):
     return isinstance(rid, str) and rid.startswith(PENDING_PREFIX)
 
@@ -6908,18 +6915,17 @@ class Dashboard:
     def _next_launch_session(self, launch, sessions, archived, taken):
         """Oldest session this launch could have started, so back-to-back
         launches resolve in submission order."""
+        floor = int(launch.get("submitted", 0)) - 1
         candidates = [
             s for s in sessions
             if s["id"] not in launch["before"]
             and s["id"] not in archived and s["id"] not in taken
+            and not _started_before(s, floor)
         ]
         if not candidates:
             return None
         return min(
-            candidates,
-            key=lambda s: str(
-                s.get("created_at") or s.get("last_activity_at") or ""
-            ),
+            candidates, key=lambda s: str(s.get("last_activity_at") or "")
         )
 
     def _land_launch(self, launch, sid):
@@ -6948,6 +6954,11 @@ class Dashboard:
                 continue
             taken.add(session["id"])
             self._land_launch(launch, session["id"])
+            landed_job = next(
+                (j for j in self.jobs if j["_id"] == session["id"]), None
+            )
+            if landed_job is not None:
+                self._seed_activity(landed_job)
             if launch["job"]["_id"] == cursor_id:
                 landed_id = session["id"]
         return landed_id
@@ -12930,7 +12941,7 @@ class Dashboard:
         self._pending_launches.append({
             "job": placeholder, "before": before, "cat": cat or "",
             "gid": group_id or "", "deadline": time.monotonic() + 60,
-            "next_poll": 0.0,
+            "next_poll": 0.0, "submitted": time.time(),
         })
         self._rebuild_rows()
         self._select_by_id(placeholder["_id"])
@@ -12973,14 +12984,7 @@ class Dashboard:
             real = devin_session_to_job(
                 session, pending=signals[0], ignored=signals[1]
             )
-            activity = getattr(self, "activity_map", None)
-            if activity is not None:
-                # until the mem map lands the raw "open" state would hide
-                # the row in a collapsed section and the cursor would miss it
-                activity[sid] = {
-                    "level": _helper.ACTIVITY_ACTIVE, "bg_active": 0,
-                    "alive": True, "last_output": None,
-                }
+            self._seed_activity(real)
             idx = next(
                 (i for i, j in enumerate(self.jobs)
                  if j["_id"] == placeholder["_id"]), None,
@@ -13012,6 +13016,19 @@ class Dashboard:
                 "Devin session started but is not listed yet — "
                 "press r to refresh"
             )
+
+    def _seed_activity(self, job):
+        """Until the mem map lands, a fresh session's raw "open" state would
+        hide its row in a collapsed state section and the cursor would miss it."""
+        activity = getattr(self, "activity_map", None)
+        if activity is None:
+            return
+        activity[job["_id"]] = {
+            "alive": True, "pid": job.get("_pid"), "last_output": None,
+            "bg_active": 0, "tool_shells": 0, "cpu_secs": None,
+            "cpu_mono": time.monotonic(), "cpu_busy": False,
+            "level": _helper.ACTIVITY_ACTIVE, "paused": False,
+        }
 
     def _drop_job(self, jid):
         self.jobs = [j for j in self.jobs if j["_id"] != jid]
