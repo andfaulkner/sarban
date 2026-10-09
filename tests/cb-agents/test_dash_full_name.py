@@ -158,12 +158,12 @@ class MouseTests(unittest.TestCase):
     def test_continuation_line_selects_cursor_row(self):
         d = FakeDash(cursor=2)
         self.assertGreaterEqual(len(d._cursor_name_lines(W)), 3)
-        self.assertEqual(self.click(4 + 3).cursor, 2)
+        self.assertEqual(self.click(dash.ROWS_Y + 3).cursor, 2)
 
     def test_row_below_shifts_by_extra_lines(self):
         n = len(FakeDash(cursor=2)._cursor_name_lines(W))
-        self.assertEqual(self.click(4 + 2 + n).cursor, 3)
-        self.assertEqual(self.click(4 + 1).cursor, 1)
+        self.assertEqual(self.click(dash.ROWS_Y + 2 + n).cursor, 3)
+        self.assertEqual(self.click(dash.ROWS_Y + 1).cursor, 1)
 
 
 def addstr_calls(d):
@@ -202,7 +202,7 @@ class ButtonDrawTests(unittest.TestCase):
         calls = draw(d)
         self.assertIn((dash.ROWS_Y + 1, "[-]"), self.buttons(calls))
         name_x = d._name_lines(d.rows[1], WIDE)[0]
-        self.assertIn(5 + 1, {y for y, x, _ in calls if x == name_x})
+        self.assertIn(dash.ROWS_Y + 2, {y for y, x, _ in calls if x == name_x})
         self.assertIn(
             d.rows[2]["id"], "".join(t for y, _, t in calls if y == dash.ROWS_Y + 1 + n)
         )
@@ -225,18 +225,18 @@ class ButtonClickTests(unittest.TestCase):
     def test_plus_expands_selects_and_toggles_back(self):
         d = self.d
         rid = d.rows[1]["id"]
-        self.click(WIDE - 2, 4 + 1)
+        self.click(WIDE - 2, dash.ROWS_Y + 1)
         self.assertEqual(d.cursor, 1)
         self.assertIn(rid, d.expanded_names)
         d._enter_job.assert_not_called()
-        self.click(WIDE - 2, 4 + 1)
+        self.click(WIDE - 2, dash.ROWS_Y + 1)
         self.assertNotIn(rid, d.expanded_names)
         d._enter_job.assert_not_called()
 
     def test_continuation_click_of_sticky_row_opens_it(self):
         d = self.d
         d.expanded_names.add(d.rows[1]["id"])
-        self.click(10, 4 + 2)
+        self.click(10, dash.ROWS_Y + 2)
         self.assertEqual(d.cursor, 1)
         d._enter_job.assert_called_once()
 
@@ -244,7 +244,7 @@ class ButtonClickTests(unittest.TestCase):
         d = self.d
         d.show_full_name = True
         d.cursor = 1
-        self.click(WIDE - 2, 4 + 1)
+        self.click(WIDE - 2, dash.ROWS_Y + 1)
         self.assertFalse(d.show_full_name)
         self.assertEqual(d.cursor, 1)
         d._enter_job.assert_not_called()
@@ -252,7 +252,7 @@ class ButtonClickTests(unittest.TestCase):
     def test_button_column_on_fitting_name_opens_row(self):
         d = self.d
         d.rows[1]["name"] = d.rows[1]["full_name"] = "short"
-        self.click(WIDE - 2, 4 + 1)
+        self.click(WIDE - 2, dash.ROWS_Y + 1)
         d._enter_job.assert_called_once()
         self.assertEqual(d.expanded_names, set())
 
@@ -285,8 +285,8 @@ class DrawTests(unittest.TestCase):
         self.assertEqual(len(footer), 1)
         self.assertTrue(footer[0].startswith(" 1/2=tabs"))
         ys = {y for y, _ in calls}
-        self.assertIn(4 + 1 + n, ys)
-        below = [t for y, t in calls if y == 4 + 1 + n]
+        self.assertIn(dash.ROWS_Y + 1 + n, ys)
+        below = [t for y, t in calls if y == dash.ROWS_Y + 1 + n]
         self.assertTrue(any(d.rows[2]["id"] in t for t in below))
 
 
