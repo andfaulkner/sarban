@@ -46,6 +46,7 @@ def tearDownModule():
 
 def make(**kwargs):
     d = edit.make(**kwargs)
+    d.jira_sprint_join = False
     d.confirms = []
 
     def confirm(title, items, **_):
