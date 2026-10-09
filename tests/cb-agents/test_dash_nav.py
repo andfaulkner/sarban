@@ -73,6 +73,23 @@ class JumpCursorTest(unittest.TestCase):
         d._jump_cursor(10)
         self.assertEqual(d.rows[d.cursor]["id"], "j10")
 
+    def test_selectable_section_headers_do_not_count_towards_the_jump(self):
+        rows = []
+        for i in range(30):
+            rows.append(
+                {"id": f"h{i}", "kind": dash.ROW_GROUP_HEADER, "selectable": True}
+            )
+            rows.append({"id": f"j{i}", "selectable": True})
+        d = FakeDash(rows, cursor=1)
+        d._jump_cursor(10)
+        self.assertEqual(d.rows[d.cursor]["id"], "j10")
+        rows = jobs(5) + [
+            {"id": "h", "kind": dash.ROW_GROUP_HEADER, "selectable": True}
+        ]
+        d = FakeDash(rows)
+        d._jump_cursor(10)
+        self.assertEqual(d.cursor, 4)
+
     def test_never_lands_on_a_header(self):
         rows = jobs(5) + [{"id": "h", "selectable": False}]
         d = FakeDash(rows)
@@ -89,6 +106,26 @@ class JumpCursorTest(unittest.TestCase):
         d = FakeDash(jobs(50))
         d._jump_cursor(10)
         self.assertEqual(d.clamped, 1)
+
+
+class PageStepTest(unittest.TestCase):
+    def step(self, height):
+        class Scr:
+            def getmaxyx(self):
+                return (height, 80)
+
+        class D:
+            scr = Scr()
+            _page_step = dash.Dashboard._page_step
+
+        return D()._page_step()
+
+    def test_full_page_on_a_normal_terminal(self):
+        self.assertEqual(self.step(40), 40 - dash.ROWS_Y - 2)
+
+    def test_never_zero_on_a_tiny_terminal(self):
+        self.assertEqual(self.step(7), 1)
+        self.assertEqual(self.step(1), 1)
 
 
 class DecodeCsiArrowTest(unittest.TestCase):
@@ -136,6 +173,169 @@ class DecodeCsiKeyTest(unittest.TestCase):
 
     def test_shifted_arrow_is_not_decoded(self):
         self.assertIsNone(dash.Dashboard.decode_csi_key("[1;2B"))
+
+
+class SettleCursorTest(unittest.TestCase):
+    """_rebuild_rows must never leave the cursor on a divider or header."""
+
+    class Settler:
+        _settle_cursor = dash.Dashboard._settle_cursor
+
+        def __init__(self, rows, cursor):
+            self.rows = rows
+            self.cursor = cursor
+
+    def test_divider_under_cursor_moves_to_the_job_below(self):
+        rows = jobs(2) + [{"id": "", "selectable": False}] + jobs(2)
+        d = self.Settler(rows, cursor=2)
+        d._settle_cursor()
+        self.assertEqual(d.cursor, 3)
+
+    def test_divider_with_nothing_below_moves_to_the_job_above(self):
+        rows = jobs(3) + [{"id": "", "selectable": False}]
+        d = self.Settler(rows, cursor=3)
+        d._settle_cursor()
+        self.assertEqual(d.cursor, 2)
+
+    def test_selectable_row_is_left_alone(self):
+        d = self.Settler(jobs(5), cursor=3)
+        d._settle_cursor()
+        self.assertEqual(d.cursor, 3)
+
+    def test_cursor_past_the_end_is_clamped_then_settled(self):
+        rows = jobs(2) + [{"id": "h", "selectable": False}]
+        d = self.Settler(rows, cursor=9)
+        d._settle_cursor()
+        self.assertEqual(d.cursor, 1)
+
+    def test_empty_rows_reset_to_zero(self):
+        d = self.Settler([], cursor=4)
+        d._settle_cursor()
+        self.assertEqual(d.cursor, 0)
+
+
+class RebuildAfterTierShrinksTest(unittest.TestCase):
+    """
+    The user-visible bug: delete the last pinned job while the cursor is on
+    it and the tier divider slides into the cursor's index. The cursor
+    must land on the first regular job (right below the divider), not on
+    the divider itself.
+    """
+
+    class Dash(dash.Dashboard):
+        def __init__(self, jobs_, pins):
+            self.scr = None
+            self.jobs = jobs_
+            self.groups = []
+            self.sidecar = {}
+            self.pins = list(pins)
+            self.pin_set = set(pins)
+            self.current = []
+            self.current_set = set()
+            self.mem_map = {}
+            self.sort_idx = 0
+            self.group_idx = 0
+            self.search = ""
+            self.tab = dash.TAB_JOBS
+            self.expanded_chains = set()
+            self.expanded_groups = set()
+            self.selected = set()
+            self.cursor = 0
+            self.scroll = 0
+            self.zombie_mode = False
+            self.total_jobs = len(jobs_)
+            self._rebuild_rows()
+
+        def _clamp_scroll(self):
+            pass
+
+    @staticmethod
+    def job(jid, name, day):
+        ts = f"2026-10-0{day}T10:00:00.000Z"
+        return {
+            "_id": jid, "_dir": f"/tmp/{jid}", "name": name, "state": "done",
+            "createdAt": ts, "updatedAt": ts, "backend": "daemon",
+        }
+
+    def test_cursor_lands_on_the_job_below_the_divider(self):
+        all_jobs = [
+            self.job("p1", "[AIW] Pinned one", 7),
+            self.job("p2", "[AIW] Pinned two", 6),
+            self.job("r1", "[PR] Regular one", 5),
+            self.job("r2", "[PR] Regular two", 4),
+        ]
+        d = self.Dash(all_jobs, pins=["p1", "p2"])
+        kinds = [r["kind"] for r in d.rows]
+        self.assertEqual(kinds[2], dash.ROW_SEPARATOR)
+        d.cursor = 1  # last pinned job
+        self.assertEqual(d.rows[d.cursor]["id"], "p2")
+
+        d.jobs = [j for j in all_jobs if j["_id"] != "p2"]
+        d._rebuild_rows()
+
+        self.assertEqual(d.rows[1]["kind"], dash.ROW_SEPARATOR)
+        self.assertTrue(d.rows[d.cursor].get("selectable"))
+        self.assertEqual(d.rows[d.cursor]["id"], "r1")
+
+
+class FitCellsTest(unittest.TestCase):
+    def test_plain_text_is_cut_by_length(self):
+        self.assertEqual(dash.fit_cells("abcdef", 4), "abcd")
+
+    def test_wide_chars_count_two_cells(self):
+        self.assertEqual(dash.fit_cells("🧠🧠🧠", 4), "🧠🧠")
+
+    def test_wide_char_that_would_straddle_the_limit_is_dropped(self):
+        self.assertEqual(dash.fit_cells("ab🧠", 3), "ab")
+
+    def test_zero_width_marks_stay_with_their_base(self):
+        self.assertEqual(dash.fit_cells("🧰️x", 2), "🧰️")
+
+    def test_text_that_fits_is_unchanged(self):
+        self.assertEqual(dash.fit_cells("🧠 ok", 5), "🧠 ok")
+
+    def test_no_room_gives_empty(self):
+        self.assertEqual(dash.fit_cells("abc", 0), "")
+
+
+class RowNeverCrossesTheMarginTest(unittest.TestCase):
+    """
+    A job name with emoji must be clipped by screen cells. Clipping by
+    len() let the row overflow the terminal width and ncurses wrapped the
+    tail onto the next line - visibly corrupting the tier divider below.
+    """
+
+    def row(self, name):
+        return {
+            "kind": dash.ROW_JOB, "id": "job-aaaa1111", "state": "done",
+            "date_display": "26-10-07 10:00", "age": "<1d", "mem": "-",
+            "category": "PSW", "pinned": True, "name": name, "indent": 0,
+        }
+
+    def test_name_with_emoji_fits_the_width(self):
+        width = 100
+        name = "🧠🧠🧠 INTEGRATION/E2E TEST PSW 🧠🧠🧠 long tail here"
+        parts = dash.job_row_parts(self.row(name), width)
+        self.assertLessEqual(dash.display_width("".join(parts)), width)
+
+    def test_safe_addstr_clips_by_cells(self):
+        calls = []
+
+        class Scr:
+            def getmaxyx(self):
+                return (10, 20)
+
+            def addnstr(self, y, x, text, n, attr=0):
+                calls.append((x, text))
+
+        class D:
+            scr = Scr()
+            _safe_addstr = dash.Dashboard._safe_addstr
+
+        D()._safe_addstr(0, 10, "🧠🧠🧠🧠🧠🧠", 0)
+        x, text = calls[0]
+        self.assertLessEqual(x + dash.display_width(text), 20)
+        self.assertEqual(text, "🧠🧠🧠🧠🧠")
 
 
 if __name__ == "__main__":

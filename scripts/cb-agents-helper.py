@@ -4,16 +4,25 @@ cb-agents-helper — JSON-heavy operations for the cb agents CLI.
 
 Called by scripts/cb-agents (bash wrapper). Not intended for direct use.
 Subcommands mirror the bash wrapper's dispatch: list, tag, archive, restore,
-prompts, rename, zombies, pins, doctor.
+prompts, rename, zombies, pins, doctor. Chain-runner helpers: wrap-prompt,
+devin-sessions, devin-state.
 """
 
 import argparse
+import contextlib
+import fcntl
+import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
+import signal
+import sqlite3
 import subprocess
 import sys
+import time
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -21,6 +30,8 @@ from pathlib import Path
 
 WORKSPACE = Path(__file__).resolve().parent.parent
 WORKSPACE_STR = str(WORKSPACE)
+SCRIPT_DIR = Path(__file__).resolve().parent
+HELPER_PATH = Path(__file__).resolve()
 CATEGORIES_FILE = WORKSPACE / ".claude" / "agent-categories.txt"
 
 DEFAULT_JOBS_DIR = Path.home() / ".claude" / "jobs"
@@ -28,6 +39,79 @@ DEFAULT_SIDECAR = Path.home() / ".claude" / "aiw-agents-meta.json"
 DEFAULT_ARCHIVE_DIR = Path.home() / ".claude" / "jobs-archive"
 DEFAULT_ARCHIVE_LOG = Path.home() / ".claude" / "aiw-agents-archive.log"
 DASH_PREFS_FILE = Path.home() / ".claude" / "aiw-dash-prefs.json"
+
+
+def read_env_file(path):
+    """KEY=VALUE pairs from a dotenv file; {} when unreadable."""
+    env = {}
+    try:
+        lines = Path(path).read_text().splitlines()
+    except OSError:
+        return env
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in "'\"":
+            value = value[1:-1]
+        env[key.strip()] = value
+    return env
+
+
+def workspace_env_path():
+    raw = os.environ.get("CB_AGENTS_ENV_FILE", "").strip()
+    return Path(raw) if raw else WORKSPACE / ".env"
+
+
+def env_value(key):
+    return os.environ.get(key) or read_env_file(workspace_env_path()).get(key, "")
+
+
+USERNAME_KEY = "username"
+
+
+def write_env_values(path, updates):
+    """Set KEY=VALUE lines in a dotenv file in place, appending keys it lacks.
+    Comments, blank lines and other keys are left untouched."""
+    path = Path(path)
+    created = not path.exists()
+    try:
+        lines = path.read_text().splitlines()
+    except OSError:
+        lines = []
+    pending = dict(updates)
+    for i, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#") or "=" not in stripped:
+            continue
+        key = stripped.split("=", 1)[0].strip()
+        if key in pending:
+            lines[i] = f"{key}={pending.pop(key)}"
+    lines += [f"{k}={v}" for k, v in pending.items()]
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(lines) + "\n")
+    if created:
+        path.chmod(0o600)
+
+
+def username():
+    """Shared handle (GitHub / Slack / elsewhere) from env or .env; '' when unset."""
+    return env_value(USERNAME_KEY).strip().lstrip("@")
+
+
+def save_username(value, path=None):
+    """Write username= to .env, also filling github_username= when it is unset.
+    Returns the sorted list of keys written."""
+    path = path or workspace_env_path()
+    value = value.strip().lstrip("@")
+    updates = {USERNAME_KEY: value}
+    if value and not read_env_file(path).get("github_username"):
+        updates["github_username"] = value
+    write_env_values(path, updates)
+    return sorted(updates)
+
 
 # ── Chain regex ─────────────────────────────────────────────────────────────
 
@@ -102,9 +186,942 @@ def load_sidecar(path):
 
 def save_sidecar(path, data):
     path.parent.mkdir(parents=True, exist_ok=True)
-    with open(path, "w") as f:
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w") as f:
         json.dump(data, f, indent=2, ensure_ascii=False)
         f.write("\n")
+    os.replace(tmp, path)
+
+
+@contextlib.contextmanager
+def meta_lock(jobs_dir):
+    """Exclusive flock held across every sidecar / groups.json read-modify-write
+    (the dash and the detached queue watcher both write them)."""
+    Path(jobs_dir).mkdir(parents=True, exist_ok=True)
+    with open(Path(jobs_dir) / "meta.lock", "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+# ── PR ↔ job link caches (written by the dashboard, read by doctor/hooks) ──
+
+PR_LINKS_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-pr-links.json"
+REPO_ABBREVS_FILE = Path.home() / ".claude" / "aiw-repo-abbrevs.json"
+
+
+def pr_links_cache_path():
+    raw = os.environ.get("CB_AGENTS_PR_LINKS_CACHE", "").strip()
+    return Path(raw) if raw else PR_LINKS_CACHE_FILE
+
+
+def _clean_scan(raw):
+    scan = {}
+    for jid, entry in (raw or {}).items():
+        if (isinstance(entry, dict)
+                and isinstance(entry.get("path"), str)
+                and isinstance(entry.get("offset"), int)
+                and isinstance(entry.get("urls"), list)):
+            scan[jid] = {
+                "path": entry["path"],
+                "offset": entry["offset"],
+                "urls": [u for u in entry["urls"] if isinstance(u, str)],
+            }
+    return scan
+
+
+def load_pr_links_data(path=None):
+    """{"scan", "links", "abbrevs", "abbrevs_prev"} from disk (v1 flat files
+    migrate into scan); empties on any problem."""
+    empty = {"scan": {}, "links": {}, "abbrevs": {}, "abbrevs_prev": {}}
+    try:
+        data = json.loads((path or pr_links_cache_path()).read_text())
+    except (OSError, ValueError):
+        return empty
+    if not isinstance(data, dict):
+        return empty
+    if data.get("version") != 2:
+        return {**empty, "scan": _clean_scan(data)}
+    out = {"scan": _clean_scan(data.get("scan"))}
+    for key in ("links", "abbrevs", "abbrevs_prev"):
+        out[key] = data[key] if isinstance(data.get(key), dict) else {}
+    return out
+
+
+def load_pr_links_cache(path=None):
+    """{job_id: {path, offset, urls}} scan state; {} on any problem."""
+    return load_pr_links_data(path)["scan"]
+
+
+def save_pr_links_cache(scan, links=None, abbrevs=None, path=None,
+                        abbrevs_prev=None):
+    """Atomic v2 write. Never raises."""
+    path = path or pr_links_cache_path()
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps({
+            "version": 2, "scan": scan,
+            "links": links or {}, "abbrevs": abbrevs or {},
+            "abbrevs_prev": abbrevs_prev or {},
+        }))
+        os.replace(tmp, path)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+LIVE_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-live-cache.json"
+
+
+def live_cache_path():
+    raw = os.environ.get("CB_AGENTS_LIVE_CACHE", "").strip()
+    return Path(raw) if raw else LIVE_CACHE_FILE
+
+
+class LiveCache(dict):
+    """Transcript parse cache; dirty once anything was (re)parsed."""
+
+    dirty = False
+
+    def __setitem__(self, key, value):
+        self.dirty = True
+        super().__setitem__(key, value)
+
+
+def load_live_cache(path=None):
+    """LiveCache from disk; empty on any problem."""
+    cache = LiveCache()
+    try:
+        data = json.loads((path or live_cache_path()).read_text())
+        for tpath, (mtime, size, result) in (data.get("last_ts") or {}).items():
+            # stamps must be tuples: the parsers compare against (mtime, size)
+            dict.__setitem__(cache, tpath, ((mtime, size), result))
+        for tpath, state in (data.get("turns") or {}).items():
+            state["stamp"] = tuple(state["stamp"])
+            dict.__setitem__(cache, ("turns", tpath), state)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        cache.clear()
+    cache.dirty = False
+    return cache
+
+
+def save_live_cache(cache, path=None):
+    """Atomic write of the entries whose transcript still exists. Never raises."""
+    path = path or live_cache_path()
+    last_ts, turns = {}, {}
+    for key, value in list(cache.items()):
+        if isinstance(key, tuple):
+            if key[0] == "turns" and os.path.exists(key[1]):
+                turns[key[1]] = value
+        elif os.path.exists(key):
+            last_ts[key] = [value[0][0], value[0][1], value[1]]
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps({"last_ts": last_ts, "turns": turns}))
+        os.replace(tmp, path)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return
+    cache.dirty = False
+
+
+def merge_abbrev_drift(prev, stored, new):
+    """
+    abbrevs_prev for a recompute: remember the label a repo had before it
+    changed (the oldest one wins), forget repos whose label is back to what
+    was remembered or that left the map.
+    """
+    prev = prev or {}
+    out = {r: lbl for r, lbl in prev.items() if new.get(r, lbl) != lbl}
+    for repo, label in (stored or {}).items():
+        if repo in new and new[repo] != label and repo not in prev:
+            out[repo] = label
+    return out
+
+
+JIRA_LINK_KEYS = ("jiraLinks", "jiraUnlinks")
+
+
+def toggle_jira_link(meta, key, auto_linked):
+    """Sidecar meta copy with Jira `key` toggled for the job; `auto_linked`
+    = the key would still link by name/prompt/branch, so unlinking is remembered."""
+    links = list(meta.get("jiraLinks") or [])
+    unlinks = list(meta.get("jiraUnlinks") or [])
+    if key in links:
+        links.remove(key)
+        if auto_linked and key not in unlinks:
+            unlinks.append(key)
+    elif key in unlinks:
+        unlinks.remove(key)
+    elif auto_linked:
+        unlinks.append(key)
+    else:
+        links.append(key)
+    out = {k: v for k, v in meta.items() if k not in JIRA_LINK_KEYS}
+    if links:
+        out["jiraLinks"] = links
+    if unlinks:
+        out["jiraUnlinks"] = unlinks
+    return out
+
+
+def prune_jira_links(sidecar, ids):
+    """Drop Jira link overrides for `ids` from the sidecar in place; returns
+    how many entries were touched."""
+    touched = 0
+    for jid in ids:
+        meta = sidecar.get(jid)
+        if not isinstance(meta, dict) or not any(k in meta for k in JIRA_LINK_KEYS):
+            continue
+        for k in JIRA_LINK_KEYS:
+            meta.pop(k, None)
+        if not meta:
+            del sidecar[jid]
+        touched += 1
+    return touched
+
+
+def prune_pr_links_cache(ids, path=None):
+    """Drop `ids` from the cache's scan and links; returns how many ids were
+    present. Rewrites the file only when something was removed."""
+    ids = set(ids)
+    data = load_pr_links_data(path)
+    hit = ids & (set(data["scan"]) | set(data["links"]))
+    if not hit:
+        return 0
+    save_pr_links_cache(
+        {k: v for k, v in data["scan"].items() if k not in hit},
+        {k: v for k, v in data["links"].items() if k not in hit},
+        data["abbrevs"], path, data["abbrevs_prev"],
+    )
+    return len(hit)
+
+
+def pr_for_job(job_id, path=None):
+    """First (highest-priority) PR url linked to the job, else ""."""
+    links = load_pr_links_data(path)["links"]
+    entries = links.get(job_id)
+    if entries is None:
+        hits = [k for k in links if job_id and k.startswith(job_id)]
+        entries = links[hits[0]] if len(hits) == 1 else []
+    for entry in entries or []:
+        if isinstance(entry, dict) and isinstance(entry.get("url"), str):
+            return entry["url"]
+    return ""
+
+
+_JIRA_MODULE = None
+
+
+def _jira_module():
+    global _JIRA_MODULE
+    if _JIRA_MODULE is None:
+        spec = importlib.util.spec_from_file_location(
+            "cb_agents_jira", Path(__file__).resolve().parent / "cb-agents-jira.py"
+        )
+        _JIRA_MODULE = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_JIRA_MODULE)
+    return _JIRA_MODULE
+
+
+def _make_jira_client(jira):
+    email, token = jira.jira_credentials(env_value)
+    if not (email and token):
+        return None
+    return jira.JiraClient(jira.jira_base_url(), email, token)
+
+
+def repo_abbrevs_path():
+    raw = os.environ.get("CB_AGENTS_REPO_ABBREVS", "").strip()
+    return Path(raw) if raw else REPO_ABBREVS_FILE
+
+
+def load_repo_abbrev_overrides(path=None):
+    try:
+        data = json.loads((path or repo_abbrevs_path()).read_text())
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {
+        k: v.strip() for k, v in data.items()
+        if isinstance(k, str) and isinstance(v, str) and v.strip()
+    }
+
+
+def save_repo_abbrev_overrides(overrides, path=None):
+    path = path or repo_abbrevs_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(overrides, indent=2, ensure_ascii=False) + "\n")
+
+
+TASK_PREFIX_RE = re.compile(
+    r"^(?P<tag>\s*\[[A-Za-z][A-Za-z0-9-]*\]\s*)?\s*#+\s*task\b[\s:\-–—]*"
+    r"(?:in\s+[/~]\S*[\s:\-–—]*)?",
+    re.IGNORECASE,
+)
+TASK_FOOTER_RE = re.compile(
+    r"\s*Begin this task now\.?\s*Do not ask what to work on\b.*$", re.IGNORECASE | re.DOTALL
+)
+
+
+def strip_task_prefix(name):
+    """Drop the "## Task" launch header (after any "[CAT] " tag) from a job
+    name, and the "Begin this task now…" footer if a title swallowed it.
+
+    wrap_devin_prompt heads every Devin prompt with "## Task"; Devin's own
+    early session title collapses that header onto the prompt's first
+    line ("## Task In ./cb agents, …"), and some launchers write
+    "## Task in <path>". Only the header goes: a prompt that itself starts
+    with "in …" keeps its first word. Non-strings pass through.
+    """
+    if not isinstance(name, str):
+        return name
+    m = TASK_PREFIX_RE.match(name)
+    if not m:
+        return name
+    rest = TASK_FOOTER_RE.sub("", name[m.end():]).strip()
+    if rest and rest[0].isalpha():
+        rest = rest[0].upper() + rest[1:]
+    tag = (m.group("tag") or "").strip()
+    return f"{tag} {rest}".strip() if tag else rest
+
+
+def display_name(job, meta):
+    """Sidecar display name if one was recorded, else the job's own name,
+    with any leading "## Task in " dropped (strip_task_prefix).
+
+    Devin sessions have no state.json to rename, so their renames live in
+    the sidecar; Claude jobs never set displayName.
+    """
+    return strip_task_prefix(meta.get("displayName") or job.get("name", ""))
+
+
+def devin_archived_ids(sidecar):
+    """IDs of Devin sessions archived in the sidecar.
+
+    Claude archives move the job dir into archive_dir; a Devin session has
+    no dir, so the backend marker is what makes the record unambiguous.
+    """
+    return {
+        jid for jid, m in sidecar.items()
+        if m.get("backend") == "devin" and m.get("archivedAt")
+    }
+
+
+# ── Devin sessions ─────────────────────────────────────────────────────────
+
+DEVIN_BIN = os.environ.get("CB_AGENTS_DEVIN_BIN", "devin")
+DEVIN_DEFAULT_ARGS = "--permission-mode dangerous"
+DEVIN_DATA_DIR = Path(
+    os.environ.get("CB_AGENTS_DEVIN_DATA_DIR", "")
+    or Path.home() / ".local/share/devin/cli"
+)
+DEVIN_LOCKS_DIR = DEVIN_DATA_DIR / "session_locks"
+DEVIN_TRANSCRIPTS_DIR = DEVIN_DATA_DIR / "transcripts"
+DEVIN_SESSIONS_DB = DEVIN_DATA_DIR / "sessions.db"
+
+
+def devin_lock_pid(session_id, locks_dir=DEVIN_LOCKS_DIR):
+    """PID holding the session's lock if that process is alive, else None."""
+    try:
+        pid = int((Path(locks_dir) / f"{session_id}.lock").read_text().strip())
+    except (OSError, ValueError):
+        return None
+    if pid <= 0:
+        return None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return None
+    except PermissionError:
+        pass
+    except OSError:
+        return None
+    return pid
+
+
+def _pid_alive(pid):
+    """True while `pid` exists (EPERM counts as alive)."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _shell_quote(s):
+    """Quote a string for safe embedding in a shell command.
+
+    The commands built here go through the bash wrapper loop's resume
+    file, which is line-based (line 1 = command, line 2 = job to
+    re-select), so the quoted form must never contain a raw newline.
+    shlex.quote keeps newlines verbatim inside '...'; a string with a
+    newline or any other control character is therefore emitted as
+    bash's $'...' form, where they become \\n, \\t, \\xHH escapes.
+    Everything else keeps shlex.quote's output.
+    """
+    if not _CONTROL_CHAR_RE.search(s):
+        return shlex.quote(s)
+    out = []
+    for ch in s:
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == "'":
+            out.append("\\'")
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            # Always two hex digits so a following hex-digit character
+            # can't be read as part of the escape.
+            out.append(f"\\x{ord(ch):02x}")
+        else:
+            out.append(ch)
+    return "$'" + "".join(out) + "'"
+
+
+def devin_launch_argv(prompt):
+    """Devin command line that starts a new interactive session."""
+    extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", DEVIN_DEFAULT_ARGS))
+    return [DEVIN_BIN, *extra, "--", wrap_devin_prompt(prompt)]
+
+
+def devin_resume_argv(session_id):
+    """Devin command line that resumes an existing session."""
+    return [DEVIN_BIN, "--resume", session_id]
+
+
+def devin_attach_cmd(devin_argv, run_cwd, session_id="", detached=False):
+    """Shell command the bash wrapper loop runs to open a Devin session:
+    the cb-agents-attach tmux outer around `devin_argv`. ← at an empty idle
+    prompt quits Devin; mid-turn it detaches and Devin keeps running in
+    tmux. Either way the dashboard comes back. With the same session open
+    in another tab, ← just detaches this tab."""
+    attach = str(SCRIPT_DIR / "cb-agents-attach.py")
+    sid = f"--session-id {_shell_quote(session_id)} " if session_id else ""
+    flag = "--detached " if detached else ""
+    return (
+        f"{_shell_quote(sys.executable)} {_shell_quote(attach)} --devin-tmux "
+        f"{flag}{sid}--cwd {_shell_quote(run_cwd)} -- "
+        + " ".join(_shell_quote(a) for a in devin_argv)
+    )
+
+
+def devin_launch_cmd(prompt, cwd, detached=False):
+    """Shell command that starts a new interactive Devin session (in tmux),
+    left running unattached when `detached`."""
+    return devin_attach_cmd(devin_launch_argv(prompt), cwd, detached=detached)
+
+
+def devin_resume_cmd(session_id, cwd):
+    """Shell command that resumes (or reattaches to) a Devin session."""
+    return devin_attach_cmd(devin_resume_argv(session_id), cwd, session_id)
+
+
+def attach_handoff_cmd(jid, run_cwd):
+    """Shell command the bash wrapper loop runs to open a job: the
+    cb-agents-attach supervisor around `claude attach <jid>`."""
+    attach = str(SCRIPT_DIR / "cb-agents-attach.py")
+    return (
+        f"{_shell_quote(sys.executable)} {_shell_quote(attach)} "
+        f"{_shell_quote(jid)} --cwd {_shell_quote(run_cwd)}"
+    )
+
+
+def _wait_pid_gone(pid, timeout_s, poll_s=0.05):
+    """Poll until `pid` is gone; True if it went away within `timeout_s`."""
+    deadline = time.monotonic() + timeout_s
+    while _pid_alive(pid):
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(poll_s)
+    return True
+
+
+def _ps_parent(pid):
+    """(ppid, parent argv[0]) of `pid` via ps, or (None, "") when unknown."""
+    try:
+        out = subprocess.run(
+            ["ps", "-o", "ppid=", "-p", str(pid)],
+            capture_output=True, text=True, timeout=5,
+        ).stdout
+        ppid = int(out.strip())
+        cmd = subprocess.run(
+            ["ps", "-o", "command=", "-p", str(ppid)],
+            capture_output=True, text=True, timeout=5,
+        ).stdout.split()
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None, ""
+    return ppid, (cmd[0] if cmd else "")
+
+
+def devin_frontend_pid(lock_pid):
+    """PID of the `devin` frontend (TUI or `devin -p`) whose `devin acp`
+    backend holds the session lock, or None when the backend is orphaned or
+    its parent is not a devin binary.
+
+    The lock names the backend; signalling only it leaves the frontend
+    alive ("Agent connection lost") and the frontend re-saves the session on
+    exit, resurrecting a deleted row.
+    """
+    ppid, argv0 = _ps_parent(lock_pid)
+    if not ppid or ppid <= 1:
+        return None
+    if os.path.basename(argv0) != os.path.basename(DEVIN_BIN):
+        return None
+    return ppid
+
+
+def _signal(pid, sig):
+    """os.kill that treats an already-gone process as success."""
+    try:
+        os.kill(pid, sig)
+    except ProcessLookupError:
+        return True
+    except PermissionError:
+        return False
+    return True
+
+
+def stop_devin_session(lock_pid, grace_s=5.0):
+    """Terminate the process tree behind a live Devin session and wait for
+    the lock holder to go away. Returns True once nothing holds the lock.
+
+    SIGTERM the frontend first — it exits in ~250 ms and takes the ACP
+    backend with it — then fall back to SIGTERM and SIGKILL on the lock
+    holder itself (orphaned backend, or a frontend that would not exit).
+    """
+    frontend = devin_frontend_pid(lock_pid)
+    if frontend:
+        _signal(frontend, signal.SIGTERM)
+        if _wait_pid_gone(lock_pid, grace_s):
+            return True
+    _signal(lock_pid, signal.SIGTERM)
+    if _wait_pid_gone(lock_pid, grace_s):
+        return True
+    _signal(lock_pid, signal.SIGKILL)
+    return _wait_pid_gone(lock_pid, 1.0)
+
+
+def remove_devin_lock(session_id, locks_dir=DEVIN_LOCKS_DIR):
+    """Best-effort removal of a session's lock file (`devin rm` leaves it)."""
+    try:
+        (Path(locks_dir) / f"{session_id}.lock").unlink()
+    except OSError:
+        pass
+
+
+# Devin's title generator sometimes leaks a raw tool call instead of a title.
+DEVIN_LEAKED_TITLE_RE = re.compile(r"^\s*functions\.[\w.-]+:\d+\s*\{")
+
+
+def devin_title_from_prompt(prompt, limit=80):
+    """First non-empty line of the (unwrapped) first user prompt, ≤ limit chars."""
+    text = unwrap_devin_prompt(prompt)
+    if not isinstance(text, str):
+        return ""
+    for line in text.splitlines():
+        line = strip_task_prefix(line.strip())
+        if line:
+            return line if len(line) <= limit else line[:limit - 1] + "…"
+    return ""
+
+
+def devin_first_prompt(con, session_id):
+    """Content of the session's first user-typed message, "" if none/unreadable."""
+    try:
+        for (raw,) in con.execute(
+            "SELECT chat_message FROM message_nodes WHERE session_id = ?"
+            " ORDER BY node_id",
+            (session_id,),
+        ):
+            try:
+                msg = json.loads(raw)
+                if not isinstance(msg, dict) or msg.get("role") != "user":
+                    continue
+                if not (msg.get("metadata") or {}).get("is_user_input"):
+                    continue
+            except (ValueError, TypeError, AttributeError):
+                continue
+            content = msg.get("content")
+            if isinstance(content, str) and content.strip():
+                return content
+    except sqlite3.Error:
+        return ""
+    return ""
+
+
+def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
+    """
+    Devin sessions for `cwd`; [] on any failure.
+
+    `devin list` boots every configured MCP server per call, so read the same
+    rows from sessions.db and only shell out when the DB is unusable.
+    """
+    if Path(db_path).is_file():
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.5)
+            try:
+                rows = con.execute(
+                    "SELECT id, title, working_directory, last_activity_at"
+                    " FROM sessions WHERE working_directory = ? AND hidden = 0"
+                    " ORDER BY last_activity_at DESC",
+                    (cwd,),
+                ).fetchall()
+                sessions = []
+                for sid, title, wd, ts in rows:
+                    if not sid:
+                        continue
+                    first_prompt = devin_first_prompt(con, sid)
+                    if (not title or DEVIN_LEAKED_TITLE_RE.match(title)
+                            or TASK_PREFIX_RE.match(title)):
+                        title = devin_title_from_prompt(first_prompt) or (
+                            title or ""
+                        )
+                    sessions.append({
+                        "id": sid,
+                        "short_id": sid,
+                        "title": title,
+                        "working_directory": wd,
+                        "last_activity_at": str(ts) if ts is not None else "",
+                        "intent": unwrap_devin_prompt(first_prompt) or "",
+                    })
+            finally:
+                con.close()
+            return sessions
+        except (sqlite3.Error, OSError):
+            pass
+    try:
+        proc = subprocess.run(
+            [DEVIN_BIN, "list", "--format", "json"],
+            cwd=cwd, capture_output=True, text=True, timeout=timeout,
+        )
+        if proc.returncode != 0:
+            return []
+        data = json.loads(proc.stdout)
+    except (subprocess.SubprocessError, OSError, ValueError):
+        return []
+    return [s for s in data if isinstance(s, dict) and s.get("id")] \
+        if isinstance(data, list) else []
+
+
+DEVIN_TASK_HEADER = "## Task"
+DEVIN_TASK_FOOTER = "Begin this task now. Do not ask what to work on — the task is above."
+
+DEVIN_GREETING_RE = re.compile(
+    r"(?is)\b(?:i'm|i’m|i am)\s+(?:all\s+)?(?:set up|ready(?:\s+to\s+help)?)\b"
+    r".*\bwhat would you like to work on\b"
+)
+DEVIN_GREETING_MAX_CHARS = 300
+
+
+def wrap_devin_prompt(prompt):
+    """Prompt as Devin receives it: a delimited task block the model can't
+    mistake for the system context around it. Idempotent; blank passes through."""
+    if not prompt or not prompt.strip():
+        return prompt
+    body = prompt.strip()
+    lines = body.splitlines()
+    if lines and lines[0].strip() == DEVIN_TASK_HEADER \
+            and body.endswith(DEVIN_TASK_FOOTER):
+        return prompt
+    return f"{DEVIN_TASK_HEADER}\n\n{body}\n\n{DEVIN_TASK_FOOTER}\n"
+
+
+def unwrap_devin_prompt(text):
+    """Inverse of wrap_devin_prompt; text that isn't wrapped comes back unchanged."""
+    if not isinstance(text, str):
+        return text
+    body = text.strip()
+    lines = body.splitlines()
+    if not (lines and lines[0].strip() == DEVIN_TASK_HEADER
+            and body.endswith(DEVIN_TASK_FOOTER)):
+        return text
+    inner = body[len(lines[0]):len(body) - len(DEVIN_TASK_FOOTER)]
+    return inner.strip()
+
+
+def devin_session_signals(db_path=DEVIN_SESSIONS_DB):
+    """(pending, ignored): session ids whose newest node is an unanswered
+    ask_user_question (pending) or a tool-less greeting that shows Devin
+    never picked up its prompt (ignored). Read-only; any failure → (set(), set()).
+
+    Devin CLI stores each session's conversation in sessions.db
+    (message_nodes); the answer to a question arrives as a later `tool`
+    node, so "newest node is an unanswered ask" is exactly "needs input".
+    """
+    path = Path(db_path)
+    if not path.is_file():
+        return set(), set()
+    try:
+        con = sqlite3.connect(f"file:{path}?mode=ro", uri=True, timeout=0.5)
+    except sqlite3.Error:
+        return set(), set()
+    try:
+        rows = con.execute(
+            "SELECT m.session_id, m.chat_message FROM message_nodes m"
+            " JOIN (SELECT session_id, MAX(node_id) AS mx"
+            "       FROM message_nodes GROUP BY session_id) h"
+            " ON h.session_id = m.session_id AND h.mx = m.node_id"
+        ).fetchall()
+    except sqlite3.Error:
+        return set(), set()
+    finally:
+        con.close()
+    pending, ignored = set(), set()
+    for sid, raw in rows:
+        try:
+            msg = json.loads(raw)
+        except (TypeError, ValueError):
+            continue
+        if not isinstance(msg, dict) or msg.get("role") != "assistant":
+            continue
+        calls = msg.get("tool_calls") or []
+        if any(
+            isinstance(c, dict) and c.get("name") == "ask_user_question"
+            for c in calls
+        ):
+            pending.add(sid)
+            continue
+        content = msg.get("content")
+        if (not calls and isinstance(content, str)
+                and len(content) <= DEVIN_GREETING_MAX_CHARS
+                and DEVIN_GREETING_RE.search(content)):
+            ignored.add(sid)
+    return pending, ignored
+
+
+def devin_pending_question_ids(db_path=DEVIN_SESSIONS_DB):
+    """IDs of Devin sessions waiting on an answer from the user."""
+    return devin_session_signals(db_path)[0]
+
+
+def devin_ignored_prompt_ids(db_path=DEVIN_SESSIONS_DB):
+    """IDs of Devin sessions that greeted instead of starting their prompt."""
+    return devin_session_signals(db_path)[1]
+
+
+def devin_session_to_job(sess, locks_dir=DEVIN_LOCKS_DIR, pending=None,
+                         ignored=None):
+    """
+    Map a `devin list` entry onto the job-dict shape read_jobs returns.
+
+    A live session in `pending` (waiting on the user) or `ignored` (greeted
+    instead of starting its prompt) is "blocked", otherwise "open".
+    """
+    sid = sess["id"]
+    pid = devin_lock_pid(sid, locks_dir)
+    detail = ""
+    if not pid:
+        state = "stopped"
+    elif pending and sid in pending:
+        state = "blocked"
+    elif ignored and sid in ignored:
+        state = "blocked"
+        detail = "prompt not picked up — resend it"
+    else:
+        state = "open"
+    stamp = ""
+    try:
+        stamp = datetime.fromtimestamp(
+            int(sess["last_activity_at"]), timezone.utc
+        ).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except (KeyError, TypeError, ValueError, OverflowError, OSError):
+        pass
+    job = {
+        "_id": sid,
+        "_dir": "",
+        "backend": "devin",
+        "name": sess.get("title") or sid,
+        "state": state,
+        "_pid": pid,
+        "createdAt": stamp,
+        "updatedAt": stamp,
+        "cwd": sess.get("working_directory", ""),
+        "sessionId": sid,
+        "template": "devin",
+        "intent": sess.get("intent", ""),
+    }
+    if detail:
+        job["detail"] = detail
+    return job
+
+
+def find_devin_transcript(session_id, transcripts_dir=DEVIN_TRANSCRIPTS_DIR):
+    """Locate a Devin session's ATIF transcript, or "" if not written yet."""
+    if not session_id:
+        return ""
+    path = Path(transcripts_dir) / f"{session_id}.json"
+    return str(path) if path.is_file() else ""
+
+
+def _devin_tool_hint(args):
+    """First line of the most informative tool-call argument, ~80 chars."""
+    if not isinstance(args, dict):
+        return ""
+    for key in ("command", "file_path", "pattern", "message"):
+        val = args.get(key)
+        if val:
+            lines = str(val).strip().splitlines()
+            if lines:
+                return lines[0][:80]
+    return json.dumps(args, ensure_ascii=False)[:80] if args else ""
+
+
+def parse_devin_transcript(path):
+    """
+    Parse a Devin ATIF transcript into the same (kind, text) segments as
+    parse_transcript. System steps are skipped; missing or invalid files
+    yield [].
+    """
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (OSError, ValueError, TypeError):
+        return []
+    steps = data.get("steps") if isinstance(data, dict) else None
+    if not isinstance(steps, list):
+        return []
+    segments = []
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        source = step.get("source")
+        message = step.get("message")
+        message = message.strip() if isinstance(message, str) else ""
+        if source == "user":
+            message = unwrap_devin_prompt(message)
+            if message:
+                segments.append(("user", message))
+        elif source == "agent":
+            if message:
+                segments.append(("assistant", message))
+            for call in step.get("tool_calls") or []:
+                if not isinstance(call, dict):
+                    continue
+                name = call.get("function_name") or "?"
+                hint = _devin_tool_hint(call.get("arguments"))
+                segments.append(("tool", f"{name}: {hint}" if hint else name))
+    return segments
+
+
+def devin_session_by_id(session_id, db_path=DEVIN_SESSIONS_DB):
+    """{id, title, working_directory, last_activity_at, acu} for one Devin
+    session, or None when missing/unreadable. `acu` is the session's
+    total_acu_cost when the DB carries it, else None."""
+    if Path(db_path).is_file():
+        try:
+            con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.5)
+            try:
+                row = con.execute(
+                    "SELECT id, title, working_directory, last_activity_at,"
+                    " metadata FROM sessions WHERE id = ?",
+                    (session_id,),
+                ).fetchone()
+            finally:
+                con.close()
+            if not row:
+                return None
+            acu = None
+            try:
+                meta = json.loads(row[4]) if row[4] else {}
+                cost = meta.get("total_acu_cost") if isinstance(meta, dict) else None
+                if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+                    acu = float(cost)
+            except (TypeError, ValueError):
+                pass
+            return {
+                "id": row[0], "title": row[1] or "",
+                "working_directory": row[2],
+                "last_activity_at": str(row[3]) if row[3] is not None else "",
+                "acu": acu,
+            }
+        except (sqlite3.Error, OSError):
+            pass
+    for sess in list_devin_sessions(os.getcwd()):
+        if sess.get("id") == session_id:
+            return {
+                "id": sess["id"], "title": sess.get("title") or "",
+                "working_directory": sess.get("working_directory", ""),
+                "last_activity_at": sess.get("last_activity_at", ""),
+                "acu": None,
+            }
+    return None
+
+
+def devin_jobs_split(sidecar, cwd=None):
+    """(live, archived) Devin job dicts for `cwd` from a single `devin list`."""
+    archived_ids = devin_archived_ids(sidecar)
+    pending, ignored = devin_session_signals()
+    live, archived = [], []
+    for sess in list_devin_sessions(cwd or os.getcwd()):
+        job = devin_session_to_job(sess, pending=pending, ignored=ignored)
+        (archived if job["_id"] in archived_ids else live).append(job)
+    return live, archived
+
+
+def devin_jobs(sidecar, archived=False, cwd=None):
+    """Devin sessions for `cwd` as job dicts, live or sidecar-archived."""
+    return devin_jobs_split(sidecar, cwd)[1 if archived else 0]
+
+
+def is_devin(job):
+    return job.get("backend") == "devin"
+
+
+def job_category(job, meta):
+    """Sidecar category, else auto-detected from the display name."""
+    return meta.get("category") or auto_categorize(display_name(job, meta))
+
+
+def write_devin_name(sidecar, jid, new_name, current_name, cwd=""):
+    """Record a Devin display name in `sidecar` (caller saves). Returns None,
+    or "Name unchanged" when nothing would change."""
+    if new_name == current_name:
+        return "Name unchanged"
+    meta = sidecar.setdefault(jid, {})
+    meta["backend"] = "devin"
+    if cwd:
+        meta["cwd"] = cwd
+    meta["displayName"] = new_name
+    meta["renamedAt"] = datetime.now(timezone.utc).isoformat()
+    meta.setdefault("originalName", current_name)
+    cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
+    if cat_match:
+        meta["category"] = cat_match.group(1)
+    return None
+
+
+def is_zombie(job, activity=None):
+    """Raw state: Claude blocked/working, Devin live lock. With live activity:
+    a worker that is idle, waiting on the user, or gone but marked active."""
+    if activity is not None:
+        return effective_state(job, activity) in {
+            STATE_IDLE, "blocked", STATE_STALE
+        }
+    if is_devin(job):
+        return job.get("state") in {"open", "blocked"}
+    return job.get("state") in {"blocked", "working"}
 
 
 def load_hidden_columns():
@@ -285,6 +1302,48 @@ def read_pins(jobs_dir):
     return []
 
 
+def read_groups(jobs_dir):
+    """groups.json from the jobs dir: [{"id","name","created","jobs":[...]}, ...]. [] when missing/corrupt."""
+    groups_file = jobs_dir / "groups.json"
+    try:
+        with open(groups_file) as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return []
+    if not isinstance(data, list):
+        return []
+    return [
+        g for g in data
+        if isinstance(g, dict)
+        and g.get("id") and isinstance(g.get("id"), str)
+        and g.get("name") and isinstance(g.get("name"), str)
+        and isinstance(g.get("jobs"), list)
+    ]
+
+
+def write_groups(jobs_dir, groups):
+    """Write groups.json (json.dump, indent=2)."""
+    path = jobs_dir / "groups.json"
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(groups, f, indent=2)
+    os.replace(tmp, path)
+
+
+def new_group(name, job_ids, now=None):
+    """A new job-group record with a short random id and a UTC created stamp."""
+    now = now or datetime.now(timezone.utc)
+    created = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
+        f"{now.microsecond // 1000:03d}Z"
+    )
+    return {
+        "id": uuid.uuid4().hex[:8],
+        "name": name,
+        "created": created,
+        "jobs": list(dict.fromkeys(job_ids)),
+    }
+
+
 def read_roster():
     """Read daemon roster.json. Returns {short_id: pid} for live workers."""
     roster_file = Path.home() / ".claude" / "daemon" / "roster.json"
@@ -302,28 +1361,63 @@ def read_roster():
         return {}
 
 
-def _read_process_table():
-    """Return (pid_to_rss, pid_to_children) from a single ps call."""
+def parse_cpu_time(text):
+    """Parse ps `time` ([[dd-]hh:]mm:ss[.cs]) into seconds; None if invalid."""
+    try:
+        days = 0
+        if "-" in text:
+            d, text = text.split("-", 1)
+            days = int(d)
+        fields = [float(p) for p in text.split(":")]
+        if not 1 <= len(fields) <= 3:
+            return None
+        secs = 0.0
+        for f in fields:
+            secs = secs * 60 + f
+        return days * 86400 + secs
+    except ValueError:
+        return None
+
+
+def read_process_table():
+    """Return (procs, children) from a single ps call.
+
+    procs[pid] = {"ppid", "rss" (KB), "cpu" (cumulative seconds), "comm",
+    "stopped" (ps state T)}.
+    """
     try:
         out = subprocess.check_output(
-            ["ps", "-eo", "pid=,ppid=,rss="],
+            ["ps", "-eo", "pid=,ppid=,rss=,time=,stat=,comm="],
             text=True, stderr=subprocess.DEVNULL,
         )
     except (subprocess.CalledProcessError, OSError):
         return {}, {}
-    rss_map = {}
+    procs = {}
     children = {}
     for line in out.strip().splitlines():
-        parts = line.split()
-        if len(parts) < 3:
+        parts = line.split(None, 5)
+        if len(parts) < 5:
             continue
         try:
             pid, ppid, rss = int(parts[0]), int(parts[1]), int(parts[2])
         except ValueError:
             continue
-        rss_map[pid] = rss
+        cpu = parse_cpu_time(parts[3])
+        procs[pid] = {
+            "ppid": ppid,
+            "rss": rss,
+            "cpu": cpu or 0.0,
+            "stopped": parts[4].startswith("T"),
+            "comm": parts[5] if len(parts) > 5 else "",
+        }
         children.setdefault(ppid, []).append(pid)
-    return rss_map, children
+    return procs, children
+
+
+def _read_process_table():
+    """Return (pid_to_rss, pid_to_children) from a single ps call."""
+    procs, children = read_process_table()
+    return {pid: p["rss"] for pid, p in procs.items()}, children
 
 
 def get_tree_rss_kb(pid, rss_map, children):
@@ -349,6 +1443,460 @@ def format_mem(kb):
     if mb < 1024:
         return f"{mb:.0f}M"
     return f"{mb / 1024:.1f}G"
+
+
+# ── Live activity ───────────────────────────────────────────────────────────
+
+ACTIVITY_WINDOW_SECS = 90      # newest transcript entry younger than this = output is landing
+ACTIVITY_CPU_BUSY = 0.10       # tree cpu-seconds per wall-second; idle TUIs sit at ~0.015
+TOOL_SHELLS = {"bash", "zsh", "sh", "dash", "fish"}
+ACTIVITY_ACTIVE, ACTIVITY_IDLE, ACTIVITY_STALE, ACTIVITY_NONE = (
+    "active", "idle", "stale", "none"
+)
+STATE_IDLE, STATE_STALE = "idle", "stale"
+ACTIVITY_PAUSED = STATE_PAUSED = "paused"
+TERMINAL_STATES = {"done", "failed", "stopped"}
+TRANSCRIPT_TAIL_BYTES = 64 * 1024
+SUBAGENT_MAX_AGE_SECS = 24 * 3600  # skip older subagent files without reading them
+FUTURE_TS_SLACK_SECS = 300  # clock skew allowance; later stamps are bogus
+
+
+def tree_pids(pid, children):
+    """The pid plus every descendant."""
+    seen = []
+    stack = [pid]
+    while stack:
+        cur = stack.pop()
+        seen.append(cur)
+        stack.extend(children.get(cur, []))
+    return seen
+
+
+def pause_targets(backend, pid, children, procs=None):
+    """Roots of the subtrees a pause freezes. Devin: the frontend's tree (the
+    lock holder when orphaned). Claude: the session processes under the
+    daemon's pty host; the host stays running because the daemon heartbeats it
+    and respawns the job ~2 min after it stops answering."""
+    if backend == "devin":
+        if procs is None:
+            return [devin_frontend_pid(pid) or pid]
+        ppid = procs.get(pid, {}).get("ppid") or 0
+        parent_comm = _comm_basename(procs.get(ppid, {}).get("comm"))
+        is_frontend = ppid > 1 and parent_comm == os.path.basename(DEVIN_BIN)
+        return [ppid if is_frontend else pid]
+    return list(children.get(pid, []))
+
+
+def job_paused(backend, pid, procs, children):
+    """True when every live pause target is stopped (derived from ps, never stored)."""
+    targets = pause_targets(backend, pid, children, procs)
+    present = [t for t in targets if t in procs]
+    return bool(present) and all(procs[t].get("stopped") for t in present)
+
+
+def _signal_trees(targets, children, sig, parents_first):
+    count = 0
+    for target in targets:
+        pids = tree_pids(target, children)
+        if not parents_first:
+            pids.reverse()
+        for p in pids:
+            _signal(p, sig)
+            count += 1
+    return count
+
+
+def pause_tree(backend, pid, procs, children):
+    """SIGSTOP each pause target's tree, parents first. Returns processes signalled."""
+    targets = [t for t in pause_targets(backend, pid, children, procs) if t in procs]
+    return _signal_trees(targets, children, signal.SIGSTOP, True)
+
+
+def resume_tree(backend, pid, procs, children):
+    """SIGCONT each pause target's tree, children first. Returns processes signalled."""
+    targets = [t for t in pause_targets(backend, pid, children, procs) if t in procs]
+    return _signal_trees(targets, children, signal.SIGCONT, False)
+
+
+def tree_cpu_secs(pid, procs, children):
+    """Cumulative cpu seconds across a process tree."""
+    return sum(procs[p]["cpu"] for p in tree_pids(pid, children) if p in procs)
+
+
+def _comm_basename(comm):
+    parts = (comm or "").split()
+    # login shells show up as "-zsh"
+    return os.path.basename(parts[0]).lstrip("-") if parts else ""
+
+
+def tree_tool_shells(pid, procs, children):
+    """Shell descendants: a running Bash tool call shows as one."""
+    return sum(
+        1 for p in tree_pids(pid, children)[1:]
+        if p in procs and _comm_basename(procs[p]["comm"]) in TOOL_SHELLS
+    )
+
+
+def _iso_to_epoch(value):
+    if not value:
+        return None
+    try:
+        dt = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.timestamp()
+
+
+def transcript_last_ts(path, cache=None, now=None):
+    """Epoch of the newest top-level entry "timestamp" in the last 64 KiB of a JSONL, or None.
+
+    Nested timestamps (tool results, API payloads) and future-dated ones are ignored.
+    """
+    path = str(path)
+    now = time.time() if now is None else now
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (st.st_mtime, st.st_size)
+    if cache is not None:
+        hit = cache.get(path)
+        if hit and hit[0] == stamp:
+            return hit[1]
+    result = None
+    try:
+        with open(path, "rb") as f:
+            offset = max(0, st.st_size - TRANSCRIPT_TAIL_BYTES)
+            f.seek(offset)
+            tail = f.read().decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    lines = tail.split("\n")
+    if offset > 0:
+        lines = lines[1:]
+    for line in lines:
+        if not line.strip():
+            continue
+        try:
+            entry = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        ts = _iso_to_epoch(entry.get("timestamp"))
+        if ts is None or ts > now + FUTURE_TS_SLACK_SECS:
+            continue
+        if result is None or ts > result:
+            result = ts
+    if cache is not None:
+        cache[path] = (stamp, result)
+    return result
+
+
+def subagent_transcripts(job, now=None):
+    """agent-*.jsonl files under the job's subagents dir, touched in the last 24 h."""
+    link = job.get("linkScanPath") or ""
+    sid = job.get("sessionId") or ""
+    if not link or not sid:
+        return []
+    now = time.time() if now is None else now
+    found = []
+    try:
+        for p in (Path(link).parent / sid / "subagents").glob("agent-*.jsonl"):
+            try:
+                if now - p.stat().st_mtime <= SUBAGENT_MAX_AGE_SECS:
+                    found.append(p)
+            except OSError:
+                continue
+    except OSError:
+        return []
+    return found
+
+
+def job_last_output(job, cache=None, now=None):
+    """(epoch of newest output or None, count of subagents active right now)."""
+    now = time.time() if now is None else now
+    stamps = []
+    updated = _iso_to_epoch(job.get("updatedAt"))
+    if updated is not None:
+        stamps.append(updated)
+    if is_devin(job):
+        tpath = find_devin_transcript(job.get("sessionId", ""))
+        if tpath:
+            try:
+                stamps.append(os.stat(tpath).st_mtime)
+            except OSError:
+                pass
+    else:
+        tpath = transcript_path(job)
+        if tpath:
+            ts = transcript_last_ts(tpath, cache, now)
+            if ts is not None:
+                stamps.append(ts)
+    bg_active = 0
+    for sub in subagent_transcripts(job, now):
+        ts = transcript_last_ts(sub, cache, now)
+        if ts is None:
+            continue
+        stamps.append(ts)
+        if now - ts <= ACTIVITY_WINDOW_SECS:
+            bg_active += 1
+    return (max(stamps) if stamps else None), bg_active
+
+
+def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
+                 cache=None, mono=None):
+    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, level)."""
+    now = time.time() if now is None else now
+    mono = time.monotonic() if mono is None else mono
+    pid = job.get("_pid") if is_devin(job) else roster.get(job.get("_id"))
+    alive = bool(pid) and pid in procs
+    last_output, bg_active = job_last_output(job, cache, now)
+    tool_shells = 0
+    cpu_secs = None
+    cpu_busy = False
+    if alive:
+        tool_shells = tree_tool_shells(pid, procs, children)
+        cpu_secs = tree_cpu_secs(pid, procs, children)
+        prev = (prev_cpu or {}).get(job.get("_id"))
+        if prev:
+            elapsed = max(mono - prev[1], 1)
+            cpu_busy = (cpu_secs - prev[0]) / elapsed >= ACTIVITY_CPU_BUSY
+    paused = alive and job_paused(
+        job.get("backend", "claude"), pid, procs, children)
+    if paused:
+        level = ACTIVITY_PAUSED
+    elif not alive:
+        level = (ACTIVITY_NONE if job.get("state") in TERMINAL_STATES
+                 else ACTIVITY_STALE)
+    else:
+        recent = (last_output is not None
+                  and now - last_output <= ACTIVITY_WINDOW_SECS)
+        busy = recent or bg_active > 0 or tool_shells > 0 or cpu_busy
+        level = ACTIVITY_ACTIVE if busy else ACTIVITY_IDLE
+    return {
+        "alive": alive,
+        "pid": pid,
+        "last_output": last_output,
+        "bg_active": bg_active,
+        "tool_shells": tool_shells,
+        "cpu_secs": cpu_secs,
+        "cpu_mono": mono,
+        "cpu_busy": cpu_busy,
+        "level": level,
+        "paused": paused,
+    }
+
+
+def effective_state(job, activity=None):
+    """State shown to the user; raw state file is only trusted without activity."""
+    raw = job.get("state", "?")
+    if job.get("_pending"):
+        return "starting"
+    if activity is None:
+        return raw
+    level = activity.get("level")
+    if level == ACTIVITY_ACTIVE:
+        return "working"
+    if level == ACTIVITY_IDLE:
+        return "blocked" if raw == "blocked" else STATE_IDLE
+    if level == ACTIVITY_STALE:
+        return STATE_STALE
+    if level == ACTIVITY_PAUSED:
+        return STATE_PAUSED
+    return raw
+
+
+def build_activity_map(jobs, prev_cpu=None, now=None, cache=None):
+    """One roster + ps pass for all jobs -> (activity_by_job, cpu_sample, mem_by_job)."""
+    roster = read_roster()
+    procs, children = read_process_table()
+    rss_map = {p: v["rss"] for p, v in procs.items()}
+    activity, cpu_sample, mem = {}, {}, {}
+    for job in jobs:
+        jid = job.get("_id")
+        if not jid:
+            continue
+        act = job_activity(job, roster, procs, children, prev_cpu, now, cache)
+        activity[jid] = act
+        if act["alive"]:
+            cpu_sample[jid] = (act["cpu_secs"], act["cpu_mono"])
+            mem[jid] = get_tree_rss_kb(act["pid"], rss_map, children)
+    return activity, cpu_sample, mem
+
+
+def _is_prompt_entry(entry):
+    """A real user prompt (turn start) in a Claude transcript, slash-command launches included."""
+    if entry.get("type") != "user" or entry.get("isMeta") or entry.get("isSidechain"):
+        return False
+    content = (entry.get("message") or {}).get("content")
+    if isinstance(content, str):
+        return True
+    if not isinstance(content, list):
+        return False
+    kinds = {b.get("type") for b in content if isinstance(b, dict)}
+    return "text" in kinds and "tool_result" not in kinds
+
+
+def _advance_turn(state, is_prompt, ts):
+    cur = state["open"]
+    if is_prompt:
+        if cur:
+            state["closed"] += max(0.0, cur[1] - cur[0])
+        state["open"] = [ts, ts]
+    elif cur and ts > cur[1]:
+        cur[1] = ts
+
+
+def _turns_result(state):
+    return state["closed"], (tuple(state["open"]) if state["open"] else None)
+
+
+def transcript_turns(path, cache=None, now=None):
+    """(closed_secs, open_turn) for a Claude JSONL; open_turn = (start_epoch, last_epoch) or None.
+
+    A turn runs from a user prompt to the last timestamped entry before the next prompt.
+    Parsed incrementally: only complete lines past the cached offset are read.
+    """
+    path = str(path)
+    now = time.time() if now is None else now
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (st.st_mtime, st.st_size)
+    key = ("turns", path)
+    state = cache.get(key) if cache is not None else None
+    if state and state["stamp"] == stamp:
+        return _turns_result(state)
+    if not state or st.st_size < state["offset"]:
+        state = {"stamp": stamp, "offset": 0, "closed": 0.0, "open": None}
+    try:
+        with open(path, "rb") as f:
+            f.seek(state["offset"])
+            data = f.read()
+    except OSError:
+        return None
+    end = data.rfind(b"\n") + 1
+    for raw in data[:end].split(b"\n"):
+        if b'"timestamp"' not in raw:
+            continue
+        try:
+            entry = json.loads(raw.decode("utf-8", errors="replace"))
+        except ValueError:
+            continue
+        if not isinstance(entry, dict):
+            continue
+        ts = _iso_to_epoch(entry.get("timestamp"))
+        if ts is None or ts > now + FUTURE_TS_SLACK_SECS:
+            continue
+        _advance_turn(state, _is_prompt_entry(entry), ts)
+    state["offset"] += end
+    state["stamp"] = stamp
+    if cache is not None:
+        cache[key] = state
+    return _turns_result(state)
+
+
+def devin_transcript_turns(path, cache=None, now=None):
+    """Same shape as transcript_turns for a Devin transcript (steps with source == "user" start turns)."""
+    path = str(path)
+    now = time.time() if now is None else now
+    try:
+        st = os.stat(path)
+    except OSError:
+        return None
+    stamp = (st.st_mtime, st.st_size)
+    key = ("turns", path)
+    hit = cache.get(key) if cache is not None else None
+    if hit and hit["stamp"] == stamp:
+        return _turns_result(hit)
+    try:
+        with open(path, encoding="utf-8", errors="replace") as f:
+            steps = json.load(f).get("steps") or []
+    except (OSError, ValueError, AttributeError):
+        return None
+    state = {"stamp": stamp, "closed": 0.0, "open": None}
+    for step in steps:
+        if not isinstance(step, dict):
+            continue
+        ts = _iso_to_epoch(step.get("timestamp"))
+        if ts is None or ts > now + FUTURE_TS_SLACK_SECS:
+            continue
+        _advance_turn(state, step.get("source") == "user", ts)
+    if cache is not None:
+        cache[key] = state
+    return _turns_result(state)
+
+
+def job_run_secs(job, activity, cache=None, now=None):
+    """Seconds the agent has actually been working (sum of turns), or None without a transcript."""
+    now = time.time() if now is None else now
+    if is_devin(job):
+        tpath = find_devin_transcript(job.get("sessionId", ""))
+        turns = devin_transcript_turns(tpath, cache, now) if tpath else None
+    else:
+        tpath = transcript_path(job)
+        turns = transcript_turns(tpath, cache, now) if tpath else None
+    if turns is None:
+        return None
+    closed, cur = turns
+    total = closed
+    if cur:
+        end = now if activity and activity.get("level") == ACTIVITY_ACTIVE else cur[1]
+        total += end - cur[0]
+    return max(0.0, total)
+
+
+def build_run_map(jobs, activity_map, cache=None, now=None):
+    """{job id: run seconds or None}; kept apart from the activity map so list/zombies skip the parse."""
+    run = {}
+    for job in jobs:
+        jid = job.get("_id")
+        if jid:
+            run[jid] = job_run_secs(job, (activity_map or {}).get(jid), cache, now)
+    return run
+
+
+def format_duration_short(secs):
+    """Compact duration (<=4 chars): 12s, 45m, 1h05, 26h, 3d; None -> '-'."""
+    if secs is None:
+        return "-"
+    secs = max(0, int(secs))
+    if secs < 60:
+        return f"{secs}s"
+    if secs < 3600:
+        return f"{secs // 60}m"
+    if secs < 10 * 3600:
+        return f"{secs // 3600}h{secs % 3600 // 60:02d}"
+    if secs < 48 * 3600:
+        return f"{secs // 3600}h"
+    return f"{secs // 86400}d"
+
+
+def format_age_fine(value):
+    """Compact age (<=4 chars) from an epoch or ISO string: 12s, 5m, 3h, 2d, 2w, 3mo."""
+    if isinstance(value, (int, float)) and not isinstance(value, bool):
+        epoch = float(value)
+    else:
+        epoch = _iso_to_epoch(value)
+    if epoch is None:
+        return "   "
+    secs = max(0, int(time.time() - epoch))
+    if secs < 60:
+        return f"{secs}s"
+    if secs < 3600:
+        return f"{secs // 60}m"
+    if secs < 86400:
+        return f"{secs // 3600}h"
+    days = secs // 86400
+    if days < 7:
+        return f"{days}d"
+    if days < 30:
+        return f"{days // 7}w"
+    return f"{days // 30}mo"
 
 
 # ── Chain clustering ────────────────────────────────────────────────────────
@@ -416,6 +1964,17 @@ def format_date(iso_str):
         return iso_str[:14] if len(iso_str) >= 14 else iso_str
 
 
+def format_day(iso_str):
+    """Format ISO date to YY-MM-DD (local time) — the day bucket behind format_date."""
+    if not iso_str:
+        return ""
+    try:
+        dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
+        return dt.astimezone().strftime("%y-%m-%d")
+    except (ValueError, TypeError):
+        return iso_str[:10]
+
+
 def format_age(iso_str):
     """Return human-readable age like '3d', '2w', '1mo'."""
     if not iso_str:
@@ -443,7 +2002,12 @@ def state_color(state):
         "failed": "\033[31m",    # red
         "blocked": "\033[33m",   # yellow
         "working": "\033[36m",   # cyan
+        "running": "\033[36m",   # cyan
+        "open": "\033[36m",      # cyan
+        "starting": "\033[36m",  # cyan
+        "stale": "\033[2m",      # dim
         "stopped": "\033[2m",    # dim
+        "paused": "\033[34m",    # blue
     }
     return colors.get(state, "")
 
@@ -523,24 +2087,36 @@ def cmd_list(args):
     hidden = load_hidden_columns()
 
     source_dir = archive_dir if args.archived else jobs_dir
-    jobs = read_jobs(source_dir)
+    jobs = read_jobs(source_dir) + devin_jobs(sidecar, archived=args.archived)
+    if args.backend != "all":
+        jobs = [
+            j for j in jobs
+            if j.get("backend", "claude") == args.backend
+        ]
 
     if not jobs:
         label = "archived" if args.archived else "live"
         print(f"No {label} jobs found.")
         return
 
+    activity_map = {}
+    if not args.archived:
+        activity_map = build_activity_map(jobs)[0]
+
     # Apply filters
     if args.state:
         states = set(args.state.split(","))
-        jobs = [j for j in jobs if j.get("state") in states]
+        jobs = [
+            j for j in jobs
+            if j.get("state") in states
+            or effective_state(j, activity_map.get(j["_id"])) in states
+        ]
     if args.tag:
         tags_filter = set(args.tag.split(","))
         jobs = [
             j for j in jobs
             if tags_filter & set(sidecar.get(j["_id"], {}).get("tags", []))
-            or sidecar.get(j["_id"], {}).get("category", "") in tags_filter
-            or auto_categorize(j.get("name", "")) in tags_filter
+            or job_category(j, sidecar.get(j["_id"], {})) in tags_filter
         ]
     if args.since:
         jobs = [
@@ -558,26 +2134,38 @@ def cmd_list(args):
     if sort_key == "date":
         jobs.sort(key=lambda j: j.get("createdAt", ""), reverse=True)
     elif sort_key == "name":
-        jobs.sort(key=lambda j: j.get("name", "").lower())
+        jobs.sort(
+            key=lambda j: display_name(j, sidecar.get(j["_id"], {})).lower()
+        )
     elif sort_key == "state":
-        jobs.sort(key=lambda j: j.get("state", ""))
+        jobs.sort(key=lambda j: effective_state(j, activity_map.get(j["_id"])))
     elif sort_key == "category":
-        jobs.sort(key=lambda j: auto_categorize(j.get("name", "")))
+        jobs.sort(key=lambda j: job_category(j, sidecar.get(j["_id"], {})))
 
     if args.json_output:
         output = []
         for job in jobs:
             meta = sidecar.get(job["_id"], {})
-            cat = auto_categorize(job.get("name", ""))
+            act = activity_map.get(job["_id"])
+            last_out = act["last_output"] if act else None
             output.append({
                 "id": job["_id"],
-                "name": job.get("name", ""),
+                "backend": job.get("backend", "claude"),
+                "name": display_name(job, meta),
                 "nameSource": job.get("nameSource", ""),
                 "state": job.get("state", ""),
+                "rawState": job.get("state", ""),
+                "effectiveState": effective_state(job, act),
+                "activity": act["level"] if act else "",
+                "lastOutputAt": (
+                    datetime.fromtimestamp(last_out, timezone.utc)
+                    .strftime("%Y-%m-%dT%H:%M:%SZ") if last_out else ""
+                ),
+                "bgActive": act["bg_active"] if act else 0,
                 "template": job.get("template", ""),
                 "createdAt": job.get("createdAt", ""),
                 "updatedAt": job.get("updatedAt", ""),
-                "category": meta.get("category", cat),
+                "category": job_category(job, meta),
                 "tags": meta.get("tags", []),
                 "pinned": job["_id"] in pin_set,
             })
@@ -597,29 +2185,34 @@ def cmd_list(args):
             )
             for step in cl["steps"]:
                 sid = step["_id"][:8]
-                st = step.get("state", "?")
+                st = effective_state(step, activity_map.get(step["_id"]))
                 print(f"      {c(DIM, sid)} {c(state_color(st), st):18s}")
         if standalone:
             print()
             for job in standalone:
-                _print_job_row(job, sidecar, pin_set, hidden)
+                _print_job_row(job, sidecar, pin_set, hidden,
+                               activity_map.get(job["_id"]))
         return
 
     # Flat listing
     for job in jobs:
-        _print_job_row(job, sidecar, pin_set, hidden)
+        _print_job_row(job, sidecar, pin_set, hidden,
+                       activity_map.get(job["_id"]))
 
 
-def _print_job_row(job, sidecar, pin_set, hidden=None):
+def _print_job_row(job, sidecar, pin_set, hidden=None, activity=None):
     if hidden is None:
         hidden = set()
     jid = job["_id"][:8]
-    name = job.get("name", "(unnamed)")
-    state = job.get("state", "?")
-    created = format_date(job.get("createdAt", ""))
-    age = format_age(job.get("updatedAt", ""))
     meta = sidecar.get(job["_id"], {})
-    cat = meta.get("category", "") or auto_categorize(name)
+    name = display_name(job, meta) or "(unnamed)"
+    state = effective_state(job, activity)
+    created = format_date(job.get("createdAt", ""))
+    if activity is not None:
+        age = format_age_fine(activity["last_output"] or job.get("updatedAt"))
+    else:
+        age = format_age(job.get("updatedAt", ""))
+    cat = job_category(job, meta)
     pinned = "📌" if job["_id"] in pin_set else "  "
 
     cat_display = f"[{cat}]" if cat else ""
@@ -633,7 +2226,7 @@ def _print_job_row(job, sidecar, pin_set, hidden=None):
     if "datetime" not in hidden:
         parts.append(f"{c(DIM, created)} ")
     if "age" not in hidden:
-        parts.append(f"{age:>3s} ")
+        parts.append(f"{age:>4s} ")
     if "pin" not in hidden:
         parts.append(f"{pinned} ")
     if "category" not in hidden:
@@ -647,12 +2240,12 @@ def cmd_tag(args):
     sidecar = load_sidecar(sidecar_path)
 
     if args.auto:
-        jobs = read_jobs(jobs_dir)
+        jobs = read_jobs(jobs_dir) + devin_jobs(sidecar)
         tagged_count = 0
         for job in jobs:
             jid = job["_id"]
-            name = job.get("name", "")
             meta = sidecar.get(jid, {})
+            name = display_name(job, meta)
 
             if meta.get("category"):
                 continue
@@ -673,7 +2266,8 @@ def cmd_tag(args):
         print("Error: job ID required (or use --auto)", file=sys.stderr)
         sys.exit(1)
 
-    jid = _resolve_job_id(args.job_id, jobs_dir)
+    devin_ids = [j["_id"] for j in devin_jobs(sidecar)]
+    jid = _resolve_job_id(args.job_id, jobs_dir, devin_ids)
     if not jid:
         print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
         sys.exit(1)
@@ -702,14 +2296,16 @@ def cmd_archive(args):
     sidecar = load_sidecar(sidecar_path)
     pins = read_pins(jobs_dir)
     pin_set = set(pins)
-    jobs = read_jobs(jobs_dir)
+    jobs = read_jobs(jobs_dir) + devin_jobs(sidecar)
 
     terminal_states = {"done", "failed", "stopped"}
     skipped_external = 0
 
     if args.job_id:
         # Archive specific job
-        jid = _resolve_job_id(args.job_id, jobs_dir)
+        jid = _resolve_job_id(
+            args.job_id, jobs_dir, [j["_id"] for j in jobs if is_devin(j)]
+        )
         if not jid:
             print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
             sys.exit(1)
@@ -720,6 +2316,13 @@ def cmd_archive(args):
         ]
         if non_terminal:
             st = non_terminal[0].get("state", "?")
+            if is_devin(non_terminal[0]):
+                print(
+                    f"Error: Devin session {jid[:8]} is still open — "
+                    f"stop it before archiving",
+                    file=sys.stderr,
+                )
+                sys.exit(1)
             print(
                 f"Error: job {jid[:8]} is in non-terminal state '{st}' "
                 f"(only done/failed/stopped can be archived)",
@@ -771,14 +2374,36 @@ def cmd_archive(args):
 
     if dry_run:
         print(f"Would archive {len(candidates)} job(s) (pass --yes to execute):\n")
-    else:
+    elif any(not is_devin(j) for j in candidates):
         archive_dir.mkdir(parents=True, exist_ok=True)
 
     for job in candidates:
         jid = job["_id"]
-        name = job.get("name", "(unnamed)")
+        name = display_name(job, sidecar.get(jid, {})) or "(unnamed)"
         created = job.get("createdAt", "")
         date_str = format_date(created)
+
+        if is_devin(job):
+            if dry_run:
+                print(f"  {c(DIM, jid[:8])} [devin] {name[:50]}")
+            else:
+                meta = sidecar.setdefault(jid, {})
+                meta["backend"] = "devin"
+                if job.get("cwd"):
+                    meta["cwd"] = job["cwd"]
+                meta["archivedAt"] = datetime.now(timezone.utc).isoformat()
+                meta.setdefault("originalName", name)
+                cat = job_category(job, meta)
+                if cat and not meta.get("category"):
+                    meta["category"] = cat
+                archive_log.parent.mkdir(parents=True, exist_ok=True)
+                with open(archive_log, "a") as f:
+                    f.write(
+                        f"{datetime.now(timezone.utc).isoformat()} "
+                        f"ARCHIVE {jid} \"{name}\" → \"{name}\"\n"
+                    )
+                print(f"  Archived {c(DIM, jid[:8])} [devin] {name[:50]}")
+            continue
 
         # Build archived name: YY-MM-DD [CAT] Title
         cat = (
@@ -849,7 +2474,9 @@ def cmd_archive(args):
             print(f"  Archived {c(DIM, jid[:8])} {name[:50]}")
 
     if not dry_run:
+        prune_jira_links(sidecar, [j["_id"] for j in candidates])
         save_sidecar(sidecar_path, sidecar)
+        prune_pr_links_cache([j["_id"] for j in candidates])
         print(f"\nArchived {len(candidates)} job(s).")
     else:
         print(f"\nDry run — {len(candidates)} job(s) would be archived.")
@@ -867,13 +2494,29 @@ def cmd_restore(args):
         print("Error: job ID required", file=sys.stderr)
         sys.exit(1)
 
-    jid = _resolve_job_id(args.job_id, archive_dir)
+    archived_devin = {
+        j["_id"]: j for j in devin_jobs(sidecar, archived=True)
+    }
+    jid = _resolve_job_id(args.job_id, archive_dir, list(archived_devin))
     if not jid:
         print(
             f"Error: no archived job matching '{args.job_id}'",
             file=sys.stderr,
         )
         sys.exit(1)
+
+    if jid in archived_devin:
+        sidecar[jid].pop("archivedAt", None)
+        save_sidecar(sidecar_path, sidecar)
+        name = display_name(archived_devin[jid], sidecar[jid])
+        archive_log.parent.mkdir(parents=True, exist_ok=True)
+        with open(archive_log, "a") as f:
+            f.write(
+                f"{datetime.now(timezone.utc).isoformat()} "
+                f"RESTORE {jid} \"{name}\"\n"
+            )
+        print(f"Restored {c(DIM, jid[:8])} [devin] {name[:60]}")
+        return
 
     src = archive_dir / jid
     dst = jobs_dir / jid
@@ -917,15 +2560,23 @@ def cmd_restore(args):
     print(f"Restored {c(DIM, jid[:8])} {restored_name[:60]}")
 
 
-def _load_job(partial_id, jobs_dir, archive_dir):
-    """Resolve a partial ID against live then archived jobs.
+def _load_job(partial_id, jobs_dir, archive_dir, devin_job_list=()):
+    """Resolve a partial ID against live then archived jobs, plus any Devin
+    jobs passed in.
 
     Returns (job_dict, state_file_path) with _id/_dir set, or (None, None).
+    Devin jobs come back as (job, None): they have no state.json.
     """
+    devin_by_id = {j["_id"]: j for j in devin_job_list}
     for search_dir in (jobs_dir, archive_dir):
-        jid = _resolve_job_id(partial_id, search_dir)
+        jid = _resolve_job_id(
+            partial_id, search_dir,
+            devin_by_id if search_dir == jobs_dir else (),
+        )
         if not jid:
             continue
+        if jid in devin_by_id:
+            return devin_by_id[jid], None
         state_file = search_dir / jid / "state.json"
         if not state_file.exists():
             continue
@@ -941,13 +2592,20 @@ def _load_job(partial_id, jobs_dir, archive_dir):
 
 
 def cmd_prompts(args):
-    jobs_dir, _, archive_dir, _ = resolve_paths(args)
-    job, _ = _load_job(args.job_id, jobs_dir, archive_dir)
+    jobs_dir, sidecar_path, archive_dir, _ = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
+    job, _ = _load_job(
+        args.job_id, jobs_dir, archive_dir,
+        sum(devin_jobs_split(sidecar), []),
+    )
     if not job:
         print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
         sys.exit(1)
 
-    transcript = transcript_path(job)
+    if is_devin(job):
+        transcript = find_devin_transcript(job.get("sessionId", ""))
+    else:
+        transcript = transcript_path(job)
     if not transcript:
         print(
             f"Error: no transcript found for job {job['_id'][:8]} "
@@ -956,7 +2614,13 @@ def cmd_prompts(args):
         )
         sys.exit(1)
 
-    prompts = extract_prompts(transcript)
+    if is_devin(job):
+        prompts = [
+            text for kind, text in parse_devin_transcript(transcript)
+            if kind == "user"
+        ]
+    else:
+        prompts = extract_prompts(transcript)
     if args.max_chars > 0:
         prompts = [
             p if len(p) <= args.max_chars else p[: args.max_chars] + " …[truncated]"
@@ -966,7 +2630,7 @@ def cmd_prompts(args):
     if args.json_output:
         print(json.dumps({
             "id": job["_id"],
-            "name": job.get("name", ""),
+            "name": display_name(job, sidecar.get(job["_id"], {})),
             "state": job.get("state", ""),
             "transcript": str(transcript),
             "prompts": prompts,
@@ -977,7 +2641,8 @@ def cmd_prompts(args):
         print("No user prompts found in transcript.")
         return
 
-    print(f"{c(BOLD, job.get('name', '(unnamed)'))} {c(DIM, job['_id'][:8])}\n")
+    shown = display_name(job, sidecar.get(job["_id"], {})) or "(unnamed)"
+    print(f"{c(BOLD, shown)} {c(DIM, job['_id'][:8])}\n")
     for i, prompt in enumerate(prompts, 1):
         print(c(CYAN, f"── prompt {i}/{len(prompts)} " + "─" * 40))
         print(prompt)
@@ -992,12 +2657,20 @@ def cmd_rename(args):
         print("Error: new name must not be empty", file=sys.stderr)
         sys.exit(1)
 
-    job, state_file = _load_job(args.job_id, jobs_dir, archive_dir)
+    sidecar = load_sidecar(sidecar_path)
+    job, state_file = _load_job(
+        args.job_id, jobs_dir, archive_dir,
+        sum(devin_jobs_split(sidecar), []),
+    )
     if not job:
         print(f"Error: no job matching '{args.job_id}'", file=sys.stderr)
         sys.exit(1)
 
     jid = job["_id"]
+    if is_devin(job):
+        _rename_devin(job, new_name, sidecar, sidecar_path, archive_log)
+        return
+
     old_name = job.get("name", "")
     if old_name == new_name:
         print(f"Name unchanged on {jid[:8]}: {new_name[:60]}")
@@ -1015,7 +2688,6 @@ def cmd_rename(args):
         )
         sys.exit(1)
 
-    sidecar = load_sidecar(sidecar_path)
     if jid not in sidecar:
         sidecar[jid] = {}
     # Keep the earliest pre-rename name so repeated renames stay auditable.
@@ -1052,48 +2724,122 @@ def cmd_rename(args):
         print(f"  Category synced: {c(cat_color(synced), f'[{synced}]')}")
 
 
+def _rename_devin(job, new_name, sidecar, sidecar_path, archive_log):
+    jid = job["_id"]
+    old_name = display_name(job, sidecar.get(jid, {}))
+    if write_devin_name(
+        sidecar, jid, new_name, old_name, job.get("cwd", "")
+    ):
+        print(f"Name unchanged on {jid[:8]}: {new_name[:60]}")
+        return
+    save_sidecar(sidecar_path, sidecar)
+
+    archive_log.parent.mkdir(parents=True, exist_ok=True)
+    with open(archive_log, "a") as f:
+        f.write(
+            f"{datetime.now(timezone.utc).isoformat()} "
+            f"RENAME {jid} \"{old_name}\" → \"{new_name}\"\n"
+        )
+
+    print(f"Renamed {c(DIM, jid[:8])} [devin]")
+    print(f"  {c(DIM, old_name[:70] or '(unnamed)')}")
+    print(f"  → {new_name[:70]}")
+    cat_match = re.match(r"^\[([A-Z0-9-]+)\]", new_name)
+    if cat_match:
+        synced = cat_match.group(1)
+        print(f"  Category synced: {c(cat_color(synced), f'[{synced}]')}")
+
+
+def cmd_wrap_prompt(args):
+    sys.stdout.write(wrap_devin_prompt(sys.stdin.read()))
+
+
+def cmd_devin_sessions(args):
+    try:
+        sessions = list_devin_sessions(args.cwd or os.getcwd())
+    except Exception:
+        return
+    for sess in sessions:
+        sid = sess.get("id") if isinstance(sess, dict) else None
+        if sid:
+            print(sid)
+
+
+def cmd_devin_state(args):
+    """One line: state<TAB>signal<TAB>acu (acu/signal "-" when absent)."""
+    try:
+        sess = devin_session_by_id(args.session_id)
+        if not sess:
+            print("unknown\t-\t-")
+            sys.exit(1)
+        pending, ignored = devin_session_signals()
+        state = devin_session_to_job(
+            sess, pending=pending, ignored=ignored
+        )["state"]
+        sid = sess["id"]
+        signal_name = (
+            "pending" if sid in pending
+            else "ignored" if sid in ignored else "-"
+        )
+        acu = sess.get("acu")
+        acu_text = f"{acu:.2f}" if isinstance(acu, (int, float)) else "-"
+    except SystemExit:
+        raise
+    except Exception:
+        print("unknown\t-\t-")
+        sys.exit(1)
+    print(f"{state}\t{signal_name}\t{acu_text}")
+
+
 def cmd_zombies(args):
     jobs_dir, sidecar_path, _, _ = resolve_paths(args)
-    jobs = read_jobs(jobs_dir)
+    sidecar = load_sidecar(sidecar_path)
+    jobs = read_jobs(jobs_dir) + devin_jobs(sidecar)
 
-    zombie_states = {"blocked", "working"}
-    zombies = [j for j in jobs if j.get("state") in zombie_states]
+    activity_map, _, mem_map = build_activity_map(jobs)
+    zombies = [j for j in jobs if is_zombie(j, activity_map.get(j["_id"]))]
 
     if not zombies:
         print("No zombie jobs found.")
         return
 
-    # Sort oldest first
-    zombies.sort(key=lambda j: j.get("updatedAt", ""))
-
-    roster = read_roster()
-    rss_map, children = _read_process_table()
+    # Oldest output first
+    zombies.sort(
+        key=lambda j: activity_map[j["_id"]]["last_output"] or 0
+    )
 
     print(f"Found {len(zombies)} zombie job(s):\n")
     for job in zombies:
         jid = job["_id"][:8]
-        name = job.get("name", "(unnamed)")
-        state = job.get("state", "?")
-        age = format_age(job.get("updatedAt", ""))
+        tag = "[devin] " if is_devin(job) else ""
+        name = tag + (
+            display_name(job, sidecar.get(job["_id"], {})) or "(unnamed)"
+        )
+        act = activity_map[job["_id"]]
+        state = effective_state(job, act)
+        age = format_age_fine(act["last_output"] or job.get("updatedAt"))
         created = format_date(job.get("createdAt", ""))
-        pid = roster.get(job["_id"])
-        rss = get_tree_rss_kb(pid, rss_map, children) if pid else None
-        mem = format_mem(rss)
+        mem = format_mem(mem_map.get(job["_id"]))
         print(
             f"  {c(DIM, jid)} {c(state_color(state), state):18s} "
-            f"{c(DIM, created)} {age:>3s}  {mem:>5s}  {name[:60]}"
+            f"{c(DIM, created)} {age:>4s}  {mem:>5s}  {name[:60]}"
         )
 
     print(
         f"\n  {c(DIM, 'To remove, use: claude rm <id> (interactive, per-job)')}"
     )
+    if any(is_devin(j) for j in zombies):
+        print(f"  {c(DIM, 'Devin sessions: devin rm <id>')}")
 
 
 def cmd_pins(args):
-    jobs_dir, _, _, _ = resolve_paths(args)
+    jobs_dir, sidecar_path, _, _ = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
     pins = read_pins(jobs_dir)
-    jobs = read_jobs(jobs_dir)
+    live_devin, archived_devin = devin_jobs_split(sidecar)
+    jobs = read_jobs(jobs_dir) + live_devin + archived_devin
     job_ids = {j["_id"] for j in jobs}
+    archived_ids = {j["_id"] for j in archived_devin}
 
     if not pins:
         print("No pinned jobs.")
@@ -1104,8 +2850,10 @@ def cmd_pins(args):
     for pid in pins:
         if pid in job_ids:
             job = next(j for j in jobs if j["_id"] == pid)
-            name = job.get("name", "(unnamed)")
-            state = job.get("state", "?")
+            name = display_name(job, sidecar.get(pid, {})) or "(unnamed)"
+            state = "archived" if pid in archived_ids else job.get("state", "?")
+            if is_devin(job):
+                name = f"[devin] {name}"
             print(
                 f"  📌 {c(DIM, pid[:8])} "
                 f"{c(state_color(state), state):18s} {name[:60]}"
@@ -1121,6 +2869,657 @@ def cmd_pins(args):
         )
 
 
+# ── Run-after queue ─────────────────────────────────────────────────────────
+
+QUEUE_SETTLE_SECS = 120
+QUEUE_POLL_SECS = 5
+QUEUE_PREFIX = "queued:"
+
+
+def _queue_path(jobs_dir):
+    return Path(jobs_dir) / "queue.json"
+
+
+@contextlib.contextmanager
+def queue_lock(jobs_dir):
+    """Exclusive flock held across every queue.json read-modify-write."""
+    Path(jobs_dir).mkdir(parents=True, exist_ok=True)
+    with open(Path(jobs_dir) / "queue.lock", "w") as fh:
+        fcntl.flock(fh, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(fh, fcntl.LOCK_UN)
+
+
+def read_queue(jobs_dir):
+    """queue.json entries; [] when missing/corrupt, invalid items dropped."""
+    try:
+        with open(_queue_path(jobs_dir)) as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return []
+    if not isinstance(data, list):
+        return []
+    entries = []
+    for e in data:
+        if not isinstance(e, dict):
+            continue
+        if not all(isinstance(e.get(k), str) and e.get(k) for k in ("id", "prompt")):
+            continue
+        after = e.get("after")
+        if isinstance(after, str):
+            after = [after]
+        if (not isinstance(after, list) or not after
+                or not all(isinstance(a, str) and a for a in after)):
+            continue
+        entries.append({**e, "after": after})
+    return entries
+
+
+def entry_parents(entry):
+    after = entry.get("after")
+    return [after] if isinstance(after, str) else list(after or [])
+
+
+def write_queue(jobs_dir, entries):
+    """Atomic replace of queue.json."""
+    path = _queue_path(jobs_dir)
+    tmp = path.with_name(path.name + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(entries, f, indent=2)
+    os.replace(tmp, path)
+
+
+def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
+                    now=None):
+    now = now or datetime.now(timezone.utc)
+    created = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
+        f"{now.microsecond // 1000:03d}Z"
+    )
+    return {
+        "id": uuid.uuid4().hex[:8],
+        "after": [after] if isinstance(after, str) else list(after),
+        "backend": backend,
+        "category": category or "",
+        "name": name,
+        "prompt": prompt,
+        "cwd": cwd,
+        "group_id": group_id or "",
+        "created": created,
+    }
+
+
+def enqueue(jobs_dir, entry):
+    with queue_lock(jobs_dir):
+        write_queue(jobs_dir, read_queue(jobs_dir) + [entry])
+
+
+def remove_queue_entry(jobs_dir, qid):
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        kept = [e for e in entries if e["id"] != qid]
+        if len(kept) == len(entries):
+            return False
+        write_queue(jobs_dir, kept)
+        return True
+
+
+def set_queue_error(jobs_dir, qid, text):
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        changed = False
+        for e in entries:
+            if e["id"] == qid:
+                e["error"] = text
+                changed = True
+        if changed:
+            write_queue(jobs_dir, entries)
+
+
+def claim_queue_entry(jobs_dir, qid):
+    """Pop and return the entry, or None when someone else already took it."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        claimed = next((e for e in entries if e["id"] == qid), None)
+        if claimed is None:
+            return None
+        write_queue(jobs_dir, [e for e in entries if e["id"] != qid])
+        return claimed
+
+
+def rewrite_queue_after(jobs_dir, old, new):
+    """Replace parent `old` with `new` inside every entry's after list."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        changed = False
+        for e in entries:
+            if old in e["after"]:
+                e["after"] = list(dict.fromkeys(
+                    new if a == old else a for a in e["after"]
+                ))
+                changed = True
+        if changed:
+            write_queue(jobs_dir, entries)
+
+
+def queue_pending(entries):
+    return [e for e in entries if not e.get("error") and not e.get("paused")]
+
+
+QUEUE_EDITABLE_FIELDS = ("name", "prompt", "backend", "category", "paused", "after")
+
+
+def update_queue_entry(jobs_dir, qid, **fields):
+    """Set editable fields on one entry; re-pointing `after` clears its error.
+    Returns the updated entry, or None when it is gone."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        entry = next((e for e in entries if e["id"] == qid), None)
+        if entry is None:
+            return None
+        for key, value in fields.items():
+            if key not in QUEUE_EDITABLE_FIELDS:
+                continue
+            if key == "after":
+                value = [value] if isinstance(value, str) else list(value)
+                entry.pop("error", None)
+            if key == "paused" and not value:
+                entry.pop("paused", None)
+                continue
+            entry[key] = value
+        write_queue(jobs_dir, entries)
+        return entry
+
+
+def set_queue_paused(jobs_dir, qids, paused):
+    """Pause or resume entries; returns how many changed."""
+    qids = set(qids)
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        changed = 0
+        for e in entries:
+            if e["id"] in qids and bool(e.get("paused")) != bool(paused):
+                if paused:
+                    e["paused"] = True
+                else:
+                    e.pop("paused", None)
+                changed += 1
+        if changed:
+            write_queue(jobs_dir, entries)
+        return changed
+
+
+def queue_siblings(entries, entry):
+    """Entries sharing this one's first parent, in file order."""
+    first = entry["after"][0]
+    return [e for e in entries if e["after"][0] == first]
+
+
+def move_queue_entry(jobs_dir, qid, delta):
+    """Swap with the adjacent sibling; False at the edge or when gone."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        entry = next((e for e in entries if e["id"] == qid), None)
+        if entry is None:
+            return False
+        sibs = queue_siblings(entries, entry)
+        at = sibs.index(entry) + delta
+        if not 0 <= at < len(sibs):
+            return False
+        i, j = entries.index(entry), entries.index(sibs[at])
+        entries[i], entries[j] = entries[j], entries[i]
+        write_queue(jobs_dir, entries)
+        return True
+
+
+def nest_queue_entry(jobs_dir, qid):
+    """Make the entry a sub-step of the sibling above it -> (entry, message)."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        entry = next((e for e in entries if e["id"] == qid), None)
+        if entry is None:
+            return None, "Queued job is gone"
+        sibs = queue_siblings(entries, entry)
+        at = sibs.index(entry)
+        if at == 0:
+            return None, "Nothing above to nest under"
+        entry["after"] = [f"{QUEUE_PREFIX}{sibs[at - 1]['id']}"]
+        entry.pop("error", None)
+        write_queue(jobs_dir, entries)
+        return entry, ""
+
+
+def unnest_queue_entry(jobs_dir, qid):
+    """Move the entry up to its queued parent's level, right below it."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        entry = next((e for e in entries if e["id"] == qid), None)
+        if entry is None:
+            return None, "Queued job is gone"
+        first = entry["after"][0]
+        if not first.startswith(QUEUE_PREFIX):
+            return None, "Already directly under a job"
+        parent = next(
+            (e for e in entries if e["id"] == first[len(QUEUE_PREFIX):]), None
+        )
+        if parent is None:
+            return None, "Parent queued job is gone"
+        entries.remove(entry)
+        entry["after"] = list(parent["after"])
+        entry.pop("error", None)
+        entries.insert(entries.index(parent) + 1, entry)
+        write_queue(jobs_dir, entries)
+        return entry, ""
+
+
+def _as_int(value):
+    return value if isinstance(value, int) and not isinstance(value, bool) else 0
+
+
+def claude_state_settled(state):
+    """Nothing left in flight (mirrors claude-chain's job_is_settled)."""
+    if state.get("tempo") == "active":
+        return False
+    inflight = state.get("inFlight")
+    inflight = inflight if isinstance(inflight, dict) else {}
+    if _as_int(inflight.get("queued")) > 0:
+        return False
+    if _as_int(inflight.get("tasks")) - _as_int(inflight.get("drainableMonitors")) > 0:
+        return False
+    if inflight.get("wake") is not None:
+        return False
+    fan = state.get("fan")
+    if isinstance(fan, list) and any(
+        isinstance(f, dict) and f.get("doneAt") is None for f in fan
+    ):
+        return False
+    return True
+
+
+def _unchanged_for_settle(marks, key, mark, now):
+    """True once `mark` has held steady for QUEUE_SETTLE_SECS."""
+    prev = marks.get(key)
+    if prev is None or prev[0] != mark:
+        marks[key] = (mark, now)
+        return False
+    return now - prev[1] >= QUEUE_SETTLE_SECS
+
+
+def _read_state_file(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
+                  procs=None, children=None):
+    """"finished" | "running" | "failed" | "missing" for the job a queued
+    entry waits on. `stopped` counts as finished, like `done`."""
+    if after.startswith(QUEUE_PREFIX):
+        return "running"
+    state_file = Path(jobs_dir) / after / "state.json"
+    if state_file.is_file():
+        state = _read_state_file(state_file)
+        if state is None:
+            return "running"
+        status = state.get("state") or "unknown"
+        if status == "failed":
+            return "failed"
+        if status in TERMINAL_STATES or state.get("output"):
+            return "finished"
+        if status == "blocked":
+            marks.pop(after, None)
+            return "running"
+        roster = read_roster() if roster is None else roster
+        if after in roster and not claude_state_settled(state):
+            marks.pop(after, None)
+            return "running"
+        if after in roster:
+            if procs is None:
+                procs, children = read_process_table()
+            if job_paused("claude", roster[after], procs, children):
+                marks.pop(after, None)
+                return "running"
+        mark = (status, state.get("tempo"), state.get("updatedAt"))
+        if _unchanged_for_settle(marks, after, mark, now):
+            return "finished"
+        return "running"
+    if (Path(archive_dir) / after / "state.json").is_file():
+        return "finished"
+    try:
+        sess = devin_session_by_id(after)
+        if sess is None:
+            return "missing"
+        pending, ignored = devin_session_signals()
+        job = devin_session_to_job(sess, pending=pending, ignored=ignored)
+        if job["state"] == "stopped":
+            return "finished"
+        if job["state"] == "blocked":
+            marks.pop(after, None)
+            return "running"
+        if procs is None:
+            procs, children = read_process_table()
+        act = job_activity(job, {}, procs, children, now=now)
+    except (sqlite3.Error, OSError):
+        return "running"
+    if act["level"] in (ACTIVITY_ACTIVE, ACTIVITY_PAUSED):
+        marks.pop(after, None)
+        return "running"
+    if _unchanged_for_settle(marks, after, ("idle", act["last_output"]), now):
+        return "finished"
+    return "running"
+
+
+def find_new_job(jobs_dir, before, full_name, attempts=10):
+    """
+    Poll the jobs dir (up to ~2s) for the job that appeared after a
+    launch. Prefers a new id whose name matches; falls back to the
+    single new id if only one appeared. Returns "" when none shows up.
+    """
+    for _ in range(attempts):
+        jobs = read_jobs(Path(jobs_dir))
+        new = [j for j in jobs if j["_id"] not in before]
+        named = [j for j in new if j.get("name") == full_name]
+        if named:
+            named.sort(key=lambda j: j.get("createdAt", ""))
+            return named[-1]["_id"]
+        if len(new) == 1:
+            return new[0]["_id"]
+        time.sleep(0.2)
+    return ""
+
+
+def add_job_to_group(jobs_dir, gid, job_id):
+    """Append job_id to group gid; returns the group, or None when it is gone."""
+    with meta_lock(Path(jobs_dir)):
+        groups = read_groups(Path(jobs_dir))
+        group = next((g for g in groups if g["id"] == gid), None)
+        if group is None:
+            return None
+        if job_id not in group["jobs"]:
+            group["jobs"] = group["jobs"] + [job_id]
+            write_groups(Path(jobs_dir), groups)
+        return group
+
+
+def _first_line(text, limit=120):
+    lines = (text or "").strip().splitlines()
+    return lines[0][:limit] if lines else ""
+
+
+def _launch_queued_devin(entry, cwd):
+    before = {s["id"] for s in list_devin_sessions(cwd)}
+    try:
+        proc = subprocess.run(
+            devin_launch_cmd(entry["prompt"], cwd, detached=True),
+            shell=True, capture_output=True, text=True, timeout=30,
+            env={**os.environ, "COLUMNS": "200", "LINES": "50"},
+        )
+    except (subprocess.SubprocessError, OSError) as exc:
+        return "", str(exc)
+    if proc.returncode != 0:
+        return "", _first_line(proc.stderr or proc.stdout) or "devin launch failed"
+    deadline = time.monotonic() + 60
+    while True:
+        new = [s for s in list_devin_sessions(cwd) if s["id"] not in before]
+        if new:
+            return max(new, key=lambda s: str(s.get("last_activity_at", "")))["id"], ""
+        if time.monotonic() >= deadline:
+            return "", ""
+        time.sleep(1)
+
+
+def launch_queued(entry, jobs_dir, sidecar_path):
+    """Start a queued entry -> (job_id, error). Devin may return ("", "") when
+    the session started but could not be identified."""
+    cat = entry.get("category") or ""
+    cwd = entry.get("cwd") or ""
+    cwd = cwd if os.path.isdir(cwd) else os.getcwd()
+    if entry.get("backend") == "devin":
+        jid, err = _launch_queued_devin(entry, cwd)
+    else:
+        full_name = f"[{cat}] {entry['name']}" if cat else entry["name"]
+        before = {j["_id"] for j in read_jobs(Path(jobs_dir))}
+        try:
+            proc = subprocess.run(
+                ["claude", "--bg", "--name", full_name, entry["prompt"]],
+                cwd=cwd, capture_output=True, text=True, timeout=90,
+            )
+        except (subprocess.SubprocessError, OSError) as exc:
+            return "", str(exc)
+        if proc.returncode != 0:
+            err = _first_line(proc.stderr or proc.stdout) or "claude launch failed"
+            return "", err
+        jid = find_new_job(jobs_dir, before, full_name)
+        err = "" if jid else "launched but the new job id was not found"
+    if jid:
+        if cat:
+            with meta_lock(jobs_dir):
+                sidecar = load_sidecar(sidecar_path)
+                sidecar.setdefault(jid, {})["category"] = cat
+                save_sidecar(sidecar_path, sidecar)
+        if entry.get("group_id"):
+            add_job_to_group(jobs_dir, entry["group_id"], jid)
+    return jid, err
+
+
+def entry_verdict(entry, by_id, status_fn):
+    """("finished" | "running" | "error", detail) over all of an entry's
+    parents; `status_fn(parent_id)` gives the verdict for a real job."""
+    queued_parents, job_parents = [], []
+    for parent in entry_parents(entry):
+        if parent.startswith(QUEUE_PREFIX):
+            queued_parents.append(by_id.get(parent[len(QUEUE_PREFIX):]))
+        else:
+            job_parents.append(parent)
+    if any(p is None for p in queued_parents):
+        return "error", "parent job not found"
+    if any(p.get("error") for p in queued_parents):
+        return "error", "parent queued job failed to launch"
+    verdicts = {pid: status_fn(pid) for pid in job_parents}
+    if "missing" in verdicts.values():
+        return "error", "parent job not found"
+    for pid, verdict in verdicts.items():
+        if verdict == "failed":
+            return "error", f"parent {pid[:8]} failed"
+    if queued_parents or any(v != "finished" for v in verdicts.values()):
+        return "running", ""
+    return "finished", ""
+
+
+def settle_queue_dependents(jobs_dir, qid, jid):
+    """Entries chained behind a launched one now wait on the real job; when
+    the launch could not be identified they get an error instead."""
+    behind = f"{QUEUE_PREFIX}{qid}"
+    if jid:
+        rewrite_queue_after(jobs_dir, behind, jid)
+        return
+    for dep in read_queue(jobs_dir):
+        if behind in dep["after"]:
+            set_queue_error(
+                jobs_dir, dep["id"],
+                "launched, but the new session could not be identified; "
+                "chained entries need a new parent",
+            )
+
+
+def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
+               launch=None, status=None):
+    """One watcher pass -> [(qid, outcome, detail)] events for the log."""
+    launch = launch or launch_queued
+    status = status or parent_status
+    now = time.time() if now is None else now
+    entries = read_queue(jobs_dir)
+    pending = queue_pending(entries)
+    if not pending:
+        return []
+    by_id = {e["id"]: e for e in entries}
+    roster = read_roster()
+    procs, children = read_process_table()
+    events = []
+    for entry in pending:
+        qid = entry["id"]
+        verdict, detail = entry_verdict(
+            entry, by_id,
+            lambda pid: status(pid, jobs_dir, archive_dir, marks, now,
+                               roster=roster, procs=procs, children=children),
+        )
+        if verdict == "error":
+            set_queue_error(jobs_dir, qid, detail)
+            events.append((qid, "error", detail))
+            continue
+        if verdict != "finished":
+            continue
+        claimed = claim_queue_entry(jobs_dir, qid)
+        if claimed is None:
+            continue
+        try:
+            jid, err = launch(claimed, jobs_dir, sidecar_path)
+        except Exception as exc:
+            jid, err = "", f"launch error: {exc}"[:200]
+        if err:
+            enqueue(jobs_dir, {**claimed, "error": err})
+            events.append((qid, "error", err))
+            continue
+        settle_queue_dependents(jobs_dir, qid, jid)
+        events.append((qid, "launched", jid or "session not identified"))
+    return events
+
+
+def _queue_pidfile(jobs_dir):
+    return Path(jobs_dir) / "queue-watch.pid"
+
+
+def _queue_watcher_alive(jobs_dir):
+    try:
+        pid = int(_queue_pidfile(jobs_dir).read_text().strip())
+    except (OSError, ValueError):
+        return False
+    return pid > 0 and _pid_alive(pid)
+
+
+def ensure_queue_watcher(jobs_dir, sidecar_path, archive_dir,
+                         spawn=subprocess.Popen):
+    """Start the detached watcher when entries are pending and none is running."""
+    if not queue_pending(read_queue(jobs_dir)) or _queue_watcher_alive(jobs_dir):
+        return False
+    argv = [
+        sys.executable, str(HELPER_PATH),
+        "--jobs-dir", str(jobs_dir), "--sidecar", str(sidecar_path),
+        "--archive-dir", str(archive_dir), "queue-watch",
+    ]
+    try:
+        with open(Path(jobs_dir) / "queue-watch.log", "ab") as log:
+            spawn(
+                argv, stdin=subprocess.DEVNULL, stdout=log,
+                stderr=subprocess.STDOUT, start_new_session=True,
+                cwd=str(WORKSPACE),
+            )
+    except OSError:
+        return False
+    return True
+
+
+def _queue_log(jobs_dir, line):
+    stamp = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    with open(Path(jobs_dir) / "queue-watch.log", "a") as f:
+        f.write(f"{stamp} {line}\n")
+
+
+def cmd_queue_watch(args):
+    jobs_dir, sidecar_path, archive_dir, _ = resolve_paths(args)
+    if _queue_watcher_alive(jobs_dir):
+        return
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)
+    pidfile = _queue_pidfile(jobs_dir)
+    pidfile.write_text(str(os.getpid()))
+    marks = {}
+    try:
+        while True:
+            try:
+                for qid, outcome, detail in queue_tick(
+                    jobs_dir, sidecar_path, archive_dir, marks
+                ):
+                    _queue_log(jobs_dir, f"{qid} {outcome} {detail}")
+            except Exception as exc:  # keep watching through a bad tick
+                _queue_log(jobs_dir, f"- tick-error {exc}")
+            if not queue_pending(read_queue(jobs_dir)):
+                return
+            time.sleep(args.poll)
+    finally:
+        with contextlib.suppress(OSError):
+            pidfile.unlink()
+
+
+def cmd_queue(args):
+    jobs_dir, _, _, _ = resolve_paths(args)
+    if args.rm:
+        if remove_queue_entry(jobs_dir, args.rm):
+            print(f"Removed queued job {args.rm}")
+            return
+        print(f"No queued job {args.rm}", file=sys.stderr)
+        sys.exit(1)
+    for qid, paused, verb in ((args.pause, True, "Paused"),
+                              (args.resume, False, "Resumed")):
+        if qid:
+            if set_queue_paused(jobs_dir, [qid], paused) or any(
+                e["id"] == qid for e in read_queue(jobs_dir)
+            ):
+                print(f"{verb} queued job {qid}")
+                return
+            print(f"No queued job {qid}", file=sys.stderr)
+            sys.exit(1)
+    entries = read_queue(jobs_dir)
+    if args.json_output:
+        print(json.dumps(entries, indent=2))
+        return
+    if not entries:
+        print("No queued jobs.")
+        return
+    for e in entries:
+        label = f"[{e['category']}] {e.get('name', '')}" if e.get("category") else e.get("name", "")
+        tail = f"  {c(RED, '(' + e['error'] + ')')}" if e.get("error") else ""
+        state = "failed" if e.get("error") else "paused" if e.get("paused") else "queued"
+        after = ",".join(a[:8] for a in e["after"])
+        print(f"{e['id']}  {state:6s}  {e.get('backend', 'claude'):6s}  {after:8s}  {label}{tail}")
+
+
+def _doctor_queue(jobs_dir, archive_dir, known_ids, issues):
+    entries = read_queue(jobs_dir)
+    if not entries:
+        return []
+    queued_ids = {e["id"] for e in entries}
+    gone = []
+    def parent_alive(after):
+        if after.startswith(QUEUE_PREFIX):
+            return after[len(QUEUE_PREFIX):] in queued_ids
+        return (
+            after in known_ids
+            or (Path(archive_dir) / after / "state.json").is_file()
+            or devin_session_by_id(after) is not None
+        )
+
+    for e in entries:
+        lost = next((a for a in e["after"] if not parent_alive(a)), None)
+        if lost is not None:
+            gone.append(e["id"])
+            issues.append(f"queue {e['id']}: parent {lost[:8]} not found")
+        elif e.get("error"):
+            issues.append(f"queue {e['id']}: {e['error']}")
+    if not gone:
+        return []
+
+    def fix():
+        for qid in gone:
+            remove_queue_entry(jobs_dir, qid)
+
+    return [(f"Remove {len(gone)} queued job(s) whose parent is gone", fix)]
+
+
 def cmd_doctor(args):
     jobs_dir, sidecar_path, archive_dir, _ = resolve_paths(args)
     issues = []
@@ -1129,10 +3528,13 @@ def cmd_doctor(args):
     if not jobs_dir.exists():
         issues.append(f"Jobs directory does not exist: {jobs_dir}")
         _doctor_report(issues)
-        return
+        sys.exit(1)
 
+    sidecar = load_sidecar(sidecar_path)
     jobs = read_jobs(jobs_dir)
     print(f"Scanned {len(jobs)} live job(s).\n")
+    live_devin, archived_devin = devin_jobs_split(sidecar)
+    devin_known = {j["_id"] for j in live_devin + archived_devin}
 
     # 2. Validate state.json schema for each job
     required_fields = ["state", "name", "createdAt", "sessionId"]
@@ -1142,6 +3544,8 @@ def cmd_doctor(args):
     ]
 
     for job in jobs:
+        if is_devin(job):
+            continue
         jid = job["_id"]
         missing = [f for f in required_fields if f not in job]
         if missing:
@@ -1150,7 +3554,7 @@ def cmd_doctor(args):
             )
 
     # 3. Check for unexpected states
-    known_states = {"done", "failed", "blocked", "working", "stopped"}
+    known_states = {"done", "failed", "blocked", "working", "stopped", "open"}
     for job in jobs:
         state = job.get("state", "")
         if state and state not in known_states:
@@ -1158,7 +3562,7 @@ def cmd_doctor(args):
 
     # 4. Validate pins.json
     pins = read_pins(jobs_dir)
-    job_id_set = {j["_id"] for j in jobs}
+    job_id_set = {j["_id"] for j in jobs} | devin_known
     orphaned_pins = [p for p in pins if p not in job_id_set]
     if orphaned_pins:
         issues.append(
@@ -1167,7 +3571,6 @@ def cmd_doctor(args):
         )
 
     # 5. Validate sidecar
-    sidecar = load_sidecar(sidecar_path)
     if sidecar:
         archived_ids = set()
         if archive_dir.exists():
@@ -1178,7 +3581,8 @@ def cmd_doctor(args):
             }
         all_known = job_id_set | archived_ids
         orphaned_meta = [
-            k for k in sidecar if k not in all_known
+            k for k, m in sidecar.items()
+            if k not in all_known and m.get("backend") != "devin"
         ]
         if orphaned_meta:
             issues.append(
@@ -1186,13 +3590,395 @@ def cmd_doctor(args):
                 f"unknown job IDs"
             )
 
-    # 6. Check categories file
+    # 6. Stale Devin sidecar records. `devin list` is cwd-scoped, so only
+    # records made in this cwd can be judged; it is also skipped when the
+    # list is empty (indistinguishable from the CLI being unavailable).
+    if devin_known:
+        here = os.getcwd()
+        stale = [
+            k for k, m in sidecar.items()
+            if m.get("backend") == "devin"
+            and m.get("cwd") == here
+            and k not in devin_known
+        ]
+        if stale:
+            issues.append(
+                f"Sidecar has {len(stale)} stale Devin record(s) not in "
+                f"`devin list`: " + ", ".join(k[:8] for k in stale[:5])
+            )
+
+    # 7. Check categories file
     if not CATEGORIES_FILE.exists():
         issues.append(
             f"Category registry missing: {CATEGORIES_FILE}"
         )
 
+    recs = []
+    recs += _doctor_dead_pr_links(sidecar, sidecar_path, issues)
+    recs += _doctor_stale_pr_cache(
+        job_id_set | (archived_ids_for_doctor(archive_dir)),
+        devin_known, sidecar, issues,
+    )
+    recs += _doctor_abbrev_drift(issues)
+    recs += _doctor_jira(sidecar, sidecar_path, jobs_dir, issues)
+    recs += _doctor_queue(
+        jobs_dir, archive_dir,
+        job_id_set | archived_ids_for_doctor(archive_dir), issues,
+    )
+
     _doctor_report(issues)
+    _doctor_recommend(recs, args)
+    if issues:
+        sys.exit(1)
+
+
+GITHUB_PR_URL_RE = re.compile(r"^https://github\.com/([\w.-]+)/([\w.-]+)/pull/(\d+)$")
+DEAD_PR_STATES = ("CLOSED", "MERGED", "NOT_FOUND")
+GH_GRAPHQL_BATCH = 50
+
+
+def archived_ids_for_doctor(archive_dir):
+    if not archive_dir.exists():
+        return set()
+    return {e.name for e in archive_dir.iterdir() if e.is_dir()}
+
+
+def _pr_state_query(urls):
+    """One GraphQL query aliasing p0..pN to each PR's state."""
+    parts = []
+    for i, url in enumerate(urls):
+        m = GITHUB_PR_URL_RE.match(url)
+        if not m:
+            continue
+        owner, repo, number = m.groups()
+        parts.append(
+            f"p{i}: repository(owner: {json.dumps(owner)}, "
+            f"name: {json.dumps(repo)}) "
+            f"{{ pullRequest(number: {int(number)}) {{ state }} }}"
+        )
+    return "query { " + " ".join(parts) + " }"
+
+
+def _run_gh(argv):
+    return subprocess.run(
+        argv, capture_output=True, text=True, timeout=60,
+    )
+
+
+def fetch_pr_states(urls, run=None):
+    """
+    {url: "OPEN"|"CLOSED"|"MERGED"|"NOT_FOUND"} via batched `gh api graphql`;
+    None when gh is missing or a batch fails outright.
+    """
+    run = run or _run_gh
+    valid = [u for u in dict.fromkeys(urls) if GITHUB_PR_URL_RE.match(u)]
+    states = {}
+    for start in range(0, len(valid), GH_GRAPHQL_BATCH):
+        batch = valid[start:start + GH_GRAPHQL_BATCH]
+        try:
+            proc = run([
+                "gh", "api", "graphql", "-f", f"query={_pr_state_query(batch)}",
+            ])
+            data = json.loads(proc.stdout or "")["data"]
+        except (OSError, subprocess.SubprocessError, ValueError,
+                KeyError, TypeError):
+            return None
+        if not isinstance(data, dict):
+            return None
+        for i, url in enumerate(batch):
+            repo = data.get(f"p{i}")
+            pr = repo.get("pullRequest") if isinstance(repo, dict) else None
+            states[url] = (
+                pr.get("state") if isinstance(pr, dict) and pr.get("state")
+                else "NOT_FOUND"
+            )
+    return states
+
+
+def _doctor_dead_pr_links(sidecar, sidecar_path, issues):
+    urls = [
+        u for meta in sidecar.values() if isinstance(meta, dict)
+        for key in ("prLinks", "prUnlinks") for u in meta.get(key) or []
+        if isinstance(u, str)
+    ]
+    if not urls:
+        return []
+    states = fetch_pr_states(urls)
+    if states is None:
+        issues_note = "PR link check skipped: gh unavailable"
+        print(f"  {c(DIM, issues_note)}")
+        return []
+    dead = {u for u, st in states.items() if st in DEAD_PR_STATES}
+    if not dead:
+        return []
+    issues.append(
+        f"Sidecar has {len(dead)} manual PR link(s) to closed/merged/missing PRs"
+    )
+
+    def fix():
+        for jid in list(sidecar):
+            meta = sidecar[jid]
+            touched = False
+            for key in ("prLinks", "prUnlinks"):
+                if key in meta:
+                    touched = True
+                    kept = [u for u in meta[key] if u not in dead]
+                    if kept:
+                        meta[key] = kept
+                    else:
+                        del meta[key]
+            if touched and not meta:
+                del sidecar[jid]
+        save_sidecar(sidecar_path, sidecar)
+
+    return [(f"Remove {len(dead)} dead manual link(s)", fix)]
+
+
+def _doctor_stale_pr_cache(known_ids, devin_known, sidecar, issues):
+    data = load_pr_links_data()
+    here = os.getcwd()
+
+    def stale(jid):
+        if jid in known_ids:
+            return False
+        entry = data["scan"].get(jid)
+        devin_like = (
+            (entry or {}).get("path", "").startswith("db:")
+            or sidecar.get(jid, {}).get("backend") == "devin"
+        )
+        if not devin_like:
+            return True
+        # devin list is cwd-scoped: only judge sessions from this cwd
+        return bool(devin_known) and sidecar.get(jid, {}).get("cwd", here) == here
+
+    ids = sorted(j for j in set(data["scan"]) | set(data["links"]) if stale(j))
+    if not ids:
+        return []
+    issues.append(
+        f"PR link cache has {len(ids)} entr{'y' if len(ids) == 1 else 'ies'} "
+        "for unknown job IDs"
+    )
+    n = len(ids)
+    return [(
+        f"Prune {n} stale cache entr{'y' if n == 1 else 'ies'}",
+        lambda: prune_pr_links_cache(ids),
+    )]
+
+
+def abbrev_drift(data):
+    """{repo: (previous label, current label)} for repos whose label changed."""
+    return {
+        repo: (old, data["abbrevs"][repo])
+        for repo, old in data["abbrevs_prev"].items()
+        if repo in data["abbrevs"] and data["abbrevs"][repo] != old
+    }
+
+
+def _doctor_abbrev_drift(issues):
+    data = load_pr_links_data()
+    drift = abbrev_drift(data)
+    if not drift:
+        return []
+    issues.append(
+        "Repo abbreviations changed: "
+        + ", ".join(f"{r}: {o} → {n}" for r, (o, n) in sorted(drift.items()))
+    )
+
+    def fix():
+        overrides = load_repo_abbrev_overrides()
+        overrides.update({r: o for r, (o, _n) in drift.items()})
+        save_repo_abbrev_overrides(overrides)
+        fresh = load_pr_links_data()
+        save_pr_links_cache(
+            fresh["scan"], fresh["links"], fresh["abbrevs"],
+            abbrevs_prev={},
+        )
+
+    n = len(drift)
+    return [(f"Pin {n} changed abbreviation(s) to their previous label", fix)]
+
+
+def _doctor_jira(sidecar, sidecar_path, jobs_dir, issues):
+    jira = _jira_module()
+    cache = jira.load_jira_cache()
+    pins = jira.load_jira_pins(jobs_dir)
+    link_keys = {
+        str(k).upper() for meta in sidecar.values() if isinstance(meta, dict)
+        for key in JIRA_LINK_KEYS for k in meta.get(key) or []
+    }
+    watched = set(pins["watched"])
+    if not cache.get("synced_at") and not link_keys and not watched:
+        return []
+    now = time.time()
+    prefs = {}
+    if DASH_PREFS_FILE.exists():
+        try:
+            with open(DASH_PREFS_FILE) as f:
+                prefs = json.load(f)
+        except (json.JSONDecodeError, TypeError):
+            pass
+    recs = []
+    ghost_keys = jira.stale_ghost_keys(cache, jira.jira_ghost_ttl_mins(prefs), now)
+    hidden_keys = jira.stale_hidden_keys(cache, now)
+    if ghost_keys:
+        issues.append(f"Jira cache has {len(ghost_keys)} ghost(s) past the TTL")
+    if hidden_keys:
+        n = len(hidden_keys)
+        issues.append(
+            f"Jira cache has {n} hidden entr{'y' if n == 1 else 'ies'} older than 30 days"
+        )
+    if ghost_keys or hidden_keys:
+        parts = []
+        if ghost_keys:
+            parts.append(f"{len(ghost_keys)} stale Jira ghost(s)")
+        if hidden_keys:
+            n = len(hidden_keys)
+            parts.append(f"{n} hidden entr{'y' if n == 1 else 'ies'}")
+
+        def prune():
+            jira.prune_cache_keys(
+                cache, ghost_keys, hidden_keys, watched=pins["watched"],
+                protected=pins["pinned"] + pins["current"],
+            )
+            jira.save_jira_cache(cache)
+
+        recs.append(("Prune " + " / ".join(parts), prune))
+
+    unknown = sorted((link_keys | watched) - set(cache["issues"]))
+    if not unknown:
+        return recs
+    client = _make_jira_client(jira)
+    if client is None:
+        print(f"  {c(DIM, 'Jira link check skipped: no credentials')}")
+        return recs
+    dead = set()
+    for key in unknown:
+        try:
+            status, _data = client.issue(key, "summary")
+        except jira.JiraError as exc:
+            print(f"  {c(DIM, f'Jira link check skipped: {exc.msg}')}")
+            return recs
+        if status == 404:
+            dead.add(key)
+        elif status != 200:
+            print(f"  {c(DIM, f'Jira link check skipped: HTTP {status}')}")
+            return recs
+    dead_links = dead & link_keys
+    if dead_links:
+        n = len(dead_links)
+        issues.append(f"Sidecar has {n} Jira link(s) to missing tickets")
+
+        def fix_links():
+            for jid in list(sidecar):
+                meta = sidecar[jid]
+                if not isinstance(meta, dict):
+                    continue
+                touched = False
+                for key in JIRA_LINK_KEYS:
+                    if key in meta:
+                        touched = True
+                        kept = [k for k in meta[key] if str(k).upper() not in dead_links]
+                        if kept:
+                            meta[key] = kept
+                        else:
+                            del meta[key]
+                if touched and not meta:
+                    del sidecar[jid]
+            save_sidecar(sidecar_path, sidecar)
+
+        recs.append((f"Remove {n} dead Jira link(s)", fix_links))
+    dead_watched = dead & watched
+    if dead_watched:
+        n = len(dead_watched)
+        issues.append(f"jira-pins.json watches {n} missing ticket(s)")
+
+        def fix_watched():
+            pins["watched"] = [k for k in pins["watched"] if k not in dead_watched]
+            jira.save_jira_pins(jobs_dir, pins)
+
+        recs.append((f"Unwatch {n} missing ticket(s)", fix_watched))
+    return recs
+
+
+def pick_recommendations(items, read_key, write):
+    """
+    Checklist over `items` (labels). Digits toggle, a = all, n = none,
+    Enter applies, q/Esc/Ctrl-C/EOF quits. Returns the chosen indices
+    (empty when quitting).
+    """
+    chosen = set()
+    drawn = [False]
+
+    def draw():
+        if drawn[0]:
+            write(f"\x1b[{len(items) + 1}A")
+        for i, label in enumerate(items):
+            mark = "x" if i in chosen else " "
+            write(f"\x1b[2K  [{mark}] {i + 1}. {label}\n")
+        write("\x1b[2K  digits=toggle  a=all  n=none  Enter=apply  q=quit\n")
+        drawn[0] = True
+
+    draw()
+    while True:
+        key = read_key()
+        if key in ("\r", "\n"):
+            return sorted(chosen)
+        if key in ("q", "\x1b", "\x03", ""):
+            return []
+        if key == "a":
+            chosen = set(range(len(items)))
+        elif key == "n":
+            chosen = set()
+        elif key.isdigit() and 1 <= int(key) <= len(items):
+            chosen ^= {int(key) - 1}
+        else:
+            continue
+        draw()
+
+
+def _read_key_cbreak():
+    """One keypress from stdin; arrow-key escape sequences read as "other"."""
+    import select
+    fd = sys.stdin.fileno()
+    first = os.read(fd, 1).decode("utf-8", "ignore")
+    if first == "\x1b" and select.select([fd], [], [], 0.05)[0]:
+        os.read(fd, 8)
+        return "other"
+    return first
+
+
+def _interactive_pick(labels):
+    import termios
+    import tty
+    fd = sys.stdin.fileno()
+    old = termios.tcgetattr(fd)
+    try:
+        tty.setcbreak(fd)
+        return pick_recommendations(
+            labels, _read_key_cbreak,
+            lambda text: (sys.stdout.write(text), sys.stdout.flush()),
+        )
+    finally:
+        termios.tcsetattr(fd, termios.TCSADRAIN, old)
+
+
+def _doctor_recommend(recs, args):
+    if not recs:
+        return
+    labels = [label for label, _fn in recs]
+    print(f"\n  {c(BOLD, 'Recommended fixes:')}")
+    if getattr(args, "fix", False):
+        chosen = range(len(recs))
+    elif getattr(args, "no_fix", False) or not sys.stdin.isatty():
+        for i, label in enumerate(labels, 1):
+            print(f"  [ ] {i}. {label}")
+        print(c(DIM, "\n  Re-run with --fix to apply, or in a terminal to pick."))
+        return
+    else:
+        chosen = _interactive_pick(labels)
+    for i in chosen:
+        recs[i][1]()
+        print(f"  {c(GREEN, '✓')} applied {labels[i]}")
 
 
 def _doctor_report(issues):
@@ -1206,14 +3992,21 @@ def _doctor_report(issues):
 
 # ── Helpers ─────────────────────────────────────────────────────────────────
 
-def _resolve_job_id(partial, search_dir):
-    """Resolve a partial job ID to a full ID by prefix match."""
-    if not search_dir.exists():
-        return None
-    candidates = [
-        e.name
-        for e in search_dir.iterdir()
-        if e.is_dir() and e.name.startswith(partial)
+def _resolve_job_id(partial, search_dir, extra_ids=()):
+    """Resolve a partial job ID to a full ID by prefix match.
+
+    extra_ids (e.g. Devin session ids) are matched alongside directory entries.
+    """
+    candidates = []
+    if search_dir.exists():
+        candidates = [
+            e.name
+            for e in search_dir.iterdir()
+            if e.is_dir() and e.name.startswith(partial)
+        ]
+    candidates += [
+        i for i in extra_ids
+        if i.startswith(partial) and i not in candidates
     ]
     if len(candidates) == 1:
         return candidates[0]
@@ -1252,6 +4045,114 @@ def _parse_duration(spec):
 
 # ── CLI parser ──────────────────────────────────────────────────────────────
 
+def cmd_pr_for(args):
+    url = pr_for_job(args.job_id)
+    if url:
+        print(url)
+
+
+def _jira_link_target(args):
+    jobs_dir, sidecar_path, _, _ = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
+    jid = _resolve_job_id(args.job_id, jobs_dir, extra_ids=list(sidecar))
+    if jid is None:
+        print(f"Unknown job: {args.job_id}", file=sys.stderr)
+        sys.exit(1)
+    return jobs_dir, sidecar_path, sidecar, jid
+
+
+def _jira_link_key(args):
+    key = args.key.strip().upper()
+    if not JIRA_KEY_RE.fullmatch(key):
+        print(f"Not a Jira key: {key}", file=sys.stderr)
+        sys.exit(1)
+    return key
+
+
+def cmd_link(args):
+    _, sidecar_path, sidecar, jid = _jira_link_target(args)
+    key = _jira_link_key(args)
+    meta = sidecar.setdefault(jid, {})
+    links = list(meta.get("jiraLinks") or [])
+    if key not in links:
+        links.append(key)
+    meta["jiraLinks"] = links
+    unlinks = [k for k in meta.get("jiraUnlinks") or [] if k != key]
+    if unlinks:
+        meta["jiraUnlinks"] = unlinks
+    else:
+        meta.pop("jiraUnlinks", None)
+    save_sidecar(sidecar_path, sidecar)
+    print(f"Linked {jid[:8]} → {key}")
+
+
+def cmd_unlink(args):
+    _, sidecar_path, sidecar, jid = _jira_link_target(args)
+    key = _jira_link_key(args)
+    meta = sidecar.setdefault(jid, {})
+    links = [k for k in meta.get("jiraLinks") or [] if k != key]
+    if links:
+        meta["jiraLinks"] = links
+    else:
+        meta.pop("jiraLinks", None)
+    unlinks = list(meta.get("jiraUnlinks") or [])
+    if key not in unlinks:
+        unlinks.append(key)
+    meta["jiraUnlinks"] = unlinks
+    save_sidecar(sidecar_path, sidecar)
+    print(f"Unlinked {jid[:8]} ✗ {key}")
+
+
+def cmd_jira_for(args):
+    jobs_dir, _, sidecar, jid = _jira_link_target(args)
+    job = next((j for j in read_jobs(jobs_dir) if j["_id"] == jid), None)
+    if job is None:
+        links = (sidecar.get(jid) or {}).get("jiraLinks") or []
+        if links:
+            print(links[0])
+        return
+    jira = _jira_module()
+    rank = {"manual": 0, "name": 1, "branch": 2}
+    found = [
+        (rank.get(source, 3), key)
+        for key, entry in jira.jira_links_map([job], sidecar, (), {}).items()
+        for job_id, source in entry["jobs"] if job_id == jid
+    ]
+    if found:
+        print(min(found)[1])
+
+
+def pause_resume_ids(ids, action):
+    """SIGSTOP / SIGCONT the sessions behind `ids`. Returns True when all succeeded."""
+    roster = read_roster()
+    procs, children = read_process_table()
+    act = pause_tree if action == "pause" else resume_tree
+    done = "paused" if action == "pause" else "resumed"
+    ok = True
+    for jid in ids:
+        if jid in roster:
+            backend, pid = "claude", roster[jid]
+        else:
+            pid = devin_lock_pid(jid)
+            backend = "devin"
+        if not pid:
+            print(f"{jid}: not running")
+            ok = False
+            continue
+        count = act(backend, pid, procs, children)
+        if count:
+            print(f"{done} {jid} ({count} processes)")
+        else:
+            print(f"{jid}: nothing to {action}")
+            ok = False
+    return ok
+
+
+def cmd_pause_resume(args):
+    if not pause_resume_ids(args.job_id, args.command):
+        sys.exit(1)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="cb-agents-helper",
@@ -1275,6 +4176,9 @@ def build_parser():
     p_list.add_argument("--sort", default="date")
     p_list.add_argument("--chain", action="store_true")
     p_list.add_argument("--archived", action="store_true")
+    p_list.add_argument(
+        "--backend", choices=["all", "claude", "devin"], default="all"
+    )
     p_list.add_argument("--json", dest="json_output", action="store_true")
 
     # tag
@@ -1313,7 +4217,45 @@ def build_parser():
     sub.add_parser("pins")
 
     # doctor
-    sub.add_parser("doctor")
+    p_doctor = sub.add_parser("doctor")
+    p_doctor.add_argument("--fix", action="store_true")
+    p_doctor.add_argument("--no-fix", dest="no_fix", action="store_true")
+
+    # pr-for
+    p_prfor = sub.add_parser("pr-for")
+    p_prfor.add_argument("job_id")
+
+    # link / unlink / jira-for
+    for name in ("link", "unlink"):
+        p_link = sub.add_parser(name)
+        p_link.add_argument("job_id")
+        p_link.add_argument("key")
+    p_jirafor = sub.add_parser("jira-for")
+    p_jirafor.add_argument("job_id")
+
+    # queue / queue-watch
+    p_queue = sub.add_parser("queue")
+    p_queue.add_argument("--rm", default="")
+    p_queue.add_argument("--pause", default="")
+    p_queue.add_argument("--resume", default="")
+    p_queue.add_argument("--json", dest="json_output", action="store_true")
+    p_qwatch = sub.add_parser("queue-watch")
+    p_qwatch.add_argument("--poll", type=float, default=QUEUE_POLL_SECS)
+
+    # pause / resume
+    for name in ("pause", "resume"):
+        sub.add_parser(name).add_argument("job_id", nargs="+")
+
+    # wrap-prompt
+    sub.add_parser("wrap-prompt")
+
+    # devin-sessions
+    p_dsessions = sub.add_parser("devin-sessions")
+    p_dsessions.add_argument("--cwd", default="")
+
+    # devin-state
+    p_dstate = sub.add_parser("devin-state")
+    p_dstate.add_argument("session_id")
 
     return parser
 
@@ -1336,6 +4278,17 @@ def main():
         "zombies": cmd_zombies,
         "pins": cmd_pins,
         "doctor": cmd_doctor,
+        "pr-for": cmd_pr_for,
+        "link": cmd_link,
+        "unlink": cmd_unlink,
+        "jira-for": cmd_jira_for,
+        "queue": cmd_queue,
+        "queue-watch": cmd_queue_watch,
+        "pause": cmd_pause_resume,
+        "resume": cmd_pause_resume,
+        "wrap-prompt": cmd_wrap_prompt,
+        "devin-sessions": cmd_devin_sessions,
+        "devin-state": cmd_devin_state,
     }
 
     fn = dispatch.get(args.command)

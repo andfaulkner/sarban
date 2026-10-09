@@ -45,14 +45,32 @@ with open(sys.argv[1]) as f:
 " "$JOB_DIR/state.json" 2>/dev/null || true)"
 fi
 
+HELPER="${CB_AGENTS_HELPER:-$SCRIPT_DIR/../cb-agents-helper.py}"
+pr_url="$(python3 "$HELPER" pr-for "$job_id" 2>/dev/null | head -n1 || true)"
+pr_label=""
+if [[ "$pr_url" =~ ^https://github\.com/[^/]+/([^/]+)/pull/([0-9]+)$ ]]; then
+  pr_label="${BASH_REMATCH[1]}#${BASH_REMATCH[2]}"
+else
+  pr_url=""
+fi
+
+execute="'$OPENER' '$job_id' '$PROJECT_DIR'"
+[[ -n "$pr_url" ]] && execute+=" '$pr_url'"
+
 args=(
   -title "Claude Code"
   -message "$message"
-  -execute "'$OPENER' '$job_id' '$PROJECT_DIR'"
+  -execute "$execute"
   -group "claude-bg-${job_id}"
 )
 
-[[ -n "$job_name" ]] && args+=(-subtitle "$job_name")
+if [[ -n "$pr_label" && -n "$job_name" ]]; then
+  args+=(-subtitle "$pr_label · $job_name")
+elif [[ -n "$pr_label" ]]; then
+  args+=(-subtitle "$pr_label")
+elif [[ -n "$job_name" ]]; then
+  args+=(-subtitle "$job_name")
+fi
 
 terminal-notifier "${args[@]}" &>/dev/null &
 disown

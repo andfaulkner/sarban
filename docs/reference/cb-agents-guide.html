@@ -1,0 +1,608 @@
+<title>cb agents Field Guide</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+  :root {
+    --bg: #f3f5f7;
+    --surface: #ffffff;
+    --surface-2: #e9edf1;
+    --ink: #1a222b;
+    --ink-2: #4f5b67;
+    --muted: #7b8792;
+    --rule: #d5dbe1;
+    --accent: #0c7580;
+    --accent-ink: #ffffff;
+    --key-bg: #ffffff;
+    --key-edge: #b9c2cb;
+    --key-shadow: #9aa5b0;
+    --code-bg: #1b232c;
+    --code-ink: #dfe6ec;
+    --done: #1f8a3b;
+    --failed: #c0392b;
+    --blocked: #b7791f;
+    --working: #0c7580;
+    --stopped: #7b8792;
+    --cat-aiw: #1f5fbf;
+    --cat-pr: #a23b9e;
+    --cat-c-bg: #1a222b;
+    --cat-c-ink: #ffffff;
+    --note-bg: #e6f3f4;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1418;
+      --surface: #161c22;
+      --surface-2: #1e262e;
+      --ink: #e4e9ee;
+      --ink-2: #aeb8c2;
+      --muted: #7f8b96;
+      --rule: #2a333c;
+      --accent: #3ec0ca;
+      --accent-ink: #0f1418;
+      --key-bg: #222b34;
+      --key-edge: #3a4550;
+      --key-shadow: #0a0e12;
+      --code-bg: #0a0e12;
+      --code-ink: #d6dee6;
+      --done: #4fc86e;
+      --failed: #f0665a;
+      --blocked: #e6b04a;
+      --working: #3ec0ca;
+      --stopped: #7f8b96;
+      --cat-aiw: #6ea3ff;
+      --cat-pr: #e08ad9;
+      --cat-c-bg: #e4e9ee;
+      --cat-c-ink: #0f1418;
+      --note-bg: #142a2d;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1418;
+    --surface: #161c22;
+    --surface-2: #1e262e;
+    --ink: #e4e9ee;
+    --ink-2: #aeb8c2;
+    --muted: #7f8b96;
+    --rule: #2a333c;
+    --accent: #3ec0ca;
+    --accent-ink: #0f1418;
+    --key-bg: #222b34;
+    --key-edge: #3a4550;
+    --key-shadow: #0a0e12;
+    --code-bg: #0a0e12;
+    --code-ink: #d6dee6;
+    --done: #4fc86e;
+    --failed: #f0665a;
+    --blocked: #e6b04a;
+    --working: #3ec0ca;
+    --stopped: #7f8b96;
+    --cat-aiw: #6ea3ff;
+    --cat-pr: #e08ad9;
+    --cat-c-bg: #e4e9ee;
+    --cat-c-ink: #0f1418;
+    --note-bg: #142a2d;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    background: var(--bg);
+    color: var(--ink);
+    font-family: "IBM Plex Sans", "Helvetica Neue", Arial, sans-serif;
+    font-size: 16px;
+    line-height: 1.55;
+    margin: 0;
+  }
+  code, kbd, pre, .mono {
+    font-family: "IBM Plex Mono", "SFMono-Regular", Menlo, Consolas, monospace;
+  }
+  a { color: var(--accent); text-decoration-thickness: 1px; text-underline-offset: 2px; }
+  a:focus-visible, button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .page {
+    display: grid;
+    grid-template-columns: 220px minmax(0, 1fr);
+    gap: 48px;
+    max-width: 1080px;
+    margin: 0 auto;
+    padding: 40px 28px 96px;
+  }
+  @media (max-width: 820px) {
+    .page { grid-template-columns: minmax(0, 1fr); gap: 24px; padding: 24px 18px 72px; }
+    nav.toc { position: static; }
+  }
+
+  nav.toc {
+    position: sticky;
+    top: 24px;
+    align-self: start;
+    font-size: 14px;
+  }
+  nav.toc .eyebrow {
+    font-size: 11px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 0 0 10px;
+  }
+  nav.toc ol { list-style: none; margin: 0; padding: 0; border-left: 2px solid var(--rule); }
+  nav.toc li a {
+    display: block;
+    padding: 5px 0 5px 12px;
+    color: var(--ink-2);
+    text-decoration: none;
+    margin-left: -2px;
+    border-left: 2px solid transparent;
+  }
+  nav.toc li a:hover { color: var(--ink); border-left-color: var(--accent); }
+
+  main { max-width: 68ch; }
+  header.masthead { margin-bottom: 40px; }
+  header.masthead h1 {
+    font-size: 40px;
+    font-weight: 600;
+    line-height: 1.1;
+    letter-spacing: -0.01em;
+    margin: 0 0 8px;
+    text-wrap: balance;
+  }
+  header.masthead h1 code { font-weight: 500; font-size: 0.9em; }
+  header.masthead .lede { font-size: 18px; color: var(--ink-2); margin: 0 0 20px; text-wrap: pretty; }
+  .stamp {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-radius: 4px;
+    font-size: 14px;
+    color: var(--ink-2);
+  }
+  .stamp strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stamp .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
+  .stamp code { font-size: 13px; }
+
+  section { margin: 0 0 48px; scroll-margin-top: 24px; }
+  h2 {
+    font-size: 24px;
+    font-weight: 600;
+    margin: 0 0 6px;
+    letter-spacing: -0.005em;
+    text-wrap: balance;
+  }
+  h2 + p.sub { margin: 0 0 18px; color: var(--ink-2); }
+  h3 {
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--muted);
+    margin: 28px 0 10px;
+  }
+  p { margin: 0 0 14px; text-wrap: pretty; }
+  ul { margin: 0 0 14px; padding-left: 22px; }
+  li { margin: 0 0 6px; }
+
+  pre {
+    background: var(--code-bg);
+    color: var(--code-ink);
+    padding: 14px 16px;
+    border-radius: 4px;
+    font-size: 13.5px;
+    line-height: 1.55;
+    overflow-x: auto;
+    margin: 0 0 16px;
+  }
+  pre .c { color: #8a97a3; }
+  p code, li code, td code {
+    background: var(--surface-2);
+    padding: 1px 5px;
+    border-radius: 3px;
+    font-size: 0.9em;
+  }
+
+  kbd {
+    display: inline-block;
+    min-width: 22px;
+    padding: 1px 7px;
+    font-size: 12.5px;
+    line-height: 1.5;
+    text-align: center;
+    color: var(--ink);
+    background: var(--key-bg);
+    border: 1px solid var(--key-edge);
+    border-bottom-width: 2px;
+    border-radius: 4px;
+    white-space: nowrap;
+  }
+
+  table.keys, table.ref {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 15px;
+    margin: 0 0 16px;
+  }
+  table.keys th, table.ref th {
+    text-align: left;
+    font-size: 12px;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: var(--muted);
+    font-weight: 600;
+    padding: 0 12px 8px 0;
+    border-bottom: 1px solid var(--rule);
+  }
+  table.keys td, table.ref td {
+    padding: 8px 12px 8px 0;
+    border-bottom: 1px solid var(--rule);
+    vertical-align: top;
+  }
+  table.keys td:first-child { white-space: nowrap; width: 32%; }
+  table.ref td:first-child { width: 36%; }
+  .tablewrap { overflow-x: auto; }
+
+  .chip {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 3px;
+    font-size: 12.5px;
+    font-weight: 500;
+    font-family: "IBM Plex Mono", Menlo, monospace;
+    line-height: 1.6;
+    white-space: nowrap;
+  }
+  .chip.state { border: 1px solid currentColor; }
+  .chip.done { color: var(--done); }
+  .chip.failed { color: var(--failed); }
+  .chip.blocked { color: var(--blocked); }
+  .chip.working, .chip.open { color: var(--working); }
+  .chip.stopped { color: var(--stopped); }
+  .chip.cat-aiw { color: var(--cat-aiw); font-weight: 600; }
+  .chip.cat-pr { color: var(--cat-pr); font-weight: 600; }
+  .chip.cat-c { background: var(--cat-c-bg); color: var(--cat-c-ink); }
+
+  .note {
+    background: var(--note-bg);
+    border-left: 3px solid var(--accent);
+    padding: 12px 16px;
+    border-radius: 0 4px 4px 0;
+    margin: 0 0 16px;
+    font-size: 15px;
+  }
+  .note p:last-child { margin: 0; }
+
+  .screen {
+    background: var(--code-bg);
+    color: var(--code-ink);
+    border-radius: 4px;
+    padding: 14px 16px;
+    font-family: "IBM Plex Mono", Menlo, monospace;
+    font-size: 12.5px;
+    line-height: 1.5;
+    overflow-x: auto;
+    white-space: pre;
+    margin: 0 0 16px;
+  }
+  .screen .hd { color: #8a97a3; }
+  .screen .g { color: #5fd27a; }
+  .screen .y { color: #e6b04a; }
+  .screen .cy { color: #3ec0ca; }
+  .screen .r { color: #f0665a; }
+  .screen .b { color: #6ea3ff; font-weight: 600; }
+  .screen .m { color: #e08ad9; font-weight: 600; }
+  .screen .dim { color: #6b7883; }
+  .screen .sel { background: #2a3540; }
+
+  footer {
+    margin-top: 56px;
+    padding-top: 16px;
+    border-top: 1px solid var(--rule);
+    font-size: 13.5px;
+    color: var(--muted);
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    html { scroll-behavior: smooth; }
+  }
+</style>
+
+<div class="page">
+  <nav class="toc" aria-label="Contents">
+    <p class="eyebrow">Contents</p>
+    <ol>
+      <li><a href="#what">What it is</a></li>
+      <li><a href="#start">Start here</a></li>
+      <li><a href="#table">Reading the table</a></li>
+      <li><a href="#keys">Keys on the Jobs tab</a></li>
+      <li><a href="#prs">The PRs tab</a></li>
+      <li><a href="#launch">Launching work</a></li>
+      <li><a href="#devin">Devin sessions</a></li>
+      <li><a href="#cli">The command line</a></li>
+      <li><a href="#state">Where state lives</a></li>
+      <li><a href="#trouble">When it looks wrong</a></li>
+    </ol>
+  </nav>
+
+  <main>
+    <header class="masthead">
+      <h1><code>./cb agents</code> field guide</h1>
+      <p class="lede">The terminal dashboard for Claude Code background jobs and Devin sessions in the Cloudbeds ai-workspace. What each key does, what the table means, and how to get out when something sticks.</p>
+      <div class="stamp" role="note">
+        <span class="dot" aria-hidden="true"></span>
+        <span>Written <strong>9 October 2026</strong> against commit <code>9019efb</code>. If the <kbd>?</kbd> overlay in the dashboard disagrees with this page, the overlay wins.</span>
+      </div>
+    </header>
+
+    <section id="what">
+      <h2>What it is</h2>
+      <p class="sub">One table for every agent you have running, finished, or waiting on you.</p>
+      <p>Claude Code can run a prompt as a detached background job. Those jobs pile up fast, and Claude's own <code>claude agents</code> view does not know about categories, chains, pins, groups, or Devin. The dashboard reads every job from disk, lays them out in a sortable table, and lets you open, rename, stop, archive, group, and relaunch them without leaving the terminal.</p>
+      <p>It is workspace code, not part of Claude Code itself. The source is under <code>scripts/cb-agents*</code> in the ai-workspace repo. Three entry points share it:</p>
+      <ul>
+        <li><code>./cb agents</code> opens the interactive dashboard.</li>
+        <li><code>./cb agents-cli</code> runs the same operations non-interactively.</li>
+        <li><code>./cb bg</code> launches a new categorised job from the shell.</li>
+      </ul>
+    </section>
+
+    <section id="start">
+      <h2>Start here</h2>
+      <p class="sub">The three things you do most: open the dashboard, open a job, come back.</p>
+      <pre>./cb agents</pre>
+      <p>Move with <kbd>↑</kbd> <kbd>↓</kbd>. Press <kbd>Enter</kbd> on a job to attach to it. You land in the real Claude thread view, so you can read the transcript, reply, or steer it.</p>
+      <p>Press <kbd>←</kbd> at an empty prompt to come back to the dashboard. This is the part that trips people up. Claude's own <kbd>←</kbd> goes to its built-in agents list, which is a different, less useful view. The dashboard runs a small supervisor around <code>claude attach</code> that catches that transition and brings you back to this table instead, with the same job still selected.</p>
+      <p>Press <kbd>?</kbd> at any time for the full key list. Press <kbd>q</kbd> or <kbd>Esc</kbd> to quit.</p>
+      <div class="note">
+        <p><strong>Notification clicks open here too.</strong> When a background job needs you and you click the macOS notification, a new iTerm2 tab runs <code>cb agents --open &lt;id&gt;</code>. It attaches straight to that job, and <kbd>←</kbd> drops you on the table.</p>
+      </div>
+    </section>
+
+    <section id="table">
+      <h2>Reading the table</h2>
+      <p class="sub">Columns, states, and the marks in the margins.</p>
+      <div class="screen" aria-label="Example of the dashboard table"><span class="hd">I    Sel ID       State    Date/Time       Age   Mem  Pin Category     Name</span>
+<span class="sel">🔥       a81f2c3d <span class="cy">working </span> 26-10-07 09:14   2m  412M      <span class="b">AIW</span>          Document cb agents</span>
+📌       6c0e9b11 <span class="y">blocked </span> 26-10-07 08:40  36m  388M  📌  <span class="m">PR</span>           Review PR #4821 (mfd-payments)
+⛅       dv-19f3   <span class="cy">open    </span> 26-10-06 17:02  16h    -      WCAG         Audit BENG checkout
+▸        chain    <span class="g">done    </span> 26-10-06 14:30   3h    -      PAYM-17457   PSW mapping service (3 steps)
+         33b7d0a2 <span class="r">failed  </span> 26-10-05 11:12   1d    -      <span class="dim">C</span>            Flaky vitest on cb-agents
+         e5a2c7f0 <span class="dim">stopped </span> 26-10-03 16:48   3d    -                   Scratch: compare lint configs</div>
+
+      <h3>Columns</h3>
+      <div class="tablewrap">
+      <table class="ref">
+        <tr><th>Column</th><th>Meaning</th></tr>
+        <tr><td><strong>I</strong> (icon)</td><td>A tag icon for the row. 🔥 marks your current task, ⛅ marks a Devin session, ▸ marks a collapsed chain. Icons per category are set under <kbd>S</kbd>.</td></tr>
+        <tr><td><strong>Sel</strong></td><td>The selection mark set with <kbd>Space</kbd>. Bulk actions apply to selected rows.</td></tr>
+        <tr><td><strong>ID</strong></td><td>The first 8 characters of the Claude job id, or the Devin session id. You need it for the CLI commands.</td></tr>
+        <tr><td><strong>State</strong></td><td>See the state list below.</td></tr>
+        <tr><td><strong>Date/Time</strong></td><td>When the job was created.</td></tr>
+        <tr><td><strong>Age</strong></td><td>Time since the job last changed.</td></tr>
+        <tr><td><strong>Mem</strong></td><td>Resident memory of the job's process tree. Blank once the process has exited.</td></tr>
+        <tr><td><strong>Pin</strong></td><td>📌 when pinned. Pinned rows sort above regular ones.</td></tr>
+        <tr><td><strong>Category</strong></td><td>The tag from the name's <code>[CAT]</code> prefix or the sidecar. Jira keys count as categories.</td></tr>
+        <tr><td><strong>Name</strong></td><td>The job name. Chains and groups show as headers you can expand.</td></tr>
+      </table>
+      </div>
+      <p>Click a column header to sort by it, or press <kbd>s</kbd> to cycle through sorts. Hide columns you do not use from <kbd>S</kbd>.</p>
+
+      <h3>States</h3>
+      <div class="tablewrap">
+      <table class="ref">
+        <tr><th>State</th><th>What it means</th></tr>
+        <tr><td><span class="chip state working">working</span></td><td>A Claude job whose process is alive and producing output.</td></tr>
+        <tr><td><span class="chip state blocked">blocked</span></td><td>Waiting on you. For Claude, a permission prompt or a question. For Devin, a pending question, or a session that greeted you instead of starting its prompt.</td></tr>
+        <tr><td><span class="chip state done">done</span></td><td>Finished and reported back.</td></tr>
+        <tr><td><span class="chip state failed">failed</span></td><td>Exited with an error.</td></tr>
+        <tr><td><span class="chip state stopped">stopped</span></td><td>You stopped it, or a Devin session with no live process.</td></tr>
+        <tr><td><span class="chip state open">open</span></td><td>Devin only. The session is alive and idle or working.</td></tr>
+      </table>
+      </div>
+      <div class="note">
+        <p><strong>Claude states are inferred, not reported.</strong> Claude Code does not expose a clean status, so the dashboard reads the job's last message and classifies it. A job can show <em>working</em> for a while after it actually finished. A final line starting with <code>result:</code> is the only certain done signal. When in doubt, open the job.</p>
+      </div>
+
+      <h3>Categories</h3>
+      <p>The name prefix becomes the category. Registered ones live in <code>.claude/agent-categories.txt</code>. Three get fixed colours on every surface: <span class="chip cat-aiw">AIW</span> workspace tooling, <span class="chip cat-pr">PR</span> pull request work, <span class="chip cat-c">C</span> Claude Code itself. Others take the colour you assign under <kbd>S</kbd>, and a Jira key such as <code>PAYM-17457</code> is accepted without registering it.</p>
+
+      <h3>The title row</h3>
+      <p>The top line shows the sort and grouping in effect, system RAM in use, the effort level jobs will run at (read from your Claude settings files), and your 5-hour and 7-day rate limits. The table re-reads the jobs directory every 30 seconds on its own. Set <code>CB_AGENTS_REFRESH_SECS</code> to change that, or to <code>0</code> to turn it off.</p>
+    </section>
+
+    <section id="keys">
+      <h2>Keys on the Jobs tab</h2>
+      <p class="sub">The same list as the <kbd>?</kbd> overlay, with a little more explanation.</p>
+
+      <h3>Find a job</h3>
+      <table class="keys">
+        <tr><td><kbd>/</kbd> or <kbd>f</kbd></td><td>Filter by name, category, or state. Type to narrow, <kbd>Esc</kbd> to clear.</td></tr>
+        <tr><td><kbd>s</kbd> or <kbd>Tab</kbd></td><td>Cycle sort: date, name, category, state, age, mem. Clicking a header does the same.</td></tr>
+        <tr><td><kbd>g</kbd></td><td>Cycle grouping: chain, category, date, state.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Ctrl</kbd>+<kbd>U</kbd></td><td>Jump 10 rows down or up. <kbd>Shift</kbd>+<kbd>↓</kbd>/<kbd>↑</kbd> also works.</td></tr>
+        <tr><td><kbd>PgUp</kbd> / <kbd>PgDn</kbd></td><td>Page up or down.</td></tr>
+        <tr><td><kbd>Home</kbd> / <kbd>End</kbd></td><td>Jump to the top or bottom.</td></tr>
+      </table>
+
+      <h3>Open a job</h3>
+      <table class="keys">
+        <tr><td><kbd>Enter</kbd> / <kbd>→</kbd> / click</td><td>Attach in Claude. <kbd>←</kbd> brings you back here. On a Devin row this resumes the session instead.</td></tr>
+        <tr><td><kbd>v</kbd></td><td>Peek at the transcript in an overlay without leaving the table.</td></tr>
+      </table>
+
+      <h3>Prioritise</h3>
+      <table class="keys">
+        <tr><td><kbd>c</kbd></td><td>Toggle current task. The row gets 🔥 and sorts to the very top.</td></tr>
+        <tr><td><kbd>t</kbd> or <kbd>p</kbd></td><td>Toggle pin. Pinned rows sort above regular ones.</td></tr>
+        <tr><td><kbd>+</kbd> / <kbd>-</kbd></td><td>Promote or demote through the tiers: regular, pinned, current.</td></tr>
+      </table>
+
+      <h3>Manage jobs</h3>
+      <table class="keys">
+        <tr><td><kbd>Space</kbd></td><td>Select the row. Most actions below apply to every selected row.</td></tr>
+        <tr><td><kbd>n</kbd></td><td>New Devin session, interactive.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>N</kbd></td><td>New background job. Opens a prompt editor that asks for a category, a name, and the prompt, then runs <code>claude --bg</code>.</td></tr>
+        <tr><td><kbd>d</kbd></td><td>Duplicate: relaunch the job under the cursor with the same prompt, editable first.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>V</kbd> in the editor</td><td>Attach the clipboard image to the prompt.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>Y</kbd> in the editor</td><td>Copy the whole prompt to the clipboard. Mouse drag-select also works there.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>R</kbd></td><td>Rename. On a chain header, renames the whole chain. Live Claude jobs may be renamed back by Claude itself.</td></tr>
+        <tr><td><kbd>K</kbd></td><td>Stop a running job. Sends SIGTERM to a Devin session.</td></tr>
+        <tr><td><kbd>a</kbd></td><td>Archive. Only done, failed, or stopped jobs. Stop a Devin session first.</td></tr>
+        <tr><td><kbd>x</kbd></td><td>Delete. Stops the job first if it is running. Confirms.</td></tr>
+        <tr><td><kbd>y</kbd></td><td>Copy the job name or names to the clipboard.</td></tr>
+      </table>
+
+      <h3>Chains</h3>
+      <p>Steps launched by <code>./cb chain</code> share a name pattern, so the dashboard folds them into one accordion row.</p>
+      <table class="keys">
+        <tr><td><kbd>Enter</kbd> / <kbd>→</kbd> / <kbd>e</kbd></td><td>Expand or collapse the chain under the cursor.</td></tr>
+        <tr><td><kbd>E</kbd></td><td>Expand or collapse every chain.</td></tr>
+        <tr><td><kbd>←</kbd></td><td>Collapse. Never expands. Expansion is remembered between sessions.</td></tr>
+      </table>
+
+      <h3>Groups</h3>
+      <p>A group is a folder you make by hand for jobs that belong together, for example everything on one ticket. Groups live in <code>groups.json</code> next to the jobs.</p>
+      <table class="keys">
+        <tr><td><kbd>G</kbd></td><td>New group from the selected jobs, or the job under the cursor.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>G</kbd></td><td>Add selected jobs to a group through a fuzzy picker. <kbd>Tab</kbd> in the picker sorts by date or name. ✕ at the top removes the jobs from their current group. <strong>+ New group…</strong> at the bottom makes a new group instead, with the name box prefilled with whatever you typed to filter. With no groups yet, <kbd>Ctrl</kbd>+<kbd>G</kbd> goes straight to the name box.</td></tr>
+        <tr><td>Chains</td><td>A chain is always grouped whole. <kbd>G</kbd> or <kbd>Ctrl</kbd>+<kbd>G</kbd> on any one step takes every step of the chain, in every grouping mode and under a filter, and the chain stays one accordion inside the group (indented under the group header; <kbd>←</kbd> on the shut chain header collapses the group). A step that starts later into a grouped chain joins the group on the next refresh.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>R</kbd> on the header</td><td>Rename the group.</td></tr>
+        <tr><td><kbd>x</kbd> on the header</td><td>Dissolve the group. The jobs stay.</td></tr>
+        <tr><td><kbd>t</kbd>, <kbd>p</kbd>, <kbd>c</kbd>, <kbd>+</kbd>, <kbd>-</kbd> on the header</td><td>Pin or mark the group itself. Members are untouched.</td></tr>
+        <tr><td><kbd>n</kbd>, <kbd>Ctrl</kbd>+<kbd>N</kbd>, <kbd>d</kbd> with a group highlighted</td><td>The new job joins that group.</td></tr>
+      </table>
+
+      <h3>Everything else</h3>
+      <table class="keys">
+        <tr><td><kbd>1</kbd> / <kbd>2</kbd>, <kbd>[</kbd> / <kbd>]</kbd></td><td>Switch between the Jobs tab and the PRs tab.</td></tr>
+        <tr><td><kbd>r</kbd></td><td>Refresh now. Re-reads every job from disk.</td></tr>
+        <tr><td><kbd>z</kbd></td><td>Zombie view: jobs stuck in blocked or working, and open Devin sessions.</td></tr>
+        <tr><td><kbd>S</kbd></td><td>Settings: tag colours, tag icons, hidden columns.</td></tr>
+        <tr><td><kbd>m</kbd></td><td>Top processes by memory, system wide. Useful when the RAM figure in the title row looks high.</td></tr>
+        <tr><td><kbd>?</kbd></td><td>The key reference. Scroll with arrows; any other key closes it.</td></tr>
+        <tr><td><kbd>q</kbd> / <kbd>Esc</kbd></td><td>Quit.</td></tr>
+      </table>
+    </section>
+
+    <section id="prs">
+      <h2>The PRs tab</h2>
+      <p class="sub">Press <kbd>2</kbd>. Your GitHub pull requests, without opening a browser until you want one.</p>
+      <p>The tab shows four sections: my PRs, issues assigned to me, review requested, and a wider scope of anything that involves you, deduplicated. It opens instantly from the last fetched list in <code>~/.claude/aiw-agents-prs.json</code>, then a fresh fetch replaces it when it lands. It re-fetches every 2 minutes. <code>CB_AGENTS_PR_REFRESH_SECS</code> changes that, and <code>0</code> turns it off.</p>
+      <table class="keys">
+        <tr><td><kbd>Enter</kbd> / <kbd>o</kbd> / click</td><td>Open the PR in the browser.</td></tr>
+        <tr><td><kbd>O</kbd></td><td>Open every PR awaiting your review. Confirms first.</td></tr>
+        <tr><td><kbd>R</kbd></td><td>Dispatch an AI review job for the PR. Uses <code>/review-pr</code> if installed, otherwise <code>/cb:review</code>. Confirms first. The job appears on the Jobs tab.</td></tr>
+        <tr><td><kbd>y</kbd></td><td>Copy the PR URL or URLs.</td></tr>
+        <tr><td><kbd>Space</kbd></td><td>Select PRs for <kbd>O</kbd>, <kbd>R</kbd>, <kbd>y</kbd>, and the pin keys.</td></tr>
+        <tr><td><kbd>/</kbd> or <kbd>f</kbd></td><td>Filter by repo, title, author, or <code>#number</code>.</td></tr>
+        <tr><td><kbd>r</kbd></td><td>Re-fetch from GitHub in the background.</td></tr>
+        <tr><td><kbd>c</kbd>, <kbd>t</kbd>/<kbd>p</kbd>, <kbd>+</kbd>/<kbd>-</kbd></td><td>Current, pin, promote and demote, the same as jobs. Hoisted PRs move to the top section. Pins are stored by URL in <code>pr-pins.json</code> and dropped when the PR disappears from GitHub.</td></tr>
+      </table>
+    </section>
+
+    <section id="launch">
+      <h2>Launching work</h2>
+      <p class="sub">Four ways to start a job. They all land in the same table.</p>
+
+      <h3>From the dashboard</h3>
+      <p>Press <kbd>Ctrl</kbd>+<kbd>N</kbd>. Pick a category, give it a short name, write the prompt. <kbd>Ctrl</kbd>+<kbd>V</kbd> pastes an image from the clipboard into the prompt. Press <kbd>d</kbd> on an existing job to start from its prompt instead of a blank one.</p>
+
+      <h3>From the shell</h3>
+      <pre>./cb bg &lt;CATEGORY&gt; "&lt;name&gt;" "&lt;prompt&gt;"
+./cb bg &lt;CATEGORY&gt; "&lt;name&gt;" --file docs/prompts/my-prompt.md
+
+<span class="c"># examples</span>
+./cb bg WCAG "Fix release on BENG" "Review the booking engine for WCAG issues"
+./cb bg PAYM-17457 "Prod test plan" --file docs/prompts/paym-17457-prompt.md
+./cb bg --devin WCAG "Audit BENG" "Review the booking engine for WCAG issues"</pre>
+      <p>The category must be registered in <code>.claude/agent-categories.txt</code> or be a Jira key. The command names the job <code>[CAT] name</code>, launches it, and tags it in the sidecar straight away so the category column is right from the first refresh. Add <code>--dry-run</code> to see what would launch.</p>
+
+      <h3>As a chain</h3>
+      <pre>./cb chain                              <span class="c"># interactive picker over docs/prompts/</span>
+./cb chain docs/prompts/paym-17457-2026-10-01-prompt.md</pre>
+      <p>A chain is a markdown file of steps. Each step runs as its own background job, and the next one starts when the previous finishes. The dashboard groups the steps under one header. Use the <code>/create-chain</code> skill to write the file; it carries the format and the required step preamble.</p>
+
+      <h3>From the PRs tab</h3>
+      <p>Press <kbd>R</kbd> on a PR to launch a review job for it.</p>
+    </section>
+
+    <section id="devin">
+      <h2>Devin sessions</h2>
+      <p class="sub">Devin CLI sessions for the current directory sit in the same table, marked ⛅.</p>
+      <p>The dashboard reads <code>devin list</code> and shows each session as a row. Its state comes from Devin's lock file and its local sessions database: no live process means <em>stopped</em>; a pending question means <em>blocked</em>; otherwise <em>open</em>. A session that answered the opening prompt with a greeting instead of starting work is also marked <em>blocked</em> with the detail "prompt not picked up". Resend the prompt in that case.</p>
+      <p>Opening a Devin row runs <code>devin --resume</code> inside a dedicated tmux server, with no prefix key and no status line, so your keys go straight to Devin. <kbd>←</kbd> works the same way as for Claude: at an empty idle prompt it quits the session and returns to the table; mid-turn it detaches, Devin keeps running, and the row shows <em>open</em>.</p>
+      <ul>
+        <li><kbd>Ctrl</kbd>+<kbd>N</kbd> or <code>./cb bg --devin</code> starts a new session. It runs in bypass mode by default. Override with <code>CB_AGENTS_DEVIN_ARGS</code>.</li>
+        <li>Launch logs go under <code>tmp/</code> in the workspace.</li>
+        <li>Rename and archive state for Devin sessions lives only in the dashboard's sidecar, since Devin stores none of it.</li>
+        <li><kbd>K</kbd> sends SIGTERM. Stop before archiving.</li>
+      </ul>
+    </section>
+
+    <section id="cli">
+      <h2>The command line</h2>
+      <p class="sub"><code>./cb agents-cli</code> does the same operations without the TUI. Good for scripts and for bulk cleanup.</p>
+      <pre>./cb agents-cli list                            <span class="c"># live jobs</span>
+./cb agents-cli list --state done,failed        <span class="c"># filter by state</span>
+./cb agents-cli list --tag keep --sort name     <span class="c"># sidecar tag, sort</span>
+./cb agents-cli list --chain                    <span class="c"># cluster chain steps</span>
+./cb agents-cli list --backend devin            <span class="c"># claude | devin | all</span>
+./cb agents-cli list --archived --json          <span class="c"># archived jobs as JSON</span>
+./cb agents-cli list --since 2026-10-01         <span class="c"># --before works too</span>
+
+./cb agents-cli tag &lt;id&gt; keep urgent            <span class="c"># add sidecar tags</span>
+./cb agents-cli tag --auto                      <span class="c"># categorise untagged jobs by regex</span>
+./cb agents-cli tag &lt;id&gt; --category PAYM       <span class="c"># set the category</span>
+
+./cb agents-cli archive &lt;id&gt;                    <span class="c"># one terminal job</span>
+./cb agents-cli archive --older-than 30d        <span class="c"># dry run</span>
+./cb agents-cli archive --older-than 30d --yes  <span class="c"># actually archive</span>
+./cb agents-cli restore &lt;id&gt;
+
+./cb agents-cli prompts &lt;id&gt;                    <span class="c"># user prompts from the session</span>
+./cb agents-cli prompts &lt;id&gt; --max-chars 0      <span class="c"># untruncated</span>
+./cb agents-cli rename &lt;id&gt; "New name"          <span class="c"># --force for a live Claude job</span>
+
+./cb agents-cli zombies                         <span class="c"># stuck jobs and open Devin sessions</span>
+./cb agents-cli pins                            <span class="c"># pins, including orphans</span>
+./cb agents-cli doctor                          <span class="c"># validate state.json, pins, sidecar</span></pre>
+      <p>Every command accepts <code>--jobs-dir</code>, <code>--sidecar</code>, and <code>--archive-dir</code> to point at a different set of files. The test suite uses these; you rarely will.</p>
+    </section>
+
+    <section id="state">
+      <h2>Where state lives</h2>
+      <p class="sub">Everything is a file under <code>~/.claude</code>. Nothing is in a database.</p>
+      <div class="tablewrap">
+      <table class="ref">
+        <tr><th>Path</th><th>Holds</th></tr>
+        <tr><td><code>~/.claude/jobs/&lt;id&gt;/state.json</code></td><td>Each Claude job, written by Claude Code. The dashboard reads it and never writes it.</td></tr>
+        <tr><td><code>~/.claude/jobs/pins.json</code></td><td>Pins and current-task marks for jobs.</td></tr>
+        <tr><td><code>~/.claude/jobs/pr-pins.json</code></td><td>Pins and current marks for PRs, keyed by URL.</td></tr>
+        <tr><td><code>~/.claude/jobs/groups.json</code></td><td>Job groups.</td></tr>
+        <tr><td><code>~/.claude/aiw-agents-meta.json</code></td><td>The sidecar: tags, categories, renames, and Devin archive state.</td></tr>
+        <tr><td><code>~/.claude/jobs-archive/</code></td><td>Archived jobs, moved out of the live directory. <code>aiw-agents-archive.log</code> alongside records each move.</td></tr>
+        <tr><td><code>~/.claude/aiw-agents-events.jsonl</code></td><td>Session-end events appended by a hook.</td></tr>
+        <tr><td><code>~/.claude/aiw-agents-prs.json</code></td><td>The PR tab cache.</td></tr>
+        <tr><td><code>~/.claude/aiw-dash-prefs.json</code></td><td>Hidden columns, tag colours, tag icons, chain expansion.</td></tr>
+      </table>
+      </div>
+      <p>Each path has a <code>CB_AGENTS_*</code> environment variable override, read in <code>scripts/cb-agents-helper.py</code>.</p>
+    </section>
+
+    <section id="trouble">
+      <h2>When it looks wrong</h2>
+      <p class="sub">The usual causes, cheapest first.</p>
+      <ul>
+        <li><strong>A job says working but it finished.</strong> States are inferred from the last message. Press <kbd>r</kbd>, then open it. If the final line starts with <code>result:</code> it is done.</li>
+        <li><strong>Rows stuck in blocked or working for hours.</strong> Press <kbd>z</kbd> or run <code>./cb agents-cli zombies</code>. Open each one and either answer it or <kbd>K</kbd> it.</li>
+        <li><strong><kbd>←</kbd> took you to Claude's own agents list.</strong> You opened the job with <code>claude attach</code> directly, not through the dashboard. Quit and open it from the table.</li>
+        <li><strong>A Devin session does nothing after launch.</strong> Look for "prompt not picked up" in the row detail. Resume it and send the prompt again.</li>
+        <li><strong>Pins or groups point at jobs that no longer exist.</strong> Run <code>./cb agents-cli pins</code> and <code>./cb agents-cli doctor</code>. Doctor reports schema and integrity problems in the state files.</li>
+        <li><strong>The table is slow or memory is high.</strong> Press <kbd>m</kbd> to see which processes hold the memory. Archive finished jobs with <code>archive --older-than 30d --yes</code>.</li>
+        <li><strong>Category colour is missing.</strong> Only <span class="chip cat-aiw">AIW</span>, <span class="chip cat-pr">PR</span>, and <span class="chip cat-c">C</span> have defaults. Set the rest under <kbd>S</kbd>.</li>
+        <li><strong>The dashboard paints blank at first.</strong> A known terminal-repaint issue with full-screen TUIs. Press <kbd>r</kbd> or resize the window once.</li>
+      </ul>
+    </section>
+
+    <footer>
+      Source: <code>scripts/cb-agents</code>, <code>scripts/cb-agents-helper.py</code>, <code>scripts/cb-agents-dash.py</code>, <code>scripts/cb-agents-attach.py</code>, <code>scripts/cb-bg</code> in the ai-workspace repo. Work history in <code>docs/todos/todo-agents-dashboard.md</code> and <code>docs/todos/todo-devin-integration.md</code>. Tests: <code>npx vitest run --project cb-agents</code>.
+    </footer>
+  </main>
+</div>

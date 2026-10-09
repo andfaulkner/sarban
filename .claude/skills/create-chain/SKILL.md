@@ -15,7 +15,7 @@ argument-hint: "[ticket-id] [short description]"
 # Create Chain Prompt File
 
 Generate a `./cb chain` prompt file: a markdown document that defines a
-sequential pipeline of background agents, each running as its own Claude
+sequential pipeline of background agents, each running as its own Claude (or Devin)
 session.
 
 ## 0. Chain vs standalone prompt
@@ -95,7 +95,8 @@ Step 2 prompt text...
 
 - **H1** (`# Title`) = chain name. Appears in the agent dashboard.
 - **Chain-level metadata** goes between the H1 and the first H2, one per line:
-  `category`, `model`, `effort`, `permissions`, `cwd`, `preflight`.
+  `category`, `model`, `effort`, `permissions`, `cwd`, `preflight`,
+  `backend`, `devin_model`.
 - **`category: C`** is REQUIRED on every chain. This labels all jobs with
   `[C]` in the agent dashboard.
 - **Steps** are separated by `-----[NEXT_PROMPT]-----` (exactly this string,
@@ -103,7 +104,8 @@ Step 2 prompt text...
 - **Step headings** use `##` (H2). Name them descriptively - they show in the
   agent dashboard as `[C] Chain Title [1/N] Step 1 Name`.
 - **Per-step metadata** goes right after the H2, before any blank line or
-  prompt text: `model:`, `effort:`, `permissions:`, `preflight:`.
+  prompt text: `model:`, `effort:`, `permissions:`, `preflight:`, `backend:`,
+  `devin_model:`.
 - **Prompt text** is everything after the metadata until the next delimiter
   or end of file. It is sent verbatim as the agent's prompt.
 
@@ -234,6 +236,17 @@ Chain files go in `docs/prompts/` with the suffix `-prompt.md`:
   level so every step starts there.
 - If steps span multiple repos or work at the workspace root, omit `cwd`
   (defaults to the ai-workspace root).
+
+## Devin backend
+
+- `backend: devin` (chain level or per step) or `./cb chain <file> --devin`
+  runs steps as detached `devin -p` sessions in bypass mode.
+- `model`, `effort` and `permissions` are ignored for Devin steps. Use
+  `devin_model:` with an id from `devin models list`.
+- `cwd` is passed to the agent as a "Working directory for this task" line.
+- Devin steps appear in `./cb agents` under the same chain name.
+- `devin -p` cannot answer questions: prompts must be self-contained and must
+  not ask the user anything.
 
 ## 8. Generate the file
 

@@ -1,0 +1,1509 @@
+#!/usr/bin/env python3
+"""Unit tests for "run a job after this one finishes": the queue.json storage,
+parent-status rule, launcher and watcher in scripts/cb-agents-helper.py and
+the ↳ queued rows / A / N keys in scripts/cb-agents-dash.py.
+
+Run directly:  python3 tests/cb-agents/test_dash_queue.py
+"""
+
+import contextlib
+import importlib.util
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import types
+import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+
+
+def _load(name, filename):
+    spec = importlib.util.spec_from_file_location(name, SCRIPTS_DIR / filename)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+dash = _load("dash", "cb-agents-dash.py")
+helper = dash._helper
+
+SETTLE = helper.QUEUE_SETTLE_SECS
+
+_tmp_links = tempfile.TemporaryDirectory()
+_env_patch = mock.patch.dict(os.environ, {
+    "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_links.name) / "pr-links.json"),
+    "CB_AGENTS_PROMPT_HISTORY": str(Path(_tmp_links.name) / "prompt-history.json"),
+})
+real_ensure_queue_watcher = helper.ensure_queue_watcher
+_watcher_patch = mock.patch.object(helper, "ensure_queue_watcher")
+ensure_watcher = None
+
+
+def setUpModule():
+    global ensure_watcher
+    _env_patch.start()
+    ensure_watcher = _watcher_patch.start()
+
+
+def tearDownModule():
+    _watcher_patch.stop()
+    _env_patch.stop()
+    _tmp_links.cleanup()
+
+
+def write_state(jobs_dir, jid, **fields):
+    d = Path(jobs_dir) / jid
+    d.mkdir(parents=True, exist_ok=True)
+    state = {
+        "name": jid, "state": "done", "createdAt": "2026-01-01T01:00:00Z",
+        "updatedAt": "2026-01-01T01:00:00Z", **fields,
+    }
+    (d / "state.json").write_text(json.dumps(state))
+
+
+def entry(qid="q1", after="j1", **kw):
+    return {
+        "id": qid, "after": [after] if isinstance(after, str) else list(after),
+        "backend": "claude", "category": "",
+        "name": f"name {qid}", "prompt": f"prompt {qid}", "cwd": "/tmp",
+        "group_id": "", "created": "2026-01-01T00:00:00.000Z", **kw,
+    }
+
+
+class TempDirCase(unittest.TestCase):
+    def setUp(self):
+        base = Path(tempfile.mkdtemp())
+        self.base = base
+        self.jobs_dir = base / "jobs"
+        self.jobs_dir.mkdir()
+        self.archive_dir = base / "archive"
+        self.archive_dir.mkdir()
+        self.sidecar = base / "sidecar.json"
+
+    def queue(self):
+        return helper.read_queue(self.jobs_dir)
+
+
+class StorageTests(TempDirCase):
+    def test_round_trip(self):
+        entries = [entry("a"), entry("b", error="boom")]
+        helper.write_queue(self.jobs_dir, entries)
+        self.assertEqual(self.queue(), entries)
+        self.assertFalse((self.jobs_dir / "queue.json.tmp").exists())
+
+    def test_save_sidecar_round_trips_and_leaves_no_tmp(self):
+        data = {"j1": {"category": "FOO", "name": "naïve"}}
+        helper.save_sidecar(self.sidecar, data)
+        self.assertEqual(json.loads(self.sidecar.read_text()), data)
+        self.assertTrue(self.sidecar.read_text().endswith("}\n"))
+        self.assertEqual(list(self.base.glob("*.tmp")), [])
+
+    def test_write_groups_round_trips_and_leaves_no_tmp(self):
+        groups = [{"id": "g1", "name": "G", "created": "t", "jobs": ["j1"]}]
+        helper.write_groups(self.jobs_dir, groups)
+        self.assertEqual(
+            json.loads((self.jobs_dir / "groups.json").read_text()), groups
+        )
+        self.assertEqual(list(self.jobs_dir.glob("*.tmp")), [])
+
+    def test_missing_corrupt_and_non_list(self):
+        self.assertEqual(self.queue(), [])
+        (self.jobs_dir / "queue.json").write_text("{not json")
+        self.assertEqual(self.queue(), [])
+        (self.jobs_dir / "queue.json").write_text('{"a": 1}')
+        self.assertEqual(self.queue(), [])
+
+    def test_invalid_items_dropped(self):
+        good = entry("g")
+        (self.jobs_dir / "queue.json").write_text(json.dumps([
+            good, "str", 3, None,
+            {"id": "x", "after": "j1"},
+            {"id": 5, "after": "j1", "prompt": "p"},
+            {"id": "y", "after": "", "prompt": "p"},
+        ]))
+        self.assertEqual(self.queue(), [good])
+
+    def test_new_queue_entry_shape(self):
+        now = datetime(2026, 2, 3, 4, 5, 6, 789000, tzinfo=timezone.utc)
+        e = helper.new_queue_entry(
+            "j1", "devin", "FOO", "Name", "do it", "/x", "g1", now=now
+        )
+        self.assertRegex(e["id"], r"^[0-9a-f]{8}$")
+        self.assertEqual(e["created"], "2026-02-03T04:05:06.789Z")
+        self.assertEqual(
+            {k: e[k] for k in e if k != "id"},
+            {"after": ["j1"], "backend": "devin", "category": "FOO",
+             "name": "Name", "prompt": "do it", "cwd": "/x",
+             "group_id": "g1", "created": "2026-02-03T04:05:06.789Z"},
+        )
+        plain = helper.new_queue_entry("j1", "claude", None, "N", "p", "/x")
+        self.assertEqual((plain["category"], plain["group_id"]), ("", ""))
+
+    def test_enqueue_appends(self):
+        helper.enqueue(self.jobs_dir, entry("a"))
+        helper.enqueue(self.jobs_dir, entry("b"))
+        self.assertEqual([e["id"] for e in self.queue()], ["a", "b"])
+
+    def test_claim_pops_once(self):
+        helper.write_queue(self.jobs_dir, [entry("a"), entry("b")])
+        claimed = helper.claim_queue_entry(self.jobs_dir, "a")
+        self.assertEqual(claimed["id"], "a")
+        self.assertEqual([e["id"] for e in self.queue()], ["b"])
+        self.assertIsNone(helper.claim_queue_entry(self.jobs_dir, "a"))
+
+    def test_remove_returns_bool(self):
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        self.assertTrue(helper.remove_queue_entry(self.jobs_dir, "a"))
+        self.assertFalse(helper.remove_queue_entry(self.jobs_dir, "a"))
+        self.assertEqual(self.queue(), [])
+
+    def test_set_error(self):
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        helper.set_queue_error(self.jobs_dir, "a", "bad")
+        self.assertEqual(self.queue()[0]["error"], "bad")
+
+    def test_rewrite_after(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a"), entry("b", after="queued:a"), entry("c", after="queued:z"),
+        ])
+        helper.rewrite_queue_after(self.jobs_dir, "queued:a", "new1")
+        self.assertEqual(
+            [e["after"] for e in self.queue()],
+            [["j1"], ["new1"], ["queued:z"]],
+        )
+
+    def test_queue_pending_skips_errors(self):
+        pending = helper.queue_pending([entry("a"), entry("b", error="x")])
+        self.assertEqual([e["id"] for e in pending], ["a"])
+
+
+class ParentStatusClaudeTests(TempDirCase):
+    def status(self, marks, now, roster=None, after="p1"):
+        return helper.parent_status(
+            after, self.jobs_dir, self.archive_dir, marks, now,
+            roster={"p1": 1} if roster is None else roster, procs={}, children={},
+        )
+
+    def test_terminal_states_finished(self):
+        for st in ("done", "stopped"):
+            write_state(self.jobs_dir, "p1", state=st)
+            self.assertEqual(self.status({}, 0), "finished", st)
+
+    def test_failed_state_is_failed(self):
+        write_state(self.jobs_dir, "p1", state="failed", output="oops")
+        self.assertEqual(self.status({}, 0), "failed")
+
+    def test_output_with_working_state_finished(self):
+        write_state(self.jobs_dir, "p1", state="working", output="all done")
+        self.assertEqual(self.status({}, 0), "finished")
+
+    def test_blocked_is_running(self):
+        write_state(self.jobs_dir, "p1", state="blocked")
+        marks = {}
+        self.assertEqual(self.status(marks, 0), "running")
+        self.assertEqual(self.status(marks, SETTLE * 5), "running")
+
+    def test_active_tempo_is_running(self):
+        write_state(self.jobs_dir, "p1", state="working", tempo="active")
+        marks = {}
+        self.assertEqual(self.status(marks, 0), "running")
+        self.assertEqual(self.status(marks, SETTLE * 5), "running")
+
+    def test_work_in_flight_is_running(self):
+        marks = {}
+        for inflight in (
+            {"queued": 1}, {"tasks": 2, "drainableMonitors": 1},
+            {"wake": {"at": 5}},
+        ):
+            write_state(self.jobs_dir, "p1", state="working", inFlight=inflight)
+            self.assertEqual(self.status(marks, SETTLE * 5), "running", inflight)
+        write_state(self.jobs_dir, "p1", state="working", fan=[{"doneAt": None}])
+        self.assertEqual(self.status(marks, SETTLE * 5), "running")
+
+    def test_settled_finishes_after_unchanged_window(self):
+        write_state(self.jobs_dir, "p1", state="working", tempo="idle",
+                    inFlight={"queued": 0, "tasks": 1, "drainableMonitors": 1})
+        marks = {}
+        self.assertEqual(self.status(marks, 1000), "running")
+        self.assertEqual(self.status(marks, 1000 + SETTLE - 1), "running")
+        self.assertEqual(self.status(marks, 1000 + SETTLE), "finished")
+
+    def test_changed_updated_at_resets_window(self):
+        write_state(self.jobs_dir, "p1", state="working", tempo="idle",
+                    updatedAt="t1")
+        marks = {}
+        self.assertEqual(self.status(marks, 1000), "running")
+        write_state(self.jobs_dir, "p1", state="working", tempo="idle",
+                    updatedAt="t2")
+        self.assertEqual(self.status(marks, 1000 + SETTLE), "running")
+        self.assertEqual(self.status(marks, 1000 + SETTLE * 2), "finished")
+
+    def test_worker_gone_from_roster_counts_as_settled(self):
+        write_state(self.jobs_dir, "p1", state="working", tempo="active")
+        marks = {}
+        self.assertEqual(self.status(marks, 1000, roster={}), "running")
+        self.assertEqual(self.status(marks, 1000 + SETTLE, roster={}), "finished")
+
+    def test_paused_parent_is_running_and_clears_mark(self):
+        write_state(self.jobs_dir, "p1", state="working", tempo="idle")
+        marks = {}
+        self.assertEqual(self.status(marks, 1000), "running")
+        self.assertIn("p1", marks)
+        procs = {
+            1: {"ppid": 0, "stopped": False, "comm": "claude bg-pty-host"},
+            2: {"ppid": 1, "stopped": True, "comm": "claude bg-spare"},
+        }
+        status = helper.parent_status(
+            "p1", self.jobs_dir, self.archive_dir, marks, 1000 + SETTLE * 5,
+            roster={"p1": 1}, procs=procs, children={1: [2]},
+        )
+        self.assertEqual(status, "running")
+        self.assertNotIn("p1", marks)
+
+    def test_archived_parent_finished(self):
+        write_state(self.archive_dir, "p1", state="done")
+        self.assertEqual(self.status({}, 0), "finished")
+
+    def test_missing_everywhere(self):
+        with mock.patch.object(helper, "devin_session_by_id", return_value=None):
+            self.assertEqual(self.status({}, 0), "missing")
+
+    def test_queued_parent_is_running(self):
+        self.assertEqual(self.status({}, 0, after="queued:x"), "running")
+
+
+class ParentStatusDevinTests(TempDirCase):
+    SESSION = {
+        "id": "dv1", "title": "T", "working_directory": "/x",
+        "last_activity_at": "1700000000", "acu": None,
+    }
+
+    def status(self, marks, now, pid=123, signals=(set(), set()),
+               activity=None):
+        activity = activity or {"level": helper.ACTIVITY_IDLE, "last_output": 5}
+        with mock.patch.object(helper, "devin_session_by_id",
+                               return_value=self.SESSION), \
+                mock.patch.object(helper, "devin_session_signals",
+                                  return_value=signals), \
+                mock.patch.object(helper, "devin_lock_pid", return_value=pid), \
+                mock.patch.object(helper, "job_activity", return_value=activity):
+            return helper.parent_status(
+                "dv1", self.jobs_dir, self.archive_dir, marks, now,
+                roster={}, procs={}, children={},
+            )
+
+    def test_no_lock_pid_finished(self):
+        self.assertEqual(self.status({}, 0, pid=None), "finished")
+
+    def test_pending_question_running(self):
+        self.assertEqual(self.status({}, 0, signals=({"dv1"}, set())), "running")
+
+    def test_active_running(self):
+        act = {"level": helper.ACTIVITY_ACTIVE, "last_output": 5}
+        marks = {}
+        self.assertEqual(self.status(marks, 0, activity=act), "running")
+        self.assertEqual(self.status(marks, SETTLE * 3, activity=act), "running")
+
+    def test_paused_running_and_clears_mark(self):
+        marks = {}
+        self.assertEqual(self.status(marks, 1000), "running")
+        self.assertIn("dv1", marks)
+        act = {"level": helper.ACTIVITY_PAUSED, "last_output": 5}
+        self.assertEqual(self.status(marks, 1000 + SETTLE * 3, activity=act),
+                         "running")
+        self.assertNotIn("dv1", marks)
+
+    def test_idle_unchanged_finishes(self):
+        marks = {}
+        self.assertEqual(self.status(marks, 1000), "running")
+        self.assertEqual(self.status(marks, 1000 + SETTLE), "finished")
+
+    def test_idle_with_new_output_resets(self):
+        marks = {}
+        self.assertEqual(self.status(marks, 1000), "running")
+        act = {"level": helper.ACTIVITY_IDLE, "last_output": 99}
+        self.assertEqual(self.status(marks, 1000 + SETTLE, activity=act), "running")
+
+    def test_db_errors_treated_as_running(self):
+        import sqlite3
+        with mock.patch.object(helper, "devin_session_by_id",
+                               side_effect=sqlite3.Error("locked")):
+            self.assertEqual(helper.parent_status(
+                "dv1", self.jobs_dir, self.archive_dir, {}, 0,
+                roster={}, procs={}, children={},
+            ), "running")
+
+
+class QueueTickTests(TempDirCase):
+    def setUp(self):
+        super().setUp()
+        for target, value in (
+            ("read_roster", {}), ("read_process_table", ({}, {})),
+        ):
+            p = mock.patch.object(helper, target, return_value=value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    def tick(self, launch, verdicts):
+        return helper.queue_tick(
+            self.jobs_dir, self.sidecar, self.archive_dir, {}, now=0,
+            launch=launch,
+            status=lambda after, *a, **k: verdicts.get(after, "running"),
+        )
+
+    def test_finished_parent_launches_and_rewrites_dependents(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", after="j1"), entry("b", after="queued:a"),
+        ])
+        launch = mock.Mock(return_value=("new1", ""))
+        events = self.tick(launch, {"j1": "finished"})
+        launch.assert_called_once()
+        self.assertEqual(launch.call_args[0][0]["id"], "a")
+        self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
+                         [("b", ["new1"])])
+        self.assertEqual(events, [("a", "launched", "new1")])
+
+    def test_launch_error_keeps_entry_and_is_not_retried(self):
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        launch = mock.Mock(return_value=("", "boom"))
+        self.tick(launch, {"j1": "finished"})
+        self.assertEqual(self.queue()[0]["error"], "boom")
+        self.tick(launch, {"j1": "finished"})
+        launch.assert_called_once()
+
+    def test_raising_launch_keeps_entry_with_error(self):
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        launch = mock.Mock(side_effect=OSError("db locked"))
+        events = self.tick(launch, {"j1": "finished"})
+        [e] = self.queue()
+        self.assertTrue(e["error"].startswith("launch error:"))
+        self.assertEqual([(q, o) for q, o, _ in events], [("a", "error")])
+        self.tick(launch, {"j1": "finished"})
+        launch.assert_called_once()
+
+    def test_running_parent_untouched(self):
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        launch = mock.Mock()
+        self.assertEqual(self.tick(launch, {"j1": "running"}), [])
+        launch.assert_not_called()
+        self.assertEqual(self.queue(), [entry("a")])
+
+    def test_missing_parent_sets_error(self):
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        launch = mock.Mock()
+        self.tick(launch, {"j1": "missing"})
+        launch.assert_not_called()
+        self.assertEqual(self.queue()[0]["error"], "parent job not found")
+
+    def test_unidentified_devin_launch_errors_dependents(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", backend="devin"), entry("b", after="queued:a"),
+        ])
+        self.tick(mock.Mock(return_value=("", "")), {"j1": "finished"})
+        left = self.queue()
+        self.assertEqual([e["id"] for e in left], ["b"])
+        self.assertIn("could not be identified", left[0]["error"])
+
+    def test_removed_or_failed_queued_parent_errors_child(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", error="x"), entry("b", after="queued:a"),
+            entry("c", after="queued:gone"),
+        ])
+        self.tick(mock.Mock(), {})
+        errors = {e["id"]: e.get("error") for e in self.queue()}
+        self.assertIn("failed to launch", errors["b"])
+        self.assertEqual(errors["c"], "parent job not found")
+    def test_failed_parent_sets_error_via_tick(self):
+        helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
+        launch = mock.Mock()
+        self.tick(launch, {"j1": "finished", "j2": "failed"})
+        launch.assert_not_called()
+        self.assertEqual(self.queue()[0]["error"], "parent j2 failed")
+
+    def test_paused_entry_is_skipped_and_blocks_nested(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", paused=True), entry("b", after="queued:a"),
+        ])
+        launch = mock.Mock()
+        self.assertEqual(self.tick(launch, {"j1": "finished"}), [])
+        launch.assert_not_called()
+        self.assertEqual(len(self.queue()), 2)
+
+    def test_multi_parent_launch_waits_for_all(self):
+        helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
+        launch = mock.Mock(return_value=("new1", ""))
+        self.tick(launch, {"j1": "finished", "j2": "running"})
+        launch.assert_not_called()
+        self.tick(launch, {"j1": "finished", "j2": "finished"})
+        launch.assert_called_once()
+
+
+class LaunchQueuedTests(TempDirCase):
+    def run_claude(self, returncode=0, stderr=""):
+        def fake_run(argv, **kw):
+            if returncode == 0:
+                write_state(self.jobs_dir, "new1", name=argv[3], state="working")
+            return types.SimpleNamespace(
+                returncode=returncode, stdout="", stderr=stderr
+            )
+        return mock.patch.object(helper.subprocess, "run", side_effect=fake_run)
+
+    def test_claude_success_records_category_and_group(self):
+        helper.write_groups(self.jobs_dir, [
+            {"id": "g1", "name": "G", "created": "t", "jobs": ["j1"]},
+        ])
+        e = entry("a", category="FOO", group_id="g1", cwd=str(self.base))
+        with self.run_claude() as run:
+            jid, err = helper.launch_queued(e, self.jobs_dir, self.sidecar)
+        self.assertEqual((jid, err), ("new1", ""))
+        argv = run.call_args[0][0]
+        self.assertEqual(argv, ["claude", "--bg", "--name", "[FOO] name a", "prompt a"])
+        self.assertEqual(run.call_args[1]["cwd"], str(self.base))
+        self.assertEqual(helper.load_sidecar(self.sidecar)["new1"]["category"], "FOO")
+        self.assertEqual(helper.read_groups(self.jobs_dir)[0]["jobs"], ["j1", "new1"])
+
+    def test_claude_success_writes_meta_under_lock(self):
+        helper.write_groups(self.jobs_dir, [
+            {"id": "g1", "name": "G", "created": "t", "jobs": ["j1"]},
+        ])
+        events = []
+
+        @contextlib.contextmanager
+        def fake_lock(jobs_dir):
+            events.append("enter")
+            try:
+                yield
+            finally:
+                events.append("exit")
+
+        e = entry("a", category="FOO", group_id="g1", cwd=str(self.base))
+        with self.run_claude(), mock.patch.object(helper, "meta_lock", fake_lock):
+            helper.launch_queued(e, self.jobs_dir, self.sidecar)
+        self.assertEqual(events, ["enter", "exit", "enter", "exit"])
+
+    def test_claude_nonzero_exit_reports_first_line(self):
+        with self.run_claude(returncode=2, stderr="\nnope\nmore"):
+            self.assertEqual(
+                helper.launch_queued(entry("a"), self.jobs_dir, self.sidecar),
+                ("", "nope"),
+            )
+
+    def test_claude_exception_reported(self):
+        with mock.patch.object(helper.subprocess, "run",
+                               side_effect=FileNotFoundError("no claude")):
+            jid, err = helper.launch_queued(entry("a"), self.jobs_dir, self.sidecar)
+        self.assertEqual((jid, "no claude" in err), ("", True))
+
+    def test_claude_id_not_found(self):
+        done = types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        with mock.patch.object(helper.subprocess, "run", return_value=done), \
+                mock.patch.object(helper, "find_new_job", return_value=""):
+            self.assertEqual(
+                helper.launch_queued(entry("a"), self.jobs_dir, self.sidecar),
+                ("", "launched but the new job id was not found"),
+            )
+
+    def test_devin_returns_new_session_id(self):
+        done = types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        sessions = [[], [{"id": "s1", "last_activity_at": "5"},
+                         {"id": "s2", "last_activity_at": "9"}]]
+        e = entry("a", backend="devin", category="FOO", cwd=str(self.base))
+        with mock.patch.object(helper.subprocess, "run", return_value=done) as run, \
+                mock.patch.object(helper, "list_devin_sessions",
+                                  side_effect=sessions):
+            jid, err = helper.launch_queued(e, self.jobs_dir, self.sidecar)
+        self.assertEqual((jid, err), ("s2", ""))
+        self.assertIn("--detached", run.call_args[0][0])
+        self.assertTrue(run.call_args[1]["shell"])
+        self.assertEqual(helper.load_sidecar(self.sidecar)["s2"]["category"], "FOO")
+
+    def test_devin_nonzero_exit(self):
+        bad = types.SimpleNamespace(returncode=1, stdout="", stderr="tmux missing")
+        with mock.patch.object(helper.subprocess, "run", return_value=bad), \
+                mock.patch.object(helper, "list_devin_sessions", return_value=[]):
+            jid, err = helper.launch_queued(
+                entry("a", backend="devin"), self.jobs_dir, self.sidecar
+            )
+        self.assertEqual((jid, err), ("", "tmux missing"))
+
+
+class EnsureWatcherTests(TempDirCase):
+    def call(self):
+        spawn = mock.Mock()
+        spawned = real_ensure_queue_watcher(
+            self.jobs_dir, self.sidecar, self.archive_dir, spawn=spawn
+        )
+        return spawned, spawn
+
+    def test_spawns_when_pending_and_no_pidfile(self):
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        spawned, spawn = self.call()
+        self.assertTrue(spawned)
+        argv = spawn.call_args[0][0]
+        self.assertIn("queue-watch", argv)
+        self.assertIn("--jobs-dir", argv)
+        self.assertLess(argv.index("--jobs-dir"), argv.index("queue-watch"))
+        self.assertTrue(spawn.call_args[1]["start_new_session"])
+
+    def test_live_pid_not_respawned(self):
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        (self.jobs_dir / "queue-watch.pid").write_text(str(os.getpid()))
+        spawned, spawn = self.call()
+        self.assertFalse(spawned)
+        spawn.assert_not_called()
+
+    def test_stale_pid_respawned(self):
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        (self.jobs_dir / "queue-watch.pid").write_text("999999999")
+        self.assertTrue(self.call()[0])
+
+    def test_only_error_entries_not_spawned(self):
+        helper.write_queue(self.jobs_dir, [entry("a", error="x")])
+        spawned, spawn = self.call()
+        self.assertFalse(spawned)
+        spawn.assert_not_called()
+
+    def test_empty_queue_not_spawned(self):
+        self.assertFalse(self.call()[0])
+
+
+class CliTests(TempDirCase):
+    def run_cli(self, *args):
+        env = {
+            **os.environ,
+            "CB_AGENTS_JOBS_DIR": str(self.jobs_dir),
+            "CB_AGENTS_SIDECAR": str(self.sidecar),
+            "CB_AGENTS_ARCHIVE_DIR": str(self.archive_dir),
+        }
+        return subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "cb-agents-helper.py"), *args],
+            env=env, capture_output=True, text=True,
+        )
+
+    def test_queue_lists_and_removes(self):
+        self.assertIn("No queued jobs", self.run_cli("queue").stdout)
+        helper.write_queue(self.jobs_dir, [
+            entry("a", category="FOO", error="boom"),
+        ])
+        out = self.run_cli("queue").stdout
+        self.assertRegex(out, r"a  failed  claude")
+        self.assertIn("[FOO] name a", out)
+        self.assertIn("boom", out)
+        self.assertEqual(json.loads(self.run_cli("queue", "--json").stdout)[0]["id"], "a")
+        self.assertEqual(self.run_cli("queue", "--rm", "a").returncode, 0)
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(self.run_cli("queue", "--rm", "a").returncode, 1)
+
+    def test_queue_watch_exits_when_nothing_pending(self):
+        helper.write_queue(self.jobs_dir, [entry("a", error="x")])
+        res = self.run_cli("queue-watch", "--poll", "0.1")
+        self.assertEqual(res.returncode, 0)
+        self.assertFalse((self.jobs_dir / "queue-watch.pid").exists())
+
+    def test_doctor_flags_and_fixes_orphaned_entries(self):
+        write_state(self.jobs_dir, "j1")
+        helper.write_queue(self.jobs_dir, [
+            entry("ok", after="j1"), entry("child", after="queued:ok"),
+            entry("lost", after="nojob99"),
+        ])
+        out = self.run_cli("doctor", "--no-fix").stdout
+        self.assertIn("queue lost: parent nojob99 not found", out)
+        self.assertNotIn("queue ok", out)
+        self.assertNotIn("queue child", out)
+        self.run_cli("doctor", "--fix")
+        self.assertEqual([e["id"] for e in self.queue()], ["ok", "child"])
+    def test_pause_resume_and_state_column(self):
+        helper.write_queue(self.jobs_dir, [entry("a", after=["j1", "j2"])])
+        self.assertEqual(self.run_cli("queue", "--pause", "a").returncode, 0)
+        self.assertTrue(self.queue()[0]["paused"])
+        out = self.run_cli("queue").stdout
+        self.assertRegex(out, r"a  paused  claude  j1,j2")
+        self.assertEqual(self.run_cli("queue", "--resume", "a").returncode, 0)
+        self.assertNotIn("paused", self.queue()[0])
+        self.assertEqual(self.run_cli("queue", "--pause", "zz").returncode, 1)
+
+
+class FakeScr:
+    def getmaxyx(self):
+        return (30, 100)
+
+
+class RealDash(dash.Dashboard):
+    """Dashboard over a real temp jobs dir so reload() runs for real."""
+
+    def __init__(self, jobs_dir, archive_dir):
+        self.scr = FakeScr()
+        self.jobs_dir = jobs_dir
+        self.archive_dir = archive_dir
+        self.sidecar_path = jobs_dir / "sidecar.json"
+        self.pins = []
+        self.pin_set = set()
+        self.current = []
+        self.current_set = set()
+        self.mem_map = {}
+        self.sort_idx = 0
+        self.group_idx = 0
+        self.search = ""
+        self.expanded_chains = set()
+        self.expanded_groups = set()
+        self.groups = []
+        self.selected = set()
+        self.cursor = 0
+        self.scroll = 0
+        self.flash_msg = ""
+        self.handoff_exit = False
+        self.zombie_mode = False
+        self.jobs = []
+        self.total_jobs = 0
+        self.reload()
+
+    def _devin_sessions(self, force=False):
+        return [], set(), set()
+
+    def _clamp_scroll(self):
+        pass
+
+    def goto(self, kind, **match):
+        for i, r in enumerate(self.rows):
+            if r["kind"] == kind and all(r.get(k) == v for k, v in match.items()):
+                self.cursor = i
+                return
+        raise AssertionError(f"no {kind} row {match}")
+
+    def ids(self):
+        return [r["id"] for r in self.rows]
+
+
+class DashBase(TempDirCase):
+    def setUp(self):
+        super().setUp()
+        self.prefs = self.base / "prefs.json"
+        self._orig_prefs = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+        for jid, created in (("j1", "01"), ("j2", "02"), ("j3", "03")):
+            write_state(self.jobs_dir, jid, name=f"Job {jid}",
+                        createdAt=f"2026-01-01T{created}:00:00Z",
+                        updatedAt=f"2026-01-01T{created}:00:00Z")
+        self.d = RealDash(self.jobs_dir, self.archive_dir)
+        self.d._confirm = lambda *a, **k: True
+        ensure_watcher.reset_mock()
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig_prefs
+
+    def queue_after(self, row_kind, text="[FOO] Follow up\nmore", key="A", **match):
+        d = self.d
+        d._edit_text = lambda *a, **k: text
+        d.goto(row_kind, **match)
+        with mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"):
+            if key == "A":
+                d._action_queue_after()
+            else:
+                d._action_queue_after_devin()
+
+
+class QueueAfterActionTests(DashBase):
+    def test_a_queues_entry_under_parent(self):
+        d = self.d
+        self.queue_after(dash.ROW_JOB, id="j1")
+        [e] = self.queue()
+        self.assertEqual(
+            (e["after"], e["backend"], e["category"], e["name"], e["cwd"]),
+            (["j1"], "claude", "FOO", "Follow up", os.getcwd()),
+        )
+        self.assertTrue(e["prompt"].startswith("Follow up"))
+        self.assertNotIn("[FOO]", e["prompt"])
+        self.assertEqual(d.rows[d.cursor]["id"], f"queued:{e['id']}")
+        self.assertEqual(d.rows[d.cursor - 1]["id"], "j1")
+        self.assertIn("Queued after", d.flash_msg)
+        self.assertIn("[FOO] Follow up", d.flash_msg)
+        ensure_watcher.assert_called()
+
+    def test_a_queues_claude_by_default(self):
+        d = self.d
+        d._edit_text = lambda *a, **k: "Plain"
+        d.goto(dash.ROW_JOB, id="j1")
+        d._action_queue_after()
+        self.assertEqual(self.queue()[0]["backend"], "claude")
+
+    def test_keys_dispatch_to_backends(self):
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j1")
+        d._action_queue_after = mock.Mock()
+        d._action_queue_after_devin = mock.Mock()
+        d._handle_key(ord("A"))
+        d._action_queue_after_devin.assert_called_once()
+        d._action_queue_after.assert_not_called()
+        d._handle_key(dash.KEY_QUEUE_CLAUDE)
+        d._action_queue_after.assert_called_once()
+        d._handle_key(ord("N"))
+        d._action_queue_after_devin.assert_called_once()
+
+    def test_ctrl_alt_a_decodes(self):
+        self.assertEqual(dash.Dashboard.decode_ctrl_alt_key("\x01"), 1)
+        self.assertEqual(dash.Dashboard.decode_ctrl_alt_key("[97;7u"), 1)
+        self.assertNotEqual(dash.KEY_QUEUE_CLAUDE, dash.KEY_NEW_CLAUDE)
+
+    def test_a_queues_devin_entry(self):
+        self.queue_after(dash.ROW_JOB, key="N", id="j1")
+        self.assertEqual(self.queue()[0]["backend"], "devin")
+        self.assertEqual(self.d.rows[self.d.cursor]["backend"], "devin")
+
+    def test_n_without_devin_cli_flashes(self):
+        d = self.d
+        d._edit_text = lambda *a, **k: "x"
+        d.goto(dash.ROW_JOB, id="j1")
+        with mock.patch.object(dash.shutil, "which", return_value=None):
+            d._action_queue_after_devin()
+        self.assertEqual(d.flash_msg, "devin CLI not found")
+        self.assertEqual(self.queue(), [])
+
+    def test_a_inside_group_records_group(self):
+        helper.write_groups(self.jobs_dir, [
+            {"id": "g1", "name": "G", "created": "t", "jobs": ["j2"]},
+        ])
+        self.d.expanded_groups = {"g1"}
+        self.d.reload()
+        self.queue_after(dash.ROW_JOBGROUP_MEMBER, id="j2")
+        self.assertEqual(self.queue()[0]["group_id"], "g1")
+        self.assertEqual(self.d.rows[self.d.cursor]["kind"], dash.ROW_QUEUED)
+
+    def test_a_on_queued_row_chains(self):
+        d = self.d
+        self.queue_after(dash.ROW_JOB, id="j1")
+        first = self.queue()[0]
+        d._edit_text = lambda *a, **k: "Second step"
+        d._action_queue_after()
+        second = self.queue()[1]
+        self.assertEqual(second["after"], [f"queued:{first['id']}"])
+        rows = {r["id"]: r for r in d.rows}
+        self.assertEqual(
+            rows[f"queued:{second['id']}"]["indent"],
+            rows[f"queued:{first['id']}"]["indent"] + 1,
+        )
+        self.assertEqual(d.ids()[d.cursor - 1], f"queued:{first['id']}")
+
+    def test_a_on_non_job_row_flashes(self):
+        helper.write_groups(self.jobs_dir, [
+            {"id": "g1", "name": "G", "created": "t", "jobs": ["j2"]},
+        ])
+        self.d.reload()
+        self.queue_after(dash.ROW_JOBGROUP_HEADER, group_id="g1")
+        self.assertEqual(self.d.flash_msg, "Move to a job row first")
+        self.assertEqual(self.queue(), [])
+
+    def test_search_cleared_so_row_is_visible(self):
+        self.d.search = "j1"
+        self.d.reload()
+        self.queue_after(dash.ROW_JOB, id="j1")
+        self.assertEqual(self.d.search, "")
+
+
+class QueuedRowTests(unittest.TestCase):
+    JOBS = [
+        {"_id": "j1", "name": "One", "state": "done",
+         "createdAt": "2026-01-01T01:00:00Z", "updatedAt": "2026-01-01T01:00:00Z"},
+        {"_id": "j2", "name": "Two", "state": "done",
+         "createdAt": "2026-01-01T02:00:00Z", "updatedAt": "2026-01-01T02:00:00Z"},
+    ]
+    CHAIN = [
+        {"_id": "c1", "name": "Chain [1/2] a", "state": "done",
+         "createdAt": "2026-01-01T06:00:00Z", "updatedAt": "2026-01-01T06:00:00Z"},
+        {"_id": "c2", "name": "Chain [2/2] b", "state": "done",
+         "createdAt": "2026-01-01T07:00:00Z", "updatedAt": "2026-01-01T07:00:00Z"},
+    ]
+
+    def rows(self, queue, jobs=None, **kw):
+        kw.setdefault("sort_key", "date")
+        kw.setdefault("group_mode", "none")
+        return dash.prepare_rows(jobs or self.JOBS, {}, set(), queue=queue, **kw)
+
+    def test_follows_parent_in_every_grouping(self):
+        queue = [entry("q1", after="j1", category="FOO")]
+        for mode in ("none", "category", "state", "date"):
+            rows = self.rows(queue, group_mode=mode, expanded_chains=set())
+            ids = [r["id"] for r in rows]
+            at = ids.index("j1")
+            self.assertEqual(ids[at + 1], "queued:q1", mode)
+            queued = rows[at + 1]
+            self.assertEqual(queued["kind"], dash.ROW_QUEUED)
+            self.assertEqual(queued["name"], "[FOO] name q1")
+            self.assertEqual(queued["state"], "queued")
+            self.assertEqual(queued["indent"], rows[at].get("indent", 0) + 1)
+            self.assertFalse(queued["orphan"])
+
+    def test_chain_step_hidden_when_collapsed_shown_when_expanded(self):
+        queue = [entry("q1", after="c1")]
+        collapsed = self.rows(queue, self.JOBS + self.CHAIN, group_mode="chain")
+        self.assertNotIn("queued:q1", [r["id"] for r in collapsed])
+        expanded = self.rows(
+            queue, self.JOBS + self.CHAIN, group_mode="chain",
+            expanded_chains={"Chain"},
+        )
+        ids = [r["id"] for r in expanded]
+        self.assertEqual(ids[ids.index("c1") + 1], "queued:q1")
+        self.assertEqual(expanded[ids.index("queued:q1")]["indent"], 2)
+
+    def test_follows_expanded_pr_rows(self):
+        url = "https://github.com/acme/repo/pull/7"
+        rows = self.rows(
+            [entry("q1", after="j1")], pr_links={"j1": [url]},
+            pr_sources={"j1": {url: "manual"}}, expanded_job_prs={"j1"},
+        )
+        kinds = [r["kind"] for r in rows]
+        at = [r["id"] for r in rows].index("j1")
+        self.assertEqual(kinds[at + 1], dash.ROW_JOB_PR)
+        self.assertEqual(kinds[at + 2], dash.ROW_QUEUED)
+
+    def test_nested_entries_indent_and_order(self):
+        queue = [
+            entry("q2", after="queued:q1"), entry("q1", after="j1"),
+            entry("q3", after="queued:q2"),
+        ]
+        rows = self.rows(queue)
+        ids = [r["id"] for r in rows]
+        at = ids.index("j1")
+        self.assertEqual(ids[at + 1:at + 4], ["queued:q1", "queued:q2", "queued:q3"])
+        self.assertEqual([r["indent"] for r in rows[at + 1:at + 4]], [1, 2, 3])
+
+    def test_cycles_do_not_hang(self):
+        rows = self.rows([entry("a", after="queued:b"), entry("b", after="queued:a")])
+        self.assertEqual(sum(r["kind"] == dash.ROW_QUEUED for r in rows), 0)
+
+    def test_orphan_rendered_last_with_note(self):
+        rows = self.rows([entry("q1", after="nope")])
+        last = rows[-1]
+        self.assertEqual((last["id"], last["orphan"], last["indent"]),
+                         ("queued:q1", True, 0))
+        text = dash.format_row_plain(last)
+        self.assertIn("(job not found)", text)
+        self.assertIn(dash.QUEUED_GLYPH, text)
+
+    def test_hidden_parent_does_not_become_orphan(self):
+        rows = self.rows([entry("q1", after="j1")], filter_query="Two")
+        self.assertNotIn("queued:q1", [r["id"] for r in rows])
+
+    def test_error_row_is_failed_with_message(self):
+        rows = self.rows([entry("q1", after="j1", error="boom")])
+        queued = next(r for r in rows if r["kind"] == dash.ROW_QUEUED)
+        self.assertEqual(queued["state"], "failed")
+        self.assertIn("· boom", dash.format_row_plain(queued))
+
+    def test_devin_glyph_in_label(self):
+        rows = self.rows([entry("q1", after="j1", backend="devin")])
+        queued = next(r for r in rows if r["kind"] == dash.ROW_QUEUED)
+        self.assertIn(dash.DEVIN_GLYPH, dash.format_row_plain(queued))
+
+    def test_queue_none_is_a_no_op(self):
+        self.assertEqual(
+            [r["id"] for r in self.rows(None)], [r["id"] for r in self.rows([])]
+        )
+
+    def test_render_subprocess_shows_queued_row(self):
+        base = Path(tempfile.mkdtemp())
+        jobs_dir = base / "jobs"
+        for jid, name, created in (
+            ("aaaaaaaa", "Parent job", "2026-01-01T01:00:00Z"),
+            ("bbbbbbbb", "Other job", "2026-01-01T02:00:00Z"),
+        ):
+            write_state(jobs_dir, jid, name=name, createdAt=created, updatedAt=created)
+        helper.write_queue(jobs_dir, [entry("q1", after="aaaaaaaa", name="Later task")])
+        env = {
+            **os.environ,
+            "CB_AGENTS_JOBS_DIR": str(jobs_dir),
+            "CB_AGENTS_SIDECAR": str(base / "sidecar.json"),
+        }
+        out = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"),
+             "--render", "--color", "never"],
+            env=env, capture_output=True, text=True, check=True,
+        ).stdout.splitlines()
+        at = next(i for i, l in enumerate(out) if "Parent job" in l)
+        self.assertIn("↳", out[at + 1])
+        self.assertIn("queued", out[at + 1])
+        self.assertIn("Later task", out[at + 1])
+
+
+class QueuedRowActionTests(DashBase):
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [entry("q1", after="j2", prompt="the prompt")])
+        self.d.reload()
+        self.d.goto(dash.ROW_QUEUED, qid="q1")
+
+    def test_x_removes_and_lands_on_parent(self):
+        d = self.d
+        d._action_kill()
+        self.assertEqual(self.queue(), [])
+        self.assertIn("Removed queued job", d.flash_msg)
+        self.assertEqual(d.rows[d.cursor]["id"], "j2")
+
+    def test_x_declined_keeps_entry(self):
+        self.d._confirm = lambda *a, **k: False
+        self.d._action_kill()
+        self.assertEqual(len(self.queue()), 1)
+
+    def test_enter_launches_now(self):
+        d = self.d
+        write_state(self.jobs_dir, "new1", name="name q1", state="working")
+        helper.enqueue(self.jobs_dir, entry("q2", after="queued:q1"))
+        d.reload()
+        d.goto(dash.ROW_QUEUED, qid="q1")
+        with mock.patch.object(helper, "launch_queued",
+                               return_value=("new1", "")) as launch:
+            d._enter_job()
+        self.assertEqual(launch.call_args[0][0]["id"], "q1")
+        self.assertEqual([(e["id"], e["after"]) for e in self.queue()],
+                         [("q2", ["new1"])])
+        self.assertEqual(d.rows[d.cursor]["id"], "new1")
+        self.assertIn("Launched", d.flash_msg)
+
+    def test_enter_failure_puts_entry_back_as_failed(self):
+        d = self.d
+        with mock.patch.object(helper, "launch_queued", return_value=("", "boom")):
+            d._enter_job()
+        self.assertEqual(self.queue()[0]["error"], "boom")
+        row = d.rows[d.cursor]
+        self.assertEqual((row["id"], row["state"]), ("queued:q1", "failed"))
+        self.assertIn("Launch failed", d.flash_msg)
+
+    def test_enter_raising_launch_puts_entry_back_as_failed(self):
+        d = self.d
+        with mock.patch.object(helper, "launch_queued",
+                               side_effect=RuntimeError("kaboom")):
+            d._enter_job()
+        self.assertTrue(self.queue()[0]["error"].startswith("launch error:"))
+        self.assertEqual(d.rows[d.cursor]["state"], "failed")
+        self.assertTrue(d.flash_msg.startswith("Launch failed"))
+
+    def test_enter_when_already_claimed(self):
+        helper.claim_queue_entry(self.jobs_dir, "q1")
+        with mock.patch.object(helper, "launch_queued") as launch:
+            self.d._enter_job()
+        launch.assert_not_called()
+        self.assertEqual(self.d.flash_msg, "Already launched or removed")
+
+    def test_enter_declined_does_nothing(self):
+        self.d._confirm = lambda *a, **k: False
+        with mock.patch.object(helper, "launch_queued") as launch:
+            self.d._enter_job()
+        launch.assert_not_called()
+        self.assertEqual(len(self.queue()), 1)
+
+    def test_k_flashes_and_keeps_entry(self):
+        self.d._action_stop()
+        self.assertIn("not running", self.d.flash_msg)
+        self.assertEqual(len(self.queue()), 1)
+
+    def test_space_does_not_select(self):
+        self.d._toggle_select()
+        self.assertEqual(self.d.selected, {"queued:q1"})
+        self.assertEqual(self.d._get_action_ids(), ["queued:q1"])
+
+    def test_i_shows_prompt_modal(self):
+        d = self.d
+        d._show_text_modal = mock.Mock()
+        d._peek_job()
+        title, sections = d._show_text_modal.call_args[0]
+        self.assertEqual(sections[0], ("Queued prompt", "the prompt"))
+        self.assertEqual(sections[1], ("Runs after", "j2"))
+        self.assertIn("q1", title)
+
+    def test_i_on_orphan_notes_missing_job(self):
+        helper.write_queue(self.jobs_dir, [entry("q9", after="nope")])
+        self.d.reload()
+        self.d.goto(dash.ROW_QUEUED, qid="q9")
+        self.d._show_text_modal = mock.Mock()
+        self.d._peek_job()
+        self.assertEqual(
+            self.d._show_text_modal.call_args[0][1][1],
+            ("Runs after", "nope (job not found)"),
+        )
+
+    def test_i_does_not_open_read_only_modal(self):
+        d = self.d
+        d._show_text_modal = mock.Mock()
+        d._edit_text = lambda *a, **k: None
+        d._action_view_prompt()
+        d._show_text_modal.assert_not_called()
+
+    def test_left_moves_to_parent(self):
+        self.d._collapse_chain_at_cursor()
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], "j2")
+
+    def test_rename_keeps_name_plain(self):
+        d = self.d
+        d._input_prompt = lambda *a, **k: "Fresh name"
+        d._action_rename()
+        e = self.queue()[0]
+        self.assertEqual((e["name"], e["category"]), ("Fresh name", ""))
+        self.assertEqual(d.rows[d.cursor]["qid"], "q1")
+
+    def test_pin_and_copy_do_not_crash(self):
+        self.d._action_current()
+        self.assertEqual(self.d.flash_msg, "No jobs selected")
+        with mock.patch.object(dash, "_copy_to_clipboard", return_value=True) as cp:
+            self.d._action_copy()
+        cp.assert_called_once_with("name q1")
+
+    def test_duplicate_opens_editor_with_prompt(self):
+        d = self.d
+        d._edit_and_launch = mock.Mock()
+        d._action_duplicate()
+        self.assertEqual(d._edit_and_launch.call_args[1]["initial"], "the prompt")
+
+    def test_reload_ensures_watcher(self):
+        ensure_watcher.reset_mock()
+        self.d.reload()
+        ensure_watcher.assert_called_once_with(
+            self.jobs_dir, self.d.sidecar_path, self.archive_dir
+        )
+
+
+class ActionEntriesAndHelpTests(unittest.TestCase):
+    def keys(self, row, n=0):
+        return [(e[0], e[1], e[2]) for e in dash.job_action_entries(row, n)]
+
+    def test_queued_row_entries(self):
+        row = {"kind": dash.ROW_QUEUED, "id": "queued:q1"}
+        self.assertEqual(
+            dash.job_action_entries(row, 0),
+            [
+                ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
+                ("View queued prompt", "v", "_peek_job", ()),
+                ("Edit queued prompt…", "i", "_action_view_prompt", ()),
+                ("Rename queued job…", "Ctrl-R", "_action_rename", ()),
+                ("Pause / resume", "p", "_action_pin", ()),
+                ("Switch backend (Claude ↔ Devin)", "B",
+                 "_action_queued_backend", ()),
+                ("Move up among siblings", "<", "_action_move", (-1,)),
+                ("Move down among siblings", ">", "_action_move", (1,)),
+                ("Nest under the sibling above", "}", "_action_queued_nest", ()),
+                ("Un-nest to the parent's level", "{",
+                 "_action_queued_unnest", ()),
+                ("Queue a Devin session after this one…", "A",
+                 "_action_queue_after_devin", ()),
+                ("Queue a Claude job after this one…", "Ctrl-Alt-A",
+                 "_action_queue_after", ()),
+                ("Chain editor…", "C", "_action_chain_editor", ()),
+                ("Remove from queue", "x", "_action_kill", ()),
+            ],
+        )
+
+    def test_job_row_has_run_after_entries(self):
+        row = {"kind": dash.ROW_JOB, "id": "j1", "state": "done"}
+        entries = dash.job_action_entries(row, 0)
+        labels = [e[0] for e in entries]
+        at = labels.index("Duplicate (same prompt)")
+        self.assertEqual(
+            entries[at + 1:at + 4],
+            [
+                ("Run a Devin session after this one…", "A",
+                 "_action_queue_after_devin", ()),
+                ("Run a Claude job after this one…", "Ctrl-Alt-A",
+                 "_action_queue_after", ()),
+                ("Chain editor…", "C", "_action_chain_editor", ()),
+            ],
+        )
+
+    def test_chain_header_and_selection_have_none(self):
+        header = {"kind": dash.ROW_CHAIN_HEADER, "id": "chain:x", "name": "x"}
+        self.assertNotIn("A", [e[1] for e in dash.job_action_entries(header, 0)])
+        job = {"kind": dash.ROW_JOB, "id": "j1", "state": "done"}
+        self.assertNotIn("A", [e[1] for e in dash.job_action_entries(job, 2)])
+
+    def test_every_menu_method_exists(self):
+        for method in ("_action_queue_after", "_action_queue_after_devin",
+                       "_action_launch_queued_now", "_show_text_modal"):
+            self.assertTrue(callable(getattr(dash.Dashboard, method)), method)
+
+    def test_help_search_finds_queue_lines(self):
+        lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "queued")
+        keys = [ln[1] for ln in lines if ln[0] == "key"]
+        self.assertIn("A", keys)
+        claude = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "claude background")
+        self.assertIn("Ctrl-Alt-A", [ln[1] for ln in claude if ln[0] == "key"])
+        self.assertIn("Enter (on a queued row)", keys)
+        self.assertTrue(any(
+            "queue-watch" in ln[2] for ln in lines if ln[0] == "key"
+        ))
+
+
+class DashFindNewJobDelegateTests(DashBase):
+    def test_delegates_to_helper(self):
+        with mock.patch.object(helper, "find_new_job", return_value="zz") as f:
+            self.assertEqual(self.d._find_new_job({"a"}, "nm", 3), "zz")
+        f.assert_called_once_with(self.jobs_dir, {"a"}, "nm", 3)
+
+    def test_find_new_job_prefers_named(self):
+        write_state(self.jobs_dir, "n1", name="other", createdAt="2026-02-01T00:00:00Z")
+        write_state(self.jobs_dir, "n2", name="want", createdAt="2026-02-01T00:00:00Z")
+        self.assertEqual(
+            helper.find_new_job(self.jobs_dir, {"j1", "j2", "j3"}, "want", 1), "n2"
+        )
+        self.assertEqual(
+            helper.find_new_job(self.jobs_dir, {"j1", "j2", "j3", "n1"}, "x", 1), "n2"
+        )
+
+
+class HelperSemanticsTests(TempDirCase):
+    def test_read_queue_normalizes_string_after(self):
+        (self.jobs_dir / "queue.json").write_text(json.dumps([
+            {"id": "a", "after": "j1", "prompt": "p"},
+            {"id": "b", "after": [], "prompt": "p"},
+            {"id": "c", "after": ["j1", ""], "prompt": "p"},
+            {"id": "d", "after": ["j1", "j2"], "prompt": "p"},
+        ]))
+        self.assertEqual(
+            [(e["id"], e["after"]) for e in self.queue()],
+            [("a", ["j1"]), ("d", ["j1", "j2"])],
+        )
+
+    def test_new_queue_entry_accepts_list(self):
+        e = helper.new_queue_entry(["a", "b"], "claude", "", "n", "p", "/x")
+        self.assertEqual(e["after"], ["a", "b"])
+
+    def test_rewrite_after_inside_multi_parent_list(self):
+        helper.write_queue(self.jobs_dir, [entry("b", after=["j1", "queued:a"])])
+        helper.rewrite_queue_after(self.jobs_dir, "queued:a", "j1")
+        self.assertEqual(self.queue()[0]["after"], ["j1"])
+
+    def test_pending_excludes_paused_and_errors(self):
+        got = helper.queue_pending(
+            [entry("a"), entry("b", paused=True), entry("c", error="x")]
+        )
+        self.assertEqual([e["id"] for e in got], ["a"])
+
+    def test_update_clears_error_when_after_changes(self):
+        helper.write_queue(self.jobs_dir, [entry("a", error="parent j1 failed")])
+        helper.update_queue_entry(self.jobs_dir, "a", name="new")
+        self.assertIn("error", self.queue()[0])
+        e = helper.update_queue_entry(self.jobs_dir, "a", after="j2", bogus=1)
+        self.assertEqual((e["after"], "error" in e, "bogus" in e), (["j2"], False, False))
+        self.assertIsNone(helper.update_queue_entry(self.jobs_dir, "zz", name="x"))
+
+    def test_set_paused_counts_changes(self):
+        helper.write_queue(self.jobs_dir, [entry("a"), entry("b", paused=True)])
+        self.assertEqual(helper.set_queue_paused(self.jobs_dir, ["a", "b"], True), 1)
+        self.assertEqual(helper.set_queue_paused(self.jobs_dir, ["a", "b"], False), 2)
+        self.assertEqual([e.get("paused") for e in self.queue()], [None, None])
+
+    def test_move_swaps_siblings_only(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a"), entry("x", after="j9"), entry("b"), entry("c"),
+        ])
+        self.assertFalse(helper.move_queue_entry(self.jobs_dir, "a", -1))
+        self.assertTrue(helper.move_queue_entry(self.jobs_dir, "a", 1))
+        self.assertEqual([e["id"] for e in self.queue()], ["b", "x", "a", "c"])
+        self.assertFalse(helper.move_queue_entry(self.jobs_dir, "c", 1))
+
+    def test_nest_and_unnest(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("a", after=["j1", "j2"]), entry("b", after=["j1", "j2"]),
+            entry("c", after="queued:b"),
+        ])
+        e, why = helper.nest_queue_entry(self.jobs_dir, "a")
+        self.assertEqual((e, why), (None, "Nothing above to nest under"))
+        e, why = helper.nest_queue_entry(self.jobs_dir, "b")
+        self.assertEqual(e["after"], ["queued:a"])
+        self.assertEqual(self.queue()[2]["after"], ["queued:b"])
+        helper.set_queue_error(self.jobs_dir, "b", "x")
+        e, why = helper.unnest_queue_entry(self.jobs_dir, "b")
+        self.assertEqual(e["after"], ["j1", "j2"])
+        self.assertNotIn("error", e)
+        self.assertEqual([x["id"] for x in self.queue()], ["a", "b", "c"])
+        e, why = helper.unnest_queue_entry(self.jobs_dir, "b")
+        self.assertEqual((e, why), (None, "Already directly under a job"))
+
+    def test_unnest_repositions_right_after_parent(self):
+        helper.write_queue(self.jobs_dir, [
+            entry("p"), entry("z"), entry("k", after="queued:p"),
+        ])
+        helper.unnest_queue_entry(self.jobs_dir, "k")
+        self.assertEqual([x["id"] for x in self.queue()], ["p", "k", "z"])
+
+
+class EntryVerdictTests(TempDirCase):
+    def verdict(self, entry_, others=(), **statuses):
+        by_id = {e["id"]: e for e in [entry_, *others]}
+        return helper.entry_verdict(entry_, by_id, lambda pid: statuses[pid])
+
+    def test_all_finished(self):
+        self.assertEqual(
+            self.verdict(entry("a", after=["j1", "j2"]), j1="finished", j2="finished"),
+            ("finished", ""),
+        )
+
+    def test_one_running_waits(self):
+        self.assertEqual(
+            self.verdict(entry("a", after=["j1", "j2"]), j1="finished", j2="running")[0],
+            "running",
+        )
+
+    def test_failed_parent_holds_with_error(self):
+        self.assertEqual(
+            self.verdict(entry("a", after=["j1", "j2"]), j1="running", j2="failed"),
+            ("error", "parent j2 failed"),
+        )
+
+    def test_missing_parent_errors(self):
+        self.assertEqual(
+            self.verdict(entry("a"), j1="missing"), ("error", "parent job not found")
+        )
+
+    def test_queued_parents(self):
+        e = entry("b", after="queued:a")
+        self.assertEqual(self.verdict(e, [entry("a", paused=True)])[0], "running")
+        self.assertEqual(
+            self.verdict(e, [entry("a", error="x")]),
+            ("error", "parent queued job failed to launch"),
+        )
+        self.assertEqual(self.verdict(e), ("error", "parent job not found"))
+
+
+class ChainTreeTests(unittest.TestCase):
+    def test_nodes_order_and_depth(self):
+        queue = [
+            entry("s1", after="root"), entry("s2", after="root"),
+            entry("sub", after="queued:s1"),
+            entry("multi", after=["queued:s2", "other"], backend="devin"),
+            entry("elsewhere", after="other"),
+        ]
+        nodes = dash.chain_tree_nodes("root", "Root job", "done", queue)
+        self.assertEqual(
+            [(n["id"], n["depth"]) for n in nodes],
+            [("root", 0), ("queued:s1", 1), ("queued:sub", 2),
+             ("queued:s2", 1), ("queued:multi", 2)],
+        )
+        self.assertEqual(nodes[0]["kind"], "root")
+        self.assertIn("also after 1 more", dash.chain_node_line(nodes[-1]))
+        self.assertIn(dash.DEVIN_GLYPH, dash.chain_node_line(nodes[-1]))
+
+
+class QueuedKeyTests(DashBase):
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [
+            entry("q1", after="j2"), entry("q2", after="j2"),
+        ])
+        self.d.reload()
+        self.d.goto(dash.ROW_QUEUED, qid="q1")
+
+    def order(self):
+        return [e["id"] for e in self.queue()]
+
+    def test_space_selects_queued_rows(self):
+        self.d._handle_key(ord(" "))
+        self.assertEqual(self.d.selected, {"queued:q1"})
+
+    def test_multi_parent_creation_from_selection(self):
+        d = self.d
+        d.selected = {"j3", "j1"}
+        d._edit_text = lambda *a, **k: "Joined work"
+        d.goto(dash.ROW_JOB, id="j2")
+        d._action_queue_after()
+        e = self.queue()[-1]
+        order = [r["id"] for r in d.rows if r["id"] in ("j1", "j3")]
+        self.assertEqual(e["after"], order)
+        self.assertEqual(d.selected, set())
+        self.assertIn("Queued after 2 jobs", d.flash_msg)
+        row = d.rows[d.cursor]
+        self.assertEqual(row["after_primary"], order[0])
+        self.assertIn("also after 1 more", dash.format_row_plain(row))
+        self.assertEqual(d.rows[d.cursor - 1]["id"], order[0])
+
+    def test_p_toggles_paused(self):
+        d = self.d
+        d._handle_key(ord("p"))
+        self.assertTrue(self.queue()[0]["paused"])
+        row = d.rows[d.cursor]
+        self.assertEqual(row["state"], "paused")
+        self.assertIn("paused", dash.format_row_plain(row))
+        self.assertEqual(d.flash_msg, "Paused 1")
+        d._handle_key(ord("p"))
+        self.assertNotIn("paused", self.queue()[0])
+        self.assertEqual(d.flash_msg, "Resumed 1")
+
+    def test_p_on_selection_pauses_all_then_resumes(self):
+        d = self.d
+        d.selected = {"queued:q1", "queued:q2"}
+        d._handle_key(ord("p"))
+        self.assertTrue(all(e.get("paused") for e in self.queue()))
+        d.selected = {"queued:q1", "queued:q2"}
+        d._handle_key(ord("p"))
+        self.assertFalse(any(e.get("paused") for e in self.queue()))
+
+    def test_p_on_mixed_selection_pins_jobs_and_notes_skip(self):
+        d = self.d
+        d.selected = {"j1", "queued:q1"}
+        d._handle_key(ord("p"))
+        self.assertEqual(helper.read_pins(self.jobs_dir), ["j1"])
+        self.assertIn("queued rows skipped", d.flash_msg)
+        self.assertNotIn("paused", self.queue()[0])
+
+    def test_move_keys_reorder_siblings(self):
+        d = self.d
+        d._handle_key(ord(">"))
+        self.assertEqual(self.order(), ["q2", "q1"])
+        self.assertEqual(d.rows[d.cursor]["qid"], "q1")
+        d._handle_key(ord(">"))
+        self.assertIn("Already last", d.flash_msg)
+        d._handle_key(ord("<"))
+        self.assertEqual(self.order(), ["q1", "q2"])
+
+    def test_nest_and_unnest_keys(self):
+        d = self.d
+        d._handle_key(ord("}"))
+        self.assertIn("Nothing above", d.flash_msg)
+        d.goto(dash.ROW_QUEUED, qid="q2")
+        d._handle_key(ord("}"))
+        self.assertEqual(self.queue()[1]["after"], ["queued:q1"])
+        rows = {r["id"]: r for r in d.rows}
+        self.assertEqual(rows["queued:q2"]["indent"], rows["queued:q1"]["indent"] + 1)
+        self.assertEqual(d.rows[d.cursor]["qid"], "q2")
+        d._handle_key(ord("{"))
+        self.assertEqual(self.queue()[1]["after"], ["j2"])
+
+    def test_rename_splits_category(self):
+        d = self.d
+        d._input_prompt = lambda *a, **k: "[FOO] shiny"
+        d._handle_key(18)
+        e = self.queue()[0]
+        self.assertEqual((e["category"], e["name"]), ("FOO", "Shiny"))
+
+    def test_i_edits_prompt_and_keeps_name(self):
+        d = self.d
+        d._edit_text = lambda *a, **k: "[BAR] brand new prompt"
+        d._handle_key(ord("i"))
+        e = self.queue()[0]
+        self.assertEqual(e["prompt"], "brand new prompt")
+        self.assertEqual((e["category"], e["name"]), ("BAR", "name q1"))
+
+    def test_i_cancel_keeps_entry(self):
+        self.d._edit_text = lambda *a, **k: None
+        self.d._handle_key(ord("i"))
+        self.assertEqual(self.queue()[0]["prompt"], "prompt q1")
+
+    def test_b_toggles_backend(self):
+        d = self.d
+        with mock.patch.object(dash.shutil, "which", return_value="/bin/devin"):
+            d._handle_key(ord("B"))
+            self.assertEqual(self.queue()[0]["backend"], "devin")
+            d._handle_key(ord("B"))
+        self.assertEqual(self.queue()[0]["backend"], "claude")
+
+    def test_b_without_devin_cli(self):
+        with mock.patch.object(dash.shutil, "which", return_value=None):
+            self.d._handle_key(ord("B"))
+        self.assertEqual(self.queue()[0]["backend"], "claude")
+        self.assertEqual(self.d.flash_msg, "devin CLI not found")
+
+    def test_x_removes_selected_queued_rows(self):
+        d = self.d
+        d.selected = {"queued:q1", "queued:q2"}
+        d._handle_key(ord("x"))
+        self.assertEqual(self.queue(), [])
+        self.assertEqual(d.selected, set())
+
+    def test_x_with_mixed_selection_removes_queued_then_handles_jobs(self):
+        d = self.d
+        d.selected = {"queued:q1", "j1"}
+        with mock.patch.object(dash.subprocess, "run") as run:
+            d._handle_key(ord("x"))
+        self.assertEqual(self.order(), ["q2"])
+        self.assertTrue(run.called)
+
+
+class ChainEditorTests(DashBase):
+    def setUp(self):
+        super().setUp()
+        helper.write_queue(self.jobs_dir, [
+            entry("q1", after="j2"), entry("q2", after="j2"),
+        ])
+        self.d.reload()
+        self.d.goto(dash.ROW_QUEUED, qid="q2")
+        d = self.d
+        d.scr.erase = lambda: None
+        d.scr.refresh = lambda: None
+        d._safe_addstr = lambda *a, **k: None
+        d._disable_mouse = lambda: None
+        d._enable_mouse = lambda: None
+        d._read_escape_seq = lambda: ""
+        self._cp = mock.patch.object(dash.curses, "color_pair", return_value=0)
+        self._cp.start()
+        self.addCleanup(self._cp.stop)
+
+    def drive(self, keys):
+        it = iter(keys)
+        self.d._getch = lambda: next(it)
+        self.d._action_chain_editor()
+
+    def test_tab_nests_and_cursor_row_reselected_on_close(self):
+        d = self.d
+        self.drive([9, 27])
+        self.assertEqual(self.queue()[1]["after"], ["queued:q1"])
+        self.assertEqual(d.rows[d.cursor]["id"], "queued:q2")
+
+    def test_shift_tab_unnests(self):
+        helper.update_queue_entry(self.jobs_dir, "q2", after="queued:q1")
+        self.d.reload()
+        self.d.goto(dash.ROW_QUEUED, qid="q2")
+        self.drive([dash.curses.KEY_BTAB, ord("q")])
+        self.assertEqual(self.queue()[1]["after"], ["j2"])
+
+    def test_reorder_pause_and_remove_in_modal(self):
+        self.drive([ord("<"), ord("p"), ord("x"), 27])
+        self.assertEqual([e["id"] for e in self.queue()], ["q1"])
+
+    def test_add_step_after_node(self):
+        d = self.d
+        d._edit_text = lambda *a, **k: "Step three"
+        self.drive([ord("c"), 27])
+        e = self.queue()[-1]
+        self.assertEqual((e["after"], e["backend"]), (["queued:q2"], "claude"))
+
+    def test_add_devin_step_needs_cli(self):
+        with mock.patch.object(dash.shutil, "which", return_value=None):
+            self.drive([ord("a"), 27])
+        self.assertEqual(len(self.queue()), 2)
+
+    def test_opens_from_job_row(self):
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.drive([27])
+        self.assertEqual(self.d.rows[self.d.cursor]["id"], "j2")
+
+    def test_root_node_rejects_queue_edits(self):
+        self.d.goto(dash.ROW_JOB, id="j2")
+        self.drive([ord("x"), 27])
+        self.assertEqual(len(self.queue()), 2)
+
+
+class HelpAndMenuTests(unittest.TestCase):
+    def test_help_lists_new_keys(self):
+        lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "queued row")
+        keys = [ln[1] for ln in lines if ln[0] == "key"]
+        for k in ("p (on a queued row)", "< / > (on a queued row)",
+                  "} / { (on a queued row)", "Ctrl-R (on a queued row)",
+                  "i (on a queued row)", "B (on a queued row)"):
+            self.assertIn(k, keys)
+        c = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "chain editor")
+        self.assertIn("C", [ln[1] for ln in c if ln[0] == "key"])
+        self.assertTrue(any(
+            "failed" in ln[2] and "multi-parent" in ln[2].lower()
+            for ln in dash.help_lines(dash.Dashboard.HELP_SECTIONS, "multi-parent")
+            if ln[0] == "key"
+        ))
+
+    def test_queued_menu_methods_exist(self):
+        row = {"kind": dash.ROW_QUEUED, "id": "queued:q"}
+        for _label, _key, method, _args in dash.job_action_entries(row, 0):
+            self.assertTrue(callable(getattr(dash.Dashboard, method)), method)
+
+
+if __name__ == "__main__":
+    unittest.main()

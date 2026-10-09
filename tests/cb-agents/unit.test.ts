@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from "vitest";
-import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "fs";
+import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
 
@@ -8,12 +8,65 @@ const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
 const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
 const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
 const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
+const DASH_GROUPS_TESTS = join(__dirname, "test_dash_groups.py");
+const DASH_QUEUE_TESTS = join(__dirname, "test_dash_queue.py");
+const DASH_DEVIN_TESTS = join(__dirname, "test_dash_devin.py");
+const CLI_DEVIN_TESTS = join(__dirname, "test_cli_devin.py");
+const DASH_DEVIN_INPUT_TESTS = join(__dirname, "test_dash_devin_input.py");
+const DEVIN_PROMPT_WRAP_TESTS = join(__dirname, "test_devin_prompt_wrap.py");
 const DASH_RATE_TESTS = join(__dirname, "test_dash_rate_limits.py");
 const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
+const DASH_ACTIVITY_TESTS = join(__dirname, "test_dash_activity.py");
+const DASH_PAUSE_TESTS = join(__dirname, "test_dash_pause.py");
+const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
+const DASH_EDITOR_HISTORY_TESTS = join(__dirname, "test_dash_editor_history.py");
+const DASH_EDITOR_VIM_TESTS = join(__dirname, "test_dash_editor_vim.py");
+const DASH_EDITOR_UNICODE_TESTS = join(__dirname, "test_dash_editor_unicode.py");
+const DASH_EDITOR_FLICKER_TESTS = join(__dirname, "test_dash_editor_flicker.py");
+const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
+const DASH_USERNAME_TESTS = join(__dirname, "test_dash_username.py");
+const DASH_GROUP_PICKER_TESTS = join(__dirname, "test_dash_group_picker.py");
+const DASH_ACTIONS_MENU_TESTS = join(__dirname, "test_dash_actions_menu.py");
+const DASH_VIEW_MODE_TESTS = join(__dirname, "test_dash_view_mode.py");
+const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
+const JIRA_CLIENT_TESTS = join(__dirname, "test_jira_client.py");
+const JIRA_BOARD_TESTS = join(__dirname, "test_jira_board.py");
+const DASH_JIRA_TESTS = join(__dirname, "test_dash_jira.py");
+const DASH_JIRA_EDIT_TESTS = join(__dirname, "test_dash_jira_edit.py");
+const JIRA_CHANGE_TESTS = join(__dirname, "test_jira_change.py");
+const DASH_JIRA_CHANGE_TESTS = join(__dirname, "test_dash_jira_change.py");
+const DASH_JIRA_MODAL_TESTS = join(__dirname, "test_dash_jira_modal.py");
+const DASH_JIRA_LINKS_TESTS = join(__dirname, "test_dash_jira_links.py");
+const DASH_JIRA_BOARD_TESTS = join(__dirname, "test_dash_jira_board.py");
+const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
+const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
+const CLI_DOCTOR_PRS_TESTS = join(__dirname, "test_cli_doctor_prs.py");
+const CLI_DOCTOR_JIRA_TESTS = join(__dirname, "test_cli_doctor_jira.py");
+const DASH_FULL_NAME_TESTS = join(__dirname, "test_dash_full_name.py");
+const DASH_NAME_DISPLAY_TESTS = join(__dirname, "test_dash_name_display.py");
+const DASH_SEARCH_TESTS = join(__dirname, "test_dash_search.py");
+const DASH_HELP_SEARCH_TESTS = join(__dirname, "test_dash_help_search.py");
+const DASH_PR_STATE_TESTS = join(__dirname, "test_dash_pr_state.py");
+const DASH_PR_GROUPING_TESTS = join(__dirname, "test_dash_pr_grouping.py");
+const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
+const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
 const CB_BG = join(SCRIPTS_DIR, "cb-bg");
 const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
 const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
+
+// Keep the dashboard from listing the developer's real Devin sessions.
+process.env.CB_AGENTS_DEVIN_BIN = "cb-agents-test-no-devin";
+// Same for the PR-link caches the dashboard writes on every recompute.
+process.env.CB_AGENTS_PR_LINKS_CACHE = join(tmpdir(), "cb-agents-test-pr-links.json");
+process.env.CB_AGENTS_LIVE_CACHE = join(tmpdir(), "cb-agents-test-live-cache.json");
+process.env.CB_AGENTS_JIRA_CACHE = join(tmpdir(), "cb-agents-test-jira.json");
+process.env.CB_AGENTS_JIRA_COLUMNS = join(tmpdir(), "cb-agents-test-jira-columns.json");
+process.env.CB_AGENTS_ENV_FILE = join(tmpdir(), "cb-agents-test-no-such.env");
+process.env.CB_AGENTS_PROMPT_HISTORY = join(tmpdir(), "cb-agents-test-prompt-history.json");
+process.env.CB_AGENTS_REPO_ABBREVS = join(tmpdir(), "cb-agents-test-repo-abbrevs.json");
+// Same for sessions.db, which list_devin_sessions reads before shelling out.
+process.env.CB_AGENTS_DEVIN_DATA_DIR = mkdtempSync(join(tmpdir(), "cb-agents-devin-"));
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -47,6 +100,10 @@ function makeJob(
 
 function writePins(ids: string[]): void {
   writeFileSync(join(jobsDir, "pins.json"), JSON.stringify(ids));
+}
+
+function writeGroups(groups: object[]): void {
+  writeFileSync(join(jobsDir, "groups.json"), JSON.stringify(groups));
 }
 
 async function run(
@@ -784,6 +841,64 @@ describe("cb bg", () => {
     expect(result.stdout).toContain("agent name: [PAYM-16872] Fix payment");
   });
 
+  it("--devin dry-run shows the devin command without launching", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CB_BG, "--devin", "--dry-run", "WCAG", "Audit", "prompt text"]);
+    expect(result.stdout).toContain("backend: devin");
+    expect(result.stdout).toContain("--permission-mode dangerous -p \"## Task");
+    expect(result.stdout).toContain("agent name: [WCAG] Audit");
+  });
+
+  it("--devin dry-run omits the permission mode when CB_AGENTS_DEVIN_ARGS is empty", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CB_BG, "--devin", "--dry-run", "WCAG", "Audit", "prompt text"], {
+      env: { ...process.env, CB_AGENTS_DEVIN_ARGS: "" },
+    });
+    expect(result.stdout).toContain("-p \"## Task");
+    expect(result.stdout).not.toContain("--permission-mode");
+  });
+
+  it("rejects --dry-run placed after the positionals without launching", async () => {
+    const { execaSync } = await import("execa");
+    try {
+      execaSync("bash", [CB_BG, "WCAG", "name", "prompt", "--dry-run"]);
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("must come before CATEGORY");
+      expect(err.stdout).not.toContain("Launching");
+    }
+  });
+
+  it("rejects --devin placed after the positionals without launching", async () => {
+    const { execaSync } = await import("execa");
+    try {
+      execaSync("bash", [CB_BG, "WCAG", "name", "prompt", "--devin"]);
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("'--devin' must come before CATEGORY");
+      expect(err.stdout).not.toContain("Launching");
+    }
+  });
+
+  it("allows a flag name mentioned mid-prompt", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("bash", [CB_BG, "--dry-run", "WCAG", "name", "explain the --devin flag"]);
+    expect(result.stdout).toContain("prompt: explain the --devin flag");
+  });
+
+  it("--devin still validates the category", async () => {
+    const { execaSync } = await import("execa");
+    try {
+      execaSync("bash", [CB_BG, "--devin", "--dry-run", "BOGUS", "name", "prompt"]);
+      expect.fail("should have thrown");
+    } catch (err: any) {
+      expect(err.exitCode).toBe(1);
+      expect(err.stderr).toContain("unknown category");
+    }
+  });
+
   it("rejects invalid categories", async () => {
     const { execaSync } = await import("execa");
     try {
@@ -820,6 +935,8 @@ async function runDash(
       {
         env: {
           ...process.env,
+          // Keep the developer's ~/.claude dash prefs (hidden columns) out.
+          HOME: mkdtempSync(join(tmpdir(), "cb-agents-test-home-")),
           CB_AGENTS_JOBS_DIR: jobsDir,
           CB_AGENTS_SIDECAR: sidecarPath,
           CB_AGENTS_ARCHIVE_DIR: archiveDir,
@@ -854,6 +971,42 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
+  it("job group unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_GROUPS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("queued-after-job unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_QUEUE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("devin session unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_DEVIN_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("devin CLI subcommand unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [CLI_DEVIN_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("devin needs-input detection unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_DEVIN_INPUT_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("devin prompt wrapping unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DEVIN_PROMPT_WRAP_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
   it("rate-limit segment unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_RATE_TESTS]);
@@ -872,6 +1025,210 @@ describe("dash", () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_REFRESH_TESTS]);
     // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("activity tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_ACTIVITY_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("pause / resume unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PAUSE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("editor copy unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_EDITOR_COPY_TESTS]);
+    // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("editor prompt history unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_EDITOR_HISTORY_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("editor vim mode unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_EDITOR_VIM_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("editor unicode (emoji paste) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_EDITOR_UNICODE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("editor flicker (single refresh per keystroke) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_EDITOR_FLICKER_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("settings menu unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_SETTINGS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("username setting unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_USERNAME_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("group-by picker unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_GROUP_PICKER_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("actions menu unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_ACTIONS_MENU_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("view-mode (sort/group) persistence unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_VIEW_MODE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("PRs tab unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PRS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira client unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [JIRA_CLIENT_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira board unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [JIRA_BOARD_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira tab unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_JIRA_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira tab edit/comments unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_JIRA_EDIT_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira transitions/assignee helper unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [JIRA_CHANGE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira tab transitions/assignee unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_JIRA_CHANGE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira tab modal unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_JIRA_MODAL_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira tab jobs/PRs bridge unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_JIRA_LINKS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira tab prioritise/board ergonomics unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_JIRA_BOARD_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("PR links unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PR_LINKS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("PR link sources and Jira bridge unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PR_LINKS_SOURCES_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("full-name wrap (w) and group-picker name block unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_FULL_NAME_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("original-prompt view (i) and name-column setting unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_NAME_DISPLAY_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("search -term exclusion unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_SEARCH_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("help overlay / search unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_HELP_SEARCH_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("doctor PR-link checks, cache pruning and pr-for tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [CLI_DOCTOR_PRS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("CLI doctor Jira checks and link/unlink/jira-for unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [CLI_DOCTOR_JIRA_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("PR state (checks column, fix job) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PR_STATE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("PR grouping, pr: filter and prs sort unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PR_GROUPING_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("cb-agents-devin-statusline.py passes py_compile", async () => {
+    const { execaSync } = await import("execa");
+    execaSync("python3", ["-m", "py_compile", DEVIN_STATUSLINE]);
+  });
+
+  it("devin statusline unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DEVIN_STATUSLINE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
@@ -914,12 +1271,38 @@ describe("dash", () => {
     expect(rows[1].name).toBe("Zebra");
   });
 
+  it("--sort manual follows order.json", async () => {
+    makeJob("aaaa1111", { name: "Alpha" });
+    makeJob("bbbb2222", { name: "Beta" });
+    makeJob("cccc3333", { name: "Gamma" });
+    writeFileSync(
+      join(jobsDir, "order.json"),
+      JSON.stringify(["cccc3333", "aaaa1111", "bbbb2222"]),
+    );
+
+    const { stdout } = await runDash("--render-json", "--sort", "manual");
+    const rows = JSON.parse(stdout);
+    expect(rows.map((r: any) => r.name)).toEqual(["Gamma", "Alpha", "Beta"]);
+  });
+
   it("filters with fuzzy match", async () => {
     makeJob("aaaa1111", { name: "Fix payment bug" });
     makeJob("bbbb2222", { name: "Slack catchup" });
 
     const { stdout } = await runDash(
       "--render-json", "--filter", "pay",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows).toHaveLength(1);
+    expect(rows[0].name).toBe("Fix payment bug");
+  });
+
+  it("filter excludes -terms", async () => {
+    makeJob("aaaa1111", { name: "Fix payment bug" });
+    makeJob("bbbb2222", { name: "Payment slack sync" });
+
+    const { stdout } = await runDash(
+      "--render-json", "--filter", "pay -slack",
     );
     const rows = JSON.parse(stdout);
     expect(rows).toHaveLength(1);
@@ -1022,6 +1405,47 @@ describe("dash", () => {
     expect(steps[0].indent).toBe(1);
   });
 
+  it("job groups fold their members under a header", async () => {
+    makeJob("grpa1111", {
+      name: "Group member A", createdAt: "2026-06-15T10:00:00.000Z",
+    });
+    makeJob("grpb2222", {
+      name: "Group member B", createdAt: "2026-06-15T11:00:00.000Z",
+    });
+    makeJob("lone3333", {
+      name: "Standalone", createdAt: "2026-06-15T12:00:00.000Z",
+    });
+    writeGroups([{
+      id: "g1234567", name: "My group",
+      created: "2026-06-15T09:00:00.000Z",
+      jobs: ["grpa1111", "grpb2222", "missing99"],
+    }]);
+
+    const { stdout } = await runDash(
+      "--render-json", "--expand-groups",
+    );
+    const rows = JSON.parse(stdout);
+    expect(rows.map((r: any) => r.kind)).toEqual([
+      "job", "jobgroup_header", "jobgroup_member", "jobgroup_member",
+    ]);
+    const header = rows[1];
+    expect(header.id).toBe("jobgroup:g1234567");
+    expect(header.name).toBe("My group");
+    expect(header.expanded).toBe(true);
+    expect(header.member_count).toBe(2);
+    expect(header.member_rows).toBeUndefined();
+    expect(rows[2].id).toBe("grpb2222");
+    expect(rows[2].indent).toBe(1);
+
+    const collapsed = JSON.parse(
+      (await runDash("--render-json")).stdout,
+    );
+    expect(collapsed.map((r: any) => r.kind)).toEqual([
+      "job", "jobgroup_header",
+    ]);
+    expect(collapsed[1].expanded).toBe(false);
+  });
+
   it("category grouping adds section headers", async () => {
     makeJob("wcag1111", {
       name: "[WCAG] Fix a11y",
@@ -1044,7 +1468,7 @@ describe("dash", () => {
       headers.some((h: any) => h.name.includes("WCAG")),
     ).toBe(true);
     expect(
-      headers.every((h: any) => !h.selectable),
+      headers.every((h: any) => h.selectable && h.collapsible),
     ).toBe(true);
   });
 
@@ -1233,10 +1657,10 @@ src = inspect.getsource(mod.Dashboard._handle_key)
 draw = inspect.getsource(mod.Dashboard.draw)
 print("CTRL_R_RENAME=" + str("ch == 18" in src and "_action_rename" in src))
 print("PLAIN_R_REFRESH=" + str('ord("r")' in src and "_action_refresh" in src))
-print("FOOTER=" + str("^R=rename" in draw and " r=rename" not in draw))
+print("FOOTER=" + str("r=refresh" in draw and " r=rename" not in draw))
 print("T_PINS=" + str('ord("t")' in src and "_action_tag" not in src
                       and not hasattr(mod.Dashboard, "_action_tag")))
-print("FOOTER_T=" + str("p/t=pin" in draw and "t=tag" not in draw))
+print("FOOTER_T=" + str("t=pin" in draw and "t=tag" not in draw))
 print("NO_JK=" + str('ord("j")' not in src and 'ord("k")' not in src
                      and "j/k=nav" not in draw))
 print("NO_CTRL_A=" + str(re.search(r"ch == 1\\b", src) is None and "Ctrl-A=all" not in draw
@@ -1299,7 +1723,16 @@ env = dict(os.environ, TERM="xterm-256color", LINES="30", COLUMNS="100",
            CB_AGENTS_JOBS_DIR=jobs, CB_AGENTS_SIDECAR=jobs + "/sidecar.json",
            CB_AGENTS_ARCHIVE_DIR=jobs + "/archive", CB_AGENTS_ARCHIVE_LOG=jobs + "/archive.log")
 def pre():
-    os.login_tty(s)
+    if hasattr(os, "login_tty"):
+        os.login_tty(s)
+    else:
+        import fcntl, termios
+        os.setsid()
+        fcntl.ioctl(s, termios.TIOCSCTTY, 0)
+        for fd in (0, 1, 2):
+            os.dup2(s, fd)
+        if s > 2:
+            os.close(s)
     signal.signal(signal.SIGINT, signal.SIG_IGN)
 p = subprocess.Popen([sys.executable, '${CB_AGENTS_DASH}'], env=env, preexec_fn=pre,
                      close_fds=True, pass_fds=(s,))
@@ -1314,14 +1747,14 @@ def drain():
         except OSError: return
 threading.Thread(target=drain, daemon=True).start()
 t = time.time()
-while time.time() < t + 5 and b"cb agents" not in got[0]: time.sleep(0.1)
+while time.time() < t + 5 and b"1:Jobs" not in got[0]: time.sleep(0.1)
 time.sleep(0.5)
 os.write(m, b"\x03")
 try:
     rc = p.wait(timeout=4)
 except subprocess.TimeoutExpired:
     p.kill(); p.wait(); rc = "TIMEOUT"
-print("PAINTED=" + str(b"cb agents" in got[0]))
+print("PAINTED=" + str(b"1:Jobs" in got[0]))
 print("RC=" + str(rc))
 `]);
     if (stdout.includes("PTY_UNAVAILABLE")) {
@@ -1357,6 +1790,35 @@ print("CTRL_SHIFT_R=" + str(D("[114;6u")))      # ctrl+shift still has ctrl bit
     expect(stdout).toContain("CTRL_SHIFT_R=18");
   });
 
+  it("decode_ctrl_alt_key: Ctrl+Alt+letter from ESC-prefixed byte / CSI-u / modifyOtherKeys → control byte", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+D = mod.Dashboard.decode_ctrl_alt_key
+print("ESC_BYTE=" + str(D("\\x0e")))
+print("CSI_U=" + str(D("[110;7u")))
+print("CSI_U_UPPER=" + str(D("[78;7u")))
+print("MODOTHER=" + str(D("[27;7;110~")))
+print("SHIFT_ALT_CTRL=" + str(D("[110;8u")))
+print("CTRL_ONLY=" + repr(D("[110;5u")))
+print("ALT_ONLY=" + repr(D("[110;3u")))
+print("ALT_B=" + repr(D("b")))
+print("EMPTY=" + repr(D("")))
+`]);
+    expect(stdout).toContain("ESC_BYTE=14");
+    expect(stdout).toContain("CSI_U=14");
+    expect(stdout).toContain("CSI_U_UPPER=14");
+    expect(stdout).toContain("MODOTHER=14");
+    expect(stdout).toContain("SHIFT_ALT_CTRL=14");
+    expect(stdout).toContain("CTRL_ONLY=None");
+    expect(stdout).toContain("ALT_ONLY=None");
+    expect(stdout).toContain("ALT_B=None");
+    expect(stdout).toContain("EMPTY=None");
+  });
+
   it("_handle_key: Ctrl-R triggers rename as raw byte 18 AND via CSI-u escape", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
@@ -1369,10 +1831,12 @@ def make(escape_seq=""):
     calls = []
     d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
                               scr=None, flash_msg="")
+    d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._read_escape_seq = lambda: escape_seq
     d._action_rename = lambda: calls.append("rename")
     d._jump_cursor = lambda n: calls.append(("jump", n))
     d.decode_csi_key = mod.Dashboard.decode_csi_key
+    d.decode_ctrl_alt_key = mod.Dashboard.decode_ctrl_alt_key
     d.decode_csi_arrow = mod.Dashboard.decode_csi_arrow
     d._handle_key = types.MethodType(mod.Dashboard._handle_key, d)
     return d, calls
@@ -1439,18 +1903,18 @@ spec.loader.exec_module(mod)
 hdr = "".join(l for l, _, _ in mod.HEADER_SEGMENTS)
 print("HEADER=" + hdr)
 checks = [
-    (0, None), (7, None),          # Sel / ID: not sortable
-    (16, "state"), (25, "date"),
-    (40, "age"), (46, "mem"),        # Age and Mem sortable
-    (51, None),                    # Pin not sortable
-    (56, "category"), (68, "name"),
+    (0, None), (1, None), (10, None),  # Icon / Sel / ID: not sortable
+    (19, "state"), (28, "date"),
+    (43, "age"), (48, "run"), (54, "mem"),  # Age, Run and Mem sortable
+    (59, None), (62, "prs"),       # Pin not sortable; PRs sorts by first PR
+    (71, "category"), (84, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=  Sel ID       State    Date/Time       Age   Mem Pin Category     Name",
+      "HEADER=I    Sel ID       State    Date/Time       Age  Run   Mem Pin PRs      Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -1468,15 +1932,16 @@ for label, key, _ in mod.HEADER_SEGMENTS:
     offs[label.strip() or "margin"] = pos
     pos += len(label)
 row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
-       "age": "<1d", "mem": "42M", "category": "PAYM", "pinned": False,
-       "name": "Some job", "indent": 0}
-prefix, state_text, mid, cat_text, name_text = mod.job_row_parts(row, 120)
+       "age": "<1d", "run": "1h05", "mem": "42M", "category": "PAYM",
+       "pinned": False, "name": "Some job", "indent": 0}
+prefix, state_text, mid, cat_text, group_text, name_text = mod.job_row_parts(row, 120)
 full = prefix + state_text + mid + cat_text + name_text
 ok = (
     len(prefix) == offs["State"]
     and full.index("done") == offs["State"]
     and full.index("26-07-30 14:32") == offs["Date/Time"]
     and full.index("<1d") == offs["Age"] + 1   # 3-char age right-aligned in 4
+    and full.index("1h05") == offs["Run"]      # 4-char run fills its 4-wide field
     and full.index("42M") == offs["Mem"] + 2   # 3-char mem right-aligned in 5
     and full.index("[PAYM]") == offs["Category"]
     and full.index("Some job") == offs["Name"]
@@ -1485,6 +1950,140 @@ print("ROW_ALIGN=" + str(ok))
 print("ROW=" + full)
 `]);
     expect(stdout).toContain("ROW_ALIGN=True");
+  });
+
+  it("devin rows put the cloud glyph in the left margin without shifting columns", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+G = mod.DEVIN_GLYPH
+base = {"kind": mod.ROW_JOB, "id": "job-aaaa1111", "state": "done",
+        "date_display": "26-07-30 14:32", "age": "<1d", "mem": "42M",
+        "category": "ZZZZ", "pinned": False, "name": "Some job", "indent": 0}
+dev = dict(base, backend="devin")
+cla = dict(base, backend="claude")
+dp = mod.job_row_parts(dev, 120)
+cp = mod.job_row_parts(cla, 120)
+dind = mod.job_row_parts(dict(dev, indent=1), 120)[0]
+dplain = mod.format_row_plain(dev)
+cplain = mod.format_row_plain(cla)
+print("A=" + str(dp[0].startswith("   " + G)))
+print("B=" + str(mod.display_width(dp[0]) == mod.display_width(cp[0])))
+print("C=" + str(dp[1:] == cp[1:]))
+print("D=" + str(dplain.startswith("   " + G) and cplain.startswith("     ") and mod.display_width(dplain) == mod.display_width(cplain)))
+print("E=" + str(dind.startswith("   " + "    " + G)))
+print("H=" + str(mod.job_row_parts(dev, 120, {"icon"})[0].startswith(G)
+                 and mod.format_row_plain(dev, hidden={"icon"}).startswith(G)))
+print("F=" + str(mod.display_width("📌") == 2 and mod.display_width(G) == 2 and mod.display_width("  ") == 2))
+`]);
+    for (const k of ["A", "B", "C", "D", "E", "F", "H"]) expect(stdout).toContain(k + "=True");
+  });
+
+  it("icon column: icon_cell normalises every palette emoji and default to 2 chars / 2 cells", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+VS = "\\ufe0f"
+emojis = [e for _, items in mod.EMOJI_PALETTE for e, _ in items]
+bad = []
+for e in emojis + list(mod._DEFAULT_TAG_ICONS.values()):
+    c = mod.icon_cell(e)
+    if not (len(c) == 2 and c[1] == VS and c != "  " and mod.display_width(c[0]) in (1, 2)):
+        bad.append(e)
+print("BAD=" + repr(bad))
+print("NODUP=" + str(len(emojis) == len(set(emojis))))
+print("DEFAULTS_IN_PALETTE=" + str(all(v in emojis for v in mod._DEFAULT_TAG_ICONS.values())))
+print("BIG=" + str(len(emojis) >= 200))
+import unicodedata
+print("WIDE=" + str(all(unicodedata.east_asian_width(e[0]) in ("W", "F")
+                        for e in emojis + list(mod._DEFAULT_TAG_ICONS.values()))))
+print("NARROW=" + str(mod.icon_cell("\u26a0" + VS) == "  "))
+print("EMPTY=" + str(mod.icon_cell("") == "  "))
+print("ZWJ=" + str(mod.icon_cell("\\U0001F468\u200d\\U0001F4BB") == "  "))
+print("FIRE=" + str(mod.icon_cell("\\U0001F525") == "\\U0001F525" + VS))
+print("CLOUD=" + str(mod.icon_cell("\u2601" + VS) == "  "))
+`]);
+    expect(stdout).toContain("BAD=[]");
+    for (const k of ["NODUP", "DEFAULTS_IN_PALETTE", "BIG", "WIDE", "NARROW", "EMPTY", "ZWJ", "FIRE", "CLOUD"]) {
+      expect(stdout).toContain(k + "=True");
+    }
+  });
+
+  it("tag icons persist as overrides and load back", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, json, tempfile
+from pathlib import Path
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+tmp = Path(tempfile.mkdtemp()) / "sub" / "aiw-tag-icons.json"
+mod.TAG_ICONS_FILE = tmp
+print("MISSING=" + str(mod._load_tag_icons() == {}))
+saved = {"PAYM": "", "FOO": "\\U0001F680"}
+mod._save_tag_icons(saved)
+print("FILE=" + str(json.loads(tmp.read_text()) == saved))
+print("LOAD=" + str(mod._load_tag_icons() == saved))
+tmp.write_text(json.dumps({"A": "\\U0001F468\u200d\\U0001F4BB", "B": 5, "C": "abc", "D": "\\U0001F680", "E": "", "X": "\u2601" + "\ufe0f"}))
+print("FILTER=" + str(mod._load_tag_icons() == {"D": "\\U0001F680", "E": ""}))
+tmp.write_text("{not json")
+print("CORRUPT=" + str(mod._load_tag_icons() == {}))
+tmp.write_text("[1, 2]")
+print("NOTDICT=" + str(mod._load_tag_icons() == {}))
+`]);
+    for (const k of ["MISSING", "FILE", "LOAD", "FILTER", "CORRUPT", "NOTDICT"]) {
+      expect(stdout).toContain(k + "=True");
+    }
+  });
+
+  it("icon column renders the tag icon and hides with the icon column", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+VS = "\\ufe0f"
+mod.TAG_ICONS["FOO"] = "\\U0001F680"
+row = {"kind": mod.ROW_JOB, "id": "job-aaaa1111", "state": "done",
+       "date_display": "26-07-30 14:32", "age": "<1d", "mem": "42M",
+       "category": "FOO", "pinned": False, "name": "Some job", "indent": 0}
+rocket = "\\U0001F680" + VS + " "
+print("PARTS=" + str(mod.job_row_parts(row, 120)[0].startswith(rocket)))
+print("PARTS_HIDDEN=" + str(mod.job_row_parts(row, 120, {"icon"})[0].startswith("  ")
+                            and "\\U0001F680" not in mod.job_row_parts(row, 120, {"icon"})[0]))
+print("PLAIN=" + str(mod.format_row_plain(row).startswith(rocket)))
+print("PLAIN_HIDDEN=" + str(mod.format_row_plain(row, hidden={"icon"}).startswith("  ")))
+chain = {"kind": mod.ROW_CHAIN_HEADER, "category": "FOO", "name": "x", "expanded": True,
+         "step_count": 2, "total": 2, "summary": "done"}
+print("CHAIN=" + str(mod.format_row_plain(chain).startswith(rocket)))
+group = {"kind": mod.ROW_GROUP_HEADER, "name": "Today"}
+print("GROUP=" + str(mod.format_row_plain(group) == "   Today"
+                     and mod.format_row_plain(group, hidden={"icon"}) == "Today"))
+`]);
+    for (const k of ["PARTS", "PARTS_HIDDEN", "PLAIN", "PLAIN_HIDDEN", "CHAIN", "GROUP"]) {
+      expect(stdout).toContain(k + "=True");
+    }
+  });
+
+  it("icon column and tag-icon settings are wired into the dash", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, inspect
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+print("MENU=" + str("Customize tag icons" in inspect.getsource(mod.Dashboard._action_settings)))
+print("HIDEABLE=" + str(mod.HIDEABLE_COLUMNS[0][0] == "icon"))
+print("SEGMENT=" + str(mod.HEADER_SEGMENTS[0] == ("I  ", None, "icon")))
+`]);
+    for (const k of ["MENU", "HIDEABLE", "SEGMENT"]) expect(stdout).toContain(k + "=True");
   });
 
   it("AIW (blue), PR (magenta) and C (black on white) categories have dedicated colours in dash and CLI list", async () => {
@@ -1569,23 +2168,29 @@ class FakeDash:
     zombie_mode = False
     hidden_columns = set()
     def _rebuild_rows(self): self.rebuilt = True
+    def _persist_view_mode(self): pass
     def _clamp_scroll(self): pass
     def _move_cursor(self, d): pass
+    scr = types.SimpleNamespace(getmaxyx=lambda: (40, 120))
+    def _row_height(self, ri, w): return 1
+    def _name_overflows(self, row, w): return False
     def _enter_job(self): self.entered = True
+    def _keylog(self, msg): pass
     _is_wheel_down = mod.Dashboard._is_wheel_down
     _BUTTON_BITS = mod.Dashboard._BUTTON_BITS
+    _show_group_column = mod.Dashboard._show_group_column
 
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
 
-# Click x=68 (Name column) on the header row (y=2)
-fake._on_mouse(68, 2, curses.BUTTON1_CLICKED)
+# Click x=90 (Name column) on the header row (y=3)
+fake._on_mouse(90, 3, curses.BUTTON1_CLICKED)
 print("SORT_IDX=" + mod.SORT_MODES[fake.sort_idx])
 print("REBUILT=" + str(fake.rebuilt))
 print("ENTERED_AFTER_HEADER=" + str(fake.entered))
 
-# Click the first job row (y=4)
-fake._on_mouse(30, 4, curses.BUTTON1_CLICKED)
+# Click the first job row (y=5)
+fake._on_mouse(30, 5, curses.BUTTON1_CLICKED)
 print("ENTERED_AFTER_ROW=" + str(fake.entered))
 print("CURSOR=" + str(fake.cursor))
 `]);
@@ -1610,10 +2215,12 @@ spec.loader.exec_module(mod)
 
 row = {"id": "pinme111", "kind": "job", "selectable": True}
 
-class FakeDash:
+class FakeDash(mod.Dashboard):
     jobs_dir = Path('${jobsDir}')
+    jobs = []
     pins = []
     pin_set = set()
+    groups = []
     selected = set()
     rows = [row]
     cursor = 0
@@ -1621,10 +2228,10 @@ class FakeDash:
     def _get_action_ids(self): return ["pinme111"]
     def _resolve_ids(self, ids): return ids
     def _clamp_scroll(self): pass
-    def reload(self): pass
+    def _apply_state(self, pins=None, current=None, groups=None):
+        self.pins, self.pin_set = list(pins), set(pins)
 
-fake = FakeDash()
-fake._action_pin = types.MethodType(mod.Dashboard._action_pin, fake)
+fake = FakeDash.__new__(FakeDash)
 fake._action_pin()
 print("PINS=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
 print("FLASH=" + fake.flash_msg)
@@ -1666,6 +2273,8 @@ class FakeDash(mod.Dashboard):
         self.rows = [row]
         self.cursor = 0
         self.flash_msg = ""
+        self.jobs = []
+        self.groups = []
         self.reload()
     def _get_action_ids(self): return ["tier0001"]
     def _resolve_ids(self, ids): return ids
@@ -1789,6 +2398,85 @@ print("NO_RM=" + str('"rm"' not in src and "subprocess" not in src))
     expect(stdout).toContain("NO_RM=True");
   });
 
+  it("? help overlay scrolls when the terminal is too short", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util, curses
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+curses.color_pair = lambda n: 0
+
+class FakeScr:
+    def __init__(self, h, w): self.hw = (h, w)
+    def getmaxyx(self): return self.hw
+    def erase(self): pass
+    def refresh(self): pass
+
+class FakeDash(mod.Dashboard):
+    def __init__(self, h, keys):
+        self.scr = FakeScr(h, 100)
+        self.keys = list(keys)
+        self.frames = []
+    def _disable_mouse(self): pass
+    def _enable_mouse(self): pass
+    def _safe_addstr(self, y, x, text, attr=0):
+        if y == 0 and x == 0: self.frames.append([])
+        self.frames[-1].append((y, x, text))
+    def _getch(self): return self.keys.pop(0)
+
+def run(h, keys):
+    d = FakeDash(h, keys)
+    d._show_help()
+    return d
+
+def rows(frame, lo=3, hi=10):
+    return [t for (y, x, t) in frame if lo <= y <= hi]
+
+total = sum(len(k) + 2 for _, k in mod.Dashboard.HELP_SECTIONS) - 1
+
+d = run(12, [ord("q")])
+f = d.frames[0]
+print("F1_TABS=" + str(any("Tabs" in t for t in rows(f))))
+print("F1_NO_ELSEWHERE=" + str(not any("Elsewhere" in t for t in rows(f))))
+print("F1_FOOTER=" + str(any(y == 11 and "scroll" in t for (y, x, t) in f)))
+print("F1_IND=" + str(any(y == 0 and "/" in t and str(total) in t for (y, x, t) in f)))
+
+d = run(13, [curses.KEY_END, ord("q")])
+f = d.frames[-1]
+print("END_ELSEWHERE=" + str(any("Elsewhere" in t for t in rows(f, 3, 11))))
+print("END_QESC=" + str(any("q / Esc" in t for t in rows(f, 3, 11))))
+print("END_NO_TABS=" + str(not any("Tabs" in t for t in rows(f, 3, 11))))
+
+d = run(12, [curses.KEY_END, curses.KEY_HOME, ord("q")])
+print("HOME_TABS=" + str(any("Tabs" in t for t in rows(d.frames[-1]))))
+
+d = run(12, [curses.KEY_DOWN, curses.KEY_DOWN, ord("q")])
+print("DOWN_ROW3=" + str(any(y == 3 and "[ / ]" in t for (y, x, t) in d.frames[-1])))
+
+d = run(130, [ord("q")])
+f = d.frames[0]
+print("FIT_FOOTER=" + str(any(y == 129 and t.startswith(" / search · Press any key to close") for (y, x, t) in f)))
+print("FIT_NO_IND=" + str([t for (y, x, t) in f if y == 0] == [" Keyboard shortcuts"]))
+
+scroll_keys = [curses.KEY_DOWN, curses.KEY_UP, curses.KEY_NPAGE, curses.KEY_PPAGE,
+               ord("j"), ord("k"), ord(" "), ord("b"), ord("g"), ord("G"),
+               curses.KEY_RESIZE, ord("x")]
+d = run(12, scroll_keys)
+print("SCROLL_KEYS_LEFT=" + str(len(d.keys)))
+d = run(12, [ord("q"), ord("z")])
+print("Q_KEYS_LEFT=" + str(len(d.keys)))
+`]);
+    for (const m of [
+      "F1_TABS=True", "F1_NO_ELSEWHERE=True", "F1_FOOTER=True", "F1_IND=True",
+      "END_ELSEWHERE=True", "END_QESC=True", "END_NO_TABS=True", "HOME_TABS=True",
+      "DOWN_ROW3=True", "FIT_FOOTER=True", "FIT_NO_IND=True",
+      "SCROLL_KEYS_LEFT=0", "Q_KEYS_LEFT=1",
+    ]) {
+      expect(stdout).toContain(m);
+    }
+  });
+
   it("_action_new_job: single prompt step; [CAT] prefix sets category; direct claude --bg launch", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
@@ -1852,6 +2540,7 @@ class FakeDash(mod.Dashboard):
         self.cursor = 0; self.scroll = 0; self.flash_msg = ""
         self.zombie_mode = False
         self.reload()
+    def draw(self): pass
 
 # Fake claude --bg: create the job dir the way the daemon would.
 _real_run = mod.subprocess.run
@@ -1946,6 +2635,8 @@ spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 mod.curses.curs_set = lambda *_: None
+mod.curses.nonl = lambda *_: None
+mod.curses.nl = lambda *_: None
 
 class FakeScr:
     def __init__(self, keys): self.keys = list(keys)
@@ -1963,9 +2654,13 @@ def run_editor(keys, multiline=True, initial=""):
     d._getch = types.MethodType(mod.Dashboard._getch, d)
     d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
     d._draw_editor = lambda *a, **k: flashes.append(d.flash_msg)
+    d._keylog = lambda *a, **k: None
+    d.decode_csi_key = mod.Dashboard.decode_csi_key
     d._confirm = lambda *a, **k: True
+    d._disable_mouse = lambda: None
+    d._enable_mouse = lambda: None
     d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
-    out = d._edit_text("t", multiline=multiline, initial=initial, allow_empty=True)
+    out = d._edit_text("t", multiline=multiline, initial=initial, allow_empty=True, editor_mode="normal")
     return out, [f for f in flashes if f]
 
 def typed(text): return [ord(c) for c in text]
@@ -1977,14 +2672,14 @@ def esc(*bytes_): return [ESC, *bytes_, -1]
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
 import curses
-print("ESC_DEL=" + repr(run_editor(typed("hello big world") + esc(0x7f) + [10])[0]))
-print("ESC_BS=" + repr(run_editor(typed("hello big world") + esc(0x08) + [10])[0]))
-print("ESC_KEYBS=" + repr(run_editor(typed("hello big world") + esc(curses.KEY_BACKSPACE) + [10])[0]))
-print("CTRL_W=" + repr(run_editor(typed("hello big world") + [23, 23, 10])[0]))
+print("ESC_DEL=" + repr(run_editor(typed("hello big world") + esc(0x7f) + [13])[0]))
+print("ESC_BS=" + repr(run_editor(typed("hello big world") + esc(0x08) + [13])[0]))
+print("ESC_KEYBS=" + repr(run_editor(typed("hello big world") + esc(curses.KEY_BACKSPACE) + [13])[0]))
+print("CTRL_W=" + repr(run_editor(typed("hello big world") + [23, 23, 13])[0]))
 # alt-backspace must NOT be taken as a lone Esc (which would cancel → None)
-print("NOT_CANCELLED=" + str(run_editor(typed("abc") + esc(curses.KEY_BACKSPACE) + [10])[0] is not None))
+print("NOT_CANCELLED=" + str(run_editor(typed("abc") + esc(curses.KEY_BACKSPACE) + [13])[0] is not None))
 # an unknown sequence is reported, not swallowed silently
-out, flashes = run_editor(typed("abc") + esc(*b"[1;7Z") + [10])
+out, flashes = run_editor(typed("abc") + esc(*b"[1;7Z") + [13])
 print("UNKNOWN_FLASH=" + (flashes[-1] if flashes else ""))
 print("UNKNOWN_KEEPS_TEXT=" + repr(out))
 print("DELETE_WORD_FN=" + repr(mod.delete_word_left("one two  ", 9)))
@@ -2004,7 +2699,7 @@ print("DELETE_WORD_FN=" + repr(mod.delete_word_left("one two  ", 9)))
     const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
 # Type "abc def", jump to line start, insert "X", jump to end, insert "Y".
 def probe(start_seq, end_seq):
-    keys = typed("abc def") + esc(*start_seq) + typed("X") + esc(*end_seq) + typed("Y") + [10]
+    keys = typed("abc def") + esc(*start_seq) + typed("X") + esc(*end_seq) + typed("Y") + [13]
     return run_editor(keys)[0]
 print("CMD=" + repr(probe(b"[1;9D", b"[1;9C")))
 print("SHIFT=" + repr(probe(b"[1;2D", b"[1;2C")))
@@ -2012,8 +2707,8 @@ print("RAW_HOME_END=" + repr(probe(b"[H", b"[F")))
 print("SS3_HOME_END=" + repr(probe(b"OH", b"OF")))
 print("VT_HOME_END=" + repr(probe(b"[1~", b"[4~")))
 # alt-left is still a word move: from the end, alt-left lands before "def"
-print("ALT_WORD=" + repr(run_editor(typed("abc def") + esc(*b"[1;3D") + typed("X") + [10])[0]))
-print("META_B=" + repr(run_editor(typed("abc def") + esc(ord("b")) + typed("X") + [10])[0]))
+print("ALT_WORD=" + repr(run_editor(typed("abc def") + esc(*b"[1;3D") + typed("X") + [13])[0]))
+print("META_B=" + repr(run_editor(typed("abc def") + esc(ord("b")) + typed("X") + [13])[0]))
 `]);
     expect(stdout).toContain("CMD='Xabc defY'");
     expect(stdout).toContain("SHIFT='Xabc defY'");
@@ -2028,14 +2723,14 @@ print("META_B=" + repr(run_editor(typed("abc def") + esc(ord("b")) + typed("X") 
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
 def nl(seq_keys):
-    return run_editor(typed("one") + seq_keys + typed("two") + [10])[0]
+    return run_editor(typed("one") + seq_keys + typed("two") + [13])[0]
 print("CSI_U=" + repr(nl(esc(*b"[13;2u"))))
 print("XTERM=" + repr(nl(esc(*b"[27;2;13~"))))
 print("ESC_CR=" + repr(nl(esc(13))))
 print("CTRL_N=" + repr(nl([14])))
-print("ENTER_SUBMITS=" + repr(run_editor(typed("one") + [10] + typed("ignored"))[0]))
+print("ENTER_SUBMITS=" + repr(run_editor(typed("one") + [13] + typed("ignored"))[0]))
 # single-line editors never take a newline
-print("SINGLE_LINE=" + repr(run_editor(typed("one") + esc(*b"[13;2u") + typed("two") + [10], multiline=False)[0]))
+print("SINGLE_LINE=" + repr(run_editor(typed("one") + esc(*b"[13;2u") + typed("two") + [13], multiline=False)[0]))
 `]);
     expect(stdout).toContain("CSI_U='one\\ntwo'");
     expect(stdout).toContain("XTERM='one\\ntwo'");
@@ -2056,8 +2751,8 @@ print("ROWS=" + repr(rows))
 print("FINALS=" + repr([f for _, _, f in segs]))
 print("EMPTY=" + repr(mod.wrap_segments("", 10)))
 # cursor at the wrap point belongs to the next visual row, col 0
-print("CUR_AT_BREAK=" + repr(mod.cursor_rowcol(segs, 10)))
-print("CUR_END=" + repr(mod.cursor_rowcol(segs, len(buf))))
+print("CUR_AT_BREAK=" + repr(mod.cursor_rowcol(buf, segs, 10)))
+print("CUR_END=" + repr(mod.cursor_rowcol(buf, segs, len(buf))))
 # visual up/down keep the column and clamp to the row length
 print("DOWN_FROM_0=" + str(mod.visual_down(buf, 2, 10)))       # "the quick " -> "brown fox " col 2
 print("UP_FROM_ROW1=" + str(mod.visual_up(buf, 12, 10)))       # back to row 0 col 2
@@ -2071,11 +2766,15 @@ def run_wide(keys):
     d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
     d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
     d._draw_editor = lambda *a, **k: None
+    d._keylog = lambda *a, **k: None
+    d.decode_csi_key = mod.Dashboard.decode_csi_key
     d._confirm = lambda *a, **k: True
+    d._disable_mouse = lambda: None
+    d._enable_mouse = lambda: None
     d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
     return d._edit_text("t", multiline=True, allow_empty=True)
 # type 25 chars, Home (line start), ↓ (to visual row 2), insert "|"
-out = run_wide(typed("the quick brown fox jumps") + [curses.KEY_HOME, curses.KEY_DOWN] + typed("|") + [10])
+out = run_wide(typed("the quick brown fox jumps") + [curses.KEY_HOME, curses.KEY_DOWN] + typed("|") + [13])
 print("EDIT_DOWN=" + repr(out))
 `]);
     expect(stdout).toContain("ROWS=['the quick ', 'brown fox ', 'jumps', 'xxxxxxxxxx', 'xx', 'end']");
@@ -2137,22 +2836,26 @@ def run_ac(keys):
     d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
     d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
     d._draw_editor = lambda *a, **k: popups.append(d._ac)
+    d._keylog = lambda *a, **k: None
+    d.decode_csi_key = mod.Dashboard.decode_csi_key
     d._confirm = lambda *a, **k: True
+    d._disable_mouse = lambda: None
+    d._enable_mouse = lambda: None
     d._edit_text = types.MethodType(mod.Dashboard._edit_text, d)
     out = d._edit_text("t", multiline=True, allow_empty=True, complete_slash=True)
     return out, popups
-out, popups = run_ac(typed("/rev") + [9] + typed("https://x") + [10])
+out, popups = run_ac(typed("/rev") + [9] + typed("https://x") + [13])
 print("TAB_ACCEPT=" + repr(out))
 print("POPUP_SHOWN=" + repr(popups[4]))                # after typing "/rev"
 print("POPUP_GONE_AFTER=" + str(popups[5] is None))    # cursor now past the word
-out, _ = run_ac(typed("/re") + [curses.KEY_DOWN, 10] + typed("x") + [10])
+out, _ = run_ac(typed("/re") + [curses.KEY_DOWN, 13] + typed("x") + [13])
 print("ENTER_PICKS_SECOND=" + repr(out))
-out, _ = run_ac(typed("/review-pr") + [10])
+out, _ = run_ac(typed("/review-pr") + [13])
 print("ENTER_EXACT_SUBMITS=" + repr(out))
-out, popups = run_ac(typed("/re") + esc() + typed("x") + [10])
+out, popups = run_ac(typed("/re") + esc() + typed("x") + [13])
 print("ESC_HIDES_NOT_CANCELS=" + repr(out))
 print("HIDDEN_POPUP=" + str(popups[4] is None))
-out, popups = run_ac(typed("fix /re") + [10])
+out, popups = run_ac(typed("fix /re") + [13])
 print("NO_POPUP_MID_TEXT=" + str(all(p_ is None for p_ in popups)) + " " + repr(out))
 `]);
     expect(stdout).toContain("DISCOVER=['cb:review', 'cb:ship', 'dirname-only', 'qc', 'review-pr', 'user-skill']");
@@ -2225,6 +2928,7 @@ class FakeDash:
     resume_file = "${resumeFile}"
     handoff_exit = False
     scr = None
+    def _keylog(self, msg): pass
 fake = FakeDash()
 fake._open_in_claude = types.MethodType(mod.Dashboard._open_in_claude, fake)
 fake._open_in_claude(row)
@@ -2263,6 +2967,7 @@ class FakeDash:
     scr = None
     rows = [row]
     cursor = 0
+    def _keylog(self, msg): pass
 fake = FakeDash()
 fake._open_in_claude = types.MethodType(mod.Dashboard._open_in_claude, fake)
 fake._enter_job = types.MethodType(mod.Dashboard._enter_job, fake)
@@ -2321,6 +3026,37 @@ print("HANDOFF=" + str(fake.handoff_exit))
     const result = execaSync("bash", [wrapperScript]);
     expect(result.stdout).toContain("DASHBOARD_RESTORED");
     expect(existsSync(markerFile)).toBe(true);
+  });
+  it("real wrapper loop evals a $'…' hand-off command and re-selects the token", async () => {
+    // Hand-off commands carry the wrapped Devin prompt, which is
+    // multi-line; the dash quotes it as $'…' so line 1 of the resume
+    // file stays one line. The real scripts/cb-agents loop must eval
+    // that form intact and pass line 2 back as --select.
+    const { execaSync } = await import("execa");
+    const markerFile = join(fixtureDir, "marker-ansi-c.txt");
+    const fakeDash = join(fixtureDir, "fake-dash-ansi-c.py");
+    writeFileSync(fakeDash, [
+      "import sys, os",
+      `resume_file = ""`,
+      `for i, arg in enumerate(sys.argv):`,
+      `    if arg == "--resume-file" and i + 1 < len(sys.argv):`,
+      `        resume_file = sys.argv[i + 1]`,
+      `marker = "${markerFile}"`,
+      `if not os.path.exists(marker):`,
+      `    with open(resume_file, "w") as f:`,
+      `        f.write("printf '%s' $'## Task\\\\n\\\\nfix it\\\\n' > " + marker + "\\n")`,
+      `        f.write("devin:latest:AIW\\n")`,
+      `    sys.exit(42)`,
+      `print("DASHBOARD_RESTORED argv=" + " ".join(sys.argv[1:]))`,
+      `sys.exit(0)`,
+    ].join("\n"));
+
+    const result = execaSync("bash", [CB_AGENTS, "dash"], {
+      env: { ...process.env, CB_AGENTS_DASH_BIN: fakeDash },
+    });
+    expect(result.stdout).toContain("DASHBOARD_RESTORED");
+    expect(result.stdout).toContain("--select devin:latest:AIW");
+    expect(readFileSync(markerFile, "utf8")).toBe("## Task\n\nfix it\n");
   });
 });
 
@@ -2811,6 +3547,7 @@ def make(handler):
     calls = []
     d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
                               scr=None, flash_msg="")
+    d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._action_refresh = lambda: calls.append("refresh")
     d._handle = types.MethodType(handler, d)
     return d, calls
@@ -2888,13 +3625,26 @@ describe("dash chain header glyph", () => {
     const lines = stdout.split("\n");
     const header = lines.find((l) => l.includes("Alpha (2/2 steps"));
     expect(header).toBeDefined();
-    expect(header).toContain("▾ ⛓️ ");
-    expect(header).not.toContain("⛓️⛓️");
+    expect(header).toContain("▾ ⛓ ");
+    expect(header).not.toContain("⛓⛓");
     const steps = lines.filter((l) => /Alpha \[\d\/2\]/.test(l));
     expect(steps).toHaveLength(2);
-    for (const s of steps) expect(s).toContain("⛓️⛓️⛓️⛓️⛓️");
+    for (const s of steps) expect(s).toContain("⛓⛓⛓⛓⛓");
     const plain = lines.find((l) => l.includes("Plain job"));
-    expect(plain).not.toContain("⛓️");
+    expect(plain).not.toContain("⛓");
+  });
+
+  it("chain glyphs use text presentation (no VS16) so wcwidth matches the terminal", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import importlib.util
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+gs = (mod.CHAIN_HEADER_GLYPH, mod.CHAIN_CATEGORY_GLYPH)
+print("OK=" + str(all("\\ufe0f" not in g for g in gs) and mod.display_width(mod.CHAIN_CATEGORY_GLYPH) == 5 and mod.display_width(mod.CHAIN_HEADER_GLYPH) == 1))
+`]);
+    expect(stdout).toContain("OK=True");
   });
 });
 

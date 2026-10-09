@@ -1,0 +1,391 @@
+{
+  "fields": {
+    "issuetype": {
+      "required": true,
+      "schema": {
+        "type": "issuetype",
+        "system": "issuetype"
+      },
+      "name": "Issue Type",
+      "key": "issuetype",
+      "operations": [],
+      "allowedValues": [
+        {
+          "id": "6",
+          "name": "Epic",
+          "subtask": false,
+          "hierarchyLevel": 1
+        }
+      ]
+    },
+    "parent": {
+      "required": false,
+      "schema": {
+        "type": "issuelink",
+        "system": "parent"
+      },
+      "name": "Parent",
+      "key": "parent",
+      "hasDefaultValue": false,
+      "operations": [
+        "set"
+      ]
+    },
+    "summary": {
+      "required": true,
+      "schema": {
+        "type": "string",
+        "system": "summary"
+      },
+      "name": "Summary",
+      "key": "summary",
+      "operations": [
+        "set"
+      ]
+    },
+    "description": {
+      "required": false,
+      "schema": {
+        "type": "string",
+        "system": "description"
+      },
+      "name": "Description",
+      "key": "description",
+      "operations": [
+        "set"
+      ]
+    },
+    "assignee": {
+      "required": false,
+      "schema": {
+        "type": "user",
+        "system": "assignee"
+      },
+      "name": "Assignee",
+      "key": "assignee",
+      "operations": [
+        "set"
+      ]
+    },
+    "priority": {
+      "required": false,
+      "schema": {
+        "type": "priority",
+        "system": "priority"
+      },
+      "name": "Priority",
+      "key": "priority",
+      "operations": [
+        "set"
+      ],
+      "allowedValues": [
+        {
+          "name": "Blocker",
+          "id": "1"
+        },
+        {
+          "name": "Critical",
+          "id": "2"
+        },
+        {
+          "name": "Major",
+          "id": "3"
+        },
+        {
+          "name": "Standard",
+          "id": "10000"
+        },
+        {
+          "name": "Minor",
+          "id": "4"
+        },
+        {
+          "name": "Trivial",
+          "id": "5"
+        }
+      ]
+    },
+    "labels": {
+      "required": false,
+      "schema": {
+        "type": "array",
+        "items": "string",
+        "system": "labels"
+      },
+      "name": "Labels",
+      "key": "labels",
+      "operations": [
+        "add",
+        "set",
+        "remove"
+      ]
+    },
+    "customfield_10100": {
+      "required": false,
+      "schema": {
+        "type": "array",
+        "items": "option",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:multicheckboxes",
+        "customId": 10100
+      },
+      "name": "Flagged",
+      "key": "customfield_10100",
+      "operations": [
+        "add",
+        "set",
+        "remove"
+      ],
+      "allowedValues": [
+        {
+          "value": "Impediment",
+          "id": "10000"
+        }
+      ]
+    },
+    "customfield_11659": {
+      "required": false,
+      "schema": {
+        "type": "array",
+        "items": "option",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:multiselect",
+        "customId": 11659
+      },
+      "name": "Quality Check",
+      "key": "customfield_11659",
+      "operations": [
+        "add",
+        "set",
+        "remove"
+      ],
+      "allowedValues": [
+        {
+          "value": "Answer was not understood",
+          "id": "12348"
+        },
+        {
+          "value": "Could be resolved by support tools",
+          "id": "12339"
+        },
+        {
+          "value": "Duplicate",
+          "id": "12401"
+        },
+        {
+          "value": "Incorrect reporter",
+          "id": "12341"
+        },
+        {
+          "value": "Invalid request",
+          "id": "12344"
+        },
+        {
+          "value": "Issue identified but not enough information",
+          "id": "12338"
+        }
+      ]
+    },
+    "customfield_12525": {
+      "required": false,
+      "schema": {
+        "type": "option",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select",
+        "customId": 12525
+      },
+      "name": "Red Alert?",
+      "key": "customfield_12525",
+      "operations": [
+        "set"
+      ],
+      "allowedValues": [
+        {
+          "value": "Yes",
+          "id": "13450"
+        },
+        {
+          "value": "No",
+          "id": "13451"
+        }
+      ]
+    },
+    "customfield_11813": {
+      "required": true,
+      "schema": {
+        "type": "option",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select",
+        "customId": 11813
+      },
+      "name": "Responsibility",
+      "key": "customfield_11813",
+      "operations": [
+        "set"
+      ],
+      "allowedValues": [
+        {
+          "value": "Accounting",
+          "id": "12602"
+        },
+        {
+          "value": "Availability, Rates, and Inventory",
+          "id": "12587"
+        },
+        {
+          "value": "Billing Portal",
+          "id": "12599"
+        },
+        {
+          "value": "Calendar",
+          "id": "12612"
+        },
+        {
+          "value": "Digital Marketing Suite (CB Amplify)",
+          "id": "12584"
+        },
+        {
+          "value": "CB Booking Engine",
+          "id": "12583"
+        },
+        {
+          "value": "Channel Distribution",
+          "id": "12588"
+        },
+        {
+          "value": "Channel Management",
+          "id": "12589"
+        }
+      ]
+    },
+    "customfield_12021": {
+      "required": false,
+      "schema": {
+        "type": "string",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:textfield",
+        "customId": 12021
+      },
+      "name": "Feature Flag",
+      "key": "customfield_12021",
+      "operations": [
+        "set"
+      ]
+    },
+    "customfield_10102": {
+      "required": false,
+      "schema": {
+        "type": "number",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:float",
+        "customId": 10102
+      },
+      "name": "Story Points",
+      "key": "customfield_10102",
+      "operations": [
+        "set"
+      ]
+    },
+    "customfield_10101": {
+      "required": false,
+      "schema": {
+        "type": "array",
+        "items": "string",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:labels",
+        "customId": 10101
+      },
+      "name": "Epic/Theme",
+      "key": "customfield_10101",
+      "operations": [
+        "add",
+        "set",
+        "remove"
+      ]
+    },
+    "customfield_11837": {
+      "required": false,
+      "schema": {
+        "type": "date",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:datepicker",
+        "customId": 11837
+      },
+      "name": "Release Schedule",
+      "key": "customfield_11837",
+      "operations": [
+        "set"
+      ]
+    },
+    "customfield_11996": {
+      "required": false,
+      "schema": {
+        "type": "user",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:userpicker",
+        "customId": 11996
+      },
+      "name": "Escalation Created By",
+      "key": "customfield_11996",
+      "operations": [
+        "set"
+      ]
+    },
+    "customfield_11639": {
+      "required": false,
+      "schema": {
+        "type": "string",
+        "custom": "com.atlassian.jira.plugin.system.customfieldtypes:textarea",
+        "customId": 11639
+      },
+      "name": "Notes for QA",
+      "key": "customfield_11639",
+      "operations": [
+        "set"
+      ]
+    },
+    "customfield_10105": {
+      "required": false,
+      "schema": {
+        "type": "array",
+        "items": "json",
+        "custom": "com.pyxis.greenhopper.jira:gh-sprint",
+        "customId": 10105
+      },
+      "name": "Sprint",
+      "key": "customfield_10105",
+      "operations": [
+        "set"
+      ]
+    },
+    "components": {
+      "required": false,
+      "schema": {
+        "type": "array",
+        "items": "component",
+        "system": "components"
+      },
+      "name": "Components",
+      "key": "components",
+      "operations": [
+        "add",
+        "set",
+        "remove"
+      ],
+      "allowedValues": [
+        {
+          "id": "12498",
+          "name": "Booking Engine"
+        },
+        {
+          "id": "12661",
+          "name": "CBPay"
+        }
+      ]
+    },
+    "timetracking": {
+      "required": false,
+      "schema": {
+        "type": "timetracking",
+        "system": "timetracking"
+      },
+      "name": "Time tracking",
+      "key": "timetracking",
+      "operations": [
+        "set",
+        "edit"
+      ]
+    }
+  }
+}
