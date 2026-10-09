@@ -2103,9 +2103,13 @@ def prepare_rows(
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
     expanded_job_prs=None, pr_titles=None, activity_map=None,
     collapsed_pr_groups=None, collapsed_sections=None, pr_by_url=None,
-    jira_keys=None,
+    jira_keys=None, cluster_groups=True,
 ):
     """Build display rows from raw job data."""
+    if not cluster_groups:
+        folded_groups = None
+    else:
+        folded_groups = groups
     if expanded_chains is None:
         expanded_chains = set()
     if expanded_groups is None:
@@ -2142,7 +2146,7 @@ def prepare_rows(
         member_ids = set(g["jobs"])
         for e in enriched:
             if e["id"] in member_ids:
-                e["grouped"] = group_mode != "state"
+                e["grouped"] = cluster_groups and group_mode != "state"
                 if not e["group_name"]:
                     e["group_name"] = g["name"]
                 if g.get("current"):
@@ -2155,23 +2159,24 @@ def prepare_rows(
 
     if group_mode == "chain":
         rows = _build_chain_rows(
-            enriched, expanded_chains, groups, expanded_groups
+            enriched, expanded_chains, folded_groups, expanded_groups
         )
     elif group_mode == "pr":
         rows = _build_pr_group_rows(
-            enriched, collapsed_pr_groups or set(), groups, expanded_groups,
+            enriched, collapsed_pr_groups or set(), folded_groups,
+            expanded_groups,
             pr_abbrevs or {}, pr_by_url=pr_by_url,
             expanded_chains=expanded_chains,
         )
     elif group_mode in ("category", "date", "state"):
         rows = _build_grouped_rows(
-            enriched, group_mode, groups, expanded_groups,
+            enriched, group_mode, folded_groups, expanded_groups,
             collapsed_sections or set(),
             expanded_chains=expanded_chains,
         )
     else:
         rows = _build_none_rows(
-            enriched, expanded_chains, groups, expanded_groups
+            enriched, expanded_chains, folded_groups, expanded_groups
         )
     return attach_job_pr_rows(
         rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
@@ -3454,6 +3459,17 @@ def _save_pinned_group_modes(modes):
     _save_dash_prefs(prefs)
 
 
+def _load_group_clustering(prefs=None):
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("group_clustering", True)
+    return stored if isinstance(stored, bool) else True
+
+
+def group_column_shown(group_mode, cluster_groups=True):
+    return group_mode in GROUP_COLUMN_MODES or not cluster_groups
+
+
 def _load_view_mode(prefs=None):
     """(sort_key, group_mode) the dashboard last used; defaults when unset/unknown."""
     if prefs is None:
@@ -3462,7 +3478,8 @@ def _load_view_mode(prefs=None):
     group_mode = prefs.get("group_mode")
     group_mode = group_mode if group_mode in GROUP_MODES else GROUP_MODES[0]
     if sort_key not in SORT_MODES or (
-        sort_key == "group" and group_mode not in GROUP_COLUMN_MODES
+        sort_key == "group"
+        and not group_column_shown(group_mode, _load_group_clustering(prefs))
     ):
         sort_key = SORT_MODES[0]
     return sort_key, group_mode
@@ -8848,6 +8865,7 @@ class Dashboard:
                 collapsed_sections=self.collapsed_sections,
                 pr_by_url=self.pr_by_url,
                 jira_keys=self.jira_keys_by_job,
+                cluster_groups=self.group_clustering,
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -8905,7 +8923,10 @@ class Dashboard:
 
     def _show_group_column(self):
         return (
-            GROUP_MODES[getattr(self, "group_idx", 0)] in GROUP_COLUMN_MODES
+            group_column_shown(
+                GROUP_MODES[getattr(self, "group_idx", 0)],
+                getattr(self, "group_clustering", True),
+            )
             and not getattr(self, "zombie_mode", False)
         )
 
