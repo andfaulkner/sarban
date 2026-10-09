@@ -6648,45 +6648,45 @@ class Dashboard:
                 msg = "No tickets match"
             else:
                 msg = "No tickets — press r to sync"
-            self._safe_addstr(4, 0, " " + msg, curses.A_DIM)
+            self._safe_addstr(ROWS_Y, 0, " " + msg, curses.A_DIM)
             return
         slots, has_left, has_right = self._jira_layout(w)
-        avail = h - 5
+        avail = h - ROWS_Y - 1
         now = time.time()
         hits = []
         if has_left:
-            hits.append((2, 3, 0, 1, "hscroll", -1))
+            hits.append((HEADER_Y, SEP_Y, 0, 1, "hscroll", -1))
         if has_right:
-            hits.append((2, 3, w - 1, w, "hscroll", 1))
+            hits.append((HEADER_Y, SEP_Y, w - 1, w, "hscroll", 1))
         for ci, x0, col_w in slots:
             col = columns[ci]
             is_cursor_col = ci == self.jira_col
             if col.get("collapsed"):
                 attr = curses.A_BOLD | (curses.A_UNDERLINE if is_cursor_col else 0)
                 self._safe_addstr(
-                    2, x0, _jira.fit("│%d│" % len(col["cards"]), col_w), attr
+                    HEADER_Y, x0, _jira.fit("│%d│" % len(col["cards"]), col_w), attr
                 )
-                self._safe_addstr(3, x0, "─" * col_w, curses.A_DIM)
-                for y in range(4, 4 + avail):
+                self._safe_addstr(SEP_Y, x0, "─" * col_w, curses.A_DIM)
+                for y in range(ROWS_Y, ROWS_Y + avail):
                     self._safe_addstr(y, x0, "│", curses.A_DIM)
                     self._safe_addstr(y, x0 + col_w - 1, "│", curses.A_DIM)
-                hits.append((2, 3, x0, x0 + col_w, "header", ci))
-                hits.append((4, 4 + avail, x0, x0 + col_w, "strip", ci))
+                hits.append((HEADER_Y, SEP_Y, x0, x0 + col_w, "header", ci))
+                hits.append((ROWS_Y, ROWS_Y + avail, x0, x0 + col_w, "strip", ci))
                 continue
             head = _jira.fit(f"{col['title']} ({len(col['cards'])})", col_w)
             attr = curses.A_BOLD
             if is_cursor_col:
                 attr |= curses.A_UNDERLINE
-            self._safe_addstr(2, x0, head, attr)
-            self._safe_addstr(3, x0, "─" * col_w, curses.A_DIM)
-            hits.append((2, 3, x0, x0 + col_w, "header", ci))
+            self._safe_addstr(HEADER_Y, x0, head, attr)
+            self._safe_addstr(SEP_Y, x0, "─" * col_w, curses.A_DIM)
+            hits.append((HEADER_Y, SEP_Y, x0, x0 + col_w, "header", ci))
             vs = self._jira_card_vscroll(
                 col["id"], col["cards"], is_cursor_col, avail, col_w
             )
             cursor_row = self.jira_row.get(col["id"], 0)
-            y0 = 4
+            y0 = ROWS_Y
             for ri in range(vs, len(col["cards"])):
-                if y0 >= 4 + avail:
+                if y0 >= ROWS_Y + avail:
                     break
                 card = col["cards"][ri]
                 height = self._jira_card_height(card, col_w)
@@ -6702,7 +6702,7 @@ class Dashboard:
                 )
                 lines = ["".join(t for t, _ in seg) for seg in segs]
                 for li, seg in enumerate(segs):
-                    if y0 + li < 4 + avail:
+                    if y0 + li < ROWS_Y + avail:
                         self._jira_draw_card_line(y0 + li, x0, seg, attr, col_w)
                 links = card.get("links") or {}
                 if links.get("prs"):
@@ -6729,7 +6729,7 @@ class Dashboard:
                     rendered = self._jira_expanded_lines(card, col_w)
                     shown = rendered[:_jira.JIRA_EXPAND_LINES]
                     for li, segments in enumerate(shown):
-                        if y_desc + li >= 4 + avail:
+                        if y_desc + li >= ROWS_Y + avail:
                             break
                         self._safe_addstr(
                             y_desc + li, x0, " " * col_w, desc_attr
@@ -6737,7 +6737,7 @@ class Dashboard:
                         self._jira_draw_segments(
                             y_desc + li, x0 + 3, segments, desc_attr, col_w - 3
                         )
-                    if len(rendered) > len(shown) and y_desc + len(shown) < 4 + avail:
+                    if len(rendered) > len(shown) and y_desc + len(shown) < ROWS_Y + avail:
                         self._safe_addstr(
                             y_desc + len(shown), x0,
                             _jira.fit("   … (Enter for the full ticket)", col_w),
@@ -6754,9 +6754,9 @@ class Dashboard:
                 hits.append((y0, y0 + height, x0, x0 + col_w, "card", (ci, ri)))
                 y0 += height
         if has_left:
-            self._safe_addstr(2, 0, "‹", curses.A_BOLD)
+            self._safe_addstr(HEADER_Y, 0, "‹", curses.A_BOLD)
         if has_right:
-            self._safe_addstr(2, w - 1, "›", curses.A_BOLD)
+            self._safe_addstr(HEADER_Y, w - 1, "›", curses.A_BOLD)
         self.jira_hits = hits
 
     def _jira_title_counts(self):
@@ -8566,7 +8566,7 @@ class Dashboard:
 
     def _handle_jira_key(self, ch):
         h, _ = self.scr.getmaxyx()
-        page = max(1, (h - 5) // (1 if self.jira_card_lines == 1 else JIRA_CARD_LINES))
+        page = max(1, (h - ROWS_Y - 1) // (1 if self.jira_card_lines == 1 else JIRA_CARD_LINES))
         if ch == ord("q"):
             return False
         elif ch == ord("c"):
@@ -8679,7 +8679,7 @@ class Dashboard:
             | curses.BUTTON1_PRESSED
             | curses.BUTTON1_DOUBLE_CLICKED
         )
-        if my == 0:
+        if my == TITLE_Y:
             span = self._jira_sort_span
             if bstate & click_mask and span and span[0] <= mx < span[1]:
                 self._jira_cycle_sort()
@@ -8969,7 +8969,7 @@ class Dashboard:
 
     def _clamp_scroll(self):
         h, w = self.scr.getmaxyx()
-        avail = h - 5
+        avail = h - ROWS_Y - 1
         if avail < 1:
             avail = 1
         if not self.rows:
@@ -9201,10 +9201,10 @@ class Dashboard:
             self._jump_cursor(-JUMP_ROWS)
         elif ch == curses.KEY_NPAGE:
             h, _ = self.scr.getmaxyx()
-            self._move_cursor(h - 6)
+            self._move_cursor(h - ROWS_Y - 2)
         elif ch == curses.KEY_PPAGE:
             h, _ = self.scr.getmaxyx()
-            self._move_cursor(-(h - 6))
+            self._move_cursor(-(h - ROWS_Y - 2))
         elif ch == curses.KEY_HOME:
             self.cursor = next(
                 (i for i, r in enumerate(self.rows) if r.get("selectable")), 0
@@ -9327,10 +9327,10 @@ class Dashboard:
             self._jump_cursor(-JUMP_ROWS)
         elif ch == curses.KEY_NPAGE:
             h, _ = self.scr.getmaxyx()
-            self._move_cursor(h - 6)
+            self._move_cursor(h - ROWS_Y - 2)
         elif ch == curses.KEY_PPAGE:
             h, _ = self.scr.getmaxyx()
-            self._move_cursor(-(h - 6))
+            self._move_cursor(-(h - ROWS_Y - 2))
         elif ch == curses.KEY_HOME or ch == ord("G") - 32:
             self.cursor = 0
             self._clamp_scroll()
@@ -9454,7 +9454,7 @@ class Dashboard:
         """
         Route a mouse event:
         - wheel scrolls the cursor;
-        - a click on the column-header row (y=2) sorts by that column;
+        - a click on the column-header row (y=HEADER_Y) sorts by that column;
         - a click on a job row opens it (chain headers toggle expansion),
           except on the PRs cell, which opens the row's first PR instead;
         - a click on a category/date/state section header folds/unfolds it.
@@ -9476,14 +9476,14 @@ class Dashboard:
         )
         if not bstate & click_mask:
             return
-        if my == 0:
+        if my == TITLE_Y:
             span = getattr(self, "_group_label_span", None)
             if (span and span[0] <= mx < span[1]
                     and not getattr(self, "zombie_mode", False)
                     and getattr(self, "tab", TAB_JOBS) == TAB_JOBS):
                 self._action_pick_group_mode()
             return
-        if my == 2:
+        if my == HEADER_Y:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
                 return
             key = sort_key_at_x(
@@ -9496,7 +9496,7 @@ class Dashboard:
                 self.flash_msg = f"Sorted by {key}"
             return
         w = self.scr.getmaxyx()[1]
-        y = 4
+        y = ROWS_Y
         ri = self.scroll
         while ri < len(self.rows):
             hgt = self._row_height(ri, w)
@@ -9504,7 +9504,7 @@ class Dashboard:
                 break
             y += hgt
             ri += 1
-        if my < 4 or ri >= len(self.rows):
+        if my < ROWS_Y or ri >= len(self.rows):
             return
         if (
             my == y and mx >= w - BTN_CELLS
@@ -15256,10 +15256,10 @@ class Dashboard:
             self._jump_cursor(-JUMP_ROWS)
         elif ch == curses.KEY_NPAGE:
             h, _ = self.scr.getmaxyx()
-            self._move_cursor(h - 6)
+            self._move_cursor(h - ROWS_Y - 2)
         elif ch == curses.KEY_PPAGE:
             h, _ = self.scr.getmaxyx()
-            self._move_cursor(-(h - 6))
+            self._move_cursor(-(h - ROWS_Y - 2))
         elif ch == curses.KEY_HOME:
             self.cursor = 0
             self._clamp_scroll()
