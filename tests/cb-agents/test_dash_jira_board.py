@@ -165,8 +165,7 @@ class PinTests(Base):
         self.assertEqual(keys_in(d, "progress"),
                          ["PAYM-2", "PAYM-3", "PAYM-4", "PAYM-5", "SEC-1"])
         self.assertEqual(self.pins_file(d)["current"], [])
-        d._handle_jira_key(ord("t"))
-        d._jira_select_key("PAYM-4")
+        self.assertEqual(d._jira_cursor_key(), "PAYM-4")
         d._handle_jira_key(ord("t"))
         self.assertEqual(d.flash_msg, "Unpinned 1 ticket(s)")
 
