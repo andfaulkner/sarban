@@ -381,9 +381,10 @@ class JiraClient:
         status, data, _ = self.get(
             "/rest/api/2/issue/%s/editmeta" % urllib.parse.quote(key, safe="")
         )
-        if status == 200 and isinstance(data, dict) and isinstance(data.get("fields"), dict):
-            return status, data["fields"]
-        return status, None
+        if status == 200:
+            ok = isinstance(data, dict) and isinstance(data.get("fields"), dict)
+            return status, data["fields"] if ok else None
+        return status, data
 
     def update_fields(self, key, body):
         status, data, _ = self.put(
