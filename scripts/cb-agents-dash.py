@@ -90,6 +90,7 @@ find_devin_transcript = _helper.find_devin_transcript
 _devin_tool_hint = _helper._devin_tool_hint
 parse_devin_transcript = _helper.parse_devin_transcript
 DEVIN_CACHE_TTL = 5.0
+DEVIN_LAUNCH_POLL_SECS = 0.3
 DEVIN_LATEST = "devin:latest"
 
 SORT_MODES = ["date", "name", "category", "state", "age", "run", "mem", "prs", "group", "manual"]
@@ -13161,15 +13162,27 @@ class Dashboard:
         before = {j["_id"] for j in self.jobs}
         prompt, images = prompt_with_attachments(prompt)
         cmd = ["claude", "--bg", "--name", full_name, prompt]
+        placeholder = pending_launch_job(
+            "claude", "", full_name, prompt, os.getcwd()
+        )
+        self.jobs.append(placeholder)
+        self._rebuild_rows()
+        self._select_by_id(placeholder["_id"])
+        self.flash_msg = "Starting job…"
+        self.draw()
         try:
             proc = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=90,
             )
         except (subprocess.SubprocessError, FileNotFoundError) as exc:
+            self._drop_job(placeholder["_id"])
+            self._rebuild_rows()
             self.flash_msg = f"Launch failed: {exc}"
             return
+        self._drop_job(placeholder["_id"])
 
         if proc.returncode != 0:
+            self._rebuild_rows()
             err_lines = _strip_ansi_text(
                 proc.stderr or proc.stdout or ""
             ).strip().splitlines()
