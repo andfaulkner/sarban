@@ -1834,3 +1834,141 @@ For phase 5 (jobs and PRs bridge, dispatch):
 - `_jira_modal_phase3(st, action)` is the pattern for running any board
   action (e.g. `n` dispatch, `L` link) from inside the modal with the
   selection suppressed and the issue re-read afterwards.
+
+## Status — 2026-10-08 — step 5: Phase 5 - jobs and PRs bridge, dispatch
+
+Built on branch `feat/NOTICKET-agents-jira-tab` on top of the Phase 4 commits
+(`49dd92b`). The workspace auto-committer again landed each file as it changed,
+so the work is 16 small commits rather than one `feat(agents):` commit:
+`762335b`, `2f413b5`, `3b244fa`, `afb09a9`, `68e560a`, `8984031`, `fe36100`,
+`60124f5`, `4a08025`, `bb2a3ec`, `84491df`, `fefba7b`, `fcbae92`, `2130aed`,
+`5904b61`, `880622e` (every line under 100 chars, no AI trailers, history not
+rewritten), plus the closing docs commit. Nothing pushed; no PR; no Jira call
+of any kind (the payload shapes came from the plan doc and the PR cache).
+Nothing was launched: every dispatch test goes through the `_launch_job` /
+`_edit_and_launch` seams or a mocked `subprocess.run`.
+
+What was built:
+
+- `scripts/cb-agents-jira.py`: `JIRA_KEY_RE` (local copy; the module still
+  imports neither the helper nor the dash); `jira_links_map(jobs, sidecar,
+  issues, prs, name_of=None, branch_of=None)` → `{key: {"jobs": [(job_id,
+  source)], "prs": [(url, source)]}}` - job sources `manual` (sidecar
+  `jiraLinks`) > `name` (display name + `intent`) > `branch` (`branch_of(cwd)`,
+  cached per cwd; the dash passes `branch_of_cwd`), `jiraUnlinks` drops any
+  non-manual link; PR sources `title` / `head_ref`, URLs deduped across kinds,
+  issues excluded; every issue key gets an entry even when empty, and keys seen
+  only on jobs / PRs are kept (the `jira:none` token needs them).
+  `build_board(..., links=)` attaches `card["links"]` (the dash's display dict
+  `{"prs": [(label, url)], "jobs": N, "blocked": N, "working": N}`);
+  `_badges` adds the first PR label, else dim-less `no PR` on `review` cards,
+  then `⚙N` / `⚙N!`; `links_line(card)` (`MF#234✓A MC#7✗  jobs: 2 · 1
+  working · 1 blocked`, or `(no PRs or jobs)`) and `card_lines(..., lines=3)`
+  appends it; `implement_job_name(issue)` (`Implement KEY: summary`[:60]) and
+  `implement_prompt(issue, pr_labels, skills=())` (`[KEY] Implement KEY:
+  summary` or `[KEY] /implement-ticket KEY` when the skill is installed, then
+  `Jira:` / `Status · Priority · Type` / `Linked PRs:` / `## Description`);
+  `format_board_plain` appends the first label and `jobs:N`.
+- `scripts/cb-agents-helper.py`: `JIRA_LINK_KEYS`, `toggle_jira_link(meta,
+  key, auto_linked)` (shape of `toggle_pr_link` without the "suggested"
+  branch), `prune_jira_links(sidecar, ids)` (called in `cmd_archive` before
+  `save_sidecar`; the archived entry keeps `archivedAt` / `originalName`).
+- `scripts/cb-agents-dash.py`: `pr_card_glyph(pr)` (`✓` / `✗` incl.
+  CONFLICTING / `●` / `·` + `A` / `C`; `⇡` for a merged / closed / missing PR;
+  `""` for issues); class attrs `jira_links`, `jira_card_links`,
+  `jira_keys_by_job`, `jira_keys_by_pr`; `_recompute_jira_links()` at the end
+  of `_recompute_pr_links` (labels `abbrev#n` + glyph via `pr_abbrevs` /
+  `pr_by_url`, job states via `_helper.effective_state`), also run when
+  `_poll_mem_map` adopts a new activity map and after every `_poll_jira_sync`;
+  `_jira_build_board` passes `links=`; `_jira_card_base_lines` (3 when the
+  card is expanded) feeds `_jira_card_height` and `_draw_jira`, which also
+  registers `pr` (open that PR) and `jobs` (→ `J`) hit rectangles found by
+  locating the badge text in line 1; keys `n` `_action_jira_implement()`
+  (ghosts skipped; one → `_edit_and_launch("Implement KEY — prompt",
+  initial=prompt, name=…, link_jira_key=KEY)`, several → `_confirm` then
+  `_launch_job(KEY, name, body-without-prefix, link_jira_key=KEY)` each,
+  stopping on `Launch failed`), `Ctrl-N` `_action_jira_implement(devin=True)`
+  (cursor card, `devin CLI not found` guard, `_edit_and_launch(...,
+  backend="devin")`), `L` `_action_jira_link_job()` (`_pick_job` with `✓` on
+  linked jobs, one picker for a selection, `_apply_jira_link_toggles` →
+  sidecar `jiraLinks` / `jiraUnlinks`, `Linked <job> → KEY` / `Unlinked …`),
+  `P` `_action_jira_open_prs()`, `J` `_action_jira_jump_jobs()` (switch to the
+  Jobs tab, `search = "jira:KEY"`); `_edit_and_launch(link_jira_key=)` →
+  `_launch_job(link_jira_key=)` appends the key to the new job's `jiraLinks`;
+  Jobs tab: `FILTER_TOKEN_PREFIXES` gains `jira`, `job_matches_jira_token`
+  (`none` / `any` / exact key / bare project `PAYM` / substring),
+  `enrich_job(..., jira_keys=)` adds `jira_keys` (also in the fuzzy haystack),
+  `prepare_rows(..., jira_keys=)`; PRs tab: `build_pr_rows(..., jira_keys=)`
+  and `_pr_matches` match `jira_text`; modal: `Links` row (field `"links"`,
+  PR labels as `pr` hits, `jobs: N · …`, Enter / `P` open the PRs, `n`, `L`
+  via `_jira_modal_phase3`, `J` closes the modal and jumps), header shows the
+  first PR label, `isinstance(cur, int)` guards replace the `cur != "save"`
+  checks; archive paths call `prune_jira_links` / pop `JIRA_LINK_KEYS`
+  (`_archive_devin_row`); footer `n=implement  L=link job  P=PRs  J=jobs`,
+  modal footer likewise, help "Jobs & PRs" section and a `jira:` row in the
+  Jobs-tab help.
+- Tests: new `tests/cb-agents/test_dash_jira_links.py` **69** (map sources +
+  unlinks, glyph matrix, prompt with / without the skill, board / card badges /
+  drop order / `no PR` rule / 3-line / plain render, dash acceptance - a job
+  named `[PAYM-2] …` and a PR titled `… PAYM-2 …` both on the card with no
+  sidecar, `n` single / bulk / declined / failure / ghost / Ctrl-N, real
+  `_launch_job` argv + on-disk sidecar `{"category": "PAYM-2", "jiraLinks":
+  ["PAYM-2"]}`, `_edit_and_launch` pass-through, `L` link / unlink /
+  unlink-auto / bulk / cancel, `P`, `J` + cursor restore, Jobs-tab token,
+  PRs-tab `/` by head_ref key, modal links row + keys + click, mouse hits,
+  `toggle_jira_link` / `prune_jira_links` / `_archive_devin_row`, help),
+  wired into `unit.test.ts` as "Jira tab jobs/PRs bridge unit tests pass";
+  `test_dash_pr_state.py` 54 unchanged in count (two `_launch_job` asserts
+  now include `link_jira_key=None`). `test_jira_board` 104, `test_dash_jira`
+  44, `test_dash_jira_edit` 33, `test_dash_jira_change` 29,
+  `test_dash_jira_modal` 30, `test_dash_pr_links` 47,
+  `test_dash_pr_links_sources` 25, `test_dash_pr_grouping` 59 all unchanged
+  and green. `npx vitest run --project cb-agents`: **186 passed** (185 after
+  Phase 4). `./cb jira --hyperlinks never` exits 0.
+
+Assumptions / deviations:
+
+- `jira_card_links` has an entry for every board ticket (not only linked
+  ones) so a review card with nothing linked can show `no PR` and an expanded
+  card can show `(no PRs or jobs)`; the modal's Links row is still omitted
+  when nothing is linked.
+- Badges are plain text, so `no PR` is not dim yet (tones are phase 6).
+- `jira_links_map` does not depend on the issue list beyond seeding empty
+  entries, so it is recomputed with the PR links (jobs / PR cache changes),
+  on activity-map changes (blocked / working counts) and after a Jira sync -
+  no new cache file.
+- `_poll_mem_map` guards the recompute with `hasattr(self,
+  "_recompute_jira_links")` because `test_dash_activity` / `test_dash_devin`
+  drive it on bare fake objects.
+- `⇡` (merged) is reachable only through a PR dict with `state` MERGED /
+  CLOSED or a URL missing from `pr_by_url`; today's auto links come from the
+  open-PR cache, so it is effectively latent until manual ticket↔PR links or
+  tombstones feed the map.
+- `J` always flashes `Jobs tab filtered to jira:KEY` (it overwrites the
+  multi-select note). The flagged-blocked column still uses the `review` id
+  check for `no PR`, i.e. a flagged In Review ticket sitting in Blocked shows
+  no hint.
+- Card badge hit rectangles are located by searching the badge text in line
+  1 (no hit when the badge was dropped for width).
+- `cmd_archive`'s prune call has no direct test; `prune_jira_links` and
+  `_archive_devin_row` are covered.
+- No live smoke against the real site or a real `claude --bg` in this
+  unattended step.
+
+For phase 6 (prioritise, colour, filter presets, board ergonomics):
+
+- `card_lines` still returns plain strings; the tone work should turn
+  `_badges` entries into `(text, tone)` segments - the `no PR` badge wants
+  `dim`, `⚙N!` wants the blocked colour, PR glyph `✓` / `✗` / `●` green / red
+  / yellow.
+- `card["links"]` is the per-card display dict; `self.jira_links` the raw
+  map; `self.jira_keys_by_job` / `self.jira_keys_by_pr` the inverted indexes.
+  `_recompute_jira_links()` is the single place that rebuilds all of them.
+- The 3-line card (`jira_card_lines` pref) only needs
+  `_jira_card_base_lines` to return 3 when the pref is set - `card_lines(...,
+  3)` and the height / hit arithmetic already handle it.
+- `filter_matches` in the jira module is still free text + `-word`; the
+  `pr:any` / `pr:none` / `job:any` / `job:none` tokens from §3.4 can read
+  `card["links"]`.
+- `_jira_mouse` handles `pr` and `jobs` hits; `‹` / `›`, header, card, desc
+  and status hits are unchanged.
