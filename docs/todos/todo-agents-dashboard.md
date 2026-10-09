@@ -849,3 +849,9 @@ not implemented.
 Changed (`scripts/cb-agents-dash.py`): new pure `help_lines(sections, query)` flattens the help sections and, with a query, keeps only rows whose section/key/description contain every term (case-insensitive substring via `search_matches`, `-word` excludes) and drops emptied sections. `_show_help` uses it: `/` starts typing (prompt on row 2 with a match count), Enter keeps the filter (`filter: …`), Esc clears it (a second Esc closes), Backspace/Ctrl-U edit, arrows/PgUp/PgDn/Home/End still scroll while typing, other keys are ignored while typing. Footers mention `/ search`; all three tab help tables gained a `/` row under "Elsewhere".
 
 Verified: `test_dash_help_search.py` (new), `test_dash_search.py`, `test_dash_jira_board.py`, `test_dash_jira_change.py`, `py_compile`, vitest project `cb-agents` `-t "help"`.
+
+## Status - 2026-10-09 - step: vim mode only in multiline editors
+
+Changed (`scripts/cb-agents-dash.py`): `_input_prompt` now passes `editor_mode="normal"` to `_edit_text`, so single-line edits (rename job/group/chain, new group, watch a ticket, Jira field edits, settings values) always use plain editing regardless of the vim pref. The pref still applies to the multiline editors (new-job prompt, Jira description, Jira comment). Settings label is now "Editor mode: vim keybindings in multiline prompts".
+
+Verified: `test_dash_editor_vim.py` (+3 tests in `TestInputPromptIgnoresVim`), `test_dash_settings.py`, `py_compile`, vitest project `cb-agents` `-t "editor vim"`.

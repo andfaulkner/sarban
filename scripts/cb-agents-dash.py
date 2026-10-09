@@ -10623,10 +10623,12 @@ class Dashboard:
         Single-line text input (used by actions like tag). Returns the
         entered string, or None on Esc. A blank Enter returns None unless
         allow_empty is set (then it returns "" so callers can tell
-        "skipped" apart from "cancelled").
+        "skipped" apart from "cancelled"). Plain editing is forced: these
+        are one-line field edits where vim NORMAL mode just gets in the way.
         """
         return self._edit_text(
             prompt_text, allow_empty=allow_empty, initial=initial,
+            editor_mode="normal",
         )
 
     # Visible height cap for the multiline editor box.
@@ -10710,7 +10712,8 @@ class Dashboard:
           empties the box. Any edit leaves history browsing.
         - vim mode (Settings toggle, see resolve_editor_mode()): starts in INSERT;
           Esc enters NORMAL (see VimEditor) and Esc again cancels. Enter
-          submits in every mode.
+          submits in every mode. Single-line _input_prompt callers pass
+          editor_mode="normal", so the pref only affects multiline editors.
         """
         buf, cur = initial, len(initial)
         mode_name = editor_mode if editor_mode is not None else resolve_editor_mode()
@@ -13718,7 +13721,7 @@ class Dashboard:
                  self._settings_group_cycle_value),
                 ("Min PR link confidence", self._settings_pr_confidence),
                 ("Repo abbreviations", self._settings_repo_abbrevs),
-                ("Editor mode: vim keybindings in prompts",
+                ("Editor mode: vim keybindings in multiline prompts",
                  self._settings_editor_mode, self._settings_editor_mode_value),
             ]),
             ("Jira", [

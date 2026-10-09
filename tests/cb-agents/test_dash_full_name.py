@@ -20,7 +20,7 @@ _spec = importlib.util.spec_from_file_location(
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
-W, H = 60, 12
+W, H = 60, 13
 WIDE = 140
 LONG = " ".join(f"word{i:03d}" for i in range(25))
 
