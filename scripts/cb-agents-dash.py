@@ -2029,6 +2029,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
     return {
         "id": jid,
         "name": name,
+        "full_name": full_job_name(job, name),
         "state": _helper.effective_state(job, activity),
         "raw_state": job.get("state", "?"),
         "activity": activity["level"] if activity else "",
@@ -2339,6 +2340,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "kind": kind,
         "id": e["id"],
         "name": e["name"],
+        "full_name": e.get("full_name") or e["name"],
         "state": e["state"],
         "raw_state": e.get("raw_state", e["state"]),
         "activity": e.get("activity", ""),
@@ -8842,7 +8844,11 @@ class Dashboard:
         if not row or row.get("kind") not in JOB_ROW_KINDS:
             return False
         _, width = self._name_geometry(row, w)
-        return display_width(row.get("name") or "") > width
+        name = row.get("name") or ""
+        return (
+            display_width(name) > width
+            or (row.get("full_name") or name) != name
+        )
 
     def _name_expanded(self, row, is_cursor):
         return (
@@ -8852,12 +8858,13 @@ class Dashboard:
 
     def _name_lines(self, row, w, is_cursor=False):
         """(name_x, lines): the wrapped full name when the row's name is
-        expanded and overflows; lines == [] otherwise."""
+        expanded and overflows (or was truncated at creation); lines ==
+        [] otherwise."""
         if not self._name_overflows(row, w) or not self._name_expanded(
             row, is_cursor
         ):
             return 0, []
-        name = row.get("name") or ""
+        name = row.get("full_name") or row.get("name") or ""
         name_x, width = self._name_geometry(row, w)
         if width < 16:
             # no room beside the row's columns: the whole name goes below it
@@ -10383,7 +10390,13 @@ class Dashboard:
                 for p in (line, state_text, mid, cat_text, group_text)
             )
             keep = room - BTN_CELLS - 1
-            name_part = fit_cells(row.get("name") or "", keep) + "…" if keep > 0 else ""
+            name = row.get("name") or ""
+            if keep <= 0:
+                name_part = ""
+            elif display_width(name) <= keep:
+                name_part = name
+            else:
+                name_part = fit_cells(name, keep) + "…"
             button = "[+]"
         else:
             name_part = name_text
@@ -12901,7 +12914,7 @@ class Dashboard:
             ("Enter / → / click", "Attach in Claude (← returns here)"),
             ("", "On a Devin row (⛅ in the left margin): resume it with `devin --resume`"),
             ("v", "Peek at the transcript without leaving"),
-            ("w", "Show the full name of the row under the cursor, wrapped onto extra lines (toggles; this session only)"),
+            ("w", "Show the full name of the row under the cursor, wrapped onto extra lines — including the rest of the first prompt when the name was cut to 60 chars at creation (toggles; this session only)"),
             ("click [+] / [-]", "Expand / collapse a long name in place (also selects the row)"),
         ]),
         ("Chain accordions", [
