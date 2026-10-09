@@ -924,3 +924,9 @@ Changed (`scripts/cb-agents-dash.py`, `VimEditor` + `_edit_text`): word motions 
 Verified: `test_dash_editor_vim.py` (+103 tests: engine per section and `_edit_text` host loop), `tmp/vimprobe/fuzz.py` seeds 1-2 (0 failures), differential harness against real vim 9.1 (`tmp/vimprobe/diff_vim.py`: 5406 -> 1861 of 28458 cases differ; the rest are harness artifacts or the compromises below), vitest project `cb-agents` `-t "editor"`. One existing assertion changed: `jk` from column 2 now returns to column 2 (curswant) instead of column 1.
 
 Compromise: sentence motions `(`/`)`, `dv`/`dV` motion forcing, `aw`/`iw` crossing lines and on empty lines, a visual `iw`/`aw` does not extend an existing selection, `ap` on trailing blank lines, `d2$` landing on an empty line, `de` on empty lines, `gu`/`gU`/`g~` doubled forms leave the cursor on the first line start (vim keeps its own column rule), `3J` on too few lines joins what exists, block visual, insert-mode Ctrl-R, counts on `ip`/`ap`, `gq`/`gw` swallowed.
+
+## Status - 2026-10-09 - step: `w` explains why the cursor row didn't change
+
+Changed (`scripts/cb-agents-dash.py`): `_action_toggle_full_name` now appends a hint from the new `_full_name_hint` when turning the mode on and the cursor row has nothing to expand: not a job row (or no rows) → "move to a job row to see its full name"; name cut at creation with no recovered `full_name` (e.g. Devin rows without an intent) → "this name was cut at creation and the full text wasn't recorded"; name already fits → "this name already fits; move to a [+] row to expand one". Overflowing rows keep the plain "Full names: on". Cursor-only semantics unchanged.
+
+Verified: `test_dash_full_name.py` (+4 hint tests), `py_compile`, vitest project `cb-agents` `-t full_name`.

@@ -147,6 +147,44 @@ class NameLinesTests(unittest.TestCase):
         d._action_toggle_full_name()
         self.assertEqual(d.flash_msg, "Full names: off")
 
+    def short_row_dash(self, name):
+        d = FakeDash(show=False, w=WIDE)
+        d.rows[0]["name"] = d.rows[0]["full_name"] = name
+        return d
+
+    def test_toggle_hint_when_name_fits(self):
+        d = self.short_row_dash("short")
+        d._action_toggle_full_name()
+        self.assertEqual(
+            d.flash_msg,
+            "Full names: on — this name already fits; move to a [+] row to expand one",
+        )
+
+    def test_toggle_hint_when_cut_at_creation(self):
+        d = self.short_row_dash("cut at creation…")
+        d._action_toggle_full_name()
+        self.assertTrue(
+            d.flash_msg.endswith("the full text wasn't recorded")
+        )
+
+    def test_toggle_hint_on_header_row(self):
+        d = FakeDash(show=False)
+        d.rows = [{"kind": dash.ROW_GROUP_HEADER, "id": "g1", "name": "x"}]
+        d._action_toggle_full_name()
+        self.assertTrue(
+            d.flash_msg.endswith("move to a job row to see its full name")
+        )
+
+    def test_toggle_hint_empty_rows(self):
+        d = FakeDash(show=False)
+        d.rows = []
+        d._action_toggle_full_name()
+        self.assertTrue(
+            d.flash_msg.endswith("move to a job row to see its full name")
+        )
+        d._action_toggle_full_name()
+        self.assertEqual(d.flash_msg, "Full names: off")
+
 
 class MouseTests(unittest.TestCase):
     def click(self, my):
