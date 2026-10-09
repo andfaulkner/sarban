@@ -224,6 +224,48 @@ def merge_abbrev_drift(prev, stored, new):
     return out
 
 
+JIRA_LINK_KEYS = ("jiraLinks", "jiraUnlinks")
+
+
+def toggle_jira_link(meta, key, auto_linked):
+    """Sidecar meta copy with Jira `key` toggled for the job; `auto_linked`
+    = the key would still link by name/prompt/branch, so unlinking is remembered."""
+    links = list(meta.get("jiraLinks") or [])
+    unlinks = list(meta.get("jiraUnlinks") or [])
+    if key in links:
+        links.remove(key)
+        if auto_linked and key not in unlinks:
+            unlinks.append(key)
+    elif key in unlinks:
+        unlinks.remove(key)
+    elif auto_linked:
+        unlinks.append(key)
+    else:
+        links.append(key)
+    out = {k: v for k, v in meta.items() if k not in JIRA_LINK_KEYS}
+    if links:
+        out["jiraLinks"] = links
+    if unlinks:
+        out["jiraUnlinks"] = unlinks
+    return out
+
+
+def prune_jira_links(sidecar, ids):
+    """Drop Jira link overrides for `ids` from the sidecar in place; returns
+    how many entries were touched."""
+    touched = 0
+    for jid in ids:
+        meta = sidecar.get(jid)
+        if not isinstance(meta, dict) or not any(k in meta for k in JIRA_LINK_KEYS):
+            continue
+        for k in JIRA_LINK_KEYS:
+            meta.pop(k, None)
+        if not meta:
+            del sidecar[jid]
+        touched += 1
+    return touched
+
+
 def prune_pr_links_cache(ids, path=None):
     """Drop `ids` from the cache's scan and links; returns how many ids were
     present. Rewrites the file only when something was removed."""
@@ -1956,6 +1998,7 @@ def cmd_archive(args):
             print(f"  Archived {c(DIM, jid[:8])} {name[:50]}")
 
     if not dry_run:
+        prune_jira_links(sidecar, [j["_id"] for j in candidates])
         save_sidecar(sidecar_path, sidecar)
         prune_pr_links_cache([j["_id"] for j in candidates])
         print(f"\nArchived {len(candidates)} job(s).")
