@@ -1010,7 +1010,8 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
         lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "queued")
         keys = [ln[1] for ln in lines if ln[0] == "key"]
         self.assertIn("A", keys)
-        self.assertIn("Ctrl-Alt-A", keys)
+        claude = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "claude background")
+        self.assertIn("Ctrl-Alt-A", [ln[1] for ln in claude if ln[0] == "key"])
         self.assertIn("Enter (on a queued row)", keys)
         self.assertTrue(any(
             "queue-watch" in ln[2] for ln in lines if ln[0] == "key"
