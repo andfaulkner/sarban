@@ -659,3 +659,22 @@ so only top-level entry timestamps count (nested tool-result timestamps and ones
 >300 s in the future are ignored). A long silent think with no tool child drops to
 idle after 90 s. The first poll has no CPU delta. Each poll makes two `ps` calls
 because `build_mem_map` stays patchable.
+
+## Status - 2026-10-08 - step: vim mode in the prompt editor
+
+Changed: `_edit_text` (the one editor behind n / Ctrl-N / d / tag+rename / Jira
+editors) has an optional vim mode mirroring Claude Code's: a pure `VimEditor` state
+machine (modes, counts, motions, d/c/y operators, text objects, visual/V-LINE,
+registers, `u`, `.`, `jj`-style insert remaps). Starts in INSERT; Esc -> NORMAL, Esc
+again cancels (confirm still applies); Enter submits in every mode; j/k at the
+buffer edge recall prompt history. Mode tag and visual selection are drawn in
+`_draw_editor`; cursor shape switches. Toggle: Settings -> "Editor mode" (pref
+`editor_mode`), falling back to Claude's `editorMode` / `vimInsertModeRemaps` in
+`~/.claude/settings.json` (user file only).
+
+Verified: `test_dash_editor_vim.py` (wired into vitest `unit.test.ts`); editor-adjacent
+suites unchanged in normal mode.
+
+Compromise: `/` history search is not implemented (flashes a hint); `I` goes to the
+first non-blank like vim; `.` does not repeat visual-mode operators; cursor column is
+not remembered across j/k (no curswant); Ctrl-V block mode unsupported.
