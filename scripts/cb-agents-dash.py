@@ -122,6 +122,7 @@ JOB_ROW_KINDS = (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
 KEY_MOVE_UP = curses.KEY_MAX + 1
 KEY_MOVE_DOWN = curses.KEY_MAX + 2
 KEY_NEW_CLAUDE = curses.KEY_MAX + 3
+KEY_QUEUE_CLAUDE = curses.KEY_MAX + 4
 BTN_CELLS = 4  # expand/collapse name button: space + "[+]"
 
 # Plain 1-cell glyph (not an emoji) so libc wcwidth and the terminal agree.
@@ -6274,9 +6275,10 @@ def job_action_entries(row, n_selected):
         return [
             ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
             ("View queued prompt", "i", "_action_view_prompt", ()),
-            ("Queue another job after this one…", "A", "_action_queue_after", ()),
-            ("Queue a Devin session after this one…", "N",
+            ("Queue a Devin session after this one…", "A",
              "_action_queue_after_devin", ()),
+            ("Queue a Claude job after this one…", "Ctrl-Alt-A",
+             "_action_queue_after", ()),
             ("Remove from queue", "x", "_action_kill", ()),
         ]
     tier = [
@@ -6325,10 +6327,13 @@ def job_action_entries(row, n_selected):
     entries.append(("Link to a PR…", "L", "_action_link_pr", ()))
     if not is_chain:
         entries.append(("Duplicate (same prompt)", "d", "_action_duplicate", ()))
-        entries.append(("Run a job after this one…", "A", "_action_queue_after", ()))
         entries.append((
-            "Run a Devin session after this one…", "N",
+            "Run a Devin session after this one…", "A",
             "_action_queue_after_devin", (),
+        ))
+        entries.append((
+            "Run a Claude job after this one…", "Ctrl-Alt-A",
+            "_action_queue_after", (),
         ))
     entries.extend(tier)
     entries.append((
@@ -10021,8 +10026,11 @@ class Dashboard:
                 self.flash_msg = f"Pasted text ignored ({nlines} lines) — press n first"
                 self._paste_buf = None
                 return True
-            if self.decode_ctrl_alt_key(seq) == 14:
+            ctrl_alt = self.decode_ctrl_alt_key(seq)
+            if ctrl_alt == 14:
                 ch = KEY_NEW_CLAUDE
+            elif ctrl_alt == 1:
+                ch = KEY_QUEUE_CLAUDE
             else:
                 decoded = self.decode_csi_key(seq)
                 if decoded is None:
@@ -10124,9 +10132,9 @@ class Dashboard:
         elif ch == ord("d"):
             self._action_duplicate()
         elif ch == ord("A"):
-            self._action_queue_after()
-        elif ch == ord("N"):
             self._action_queue_after_devin()
+        elif ch == KEY_QUEUE_CLAUDE:
+            self._action_queue_after()
         elif ch == ord("c"):
             self._action_current()
         elif ch == ord("G"):
@@ -12476,8 +12484,8 @@ class Dashboard:
                              link_pr_url=link_pr_url, link_jira_key=link_jira_key)
 
     def _action_queue_after(self, backend="claude"):
-        """A: queue a background job to start once the job under the cursor
-        (or the queued row it chains behind) finishes."""
+        """Ctrl-Alt-A: queue a Claude background job to start once the job
+        under the cursor (or the queued row it chains behind) finishes."""
         row = self.rows[self.cursor] if self.rows else None
         if not row or row.get("kind") not in JOB_ROW_KINDS + (ROW_QUEUED,):
             self.flash_msg = "Move to a job row first"
@@ -12488,7 +12496,7 @@ class Dashboard:
         )
 
     def _action_queue_after_devin(self):
-        """N: like A, as a Devin session."""
+        """A: like Ctrl-Alt-A, as a Devin session."""
         if shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found"
             return
@@ -14201,8 +14209,8 @@ class Dashboard:
                   "Settings › Open new jobs opens it straight away)"),
             ("Ctrl-Alt-N", "New background job (Claude)"),
             ("d", "Duplicate: relaunch with the same prompt"),
-            ("A", "Queue a background job (Claude) to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains another step"),
-            ("N", "Same, as a Devin session"),
+            ("A", "Queue a Devin session to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains another step"),
+            ("Ctrl-Alt-A", "Same, as a Claude background job"),
             ("Enter (on a queued row)", "Launch it now without waiting"),
             ("x (on a queued row)", "Remove it from the queue"),
             ("", "Queued jobs live in queue.json next to pins.json; a detached `cb agents-cli queue-watch` process polls the parent every 5s and launches the job when it is done/failed/stopped, has written its final answer, or has sat idle and unchanged for 2 min (blocked jobs are waited on); `cb agents-cli queue` lists them"),

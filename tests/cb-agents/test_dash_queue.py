@@ -626,7 +626,32 @@ class QueueAfterActionTests(DashBase):
         self.assertIn("[FOO] Follow up", d.flash_msg)
         ensure_watcher.assert_called()
 
-    def test_n_queues_devin_entry(self):
+    def test_a_queues_claude_by_default(self):
+        d = self.d
+        d._edit_text = lambda *a, **k: "Plain"
+        d.goto(dash.ROW_JOB, id="j1")
+        d._action_queue_after()
+        self.assertEqual(self.queue()[0]["backend"], "claude")
+
+    def test_keys_dispatch_to_backends(self):
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j1")
+        d._action_queue_after = mock.Mock()
+        d._action_queue_after_devin = mock.Mock()
+        d._handle_key(ord("A"))
+        d._action_queue_after_devin.assert_called_once()
+        d._action_queue_after.assert_not_called()
+        d._handle_key(dash.KEY_QUEUE_CLAUDE)
+        d._action_queue_after.assert_called_once()
+        d._handle_key(ord("N"))
+        d._action_queue_after_devin.assert_called_once()
+
+    def test_ctrl_alt_a_decodes(self):
+        self.assertEqual(dash.Dashboard.decode_ctrl_alt_key("\x01"), 1)
+        self.assertEqual(dash.Dashboard.decode_ctrl_alt_key("[97;7u"), 1)
+        self.assertNotEqual(dash.KEY_QUEUE_CLAUDE, dash.KEY_NEW_CLAUDE)
+
+    def test_a_queues_devin_entry(self):
         self.queue_after(dash.ROW_JOB, key="N", id="j1")
         self.assertEqual(self.queue()[0]["backend"], "devin")
         self.assertEqual(self.d.rows[self.d.cursor]["backend"], "devin")
@@ -947,9 +972,10 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
             [
                 ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
                 ("View queued prompt", "i", "_action_view_prompt", ()),
-                ("Queue another job after this one…", "A", "_action_queue_after", ()),
-                ("Queue a Devin session after this one…", "N",
+                ("Queue a Devin session after this one…", "A",
                  "_action_queue_after_devin", ()),
+                ("Queue a Claude job after this one…", "Ctrl-Alt-A",
+                 "_action_queue_after", ()),
                 ("Remove from queue", "x", "_action_kill", ()),
             ],
         )
@@ -962,9 +988,10 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
         self.assertEqual(
             entries[at + 1:at + 3],
             [
-                ("Run a job after this one…", "A", "_action_queue_after", ()),
-                ("Run a Devin session after this one…", "N",
+                ("Run a Devin session after this one…", "A",
                  "_action_queue_after_devin", ()),
+                ("Run a Claude job after this one…", "Ctrl-Alt-A",
+                 "_action_queue_after", ()),
             ],
         )
 
@@ -983,6 +1010,7 @@ class ActionEntriesAndHelpTests(unittest.TestCase):
         lines = dash.help_lines(dash.Dashboard.HELP_SECTIONS, "queued")
         keys = [ln[1] for ln in lines if ln[0] == "key"]
         self.assertIn("A", keys)
+        self.assertIn("Ctrl-Alt-A", keys)
         self.assertIn("Enter (on a queued row)", keys)
         self.assertTrue(any(
             "queue-watch" in ln[2] for ln in lines if ln[0] == "key"
