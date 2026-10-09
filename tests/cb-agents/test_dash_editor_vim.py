@@ -323,6 +323,522 @@ class TestVisual(unittest.TestCase):
         self.assertIsNone(vim("ab", "").selection())
 
 
+INDENTED = "  indented line\nsecond\n\nfourth line here"
+THREE = "one\ntwo\nthree"
+FOO = "foo bar baz"
+
+
+class TestWordMotionsLikeVim(unittest.TestCase):
+    def test_w_stops_on_empty_lines(self):
+        self.assertEqual(run(INDENTED, "w", 20)[1], 23)
+        self.assertEqual(run(INDENTED, "www", 20)[1], 31)
+
+    def test_b_stops_on_empty_lines(self):
+        self.assertEqual(run("\n\nx\n\n", "b", 2)[1], 1)
+        self.assertEqual(run("\n\nx\n\n", "bb", 4)[1], 1)
+
+    def test_e_runs_onto_empty_last_line(self):
+        self.assertEqual(run("\n\nx\n\n", "e", 2)[1], 5)
+
+    def test_ge_and_gE(self):
+        self.assertEqual(run(FOO, "ge", 4)[1], 2)
+        self.assertEqual(run("a.b c", "gE", 4)[1], 2)
+        self.assertEqual(run(FOO, "dge", 4)[0], "foar baz")
+        self.assertEqual(run(FOO, "ge", 0)[1], 0)
+
+    def test_dw_on_last_word_keeps_newline(self):
+        self.assertEqual(run("foo bar\nbaz", "dw", 4)[0], "foo \nbaz")
+        self.assertEqual(run("foo bar\nbaz", "d2w", 4)[0], "foo ")
+
+    def test_dw_on_empty_line_deletes_the_line(self):
+        self.assertEqual(run("a\n\nb", "dw", 2)[0], "a\nb")
+
+    def test_d2w_across_empty_line(self):
+        self.assertEqual(
+            run("second\n\nfourth line here", "d2w", 4)[0],
+            "seco\nfourth line here")
+
+
+class TestExclusiveLinewise(unittest.TestCase):
+    def test_db_at_column_zero_is_linewise_in_indent(self):
+        self.assertEqual(run("one\ntwo", "db", 4)[0], "two")
+
+    def test_db_after_text_keeps_newline(self):
+        self.assertEqual(run("x one\ntwo", "db", 6)[0], "x \ntwo")
+
+    def test_d_brace_forward_and_back(self):
+        self.assertEqual(run(FOO, "d}", 4)[:2], ("foo ", 3))
+        self.assertEqual(run(FOO, "d{", 4)[0], "bar baz")
+
+    def test_yw_at_line_end_stops_at_eol(self):
+        v = vim("foo bar\nbaz", "yw", 4)
+        self.assertEqual(v.register, "bar")
+
+
+class TestDeleteBecomesLinewise(unittest.TestCase):
+    def test_de_repeat_across_lines(self):
+        self.assertEqual(run(THREE, "de.", 0)[0], "three")
+        self.assertEqual(run("\n\nx\n\n", "de", 0)[0], "\n")
+
+    def test_only_for_delete(self):
+        v = vim(THREE, "yee", 0)
+        self.assertEqual(v.register, "one")
+        v = vim("one\ntwo\nthree", "ce", 0)
+        self.assertEqual(v.buf, "\ntwo\nthree")
+
+    def test_visual_delete_stays_charwise(self):
+        self.assertEqual(run(THREE, "vjd", 0)[0], "wo\nthree")
+
+
+class TestLandOnFirstNonBlank(unittest.TestCase):
+    def test_G_and_gg(self):
+        self.assertEqual(run("ab\n   cd", "G", 0)[1], 6)
+        self.assertEqual(run(INDENTED, "gg", 20)[1], 2)
+
+    def test_visual_G(self):
+        self.assertEqual(run("ab\n   cd", "vG", 0)[1], 6)
+
+    def test_operator_G_still_linewise(self):
+        self.assertEqual(run("ab\n   cd", "dG", 0)[0], "")
+
+
+class TestCountOverflow(unittest.TestCase):
+    def test_counted_dollar(self):
+        self.assertEqual(run(THREE, "2$", 0)[1], 6)
+        self.assertEqual(run(THREE, "d2$", 1)[0], "o\nthree")
+        self.assertEqual(run(THREE, "5$", 0)[1], 12)
+
+    def test_counted_dollar_on_last_line_fails(self):
+        self.assertEqual(run(THREE, "2$", 8)[1], 8)
+        self.assertEqual(run(THREE, "d2$", 8)[0], THREE)
+
+    def test_2dd_on_single_line_is_noop(self):
+        self.assertEqual(run("only", "2dd", 1)[0], "only")
+        self.assertEqual(run("only", "2yy", 1)[0], "only")
+        self.assertEqual(run("only", "2cc", 1)[:3], ("only", 1, "normal"))
+        self.assertEqual(run("only", "2>>", 1)[0], "only")
+
+    def test_5dd_clamps_when_a_move_succeeds(self):
+        self.assertEqual(run("a\nb\nc", "5dd", 0)[0], "")
+        self.assertEqual(run("a\nb\nc", "5dd", 2)[0], "a")
+        self.assertEqual(run("a\nb\nc", "5dd", 4)[0], "a\nb\nc")
+
+
+class TestXBefore(unittest.TestCase):
+    def test_X(self):
+        self.assertEqual(run(FOO, "X", 4)[:2], ("foobar baz", 3))
+        self.assertEqual(run(FOO, "$X", 0)[:2], ("foo bar bz", 9))
+        self.assertEqual(run(FOO, "9X", 3)[:2], (" bar baz", 0))
+
+    def test_X_at_line_start_is_noop(self):
+        self.assertEqual(run("ab\ncd", "X", 3)[0], "ab\ncd")
+
+    def test_X_registers_and_undoes(self):
+        v = vim(FOO, "Xu", 4)
+        self.assertEqual(v.buf, FOO)
+        self.assertEqual(vim(FOO, "XP", 4).buf, FOO)
+
+
+class TestVisualAdditions(unittest.TestCase):
+    def test_D_X_delete_lines(self):
+        self.assertEqual(run(THREE, "vD", 5)[0], "one\nthree")
+        self.assertEqual(run(THREE, "vjX", 1)[0], "three")
+
+    def test_Y_yanks_lines(self):
+        v = vim(THREE, "vlY", 5)
+        self.assertEqual((v.register, v.register_linewise), ("two\n", True))
+
+    def test_C_S_R_change_lines(self):
+        for key in "CSR":
+            v = vim(THREE, "v" + key + "Z", 5)
+            self.assertEqual((v.buf, v.mode), ("one\nZ\nthree", "insert"))
+
+    def test_counted_shift_is_one_undo(self):
+        v = vim("a\nb", "V2>", 0)
+        self.assertEqual(v.buf, "    a\nb")
+        v.feed("u")
+        self.assertEqual(v.buf, "a\nb")
+
+    def test_cursor_can_reach_the_newline(self):
+        self.assertEqual(run(THREE, "vld", 6)[0], "one\ntwthree")
+        self.assertEqual(run(INDENTED, "v$d", 0)[0], "second\n\nfourth line here")
+
+    def test_vllyP_over_newline(self):
+        self.assertEqual(
+            run("second\n\nfourth", "vllyP", 4)[:2], ("second\nnd\n\nfourth", 4))
+
+    def test_J_counts_lines_not_newlines(self):
+        self.assertEqual(run("a\n\nb", "vJ", 0)[0], "a\nb")
+        self.assertEqual(run("a\n\nb", "vjJ", 0)[0], "a\nb")
+
+    def test_charwise_selection_pasting_a_line_splits_it(self):
+        self.assertEqual(
+            run(FOO, "yyvlp", 4)[:2], ("foo \nfoo bar baz\nr baz", 5))
+
+    def test_linewise_selection_takes_charwise_text(self):
+        self.assertEqual(run("ab\ncd", "ylVjp", 0)[0], "a")
+
+    def test_ip_ap_switch_to_vline(self):
+        v = vim(FOO, "vip", 4)
+        self.assertEqual(v.mode, "vline")
+        self.assertEqual(run(FOO, "vipd", 4)[0], "")
+
+
+class TestPasteDetails(unittest.TestCase):
+    def test_linewise_register_keeps_empty_line(self):
+        self.assertEqual(
+            run(INDENTED, "VjyP", 20)[0],
+            "  indented line\nsecond\n\nsecond\n\nfourth line here")
+
+    def test_multiline_charwise_paste_cursor_at_start(self):
+        self.assertEqual(run(THREE, "ye$p", 6)[1], 7)
+
+    def test_yank_of_trailing_empty_lines(self):
+        v = vim("x\n\n", "yj", 2)
+        self.assertEqual(v.register, "\n\n")
+
+
+class TestJoinDetails(unittest.TestCase):
+    def test_no_space_after_trailing_whitespace(self):
+        self.assertEqual(run("trail  \nnext", "J", 0)[:2], ("trail  next", 7))
+
+    def test_no_space_before_close_paren(self):
+        self.assertEqual(run("f(a\n)", "J", 0)[0], "f(a)")
+
+    def test_counted_join_is_one_undo(self):
+        v = vim("a\nb\nc", "3Ju", 0)
+        self.assertEqual(v.buf, "a\nb\nc")
+
+    def test_visual_join_is_one_undo(self):
+        v = vim("a\nb\nc", "VjjJu", 0)
+        self.assertEqual(v.buf, "a\nb\nc")
+
+    def test_gJ_keeps_whitespace(self):
+        self.assertEqual(run("ab\n  cd", "gJ", 0)[:2], ("ab  cd", 2))
+        self.assertEqual(run("a\nb\nc", "3gJ", 0)[0], "abc")
+
+
+class TestFindMemory(unittest.TestCase):
+    def test_failed_find_is_remembered(self):
+        self.assertEqual(run("a,b,c,d", "f,;,", 6)[1], 5)
+
+
+class TestBracketForwardSearch(unittest.TestCase):
+    def test_forward_pair_on_line(self):
+        self.assertEqual(run("f(a, (b), c)", "di(", 0)[:2], ("f()", 2))
+        self.assertEqual(run("f(a, (b), c)", "da(", 0)[0], "f")
+        self.assertEqual(run("x[1, 2]y", "di[", 0)[0], "x[]y")
+
+
+class TestParagraphs(unittest.TestCase):
+    def test_brace_motions(self):
+        t = "a\nb\n\nc\nd\n\ne"
+        self.assertEqual(run(t, "}", 0)[1], 4)
+        self.assertEqual(run(t, "2}", 0)[1], 9)
+        self.assertEqual(run(t, "}", 6)[1], 9)
+        self.assertEqual(run(t, "{", 10)[1], 9)
+        self.assertEqual(run(t, "{", 6)[1], 4)
+        self.assertEqual(run(t, "{", 1)[1], 0)
+
+    def test_brace_to_last_line_is_inclusive(self):
+        self.assertEqual(run(FOO, "}", 0)[1], 10)
+        self.assertEqual(run("a\n\nbc", "d}", 0)[0], "\nbc")
+        self.assertEqual(run("a\n\nbc", "2d}", 0)[0], "")
+
+    def test_ip_ap(self):
+        t = "a\nb\n\nc\nd\n\ne"
+        self.assertEqual(run(t, "dip", 0)[0], "\nc\nd\n\ne")
+        self.assertEqual(run(t, "dap", 0)[0], "c\nd\n\ne")
+        self.assertEqual(run(t, "dap", 12)[0], "a\nb\n\nc\nd")
+        self.assertEqual(run(t, "dip", 4)[0], "a\nb\nc\nd\n\ne")
+        self.assertEqual(run(t, "yip", 3)[:2], (t, 0))
+
+    def test_vip_selects_lines(self):
+        t = "a\nb\n\nc"
+        v = vim(t, "vip", 0)
+        self.assertEqual(v.selection(), (0, 3))
+
+    def test_text_object_returns_linewise_flag(self):
+        self.assertEqual(dash.vim_text_object("ab cd", 0, False, "w"), (0, 2, False))
+        self.assertEqual(dash.vim_text_object("a\n\nb", 0, False, "p"), (0, 1, True))
+
+
+class TestWordObjects(unittest.TestCase):
+    def test_counts(self):
+        self.assertEqual(run(FOO, "d2aw", 5)[0], "foo")
+        self.assertEqual(run(FOO, "d2iw", 0)[0], "bar baz")
+        self.assertEqual(run(FOO, "d3iw", 0)[0], " baz")
+
+    def test_unsatisfiable_count_is_noop(self):
+        self.assertEqual(run(FOO, "d2iw", 10)[0], FOO)
+        self.assertEqual(run(FOO, "d9aw", 0)[0], FOO)
+
+    def test_aw_uses_leading_space_at_end(self):
+        self.assertEqual(run(FOO, "daw", 9)[0], "foo bar")
+
+    def test_aw_keeps_indent(self):
+        self.assertEqual(run("ab\n   cd", "daw", 7)[:2], ("ab\n   ", 5))
+
+
+class TestGPrefix(unittest.TestCase):
+    def test_case_operators(self):
+        self.assertEqual(run("Foo Bar", "guiw", 0)[0], "foo Bar")
+        self.assertEqual(run("foo bar", "gUiw", 4)[0], "foo BAR")
+        self.assertEqual(run("Foo bar", "g~w", 0)[0], "fOO bar")
+        self.assertEqual(run("a\nb\nc", "gUU", 2)[0], "a\nB\nc")
+        self.assertEqual(run("a\nb\nc", "2g~~", 0)[0], "A\nB\nc")
+        self.assertEqual(run("Ab\ncd", "guu", 1)[:2], ("ab\ncd", 0))
+
+    def test_case_operator_with_motion_and_dot(self):
+        v = vim("foo bar", "gUw", 0)
+        self.assertEqual((v.buf, v.cur), ("FOO bar", 0))
+        v.feed("w")
+        v.feed(".")
+        self.assertEqual(v.buf, "FOO BAR")
+
+    def test_case_operator_undoes(self):
+        self.assertEqual(run("abc", "gUiwu", 0)[0], "abc")
+
+    def test_unknown_g_swallowed(self):
+        self.assertEqual(run("abc", "gx", 0)[:3], ("abc", 0, "normal"))
+        self.assertEqual(run("abc", "gxw", 0)[:2], ("abc", 2))
+        self.assertEqual(vim("abc", "gq", 0).pending, "")
+
+    def test_pending_waits_for_full_operator(self):
+        v = vim("foo bar", "gui", 0)
+        self.assertEqual(v.pending, "gui")
+        v.feed("w")
+        self.assertEqual((v.buf, v.pending), ("foo bar", ""))
+
+    def test_visual_aliases(self):
+        self.assertEqual(run("abc", "vlgU", 0)[0], "ABc")
+        self.assertEqual(run("ABC", "vlgu", 0)[0], "abC")
+        self.assertEqual(run("abc", "vlg~", 0)[0], "ABc")
+        self.assertEqual(run("abc", "vlgq", 0)[:3], ("abc", 1, "visual"))
+
+
+class TestSwallowedPrefixes(unittest.TestCase):
+    def test_register_select_is_ignored(self):
+        self.assertEqual(run("a\nb", '"ayy"ap', 0)[0], "a\na\nb")
+
+    def test_black_hole_register(self):
+        v = vim("a\nb\nc", 'yy"_ddp', 0)
+        self.assertEqual(v.buf, "b\na\nc")
+
+    def test_black_hole_only_applies_to_one_command(self):
+        v = vim("ab", '"_xx', 0)
+        self.assertEqual((v.buf, v.register), ("", "b"))
+
+    def test_marks_macros_and_friends_do_nothing(self):
+        for keys in ("qaq", "maq", "ma`ad", "@a", "zt", "ZZ", "[p", "]p", "'a"):
+            v = vim("abc", keys, 0)
+            self.assertEqual(v.buf, "abc", keys)
+        self.assertEqual(vim("abc", "ma`ax", 0).buf, "bc")
+
+    def test_visual_prefixes(self):
+        self.assertEqual(run("abc", 'vl"ayy', 0)[2], "normal")
+        self.assertEqual(run("abc", "vlmaz", 0)[2], "visual")
+        self.assertEqual(run("abc", 'vl"_d', 0)[0], "c")
+
+    def test_single_char_unknowns_still_noop(self):
+        for k in "%nN*#HMLK()&:|":
+            self.assertEqual(run("abc", k, 1)[:2], ("abc", 1), k)
+
+
+class TestCountedInserts(unittest.TestCase):
+    def test_i_a_I_A(self):
+        self.assertEqual(run(FOO, "3ix\x1b", 0)[:2], ("xxxfoo bar baz", 2))
+        self.assertEqual(run(FOO, "3Ax\x1b", 0)[:2], ("foo bar bazxxx", 13))
+        self.assertEqual(run("  a", "2Ix\x1b", 0)[0], "  xxa")
+        self.assertEqual(run("ab", "2ax\x1b", 0)[0], "axxb")
+
+    def test_o_O(self):
+        self.assertEqual(run(FOO, "2Ox\x1b", 0)[:2], ("x\nx\nfoo bar baz", 2))
+        self.assertEqual(run("a\nb", "3ox\x1b", 0)[0], "a\nx\nx\nx\nb")
+
+    def test_nothing_typed_nothing_repeated(self):
+        self.assertEqual(run(FOO, "3i\x1b", 0)[0], FOO)
+
+    def test_whole_session_is_one_undo(self):
+        v = vim(FOO, "3ix\x1bu", 0)
+        self.assertEqual(v.buf, FOO)
+
+    def test_backspace_trims_the_repeated_text(self):
+        v = vim("ab", "2Axy", 0)
+        v.feed("\x7f")
+        v.feed(ESC)
+        self.assertEqual(v.buf, "abxx")
+
+    def test_single_line_o_repeats_inline(self):
+        self.assertEqual(run("ab", "2ox\x1b", 0, multiline=False)[0], "abxx")
+
+    def test_dot_repeats_counted_insert(self):
+        v = vim("a", "2Ax\x1b", 0)
+        v.feed(".")
+        self.assertEqual(v.buf, "axxxx")
+
+
+class TestDotWithCount(unittest.TestCase):
+    def test_count_replaces(self):
+        self.assertEqual(run(FOO, "x3.", 0)[0], "bar baz")
+        self.assertEqual(run("abcdef", "2x3.", 0)[0], "f")
+
+    def test_count_with_change(self):
+        v = vim(FOO, "cwX\x1b", 0)
+        v.feed("2")
+        v.feed(".")
+        self.assertEqual(v.buf, "X baz")
+
+    def test_count_is_remembered(self):
+        self.assertEqual(run("abcdefgh", "x2..", 0)[0], "fgh")
+
+
+class TestDotRepeatsVisual(unittest.TestCase):
+    def test_charwise_same_line(self):
+        self.assertEqual(run(FOO, "vld.", 4)[0], "foo baz")
+        self.assertEqual(run(FOO, "viwd.", 4)[0], "foo z")
+
+    def test_change(self):
+        self.assertEqual(run(FOO, "vlc\x1b.", 4)[0], "foo baz")
+        v = vim("abcd efgh", "vlcZ\x1bw.", 0)
+        self.assertEqual(v.buf, "Zcd Zgh")
+
+    def test_linewise(self):
+        self.assertEqual(run("a\nb\nc\nd", "Vd.", 0)[0], "c\nd")
+        self.assertEqual(run("a\nb\nc\nd", "Vjd.", 0)[0], "")
+        self.assertEqual(run("a\nb\nc\nd\ne", "VjJj.", 0)[0], "a b\nc d\ne")
+        self.assertEqual(run(FOO, "V>.", 0)[0], "    foo bar baz")
+
+    def test_case_and_replace(self):
+        self.assertEqual(run(FOO, "v~.", 0)[0], FOO)
+        self.assertEqual(run("abcd", "vlrx.", 0)[0], "xxcd")
+        self.assertEqual(run("abcd", "vlrxl.", 0)[0], "xxxd")
+
+    def test_multi_line_charwise(self):
+        self.assertEqual(run("abc\nde\nfg\nhij", "vjd.", 1)[0], "\nhij")
+
+    def test_yank_is_not_recorded(self):
+        v = vim(FOO, "xvly.", 0)
+        self.assertEqual(v.buf, "o bar baz")
+
+    def test_count_to_dot_is_ignored(self):
+        self.assertEqual(run("a\nb\nc\nd", "Vd2.", 0)[0], "c\nd")
+
+
+class TestCurswant(unittest.TestCase):
+    def test_column_survives_short_line(self):
+        self.assertEqual(run(INDENTED, "jj", 20)[1], 28)
+        self.assertEqual(run(INDENTED, "jk", 20)[1], 20)
+
+    def test_dollar_sticks_to_line_end(self):
+        self.assertEqual(run("abcd\nab\nabcdef", "$jj", 0)[1], 13)
+
+    def test_other_motions_reset(self):
+        self.assertEqual(run("abcd\nab\nabcdef", "jlhj", 3)[1], 8)
+
+    def test_host_cursor_move_resets(self):
+        v = vim("abcd\nab\nabcdef", "j", 3)
+        v.cur = 5
+        v.feed("j")
+        self.assertEqual(v.cur, 8)
+
+    def test_visual_and_operator_use_want(self):
+        self.assertEqual(run(INDENTED, "vjjd", 20)[0], "  indented line\nsecoh line here")
+
+    def test_D_does_not_pin_to_eol(self):
+        self.assertEqual(run("word1 word2\nword3 word4\nword5", "Dj", 14)[1], 16)
+
+
+class TestInsertBackspace(unittest.TestCase):
+    def test_backspace_in_insert(self):
+        v = vim("ab", "A", 0)
+        for c in "xy":
+            v.feed(c)
+        v.feed("\x7f")
+        self.assertEqual(v.buf, "abx")
+        v.feed(ESC)
+        v.feed(".")
+        self.assertEqual(v.buf, "abxx")
+
+    def test_backspace_across_newline(self):
+        v = vim("a\nb", "jI", 0)
+        v.feed("\x7f")
+        self.assertEqual((v.buf, v.cur), ("ab", 1))
+
+    def test_backspace_at_start_is_noop(self):
+        v = vim("ab", "i", 0)
+        v.feed("\x7f")
+        self.assertEqual((v.buf, v.cur), ("ab", 0))
+
+    def test_ctrl_w_deletes_word(self):
+        v = vim("foo bar", "A", 0)
+        v.feed("\x17")
+        self.assertEqual(v.buf, "foo ")
+        v.feed(ESC)
+        self.assertEqual(v.cur, 3)
+
+    def test_backspace_is_undoable_as_part_of_session(self):
+        v = vim("ab", "A", 0)
+        v.feed("x")
+        v.feed("\x7f")
+        v.feed(ESC)
+        v.feed("u")
+        self.assertEqual(v.buf, "ab")
+
+    def test_backspace_without_prior_typing_snapshots(self):
+        v = vim("abc", "A", 0)
+        v.feed("\x7f")
+        v.feed(ESC)
+        self.assertEqual(v.buf, "ab")
+        v.feed("u")
+        self.assertEqual(v.buf, "abc")
+
+    def test_normal_mode_x7f_is_still_h(self):
+        self.assertEqual(run("abc", "\x7f", 2)[1], 1)
+
+    def test_ctrl_w_in_normal_is_noop(self):
+        self.assertEqual(run("abc def", "\x17", 6)[0], "abc def")
+
+
+class TestSingleLineDefensive(unittest.TestCase):
+    def test_insert_text_drops_newline(self):
+        v = dash.VimEditor("ab", 2, multiline=False)
+        v.insert_text("x\ny")
+        self.assertEqual(v.buf, "abxy")
+        v.insert_text("\n")
+        self.assertEqual(v.buf, "abxy")
+
+    def test_replace_with_newline_is_noop(self):
+        self.assertEqual(run("abc", "r\n", 0, multiline=False)[0], "abc")
+        self.assertEqual(run("abc", "vlr\n", 0, multiline=False)[0], "abc")
+
+
+class TestShiftWithMotion(unittest.TestCase):
+    def test_shift_down_lines(self):
+        self.assertEqual(run("a\nb\nc", ">j", 0)[0], "  a\n  b\nc")
+        self.assertEqual(run("  a\n  b\nc", "<j", 0)[0], "a\nb\nc")
+        self.assertEqual(run("a\nb\nc", ">G", 0)[0], "  a\n  b\n  c")
+
+
+class TestDollarWantAndFailures(unittest.TestCase):
+    def test_cb_at_buffer_start_fails(self):
+        v = vim("foo", "cB", 0)
+        self.assertEqual((v.buf, v.mode), ("foo", "normal"))
+
+    def test_dh_at_line_start_fails(self):
+        self.assertEqual(run("ab", "dh", 0)[0], "ab")
+
+    def test_S_with_count(self):
+        v = vim("a\nb\nc", "2SZ", 0)
+        self.assertEqual((v.buf, v.mode), ("Z\nc", "insert"))
+        v = vim("only", "2S", 0)
+        self.assertEqual((v.buf, v.mode), ("only", "normal"))
+
+    def test_ygg_moves_to_first_line(self):
+        self.assertEqual(run("  a\nb", "yggj", 4)[1], 4)
+        self.assertEqual(run("  a\nb", "ygg", 4)[1], 2)
+
+
 class TestRemaps(unittest.TestCase):
     def _typed(self, gap):
         v = dash.VimEditor("", 0, True, remaps={"jj": "<Esc>"})
