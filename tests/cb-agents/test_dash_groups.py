@@ -1602,8 +1602,39 @@ class GroupColumnTests(unittest.TestCase):
         for label, _k, _c in dash.visible_segments(show_group=True):
             offs[label.strip() or "margin"] = pos
             pos += len(label)
-        self.assertIsNone(dash.sort_key_at_x(offs["Group"] + 2, show_group=True))
+        self.assertEqual(dash.sort_key_at_x(offs["Group"] + 2, show_group=True), "group")
         self.assertEqual(dash.sort_key_at_x(offs["Name"] + 1, show_group=True), "name")
+
+    def test_sort_by_group_orders_grouped_first_alpha_then_newest(self):
+        def item(name, created, group_name, pinned=False):
+            return {"name": name, "created": created, "group_name": group_name,
+                    "pinned": pinned, "current": False}
+
+        a = item("A", 5, None)
+        b = item("B", 4, "beta")
+        c = item("C", 1, "Alpha")
+        d = item("D", 2, "Alpha")
+        out = dash._sort_enriched([a, b, c, d], "group")
+        self.assertEqual([e["name"] for e in out], ["D", "C", "B", "A"])
+        p = item("P", 0, None, pinned=True)
+        out = dash._sort_enriched([a, b, c, d, p], "group")
+        self.assertEqual(out[0]["name"], "P")
+
+    def test_state_mode_rows_sorted_by_group(self):
+        rows = rows_for(
+            groups=[group("g1", "Zed", ["j1"]), group("g2", "Alpha", ["j3"])],
+            group_mode="state", sort_key="group",
+        )
+        ids = [r["id"] for r in rows if r.get("kind") == "job"]
+        done = [i for i in ids if i != "j2"]
+        self.assertEqual(done, ["j3", "j1", "j5", "j4"])
+
+    def test_next_sort_mode(self):
+        self.assertEqual(dash.next_sort_mode("prs", False), "date")
+        self.assertEqual(dash.next_sort_mode("prs", True), "group")
+        self.assertEqual(dash.next_sort_mode("group", True), "date")
+        self.assertEqual(dash.next_sort_mode("group", False), "date")
+        self.assertNotIn("group", dash.sort_modes_for(False))
 
     def test_row_parts(self):
         parts = dash.job_row_parts(self.ROW, 140)

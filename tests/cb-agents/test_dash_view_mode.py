@@ -71,6 +71,16 @@ class LoadViewModeTests(unittest.TestCase):
         prefs = {"sort_mode": "bogus", "group_mode": 3}
         self.assertEqual(dash._load_view_mode(prefs), ("date", "none"))
 
+    def test_group_sort_needs_group_column_mode(self):
+        self.assertEqual(
+            dash._load_view_mode({"sort_mode": "group", "group_mode": "state"}),
+            ("group", "state"),
+        )
+        self.assertEqual(
+            dash._load_view_mode({"sort_mode": "group", "group_mode": "none"}),
+            ("date", "none"),
+        )
+
 
 class SaveViewModeTests(PrefsFileTestCase):
     def test_writes_both_keys(self):
@@ -110,6 +120,26 @@ class PersistOnChangeTests(PrefsFileTestCase):
         sort_key, group_mode = dash._load_view_mode()
         self.assertEqual(dash.SORT_MODES.index(sort_key), d.sort_idx)
         self.assertEqual(dash.GROUP_MODES.index(group_mode), d.group_idx)
+
+    def test_leaving_group_column_resets_group_sort(self):
+        d = _make_dash()
+        d.sort_idx = dash.SORT_MODES.index("group")
+        d._show_group_column = lambda: False
+        d._set_group_mode("none")
+        self.assertEqual(d.sort_idx, 0)
+        self.assertEqual(self.stored()["sort_mode"], "date")
+        self.assertIn("date", d.flash_msg)
+
+    def test_s_key_offers_group_only_with_group_column(self):
+        d = _make_dash()
+        d.sort_idx = dash.SORT_MODES.index("prs")
+        d._show_group_column = lambda: True
+        d._handle_key(ord("s"))
+        self.assertEqual(dash.SORT_MODES[d.sort_idx], "group")
+        d.sort_idx = dash.SORT_MODES.index("prs")
+        d._show_group_column = lambda: False
+        d._handle_key(ord("s"))
+        self.assertEqual(dash.SORT_MODES[d.sort_idx], "date")
 
     def test_persist_swallows_oserror(self):
         d = _make_dash()
