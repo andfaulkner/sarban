@@ -65,6 +65,7 @@ class CliTestCase(unittest.TestCase):
                 "CB_AGENTS_DEVIN_BIN": "cb-agents-test-no-devin",
                 "CB_AGENTS_PR_LINKS_CACHE": str(root / "pr-links.json"),
                 "CB_AGENTS_REPO_ABBREVS": str(root / "abbrevs.json"),
+                "CB_AGENTS_JIRA_CACHE": str(root / "jira-cache.json"),
             }
         )
         env.start()
