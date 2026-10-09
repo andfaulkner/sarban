@@ -476,7 +476,7 @@ class SettingsAndHelpTests(unittest.TestCase):
         special = {
             "1/2/3": ["1 / 2 / 3"],
             "←→↑↓": ["↑ / ↓", "← / →"],
-            "Enter/o": ["Enter / o"],
+            "Enter": ["Enter"],
             "y/Y": ["y", "Y"],
         }
         for token in dash.JIRA_FOOTER.split("  "):
@@ -571,13 +571,15 @@ class MouseTests(unittest.TestCase):
         d._on_mouse(26, 10, curses.BUTTON4_PRESSED)
         self.assertEqual(d.jira_row["progress"], 0)
 
-    def test_card_click_opens_browser(self):
+    def test_card_click_opens_modal(self):
         d = make_dash()
         draw_texts(d)
+        d._jira_modal = mock.Mock()
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
             d._on_mouse(26, 6, curses.BUTTON1_CLICKED)
         self.assertEqual((d.jira_col, d.jira_row["progress"]), (1, 1))
-        opener.assert_called_once_with(["https://jira.test/browse/PAYM-3"])
+        d._jira_modal.assert_called_once_with("PAYM-3")
+        opener.assert_not_called()
 
     def test_hscroll_arrow_click_shifts_view(self):
         d = make_dash()
