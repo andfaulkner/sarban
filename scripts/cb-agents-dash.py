@@ -100,8 +100,9 @@ GROUP_COLUMN_MODES = ("state",)
 PR_GROUP_PREFIX = "pr:"
 PR_GROUP_NONE = "No PR"
 
-# Pseudo-group id for a day bucket of the "date" grouping; same idea as PR_GROUP_PREFIX.
-DATE_GROUP_PREFIX = "date:"
+# Pseudo-group ids for the section headers of these groupings
+# (`date:26-01-01`, `state:running`); same idea as PR_GROUP_PREFIX.
+SECTION_GROUP_MODES = ("category", "date", "state")
 
 # `prefix:value` words the filter box understands; everything else is fuzzy
 # free text.
@@ -2075,7 +2076,7 @@ def prepare_rows(
     groups=None, expanded_groups=None,
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
     expanded_job_prs=None, pr_titles=None, activity_map=None,
-    collapsed_pr_groups=None, collapsed_date_groups=None, pr_by_url=None,
+    collapsed_pr_groups=None, collapsed_sections=None, pr_by_url=None,
     jira_keys=None,
 ):
     """Build display rows from raw job data."""
@@ -2139,7 +2140,7 @@ def prepare_rows(
     elif group_mode in ("category", "date", "state"):
         rows = _build_grouped_rows(
             enriched, group_mode, groups, expanded_groups,
-            collapsed_date_groups or set(),
+            collapsed_sections or set(),
             expanded_chains=expanded_chains,
         )
     else:
@@ -2789,8 +2790,8 @@ def _file_stamp(path):
 
 
 def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
-                        collapsed_date_groups=None, expanded_chains=()):
-    collapsed_date_groups = collapsed_date_groups or set()
+                        collapsed_sections=None, expanded_chains=()):
+    collapsed_sections = collapsed_sections or set()
     if group_mode == "category":
         key_fn = lambda e: e["category"] or "(uncategorized)"
     elif group_mode == "date":
@@ -2825,21 +2826,23 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
         )
 
     rows = []
-    collapsible = group_mode == "date"
     for gname, section in sections.items():
-        expanded = gname not in collapsed_date_groups
+        gid = f"{group_mode}:{gname}"
+        expanded = gid not in collapsed_sections
         rows.append(_section_header_row(
-            gname, section["count"], collapsible=collapsible, expanded=expanded,
+            gname, section["count"], group_id=gid, expanded=expanded,
         ))
-        if expanded or not collapsible:
+        if expanded:
             rows.extend(section["rows"])
     return rows
 
 
-def _section_header_row(gname, count, collapsible=False, expanded=True):
+def _section_header_row(gname, count, group_id=None, expanded=True):
     """Non-selectable section divider used by the category/date/state
-    groupings and the "No PR" tail of the pr grouping; only the date
-    grouping's headers are collapsible (by mouse click or E)."""
+    groupings and the "No PR" tail of the pr grouping. The category/date/
+    state headers (those given a group_id) fold by mouse click or E; the
+    "No PR" header does not."""
+    collapsible = group_id is not None
     row = {
         "kind": ROW_GROUP_HEADER,
         "id": f"group:{gname}",
@@ -2850,7 +2853,7 @@ def _section_header_row(gname, count, collapsible=False, expanded=True):
         "collapsible": collapsible,
     }
     if collapsible:
-        row["group_id"] = f"{DATE_GROUP_PREFIX}{gname}"
+        row["group_id"] = group_id
         row["expanded"] = expanded
     return row
 
@@ -3554,20 +3557,27 @@ def _save_collapsed_pr_groups(urls):
     _save_dash_prefs(prefs)
 
 
-def _load_collapsed_date_groups(prefs=None):
-    """YY-MM-DD buckets whose "date" grouping header was collapsed when the
-    dashboard last exited (days default to expanded)."""
+def _load_collapsed_sections(prefs=None):
+    """Section pseudo-group ids (`date:26-01-01`, `state:running`, ...) whose
+    category/date/state grouping header was collapsed when the dashboard last
+    exited (sections default to expanded). Folds in the pre-sections
+    `collapsed_date_groups` pref, which held bare day buckets."""
     if prefs is None:
         prefs = _load_dash_prefs()
-    stored = prefs.get("collapsed_date_groups", [])
-    if not isinstance(stored, list):
-        return set()
-    return {d for d in stored if isinstance(d, str)}
+    ids = set()
+    stored = prefs.get("collapsed_sections", [])
+    if isinstance(stored, list):
+        ids |= {s for s in stored if isinstance(s, str)}
+    legacy = prefs.get("collapsed_date_groups", [])
+    if isinstance(legacy, list):
+        ids |= {f"date:{d}" for d in legacy if isinstance(d, str)}
+    return ids
 
 
-def _save_collapsed_date_groups(days):
+def _save_collapsed_sections(ids):
     prefs = _load_dash_prefs()
-    prefs["collapsed_date_groups"] = sorted(days)
+    prefs["collapsed_sections"] = sorted(ids)
+    prefs.pop("collapsed_date_groups", None)
     _save_dash_prefs(prefs)
 
 COLOR_CHOICES = OrderedDict([
@@ -5752,7 +5762,7 @@ class Dashboard:
     jira_keys_by_pr = {}
     expanded_groups = frozenset()
     collapsed_pr_groups = frozenset()
-    collapsed_date_groups = frozenset()
+    collapsed_sections = frozenset()
     group_picker_sort = "created"
     pinned_group_modes = ()
     _group_label_span = None
@@ -5864,7 +5874,7 @@ class Dashboard:
         self.expanded_chains = _load_expanded_chains()
         self.expanded_groups = _load_expanded_groups()
         self.collapsed_pr_groups = _load_collapsed_pr_groups()
-        self.collapsed_date_groups = _load_collapsed_date_groups()
+        self.collapsed_sections = _load_collapsed_sections()
         self.groups = []
         self.flash_msg = ""
         self.rows = []
@@ -8787,7 +8797,7 @@ class Dashboard:
                 pr_titles=pr_titles_from_prs(self.prs),
                 activity_map=self.activity_map,
                 collapsed_pr_groups=self.collapsed_pr_groups,
-                collapsed_date_groups=self.collapsed_date_groups,
+                collapsed_sections=self.collapsed_sections,
                 pr_by_url=self.pr_by_url,
                 jira_keys=self.jira_keys_by_job,
             )
@@ -9624,14 +9634,29 @@ class Dashboard:
         except OSError:
             pass
 
-    def _persist_collapsed_date_groups(self):
-        """Write the collapsed day buckets to the prefs file, dropping days
-        no job was created on any more."""
-        live = {_helper.format_day(j.get("createdAt", "")) for j in self.jobs} - {""}
-        if live:
-            self.collapsed_date_groups = self.collapsed_date_groups & live
+    def _persist_collapsed_sections(self):
+        """Write the collapsed section ids to the prefs file, dropping days
+        and categories no job has any more. `state:` ids are kept: the state
+        vocabulary is fixed and a folded state should stay folded while it is
+        momentarily empty."""
+        live_days = {
+            _helper.format_day(j.get("createdAt", "")) for j in self.jobs
+        } - {""}
+        live_cats = {
+            _helper.job_category(j, self.sidecar.get(j["_id"], {}))
+            or "(uncategorized)"
+            for j in self.jobs
+        }
+        keep = set(self.collapsed_sections)
+        for sid in self.collapsed_sections:
+            mode, _, name = sid.partition(":")
+            if mode == "date" and live_days and name not in live_days:
+                keep.discard(sid)
+            elif mode == "category" and live_cats and name not in live_cats:
+                keep.discard(sid)
+        self.collapsed_sections = frozenset(keep)
         try:
-            _save_collapsed_date_groups(self.collapsed_date_groups)
+            _save_collapsed_sections(self.collapsed_sections)
         except OSError:
             pass
 
@@ -9643,37 +9668,38 @@ class Dashboard:
         return None
 
     @staticmethod
-    def _date_group_day(gid):
-        """The YY-MM-DD bucket behind a `date:` pseudo-group id, else None."""
-        if gid.startswith(DATE_GROUP_PREFIX):
-            return gid[len(DATE_GROUP_PREFIX):]
-        return None
+    def _section_group_id(gid):
+        """gid itself when it is a category/date/state section pseudo-group
+        id, else None."""
+        mode, sep, _ = gid.partition(":")
+        return gid if sep and mode in SECTION_GROUP_MODES else None
 
     def _group_expanded(self, gid):
         url = self._pr_group_url(gid)
         if url is not None:
             return url not in self.collapsed_pr_groups
-        day = self._date_group_day(gid)
-        if day is not None:
-            return day not in self.collapsed_date_groups
+        if self._section_group_id(gid) is not None:
+            return gid not in self.collapsed_sections
         return gid in self.expanded_groups
 
     def _set_groups_expanded(self, gids, on):
         """Expand (on) or collapse every group id in gids and persist;
-        `pr:` / `date:` pseudo-groups and real job groups each go to their
+        `pr:` / section pseudo-groups and real job groups each go to their
         own pref."""
         urls = {u for u in map(self._pr_group_url, gids) if u is not None}
-        days = {d for d in map(self._date_group_day, gids) if d is not None}
+        sections = {
+            s for s in map(self._section_group_id, gids) if s is not None
+        }
         plain = {
             g for g in gids
-            if self._pr_group_url(g) is None and self._date_group_day(g) is None
+            if self._pr_group_url(g) is None and self._section_group_id(g) is None
         }
-        if days:
-            self.collapsed_date_groups = (
-                self.collapsed_date_groups - days if on
-                else self.collapsed_date_groups | days
+        if sections:
+            self.collapsed_sections = (
+                self.collapsed_sections - sections if on
+                else self.collapsed_sections | sections
             )
-            self._persist_collapsed_date_groups()
+            self._persist_collapsed_sections()
         if urls:
             self.collapsed_pr_groups = (
                 self.collapsed_pr_groups - urls if on
@@ -15309,7 +15335,7 @@ def main():
             ),
             pr_titles=pr_titles_from_prs(cached_prs[0] if cached_prs else {}),
             collapsed_pr_groups=_load_collapsed_pr_groups(),
-            collapsed_date_groups=_load_collapsed_date_groups(),
+            collapsed_sections=_load_collapsed_sections(),
             pr_by_url=pr_lookup_by_url(cached_prs[0] if cached_prs else {}),
         )
         if args.render_json:
