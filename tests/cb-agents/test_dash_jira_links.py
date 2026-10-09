@@ -449,6 +449,8 @@ class LaunchTests(unittest.TestCase):
         d = make_dash()
         d.reload = mock.Mock()
         d._select_by_id = mock.Mock()
+        d._rebuild_rows = mock.Mock()
+        d.draw = mock.Mock()
         d._find_new_job = lambda before, name: "newjob01"
         done = subprocess.CompletedProcess([], 0, "", "")
         with mock.patch.object(dash.subprocess, "run", return_value=done) as run, \
@@ -464,6 +466,8 @@ class LaunchTests(unittest.TestCase):
         d = make_dash(sidecar={"newjob01": {"jiraLinks": ["PAYM-2"]}})
         d.reload = mock.Mock()
         d._select_by_id = mock.Mock()
+        d._rebuild_rows = mock.Mock()
+        d.draw = mock.Mock()
         d._find_new_job = lambda before, name: "newjob01"
         done = subprocess.CompletedProcess([], 0, "", "")
         with mock.patch.object(dash.subprocess, "run", return_value=done), \

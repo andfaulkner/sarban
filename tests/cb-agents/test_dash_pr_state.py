@@ -620,6 +620,8 @@ class LaunchLinkTests(unittest.TestCase):
         d = make_dash()
         d.reload = mock.Mock()
         d._select_by_id = mock.Mock()
+        d._rebuild_rows = mock.Mock()
+        d.draw = mock.Mock()
         d._find_new_job = lambda before, name: "newjob01"
         with mock.patch.object(dash.subprocess, "run", return_value=completed(0)), \
                 mock.patch.object(dash, "prompt_with_attachments",
@@ -636,6 +638,8 @@ class LaunchLinkTests(unittest.TestCase):
         d = make_dash()
         d.reload = mock.Mock()
         d._select_by_id = mock.Mock()
+        d._rebuild_rows = mock.Mock()
+        d.draw = mock.Mock()
         d._find_new_job = lambda before, name: "newjob02"
         with mock.patch.object(dash.subprocess, "run", return_value=completed(0)), \
                 mock.patch.object(dash, "prompt_with_attachments",
@@ -648,6 +652,7 @@ class LaunchLinkTests(unittest.TestCase):
         d = make_dash()
         d._select_by_id = mock.Mock()
         d._find_new_job = lambda before, name: "jobaaaa1"
+        d.draw = mock.Mock()
         with mock.patch.object(dash.subprocess, "run", return_value=completed(0)), \
                 mock.patch.object(dash, "prompt_with_attachments",
                                   side_effect=lambda p: (p, [])), \
