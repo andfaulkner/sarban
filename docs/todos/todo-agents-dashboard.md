@@ -801,3 +801,21 @@ the header moves the group out of the current tier, chain step current does
 not hoist the group, state grouping keeps own-tier order),
 `test_dash_pr_grouping.py` (+1: PR headers still inherit member tier),
 vitest project `cb-agents` 190/190.
+
+## Status - 2026-10-09 - step: actions menu (.)
+
+Changed (`scripts/cb-agents-dash.py`): `.` opens an Actions menu on the Jobs
+and PRs tabs, a filterable command palette (the existing `_fuzzy_pick`) listing
+every action that applies to the cursor row or the selection, each with its
+hotkey; Enter runs it. The pure builders `job_action_entries(row, n_selected)`
+and `pr_action_entries(row, targets)` return `(label, key, method, args)`
+tuples, so the list follows the row kind (job, chain header, job group header,
+expanded PR row, collapsible group header; PR, issue, PR-job row), job state
+(Stop only while live, Archive only when finished) and the selection (bulk
+list). `Dashboard._action_menu` builds the title, shows the picker and calls
+the chosen method; Esc is silent. Footers gain `.=actions` and both help
+tables document the key. The Jira tab and zombie mode are untouched.
+
+Verified: `test_dash_actions_menu.py` (24), `test_dash_nav.py` (36),
+`test_dash_prs.py` (127), `py_compile`, vitest project `cb-agents`
+`-t "actions menu"` 1/1.
