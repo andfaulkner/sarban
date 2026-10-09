@@ -390,7 +390,7 @@ class ImplementTests(unittest.TestCase):
         args, kw = self.launches[1]
         self.assertEqual(args[1], "Implement PAYM-2: Ticket beta")
         self.assertTrue(args[2].startswith("Implement PAYM-2: Ticket beta"))
-        self.assertEqual(kw, {"link_jira_key": "PAYM-2"})
+        self.assertEqual(kw, {"link_jira_key": "PAYM-2", "open_after": False})
         self.assertEqual(d.selected, set())
         self.assertEqual(d.flash_msg, "Launched 2 implement job(s) — see Jobs tab (1)")
 
