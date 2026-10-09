@@ -891,6 +891,13 @@ class LaunchDash(dash.Dashboard):
         self._start_mem_map = mock.Mock()
         self._select_by_id = mock.Mock()
         self._add_job_to_group = mock.Mock(return_value={"name": "grp"})
+        self.activity_map = {}
+
+
+ACTIVITY_KEYS = {
+    "alive", "pid", "last_output", "bg_active", "tool_shells", "cpu_secs",
+    "cpu_mono", "cpu_busy", "level", "paused",
+}
 
 
 class TestLaunchDevin(unittest.TestCase):
@@ -994,6 +1001,45 @@ class TestLaunchDevin(unittest.TestCase):
         self.assertIn("new1", ids)
         self.assertTrue(d.flash_msg.startswith("Launched Devin session"))
 
+    def test_poll_seeds_full_activity_entry(self):
+        d = self._pending_and_poll()
+        entry = d.activity_map["new1"]
+        self.assertEqual(set(entry), ACTIVITY_KEYS)
+        self.assertEqual(entry["level"], dash._helper.ACTIVITY_ACTIVE)
+
+    def _pending_and_poll(self):
+        d = self.d
+        self._pending()
+        with mock.patch.object(dash, "list_devin_sessions",
+                               return_value=self._listing()), \
+                mock.patch.object(dash._helper, "save_sidecar"):
+            d._poll_devin_launch()
+        return d
+
+    def test_poll_skips_sessions_started_before_submission(self):
+        d = self.d
+        now = int(dash.time.time())
+        self._pending(submitted=now)
+        listing = [
+            {"id": "old1"},
+            {"id": "external", "last_activity_at": str(now - 30)},
+            {"id": "mine", "last_activity_at": str(now)},
+        ]
+        with mock.patch.object(dash, "list_devin_sessions",
+                               return_value=listing), \
+                mock.patch.object(dash._helper, "save_sidecar"):
+            d._poll_devin_launch()
+        ids = [j["_id"] for j in d.jobs]
+        self.assertIn("mine", ids)
+        self.assertNotIn("external", ids)
+
+    def test_unparsable_timestamp_is_still_a_candidate(self):
+        d = self.d
+        launch = self._pending(submitted=1000)
+        s = {"id": "x", "last_activity_at": ""}
+        picked = d._next_launch_session(launch, [s], set(), set())
+        self.assertEqual(picked, s)
+
     def test_poll_other_tab_does_not_select(self):
         d = self.d
         d.tab = dash.TAB_PRS
@@ -1033,10 +1079,13 @@ class TestLaunchDevin(unittest.TestCase):
         self.assertEqual(
             len([j for j in d.jobs if j.get("_pending")]), 2
         )
+        now = int(dash.time.time())
         listing = [
             {"id": "old1"},
-            {"id": "newer", "title": "second", "created_at": "2026-01-02"},
-            {"id": "older", "title": "first", "created_at": "2026-01-01"},
+            {"id": "newer", "title": "second",
+             "last_activity_at": str(now + 2)},
+            {"id": "older", "title": "first",
+             "last_activity_at": str(now + 1)},
         ]
         with mock.patch.object(dash, "list_devin_sessions",
                                return_value=listing), \
@@ -1140,6 +1189,7 @@ class TestReloadKeepsPending(unittest.TestCase):
             _merge_pending_launches = dash.Dashboard._merge_pending_launches
             _next_launch_session = dash.Dashboard._next_launch_session
             _land_launch = dash.Dashboard._land_launch
+            _seed_activity = dash.Dashboard._seed_activity
             _cursor_row_id = dash.Dashboard._cursor_row_id
 
             def __init__(self):
@@ -1149,6 +1199,7 @@ class TestReloadKeepsPending(unittest.TestCase):
                 self.rows = []
                 self.cursor = 0
                 self._add_job_to_group = mock.Mock()
+                self.activity_map = {}
 
             def _devin_sessions(self, force=False):
                 return sessions, set(), set()
@@ -1200,6 +1251,7 @@ class TestReloadKeepsPending(unittest.TestCase):
         self._reload(d)
         self.assertEqual([j["_id"] for j in d.jobs], ["old", "new1"])
         self.assertEqual(d._pending_launches, [])
+        self.assertEqual(set(d.activity_map["new1"]), ACTIVITY_KEYS)
 
 
 if __name__ == "__main__":
