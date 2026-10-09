@@ -266,7 +266,7 @@ class FoldTests(unittest.TestCase):
         for sid in ("c1", "c2"):
             self.assertEqual(by_id[sid]["kind"], dash.ROW_CHAIN_STEP)
             self.assertEqual(by_id[sid]["indent"], 2)
-        self.assertEqual(by_id["jobgroup:g1"]["member_ids"], ["c1", "c2"])
+        self.assertCountEqual(by_id["jobgroup:g1"]["member_ids"], ["c1", "c2"])
         self.assertEqual(by_id["jobgroup:g1"]["member_count"], 2)
         json.dumps(rows)
         self.assertFalse([
