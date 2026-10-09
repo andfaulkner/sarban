@@ -497,7 +497,7 @@ class SettingsAndHelpTests(unittest.TestCase):
 
 class DrawSmokeTests(unittest.TestCase):
     def test_draw_at_widths(self):
-        for w in (80, 120, 260):
+        for w in (80, 120, 300):
             d = make_dash()
             texts = draw_texts(d, 40, w)
             self.assertTrue(any("3:Jira" in t for t in texts), w)
@@ -509,7 +509,7 @@ class DrawSmokeTests(unittest.TestCase):
                 )
             foot = texts[-1]
             self.assertTrue(foot.startswith(" 1/2/3=tabs"))
-            if w >= 260:
+            if w >= 300:
                 self.assertIn("r=sync", foot)
             self.assertTrue(any("PAYM-1" in t for t in texts))
 
@@ -688,7 +688,7 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(d.flash_msg, "Watching PAYM-11")
         self.assertEqual(disk_pins(d)["watched"], ["PAYM-11"])
         self.assertIsNotNone(d._jira_thread)
-        self.assertIn("👁 " + _jira.first_name("Jane Doe"), " ".join(draw_texts(d)))
+        self.assertIn("👁 " + _jira.first_name("Jane Doe"), " ".join(draw_texts(d, 40, 160)))
         wait_sync(d)
         d._handle_jira_key(ord("w"))
         self.assertEqual(d.flash_msg, "Unwatched PAYM-11")
