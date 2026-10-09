@@ -742,3 +742,36 @@ Verified: new `test_dash_view_mode.py` (10), `test_dash_group_picker.py` and
 `test_dash_pr_grouping.py` now patch `DASH_PREFS_FILE` where they drive the
 sort/group paths so the real prefs file is never written by tests; vitest
 project `cb-agents` 190/190.
+
+## Status - 2026-10-09 - step: whole chains in groups
+
+Changed (`scripts/cb-agents-dash.py`): a chain can only be in a group as a
+whole, and it stays one accordion inside the group. `_chain_ids_for_step` /
+`_chain_label_for_ids` / `_known_chain_names` now resolve chains from every
+loaded job via the new `_chains_by_name()` instead of the visible
+`ROW_CHAIN_HEADER` rows, so G / Ctrl-G on a step pulls in the whole chain in
+the category / date / state / pr groupings and under a filter too (before,
+only the one step moved there). `_fold_jobgroups` claims every step of a
+chain for the first group holding any of them, and the new `_member_rows`
+renders a chain inside an expanded group as a nested `ROW_CHAIN_HEADER`
+(indent 1) with `ROW_CHAIN_STEP` rows at indent 2 — steps in step order, not
+scattered by the open-first hoisting. New `_sync_chain_groups()` runs after
+`_sync_chain_tiers()` on every reload and `_apply_state`, writing groups.json
+so a step that starts into a grouped chain joins the group (first group
+holding a sibling wins; other groups drop the chain; empty groups are
+dropped). `row_indent` / `job_pr_row_parts` / the chain-header draw paths
+handle indent 2; `_insert_tier_separators` skips every indented row;
+`_group_id_at_cursor` walks back through the indented block to the group
+header (so `n` inside a nested chain joins the group and ← on a shut nested
+chain header collapses the group). The Ctrl-G picker lists a whole chain once
+as `⛓ name (N steps)` and flashes "Added chain (N steps) to …". `?` help and
+the guide updated.
+
+Verified: `test_dash_groups.py` (155, +22 new: nested rendering in none /
+category modes, whole-chain claim, step order, no separator inside a group,
+category-mode G, Ctrl-G moving a chain, `_sync_chain_groups` reload cases,
+`_group_id_at_cursor` / ← on nested chain rows), `test_dash_pr_grouping.py`,
+`test_dash_nav.py`, `test_dash_group_picker.py`, `test_dash_devin.py`,
+vitest project `cb-agents` (190). `--render` smoke on a scratch jobs dir: a
+group listing only step 2 of a 3-step chain shows the whole chain nested
+under the group header, in none and category grouping.
