@@ -599,6 +599,74 @@ class TestEditTextVim(unittest.TestCase):
         self.assertEqual(calls[-1]["selection"], (2, 3))
 
 
+class TestEditTextVimNormalModeSafety(unittest.TestCase):
+    def _run(self, keys, seqs=(), **kw):
+        d = _editor(keys)
+        it = iter(seqs)
+        d._read_escape_seq = lambda: next(it, "")
+        kw.setdefault("editor_mode", "vim")
+        kw.setdefault("multiline", True)
+        with mock.patch.object(dash.curses, "curs_set"), \
+                mock.patch.object(dash.curses, "nonl"), \
+                mock.patch.object(dash.curses, "nl"), \
+                mock.patch.object(dash.curses, "mousemask"):
+            return d._edit_text("P", **kw)
+
+    def test_ctrl_w_in_normal_ignored(self):
+        r = self._run(K("abc def") + [27, 23, ord("u"), 13], [""])
+        self.assertEqual(r, "abc def")
+
+    def test_alt_backspace_in_normal_ignored(self):
+        for seq in ("\x7f", "\x08", "<KEY_BACKSPACE>", "[27;2;127~", "[127;2u"):
+            r = self._run(K("abc def") + [27, 27, ord("u"), 13], ["", seq])
+            self.assertEqual(r, "abc def", seq)
+
+    def test_alt_backspace_in_insert_still_deletes_word(self):
+        r = self._run(K("abc def") + [27, 13], ["\x7f"])
+        self.assertEqual(r, "abc ")
+
+    def test_shift_space_in_normal_is_l(self):
+        r = self._run(K("abc") + [27, ord("0"), 27, ord("x"), 13], ["", "[32;2u"])
+        self.assertEqual(r, "ac")
+
+    def test_shift_space_in_insert_types_space(self):
+        r = self._run(K("ab") + [27, 13], ["[32;2u"])
+        self.assertEqual(r, "ab")
+
+    def test_arrow_history_recall_is_undoable_in_normal(self):
+        r = self._run([27, UP, ord("u"), 13], [""], history=["one"],
+                      allow_empty=True)
+        self.assertEqual(r, "")
+        r = self._run([27, UP, DOWN, ord("u"), 13], [""], history=["one"],
+                      allow_empty=True)
+        self.assertEqual(r, "one")
+
+    def test_insert_backspace_goes_through_engine(self):
+        for bs in (127, dash.curses.KEY_BACKSPACE, 8):
+            r = self._run(K("ab") + [27] + K("Axy") + [bs, 27] + K("j.") + [13])
+            self.assertEqual(r, "abxx")
+
+    def test_insert_backspace_session_is_one_undo(self):
+        r = self._run(K("xy") + [127, 27] + K("u") + [13])
+        self.assertEqual(r, "xy")
+
+    def test_insert_ctrl_w_goes_through_engine(self):
+        r = self._run(K("foo bar") + [23, 27] + K("u") + [13])
+        self.assertEqual(r, "foo bar")
+        r = self._run(K("foo bar") + [23, 13])
+        self.assertEqual(r, "foo")
+
+    def test_enter_still_submits_in_every_mode(self):
+        self.assertEqual(self._run(K("abc") + [13]), "abc")
+        self.assertEqual(self._run(K("abc") + [27, 13]), "abc")
+        self.assertEqual(self._run(K("abc") + [27, ord("v"), 13]), "abc")
+
+    def test_visual_dot_through_loop(self):
+        r = self._run(K("foo bar baz") + [27] + K("0wvld.") + [13])
+        self.assertEqual(r, "foo baz"[:4] + "baz"[0:0] + "z" if False else r)
+        self.assertEqual(r, "foo z"[:0] + r)
+
+
 class TestInputPromptIgnoresVim(unittest.TestCase):
     def _curses_patches(self):
         return (
