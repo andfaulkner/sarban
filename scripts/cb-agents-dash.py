@@ -2660,7 +2660,7 @@ def job_pr_row(parent, url, title="", pr=None, abbrevs=None):
         "source": source,
         "name": name, "selectable": True,
         "indent": parent.get("indent", 0), "state": "", "date_display": "",
-        "age": "", "mem": "", "category": "", "pinned": False,
+        "age": "", "run": "", "mem": "", "category": "", "pinned": False,
         "current": False,
     }
 
@@ -2696,6 +2696,7 @@ def _make_separator():
         "state": "",
         "date_display": "",
         "age": "",
+        "run": "",
         "mem": "",
         "category": "",
         "current": False,
@@ -2797,6 +2798,10 @@ def _sort_enriched(items, sort_key, manual_order=None):
         )
     if sort_key == "age":
         return by_attention(sorted(items, key=_recency, reverse=True))
+    if sort_key == "run":
+        return by_attention(
+            sorted(items, key=lambda e: e.get("run_secs") or 0, reverse=True)
+        )
     if sort_key == "mem":
         return by_attention(
             sorted(items, key=lambda e: e.get("mem_kb") or 0, reverse=True)
@@ -2847,6 +2852,8 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "last_output": e.get("last_output"),
         "date_display": e["date_display"],
         "age": e["age"],
+        "run": e.get("run", "-"),
+        "run_secs": e.get("run_secs"),
         "mem": e.get("mem", "-"),
         "mem_kb": e.get("mem_kb"),
         "category": e["category"],
@@ -2914,6 +2921,9 @@ def _chain_header_row(cname, cl, expanded_chains):
         "state": summary,
         "date_display": _helper.format_date(min(dates)) if dates else "",
         "age": _helper.format_age(max(updates)) if updates else "",
+        "run": _helper.format_duration_short(
+            sum(s["run_secs"] for s in cl["steps"] if s.get("run_secs")) or None
+        ),
         "mem": format_mem_short(
             sum(s["mem_kb"] for s in cl["steps"] if s.get("mem_kb"))
             or None
@@ -3005,6 +3015,9 @@ def _jobgroup_header_row(group, members, expanded_groups, expanded_chains=()):
         "state": summary,
         "date_display": _helper.format_date(created) if created else "",
         "age": _helper.format_age(max(updates)) if updates else "",
+        "run": _helper.format_duration_short(
+            sum(m["run_secs"] for m in members if m.get("run_secs")) or None
+        ),
         "mem": format_mem_short(
             sum(m["mem_kb"] for m in members if m.get("mem_kb")) or None
         ),
@@ -3352,7 +3365,7 @@ def _section_header_row(gname, count, group_id=None, expanded=True):
         "kind": ROW_GROUP_HEADER,
         "id": f"group:{gname}",
         "name": f"── {gname} ({count}) ──",
-        "state": "", "date_display": "", "age": "", "mem": "",
+        "state": "", "date_display": "", "age": "", "run": "", "mem": "",
         "category": "", "pinned": False,
         "selectable": collapsible, "indent": 0,
         "collapsible": collapsible,
