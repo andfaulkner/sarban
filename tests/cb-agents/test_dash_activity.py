@@ -13,6 +13,7 @@ import importlib.util
 import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 from datetime import datetime, timezone
@@ -660,6 +661,136 @@ class BuildLiveMap(unittest.TestCase):
         self.assertEqual(mem, {"x": 9})
         self.assertEqual(activity["x"]["level"], "idle")
         self.assertEqual(cpu, {"x": (1.0, 2.0)})
+
+
+class AwaitLiveMap(unittest.TestCase):
+    class Fake:
+        _poll_mem_map = dash.Dashboard._poll_mem_map
+        _await_live_map = dash.Dashboard._await_live_map
+        _select_by_id = dash.Dashboard._select_by_id
+
+        def __init__(self):
+            self.mem_map = {"a": 1}
+            self.activity_map = {}
+            self._mem_map_thread = None
+            self._mem_map_rerun = False
+            self._mem_map_result = None
+            self.rows = [{"id": "a"}]
+            self.cursor = 0
+            self.rebuilds = 0
+
+        def _rebuild_rows(self):
+            self.rebuilds += 1
+
+        def _clamp_scroll(self):
+            pass
+
+    def act(self, level, last=None):
+        return {"level": level, "bg_active": 0, "last_output": last}
+
+    def test_adopts_result_when_thread_finishes_in_time(self):
+        d = self.Fake()
+
+        def work():
+            d._mem_map_result = ({"a": 1}, {"a": self.act("active", 100.0)})
+
+        d._mem_map_thread = threading.Thread(target=work)
+        d._mem_map_thread.start()
+        self.assertTrue(d._await_live_map(timeout=5))
+        self.assertEqual(d.rebuilds, 1)
+        self.assertEqual(d.activity_map["a"]["level"], "active")
+
+    def test_no_thread_is_a_noop(self):
+        d = self.Fake()
+        self.assertFalse(d._await_live_map())
+        self.assertEqual(d.rebuilds, 0)
+
+    def test_gives_up_after_timeout_and_result_lands_later(self):
+        d = self.Fake()
+        gate = threading.Event()
+
+        def work():
+            gate.wait(5)
+            d._mem_map_result = ({"a": 1}, {"a": self.act("active", 100.0)})
+
+        thread = threading.Thread(target=work)
+        d._mem_map_thread = thread
+        thread.start()
+        self.assertFalse(d._await_live_map(timeout=0.05))
+        self.assertEqual(d.rebuilds, 0)
+        gate.set()
+        thread.join(5)
+        self.assertTrue(d._poll_mem_map())
+        self.assertEqual(d.rebuilds, 1)
+
+    def test_startup_rows_reflect_live_state_before_first_draw(self):
+        class StartupDash:
+            reload = dash.Dashboard.reload
+            _start_mem_map = dash.Dashboard._start_mem_map
+            _poll_mem_map = dash.Dashboard._poll_mem_map
+            _await_live_map = dash.Dashboard._await_live_map
+            _select_by_id = dash.Dashboard._select_by_id
+
+            def __init__(self):
+                self.jobs_dir = Path("/nonexistent")
+                self.sidecar_path = Path("/nonexistent/sidecar.json")
+                self.mem_map = {}
+                self.activity_map = {}
+                self._mem_map_thread = None
+                self._mem_map_result = None
+                self._mem_map_rerun = False
+                self.rows = []
+                self.cursor = 0
+                self.rebuilds = 0
+
+            def _devin_sessions(self, *args, **kwargs):
+                return [], set(), set()
+
+            def _read_current(self, *args, **kwargs):
+                return []
+
+            def _sync_chain_tiers(self, *args, **kwargs):
+                pass
+
+            def _sync_chain_groups(self, *args, **kwargs):
+                pass
+
+            def _recompute_pr_links(self, *args, **kwargs):
+                pass
+
+            def _start_pr_link_scan(self, *args, **kwargs):
+                pass
+
+            def _clamp_scroll(self):
+                pass
+
+            def _rebuild_rows(self):
+                self.rebuilds += 1
+                self.rows = dash.prepare_rows(
+                    self.jobs, self.sidecar, self.pin_set, sort_key="date",
+                    group_mode="state", mem_map=self.mem_map,
+                    activity_map=self.activity_map, groups=self.groups,
+                )
+
+        job = {
+            "_id": "j1", "state": "running", "name": "J1",
+            "createdAt": "2026-06-15T10:00:00.000Z",
+            "updatedAt": "2026-06-15T10:05:00.000Z",
+        }
+        live = {"j1": {"level": "idle", "bg_active": 0,
+                       "last_output": None, "alive": True}}
+        d = StartupDash()
+        with mock.patch.object(helper, "read_jobs", return_value=[job]), \
+                mock.patch.object(helper, "load_sidecar", return_value={}), \
+                mock.patch.object(helper, "read_pins", return_value=[]), \
+                mock.patch.object(helper, "read_groups", return_value=[]), \
+                mock.patch.object(
+                    dash, "build_live_map", return_value=({}, live, {})):
+            d.reload()
+            self.assertIn("running", d.rows[0]["name"])
+            self.assertTrue(d._await_live_map(timeout=5))
+        self.assertIn("idle", d.rows[0]["name"])
+        self.assertEqual(d.rebuilds, 2)
 
 
 if __name__ == "__main__":
