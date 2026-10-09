@@ -9779,12 +9779,14 @@ class Dashboard:
         is detected; the paste content is stored in self._paste_buf.
         """
         seq = ""
+        self._esc_codes = []
         self.scr.nodelay(True)
         try:
             while True:
                 nxt = self.scr.getch()
                 if nxt == -1:
                     break
+                self._esc_codes.append(nxt)
                 if 0 <= nxt <= 255:
                     seq += chr(nxt)
                 else:
@@ -11752,6 +11754,14 @@ class Dashboard:
                         if nlines > 0:
                             self.flash_msg = f"Pasted {nlines + 1} lines"
                         continue
+                    if seq and vim is not None and seq[0] not in "[O" and not (
+                        seq.startswith("<") or seq in ("\x7f", "\x08", "\r", "\n")
+                    ):
+                        for code in reversed(self._esc_codes):
+                            curses.ungetch(code)
+                        seq = ""
+                    elif seq.startswith("\x1b"):
+                        seq = ""
                     if seq == "" and cands:
                         ac_hidden_for = token  # hide popup, keep editing
                         continue
@@ -11761,22 +11771,15 @@ class Dashboard:
                         buf, cur = vim.buf, vim.cur
                         if act != "cancel":
                             continue
-                    if (
-                        vim is not None and len(seq) == 1
-                        and 32 <= ord(seq) <= 126
-                    ):
-                        vim.buf, vim.cur = buf, cur
-                        vim.feed("\x1b")
-                        buf, cur = vim.buf, vim.cur
-                        vim_char(seq)
-                        continue
                     if seq == "":
                         if not confirm_cancel or buf.strip() == "":
+                            curses.flushinp()
                             return None
                         if self._confirm(
                             cancel_title,
                             ["Your input will be discarded."],
                         ):
+                            curses.flushinp()
                             return None
                     # Modified arrows ncurses didn't translate, in xterm
                     # CSI 1;<mod>D/C form: 2=shift, 3=alt/option,
