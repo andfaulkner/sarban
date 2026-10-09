@@ -897,3 +897,16 @@ Space, copy and stop/archive/delete/pin ignore section headers
 Verified: test_dash_groups.py, test_dash_nav.py, test_dash_actions_menu.py,
 test_dash_pr_grouping.py, test_dash_help_search.py, test_dash_move.py,
 `npx vitest run --project cb-agents`.
+
+## Status - 2026-10-09 - step: PRs section in Settings
+
+Changed (scripts/cb-agents-dash.py): the Settings menu (`_action_settings`)
+has a "PRs" section between General and Jira holding "Min PR link confidence"
+and "Repo abbreviations", which used to sit under General. The Jira help's
+`S` row lists the three sections. Jira item indices are unchanged; the
+editor-mode and open-new-jobs rows moved up two.
+
+Verified: test_dash_settings.py (row indices updated), test_dash_jira*.py,
+test_dash_group_picker.py, test_dash_editor_vim.py,
+`npx vitest run --project cb-agents` (settings tests green; the attach PTY,
+editor-copy and Jira-client failures are sandbox-only).
