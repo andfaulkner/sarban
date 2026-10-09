@@ -91,7 +91,7 @@ parse_devin_transcript = _helper.parse_devin_transcript
 DEVIN_CACHE_TTL = 5.0
 DEVIN_LATEST = "devin:latest"
 
-SORT_MODES = ["date", "name", "category", "state", "age", "mem", "prs", "group", "manual"]
+SORT_MODES = ["date", "name", "category", "state", "age", "run", "mem", "prs", "group", "manual"]
 GROUP_MODES = ["none", "chain", "pr", "category", "date", "state"]
 GROUP_COLUMN_MODES = ("state",)
 
@@ -445,6 +445,8 @@ def read_order(jobs_dir):
 # fields built by job_row_parts() share these widths — change both together
 # (test: "columns align with their data" in tests/cb-agents/unit.test.ts).
 # Age is right-aligned (numeric column) and 4 wide to fit values like "12mo".
+# Run is the time the agent has actually been working (sum of its turns), same
+# 4-char right-aligned shape as Age; jobs with no transcript show "-".
 # Mem is the live process-tree RSS of the job's worker (same source as
 # `cb agents-cli zombies`); jobs with no live worker show "-".
 # Each tuple: (label, sort_key, col_id).  col_id is used for the
@@ -457,6 +459,7 @@ HEADER_SEGMENTS = [
     ("State    ", "state", "state"),     # 8-char state + space
     ("Date/Time      ", "date", "datetime"),  # 14-char yy-mm-dd hh:mm + space
     (" Age ", "age", "age"),             # 4-char right-aligned age + space
+    (" Run ", "run", "run"),             # 4-char right-aligned working time + space
     ("  Mem ", "mem", "mem"),            # 5-char right-aligned RSS + space
     ("Pin ", None, "pin"),               # 2-cell pin glyph + 2 spaces
     ("PRs      ", "prs", "prs"),       # linked-PR count (8 cells) + space
@@ -480,6 +483,7 @@ HIDEABLE_COLUMNS = [
     ("state", "State"),
     ("datetime", "Date/Time"),
     ("age", "Age"),
+    ("run", "Run"),
     ("mem", "Mem"),
     ("pin", "Pin"),
     ("prs", "PRs"),
@@ -545,6 +549,8 @@ def job_row_parts(row, width, hidden=None, show_group=False):
         mid += f"{row['date_display']:14s} "
     if "age" not in hidden:
         mid += f"{row['age']:>4s} "
+    if "run" not in hidden:
+        mid += f"{(row.get('run') or '-'):>4s} "
     if "mem" not in hidden:
         mem = row.get("mem", "") or "-"
         mid += f"{mem:>5s} "
@@ -2453,13 +2459,17 @@ def build_live_map(jobs, prev_cpu=None, cache=None):
     activity, cpu_sample, mem = _helper.build_activity_map(
         jobs, prev_cpu=prev_cpu, cache=cache
     )
+    for jid, secs in _helper.build_run_map(jobs, activity, cache=cache).items():
+        if jid in activity:
+            activity[jid]["run_secs"] = secs
     return build_mem_map(jobs), activity, cpu_sample
 
 
 def _activity_view(activity_map):
     """What the rows show from live activity; equal views need no rebuild."""
     return {
-        jid: (a["level"], a["bg_active"], _helper.format_age_fine(a["last_output"]))
+        jid: (a["level"], a["bg_active"], _helper.format_age_fine(a["last_output"]),
+              _helper.format_duration_short(a.get("run_secs")))
         for jid, a in (activity_map or {}).items()
     }
 
@@ -2475,6 +2485,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
     jid = job["_id"]
     activity = (activity_map or {}).get(jid)
     last_output = activity["last_output"] if activity else None
+    run_secs = activity.get("run_secs") if activity else None
     meta = sidecar.get(jid, {})
     name = _helper.display_name(job, meta) or "(unnamed)"
     backend = job.get("backend", "claude")
@@ -2501,6 +2512,8 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
             _helper.format_age_fine(last_output or job.get("updatedAt"))
             if activity else _helper.format_age(job.get("updatedAt", ""))
         ),
+        "run_secs": run_secs,
+        "run": _helper.format_duration_short(run_secs),
         "mem_kb": mem_map.get(jid),
         "mem": format_mem_short(mem_map.get(jid)),
         "category": cat,
