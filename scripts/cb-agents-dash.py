@@ -3178,6 +3178,42 @@ def _save_dash_prefs(prefs):
         f.write("\n")
 
 
+CLAUDE_USER_SETTINGS = Path.home() / ".claude" / "settings.json"
+EDITOR_MODES = ("vim", "normal")
+
+
+def _load_claude_user_settings():
+    try:
+        with open(CLAUDE_USER_SETTINGS) as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def editor_mode(prefs=None) -> str:
+    """Prompt-editor mode: dash pref, else Claude Code's editorMode."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    mode = prefs.get("editor_mode")
+    if mode in EDITOR_MODES:
+        return mode
+    mode = _load_claude_user_settings().get("editorMode")
+    return mode if mode in EDITOR_MODES else "normal"
+
+
+def vim_insert_remaps() -> dict:
+    """vimInsertModeRemaps from the user settings file ("jj": "<Esc>")."""
+    raw = _load_claude_user_settings().get("vimInsertModeRemaps")
+    if not isinstance(raw, dict):
+        return {}
+    return {
+        k: v for k, v in raw.items()
+        if isinstance(k, str) and len(k) == 2 and k.isprintable()
+        and v == "<Esc>"
+    }
+
+
 PROMPT_HISTORY_FILE = Path.home() / ".claude" / "aiw-agents-prompt-history.json"
 PROMPT_HISTORY_MAX = 200
 
@@ -12276,7 +12312,7 @@ class Dashboard:
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings (tag colours, icons, columns)"),
+            ("S", "Settings (tag colours, icons, columns, editor mode)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
@@ -12347,6 +12383,8 @@ class Dashboard:
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
             ("↑ (in editor, empty)", "Recall prior prompts (↓ back toward newest)"),
+            ("Esc (in editor, vim mode)", "NORMAL mode: hjkl/w/b/e, d/c/y + motions & text objects, v/V, u, . — Esc again cancels"),
+            ("", "Vim mode is a Settings (S) toggle; falls back to Claude Code's editorMode"),
             ("", "(mouse drag-select also works while the editor is open)"),
             ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
             ("K", "Stop a running job (SIGTERM for a Devin session)"),
@@ -12363,7 +12401,7 @@ class Dashboard:
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: idle / blocked / stale jobs (workers not producing output)"),
-            ("S", "Settings (tag colours, icons, columns)"),
+            ("S", "Settings (tag colours, icons, columns, editor mode)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
@@ -12933,6 +12971,8 @@ class Dashboard:
             ("Hide/show columns", self._settings_columns),
             ("Min PR link confidence", self._settings_pr_confidence),
             ("Repo abbreviations", self._settings_repo_abbrevs),
+            ("Editor mode: vim keybindings in prompts",
+             self._settings_editor_mode),
             ("Jira columns", self._settings_jira_columns),
             ("Jira: warn before editing rich descriptions",
              self._settings_jira_rich_warning),
@@ -13649,6 +13689,13 @@ class Dashboard:
         _save_dash_prefs(prefs)
         self._rebuild_rows()
         self.flash_msg = f"Card lines: {nxt}"
+
+    def _settings_editor_mode(self):
+        prefs = _load_dash_prefs()
+        nxt = "normal" if editor_mode(prefs) == "vim" else "vim"
+        prefs["editor_mode"] = nxt
+        _save_dash_prefs(prefs)
+        self.flash_msg = f"Editor mode: {nxt}"
 
     def _settings_jira_hide_empty(self):
         self.jira_hide_empty = not self.jira_hide_empty
