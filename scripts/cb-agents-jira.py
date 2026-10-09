@@ -556,14 +556,13 @@ def dedupe_transitions(raw, config=None):
         chosen = exact[0] if exact else min(entries, key=_transition_sort_id)
         chosen["via"] = chosen["name"] if chosen["name"] != to_name else ""
         out.append(chosen)
-    statuses = [
-        [s.strip().lower() for s in col.get("statuses", [])] for col in config["columns"]
+    ranked = [
+        s.strip().lower() for col in config["columns"] for s in col.get("statuses", [])
     ]
 
     def order(entry):
         low = entry["to"].strip().lower()
-        idx = next((i for i, group in enumerate(statuses) if low in group), len(statuses))
-        return (idx, low)
+        return (ranked.index(low) if low in ranked else len(ranked), low)
 
     return sorted(out, key=order)
 
