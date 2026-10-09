@@ -4560,6 +4560,10 @@ class Dashboard:
     EXIT_HANDOFF = 42
 
     groups = ()
+    jira_links = {}
+    jira_card_links = {}
+    jira_keys_by_job = {}
+    jira_keys_by_pr = {}
     expanded_groups = frozenset()
     collapsed_pr_groups = frozenset()
     collapsed_date_groups = frozenset()
@@ -6732,6 +6736,7 @@ class Dashboard:
                 jobs_by_id=self._pr_jobs_by_id(),
                 expanded_prs=self.expanded_prs,
                 job_sources=self.pr_link_sources,
+                jira_keys=self.jira_keys_by_pr,
             )
             if self.cursor < len(self.rows) and not self.rows[self.cursor].get(
                 "selectable", True
@@ -6761,6 +6766,7 @@ class Dashboard:
                 collapsed_pr_groups=self.collapsed_pr_groups,
                 collapsed_date_groups=self.collapsed_date_groups,
                 pr_by_url=self.pr_by_url,
+                jira_keys=self.jira_keys_by_job,
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -6775,7 +6781,7 @@ class Dashboard:
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
                        self.mem_map, self.pr_links_by_job, self.pr_abbrevs,
                        self.pr_link_sources, self.pr_link_min,
-                       self.activity_map, self.pr_by_url)
+                       self.activity_map, self.pr_by_url, self.jira_keys_by_job)
             for j in self.jobs
         ]
 
