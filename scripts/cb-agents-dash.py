@@ -8721,7 +8721,6 @@ class Dashboard:
         cursor = 0
         fetch_query_at = time.monotonic()
         fetched, fetched_for = [], None
-        fetch_result = None
         slot = {}
         self._pick_fetch_thread = None
         while True:
