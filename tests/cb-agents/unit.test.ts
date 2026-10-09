@@ -24,6 +24,7 @@ const DASH_EDITOR_UNICODE_TESTS = join(__dirname, "test_dash_editor_unicode.py")
 const DASH_EDITOR_FLICKER_TESTS = join(__dirname, "test_dash_editor_flicker.py");
 const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
 const DASH_GROUP_PICKER_TESTS = join(__dirname, "test_dash_group_picker.py");
+const DASH_VIEW_MODE_TESTS = join(__dirname, "test_dash_view_mode.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const JIRA_CLIENT_TESTS = join(__dirname, "test_jira_client.py");
 const JIRA_BOARD_TESTS = join(__dirname, "test_jira_board.py");
@@ -1060,6 +1061,12 @@ describe("dash", () => {
   it("group-by picker unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_GROUP_PICKER_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("view-mode (sort/group) persistence unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_VIEW_MODE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

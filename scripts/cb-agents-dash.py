@@ -3299,6 +3299,25 @@ def _save_pinned_group_modes(modes):
     _save_dash_prefs(prefs)
 
 
+def _load_view_mode(prefs=None):
+    """(sort_key, group_mode) the dashboard last used; defaults when unset/unknown."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    sort_key = prefs.get("sort_mode")
+    group_mode = prefs.get("group_mode")
+    return (
+        sort_key if sort_key in SORT_MODES else SORT_MODES[0],
+        group_mode if group_mode in GROUP_MODES else GROUP_MODES[0],
+    )
+
+
+def _save_view_mode(sort_key, group_mode):
+    prefs = _load_dash_prefs()
+    prefs["sort_mode"] = sort_key
+    prefs["group_mode"] = group_mode
+    _save_dash_prefs(prefs)
+
+
 def group_mode_cycle(pinned):
     if not pinned:
         return list(GROUP_MODES)
@@ -5561,8 +5580,9 @@ class Dashboard:
         self.archive_log = paths[3]
         self.resume_file = resume_file
 
-        self.sort_idx = 0
-        self.group_idx = 0
+        sort_key, group_mode = _load_view_mode()
+        self.sort_idx = SORT_MODES.index(sort_key)
+        self.group_idx = GROUP_MODES.index(group_mode)
         self.pinned_group_modes = _load_pinned_group_modes()
         self._group_label_span = None
         self.cursor = 0
@@ -8963,6 +8983,7 @@ class Dashboard:
             self.search = ""
         elif ch == ord("s") or ch == 9:  # Tab
             self.sort_idx = (self.sort_idx + 1) % len(SORT_MODES)
+            self._persist_view_mode()
             self._rebuild_rows()
         elif ch == ord("g"):
             self._set_group_mode(
@@ -9105,6 +9126,7 @@ class Dashboard:
             )
             if key:
                 self.sort_idx = SORT_MODES.index(key)
+                self._persist_view_mode()
                 self._rebuild_rows()
                 self.flash_msg = f"Sorted by {key}"
             return
@@ -9245,6 +9267,14 @@ class Dashboard:
             if m:
                 names.add(m.group(1).strip())
         return names
+
+    def _persist_view_mode(self):
+        """Write sort/group mode to the prefs file so they survive the
+        exit-and-relaunch that opening a job does."""
+        try:
+            _save_view_mode(SORT_MODES[self.sort_idx], GROUP_MODES[self.group_idx])
+        except OSError:
+            pass
 
     def _persist_expanded(self):
         """Write the expanded-chain set to the prefs file so the accordion
@@ -13193,6 +13223,7 @@ class Dashboard:
 
     def _set_group_mode(self, mode):
         self.group_idx = GROUP_MODES.index(mode)
+        self._persist_view_mode()
         self.selected.clear()
         self._rebuild_rows()
         self.flash_msg = "Grouping off" if mode == "none" else f"Grouped by {mode}"
