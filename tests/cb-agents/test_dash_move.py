@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for Ctrl-↑/↓ job moves (manual sort) in cb-agents-dash.
+"""Unit tests for < / > (and Ctrl-↑/↓) job moves (manual sort) in cb-agents-dash.
 
 Run directly:  python3 tests/cb-agents/test_dash_move.py
 """
@@ -144,8 +144,7 @@ class DecodeTests(unittest.TestCase):
         dec = dash.Dashboard.decode_csi_arrow
         self.assertEqual(dec("[1;5A"), dash.KEY_MOVE_UP)
         self.assertEqual(dec("[1;5B"), dash.KEY_MOVE_DOWN)
-        self.assertEqual(dec("[1;9A"), dash.KEY_MOVE_UP)
-        self.assertEqual(dec("[1;9B"), dash.KEY_MOVE_DOWN)
+        self.assertIsNone(dec("[1;9A"))
         self.assertEqual(dec("[1;2A"), curses.KEY_SR)
         self.assertEqual(dec("[1;2B"), curses.KEY_SF)
         self.assertIsNone(dec("[1;3A"))
@@ -205,6 +204,17 @@ class ManualSortTests(unittest.TestCase):
 
 
 class MoveTests(MoveBase):
+    def test_angle_keys_move_like_ctrl_arrows(self):
+        d = self.d
+        d.goto(dash.ROW_JOB, id="j2")
+        d._handle_key(ord("<"))
+        self.assertEqual(d.ids(), ["cur1", "p1", "j2", "j3", "j1"])
+        self.assertEqual(d.rows[d.cursor]["id"], "j2")
+        d._handle_key(ord(">"))
+        self.assertEqual(d.ids(), ["cur1", "p1", "j3", "j2", "j1"])
+        d._handle_key(dash.KEY_MOVE_UP)
+        self.assertEqual(d.ids(), ["cur1", "p1", "j2", "j3", "j1"])
+
     def test_move_up_switches_to_manual(self):
         d = self.d
         self.assertEqual(d.ids(), ["cur1", "p1", "j3", "j2", "j1"])
