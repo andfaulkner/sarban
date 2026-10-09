@@ -613,17 +613,17 @@ class TestEditTextVimNormalModeSafety(unittest.TestCase):
             return d._edit_text("P", **kw)
 
     def test_ctrl_w_in_normal_ignored(self):
-        r = self._run(K("abc def") + [27, 23, ord("u"), 13], [""])
+        r = self._run([27, 23, ord("u"), 13], [""], initial="abc def")
         self.assertEqual(r, "abc def")
 
     def test_alt_backspace_in_normal_ignored(self):
         for seq in ("\x7f", "\x08", "<KEY_BACKSPACE>", "[27;2;127~", "[127;2u"):
-            r = self._run(K("abc def") + [27, 27, ord("u"), 13], ["", seq])
+            r = self._run([27, 27, ord("u"), 13], ["", seq], initial="abc def")
             self.assertEqual(r, "abc def", seq)
 
     def test_alt_backspace_in_insert_still_deletes_word(self):
-        r = self._run(K("abc def") + [27, 13], ["\x7f"])
-        self.assertEqual(r, "abc ")
+        r = self._run([27, 13], ["\x7f"], initial="abc def")
+        self.assertEqual(r, "abc")
 
     def test_shift_space_in_normal_is_l(self):
         r = self._run(K("abc") + [27, ord("0"), 27, ord("x"), 13], ["", "[32;2u"])
@@ -647,13 +647,13 @@ class TestEditTextVimNormalModeSafety(unittest.TestCase):
             self.assertEqual(r, "abxx")
 
     def test_insert_backspace_session_is_one_undo(self):
-        r = self._run(K("xy") + [127, 27] + K("u") + [13])
+        r = self._run([127, 27] + K("u") + [13], initial="xy")
         self.assertEqual(r, "xy")
 
     def test_insert_ctrl_w_goes_through_engine(self):
-        r = self._run(K("foo bar") + [23, 27] + K("u") + [13])
+        r = self._run([23, 27] + K("u") + [13], initial="foo bar")
         self.assertEqual(r, "foo bar")
-        r = self._run(K("foo bar") + [23, 13])
+        r = self._run([23, 13], initial="foo bar")
         self.assertEqual(r, "foo")
 
     def test_enter_still_submits_in_every_mode(self):
