@@ -28,6 +28,8 @@ const JIRA_CLIENT_TESTS = join(__dirname, "test_jira_client.py");
 const JIRA_BOARD_TESTS = join(__dirname, "test_jira_board.py");
 const DASH_JIRA_TESTS = join(__dirname, "test_dash_jira.py");
 const DASH_JIRA_EDIT_TESTS = join(__dirname, "test_dash_jira_edit.py");
+const JIRA_CHANGE_TESTS = join(__dirname, "test_jira_change.py");
+const DASH_JIRA_CHANGE_TESTS = join(__dirname, "test_dash_jira_change.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
 const CLI_DOCTOR_PRS_TESTS = join(__dirname, "test_cli_doctor_prs.py");
@@ -1077,6 +1079,18 @@ describe("dash", () => {
   it("Jira tab edit/comments unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_JIRA_EDIT_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira transitions/assignee helper unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [JIRA_CHANGE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira tab transitions/assignee unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_JIRA_CHANGE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
