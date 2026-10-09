@@ -356,11 +356,13 @@ class TestEnrich(unittest.TestCase):
 class FakeDash:
     _select_by_id = dash.Dashboard._select_by_id
     _resolve_latest_devin = dash.Dashboard._resolve_latest_devin
+    _save_sidecar = dash.Dashboard._save_sidecar
 
     def __init__(self, rows):
         self.rows = rows
         self.cursor = 0
         self.sidecar = {}
+        self.jobs_dir = Path(tempfile.mkdtemp())
         self.sidecar_path = Path("/nonexistent/sidecar.json")
         self.rebuilt = 0
 
@@ -571,6 +573,7 @@ class ActionDash:
     _resume_rows = dash.Dashboard._resume_rows
     _resolve_ids = dash.Dashboard._resolve_ids
     _prune_groups = dash.Dashboard._prune_groups
+    _save_sidecar = dash.Dashboard._save_sidecar
     groups = ()
 
     def __init__(self, rows, ids):
@@ -578,6 +581,7 @@ class ActionDash:
         self.cursor = 0
         self._ids = ids
         self.sidecar = {}
+        self.jobs_dir = Path(tempfile.mkdtemp())
         self.sidecar_path = Path("/nonexistent/sidecar.json")
         self.selected = set()
         self.flash_msg = ""
@@ -881,6 +885,7 @@ class LaunchDash(dash.Dashboard):
         self.jobs = [{"_id": "old1", "backend": "devin"},
                      {"_id": "c1", "backend": "claude"}]
         self.sidecar = {}
+        self.jobs_dir = Path(tmp)
         self.sidecar_path = Path(tmp) / "sidecar.json"
         self.tab = dash.TAB_JOBS
         self.flash_msg = ""
