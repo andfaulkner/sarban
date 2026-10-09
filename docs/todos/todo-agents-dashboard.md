@@ -821,3 +821,20 @@ tables document the key. The Jira tab and zombie mode are untouched.
 Verified: `test_dash_actions_menu.py` (26), `test_dash_nav.py` (36),
 `test_dash_prs.py` (127), `py_compile`, vitest project `cb-agents`
 `-t "actions menu"` 1/1.
+
+## Status - 2026-10-09 - step: Ctrl-R redo in the vim prompt editor
+
+Changed (`scripts/cb-agents-dash.py`): `VimEditor` gained a redo stack. `u` pushes
+the current state onto it before popping undo, Ctrl-R (NORMAL mode) pops it back
+(pushing onto undo without `_snap`), and any new change through `_snap` clears
+it. An empty stack returns `"newest"`, which the host flashes as "Already at
+newest change". `_edit_text` routes raw byte 18 and the CSI-u / modifyOtherKeys
+form (`decode_csi_key == 18`) to the editor in NORMAL mode only; insert mode and
+non-vim editors still ignore Ctrl-R.
+
+Verified: `test_dash_editor_vim.py` (+4 engine tests, +4 host-loop tests incl.
+the CSI-u form and the insert-mode no-op), `py_compile`, vitest project
+`cb-agents` `-t "editor_vim"`.
+
+Compromise: vim's `U` (line undo) and insert-mode Ctrl-R (register insert) are
+not implemented.
