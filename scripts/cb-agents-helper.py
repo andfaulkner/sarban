@@ -2720,12 +2720,25 @@ def read_queue(jobs_dir):
         return []
     if not isinstance(data, list):
         return []
-    return [
-        e for e in data
-        if isinstance(e, dict)
-        and all(isinstance(e.get(k), str) and e.get(k)
-                for k in ("id", "after", "prompt"))
-    ]
+    entries = []
+    for e in data:
+        if not isinstance(e, dict):
+            continue
+        if not all(isinstance(e.get(k), str) and e.get(k) for k in ("id", "prompt")):
+            continue
+        after = e.get("after")
+        if isinstance(after, str):
+            after = [after]
+        if (not isinstance(after, list) or not after
+                or not all(isinstance(a, str) and a for a in after)):
+            continue
+        entries.append({**e, "after": after})
+    return entries
+
+
+def entry_parents(entry):
+    after = entry.get("after")
+    return [after] if isinstance(after, str) else list(after or [])
 
 
 def write_queue(jobs_dir, entries):
@@ -2745,7 +2758,7 @@ def new_queue_entry(after, backend, category, name, prompt, cwd, group_id="",
     )
     return {
         "id": uuid.uuid4().hex[:8],
-        "after": after,
+        "after": [after] if isinstance(after, str) else list(after),
         "backend": backend,
         "category": category or "",
         "name": name,
@@ -2795,19 +2808,128 @@ def claim_queue_entry(jobs_dir, qid):
 
 
 def rewrite_queue_after(jobs_dir, old, new):
+    """Replace parent `old` with `new` inside every entry's after list."""
     with queue_lock(jobs_dir):
         entries = read_queue(jobs_dir)
         changed = False
         for e in entries:
-            if e["after"] == old:
-                e["after"] = new
+            if old in e["after"]:
+                e["after"] = list(dict.fromkeys(
+                    new if a == old else a for a in e["after"]
+                ))
                 changed = True
         if changed:
             write_queue(jobs_dir, entries)
 
 
 def queue_pending(entries):
-    return [e for e in entries if not e.get("error")]
+    return [e for e in entries if not e.get("error") and not e.get("paused")]
+
+
+QUEUE_EDITABLE_FIELDS = ("name", "prompt", "backend", "category", "paused", "after")
+
+
+def update_queue_entry(jobs_dir, qid, **fields):
+    """Set editable fields on one entry; re-pointing `after` clears its error.
+    Returns the updated entry, or None when it is gone."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        entry = next((e for e in entries if e["id"] == qid), None)
+        if entry is None:
+            return None
+        for key, value in fields.items():
+            if key not in QUEUE_EDITABLE_FIELDS:
+                continue
+            if key == "after":
+                value = [value] if isinstance(value, str) else list(value)
+                entry.pop("error", None)
+            if key == "paused" and not value:
+                entry.pop("paused", None)
+                continue
+            entry[key] = value
+        write_queue(jobs_dir, entries)
+        return entry
+
+
+def set_queue_paused(jobs_dir, qids, paused):
+    """Pause or resume entries; returns how many changed."""
+    qids = set(qids)
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        changed = 0
+        for e in entries:
+            if e["id"] in qids and bool(e.get("paused")) != bool(paused):
+                if paused:
+                    e["paused"] = True
+                else:
+                    e.pop("paused", None)
+                changed += 1
+        if changed:
+            write_queue(jobs_dir, entries)
+        return changed
+
+
+def queue_siblings(entries, entry):
+    """Entries sharing this one's first parent, in file order."""
+    first = entry["after"][0]
+    return [e for e in entries if e["after"][0] == first]
+
+
+def move_queue_entry(jobs_dir, qid, delta):
+    """Swap with the adjacent sibling; False at the edge or when gone."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        entry = next((e for e in entries if e["id"] == qid), None)
+        if entry is None:
+            return False
+        sibs = queue_siblings(entries, entry)
+        at = sibs.index(entry) + delta
+        if not 0 <= at < len(sibs):
+            return False
+        i, j = entries.index(entry), entries.index(sibs[at])
+        entries[i], entries[j] = entries[j], entries[i]
+        write_queue(jobs_dir, entries)
+        return True
+
+
+def nest_queue_entry(jobs_dir, qid):
+    """Make the entry a sub-step of the sibling above it -> (entry, message)."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        entry = next((e for e in entries if e["id"] == qid), None)
+        if entry is None:
+            return None, "Queued job is gone"
+        sibs = queue_siblings(entries, entry)
+        at = sibs.index(entry)
+        if at == 0:
+            return None, "Nothing above to nest under"
+        entry["after"] = [f"{QUEUE_PREFIX}{sibs[at - 1]['id']}"]
+        entry.pop("error", None)
+        write_queue(jobs_dir, entries)
+        return entry, ""
+
+
+def unnest_queue_entry(jobs_dir, qid):
+    """Move the entry up to its queued parent's level, right below it."""
+    with queue_lock(jobs_dir):
+        entries = read_queue(jobs_dir)
+        entry = next((e for e in entries if e["id"] == qid), None)
+        if entry is None:
+            return None, "Queued job is gone"
+        first = entry["after"][0]
+        if not first.startswith(QUEUE_PREFIX):
+            return None, "Already directly under a job"
+        parent = next(
+            (e for e in entries if e["id"] == first[len(QUEUE_PREFIX):]), None
+        )
+        if parent is None:
+            return None, "Parent queued job is gone"
+        entries.remove(entry)
+        entry["after"] = list(parent["after"])
+        entry.pop("error", None)
+        entries.insert(entries.index(parent) + 1, entry)
+        write_queue(jobs_dir, entries)
+        return entry, ""
 
 
 def _as_int(value):
@@ -2854,7 +2976,8 @@ def _read_state_file(path):
 
 def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
                   procs=None, children=None):
-    """"finished" | "running" | "missing" for the job a queued entry waits on."""
+    """"finished" | "running" | "failed" | "missing" for the job a queued
+    entry waits on. `stopped` counts as finished, like `done`."""
     if after.startswith(QUEUE_PREFIX):
         return "running"
     state_file = Path(jobs_dir) / after / "state.json"
@@ -2863,6 +2986,8 @@ def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
         if state is None:
             return "running"
         status = state.get("state") or "unknown"
+        if status == "failed":
+            return "failed"
         if status in TERMINAL_STATES or state.get("output"):
             return "finished"
         if status == "blocked":
@@ -2993,6 +3118,30 @@ def launch_queued(entry, jobs_dir, sidecar_path):
     return jid, err
 
 
+def entry_verdict(entry, by_id, status_fn):
+    """("finished" | "running" | "error", detail) over all of an entry's
+    parents; `status_fn(parent_id)` gives the verdict for a real job."""
+    queued_parents, job_parents = [], []
+    for parent in entry_parents(entry):
+        if parent.startswith(QUEUE_PREFIX):
+            queued_parents.append(by_id.get(parent[len(QUEUE_PREFIX):]))
+        else:
+            job_parents.append(parent)
+    if any(p is None for p in queued_parents):
+        return "error", "parent job not found"
+    if any(p.get("error") for p in queued_parents):
+        return "error", "parent queued job failed to launch"
+    verdicts = {pid: status_fn(pid) for pid in job_parents}
+    if "missing" in verdicts.values():
+        return "error", "parent job not found"
+    for pid, verdict in verdicts.items():
+        if verdict == "failed":
+            return "error", f"parent {pid[:8]} failed"
+    if queued_parents or any(v != "finished" for v in verdicts.values()):
+        return "running", ""
+    return "finished", ""
+
+
 def settle_queue_dependents(jobs_dir, qid, jid):
     """Entries chained behind a launched one now wait on the real job; when
     the launch could not be identified they get an error instead."""
@@ -3001,7 +3150,7 @@ def settle_queue_dependents(jobs_dir, qid, jid):
         rewrite_queue_after(jobs_dir, behind, jid)
         return
     for dep in read_queue(jobs_dir):
-        if dep["after"] == behind:
+        if behind in dep["after"]:
             set_queue_error(
                 jobs_dir, dep["id"],
                 "launched, but the new session could not be identified; "
@@ -3024,20 +3173,15 @@ def queue_tick(jobs_dir, sidecar_path, archive_dir, marks, now=None,
     procs, children = read_process_table()
     events = []
     for entry in pending:
-        qid, after = entry["id"], entry["after"]
-        if after.startswith(QUEUE_PREFIX):
-            parent = by_id.get(after[len(QUEUE_PREFIX):])
-            if parent is None or parent.get("error"):
-                text = ("parent job not found" if parent is None
-                        else "parent queued job failed to launch")
-                set_queue_error(jobs_dir, qid, text)
-                events.append((qid, "error", text))
-            continue
-        verdict = status(after, jobs_dir, archive_dir, marks, now,
-                         roster=roster, procs=procs, children=children)
-        if verdict == "missing":
-            set_queue_error(jobs_dir, qid, "parent job not found")
-            events.append((qid, "error", "parent job not found"))
+        qid = entry["id"]
+        verdict, detail = entry_verdict(
+            entry, by_id,
+            lambda pid: status(pid, jobs_dir, archive_dir, marks, now,
+                               roster=roster, procs=procs, children=children),
+        )
+        if verdict == "error":
+            set_queue_error(jobs_dir, qid, detail)
+            events.append((qid, "error", detail))
             continue
         if verdict != "finished":
             continue
@@ -3130,6 +3274,16 @@ def cmd_queue(args):
             return
         print(f"No queued job {args.rm}", file=sys.stderr)
         sys.exit(1)
+    for qid, paused, verb in ((args.pause, True, "Paused"),
+                              (args.resume, False, "Resumed")):
+        if qid:
+            if set_queue_paused(jobs_dir, [qid], paused) or any(
+                e["id"] == qid for e in read_queue(jobs_dir)
+            ):
+                print(f"{verb} queued job {qid}")
+                return
+            print(f"No queued job {qid}", file=sys.stderr)
+            sys.exit(1)
     entries = read_queue(jobs_dir)
     if args.json_output:
         print(json.dumps(entries, indent=2))
@@ -3140,7 +3294,9 @@ def cmd_queue(args):
     for e in entries:
         label = f"[{e['category']}] {e.get('name', '')}" if e.get("category") else e.get("name", "")
         tail = f"  {c(RED, '(' + e['error'] + ')')}" if e.get("error") else ""
-        print(f"{e['id']}  {e.get('backend', 'claude'):6s}  {e['after'][:8]:8s}  {label}{tail}")
+        state = "failed" if e.get("error") else "paused" if e.get("paused") else "queued"
+        after = ",".join(a[:8] for a in e["after"])
+        print(f"{e['id']}  {state:6s}  {e.get('backend', 'claude'):6s}  {after:8s}  {label}{tail}")
 
 
 def _doctor_queue(jobs_dir, archive_dir, known_ids, issues):
@@ -3149,19 +3305,20 @@ def _doctor_queue(jobs_dir, archive_dir, known_ids, issues):
         return []
     queued_ids = {e["id"] for e in entries}
     gone = []
-    for e in entries:
-        after = e["after"]
+    def parent_alive(after):
         if after.startswith(QUEUE_PREFIX):
-            alive = after[len(QUEUE_PREFIX):] in queued_ids
-        else:
-            alive = (
-                after in known_ids
-                or (Path(archive_dir) / after / "state.json").is_file()
-                or devin_session_by_id(after) is not None
-            )
-        if not alive:
+            return after[len(QUEUE_PREFIX):] in queued_ids
+        return (
+            after in known_ids
+            or (Path(archive_dir) / after / "state.json").is_file()
+            or devin_session_by_id(after) is not None
+        )
+
+    for e in entries:
+        lost = next((a for a in e["after"] if not parent_alive(a)), None)
+        if lost is not None:
             gone.append(e["id"])
-            issues.append(f"queue {e['id']}: parent {after[:8]} not found")
+            issues.append(f"queue {e['id']}: parent {lost[:8]} not found")
         elif e.get("error"):
             issues.append(f"queue {e['id']}: {e['error']}")
     if not gone:
@@ -3859,6 +4016,8 @@ def build_parser():
     # queue / queue-watch
     p_queue = sub.add_parser("queue")
     p_queue.add_argument("--rm", default="")
+    p_queue.add_argument("--pause", default="")
+    p_queue.add_argument("--resume", default="")
     p_queue.add_argument("--json", dest="json_output", action="store_true")
     p_qwatch = sub.add_parser("queue-watch")
     p_qwatch.add_argument("--poll", type=float, default=QUEUE_POLL_SECS)
