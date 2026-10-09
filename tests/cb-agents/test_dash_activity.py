@@ -427,7 +427,7 @@ class DashEnrich(unittest.TestCase):
 
 class DashSorting(unittest.TestCase):
     def test_state_rank_order(self):
-        order = ["working", "blocked", "idle", "open", "running", "stale",
+        order = ["blocked", "working", "idle", "open", "running", "stale",
                  "done", "failed", "stopped"]
         ranks = [dash.state_rank(s) for s in order]
         self.assertEqual(ranks, sorted(ranks))
@@ -445,7 +445,7 @@ class DashSorting(unittest.TestCase):
         got = dash.sort_jobs_running_first(items)
         self.assertEqual(
             [(e["state"], e["created"]) for e in got],
-            [("working", "2026-01-01"), ("blocked", "2026-01-02"),
+            [("blocked", "2026-01-02"), ("working", "2026-01-01"),
              ("idle", "2026-01-03"), ("idle", "2026-01-01"),
              ("stale", "2026-01-04"), ("done", "2026-01-05")],
         )
@@ -456,6 +456,58 @@ class DashSorting(unittest.TestCase):
         got = dash._sort_enriched(items, "state")
         self.assertEqual([e["state"] for e in got],
                          ["working", "idle", "stale", "done"])
+
+    def test_attention_rank_order(self):
+        order = ["blocked", "working", "idle", "open"]
+        ranks = [dash.attention_rank(s) for s in order]
+        self.assertEqual(ranks, [0, 1, 2, 3])
+        for other in ("done", "stale", "mystery"):
+            self.assertEqual(dash.attention_rank(other), len(order))
+
+    def test_sort_by_date_hoists_attention_within_tier(self):
+        def pinned(state, created):
+            return enriched(state, created, pinned=True,
+                            id=f"p-{state}-{created}")
+
+        def plain(state, created):
+            return enriched(state, created, id=f"u-{state}-{created}")
+
+        items = [
+            plain("done", "2026-01-09"), plain("idle", "2026-01-08"),
+            plain("working", "2026-01-07"), plain("blocked", "2026-01-06"),
+            plain("done", "2026-01-05"),
+            pinned("done", "2026-01-04"), pinned("idle", "2026-01-03"),
+            pinned("blocked", "2026-01-02"),
+        ]
+        got = dash._sort_enriched(items, "date")
+        self.assertEqual(
+            [e["id"] for e in got],
+            ["p-blocked-2026-01-02", "p-idle-2026-01-03",
+             "p-done-2026-01-04", "u-blocked-2026-01-06",
+             "u-working-2026-01-07", "u-idle-2026-01-08",
+             "u-done-2026-01-09", "u-done-2026-01-05"],
+        )
+
+    def test_sort_by_age_and_mem_hoist_attention(self):
+        items = [
+            enriched("working", "1", id="w", last_output=900.0, mem_kb=900),
+            enriched("blocked", "2", id="b", last_output=100.0, mem_kb=100),
+            enriched("done", "3", id="d", last_output=999.0, mem_kb=999),
+        ]
+        for key in ("age", "mem"):
+            got = dash._sort_enriched(items, key)
+            self.assertEqual([e["id"] for e in got], ["b", "w", "d"], key)
+
+    def test_grouping_style_sorts_ignore_attention(self):
+        items = [
+            enriched("blocked", "2", id="beta", name="Beta",
+                     category="Z", prs=[]),
+            enriched("done", "1", id="alpha", name="Alpha",
+                     category="A", prs=["https://github.com/o/r/pull/1"]),
+        ]
+        for key in ("name", "category", "prs"):
+            got = dash._sort_enriched(items, key)
+            self.assertEqual([e["id"] for e in got], ["alpha", "beta"], key)
 
     def test_sort_by_age_prefers_last_output(self):
         items = [
