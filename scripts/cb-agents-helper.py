@@ -30,6 +30,8 @@ from pathlib import Path
 
 WORKSPACE = Path(__file__).resolve().parent.parent
 WORKSPACE_STR = str(WORKSPACE)
+SCRIPT_DIR = Path(__file__).resolve().parent
+HELPER_PATH = Path(__file__).resolve()
 CATEGORIES_FILE = WORKSPACE / ".claude" / "agent-categories.txt"
 
 DEFAULT_JOBS_DIR = Path.home() / ".claude" / "jobs"
@@ -401,6 +403,7 @@ def devin_archived_ids(sidecar):
 # ── Devin sessions ─────────────────────────────────────────────────────────
 
 DEVIN_BIN = os.environ.get("CB_AGENTS_DEVIN_BIN", "devin")
+DEVIN_DEFAULT_ARGS = "--permission-mode dangerous"
 DEVIN_DATA_DIR = Path(
     os.environ.get("CB_AGENTS_DEVIN_DATA_DIR", "")
     or Path.home() / ".local/share/devin/cli"
@@ -440,6 +443,91 @@ def _pid_alive(pid):
     except OSError:
         return False
     return True
+
+
+_CONTROL_CHAR_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+def _shell_quote(s):
+    """Quote a string for safe embedding in a shell command.
+
+    The commands built here go through the bash wrapper loop's resume
+    file, which is line-based (line 1 = command, line 2 = job to
+    re-select), so the quoted form must never contain a raw newline.
+    shlex.quote keeps newlines verbatim inside '...'; a string with a
+    newline or any other control character is therefore emitted as
+    bash's $'...' form, where they become \\n, \\t, \\xHH escapes.
+    Everything else keeps shlex.quote's output.
+    """
+    if not _CONTROL_CHAR_RE.search(s):
+        return shlex.quote(s)
+    out = []
+    for ch in s:
+        if ch == "\\":
+            out.append("\\\\")
+        elif ch == "'":
+            out.append("\\'")
+        elif ch == "\n":
+            out.append("\\n")
+        elif ch == "\r":
+            out.append("\\r")
+        elif ch == "\t":
+            out.append("\\t")
+        elif ord(ch) < 0x20 or ord(ch) == 0x7F:
+            # Always two hex digits so a following hex-digit character
+            # can't be read as part of the escape.
+            out.append(f"\\x{ord(ch):02x}")
+        else:
+            out.append(ch)
+    return "$'" + "".join(out) + "'"
+
+
+def devin_launch_argv(prompt):
+    """Devin command line that starts a new interactive session."""
+    extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", DEVIN_DEFAULT_ARGS))
+    return [DEVIN_BIN, *extra, "--", wrap_devin_prompt(prompt)]
+
+
+def devin_resume_argv(session_id):
+    """Devin command line that resumes an existing session."""
+    return [DEVIN_BIN, "--resume", session_id]
+
+
+def devin_attach_cmd(devin_argv, run_cwd, session_id="", detached=False):
+    """Shell command the bash wrapper loop runs to open a Devin session:
+    the cb-agents-attach tmux outer around `devin_argv`. ← at an empty idle
+    prompt quits Devin; mid-turn it detaches and Devin keeps running in
+    tmux. Either way the dashboard comes back. With the same session open
+    in another tab, ← just detaches this tab."""
+    attach = str(SCRIPT_DIR / "cb-agents-attach.py")
+    sid = f"--session-id {_shell_quote(session_id)} " if session_id else ""
+    flag = "--detached " if detached else ""
+    return (
+        f"{_shell_quote(sys.executable)} {_shell_quote(attach)} --devin-tmux "
+        f"{flag}{sid}--cwd {_shell_quote(run_cwd)} -- "
+        + " ".join(_shell_quote(a) for a in devin_argv)
+    )
+
+
+def devin_launch_cmd(prompt, cwd, detached=False):
+    """Shell command that starts a new interactive Devin session (in tmux),
+    left running unattached when `detached`."""
+    return devin_attach_cmd(devin_launch_argv(prompt), cwd, detached=detached)
+
+
+def devin_resume_cmd(session_id, cwd):
+    """Shell command that resumes (or reattaches to) a Devin session."""
+    return devin_attach_cmd(devin_resume_argv(session_id), cwd, session_id)
+
+
+def attach_handoff_cmd(jid, run_cwd):
+    """Shell command the bash wrapper loop runs to open a job: the
+    cb-agents-attach supervisor around `claude attach <jid>`."""
+    attach = str(SCRIPT_DIR / "cb-agents-attach.py")
+    return (
+        f"{_shell_quote(sys.executable)} {_shell_quote(attach)} "
+        f"{_shell_quote(jid)} --cwd {_shell_quote(run_cwd)}"
+    )
 
 
 def _wait_pid_gone(pid, timeout_s, poll_s=0.05):
