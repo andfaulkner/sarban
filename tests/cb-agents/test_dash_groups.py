@@ -203,23 +203,76 @@ class FoldTests(unittest.TestCase):
         headers = [r["id"] for r in rows if r["kind"] == dash.ROW_JOBGROUP_HEADER]
         self.assertEqual(headers, ["jobgroup:g2", "jobgroup:g1"])
 
-    def test_legacy_member_current_still_hoists_header(self):
+    def test_current_member_does_not_hoist_header(self):
         rows = rows_for(
-            groups=[group("g1", "Grp", ["j2", "j4"])], current_set={"j2"}
+            groups=[group("g1", "Grp", ["j1", "j3"])],
+            current_set={"j3"}, expanded=["g1"],
         )
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["j2", "j5", "j4", "jobgroup:g1", "j3", "j1"],
+        )
+        by_id = {r["id"]: r for r in rows}
+        self.assertIs(by_id["jobgroup:g1"]["current"], False)
+        self.assertIs(by_id["jobgroup:g1"]["pinned"], False)
+        self.assertIs(by_id["j3"]["current"], True)
+        self.assertFalse([r for r in rows if r["kind"] == dash.ROW_SEPARATOR])
+
+    def test_pinned_member_does_not_hoist_header(self):
+        rows = rows_for(groups=[group("g1", "Grp", ["j1", "j3"])], pins=["j1"])
+        self.assertEqual(
+            [r["id"] for r in rows], ["j2", "j5", "j4", "jobgroup:g1"]
+        )
+        self.assertIs(rows[3]["pinned"], False)
+        self.assertFalse([r for r in rows if r["kind"] == dash.ROW_SEPARATOR])
+
+    def test_group_leaves_current_tier_when_only_member_is_current(self):
+        g = group("g1", "Grp", ["j1", "j3"])
+        rows = rows_for(groups=[{**g, "current": True}], current_set={"j3"})
         self.assertEqual(rows[0]["id"], "jobgroup:g1")
         self.assertIs(rows[0]["current"], True)
-
-    def test_pinned_member_hoists_header(self):
-        rows = rows_for(groups=[group("g1", "Grp", ["j1", "j2"])], pins=["j1"])
-        self.assertEqual(rows[0]["id"], "jobgroup:g1")
-        self.assertTrue(rows[0]["pinned"])
         self.assertEqual(rows[1]["kind"], dash.ROW_SEPARATOR)
-        self.assertEqual(rows[2]["id"], "j5")
+        rows = rows_for(groups=[g], current_set={"j3"})
+        self.assertIs(rows[3]["current"], False)
+        self.assertEqual(rows[3]["id"], "jobgroup:g1")
+
+    def test_chain_step_current_does_not_hoist_group(self):
+        g = group("g1", "Grp", ["c1"])
+        rows = rows_for(
+            jobs=self.CHAIN_JOBS, groups=[g], current_set={"c2"},
+            expanded=["g1"], expanded_chains={"Chain"},
+        )
+        self.assertIs(rows[0]["current"], False)
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["jobgroup:g1", "chain:Chain", "c1", "c2", "j3"],
+        )
+        self.assertFalse([
+            r for r in dash._insert_tier_separators(rows)
+            if r["kind"] == dash.ROW_SEPARATOR
+        ])
+        rows = rows_for(
+            jobs=self.CHAIN_JOBS, groups=[{**g, "current": True}],
+            expanded=["g1"], expanded_chains={"Chain"},
+        )
+        rows = dash._insert_tier_separators(rows)
+        ids = [r["id"] for r in rows]
+        seps = [i for i, r in enumerate(rows) if r["kind"] == dash.ROW_SEPARATOR]
+        self.assertEqual(seps, [ids.index("j3") - 1])
+
+    def test_state_grouping_sorts_grouped_jobs_by_own_tier(self):
+        rows = rows_for(
+            groups=[group("g1", "Grp", ["j1", "j3"])],
+            current_set={"j1"}, group_mode="state",
+        )
+        self.assertEqual(
+            [r["id"] for r in rows if r["kind"] == dash.ROW_JOB],
+            ["j2", "j1", "j5", "j4", "j3"],
+        )
 
     def test_separators_never_split_header_from_members(self):
         rows = rows_for(
-            groups=[group("g1", "Grp", ["j1", "j2"])],
+            groups=[{**group("g1", "Grp", ["j1", "j2"]), "pinned": True}],
             expanded=["g1"], pins=["j1"],
         )
         self.assertEqual(
@@ -720,7 +773,7 @@ class HeaderTierGlyphTests(unittest.TestCase):
             "member_pinned": self.group_header(pins=["j2"]),
             "none": self.group_header(),
         }
-        glyphs = {"current": "🔥", "pinned": "📌", "member_pinned": "📌"}
+        glyphs = {"current": "🔥", "pinned": "📌"}
         widths = set()
         for name, header in cases.items():
             text = dash.format_row_plain(header)
@@ -1471,6 +1524,32 @@ class ManageGroupTests(TempJobsBase):
         orig = dash._helper.write_groups
         dash._helper.write_groups = boom
         self.addCleanup(setattr, dash._helper, "write_groups", orig)
+
+    def header_index(self, g):
+        ids = [r["id"] for r in self.d.rows]
+        return ids.index(f"jobgroup:{g['id']}")
+
+    def test_current_on_header_moves_group_out_of_current_tier(self):
+        g = self.make("A", ["j1", "j3"])
+        self.d.expanded_groups.add(g["id"])
+        self.d._apply_state()
+        self.d.goto(dash.ROW_JOBGROUP_MEMBER, id="j3")
+        self.d._action_current()
+        self.assertEqual(self.currents(), {"j3"})
+        header = self.d.rows[self.header_index(g)]
+        self.assertIs(header["current"], False)
+        self.assertGreater(self.header_index(g), 0)
+        self.on_header(g)
+        self.d._action_current()
+        self.assertIs(self.stored()[0]["current"], True)
+        self.assertEqual(self.header_index(g), 0)
+        self.assertIs(self.d.rows[0]["current"], True)
+        self.on_header(g)
+        self.d._action_current()
+        self.assertNotIn("current", self.stored()[0])
+        self.assertIs(self.d.rows[self.header_index(g)]["current"], False)
+        self.assertGreater(self.header_index(g), 0)
+        self.assertEqual(self.currents(), {"j3"})
 
     # rename
     def test_rename_happy_path(self):

@@ -105,6 +105,14 @@ class PrGroupingTests(unittest.TestCase):
         self.assertEqual([h["group_id"] for h in hs], [f"pr:{MC12}", f"pr:{MF234}"])
         self.assertEqual([h["id"] for h in hs], [f"jobgroup:pr:{MC12}", f"jobgroup:pr:{MF234}"])
 
+    def test_pr_header_inherits_member_current_and_pinned(self):
+        hs = {h["pr_url"]: h for h in headers(
+            rows_for(pins={"j1"}, current_set={"j2"})
+        )}
+        self.assertTrue(hs[MC12]["current"])
+        self.assertTrue(hs[MF234]["pinned"])
+        self.assertFalse(hs[MF234]["current"])
+
     def test_without_running_jobs_newest_member_first(self):
         jobs = [J1, job("j2", "Two", "2026-01-04T00:00:00Z"), J3, J4, J5]
         hs = headers(rows_for(jobs=jobs))

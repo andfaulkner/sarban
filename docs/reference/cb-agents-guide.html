@@ -327,7 +327,7 @@
       <p class="lede">The terminal dashboard for Claude Code background jobs and Devin sessions in the Cloudbeds ai-workspace. What each key does, what the table means, and how to get out when something sticks.</p>
       <div class="stamp" role="note">
         <span class="dot" aria-hidden="true"></span>
-        <span>Written <strong>9 October 2026</strong> against commit <code>6a44e3b</code>. If the <kbd>?</kbd> overlay in the dashboard disagrees with this page, the overlay wins.</span>
+        <span>Written <strong>9 October 2026</strong> against commit <code>9019efb</code>. If the <kbd>?</kbd> overlay in the dashboard disagrees with this page, the overlay wins.</span>
       </div>
     </header>
 
@@ -462,6 +462,7 @@
       <table class="keys">
         <tr><td><kbd>G</kbd></td><td>New group from the selected jobs, or the job under the cursor.</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>G</kbd></td><td>Add selected jobs to a group through a fuzzy picker. <kbd>Tab</kbd> in the picker sorts by date or name. ✕ at the top removes the jobs from their current group. <strong>+ New group…</strong> at the bottom makes a new group instead, with the name box prefilled with whatever you typed to filter. With no groups yet, <kbd>Ctrl</kbd>+<kbd>G</kbd> goes straight to the name box.</td></tr>
+        <tr><td>Chains</td><td>A chain is always grouped whole. <kbd>G</kbd> or <kbd>Ctrl</kbd>+<kbd>G</kbd> on any one step takes every step of the chain, in every grouping mode and under a filter, and the chain stays one accordion inside the group (indented under the group header; <kbd>←</kbd> on the shut chain header collapses the group). A step that starts later into a grouped chain joins the group on the next refresh.</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>R</kbd> on the header</td><td>Rename the group.</td></tr>
         <tr><td><kbd>x</kbd> on the header</td><td>Dissolve the group. The jobs stay.</td></tr>
         <tr><td><kbd>t</kbd>, <kbd>p</kbd>, <kbd>c</kbd>, <kbd>+</kbd>, <kbd>-</kbd> on the header</td><td>Pin or mark the group itself. Members are untouched.</td></tr>
