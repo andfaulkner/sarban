@@ -145,9 +145,9 @@ class CliTestCase(unittest.TestCase):
 
 
 class TestSharedPieces(CliTestCase):
-    def test_job_category_falls_back_to_devin(self):
+    def test_job_category_has_no_devin_default(self):
         job = {"backend": "devin", "name": "zzz"}
-        self.assertEqual(helper.job_category(job, {}), "DEVIN")
+        self.assertEqual(helper.job_category(job, {}), "")
         self.assertEqual(helper.job_category(job, {"category": "X"}), "X")
         self.assertEqual(helper.job_category({"name": "zzz"}, {}), "")
 
@@ -192,7 +192,7 @@ class TestList(CliTestCase):
         by_id = {r["id"]: r for r in rows}
         self.assertEqual(by_id["cccc0000"]["backend"], "claude")
         self.assertEqual(by_id[OPEN_ID]["backend"], "devin")
-        self.assertEqual(by_id[OPEN_ID]["category"], "DEVIN")
+        self.assertEqual(by_id[OPEN_ID]["category"], "")
         self.assertEqual(len(rows), 4)
 
     def test_backend_filter(self):
@@ -218,9 +218,9 @@ class TestList(CliTestCase):
         rows = json.loads(self.run_cmd("list", "--json", "--tag", "FOO")[0])
         self.assertEqual([(r["id"], r["name"]) for r in rows], [(OPEN_ID, "Renamed")])
 
-    def test_text_row_shows_devin_category(self):
+    def test_text_row_has_no_devin_tag(self):
         out, _, _ = self.run_cmd("list")
-        self.assertIn("[DEVIN]", out)
+        self.assertNotIn("[DEVIN]", out)
 
 
 class TestTag(CliTestCase):

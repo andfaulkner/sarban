@@ -85,6 +85,7 @@ shown as accordions like chains. Stored in `groups.json` next to `pins.json` / `
 - [x] `G` creates a new group from the selected jobs (or the job under the cursor), prompting for a name; membership is exclusive (jobs leave their old group, emptied groups are dropped), duplicate names are refused, and the group opens expanded with the cursor on its header [88ebd06, 60e045f]
 - [x] `Ctrl-G` adds the selected jobs to an existing group via a full-screen picker: fuzzy search (`filter_sort_groups`) narrows the list, groups sort by creation date (newest first) and `Tab` switches to sorting by name; a `✕` entry removes the jobs from their current group. Member ids are stored in on-screen order (`_ordered_ids`) [ff50e69, b208d19, 4adcde6]
 - [x] Group management - `Ctrl-R` on a header renames the group, `x` on a header dissolves it (jobs are kept; `x` with a selection still deletes), `t`/`p`/`c`/`+`/`-` on a header act on the whole group all-or-nothing instead of per member, deleted jobs are pruned from `groups.json`; `?` help, footer and `./cb help` updated [7a51b12, 9828904, ecc041d]
+- [x] Devin sessions no longer get a default `[DEVIN]` category; `job_category` only returns the sidecar category or an auto-detected one, same as Claude jobs
 
 ## TODO
 
