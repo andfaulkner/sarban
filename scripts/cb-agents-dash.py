@@ -9731,6 +9731,7 @@ class Dashboard:
                     self._poll_pr_link_scan()
                     self._maybe_auto_refresh()
                     continue
+                self._keylog(f"key: {ch}")
                 if self.flash_msg:
                     self.flash_msg = ""
                 if self.searching:
