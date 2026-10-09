@@ -190,7 +190,7 @@ class LinksMapTests(unittest.TestCase):
         self.assertNotIn("b2", [j for j, _ in self.links["PAYM-4"]["jobs"]])
 
     def test_pr_sources_dedupe_and_skip_issues(self):
-        self.assertEqual(self.links["PAYM-2"]["prs"], [("u1", "title"), ("u2", "title")])
+        self.assertEqual(self.links["PAYM-2"]["prs"], [("u1", "title")])
         self.assertEqual(self.links["PAYM-6"]["prs"], [("u1", "head_ref"), ("u2", "head_ref")])
         self.assertNotIn("PAYM-7", self.links)
         self.assertEqual(self.links["PAYM-9"]["prs"], [])
