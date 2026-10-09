@@ -12888,55 +12888,93 @@ class Dashboard:
             detail = err_lines[0][:70] if err_lines else "unknown error"
             self.flash_msg = f"Devin launch failed: {detail}"
             return
-        self._devin_launch_pending = {
-            "before": before, "cat": cat or "", "gid": group_id or "",
-            "deadline": time.monotonic() + 60, "next_poll": 0.0,
-        }
+        placeholder = pending_launch_job(
+            "devin", cat, _helper.devin_title_from_prompt(prompt), prompt,
+            os.getcwd(),
+        )
+        self.jobs.append(placeholder)
+        if not hasattr(self, "_pending_launches"):
+            self._pending_launches = []
+        self._pending_launches.append({
+            "job": placeholder, "before": before, "cat": cat or "",
+            "gid": group_id or "", "deadline": time.monotonic() + 60,
+            "next_poll": 0.0,
+        })
+        self._rebuild_rows()
+        self._select_by_id(placeholder["_id"])
         self.flash_msg = "Starting Devin session…"
 
     def _poll_devin_launch(self):
-        """Idle tick: pick up the Devin session started by a detached
-        launch once it shows up in sessions.db, then select it."""
-        pending = getattr(self, "_devin_launch_pending", None)
-        if pending is None:
+        """Idle tick: swap each launch's placeholder row for the Devin
+        session it started once that shows up in sessions.db."""
+        launches = getattr(self, "_pending_launches", None)
+        if not launches:
             return
         now = time.monotonic()
-        if now < pending["next_poll"]:
+        if all(now < launch["next_poll"] for launch in launches):
             return
-        pending["next_poll"] = now + 1.0
+        for launch in launches:
+            launch["next_poll"] = now + DEVIN_LAUNCH_POLL_SECS
         archived = _helper.devin_archived_ids(self.sidecar)
-        new = [
-            s for s in list_devin_sessions(os.getcwd())
-            if s["id"] not in pending["before"] and s["id"] not in archived
-        ]
-        if not new:
-            if now >= pending["deadline"]:
-                self._devin_launch_pending = None
-                self.flash_msg = (
-                    "Devin session started but is not listed yet — "
-                    "press r to refresh"
-                )
+        sessions = list_devin_sessions(os.getcwd())
+        listed = {j["_id"] for j in self.jobs if not j.get("_pending")}
+        signals = None
+        taken = set(listed)
+        landed = None
+        expired = False
+        for launch in list(launches):
+            placeholder = launch["job"]
+            session = self._next_launch_session(
+                launch, sessions, archived, taken
+            )
+            if session is None:
+                if now >= launch["deadline"]:
+                    launches.remove(launch)
+                    self._drop_job(placeholder["_id"])
+                    expired = True
+                continue
+            sid = session["id"]
+            taken.add(sid)
+            joined = self._land_launch(launch, sid)
+            if signals is None:
+                signals = _helper.devin_session_signals()
+            real = devin_session_to_job(
+                session, pending=signals[0], ignored=signals[1]
+            )
+            idx = next(
+                (i for i, j in enumerate(self.jobs)
+                 if j["_id"] == placeholder["_id"]), None,
+            )
+            if idx is None:
+                self.jobs.append(real)
+            else:
+                self.jobs[idx] = real
+            title = session.get("title") or session.get("name") or sid
+            msg = f"Launched Devin session: {title}"
+            if joined:
+                msg += f" → {joined['name']!r}"
+            landed = (sid, msg)
+        if landed is None and not expired:
             return
-        session = max(new, key=lambda s: str(s.get("last_activity_at", "")))
-        sid = session["id"]
-        if pending["cat"]:
-            self.sidecar.setdefault(sid, {})["category"] = pending["cat"]
-            _helper.save_sidecar(self.sidecar_path, self.sidecar)
-        joined = (
-            self._add_job_to_group(pending["gid"], sid)
-            if pending["gid"] else None
-        )
-        self._devin_launch_pending = None
-        self.reload(force_devin=True)
-        title = session.get("title") or session.get("name") or sid
-        msg = f"Launched Devin session: {title}"
-        if joined:
-            msg += f" → {joined['name']!r}"
-        if getattr(self, "tab", TAB_JOBS) == TAB_JOBS:
-            self._select_by_id(sid)
-            self.flash_msg = msg
+        if landed:
+            self._devin_cache = None
+        self._rebuild_rows()
+        if landed:
+            sid, msg = landed
+            self._start_mem_map()
+            if getattr(self, "tab", TAB_JOBS) == TAB_JOBS:
+                self._select_by_id(sid)
+                self.flash_msg = msg
+            else:
+                self.flash_msg = f"{msg} — see Jobs tab (1)"
         else:
-            self.flash_msg = f"{msg} — see Jobs tab (1)"
+            self.flash_msg = (
+                "Devin session started but is not listed yet — "
+                "press r to refresh"
+            )
+
+    def _drop_job(self, jid):
+        self.jobs = [j for j in self.jobs if j["_id"] != jid]
 
     def _edit_and_launch(self, label, initial="", backend="claude",
                          name=None, link_pr_url=None, link_jira_key=None,
