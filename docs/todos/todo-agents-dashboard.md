@@ -840,6 +840,12 @@ the CSI-u form and the insert-mode no-op), `py_compile`, vitest project
 Compromise: vim's `U` (line undo) and insert-mode Ctrl-R (register insert) are
 not implemented.
 
-## Status - 2026-10-10 - step: Settings control for the `g` grouping cycle
+## Status - 2026-10-09 - step: Settings control for the `g` grouping cycle
 
 - [x] Settings → General has a "Grouping modes in g cycle" checklist (`_settings_group_cycle`, value shown via `group_cycle_summary`), backed by the same `pinned_group_modes` pref as the Group-by picker's ★ pins; `none` is always in the cycle. Help text updated; tests in `test_dash_group_picker.py`.
+
+## Status - 2026-10-09 - step: / search in the ? help overlay
+
+Changed (`scripts/cb-agents-dash.py`): new pure `help_lines(sections, query)` flattens the help sections and, with a query, keeps only rows whose section/key/description contain every term (case-insensitive substring via `search_matches`, `-word` excludes) and drops emptied sections. `_show_help` uses it: `/` starts typing (prompt on row 2 with a match count), Enter keeps the filter (`filter: …`), Esc clears it (a second Esc closes), Backspace/Ctrl-U edit, arrows/PgUp/PgDn/Home/End still scroll while typing, other keys are ignored while typing. Footers mention `/ search`; all three tab help tables gained a `/` row under "Elsewhere".
+
+Verified: `test_dash_help_search.py` (new), `test_dash_search.py`, `test_dash_jira_board.py`, `test_dash_jira_change.py`, `py_compile`, vitest project `cb-agents` `-t "help"`.
