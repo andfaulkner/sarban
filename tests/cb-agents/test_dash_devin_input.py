@@ -154,6 +154,22 @@ class TestListDevinSessions(unittest.TestCase):
         got, _ = self._list()
         self.assertEqual(got[0]["title"], "Fix the kill hotkey in cb agents")
 
+    def test_task_header_title_replaced_by_first_prompt(self):
+        _make_sessions_db(
+            self.db, [("s", "## Task In `./cb agents`, fix the kill hotkey", "/w", 1, 0)]
+        )
+        wrapped = helper.wrap_devin_prompt("In `./cb agents`, fix the kill hotkey")
+        _make_db(self.db, [self._node("s", 1, "user", wrapped, True)])
+        got, _ = self._list()
+        self.assertEqual(got[0]["title"], "In `./cb agents`, fix the kill hotkey")
+
+    def test_task_header_title_without_prompt_is_stripped(self):
+        _make_sessions_db(self.db, [("s", "## Task In x, fix it", "/w", 1, 0)])
+        _make_db(self.db, [self._node("other", 1, "user", "hi", True)])
+        got, _ = self._list()
+        self.assertEqual(got[0]["title"], "## Task In x, fix it")
+        self.assertEqual(helper.display_name({"name": got[0]["title"]}, {}), "In x, fix it")
+
     def test_leaked_title_without_prompt_is_kept(self):
         _make_sessions_db(self.db, [("s", self.LEAKED, "/w", 1, 0)])
         _make_db(self.db, [self._node("other", 1, "user", "hi", True)])
