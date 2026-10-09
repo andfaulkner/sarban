@@ -19,6 +19,7 @@ const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_ACTIVITY_TESTS = join(__dirname, "test_dash_activity.py");
 const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
 const DASH_EDITOR_HISTORY_TESTS = join(__dirname, "test_dash_editor_history.py");
+const DASH_EDITOR_VIM_TESTS = join(__dirname, "test_dash_editor_vim.py");
 const DASH_EDITOR_UNICODE_TESTS = join(__dirname, "test_dash_editor_unicode.py");
 const DASH_EDITOR_FLICKER_TESTS = join(__dirname, "test_dash_editor_flicker.py");
 const DASH_SETTINGS_TESTS = join(__dirname, "test_dash_settings.py");
@@ -1029,6 +1030,12 @@ describe("dash", () => {
   it("editor prompt history unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_EDITOR_HISTORY_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("editor vim mode unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_EDITOR_VIM_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
