@@ -1704,14 +1704,14 @@ def drain():
         except OSError: return
 threading.Thread(target=drain, daemon=True).start()
 t = time.time()
-while time.time() < t + 5 and b"cb agents" not in got[0]: time.sleep(0.1)
+while time.time() < t + 5 and b"1:Jobs" not in got[0]: time.sleep(0.1)
 time.sleep(0.5)
 os.write(m, b"\x03")
 try:
     rc = p.wait(timeout=4)
 except subprocess.TimeoutExpired:
     p.kill(); p.wait(); rc = "TIMEOUT"
-print("PAINTED=" + str(b"cb agents" in got[0]))
+print("PAINTED=" + str(b"1:Jobs" in got[0]))
 print("RC=" + str(rc))
 `]);
     if (stdout.includes("PTY_UNAVAILABLE")) {

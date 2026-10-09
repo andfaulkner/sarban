@@ -6850,11 +6850,26 @@ class Dashboard:
                     ))
                 hits.append((y0, y0 + height, x0, x0 + col_w, "card", (ci, ri)))
                 y0 += height
+        self._jira_draw_dividers(slots, columns, avail)
         if has_left:
             self._safe_addstr(HEADER_Y, 0, "‹", curses.A_BOLD)
         if has_right:
             self._safe_addstr(HEADER_Y, w - 1, "›", curses.A_BOLD)
         self.jira_hits = hits
+
+    def _jira_draw_dividers(self, slots, columns, avail):
+        """One dim vertical rule in the gutter between neighbouring columns.
+
+        Collapsed strips draw their own edges, so a gutter touching one is
+        left blank rather than doubling the line."""
+        for (ci, x0, cw), (nci, _nx, _nw) in zip(slots, slots[1:]):
+            if columns[ci].get("collapsed") or columns[nci].get("collapsed"):
+                continue
+            x = x0 + cw
+            self._safe_addstr(HEADER_Y, x, "│", curses.A_DIM)
+            self._safe_addstr(SEP_Y, x, "┼", curses.A_DIM)
+            for y in range(ROWS_Y, ROWS_Y + avail):
+                self._safe_addstr(y, x, "│", curses.A_DIM)
 
     def _jira_title_counts(self):
         board = self.jira_board
@@ -10267,12 +10282,13 @@ class Dashboard:
             vis = self.jira_board["total"]
         sel = len(self.selected)
 
-        # Title
+        # Title row: no app name; the counts (and the tab row below) say
+        # where we are. Zombie mode keeps a short label since it has no tabs.
         if self.zombie_mode:
-            title = " cb agents — zombies"
+            title = " zombies"
             counts = f" {vis} idle/blocked/stale job(s)"
         else:
-            title = " cb agents "
+            title = ""
             if self.tab == TAB_PRS:
                 counts = (
                     f" {len(self.prs['mine'])} mine  "
@@ -10286,7 +10302,8 @@ class Dashboard:
                 counts = f" {vis}/{self.total_jobs} jobs"
         if sel:
             counts += f"  [{sel} selected]"
-        self._safe_addstr(TITLE_Y, 0, title, curses.A_BOLD)
+        if title:
+            self._safe_addstr(TITLE_Y, 0, title, curses.A_BOLD)
         if not self.zombie_mode:
             x = 1
             for name, label in (
@@ -10569,6 +10586,8 @@ class Dashboard:
             name = _group_header_name(row)
             if row.get("collapsible") and not row.get("expanded"):
                 attr &= ~curses.A_BOLD
+            if is_cursor:
+                attr |= curses.A_REVERSE
             self._safe_addstr(y, 0, f"{lead}  {name}"[:w], attr)
             return
 
@@ -13362,6 +13381,12 @@ class Dashboard:
             ("", "n / Ctrl-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
             ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
+        ]),
+        ("Section headers", [
+            ("Enter / → / e", "Expand / collapse the category / date / state section under the cursor"),
+            ("←", "Collapse the section (on a row inside it, collapses the section and lands on its header)"),
+            ("E", "Expand / collapse every section, chain and group (toggles)"),
+            ("", "Collapsed sections are remembered between sessions"),
         ]),
         ("PR links", [
             ("L", "Link the selected job(s) to a PR: fuzzy picker (✓ = linked, Enter toggles); paste a PR URL to link one outside the list"),
