@@ -2090,6 +2090,22 @@ def _applescript_str(s):
     return '"' + s.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+def _deliver_jira_notification(title, subtitle, url):
+    try:
+        if shutil.which("terminal-notifier"):
+            subprocess.Popen(
+                ["terminal-notifier", "-title", title, "-subtitle", subtitle, "-open", url],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            )
+        else:
+            _osascript(
+                "display notification %s with title %s"
+                % (_applescript_str(subtitle), _applescript_str(title))
+            )
+    except OSError:
+        pass
+
+
 def clipboard_image_to_file(dest_dir=None):
     """
     Save the macOS clipboard image as a PNG under dest_dir (default
@@ -3035,6 +3051,7 @@ JIRA_FOOTER = (
     " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
     "v=comments  s=status  a=assign  A=me  H=hide  n=implement  L=link job  P=PRs  "
     "J=jobs  c=current  t=pin  +/-=tier  F=presets  x=collapse  O=open col  "
+    "w=watch  W=watch key  "
     "y/Y=copy key/URL  /=filter  "
     "r=sync  R=full sync  S=settings  ?=help  q=quit"
 )
@@ -4611,6 +4628,12 @@ class Dashboard:
     jira_stale_days = _jira.JIRA_STALE_DAYS
     jira_card_lines = 2
     jira_hide_empty = True
+    jira_notify = True
+    jira_sprint_join = True
+    _jira_notified = None
+    _jira_sprint_join_session = None
+    _jira_sprint_notes = None
+    _jira_notifier = None
     jira_preset = ""
     _jira_sort_span = None
     jira_board = None
@@ -4709,6 +4732,11 @@ class Dashboard:
         self.jira_stale_days = _jira.jira_stale_days(prefs)
         self.jira_card_lines = _jira.jira_card_lines_pref(prefs)
         self.jira_hide_empty = _jira.jira_hide_empty(prefs)
+        self.jira_notify = _jira.jira_notify_enabled(prefs)
+        self.jira_sprint_join = _jira.jira_sprint_join(prefs)
+        self._jira_notified = {}
+        self._jira_sprint_join_session = None
+        self._jira_notifier = None
         preset = prefs.get("jira_filters")
         self.jira_preset = preset if isinstance(preset, str) else ""
         if self.jira_preset and TAB_JIRA not in self._tab_state:
@@ -5179,6 +5207,7 @@ class Dashboard:
         watched = list(self.jira.pins["watched"])
         now = time.time()
         keep = self._jira_cursor_key()
+        before = self.jira.cache["issues"]
         cache, new_ghosts, summary = _jira.apply_sync_result(
             self.jira.cache, result, now, watched=watched,
             protected=self._jira_protected_keys(), session=self.jira_ghosts_session,
@@ -5196,6 +5225,13 @@ class Dashboard:
             self.jira_synced_mono = time.monotonic()
         self.jira_error = _jira.error_status_text(cache.get("error"), now)
         self._recompute_jira_links()
+        if result.get("ok") and self.jira_notify:
+            keys = set(watched) | self._jira_protected_keys()
+            items = _jira.notifications_for(before, cache["issues"], keys)
+            deliver, self._jira_notified = _jira.throttle_notifications(
+                items, self._jira_notified or {}, now
+            )
+            self._jira_notify(deliver)
         if self.tab == TAB_JIRA and not self.zombie_mode:
             self._rebuild_rows()
             self._jira_select_key(keep)
@@ -5203,6 +5239,15 @@ class Dashboard:
             self._jira_announce = False
             self.flash_msg = summary
         return True
+
+    def _jira_notify(self, items):
+        notifier = self._jira_notifier or _deliver_jira_notification
+        for key, text in items:
+            issue = self.jira.cache["issues"].get(key) or {}
+            notifier(
+                _jira.notification_title(key, text), issue.get("summary", ""),
+                issue.get("url", ""),
+            )
 
     @staticmethod
     def _jira_pins_signature(pins):
@@ -6144,6 +6189,7 @@ class Dashboard:
             return
         cursor_key = self._jira_cursor_key()
         moved, failed = 0, []
+        self._jira_sprint_notes = []
         for key in keys:
             entry = next(e for e in per_key[key] if e["to"] == dest)
             err = self._jira_apply_transition(key, entry, cursor_key)
@@ -6151,13 +6197,14 @@ class Dashboard:
                 moved += 1
             else:
                 failed.append((key, err))
+        notes = f" · {'; '.join(self._jira_sprint_notes)}" if self._jira_sprint_notes else ""
         if len(keys) == 1:
-            self.flash_msg = f"{keys[0]} → {dest}" if not failed else failed[0][1]
+            self.flash_msg = (f"{keys[0]} → {dest}" if not failed else failed[0][1]) + notes
             return
         summary = f"Moved {moved} → {dest}"
         if failed:
             summary += "; failed " + ", ".join(f"{k} ({m})" for k, m in failed)
-        self.flash_msg = summary
+        self.flash_msg = summary + notes
 
     def _jira_apply_transition(self, key, entry, focus):
         """Optimistic move + POST; returns None on success, else the error text."""
@@ -6175,6 +6222,9 @@ class Dashboard:
             status, data = 0, {"errorMessages": [exc.msg]}
         if status in (200, 204):
             _jira.save_jira_cache(cache)
+            note = self._jira_sprint_join_after(key, entry["to"])
+            if note and self._jira_sprint_notes is not None:
+                self._jira_sprint_notes.append(note)
             self._jira_merge_issue(key)
             self._jira_reselect(focus)
             return None
@@ -6185,6 +6235,49 @@ class Dashboard:
             _jira.needs_fields_message(data)
             or "jira: " + _jira.write_error_message(status, data)
         )
+
+    def _jira_sprint_join_after(self, key, status):
+        """Add the ticket to its project's active sprint; returns a flash note or ''."""
+        jira = self.jira
+        if not self.jira_sprint_join or _jira.column_id_for_status(
+            status, jira.columns
+        ) not in ("progress", "review"):
+            return ""
+        if self._jira_sprint_join_session is None:
+            ok = self._confirm(
+                f"Add {key} to the active sprint? (Cloudbeds convention for In Progress / In Review)",
+                ['Yes for this session; S → "Jira: add to active sprint" changes the default'],
+            )
+            self._jira_sprint_join_session = bool(ok)
+            if not ok:
+                return "sprint join off for this session"
+        if self._jira_sprint_join_session is False:
+            return ""
+        cache = jira.cache
+        issue = cache["issues"][key]
+        project = issue.get("project")
+        if _jira.issue_active_sprint(issue):
+            return ""
+        now = time.time()
+        sprint = _jira.sibling_active_sprint(cache["issues"], project, exclude_key=key)
+        if sprint is None:
+            found, sprint = _jira.cached_sprint(cache, project, now)
+            if not found:
+                try:
+                    _status, sprint = jira.client.active_sprint(project)
+                except _jira.JiraError as exc:
+                    return f"sprint: {exc.msg}"
+                _jira.remember_sprint(cache, project, sprint, now)
+                _jira.save_jira_cache(cache)
+        if sprint is None:
+            return f"sprint: no active sprint for {project}"
+        try:
+            status, data = jira.client.add_to_sprint(sprint["id"], [key])
+        except _jira.JiraError as exc:
+            return f"sprint: {exc.msg}"
+        if status in (200, 204):
+            return f"added to {sprint['name']}"
+        return "sprint: " + _jira.write_error_message(status, data)
 
     def _jira_status_menu(self, keys, per_key, dests):
         first = {e["to"]: e for e in per_key[keys[0]]}
@@ -6399,6 +6492,101 @@ class Dashboard:
         _jira.save_jira_cache(cache)
         self._jira_reselect(focus)
         return "jira: " + _jira.write_error_message(status, data)
+
+    def _action_jira_watch(self):
+        targets = self._jira_targets()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        jira = self.jira
+        cache = jira.cache
+        pins = dict(jira.pins)
+        watched = list(pins["watched"])
+        identity = cache.get("identity") or {}
+        keep = self._jira_protected_keys()
+        ghosts = cache.setdefault("ghosts", {})
+        keep_key = self._jira_cursor_key()
+        now = time.time()
+        on = off = 0
+        for card in targets:
+            key = card["key"]
+            if key in watched:
+                watched.remove(key)
+                issue = cache["issues"].get(key) or {}
+                if (identity.get("accountId") and not _jira._is_mine(issue, identity)
+                        and key not in keep):
+                    ghosts[key] = {
+                        "reason": "unwatched",
+                        "to": (issue.get("assignee") or {}).get("displayName") or "unassigned",
+                        "at": _jira.iso_utc(now),
+                    }
+                    self.jira_ghosts_session = set(self.jira_ghosts_session) | {key}
+                off += 1
+            else:
+                watched.append(key)
+                ghosts.pop(key, None)
+                self.jira_ghosts_session = set(self.jira_ghosts_session) - {key}
+                on += 1
+        pins["watched"] = watched
+        jira.pins = pins
+        _jira.save_jira_pins(self.jobs_dir, pins)
+        _jira.save_jira_cache(cache)
+        self.selected.clear()
+        self._rebuild_rows()
+        self._jira_select_key(keep_key)
+        if jira.client:
+            self._start_jira_sync("incremental", force=True)
+        if len(targets) == 1:
+            self.flash_msg = f"{'Watching' if on else 'Unwatched'} {targets[0]['key']}"
+        else:
+            parts = ([f"Watching {on}"] if on else []) + ([f"unwatched {off}"] if off else [])
+            self.flash_msg = ", ".join(parts) + " ticket(s)"
+            if not on:
+                self.flash_msg = self.flash_msg.capitalize()
+
+    def _action_jira_watch_key(self):
+        jira = self.jira
+        if jira is None or jira.client is None:
+            self.flash_msg = "jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env"
+            return
+        text = self._input_prompt("Watch a ticket (key or Jira URL)")
+        if text is None:
+            return
+        key = _jira.extract_jira_key(text)
+        if key is None:
+            self.flash_msg = f"Not a Jira key: {text[:40]}"
+            return
+        if key in jira.pins["watched"]:
+            self.flash_msg = f"Already watching {key}"
+            return
+        field_ids = jira.columns.get("field_ids")
+        try:
+            status, data = jira.client.issue(key, _jira.jira_fields(field_ids))
+        except _jira.JiraError as exc:
+            self.flash_msg = "jira: " + exc.msg
+            return
+        if status == 404:
+            self.flash_msg = f"{key} not found on Jira"
+            return
+        if status != 200 or not isinstance(data, dict):
+            self.flash_msg = "jira: " + _jira.write_error_message(status, data)
+            return
+        cache = jira.cache
+        issue = _jira.normalize_issue(data, field_ids, jira.client.base_url)
+        old = cache["issues"].get(key) or {}
+        issue["custom"] = {**(old.get("custom") or {}), **issue["custom"]}
+        cache["issues"][key] = issue
+        cache.setdefault("ghosts", {}).pop(key, None)
+        self.jira_ghosts_session = set(self.jira_ghosts_session) - {key}
+        pins = dict(jira.pins)
+        pins["watched"] = list(pins["watched"]) + [key]
+        jira.pins = pins
+        _jira.save_jira_pins(self.jobs_dir, pins)
+        _jira.save_jira_cache(cache)
+        self._rebuild_rows()
+        self._jira_select_key(key)
+        self._start_jira_sync("incremental", force=True)
+        self.flash_msg = f"Watching {key}"
 
     def _action_jira_hide(self):
         targets = self._jira_targets()
@@ -7170,6 +7358,10 @@ class Dashboard:
             self._action_jira_assign(to_me=True)
         elif ch == ord("H"):
             self._action_jira_hide()
+        elif ch == ord("w"):
+            self._action_jira_watch()
+        elif ch == ord("W"):
+            self._action_jira_watch_key()
         elif ch in (4, curses.KEY_SF):
             self._jira_move_row(JUMP_ROWS)
         elif ch in (21, curses.KEY_SR):
@@ -11383,6 +11575,8 @@ class Dashboard:
             ("a", "Assignee picker: Me, Unassigned, recent people, then live Jira user search as you type"),
             ("A", "Assign to me (confirms when several are selected)"),
             ("H", "Hide a ghost or Done ticket until it changes on Jira"),
+            ("", "Moving a ticket to In Progress / In Review adds it to the project's active sprint "
+                 "(asks once per session; S → \"Jira: add to active sprint\" toggles; a failure only flashes)"),
             ("", "Keep-visible 1: a ticket that leaves your board stays for this session (↷ ghost)"),
             ("", f"Keep-visible 2: after a restart it stays for the ghost TTL ({_jira.JIRA_GHOST_TTL_MINS} min default; S → Jira: ghost TTL)"),
             ("", "Keep-visible 3: H hides it now; it comes back only when the ticket changes"),
@@ -11405,6 +11599,12 @@ class Dashboard:
             ("x", "Collapse / expand the cursor column to a count strip; click a strip to expand; "
                   "double-click a header to collapse"),
             ("O", "Open every ticket in the cursor column (confirms)"),
+            ("w", "Watch / unwatch the ticket(s): keeps a ticket on the board when it is not assigned to you "
+                  "(👁 + assignee); unwatching a ticket that is not yours fades it out as a ↷ ghost"),
+            ("W", "Watch a ticket by key or Jira URL (validated with one GET)"),
+            ("", "Notifications: a status or assignee change on a watched / pinned / current ticket between "
+                 "two syncs raises one desktop notification per ticket per 10 min (terminal-notifier, else "
+                 "osascript); CB_AGENTS_JIRA_NOTIFY=0 or S → \"Jira: notify…\" silences them"),
             ("", "Sort within a column: S → \"Jira: sort within column\" or click sort: in the title row "
                  "(rank / priority / updated / created; 🔥 then 📌 always first)"),
             ("", "Colours: key red = Blocker/Critical, yellow = Major, dim = Minor/Trivial; "
@@ -11413,7 +11613,7 @@ class Dashboard:
         ]),
         ("Elsewhere", [
             ("S", "Settings (Jira columns: ✓/-/hidden + e edits statuses; rich-description warning; "
-                  "ghost TTL; done window; sort within column; stale days; card lines; hide empty columns)"),
+                  "ghost TTL; done window; sort within column; stale days; card lines; hide empty columns; sprint join; notifications)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
@@ -11900,6 +12100,9 @@ class Dashboard:
             ("Jira: stale after N days", self._settings_jira_stale_days),
             ("Jira: card lines", self._settings_jira_card_lines),
             ("Jira: hide empty columns", self._settings_jira_hide_empty),
+            ("Jira: add to active sprint on In Progress / In Review",
+             self._settings_jira_sprint_join),
+            ("Jira: notify on watched/pinned ticket changes", self._settings_jira_notify),
         ]
         sel = 0
         while True:
@@ -12612,6 +12815,25 @@ class Dashboard:
         _save_dash_prefs(prefs)
         self._rebuild_rows()
         self.flash_msg = "Hide empty columns " + ("on" if self.jira_hide_empty else "off")
+
+    def _settings_jira_sprint_join(self):
+        self.jira_sprint_join = not self.jira_sprint_join
+        self._jira_sprint_join_session = None
+        prefs = _load_dash_prefs()
+        prefs["jira_sprint_join"] = self.jira_sprint_join
+        _save_dash_prefs(prefs)
+        self.flash_msg = "Sprint join " + ("on" if self.jira_sprint_join else "off")
+
+    def _settings_jira_notify(self):
+        prefs = _load_dash_prefs()
+        prefs["jira_notify_watched"] = not _jira.jira_notify_enabled(prefs) if os.environ.get(
+            "CB_AGENTS_JIRA_NOTIFY", "").strip() != "0" else prefs.get("jira_notify_watched", True)
+        _save_dash_prefs(prefs)
+        self.jira_notify = _jira.jira_notify_enabled(prefs)
+        if os.environ.get("CB_AGENTS_JIRA_NOTIFY", "").strip() == "0":
+            self.flash_msg = "Jira notifications off (CB_AGENTS_JIRA_NOTIFY=0)"
+        else:
+            self.flash_msg = "Jira notifications " + ("on" if self.jira_notify else "off")
 
     def _settings_jira_columns(self):
         if getattr(self, "jira", None) is None:
