@@ -1972,3 +1972,175 @@ For phase 6 (prioritise, colour, filter presets, board ergonomics):
   `card["links"]`.
 - `_jira_mouse` handles `pr` and `jobs` hits; `‹` / `›`, header, card, desc
   and status hits are unchanged.
+
+## Status — 2026-10-08 — step 6: Phase 6 - prioritise, colour, filter presets, board ergonomics
+
+Built on branch `feat/NOTICKET-agents-jira-tab` on top of the Phase 5 commits
+(`2811a4f`). The workspace auto-committer again landed each file as it changed,
+so the work is 12 small commits rather than one `feat(agents):` commit:
+`34cdd26`, `15141dc`, `cd34340`, `ca95a29` (data layer + its tests), `a8f6868`,
+`efe34c9`, `0e9232b`, `7a02db1`, `877d7bd`, `8cd0be7`, `b970328`, `dbbf959`
+(dash + its tests), plus the closing docs commit (every line under 100 chars,
+no AI trailers, history not rewritten). Nothing pushed; no PR; no Jira call of
+any kind (no HTTP at all in this step - the payload shapes were already in the
+cache fixtures).
+
+What was built:
+
+- `scripts/cb-agents-jira.py`: constants `JIRA_STALE_DAYS` 5, `JIRA_SORT_MODES`
+  (`rank` / `priority` / `updated` / `created`), `JIRA_CARD_LINE_CHOICES`,
+  `JIRA_PINS_PRUNE_DAYS` 30, `PRIORITY_RANK` / `PRIORITY_TONE` /
+  `PRIORITY_LETTER_TONE`, `TONE_ANSI`, `PRESET_PREFIXES` (`proj:` `sprint:`
+  `type:` `is:`), `FILTER_TOKEN_PREFIXES`; pref readers `jira_stale_days`
+  (pref `jira_stale_days` / `CB_AGENTS_JIRA_STALE_DAYS`), `jira_sort_mode`
+  (`jira_sort`), `jira_card_lines_pref` (`jira_card_lines`), `jira_hide_empty`
+  (`jira_hide_empty_columns`, default on). `sort_cards(cards, mode, now)` -
+  tier first (🔥 2 → 📌 1 → 0, stable) then rank = cache order, priority =
+  Blocker…Trivial (unknown = Standard), updated / created newest first (None
+  last). `build_board(..., sort_mode, collapsed, identity)`: the card (col /
+  tier / ghost / links / status_badge) is built BEFORE `filter_matches` so the
+  tokens can read it; each column dict carries `"collapsed"`; a collapsed
+  column survives `hide_empty` when empty. Token grammar: `parse_filter` →
+  `(negate, prefix | None, value)` with a leading `-` negating a word OR a
+  token and double-quoted values (`sprint:"PAYM 2026-20"`); `filter_matches
+  (card, query, identity, watched)` with `type:` / `pri:` (equal or prefix,
+  so `type:sub`), `label:`, `proj:`, `sprint:active|future|none|<name
+  substring>`, `pr:any|none`, `job:any|none`, `flag:any|none|<substring>`,
+  `is:mine|watched|ghost|all`; an unknown prefix is a plain word; a known
+  prefix with no value is ignored. Preset helpers `preset_tokens`,
+  `strip_prefix`, `set_token` (replaces the same-prefix token; `is:all` just
+  strips `is:`), `clear_presets`, `preset_sections(issues, pins, ghosts,
+  identity)` → Project (count desc) / Sprint (active, future, none always,
+  then names) / Type / Scope (mine, watched, ghosts, all). Tones:
+  `card_segments(card, width, lines, selected, now, stale_days)` → per line a
+  list of `(text, tone)`; `card_lines` now joins them (identical text /
+  widths as before); `_badges` returns `(text, tone)`; key tone by priority
+  (Blocker / Critical `red_bold`, Major `yellow`, Minor / Trivial `dim`, ghost
+  `dim`), letters `B`/`C`/`M` red and `m`/`t` dim, `⚑` red in the blocked
+  column, new `◷` badge (red) + red age when `is_stale` (progress / review
+  card untouched ≥ `stale_days` days; 0 disables), `age_tone` dim < 2 d /
+  default / yellow > 7 d, PR label green ✓ / red ✗ / yellow ● / dim ⇡,
+  `no PR` dim, `⚙N!` red, `[Status]` prefix dim, whole ghost card dim.
+  `ansi(text, tone)` + `format_board_plain(..., ansi=False, stale_days)`
+  (ANSI around key, priority, age + ` ◷`, PR label, `↷`; OSC 8 sits inside
+  the ANSI wrapper; a collapsed column prints `## Title (N) [collapsed]`
+  only). Pins: `load_jira_pins` also returns `"seen"` when present,
+  `save_jira_pins` (atomic), `pin_tier`, `prune_jira_pins(pins, cache, now,
+  days)` → `(pins, dropped)` - keys in the cache refresh `seen`, a missing key
+  without a stamp gets a grace stamp, a key missing > 30 d is dropped from all
+  three lists. Columns file: `save_columns_config` (atomic, round-trips
+  through `load_columns_config`), `parse_status_list`.
+- `scripts/cb-agents-dash.py`: prefs `jira_sort`, `jira_stale_days`,
+  `jira_card_lines`, `jira_hide_empty_columns`, `jira_filters` read in
+  `_init_jira`; a non-empty `jira_filters` seeds `_tab_state[TAB_JIRA]` so
+  the preset is the Jira search on the first switch ("re-applied on start").
+  Keys: `c` current / `t` or `p` pin / `+` `-` tier (`_commit_jira_pins` →
+  `save_jira_pins` in the jobs dir, selection cleared, cursor kept on its
+  key; same flash texts as the PR tab with "ticket(s)"), `F`
+  `_action_jira_presets` (group-mode-picker layout with dim section headers,
+  `◂ current` on active tokens, viewport scrolling; Enter / click / `l` / →
+  apply `set_token`, bare Esc clears every preset token, `q` cancels; both
+  paths persist `jira_filters` = the preset tokens of the search), `x`
+  `_jira_toggle_collapse` (pref `jira_collapsed_columns`, cursor stays on the
+  column id), `O` `_action_jira_open_column` (`_confirm` listing the keys →
+  `open_urls`). A confirmed `/` search on the Jira tab also persists
+  `jira_filters`. Layout: `_jira_packer(w)` / `_jira_layout(w)` →
+  `(slots [(col_index, x0, width)], has_left, has_right)`; collapsed columns
+  are `max(3, len(count) + 2)`-cell strips, normal columns share `max(24,
+  min(60, (w - gutters - strips) // n_normal))`; packing starts at
+  `jira_hscroll`, pulls `first` back to the cursor column and advances it
+  until the cursor column is packed, so the cursor column is always on
+  screen. `_draw_jira` draws a strip as `│N│` (bold, underlined when it is
+  the cursor column), a `─` rule and dim `│` edges, registers `header` and
+  `strip` hits (click expands; double-click on a normal header collapses);
+  cards go through `card_segments` → `_jira_draw_card_line` (whole line in
+  the base attr, toned segments overdrawn: red / red+bold / yellow / green
+  colour pairs, dim, bold). `_jira_cursor_card()` is None on a collapsed
+  column (card actions need a visible card; `x` / `O` still work). Title row:
+  `sort:<mode>` before the sync text with `_jira_sort_span`; a click on it
+  (`_jira_mouse`, row 0) cycles the mode (`_jira_set_sort` persists
+  `jira_sort`, keeps the cursor key). Settings: "Jira columns" rows `[✓]` /
+  `[-]` collapsed / `[ ]` hidden with a dim status-list preview, Space /
+  Enter cycle visible → collapsed → hidden, `e` edits the status list in
+  `_input_prompt` (comma-separated → `parse_status_list` →
+  `save_columns_config`); "Jira: sort within column" (`_fuzzy_pick` with `✓`
+  on the current mode), "Jira: stale after N days" (`_settings_jira_number`),
+  "Jira: card lines" (cycles 1 → 2 → 3), "Jira: hide empty columns" toggle.
+  `_jira_card_base_lines` honours the pref (3 always; 1 unless expanded).
+  `_poll_jira_sync` prunes pins and rewrites `jira-pins.json` when the lists
+  or `seen` changed. `--render --tab jira`: `--color auto|always|never`
+  (ANSI when stdout is a tty), pins loaded from the jobs dir (hoist in `./cb
+  jira`), `sort_mode` / `hide_empty` / `stale_days` from prefs, collapse
+  ignored. Footer gains `c=current  t=pin  +/-=tier  F=presets  x=collapse
+  O=open col`; help gains a "Prioritise" section (c, t/p, +/-, F, x, O, sort,
+  colours), the token list on the `/ or f` row and the new settings on `S`.
+- Tests: `test_jira_board.py` 104 → 155 (sort modes + hoist, collapsed
+  columns, every token positive / negative incl. quoted sprint names and
+  combinations, preset helpers / sections, tone per priority / age / stale /
+  PR glyph, segments ⇔ lines equality and widths, ANSI render incl. OSC 8
+  nesting and byte-identical plain output, pins round trip / prune / tier,
+  columns file round trip / `parse_status_list`); new
+  `tests/cb-agents/test_dash_jira_board.py` 43 (pins keys on cursor and
+  selection, hoist order, file written and re-loaded, cursor kept, `Already
+  current`, pinned ghost protected, prune on sync; tone attrs in `draw()`
+  with `color_pair` patched to distinct values; collapse + hscroll at 80 /
+  100 / 120 with 0 / 1 / 3 collapsed columns, `‹` / `›`, strip / header /
+  double-click; `O` accepted / declined / empty; `F` apply / accumulate /
+  replace / quoted sprint / Esc clears / `q` / seeded on start; sort via
+  setter, title click and settings picker; settings sub-screens with the temp
+  prefs + columns files; `--render --color`; help coverage) wired into
+  `unit.test.ts` as "Jira tab prioritise/board ergonomics unit tests pass".
+  `test_dash_jira.py` stays 44 but four lines moved: the `_jira_layout`
+  unpacking, the footer `r=sync` check (200 → 260 columns - the footer is
+  now ~250 cells), the `cached` title check draws at 200 columns (the
+  `sort:rank` label took its room at 120), and the columns-settings test
+  presses Space twice to reach hidden (Space now cycles through collapsed).
+  `test_dash_jira_edit.py` indexes the new layout tuple. `npx vitest run
+  --project cb-agents`: **187 passed** (186 after Phase 5). `./cb jira
+  --hyperlinks never --color never` exits 0.
+
+Assumptions / deviations:
+
+- Scope presets use `is:mine` / `is:watched` / `is:ghost` / `is:all` tokens
+  (the plan names the scopes but no token); `is:all` is the "clear scope"
+  value and matches everything.
+- `created` / `updated` sort newest first; `rank` is the cache's insertion
+  order (full sync = Jira Rank; an incremental sync appends new keys).
+- Sprint names containing spaces are quoted in the token (`sprint:"PAYM
+  2026-20"`); the tokenizer keeps quotes in `preset_tokens` / `strip_prefix`
+  output and an unbalanced quote runs to the end.
+- A `prune_jira_pins` pass refreshes `seen` for every pinned key that is in
+  the cache, so the pins file is rewritten on most syncs while any pin exists
+  (a tiny atomic write next to the cache write that every sync does anyway).
+- `Esc` in the `F` picker clears the presets as the plan says; `q` is the
+  cancel that leaves the search alone.
+- Card lines are drawn as one whole-line write plus toned overdraws so the
+  earlier hit-rectangle and marker tests that read whole-line text keep
+  passing; the per-tone attributes are the same as per-segment drawing.
+- `--render` ignores collapsed columns (a TUI concept) - `format_board_plain`
+  can render `[collapsed]` headers but the CLI passes `collapsed=()`.
+- `_settings_jira_number` already said "minutes" for the TTL pref and "days"
+  otherwise, so stale days needed no change there.
+- No live smoke against the real site or a real terminal in this unattended
+  step.
+
+For phase 7 (watching, notifications, sprint join, hygiene):
+
+- `jira-pins.json` already has the `watched` list (and a `seen` map that
+  `prune_jira_pins` maintains); `w` / `W` should go through
+  `save_jira_pins(self.jobs_dir, pins)` + `_rebuild_rows()` and trigger an
+  incremental sync (`_start_jira_sync("incremental", force=True)`) because
+  `watched` joins the base JQL. `is:watched` and the `F` Scope rows already
+  read the list; the `👁` badge / assignee first name on line 1 goes in
+  `_badges` as a `(text, tone)` tuple.
+- `preset_sections` counts `watched` and `ghost` from the pins / cache, so
+  the Scope rows need no change.
+- Notifications: diff `before` / `after` in `_poll_jira_sync` (the cache is
+  replaced there; snapshot `issues` before `apply_sync_result`);
+  `_jira_protected_keys()` ∪ `pins["watched"]` is the key set the plan names.
+- Sprint join hooks into `_jira_apply_transition` after a 2xx when the
+  destination column is `progress` / `review`; `S` items follow the
+  `_settings_jira_hide_empty` toggle shape.
+- `agents-cli doctor` / `link` / `unlink` / `jira-for`: the helper has
+  `JIRA_LINK_KEYS`, `toggle_jira_link`, `prune_jira_links`; the jira module
+  must stay import-free of the helper (the helper imports it lazily).
