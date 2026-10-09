@@ -57,6 +57,7 @@ const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
 process.env.CB_AGENTS_DEVIN_BIN = "cb-agents-test-no-devin";
 // Same for the PR-link caches the dashboard writes on every recompute.
 process.env.CB_AGENTS_PR_LINKS_CACHE = join(tmpdir(), "cb-agents-test-pr-links.json");
+process.env.CB_AGENTS_LIVE_CACHE = join(tmpdir(), "cb-agents-test-live-cache.json");
 process.env.CB_AGENTS_JIRA_CACHE = join(tmpdir(), "cb-agents-test-jira.json");
 process.env.CB_AGENTS_JIRA_COLUMNS = join(tmpdir(), "cb-agents-test-jira-columns.json");
 process.env.CB_AGENTS_ENV_FILE = join(tmpdir(), "cb-agents-test-no-such.env");
