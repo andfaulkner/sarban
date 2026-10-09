@@ -139,11 +139,12 @@ CHAIN_CATEGORY_GLYPH = "⛓" * 5
 CHAIN_HEADER_GLYPH = "⛓"
 
 TERMINAL_STATES = {"done", "failed", "stopped"}
-STATE_ORDER = ["blocked", "working", "idle", "open", "running", "paused",
-               "stale", "done", "failed", "stopped"]
+STATE_ORDER = ["starting", "blocked", "working", "idle", "open", "running",
+               "paused", "stale", "done", "failed", "stopped"]
 # Live states that need the user, most urgent first. Jobs in these states
 # float to the top of their pin tier; anything else keeps the column order.
-ATTENTION_ORDER = ["blocked", "working", "idle", "open"]
+ATTENTION_ORDER = ["starting", "blocked", "working", "idle", "open"]
+PENDING_PREFIX = "pending:"
 
 
 def attention_rank(state):
@@ -4302,6 +4303,7 @@ STATE_COLORS = {
     "working": C_CYAN,
     "stopped": C_DIM,
     "open": C_CYAN,
+    "starting": C_CYAN,
     "running": C_CYAN,
     "idle": C_DEFAULT,
     "stale": C_DIM,
