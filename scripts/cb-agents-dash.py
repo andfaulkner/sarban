@@ -13106,8 +13106,6 @@ class Dashboard:
             ("Hide/show columns", self._settings_columns),
             ("Min PR link confidence", self._settings_pr_confidence),
             ("Repo abbreviations", self._settings_repo_abbrevs),
-            ("Editor mode: vim keybindings in prompts",
-             self._settings_editor_mode),
             ("Jira columns", self._settings_jira_columns),
             ("Jira: warn before editing rich descriptions",
              self._settings_jira_rich_warning),
@@ -13120,6 +13118,8 @@ class Dashboard:
             ("Jira: add to active sprint on In Progress / In Review",
              self._settings_jira_sprint_join),
             ("Jira: notify on watched/pinned ticket changes", self._settings_jira_notify),
+            ("Editor mode: vim keybindings in prompts",
+             self._settings_editor_mode),
         ]
         sel = 0
         while True:
