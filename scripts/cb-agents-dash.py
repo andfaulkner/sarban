@@ -12391,23 +12391,7 @@ class Dashboard:
             })
 
     def _find_new_job(self, before, full_name, attempts=10):
-        """
-        Poll the jobs dir (up to ~2s) for the job that appeared after a
-        launch. Prefers a new id whose name matches; falls back to the
-        single new id if only one appeared. Returns "" when none shows up.
-        """
-        import time
-        for _ in range(attempts):
-            jobs = _helper.read_jobs(self.jobs_dir)
-            new = [j for j in jobs if j["_id"] not in before]
-            named = [j for j in new if j.get("name") == full_name]
-            if named:
-                named.sort(key=lambda j: j.get("createdAt", ""))
-                return named[-1]["_id"]
-            if len(new) == 1:
-                return new[0]["_id"]
-            time.sleep(0.2)
-        return ""
+        return _helper.find_new_job(self.jobs_dir, before, full_name, attempts)
 
     def _action_current(self):
         """c: toggle current-task on the cursor/selected job(s). A chain
