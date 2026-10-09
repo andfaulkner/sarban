@@ -78,7 +78,8 @@ Standalone usage:
   cb-agents-attach.py <job-id> [--cwd DIR] [--claude-bin BIN]
   cb-agents-attach.py --devin [--cwd DIR] [--tmux-detach] -- <devin argv…>
       e.g. -- devin --resume <session-id>   or   -- devin -- "<prompt>"
-  cb-agents-attach.py --devin-tmux [--session-id SID] --cwd DIR -- <devin argv…>
+  cb-agents-attach.py --devin-tmux [--detached] [--session-id SID] --cwd DIR -- <devin argv…>
+      --detached creates the tmux session without attaching to it
 """
 
 import argparse
@@ -1084,11 +1085,18 @@ def _session_name(session_id):
     return "devin-" + session_id.replace(".", "_").replace(":", "_")
 
 
-def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log=""):
+def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log="",
+                 attach=True):
     """Attach to (creating or adopting if needed) the tmux session hosting
-    this Devin session; returns only when tmux is unavailable."""
+    this Devin session; returns only when tmux is unavailable or with
+    attach=False once the session exists (0 on success, 1 on failure)."""
     if not shutil.which("tmux"):
-        return supervise(devin_argv, cwd=cwd, gate=DevinGate(), debug_log=debug_log)
+        if not attach:
+            sys.stderr.write("cb-agents-attach: tmux is required to start a "
+                             "Devin session detached\n")
+            return 1
+        supervise(devin_argv, cwd=cwd, gate=DevinGate(), debug_log=debug_log)
+        return 0
 
     attach_script = attach_script or os.path.abspath(__file__)
     name = _session_name(session_id)
@@ -1123,9 +1131,14 @@ def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log=""):
         if created.returncode != 0:
             sys.stderr.write(f"cb-agents-attach: tmux new-session failed: "
                              f"{created.stderr}\n")
-            return supervise(devin_argv, cwd=cwd, gate=DevinGate(),
-                             debug_log=debug_log)
+            if not attach:
+                return 1
+            supervise(devin_argv, cwd=cwd, gate=DevinGate(),
+                      debug_log=debug_log)
+            return 0
 
+    if not attach:
+        return 0
     _tmux("set-option", "-g", "status", "2")
     for idx in (0, 1):
         _tmux("set-option", "-g", f"status-format[{idx}]",
@@ -1150,7 +1163,7 @@ def main(argv=None):
         prog="cb-agents-attach",
         usage="%(prog)s <job-id> [--cwd DIR] [--claude-bin BIN]\n"
               "       %(prog)s --devin [--cwd DIR] [--tmux-detach] -- <devin argv…>\n"
-              "       %(prog)s --devin-tmux [--session-id SID] --cwd DIR -- <devin argv…>",
+              "       %(prog)s --devin-tmux [--detached] [--session-id SID] --cwd DIR -- <devin argv…>",
     )
     parser.add_argument("job_id", nargs="?", default="",
                         help="background job id (claude attach target)")
@@ -1159,6 +1172,9 @@ def main(argv=None):
     parser.add_argument("--devin-tmux", action="store_true",
                         help="attach to (or create) the tmux session hosting "
                              "the Devin command given after --")
+    parser.add_argument("--detached", action="store_true",
+                        help="with --devin-tmux: create the tmux session "
+                             "hosting the Devin command but do not attach")
     parser.add_argument("--session-id", default="",
                         help="Devin session id (names the tmux session)")
     parser.add_argument("--tmux-detach", action="store_true",
@@ -1175,9 +1191,13 @@ def main(argv=None):
         if args.devin or args.job_id or not devin_argv:
             parser.error("--devin-tmux takes no job id or --devin and needs "
                          "the Devin command after --")
-        open_in_tmux(args.session_id, args.cwd, devin_argv,
-                     debug_log=args.debug_log)
-        return 0
+        if args.detached:
+            return open_in_tmux(args.session_id, args.cwd, devin_argv,
+                                debug_log=args.debug_log, attach=False)
+        return open_in_tmux(args.session_id, args.cwd, devin_argv,
+                            debug_log=args.debug_log)
+    if args.detached:
+        parser.error("--detached needs --devin-tmux")
     child_env, capture = None, None
     if args.devin:
         if args.job_id or not devin_argv:
