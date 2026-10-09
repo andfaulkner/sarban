@@ -2144,3 +2144,181 @@ For phase 7 (watching, notifications, sprint join, hygiene):
 - `agents-cli doctor` / `link` / `unlink` / `jira-for`: the helper has
   `JIRA_LINK_KEYS`, `toggle_jira_link`, `prune_jira_links`; the jira module
   must stay import-free of the helper (the helper imports it lazily).
+
+## Status — 2026-10-08 — step 7: Phase 7 - watching, notifications, sprint join, hygiene
+
+Built on branch `feat/NOTICKET-agents-jira-tab` on top of the Phase 6 commits
+(`56bb193`). The workspace auto-committer again landed each file as it changed,
+so the work is 12 small commits rather than one `feat(agents):` commit:
+`b590512`, `cf1def4`, `4affa4f`, `4a927d0` (data layer, fake, dash),
+`4e3caa6`, `3fc9cd0`, `1de0eee`, `7b62725` (helper, `cb-agents`, doctor suite),
+`7b9d52f`, `77fc426`, `65287d7`, `e70a292` (dash tests, vitest wiring), plus the
+closing docs commit (every line under 100 chars, no AI trailers, history not
+rewritten). Nothing pushed; no PR; no Jira call of any kind - the agile payload
+shapes came from the plan doc (§2.3), every GET / POST in the tests hit
+`tests/cb-agents/fake_jira.py`, and no desktop notification was fired (tests
+inject `d._jira_notifier`).
+
+What was built:
+
+- `scripts/cb-agents-jira.py`: constants `JIRA_NOTIFY_WINDOW_SECS` 600,
+  `JIRA_SPRINT_CACHE_SECS` 3600, `JIRA_HIDDEN_PRUNE_DAYS` 30; `fresh_cache`
+  gains `"sprints": {}`; pref readers `jira_notify_enabled(prefs)` (env
+  `CB_AGENTS_JIRA_NOTIFY=0` wins, else pref `jira_notify_watched`, default on)
+  and `jira_sprint_join(prefs)` (pref `jira_sprint_join`, default on);
+  `extract_jira_key(text)` (key, lowercase key or Jira URL → `PAYM-17456`);
+  `JiraClient.active_sprint(project)` (`GET /rest/agile/1.0/board?projectKeyOrId`
+  → first board → `GET /board/{id}/sprint?state=active` → first `{id, name}`;
+  `(200, None)` when there is no board / sprint) and `add_to_sprint(id, keys)`
+  (`POST /rest/agile/1.0/sprint/{id}/issue` `{"issues": [...]}`); pure
+  `issue_active_sprint`, `sibling_active_sprint(issues, project, exclude_key)`,
+  `cached_sprint(cache, project, now)` → `(found, sprint)` (a cached `id: None`
+  means "looked up, none active"), `remember_sprint`, `column_id_for_status`;
+  `notifications_for(before, after, keys)` → `[(key, "In Review → Staged")]`,
+  `"assigned to Jane Doe"` / `"unassigned"`, both joined with ` · `, only for
+  keys present in both snapshots; `notification_title(key, text)` (`KEY →
+  Staged` or `KEY assigned to …`); `throttle_notifications(items, sent, now)`
+  (one per key per 10 min, returns a new `sent` map); `build_board` stamps
+  `card["watched"]` / `card["mine"]` and `_badges` adds `👁` (+ the assignee's
+  first name or `unassigned` when the ticket is not mine) after the ghost badge;
+  hygiene `stale_ghost_keys`, `stale_hidden_keys`, `prune_cache_keys` (drops the
+  ghost and, when the issue is not mine and not watched / pinned / current, the
+  issue too).
+- `scripts/cb-agents-dash.py`: `_deliver_jira_notification(title, subtitle,
+  url)` (`terminal-notifier -title -subtitle -open` when installed, else
+  `osascript display notification` through `_osascript`), `_jira_notify(items)`
+  (uses the injectable `self._jira_notifier`); `_poll_jira_sync` snapshots
+  `issues` before `apply_sync_result` and, on an ok sync with notifications
+  enabled, diffs watched ∪ pinned ∪ current, throttles through
+  `self._jira_notified`, and delivers (never from `--render`, which does not go
+  through `_poll_jira_sync`). Keys: `w` `_action_jira_watch` (selection or
+  cursor, ghosts allowed; watching drops any ghost, unwatching a ticket that is
+  not mine and not pinned / current registers a `{"reason": "unwatched", "to":
+  <assignee>}` ghost in the cache and the session set; pins saved to
+  `jira-pins.json`, cache saved, board rebuilt with the cursor kept, incremental
+  sync forced; flashes `Watching KEY` / `Unwatched KEY` / `Watching N, unwatched
+  M ticket(s)`), `W` `_action_jira_watch_key` (`_input_prompt`, key extracted
+  from a key or URL, `Not a Jira key: …`, `Already watching KEY`, one `GET
+  /issue/{key}` → `KEY not found on Jira` on 404, else the issue is normalised
+  into the cache, watched, selected, and an incremental sync starts). Sprint
+  join: `_jira_apply_transition` calls `_jira_sprint_join_after(key, status)`
+  after the 2xx and before the follow-up GET; it returns a note that
+  `_action_jira_status` appends to the flash (`PAYM-2 → In Review · added to
+  PAYM 2026-20`, or `… · sprint: <msg>`); the setting must be on and the
+  destination must map to the `progress` / `review` column; the first time per
+  session a `_confirm` asks, the answer is remembered for the session (declined
+  → `sprint join off for this session`, no further asks); lookup order own
+  active sprint (no POST at all) → sibling cached issue of the project → cache
+  `sprints[project]` (1 h) → board API (result, including "none", remembered);
+  a failed POST / lookup is only a note - the transition is never rolled back.
+  Settings "Jira: add to active sprint on In Progress / In Review" (pref
+  `jira_sprint_join`, resets the session answer) and "Jira: notify on
+  watched/pinned ticket changes" (pref `jira_notify_watched`; the env override
+  still wins and is named in the flash). Footer gains `w=watch  W=watch key`;
+  help gains `w`, `W`, the notifications row (Prioritise) and the sprint-join
+  row (Change).
+- `scripts/cb-agents-helper.py` + `scripts/cb-agents`: `_jira_module()` lazy
+  importlib loader (the module is never imported at helper import time) and
+  `_make_jira_client(jira)` (None without credentials; the test seam);
+  `_doctor_jira(sidecar, sidecar_path, jobs_dir, issues)` wired into
+  `cmd_doctor` after the abbreviation check: skipped entirely when there is no
+  synced cache, no `jiraLinks` / `jiraUnlinks` and no watched key; reports
+  `Jira cache has N ghost(s) past the TTL` (TTL from the dash prefs file / env)
+  and `… N hidden entr(y/ies) older than 30 days` with one `Prune …` fix; for
+  keys unknown to the cache it makes one `GET /issue/{key}?fields=summary` each
+  (no credentials → dim `Jira link check skipped: no credentials`; a transport
+  error or any non-200/404 status → `skipped: <msg>` / `skipped: HTTP n`, so a
+  rate limit never counts as "dead") and reports `Sidecar has N Jira link(s) to
+  missing tickets` (fix removes them from every `jiraLinks` / `jiraUnlinks`,
+  deleting emptied lists / metas) and `jira-pins.json watches N missing
+  ticket(s)` (fix rewrites `watched`). Subcommands `link <job> <KEY>` (adds to
+  `jiraLinks`, clears the key from `jiraUnlinks`, prints `Linked <id8> → KEY`),
+  `unlink <job> <KEY>` (removes from `jiraLinks` and records the key in
+  `jiraUnlinks` so a name / branch auto link is suppressed too), `jira-for
+  <job>` (manual > name > branch through `jira_links_map`; a sidecar-only id
+  such as a Devin session prints its first `jiraLinks` entry; nothing printed
+  when none, exit 0). Keys are upper-cased and validated with `JIRA_KEY_RE`;
+  an unknown job or a bad key exits 1 on stderr. `scripts/cb-agents` lists the
+  three in its header comment and `show_help`.
+- `CLAUDE.md`: the runtime-state "Jira tab:" sentence names `jira-pins.json`,
+  the `link` / `unlink` / `jira-for` subcommands, the doctor pruning and
+  `CB_AGENTS_JIRA_NOTIFY=0`.
+- Tests: `fake_jira.py` gained `FakeJira(boards=, sprints=)` (default board 7
+  for PAYM with one active sprint 1234 "PAYM 2026-20"), `sprint_adds`, and the
+  agile routes (`GET board?projectKeyOrId`, `GET board/{id}/sprint?state=`,
+  `POST sprint/{id}/issue` validating the exact body, 404 for an unknown sprint
+  / issue, writing the issue's sprint field). New
+  `tests/cb-agents/test_cli_doctor_jira.py` 20 (doctor dead links with and
+  without `--fix` and the GETs made only for unknown keys, no credentials,
+  stale ghosts + hidden incl. keeping a fresh ghost / a mine issue / a recent
+  hidden stamp, watched 404, clean cache; CLI `link` / idempotent / clears
+  unlinks / `unlink` / bad key / unknown job / `jira-for` manual, name,
+  unlinked, sidecar-only; pure `extract_jira_key`, `notifications_for`,
+  `notification_title`, `throttle_notifications`, `stale_*_keys`,
+  `prune_cache_keys`) wired into `unit.test.ts` as "CLI doctor Jira checks and
+  link/unlink/jira-for unit tests pass". `test_dash_jira.py` 53 → 76
+  (`WatchTests`: watch / unwatch ghost / mine / ghost conversion / multi / no
+  target / `W` by URL with exactly one GET before the sync search / rejections /
+  Esc / `key in (…)` in the full-sync JQL / `is:watched`; `NotifyTests`: status
+  change delivers once with the URL, no change → nothing, throttle within 10
+  min then re-allowed, both changes → one notification titled `KEY → Staged`,
+  unwatched ticket → nothing, pinned → delivered, `jira_notify` off, env
+  override, `--render` never notifies; `SprintJoinTests`: own active sprint →
+  no agile call, sibling → POST only, board API → GETs + POST + cache then no
+  GETs on the next ticket, POST 400 → transition stays and note recorded,
+  setting off, declined once / accepted once → no second ask, Done → no call,
+  `s` end-to-end flash, settings toggle; `WatchHelpTests`). `test_jira_board`
+  155, `test_dash_jira_change` 29, `test_dash_jira_board` 43,
+  `test_cli_doctor_prs` 19 unchanged in count. `npx vitest run --project
+  cb-agents`: **188 passed** (187 after Phase 6). `./cb jira --hyperlinks never
+  --color never` exits 0.
+
+Assumptions / deviations:
+
+- `W` validates with one `GET /issue/{key}` carrying the full `JIRA_FIELDS`
+  list rather than `?fields=summary`: the incremental sync it triggers is
+  bounded by `updated >= -Nm`, so a ticket that has not changed recently would
+  never arrive through it - the validation GET is what puts the card on the
+  board.
+- `👁` is shown on every watched card; the assignee's first name is appended
+  only when the ticket is not mine (§3.2 says "watched-not-mine" for the glyph;
+  the glyph alone on a watched ticket of mine says why it will notify). The
+  badge sits after type / priority / flag / stale / ghost and is dropped at the
+  24-cell minimum column width like the other right-hand badges.
+- Sprint-join confirm: the first answer per session is remembered either way -
+  "yes" joins silently afterwards, "no" skips joins for the rest of the session
+  (`sprint join off for this session`) instead of asking on every transition;
+  the `S` toggle resets the remembered answer. A ticket whose own sprint field
+  is already active makes no agile call. A project without a board / active
+  sprint is remembered in `cache["sprints"]` for an hour so it is asked once.
+- Notifications compare the cache before and after a sync, so a change the
+  user made in the dash (already merged by the follow-up GET) never notifies;
+  only watched ∪ pinned ∪ current keys are diffed; "both changed" is one
+  notification titled with the new status. Delivery is fire-and-forget
+  (`subprocess.Popen` for terminal-notifier).
+- `S → Jira: notify…` flips the stored pref; with `CB_AGENTS_JIRA_NOTIFY=0`
+  the effective value stays off and the flash says so.
+- `agents-cli unlink` always records the key in `jiraUnlinks` (the CLI cannot
+  know whether a name / branch auto link exists); `link` clears it.
+- Doctor treats any non-200/404 answer to the validation GET as "skipped"
+  rather than "dead" (a 429 must never prune links). The ghost TTL comes from
+  the dash prefs file / `CB_AGENTS_JIRA_GHOST_TTL_MINS` like the dash.
+- `tests/cb-agents/test_cli_devin.py` `CliTestCase` now sets
+  `CB_AGENTS_JIRA_CACHE` to a temp path so the existing doctor suites never
+  read the real Jira cache; `test_dash_jira_change.make()` sets
+  `jira_sprint_join = False` so the phase-3 status-menu tests keep their exact
+  flash / confirm expectations; `test_draw_at_widths` checks `r=sync` from 300
+  columns (the footer grew by `w=watch  W=watch key`).
+- No live smoke against the real site, a real terminal, terminal-notifier or
+  osascript in this unattended step.
+
+For step 8 (verify and summarise):
+
+- Everything in §6 Phases 1-7 is on `feat/NOTICKET-agents-jira-tab`; nothing is
+  pushed and no PR exists. The branch history is many small auto-committer
+  commits per phase rather than one `feat(agents):` commit per phase.
+- Manual smoke worth doing with a real terminal: `./cb agents`, `3`, `w` on a
+  ticket, `W` with a URL, `s` → In Review on a scratch ticket (the sprint-join
+  confirm and the `· added to …` flash), and one notification by changing a
+  watched ticket in the browser between two syncs. `./cb agents-cli doctor
+  --no-fix` against the real cache lists the Jira rows.
