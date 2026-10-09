@@ -1076,8 +1076,27 @@ launch_devin_step() {
   echo "  ${DIM}log: $log_file${RESET}"
 }
 
+# Stop a Devin process the chain has given up on, so a retry or the next
+# step never runs alongside it. TERM first, KILL after a short grace, then
+# reap it. The session itself survives in Devin's sessions.db and can be
+# resumed with `devin -r <sid>`.
+stop_devin_process() {
+  local pid="$1" n
+  if kill -0 "$pid" 2>/dev/null; then
+    kill -TERM "$pid" 2>/dev/null || true
+    for (( n=0; n<50; n++ )); do
+      kill -0 "$pid" 2>/dev/null || break
+      sleep 0.1
+    done
+    kill -0 "$pid" 2>/dev/null && kill -KILL "$pid" 2>/dev/null
+  fi
+  wait "$pid" 2>/dev/null || true
+}
+
 # Wait for a launched Devin process. Process exit is the terminal signal.
 # Sets DEVIN_ACU (empty unless known). Returns 0 on success, 1 on failure.
+# A step that stays blocked on a question past BLOCKED_TIMEOUT is stopped
+# before this returns, so a retry (or the next step) never overlaps it.
 wait_for_devin() {
   local pid="$1" sid="${2:-}"
   local start blocked_since=0 blocked_warned=false shown=false
@@ -1139,8 +1158,9 @@ wait_for_devin() {
       if [[ $((now - blocked_since)) -ge "$BLOCKED_TIMEOUT" ]]; then
         echo ""
         echo "  ${RED}-> BLOCKED for over ${BLOCKED_TIMEOUT}s — marking step" \
-             "failed. The session is still running; resume it with:" \
-             "devin -r $sid${RESET}"
+             "failed and stopping the process so a retry cannot run" \
+             "alongside it. Resume the session with: devin -r $sid${RESET}"
+        stop_devin_process "$pid"
         return 1
       fi
       printf "\r  status: %-12s (waiting on input %ss/%ss — resume: devin -r %s)" \
