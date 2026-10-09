@@ -9,6 +9,7 @@ const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
 const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
 const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
 const DASH_GROUPS_TESTS = join(__dirname, "test_dash_groups.py");
+const DASH_QUEUE_TESTS = join(__dirname, "test_dash_queue.py");
 const DASH_DEVIN_TESTS = join(__dirname, "test_dash_devin.py");
 const CLI_DEVIN_TESTS = join(__dirname, "test_cli_devin.py");
 const DASH_DEVIN_INPUT_TESTS = join(__dirname, "test_dash_devin_input.py");
@@ -970,6 +971,12 @@ describe("dash", () => {
   it("job group unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_GROUPS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("queued-after-job unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_QUEUE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
