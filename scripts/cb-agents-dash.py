@@ -10099,6 +10099,10 @@ class Dashboard:
             self._action_new_job()
         elif ch == ord("d"):
             self._action_duplicate()
+        elif ch == ord("A"):
+            self._action_queue_after()
+        elif ch == ord("N"):
+            self._action_queue_after_devin()
         elif ch == ord("c"):
             self._action_current()
         elif ch == ord("G"):
@@ -10352,7 +10356,7 @@ class Dashboard:
             return
         row = self.rows[self.cursor]
         if not row.get("selectable") or row["kind"] in (
-            ROW_PR_JOB, ROW_JOB_PR, ROW_GROUP_HEADER
+            ROW_PR_JOB, ROW_JOB_PR, ROW_GROUP_HEADER, ROW_QUEUED
         ):
             return
         rid = row["id"]
@@ -10551,7 +10555,9 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
-        if row["kind"] == ROW_JOB_PR:
+        if row["kind"] == ROW_QUEUED:
+            self._select_by_id(row["after"])
+        elif row["kind"] == ROW_JOB_PR:
             self._set_job_prs_expanded(row["job_id"], False)
         elif row["kind"] in JOB_ROW_KINDS and row.get("prs_expanded"):
             self._set_job_prs_expanded(row["id"], False)
@@ -10659,6 +10665,44 @@ class Dashboard:
             self._open_in_claude(row)
         elif row["kind"] == ROW_JOB_PR:
             self._open_job_pr(row)
+        elif row["kind"] == ROW_QUEUED:
+            self._action_launch_queued_now(row)
+
+    def _action_launch_queued_now(self, row):
+        """Enter on a queued row: start it without waiting for its parent."""
+        if not self._confirm(
+            "Launch the queued job now, without waiting?", [row["name"]]
+        ):
+            return
+        qid = row["qid"]
+        claimed = _helper.claim_queue_entry(self.jobs_dir, qid)
+        if claimed is None:
+            self.reload()
+            self.flash_msg = "Already launched or removed"
+            return
+        jid, err = _helper.launch_queued(claimed, self.jobs_dir, self.sidecar_path)
+        if err:
+            _helper.enqueue(self.jobs_dir, {**claimed, "error": err})
+            self.reload()
+            self._select_by_id(row["id"])
+            self.flash_msg = f"Launch failed: {err[:70]}"
+            return
+        _helper.settle_queue_dependents(self.jobs_dir, qid, jid)
+        self.selected.clear()
+        self.reload(force_devin=True)
+        if jid:
+            self._select_by_id(jid)
+        self.flash_msg = f"Launched: {row['name']}"
+
+    def _remove_queued(self, row):
+        if not self._confirm(
+            "Remove the queued job? (it will not run)", [row["name"]]
+        ):
+            return
+        _helper.remove_queue_entry(self.jobs_dir, row["qid"])
+        self.reload()
+        self._select_by_id(row["after"])
+        self.flash_msg = f"Removed queued job: {row['name']}"
 
     def _open_job_pr(self, row):
         if open_urls([row["url"]]):
@@ -10675,6 +10719,8 @@ class Dashboard:
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._view_thread(row)
+        elif row["kind"] == ROW_QUEUED:
+            self._action_view_prompt()
 
     def _view_thread(self, row):
         """
@@ -12111,7 +12157,7 @@ class Dashboard:
             return list(self.selected)
         if self.rows and self.rows[self.cursor].get("selectable"):
             row = self.rows[self.cursor]
-            if row["kind"] in (ROW_JOB_PR, ROW_GROUP_HEADER):
+            if row["kind"] in (ROW_JOB_PR, ROW_GROUP_HEADER, ROW_QUEUED):
                 return []
             if row["kind"] == ROW_CHAIN_HEADER:
                 return row.get("step_ids", [])
@@ -12329,7 +12375,8 @@ class Dashboard:
             self.flash_msg = f"{msg} — see Jobs tab (1)"
 
     def _edit_and_launch(self, label, initial="", backend="claude",
-                         name=None, link_pr_url=None, link_jira_key=None):
+                         name=None, link_pr_url=None, link_jira_key=None,
+                         after=None):
         """
         Shared tail of new-job and duplicate: run the prompt editor (with
         image attachments enabled), then launch. The job name is the
@@ -12341,7 +12388,8 @@ class Dashboard:
         confirmation before discarding. If an [image: …] marker points at
         a file that no longer exists, the editor reopens with the text
         intact and the missing path flashed so the marker can be fixed
-        or removed.
+        or removed. With `after` (a job or queued-row id) the prompt is
+        queued to run once that job finishes instead of launching now.
         """
         group_id = self._group_id_at_cursor()
         history = load_prompt_history()
@@ -12373,11 +12421,57 @@ class Dashboard:
             stripped_prompt = re.sub(
                 r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", stripped_prompt, count=1
             )
-        if backend == "devin":
+        if after:
+            final_prompt, images = prompt_with_attachments(stripped_prompt)
+            self._enqueue_after(
+                after, backend, cat, name, final_prompt, group_id, len(images)
+            )
+        elif backend == "devin":
             self._launch_devin(cat, stripped_prompt, group_id=group_id)
         else:
             self._launch_job(cat, name, stripped_prompt, group_id=group_id,
                              link_pr_url=link_pr_url, link_jira_key=link_jira_key)
+
+    def _action_queue_after(self, backend="claude"):
+        """A: queue a background job to start once the job under the cursor
+        (or the queued row it chains behind) finishes."""
+        row = self.rows[self.cursor] if self.rows else None
+        if not row or row.get("kind") not in JOB_ROW_KINDS + (ROW_QUEUED,):
+            self.flash_msg = "Move to a job row first"
+            return
+        name = fit_cells(str(row.get("name", "")), 40)
+        self._edit_and_launch(
+            f'After "{name}" — prompt', backend=backend, after=row["id"]
+        )
+
+    def _action_queue_after_devin(self):
+        """N: like A, as a Devin session."""
+        if shutil.which(DEVIN_BIN) is None:
+            self.flash_msg = "devin CLI not found"
+            return
+        self._action_queue_after("devin")
+
+    def _enqueue_after(self, after, backend, cat, name, prompt, group_id,
+                       n_images=0):
+        entry = _helper.new_queue_entry(
+            after, backend, cat, name, prompt, os.getcwd(), group_id or ""
+        )
+        try:
+            _helper.enqueue(self.jobs_dir, entry)
+        except OSError as exc:
+            self.flash_msg = f"Could not write queue.json: {exc}"
+            return
+        self.selected.clear()
+        if self.search:
+            self.search = ""
+        self.reload()
+        self._select_by_id(f"queued:{entry['id']}")
+        parent = next((r for r in self.rows if r["id"] == after), None)
+        parent_short = fit_cells(parent["name"], 30) if parent else after[:8]
+        full_name = f"[{cat}] {name}" if cat else name
+        self.flash_msg = f"Queued after {parent_short}: {full_name}"
+        if n_images:
+            self.flash_msg += f" (+{n_images} image{'s' if n_images > 1 else ''})"
 
     def _original_prompt_for_row(self, row):
         """
@@ -12410,6 +12504,12 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if row.get("kind") == ROW_QUEUED:
+            self._edit_and_launch(
+                "Duplicate queued job — prompt", initial=row["prompt"],
+                backend=row["backend"],
+            )
+            return
         if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             return
 
@@ -13645,6 +13745,9 @@ class Dashboard:
         if row.get("kind") == ROW_CHAIN_HEADER:
             self._rename_chain(row)
             return
+        if row.get("kind") == ROW_QUEUED:
+            self.flash_msg = "Queued jobs can't be renamed — x and A again"
+            return
         if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             return
         jid = row["id"]
@@ -13773,6 +13876,10 @@ class Dashboard:
         self.flash_msg = msg
 
     def _action_stop(self):
+        if (self.rows and not self.selected
+                and self.rows[self.cursor]["kind"] == ROW_QUEUED):
+            self.flash_msg = "Queued job is not running — x removes it"
+            return
         ids = self._resolve_ids(self._get_action_ids())
         live_rows = []
         for row in self.rows:
@@ -13836,6 +13943,9 @@ class Dashboard:
             row = self.rows[self.cursor]
             if row["kind"] == ROW_JOBGROUP_HEADER:
                 self._dissolve_group(row)
+                return
+            if row["kind"] == ROW_QUEUED:
+                self._remove_queued(row)
                 return
         ids = self._resolve_ids(self._get_action_ids())
         eligible = []
@@ -14209,6 +14319,13 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if row.get("kind") == ROW_QUEUED:
+            after = row["after"] + (" (job not found)" if row.get("orphan") else "")
+            self._show_text_modal(
+                f" Queued — {row['qid']}",
+                [("Queued prompt", row["prompt"]), ("Runs after", after)],
+            )
+            return
         if row.get("kind") not in JOB_ROW_KINDS:
             return
         prompt = row.get("intent") or self._original_prompt_for_row(row)
@@ -14219,7 +14336,12 @@ class Dashboard:
             sections.reverse()
         if not (name or "").strip():
             sections = [s for s in sections if s[0] != "Name"]
-        title = f" {sections[0][0]} — {row['id'][:8]}"
+        self._show_text_modal(f" {sections[0][0]} — {row['id'][:8]}", sections)
+
+    def _show_text_modal(self, title, sections):
+        """Scrollable read-only modal over (heading, text) sections; y copies
+        the first section."""
+        prompt = sections[0][1]
         top = 2
         scroll = 0
         lines_for = {}
