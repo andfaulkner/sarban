@@ -2540,7 +2540,7 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
         "session_id": job.get("sessionId", ""),
         "cwd": job.get("cwd", ""),
         "backend": backend,
-        "pid": job.get("_pid") or (activity["pid"] if activity else None),
+        "pid": job.get("_pid") or (activity.get("pid") if activity else None),
         "paused": bool(activity and activity.get("paused")),
         "prs": prs,
         "prs_text": format_job_prs(
