@@ -9766,6 +9766,13 @@ class Dashboard:
         except OSError:
             pass
 
+    @staticmethod
+    def _flush_keys():
+        try:
+            curses.flushinp()
+        except curses.error:
+            pass
+
     def _read_escape_seq(self):
         """
         Collect the bytes trailing a just-read ESC. Returns "" for a lone
@@ -11773,13 +11780,13 @@ class Dashboard:
                             continue
                     if seq == "":
                         if not confirm_cancel or buf.strip() == "":
-                            curses.flushinp()
+                            self._flush_keys()
                             return None
                         if self._confirm(
                             cancel_title,
                             ["Your input will be discarded."],
                         ):
-                            curses.flushinp()
+                            self._flush_keys()
                             return None
                     # Modified arrows ncurses didn't translate, in xterm
                     # CSI 1;<mod>D/C form: 2=shift, 3=alt/option,
