@@ -12973,6 +12973,14 @@ class Dashboard:
             real = devin_session_to_job(
                 session, pending=signals[0], ignored=signals[1]
             )
+            activity = getattr(self, "activity_map", None)
+            if activity is not None:
+                # until the mem map lands the raw "open" state would hide
+                # the row in a collapsed section and the cursor would miss it
+                activity[sid] = {
+                    "level": _helper.ACTIVITY_ACTIVE, "bg_active": 0,
+                    "alive": True, "last_output": None,
+                }
             idx = next(
                 (i for i, j in enumerate(self.jobs)
                  if j["_id"] == placeholder["_id"]), None,
@@ -12996,7 +13004,6 @@ class Dashboard:
             self._start_mem_map()
             if getattr(self, "tab", TAB_JOBS) == TAB_JOBS:
                 self._select_by_id(sid)
-                open("/tmp/dbg.txt","a").write(f"sel {sid} cursor={self.cursor} found={[k for k,r in enumerate(self.rows) if r['id']==sid]} n={len(self.rows)} injobs={sid in [j['_id'] for j in self.jobs]} coll={sorted(self.collapsed_sections)} job={[ (j['state'],j.get('detail')) for j in self.jobs if j['_id']==sid]} act={self.activity_map.get(sid)}\n")
                 self.flash_msg = msg
             else:
                 self.flash_msg = f"{msg} — see Jobs tab (1)"
