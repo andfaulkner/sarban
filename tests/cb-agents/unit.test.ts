@@ -1838,16 +1838,16 @@ print("HEADER=" + hdr)
 checks = [
     (0, None), (1, None), (10, None),  # Icon / Sel / ID: not sortable
     (19, "state"), (28, "date"),
-    (43, "age"), (49, "mem"),        # Age and Mem sortable
-    (54, None), (57, "prs"),       # Pin not sortable; PRs sorts by first PR
-    (66, "category"), (79, "name"),
+    (43, "age"), (48, "run"), (54, "mem"),  # Age, Run and Mem sortable
+    (59, None), (62, "prs"),       # Pin not sortable; PRs sorts by first PR
+    (71, "category"), (84, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=I    Sel ID       State    Date/Time       Age   Mem Pin PRs      Category     Name",
+      "HEADER=I    Sel ID       State    Date/Time       Age  Run   Mem Pin PRs      Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -1865,8 +1865,8 @@ for label, key, _ in mod.HEADER_SEGMENTS:
     offs[label.strip() or "margin"] = pos
     pos += len(label)
 row = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
-       "age": "<1d", "mem": "42M", "category": "PAYM", "pinned": False,
-       "name": "Some job", "indent": 0}
+       "age": "<1d", "run": "1h05", "mem": "42M", "category": "PAYM",
+       "pinned": False, "name": "Some job", "indent": 0}
 prefix, state_text, mid, cat_text, group_text, name_text = mod.job_row_parts(row, 120)
 full = prefix + state_text + mid + cat_text + name_text
 ok = (
@@ -1874,6 +1874,7 @@ ok = (
     and full.index("done") == offs["State"]
     and full.index("26-07-30 14:32") == offs["Date/Time"]
     and full.index("<1d") == offs["Age"] + 1   # 3-char age right-aligned in 4
+    and full.index("1h05") == offs["Run"]      # 4-char run fills its 4-wide field
     and full.index("42M") == offs["Mem"] + 2   # 3-char mem right-aligned in 5
     and full.index("[PAYM]") == offs["Category"]
     and full.index("Some job") == offs["Name"]

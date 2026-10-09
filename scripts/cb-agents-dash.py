@@ -6260,8 +6260,8 @@ def job_action_entries(row, n_selected):
         ("Toggle pin 📌", "t", "_action_pin", ()),
         ("Promote tier", "+", "_action_tier", (1,)),
         ("Demote tier", "-", "_action_tier", (-1,)),
-        ("Move up", "Ctrl-↑", "_action_move", (-1,)),
-        ("Move down", "Ctrl-↓", "_action_move", (1,)),
+        ("Move up", "<", "_action_move", (-1,)),
+        ("Move down", ">", "_action_move", (1,)),
     ]
     if kind == ROW_JOBGROUP_HEADER:
         return [
@@ -9818,18 +9818,18 @@ class Dashboard:
     def decode_csi_arrow(seq):
         """
         Decode a modified up/down arrow ("[1;5A" etc). Ctrl-arrows leak
-        through as "[1;5A" when terminfo lacks kUP5/kDN5, and Cmd arrives as
-        "[1;9A" from terminals that report Super; both become KEY_MOVE_*.
-        Shift-arrows become KEY_SR / KEY_SF. Returns None for anything else.
+        through as "[1;5A" when terminfo lacks kUP5/kDN5 and become
+        KEY_MOVE_*. Shift-arrows become KEY_SR / KEY_SF. Returns None for
+        anything else.
         """
         m = re.match(r"\[1;(\d+)([AB])$", seq)
         if not m:
             return None
-        mods = int(m.group(1)) - 1  # bitmask: Shift 1, Alt 2, Ctrl 4, Super/Meta 8
+        mods = int(m.group(1)) - 1  # bitmask: Shift 1, Alt 2, Ctrl 4
         up = m.group(2) == "A"
         if mods & 1:  # Ctrl+Shift stays a jump
             return curses.KEY_SR if up else curses.KEY_SF
-        if mods & (4 | 8):
+        if mods & 4:
             return KEY_MOVE_UP if up else KEY_MOVE_DOWN
         return None
 
@@ -9987,9 +9987,9 @@ class Dashboard:
             self._jump_cursor(JUMP_ROWS)
         elif ch in (21, curses.KEY_SR):  # Ctrl-U / Shift+↑
             self._jump_cursor(-JUMP_ROWS)
-        elif ch == KEY_MOVE_UP:
+        elif ch in (ord("<"), KEY_MOVE_UP):
             self._action_move(-1)
-        elif ch == KEY_MOVE_DOWN:
+        elif ch in (ord(">"), KEY_MOVE_DOWN):
             self._action_move(1)
         elif ch == curses.KEY_NPAGE:
             h, _ = self.scr.getmaxyx()
@@ -13197,7 +13197,7 @@ class Dashboard:
 
     def _action_move(self, delta):
         """
-        Ctrl-↑/↓: move the row under the cursor (job, chain or group block)
+        < / > (Ctrl-↑/↓ alias): move the row under the cursor (job, chain or group block)
         one slot within its importance tier, then switch to sort:manual so
         the order is kept in order.json.
         """
@@ -13988,7 +13988,7 @@ class Dashboard:
             ("c", "Toggle current task (🔥, sorts to top)"),
             ("t or p", "Toggle pin (📌, sorts above regular)"),
             ("+ / -", "Promote / demote: regular → pinned → current"),
-            ("Ctrl-↑ / Ctrl-↓", "Move the job (or chain / group) up / down within its tier — switches to sort:manual, which remembers the order in order.json; Cmd-↑/↓ works on terminals that forward Cmd (iTerm2: map Cmd-↑/↓ to send the escape sequence [1;9A / [1;9B)"),
+            ("< / >", "Move the job (or chain / group) up / down within its tier — switches to sort:manual, remembered in order.json (also Ctrl-↑/↓ where the OS doesn't grab it)"),
         ]),
         ("Manage jobs", [
             (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Enter runs it"),

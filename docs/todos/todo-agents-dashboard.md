@@ -868,7 +868,7 @@ Changed (`scripts/cb-agents-dash.py`): Settings → General gained "Cluster jobs
 
 Verified: `test_dash_groups.py` (`ClusteringOffTests`), `test_dash_view_mode.py` (`GroupClusteringPrefTests` + group-sort-kept case), `test_dash_settings.py` (`GroupClusteringToggleTests`; row indices shifted for the new General item), `test_dash_group_picker.py`, `test_dash_pr_grouping.py`, `py_compile`, `--render` smoke, vitest project `cb-agents` `-t "settings"`.
 
-- [x] Jobs tab: Ctrl-↑/↓ (Cmd-↑/↓ on terminals that forward Cmd, as `[1;9A`/`[1;9B`) move the job, chain or group under the cursor within its importance tier (current > pinned > regular), switching to the new `manual` sort, which persists the order in `order.json` beside `pins.json` (`_action_move`, `_write_order`, `sorted_enriched_jobs`); tests in `test_dash_move.py`.
+- [x] Jobs tab: `<` / `>` (Ctrl-↑/↓ as alias) move the job, chain or group under the cursor within its importance tier (current > pinned > regular), switching to the new `manual` sort, which persists the order in `order.json` beside `pins.json` (`_action_move`, `_write_order`, `sorted_enriched_jobs`); tests in `test_dash_move.py`.
 
 ## 2026-10-09 state grouping: done + stopped share one section
 
@@ -930,3 +930,4 @@ Compromise: sentence motions `(`/`)`, `dv`/`dV` motion forcing, `aw`/`iw` crossi
 Changed (`scripts/cb-agents-dash.py`): `_action_toggle_full_name` now appends a hint from the new `_full_name_hint` when turning the mode on and the cursor row has nothing to expand: not a job row (or no rows) → "move to a job row to see its full name"; name cut at creation with no recovered `full_name` (e.g. Devin rows without an intent) → "this name was cut at creation and the full text wasn't recorded"; name already fits → "this name already fits; move to a [+] row to expand one". Overflowing rows keep the plain "Full names: on". Cursor-only semantics unchanged.
 
 Verified: `test_dash_full_name.py` (+4 hint tests), `py_compile`, vitest project `cb-agents` `-t full_name`.
+- [x] Ctrl/Cmd-arrow bindings for job moves were rejected as the primary keys: macOS grabs Ctrl-↑/↓ (Mission Control / App Exposé) and iTerm2 does not forward Cmd-arrows, so `<` / `>` are the keys and the Cmd (`[1;9A`) mapping was dropped.
