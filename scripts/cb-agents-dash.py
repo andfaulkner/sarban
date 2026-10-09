@@ -138,8 +138,8 @@ CHAIN_CATEGORY_GLYPH = "⛓" * 5
 CHAIN_HEADER_GLYPH = "⛓"
 
 TERMINAL_STATES = {"done", "failed", "stopped"}
-STATE_ORDER = ["blocked", "working", "idle", "open", "running", "stale",
-               "done", "failed", "stopped"]
+STATE_ORDER = ["blocked", "working", "idle", "open", "running", "paused",
+               "stale", "done", "failed", "stopped"]
 # Live states that need the user, most urgent first. Jobs in these states
 # float to the top of their pin tier; anything else keeps the column order.
 ATTENTION_ORDER = ["blocked", "working", "idle", "open"]
@@ -2540,7 +2540,8 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
         "session_id": job.get("sessionId", ""),
         "cwd": job.get("cwd", ""),
         "backend": backend,
-        "pid": job.get("_pid"),
+        "pid": job.get("_pid") or (activity["pid"] if activity else None),
+        "paused": bool(activity and activity.get("paused")),
         "prs": prs,
         "prs_text": format_job_prs(
             prs, pr_abbrevs or {}, job_sources, pr_by_url=pr_by_url
@@ -2950,6 +2951,8 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "cwd": e.get("cwd", ""),
         "backend": e.get("backend", "claude"),
         "pid": e.get("pid"),
+        "alive": e.get("alive"),
+        "paused": e.get("paused", False),
         "updated": e.get("updated", ""),
         "prs": e.get("prs", []),
         "prs_text": e.get("prs_text", ""),
@@ -4286,7 +4289,7 @@ STATE_COLORS = {
     "idle": C_DEFAULT,
     "stale": C_DIM,
     "queued": C_DIM,
-    "paused": C_YELLOW,
+    "paused": C_BLUE,
 }
 
 # Per-category colour for the Category column; categories not listed here
@@ -6334,6 +6337,7 @@ def job_action_entries(row, n_selected):
             ("New group from selection…", "G", "_action_new_group", ()),
             ("Add to a group…", "Ctrl-G", "_action_add_to_group", ()),
             ("Stop", "K", "_action_stop", ()),
+            ("Pause / resume", "Z", "_action_pause", ()),
             ("Archive", "a", "_action_archive", ()),
             ("Delete", "x", "_action_kill", ()),
             ("Copy names", "y", "_action_copy", ()),
@@ -6384,6 +6388,7 @@ def job_action_entries(row, n_selected):
             *tier,
             ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
             ("New Claude job in this group…", "Ctrl-Alt-N", "_action_new_job", ()),
+            ("Pause / resume members", "Z", "_action_pause", ()),
             ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
         ]
     if kind != ROW_CHAIN_HEADER and kind not in JOB_ROW_KINDS:
@@ -6440,6 +6445,13 @@ def job_action_entries(row, n_selected):
     ))
     if live:
         entries.append(("Stop", "K", "_action_stop", ()))
+    if is_chain:
+        if not finished:
+            entries.append(("Pause / resume steps", "Z", "_action_pause", ()))
+    elif row.get("paused"):
+        entries.append(("Resume", "Z", "_action_pause", ()))
+    elif live:
+        entries.append(("Pause", "Z", "_action_pause", ()))
     if finished:
         entries.append(("Archive", "a", "_action_archive", ()))
     entries.append(("Delete", "x", "_action_kill", ()))
@@ -10261,6 +10273,8 @@ class Dashboard:
             self._action_rename()
         elif ch == ord("K"):
             self._action_stop()
+        elif ch == ord("Z"):
+            self._action_pause()
         elif ch == ord("x"):
             self._action_kill()
         elif ch == ord("z"):
@@ -11277,6 +11291,8 @@ class Dashboard:
         keeps running in tmux. Both return here.
         """
         jid = row.get("id", "")
+        if row.get("paused") and row.get("pid"):
+            self._resume_rows([row])
         self._keylog(f"open: id={jid!r} backend={row.get('backend')} resume_file={bool(self.resume_file)}")
         if not jid or jid.startswith(("chain:", "group:", "jobgroup:")):
             return
@@ -14323,6 +14339,61 @@ class Dashboard:
             msg += f" ({failed} step(s) skipped)"
         self.flash_msg = msg
 
+    def _pause_eligible_rows(self, ids):
+        eligible = []
+        for row in self.rows:
+            if row["id"] not in ids:
+                continue
+            if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
+                continue
+            if row.get("alive") or (row.get("backend") == "devin" and row.get("pid")):
+                eligible.append(row)
+        return eligible
+
+    def _resume_rows(self, rows):
+        """SIGCONT paused rows; a frozen process can't act on stop / SIGTERM or draw an attach."""
+        procs, children = _helper.read_process_table()
+        return [
+            r["id"] for r in rows
+            if not _helper.resume_tree(r.get("backend", "claude"), r["pid"], procs, children)
+        ]
+
+    def _action_pause(self):
+        if (self.rows and not self.selected
+                and self.rows[self.cursor]["kind"] == ROW_QUEUED):
+            self.flash_msg = "Queued job is not running yet"
+            return
+        ids = self._resolve_ids(self._get_action_ids())
+        eligible = self._pause_eligible_rows(ids)
+        paused = [r for r in eligible if r.get("state") == "paused"]
+        running = [r for r in eligible if r.get("state") != "paused"]
+        if running:
+            targets, resuming = running, False
+        elif paused:
+            targets, resuming = paused, True
+        else:
+            self.flash_msg = "No running jobs to pause"
+            return
+
+        procs, children = _helper.read_process_table()
+        act = _helper.resume_tree if resuming else _helper.pause_tree
+        done = 0
+        failed = []
+        for row in targets:
+            if act(row.get("backend", "claude"), row["pid"], procs, children) > 0:
+                done += 1
+            else:
+                failed.append(row["id"][:8])
+
+        self.selected.clear()
+        self.reload(force_devin=True)
+        if resuming:
+            self.flash_msg = f"Resumed {done} job(s)"
+        else:
+            self.flash_msg = f"Paused {done} job(s) — Z resumes"
+        if failed:
+            self.flash_msg += f" — {len(failed)} not {'resumed' if resuming else 'paused'}: {failed[0]}"
+
     def _action_stop(self):
         if (self.rows and not self.selected
                 and self.rows[self.cursor]["kind"] == ROW_QUEUED):
@@ -14360,6 +14431,7 @@ class Dashboard:
         ):
             return
 
+        self._resume_rows([r for r in live_rows if r.get("state") == "paused"])
         stopped = 0
         still_running = []
         for row in live_rows:
@@ -14436,6 +14508,7 @@ class Dashboard:
         ):
             return
 
+        self._resume_rows([r for r in eligible if r.get("state") == "paused"])
         deleted = 0
         deleted_ids = []
         failures = []
@@ -14647,6 +14720,7 @@ class Dashboard:
             ("", "(mouse drag-select also works while the editor is open)"),
             ("Ctrl-R", "Rename (on a chain header: the whole chain)"),
             ("K", "Stop a running job (SIGTERM for a Devin session)"),
+            ("Z", "Pause the job under the cursor or the selection — SIGSTOP on its processes, so no tokens or API calls while paused; Z again resumes where it left off (SIGCONT). Mixed selection: pauses the running ones; once all are paused, Z resumes them. Enter / K / x on a paused job resume it first"),
             ("a", "Archive (done / failed / stopped only; stop Devin first)"),
             ("x", "Delete (stops first if running)"),
             ("y", "Copy job name(s) to clipboard"),
@@ -14655,6 +14729,7 @@ class Dashboard:
             ("", "Live: working = output landing now (incl. background subagents), idle = worker"),
             ("", "alive but quiet, blocked = waiting on you, stale = state file says active but"),
             ("", "no process. Age = time since last output."),
+            ("", "paused = frozen with Z (the Claude session under the daemon's pty host; the host keeps answering the daemon so the job isn't respawned)."),
             ("", "Run = time the agent has actually been working (sum of its turns; waiting on you doesn't count)."),
         ]),
         ("Elsewhere", [
@@ -17071,6 +17146,8 @@ class Dashboard:
             self._action_toggle_full_name()
         elif ch == ord("K"):
             self._action_stop()
+        elif ch == ord("Z"):
+            self._action_pause()
         elif ch == ord("x"):
             self._action_kill()
         elif ch == ord("r"):
