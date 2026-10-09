@@ -103,9 +103,11 @@ class TestListDevinSessions(unittest.TestCase):
         run.assert_not_called()
         self.assertEqual(got, [
             {"id": "new", "short_id": "new", "title": "",
-             "working_directory": "/w", "last_activity_at": "200"},
+             "working_directory": "/w", "last_activity_at": "200",
+             "intent": ""},
             {"id": "old", "short_id": "old", "title": "Old one",
-             "working_directory": "/w", "last_activity_at": "100"},
+             "working_directory": "/w", "last_activity_at": "100",
+             "intent": ""},
         ])
 
     def test_missing_db_falls_back_to_cli(self):
@@ -172,13 +174,28 @@ class TestListDevinSessions(unittest.TestCase):
         got, _ = self._list()
         self.assertEqual(got[0]["title"], "Review PR #534")
 
-    def test_good_title_is_not_touched(self):
+    def test_good_title_kept_and_prompt_becomes_intent(self):
         _make_sessions_db(self.db, [("s", "Write standup info", "/w", 1, 0)])
         _make_db(self.db, [self._node("s", 1, "user", "Something else", True)])
-        with mock.patch.object(helper, "devin_first_prompt") as fp:
-            got, _ = self._list()
-        fp.assert_not_called()
+        got, _ = self._list()
         self.assertEqual(got[0]["title"], "Write standup info")
+        self.assertEqual(got[0]["intent"], "Something else")
+
+    def test_intent_is_unwrapped_and_reaches_the_job(self):
+        _make_sessions_db(self.db, [("s", "Good title", "/w", 1, 0)])
+        _make_db(self.db, [
+            self._node("s", 1, "user",
+                       helper.wrap_devin_prompt("Fix it\nline two"), True),
+        ])
+        got, _ = self._list()
+        self.assertEqual(got[0]["intent"], "Fix it\nline two")
+        job = helper.devin_session_to_job(got[0], locks_dir=self.tmp.name)
+        self.assertEqual(job["intent"], "Fix it\nline two")
+
+    def test_no_prompt_means_empty_intent(self):
+        _make_sessions_db(self.db, [("s", "Good title", "/w", 1, 0)])
+        got, _ = self._list()
+        self.assertEqual(got[0]["intent"], "")
 
 
 class TestDevinTitleFromPrompt(unittest.TestCase):

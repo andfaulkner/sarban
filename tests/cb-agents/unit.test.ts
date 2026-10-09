@@ -41,6 +41,7 @@ const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.
 const CLI_DOCTOR_PRS_TESTS = join(__dirname, "test_cli_doctor_prs.py");
 const CLI_DOCTOR_JIRA_TESTS = join(__dirname, "test_cli_doctor_jira.py");
 const DASH_FULL_NAME_TESTS = join(__dirname, "test_dash_full_name.py");
+const DASH_NAME_DISPLAY_TESTS = join(__dirname, "test_dash_name_display.py");
 const DASH_SEARCH_TESTS = join(__dirname, "test_dash_search.py");
 const DASH_HELP_SEARCH_TESTS = join(__dirname, "test_dash_help_search.py");
 const DASH_PR_STATE_TESTS = join(__dirname, "test_dash_pr_state.py");
@@ -1153,6 +1154,12 @@ describe("dash", () => {
   it("full-name wrap (w) and group-picker name block unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_FULL_NAME_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("original-prompt view (i) and name-column setting unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_NAME_DISPLAY_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
