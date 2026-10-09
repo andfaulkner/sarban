@@ -180,6 +180,8 @@ def auto_refresh_secs():
 # Seconds between live-activity polls (process table + transcript tails),
 # independent of the full reload. CB_AGENTS_ACTIVITY_SECS overrides; 0 = off.
 ACTIVITY_REFRESH_SECS = 5
+# Upper bound on the startup wait for the first live-activity pass.
+FIRST_LIVE_MAP_WAIT_SECS = 1.0
 
 
 def activity_refresh_secs():
@@ -5927,6 +5929,7 @@ class Dashboard:
 
         self._init_jira()
         self.reload(force_devin=select_id.startswith(DEVIN_LATEST))
+        self._await_live_map()
         if select_id:
             self._select_by_id(select_id)
         if tab in (TAB_PRS, TAB_JIRA):
@@ -6216,6 +6219,14 @@ class Dashboard:
 
         self._mem_map_thread = threading.Thread(target=work, daemon=True)
         self._mem_map_thread.start()
+
+    def _await_live_map(self, timeout=None):
+        """Block (bounded) for the first activity pass so the first frame already
+        shows live states; the state grouping would otherwise re-section once it lands."""
+        thread = self._mem_map_thread
+        if thread is not None:
+            thread.join(FIRST_LIVE_MAP_WAIT_SECS if timeout is None else timeout)
+        return self._poll_mem_map()
 
     def _poll_mem_map(self):
         """Apply a finished mem-map pass. Returns True when it applied."""
