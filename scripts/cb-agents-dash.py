@@ -5682,7 +5682,7 @@ def queued_row_parts(row, width):
     """(prefix, state_text, label, tail) for a job queued behind another."""
     prefix = "    " * (row.get("indent") or 0) + "     " + QUEUED_GLYPH + " "
     state_text = f"{row['state']:8s} "
-    label = ("⛅ " if row.get("backend") == "devin" else "") + row["name"]
+    label = (DEVIN_GLYPH + " " if row.get("backend") == "devin" else "") + row["name"]
     if row.get("error"):
         tail = "  · " + row["error"]
     elif row.get("orphan"):
@@ -10694,7 +10694,12 @@ class Dashboard:
             self.reload()
             self.flash_msg = "Already launched or removed"
             return
-        jid, err = _helper.launch_queued(claimed, self.jobs_dir, self.sidecar_path)
+        try:
+            jid, err = _helper.launch_queued(
+                claimed, self.jobs_dir, self.sidecar_path
+            )
+        except Exception as exc:
+            jid, err = "", f"launch error: {exc}"[:200]
         if err:
             _helper.enqueue(self.jobs_dir, {**claimed, "error": err})
             self.reload()
