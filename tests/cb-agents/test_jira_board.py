@@ -320,10 +320,17 @@ class CardLineTests(unittest.TestCase):
         plain = jira.card_lines(self.card(), 40, now=NOW)[0]
         picked = jira.card_lines(self.card(), 40, selected=True, now=NOW)[0]
         self.assertNotIn("●", plain)
-        self.assertEqual(picked[2], "●")
-        self.assertTrue(jira.card_lines(self.card(tier=2), 40, now=NOW)[0].startswith("🔥"))
-        self.assertTrue(jira.card_lines(self.card(tier=1), 40, now=NOW)[0].startswith("📌"))
-        self.assertTrue(plain.startswith("  "))
+        self.assertTrue(plain.startswith("PAYM-17456 "), repr(plain))
+        self.assertTrue(picked.startswith("● PAYM-17456 "), repr(picked))
+        self.assertTrue(jira.card_lines(self.card(tier=2), 40, now=NOW)[0].startswith("🔥 PAYM-17456 "))
+        self.assertTrue(jira.card_lines(self.card(tier=1), 40, now=NOW)[0].startswith("📌 PAYM-17456 "))
+        both = jira.card_lines(self.card(tier=2), 40, selected=True, now=NOW)[0]
+        self.assertTrue(both.startswith("🔥● PAYM-17456 "), repr(both))
+
+    def test_plain_card_sits_at_column_left_edge(self):
+        for lines in (1, 2, 3):
+            first = jira.card_lines(self.card(), 40, lines=lines, now=NOW)[0]
+            self.assertFalse(first.startswith(" "), repr(first))
 
     def test_ghost_badge_text_and_fallbacks(self):
         ghost = {"reason": "reassigned", "to": "Jane Doe", "at": ""}
