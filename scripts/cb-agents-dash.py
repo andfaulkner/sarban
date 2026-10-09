@@ -10897,6 +10897,7 @@ class Dashboard:
         keeps running in tmux. Both return here.
         """
         jid = row.get("id", "")
+        self._keylog(f"open: id={jid!r} backend={row.get('backend')} resume_file={bool(self.resume_file)}")
         if not jid or jid.startswith(("chain:", "group:", "jobgroup:")):
             return
         run_cwd = row.get("cwd", "")
