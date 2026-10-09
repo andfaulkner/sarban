@@ -4043,6 +4043,37 @@ def cmd_jira_for(args):
         print(min(found)[1])
 
 
+def pause_resume_ids(ids, action):
+    """SIGSTOP / SIGCONT the sessions behind `ids`. Returns True when all succeeded."""
+    roster = read_roster()
+    procs, children = read_process_table()
+    act = pause_tree if action == "pause" else resume_tree
+    done = "paused" if action == "pause" else "resumed"
+    ok = True
+    for jid in ids:
+        if jid in roster:
+            backend, pid = "claude", roster[jid]
+        else:
+            pid = devin_lock_pid(jid)
+            backend = "devin"
+        if not pid:
+            print(f"{jid}: not running")
+            ok = False
+            continue
+        count = act(backend, pid, procs, children)
+        if count:
+            print(f"{done} {jid} ({count} processes)")
+        else:
+            print(f"{jid}: nothing to {action}")
+            ok = False
+    return ok
+
+
+def cmd_pause_resume(args):
+    if not pause_resume_ids(args.job_id, args.command):
+        sys.exit(1)
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="cb-agents-helper",
@@ -4132,6 +4163,10 @@ def build_parser():
     p_qwatch = sub.add_parser("queue-watch")
     p_qwatch.add_argument("--poll", type=float, default=QUEUE_POLL_SECS)
 
+    # pause / resume
+    for name in ("pause", "resume"):
+        sub.add_parser(name).add_argument("job_id", nargs="+")
+
     # wrap-prompt
     sub.add_parser("wrap-prompt")
 
@@ -4170,6 +4205,8 @@ def main():
         "jira-for": cmd_jira_for,
         "queue": cmd_queue,
         "queue-watch": cmd_queue_watch,
+        "pause": cmd_pause_resume,
+        "resume": cmd_pause_resume,
         "wrap-prompt": cmd_wrap_prompt,
         "devin-sessions": cmd_devin_sessions,
         "devin-state": cmd_devin_state,
