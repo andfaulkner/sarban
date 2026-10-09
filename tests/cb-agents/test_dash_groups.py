@@ -2300,8 +2300,6 @@ class DateGroupingTests(unittest.TestCase):
         self.assertLess(ids.index("s1"), ids.index("group:failed"))
         stopped = next(r for r in rows if r["id"] == "s1")
         self.assertEqual(stopped["state"], "stopped")
-        self.assertEqual(stopped["group_id" if "group_id" in stopped else "id"],
-                         stopped.get("group_id", "s1"))
         folded = rows_for(
             jobs, group_mode="state", collapsed_sections={"state:done"}
         )

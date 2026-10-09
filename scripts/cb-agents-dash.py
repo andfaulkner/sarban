@@ -148,6 +148,17 @@ def attention_rank(state):
         return len(ATTENTION_ORDER)
 
 
+# `state` grouping folds these states into one section (named after the
+# first); the rows underneath still show each job's own state.
+STATE_SECTION_MERGES = {"stopped": "done"}
+
+
+def state_section(state):
+    """Section a job lands in under the `state` grouping: its own state,
+    except that `stopped` jobs share the `done` section."""
+    return STATE_SECTION_MERGES.get(state, state)
+
+
 def state_rank(state):
     """Sort rank of a (live) state; unknown states sort last."""
     try:
@@ -2865,7 +2876,7 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
     elif group_mode == "date":
         key_fn = lambda e: _helper.format_day(e["created"]) or "(no date)"
     else:
-        key_fn = lambda e: e["state"]
+        key_fn = lambda e: state_section(e["state"])
 
     # status view lists jobs by their own state; a collection header would hide mixed states
     if group_mode == "state":
@@ -3475,7 +3486,7 @@ GROUP_MODE_DESCRIPTIONS = {
     "pr": "One header per linked PR (open jobs first); \"No PR\" tail",
     "category": "Sections by category tag",
     "date": "Sections by creation date",
-    "state": "Sections by live state; adds a Group column",
+    "state": "Sections by live state (done + stopped share one); adds a Group column",
 }
 
 
