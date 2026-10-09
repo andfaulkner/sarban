@@ -9559,7 +9559,12 @@ class Dashboard:
         elif row["kind"] in JOB_ROW_KINDS and row.get("prs_expanded"):
             self._set_job_prs_expanded(row["id"], False)
         elif row["kind"] == ROW_CHAIN_HEADER:
-            self._collapse_chain(row["name"])
+            if row["name"] in self.expanded_chains:
+                self._collapse_chain(row["name"])
+            elif row.get("indent"):
+                gid = self._group_id_at_cursor()
+                if gid:
+                    self._collapse_group(gid)
         elif row["kind"] == ROW_CHAIN_STEP:
             for i in range(self.cursor - 1, -1, -1):
                 if self.rows[i]["kind"] == ROW_CHAIN_HEADER:
@@ -11052,13 +11057,11 @@ class Dashboard:
 
     def _chain_ids_for_step(self, step_id):
         """If step_id belongs to a chain, return every step ID of that
-        chain; otherwise return [step_id] unchanged."""
-        for row in self.rows:
-            if (
-                row["kind"] == ROW_CHAIN_HEADER
-                and step_id in row.get("step_ids", [])
-            ):
-                return row["step_ids"]
+        chain (across every loaded job, regardless of grouping or filter);
+        otherwise return [step_id] unchanged."""
+        for ids in self._chains_by_name().values():
+            if step_id in ids:
+                return ids
         return [step_id]
 
     def _get_action_ids_wholechain(self):
@@ -11076,12 +11079,9 @@ class Dashboard:
         """If ids exactly match one chain's steps, return that chain's
         step count (for a "chain (N steps)" flash message); else None."""
         idset = set(ids)
-        for row in self.rows:
-            if (
-                row["kind"] == ROW_CHAIN_HEADER
-                and set(row.get("step_ids", [])) == idset
-            ):
-                return len(row["step_ids"])
+        for step_ids in self._chains_by_name().values():
+            if set(step_ids) == idset:
+                return len(step_ids)
         return None
 
     JOB_EDITOR_HINT = (
@@ -11392,17 +11392,16 @@ class Dashboard:
             self.flash_msg = "Copy failed (pbcopy unavailable)"
 
     def _group_id_at_cursor(self):
-        """Group id when the cursor is on a group header or member row."""
+        """Group id when the cursor is on a group header or anywhere in its
+        indented block (members, a chain nested in it, that chain's steps)."""
         if not self.rows or not 0 <= self.cursor < len(self.rows):
             return None
-        row = self.rows[self.cursor]
-        kind = row.get("kind")
-        if kind == ROW_JOBGROUP_HEADER:
-            return row["group_id"]
-        if kind == ROW_JOBGROUP_MEMBER:
-            for g in self.groups:
-                if row["id"] in g["jobs"]:
-                    return g["id"]
+        for i in range(self.cursor, -1, -1):
+            row = self.rows[i]
+            if row.get("kind") == ROW_JOBGROUP_HEADER:
+                return row["group_id"]
+            if not row.get("indent"):
+                return None
         return None
 
     def _add_job_to_group(self, gid, job_id):
@@ -11467,10 +11466,26 @@ class Dashboard:
         n = len(ids)
         plural = "s" if n != 1 else ""
         by_id = {j["_id"]: j.get("name") or j["_id"] for j in self.jobs}
+        chain_at = {}
+        for cname, step_ids in self._chains_by_name().items():
+            if set(step_ids) <= idset:
+                for i in step_ids:
+                    chain_at[i] = (cname, step_ids)
+        names = []
+        listed = set()
+        for i in ids:
+            if i not in chain_at:
+                names.append(by_id.get(i, i))
+            elif chain_at[i][0] not in listed:
+                cname, step_ids = chain_at[i]
+                listed.add(cname)
+                names.append(f"⛓ {cname} ({len(step_ids)} steps)")
+        chain_n = self._chain_label_for_ids(ids)
+        what = f"chain ({chain_n} steps)" if chain_n else f"{n} job{plural}"
         choice = self._pick_group(
             f"Add {n} job{plural} to group", candidates,
             allow_remove=bool(source_gids),
-            names=[by_id.get(i, i) for i in ids],
+            names=names,
             allow_new=True,
         )
         if choice is None:
@@ -11504,11 +11519,11 @@ class Dashboard:
         self._apply_state()
         if isinstance(choice, dict):
             self._select_by_id(f"jobgroup:{choice['id']}")
-            self.flash_msg = f"Added {n} job{plural} to {choice['name']!r}"
+            self.flash_msg = f"Added {what} to {choice['name']!r}"
         else:
             self._select_by_id(ids[0])
             self.flash_msg = (
-                f"Removed {n} job{plural} from {len(source_gids)} group(s)"
+                f"Removed {what} from {len(source_gids)} group(s)"
             )
 
     @staticmethod
