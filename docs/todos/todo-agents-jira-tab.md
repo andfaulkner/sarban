@@ -2509,3 +2509,17 @@ the plan's scope (noted, not changed).
 - **Suggested next action**: one PR per the plan - `feat/NOTICKET-agents-jira-tab`
   against `main` once the lineage question above is settled; not opened by
   this chain (no push, no PR, no Jira / Slack writes were made).
+
+## Status — 2026-10-09 — Jira `O` opens the current ticket
+
+- The "open column" action is gone. `O` on the Jira tab now opens the
+  ticket(s) marked current 🔥 (`jira-pins.json` → `current`) in the browser
+  via `_action_jira_open_current`: URL from the cached issue, falling back to
+  `<base>/browse/<KEY>`; no confirm. Flash: `Opened <KEY> in browser`, or
+  `Opened N current ticket(s) in browser` when more than one is current, or
+  `No current ticket - press c to mark one`. Footer reads `O=open current`;
+  the help "Prioritise" row describes it.
+- Tests: `OpenColumnTests` → `OpenCurrentTests` in
+  `tests/cb-agents/test_dash_jira_board.py` (no current, one, many, fallback
+  URL for an uncached key).
+- Commits `dfe04bb` (test) and `304e296` (fix) on `feat/add-devin-jira-prs-to-agents`.
