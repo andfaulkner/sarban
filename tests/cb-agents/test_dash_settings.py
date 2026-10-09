@@ -142,8 +142,8 @@ class SettingsMenuTests(unittest.TestCase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertIn((3, "── General ──"), drawn)
-        self.assertIn((13, "── Jira ──"), drawn)
-        self.assertIn((14, " Columns "), drawn)
+        self.assertIn((14, "── Jira ──"), drawn)
+        self.assertIn((15, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
 
 
