@@ -926,6 +926,37 @@ class HeaderTierGlyphTests(unittest.TestCase):
             ),
         )
 
+    DEVIN_JOB = {
+        "id": "abcdef12", "state": "working", "date_display": "", "age": "",
+        "mem": "-", "category": "", "name": "n", "backend": "devin",
+        "prs": [], "pinned": False, "indent": 0,
+    }
+
+    def devin_margin_x(self, hidden=None):
+        prefix = dash.job_row_parts(self.DEVIN_JOB, 100, hidden)[0]
+        return dash.display_width(prefix[: prefix.index(dash.DEVIN_GLYPH)])
+
+    def test_header_tier_glyph_aligns_with_devin_margin(self):
+        headers = (
+            (self.group_header({"current": True}), "🔥"),
+            (self.chain_header(pins=["k1"]), "📌"),
+        )
+        for hidden in (set(), {"icon"}):
+            margin_x = self.devin_margin_x(hidden)
+            for header, glyph in headers:
+                plain = dash.format_row_plain(header, hidden=hidden)
+                self.assertEqual(
+                    dash.display_width(plain[: plain.index(glyph)]), margin_x, hidden
+                )
+
+    def test_drawn_header_tier_glyph_aligns_with_devin_margin(self):
+        d = FakeDash(JOBS, [{**group("g1", "Grp", ["j2", "j4"]), "current": True}])
+        (first_x, prefix, _), *_ = self.draw(d, dash.ROW_JOBGROUP_HEADER)
+        self.assertEqual(first_x, 0)
+        self.assertEqual(
+            dash.display_width(prefix[: prefix.index("🔥")]), self.devin_margin_x()
+        )
+
     def draw(self, d, kind):
         d.hidden_columns = set()
         d.scr = RecScr()
