@@ -1454,6 +1454,67 @@ class ChainGroupSyncTests(TempJobsBase):
         self.assertEqual(d.rows[d.cursor]["id"], "jobgroup:g1")
 
 
+class SharedMetaWriteTests(TempJobsBase):
+    @property
+    def sidecar_file(self):
+        return self.jobs_dir / "sidecar.json"
+
+    def load_dash(self, sidecar=None, groups=None):
+        if sidecar is not None:
+            helper.save_sidecar(self.sidecar_file, sidecar)
+        if groups is not None:
+            helper.write_groups(self.jobs_dir, groups)
+        self.d.reload()
+        return self.d
+
+    def test_sidecar_keeps_entries_added_since_reload(self):
+        d = self.load_dash(sidecar={"a": {"category": "A"}})
+        helper.save_sidecar(self.sidecar_file, {
+            "a": {"category": "A"}, "newjob": {"category": "X"},
+        })
+        d.sidecar["a"]["note"] = "n"
+        d._save_sidecar()
+        self.assertEqual(json.loads(self.sidecar_file.read_text()), {
+            "a": {"category": "A", "note": "n"}, "newjob": {"category": "X"},
+        })
+        self.assertIn("newjob", d.sidecar)
+
+    def test_sidecar_deletion_is_not_resurrected(self):
+        d = self.load_dash(sidecar={"a": {"category": "A"}, "b": {"category": "B"}})
+        d.sidecar.pop("b")
+        d._save_sidecar()
+        self.assertEqual(
+            json.loads(self.sidecar_file.read_text()), {"a": {"category": "A"}}
+        )
+
+    def test_groups_keep_jobs_appended_since_reload(self):
+        d = self.load_dash(groups=[group("g1", "Old", ["j1"])])
+        helper.write_groups(self.jobs_dir, [group("g1", "Old", ["j1", "j2"])])
+        merged = d._save_groups([{**d.groups[0], "name": "New"}])
+        self.assertEqual(self.stored(), merged)
+        self.assertEqual(self.stored()[0]["name"], "New")
+        self.assertEqual(self.stored()[0]["jobs"], ["j1", "j2"])
+
+    def test_rename_group_adopts_merged_jobs(self):
+        d = self.load_dash(groups=[group("g1", "Old", ["j1"])])
+        helper.write_groups(self.jobs_dir, [group("g1", "Old", ["j1", "j2"])])
+        d._input_prompt = lambda *a, **k: "New"
+        d.expanded_groups = {"g1"}
+        d.reload()
+        helper.write_groups(self.jobs_dir, [group("g1", "Old", ["j1", "j2", "j3"])])
+        d._rename_group({"group_id": "g1", "name": "Old", "id": "jobgroup:g1"})
+        self.assertEqual(self.stored()[0]["jobs"], ["j1", "j2", "j3"])
+        self.assertEqual(d.groups[0]["jobs"], ["j1", "j2", "j3"])
+        self.assertEqual(d.groups[0]["name"], "New")
+
+    def test_groups_removal_is_not_resurrected(self):
+        d = self.load_dash(groups=[group("g1", "G", ["j1", "j2"])])
+        d._save_groups([{**d.groups[0], "jobs": ["j1"]}])
+        self.assertEqual(self.stored()[0]["jobs"], ["j1"])
+        d._save_groups([{**d.groups[0], "jobs": ["j1"]}])
+        self.assertEqual(self.stored()[0]["jobs"], ["j1"])
+
+
 class AddToGroupTests(TempJobsBase):
     def make(self, name, ids):
         self.d.selected = set(ids)
