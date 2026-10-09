@@ -1192,31 +1192,34 @@ class StartMemMapSavesCache(unittest.TestCase):
 
         def fake_live_map(jobs, prev_cpu, cache, **kwargs):
             if touch_cache:
-                cache["p"] = ((1.0, 2), 3.0)
+                cache[str(self.transcript)] = ((1.0, 2), 3.0)
             return {}, {}, {}
 
-        with mock.patch.object(dash, "build_live_map", side_effect=fake_live_map), \
-                mock.patch.object(helper.os.path, "exists", return_value=True):
+        with mock.patch.object(dash, "build_live_map", side_effect=fake_live_map):
             d._start_mem_map()
             d._mem_map_thread.join(5)
         return d
 
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.dir = Path(tmp.name)
+        self.transcript = self.dir / "t.jsonl"
+        self.transcript.write_text("")
+
     def test_dirty_cache_is_saved(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "live.json"
-            d = self.run_pass(path, touch_cache=True)
-            self.assertTrue(path.exists())
-            self.assertFalse(d._ts_cache.dirty)
-            with mock.patch.object(helper.os.path, "exists", return_value=True):
-                self.assertEqual(
-                    helper.load_live_cache(path)["p"], ((1.0, 2), 3.0)
-                )
+        path = self.dir / "live.json"
+        d = self.run_pass(path, touch_cache=True)
+        self.assertTrue(path.exists())
+        self.assertFalse(d._ts_cache.dirty)
+        self.assertEqual(
+            helper.load_live_cache(path)[str(self.transcript)], ((1.0, 2), 3.0)
+        )
 
     def test_clean_cache_is_not_written(self):
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "live.json"
-            self.run_pass(path, touch_cache=False)
-            self.assertFalse(path.exists())
+        path = self.dir / "live.json"
+        self.run_pass(path, touch_cache=False)
+        self.assertFalse(path.exists())
 
 
 if __name__ == "__main__":
