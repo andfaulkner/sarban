@@ -10223,7 +10223,7 @@ class Dashboard:
         self, label, multiline=False, allow_empty=False,
         required=False, confirm_cancel=False, hint="", initial="",
         complete_slash=False, allow_images=False, history=None,
-        cancel_title="Cancel this new job?",
+        cancel_title="Cancel this new job?", editor_mode=None,
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -10266,8 +10266,17 @@ class Dashboard:
           newest; while the recalled text is unmodified ↑/↓ (on its
           first/last visual row) step older/newer, and ↓ past the newest
           empties the box. Any edit leaves history browsing.
+        - vim mode (Settings toggle, see editor_mode()): starts in INSERT;
+          Esc enters NORMAL (see VimEditor) and Esc again cancels. Enter
+          submits in every mode.
         """
         buf, cur = initial, len(initial)
+        mode_name = editor_mode if editor_mode is not None else globals()["editor_mode"]()
+        vim = (
+            VimEditor(initial, len(initial), multiline, remaps=vim_insert_remaps())
+            if mode_name == "vim" else None
+        )
+        cursor_shape = 1
         hist_idx = hist_text = None
         ac_sel, ac_hidden_for = 0, None
         self._ac = None  # (candidates, selected) while the popup shows
@@ -10283,20 +10292,121 @@ class Dashboard:
             curses.nonl()
             self._keylog("multiline editor start (nonl)")
         submit_keys = (13, curses.KEY_ENTER) if multiline else (10, 13, curses.KEY_ENTER)
+
+        def insert_at(text):
+            nonlocal buf, cur
+            if vim is None:
+                buf = buf[:cur] + text + buf[cur:]
+                cur += len(text)
+                return
+            vim.buf, vim.cur = buf, cur
+            vim.insert_text(text)
+            buf, cur = vim.buf, vim.cur
+
+        def history_prev():
+            nonlocal buf, cur, hist_idx, hist_text
+            if history is not None and buf == "":
+                if not history:
+                    self.flash_msg = "No prior prompts"
+                else:
+                    hist_idx = len(history) - 1
+                    buf = hist_text = history[hist_idx]
+                    cur = len(buf)
+                    self.flash_msg = self._history_flash(hist_idx, history)
+                return True
+            if hist_row == 0:
+                if hist_idx == 0:
+                    self.flash_msg = "Oldest prompt"
+                else:
+                    hist_idx -= 1
+                    buf = hist_text = history[hist_idx]
+                    cur = len(buf)
+                    self.flash_msg = self._history_flash(hist_idx, history)
+                return True
+            return False
+
+        def history_next():
+            nonlocal buf, cur, hist_idx, hist_text
+            if hist_row is None or hist_row != hist_last:
+                return False
+            if hist_idx == len(history) - 1:
+                buf, cur, hist_idx, hist_text = "", 0, None, None
+            else:
+                hist_idx += 1
+                buf = hist_text = history[hist_idx]
+                cur = len(buf)
+                self.flash_msg = self._history_flash(hist_idx, history)
+            return True
+
+        def vim_char(text):
+            nonlocal buf, cur
+            vim.buf, vim.cur = buf, cur
+            if vim.mode == "insert":
+                vim.insert_text(text)
+                buf, cur = vim.buf, vim.cur
+                return
+            act = None
+            for c in text:
+                act = vim.feed(c) or act
+            before = buf
+            buf, cur = vim.buf, vim.cur
+            if act == "history_prev":
+                history_prev()
+            elif act == "history_next":
+                history_next()
+            elif act == "help":
+                self.flash_msg = (
+                    "Vim NORMAL mode — Esc Esc cancels, Enter submits, i/a/o insert"
+                )
+            elif act == "search":
+                self.flash_msg = (
+                    "History search isn't available here — use ↑/k on an empty prompt"
+                )
+            elif act == "oldest":
+                self.flash_msg = "Already at oldest change"
+            if buf != before and act in ("history_prev", "history_next"):
+                vim.buf, vim.cur = before, cur
+                vim.set_text(buf, cur)
+                vim.clamp_normal()
+                buf, cur = vim.buf, vim.cur
+
         try:
             while True:
                 cands = []
-                token = slash_token(buf, cur) if complete_slash else None
+                draw_kw = {}
+                if vim is not None:
+                    vim.buf, vim.cur = buf, cur
+                    vim.clamp_normal()
+                    buf, cur = vim.buf, vim.cur
+                    draw_kw = {
+                        "mode_tag": vim.mode_tag(), "selection": vim.selection(),
+                    }
+                    want = 1 if vim.mode == "insert" else 2
+                    if want != cursor_shape:
+                        cursor_shape = want
+                        try:
+                            curses.curs_set(want)
+                        except curses.error:
+                            cursor_shape = 1
+                token = (
+                    slash_token(buf, cur)
+                    if complete_slash and (vim is None or vim.mode == "insert")
+                    else None
+                )
                 if token is not None and token != ac_hidden_for:
                     cands = match_skills(self._skills(), token)
                     ac_sel = min(ac_sel, max(0, len(cands) - 1))
                 self._ac = (cands, ac_sel) if cands else None
-                self._draw_editor(label, buf, cur, multiline, hint)
+                self._draw_editor(label, buf, cur, multiline, hint, **draw_kw)
                 ch = self._getch()
                 if ch == -1:
                     continue
                 self._keylog(f"key ch={ch}")
                 self.flash_msg = ""
+                if vim is not None and vim.mode == "insert" and ch in (
+                        127, curses.KEY_BACKSPACE, 8, curses.KEY_DC, 23):
+                    vim.buf, vim.cur = buf, cur
+                    vim.begin_edit()
                 hist_row = hist_last = None
                 if history is not None and hist_idx is not None and buf == hist_text:
                     segs = wrap_segments(buf, self._editor_width())
@@ -10334,13 +10444,27 @@ class Dashboard:
                             text = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
                         text = strip_control_chars(text)
                         nlines = text.count("\n")
-                        buf = buf[:cur] + text + buf[cur:]
-                        cur += len(text)
+                        insert_at(text)
                         if nlines > 0:
                             self.flash_msg = f"Pasted {nlines + 1} lines"
                         continue
                     if seq == "" and cands:
                         ac_hidden_for = token  # hide popup, keep editing
+                        continue
+                    if seq == "" and vim is not None:
+                        vim.buf, vim.cur = buf, cur
+                        act = vim.feed("\x1b")
+                        buf, cur = vim.buf, vim.cur
+                        if act != "cancel":
+                            continue
+                    if (
+                        vim is not None and len(seq) == 1
+                        and 32 <= ord(seq) <= 126
+                    ):
+                        vim.buf, vim.cur = buf, cur
+                        vim.feed("\x1b")
+                        buf, cur = vim.buf, vim.cur
+                        vim_char(seq)
                         continue
                     if seq == "":
                         if not confirm_cancel or buf.strip() == "":
@@ -10375,8 +10499,7 @@ class Dashboard:
                         or seq.endswith(("13;2u", "27;2;13~"))
                     ):
                         # Shift-Enter / Alt-Enter → newline
-                        buf = buf[:cur] + "\n" + buf[cur:]
-                        cur += 1
+                        insert_at("\n")
                     else:
                         decoded = self.decode_csi_key(seq)
                         if decoded == 4 and cands:  # Ctrl-D via CSI
@@ -10386,8 +10509,7 @@ class Dashboard:
                         elif decoded == 25:  # Ctrl-Y via CSI
                             self._copy_editor_text(buf)
                         elif decoded == 32:  # Shift-Space via CSI
-                            buf = buf[:cur] + " " + buf[cur:]
-                            cur += 1
+                            insert_at(" ")
                         elif decoded is not None:
                             pass
                         else:
@@ -10400,14 +10522,17 @@ class Dashboard:
                     if not required:
                         return None
                 elif ch in (10, 14) and multiline:  # LF (Shift-Enter, Ctrl-J) or Ctrl-N: newline
-                    buf = buf[:cur] + "\n" + buf[cur:]
-                    cur += 1
+                    insert_at("\n")
                 elif ch == 22 and allow_images:  # Ctrl-V: attach clipboard image
                     buf, cur = self._attach_clipboard_image(buf, cur)
                 elif ch == 25:  # Ctrl-Y: copy the whole text
                     self._copy_editor_text(buf)
                 elif ch == 23:  # Ctrl-W: delete word left
                     buf, cur = delete_word_left(buf, cur)
+                elif vim is not None and vim.mode != "insert" and ch in (
+                        127, curses.KEY_BACKSPACE, 8, curses.KEY_LEFT,
+                        curses.KEY_RIGHT):
+                    vim_char("l" if ch == curses.KEY_RIGHT else "h")
                 elif ch in (127, curses.KEY_BACKSPACE, 8):
                     if cur > 0:
                         buf = buf[:cur - 1] + buf[cur:]
@@ -10423,43 +10548,27 @@ class Dashboard:
                     cur = line_start(buf, cur)
                 elif ch in (curses.KEY_SRIGHT, curses.KEY_END, 5):
                     cur = line_end(buf, cur)
-                elif ch == curses.KEY_UP and history is not None and buf == "":
-                    if not history:
-                        self.flash_msg = "No prior prompts"
-                    else:
-                        hist_idx = len(history) - 1
-                        buf = hist_text = history[hist_idx]
-                        cur = len(buf)
-                        self.flash_msg = self._history_flash(hist_idx, history)
-                elif ch == curses.KEY_UP and hist_row == 0:
-                    if hist_idx == 0:
-                        self.flash_msg = "Oldest prompt"
-                    else:
-                        hist_idx -= 1
-                        buf = hist_text = history[hist_idx]
-                        cur = len(buf)
-                        self.flash_msg = self._history_flash(hist_idx, history)
-                elif ch == curses.KEY_DOWN and hist_row is not None and hist_row == hist_last:
-                    if hist_idx == len(history) - 1:
-                        buf, cur, hist_idx, hist_text = "", 0, None, None
-                    else:
-                        hist_idx += 1
-                        buf = hist_text = history[hist_idx]
-                        cur = len(buf)
-                        self.flash_msg = self._history_flash(hist_idx, history)
+                elif ch == curses.KEY_UP and history_prev():
+                    pass
+                elif ch == curses.KEY_DOWN and history_next():
+                    pass
                 elif ch == curses.KEY_UP and multiline:
                     cur = visual_up(buf, cur, self._editor_width())
                 elif ch == curses.KEY_DOWN and multiline:
                     cur = visual_down(buf, cur, self._editor_width())
                 elif 32 <= ch <= 126:
-                    buf = buf[:cur] + chr(ch) + buf[cur:]
-                    cur += 1
+                    if vim is not None:
+                        vim_char(chr(ch))
+                    else:
+                        insert_at(chr(ch))
                 elif utf8_tail_length(ch):
                     # A typed emoji or accented letter arrives as its
                     # UTF-8 bytes one getch at a time; read the rest.
                     text = self._read_utf8_tail(ch)
-                    buf = buf[:cur] + text + buf[cur:]
-                    cur += len(text)
+                    if vim is not None and text:
+                        vim_char(text)
+                    else:
+                        insert_at(text)
                 else:
                     # Terminfo-translated alt-arrows arrive as extended
                     # keycodes with no python constant — match by name.
@@ -10629,7 +10738,9 @@ class Dashboard:
                 self._safe_addstr(y, 0, sep[:w], faint)
                 y += 1
 
-    def _draw_editor(self, label, buf, cur, multiline, hint):
+    def _draw_editor(
+        self, label, buf, cur, multiline, hint, mode_tag="", selection=None
+    ):
         """
         Repaint the dashboard, then draw the input editor over the bottom
         of the screen with the terminal cursor at the edit position.
@@ -10639,9 +10750,13 @@ class Dashboard:
         """
         self.draw(flush=False)
         h, w = self.scr.getmaxyx()
+        tag_text = f" -- {mode_tag} -- " if mode_tag else ""
+        tag_attr = curses.A_BOLD | curses.color_pair(
+            {"INSERT": C_GREEN, "NORMAL": C_YELLOW}.get(mode_tag, C_MAGENTA)
+        )
         if not multiline:
             prefix = f" {label}: "
-            max_text = max(10, w - len(prefix) - 2)
+            max_text = max(10, w - len(prefix) - 2 - len(tag_text))
             off = max(0, cur - max_text + 1)
             self._safe_addstr(h - 1, 0, " " * (w - 1))
             self._safe_addstr(
@@ -10651,6 +10766,15 @@ class Dashboard:
             self._safe_addstr(
                 h - 1, len(prefix), buf[off:off + max_text]
             )
+            if selection:
+                a, b = max(off, selection[0]), min(off + max_text, selection[1])
+                if a < b:
+                    self._safe_addstr(
+                        h - 1, len(prefix) + display_width(buf[off:a]),
+                        buf[a:b], curses.A_REVERSE,
+                    )
+            if tag_text:
+                self._safe_addstr(h - 1, max(0, w - 1 - len(tag_text)), tag_text, tag_attr)
             cy, cx = h - 1, min(w - 1, len(prefix) + display_width(buf[off:cur]))
         else:
             width = self._editor_width()
@@ -10679,6 +10803,10 @@ class Dashboard:
                     top + 1, min(len(label) + 3, w - 1), hint,
                     curses.color_pair(C_DIM) | curses.A_DIM
                 )
+            if tag_text:
+                self._safe_addstr(
+                    top + 1, max(0, w - 1 - len(tag_text)), tag_text, tag_attr
+                )
             ghost = self._arg_hint_ghost(buf)
             marks = [(m.start(), m.end()) for m in _IMAGE_MARK_RE.finditer(buf)]
             mark_attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
@@ -10696,6 +10824,13 @@ class Dashboard:
                     if a < b:
                         self._safe_addstr(
                             y, 2 + display_width(buf[start:a]), buf[a:b], mark_attr
+                        )
+                if selection:
+                    a, b = max(start, selection[0]), min(end, selection[1])
+                    if a < b:
+                        self._safe_addstr(
+                            y, 2 + display_width(buf[start:a]), buf[a:b],
+                            curses.A_REVERSE,
                         )
                 if li == 0 and ghost:
                     gcol = 2 + display_width(buf[start:end])
@@ -12493,7 +12628,7 @@ class Dashboard:
         ]),
         ("Elsewhere", [
             ("S", "Settings (Jira columns: ✓/-/hidden + e edits statuses; rich-description warning; "
-                  "ghost TTL; done window; sort within column; stale days; card lines; hide empty columns; sprint join; notifications)"),
+                  "ghost TTL; done window; sort within column; stale days; card lines; hide empty columns; sprint join; notifications; editor mode)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
