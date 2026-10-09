@@ -82,7 +82,7 @@ def drive(d, keys, call):
             mock.patch.object(dash.curses, "nonl"), \
             mock.patch.object(dash.curses, "nl"), \
             mock.patch.object(dash.curses, "mousemask"), \
-            mock.patch.object(dash, "editor_mode", return_value="normal"), \
+            mock.patch.object(dash, "resolve_editor_mode", return_value="normal"), \
             mock.patch.object(dash.curses, "color_pair", return_value=0):
         return call()
 

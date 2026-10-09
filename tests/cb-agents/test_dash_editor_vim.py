@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for vim mode in the cb-agents-dash prompt editor.
 
-Covers the pure VimEditor engine, editor_mode()/vim_insert_remaps()
+Covers the pure VimEditor engine, resolve_editor_mode()/vim_insert_remaps()
 resolution, the Settings toggle and the _edit_text integration.
 
 Run directly:  python3 tests/cb-agents/test_dash_editor_vim.py
@@ -321,21 +321,21 @@ class TestEditorMode(unittest.TestCase):
             self.addCleanup(patcher.stop)
 
     def test_default_normal(self):
-        self.assertEqual(dash.editor_mode(), "normal")
+        self.assertEqual(dash.resolve_editor_mode(), "normal")
 
     def test_claude_settings_fallback(self):
         self.claude.write_text(json.dumps({"editorMode": "vim"}))
-        self.assertEqual(dash.editor_mode(), "vim")
+        self.assertEqual(dash.resolve_editor_mode(), "vim")
 
     def test_pref_wins(self):
         self.claude.write_text(json.dumps({"editorMode": "vim"}))
         self.prefs.write_text(json.dumps({"editor_mode": "normal"}))
-        self.assertEqual(dash.editor_mode(), "normal")
+        self.assertEqual(dash.resolve_editor_mode(), "normal")
 
     def test_bad_values_ignored(self):
         self.claude.write_text("{not json")
         self.prefs.write_text(json.dumps({"editor_mode": "emacs"}))
-        self.assertEqual(dash.editor_mode(), "normal")
+        self.assertEqual(dash.resolve_editor_mode(), "normal")
 
     def test_remaps_filtered(self):
         self.claude.write_text(json.dumps({"vimInsertModeRemaps": {
@@ -471,6 +471,13 @@ class TestEditTextVim(unittest.TestCase):
         left = dash.curses.KEY_LEFT
         _, r = self._run(K("abc") + [27, left, ord("x"), 13], multiline=True)
         self.assertEqual(r, "ac")
+
+    def test_delete_key_in_normal_is_undoable_x(self):
+        _, r = self._run(
+            K("abc") + [27, ord("0"), dash.curses.KEY_DC, ord("u"), 13],
+            multiline=True,
+        )
+        self.assertEqual(r, "abc")
 
     def test_slash_popup_hidden_in_normal(self):
         d = _editor(K("/fo"))
