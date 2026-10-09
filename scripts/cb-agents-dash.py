@@ -1791,6 +1791,16 @@ def fuzzy_match(query, target):
     return qi == len(q)
 
 
+def fuzzy_rank(query, target):
+    """0 = a word of target starts with query, 1 = substring, 2 = subsequence only."""
+    if not query:
+        return 0
+    q, t = query.lower(), target.lower()
+    if any(w.startswith(q) for w in t.split()):
+        return 0
+    return 1 if q in t else 2
+
+
 def parse_search_terms(query):
     """Whitespace-split `query` into (include, exclude) term lists; a term
     written `-foo` excludes `foo`. A bare `-` is ignored so rows do not
@@ -11274,6 +11284,7 @@ class Dashboard:
         choice = self._fuzzy_pick(
             title, entries, label, lambda e: f"{e[0]} {e[1]}",
             footer=" Type to filter  ↑/↓=move  Enter=run  Esc=cancel",
+            rank=True,
         )
         if choice is None:
             return
@@ -11871,7 +11882,8 @@ class Dashboard:
     _pick_fetch_thread = None
 
     def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
-                    synthetic=None, fetch=None, ident=None, footer=None):
+                    synthetic=None, fetch=None, ident=None, footer=None,
+                    rank=False):
         """Full-screen fuzzy picker. `synthetic(query)` may return an extra
         entry shown first. `fetch(query)` (debounced, one in flight) appends
         remote rows after the fuzzy matches; `ident` dedupes them. `label`
@@ -11908,6 +11920,10 @@ class Dashboard:
                         self._pick_fetch_thread.start()
             extra = synthetic(query) if synthetic else None
             matches = [i for i in items if fuzzy_match(query, haystack(i))]
+            if rank and query:
+                matches = sorted(
+                    matches, key=lambda i: fuzzy_rank(query, haystack(i))
+                )
             seen = {ident(m) for m in matches} if ident else set()
             remote = [f for f in fetched if ident is None or ident(f) not in seen]
             entries = ([extra] if extra else []) + matches + remote

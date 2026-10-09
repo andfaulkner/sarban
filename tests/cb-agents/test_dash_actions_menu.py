@@ -221,11 +221,28 @@ class MenuDispatchTests(unittest.TestCase):
         self.assertEqual(fake.title, "Actions — MF#1  t")
 
     def test_real_picker_typing(self):
-        keys = [ord(c) for c in "t pin"] + [10]
+        keys = [ord(c) for c in "pin"] + [10]
         d = make_dash([job()], keys=keys)
         d._action_pin = mock.Mock()
         d._action_menu()
         d._action_pin.assert_called_once_with()
+
+
+    def test_unranked_picker_keeps_order(self):
+        d = make_dash([job()], keys=[ord(c) for c in "pin"] + [10])
+        entries = dash.job_action_entries(job(), 0)
+        got = d._fuzzy_pick(
+            "t", entries, lambda e: e[0], lambda e: f"{e[0]} {e[1]}",
+        )
+        self.assertEqual(got[0], "Open in Claude")
+
+
+class FuzzyRankTests(unittest.TestCase):
+    def test_rank(self):
+        self.assertEqual(dash.fuzzy_rank("pin", "Toggle pin 📌"), 0)
+        self.assertEqual(dash.fuzzy_rank("pin", "Unpin it"), 1)
+        self.assertEqual(dash.fuzzy_rank("pin", "Open in Claude"), 2)
+        self.assertEqual(dash.fuzzy_rank("", "x"), 0)
 
 
 class KeyWiringTests(unittest.TestCase):
