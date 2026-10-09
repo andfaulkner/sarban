@@ -2521,6 +2521,7 @@ class DashboardSectionGroupTests(unittest.TestCase):
         self.assertEqual(d.collapsed_sections, {f"date:{DATE_A}"})
         self.assertEqual(d.cursor, cursor)
 
+        self.prefs.unlink()
         d = SectionDash()
         d.cursor = d.header_y(DATE_B) - dash.ROWS_Y + 1
         self.assertEqual(d.rows[d.cursor]["kind"], dash.ROW_JOB)
