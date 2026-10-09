@@ -1095,8 +1095,6 @@ class CollapsedTests(unittest.TestCase):
 
     def test_empty_collapsed_column_survives_hide_empty(self):
         board = jira.build_board(self.issues, self.config, collapsed={"review"})
-        self.assertEqual([c["id"] for c in board["columns"]], ["review", "progress", "done"][1:2]
-                         + ["review", "done"][:0] or [c["id"] for c in board["columns"]])
         ids = [c["id"] for c in board["columns"]]
         self.assertIn("review", ids)
         review = next(c for c in board["columns"] if c["id"] == "review")
@@ -1322,7 +1320,10 @@ class ToneTests(unittest.TestCase):
             card = self.card(priority=priority)
             letter = jira.PRIORITY_LETTER[priority]
             line = self.segs(card)[0]
-            self.assertEqual(self.tone_of(line, letter), tone, priority)
+            chars = [(ch, t) for text, t in line for ch in text]
+            text = "".join(ch for ch, _ in chars)
+            at = text.index("✹ %s" % letter) + 2
+            self.assertEqual(chars[at], (letter, tone), priority)
 
     def test_flag_red_only_in_blocked(self):
         line = self.segs(self.card(flagged=True, col="blocked"))[0]
@@ -1421,7 +1422,7 @@ class AnsiRenderTests(unittest.TestCase):
         return jira.build_board(issues, config, **kwargs)
 
     def test_ansi_tones(self):
-        text = jira.format_board_plain(self.board(), now=NOW, ansi=True)
+        text = jira.format_board_plain(self.board(), now=NOW, ansi=True, stale_days=0)
         self.assertIn("\x1b[1;31mPAYM-1\x1b[0m", text)
         self.assertIn("\x1b[33mPAYM-2\x1b[0m", text)
         self.assertIn("\x1b[2mPAYM-3\x1b[0m", text)
