@@ -92,13 +92,13 @@ class SettingsMenuTests(unittest.TestCase):
             state["mode"] = "vim"
 
         d._settings_editor_mode = toggle
-        keys = [curses.KEY_DOWN] * 7 + [10, ord("q")]
+        keys = [curses.KEY_DOWN] * 5 + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertEqual(toggled, [1])
-        row = 11
+        row = 9
         values = [t for y, t in drawn if y == row and t in ("normal", "vim")]
         # drawn once per repaint: every keypress repaints, the toggle repaints too
         self.assertEqual(values[0], "normal")
@@ -114,7 +114,7 @@ class SettingsMenuTests(unittest.TestCase):
         d.pinned_group_modes = []
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
         d._settings_editor_mode_value = lambda: "normal"
-        keys = [curses.KEY_DOWN] * 8 + [10, ord("q")]
+        keys = [curses.KEY_DOWN] * 6 + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with tempfile.TemporaryDirectory() as tmp:
@@ -123,7 +123,7 @@ class SettingsMenuTests(unittest.TestCase):
                     mock.patch.object(dash.curses, "color_pair", return_value=0):
                 d._action_settings()
             self.assertTrue(json.loads(prefs.read_text())["open_new_jobs"])
-        row = 12
+        row = 10
         values = [t for y, t in drawn if y == row and t in ("on", "off")]
         self.assertEqual(values[0], "off")
         self.assertEqual(values[-1], "on")
@@ -142,8 +142,10 @@ class SettingsMenuTests(unittest.TestCase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertIn((3, "── General ──"), drawn)
-        self.assertIn((14, "── Jira ──"), drawn)
-        self.assertIn((15, " Columns "), drawn)
+        self.assertIn((12, "── PRs ──"), drawn)
+        self.assertIn((13, " Min PR link confidence "), drawn)
+        self.assertIn((16, "── Jira ──"), drawn)
+        self.assertIn((17, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
 
 

@@ -13978,7 +13978,8 @@ class Dashboard:
                  "(S → Jira → Stale after N days); red ⚑ = blocked"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings — General (tag colours, icons, columns, grouping cycle, group clustering, PR link confidence, repo abbreviations, editor mode) "
+            ("S", "Settings — General (tag colours, icons, columns, grouping cycle, group clustering, editor mode, open new jobs), "
+                  "PRs (PR link confidence, repo abbreviations) "
                   "and Jira (columns: ✓/-/hidden + e edits statuses; rich-description warning; ghost TTL; done window; "
                   "sort within column; stale days; card lines; hide empty columns; sprint join; notifications)"),
             ("m", "Top processes by memory (system-wide)"),
@@ -14516,13 +14517,15 @@ class Dashboard:
                  self._settings_group_cycle_value),
                 ("Cluster jobs by their group", self._settings_group_clustering,
                  self._settings_group_clustering_value),
-                ("Min PR link confidence", self._settings_pr_confidence),
-                ("Repo abbreviations", self._settings_repo_abbrevs),
                 ("Editor mode: vim keybindings in multiline prompts",
                  self._settings_editor_mode, self._settings_editor_mode_value),
                 ("Open new jobs as they launch (n / Ctrl-N / d)",
                  self._settings_open_new_jobs,
                  self._settings_open_new_jobs_value),
+            ]),
+            ("PRs", [
+                ("Min PR link confidence", self._settings_pr_confidence),
+                ("Repo abbreviations", self._settings_repo_abbrevs),
             ]),
             ("Jira", [
                 ("Columns", self._settings_jira_columns),
