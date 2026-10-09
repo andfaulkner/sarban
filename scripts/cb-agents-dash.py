@@ -6181,12 +6181,12 @@ class Dashboard:
                 break
             row, y = rows[ri], 2 + i
             base = curses.A_REVERSE if row["field"] == cursor_field else 0
-            if base:
-                self._safe_addstr(y, 0, " " * max(0, w - 1), base)
             x = 0
             for text, style in row["segments"]:
                 self._safe_addstr(y, x, text, base | styles.get(style, 0))
                 x += _jira.text_width(text)
+            if base and x < w - 1:
+                self._safe_addstr(y, x, " " * (w - 1 - x), base)
             for x0, x1, kind, payload in row["hits"]:
                 self.jira_modal_hits.append((y, x0, x1, kind, payload))
         self._safe_addstr(h - 1, 0, JIRA_MODAL_FOOTER,
