@@ -82,6 +82,7 @@ def drive(d, keys, call):
             mock.patch.object(dash.curses, "nonl"), \
             mock.patch.object(dash.curses, "nl"), \
             mock.patch.object(dash.curses, "mousemask"), \
+            mock.patch.object(dash, "editor_mode", return_value="normal"), \
             mock.patch.object(dash.curses, "color_pair", return_value=0):
         return call()
 
@@ -418,7 +419,7 @@ class SettingsAndHelpTests(unittest.TestCase):
         called = []
         d._settings_jira_rich_warning = lambda: called.append(1)
         d._read_escape_seq = lambda: ""
-        keys = iter([curses.KEY_DOWN] * 6 + [10, ord("q")])
+        keys = iter([curses.KEY_DOWN] * 7 + [10, ord("q")])
         d._getch = lambda: next(keys)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
