@@ -14352,6 +14352,8 @@ class Dashboard:
 
     def _resume_rows(self, rows):
         """SIGCONT paused rows; a frozen process can't act on stop / SIGTERM or draw an attach."""
+        if not rows:
+            return []
         procs, children = _helper.read_process_table()
         return [
             r["id"] for r in rows
