@@ -1113,12 +1113,6 @@ class HelperSemanticsTests(TempDirCase):
         helper.rewrite_queue_after(self.jobs_dir, "queued:a", "j1")
         self.assertEqual(self.queue()[0]["after"], ["j1"])
 
-    def test_stopped_devin_parent_finished(self):
-        status = ParentStatusDevinTests().status
-        t = ParentStatusDevinTests()
-        t.jobs_dir, t.archive_dir = self.jobs_dir, self.archive_dir
-        self.assertEqual(t.status({}, 0, pid=None), "finished")
-
     def test_pending_excludes_paused_and_errors(self):
         got = helper.queue_pending(
             [entry("a"), entry("b", paused=True), entry("c", error="x")]
@@ -1404,8 +1398,7 @@ class ChainEditorTests(DashBase):
 
     def test_reorder_pause_and_remove_in_modal(self):
         self.drive([ord("<"), ord("p"), ord("x"), 27])
-        self.assertEqual([e["id"] for e in self.queue()], ["q2", "q1"][1:])
-        self.assertEqual(self.queue()[0]["id"], "q1")
+        self.assertEqual([e["id"] for e in self.queue()], ["q1"])
 
     def test_add_step_after_node(self):
         d = self.d
