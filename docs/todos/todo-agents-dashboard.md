@@ -726,3 +726,16 @@ are no groups to offer at all, Ctrl-G no longer flashes "press G" and instead
 opens the name prompt directly. `?` help and the guide updated.
 
 Verified: `test_dash_groups.py` (133, +9 new), vitest project `cb-agents`.
+
+## Status - 2026-10-10 - step: Username setting
+
+Changed (`scripts/cb-agents-dash.py`, `scripts/cb-agents-helper.py`): Settings
+(`S`) gets a first "Username (GitHub / Slack handle)" row showing the saved
+value (or "not set"). Enter prompts (Esc cancels, blank clears) and saves
+`username=` into the workspace `.env` (honours `CB_AGENTS_ENV_FILE`), also
+filling `github_username=` when that is unset. New helpers `write_env_values`
+(in-place dotenv update, comments/other keys untouched, new files mode 0600),
+`username`, `save_username`. `.env.example` and CLAUDE.md updated.
+
+Verified: `test_dash_username.py` (new), `test_dash_settings.py` (indices
+shifted for the new first item).
