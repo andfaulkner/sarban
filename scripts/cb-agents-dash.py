@@ -3506,6 +3506,13 @@ def _load_group_clustering(prefs=None):
     return stored if isinstance(stored, bool) else True
 
 
+def _load_open_new_jobs(prefs=None):
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("open_new_jobs", False)
+    return stored if isinstance(stored, bool) else False
+
+
 def group_column_shown(group_mode, cluster_groups=True):
     return group_mode in GROUP_COLUMN_MODES or not cluster_groups
 
@@ -4120,7 +4127,7 @@ def devin_resume_argv(session_id):
     return [DEVIN_BIN, "--resume", session_id]
 
 
-def devin_attach_cmd(devin_argv, run_cwd, session_id=""):
+def devin_attach_cmd(devin_argv, run_cwd, session_id="", detached=False):
     """Shell command the bash wrapper loop runs to open a Devin session:
     the cb-agents-attach tmux outer around `devin_argv`. ← at an empty idle
     prompt quits Devin; mid-turn it detaches and Devin keeps running in
@@ -4128,16 +4135,18 @@ def devin_attach_cmd(devin_argv, run_cwd, session_id=""):
     in another tab, ← just detaches this tab."""
     attach = str(SCRIPT_DIR / "cb-agents-attach.py")
     sid = f"--session-id {_shell_quote(session_id)} " if session_id else ""
+    flag = "--detached " if detached else ""
     return (
         f"{_shell_quote(sys.executable)} {_shell_quote(attach)} --devin-tmux "
-        f"{sid}--cwd {_shell_quote(run_cwd)} -- "
+        f"{flag}{sid}--cwd {_shell_quote(run_cwd)} -- "
         + " ".join(_shell_quote(a) for a in devin_argv)
     )
 
 
-def devin_launch_cmd(prompt, cwd):
-    """Shell command that starts a new interactive Devin session (in tmux)."""
-    return devin_attach_cmd(devin_launch_argv(prompt), cwd)
+def devin_launch_cmd(prompt, cwd, detached=False):
+    """Shell command that starts a new interactive Devin session (in tmux),
+    left running unattached when `detached`."""
+    return devin_attach_cmd(devin_launch_argv(prompt), cwd, detached=detached)
 
 
 def devin_resume_cmd(session_id, cwd):
@@ -5965,6 +5974,7 @@ class Dashboard:
         self.group_idx = GROUP_MODES.index(group_mode)
         self.pinned_group_modes = _load_pinned_group_modes()
         self.group_clustering = _load_group_clustering()
+        self.open_new_jobs = _load_open_new_jobs()
         self._group_label_span = None
         self.cursor = 0
         self.scroll = 0
@@ -7236,7 +7246,8 @@ class Dashboard:
             key = card["key"]
             prompt = _jira.implement_prompt(card, self._jira_pr_labels(key), skills)
             body = re.sub(r"^\[[^\]]+\]\s*", "", prompt, count=1)
-            self._launch_job(key, _jira.implement_job_name(card), body, link_jira_key=key)
+            self._launch_job(key, _jira.implement_job_name(card), body,
+                             link_jira_key=key, open_after=False)
             if self.flash_msg.startswith("Launch failed"):
                 return
         self.selected.clear()
@@ -9141,6 +9152,7 @@ class Dashboard:
                     self._poll_prs_fetch()
                     self._poll_jira_sync()
                     self._poll_mem_map()
+                    self._poll_devin_launch()
                     self._poll_pr_link_scan()
                     self._maybe_auto_refresh()
                     continue
@@ -13270,7 +13282,8 @@ class Dashboard:
             (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Enter runs it"),
             ("Space", "Select for a bulk action"),
             ("n", "New background job"),
-            ("Ctrl-N", "New Devin session (interactive)"),
+            ("Ctrl-N", "New Devin session (runs in tmux; Enter opens it — "
+                       "Settings › Open new jobs opens it straight away)"),
             ("d", "Duplicate: relaunch with the same prompt"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
@@ -13356,7 +13369,7 @@ class Dashboard:
         ]),
         ("Jobs & PRs", [
             ("n", "New job \"Implement <KEY>\" with the ticket as the prompt (editor pre-filled; a selection confirms and launches one job each); the job is linked to the ticket"),
-            ("Ctrl-N", "Same as an interactive Devin session (cursor ticket)"),
+            ("Ctrl-N", "Same, as a Devin session (cursor ticket)"),
             ("L", "Link / unlink a job to the ticket(s): fuzzy job picker, ✓ = linked; stored in the jobs sidecar"),
             ("P", "Open the PR(s) linked to the ticket(s) in the browser"),
             ("J", "Jump to the Jobs tab filtered to jira:<KEY>"),
@@ -13927,6 +13940,9 @@ class Dashboard:
                 ("Repo abbreviations", self._settings_repo_abbrevs),
                 ("Editor mode: vim keybindings in multiline prompts",
                  self._settings_editor_mode, self._settings_editor_mode_value),
+                ("Open new jobs as they launch (n / Ctrl-N / d)",
+                 self._settings_open_new_jobs,
+                 self._settings_open_new_jobs_value),
             ]),
             ("Jira", [
                 ("Columns", self._settings_jira_columns),
@@ -14768,6 +14784,19 @@ class Dashboard:
 
     def _settings_group_clustering_value(self):
         return "on" if self.group_clustering else "off"
+
+    def _settings_open_new_jobs(self):
+        self.open_new_jobs = not getattr(self, "open_new_jobs", False)
+        prefs = _load_dash_prefs()
+        prefs["open_new_jobs"] = self.open_new_jobs
+        _save_dash_prefs(prefs)
+        self.flash_msg = "Open new jobs: " + (
+            "on (new jobs open straight away)" if self.open_new_jobs
+            else "off (new jobs stay in the table)"
+        )
+
+    def _settings_open_new_jobs_value(self):
+        return "on" if getattr(self, "open_new_jobs", False) else "off"
 
     def _settings_jira_hide_empty(self):
         self.jira_hide_empty = not self.jira_hide_empty
