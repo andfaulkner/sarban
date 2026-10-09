@@ -741,6 +741,85 @@ class JobGroupHeaderDrawTests(unittest.TestCase):
         self.assertEqual(name_attr & dash.curses.A_DIM, 0)
 
 
+class ChainHeaderDrawTests(unittest.TestCase):
+    CHAIN_JOBS = [
+        job("k1", "Alpha [1/2] one", "2026-01-01T01:00:00Z"),
+        job("k2", "Alpha [2/2] two", "2026-01-01T02:00:00Z"),
+    ]
+
+    def setUp(self):
+        self.prefs = Path(tempfile.mkdtemp()) / "prefs.json"
+        self._orig = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig
+
+    def draw_header(self, expanded):
+        d = FakeDash(self.CHAIN_JOBS, [])
+        d.hidden_columns = set()
+        d.scr = RecScr()
+        d.expanded_chains = {"Alpha"} if expanded else set()
+        d._rebuild_rows()
+        d.goto(dash.ROW_CHAIN_HEADER)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._draw_row(0, 100, d.rows[d.cursor], is_cursor=False, is_sel=False)
+        return d.scr.calls
+
+    def attr_for(self, calls, needle):
+        return next(a for _, t, a in calls if needle in t)
+
+    def test_collapsed_chain_name_is_not_dimmed(self):
+        calls = self.draw_header(expanded=False)
+        name_attr = self.attr_for(calls, "Alpha")
+        self.assertEqual(name_attr & dash.curses.A_DIM, 0)
+        self.assertEqual(name_attr & dash.curses.A_BOLD, 0)
+        glyph_attr = self.attr_for(calls, dash.CHAIN_HEADER_GLYPH)
+        self.assertEqual(glyph_attr & dash.curses.A_DIM, 0)
+
+    def test_expanded_chain_name_is_bold(self):
+        calls = self.draw_header(expanded=True)
+        name_attr = self.attr_for(calls, "Alpha")
+        self.assertNotEqual(name_attr & dash.curses.A_BOLD, 0)
+        self.assertEqual(name_attr & dash.curses.A_DIM, 0)
+
+
+class SectionHeaderDrawTests(unittest.TestCase):
+    def setUp(self):
+        self.prefs = Path(tempfile.mkdtemp()) / "prefs.json"
+        self._orig = dash.DASH_PREFS_FILE
+        dash.DASH_PREFS_FILE = self.prefs
+
+    def tearDown(self):
+        dash.DASH_PREFS_FILE = self._orig
+
+    def draw_header(self, collapsed):
+        d = FakeDash(JOBS, [])
+        d.hidden_columns = set()
+        d.scr = RecScr()
+        d.group_idx = dash.GROUP_MODES.index("state")
+        d.collapsed_sections = (
+            frozenset({"state:working"}) if collapsed else frozenset()
+        )
+        d._rebuild_rows()
+        d.goto(dash.ROW_GROUP_HEADER, id="group:working")
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._draw_row(0, 100, d.rows[d.cursor], is_cursor=False, is_sel=False)
+        return d.scr.calls
+
+    def test_collapsed_section_header_is_not_dimmed(self):
+        (_, text, attr), = self.draw_header(collapsed=True)
+        self.assertIn("▸", text)
+        self.assertEqual(attr & dash.curses.A_DIM, 0)
+        self.assertEqual(attr & dash.curses.A_BOLD, 0)
+
+    def test_expanded_section_header_is_bold(self):
+        (_, text, attr), = self.draw_header(collapsed=False)
+        self.assertIn("▾", text)
+        self.assertNotEqual(attr & dash.curses.A_BOLD, 0)
+        self.assertEqual(attr & dash.curses.A_DIM, 0)
+
+
 class HeaderTierGlyphTests(unittest.TestCase):
     CHAIN_JOBS = [
         job("k1", "Alpha [1/2] one", "2026-01-01T01:00:00Z"),

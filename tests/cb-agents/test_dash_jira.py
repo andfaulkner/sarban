@@ -589,6 +589,59 @@ class MouseTests(unittest.TestCase):
         self.assertEqual(d.jira_col, 1)
 
 
+class TabRowTests(unittest.TestCase):
+    LABELS = ("1:Jobs", "2:PRs", "3:Jira")
+
+    def draw_calls(self, d):
+        draw_texts(d)
+        return [(c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list]
+
+    def span_of(self, d, name):
+        return next(s for s in d._tab_spans if s[2] == name)
+
+    def test_tabs_drawn_on_their_own_row(self):
+        for tab in (dash.TAB_JOBS, dash.TAB_JIRA):
+            with self.subTest(tab=tab):
+                d = make_dash(tab=tab)
+                d.flash_msg = "hello"
+                calls = self.draw_calls(d)
+                tab_ys = {y for y, t in calls if t in self.LABELS}
+                self.assertEqual(tab_ys, {dash.TABS_Y})
+                self.assertEqual(
+                    [t for y, t in calls if t in self.LABELS], list(self.LABELS)
+                )
+                counts = "jobs" if tab == dash.TAB_JOBS else "No tickets"
+                self.assertTrue(any(
+                    y == dash.TITLE_Y and counts in t for y, t in calls
+                ))
+                self.assertIn((dash.MSG_Y, " hello"), calls)
+
+    def test_zombie_mode_draws_no_tabs(self):
+        d = make_dash(tab=dash.TAB_JOBS)
+        d.zombie_mode = True
+        calls = self.draw_calls(d)
+        self.assertFalse([t for _y, t in calls if t in self.LABELS])
+        self.assertEqual(d._tab_spans, [])
+
+    def test_click_routes_to_tab(self):
+        for tab in (dash.TAB_JOBS, dash.TAB_JIRA):
+            with self.subTest(tab=tab):
+                d = make_dash(tab=tab)
+                draw_texts(d)
+                d._switch_tab = mock.Mock()
+                x0, x1, _ = self.span_of(d, dash.TAB_PRS)
+                d._on_mouse(x0 + 1, dash.TABS_Y, curses.BUTTON1_CLICKED)
+                d._switch_tab.assert_called_once_with(dash.TAB_PRS)
+
+                d._switch_tab.reset_mock()
+                ax0, _, _ = self.span_of(d, tab)
+                d._on_mouse(ax0, dash.TABS_Y, curses.BUTTON1_CLICKED)
+                last_end = max(s[1] for s in d._tab_spans)
+                d._on_mouse(last_end + 5, dash.TABS_Y, curses.BUTTON1_CLICKED)
+                d._on_mouse(x1 - 1, dash.TABS_Y, curses.BUTTON4_PRESSED)
+                d._switch_tab.assert_not_called()
+
+
 class RenderCliTests(unittest.TestCase):
     def run_main(self, *argv, env=None):
         out, err = io.StringIO(), io.StringIO()
