@@ -9,6 +9,7 @@ devin-sessions, devin-state.
 """
 
 import argparse
+import importlib.util
 import json
 import os
 import re
@@ -293,6 +294,27 @@ def pr_for_job(job_id, path=None):
         if isinstance(entry, dict) and isinstance(entry.get("url"), str):
             return entry["url"]
     return ""
+
+
+_JIRA_MODULE = None
+
+
+def _jira_module():
+    global _JIRA_MODULE
+    if _JIRA_MODULE is None:
+        spec = importlib.util.spec_from_file_location(
+            "cb_agents_jira", Path(__file__).resolve().parent / "cb-agents-jira.py"
+        )
+        _JIRA_MODULE = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(_JIRA_MODULE)
+    return _JIRA_MODULE
+
+
+def _make_jira_client(jira):
+    email, token = jira.jira_credentials(env_value)
+    if not (email and token):
+        return None
+    return jira.JiraClient(jira.jira_base_url(), email, token)
 
 
 def repo_abbrevs_path():
@@ -2493,6 +2515,7 @@ def cmd_doctor(args):
         devin_known, sidecar, issues,
     )
     recs += _doctor_abbrev_drift(issues)
+    recs += _doctor_jira(sidecar, sidecar_path, jobs_dir, issues)
 
     _doctor_report(issues)
     _doctor_recommend(recs, args)
@@ -2666,6 +2689,105 @@ def _doctor_abbrev_drift(issues):
     return [(f"Pin {n} changed abbreviation(s) to their previous label", fix)]
 
 
+def _doctor_jira(sidecar, sidecar_path, jobs_dir, issues):
+    jira = _jira_module()
+    cache = jira.load_jira_cache()
+    pins = jira.load_jira_pins(jobs_dir)
+    link_keys = {
+        str(k).upper() for meta in sidecar.values() if isinstance(meta, dict)
+        for key in JIRA_LINK_KEYS for k in meta.get(key) or []
+    }
+    watched = set(pins["watched"])
+    if not cache.get("synced_at") and not link_keys and not watched:
+        return []
+    now = time.time()
+    prefs = {}
+    if DASH_PREFS_FILE.exists():
+        try:
+            with open(DASH_PREFS_FILE) as f:
+                prefs = json.load(f)
+        except (json.JSONDecodeError, TypeError):
+            pass
+    recs = []
+    ghost_keys = jira.stale_ghost_keys(cache, jira.jira_ghost_ttl_mins(prefs), now)
+    hidden_keys = jira.stale_hidden_keys(cache, now)
+    if ghost_keys:
+        issues.append(f"Jira cache has {len(ghost_keys)} ghost(s) past the TTL")
+    if hidden_keys:
+        n = len(hidden_keys)
+        issues.append(
+            f"Jira cache has {n} hidden entr{'y' if n == 1 else 'ies'} older than 30 days"
+        )
+    if ghost_keys or hidden_keys:
+        parts = []
+        if ghost_keys:
+            parts.append(f"{len(ghost_keys)} stale Jira ghost(s)")
+        if hidden_keys:
+            n = len(hidden_keys)
+            parts.append(f"{n} hidden entr{'y' if n == 1 else 'ies'}")
+
+        def prune():
+            jira.prune_cache_keys(
+                cache, ghost_keys, hidden_keys, watched=pins["watched"],
+                protected=pins["pinned"] + pins["current"],
+            )
+            jira.save_jira_cache(cache)
+
+        recs.append(("Prune " + " / ".join(parts), prune))
+
+    unknown = sorted((link_keys | watched) - set(cache["issues"]))
+    if not unknown:
+        return recs
+    client = _make_jira_client(jira)
+    if client is None:
+        print(f"  {c(DIM, 'Jira link check skipped: no credentials')}")
+        return recs
+    dead = set()
+    for key in unknown:
+        try:
+            status, _data = client.issue(key, "summary")
+        except jira.JiraError as exc:
+            print(f"  {c(DIM, f'Jira link check skipped: {exc.msg}')}")
+            return recs
+        if status == 404:
+            dead.add(key)
+    dead_links = dead & link_keys
+    if dead_links:
+        n = len(dead_links)
+        issues.append(f"Sidecar has {n} Jira link(s) to missing tickets")
+
+        def fix_links():
+            for jid in list(sidecar):
+                meta = sidecar[jid]
+                if not isinstance(meta, dict):
+                    continue
+                touched = False
+                for key in JIRA_LINK_KEYS:
+                    if key in meta:
+                        touched = True
+                        kept = [k for k in meta[key] if str(k).upper() not in dead_links]
+                        if kept:
+                            meta[key] = kept
+                        else:
+                            del meta[key]
+                if touched and not meta:
+                    del sidecar[jid]
+            save_sidecar(sidecar_path, sidecar)
+
+        recs.append((f"Remove {n} dead Jira link(s)", fix_links))
+    dead_watched = dead & watched
+    if dead_watched:
+        n = len(dead_watched)
+        issues.append(f"jira-pins.json watches {n} missing ticket(s)")
+
+        def fix_watched():
+            pins["watched"] = [k for k in pins["watched"] if k not in dead_watched]
+            jira.save_jira_pins(jobs_dir, pins)
+
+        recs.append((f"Unwatch {n} missing ticket(s)", fix_watched))
+    return recs
+
+
 def pick_recommendations(items, read_key, write):
     """
     Checklist over `items` (labels). Digits toggle, a = all, n = none,
@@ -2817,6 +2939,77 @@ def cmd_pr_for(args):
         print(url)
 
 
+def _jira_link_target(args):
+    jobs_dir, sidecar_path, _, _ = resolve_paths(args)
+    sidecar = load_sidecar(sidecar_path)
+    jid = _resolve_job_id(args.job_id, jobs_dir, extra_ids=list(sidecar))
+    if jid is None:
+        print(f"Unknown job: {args.job_id}", file=sys.stderr)
+        sys.exit(1)
+    return jobs_dir, sidecar_path, sidecar, jid
+
+
+def _jira_link_key(args):
+    key = args.key.strip().upper()
+    if not JIRA_KEY_RE.fullmatch(key):
+        print(f"Not a Jira key: {key}", file=sys.stderr)
+        sys.exit(1)
+    return key
+
+
+def cmd_link(args):
+    _, sidecar_path, sidecar, jid = _jira_link_target(args)
+    key = _jira_link_key(args)
+    meta = sidecar.setdefault(jid, {})
+    links = list(meta.get("jiraLinks") or [])
+    if key not in links:
+        links.append(key)
+    meta["jiraLinks"] = links
+    unlinks = [k for k in meta.get("jiraUnlinks") or [] if k != key]
+    if unlinks:
+        meta["jiraUnlinks"] = unlinks
+    else:
+        meta.pop("jiraUnlinks", None)
+    save_sidecar(sidecar_path, sidecar)
+    print(f"Linked {jid[:8]} → {key}")
+
+
+def cmd_unlink(args):
+    _, sidecar_path, sidecar, jid = _jira_link_target(args)
+    key = _jira_link_key(args)
+    meta = sidecar.setdefault(jid, {})
+    links = [k for k in meta.get("jiraLinks") or [] if k != key]
+    if links:
+        meta["jiraLinks"] = links
+    else:
+        meta.pop("jiraLinks", None)
+    unlinks = list(meta.get("jiraUnlinks") or [])
+    if key not in unlinks:
+        unlinks.append(key)
+    meta["jiraUnlinks"] = unlinks
+    save_sidecar(sidecar_path, sidecar)
+    print(f"Unlinked {jid[:8]} ✗ {key}")
+
+
+def cmd_jira_for(args):
+    jobs_dir, _, sidecar, jid = _jira_link_target(args)
+    job = next((j for j in read_jobs(jobs_dir) if j["_id"] == jid), None)
+    if job is None:
+        links = (sidecar.get(jid) or {}).get("jiraLinks") or []
+        if links:
+            print(links[0])
+        return
+    jira = _jira_module()
+    rank = {"manual": 0, "name": 1, "branch": 2}
+    found = [
+        (rank.get(source, 3), key)
+        for key, entry in jira.jira_links_map([job], sidecar, (), {}).items()
+        for job_id, source in entry["jobs"] if job_id == jid
+    ]
+    if found:
+        print(min(found)[1])
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="cb-agents-helper",
@@ -2889,6 +3082,14 @@ def build_parser():
     p_prfor = sub.add_parser("pr-for")
     p_prfor.add_argument("job_id")
 
+    # link / unlink / jira-for
+    for name in ("link", "unlink"):
+        p_link = sub.add_parser(name)
+        p_link.add_argument("job_id")
+        p_link.add_argument("key")
+    p_jirafor = sub.add_parser("jira-for")
+    p_jirafor.add_argument("job_id")
+
     # wrap-prompt
     sub.add_parser("wrap-prompt")
 
@@ -2922,6 +3123,9 @@ def main():
         "pins": cmd_pins,
         "doctor": cmd_doctor,
         "pr-for": cmd_pr_for,
+        "link": cmd_link,
+        "unlink": cmd_unlink,
+        "jira-for": cmd_jira_for,
         "wrap-prompt": cmd_wrap_prompt,
         "devin-sessions": cmd_devin_sessions,
         "devin-state": cmd_devin_state,
