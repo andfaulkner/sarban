@@ -48,6 +48,7 @@ JIRA_DESC_CONFLICT_SECS = 600
 JIRA_EDITMETA_TTL_SECS = 3600
 JIRA_RADIO_MAX = 6
 JIRA_MODAL_DESC_LINES = 6
+JIRA_KEY_RE = re.compile(r"\b([A-Z]{2,}-\d+)\b")
 JIRA_PRIORITY_DEFAULT = ["Blocker", "Critical", "Major", "Standard", "Minor", "Trivial"]
 JIRA_FIXED_FIELDS = ("summary", "status", "assignee", "priority", "labels", "parent", "description")
 JIRA_MODAL_SKIP = frozenset(
@@ -1143,9 +1144,58 @@ def filter_matches(card, query):
     return True
 
 
+def jira_links_map(jobs, sidecar, issues, prs, name_of=None, branch_of=None):
+    """{key: {"jobs": [(job_id, source)], "prs": [(url, source)]}} for every known key."""
+    name_of = name_of or (lambda job, meta: meta.get("name") or job.get("name") or "")
+    branch_of = branch_of or (lambda cwd: "")
+    links = {}
+
+    def entry(key):
+        return links.setdefault(key, {"jobs": [], "prs": []})
+
+    for issue in issues or ():
+        key = issue if isinstance(issue, str) else (issue or {}).get("key")
+        if key:
+            entry(key)
+    branches = {}
+    for job in jobs or ():
+        jid = job["_id"]
+        meta = (sidecar or {}).get(jid) or {}
+        unlinks = {str(k).upper() for k in meta.get("jiraUnlinks") or []}
+        found = {}
+        for key in meta.get("jiraLinks") or []:
+            found.setdefault(str(key).upper(), "manual")
+        text = "%s\n%s" % (name_of(job, meta), job.get("intent") or "")
+        for key in JIRA_KEY_RE.findall(text):
+            found.setdefault(key, "name")
+        cwd = job.get("cwd") or ""
+        if cwd not in branches:
+            branches[cwd] = branch_of(cwd) or ""
+        for key in JIRA_KEY_RE.findall(branches[cwd]):
+            found.setdefault(key, "branch")
+        for key, source in found.items():
+            if key in unlinks and source != "manual":
+                continue
+            entry(key)["jobs"].append((jid, source))
+    seen = set()
+    for kind in (prs or {}):
+        for pr in (prs or {}).get(kind) or []:
+            url = pr.get("url")
+            if pr.get("is_issue") or not url or url in seen:
+                continue
+            seen.add(url)
+            in_title = JIRA_KEY_RE.findall(pr.get("title") or "")
+            found = {key: "title" for key in in_title}
+            for key in JIRA_KEY_RE.findall(pr.get("head_ref") or ""):
+                found.setdefault(key, "head_ref")
+            for key, source in found.items():
+                entry(key)["prs"].append((url, source))
+    return links
+
+
 def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=None,
                 now=None, hide_empty=True, hidden_keys=None, ghost_session=(),
-                ghost_ttl_mins=None):
+                ghost_ttl_mins=None, links=None):
     pins = pins or {}
     ghosts = ghosts or {}
     current = set(pins.get("current") or [])
@@ -1170,6 +1220,7 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
         card["col"] = col
         card["tier"] = 2 if key in current else 1 if key in pinned else 0
         card["ghost"] = ghosts.get(key) or None
+        card["links"] = (links or {}).get(key)
         card["status_badge"] = issue.get("status", "") if col in ("blocked", "other") else ""
         by_col[col].append(card)
         total += 1
@@ -1233,7 +1284,54 @@ def _badges(card):
         badges.append(" ⚑")
     if card.get("ghost"):
         badges.append(" ↷ " + first_name(_ghost_label(card["ghost"])))
+    links = card.get("links")
+    if links:
+        prs = links.get("prs") or []
+        if prs:
+            badges.append(" " + prs[0][0])
+        elif card.get("col") == "review":
+            badges.append(" no PR")
+        if links.get("jobs", 0) > 0:
+            badges.append(" ⚙%d%s" % (links["jobs"], "!" if links.get("blocked", 0) > 0 else ""))
     return badges
+
+
+def links_line(card):
+    links = card.get("links")
+    if not links or not (links.get("prs") or links.get("jobs")):
+        return "(no PRs or jobs)"
+    parts = []
+    if links.get("prs"):
+        parts.append(" ".join(label for label, _ in links["prs"]))
+    if links.get("jobs"):
+        text = "jobs: %d" % links["jobs"]
+        if links.get("working"):
+            text += " · %d working" % links["working"]
+        if links.get("blocked"):
+            text += " · %d blocked" % links["blocked"]
+        parts.append(text)
+    return "  ".join(parts)
+
+
+def implement_job_name(issue):
+    return ("Implement %s: %s" % (issue["key"], issue.get("summary", "")))[:60]
+
+
+def implement_prompt(issue, pr_labels, skills=()):
+    key = issue["key"]
+    head = ("[%s] /implement-ticket %s" % (key, key) if "implement-ticket" in skills
+            else "[%s] Implement %s: %s" % (key, key, issue.get("summary", "")))
+    return "\n".join([
+        head,
+        "",
+        "Jira: %s" % issue.get("url", ""),
+        "Status: %s · Priority: %s · Type: %s" % (
+            issue.get("status", ""), issue.get("priority", ""), issue.get("type", "")),
+        "Linked PRs: %s" % (", ".join(pr_labels) if pr_labels else "none"),
+        "",
+        "## Description",
+        (issue.get("description") or "").strip() or "(no description)",
+    ])
 
 
 def _tier_prefix(card, selected):
@@ -1272,7 +1370,10 @@ def card_lines(card, width, lines=2, selected=False, now=None):
     line1 = fit(out + " " * gap + (age if tail else "").rjust(tail), width)
     badge = card.get("status_badge") or ""
     text = ("[" + badge + "] " if badge else "") + card.get("summary", "")
-    return [line1, "   " + fit(text, width - 3)]
+    out_lines = [line1, "   " + fit(text, width - 3)]
+    if lines >= 3:
+        out_lines.append("   " + fit(links_line(card), width - 3))
+    return out_lines
 
 
 def _osc8(url, text):
@@ -1294,6 +1395,11 @@ def format_board_plain(board, hyperlinks=False, now=None):
                 (card.get("priority") or "").ljust(9),
                 age_text(card.get("updated"), now).rjust(4), badge, card.get("summary", ""),
             )
+            links = card.get("links") or {}
+            if links.get("prs"):
+                row += "  " + links["prs"][0][0]
+            if links.get("jobs", 0) > 0:
+                row += "  jobs:%d" % links["jobs"]
             if card.get("ghost"):
                 row += " ↷ " + _ghost_label(card["ghost"])
             rows.append(row)
