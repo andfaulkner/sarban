@@ -3191,7 +3191,7 @@ def _load_claude_user_settings():
     return data if isinstance(data, dict) else {}
 
 
-def editor_mode(prefs=None) -> str:
+def resolve_editor_mode(prefs=None) -> str:
     """Prompt-editor mode: dash pref, else Claude Code's editorMode."""
     if prefs is None:
         prefs = _load_dash_prefs()
@@ -10266,12 +10266,12 @@ class Dashboard:
           newest; while the recalled text is unmodified ↑/↓ (on its
           first/last visual row) step older/newer, and ↓ past the newest
           empties the box. Any edit leaves history browsing.
-        - vim mode (Settings toggle, see editor_mode()): starts in INSERT;
+        - vim mode (Settings toggle, see resolve_editor_mode()): starts in INSERT;
           Esc enters NORMAL (see VimEditor) and Esc again cancels. Enter
           submits in every mode.
         """
         buf, cur = initial, len(initial)
-        mode_name = editor_mode if editor_mode is not None else globals()["editor_mode"]()
+        mode_name = editor_mode if editor_mode is not None else resolve_editor_mode()
         vim = (
             VimEditor(initial, len(initial), multiline, remaps=vim_insert_remaps())
             if mode_name == "vim" else None
@@ -10531,8 +10531,8 @@ class Dashboard:
                     buf, cur = delete_word_left(buf, cur)
                 elif vim is not None and vim.mode != "insert" and ch in (
                         127, curses.KEY_BACKSPACE, 8, curses.KEY_LEFT,
-                        curses.KEY_RIGHT):
-                    vim_char("l" if ch == curses.KEY_RIGHT else "h")
+                        curses.KEY_RIGHT, curses.KEY_DC):
+                    vim_char({curses.KEY_RIGHT: "l", curses.KEY_DC: "x"}.get(ch, "h"))
                 elif ch in (127, curses.KEY_BACKSPACE, 8):
                     if cur > 0:
                         buf = buf[:cur - 1] + buf[cur:]
@@ -13827,7 +13827,7 @@ class Dashboard:
 
     def _settings_editor_mode(self):
         prefs = _load_dash_prefs()
-        nxt = "normal" if editor_mode(prefs) == "vim" else "vim"
+        nxt = "normal" if resolve_editor_mode(prefs) == "vim" else "vim"
         prefs["editor_mode"] = nxt
         _save_dash_prefs(prefs)
         self.flash_msg = f"Editor mode: {nxt}"
