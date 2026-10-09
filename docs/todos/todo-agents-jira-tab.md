@@ -302,13 +302,15 @@ status lists is §5.6; phase 1 just reads the file).
 
 ### 3.2 Card
 
-Two lines per card by default (`jira_card_lines` = 2; 1 = key + summary on
-one line for dense boards, 3 = adds the links line always):
+Three rows per card by default (`jira_card_lines` = 2 → key line + the summary
+word-wrapped over 2 rows, the second ellipsised if it still overflows; 1 = key
++ summary on one line for dense boards; 3 = adds the links line always):
 
 ```
 🔥● PAYM-17456 ⚠B  3d  MC#2674✓ ⚙2         ← line 1: tier glyph, selection dot, key, badges
-   Fix webhook retries for 3DS declines…   ← line 2: summary, fitted with "…"
-   MC#2674✓~ PSW#547●  jobs: 2 working     ← line 3 only in 3-line mode or when expanded
+   Fix webhook retries for 3DS declines     ← lines 2-3: summary word-wrapped over 2 rows,
+   when the issuer times out…                  the second fitted with "…"
+   MC#2674✓~ PSW#547●  jobs: 2 working     ← line 4 only in 3-line mode or when expanded
 ```
 
 Line 1, left to right, each dropped from the right when the column is too

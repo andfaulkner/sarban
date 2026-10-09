@@ -3924,7 +3924,7 @@ TAB_JOBS = "jobs"
 TAB_PRS = "prs"
 TAB_JIRA = "jira"
 TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA]
-JIRA_CARD_LINES = 2
+JIRA_CARD_LINES = 1 + _jira.JIRA_SUMMARY_LINES
 JIRA_FOOTER = (
     " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
     "v=comments  s=status  a=assign  A=me  H=hide  n=implement  L=link job  P=PRs  "
@@ -6199,7 +6199,7 @@ class Dashboard:
     def _jira_card_base_lines(self, card):
         expanded = card["key"] in self.jira_expanded
         if self.jira_card_lines == 3:
-            return 3
+            return JIRA_CARD_LINES + 1
         if expanded and card.get("links"):
             return JIRA_CARD_LINES + 1
         if self.jira_card_lines == 1 and not expanded:
@@ -8192,7 +8192,7 @@ class Dashboard:
 
     def _handle_jira_key(self, ch):
         h, _ = self.scr.getmaxyx()
-        page = max(1, (h - 5) // max(1, self.jira_card_lines))
+        page = max(1, (h - 5) // (1 if self.jira_card_lines == 1 else JIRA_CARD_LINES))
         if ch == ord("q"):
             return False
         elif ch == ord("c"):

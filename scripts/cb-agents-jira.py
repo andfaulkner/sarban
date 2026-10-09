@@ -48,6 +48,7 @@ JIRA_TIMEOUT = 20
 JIRA_SEARCH_TIMEOUT = 30
 JIRA_COL_MIN = 24
 JIRA_COL_MAX = 60
+JIRA_SUMMARY_LINES = 2
 JIRA_EXPAND_LINES = 12
 JIRA_COMMENTS_MAX = 25
 JIRA_COMMENTS_TTL_SECS = 300
@@ -1736,7 +1737,19 @@ def card_segments(card, width, lines=2, selected=False, now=None, stale_days=JIR
     line2 = ([("[" + badge + "] ", "dim")] if badge else []) + [(card.get("summary", ""), summary_tone)]
     if ghost:
         line2 = [(t, "dim") for t, _ in line2]
-    result.append(_merge_segments([("   ", "")] + _fit_segments(line2, width - 3)))
+    inner = width - 3
+    rows = _wrap_segments(line2, inner) if inner > 0 else []
+    if len(rows) > JIRA_SUMMARY_LINES:
+        remainder = []
+        for row in rows[JIRA_SUMMARY_LINES - 1:]:
+            if remainder:
+                remainder.append((" ", summary_tone))
+            remainder += row
+        rows = rows[:JIRA_SUMMARY_LINES - 1] + [remainder]
+    while len(rows) < JIRA_SUMMARY_LINES:
+        rows.append([("", "")])
+    for row in rows:
+        result.append(_merge_segments([("   ", "")] + _fit_segments(row, inner)))
     if lines >= 3:
         text = links_line(card)
         tone = "dim" if text == "(no PRs or jobs)" else ""
