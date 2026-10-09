@@ -343,7 +343,7 @@ def save_repo_abbrev_overrides(overrides, path=None):
 
 TASK_PREFIX_RE = re.compile(
     r"^(?P<tag>\s*\[[A-Za-z][A-Za-z0-9-]*\]\s*)?\s*#+\s*task\b[\s:\-–—]*"
-    r"(?:in\s+(?:[/~]\S*|`[^`]*`)[\s:\-–—]*)?",
+    r"(?:in\s+[/~]\S*[\s:\-–—]*)?",
     re.IGNORECASE,
 )
 TASK_FOOTER_RE = re.compile(

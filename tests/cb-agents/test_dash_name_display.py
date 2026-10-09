@@ -73,7 +73,6 @@ class TaskPrefixTests(unittest.TestCase):
         self.assertEqual(strip("## Task: fix it"), "Fix it")
         self.assertEqual(strip("## task\nfix it"), "Fix it")
         self.assertEqual(strip("## Task in /Users/me/repo fix it"), "Fix it")
-        self.assertEqual(strip("## Task in `repo` fix it"), "Fix it")
         self.assertEqual(strip("  ## Task   fix it"), "Fix it")
         self.assertEqual(strip("[AIW] ## Task fix it"), "[AIW] Fix it")
         self.assertEqual(
