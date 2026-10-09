@@ -869,3 +869,14 @@ Changed (`scripts/cb-agents-dash.py`): Settings → General gained "Cluster jobs
 Verified: `test_dash_groups.py` (`ClusteringOffTests`), `test_dash_view_mode.py` (`GroupClusteringPrefTests` + group-sort-kept case), `test_dash_settings.py` (`GroupClusteringToggleTests`; row indices shifted for the new General item), `test_dash_group_picker.py`, `test_dash_pr_grouping.py`, `py_compile`, `--render` smoke, vitest project `cb-agents` `-t "settings"`.
 
 - [x] Jobs tab: Ctrl-↑/↓ (Cmd-↑/↓ on terminals that forward Cmd, as `[1;9A`/`[1;9B`) move the job, chain or group under the cursor within its importance tier (current > pinned > regular), switching to the new `manual` sort, which persists the order in `order.json` beside `pins.json` (`_action_move`, `_write_order`, `sorted_enriched_jobs`); tests in `test_dash_move.py`.
+
+## 2026-10-09 state grouping: done + stopped share one section
+
+Changed: in `./cb agents` with `group:state`, `stopped` jobs now sit under the
+`done` section instead of their own. `state_section()` (driven by
+`STATE_SECTION_MERGES`) is the key function for the state grouping; rows still
+show each job's own state in the State column, and the section's collapse id
+stays `state:done`. `failed` keeps its own section.
+
+Verified: `test_dash_groups.py` (new: stopped jobs land under `done` with the
+merged count, fold with `state:done`; section-order test updated).
