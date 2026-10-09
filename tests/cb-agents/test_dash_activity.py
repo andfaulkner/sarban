@@ -806,7 +806,7 @@ class DashEnrich(unittest.TestCase):
 
 class DashSorting(unittest.TestCase):
     def test_state_rank_order(self):
-        order = ["blocked", "working", "idle", "open", "running",
+        order = ["starting", "blocked", "working", "idle", "open", "running",
                  "paused", "stale", "done", "failed", "stopped"]
         ranks = [dash.state_rank(s) for s in order]
         self.assertEqual(ranks, sorted(ranks))
@@ -837,9 +837,9 @@ class DashSorting(unittest.TestCase):
                          ["working", "idle", "stale", "done"])
 
     def test_attention_rank_order(self):
-        order = ["blocked", "working", "idle", "open"]
+        order = ["starting", "blocked", "working", "idle", "open"]
         ranks = [dash.attention_rank(s) for s in order]
-        self.assertEqual(ranks, [0, 1, 2, 3])
+        self.assertEqual(ranks, [0, 1, 2, 3, 4])
         for other in ("done", "stale", "mystery"):
             self.assertEqual(dash.attention_rank(other), len(order))
 
