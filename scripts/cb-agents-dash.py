@@ -15566,6 +15566,7 @@ def main():
             collapsed_pr_groups=_load_collapsed_pr_groups(),
             collapsed_sections=_load_collapsed_sections(),
             pr_by_url=pr_lookup_by_url(cached_prs[0] if cached_prs else {}),
+            cluster_groups=_load_group_clustering(),
         )
         if args.render_json:
             safe_rows = []
