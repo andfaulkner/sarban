@@ -131,7 +131,7 @@ class NameLinesTests(unittest.TestCase):
         )
 
     def test_clamp_scroll_keeps_expanded_row_visible(self):
-        avail = H - 5
+        avail = H - dash.ROWS_Y - 1
         d = FakeDash(cursor=avail - 1)
         d.rows = make_rows(10)
         n = len(d._cursor_name_lines(W))
@@ -190,7 +190,7 @@ class ButtonDrawTests(unittest.TestCase):
         d = FakeDash(show=False, w=WIDE)
         calls = draw(d)
         self.assertEqual(
-            self.buttons(calls)[:2], [(4, "[+]"), (5, "[+]")]
+            self.buttons(calls)[:2], [(dash.ROWS_Y, "[+]"), (dash.ROWS_Y + 1, "[+]")]
         )
         self.assertTrue(any(t.endswith("…") for _, _, t in calls))
 
@@ -200,11 +200,11 @@ class ButtonDrawTests(unittest.TestCase):
         n = len(d._name_lines(d.rows[1], WIDE)[1])
         self.assertGreaterEqual(n, 2)
         calls = draw(d)
-        self.assertIn((5, "[-]"), self.buttons(calls))
+        self.assertIn((dash.ROWS_Y + 1, "[-]"), self.buttons(calls))
         name_x = d._name_lines(d.rows[1], WIDE)[0]
         self.assertIn(5 + 1, {y for y, x, _ in calls if x == name_x})
         self.assertIn(
-            d.rows[2]["id"], "".join(t for y, _, t in calls if y == 5 + n)
+            d.rows[2]["id"], "".join(t for y, _, t in calls if y == dash.ROWS_Y + 1 + n)
         )
 
     def test_short_name_has_no_button(self):
@@ -265,10 +265,10 @@ class StickyScrollTests(unittest.TestCase):
         for r in d.rows[:2]:
             d.expanded_names.add(r["id"])
         heights = [d._row_height(i, WIDE) for i in range(4)]
-        self.assertGreater(sum(heights), H - 5)
+        self.assertGreater(sum(heights), H - dash.ROWS_Y - 1)
         d._clamp_scroll()
         self.assertGreater(d.scroll, 0)
-        self.assertLessEqual(sum(heights[d.scroll:]), H - 5)
+        self.assertLessEqual(sum(heights[d.scroll:]), H - dash.ROWS_Y - 1)
 
 
 class DrawTests(unittest.TestCase):
@@ -397,9 +397,9 @@ class TruncatedNameRowTests(unittest.TestCase):
     def test_collapsed_draws_plus_and_stored_name(self):
         d = self.make(False)
         calls = draw(d)
-        self.assertIn((4, WIDE - 3, "[+]"), calls)
+        self.assertIn((dash.ROWS_Y, WIDE - 3, "[+]"), calls)
         self.assertIn(
-            (4, "[PSW] Short name that was cut…"),
+            (dash.ROWS_Y, "[PSW] Short name that was cut…"),
             [(y, t) for y, _, t in calls],
         )
         self.assertFalse(any(t.endswith("……") for _, _, t in calls))
@@ -407,8 +407,8 @@ class TruncatedNameRowTests(unittest.TestCase):
     def test_expanded_draws_minus_and_continuation(self):
         d = self.make(True)
         calls = draw(d)
-        self.assertIn((4, WIDE - 3, "[-]"), calls)
-        self.assertTrue(any(y == 5 and t.strip() for y, _, t in calls))
+        self.assertIn((dash.ROWS_Y, WIDE - 3, "[-]"), calls)
+        self.assertTrue(any(y == dash.ROWS_Y + 1 and t.strip() for y, _, t in calls))
 
 
 if __name__ == "__main__":

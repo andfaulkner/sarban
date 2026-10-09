@@ -559,16 +559,16 @@ class MouseTests(unittest.TestCase):
     def test_header_click_moves_column(self):
         d = make_dash()
         draw_texts(d)
-        d._on_mouse(52, 2, curses.BUTTON1_CLICKED)
+        d._on_mouse(52, dash.HEADER_Y, curses.BUTTON1_CLICKED)
         self.assertEqual(d.jira_col, 2)
 
     def test_wheel_moves_row_in_column_under_pointer(self):
         d = make_dash()
         draw_texts(d)
         wheel_down = getattr(curses, "BUTTON5_PRESSED", 0) or curses.REPORT_MOUSE_POSITION
-        d._on_mouse(26, 10, wheel_down)
+        d._on_mouse(26, 11, wheel_down)
         self.assertEqual((d.jira_col, d.jira_row["progress"]), (1, 3))
-        d._on_mouse(26, 10, curses.BUTTON4_PRESSED)
+        d._on_mouse(26, 11, curses.BUTTON4_PRESSED)
         self.assertEqual(d.jira_row["progress"], 0)
 
     def test_card_click_opens_modal(self):
@@ -576,7 +576,7 @@ class MouseTests(unittest.TestCase):
         draw_texts(d)
         d._jira_modal = mock.Mock()
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
-            d._on_mouse(26, 8, curses.BUTTON1_CLICKED)
+            d._on_mouse(26, 9, curses.BUTTON1_CLICKED)
         self.assertEqual((d.jira_col, d.jira_row["progress"]), (1, 1))
         d._jira_modal.assert_called_once_with("PAYM-3")
         opener.assert_not_called()
@@ -584,7 +584,7 @@ class MouseTests(unittest.TestCase):
     def test_hscroll_arrow_click_shifts_view(self):
         d = make_dash()
         draw_texts(d, 40, 80)
-        d._on_mouse(79, 2, curses.BUTTON1_CLICKED)
+        d._on_mouse(79, dash.HEADER_Y, curses.BUTTON1_CLICKED)
         self.assertEqual(d.jira_hscroll, 1)
         self.assertEqual(d.jira_col, 1)
 

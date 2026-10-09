@@ -684,16 +684,16 @@ class DashboardFlowTests(unittest.TestCase):
         mx = next(x for x in range(120) if d._x_in_prs_cell(row, x))
         click = dash.curses.BUTTON1_CLICKED
         with mock.patch.object(d, "_open_in_claude") as claude:
-            d._on_mouse(mx, 4, click)
+            d._on_mouse(mx, dash.ROWS_Y, click)
             self.assertEqual(d.expanded_job_prs, {"jobaaaa1"})
-            d._on_mouse(mx, 4, click)
+            d._on_mouse(mx, dash.ROWS_Y, click)
             self.assertEqual(d.expanded_job_prs, set())
             claude.assert_not_called()
-            d._on_mouse(119, 4, click)
+            d._on_mouse(119, dash.ROWS_Y, click)
             claude.assert_called_once()
         d._set_job_prs_expanded("jobaaaa1", True)
         with mock.patch.object(dash, "open_urls", return_value=1) as op:
-            d._on_mouse(0, 5, click)
+            d._on_mouse(0, dash.ROWS_Y + 1, click)
         op.assert_called_once_with([self.P1])
 
     def test_unlink_from_child_row_with_L(self):

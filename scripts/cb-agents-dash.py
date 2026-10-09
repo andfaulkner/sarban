@@ -9459,6 +9459,18 @@ class Dashboard:
           except on the PRs cell, which opens the row's first PR instead;
         - a click on a category/date/state section header folds/unfolds it.
         """
+        tab_click_mask = (
+            curses.BUTTON1_CLICKED
+            | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        )
+        if (my == TABS_Y and bstate & tab_click_mask
+                and not getattr(self, "zombie_mode", False)):
+            for x0, x1, name in getattr(self, "_tab_spans", None) or ():
+                if x0 <= mx < x1 and name != getattr(self, "tab", TAB_JOBS):
+                    self._switch_tab(name)
+                    break
+            return
         if (getattr(self, "tab", TAB_JOBS) == TAB_JIRA
                 and not getattr(self, "zombie_mode", False)):
             self._jira_mouse(mx, my, bstate)

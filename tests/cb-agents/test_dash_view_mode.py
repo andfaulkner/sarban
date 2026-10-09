@@ -110,7 +110,7 @@ class PersistOnChangeTests(PrefsFileTestCase):
     def test_header_click_persists_sort(self):
         d = _make_dash()
         with mock.patch.object(dash, "sort_key_at_x", return_value="age"):
-            d._on_mouse(10, 2, curses.BUTTON1_CLICKED)
+            d._on_mouse(10, dash.HEADER_Y, curses.BUTTON1_CLICKED)
         self.assertEqual(self.stored()["sort_mode"], "age")
 
     def test_round_trip_after_sort_and_group(self):

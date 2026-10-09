@@ -225,7 +225,7 @@ class TitleClickTests(unittest.TestCase):
         d = FakeMouseDash((30, 40))
         before = d.sort_idx
         with mock.patch.object(dash, "sort_key_at_x", return_value="name"):
-            d._on_mouse(10, 2, self.click)
+            d._on_mouse(10, dash.HEADER_Y, self.click)
         self.assertEqual(dash.SORT_MODES[d.sort_idx], "name")
         self.assertNotEqual(before, d.sort_idx)
         d.picked.assert_not_called()
