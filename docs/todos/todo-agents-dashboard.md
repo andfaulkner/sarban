@@ -410,6 +410,31 @@ renderer thinks is on screen.
 
 Next: nothing unchecked in this file except the evidence follow-up above.
 
+## 2026-10-09: startup flashed wrong state sections
+
+Reported: `./cb agents` drew its first frame with raw state.json states and
+then re-sectioned once live activity landed. `Dashboard.__init__` waits at
+most `FIRST_LIVE_MAP_WAIT_SECS` (1.0 s) for the live map; with 285 jobs the
+cold pass took ~1.9 s: `build_activity_map` 0.26 s, `build_run_map`
+(reads ~394 MB of transcripts for the Run column) 1.76 s, `build_mem_map`
+0.05 s. A warm pass (`_ts_cache` populated) is 0.13 s, but the cache was
+in-memory only, so every launch and every relaunch after opening a job was
+cold.
+
+- [x] `build_live_map(..., on_states=)`: publishes `(mem, activity copy)`
+  after the activity pass and before the run-map parse; `_start_mem_map`
+  stores it in `_mem_map_result`, so the first frame has live states and
+  the Run durations arrive in a second publish (same levels, no re-section).
+- [x] Transcript cache persisted: `LiveCache` / `load_live_cache` /
+  `save_live_cache` in `cb-agents-helper.py`, file
+  `~/.claude/aiw-agents-live-cache.json` (`CB_AGENTS_LIVE_CACHE`). Loaded
+  in `Dashboard.__init__`, saved off-thread after a pass that parsed
+  something (dirty); entries for deleted transcripts are dropped on save.
+- [x] Tests in `tests/cb-agents/test_dash_activity.py`: `BuildLiveMap`
+  on_states ordering/no-mutation, `AwaitLiveMap` first frame while the run
+  map is blocked, `LiveCachePersistence`, `StartMemMapSavesCache`;
+  `unit.test.ts` isolates `CB_AGENTS_LIVE_CACHE`.
+
 ## Status - 2026-10-07 - step: tabs + PRs tab
 
 Added a tab strip to `scripts/cb-agents-dash.py`: `1:Jobs` (everything

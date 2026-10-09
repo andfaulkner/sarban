@@ -908,6 +908,33 @@ class BuildLiveMap(unittest.TestCase):
         self.assertEqual(activity["x"]["level"], "idle")
         self.assertEqual(cpu, {"x": (1.0, 2.0)})
 
+    def test_on_states_fires_before_run_map_and_is_not_mutated(self):
+        calls = []
+        seen = {}
+
+        def on_states(mem, act):
+            calls.append("on_states")
+            seen["args"] = (mem, act)
+
+        def run_map(*args, **kwargs):
+            calls.append("run_map")
+            return {"x": 42}
+
+        with mock.patch.object(dash, "build_mem_map", return_value={"x": 9}), \
+                mock.patch.object(
+                    helper, "build_activity_map",
+                    return_value=({"x": {"level": "idle"}}, {}, {}),
+                ), \
+                mock.patch.object(helper, "build_run_map", side_effect=run_map):
+            mem, activity, _ = dash.build_live_map(
+                [{"_id": "x"}], None, {}, on_states=on_states
+            )
+        self.assertEqual(calls, ["on_states", "run_map"])
+        self.assertEqual(seen["args"], ({"x": 9}, {"x": {"level": "idle"}}))
+        self.assertEqual(activity["x"]["run_secs"], 42)
+        self.assertNotIn("run_secs", seen["args"][1]["x"])
+        self.assertEqual(mem, {"x": 9})
+
 
 class AwaitLiveMap(unittest.TestCase):
     class Fake:
@@ -1037,6 +1064,159 @@ class AwaitLiveMap(unittest.TestCase):
             self.assertTrue(d._await_live_map(timeout=5))
         self.assertIn("idle", d.rows[0]["name"])
         self.assertEqual(d.rebuilds, 2)
+
+    def test_first_frame_gets_states_while_run_map_is_still_parsing(self):
+        class Fake(self.Fake):
+            _start_mem_map = dash.Dashboard._start_mem_map
+
+            def __init__(self):
+                super().__init__()
+                self.jobs = [{"_id": "a"}]
+                self.mem_map = {}
+                self._ts_cache = None
+                self._cpu_sample = None
+
+        d = Fake()
+        gate = threading.Event()
+
+        def run_map(*args, **kwargs):
+            gate.wait(5)
+            return {"a": 7}
+
+        with mock.patch.object(
+                helper, "build_activity_map",
+                return_value=({"a": self.act("active", 100.0)}, {}, {})), \
+                mock.patch.object(dash, "build_mem_map", return_value={}), \
+                mock.patch.object(helper, "build_run_map", side_effect=run_map):
+            d._start_mem_map()
+            try:
+                self.assertTrue(d._await_live_map(timeout=5))
+                self.assertEqual(d.activity_map["a"]["level"], "active")
+                self.assertNotIn("run_secs", d.activity_map["a"])
+            finally:
+                gate.set()
+                d._mem_map_thread.join(5)
+            self.assertTrue(d._poll_mem_map())
+        self.assertEqual(d.activity_map["a"]["run_secs"], 7)
+        self.assertEqual(d.rebuilds, 2)
+
+
+class LiveCachePersistence(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.dir = Path(self.tmp.name)
+        self.cache_file = self.dir / "live-cache.json"
+
+    def transcript(self):
+        path = self.dir / "t.jsonl"
+        path.write_text("\n".join([
+            user_line(1000), asst_line(1060), user_line(5000), asst_line(5030),
+        ]) + "\n")
+        return path
+
+    def test_roundtrip_serves_parsers_without_reparsing(self):
+        path = self.transcript()
+        cache = helper.LiveCache()
+        last_ts = helper.transcript_last_ts(path, cache, NOW)
+        turns = helper.transcript_turns(path, cache, NOW)
+        self.assertTrue(cache.dirty)
+        helper.save_live_cache(cache, self.cache_file)
+        self.assertFalse(cache.dirty)
+
+        loaded = helper.load_live_cache(self.cache_file)
+        self.assertFalse(loaded.dirty)
+        self.assertIsInstance(loaded[("turns", str(path))]["stamp"], tuple)
+        self.assertIsInstance(loaded[str(path)][0], tuple)
+        with mock.patch("builtins.open", side_effect=AssertionError("reparsed")):
+            self.assertEqual(helper.transcript_last_ts(path, loaded, NOW), last_ts)
+            self.assertEqual(helper.transcript_turns(path, loaded, NOW), turns)
+        self.assertFalse(loaded.dirty)
+
+    def test_loaded_open_turn_still_advances_incrementally(self):
+        path = self.transcript()
+        cache = helper.LiveCache()
+        helper.transcript_turns(path, cache, NOW)
+        helper.save_live_cache(cache, self.cache_file)
+        loaded = helper.load_live_cache(self.cache_file)
+        with open(path, "a") as f:
+            f.write(asst_line(5100) + "\n")
+        self.assertEqual(
+            helper.transcript_turns(path, loaded, NOW), (60.0, (5000, 5100))
+        )
+        self.assertTrue(loaded.dirty)
+
+    def test_save_drops_entries_for_missing_transcripts(self):
+        path = self.transcript()
+        gone = self.dir / "gone.jsonl"
+        cache = helper.LiveCache()
+        cache[str(path)] = ((1.0, 2), 3.0)
+        cache[str(gone)] = ((1.0, 2), 3.0)
+        cache[("turns", str(gone))] = {
+            "stamp": (1.0, 2), "offset": 0, "closed": 0.0, "open": None,
+        }
+        helper.save_live_cache(cache, self.cache_file)
+        loaded = helper.load_live_cache(self.cache_file)
+        self.assertEqual(list(loaded), [str(path)])
+
+    def test_missing_or_corrupt_file_gives_empty_cache(self):
+        loaded = helper.load_live_cache(self.cache_file)
+        self.assertEqual((dict(loaded), loaded.dirty), ({}, False))
+        for junk in ("{not json", "[]", '{"last_ts": {"p": [1]}}'):
+            self.cache_file.write_text(junk)
+            loaded = helper.load_live_cache(self.cache_file)
+            self.assertEqual((dict(loaded), loaded.dirty), ({}, False))
+
+    def test_setitem_marks_dirty(self):
+        cache = helper.LiveCache()
+        self.assertFalse(cache.dirty)
+        cache["p"] = 1
+        self.assertTrue(cache.dirty)
+
+
+class StartMemMapSavesCache(unittest.TestCase):
+    class Fake:
+        _start_mem_map = dash.Dashboard._start_mem_map
+
+        def __init__(self, path):
+            self.jobs = []
+            self._ts_cache = helper.LiveCache()
+            self._live_cache_path = path
+            self._cpu_sample = None
+            self._mem_map_thread = None
+            self._mem_map_result = None
+            self._mem_map_rerun = False
+
+    def run_pass(self, path, touch_cache):
+        d = self.Fake(path)
+
+        def fake_live_map(jobs, prev_cpu, cache, **kwargs):
+            if touch_cache:
+                cache["p"] = ((1.0, 2), 3.0)
+            return {}, {}, {}
+
+        with mock.patch.object(dash, "build_live_map", side_effect=fake_live_map), \
+                mock.patch.object(helper.os.path, "exists", return_value=True):
+            d._start_mem_map()
+            d._mem_map_thread.join(5)
+        return d
+
+    def test_dirty_cache_is_saved(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "live.json"
+            d = self.run_pass(path, touch_cache=True)
+            self.assertTrue(path.exists())
+            self.assertFalse(d._ts_cache.dirty)
+            with mock.patch.object(helper.os.path, "exists", return_value=True):
+                self.assertEqual(
+                    helper.load_live_cache(path)["p"], ((1.0, 2), 3.0)
+                )
+
+    def test_clean_cache_is_not_written(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "live.json"
+            self.run_pass(path, touch_cache=False)
+            self.assertFalse(path.exists())
 
 
 if __name__ == "__main__":
