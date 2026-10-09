@@ -13148,17 +13148,25 @@ class Dashboard:
              self._settings_jira_sprint_join),
             ("Jira: notify on watched/pinned ticket changes", self._settings_jira_notify),
             ("Editor mode: vim keybindings in prompts",
-             self._settings_editor_mode),
+             self._settings_editor_mode, self._settings_editor_mode_value),
         ]
+        # Items may carry a third element: a callable returning the current
+        # value, drawn dimmed after the label and re-read on every repaint so
+        # a toggle shows its new state without leaving the menu.
         sel = 0
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
         while True:
             self.scr.erase()
             h, w = self.scr.getmaxyx()
             self._safe_addstr(0, 0, " Settings", curses.A_BOLD)
             self._safe_addstr(1, 0, "─" * min(w, 40), curses.A_DIM)
-            for i, (label, _) in enumerate(MENU_ITEMS):
+            for i, item in enumerate(MENU_ITEMS):
+                label = item[0]
                 attr = curses.A_REVERSE if i == sel else 0
-                self._safe_addstr(3 + i, 2, f" {label} ", attr)
+                text = f" {label} "
+                self._safe_addstr(3 + i, 2, text, attr)
+                if len(item) > 2:
+                    self._safe_addstr(3 + i, 2 + len(text) + 1, item[2](), dim)
             self._safe_addstr(
                 h - 1, 0, " ↑/↓=navigate  Enter=select  Esc/q=back",
                 curses.color_pair(C_DIM) | curses.A_DIM,
@@ -13860,6 +13868,16 @@ class Dashboard:
         prefs["editor_mode"] = nxt
         _save_dash_prefs(prefs)
         self.flash_msg = f"Editor mode: {nxt}"
+
+    @staticmethod
+    def _settings_editor_mode_value():
+        """Current value shown next to the Settings entry: 'vim' or 'normal',
+        noting when it comes from Claude Code's settings.json."""
+        prefs = _load_dash_prefs()
+        mode = resolve_editor_mode(prefs)
+        if prefs.get("editor_mode") in EDITOR_MODES:
+            return mode
+        return f"{mode} (from ~/.claude/settings.json)"
 
     def _settings_jira_hide_empty(self):
         self.jira_hide_empty = not self.jira_hide_empty
