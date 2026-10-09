@@ -116,6 +116,8 @@ ROW_JOBGROUP_HEADER = "jobgroup_header"
 ROW_JOBGROUP_MEMBER = "jobgroup_member"
 ROW_SEPARATOR = "separator"
 ROW_JOB_PR = "job_pr"
+ROW_QUEUED = "queued"
+QUEUED_GLYPH = "↳"
 JOB_ROW_KINDS = (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
 KEY_MOVE_UP = curses.KEY_MAX + 1
 KEY_MOVE_DOWN = curses.KEY_MAX + 2
@@ -2597,6 +2599,7 @@ def prepare_rows(
     expanded_job_prs=None, pr_titles=None, activity_map=None,
     collapsed_pr_groups=None, collapsed_sections=None, pr_by_url=None,
     jira_keys=None, cluster_groups=True, manual_order=None, name_display="name",
+    queue=None,
 ):
     """Build display rows from raw job data."""
     folded_groups = groups if cluster_groups else None
@@ -2637,11 +2640,11 @@ def prepare_rows(
             enriched, expanded_chains, folded_groups, expanded_groups,
             hoist_attention=hoist,
         )
+    rows = attach_job_pr_rows(
+        rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
+    )
     return apply_name_display(
-        attach_job_pr_rows(
-            rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
-        ),
-        name_display,
+        attach_queued_rows(rows, queue, {j["_id"] for j in jobs}), name_display
     )
 
 
@@ -2686,6 +2689,72 @@ def attach_job_pr_rows(rows, expanded_job_prs, pr_titles=None, pr_by_url=None,
                 )
                 for url in row["prs"]
             )
+    return out
+
+
+def queued_row(entry, parent=None, indent=0, orphan=False):
+    cat = entry.get("category") or ""
+    name = f"[{cat}] {entry.get('name', '')}" if cat else entry.get("name", "")
+    error = entry.get("error") or ""
+    if parent is not None:
+        indent = (parent.get("indent") or 0) + 1
+    return {
+        "kind": ROW_QUEUED, "id": f"queued:{entry['id']}", "qid": entry["id"],
+        "after": entry["after"], "backend": entry.get("backend", "claude"),
+        "category": cat, "name": name, "full_name": name,
+        "prompt": entry["prompt"], "error": error, "orphan": orphan,
+        "selectable": True, "indent": indent,
+        "state": "failed" if error else "queued", "date_display": "",
+        "age": "", "run": "", "mem": "", "pinned": False, "current": False,
+        "group_name": "", "prs": [],
+    }
+
+
+def attach_queued_rows(rows, queue, known_ids=()):
+    """Put each queued row under the job it waits on (after that job's PR
+    rows), queued-behind-queued entries nested one level deeper. Entries
+    whose parent was never emitted are appended as orphans, unless the
+    parent is a loaded job that is just hidden (collapsed chain, filter)."""
+    if not queue:
+        return rows
+    by_after = {}
+    for entry in queue:
+        by_after.setdefault(entry["after"], []).append(entry)
+    seen = set()
+    out = []
+
+    def emit(parent, entries, orphan=False):
+        for entry in entries:
+            if entry["id"] in seen:
+                continue
+            seen.add(entry["id"])
+            row = queued_row(entry, parent, orphan=orphan)
+            out.append(row)
+            emit(row, by_after.get(row["id"], []), orphan)
+
+    i = 0
+    while i < len(rows):
+        row = rows[i]
+        out.append(row)
+        i += 1
+        if row["kind"] not in JOB_ROW_KINDS:
+            continue
+        while (i < len(rows) and rows[i]["kind"] == ROW_JOB_PR
+               and rows[i].get("job_id") == row["id"]):
+            out.append(rows[i])
+            i += 1
+        emit(row, by_after.get(row["id"], []))
+    queued_ids = {e["id"] for e in queue}
+    for entry in queue:
+        after = entry["after"]
+        if entry["id"] in seen or after in known_ids:
+            continue
+        if after.startswith("queued:") and after[len("queued:"):] in queued_ids:
+            continue
+        seen.add(entry["id"])
+        row = queued_row(entry, orphan=True)
+        out.append(row)
+        emit(row, by_after.get(row["id"], []), orphan=True)
     return out
 
 
@@ -3757,6 +3826,8 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         return f"{icon_part}{tier_glyph(row, hidden)} {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     if row["kind"] == ROW_JOB_PR:
         return "".join(job_pr_row_parts(row, 120)).rstrip()
+    if row["kind"] == ROW_QUEUED:
+        return "".join(queued_row_parts(row, 120)).rstrip()
     parts = [icon_cell_for_row(row)] if icon_visible else []
     parts.append(row_indent(row))
     if "id" not in hidden:
@@ -4194,6 +4265,7 @@ STATE_COLORS = {
     "running": C_CYAN,
     "idle": C_DEFAULT,
     "stale": C_DIM,
+    "queued": C_DIM,
 }
 
 # Per-category colour for the Category column; categories not listed here
@@ -5604,6 +5676,21 @@ def pr_job_row_parts(row, width):
     rest = f"{glyph}{row.get('job_id', '')[:8]}  {row.get('age', ''):>4}  {row.get('name', '')}{note}"
     rest = fit_cells(rest, max(0, width - len(prefix) - len(state)))
     return prefix, state, rest
+
+
+def queued_row_parts(row, width):
+    """(prefix, state_text, label, tail) for a job queued behind another."""
+    prefix = "    " * (row.get("indent") or 0) + "     " + QUEUED_GLYPH + " "
+    state_text = f"{row['state']:8s} "
+    label = ("⛅ " if row.get("backend") == "devin" else "") + row["name"]
+    if row.get("error"):
+        tail = "  · " + row["error"]
+    elif row.get("orphan"):
+        tail = f"  · after {row['after'][:8]} (job not found)"
+    else:
+        tail = ""
+    used = display_width(prefix) + display_width(state_text) + display_width(label)
+    return prefix, state_text, label, fit_cells(tail, max(0, width - used))
 
 
 def job_pr_row_parts(row, width):
@@ -11032,6 +11119,20 @@ class Dashboard:
                 (prefix, base | curses.A_DIM),
                 (label, base | curses.color_pair(C_MAGENTA) | suggested),
                 (title, base | curses.A_DIM),
+            ):
+                self._safe_addstr(y, x, text, attr)
+                x += display_width(text)
+            return
+
+        if kind == ROW_QUEUED:
+            prefix, state_text, label, tail = queued_row_parts(row, w)
+            base = curses.A_REVERSE if is_cursor else 0
+            x = 0
+            for text, attr in (
+                (prefix, base | curses.A_DIM),
+                (state_text, base | curses.color_pair(STATE_COLORS[row["state"]])),
+                (label, base),
+                (tail, base | curses.A_DIM),
             ):
                 self._safe_addstr(y, x, text, attr)
                 x += display_width(text)
