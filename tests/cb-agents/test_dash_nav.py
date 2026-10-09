@@ -108,6 +108,26 @@ class JumpCursorTest(unittest.TestCase):
         self.assertEqual(d.clamped, 1)
 
 
+class PageStepTest(unittest.TestCase):
+    def step(self, height):
+        class Scr:
+            def getmaxyx(self):
+                return (height, 80)
+
+        class D:
+            scr = Scr()
+            _page_step = dash.Dashboard._page_step
+
+        return D()._page_step()
+
+    def test_full_page_on_a_normal_terminal(self):
+        self.assertEqual(self.step(40), 40 - dash.ROWS_Y - 2)
+
+    def test_never_zero_on_a_tiny_terminal(self):
+        self.assertEqual(self.step(7), 1)
+        self.assertEqual(self.step(1), 1)
+
+
 class DecodeCsiArrowTest(unittest.TestCase):
     def test_shift_down(self):
         self.assertEqual(dash.Dashboard.decode_csi_arrow("[1;2B"), curses.KEY_SF)

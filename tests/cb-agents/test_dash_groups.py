@@ -2497,6 +2497,15 @@ class DashboardSectionGroupTests(unittest.TestCase):
         self.assertEqual(self.stored(), [])
         self.assertEqual(len(d.job_ids()), 5)
 
+    def test_no_date_section_survives_persist(self):
+        jobs = [job("u1", "Undated", ""), job("d1", "Dated", DAY_A[0])]
+        d = SectionDash(jobs=jobs)
+        self.click(d, dash.NO_DATE_SECTION)
+        self.assertEqual(d.collapsed_sections, {f"date:{dash.NO_DATE_SECTION}"})
+        d._persist_collapsed_sections()
+        self.assertEqual(d.collapsed_sections, {f"date:{dash.NO_DATE_SECTION}"})
+        self.assertEqual(self.stored(), [f"date:{dash.NO_DATE_SECTION}"])
+
     def test_click_state_header_toggles_and_persists(self):
         jobs = DATE_JOBS + [job("w1", "Busy", DAY_B[0], state="working")]
         d = SectionDash(jobs=jobs, group_mode="state")
