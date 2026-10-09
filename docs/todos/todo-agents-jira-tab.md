@@ -1661,3 +1661,176 @@ For phase 4 (ticket detail modal):
   ghosts (`card["ghost"]`) stay read-only except `o` / `y` / `Y` / `H`.
 - `needs_fields_message` is where a required-fields transition screen would
   hook in (open question §7.4).
+
+## Status — 2026-10-08 — step 4: Phase 4 - ticket detail modal
+
+Built on branch `feat/NOTICKET-agents-jira-tab` on top of the Phase 3 commits
+(`84d29d7`). The workspace auto-committer again landed each file as it changed,
+so the work is 11 small commits rather than one `feat(agents):` commit:
+`706c2e3` (fixture), `d0ffb8f`, `9166361`, `a69b44c`, `7996a94`, `9d1bd13`,
+`fb71f08`, `988c6a1`, `bd487bc`, `5d6d5bf`, `9b569e4` (every line under 100
+chars, no AI trailers, history not rewritten), plus the closing docs commit.
+Nothing pushed; no PR. The only real-site call was one
+`GET /rest/api/2/issue/PAYM-17456/editmeta` to capture the fixture; every PUT
+in the tests hit `tests/cb-agents/fake_jira.py`.
+
+What was built:
+
+- `tests/cb-agents/fixtures/jira-editmeta-paym.json`: the live PAYM-17456
+  editmeta, scrubbed (`self` / `iconUrl` / `autoCompleteUrl` / `avatarUrls`
+  dropped) and trimmed to 20 of the 55 fields with long `allowedValues` lists
+  cut (Quality Check 28 → 6, Responsibility 41 → 8, Components 24 → 2):
+  issuetype (`operations: []`), parent, summary, description, assignee,
+  priority (6 values), labels, Flagged (`multicheckboxes`, Impediment id
+  10000), Quality Check (`multiselect`), Red Alert? (`select`, Yes 13450 / No
+  13451), Responsibility (`select`, 8 values, required), Feature Flag
+  (`textfield`), Story Points (`number`), Epic/Theme (custom `labels`),
+  Release Schedule (`date`), Escalation Created By (`user`), Notes for QA
+  (`textarea`), Sprint (`array/json`), components, timetracking.
+- `scripts/cb-agents-jira.py`: constants `JIRA_EDITMETA_TTL_SECS` 3600,
+  `JIRA_RADIO_MAX` 6, `JIRA_MODAL_DESC_LINES` 6, `JIRA_PRIORITY_DEFAULT`,
+  `JIRA_FIXED_FIELDS`, `JIRA_MODAL_SKIP` (issuetype, comment, attachment,
+  issuelinks, timetracking, worklog); `normalize_issue` now keeps every raw
+  `customfield_*` value under `issue["custom"]`; `JiraClient.editmeta(key)`
+  (`GET …/editmeta` → `(200, fields)`, else `(status, error body)`) and
+  `update_fields(key, body)` (`PUT /rest/api/2/issue/{key}` with the body as
+  given); pure `editmeta_key` (`PROJECT/Type`), `editmeta_fresh`,
+  `widget_for(fid, meta)` → `readonly | text | number | labels | radio |
+  picker | checkboxes` from schema + operations (`operations == []` → readonly;
+  `priority` → radio; `option` → radio when ≤ 6 values else picker;
+  `array/option` → checkboxes for both multicheckboxes and multiselect;
+  `array/string` → labels; `string` system or `:textfield` → text, other
+  custom strings such as textarea → readonly; `number` → number; user / date /
+  issuelink / json / component / version / team → readonly), `option_list`,
+  `editable_fields(meta, field_ids)` → descriptors `{id, name, widget,
+  options, required, fixed, readonly_reason}` with the fixed seven first
+  (summary text, status, assignee, priority radio with editmeta names else the
+  defaults, labels, parent read-only, description) then every editmeta field
+  in server order minus the fixed / skipped ids, `readonly_reason` =
+  `(read-only)` for `operations == []`, `(edit in browser)` for unsupported
+  schemas; `extra_fields_for(descs)` (the custom ids added to the issue GET);
+  `current_value(issue, desc)` (canonical shapes: checkboxes = sorted option
+  ids, radio / picker = option id or None, priority = name, labels = list,
+  number / text raw), `display_value`, `raw_display` (str / number / dict
+  value-name-displayName-key-id / list), `parse_number` (int when integral,
+  None for blank, ValueError otherwise), `parse_labels` (commas / whitespace,
+  deduped), `build_update_body(pending, descs, original)` → `{"fields": …}` for
+  text (custom `""` → null), number, priority `{"name"}`, option `{"id"}` /
+  null, checkboxes `[{"id"}…]`, and `{"update": {<labels field>: [{"add"}…,
+  {"remove"}…]}}` from the diff against `original` - a labels-type field only
+  ever goes to `update`, so no id is ever in both; `error_field_ids(data)`,
+  `field_error_text(status, data, descs)` (maps `errors.<fid>` to the display
+  name: `Red Alert?: Option id 'x' is not valid`).
+- `scripts/cb-agents-dash.py`: `Enter` and a click on a card now open the
+  modal, `o` alone opens the browser (footer `Enter=details  o=open`; help
+  "Ticket" rows split, new "Details" help section with one row per modal key);
+  `JIRA_MODAL_FOOTER`; `_jira_merge_issue(key, extra_fields=())` adds the ids
+  to the GET and carries over `custom` values the fresh payload did not return
+  (so the phase-3 helpers' plain GETs do not wipe modal values);
+  `_jira_editmeta(issue, force=False)` cached under
+  `cache["editmeta"]["PROJECT/Type"] = {"fetched_at", "fields"}` for 1 h,
+  flashes `jira: <msg>` and returns the stale copy (or None) on failure;
+  `_action_jira_modal()` (cursor card + the multi-select note);
+  `_jira_modal(key)` full-screen loop (outer `while key` so `[` / `]` switch
+  tickets in place) with `_jira_modal_open` (editmeta → descriptors → one
+  `GET /issue/{key}` with the custom ids → `SimpleNamespace` state: issue,
+  descs, extras, originals, pending, cursor, sub, scroll, expanded),
+  `_jira_modal_rows` (header `KEY  Type · Priority · Status · Sprint · updated
+  Nd ago`, right-aligned `N unsaved` + `[o=browser]`; one row per editable
+  field plus read-only rows only when fixed (Parent) or carrying a value (so
+  Sprint shows `(edit in browser)` while the 30-odd valueless read-only PAYM
+  fields stay out); `*` before a pending label; radios `(•) Yes  ( ) No` and
+  boxes `[x] Impediment` wrapped across continuation rows with a `box` hit per
+  token; pickers show the value + dim `▸ Enter: choose`; `[ Save ]` row; dim
+  rule; `Description  (D=edit · e=expand/collapse)` capped at 6 rendered lines
+  + `… (e to expand)`; `Comments (N)  (v=all)` with the last 3 cached comments
+  or `(v to load)`), `_jira_modal_draw` (cursor row reverse-video, scroll
+  clamped to the cursor row, `self.jira_modal_hits = [(y, x0, x1, kind,
+  payload)]`), keys: ↑/↓/j/k/PgUp/PgDn/Home/End over the fields + Save row,
+  `←`/`→` move the highlighted box (radios pick as they move), Space toggles /
+  picks, Enter per widget (`_input_prompt` for text / number / labels with
+  `Summary is required` and `<name>: not a number` validation, radio pick or
+  clear when not required, `_fuzzy_pick` with a `(none)` row for non-required
+  pickers, checkbox toggle, status / assignee / description hand off to the
+  phase-3 flows through `_jira_modal_phase3` which empties `self.selected`
+  around the call and re-reads the issue after, read-only rows flash
+  `<name> is read-only` / `<name>: edit in browser`), `Ctrl-S` (19, also via
+  `decode_csi_key`) or Enter on `[ Save ]` → `_jira_modal_save`: one
+  `update_fields` PUT, 200/204 → pending cleared, one issue GET with the
+  extras, board rebuilt, `Saved Summary, Labels, Flagged…`; 400 naming a field
+  → editmeta re-fetched once, descriptors rebuilt, pending kept, flash with the
+  display name; any other failure → flash, pending kept, modal open. `s` / `a`
+  / `A` / `D` / `e` / `v` / `o` / `y`, `[` / `]` previous / next card in the
+  same column (asks before discarding), `Esc` / `q` → `Discard N unsaved
+  change(s)?` `_confirm` listing the field names when pending, else close.
+  Mouse: box / radio clicks toggle or pick, a click on the status or assignee
+  row opens the phase-3 menu / picker, a click on `[ Save ]` saves. Every
+  staging action is gated by `_jira_write_ready` (ghosts, no client, auth
+  error flash instead of staging).
+- Tests: `fake_jira.py` gained `default_editmeta()`, `raw_issue(custom=)`,
+  `FakeJira(editmeta=)` (plain fields dict or per-key), `GET …/editmeta`, and
+  a general `PUT /issue/{key}` validator (keys ⊆ {fields, update}; a field in
+  both → 400; `fields.<fid>` needs `set` and a schema-shaped value - priority
+  `{"name"}`, option `{"id"}` in allowedValues, array/option list of `{"id"}`,
+  string, number, array/string; `update.<fid>` needs add / remove and applies
+  `{"add"}` / `{"remove"}` ops; stores, bumps `updated`, 204). The phase-2
+  description-only PUT still returns 204 through the same path.
+  `test_jira_board.py` 86 → 104 (widget table over the fixture, descriptor
+  order / reasons / required / priority defaults, `extra_fields_for`, values
+  and display, `parse_number` / `parse_labels`, body per widget incl. clearing,
+  labels diff, never-both, `field_error_text`, `custom` in `normalize_issue`),
+  `test_jira_client.py` 37 → 38 (`editmeta` + `update_fields`), new
+  `tests/cb-agents/test_dash_jira_modal.py` 30 (Enter opens / `o` browser;
+  editmeta cached once per type and the issue GET carries the custom ids;
+  rows; stage seven fields then one PUT with the exact `fields` +
+  `update.labels` body, follow-up GET, flash, no discard prompt; labels add +
+  remove; toggle twice → nothing pending; Esc asks and can stay / discards
+  without a PUT; read-only flashes; Story Points validation; blank summary;
+  Responsibility picker; nothing to save; 400 naming a field re-fetches
+  editmeta once and keeps pending; other failure keeps the modal open; `[` /
+  `]` paging incl. ask-first and declined; status menu inside the modal with
+  the selection ignored and restored; unassign → ghost → edits refused; `A`;
+  `D`; click map (box, radio, status row, Save); ghost read-only; no client;
+  editmeta 500 fallback; `e`; `y` / `o` / `v`; cached comments shown without
+  a fetch), wired into `unit.test.ts` as "Jira tab modal unit tests pass".
+  `test_dash_jira.py` 44 unchanged in count: `test_card_click_opens_modal`
+  replaces the browser assertion, the footer-key map uses `Enter`, and the
+  open-URL test presses `o`. `npx vitest run --project cb-agents`:
+  **185 passed** (184 after Phase 3). `./cb jira --hyperlinks never` exits 0.
+
+Assumptions / deviations:
+
+- Read-only editmeta fields are listed in the modal only when the issue
+  carries a value for them (plus Parent always); PAYM's editmeta has ~55
+  fields and listing every valueless one would bury the editable rows. Their
+  values arrive through the same single issue GET (`extra_fields_for`).
+- Comments in the modal come from the cache only (no fetch on open); the
+  heading says `(v=all)` rather than `(v=all · a=add)` because `a` is the
+  assignee picker inside the modal.
+- Priority is sent as `{"name": …}` (its option id is the name) so the default
+  list works without editmeta; custom options go as `{"id": …}`.
+- A required select (Responsibility) has no `(none)` picker row and cannot be
+  cleared; a non-required radio is cleared by picking its selected option
+  again.
+- `JiraClient.editmeta` returns the error body on non-200 so the flash can
+  name the problem (`jira: boom`), unlike `transitions()`.
+- `Ctrl-S` may be swallowed as XOFF by some terminals; Enter on `[ Save ]` is
+  the fallback and the footer lists both.
+- The post-save GET and the editmeta GET are synchronous on the UI thread, as
+  the phase-2/3 writes are.
+- No live smoke against the real site beyond the single editmeta GET.
+
+For phase 5 (jobs and PRs bridge, dispatch):
+
+- The modal's **Links section slot** is between the last field row and the
+  `[ Save ]` row in `_jira_modal_rows` (`scripts/cb-agents-dash.py`): append a
+  row with `field=None` (not navigable) or a dedicated `"links"` field value if
+  Enter should open the PR; hits use the same `(x0, x1, kind, payload)` tuples
+  and `_jira_modal` dispatches on `kind`.
+- Card badges go in `_jira.card_lines` / `_badges`; the modal header can take
+  the first PR label after `updated`.
+- `issue["custom"]` is the place to read extra fields without another GET;
+  `_jira_merge_issue(key, extra_fields)` fetches more when needed.
+- `_jira_modal_phase3(st, action)` is the pattern for running any board
+  action (e.g. `n` dispatch, `L` link) from inside the modal with the
+  selection suppressed and the issue re-read afterwards.
