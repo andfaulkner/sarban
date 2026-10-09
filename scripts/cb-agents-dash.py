@@ -2171,24 +2171,26 @@ def prepare_rows(
 
     if group_mode == "chain":
         rows = _build_chain_rows(
-            enriched, expanded_chains, folded_groups, expanded_groups
+            enriched, expanded_chains, folded_groups, expanded_groups,
+            hoist_attention=hoist,
         )
     elif group_mode == "pr":
         rows = _build_pr_group_rows(
             enriched, collapsed_pr_groups or set(), folded_groups,
             expanded_groups,
             pr_abbrevs or {}, pr_by_url=pr_by_url,
-            expanded_chains=expanded_chains,
+            expanded_chains=expanded_chains, hoist_attention=hoist,
         )
     elif group_mode in ("category", "date", "state"):
         rows = _build_grouped_rows(
             enriched, group_mode, folded_groups, expanded_groups,
             collapsed_sections or set(),
-            expanded_chains=expanded_chains,
+            expanded_chains=expanded_chains, hoist_attention=hoist,
         )
     else:
         rows = _build_none_rows(
-            enriched, expanded_chains, folded_groups, expanded_groups
+            enriched, expanded_chains, folded_groups, expanded_groups,
+            hoist_attention=hoist,
         )
     return attach_job_pr_rows(
         rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
@@ -2322,7 +2324,7 @@ def _recency(e):
     return _helper._iso_to_epoch(e.get("updated")) or 0
 
 
-def _sort_enriched(items, sort_key):
+def _sort_enriched(items, sort_key, manual_order=None):
     """Sort enriched jobs; current > pinned > unpinned. Within a tier the
     date/age/mem sorts put blocked, then working, then idle jobs first."""
     def by_attention(ordered):
@@ -2356,6 +2358,11 @@ def _sort_enriched(items, sort_key):
         # Stable second pass so ties (same first PR, or no PR) stay newest-first.
         by_date = sorted(items, key=lambda e: e["created"], reverse=True)
         return sorted(by_date, key=_prs_sort_key)
+    if sort_key == "manual":
+        # unlisted (new) jobs rank -1: top of their tier, newest first
+        rank = {jid: i for i, jid in enumerate(manual_order or [])}
+        by_date = sorted(items, key=lambda e: e["created"], reverse=True)
+        return sorted(by_date, key=lambda e: (-_tier(e), rank.get(e["id"], -1)))
     if sort_key == "group":
         by_date = sorted(items, key=lambda e: e["created"], reverse=True)
         return sorted(by_date, key=lambda e: (
@@ -2594,7 +2601,8 @@ def _hoist_attention_members(members):
     )
 
 
-def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=()):
+def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
+                    hoist_attention=True):
     """
     Return (ungrouped_enriched, header_at) where header_at maps the id of
     each group's first (highest-sorted) member present in `enriched` to the
@@ -2632,8 +2640,8 @@ def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=()):
             continue
         grouped_ids.update(ids)
         header_at[members[0]["id"]] = _jobgroup_header_row(
-            g, _hoist_attention_members(members), expanded_groups,
-            expanded_chains,
+            g, _hoist_attention_members(members) if hoist_attention else members,
+            expanded_groups, expanded_chains,
         )
     ungrouped = [e for e in enriched if e["id"] not in grouped_ids]
     return ungrouped, header_at
@@ -2645,9 +2653,11 @@ def _jobgroup_rows(header):
     return [header, *members]
 
 
-def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=None):
+def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=None,
+                      hoist_attention=True):
     enriched, header_at = _fold_jobgroups(
-        enriched, groups, expanded_groups or set(), expanded_chains
+        enriched, groups, expanded_groups or set(), expanded_chains,
+        hoist_attention,
     )
     clusters, standalone = _cluster_chains(enriched)
 
@@ -2668,7 +2678,8 @@ def _build_chain_rows(enriched, expanded_chains, groups=None, expanded_groups=No
     return rows
 
 
-def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=None):
+def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=None,
+                     hoist_attention=True):
     """
     Default ("none" grouping) rows: preserves the sorted job order, but
     collapses each chain's steps into a single accordion header shown at
@@ -2676,7 +2687,8 @@ def _build_none_rows(enriched, expanded_chains, groups=None, expanded_groups=Non
     fold the same way, ahead of chain clustering.
     """
     ungrouped, header_at = _fold_jobgroups(
-        enriched, groups, expanded_groups or set(), expanded_chains
+        enriched, groups, expanded_groups or set(), expanded_chains,
+        hoist_attention,
     )
     clusters, _ = _cluster_chains(ungrouped)
     ungrouped_ids = {e["id"] for e in ungrouped}
@@ -2833,7 +2845,8 @@ def _file_stamp(path):
 
 
 def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
-                        collapsed_sections=None, expanded_chains=()):
+                        collapsed_sections=None, expanded_chains=(),
+                        hoist_attention=True):
     collapsed_sections = collapsed_sections or set()
     if group_mode == "category":
         key_fn = lambda e: e["category"] or "(uncategorized)"
@@ -2847,7 +2860,8 @@ def _build_grouped_rows(enriched, group_mode, groups=None, expanded_groups=None,
         ungrouped, header_at = enriched, {}
     else:
         ungrouped, header_at = _fold_jobgroups(
-            enriched, groups, expanded_groups or set(), expanded_chains
+            enriched, groups, expanded_groups or set(), expanded_chains,
+            hoist_attention,
         )
     ungrouped_ids = {e["id"] for e in ungrouped}
 
@@ -2918,7 +2932,8 @@ def pr_group_label(url, abbrevs, pr_by_url=None):
 
 
 def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
-                         abbrevs, pr_by_url=None, expanded_chains=()):
+                         abbrevs, pr_by_url=None, expanded_chains=(),
+                         hoist_attention=True):
     """
     "pr" grouping: one collapsible header per linked PR url (a job linked
     to several PRs is listed under each), followed by a "No PR" section.
@@ -2955,8 +2970,8 @@ def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
             "pinned": any(m["pinned"] for m in members),
         }
         header = _jobgroup_header_row(
-            pseudo, _hoist_attention_members(members), expanded,
-            expanded_chains,
+            pseudo, _hoist_attention_members(members) if hoist_attention else members,
+            expanded, expanded_chains,
         )
         header["pr_url"] = url
         rows.extend(_jobgroup_rows(header))
@@ -2964,7 +2979,8 @@ def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
     no_pr = [e for e in enriched if not e.get("prs")]
     if no_pr:
         ungrouped, header_at = _fold_jobgroups(
-            no_pr, groups, expanded_groups or set(), expanded_chains
+            no_pr, groups, expanded_groups or set(), expanded_chains,
+            hoist_attention,
         )
         ungrouped_ids = {e["id"] for e in ungrouped}
         rows.append(_section_header_row(PR_GROUP_NONE, len(no_pr)))
