@@ -57,6 +57,7 @@ import urllib.parse
 import urllib.request
 from collections import Counter, OrderedDict
 from pathlib import Path
+from types import SimpleNamespace
 
 # ── Import helper ──────────────────────────────────────────────────────────
 
@@ -3005,9 +3006,13 @@ TAB_JIRA = "jira"
 TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA]
 JIRA_CARD_LINES = 2
 JIRA_FOOTER = (
-    " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter/o=open  e=desc  D=edit  v=comments  "
-    "s=status  a=assign  A=me  H=hide  y/Y=copy key/URL  /=filter  r=sync  R=full sync  "
-    "S=settings  ?=help  q=quit"
+    " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
+    "v=comments  s=status  a=assign  A=me  H=hide  y/Y=copy key/URL  /=filter  "
+    "r=sync  R=full sync  S=settings  ?=help  q=quit"
+)
+JIRA_MODAL_FOOTER = (
+    " ↑/↓=field  Enter=edit  Space=toggle  ←/→=option  Ctrl-S=save  s=status  "
+    "a=assign  D=desc  e=expand  v=comments  [/]=prev/next  o=browser  y=copy  Esc=close"
 )
 JIRA_DESC_EDITOR_HINT = (
     "Jira wiki markup · Enter=save · Shift-Enter=newline · Esc=discard"
@@ -5409,16 +5414,21 @@ class Dashboard:
         else:
             self.jira_expanded.update(keys)
 
-    def _jira_merge_issue(self, key):
+    def _jira_merge_issue(self, key, extra_fields=()):
         jira = self.jira
         field_ids = jira.columns.get("field_ids")
+        fields = _jira.jira_fields(field_ids)
+        if extra_fields:
+            fields += "," + ",".join(extra_fields)
         try:
-            status, data = jira.client.issue(key, _jira.jira_fields(field_ids))
+            status, data = jira.client.issue(key, fields)
         except _jira.JiraError:
             return None
         if status != 200 or not isinstance(data, dict):
             return None
         issue = _jira.normalize_issue(data, field_ids, jira.client.base_url)
+        old = jira.cache["issues"].get(key) or {}
+        issue["custom"] = {**(old.get("custom") or {}), **issue["custom"]}
         jira.cache["issues"][key] = issue
         _jira.prune_hidden(jira.cache)
         _jira.save_jira_cache(jira.cache)
@@ -5964,6 +5974,510 @@ class Dashboard:
                     follow_end = True
                 wrapped_w = -1
 
+    def _action_jira_modal(self):
+        card = self._jira_cursor_card()
+        if card is None:
+            self.flash_msg = "Select a ticket first"
+            return
+        self._jira_multi_note(card["key"])
+        self._jira_modal(card["key"])
+
+    def _jira_editmeta(self, issue, force=False):
+        jira = self.jira
+        if jira is None or jira.client is None:
+            return None
+        store = jira.cache.setdefault("editmeta", {})
+        mk = _jira.editmeta_key(issue)
+        entry = store.get(mk)
+        stale = entry["fields"] if isinstance(entry, dict) else None
+        if not force and _jira.editmeta_fresh(entry, time.time()):
+            return stale
+        try:
+            status, data = jira.client.editmeta(issue["key"])
+        except _jira.JiraError as exc:
+            self.flash_msg = "jira: " + exc.msg
+            return stale
+        if status == 200 and data is not None:
+            store[mk] = {"fetched_at": _jira.iso_utc(time.time()), "fields": data}
+            _jira.save_jira_cache(jira.cache)
+            return data
+        self.flash_msg = "jira: " + _jira.write_error_message(status, data)
+        return stale
+
+    @staticmethod
+    def _jira_stage(pending, desc, value, originals):
+        if value == originals.get(desc["id"]):
+            pending.pop(desc["id"], None)
+        else:
+            pending[desc["id"]] = value
+
+    def _jira_modal_reload(self, st, refetch_meta=False):
+        issue = self.jira.cache["issues"].get(st.key)
+        if issue is None:
+            self.flash_msg = f"{st.key} is no longer on the board"
+            return False
+        if refetch_meta:
+            meta = self._jira_editmeta(issue, force=True)
+            st.descs = _jira.editable_fields(meta, self.jira.columns.get("field_ids"))
+            st.extras = _jira.extra_fields_for(st.descs)
+        st.issue = issue
+        st.originals = {d["id"]: _jira.current_value(issue, d) for d in st.descs}
+        return True
+
+    def _jira_modal_open(self, key):
+        issue = self.jira.cache["issues"].get(key)
+        if issue is None:
+            self.flash_msg = f"{key} is no longer on the board"
+            return None
+        field_ids = self.jira.columns.get("field_ids")
+        meta = self._jira_editmeta(issue)
+        descs = _jira.editable_fields(meta, field_ids)
+        extras = _jira.extra_fields_for(descs)
+        fresh = None
+        if self.jira.client is not None:
+            fresh = self._jira_merge_issue(key, extras)
+        st = SimpleNamespace(
+            key=key, issue=fresh or issue, descs=descs, extras=extras, originals={},
+            pending={}, cursor=0, sub={}, scroll=0, expanded=False,
+        )
+        if fresh:
+            self._jira_reselect(key)
+        self._jira_modal_reload(st)
+        return st
+
+    def _jira_modal_effective(self, st, desc):
+        fid = desc["id"]
+        return st.pending[fid] if fid in st.pending else st.originals.get(fid)
+
+    def _jira_modal_sub(self, st, idx):
+        desc = st.descs[idx]
+        if desc["id"] in st.sub:
+            return st.sub[desc["id"]]
+        if desc["widget"] == "radio":
+            value = self._jira_modal_effective(st, desc)
+            ids = [o["id"] for o in desc["options"]]
+            return ids.index(value) if value in ids else 0
+        return 0
+
+    def _jira_modal_rows(self, key, issue, descs, pending, sub, cursor, expanded, w):
+        dim, bold = "dim", "bold"
+        rows = []
+        originals = {d["id"]: _jira.current_value(issue, d) for d in descs}
+        room = max(10, w - 15)
+
+        def add(segments, field=None, hits=()):
+            rows.append({"segments": segments, "field": field, "hits": list(hits)})
+
+        for idx, desc in enumerate(descs):
+            fid = desc["id"]
+            value = pending[fid] if fid in pending else originals[fid]
+            widget = desc["widget"]
+            if widget == "readonly" and not desc["fixed"] and not value:
+                continue
+            is_cur = cursor == idx
+            mark = "*" if fid in pending else " "
+            head = [(mark, bold), (_jira.fit(desc["name"], 12), bold if is_cur else ""),
+                    (" ", "")]
+            whole = (0, w, "field", idx)
+            if widget in ("radio", "checkboxes"):
+                chosen = value if isinstance(value, list) else [value]
+                active = sub.get(fid)
+                if active is None and widget == "radio":
+                    ids = [o["id"] for o in desc["options"]]
+                    active = ids.index(value) if value in ids else 0
+                active = active or 0
+                line, hits, x = head, [], 14
+                for oi, opt in enumerate(desc["options"]):
+                    on = opt["id"] in chosen
+                    glyph = ("[x] " if on else "[ ] ") if widget == "checkboxes" else (
+                        "(•) " if on else "( ) ")
+                    token = glyph + opt["value"]
+                    tw = _jira.text_width(token)
+                    if x > 14 and x + tw > w - 1:
+                        add(line, idx, hits + [whole])
+                        line, hits, x = [(" " * 14, "")], [], 14
+                    style = "underline" if is_cur and oi == active else ""
+                    line.append((token, style))
+                    hits.append((x, x + tw, "box", (idx, oi)))
+                    line.append(("  ", ""))
+                    x += tw + 2
+                add(line, idx, hits + [whole])
+                continue
+            if widget == "picker":
+                shown = _jira.display_value(desc, value)
+                tail = [(shown, "")] if shown else [("(none)", dim)]
+                add(head + tail + [("  ▸ Enter: choose", dim)], idx, [whole])
+                continue
+            if widget == "readonly":
+                text = _jira.display_value(desc, value)
+                add(head + [(_jira.fit(text, room).rstrip(), ""),
+                            ("  " + desc["readonly_reason"], dim)], idx, [whole])
+                continue
+            text = _jira.display_value(desc, value)
+            if widget == "description":
+                text = text.split("\n", 1)[0]
+            add(head + [(_jira.fit(text, room).rstrip(), "")], idx, [whole])
+        add([(" " * 14, ""), ("[ Save ]", bold if pending else dim)], "save",
+            [(14, 22, "save", None), (0, w, "field", "save")])
+        add([("─" * max(1, w - 1), dim)])
+        add([("Description  (D=edit · e=expand/collapse)", bold)])
+        lines = [
+            [("  ", "")] + [(t, s or dim) for t, s in line]
+            for line in _jira.render_wiki_lines(issue.get("description"), w - 4)
+        ]
+        if not expanded and len(lines) > _jira.JIRA_MODAL_DESC_LINES:
+            lines = lines[:_jira.JIRA_MODAL_DESC_LINES] + [[("  … (e to expand)", dim)]]
+        for line in lines:
+            add(line)
+        add([("─" * max(1, w - 1), dim)])
+        entry = (self.jira.cache.get("comments") or {}).get(key)
+        if isinstance(entry, dict):
+            items = entry.get("items") or []
+            add([(f"Comments ({len(items)})  (v=all)", bold)])
+            if not items:
+                add([("  (no comments)", dim)])
+            now = time.time()
+            for item in items[-3:]:
+                author = (item.get("author") or {}).get("displayName") or "unknown"
+                add([("  " + f"{author} · {_jira.age_text(item.get('created'), now)}", bold)])
+                for line in _jira.render_wiki_lines(item.get("body"), w - 4)[:2]:
+                    add([("    ", "")] + line)
+        else:
+            add([("Comments  (v=all)", bold)])
+            add([("  (v to load)", dim)])
+        return rows
+
+    def _jira_modal_header(self, st, w):
+        issue = st.issue
+        sprint = (issue.get("sprint") or {}).get("name", "")
+        age = _jira.age_text(issue.get("updated"), time.time())
+        updated = "" if not age else ("updated now" if age == "now" else f"updated {age} ago")
+        parts = [issue.get("type"), issue.get("priority"), issue.get("status"), sprint, updated]
+        title = f" {st.key}  " + " · ".join(p for p in parts if p)
+        self._safe_addstr(0, 0, title, curses.A_BOLD)
+        right = w - 1
+        browser = "[o=browser]"
+        right -= len(browser)
+        if right > len(title):
+            self._safe_addstr(0, right, browser, curses.A_DIM)
+        if st.pending:
+            unsaved = f"{len(st.pending)} unsaved  "
+            right -= len(unsaved)
+            if right > len(title):
+                self._safe_addstr(0, right, unsaved, curses.A_BOLD)
+
+    def _jira_modal_draw(self, st, rows, cursor_field, h, w):
+        styles = {
+            "bold": curses.A_BOLD, "dim": curses.A_DIM, "underline": curses.A_UNDERLINE,
+        }
+        self.scr.erase()
+        self._jira_modal_header(st, w)
+        self._safe_addstr(1, 0, "─" * max(1, w - 1), curses.A_DIM)
+        avail = max(1, h - 3)
+        self.jira_modal_hits = []
+        for i in range(avail):
+            ri = st.scroll + i
+            if ri >= len(rows):
+                break
+            row, y = rows[ri], 2 + i
+            base = curses.A_REVERSE if row["field"] == cursor_field else 0
+            if base:
+                self._safe_addstr(y, 0, " " * max(0, w - 1), base)
+            x = 0
+            for text, style in row["segments"]:
+                self._safe_addstr(y, x, text, base | styles.get(style, 0))
+                x += _jira.text_width(text)
+            for x0, x1, kind, payload in row["hits"]:
+                self.jira_modal_hits.append((y, x0, x1, kind, payload))
+        self._safe_addstr(h - 1, 0, JIRA_MODAL_FOOTER,
+                          curses.color_pair(C_DIM) | curses.A_DIM)
+        self.scr.refresh()
+
+    def _jira_modal_phase3(self, st, action):
+        saved = self.selected
+        self.selected = set()
+        self._jira_select_key(st.key)
+        try:
+            action()
+        finally:
+            self.selected = saved
+        return self._jira_modal_reload(st)
+
+    def _jira_modal_ready(self, st):
+        err = self._jira_write_ready(self._jira_card_for(st.key))
+        if err:
+            self.flash_msg = err
+        return err is None
+
+    def _jira_modal_toggle(self, st, idx, option):
+        desc = st.descs[idx]
+        if not self._jira_modal_ready(st):
+            return
+        opts = desc["options"]
+        if not opts:
+            return
+        option = max(0, min(option, len(opts) - 1))
+        value = self._jira_modal_effective(st, desc)
+        if desc["widget"] == "checkboxes":
+            ids = set(value or [])
+            ids.symmetric_difference_update({opts[option]["id"]})
+            self._jira_stage(st.pending, desc, sorted(ids), st.originals)
+        elif desc["widget"] == "radio":
+            self._jira_stage(st.pending, desc, opts[option]["id"], st.originals)
+
+    def _jira_modal_edit(self, st, idx):
+        desc = st.descs[idx]
+        widget, name, key = desc["widget"], desc["name"], st.key
+        if widget == "readonly":
+            self.flash_msg = (
+                f"{name} is read-only" if desc["readonly_reason"] == "(read-only)"
+                else f"{name}: edit in browser"
+            )
+            return True
+        if widget in ("status", "assignee", "description"):
+            action = {
+                "status": self._action_jira_status,
+                "assignee": self._action_jira_assign,
+                "description": self._action_jira_edit_description,
+            }[widget]
+            return self._jira_modal_phase3(st, action)
+        if not self._jira_modal_ready(st):
+            return True
+        value = self._jira_modal_effective(st, desc)
+        title = f"{name} — {key}"
+        if widget in ("text", "number", "labels"):
+            answer = self._input_prompt(
+                title, allow_empty=True, initial=_jira.display_value(desc, value)
+            )
+            if answer is None:
+                return True
+            if widget == "text":
+                answer = answer.strip()
+                if desc["id"] == "summary" and not answer:
+                    self.flash_msg = "Summary is required"
+                    return True
+            elif widget == "number":
+                try:
+                    answer = _jira.parse_number(answer)
+                except ValueError:
+                    self.flash_msg = f"{name}: not a number"
+                    return True
+            else:
+                answer = _jira.parse_labels(answer)
+            self._jira_stage(st.pending, desc, answer, st.originals)
+        elif widget == "radio":
+            opts = desc["options"]
+            picked = opts[self._jira_modal_sub(st, idx)]["id"]
+            if picked == value and not desc["required"]:
+                picked = None
+            self._jira_stage(st.pending, desc, picked, st.originals)
+        elif widget == "checkboxes":
+            self._jira_modal_toggle(st, idx, self._jira_modal_sub(st, idx))
+        elif widget == "picker":
+            items = ([] if desc["required"] else [{"id": None, "value": "(none)"}])
+            items += desc["options"]
+            choice = self._fuzzy_pick(
+                title, items,
+                lambda o: ("✓ " if o["id"] == value else "  ") + o["value"],
+                lambda o: o["value"],
+            )
+            if choice is not None:
+                self._jira_stage(st.pending, desc, choice["id"], st.originals)
+        return True
+
+    def _jira_modal_save(self, st):
+        if not st.pending:
+            self.flash_msg = "Nothing to save"
+            return
+        if not self._jira_modal_ready(st):
+            return
+        body = _jira.build_update_body(st.pending, st.descs, st.originals)
+        if not body:
+            st.pending = {}
+            self.flash_msg = "Nothing to save"
+            return
+        try:
+            status, data = self.jira.client.update_fields(st.key, body)
+        except _jira.JiraError as exc:
+            status, data = 0, {"errorMessages": [exc.msg]}
+        if status in (200, 204):
+            names = [d["name"] for d in st.descs if d["id"] in st.pending]
+            st.pending = {}
+            if self._jira_merge_issue(st.key, st.extras):
+                self._jira_reselect(st.key)
+            self._jira_modal_reload(st)
+            self.flash_msg = "Saved " + ", ".join(names)
+            return
+        if status == 400 and _jira.error_field_ids(data):
+            self._jira_modal_reload(st, refetch_meta=True)
+            self.flash_msg = "jira: " + _jira.field_error_text(status, data, st.descs)
+            return
+        self.flash_msg = "jira: " + _jira.write_error_message(status, data)
+
+    def _jira_modal_confirm_discard(self, st):
+        if not st.pending:
+            return True
+        n = len(st.pending)
+        names = [d["name"] for d in st.descs if d["id"] in st.pending]
+        return self._confirm(
+            f"Discard {n} unsaved change{'s' if n != 1 else ''}?", names
+        )
+
+    def _jira_modal_sibling(self, st, delta):
+        self._jira_select_key(st.key)
+        columns = self._jira_visible_columns()
+        if not columns or not 0 <= self.jira_col < len(columns):
+            return None
+        keys = [c["key"] for c in columns[self.jira_col]["cards"]]
+        if st.key not in keys:
+            return None
+        new = keys[max(0, min(keys.index(st.key) + delta, len(keys) - 1))]
+        return new if new != st.key else None
+
+    def _jira_modal(self, key):
+        click_mask = (
+            curses.BUTTON1_CLICKED
+            | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        )
+        while key:
+            st = self._jira_modal_open(key)
+            if st is None:
+                return
+            self.jira_modal_hits = []
+            switch = None
+            while switch is None:
+                h, w = self.scr.getmaxyx()
+                if st.key not in self.jira.cache["issues"]:
+                    self.flash_msg = f"{st.key} is no longer on the board"
+                    return
+                rows = self._jira_modal_rows(
+                    st.key, st.issue, st.descs, st.pending, st.sub, None,
+                    st.expanded, w,
+                )
+                order = []
+                for r in rows:
+                    if r["field"] is not None and r["field"] not in order:
+                        order.append(r["field"])
+                st.cursor = max(0, min(st.cursor, len(order) - 1))
+                cur = order[st.cursor]
+                rows = self._jira_modal_rows(
+                    st.key, st.issue, st.descs, st.pending, st.sub, cur,
+                    st.expanded, w,
+                )
+                first = next(i for i, r in enumerate(rows) if r["field"] == cur)
+                avail = max(1, h - 3)
+                st.scroll = max(0, min(st.scroll, len(rows) - avail))
+                if first < st.scroll:
+                    st.scroll = first
+                elif first >= st.scroll + avail:
+                    st.scroll = first - avail + 1
+                self._jira_modal_draw(st, rows, cur, h, w)
+                ch = self._getch()
+                if ch == -1:
+                    continue
+                if ch == 27:
+                    seq = self._read_escape_seq()
+                    if seq == "":
+                        if self._jira_modal_confirm_discard(st):
+                            return
+                        continue
+                    decoded = self.decode_csi_key(seq)
+                    if decoded is None:
+                        continue
+                    ch = decoded
+                if ch == curses.KEY_MOUSE:
+                    try:
+                        _id, mx, my, _z, bstate = curses.getmouse()
+                    except curses.error:
+                        continue
+                    if not bstate & click_mask:
+                        continue
+                    hit = next((
+                        (kind, payload) for y, x0, x1, kind, payload in self.jira_modal_hits
+                        if y == my and x0 <= mx < x1
+                    ), None)
+                    if hit is None:
+                        continue
+                    kind, payload = hit
+                    if kind == "save":
+                        st.cursor = order.index("save")
+                        self._jira_modal_save(st)
+                    elif kind == "box":
+                        idx, option = payload
+                        st.cursor = order.index(idx)
+                        st.sub[st.descs[idx]["id"]] = option
+                        self._jira_modal_toggle(st, idx, option)
+                    elif kind == "field":
+                        st.cursor = order.index(payload)
+                        if payload != "save" and st.descs[payload]["widget"] in (
+                                "status", "assignee"):
+                            if not self._jira_modal_edit(st, payload):
+                                return
+                    continue
+                desc = st.descs[cur] if cur != "save" else None
+                if ch in (curses.KEY_DOWN, ord("j")):
+                    st.cursor = min(st.cursor + 1, len(order) - 1)
+                elif ch in (curses.KEY_UP, ord("k")):
+                    st.cursor = max(st.cursor - 1, 0)
+                elif ch == curses.KEY_NPAGE:
+                    st.cursor = min(st.cursor + 5, len(order) - 1)
+                elif ch == curses.KEY_PPAGE:
+                    st.cursor = max(st.cursor - 5, 0)
+                elif ch == curses.KEY_HOME:
+                    st.cursor = 0
+                elif ch == curses.KEY_END:
+                    st.cursor = len(order) - 1
+                elif ch in (curses.KEY_LEFT, curses.KEY_RIGHT):
+                    if desc and desc["widget"] in ("checkboxes", "radio") and desc["options"]:
+                        step = 1 if ch == curses.KEY_RIGHT else -1
+                        option = max(0, min(
+                            self._jira_modal_sub(st, cur) + step, len(desc["options"]) - 1
+                        ))
+                        st.sub[desc["id"]] = option
+                        if desc["widget"] == "radio":
+                            self._jira_modal_toggle(st, cur, option)
+                elif ch == ord(" "):
+                    if desc and desc["widget"] in ("checkboxes", "radio"):
+                        self._jira_modal_toggle(st, cur, self._jira_modal_sub(st, cur))
+                elif ch in (10, 13, curses.KEY_ENTER):
+                    if desc is None:
+                        self._jira_modal_save(st)
+                    elif not self._jira_modal_edit(st, cur):
+                        return
+                elif ch == 19:
+                    self._jira_modal_save(st)
+                elif ch in (ord("s"), ord("a"), ord("A"), ord("D")):
+                    action = {
+                        ord("s"): self._action_jira_status,
+                        ord("a"): self._action_jira_assign,
+                        ord("A"): lambda: self._action_jira_assign(to_me=True),
+                        ord("D"): self._action_jira_edit_description,
+                    }[ch]
+                    if not self._jira_modal_phase3(st, action):
+                        return
+                elif ch == ord("e"):
+                    st.expanded = not st.expanded
+                elif ch == ord("v"):
+                    self._jira_comments(st.key)
+                elif ch == ord("o"):
+                    open_urls([st.issue["url"]])
+                    self.flash_msg = f"Opened {st.key} in browser"
+                elif ch == ord("y"):
+                    if _copy_to_clipboard(st.key):
+                        self.flash_msg = f"Copied {st.key}"
+                    else:
+                        self.flash_msg = "Copy failed (pbcopy unavailable)"
+                elif ch in (ord("["), ord("]")):
+                    new = self._jira_modal_sibling(st, 1 if ch == ord("]") else -1)
+                    if new is not None and self._jira_modal_confirm_discard(st):
+                        self._jira_select_key(new)
+                        switch = new
+                elif ch == ord("q"):
+                    if self._jira_modal_confirm_discard(st):
+                        return
+            key = switch
+
     def _handle_jira_key(self, ch):
         h, _ = self.scr.getmaxyx()
         page = max(1, (h - 5) // JIRA_CARD_LINES)
@@ -6014,7 +6528,9 @@ class Dashboard:
             self.searching = True
             self.search = ""
             self._rebuild_rows()
-        elif ch in (10, curses.KEY_ENTER, ord("o")):
+        elif ch in (10, curses.KEY_ENTER):
+            self._action_jira_modal()
+        elif ch == ord("o"):
             self._action_jira_open()
         elif ch == ord("y"):
             self._action_jira_copy("key", "key")
@@ -6085,7 +6601,7 @@ class Dashboard:
                 elif kind == "desc":
                     self._action_jira_expand()
                 else:
-                    self._action_jira_open()
+                    self._action_jira_modal()
             return
 
 
@@ -10126,13 +10642,26 @@ class Dashboard:
             ("", "↷ marks a ticket that left your board (reassigned or resolved); H hides it, see Change"),
         ]),
         ("Ticket", [
-            ("Enter / o / click", "Open the ticket(s) in the browser"),
+            ("Enter / click", "Ticket details: edit summary, priority, labels and the custom fields Jira allows; one Save = one PUT"),
+            ("o", "Open the ticket(s) in the browser"),
             ("y", "Copy ticket key(s)"),
             ("Y", "Copy ticket URL(s)"),
             ("e / E", "Expand / collapse the description in place (E = every card)"),
             ("← on an expanded card", "Collapse it"),
             ("D", "Edit the description in the prompt editor (Jira wiki markup, saved with PUT)"),
             ("v", "Comments: newest 25, a = add one, r = refresh, G = end"),
+        ]),
+        ("Details", [
+            ("↑ / ↓", "Previous / next field (the [ Save ] row is last)"),
+            ("Enter", "Edit the field: prompt, picker, or toggle; on [ Save ] saves"),
+            ("Space", "Toggle the highlighted checkbox / pick the highlighted radio option"),
+            ("← / →", "Move between options (radio options are picked as you move)"),
+            ("Ctrl-S", "Save every staged change in one PUT"),
+            ("s / a / A", "Status menu / assignee picker / assign to me"),
+            ("D / e / v", "Edit description / expand or collapse it / comments"),
+            ("[ / ]", "Previous / next ticket in the column (asks before discarding)"),
+            ("o / y", "Open in the browser / copy the key"),
+            ("Esc", "Close (asks before discarding unsaved changes)"),
         ]),
         ("Change", [
             ("s / click [Status]", "Status menu: one row per destination (real transitions), Enter applies; selection → bulk after a confirm"),
