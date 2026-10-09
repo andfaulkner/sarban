@@ -740,10 +740,10 @@ class HeaderTierGlyphTests(unittest.TestCase):
              "--render", "--color", "never"],
             env=env, capture_output=True, text=True, check=True,
         ).stdout.splitlines()
-        cur = next(l for l in out if "aaaaaaaa" in l)
-        other = next(l for l in out if "bbbbbbbb" in l)
-        self.assertRegex(cur, r"\bC \s")
-        self.assertNotRegex(other, r"\bC \s")
+        cur = next(l for l in out if "Cur job" in l)
+        other = next(l for l in out if "Other job" in l)
+        self.assertRegex(cur, r"- C  ")
+        self.assertNotRegex(other, r"- C  ")
 
 
 class RealDash(dash.Dashboard):
