@@ -299,6 +299,21 @@ class DevinDbScanTests(unittest.TestCase):
             out2 = dash.build_pr_link_scan([devin_job], out)
         self.assertEqual(out2["sess"]["path"], str(atif))
         self.assertEqual(out2["sess"]["urls"], [u1, u2])
+        # Devin rewrites the transcript wholesale; a rewrite that lands on
+        # the same byte length must still surface the PR it added.
+        u3 = url("r", 3)
+        before = atif.stat().st_size
+        atif.write_text(json.dumps({"steps": [
+            {"source": "agent", "message": f"opened {u3}"}]}))
+        self.assertEqual(atif.stat().st_size, before)
+        with mock.patch.object(
+            dash, "scan_devin_db_pr_urls",
+            lambda sid, off: real(sid, off, missing),
+        ), mock.patch.object(
+            dash, "find_devin_transcript", lambda sid: str(atif)
+        ):
+            out3 = dash.build_pr_link_scan([devin_job], out2)
+        self.assertEqual(out3["sess"]["urls"], [u1, u2, u3])
 
 
 class CacheV2Tests(unittest.TestCase):

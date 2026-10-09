@@ -11793,8 +11793,11 @@ class Dashboard:
                         if nlines > 0:
                             self.flash_msg = f"Pasted {nlines + 1} lines"
                         continue
+                    # Replay a batched Esc + NORMAL keys ("Esc 0dw") one at a time;
+                    # ESC b/f are iTerm2's ⌥←/⌥→, so they stay alt chords like ⌥⌫/⌥⏎.
                     if seq and vim is not None and seq[0] not in "[O" and not (
-                        seq.startswith("<") or seq in ("\x7f", "\x08", "\r", "\n")
+                        seq.startswith("<")
+                        or seq in ("\x7f", "\x08", "\r", "\n", "b", "B", "f", "F")
                     ):
                         for code in reversed(self._esc_codes):
                             curses.ungetch(code)
