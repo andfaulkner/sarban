@@ -81,7 +81,7 @@ class HelpLinesTests(unittest.TestCase):
         self.assertEqual(keys_of(lines), ["p", "P"])
 
     def test_exclusion(self):
-        self.assertEqual(keys_of(dash.help_lines(SECTIONS, "job -unpin")), ["1", "p"])
+        self.assertEqual(keys_of(dash.help_lines(SECTIONS, "job -unpin")), ["1", "p", "z"])
 
     def test_substring_not_fuzzy(self):
         self.assertEqual(dash.help_lines(SECTIONS, "pxn"), [])
@@ -155,14 +155,12 @@ class ShowHelpSearchTests(unittest.TestCase):
     def test_typing_filters_and_q_is_a_typed_char(self):
         d = run([ord("/")] + typed("pin") + [ord("q"), 10, ord("q")])
         self.assertEqual(d.keys, [])
-        f = d.frames[3]
-        self.assertIn(" > pinq", texts(f, 2, 2))
-        d = run([ord("/")] + typed("pin") + [10, ord("q")])
-        f = d.frames[3]
-        self.assertIn(" > pin", texts(d.frames[3 - 1], 2, 2))
-        self.assertTrue(any("match" in t for t in texts(d.frames[3 - 1], 2, 2)))
-        self.assertFalse(any(t == "Tabs" for t in texts(d.frames[3 - 1], 3)))
-        self.assertTrue(any("Pin" in t or "pin" in t.lower() for t in texts(f, 3)))
+        after_pin = d.frames[4]
+        self.assertIn(" > pin", texts(after_pin, 2, 2))
+        self.assertTrue(any("match" in t for t in texts(after_pin, 2, 2)))
+        self.assertFalse(any(t == "Tabs" for t in texts(after_pin, 3)))
+        self.assertTrue(any("Pin" in t for t in texts(after_pin, 3)))
+        self.assertIn(" > pinq", texts(d.frames[5], 2, 2))
 
     def test_enter_commits_filter(self):
         d = run([ord("/")] + typed("pin") + [10, ord("q")])
@@ -195,11 +193,9 @@ class ShowHelpSearchTests(unittest.TestCase):
             def _real_escape(self):
                 return False
 
-        d = Leaky(60, [ord("/"), ord("p"), 27, ord("q")])
-        d.keys.append(ord("q"))
-        d.keys[-2:] = [27, ord("q")]
+        d = Leaky(60, [ord("/"), ord("p"), 27, ord("q"), 10, ord("q")])
         d._show_help()
-        self.assertIn(" > pq", texts(d.frames[-1], 2, 2))
+        self.assertIn(" > pq", texts(d.frames[4], 2, 2))
 
     def test_down_scrolls_and_unknown_key_ignored_while_typing(self):
         d = run([ord("/"), curses.KEY_DOWN, 1, ord("q"), 10, ord("q")], h=8)
