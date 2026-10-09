@@ -2022,6 +2022,7 @@ class LaunchIntoGroupTests(TempJobsBase):
 
         done = types.SimpleNamespace(returncode=0, stdout="", stderr="")
         with mock.patch.object(dash.subprocess, "run", return_value=done), \
+                mock.patch.object(d, "draw"), \
                 mock.patch.object(d, "_find_new_job", side_effect=fake_find):
             getattr(d, action)()
 
@@ -2099,8 +2100,9 @@ class LaunchIntoGroupTests(TempJobsBase):
         d._handoff_or_run.assert_not_called()
         run.assert_called_once()
         self.assertIn("--detached", run.call_args[0][0])
-        self.assertEqual(d._devin_launch_pending["gid"], self.gid)
-        self.assertEqual(d._devin_launch_pending["cat"], "FOO")
+        (launch,) = d._pending_launches
+        self.assertEqual(launch["gid"], self.gid)
+        self.assertEqual(launch["cat"], "FOO")
 
     def test_devin_launch_token_carries_group(self):
         self.assertEqual(
