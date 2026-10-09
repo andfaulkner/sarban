@@ -457,7 +457,7 @@ class ChildOrderTests(unittest.TestCase):
         got = dash._pr_job_children(u, {u: list(jobs)}, jobs)
         self.assertEqual(
             [x["id"] for x in got],
-            ["old-run", "new-run", "new-done", "old-done"],
+            ["new-run", "old-run", "new-done", "old-done"],
         )
 
 

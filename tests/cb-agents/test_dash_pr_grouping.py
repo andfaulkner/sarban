@@ -490,7 +490,7 @@ class PrepareRowsFilterTests(unittest.TestCase):
         self.assertEqual(self.ids("pr:none"), ["j4", "j5"])
 
     def test_pr_any(self):
-        self.assertEqual(self.ids("pr:any"), ["j1", "j2", "j3"])
+        self.assertEqual(self.ids("pr:any"), ["j2", "j1", "j3"])
 
     def test_pr_label(self):
         self.assertEqual(self.ids("pr:MF#234"), ["j1", "j3"])

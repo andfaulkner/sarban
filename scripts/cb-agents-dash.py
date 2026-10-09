@@ -18,7 +18,8 @@ in-dash transcript peek instead.
 Mouse: click a column header to sort by it, click a job row to open it,
 click group:… in the title bar to pick a grouping,
 scroll wheel moves the cursor. Pinned jobs always sort to the top, and
-p toggles the pin on the current/selected jobs. q/Esc/Ctrl-C quits.
+p toggles the pin on the current/selected jobs. Within a tier, blocked jobs
+come first, then working, then idle (date/age/mem sorts). q/Esc/Ctrl-C quits.
 
 The table polls the jobs dir every 30s so a job that starts, changes state
 or finishes shows up on its own; r forces a reload. Set
@@ -129,9 +130,18 @@ CHAIN_CATEGORY_GLYPH = "⛓" * 5
 CHAIN_HEADER_GLYPH = "⛓"
 
 TERMINAL_STATES = {"done", "failed", "stopped"}
-OPEN_STATES = {"open", "blocked", "idle"}
-STATE_ORDER = ["working", "blocked", "idle", "open", "running", "stale",
+STATE_ORDER = ["blocked", "working", "idle", "open", "running", "stale",
                "done", "failed", "stopped"]
+# Live states that need the user, most urgent first. Jobs in these states
+# float to the top of their pin tier; anything else keeps the column order.
+ATTENTION_ORDER = ["blocked", "working", "idle", "open"]
+
+
+def attention_rank(state):
+    try:
+        return ATTENTION_ORDER.index(state)
+    except ValueError:
+        return len(ATTENTION_ORDER)
 
 
 def state_rank(state):
@@ -2225,10 +2235,16 @@ def _recency(e):
 
 
 def _sort_enriched(items, sort_key):
-    """Sort enriched jobs; current > pinned > unpinned."""
-    if sort_key == "date":
+    """Sort enriched jobs; current > pinned > unpinned. Within a tier the
+    date/age/mem sorts put blocked, then working, then idle jobs first."""
+    def by_attention(ordered):
         return sorted(
-            items, key=lambda e: (_tier(e), e["created"]), reverse=True
+            ordered, key=lambda e: (-_tier(e), attention_rank(e["state"]))
+        )
+
+    if sort_key == "date":
+        return by_attention(
+            sorted(items, key=lambda e: e["created"], reverse=True)
         )
     if sort_key == "name":
         return sorted(
@@ -2243,14 +2259,10 @@ def _sort_enriched(items, sort_key):
             items, key=lambda e: (-_tier(e), state_rank(e["state"]))
         )
     if sort_key == "age":
-        return sorted(
-            items, key=lambda e: (_tier(e), _recency(e)), reverse=True
-        )
+        return by_attention(sorted(items, key=_recency, reverse=True))
     if sort_key == "mem":
-        return sorted(
-            items,
-            key=lambda e: (_tier(e), e.get("mem_kb") or 0),
-            reverse=True,
+        return by_attention(
+            sorted(items, key=lambda e: e.get("mem_kb") or 0, reverse=True)
         )
     if sort_key == "prs":
         # Stable second pass so ties (same first PR, or no PR) stay newest-first.
@@ -2456,10 +2468,12 @@ def _member_tier(e):
     return 2 if e["current"] else 1 if e["pinned"] else 0
 
 
-def _hoist_open_members(members):
-    """Within each tier (current > pinned > rest), open/blocked members come first."""
+def _hoist_attention_members(members):
+    """Within each tier (current > pinned > rest), members needing attention
+    come first: blocked, working, idle, open, then the rest."""
     return sorted(
-        members, key=lambda e: (-_member_tier(e), e["state"] not in OPEN_STATES)
+        members,
+        key=lambda e: (-_member_tier(e), attention_rank(e["state"])),
     )
 
 
@@ -2485,7 +2499,7 @@ def _fold_jobgroups(enriched, groups, expanded_groups):
             continue
         grouped_ids.update(ids)
         header_at[members[0]["id"]] = _jobgroup_header_row(
-            g, _hoist_open_members(members), expanded_groups
+            g, _hoist_attention_members(members), expanded_groups
         )
     ungrouped = [e for e in enriched if e["id"] not in grouped_ids]
     return ungrouped, header_at
@@ -2803,7 +2817,7 @@ def _build_pr_group_rows(enriched, collapsed_pr_groups, groups, expanded_groups,
             "jobs": [m["id"] for m in members],
         }
         header = _jobgroup_header_row(
-            pseudo, _hoist_open_members(members), expanded
+            pseudo, _hoist_attention_members(members), expanded
         )
         header["pr_url"] = url
         rows.extend(_jobgroup_rows(header))
@@ -4778,7 +4792,7 @@ def write_pr_pins(jobs_dir, pinned, current):
 
 
 def sort_jobs_running_first(enriched):
-    """Live states first (working, blocked, idle, stale, then terminal),
+    """Live states first (blocked, working, idle, stale, then terminal),
     newest created first within a rank."""
     by_created = sorted(enriched, key=lambda e: e["created"], reverse=True)
     return sorted(by_created, key=lambda e: state_rank(e["state"]))
