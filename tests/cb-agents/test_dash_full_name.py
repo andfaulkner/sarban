@@ -290,5 +290,126 @@ class DrawTests(unittest.TestCase):
         self.assertTrue(any(d.rows[2]["id"] in t for t in below))
 
 
+class FullJobNameTests(unittest.TestCase):
+    def test_category_prefix_kept(self):
+        self.assertEqual(
+            dash.full_job_name(
+                {"intent": "create a `./cb chain` to perform the refactoring outlined here: https://x"},
+                "[PSW] Create a `./cb chain` to perform the refactoring…",
+            ),
+            "[PSW] Create a `./cb chain` to perform the refactoring outlined here: https://x",
+        )
+
+    def test_no_category(self):
+        self.assertEqual(
+            dash.full_job_name(
+                {"intent": "Fix all issues with this PR (Unblocked, Devin, etc) and push"},
+                "Fix all issues with this PR (Unblocked, Devin…",
+            ),
+            "Fix all issues with this PR (Unblocked, Devin, etc) and push",
+        )
+
+    def test_rstripped_punctuation(self):
+        self.assertEqual(
+            dash.full_job_name({"intent": "foo bar, then baz."}, "Foo bar…"),
+            "Foo bar, then baz",
+        )
+
+    def test_intent_carrying_category(self):
+        self.assertEqual(
+            dash.full_job_name(
+                {"intent": "[AIW] Do the thing properly"}, "[AIW] Do the thing…"
+            ),
+            "[AIW] Do the thing properly",
+        )
+
+    def test_not_truncated_unchanged(self):
+        self.assertEqual(
+            dash.full_job_name({"intent": "Do the thing now"}, "Do the thing"),
+            "Do the thing",
+        )
+
+    def test_no_intent_unchanged(self):
+        self.assertEqual(dash.full_job_name({}, "Do the…"), "Do the…")
+
+    def test_renamed_unchanged(self):
+        self.assertEqual(
+            dash.full_job_name({"intent": "Do the thing"}, "Something else…"),
+            "Something else…",
+        )
+
+    def test_blank_intent_unchanged(self):
+        self.assertEqual(
+            dash.full_job_name({"intent": "  \n "}, "Do the…"), "Do the…"
+        )
+
+    def test_name_from_prompt_uncapped(self):
+        self.assertEqual(
+            dash.name_from_prompt(LONG, max_len=None), "W" + LONG[1:]
+        )
+
+
+def make_truncated_rows():
+    jobs = [
+        {
+            "_id": "t1", "name": "[PSW] Short name that was cut…",
+            "intent": "Short name that was cut at creation " + LONG,
+            "state": "done",
+            "createdAt": "2026-01-01T01:00:00Z",
+            "updatedAt": "2026-01-01T01:00:00Z",
+        }
+    ]
+    return dash.prepare_rows(
+        jobs, {}, set(), groups=[], expanded_groups=set(),
+        sort_key="date", group_mode="none",
+    )
+
+
+class TruncatedNameRowTests(unittest.TestCase):
+    FULL = "[PSW] Short name that was cut at creation " + LONG
+
+    def make(self, show):
+        d = FakeDash(show=show, cursor=0, w=WIDE)
+        d.rows = make_truncated_rows()
+        d.total_jobs = len(d.rows)
+        return d
+
+    def test_row_carries_full_name(self):
+        row = self.make(False).rows[0]
+        self.assertEqual(row["full_name"], self.FULL)
+        self.assertEqual(row["name"], "[PSW] Short name that was cut…")
+
+    def test_overflows_despite_fitting(self):
+        d = self.make(False)
+        row = d.rows[0]
+        name_x, _ = d._name_geometry(row, WIDE)
+        self.assertLess(dash.display_width(row["name"]), WIDE - name_x)
+        self.assertTrue(d._name_overflows(row, WIDE))
+
+    def test_name_lines_wrap_full_name(self):
+        d = self.make(True)
+        lines = d._name_lines(d.rows[0], WIDE, True)[1]
+        self.assertGreaterEqual(len(lines), 2)
+        self.assertEqual(
+            "".join(lines).replace(" ", ""), self.FULL.replace(" ", "")
+        )
+
+    def test_collapsed_draws_plus_and_stored_name(self):
+        d = self.make(False)
+        calls = draw(d)
+        self.assertIn((4, WIDE - 3, "[+]"), calls)
+        self.assertIn(
+            (4, "[PSW] Short name that was cut…"),
+            [(y, t) for y, _, t in calls],
+        )
+        self.assertFalse(any(t.endswith("……") for _, _, t in calls))
+
+    def test_expanded_draws_minus_and_continuation(self):
+        d = self.make(True)
+        calls = draw(d)
+        self.assertIn((4, WIDE - 3, "[-]"), calls)
+        self.assertTrue(any(y == 5 and t.strip() for y, _, t in calls))
+
+
 if __name__ == "__main__":
     unittest.main()
