@@ -911,6 +911,21 @@ class SlackSyncTests(unittest.TestCase):
         self.assertEqual(sorted(store["requests"]), sorted([PR1, PR2]))
         self.assertEqual(store["channels"]["payments_devs"]["last_ts"], newer["ts"])
 
+    def test_page_cap_does_not_advance_last_ts(self):
+        # More pages than SLACK_HISTORY_MAX_PAGES: the sync stops early, so
+        # last_ts must stay put or the unread older pages are skipped for good.
+        pages = [
+            history_page([history_msg(PR1, ["UME"], age_days=n + 1)], cursor=f"C{n}")
+            for n in range(dash.SLACK_HISTORY_MAX_PAGES + 2)
+        ]
+        api = FakeSlack(**{"conversations.history": pages})
+        store, err = self._sync(api)
+        self.assertEqual(err, "")
+        self.assertEqual(len(api.params("conversations.history")),
+                         dash.SLACK_HISTORY_MAX_PAGES)
+        self.assertEqual(store["channels"]["payments_devs"]["last_ts"], "")
+        self.assertIn(PR1, store["requests"])
+
     def test_error_mid_pagination_does_not_advance(self):
         api = FakeSlack(**{"conversations.history": [
             history_page([history_msg(PR1, ["UME"])], cursor="C"),

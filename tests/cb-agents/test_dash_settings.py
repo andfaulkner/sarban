@@ -24,11 +24,12 @@ dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
 
-def _run_settings(keys):
+def _run_settings(keys, size=(40, 100)):
     """Run _action_settings with `keys` replayed; returns (sub-screen calls, keys consumed)."""
     d = dash.Dashboard.__new__(dash.Dashboard)
     d.scr = mock.Mock()
-    d.scr.getmaxyx.return_value = (40, 100)
+    d.scr.getmaxyx.return_value = size
+    _run_settings.last = d
     d._read_escape_seq = lambda: ""  # a bare Esc
     d.consumed = []
     d.pinned_group_modes = []
@@ -53,6 +54,28 @@ def _run_settings(keys):
 
 
 class SettingsMenuTests(unittest.TestCase):
+    def test_short_terminal_scrolls_selected_item_into_view(self):
+        # 20 rows: the menu is taller than the screen. Every highlighted row
+        # must land above the footer, and the last item must be reachable.
+        downs = [curses.KEY_DOWN] * 25
+        _run_settings(downs + [27], size=(20, 100))
+        d = _run_settings.last
+        highlighted = [
+            (c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list
+            if len(c.args) > 4 and c.args[4] == curses.A_REVERSE
+        ]
+        self.assertTrue(highlighted)
+        self.assertTrue(all(y < 19 for y, _ in highlighted), highlighted)
+        self.assertIn("Notify on watched/pinned ticket changes", highlighted[-1][1])
+        # scrolling back up brings the first item back on screen
+        _run_settings(downs + [curses.KEY_UP] * 25 + [27], size=(20, 100))
+        d = _run_settings.last
+        last_hl = [
+            c.args[2] for c in d.scr.addnstr.call_args_list
+            if len(c.args) > 4 and c.args[4] == curses.A_REVERSE
+        ][-1]
+        self.assertIn("Customize tag colours", last_hl)
+
     def test_escape_from_sub_screen_returns_to_settings_menu(self):
         calls, consumed = _run_settings([10, 27])
         self.assertEqual(calls, ["colours"])

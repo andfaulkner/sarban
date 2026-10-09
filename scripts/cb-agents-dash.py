@@ -15069,8 +15069,6 @@ class Dashboard:
                 top = sel_y
             elif sel_y >= top + visible:
                 top = sel_y - visible + 1
-            if top > 0 and sel_y - top > 0 and lines and lines[0][0] == 0:
-                pass
             for rel_y, x, text, attr in lines:
                 if top <= rel_y < top + visible:
                     self._safe_addstr(3 + rel_y - top, x, text, attr)
