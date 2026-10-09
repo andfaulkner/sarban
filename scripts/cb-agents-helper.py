@@ -216,6 +216,65 @@ def save_pr_links_cache(scan, links=None, abbrevs=None, path=None,
             pass
 
 
+LIVE_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-live-cache.json"
+
+
+def live_cache_path():
+    raw = os.environ.get("CB_AGENTS_LIVE_CACHE", "").strip()
+    return Path(raw) if raw else LIVE_CACHE_FILE
+
+
+class LiveCache(dict):
+    """Transcript parse cache; dirty once anything was (re)parsed."""
+
+    dirty = False
+
+    def __setitem__(self, key, value):
+        self.dirty = True
+        super().__setitem__(key, value)
+
+
+def load_live_cache(path=None):
+    """LiveCache from disk; empty on any problem."""
+    cache = LiveCache()
+    try:
+        data = json.loads((path or live_cache_path()).read_text())
+        for tpath, (mtime, size, result) in (data.get("last_ts") or {}).items():
+            # stamps must be tuples: the parsers compare against (mtime, size)
+            dict.__setitem__(cache, tpath, ((mtime, size), result))
+        for tpath, state in (data.get("turns") or {}).items():
+            state["stamp"] = tuple(state["stamp"])
+            dict.__setitem__(cache, ("turns", tpath), state)
+    except (OSError, ValueError, TypeError, KeyError, AttributeError):
+        cache.clear()
+    cache.dirty = False
+    return cache
+
+
+def save_live_cache(cache, path=None):
+    """Atomic write of the entries whose transcript still exists. Never raises."""
+    path = path or live_cache_path()
+    last_ts, turns = {}, {}
+    for key, value in list(cache.items()):
+        if isinstance(key, tuple):
+            if key[0] == "turns" and os.path.exists(key[1]):
+                turns[key[1]] = value
+        elif os.path.exists(key):
+            last_ts[key] = [value[0][0], value[0][1], value[1]]
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps({"last_ts": last_ts, "turns": turns}))
+        os.replace(tmp, path)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return
+    cache.dirty = False
+
+
 def merge_abbrev_drift(prev, stored, new):
     """
     abbrevs_prev for a recompute: remember the label a repo had before it

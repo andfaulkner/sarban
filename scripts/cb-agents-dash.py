@@ -2705,15 +2705,19 @@ def queued_row(entry, parent=None, indent=0, orphan=False):
     cat = entry.get("category") or ""
     name = f"[{cat}] {entry.get('name', '')}" if cat else entry.get("name", "")
     error = entry.get("error") or ""
+    paused = bool(entry.get("paused"))
+    after = _helper.entry_parents(entry)
     if parent is not None:
         indent = (parent.get("indent") or 0) + 1
     return {
         "kind": ROW_QUEUED, "id": f"queued:{entry['id']}", "qid": entry["id"],
-        "after": entry["after"], "backend": entry.get("backend", "claude"),
+        "after": after, "after_primary": after[0], "paused": paused,
+        "backend": entry.get("backend", "claude"),
         "category": cat, "name": name, "full_name": name,
         "prompt": entry["prompt"], "error": error, "orphan": orphan,
         "selectable": True, "indent": indent,
-        "state": "failed" if error else "queued", "date_display": "",
+        "state": "failed" if error else "paused" if paused else "queued",
+        "date_display": "",
         "age": "", "run": "", "mem": "", "pinned": False, "current": False,
         "group_name": "", "prs": [],
     }
@@ -2728,7 +2732,7 @@ def attach_queued_rows(rows, queue, known_ids=()):
         return rows
     by_after = {}
     for entry in queue:
-        by_after.setdefault(entry["after"], []).append(entry)
+        by_after.setdefault(entry["after"][0], []).append(entry)
     seen = set()
     out = []
 
@@ -2755,7 +2759,7 @@ def attach_queued_rows(rows, queue, known_ids=()):
         emit(row, by_after.get(row["id"], []))
     queued_ids = {e["id"] for e in queue}
     for entry in queue:
-        after = entry["after"]
+        after = entry["after"][0]
         if entry["id"] in seen or after in known_ids:
             continue
         if after.startswith("queued:") and after[len("queued:"):] in queued_ids:
@@ -3800,6 +3804,13 @@ def prompt_label(intent, category=""):
     return f"[{category}] {line}" if category else line
 
 
+def strip_category_prefix(prompt):
+    """The prompt as sent to the agent: leading image markers and the
+    "[CAT] " prefix (which only names the job) removed."""
+    prompt = re.sub(r"^\s*(?:\[image: [^\]\n]+\]\s*)+", "", prompt, count=1)
+    return re.sub(r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", prompt, count=1)
+
+
 def apply_name_display(rows, mode):
     """In "prompt" mode relabel job rows with prompt_label, keeping the stored name in given_name."""
     if mode != "prompt":
@@ -4275,6 +4286,7 @@ STATE_COLORS = {
     "idle": C_DEFAULT,
     "stale": C_DIM,
     "queued": C_DIM,
+    "paused": C_YELLOW,
 }
 
 # Per-category colour for the Category column; categories not listed here
@@ -5700,8 +5712,10 @@ def queued_row_parts(row, width):
     label = (DEVIN_GLYPH + " " if row.get("backend") == "devin" else "") + row["name"]
     if row.get("error"):
         tail = "  · " + row["error"]
+    elif len(row["after"]) > 1:
+        tail = f"  · also after {len(row['after']) - 1} more"
     elif row.get("orphan"):
-        tail = f"  · after {row['after'][:8]} (job not found)"
+        tail = f"  · after {row['after_primary'][:8]} (job not found)"
     else:
         tail = ""
     used = display_width(prefix) + display_width(state_text) + display_width(label)
@@ -6292,11 +6306,20 @@ def job_action_entries(row, n_selected):
     if kind == ROW_QUEUED:
         return [
             ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
-            ("View queued prompt", "i", "_action_view_prompt", ()),
+            ("View queued prompt", "v", "_peek_job", ()),
+            ("Edit queued prompt…", "i", "_action_view_prompt", ()),
+            ("Rename queued job…", "Ctrl-R", "_action_rename", ()),
+            ("Pause / resume", "p", "_action_pin", ()),
+            ("Switch backend (Claude ↔ Devin)", "B", "_action_queued_backend", ()),
+            ("Move up among siblings", "<", "_action_move", (-1,)),
+            ("Move down among siblings", ">", "_action_move", (1,)),
+            ("Nest under the sibling above", "}", "_action_queued_nest", ()),
+            ("Un-nest to the parent's level", "{", "_action_queued_unnest", ()),
             ("Queue a Devin session after this one…", "A",
              "_action_queue_after_devin", ()),
             ("Queue a Claude job after this one…", "Ctrl-Alt-A",
              "_action_queue_after", ()),
+            ("Chain editor…", "C", "_action_chain_editor", ()),
             ("Remove from queue", "x", "_action_kill", ()),
         ]
     tier = [
@@ -6353,6 +6376,7 @@ def job_action_entries(row, n_selected):
             "Run a Claude job after this one…", "Ctrl-Alt-A",
             "_action_queue_after", (),
         ))
+        entries.append(("Chain editor…", "C", "_action_chain_editor", ()))
     entries.extend(tier)
     entries.append((
         "New group from this chain…" if is_chain else "New group from this job…",
@@ -6562,6 +6586,8 @@ class Dashboard:
         self._enable_bracketed_paste()
 
         self._init_jira()
+        self._ts_cache = _helper.load_live_cache()
+        self._live_cache_path = _helper.live_cache_path()
         self.reload(force_devin=select_id.startswith(DEVIN_LATEST))
         self._await_live_map()
         if select_id:
@@ -10424,7 +10450,7 @@ class Dashboard:
             return
         row = self.rows[self.cursor]
         if not row.get("selectable") or row["kind"] in (
-            ROW_PR_JOB, ROW_JOB_PR, ROW_GROUP_HEADER, ROW_QUEUED
+            ROW_PR_JOB, ROW_JOB_PR, ROW_GROUP_HEADER
         ):
             return
         rid = row["id"]
@@ -10624,7 +10650,7 @@ class Dashboard:
             return
         row = self.rows[self.cursor]
         if row["kind"] == ROW_QUEUED:
-            self._select_by_id(row["after"])
+            self._select_by_id(row["after_primary"])
         elif row["kind"] == ROW_JOB_PR:
             self._set_job_prs_expanded(row["job_id"], False)
         elif row["kind"] in JOB_ROW_KINDS and row.get("prs_expanded"):
@@ -10774,7 +10800,7 @@ class Dashboard:
             return
         _helper.remove_queue_entry(self.jobs_dir, row["qid"])
         self.reload()
-        self._select_by_id(row["after"])
+        self._select_by_id(row["after_primary"])
         self.flash_msg = f"Removed queued job: {row['name']}"
 
     def _open_job_pr(self, row):
@@ -10793,7 +10819,7 @@ class Dashboard:
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._view_thread(row)
         elif row["kind"] == ROW_QUEUED:
-            self._action_view_prompt()
+            self._view_queued_prompt(row)
 
     def _view_thread(self, row):
         """
@@ -12236,7 +12262,7 @@ class Dashboard:
             return list(self.selected)
         if self.rows and self.rows[self.cursor].get("selectable"):
             row = self.rows[self.cursor]
-            if row["kind"] in (ROW_JOB_PR, ROW_GROUP_HEADER, ROW_QUEUED):
+            if row["kind"] in (ROW_JOB_PR, ROW_GROUP_HEADER):
                 return []
             if row["kind"] == ROW_CHAIN_HEADER:
                 return row.get("step_ids", [])
@@ -12283,7 +12309,10 @@ class Dashboard:
         (cursor or selected) always pulls in every step of its chain —
         chains can only be pinned/tiered/marked current as a whole, never
         one step at a time."""
-        ids = self._resolve_ids(self._get_action_ids())
+        ids = [
+            i for i in self._resolve_ids(self._get_action_ids())
+            if not i.startswith("queued:")
+        ]
         expanded = []
         for i in ids:
             expanded.extend(self._chain_ids_for_step(i))
@@ -12494,12 +12523,7 @@ class Dashboard:
         # Claude does not.
         stripped_prompt = prompt
         if cat:
-            stripped_prompt = re.sub(
-                r"^\s*(?:\[image: [^\]\n]+\]\s*)+", "", prompt, count=1
-            )
-            stripped_prompt = re.sub(
-                r"^\[([A-Za-z][A-Za-z0-9-]*)\]\s*", "", stripped_prompt, count=1
-            )
+            stripped_prompt = strip_category_prefix(prompt)
         if after:
             final_prompt, images = prompt_with_attachments(stripped_prompt)
             self._enqueue_after(
