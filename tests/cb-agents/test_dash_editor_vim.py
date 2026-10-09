@@ -69,7 +69,7 @@ class TestMotions(unittest.TestCase):
         self.assertEqual(run("abc\nde", "lll", 0)[:2], ("abc\nde", 2))
         self.assertEqual(run("abc\nde", "hhh", 2)[1], 0)
         self.assertEqual(run("abc\nde", "j", 2)[1], 5)
-        self.assertEqual(run("abc\nde", "jk", 2)[1], 1)
+        self.assertEqual(run("abc\nde", "jk", 2)[1], 2)
         self.assertEqual(run("ab", " ", 0)[1], 1)
 
     def test_words(self):

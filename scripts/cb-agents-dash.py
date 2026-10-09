@@ -833,6 +833,13 @@ _VIM_REMAP_WINDOW = 1.0
 _VIM_INDENT = "  "
 
 
+_VIM_CASE_OPS = ("gu", "gU", "g~")
+_VIM_NORMAL_PREFIX = "\"mq@`'zZ[]"
+_VIM_VISUAL_PREFIX = "\"m`'z"
+_VIM_EOL = 1 << 30
+_VIM_MOTION_KEYS = "hjkl wWeEbB0$^GgfFtT;,\x7f{}"
+
+
 def _vim_class(c, big=False):
     if c.isspace():
         return 0
@@ -841,41 +848,100 @@ def _vim_class(c, big=False):
     return 1 if (c.isalnum() or c == "_") else 2
 
 
-def vim_word_forward(buf, cur, big=False):
+def vim_word_forward(buf, cur, big=False, eol=False):
+    """vim fwd_word(). eol=True is operator-pending on the last count: stop at end of
+    line / at the next line start the way vim does for dw / d2w."""
     n = len(buf)
     if cur >= n:
         return n
-    c = _vim_class(buf[cur], big)
-    i = cur
-    if c:
-        while i < n and _vim_class(buf[i], big) == c:
+    sclass = _vim_class(buf[cur], big)
+    i = cur + 1
+    if i >= n:
+        return n
+    if eol and (buf[i - 1] == "\n" or buf[i] == "\n"):
+        return i
+    if sclass != 0:
+        while i < n and _vim_class(buf[i], big) == sclass:
             i += 1
+            if i >= n:
+                return n
+            if eol and buf[i] == "\n":
+                return i
     while i < n and _vim_class(buf[i], big) == 0:
+        if buf[i] == "\n" and (i == 0 or buf[i - 1] == "\n"):
+            break
         i += 1
+        if i >= n:
+            return n
+        if eol and (buf[i - 1] == "\n" or buf[i] == "\n"):
+            return i
     return i
 
 
 def vim_word_end(buf, cur, big=False):
+    """vim end_word(). Returns n when it ran off the end (caller clamps)."""
     n = len(buf)
+    if cur >= n:
+        return n
+    sclass = _vim_class(buf[cur], big)
     i = cur + 1
-    while i < n and _vim_class(buf[i], big) == 0:
-        i += 1
-    if i >= n:
-        return max(0, n - 1)
-    c = _vim_class(buf[i], big)
-    while i + 1 < n and _vim_class(buf[i + 1], big) == c:
-        i += 1
-    return i
+    if i < n and sclass != 0 and _vim_class(buf[i], big) == sclass:
+        while i < n and _vim_class(buf[i], big) == sclass:
+            i += 1
+    else:
+        while i < n and _vim_class(buf[i], big) == 0:
+            i += 1
+        if i >= n:
+            return n
+        c = _vim_class(buf[i], big)
+        while i < n and _vim_class(buf[i], big) == c:
+            i += 1
+    return i - 1
 
 
 def vim_word_back(buf, cur, big=False):
-    i = cur - 1
-    while i > 0 and _vim_class(buf[i], big) == 0:
-        i -= 1
-    if i < 0:
+    """vim bck_word(): empty lines count as words."""
+    n = len(buf)
+    if cur <= 0:
         return 0
-    c = _vim_class(buf[i], big)
-    while i > 0 and _vim_class(buf[i - 1], big) == c:
+
+    def cls(i):
+        return 0 if i >= n else _vim_class(buf[i], big)
+
+    i = cur - 1
+    while cls(i) == 0:
+        if buf[i] == "\n" and (i == 0 or buf[i - 1] == "\n"):
+            return i
+        if i == 0:
+            return 0
+        i -= 1
+    c = cls(i)
+    while i > 0 and cls(i - 1) == c:
+        i -= 1
+    return i
+
+
+def vim_word_end_back(buf, cur, big=False):
+    """vim bckend_word() for ge / gE (inclusive motion)."""
+    n = len(buf)
+    if cur <= 0:
+        return 0
+
+    def cls(i):
+        return 0 if i >= n else _vim_class(buf[i], big)
+
+    sclass = cls(cur)
+    i = cur - 1
+    if sclass != 0:
+        while cls(i) == sclass:
+            if i == 0:
+                return 0
+            i -= 1
+    while cls(i) == 0:
+        if buf[i] == "\n" and (i == 0 or buf[i - 1] == "\n"):
+            break
+        if i == 0:
+            return 0
         i -= 1
     return i
 
@@ -886,6 +952,71 @@ def _vim_first_nonblank(buf, cur):
     while i < le and buf[i] in " \t":
         i += 1
     return i if i < le else max(ls, le - 1)
+
+
+def _vim_lines(buf):
+    """[(start, end)] per line; end is the offset of its newline (or len)."""
+    out, s = [], 0
+    while True:
+        e = buf.find("\n", s)
+        if e < 0:
+            out.append((s, len(buf)))
+            return out
+        out.append((s, e))
+        s = e + 1
+
+
+def vim_paragraph_motion(buf, cur, count, forward):
+    """vim findpar() for } / {: (target, kind) or None when the count can't be met."""
+    lines = _vim_lines(buf)
+    last = len(lines) - 1
+    curr = buf.count("\n", 0, cur)
+    step = 1 if forward else -1
+    for left in range(count - 1, -1, -1):
+        did_skip, first = False, True
+        while True:
+            s, e = lines[curr]
+            if e > s:
+                did_skip = True
+            if not first and did_skip and e == s:
+                break
+            nxt = curr + step
+            if nxt < 0 or nxt > last:
+                if left:
+                    return None
+                break
+            curr, first = nxt, False
+    s, e = lines[curr]
+    if forward and curr == last and e > s:
+        return e - 1, "incl"
+    return s, "excl"
+
+
+def _vim_paragraph_object(buf, cur, around):
+    lines = _vim_lines(buf)
+    last = len(lines) - 1
+
+    def blank(i):
+        return not buf[lines[i][0]:lines[i][1]].strip()
+
+    idx = buf.count("\n", 0, cur)
+    kind = blank(idx)
+    first = last_i = idx
+    while first > 0 and blank(first - 1) == kind:
+        first -= 1
+    while last_i < last and blank(last_i + 1) == kind:
+        last_i += 1
+    if around:
+        j = last_i + 1
+        if j <= last:
+            kind2 = blank(j)
+            while j < last and blank(j + 1) == kind2:
+                j += 1
+            last_i = j
+        elif not kind:
+            while first > 0 and blank(first - 1):
+                first -= 1
+    return lines[first][0], lines[last_i][1], True
 
 
 def _vim_word_object(buf, cur, around, big, count):
@@ -909,23 +1040,37 @@ def _vim_word_object(buf, cur, around, big, count):
     e = run_end(cur)
     if not around:
         for _ in range(count - 1):
-            if e < le:
-                e = run_end(e)
-        return s, e
-    if cls(cur) == 0:
-        if e < le:
+            if e >= le:
+                return None
             e = run_end(e)
         return s, e
-    if e < le and cls(e) == 0:
+    on_word = cls(cur) != 0
+    trailing = False
+    if on_word:
+        trailing = e < le and cls(e) == 0
+        if trailing:
+            e = run_end(e)
+    elif e < le:
         e = run_end(e)
-    else:
-        while s > ls and cls(s - 1) == 0:
-            s -= 1
+    elif count > 1:
+        return None
     for _ in range(count - 1):
-        if e < le:
+        if e >= le:
+            return None
+        if cls(e) == 0:
             e = run_end(e)
-        if e < le and cls(e) == 0:
+            if e >= le:
+                return None
+        e = run_end(e)
+        trailing = on_word and e < le and cls(e) == 0
+        if trailing:
             e = run_end(e)
+    if on_word and not trailing:
+        t = s
+        while t > ls and cls(t - 1) == 0:
+            t -= 1
+        if t > ls:
+            s = t
     return s, e
 
 
@@ -972,7 +1117,9 @@ def _vim_bracket_object(buf, cur, pair, around):
                 depth -= 1
             i -= 1
         if s < 0:
-            return None
+            s = buf.find(op, cur, line_end(buf, cur))
+            if s < 0:
+                return None
     depth, e = 0, -1
     for i in range(s + 1, n):
         if buf[i] == op:
@@ -988,14 +1135,18 @@ def _vim_bracket_object(buf, cur, pair, around):
 
 
 def vim_text_object(buf, cur, around, obj, count=1):
-    """(start, end) half-open range of a vim text object, or None."""
+    """(start, end, linewise) half-open range of a vim text object, or None."""
     if obj in ("w", "W"):
-        return _vim_word_object(buf, cur, around, obj == "W", count)
-    if obj in ('"', "'", "`"):
-        return _vim_quote_object(buf, cur, obj, around)
-    if obj in _VIM_BRACKETS:
-        return _vim_bracket_object(buf, cur, _VIM_BRACKETS[obj], around)
-    return None
+        rng = _vim_word_object(buf, cur, around, obj == "W", count)
+    elif obj in ('"', "'", "`"):
+        rng = _vim_quote_object(buf, cur, obj, around)
+    elif obj in _VIM_BRACKETS:
+        rng = _vim_bracket_object(buf, cur, _VIM_BRACKETS[obj], around)
+    elif obj == "p":
+        return _vim_paragraph_object(buf, cur, around)
+    else:
+        return None
+    return None if rng is None else (rng[0], rng[1], False)
 
 
 class VimEditor:
@@ -1023,6 +1174,13 @@ class VimEditor:
         self.anchor = 0
         self.remap_pending = None
         self.remap_time = 0.0
+        self.want = None
+        self._next_want = None
+        self._last_cur = cur
+        self._typed = ""
+        self._ins_count = None
+        self._black_hole = False
+        self._keep_black_hole = False
         self._insert_snap = False
         self._rec = None
         self._replaying = False
@@ -1044,7 +1202,8 @@ class VimEditor:
             self.cur = 0
             return
         ls, le = line_start(self.buf, self.cur), line_end(self.buf, self.cur)
-        self.cur = min(self.cur, max(ls, le - 1))
+        top = le if self.mode in ("visual", "vline") else max(ls, le - 1)
+        self.cur = min(self.cur, top)
 
     def selection(self):
         if self.mode not in ("visual", "vline"):
@@ -1053,6 +1212,10 @@ class VimEditor:
         return s, e
 
     def insert_text(self, text):
+        if not self.multiline:
+            text = text.replace("\n", "")
+            if not text:
+                return
         if self.mode != "insert" or not self._insert_snap:
             self._snap()
             self._insert_snap = self.mode == "insert"
@@ -1062,8 +1225,10 @@ class VimEditor:
                 return
         self.buf = self.buf[:self.cur] + text + self.buf[self.cur:]
         self.cur += len(text)
-        if self._rec is not None and self.mode == "insert":
-            self._rec[1] += text
+        if self.mode == "insert":
+            self._typed += text
+            if self._rec is not None:
+                self._rec[1] += text
 
     def begin_edit(self):
         if self.mode == "insert" and not self._insert_snap:
@@ -1075,12 +1240,23 @@ class VimEditor:
         self.buf, self.cur = buf, cur
 
     def feed(self, key):
+        res = self._feed(key)
+        self._last_cur = self.cur
+        return res
+
+    def _feed(self, key):
         if self.mode == "insert":
             if key == "\x1b":
                 self._escape_insert()
+            elif key == "\x7f":
+                self._insert_backspace()
+            elif key == "\x17":
+                self._insert_delete_word()
             else:
                 self.insert_text(key)
             return None
+        if self.cur != self._last_cur:
+            self.want = None
         if key == "\x1b":
             if self.pending:
                 self.pending = ""
@@ -1091,6 +1267,8 @@ class VimEditor:
                 return None
             return "cancel"
         self.pending += key
+        self._next_want = None
+        self._keep_black_hole = False
         if self.mode == "normal":
             res = self._normal(self.pending)
         else:
@@ -1098,10 +1276,35 @@ class VimEditor:
         if res is _VIM_WAIT:
             return None
         self.pending = ""
+        self.want = self._next_want
+        if not self._keep_black_hole:
+            self._black_hole = False
         self.clamp_normal()
         return res
 
     # ── insert mode ───────────────────────────────────────────────────
+
+    def _untype(self, k):
+        self._typed = self._typed[:max(0, len(self._typed) - k)]
+        if self._rec is not None and self._rec[1]:
+            self._rec[1] = self._rec[1][:max(0, len(self._rec[1]) - k)]
+
+    def _insert_backspace(self):
+        self.begin_edit()
+        self.remap_pending = None
+        if self.cur <= 0:
+            return
+        self.buf = self.buf[:self.cur - 1] + self.buf[self.cur:]
+        self.cur -= 1
+        self._untype(1)
+
+    def _insert_delete_word(self):
+        self.begin_edit()
+        self.remap_pending = None
+        buf, cur = delete_word_left(self.buf, self.cur)
+        removed = self.cur - cur
+        self.buf, self.cur = buf, cur
+        self._untype(removed)
 
     def _try_remap(self, ch):
         now = time.monotonic()
@@ -1112,8 +1315,7 @@ class VimEditor:
                 and self.cur > 0 and self.buf[self.cur - 1] == pend:
             self.buf = self.buf[:self.cur - 1] + self.buf[self.cur:]
             self.cur -= 1
-            if self._rec is not None:
-                self._rec[1] = self._rec[1][:-1]
+            self._untype(1)
             if self.undo and self.undo[-1][0] == self.buf:
                 self.undo.pop()
             self._escape_insert()
@@ -1121,6 +1323,7 @@ class VimEditor:
         if any(k[0] == ch for k in self.remaps):
             self.buf = self.buf[:self.cur] + ch + self.buf[self.cur:]
             self.cur += 1
+            self._typed += ch
             if self._rec is not None:
                 self._rec[1] += ch
             self.remap_pending = ch
@@ -1128,7 +1331,24 @@ class VimEditor:
             return True
         return False
 
+    def _repeat_counted_insert(self):
+        if self._ins_count is None or not self._typed:
+            return
+        kind, cnt = self._ins_count
+        typed = self._typed
+        for _ in range(cnt - 1):
+            b = self.buf
+            if kind in "oO" and self.multiline:
+                le = line_end(b, self.cur)
+                self.buf = b[:le] + "\n" + typed + b[le:]
+                self.cur = le + 1 + len(typed)
+            else:
+                self.buf = b[:self.cur] + typed + b[self.cur:]
+                self.cur += len(typed)
+
     def _escape_insert(self):
+        self._repeat_counted_insert()
+        self._ins_count = None
         self.mode = "normal"
         self.remap_pending = None
         self._insert_snap = False
@@ -1143,6 +1363,8 @@ class VimEditor:
         self.mode = "insert"
         self._insert_snap = snapped
         self.remap_pending = None
+        self._typed = ""
+        self._ins_count = None
 
     # ── undo / registers ──────────────────────────────────────────────
 
@@ -1153,6 +1375,8 @@ class VimEditor:
         self.redo.clear()
 
     def _set_reg(self, text, linewise):
+        if self._black_hole:
+            return
         if not self.multiline:
             text, linewise = text.replace("\n", ""), False
         self.register, self.register_linewise = text, linewise
@@ -1165,6 +1389,9 @@ class VimEditor:
         else:
             self.last_change = (keys, "")
             self._rec = None
+
+    def _record_visual(self, meta, keys):
+        self._record(("\x00visual",) + meta + (keys,))
 
     # ── motions ───────────────────────────────────────────────────────
 
@@ -1198,6 +1425,29 @@ class VimEditor:
                 return None
         return (p if kind == "F" else p + 1), "excl"
 
+    def _vertical(self, k, cnt, vis):
+        b, c = self.buf, self.cur
+        ls = line_start(b, c)
+        want = self.want if self.want is not None else c - ls
+        t_ls = ls
+        for _ in range(cnt):
+            if k == "j":
+                e = line_end(b, t_ls)
+                if e >= len(b):
+                    break
+                t_ls = e + 1
+            else:
+                if t_ls == 0:
+                    break
+                t_ls = line_start(b, t_ls - 1)
+        self._next_want = want
+        if t_ls == ls:
+            return c
+        t_le = line_end(b, t_ls)
+        if want >= _VIM_EOL and vis:
+            return t_le
+        return min(t_ls + want, max(t_ls, t_le - 1))
+
     def _motion(self, m, count, op):
         """(target, kind) with kind in excl/incl/line, or None if invalid."""
         b, c = self.buf, self.cur
@@ -1205,23 +1455,18 @@ class VimEditor:
         ls, le = line_start(b, c), line_end(b, c)
         cnt = count or 1
         k = m[0]
+        vis = self.mode in ("visual", "vline")
         if k == "h" or k == "\x7f":
             return max(ls, c - cnt), "excl"
         if k in "l ":
-            return min(c + cnt, le if op else max(ls, le - 1)), "excl"
+            return min(c + cnt, le if (op or vis) else max(ls, le - 1)), "excl"
         if k in "jk":
-            t = c
-            for _ in range(cnt):
-                t = line_down(b, t) if k == "j" else line_up(b, t)
-            return t, "line"
+            return self._vertical(k, cnt, vis), "line"
         if k in "wW":
             big = k == "W"
             t = c
             for i in range(cnt):
-                prev = t
-                t = vim_word_forward(b, t, big)
-                if op and i == cnt - 1 and "\n" in b[prev:t]:
-                    t = line_end(b, prev)
+                t = vim_word_forward(b, t, big, eol=bool(op) and i == cnt - 1)
             return t, "excl"
         if k in "eE":
             t = c
@@ -1233,23 +1478,38 @@ class VimEditor:
             for _ in range(cnt):
                 t = vim_word_back(b, t, k == "B")
             return t, "excl"
+        if m in ("ge", "gE"):
+            t = c
+            for _ in range(cnt):
+                t = vim_word_end_back(b, t, m == "gE")
+            return t, "incl"
         if k == "0":
             return ls, "excl"
         if k == "$":
-            return (le if op else max(ls, le - 1)), "excl"
+            t_ls = ls
+            for i in range(cnt - 1):
+                e = line_end(b, t_ls)
+                if e >= n:
+                    if i == 0:
+                        return None
+                    break
+                t_ls = e + 1
+            t_le = line_end(b, t_ls)
+            self._next_want = _VIM_EOL
+            return (t_le if (op or vis) else max(t_ls, t_le - 1)), "excl"
         if k == "^":
             return _vim_first_nonblank(b, c), "excl"
-        if k == "G":
-            if count is None:
-                return line_start(b, n), "line"
-            return self._line_number_start(count), "line"
-        if k == "g" and m == "gg":
-            return self._line_number_start(count or 1), "line"
+        if k == "G" or m == "gg":
+            if k == "G":
+                pos = line_start(b, n) if count is None else self._line_number_start(count)
+            else:
+                pos = self._line_number_start(count or 1)
+            return (pos if op else _vim_first_nonblank(b, pos)), "line"
+        if k in "{}":
+            return vim_paragraph_motion(b, c, cnt, k == "}")
         if k in "fFtT" and len(m) == 2:
-            res = self._find(k, m[1], cnt)
-            if res is not None:
-                self.last_find = (k, m[1])
-            return res
+            self.last_find = (k, m[1])
+            return self._find(k, m[1], cnt)
         if k in ";,":
             if not self.last_find:
                 return None
@@ -1284,14 +1544,31 @@ class VimEditor:
             return min(c, t), max(c, t), True
         lo, hi = min(c, t), max(c, t)
         if kind == "incl":
-            hi = min(len(b), hi + 1)
+            return lo, min(len(b), hi + 1), False
+        if hi > lo and b[hi - 1] == "\n":
+            in_indent = not b[line_start(b, lo):lo].strip(" \t")
+            return lo, hi - 1, in_indent
         return lo, hi, False
 
     # ── operators ─────────────────────────────────────────────────────
 
-    def _apply_op(self, op, s, e, linewise):
+    def _apply_op(self, op, s, e, linewise, visual=False):
         b = self.buf
         n = len(b)
+        if op in _VIM_CASE_OPS:
+            if linewise:
+                s, e = line_start(b, s), line_end(b, e)
+            seg = b[s:e]
+            seg = seg.lower() if op == "gu" else (
+                seg.upper() if op == "gU" else seg.swapcase())
+            self._snap()
+            self.buf = b[:s] + seg + b[e:]
+            self.cur = s
+            return
+        if (op == "d" and not linewise and not visual and "\n" in b[s:e]
+                and not b[line_start(b, s):s].strip(" \t")
+                and not b[e:line_end(b, e - 1)].strip(" \t")):
+            e, linewise = e - 1, True
         if linewise:
             s, e = line_start(b, s), line_end(b, e)
             if op == "c":
@@ -1329,38 +1606,49 @@ class VimEditor:
         if op == "c":
             self._begin_insert(True)
 
-    def _indent_lines(self, first, last, dedent):
+    def _indent_lines(self, first, last, dedent, times=1):
         b = self.buf
         s = line_start(b, first)
         lines = b[s:line_end(b, last)].split("\n")
-        out = []
-        for ln in lines:
-            if dedent:
-                if ln.startswith("\t"):
-                    ln = ln[1:]
-                else:
-                    strip = len(ln) - len(ln.lstrip(" "))
-                    ln = ln[min(strip, len(_VIM_INDENT)):]
-            elif ln:
-                ln = _VIM_INDENT + ln
-            out.append(ln)
+        for _ in range(times):
+            out = []
+            for ln in lines:
+                if dedent:
+                    if ln.startswith("\t"):
+                        ln = ln[1:]
+                    else:
+                        strip = len(ln) - len(ln.lstrip(" "))
+                        ln = ln[min(strip, len(_VIM_INDENT)):]
+                elif ln:
+                    ln = _VIM_INDENT + ln
+                out.append(ln)
+            lines = out
         self._snap()
-        self.buf = b[:s] + "\n".join(out) + b[line_end(b, last):]
+        self.buf = b[:s] + "\n".join(lines) + b[line_end(b, last):]
         self.cur = _vim_first_nonblank(self.buf, s)
 
-    def _join(self, count):
+    def _join(self, count, spaces=True):
+        snapped = False
         for _ in range(max(1, count - 1)):
             b = self.buf
             le = line_end(b, self.cur)
             if le >= len(b):
                 return
+            if not snapped:
+                self._snap()
+                snapped = True
+            if not spaces:
+                self.buf = b[:le] + b[le + 1:]
+                self.cur = le
+                continue
             j = le + 1
             while j < len(b) and b[j] in " \t":
                 j += 1
-            blank_next = j >= len(b) or b[j] == "\n"
-            space = "" if blank_next or le == line_start(b, le) else " "
-            self._snap()
-            self.buf = b[:le] + space + b[j:]
+            no_space = (
+                j >= len(b) or b[j] in "\n)"
+                or le == line_start(b, le) or b[le - 1] in " \t"
+            )
+            self.buf = b[:le] + ("" if no_space else " ") + b[j:]
             self.cur = le
 
     # ── normal mode ───────────────────────────────────────────────────
@@ -1377,6 +1665,13 @@ class VimEditor:
         if not rest:
             return _VIM_WAIT
         k = rest[0]
+        if k in _VIM_NORMAL_PREFIX:
+            if len(rest) < 2:
+                return _VIM_WAIT
+            if k == '"':
+                self._black_hole = rest[1] == "_"
+                self._keep_black_hole = True
+            return None
         if k in "dcy><":
             return self._normal_operator(p, k, c1, rest[1:])
         cnt = c1 or 1
@@ -1385,9 +1680,17 @@ class VimEditor:
         if k == "g":
             if len(rest) < 2:
                 return _VIM_WAIT
-            if rest != "gg":
+            g2 = rest[:2]
+            if g2 in _VIM_CASE_OPS:
+                return self._normal_operator(p, g2, c1, rest[2:])
+            if g2 == "gJ":
+                if self.multiline:
+                    self._join(max(2, cnt), spaces=False)
+                    self._record(p)
                 return None
-        if k in "hjkl wWeEbB0$^GgfFtT;,\x7f":
+            if g2 not in ("gg", "ge", "gE"):
+                return None
+        if k in _VIM_MOTION_KEYS:
             t = self._motion(rest, c1, False)
             if t is None:
                 return None
@@ -1422,18 +1725,49 @@ class VimEditor:
             self.buf, self.cur = self.redo.pop()
             return None
         if k == ".":
-            self._repeat()
+            self._repeat(c1)
             return None
         return self._normal_edit(p, k, c1, cnt, rest)
 
-    def _repeat(self):
+    def _repeat(self, count=None):
         if not self.last_change:
             return
         keys, ins = self.last_change
+        if isinstance(keys, tuple):
+            self._repeat_visual(keys, ins)
+            return
+        if count:
+            keys = str(count) + keys.lstrip("0123456789")
+            self.last_change = (keys, ins)
         self.pending = ""
         self._replaying = True
         try:
             for ch in keys:
+                self.feed(ch)
+            if self.mode == "insert":
+                if ins:
+                    self.insert_text(ins)
+                self.feed("\x1b")
+        finally:
+            self._replaying = False
+
+    def _repeat_visual(self, keys, ins):
+        _, mode, nlines, ncols, opkeys = keys
+        b, c = self.buf, self.cur
+        lines = _vim_lines(b)
+        ts, te = lines[min(b.count("\n", 0, c) + nlines, len(lines) - 1)]
+        if mode == "vline":
+            self.cur = min(ts + c - line_start(b, c), max(ts, te - 1))
+        elif nlines == 0:
+            self.cur = min(c + ncols, line_end(b, c))
+        else:
+            self.cur = min(ts + ncols, te)
+        self.anchor = c
+        self.mode = mode
+        self.pending = ""
+        self._replaying = True
+        try:
+            for ch in opkeys:
                 self.feed(ch)
             if self.mode == "insert":
                 if ins:
@@ -1451,9 +1785,15 @@ class VimEditor:
                 return None
             self._apply_op("d", c, min(le, c + cnt), False)
             self._record(p)
+        elif k == "X":
+            d = min(cnt, c - ls)
+            if d <= 0:
+                return None
+            self._apply_op("d", c - d, c, False)
+            self._record(p)
         elif k == "r":
             ch = rest[1]
-            if c + cnt > le:
+            if c + cnt > le or (ch == "\n" and not self.multiline):
                 return None
             self._snap()
             self.buf = b[:c] + ch * cnt + b[c + cnt:]
@@ -1465,23 +1805,18 @@ class VimEditor:
         elif k == "S":
             self._apply_op("c", c, c, True)
             self._record(p)
-        elif k == "i":
+        elif k in "iIaA":
+            if k == "I":
+                i = ls
+                while i < le and b[i] in " \t":
+                    i += 1
+                self.cur = i
+            elif k == "a":
+                self.cur = min(c + 1, le) if le > ls else c
+            elif k == "A":
+                self.cur = le
             self._begin_insert(False)
-            self._record(p)
-        elif k == "I":
-            i = ls
-            while i < le and b[i] in " \t":
-                i += 1
-            self.cur = i
-            self._begin_insert(False)
-            self._record(p)
-        elif k == "a":
-            self.cur = min(c + 1, le) if le > ls else c
-            self._begin_insert(False)
-            self._record(p)
-        elif k == "A":
-            self.cur = le
-            self._begin_insert(False)
+            self._ins_count = (k, cnt) if cnt > 1 else None
             self._record(p)
         elif k in "oO":
             self._snap()
@@ -1495,6 +1830,7 @@ class VimEditor:
             else:
                 self.cur = le if k == "o" else ls
             self._begin_insert(True)
+            self._ins_count = (k, cnt) if cnt > 1 else None
             self._record(p)
         elif k in "pP":
             self._paste(k, cnt)
@@ -1524,7 +1860,7 @@ class VimEditor:
         ls, le = line_start(b, c), line_end(b, c)
         self._snap()
         if self.register_linewise:
-            body = reg.rstrip("\n")
+            body = reg[:-1] if reg.endswith("\n") else reg
             if k == "p":
                 ins = ("\n" + body) * cnt
                 self.buf = b[:le] + ins + b[le:]
@@ -1537,7 +1873,7 @@ class VimEditor:
         pos = c + 1 if (k == "p" and le > ls) else c
         ins = reg * cnt
         self.buf = b[:pos] + ins + b[pos:]
-        self.cur = pos + len(ins) - 1
+        self.cur = pos if "\n" in ins else pos + len(ins) - 1
 
     def _normal_operator(self, p, op, c1, tail):
         j = 0
@@ -1550,22 +1886,24 @@ class VimEditor:
             return _VIM_WAIT
         count = (c1 or 1) * (c2 or 1) if (c1 or c2) else None
         b, c = self.buf, self.cur
-        if mot == op:
+        if mot == op[-1]:
             first = c
             last = c
+            if (count or 1) > 1 and line_start(b, line_down(b, c)) == line_start(b, c):
+                return None
             for _ in range((count or 1) - 1):
                 nxt = line_down(b, last)
                 if line_start(b, nxt) == line_start(b, last):
                     break
                 last = nxt
-            if op in "><":
+            if op in (">", "<"):
                 self._indent_lines(first, last, op == "<")
             else:
                 self._apply_op(op, first, last, True)
             if op != "y":
                 self._record(p)
             return None
-        if op in "><":
+        if op in (">", "<"):
             return None
         if mot[0] in "ia":
             if len(mot) < 2:
@@ -1573,7 +1911,7 @@ class VimEditor:
             rng = vim_text_object(b, c, mot[0] == "a", mot[1], count or 1)
             if rng is None:
                 return None
-            self._apply_op(op, rng[0], rng[1], False)
+            self._apply_op(op, rng[0], rng[1], rng[2])
         else:
             if mot[0] in "fFtT" and len(mot) < 2:
                 return _VIM_WAIT
@@ -1596,20 +1934,42 @@ class VimEditor:
             return line_start(b, lo), line_end(b, hi), True
         return lo, min(len(b), hi + 1), False
 
+    def _visual_meta(self, lo, hi):
+        nlines = self.buf.count("\n", lo, hi)
+        if self.mode == "vline":
+            return (self.mode, nlines, 0)
+        ncols = hi - lo if nlines == 0 else hi - line_start(self.buf, hi)
+        return (self.mode, nlines, ncols)
+
     def _visual(self, p):
         c1, rest = self._split_count(p)
         if not rest:
             return _VIM_WAIT
         k = rest[0]
-        if k in "fFtTrgia" and len(rest) < 2:
+        if (k in _VIM_VISUAL_PREFIX or k in "fFtTrgia") and len(rest) < 2:
             return _VIM_WAIT
+        if k in _VIM_VISUAL_PREFIX:
+            if k == '"':
+                self._black_hole = rest[1] == "_"
+                self._keep_black_hole = True
+            return None
+        if k == "g":
+            g2 = rest[:2]
+            if g2 in _VIM_CASE_OPS:
+                k = g2[1]
+            elif g2 not in ("gg", "ge", "gE"):
+                return None
         b = self.buf
         if k in "ia":
             rng = vim_text_object(b, self.cur, k == "a", rest[1], c1 or 1)
             if rng is not None and rng[1] > rng[0]:
-                self.anchor, self.cur = rng[0], rng[1] - 1
+                if rng[2]:
+                    self.mode = "vline"
+                    self.anchor, self.cur = rng[0], line_start(b, rng[1])
+                else:
+                    self.anchor, self.cur = rng[0], rng[1] - 1
             return None
-        if k in "hjkl wWeEbB0$^GgfFtT;,\x7f":
+        if k in _VIM_MOTION_KEYS:
             t = self._motion(rest, c1, False)
             if t is not None:
                 self.cur = t[0]
@@ -1622,23 +1982,39 @@ class VimEditor:
             self.mode = "normal" if self.mode == target else target
             return None
         s, e, linewise = self._visual_range()
+        lo, hi = min(self.anchor, self.cur), max(self.anchor, self.cur)
+        meta = self._visual_meta(lo, hi)
+        ls_, le_ = line_start(b, lo), line_end(b, hi)
+        record = True
         if k in "dx":
             self.mode = "normal"
-            self._apply_op("d", s, e, linewise)
-        elif k == "y":
+            self._apply_op("d", s, e, linewise, visual=True)
+        elif k in "DX":
+            self.mode = "normal"
+            self._apply_op("d", ls_, le_, True)
+        elif k in "yY":
+            record = False
+            if k == "Y":
+                s, e, linewise = ls_, le_, True
             self.mode = "normal"
             self._apply_op("y", s, e, linewise)
             self.cur = s
         elif k in "cs":
             self.mode = "normal"
             self._apply_op("c", s, e, linewise)
+        elif k in "CSR":
+            self.mode = "normal"
+            self._apply_op("c", ls_, le_, True)
         elif k == "p":
             self._visual_paste(s, e, linewise)
         elif k == "r":
+            self.mode = "normal"
+            if rest[1] == "\n" and not self.multiline:
+                return None
             self._snap()
             rep = "".join(ch if ch == "\n" else rest[1] for ch in b[s:e])
             self.buf = b[:s] + rep + b[e:]
-            self.cur, self.mode = s, "normal"
+            self.cur = s
         elif k in "~uU":
             self._snap()
             seg = b[s:e]
@@ -1649,14 +2025,17 @@ class VimEditor:
         elif k in "<>":
             self.mode = "normal"
             self._indent_lines(s, max(s, e - 1) if not linewise else e,
-                               k == "<")
+                               k == "<", c1 or 1)
         elif k == "J":
             self.mode = "normal"
             if self.multiline:
                 self.cur = s
-                self._join(max(2, b.count("\n", s, e) + 1))
+                spanned = b.count("\n", lo, hi) + 1
+                self._join(max(2, spanned))
         else:
             return None
+        if record:
+            self._record_visual(meta, p)
         return None
 
     def _visual_paste(self, s, e, linewise):
@@ -1668,6 +2047,12 @@ class VimEditor:
         self._snap()
         old = b[s:e]
         self._set_reg(old + ("\n" if linewise else ""), linewise)
+        if reg_lw and not linewise:
+            body = reg[:-1] if reg.endswith("\n") else reg
+            self.buf = b[:s] + "\n" + body + "\n" + b[e:]
+            self.cur = s + 1
+            self.mode = "normal"
+            return
         text = reg.rstrip("\n") if (reg_lw or linewise) else reg
         self.buf = b[:s] + text + b[e:]
         self.cur = s + max(0, len(text) - 1) if text else s

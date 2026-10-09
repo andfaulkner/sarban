@@ -73,6 +73,23 @@ class JumpCursorTest(unittest.TestCase):
         d._jump_cursor(10)
         self.assertEqual(d.rows[d.cursor]["id"], "j10")
 
+    def test_selectable_section_headers_do_not_count_towards_the_jump(self):
+        rows = []
+        for i in range(30):
+            rows.append(
+                {"id": f"h{i}", "kind": dash.ROW_GROUP_HEADER, "selectable": True}
+            )
+            rows.append({"id": f"j{i}", "selectable": True})
+        d = FakeDash(rows, cursor=1)
+        d._jump_cursor(10)
+        self.assertEqual(d.rows[d.cursor]["id"], "j10")
+        rows = jobs(5) + [
+            {"id": "h", "kind": dash.ROW_GROUP_HEADER, "selectable": True}
+        ]
+        d = FakeDash(rows)
+        d._jump_cursor(10)
+        self.assertEqual(d.cursor, 4)
+
     def test_never_lands_on_a_header(self):
         rows = jobs(5) + [{"id": "h", "selectable": False}]
         d = FakeDash(rows)
