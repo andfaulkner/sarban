@@ -1651,8 +1651,13 @@ def implement_prompt(issue, pr_labels, skills=()):
 
 
 def _tier_prefix(card, selected):
-    glyph = "🔥" if card.get("tier") == 2 else "📌" if card.get("tier") == 1 else "  "
-    return glyph + ("●" if selected else " ") + " "
+    """Markers before the key: tier glyph and/or selection dot, nothing when plain.
+
+    Plain cards start at the column's left edge; a marker adds one trailing
+    space so the key never touches it."""
+    glyph = "🔥" if card.get("tier") == 2 else "📌" if card.get("tier") == 1 else ""
+    prefix = glyph + ("●" if selected else "")
+    return prefix + " " if prefix else ""
 
 
 def _merge_segments(segments):
