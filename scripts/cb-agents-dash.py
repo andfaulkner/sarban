@@ -5452,6 +5452,9 @@ class Dashboard:
         return " " + "  ".join(parts)
 
     def _jira_title_opts(self):
+        return f"  sort:{self.jira_sort}" + self._jira_sync_opts()
+
+    def _jira_sync_opts(self):
         cache = self.jira.cache if self.jira else {}
         synced = cache.get("synced_at")
         cached = (
@@ -5472,7 +5475,7 @@ class Dashboard:
         if not columns or not 0 <= self.jira_col < len(columns):
             return None
         col = columns[self.jira_col]
-        if not col["cards"]:
+        if not col["cards"] or col.get("collapsed"):
             return None
         row = max(0, min(self.jira_row.get(col["id"], 0), len(col["cards"]) - 1))
         return col["cards"][row]
@@ -5549,6 +5552,237 @@ class Dashboard:
         key = self._jira_cursor_key()
         if key:
             self.selected.symmetric_difference_update({key})
+
+    def _jira_pin_tier(self, key):
+        return _jira.pin_tier(self.jira.pins, key)
+
+    def _commit_jira_pins(self, pinned, current):
+        keep = self._jira_cursor_key()
+        pins = dict(self.jira.pins)
+        pins["pinned"], pins["current"] = pinned, current
+        self.jira.pins = pins
+        _jira.save_jira_pins(self.jobs_dir, pins)
+        self.selected.clear()
+        self._rebuild_rows()
+        self._jira_select_key(keep)
+
+    def _jira_target_keys(self):
+        return [c["key"] for c in self._jira_targets()]
+
+    def _action_jira_current(self):
+        targets = self._jira_target_keys()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        current, on, off = self._toggle_urls(self.jira.pins["current"], targets)
+        self._commit_jira_pins(list(self.jira.pins["pinned"]), current)
+        if on and off:
+            self.flash_msg = f"Marked {on} current, unmarked {off}"
+        elif on:
+            self.flash_msg = f"Marked {on} as current"
+        else:
+            self.flash_msg = f"Unmarked {off} current"
+
+    def _action_jira_pin(self):
+        targets = self._jira_target_keys()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        pinned, on, off = self._toggle_urls(self.jira.pins["pinned"], targets)
+        self._commit_jira_pins(pinned, list(self.jira.pins["current"]))
+        if on and off:
+            self.flash_msg = f"Pinned {on}, unpinned {off} ticket(s)"
+        elif on:
+            self.flash_msg = f"Pinned {on} ticket(s) — moved to top"
+        else:
+            self.flash_msg = f"Unpinned {off} ticket(s)"
+
+    def _action_jira_tier(self, delta):
+        targets = self._jira_target_keys()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        pinned, current = list(self.jira.pins["pinned"]), list(self.jira.pins["current"])
+        changed = Counter()
+        for key in targets:
+            old = self._jira_pin_tier(key)
+            new = max(0, min(2, old + delta))
+            if new == old:
+                continue
+            if new >= 1 and key not in pinned:
+                pinned.append(key)
+            if new == 0 and key in pinned:
+                pinned.remove(key)
+            if new == 2 and key not in current:
+                current.append(key)
+            if new < 2 and key in current:
+                current.remove(key)
+            changed[self.TIER_NAMES[new]] += 1
+        if not changed:
+            edge = 2 if delta > 0 else 0
+            self.flash_msg = f"Already {self.TIER_NAMES[edge]}"
+            return
+        self._commit_jira_pins(pinned, current)
+        verb = "Promoted" if delta > 0 else "Demoted"
+        summary = ", ".join(f"{n} to {tier}" for tier, n in changed.items())
+        self.flash_msg = f"{verb} {summary}"
+
+    def _jira_toggle_collapse(self, ci=None):
+        columns = self._jira_visible_columns()
+        if not columns:
+            return
+        ci = self.jira_col if ci is None else ci
+        if not 0 <= ci < len(columns):
+            return
+        col = columns[ci]
+        col_id, title = col["id"], col["title"]
+        if col_id in self.jira.collapsed:
+            self.jira.collapsed.discard(col_id)
+            verb = "Expanded"
+        else:
+            self.jira.collapsed.add(col_id)
+            verb = "Collapsed"
+        prefs = _load_dash_prefs()
+        prefs["jira_collapsed_columns"] = sorted(self.jira.collapsed)
+        _save_dash_prefs(prefs)
+        self._rebuild_rows()
+        for i, new in enumerate(self._jira_visible_columns()):
+            if new["id"] == col_id:
+                self.jira_col = i
+                break
+        self.flash_msg = f"{verb} {title}"
+
+    def _jira_set_sort(self, mode):
+        keep = self._jira_cursor_key()
+        self.jira_sort = mode
+        prefs = _load_dash_prefs()
+        prefs["jira_sort"] = mode
+        _save_dash_prefs(prefs)
+        self._rebuild_rows()
+        self._jira_select_key(keep)
+        self.flash_msg = f"Sort within column: {mode}"
+
+    def _jira_cycle_sort(self):
+        modes = _jira.JIRA_SORT_MODES
+        nxt = modes[(modes.index(self.jira_sort) + 1) % len(modes)] \
+            if self.jira_sort in modes else modes[0]
+        self._jira_set_sort(nxt)
+
+    def _action_jira_open_column(self):
+        columns = self._jira_visible_columns()
+        if not columns or not 0 <= self.jira_col < len(columns):
+            self.flash_msg = "Column is empty"
+            return
+        col = columns[self.jira_col]
+        if not col["cards"]:
+            self.flash_msg = "Column is empty"
+            return
+        n = len(col["cards"])
+        keys = [c["key"] for c in col["cards"]]
+        if not self._confirm(f"Open {n} ticket(s) from {col['title']} in the browser?", keys):
+            return
+        n = open_urls([c["url"] for c in col["cards"]])
+        self.flash_msg = f"Opened {n} ticket(s) in browser"
+
+    def _jira_save_preset_pref(self):
+        tokens = _jira.preset_tokens(self.search)
+        prefs = _load_dash_prefs()
+        prefs["jira_filters"] = tokens
+        _save_dash_prefs(prefs)
+        self.jira_preset = tokens
+
+    def _jira_remember_preset(self):
+        self._jira_save_preset_pref()
+        self.selected.clear()
+        self._rebuild_rows()
+        self._jira_clamp()
+        self.flash_msg = f"Filter: {self.search}" if self.search else "Presets cleared"
+
+    def _action_jira_presets(self):
+        if self.jira is None:
+            return
+        sections = _jira.preset_sections(
+            self.jira.cache["issues"], self.jira.pins,
+            self.jira.cache.get("ghosts"), self.jira.cache.get("identity"),
+        )
+        flat = [row for _title, rows in sections for row in rows]
+        if not flat:
+            return
+        sel = 0
+        click_mask = (
+            curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED | curses.BUTTON1_DOUBLE_CLICKED
+        )
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+
+        def apply(token):
+            self.search = _jira.set_token(self.search, token)
+            self._jira_remember_preset()
+
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Filter presets", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            active = {t.lower() for t in _jira._raw_tokens(_jira.preset_tokens(self.search))}
+            lines, idx = [], 0
+            for title, rows in sections:
+                lines.append(("hdr", title))
+                for _ in rows:
+                    lines.append(("row", idx))
+                    idx += 1
+            room = max(1, h - 5)
+            sel_line = next(i for i, (k, v) in enumerate(lines) if k == "row" and v == sel)
+            top = max(0, min(sel_line - room + 1, len(lines) - room)) \
+                if sel_line >= room else 0
+            row_of = {}
+            y = 3
+            for kind, value in lines[top:top + room]:
+                if kind == "hdr":
+                    self._safe_addstr(y, 2, f"── {value} ──", dim)
+                else:
+                    token, label, count = flat[value]
+                    row_of[y] = value
+                    self._safe_addstr(
+                        y, 2, f" {label:<18}  {count:>4} ",
+                        curses.A_REVERSE if value == sel else 0,
+                    )
+                    if token.lower() in active:
+                        self._safe_addstr(y, 2 + 26, " ◂ current", dim)
+                y += 1
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=move  Enter=apply  click=apply  Esc=clear presets  q=cancel", dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    self.search = _jira.clear_presets(self.search)
+                    self._jira_remember_preset()
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_MOUSE:
+                try:
+                    _id, _mx, my, _z, bstate = curses.getmouse()
+                except curses.error:
+                    continue
+                if bstate & click_mask and my in row_of:
+                    apply(flat[row_of[my]][0])
+                    return
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                sel = min(sel + 1, len(flat) - 1)
+            elif ch in (curses.KEY_UP, ord("k")):
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l")):
+                apply(flat[sel][0])
+                return
+            elif ch == ord("q"):
+                return
 
     def _action_jira_open(self):
         targets = self._jira_targets()
@@ -6870,9 +7104,23 @@ class Dashboard:
 
     def _handle_jira_key(self, ch):
         h, _ = self.scr.getmaxyx()
-        page = max(1, (h - 5) // JIRA_CARD_LINES)
+        page = max(1, (h - 5) // max(1, self.jira_card_lines))
         if ch == ord("q"):
             return False
+        elif ch == ord("c"):
+            self._action_jira_current()
+        elif ch in (ord("t"), ord("p")):
+            self._action_jira_pin()
+        elif ch == ord("+"):
+            self._action_jira_tier(1)
+        elif ch == ord("-"):
+            self._action_jira_tier(-1)
+        elif ch == ord("F"):
+            self._action_jira_presets()
+        elif ch == ord("x"):
+            self._jira_toggle_collapse()
+        elif ch == ord("O"):
+            self._action_jira_open_column()
         elif ch == curses.KEY_DOWN:
             self._jira_move_row(1)
         elif ch == curses.KEY_UP:
@@ -6960,6 +7208,16 @@ class Dashboard:
 
     def _jira_mouse(self, mx, my, bstate):
         hits = self.jira_hits or ()
+        click_mask = (
+            curses.BUTTON1_CLICKED
+            | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        )
+        if my == 0:
+            span = self._jira_sort_span
+            if bstate & click_mask and span and span[0] <= mx < span[1]:
+                self._jira_cycle_sort()
+            return
         if bstate & curses.BUTTON4_PRESSED or self._is_wheel_down(bstate):
             for y0, y1, x0, x1, kind, payload in hits:
                 if kind == "header" and x0 <= mx < x1:
@@ -6967,11 +7225,6 @@ class Dashboard:
                     break
             self._jira_move_row(-3 if bstate & curses.BUTTON4_PRESSED else 3)
             return
-        click_mask = (
-            curses.BUTTON1_CLICKED
-            | curses.BUTTON1_PRESSED
-            | curses.BUTTON1_DOUBLE_CLICKED
-        )
         if not bstate & click_mask:
             return
         columns = self._jira_visible_columns()
@@ -6980,18 +7233,26 @@ class Dashboard:
                 continue
             if kind == "hscroll":
                 w = self.scr.getmaxyx()[1]
-                col_w, _first, _last, _l, _r = self._jira_layout(w)
-                capacity = max(1, (w + 1) // (col_w + 1))
-                self.jira_hscroll += payload
-                self.jira_hscroll = max(
-                    0, min(self.jira_hscroll, max(0, len(columns) - capacity))
-                )
-                self.jira_col = max(
-                    self.jira_hscroll,
-                    min(self.jira_col, self.jira_hscroll + capacity - 1),
-                )
+                slots, _l, _r = self._jira_layout(w)
+                new_first = max(0, min(self.jira_hscroll + payload, len(columns) - 1))
+                self.jira_hscroll = new_first
+                if payload > 0:
+                    self.jira_col = max(self.jira_col, new_first)
+                else:
+                    last = self._jira_pack_last(w, new_first)
+                    self.jira_col = min(self.jira_col, last)
+                self._jira_layout(w)
             elif kind == "header":
-                self.jira_col = payload
+                col = columns[payload]
+                if col.get("collapsed"):
+                    self._jira_toggle_collapse(payload)
+                elif bstate & curses.BUTTON1_DOUBLE_CLICKED:
+                    self.jira_col = payload
+                    self._jira_toggle_collapse(payload)
+                else:
+                    self.jira_col = payload
+            elif kind == "strip":
+                self._jira_toggle_collapse(payload)
             elif kind == "pr":
                 open_urls([payload])
                 self.flash_msg = "Opened PR in browser"
@@ -7011,7 +7272,6 @@ class Dashboard:
                 else:
                     self._action_jira_modal()
             return
-
 
     def _prs_fetch_in_flight(self):
         return self._prs_thread is not None and self._prs_thread.is_alive()
@@ -8367,6 +8627,7 @@ class Dashboard:
             curses.color_pair(C_DIM)
         )
         self._group_label_span = None
+        self._jira_sort_span = None
         if self.zombie_mode:
             opts = "  (oldest first)"
         elif self.tab == TAB_PRS:
@@ -8383,6 +8644,10 @@ class Dashboard:
                 opts = "  not fetched"
         elif self.tab == TAB_JIRA:
             opts = self._jira_title_opts()
+            x_start = len(title) + len(counts)
+            self._jira_sort_span = (
+                x_start, x_start + len("  sort:" + self.jira_sort)
+            )
         else:
             opts = f"  sort:{sort_name}  group:{group_name}"
             self._group_label_span = title_group_span(
