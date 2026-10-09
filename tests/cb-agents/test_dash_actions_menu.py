@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Unit tests for the `.` Actions menu in cb-agents-dash.
+
+Covers the pure entry builders (Jobs and PRs tabs), the _action_menu
+dispatch and the key wiring.
+
+Run directly:  python3 tests/cb-agents/test_dash_actions_menu.py
+"""
+
+import importlib.util
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+
+_spec = importlib.util.spec_from_file_location(
+    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+)
+dash = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(dash)
+
+
+def labels(entries):
+    return [e[0] for e in entries]
+
+
+def job(**kw):
+    row = {"kind": dash.ROW_JOB, "id": "j1", "name": "My job", "state": "running"}
+    row.update(kw)
+    return row
+
+
+def pr(**kw):
+    row = {"kind": dash.ROW_PR, "id": "pr1", "url": "https://x/pr/1",
+           "is_issue": False, "job_count": 0, "name": "t"}
+    row.update(kw)
+    return row
+
+
+class JobEntriesTests(unittest.TestCase):
+    def test_running_plain_job(self):
+        ls = labels(dash.job_action_entries(job(), 0))
+        self.assertEqual(ls[0], "Open in Claude")
+        for want in ("Peek at transcript", "Link to a PR…", "Stop"):
+            self.assertIn(want, ls)
+        self.assertNotIn("Archive", ls)
+        self.assertNotIn("Open linked PRs in browser", ls)
+
+    def test_devin_job_resumes(self):
+        ls = labels(dash.job_action_entries(job(backend="devin"), 0))
+        self.assertEqual(ls[0], "Resume Devin session")
+
+    def test_finished_job_with_prs(self):
+        ls = labels(dash.job_action_entries(
+            job(state="done", prs=["https://x/pr/1"]), 0))
+        self.assertIn("Archive", ls)
+        self.assertIn("Open linked PRs in browser", ls)
+        self.assertNotIn("Stop", ls)
+
+    def test_chain_header(self):
+        row = {"kind": dash.ROW_CHAIN_HEADER, "id": "chain:c", "name": "c",
+               "all_done": False}
+        ls = labels(dash.job_action_entries(row, 0))
+        self.assertEqual(ls[0], "Expand / collapse chain")
+        self.assertIn("Rename chain…", ls)
+        self.assertNotIn("Peek at transcript", ls)
+        self.assertIn("Stop", ls)
+
+    def test_jobgroup_header(self):
+        row = {"kind": dash.ROW_JOBGROUP_HEADER, "id": "g", "name": "g"}
+        ls = labels(dash.job_action_entries(row, 0))
+        self.assertIn("Dissolve group (jobs are kept)", ls)
+        self.assertIn("Rename group…", ls)
+        self.assertNotIn("Stop", ls)
+        self.assertNotIn("Archive", ls)
+
+    def test_job_pr_row(self):
+        row = {"kind": dash.ROW_JOB_PR, "id": "x", "name": "MF#1"}
+        es = dash.job_action_entries(row, 0)
+        self.assertEqual(len(es), 3)
+        self.assertEqual(es[0][3], (row,))
+
+    def test_bulk(self):
+        ls = labels(dash.job_action_entries(job(), 2))
+        for want in ("Stop", "Archive", "Delete", "Copy names"):
+            self.assertIn(want, ls)
+        for bad in ("Open in Claude", "Peek at transcript", "Rename…"):
+            self.assertNotIn(bad, ls)
+
+    def test_group_header_and_none(self):
+        row = {"kind": dash.ROW_GROUP_HEADER, "group_id": "gid",
+               "collapsible": True}
+        es = dash.job_action_entries(row, 0)
+        self.assertEqual(len(es), 1)
+        self.assertEqual((es[0][2], es[0][3]), ("_toggle_group", ("gid",)))
+        row2 = {"kind": dash.ROW_GROUP_HEADER, "group_id": "gid"}
+        self.assertEqual(dash.job_action_entries(row2, 0), [])
+        self.assertEqual(dash.job_action_entries(None, 0), [])
+
+
+class PrEntriesTests(unittest.TestCase):
+    def test_issue_has_no_review_or_fix(self):
+        ls = labels(dash.pr_action_entries(pr(is_issue=True), [pr(is_issue=True)]))
+        self.assertNotIn("Dispatch AI review…", ls)
+        self.assertNotIn("New fix job…", ls)
+        self.assertIn("Open in browser", ls)
+
+    def test_pr_has_review_and_fix(self):
+        t = [pr()]
+        ls = labels(dash.pr_action_entries(t[0], t))
+        self.assertIn("Dispatch AI review…", ls)
+        self.assertIn("New fix job…", ls)
+
+    def test_slack(self):
+        t = [pr(slack_permalink="https://s")]
+        self.assertIn("Open Slack review thread",
+                      labels(dash.pr_action_entries(t[0], t)))
+        t = [pr()]
+        self.assertNotIn("Open Slack review thread",
+                         labels(dash.pr_action_entries(t[0], t)))
+
+    def test_expand_rules(self):
+        expand = "Expand / collapse linked jobs"
+        t = [pr(job_count=0)]
+        self.assertNotIn(expand, labels(dash.pr_action_entries(t[0], t)))
+        t = [pr(job_count=2)]
+        self.assertIn(expand, labels(dash.pr_action_entries(t[0], t)))
+        t = [pr(job_count=2), pr(id="pr2", job_count=1)]
+        self.assertNotIn(expand, labels(dash.pr_action_entries(t[0], t)))
+
+    def test_pr_job_row(self):
+        row = {"kind": dash.ROW_PR_JOB, "id": "x", "name": "j"}
+        ls = labels(dash.pr_action_entries(row, []))
+        for want in ("Open job in Claude", "Peek at transcript",
+                     "Unlink job from this PR"):
+            self.assertIn(want, ls)
+        self.assertNotIn("Dispatch AI review…", ls)
+
+    def test_empty(self):
+        row = {"kind": dash.ROW_PR_SECTION, "id": "s"}
+        self.assertEqual(dash.pr_action_entries(row, []), [])
+        self.assertEqual(dash.pr_action_entries(None, []), [])
+
+
+def make_dash(rows, cursor=0, tab=dash.TAB_JOBS, selected=(), keys=()):
+    d = dash.Dashboard.__new__(dash.Dashboard)
+    d.scr = mock.Mock()
+    d.scr.getmaxyx.return_value = (40, 100)
+    d._read_escape_seq = lambda: ""
+    it = iter(keys)
+    d._getch = lambda: next(it)
+    d.rows = rows
+    d.cursor = cursor
+    d.tab = tab
+    d.selected = set(selected)
+    d.flash_msg = ""
+    return d
+
+
+class MenuDispatchTests(unittest.TestCase):
+    def setUp(self):
+        p = mock.patch.object(dash.curses, "color_pair", return_value=0)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def pick(self, d, label):
+        def fake(title, items, *a, **k):
+            fake.title = title
+            return next((e for e in items if e[0] == label), None)
+        d._fuzzy_pick = fake
+        return fake
+
+    def test_pin(self):
+        d = make_dash([job()])
+        d._action_pin = mock.Mock()
+        fake = self.pick(d, "Toggle pin 📌")
+        d._action_menu()
+        d._action_pin.assert_called_once_with()
+        self.assertEqual(fake.title, "Actions — My job")
+
+    def test_promote(self):
+        d = make_dash([job()])
+        d._action_tier = mock.Mock()
+        self.pick(d, "Promote tier")
+        d._action_menu()
+        d._action_tier.assert_called_once_with(1)
+
+    def test_cancel_is_silent(self):
+        d = make_dash([job()])
+        d._action_pin = mock.Mock()
+        self.pick(d, "nope")
+        d._action_menu()
+        d._action_pin.assert_not_called()
+        self.assertEqual(d.flash_msg, "")
+
+    def test_selection_title(self):
+        d = make_dash([job(), job(id="j2")], selected=["j1", "j2"])
+        fake = self.pick(d, "nope")
+        d._action_menu()
+        self.assertEqual(fake.title, "Actions — 2 selected")
+
+    def test_empty_rows_flash(self):
+        d = make_dash([])
+        d._action_menu()
+        self.assertEqual(d.flash_msg, "Nothing to act on here")
+
+    def test_prs_section_flash(self):
+        d = make_dash([{"kind": dash.ROW_PR_SECTION, "id": "s"}],
+                      tab=dash.TAB_PRS)
+        d._action_menu()
+        self.assertEqual(d.flash_msg, "Select a PR first")
+
+    def test_prs_dispatch(self):
+        d = make_dash([pr()], tab=dash.TAB_PRS)
+        d._pr_label = lambda p: "MF#1  t"
+        d._action_pr_pin = mock.Mock()
+        fake = self.pick(d, "Toggle pin 📌")
+        d._action_menu()
+        d._action_pr_pin.assert_called_once_with()
+        self.assertEqual(fake.title, "Actions — MF#1  t")
+
+    def test_real_picker_typing(self):
+        keys = [ord(c) for c in "pin"] + [10]
+        d = make_dash([job()], keys=keys)
+        d._action_pin = mock.Mock()
+        d._action_menu()
+        d._action_pin.assert_called_once_with()
+
+
+class KeyWiringTests(unittest.TestCase):
+    def test_jobs_key(self):
+        d = make_dash([job()])
+        d._action_menu = mock.Mock()
+        d._handle_key(ord("."))
+        d._action_menu.assert_called_once_with()
+
+    def test_prs_key(self):
+        d = make_dash([pr()], tab=dash.TAB_PRS)
+        d._action_menu = mock.Mock()
+        d._handle_prs_key(ord("."))
+        d._action_menu.assert_called_once_with()
+
+
+if __name__ == "__main__":
+    unittest.main()
