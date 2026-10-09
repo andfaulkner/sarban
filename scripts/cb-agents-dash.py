@@ -10167,8 +10167,14 @@ class Dashboard:
     def _handle_mouse(self):
         try:
             _, mx, my, _, bstate = curses.getmouse()
-        except curses.error:
+        except curses.error as e:
+            self._keylog(f"mouse: getmouse failed: {e}")
             return
+        self._keylog(
+            f"mouse: x={mx} y={my} bstate={bstate:#x} tab={getattr(self, 'tab', '?')} "
+            f"scroll={self.scroll} cursor={self.cursor} rows={len(self.rows)} "
+            f"searching={self.searching} zombie={getattr(self, 'zombie_mode', False)}"
+        )
         self._on_mouse(mx, my, bstate)
 
     # All press/click/release bits for buttons 1-4, used to tell a real
