@@ -5870,6 +5870,7 @@ class Dashboard:
         self.current = self._read_current()
         self.current_set = set(self.current)
         self._sync_chain_tiers()
+        self._sync_chain_groups()
         self.total_jobs = len(self.jobs)
         self._recompute_pr_links()
         self._rebuild_rows()
@@ -6050,6 +6051,7 @@ class Dashboard:
         if groups is not None:
             self.groups = groups
         self._sync_chain_tiers()
+        self._sync_chain_groups()
         self._rebuild_rows()
 
     def _sync_chain_tiers(self):
@@ -6065,12 +6067,7 @@ class Dashboard:
         in-memory sets are still corrected, so the display is right even
         if the jobs dir is read-only.
         """
-        match_chain = _helper.match_chain
-        chains = {}
-        for j in self.jobs:
-            m = match_chain(j.get("name", ""))
-            if m:
-                chains.setdefault(m.group(1).strip(), []).append(j["_id"])
+        chains = self._chains_by_name()
         if not chains:
             return
 
@@ -6101,6 +6098,41 @@ class Dashboard:
                 self._write_current(current)
             except OSError:
                 pass
+
+    def _sync_chain_groups(self):
+        """Only whole chains live in groups: a step whose sibling is in a group
+        joins that group (the first group holding any step of the chain wins,
+        other groups drop the chain). Runs on every reload so a step that starts
+        into a grouped chain lands in the group at once. Write failures are
+        swallowed; the in-memory list is corrected either way."""
+        chains = self._chains_by_name()
+        if not chains or not self.groups:
+            return
+        owner = {}
+        for g in self.groups:
+            members = set(g["jobs"])
+            for cname, ids in chains.items():
+                if cname not in owner and members & set(ids):
+                    owner[cname] = g["id"]
+        chain_of = {i: c for c, ids in chains.items() for i in ids}
+        new_groups = []
+        for g in self.groups:
+            jobs = [
+                j for j in g["jobs"]
+                if owner.get(chain_of.get(j)) in (None, g["id"])
+            ]
+            for cname, ids in chains.items():
+                if owner.get(cname) == g["id"]:
+                    jobs.extend(i for i in ids if i not in jobs)
+            if jobs:
+                new_groups.append({**g, "jobs": jobs})
+        if new_groups == self.groups:
+            return
+        self.groups = new_groups
+        try:
+            _helper.write_groups(self.jobs_dir, new_groups)
+        except OSError:
+            pass
 
     def _switch_tab(self, name):
         if name == self.tab or name not in TABS:
@@ -9353,14 +9385,19 @@ class Dashboard:
             self.selected.add(rid)
         self._move_cursor(1)
 
-    def _known_chain_names(self):
-        """Every chain name in the current job list (ignores the filter)."""
-        names = set()
+    def _chains_by_name(self):
+        """chain name -> step ids in step order, over every loaded job (ignores
+        the grouping and the filter)."""
+        chains = {}
         for j in self.jobs:
             m = _helper.match_chain(j.get("name", ""))
             if m:
-                names.add(m.group(1).strip())
-        return names
+                chains.setdefault(m.group(1).strip(), []).append((int(m.group(2)), j["_id"]))
+        return {c: [i for _, i in sorted(steps)] for c, steps in chains.items()}
+
+    def _known_chain_names(self):
+        """Every chain name in the current job list (ignores the filter)."""
+        return set(self._chains_by_name())
 
     def _persist_view_mode(self):
         """Write sort/group mode to the prefs file so they survive the
