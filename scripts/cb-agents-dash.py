@@ -12996,6 +12996,7 @@ class Dashboard:
             self._start_mem_map()
             if getattr(self, "tab", TAB_JOBS) == TAB_JOBS:
                 self._select_by_id(sid)
+                open("/tmp/dbg.txt","a").write(f"sel {sid} cursor={self.cursor} found={[k for k,r in enumerate(self.rows) if r['id']==sid]} n={len(self.rows)} injobs={sid in [j['_id'] for j in self.jobs]} sort={SORT_MODES[self.sort_idx]} search={self.search!r}\n")
                 self.flash_msg = msg
             else:
                 self.flash_msg = f"{msg} — see Jobs tab (1)"
