@@ -354,6 +354,23 @@ class WriteTests(unittest.TestCase):
         status, data = make_client(fake).set_description("PAYM-1", "x")
         self.assertEqual((status, data["errorMessages"]), (400, ["nope"]))
 
+    def test_editmeta_returns_fields_and_update_fields_puts_body(self):
+        fake = fake_jira.FakeJira(issues(1))
+        client = make_client(fake)
+        status, fields = client.editmeta("PAYM-1")
+        self.assertEqual(status, 200)
+        self.assertIn("customfield_12525", fields)
+        self.assertEqual(fake.calls[-1][:2], ("GET", "/rest/api/2/issue/PAYM-1/editmeta"))
+        body = {"fields": {"customfield_12525": {"id": "13451"}},
+                "update": {"labels": [{"add": "x"}]}}
+        status, _ = client.update_fields("PAYM-1", body)
+        self.assertEqual(status, 204)
+        self.assertEqual(fake.calls[-1], ("PUT", "/rest/api/2/issue/PAYM-1", {}, body))
+        self.assertEqual(fake.issues[0]["fields"]["labels"], ["x"])
+        status, data = client.update_fields("PAYM-1", {"fields": {"customfield_12525": {"id": "1"}}})
+        self.assertEqual(status, 400)
+        self.assertIn("customfield_12525", data["errors"])
+
     def test_comments_query_and_newest_last(self):
         fake = fake_jira.FakeJira(
             issues(1),
