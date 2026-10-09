@@ -54,7 +54,7 @@ The agent dashboard (`./cb agents`, `./cb agents-cli`, `./cb bg`) is workspace c
 | Path | Role |
 |------|------|
 | `scripts/cb-agents` | Bash entry point; `dash` → TUI, every other subcommand → the helper |
-| `scripts/cb-agents-helper.py` | `list`/`tag`/`archive`/`restore`/`prompts`/`rename`/`zombies`/`pins`/`doctor`, Devin session primitives, jobs/sidecar/pins/groups I/O |
+| `scripts/cb-agents-helper.py` | `list`/`tag`/`archive`/`restore`/`prompts`/`rename`/`zombies`/`pins`/`doctor`/`pause`/`resume`, Devin session primitives, jobs/sidecar/pins/groups I/O |
 | `scripts/cb-agents-dash.py` | Curses TUI (`./cb agents`, `--open <id>`) |
 | `scripts/cb-agents-jira.py` | Curses-free Jira data layer for the Jira tab: REST v2 client, status → column map, board, cache + sync; `./cb jira` renders it |
 | `scripts/cb-agents-attach.py` | PTY/tmux supervisor that opens a job and routes ← back to the dashboard |
