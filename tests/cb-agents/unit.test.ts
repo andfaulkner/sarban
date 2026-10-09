@@ -18,6 +18,7 @@ const DASH_RATE_TESTS = join(__dirname, "test_dash_rate_limits.py");
 const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_ACTIVITY_TESTS = join(__dirname, "test_dash_activity.py");
+const DASH_PAUSE_TESTS = join(__dirname, "test_dash_pause.py");
 const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
 const DASH_EDITOR_HISTORY_TESTS = join(__dirname, "test_dash_editor_history.py");
 const DASH_EDITOR_VIM_TESTS = join(__dirname, "test_dash_editor_vim.py");
@@ -1029,6 +1030,12 @@ describe("dash", () => {
   it("activity tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_ACTIVITY_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("pause / resume unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PAUSE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
