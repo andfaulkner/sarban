@@ -3034,7 +3034,8 @@ JIRA_CARD_LINES = 2
 JIRA_FOOTER = (
     " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
     "v=comments  s=status  a=assign  A=me  H=hide  n=implement  L=link job  P=PRs  "
-    "J=jobs  y/Y=copy key/URL  /=filter  "
+    "J=jobs  c=current  t=pin  +/-=tier  F=presets  x=collapse  O=open col  "
+    "y/Y=copy key/URL  /=filter  "
     "r=sync  R=full sync  S=settings  ?=help  q=quit"
 )
 JIRA_MODAL_FOOTER = (
@@ -8084,6 +8085,8 @@ class Dashboard:
             self._rebuild_rows()
         elif ch == 10 or ch == curses.KEY_ENTER:
             self.searching = False
+            if getattr(self, "tab", None) == TAB_JIRA:
+                self._jira_save_preset_pref()
         elif ch in (127, curses.KEY_BACKSPACE, 8):
             if self.search:
                 self.search = self.search[:-1]
@@ -11325,7 +11328,10 @@ class Dashboard:
             ("PgUp / PgDn", "Page up / down"),
             ("Home / End", "Jump to first / last ticket in the column"),
             ("Space", "Select for a bulk action (Esc clears the selection)"),
-            ("/ or f", "Filter by text (key, summary, labels, status, assignee, sprint); -word excludes"),
+            ("/ or f", "Filter by text (key, summary, labels, status, assignee, sprint); "
+                       "tokens: type: pri: label: sprint:active|future|none|<name> proj: "
+                       "pr:any|none job:any|none flag:any|none is:mine|watched|ghost; "
+                       "-word or -token excludes"),
             ("r", "Sync: fetch what changed since the last sync (also lifts an error block)"),
             ("R", "Full sync: re-read the columns file and the whole board"),
             ("", f"(auto-sync every {_jira.JIRA_REFRESH_SECS}s on this tab; CB_AGENTS_JIRA_REFRESH_SECS, 0 = off)"),
@@ -11374,9 +11380,24 @@ class Dashboard:
             ("", "Card badges: MC#2674✓A = first linked PR (repo abbrev#n, CI ✓/✗/●/·, review A/C, ⇡ merged); ⚙N = N linked jobs, ⚙N! when one is blocked; dim \"no PR\" on In Review tickets without a PR"),
             ("", "Links come from the Jira key in a job's name / prompt / checked-out branch and in a PR's title / branch; L overrides them"),
         ]),
+        ("Prioritise", [
+            ("c", "Mark current 🔥 — hoisted to the top of its column; stored in jira-pins.json next to pins.json"),
+            ("t / p", "Pin 📌 — hoisted under current"),
+            ("+/-", "Promote / demote standard → pinned → current"),
+            ("F", "Filter presets: project, sprint, type, scope — sets proj:/sprint:/type:/is: tokens, "
+                  "remembered across restarts; Esc in the picker clears them"),
+            ("x", "Collapse / expand the cursor column to a count strip; click a strip to expand; "
+                  "double-click a header to collapse"),
+            ("O", "Open every ticket in the cursor column (confirms)"),
+            ("", "Sort within a column: S → \"Jira: sort within column\" or click sort: in the title row "
+                 "(rank / priority / updated / created; 🔥 then 📌 always first)"),
+            ("", "Colours: key red = Blocker/Critical, yellow = Major, dim = Minor/Trivial; "
+                 "age dim < 2d, yellow > 7d; ◷ + red age = In Progress / In Review untouched for N days "
+                 "(S → Jira: stale after N days); red ⚑ = blocked"),
+        ]),
         ("Elsewhere", [
-            ("S", "Settings (Jira columns: hide / show; rich-description warning; "
-                  "ghost TTL; done window)"),
+            ("S", "Settings (Jira columns: ✓/-/hidden + e edits statuses; rich-description warning; "
+                  "ghost TTL; done window; sort within column; stale days; card lines; hide empty columns)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
@@ -11859,6 +11880,10 @@ class Dashboard:
              self._settings_jira_rich_warning),
             ("Jira: ghost TTL", self._settings_jira_ghost_ttl),
             ("Jira: done window", self._settings_jira_done_days),
+            ("Jira: sort within column", self._settings_jira_sort),
+            ("Jira: stale after N days", self._settings_jira_stale_days),
+            ("Jira: card lines", self._settings_jira_card_lines),
+            ("Jira: hide empty columns", self._settings_jira_hide_empty),
         ]
         sel = 0
         while True:
@@ -12534,25 +12559,73 @@ class Dashboard:
         else:
             self.flash_msg = f"Done window: {value} days"
 
+    def _settings_jira_sort(self):
+        choice = self._fuzzy_pick(
+            " Sort within column", list(_jira.JIRA_SORT_MODES),
+            label=lambda m: ("✓ " if m == self.jira_sort else "  ") + m,
+            haystack=lambda m: m,
+        )
+        if choice:
+            self._jira_set_sort(choice)
+
+    def _settings_jira_stale_days(self):
+        value = self._settings_jira_number(
+            "Stale after N days (0 = off)", "jira_stale_days", self.jira_stale_days,
+        )
+        if value is None:
+            return
+        self.jira_stale_days = value
+        self._rebuild_rows()
+        self.flash_msg = f"Stale after: {value} days"
+
+    def _settings_jira_card_lines(self):
+        choices = _jira.JIRA_CARD_LINE_CHOICES
+        nxt = choices[(choices.index(self.jira_card_lines) + 1) % len(choices)] \
+            if self.jira_card_lines in choices else 2
+        self.jira_card_lines = nxt
+        prefs = _load_dash_prefs()
+        prefs["jira_card_lines"] = nxt
+        _save_dash_prefs(prefs)
+        self._rebuild_rows()
+        self.flash_msg = f"Card lines: {nxt}"
+
+    def _settings_jira_hide_empty(self):
+        self.jira_hide_empty = not self.jira_hide_empty
+        prefs = _load_dash_prefs()
+        prefs["jira_hide_empty_columns"] = self.jira_hide_empty
+        _save_dash_prefs(prefs)
+        self._rebuild_rows()
+        self.flash_msg = "Hide empty columns " + ("on" if self.jira_hide_empty else "off")
+
     def _settings_jira_columns(self):
         if getattr(self, "jira", None) is None:
             self.flash_msg = "Jira is not available"
             return
         columns = self.jira.columns["columns"]
         sel = 0
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
         while True:
             self.scr.erase()
             h, w = self.scr.getmaxyx()
             self._safe_addstr(0, 0, " Jira columns", curses.A_BOLD)
             self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
             for i, col in enumerate(columns):
-                mark = " " if col["id"] in self.jira.hidden else "✓"
+                if col["id"] in self.jira.hidden:
+                    mark = " "
+                elif col["id"] in self.jira.collapsed:
+                    mark = "-"
+                else:
+                    mark = "✓"
                 attr = curses.A_REVERSE if i == sel else 0
-                self._safe_addstr(3 + i, 2, f" [{mark}] {col['title']} ", attr)
+                label = f" [{mark}] {col['title']} "
+                self._safe_addstr(3 + i, 2, label, attr)
+                x = 2 + len(label) + 1
+                preview = _jira.fit(", ".join(col.get("statuses") or []), max(0, w - x - 1))
+                self._safe_addstr(3 + i, x, preview.rstrip(), dim)
             self._safe_addstr(
                 h - 1, 0,
-                " ↑/↓=navigate  Space/Enter=toggle  Esc/q=back",
-                curses.color_pair(C_DIM) | curses.A_DIM,
+                " ↑/↓=navigate  Space=cycle ✓/-/hidden  e=edit statuses  Esc/q=back",
+                dim,
             )
             self.scr.refresh()
             ch = self._getch()
@@ -12574,11 +12647,29 @@ class Dashboard:
                 col_id = columns[sel]["id"]
                 if col_id in self.jira.hidden:
                     self.jira.hidden.discard(col_id)
-                else:
+                elif col_id in self.jira.collapsed:
+                    self.jira.collapsed.discard(col_id)
                     self.jira.hidden.add(col_id)
+                else:
+                    self.jira.collapsed.add(col_id)
                 prefs = _load_dash_prefs()
                 prefs["jira_hidden_columns"] = sorted(self.jira.hidden)
+                prefs["jira_collapsed_columns"] = sorted(self.jira.collapsed)
                 _save_dash_prefs(prefs)
+            elif ch == ord("e"):
+                col = columns[sel]
+                text = self._input_prompt(
+                    f"Statuses for {col['title']} (comma-separated)",
+                    initial=", ".join(col.get("statuses") or []), allow_empty=True,
+                )
+                if text is None:
+                    continue
+                col["statuses"] = _jira.parse_status_list(text)
+                if not _jira.save_columns_config(self.jira.columns):
+                    self.flash_msg = "jira: could not write columns file"
+                else:
+                    self.flash_msg = f"Statuses for {col['title']}: {len(col['statuses'])}"
+                self._rebuild_rows()
             elif ch == ord("q"):
                 self._rebuild_rows()
                 return
@@ -13269,6 +13360,9 @@ def _build_args():
     p.add_argument("--hyperlinks", default="auto",
                    choices=["auto", "always", "never"],
                    help="With --tab jira: OSC 8 links on ticket keys")
+    p.add_argument("--color", default="auto",
+                   choices=["auto", "always", "never"],
+                   help="With --tab jira: ANSI colours")
     p.add_argument("--jobs-dir", default="")
     p.add_argument("--sidecar", default="")
     p.add_argument("--archive-dir", default="")
@@ -13351,6 +13445,10 @@ def main():
             filter_query=args.filter, ghosts=cache.get("ghosts"),
             hidden_keys=cache.get("hidden"), ghost_session=(),
             ghost_ttl_mins=_jira.jira_ghost_ttl_mins(prefs),
+            sort_mode=_jira.jira_sort_mode(prefs),
+            hide_empty=_jira.jira_hide_empty(prefs),
+            pins=_jira.load_jira_pins(jobs_dir), collapsed=(),
+            identity=cache.get("identity"),
         )
         if args.render_json:
             print(json.dumps(
@@ -13360,7 +13458,13 @@ def main():
             hyper = args.hyperlinks == "always" or (
                 args.hyperlinks == "auto" and sys.stdout.isatty()
             )
-            text = _jira.format_board_plain(board, hyperlinks=hyper)
+            use_ansi = args.color == "always" or (
+                args.color == "auto" and sys.stdout.isatty()
+            )
+            text = _jira.format_board_plain(
+                board, hyperlinks=hyper, ansi=use_ansi,
+                stale_days=_jira.jira_stale_days(prefs),
+            )
             if text:
                 print(text)
         return

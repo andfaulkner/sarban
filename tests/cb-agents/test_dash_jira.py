@@ -501,8 +501,8 @@ class DrawSmokeTests(unittest.TestCase):
             d = make_dash()
             texts = draw_texts(d, 40, w)
             self.assertTrue(any("3:Jira" in t for t in texts), w)
-            _col_w, first, last, _l, _r = d._jira_layout(w)
-            for col in d.jira_board["columns"][first:last]:
+            slots, _l, _r = d._jira_layout(w)
+            for col in [d.jira_board["columns"][ci] for ci, _x, _cw in slots]:
                 self.assertTrue(
                     any(f"{col['title']} ({len(col['cards'])})" in t for t in texts),
                     (w, col["title"]),
