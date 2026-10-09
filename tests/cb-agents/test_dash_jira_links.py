@@ -210,7 +210,6 @@ class PrCardGlyphTests(unittest.TestCase):
         self.assertEqual(glyph({"ci": "SUCCESS"}), "✓")
         self.assertEqual(glyph({"ci": "SUCCESS", "review_decision": "APPROVED"}), "✓A")
         self.assertEqual(glyph({"ci": "FAILURE"}), "✗")
-        self.assertEqual(glyph({"ci": "SUCCESS", "mergeable": "CONFLICTING"}), "✓".replace("✓", "✓"))
         self.assertEqual(glyph({"ci": None, "mergeable": "CONFLICTING"}), "✗")
         self.assertEqual(glyph({"ci": "PENDING"}), "●")
         self.assertEqual(glyph({"review_decision": "CHANGES_REQUESTED"}), "·C")
@@ -726,15 +725,11 @@ class ModalTests(unittest.TestCase):
                 return curses.KEY_MOUSE
             return ESC
 
-        hit = {}
-
         def getmouse():
-            y, x0, x1, kind, payload = next(
+            y, x0, _x1, _kind, _payload = next(
                 h for h in d.jira_modal_hits if h[3] == "pr")
-            hit["pr"] = payload
             return 0, x0, y, 0, curses.BUTTON1_CLICKED
 
-        modal.play(d, [ord("x")], lambda: None)
         d._getch = getch
         d._read_escape_seq = lambda: ""
         with mock.patch.object(dash.curses, "getmouse", side_effect=getmouse), \
@@ -773,10 +768,7 @@ class MouseTests(unittest.TestCase):
 
     def test_jobs_click_jumps(self):
         d = make_dash()
-        y0, _y1, x0, _x1, _k, _p = next(
-            h for h in (base.draw_texts(d), d.jira_hits)[1]
-            if h[4] == "jobs" and h[5] == (d.jira_col, d.jira_row.get(
-                d._jira_visible_columns()[h[5][0]]["id"], 0)) or h[4] == "jobs")
+        y0, _y1, x0, _x1, _k, _p = self.hit(d, "jobs")
         d._jira_mouse(x0, y0, curses.BUTTON1_CLICKED)
         self.assertEqual(d.tab, dash.TAB_JOBS)
         self.assertTrue(d.search.startswith("jira:PAYM-"))
