@@ -6690,6 +6690,11 @@ class Dashboard:
         self.pins = _helper.read_pins(self.jobs_dir)
         self.pin_set = set(self.pins)
         self.groups = _helper.read_groups(self.jobs_dir)
+        self.queue = _helper.read_queue(self.jobs_dir)
+        _helper.ensure_queue_watcher(
+            self.jobs_dir, self.sidecar_path,
+            getattr(self, "archive_dir", _helper.DEFAULT_ARCHIVE_DIR),
+        )
         self.current = self._read_current()
         self.current_set = set(self.current)
         self.order = read_order(self.jobs_dir)
@@ -9472,6 +9477,7 @@ class Dashboard:
                 cluster_groups=self.group_clustering,
                 manual_order=self.order,
                 name_display=self.name_display,
+                queue=getattr(self, "queue", None),
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -16668,6 +16674,7 @@ def main():
             pr_by_url=pr_lookup_by_url(cached_prs[0] if cached_prs else {}),
             cluster_groups=_load_group_clustering(),
             name_display=_load_name_display(),
+            queue=_helper.read_queue(jobs_dir),
         )
         if args.render_json:
             safe_rows = []
