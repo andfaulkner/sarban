@@ -315,6 +315,11 @@ class JobActivity(unittest.TestCase):
 
 
 class PauseResume(unittest.TestCase):
+    def setUp(self):
+        patcher = mock.patch.object(helper, "DEVIN_BIN", "devin")
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def tree(self, host_stopped=False, child_stopped=True):
         return table({
             50: proc(1, "claude bg-pty-host", stopped=host_stopped),
