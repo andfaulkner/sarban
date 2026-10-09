@@ -341,13 +341,35 @@ def save_repo_abbrev_overrides(overrides, path=None):
     path.write_text(json.dumps(overrides, indent=2, ensure_ascii=False) + "\n")
 
 
+TASK_PREFIX_RE = re.compile(r"^(\s*\[[A-Za-z][A-Za-z0-9-]*\]\s*)?\s*## Task in\s*")
+
+
+def strip_task_prefix(name):
+    """Drop a leading "## Task in " (after any "[CAT] " tag) from a job name.
+
+    Some launchers head their prompt with "## Task in <context>", which
+    would otherwise become the job's name. Non-strings pass through.
+    """
+    if not isinstance(name, str):
+        return name
+    m = TASK_PREFIX_RE.match(name)
+    if not m:
+        return name
+    rest = name[m.end():].strip()
+    if rest and rest[0].isalpha():
+        rest = rest[0].upper() + rest[1:]
+    tag = (m.group(1) or "").strip()
+    return f"{tag} {rest}".strip() if tag else rest
+
+
 def display_name(job, meta):
-    """Sidecar display name if one was recorded, else the job's own name.
+    """Sidecar display name if one was recorded, else the job's own name,
+    with any leading "## Task in " dropped (strip_task_prefix).
 
     Devin sessions have no state.json to rename, so their renames live in
     the sidecar; Claude jobs never set displayName.
     """
-    return meta.get("displayName") or job.get("name", "")
+    return strip_task_prefix(meta.get("displayName") or job.get("name", ""))
 
 
 def devin_archived_ids(sidecar):
@@ -499,7 +521,7 @@ def devin_title_from_prompt(prompt, limit=80):
     if not isinstance(text, str):
         return ""
     for line in text.splitlines():
-        line = line.strip()
+        line = strip_task_prefix(line.strip())
         if line:
             return line if len(line) <= limit else line[:limit - 1] + "…"
     return ""

@@ -3610,7 +3610,8 @@ def clipboard_image_to_file(dest_dir=None):
 def name_from_prompt(prompt, max_len=60):
     """
     Derive a job name from a prompt: the first non-empty line with
-    bullet/whitespace noise and [image: …] markers removed, first letter
+    bullet/whitespace noise, a leading "## Task in " and [image: …]
+    markers removed, first letter
     capitalised, trailing period dropped, and truncated on a word
     boundary to max_len (None = no cap; the dashboard truncates names at
     60). A prompt that is only image markers is named after its first
@@ -3620,6 +3621,7 @@ def name_from_prompt(prompt, max_len=60):
     for raw in (prompt or "").splitlines():
         cand = strip_image_markers(raw)
         cand = re.sub(r"^\s*(?:[-*•]+|\d+[.)])\s*", "", cand).strip()
+        cand = _helper.strip_task_prefix(cand)
         if cand:
             line = cand
             break
