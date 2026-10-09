@@ -12965,6 +12965,7 @@ class Dashboard:
             ("S", "Settings (tag colours, icons, columns, grouping cycle, editor mode)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
+            ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
             ("q / Esc", "Quit"),
         ]),
     ]
@@ -13057,6 +13058,7 @@ class Dashboard:
             ("S", "Settings (tag colours, icons, columns, grouping cycle, editor mode)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
+            ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
             ("q / Esc", "Quit"),
         ]),
         ]
@@ -13150,6 +13152,7 @@ class Dashboard:
                   "sort within column; stale days; card lines; hide empty columns; sprint join; notifications)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
+            ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
             ("q / Esc", "Quit"),
         ]),
     ]
@@ -13166,22 +13169,20 @@ class Dashboard:
     def _show_help(self):
         """? : scrollable full-screen hotkey reference.
 
-        Arrows/j/k/PgUp/PgDn/Home/End scroll; any other key closes it.
+        Arrows/j/k/PgUp/PgDn/Home/End scroll; / filters the shortcuts
+        (Enter keeps the filter, Esc clears it); any other key closes it.
         Mouse reporting is off while it is open so the terminal's own
         drag-select can copy a shortcut; clicks never dismiss it.
         """
-        lines = []
-        for section, keys in self._help_sections():
-            lines.append(("section", section))
-            for key, desc in keys:
-                lines.append(("key", key, desc))
-            lines.append(("blank",))
-        lines.pop()
+        sections = self._help_sections()
+        query = ""
+        typing = False
         top = 3
         scroll = 0
         self._disable_mouse()
         try:
             while True:
+                lines = help_lines(sections, query)
                 h, w = self.scr.getmaxyx()
                 visible = max(1, h - top - 1)
                 scroll = max(0, min(scroll, len(lines) - visible))
@@ -13198,6 +13199,24 @@ class Dashboard:
                     if col > len(title):
                         self._safe_addstr(0, col, indicator, curses.A_DIM)
                 self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+                if typing:
+                    prompt = f" > {query}"
+                    self._safe_addstr(2, 0, prompt, curses.color_pair(C_GREEN))
+                    count = sum(1 for ln in lines if ln[0] == "key")
+                    self._safe_addstr(
+                        2, len(prompt), f"  {count} match",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+                elif query:
+                    self._safe_addstr(
+                        2, 0, f" filter: {query}",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+                if query and not lines:
+                    self._safe_addstr(
+                        top, 0, "  No shortcuts match",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
                 for i, line in enumerate(lines[scroll:scroll + visible]):
                     y = top + i
                     if line[0] == "section":
@@ -13208,12 +13227,21 @@ class Dashboard:
                     elif line[0] == "key":
                         self._safe_addstr(y, 4, f"{line[1]:22s}", curses.A_BOLD)
                         self._safe_addstr(y, 26, line[2])
-                footer = (
-                    " ↑/↓ PgUp/PgDn scroll · any other key closes · "
-                    "drag with the mouse to select & copy"
-                    if scrollable else
-                    " Press any key to close · drag with the mouse to select & copy"
-                )
+                if typing:
+                    footer = (
+                        " type to filter · Enter keeps it · Esc clears · "
+                        "↑/↓ scroll"
+                    )
+                elif scrollable:
+                    footer = (
+                        " / search · ↑/↓ PgUp/PgDn scroll · any other key "
+                        "closes · drag with the mouse to select & copy"
+                    )
+                else:
+                    footer = (
+                        " / search · Press any key to close · "
+                        "drag with the mouse to select & copy"
+                    )
                 self._safe_addstr(
                     h - 1, 0, footer, curses.color_pair(C_DIM) | curses.A_DIM,
                 )
@@ -13221,18 +13249,47 @@ class Dashboard:
                 ch = self._getch()
                 if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
                     continue
-                if ch in (curses.KEY_DOWN, ord("j")):
+                if ch == curses.KEY_DOWN or (not typing and ch == ord("j")):
                     scroll += 1
-                elif ch in (curses.KEY_UP, ord("k")):
+                elif ch == curses.KEY_UP or (not typing and ch == ord("k")):
                     scroll -= 1
-                elif ch in (curses.KEY_NPAGE, ord(" "), 4):
+                elif ch == curses.KEY_NPAGE or (
+                    not typing and ch in (ord(" "), 4)
+                ):
                     scroll += visible
-                elif ch in (curses.KEY_PPAGE, ord("b"), 21):
+                elif ch == curses.KEY_PPAGE or (
+                    not typing and ch in (ord("b"), 21)
+                ):
                     scroll -= visible
-                elif ch in (curses.KEY_HOME, ord("g")):
+                elif ch == curses.KEY_HOME or (not typing and ch == ord("g")):
                     scroll = 0
-                elif ch in (curses.KEY_END, ord("G")):
+                elif ch == curses.KEY_END or (not typing and ch == ord("G")):
                     scroll = len(lines)
+                elif typing:
+                    if ch == 27:
+                        if self._real_escape():
+                            query = ""
+                            typing = False
+                            scroll = 0
+                    elif ch in (10, curses.KEY_ENTER):
+                        typing = False
+                    elif ch in (127, curses.KEY_BACKSPACE, 8):
+                        query = query[:-1]
+                        scroll = 0
+                    elif ch == 21:
+                        query = ""
+                        scroll = 0
+                    elif 32 <= ch <= 126:
+                        query += chr(ch)
+                        scroll = 0
+                elif ch == ord("/"):
+                    typing = True
+                    query = ""
+                    scroll = 0
+                elif ch == 27 and query:
+                    if self._real_escape():
+                        query = ""
+                        scroll = 0
                 else:
                     return
         finally:
@@ -14316,7 +14373,7 @@ class Dashboard:
             self._safe_addstr(
                 h - 2, 0,
                 " Nothing checked = g cycles through every mode. "
-                "Same as ★ pins in the Group-by picker (G).",
+                "Same as ★ pins in the Group-by picker (b).",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
             self._safe_addstr(
