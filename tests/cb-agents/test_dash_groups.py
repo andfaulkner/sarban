@@ -2249,6 +2249,11 @@ class GroupColumnTests(unittest.TestCase):
         d.group_idx = state
         d.zombie_mode = True
         self.assertFalse(d._show_group_column())
+        d.zombie_mode = False
+        d.hidden_columns = {"group"}
+        self.assertFalse(d._show_group_column())
+        d.hidden_columns = set()
+        self.assertTrue(d._show_group_column())
 
 
 DAY_A = ["2026-01-01T12:00:00Z", "2026-01-01T14:00:00Z", "2026-01-01T16:00:00Z"]
