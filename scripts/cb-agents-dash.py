@@ -3765,6 +3765,8 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         parts.append(f"{row['date_display']:14s} ")
     if "age" not in hidden:
         parts.append(f"{row['age']:>4s} ")
+    if "run" not in hidden:
+        parts.append(f"{(row.get('run') or '-'):>4s} ")
     if "mem" not in hidden:
         mem = row.get("mem", "") or "-"
         parts.append(f"{mem:>5s} ")
@@ -14011,6 +14013,7 @@ class Dashboard:
             ("", "Live: working = output landing now (incl. background subagents), idle = worker"),
             ("", "alive but quiet, blocked = waiting on you, stale = state file says active but"),
             ("", "no process. Age = time since last output."),
+            ("", "Run = time the agent has actually been working (sum of its turns; waiting on you doesn't count)."),
         ]),
         ("Elsewhere", [
             ("r", "Refresh: re-read jobs from disk"),
