@@ -9,10 +9,13 @@ devin-sessions, devin-state.
 """
 
 import argparse
+import contextlib
+import fcntl
 import importlib.util
 import json
 import os
 import re
+import shlex
 import shutil
 import signal
 import sqlite3
