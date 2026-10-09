@@ -178,6 +178,7 @@ class FakeMouseDash:
         self.hidden_columns = set()
         self.sort_idx = 0
         self.flash_msg = ""
+        self._persist_view_mode = mock.Mock()
         self.picked = mock.Mock()
         self._action_pick_group_mode = self.picked
         self._rebuild_rows = mock.Mock()
@@ -223,6 +224,15 @@ class TitleClickTests(unittest.TestCase):
 
 
 class GKeyTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        patcher = mock.patch.object(
+            dash, "DASH_PREFS_FILE", Path(self.tmp.name) / "prefs.json"
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
     def test_g_cycles_pinned_modes(self):
         d = _make_dash(None, [], pinned=["pr"])
         d.rows = []
