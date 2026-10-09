@@ -2285,6 +2285,28 @@ class DateGroupingTests(unittest.TestCase):
         done = next(r for r in folded if r["id"] == "group:done")
         self.assertTrue(done["expanded"])
 
+    def test_state_mode_merges_stopped_into_done(self):
+        jobs = DATE_JOBS[:2] + [
+            job("s1", "Halted", DAY_B[0], state="stopped"),
+            job("f1", "Broke", DAY_B[1], state="failed"),
+        ]
+        rows = rows_for(jobs, group_mode="state")
+        names = [h["id"][len("group:"):] for h in section_headers(rows)]
+        self.assertEqual(names, ["done", "failed"])
+        done = next(r for r in rows if r["id"] == "group:done")
+        self.assertIn("(3)", done["name"])
+        ids = [r["id"] for r in rows]
+        self.assertLess(ids.index("group:done"), ids.index("s1"))
+        self.assertLess(ids.index("s1"), ids.index("group:failed"))
+        stopped = next(r for r in rows if r["id"] == "s1")
+        self.assertEqual(stopped["state"], "stopped")
+        self.assertEqual(stopped["group_id" if "group_id" in stopped else "id"],
+                         stopped.get("group_id", "s1"))
+        folded = rows_for(
+            jobs, group_mode="state", collapsed_sections={"state:done"}
+        )
+        self.assertNotIn("s1", [r["id"] for r in folded])
+
     def test_category_headers_collapsible(self):
         sidecar = {"d0": {"category": "alpha"}, "d1": {"category": "alpha"}}
         def build(collapsed=()):
