@@ -9594,8 +9594,25 @@ class Dashboard:
 
     def _action_toggle_full_name(self):
         self.show_full_name = not self.show_full_name
-        self.flash_msg = "Full names: on" if self.show_full_name else "Full names: off"
+        self.flash_msg = (
+            "Full names: on" + self._full_name_hint()
+            if self.show_full_name
+            else "Full names: off"
+        )
         self._clamp_scroll()
+
+    def _full_name_hint(self):
+        """Why `w` changed nothing on the cursor row ("" when it expands)."""
+        if not self.rows or not 0 <= self.cursor < len(self.rows):
+            return " — move to a job row to see its full name"
+        row = self.rows[self.cursor]
+        if row.get("kind") not in JOB_ROW_KINDS:
+            return " — move to a job row to see its full name"
+        if self._name_overflows(row, self.scr.getmaxyx()[1]):
+            return ""
+        if (row.get("name") or "").endswith("…"):
+            return " — this name was cut at creation and the full text wasn't recorded"
+        return " — this name already fits; move to a [+] row to expand one"
 
     def _select_by_id(self, jid):
         """Position the cursor on the row matching job ID."""
