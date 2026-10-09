@@ -22,6 +22,17 @@ _spec = importlib.util.spec_from_file_location(
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
+_flush_patch = mock.patch.object(dash.curses, "flushinp")
+
+
+def setUpModule():
+    _flush_patch.start()
+
+
+def tearDownModule():
+    _flush_patch.stop()
+
+
 ESC = "\x1b"
 UP, DOWN = dash.curses.KEY_UP, dash.curses.KEY_DOWN
 
