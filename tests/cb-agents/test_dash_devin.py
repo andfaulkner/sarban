@@ -319,6 +319,28 @@ class TestCommands(unittest.TestCase):
 
 
 class TestEnrich(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.locks = Path(self.tmp.name)
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_live_lock_pid_reaches_row(self):
+        (self.locks / "abc123.lock").write_text(str(os.getpid()))
+        job = dash.devin_session_to_job(_session(), self.locks)
+        e = dash.enrich_job(job, {}, set())
+        row = dash._make_job_row(e)
+        self.assertEqual(row["pid"], os.getpid())
+        self.assertEqual(row["backend"], "devin")
+        member = dash._make_job_row(e, kind=dash.ROW_JOBGROUP_MEMBER, indent=1)
+        self.assertEqual(member["pid"], os.getpid())
+
+    def test_stopped_session_row_has_no_pid(self):
+        job = dash.devin_session_to_job(_session(), "/nonexistent")
+        e = dash.enrich_job(job, {}, set())
+        self.assertIsNone(dash._make_job_row(e)["pid"])
+
     def test_devin_has_no_default_category(self):
         job = dash.devin_session_to_job(_session(title="zzz qqq"), "/nonexistent")
         row = dash.enrich_job(job, {}, set())
@@ -634,6 +656,24 @@ class TestDevinArchive(unittest.TestCase):
 
 
 class TestDevinStop(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_stop_sees_pid_from_built_row(self):
+        (Path(self.tmp.name) / "abc123.lock").write_text(str(os.getpid()))
+        job = dash.devin_session_to_job(_session(), Path(self.tmp.name))
+        row = dash._make_job_row(dash.enrich_job(job, {}, set()))
+        d = ActionDash([row], ["abc123"])
+        with mock.patch.object(
+            dash._helper, "stop_devin_session", return_value=True
+        ) as stop:
+            d._action_stop()
+        stop.assert_called_once_with(os.getpid())
+        self.assertEqual(d.flash_msg, "Stopped 1 job(s)")
+
     def test_live_devin_stopped_through_helper(self):
         d = ActionDash([_row("s1", "open", pid=4242)], ["s1"])
         with mock.patch.object(

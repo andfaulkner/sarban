@@ -2866,6 +2866,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "session_id": e.get("session_id", ""),
         "cwd": e.get("cwd", ""),
         "backend": e.get("backend", "claude"),
+        "pid": e.get("pid"),
         "updated": e.get("updated", ""),
         "prs": e.get("prs", []),
         "prs_text": e.get("prs_text", ""),
