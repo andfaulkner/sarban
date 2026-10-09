@@ -263,12 +263,15 @@ class AttachGate:
 # child's output and the user's input, plus the PTY size, under
 # tmp/attach-debug/. Replay the .out file through a terminal emulator
 # (python3 -m pip install pyte; feed the bytes to a pyte.Screen of the
-# recorded size) to see exactly what claude painted.
+# recorded size) to see exactly what claude painted. Input is timings and
+# lengths only unless CB_AGENTS_ATTACH_CAPTURE_INPUT=1 (raw keystrokes can
+# include credentials).
 
 CAPTURE_WINDOW_S = 5.0
 CAPTURE_MAX_OUT = 1_048_576
 CAPTURE_MAX_IN = 16_384
 CAPTURE_KEEP = 20
+CAPTURE_MAX_INPUT_EVENTS = 200
 ALT_SCREEN_ON = b"\x1b[?1049h"
 
 
@@ -276,20 +279,22 @@ class StartupCapture:
     """Records the first `window_s` seconds of a supervised session.
 
     Three files per session in `directory`: <label>-<stamp>.out (raw child
-    output), .in (raw user input) and .json (PTY size, argv, timings).
+    output), .in (raw user input, only with `record_input`) and .json (PTY
+    size, argv, timings, input event lengths).
     Only the newest `keep` sessions are retained. Every write is best-effort:
     a failure here must never affect the session itself.
     """
 
     def __init__(self, directory, label, window_s=CAPTURE_WINDOW_S,
                  max_out=CAPTURE_MAX_OUT, max_in=CAPTURE_MAX_IN,
-                 keep=CAPTURE_KEEP):
+                 keep=CAPTURE_KEEP, record_input=False):
         self.directory = str(directory)
         self.label = label
         self.window_s = window_s
         self.max_out = max_out
         self.max_in = max_in
         self.keep = keep
+        self.record_input = record_input
         self.out = bytearray()
         self.inp = bytearray()
         self.meta = {}
@@ -326,9 +331,14 @@ class StartupCapture:
         if self._expired(now):
             self.flush("window")
             return
-        room = self.max_in - len(self.inp)
-        if room > 0:
-            self.inp += data[:room]
+        if self.record_input:
+            room = self.max_in - len(self.inp)
+            if room > 0:
+                self.inp += data[:room]
+        else:
+            events = self.meta.setdefault("input_events", [])
+            if len(events) < CAPTURE_MAX_INPUT_EVENTS:
+                events.append([round(now - self.t0, 3), len(data)])
         self.meta["bytes_in"] = self.meta.get("bytes_in", 0) + len(data)
 
     def on_tick(self, now):
@@ -346,17 +356,26 @@ class StartupCapture:
         stamp = time.strftime("%Y%m%d-%H%M%S")
         base = os.path.join(self.directory, f"{self.label}-{stamp}")
         try:
-            os.makedirs(self.directory, exist_ok=True)
-            with open(base + ".out", "wb") as f:
+            os.makedirs(self.directory, mode=0o700, exist_ok=True)
+            with self._open_private(base + ".out", "wb") as f:
                 f.write(self.out)
-            with open(base + ".in", "wb") as f:
-                f.write(self.inp)
-            with open(base + ".json", "w") as f:
+            if self.record_input:
+                with self._open_private(base + ".in", "wb") as f:
+                    f.write(self.inp)
+            with self._open_private(base + ".json", "w") as f:
                 json.dump(self.meta, f, indent=2, sort_keys=True)
-            self.paths = (base + ".out", base + ".in", base + ".json")
+            self.paths = (
+                base + ".out", base + ".in" if self.record_input else None,
+                base + ".json",
+            )
             self._rotate()
         except OSError:
             pass
+
+    @staticmethod
+    def _open_private(path, mode):
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        return open(fd, mode)
 
     def _rotate(self):
         metas = sorted(
@@ -386,6 +405,13 @@ def capture_dir_from_env(env=None):
         os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
         "tmp", "attach-debug",
     )
+
+
+def capture_input_from_env(env=None):
+    """True when CB_AGENTS_ATTACH_CAPTURE_INPUT=1 opts in to recording raw
+    keystrokes in the startup capture."""
+    env = os.environ if env is None else env
+    return env.get("CB_AGENTS_ATTACH_CAPTURE_INPUT", "0") == "1"
 
 
 def claude_child_env(env=None):
@@ -1217,7 +1243,10 @@ def main(argv=None):
         child_env = claude_child_env()
         cap_dir = capture_dir_from_env()
         if cap_dir:
-            capture = StartupCapture(cap_dir, f"attach-{args.job_id}")
+            capture = StartupCapture(
+                cap_dir, f"attach-{args.job_id}",
+                record_input=capture_input_from_env(),
+            )
 
     supervise(child, cwd=args.cwd, gate=gate, debug_log=args.debug_log,
               child_env=child_env, capture=capture)
