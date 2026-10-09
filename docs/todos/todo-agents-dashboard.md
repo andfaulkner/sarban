@@ -775,3 +775,29 @@ category-mode G, Ctrl-G moving a chain, `_sync_chain_groups` reload cases,
 vitest project `cb-agents` (190). `--render` smoke on a scratch jobs dir: a
 group listing only step 2 of a 3-step chain shows the whole chain nested
 under the group header, in none and category grouping.
+
+## Status - 2026-10-09 - step: group tier comes from the group only
+
+Changed (`scripts/cb-agents-dash.py`): a job-group header is 🔥 / 📌 and
+sits in the current / pinned tier only when the group record in groups.json
+carries `current` / `pinned`. A member being current or pinned no longer
+hoists or marks the header, so `c` / `p` / `+` / `-` on a header can now
+visibly move a group out of the current or pinned tier (before, a current
+member kept the header there whatever the group's own flag said).
+`_jobgroup_header_row` reads only the group's flags; `prepare_rows` marks
+members `grouped` and `_tier` sorts a grouped job in its group's tier,
+ignoring its own flags, which is what places the header (the header sits at
+its first member). `_propagate_chain_tiers` also spreads `grouped` /
+`group_current` / `group_pinned` across a chain so an absorbed chain sorts
+with its group. Members keep their own glyphs and the within-group order is
+unchanged. Exceptions: the `state` grouping lists jobs flat, so `grouped` is
+not set there and jobs sort by their own tier; PR pseudo-groups have no flags
+of their own, so `_build_pr_group_rows` still derives header current / pinned
+from members.
+
+Verified: `test_dash_groups.py` (159; the two member-hoists-header tests
+inverted, +4 new: current / pinned member leaves the header standard, `c` on
+the header moves the group out of the current tier, chain step current does
+not hoist the group, state grouping keeps own-tier order),
+`test_dash_pr_grouping.py` (+1: PR headers still inherit member tier),
+vitest project `cb-agents` 190/190.
