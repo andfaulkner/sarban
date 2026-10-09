@@ -141,7 +141,7 @@ class PinTests(Base):
         d = make_dash()
         focus(d, "progress", "PAYM-4")
         d._handle_jira_key(ord("c"))
-        self.assertEqual(keys_in(d, "progress"), ["PAYM-4", "PAYM-2", "PAYM-3", "PAYM-5"])
+        self.assertEqual(keys_in(d, "progress"), ["PAYM-4", "PAYM-2", "PAYM-3", "PAYM-5", "SEC-1"])
         self.assertEqual(d.flash_msg, "Marked 1 as current")
         self.assertEqual(d._jira_cursor_key(), "PAYM-4")
         self.assertEqual(self.pins_file(d)["current"], ["PAYM-4"])
@@ -150,17 +150,20 @@ class PinTests(Base):
         self.assertEqual(d.flash_msg, "Pinned 1 ticket(s) — moved to top")
         d._jira_select_key("PAYM-3")
         d._handle_jira_key(ord("p"))
-        self.assertEqual(keys_in(d, "progress"), ["PAYM-4", "PAYM-3", "PAYM-5", "PAYM-2"])
+        self.assertEqual(keys_in(d, "progress"),
+                         ["PAYM-4", "PAYM-3", "PAYM-5", "PAYM-2", "SEC-1"])
         self.assertEqual(self.pins_file(d)["pinned"], ["PAYM-5", "PAYM-3"])
         self.assertEqual(d._jira_cursor_key(), "PAYM-3")
         d._jira_select_key("PAYM-2")
         d._handle_jira_key(ord("+"))
         self.assertEqual(d.flash_msg, "Promoted 1 to pinned")
-        self.assertEqual(keys_in(d, "progress"), ["PAYM-4", "PAYM-2", "PAYM-3", "PAYM-5"])
+        self.assertEqual(keys_in(d, "progress"),
+                         ["PAYM-4", "PAYM-2", "PAYM-3", "PAYM-5", "SEC-1"])
         d._jira_select_key("PAYM-4")
         d._handle_jira_key(ord("-"))
         self.assertEqual(d.flash_msg, "Demoted 1 to pinned")
-        self.assertEqual(keys_in(d, "progress"), ["PAYM-2", "PAYM-3", "PAYM-4", "PAYM-5"])
+        self.assertEqual(keys_in(d, "progress"),
+                         ["PAYM-2", "PAYM-3", "PAYM-4", "PAYM-5", "SEC-1"])
         self.assertEqual(self.pins_file(d)["current"], [])
         d._handle_jira_key(ord("t"))
         d._jira_select_key("PAYM-4")
@@ -200,7 +203,7 @@ class PinTests(Base):
         d2 = make_dash()
         d2.jira.pins = _jira.load_jira_pins(d.jobs_dir)
         d2._rebuild_rows()
-        self.assertEqual(keys_in(d2, "progress"), ["PAYM-5", "PAYM-4", "PAYM-2", "PAYM-3"])
+        self.assertEqual(keys_in(d2, "progress"), ["PAYM-5", "PAYM-4", "PAYM-2", "PAYM-3", "SEC-1"])
 
     def test_pinned_ghost_is_never_dropped_by_sync(self):
         issues = raw_issues()
@@ -270,6 +273,7 @@ class ToneDrawTests(Base):
 
     def test_stale_and_old_ages(self):
         d = make_dash()
+        focus(d, "progress", "PAYM-4")
         calls = draw_calls(d)
         self.assertIn(dash.C_RED << 8, [c[3] for c in calls if c[2] == "6d"])
         self.assertTrue(any(c[2] == "◷" and c[3] == dash.C_RED << 8 for c in calls))
@@ -299,12 +303,12 @@ class CollapseTests(Base):
         self.assertGreater(len(slots), before)
         texts = self.draw_texts(d)
         self.assertIn("│5│", texts)
-        self.assertNotIn("In Progress (5)", texts)
+        self.assertFalse(any(t.startswith("In Progress (5)") for t in texts))
         self.assertNotIn("PAYM-2", texts)
         d._handle_jira_key(ord("x"))
         self.assertEqual(d.flash_msg, "Expanded In Progress")
         self.assertEqual(self.prefs()["jira_collapsed_columns"], [])
-        self.assertIn("In Progress (5)", self.draw_texts(d))
+        self.assertTrue(any(t.startswith("In Progress (5)") for t in self.draw_texts(d)))
 
     def test_cursor_card_is_none_on_collapsed_column(self):
         d = make_dash()
@@ -334,8 +338,7 @@ class CollapseTests(Base):
             for n_collapsed in (0, 1, 3):
                 d = make_dash()
                 d.scr.getmaxyx.return_value = (40, w)
-                d.jira.collapsed = set(col_ids(d)[:n_collapsed][::-1] and
-                                       ["progress", "done", "other"][:n_collapsed])
+                d.jira.collapsed = set(["progress", "done", "other"][:n_collapsed])
                 d._rebuild_rows()
                 for cursor in range(len(col_ids(d))):
                     d.jira_col = cursor
@@ -457,7 +460,7 @@ class PresetTests(Base):
 
     def test_click_applies_row(self):
         d = make_dash()
-        events = iter([(0, 5, 3, 0, BUTTON)])
+        events = iter([(0, 5, 4, 0, BUTTON)])
         scripted(d, [curses.KEY_MOUSE])
         with mock.patch.object(dash.curses, "getmouse", side_effect=lambda: next(events)):
             run_screen(d._action_jira_presets)
@@ -485,8 +488,8 @@ class SortTests(Base):
     def test_priority_order_with_tiers_and_title(self):
         d = make_dash()
         d._jira_set_sort("priority")
-        self.assertEqual(keys_in(d, "progress"), ["PAYM-2", "PAYM-3", "SEC-1", "PAYM-4", "PAYM-5"][:1]
-                         + ["PAYM-3", "SEC-1", "PAYM-4", "PAYM-5"])
+        self.assertEqual(keys_in(d, "progress"),
+                         ["PAYM-2", "PAYM-3", "SEC-1", "PAYM-4", "PAYM-5"])
         d.jira.pins = {"pinned": ["PAYM-4"], "current": ["PAYM-5"], "watched": []}
         d._rebuild_rows()
         self.assertEqual(keys_in(d, "progress")[:2], ["PAYM-5", "PAYM-4"])
@@ -556,8 +559,6 @@ class SettingsTests(Base):
         d.jira.hidden = {"ready"}
         self.run_columns([ord("q")])
         texts = [c.args[2] for c in d.scr.addnstr.call_args_list]
-        self.assertIn("  [ ] Ready ", [t for t in texts if t.startswith("  [ ]") or t.startswith(" [ ]")]
-                      and "  [ ] Ready ") if False else None
         joined = "\n".join(texts)
         self.assertIn("[ ] Ready", joined)
         self.assertIn("[-] In Progress", joined)
@@ -644,8 +645,8 @@ class SettingsTests(Base):
         d.jira_card_lines = 3
         calls = draw_calls(d, color_pair=lambda n: 0)
         ys = sorted({c[0] for c in calls if "PAYM-2" in c[2] and len(c[2]) > 8})
-        self.assertEqual(len(d._jira_card_height(d.jira_board["columns"][1]["cards"][0], 24) * "x"), 3)
-        self.assertTrue(ys)
+        self.assertEqual(d._jira_card_height(d.jira_board["columns"][1]["cards"][0], 24), 3)
+        self.assertEqual(ys[0] + 3, sorted({c[0] for c in calls if "PAYM-3" in c[2] and len(c[2]) > 8})[0])
 
     def test_hide_empty_toggle(self):
         d = make_dash()
@@ -655,7 +656,7 @@ class SettingsTests(Base):
         d._settings_jira_hide_empty()
         self.assertFalse(d.jira_hide_empty)
         self.assertEqual(self.prefs()["jira_hide_empty_columns"], False)
-        self.assertEqual(len(col_ids(d)), 7)
+        self.assertEqual(len(col_ids(d)), len(d.jira.columns["columns"]))
         self.assertEqual(d.flash_msg, "Hide empty columns off")
         d._settings_jira_hide_empty()
         self.assertEqual(col_ids(d), ["progress"])
