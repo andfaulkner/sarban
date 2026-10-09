@@ -5914,6 +5914,7 @@ class Dashboard:
     jira_card_lines = 2
     jira_hide_empty = True
     group_clustering = True
+    order = ()
     jira_notify = True
     jira_sprint_join = True
     _jira_notified = None
@@ -9290,10 +9291,10 @@ class Dashboard:
             return None
         mods = int(m.group(1)) - 1  # bitmask: Shift 1, Alt 2, Ctrl 4, Super/Meta 8
         up = m.group(2) == "A"
+        if mods & 1:  # Ctrl+Shift stays a jump
+            return curses.KEY_SR if up else curses.KEY_SF
         if mods & (4 | 8):
             return KEY_MOVE_UP if up else KEY_MOVE_DOWN
-        if mods & 1:
-            return curses.KEY_SR if up else curses.KEY_SF
         return None
 
     @staticmethod
@@ -11566,20 +11567,89 @@ class Dashboard:
         self._edit_and_launch("New job — prompt")
 
     def _action_new_devin(self):
-        """Ctrl-N: start a new interactive Devin CLI session."""
+        """Ctrl-N: start a new Devin CLI session (in tmux; opened at once only when open_new_jobs is on)."""
         if shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found"
             return
         self._edit_and_launch("New Devin session — prompt", backend="devin")
 
     def _launch_devin(self, cat, prompt, group_id=None):
-        """Hand off to an interactive `devin -- <prompt>` session."""
+        """Start `devin -- <prompt>` in tmux: opened at once when
+        open_new_jobs is on, else detached with the table following it."""
         prompt, _images = prompt_with_attachments(prompt)
-        cmd = devin_launch_cmd(prompt, os.getcwd())
-        token = f"{DEVIN_LATEST}:{cat}" if cat else DEVIN_LATEST
-        if group_id:
-            token += f"@{group_id}"
-        self._handoff_or_run(cmd, token)
+        if getattr(self, "open_new_jobs", False):
+            cmd = devin_launch_cmd(prompt, os.getcwd())
+            token = f"{DEVIN_LATEST}:{cat}" if cat else DEVIN_LATEST
+            if group_id:
+                token += f"@{group_id}"
+            self._handoff_or_run(cmd, token)
+            return
+        before = {j["_id"] for j in self.jobs if j.get("backend") == "devin"}
+        cmd = devin_launch_cmd(prompt, os.getcwd(), detached=True)
+        h, w = self.scr.getmaxyx()
+        try:
+            proc = subprocess.run(
+                cmd, shell=True, capture_output=True, text=True, timeout=30,
+                env={**os.environ, "COLUMNS": str(w), "LINES": str(h)},
+            )
+            failed = proc.returncode != 0
+            err = proc.stderr or proc.stdout or ""
+        except (subprocess.SubprocessError, OSError) as exc:
+            failed, err = True, str(exc)
+        if failed:
+            err_lines = _strip_ansi_text(err).strip().splitlines()
+            detail = err_lines[0][:70] if err_lines else "unknown error"
+            self.flash_msg = f"Devin launch failed: {detail}"
+            return
+        self._devin_launch_pending = {
+            "before": before, "cat": cat or "", "gid": group_id or "",
+            "deadline": time.monotonic() + 60, "next_poll": 0.0,
+        }
+        self.flash_msg = "Starting Devin session…"
+
+    def _poll_devin_launch(self):
+        """Idle tick: pick up the Devin session started by a detached
+        launch once it shows up in sessions.db, then select it."""
+        pending = getattr(self, "_devin_launch_pending", None)
+        if pending is None:
+            return
+        now = time.monotonic()
+        if now < pending["next_poll"]:
+            return
+        pending["next_poll"] = now + 1.0
+        archived = _helper.devin_archived_ids(self.sidecar)
+        new = [
+            s for s in list_devin_sessions(os.getcwd())
+            if s["id"] not in pending["before"] and s["id"] not in archived
+        ]
+        if not new:
+            if now >= pending["deadline"]:
+                self._devin_launch_pending = None
+                self.flash_msg = (
+                    "Devin session started but is not listed yet — "
+                    "press r to refresh"
+                )
+            return
+        session = max(new, key=lambda s: str(s.get("last_activity_at", "")))
+        sid = session["id"]
+        if pending["cat"]:
+            self.sidecar.setdefault(sid, {})["category"] = pending["cat"]
+            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        joined = (
+            self._add_job_to_group(pending["gid"], sid)
+            if pending["gid"] else None
+        )
+        self._devin_launch_pending = None
+        self.reload(force_devin=True)
+        title = session.get("title") or session.get("name") or sid
+        msg = f"Launched Devin session: {title}"
+        if joined:
+            msg += f" → {joined['name']!r}"
+        if getattr(self, "tab", TAB_JOBS) == TAB_JOBS:
+            self._select_by_id(sid)
+            self.flash_msg = msg
+        else:
+            self.flash_msg = f"{msg} — see Jobs tab (1)"
 
     def _edit_and_launch(self, label, initial="", backend="claude",
                          name=None, link_pr_url=None, link_jira_key=None):
@@ -11676,7 +11746,7 @@ class Dashboard:
         self._edit_and_launch("Duplicate job — prompt", initial=initial)
 
     def _launch_job(self, cat, name, prompt, group_id=None, link_pr_url=None,
-                    link_jira_key=None):
+                    link_jira_key=None, open_after=None):
         """
         Launch a named background job via `claude --bg --name`. The name
         carries the "[CAT] " prefix when a category was given, and the
@@ -11738,6 +11808,13 @@ class Dashboard:
             self.flash_msg = f"Launched: {full_name}"
         if images:
             self.flash_msg += f" (+{len(images)} image{'s' if len(images) > 1 else ''})"
+        if open_after is None:
+            open_after = getattr(self, "open_new_jobs", False)
+        if new_id and open_after:
+            self._open_in_claude({
+                "id": new_id, "kind": ROW_JOB, "backend": "claude",
+                "cwd": job_cwd(self.jobs_dir, new_id),
+            })
 
     def _find_new_job(self, before, full_name, attempts=10):
         """

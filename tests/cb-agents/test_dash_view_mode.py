@@ -163,7 +163,7 @@ class PersistOnChangeTests(PrefsFileTestCase):
         d.sort_idx = dash.SORT_MODES.index("prs")
         d._show_group_column = lambda: False
         d._handle_key(ord("s"))
-        self.assertEqual(dash.SORT_MODES[d.sort_idx], "date")
+        self.assertEqual(dash.SORT_MODES[d.sort_idx], "manual")
 
     def test_persist_swallows_oserror(self):
         d = _make_dash()
