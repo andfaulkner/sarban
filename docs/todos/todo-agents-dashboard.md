@@ -678,3 +678,18 @@ suites unchanged in normal mode.
 Compromise: `/` history search is not implemented (flashes a hint); `I` goes to the
 first non-blank like vim; `.` does not repeat visual-mode operators; cursor column is
 not remembered across j/k (no curswant); Ctrl-V block mode unsupported.
+
+## Status - 2026-10-09 - step: "+ New group…" row in the Ctrl-G picker
+
+Changed (`scripts/cb-agents-dash.py`): the Ctrl-G "Add N job(s) to group"
+picker now ends with a `+ New group…` row (`_pick_group(..., allow_new=True)`).
+Like the ✕ remove row it is never filtered out, so with a query that matches
+nothing it is the only entry and Enter goes straight to it. Picking it returns
+`("new", query)`; the caller opens the usual "New group name" prompt with the
+filter text prefilled, then moves the jobs into the new group exactly as `G`
+does. The name prompt + duplicate check + move/write now live in
+`_new_group_from_prompt(ids, initial="")`, shared by `G` and Ctrl-G. When there
+are no groups to offer at all, Ctrl-G no longer flashes "press G" and instead
+opens the name prompt directly. `?` help and the guide updated.
+
+Verified: `test_dash_groups.py` (133, +9 new), vitest project `cb-agents`.
