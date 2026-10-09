@@ -5226,6 +5226,11 @@ class Dashboard:
                     hits.append((
                         y_desc, y0 + height, x0, x0 + col_w, "desc", (ci, ri)
                     ))
+                badge = card.get("status_badge") or ""
+                if badge:
+                    hits.append((
+                        y0 + 1, y0 + 2, x0 + 3, x0 + 3 + len(badge) + 2, "status", (ci, ri)
+                    ))
                 hits.append((y0, y0 + height, x0, x0 + col_w, "card", (ci, ri)))
                 y0 += height
         if has_left:
@@ -5415,6 +5420,7 @@ class Dashboard:
             return None
         issue = _jira.normalize_issue(data, field_ids, jira.client.base_url)
         jira.cache["issues"][key] = issue
+        _jira.prune_hidden(jira.cache)
         _jira.save_jira_cache(jira.cache)
         return issue
 
@@ -5481,6 +5487,332 @@ class Dashboard:
                 return
             self.flash_msg = "jira: " + _jira.write_error_message(status, data)
             initial = text
+
+    def _jira_write_targets(self):
+        targets = self._jira_targets()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return None
+        for card in targets:
+            err = self._jira_write_ready(card)
+            if err:
+                self.flash_msg = err
+                return None
+        return targets
+
+    def _action_jira_status(self):
+        targets = self._jira_write_targets()
+        if targets is None:
+            return
+        keys = [c["key"] for c in targets]
+        client = self.jira.client
+        per_key = {}
+        for key in keys:
+            try:
+                status, raw = client.transitions(key)
+            except _jira.JiraError as exc:
+                self.flash_msg = "jira: " + exc.msg
+                return
+            if raw is None:
+                self.flash_msg = "jira: " + _jira.write_error_message(status, None)
+                return
+            per_key[key] = _jira.dedupe_transitions(raw, self.jira.columns)
+        dests = _jira.common_destinations(per_key)
+        if not dests:
+            self.flash_msg = (
+                f"No transitions available for {keys[0]}" if len(keys) == 1
+                else f"No common transition for {len(keys)} tickets"
+            )
+            return
+        dest = self._jira_status_menu(keys, per_key, dests)
+        if dest is None:
+            return
+        if len(keys) > 1 and not self._confirm(f"Move {len(keys)} tickets → {dest}?", keys):
+            return
+        cursor_key = self._jira_cursor_key()
+        moved, failed = 0, []
+        for key in keys:
+            entry = next(e for e in per_key[key] if e["to"] == dest)
+            err = self._jira_apply_transition(key, entry, cursor_key)
+            if err is None:
+                moved += 1
+            else:
+                failed.append((key, err))
+        if len(keys) == 1:
+            self.flash_msg = f"{keys[0]} → {dest}" if not failed else failed[0][1]
+            return
+        summary = f"Moved {moved} → {dest}"
+        if failed:
+            summary += "; failed " + ", ".join(f"{k} ({m})" for k, m in failed)
+        self.flash_msg = summary
+
+    def _jira_apply_transition(self, key, entry, focus):
+        """Optimistic move + POST; returns None on success, else the error text."""
+        cache = self.jira.cache
+        issue = cache["issues"][key]
+        before = copy.deepcopy(issue)
+        issue["status"] = entry["to"]
+        if entry["category"]:
+            issue["status_category"] = entry["category"]
+        issue["updated"] = _jira.iso_utc(time.time())
+        self._jira_reselect(focus)
+        try:
+            status, data = self.jira.client.transition(key, entry["id"])
+        except _jira.JiraError as exc:
+            status, data = 0, {"errorMessages": [exc.msg]}
+        if status in (200, 204):
+            _jira.save_jira_cache(cache)
+            self._jira_merge_issue(key)
+            self._jira_reselect(focus)
+            return None
+        cache["issues"][key] = before
+        _jira.save_jira_cache(cache)
+        self._jira_reselect(focus)
+        return (
+            _jira.needs_fields_message(data)
+            or "jira: " + _jira.write_error_message(status, data)
+        )
+
+    def _jira_status_menu(self, keys, per_key, dests):
+        first = {e["to"]: e for e in per_key[keys[0]]}
+        if len(keys) == 1:
+            current = (self.jira.cache["issues"].get(keys[0]) or {}).get("status", "")
+            title = f" Move {keys[0]} ({current}) →"
+        else:
+            title = f" Move {len(keys)} tickets →"
+        click_mask = (
+            curses.BUTTON1_CLICKED
+            | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        )
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, title, curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            row_of = {}
+            for i, dest in enumerate(dests):
+                y = 3 + i
+                row_of[y] = i
+                text = f" {i + 1 if i < 9 else ' '}  → {dest}"
+                self._safe_addstr(y, 2, text, curses.A_REVERSE if i == sel else 0)
+                via = first[dest]["via"]
+                if via:
+                    self._safe_addstr(
+                        y, 2 + display_width(text), f' (via "{via}")', dim
+                    )
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=move  Enter=apply  1-9=pick  click=apply  Esc=cancel", dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return None
+                decoded = self.decode_csi_key(seq)
+                if decoded is None:
+                    continue
+                ch = decoded
+            if ch == curses.KEY_MOUSE:
+                try:
+                    _id, _mx, my, _z, bstate = curses.getmouse()
+                except curses.error:
+                    continue
+                if bstate & click_mask and my in row_of:
+                    return dests[row_of[my]]
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                sel = min(sel + 1, len(dests) - 1)
+            elif ch in (curses.KEY_UP, ord("k")):
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                return dests[sel]
+            elif ord("1") <= ch <= ord("9") and ch - ord("1") < len(dests):
+                sel = ch - ord("1")
+            elif ch == ord("q"):
+                return None
+
+    @staticmethod
+    def _jira_assignee_id(issue):
+        return (issue.get("assignee") or {}).get("accountId") or None
+
+    def _action_jira_assign(self, to_me=False):
+        targets = self._jira_write_targets()
+        if targets is None:
+            return
+        cache = self.jira.cache
+        me = cache.get("identity") or {}
+        me_id = me.get("accountId") or ""
+        keys = [c["key"] for c in targets]
+        if to_me:
+            keys = [k for k in keys if self._jira_assignee_id(cache["issues"][k]) != me_id]
+            if not keys:
+                self.flash_msg = (
+                    f"{targets[0]['key']} is already yours" if len(targets) == 1
+                    else f"All {len(targets)} already yours"
+                )
+                return
+            if len(keys) > 1 and not self._confirm(
+                f"Assign {len(keys)} tickets to me?", keys
+            ):
+                return
+            user = {"accountId": me_id, "displayName": me.get("displayName", ""),
+                    "kind": "me"}
+        else:
+            user = self._jira_pick_assignee(keys)
+            if user is None:
+                return
+            if len(keys) > 1 and not self._confirm(
+                f"Assign {len(keys)} tickets → {user['displayName']}?", keys
+            ):
+                return
+        cursor_key = self._jira_cursor_key()
+        done, failed = 0, []
+        for key in keys:
+            err = self._jira_apply_assign(key, user, cursor_key)
+            if err is None:
+                done += 1
+            else:
+                failed.append((key, err))
+        name = user["displayName"]
+        if len(keys) == 1:
+            if failed:
+                self.flash_msg = failed[0][1]
+            else:
+                shown = "me" if user.get("kind") == "me" else name
+                self.flash_msg = f"{keys[0]} → {shown}"
+            return
+        summary = f"Assigned {done} → {name}"
+        if failed:
+            summary += "; failed " + ", ".join(f"{k} ({m})" for k, m in failed)
+        self.flash_msg = summary
+
+    def _jira_pick_assignee(self, keys):
+        cache = self.jira.cache
+        client = self.jira.client
+        me = cache.get("identity") or {}
+        me_id = me.get("accountId") or ""
+        items = [
+            {"accountId": me_id, "displayName": me.get("displayName", ""),
+             "emailAddress": me.get("emailAddress", ""), "kind": "me"},
+            {"accountId": None, "displayName": "Unassigned", "kind": "unassigned"},
+        ]
+        recent = [
+            u for u in cache.get("assignees_recent") or []
+            if u.get("accountId") and u.get("accountId") != me_id
+        ]
+        items += [dict(u, kind="recent") for u in recent[:10]]
+        current = [self._jira_assignee_id(cache["issues"][k]) for k in keys]
+
+        def label(u):
+            mark = "✓ " if all(c == u.get("accountId") for c in current) else "  "
+            if u.get("kind") == "me":
+                name = f"● Me ({u['displayName']})"
+            elif u.get("kind") == "unassigned":
+                name = "○ Unassigned"
+            else:
+                name = u.get("displayName", "")
+            segments = [(mark, 0), (name, 0)]
+            if u.get("emailAddress"):
+                segments.append(("  " + u["emailAddress"], curses.A_DIM))
+            return segments
+
+        def fetch(query):
+            try:
+                status, users = client.assignable_users(keys[0], query)
+            except _jira.JiraError:
+                return []
+            return users or []
+
+        title = f"Assign {keys[0]}" if len(keys) == 1 else f"Assign {len(keys)} tickets"
+        return self._fuzzy_pick(
+            title, items, label,
+            lambda u: f"{u.get('displayName', '')} {u.get('emailAddress', '')}",
+            fetch=fetch, ident=lambda u: u.get("accountId"),
+            footer=" Type to search Jira users  ↑/↓=move  Enter=assign  Esc=cancel",
+        )
+
+    def _jira_apply_assign(self, key, user, focus):
+        """Optimistic assign + PUT; returns None on success, else the error text."""
+        jira = self.jira
+        cache = jira.cache
+        me_id = (cache.get("identity") or {}).get("accountId") or ""
+        issue = cache["issues"][key]
+        ghosts = cache.setdefault("ghosts", {})
+        before = copy.deepcopy(issue)
+        ghost_before = copy.deepcopy(ghosts.get(key))
+        was_session = key in self.jira_ghosts_session
+        new_id = user.get("accountId") or None
+        name = user.get("displayName", "")
+        issue["assignee"] = (
+            {"accountId": new_id, "displayName": name} if new_id else None
+        )
+        issue["updated"] = _jira.iso_utc(time.time())
+        keep = set(jira.pins["watched"]) | self._jira_protected_keys()
+        if new_id == (me_id or None):
+            ghosts.pop(key, None)
+            self.jira_ghosts_session = set(self.jira_ghosts_session) - {key}
+        elif key not in keep:
+            ghosts[key] = {
+                "reason": "reassigned", "to": name or "unassigned",
+                "at": _jira.iso_utc(time.time()),
+            }
+            self.jira_ghosts_session = set(self.jira_ghosts_session) | {key}
+        self._jira_reselect(focus)
+        try:
+            status, data = jira.client.assign(key, new_id)
+        except _jira.JiraError as exc:
+            status, data = 0, {"errorMessages": [exc.msg]}
+        if status in (200, 204):
+            if new_id and new_id != me_id:
+                _jira.push_recent_assignee(cache, user)
+            _jira.save_jira_cache(cache)
+            self._jira_merge_issue(key)
+            self._jira_reselect(focus)
+            return None
+        cache["issues"][key] = before
+        if ghost_before is None:
+            ghosts.pop(key, None)
+        else:
+            ghosts[key] = ghost_before
+        sessions = set(self.jira_ghosts_session)
+        sessions.add(key) if was_session else sessions.discard(key)
+        self.jira_ghosts_session = sessions
+        _jira.save_jira_cache(cache)
+        self._jira_reselect(focus)
+        return "jira: " + _jira.write_error_message(status, data)
+
+    def _action_jira_hide(self):
+        targets = self._jira_targets()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        cache = self.jira.cache
+        hidden = []
+        for card in targets:
+            if not (card.get("ghost") or card["col"] == "done"):
+                continue
+            key = card["key"]
+            cache.setdefault("hidden", {})[key] = cache["issues"][key].get("updated")
+            cache.get("ghosts", {}).pop(key, None)
+            self.jira_ghosts_session = set(self.jira_ghosts_session) - {key}
+            hidden.append(key)
+        if not hidden:
+            self.flash_msg = "H hides ghosts and Done tickets only"
+            return
+        _jira.save_jira_cache(cache)
+        self.selected.difference_update(hidden)
+        self._rebuild_rows()
+        self._jira_clamp()
+        self.flash_msg = (
+            f"Hidden {hidden[0]} until it changes" if len(hidden) == 1
+            else f"Hidden {len(hidden)} tickets until they change"
+        )
 
     def _action_jira_comments(self):
         card = self._jira_cursor_card()
@@ -5656,6 +5988,14 @@ class Dashboard:
             self._action_jira_edit_description()
         elif ch == ord("v"):
             self._action_jira_comments()
+        elif ch == ord("s"):
+            self._action_jira_status()
+        elif ch == ord("a"):
+            self._action_jira_assign()
+        elif ch == ord("A"):
+            self._action_jira_assign(to_me=True)
+        elif ch == ord("H"):
+            self._action_jira_hide()
         elif ch in (4, curses.KEY_SF):
             self._jira_move_row(JUMP_ROWS)
         elif ch in (21, curses.KEY_SR):
@@ -5736,11 +6076,13 @@ class Dashboard:
                 )
             elif kind == "header":
                 self.jira_col = payload
-            elif kind in ("card", "desc"):
+            elif kind in ("card", "desc", "status"):
                 ci, ri = payload
                 self.jira_col = ci
                 self.jira_row[columns[ci]["id"]] = ri
-                if kind == "desc":
+                if kind == "status":
+                    self._action_jira_status()
+                elif kind == "desc":
                     self._action_jira_expand()
                 else:
                     self._action_jira_open()
@@ -9781,7 +10123,7 @@ class Dashboard:
             ("", "Cache: ~/.claude/aiw-agents-jira.json (CB_AGENTS_JIRA_CACHE)"),
             ("", "Columns: ~/.claude/aiw-jira-columns.json (CB_AGENTS_JIRA_COLUMNS)"),
             ("", "Blocked = Flagged (Impediment) tickets; Blocked and Other cards show [Status] first"),
-            ("", "↷ marks a ticket that left your board (reassigned or resolved); it stays until the next full sync"),
+            ("", "↷ marks a ticket that left your board (reassigned or resolved); H hides it, see Change"),
         ]),
         ("Ticket", [
             ("Enter / o / click", "Open the ticket(s) in the browser"),
@@ -9792,8 +10134,18 @@ class Dashboard:
             ("D", "Edit the description in the prompt editor (Jira wiki markup, saved with PUT)"),
             ("v", "Comments: newest 25, a = add one, r = refresh, G = end"),
         ]),
+        ("Change", [
+            ("s / click [Status]", "Status menu: one row per destination (real transitions), Enter applies; selection → bulk after a confirm"),
+            ("a", "Assignee picker: Me, Unassigned, recent people, then live Jira user search as you type"),
+            ("A", "Assign to me (confirms when several are selected)"),
+            ("H", "Hide a ghost or Done ticket until it changes on Jira"),
+            ("", "Keep-visible 1: a ticket that leaves your board stays for this session (↷ ghost)"),
+            ("", f"Keep-visible 2: after a restart it stays for the ghost TTL ({_jira.JIRA_GHOST_TTL_MINS} min default; S → Jira: ghost TTL)"),
+            ("", "Keep-visible 3: H hides it now; it comes back only when the ticket changes"),
+        ]),
         ("Elsewhere", [
-            ("S", "Settings (Jira columns: hide / show; rich-description warning)"),
+            ("S", "Settings (Jira columns: hide / show; rich-description warning; "
+                  "ghost TTL; done window)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("q / Esc", "Quit"),
@@ -10274,6 +10626,8 @@ class Dashboard:
             ("Jira columns", self._settings_jira_columns),
             ("Jira: warn before editing rich descriptions",
              self._settings_jira_rich_warning),
+            ("Jira: ghost TTL", self._settings_jira_ghost_ttl),
+            ("Jira: done window", self._settings_jira_done_days),
         ]
         sel = 0
         while True:
@@ -10906,6 +11260,48 @@ class Dashboard:
         prefs["jira_warn_rich_desc"] = on
         _save_dash_prefs(prefs)
         self.flash_msg = "Rich-description warning " + ("on" if on else "off")
+
+    def _settings_jira_number(self, prompt, pref, current):
+        text = self._input_prompt(prompt, initial=str(current))
+        if text is None:
+            return None
+        text = text.strip()
+        if not text.isdigit():
+            self.flash_msg = "Enter a whole number of " + (
+                "minutes" if pref == "jira_ghost_ttl_mins" else "days"
+            )
+            return None
+        value = int(text)
+        prefs = _load_dash_prefs()
+        prefs[pref] = value
+        _save_dash_prefs(prefs)
+        return value
+
+    def _settings_jira_ghost_ttl(self):
+        value = self._settings_jira_number(
+            "Ghost TTL in minutes (0 = this session only)",
+            "jira_ghost_ttl_mins", self.jira_ghost_ttl,
+        )
+        if value is None:
+            return
+        self.jira_ghost_ttl = value
+        self._rebuild_rows()
+        self.flash_msg = f"Ghost TTL: {value} min"
+
+    def _settings_jira_done_days(self):
+        value = self._settings_jira_number(
+            "Done window in days (0 = hide resolved tickets)",
+            "jira_done_days", self.jira_done_days,
+        )
+        if value is None:
+            return
+        changed = value != self.jira_done_days
+        self.jira_done_days = value
+        if changed and self.jira and self.jira.client:
+            self._start_jira_sync("full", announce=True, force=True)
+            self.flash_msg = f"Done window: {value} days — full sync…"
+        else:
+            self.flash_msg = f"Done window: {value} days"
 
     def _settings_jira_columns(self):
         if getattr(self, "jira", None) is None:
@@ -11717,10 +12113,13 @@ def main():
             )
             if not result["ok"]:
                 print(summary, file=sys.stderr)
+        prefs = _load_dash_prefs()
         board = _jira.build_board(
             cache["issues"].values(), config,
-            hidden=_load_dash_prefs().get("jira_hidden_columns", []),
+            hidden=prefs.get("jira_hidden_columns", []),
             filter_query=args.filter, ghosts=cache.get("ghosts"),
+            hidden_keys=cache.get("hidden"), ghost_session=(),
+            ghost_ttl_mins=_jira.jira_ghost_ttl_mins(prefs),
         )
         if args.render_json:
             print(json.dumps(
