@@ -12691,6 +12691,7 @@ class Dashboard:
             ("G", "New group from the selected jobs (or the job under cursor)"),
             ("Ctrl-G", "Add selected jobs to a group (fuzzy picker; Tab sorts by date/name; last row makes a new group)"),
             ("", "In the picker, ✕ removes the jobs from their current group"),
+            ("", "Chains move as a whole: G / Ctrl-G on any step takes every step, and the chain stays one accordion inside the group"),
             ("Ctrl-R (on header)", "Rename the group"),
             ("x (on header)", "Dissolve the group — jobs are kept"),
             ("t/p (on header)", "Pin / unpin the group itself (members untouched)"),
