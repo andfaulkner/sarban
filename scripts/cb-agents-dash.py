@@ -5485,6 +5485,158 @@ class Dashboard:
         n = open_urls([c["url"] for c in targets])
         self.flash_msg = f"Opened {n} ticket(s) in browser"
 
+    def _jira_pr_labels(self, key):
+        return [label for label, _ in (self.jira_card_links.get(key) or {}).get("prs", [])]
+
+    def _action_jira_implement(self, devin=False):
+        if devin:
+            card = self._jira_cursor_card()
+            targets = [card] if card else []
+            if card:
+                self._jira_multi_note(card["key"])
+        else:
+            targets = self._jira_targets()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        live = [c for c in targets if not c.get("ghost")]
+        if not live:
+            self.flash_msg = f"{targets[0]['key']} left your board"
+            return
+        skills = self._skills()
+        if devin:
+            if shutil.which(DEVIN_BIN) is None:
+                self.flash_msg = "devin CLI not found"
+                return
+            card = live[0]
+            prompt = _jira.implement_prompt(card, self._jira_pr_labels(card["key"]), skills)
+            self._edit_and_launch(
+                f"Implement {card['key']} — Devin prompt", initial=prompt, backend="devin"
+            )
+            return
+        if len(live) == 1:
+            card = live[0]
+            key = card["key"]
+            prompt = _jira.implement_prompt(card, self._jira_pr_labels(key), skills)
+            self._edit_and_launch(
+                f"Implement {key} — prompt", initial=prompt,
+                name=_jira.implement_job_name(card), link_jira_key=key,
+            )
+            if self.flash_msg.startswith("Launched"):
+                self.flash_msg = f"Launched implement job for {key}"
+            return
+        n = len(live)
+        if not self._confirm(
+            f"Launch an implement job for {n} ticket(s)?",
+            [f"{c['key']}  {c.get('summary', '')[:50]}" for c in live],
+        ):
+            return
+        for card in live:
+            key = card["key"]
+            prompt = _jira.implement_prompt(card, self._jira_pr_labels(key), skills)
+            body = re.sub(r"^\[[^\]]+\]\s*", "", prompt, count=1)
+            self._launch_job(key, _jira.implement_job_name(card), body, link_jira_key=key)
+            if self.flash_msg.startswith("Launch failed"):
+                return
+        self.selected.clear()
+        self.flash_msg = f"Launched {n} implement job(s) — see Jobs tab (1)"
+
+    def _apply_jira_link_toggles(self, pairs):
+        """Toggle each (job_id, key) in the sidecar; returns (linked, unlinked)
+        counts, or None when the sidecar could not be written."""
+        jobs = {j["_id"]: j for j in self.jobs}
+        kw = {"name_of": _helper.display_name, "branch_of": branch_of_cwd}
+
+        def maps_to(job, key, meta):
+            entry = _jira.jira_links_map([job], {job["_id"]: meta}, (), {}, **kw).get(key)
+            return bool(entry and entry["jobs"])
+
+        linked = unlinked = 0
+        for jid, key in pairs:
+            job = jobs.get(jid)
+            if job is None:
+                continue
+            meta = self.sidecar.get(jid, {})
+            bare = {**meta, "jiraLinks": [], "jiraUnlinks": []}
+            new_meta = _helper.toggle_jira_link(meta, key, maps_to(job, key, bare))
+            if new_meta:
+                self.sidecar[jid] = new_meta
+            else:
+                self.sidecar.pop(jid, None)
+            if maps_to(job, key, new_meta):
+                linked += 1
+            else:
+                unlinked += 1
+        try:
+            _helper.save_sidecar(self.sidecar_path, self.sidecar)
+        except OSError as exc:
+            self.flash_msg = f"Could not write sidecar: {exc}"
+            return None
+        return linked, unlinked
+
+    def _action_jira_link_job(self):
+        targets = self._jira_targets()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        keys = [c["key"] for c in targets]
+        linked_ids = {
+            jid for k in keys for jid, _ in self.jira_links.get(k, {}).get("jobs", [])
+        }
+        candidates = sort_jobs_running_first(self._enriched_jobs())
+        title = (
+            f"Link a job to {keys[0]}" if len(keys) == 1
+            else f"Link a job to {len(keys)} tickets"
+        )
+        jid = self._pick_job(title, candidates, linked_ids)
+        if jid is None:
+            return
+        job = next((j for j in self.jobs if j["_id"] == jid), None)
+        counts = self._apply_jira_link_toggles([(jid, k) for k in keys])
+        if counts is None:
+            return
+        self._recompute_pr_links()
+        self._rebuild_rows()
+        linked, unlinked = counts
+        name = _helper.display_name(job, self.sidecar.get(jid, {}))[:30] if job else jid[:8]
+        label = keys[0] if len(keys) == 1 else f"{len(keys)} tickets"
+        parts = []
+        if linked:
+            parts.append(f"Linked {name} → {label}")
+        if unlinked:
+            parts.append(f"Unlinked {name} from {label}")
+        self.flash_msg = "; ".join(parts) or "No change"
+
+    def _action_jira_open_prs(self):
+        targets = self._jira_targets()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        keys = [c["key"] for c in targets]
+        urls = list(dict.fromkeys(
+            url for k in keys for url, _ in self.jira_links.get(k, {}).get("prs", [])
+        ))
+        if not urls:
+            self.flash_msg = (
+                f"No PRs linked to {keys[0]}" if len(keys) == 1
+                else f"No PRs linked to {len(keys)} tickets"
+            )
+            return
+        self.flash_msg = f"Opened {open_urls(urls)} PR(s) in browser"
+
+    def _action_jira_jump_jobs(self):
+        card = self._jira_cursor_card()
+        if card is None:
+            self.flash_msg = "Select a ticket first"
+            return
+        key = card["key"]
+        self._jira_multi_note(key)
+        note = self.flash_msg
+        self._switch_tab(TAB_JOBS)
+        self.search = f"jira:{key}"
+        self._rebuild_rows()
+        self.flash_msg = note if self.selected and note else f"Jobs tab filtered to jira:{key}"
+
     def _action_jira_copy(self, field, label):
         targets = self._jira_targets()
         if not targets:
@@ -6655,6 +6807,16 @@ class Dashboard:
             self._action_jira_modal()
         elif ch == ord("o"):
             self._action_jira_open()
+        elif ch == ord("n"):
+            self._action_jira_implement()
+        elif ch == 14:
+            self._action_jira_implement(devin=True)
+        elif ch == ord("L"):
+            self._action_jira_link_job()
+        elif ch == ord("P"):
+            self._action_jira_open_prs()
+        elif ch == ord("J"):
+            self._action_jira_jump_jobs()
         elif ch == ord("y"):
             self._action_jira_copy("key", "key")
         elif ch == ord("Y"):
@@ -6715,6 +6877,14 @@ class Dashboard:
                 )
             elif kind == "header":
                 self.jira_col = payload
+            elif kind == "pr":
+                open_urls([payload])
+                self.flash_msg = "Opened PR in browser"
+            elif kind == "jobs":
+                ci, ri = payload
+                self.jira_col = ci
+                self.jira_row[columns[ci]["id"]] = ri
+                self._action_jira_jump_jobs()
             elif kind in ("card", "desc", "status"):
                 ci, ri = payload
                 self.jira_col = ci
@@ -9172,14 +9342,15 @@ class Dashboard:
         self._handoff_or_run(cmd, token)
 
     def _edit_and_launch(self, label, initial="", backend="claude",
-                         name=None, link_pr_url=None):
+                         name=None, link_pr_url=None, link_jira_key=None):
         """
         Shared tail of new-job and duplicate: run the prompt editor (with
         image attachments enabled), then launch. The job name is the
         prompt's first text line (see name_from_prompt) unless `name` is
         given; an optional "[CAT] " prefix on that line sets the category
         and is dropped from the prompt sent to Claude. `link_pr_url` is
-        recorded as a manual PR link on the new job. Esc asks for
+        recorded as a manual PR link on the new job, `link_jira_key` as a
+        manual Jira link. Esc asks for
         confirmation before discarding. If an [image: …] marker points at
         a file that no longer exists, the editor reopens with the text
         intact and the missing path flashed so the marker can be fixed
@@ -9219,7 +9390,7 @@ class Dashboard:
             self._launch_devin(cat, stripped_prompt, group_id=group_id)
         else:
             self._launch_job(cat, name, stripped_prompt, group_id=group_id,
-                             link_pr_url=link_pr_url)
+                             link_pr_url=link_pr_url, link_jira_key=link_jira_key)
 
     def _original_prompt_for_row(self, row):
         """
@@ -9264,12 +9435,14 @@ class Dashboard:
             return
         self._edit_and_launch("Duplicate job — prompt", initial=initial)
 
-    def _launch_job(self, cat, name, prompt, group_id=None, link_pr_url=None):
+    def _launch_job(self, cat, name, prompt, group_id=None, link_pr_url=None,
+                    link_jira_key=None):
         """
         Launch a named background job via `claude --bg --name`. The name
         carries the "[CAT] " prefix when a category was given, and the
         category is also recorded in the sidecar for the new job, as is
-        `link_pr_url` (a manual prLinks entry). Any [image: …] markers in
+        `link_pr_url` (a manual prLinks entry) and `link_jira_key` (a manual
+        jiraLinks entry). Any [image: …] markers in
         the prompt become "[Image #N]" references plus a footer of paths
         (see prompt_with_attachments).
         """
@@ -9294,7 +9467,7 @@ class Dashboard:
             return
 
         new_id = self._find_new_job(before, full_name)
-        if new_id and (cat or link_pr_url):
+        if new_id and (cat or link_pr_url or link_jira_key):
             meta = self.sidecar.setdefault(new_id, {})
             if cat:
                 meta["category"] = cat
@@ -9302,6 +9475,11 @@ class Dashboard:
                 self.sidecar[new_id] = toggle_pr_link(
                     meta, link_pr_url, auto_linked=True, suggested=True
                 )
+            if link_jira_key:
+                meta = self.sidecar[new_id]
+                links = list(meta.get("jiraLinks") or [])
+                if link_jira_key not in links:
+                    meta["jiraLinks"] = links + [link_jira_key]
             _helper.save_sidecar(self.sidecar_path, self.sidecar)
         joined = None
         if new_id and group_id:
@@ -10194,6 +10372,7 @@ class Dashboard:
                 f.write(log_entry)
             count += 1
 
+        _helper.prune_jira_links(self.sidecar, [r["id"] for r in eligible])
         _helper.save_sidecar(self.sidecar_path, self.sidecar)
         self.selected.clear()
         self.reload(force_devin=True)
@@ -10208,6 +10387,8 @@ class Dashboard:
         meta.setdefault("originalName", row["name"])
         if row.get("category") and not meta.get("category"):
             meta["category"] = row["category"]
+        for key in _helper.JIRA_LINK_KEYS:
+            meta.pop(key, None)
 
     def _action_unpin(self):
         ids = self._resolve_ids(self._get_action_ids())
