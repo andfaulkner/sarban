@@ -10186,6 +10186,14 @@ class Dashboard:
             self._action_queue_after_devin()
         elif ch == KEY_QUEUE_CLAUDE:
             self._action_queue_after()
+        elif ch == ord("C"):
+            self._action_chain_editor()
+        elif ch == ord("B"):
+            self._action_queued_backend()
+        elif ch == ord("}"):
+            self._action_queued_nest()
+        elif ch == ord("{"):
+            self._action_queued_unnest()
         elif ch == ord("c"):
             self._action_current()
         elif ch == ord("G"):
@@ -10802,6 +10810,269 @@ class Dashboard:
         self.reload()
         self._select_by_id(row["after_primary"])
         self.flash_msg = f"Removed queued job: {row['name']}"
+
+    def _view_queued_prompt(self, row):
+        self._show_text_modal(
+            f" Queued — {row['qid']}",
+            [
+                ("Queued prompt", row["prompt"]),
+                ("Runs after", ", ".join(row["after"])
+                 + (" (job not found)" if row.get("orphan") else "")),
+            ],
+        )
+
+    def _queued_after_label(self, ids):
+        return ids[0][:8] if len(ids) == 1 else f"{len(ids)} jobs"
+
+    def _queued_reload_to(self, rid):
+        self.selected.clear()
+        self.reload()
+        self._select_by_id(rid)
+
+    def _queued_row(self):
+        row = self.rows[self.cursor] if self.rows else None
+        if row and row.get("kind") == ROW_QUEUED:
+            return row
+        self.flash_msg = "Move to a queued row first"
+        return None
+
+    def _pause_queued_rows(self, rows):
+        """p: pause every row when any is running, else resume them all."""
+        pause = any(not r["paused"] for r in rows)
+        n = _helper.set_queue_paused(self.jobs_dir, [r["qid"] for r in rows], pause)
+        keep = self.rows[self.cursor]["id"]
+        self._queued_reload_to(keep)
+        self.flash_msg = f"{'Paused' if pause else 'Resumed'} {n}"
+
+    def _action_pin(self):
+        queued = [
+            r for r in self.rows
+            if r["kind"] == ROW_QUEUED and r["id"] in self.selected
+        ]
+        if queued and len(queued) == len(self.selected):
+            self._pause_queued_rows(queued)
+            return
+        if (not self.selected and self.rows
+                and self.rows[self.cursor]["kind"] == ROW_QUEUED):
+            self._pause_queued_rows([self.rows[self.cursor]])
+            return
+        self._action_pin_jobs()
+        if queued:
+            self.flash_msg += " (queued rows skipped — pause them separately)"
+
+    def _queued_move(self, qid, delta):
+        if _helper.move_queue_entry(self.jobs_dir, qid, delta):
+            self.flash_msg = "Moved up" if delta < 0 else "Moved down"
+            return True
+        self.flash_msg = (
+            "Already first among its siblings" if delta < 0
+            else "Already last among its siblings"
+        )
+        return False
+
+    def _queued_reparent(self, qid, nest):
+        fn = _helper.nest_queue_entry if nest else _helper.unnest_queue_entry
+        entry, why = fn(self.jobs_dir, qid)
+        if entry is None:
+            self.flash_msg = why
+            return False
+        self.flash_msg = (
+            "Nested under the queued job above" if nest
+            else "Moved up to the parent's level"
+        )
+        return True
+
+    def _action_queued_nest(self, nest=True):
+        """} nests a queued row under the sibling above (it then waits for
+        that job); { moves it back up a level."""
+        row = self._queued_row()
+        if row:
+            self._queued_reparent(row["qid"], nest)
+            self._queued_reload_to(row["id"])
+
+    def _action_queued_unnest(self):
+        self._action_queued_nest(False)
+
+    def _queued_rename(self, qid, current):
+        new_name = self._input_prompt("Rename queued job", initial=current)
+        if not new_name or not new_name.strip():
+            return False
+        cat, name = split_category(new_name.strip())
+        _helper.update_queue_entry(self.jobs_dir, qid, name=name, category=cat or "")
+        self.flash_msg = f"Renamed → {new_name.strip()[:50]}"
+        return True
+
+    def _queued_edit_prompt(self, entry):
+        prompt = self._edit_text(
+            "Edit queued prompt", multiline=True, required=True,
+            confirm_cancel=True, complete_slash=True, allow_images=True,
+            initial=entry["prompt"], hint=self.JOB_EDITOR_HINT,
+        )
+        if prompt is None:
+            return False
+        cat, _ = split_category(name_from_prompt(prompt))
+        final, _images = prompt_with_attachments(
+            strip_category_prefix(prompt) if cat else prompt
+        )
+        fields = {"prompt": final}
+        if cat:
+            fields["category"] = cat
+        _helper.update_queue_entry(self.jobs_dir, entry["id"], **fields)
+        self.flash_msg = "Updated queued prompt (name unchanged — Ctrl-R renames)"
+        return True
+
+    def _queued_toggle_backend(self, entry):
+        backend = "claude" if entry.get("backend") == "devin" else "devin"
+        if backend == "devin" and shutil.which(DEVIN_BIN) is None:
+            self.flash_msg = "devin CLI not found"
+            return False
+        _helper.update_queue_entry(self.jobs_dir, entry["id"], backend=backend)
+        self.flash_msg = f"Will run as a {backend} job"
+        return True
+
+    def _action_queued_backend(self):
+        row = self._queued_row()
+        entry = row and self._queued_entry(row["qid"])
+        if entry and self._queued_toggle_backend(entry):
+            self._queued_reload_to(row["id"])
+
+    def _queued_entry(self, qid):
+        return next(
+            (e for e in _helper.read_queue(self.jobs_dir) if e["id"] == qid), None
+        )
+
+    def _chain_root_id(self, row):
+        """The real job a queued row ultimately waits behind."""
+        queue = {e["id"]: e for e in _helper.read_queue(self.jobs_dir)}
+        rid, seen = row["id"], set()
+        while rid.startswith("queued:"):
+            entry = queue.get(rid[len("queued:"):])
+            if entry is None or rid in seen:
+                return None
+            seen.add(rid)
+            rid = entry["after"][0]
+        return rid
+
+    CHAIN_EDITOR_FOOTER = (
+        " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  a=+Devin  c=+Claude  "
+        "r=rename  e=prompt  b=backend  p=pause  x=remove  Enter=launch  Esc=close"
+    )
+
+    def _action_chain_editor(self):
+        """C: full-screen tree of the job under the cursor and everything
+        queued behind it, with every queue edit available in place."""
+        row = self.rows[self.cursor] if self.rows else None
+        if not row or row.get("kind") not in JOB_ROW_KINDS + (ROW_QUEUED,):
+            self.flash_msg = "Move to a job row first"
+            return
+        origin = row["id"]
+        root = origin if row["kind"] != ROW_QUEUED else self._chain_root_id(row)
+        if root is None:
+            self.flash_msg = "Parent job not found"
+            return
+        root_row = next((r for r in self.rows if r["id"] == root), None)
+        label = root_row["name"] if root_row else root[:8]
+        state = root_row["state"] if root_row else ""
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        sel_id, idx = origin, 0
+        self._disable_mouse()
+        try:
+            while True:
+                nodes = chain_tree_nodes(
+                    root, label, state, _helper.read_queue(self.jobs_dir)
+                )
+                ids = [n["id"] for n in nodes]
+                idx = ids.index(sel_id) if sel_id in ids else min(idx, len(nodes) - 1)
+                sel_id = nodes[idx]["id"]
+                node = nodes[idx]
+                h, w = self.scr.getmaxyx()
+                self.scr.erase()
+                self._safe_addstr(0, 0, f" Chain — {fit_cells(label, 60)}", curses.A_BOLD)
+                self._safe_addstr(1, 0, "─" * max(0, w - 1), curses.A_DIM)
+                for i, n in enumerate(nodes[:max(0, h - 4)]):
+                    text = chain_node_line(n)
+                    attr = curses.A_REVERSE if i == idx else 0
+                    self._safe_addstr(2 + i, 0, fit_cells(text, w - 1), attr)
+                if self.flash_msg:
+                    self._safe_addstr(h - 2, 0, fit_cells(self.flash_msg, w - 1), dim)
+                self._safe_addstr(h - 1, 0, fit_cells(self.CHAIN_EDITOR_FOOTER, w - 1), dim)
+                self.scr.refresh()
+                ch = self._getch()
+                if ch == -1:
+                    continue
+                if ch == 27:
+                    seq = self._read_escape_seq()
+                    if seq == "":
+                        return
+                    ch = self.decode_csi_key(seq) or ch
+                self.flash_msg = ""
+                if ch in (curses.KEY_DOWN, ord("j")):
+                    idx = min(idx + 1, len(nodes) - 1)
+                    sel_id = nodes[idx]["id"]
+                elif ch in (curses.KEY_UP, ord("k")):
+                    idx = max(idx - 1, 0)
+                    sel_id = nodes[idx]["id"]
+                elif ch == ord("q"):
+                    return
+                elif ch in (ord("a"), ord("c")):
+                    self._edit_and_launch(
+                        "Queue after this step — prompt",
+                        backend="devin" if ch == ord("a") else "claude",
+                        after=node["id"],
+                    ) if (ch == ord("c") or shutil.which(DEVIN_BIN)) else setattr(
+                        self, "flash_msg", "devin CLI not found"
+                    )
+                    new = [
+                        e for e in _helper.read_queue(self.jobs_dir)
+                        if e["after"][0] == node["id"]
+                    ]
+                    if new:
+                        sel_id = f"queued:{new[-1]['id']}"
+                elif node["kind"] == "root":
+                    self.flash_msg = "Select a queued step first"
+                else:
+                    sel_id = self._chain_editor_key(ch, node, sel_id)
+        finally:
+            self._enable_mouse()
+            self.reload()
+            exists = any(r["id"] == origin for r in self.rows)
+            self._select_by_id(origin if exists else root)
+
+    def _chain_editor_key(self, ch, node, sel_id):
+        """One key on a queued node of the chain editor; returns the node id
+        the cursor should stay on."""
+        qid = node["qid"]
+        entry = self._queued_entry(qid)
+        if entry is None:
+            return sel_id
+        if ch == ord("<"):
+            self._queued_move(qid, -1)
+        elif ch == ord(">"):
+            self._queued_move(qid, 1)
+        elif ch in (9, ord("}")):
+            self._queued_reparent(qid, True)
+        elif ch in (curses.KEY_BTAB, ord("{")):
+            self._queued_reparent(qid, False)
+        elif ch == ord("r"):
+            self._queued_rename(qid, node["label"])
+        elif ch in (ord("e"), ord("i")):
+            self._queued_edit_prompt(entry)
+        elif ch == ord("b"):
+            self._queued_toggle_backend(entry)
+        elif ch == ord("p"):
+            _helper.set_queue_paused(self.jobs_dir, [qid], not entry.get("paused"))
+        elif ch == ord("x"):
+            self._remove_queued(self._queued_stub(node))
+        elif ch in (10, curses.KEY_ENTER, ord("l")):
+            self._action_launch_queued_now(self._queued_stub(node))
+        return sel_id
+
+    @staticmethod
+    def _queued_stub(node):
+        return {
+            "qid": node["qid"], "id": node["id"], "name": node["label"],
+            "after_primary": node["after"][0],
+        }
 
     def _open_job_pr(self, row):
         if open_urls([row["url"]]):
@@ -12538,14 +12809,30 @@ class Dashboard:
     def _action_queue_after(self, backend="claude"):
         """Ctrl-Alt-A: queue a Claude background job to start once the job
         under the cursor (or the queued row it chains behind) finishes."""
+        picked = [
+            r["id"] for r in self.rows
+            if r["id"] in self.selected
+            and r.get("kind") in JOB_ROW_KINDS + (ROW_QUEUED,)
+        ]
+        if picked:
+            self._edit_and_launch(
+                f"After {len(picked)} jobs — prompt" if len(picked) > 1
+                else f'After "{fit_cells(self._row_name(picked[0]), 40)}" — prompt',
+                backend=backend, after=picked,
+            )
+            return
         row = self.rows[self.cursor] if self.rows else None
         if not row or row.get("kind") not in JOB_ROW_KINDS + (ROW_QUEUED,):
             self.flash_msg = "Move to a job row first"
             return
         name = fit_cells(str(row.get("name", "")), 40)
         self._edit_and_launch(
-            f'After "{name}" — prompt', backend=backend, after=row["id"]
+            f'After "{name}" — prompt', backend=backend, after=[row["id"]]
         )
+
+    def _row_name(self, rid):
+        row = next((r for r in self.rows if r["id"] == rid), None)
+        return str(row["name"]) if row else rid[:8]
 
     def _action_queue_after_devin(self):
         """A: like Ctrl-Alt-A, as a Devin session."""
@@ -12569,8 +12856,11 @@ class Dashboard:
             self.search = ""
         self.reload()
         self._select_by_id(f"queued:{entry['id']}")
-        parent = next((r for r in self.rows if r["id"] == after), None)
-        parent_short = fit_cells(parent["name"], 30) if parent else after[:8]
+        parents = [after] if isinstance(after, str) else list(after)
+        parent_short = (
+            fit_cells(self._row_name(parents[0]), 30) if len(parents) == 1
+            else f"{len(parents)} jobs"
+        )
         full_name = f"[{cat}] {name}" if cat else name
         self.flash_msg = f"Queued after {parent_short}: {full_name}"
         if n_images:
@@ -13320,7 +13610,7 @@ class Dashboard:
         n = len(g["jobs"])
         self.flash_msg = f"Created group {name!r} ({n} job{'s' if n != 1 else ''})"
 
-    def _action_pin(self):
+    def _action_pin_jobs(self):
         """
         p: toggle pins on the current/selected job(s). Newly pinned jobs
         jump straight to the top of the list (pinned-first sorting); the
@@ -13462,6 +13752,10 @@ class Dashboard:
             return
         row = self.rows[self.cursor]
         kind = row["kind"]
+        if kind == ROW_QUEUED:
+            if self._queued_move(row["qid"], delta):
+                self._queued_reload_to(row["id"])
+            return
         if kind == ROW_CHAIN_STEP:
             self.flash_msg = "Chain steps keep their step order"
             return
@@ -13849,7 +14143,8 @@ class Dashboard:
             self._rename_chain(row)
             return
         if row.get("kind") == ROW_QUEUED:
-            self.flash_msg = "Queued jobs can't be renamed — x and A again"
+            if self._queued_rename(row["qid"], row["name"]):
+                self._queued_reload_to(row["id"])
             return
         if row.get("kind") not in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             return
@@ -14049,6 +14344,23 @@ class Dashboard:
                 return
             if row["kind"] == ROW_QUEUED:
                 self._remove_queued(row)
+                return
+        queued = [
+            r for r in self.rows
+            if r["kind"] == ROW_QUEUED and r["id"] in self.selected
+        ]
+        if queued:
+            if not self._confirm(
+                f"Remove {len(queued)} queued job(s)? (they will not run)",
+                [r["name"][:60] for r in queued],
+            ):
+                return
+            for r in queued:
+                _helper.remove_queue_entry(self.jobs_dir, r["qid"])
+            self.selected -= {r["id"] for r in queued}
+            if not self.selected:
+                self.reload()
+                self.flash_msg = f"Removed {len(queued)} queued job(s)"
                 return
         ids = self._resolve_ids(self._get_action_ids())
         eligible = []
@@ -14261,11 +14573,22 @@ class Dashboard:
                   "Settings › Open new jobs opens it straight away)"),
             ("Ctrl-Alt-N", "New background job (Claude)"),
             ("d", "Duplicate: relaunch with the same prompt"),
-            ("A", "Queue a Devin session to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains another step"),
+            ("A", "Queue a Devin session to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
             ("Ctrl-Alt-A", "Same, as a Claude background job"),
-            ("Enter (on a queued row)", "Launch it now without waiting"),
-            ("x (on a queued row)", "Remove it from the queue"),
-            ("", "Queued jobs live in queue.json next to pins.json; a detached `cb agents-cli queue-watch` process polls the parent every 5s and launches the job when it is done/failed/stopped, has written its final answer, or has sat idle and unchanged for 2 min (blocked jobs are waited on); `cb agents-cli queue` lists them"),
+            ("C", "Chain editor: tree of a job and everything queued behind it, with every queue edit in place"),
+            ("Enter (on a queued row)", "Launch it now without waiting (also for failed or paused ones)"),
+            ("x (on a queued row)", "Remove it from the queue (works on a selection of queued rows)"),
+            ("p (on a queued row)", "Pause / resume it — the watcher skips paused rows and everything nested under them"),
+            ("< / > (on a queued row)", "Reorder among its siblings"),
+            ("} / { (on a queued row)", "Nest under the sibling above (waits for it) / un-nest to the parent's level"),
+            ("Ctrl-R (on a queued row)", "Rename it ([CAT] prefix sets the category)"),
+            ("i (on a queued row)", "Edit its prompt (the name is unchanged — Ctrl-R renames)"),
+            ("v (on a queued row)", "Read-only view of the prompt and what it waits on"),
+            ("B (on a queued row)", "Switch it between Claude and Devin"),
+            ("Space (on a queued row)", "Select it for a bulk pause / remove"),
+            ("", "Siblings (queued rows at one level under a job) all start together when that job finishes; a nested row waits for its parent queued job to finish, so A → B → C runs in sequence"),
+            ("", "Finished = done, stopped, final answer written, or idle and unchanged for 2 min (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway, } / { re-points it). A multi-parent row waits for all its parents"),
+            ("", "Queued jobs live in queue.json next to pins.json; a detached `cb agents-cli queue-watch` process polls every 5s and skips paused entries; `cb agents-cli queue` lists them (--pause/--resume/--rm ID)"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
             ("↑ (in editor, empty)", "Recall prior prompts (↓ back toward newest)"),
@@ -14423,16 +14746,15 @@ class Dashboard:
 
     def _action_view_prompt(self):
         """i: read-only scrollable modal with the job's original prompt and
-        its given name (the one the Name column is not showing first)."""
+        its given name (the one the Name column is not showing first); on a
+        queued row, edit its prompt (the name stays — Ctrl-R renames)."""
         if not self.rows:
             return
         row = self.rows[self.cursor]
         if row.get("kind") == ROW_QUEUED:
-            after = row["after"] + (" (job not found)" if row.get("orphan") else "")
-            self._show_text_modal(
-                f" Queued — {row['qid']}",
-                [("Queued prompt", row["prompt"]), ("Runs after", after)],
-            )
+            entry = self._queued_entry(row["qid"])
+            if entry and self._queued_edit_prompt(entry):
+                self._queued_reload_to(row["id"])
             return
         if row.get("kind") not in JOB_ROW_KINDS:
             return
