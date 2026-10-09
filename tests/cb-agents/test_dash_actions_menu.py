@@ -221,7 +221,7 @@ class MenuDispatchTests(unittest.TestCase):
         self.assertEqual(fake.title, "Actions — MF#1  t")
 
     def test_real_picker_typing(self):
-        keys = [ord(c) for c in "pin"] + [10]
+        keys = [ord(c) for c in "t pin"] + [10]
         d = make_dash([job()], keys=keys)
         d._action_pin = mock.Mock()
         d._action_menu()
