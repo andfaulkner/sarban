@@ -663,8 +663,7 @@ class TestEditTextVimNormalModeSafety(unittest.TestCase):
 
     def test_visual_dot_through_loop(self):
         r = self._run(K("foo bar baz") + [27] + K("0wvld.") + [13])
-        self.assertEqual(r, "foo baz"[:4] + "baz"[0:0] + "z" if False else r)
-        self.assertEqual(r, "foo z"[:0] + r)
+        self.assertEqual(r, "foo baz")
 
 
 class TestInputPromptIgnoresVim(unittest.TestCase):
