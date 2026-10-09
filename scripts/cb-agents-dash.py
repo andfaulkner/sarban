@@ -1525,6 +1525,7 @@ class VimEditor:
     def _op_target(self, key, m, count):
         """Range (s, e, linewise) for operator `key` + motion `m`."""
         b, c = self.buf, self.cur
+        self._op_motion_pos = c
         if key == "c" and m in ("w", "W") and c < len(b) and not b[c].isspace():
             big = m == "W"
             t = c
@@ -1553,6 +1554,7 @@ class VimEditor:
             return lo, hi, False
         if hi > lo and b[hi - 1] == "\n":
             in_indent = not b[line_start(b, lo):lo].strip(" \t")
+            self._op_motion_pos = t
             return lo, hi - 1, in_indent
         return lo, hi, False
 
