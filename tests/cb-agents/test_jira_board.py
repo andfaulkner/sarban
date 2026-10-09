@@ -788,5 +788,227 @@ class RenderWikiTests(unittest.TestCase):
         self.assertFalse(jira.comments_fresh({"fetched_at": "junk"}, 1000))
 
 
+CF = {
+    "flagged": "customfield_10100", "qc": "customfield_11659", "red": "customfield_12525",
+    "resp": "customfield_11813", "ff": "customfield_12021", "points": "customfield_10102",
+    "epic": "customfield_10101", "release": "customfield_11837", "sprint": "customfield_10105",
+}
+
+
+def descs_by_id(meta=None):
+    meta = fake_jira.default_editmeta() if meta is None else meta
+    return {d["id"]: d for d in jira.editable_fields(meta)}
+
+
+class EditmetaWidgetTests(unittest.TestCase):
+    def test_widget_for_every_fixture_field(self):
+        meta = fake_jira.default_editmeta()
+        expected = {
+            "issuetype": "readonly", "parent": "readonly", "summary": "text",
+            "description": "text", "assignee": "readonly", "priority": "radio",
+            "labels": "labels", "customfield_10100": "checkboxes",
+            "customfield_11659": "checkboxes", "customfield_12525": "radio",
+            "customfield_11813": "picker", "customfield_12021": "text",
+            "customfield_10102": "number", "customfield_10101": "labels",
+            "customfield_11837": "readonly", "customfield_11996": "readonly",
+            "customfield_11639": "readonly", "customfield_10105": "readonly",
+            "components": "readonly", "timetracking": "readonly",
+        }
+        self.assertEqual(set(meta), set(expected))
+        for fid, widget in expected.items():
+            self.assertEqual(jira.widget_for(fid, meta[fid]), widget, fid)
+
+    def test_widget_for_missing_operations_is_readonly(self):
+        self.assertEqual(jira.widget_for("x", {"schema": {"type": "string"}}), "readonly")
+
+    def test_editable_fields_order_and_flags(self):
+        descs = jira.editable_fields(fake_jira.default_editmeta())
+        ids = [d["id"] for d in descs]
+        self.assertEqual(ids[:7], list(jira.JIRA_FIXED_FIELDS))
+        self.assertEqual(
+            [d["widget"] for d in descs[:7]],
+            ["text", "status", "assignee", "radio", "labels", "readonly", "description"],
+        )
+        self.assertEqual(ids[7:10], [CF["flagged"], CF["qc"], CF["red"]])
+        for skipped in jira.JIRA_MODAL_SKIP:
+            self.assertNotIn(skipped, ids)
+        by_id = {d["id"]: d for d in descs}
+        self.assertEqual(by_id["parent"]["readonly_reason"], "(read-only)")
+        self.assertEqual(by_id[CF["release"]]["readonly_reason"], "(edit in browser)")
+        self.assertEqual(by_id[CF["sprint"]]["readonly_reason"], "(edit in browser)")
+        self.assertTrue(by_id[CF["resp"]]["required"])
+        self.assertFalse(by_id[CF["ff"]]["required"])
+        self.assertEqual(by_id[CF["resp"]]["name"], "Responsibility")
+        self.assertTrue(all(d["fixed"] for d in descs[:7]))
+        self.assertFalse(any(d["fixed"] for d in descs[7:]))
+
+    def test_priority_options_from_editmeta_and_defaults(self):
+        with_meta = descs_by_id()["priority"]["options"]
+        self.assertEqual([o["id"] for o in with_meta],
+                         ["Blocker", "Critical", "Major", "Standard", "Minor", "Trivial"])
+        self.assertEqual(with_meta[0], {"id": "Blocker", "value": "Blocker"})
+        meta = fake_jira.default_editmeta()
+        meta["priority"]["allowedValues"] = [{"name": "High", "id": "1"}]
+        self.assertEqual(descs_by_id(meta)["priority"]["options"],
+                         [{"id": "High", "value": "High"}])
+        defaults = jira.editable_fields(None)
+        self.assertEqual(len(defaults), 7)
+        self.assertEqual([o["id"] for o in defaults[3]["options"]],
+                         jira.JIRA_PRIORITY_DEFAULT)
+
+    def test_option_list_and_extra_fields(self):
+        by_id = descs_by_id()
+        self.assertEqual(by_id[CF["red"]]["options"],
+                         [{"id": "13450", "value": "Yes"}, {"id": "13451", "value": "No"}])
+        descs = list(by_id.values())
+        extras = jira.extra_fields_for(descs)
+        self.assertEqual(extras, sorted(extras))
+        self.assertIn(CF["qc"], extras)
+        self.assertIn("components", extras)
+        for fid in ("summary", "status", "assignee", "parent", "labels", "description"):
+            self.assertNotIn(fid, extras)
+
+    def test_current_and_display_values(self):
+        by_id = descs_by_id()
+        issue = norm(custom={
+            CF["flagged"]: [{"value": "Impediment", "id": "10000"}],
+            CF["qc"]: [{"value": "Duplicate", "id": "12401"}, {"value": "Invalid request", "id": "12344"}],
+            CF["red"]: {"value": "Yes", "id": "13450"},
+            CF["epic"]: ["alpha", "beta"], CF["points"]: 3.0, CF["ff"]: "pay.flag",
+            CF["release"]: "2026-11-01", CF["sprint"]: [{"name": "S1"}, {"name": "S2"}],
+        }, labels=["a", "b"], parent=("PAYM-9", "Parent"), assignee=None)
+        self.assertEqual(jira.current_value(issue, by_id[CF["flagged"]]), ["10000"])
+        self.assertEqual(jira.display_value(by_id[CF["flagged"]], ["10000"]), "Impediment")
+        self.assertEqual(jira.current_value(issue, by_id[CF["qc"]]), ["12344", "12401"])
+        self.assertEqual(jira.display_value(by_id[CF["qc"]], ["12344", "12401"]),
+                         "Invalid request, Duplicate")
+        self.assertEqual(jira.current_value(issue, by_id[CF["red"]]), "13450")
+        self.assertEqual(jira.display_value(by_id[CF["red"]], "13450"), "Yes")
+        self.assertEqual(jira.display_value(by_id[CF["red"]], None), "")
+        self.assertIsNone(jira.current_value(issue, by_id[CF["resp"]]))
+        self.assertEqual(jira.current_value(issue, by_id[CF["epic"]]), ["alpha", "beta"])
+        self.assertEqual(jira.display_value(by_id[CF["epic"]], ["alpha", "beta"]), "alpha, beta")
+        self.assertEqual(jira.current_value(issue, by_id[CF["points"]]), 3.0)
+        self.assertEqual(jira.display_value(by_id[CF["points"]], 3.0), "3")
+        self.assertEqual(jira.display_value(by_id[CF["points"]], 2.5), "2.5")
+        self.assertEqual(jira.display_value(by_id[CF["points"]], None), "")
+        self.assertEqual(jira.current_value(issue, by_id[CF["ff"]]), "pay.flag")
+        self.assertEqual(jira.current_value(issue, by_id[CF["release"]]), "2026-11-01")
+        self.assertEqual(jira.current_value(issue, by_id[CF["sprint"]]), "S1, S2")
+        self.assertEqual(jira.current_value(issue, by_id["labels"]), ["a", "b"])
+        self.assertEqual(jira.current_value(issue, by_id["parent"]), "PAYM-9  Parent")
+        self.assertEqual(jira.current_value(issue, by_id["assignee"]), "Unassigned")
+        self.assertEqual(jira.current_value(issue, by_id["priority"]), "Major")
+
+    def test_current_value_empty_custom(self):
+        by_id = descs_by_id()
+        issue = norm()
+        self.assertEqual(jira.current_value(issue, by_id[CF["flagged"]]), [])
+        self.assertEqual(jira.current_value(issue, by_id[CF["ff"]]), "")
+        self.assertIsNone(jira.current_value(issue, by_id[CF["points"]]))
+        self.assertEqual(jira.current_value(issue, by_id["parent"]), "")
+
+    def test_raw_display_shapes(self):
+        self.assertEqual(jira.raw_display(None), "")
+        self.assertEqual(jira.raw_display("x"), "x")
+        self.assertEqual(jira.raw_display(5), "5")
+        self.assertEqual(jira.raw_display(5.0), "5")
+        self.assertEqual(jira.raw_display(2.5), "2.5")
+        self.assertEqual(jira.raw_display({"id": "1", "name": "N"}), "N")
+        self.assertEqual(jira.raw_display({"value": "V", "name": "N"}), "V")
+        self.assertEqual(jira.raw_display({"displayName": "D"}), "D")
+        self.assertEqual(jira.raw_display({"key": "K"}), "K")
+        self.assertEqual(jira.raw_display({"id": "7"}), "7")
+        self.assertEqual(jira.raw_display([{"name": "a"}, "b", 3]), "a, b, 3")
+
+    def test_parse_number(self):
+        self.assertEqual(jira.parse_number("5"), 5)
+        self.assertIsInstance(jira.parse_number("5.0"), int)
+        self.assertEqual(jira.parse_number("2.5"), 2.5)
+        self.assertIsNone(jira.parse_number(""))
+        self.assertIsNone(jira.parse_number("  "))
+        with self.assertRaises(ValueError):
+            jira.parse_number("abc")
+
+    def test_parse_labels(self):
+        self.assertEqual(jira.parse_labels("a, b  c,,a ,d"), ["a", "b", "c", "d"])
+        self.assertEqual(jira.parse_labels(""), [])
+
+    def test_editmeta_key_and_fresh(self):
+        self.assertEqual(jira.editmeta_key({"project": "PAYM", "type": "Task"}), "PAYM/Task")
+        entry = {"fetched_at": jira.iso_utc(1000), "fields": {}}
+        self.assertTrue(jira.editmeta_fresh(entry, 1000 + jira.JIRA_EDITMETA_TTL_SECS - 1))
+        self.assertFalse(jira.editmeta_fresh(entry, 1000 + jira.JIRA_EDITMETA_TTL_SECS + 1))
+        self.assertFalse(jira.editmeta_fresh(None, 1000))
+
+    def test_normalize_exposes_custom(self):
+        issue = norm(custom={CF["red"]: {"id": "13450", "value": "Yes"}}, flagged=True)
+        self.assertEqual(issue["custom"][CF["red"]], {"id": "13450", "value": "Yes"})
+        self.assertEqual(issue["custom"][CF["flagged"]], [{"value": "Impediment", "id": "10000"}])
+        self.assertIsNone(issue["custom"][CF["ff"]])
+        self.assertNotIn("summary", issue["custom"])
+
+
+class UpdateBodyTests(unittest.TestCase):
+    def body(self, pending, original=None):
+        return jira.build_update_body(pending, list(descs_by_id().values()), original or {})
+
+    def test_empty_pending(self):
+        self.assertEqual(self.body({}), {})
+
+    def test_each_widget(self):
+        self.assertEqual(self.body({"summary": "New"}), {"fields": {"summary": "New"}})
+        self.assertEqual(self.body({CF["ff"]: "x.y"}), {"fields": {CF["ff"]: "x.y"}})
+        self.assertEqual(self.body({CF["points"]: 5}), {"fields": {CF["points"]: 5}})
+        self.assertEqual(self.body({"priority": "Minor"}),
+                         {"fields": {"priority": {"name": "Minor"}}})
+        self.assertEqual(self.body({CF["red"]: "13451"}),
+                         {"fields": {CF["red"]: {"id": "13451"}}})
+        self.assertEqual(self.body({CF["qc"]: ["12339", "12401"]}),
+                         {"fields": {CF["qc"]: [{"id": "12339"}, {"id": "12401"}]}})
+        self.assertEqual(self.body({"description": "t"}), {"fields": {"description": "t"}})
+
+    def test_clearing(self):
+        self.assertEqual(self.body({CF["ff"]: ""}), {"fields": {CF["ff"]: None}})
+        self.assertEqual(self.body({"summary": ""}), {"fields": {"summary": ""}})
+        self.assertEqual(self.body({CF["points"]: None}), {"fields": {CF["points"]: None}})
+        self.assertEqual(self.body({CF["red"]: None}), {"fields": {CF["red"]: None}})
+        self.assertEqual(self.body({CF["resp"]: None}), {"fields": {CF["resp"]: None}})
+        self.assertEqual(self.body({CF["flagged"]: []}), {"fields": {CF["flagged"]: []}})
+
+    def test_labels_diff(self):
+        body = self.body({"labels": ["other", "new"]}, {"labels": ["urgent"]})
+        self.assertEqual(
+            body,
+            {"update": {"labels": [{"add": "other"}, {"add": "new"}, {"remove": "urgent"}]}},
+        )
+        self.assertEqual(self.body({"labels": ["a"]}, {"labels": ["a"]}), {})
+        self.assertEqual(self.body({"labels": ["a"]}, {}), {"update": {"labels": [{"add": "a"}]}})
+        body = self.body({CF["epic"]: ["x"]}, {CF["epic"]: ["y"]})
+        self.assertEqual(body, {"update": {CF["epic"]: [{"add": "x"}, {"remove": "y"}]}})
+
+    def test_no_field_in_both_sections(self):
+        body = self.body(
+            {"summary": "S", "labels": ["n"], CF["epic"]: ["e"], CF["qc"]: [], "priority": "Minor"},
+            {"labels": ["o"], CF["epic"]: []},
+        )
+        self.assertEqual(set(body), {"fields", "update"})
+        self.assertFalse(set(body["fields"]) & set(body["update"]))
+
+    def test_field_error_text(self):
+        descs = list(descs_by_id().values())
+        data = {"errorMessages": [], "errors": {CF["red"]: "Option id 'x' is not valid"}}
+        self.assertEqual(jira.error_field_ids(data), [CF["red"]])
+        self.assertEqual(jira.field_error_text(400, data, descs),
+                         "Red Alert?: Option id 'x' is not valid")
+        unknown = {"errors": {"customfield_1": "bad"}}
+        self.assertEqual(jira.field_error_text(400, unknown, descs), "customfield_1: bad")
+        boom = {"errorMessages": ["boom"], "errors": {}}
+        self.assertEqual(jira.error_field_ids(boom), [])
+        self.assertEqual(jira.field_error_text(500, boom, descs), "boom")
+        self.assertEqual(jira.field_error_text(502, None, descs), "HTTP 502")
+        self.assertEqual(jira.error_field_ids(None), [])
+
+
 if __name__ == "__main__":
     unittest.main()
