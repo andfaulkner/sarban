@@ -36,6 +36,7 @@ const DASH_JIRA_BOARD_TESTS = join(__dirname, "test_dash_jira_board.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
 const CLI_DOCTOR_PRS_TESTS = join(__dirname, "test_cli_doctor_prs.py");
+const CLI_DOCTOR_JIRA_TESTS = join(__dirname, "test_cli_doctor_jira.py");
 const DASH_FULL_NAME_TESTS = join(__dirname, "test_dash_full_name.py");
 const DASH_SEARCH_TESTS = join(__dirname, "test_dash_search.py");
 const DASH_PR_STATE_TESTS = join(__dirname, "test_dash_pr_state.py");
@@ -1142,6 +1143,12 @@ describe("dash", () => {
   it("doctor PR-link checks, cache pruning and pr-for tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [CLI_DOCTOR_PRS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("CLI doctor Jira checks and link/unlink/jira-for unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [CLI_DOCTOR_JIRA_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

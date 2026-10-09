@@ -688,7 +688,7 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(d.flash_msg, "Watching PAYM-11")
         self.assertEqual(disk_pins(d)["watched"], ["PAYM-11"])
         self.assertIsNotNone(d._jira_thread)
-        self.assertIn("👁 " + _jira.first_name("Jane Doe"), " ".join(draw_texts(d, 40, 160)))
+        self.assertIn("👁 " + _jira.first_name("Jane Doe"), " ".join(draw_texts(d, 40, 400)))
         wait_sync(d)
         d._handle_jira_key(ord("w"))
         self.assertEqual(d.flash_msg, "Unwatched PAYM-11")
@@ -698,7 +698,7 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(disk_pins(d)["watched"], [])
         card = d._jira_card_for("PAYM-11")
         self.assertTrue(card["ghost"])
-        self.assertIn("↷", " ".join(draw_texts(d)))
+        self.assertIn("↷", " ".join(draw_texts(d, 40, 400)))
 
     def test_unwatch_of_mine_creates_no_ghost(self):
         d = make_with()
