@@ -265,6 +265,7 @@ class EditDescriptionTests(unittest.TestCase):
     def test_ghost_is_read_only(self):
         d = make()
         d.jira.cache["ghosts"]["PAYM-2"] = {"to": "Bob", "reason": "reassigned"}
+        d.jira_ghosts_session.add("PAYM-2")
         d._rebuild_rows()
         d._jira_select_key("PAYM-2")
         self.edit(d, [])
@@ -386,6 +387,7 @@ class CommentsTests(unittest.TestCase):
     def test_ghost_can_be_read_but_not_commented(self):
         d = make(comments=self.comments(2))
         d.jira.cache["ghosts"]["PAYM-2"] = {"to": "Bob", "reason": "reassigned"}
+        d.jira_ghosts_session.add("PAYM-2")
         d._rebuild_rows()
         d._jira_select_key("PAYM-2")
         self.view(d, [ord("a"), ord("q")])

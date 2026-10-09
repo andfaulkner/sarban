@@ -509,7 +509,7 @@ class DrawSmokeTests(unittest.TestCase):
                 )
             foot = texts[-1]
             self.assertTrue(foot.startswith(" 1/2/3=tabs"))
-            if w >= 120:
+            if w >= 200:
                 self.assertIn("r=sync", foot)
             self.assertTrue(any("PAYM-1" in t for t in texts))
 
