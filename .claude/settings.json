@@ -411,7 +411,14 @@
       }
     ]
   },
-  "autoMemoryEnabled": true,
+  "worktree": {
+    "bgIsolation": "none"
+  },
+  "statusLine": {
+    "type": "command",
+    "command": "bash \"${CLAUDE_PROJECT_DIR:-.}/.claude/statusline.sh\"",
+    "padding": 2
+  },
   "enabledPlugins": {
     "cb@cloudbeds-ai-agents": true,
     "cb-mfe@cloudbeds-ai-agents": true,
@@ -420,7 +427,16 @@
     "frontend-design@claude-plugins-official": true,
     "skill-creator@claude-plugins-official": true,
     "cb-design@cloudbeds-ai-agents": true,
-    "claude-md-management@claude-plugins-official": true
+    "claude-md-management@claude-plugins-official": true,
+    "figma@claude-plugins-official": true
+  },
+  "extraKnownMarketplaces": {
+    "cloudbeds-ai-agents": {
+      "source": {
+        "source": "github",
+        "repo": "cloudbeds/ai-agents"
+      }
+    }
   },
   "sandbox": {
     "enabled": true,
@@ -499,15 +515,8 @@
       ]
     }
   },
-  "worktree": {
-    "bgIsolation": "none"
-  },
+  "autoMemoryEnabled": true,
   "claudeMdExcludes": [
     "~/CLAUDE.md"
-  ],
-  "statusLine": {
-    "type": "command",
-    "command": "bash \"${CLAUDE_PROJECT_DIR:-.}/.claude/statusline.sh\"",
-    "padding": 2
-  }
+  ]
 }
