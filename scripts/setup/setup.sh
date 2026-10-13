@@ -14,6 +14,15 @@
 
 set -euo pipefail
 
+# Associative arrays (declare -A) need bash 4+; macOS ships 3.2 as /bin/bash
+if (( BASH_VERSINFO[0] < 4 )); then
+  for _b in /opt/homebrew/bin/bash /usr/local/bin/bash; do
+    [[ -x "$_b" ]] && exec "$_b" "$0" "$@"
+  done
+  echo "[setup] ERROR: bash >= 4 required (found $BASH_VERSION). Install with: brew install bash" >&2
+  exit 1
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SCRIPTS_DIR="$(dirname "$SCRIPT_DIR")"
 WORKSPACE="$(dirname "$SCRIPTS_DIR")"
