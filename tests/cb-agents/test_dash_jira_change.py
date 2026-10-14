@@ -97,10 +97,10 @@ class StatusMenuTests(unittest.TestCase):
 
     def test_menu_rows_and_apply(self):
         d = make()
-        snaps = self.status(d, [curses.KEY_DOWN, ENTER])
+        snaps = self.status(d, [ENTER])
         first = [c.args[2] for c in snaps[0]]
         self.assertEqual(len([t for t in first if "→ In Review" in t]), 1)
-        self.assertEqual([t for t in first if "(via" in t], [' (via "In Progress (2)")'])
+        self.assertEqual([t for t in first if "→ In Progress" in t], [])
         self.assertTrue(any("Move PAYM-2 (In Progress) →" in t for t in first))
         self.assertEqual(bodies(d, "POST", "/transitions"), [{"transition": {"id": "91"}}])
         self.assertEqual(in_col(d, "PAYM-2"), "review")
@@ -111,9 +111,22 @@ class StatusMenuTests(unittest.TestCase):
             c[0] == "GET" and c[1] == "/rest/api/2/issue/PAYM-2" for c in d.fake.calls[idx + 1:]
         ))
 
+    def menu_rows(self, d, dests):
+        per_key = {"PAYM-2": [{"to": t, "via": "", "id": str(i)} for i, t in enumerate(dests)]}
+        snaps = []
+        drive(d, snapshotting(d, [ESC], snaps), lambda: d._jira_status_menu(["PAYM-2"], per_key, dests))
+        return [c.args[2] for c in snaps[0] if "→ " in c.args[2] and "Move" not in c.args[2]]
+
+    def test_current_status_is_not_a_destination_unless_it_is_the_only_one(self):
+        d = make()
+        rows = self.menu_rows(d, ["In Progress", "In Review", "Done"])
+        self.assertEqual([r.split("→ ")[1] for r in rows], ["In Review", "Done"])
+        rows = self.menu_rows(d, ["In Progress"])
+        self.assertEqual([r.split("→ ")[1] for r in rows], ["In Progress"])
+
     def test_digit_picks_row_then_enter_applies(self):
         d = make()
-        self.status(d, [ord("2"), ENTER])
+        self.status(d, [ord("1"), ENTER])
         self.assertEqual(bodies(d, "POST", "/transitions"), [{"transition": {"id": "91"}}])
 
     def test_escape_changes_nothing(self):
@@ -128,7 +141,7 @@ class StatusMenuTests(unittest.TestCase):
         d.jira.client.transition = lambda key, tid: (
             400, {"errorMessages": [], "errors": {"resolution": "Resolution is required"}}
         )
-        self.status(d, [curses.KEY_DOWN, ENTER])
+        self.status(d, [ENTER])
         self.assertEqual(d.jira.cache["issues"]["PAYM-2"]["status"], "In Progress")
         self.assertEqual(in_col(d, "PAYM-2"), "progress")
         self.assertEqual(d._jira_cursor_key(), "PAYM-2")
@@ -144,7 +157,7 @@ class StatusMenuTests(unittest.TestCase):
             raise _jira.JiraError("net", "boom")
 
         d.jira.client.transition = boom
-        self.status(d, [curses.KEY_DOWN, ENTER])
+        self.status(d, [ENTER])
         self.assertEqual(in_col(d, "PAYM-2"), "progress")
         self.assertTrue(d.flash_msg.startswith("jira: "))
 
