@@ -8142,9 +8142,9 @@ class Dashboard:
 
     def _draw_jira(self, h, w):
         lay = self._layout()
-        columns = self._jira_visible_columns()
+        rows = self.jira_rows
         self.jira_hits = []
-        if not columns:
+        if not rows:
             if self.jira is None or self.jira.client is None:
                 msg = (
                     "Set JIRA_EMAIL / JIRA_API_TOKEN in .env to load your "
@@ -8158,130 +8158,96 @@ class Dashboard:
                 msg = "No tickets — press r to sync"
             self._safe_addstr(lay.rows_y, 0, " " + msg, curses.A_DIM)
             return
-        slots, has_left, has_right = self._jira_layout(w)
+        layout = _jira.row_layout(w, self.jira_key_w)
         avail = h - lay.rows_y - 1
         now = time.time()
+        dim = curses.A_DIM
+        heads = [("KEY", layout.key_x), ("SUMMARY", layout.summary_x)]
+        if layout.type_x is not None:
+            heads.append(("TP" if layout.tp_merged else "T P", layout.type_x))
+        if layout.age_x is not None:
+            heads.append(("AGE", layout.age_x + _jira.AGE_W - 3))
+        heads.append(("LINKS", layout.links_x))
+        for text, x in heads:
+            self._safe_addstr(lay.header_y, x, text, dim)
+        self._safe_addstr(lay.sep_y, 0, "─" * (w - 1), dim)
+        position = f" {self.jira_cursor + 1}/{len(rows)} "
+        self._safe_addstr(lay.sep_y, max(0, w - 1 - len(position)), position, dim)
+        self._jira_scroll_into_view(avail)
         hits = []
-        if has_left:
-            hits.append((lay.header_y, lay.sep_y + 1, 0, 1, "hscroll", -1))
-        if has_right:
-            hits.append((lay.header_y, lay.sep_y + 1, w - 1, w, "hscroll", 1))
-        for ci, x0, col_w in slots:
-            col = columns[ci]
-            is_cursor_col = ci == self.jira_col
-            if col.get("collapsed"):
-                attr = curses.A_BOLD | (curses.A_UNDERLINE if is_cursor_col else 0)
-                self._safe_addstr(
-                    lay.header_y, x0, _jira.fit("│%d│" % len(col["cards"]), col_w), attr
+        limit = lay.rows_y + avail
+        y = lay.rows_y
+        for ri in range(self.jira_scroll, len(rows)):
+            if y >= limit:
+                break
+            row = rows[ri]
+            is_cursor = ri == self.jira_cursor
+            if row.kind == "header":
+                segs = _jira.header_segments(row.group, w)
+                self._jira_draw_card_line(
+                    y, 0, segs, curses.A_REVERSE if is_cursor else 0, w - 1
                 )
-                self._safe_addstr(lay.sep_y, x0, "─" * col_w, curses.A_DIM)
-                for y in range(lay.rows_y, lay.rows_y + avail):
-                    self._safe_addstr(y, x0, "│", curses.A_DIM)
-                    self._safe_addstr(y, x0 + col_w - 1, "│", curses.A_DIM)
-                hits.append((lay.header_y, lay.sep_y, x0, x0 + col_w, "header", ci))
-                hits.append((lay.rows_y, lay.rows_y + avail, x0, x0 + col_w, "strip", ci))
+                hits.append((y, y + 1, 0, w, "header", ri))
+                y += 1
                 continue
-            head = _jira.fit(f"{col['title']} ({len(col['cards'])})", col_w)
-            attr = curses.A_BOLD
-            if is_cursor_col:
-                attr |= curses.A_UNDERLINE
-            self._safe_addstr(lay.header_y, x0, head, attr)
-            self._safe_addstr(lay.sep_y, x0, "─" * col_w, curses.A_DIM)
-            hits.append((lay.header_y, lay.sep_y, x0, x0 + col_w, "header", ci))
-            vs = self._jira_card_vscroll(
-                col["id"], col["cards"], is_cursor_col, avail, col_w
+            card = row.card
+            height = self._jira_row_height(row)
+            attr = curses.A_REVERSE if is_cursor else (
+                curses.A_DIM if card.get("ghost") else 0
             )
-            cursor_row = self.jira_row.get(col["id"], 0)
-            y0 = lay.rows_y
-            for ri in range(vs, len(col["cards"])):
-                if y0 >= lay.rows_y + avail:
-                    break
-                card = col["cards"][ri]
-                height = self._jira_card_height(card, col_w)
-                is_cursor = is_cursor_col and ri == cursor_row
-                attr = curses.A_REVERSE if is_cursor else (
-                    curses.A_DIM if card.get("ghost") else 0
-                )
-                base_lines = self._jira_card_base_height(card)
-                segs = _jira.card_segments(
-                    card, col_w, self._jira_card_lines_mode(card),
-                    selected=card["key"] in self.selected, now=now,
-                    stale_days=self.jira_stale_days,
-                )
-                lines = ["".join(t for t, _ in seg) for seg in segs]
-                for li, seg in enumerate(segs):
-                    if y0 + li < lay.rows_y + avail:
-                        self._jira_draw_card_line(y0 + li, x0, seg, attr, col_w)
-                links = card.get("links") or {}
-                if links.get("prs"):
-                    label, url = links["prs"][0]
-                    pos = lines[0].find(label)
-                    if pos >= 0:
-                        xw = _jira.text_width(lines[0][:pos])
-                        hits.append((
-                            y0, y0 + 1, x0 + xw, x0 + xw + _jira.text_width(label),
-                            "pr", url,
-                        ))
-                if links.get("jobs", 0) > 0:
-                    token = "⚙%d%s" % (links["jobs"], "!" if links.get("blocked") else "")
-                    pos = lines[0].find(token)
-                    if pos >= 0:
-                        xw = _jira.text_width(lines[0][:pos])
-                        hits.append((
-                            y0, y0 + 1, x0 + xw, x0 + xw + _jira.text_width(token),
-                            "jobs", (ci, ri),
-                        ))
-                if height > base_lines:
-                    y_desc = y0 + base_lines
-                    desc_attr = curses.A_DIM | (curses.A_REVERSE if is_cursor else 0)
-                    rendered = self._jira_expanded_lines(card, col_w)
-                    shown = rendered[:_jira.JIRA_EXPAND_LINES]
-                    for li, segments in enumerate(shown):
-                        if y_desc + li >= lay.rows_y + avail:
-                            break
-                        self._safe_addstr(
-                            y_desc + li, x0, " " * col_w, desc_attr
-                        )
-                        self._jira_draw_segments(
-                            y_desc + li, x0 + 3, segments, desc_attr, col_w - 3
-                        )
-                    if len(rendered) > len(shown) and y_desc + len(shown) < lay.rows_y + avail:
-                        self._safe_addstr(
-                            y_desc + len(shown), x0,
-                            _jira.fit("   … (Enter for the full ticket)", col_w),
-                            desc_attr,
-                        )
-                    hits.append((
-                        y_desc, y0 + height, x0, x0 + col_w, "desc", (ci, ri)
-                    ))
-                badge = card.get("status_badge") or ""
-                if badge:
-                    hits.append((
-                        y0 + 1, y0 + 2, x0 + 3, x0 + 3 + len(badge) + 2, "status", (ci, ri)
-                    ))
-                hits.append((y0, y0 + height, x0, x0 + col_w, "card", (ci, ri)))
-                y0 += height
-        self._jira_draw_dividers(slots, columns, avail)
-        if has_left:
-            self._safe_addstr(lay.sep_y, 0, "‹", curses.A_BOLD)
-        if has_right:
-            self._safe_addstr(lay.sep_y, w - 1, "›", curses.A_BOLD)
+            segs = _jira.row_segments(
+                row, layout, selected=card["key"] in self.selected, now=now,
+                stale_days=self.jira_stale_days,
+            )
+            self._jira_draw_card_line(y, 0, segs, attr, w - 1)
+            links = card.get("links") or {}
+            cell = "".join(t for t, _ in _jira.links_cell(links, card.get("col"), layout.links_w))
+            if links.get("prs") and not layout.compact_links:
+                label, url = links["prs"][0]
+                pos = cell.find(label)
+                if pos >= 0:
+                    x = layout.links_x + _jira.text_width(cell[:pos])
+                    hits.append((y, y + 1, x, x + _jira.text_width(label), "pr", url))
+            if links.get("jobs", 0) > 0:
+                token = "⚙%d%s" % (links["jobs"], "!" if links.get("blocked") else "")
+                pos = cell.find(token)
+                if pos >= 0:
+                    x = layout.links_x + _jira.text_width(cell[:pos])
+                    hits.append((y, y + 1, x, x + _jira.text_width(token), "jobs", ri))
+            y_next = y + 1
+            if self.jira_card_lines == 2:
+                split = _jira.summary_split(card, layout.summary_w)
+                if y_next < limit:
+                    self._jira_draw_card_line(
+                        y_next, 0,
+                        _jira.line2_segments(card, layout, split.remainder),
+                        curses.A_DIM | (curses.A_REVERSE if is_cursor else 0), w - 1,
+                    )
+                y_next += 1
+            if card["key"] in self.jira_expanded:
+                desc_w = w - 1 - layout.summary_x
+                desc_attr = curses.A_DIM | (curses.A_REVERSE if is_cursor else 0)
+                rendered = self._jira_expanded_lines(card, desc_w)
+                shown = rendered[:_jira.JIRA_EXPAND_LINES]
+                for li, segments in enumerate(shown):
+                    if y_next + li >= limit:
+                        break
+                    self._safe_addstr(y_next + li, 0, " " * (w - 1), desc_attr)
+                    self._jira_draw_segments(
+                        y_next + li, layout.summary_x, segments, desc_attr, desc_w
+                    )
+                if len(rendered) > len(shown) and y_next + len(shown) < limit:
+                    self._safe_addstr(
+                        y_next + len(shown), 0, " " * (w - 1), desc_attr
+                    )
+                    self._safe_addstr(
+                        y_next + len(shown), layout.summary_x,
+                        _jira.fit("… (Enter for the full ticket)", desc_w), desc_attr,
+                    )
+                hits.append((y_next, y + height, 0, w, "desc", ri))
+            hits.append((y, y + height, 0, w, "ticket", ri))
+            y += height
         self.jira_hits = hits
-
-    def _jira_draw_dividers(self, slots, columns, avail):
-        """One dim vertical rule in the gutter between neighbouring columns.
-
-        Collapsed strips draw their own edges, so a gutter touching one is
-        left blank rather than doubling the line."""
-        lay = self._layout()
-        for (ci, x0, cw), (nci, _nx, _nw) in zip(slots, slots[1:]):
-            if columns[ci].get("collapsed") or columns[nci].get("collapsed"):
-                continue
-            x = x0 + cw
-            self._safe_addstr(lay.header_y, x, "│", curses.A_DIM)
-            self._safe_addstr(lay.sep_y, x, "┼", curses.A_DIM)
-            for y in range(lay.rows_y, lay.rows_y + avail):
-                self._safe_addstr(y, x, "│", curses.A_DIM)
 
     def _jira_title_counts(self):
         board = self.jira_board
