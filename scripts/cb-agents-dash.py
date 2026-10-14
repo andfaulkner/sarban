@@ -7208,6 +7208,30 @@ def jira_action_entries(card, n_selected):
     return entries
 
 
+def jira_card_links_from(jira_links, jobs, pr_by_url, pr_abbrevs, activity):
+    """{key: {"prs": [(label, url)], "jobs": n, "blocked": n, "working": n}} for the cards."""
+    states = {
+        job["_id"]: _helper.effective_state(job, activity.get(job["_id"]))
+        for job in jobs
+    }
+    card_links = {}
+    for key, entry in jira_links.items():
+        labels = []
+        for url, _ in entry["prs"]:
+            m = PR_URL_RE.search(url)
+            repo, number = (m.group(2), m.group(3)) if m else ("", "")
+            abbrev = pr_abbrevs.get(repo) or repo_abbrev(repo)
+            labels.append((f"{abbrev}#{number}{pr_card_glyph(pr_by_url.get(url))}", url))
+        job_states = [states.get(jid, "") for jid, _ in entry["jobs"]]
+        card_links[key] = {
+            "prs": labels,
+            "jobs": len(job_states),
+            "blocked": sum(1 for st in job_states if st == "blocked"),
+            "working": sum(1 for st in job_states if st not in _helper.TERMINAL_STATES),
+        }
+    return card_links
+
+
 class Dashboard:
     # Exit code that signals the bash wrapper to run the resume command.
     EXIT_HANDOFF = 42
@@ -7688,29 +7712,10 @@ class Dashboard:
                 by_pr.setdefault(url, []).append(key)
         self.jira_keys_by_job = {jid: sorted(keys) for jid, keys in by_job.items()}
         self.jira_keys_by_pr = {url: sorted(keys) for url, keys in by_pr.items()}
-        activity = getattr(self, "activity_map", None) or {}
-        states = {
-            job["_id"]: _helper.effective_state(job, activity.get(job["_id"]))
-            for job in self.jobs
-        }
-        card_links = {}
-        for key, entry in self.jira_links.items():
-            labels = []
-            for url, _ in entry["prs"]:
-                m = PR_URL_RE.search(url)
-                repo, number = (m.group(2), m.group(3)) if m else ("", "")
-                abbrev = self.pr_abbrevs.get(repo) or repo_abbrev(repo)
-                labels.append((
-                    f"{abbrev}#{number}{pr_card_glyph(self.pr_by_url.get(url))}", url,
-                ))
-            job_states = [states.get(jid, "") for jid, _ in entry["jobs"]]
-            card_links[key] = {
-                "prs": labels,
-                "jobs": len(job_states),
-                "blocked": sum(1 for st in job_states if st == "blocked"),
-                "working": sum(1 for st in job_states if st not in _helper.TERMINAL_STATES),
-            }
-        self.jira_card_links = card_links
+        self.jira_card_links = jira_card_links_from(
+            self.jira_links, self.jobs, self.pr_by_url, self.pr_abbrevs,
+            getattr(self, "activity_map", None) or {},
+        )
 
     def _persist_pr_links(self):
         links = resolved_links_for_disk(
@@ -19620,8 +19625,23 @@ def main():
             if not result["ok"]:
                 print(summary, file=sys.stderr)
         prefs = _load_dash_prefs()
+        jobs = _helper.read_jobs(jobs_dir)
+        sidecar = _helper.load_sidecar(sidecar_path)
+        cached_prs = load_prs_cache()
+        prs = cached_prs[0] if cached_prs else {k: [] for k in PR_KINDS}
+        _by_job, _by_pr, abbrevs, _sources = pr_links_and_abbrevs(
+            jobs, sidecar, load_pr_links_cache(), prs, load_repo_abbrev_overrides()
+        )
+        jira_links = _jira.jira_links_map(
+            jobs, sidecar, cache["issues"].values(), prs,
+            name_of=_helper.display_name, branch_of=branch_of_cwd,
+        )
+        links = jira_card_links_from(
+            jira_links, jobs, pr_lookup_by_url(prs), abbrevs,
+            _helper.build_activity_map(jobs)[0],
+        )
         board = _jira.build_board(
-            cache["issues"].values(), config,
+            cache["issues"].values(), config, links=links,
             hidden=prefs.get("jira_hidden_columns", []),
             filter_query=args.filter, ghosts=cache.get("ghosts"),
             hidden_keys=cache.get("hidden"), ghost_session=(),
