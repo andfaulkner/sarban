@@ -14271,6 +14271,18 @@ class Dashboard:
                 cursor = min(cursor + 1, len(entries) - 1)
             elif ch == curses.KEY_UP:
                 cursor = max(cursor - 1, 0)
+            elif ch in (curses.KEY_SF, 4):  # Shift+↓ / Ctrl-D
+                cursor = min(cursor + 10, len(entries) - 1)
+            elif ch in (curses.KEY_SR, 21):  # Shift+↑ / Ctrl-U
+                cursor = max(cursor - 10, 0)
+            elif ch == curses.KEY_NPAGE:
+                cursor = min(cursor + avail, len(entries) - 1)
+            elif ch == curses.KEY_PPAGE:
+                cursor = max(cursor - avail, 0)
+            elif ch == curses.KEY_HOME:
+                cursor = 0
+            elif ch == curses.KEY_END:
+                cursor = max(0, len(entries) - 1)
             elif ch == 9 and sort_modes:
                 relocate = entries[cursor] if entries else None
                 sort_mode = next_sort
