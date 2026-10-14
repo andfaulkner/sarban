@@ -64,7 +64,7 @@ file, so Devin keeps the draft. The gate then empties the prompt with
 Ctrl-U/Backspace and Ctrl-K/Delete. On an empty prompt (idle or busy
 placeholder) the stash is pasted back line by line (one bracketed paste per
 line, joined with Ctrl-J, because a multi-line paste collapses into a
-"[Pasted text]" chip). Output is held during the stash round-trip and
+"[Pasted text]" chip; the chunks go out one per tick, 40 ms apart). Output is held during the stash round-trip and
 released as one write, so the bare ESC[2J Devin emits before its editor
 never paints on its own.
 
@@ -73,7 +73,9 @@ collapsed block just adds another "[Pasted text #N +M lines]" chip. The gate
 remembers the last paste (bracketed, or Devin's own Ctrl-V, read from the
 clipboard); when the same text arrives again with a chip right before the
 cursor (screen + `#{cursor_x}` read), it backspaces the chip and re-types the
-text per line (restore_keys) so it stays expanded. Needs tmux too.
+as paced, chunked pastes (paste_chunks) so it stays expanded. Needs tmux too.
+Queued messages ("Press Enter to send queued messages now") count as the busy
+placeholder, so ← detaches there instead of being forwarded.
 
 Without tmux (no `tmux` binary, or the capture fails) the supervisor falls
 back to PROBING: it sends Ctrl-L and holds Devin's redraw until a
@@ -103,6 +105,7 @@ Standalone usage:
 """
 
 import argparse
+import collections
 import fcntl
 import json
 import os
@@ -468,6 +471,8 @@ DEVIN_IDLE_PLACEHOLDER = b"Ask Devin to build features, fix bugs, or work on you
 DEVIN_PROBE = b"\x0c"
 # Placeholder Devin shows in an empty prompt while a turn is running.
 DEVIN_BUSY_PLACEHOLDER = b"Guide Devin while it works"
+# Shown instead of the busy placeholder while messages are queued behind a turn.
+DEVIN_QUEUED_PLACEHOLDER = b"Press Enter to send queued messages now"
 # Ctrl-D at an empty prompt quits Devin cleanly (with text it is a
 # forward-delete, which is why the gate only sends it after the probe).
 DEVIN_QUIT = b"\x04"
@@ -486,6 +491,7 @@ DEVIN_STASH_SETTLE_S = 1.0
 
 DEVIN_PASTE_KEY = b"\x16"
 DEVIN_PASTE_TIMEOUT_S = 2.0
+DEVIN_PASTE_GAP_S = 0.04
 DEVIN_PASTE_MAX_BYTES = 4_194_304
 DEVIN_BACKSPACE = b"\x7f"
 PASTED_CHIP_RE = re.compile(
@@ -508,13 +514,38 @@ def clear_keys(text):
     return DEVIN_CLEAR_BEFORE * reps + DEVIN_CLEAR_AFTER * reps
 
 
-def restore_keys(text):
-    """Keystrokes that type `text` back into an empty Devin prompt."""
+def paste_chunks(text, max_lines=10, max_chars=2000):
+    """Bracketed pastes (with Ctrl-J separators) that type `text` into Devin
+    without a chip. Devin applies pastes asynchronously, scrambling ones
+    closer than ~5 ms, and collapses >=10-newline or very long ones."""
+    def paste(body):
+        return PASTE_START + body.encode("utf-8") + PASTE_END
+
     lines = text.split("\n")
-    return DEVIN_NEWLINE.join(
-        PASTE_START + line.encode("utf-8") + PASTE_END if line else b""
-        for line in lines
-    )
+    chunks = []
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        prefix = DEVIN_NEWLINE if i > 0 else b""
+        if not line:
+            if i > 0:
+                chunks.append(DEVIN_NEWLINE)
+            i += 1
+        elif len(line) > max_chars:
+            for start in range(0, len(line), max_chars):
+                chunks.append(prefix + paste(line[start:start + max_chars]))
+                prefix = b""
+            i += 1
+        else:
+            group = [line]
+            i += 1
+            while (i < len(lines) and lines[i] and len(group) < max_lines
+                   and len(lines[i]) <= max_chars
+                   and len("\n".join(group + [lines[i]])) <= max_chars):
+                group.append(lines[i])
+                i += 1
+            chunks.append(prefix + paste("\n".join(group)))
+    return chunks
 
 
 def devin_child_env(stash_dir, env=None):
@@ -541,9 +572,11 @@ def _placeholder_shown(shown, placeholder):
 
 
 def devin_prompt_state(text, idle=DEVIN_IDLE_PLACEHOLDER,
-                       busy=DEVIN_BUSY_PLACEHOLDER):
+                       busy=DEVIN_BUSY_PLACEHOLDER,
+                       queued=DEVIN_QUEUED_PLACEHOLDER):
     """What Devin's prompt shows on a captured screen: "idle" (empty prompt,
-    idle placeholder), "busy" (empty prompt, mid-turn placeholder), "text"
+    idle placeholder), "busy" (empty prompt, mid-turn or queued-messages
+    placeholder), "text"
     (something typed) or None when no prompt line is visible. The LAST line
     starting with the prompt glyph is the input box — the conversation
     above it may quote the placeholder itself."""
@@ -551,6 +584,8 @@ def devin_prompt_state(text, idle=DEVIN_IDLE_PLACEHOLDER,
         idle = idle.decode("utf-8", "replace")
     if isinstance(busy, bytes):
         busy = busy.decode("utf-8", "replace")
+    if isinstance(queued, bytes):
+        queued = queued.decode("utf-8", "replace")
     prompt = None
     for line in text.splitlines():
         if line.lstrip().startswith(DEVIN_PROMPT_GLYPH):
@@ -559,7 +594,7 @@ def devin_prompt_state(text, idle=DEVIN_IDLE_PLACEHOLDER,
         return None
     if _placeholder_shown(prompt, idle):
         return "idle"
-    if _placeholder_shown(prompt, busy):
+    if _placeholder_shown(prompt, busy) or _placeholder_shown(prompt, queued):
         return "busy"
     return "text"
 
@@ -679,6 +714,9 @@ class DevinGate:
         self.last_paste = None
         self.paste_buf = None
         self.paste_started = 0.0
+        self.typing = collections.deque()
+        self.type_last = 0.0
+        self.type_pending = b""
         self.stash_dir = stash_dir
         self.stash = None
         self.stashing = False
@@ -722,6 +760,9 @@ class DevinGate:
         if self.stashing:
             self.stash_pending += data
             return []
+        if self.typing:
+            self.type_pending += data
+            return []
         # Paste bodies are opaque: assembled first so a ← or Ctrl-S inside
         # one is never acted on.
         if self.paste_buf is not None:
@@ -737,7 +778,7 @@ class DevinGate:
         if key > 0:
             return self.on_input(data[:key], now) + self.on_input(data[key:], now)
         if key == 0:
-            actions = self._on_clipboard_paste()
+            actions = self._on_clipboard_paste(now)
             return actions + self.on_input(data[1:], now) if len(data) > 1 else actions
         return self._on_keys(data, now)
 
@@ -752,10 +793,14 @@ class DevinGate:
         cut = end + len(PASTE_END)
         raw, rest = self.paste_buf[:cut], self.paste_buf[cut:]
         self.paste_buf = None
-        actions = self._on_paste(raw)
+        actions = self._on_paste(raw, now)
         return actions + self.on_input(rest, now) if rest else actions
 
-    def _expansion(self, text):
+    def _schedule_typing(self, chunks, now):
+        self.typing.extend(chunks)
+        self.type_last = now
+
+    def _expansion(self, text, now):
         """Keys that swap the chip before the cursor for `text`, or None."""
         if text != self.last_paste or self.screen is None or self.cursor is None:
             return None
@@ -769,22 +814,23 @@ class DevinGate:
         if chip is None:
             return None
         self.last_paste = None
-        return [("send", DEVIN_BACKSPACE * len(chip) + restore_keys(text))]
+        self._schedule_typing(paste_chunks(text), now)
+        return [("send", DEVIN_BACKSPACE * len(chip))]
 
-    def _on_paste(self, raw):
+    def _on_paste(self, raw, now):
         body = raw[len(PASTE_START):-len(PASTE_END)]
         text = body.decode("utf-8", "replace")
-        expanded = self._expansion(text)
+        expanded = self._expansion(text, now)
         if expanded is not None:
             return expanded
         self.last_paste = text
         return [("send", raw)]
 
-    def _on_clipboard_paste(self):
+    def _on_clipboard_paste(self, now):
         text = self.clipboard() if self.clipboard else None
         if text is None:
             return [("send", DEVIN_PASTE_KEY)]
-        expanded = self._expansion(text)
+        expanded = self._expansion(text, now)
         if expanded is not None:
             return expanded
         self.last_paste = text
@@ -836,7 +882,9 @@ class DevinGate:
             return actions
         if state in ("idle", "busy") and self.stash is not None:
             text, self.stash = self.stash, None
-            return [("send", restore_keys(text) + rest)]
+            self._schedule_typing(paste_chunks(text), now)
+            self.type_pending = rest
+            return []
         return [("send", data)]
 
     def _decide_from_screen(self, before, rest):
@@ -878,7 +926,9 @@ class DevinGate:
             if self.detach and self.shared and self.shared():
                 return self._detach()
             return self._quit()
-        if self.detach and self.busy_placeholder in strip_ansi(self.scan_buf):
+        if self.detach and (
+                self.busy_placeholder in strip_ansi(self.scan_buf)
+                or DEVIN_QUEUED_PLACEHOLDER in strip_ansi(self.scan_buf)):
             return self._detach()
         if len(self.held) > self.max_held_bytes:
             return self._release()
@@ -892,6 +942,15 @@ class DevinGate:
                 and now - self.paste_started >= DEVIN_PASTE_TIMEOUT_S):
             raw, self.paste_buf = self.paste_buf, None
             return [("send", raw)] + self.on_tick(now)
+        if self.typing:
+            if now - self.type_last < DEVIN_PASTE_GAP_S:
+                return []
+            self.type_last = now
+            actions = [("send", self.typing.popleft())]
+            if not self.typing and self.type_pending:
+                actions.append(("send", self.type_pending))
+                self.type_pending = b""
+            return actions
         if self.stashing:
             return self._tick_stash(now)
         if not self.probing:
