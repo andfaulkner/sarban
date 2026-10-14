@@ -872,10 +872,13 @@ class HelpTests(unittest.TestCase):
         self.assertIn("jira:none", text)
 
     def test_footers_list_new_keys(self):
-        for footer in (dash.JIRA_FOOTER, dash.JIRA_MODAL_FOOTER):
-            for token in ("n=implement", "P=PRs", "J=jobs"):
-                self.assertIn(token, footer)
-        self.assertIn("L=link job", dash.JIRA_FOOTER)
+        modal_keys = {h.key for h in dash.JIRA_MODAL_FOOTER_HINTS}
+        for key in ("n", "P", "J", "L"):
+            self.assertIn(key, modal_keys)
+        self.assertIn("n", {h.key for h in dash.JIRA_FOOTER_HINTS})
+        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PAYM-1"}, 0)}
+        for key in ("L", "P", "J"):
+            self.assertIn(key, menu_keys)
 
 
 if __name__ == "__main__":

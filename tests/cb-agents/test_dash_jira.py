@@ -499,18 +499,10 @@ class SettingsAndHelpTests(unittest.TestCase):
     def test_help_covers_every_footer_key(self):
         d = make_dash()
         help_keys = [k for _, rows in d._help_sections() for k, _ in rows]
-        special = {
-            "1/2/3": ["1 / 2 / 3"],
-            "←→↑↓": ["↑ / ↓", "← / →"],
-            "Enter": ["Enter"],
-            "y/Y": ["y", "Y"],
-        }
-        for token in dash.JIRA_FOOTER.split("  "):
-            token = token.strip()
-            if not token:
-                continue
-            key = token.split("=", 1)[0]
-            for candidate in special.get(key, [key]):
+        special = {"↑↓": ["↑ / ↓"], "[/]": ["["]}
+        hints = dash.JIRA_FOOTER_HINTS + dash.JIRA_MODAL_FOOTER_HINTS
+        for hint in hints:
+            for candidate in special.get(hint.key, [hint.key]):
                 self.assertTrue(any(candidate in k for k in help_keys), candidate)
 
     def test_help_only_documents_phase_one_keys_and_tabs_row(self):
@@ -1234,7 +1226,8 @@ class WatchHelpTests(unittest.TestCase):
         help_keys = [k for _, rows in d._help_sections() for k, _ in rows]
         self.assertIn("w", help_keys)
         self.assertIn("W", help_keys)
-        self.assertIn("w=watch  W=watch key", dash.JIRA_FOOTER)
+        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PAYM-1"}, 0)}
+        self.assertTrue({"w", "W"} <= menu_keys)
 
 
 if __name__ == "__main__":
