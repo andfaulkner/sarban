@@ -450,4 +450,452 @@ describes as "drop from the right" without the first-miss break.
 
 ---
 
-Stop point: Phase 2 (redesign proposal) follows after review of the above.
+## Phase 2 — Redesign proposal
+
+Written against the Phase 1 evidence above (frames, clutter numbers, floor
+test, D1–D15, G1–G15), `docs/todos/todo-agents-jira-tab.md` §1 / §3 / §4.5 and
+`docs/todos/todo-agents-jira-tab-redesign.md` (whose §3 design direction is one
+of the candidates below, not a decision). Constraints: stdlib curses inside the
+existing dashboard; `curses-tui` rules are code requirements, not aspirations.
+
+### P2.1 Product shape and the dominant loop
+
+The tab is a full-screen session inside an alt-screen dashboard; `./cb jira` is
+its one-shot twin and must stay a faithful linear rendering of the same data.
+
+**Dominant loop** (hypothesis from §2, checked against `_handle_jira_key`
+`cb-agents-dash.py:10076-10187` and spec §1): *scan my columns → pick a ticket →
+act on it*, where "act" is one of: move it (`s`), open it (Enter / `o`), start
+a job from it (`n`), or hand it over (`a`). The handler confirms the shape:
+of the ~35 bindings, the navigation keys and these four actions are the only
+ones a user needs on every visit; everything else (pins, watch, presets,
+hide, link, copy, sync, settings) is occasional. The 5–8 most common actions,
+in order:
+
+1. `↑ ↓` move between tickets (and `PgUp / PgDn`, `Home / End`)
+2. `Enter` open the ticket (details)
+3. `s` change status
+4. `n` start an "implement this" job
+5. `a` reassign
+6. `o` open in the browser
+7. `/` filter (and `F` presets)
+8. `c` / `t` mark current / pin
+
+Secondary loop, run while the first one is on screen: *see which of my
+tickets already have a PR / a job*, i.e. the ticket↔PR↔job bridge (spec §1
+"the second half of the value"). D1 and D2 show the current card drops exactly
+this.
+
+### P2.2 Shape decision: grouped list, full width — the kanban goes
+
+Three candidates were weighed against §2, §5 and §7:
+
+| Candidate | What it fixes | What it cannot fix |
+|---|---|---|
+| Keep-and-fix kanban (fold Done / Deployed / Other to strips by default, let columns grow past 24, hide columns at narrow widths) | G2, part of G1 | G3 (visible set still follows the cursor), §5.3 (a column that fits a 50-char summary needs ≥ 55 cells, so 80 cols fits one), §7.1 (horizontal scroll is the only floor), D1 / D2 (badges still compete with the summary for the same 24 cells), the data-share curve of §5.1 |
+| Grouped list (status groups stacked vertically, one row per ticket, fixed cells) + detail pane | G1, G2, G3, G8, G10, §5.3, §7.1, D1 / D2 (links become a column) | Loses the side-by-side "distribution" glance; a pane adds a second focus model and a second layout band (`≥ 140`) to test |
+| Grouped list without the pane, expand-in-place kept | same as above minus the pane's cost | Reading a description is a full-width in-place expansion or the modal; no "glance while keeping my place" at ≥ 140 cols |
+
+**Decision: grouped list, full width, no pane in this phase; in-place expand
+(`e`) is kept because in a single-column list it no longer misaligns anything
+and gets the whole width.** The detail pane is a *deliberate deferral*, not a
+rejection: it is curses-feasible (a second `_safe_addstr` region and a focus
+flag), but it is a second layout band with its own goldens and key model, and
+nothing in D1–D15 needs it. The kanban is replaced, not kept as a toggle: two
+layouts double the hit-testing, the help text and the frame goldens, and
+G1–G3 are properties of the kanban's shape, not of its tuning.
+
+Why the evidence points this way, in `tui-design` terms: the dominant loop is
+*scan a list and act on one row* (k9s, lazygit's per-panel lists), not *compare
+two columns side by side* (the only case `visual-patterns.md` gives for a
+persistent multi-panel). A fixed grid has nowhere to go at 80 and 60 columns
+(§7.1: three columns, two columns, horizontal scroll), while a single list
+"just narrows" (`visual-patterns.md` → *Responsive design*). The §5.1 curve —
+data share *falling* from 29 % to 17 % as the terminal grows — is the signature
+of a layout whose unit (a 24-cell card) does not scale with width; a row whose
+summary cell is the flex cell inverts that curve.
+
+**Spatial memory: what the choice costs and what it buys back.**
+
+| Lost | Bought back |
+|---|---|
+| Columns as places: "In Review is to the right of In Progress" | Groups as a fixed vertical order that never depends on the cursor (G3). `▾ In Progress` is always above `▾ In Review`; folding is the only thing that moves rows, and the user does it |
+| `←` / `→` as "go to the neighbouring status" | `←` / `→` fold / unfold the cursor's group; `Tab` / `Shift-Tab` jump to the next / previous group header — one keystroke per status, as before, and the Jobs-tab meaning of `←` (collapse) now matches instead of colliding |
+| A column header per status always on screen (the distribution glance) | Folded groups are one header row each with their count (`▸ Done (3)`), so the whole distribution is on screen as a stack of headers once the open groups are scrolled past; the title row keeps the two actionable counts (`34 in progress · 2 blocked`) |
+| Independent per-column vertical scroll | One scroll axis with a position indicator (`row 3/61`) on the header row (G8) |
+
+**Group order** (attention-first; `DEFAULT_COLUMNS` is reordered, a user's own
+`aiw-jira-columns.json` keeps its order because the group order *is* the
+config order): In Progress, Blocked, In Review, Ready, Stage, Deploying,
+Deployed, Done, then one group per unmapped status (split from `other` by
+status name, sorted by count) — a row never has to say what its group header
+already says, which removes the `[Status]` prefix (G5, redesign §1.2 N).
+Default fold state when the `jira_collapsed_columns` pref is absent: Stage,
+Deployed, Done and the unmapped groups folded; a folded group whose tickets
+include a 🔥 / 📌 shows `🔥 1` after the count so a tier is never hidden.
+Empty groups stay hidden under the existing `jira_hide_empty`.
+
+### P2.3 Sketches
+
+Fixture data (`tmp/cb-agents-jira-ui-review/seed.py`), cursor on PAYM-207,
+`NO_COLOR`, card lines 1 unless stated. Cells per column come from
+`row_layout(w)` (P2.5); `KEY` width is the longest key on the board clamped to
+8..14 (fixture: 9, real boards: 10).
+
+**200 columns** (band `≥ 100`: `MK 3 · KEY · T 1 · P 3 · AGE 5 · LINKS 16`; summary = 200 − 45 = 155):
+
+```
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced 15s ago  auto:120s
+─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ─────────────────────────────────────────────────────────────────────────────────────────────── RAM: 18.2GB / 24GB used ─
+
+
+    KEY        SUMMARY                                                                                                                                      T P      AGE  LINKS                row 2/61
+────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
+▾ In Progress (34)  · 1 stale
+🔥  PAYM-207   Checkout widget retries the charge with a stale idempotency token after the gateway answers 202 and leaves the spinner running forever ✹ !!!   ◷12d  MPW#547✓A ⚙2!
+📌  PAYM-208   Pinned item: audit the ledger export                                                                                                           !       12h
+    PAYM-201   In-progress item 1: webhook retry handling                                                                                                     !!!      7h
+    PAYM-209   日本語のサマリー テスト 決済ウィジェット                                                                                                        !       12h
+    PAYM-210   Fix 🔥 hot path ✅ done                                                                                                                      ✹ !!      12h  ⚙1
+    PAYM-212   Sub-task of the retry epic                                                                                                                   ↳          12h
+    PAYM-950   Reassigned away from me ↷ unassigned                                                                                                           !        7h
+▾ Blocked (2)
+    PAYM-301   Flagged while in review: PCI scope question · In Review                                                                                      ✹ ⚑        1d  MC#99✗A
+    PAYM-302   Checkout widget retries the charge with a stale idempotency token after the gateway answers 202 … · In Progress                            ✹ ⚑       ◷9d  ⚙1!
+▾ In Review (6)  · 5 no PR
+    PAYM-401   In review item 1: ledger totals                                                                                                                !!       1d  no PR
+    PAYM-901   Watched: Jane's chargeback dashboard @Jane                                                                                                     !       11d  no PR
+▾ Ready (6)
+    PAYM-101   Ready item 1: refund flow polish                                                                                                               !!       1d
+▸ Stage (3)
+▸ Deployed (2)
+▸ Done (3)
+▸ Backlog (1)
+▸ In Refinement (1)
+▸ Product Definition (1)
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=presets  .=actions  Space=select  o=browser  c=current  t=pin  e=expand  r=sync  q=quit  ?=help
+```
+
+**120 columns** (same band; summary 75): identical cells, summary truncates
+PAYM-207 at `…answers 202 and leaves th…`; the footer shows through
+`e=expand`.
+
+**80 columns** (band `72–99`: `MK 3 · KEY · T 1 · P 3 · AGE 5 · LINKS 14`; summary = 80 − 43 = 37):
+
+```
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced 15s ago  auto:120s
+─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ──────
+
+
+    KEY        SUMMARY                                 T P    AGE  LINKS  2/61
+────────────────────────────────────────────────────────────────────────────────
+▾ In Progress (34)  · 1 stale
+🔥  PAYM-207   Checkout widget retries the charge w… ✹ !!!  ◷12d  MPW#547✓A ⚙2!
+📌  PAYM-208   Pinned item: audit the ledger export    !      12h
+    PAYM-201   In-progress item 1: webhook retry ha…   !!!     7h
+    PAYM-202   In-progress item 2: webhook retry ha… ✹ !!     12h
+    PAYM-203   In-progress item 3: webhook retry ha…   !!     16h
+    PAYM-204   In-progress item 4: webhook retry ha… ↳ !      21h
+    PAYM-205   In-progress item 5: webhook retry ha… ◆ !       2h
+    PAYM-206   In-progress item 6: webhook retry ha…           7h
+    PAYM-209   日本語のサマリー テスト 決済ウィジェット      !      12h
+    PAYM-210   Fix 🔥 hot path ✅ done                ✹ !!     12h  ⚙1
+    PAYM-211   No description on this one                      12h
+    PAYM-212   Sub-task of the retry epic             ↳         12h
+    PAYM-213   In-progress item 13: webhook retry h…   !!!    16h
+    PAYM-214   In-progress item 14: webhook retry h… ✹ !!     21h
+    PAYM-215   In-progress item 15: webhook retry h…   !!      2h
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help
+```
+
+16 rows carry the list (1 header + 15 tickets) against 16 rows for 5⅓ cards
+today; the summary gets 37 cells on one row against 21 × 2 with word-wrap
+loss. The footer is exactly 80 cells and shows every key D6 asked for.
+
+**80 columns, card lines 2** — a dim second line under each row, starting at
+the summary's x, holding the rest of a truncated summary and then
+` · sprint · labels · ↑ parent`:
+
+```
+🔥  PAYM-207   Checkout widget retries the charge w… ✹ !!!  ◷12d  MPW#547✓A ⚙2!
+               ith a stale idempotency token after the gateway answers 202 and l…
+📌  PAYM-208   Pinned item: audit the ledger export    !      12h
+               PAYM 2026-20
+```
+
+**60 columns** (band `56–71`: `MK 3 · KEY · TP 4 merged · AGE 5 · LINKS 8 compact`; summary = 60 − 35 = 25):
+
+```
+    KEY        SUMMARY                   TP    AGE  LINKS  2/61
+────────────────────────────────────────────────────────────
+▾ In Progress (34)  · 1 stale
+🔥  PAYM-207   Checkout widget retries… ✹!!! ◷12d  PR✓ ⚙2!
+📌  PAYM-208   Pinned item: audit the …  !     12h
+    PAYM-201   In-progress item 1: web…  !!!    7h
+    PAYM-210   Fix 🔥 hot path ✅ done   ✹!!    12h  ⚙1
+▾ Blocked (2)
+    PAYM-301   Flagged while in review… ✹⚑      1d  PR✗
+ Enter=view  s=status  a=assign  n=implement  ?=help
+```
+
+The compact LINKS cell keeps the bridge (D1) by dropping the repo abbreviation
+and PR number (`PR✓` = PR with passing CI) and keeping `⚙N!` verbatim.
+
+**60 columns, card lines 2**: as at 80, the dim line carries the summary rest;
+at this width it is the only way to read a long summary without Enter.
+
+**40–55 columns** (band `40–55`: `MK 3 · KEY · LINKS 8`; T, P and AGE drop; summary = w − 24): the key, the summary and the bridge survive; age and priority
+live on line 2 / in the modal. Below 40 columns or below 9 rows the dashboard's
+existing floor applies with a truthful message: `Terminal too small — need
+40×9` (`cb-agents-dash.py:12342`, message sharpened).
+
+**Card** (one row; cells left to right, fixed except SUMMARY):
+
+| Cell | Width | Content | Rule |
+|---|---|---|---|
+| MK | 3 | `🔥` current / `📌` pinned (2 cells, W-class) then `●` when multi-selected, else space; plain rows blank | the only per-row marker that is *not* on every row |
+| KEY | 8..14 | key, bold, key tone by priority (P2.4) | never truncated |
+| SUMMARY | flex | summary; ghost appends ` ↷ Jane` / ` ↷ unassigned` (dim); watched-not-mine appends ` @Jane` (dim); Blocked rows append ` · In Review` (dim, real status); all suffixes yield to the summary when the cell is short | the only cell that shrinks |
+| T | 1 | `✹` Bug · `◆` Epic · `↳` Sub-task; blank for Task / Story / Improvement / other | marks only what changes handling (G4) |
+| P | 3 | `!!!` Blocker · `!!` Critical · `!` Major; blank Standard / Minor / Trivial; `⚑` replaces the marks when flagged | no case-only pairs (G4); blocked = group + `⚑`, two cues (G5) |
+| AGE | 5 | `12d` right-aligned; `◷12d` when stale (In Progress / In Review, ≥ `jira_stale_days`) | one glyph only on the exception (G6) |
+| LINKS | 16 / 14 / 8 | `MPW#547✓A ⚙2!`; compact `PR✓ ⚙2!`; `no PR` dim only in In Review | fixed column: never dropped before the summary (D1) |
+
+Expanded row (`e`): up to `JIRA_EXPAND_LINES` rendered description lines
+below the row, dim, indented to the summary x, full width to the right edge,
+then `… (Enter for the full ticket)` when cut (G10: there are no neighbouring
+columns to misalign).
+
+#### State transitions
+
+| State | Title row (tabs row, right) | Message row (y = 4) | Body (from rows_y) | Footer |
+|---|---|---|---|---|
+| No credentials | `not synced` | blank | `No Jira credentials — press Enter to set JIRA_EMAIL / JIRA_API_TOKEN (saved to .env)` | ` Enter=set credentials  S=settings  ?=help  q=quit` |
+| First sync (credentials, empty cache) | `syncing…` | blank | `Syncing your tickets…` then `Syncing your tickets… 4s` once past 2 s | ` r=sync  S=settings  ?=help  q=quit` |
+| Loading with a cache | `syncing… (cached 3h ago)` | blank | the list from the cache, keys live | normal |
+| Empty board (synced, nothing assigned) | `synced 2s ago` | blank | `No tickets assigned to you — W watches one by key, r syncs again` | ` W=watch key  r=sync  S=settings  ?=help  q=quit` |
+| Filtered to nothing | normal | ` filter: nomatch` | `No tickets match — Esc clears the filter` | normal |
+| Partial sync (incremental failed, cache present) | `cached 3h ago · retry in 42s` (`auto:120s` suppressed while backing off) | ` jira: <error>  (r=retry)` | list from the cache | normal |
+| Auth error | as partial sync | ` jira: 401 — check JIRA_API_TOKEN  (Enter=set credentials · r=retry)` | list from cache, or the no-credentials body when the cache is empty | adds `Enter=credentials` when the body is empty |
+| Rate limit | `cached 3h ago · retry in 43s` | ` jira: rate limited — retry in 43s` | list from cache | normal |
+| Network | `cached 3h ago · retry in 120s` | ` jira: Jira unreachable (connection refused)  (r=retry)` — errno stripped (G15) | list from cache | normal |
+| Stale cache (older than 2× refresh, no error) | `cached 3h ago` in the warning tone | blank | list | normal |
+| Too small | — | — | `Terminal too small — need 40×9` at (0, 0); keys still processed | — |
+
+The three-fold repetition of the no-credentials state (G12) collapses to one
+body line plus a context footer; the message row carries only live errors.
+
+### P2.4 Badge hierarchy and semantic tokens
+
+Which indicators earn a cell on the row, by band (P2.3), and where the rest
+goes:
+
+| Indicator | 40–55 | 56–71 | 72–99 | ≥ 100 | Elsewhere |
+|---|---|---|---|---|---|
+| Tier 🔥 / 📌 | MK | MK | MK | MK | group header `🔥 1` when folded |
+| Selection `●` | MK | MK | MK | MK | title `[N selected]` |
+| Key (priority tone) | KEY | KEY | KEY | KEY | — |
+| PR label + CI / review | compact | compact | full | full | modal Links row, `P` |
+| Jobs `⚙N!` | yes | yes | yes | yes | modal Links row, `J` |
+| Ghost `↷ who` | summary suffix | summary suffix | summary suffix | summary suffix | modal header |
+| Watched `@who` | summary suffix | summary suffix | summary suffix | summary suffix | `F` → `is:watched` |
+| Flag `⚑` | — | TP | P | P | Blocked group itself |
+| Priority `! !! !!!` | — | TP | P | P | line 2 / modal |
+| Type `✹ ◆ ↳` | — | TP | T | T | modal header |
+| Stale `◷` + age | — | AGE | AGE | AGE | group header `· N stale` |
+| Real status (Blocked / unmapped) | — | — | summary suffix | summary suffix | own group for unmapped; modal header |
+| Sprint · labels · parent | — | — | line 2 | line 2 | modal |
+| `no PR` (In Review) | — | — | LINKS | LINKS | header `· N no PR` |
+
+Drop rule: cells are fixed; only SUMMARY shrinks, and its suffixes (`↷`, `@`,
+`· status`) are dropped before its text. Nothing in LINKS is ever cut for the
+summary's sake, which closes D1 by construction; the ghost cue is 1 cell plus
+a name, so D2 cannot recur. For the kanban interim (step 2), `_badges` is
+reordered to `↷ · PR · ⚙ · ⚑ · ◷ · type · priority · name` and the loop skips a
+badge that does not fit instead of breaking.
+
+**Semantic style tokens.** Today's tones are colour names (`red`, `yellow`,
+`dim`, `red_bold`, …) chosen at ~14 call sites. The tokens below replace them;
+one table in `cb-agents-jira.py` maps token → ANSI SGR (plain render) and one
+in `cb-agents-dash.py` maps token → `curses.color_pair(C_*) | attrs`, built on
+the `C_RED / C_YELLOW / C_GREEN / C_DIM / C_CYAN` pairs the Jobs and PRs tabs
+already use. Colour never stands alone: every token names the non-colour cue
+that carries its meaning under `NO_COLOR` or on a monochrome terminal.
+
+| Token | Colour | Monochrome | Non-colour cue |
+|---|---|---|---|
+| `key.urgent` (Blocker / Critical) | red bold | bold | `!!!` / `!!` in P |
+| `key.major` | yellow | — | `!` in P |
+| `key.low` (Minor / Trivial) | dim | dim | blank P |
+| `ghost` | dim | dim | `↷ who` suffix |
+| `blocked` | red | — | `⚑` in P, Blocked group |
+| `age.fresh` (< 2 d) | dim | dim | the number |
+| `age.old` (> 7 d) | yellow | — | the number |
+| `age.stale` | red bold | bold | `◷` in AGE |
+| `ci.pass` / `ci.fail` / `ci.pending` / `ci.merged` | green / red / yellow / dim | — / — / — / dim | `✓ ✗ ● ⇡` in the label |
+| `watch` | dim | dim | `@who` |
+| `muted` (headers' facts, line 2, hints) | dim | dim | position |
+| `emphasis` (keys, group titles, column header) | bold | bold | — |
+| `sync.warn` (message-row errors, stale title age) | yellow | — | the words `jira:` / `cached` |
+
+Colour-only today, fixed by the pairing above: priority tone on the key (now
+paired with `!` marks), the age bands (dim/yellow stay colour-only on purpose —
+they are *tuning*, the number is the information), stale (paired with `◷`),
+CI tone (already paired with the glyph), blocked (paired with `⚑`). `NO_COLOR`
+is honoured dashboard-wide: `_init_colors` initialises no pairs and
+`color_pair()` resolves to 0, so bold / dim / reverse remain.
+
+**Glyph audit** (`curses-tui`: W/F-class for 2 cells, text presentation for 1):
+kept — `🔥` `📌` (W, 2 cells), `✹ ◆ ↳ ⚑ ◷ ⚙ ✓ ✗ ⇡ ↷ ▸ ▾` (N, 1 cell, no VS16),
+`● …` (A, 1 cell in Western locales, already in use on the other tabs);
+dropped — `👁` (N-class but ≥ U+1F300, so `cell_width` budgeted 2 while
+`wcwidth` says 1: D13) replaced by the ASCII `@who`; `☐ ▲ ◇` (type glyphs for
+Task / Story / other); the `B C M m t` letters. `cell_width`
+(`cb-agents-jira.py:1523`) adopts the dash's `char_width` rule (W/F → 2,
+`Mn Me Cf Cc` → 0, else 1) so the two width functions can never disagree
+again. `✅` inside a *summary* is user data and is measured, not chosen.
+
+### P2.5 Hotkeys, footer, help, Actions menu
+
+Every key keeps firing through `_handle_jira_key` (spec §3.4), so no Jira key
+can trigger a Jobs-tab action. Changes, checked against §3.4's collision list
+(`a` archive→assign, `s` sort→status, `x` delete→fold, `w` wrap→watch, `Tab`
+sort→group):
+
+| Key | Today | Proposed | Why |
+|---|---|---|---|
+| `←` / `→` | previous / next column; `←` collapses an expanded card | fold / unfold the cursor's group (`←` on an expanded row still collapses it first) | there are no columns; `←` = collapse now *matches* the Jobs / PRs meaning |
+| `Tab` / `Shift-Tab` | next / previous column | next / previous group header | one key per status, as before; non-destructive on both tabs |
+| `x` | collapse the column to a strip | toggle fold of the cursor's group | same intent, same pref (`jira_collapsed_columns`) |
+| `↑ ↓ PgUp PgDn Home End Ctrl-D/U` | within the column | across the flat row list (headers are landable) | one code path; `↑` at the top still focuses the tab strip |
+| `Esc` | clear selection, else quit confirm (D5) | clear selection → clear filter → collapse expanded rows → quit confirm | the "get me out" ladder |
+| `.` | inert on this tab | Actions menu for the cursor ticket / selection, every Jira action with its key | the long tail the footer no longer lists |
+| `e` / `E` | expand in place (breaks alignment: G10) | expand in place, full width | kept; the pane is deferred |
+| `O` | open the current 🔥 ticket(s) | unchanged | — |
+| everything else (`Enter o D v s a A H w W n ^N L P J y Y c t p + - F r R S ? m q Space /`) | — | unchanged | — |
+
+Nothing is removed: all 35 bindings stay reachable, and all of them appear in
+`.` and `?`.
+
+**Footer** (D6). Hints are a priority-ordered list rendered by a pure
+`footer_hints_text(hints, width, tail)` that emits the longest prefix of the
+list that fits with the tail always present; the PRs / Jobs footers can adopt
+it later. Board context:
+
+```
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help      (80 cells exactly)
+ Enter=view  s=status  a=assign  n=implement  ?=help                                   (60)
+ … F=presets  .=actions  Space=select  o=browser  c=current  t=pin  e=expand  r=sync  q=quit  ?=help   (≥ 120; long labels when ≥ 100)
+```
+
+`?=help` is the pinned tail at every width; `q` joins at ≥ 100 (it is also
+under `?`, and Ctrl-C works). Context footers for the empty states are in
+P2.3. The modal footer uses the same renderer with the tail `Esc=close`:
+` ↑↓=field  Enter=edit  Space=toggle  Ctrl-S=save  s=status  a=assign  Esc=close` fits 80.
+
+**`.` Actions** carries the whole Jira action list with keys, titled with the
+ticket (`Actions — PAYM-207`) or `Actions — 3 selected`, grouped in the menu's
+existing fuzzy picker: open / details / browser / copy key / copy URL, status /
+assign / assign to me / hide, implement (Claude) / implement (Devin) / link job
+/ open PRs / jump to jobs, current / pin / promote / demote / watch / unwatch,
+fold group / expand description / comments / edit description, sync / full
+sync / presets / settings.
+
+**`?` help** (D8): `→ / l / Space / PgDn` page down, `← / h / b / PgUp` page
+up; only `Esc`, `q`, `?` and Enter (when not typing) close it. Descriptions
+wrap to the width (`help_lines(sections, query, width)` emits continuation
+lines) so nothing is cut mid-sentence at 80. Sections renamed Board → List,
+column wording → group wording.
+
+**Other overlays**: `F` presets — Esc cancels like every other picker, `c`
+clears the presets (footer says so) (G13); status menu omits the ticket's
+current status unless it is the only destination (D14); `n` skips "Cancel this
+new job?" when the prompt is untouched (D15); the credentials prompt accepts
+Tab as "next field" (D10); single-line prompts blank the whole bottom row
+(D11); Settings › Jira rows show their current value (D12).
+
+**Modal** (D7, G11): rows reorder to Summary · Status · Assignee · Priority ·
+Labels · Parent · Links · **Description** (6 rendered lines, `e` expands) ·
+Comments · ── custom editable fields ── · `[ Save ]`; the raw `description`
+form row goes (the section is the field; `D` edits). At 80x24 the description
+starts on row 12 and the custom fields scroll in below.
+
+### P2.6 `./cb jira`
+
+Stays a faithful linear rendering (D9): same group order and titles as the
+list (`## In Progress (34)`), same row cells through the same `row_segments`
+(`KEY  SUMMARY  T P  AGE  LINKS`, so a linked PR, `⚙N`, `◷`, `↷ who`, `@who`
+all print), the type / priority word columns dropped (fixes the
+`Improvement` overrun). Width: the terminal width when stdout is a TTY,
+`--width N` to pin it, no truncation when piped (a `grep` consumer wants the
+whole line). Folded groups print in full (plain output has no folds);
+`--hyperlinks` / `--color` as today. The 80-column `--color never
+--hyperlinks never` form:
+
+```
+## In Progress (34)  · 1 stale
+🔥  PAYM-207   Checkout widget retries the charge w… ✹ !!!  ◷12d  MPW#547✓A ⚙2!
+📌  PAYM-208   Pinned item: audit the ledger export    !      12h
+    PAYM-201   In-progress item 1: webhook retry ha…   !!!     7h
+    …
+    PAYM-950   Reassigned away from me ↷ unassigned     !       7h
+
+## Blocked (2)
+    PAYM-301   Flagged while in review: PCI scope q… ✹ ⚑       1d  MC#99✗A
+```
+
+### P2.7 Findings → where each is resolved
+
+| Finding | Step | Finding | Step |
+|---|---|---|---|
+| D1 badge drop stops at first miss | 2 (interim) → 4 (links column) | G1 24-cell columns | 4 |
+| D2 ghost badge never fits | 2 → 4 | G2 Done / Deployed weigh as In Progress | 4 (order + folds) |
+| D3 orphan `(no PRs or jobs)` | 2 | G3 visible columns follow the cursor | 4 |
+| D4 `‹` overdraw | 3a (markers move to the rule row; gone in 4) | G4 markers on 100 % of cards | 4 (cells) + 5 (glyph set) |
+| D5 Esc asks to quit | 3a | G5 blocked = four cues | 4 |
+| D6 footer cannot show `?` | 3b | G6 stale / `no PR` noise | 4 + 5 |
+| D7 modal hides the description | 6a | G7 title repeats counts | 5 |
+| D8 help closes on `→`, cut lines | 3b | G8 no scroll indicator | 4 |
+| D9 `./cb jira` width / cues | 6b | G9 card lines 1 unusable | 4 (one row *is* the design) |
+| D10 Tab in credentials | 3a | G10 expand misaligns | 4 |
+| D11 stray `m` | 3a | G11 modal field order | 6a |
+| D12 Settings values | 6a | G12 empty state ×3 | 6c |
+| D13 `👁` width | 5 | G13 `F` Esc clears | 3a |
+| D14 current status as destination | 6a | G14 35 bindings, reflex risk | 3b (footer + `.`), 4 (`←` now matches) |
+| D15 `n` cancel confirm | 6a | G15 back-off title / errno | 6c |
+
+**Deliberately left alone, with reasons**: the detail pane (P2.2 — deferred,
+not needed by any D); sticky group headers and `g`+digit group jumps (no
+evidence of need; `Tab` covers it); the spare row y = 3 (`MSG_Y` is shared
+by every tab, so moving the message row is a dashboard change, not a Jira
+one; the list already quadruples rows-per-ticket); the ~20 occasional
+bindings (reachable through `.` and `?`, which is where the long tail belongs
+per `interaction-patterns.md` → *Discoverability*); the status / assignee /
+comments overlays' own layouts (§7.2 found them fine down to 40 columns).
+
+### P2.8 Implementation plan
+
+One commit per step; each names the goldens it changes and the tests that
+prove it. Golden frames change only in the step whose purpose is that change.
+Isolated state for every run (redirected `HOME`, every `CB_AGENTS_*` path,
+`--jobs-dir` / `--sidecar` / `--archive-dir` / `--archive-log`, `fake_jira.py`
+through `seed.py`, the Phase 1 shims).
+
+| Step | Change | Goldens changed | Tests |
+|---|---|---|---|
+| 1 | Frame-snapshot harness: `tests/cb-agents/ht_frames.py` (from `htlib.py`), `tests/cb-agents/jira_seed.py` (from `seed.py`), `test_dash_jira_frames.py` driven by `dash-jira-frames.test.ts`; goldens under `tests/cb-agents/fixtures/jira-frames/` pinning today's board at 80x24 and 60x24, card lines 1 and 2 (cursor on PAYM-207, Blocked, a collapsed column, ghost, watched, pinned, current) and `./cb jira --color never --hyperlinks never` at 80; `UPDATE_GOLDEN=1`; unified diff on failure; skip with reason without `ht` (`brew install montanaflynn/tap/ht`) | none (pins) | `test_dash_jira_frames.py` |
+| 2 | Badge order `↷ PR ⚙ ⚑ ◷ type priority name`, skip-not-break; ghost = `↷` + optional name; `_jira_card_base_lines` passes the pref, not the row count (D1 D2 D3) | `board__80x24__cl2__*`, `board__60x24__cl2__*` (PAYM-207 gains `⚙2!`, PAYM-950 gains `↷`, orphan rows vanish) | `test_jira_board.py` `card_segments` at 24 / 40 / 60: PAYM-207 shows `⚙2!` at 24 and the PR at 40; ghost shows `↷` at 24; no links line unless `lines == 3`; `test_dash_jira_board.py` orphan-row case |
+| 3a | `‹ ›` on the rule row (D4); Esc ladder (D5); Tab accepts in `_input_prompt` (D10); prompts blank the bottom row (D11); `F` Esc cancels, `c` clears (G13) | `board__80x24__cl2__hscroll-last`, `board__60x24__cl2__hscroll-last` | `test_dash_jira.py`: Esc with filter clears it, with expansion collapses, bare → quit confirm; `test_dash_jira_credentials.py`: Tab moves to the token field; `test_dash_jira_board.py`: `F` Esc leaves presets, `c` clears |
+| 3b | `footer_hints_text`; `JIRA_FOOTER_HINTS` / modal hints; `.` → `jira_action_entries`; help paging keys + wrap (D6 D8 G14) | every board / modal golden's last row; help goldens | `test_jira_board.py` footer at 60 / 80 / 120 contains the D6 keys and ends with `?=help`; `test_dash_actions_menu.py` Jira entries cover every `_handle_jira_key` action; `test_dash_help_search.py` wrap + `→` pages; the existing footer-vs-help grep test |
+| 4 | Grouped list: `build_groups`, `flatten_rows`, `row_layout`, `row_segments`, `header_segments`, `links_cell` in `cb-agents-jira.py`; `_draw_jira` list + hits; `jira_cursor` / `jira_scroll` replace `jira_col` / `jira_row` / `jira_hscroll` / `jira_vscroll`; `←→ Tab x` fold / group keys; mouse; `DEFAULT_COLUMNS` order; default folds; `other` split; `JIRA_CARD_LINE_CHOICES = (1, 2)` with 3 → 2 migration; packer / layout / dividers / strips removed (G1 G2 G3 G5 G8 G9 G10 + D1 D2 by construction) | every board golden re-pinned (the step's purpose); new `board__120x40`, `board__200x50`, `board__40x24` | `test_jira_board.py` for every new pure function at each band width; `test_dash_jira.py` / `test_dash_jira_board.py` navigation, fold, group-jump, Esc, mouse, `_tab_state`; the change / links / edit / modal suites pass unchanged except cursor helpers |
+| 5 | Semantic tokens + `NO_COLOR` + `cell_width` + title counts (`59 tickets · 34 in progress · 2 blocked`) (D13 G4 G6 G7) | title row of every golden | `test_jira_board.py`: every token in the table has a monochrome mapping and every stateful row cue survives with tones stripped; `cell_width("👁") == 1`; `test_dash_jira.py` title counts |
+| 6a | Modal row order + description section; status menu omits current; `n` untouched-prompt; Settings values (D7 D11 D12 D14 D15 G11) | `modal__80x24__*` | `test_dash_jira_modal.py` row order and 80x24 description visibility; `test_dash_jira_change.py` menu omits current; `test_dash_jira_links.py` `n` Esc without confirm; `test_dash_settings.py` values |
+| 6b | `./cb jira` through `row_segments`, width handling, `--width` (D9) | `plain__80` | `test_jira_board.py` `format_board_plain` at 80 / unlimited with links, ghost, stale; `test_dash_jira.py` `RenderCliTests` |
+| 6c | Empty / error states and context footers; back-off title; errno stripped (G12 G15) | `nocreds__80x24`, `sync-*__80x24` | `test_dash_jira.py` `SyncTests` / `DrawSmokeTests` per state |
+| 7 | Docs: todo entry, Shipped table, deferrals | — | — |
+
+Verification per step: `python3 -m py_compile scripts/cb-agents-*.py`, the
+suites named in the row, `test_dash_jira_frames.py`; one full
+`npx vitest run --project cb-agents` before the final commit.
