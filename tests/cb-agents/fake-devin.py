@@ -27,6 +27,9 @@ Mimics the input semantics the supervisor's DevinGate cares about
 - FAKE_DEVIN_PROMPT_LINE=1 keeps the prompt on one live "❭ …" line that is
   repainted after every read (newlines shown as " | "), so a screen read
   sees the typed text like real Devin's input box;
+- a bracketed paste with >= 10 newlines collapses into literal prompt text
+  "[Pasted text #N +M lines]" (N counts up per paste); Ctrl-V pastes the
+  contents of FAKE_DEVIN_CLIPBOARD_FILE the same way;
 - Ctrl-J inserts a newline; bracketed paste (ESC[200~ … ESC[201~) is
   appended to the prompt literally.
 """
@@ -73,8 +76,8 @@ def main() -> int:
                     break  # paste still arriving; wait for the end marker
                 text = pending[6:end]
                 pending = pending[end + 6:]
-                prompt += text
-                emit(text.decode("utf-8", "replace"))
+                prompt += paste_text(text)
+                emit(prompt[-1:].decode("latin-1") if False else "")
             elif pending.startswith(b"\x1b[3~"):
                 pending = pending[4:]
             elif len(pending) >= 3 and (b"\x1b[200~".startswith(pending)
