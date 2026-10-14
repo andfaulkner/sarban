@@ -1830,7 +1830,8 @@ spec.loader.exec_module(mod)
 def make(escape_seq=""):
     calls = []
     d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
-                              scr=None, flash_msg="")
+                              scr=None, flash_msg="", _topbar_focus=None,
+                              _topbar_items=[])
     d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._read_escape_seq = lambda: escape_seq
     d._action_rename = lambda: calls.append("rename")
