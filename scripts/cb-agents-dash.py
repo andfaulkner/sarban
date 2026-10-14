@@ -5112,13 +5112,14 @@ TAB_PRS = "prs"
 TAB_JIRA = "jira"
 TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA]
 # main-screen rows, top to bottom
-TITLE_Y = 0
-MODELS_Y = 1
-TABS_Y = 2
-MSG_Y = 3
-HEADER_Y = 4
-SEP_Y = 5
-ROWS_Y = 6
+TABS_TOP_Y = 0
+TABS_Y = 1
+TABS_BASE_Y = 2
+MODELS_Y = 3
+MSG_Y = 4
+HEADER_Y = 5
+SEP_Y = 6
+ROWS_Y = 7
 JIRA_CARD_LINES = 1 + _jira.JIRA_SUMMARY_LINES
 JIRA_FOOTER = (
     " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
@@ -10087,7 +10088,7 @@ class Dashboard:
             | curses.BUTTON1_PRESSED
             | curses.BUTTON1_DOUBLE_CLICKED
         )
-        if my in (TITLE_Y, MODELS_Y, TABS_Y):
+        if my < MSG_Y:
             return
         if bstate & curses.BUTTON4_PRESSED or self._is_wheel_down(bstate):
             for y0, y1, x0, x1, kind, payload in hits:
@@ -11066,12 +11067,15 @@ class Dashboard:
             | curses.BUTTON1_PRESSED
             | curses.BUTTON1_DOUBLE_CLICKED
         )
-        if (my == TABS_Y and bstate & tab_click_mask
-                and not getattr(self, "zombie_mode", False)):
+        if (my in (TABS_TOP_Y, TABS_Y, TABS_BASE_Y) and bstate & tab_click_mask):
+            if getattr(self, "zombie_mode", False):
+                return
             for x0, x1, name in getattr(self, "_tab_spans", None) or ():
                 if x0 <= mx < x1 and name != getattr(self, "tab", TAB_JOBS):
                     self._switch_tab(name)
                     return
+            if my != TABS_Y:
+                return
             span = getattr(self, "_group_label_span", None)
             if (span and span[0] <= mx < span[1]
                     and getattr(self, "tab", TAB_JOBS) == TAB_JOBS):
@@ -11081,8 +11085,6 @@ class Dashboard:
             if (span and span[0] <= mx < span[1]
                     and getattr(self, "tab", TAB_JOBS) == TAB_JIRA):
                 self._jira_cycle_sort()
-            return
-        if my == TITLE_Y and bstate & tab_click_mask:
             return
         if my == MODELS_Y and bstate & tab_click_mask:
             for x0, x1, action in getattr(self, "_topbar_items", ()):
