@@ -2063,7 +2063,8 @@ def format_list_plain(groups, key_w, width=None, hyperlinks=False, ansi=False, n
         facts = "".join("  · " + fact for fact in group.facts)
         rows = [head + paint(facts, "muted") if facts else head]
         for i, card in enumerate(group.cards):
-            segs = row_segments(Row("ticket", group, card, i), layout, False, now, stale_days)
+            segs = row_segments(Row("ticket", group, card, i), layout, False, now, stale_days,
+                                wrap=not layout.meta_inline)
             if hyperlinks:
                 for n, (text, tone) in enumerate(segs):
                     if card["key"] in text:
@@ -2071,7 +2072,8 @@ def format_list_plain(groups, key_w, width=None, hyperlinks=False, ansi=False, n
                         break
             rows.append("".join(paint(text, tone) for text, tone in _rstrip_segments(segs)))
             if not layout.meta_inline:
-                line2 = _rstrip_segments(line2_segments(card, layout, "", now))
+                remainder = summary_split(card, layout.summary_w, True).remainder
+                line2 = _rstrip_segments(line2_segments(card, layout, remainder, now))
                 if "".join(t for t, _ in line2).strip():
                     rows.append("".join(paint(text, tone) for text, tone in line2))
         sections.append("\n".join(rows))
