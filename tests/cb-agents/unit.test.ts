@@ -2681,6 +2681,9 @@ def run_editor(keys, multiline=True, initial=""):
     d._draw_editor = lambda *a, **k: flashes.append(d.flash_msg)
     d._keylog = lambda *a, **k: None
     d.decode_csi_key = mod.Dashboard.decode_csi_key
+    d.decode_alt_key = mod.Dashboard.decode_alt_key
+    d._push_kitty_keys = lambda: None
+    d._pop_kitty_keys = lambda: None
     d._confirm = lambda *a, **k: True
     d._disable_mouse = lambda: None
     d._enable_mouse = lambda: None
@@ -2793,6 +2796,9 @@ def run_wide(keys):
     d._draw_editor = lambda *a, **k: None
     d._keylog = lambda *a, **k: None
     d.decode_csi_key = mod.Dashboard.decode_csi_key
+    d.decode_alt_key = mod.Dashboard.decode_alt_key
+    d._push_kitty_keys = lambda: None
+    d._pop_kitty_keys = lambda: None
     d._confirm = lambda *a, **k: True
     d._disable_mouse = lambda: None
     d._enable_mouse = lambda: None
@@ -2863,6 +2869,9 @@ def run_ac(keys):
     d._draw_editor = lambda *a, **k: popups.append(d._ac)
     d._keylog = lambda *a, **k: None
     d.decode_csi_key = mod.Dashboard.decode_csi_key
+    d.decode_alt_key = mod.Dashboard.decode_alt_key
+    d._push_kitty_keys = lambda: None
+    d._pop_kitty_keys = lambda: None
     d._confirm = lambda *a, **k: True
     d._disable_mouse = lambda: None
     d._enable_mouse = lambda: None
