@@ -1676,6 +1676,254 @@ def _fit_segments(segments, width):
     return out + [(" " * (width - used), "")]
 
 
+class Group(NamedTuple):
+    id: str
+    pref_id: str
+    title: str
+    cards: list
+    folded: bool
+    facts: tuple
+    tier_count: int
+
+
+class Row(NamedTuple):
+    kind: str
+    group: Group
+    card: dict | None
+    index: int
+
+
+class RowLayout(NamedTuple):
+    width: int
+    key_w: int
+    key_x: int
+    summary_x: int
+    summary_w: int
+    type_x: int | None
+    prio_x: int | None
+    tp_merged: bool
+    age_x: int | None
+    links_x: int | None
+    links_w: int
+    compact_links: bool
+
+
+class SummarySplit(NamedTuple):
+    segments: list
+    remainder: str
+
+
+MK_W = 3
+AGE_W = 5
+COMPACT_LINKS_W = 8
+
+
+def _make_group(gid, pref_id, title, cards, folded, now, stale_days):
+    facts = []
+    if pref_id == "progress":
+        stale = sum(1 for c in cards if is_stale(c, now, stale_days))
+        if stale:
+            facts.append("%d stale" % stale)
+    elif pref_id == "review":
+        no_pr = sum(1 for c in cards if not (c.get("links") or {}).get("prs"))
+        if no_pr:
+            facts.append("%d no PR" % no_pr)
+    return Group(gid, pref_id, title, cards, folded, tuple(facts),
+                 sum(1 for c in cards if c.get("tier", 0) > 0))
+
+
+def build_groups(board, now=None, stale_days=JIRA_STALE_DAYS):
+    now = _now_value(now)
+    groups = []
+    for col in board["columns"]:
+        cards = col["cards"]
+        if not cards:
+            continue
+        folded = bool(col.get("collapsed"))
+        if col["id"] != "other":
+            groups.append(_make_group(col["id"], col["id"], col["title"], cards, folded,
+                                      now, stale_days))
+            continue
+        by_status = {}
+        for card in cards:
+            by_status.setdefault(card.get("status") or col["title"], []).append(card)
+        for status, members in sorted(by_status.items(), key=lambda kv: (-len(kv[1]), kv[0])):
+            groups.append(_make_group("other/" + status, "other", status, members, folded,
+                                      now, stale_days))
+    return groups
+
+
+def flatten_rows(groups):
+    rows = []
+    for group in groups:
+        rows.append(Row("header", group, None, 0))
+        if not group.folded:
+            rows.extend(Row("ticket", group, card, i) for i, card in enumerate(group.cards))
+    return rows
+
+
+def row_layout(width, key_w):
+    key_x = 4
+    summary_x = key_x + key_w + 2
+    right = width - 1
+    if width >= 72:
+        links_w = 16 if width >= 100 else 14
+        links_x = right - links_w
+        age_x = links_x - 7
+        prio_x = age_x - 4
+        type_x = prio_x - 2
+        return RowLayout(width, key_w, key_x, summary_x, type_x - 1 - summary_x, type_x, prio_x,
+                         False, age_x, links_x, links_w, False)
+    if width >= 56:
+        links_x = right - COMPACT_LINKS_W
+        age_x = links_x - 6
+        type_x = age_x - 5
+        return RowLayout(width, key_w, key_x, summary_x, type_x - 1 - summary_x, type_x, type_x,
+                         True, age_x, links_x, COMPACT_LINKS_W, True)
+    links_x = right - COMPACT_LINKS_W
+    return RowLayout(width, key_w, key_x, summary_x, max(0, links_x - 2 - summary_x), None, None,
+                     False, None, links_x, COMPACT_LINKS_W, True)
+
+
+def _ci_glyph(label):
+    return next((glyph for glyph, _tone in PR_GLYPH_TONES if glyph in label), "")
+
+
+def links_cell(links, col_id, width):
+    links = links or {}
+    prs = links.get("prs") or []
+    jobs = links.get("jobs", 0)
+    jobs_part = None
+    if jobs > 0:
+        blocked = links.get("blocked", 0) > 0
+        jobs_part = ("⚙%d%s" % (jobs, "!" if blocked else ""), "red" if blocked else "")
+    parts = []
+    if prs:
+        label = prs[0][0]
+        tone = _pr_tone(label)
+        if width <= COMPACT_LINKS_W:
+            parts.append(("PR" + _ci_glyph(label), tone))
+        else:
+            room = width - (text_width(jobs_part[0]) + 1 if jobs_part else 0)
+            parts.append((fit(label, room).rstrip() if text_width(label) > room else label, tone))
+    if jobs_part:
+        parts.append(((" " if parts else "") + jobs_part[0], jobs_part[1]))
+    elif not parts and col_id == "review":
+        parts.append(("no PR", "dim"))
+    return _fit_segments(parts, width)
+
+
+def _truncate_cells(text, width):
+    """(shown with ellipsis, rest of text) when `text` exceeds `width` cells."""
+    if text_width(text) <= width:
+        return text, ""
+    out, used = "", 0
+    for ch in text:
+        w = cell_width(ch)
+        if used + w > width - 1:
+            break
+        out += ch
+        used += w
+    return out + "…", text[len(out):]
+
+
+def summary_split(card, width):
+    summary = card.get("summary", "")
+    ghost = card.get("ghost")
+    ghost_text = " ↷ " + first_name(_ghost_label(ghost)) if ghost else ""
+    room = max(0, width - text_width(ghost_text))
+    shown, remainder = _truncate_cells(summary, room)
+    segments = [(shown, "")]
+    used = text_width(shown)
+    if ghost_text:
+        segments.append((ghost_text, "dim"))
+        used += text_width(ghost_text)
+    if not remainder:
+        optional = []
+        if card.get("watched") and not card.get("mine"):
+            who = first_name((card.get("assignee") or {}).get("displayName")) or "unassigned"
+            optional.append(" @" + who)
+        if card.get("col") == "blocked" and card.get("status"):
+            optional.append(" · " + card["status"])
+        for text in optional:
+            if used + text_width(text) <= width:
+                segments.append((text, "dim"))
+                used += text_width(text)
+    return SummarySplit(_fit_segments(segments, width), remainder)
+
+
+def _dimmed(segments):
+    return [(text, "dim" if text.strip() else tone) for text, tone in segments]
+
+
+def row_segments(row, layout, selected=False, now=None, stale_days=JIRA_STALE_DAYS):
+    now = _now_value(now)
+    card = row.card
+    ghost = bool(card.get("ghost"))
+    tier = card.get("tier")
+    mark = "🔥" if tier == 2 else "📌" if tier == 1 else "  "
+    cells = [
+        (0, [(mark + ("●" if selected else " "), "")], MK_W),
+        (layout.key_x, [(card.get("key", ""),
+                         "dim" if ghost else PRIORITY_TONE.get(card.get("priority"), ""))],
+         layout.key_w),
+        (layout.summary_x, summary_split(card, layout.summary_w).segments, layout.summary_w),
+    ]
+    glyph = ROW_TYPE_GLYPH.get(card.get("type"), "")
+    prio_text, prio_tone = (
+        ("⚑", "red") if card.get("flagged")
+        else (PRIORITY_MARK.get(card.get("priority"), ""),
+              PRIORITY_MARK_TONE.get(card.get("priority"), "")))
+    if layout.tp_merged:
+        cells.append((layout.type_x, [(glyph, ""), (prio_text, prio_tone)], 4))
+    elif layout.type_x is not None:
+        cells.append((layout.type_x, [(glyph or " ", "")], 1))
+        cells.append((layout.prio_x, [(prio_text, prio_tone)], 3))
+    if layout.age_x is not None:
+        stale = is_stale(card, now, stale_days)
+        age = age_text(card.get("updated"), now)
+        text = ("◷" if stale else "") + age
+        cells.append((layout.age_x, [(" " * (AGE_W - text_width(text)), ""),
+                                     (text, age_tone(card.get("updated"), now, stale))], AGE_W))
+    cells.append((layout.links_x, links_cell(card.get("links"), card.get("col"), layout.links_w),
+                  layout.links_w))
+    out, pos = [], 0
+    for x, segments, cw in sorted(cells, key=lambda c: c[0]):
+        if x > pos:
+            out.append((" " * (x - pos), ""))
+        out.extend(_fit_segments(segments, cw))
+        pos = x + cw
+    out.append((" " * max(0, layout.width - 1 - pos), ""))
+    out = _merge_segments(out)
+    return _dimmed(out) if ghost else out
+
+
+def header_segments(group, width):
+    segments = [("▸ " if group.folded else "▾ ", ""), (group.title, "bold"),
+                (" (%d)" % len(group.cards), "")]
+    for fact in group.facts:
+        segments.append(("  · " + fact, "dim"))
+    if group.folded and group.tier_count:
+        segments.append(("  🔥 %d" % group.tier_count, ""))
+    return _merge_segments(_fit_segments(segments, width - 1))
+
+
+def line2_segments(card, layout, remainder=""):
+    meta = []
+    sprint = card.get("sprint")
+    if sprint and sprint.get("name"):
+        meta.append(sprint["name"])
+    if card.get("labels"):
+        meta.append(", ".join(card["labels"]))
+    if card.get("parent"):
+        meta.append("↑ " + card["parent"]["key"])
+    text = remainder
+    if meta:
+        text += (" · " if remainder else "") + " · ".join(meta)
+    room = layout.width - 1 - layout.summary_x
+    return _merge_segments([(" " * layout.summary_x, "")] + _fit_segments([(text, "dim")], room))
+
+
 def _osc8(url, text):
     return "\x1b]8;;%s\x1b\\%s\x1b]8;;\x1b\\" % (url, text)
 
