@@ -1,78 +1,137 @@
 ## In Progress (34)  · 1 stale
 🔥  PAYM-207   Checkout widget retries the charge … ✹ !!!  ◷12d  MPW#547✓A ⚙2
+               Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments, w…
 📌  PAYM-208   Pinned item: audit the ledger export   !     12h
+               Major · Jane Doe · filed 13d ago
     PAYM-201   In-progress item 1: webhook retry h…   !!!    7h
+               Blocker · Jane Doe · filed 13d ago
     PAYM-202   In-progress item 2: webhook retry h… ✹ !!    12h
+               Critical · Jane Doe · filed 13d ago
     PAYM-203   In-progress item 3: webhook retry h…   !!    16h
+               Critical · Jane Doe · filed 13d ago · PAYM 2026-20
     PAYM-204   In-progress item 4: webhook retry h… ↳ !     21h
+               Major · Jane Doe · filed 13d ago · payments
     PAYM-205   In-progress item 5: webhook retry h… ◆ !      2h
+               Major · Jane Doe · filed 13d ago
     PAYM-206   In-progress item 6: webhook retry h…          7h
+               Standard · Jane Doe · filed 13d ago · PAYM 2026-20
     PAYM-209   日本語のサマリー テスト 決済ウィジ…    !     12h
+               Major · Jane Doe · filed 13d ago
     PAYM-210   Fix 🔥 hot path ✅ done              ✹ !!    12h  ⚙1
+               Critical · Jane Doe · filed 13d ago
     PAYM-211   No description on this one                   12h
+               Standard · Jane Doe · filed 13d ago
     PAYM-212   Sub-task of the retry epic           ↳       12h
+               Minor · Jane Doe · filed 13d ago · ↑ PAYM-90
     PAYM-213   In-progress item 13: webhook retry …   !!!   16h
+               Blocker · Jane Doe · filed 13d ago
     PAYM-214   In-progress item 14: webhook retry … ✹ !!    21h
+               Critical · Jane Doe · filed 13d ago
     PAYM-215   In-progress item 15: webhook retry …   !!     2h
+               Critical · Jane Doe · filed 13d ago · PAYM 2026-20
     PAYM-216   In-progress item 16: webhook retry … ↳ !      7h
+               Major · Jane Doe · filed 13d ago · payments
     PAYM-217   In-progress item 17: webhook retry … ◆ !     12h
+               Major · Jane Doe · filed 13d ago
     PAYM-218   In-progress item 18: webhook retry …         16h
+               Standard · Jane Doe · filed 13d ago · PAYM 2026-20
     PAYM-219   In-progress item 19: webhook retry …         21h
+               Standard · Jane Doe · filed 13d ago
     PAYM-220   In-progress item 20: webhook retry … ✹        2h
+               Minor · Jane Doe · filed 13d ago · payments
     PAYM-221   In-progress item 21: webhook retry …          7h
+               Minor · Jane Doe · filed 13d ago · PAYM 2026-20
     PAYM-222   In-progress item 22: webhook retry … ↳       12h
+               Trivial · Jane Doe · filed 13d ago
     PAYM-223   In-progress item 23: webhook retry … ◆       16h
+               Trivial · Jane Doe · filed 13d ago
     PAYM-224   In-progress item 24: webhook retry …   !!!   21h
+               Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments
     PAYM-225   In-progress item 25: webhook retry …   !!!    2h
+               Blocker · Jane Doe · filed 13d ago
     PAYM-226   In-progress item 26: webhook retry … ✹ !!     7h
+               Critical · Jane Doe · filed 13d ago
     PAYM-227   In-progress item 27: webhook retry …   !!    12h
+               Critical · Jane Doe · filed 13d ago · PAYM 2026-20
     PAYM-228   In-progress item 28: webhook retry … ↳ !     16h
+               Major · Jane Doe · filed 13d ago · payments
     PAYM-229   In-progress item 29: webhook retry … ◆ !     21h
+               Major · Jane Doe · filed 13d ago
     PAYM-230   In-progress item 30: webhook retry …          2h
+               Standard · Jane Doe · filed 13d ago · PAYM 2026-20
     PAYM-231   In-progress item 31: webhook retry …          7h
+               Standard · Jane Doe · filed 13d ago
     PAYM-232   In-progress item 32: webhook retry … ✹       12h
+               Minor · Jane Doe · filed 13d ago · payments
     BENG-12    Booking engine promo banner            !      1d
+               Major · Jane Doe · filed 13d ago
     PAYM-950   Reassigned away from me ↷ unassigned   !      7h
+               Major · Jane Doe · filed 13d ago
 
 ## Blocked (2)
     PAYM-301   Flagged while in review: PCI scope …   ⚑      1d  MC#99✗A
+               Critical · Jane Doe · filed 13d ago
     PAYM-302   Checkout widget retries the charge … ✹ ⚑      9d  ⚙1
+               Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments, w…
 
 ## In Review (6)  · 6 no PR
     PAYM-401   In review item 1: ledger totals        !!     1d
+               Critical · Jane Doe · filed 13d ago
     PAYM-402   In review item 2: ledger totals      ✹ !      1d
+               Major · Jane Doe · filed 13d ago
     PAYM-403   In review item 3: ledger totals               1d
+               Standard · Jane Doe · filed 13d ago
     PAYM-404   In review item 4: ledger totals               1d
+               Minor · Jane Doe · filed 13d ago
     BENG-1234  Booking engine cache warmup          ✹ !!     1d
+               Critical · Jane Doe · filed 13d ago
     PAYM-901   Watched: Jane's chargeback da… @Jane   !      1d
+               Major · Bob Stone · filed 13d ago
 
 ## Ready (6)
     PAYM-101   Ready item 1: refund flow polish       !!     1d
+               Critical · Jane Doe · filed 13d ago
     PAYM-102   Ready item 2: refund flow polish     ✹ !      1d
+               Major · Jane Doe · filed 13d ago
     PAYM-103   Ready item 3: refund flow polish              1d
+               Standard · Jane Doe · filed 13d ago
     PAYM-104   Ready item 4: refund flow polish              1d
+               Minor · Jane Doe · filed 13d ago
     PAYM-105   Ready item 5: refund flow polish              1d
+               Trivial · Jane Doe · filed 13d ago
     PAYM-106   Ready item 6: refund flow polish     ✹ !!!    1d
+               Blocker · Jane Doe · filed 13d ago
 
 ## Stage (3)
     PAYM-501   Stage item 1                           !      1d
+               Major · Jane Doe · filed 13d ago
     PAYM-502   Stage item 2                           !      1d
+               Major · Jane Doe · filed 13d ago
     PAYM-503   Stage item 3                           !      1d
+               Major · Jane Doe · filed 13d ago
 
 ## Deployed (2)
     PAYM-601   Deployed item 1: widget copy                  1d
+               Minor · Jane Doe · filed 13d ago
     PAYM-602   Deployed item 2: widget copy                  1d
+               Minor · Jane Doe · filed 13d ago
 
 ## Done (3)
     PAYM-701   Done item 1: invoice PDF                      1d
+               Standard · Jane Doe · filed 13d ago
     PAYM-702   Done item 2: invoice PDF                      2d
+               Standard · Jane Doe · filed 13d ago
     PAYM-703   Done item 3: invoice PDF                      3d
+               Standard · Jane Doe · filed 13d ago
 
 ## Backlog (1)
     PAYM-801   Unmapped status: Backlog                      2d
+               Standard · Jane Doe · filed 13d ago
 
 ## In Refinement (1)
     PAYM-803   Unmapped status: In Refinement                2d
+               Standard · Jane Doe · filed 13d ago
 
 ## Product Definition (1)
     PAYM-802   Unmapped status: Product Definition           2d
+               Standard · Jane Doe · filed 13d ago

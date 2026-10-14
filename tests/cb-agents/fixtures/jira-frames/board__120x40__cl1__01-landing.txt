@@ -3,38 +3,38 @@
 ─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ──────────────────── RAM: … used ─
 
 
-    KEY        SUMMARY                                                                    T P     AGE  LINKS
+    KEY        SUMMARY                                                                    T P     UPD  LINKS
 ───────────────────────────────────────────────────────────────────────────────────────────────────────────────── 1/58
 ▾ In Progress (34)  · 1 stale
-🔥  PAYM-207   Checkout widget retries the charge with a stale idempotency token after t… ✹ !!!  ◷12d  MPW#547✓A ⚙2
+🔥  PAYM-207   Checkout widget retries the charge with a stale idempotency token after    ✹ !!!  ◷12d  MPW#547✓A ⚙2
+               the gateway answers 202 and leaves the spinner r · Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · …
 📌  PAYM-208   Pinned item: audit the ledger export                                         !     12h
+               Major · Jane Doe · filed 13d ago
     PAYM-201   In-progress item 1: webhook retry handling                                   !!!    7h
+               Blocker · Jane Doe · filed 13d ago
     PAYM-202   In-progress item 2: webhook retry handling                                 ✹ !!    12h
+               Critical · Jane Doe · filed 13d ago
     PAYM-203   In-progress item 3: webhook retry handling                                   !!    16h
+               Critical · Jane Doe · filed 13d ago · PAYM 2026-20
     PAYM-204   In-progress item 4: webhook retry handling                                 ↳ !     21h
+               Major · Jane Doe · filed 13d ago · payments
     PAYM-205   In-progress item 5: webhook retry handling                                 ◆ !      2h
+               Major · Jane Doe · filed 13d ago
     PAYM-206   In-progress item 6: webhook retry handling                                          7h
+               Standard · Jane Doe · filed 13d ago · PAYM 2026-20
     PAYM-209   日本語のサマリー テスト 決済ウィジェット                                     !     12h
+               Major · Jane Doe · filed 13d ago
     PAYM-210   Fix 🔥 hot path ✅ done                                                    ✹ !!    12h  ⚙1
+               Critical · Jane Doe · filed 13d ago
     PAYM-211   No description on this one                                                         12h
+               Standard · Jane Doe · filed 13d ago
     PAYM-212   Sub-task of the retry epic                                                 ↳       12h
+               Minor · Jane Doe · filed 13d ago · ↑ PAYM-90
     PAYM-213   In-progress item 13: webhook retry handling                                  !!!   16h
+               Blocker · Jane Doe · filed 13d ago
     PAYM-214   In-progress item 14: webhook retry handling                                ✹ !!    21h
+               Critical · Jane Doe · filed 13d ago
     PAYM-215   In-progress item 15: webhook retry handling                                  !!     2h
+               Critical · Jane Doe · filed 13d ago · PAYM 2026-20
     PAYM-216   In-progress item 16: webhook retry handling                                ↳ !      7h
-    PAYM-217   In-progress item 17: webhook retry handling                                ◆ !     12h
-    PAYM-218   In-progress item 18: webhook retry handling                                        16h
-    PAYM-219   In-progress item 19: webhook retry handling                                        21h
-    PAYM-220   In-progress item 20: webhook retry handling                                ✹        2h
-    PAYM-221   In-progress item 21: webhook retry handling                                         7h
-    PAYM-222   In-progress item 22: webhook retry handling                                ↳       12h
-    PAYM-223   In-progress item 23: webhook retry handling                                ◆       16h
-    PAYM-224   In-progress item 24: webhook retry handling                                  !!!   21h
-    PAYM-225   In-progress item 25: webhook retry handling                                  !!!    2h
-    PAYM-226   In-progress item 26: webhook retry handling                                ✹ !!     7h
-    PAYM-227   In-progress item 27: webhook retry handling                                  !!    12h
-    PAYM-228   In-progress item 28: webhook retry handling                                ↳ !     16h
-    PAYM-229   In-progress item 29: webhook retry handling                                ◆ !     21h
-    PAYM-230   In-progress item 30: webhook retry handling                                         2h
-    PAYM-231   In-progress item 31: webhook retry handling                                         7h
  Enter=view  s=status  a=assign  n=implement  /=filter  F=presets  .=actions  Space=select  o=browser  c=current  ?=help

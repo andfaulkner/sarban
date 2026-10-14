@@ -3,7 +3,7 @@
 ─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ──────
 
 
-    KEY        SUMMARY                              T P     AGE  LINKS
+    KEY        SUMMARY                              T P     UPD  LINKS
 ───────────────────────────────────────────────────────────────────────── 2/58
 ▾ In Progress (34)  · 1 stale
 🔥  PAYM-207   Checkout widget retries the charge   ✹ !!!  ◷12d  MPW#547✓A ⚙2
