@@ -170,7 +170,7 @@ class DrawTests(unittest.TestCase):
         d = tj.make_dash(tab=dash.TAB_JOBS)
         d._tab_focus = PRS
         tj.draw_texts(d)
-        calls = [(c.args[0], c.args[2], c.args[3]) for c in d.scr.addnstr.call_args_list]
+        calls = [(c.args[0], c.args[2], c.args[-1]) for c in d.scr.addnstr.call_args_list]
         focused = [a for y, t, a in calls if y == tj.dash.TABS_Y and t == " 2:PRs "]
         self.assertEqual(len(focused), 1)
         self.assertTrue(focused[0] & curses.A_REVERSE)
