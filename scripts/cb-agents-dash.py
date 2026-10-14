@@ -13327,7 +13327,7 @@ class Dashboard:
                             continue
                         self._flush_keys()
                     if seq == "":
-                        if not confirm_cancel or buf.strip() == "":
+                        if not confirm_cancel or buf.strip() == "" or (initial and buf == initial):
                             self._flush_keys()
                             return None
                         if self._confirm(

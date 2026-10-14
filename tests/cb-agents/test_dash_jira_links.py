@@ -362,6 +362,37 @@ class ImplementTests(unittest.TestCase):
         self.assertEqual(kw["name"], "Implement PAYM-2: Ticket beta")
         self.assertEqual(kw["link_jira_key"], "PAYM-2")
 
+    def editor(self, keys, initial):
+        d = self.d
+        d._paste_buf = None
+        d._ac_expand = True
+        d._draw_editor = lambda *a, **k: None
+        d._keylog = lambda *a, **k: None
+        d._editor_width = lambda: 40
+        d._read_escape_seq = lambda: ""
+        d._skills = lambda: []
+        d._push_kitty_keys = mock.Mock()
+        d._pop_kitty_keys = mock.Mock()
+        d._flush_keys = mock.Mock()
+        d._confirm = mock.Mock(return_value=True)
+        it = iter(keys)
+        d._getch = lambda: next(it)
+        with mock.patch.object(dash.curses, "curs_set"), mock.patch.object(dash.curses, "nonl"), \
+                mock.patch.object(dash.curses, "nl"), mock.patch.object(dash.curses, "mousemask"):
+            result = dash.Dashboard._edit_text(
+                d, "Implement", multiline=True, required=True, confirm_cancel=True,
+                complete_slash=True, allow_images=False, initial=initial)
+        return result
+
+    def test_escape_on_the_untouched_prefilled_prompt_closes_without_confirm(self):
+        self.assertIsNone(self.editor([27], "[PAYM-2] Implement PAYM-2"))
+        self.d._confirm.assert_not_called()
+        self.assertEqual(self.launches, [])
+
+    def test_escape_after_an_edit_still_confirms(self):
+        self.assertIsNone(self.editor([ord("x"), 27], "[PAYM-2] Implement PAYM-2"))
+        self.d._confirm.assert_called_once()
+
     def test_skill_changes_first_line(self):
         d = self.d
         d._skills = lambda: ["implement-ticket"]
