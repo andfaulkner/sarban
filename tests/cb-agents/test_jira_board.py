@@ -841,38 +841,74 @@ class CacheTests(unittest.TestCase):
             self.assertEqual(jira.load_jira_pins(tmp)["pinned"], [])
 
 
+def plain_text(board, width=None, stale_days=5, **kwargs):
+    groups = [g._replace(folded=False) for g in jira.build_groups(board, NOW, stale_days)]
+    longest = max((len(c["key"]) for g in groups for c in g.cards), default=0)
+    return jira.format_list_plain(groups, max(8, min(14, longest)), width=width, now=NOW,
+                                  stale_days=stale_days, **kwargs)
+
+
 class PlainFormatTests(unittest.TestCase):
-    def board(self):
+    def board(self, **kwargs):
         config = jira.default_columns_config()
         issues = [
             norm(key="PAYM-1", summary="First", issue_type="Bug", priority="Major",
                  updated=jira.iso_utc(NOW - 3 * 86400)),
             norm(key="PAYM-22", summary="Flagged one", status="In Review", flagged=True,
                  issue_type="Task", priority="Minor", updated=jira.iso_utc(NOW - 600)),
+            norm(key="PAYM-3", summary="Improve it", issue_type="Improvement", priority="Blocker",
+                 updated=jira.iso_utc(NOW - 3 * 86400)),
+            norm(key="PAYM-4", summary="Plain task", issue_type="Task", priority="Major",
+                 updated=jira.iso_utc(NOW - 3 * 86400)),
         ]
         ghosts = {"PAYM-1": {"reason": "reassigned", "to": "Jane Doe", "at": ""}}
-        return jira.build_board(issues, config, ghosts=ghosts)
+        links = {"PAYM-4": {"prs": [("MPW#547✓A", "u")], "jobs": 2, "blocked": 0}}
+        return jira.build_board(issues, config, ghosts=ghosts, links=links, now=NOW, **kwargs)
 
-    def test_plain_format(self):
-        text = jira.format_board_plain(self.board(), now=NOW)
-        self.assertEqual(
-            text,
-            "## In Progress (1)\n"
-            "  PAYM-1        Bug      Major       3d  First ↷ Jane Doe\n"
-            "\n"
-            "## Blocked (1)\n"
-            "  PAYM-22       Task     Minor      10m  [In Review] Flagged one",
-        )
+    def line(self, text, key):
+        return next(l for l in text.splitlines() if key in l)
 
-    def test_osc8_wraps_key_and_pads_visible_width(self):
-        text = jira.format_board_plain(self.board(), hyperlinks=True, now=NOW)
-        link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PAYM-1\x1b\\PAYM-1\x1b]8;;\x1b\\"
-        self.assertIn("  " + link + " " * 6 + "  Bug", text)
-        plain = jira.format_board_plain(self.board(), now=NOW)
-        self.assertEqual(text.count("\x1b]8;;\x1b\\"), 2)
+    def test_groups_and_rows(self):
+        text = plain_text(self.board())
+        self.assertIn("## In Progress (3)", text)
+        self.assertIn("## Blocked (1)", text)
+        self.assertIn("First ↷ Jane", self.line(text, "PAYM-1 "))
+        self.assertIn("✹ !", self.line(text, "PAYM-1 "))
+        blocked = self.line(text, "PAYM-22")
+        self.assertIn("⚑", blocked)
+        self.assertIn("· In Review", blocked)
+        self.assertEqual(self.line(text, "PAYM-4").count("MPW#547✓A ⚙2"), 1)
+
+    def test_width_80_equals_the_tui_row(self):
+        board = self.board()
+        text = plain_text(board, width=80)
+        group = next(g for g in jira.build_groups(board, NOW, 5) if g.id == "progress")
+        card = next(c for c in group.cards if c["key"] == "PAYM-4")
+        segs = jira.row_segments(jira.Row("ticket", group, card, 0), jira.row_layout(80, 8), False, NOW, 5)
+        self.assertEqual(self.line(text, "PAYM-4"), "".join(t for t, _ in segs).rstrip())
+        self.assertTrue(all(jira.text_width(l) <= 79 for l in text.splitlines()))
+
+    def test_unlimited_width_never_truncates(self):
+        issues = [norm(key="PAYM-5", summary="word " * 80, updated=jira.iso_utc(NOW - 3 * 86400))]
+        board = jira.build_board(issues, jira.default_columns_config(), now=NOW)
+        text = plain_text(board)
+        self.assertNotIn("…", text)
+        self.assertIn(("word " * 80).strip(), text)
+
+    def test_columns_align_across_issue_types(self):
+        text = plain_text(self.board(), width=100)
+        ends = {key: self.line(text, key).rstrip().find("3d") for key in ("PAYM-1 ", "PAYM-3", "PAYM-4")}
+        self.assertEqual(len(set(ends.values())), 1, ends)
+
+    def test_osc8_wraps_only_the_key_and_keeps_visible_width(self):
+        plain = plain_text(self.board(), width=80)
+        text = plain_text(self.board(), width=80, hyperlinks=True)
+        link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PAYM-4\x1b\\PAYM-4\x1b]8;;\x1b\\"
+        self.assertIn(link, text)
+        self.assertEqual(text.count("\x1b]8;;\x1b\\"), 4)
         stripped = text
-        for card in ("PAYM-1", "PAYM-22"):
-            url = "https://cloudbeds.atlassian.net/browse/" + card
+        for key in ("PAYM-1", "PAYM-22", "PAYM-3", "PAYM-4"):
+            url = "https://cloudbeds.atlassian.net/browse/" + key
             stripped = stripped.replace("\x1b]8;;%s\x1b\\" % url, "").replace("\x1b]8;;\x1b\\", "")
         self.assertEqual(stripped, plain)
 
@@ -1668,44 +1704,43 @@ class AnsiRenderTests(unittest.TestCase):
             norm(key="PAYM-2", priority="Major", updated=days_ago(9)),
             norm(key="PAYM-3", priority="Minor", updated=days_ago(3)),
         ]
-        return jira.build_board(issues, config, **kwargs)
+        return jira.build_board(issues, config, now=NOW, **kwargs)
 
     def test_ansi_tones(self):
-        text = jira.format_board_plain(self.board(), now=NOW, ansi=True, stale_days=0)
+        text = plain_text(self.board(), ansi=True, stale_days=0, width=80)
         self.assertIn("\x1b[1;31mPAYM-1\x1b[0m", text)
         self.assertIn("\x1b[33mPAYM-2\x1b[0m", text)
         self.assertIn("\x1b[2mPAYM-3\x1b[0m", text)
         self.assertIn("\x1b[33m9d\x1b[0m", text)
         self.assertIn("\x1b[2m1d\x1b[0m", text)
-        self.assertIn("\x1b[1;31mBlocker\x1b[0m", text)
-        self.assertIn("\x1b[2mMinor\x1b[0m", text)
+        self.assertIn("\x1b[1;31m!!!\x1b[0m", text)
+        self.assertIn("\x1b[33m!\x1b[0m", text)
 
     def test_stale_age_has_marker(self):
-        text = jira.format_board_plain(self.board(), now=NOW, ansi=True)
-        self.assertIn("\x1b[1;31m9d\x1b[0m \x1b[1;31m◷\x1b[0m", text)
-        self.assertNotIn("◷", jira.format_board_plain(self.board(), now=NOW))
-        self.assertNotIn("◷", jira.format_board_plain(self.board(), now=NOW, ansi=True, stale_days=0))
+        text = plain_text(self.board(), ansi=True, width=80)
+        self.assertIn("\x1b[1;31m◷9d\x1b[0m", text)
+        self.assertIn("◷9d", plain_text(self.board(), width=80))
+        self.assertNotIn("◷", plain_text(self.board(), stale_days=0, width=80))
 
     def test_pr_and_ghost_tones(self):
         board = self.board(links={"PAYM-1": {"prs": [("MC#1✓A", "u")], "jobs": 0}},
                            ghosts={"PAYM-2": {"reason": "reassigned", "to": "Jane Doe", "at": ""}})
-        text = jira.format_board_plain(board, now=NOW, ansi=True)
+        text = plain_text(board, ansi=True, width=80)
         self.assertIn("\x1b[32mMC#1✓A\x1b[0m", text)
-        self.assertIn("\x1b[2m↷ Jane Doe\x1b[0m", text)
-        self.assertIn("\x1b[2mPAYM-2\x1b[0m", text)
+        ghost = next(l for l in text.splitlines() if "PAYM-2" in l)
+        self.assertIn("\x1b[2m", ghost)
+        self.assertIn("↷ Jane", ghost)
 
     def test_osc8_inside_ansi(self):
-        text = jira.format_board_plain(self.board(), hyperlinks=True, now=NOW, ansi=True)
+        text = plain_text(self.board(), hyperlinks=True, ansi=True, width=80)
         link = "\x1b]8;;https://cloudbeds.atlassian.net/browse/PAYM-1\x1b\\PAYM-1\x1b]8;;\x1b\\"
         self.assertIn("\x1b[1;31m" + link + "\x1b[0m", text)
 
-    def test_ansi_false_unchanged_and_ansi_strips_to_it(self):
+    def test_ansi_strips_to_the_plain_text(self):
         fresh = self.board()
-        expected = jira.format_board_plain(fresh, now=NOW)
+        expected = plain_text(fresh, width=80)
         self.assertNotIn("\x1b", expected)
-        self.assertEqual(jira.format_board_plain(fresh, now=NOW, ansi=False), expected)
-        no_stale = jira.format_board_plain(fresh, now=NOW, ansi=True, stale_days=0)
-        self.assertEqual(ANSI_RE.sub("", no_stale), expected)
+        self.assertEqual(ANSI_RE.sub("", plain_text(fresh, ansi=True, width=80)), expected)
 
     def test_ansi_helper(self):
         self.assertEqual(jira.ansi("x", "blocked"), "\x1b[31mx\x1b[0m")
@@ -1713,11 +1748,9 @@ class AnsiRenderTests(unittest.TestCase):
         self.assertEqual(jira.ansi("", "blocked"), "")
         self.assertEqual(jira.ansi("x", "nope"), "x")
 
-    def test_collapsed_column_renders_header_only(self):
-        board = self.board(collapsed={"progress"})
-        for use_ansi in (False, True):
-            text = jira.format_board_plain(board, now=NOW, ansi=use_ansi)
-            self.assertEqual(text, "## In Progress (3) [collapsed]")
+    def test_group_facts_are_muted(self):
+        text = plain_text(self.board(), ansi=True, width=80)
+        self.assertIn("## In Progress (3)\x1b[2m  · 1 stale\x1b[0m", text)
 
 
 class PinsFileTests(unittest.TestCase):
