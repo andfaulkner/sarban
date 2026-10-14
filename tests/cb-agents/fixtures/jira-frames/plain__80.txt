@@ -1,0 +1,74 @@
+## In Progress (34)
+  PAYM-207      Bug      Blocker    12d  Checkout widget retries the charge with a stale idempotency token after the gateway answers 202 and leaves the spinner r
+  PAYM-208      Task     Major      12h  Pinned item: audit the ledger export
+  PAYM-201      Story    Blocker     7h  In-progress item 1: webhook retry handling
+  PAYM-202      Bug      Critical   12h  In-progress item 2: webhook retry handling
+  PAYM-203      Improvement Critical   16h  In-progress item 3: webhook retry handling
+  PAYM-204      Sub-task Major      21h  In-progress item 4: webhook retry handling
+  PAYM-205      Epic     Major       2h  In-progress item 5: webhook retry handling
+  PAYM-206      Task     Standard    7h  In-progress item 6: webhook retry handling
+  PAYM-209      Story    Major      12h  日本語のサマリー テスト 決済ウィジェット
+  PAYM-210      Bug      Critical   12h  Fix 🔥 hot path ✅ done
+  PAYM-211      Task     Standard   12h  No description on this one
+  PAYM-212      Sub-task Minor      12h  Sub-task of the retry epic
+  PAYM-213      Story    Blocker    16h  In-progress item 13: webhook retry handling
+  PAYM-214      Bug      Critical   21h  In-progress item 14: webhook retry handling
+  PAYM-215      Improvement Critical    2h  In-progress item 15: webhook retry handling
+  PAYM-216      Sub-task Major       7h  In-progress item 16: webhook retry handling
+  PAYM-217      Epic     Major      12h  In-progress item 17: webhook retry handling
+  PAYM-218      Task     Standard   16h  In-progress item 18: webhook retry handling
+  PAYM-219      Story    Standard   21h  In-progress item 19: webhook retry handling
+  PAYM-220      Bug      Minor       2h  In-progress item 20: webhook retry handling
+  PAYM-221      Improvement Minor       7h  In-progress item 21: webhook retry handling
+  PAYM-222      Sub-task Trivial    12h  In-progress item 22: webhook retry handling
+  PAYM-223      Epic     Trivial    16h  In-progress item 23: webhook retry handling
+  PAYM-224      Task     Blocker    21h  In-progress item 24: webhook retry handling
+  PAYM-225      Story    Blocker     2h  In-progress item 25: webhook retry handling
+  PAYM-226      Bug      Critical    7h  In-progress item 26: webhook retry handling
+  PAYM-227      Improvement Critical   12h  In-progress item 27: webhook retry handling
+  PAYM-228      Sub-task Major      16h  In-progress item 28: webhook retry handling
+  PAYM-229      Epic     Major      21h  In-progress item 29: webhook retry handling
+  PAYM-230      Task     Standard    2h  In-progress item 30: webhook retry handling
+  PAYM-231      Story    Standard    7h  In-progress item 31: webhook retry handling
+  PAYM-232      Bug      Minor      12h  In-progress item 32: webhook retry handling
+  BENG-12       Story    Major       1d  Booking engine promo banner
+  PAYM-950      Task     Major       7h  Reassigned away from me ↷ unassigned
+
+## Blocked (2)
+  PAYM-301      Task     Critical    1d  [In Review] Flagged while in review: PCI scope question
+  PAYM-302      Bug      Blocker     9d  [In Progress] Checkout widget retries the charge with a stale idempotency token after the gateway answers 202 and leaves the spinner r
+
+## In Review (6)
+  PAYM-401      Story    Critical    1d  In review item 1: ledger totals
+  PAYM-402      Bug      Major       1d  In review item 2: ledger totals
+  PAYM-403      Task     Standard    1d  In review item 3: ledger totals
+  PAYM-404      Story    Minor       1d  In review item 4: ledger totals
+  BENG-1234     Bug      Critical    1d  Booking engine cache warmup
+  PAYM-901      Task     Major       1d  Watched: Jane's chargeback dashboard
+
+## Ready (6)
+  PAYM-101      Story    Critical    1d  Ready item 1: refund flow polish
+  PAYM-102      Bug      Major       1d  Ready item 2: refund flow polish
+  PAYM-103      Improvement Standard    1d  Ready item 3: refund flow polish
+  PAYM-104      Task     Minor       1d  Ready item 4: refund flow polish
+  PAYM-105      Story    Trivial     1d  Ready item 5: refund flow polish
+  PAYM-106      Bug      Blocker     1d  Ready item 6: refund flow polish
+
+## Stage (3)
+  PAYM-501      Task     Major       1d  Stage item 1
+  PAYM-502      Task     Major       1d  Stage item 2
+  PAYM-503      Task     Major       1d  Stage item 3
+
+## Deployed (2)
+  PAYM-601      Task     Minor       1d  Deployed item 1: widget copy
+  PAYM-602      Task     Minor       1d  Deployed item 2: widget copy
+
+## Done (3)
+  PAYM-701      Story    Standard    1d  Done item 1: invoice PDF
+  PAYM-702      Story    Standard    2d  Done item 2: invoice PDF
+  PAYM-703      Story    Standard    3d  Done item 3: invoice PDF
+
+## Other (3)
+  PAYM-801      Story    Standard    2d  [Backlog] Unmapped status: Backlog
+  PAYM-802      Story    Standard    2d  [Product Definition] Unmapped status: Product Definition
+  PAYM-803      Story    Standard    2d  [In Refinement] Unmapped status: In Refinement
