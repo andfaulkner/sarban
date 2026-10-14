@@ -170,7 +170,7 @@ class OpenTests(unittest.TestCase):
     def test_header_shows_filed_age_and_reporter(self):
         d = make()
         header = play(d, [ESC])[0][0]
-        self.assertRegex(header, r"updated \d+[mhd] ago · filed \d+[mhd] ago by \S+")
+        self.assertRegex(header, r"updated (now|\d+[mhd] ago) · filed \d+[mhd] ago by \S+")
 
     def test_enter_without_ticket_flashes(self):
         d = make()

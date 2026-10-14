@@ -552,7 +552,8 @@ class RowSegmentsTests(unittest.TestCase):
     def test_line2_segments(self):
         layout = jira.row_layout(80, 9)
         card = list_card(sprint={"id": 1, "name": "PAYM 2026-20", "state": "active"},
-                         labels=["a", "b"], parent={"key": "PAYM-90", "summary": "e"})
+                         labels=["a", "b"], parent={"key": "PAYM-90", "summary": "e"},
+                         priority=None, reporter=None, created=None)
         line = jira.line2_segments(card, layout, "rest of summary")
         text = "".join(t for t, _ in line)
         self.assertEqual(jira.text_width(text), 79)
@@ -574,10 +575,12 @@ class RowSegmentsTests(unittest.TestCase):
             return text[layout.summary_x:].rstrip()
 
         self.assertEqual(
-            line2(80, "rest of summary"),
+            line2(100, "rest of summary"),
             "rest of summary · Major · Jane Doe · filed 12d ago · PAYM 2026-20 · a, b · ↑ PAYM-90")
         self.assertNotIn("updated", line2(80))
-        self.assertIn("filed 12d ago · updated 3d ago · PAYM 2026-20", line2(50))
+        card.update(priority=None, reporter=None)
+        self.assertEqual(line2(50), "filed 12d ago · updated 3d ago · PAYM 2026-…")
+        self.assertNotIn("updated", line2(56))
         self.assertEqual(line2(160), "PAYM 2026-20 · a, b · ↑ PAYM-90")
         partial = jira.line2_segments(list_card(reporter=None, created=None),
                                       jira.row_layout(80, 9), "", NOW)
