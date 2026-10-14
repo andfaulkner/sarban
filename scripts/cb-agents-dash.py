@@ -5562,6 +5562,7 @@ SLACK_CHANNELS_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-slack-channels
 SLACK_SEARCH_MAX_PAGES = 5
 REVIEW_CHANNEL_SORTS = ("activity", "name")
 REVIEW_CHANNEL_SORT_PREF = "review_channel_sort"
+SLACK_ACTIVITY_SOURCE_LABELS = {"search": "your posts", "last_read": "read markers"}
 
 
 def slack_reviews_cache_path():
@@ -18306,6 +18307,9 @@ class Dashboard:
                 )
                 if info:
                     note = info["id"] + (" private" if info["is_private"] else "")
+                    activity = channel_activity(info)
+                    if activity:
+                        note += f" · {activity[0]} {_helper.format_age_fine(activity[1])}"
                 elif not dir_err:
                     note = "not in your Slack channel list"
                 else:
@@ -18315,14 +18319,23 @@ class Dashboard:
             if dir_err:
                 status = f" slack: {dir_err}"
             else:
-                status = f" {len(selected)} selected · {len(directory)} channels from Slack"
+                status = f" {len(selected)} selected · {len(directory)} channels you're in"
+                if cache["fetched_at"]:
+                    status += f" · fetched {_helper.format_age_fine(cache['fetched_at'])} ago"
+                if enriching:
+                    status += f" · activity: {slot['done']}/{slot['total']}…"
+                elif cache["enriched_at"]:
+                    labels = [SLACK_ACTIVITY_SOURCE_LABELS.get(s, s)
+                              for s in cache["activity_sources"]]
+                    status += f" · activity from: {', '.join(labels) or 'updated/created only'}"
             self._safe_addstr(h - 2, 0, status, dim)
             needs_signin = dir_err in (SLACK_NO_TOKEN, SLACK_TOKEN_EXPIRED)
             enter_hint = "Enter=sign in" if needs_signin and not rows else "Space/Enter=toggle"
             self._safe_addstr(
                 h - 1, 0,
-                f" ↑/↓=navigate  {enter_hint}  type=filter  +=add by name/ID"
-                "  Ctrl-R=refetch  Esc=back" + ("  Ctrl-L=sign in" if needs_signin else ""),
+                f" ↑/↓=navigate  {enter_hint}  type=filter (fuzzy)  Tab=sort"
+                "  +=add by name/ID  Ctrl-R=refetch  Esc=back"
+                + ("  Ctrl-L=sign in" if needs_signin else ""),
                 dim,
             )
             self.scr.refresh()
@@ -18343,11 +18356,21 @@ class Dashboard:
                 cursor = nav
             elif ch == 18:
                 self._slack_channel_dir = None
+            elif ch == 9:
+                relocate = rows[cursor][0] if rows else None
+                sort_mode = REVIEW_CHANNEL_SORTS[
+                    (REVIEW_CHANNEL_SORTS.index(sort_mode) + 1) % len(REVIEW_CHANNEL_SORTS)
+                ]
+                prefs = _load_dash_prefs()
+                prefs[REVIEW_CHANNEL_SORT_PREF] = sort_mode
+                _save_dash_prefs(prefs)
             elif ch == 12 and needs_signin:
-                self._settings_slack_signin()
+                if self._settings_slack_signin():
+                    cache = empty_channel_dir()
             elif ch in (10, curses.KEY_ENTER, ord(" ")):
                 if not rows and needs_signin:
-                    self._settings_slack_signin()
+                    if self._settings_slack_signin():
+                        cache = empty_channel_dir()
                 elif rows:
                     name, checked, _info = rows[cursor]
                     if checked:
@@ -18382,6 +18405,7 @@ class Dashboard:
         self._slack_signin_status = None
         if ok:
             self._slack_channel_dir = None
+            clear_channel_dir()
             store = load_review_store()
             store["identity"] = {}
             save_review_store(store)
