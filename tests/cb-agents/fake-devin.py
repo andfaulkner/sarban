@@ -60,6 +60,7 @@ def make_paste_text():
 
     def paste_text(text: bytes) -> bytes:
         nonlocal count
+        text = text.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
         lines = text.count(b"\n")
         if lines < 10:
             return text
