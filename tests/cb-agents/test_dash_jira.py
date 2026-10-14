@@ -373,6 +373,7 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(d.fake.calls, [])
         texts = draw_texts(d)
         self.assertTrue(any("JIRA_EMAIL" in t for t in texts))
+        self.assertTrue(any("press Enter" in t for t in texts))
 
     def test_empty_cache_with_client_plans_full_sync_on_tab_entry(self):
         d = make_dash(dash.TAB_JOBS)
