@@ -600,20 +600,28 @@ class ModelsRowTests(unittest.TestCase):
         return [(c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list]
 
     def test_models_drawn_on_their_own_row(self):
-        for tab in (dash.TAB_JOBS, dash.TAB_JIRA):
+        with mock.patch.object(dash, "_get_model", return_value="claude-opus-4-6"):
+            d = make_dash(tab=dash.TAB_JOBS)
+            calls = self.drawn(d)
+            ys = {y for y, t in calls if t in self.LABELS}
+            self.assertEqual(ys, {dash.MODELS_Y})
+            tab_rows = (dash.TABS_TOP_Y, dash.TABS_Y, dash.TABS_BASE_Y)
+            self.assertFalse(
+                [t for y, t in calls if y in tab_rows and t in self.LABELS]
+            )
+            self.assertTrue(d._topbar_items)
+            self.assertTrue(all(x0 >= 1 for x0, _x1, _a in d._topbar_items))
+
+    def test_models_hidden_on_prs_and_jira_tabs(self):
+        for tab in (dash.TAB_PRS, dash.TAB_JIRA):
             with self.subTest(tab=tab), mock.patch.object(
                 dash, "_get_model", return_value="claude-opus-4-6"
             ):
                 d = make_dash(tab=tab)
                 calls = self.drawn(d)
-                ys = {y for y, t in calls if t in self.LABELS}
-                self.assertEqual(ys, {dash.MODELS_Y})
-                tab_rows = (dash.TABS_TOP_Y, dash.TABS_Y, dash.TABS_BASE_Y)
-                self.assertFalse(
-                    [t for y, t in calls if y in tab_rows and t in self.LABELS]
-                )
-                self.assertTrue(d._topbar_items)
-                self.assertTrue(all(x0 >= 1 for x0, _x1, _a in d._topbar_items))
+                self.assertFalse([t for _y, t in calls if t in self.LABELS])
+                self.assertFalse([t for y, t in calls if y == dash.MODELS_Y])
+                self.assertEqual(d._topbar_items, ())
 
     def test_tabs_sit_above_everything_else(self):
         self.assertEqual(dash.TABS_TOP_Y, 0)
@@ -626,18 +634,23 @@ class ModelsRowTests(unittest.TestCase):
         self.assertLess(dash.SEP_Y, dash.ROWS_Y)
 
     def test_click_on_models_row_opens_picker(self):
-        for tab in (dash.TAB_JOBS, dash.TAB_JIRA):
-            with self.subTest(tab=tab):
-                d = make_dash(tab=tab)
-                draw_texts(d)
-                d._action_pick_devin_model = mock.Mock()
-                x0, _x1, _a = next(
-                    i for i in d._topbar_items if i[2] == "_action_pick_devin_model"
-                )
-                d._on_mouse(x0, dash.MODELS_Y, curses.BUTTON1_CLICKED)
-                d._action_pick_devin_model.assert_called_once()
-                d._on_mouse(x0, dash.TABS_BASE_Y, curses.BUTTON1_CLICKED)
-                d._action_pick_devin_model.assert_called_once()
+        d = make_dash(tab=dash.TAB_JOBS)
+        draw_texts(d)
+        d._action_pick_devin_model = mock.Mock()
+        x0, _x1, _a = next(
+            i for i in d._topbar_items if i[2] == "_action_pick_devin_model"
+        )
+        d._on_mouse(x0, dash.MODELS_Y, curses.BUTTON1_CLICKED)
+        d._action_pick_devin_model.assert_called_once()
+        d._on_mouse(x0, dash.TABS_BASE_Y, curses.BUTTON1_CLICKED)
+        d._action_pick_devin_model.assert_called_once()
+
+    def test_click_on_models_row_is_inert_on_jira_tab(self):
+        d = make_dash(tab=dash.TAB_JIRA)
+        draw_texts(d)
+        d._action_pick_devin_model = mock.Mock()
+        d._on_mouse(10, dash.MODELS_Y, curses.BUTTON1_CLICKED)
+        d._action_pick_devin_model.assert_not_called()
 
 
 class TabRowTests(unittest.TestCase):

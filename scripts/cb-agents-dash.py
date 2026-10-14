@@ -12214,9 +12214,6 @@ class Dashboard:
             effort_segs = _get_effort()
             rate_segs = _get_rate_limits()
             model_segs = format_model(claude_model)
-            self._claude_model_span = None
-            self._effort_span = None
-            self._devin_model_span = None
             topbar = []
 
             if model_segs or effort_segs or rate_segs:
