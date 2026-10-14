@@ -1461,7 +1461,10 @@ class PrsKeyTests(unittest.TestCase):
         self.d._fetch_prs.assert_called_once_with(announce=True)
         self.assertEqual(self.d.flash_msg, "Refreshing PRs…")
 
-    def test_quit(self):
+    def test_quit_asks_first(self):
+        self.d._confirm = lambda title, items: False
+        self.assertTrue(self.d._handle_key(ord("q")))
+        self.d._confirm = lambda title, items: True
         self.assertFalse(self.d._handle_key(ord("q")))
 
     def test_home_end_skip_headers(self):
