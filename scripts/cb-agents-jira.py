@@ -78,15 +78,12 @@ JIRA_BASE_FIELDS = [
 ROW_TYPE_GLYPH = {"Bug": "✹", "Epic": "◆", "Sub-task": "↳"}
 PRIORITY_MARK = {"Blocker": "!!!", "Critical": "!!", "Major": "!"}
 PRIORITY_MARK_TONE = {"Blocker": "key.urgent", "Critical": "key.urgent", "Major": "key.major"}
-PRIORITY_LETTER = {"Blocker": "B", "Critical": "C", "Major": "M", "Minor": "m", "Trivial": "t"}
 PRIORITY_RANK = {"Blocker": 0, "Critical": 1, "Major": 2, "Standard": 3, "Minor": 4, "Trivial": 5}
 PRIORITY_RANK_UNKNOWN = 3
 PRIORITY_TONE = {
     "Blocker": "key.urgent", "Critical": "key.urgent", "Major": "key.major",
     "Minor": "key.low", "Trivial": "key.low",
 }
-PRIORITY_LETTER_TONE = {"B": "key.urgent", "C": "key.urgent", "M": "key.major",
-                        "m": "key.low", "t": "key.low"}
 
 
 class ToneStyle(NamedTuple):
@@ -1979,44 +1976,54 @@ def ansi(text, tone):
 _ansi = ansi
 
 
-def format_board_plain(board, hyperlinks=False, now=None, ansi=False, stale_days=JIRA_STALE_DAYS):
+def _summary_need(card):
+    need = text_width(card.get("summary", ""))
+    if card.get("ghost"):
+        need += text_width(" ↷ " + first_name(_ghost_label(card["ghost"])))
+    if card.get("watched") and not card.get("mine"):
+        who = first_name((card.get("assignee") or {}).get("displayName")) or "unassigned"
+        need += text_width(" @" + who)
+    if card.get("col") == "blocked" and card.get("status"):
+        need += text_width(" · " + card["status"])
+    return need
+
+
+def _unlimited_layout(cards, key_w):
+    need = max((_summary_need(c) for c in cards), default=0)
+    width = max(100, 4 + key_w + 2 + need + 33)
+    layout = row_layout(width, key_w)
+    assert layout.summary_w >= need
+    return layout
+
+
+def _rstrip_segments(segments):
+    segments = list(segments)
+    while segments and not segments[-1][0].strip():
+        segments.pop()
+    if segments:
+        segments[-1] = (segments[-1][0].rstrip(), segments[-1][1])
+    return segments
+
+
+def format_list_plain(groups, key_w, width=None, hyperlinks=False, ansi=False, now=None,
+                      stale_days=JIRA_STALE_DAYS):
     paint = _ansi if ansi else (lambda text, tone: text)
     now = _now_value(now)
+    layout = (row_layout(width, key_w) if width
+              else _unlimited_layout([c for g in groups for c in g.cards], key_w))
     sections = []
-    for col in board["columns"]:
-        if col.get("collapsed"):
-            sections.append("## %s (%d) [collapsed]" % (col["title"], len(col["cards"])))
-            continue
-        rows = ["## %s (%d)" % (col["title"], len(col["cards"]))]
-        for card in col["cards"]:
-            key = card["key"]
-            ghost = card.get("ghost")
-            shown = _osc8(card.get("url", ""), key) if hyperlinks else key
-            key_tone = "ghost" if ghost else PRIORITY_TONE.get(card.get("priority"), "")
-            pad = " " * max(0, 12 - len(key))
-            badge = "[%s] " % card["status_badge"] if card.get("status_badge") else ""
-            priority = card.get("priority") or ""
-            letter = PRIORITY_LETTER.get(priority, "")
-            prio_tone = PRIORITY_LETTER_TONE.get(letter, "") if letter in ("B", "C", "M", "m", "t") else ""
-            age = age_text(card.get("updated"), now)
-            stale = is_stale(card, now, stale_days)
-            age_cell = " " * max(0, 4 - len(age)) + paint(age, age_tone(card.get("updated"), now, stale))
-            if ansi and stale:
-                age_cell += " " + paint("◷", "age.stale")
-            row = "  %s%s  %s %s%s %s  %s%s" % (
-                paint(shown, key_tone), pad, (card.get("type") or "").ljust(8),
-                paint(priority, prio_tone), " " * max(0, 9 - len(priority)),
-                age_cell, badge, card.get("summary", ""),
-            )
-            links = card.get("links") or {}
-            if links.get("prs"):
-                label = links["prs"][0][0]
-                row += "  " + paint(label, _pr_tone(label))
-            if links.get("jobs", 0) > 0:
-                row += "  jobs:%d" % links["jobs"]
-            if ghost:
-                row += " " + paint("↷ " + _ghost_label(ghost), "ghost")
-            rows.append(row)
+    for group in groups:
+        head = "## %s (%d)" % (group.title, len(group.cards))
+        facts = "".join("  · " + fact for fact in group.facts)
+        rows = [head + paint(facts, "muted") if facts else head]
+        for i, card in enumerate(group.cards):
+            segs = row_segments(Row("ticket", group, card, i), layout, False, now, stale_days)
+            if hyperlinks:
+                for n, (text, tone) in enumerate(segs):
+                    if card["key"] in text:
+                        segs[n] = (text.replace(card["key"], _osc8(card.get("url", ""), card["key"]), 1), tone)
+                        break
+            rows.append("".join(paint(text, tone) for text, tone in _rstrip_segments(segs)))
         sections.append("\n".join(rows))
     return "\n\n".join(sections)
 
