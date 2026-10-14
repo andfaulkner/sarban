@@ -12658,7 +12658,7 @@ class Dashboard:
                         return None
                 elif ch in (10, 14) and multiline:  # LF (Shift-Enter, Ctrl-J) or Ctrl-N: newline
                     insert_at("\n")
-                elif ch == 15 and allow_images:  # Ctrl-O: model/effort override
+                elif ch == 15 and multiline:  # Ctrl-O: model/effort override
                     m, e = self._action_pick_job_model_effort()
                     if m is not None:
                         self._job_model_override = m
