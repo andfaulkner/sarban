@@ -53,7 +53,7 @@ STEPS = (
     Step("06-filter-nomatch", ("/", "nomatch", "<CR>"), sizes=("80x24",), min_cl=2),
     Step("07-help-p1", ("<Esc>", "?"), sizes=("80x24",), min_cl=2),
     Step("08-expanded", ("<Esc>", "<Home>", "<Right>", "<Down>", "e"), sizes=("80x24",), min_cl=2),
-    Step("09-expanded-next-row", ("<Home>", "<Right>", "<Down>", "e"), sizes=(TALL_SIZE,), min_cl=2),
+    Step("09-expanded-next-row", ("<Home>", "<Down>", "e"), sizes=(TALL_SIZE,), min_cl=2),
 )
 
 SCENARIOS = (
