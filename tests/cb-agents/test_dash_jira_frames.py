@@ -151,22 +151,30 @@ class PinnedDefects(unittest.TestCase):
             self.skipTest("golden %s not generated" % name)
         return path.read_text()
 
-    def test_d1_current_row_keeps_job_count_over_long_pr_label(self):
-        lines = self.frame("board__80x24__cl2__02-cursor207.txt").splitlines()
-        row = next(l for l in lines if "PAYM-207" in l)
-        self.assertIn("🔥 PAYM-207 ⚙2", row)
-        self.assertNotIn("MPW#547", row)
+    def boards(self):
+        paths = sorted(GOLDEN_DIR.glob("board__*.txt"))
+        if not paths:
+            self.skipTest("goldens not generated")
+        return paths
+
+    def test_d1_current_row_shows_pr_label_and_job_count(self):
+        for cl in (1, 2):
+            lines = self.frame("board__80x24__cl%d__02-cursor207.txt" % cl).splitlines()
+            row = next(l for l in lines if "PAYM-207" in l)
+            self.assertIn("MPW#547✓A ⚙2", row, cl)
+
+    def test_d2_ghost_cue_survives(self):
+        self.assertTrue(any("↷ unassigned" in p.read_text() for p in self.boards()))
 
     def test_d3_no_orphan_links_row(self):
-        for path in sorted(GOLDEN_DIR.glob("board__*__cl2__*.txt")):
+        for path in self.boards():
             self.assertNotIn("(no PRs or jobs)", path.read_text(), path.name)
 
-    def test_d4_scroll_marker_leaves_header_intact(self):
-        lines = self.frame("board__80x24__cl2__04-hscroll-last.txt").splitlines()
-        header = next(l for l in lines if "Deployed (2)" in l)
-        self.assertTrue(header.startswith("Deployed (2)"), header)
-        rule = lines[lines.index(header) + 1]
-        self.assertTrue(rule.startswith("‹"), rule)
+    def test_d4_no_scroll_markers(self):
+        for path in self.boards():
+            text = path.read_text()
+            self.assertNotIn("‹", text, path.name)
+            self.assertNotIn("›", text, path.name)
 
     def test_d6_footer_lists_core_hints_and_help(self):
         landing80 = self.frame("board__80x24__cl2__01-landing.txt").splitlines()[-1]
@@ -180,6 +188,19 @@ class PinnedDefects(unittest.TestCase):
         lines = self.frame("board__80x24__cl2__07-help-p1.txt").splitlines()
         self.assertIn("Esc/q close", lines[-1])
         self.assertTrue(all(len(l) <= 80 for l in lines))
+
+    def test_g10_expanded_row_uses_full_width(self):
+        lines = self.frame("board__80x24__cl2__08-expanded.txt").splitlines()
+        first = next(i for i, l in enumerate(lines) if "PAYM-207" in l)
+        nxt = next(i for i, l in enumerate(lines) if l.startswith("📌  PAYM-208"))
+        self.assertGreater(nxt - first, 2)
+        layout_x = lines[first].index("PAYM-207") - 3 + 2
+        summary_x = lines[first].index("Checkout") - 1
+        for line in lines[first + 1:nxt]:
+            self.assertTrue(line.startswith(" " * summary_x), line)
+            self.assertTrue(line.strip(), line)
+        self.assertEqual(lines[nxt].index("PAYM-208"), lines[first].index("PAYM-207"))
+        self.assertGreater(layout_x, 0)
 
 
 if __name__ == "__main__":
