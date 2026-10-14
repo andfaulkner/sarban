@@ -21,4 +21,4 @@ PAYM-106 Ready item … 1d│PAYM-224 In-progres… 21h│
                         │PAYM-232 In-progres… 12h│
                         │BENG-12 Booking engi… 1d│
                         │PAYM-950 Reassigned … 7h│
- 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  v=comm
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help

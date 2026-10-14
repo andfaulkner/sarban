@@ -21,4 +21,4 @@ PAYM-105 ▲ t          1d│PAYM-950 ↷ ☐ M        7h│
    Ready item 5: refund │   Reassigned away from │
    flow polish          │   me                   │
 PAYM-106 ✹ B          1d│                        │
- 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  v=comm
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help

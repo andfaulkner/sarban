@@ -21,4 +21,4 @@ PAYM-703 ▲            3d│PAYM-803 ▲            2d
                         │
                         │
                         │
- 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=
+ Enter=view  s=status  a=assign  n=implement  ?=help

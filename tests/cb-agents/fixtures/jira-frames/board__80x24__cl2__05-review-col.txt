@@ -21,4 +21,4 @@ PAYM-203 ◇ C         16h│                        │BENG-1234 ✹ C no PR   
    In-progress item 3:  │                        │   Booking engine cache
    webhook retry handli…│                        │   warmup
 PAYM-204 ↳ M         21h│                        │PAYM-901 ☐ M 👁 Jane  11d
- 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  v=comm
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help

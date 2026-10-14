@@ -21,4 +21,4 @@
 │ │    In-progress item 3:  │
 │ │    webhook retry handli…│
 │ │ PAYM-204 ↳ M         21h│
- 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=
+ Enter=view  s=status  a=assign  n=implement  ?=help
