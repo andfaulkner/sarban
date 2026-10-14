@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago
+─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progres
+
+
+    KEY        SUMMARY                  TP     AGE LINKS
+───────────────────────────────────────────────────── 2/58
+▾ In Progress (34)  · 1 stale
+🔥  PAYM-207   Checkout widget retries… ✹!!!  ◷12d PR✓ ⚙2
+📌  PAYM-208   Pinned item: audit the … !      12h
+    PAYM-201   In-progress item 1: web… !!!     7h
+    PAYM-202   In-progress item 2: web… ✹!!    12h
+    PAYM-203   In-progress item 3: web… !!     16h
+    PAYM-204   In-progress item 4: web… ↳!     21h
+    PAYM-205   In-progress item 5: web… ◆!      2h
+    PAYM-206   In-progress item 6: web…         7h
+    PAYM-209   日本語のサマリー テスト… !      12h
+    PAYM-210   Fix 🔥 hot path ✅ done  ✹!!    12h ⚙1
+    PAYM-211   No description on this …        12h
+    PAYM-212   Sub-task of the retry e… ↳      12h
+    PAYM-213   In-progress item 13: we… !!!    16h
+    PAYM-214   In-progress item 14: we… ✹!!    21h
+    PAYM-215   In-progress item 15: we… !!      2h
+ Enter=view  s=status  a=assign  n=implement  ?=help

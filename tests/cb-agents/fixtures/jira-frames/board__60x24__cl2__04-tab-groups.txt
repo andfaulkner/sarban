@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago
+─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progres
+
+
+    KEY        SUMMARY                  TP     AGE LINKS
+──────────────────────────────────────────────────── 12/24
+    PAYM-302   Checkout widget retries  ✹⚑      9d ⚙1
+               the charge with a stale idempotency token a…
+▾ In Review (6)  · 6 no PR
+    PAYM-401   In review item 1: ledger !!      1d
+               totals
+    PAYM-402   In review item 2: ledger ✹!      1d
+               totals
+    PAYM-403   In review item 3: ledger         1d
+               totals
+    PAYM-404   In review item 4: ledger         1d
+               totals
+    BENG-1234  Booking engine cache     ✹!!     1d
+               warmup
+    PAYM-901   Watched: Jane's @Jane    !       1d
+               chargeback dashboard
+▾ Ready (6)
+ Enter=view  s=status  a=assign  n=implement  ?=help

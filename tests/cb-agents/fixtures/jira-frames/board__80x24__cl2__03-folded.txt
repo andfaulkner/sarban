@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago  auto:120s
+─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ──────
+
+ Folded In Progress
+    KEY        SUMMARY                              T P     AGE  LINKS
+───────────────────────────────────────────────────────────────────────── 1/24
+▸ In Progress (34)  · 1 stale  🔥 2
+▾ Blocked (2)
+    PAYM-301   Flagged while in review: PCI scope     ⚑      1d  MC#99✗A
+               question
+    PAYM-302   Checkout widget retries the charge   ✹ ⚑      9d  ⚙1
+               with a stale idempotency token after the gateway answers 202 an…
+▾ In Review (6)  · 6 no PR
+    PAYM-401   In review item 1: ledger totals        !!     1d
+
+    PAYM-402   In review item 2: ledger totals      ✹ !      1d
+
+    PAYM-403   In review item 3: ledger totals               1d
+
+    PAYM-404   In review item 4: ledger totals               1d
+
+    BENG-1234  Booking engine cache warmup          ✹ !!     1d
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help
