@@ -7900,7 +7900,10 @@ class Dashboard:
         self.jira_hits = []
         if not columns:
             if self.jira is None or self.jira.client is None:
-                msg = "Set JIRA_EMAIL / JIRA_API_TOKEN in .env to load your tickets"
+                msg = (
+                    "Set JIRA_EMAIL / JIRA_API_TOKEN in .env to load your "
+                    "tickets — press Enter to set them now"
+                )
             elif self._jira_sync_in_flight():
                 msg = "Syncing…"
             elif self.search:
@@ -9294,6 +9297,9 @@ class Dashboard:
                 wrapped_w = -1
 
     def _action_jira_modal(self):
+        if self.jira is None or self.jira.client is None:
+            self._settings_jira_credentials()
+            return
         card = self._jira_cursor_card()
         if card is None:
             self.flash_msg = "Select a ticket first"
@@ -16399,6 +16405,9 @@ class Dashboard:
                 ("Repo abbreviations", self._settings_repo_abbrevs),
             ]),
             ("Jira", [
+                ("Credentials (JIRA_EMAIL / JIRA_API_TOKEN in .env)",
+                 self._settings_jira_credentials,
+                 self._settings_jira_credentials_value),
                 ("Columns", self._settings_jira_columns),
                 ("Warn before editing rich descriptions",
                  self._settings_jira_rich_warning),
@@ -17721,6 +17730,64 @@ class Dashboard:
     @staticmethod
     def _settings_username_value():
         return _helper.username() or "not set"
+
+    def _settings_jira_credentials(self):
+        """Prompt for JIRA_EMAIL then JIRA_API_TOKEN, save to .env, rebuild the
+        client and start a full sync. Returns True when credentials were saved."""
+        cur_email, cur_token = _jira.jira_credentials(_helper.env_value)
+        email = self._input_prompt(
+            "Jira email (saved to .env)", initial=cur_email,
+        )
+        if email is None or not email.strip():
+            return False
+        token = self._input_prompt(
+            "Jira API token — create one at id.atlassian.com/manage-profile/security/api-tokens"
+            + (" (blank = keep current)" if cur_token else ""),
+            allow_empty=True, mask=True,
+        )
+        if token is None:
+            return False
+        token = token.strip()
+        if not token:
+            if not cur_token:
+                self.flash_msg = "Jira API token is required"
+                return False
+            token = None
+        try:
+            written = _helper.save_jira_credentials(email, token)
+        except OSError as exc:
+            self.flash_msg = f"Could not save Jira credentials: {exc}"
+            return False
+        new_email, new_token = _jira.jira_credentials(_helper.env_value)
+        if self.jira is not None:
+            if new_email != cur_email:
+                self.jira.cache = _jira.fresh_cache(_jira.jira_base_url())
+                _jira.save_jira_cache(self.jira.cache)
+                self.jira_ghosts_session = set()
+                self.jira_row, self.jira_vscroll = {}, {}
+            self.jira.client = _jira.JiraClient(
+                _jira.jira_base_url(), new_email, new_token
+            )
+            self.jira_error = ""
+            self._start_jira_sync("full", announce=True, force=True)
+            self._rebuild_rows()
+        if os.environ.get("JIRA_EMAIL") or os.environ.get("JIRA_API_TOKEN"):
+            self.flash_msg = (
+                "Saved to .env, but JIRA_EMAIL/JIRA_API_TOKEN are exported in "
+                "this shell and take precedence"
+            )
+        else:
+            self.flash_msg = (
+                f"Saved {', '.join(written)} to {workspace_env_path()} — syncing Jira…"
+            )
+        return True
+
+    @staticmethod
+    def _settings_jira_credentials_value():
+        email, token = _jira.jira_credentials(_helper.env_value)
+        if not email and not token:
+            return "not set"
+        return f"{email or '(no email)'} · " + ("token set" if token else "no token")
 
     def _settings_editor_mode(self):
         prefs = _load_dash_prefs()
