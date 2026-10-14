@@ -3251,13 +3251,16 @@ def _first_line(text, limit=120):
     return lines[0][:limit] if lines else ""
 
 
-def _launch_queued_devin(entry, cwd):
+def _launch_queued_devin(entry, cwd, env_override=None):
     before = {s["id"] for s in list_devin_sessions(cwd)}
+    launch_env = {**os.environ, "COLUMNS": "200", "LINES": "50"}
+    if env_override:
+        launch_env.update(env_override)
     try:
         proc = subprocess.run(
             devin_launch_cmd(entry["prompt"], cwd, detached=True),
             shell=True, capture_output=True, text=True, timeout=30,
-            env={**os.environ, "COLUMNS": "200", "LINES": "50"},
+            env=launch_env,
         )
     except (subprocess.SubprocessError, OSError) as exc:
         return "", str(exc)
