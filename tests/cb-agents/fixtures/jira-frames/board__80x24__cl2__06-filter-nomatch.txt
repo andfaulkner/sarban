@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago  auto:120s
+─┴────────┴─┴───────┴─╯        ╰─ No tickets ───────── RAM: … used ─
+
+ filter: nomatch
+
+
+ No tickets match
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  v=comm

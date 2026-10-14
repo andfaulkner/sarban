@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  cached now ago
+─┴────────┴─┴───────┴─╯        ╰─ 6 ready  34 in progress  2
+
+
+Ready (6)               │In Progress (34)                  ›
+────────────────────────┼────────────────────────
+PAYM-101 ▲ C          1d│🔥 PAYM-207 ✹ B ◷    12d
+   Ready item 1: refund │   Checkout widget
+   flow polish          │   retries the charge w…
+PAYM-102 ✹ M          1d│📌 PAYM-208 ☐ M      12h
+   Ready item 2: refund │   Pinned item: audit
+   flow polish          │   the ledger export
+PAYM-103 ◇            1d│PAYM-201 ▲ B          7h
+   Ready item 3: refund │   In-progress item 1:
+   flow polish          │   webhook retry handli…
+PAYM-104 ☐ m          1d│PAYM-202 ✹ C         12h
+   Ready item 4: refund │   In-progress item 2:
+   flow polish          │   webhook retry handli…
+PAYM-105 ▲ t          1d│PAYM-203 ◇ C         16h
+   Ready item 5: refund │   In-progress item 3:
+   flow polish          │   webhook retry handli…
+PAYM-106 ✹ B          1d│PAYM-204 ↳ M         21h
+ 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=
