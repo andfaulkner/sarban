@@ -5407,6 +5407,10 @@ SLACK_TOKEN_EXPIRED = f"Claude Code Slack login expired — sign in again ({SLAC
 SLACK_NO_TOKEN = f"not signed in to Slack — {SLACK_SIGNIN_HINT}"
 SLACK_APPS_URL = "https://api.slack.com/apps"
 SLACK_WINDOW_HINTS = ("slack.com",)
+SLACK_SIGNIN_CHOICES = (
+    ("claude", "Sign in with Slack in the browser (Claude Code login — runs `claude mcp login`)"),
+    ("token", "Paste a Slack user token (saved as SLACK_USER_TOKEN in .env)"),
+)
 
 
 def _first_line(exc, fallback, limit=80):
@@ -18030,11 +18034,6 @@ class Dashboard:
         if changed:
             self.flash_msg = f"Slack review channels: {', '.join(selected) or 'none'}"
             self._fetch_prs(announce=True)
-
-    SLACK_SIGNIN_CHOICES = (
-        ("claude", "Sign in with Slack in the browser (Claude Code login — runs `claude mcp login`)"),
-        ("token", "Paste a Slack user token (saved as SLACK_USER_TOKEN in .env)"),
-    )
 
     def _settings_slack_signin(self):
         """Settings › PRs › Slack sign-in. Returns True once a working token is in place."""
