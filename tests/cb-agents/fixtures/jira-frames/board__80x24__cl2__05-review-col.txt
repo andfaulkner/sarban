@@ -3,8 +3,8 @@
 ─┴────────┴─┴───────┴─╯        ╰─ 6 ready  34 in progress  2 blocked  6 in revie
 
 
-‹n Progress (34)        │Blocked (2)             │In Review (6)                ›
-────────────────────────┼────────────────────────┼────────────────────────
+In Progress (34)        │Blocked (2)             │In Review (6)
+‹───────────────────────┼────────────────────────┼────────────────────────     ›
 🔥 PAYM-207 ⚙2 ◷ ✹ B 12d│PAYM-301 MC#99✗A ⚑ ☐  1d│PAYM-401 ▲ C no PR    1d
    Checkout widget      │   [In Review] Flagged  │   In review item 1:
    retries the charge w…│   while in review: PCI…│   ledger totals

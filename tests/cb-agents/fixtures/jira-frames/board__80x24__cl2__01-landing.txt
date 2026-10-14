@@ -3,8 +3,8 @@
 ─┴────────┴─┴───────┴─╯        ╰─ 6 ready  34 in progress  2 blocked  6 in revie
 
 
-Ready (6)               │In Progress (34)        │Blocked (2)                  ›
-────────────────────────┼────────────────────────┼────────────────────────
+Ready (6)               │In Progress (34)        │Blocked (2)
+────────────────────────┼────────────────────────┼────────────────────────     ›
 PAYM-101 ▲ C          1d│PAYM-230 ☐            2h│PAYM-301 MC#99✗A ⚑ ☐  1d
    Ready item 1: refund │   In-progress item 30: │   [In Review] Flagged
    flow polish          │   webhook retry handli…│   while in review: PCI…

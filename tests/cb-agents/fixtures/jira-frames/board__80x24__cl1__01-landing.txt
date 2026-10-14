@@ -3,8 +3,8 @@
 ─┴────────┴─┴───────┴─╯        ╰─ 6 ready  34 in progress  2 blocked  6 in revie
 
 
-Ready (6)               │In Progress (34)        │Blocked (2)                  ›
-────────────────────────┼────────────────────────┼────────────────────────
+Ready (6)               │In Progress (34)        │Blocked (2)
+────────────────────────┼────────────────────────┼────────────────────────     ›
 PAYM-101 Ready item … 1d│PAYM-219 In-progres… 21h│PAYM-301 Flagged whi… 1d
 PAYM-102 Ready item … 1d│PAYM-220 In-progress… 2h│PAYM-302 Checkout wi… 9d
 PAYM-103 Ready item … 1d│PAYM-221 In-progress… 7h│
