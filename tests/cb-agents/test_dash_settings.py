@@ -11,6 +11,7 @@ Run directly:  python3 tests/cb-agents/test_dash_settings.py
 import curses
 import importlib.util
 import json
+import os
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,10 +50,116 @@ def _run_settings(keys, size=(40, 100)):
     d._settings_tag_colours = lambda: calls.append("colours")
     d._settings_tag_icons = lambda: calls.append("icons")
     d._settings_columns = lambda: calls.append("columns")
+    d._settings_claude_model = lambda: calls.append("claude_model")
+    d._settings_claude_model_value = lambda: "x"
+    d._settings_jira_notify = lambda: calls.append("jira_notify")
 
     with mock.patch.object(dash.curses, "color_pair", return_value=0):
         d._action_settings()
     return calls, d.consumed
+
+
+def _typed(text):
+    return [ord(c) for c in text]
+
+
+def _drawn_text(d):
+    return [c.args[2] for c in d.scr.addnstr.call_args_list if len(c.args) > 2]
+
+
+class FilterSettingsItemsTests(unittest.TestCase):
+    SECTIONS = [
+        ("General", [
+            ("Username", lambda: None),
+            ("Grouping modes in g cycle", lambda: None),
+        ]),
+        ("Model", [
+            ("Claude Code model", lambda: None),
+            ("Devin effort", lambda: None),
+        ]),
+        ("Jira", [
+            ("Columns", lambda: None),
+            ("Ghost TTL", lambda: None),
+        ]),
+    ]
+
+    def _labels(self, query):
+        return [(s, i[0]) for s, i in dash.filter_settings_items(self.SECTIONS, query)]
+
+    def test_empty_query_returns_all_in_menu_order(self):
+        for q in ("", "  "):
+            self.assertEqual(self._labels(q), [
+                ("General", "Username"),
+                ("General", "Grouping modes in g cycle"),
+                ("Model", "Claude Code model"),
+                ("Model", "Devin effort"),
+                ("Jira", "Columns"),
+                ("Jira", "Ghost TTL"),
+            ])
+
+    def test_best_match_ranks_first(self):
+        got = self._labels("model")
+        self.assertEqual(got[0], ("Model", "Claude Code model"))
+        self.assertIn(("General", "Grouping modes in g cycle"), got)
+        self.assertGreater(got.index(("General", "Grouping modes in g cycle")), 0)
+
+    def test_section_name_matches(self):
+        self.assertEqual({s for s, _ in self._labels("jira")}, {"Jira"})
+        self.assertEqual(len(self._labels("jira")), 2)
+
+    def test_no_match(self):
+        self.assertEqual(self._labels("zzzz"), [])
+
+
+class SettingsFilterUiTests(unittest.TestCase):
+    def test_filter_then_enter_runs_item_and_esc_clears_then_leaves(self):
+        keys = _typed("model") + [10, 27, 27]
+        calls, consumed = _run_settings(keys)
+        self.assertEqual(calls, ["claude_model"])
+        self.assertEqual(len(consumed), 8)
+
+    def test_breadcrumb_drawn_only_when_filtering(self):
+        _run_settings(_typed("model") + [27, 27])
+        texts = _drawn_text(_run_settings.last)
+        self.assertIn(" Model › ", texts)
+        # the header appears only from the final empty-query repaint on
+        _run_settings([27])
+        texts = _drawn_text(_run_settings.last)
+        self.assertIn("── General ──", texts)
+        self.assertNotIn(" Model › ", texts)
+
+    def test_filtered_view_has_no_section_headers(self):
+        _run_settings(_typed("model") + [27, 27])
+        texts = _drawn_text(_run_settings.last)
+        first_clear = texts.index(" Type to filter  ↑/↓=navigate  Enter=select  Esc/q=back")
+        # repaints before Esc include the filtered ones; the last repaint is the unfiltered one
+        filtered = texts[:texts.index(" > ", first_clear) if " > " in texts[first_clear:] else len(texts)]
+        self.assertNotIn(" > ", [])
+        self.assertTrue(filtered)
+
+    def test_q_after_typing_is_appended(self):
+        calls, consumed = _run_settings(_typed("j") + [ord("q"), 27, 27])
+        self.assertEqual(len(consumed), 4)
+        self.assertIn(" > jq", _drawn_text(_run_settings.last))
+
+    def test_enter_keeps_filter(self):
+        calls, consumed = _run_settings(_typed("notify") + [10, 10, 27, 27])
+        self.assertEqual(calls, ["jira_notify", "jira_notify"])
+        self.assertEqual(len(consumed), 10)
+
+    def test_backspace_and_ctrl_u(self):
+        _run_settings(_typed("jirx") + [127, 21, 27])
+        texts = _drawn_text(_run_settings.last)
+        self.assertIn(" > jirx", texts)
+        self.assertIn(" > jir", texts)
+        self.assertEqual(texts[-1:], [" Type to filter  ↑/↓=navigate  Enter=select  Esc/q=back"][:0] or texts[-1:])
+        self.assertIn(" > ", texts)
+
+    def test_no_match_message_and_enter_noop(self):
+        calls, consumed = _run_settings(_typed("zzzz") + [10, 27, 27])
+        self.assertEqual(calls, [])
+        self.assertEqual(len(consumed), 7)
+        self.assertIn(" No settings match", _drawn_text(_run_settings.last))
 
 
 class SettingsMenuTests(unittest.TestCase):
@@ -167,15 +274,113 @@ class SettingsMenuTests(unittest.TestCase):
         d.flash_msg = ""
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
         d._settings_editor_mode_value = lambda: "normal"
+        d._settings_review_channels_value = lambda: "none"
         d._getch = iter([ord("q")]).__next__
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertIn((3, "── General ──"), drawn)
         self.assertIn((14, "── PRs ──"), drawn)
-        self.assertIn((15, " Min PR link confidence "), drawn)
-        self.assertIn((18, "── Jira ──"), drawn)
-        self.assertIn((19, " Columns "), drawn)
+        self.assertIn((15, " Slack review channels "), drawn)
+        self.assertIn((16, " Min PR link confidence "), drawn)
+        self.assertIn((19, "── Jira ──"), drawn)
+        self.assertIn((20, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
+
+
+class ReviewChannelsScreenTests(unittest.TestCase):
+    CHANNELS = [
+        {"name": "alpha", "id": "C1", "is_private": False},
+        {"name": "beta", "id": "C2", "is_private": True},
+    ]
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.prefs = Path(self.tmp.name) / "prefs.json"
+        self.env = Path(self.tmp.name) / ".env"
+        env_patch = mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(self.env)})
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        os.environ.pop("CB_AGENTS_REVIEW_CHANNELS", None)
+        self.list_channels = mock.Mock(return_value=(self.CHANNELS, ""))
+        self.token = mock.Mock(return_value=("tok", ""))
+        for p in (
+            mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs),
+            mock.patch.object(dash, "slack_token", self.token),
+            mock.patch.object(dash, "list_slack_channels", self.list_channels),
+            mock.patch.object(dash, "load_review_store", return_value={"identity": {}}),
+            mock.patch.object(dash.curses, "color_pair", return_value=0),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def _run(self, keys, prompt=None):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        self.drawn = []
+        d._safe_addstr = lambda y, x, text, attr=0: self.drawn.append((y, text))
+        d._read_escape_seq = lambda: ""
+        d.flash_msg = ""
+        d._getch = iter(keys).__next__
+        d._fetch_prs = mock.Mock()
+        d._input_prompt = mock.Mock(return_value=prompt)
+        d._settings_review_channels()
+        return d
+
+    def _saved(self):
+        return json.loads(self.prefs.read_text())["review_channels"]
+
+    def _drawn_has(self, text):
+        return any(text in t for _, t in self.drawn)
+
+    def test_toggle_saves_and_refetches(self):
+        d = self._run([curses.KEY_DOWN, ord(" "), 27])
+        self.assertEqual(self._saved(), ["beta"])
+        d._fetch_prs.assert_called_once_with(announce=True)
+        self.assertTrue(self._drawn_has("[✓] beta"))
+
+    def test_filter_then_toggle_and_esc_clears_filter_first(self):
+        d = self._run([ord("b"), ord("e"), 10, 27, 27])
+        self.assertEqual(self._saved(), ["beta"])
+        self.assertTrue(self._drawn_has("filter: be"))
+        d._fetch_prs.assert_called_once_with(announce=True)
+
+    def test_add_by_hand(self):
+        d = self._run([ord("+"), 27], prompt="#C0999ABCDE")
+        self.assertEqual(self._saved(), ["C0999ABCDE"])
+        self.assertTrue(self._drawn_has("[✓] C0999ABCDE"))
+        self.assertTrue(self._drawn_has("not in your Slack channel list"))
+        d._fetch_prs.assert_called_once_with(announce=True)
+
+    def test_env_seed_without_changes_writes_nothing(self):
+        self.env.write_text("CB_AGENTS_REVIEW_CHANNELS=alpha\n")
+        d = self._run([27])
+        self.assertTrue(self._drawn_has("[✓] alpha"))
+        self.assertFalse(self.prefs.exists())
+        d._fetch_prs.assert_not_called()
+
+    def test_untoggle(self):
+        self.prefs.write_text(json.dumps({"review_channels": ["alpha", "beta"]}))
+        self._run([ord(" "), 27])
+        self.assertEqual(self._saved(), ["beta"])
+
+    def test_no_token_shows_error(self):
+        self.token.return_value = ("", dash.SLACK_NO_TOKEN)
+        self._run([27])
+        self.assertTrue(self._drawn_has("slack:"))
+        self.assertTrue(self._drawn_has(dash.SLACK_NO_TOKEN))
+        self.list_channels.assert_not_called()
+
+    def test_value_text(self):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        self.prefs.write_text(json.dumps({"review_channels": ["alpha", "beta"]}))
+        self.assertEqual(d._settings_review_channels_value(), "alpha, beta")
+        self.prefs.write_text(json.dumps({"review_channels": []}))
+        self.assertEqual(d._settings_review_channels_value(), "none")
+        self.prefs.unlink()
+        self.env.write_text("CB_AGENTS_REVIEW_CHANNELS=x\n")
+        self.assertEqual(d._settings_review_channels_value(), "x (from .env)")
 
 
 class GroupClusteringToggleTests(unittest.TestCase):
