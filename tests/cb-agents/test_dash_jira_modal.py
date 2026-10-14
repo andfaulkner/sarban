@@ -405,11 +405,11 @@ class PhaseThreeTests(unittest.TestCase):
     def test_status_menu_inside_modal(self):
         d = make()
         d.selected = {"PAYM-3", "PAYM-4"}
-        frames = play(d, [ord("s"), DOWN, ENTER, ESC])
+        frames = play(d, [ord("s"), ENTER, ESC])
         self.assertIn("Move PAYM-2 (In Progress) →", text_of(frames[1]))
         self.assertEqual(bodies(d, "POST", "/transitions"), [{"transition": {"id": "91"}}])
         self.assertEqual(calls(d, "POST", "PAYM-3"), [])
-        self.assertIn("In Review", frames[3][0])
+        self.assertIn("In Review", frames[2][0])
         self.assertEqual(d.selected, {"PAYM-3", "PAYM-4"})
 
     def test_assign_to_unassigned_makes_ghost_and_blocks_edits(self):
