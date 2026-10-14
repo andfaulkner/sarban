@@ -4763,11 +4763,49 @@ MODEL_COLORS = {
 }
 
 
+_MODEL_DISPLAY_CACHE: dict = {}
+
+
+def _build_model_display_cache():
+    if _MODEL_DISPLAY_CACHE:
+        return
+    for mid, alias in CLAUDE_MODELS:
+        _MODEL_DISPLAY_CACHE[mid] = alias
+    for mid, alias in DEVIN_MODELS:
+        _MODEL_DISPLAY_CACHE[mid] = alias
+
+
 def model_display_name(model_id):
-    """'claude-opus-4-6' -> 'opus-4-6'; passthrough for unknowns."""
+    """Human-readable name: looks up CLAUDE_MODELS / DEVIN_MODELS first,
+    then prettifies Fusion slugs, falls back to stripping 'claude-'."""
     if not isinstance(model_id, str) or not model_id:
         return ""
-    return model_id.replace("claude-", "", 1) if model_id.startswith("claude-") else model_id
+    _build_model_display_cache()
+    if model_id in _MODEL_DISPLAY_CACHE:
+        return _MODEL_DISPLAY_CACHE[model_id]
+    if model_id.startswith("fusion-") and "-sidekick-" in model_id:
+        parts = model_id[len("fusion-"):].split("-sidekick-", 1)
+        lead = _fusion_part_name(parts[0])
+        kick = _fusion_part_name(parts[1]) if len(parts) > 1 else "?"
+        return f"Fusion ({lead} + {kick})"
+    if model_id.startswith("claude-"):
+        return model_id[len("claude-"):]
+    return model_id
+
+
+def _fusion_part_name(slug):
+    """Best-effort human name for a fusion primary or sidekick slug."""
+    for mid, alias in FUSION_PRIMARY:
+        if slug.startswith(mid + "-") or slug == mid:
+            rest = slug[len(mid):].lstrip("-")
+            if rest:
+                return f"{alias} {rest.replace('-', ' ').title()}"
+            return alias
+    for mid, alias in FUSION_SIDEKICK:
+        if slug == mid:
+            return alias
+    pretty = slug.replace("claude-", "").replace("gpt-", "GPT-").replace("-", " ")
+    return pretty.title() if pretty == pretty.lower() else pretty
 
 
 def model_color(model_id):
