@@ -12836,6 +12836,7 @@ class Dashboard:
                         seq = ""
                     elif seq.startswith("\x1b"):
                         seq = ""
+                    alt = self.decode_alt_key(seq)
                     if seq == "" and cands:
                         ac_hidden_for = token  # hide popup, keep editing
                         continue
@@ -12860,9 +12861,11 @@ class Dashboard:
                     # CSI 1;<mod>D/C form: 2=shift, 3=alt/option,
                     # 9=cmd (iTerm2 reports ⌘ as the meta bit). ESC b/f
                     # are the readline-style alt keys.
-                    elif seq in ("b", "B") or seq.endswith("3D"):
+                    elif (seq in ("b", "B") or seq.endswith("3D")
+                            or alt in (ord("b"), ord("B"))):
                         cur = word_left(buf, cur)
-                    elif seq in ("f", "F") or seq.endswith("3C"):
+                    elif (seq in ("f", "F") or seq.endswith("3C")
+                            or alt in (ord("f"), ord("F"))):
                         cur = word_right(buf, cur)
                     elif seq.endswith(("2D", "9D", "<KEY_HOME>")) or seq in (
                             "[H", "OH", "[1~", "[7~"):
@@ -12873,9 +12876,10 @@ class Dashboard:
                     elif vim is not None and vim.mode != "insert" and (
                         seq in ("\x7f", "\x08", "<KEY_BACKSPACE>")
                         or seq.endswith(("27;2;127~", "127;2u"))
+                        or alt in (127, 8)
                     ):
                         pass  # readline deletes would bypass vim's undo
-                    elif seq in ("\x7f", "\x08", "<KEY_BACKSPACE>"):
+                    elif seq in ("\x7f", "\x08", "<KEY_BACKSPACE>") or alt in (127, 8):
                         buf, cur = delete_word_left(buf, cur)  # alt-⌫
                     elif seq.endswith(("27;2;127~", "127;2u")):
                         if cur > 0:  # shift-⌫ acts as plain backspace
@@ -12884,42 +12888,13 @@ class Dashboard:
                     elif multiline and (
                         seq in ("\r", "\n", "OM")
                         or seq.endswith(("13;2u", "27;2;13~"))
+                        or alt == 13
                     ):
                         # Shift-Enter / Alt-Enter → newline
                         insert_at("\n")
                     else:
-                        decoded = self.decode_csi_key(seq)
-                        if decoded == 4 and cands:  # Ctrl-D via CSI
-                            self._ac_expand = not self._ac_expand
-                        elif decoded == 15 and multiline:  # Ctrl-O via CSI
-                            m, e = self._action_pick_job_model_effort()
-                            if m is not None:
-                                self._job_model_override = m
-                                self._job_effort_override = e
-                                dn = model_display_name(m)
-                                self.flash_msg = f"Job override: {dn} {e}"
-                            curses.curs_set(1)
-                            self._disable_mouse()
-                            if multiline:
-                                curses.nonl()
-                        elif decoded == 22 and allow_images:  # Ctrl-V via CSI
-                            buf, cur = self._attach_clipboard_image(buf, cur)
-                        elif decoded == 25 and mask:
-                            self.flash_msg = "Copy is off for secret fields"
-                        elif decoded == 25:  # Ctrl-Y via CSI
-                            self._copy_editor_text(buf)
-                        elif decoded == 32:  # Shift-Space via CSI
-                            if vim is not None and vim.mode != "insert":
-                                vim_char(" ")
-                            else:
-                                insert_at(" ")
-                        elif decoded == 18 and vim is not None and vim.mode != "insert":
-                            vim_char("\x12")
-                        elif decoded is not None:
-                            pass
-                        else:
-                            shown = seq.replace("\x1b", "ESC")
-                            self.flash_msg = f"Unrecognised key: ESC{shown!r}"
+                        shown = seq.replace("\x1b", "ESC")
+                        self.flash_msg = f"Unrecognised key: ESC{shown!r}"
                 elif ch in submit_keys:
                     val = buf.strip()
                     if val or allow_empty:
@@ -12929,6 +12904,7 @@ class Dashboard:
                 elif ch in (10, 14) and multiline:  # LF (Shift-Enter, Ctrl-J) or Ctrl-N: newline
                     insert_at("\n")
                 elif ch == 15 and multiline:  # Ctrl-O: model/effort override
+                    self._pop_kitty_keys()  # the picker's key loop only reads legacy keys
                     m, e = self._action_pick_job_model_effort()
                     if m is not None:
                         self._job_model_override = m
@@ -12937,8 +12913,8 @@ class Dashboard:
                         self.flash_msg = f"Job override: {dn} {e}"
                     curses.curs_set(1)
                     self._disable_mouse()
-                    if multiline:
-                        curses.nonl()
+                    curses.nonl()
+                    self._push_kitty_keys()
                 elif ch == 22 and allow_images:  # Ctrl-V: attach clipboard image
                     buf, cur = self._attach_clipboard_image(buf, cur)
                 elif ch == 25 and mask:
@@ -13008,6 +12984,7 @@ class Dashboard:
         finally:
             if multiline:
                 curses.nl()
+                self._pop_kitty_keys()
             self._ac = None
             curses.curs_set(0)
             self._enable_mouse()
