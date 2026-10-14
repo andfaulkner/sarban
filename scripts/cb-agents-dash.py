@@ -17274,10 +17274,8 @@ class Dashboard:
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
-            if ch == curses.KEY_DOWN:
-                sel = min(sel + 1, len(selectable) - 1)
-            elif ch == curses.KEY_UP:
-                sel = max(sel - 1, 0)
+            if (nav := menu_nav(ch, sel, len(selectable), avail)) is not None:
+                sel = nav
             elif ch in (10, curses.KEY_ENTER):
                 _, tag = items[selectable[sel]]
                 self._pick_tag_colour(tag)
@@ -17339,6 +17337,10 @@ class Dashboard:
                 sel = min(sel + 1, len(names) - 1)
             elif ch == curses.KEY_LEFT:
                 sel = max(sel - 1, 0)
+            elif ch == curses.KEY_HOME:
+                sel = 0
+            elif ch == curses.KEY_END:
+                sel = len(names) - 1
             elif ord("1") <= ch <= ord("9"):
                 idx = ch - ord("1")
                 if idx < len(names):
@@ -17421,10 +17423,8 @@ class Dashboard:
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
-            if ch == curses.KEY_DOWN:
-                sel = min(sel + 1, len(selectable) - 1)
-            elif ch == curses.KEY_UP:
-                sel = max(sel - 1, 0)
+            if (nav := menu_nav(ch, sel, len(selectable), avail)) is not None:
+                sel = nav
             elif ch in (10, curses.KEY_ENTER):
                 _, tag = items[selectable[sel]]
                 self._pick_tag_icon(tag)
@@ -17525,6 +17525,14 @@ class Dashboard:
                 cursor = min(cursor + cols, len(flat) - 1)
             elif ch == curses.KEY_UP:
                 cursor = max(cursor - cols, 0)
+            elif ch == curses.KEY_SF:
+                cursor = min(cursor + cols * JUMP_ROWS, len(flat) - 1)
+            elif ch == curses.KEY_SR:
+                cursor = max(cursor - cols * JUMP_ROWS, 0)
+            elif ch == curses.KEY_NPAGE:
+                cursor = min(cursor + cols * avail, len(flat) - 1)
+            elif ch == curses.KEY_PPAGE:
+                cursor = max(cursor - cols * avail, 0)
             elif ch == curses.KEY_HOME:
                 cursor = 0
             elif ch == curses.KEY_END:
