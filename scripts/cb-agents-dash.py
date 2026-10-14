@@ -17202,6 +17202,31 @@ class Dashboard:
     def _settings_open_new_jobs_value(self):
         return "on" if getattr(self, "open_new_jobs", False) else "off"
 
+    # ── Model settings handlers ──────────────────────────────────────
+
+    def _settings_claude_model(self):
+        self._action_pick_claude_model()
+
+    @staticmethod
+    def _settings_claude_model_value():
+        m = _get_model()
+        return model_display_name(m) if m else "not set"
+
+    def _settings_claude_effort(self):
+        self._action_pick_effort()
+
+    @staticmethod
+    def _settings_claude_effort_value():
+        return _get_effort_level() or "not set"
+
+    def _settings_devin_model(self):
+        self._action_pick_devin_model()
+
+    @staticmethod
+    def _settings_devin_model_value():
+        m = _get_devin_model()
+        return model_display_name(m) if m else "not set"
+
     def _settings_jira_hide_empty(self):
         self.jira_hide_empty = not self.jira_hide_empty
         prefs = _load_dash_prefs()
