@@ -26,6 +26,7 @@ SKIP_REASON = "ht not installed: brew install montanaflynn/tap/ht"
 
 MAIN_SIZES = ("80x24", "60x24")
 EXTRA_SIZES = ("120x40", "200x50", "40x24")
+TALL_SIZE = "80x40"
 NARROW_BELOW = 56
 
 
@@ -44,19 +45,20 @@ class Scenario(NamedTuple):
 
 
 STEPS = (
-    Step("01-landing", (), sizes=None),
-    Step("02-cursor207", ("<Home>", "<Down>"), sizes=None),
+    Step("01-landing", (), sizes=MAIN_SIZES + EXTRA_SIZES),
+    Step("02-cursor207", ("<Home>", "<Down>"), sizes=MAIN_SIZES + EXTRA_SIZES),
     Step("03-folded", ("<Left>",), min_cl=2),
     Step("04-tab-groups", ("<Tab>",) * 3, min_cl=2),
-    Step("05-review-group", ("<Home>", "<Tab>", "<Tab>", "<Down>"), min_cl=2),
+    Step("05-review-group", ("<Home>", "<Tab>", "<Tab>") + ("<Down>",) * 6, min_cl=2),
     Step("06-filter-nomatch", ("/", "nomatch", "<CR>"), sizes=("80x24",), min_cl=2),
     Step("07-help-p1", ("<Esc>", "?"), sizes=("80x24",), min_cl=2),
     Step("08-expanded", ("<Esc>", "<Home>", "<Right>", "<Down>", "e"), sizes=("80x24",), min_cl=2),
+    Step("09-expanded-next-row", ("<Home>", "<Right>", "<Down>", "e"), sizes=(TALL_SIZE,), min_cl=2),
 )
 
 SCENARIOS = (
     Scenario("board", 1, MAIN_SIZES + EXTRA_SIZES, tuple(s for s in STEPS if s.min_cl <= 1)),
-    Scenario("board", 2, MAIN_SIZES, STEPS),
+    Scenario("board", 2, MAIN_SIZES + (TALL_SIZE,), STEPS),
 )
 
 
@@ -72,7 +74,7 @@ def capture_board(scenario: Scenario, size: str, fenv: hf.FrameEnv) -> dict:
         if not dash.wait_synced(40, marker="PAYM-207" if narrow else ""):
             raise RuntimeError("board never finished its first sync:\n" + dash.view())
         for step in scenario.steps:
-            if size not in (step.sizes or scenario.sizes):
+            if size not in scenario.sizes or size not in (step.sizes or scenario.sizes):
                 continue
             for key in step.keys:
                 dash.send(key)
@@ -190,7 +192,7 @@ class PinnedDefects(unittest.TestCase):
         self.assertTrue(all(len(l) <= 80 for l in lines))
 
     def test_g10_expanded_row_uses_full_width(self):
-        lines = self.frame("board__80x24__cl2__08-expanded.txt").splitlines()
+        lines = self.frame("board__80x40__cl2__09-expanded-next-row.txt").splitlines()
         first = next(i for i, l in enumerate(lines) if "PAYM-207" in l)
         nxt = next(i for i, l in enumerate(lines) if l.startswith("📌  PAYM-208"))
         self.assertGreater(nxt - first, 2)
