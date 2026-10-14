@@ -1,0 +1,24 @@
+ PAYM-207  Bug · Blocker · In Progress · PAYM 2026-20 · updated 12d ago · MPW#54
+───────────────────────────────────────────────────────────────────────────────
+ Summary      Checkout widget retries the charge with a stale idempotency toke…
+ Status       In Progress
+ Assignee     Test User
+ Priority     (•) Blocker  ( ) Critical  ( ) Major  ( ) Standard  ( ) Minor
+              ( ) Trivial
+ Labels       payments, widget, regression
+ Parent       PAYM-90  Payments reliability epic  (read-only)
+ Links        MPW#547✓A  jobs: 2 · 2 working  ▸ Enter/P=open PRs · L=link job ·
+───────────────────────────────────────────────────────────────────────────────
+Description  (D=edit · e=expand/collapse)
+  Background
+  The checkout widget drops the retry token when the gateway answers 202.
+  Customers see a spinner that never resolves; support has 14 open cases.
+
+  Steps to reproduce
+  # Open a reservation with a stored card
+  … (e to expand)
+───────────────────────────────────────────────────────────────────────────────
+Comments  (v=all)
+  (v to load)
+───────────────────────────────────────────────────────────────────────────────
+ ↑↓=field  Enter=edit  Space=toggle  Ctrl-S=save  s=status  a=assign  Esc=close
