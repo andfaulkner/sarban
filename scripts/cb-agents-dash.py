@@ -10718,6 +10718,15 @@ class Dashboard:
                     and not getattr(self, "zombie_mode", False)
                     and getattr(self, "tab", TAB_JOBS) == TAB_JOBS):
                 self._action_pick_group_mode()
+                return
+            cm_span = getattr(self, "_claude_model_span", None)
+            if cm_span and cm_span[0] <= mx < cm_span[1]:
+                self._action_pick_claude_model()
+                return
+            dm_span = getattr(self, "_devin_model_span", None)
+            if dm_span and dm_span[0] <= mx < dm_span[1]:
+                self._action_pick_devin_model()
+                return
             return
         if my == HEADER_Y:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
