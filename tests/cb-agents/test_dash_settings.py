@@ -14,6 +14,7 @@ import importlib.util
 import json
 import os
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -356,13 +357,19 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.prefs = Path(self.tmp.name) / "prefs.json"
         self.env = Path(self.tmp.name) / ".env"
-        env_patch = mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(self.env)})
+        self.cache_file = Path(self.tmp.name) / "channels.json"
+        env_patch = mock.patch.dict(os.environ, {
+            "CB_AGENTS_ENV_FILE": str(self.env),
+            "CB_AGENTS_SLACK_CHANNELS_CACHE": str(self.cache_file),
+        })
         env_patch.start()
         self.addCleanup(env_patch.stop)
         os.environ.pop("CB_AGENTS_REVIEW_CHANNELS", None)
-        self.list_channels = mock.Mock(return_value=(self.CHANNELS, ""))
+        self.list_channels = mock.Mock(return_value=([dict(c) for c in self.CHANNELS], ""))
         self.token = mock.Mock(return_value=("tok", ""))
         for p in (
+            mock.patch.object(dash, "enrich_channel_activity", mock.Mock(return_value=[])),
+            mock.patch.object(dash, "_ensure_identity", return_value=""),
             mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs),
             mock.patch.object(dash, "slack_token", self.token),
             mock.patch.object(dash, "list_slack_channels", self.list_channels),
@@ -471,6 +478,77 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         self.list_channels.assert_called_once()
         self.assertTrue(self._drawn_has("[ ] alpha"))
 
+    def _write_cache(self, channels):
+        cache = dash.empty_channel_dir()
+        cache.update(fetched_at=time.time() - 3600, user_id="U1", channels=channels)
+        self.cache_file.write_text(json.dumps(cache))
+
+    def _chan(self, name, cid, **extra):
+        return {"name": name, "id": cid, "is_private": False, "created": None,
+                "updated": None, "last_read": None, "own_last_ts": None, **extra}
+
+    def _row_order(self):
+        return [t.split("] ")[1].strip() for _, t in self.drawn if t.startswith(" [")]
+
+    def test_cached_directory_is_not_refetched(self):
+        self._write_cache([self._chan("alpha", "C1")])
+        self._run([27])
+        self.list_channels.assert_not_called()
+        self.token.assert_not_called()
+        self.assertTrue(self._drawn_has("[ ] alpha"))
+        self.assertTrue(self._drawn_has("fetched 1h ago"))
+
+    def test_first_fetch_saves_cache(self):
+        self._run([27])
+        saved = json.loads(self.cache_file.read_text())
+        self.assertEqual([c["name"] for c in saved["channels"]], ["alpha", "beta"])
+        self.assertIsNotNone(saved["fetched_at"])
+
+    def test_ctrl_r_refetches_and_saves_cache(self):
+        self._write_cache([self._chan("old", "C9")])
+        self.list_channels.return_value = ([self._chan("fresh", "C7")], "")
+        self._run([18, 27])
+        self.list_channels.assert_called_once()
+        saved = json.loads(self.cache_file.read_text())
+        self.assertEqual([c["name"] for c in saved["channels"]], ["fresh"])
+        self.assertTrue(self._drawn_has("[ ] fresh"))
+
+    def test_fuzzy_filter(self):
+        self._write_cache([self._chan("alpha", "C1"), self._chan("payments_devs", "C2")])
+        self._run([ord("p"), ord("d"), ord("v"), 27, 27])
+        filtered = self.drawn[self.drawn.index((1, " filter: pdv")):]
+        self.assertTrue(any("payments_devs" in t for _, t in filtered))
+        self.assertFalse(any("alpha" in t for _, t in filtered))
+
+    def test_tab_cycles_sort_and_persists(self):
+        self._write_cache([
+            self._chan("alpha", "C1", updated=100.0), self._chan("beta", "C2", updated=200.0),
+        ])
+        self._run([9, 27])
+        activity_frame = self.drawn[:self.drawn.index((1, " filter: (type to filter)"))]
+        self.assertEqual(self._row_order()[:2], ["beta", "alpha"])
+        self.assertTrue(any("sort: activity" in t for _, t in activity_frame + self.drawn))
+        self.assertTrue(self._drawn_has("sort: name (Tab)"))
+        self.assertEqual(self._row_order()[-2:], ["alpha", "beta"])
+        self.assertEqual(json.loads(self.prefs.read_text())["review_channel_sort"], "name")
+
+    def test_activity_note_drawn(self):
+        self._write_cache([self._chan("alpha", "C1", own_last_ts=time.time() - 3 * 86400)])
+        self._run([27])
+        self.assertTrue(self._drawn_has("C1 · you 3d"))
+
+    def test_signin_success_clears_disk_cache(self):
+        self._write_cache([self._chan("alpha", "C1")])
+        with mock.patch.object(dash, "load_review_store", return_value={"identity": {}}), \
+                mock.patch.object(dash, "save_review_store"):
+            d = dash.Dashboard.__new__(dash.Dashboard)
+            d._fuzzy_pick = mock.Mock(return_value=dash.SLACK_SIGNIN_CHOICES[0])
+            d._slack_signin_claude = mock.Mock(return_value=True)
+            d._fetch_prs = mock.Mock()
+            self.assertTrue(d._settings_slack_signin())
+        self.assertFalse(self.cache_file.exists())
+        self.assertIsNone(d._slack_channel_dir)
+
     def test_value_text(self):
         d = dash.Dashboard.__new__(dash.Dashboard)
         self.prefs.write_text(json.dumps({"review_channels": ["alpha", "beta"]}))
@@ -490,7 +568,10 @@ class SlackSigninTests(unittest.TestCase):
         self.env = Path(self.tmp.name) / ".env"
         self.env.write_text("")
         self.saved_stores = []
-        env_patch = mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(self.env)})
+        env_patch = mock.patch.dict(os.environ, {
+            "CB_AGENTS_ENV_FILE": str(self.env),
+            "CB_AGENTS_SLACK_CHANNELS_CACHE": str(Path(self.tmp.name) / "channels.json"),
+        })
         env_patch.start()
         self.addCleanup(env_patch.stop)
         os.environ.pop("SLACK_USER_TOKEN", None)
