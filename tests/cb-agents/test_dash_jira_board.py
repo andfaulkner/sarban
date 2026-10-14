@@ -615,6 +615,7 @@ class SettingsTests(Base):
         focus(d, "progress", "PAYM-2")
         row = d._jira_cursor_row()
         heights = []
+        d.scr.getmaxyx.return_value = (40, 160)
         for expected in (2, 1, 2):
             d._settings_jira_card_lines()
             self.assertEqual(d.jira_card_lines, expected)
@@ -625,6 +626,11 @@ class SettingsTests(Base):
         d.jira_card_lines = 1
         d.jira_expanded = {row.card["key"]}
         self.assertGreater(d._jira_row_height(row), 1)
+        d.jira_expanded = set()
+        d.scr.getmaxyx.return_value = (40, 80)
+        self.assertEqual(d._jira_row_height(row), 2)
+        d.scr.getmaxyx.return_value = (40, 160)
+        self.assertEqual(d._jira_row_height(row), 1)
 
     def drawn_text(self, d, w=80):
         return "\n".join(c[2] for c in draw_calls(d, h=24, w=w, color_pair=lambda n: 0))
@@ -646,7 +652,7 @@ class SettingsTests(Base):
         d = make_dash()
         focus(d, "progress")
         d.jira_card_lines = 1
-        calls = draw_calls(d, color_pair=lambda n: 0)
+        calls = draw_calls(d, w=160, color_pair=lambda n: 0)
         ys = sorted({c[0] for c in calls if c[2].strip() in ("PAYM-2", "PAYM-3")})
         self.assertEqual(ys[1] - ys[0], 1)
         d.jira_card_lines = 2
