@@ -8163,10 +8163,12 @@ class Dashboard:
         if not rows:
             state = self._jira_state()
             if state == "nocreds":
-                msg = (
-                    "No Jira credentials — press Enter to set JIRA_EMAIL / "
-                    "JIRA_API_TOKEN (saved to .env)"
-                )
+                msg = "No Jira credentials — press Enter to set JIRA_EMAIL / JIRA_API_TOKEN"
+                note = "(saved to .env)"
+                if display_width(f" {msg} {note}") < w:
+                    msg = f"{msg} {note}"
+                else:
+                    self._safe_addstr(lay.rows_y + 1, 0, f" {note}", curses.A_DIM)
             elif state == "syncing":
                 started = self._jira_sync_started_mono
                 elapsed = int(time.monotonic() - started) if started is not None else 0

@@ -710,9 +710,12 @@ class DrawSmokeTests(unittest.TestCase):
         d = make_dash(client=False, issues=[])
         texts = draw_texts(d, 24, 80)
         self.assertEqual(d._jira_state(), "nocreds")
+        self.assertIn(" No Jira credentials — press Enter to set JIRA_EMAIL / JIRA_API_TOKEN", texts)
+        self.assertIn(" (saved to .env)", texts)
+        wide = draw_texts(d, 24, 120)
         self.assertIn(
             " No Jira credentials — press Enter to set JIRA_EMAIL / JIRA_API_TOKEN (saved to .env)",
-            texts)
+            wide)
         self.assertEqual(sum("JIRA_EMAIL" in t for t in texts), 1)
         self.assertTrue(texts[-1].startswith(" Enter=set credentials  S=settings  q=quit"))
         self.assertTrue(texts[-1].rstrip().endswith("?=help"))
