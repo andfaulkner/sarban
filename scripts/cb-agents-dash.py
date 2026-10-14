@@ -9856,6 +9856,8 @@ class Dashboard:
             | curses.BUTTON1_DOUBLE_CLICKED
         )
         if my == TITLE_Y:
+            return
+        if my == TABS_Y:
             span = self._jira_sort_span
             if bstate & click_mask and span and span[0] <= mx < span[1]:
                 self._jira_cycle_sort()
