@@ -8518,7 +8518,7 @@ class Dashboard:
                     self.search = _jira.clear_presets(self.search)
                     self._jira_remember_preset()
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_MOUSE:
@@ -8529,10 +8529,8 @@ class Dashboard:
                 if bstate & click_mask and my in row_of:
                     apply(flat[row_of[my]][0])
                     return
-            elif ch in (curses.KEY_DOWN, ord("j")):
-                sel = min(sel + 1, len(flat) - 1)
-            elif ch in (curses.KEY_UP, ord("k")):
-                sel = max(sel - 1, 0)
+            elif (nav := menu_nav(ch, sel, len(flat), room, vi=True)) is not None:
+                sel = nav
             elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l")):
                 apply(flat[sel][0])
                 return
@@ -9010,7 +9008,7 @@ class Dashboard:
                 seq = self._read_escape_seq()
                 if seq == "":
                     return None
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is None:
                     continue
                 ch = decoded
@@ -9890,7 +9888,7 @@ class Dashboard:
                         if self._jira_modal_confirm_discard(st):
                             return
                         continue
-                    decoded = self.decode_csi_key(seq)
+                    decoded = self.decode_escape_key(seq)
                     if decoded is None:
                         continue
                     ch = decoded
@@ -10892,11 +10890,7 @@ class Dashboard:
             elif ctrl_alt == 1:
                 ch = KEY_QUEUE_CLAUDE
             else:
-                decoded = self.decode_csi_key(seq)
-                if decoded is None:
-                    decoded = self.decode_csi_arrow(seq)
-                if decoded is None:
-                    decoded = self.decode_bare_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is None:
                     if re.match(r"\[\d", seq):
                         shown = seq.replace("\x1b", "ESC")
@@ -11870,7 +11864,7 @@ class Dashboard:
                     seq = self._read_escape_seq()
                     if seq == "":
                         return
-                    ch = self.decode_csi_key(seq) or ch
+                    ch = self.decode_escape_key(seq) or ch
                 self.flash_msg = ""
                 if ch in (curses.KEY_DOWN, ord("j")):
                     idx = min(idx + 1, len(nodes) - 1)
@@ -14444,7 +14438,7 @@ class Dashboard:
                 if seq == _PASTE_SEQ:
                     self._paste_buf = None
                     continue
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is None:
                     continue
                 ch = decoded
@@ -14608,7 +14602,7 @@ class Dashboard:
                     cursor = 0
                     fetch_query_at = time.monotonic()
                     continue
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is None:
                     continue
                 ch = decoded
@@ -16746,7 +16740,7 @@ class Dashboard:
                     query += text.splitlines()[0].strip() if text else ""
                     sel = 0
                     continue
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is None:
                     decoded = self.decode_csi_arrow(seq)
                 if decoded is not None:
@@ -16852,7 +16846,7 @@ class Dashboard:
                 seq = self._read_escape_seq()
                 if seq == "":
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_MOUSE:
@@ -17064,7 +17058,7 @@ class Dashboard:
                 seq = self._read_escape_seq()
                 if seq == "":
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch in (curses.KEY_DOWN, ord("j")):
@@ -17150,7 +17144,7 @@ class Dashboard:
                 seq = self._read_escape_seq()
                 if seq == "":
                     return None, None
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == 9:  # Tab
@@ -17245,7 +17239,7 @@ class Dashboard:
                 seq = self._read_escape_seq()
                 if seq == "":
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_DOWN:
@@ -17306,7 +17300,7 @@ class Dashboard:
                 seq = self._read_escape_seq()
                 if seq == "":
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_RIGHT:
@@ -17392,7 +17386,7 @@ class Dashboard:
                 if seq == "":
                     self._rebuild_rows()
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_DOWN:
@@ -17488,7 +17482,7 @@ class Dashboard:
                         sections, flat, cursor = rebuild(False)
                         continue
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_RIGHT:
@@ -17618,7 +17612,7 @@ class Dashboard:
                         filter_text = ""
                         continue
                     break
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_DOWN:
@@ -17682,7 +17676,7 @@ class Dashboard:
                 if seq == "":
                     self._rebuild_rows()
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             step = {curses.KEY_RIGHT: 1, 10: 1, curses.KEY_ENTER: 1,
@@ -17732,7 +17726,7 @@ class Dashboard:
                 if seq == "":
                     self._rebuild_rows()
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_DOWN:
@@ -17790,7 +17784,7 @@ class Dashboard:
                 if seq == "":
                     self._rebuild_rows()
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_DOWN:
@@ -17856,7 +17850,7 @@ class Dashboard:
                 seq = self._read_escape_seq()
                 if seq == "":
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_DOWN:
@@ -18198,7 +18192,7 @@ class Dashboard:
                 if seq == "":
                     self._rebuild_rows()
                     return
-                decoded = self.decode_csi_key(seq)
+                decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_DOWN:
