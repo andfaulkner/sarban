@@ -976,6 +976,13 @@ def detach_client(dbg=None):
         dbg(f"DETACH FAILED {exc!r}")
 
 
+def _write_all(fd, data):
+    """os.write until everything is out; a restored stash can exceed one write."""
+    view = memoryview(data)
+    while view:
+        view = view[os.write(fd, view):]
+
+
 def supervise(argv, cwd="", gate=None, debug_log="", child_env=None,
               capture=None):
     """Run `argv` (e.g. ["claude", "attach", <job>] or ["devin", "--resume",
@@ -1047,7 +1054,7 @@ def supervise(argv, cwd="", gate=None, debug_log="", child_env=None,
             if action[0] == "write":
                 os.write(stdout_fd, action[1])
             elif action[0] == "send":
-                os.write(master, action[1])
+                _write_all(master, action[1])
             elif action[0] in ("bounce", "quit", "detach"):
                 ending = action[0]
         return ending
@@ -1105,7 +1112,7 @@ def supervise(argv, cwd="", gate=None, debug_log="", child_env=None,
                     actions = gate.on_input(data, time.time())
                     dbg(f"IN  {data[:48]!r} {gate_state()}")
                     if actions is None:
-                        os.write(master, data)  # AttachGate: forward as-is
+                        _write_all(master, data)  # AttachGate: forward as-is
                     else:
                         # DevinGate settles a ← from the screen right here.
                         ending = apply(actions)
@@ -1350,17 +1357,21 @@ def main(argv=None):
                             debug_log=args.debug_log)
     if args.detached:
         parser.error("--detached needs --devin-tmux")
-    child_env, capture = None, None
+    child_env, capture, stash_dir = None, None, None
     if args.devin:
         if args.job_id or not devin_argv:
             parser.error("--devin takes no job id and needs the Devin "
                          "command after -- (e.g. -- devin --resume <id>)")
         in_tmux = bool(os.environ.get("TMUX_PANE") and shutil.which("tmux"))
         can_detach = args.tmux_detach and in_tmux
+        if in_tmux and stash_enabled():
+            stash_dir = tempfile.mkdtemp(prefix="cb-agents-stash-")
+            child_env = devin_child_env(stash_dir)
         child, gate = devin_argv, DevinGate(
             detach=bool(can_detach),
             shared=session_is_shared if can_detach else None,
             screen=pane_text if in_tmux else None,
+            stash_dir=stash_dir,
         )
     else:
         if not args.job_id:
@@ -1374,8 +1385,12 @@ def main(argv=None):
                 record_input=capture_input_from_env(),
             )
 
-    supervise(child, cwd=args.cwd, gate=gate, debug_log=args.debug_log,
-              child_env=child_env, capture=capture)
+    try:
+        supervise(child, cwd=args.cwd, gate=gate, debug_log=args.debug_log,
+                  child_env=child_env, capture=capture)
+    finally:
+        if stash_dir:
+            shutil.rmtree(stash_dir, ignore_errors=True)
     return 0
 
 
