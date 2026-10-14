@@ -78,8 +78,8 @@ text back with paste_chunks. Needs tmux too.
 Queued messages ("Press Enter to send queued messages now") count as the busy
 placeholder, so ← detaches there instead of being forwarded.
 Two more Claude Code behaviours are emulated on plain keys: backslash +
-Enter inserts a newline (Devin would submit it), and `?` on an empty prompt types
-/shortcuts + Enter (Devin would insert a literal "?").
+Enter inserts a newline (Devin would submit it), and `?` on an empty prompt
+types /shortcuts + Enter (Devin would insert a literal "?").
 
 Without tmux (no `tmux` binary, or the capture fails) the supervisor falls
 back to PROBING: it sends Ctrl-L and holds Devin's redraw until a

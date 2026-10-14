@@ -1122,6 +1122,51 @@ class DevinGatePasteTest(unittest.TestCase):
         self.assertIsNone(attach.chip_before_cursor("\u276d hello", (7, 0)))
 
 
+class DevinGateKeysTest(unittest.TestCase):
+    def _gate(self, *lines):
+        return attach.DevinGate(
+            screen=lambda: screen(*(lines or ("\u276d typed text",))))
+
+    def test_backslash_enter_in_one_read_becomes_newline(self):
+        self.assertEqual(self._gate().on_input(b"abc\\\r", 1.0),
+                         [("send", b"abc\n")])
+
+    def test_backslash_then_enter_in_next_read(self):
+        gate = self._gate()
+        gate.on_input(b"\\", 1.0)
+        self.assertEqual(gate.on_input(b"\r", 1.1), [("send", b"\x7f\n")])
+        self.assertEqual(gate.last_key, b"")
+
+    def test_plain_enter_and_non_adjacent_backslash_untouched(self):
+        gate = self._gate()
+        self.assertEqual(gate.on_input(b"abc\r", 1.0), [("send", b"abc\r")])
+        self.assertEqual(gate.on_input(b"\\x\r", 1.1), [("send", b"\\x\r")])
+
+    def test_paste_ending_in_backslash_does_not_arm_the_rewrite(self):
+        gate = self._gate()
+        gate.on_input(b"\\", 1.0)
+        gate.on_input(b"\x1b[200~ab\\\x1b[201~", 1.1)
+        self.assertEqual(gate.on_input(b"\r", 1.2), [("send", b"\r")])
+
+    def test_question_mark_on_empty_prompt_opens_shortcuts(self):
+        for line in (IDLE_LINE, BUSY_LINE):
+            self.assertEqual(self._gate(line).on_input(b"?", 1.0),
+                             [("send", b"/shortcuts\r")])
+
+    def test_question_mark_elsewhere_is_forwarded(self):
+        self.assertEqual(self._gate().on_input(b"?", 1.0), [("send", b"?")])
+        self.assertEqual(self._gate(IDLE_LINE).on_input(b"a?", 1.0),
+                         [("send", b"a?")])
+        self.assertEqual(attach.DevinGate().on_input(b"?", 1.0),
+                         [("send", b"?")])
+
+    def test_rewritten_enter_then_left_still_reaches_left_logic(self):
+        gate = self._gate()
+        gate.on_input(b"\\", 1.0)
+        self.assertEqual(gate.on_input(b"\r" + LEFT, 1.1),
+                         [("send", b"\x7f\n" + LEFT)])
+
+
 class ClipboardTextTest(unittest.TestCase):
     def _run(self, cmd):
         old = os.environ.get("CB_AGENTS_CLIPBOARD_CMD")
