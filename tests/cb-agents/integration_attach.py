@@ -647,8 +647,8 @@ def scenario_devin_tmux_keys():
         check("devin-tmux-keys: backslash+Enter inserts a newline",
               _wait_for(lambda: last_prompt() == "\u276d abc | ", 5), last_prompt())
         check("devin-tmux-keys: nothing was submitted", "SUBMITTED" not in pane())
-        tenv.tmux("send-keys", "-t", target, "C-u")
-        tenv.tmux("send-keys", "-t", target, "BSpace")
+        for key in ("C-u", "BSpace", "C-u"):
+            tenv.tmux("send-keys", "-t", target, key)
         check("devin-tmux-keys: prompt cleared",
               _wait_for(lambda: "Ask Devin" in last_prompt(), 5), last_prompt())
         tenv.tmux("send-keys", "-t", target, "-l", "?")
