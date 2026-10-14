@@ -1157,3 +1157,9 @@ Changed (`scripts/cb-agents-dash.py`): Settings › PRs gets a first "Slack revi
 Verified: `test_dash_prs.py` (`ReviewChannelPrefTests`, `ListSlackChannelsTests`, `PruneUnlistedChannelsTests`, fetch_all_prs prune), `test_dash_settings.py` (`ReviewChannelsScreenTests`, section row indices), `py_compile`. Not yet opened in a real terminal.
 
 Compromise: the directory only lists channels you are a member of (and not archived); other channels need `+`. A channel typed by hand that is not in that list is shown as `not in your Slack channel list`.
+
+## Status - 2026-10-14 - step: Settings menu type-to-filter
+
+Changed (`scripts/cb-agents-dash.py`): Settings (`S`) is fuzzy-searchable. Typing filters the rows (new pure `filter_settings_items(sections, query)` beside `fuzzy_rank`: subsequence match on "section label", so `jira` lists every Jira row, ranked with `fuzzy_rank` so `model` lands on "Claude Code model" rather than "Grouping modes in g cycle"). With a filter the menu is a flat list with a dim `Section ›` breadcrumb per row; empty filter keeps the sectioned layout. Enter runs the row and keeps the filter (values re-read as before); Backspace edits, Ctrl-U clears, paste appends; Esc clears the filter first and leaves on the second press; `q` leaves only while the filter is empty, otherwise it is typed. Row 2 shows ` > query  N match(es)`, footer switches per mode. Help rows for `S` mention "type to filter".
+
+Verified: `test_dash_settings.py` (`FilterSettingsItemsTests`, `SettingsFilterUiTests`; 30 OK), `test_dash_help_search.py`, `py_compile`. Pre-existing failures elsewhere in the vitest `cb-agents` project (`test_dash_devin.py` `--respect-workspace-trust`, `test_dash_group_picker.py` title click) fail identically on the base commit and are unrelated.
