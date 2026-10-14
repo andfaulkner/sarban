@@ -118,15 +118,15 @@ class ExpandTests(unittest.TestCase):
     def test_e_toggles_and_draws_rendered_description(self):
         d = make()
         base.draw_texts(d)
-        before = {k: y_of(d, k) for k in ("PAYM-1", "PAYM-3", "PAYM-6")}
+        before = {k: y_of(d, k) for k in ("PAYM-2", "PAYM-3", "PAYM-6")}
         d._handle_jira_key(ord("e"))
         self.assertEqual(d.jira_expanded, {"PAYM-2"})
         texts = base.draw_texts(d)
         self.assertIn("Context", texts)
         self.assertIn("bold", texts)
-        self.assertEqual(y_of(d, "PAYM-1"), before["PAYM-1"])
-        self.assertEqual(y_of(d, "PAYM-6"), before["PAYM-6"])
+        self.assertEqual(y_of(d, "PAYM-2"), before["PAYM-2"])
         self.assertGreater(y_of(d, "PAYM-3"), before["PAYM-3"])
+        self.assertGreater(y_of(d, "PAYM-6"), before["PAYM-6"])
         d._handle_jira_key(ord("e"))
         self.assertEqual(d.jira_expanded, set())
 
@@ -154,12 +154,12 @@ class ExpandTests(unittest.TestCase):
 
     def test_left_collapses_expanded_card_before_moving(self):
         d = make()
-        col = d.jira_col
         d._handle_jira_key(ord("e"))
         d._handle_jira_key(curses.KEY_LEFT)
-        self.assertEqual((d.jira_expanded, d.jira_col), (set(), col))
+        self.assertEqual((d.jira_expanded, d._jira_cursor_key()), (set(), "PAYM-2"))
         d._handle_jira_key(curses.KEY_LEFT)
-        self.assertEqual(d.jira_col, col - 1)
+        row = d._jira_cursor_row()
+        self.assertEqual((row.kind, row.group.id, row.group.folded), ("header", "progress", True))
 
     def test_expand_is_capped_at_twelve_lines_plus_hint(self):
         d = make(**{"PAYM-2": "\n".join("line %d" % i for i in range(30))})
@@ -167,8 +167,7 @@ class ExpandTests(unittest.TestCase):
         d._rebuild_rows()
         d._handle_jira_key(ord("e"))
         card = d._jira_cursor_card()
-        col_w = d._jira_layout(120)[0][0][2]
-        self.assertEqual(d._jira_card_height(card, col_w), 3 + 12 + 1)
+        self.assertEqual(d._jira_row_height(d._jira_cursor_row()), 1 + 12 + 1)
         texts = base.draw_texts(d)
         self.assertEqual(len([t for t in texts if re.match(r"line \d+$", t)]), 12)
         self.assertTrue(any("… (Enter for the full ticket)" in t for t in texts))
@@ -184,7 +183,7 @@ class ExpandTests(unittest.TestCase):
         d._handle_jira_key(ord("e"))
         d._jira_select_key("PAYM-5")
         texts = base.draw_texts(d, 14, 120)
-        self.assertGreater(d.jira_vscroll["progress"], 0)
+        self.assertGreater(d.jira_scroll, 0)
         self.assertTrue(any("PAYM-5" in t for t in texts))
 
     def test_click_on_description_toggles_without_opening(self):
