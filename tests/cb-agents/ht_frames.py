@@ -104,11 +104,14 @@ class Dash:
     def view(self) -> str:
         return sh("ht", "view", self.sid).stdout
 
-    def wait_synced(self, secs=25) -> bool:
+    def wait_synced(self, secs=25, marker="") -> bool:
         end = time.time() + secs
         while time.time() < end:
             t = self.view()
-            if SYNCED_RE.search(t) and "syncing" not in t:
+            if marker:
+                if marker in t:
+                    return True
+            elif SYNCED_RE.search(t) and "syncing" not in t:
                 return True
             time.sleep(0.5)
         return False
