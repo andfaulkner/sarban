@@ -1242,9 +1242,9 @@ Verified: `test_dash_menu_nav.py` (new: `MenuNavTests`, `DecodeEscapeKeyTests`, 
 
 Changed (`scripts/cb-agents-dash.py`): the Jobs tab's `sort:` / `group:` labels moved off the tabs row into two boxes attached to a new rule above the table, so the controls read as part of the table they describe; both are clickable and keyboard-focusable (`_view_focus`: ↑ from the first row, ←/→, Enter opens the picker and keeps focus, ↑ again reaches the models row). Sort has a picker modal of its own now (`_action_pick_sort_mode`, hotkeys 1-9/0, `SORT_MODE_DESCRIPTIONS`, `group` only while the Group column is shown). The three extra rows are paid only on the Jobs tab: `TableLayout` + `_layout()` select `JOBS_LAYOUT` (8 / 9 / 10) or `PLAIN_LAYOUT` (5 / 6 / 7) for PRs, Jira and the zombie view, and every drawer / hit-test uses `lay.header_y` / `lay.sep_y` / `lay.rows_y` instead of the module constants. The models row is drawn, and `_topbar_items` populated, only on the Jobs tab. Checklist entries: Top bar.
 
-Verified: `test_dash_sort_picker.py` (new, 9), `test_dash_view_focus.py` (new, 10 incl. Enter keeps focus on the box), `test_dash_jira.py` (models hidden on PRs / Jira, layout constants, mouse rows), `test_dash_group_picker.py`, `test_dash_jira_board.py`, `unit.test.ts`. Opened in a real terminal for the Jobs tab; the Jira tab was then frame-dumped for the redesign plan below.
+Verified: `test_dash_sort_picker.py` (new, 9), `test_dash_view_focus.py` (new, 10 incl. Enter keeps focus on the box), `test_dash_jira.py` (models hidden on PRs / Jira, layout constants, mouse rows), `test_dash_group_picker.py`, `test_dash_jira_board.py`, `unit.test.ts`. The Jira tab was frame-dumped afterwards for the redesign plan below (`tmp/jira-frame-dump.py`, local).
 
-Compromise: the Jobs table starts three rows lower than before (row 10), which costs three cards on an 80×24 terminal; the Jira redesign plan proposes its own layout rather than inheriting this one.
+Compromise: the Jobs table starts three rows lower than before (row 10), which costs three job rows on an 80×24 terminal; the Jira redesign plan proposes its own layout rather than inheriting this one.
 
 ## Status - 2026-10-14 - step: hold Devin output during the stash round-trip
 
