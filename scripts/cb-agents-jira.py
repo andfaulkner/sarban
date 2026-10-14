@@ -77,21 +77,53 @@ JIRA_BASE_FIELDS = [
 
 ROW_TYPE_GLYPH = {"Bug": "✹", "Epic": "◆", "Sub-task": "↳"}
 PRIORITY_MARK = {"Blocker": "!!!", "Critical": "!!", "Major": "!"}
-PRIORITY_MARK_TONE = {"Blocker": "red", "Critical": "red", "Major": "yellow"}
+PRIORITY_MARK_TONE = {"Blocker": "key.urgent", "Critical": "key.urgent", "Major": "key.major"}
 PRIORITY_LETTER = {"Blocker": "B", "Critical": "C", "Major": "M", "Minor": "m", "Trivial": "t"}
 PRIORITY_RANK = {"Blocker": 0, "Critical": 1, "Major": 2, "Standard": 3, "Minor": 4, "Trivial": 5}
 PRIORITY_RANK_UNKNOWN = 3
 PRIORITY_TONE = {
-    "Blocker": "red_bold", "Critical": "red_bold", "Major": "yellow", "Minor": "dim", "Trivial": "dim",
+    "Blocker": "key.urgent", "Critical": "key.urgent", "Major": "key.major",
+    "Minor": "key.low", "Trivial": "key.low",
 }
-PRIORITY_LETTER_TONE = {"B": "red", "C": "red", "M": "red", "m": "dim", "t": "dim"}
-TONE_ANSI = {
-    "bold": "1", "dim": "2", "red": "31", "red_bold": "1;31", "yellow": "33", "green": "32",
-    "underline": "4",
+PRIORITY_LETTER_TONE = {"B": "key.urgent", "C": "key.urgent", "M": "key.major",
+                        "m": "key.low", "t": "key.low"}
+
+
+class ToneStyle(NamedTuple):
+    color: str | None
+    bold: bool = False
+    dim: bool = False
+
+
+JIRA_TONES = {
+    "key.urgent": ToneStyle("red", bold=True), "key.major": ToneStyle("yellow"),
+    "key.low": ToneStyle(None, dim=True),
+    "ghost": ToneStyle(None, dim=True), "blocked": ToneStyle("red"),
+    "age.fresh": ToneStyle(None, dim=True), "age.old": ToneStyle("yellow"),
+    "age.stale": ToneStyle("red", bold=True),
+    "ci.pass": ToneStyle("green"), "ci.fail": ToneStyle("red"),
+    "ci.pending": ToneStyle("yellow"), "ci.merged": ToneStyle(None, dim=True),
+    "watch": ToneStyle(None, dim=True), "muted": ToneStyle(None, dim=True),
+    "emphasis": ToneStyle(None, bold=True),
+    "underline": ToneStyle(None),
+    "sync.warn": ToneStyle("yellow"),
 }
+_SGR_COLOR = {"red": "31", "yellow": "33", "green": "32"}
+
+
+def _sgr(name, style):
+    if name == "underline":
+        return "4"
+    codes = (["1"] if style.bold else []) + (["2"] if style.dim else [])
+    if style.color:
+        codes.append(_SGR_COLOR[style.color])
+    return ";".join(codes)
+
+
+TONE_ANSI = {name: _sgr(name, style) for name, style in JIRA_TONES.items()}
 PRESET_PREFIXES = ("proj:", "sprint:", "type:", "is:")
 FILTER_TOKEN_PREFIXES = ("type", "pri", "label", "proj", "sprint", "pr", "job", "flag", "is")
-PR_GLYPH_TONES = (("✓", "green"), ("✗", "red"), ("●", "yellow"), ("⇡", "dim"))
+PR_GLYPH_TONES = (("✓", "ci.pass"), ("✗", "ci.fail"), ("●", "ci.pending"), ("⇡", "ci.merged"))
 
 DEFAULT_COLUMNS = [
     {"id": "progress", "title": "In Progress", "statuses": ["In Progress", "In Development"]},
@@ -996,7 +1028,7 @@ _INLINE_RE = re.compile(
     r"|(?P<url>\[((?:https?|mailto):[^\]]+)\])"
     r"|(?P<color>\{color(?::[^}]*)?\})"
 )
-_INLINE_STYLES = (("bold", 2, "bold"), ("mono", 4, "dim"), ("link", 6, "underline"),
+_INLINE_STYLES = (("bold", 2, "emphasis"), ("mono", 4, "muted"), ("link", 6, "underline"),
                   ("url", 8, "underline"))
 
 
@@ -1070,7 +1102,7 @@ def _wrap_segments(segments, width):
 
 def _code_rows(raw, width):
     inner = max(1, width - 2)
-    chars = [(ch, "dim") for ch in raw]
+    chars = [(ch, "muted") for ch in raw]
     rows = []
     start = 0
     while True:
@@ -1081,7 +1113,7 @@ def _code_rows(raw, width):
                 break
             cols += cw
             i += 1
-        rows.append([("  " + "".join(c for c, _ in chars[start:i]), "dim")])
+        rows.append([("  " + "".join(c for c, _ in chars[start:i]), "muted")])
         if i >= len(chars):
             return rows
         start = i
@@ -1094,7 +1126,7 @@ def _is_blank(line):
 def render_wiki_lines(text, width):
     width = max(1, width)
     if not isinstance(text, str) or not text.strip():
-        return [[("(no description)", "dim")]]
+        return [[("(no description)", "muted")]]
     out = []
     block = None
     for raw in text.replace("\r\n", "\n").replace("\r", "\n").split("\n"):
@@ -1121,9 +1153,9 @@ def render_wiki_lines(text, width):
         heading = _HEADING_RE.match(rest)
         if heading:
             plain = "".join(t for t, _ in _inline_segments(heading.group(1)))
-            out.extend(_wrap_segments([(plain, "bold")], width))
+            out.extend(_wrap_segments([(plain, "emphasis")], width))
         elif _RULE_RE.match(rest):
-            out.append([("─" * width, "dim")])
+            out.append([("─" * width, "muted")])
         else:
             marker = _LIST_RE.match(rest)
             segments = _inline_segments(rest[marker.end():] if marker else rest)
@@ -1137,7 +1169,7 @@ def render_wiki_lines(text, width):
         lines.append(line)
     while lines and _is_blank(lines[-1]):
         lines.pop()
-    return lines or [[("(no description)", "dim")]]
+    return lines or [[("(no description)", "muted")]]
 
 
 # ── Columns ─────────────────────────────────────────────────────────────────
@@ -1530,11 +1562,9 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
 # ── Card rendering ──────────────────────────────────────────────────────────
 
 def cell_width(ch):
-    if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf"):
+    if unicodedata.combining(ch) or unicodedata.category(ch) in ("Mn", "Me", "Cf", "Cc"):
         return 0
-    if unicodedata.east_asian_width(ch) in ("W", "F") or ord(ch) >= 0x1F300:
-        return 2
-    return 1
+    return 2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
 
 
 def text_width(text):
@@ -1598,14 +1628,14 @@ def is_stale(card, now, stale_days=JIRA_STALE_DAYS):
 
 def age_tone(updated, now, stale=False):
     if stale:
-        return "red"
+        return "age.stale"
     then = parse_jira_time(updated)
     if then is None:
         return ""
     age = _now_value(now) - then
     if age < 2 * 86400:
-        return "dim"
-    return "yellow" if age > 7 * 86400 else ""
+        return "age.fresh"
+    return "age.old" if age > 7 * 86400 else ""
 
 
 def _pr_tone(label):
@@ -1789,14 +1819,14 @@ def _ci_glyph(label):
     return next((glyph for glyph, _tone in PR_GLYPH_TONES if glyph in label), "")
 
 
-def links_cell(links, col_id, width):
+def links_cell(links, width):
     links = links or {}
     prs = links.get("prs") or []
     jobs = links.get("jobs", 0)
     jobs_part = None
     if jobs > 0:
         blocked = links.get("blocked", 0) > 0
-        jobs_part = ("⚙%d%s" % (jobs, "!" if blocked else ""), "red" if blocked else "")
+        jobs_part = ("⚙%d%s" % (jobs, "!" if blocked else ""), "blocked" if blocked else "")
     parts = []
     if prs:
         label = prs[0][0]
@@ -1808,8 +1838,6 @@ def links_cell(links, col_id, width):
             parts.append((fit(label, room).rstrip() if text_width(label) > room else label, tone))
     if jobs_part:
         parts.append(((" " if parts else "") + jobs_part[0], jobs_part[1]))
-    elif not parts and col_id == "review":
-        parts.append(("no PR", "dim"))
     return _fit_segments(parts, width)
 
 
@@ -1827,36 +1855,50 @@ def _truncate_cells(text, width):
     return out + "…", text[len(out):]
 
 
-def summary_split(card, width):
+def _wrap_cut(text, room):
+    """Index of the last space that leaves `text[:index]` within `room` cells, or None."""
+    cut = None
+    used = 0
+    for i, ch in enumerate(text):
+        if ch == " " and i > 0:
+            cut = i
+        used += cell_width(ch)
+        if used > room:
+            break
+    else:
+        return None
+    return cut
+
+
+def summary_split(card, width, wrap=False):
     summary = card.get("summary", "")
     ghost = card.get("ghost")
-    ghost_text = " ↷ " + first_name(_ghost_label(ghost)) if ghost else ""
-    room = max(0, width - text_width(ghost_text))
+    mandatory = []
+    if ghost:
+        mandatory.append((" ↷ " + first_name(_ghost_label(ghost)), "ghost"))
+    if card.get("watched") and not card.get("mine"):
+        who = first_name((card.get("assignee") or {}).get("displayName")) or "unassigned"
+        mandatory.append((" @" + who, "watch"))
+    room = max(0, width - sum(text_width(t) for t, _ in mandatory))
     shown, remainder = _truncate_cells(summary, room)
-    segments = [(shown, "")]
-    used = text_width(shown)
-    if ghost_text:
-        segments.append((ghost_text, "dim"))
-        used += text_width(ghost_text)
-    if not remainder:
-        optional = []
-        if card.get("watched") and not card.get("mine"):
-            who = first_name((card.get("assignee") or {}).get("displayName")) or "unassigned"
-            optional.append(" @" + who)
-        if card.get("col") == "blocked" and card.get("status"):
-            optional.append(" · " + card["status"])
-        for text in optional:
-            if used + text_width(text) <= width:
-                segments.append((text, "dim"))
-                used += text_width(text)
+    if wrap and remainder:
+        cut = _wrap_cut(summary, room)
+        if cut:
+            shown, remainder = summary[:cut].rstrip(), summary[cut:].lstrip()
+    segments = [(shown, "")] + mandatory
+    used = text_width(shown) + sum(text_width(t) for t, _ in mandatory)
+    if not remainder and card.get("col") == "blocked" and card.get("status"):
+        text = " · " + card["status"]
+        if used + text_width(text) <= width:
+            segments.append((text, "muted"))
     return SummarySplit(_fit_segments(segments, width), remainder)
 
 
 def _dimmed(segments):
-    return [(text, "dim" if text.strip() else tone) for text, tone in segments]
+    return [(text, "ghost" if text.strip() else tone) for text, tone in segments]
 
 
-def row_segments(row, layout, selected=False, now=None, stale_days=JIRA_STALE_DAYS):
+def row_segments(row, layout, selected=False, now=None, stale_days=JIRA_STALE_DAYS, wrap=False):
     now = _now_value(now)
     card = row.card
     ghost = bool(card.get("ghost"))
@@ -1865,13 +1907,13 @@ def row_segments(row, layout, selected=False, now=None, stale_days=JIRA_STALE_DA
     cells = [
         (0, [(mark + ("●" if selected else " "), "")], MK_W),
         (layout.key_x, [(card.get("key", ""),
-                         "dim" if ghost else PRIORITY_TONE.get(card.get("priority"), ""))],
+                         "ghost" if ghost else PRIORITY_TONE.get(card.get("priority"), ""))],
          layout.key_w),
-        (layout.summary_x, summary_split(card, layout.summary_w).segments, layout.summary_w),
+        (layout.summary_x, summary_split(card, layout.summary_w, wrap).segments, layout.summary_w),
     ]
     glyph = ROW_TYPE_GLYPH.get(card.get("type"), "")
     prio_text, prio_tone = (
-        ("⚑", "red") if card.get("flagged")
+        ("⚑", "blocked") if card.get("flagged")
         else (PRIORITY_MARK.get(card.get("priority"), ""),
               PRIORITY_MARK_TONE.get(card.get("priority"), "")))
     if layout.tp_merged:
@@ -1885,7 +1927,7 @@ def row_segments(row, layout, selected=False, now=None, stale_days=JIRA_STALE_DA
         text = ("◷" if stale else "") + age
         cells.append((layout.age_x, [(" " * (AGE_W - text_width(text)), ""),
                                      (text, age_tone(card.get("updated"), now, stale))], AGE_W))
-    cells.append((layout.links_x, links_cell(card.get("links"), card.get("col"), layout.links_w),
+    cells.append((layout.links_x, links_cell(card.get("links"), layout.links_w),
                   layout.links_w))
     out, pos = [], 0
     for x, segments, cw in sorted(cells, key=lambda c: c[0]):
@@ -1899,10 +1941,10 @@ def row_segments(row, layout, selected=False, now=None, stale_days=JIRA_STALE_DA
 
 
 def header_segments(group, width):
-    segments = [("▸ " if group.folded else "▾ ", ""), (group.title, "bold"),
+    segments = [("▸ " if group.folded else "▾ ", ""), (group.title, "emphasis"),
                 (" (%d)" % len(group.cards), "")]
     for fact in group.facts:
-        segments.append(("  · " + fact, "dim"))
+        segments.append(("  · " + fact, "muted"))
     if group.folded and group.tier_count:
         segments.append(("  🔥 %d" % group.tier_count, ""))
     return _merge_segments(_fit_segments(segments, width - 1))
@@ -1921,7 +1963,7 @@ def line2_segments(card, layout, remainder=""):
     if meta:
         text += (" · " if remainder else "") + " · ".join(meta)
     room = layout.width - 1 - layout.summary_x
-    return _merge_segments([(" " * layout.summary_x, "")] + _fit_segments([(text, "dim")], room))
+    return _merge_segments([(" " * layout.summary_x, "")] + _fit_segments([(text, "muted")], room))
 
 
 def _osc8(url, text):
@@ -1950,7 +1992,7 @@ def format_board_plain(board, hyperlinks=False, now=None, ansi=False, stale_days
             key = card["key"]
             ghost = card.get("ghost")
             shown = _osc8(card.get("url", ""), key) if hyperlinks else key
-            key_tone = "dim" if ghost else PRIORITY_TONE.get(card.get("priority"), "")
+            key_tone = "ghost" if ghost else PRIORITY_TONE.get(card.get("priority"), "")
             pad = " " * max(0, 12 - len(key))
             badge = "[%s] " % card["status_badge"] if card.get("status_badge") else ""
             priority = card.get("priority") or ""
@@ -1960,7 +2002,7 @@ def format_board_plain(board, hyperlinks=False, now=None, ansi=False, stale_days
             stale = is_stale(card, now, stale_days)
             age_cell = " " * max(0, 4 - len(age)) + paint(age, age_tone(card.get("updated"), now, stale))
             if ansi and stale:
-                age_cell += " " + paint("◷", "red")
+                age_cell += " " + paint("◷", "age.stale")
             row = "  %s%s  %s %s%s %s  %s%s" % (
                 paint(shown, key_tone), pad, (card.get("type") or "").ljust(8),
                 paint(priority, prio_tone), " " * max(0, 9 - len(priority)),
@@ -1973,7 +2015,7 @@ def format_board_plain(board, hyperlinks=False, now=None, ansi=False, stale_days
             if links.get("jobs", 0) > 0:
                 row += "  jobs:%d" % links["jobs"]
             if ghost:
-                row += " " + paint("↷ " + _ghost_label(ghost), "dim")
+                row += " " + paint("↷ " + _ghost_label(ghost), "ghost")
             rows.append(row)
         sections.append("\n".join(rows))
     return "\n\n".join(sections)
