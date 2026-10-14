@@ -5271,13 +5271,30 @@ workspace_env_path = _helper.workspace_env_path
 _env_value = _helper.env_value
 
 
-def review_channel_config():
-    """(channels, slack_user_id); process env beats .env."""
-    channels = [
-        c.strip().lstrip("#").strip()
-        for c in _env_value("CB_AGENTS_REVIEW_CHANNELS").split(",")
-    ]
-    return [c for c in channels if c], _env_value("slack_user_id")
+REVIEW_CHANNELS_PREF = "review_channels"
+
+
+def normalize_review_channels(raw):
+    """Channel names (no '#') or IDs, blanks dropped, deduped keeping order."""
+    out = []
+    for c in raw:
+        name = str(c).strip().lstrip("#").strip()
+        if name and name not in out:
+            out.append(name)
+    return out
+
+
+def env_review_channels():
+    return normalize_review_channels(_env_value("CB_AGENTS_REVIEW_CHANNELS").split(","))
+
+
+def review_channel_config(prefs=None):
+    """(channels, slack_user_id). The review_channels dash pref wins when it is a list
+    (an empty list means none); otherwise CB_AGENTS_REVIEW_CHANNELS (process env, then .env)."""
+    prefs = _load_dash_prefs() if prefs is None else prefs
+    stored = prefs.get(REVIEW_CHANNELS_PREF)
+    channels = normalize_review_channels(stored) if isinstance(stored, list) else env_review_channels()
+    return channels, _env_value("slack_user_id")
 
 
 def _claude_credentials_json(runner=None, credentials_path=None):
@@ -5395,6 +5412,17 @@ def save_review_store(store, path=None, now=None, live_urls=None):
             pass
 
 
+def prune_unlisted_channels(store, channels):
+    """Drop sync state, requests and threads from channels no longer configured, so a
+    channel removed in Settings stops feeding "Assigned to me" on the next fetch."""
+    keep = set(channels)
+    store["channels"] = {k: v for k, v in store["channels"].items() if k in keep}
+    for key in ("requests", "threads"):
+        store[key] = {
+            url: v for url, v in store[key].items() if v.get("channel") in keep
+        }
+
+
 def slack_api_get(method, params, token, timeout=15):
     req = urllib.request.Request(
         f"{SLACK_API_URL}{method}?{urllib.parse.urlencode(params)}",
@@ -5426,6 +5454,32 @@ def _slack_call(store, api_get, method, params, token):
     if team_id:
         params = {**params, "team_id": team_id}
     return api_get(method, params, token)
+
+
+def list_slack_channels(store, token, api_get=slack_api_get):
+    """(channels, err): [{"name", "id", "is_private"}] for every channel the user is in,
+    sorted by name. A non-ok page returns ([], error)."""
+    found, cursor = [], ""
+    for _ in range(SLACK_CONVERSATIONS_MAX_PAGES):
+        params = {
+            "types": "public_channel,private_channel", "exclude_archived": "true",
+            "limit": 1000,
+        }
+        if cursor:
+            params["cursor"] = cursor
+        data = _slack_call(store, api_get, "users.conversations", params, token)
+        if not data.get("ok"):
+            return [], str(data.get("error") or "slack error")
+        for chan in data.get("channels") or []:
+            found.append({
+                "name": chan.get("name") or chan.get("id") or "",
+                "id": chan.get("id") or "",
+                "is_private": bool(chan.get("is_private")),
+            })
+        cursor = (data.get("response_metadata") or {}).get("next_cursor") or ""
+        if not cursor:
+            break
+    return sorted(found, key=lambda c: c["name"].lower()), ""
 
 
 def _ensure_identity(store, token, user_id, api_get):
@@ -5781,6 +5835,7 @@ def fetch_all_prs():
     try:
         now = datetime.datetime.now(datetime.timezone.utc)
         store = load_review_store()
+        prune_unlisted_channels(store, channels)
         token, slack_err = slack_token(now)
         if token:
             slack_err = sync_slack_requests(store, channels, token, user_id, now)
@@ -16307,6 +16362,8 @@ class Dashboard:
                  self._settings_devin_model_value),
             ]),
             ("PRs", [
+                ("Slack review channels", self._settings_review_channels,
+                 self._settings_review_channels_value),
                 ("Min PR link confidence", self._settings_pr_confidence),
                 ("Repo abbreviations", self._settings_repo_abbrevs),
             ]),
@@ -17127,6 +17184,141 @@ class Dashboard:
             elif 32 <= ch < 127:
                 filter_text += chr(ch)
                 sections, flat, cursor = rebuild(False)
+
+    def _settings_review_channels_value(self):
+        prefs = _load_dash_prefs()
+        channels, _ = review_channel_config(prefs)
+        text = ", ".join(channels) or "none"
+        if not isinstance(prefs.get(REVIEW_CHANNELS_PREF), list):
+            text += " (from .env)"
+        return text[:60]
+
+    def _fetch_slack_channel_dir(self):
+        token, err = slack_token()
+        if not token:
+            return [], err
+        return list_slack_channels(load_review_store(), token)
+
+    def _settings_review_channels(self):
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        selected = list(review_channel_config()[0])
+        filter_text = ""
+        cursor = 0
+        changed = False
+
+        def save():
+            prefs = _load_dash_prefs()
+            prefs[REVIEW_CHANNELS_PREF] = selected
+            _save_dash_prefs(prefs)
+
+        while True:
+            if getattr(self, "_slack_channel_dir", None) is None:
+                self.scr.erase()
+                self._safe_addstr(0, 0, " Slack review channels", curses.A_BOLD)
+                self._safe_addstr(2, 1, "Loading Slack channels…", dim)
+                self.scr.refresh()
+                self._slack_channel_dir = self._fetch_slack_channel_dir()
+            directory, dir_err = self._slack_channel_dir
+            by_name = {c["name"]: c for c in directory}
+            by_id = {c["id"]: c for c in directory}
+            needle = filter_text.lower()
+
+            def matches(name, cid=""):
+                return needle in name.lower() or needle in cid.lower()
+
+            rows = []
+            for name in selected:
+                info = by_name.get(name) or by_id.get(name)
+                if matches(name, info["id"] if info else ""):
+                    rows.append((name, True, info))
+            for info in directory:
+                if (info["name"] not in selected and info["id"] not in selected
+                        and matches(info["name"], info["id"])):
+                    rows.append((info["name"], False, info))
+            cursor = max(0, min(cursor, len(rows) - 1))
+
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Slack review channels", curses.A_BOLD)
+            if filter_text:
+                self._safe_addstr(1, 0, f" filter: {filter_text}")
+            else:
+                self._safe_addstr(1, 0, " filter: (type to filter)", dim)
+            self._safe_addstr(2, 0, "─" * min(w, 50), curses.A_DIM)
+            avail = max(1, h - 5)
+            scroll = max(0, cursor - avail + 1)
+            for vi, (name, checked, info) in enumerate(rows[scroll:scroll + avail]):
+                i = scroll + vi
+                label = f" [{'✓' if checked else ' '}] {name} "
+                self._safe_addstr(
+                    3 + vi, 0, label, curses.A_REVERSE if i == cursor else 0,
+                )
+                if info:
+                    note = info["id"] + (" private" if info["is_private"] else "")
+                elif not dir_err:
+                    note = "not in your Slack channel list"
+                else:
+                    note = ""
+                if note:
+                    self._safe_addstr(3 + vi, len(label) + 1, note, dim)
+            if dir_err:
+                status = f" slack: {dir_err}"
+            else:
+                status = f" {len(selected)} selected · {len(directory)} channels from Slack"
+            self._safe_addstr(h - 2, 0, status, dim)
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=navigate  Space/Enter=toggle  type=filter  +=add by name/ID"
+                "  Ctrl-R=refetch  Esc=back",
+                dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    if filter_text:
+                        filter_text = ""
+                        continue
+                    break
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_DOWN:
+                cursor = min(cursor + 1, len(rows) - 1)
+            elif ch == curses.KEY_UP:
+                cursor = max(cursor - 1, 0)
+            elif ch == curses.KEY_HOME:
+                cursor = 0
+            elif ch == curses.KEY_END:
+                cursor = len(rows) - 1
+            elif ch == 18:
+                self._slack_channel_dir = None
+            elif ch in (10, curses.KEY_ENTER, ord(" ")):
+                if rows:
+                    name, checked, _info = rows[cursor]
+                    if checked:
+                        selected.remove(name)
+                    else:
+                        selected.append(name)
+                    save()
+                    changed = True
+            elif ch == ord("+"):
+                entered = self._input_prompt("Slack channel name (no #) or ID")
+                for name in normalize_review_channels([entered or ""]):
+                    if name not in selected:
+                        selected.append(name)
+                        save()
+                        changed = True
+            elif ch in (curses.KEY_BACKSPACE, 127, 8):
+                filter_text = filter_text[:-1]
+            elif 32 < ch < 127:
+                filter_text += chr(ch)
+        if changed:
+            self.flash_msg = f"Slack review channels: {', '.join(selected) or 'none'}"
+            self._fetch_prs(announce=True)
 
     PR_CONFIDENCE_HELP = {
         "any": "every link, including Jira-key suggestions (?) and transcript guesses (~)",
