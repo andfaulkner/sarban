@@ -308,6 +308,13 @@ def age_text(iso_or_epoch, now):
     return "%dd" % (delta // 86400)
 
 
+def rel_text(prefix, iso_or_epoch, now):
+    age = age_text(iso_or_epoch, now)
+    if not age:
+        return ""
+    return "%s now" % prefix if age == "now" else "%s %s ago" % (prefix, age)
+
+
 def _now_value(now):
     if now is None:
         return time.time()
@@ -1279,6 +1286,7 @@ def _haystack(card):
         card.get("key", ""), card.get("summary", ""), " ".join(card.get("labels") or []),
         card.get("status", ""), card.get("type", ""), card.get("priority", ""),
         card.get("project", ""), assignee.get("displayName", ""),
+        (card.get("reporter") or {}).get("displayName", ""),
         sprint.get("name", ""), parent.get("key", ""),
     ]
     return " ".join(parts).lower()
@@ -1733,6 +1741,10 @@ class RowLayout(NamedTuple):
     links_x: int | None
     links_w: int
     compact_links: bool
+    prio_w: int
+    reporter_x: int | None
+    filed_x: int | None
+    meta_inline: bool
 
 
 class SummarySplit(NamedTuple):
@@ -1742,6 +1754,10 @@ class SummarySplit(NamedTuple):
 
 MK_W = 3
 AGE_W = 5
+JIRA_META_INLINE_MIN = 130
+PRIO_NAME_W = 10
+REPORTER_W = 10
+FILED_W = AGE_W
 COMPACT_LINKS_W = 8
 
 
@@ -1793,6 +1809,17 @@ def row_layout(width, key_w):
     key_x = 4
     summary_x = key_x + key_w + 2
     right = width - 1
+    if width >= JIRA_META_INLINE_MIN:
+        links_w = 16
+        links_x = right - links_w
+        age_x = links_x - 7
+        filed_x = age_x - 7
+        reporter_x = filed_x - (REPORTER_W + 2)
+        prio_x = reporter_x - (PRIO_NAME_W + 2)
+        type_x = prio_x - 2
+        return RowLayout(width, key_w, key_x, summary_x, type_x - 1 - summary_x, type_x, prio_x,
+                         False, age_x, links_x, links_w, False, PRIO_NAME_W, reporter_x,
+                         filed_x, True)
     if width >= 72:
         links_w = 16 if width >= 100 else 14
         links_x = right - links_w
@@ -1800,16 +1827,16 @@ def row_layout(width, key_w):
         prio_x = age_x - 4
         type_x = prio_x - 2
         return RowLayout(width, key_w, key_x, summary_x, type_x - 1 - summary_x, type_x, prio_x,
-                         False, age_x, links_x, links_w, False)
+                         False, age_x, links_x, links_w, False, 3, None, None, False)
     if width >= 56:
         links_x = right - COMPACT_LINKS_W
         age_x = links_x - 6
         type_x = age_x - 5
         return RowLayout(width, key_w, key_x, summary_x, type_x - 1 - summary_x, type_x, type_x,
-                         True, age_x, links_x, COMPACT_LINKS_W, True)
+                         True, age_x, links_x, COMPACT_LINKS_W, True, 3, None, None, False)
     links_x = right - COMPACT_LINKS_W
     return RowLayout(width, key_w, key_x, summary_x, max(0, links_x - 2 - summary_x), None, None,
-                     False, None, links_x, COMPACT_LINKS_W, True)
+                     False, None, links_x, COMPACT_LINKS_W, True, 3, None, None, False)
 
 
 def _ci_glyph(label):
@@ -1916,8 +1943,18 @@ def row_segments(row, layout, selected=False, now=None, stale_days=JIRA_STALE_DA
     if layout.tp_merged:
         cells.append((layout.type_x, [(glyph, ""), (prio_text, prio_tone)], 4))
     elif layout.type_x is not None:
+        if layout.meta_inline:
+            name = card.get("priority") or ""
+            prio_text, prio_tone = (
+                (fit("⚑ " + name, PRIO_NAME_W), "blocked") if card.get("flagged")
+                else (name, PRIORITY_MARK_TONE.get(card.get("priority"), "")))
+            reporter = first_name((card.get("reporter") or {}).get("displayName"))
+            cells.append((layout.reporter_x, [(fit(reporter, REPORTER_W), "")], REPORTER_W))
+            filed = age_text(card.get("created"), now)
+            cells.append((layout.filed_x, [(" " * (FILED_W - text_width(filed)), ""),
+                                           (filed, "muted")], FILED_W))
         cells.append((layout.type_x, [(glyph or " ", "")], 1))
-        cells.append((layout.prio_x, [(prio_text, prio_tone)], 3))
+        cells.append((layout.prio_x, [(prio_text, prio_tone)], layout.prio_w))
     if layout.age_x is not None:
         stale = is_stale(card, now, stale_days)
         age = age_text(card.get("updated"), now)
@@ -1947,8 +1984,15 @@ def header_segments(group, width):
     return _merge_segments(_fit_segments(segments, width - 1))
 
 
-def line2_segments(card, layout, remainder=""):
+def line2_segments(card, layout, remainder="", now=None):
+    now = _now_value(now)
     meta = []
+    if not layout.meta_inline:
+        reporter = (card.get("reporter") or {}).get("displayName")
+        meta.extend(part for part in (
+            card.get("priority"), reporter, rel_text("filed", card.get("created"), now),
+            rel_text("updated", card.get("updated"), now) if layout.age_x is None else "",
+        ) if part)
     sprint = card.get("sprint")
     if sprint and sprint.get("name"):
         meta.append(sprint["name"])
@@ -1990,7 +2034,9 @@ def _summary_need(card):
 
 def _unlimited_layout(cards, key_w):
     need = max((_summary_need(c) for c in cards), default=0)
-    width = max(100, 4 + key_w + 2 + need + 33)
+    probe = row_layout(JIRA_META_INLINE_MIN, key_w)
+    extra = probe.width - probe.summary_x - probe.summary_w
+    width = max(JIRA_META_INLINE_MIN, probe.summary_x + need + extra)
     layout = row_layout(width, key_w)
     assert layout.summary_w >= need
     return layout
@@ -2024,6 +2070,10 @@ def format_list_plain(groups, key_w, width=None, hyperlinks=False, ansi=False, n
                         segs[n] = (text.replace(card["key"], _osc8(card.get("url", ""), card["key"]), 1), tone)
                         break
             rows.append("".join(paint(text, tone) for text, tone in _rstrip_segments(segs)))
+            if not layout.meta_inline:
+                line2 = _rstrip_segments(line2_segments(card, layout, "", now))
+                if "".join(t for t, _ in line2).strip():
+                    rows.append("".join(paint(text, tone) for text, tone in line2))
         sections.append("\n".join(rows))
     return "\n\n".join(sections)
 
