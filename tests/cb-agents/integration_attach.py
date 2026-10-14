@@ -53,9 +53,15 @@ Devin prompt stash (Ctrl-S, inner supervisor in a private tmux server):
                        the empty prompt restores the draft; the stash temp
                        dir is gone after the session ends.
 
+Devin paste-again-to-expand (same tmux setup):
+
+16. devin-tmux-paste-expand: a 12-line bracketed paste collapses into the
+                       chip, pasting it again expands it in place; the same
+                       with Devin's own Ctrl-V (clipboard read from a file).
+
 Startup capture:
 
-16. capture: the claude-attach scenarios leave startup captures (raw
+17. capture: the claude-attach scenarios leave startup captures (raw
              output, input timings, PTY-size meta) in a scratch dir; Devin
              sessions leave none.
 
@@ -668,6 +674,63 @@ def scenario_devin_tmux_stash():
         tenv.close()
 
 
+def scenario_devin_tmux_paste_expand():
+    if not shutil.which("tmux"):
+        print("SKIP: tmux not installed")
+        return
+    tenv = TmuxEnv(busy=False)
+    clip = os.path.join(tenv.cwd, "clipboard.txt")
+    block = "\n".join(f"a{n}" for n in range(1, 13)) + "\n"
+    Path(clip).write_text(block)
+    tenv.env.update({
+        "FAKE_DEVIN_PROMPT_LINE": "1",
+        "FAKE_DEVIN_CLIPBOARD_FILE": clip,
+        "CB_AGENTS_CLIPBOARD_CMD": f"cat {clip}",
+    })
+    sid = "fake-session"
+    name = "devin-" + sid
+    expanded = " | ".join(f"a{n}" for n in range(1, 13))
+
+    def pane():
+        return tenv.tmux("capture-pane", "-p", "-J", "-t", "=" + name + ":").stdout
+
+    def last_prompt():
+        lines = [ln for ln in pane().splitlines() if ln.startswith("\u276d")]
+        return lines[-1] if lines else ""
+
+    def paste():
+        tenv.tmux("load-buffer", clip)
+        tenv.tmux("paste-buffer", "-p", "-r", "-t", "=" + name + ":")
+
+    try:
+        import shlex
+        inner = [sys.executable, str(SUPERVISOR), "--devin", "--tmux-detach",
+                 "--cwd", tenv.cwd, "--", *tenv.fake_cmd(sid)]
+        created = tenv.tmux("new-session", "-d", "-s", name, "-x", "100",
+                            "-y", "30",
+                            *sum((["-e", f"{k}={v}"] for k, v in tenv.env.items()), []),
+                            shlex.join(inner))
+        check("devin-tmux-paste-expand: session created",
+              created.returncode == 0, created.stderr)
+        check("devin-tmux-paste-expand: idle placeholder painted",
+              _wait_for(lambda: "Ask Devin" in last_prompt(), 10), last_prompt())
+        for label, trigger in (("bracketed", paste),
+                               ("ctrl-v", lambda: tenv.tmux("send-keys", "-t", "=" + name + ":", "C-v"))):
+            trigger()
+            check(f"devin-tmux-paste-expand: {label} paste collapses to a chip",
+                  _wait_for(lambda: "[Pasted text #" in last_prompt(), 5), last_prompt())
+            trigger()
+            check(f"devin-tmux-paste-expand: {label} repeat expands the chip",
+                  _wait_for(lambda: expanded in last_prompt()
+                            and "[Pasted text" not in last_prompt(), 5),
+                  last_prompt())
+            tenv.tmux("send-keys", "-t", "=" + name + ":", "C-u")
+            tenv.tmux("send-keys", "-t", "=" + name + ":", "BSpace")
+            _wait_for(lambda: "Ask Devin" in last_prompt(), 5)
+    finally:
+        tenv.close()
+
+
 def main():
     for fn in (scenario_bounce, scenario_sticky, scenario_fallback,
                scenario_editing, scenario_detach, scenario_passthru,
@@ -675,10 +738,11 @@ def main():
                scenario_devin_history, scenario_devin_busy,
                scenario_devin_sticky, scenario_devin_exit,
                scenario_devin_tmux_detach, scenario_devin_tmux_adopt,
-               scenario_devin_tmux_stash):
+               scenario_devin_tmux_stash,
+               scenario_devin_tmux_paste_expand):
         print(f"--- {fn.__name__} ---")
         fn()
-    # 16. capture: every claude-attach scenario above left a startup
+    # 17. capture: every claude-attach scenario above left a startup
     #     capture (raw output, input timings, PTY-size meta) in the scratch dir.
     captures = [n for n in os.listdir(CAPTURE_DIR) if n.endswith(".json")]
     check("capture: claude attach sessions wrote startup captures",
