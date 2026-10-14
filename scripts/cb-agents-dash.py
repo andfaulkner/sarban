@@ -9936,6 +9936,10 @@ class Dashboard:
                     st.cursor = min(st.cursor + 1, len(order) - 1)
                 elif ch in (curses.KEY_UP, ord("k")):
                     st.cursor = max(st.cursor - 1, 0)
+                elif ch == curses.KEY_SF:
+                    st.cursor = min(st.cursor + 5, len(order) - 1)
+                elif ch == curses.KEY_SR:
+                    st.cursor = max(st.cursor - 5, 0)
                 elif ch == curses.KEY_NPAGE:
                     st.cursor = min(st.cursor + 5, len(order) - 1)
                 elif ch == curses.KEY_PPAGE:
