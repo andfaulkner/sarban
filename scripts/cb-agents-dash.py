@@ -13405,10 +13405,14 @@ class Dashboard:
         self._action_queue_after("devin")
 
     def _enqueue_after(self, after, backend, cat, name, prompt, group_id,
-                       n_images=0):
+                       n_images=0, model="", effort=""):
         entry = _helper.new_queue_entry(
             after, backend, cat, name, prompt, os.getcwd(), group_id or ""
         )
+        if model:
+            entry["model"] = model
+        if effort:
+            entry["effort"] = effort
         try:
             _helper.enqueue(self.jobs_dir, entry)
         except OSError as exc:
