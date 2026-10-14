@@ -21,7 +21,7 @@ dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
 
-def _make_dash(keys, show_group=False):
+def _make_dash(keys, show_group=False, pinned=()):
     d = dash.Dashboard.__new__(dash.Dashboard)
     d.scr = mock.Mock()
     d.scr.getmaxyx.return_value = (40, 100)
@@ -39,6 +39,7 @@ def _make_dash(keys, show_group=False):
     d.flash_msg = ""
     d.sort_idx = 0
     d.group_idx = 0
+    d.pinned_sort_modes = list(pinned)
     return d
 
 
@@ -105,6 +106,66 @@ class SortPickerTests(unittest.TestCase):
     def test_group_not_listed_without_group_column(self):
         d = self.run_picker([ord("9")])
         self.assertEqual(self.mode(d), "manual")
+
+    def test_pin_persists(self):
+        d = self.run_picker([ord("p"), 27])
+        self.assertEqual(d.pinned_sort_modes, ["date"])
+        text = self.prefs.read_text()
+        self.assertIn("pinned_sort_modes", text)
+        self.assertIn("date", json.loads(text)["pinned_sort_modes"])
+        self.assertEqual(d.rebuilds, 0)
+
+    def test_pin_toggle_off(self):
+        d = self.run_picker([ord("p"), ord("p"), 27])
+        self.assertEqual(d.pinned_sort_modes, [])
+
+    def test_pinned_entries_come_first(self):
+        d = self.run_picker([ord("1")], pinned=["age"])
+        self.assertEqual(self.mode(d), "age")
+        d = self.run_picker([ord("2")], pinned=["age"])
+        self.assertEqual(self.mode(d), "date")
+
+    def test_pin_keeps_selection_on_mode(self):
+        d = self.run_picker([curses.KEY_DOWN, curses.KEY_DOWN, ord("p"), 10])
+        self.assertEqual(self.mode(d), "category")
+        self.assertEqual(d.pinned_sort_modes, ["category"])
+
+    def test_pinned_group_hidden_without_column(self):
+        d = self.run_picker([ord("1")], pinned=["group", "age"])
+        self.assertEqual(self.mode(d), "age")
+
+    def test_mouse_click_with_pinned_sections(self):
+        click = (0, 5, 4, 0, curses.BUTTON1_CLICKED)
+        with mock.patch.object(dash.curses, "getmouse", return_value=click):
+            d = self.run_picker([curses.KEY_MOUSE], pinned=["age"])
+        self.assertEqual(self.mode(d), "age")
+
+
+class SortCycleHelperTests(unittest.TestCase):
+    def test_cycle_uses_pins_in_order(self):
+        self.assertEqual(dash.sort_mode_cycle(["age", "date"], False), ["age", "date"])
+
+    def test_group_pin_without_column_falls_back_to_all(self):
+        self.assertEqual(dash.sort_mode_cycle(["group"], False), dash.sort_modes_for(False))
+
+    def test_next_sort_mode_with_pins(self):
+        self.assertEqual(dash.next_sort_mode("date", False, ["age", "date"]), "age")
+        self.assertEqual(dash.next_sort_mode("name", False, ["age"]), "age")
+        self.assertEqual(dash.next_sort_mode("age", False, ["age"]), "age")
+
+    def test_summary(self):
+        self.assertEqual(dash.sort_cycle_summary([]), "all")
+        self.assertEqual(dash.sort_cycle_summary(["age", "date"]), "age, date")
+
+    def test_load_pinned_filters(self):
+        prefs = {"pinned_sort_modes": ["age", "bogus", "age", 3]}
+        self.assertEqual(dash._load_pinned_sort_modes(prefs), ["age"])
+        self.assertEqual(dash._load_pinned_sort_modes({"pinned_sort_modes": "age"}), [])
+
+    def test_picker_entries(self):
+        entries = dash.sort_picker_entries(["age"], False)
+        self.assertEqual(entries[0], ("age", True))
+        self.assertNotIn("group", [m for m, _ in entries])
 
 
 if __name__ == "__main__":

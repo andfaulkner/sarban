@@ -35,6 +35,7 @@ def _make_dash():
     d.tab = dash.TAB_JOBS
     d.zombie_mode = False
     d.pinned_group_modes = []
+    d.pinned_sort_modes = []
     d.sort_idx = 0
     d.group_idx = 0
     d.hidden_columns = set()
