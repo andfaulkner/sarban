@@ -672,7 +672,7 @@ class SettingsTests(Base):
         called = []
         for name in ("sort", "stale_days", "card_lines", "hide_empty"):
             setattr(d, f"_settings_jira_{name}", lambda n=name: called.append(n))
-        scripted(d, [curses.KEY_DOWN] * 21 + [ENTER, curses.KEY_DOWN, ENTER,
+        scripted(d, [curses.KEY_DOWN] * 22 + [ENTER, curses.KEY_DOWN, ENTER,
                                              curses.KEY_DOWN, ENTER, curses.KEY_DOWN, ENTER,
                                              ord("q")])
         run_screen(d._action_settings)

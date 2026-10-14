@@ -558,11 +558,40 @@ class SettingsAndHelpTests(unittest.TestCase):
         called = []
         d._settings_jira_columns = lambda: called.append(1)
         d._read_escape_seq = lambda: ""
-        keys = iter([curses.KEY_DOWN] * 17 + [10, ord("q")])
+        keys = iter([curses.KEY_DOWN] * 18 + [10, ord("q")])
         d._getch = lambda: next(keys)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertEqual(called, [1])
+
+    def test_every_jira_setting_shows_a_value(self):
+        d = make_dash()
+        seen = {}
+        original = dash.filter_settings_items
+
+        def spy(sections, query):
+            entries = original(sections, query)
+            seen["entries"] = entries
+            return entries
+
+        keys = iter([ord("q")])
+        d._getch = lambda: next(keys)
+        d._read_escape_seq = lambda: ""
+        with mock.patch.object(dash, "filter_settings_items", spy), \
+                mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._action_settings()
+        jira_items = [item for name, item in seen["entries"] if name == "Jira"]
+        self.assertGreaterEqual(len(jira_items), 11)
+        for item in jira_items:
+            self.assertGreater(len(item), 2, item[0])
+            self.assertTrue(str(item[2]()).strip(), item[0])
+        values = {item[0].split(" (")[0]: item[2]() for item in jira_items}
+        self.assertEqual(values["Card lines"], "1 row")
+        self.assertEqual(values["Done window"], "14 days")
+        self.assertEqual(values["Ghost TTL"], "10 min")
+        self.assertEqual(values["Stale after N days"], "5 days")
+        self.assertEqual(values["Sort within group"], "rank")
+        self.assertEqual(values["Hide empty groups"], "on")
 
     def test_help_covers_every_footer_key(self):
         d = make_dash()
@@ -1328,7 +1357,7 @@ class SprintJoinTests(unittest.TestCase):
     def test_status_menu_flash(self):
         d = self.make()
         d._jira_select_key("PAYM-2")
-        keys = iter([curses.KEY_DOWN, 10])
+        keys = iter([10])
         d._getch = lambda: next(keys)
         d._read_escape_seq = lambda: ""
         with mock.patch.object(dash.curses, "color_pair", return_value=0):

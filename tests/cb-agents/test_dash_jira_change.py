@@ -515,7 +515,7 @@ class SettingsTests(unittest.TestCase):
         d._settings_jira_ghost_ttl = lambda: called.append("ttl")
         d._settings_jira_done_days = lambda: called.append("done")
         d._read_escape_seq = lambda: ""
-        keys = iter([curses.KEY_DOWN] * 19 + [ENTER, curses.KEY_DOWN, ENTER, ord("q")])
+        keys = iter([curses.KEY_DOWN] * 20 + [ENTER, curses.KEY_DOWN, ENTER, ord("q")])
         d._getch = lambda: next(keys)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
