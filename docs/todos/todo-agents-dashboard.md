@@ -39,7 +39,6 @@ Hotkeys
 - [x] The list auto-refreshes every 30s - the idle tick polls the jobs dir, so jobs that start, change state or finish show up without pressing `r`. Silent (keeps the cursor, never stomps a flash message), paused while a search is being typed, and shown as `auto:30s` on the title row. `CB_AGENTS_REFRESH_SECS` changes the interval, 0 turns it off. Works in the zombie view too.
 - [x] Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump the cursor 10 jobs down / up - vim/less/fzf convention, counts jobs rather than raw rows so group headers don't shorten the jump. Works in the zombie view too.
 
-
 New jobs
 - [x] Fix pasting multi-line text into the "new job" prompt submitting the job - bracketed paste mode (ESC[200~/201~) now drains the full paste as a block; in the editor it's inserted as text (CRs become newlines), on the main dashboard it's discarded with a flash message
 - [x] Fix Shift-Enter in new job prompt submitting instead of inserting a newline - curses CR->LF translation made Enter and iTerm2's Shift-Enter (bare LF) the same byte; editor now runs with nonl() so LF = newline, CR = submit. `CB_AGENTS_KEYLOG=<file>` logs editor key bytes for future key-encoding debugging
