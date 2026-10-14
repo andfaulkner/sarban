@@ -9643,12 +9643,12 @@ class Dashboard:
         def add(segments, field=None, hits=()):
             rows.append({"segments": segments, "field": field, "hits": list(hits)})
 
-        for idx, desc in enumerate(descs):
+        def emit(idx, desc):
             fid = desc["id"]
             value = pending[fid] if fid in pending else originals[fid]
             widget = desc["widget"]
             if widget == "readonly" and not desc["fixed"] and not value:
-                continue
+                return
             is_cur = cursor == idx
             mark = "*" if fid in pending else " "
             head = [(mark, bold), (_jira.fit(desc["name"], 12), bold if is_cur else ""),
@@ -9677,21 +9677,25 @@ class Dashboard:
                     line.append(("  ", ""))
                     x += tw + 2
                 add(line, idx, hits + [whole])
-                continue
+                return
             if widget == "picker":
                 shown = _jira.display_value(desc, value)
                 tail = [(shown, "")] if shown else [("(none)", dim)]
                 add(head + tail + [("  ▸ Enter: choose", dim)], idx, [whole])
-                continue
+                return
             if widget == "readonly":
                 text = _jira.display_value(desc, value)
                 add(head + [(_jira.fit(text, room).rstrip(), ""),
                             ("  " + desc["readonly_reason"], dim)], idx, [whole])
-                continue
+                return
             text = _jira.display_value(desc, value)
             if widget == "description":
                 text = text.split("\n", 1)[0]
             add(head + [(_jira.fit(text, room).rstrip(), "")], idx, [whole])
+
+        for idx, desc in enumerate(descs):
+            if desc["fixed"] and desc["id"] != "description":
+                emit(idx, desc)
         links = self.jira_card_links.get(key)
         if links and (links.get("prs") or links.get("jobs")):
             segs = [(" ", bold), (_jira.fit("Links", 12), bold if cursor == "links" else ""),
@@ -9715,8 +9719,6 @@ class Dashboard:
                 segs.append((text, ""))
             segs.append(("  ▸ Enter/P=open PRs · L=link job · J=jobs tab", dim))
             add(segs, "links", hits + [(0, w, "field", "links")])
-        add([(" " * 14, ""), ("[ Save ]", bold if pending else dim)], "save",
-            [(14, 22, "save", None), (0, w, "field", "save")])
         add([("─" * max(1, w - 1), dim)])
         add([("Description  (D=edit · e=expand/collapse)", bold)])
         lines = [
@@ -9743,6 +9745,12 @@ class Dashboard:
         else:
             add([("Comments  (v=all)", bold)])
             add([("  (v to load)", dim)])
+        add([("─" * max(1, w - 1), dim)])
+        for idx, desc in enumerate(descs):
+            if not desc["fixed"]:
+                emit(idx, desc)
+        add([(" " * 14, ""), ("[ Save ]", bold if pending else dim)], "save",
+            [(14, 22, "save", None), (0, w, "field", "save")])
         return rows
 
     def _jira_modal_header(self, st, w):
