@@ -420,6 +420,40 @@ class CardLineTests(unittest.TestCase):
         self.assertEqual(jira.text_width("✹☐▲◆↳◇⚑↷●…"), 10)
 
 
+class FooterHintsTests(unittest.TestCase):
+    H = (jira.FooterHint("Enter", "view"), jira.FooterHint("s", "status"),
+         jira.FooterHint("a", "assign"), jira.FooterHint("n", "implement"),
+         jira.FooterHint("/", "filter"), jira.FooterHint("F", "presets", "preset"),
+         jira.FooterHint(".", "actions", "menu"), jira.FooterHint("Space", "select"))
+
+    def test_fits_and_keeps_tail_at_every_width(self):
+        for width in (40, 60, 80, 100, 120, 200):
+            text = jira.footer_hints_text(self.H, width)
+            self.assertLessEqual(jira.text_width(text), width, width)
+            self.assertTrue(text.endswith("?=help"), width)
+            self.assertTrue(text.startswith(" Enter=view"), width)
+
+    def test_exact_strings(self):
+        self.assertEqual(jira.footer_hints_text(self.H, 60),
+                         " Enter=view  s=status  a=assign  n=implement  ?=help")
+        eighty = jira.footer_hints_text(self.H, 80)
+        self.assertEqual(eighty, " Enter=view  s=status  a=assign  n=implement  /=filter  "
+                                 "F=preset  .=menu  ?=help")
+        self.assertEqual(jira.text_width(eighty), 80)
+
+    def test_long_labels_from_threshold_and_prefix_only(self):
+        wide = jira.footer_hints_text(self.H, 120)
+        self.assertIn("F=presets", wide)
+        self.assertIn(".=actions", wide)
+        self.assertIn("Space=select", wide)
+        self.assertNotIn("F=preset ", jira.footer_hints_text(self.H, 100))
+        narrow = jira.footer_hints_text(self.H, 30)
+        self.assertEqual(narrow, " Enter=view  ?=help"[:30])
+
+    def test_tail_alone_truncates(self):
+        self.assertEqual(jira.text_width(jira.footer_hints_text(self.H, 4)), 4)
+
+
 class SyncPlanTests(unittest.TestCase):
     def cache(self, full_ago=None, synced_ago=None):
         cache = jira.fresh_cache()

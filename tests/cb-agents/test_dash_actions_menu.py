@@ -8,7 +8,9 @@ Run directly:  python3 tests/cb-agents/test_dash_actions_menu.py
 """
 
 import importlib.util
+import inspect
 import json
+import re
 import tempfile
 import unittest
 from pathlib import Path
@@ -174,6 +176,30 @@ def make_dash(rows, cursor=0, tab=dash.TAB_JOBS, selected=(), keys=()):
     d.selected = set(selected)
     d.flash_msg = ""
     return d
+
+
+class JiraEntriesTests(unittest.TestCase):
+    NAV_KEYS = {" ", "/", "f", "?", "m", "q", ".", "p"}
+
+    def test_every_method_exists(self):
+        for entry in dash.jira_action_entries({"key": "PAYM-1"}, 0):
+            self.assertTrue(callable(getattr(dash.Dashboard, entry[2], None)), entry)
+
+    def test_no_card_only_board_level_entries(self):
+        self.assertEqual(
+            [e[1] for e in dash.jira_action_entries(None, 0)], ["W", "F", "r", "R", "S"])
+
+    def test_keys_cover_every_handled_action_key(self):
+        source = inspect.getsource(dash.Dashboard._handle_jira_key)
+        handled = set(re.findall(r'ord\("(.)"\)', source)) - self.NAV_KEYS
+        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PAYM-1"}, 0)}
+        self.assertEqual(handled - menu_keys, set())
+
+    def test_dot_key_opens_menu(self):
+        d = make_dash([job()], tab=dash.TAB_JIRA)
+        d._action_menu = mock.Mock()
+        d._handle_jira_key(ord("."))
+        d._action_menu.assert_called_once_with()
 
 
 class MenuDispatchTests(unittest.TestCase):

@@ -90,6 +90,24 @@ class HelpLinesTests(unittest.TestCase):
         self.assertEqual(dash.help_lines(SECTIONS, "nonexistent"), [])
 
 
+class HelpWrapTests(unittest.TestCase):
+    def test_wrapped_lines_fit_width_and_continuations_have_no_key(self):
+        sections = [("S", [("k", "word " * 40), ("j", "short")])]
+        lines = dash.help_lines(sections, width=80)
+        keyed = [ln for ln in lines if ln[0] == "key"]
+        self.assertGreater(len(keyed), 2)
+        for ln in keyed:
+            self.assertLessEqual(4 + 22 + len(ln[2]), 80)
+        self.assertEqual(keyed[0][1], "k")
+        self.assertEqual(keyed[1][1], "")
+        self.assertEqual([ln[1] for ln in keyed if ln[1]], ["k", "j"])
+
+    def test_real_sections_fit_80(self):
+        for ln in dash.help_lines(dash.Dashboard.HELP_JOBS_SECTIONS, width=80):
+            if ln[0] == "key":
+                self.assertLessEqual(4 + 22 + len(ln[2]), 80)
+
+
 class FakeScr:
     def __init__(self, h, w):
         self.hw = (h, w)
@@ -183,6 +201,18 @@ class ShowHelpSearchTests(unittest.TestCase):
         last = d.frames[-1]
         self.assertEqual(texts(last, 2, 2), [])
         self.assertTrue(any(t == "Tabs" for t in texts(last, 3)))
+
+    def test_right_pages_down_and_q_closes(self):
+        d = run([curses.KEY_RIGHT, ord("q")], h=8)
+        self.assertEqual(d.keys, [])
+        self.assertEqual(len(d.frames), 2)
+        self.assertNotEqual(texts(d.frames[0], 3, 3), texts(d.frames[1], 3, 3))
+
+    def test_left_pages_up_and_other_keys_do_not_close(self):
+        d = run([curses.KEY_RIGHT, curses.KEY_LEFT, ord("x"), ord("?")], h=8)
+        self.assertEqual(d.keys, [])
+        self.assertEqual(len(d.frames), 4)
+        self.assertEqual(texts(d.frames[0], 3, 3), texts(d.frames[2], 3, 3))
 
     def test_esc_without_query_closes(self):
         d = run([27])
