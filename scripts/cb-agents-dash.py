@@ -4623,6 +4623,146 @@ def _get_effort() -> list:
     return segs
 
 
+# ── Model resolution ────────────────────────────────────────────────────────
+# Known Claude models (aliases accepted by `claude --model` / `devin --model`).
+# The picker shows these; the user can also type a custom model name.
+
+CLAUDE_MODELS = [
+    ("claude-opus-4-6", "opus-4-6"),
+    ("claude-opus-5-5", "opus-5-5"),
+    ("claude-sonnet-5-5", "sonnet-5-5"),
+    ("claude-haiku-5-5", "haiku-5-5"),
+    ("claude-fable-5-1", "fable-5-1"),
+]
+CLAUDE_MODEL_IDS = [m[0] for m in CLAUDE_MODELS]
+
+EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"]
+
+MODEL_COLORS = {
+    "opus": C_MAGENTA,
+    "sonnet": C_CYAN,
+    "haiku": C_GREEN,
+    "fable": C_YELLOW,
+}
+
+
+def model_display_name(model_id):
+    """'claude-opus-4-6' -> 'opus-4-6'; passthrough for unknowns."""
+    if not isinstance(model_id, str) or not model_id:
+        return ""
+    return model_id.replace("claude-", "", 1) if model_id.startswith("claude-") else model_id
+
+
+def model_color(model_id):
+    """Color pair for a model based on its family name."""
+    name = model_display_name(model_id)
+    for family, cp in MODEL_COLORS.items():
+        if name.startswith(family):
+            return cp
+    return C_DIM
+
+
+def resolve_model(settings_list):
+    """Model from a list of parsed settings dicts (highest precedence first).
+    Returns '' when nothing sets a model."""
+    for d in settings_list:
+        if not isinstance(d, dict):
+            continue
+        m = d.get("model")
+        if isinstance(m, str) and m.strip():
+            return m.strip()
+    return ""
+
+
+_model_cache: dict = {"val": "", "ts": 0.0}
+
+
+def _get_model() -> str:
+    """Read the Claude model from settings files, cached for 5 s."""
+    now = time.monotonic()
+    if now - _model_cache["ts"] < 5:
+        return _model_cache["val"]
+    parsed = []
+    for f in effort_settings_files():
+        try:
+            with open(f) as fh:
+                parsed.append(json.load(fh))
+        except Exception:
+            continue
+    val = resolve_model(parsed)
+    _model_cache.update(val=val, ts=now)
+    return val
+
+
+def _get_devin_model() -> str:
+    """Devin model: dash pref > DEVIN_MODEL env > ''."""
+    prefs = _load_dash_prefs()
+    dm = prefs.get("devin_model")
+    if isinstance(dm, str) and dm.strip():
+        return dm.strip()
+    env = os.environ.get("DEVIN_MODEL", "").strip()
+    return env
+
+
+def _set_devin_model(model):
+    prefs = _load_dash_prefs()
+    prefs["devin_model"] = model
+    _save_dash_prefs(prefs)
+
+
+def _set_claude_model(model):
+    """Write model to the user-level settings.json."""
+    path = Path.home() / ".claude" / "settings.json"
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+    data["model"] = model
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    _model_cache["ts"] = 0.0
+
+
+def _set_effort_level(level):
+    """Write effortLevel to the user-level settings.json."""
+    path = Path.home() / ".claude" / "settings.json"
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except Exception:
+        data = {}
+    if level:
+        data["effortLevel"] = level
+    else:
+        data.pop("effortLevel", None)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "w") as f:
+        json.dump(data, f, indent=2, ensure_ascii=False)
+    _effort_cache["ts"] = 0.0
+
+
+def _get_effort_level() -> str:
+    """Raw effort level string (not formatted segments)."""
+    parsed = []
+    for f in effort_settings_files():
+        try:
+            with open(f) as fh:
+                parsed.append(json.load(fh))
+        except Exception:
+            continue
+    return resolve_effort(parsed)
+
+
+def format_model(model_id) -> list:
+    """Turn a model id into [(text, color_pair)] for the title row."""
+    if not model_id:
+        return []
+    name = model_display_name(model_id)
+    return [(name, model_color(model_id))]
+
+
 # Executable names folded into a single row in the top-memory modal.
 _MEM_GROUP_ALIASES = {
     "claude bg-spare": "claude bg-spare + bg-pty-host",
