@@ -17,11 +17,21 @@ Mimics the input semantics the supervisor's DevinGate cares about
 - Ctrl-D at an empty prompt prints the resume hint and exits 0, like real
   Devin; with text it is a forward-delete (no-op at end of line).
   FAKE_DEVIN_IGNORE_CTRL_D=1 ignores it, to exercise the SIGTERM fallback;
-- Ctrl-C exits 0 from anywhere (stands in for leaving Devin by hand).
+- Ctrl-C exits 0 from anywhere (stands in for leaving Devin by hand);
+- Ctrl-G runs $VISUAL (else $EDITOR) on a temp file holding the prompt: an
+  empty file keeps the prompt, a non-empty one is SUBMITTED ("SUBMITTED
+  <text>") and the prompt cleared, like real Devin;
+- Ctrl-U kills back to the last newline (or the start), Ctrl-K kills
+  forward (the fake cursor is always at the end, so a no-op), Delete is a
+  no-op at the end of the buffer, backspace at column 0 removes the "\n";
+- Ctrl-J inserts a newline; bracketed paste (ESC[200~ … ESC[201~) is
+  appended to the prompt literally.
 """
 
 import os
+import subprocess
 import sys
+import tempfile
 import tty
 
 IDLE = "Ask Devin to build features, fix bugs, or work on your code"
@@ -52,7 +62,19 @@ def main() -> int:
             return 0
         pending += data
         while pending:
-            if pending.startswith((b"\x1b[D", b"\x1bOD")):
+            if pending.startswith(b"\x1b[200~"):
+                end = pending.find(b"\x1b[201~")
+                if end < 0:
+                    break  # paste still arriving; wait for the end marker
+                text = pending[6:end]
+                pending = pending[end + 6:]
+                prompt += text
+                emit(text.decode("utf-8", "replace"))
+            elif pending.startswith(b"\x1b[3~"):
+                pending = pending[4:]
+            elif b"\x1b[200~".startswith(pending) or b"\x1b[3~".startswith(pending):
+                break  # incomplete sequence; wait for more bytes
+            elif pending.startswith((b"\x1b[D", b"\x1bOD")):
                 pending = pending[3:]
                 if prompt:
                     emit("\x1b[1D")
@@ -83,6 +105,30 @@ def main() -> int:
                 emit("\x1b[?2004l devin -r fake-session\r\n"
                      " resumes this session · devin -r lists recent sessions\r\n")
                 return 0
+            elif pending.startswith(b"\x07"):  # Ctrl-G: external editor
+                pending = pending[1:]
+                with tempfile.NamedTemporaryFile(delete=False) as tmp:
+                    tmp.write(prompt)
+                editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "true"
+                subprocess.run([editor, tmp.name])
+                with open(tmp.name, "rb") as fh:
+                    edited = fh.read()
+                os.unlink(tmp.name)
+                if edited:
+                    emit("SUBMITTED " + edited.decode("utf-8", "replace") + "\r\n")
+                    prompt = b""
+                    emit(f"\r❭ {placeholder}")
+            elif pending.startswith(b"\x15"):  # Ctrl-U
+                pending = pending[1:]
+                prompt = prompt[:prompt.rfind(b"\n") + 1]
+                if not prompt:
+                    emit(f"\r❭ {placeholder}")
+            elif pending.startswith(b"\x0b"):  # Ctrl-K: cursor is at the end
+                pending = pending[1:]
+            elif pending.startswith(b"\x0a"):  # Ctrl-J
+                pending = pending[1:]
+                prompt += b"\n"
+                emit("\r\n  ")
             elif pending.startswith(b"\x03"):  # Ctrl-C: leave by hand
                 return 0
             elif pending.startswith((b"\x7f", b"\x08")):
