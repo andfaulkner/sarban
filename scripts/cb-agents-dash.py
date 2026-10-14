@@ -10582,6 +10582,7 @@ class Dashboard:
 
         ch = Dashboard.translate_move_key(ch)
         if ch in (ord("1"), ord("2"), ord("3"), ord("["), ord("]")):
+            self._topbar_focus = None
             if ch == ord("1"):
                 self._switch_tab(TAB_JOBS)
             elif ch == ord("2"):
@@ -10593,6 +10594,31 @@ class Dashboard:
                 idx = (TABS.index(self.tab) + step) % len(TABS)
                 self._switch_tab(TABS[idx])
             return True
+
+        # ── Topbar focus mode ────────────────────────────────────────
+        if self._topbar_focus is not None and self._topbar_items:
+            if ch == curses.KEY_RIGHT:
+                self._topbar_focus = min(
+                    self._topbar_focus + 1, len(self._topbar_items) - 1
+                )
+                return True
+            elif ch == curses.KEY_LEFT:
+                self._topbar_focus = max(self._topbar_focus - 1, 0)
+                return True
+            elif ch in (10, curses.KEY_ENTER):
+                _, _, action = self._topbar_items[self._topbar_focus]
+                self._topbar_focus = None
+                getattr(self, action)()
+                return True
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                self._topbar_focus = None
+                return True
+            elif ch == ord("q"):
+                self._topbar_focus = None
+                return True
+            # Any other key exits topbar and falls through
+            self._topbar_focus = None
+
         if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             return self._handle_prs_key(ch)
         if getattr(self, "tab", TAB_JOBS) == TAB_JIRA:
@@ -10610,7 +10636,10 @@ class Dashboard:
         elif ch == curses.KEY_DOWN:
             self._move_cursor(1)
         elif ch == curses.KEY_UP:
-            self._move_cursor(-1)
+            if self.cursor == 0 and self._topbar_items:
+                self._topbar_focus = 0
+            else:
+                self._move_cursor(-1)
         elif ch in (4, curses.KEY_SF):  # Ctrl-D / Shift+↓
             self._jump_cursor(JUMP_ROWS)
         elif ch in (21, curses.KEY_SR):  # Ctrl-U / Shift+↑
