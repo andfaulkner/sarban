@@ -15754,6 +15754,7 @@ class Dashboard:
             ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} jobs down / up (Shift+↓/↑)"),
             ("PgUp / PgDn", "Page up / down"),
             ("Home / End", "Jump to top / bottom"),
+            ("", "Shift+↓/↑, PgUp/PgDn and Home/End also work in every menu, picker and viewer"),
         ]),
         ("Open a job", [
             ("Enter / → / click", "Attach in Claude (← returns here)"),
@@ -18224,10 +18225,8 @@ class Dashboard:
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
-            if ch == curses.KEY_DOWN:
-                sel = min(sel + 1, len(columns) - 1)
-            elif ch == curses.KEY_UP:
-                sel = max(sel - 1, 0)
+            if (nav := menu_nav(ch, sel, len(columns), len(columns))) is not None:
+                sel = nav
             elif ch in (ord(" "), 10, curses.KEY_ENTER):
                 col_id = columns[sel]["id"]
                 if col_id in self.jira.hidden:
@@ -18878,7 +18877,11 @@ class Dashboard:
     def _handle_zombie_key(self, ch):
         """Key handling for the zombie sub-view. False = leave the view."""
         nrows = len(self.rows)
-        if ch in (ord("z"), ord("q")) or (ch == 27 and self._real_escape()):
+        if ch == 27:
+            ch = self._escape_key()
+            if ch == -1:
+                return True
+        if ch in (ord("z"), ord("q"), 27):
             return False
         elif ch == curses.KEY_DOWN:
             self._move_cursor(1)
