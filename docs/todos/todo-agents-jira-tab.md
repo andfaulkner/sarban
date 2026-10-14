@@ -2545,26 +2545,16 @@ the plan's scope (noted, not changed).
   `unit.test.ts`); Down-key counts bumped in the settings-menu tests.
 - Commits `f79499a`, `cb78ffd`, `24bd239`, `8e529ab`, `386825f`.
 
-## Status — 2026-10-14 — credentials from the dashboard; tabs-row sort clicks; q confirm
+## Status — 2026-10-14 — tabs-row sort clicks; q confirm
 
-- Enter on the empty-board placeholder ("Set JIRA_EMAIL / JIRA_API_TOKEN in
-  .env to load your tickets — press Enter to set them now") used to fall
-  through to the Jobs-tab Enter and launch a Devin job with that text as its
-  prompt. It now runs `_settings_jira_credentials`: `JIRA_EMAIL` prompt
-  (prefilled), then a masked `JIRA_API_TOKEN` prompt (Ctrl-Y copy off; blank
-  keeps the current token), `save_jira_credentials` writes both into the
-  workspace `.env` (`CB_AGENTS_ENV_FILE`), the client is rebuilt and a full
-  sync starts; a flash warns when the vars are also exported in the shell,
-  since the shell copy would win. The same flow is Settings › Jira ›
-  "Credentials". With the cursor on a ticket, Enter still opens the modal
-  even without credentials [f79499a, cb78ffd, 8e529ab].
+- Before the credentials flow above, Enter on the empty-board placeholder
+  fell through to the Jobs-tab Enter and launched a Devin job with the
+  placeholder text as its prompt (one such stray session was stopped by
+  hand); that is the bug the section above fixed.
 - After the sort / group / auto options moved to the tabs row (`f323fd4`),
   the Jira sort click targets moved with them, and clicks on the title and
   tabs rows no longer reach the board body handler [419d4b8, 8467266,
   804d002].
 - `q` on the Jira tab asks "Quit the dashboard?" like the Jobs tab; Esc
   clears a selection first, then asks [cb178c4, ccea55a].
-- Tests: `test_dash_jira_credentials.py` (new: saving, masking, Enter
-  wiring; `unit.test.ts` "jira credentials setting unit tests pass"),
-  `test_dash_jira_board.py` (`test_q_asks_before_quitting`),
-  `test_dash_settings.py` (Jira row indices) [24bd239, 386825f].
+  Test: `test_dash_jira_board.py` (`test_q_asks_before_quitting`).
