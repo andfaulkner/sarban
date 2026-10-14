@@ -55,6 +55,16 @@ last prompt line (`❭ …`) says what the ← means:
 - neither (text in the prompt, or no prompt line on screen): the ← is
   forwarded unchanged, so cursor movement and history recall via ↑
   behave normally.
+Devin has no prompt stash, so Ctrl-S is emulated (needs tmux for the screen
+read; CB_AGENTS_DEVIN_STASH=0 turns it off). With text in the prompt the gate
+sends Ctrl-G; Devin opens its editor, which is the wrapper
+cb-agents-stash-editor.sh: it copies the draft out and hands Devin an empty
+file, so Devin keeps the draft. The gate then empties the prompt with
+Ctrl-U/Backspace and Ctrl-K/Delete. On an empty prompt (idle or busy
+placeholder) the stash is pasted back line by line (one bracketed paste per
+line, joined with Ctrl-J, because a multi-line paste collapses into a
+"[Pasted text]" chip).
+
 Without tmux (no `tmux` binary, or the capture fails) the supervisor falls
 back to PROBING: it sends Ctrl-L and holds Devin's redraw until a
 placeholder shows or it goes quiet, then releases it and forwards the ←.
@@ -95,6 +105,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tempfile
 import termios
 import time
 import tty
@@ -455,6 +466,52 @@ DEVIN_QUIT_GRACE_S = 3.0
 
 # Glyph Devin's TUI puts in front of the prompt line (U+276D).
 DEVIN_PROMPT_GLYPH = "\u276d"
+
+DEVIN_STASH_KEY = b"\x13"
+# Opens $VISUAL on the exact prompt text.
+DEVIN_EDITOR = b"\x07"
+DEVIN_STASH_TIMEOUT_S = 3.0
+# Ctrl-U/Backspace then Ctrl-K/Delete, repeated, empty a prompt wherever the
+# cursor is; Ctrl-C would cancel a running turn and Ctrl-D would quit.
+DEVIN_CLEAR_BEFORE = b"\x15\x7f"
+DEVIN_CLEAR_AFTER = b"\x0b\x1b[3~"
+DEVIN_NEWLINE = b"\x0a"
+PASTE_START = b"\x1b[200~"
+PASTE_END = b"\x1b[201~"
+STASH_EDITOR_SCRIPT = os.path.join(
+    os.path.dirname(os.path.abspath(__file__)), "cb-agents-stash-editor.sh"
+)
+
+
+def clear_keys(text):
+    """Keystrokes that empty a Devin prompt currently holding `text`."""
+    reps = text.count("\n") + 2
+    return DEVIN_CLEAR_BEFORE * reps + DEVIN_CLEAR_AFTER * reps
+
+
+def restore_keys(text):
+    """Keystrokes that type `text` back into an empty Devin prompt."""
+    lines = text.split("\n")
+    return DEVIN_NEWLINE.join(
+        PASTE_START + line.encode("utf-8") + PASTE_END if line else b""
+        for line in lines
+    )
+
+
+def devin_child_env(stash_dir, env=None):
+    """Environment that routes Devin's Ctrl-G editor to the stash wrapper."""
+    env = os.environ if env is None else env
+    return {
+        "VISUAL": STASH_EDITOR_SCRIPT,
+        "EDITOR": STASH_EDITOR_SCRIPT,
+        "CB_AGENTS_STASH_DIR": stash_dir,
+        "CB_AGENTS_REAL_EDITOR": env.get("VISUAL") or env.get("EDITOR") or "vi",
+    }
+
+
+def stash_enabled(env=None):
+    env = os.environ if env is None else env
+    return env.get("CB_AGENTS_DEVIN_STASH", "1") != "0"
 
 
 def _placeholder_shown(shown, placeholder):
