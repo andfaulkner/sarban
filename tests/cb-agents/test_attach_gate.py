@@ -1075,16 +1075,45 @@ class DevinGatePasteTest(unittest.TestCase):
         self.assertEqual(self.gate.on_tick(1.12), [("send", chunks[2])])
         self.assertEqual(self.gate.on_tick(1.2), [])
 
-    def test_input_during_typing_follows_last_chunk_and_left_is_queued(self):
-        self.screen_text = screen(IDLE_LINE)
-        self.gate.last_paste = "a"
+    def _typing_one_chunk(self):
         self.gate.typing.extend(attach.paste_chunks("a\nb"))
         self.gate.type_last = 1.0
-        self.assertEqual(self.gate.on_input(b"k\x1b[D", 1.01), [])
-        self.assertFalse(self.gate.quit)
-        self.assertEqual(self.gate.on_tick(1.05),
-                         [("send", _paste(b"a\nb")), ("send", b"k\x1b[D")])
+
+    def test_pending_input_follows_the_last_chunk_after_a_gap(self):
+        self._typing_one_chunk()
+        self.assertEqual(self.gate.on_input(b"zz", 1.01), [])
+        self.assertEqual(self.gate.on_tick(1.05), [("send", _paste(b"a\nb"))])
+        self.assertEqual(self.gate.on_tick(1.06), [])
+        self.assertEqual(self.gate.on_tick(1.09), [("send", b"zz")])
         self.assertEqual(self.gate.type_pending, b"")
+        self.assertEqual(self.gate.on_tick(1.2), [])
+
+    def test_queued_left_is_judged_after_typing(self):
+        self.screen_text = screen(IDLE_LINE)
+        self._typing_one_chunk()
+        self.assertEqual(self.gate.on_input(b"\x1b[D", 1.01), [])
+        self.assertFalse(self.gate.quit)
+        self.assertEqual(self.gate.on_tick(1.05), [("send", _paste(b"a\nb"))])
+        self.assertEqual(self.gate.on_tick(1.09), [("quit",)])
+
+    def test_input_queues_while_only_pending_remains(self):
+        self.gate.type_pending = b"x"
+        self.gate.type_last = 1.0
+        self.assertEqual(self.gate.on_input(b"y", 1.01), [])
+        self.assertEqual(self.gate.type_pending, b"xy")
+
+    def test_cr_paste_body_is_normalised(self):
+        self.gate.on_input(b"\x1b[200~a\r\nb\rc\x1b[201~", 1.0)
+        self.assertEqual(self.gate.last_paste, "a\nb\nc")
+
+    def test_cr_paste_then_ctrl_v_expands_with_lf_chunks(self):
+        self.gate.on_input(b"\x1b[200~l1\rl2\rl3\x1b[201~", 1.0)
+        self.clip = self.T
+        self.assertEqual(self.gate.on_input(b"\x16", 1.1), self.expansion)
+        self.assertTrue(self.gate.typing)
+        for chunk in self.gate.typing:
+            self.assertNotIn(b"\r", chunk)
+        self.assertEqual(list(self.gate.typing), attach.paste_chunks(self.T))
 
     def test_chip_before_cursor_chars_variant_and_no_match(self):
         row = "\u276d [Pasted text #3 (123 chars)]"
