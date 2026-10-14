@@ -72,7 +72,8 @@ def main() -> int:
                 emit(text.decode("utf-8", "replace"))
             elif pending.startswith(b"\x1b[3~"):
                 pending = pending[4:]
-            elif b"\x1b[200~".startswith(pending) or b"\x1b[3~".startswith(pending):
+            elif len(pending) >= 3 and (b"\x1b[200~".startswith(pending)
+                                      or b"\x1b[3~".startswith(pending)):
                 break  # incomplete sequence; wait for more bytes
             elif pending.startswith((b"\x1b[D", b"\x1bOD")):
                 pending = pending[3:]

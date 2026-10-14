@@ -17,7 +17,9 @@ Run directly:  python3 tests/cb-agents/test_attach_gate.py
 import importlib.util
 import os
 import signal
+import subprocess
 import sys
+import tempfile
 import time
 import unittest
 from pathlib import Path
@@ -700,6 +702,192 @@ class DevinGateScreenTest(unittest.TestCase):
         gate = self._gate(screen(IDLE_LINE))
         self.assertEqual(gate.on_input(b"abc\x1b[A", 1.0), [("send", b"abc\x1b[A")])
         self.assertEqual(self.reads, 0)
+
+
+class ClearRestoreKeysTest(unittest.TestCase):
+    def test_clear_keys_scale_with_newlines(self):
+        self.assertEqual(
+            attach.clear_keys("one\ntwo"),
+            b"\x15\x7f" * 4 + b"\x0b\x1b[3~" * 4,
+        )
+
+    def test_restore_keys_pastes_each_line(self):
+        self.assertEqual(
+            attach.restore_keys("a\n\nb"),
+            b"\x1b[200~a\x1b[201~\x0a\x0a\x1b[200~b\x1b[201~",
+        )
+
+    def test_restore_keys_non_ascii_is_utf8(self):
+        self.assertEqual(
+            attach.restore_keys("h\u00e9llo \u2713"),
+            b"\x1b[200~" + "h\u00e9llo \u2713".encode("utf-8") + b"\x1b[201~",
+        )
+
+
+class DevinChildEnvTest(unittest.TestCase):
+    def test_visual_wins_over_editor(self):
+        env = attach.devin_child_env("/d", {"VISUAL": "code -w", "EDITOR": "nano"})
+        self.assertEqual(env["CB_AGENTS_REAL_EDITOR"], "code -w")
+
+    def test_editor_when_visual_unset(self):
+        env = attach.devin_child_env("/d", {"EDITOR": "nano"})
+        self.assertEqual(env["CB_AGENTS_REAL_EDITOR"], "nano")
+
+    def test_vi_when_neither(self):
+        self.assertEqual(attach.devin_child_env("/d", {})["CB_AGENTS_REAL_EDITOR"], "vi")
+
+    def test_visual_and_editor_point_at_wrapper(self):
+        env = attach.devin_child_env("/d", {})
+        self.assertEqual(env["VISUAL"], attach.STASH_EDITOR_SCRIPT)
+        self.assertEqual(env["EDITOR"], attach.STASH_EDITOR_SCRIPT)
+        self.assertEqual(env["CB_AGENTS_STASH_DIR"], "/d")
+
+    def test_stash_enabled_toggle(self):
+        self.assertFalse(attach.stash_enabled({"CB_AGENTS_DEVIN_STASH": "0"}))
+        self.assertTrue(attach.stash_enabled({}))
+
+
+class DevinGateStashTest(unittest.TestCase):
+    TEXT_SCREEN = screen("\u276d draft text")
+    DRAFT = "line one\nline two"
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = self._tmp.name
+        self.gate = attach.DevinGate(
+            screen=lambda: self.TEXT_SCREEN, stash_dir=self.dir)
+
+    def _path(self, name):
+        return os.path.join(self.dir, name)
+
+    def _start(self):
+        return self.gate.on_input(b"\x13", 1.0)
+
+    def test_ctrl_s_with_text_requests_editor(self):
+        self.assertEqual(self._start(), [("send", b"\x07")])
+        self.assertTrue(os.path.exists(self._path("request")))
+        self.assertTrue(self.gate.stashing)
+
+    def test_bytes_before_ctrl_s_skip_the_screen(self):
+        def boom():
+            raise AssertionError("screen consulted")
+        self.gate.screen = boom
+        self.assertEqual(
+            self.gate.on_input(b"ab\x13", 1.0),
+            [("send", b"ab"), ("send", b"\x07")],
+        )
+
+    def test_input_while_stashing_is_queued(self):
+        self._start()
+        self.assertEqual(self.gate.on_input(b"zz", 1.1), [])
+        self.assertEqual(self.gate.stash_pending, b"zz")
+
+    def test_left_while_stashing_is_queued(self):
+        self._start()
+        self.assertEqual(self.gate.on_input(LEFT, 1.1), [])
+        self.assertFalse(self.gate.quit)
+
+    def test_tick_collects_stash_clears_and_releases_pending(self):
+        self._start()
+        self.gate.on_input(b"zz", 1.1)
+        with open(self._path("stash"), "w", encoding="utf-8") as fh:
+            fh.write(self.DRAFT)
+        self.assertEqual(
+            self.gate.on_tick(1.2),
+            [("send", attach.clear_keys(self.DRAFT)), ("send", b"zz")],
+        )
+        self.assertEqual(self.gate.stash, self.DRAFT)
+        self.assertFalse(os.path.exists(self._path("stash")))
+        self.assertFalse(self.gate.stashing)
+
+    def test_tick_waits_before_timeout(self):
+        self._start()
+        self.assertEqual(self.gate.on_tick(2.0), [])
+        self.assertTrue(self.gate.stashing)
+
+    def test_timeout_releases_pending_and_removes_request(self):
+        self._start()
+        self.gate.on_input(b"zz", 1.1)
+        self.assertEqual(self.gate.on_tick(1.0 + 3.1), [("send", b"zz")])
+        self.assertFalse(os.path.exists(self._path("request")))
+        self.assertIsNone(self.gate.stash)
+        self.assertFalse(self.gate.stashing)
+
+    def test_empty_stash_file_sends_no_clear(self):
+        self._start()
+        self.gate.on_input(b"zz", 1.1)
+        open(self._path("stash"), "w").close()
+        self.assertEqual(self.gate.on_tick(1.2), [("send", b"zz")])
+        self.assertIsNone(self.gate.stash)
+
+    def test_ctrl_s_restores_on_idle_and_busy_screens(self):
+        for line in (IDLE_LINE, BUSY_LINE):
+            gate = attach.DevinGate(
+                screen=lambda line=line: screen(line), stash_dir=self.dir)
+            gate.stash = "x\ny"
+            self.assertEqual(
+                gate.on_input(b"\x13", 1.0),
+                [("send", attach.restore_keys("x\ny"))],
+            )
+            self.assertIsNone(gate.stash)
+
+    def test_ctrl_s_on_empty_prompt_without_stash_is_forwarded(self):
+        self.gate.screen = lambda: screen(IDLE_LINE)
+        self.assertEqual(self._start(), [("send", b"\x13")])
+        self.assertFalse(self.gate.stashing)
+
+    def test_ctrl_s_with_unreadable_screen_is_forwarded(self):
+        self.gate.screen = lambda: None
+        self.assertEqual(self._start(), [("send", b"\x13")])
+
+    def test_without_stash_dir_ctrl_s_is_forwarded(self):
+        gate = attach.DevinGate(screen=lambda: self.TEXT_SCREEN)
+        self.assertEqual(gate.on_input(b"\x13", 1.0), [("send", b"\x13")])
+        self.assertEqual(os.listdir(self.dir), [])
+
+    def test_output_passes_through_while_stashing(self):
+        self._start()
+        self.assertEqual(self.gate.on_output(b"frame", 1.1), [("write", b"frame")])
+
+
+class StashEditorScriptTest(unittest.TestCase):
+    SCRIPT = str(SCRIPTS_DIR / "cb-agents-stash-editor.sh")
+
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.dir = self._tmp.name
+        self.draft = os.path.join(self.dir, "draft.txt")
+        with open(self.draft, "w") as fh:
+            fh.write("my draft\nsecond")
+
+    def _run(self, **env):
+        return subprocess.run(
+            [self.SCRIPT, self.draft], env={**os.environ, **env},
+            capture_output=True, text=True,
+        )
+
+    def test_request_copies_draft_and_empties_file(self):
+        open(os.path.join(self.dir, "request"), "w").close()
+        result = self._run(CB_AGENTS_STASH_DIR=self.dir)
+        self.assertEqual(result.returncode, 0)
+        with open(os.path.join(self.dir, "stash")) as fh:
+            self.assertEqual(fh.read(), "my draft\nsecond")
+        self.assertEqual(os.path.getsize(self.draft), 0)
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "request")))
+
+    def test_without_request_runs_real_editor_with_file_argument(self):
+        fake = os.path.join(self.dir, "fake-editor.sh")
+        with open(fake, "w") as fh:
+            fh.write('#!/bin/sh\nprintf "%s|%s" "$1" "$2" > "$1.seen"\n')
+        os.chmod(fake, 0o755)
+        result = self._run(CB_AGENTS_STASH_DIR=self.dir,
+                           CB_AGENTS_REAL_EDITOR=f"{fake} --flag")
+        self.assertEqual(result.returncode, 0)
+        with open(self.draft + ".seen") as fh:
+            self.assertEqual(fh.read(), "--flag|")
+        self.assertFalse(os.path.exists(os.path.join(self.dir, "stash")))
 
 
 class TerminateTest(unittest.TestCase):
