@@ -30,6 +30,10 @@ Mimics the input semantics the supervisor's DevinGate cares about
 - a bracketed paste with >= 10 newlines collapses into literal prompt text
   "[Pasted text #N +M lines]" (N counts up per paste); Ctrl-V pastes the
   contents of FAKE_DEVIN_CLIPBOARD_FILE the same way;
+- FAKE_DEVIN_PASTE_MIN_GAP_MS=N: a bracketed paste arriving less than N ms
+  after the previous one is inserted as the literal "<SCRAMBLED>" (models
+  Devin's async paste race); FAKE_DEVIN_QUEUED=1 shows the "queued
+  messages" placeholder instead of the busy one;
 - Ctrl-J inserts a newline; bracketed paste (ESC[200~ … ESC[201~) is
   appended to the prompt literally.
 """
@@ -38,10 +42,12 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import tty
 
 IDLE = "Ask Devin to build features, fix bugs, or work on your code"
 BUSY = "Guide Devin while it works"
+QUEUED = "Press Enter to send queued messages now"
 
 
 def emit(s: str) -> None:
@@ -70,6 +76,10 @@ def main() -> int:
     busy = os.environ.get("FAKE_DEVIN_BUSY") == "1"
     ignore_ctrl_d = os.environ.get("FAKE_DEVIN_IGNORE_CTRL_D") == "1"
     placeholder = BUSY if busy else IDLE
+    if os.environ.get("FAKE_DEVIN_QUEUED") == "1":
+        placeholder = QUEUED
+    min_gap = int(os.environ.get("FAKE_DEVIN_PASTE_MIN_GAP_MS") or 0) / 1000.0
+    last_paste = 0.0
     live = os.environ.get("FAKE_DEVIN_PROMPT_LINE") == "1"
     if live:
         emit("\x1b[?2004h")
@@ -94,6 +104,10 @@ def main() -> int:
                 text = pending[6:end]
                 pending = pending[end + 6:]
                 shown = paste_text(text)
+                arrived = time.monotonic()
+                if min_gap and arrived - last_paste < min_gap:
+                    shown = b"<SCRAMBLED>"
+                last_paste = arrived
                 prompt += shown
                 emit(shown.decode("utf-8", "replace"))
             elif pending.startswith(b"\x1b[3~"):
