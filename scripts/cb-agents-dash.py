@@ -16558,11 +16558,13 @@ class Dashboard:
             # screen, so the window scrolls to keep the selected item in
             # view instead of letting ↑/↓ walk onto rows that never draw.
             lines, y, sel_y = [], 0, 0
+            item_rows = []
             if not entries:
                 lines.append((0, 1, " No settings match", dim))
             elif query:
                 for i, (name, item) in enumerate(entries):
                     chosen = i == sel
+                    item_rows.append(y)
                     crumb = f" {name} › "
                     label = f"{item[0]} "
                     lines.append(
@@ -16588,6 +16590,7 @@ class Dashboard:
                         lines.append((y, 2, f"── {name} ──", dim))
                         y += 1
                     text = f" {item[0]} "
+                    item_rows.append(y)
                     if i == sel:
                         sel_y = y
                     lines.append(
@@ -16629,12 +16632,35 @@ class Dashboard:
                     sel = 0
                     continue
                 decoded = self.decode_csi_key(seq)
+                if decoded is None:
+                    decoded = self.decode_csi_arrow(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_DOWN:
                 sel = min(sel + 1, len(entries) - 1)
             elif ch == curses.KEY_UP:
                 sel = max(sel - 1, 0)
+            elif ch == curses.KEY_SF:
+                sel = min(sel + 5, len(entries) - 1)
+            elif ch == curses.KEY_SR:
+                sel = max(sel - 5, 0)
+            elif ch == curses.KEY_NPAGE and entries:
+                target = item_rows[sel] + visible
+                sel = max(
+                    [i for i, r in enumerate(item_rows) if r <= target] + [0]
+                )
+                sel = min(max(sel, sel_before + 1), len(entries) - 1)
+            elif ch == curses.KEY_PPAGE and entries:
+                target = item_rows[sel] - visible
+                sel = min(
+                    [i for i, r in enumerate(item_rows) if r >= target]
+                    + [len(entries) - 1]
+                )
+                sel = max(min(sel, sel_before - 1), 0)
+            elif ch == curses.KEY_HOME:
+                sel = 0
+            elif ch == curses.KEY_END:
+                sel = max(len(entries) - 1, 0)
             elif ch in (10, curses.KEY_ENTER):
                 if entries:
                     entries[sel][1][1]()
