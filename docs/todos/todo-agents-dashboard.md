@@ -24,6 +24,20 @@ Settings
 - [x] Esc/q from a settings sub-screen (tag colours, tag icons, columns) lands back on the settings menu instead of the dashboard [1295292]
 - [x] Settings sub-screen navigation tests (`test_dash_settings.py`) [1295292]; tag icon column / wide-glyph picker tests in `unit.test.ts` [3880980, b7beb74]
 - [x] Settings › PRs › "Slack review channels": checklist of the Slack channels you are in (`users.conversations`), filter-as-you-type, `+` adds a name/ID by hand; saved as the `review_channels` dash pref, which overrides `CB_AGENTS_REVIEW_CHANNELS` once set
+- [x] Settings (`S`) is fuzzy-searchable: typing filters rows across every section into a flat list with a `Section ›` breadcrumb, Enter runs the row and keeps the filter, Esc clears the filter first and leaves on the second press [58e5937, ab1965b, 756d0c3, 52198f5]
+- [x] Settings › Jira › "Credentials": prompts for `JIRA_EMAIL` then `JIRA_API_TOKEN` (masked input, Ctrl-Y copy disabled for secrets, blank token keeps the current one), saves both into the workspace `.env` via `write_env_values` / `save_jira_credentials`, rebuilds the Jira client and starts a full sync; warns when the vars are also exported in the shell. Enter on the Jira tab's "Set JIRA_EMAIL / JIRA_API_TOKEN" placeholder runs the same flow instead of launching a job with that text as the prompt [f79499a, cb78ffd]
+
+Models and effort
+- [x] Title row shows the current Claude Code model and effort level and the Devin model. Claude model / effort are read from Claude Code's settings files (project-local › project › user; `modelSettings[<model>].effortLevel` beats `effortLevel`), cached 5 s; the Devin model is the `devin_model` dash pref, falling back to `DEVIN_MODEL`, shown as `not set` (still clickable) when neither exists [af306f6, af4e5fb, 0b2d558, f323fd4]
+- [x] Clicking a model / effort item opens a fuzzy-searchable picker (`_model_picker`, custom names can be typed); the Claude model and effort write to `~/.claude/settings.json`, the Devin model to the dash pref [8e1fb81, 86c24e0, 447ea75, aee7f5d]
+- [x] Settings › Model section: "Claude Code model", "Claude Code effort level" and "Devin model" rows showing their current values and opening the same pickers [34dc953, 31496be, f455f5c, 2b4d0ff]
+- [x] `Ctrl-O` in any multiline prompt editor (new job, duplicate, queue edit; raw byte and CSI-u form) opens a one-time model + effort override modal for that launch. The pick is shown in the editor label, passed as `--model` / `--effort` to Claude jobs and as `DEVIN_MODEL` to Devin sessions, stored on queue entries (`model`, `effort`) and honoured by the queue watcher; defaults are untouched [198b5f7, f5e7d66, 3ea1c86, ad395cf, b6822bb, 1b00cf9, bb5305c, 522e97f, 76c556f, 2118558]
+- [x] Claude picker lists Opus 4.6, Opus 4.6 [1m], Opus 5.5, Sonnet 5.5, Haiku 5.5 and Fable 5.1 in one `Family X.Y` format [c34b910, b46822e]
+- [x] Devin picker lists the `devin models list` families with per-family colours and Fusion first; choosing Fusion runs a three-step sub-picker (lead model → effort / speed → sidekick) that yields a `fusion-<primary>-<effort>-sidekick-<model>` slug, with short human-readable labels and Sonnet 5.5 Medium at the top [e1adee7, 24f3d97, 6092ac6, 9a0adaa, 519d89e, a2fb267, aec6822]
+
+Top bar
+- [x] Sort / group / auto options moved from the title row to the tabs row, freeing the title row for RAM and model info [f323fd4]; title-row and tabs-row click targets (top bar items, group label, Jira sort) re-routed after the move, and clicks on those rows no longer fall through to the Jira board body [a8b1af3, 419d4b8, 0e440cb, 8467266, 804d002]
+- [x] Top bar items are keyboard-reachable: ↑ from the first job row focuses the first item, ←/→ move between items, Enter opens that item's picker, Esc / ↓ / `q` return to the table; click handling and the focus list share one `_topbar_items` tuple [69e1019, de7b8d6, 5a60ea7, 58b4f53, 2b06ffd, c41b78d]
 
 Hotkeys
 - [x] `?` hotkey shows all keyboard shortcuts in a full-screen overlay (any key dismisses)
