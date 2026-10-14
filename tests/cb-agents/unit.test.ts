@@ -1724,7 +1724,7 @@ print("LOOPS_USE_GETCH=" + str(loops >= 4 and direct == 1))  # the 1 is inside _
     expect(stdout).toContain("LOOPS_USE_GETCH=True");
   });
 
-  it("Ctrl-C on a real pty quits the dashboard even when SIGINT was inherited ignored", async () => {
+  it("Ctrl-C on a real pty asks before quitting even when SIGINT was inherited ignored", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
 import os, pty, select, signal, subprocess, sys, time, threading
@@ -1764,11 +1764,16 @@ t = time.time()
 while time.time() < t + 5 and b"1:Jobs" not in got[0]: time.sleep(0.1)
 time.sleep(0.5)
 os.write(m, b"\x03")
+t = time.time()
+while time.time() < t + 3 and b"Quit the dashboard?" not in got[0]: time.sleep(0.1)
+print("PAINTED=" + str(b"1:Jobs" in got[0]))
+print("PROMPTED=" + str(b"Quit the dashboard?" in got[0]))
+print("STILL_RUNNING=" + str(p.poll() is None))
+os.write(m, b"y")
 try:
     rc = p.wait(timeout=4)
 except subprocess.TimeoutExpired:
     p.kill(); p.wait(); rc = "TIMEOUT"
-print("PAINTED=" + str(b"1:Jobs" in got[0]))
 print("RC=" + str(rc))
 `]);
     if (stdout.includes("PTY_UNAVAILABLE")) {
@@ -1776,7 +1781,9 @@ print("RC=" + str(rc))
       return;
     }
     expect(stdout).toContain("PAINTED=True");
-    expect(stdout).toContain("RC=130");
+    expect(stdout).toContain("PROMPTED=True");
+    expect(stdout).toContain("STILL_RUNNING=True");
+    expect(stdout).toContain("RC=0");
   });
 
   it("decode_csi_key: Ctrl+letter from CSI-u / modifyOtherKeys → control byte", async () => {
