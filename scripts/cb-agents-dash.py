@@ -5205,7 +5205,6 @@ class TableLayout(NamedTuple):
 
 JOBS_LAYOUT = TableLayout(HEADER_Y, SEP_Y, ROWS_Y)
 PLAIN_LAYOUT = TableLayout(5, 6, 7)   # PRs, Jira, zombie mode: no view block
-JIRA_CARD_LINES = 1 + _jira.JIRA_SUMMARY_LINES
 JIRA_FOOTER_HINTS = (
     FooterHint("Enter", "view"), FooterHint("s", "status"), FooterHint("a", "assign"),
     FooterHint("n", "implement"), FooterHint("/", "filter"),
@@ -7249,10 +7248,11 @@ class Dashboard:
     expanded_prs = frozenset()
     expanded_job_prs = frozenset()
     jira = None
-    jira_col = 0
-    jira_row = None
-    jira_hscroll = 0
-    jira_vscroll = None
+    jira_cursor = 0
+    jira_scroll = 0
+    jira_groups = ()
+    jira_rows = ()
+    jira_key_w = 8
     jira_expanded = frozenset()
     _jira_rich_warned = frozenset()
     _jira_render_memo = None
@@ -7261,7 +7261,7 @@ class Dashboard:
     jira_done_days = _jira.JIRA_DONE_DAYS
     jira_sort = "rank"
     jira_stale_days = _jira.JIRA_STALE_DAYS
-    jira_card_lines = 2
+    jira_card_lines = 1
     jira_hide_empty = True
     group_clustering = True
     order = ()
@@ -7388,7 +7388,7 @@ class Dashboard:
         preset = prefs.get("jira_filters")
         self.jira_preset = preset if isinstance(preset, str) else ""
         if self.jira_preset and TAB_JIRA not in self._tab_state:
-            self._tab_state[TAB_JIRA] = (0, 0, set(), self.jira_preset, (0, {}))
+            self._tab_state[TAB_JIRA] = (0, 0, set(), self.jira_preset, (None, 0))
         email, token = _jira.jira_credentials(_helper.env_value)
         client = (
             _jira.JiraClient(_jira.jira_base_url(), email, token)
@@ -7398,11 +7398,11 @@ class Dashboard:
             cache=_jira.load_jira_cache(),
             columns=_jira.load_columns_config(),
             hidden=prefs.get("jira_hidden_columns", []),
-            collapsed=prefs.get("jira_collapsed_columns", []),
+            collapsed=_jira.jira_collapsed_pref(prefs),
             pins=_jira.load_jira_pins(self.jobs_dir),
             client=client,
         )
-        self.jira_row, self.jira_vscroll = {}, {}
+        self.jira_cursor, self.jira_scroll = 0, 0
         self.jira_expanded, self.jira_ghosts_session = set(), set()
         self._jira_rich_warned = set()
         self._jira_render_memo = {}
@@ -7927,15 +7927,16 @@ class Dashboard:
             return
         self._tab_state[self.tab] = (
             self.cursor, self.scroll, set(self.selected), self.search,
-            (self.jira_col, dict(self.jira_row or {})),
+            (self._jira_cursor_key(), self.jira_scroll),
         )
         self.tab = name
-        state = self._tab_state.get(name, (0, 0, set(), "", (0, {})))
+        state = self._tab_state.get(name, (0, 0, set(), "", (None, 0)))
         if len(state) == 4:
-            state = state + ((0, {}),)
+            state = state + ((None, 0),)
         self.cursor, self.scroll, selected, self.search, jira_state = state
-        self.jira_col, jira_row = jira_state
-        self.jira_row = dict(jira_row)
+        jira_key, self.jira_scroll = jira_state
+        if not isinstance(jira_key, str):
+            jira_key = None
         self.selected = set(selected)
         self.searching = False
         self.rows = []
@@ -7948,6 +7949,7 @@ class Dashboard:
             self._fetch_prs()
         self._rebuild_rows()
         if name == TAB_JIRA and self.jira is not None:
+            self._jira_select_key(jira_key)
             self._jira_shown = True
             self._start_jira_sync()
 
@@ -8069,97 +8071,40 @@ class Dashboard:
     def _jira_visible_columns(self):
         return self.jira_board["columns"] if self.jira_board else []
 
-    @staticmethod
-    def _jira_strip_width(col):
-        return max(3, len(str(len(col["cards"]))) + 2)
-
-    def _jira_packer(self, w):
-        """pack(first) -> [(col_index, x0, width)] for the visible columns, or None."""
-        columns = self._jira_visible_columns()
-        n = len(columns)
-        if not n:
-            return None
-        normal = [c for c in columns if not c.get("collapsed")]
-        strips = sum(self._jira_strip_width(c) for c in columns if c.get("collapsed"))
-        col_w = 0
-        if normal:
-            col_w = max(
-                _jira.JIRA_COL_MIN,
-                min(_jira.JIRA_COL_MAX, (w - (n - 1) - strips) // len(normal)),
-            )
-
-        def pack(first):
-            slots, x = [], 0
-            for ci in range(first, n):
-                col = columns[ci]
-                cw = self._jira_strip_width(col) if col.get("collapsed") else col_w
-                if slots and x + cw > w:
-                    break
-                slots.append((ci, x, cw))
-                x += cw + 1
-            return slots
-
-        return pack
-
-    def _jira_layout(self, w):
-        """([(col_index, x0, width)], has_left, has_right) for width w."""
-        pack = self._jira_packer(w)
-        if pack is None:
-            return [], False, False
-        n = len(self._jira_visible_columns())
-        cursor = max(0, min(self.jira_col, n - 1))
-        first = max(0, min(self.jira_hscroll, n - 1))
-        if cursor < first:
-            first = cursor
-        slots = pack(first)
-        while first < cursor and not any(ci == cursor for ci, _x, _w in slots):
-            first += 1
-            slots = pack(first)
-        self.jira_hscroll = first
-        return slots, first > 0, slots[-1][0] + 1 < n
-
     def _jira_expanded_lines(self, card, width):
         memo = self._jira_render_memo
         key = (card["key"], width, card.get("updated"))
         if memo is not None and key in memo:
             return memo[key]
-        lines = _jira.render_wiki_lines(card.get("description"), width - 3)
+        lines = _jira.render_wiki_lines(card.get("description"), width)
         if memo is not None:
             memo[key] = lines
         return lines
 
-    def _jira_card_lines_mode(self, card):
-        expanded = card["key"] in self.jira_expanded
-        if self.jira_card_lines == 3 or (expanded and card.get("links")):
-            return 3
-        if self.jira_card_lines == 1 and not expanded:
+    def _jira_row_height(self, row):
+        if row.kind == "header":
             return 1
-        return 2
-
-    def _jira_card_base_height(self, card):
-        return {1: 1, 2: JIRA_CARD_LINES, 3: JIRA_CARD_LINES + 1}[self._jira_card_lines_mode(card)]
-
-    def _jira_card_height(self, card, col_w):
-        height = self._jira_card_base_height(card)
+        height = 2 if self.jira_card_lines == 2 else 1
+        card = row.card
         if card["key"] in self.jira_expanded:
-            n = len(self._jira_expanded_lines(card, col_w))
+            w = self.scr.getmaxyx()[1]
+            n = len(self._jira_expanded_lines(card, w - 1 - self._jira_summary_x()))
             height += min(n, _jira.JIRA_EXPAND_LINES)
             if n > _jira.JIRA_EXPAND_LINES:
                 height += 1
         return height
 
-    def _jira_card_vscroll(self, col_id, cards, is_cursor, avail, col_w):
-        vs = self.jira_vscroll.get(col_id, 0)
-        if is_cursor:
-            row = self.jira_row.get(col_id, 0)
-            vs = min(vs, row)
-            while vs < row and sum(
-                self._jira_card_height(cards[i], col_w) for i in range(vs, row + 1)
-            ) > avail:
-                vs += 1
-        vs = max(0, min(vs, max(0, len(cards) - 1)))
-        self.jira_vscroll[col_id] = vs
-        return vs
+    def _jira_summary_x(self):
+        return _jira.row_layout(self.scr.getmaxyx()[1], self.jira_key_w).summary_x
+
+    def _jira_scroll_into_view(self, avail):
+        rows = self.jira_rows
+        cursor = max(0, min(self.jira_cursor, len(rows) - 1)) if rows else 0
+        scroll = min(max(0, self.jira_scroll), cursor)
+        heights = [self._jira_row_height(r) for r in rows]
+        while scroll < cursor and sum(heights[scroll:cursor + 1]) > avail:
+            scroll += 1
+        self.jira_scroll = scroll
 
     @staticmethod
     def _jira_tone_styles():
