@@ -68,6 +68,13 @@ line, joined with Ctrl-J, because a multi-line paste collapses into a
 released as one write, so the bare ESC[2J Devin emits before its editor
 never paints on its own.
 
+Devin also lacks Claude Code's "paste again to expand": a second paste of a
+collapsed block just adds another "[Pasted text #N +M lines]" chip. The gate
+remembers the last paste (bracketed, or Devin's own Ctrl-V, read from the
+clipboard); when the same text arrives again with a chip right before the
+cursor (screen + `#{cursor_x}` read), it backspaces the chip and re-types the
+text per line (restore_keys) so it stays expanded. Needs tmux too.
+
 Without tmux (no `tmux` binary, or the capture fails) the supervisor falls
 back to PROBING: it sends Ctrl-L and holds Devin's redraw until a
 placeholder shows or it goes quiet, then releases it and forwards the ←.
@@ -476,6 +483,13 @@ DEVIN_EDITOR = b"\x07"
 DEVIN_STASH_TIMEOUT_S = 3.0
 # Cap on waiting for Devin's redraw to settle after the clear keys.
 DEVIN_STASH_SETTLE_S = 1.0
+
+DEVIN_PASTE_KEY = b"\x16"
+DEVIN_PASTE_TIMEOUT_S = 2.0
+DEVIN_PASTE_MAX_BYTES = 4_194_304
+DEVIN_BACKSPACE = b"\x7f"
+PASTED_CHIP_RE = re.compile(
+    r"\[Pasted text #\d+ (?:\+\d+ lines|\(\d+ chars\))\]$")
 # Ctrl-U/Backspace then Ctrl-K/Delete, repeated, empty a prompt wherever the
 # cursor is; Ctrl-C would cancel a running turn and Ctrl-D would quit.
 DEVIN_CLEAR_BEFORE = b"\x15\x7f"
@@ -564,6 +578,47 @@ def pane_text():
     return out.stdout if out.returncode == 0 else None
 
 
+def pane_cursor():
+    """(x, y) of the cursor on this tmux pane, or None when unreadable."""
+    pane = os.environ.get("TMUX_PANE")
+    if not pane:
+        return None
+    try:
+        out = subprocess.run(
+            ["tmux", "display", "-p", "-t", pane, "#{cursor_x} #{cursor_y}"],
+            capture_output=True, text=True, timeout=2)
+        x, y = out.stdout.split()
+        return int(x), int(y)
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def clipboard_text():
+    """What Devin's own Ctrl-V would paste (pbpaste by default); None when
+    the command fails, times out or prints nothing."""
+    cmd = os.environ.get("CB_AGENTS_CLIPBOARD_CMD") or "pbpaste"
+    try:
+        out = subprocess.run(shlex.split(cmd), capture_output=True, timeout=1)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return None
+    text = out.stdout.decode("utf-8", "replace")
+    return text if out.returncode == 0 and text else None
+
+
+def chip_before_cursor(screen_text, cursor):
+    """The "[Pasted text …]" chip that ends right at the cursor, or None.
+    Devin soft-wraps the prompt, so a chip may span the previous row too."""
+    x, y = cursor
+    rows = screen_text.split("\n")
+    if y >= len(rows):
+        return None
+    left = rows[y][:x]
+    found = PASTED_CHIP_RE.search(left.rstrip())
+    if not found and y > 0:
+        found = PASTED_CHIP_RE.search(rows[y - 1].rstrip() + " " + left.strip())
+    return found.group(0) if found else None
+
+
 class DevinGate:
     """
     Decides what a left arrow means in a Devin session.
@@ -616,7 +671,14 @@ class DevinGate:
         shared=None,
         screen=None,
         stash_dir=None,
+        cursor=None,
+        clipboard=None,
     ):
+        self.cursor = cursor
+        self.clipboard = clipboard
+        self.last_paste = None
+        self.paste_buf = None
+        self.paste_started = 0.0
         self.stash_dir = stash_dir
         self.stash = None
         self.stashing = False
@@ -660,6 +722,75 @@ class DevinGate:
         if self.stashing:
             self.stash_pending += data
             return []
+        # Paste bodies are opaque: assembled first so a ← or Ctrl-S inside
+        # one is never acted on.
+        if self.paste_buf is not None:
+            return self._feed_paste(data, now)
+        start = data.find(PASTE_START)
+        if start > 0:
+            return self.on_input(data[:start], now) + self.on_input(data[start:], now)
+        if start == 0:
+            self.paste_buf = b""
+            self.paste_started = now
+            return self._feed_paste(data, now)
+        key = data.find(DEVIN_PASTE_KEY)
+        if key > 0:
+            return self.on_input(data[:key], now) + self.on_input(data[key:], now)
+        if key == 0:
+            actions = self._on_clipboard_paste()
+            return actions + self.on_input(data[1:], now) if len(data) > 1 else actions
+        return self._on_keys(data, now)
+
+    def _feed_paste(self, data, now):
+        self.paste_buf += data
+        end = self.paste_buf.find(PASTE_END, len(PASTE_START))
+        if end < 0:
+            if len(self.paste_buf) > DEVIN_PASTE_MAX_BYTES:
+                raw, self.paste_buf = self.paste_buf, None
+                return [("send", raw)]
+            return []
+        cut = end + len(PASTE_END)
+        raw, rest = self.paste_buf[:cut], self.paste_buf[cut:]
+        self.paste_buf = None
+        actions = self._on_paste(raw)
+        return actions + self.on_input(rest, now) if rest else actions
+
+    def _expansion(self, text):
+        """Keys that swap the chip before the cursor for `text`, or None."""
+        if text != self.last_paste or self.screen is None or self.cursor is None:
+            return None
+        try:
+            screen, cursor = self.screen(), self.cursor()
+        except Exception:
+            return None
+        if screen is None or cursor is None:
+            return None
+        chip = chip_before_cursor(screen, cursor)
+        if chip is None:
+            return None
+        self.last_paste = None
+        return [("send", DEVIN_BACKSPACE * len(chip) + restore_keys(text))]
+
+    def _on_paste(self, raw):
+        body = raw[len(PASTE_START):-len(PASTE_END)]
+        text = body.decode("utf-8", "replace")
+        expanded = self._expansion(text)
+        if expanded is not None:
+            return expanded
+        self.last_paste = text
+        return [("send", raw)]
+
+    def _on_clipboard_paste(self):
+        text = self.clipboard() if self.clipboard else None
+        if text is None:
+            return [("send", DEVIN_PASTE_KEY)]
+        expanded = self._expansion(text)
+        if expanded is not None:
+            return expanded
+        self.last_paste = text
+        return [("send", DEVIN_PASTE_KEY)]
+
+    def _on_keys(self, data, now):
         if self.stash_dir is not None and self.screen is not None:
             key = data.find(DEVIN_STASH_KEY)
             if key >= 0:
@@ -755,7 +886,12 @@ class DevinGate:
 
     def on_tick(self, now: float):
         """Periodic check: end the probe once the redraw has settled, or
-        finish a stash once the editor wrapper has delivered the draft."""
+        finish a stash once the editor wrapper has delivered the draft; a
+        paste that never ends is forwarded raw."""
+        if (self.paste_buf is not None
+                and now - self.paste_started >= DEVIN_PASTE_TIMEOUT_S):
+            raw, self.paste_buf = self.paste_buf, None
+            return [("send", raw)] + self.on_tick(now)
         if self.stashing:
             return self._tick_stash(now)
         if not self.probing:
@@ -1408,6 +1544,8 @@ def main(argv=None):
             shared=session_is_shared if can_detach else None,
             screen=pane_text if in_tmux else None,
             stash_dir=stash_dir,
+            cursor=pane_cursor if in_tmux else None,
+            clipboard=clipboard_text,
         )
     else:
         if not args.job_id:
