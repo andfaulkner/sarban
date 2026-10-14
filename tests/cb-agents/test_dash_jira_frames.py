@@ -35,6 +35,8 @@ class Step(NamedTuple):
     keys: tuple
     sizes: tuple | None = MAIN_SIZES
     min_cl: int = 1
+    prefix: str = "board"
+    only_cl: int | None = None
 
 
 class Scenario(NamedTuple):
@@ -47,6 +49,7 @@ class Scenario(NamedTuple):
 STEPS = (
     Step("01-landing", (), sizes=MAIN_SIZES + EXTRA_SIZES),
     Step("02-cursor207", ("<Home>", "<Down>"), sizes=MAIN_SIZES + EXTRA_SIZES),
+    Step("01-enter-207", ("<CR>",), sizes=("80x24",), prefix="modal", only_cl=1),
     Step("03-folded", ("<Left>",), min_cl=2),
     Step("04-tab-groups", ("<Tab>",) * 3, min_cl=2),
     Step("05-review-group", ("<Home>", "<Tab>", "<Tab>") + ("<Down>",) * 6, min_cl=2),
@@ -57,8 +60,8 @@ STEPS = (
 )
 
 SCENARIOS = (
-    Scenario("board", 1, MAIN_SIZES + EXTRA_SIZES, tuple(s for s in STEPS if s.min_cl <= 1)),
-    Scenario("board", 2, MAIN_SIZES + (TALL_SIZE,), STEPS),
+    Scenario("board", 1, MAIN_SIZES + EXTRA_SIZES, tuple(s for s in STEPS if s.min_cl <= 1 and s.only_cl in (None, 1))),
+    Scenario("board", 2, MAIN_SIZES + (TALL_SIZE,), tuple(s for s in STEPS if s.only_cl in (None, 2))),
 )
 
 
@@ -78,7 +81,7 @@ def capture_board(scenario: Scenario, size: str, fenv: hf.FrameEnv) -> dict:
                 continue
             for key in step.keys:
                 dash.send(key)
-            name = "%s__%s__cl%d__%s.txt" % (scenario.name, size, scenario.cl, step.name)
+            name = "%s__%s__cl%d__%s.txt" % (step.prefix, size, scenario.cl, step.name)
             frames[name] = hf.normalize_frame(dash.view())
     finally:
         dash.close()
@@ -167,6 +170,12 @@ class PinnedDefects(unittest.TestCase):
 
     def test_d2_ghost_cue_survives(self):
         self.assertTrue(any("↷ unassigned" in p.read_text() for p in self.boards()))
+
+    def test_d7_modal_shows_description_at_80x24(self):
+        text = self.frame("modal__80x24__cl1__01-enter-207.txt")
+        self.assertIn("Description", text)
+        self.assertIn("Background", text)
+        self.assertNotIn("h2.", text)
 
     def test_d3_no_orphan_links_row(self):
         for path in self.boards():
