@@ -2430,6 +2430,15 @@ class GroupColumnTests(unittest.TestCase):
         self.assertFalse(d._show_group_column())
         d.hidden_columns = set()
         self.assertTrue(d._show_group_column())
+        d.group_idx = none
+        d.zombie_mode = False
+        d.group_clustering = False
+        self.assertTrue(d._show_group_column())
+        d.hidden_columns = {"group"}
+        self.assertFalse(d._show_group_column())
+        d.hidden_columns = set()
+        d.group_clustering = True
+        self.assertFalse(d._show_group_column())
 
 
 DAY_A = ["2026-01-01T12:00:00Z", "2026-01-01T14:00:00Z", "2026-01-01T16:00:00Z"]

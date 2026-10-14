@@ -549,7 +549,7 @@ HIDEABLE_COLUMNS = [
     ("pin", "Pin"),
     ("prs", "PRs"),
     ("category", "Category"),
-    ("group", "Group (state grouping)"),
+    ("group", "Group (state grouping / clustering off)"),
 ]
 
 
@@ -19458,6 +19458,7 @@ def main():
             jobs, sidecar, cached_prs[0] if cached_prs else {}
         )
         min_conf = _load_dash_prefs().get("pr_link_min_confidence")
+        cluster_groups = _load_group_clustering()
         rows = prepare_rows(
             jobs, sidecar, pin_set,
             current_set=set(read_current(jobs_dir)),
@@ -19480,7 +19481,7 @@ def main():
             collapsed_pr_groups=_load_collapsed_pr_groups(),
             collapsed_sections=_load_collapsed_sections(),
             pr_by_url=pr_lookup_by_url(cached_prs[0] if cached_prs else {}),
-            cluster_groups=_load_group_clustering(),
+            cluster_groups=cluster_groups,
             name_display=_load_name_display(),
             queue=_helper.read_queue(jobs_dir),
         )
@@ -19498,7 +19499,8 @@ def main():
             hidden = set(_load_dash_prefs().get("hidden_columns", []))
             for r in rows:
                 print(format_row_plain(
-                    r, hidden=hidden, show_group=(args.group == "state")
+                    r, hidden=hidden,
+                    show_group=group_column_shown(args.group, cluster_groups),
                 ))
         return
 
