@@ -152,10 +152,12 @@ class PinnedDefects(unittest.TestCase):
         for path in sorted(GOLDEN_DIR.glob("board__*__cl2__*.txt")):
             self.assertNotIn("(no PRs or jobs)", path.read_text(), path.name)
 
-    def test_d4_scroll_marker_overwrites_first_letter(self):
+    def test_d4_scroll_marker_leaves_header_intact(self):
         lines = self.frame("board__80x24__cl2__04-hscroll-last.txt").splitlines()
-        header = next(l for l in lines if "(" in l and l.lstrip().startswith("‹"))
-        self.assertTrue(header.startswith("‹eployed ("), header)
+        header = next(l for l in lines if "Deployed (2)" in l)
+        self.assertTrue(header.startswith("Deployed (2)"), header)
+        rule = lines[lines.index(header) + 1]
+        self.assertTrue(rule.startswith("‹"), rule)
 
     def test_d6_footer_lacks_help_hint(self):
         lines = self.frame("board__80x24__cl2__01-landing.txt").splitlines()
