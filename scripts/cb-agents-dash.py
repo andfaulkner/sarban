@@ -16645,50 +16645,54 @@ class Dashboard:
             self._apply_devin_model(model)
 
     def _fusion_picker(self):
-        """Two-step Fusion picker: primary model (family + effort + fast)
+        """Two-step Fusion picker: primary model (family + effort/speed)
         then sidekick. Returns the full slug or None."""
-        # Step 1: pick primary family
-        primary_items = list(FUSION_PRIMARY)
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
 
-        def p_label(entry):
+        def colored_label(entry, pad=20):
             mid, alias = entry
             cp = model_color(mid)
             attr = curses.color_pair(cp)
             if cp != C_DIM:
                 attr |= curses.A_BOLD
-            return [(f"{alias:<24}", attr)]
+            return [(f"{alias:<{pad}}", attr)]
 
+        # Step 1: pick primary family
         primary = self._fuzzy_pick(
-            "Fusion — primary model", primary_items, p_label,
+            "Fusion — pick the lead model", list(FUSION_PRIMARY),
+            lambda e: colored_label(e, 20),
             lambda e: f"{e[0]} {e[1]}",
             footer=" ↑/↓=move  Enter=select  Esc=cancel",
             rank=True,
         )
         if primary is None:
             return None
-        primary_slug = primary[0]
-        primary_name = primary[1]
+        p_slug, p_name = primary
 
-        # Step 2: pick effort + fast
+        # Step 2: pick effort + speed
         effort_items = []
-        for eff in FUSION_EFFORTS:
-            effort_items.append((f"{primary_slug}-{eff}", f"{primary_name} {eff.title()}"))
-            effort_items.append((f"{primary_slug}-{eff}-fast", f"{primary_name} {eff.title()} Fast"))
+        for eff_slug, eff_name in FUSION_EFFORTS:
+            effort_items.append((f"{p_slug}-{eff_slug}", eff_name))
+            effort_items.append((f"{p_slug}-{eff_slug}-fast", f"{eff_name} Fast"))
 
-        def e_label(entry):
+        def eff_label(entry):
             mid, alias = entry
-            cp = EFFORT_COLORS.get(mid.rsplit("-", 1)[-1].replace("-fast", ""), C_DIM)
-            for lvl in FUSION_EFFORTS:
-                if f"-{lvl}" in mid:
-                    cp = EFFORT_COLORS.get(lvl, C_DIM)
+            lvl = "medium"
+            for es, _ in FUSION_EFFORTS:
+                if f"-{es}" in mid:
+                    lvl = es
                     break
+            cp = EFFORT_COLORS.get(lvl, C_DIM)
             attr = curses.color_pair(cp)
             if cp != C_DIM:
                 attr |= curses.A_BOLD
-            return [(f"{alias}", attr)]
+            fast_tag = ""
+            if mid.endswith("-fast"):
+                fast_tag = "  ⚡"
+            return [(f"{alias:<14}", attr), (fast_tag, dim)]
 
         effort = self._fuzzy_pick(
-            f"Fusion — {primary_name} effort", effort_items, e_label,
+            f"Fusion {p_name} — pick effort & speed", effort_items, eff_label,
             lambda e: f"{e[0]} {e[1]}",
             footer=" ↑/↓=move  Enter=select  Esc=cancel",
             rank=True,
@@ -16697,18 +16701,9 @@ class Dashboard:
             return None
 
         # Step 3: pick sidekick
-        sidekick_items = list(FUSION_SIDEKICK)
-
-        def s_label(entry):
-            mid, alias = entry
-            cp = model_color(mid)
-            attr = curses.color_pair(cp)
-            if cp != C_DIM:
-                attr |= curses.A_BOLD
-            return [(f"{alias:<30}", attr)]
-
         sidekick = self._fuzzy_pick(
-            f"Fusion — sidekick for {effort[1]}", sidekick_items, s_label,
+            f"Fusion {p_name} — pick the sidekick", list(FUSION_SIDEKICK),
+            lambda e: colored_label(e, 24),
             lambda e: f"{e[0]} {e[1]}",
             footer=" ↑/↓=move  Enter=select  Esc=cancel",
             rank=True,
