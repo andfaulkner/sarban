@@ -813,12 +813,8 @@ class HelpTests(Base):
             "t": ["t"],
             "O": ["O"],
         }
-        tokens = []
-        for token in dash.JIRA_FOOTER.split("  "):
-            token = token.strip()
-            if token:
-                tokens.append(token.split("=", 1)[0])
-        for key in ("c", "t", "+/-", "F", "x", "O"):
+        tokens = [h.key for h in dash.JIRA_FOOTER_HINTS]
+        for key in ("c", "t", "F"):
             self.assertIn(key, tokens)
         for key in tokens:
             for candidate in special.get(key, [key]):

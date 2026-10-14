@@ -525,8 +525,10 @@ class HelpTests(unittest.TestCase):
         keys = [k for k, _ in sections["Change"]]
         for expected in ("s / click [Status]", "a", "A", "H"):
             self.assertIn(expected, keys)
-        for token in ("s=status", "a=assign", "A=me", "H=hide"):
-            self.assertIn(token, dash.JIRA_FOOTER)
+        footer_keys = {h.key for h in dash.JIRA_FOOTER_HINTS}
+        self.assertTrue({"s", "a"} <= footer_keys)
+        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PAYM-1"}, 0)}
+        self.assertTrue({"A", "H"} <= menu_keys)
 
 
 if __name__ == "__main__":
