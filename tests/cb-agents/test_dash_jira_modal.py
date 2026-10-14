@@ -216,7 +216,7 @@ class EditTests(unittest.TestCase):
         d = make()
         answers(d, ["New summary", "urgent, new-label", "payments.foo"])
         keys = (
-            [ENTER] + downs(3) + [RIGHT] + [DOWN, ENTER] + [DOWN, DOWN, DOWN, SPACE]
+            [ENTER] + downs(3) + [RIGHT] + [DOWN, ENTER] + [DOWN, DOWN, SPACE]
             + [DOWN, RIGHT, RIGHT, SPACE] + [DOWN, RIGHT] + [DOWN, DOWN, ENTER]
             + [CTRL_S, ESC]
         )
@@ -258,7 +258,7 @@ class EditTests(unittest.TestCase):
 
     def test_toggle_twice_leaves_nothing_pending(self):
         d = make()
-        frames = play(d, downs(7) + [SPACE, SPACE, ESC])
+        frames = play(d, downs(6) + [SPACE, SPACE, ESC])
         self.assertIn("unsaved", frames[8][0])
         self.assertNotIn("unsaved", frames[9][0])
         self.assertEqual(d.confirms, [])
@@ -267,14 +267,14 @@ class EditTests(unittest.TestCase):
     def test_escape_with_pending_asks_and_can_stay(self):
         d = make()
         d.confirm_answers = [False]
-        frames = play(d, downs(7) + [SPACE, ESC, SPACE, ESC])
+        frames = play(d, downs(6) + [SPACE, ESC, SPACE, ESC])
         self.assertEqual(d.confirms, [("Discard 1 unsaved change?", ["Flagged"])])
         self.assertIn("1 unsaved", frames[9][0])
         self.assertNotIn("unsaved", frames[10][0])
 
     def test_escape_confirmed_discards_without_put(self):
         d = make()
-        play(d, downs(7) + [SPACE, ESC])
+        play(d, downs(6) + [SPACE, ESC])
         self.assertEqual(len(d.confirms), 1)
         self.assertEqual(puts(d), [])
 
@@ -290,12 +290,12 @@ class EditTests(unittest.TestCase):
     def test_story_points_not_a_number_then_number(self):
         d = make()
         answers(d, ["abc"])
-        frames = play(d, downs(12) + [ENTER, ESC])
+        frames = play(d, downs(11) + [ENTER, ESC])
         self.assertEqual(d.flashes[-1], "Story Points: not a number")
         self.assertNotIn("unsaved", frames[-1][0])
         d = make()
         answers(d, ["5"])
-        play(d, downs(12) + [ENTER, CTRL_S, ESC])
+        play(d, downs(11) + [ENTER, CTRL_S, ESC])
         self.assertEqual(bodies(d, "PUT", PAYM2), [{"fields": {CF_POINTS: 5}}])
 
     def test_blank_summary_is_refused(self):
@@ -307,7 +307,7 @@ class EditTests(unittest.TestCase):
 
     def test_responsibility_picker(self):
         d = make()
-        keys = downs(10) + [ENTER, DOWN, ENTER, CTRL_S, ESC]
+        keys = downs(9) + [ENTER, DOWN, ENTER, CTRL_S, ESC]
         frames = play(d, keys)
         self.assertIn("Responsibility — PAYM-2", text_of(frames[11]))
         self.assertEqual(bodies(d, "PUT", PAYM2), [{"fields": {CF_RESP: {"id": "12587"}}}])
@@ -320,7 +320,7 @@ class EditTests(unittest.TestCase):
 
     def test_400_naming_a_field_refreshes_editmeta_and_keeps_pending(self):
         d = make()
-        keys = downs(9) + [RIGHT, CTRL_S, ESC]
+        keys = downs(8) + [RIGHT, CTRL_S, ESC]
         body = {"errorMessages": [], "errors": {CF_RED: "Option id 'x' is not valid"}}
         frames = play(d, arm_before(d, keys, CTRL_S, 400, body))
         self.assertEqual(len(editmeta_gets(d)), 2)
@@ -331,7 +331,7 @@ class EditTests(unittest.TestCase):
 
     def test_other_failure_keeps_modal_open(self):
         d = make()
-        keys = downs(7) + [SPACE, CTRL_S, ESC]
+        keys = downs(6) + [SPACE, CTRL_S, ESC]
         frames = play(d, arm_before(d, keys, CTRL_S, 409, {"errorMessages": ["conflict"]}))
         self.assertEqual(d.flashes[-1], "jira: conflict")
         self.assertIn("1 unsaved", frames[-1][0])
@@ -351,14 +351,14 @@ class NavigationTests(unittest.TestCase):
 
     def test_bracket_with_pending_asks_first(self):
         d = make()
-        frames = play(d, downs(7) + [SPACE, ord("]"), ESC])
+        frames = play(d, downs(6) + [SPACE, ord("]"), ESC])
         self.assertEqual(d.confirms, [("Discard 1 unsaved change?", ["Flagged"])])
         self.assertIn("PAYM-3", frames[-1][0])
 
     def test_bracket_declined_stays(self):
         d = make()
         d.confirm_answers = [False]
-        frames = play(d, downs(7) + [SPACE, ord("]"), SPACE, ESC])
+        frames = play(d, downs(6) + [SPACE, ord("]"), SPACE, ESC])
         self.assertIn("PAYM-2", frames[-1][0])
         self.assertEqual(len(issue_gets(d, "PAYM-3")), 0)
 
@@ -376,7 +376,7 @@ class PhaseThreeTests(unittest.TestCase):
 
     def test_assign_to_unassigned_makes_ghost_and_blocks_edits(self):
         d = make()
-        frames = play(d, [ord("a"), DOWN, ENTER] + downs(7) + [SPACE, ESC])
+        frames = play(d, [ord("a"), DOWN, ENTER] + downs(6) + [SPACE, ESC])
         self.assertEqual(bodies(d, "PUT", "/assignee"), [{"accountId": None}])
         self.assertIn("Unassigned", row_with(frames[3], "Assignee"))
         self.assertEqual(d.flashes[-1], "Ghost tickets are read-only (o/y/Y only)")
@@ -396,7 +396,6 @@ class PhaseThreeTests(unittest.TestCase):
         d._edit_text = lambda *a, **k: "new text"
         frames = play(d, [ord("D"), ESC])
         self.assertEqual(bodies(d, "PUT", PAYM2), [{"fields": {"description": "new text"}}])
-        self.assertIn("new text", row_with(frames[1], "Description  "))
         self.assertIn("new text", text_of(frames[1]))
 
 
@@ -426,7 +425,7 @@ class ClickTests(unittest.TestCase):
 class GuardTests(unittest.TestCase):
     def test_ghost_ticket_is_read_only(self):
         d = make(ghost=True)
-        frames = play(d, downs(7) + [SPACE, ESC])
+        frames = play(d, downs(6) + [SPACE, ESC])
         self.assertEqual(d.flashes[-1], "Ghost tickets are read-only (o/y/Y only)")
         self.assertNotIn("unsaved", frames[-1][0])
         self.assertIn("Flagged", text_of(frames[0]))
