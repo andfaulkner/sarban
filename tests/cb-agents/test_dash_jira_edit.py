@@ -230,6 +230,8 @@ class EditDescriptionTests(unittest.TestCase):
         confirms = []
         d._confirm = lambda *a, **k: confirms.append(a) or True
         self.edit(d, [ESC])
+        self.assertEqual(confirms, [])
+        self.edit(d, [ord("x"), ESC])
         self.assertEqual(d.fake.calls, [])
         self.assertEqual(confirms[0][0], "Discard the description edit?")
         self.assertEqual(d.jira.cache["issues"]["PAYM-2"]["description"], DESC2)
@@ -418,7 +420,7 @@ class SettingsAndHelpTests(unittest.TestCase):
         called = []
         d._settings_jira_rich_warning = lambda: called.append(1)
         d._read_escape_seq = lambda: ""
-        keys = iter([curses.KEY_DOWN] * 18 + [10, ord("q")])
+        keys = iter([curses.KEY_DOWN] * 19 + [10, ord("q")])
         d._getch = lambda: next(keys)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
