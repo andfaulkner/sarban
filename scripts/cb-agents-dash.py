@@ -7934,7 +7934,7 @@ class Dashboard:
         if len(state) == 4:
             state = state + ((None, 0),)
         self.cursor, self.scroll, selected, self.search, jira_state = state
-        jira_key, self.jira_scroll = jira_state
+        jira_key, jira_scroll = jira_state
         if not isinstance(jira_key, str):
             jira_key = None
         self.selected = set(selected)
@@ -7950,6 +7950,8 @@ class Dashboard:
         self._rebuild_rows()
         if name == TAB_JIRA and self.jira is not None:
             self._jira_select_key(jira_key)
+            self.jira_scroll = jira_scroll
+            self._jira_clamp()
             self._jira_shown = True
             self._start_jira_sync()
 
