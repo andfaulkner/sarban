@@ -279,11 +279,11 @@ class SettingsMenuTests(unittest.TestCase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertIn((3, "── General ──"), drawn)
-        self.assertIn((14, "── PRs ──"), drawn)
-        self.assertIn((15, " Slack review channels "), drawn)
-        self.assertIn((16, " Min PR link confidence "), drawn)
-        self.assertIn((19, "── Jira ──"), drawn)
-        self.assertIn((20, " Columns "), drawn)
+        self.assertIn((19, "── PRs ──"), drawn)
+        self.assertIn((20, " Slack review channels "), drawn)
+        self.assertIn((21, " Min PR link confidence "), drawn)
+        self.assertIn((24, "── Jira ──"), drawn)
+        self.assertIn((25, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
 
 
