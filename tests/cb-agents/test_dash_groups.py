@@ -1238,7 +1238,7 @@ class NewGroupTests(TempJobsBase):
             self.assertTrue(d._handle_key(27))
         self.assertEqual(calls, ["devin", "devin", "job", "job", "job", "devin"])
 
-    def test_bare_esc_asks_before_quitting(self):
+    def test_q_and_bare_esc_ask_before_quitting(self):
         d = self.d
         d.tab = dash.TAB_JOBS
         d._read_escape_seq = lambda: ""
@@ -1248,8 +1248,12 @@ class NewGroupTests(TempJobsBase):
         self.assertEqual(asked, ["Quit the dashboard?"])
         d._confirm = lambda title, items: True
         self.assertFalse(d._handle_key(27))
-        # q still quits without asking
-        d._confirm = lambda title, items: self.fail("q must not prompt")
+        # q asks the same question
+        asked.clear()
+        d._confirm = lambda title, items: asked.append(title) or False
+        self.assertTrue(d._handle_key(ord("q")))
+        self.assertEqual(asked, ["Quit the dashboard?"])
+        d._confirm = lambda title, items: True
         self.assertFalse(d._handle_key(ord("q")))
 
     def test_shift_n_is_claude(self):

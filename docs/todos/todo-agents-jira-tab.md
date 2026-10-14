@@ -413,7 +413,7 @@ that meaning.
 | `R` | Full sync (also re-reads the columns file) | n/a | 1 |
 | `?` | Help (Jira sections, §3.10) | n/a | 1 |
 | `m` | Top processes (as elsewhere) | n/a | 1 |
-| `q` / `Esc` | Quit (Esc clears a selection first) | | 1 |
+| `q` / `Esc` | Quit after confirming (Esc clears a selection first) | | 1 |
 
 Collision notes for the help text: on the Jobs tab `a` archives, `d`
 duplicates, `s` sorts, `x` deletes, `w` wraps the name, `H` is unused; on the
