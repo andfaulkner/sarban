@@ -88,7 +88,7 @@ class DashboardCredentialsTests(_EnvCase):
             client=None,
         )
         d.jira_error = ""
-        d.jira_row, d.jira_vscroll = {}, {}
+        d.jira_cursor, d.jira_scroll = 0, 0
         d.jira_ghosts_session = set()
         d._rebuild_rows = lambda: None
         d.syncs = []
