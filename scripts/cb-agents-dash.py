@@ -16444,13 +16444,6 @@ class Dashboard:
             return
         apply_fn(choice[0])
 
-    # keep old name for compatibility
-    def _model_picker_compat(self, title, current, apply_fn):
-        self._model_picker(title, current, apply_fn, CLAUDE_MODELS)
-
-    # (end _model_picker block — the old `elif ch == ord("q"):` is gone)
-                return
-
     def _action_pick_effort(self):
         """Pick the default effort level (writes to ~/.claude/settings.json)."""
         current = _get_effort_level()
