@@ -7103,6 +7103,23 @@ class Dashboard:
             return rows[cursor].get("id")
         return None
 
+    def _groups_for_rows(self):
+        """self.groups with each pending launch's placeholder listed in the
+        group it was launched into, so the row sits under that header from
+        the start; never written back."""
+        launches = [
+            l for l in getattr(self, "_pending_launches", None) or [] if l.get("gid")
+        ]
+        if not launches:
+            return self.groups
+        extra = {}
+        for l in launches:
+            extra.setdefault(l["gid"], []).append(l["job"]["_id"])
+        return [
+            {**g, "jobs": g["jobs"] + extra[g["id"]]} if g["id"] in extra else g
+            for g in self.groups
+        ]
+
     def _pending_jobs(self):
         return [
             launch["job"]
@@ -9921,7 +9938,7 @@ class Dashboard:
                 expanded_chains=self.expanded_chains,
                 current_set=self.current_set,
                 mem_map=self.mem_map,
-                groups=self.groups,
+                groups=self._groups_for_rows(),
                 expanded_groups=self.expanded_groups,
                 pr_links=self.pr_links_by_job,
                 pr_abbrevs=self.pr_abbrevs,
@@ -9948,7 +9965,7 @@ class Dashboard:
         return [
             e["id"] for e in sorted_enriched_jobs(
                 self.jobs, self.sidecar, self.pin_set, sort_key, "",
-                self.current_set, self.mem_map, self.groups,
+                self.current_set, self.mem_map, self._groups_for_rows(),
                 GROUP_MODES[self.group_idx], self.pr_links_by_job,
                 self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                 self.activity_map, self.pr_by_url, self.jira_keys_by_job,
@@ -13207,6 +13224,8 @@ class Dashboard:
             "gid": group_id or "", "deadline": time.monotonic() + 60,
             "next_poll": 0.0, "submitted": time.time(),
         })
+        if any(g["id"] == group_id for g in self.groups):
+            self._expand_group(group_id)
         self._rebuild_rows()
         self._select_by_id(placeholder["_id"])
         self.flash_msg = "Starting Devin session…"
@@ -13724,9 +13743,12 @@ class Dashboard:
             self.flash_msg = f"Could not write groups.json: {exc}"
             return None
         self.groups = new_groups
+        self._expand_group(gid)
+        return updated
+
+    def _expand_group(self, gid):
         self.expanded_groups = self.expanded_groups | {gid}
         self._persist_expanded_groups()
-        return updated
 
     def _selected_job_ids(self):
         """Action ids (whole chains) minus chain/group header pseudo-ids."""
