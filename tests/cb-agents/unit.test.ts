@@ -2689,6 +2689,7 @@ def run_editor(keys, multiline=True, initial=""):
     d._keylog = lambda *a, **k: None
     d.decode_csi_key = mod.Dashboard.decode_csi_key
     d.decode_alt_key = mod.Dashboard.decode_alt_key
+    d.decode_bare_key = mod.Dashboard.decode_bare_key
     d._push_kitty_keys = lambda: None
     d._pop_kitty_keys = lambda: None
     d._confirm = lambda *a, **k: True
@@ -2804,6 +2805,7 @@ def run_wide(keys):
     d._keylog = lambda *a, **k: None
     d.decode_csi_key = mod.Dashboard.decode_csi_key
     d.decode_alt_key = mod.Dashboard.decode_alt_key
+    d.decode_bare_key = mod.Dashboard.decode_bare_key
     d._push_kitty_keys = lambda: None
     d._pop_kitty_keys = lambda: None
     d._confirm = lambda *a, **k: True
@@ -2877,6 +2879,7 @@ def run_ac(keys):
     d._keylog = lambda *a, **k: None
     d.decode_csi_key = mod.Dashboard.decode_csi_key
     d.decode_alt_key = mod.Dashboard.decode_alt_key
+    d.decode_bare_key = mod.Dashboard.decode_bare_key
     d._push_kitty_keys = lambda: None
     d._pop_kitty_keys = lambda: None
     d._confirm = lambda *a, **k: True
