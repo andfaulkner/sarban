@@ -42,6 +42,7 @@ New jobs
 - [x] `n` (new job) command shouldn't require a tag - category should be fully optional, not a required first step
 - [x] On creating a new job, highlight it immediately when you've submitted it
 - [x] New jobs show a highlighted `starting` placeholder row the instant the prompt is submitted (Devin `n`/Ctrl-N and Claude Ctrl-Alt-N), swapped in place for the real row once it exists - Devin sessions are polled every 0.3s (was 1s + a full reload, ~3s before the row appeared), several launches can be in flight at once (one `_pending_launches` entry each, resolved oldest-first, ignoring sessions that predate the launch), and the landed session is seeded as `working` so it never lands in a collapsed `state:open` section where the cursor would miss it. Placeholder rows can't be opened, selected or acted on until they resolve.
+- [x] `N` starts a Claude background job (Ctrl-Alt-N stays as an alias). Ctrl-Alt-N was the only way, and macOS terminals send it as plain Ctrl-N (Devin) unless Option is set to Esc+, so Claude jobs couldn't be started. The `.` Actions menu on job rows now lists New Devin session / New Claude job too.
 - [x] When creating a new job, alt-delete should delete entire words.
 - [x] When creating a new job, command-left should go to the start, command-right should go to the end
 - [x] When creating a new job, Shift-Enter inserts a newline (CSI u, xterm and ESC CR encodings); Ctrl-N and Alt-Enter remain as fallbacks
