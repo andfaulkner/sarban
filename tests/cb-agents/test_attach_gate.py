@@ -747,6 +747,9 @@ class DevinChildEnvTest(unittest.TestCase):
         self.assertTrue(attach.stash_enabled({}))
 
 
+CLEAR_SCREEN = b"\x1b[2J\x1b[1;1H"
+
+
 class DevinGateStashTest(unittest.TestCase):
     TEXT_SCREEN = screen("\u276d draft text")
     DRAFT = "line one\nline two"
@@ -788,18 +791,52 @@ class DevinGateStashTest(unittest.TestCase):
         self.assertEqual(self.gate.on_input(LEFT, 1.1), [])
         self.assertFalse(self.gate.quit)
 
-    def test_tick_collects_stash_clears_and_releases_pending(self):
+    def test_tick_collects_stash_clears_then_releases_after_settle(self):
+        self._start()
+        self.gate.on_input(b"zz", 1.1)
+        self.gate.on_output(CLEAR_SCREEN, 1.15)
+        with open(self._path("stash"), "w", encoding="utf-8") as fh:
+            fh.write(self.DRAFT)
+        self.assertEqual(
+            self.gate.on_tick(1.2), [("send", attach.clear_keys(self.DRAFT))])
+        self.assertTrue(self.gate.stashing)
+        self.assertFalse(os.path.exists(self._path("stash")))
+        self.assertEqual(self.gate.stash, self.DRAFT)
+        self.gate.on_output(b"repaint", 1.25)
+        self.assertEqual(self.gate.on_tick(1.30), [])
+        self.assertEqual(
+            self.gate.on_tick(1.34),
+            [("write", CLEAR_SCREEN + b"repaint"), ("send", b"zz")],
+        )
+        self.assertFalse(self.gate.stashing)
+        self.assertEqual(self.gate.stash_held, b"")
+
+    def test_settle_cap_releases_without_output(self):
         self._start()
         self.gate.on_input(b"zz", 1.1)
         with open(self._path("stash"), "w", encoding="utf-8") as fh:
             fh.write(self.DRAFT)
-        self.assertEqual(
-            self.gate.on_tick(1.2),
-            [("send", attach.clear_keys(self.DRAFT)), ("send", b"zz")],
-        )
-        self.assertEqual(self.gate.stash, self.DRAFT)
-        self.assertFalse(os.path.exists(self._path("stash")))
+        self.gate.on_tick(1.2)
+        self.assertEqual(self.gate.on_tick(2.1), [])
+        self.assertEqual(self.gate.on_tick(2.25), [("send", b"zz")])
         self.assertFalse(self.gate.stashing)
+
+    def test_timeout_releases_held_output(self):
+        self._start()
+        self.gate.on_output(b"x", 1.1)
+        self.gate.on_input(b"zz", 1.2)
+        self.assertEqual(
+            self.gate.on_tick(4.1), [("write", b"x"), ("send", b"zz")])
+        self.assertFalse(os.path.exists(self._path("request")))
+        self.assertIsNone(self.gate.stash)
+
+    def test_oversized_hold_during_stash_is_flushed(self):
+        gate = attach.DevinGate(screen=lambda: self.TEXT_SCREEN,
+                                stash_dir=self.dir, max_held_bytes=4)
+        gate.on_input(b"\x13", 1.0)
+        self.assertEqual(gate.on_output(b"12345", 1.1), [("write", b"12345")])
+        self.assertTrue(gate.stashing)
+        self.assertEqual(gate.stash_held, b"")
 
     def test_tick_waits_before_timeout(self):
         self._start()
@@ -816,9 +853,11 @@ class DevinGateStashTest(unittest.TestCase):
 
     def test_empty_stash_file_sends_no_clear(self):
         self._start()
+        self.gate.on_output(b"x", 1.1)
         self.gate.on_input(b"zz", 1.1)
         open(self._path("stash"), "w").close()
-        self.assertEqual(self.gate.on_tick(1.2), [("send", b"zz")])
+        self.assertEqual(
+            self.gate.on_tick(1.2), [("write", b"x"), ("send", b"zz")])
         self.assertIsNone(self.gate.stash)
 
     def test_ctrl_s_restores_on_idle_and_busy_screens(self):
@@ -846,9 +885,10 @@ class DevinGateStashTest(unittest.TestCase):
         self.assertEqual(gate.on_input(b"\x13", 1.0), [("send", b"\x13")])
         self.assertEqual(os.listdir(self.dir), [])
 
-    def test_output_passes_through_while_stashing(self):
+    def test_output_held_while_stashing(self):
         self._start()
-        self.assertEqual(self.gate.on_output(b"frame", 1.1), [("write", b"frame")])
+        self.assertEqual(self.gate.on_output(CLEAR_SCREEN, 1.1), [])
+        self.assertEqual(self.gate.stash_held, CLEAR_SCREEN)
 
 
 class StashEditorScriptTest(unittest.TestCase):
