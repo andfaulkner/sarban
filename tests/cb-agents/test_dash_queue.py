@@ -741,8 +741,10 @@ class QueueAfterActionTests(DashBase):
         d._action_queue_after.assert_not_called()
         d._handle_key(dash.KEY_QUEUE_CLAUDE)
         d._action_queue_after.assert_called_once()
+        d._action_new_job = mock.Mock()
         d._handle_key(ord("N"))
         d._action_queue_after_devin.assert_called_once()
+        d._action_new_job.assert_called_once()
 
     def test_ctrl_alt_a_decodes(self):
         self.assertEqual(dash.Dashboard.decode_ctrl_alt_key("\x01"), 1)

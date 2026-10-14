@@ -6487,7 +6487,7 @@ def job_action_entries(row, n_selected):
             ("Open PR in browser", "P", "_action_open_job_prs", ()),
             *flags,
             ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
-            ("New Claude job in this group…", "Ctrl-Alt-N", "_action_new_job", ()),
+            ("New Claude job in this group…", "N / Ctrl-Alt-N", "_action_new_job", ()),
         ]
     if kind == ROW_JOBGROUP_HEADER:
         return [
@@ -6495,7 +6495,7 @@ def job_action_entries(row, n_selected):
             ("Rename group…", "Ctrl-R", "_action_rename", ()),
             *flags, *moves,
             ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
-            ("New Claude job in this group…", "Ctrl-Alt-N", "_action_new_job", ()),
+            ("New Claude job in this group…", "N / Ctrl-Alt-N", "_action_new_job", ()),
             ("Pause / resume members", "Z", "_action_pause", ()),
             ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
         ]
@@ -6537,6 +6537,8 @@ def job_action_entries(row, n_selected):
             "_action_queue_after", (),
         ))
         entries.append(("Chain editor…", "C", "_action_chain_editor", ()))
+    entries.append(("New Devin session…", "n / Ctrl-N", "_action_new_devin", ()))
+    entries.append(("New Claude job…", "N / Ctrl-Alt-N", "_action_new_job", ()))
     entries.extend(flags + moves)
     entries.append((
         "New group from this chain…" if is_chain else "New group from this job…",
@@ -10309,7 +10311,7 @@ class Dashboard:
         ord("q"), curses.KEY_UP, curses.KEY_DOWN, 4, 21, curses.KEY_SF,
         curses.KEY_SR, curses.KEY_NPAGE, curses.KEY_PPAGE, curses.KEY_HOME,
         curses.KEY_END, ord("G") - 32, ord("/"), ord("f"), ord("s"), 9,
-        ord("g"), ord("b"), ord("n"), 14, KEY_NEW_CLAUDE, ord("r"),
+        ord("g"), ord("b"), ord("n"), ord("N"), 14, KEY_NEW_CLAUDE, ord("r"),
         ord("S"), ord("?"), ord("m"), curses.KEY_MOUSE, curses.KEY_RESIZE,
     })
 
@@ -10434,7 +10436,7 @@ class Dashboard:
             self._action_open_job_prs()
         elif ch in (ord("n"), 14):
             self._action_new_devin()
-        elif ch == KEY_NEW_CLAUDE:
+        elif ch in (ord("N"), KEY_NEW_CLAUDE):
             self._action_new_job()
         elif ch == ord("d"):
             self._action_duplicate()
@@ -12950,7 +12952,9 @@ class Dashboard:
 
     def _action_new_job(self):
         """
-        Ctrl-Alt-N: launch a new background job without leaving the dashboard.
+        N / Ctrl-Alt-N: launch a new background Claude job without leaving the
+        dashboard. N is the reliable key: macOS terminals send Ctrl-Alt-N as
+        plain Ctrl-N (Devin) unless Option is set to send Esc+.
         One step: the prompt (required, multiline) - see _edit_and_launch.
         """
         self._edit_and_launch("New job — prompt")
@@ -15024,7 +15028,7 @@ class Dashboard:
             ("t/p (on header)", "Pin / unpin the group itself (members untouched)"),
             ("c, +/- (on header)", "Mark the group itself current (members untouched)"),
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
-            ("", "n / Ctrl-N / Ctrl-Alt-N / d with a group highlighted: the new job joins that group"),
+            ("", "n / N / Ctrl-N / Ctrl-Alt-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
             ("", "Settings → Cluster jobs by their group: off lists members flat with a Group column in every grouping mode"),
         ]),
@@ -15057,7 +15061,7 @@ class Dashboard:
             ("Space", "Select for a bulk action"),
             ("n / Ctrl-N", "New Devin session (runs in tmux; Enter opens it — "
                   "Settings › Open new jobs opens it straight away)"),
-            ("Ctrl-Alt-N", "New background job (Claude)"),
+            ("N / Ctrl-Alt-N", "New background job (Claude)"),
             ("d", "Duplicate: relaunch with the same prompt"),
             ("A", "Queue a Devin session to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
             ("Ctrl-Alt-A", "Same, as a Claude background job"),
@@ -15860,7 +15864,7 @@ class Dashboard:
                  self._settings_group_clustering_value),
                 ("Editor mode: vim keybindings in multiline prompts",
                  self._settings_editor_mode, self._settings_editor_mode_value),
-                ("Open new jobs as they launch (n / Ctrl-N / Ctrl-Alt-N / d)",
+                ("Open new jobs as they launch (n / N / Ctrl-N / Ctrl-Alt-N / d)",
                  self._settings_open_new_jobs,
                  self._settings_open_new_jobs_value),
                 ("Name column: given name / original prompt",

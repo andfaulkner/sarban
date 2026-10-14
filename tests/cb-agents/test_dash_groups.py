@@ -1238,6 +1238,17 @@ class NewGroupTests(TempJobsBase):
             self.assertTrue(d._handle_key(27))
         self.assertEqual(calls, ["devin", "devin", "job", "job", "job", "devin"])
 
+    def test_shift_n_is_claude(self):
+        # Ctrl-Alt-N reaches the app as plain Ctrl-N on macOS terminals that
+        # don't send Option as Esc+, so N must launch Claude on its own.
+        d = self.d
+        d.tab = dash.TAB_JOBS
+        calls = []
+        d._action_new_devin = lambda: calls.append("devin")
+        d._action_new_job = lambda: calls.append("job")
+        d._handle_key(ord("N"))
+        self.assertEqual(calls, ["job"])
+
 
 def named(gid, name, created):
     return {"id": gid, "name": name, "created": created, "jobs": ["x"]}
