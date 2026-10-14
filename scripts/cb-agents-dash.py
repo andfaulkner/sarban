@@ -8101,10 +8101,14 @@ class Dashboard:
             memo[key] = lines
         return lines
 
+    def _jira_two_line(self, layout):
+        return self.jira_card_lines == 2 or not layout.meta_inline
+
     def _jira_row_height(self, row):
         if row.kind == "header":
             return 1
-        height = 2 if self.jira_card_lines == 2 else 1
+        layout = _jira.row_layout(self.scr.getmaxyx()[1], self.jira_key_w)
+        height = 2 if self._jira_two_line(layout) else 1
         card = row.card
         if card["key"] in self.jira_expanded:
             w = self.scr.getmaxyx()[1]
@@ -8190,9 +8194,15 @@ class Dashboard:
         dim = curses.A_DIM
         heads = [("KEY", layout.key_x), ("SUMMARY", layout.summary_x)]
         if layout.type_x is not None:
-            heads.append(("TP" if layout.tp_merged else "T P", layout.type_x))
+            if layout.meta_inline:
+                heads.append(("T", layout.type_x))
+                heads.append(("PRIORITY", layout.prio_x))
+                heads.append(("REPORTER", layout.reporter_x))
+                heads.append(("FILED", layout.filed_x + _jira.FILED_W - 5))
+            else:
+                heads.append(("TP" if layout.tp_merged else "T P", layout.type_x))
         if layout.age_x is not None:
-            heads.append(("AGE", layout.age_x + _jira.AGE_W - 3))
+            heads.append(("UPD", layout.age_x + _jira.AGE_W - 3))
         heads.append(("LINKS", layout.links_x))
         for text, x in heads:
             self._safe_addstr(lay.header_y, x, text, dim)
@@ -8221,7 +8231,7 @@ class Dashboard:
             attr = curses.A_REVERSE if is_cursor else (
                 curses.A_DIM if card.get("ghost") else 0
             )
-            wrap = self.jira_card_lines == 2
+            wrap = self._jira_two_line(layout)
             segs = _jira.row_segments(
                 row, layout, selected=card["key"] in self.selected, now=now,
                 stale_days=self.jira_stale_days, wrap=wrap,
@@ -8242,12 +8252,12 @@ class Dashboard:
                     x = layout.links_x + _jira.text_width(cell[:pos])
                     hits.append((y, y + 1, x, x + _jira.text_width(token), "jobs", ri))
             y_next = y + 1
-            if self.jira_card_lines == 2:
+            if wrap:
                 split = _jira.summary_split(card, layout.summary_w, wrap)
                 if y_next < limit:
                     self._jira_draw_card_line(
                         y_next, 0,
-                        _jira.line2_segments(card, layout, split.remainder),
+                        _jira.line2_segments(card, layout, split.remainder, now),
                         curses.A_DIM | (curses.A_REVERSE if is_cursor else 0), w - 1,
                     )
                 y_next += 1
@@ -9806,10 +9816,14 @@ class Dashboard:
     def _jira_modal_header(self, st, w):
         issue = st.issue
         sprint = (issue.get("sprint") or {}).get("name", "")
-        age = _jira.age_text(issue.get("updated"), time.time())
-        updated = "" if not age else ("updated now" if age == "now" else f"updated {age} ago")
+        now = time.time()
+        updated = _jira.rel_text("updated", issue.get("updated"), now)
+        filed = _jira.rel_text("filed", issue.get("created"), now)
+        reporter = (issue.get("reporter") or {}).get("displayName")
+        if filed and reporter:
+            filed += f" by {reporter}"
         pr_labels = self._jira_pr_labels(st.key)
-        parts = [issue.get("type"), issue.get("priority"), issue.get("status"), sprint, updated,
+        parts = [issue.get("type"), issue.get("priority"), issue.get("status"), sprint, updated, filed,
                  pr_labels[0] if pr_labels else ""]
         title = f" {st.key}  " + " · ".join(p for p in parts if p)
         self._safe_addstr(0, 0, title, curses.A_BOLD)
@@ -10166,8 +10180,9 @@ class Dashboard:
             return True  # Ctrl-C inside the prompt cancels it, like Esc
 
     def _handle_jira_key(self, ch):
-        h, _ = self.scr.getmaxyx()
-        page = max(1, (h - self._layout().rows_y - 1) // (2 if self.jira_card_lines == 2 else 1))
+        h, w = self.scr.getmaxyx()
+        two_line = self._jira_two_line(_jira.row_layout(w, self.jira_key_w))
+        page = max(1, (h - self._layout().rows_y - 1) // (2 if two_line else 1))
         if ch == ord("q"):
             return self._confirm_quit()
         elif ch == ord("c"):
