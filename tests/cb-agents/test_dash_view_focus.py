@@ -67,21 +67,21 @@ class ViewFocusTests(unittest.TestCase):
         d._handle_key(curses.KEY_LEFT)
         self.assertEqual(d._view_focus, 0)
 
-    def test_enter_opens_sort_picker_and_clears_focus(self):
+    def test_enter_opens_sort_picker_and_keeps_focus(self):
         d = _make_dash()
         d._view_focus = 0
         d._handle_key(10)
         d.sort_picker.assert_called_once()
         d.group_picker.assert_not_called()
-        self.assertIsNone(d._view_focus)
+        self.assertEqual(d._view_focus, 0)
 
-    def test_enter_on_second_box_opens_group_picker(self):
+    def test_enter_on_second_box_opens_group_picker_and_keeps_focus(self):
         d = _make_dash()
         d._view_focus = 1
         d._handle_key(10)
         d.group_picker.assert_called_once()
         d.sort_picker.assert_not_called()
-        self.assertIsNone(d._view_focus)
+        self.assertEqual(d._view_focus, 1)
 
     def test_up_from_view_block_reaches_topbar(self):
         d = _make_dash()
