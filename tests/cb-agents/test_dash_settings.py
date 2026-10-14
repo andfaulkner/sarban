@@ -191,7 +191,7 @@ class SettingsMenuTests(unittest.TestCase):
     def test_short_terminal_scrolls_selected_item_into_view(self):
         # 20 rows: the menu is taller than the screen. Every highlighted row
         # must land above the footer, and the last item must be reachable.
-        downs = [curses.KEY_DOWN] * 26
+        downs = [curses.KEY_DOWN] * 27
         _run_settings(downs + [27], size=(20, 100))
         d = _run_settings.last
         highlighted = [
@@ -202,7 +202,7 @@ class SettingsMenuTests(unittest.TestCase):
         self.assertTrue(all(y < 19 for y, _ in highlighted), highlighted)
         self.assertIn("Notify on watched/pinned ticket changes", highlighted[-1][1])
         # scrolling back up brings the first item back on screen
-        _run_settings(downs + [curses.KEY_UP] * 26 + [27], size=(20, 100))
+        _run_settings(downs + [curses.KEY_UP] * 27 + [27], size=(20, 100))
         d = _run_settings.last
         last_hl = [
             c.args[2] for c in d.scr.addnstr.call_args_list
