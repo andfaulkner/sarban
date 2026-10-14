@@ -5103,11 +5103,12 @@ TAB_JIRA = "jira"
 TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA]
 # main-screen rows, top to bottom
 TITLE_Y = 0
-TABS_Y = 1
-MSG_Y = 2
-HEADER_Y = 3
-SEP_Y = 4
-ROWS_Y = 5
+MODELS_Y = 1
+TABS_Y = 2
+MSG_Y = 3
+HEADER_Y = 4
+SEP_Y = 5
+ROWS_Y = 6
 JIRA_CARD_LINES = 1 + _jira.JIRA_SUMMARY_LINES
 JIRA_FOOTER = (
     " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
@@ -10076,7 +10077,7 @@ class Dashboard:
             | curses.BUTTON1_PRESSED
             | curses.BUTTON1_DOUBLE_CLICKED
         )
-        if my in (TITLE_Y, TABS_Y):
+        if my in (TITLE_Y, MODELS_Y, TABS_Y):
             return
         if bstate & curses.BUTTON4_PRESSED or self._is_wheel_down(bstate):
             for y0, y1, x0, x1, kind, payload in hits:
@@ -11060,6 +11061,14 @@ class Dashboard:
                     and getattr(self, "tab", TAB_JOBS) == TAB_JIRA):
                 self._jira_cycle_sort()
             return
+        if my == TITLE_Y and bstate & tab_click_mask:
+            return
+        if my == MODELS_Y and bstate & tab_click_mask:
+            for x0, x1, action in getattr(self, "_topbar_items", ()):
+                if x0 <= mx < x1:
+                    getattr(self, action)()
+                    return
+            return
         if (getattr(self, "tab", TAB_JOBS) == TAB_JIRA
                 and not getattr(self, "zombie_mode", False)):
             self._jira_mouse(mx, my, bstate)
@@ -11076,12 +11085,6 @@ class Dashboard:
             | curses.BUTTON1_DOUBLE_CLICKED
         )
         if not bstate & click_mask:
-            return
-        if my == TITLE_Y:
-            for x0, x1, action in getattr(self, "_topbar_items", ()):
-                if x0 <= mx < x1:
-                    getattr(self, action)()
-                    return
             return
         if my == HEADER_Y:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
@@ -12157,9 +12160,9 @@ class Dashboard:
         rx = len(title) + len(counts) + 4
         if ram_text:
             self._safe_addstr(TITLE_Y, rx, ram_text, curses.color_pair(C_DIM))
-            rx += len(ram_text) + 3
 
-        # ── Topbar: Claude model + effort + rate limits + Devin ────────
+        # ── Models row: Claude model + effort + rate limits + Devin ────
+        rx = 1
         claude_model = _get_model()
         effort_segs = _get_effort()
         rate_segs = _get_rate_limits()
@@ -12170,7 +12173,7 @@ class Dashboard:
         topbar = []
 
         if model_segs or effort_segs or rate_segs:
-            self._safe_addstr(TITLE_Y, rx, "Claude ", curses.color_pair(C_DIM))
+            self._safe_addstr(MODELS_Y, rx, "Claude ", curses.color_pair(C_DIM))
             rx += len("Claude ")
             if model_segs:
                 m_x0 = rx
@@ -12178,12 +12181,12 @@ class Dashboard:
                 attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     attr |= curses.A_BOLD
-                self._safe_addstr(TITLE_Y, rx, text, attr)
+                self._safe_addstr(MODELS_Y, rx, text, attr)
                 rx += len(text)
                 self._claude_model_span = (m_x0, rx)
                 topbar.append((m_x0, rx, "_action_pick_claude_model"))
                 if effort_segs or rate_segs:
-                    self._safe_addstr(TITLE_Y, rx, "  ", curses.color_pair(C_DIM))
+                    self._safe_addstr(MODELS_Y, rx, "  ", curses.color_pair(C_DIM))
                     rx += 2
             if effort_segs:
                 e_x0 = rx
@@ -12191,24 +12194,24 @@ class Dashboard:
                 attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     attr |= curses.A_BOLD
-                self._safe_addstr(TITLE_Y, rx, text, attr)
+                self._safe_addstr(MODELS_Y, rx, text, attr)
                 rx += len(text)
                 self._effort_span = (e_x0, rx)
                 topbar.append((e_x0, rx, "_action_pick_effort"))
                 if rate_segs:
-                    self._safe_addstr(TITLE_Y, rx, "  ", curses.color_pair(C_DIM))
+                    self._safe_addstr(MODELS_Y, rx, "  ", curses.color_pair(C_DIM))
                     rx += 2
             for text, cp in rate_segs:
                 attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     attr |= curses.A_BOLD
-                self._safe_addstr(TITLE_Y, rx, text, attr)
+                self._safe_addstr(MODELS_Y, rx, text, attr)
                 rx += len(text)
 
         # Devin model — always shown (even when not set)
         devin_model = _get_devin_model()
         rx += 3
-        self._safe_addstr(TITLE_Y, rx, "Devin ", curses.color_pair(C_DIM))
+        self._safe_addstr(MODELS_Y, rx, "Devin ", curses.color_pair(C_DIM))
         rx += len("Devin ")
         d_x0 = rx
         if devin_model:
@@ -12222,7 +12225,7 @@ class Dashboard:
             d_attr |= curses.A_BOLD
         else:
             d_attr |= curses.A_DIM
-        self._safe_addstr(TITLE_Y, rx, d_name, d_attr)
+        self._safe_addstr(MODELS_Y, rx, d_name, d_attr)
         rx += len(d_name)
         self._devin_model_span = (d_x0, rx)
         topbar.append((d_x0, rx, "_action_pick_devin_model"))
@@ -12234,8 +12237,8 @@ class Dashboard:
         if tf is not None and 0 <= tf < len(topbar):
             x0, x1, _ = topbar[tf]
             try:
-                text = self.scr.instr(TITLE_Y, x0, x1 - x0).decode("utf-8", "replace")
-                self._safe_addstr(TITLE_Y, x0, text, curses.A_UNDERLINE | curses.A_BOLD)
+                text = self.scr.instr(MODELS_Y, x0, x1 - x0).decode("utf-8", "replace")
+                self._safe_addstr(MODELS_Y, x0, text, curses.A_UNDERLINE | curses.A_BOLD)
             except curses.error:
                 pass
 
