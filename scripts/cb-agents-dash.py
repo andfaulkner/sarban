@@ -10555,6 +10555,9 @@ class Dashboard:
         if ch == 27:
             seq = self._read_escape_seq()
             if seq == "":
+                if self._topbar_focus is not None:
+                    self._topbar_focus = None
+                    return True
                 if getattr(self, "tab", TAB_JOBS) == TAB_JIRA and self.selected:
                     self.selected.clear()
                     return True
