@@ -16387,12 +16387,14 @@ class Dashboard:
     def _action_pick_claude_model(self):
         """Pick the default Claude Code model (writes to ~/.claude/settings.json)."""
         current = _get_model()
-        self._model_picker("Claude Code model", current, self._apply_claude_model)
+        self._model_picker("Claude Code model", current, self._apply_claude_model,
+                           CLAUDE_MODELS)
 
     def _action_pick_devin_model(self):
         """Pick the default Devin model (writes to dash prefs)."""
         current = _get_devin_model()
-        self._model_picker("Devin model", current, self._apply_devin_model)
+        self._model_picker("Devin model", current, self._apply_devin_model,
+                           DEVIN_MODELS)
 
     def _apply_claude_model(self, model):
         _set_claude_model(model)
@@ -16403,67 +16405,50 @@ class Dashboard:
         _set_devin_model(model)
         self.flash_msg = f"Devin model → {model_display_name(model)}"
 
-    def _model_picker(self, title, current, apply_fn):
-        """Shared model picker modal. Shows known models, highlights current,
-        lets the user type a custom model name."""
-        entries = list(CLAUDE_MODELS)
-        sel = 0
-        for i, (mid, _) in enumerate(entries):
-            if mid == current:
-                sel = i
-                break
-        dim = curses.color_pair(C_DIM) | curses.A_DIM
-        while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, f" {title}", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
-            for i, (mid, alias) in enumerate(entries):
-                attr = curses.A_REVERSE if i == sel else 0
-                marker = " ◂" if mid == current else ""
-                cp = model_color(mid)
-                label_attr = curses.color_pair(cp)
-                if cp != C_DIM:
-                    label_attr |= curses.A_BOLD
-                y = 3 + i
-                self._safe_addstr(y, 2, f" {alias:<16}", attr | label_attr)
-                self._safe_addstr(y, 20, f" {mid}", attr | dim)
-                if marker:
-                    self._safe_addstr(y, 20 + len(f" {mid}"), marker, dim)
-            footer_y = 3 + len(entries) + 1
-            self._safe_addstr(
-                footer_y, 2, "c = type a custom model name", dim
-            )
-            self._safe_addstr(
-                h - 1, 0, " ↑/↓=move  Enter=select  c=custom  Esc/q=cancel", dim
-            )
-            self.scr.refresh()
-            ch = self._getch()
-            if ch == -1:
-                continue
-            if ch == 27:
-                seq = self._read_escape_seq()
-                if seq == "":
-                    return
-                decoded = self.decode_csi_key(seq)
-                if decoded is not None:
-                    ch = decoded
-            if ch in (curses.KEY_DOWN, ord("j")):
-                sel = min(sel + 1, len(entries) - 1)
-            elif ch in (curses.KEY_UP, ord("k")):
-                sel = max(sel - 1, 0)
-            elif ch in (10, curses.KEY_ENTER):
-                apply_fn(entries[sel][0])
-                return
-            elif ch == ord("c"):
-                custom = self._input_prompt(
-                    "Model name (e.g. claude-opus-4-6 or opus)",
-                    initial=current,
-                )
-                if custom:
-                    apply_fn(custom.strip())
-                return
-            elif ch == ord("q"):
+    def _model_picker(self, title, current, apply_fn, models):
+        """Model picker using fuzzy search. Works for both short (Claude)
+        and long (Devin) model lists. Type to filter, Enter selects,
+        c types a custom name."""
+        current_display = model_display_name(current) if current else ""
+
+        def label(entry):
+            mid, alias = entry
+            cp = model_color(mid)
+            attr = curses.color_pair(cp)
+            if cp != C_DIM:
+                attr |= curses.A_BOLD
+            dim = curses.color_pair(C_DIM) | curses.A_DIM
+            marker = " ◂" if mid == current else ""
+            return [
+                (f"{alias:<22}", attr),
+                (f" {mid}{marker}", dim),
+            ]
+
+        def synthetic(query):
+            if not query:
+                return None
+            q = query.strip()
+            if any(m[0] == q or m[1].lower() == q.lower() for m in models):
+                return None
+            return (q, f"custom: {q}")
+
+        choice = self._fuzzy_pick(
+            title, list(models), label,
+            lambda e: f"{e[0]} {e[1]}",
+            empty_hint="Type to search models, or c for custom",
+            synthetic=synthetic,
+            footer=" Type to filter  ↑/↓=move  Enter=select  Esc/q=cancel",
+            rank=True,
+        )
+        if choice is None:
+            return
+        apply_fn(choice[0])
+
+    # keep old name for compatibility
+    def _model_picker_compat(self, title, current, apply_fn):
+        self._model_picker(title, current, apply_fn, CLAUDE_MODELS)
+
+    # (end _model_picker block — the old `elif ch == ord("q"):` is gone)
                 return
 
     def _action_pick_effort(self):
