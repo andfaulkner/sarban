@@ -4687,7 +4687,7 @@ FUSION_SIDEKICK = [
 ]
 
 DEVIN_MODELS = [
-    ("fusion", "Fusion (2-step: primary + sidekick)"),
+    ("fusion", "Fusion"),
     # ── Adaptive / SWE ──
     ("adaptive", "Adaptive"),
     ("swe-2", "SWE-2"),
