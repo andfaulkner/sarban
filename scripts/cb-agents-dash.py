@@ -12623,7 +12623,7 @@ class Dashboard:
                         decoded = self.decode_csi_key(seq)
                         if decoded == 4 and cands:  # Ctrl-D via CSI
                             self._ac_expand = not self._ac_expand
-                        elif decoded == 15 and allow_images:  # Ctrl-O via CSI
+                        elif decoded == 15 and multiline:  # Ctrl-O via CSI
                             m, e = self._action_pick_job_model_effort()
                             if m is not None:
                                 self._job_model_override = m
