@@ -392,7 +392,13 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         d._input_prompt = mock.Mock(return_value=prompt)
         d._settings_slack_signin = mock.Mock(return_value=False)
         d._settings_review_channels()
+        self._join_enrichment(d)
         return d
+
+    def _join_enrichment(self, d):
+        thread = getattr(d, "_channel_enrich_thread", None)
+        if thread is not None:
+            thread.join(5)
 
     def _saved(self):
         return json.loads(self.prefs.read_text())["review_channels"]
@@ -475,6 +481,7 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         d._input_prompt = mock.Mock(return_value=None)
         d._settings_slack_signin = mock.Mock(side_effect=signin)
         d._settings_review_channels()
+        self._join_enrichment(d)
         self.list_channels.assert_called_once()
         self.assertTrue(self._drawn_has("[ ] alpha"))
 
