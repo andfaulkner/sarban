@@ -13163,10 +13163,13 @@ class Dashboard:
             return
         self._edit_and_launch("New Devin session — prompt", backend="devin")
 
-    def _launch_devin(self, cat, prompt, group_id=None):
+    def _launch_devin(self, cat, prompt, group_id=None, model=""):
         """Start `devin -- <prompt>` in tmux: opened at once when
         open_new_jobs is on, else detached with the table following it."""
         prompt, _images = prompt_with_attachments(prompt)
+        model_env = {}
+        if model:
+            model_env["DEVIN_MODEL"] = model
         if getattr(self, "open_new_jobs", False):
             cmd = devin_launch_cmd(prompt, os.getcwd())
             token = f"{DEVIN_LATEST}:{cat}" if cat else DEVIN_LATEST
@@ -13180,7 +13183,8 @@ class Dashboard:
         try:
             proc = subprocess.run(
                 cmd, shell=True, capture_output=True, text=True, timeout=30,
-                env={**os.environ, "COLUMNS": str(w), "LINES": str(h)},
+                env={**os.environ, "COLUMNS": str(w), "LINES": str(h),
+                     **model_env},
             )
             failed = proc.returncode != 0
             err = proc.stderr or proc.stdout or ""
