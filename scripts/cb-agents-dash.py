@@ -11795,23 +11795,47 @@ class Dashboard:
             self._safe_addstr(0, rx, ram_text, curses.color_pair(C_DIM))
             rx += len(ram_text) + 3
 
-        # Claude effort level + rate limits (5h / 7d) — right of RAM. The
-        # effort comes from settings (what jobs run at unless launched with
-        # --effort); the rate limits are mirrored from the statusline via
-        # ~/.claude/aiw-rate-limits.json.
+        # Claude model + effort + rate limits — right of RAM.
+        claude_model = _get_model()
         effort_segs = _get_effort()
         rate_segs = _get_rate_limits()
+        model_segs = format_model(claude_model)
+        if model_segs and (effort_segs or rate_segs):
+            model_segs = model_segs + [("  ", C_DIM)]
         if effort_segs and rate_segs:
             effort_segs = effort_segs + [("  ", C_DIM)]
-        if effort_segs or rate_segs:
+        all_claude = model_segs + effort_segs + rate_segs
+        self._claude_model_span = None
+        self._devin_model_span = None
+        if all_claude:
             self._safe_addstr(0, rx, "Claude ", curses.color_pair(C_DIM))
             rx += len("Claude ")
-            for text, cp in effort_segs + rate_segs:
+            if model_segs:
+                m_x0 = rx
+            for text, cp in all_claude:
                 attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     attr |= curses.A_BOLD
                 self._safe_addstr(0, rx, text, attr)
                 rx += len(text)
+            if model_segs:
+                self._claude_model_span = (m_x0, m_x0 + len(model_segs[0][0]))
+
+        # Devin model — after Claude info
+        devin_model = _get_devin_model()
+        if devin_model:
+            rx += 3
+            self._safe_addstr(0, rx, "Devin ", curses.color_pair(C_DIM))
+            rx += len("Devin ")
+            d_x0 = rx
+            d_name = model_display_name(devin_model)
+            d_cp = model_color(devin_model)
+            d_attr = curses.color_pair(d_cp)
+            if d_cp != C_DIM:
+                d_attr |= curses.A_BOLD
+            self._safe_addstr(0, rx, d_name, d_attr)
+            rx += len(d_name)
+            self._devin_model_span = (d_x0, rx)
 
         # Search bar or flash message
         y = MSG_Y
