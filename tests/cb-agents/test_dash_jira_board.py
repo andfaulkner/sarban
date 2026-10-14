@@ -542,14 +542,14 @@ class SortTests(Base):
         base.draw_texts(d, 40, 200)
         span = d._jira_sort_span
         self.assertEqual(d._jira_title_opts()[:len("  sort:rank")], "  sort:rank")
-        d._on_mouse(span[0], 0, BUTTON)
+        d._on_mouse(span[0], base.dash.TABS_Y, BUTTON)
         self.assertEqual(d.jira_sort, "priority")
         self.assertEqual(self.prefs()["jira_sort"], "priority")
-        d._on_mouse(span[1] + 3, 0, BUTTON)
+        d._on_mouse(span[1] + 3, base.dash.TABS_Y, BUTTON)
         self.assertEqual(d.jira_sort, "priority")
         for expected in ("updated", "created", "rank"):
             base.draw_texts(d, 40, 200)
-            d._on_mouse(d._jira_sort_span[0], 0, BUTTON)
+            d._on_mouse(d._jira_sort_span[0], base.dash.TABS_Y, BUTTON)
             self.assertEqual(d.jira_sort, expected)
 
     def test_settings_picker_sets_mode(self):
