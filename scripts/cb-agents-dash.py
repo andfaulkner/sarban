@@ -4150,6 +4150,19 @@ GROUP_MODE_DESCRIPTIONS = {
     "state": "Sections by live state (done + stopped share one); adds a Group column",
 }
 
+SORT_MODE_DESCRIPTIONS = {
+    "date": "Newest first (creation time)",
+    "name": "Alphabetical by name",
+    "category": "By category tag",
+    "state": "By live state: blocked, working, idle, then finished",
+    "age": "Most recent output first",
+    "run": "Longest running time first",
+    "mem": "Most memory first",
+    "prs": "By first linked PR; jobs without a PR last",
+    "group": "By job group (only while the Group column is shown)",
+    "manual": "Your own order (< / > move rows)",
+}
+
 
 def _load_pinned_group_modes(prefs=None):
     """Pinned grouping modes, in pin order."""
@@ -4265,17 +4278,6 @@ def group_picker_entries(pinned):
     """(mode, is_pinned) rows: pinned first in pin order, then the rest."""
     head = [(m, True) for m in pinned]
     return head + [(m, False) for m in GROUP_MODES if m not in pinned]
-
-
-def title_group_span(x_start, opts):
-    """(x0, x1) of the `group:<mode>` label within the title-bar opts, or None."""
-    i = opts.find("group:")
-    if i < 0:
-        return None
-    end = opts.find("  ", i)
-    if end < 0:
-        end = len(opts)
-    return (x_start + i, x_start + end)
 
 
 def _load_expanded_prs(prefs=None):
@@ -7075,12 +7077,13 @@ class Dashboard:
     group_picker_sort = "created"
     action_menu_sort = "menu"
     pinned_group_modes = ()
-    _group_label_span = None
     _claude_model_span = None
     _effort_span = None
     _devin_model_span = None
     _topbar_items = ()
     _topbar_focus = None
+    _view_items = ()
+    _view_focus = None
     _tab_spans = None
     tab = TAB_JOBS
     prs_fetched_at = None
@@ -7188,7 +7191,6 @@ class Dashboard:
         self.action_menu_sort = _load_action_menu_sort()
         self.open_new_jobs = _load_open_new_jobs()
         self.name_display = _load_name_display()
-        self._group_label_span = None
         self.cursor = 0
         self.scroll = 0
         self.search = ""
@@ -8054,6 +8056,7 @@ class Dashboard:
             used += _jira.text_width(text)
 
     def _draw_jira(self, h, w):
+        lay = self._layout()
         columns = self._jira_visible_columns()
         self.jira_hits = []
         if not columns:
@@ -8068,45 +8071,45 @@ class Dashboard:
                 msg = "No tickets match"
             else:
                 msg = "No tickets — press r to sync"
-            self._safe_addstr(ROWS_Y, 0, " " + msg, curses.A_DIM)
+            self._safe_addstr(lay.rows_y, 0, " " + msg, curses.A_DIM)
             return
         slots, has_left, has_right = self._jira_layout(w)
-        avail = h - ROWS_Y - 1
+        avail = h - lay.rows_y - 1
         now = time.time()
         hits = []
         if has_left:
-            hits.append((HEADER_Y, SEP_Y, 0, 1, "hscroll", -1))
+            hits.append((lay.header_y, lay.sep_y, 0, 1, "hscroll", -1))
         if has_right:
-            hits.append((HEADER_Y, SEP_Y, w - 1, w, "hscroll", 1))
+            hits.append((lay.header_y, lay.sep_y, w - 1, w, "hscroll", 1))
         for ci, x0, col_w in slots:
             col = columns[ci]
             is_cursor_col = ci == self.jira_col
             if col.get("collapsed"):
                 attr = curses.A_BOLD | (curses.A_UNDERLINE if is_cursor_col else 0)
                 self._safe_addstr(
-                    HEADER_Y, x0, _jira.fit("│%d│" % len(col["cards"]), col_w), attr
+                    lay.header_y, x0, _jira.fit("│%d│" % len(col["cards"]), col_w), attr
                 )
-                self._safe_addstr(SEP_Y, x0, "─" * col_w, curses.A_DIM)
-                for y in range(ROWS_Y, ROWS_Y + avail):
+                self._safe_addstr(lay.sep_y, x0, "─" * col_w, curses.A_DIM)
+                for y in range(lay.rows_y, lay.rows_y + avail):
                     self._safe_addstr(y, x0, "│", curses.A_DIM)
                     self._safe_addstr(y, x0 + col_w - 1, "│", curses.A_DIM)
-                hits.append((HEADER_Y, SEP_Y, x0, x0 + col_w, "header", ci))
-                hits.append((ROWS_Y, ROWS_Y + avail, x0, x0 + col_w, "strip", ci))
+                hits.append((lay.header_y, lay.sep_y, x0, x0 + col_w, "header", ci))
+                hits.append((lay.rows_y, lay.rows_y + avail, x0, x0 + col_w, "strip", ci))
                 continue
             head = _jira.fit(f"{col['title']} ({len(col['cards'])})", col_w)
             attr = curses.A_BOLD
             if is_cursor_col:
                 attr |= curses.A_UNDERLINE
-            self._safe_addstr(HEADER_Y, x0, head, attr)
-            self._safe_addstr(SEP_Y, x0, "─" * col_w, curses.A_DIM)
-            hits.append((HEADER_Y, SEP_Y, x0, x0 + col_w, "header", ci))
+            self._safe_addstr(lay.header_y, x0, head, attr)
+            self._safe_addstr(lay.sep_y, x0, "─" * col_w, curses.A_DIM)
+            hits.append((lay.header_y, lay.sep_y, x0, x0 + col_w, "header", ci))
             vs = self._jira_card_vscroll(
                 col["id"], col["cards"], is_cursor_col, avail, col_w
             )
             cursor_row = self.jira_row.get(col["id"], 0)
-            y0 = ROWS_Y
+            y0 = lay.rows_y
             for ri in range(vs, len(col["cards"])):
-                if y0 >= ROWS_Y + avail:
+                if y0 >= lay.rows_y + avail:
                     break
                 card = col["cards"][ri]
                 height = self._jira_card_height(card, col_w)
@@ -8122,7 +8125,7 @@ class Dashboard:
                 )
                 lines = ["".join(t for t, _ in seg) for seg in segs]
                 for li, seg in enumerate(segs):
-                    if y0 + li < ROWS_Y + avail:
+                    if y0 + li < lay.rows_y + avail:
                         self._jira_draw_card_line(y0 + li, x0, seg, attr, col_w)
                 links = card.get("links") or {}
                 if links.get("prs"):
@@ -8149,7 +8152,7 @@ class Dashboard:
                     rendered = self._jira_expanded_lines(card, col_w)
                     shown = rendered[:_jira.JIRA_EXPAND_LINES]
                     for li, segments in enumerate(shown):
-                        if y_desc + li >= ROWS_Y + avail:
+                        if y_desc + li >= lay.rows_y + avail:
                             break
                         self._safe_addstr(
                             y_desc + li, x0, " " * col_w, desc_attr
@@ -8157,7 +8160,7 @@ class Dashboard:
                         self._jira_draw_segments(
                             y_desc + li, x0 + 3, segments, desc_attr, col_w - 3
                         )
-                    if len(rendered) > len(shown) and y_desc + len(shown) < ROWS_Y + avail:
+                    if len(rendered) > len(shown) and y_desc + len(shown) < lay.rows_y + avail:
                         self._safe_addstr(
                             y_desc + len(shown), x0,
                             _jira.fit("   … (Enter for the full ticket)", col_w),
@@ -8175,9 +8178,9 @@ class Dashboard:
                 y0 += height
         self._jira_draw_dividers(slots, columns, avail)
         if has_left:
-            self._safe_addstr(HEADER_Y, 0, "‹", curses.A_BOLD)
+            self._safe_addstr(lay.header_y, 0, "‹", curses.A_BOLD)
         if has_right:
-            self._safe_addstr(HEADER_Y, w - 1, "›", curses.A_BOLD)
+            self._safe_addstr(lay.header_y, w - 1, "›", curses.A_BOLD)
         self.jira_hits = hits
 
     def _jira_draw_dividers(self, slots, columns, avail):
@@ -8185,13 +8188,14 @@ class Dashboard:
 
         Collapsed strips draw their own edges, so a gutter touching one is
         left blank rather than doubling the line."""
+        lay = self._layout()
         for (ci, x0, cw), (nci, _nx, _nw) in zip(slots, slots[1:]):
             if columns[ci].get("collapsed") or columns[nci].get("collapsed"):
                 continue
             x = x0 + cw
-            self._safe_addstr(HEADER_Y, x, "│", curses.A_DIM)
-            self._safe_addstr(SEP_Y, x, "┼", curses.A_DIM)
-            for y in range(ROWS_Y, ROWS_Y + avail):
+            self._safe_addstr(lay.header_y, x, "│", curses.A_DIM)
+            self._safe_addstr(lay.sep_y, x, "┼", curses.A_DIM)
+            for y in range(lay.rows_y, lay.rows_y + avail):
                 self._safe_addstr(y, x, "│", curses.A_DIM)
 
     def _jira_title_counts(self):
@@ -10022,7 +10026,7 @@ class Dashboard:
 
     def _handle_jira_key(self, ch):
         h, _ = self.scr.getmaxyx()
-        page = max(1, (h - ROWS_Y - 1) // (1 if self.jira_card_lines == 1 else JIRA_CARD_LINES))
+        page = max(1, (h - self._layout().rows_y - 1) // (1 if self.jira_card_lines == 1 else JIRA_CARD_LINES))
         if ch == ord("q"):
             return self._confirm_quit()
         elif ch == ord("c"):
@@ -10448,7 +10452,7 @@ class Dashboard:
 
     def _clamp_scroll(self):
         h, w = self.scr.getmaxyx()
-        avail = h - ROWS_Y - 1
+        avail = h - self._layout().rows_y - 1
         if avail < 1:
             avail = 1
         if not self.rows:
@@ -10886,6 +10890,9 @@ class Dashboard:
                 if self._topbar_focus is not None:
                     self._topbar_focus = None
                     return True
+                if self._view_focus is not None:
+                    self._view_focus = None
+                    return True
                 if getattr(self, "tab", TAB_JOBS) == TAB_JIRA and self.selected:
                     self.selected.clear()
                     return True
@@ -10912,6 +10919,7 @@ class Dashboard:
         ch = Dashboard.translate_move_key(ch)
         if ch in (ord("1"), ord("2"), ord("3"), ord("["), ord("]")):
             self._topbar_focus = None
+            self._view_focus = None
             if ch == ord("1"):
                 self._switch_tab(TAB_JOBS)
             elif ch == ord("2"):
@@ -10941,12 +10949,38 @@ class Dashboard:
                 return True
             elif ch in (curses.KEY_DOWN, ord("j")):
                 self._topbar_focus = None
+                if self._view_items:
+                    self._view_focus = 0
                 return True
             elif ch == ord("q"):
                 self._topbar_focus = None
                 return True
             # Any other key exits topbar and falls through
             self._topbar_focus = None
+
+        # ── View block focus mode (sort / group boxes) ───────────────
+        if self._view_focus is not None and self._view_items:
+            if ch == curses.KEY_RIGHT:
+                self._view_focus = min(self._view_focus + 1, len(self._view_items) - 1)
+                return True
+            elif ch == curses.KEY_LEFT:
+                self._view_focus = max(self._view_focus - 1, 0)
+                return True
+            elif ch in (10, curses.KEY_ENTER):
+                _, _, action = self._view_items[self._view_focus]
+                self._view_focus = None
+                getattr(self, action)()
+                return True
+            elif ch == curses.KEY_UP:
+                self._view_focus = None
+                if self._topbar_items:
+                    self._topbar_focus = 0
+                return True
+            elif ch in (curses.KEY_DOWN, ord("j"), ord("q")):
+                self._view_focus = None
+                return True
+            # Any other key exits the view block and falls through
+            self._view_focus = None
 
         if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             return self._handle_prs_key(ch)
@@ -10965,7 +10999,9 @@ class Dashboard:
         elif ch == curses.KEY_DOWN:
             self._move_cursor(1)
         elif ch == curses.KEY_UP:
-            if self.cursor == 0 and self._topbar_items:
+            if self.cursor == 0 and self._view_items:
+                self._view_focus = 0
+            elif self.cursor == 0 and self._topbar_items:
                 self._topbar_focus = 0
             else:
                 self._move_cursor(-1)
@@ -11126,7 +11162,8 @@ class Dashboard:
         """
         Route a mouse event:
         - wheel scrolls the cursor;
-        - a click on the column-header row (y=HEADER_Y) sorts by that column;
+        - a click on the sort / group boxes opens their picker;
+        - a click on the column-header row sorts by that column;
         - a click on a job row opens it (chain headers toggle expansion),
           except on the PRs cell, which opens the row's first PR instead;
         - a click on a category/date/state section header folds/unfolds it.
@@ -11144,11 +11181,6 @@ class Dashboard:
                     self._switch_tab(name)
                     return
             if my != TABS_Y:
-                return
-            span = getattr(self, "_group_label_span", None)
-            if (span and span[0] <= mx < span[1]
-                    and getattr(self, "tab", TAB_JOBS) == TAB_JOBS):
-                self._action_pick_group_mode()
                 return
             span = getattr(self, "_jira_sort_span", None)
             if (span and span[0] <= mx < span[1]
@@ -11178,20 +11210,24 @@ class Dashboard:
         )
         if not bstate & click_mask:
             return
-        if my == HEADER_Y:
+        lay = self._layout()
+        if my in (VIEW_TOP_Y, VIEW_Y, TABLE_TOP_Y) and lay is JOBS_LAYOUT:
+            for x0, x1, action in self._view_items:
+                if x0 <= mx < x1:
+                    getattr(self, action)()
+                    return
+            return
+        if my == lay.header_y:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
                 return
             key = sort_key_at_x(
                 mx, self.hidden_columns, show_group=self._show_group_column()
             )
             if key:
-                self.sort_idx = SORT_MODES.index(key)
-                self._persist_view_mode()
-                self._rebuild_rows()
-                self.flash_msg = f"Sorted by {key}"
+                self._set_sort_mode(key)
             return
         w = self.scr.getmaxyx()[1]
-        y = ROWS_Y
+        y = lay.rows_y
         ri = self.scroll
         while ri < len(self.rows):
             hgt = self._row_height(ri, w)
@@ -11204,7 +11240,7 @@ class Dashboard:
             f"kind={self.rows[ri]['kind'] if ri < len(self.rows) else None} "
             f"id={self.rows[ri].get('id') if ri < len(self.rows) else None}"
         )
-        if my < ROWS_Y or ri >= len(self.rows):
+        if my < lay.rows_y or ri >= len(self.rows):
             return
         if (
             my == y and mx >= w - BTN_CELLS
@@ -11277,8 +11313,13 @@ class Dashboard:
             self._rebuild_rows()
         return True
 
+    def _layout(self):
+        if getattr(self, "tab", TAB_JOBS) == TAB_JOBS and not getattr(self, "zombie_mode", False):
+            return JOBS_LAYOUT
+        return PLAIN_LAYOUT
+
     def _page_step(self):
-        return max(1, self.scr.getmaxyx()[0] - ROWS_Y - 2)
+        return max(1, self.scr.getmaxyx()[0] - self._layout().rows_y - 2)
 
     def _move_cursor(self, delta):
         nrows = len(self.rows)
@@ -12162,11 +12203,40 @@ class Dashboard:
 
     # ── Drawing ────────────────────────────────────────────────────────
 
+    def _draw_view_block(self, w, sort_name, group_name):
+        rule = list("─" * min(w, 84))
+        items = []
+        x = 1
+        for i, (prefix, value, action) in enumerate((
+            ("sort: ", sort_name, "_action_pick_sort_mode"),
+            ("group: ", group_name, "_action_pick_group_mode"),
+        )):
+            inner = len(prefix) + len(value) + 2
+            self._safe_addstr(VIEW_TOP_Y, x, "╭" + "─" * inner + "╮", curses.A_DIM)
+            self._safe_addstr(VIEW_Y, x, "│", curses.A_DIM)
+            self._safe_addstr(VIEW_Y, x + inner + 1, "│", curses.A_DIM)
+            if self._view_focus == i:
+                self._safe_addstr(
+                    VIEW_Y, x + 1, f" {prefix}{value} ",
+                    curses.A_REVERSE | curses.A_BOLD,
+                )
+            else:
+                self._safe_addstr(VIEW_Y, x + 1, " " + prefix, curses.color_pair(C_DIM) | curses.A_DIM)
+                self._safe_addstr(VIEW_Y, x + 1 + 1 + len(prefix), value + " ", 0)
+            if x + inner + 2 <= len(rule):
+                rule[x:x + inner + 2] = "┴" + "─" * inner + "┴"
+            items.append((x, x + inner + 2, action))
+            x += inner + 3
+        self._safe_addstr(TABLE_TOP_Y, 0, "".join(rule), curses.A_DIM)
+        self._view_items = tuple(items)
+
     def draw(self, flush=True):
         self.scr.erase()
         h, w = self.scr.getmaxyx()
         self._tab_spans = []
-        if h < ROWS_Y + 2 or w < 40:
+        self._view_items = ()
+        lay = self._layout()
+        if h < lay.rows_y + 2 or w < 40:
             self._safe_addstr(0, 0, "Terminal too small")
             if flush:
                 self.scr.refresh()
@@ -12241,7 +12311,6 @@ class Dashboard:
                     TABS_BASE_Y, rx, ram_full, curses.color_pair(C_DIM)
                 )
         # ── Sort / group / auto — on the tabs row, right side ─────────
-        self._group_label_span = None
         self._jira_sort_span = None
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         if self.zombie_mode:
@@ -12261,7 +12330,7 @@ class Dashboard:
         elif self.tab == TAB_JIRA:
             opts = self._jira_title_opts()
         else:
-            opts = f"  sort:{sort_name}  group:{group_name}"
+            opts = ""
         if self.tab == TAB_PRS:
             every = pr_refresh_secs()
         elif self.tab == TAB_JIRA:
@@ -12275,8 +12344,6 @@ class Dashboard:
         self._safe_addstr(TABS_Y, opts_x, opts, dim)
         if self.tab == TAB_JIRA and not self.zombie_mode:
             self._jira_sort_span = (opts_x, opts_x + len("  sort:" + self.jira_sort))
-        elif self.tab == TAB_JOBS and not self.zombie_mode:
-            self._group_label_span = title_group_span(opts_x, opts)
 
         # ── Models row: Claude model + effort + rate limits + Devin ────
         self._claude_model_span = None
@@ -12407,12 +12474,15 @@ class Dashboard:
         else:
             self._safe_addstr(y, 0, "")
 
+        if lay is JOBS_LAYOUT:
+            self._draw_view_block(w, sort_name, group_name)
+
         if self.tab == TAB_JIRA and not self.zombie_mode:
             self._draw_jira(h, w)
         else:
             # Column header — segment by segment so clicks map to columns and
             # the active sort column is highlighted.
-            y = HEADER_Y
+            y = lay.header_y
             x = 0
             active_sort = SORT_MODES[self.sort_idx]
             if self.tab == TAB_PRS and not self.zombie_mode:
@@ -12429,14 +12499,14 @@ class Dashboard:
                     x += len(label)
 
             # Separator
-            y = SEP_Y
+            y = lay.sep_y
             self._safe_addstr(y, 0, "─" * min(w, 84), curses.A_DIM)
 
             # Rows
-            avail = h - ROWS_Y - 1
-            row_y = ROWS_Y
+            avail = h - lay.rows_y - 1
+            row_y = lay.rows_y
             ri = self.scroll
-            bottom = ROWS_Y + avail
+            bottom = lay.rows_y + avail
             while row_y < bottom and ri < len(self.rows):
                 row = self.rows[ri]
                 is_cursor = (ri == self.cursor)
@@ -15746,8 +15816,9 @@ class Dashboard:
             ("", "pr:none / pr:any / pr:MF#234 / pr:mfd-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
             ("", "jira:none / jira:any / jira:PAYM-17456 / jira:PAYM narrows by linked Jira ticket (name, prompt, branch or L on the Jira tab)"),
             ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown)"),
+            ("↑ (at top row) / click the sort box", "Sort-by picker: choose date, name, category, state, age, run, mem, prs, group, manual"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
-            ("b / click group:", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
+            ("b / click the group box", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
             ("click header / E", "category, date and state: click a section header to fold / unfold it (E toggles all); folded headers are remembered"),
             ("↑ / ↓", "Move cursor"),
@@ -15831,7 +15902,7 @@ class Dashboard:
             ("", "Siblings (queued rows at one level under a job) all start together when that job finishes; a nested row waits for its parent queued job to finish, so A → B → C runs in sequence"),
             ("", "Finished = done, stopped, final answer written, or idle and unchanged for 2 min (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway, } / { re-points it). A multi-parent row waits for all its parents"),
             ("", "Queued jobs live in queue.json next to pins.json; a detached `cb agents-cli queue-watch` process polls every 5s and skips paused entries; `cb agents-cli queue` lists them (--pause/--resume/--rm ID)"),
-            ("↑ (at top row)", "Enter topbar — ←/→ move between Claude model, effort, Devin model; Enter opens the picker; ↓/Esc exits"),
+            ("↑ (at top row)", "Enter the sort / group boxes above the table — ←/→ switch box, Enter opens its picker, ↑ again reaches the models row (Claude model, effort, Devin model); ↓/Esc exits"),
             ("Ctrl-O (in editor)", "Pick model and effort level for this job launch (one-time override, does not change defaults)"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
@@ -16914,6 +16985,78 @@ class Dashboard:
                 entries = group_picker_entries(pinned)
                 modes = [m for m, _ in entries]
                 sel = modes.index(mode)
+            elif ch == ord("q"):
+                return
+
+    def _set_sort_mode(self, mode):
+        self.sort_idx = SORT_MODES.index(mode)
+        self._persist_view_mode()
+        self._rebuild_rows()
+        self.flash_msg = f"Sorted by {mode}"
+
+    def _action_pick_sort_mode(self):
+        modes = sort_modes_for(self._show_group_column())
+        current = SORT_MODES[self.sort_idx]
+        sel = modes.index(current) if current in modes else 0
+        click_mask = (
+            curses.BUTTON1_CLICKED
+            | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        )
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Sort by", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            row_of = {}
+            for i, mode in enumerate(modes):
+                y = 3 + i
+                row_of[y] = i
+                hotkey = str(i + 1) if i < 9 else "0"
+                label = f" {hotkey}: {mode:<9} "
+                self._safe_addstr(y, 2, label, curses.A_REVERSE if i == sel else 0)
+                x = 2 + len(label) + 1
+                desc = SORT_MODE_DESCRIPTIONS[mode]
+                self._safe_addstr(y, x, desc, dim)
+                if mode == current:
+                    self._safe_addstr(y, x + len(desc), " ◂ current", dim)
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=move  Enter=sort by  1-9/0=pick  Esc/q=cancel",
+                dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == curses.KEY_MOUSE:
+                try:
+                    _id, mx, my, _z, bstate = curses.getmouse()
+                except curses.error:
+                    continue
+                if bstate & click_mask and my in row_of:
+                    self._set_sort_mode(modes[row_of[my]])
+                    return
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                sel = min(sel + 1, len(modes) - 1)
+            elif ch in (curses.KEY_UP, ord("k")):
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l")):
+                self._set_sort_mode(modes[sel])
+                return
+            elif ord("0") <= ch <= ord("9"):
+                idx = 9 if ch == ord("0") else ch - ord("1")
+                if idx < len(modes):
+                    self._set_sort_mode(modes[idx])
+                    return
             elif ch == ord("q"):
                 return
 

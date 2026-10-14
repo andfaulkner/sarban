@@ -522,6 +522,7 @@ class MemMapDash:
     _poll_mem_map = dash.Dashboard._poll_mem_map
     _select_by_id = dash.Dashboard._select_by_id
     _clamp_scroll = dash.Dashboard._clamp_scroll
+    _layout = dash.Dashboard._layout
 
     def _recompute_pr_links(self):
         pass
