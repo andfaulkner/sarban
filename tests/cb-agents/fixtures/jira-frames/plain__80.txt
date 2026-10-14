@@ -1,78 +1,78 @@
 ## In Progress (34)  · 1 stale
-🔥  PAYM-207   Checkout widget retries the charge … ✹ !!!  ◷12d  MPW#547✓A ⚙2
-               Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments, w…
+🔥  PAYM-207   Checkout widget retries the charge   ✹ !!!  ◷12d  MPW#547✓A ⚙2
+               with a stale idempotency token after the gateway answers 202 an…
 📌  PAYM-208   Pinned item: audit the ledger export   !     12h
                Major · Jane Doe · filed 13d ago
-    PAYM-201   In-progress item 1: webhook retry h…   !!!    7h
-               Blocker · Jane Doe · filed 13d ago
-    PAYM-202   In-progress item 2: webhook retry h… ✹ !!    12h
-               Critical · Jane Doe · filed 13d ago
-    PAYM-203   In-progress item 3: webhook retry h…   !!    16h
-               Critical · Jane Doe · filed 13d ago · PAYM 2026-20
-    PAYM-204   In-progress item 4: webhook retry h… ↳ !     21h
-               Major · Jane Doe · filed 13d ago · payments
-    PAYM-205   In-progress item 5: webhook retry h… ◆ !      2h
-               Major · Jane Doe · filed 13d ago
-    PAYM-206   In-progress item 6: webhook retry h…          7h
-               Standard · Jane Doe · filed 13d ago · PAYM 2026-20
-    PAYM-209   日本語のサマリー テスト 決済ウィジ…    !     12h
-               Major · Jane Doe · filed 13d ago
+    PAYM-201   In-progress item 1: webhook retry      !!!    7h
+               handling · Blocker · Jane Doe · filed 13d ago
+    PAYM-202   In-progress item 2: webhook retry    ✹ !!    12h
+               handling · Critical · Jane Doe · filed 13d ago
+    PAYM-203   In-progress item 3: webhook retry      !!    16h
+               handling · Critical · Jane Doe · filed 13d ago · PAYM 2026-20
+    PAYM-204   In-progress item 4: webhook retry    ↳ !     21h
+               handling · Major · Jane Doe · filed 13d ago · payments
+    PAYM-205   In-progress item 5: webhook retry    ◆ !      2h
+               handling · Major · Jane Doe · filed 13d ago
+    PAYM-206   In-progress item 6: webhook retry             7h
+               handling · Standard · Jane Doe · filed 13d ago · PAYM 2026-20
+    PAYM-209   日本語のサマリー テスト                !     12h
+               決済ウィジェット · Major · Jane Doe · filed 13d ago
     PAYM-210   Fix 🔥 hot path ✅ done              ✹ !!    12h  ⚙1
                Critical · Jane Doe · filed 13d ago
     PAYM-211   No description on this one                   12h
                Standard · Jane Doe · filed 13d ago
     PAYM-212   Sub-task of the retry epic           ↳       12h
                Minor · Jane Doe · filed 13d ago · ↑ PAYM-90
-    PAYM-213   In-progress item 13: webhook retry …   !!!   16h
-               Blocker · Jane Doe · filed 13d ago
-    PAYM-214   In-progress item 14: webhook retry … ✹ !!    21h
-               Critical · Jane Doe · filed 13d ago
-    PAYM-215   In-progress item 15: webhook retry …   !!     2h
-               Critical · Jane Doe · filed 13d ago · PAYM 2026-20
-    PAYM-216   In-progress item 16: webhook retry … ↳ !      7h
-               Major · Jane Doe · filed 13d ago · payments
-    PAYM-217   In-progress item 17: webhook retry … ◆ !     12h
-               Major · Jane Doe · filed 13d ago
-    PAYM-218   In-progress item 18: webhook retry …         16h
-               Standard · Jane Doe · filed 13d ago · PAYM 2026-20
-    PAYM-219   In-progress item 19: webhook retry …         21h
-               Standard · Jane Doe · filed 13d ago
-    PAYM-220   In-progress item 20: webhook retry … ✹        2h
-               Minor · Jane Doe · filed 13d ago · payments
-    PAYM-221   In-progress item 21: webhook retry …          7h
-               Minor · Jane Doe · filed 13d ago · PAYM 2026-20
-    PAYM-222   In-progress item 22: webhook retry … ↳       12h
-               Trivial · Jane Doe · filed 13d ago
-    PAYM-223   In-progress item 23: webhook retry … ◆       16h
-               Trivial · Jane Doe · filed 13d ago
-    PAYM-224   In-progress item 24: webhook retry …   !!!   21h
-               Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments
-    PAYM-225   In-progress item 25: webhook retry …   !!!    2h
-               Blocker · Jane Doe · filed 13d ago
-    PAYM-226   In-progress item 26: webhook retry … ✹ !!     7h
-               Critical · Jane Doe · filed 13d ago
-    PAYM-227   In-progress item 27: webhook retry …   !!    12h
-               Critical · Jane Doe · filed 13d ago · PAYM 2026-20
-    PAYM-228   In-progress item 28: webhook retry … ↳ !     16h
-               Major · Jane Doe · filed 13d ago · payments
-    PAYM-229   In-progress item 29: webhook retry … ◆ !     21h
-               Major · Jane Doe · filed 13d ago
-    PAYM-230   In-progress item 30: webhook retry …          2h
-               Standard · Jane Doe · filed 13d ago · PAYM 2026-20
-    PAYM-231   In-progress item 31: webhook retry …          7h
-               Standard · Jane Doe · filed 13d ago
-    PAYM-232   In-progress item 32: webhook retry … ✹       12h
-               Minor · Jane Doe · filed 13d ago · payments
+    PAYM-213   In-progress item 13: webhook retry     !!!   16h
+               handling · Blocker · Jane Doe · filed 13d ago
+    PAYM-214   In-progress item 14: webhook retry   ✹ !!    21h
+               handling · Critical · Jane Doe · filed 13d ago
+    PAYM-215   In-progress item 15: webhook retry     !!     2h
+               handling · Critical · Jane Doe · filed 13d ago · PAYM 2026-20
+    PAYM-216   In-progress item 16: webhook retry   ↳ !      7h
+               handling · Major · Jane Doe · filed 13d ago · payments
+    PAYM-217   In-progress item 17: webhook retry   ◆ !     12h
+               handling · Major · Jane Doe · filed 13d ago
+    PAYM-218   In-progress item 18: webhook retry           16h
+               handling · Standard · Jane Doe · filed 13d ago · PAYM 2026-20
+    PAYM-219   In-progress item 19: webhook retry           21h
+               handling · Standard · Jane Doe · filed 13d ago
+    PAYM-220   In-progress item 20: webhook retry   ✹        2h
+               handling · Minor · Jane Doe · filed 13d ago · payments
+    PAYM-221   In-progress item 21: webhook retry            7h
+               handling · Minor · Jane Doe · filed 13d ago · PAYM 2026-20
+    PAYM-222   In-progress item 22: webhook retry   ↳       12h
+               handling · Trivial · Jane Doe · filed 13d ago
+    PAYM-223   In-progress item 23: webhook retry   ◆       16h
+               handling · Trivial · Jane Doe · filed 13d ago
+    PAYM-224   In-progress item 24: webhook retry     !!!   21h
+               handling · Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · …
+    PAYM-225   In-progress item 25: webhook retry     !!!    2h
+               handling · Blocker · Jane Doe · filed 13d ago
+    PAYM-226   In-progress item 26: webhook retry   ✹ !!     7h
+               handling · Critical · Jane Doe · filed 13d ago
+    PAYM-227   In-progress item 27: webhook retry     !!    12h
+               handling · Critical · Jane Doe · filed 13d ago · PAYM 2026-20
+    PAYM-228   In-progress item 28: webhook retry   ↳ !     16h
+               handling · Major · Jane Doe · filed 13d ago · payments
+    PAYM-229   In-progress item 29: webhook retry   ◆ !     21h
+               handling · Major · Jane Doe · filed 13d ago
+    PAYM-230   In-progress item 30: webhook retry            2h
+               handling · Standard · Jane Doe · filed 13d ago · PAYM 2026-20
+    PAYM-231   In-progress item 31: webhook retry            7h
+               handling · Standard · Jane Doe · filed 13d ago
+    PAYM-232   In-progress item 32: webhook retry   ✹       12h
+               handling · Minor · Jane Doe · filed 13d ago · payments
     BENG-12    Booking engine promo banner            !      1d
                Major · Jane Doe · filed 13d ago
     PAYM-950   Reassigned away from me ↷ unassigned   !      7h
                Major · Jane Doe · filed 13d ago
 
 ## Blocked (2)
-    PAYM-301   Flagged while in review: PCI scope …   ⚑      1d  MC#99✗A
-               Critical · Jane Doe · filed 13d ago
-    PAYM-302   Checkout widget retries the charge … ✹ ⚑      9d  ⚙1
-               Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments, w…
+    PAYM-301   Flagged while in review: PCI scope     ⚑      1d  MC#99✗A
+               question · Critical · Jane Doe · filed 13d ago
+    PAYM-302   Checkout widget retries the charge   ✹ ⚑      9d  ⚙1
+               with a stale idempotency token after the gateway answers 202 an…
 
 ## In Review (6)  · 6 no PR
     PAYM-401   In review item 1: ledger totals        !!     1d
@@ -85,8 +85,8 @@
                Minor · Jane Doe · filed 13d ago
     BENG-1234  Booking engine cache warmup          ✹ !!     1d
                Critical · Jane Doe · filed 13d ago
-    PAYM-901   Watched: Jane's chargeback da… @Jane   !      1d
-               Major · Bob Stone · filed 13d ago
+    PAYM-901   Watched: Jane's chargeback @Jane       !      1d
+               dashboard · Major · Bob Stone · filed 13d ago
 
 ## Ready (6)
     PAYM-101   Ready item 1: refund flow polish       !!     1d
