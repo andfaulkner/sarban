@@ -65,6 +65,41 @@ SCENARIOS = (
 )
 
 
+class StateScenario(NamedTuple):
+    frame: str
+    state: str
+    cache: str
+    creds: str
+    marker: str
+    settle: float = 0.0
+
+
+STATE_SCENARIOS = (
+    StateScenario("nocreds__80x24__cl1__01-empty", "ok", "auto", "no", "No Jira credentials"),
+    StateScenario("sync-auth__80x24__cl1__01-settled", "auth", "auto", "yes", "jira:"),
+    StateScenario("sync-rate__80x24__cl1__01-settled", "rate", "auto", "yes", "jira:"),
+    StateScenario("sync-down__80x24__cl1__01-settled", "down", "auto", "yes", "jira:"),
+    StateScenario("sync-hang__80x24__cl1__01-syncing", "hang", "auto", "yes", "syncing…", 3.0),
+    StateScenario("sync-hang-nocache__80x24__cl1__01-first-sync", "hang", "none", "yes",
+                  "Syncing your tickets…", 3.0),
+)
+
+
+def capture_state(spec: StateScenario) -> dict:
+    root = Path(tempfile.mkdtemp(prefix="cb-jira-frames-"))
+    seed = hf.Seed(root, state=spec.state, cl=1, cache=spec.cache, creds=spec.creds)
+    dash = hf.Dash(seed.frame_env, spec.frame.split("__")[0], "80x24")
+    try:
+        if not dash.wait_synced(40, marker=spec.marker):
+            raise RuntimeError("never showed %r:\n%s" % (spec.marker, dash.view()))
+        time.sleep(spec.settle)
+        return {spec.frame + ".txt": hf.normalize_frame(dash.view())}
+    finally:
+        dash.close()
+        seed.stop()
+        shutil.rmtree(root, ignore_errors=True)
+
+
 def golden_path(frame_name: str) -> Path:
     return GOLDEN_DIR / frame_name
 
@@ -109,9 +144,12 @@ class JiraFrameGoldens(unittest.TestCase):
     def setUpClass(cls):
         cls.frames = {}
         jobs = [(sc, size) for sc in SCENARIOS for size in sc.sizes]
-        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+        with ThreadPoolExecutor(max_workers=len(jobs) + len(STATE_SCENARIOS)) as pool:
+            states = [pool.submit(capture_state, spec) for spec in STATE_SCENARIOS]
             for frames in pool.map(lambda j: cls.run_job(*j), jobs):
                 cls.frames.update(frames)
+            for future in states:
+                cls.frames.update(future.result())
 
     @classmethod
     def run_job(cls, scenario: Scenario, size: str) -> dict:
@@ -211,6 +249,17 @@ class PinnedDefects(unittest.TestCase):
         self.assertIn("✹ !!!", row)
         ages = {key: next(l for l in plain if key in l).rstrip().rfind(" ") for key in ("PAYM-103 ", "PAYM-102 ", "PAYM-104 ")}
         self.assertEqual(len(set(ages.values())), 1, ages)
+
+    def test_g12_nocreds_says_it_once(self):
+        lines = self.frame("nocreds__80x24__cl1__01-empty.txt").splitlines()
+        self.assertEqual(sum("JIRA_EMAIL" in l for l in lines), 1)
+        self.assertTrue(lines[-1].startswith(" Enter=set credentials"), lines[-1])
+        self.assertEqual(lines[4].strip(), "")
+
+    def test_g15_errno_stripped(self):
+        text = self.frame("sync-down__80x24__cl1__01-settled.txt")
+        self.assertIn("Jira unreachable", text)
+        self.assertNotIn("Errno", text)
 
     def test_g6_no_per_row_no_pr(self):
         for path in self.boards():

@@ -17,6 +17,9 @@ SEED = HERE / "jira_seed.py"
 
 SYNCED_RE = re.compile(r"synced \d+s ago")
 RAM_RE = re.compile(r"RAM: .*? used")
+RETRY_RE = re.compile(r"retry in \d+s")
+ELAPSED_RE = re.compile(r"tickets… \d+s")
+CACHED_RE = re.compile(r"cached (?:\d+[smhd]|now) ago")
 
 
 def sh(*args, **kw):
@@ -26,6 +29,7 @@ def sh(*args, **kw):
 class FrameEnv(NamedTuple):
     root: Path
     jira_url: str
+    creds: bool = True
 
     def env(self) -> dict:
         r = self.root
@@ -35,7 +39,7 @@ class FrameEnv(NamedTuple):
             "CB_AGENTS_JIRA_CACHE": str(r / "state/jira-cache.json"),
             "CB_AGENTS_JIRA_COLUMNS": str(r / "state/jira-columns.json"),
             "CB_AGENTS_JIRA_BASE_URL": self.jira_url,
-            "CB_AGENTS_ENV_FILE": str(r / "state/env"),
+            "CB_AGENTS_ENV_FILE": str(r / ("state/env" if self.creds else "state/env.empty")),
             "CB_AGENTS_PRS_CACHE": str(r / "state/prs.json"),
             "CB_AGENTS_PR_LINKS_CACHE": str(r / "state/pr-links.json"),
             "CB_AGENTS_LIVE_CACHE": str(r / "state/live-cache.json"),
@@ -52,8 +56,10 @@ class FrameEnv(NamedTuple):
 
 
 class Seed:
-    def __init__(self, root: Path, state: str = "ok", cl: int = 2):
+    def __init__(self, root: Path, state: str = "ok", cl: int = 2, cache: str = "auto",
+                 creds: str = "yes"):
         self.root = root
+        self.creds = creds == "yes"
         (root / "run").mkdir(parents=True, exist_ok=True)
         (root / "logs").mkdir(exist_ok=True)
         self.port_file = root / "run" / "port"
@@ -61,7 +67,8 @@ class Seed:
             self.port_file.unlink()
         self.log = open(root / "logs" / ("seed-%s-cl%s.log" % (state, cl)), "w")
         self.p = subprocess.Popen(
-            ["python3", str(SEED), "--root", str(root), "--state", state, "--cl", str(cl)],
+            ["python3", str(SEED), "--root", str(root), "--state", state, "--cl", str(cl),
+             "--cache", cache, "--creds", creds],
             stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(200):
             if self.port_file.exists() and self.port_file.read_text().startswith("http"):
@@ -74,7 +81,7 @@ class Seed:
 
     @property
     def frame_env(self) -> FrameEnv:
-        return FrameEnv(self.root, self.url)
+        return FrameEnv(self.root, self.url, self.creds)
 
     def stop(self):
         self.p.terminate()
@@ -125,7 +132,13 @@ class Dash:
 
 def normalize_frame(text: str) -> str:
     lines = [l for l in text.splitlines() if not l.startswith("cursor:")]
-    out = [RAM_RE.sub("RAM: … used", SYNCED_RE.sub("synced Ns ago", l)).rstrip() for l in lines]
+    out = []
+    for line in lines:
+        line = SYNCED_RE.sub("synced Ns ago", line)
+        line = RAM_RE.sub("RAM: … used", line)
+        line = RETRY_RE.sub("retry in Ns", line)
+        line = ELAPSED_RE.sub("tickets… Ns", line)
+        out.append(CACHED_RE.sub("cached N ago", line).rstrip())
     return "\n".join(out) + "\n"
 
 
