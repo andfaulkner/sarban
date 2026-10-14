@@ -481,9 +481,9 @@ class PresetTests(Base):
         self.assertEqual(sum("◂ current" in t for t in texts), 2)
         self.assertTrue(any(t.startswith(" PAYM ") for t in texts))
         self.assertIn(
-            " ↑/↓=move  Enter=apply  click=apply  Esc=clear presets  q=cancel", texts)
+            " ↑/↓=move  Enter=apply  click=apply  c=clear presets  Esc/q=cancel", texts)
 
-    def test_escape_clears_and_q_keeps(self):
+    def test_escape_and_q_keep_c_clears(self):
         d = make_dash()
         d.search = "free proj:PAYM"
         scripted(d, [ord("q")])
@@ -491,10 +491,13 @@ class PresetTests(Base):
         self.assertEqual(d.search, "free proj:PAYM")
         scripted(d, [ESC])
         run_screen(d._action_jira_presets)
+        self.assertEqual(d.search, "free proj:PAYM")
+        scripted(d, [ord("c")])
+        run_screen(d._action_jira_presets)
         self.assertEqual(d.search, "free")
         self.assertEqual(self.prefs()["jira_filters"], "")
         d.search = "proj:PAYM"
-        scripted(d, [ESC])
+        scripted(d, [ord("c")])
         run_screen(d._action_jira_presets)
         self.assertEqual(d.search, "")
         self.assertEqual(d.flash_msg, "Presets cleared")

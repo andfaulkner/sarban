@@ -129,6 +129,24 @@ class DashboardCredentialsTests(_EnvCase):
         self.assertIs(d.prompts[1][1].get("mask"), True)
         self.assertIs(d.prompts[1][1].get("allow_empty"), True)
 
+    def test_tab_ends_the_email_prompt_like_enter(self):
+        d = self._dash([])
+        keys = iter([ord(c) for c in "xy"] + [9] + [ord(c) for c in "tok"] + [10])
+        d._getch = lambda: next(keys)
+        d._paste_buf = None
+        d._ac_expand = True
+        d._draw_editor = lambda *a, **k: None
+        d._keylog = lambda *a, **k: None
+        d._editor_width = lambda: 40
+        d._read_escape_seq = lambda: ""
+        d._input_prompt = dash.Dashboard._input_prompt.__get__(d)
+        d._edit_text = dash.Dashboard._edit_text.__get__(d)
+        with mock.patch.object(dash.curses, "curs_set"), mock.patch.object(dash.curses, "mousemask"):
+            self.assertTrue(d._settings_jira_credentials())
+        env = helper.read_env_file(self.path)
+        self.assertEqual(env["JIRA_EMAIL"], "xy")
+        self.assertEqual(env["JIRA_API_TOKEN"], "tok")
+
     def test_opens_tokens_page_before_token_prompt(self):
         d = self._dash(["a@b.c", "tok"])
         d._settings_jira_credentials()
