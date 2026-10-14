@@ -161,7 +161,7 @@ class StatusMenuNavTests(ColorPairPatched):
     def pick(self, keys, esc=""):
         d = _modal_dash(keys, esc)
         d.jira = mock.Mock()
-        d.jira.cache = {"issues": {"K-1": {"status": "A"}}}
+        d.jira.cache = {"issues": {"K-1": {"status": "elsewhere"}}}
         per_key = {"K-1": [{"to": t, "via": ""} for t in self.DESTS]}
         return d._jira_status_menu(["K-1"], per_key, self.DESTS)
 
