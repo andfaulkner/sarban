@@ -432,8 +432,7 @@ class RowSegmentsTests(unittest.TestCase):
         cell = text[layout.summary_x:layout.summary_x + layout.summary_w].rstrip()
         self.assertTrue(cell.endswith("↷ unassigned"), cell)
         self.assertIn("…", cell)
-        self.assertTrue(all(tone in ("dim", "") for _t, tone in segs))
-        self.assertTrue(all(tone == "dim" for t, tone in segs if t.strip()))
+        self.assertTrue(all(tone == "ghost" for t, tone in segs if t.strip()))
 
     def test_watched_not_mine_and_blocked_status_suffixes(self):
         text, _ = row_text(list_card(watched=True, mine=False, assignee=person("Jane Doe")), 120)
@@ -450,10 +449,37 @@ class RowSegmentsTests(unittest.TestCase):
         self.assertNotIn("In Review", text)
         self.assertIn("…", text)
 
-    def test_no_pr_marker_only_in_review_without_links(self):
-        self.assertIn("no PR", row_text(list_card(col="review"), 80)[0])
-        self.assertNotIn("no PR", row_text(list_card(col="progress"), 80)[0])
-        self.assertNotIn("no PR", row_text(list_card(col="review", links={"prs": [("MC#1·", "u")], "jobs": 0}), 80)[0])
+    def test_no_per_row_no_pr_marker(self):
+        for col in ("review", "progress"):
+            self.assertNotIn("no PR", row_text(list_card(col=col), 80)[0])
+            self.assertNotIn("no PR", row_text(list_card(col=col, links={"prs": [], "jobs": 0}), 80)[0])
+
+    def test_watched_suffix_is_mandatory(self):
+        card = list_card(key="PAYM-901", watched=True, mine=False, assignee=person("Jane Doe"),
+                         summary="Watched: Jane's chargeback dashboard")
+        layout = jira.row_layout(80, 9)
+        text, segs = row_text(card, 80, key_w=9)
+        cell = text[layout.summary_x:layout.summary_x + layout.summary_w].rstrip()
+        self.assertTrue(cell.endswith("@Jane"), cell)
+        self.assertIn("…", cell)
+        self.assertEqual([t for t, tone in segs if tone == "watch"], [" @Jane"])
+
+    def test_wrap_breaks_at_a_word_boundary(self):
+        card = list_card(summary="In-progress item 1: webhook retry handling")
+        wrapped = jira.summary_split(card, 36, wrap=True)
+        self.assertEqual("".join(t for t, _ in wrapped.segments).rstrip(), "In-progress item 1: webhook retry")
+        self.assertEqual(wrapped.remainder, "handling")
+        plain = jira.summary_split(card, 36)
+        self.assertTrue("".join(t for t, _ in plain.segments).rstrip().endswith("…"))
+        self.assertTrue(plain.remainder)
+
+    def test_wrap_falls_back_for_long_words_and_cjk(self):
+        for summary in ("x" * 60, "日本語のサマリー テスト決済ウィジェットの長い文章" * 2):
+            split = jira.summary_split(list_card(summary=summary), 20, wrap=True)
+            self.assertTrue("".join(t for t, _ in split.segments).rstrip().endswith("…"), summary)
+            self.assertTrue(split.remainder)
+        text, _ = row_text(list_card(summary="y " * 40), 80, wrap=True)
+        self.assertEqual(jira.text_width(text), 79)
 
     def test_selected_marker(self):
         text, _ = row_text(list_card(), 80, selected=True)
@@ -488,7 +514,7 @@ class RowSegmentsTests(unittest.TestCase):
         self.assertEqual(jira.text_width(text), 79)
         self.assertEqual(text[layout.summary_x:].rstrip(),
                          "rest of summary · PAYM 2026-20 · a, b · ↑ PAYM-90")
-        self.assertTrue(all(tone == "dim" for t, tone in line if t.strip()))
+        self.assertTrue(all(tone == "muted" for t, tone in line if t.strip()))
         bare = jira.line2_segments(list_card(), layout, "")
         self.assertEqual("".join(t for t, _ in bare).strip(), "")
 
@@ -506,14 +532,14 @@ class RowSegmentsTests(unittest.TestCase):
     def test_links_cell(self):
         flat = lambda cell: "".join(t for t, _ in cell)
         links = {"prs": [("MPW#547✓A", "u")], "jobs": 2, "blocked": 1}
-        self.assertEqual(flat(jira.links_cell(links, "progress", 16)).rstrip(), "MPW#547✓A ⚙2!")
-        self.assertEqual(flat(jira.links_cell(links, "progress", 8)).rstrip(), "PR✓ ⚙2!")
-        self.assertEqual(flat(jira.links_cell({"prs": [("MC#1", "u")], "jobs": 0}, "progress", 8)).rstrip(), "PR")
-        self.assertEqual(flat(jira.links_cell({"prs": [], "jobs": 1}, "progress", 8)).rstrip(), "⚙1")
-        self.assertEqual(flat(jira.links_cell(None, "review", 8)).rstrip(), "no PR")
-        self.assertEqual(flat(jira.links_cell(None, "progress", 8)).strip(), "")
-        self.assertEqual(jira.text_width(flat(jira.links_cell(links, "progress", 10))), 10)
-        self.assertIn("⚙2!", flat(jira.links_cell({"prs": [("VERYLONGREPO#12345✓A", "u")], "jobs": 2, "blocked": 1}, "x", 14)))
+        self.assertEqual(flat(jira.links_cell(links, 16)).rstrip(), "MPW#547✓A ⚙2!")
+        self.assertEqual(flat(jira.links_cell(links, 8)).rstrip(), "PR✓ ⚙2!")
+        self.assertEqual(flat(jira.links_cell({"prs": [("MC#1", "u")], "jobs": 0}, 8)).rstrip(), "PR")
+        self.assertEqual(flat(jira.links_cell({"prs": [], "jobs": 1}, 8)).rstrip(), "⚙1")
+        self.assertEqual(flat(jira.links_cell(None, 8)).strip(), "")
+        self.assertEqual(flat(jira.links_cell({"prs": [], "jobs": 0}, 8)).strip(), "")
+        self.assertEqual(jira.text_width(flat(jira.links_cell(links, 10))), 10)
+        self.assertIn("⚙2!", flat(jira.links_cell({"prs": [("VERYLONGREPO#12345✓A", "u")], "jobs": 2, "blocked": 1}, 14)))
 
 
 class FooterHintsTests(unittest.TestCase):
@@ -1488,30 +1514,30 @@ class ToneTests(unittest.TestCase):
         self.fail("%r not in %r" % (text, line))
 
     def test_key_tone_per_priority(self):
-        expected = {"Blocker": "red_bold", "Critical": "red_bold", "Major": "yellow",
-                    "Standard": "", "Minor": "dim", "Trivial": "dim", "Mystery": ""}
+        expected = {"Blocker": "key.urgent", "Critical": "key.urgent", "Major": "key.major",
+                    "Standard": "", "Minor": "key.low", "Trivial": "key.low", "Mystery": ""}
         for priority, tone in expected.items():
             line = self.segs(self.card(priority=priority))
             self.assertEqual(self.tone_of(line, "PAYM-17456"), tone, priority)
 
-    def test_ghost_row_is_dim_throughout(self):
+    def test_ghost_row_is_ghost_throughout(self):
         ghost = {"reason": "reassigned", "to": "Jane Doe", "at": ""}
         line = self.segs(self.card(ghost=ghost))
         for text in ("PAYM-17456", "✹", "↷ Jane", "!", "3d"):
-            self.assertEqual(self.tone_of(line, text), "dim", text)
+            self.assertEqual(self.tone_of(line, text), "ghost", text)
 
     def test_priority_mark_tones(self):
-        for priority, mark, tone in (("Blocker", "!!!", "red"), ("Critical", "!!", "red"),
-                                     ("Major", "!", "yellow")):
+        for priority, mark, tone in (("Blocker", "!!!", "key.urgent"), ("Critical", "!!", "key.urgent"),
+                                     ("Major", "!", "key.major")):
             line = self.segs(self.card(priority=priority))
             self.assertEqual(self.tone_of(line, mark), tone, priority)
         text, _ = row_text(self.card(priority="Minor"), 120)
         self.assertNotIn("!", text)
 
-    def test_flag_is_red(self):
+    def test_flag_is_blocked(self):
         for col in ("blocked", "progress"):
             line = self.segs(self.card(flagged=True, col=col))
-            self.assertEqual(self.tone_of(line, "⚑"), "red")
+            self.assertEqual(self.tone_of(line, "⚑"), "blocked")
 
     def test_stale_marker(self):
         def text(**kw):
@@ -1525,7 +1551,7 @@ class ToneTests(unittest.TestCase):
         self.assertNotIn("◷", text(updated=days_ago(30), col="done"))
         self.assertNotIn("◷", text(updated=days_ago(30), stale_days=0))
         self.assertNotIn("◷", text(updated=days_ago(8), stale_days=10))
-        self.assertEqual(self.tone_of(self.segs(self.card(updated=days_ago(6))), "◷6d"), "red")
+        self.assertEqual(self.tone_of(self.segs(self.card(updated=days_ago(6))), "◷6d"), "age.stale")
 
     def test_is_stale(self):
         card = self.card(updated=days_ago(6))
@@ -1535,31 +1561,29 @@ class ToneTests(unittest.TestCase):
         self.assertFalse(jira.is_stale(dict(card, updated=None), NOW, 5))
 
     def test_age_tone(self):
-        self.assertEqual(jira.age_tone(days_ago(1), NOW, False), "dim")
+        self.assertEqual(jira.age_tone(days_ago(1), NOW, False), "age.fresh")
         self.assertEqual(jira.age_tone(days_ago(3), NOW, False), "")
-        self.assertEqual(jira.age_tone(days_ago(8), NOW, False), "yellow")
-        self.assertEqual(jira.age_tone(days_ago(8), NOW, True), "red")
+        self.assertEqual(jira.age_tone(days_ago(8), NOW, False), "age.old")
+        self.assertEqual(jira.age_tone(days_ago(8), NOW, True), "age.stale")
         self.assertEqual(jira.age_tone(None, NOW, False), "")
-        self.assertEqual(self.tone_of(self.segs(self.card(updated=days_ago(8))), "8d"), "red")
-        self.assertEqual(self.tone_of(self.segs(self.card(updated=days_ago(8), col="done")), "8d"), "yellow")
+        self.assertEqual(self.tone_of(self.segs(self.card(updated=days_ago(8))), "8d"), "age.stale")
+        self.assertEqual(self.tone_of(self.segs(self.card(updated=days_ago(8), col="done")), "8d"), "age.old")
 
     def test_pr_and_job_tones(self):
-        for glyph, tone in (("✓", "green"), ("✗", "red"), ("●", "yellow"), ("⇡", "dim"), ("", "")):
+        for glyph, tone in (("✓", "ci.pass"), ("✗", "ci.fail"), ("●", "ci.pending"), ("⇡", "ci.merged"), ("", "")):
             label = "MC#2674%sA" % glyph
             line = self.segs(self.card(links={"prs": [(label, "u")], "jobs": 0}))
             self.assertEqual(self.tone_of(line, label), tone, glyph)
-        line = self.segs(self.card(col="review", links={"prs": [], "jobs": 0}))
-        self.assertEqual(self.tone_of(line, "no PR"), "dim")
         line = self.segs(self.card(links={"prs": [], "jobs": 2, "blocked": 1}))
-        self.assertEqual(self.tone_of(line, "⚙2!"), "red")
+        self.assertEqual(self.tone_of(line, "⚙2!"), "blocked")
         line = self.segs(self.card(links={"prs": [], "jobs": 2, "blocked": 0}))
         self.assertEqual(self.tone_of(line, "⚙2"), "")
 
     def test_header_tones(self):
         group = jira.Group("progress", "progress", "In Progress", [1], False, ("1 stale",), 0)
         line = jira.header_segments(group, 60)
-        self.assertEqual(self.tone_of(line, "In Progress"), "bold")
-        self.assertEqual(self.tone_of(line, "1 stale"), "dim")
+        self.assertEqual(self.tone_of(line, "In Progress"), "emphasis")
+        self.assertEqual(self.tone_of(line, "1 stale"), "muted")
 
     def test_adjacent_segments_have_distinct_tones(self):
         card = kitchen_card(ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""})
@@ -1567,6 +1591,70 @@ class ToneTests(unittest.TestCase):
             segs = row_text(card, width)[1]
             for a, b in zip(segs, segs[1:]):
                 self.assertNotEqual(a[1], b[1])
+
+
+class SemanticToneTests(unittest.TestCase):
+    def test_every_token_has_an_ansi_entry_and_colourless_ones_are_hueless(self):
+        import re
+        for token, style in jira.JIRA_TONES.items():
+            self.assertIn(token, jira.TONE_ANSI)
+            if style.color is None:
+                self.assertIsNone(re.search(r"3[0-7]", jira.ansi("x", token)), token)
+        self.assertEqual(jira.TONE_ANSI["key.urgent"], "1;31")
+        self.assertEqual(jira.TONE_ANSI["ghost"], "2")
+
+    def test_cues_survive_without_tones(self):
+        cases = (
+            (kitchen_card(links={"prs": [("MC#1✗A", "u")], "jobs": 1, "blocked": 1}), ("◷", "!!!", "✹", "✗", "⚙1!")),
+            (list_card(col="blocked", flagged=True), ("⚑",)),
+            (list_card(ghost={"reason": "reassigned", "to": "Jane", "at": ""}), ("↷",)),
+            (list_card(watched=True, mine=False, assignee=person("Jane Doe")), ("@",)),
+        )
+        for card, cues in cases:
+            text, _ = row_text(card, 80)
+            for cue in cues:
+                self.assertIn(cue, text, (card["key"], cue))
+
+    def test_all_emitted_tones_are_tokens(self):
+        allowed = set(jira.JIRA_TONES) | {""}
+        cards = [
+            kitchen_card(), list_card(), list_card(col="blocked", flagged=True, status="In Review"),
+            list_card(ghost={"reason": "reassigned", "to": "Jane", "at": ""}),
+            list_card(watched=True, mine=False, assignee=person("Jane Doe")),
+            list_card(col="review", priority="Minor", links={"prs": [("MC#1⇡A", "u")], "jobs": 0}),
+            list_card(priority="Critical", updated=days_ago(9)),
+        ]
+        for width in (40, 60, 80, 120, 200):
+            layout = jira.row_layout(width, 9)
+            for card in cards:
+                for wrap in (False, True):
+                    segs = jira.row_segments(ticket_row(card), layout, True, NOW, wrap=wrap)
+                    self.assertLessEqual({t for _x, t in segs}, allowed, (width, card["key"]))
+                self.assertLessEqual(
+                    {t for _x, t in jira.line2_segments(kitchen_card(sprint={"name": "S"}, labels=["a"]), layout, "rest")},
+                    allowed)
+            group = jira.Group("progress", "progress", "In Progress", [1], True, ("1 stale",), 1)
+            self.assertLessEqual({t for _x, t in jira.header_segments(group, width)}, allowed)
+        for lines in (jira.render_wiki_lines("h2. T\n*b* {{m}} [a|u]\n----\n{code}x{code}", 40),
+                      jira.render_wiki_lines("", 40)):
+            for line in lines:
+                self.assertLessEqual({t for _x, t in line}, allowed | {"underline"})
+
+    def test_cell_width_follows_the_dash_rule(self):
+        self.assertEqual(jira.cell_width("👁"), 1)
+        self.assertEqual(jira.cell_width("🔥"), 2)
+        self.assertEqual(jira.cell_width("✹"), 1)
+        self.assertEqual(jira.cell_width("日"), 2)
+        self.assertEqual(jira.cell_width("\n"), 0)
+
+    def test_glyph_audit(self):
+        for glyph in list(jira.ROW_TYPE_GLYPH.values()) + list("⚑◷⚙↷▸▾…●"):
+            self.assertEqual(jira.cell_width(glyph), 1, glyph)
+        for glyph in "🔥📌":
+            self.assertEqual(jira.cell_width(glyph), 2, glyph)
+
+    def test_no_eye_glyph_in_the_source(self):
+        self.assertNotIn("👁", (SCRIPTS_DIR / "cb-agents-jira.py").read_text())
 
 
 ANSI_RE = __import__("re").compile(r"\x1b\[[0-9;]*m")
