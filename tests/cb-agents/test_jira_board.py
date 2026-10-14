@@ -564,6 +564,18 @@ class RowSegmentsTests(unittest.TestCase):
                                    layout, "")
         self.assertEqual("".join(t for t, _ in bare).strip(), "")
 
+    def test_line2_meta_wins_over_long_remainder(self):
+        card = kitchen_card(reporter=person("Jane Doe"), created=days_ago(12))
+        layout = jira.row_layout(80, 9)
+        split = jira.summary_split(card, layout.summary_w, True)
+        text = "".join(t for t, _ in jira.line2_segments(card, layout, split.remainder, NOW))
+        line = text[layout.summary_x:].rstrip()
+        self.assertTrue(line.endswith("Blocker · Jane Doe · filed 12d ago"), line)
+        self.assertIn("… · Blocker", line)
+        self.assertEqual(jira.text_width(text), 79)
+        tiny = jira.line2_segments(card, layout, "x" * 200, NOW)
+        self.assertTrue("".join(t for t, _ in tiny).rstrip().endswith("filed 12d ago"))
+
     def test_line2_meta_by_layout(self):
         card = list_card(sprint={"id": 1, "name": "PAYM 2026-20", "state": "active"},
                          labels=["a", "b"], parent={"key": "PAYM-90", "summary": "e"},

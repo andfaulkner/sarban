@@ -545,6 +545,27 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         self._run([27])
         self.assertTrue(self._drawn_has("C1 · you 3d"))
 
+    def test_enrichment_result_is_saved(self):
+        def enrich(snapshot, token, user_id, progress=None):
+            snapshot["channels"][0]["own_last_ts"] = 1234.0
+            return []
+        with mock.patch.object(dash, "load_review_store",
+                               return_value={"identity": {"user_id": "U1"}}), \
+                mock.patch.object(dash, "enrich_channel_activity", side_effect=enrich):
+            self._run([27])
+        saved = json.loads(self.cache_file.read_text())
+        self.assertEqual(saved["channels"][0]["own_last_ts"], 1234.0)
+
+    def test_stale_enrichment_does_not_resave_after_signin(self):
+        def enrich(snapshot, token, user_id, progress=None):
+            dash.clear_channel_dir()
+            return []
+        with mock.patch.object(dash, "load_review_store",
+                               return_value={"identity": {"user_id": "U1"}}), \
+                mock.patch.object(dash, "enrich_channel_activity", side_effect=enrich):
+            self._run([27])
+        self.assertFalse(self.cache_file.exists())
+
     def test_signin_success_clears_disk_cache(self):
         self._write_cache([self._chan("alpha", "C1")])
         with mock.patch.object(dash, "load_review_store", return_value={"identity": {}}), \
