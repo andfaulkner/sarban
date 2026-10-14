@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "shim open $*" >> "$HOME/shim-calls.log"
+exit 1

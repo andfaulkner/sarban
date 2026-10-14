@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "shim terminal-notifier $*" >> "$HOME/shim-calls.log"
+exit 1

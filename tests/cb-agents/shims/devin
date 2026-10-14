@@ -1,0 +1,3 @@
+#!/bin/sh
+echo "shim devin $*" >> "$HOME/shim-calls.log"
+exit 1
