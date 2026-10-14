@@ -59,9 +59,15 @@ Devin paste-again-to-expand (same tmux setup):
                        chip, pasting it again expands it in place; the same
                        with Devin's own Ctrl-V (clipboard read from a file).
 
+Devin queued-messages placeholder:
+
+17. devin-tmux-queued-left: LEFT at an empty prompt showing "Press Enter to
+                       send queued messages now" detaches the client like
+                       the busy placeholder; the fake keeps running.
+
 Startup capture:
 
-17. capture: the claude-attach scenarios leave startup captures (raw
+18. capture: the claude-attach scenarios leave startup captures (raw
              output, input timings, PTY-size meta) in a scratch dir; Devin
              sessions leave none.
 
@@ -571,6 +577,37 @@ def scenario_devin_tmux_detach():
         tenv.close()
 
 
+def scenario_devin_tmux_queued_left():
+    if not shutil.which("tmux"):
+        print("SKIP: tmux not installed")
+        return
+    tenv = TmuxEnv(busy=False)
+    tenv.env["FAKE_DEVIN_QUEUED"] = "1"
+    name = "devin-fake-session"
+    first = second = None
+    try:
+        first = tenv.outer("fake-session")
+        check("devin-tmux-queued-left: fake devin banner via tmux",
+              first.wait_output("DEVIN banner", 10))
+        fake_pid = _fake_pid(first.out)
+        first.send(b"\x1b[D")
+        check("devin-tmux-queued-left: outer exits (client detached) within 3s",
+              first.wait_exit(3) is not None)
+        check("devin-tmux-queued-left: tmux session survives", tenv.has(name))
+        check("devin-tmux-queued-left: fake devin still alive",
+              fake_pid is not None and _pid_alive(fake_pid), f"pid={fake_pid}")
+        second = tenv.outer("fake-session")
+        second.wait_output("DEVIN banner", 10)
+        second.send(b"\x03")
+        check("devin-tmux-queued-left: Ctrl-C ends the session",
+              _wait_for(lambda: not tenv.has(name), 5))
+    finally:
+        for c in (first, second):
+            if c:
+                c.cleanup()
+        tenv.close()
+
+
 def scenario_devin_tmux_adopt():
     if not shutil.which("tmux"):
         print("SKIP: tmux not installed")
@@ -623,11 +660,14 @@ def scenario_devin_tmux_stash():
         return
     tenv = TmuxEnv(busy=False)
     tenv.env["FAKE_DEVIN_PROMPT_LINE"] = "1"
+    tenv.env["FAKE_DEVIN_PASTE_MIN_GAP_MS"] = "5"
     stash_root = tempfile.mkdtemp(prefix="cb-agents-stash-root-")
     tenv.env["CB_AGENTS_STASH_ROOT"] = stash_root
     sid = "fake-session"
     name = "devin-" + sid
     client = None
+    draft_lines = [f"a{n}" for n in range(1, 13)]
+    expanded = "\u276d " + " | ".join(draft_lines)
 
     def prompt_line():
         pane = tenv.tmux("capture-pane", "-p", "-t", "=" + name + ":").stdout
@@ -648,15 +688,17 @@ def scenario_devin_tmux_stash():
               _wait_for(lambda: "Ask Devin" in prompt_line(), 10), prompt_line())
         client = tenv.outer(sid)
         client.wait_output("DEVIN banner", 10)
-        client.send(b"draft")
+        client.send("\n".join(draft_lines).encode())
         check("devin-tmux-stash: draft typed",
-              _wait_for(lambda: prompt_line().endswith("draft"), 5), prompt_line())
+              _wait_for(lambda: prompt_line() == expanded, 5), prompt_line())
         client.send(b"\x13")
         check("devin-tmux-stash: Ctrl-S empties the prompt",
               _wait_for(lambda: "Ask Devin" in prompt_line(), 8), prompt_line())
         client.send(b"\x13")
         check("devin-tmux-stash: second Ctrl-S restores the draft",
-              _wait_for(lambda: prompt_line() == "\u276d draft", 8), prompt_line())
+              _wait_for(lambda: prompt_line() == expanded, 8), prompt_line())
+        check("devin-tmux-stash: restored text is verbatim (no scramble, no chip)",
+              "<SCRAMBLED>" not in prompt_line() and "[Pasted" not in prompt_line())
         pane = tenv.tmux("capture-pane", "-p", "-t", "=" + name + ":").stdout
         check("devin-tmux-stash: draft never submitted",
               "SUBMITTED" not in pane and "SUBMITTED" not in client.out.decode("utf-8", "replace"))
@@ -684,6 +726,7 @@ def scenario_devin_tmux_paste_expand():
     Path(clip).write_text(block)
     tenv.env.update({
         "FAKE_DEVIN_PROMPT_LINE": "1",
+        "FAKE_DEVIN_PASTE_MIN_GAP_MS": "5",
         "FAKE_DEVIN_CLIPBOARD_FILE": clip,
         "CB_AGENTS_CLIPBOARD_CMD": f"cat {clip}",
     })
@@ -724,6 +767,8 @@ def scenario_devin_tmux_paste_expand():
                   _wait_for(lambda: expanded in last_prompt()
                             and "[Pasted text" not in last_prompt(), 5),
                   last_prompt())
+            check(f"devin-tmux-paste-expand: {label} expansion is verbatim",
+                  "<SCRAMBLED>" not in last_prompt(), last_prompt())
             tenv.tmux("send-keys", "-t", "=" + name + ":", "C-u")
             tenv.tmux("send-keys", "-t", "=" + name + ":", "BSpace")
             _wait_for(lambda: "Ask Devin" in last_prompt(), 5)
@@ -739,10 +784,11 @@ def main():
                scenario_devin_sticky, scenario_devin_exit,
                scenario_devin_tmux_detach, scenario_devin_tmux_adopt,
                scenario_devin_tmux_stash,
-               scenario_devin_tmux_paste_expand):
+               scenario_devin_tmux_paste_expand,
+               scenario_devin_tmux_queued_left):
         print(f"--- {fn.__name__} ---")
         fn()
-    # 17. capture: every claude-attach scenario above left a startup
+    # 18. capture: every claude-attach scenario above left a startup
     #     capture (raw output, input timings, PTY-size meta) in the scratch dir.
     captures = [n for n in os.listdir(CAPTURE_DIR) if n.endswith(".json")]
     check("capture: claude attach sessions wrote startup captures",
