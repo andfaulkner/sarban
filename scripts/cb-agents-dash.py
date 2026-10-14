@@ -208,6 +208,30 @@ def state_rank(state):
 # rather than half-a-screen so the distance is the same on every terminal.
 JUMP_ROWS = 5
 
+
+def menu_nav(ch, sel, count, page, vi=False):
+    """New index for a vertical-menu navigation key — ↑/↓, Shift-↑/↓ (JUMP_ROWS),
+    PgUp/PgDn (`page` rows), Home/End, plus j/k when `vi` — clamped to
+    0..count-1; None when `ch` is not one of them."""
+    last = max(count - 1, 0)
+    if ch == curses.KEY_DOWN or (vi and ch == ord("j")):
+        return min(sel + 1, last)
+    if ch == curses.KEY_UP or (vi and ch == ord("k")):
+        return max(sel - 1, 0)
+    if ch == curses.KEY_SF:
+        return min(sel + JUMP_ROWS, last)
+    if ch == curses.KEY_SR:
+        return max(sel - JUMP_ROWS, 0)
+    if ch == curses.KEY_NPAGE:
+        return min(sel + max(1, page), last)
+    if ch == curses.KEY_PPAGE:
+        return max(sel - max(1, page), 0)
+    if ch == curses.KEY_HOME:
+        return 0
+    if ch == curses.KEY_END:
+        return last
+    return None
+
 # Seconds between automatic reloads of the job list. The main table and the
 # zombie sub-view poll the jobs dir on their idle tick, so state changes show
 # up without pressing r. CB_AGENTS_REFRESH_SECS overrides it; 0 or less turns
@@ -4430,6 +4454,7 @@ _BARE_KEY_SEQS = {
     "[H": curses.KEY_HOME, "OH": curses.KEY_HOME, "[1~": curses.KEY_HOME, "[7~": curses.KEY_HOME,
     "[F": curses.KEY_END, "OF": curses.KEY_END, "[4~": curses.KEY_END, "[8~": curses.KEY_END,
     "[3~": curses.KEY_DC,
+    "[5~": curses.KEY_PPAGE, "[6~": curses.KEY_NPAGE,
 }
 
 
@@ -10713,6 +10738,30 @@ class Dashboard:
         DECCKM-off terminals) or SS3 "OD" — else None.
         """
         return _BARE_KEY_SEQS.get(seq)
+
+    @staticmethod
+    def decode_escape_key(seq):
+        """Keycode for an Esc-prefixed sequence a menu can act on — a Ctrl /
+        Shift-Space chord, a modified ↑/↓ or a bare cursor key terminfo
+        lacks — else None."""
+        for decode in (Dashboard.decode_csi_key, Dashboard.decode_csi_arrow,
+                       Dashboard.decode_bare_key):
+            ch = decode(seq)
+            if ch is not None:
+                return ch
+        return None
+
+    def _escape_key(self):
+        """After a 27 was read: 27 for a lone Esc, the keycode an Esc-prefixed
+        sequence decodes to, or -1 for a sequence (or paste) to ignore."""
+        seq = self._read_escape_seq()
+        if seq == "":
+            return 27
+        if seq == _PASTE_SEQ:
+            self._paste_buf = None
+            return -1
+        decoded = self.decode_escape_key(seq)
+        return -1 if decoded is None else decoded
 
     @staticmethod
     def translate_move_key(ch):
