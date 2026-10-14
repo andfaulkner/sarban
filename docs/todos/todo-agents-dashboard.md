@@ -53,6 +53,8 @@ Hotkeys
 - [x] `r` hotkey refreshes the list - re-reads jobs, pins and the sidecar from disk, keeps the cursor on the same row, flashes the new job count. Works in the zombie view too.
 - [x] The list auto-refreshes every 30s - the idle tick polls the jobs dir, so jobs that start, change state or finish show up without pressing `r`. Silent (keeps the cursor, never stomps a flash message), paused while a search is being typed, and shown as `auto:30s` on the title row. `CB_AGENTS_REFRESH_SECS` changes the interval, 0 turns it off. Works in the zombie view too.
 - [x] Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump the cursor 10 jobs down / up - vim/less/fzf convention, counts jobs rather than raw rows so group headers don't shorten the jump. Works in the zombie view too.
+- [x] `q` and a bare Esc ask "Quit the dashboard?" before leaving instead of closing at once (Esc first drops top-bar focus or a Jira selection); Ctrl-C still quits without asking. Same `_confirm_quit` on the Jobs and Jira tabs [6a1c24d, 064d7f0, 92bf964, cb178c4, ccea55a, 06ed7f3]
+- [x] Every fuzzy picker (`_fuzzy_pick`: model pickers, Ctrl-G group picker, `.` actions menu) takes Shift-↓ / Ctrl-D and Shift-↑ / Ctrl-U (±10 rows), PgDn / PgUp (a page) and Home / End [509c60b]
 
 New jobs
 - [x] Fix pasting multi-line text into the "new job" prompt submitting the job - bracketed paste mode (ESC[200~/201~) now drains the full paste as a block; in the editor it's inserted as text (CRs become newlines), on the main dashboard it's discarded with a flash message
