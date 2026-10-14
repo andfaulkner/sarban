@@ -3,9 +3,9 @@
 
   jira_seed.py --root PATH --state ok|hang|auth|rate|down [--cache auto|none|ghost|full] [--cl 1|2|3]
 
-Writes every fixture under --root (home/.claude prefs, jobs, sidecar, pins, PR
-cache, Jira cache, env file), writes the fake server base URL to $ROOT/run/port,
-then serves until killed. Nothing outside $ROOT is read or written.
+Writes every fixture under ROOT (home/.claude prefs, jobs, sidecar, pins, PR
+cache, Jira cache, env file), writes the fake server base URL to ROOT/run/port,
+then serves until killed. Nothing outside ROOT is read or written.
 """
 
 import argparse
@@ -21,7 +21,10 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent.parent
-ROOT = HERE
+_root_arg = argparse.ArgumentParser(add_help=False)
+_root_arg.add_argument("--root", type=Path)
+_early, _ = _root_arg.parse_known_args()
+ROOT = (_early.root or HERE).resolve()
 sys.path.insert(0, str(HERE))
 import fake_jira  # noqa: E402
 from fake_jira import ME, OTHER, raw_issue, raw_comment  # noqa: E402
@@ -240,9 +243,6 @@ def main():
     ap.add_argument("--creds", default="yes", choices=["yes", "no"])
     ap.add_argument("--root", required=True, type=Path)
     a = ap.parse_args()
-    global ROOT
-    ROOT = a.root.resolve()
-    os.environ["CB_AGENTS_JIRA_CACHE"] = str(ROOT / "state" / "jira-cache.json")
 
     for d in ("state", "run", "jobs", "logs"):
         (ROOT / d).mkdir(exist_ok=True)
