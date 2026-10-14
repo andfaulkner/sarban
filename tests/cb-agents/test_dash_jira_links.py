@@ -261,44 +261,40 @@ class CardRenderTests(unittest.TestCase):
         self.assertIsNone(cards["PAYM-1"]["links"])
         self.assertIsNone(self.board(None)["PAYM-2"]["links"])
 
-    def test_badges_label_and_jobs(self):
+    def text(self, card, width):
+        group = _jira.Group(card["col"], card["col"], "G", [card], False, (), 0)
+        row = _jira.Row("ticket", group, card, 0)
+        segs = _jira.row_segments(row, _jira.row_layout(width, 8), False, None, 5)
+        return "".join(t for t, _ in segs)
+
+    def test_links_column_label_and_jobs(self):
         cards = self.board({"PAYM-2": self.links(jobs=1, working=1, prs=[("MF#234✓A", FOLIO)])})
-        line = _jira.card_lines(cards["PAYM-2"], 60)[0]
-        self.assertIn("MF#234✓A", line)
-        self.assertIn("⚙1", line)
+        line = self.text(cards["PAYM-2"], 80)
+        self.assertIn("MF#234✓A ⚙1", line)
         self.assertNotIn("⚙1!", line)
 
     def test_blocked_marker(self):
         cards = self.board({"PAYM-2": self.links(jobs=1, blocked=1)})
-        self.assertIn("⚙1!", _jira.card_lines(cards["PAYM-2"], 60)[0])
+        self.assertIn("⚙1!", self.text(cards["PAYM-2"], 80))
 
-    def test_badges_dropped_when_narrow_but_key_kept(self):
+    def test_compact_links_keep_the_job_count_and_drop_the_label(self):
         cards = self.board({"PAYM-2": self.links(jobs=1, prs=[("MF#234✓A", FOLIO)])})
-        line = _jira.card_lines(cards["PAYM-2"], 12)[0]
+        line = self.text(cards["PAYM-2"], 45)
         self.assertIn("PAYM-2", line)
+        self.assertIn("PR✓ ⚙1", line)
         self.assertNotIn("MF#234", line)
 
-    def test_no_pr_only_on_review_cards_without_prs(self):
+    def test_no_pr_only_on_review_cards_without_prs_or_jobs(self):
         empty = self.links()
         cards = self.board({
             "PAYM-2": empty, "PAYM-3": empty, "PAYM-4": self.links(prs=[("MF#1·", FOLIO)]),
         })
-        self.assertIn("no PR", _jira.card_lines(cards["PAYM-3"], 60)[0])
-        self.assertNotIn("no PR", _jira.card_lines(cards["PAYM-2"], 60)[0])
-        self.assertNotIn("no PR", _jira.card_lines(cards["PAYM-4"], 60)[0])
-        self.assertNotIn("no PR", _jira.card_lines(self.board(None)["PAYM-3"], 60)[0])
-
-    def test_third_line(self):
-        cards = self.board({
-            "PAYM-2": self.links(jobs=2, blocked=1, working=1, prs=[("MF#234✓A", FOLIO)]),
-            "PAYM-3": self.links(),
-        })
-        lines = _jira.card_lines(cards["PAYM-2"], 60, 3)
-        self.assertEqual(len(lines), 4)
-        self.assertIn("MF#234✓A  jobs: 2 · 1 working · 1 blocked", lines[3])
-        self.assertIn("(no PRs or jobs)", _jira.card_lines(cards["PAYM-3"], 60, 3)[3])
-        self.assertIn("(no PRs or jobs)", _jira.card_lines(cards["PAYM-1"], 60, 3)[3])
-        self.assertEqual(len(_jira.card_lines(cards["PAYM-2"], 60)), 3)
+        self.assertIn("no PR", self.text(cards["PAYM-3"], 80))
+        self.assertNotIn("no PR", self.text(cards["PAYM-2"], 80))
+        self.assertNotIn("no PR", self.text(cards["PAYM-4"], 80))
+        self.assertIn("no PR", self.text(self.board(None)["PAYM-3"], 80))
+        jobs_only = self.board({"PAYM-3": self.links(jobs=1)})
+        self.assertNotIn("no PR", self.text(jobs_only["PAYM-3"], 80))
 
     def test_plain_board(self):
         issues = [
@@ -341,7 +337,8 @@ class DashLinksTests(unittest.TestCase):
         d = at(make_dash(), "PAYM-2")
         d._handle_jira_key(ord("e"))
         texts = base.draw_texts(d)
-        self.assertTrue(any("MF#234✓A  jobs: 1 · 1 working" in t for t in texts))
+        self.assertTrue(any("MF#234✓A ⚙1" in t for t in texts))
+        self.assertFalse(any("jobs: 1" in t for t in texts))
 
     def test_activity_state_feeds_counts(self):
         d = make_dash()
@@ -386,8 +383,8 @@ class ImplementTests(unittest.TestCase):
         d._confirm = mock.Mock(return_value=True)
         d._handle_jira_key(ord("n"))
         self.assertEqual(d._confirm.call_args.args[0], "Launch an implement job for 2 ticket(s)?")
-        self.assertEqual([a[0] for a, _ in self.launches], ["PAYM-1", "PAYM-2"])
-        args, kw = self.launches[1]
+        self.assertEqual([a[0] for a, _ in self.launches], ["PAYM-2", "PAYM-1"])
+        args, kw = self.launches[0]
         self.assertEqual(args[1], "Implement PAYM-2: Ticket beta")
         self.assertTrue(args[2].startswith("Implement PAYM-2: Ticket beta"))
         self.assertEqual(kw, {"link_jira_key": "PAYM-2", "open_after": False})
@@ -571,7 +568,7 @@ class LinkJobTests(unittest.TestCase):
         d._handle_jira_key(ord("L"))
         self.assertEqual(len(self.picks), 1)
         self.assertEqual(self.picks[0][0], "Link a job to 2 tickets")
-        self.assertEqual(d.sidecar["jobcccc3"], {"jiraLinks": ["PAYM-1", "PAYM-2"]})
+        self.assertEqual(d.sidecar["jobcccc3"], {"jiraLinks": ["PAYM-2", "PAYM-1"]})
         self.assertEqual(d.flash_msg, "Linked done job → 2 tickets")
 
     def test_cancelled_picker_writes_nothing(self):
@@ -624,7 +621,7 @@ class JumpTests(unittest.TestCase):
     def test_jump_filters_jobs_and_returns(self):
         d = at(make_dash(), "PAYM-5")
         d._jira_select_key("PAYM-2")
-        cursor = (d.jira_col, dict(d.jira_row))
+        cursor = d.jira_cursor
         d._handle_jira_key(ord("J"))
         self.assertEqual(d.tab, dash.TAB_JOBS)
         self.assertEqual(d.search, "jira:PAYM-2")
@@ -632,7 +629,7 @@ class JumpTests(unittest.TestCase):
         self.assertEqual(d.flash_msg, "Jobs tab filtered to jira:PAYM-2")
         d._handle_key(ord("3"))
         self.assertEqual(d.tab, dash.TAB_JIRA)
-        self.assertEqual((d.jira_col, d.jira_row), cursor)
+        self.assertEqual(d.jira_cursor, cursor)
 
     def test_no_ticket(self):
         d = make_dash(issues=[])
