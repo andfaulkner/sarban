@@ -15,6 +15,7 @@ import subprocess
 import tempfile
 import time
 import unittest
+import urllib.error
 from pathlib import Path
 from unittest import mock
 
@@ -1306,7 +1307,8 @@ class ListSlackChannelsTests(unittest.TestCase):
         calls = []
         pages = [
             {"ok": True,
-             "channels": [{"name": "zeta", "id": "C3", "is_private": True}],
+             "channels": [{"name": "zeta", "id": "C3", "is_private": True,
+                           "created": 1600000000, "updated": 1700000000500}],
              "response_metadata": {"next_cursor": "CUR"}},
             {"ok": True,
              "channels": [{"name": "alpha", "id": "C1"}], "response_metadata": {}},
@@ -1320,8 +1322,10 @@ class ListSlackChannelsTests(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertEqual(
             chans,
-            [{"name": "alpha", "id": "C1", "is_private": False},
-             {"name": "zeta", "id": "C3", "is_private": True}])
+            [{"name": "alpha", "id": "C1", "is_private": False, "created": None,
+              "updated": None, "last_read": None, "own_last_ts": None},
+             {"name": "zeta", "id": "C3", "is_private": True, "created": 1600000000.0,
+              "updated": 1700000000.5, "last_read": None, "own_last_ts": None}])
         self.assertEqual(len(calls), 2)
         self.assertNotIn("cursor", calls[0][1])
         self.assertEqual(calls[1][1]["cursor"], "CUR")
@@ -1332,6 +1336,144 @@ class ListSlackChannelsTests(unittest.TestCase):
             {"identity": {}}, "tok",
             lambda m, p, t: {"ok": False, "error": "missing_scope"})
         self.assertEqual((chans, err), ([], "missing_scope"))
+
+
+class ChannelActivityTests(unittest.TestCase):
+    def test_signal_priority(self):
+        chan = {"own_last_ts": 4, "last_read": 3, "updated": 2, "created": 1}
+        self.assertEqual(dash.channel_activity(chan), ("you", 4.0))
+        chan["own_last_ts"] = None
+        self.assertEqual(dash.channel_activity(chan), ("read", 3.0))
+        chan["last_read"] = None
+        self.assertEqual(dash.channel_activity(chan), ("updated", 2.0))
+        chan["updated"] = None
+        self.assertEqual(dash.channel_activity(chan), ("created", 1.0))
+        chan["created"] = None
+        self.assertIsNone(dash.channel_activity(chan))
+
+    def test_sort_modes(self):
+        chans = [
+            {"name": "b", "updated": 10}, {"name": "A"}, {"name": "c", "own_last_ts": 5},
+            {"name": "d", "updated": 20}, {"name": "Z"},
+        ]
+        names = lambda mode: [c["name"] for c in dash.sort_review_channels(chans, mode)]
+        self.assertEqual(names("name"), ["A", "b", "c", "d", "Z"])
+        self.assertEqual(names("activity"), ["d", "b", "c", "A", "Z"])
+
+    def test_filter_is_fuzzy_and_ranked_stably(self):
+        rows = [{"name": "xpay"}, {"name": "payments"}, {"name": "p_a_y"}, {"name": "other"}]
+        hay = lambda r: r["name"]
+        out = dash.filter_review_channels(rows, "pay", hay)
+        self.assertEqual([r["name"] for r in out], ["payments", "xpay", "p_a_y"])
+        self.assertEqual(dash.filter_review_channels(rows, "", hay), rows)
+
+
+def _http_429(retry_after="1"):
+    return urllib.error.HTTPError(
+        "https://slack.com/api/x", 429, "rate", {"Retry-After": retry_after}, None)
+
+
+class EnrichChannelActivityTests(unittest.TestCase):
+    def _cache(self):
+        return {"team_id": "T1", "channels": [
+            {"id": "C1", "name": "a", "last_read": None, "own_last_ts": None},
+            {"id": "C2", "name": "b", "last_read": None, "own_last_ts": None},
+        ]}
+
+    def test_search_pages_and_read_markers(self):
+        def api_get(method, params, token):
+            self.assertEqual(params["team_id"], "T1")
+            if method == "search.messages":
+                self.assertEqual(params["query"], "from:<@U1>")
+                matches = {
+                    1: [{"ts": "100.1", "channel": {"id": "C1"}},
+                        {"ts": "300.0", "channel": {"id": "C2"}}],
+                    2: [{"ts": "200.0", "channel": {"id": "C1"}},
+                        {"ts": "50.0", "channel": {"id": "CX"}}],
+                }[params["page"]]
+                return {"ok": True, "messages": {"matches": matches, "paging": {"pages": 2}}}
+            return {"ok": True, "channel": {"last_read": "7.5"}}
+        cache, progress = self._cache(), []
+        sources = dash.enrich_channel_activity(
+            cache, "tok", "U1", api_get, progress=lambda d, t: progress.append((d, t)))
+        self.assertEqual(sources, ["search", "last_read"])
+        self.assertEqual([c["own_last_ts"] for c in cache["channels"]], [200.0, 300.0])
+        self.assertEqual([c["last_read"] for c in cache["channels"]], [7.5, 7.5])
+        self.assertEqual(progress, [(1, 2), (2, 2)])
+        self.assertEqual(cache["activity_sources"], sources)
+        self.assertIsNotNone(cache["enriched_at"])
+
+    def test_missing_scope_skips_search(self):
+        def api_get(method, params, token):
+            if method == "search.messages":
+                return {"ok": False, "error": "missing_scope"}
+            return {"ok": True, "channel": {"last_read": "9"}}
+        cache = self._cache()
+        self.assertEqual(dash.enrich_channel_activity(cache, "tok", "U1", api_get),
+                         ["last_read"])
+        self.assertEqual([c["own_last_ts"] for c in cache["channels"]], [None, None])
+        self.assertEqual([c["last_read"] for c in cache["channels"]], [9.0, 9.0])
+
+    def test_429_retried_once_with_sleep(self):
+        state = {"info_calls": 0}
+
+        def api_get(method, params, token):
+            if method == "search.messages":
+                return {"ok": False, "error": "missing_scope"}
+            state["info_calls"] += 1
+            if state["info_calls"] == 1:
+                raise _http_429("2")
+            return {"ok": True, "channel": {"last_read": "5"}}
+        cache, sleeps = self._cache(), []
+        dash.enrich_channel_activity(cache, "tok", "U1", api_get, sleep=sleeps.append)
+        self.assertEqual(sleeps, [2])
+        self.assertEqual(state["info_calls"], 3)
+        self.assertEqual([c["last_read"] for c in cache["channels"]], [5.0, 5.0])
+
+    def test_non_ok_info_leaves_none(self):
+        def api_get(method, params, token):
+            if method == "search.messages":
+                return {"ok": False, "error": "missing_scope"}
+            if params["channel"] == "C1":
+                return {"ok": False, "error": "channel_not_found"}
+            return {"ok": True, "channel": {"last_read": "5"}}
+        cache = self._cache()
+        self.assertEqual(dash.enrich_channel_activity(cache, "tok", "U1", api_get),
+                         ["last_read"])
+        self.assertEqual([c["last_read"] for c in cache["channels"]], [None, 5.0])
+
+    def test_nothing_succeeds(self):
+        def api_get(method, params, token):
+            raise OSError("down")
+        cache = self._cache()
+        self.assertEqual(dash.enrich_channel_activity(cache, "tok", "U1", api_get), [])
+
+
+class ChannelDirCacheTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.path = Path(tmp.name) / "sub" / "channels.json"
+        patcher = mock.patch.dict(os.environ, {"CB_AGENTS_SLACK_CHANNELS_CACHE": str(self.path)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_round_trip_and_clear(self):
+        cache = dash.empty_channel_dir()
+        cache.update(fetched_at=12.0, user_id="U1", channels=[{"id": "C1", "name": "a"}])
+        dash.save_channel_dir(cache)
+        self.assertEqual(dash.load_channel_dir(), cache)
+        dash.clear_channel_dir()
+        self.assertFalse(self.path.exists())
+        self.assertEqual(dash.load_channel_dir(), dash.empty_channel_dir())
+
+    def test_corrupt_file_gives_empty_shape(self):
+        self.path.parent.mkdir(parents=True)
+        self.path.write_text("{nope")
+        cache = dash.load_channel_dir()
+        self.assertEqual((cache["channels"], cache["fetched_at"]), ([], None))
+        self.path.write_text('{"channels": "x"}')
+        self.assertEqual(dash.load_channel_dir(), dash.empty_channel_dir())
 
 
 class PruneUnlistedChannelsTests(unittest.TestCase):
