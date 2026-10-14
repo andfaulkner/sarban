@@ -274,7 +274,7 @@ class CardRenderTests(unittest.TestCase):
 
     def test_badges_dropped_when_narrow_but_key_kept(self):
         cards = self.board({"PAYM-2": self.links(jobs=1, prs=[("MF#234✓A", FOLIO)])})
-        line = _jira.card_lines(cards["PAYM-2"], 18)[0]
+        line = _jira.card_lines(cards["PAYM-2"], 12)[0]
         self.assertIn("PAYM-2", line)
         self.assertNotIn("MF#234", line)
 

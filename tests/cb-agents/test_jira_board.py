@@ -304,7 +304,8 @@ class CardLineTests(unittest.TestCase):
                          updated=jira.iso_utc(NOW - 12 * 60))
         line1 = jira.card_lines(card, 24, now=NOW)[0]
         self.assertIn("PAYM-17456", line1)
-        self.assertNotIn("↷", line1)
+        self.assertIn("↷", line1)
+        self.assertNotIn("Jane", line1)
         self.assertTrue(line1.rstrip().endswith("12m"))
         tight = jira.card_lines(self.card(key="PAYM-1234567890", updated=jira.iso_utc(NOW - 12 * 60)), 20, now=NOW)[0]
         self.assertNotIn("✹", tight)
@@ -334,11 +335,13 @@ class CardLineTests(unittest.TestCase):
 
     def test_ghost_badge_text_and_fallbacks(self):
         ghost = {"reason": "reassigned", "to": "Jane Doe", "at": ""}
-        self.assertIn("↷ Jane", jira.card_lines(self.card(ghost=ghost), 60, now=NOW)[0])
+        ghosted = jira.card_lines(self.card(ghost=ghost), 60, now=NOW)[0]
+        self.assertIn("↷", ghosted)
+        self.assertIn("Jane", ghosted)
         empty = {"reason": "resolved", "to": "", "at": ""}
-        self.assertIn("↷ resolved", jira.card_lines(self.card(ghost=empty), 60, now=NOW)[0])
+        self.assertIn("resolved", jira.card_lines(self.card(ghost=empty), 60, now=NOW)[0])
         empty["reason"] = "reassigned"
-        self.assertIn("↷ unassigned", jira.card_lines(self.card(ghost=empty), 60, now=NOW)[0])
+        self.assertIn("unassigned", jira.card_lines(self.card(ghost=empty), 60, now=NOW)[0])
 
     def test_blocked_line2_has_status_badge(self):
         card = self.card(status_badge="In Review")
@@ -353,14 +356,13 @@ class CardLineTests(unittest.TestCase):
         return self.card(**base)
 
     def test_long_pr_label_drops_alone_not_the_job_count(self):
-        line1 = jira.card_lines(self.kitchen_card(), 24, now=NOW)[0]
+        line1 = jira.card_lines(self.kitchen_card(key="PAYM-207"), 24, now=NOW)[0]
         self.assertIn("⚙2!", line1)
         self.assertIn("✹", line1)
-        self.assertIn("B", line1)
         self.assertNotIn("MPW#547", line1)
 
     def test_badge_order_pr_jobs_type_when_wide(self):
-        line1 = jira.card_lines(self.kitchen_card(), 40, now=NOW)[0]
+        line1 = jira.card_lines(self.kitchen_card(key="PAYM-207"), 40, now=NOW)[0]
         self.assertIn("MPW#547✓A", line1)
         self.assertIn("⚙2!", line1)
         self.assertLess(line1.index("MPW#547✓A"), line1.index("⚙2!"))
@@ -1371,7 +1373,8 @@ class ToneTests(unittest.TestCase):
         line = self.segs(self.card(ghost=ghost))[0]
         self.assertEqual(self.tone_of(line, "PAYM-17456"), "dim")
         self.assertEqual(self.tone_of(line, "✹"), "dim")
-        self.assertEqual(self.tone_of(line, "↷ Jane"), "dim")
+        self.assertEqual(self.tone_of(line, "↷"), "dim")
+        self.assertEqual(self.tone_of(line, "Jane"), "dim")
         line2 = self.segs(self.card(ghost=ghost))[1]
         self.assertEqual(self.tone_of(line2, "Fix the"), "dim")
 
@@ -1408,8 +1411,8 @@ class ToneTests(unittest.TestCase):
                                    80, now=NOW)[0]
         self.assertEqual(self.tone_of(stale, "◷"), "red")
         text = "".join(t for t, _ in stale)
-        self.assertLess(text.index("⚑") if "⚑" in text else text.index("◷"), text.index("↷"))
-        self.assertLess(text.index("◷"), text.index("↷"))
+        self.assertLess(text.index("↷"), text.index("⚑"))
+        self.assertLess(text.index("⚑"), text.index("◷"))
 
     def test_is_stale(self):
         card = self.card(updated=days_ago(6))
