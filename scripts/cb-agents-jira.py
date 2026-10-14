@@ -21,6 +21,7 @@ import unicodedata
 import urllib.error
 import urllib.parse
 import urllib.request
+from typing import NamedTuple
 from pathlib import Path
 
 # ── Constants ───────────────────────────────────────────────────────────────
@@ -1546,6 +1547,31 @@ def fit(text, width):
             used += w
         text = out + "…"
     return text + " " * (width - text_width(text))
+
+
+class FooterHint(NamedTuple):
+    key: str
+    label: str
+    short: str = ""
+
+
+def footer_hints_text(hints, width, tail=FooterHint("?", "help"), long_from=100, sep="  "):
+    """Longest prefix of `hints` that fits beside the always-present `tail`."""
+    def render(hint):
+        label = hint.short if hint.short and width < long_from else hint.label
+        return "%s=%s" % (hint.key, label)
+
+    tail_text = render(tail)
+    parts = []
+    for hint in hints:
+        candidate = " " + sep.join(parts + [render(hint), tail_text])
+        if text_width(candidate) > width:
+            break
+        parts.append(render(hint))
+    text = " " + sep.join(parts + [tail_text])
+    if text_width(text) > width:
+        return fit(" " + tail_text, width).rstrip() if width > 0 else ""
+    return text
 
 
 def _ghost_label(ghost):
