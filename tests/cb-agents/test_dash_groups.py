@@ -1027,6 +1027,56 @@ class HeaderTierGlyphTests(unittest.TestCase):
         self.assertRegex(cur, r"- C  ")
         self.assertNotRegex(other, r"- C  ")
 
+    def test_render_group_column_follows_clustering_pref(self):
+        jobs_dir = Path(tempfile.mkdtemp())
+        for jid, name, created in (
+            ("aaaaaaaa", "Grouped job", "2026-01-01T01:00:00Z"),
+            ("bbbbbbbb", "Loose job", "2026-01-01T02:00:00Z"),
+        ):
+            (jobs_dir / jid).mkdir()
+            (jobs_dir / jid / "state.json").write_text(json.dumps({
+                "name": name, "state": "done",
+                "createdAt": created, "updatedAt": created,
+            }))
+        (jobs_dir / "groups.json").write_text(json.dumps([{
+            "id": "g1", "name": "Grp", "created": "2026-01-01T00:00:00Z",
+            "jobs": ["aaaaaaaa"],
+        }]))
+
+        def render(prefs):
+            home = Path(tempfile.mkdtemp())
+            (home / ".claude").mkdir()
+            (home / ".claude" / "aiw-dash-prefs.json").write_text(
+                json.dumps(prefs)
+            )
+            env = {
+                **os.environ,
+                "HOME": str(home),
+                "CB_AGENTS_JOBS_DIR": str(jobs_dir),
+                "CB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
+            }
+            return subprocess.run(
+                [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"),
+                 "--render", "--color", "never", "--group", "none"],
+                env=env, capture_output=True, text=True, check=True,
+            ).stdout.splitlines()
+
+        out = render({"group_clustering": False})
+        grouped = next(l for l in out if "Grouped job" in l)
+        loose = next(l for l in out if "Loose job" in l)
+        self.assertIn("Grp", grouped)
+        self.assertNotIn("Grp", loose)
+        self.assertFalse(any(dash.JOBGROUP_HEADER_GLYPH in l for l in out))
+
+        out = render({"group_clustering": False, "hidden_columns": ["group"]})
+        self.assertFalse(any("Grp" in l for l in out))
+
+        out = render({"group_clustering": True})
+        self.assertTrue(any(dash.JOBGROUP_HEADER_GLYPH in l for l in out))
+        self.assertFalse(
+            any("Grp" in l for l in out if "Grouped job" in l)
+        )
+
 
 class RealDash(dash.Dashboard):
     """Dashboard over a real temp jobs dir so reload() runs for real."""
