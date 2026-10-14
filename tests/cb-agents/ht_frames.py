@@ -1,0 +1,136 @@
+"""Headless-terminal (ht) driver that captures cb-agents-dash frames in an isolated root."""
+
+import difflib
+import json
+import os
+import re
+import subprocess
+import time
+from pathlib import Path
+from typing import NamedTuple
+
+REPO = Path(__file__).resolve().parent.parent.parent
+HERE = Path(__file__).resolve().parent
+SHIMS = HERE / "shims"
+DASH = REPO / "scripts" / "cb-agents-dash.py"
+SEED = HERE / "jira_seed.py"
+
+SYNCED_RE = re.compile(r"synced \d+s ago")
+RAM_RE = re.compile(r"RAM: .*? used")
+
+
+def sh(*args, **kw):
+    return subprocess.run(args, capture_output=True, text=True, **kw)
+
+
+class FrameEnv(NamedTuple):
+    root: Path
+    jira_url: str
+
+    def env(self) -> dict:
+        r = self.root
+        return {
+            "HOME": str(r / "home"), "NO_COLOR": "1", "TERM": "xterm-256color",
+            "CB_AGENTS_JIRA_NOTIFY": "0",
+            "CB_AGENTS_JIRA_CACHE": str(r / "state/jira-cache.json"),
+            "CB_AGENTS_JIRA_COLUMNS": str(r / "state/jira-columns.json"),
+            "CB_AGENTS_JIRA_BASE_URL": self.jira_url,
+            "CB_AGENTS_ENV_FILE": str(r / "state/env"),
+            "CB_AGENTS_PRS_CACHE": str(r / "state/prs.json"),
+            "CB_AGENTS_PR_LINKS_CACHE": str(r / "state/pr-links.json"),
+            "CB_AGENTS_LIVE_CACHE": str(r / "state/live-cache.json"),
+            "CB_AGENTS_SLACK_REVIEWS_CACHE": str(r / "state/slack-reviews.json"),
+            "CB_AGENTS_PROMPT_HISTORY": str(r / "state/prompt-history.json"),
+            "CB_AGENTS_DEVIN_DATA_DIR": str(r / "state/devin"),
+            "CB_AGENTS_REPO_ABBREVS": str(r / "state/abbrevs.json"),
+            "CB_AGENTS_JOBS_DIR": str(r / "jobs"),
+            "CB_AGENTS_SIDECAR": str(r / "state/sidecar.json"),
+            "CB_AGENTS_ARCHIVE_DIR": str(r / "state/archive"),
+            "CB_AGENTS_ARCHIVE_LOG": str(r / "state/archive.log"),
+            "PATH": str(SHIMS) + ":" + os.environ["PATH"],
+        }
+
+
+class Seed:
+    def __init__(self, root: Path, state: str = "ok", cl: int = 2):
+        self.root = root
+        (root / "run").mkdir(parents=True, exist_ok=True)
+        (root / "logs").mkdir(exist_ok=True)
+        self.port_file = root / "run" / "port"
+        if self.port_file.exists():
+            self.port_file.unlink()
+        self.log = open(root / "logs" / ("seed-%s-cl%s.log" % (state, cl)), "w")
+        self.p = subprocess.Popen(
+            ["python3", str(SEED), "--root", str(root), "--state", state, "--cl", str(cl)],
+            stdout=self.log, stderr=subprocess.STDOUT)
+        for _ in range(200):
+            if self.port_file.exists() and self.port_file.read_text().startswith("http"):
+                break
+            time.sleep(0.1)
+        else:
+            self.stop()
+            raise RuntimeError("seed did not start; see %s" % self.log.name)
+        self.url = self.port_file.read_text().strip()
+
+    @property
+    def frame_env(self) -> FrameEnv:
+        return FrameEnv(self.root, self.url)
+
+    def stop(self):
+        self.p.terminate()
+        self.p.wait()
+        self.log.close()
+
+
+class Dash:
+    def __init__(self, fenv: FrameEnv, name: str, size: str):
+        root = fenv.root
+        self.name, self.size = name, size
+        envargs = []
+        for k, v in fenv.env().items():
+            envargs += ["--env", "%s=%s" % (k, v)]
+        cmd = ("env -u JIRA_EMAIL -u JIRA_API_TOKEN -u SLACK_USER_TOKEN python3 "
+               "%s --tab jira --jobs-dir %s/jobs --sidecar %s/state/sidecar.json "
+               "--archive-dir %s/state/archive --archive-log %s/state/archive.log "
+               "2>%s/logs/%s.stderr") % (DASH, root, root, root, root, root, name)
+        r = sh("ht", "run", "--size", size, *envargs, "bash", "-c", cmd)
+        if r.returncode:
+            raise RuntimeError(r.stderr)
+        self.sid = json.loads(r.stdout)["id"]
+        self.wait()
+
+    def wait(self, idle="1500ms"):
+        sh("ht", "wait", self.sid, "--idle", idle, "--timeout", "15s")
+
+    def send(self, *keys, idle="700ms"):
+        return sh("ht", "send", "--wait-idle", idle, "--timeout", "15s", self.sid, *keys)
+
+    def view(self) -> str:
+        return sh("ht", "view", self.sid).stdout
+
+    def wait_synced(self, secs=25) -> bool:
+        end = time.time() + secs
+        while time.time() < end:
+            t = self.view()
+            if "synced" in t and "syncing" not in t:
+                return True
+            time.sleep(0.5)
+        return False
+
+    def close(self):
+        sh("ht", "stop", self.sid)
+        time.sleep(0.5)
+        sh("ht", "kill", self.sid)
+        sh("ht", "remove", self.sid)
+
+
+def normalize_frame(text: str) -> str:
+    lines = [l for l in text.splitlines() if not l.startswith("cursor:")]
+    out = [RAM_RE.sub("RAM: … used", SYNCED_RE.sub("synced Ns ago", l)).rstrip() for l in lines]
+    return "\n".join(out) + "\n"
+
+
+def frame_diff(expected: str, actual: str, name: str) -> str:
+    return "".join(difflib.unified_diff(
+        expected.splitlines(keepends=True), actual.splitlines(keepends=True),
+        fromfile="golden/" + name, tofile="actual/" + name))
