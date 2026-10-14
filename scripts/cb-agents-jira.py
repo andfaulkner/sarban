@@ -1583,32 +1583,34 @@ def _pr_tone(label):
 
 def _badges(card, now=None, stale_days=JIRA_STALE_DAYS):
     ghost = bool(card.get("ghost"))
-    badges = [(" " + TYPE_GLYPH.get(card.get("type"), TYPE_GLYPH_OTHER), "dim" if ghost else "")]
-    letter = PRIORITY_LETTER.get(card.get("priority"), "")
-    if letter:
-        badges.append((" " + letter, PRIORITY_LETTER_TONE.get(letter, "")))
+    links = card.get("links") or {}
+    prs = links.get("prs") or []
+    badges = []
+    if ghost:
+        badges.append((" ↷", "dim"))
+    if prs:
+        badges.append((" " + prs[0][0], _pr_tone(prs[0][0])))
+    if links.get("jobs", 0) > 0:
+        blocked = links.get("blocked", 0) > 0
+        badges.append((" ⚙%d%s" % (links["jobs"], "!" if blocked else ""),
+                       "red" if blocked else ""))
     if card.get("flagged"):
         badges.append((" ⚑", "red" if card.get("col") == "blocked" else ""))
     if is_stale(card, now, stale_days):
         badges.append((" ◷", "red"))
+    badges.append((" " + TYPE_GLYPH.get(card.get("type"), TYPE_GLYPH_OTHER), "dim" if ghost else ""))
+    letter = PRIORITY_LETTER.get(card.get("priority"), "")
+    if letter:
+        badges.append((" " + letter, PRIORITY_LETTER_TONE.get(letter, "")))
     if ghost:
-        badges.append((" ↷ " + first_name(_ghost_label(card["ghost"])), "dim"))
+        badges.append((" " + first_name(_ghost_label(card["ghost"])), "dim"))
     if card.get("watched"):
         who = ""
         if not card.get("mine"):
             who = " " + (first_name((card.get("assignee") or {}).get("displayName")) or "unassigned")
         badges.append((" 👁" + who, "dim" if ghost else ""))
-    links = card.get("links")
-    if links:
-        prs = links.get("prs") or []
-        if prs:
-            badges.append((" " + prs[0][0], _pr_tone(prs[0][0])))
-        elif card.get("col") == "review":
-            badges.append((" no PR", "dim"))
-        if links.get("jobs", 0) > 0:
-            blocked = links.get("blocked", 0) > 0
-            badges.append((" ⚙%d%s" % (links["jobs"], "!" if blocked else ""),
-                           "red" if blocked else ""))
+    if links and not prs and card.get("col") == "review":
+        badges.append((" no PR", "dim"))
     return badges
 
 
@@ -1731,7 +1733,7 @@ def card_segments(card, width, lines=2, selected=False, now=None, stale_days=JIR
     for text, tone in _badges(card, now, stale_days):
         bw = text_width(text)
         if used + bw + tail > width:
-            break
+            continue
         out += [(text[:1], ""), (text[1:], tone)]
         used += bw
     out.append((" " * max(0, width - used - tail), ""))
