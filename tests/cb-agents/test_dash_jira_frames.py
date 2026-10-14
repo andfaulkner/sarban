@@ -60,7 +60,8 @@ def capture_board(scenario: Scenario, size: str, fenv: hf.FrameEnv) -> dict:
     dash = hf.Dash(fenv, "%s-%s-cl%d" % (scenario.name, size, scenario.cl), size)
     frames = {}
     try:
-        dash.wait_synced()
+        if not dash.wait_synced(40):
+            raise RuntimeError("board never finished its first sync:\n" + dash.view())
         for step in scenario.steps:
             if size not in step.sizes:
                 continue
