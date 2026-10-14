@@ -10967,9 +10967,10 @@ class Dashboard:
                 self._view_focus = max(self._view_focus - 1, 0)
                 return True
             elif ch in (10, curses.KEY_ENTER):
-                _, _, action = self._view_items[self._view_focus]
-                self._view_focus = None
+                focus = self._view_focus
+                _, _, action = self._view_items[focus]
                 getattr(self, action)()
+                self._view_focus = focus
                 return True
             elif ch == curses.KEY_UP:
                 self._view_focus = None
