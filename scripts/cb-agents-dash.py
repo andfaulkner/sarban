@@ -11877,8 +11877,10 @@ class Dashboard:
             TITLE_Y, len(title), counts,
             curses.color_pair(C_DIM)
         )
+        # ── Sort / group / auto — on the tabs row, right side ─────────
         self._group_label_span = None
         self._jira_sort_span = None
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
         if self.zombie_mode:
             opts = "  (oldest first)"
         elif self.tab == TAB_PRS:
@@ -11895,15 +11897,8 @@ class Dashboard:
                 opts = "  not fetched"
         elif self.tab == TAB_JIRA:
             opts = self._jira_title_opts()
-            x_start = len(title) + len(counts)
-            self._jira_sort_span = (
-                x_start, x_start + len("  sort:" + self.jira_sort)
-            )
         else:
             opts = f"  sort:{sort_name}  group:{group_name}"
-            self._group_label_span = title_group_span(
-                len(title) + len(counts), opts
-            )
         if self.tab == TAB_PRS:
             every = pr_refresh_secs()
         elif self.tab == TAB_JIRA:
@@ -11912,19 +11907,22 @@ class Dashboard:
             every = auto_refresh_secs()
         if every:
             opts += f"  auto:{every:g}s"
-        self._safe_addstr(
-            0, len(title) + len(counts), opts,
-            curses.color_pair(C_DIM) | curses.A_DIM
-        )
+        # Draw on the tabs row, after the tab labels
+        opts_x = x + 2 if not self.zombie_mode else 2
+        self._safe_addstr(TABS_Y, opts_x, opts, dim)
+        if self.tab == TAB_JIRA and not self.zombie_mode:
+            self._jira_sort_span = (opts_x, opts_x + len("  sort:" + self.jira_sort))
+        elif self.tab == TAB_JOBS and not self.zombie_mode:
+            self._group_label_span = title_group_span(opts_x, opts)
 
-        # System RAM — a few spaces to the right of the sort/group options
+        # System RAM — on title row, right of counts
         ram_text = _get_system_ram()
-        rx = len(title) + len(counts) + len(opts) + 4
+        rx = len(title) + len(counts) + 4
         if ram_text:
-            self._safe_addstr(0, rx, ram_text, curses.color_pair(C_DIM))
+            self._safe_addstr(TITLE_Y, rx, ram_text, curses.color_pair(C_DIM))
             rx += len(ram_text) + 3
 
-        # Claude model + effort + rate limits — right of RAM.
+        # ── Topbar: Claude model + effort + rate limits + Devin ────────
         claude_model = _get_model()
         effort_segs = _get_effort()
         rate_segs = _get_rate_limits()
@@ -11935,7 +11933,7 @@ class Dashboard:
         topbar = []
 
         if model_segs or effort_segs or rate_segs:
-            self._safe_addstr(0, rx, "Claude ", curses.color_pair(C_DIM))
+            self._safe_addstr(TITLE_Y, rx, "Claude ", curses.color_pair(C_DIM))
             rx += len("Claude ")
             if model_segs:
                 m_x0 = rx
@@ -11943,12 +11941,12 @@ class Dashboard:
                 attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     attr |= curses.A_BOLD
-                self._safe_addstr(0, rx, text, attr)
+                self._safe_addstr(TITLE_Y, rx, text, attr)
                 rx += len(text)
                 self._claude_model_span = (m_x0, rx)
                 topbar.append((m_x0, rx, "_action_pick_claude_model"))
                 if effort_segs or rate_segs:
-                    self._safe_addstr(0, rx, "  ", curses.color_pair(C_DIM))
+                    self._safe_addstr(TITLE_Y, rx, "  ", curses.color_pair(C_DIM))
                     rx += 2
             if effort_segs:
                 e_x0 = rx
@@ -11956,36 +11954,41 @@ class Dashboard:
                 attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     attr |= curses.A_BOLD
-                self._safe_addstr(0, rx, text, attr)
+                self._safe_addstr(TITLE_Y, rx, text, attr)
                 rx += len(text)
                 self._effort_span = (e_x0, rx)
                 topbar.append((e_x0, rx, "_action_pick_effort"))
                 if rate_segs:
-                    self._safe_addstr(0, rx, "  ", curses.color_pair(C_DIM))
+                    self._safe_addstr(TITLE_Y, rx, "  ", curses.color_pair(C_DIM))
                     rx += 2
             for text, cp in rate_segs:
                 attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     attr |= curses.A_BOLD
-                self._safe_addstr(0, rx, text, attr)
+                self._safe_addstr(TITLE_Y, rx, text, attr)
                 rx += len(text)
 
-        # Devin model — after Claude info
+        # Devin model — always shown (even when not set)
         devin_model = _get_devin_model()
+        rx += 3
+        self._safe_addstr(TITLE_Y, rx, "Devin ", curses.color_pair(C_DIM))
+        rx += len("Devin ")
+        d_x0 = rx
         if devin_model:
-            rx += 3
-            self._safe_addstr(0, rx, "Devin ", curses.color_pair(C_DIM))
-            rx += len("Devin ")
-            d_x0 = rx
             d_name = model_display_name(devin_model)
             d_cp = model_color(devin_model)
-            d_attr = curses.color_pair(d_cp)
-            if d_cp != C_DIM:
-                d_attr |= curses.A_BOLD
-            self._safe_addstr(0, rx, d_name, d_attr)
-            rx += len(d_name)
-            self._devin_model_span = (d_x0, rx)
-            topbar.append((d_x0, rx, "_action_pick_devin_model"))
+        else:
+            d_name = "not set"
+            d_cp = C_DIM
+        d_attr = curses.color_pair(d_cp)
+        if d_cp != C_DIM:
+            d_attr |= curses.A_BOLD
+        else:
+            d_attr |= curses.A_DIM
+        self._safe_addstr(TITLE_Y, rx, d_name, d_attr)
+        rx += len(d_name)
+        self._devin_model_span = (d_x0, rx)
+        topbar.append((d_x0, rx, "_action_pick_devin_model"))
 
         self._topbar_items = tuple(topbar)
 
