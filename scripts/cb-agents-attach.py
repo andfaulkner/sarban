@@ -64,7 +64,9 @@ file, so Devin keeps the draft. The gate then empties the prompt with
 Ctrl-U/Backspace and Ctrl-K/Delete. On an empty prompt (idle or busy
 placeholder) the stash is pasted back line by line (one bracketed paste per
 line, joined with Ctrl-J, because a multi-line paste collapses into a
-"[Pasted text]" chip).
+"[Pasted text]" chip). Output is held during the stash round-trip and
+released as one write, so the bare ESC[2J Devin emits before its editor
+never paints on its own.
 
 Without tmux (no `tmux` binary, or the capture fails) the supervisor falls
 back to PROBING: it sends Ctrl-L and holds Devin's redraw until a
@@ -472,6 +474,8 @@ DEVIN_STASH_KEY = b"\x13"
 # Opens $VISUAL on the exact prompt text.
 DEVIN_EDITOR = b"\x07"
 DEVIN_STASH_TIMEOUT_S = 3.0
+# Cap on waiting for Devin's redraw to settle after the clear keys.
+DEVIN_STASH_SETTLE_S = 1.0
 # Ctrl-U/Backspace then Ctrl-K/Delete, repeated, empty a prompt wherever the
 # cursor is; Ctrl-C would cancel a running turn and Ctrl-D would quit.
 DEVIN_CLEAR_BEFORE = b"\x15\x7f"
@@ -590,6 +594,9 @@ class DevinGate:
       grows past `max_held_bytes`) -> the held bytes are written and the
       pending input (← first) is sent to the child, in order.
 
+    During a stash round-trip output is held and released as one write once
+    the redraw after the clear keys goes quiet (see _tick_stash).
+
     Outside a probe everything passes through in both directions. Timing
     is injected via `now` so the logic is unit-testable without a PTY.
     """
@@ -615,6 +622,9 @@ class DevinGate:
         self.stashing = False
         self.stash_started = 0.0
         self.stash_pending = b""
+        self.stash_held = b""
+        self.stash_cleared = 0.0
+        self.stash_last_output = 0.0
         self.probe_s = probe_s
         self.quiet_s = quiet_s
         self.placeholder = placeholder
@@ -721,6 +731,13 @@ class DevinGate:
 
     def on_output(self, data: bytes, now: float):
         """Child output -> actions ("write" to the terminal, "quit", "detach")."""
+        if self.stashing:
+            self.stash_held += data
+            self.stash_last_output = now
+            if len(self.stash_held) > self.max_held_bytes:
+                held, self.stash_held = self.stash_held, b""
+                return [("write", held)]
+            return []
         if not self.probing:
             return [("write", data)]
         self.held += data
@@ -750,24 +767,38 @@ class DevinGate:
         return []
 
     def _tick_stash(self, now):
+        if self.stash_cleared:
+            quiet = (self.stash_last_output
+                     and now - self.stash_last_output >= self.quiet_s)
+            if quiet or now - self.stash_cleared >= DEVIN_STASH_SETTLE_S:
+                return self._finish_stash()
+            return []
         stash_file = os.path.join(self.stash_dir, "stash")
-        actions = []
         if os.path.exists(stash_file):
             with open(stash_file, encoding="utf-8", errors="replace") as fh:
                 text = fh.read()
             os.unlink(stash_file)
-            if text:
-                self.stash = text
-                actions.append(("send", clear_keys(text)))
-        elif now - self.stash_started >= DEVIN_STASH_TIMEOUT_S:
+            if not text:
+                return self._finish_stash()
+            self.stash = text
+            self.stash_cleared = now
+            self.stash_last_output = 0.0
+            return [("send", clear_keys(text))]
+        if now - self.stash_started >= DEVIN_STASH_TIMEOUT_S:
             try:
                 os.unlink(os.path.join(self.stash_dir, "request"))
             except OSError:
                 pass
-        else:
-            return []
+            return self._finish_stash()
+        return []
+
+    def _finish_stash(self):
+        held, self.stash_held = self.stash_held, b""
         pending, self.stash_pending = self.stash_pending, b""
         self.stashing = False
+        self.stash_cleared = 0.0
+        self.stash_last_output = 0.0
+        actions = [("write", held)] if held else []
         if pending:
             actions.append(("send", pending))
         return actions
@@ -1053,7 +1084,7 @@ def supervise(argv, cwd="", gate=None, debug_log="", child_env=None,
         ending = None
         for action in actions:
             if action[0] == "write":
-                os.write(stdout_fd, action[1])
+                _write_all(stdout_fd, action[1])
             elif action[0] == "send":
                 _write_all(master, action[1])
             elif action[0] in ("bounce", "quit", "detach"):
