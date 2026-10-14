@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago  auto:120s
+─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ──────
+
+
+    KEY        SUMMARY                              T P     AGE  LINKS
+───────────────────────────────────────────────────────────────────────── 1/58
+▾ In Progress (34)  · 1 stale
+🔥  PAYM-207   Checkout widget retries the charge   ✹ !!!  ◷12d  MPW#547✓A ⚙2
+               with a stale idempotency token after the gateway answers 202 an…
+📌  PAYM-208   Pinned item: audit the ledger export   !     12h
+
+    PAYM-201   In-progress item 1: webhook retry      !!!    7h
+               handling
+    PAYM-202   In-progress item 2: webhook retry    ✹ !!    12h
+               handling
+    PAYM-203   In-progress item 3: webhook retry      !!    16h
+               handling · PAYM 2026-20
+    PAYM-204   In-progress item 4: webhook retry    ↳ !     21h
+               handling · payments
+    PAYM-205   In-progress item 5: webhook retry    ◆ !      2h
+               handling
+    PAYM-206   In-progress item 6: webhook retry             7h
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help

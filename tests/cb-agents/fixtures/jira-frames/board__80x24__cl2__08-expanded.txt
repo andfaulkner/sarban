@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago  auto:120s
+─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ──────
+
+
+    KEY        SUMMARY                              T P     AGE  LINKS
+───────────────────────────────────────────────────────────────────────── 2/58
+▾ In Progress (34)  · 1 stale
+🔥  PAYM-207   Checkout widget retries the charge   ✹ !!!  ◷12d  MPW#547✓A ⚙2
+               with a stale idempotency token after the gateway answers 202 an…
+               Background
+               The checkout widget drops the retry token when the gateway
+               answers 202.
+               Customers see a spinner that never resolves; support has 14 open
+               cases.
+
+               Steps to reproduce
+               # Open a reservation with a stored card
+               # Click Charge now
+               # Throttle the network to Slow 3G
+               # Observe the spinner
+
+               … (Enter for the full ticket)
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help
