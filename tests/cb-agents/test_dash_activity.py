@@ -494,11 +494,9 @@ class DevinTurnInFlight(unittest.TestCase):
         self.append(path, OUTER_CLOSE)
         self.assertIs(self.verdict(), False)
         consumed = os.path.getsize(path)
-        partial = OUTER_CLOSE.rstrip(b"\n").replace(b"close", b"clos")
         self.append(path, PROMPT_START.rstrip(b"\n"))
         self.assertIs(self.verdict(), False)
         self.assertEqual(self.state[str(path)][0], consumed)
-        self.assertNotIn(partial, b"")
         self.append(path, b"\n")
         self.assertIs(self.verdict(), True)
 
