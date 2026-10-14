@@ -18069,11 +18069,18 @@ class Dashboard:
             print(f"\nSigning in to Slack through Claude Code: {' '.join(cmd)}\n"
                   "Finish in the browser; Ctrl-C cancels.\n", flush=True)
             try:
-                subprocess.run(cmd, cwd=_helper.WORKSPACE_STR)
+                proc = subprocess.run(cmd, cwd=_helper.WORKSPACE_STR)
             except KeyboardInterrupt:
                 failure = "cancelled"
             except OSError as exc:
                 failure = _first_line(exc, "could not run claude")
+            else:
+                if proc.returncode != 0:
+                    failure = f"failed (claude mcp login exited {proc.returncode})"
+                    print(f"\nclaude mcp login exited with status {proc.returncode}"
+                          " — press Enter to return to the dashboard", flush=True)
+                    with contextlib.suppress(EOFError, KeyboardInterrupt):
+                        input()
         if failure:
             self.flash_msg = f"Slack sign-in {failure}"
             return False
