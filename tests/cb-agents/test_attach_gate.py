@@ -930,6 +930,121 @@ class StashEditorScriptTest(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(self.dir, "stash")))
 
 
+class DevinGatePasteTest(unittest.TestCase):
+    T = "l1\nl2\nl3"
+    CHIP = "[Pasted text #1 +2 lines]"
+    ROW = "\u276d " + CHIP
+    RAW = b"\x1b[200~l1\nl2\nl3\x1b[201~"
+
+    def setUp(self):
+        self.screen_text = self.ROW
+        self.cursor = (len(self.ROW), 0)
+        self.clip = None
+        self.gate = attach.DevinGate(
+            screen=lambda: self.screen_text,
+            cursor=lambda: self.cursor,
+            clipboard=lambda: self.clip,
+        )
+        self.expansion = [(
+            "send", b"\x7f" * len(self.CHIP) + attach.restore_keys(self.T))]
+
+    def test_split_paste_is_assembled(self):
+        self.assertEqual(self.gate.on_input(b"\x1b[200~l1\nl2", 1.0), [])
+        self.assertEqual(self.gate.on_input(b"\nl3\x1b[201~", 1.1),
+                         [("send", self.RAW)])
+        self.assertEqual(self.gate.last_paste, self.T)
+
+    def test_bytes_around_paste_are_sent_in_order(self):
+        self.assertEqual(
+            self.gate.on_input(b"x" + self.RAW + b"y", 1.0),
+            [("send", b"x"), ("send", self.RAW), ("send", b"y")],
+        )
+
+    def test_repeat_paste_with_chip_at_cursor_expands(self):
+        self.gate.last_paste = self.T
+        self.assertEqual(self.gate.on_input(self.RAW, 1.0), self.expansion)
+        self.assertIsNone(self.gate.last_paste)
+
+    def test_repeat_paste_cursor_not_after_chip_is_forwarded(self):
+        self.gate.last_paste = self.T
+        self.screen_text = self.ROW + "ab"
+        self.cursor = (len(self.ROW) + 2, 0)
+        self.assertEqual(self.gate.on_input(self.RAW, 1.0), [("send", self.RAW)])
+
+    def test_different_paste_replaces_last_paste(self):
+        self.gate.last_paste = "other"
+        self.assertEqual(self.gate.on_input(self.RAW, 1.0), [("send", self.RAW)])
+        self.assertEqual(self.gate.last_paste, self.T)
+
+    def test_wrapped_chip_expands(self):
+        self.gate.last_paste = self.T
+        self.screen_text = "\u276d some words [Pasted text #1\n  +2 lines]"
+        self.cursor = (11, 1)
+        self.assertEqual(self.gate.on_input(self.RAW, 1.0), self.expansion)
+
+    def test_cursor_row_beyond_screen_is_forwarded(self):
+        self.gate.last_paste = self.T
+        self.cursor = (5, 7)
+        self.assertEqual(self.gate.on_input(self.RAW, 1.0), [("send", self.RAW)])
+
+    def test_ctrl_v_tracks_then_expands(self):
+        self.clip = self.T
+        self.assertEqual(self.gate.on_input(b"\x16", 1.0), [("send", b"\x16")])
+        self.assertEqual(self.gate.last_paste, self.T)
+        self.assertEqual(self.gate.on_input(b"\x16", 1.1), self.expansion)
+
+    def test_ctrl_v_without_clipboard_is_forwarded(self):
+        self.gate.last_paste = "keep"
+        self.assertEqual(self.gate.on_input(b"\x16", 1.0), [("send", b"\x16")])
+        self.assertEqual(self.gate.last_paste, "keep")
+
+    def test_left_and_ctrl_s_inside_paste_are_content(self):
+        self.screen_text = screen(IDLE_LINE)
+        self.cursor = (0, 0)
+        body = b"\x1b[200~a\x1b[D\x13b\x1b[201~"
+        self.assertEqual(self.gate.on_input(body, 1.0), [("send", body)])
+        self.assertFalse(self.gate.quit)
+        self.assertFalse(self.gate.stashing)
+
+    def test_unterminated_paste_is_released_on_tick(self):
+        self.assertEqual(self.gate.on_input(b"\x1b[200~abc", 1.0), [])
+        self.assertEqual(self.gate.on_tick(3.1), [("send", b"\x1b[200~abc")])
+        self.assertIsNone(self.gate.paste_buf)
+
+    def test_without_screen_or_cursor_repeat_is_forwarded(self):
+        gate = attach.DevinGate()
+        gate.on_input(self.RAW, 1.0)
+        self.assertEqual(gate.last_paste, self.T)
+        self.assertEqual(gate.on_input(self.RAW, 1.1), [("send", self.RAW)])
+
+    def test_chip_before_cursor_chars_variant_and_no_match(self):
+        row = "\u276d [Pasted text #3 (123 chars)]"
+        self.assertEqual(attach.chip_before_cursor(row, (len(row), 0)),
+                         "[Pasted text #3 (123 chars)]")
+        self.assertIsNone(attach.chip_before_cursor("\u276d hello", (7, 0)))
+
+
+class ClipboardTextTest(unittest.TestCase):
+    def _run(self, cmd):
+        old = os.environ.get("CB_AGENTS_CLIPBOARD_CMD")
+        os.environ["CB_AGENTS_CLIPBOARD_CMD"] = cmd
+        try:
+            return attach.clipboard_text()
+        finally:
+            if old is None:
+                del os.environ["CB_AGENTS_CLIPBOARD_CMD"]
+            else:
+                os.environ["CB_AGENTS_CLIPBOARD_CMD"] = old
+
+    def test_reads_command_output(self):
+        self.assertEqual(self._run("printf 'a\\nb'"), "a\nb")
+
+    def test_failing_or_missing_command_is_none(self):
+        self.assertIsNone(self._run("false"))
+        self.assertIsNone(self._run("/nonexistent-cb-clip"))
+        self.assertIsNone(self._run("printf ''"))
+
+
 class TerminateTest(unittest.TestCase):
     """_terminate must end the child promptly and always reap it."""
 
