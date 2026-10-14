@@ -12623,6 +12623,17 @@ class Dashboard:
                         decoded = self.decode_csi_key(seq)
                         if decoded == 4 and cands:  # Ctrl-D via CSI
                             self._ac_expand = not self._ac_expand
+                        elif decoded == 15 and allow_images:  # Ctrl-O via CSI
+                            m, e = self._action_pick_job_model_effort()
+                            if m is not None:
+                                self._job_model_override = m
+                                self._job_effort_override = e
+                                dn = model_display_name(m)
+                                self.flash_msg = f"Job override: {dn} {e}"
+                            curses.curs_set(1)
+                            self._disable_mouse()
+                            if multiline:
+                                curses.nonl()
                         elif decoded == 22 and allow_images:  # Ctrl-V via CSI
                             buf, cur = self._attach_clipboard_image(buf, cur)
                         elif decoded == 25:  # Ctrl-Y via CSI
@@ -13068,7 +13079,7 @@ class Dashboard:
         return None
 
     JOB_EDITOR_HINT = (
-        "Enter=launch · Shift-Enter=newline · Ctrl-V=attach clipboard image · "
+        "Enter=launch · Shift-Enter=newline · Ctrl-O=model/effort · Ctrl-V=attach clipboard image · "
         "Ctrl-Y=copy prompt · ↑ (empty)=prior prompts · [CAT] prefix sets category · /skill autocompletes · "
         "Esc=cancel"
     )
