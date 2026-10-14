@@ -45,11 +45,9 @@ def _make_dash(tab=dash.TAB_JOBS, view=False, topbar=False, cursor=0):
     d._topbar_focus = None
     d._view_focus = None
     d._tab_focus = None
-    d.jira_row = {}
-    d.jira_col = 0
+    d.jira_cursor = 0
     d.jira_card_lines = 1
-    d._jira_visible_columns = lambda: [{"id": "c", "cards": [1, 2]}]
-    d._jira_move_row = mock.Mock()
+    d._jira_move = mock.Mock()
     return d
 
 
@@ -87,11 +85,11 @@ class EntryTests(unittest.TestCase):
         d = _make_dash(tab=dash.TAB_JIRA)
         d._handle_key(curses.KEY_UP)
         self.assertEqual(d._tab_focus, JIRA)
-        d._jira_move_row.assert_not_called()
+        d._jira_move.assert_not_called()
         d = _make_dash(tab=dash.TAB_JIRA)
-        d.jira_row = {"c": 1}
+        d.jira_cursor = 1
         d._handle_key(curses.KEY_UP)
-        d._jira_move_row.assert_called_once_with(-1)
+        d._jira_move.assert_called_once_with(-1)
         self.assertIsNone(d._tab_focus)
 
 

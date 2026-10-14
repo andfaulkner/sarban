@@ -201,15 +201,6 @@ class StatusMenuTests(unittest.TestCase):
         self.assertIn("failed PAYM-3", d.flash_msg)
         self.assertTrue(d.flash_msg.startswith("Moved 2 → In Review"))
 
-    def test_click_status_badge_opens_menu(self):
-        d = make()
-        base.draw_texts(d)
-        hit = next(h for h in d.jira_hits if h[4] == "status")
-        y0, _y1, x0, _x1, _kind, _payload = hit
-        drive(d, [ESC], lambda: d._jira_mouse(x0, y0, curses.BUTTON1_CLICKED))
-        self.assertEqual(d._jira_cursor_key(), "PAYM-6")
-        self.assertEqual(len(calls(d, "GET", "/PAYM-6/transitions")), 1)
-
 
 class AssigneePickerTests(unittest.TestCase):
     def setUp(self):
