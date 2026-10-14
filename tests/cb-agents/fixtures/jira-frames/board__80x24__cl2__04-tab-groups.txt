@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago  auto:120s
+─┴────────┴─┴───────┴─╯        ╰─ 34 in progress  2 blocked  6 in review  6 read
+
+
+    KEY        SUMMARY                              T P     AGE  LINKS
+──────────────────────────────────────────────────────────────────────── 12/24
+    PAYM-302   Checkout widget retries the charge … ✹ ⚑      9d  ⚙1
+               with a stale idempotency token after the gateway answers 202 an…
+▾ In Review (6)  · 6 no PR
+    PAYM-401   In review item 1: ledger totals        !!     1d  no PR
+
+    PAYM-402   In review item 2: ledger totals      ✹ !      1d  no PR
+
+    PAYM-403   In review item 3: ledger totals               1d  no PR
+
+    PAYM-404   In review item 4: ledger totals               1d  no PR
+
+    BENG-1234  Booking engine cache warmup          ✹ !!     1d  no PR
+
+    PAYM-901   Watched: Jane's chargeback dashboard   !      1d  no PR
+
+▾ Ready (6)
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help
