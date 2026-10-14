@@ -62,18 +62,19 @@ sends Ctrl-G; Devin opens its editor, which is the wrapper
 cb-agents-stash-editor.sh: it copies the draft out and hands Devin an empty
 file, so Devin keeps the draft. The gate then empties the prompt with
 Ctrl-U/Backspace and Ctrl-K/Delete. On an empty prompt (idle or busy
-placeholder) the stash is pasted back line by line (one bracketed paste per
-line, joined with Ctrl-J, because a multi-line paste collapses into a
-"[Pasted text]" chip; the chunks go out one per tick, 40 ms apart). Output is held during the stash round-trip and
-released as one write, so the bare ESC[2J Devin emits before its editor
-never paints on its own.
+placeholder) the stash is typed back by paste_chunks: bracketed pastes of at
+most 10 lines / 2000 chars joined with Ctrl-J, one per 40 ms, because Devin
+applies pastes asynchronously and collapses big ones into a "[Pasted text]"
+chip. Output is held during the stash round-trip and released as one
+write, so the bare ESC[2J Devin emits before its editor never paints on
+its own.
 
 Devin also lacks Claude Code's "paste again to expand": a second paste of a
 collapsed block just adds another "[Pasted text #N +M lines]" chip. The gate
 remembers the last paste (bracketed, or Devin's own Ctrl-V, read from the
 clipboard); when the same text arrives again with a chip right before the
-cursor (screen + `#{cursor_x}` read), it backspaces the chip and re-types the
-as paced, chunked pastes (paste_chunks) so it stays expanded. Needs tmux too.
+cursor (screen + `#{cursor_x}` read), it backspaces the chip and types the
+text back with paste_chunks. Needs tmux too.
 Queued messages ("Press Enter to send queued messages now") count as the busy
 placeholder, so ← detaches there instead of being forwarded.
 
@@ -760,7 +761,7 @@ class DevinGate:
         if self.stashing:
             self.stash_pending += data
             return []
-        if self.typing:
+        if self.typing or self.type_pending:
             self.type_pending += data
             return []
         # Paste bodies are opaque: assembled first so a ← or Ctrl-S inside
@@ -819,7 +820,8 @@ class DevinGate:
 
     def _on_paste(self, raw, now):
         body = raw[len(PASTE_START):-len(PASTE_END)]
-        text = body.decode("utf-8", "replace")
+        # terminals paste newlines as CR; Devin counts them as line breaks
+        text = body.decode("utf-8", "replace").replace("\r\n", "\n").replace("\r", "\n")
         expanded = self._expansion(text, now)
         if expanded is not None:
             return expanded
@@ -946,11 +948,12 @@ class DevinGate:
             if now - self.type_last < DEVIN_PASTE_GAP_S:
                 return []
             self.type_last = now
-            actions = [("send", self.typing.popleft())]
-            if not self.typing and self.type_pending:
-                actions.append(("send", self.type_pending))
-                self.type_pending = b""
-            return actions
+            return [("send", self.typing.popleft())]
+        if self.type_pending:
+            if now - self.type_last < DEVIN_PASTE_GAP_S:
+                return []
+            pending, self.type_pending = self.type_pending, b""
+            return self.on_input(pending, now)
         if self.stashing:
             return self._tick_stash(now)
         if not self.probing:

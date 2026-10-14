@@ -743,7 +743,7 @@ def scenario_devin_tmux_paste_expand():
 
     def paste():
         tenv.tmux("load-buffer", clip)
-        tenv.tmux("paste-buffer", "-p", "-r", "-t", "=" + name + ":")
+        tenv.tmux("paste-buffer", "-p", "-t", "=" + name + ":")
 
     try:
         import shlex
