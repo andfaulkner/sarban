@@ -2176,6 +2176,59 @@ class LaunchIntoGroupTests(TempJobsBase):
         self.assertEqual(launch["gid"], self.gid)
         self.assertEqual(launch["cat"], "FOO")
 
+    def launch_devin_detached(self):
+        d = self.d
+        d._edit_text = lambda *a, **k: "[FOO] do things"
+        d._handoff_or_run = mock.Mock()
+        d.open_new_jobs = False
+        d.goto(dash.ROW_JOBGROUP_HEADER, group_id=self.gid)
+        done = types.SimpleNamespace(returncode=0, stdout="", stderr="")
+        with mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"), \
+                mock.patch.object(dash.subprocess, "run", return_value=done):
+            d._action_new_devin()
+        (launch,) = d._pending_launches
+        return launch
+
+    def test_devin_placeholder_shows_in_group_at_once(self):
+        d = self.d
+        launch = self.launch_devin_detached()
+        ph_id = launch["job"]["_id"]
+        row = d.rows[d.cursor]
+        self.assertEqual(row["id"], ph_id)
+        self.assertEqual(row["kind"], dash.ROW_JOBGROUP_MEMBER)
+        header = next(
+            r for r in reversed(d.rows[:d.cursor])
+            if r["kind"] == dash.ROW_JOBGROUP_HEADER
+        )
+        self.assertEqual(header["group_id"], self.gid)
+        self.assertIn(self.gid, d.expanded_groups)
+        self.assertEqual(self.stored()[0]["jobs"], ["j2"])
+        for g in self.stored():
+            for jid in g["jobs"]:
+                self.assertFalse(jid.startswith(dash.PENDING_PREFIX))
+
+    def test_devin_placeholder_lands_in_group(self):
+        d = self.d
+        launch = self.launch_devin_detached()
+        sessions = [{
+            "id": "dv-new", "title": "T",
+            "last_activity_at": str(int(dash.time.time()) + 1),
+            "working_directory": "/tmp",
+        }]
+        launch["next_poll"] = 0.0
+        with mock.patch.object(dash, "list_devin_sessions", return_value=sessions), \
+                mock.patch.object(
+                    dash._helper, "devin_session_signals",
+                    return_value=(set(), set()),
+                ):
+            d._poll_devin_launch()
+        self.assertEqual(self.stored()[0]["jobs"], ["j2", "dv-new"])
+        self.assertFalse(
+            any(j["_id"].startswith(dash.PENDING_PREFIX) for j in d.jobs)
+        )
+        self.assertEqual(d.rows[d.cursor]["id"], "dv-new")
+        self.assertEqual(d.rows[d.cursor]["kind"], dash.ROW_JOBGROUP_MEMBER)
+
     def test_devin_launch_token_carries_group(self):
         self.assertEqual(
             self.devin_token("[FOO] do things"), f"devin:latest:FOO@{self.gid}"

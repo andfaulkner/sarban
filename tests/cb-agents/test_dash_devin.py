@@ -896,6 +896,9 @@ class LaunchDash(dash.Dashboard):
         self._start_mem_map = mock.Mock()
         self._select_by_id = mock.Mock()
         self._add_job_to_group = mock.Mock(return_value={"name": "grp"})
+        self.groups = [{"id": "g1", "name": "grp", "jobs": []}]
+        self.expanded_groups = set()
+        self._persist_expanded_groups = mock.Mock()
         self.activity_map = {}
 
 
