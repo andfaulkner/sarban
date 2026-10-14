@@ -208,7 +208,7 @@ class OpenTests(unittest.TestCase):
         self.assertIn("Comments", text_of(frame))
         self.assertIn("(v to load)", text_of(frame))
         self.assertIn("[ Save ]", text_of(frame))
-        self.assertTrue(frame[max(frame)].startswith(" ↑/↓=field"))
+        self.assertTrue(frame[max(frame)].startswith(" ↑↓=field"))
 
 
 class EditTests(unittest.TestCase):

@@ -526,8 +526,10 @@ class DrawSmokeTests(unittest.TestCase):
                     (w, col["title"]),
                 )
             foot = texts[-1]
-            self.assertTrue(foot.startswith(" 1/2/3=tabs"))
-            if w >= 300:
+            self.assertTrue(foot.startswith(" Enter=view"))
+            self.assertTrue(foot.rstrip().endswith("?=help"), w)
+            self.assertLessEqual(len(foot.rstrip()), w)
+            if w >= 120:
                 self.assertIn("r=sync", foot)
             self.assertTrue(any("PAYM-1" in t for t in texts))
 

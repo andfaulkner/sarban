@@ -16284,6 +16284,7 @@ class Dashboard:
                  "(S → Jira → Stale after N days); red ⚑ = blocked"),
         ]),
         ("Elsewhere", [
+            (".", "Actions menu: every Jira action for the cursor ticket or selection, with its key"),
             ("S", "Settings — General (tag colours, icons, columns, grouping cycle, group clustering, editor mode, open new jobs, name column; type to filter), "
                   "Model (Claude Code model, effort level, Devin model), "
                   "PRs (PR link confidence, repo abbreviations) "

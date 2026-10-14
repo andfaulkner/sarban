@@ -448,7 +448,7 @@ class FooterHintsTests(unittest.TestCase):
         self.assertIn("Space=select", wide)
         self.assertNotIn("F=preset ", jira.footer_hints_text(self.H, 100))
         narrow = jira.footer_hints_text(self.H, 30)
-        self.assertEqual(narrow, " Enter=view  ?=help"[:30])
+        self.assertEqual(narrow, " Enter=view  s=status  ?=help")
 
     def test_tail_alone_truncates(self):
         self.assertEqual(jira.text_width(jira.footer_hints_text(self.H, 4)), 4)
