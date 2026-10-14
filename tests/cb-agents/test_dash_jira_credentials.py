@@ -7,6 +7,7 @@ Run directly:  python3 tests/cb-agents/test_dash_jira_credentials.py
 
 import importlib.util
 import os
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -94,10 +95,20 @@ class DashboardCredentialsTests(_EnvCase):
         d._start_jira_sync = lambda kind=None, announce=False, force=False: \
             d.syncs.append((kind, announce, force))
         d.prompts = []
+        d.flash_at_prompt = []
+        d.opened = []
+        d.open_result = "window"
+        patcher = mock.patch.object(
+            dash, "open_in_logged_in_chrome",
+            side_effect=lambda *a: d.opened.append(a) or d.open_result,
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
         it = iter(answers)
 
         def prompt(text, **kw):
             d.prompts.append((text, kw))
+            d.flash_at_prompt.append(d.flash_msg)
             return next(it)
 
         d._input_prompt = prompt
@@ -118,9 +129,24 @@ class DashboardCredentialsTests(_EnvCase):
         self.assertIs(d.prompts[1][1].get("mask"), True)
         self.assertIs(d.prompts[1][1].get("allow_empty"), True)
 
+    def test_opens_tokens_page_before_token_prompt(self):
+        d = self._dash(["a@b.c", "tok"])
+        d._settings_jira_credentials()
+        self.assertEqual(
+            d.opened, [(dash.ATLASSIAN_TOKENS_URL, dash.ATLASSIAN_WINDOW_HINTS)]
+        )
+        self.assertIn("Atlassian Chrome window", d.flash_at_prompt[1])
+
+    def test_unopenable_browser_flash_names_url(self):
+        d = self._dash(["a@b.c", "tok"])
+        d.open_result = None
+        d._settings_jira_credentials()
+        self.assertIn(dash.ATLASSIAN_TOKENS_URL, d.flash_at_prompt[1])
+
     def test_escape_at_email(self):
         d = self._dash([None])
         self.assertFalse(d._settings_jira_credentials())
+        self.assertEqual(d.opened, [])
         self.assertFalse(self.path.exists())
         self.assertIsNone(d.jira.client)
         self.assertEqual(d.syncs, [])
@@ -179,6 +205,67 @@ class DashboardCredentialsTests(_EnvCase):
         d = self._dash(["a@b.c", "tok"])
         d._settings_jira_credentials()
         self.assertIn("take precedence", d.flash_msg)
+
+
+class OpenInLoggedInChromeTests(unittest.TestCase):
+    URL = dash.ATLASSIAN_TOKENS_URL
+    HINTS = dash.ATLASSIAN_WINDOW_HINTS
+
+    def setUp(self):
+        p = mock.patch.object(dash.sys, "platform", "darwin")
+        p.start()
+        self.addCleanup(p.stop)
+
+    @staticmethod
+    def _proc(rc=0, out=""):
+        return subprocess.CompletedProcess([], rc, stdout=out, stderr="")
+
+    def _call(self, *results):
+        calls = []
+        it = iter(results)
+
+        def run(argv, **kw):
+            calls.append((argv, kw))
+            r = next(it)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        return dash.open_in_logged_in_chrome(self.URL, self.HINTS, run=run), calls
+
+    def test_matching_window(self):
+        res, calls = self._call(self._proc(0, "window\n"))
+        self.assertEqual(res, "window")
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0][0], ["osascript", "-", self.URL, *self.HINTS])
+        self.assertEqual(calls[0][1]["input"], dash._CHROME_OPEN_IN_MATCHING_WINDOW)
+
+    def test_no_matching_window_opens_chrome(self):
+        res, calls = self._call(self._proc(0, "none\n"), self._proc(0))
+        self.assertEqual(res, "chrome")
+        self.assertEqual(calls[1][0], ["open", "-a", "Google Chrome", self.URL])
+
+    def test_osascript_oserror_falls_back(self):
+        res, calls = self._call(OSError("nope"), self._proc(0))
+        self.assertEqual(res, "chrome")
+        self.assertEqual(calls[1][0][:3], ["open", "-a", "Google Chrome"])
+
+    def test_chrome_failure_falls_back_to_browser(self):
+        with mock.patch.object(dash, "open_urls", return_value=1) as ou:
+            res, _ = self._call(self._proc(1), self._proc(1))
+        self.assertEqual(res, "browser")
+        ou.assert_called_once_with([self.URL])
+        with mock.patch.object(dash, "open_urls", return_value=0):
+            res, _ = self._call(self._proc(1), self._proc(1))
+        self.assertIsNone(res)
+
+    def test_non_darwin_uses_open_urls_only(self):
+        with mock.patch.object(dash.sys, "platform", "linux"), \
+                mock.patch.object(dash, "open_urls", return_value=1) as ou:
+            res, calls = self._call()
+        self.assertEqual(res, "browser")
+        self.assertEqual(calls, [])
+        ou.assert_called_once_with([self.URL])
 
 
 class EnterWiringTests(_EnvCase):
