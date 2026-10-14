@@ -474,7 +474,7 @@ class RowSegmentsTests(unittest.TestCase):
         self.assertTrue(plain.remainder)
 
     def test_wrap_falls_back_for_long_words_and_cjk(self):
-        for summary in ("x" * 60, "日本語のサマリー テスト決済ウィジェットの長い文章" * 2):
+        for summary in ("x" * 60, "日本語のサマリーテスト決済ウィジェットの長い文章" * 2):
             split = jira.summary_split(list_card(summary=summary), 20, wrap=True)
             self.assertTrue("".join(t for t, _ in split.segments).rstrip().endswith("…"), summary)
             self.assertTrue(split.remainder)
