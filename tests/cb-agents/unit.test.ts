@@ -2485,7 +2485,7 @@ def run(h, keys):
 def rows(frame, lo=3, hi=10):
     return [t for (y, x, t) in frame if lo <= y <= hi]
 
-total = sum(len(k) + 2 for _, k in mod.Dashboard.HELP_SECTIONS) - 1
+total = len(mod.help_lines(mod.Dashboard.HELP_SECTIONS, width=100))
 
 d = run(12, [ord("q")])
 f = d.frames[0]
@@ -2496,7 +2496,7 @@ print("F1_IND=" + str(any(y == 0 and "/" in t and str(total) in t for (y, x, t) 
 
 d = run(13, [curses.KEY_END, ord("q")])
 f = d.frames[-1]
-print("END_ELSEWHERE=" + str(any("Elsewhere" in t for t in rows(f, 3, 11))))
+print("END_ELSEWHERE=" + str(any("Ctrl-C" in t for t in rows(f, 3, 11))))
 print("END_QESC=" + str(any("q / Esc" in t for t in rows(f, 3, 11))))
 print("END_NO_TABS=" + str(not any("Tabs" in t for t in rows(f, 3, 11))))
 
@@ -2508,12 +2508,12 @@ print("DOWN_ROW3=" + str(any(y == 3 and "[ / ]" in t for (y, x, t) in d.frames[-
 
 d = run(130, [ord("q")])
 f = d.frames[0]
-print("FIT_FOOTER=" + str(any(y == 129 and t.startswith(" / search · Press any key to close") for (y, x, t) in f)))
+print("FIT_FOOTER=" + str(any(y == 129 and t.startswith(" / search · Esc/q close") for (y, x, t) in f)))
 print("FIT_NO_IND=" + str([t for (y, x, t) in f if y == 0] == [" Keyboard shortcuts"]))
 
 scroll_keys = [curses.KEY_DOWN, curses.KEY_UP, curses.KEY_NPAGE, curses.KEY_PPAGE,
                ord("j"), ord("k"), ord(" "), ord("b"), ord("g"), ord("G"),
-               curses.KEY_RESIZE, ord("x")]
+               curses.KEY_RESIZE, ord("x"), ord("q")]
 d = run(12, scroll_keys)
 print("SCROLL_KEYS_LEFT=" + str(len(d.keys)))
 d = run(12, [ord("q"), ord("z")])
