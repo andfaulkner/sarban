@@ -1,0 +1,183 @@
+#!/usr/bin/env python3
+"""Key handling and drawing for the tab strip focus (arrow keys + Space / Enter).
+
+Run directly:  python3 tests/cb-agents/test_dash_tab_focus.py
+"""
+
+import curses
+import importlib.util
+import sys
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+_spec = importlib.util.spec_from_file_location(
+    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+)
+dash = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(dash)
+
+ESC = 27
+ENTER = 10
+SPACE = ord(" ")
+JOBS, PRS, JIRA = (dash.TABS.index(t) for t in (dash.TAB_JOBS, dash.TAB_PRS, dash.TAB_JIRA))
+
+
+def _make_dash(tab=dash.TAB_JOBS, view=False, topbar=False, cursor=0):
+    d = dash.Dashboard.__new__(dash.Dashboard)
+    d.scr = mock.Mock()
+    d.scr.getmaxyx.return_value = (40, 100)
+    d.tab = tab
+    d.zombie_mode = False
+    d.rows = [{"id": "a", "kind": dash.ROW_JOB}, {"id": "b", "kind": dash.ROW_JOB}]
+    d.cursor = cursor
+    d.selected = set()
+    d.flash_msg = ""
+    d._read_escape_seq = lambda: ""
+    d._rebuild_rows = mock.Mock()
+    d._move_cursor = mock.Mock()
+    d._switch_tab = mock.Mock()
+    d._view_items = ((2, 14, "_action_pick_sort_mode"),) if view else ()
+    d._topbar_items = ((1, 8, "_action_pick_claude_model"),) if topbar else ()
+    d._topbar_focus = None
+    d._view_focus = None
+    d._tab_focus = None
+    d.jira_row = {}
+    d.jira_col = 0
+    d.jira_card_lines = 1
+    d._jira_visible_columns = lambda: [{"id": "c", "cards": [1, 2]}]
+    d._jira_move_row = mock.Mock()
+    return d
+
+
+class EntryTests(unittest.TestCase):
+    def test_jobs_up_at_top_without_other_blocks(self):
+        d = _make_dash()
+        d._handle_key(curses.KEY_UP)
+        self.assertEqual(d._tab_focus, JOBS)
+        d._move_cursor.assert_not_called()
+
+    def test_topbar_up_reaches_tabs(self):
+        d = _make_dash(topbar=True)
+        d._topbar_focus = 0
+        d._handle_key(curses.KEY_UP)
+        self.assertIsNone(d._topbar_focus)
+        self.assertEqual(d._tab_focus, JOBS)
+
+    def test_view_up_reaches_tabs_without_topbar(self):
+        d = _make_dash(view=True)
+        d._view_focus = 0
+        d._handle_key(curses.KEY_UP)
+        self.assertIsNone(d._view_focus)
+        self.assertEqual(d._tab_focus, JOBS)
+
+    def test_prs_up(self):
+        d = _make_dash(tab=dash.TAB_PRS)
+        d._handle_key(curses.KEY_UP)
+        self.assertEqual(d._tab_focus, PRS)
+        d = _make_dash(tab=dash.TAB_PRS, cursor=1)
+        d._handle_key(curses.KEY_UP)
+        d._move_cursor.assert_called_once_with(-1)
+        self.assertIsNone(d._tab_focus)
+
+    def test_jira_up(self):
+        d = _make_dash(tab=dash.TAB_JIRA)
+        d._handle_key(curses.KEY_UP)
+        self.assertEqual(d._tab_focus, JIRA)
+        d._jira_move_row.assert_not_called()
+        d = _make_dash(tab=dash.TAB_JIRA)
+        d.jira_row = {"c": 1}
+        d._handle_key(curses.KEY_UP)
+        d._jira_move_row.assert_called_once_with(-1)
+        self.assertIsNone(d._tab_focus)
+
+
+class StripKeyTests(unittest.TestCase):
+    def test_left_right_clamped(self):
+        d = _make_dash()
+        d._tab_focus = 0
+        d._handle_key(curses.KEY_RIGHT)
+        self.assertEqual(d._tab_focus, 1)
+        d._handle_key(curses.KEY_RIGHT)
+        d._handle_key(curses.KEY_RIGHT)
+        self.assertEqual(d._tab_focus, 2)
+        for _ in range(3):
+            d._handle_key(curses.KEY_LEFT)
+        self.assertEqual(d._tab_focus, 0)
+
+    def test_enter_and_space_switch_and_keep_focus(self):
+        for key in (ENTER, SPACE):
+            with self.subTest(key=key):
+                d = _make_dash()
+                d._tab_focus = PRS
+                self.assertTrue(d._handle_key(key))
+                d._switch_tab.assert_called_once_with(dash.TAB_PRS)
+                self.assertEqual(d._tab_focus, PRS)
+
+    def test_enter_on_current_tab_does_nothing(self):
+        d = _make_dash()
+        d._tab_focus = JOBS
+        d._handle_key(ENTER)
+        d._switch_tab.assert_not_called()
+        self.assertEqual(d._tab_focus, JOBS)
+
+    def test_up_swallowed(self):
+        d = _make_dash()
+        d._tab_focus = 0
+        d._handle_key(curses.KEY_UP)
+        self.assertEqual(d._tab_focus, 0)
+
+    def test_down_moves_to_next_block(self):
+        d = _make_dash(topbar=True, view=True)
+        d._tab_focus = 0
+        d._handle_key(curses.KEY_DOWN)
+        self.assertIsNone(d._tab_focus)
+        self.assertEqual(d._topbar_focus, 0)
+        d = _make_dash(view=True)
+        d._tab_focus = 0
+        d._handle_key(curses.KEY_DOWN)
+        self.assertEqual(d._view_focus, 0)
+        d = _make_dash(tab=dash.TAB_PRS, topbar=True, view=True)
+        d._tab_focus = 1
+        d._handle_key(curses.KEY_DOWN)
+        self.assertIsNone(d._tab_focus)
+        self.assertIsNone(d._topbar_focus)
+        self.assertIsNone(d._view_focus)
+
+    def test_esc_and_q_clear(self):
+        for key in (ESC, ord("q")):
+            with self.subTest(key=key):
+                d = _make_dash()
+                d._tab_focus = 1
+                self.assertTrue(d._handle_key(key))
+                self.assertIsNone(d._tab_focus)
+
+    def test_number_key_clears_and_switches(self):
+        d = _make_dash()
+        d._tab_focus = 0
+        d._handle_key(ord("2"))
+        self.assertIsNone(d._tab_focus)
+        d._switch_tab.assert_called_once_with(dash.TAB_PRS)
+
+
+class DrawTests(unittest.TestCase):
+    def test_focused_tab_label_is_reversed(self):
+        import test_dash_jira as tj
+
+        d = tj.make_dash(tab=dash.TAB_JOBS)
+        d._tab_focus = PRS
+        tj.draw_texts(d)
+        calls = [(c.args[0], c.args[2], c.args[3]) for c in d.scr.addnstr.call_args_list]
+        focused = [a for y, t, a in calls if y == tj.dash.TABS_Y and t == " 2:PRs "]
+        self.assertEqual(len(focused), 1)
+        self.assertTrue(focused[0] & curses.A_REVERSE)
+        texts = [t for y, t, _ in calls if y == tj.dash.TABS_Y]
+        self.assertNotIn("│ 2:PRs │", texts)
+        self.assertIn("│ 1:Jobs │", texts)
+
+
+if __name__ == "__main__":
+    unittest.main()

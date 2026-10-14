@@ -8,6 +8,7 @@ const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
 const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
 const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
 const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
+const DASH_TAB_FOCUS_TESTS = join(__dirname, "test_dash_tab_focus.py");
 const DASH_MENU_NAV_TESTS = join(__dirname, "test_dash_menu_nav.py");
 const DASH_GROUPS_TESTS = join(__dirname, "test_dash_groups.py");
 const DASH_QUEUE_TESTS = join(__dirname, "test_dash_queue.py");
@@ -970,6 +971,13 @@ describe("dash", () => {
   it("cursor navigation unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_NAV_TESTS]);
+    // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("tab strip focus unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_TAB_FOCUS_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
