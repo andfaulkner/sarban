@@ -1851,10 +1851,18 @@ d, calls = make("[114;5u")
 r = d._handle_key(27)
 print("CSIU=" + str(calls == ["rename"] and r is True))
 
-# bare ESC quits (seq empty)
+# bare ESC asks before quitting: confirmed → quit
 d, calls = make("")
+asked = []
+d._confirm = lambda title, items: (asked.append(title), True)[1]
 r = d._handle_key(27)
-print("BARE_ESC_QUITS=" + str(r is False and calls == []))
+print("BARE_ESC_CONFIRM_QUITS=" + str(r is False and calls == [] and asked == ["Quit the dashboard?"]))
+
+# bare ESC asks before quitting: declined → stays open
+d, calls = make("")
+d._confirm = lambda title, items: False
+r = d._handle_key(27)
+print("BARE_ESC_DECLINE_STAYS=" + str(r is True and calls == []))
 
 # unknown numeric CSI → flash, no action, stays open
 d, calls = make("[9;9z")
@@ -1885,7 +1893,8 @@ print("SHIFT_ARROW_CSI=" + str(r is True and calls == [("jump", mod.JUMP_ROWS)]
 `]);
     expect(stdout).toContain("RAW18=True");
     expect(stdout).toContain("CSIU=True");
-    expect(stdout).toContain("BARE_ESC_QUITS=True");
+    expect(stdout).toContain("BARE_ESC_CONFIRM_QUITS=True");
+    expect(stdout).toContain("BARE_ESC_DECLINE_STAYS=True");
     expect(stdout).toContain("UNKNOWN=True");
     expect(stdout).toContain("FOCUS_SILENT=True");
     expect(stdout).toContain("CTRL_DU=True");
