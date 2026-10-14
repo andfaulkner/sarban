@@ -12,6 +12,7 @@ import sys
 import tempfile
 import time
 import unittest
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import NamedTuple
 
@@ -92,19 +93,26 @@ class JiraFrameGoldens(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.frames = {}
-        for scenario in SCENARIOS:
-            t0 = time.time()
-            root = Path(tempfile.mkdtemp(prefix="cb-jira-frames-"))
-            cls.roots.append(root)
-            seed = hf.Seed(root, state="ok", cl=scenario.cl)
-            try:
-                for size in ALL_SIZES:
-                    cls.frames.update(capture_board(scenario, size, seed.frame_env))
-                if scenario.cl == 2:
-                    cls.frames.update(capture_plain(seed.frame_env))
-            finally:
-                seed.stop()
-            print("%s cl%d: %.1fs" % (scenario.name, scenario.cl, time.time() - t0), file=sys.stderr)
+        jobs = [(sc, size) for sc in SCENARIOS for size in ALL_SIZES]
+        with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
+            for frames in pool.map(lambda j: cls.run_job(*j), jobs):
+                cls.frames.update(frames)
+
+    @classmethod
+    def run_job(cls, scenario: Scenario, size: str) -> dict:
+        t0 = time.time()
+        root = Path(tempfile.mkdtemp(prefix="cb-jira-frames-"))
+        cls.roots.append(root)
+        seed = hf.Seed(root, state="ok", cl=scenario.cl)
+        try:
+            frames = capture_board(scenario, size, seed.frame_env)
+            if scenario.cl == 2 and size == ALL_SIZES[0]:
+                frames.update(capture_plain(seed.frame_env))
+        finally:
+            seed.stop()
+        print("%s %s cl%d: %.1fs" % (scenario.name, size, scenario.cl, time.time() - t0),
+              file=sys.stderr)
+        return frames
 
     @classmethod
     def tearDownClass(cls):
