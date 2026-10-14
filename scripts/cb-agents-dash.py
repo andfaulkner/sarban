@@ -4629,6 +4629,7 @@ def _get_effort() -> list:
 
 CLAUDE_MODELS = [
     ("claude-opus-4-6", "opus-4-6"),
+    ("claude-opus-4-6[1m]", "Opus 4.6 [1m]"),
     ("claude-opus-5-5", "opus-5-5"),
     ("claude-sonnet-5-5", "sonnet-5-5"),
     ("claude-haiku-5-5", "haiku-5-5"),
