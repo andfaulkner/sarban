@@ -10822,6 +10822,11 @@ class Dashboard:
             if (span and span[0] <= mx < span[1]
                     and getattr(self, "tab", TAB_JOBS) == TAB_JOBS):
                 self._action_pick_group_mode()
+                return
+            span = getattr(self, "_jira_sort_span", None)
+            if (span and span[0] <= mx < span[1]
+                    and getattr(self, "tab", TAB_JOBS) == TAB_JIRA):
+                self._jira_cycle_sort()
             return
         if (getattr(self, "tab", TAB_JOBS) == TAB_JIRA
                 and not getattr(self, "zombie_mode", False)):
