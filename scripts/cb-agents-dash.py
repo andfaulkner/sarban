@@ -10817,7 +10817,11 @@ class Dashboard:
             for x0, x1, name in getattr(self, "_tab_spans", None) or ():
                 if x0 <= mx < x1 and name != getattr(self, "tab", TAB_JOBS):
                     self._switch_tab(name)
-                    break
+                    return
+            span = getattr(self, "_group_label_span", None)
+            if (span and span[0] <= mx < span[1]
+                    and getattr(self, "tab", TAB_JOBS) == TAB_JOBS):
+                self._action_pick_group_mode()
             return
         if (getattr(self, "tab", TAB_JOBS) == TAB_JIRA
                 and not getattr(self, "zombie_mode", False)):
@@ -10842,13 +10846,6 @@ class Dashboard:
                     getattr(self, action)()
                     return
             return
-        if my == TABS_Y:
-            span = getattr(self, "_group_label_span", None)
-            if (span and span[0] <= mx < span[1]
-                    and not getattr(self, "zombie_mode", False)
-                    and getattr(self, "tab", TAB_JOBS) == TAB_JOBS):
-                self._action_pick_group_mode()
-                return
         if my == HEADER_Y:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
                 return
