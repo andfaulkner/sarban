@@ -9,6 +9,7 @@ Run directly:  python3 tests/cb-agents/test_dash_groups.py
 """
 
 import importlib.util
+import inspect
 import json
 import os
 import re
@@ -1255,6 +1256,36 @@ class NewGroupTests(TempJobsBase):
         self.assertEqual(asked, ["Quit the dashboard?"])
         d._confirm = lambda title, items: True
         self.assertFalse(d._handle_key(ord("q")))
+
+    def test_ctrl_c_asks_before_quitting(self):
+        d = self.d
+        d.tab = dash.TAB_JOBS
+        d.searching = False
+        d.draw = lambda: None
+        d._disable_bracketed_paste = lambda: None
+
+        def getch():
+            raise KeyboardInterrupt
+
+        d._getch = getch
+        asked = []
+        answers = iter([False, True])
+        d._confirm = lambda title, items: asked.append((title, items)) or next(answers)
+        d.run()  # first Ctrl-C declined → loop continues; second confirmed → returns
+        self.assertEqual(asked, [("Quit the dashboard?", []), ("Quit the dashboard?", [])])
+
+    def test_ctrl_c_inside_quit_prompt_cancels(self):
+        d = self.d
+
+        def confirm(title, items):
+            raise KeyboardInterrupt
+
+        d._confirm = confirm
+        self.assertTrue(d._confirm_quit())
+
+    def test_quit_prompt_has_no_bypass_hint(self):
+        src = inspect.getsource(dash.Dashboard._confirm_quit)
+        self.assertNotIn("without asking", src)
 
     def test_shift_n_is_claude(self):
         # Ctrl-Alt-N reaches the app as plain Ctrl-N on macOS terminals that
