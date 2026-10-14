@@ -15791,7 +15791,7 @@ class Dashboard:
         ("Board", [
             ("↑ / ↓", "Move to the previous / next ticket in the column"),
             ("← / →", "Move to the previous / next column (Tab / Shift-Tab too)"),
-            ("Ctrl-D / Ctrl-U", "Jump 10 tickets down / up (Shift+↓/↑)"),
+            ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} tickets down / up (Shift+↓/↑)"),
             ("PgUp / PgDn", "Page up / down"),
             ("Home / End", "Jump to first / last ticket in the column"),
             ("Space", "Select for a bulk action (Esc clears the selection)"),
