@@ -16894,10 +16894,8 @@ class Dashboard:
                 if bstate & click_mask and my in row_of:
                     self._set_group_mode(modes[row_of[my]])
                     return
-            elif ch in (curses.KEY_DOWN, ord("j")):
-                sel = min(sel + 1, len(entries) - 1)
-            elif ch in (curses.KEY_UP, ord("k")):
-                sel = max(sel - 1, 0)
+            elif (nav := menu_nav(ch, sel, len(entries), len(entries), vi=True)) is not None:
+                sel = nav
             elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l")):
                 self._set_group_mode(modes[sel])
                 return
@@ -17098,10 +17096,8 @@ class Dashboard:
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
-            if ch in (curses.KEY_DOWN, ord("j")):
-                sel = min(sel + 1, len(entries) - 1)
-            elif ch in (curses.KEY_UP, ord("k")):
-                sel = max(sel - 1, 0)
+            if (nav := menu_nav(ch, sel, len(entries), len(entries), vi=True)) is not None:
+                sel = nav
             elif ch in (10, curses.KEY_ENTER):
                 _set_effort_level(entries[sel])
                 self.flash_msg = f"Effort → {entries[sel]}"
@@ -17191,16 +17187,15 @@ class Dashboard:
                 else:
                     chosen_effort = EFFORT_LEVELS[effort_sel]
                     field = 0
-            elif ch in (curses.KEY_DOWN, ord("j")):
+            elif (nav := (
+                menu_nav(ch, model_sel, len(CLAUDE_MODELS), len(CLAUDE_MODELS), vi=True)
+                if field == 0 else
+                menu_nav(ch, effort_sel, len(EFFORT_LEVELS), len(EFFORT_LEVELS), vi=True)
+            )) is not None:
                 if field == 0:
-                    model_sel = min(model_sel + 1, len(CLAUDE_MODELS) - 1)
+                    model_sel = nav
                 else:
-                    effort_sel = min(effort_sel + 1, len(EFFORT_LEVELS) - 1)
-            elif ch in (curses.KEY_UP, ord("k")):
-                if field == 0:
-                    model_sel = max(model_sel - 1, 0)
-                else:
-                    effort_sel = max(effort_sel - 1, 0)
+                    effort_sel = nav
             elif ch in (10, curses.KEY_ENTER):
                 chosen_model = CLAUDE_MODELS[model_sel][0]
                 chosen_effort = EFFORT_LEVELS[effort_sel]
