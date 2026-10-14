@@ -96,8 +96,11 @@ def keys_in(d, col_id):
     return base.keys_in(d, col_id)
 
 
-def focus(d, col_id, key=None):
-    d.jira_col = col_index(d, col_id)
+def focus(d, group_id, key=None):
+    for ri, row in enumerate(d.jira_rows):
+        if row.kind == "header" and row.group.id == group_id:
+            d.jira_cursor = ri
+            break
     if key:
         d._jira_select_key(key)
 
@@ -231,7 +234,7 @@ class PinTests(Base):
         self.assertTrue(d._poll_jira_sync())
         self.assertIn("PAYM-4", d.jira.cache["issues"])
         self.assertIn("PAYM-4", d.jira.cache["ghosts"])
-        card = next(c for c in d.jira_board["columns"][1]["cards"] if c["key"] == "PAYM-4")
+        card = next(c for c in d.jira_board["columns"][0]["cards"] if c["key"] == "PAYM-4")
         self.assertTrue(card["ghost"])
         self.assertEqual(card["tier"], 1)
         d._jira_select_key("PAYM-4")
@@ -282,127 +285,68 @@ class ToneDrawTests(Base):
         d = make_dash()
         focus(d, "progress", "PAYM-4")
         calls = draw_calls(d)
-        self.assertIn(dash.C_RED << 8, [c[3] for c in calls if c[2] == "6d"])
-        self.assertTrue(any(c[2] == "◷" and c[3] == dash.C_RED << 8 for c in calls))
+        self.assertIn(dash.C_RED << 8, [c[3] for c in calls if c[2] == "◷6d"])
         self.assertIn(dash.C_YELLOW << 8, [c[3] for c in calls if c[2] == "8d"])
         self.assertFalse([c for c in calls if c[2] == "4d" and c[3]])
         lines = [c[2] for c in calls if "PAYM-3" in c[2] and len(c[2]) > 8]
         self.assertTrue(any("◷" in t for t in lines))
 
 
-class CollapseTests(Base):
+class FoldTests(Base):
     def draw_texts(self, d, w=80):
         return base.draw_texts(d, 40, w)
 
-    def test_collapse_expand_and_layout(self):
+    def test_fold_and_unfold_persist_and_hide_tickets(self):
         d = make_dash()
-        d.scr.getmaxyx.return_value = (40, 80)
-        before = len(d._jira_layout(80)[0])
         focus(d, "progress")
         d._handle_jira_key(ord("x"))
-        self.assertEqual(d.flash_msg, "Collapsed In Progress")
-        col = d.jira_board["columns"][1]
-        self.assertTrue(col["collapsed"])
-        self.assertEqual(len(col["cards"]), 5)
+        self.assertEqual(d.flash_msg, "Folded In Progress")
+        group = d._jira_cursor_row().group
+        self.assertTrue(group.folded)
+        self.assertEqual(len(group.cards), 5)
         self.assertEqual(self.prefs()["jira_collapsed_columns"], ["progress"])
-        self.assertEqual(d.jira_col, 1)
-        slots, _l, _r = d._jira_layout(80)
-        self.assertGreater(len(slots), before)
         texts = self.draw_texts(d)
-        self.assertIn("│5│", texts)
-        self.assertFalse(any(t.startswith("In Progress (5)") for t in texts))
-        self.assertNotIn("PAYM-2", texts)
+        self.assertTrue(any(t.startswith("▸ In Progress (5)") for t in texts))
+        self.assertFalse(any("PAYM-2" in t for t in texts))
         d._handle_jira_key(ord("x"))
-        self.assertEqual(d.flash_msg, "Expanded In Progress")
+        self.assertEqual(d.flash_msg, "Unfolded In Progress")
         self.assertEqual(self.prefs()["jira_collapsed_columns"], [])
-        self.assertTrue(any(t.startswith("In Progress (5)") for t in self.draw_texts(d)))
+        self.assertEqual(d._jira_cursor_row().kind, "header")
+        self.assertTrue(any(t.startswith("▾ In Progress (5)") for t in self.draw_texts(d)))
 
-    def test_dividers_between_columns(self):
-        d = make_dash()
-        slots, _l, _r = d._jira_layout(120)
-        self.assertGreaterEqual(len(slots), 2)
-        drawn = [(y, x, t) for y, x, t, _a in draw_calls(d, 40, 120)]
-        for (_ci, x0, cw), (_nci, nx, _nw) in zip(slots, slots[1:]):
-            gutter = x0 + cw
-            self.assertEqual(nx, gutter + 1)
-            self.assertIn((dash.PLAIN_LAYOUT.header_y, gutter, "│"), drawn)
-            self.assertIn((dash.PLAIN_LAYOUT.sep_y, gutter, "┼"), drawn)
-            self.assertIn((dash.PLAIN_LAYOUT.rows_y, gutter, "│"), drawn)
-            self.assertIn((40 - 2 - 1, gutter, "│"), drawn)
-        _ci, last_x, last_w = slots[-1]
-        self.assertNotIn((dash.PLAIN_LAYOUT.rows_y, last_x + last_w, "│"), drawn)
-
-    def test_no_double_divider_beside_collapsed_strip(self):
-        d = make_dash()
-        d.scr.getmaxyx.return_value = (40, 80)
-        focus(d, "progress")
-        d._handle_jira_key(ord("x"))
-        slots, _l, _r = d._jira_layout(80)
-        drawn = [(y, x, t) for y, x, t, _a in draw_calls(d, 40, 80)]
-        cols = d._jira_visible_columns()
-        touched = 0
-        for (ci, x0, cw), (nci, _nx, _nw) in zip(slots, slots[1:]):
-            if cols[ci].get("collapsed") or cols[nci].get("collapsed"):
-                touched += 1
-                self.assertNotIn((dash.PLAIN_LAYOUT.rows_y, x0 + cw, "│"), drawn)
-        self.assertGreater(touched, 0)
-
-    def test_cursor_card_is_none_on_collapsed_column(self):
+    def test_cursor_card_is_none_on_a_header(self):
         d = make_dash()
         focus(d, "progress")
-        d._jira_toggle_collapse()
         self.assertIsNone(d._jira_cursor_card())
+        self.assertEqual(d._jira_targets(), [])
 
-    def test_cursor_always_inside_slots_and_markers(self):
+    def test_folded_header_shows_current_ticket_count(self):
         d = make_dash()
-        d.scr.getmaxyx.return_value = (40, 80)
+        focus(d, "progress", "PAYM-2")
+        d._handle_jira_key(ord("c"))
         focus(d, "progress")
         d._handle_jira_key(ord("x"))
-        d.jira_col = 0
-        texts = self.draw_texts(d)
-        self.assertTrue(any("›" in t for t in texts))
-        self.assertFalse(any("‹" in t for t in texts))
-        for _ in range(len(col_ids(d)) - 1):
-            d._handle_jira_key(curses.KEY_RIGHT)
-            slots, _l, _r = d._jira_layout(80)
-            self.assertIn(d.jira_col, [ci for ci, _x, _w in slots])
-        texts = self.draw_texts(d)
-        self.assertTrue(any("‹" in t for t in texts))
-        self.assertFalse(any("›" in t for t in texts))
+        self.assertTrue(any("▸ In Progress (5)" in t and "🔥 1" in t for t in self.draw_texts(d)))
 
-    def test_layout_never_drops_cursor(self):
-        for w in (80, 100, 120):
-            for n_collapsed in (0, 1, 3):
-                d = make_dash()
-                d.scr.getmaxyx.return_value = (40, w)
-                d.jira.collapsed = set(["progress", "done", "other"][:n_collapsed])
-                d._rebuild_rows()
-                for cursor in range(len(col_ids(d))):
-                    d.jira_col = cursor
-                    slots, _l, _r = d._jira_layout(w)
-                    self.assertIn(cursor, [ci for ci, _x, _w in slots], (w, n_collapsed, cursor))
-                    self.assertLessEqual(max(x + cw for _c, x, cw in slots), w)
+    def test_default_fold_set_applies_when_pref_is_absent(self):
+        PREFS.write_text("{}")
+        d = base.make_dash(dash.TAB_JOBS)
+        d._tab_state = {}
+        d._init_jira()
+        self.assertEqual(d.jira.collapsed, {"stage", "deployed", "done", "other"})
 
-    def test_mouse_header_strip_and_double_click(self):
+    def test_mouse_header_click_toggles_fold(self):
         d = make_dash()
-        focus(d, "progress")
-        d._handle_jira_key(ord("x"))
         base.draw_texts(d, 40, 120)
-        hit = next(h for h in d.jira_hits if h[4] == "header" and h[5] == 1)
-        d._on_mouse(hit[2], dash.PLAIN_LAYOUT.header_y, BUTTON)
+        hit = next(h for h in d.jira_hits
+                   if h[4] == "header" and d.jira_rows[h[5]].group.id == "progress")
+        d._on_mouse(hit[2], hit[0], BUTTON)
+        self.assertEqual(d.jira.collapsed, {"progress"})
+        base.draw_texts(d, 40, 120)
+        hit = next(h for h in d.jira_hits
+                   if h[4] == "header" and d.jira_rows[h[5]].group.id == "progress")
+        d._on_mouse(hit[2], hit[0], BUTTON)
         self.assertEqual(d.jira.collapsed, set())
-        base.draw_texts(d, 40, 120)
-        hit = next(h for h in d.jira_hits if h[4] == "header" and h[5] == 0)
-        d._on_mouse(hit[2], dash.PLAIN_LAYOUT.header_y, BUTTON)
-        self.assertEqual((d.jira_col, d.jira.collapsed), (0, set()))
-        d._on_mouse(hit[2], dash.PLAIN_LAYOUT.header_y, DOUBLE)
-        self.assertEqual(d.jira.collapsed, {"ready"})
-        base.draw_texts(d, 40, 120)
-        strip = next(h for h in d.jira_hits if h[4] == "strip" and h[5] == 0)
-        self.assertEqual((strip[0], strip[2]), (dash.PLAIN_LAYOUT.rows_y, 0))
-        d._on_mouse(strip[2], strip[0] + 2, BUTTON)
-        self.assertEqual(d.jira.collapsed, set())
-        self.assertEqual(d.jira_col, 0)
 
 
 class OpenCurrentTests(Base):
@@ -587,14 +531,14 @@ class SettingsTests(Base):
         self.d = make_dash()
         snaps = self.run_columns([ord(" "), ord(" "), ENTER, ord("q")])
         self.assertEqual(snaps, [
-            (set(), set()), (set(), {"ready"}), ({"ready"}, set()), (set(), set()),
+            (set(), set()), (set(), {"progress"}), ({"progress"}, set()), (set(), set()),
         ])
         self.assertEqual(self.prefs()["jira_collapsed_columns"], [])
         self.run_columns([ord(" "), ord("q")])
-        self.assertEqual(self.prefs()["jira_collapsed_columns"], ["ready"])
+        self.assertEqual(self.prefs()["jira_collapsed_columns"], ["progress"])
         self.assertEqual(self.prefs()["jira_hidden_columns"], [])
         self.run_columns([ord(" "), ESC])
-        self.assertEqual(self.prefs()["jira_hidden_columns"], ["ready"])
+        self.assertEqual(self.prefs()["jira_hidden_columns"], ["progress"])
         self.assertEqual(self.prefs()["jira_collapsed_columns"], [])
 
     def test_columns_screen_shows_marks_and_status_preview(self):
@@ -619,15 +563,15 @@ class SettingsTests(Base):
         d._rebuild_rows()
         self.assertNotIn("PAYM-20", keys_in(d, "progress"))
         d._input_prompt = mock.Mock(return_value="In Progress, Dev")
-        self.run_columns([curses.KEY_DOWN, ord("e"), ord("q")])
+        self.run_columns([ord("e"), ord("q")])
         self.assertEqual(d._input_prompt.call_args.kwargs["initial"],
-                         ", ".join(_jira.DEFAULT_COLUMNS[1]["statuses"]))
+                         ", ".join(_jira.DEFAULT_COLUMNS[0]["statuses"]))
         self.assertTrue(d._input_prompt.call_args.kwargs["allow_empty"])
         loaded = _jira.load_columns_config()
-        self.assertEqual(loaded["columns"][1]["statuses"], ["In Progress", "Dev"])
+        self.assertEqual(loaded["columns"][0]["statuses"], ["In Progress", "Dev"])
         defaults = _jira.default_columns_config()
         for i, col in enumerate(loaded["columns"]):
-            if i != 1:
+            if i != 0:
                 self.assertEqual(col, defaults["columns"][i])
         self.assertIn("PAYM-20", keys_in(d, "progress"))
         self.assertEqual(d.flash_msg, "Statuses for In Progress: 2")
@@ -667,46 +611,47 @@ class SettingsTests(Base):
 
     def test_card_lines_cycle_and_height(self):
         d = make_dash()
-        card = d._jira_cursor_card()
+        focus(d, "progress", "PAYM-2")
+        row = d._jira_cursor_row()
         heights = []
-        for expected in (3, 1, 2):
+        for expected in (2, 1, 2):
             d._settings_jira_card_lines()
             self.assertEqual(d.jira_card_lines, expected)
             self.assertEqual(self.prefs()["jira_card_lines"], expected)
-            heights.append(d._jira_card_height(card, 24))
-        self.assertEqual(heights, [4, 1, 3])
+            heights.append(d._jira_row_height(row))
+        self.assertEqual(heights, [2, 1, 2])
+        self.assertEqual(d._jira_row_height(d.jira_rows[0]), 1)
         d.jira_card_lines = 1
-        d.jira_expanded = {card["key"]}
-        self.assertEqual(d._jira_card_base_height(card), 3)
+        d.jira_expanded = {row.card["key"]}
+        self.assertGreater(d._jira_row_height(row), 1)
 
     def drawn_text(self, d, w=80):
         return "\n".join(c[2] for c in draw_calls(d, h=24, w=w, color_pair=lambda n: 0))
 
-    def test_orphan_links_row_only_when_mode_three_or_expanded_with_links(self):
+    def test_links_are_a_column_never_a_text_row(self):
         d = make_dash()
-        d.jira_card_lines = 2
-        self.assertNotIn("(no PRs or jobs)", self.drawn_text(d))
-        d.jira_card_lines = 3
-        self.assertIn("(no PRs or jobs)", self.drawn_text(d))
-        d.jira_card_lines = 2
-        card = d._jira_cursor_card()
+        for mode in (1, 2):
+            d.jira_card_lines = mode
+            self.assertNotIn("(no PRs or jobs)", self.drawn_text(d))
+        card = d.jira_board["columns"][0]["cards"][0]
         card["links"] = {"prs": [], "jobs": 1, "working": 1, "blocked": 0}
         d.jira_expanded = {card["key"]}
-        self.assertIn("jobs: 1", self.drawn_text(d))
-        self.assertNotIn("(no PRs or jobs)", self.drawn_text(d))
+        text = self.drawn_text(d, 120)
+        self.assertIn("⚙1", text)
+        self.assertNotIn("jobs: 1", text)
+        self.assertNotIn("(no PRs or jobs)", text)
 
     def test_card_lines_drawn_height(self):
         d = make_dash()
         focus(d, "progress")
         d.jira_card_lines = 1
         calls = draw_calls(d, color_pair=lambda n: 0)
-        ys = sorted({c[0] for c in calls if "PAYM-2" in c[2] or "PAYM-3" in c[2]})
+        ys = sorted({c[0] for c in calls if c[2].strip() in ("PAYM-2", "PAYM-3")})
         self.assertEqual(ys[1] - ys[0], 1)
-        d.jira_card_lines = 3
+        d.jira_card_lines = 2
         calls = draw_calls(d, color_pair=lambda n: 0)
-        ys = sorted({c[0] for c in calls if "PAYM-2" in c[2] and len(c[2]) > 8})
-        self.assertEqual(d._jira_card_height(d.jira_board["columns"][1]["cards"][0], 24), 4)
-        self.assertEqual(ys[0] + 4, sorted({c[0] for c in calls if "PAYM-3" in c[2] and len(c[2]) > 8})[0])
+        ys = sorted({c[0] for c in calls if c[2].strip() in ("PAYM-2", "PAYM-3")})
+        self.assertEqual(ys[1] - ys[0], 2)
 
     def test_hide_empty_toggle(self):
         d = make_dash()
@@ -737,7 +682,7 @@ class SettingsTests(Base):
 class InitTests(Base):
     def test_prefs_are_read(self):
         PREFS.write_text(json.dumps({
-            "jira_sort": "updated", "jira_stale_days": 9, "jira_card_lines": 3,
+            "jira_sort": "updated", "jira_stale_days": 9, "jira_card_lines": 2,
             "jira_hide_empty_columns": False, "jira_collapsed_columns": ["done"],
         }))
         d = base.make_dash(dash.TAB_JOBS)
@@ -745,7 +690,7 @@ class InitTests(Base):
         d._init_jira()
         self.assertEqual(
             (d.jira_sort, d.jira_stale_days, d.jira_card_lines, d.jira_hide_empty),
-            ("updated", 9, 3, False))
+            ("updated", 9, 2, False))
         self.assertEqual(d.jira.collapsed, {"done"})
         self.assertEqual(d._tab_state, {})
 
@@ -827,7 +772,7 @@ class HelpTests(Base):
         self.assertLess(titles.index("Prioritise"), titles.index("Elsewhere"))
         rows = dict(d._help_sections())["Prioritise"]
         self.assertTrue(all(len(r) == 2 for r in rows))
-        board = dict(d._help_sections())["Board"]
+        board = dict(d._help_sections())["List"]
         self.assertTrue(any("is:mine" in text for _k, text in board))
 
 
