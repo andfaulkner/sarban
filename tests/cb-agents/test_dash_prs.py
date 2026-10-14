@@ -712,6 +712,87 @@ class SlackTokenTests(unittest.TestCase):
         cc.assert_called_once()
 
 
+class SlackSigninHelperTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.creds = Path(self.tmp.name) / "creds.json"
+
+    def _keychain(self, entries):
+        return lambda argv, **kw: completed(0, keychain_json(entries))
+
+    def _name(self, entries):
+        with mock.patch.object(dash.sys, "platform", "darwin"):
+            return dash.claude_slack_server_name(
+                runner=self._keychain(entries), credentials_path=self.creds)
+
+    def test_empty_access_token_is_not_a_login(self):
+        entry = slack_entry("")
+        entry["serverName"] = "plugin:slack:slack"
+        with mock.patch.object(dash.sys, "platform", "darwin"):
+            got = dash.claude_code_slack_token(
+                NOW, runner=self._keychain({"plugin:slack:slack|x": entry}),
+                credentials_path=self.creds)
+        self.assertEqual(got, ("", dash.SLACK_NO_TOKEN))
+
+    def test_server_name_from_credentials(self):
+        entry = slack_entry("")
+        entry["serverName"] = "plugin:slack:slack"
+        self.assertEqual(self._name({"plugin:slack:slack|x": entry}), "plugin:slack:slack")
+        entry = slack_entry("t")
+        entry["serverName"] = "slack"
+        self.assertEqual(self._name({"slack|x": entry}), "slack")
+        self.assertEqual(self._name({}), dash.SLACK_MCP_DEFAULT_SERVER)
+
+
+class SlackWhoamiTests(unittest.TestCase):
+    def test_ok(self):
+        api = mock.Mock(return_value={"ok": True, "user": "andrew", "team": "Cloudbeds"})
+        self.assertEqual(dash.slack_whoami("tok", api), ("@andrew (Cloudbeds)", ""))
+        api.assert_called_once_with("auth.test", {}, "tok")
+
+    def test_slack_error(self):
+        api = mock.Mock(return_value={"ok": False, "error": "invalid_auth"})
+        self.assertEqual(dash.slack_whoami("tok", api), ("", "invalid_auth"))
+
+    def test_network_error(self):
+        api = mock.Mock(side_effect=OSError("boom"))
+        self.assertEqual(dash.slack_whoami("tok", api), ("", "boom"))
+
+
+class SlackTokenSourceTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.env = Path(self.tmp.name) / ".env"
+        self.env.write_text("")
+        patch = mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(self.env)})
+        patch.start()
+        self.addCleanup(patch.stop)
+        os.environ.pop("SLACK_USER_TOKEN", None)
+
+    def _source(self, claude):
+        with mock.patch.object(dash, "claude_code_slack_token", return_value=claude):
+            return dash.slack_token_source(NOW)
+
+    def test_env_exported(self):
+        os.environ["SLACK_USER_TOKEN"] = "x"
+        self.assertEqual(self._source(("t", "")), "env")
+
+    def test_dotenv(self):
+        self.env.write_text("SLACK_USER_TOKEN=x\n")
+        self.assertEqual(self._source(("t", "")), "dotenv")
+
+    def test_claude(self):
+        self.assertEqual(self._source(("t", "")), "claude")
+
+    def test_expired(self):
+        self.assertEqual(self._source(("", dash.SLACK_TOKEN_EXPIRED)), "expired")
+
+    def test_none(self):
+        self.assertEqual(self._source(("", dash.SLACK_NO_TOKEN)), "")
+
+
 class ReviewStoreTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
