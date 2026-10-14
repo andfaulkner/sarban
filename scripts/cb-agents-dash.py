@@ -16067,10 +16067,18 @@ class Dashboard:
                 ch = self._getch()
                 if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
                     continue
+                if ch == 27:
+                    ch = self._escape_key()
+                    if ch == -1:
+                        continue
                 if ch in (curses.KEY_DOWN, ord("j")):
                     scroll += 1
                 elif ch in (curses.KEY_UP, ord("k")):
                     scroll -= 1
+                elif ch == curses.KEY_SF:
+                    scroll += JUMP_ROWS
+                elif ch == curses.KEY_SR:
+                    scroll -= JUMP_ROWS
                 elif ch in (curses.KEY_NPAGE, ord(" ")):
                     scroll += visible
                 elif ch in (curses.KEY_PPAGE, ord("b")):
@@ -16090,7 +16098,7 @@ class Dashboard:
                     return
                 elif ch in (ord("q"), ord("h"), curses.KEY_LEFT):
                     return
-                elif ch == 27 and self._real_escape():
+                elif ch == 27:
                     return
         finally:
             self._enable_mouse()
@@ -16178,10 +16186,18 @@ class Dashboard:
                 ch = self._getch()
                 if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
                     continue
+                if ch == 27:
+                    ch = self._escape_key()
+                    if ch == -1:
+                        continue
                 if ch == curses.KEY_DOWN or (not typing and ch == ord("j")):
                     scroll += 1
                 elif ch == curses.KEY_UP or (not typing and ch == ord("k")):
                     scroll -= 1
+                elif ch == curses.KEY_SF:
+                    scroll += JUMP_ROWS
+                elif ch == curses.KEY_SR:
+                    scroll -= JUMP_ROWS
                 elif ch == curses.KEY_NPAGE or (
                     not typing and ch in (ord(" "), 4)
                 ):
@@ -16196,10 +16212,9 @@ class Dashboard:
                     scroll = len(lines)
                 elif typing:
                     if ch == 27:
-                        if self._real_escape():
-                            query = ""
-                            typing = False
-                            scroll = 0
+                        query = ""
+                        typing = False
+                        scroll = 0
                     elif ch in (10, curses.KEY_ENTER):
                         typing = False
                     elif ch in (127, curses.KEY_BACKSPACE, 8):
@@ -16216,9 +16231,8 @@ class Dashboard:
                     query = ""
                     scroll = 0
                 elif ch == 27 and query:
-                    if self._real_escape():
-                        query = ""
-                        scroll = 0
+                    query = ""
+                    scroll = 0
                 else:
                     return
         finally:
