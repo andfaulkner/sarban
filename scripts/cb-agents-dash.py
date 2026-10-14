@@ -4795,14 +4795,14 @@ def model_display_name(model_id):
 
 def _fusion_part_name(slug):
     """Best-effort human name for a fusion primary or sidekick slug."""
+    for mid, alias in FUSION_SIDEKICK:
+        if slug == mid:
+            return alias
     for mid, alias in FUSION_PRIMARY:
         if slug.startswith(mid + "-") or slug == mid:
             rest = slug[len(mid):].lstrip("-")
             if rest:
                 return f"{alias} {rest.replace('-', ' ').title()}"
-            return alias
-    for mid, alias in FUSION_SIDEKICK:
-        if slug == mid:
             return alias
     pretty = slug.replace("claude-", "").replace("gpt-", "GPT-").replace("-", " ")
     return pretty.title() if pretty == pretty.lower() else pretty
