@@ -8,16 +8,16 @@
 ▸ In Progress (34)  · 1 stale  🔥 2
 ▾ Blocked (2)
     PAYM-301   Flagged while in review: ⚑       1d PR✗
-               PCI scope question · Critical · Jane Doe · …
+               Critical · Jane Doe · filed 13d ago
     PAYM-302   Checkout widget retries  ✹⚑      9d ⚙1
-               the charge with a stale idempotency token a…
+               Blocker · Jane Doe · filed 13d ago · PAYM 2…
 ▾ In Review (6)  · 6 no PR
     PAYM-401   In review item 1: ledger !!      1d
-               totals · Critical · Jane Doe · filed 13d ago
+               Critical · Jane Doe · filed 13d ago
     PAYM-402   In review item 2: ledger ✹!      1d
                totals · Major · Jane Doe · filed 13d ago
     PAYM-403   In review item 3: ledger         1d
-               totals · Standard · Jane Doe · filed 13d ago
+               Standard · Jane Doe · filed 13d ago
     PAYM-404   In review item 4: ledger         1d
                totals · Minor · Jane Doe · filed 13d ago
     BENG-1234  Booking engine cache     ✹!!     1d
