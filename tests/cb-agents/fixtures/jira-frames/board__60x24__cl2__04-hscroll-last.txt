@@ -14,7 +14,7 @@ PAYM-702 ▲            2d│PAYM-802 ▲            2d
 PAYM-703 ▲            3d│PAYM-803 ▲            2d
    Done item 3: invoice │   [In Refinement]
    PDF                  │   Unmapped status: In …
-   (no PRs or jobs)     │   (no PRs or jobs)
+                        │
                         │
                         │
                         │

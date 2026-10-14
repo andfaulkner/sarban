@@ -5,7 +5,7 @@
 
 Ready (6)               │In Progress (34)                  ›
 ────────────────────────┼────────────────────────
-PAYM-101 ▲ C          1d│🔥 PAYM-207 ✹ B ◷    12d
+PAYM-101 ▲ C          1d│🔥 PAYM-207 ⚙2 ◷ ✹ B 12d
    Ready item 1: refund │   Checkout widget
    flow polish          │   retries the charge w…
 PAYM-102 ✹ M          1d│📌 PAYM-208 ☐ M      12h
