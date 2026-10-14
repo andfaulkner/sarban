@@ -6,7 +6,7 @@
     KEY        SUMMARY                              T P     UPD  LINKS
 ──────────────────────────────────────────────────────────────────────── 11/24
     PAYM-302   Checkout widget retries the charge   ✹ ⚑      9d  ⚙1
-               with a stale idempotency token after the gateway answers 202 an…
+               Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments, w…
 ▾ In Review (6)  · 6 no PR
     PAYM-401   In review item 1: ledger totals        !!     1d
                Critical · Jane Doe · filed 13d ago

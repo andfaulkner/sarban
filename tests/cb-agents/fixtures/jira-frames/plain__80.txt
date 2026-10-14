@@ -1,6 +1,6 @@
 ## In Progress (34)  · 1 stale
 🔥  PAYM-207   Checkout widget retries the charge   ✹ !!!  ◷12d  MPW#547✓A ⚙2
-               with a stale idempotency token after the gateway answers 202 an…
+               Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments, w…
 📌  PAYM-208   Pinned item: audit the ledger export   !     12h
                Major · Jane Doe · filed 13d ago
     PAYM-201   In-progress item 1: webhook retry      !!!    7h
@@ -46,7 +46,7 @@
     PAYM-223   In-progress item 23: webhook retry   ◆       16h
                handling · Trivial · Jane Doe · filed 13d ago
     PAYM-224   In-progress item 24: webhook retry     !!!   21h
-               handling · Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · …
+               Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments
     PAYM-225   In-progress item 25: webhook retry     !!!    2h
                handling · Blocker · Jane Doe · filed 13d ago
     PAYM-226   In-progress item 26: webhook retry   ✹ !!     7h
@@ -72,7 +72,7 @@
     PAYM-301   Flagged while in review: PCI scope     ⚑      1d  MC#99✗A
                question · Critical · Jane Doe · filed 13d ago
     PAYM-302   Checkout widget retries the charge   ✹ ⚑      9d  ⚙1
-               with a stale idempotency token after the gateway answers 202 an…
+               Blocker · Jane Doe · filed 13d ago · PAYM 2026-20 · payments, w…
 
 ## In Review (6)  · 6 no PR
     PAYM-401   In review item 1: ledger totals        !!     1d
