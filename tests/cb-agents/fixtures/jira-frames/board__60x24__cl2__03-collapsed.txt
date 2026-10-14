@@ -5,13 +5,13 @@
  Collapsed Ready
 │6│ In Progress (34)        │Blocked (2)                   ›
 ─── ────────────────────────┼────────────────────────
-│ │ 🔥 PAYM-207 ✹ B ◷    12d│PAYM-301 ☐ C ⚑        1d
+│ │ 🔥 PAYM-207 ⚙2 ◷ ✹ B 12d│PAYM-301 MC#99✗A ⚑ ☐  1d
 │ │    Checkout widget      │   [In Review] Flagged
 │ │    retries the charge w…│   while in review: PCI…
-│ │ 📌 PAYM-208 ☐ M      12h│PAYM-302 ✹ B ⚑ ⚙1     9d
+│ │ 📌 PAYM-208 ☐ M      12h│PAYM-302 ⚙1 ⚑ ✹ B     9d
 │ │    Pinned item: audit   │   [In Progress]
 │ │    the ledger export    │   Checkout widget retr…
-│ │ PAYM-201 ▲ B          7h│   jobs: 1 · 1 working
+│ │ PAYM-201 ▲ B          7h│
 │ │    In-progress item 1:  │
 │ │    webhook retry handli…│
 │ │ PAYM-202 ✹ C         12h│

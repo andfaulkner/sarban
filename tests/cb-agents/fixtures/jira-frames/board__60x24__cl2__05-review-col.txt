@@ -5,13 +5,13 @@
 
 ‹locked (2)             │In Review (6)                     ›
 ────────────────────────┼────────────────────────
-PAYM-301 ☐ C ⚑        1d│PAYM-401 ▲ C no PR    1d
+PAYM-301 MC#99✗A ⚑ ☐  1d│PAYM-401 ▲ C no PR    1d
    [In Review] Flagged  │   In review item 1:
    while in review: PCI…│   ledger totals
-PAYM-302 ✹ B ⚑ ⚙1     9d│PAYM-402 ✹ M no PR    1d
+PAYM-302 ⚙1 ⚑ ✹ B     9d│PAYM-402 ✹ M no PR    1d
    [In Progress]        │   In review item 2:
    Checkout widget retr…│   ledger totals
-   jobs: 1 · 1 working  │PAYM-403 ☐ no PR      1d
+                        │PAYM-403 ☐ no PR      1d
                         │   In review item 3:
                         │   ledger totals
                         │PAYM-404 ▲ m no PR    1d

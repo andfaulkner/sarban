@@ -17,8 +17,8 @@ PAYM-103 ◇            1d│PAYM-232 ✹ m         12h
 PAYM-104 ☐ m          1d│BENG-12 ▲ M           1d
    Ready item 4: refund │   Booking engine promo
    flow polish          │   banner
-PAYM-105 ▲ t          1d│PAYM-950 ☐ M          7h
+PAYM-105 ▲ t          1d│PAYM-950 ↷ ☐ M        7h
    Ready item 5: refund │   Reassigned away from
    flow polish          │   me
-PAYM-106 ✹ B          1d│   (no PRs or jobs)
+PAYM-106 ✹ B          1d│
  1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=

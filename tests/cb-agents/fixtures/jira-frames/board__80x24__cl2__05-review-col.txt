@@ -5,13 +5,13 @@
 
 ‹n Progress (34)        │Blocked (2)             │In Review (6)                ›
 ────────────────────────┼────────────────────────┼────────────────────────
-🔥 PAYM-207 ✹ B ◷    12d│PAYM-301 ☐ C ⚑        1d│PAYM-401 ▲ C no PR    1d
+🔥 PAYM-207 ⚙2 ◷ ✹ B 12d│PAYM-301 MC#99✗A ⚑ ☐  1d│PAYM-401 ▲ C no PR    1d
    Checkout widget      │   [In Review] Flagged  │   In review item 1:
    retries the charge w…│   while in review: PCI…│   ledger totals
-📌 PAYM-208 ☐ M      12h│PAYM-302 ✹ B ⚑ ⚙1     9d│PAYM-402 ✹ M no PR    1d
+📌 PAYM-208 ☐ M      12h│PAYM-302 ⚙1 ⚑ ✹ B     9d│PAYM-402 ✹ M no PR    1d
    Pinned item: audit   │   [In Progress]        │   In review item 2:
    the ledger export    │   Checkout widget retr…│   ledger totals
-PAYM-201 ▲ B          7h│   jobs: 1 · 1 working  │PAYM-403 ☐ no PR      1d
+PAYM-201 ▲ B          7h│                        │PAYM-403 ☐ no PR      1d
    In-progress item 1:  │                        │   In review item 3:
    webhook retry handli…│                        │   ledger totals
 PAYM-202 ✹ C         12h│                        │PAYM-404 ▲ m no PR    1d
