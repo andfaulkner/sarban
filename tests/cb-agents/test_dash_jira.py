@@ -118,7 +118,7 @@ def make_dash(tab=dash.TAB_JIRA, client=True, issues=None, comments=None):
         cache=cache, columns=_jira.default_columns_config(),
         client=opener_client if client else None,
     )
-    d.jira_row, d.jira_vscroll = {}, {}
+    d.jira_cursor, d.jira_scroll = 0, 0
     d.jira_expanded, d.jira_ghosts_session = set(), set()
     d._jira_rich_warned = set()
     d._jira_render_memo = {}
@@ -149,6 +149,15 @@ def col_ids(d):
     return [c["id"] for c in d.jira_board["columns"]]
 
 
+def select(d, key):
+    d._jira_select_key(key)
+    assert d._jira_cursor_key() == key, (key, d.jira_cursor)
+
+
+def row_keys(d):
+    return [r.card["key"] if r.kind == "ticket" else "#" + r.group.id for r in d.jira_rows]
+
+
 def keys_in(d, col_id):
     col = next(c for c in d.jira_board["columns"] if c["id"] == col_id)
     return [c["key"] for c in col["cards"]]
@@ -171,19 +180,20 @@ class TabTests(unittest.TestCase):
 
     def test_tab_state_round_trip_keeps_jira_cursor(self):
         d = make_dash()
-        d.jira_col = 2
-        d.jira_row = {"progress": 2}
+        select(d, "PAYM-4")
+        d.jira_scroll = 2
         d._handle_key(ord("1"))
         self.assertEqual(d.tab, dash.TAB_JOBS)
-        d.jira_col, d.jira_row = 0, {}
+        d.jira_cursor, d.jira_scroll = 0, 0
         d._handle_key(ord("3"))
-        self.assertEqual((d.jira_col, d.jira_row), (2, {"progress": 2}))
+        self.assertEqual(d._jira_cursor_key(), "PAYM-4")
+        self.assertEqual(d.jira_scroll, 2)
 
     def test_legacy_four_tuple_state_is_tolerated(self):
         d = make_dash(dash.TAB_JOBS)
         d._tab_state[dash.TAB_JIRA] = (0, 0, set(), "")
         d._switch_tab(dash.TAB_JIRA)
-        self.assertEqual((d.jira_col, d.jira_row), (0, {}))
+        self.assertEqual((d.jira_cursor, d.jira_scroll), (0, 0))
 
     def test_switch_without_jira_attrs_is_safe(self):
         d = make_dash(dash.TAB_JOBS)
@@ -196,77 +206,124 @@ class BoardTests(unittest.TestCase):
     def test_columns_in_default_order_and_flagged_is_blocked(self):
         d = make_dash()
         self.assertEqual(
-            col_ids(d), ["ready", "progress", "blocked", "review", "stage", "done", "other"]
+            col_ids(d), ["progress", "blocked", "review", "ready", "stage", "done", "other"]
         )
         self.assertEqual(keys_in(d, "blocked"), ["PAYM-6"])
-        card = d.jira_board["columns"][2]["cards"][0]
+        card = d.jira_board["columns"][1]["cards"][0]
         self.assertEqual(card["status_badge"], "In Review")
         self.assertEqual(d.rows, [])
+
+    def test_rows_are_headers_then_tickets_with_other_split(self):
+        d = make_dash()
+        self.assertEqual(row_keys(d), [
+            "#progress", "PAYM-2", "PAYM-3", "PAYM-4", "PAYM-5", "#blocked", "PAYM-6",
+            "#review", "PAYM-10", "#ready", "PAYM-1", "#stage", "PAYM-7", "#done", "PAYM-8",
+            "#other/Backlog", "PAYM-9"])
+        self.assertEqual(d.jira_key_w, 8)
 
 
 class NavigationTests(unittest.TestCase):
     def test_down_up_stop_at_ends(self):
         d = make_dash()
-        d.jira_col = 1
-        for _ in range(10):
+        for _ in range(40):
             d._handle_jira_key(curses.KEY_DOWN)
-        self.assertEqual(d.jira_row["progress"], 3)
-        for _ in range(10):
+        self.assertEqual(d.jira_cursor, len(d.jira_rows) - 1)
+        for _ in range(40):
             d._handle_jira_key(curses.KEY_UP)
-        self.assertEqual(d.jira_row["progress"], 0)
+        self.assertEqual(d.jira_cursor, 0)
 
-    def test_horizontal_move_lands_on_nearest_row(self):
+    def test_up_at_top_focuses_the_tab_strip(self):
         d = make_dash()
-        d.jira_col = 1
-        d.jira_row = {"progress": 3}
-        d._handle_jira_key(curses.KEY_RIGHT)
-        self.assertEqual((d.jira_col, d.jira_row["blocked"]), (2, 0))
-        d._handle_jira_key(curses.KEY_LEFT)
-        self.assertEqual((d.jira_col, d.jira_row["progress"]), (1, 0))
+        d._handle_jira_key(curses.KEY_UP)
+        self.assertEqual(d._tab_focus, dash.TABS.index(dash.TAB_JIRA))
 
-    def test_horizontal_move_uses_screen_position_with_vscroll(self):
-        d = make_dash()
-        d.jira_col = 1
-        d.jira_row = {"progress": 3}
-        d.jira_vscroll = {"progress": 2, "review": 0}
-        d._jira_move_col(1)
-        self.assertEqual(d.jira_row["blocked"], 0)
-
-    def test_columns_do_not_wrap(self):
-        d = make_dash()
-        d._handle_jira_key(curses.KEY_LEFT)
-        self.assertEqual(d.jira_col, 0)
-        for _ in range(20):
-            d._handle_jira_key(curses.KEY_RIGHT)
-        self.assertEqual(d.jira_col, 6)
-
-    def test_tab_key_equals_right(self):
+    def test_tab_and_shift_tab_land_on_headers(self):
         d = make_dash()
         d._handle_jira_key(9)
-        self.assertEqual(d.jira_col, 1)
+        self.assertEqual(d._jira_cursor_row().group.id, "blocked")
+        self.assertEqual(d._jira_cursor_row().kind, "header")
+        d._handle_jira_key(9)
+        self.assertEqual(d._jira_cursor_row().group.id, "review")
         d._handle_jira_key(curses.KEY_BTAB)
-        self.assertEqual(d.jira_col, 0)
+        d._handle_jira_key(curses.KEY_BTAB)
+        self.assertEqual(d.jira_cursor, 0)
+        d._handle_jira_key(curses.KEY_BTAB)
+        self.assertEqual(d.jira_cursor, 0)
+        select(d, "PAYM-7")
+        d._handle_jira_key(curses.KEY_BTAB)
+        self.assertEqual(d._jira_cursor_row().group.id, "stage")
+
+    def test_right_unfolds_folded_header_and_enters_open_header(self):
+        d = make_dash()
+        d._jira_fold(True)
+        self.assertTrue(d._jira_cursor_row().group.folded)
+        d._handle_jira_key(curses.KEY_RIGHT)
+        self.assertFalse(d._jira_cursor_row().group.folded)
+        self.assertEqual(d._jira_cursor_row().kind, "header")
+        d._handle_jira_key(curses.KEY_RIGHT)
+        self.assertEqual(d._jira_cursor_key(), "PAYM-2")
+        d._handle_jira_key(curses.KEY_RIGHT)
+        self.assertEqual(d._jira_cursor_key(), "PAYM-2")
+
+    def test_left_folds_and_lands_on_header_after_collapsing_expanded_first(self):
+        d = make_dash()
+        select(d, "PAYM-3")
+        d.jira_expanded = {"PAYM-3"}
+        d._handle_jira_key(curses.KEY_LEFT)
+        self.assertEqual(d.jira_expanded, set())
+        self.assertEqual(d._jira_cursor_key(), "PAYM-3")
+        d._handle_jira_key(curses.KEY_LEFT)
+        row = d._jira_cursor_row()
+        self.assertEqual((row.kind, row.group.id, row.group.folded), ("header", "progress", True))
+        self.assertNotIn("PAYM-3", row_keys(d))
+
+    def test_x_toggles_and_persists_pref_id(self):
+        d = make_dash()
+        select(d, "PAYM-9")
+        d._handle_jira_key(ord("x"))
+        self.assertEqual(json.loads((TMP / "prefs.json").read_text())["jira_collapsed_columns"], ["other"])
+        self.assertEqual(d._jira_cursor_row().group.id, "other/Backlog")
+        self.assertTrue(d._jira_cursor_row().group.folded)
+        self.assertEqual(d.flash_msg, "Folded Backlog")
+        d._handle_jira_key(ord("x"))
+        self.assertEqual(json.loads((TMP / "prefs.json").read_text())["jira_collapsed_columns"], [])
+        self.assertFalse(d._jira_cursor_row().group.folded)
+        self.assertEqual(d._jira_cursor_row().kind, "header")
+
+    def test_select_key_inside_folded_group_lands_on_header(self):
+        d = make_dash()
+        select(d, "PAYM-7")
+        d._jira_fold(True)
+        d._jira_select_key("PAYM-7")
+        self.assertEqual((d._jira_cursor_row().kind, d._jira_cursor_row().group.id), ("header", "stage"))
+        d._jira_fold(False)
 
     def test_home_end_and_paging(self):
         d = make_dash()
-        d.jira_col = 1
         d._handle_jira_key(curses.KEY_END)
-        self.assertEqual(d.jira_row["progress"], 3)
+        self.assertEqual(d.jira_cursor, len(d.jira_rows) - 1)
         d._handle_jira_key(curses.KEY_HOME)
-        self.assertEqual(d.jira_row["progress"], 0)
+        self.assertEqual(d.jira_cursor, 0)
+        d.scr.getmaxyx.return_value = (14, 120)
         d._handle_jira_key(curses.KEY_NPAGE)
-        self.assertEqual(d.jira_row["progress"], 3)
+        self.assertEqual(d.jira_cursor, 6)
+        d._handle_jira_key(curses.KEY_PPAGE)
+        self.assertEqual(d.jira_cursor, 0)
+        d.jira_card_lines = 2
+        d._handle_jira_key(curses.KEY_NPAGE)
+        self.assertEqual(d.jira_cursor, 3)
 
-    def test_space_selects_cursor_stays_and_targets_order(self):
+    def test_space_selects_ticket_only_and_targets_follow_list_order(self):
         d = make_dash()
-        d.jira_col = 1
-        d._handle_jira_key(curses.KEY_DOWN)
+        d._handle_jira_key(ord(" "))
+        self.assertEqual(d.selected, set())
+        select(d, "PAYM-3")
         d._handle_jira_key(ord(" "))
         self.assertEqual(d.selected, {"PAYM-3"})
-        self.assertEqual(d.jira_row["progress"], 1)
-        d.jira_row["progress"] = 3
+        self.assertEqual(d._jira_cursor_key(), "PAYM-3")
+        select(d, "PAYM-5")
         d._handle_jira_key(ord(" "))
-        d.jira_row["progress"] = 0
+        select(d, "PAYM-2")
         d._handle_jira_key(ord(" "))
         self.assertEqual([c["key"] for c in d._jira_targets()], ["PAYM-2", "PAYM-3", "PAYM-5"])
         d._handle_jira_key(ord(" "))
@@ -274,8 +331,8 @@ class NavigationTests(unittest.TestCase):
 
     def test_targets_default_to_cursor_card(self):
         d = make_dash()
-        d.jira_col = 1
-        d.jira_row = {"progress": 2}
+        self.assertEqual(d._jira_targets(), [])
+        select(d, "PAYM-4")
         self.assertEqual([c["key"] for c in d._jira_targets()], ["PAYM-4"])
 
     def test_bare_escape_clears_selection(self):
@@ -314,27 +371,28 @@ class ActionTests(unittest.TestCase):
     def test_open_uses_cursor_url_and_selection(self):
         d = make_dash()
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
+            select(d, "PAYM-2")
             d._handle_jira_key(ord("o"))
-            opener.assert_called_once_with(["https://jira.test/browse/PAYM-1"])
+            opener.assert_called_once_with(["https://jira.test/browse/PAYM-2"])
             self.assertEqual(d.flash_msg, "Opened 1 ticket(s) in browser")
-            d.selected = {"PAYM-1", "PAYM-6"}
+            d.selected = {"PAYM-2", "PAYM-6"}
             opener.reset_mock(return_value=True)
             opener.return_value = 2
             d._handle_jira_key(ord("o"))
             urls = opener.call_args.args[0]
-        self.assertEqual(urls, ["https://jira.test/browse/PAYM-1", "https://jira.test/browse/PAYM-6"])
+        self.assertEqual(urls, ["https://jira.test/browse/PAYM-2", "https://jira.test/browse/PAYM-6"])
 
     def test_copy_key_and_url(self):
         d = make_dash()
-        d.selected = {"PAYM-1", "PAYM-6"}
+        d.selected = {"PAYM-2", "PAYM-6"}
         with mock.patch.object(dash, "_copy_to_clipboard", return_value=True) as copy:
             d._handle_jira_key(ord("y"))
-            self.assertEqual(copy.call_args.args[0], "PAYM-1\nPAYM-6")
+            self.assertEqual(copy.call_args.args[0], "PAYM-2\nPAYM-6")
             self.assertEqual(d.flash_msg, "Copied 2 key(s)")
             d._handle_jira_key(ord("Y"))
             self.assertEqual(
                 copy.call_args.args[0],
-                "https://jira.test/browse/PAYM-1\nhttps://jira.test/browse/PAYM-6",
+                "https://jira.test/browse/PAYM-2\nhttps://jira.test/browse/PAYM-6",
             )
             self.assertEqual(d.flash_msg, "Copied 2 URL(s)")
         with mock.patch.object(dash, "_copy_to_clipboard", return_value=False):
@@ -362,8 +420,7 @@ class ActionTests(unittest.TestCase):
 class SyncTests(unittest.TestCase):
     def test_r_runs_incremental_and_keeps_cursor(self):
         d = make_dash()
-        d.jira_col = 1
-        d.jira_row = {"progress": 2}
+        select(d, "PAYM-4")
         d._handle_jira_key(ord("r"))
         self.assertEqual(d.flash_msg, "Syncing Jira…")
         self.assertTrue(wait_sync(d))
@@ -384,7 +441,7 @@ class SyncTests(unittest.TestCase):
         self.assertNotIn("updated >=", search[-1][2]["jql"])
         self.assertIn("PAYM-4", d.jira.cache["ghosts"])
         self.assertIn("PAYM-4", d.jira_ghosts_session)
-        card = next(c for c in d.jira_board["columns"][1]["cards"] if c["key"] == "PAYM-4")
+        card = next(c for c in d.jira_board["columns"][0]["cards"] if c["key"] == "PAYM-4")
         self.assertEqual(card["ghost"]["reason"], "reassigned")
 
     def test_no_client_makes_no_call_and_shows_hint(self):
@@ -474,16 +531,16 @@ class SettingsAndHelpTests(unittest.TestCase):
         d._read_escape_seq = lambda: ""
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._settings_jira_columns()
-        self.assertEqual(d.jira.hidden, {"ready"})
-        self.assertNotIn("ready", col_ids(d))
+        self.assertEqual(d.jira.hidden, {"progress"})
+        self.assertNotIn("progress", col_ids(d))
         prefs = json.loads((TMP / "prefs.json").read_text())
-        self.assertEqual(prefs["jira_hidden_columns"], ["ready"])
+        self.assertEqual(prefs["jira_hidden_columns"], ["progress"])
         keys = iter([ord(" "), 27])
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._settings_jira_columns()
         self.assertEqual(d.jira.hidden, set())
         self.assertEqual(json.loads((TMP / "prefs.json").read_text())["jira_hidden_columns"], [])
-        self.assertIn("ready", col_ids(d))
+        self.assertIn("progress", col_ids(d))
 
     def test_settings_menu_lists_jira_columns(self):
         d = make_dash()
@@ -514,62 +571,65 @@ class SettingsAndHelpTests(unittest.TestCase):
 
 
 class DrawSmokeTests(unittest.TestCase):
+    HEADS = {
+        40: ("KEY", "SUMMARY", "LINKS"),
+        60: ("KEY", "SUMMARY", "TP", "AGE", "LINKS"),
+        80: ("KEY", "SUMMARY", "T P", "AGE", "LINKS"),
+        120: ("KEY", "SUMMARY", "T P", "AGE", "LINKS"),
+        200: ("KEY", "SUMMARY", "T P", "AGE", "LINKS"),
+    }
+
     def test_draw_at_widths(self):
-        for w in (80, 120, 300):
+        for w in (40, 60, 80, 120, 200):
             d = make_dash()
             texts = draw_texts(d, 40, w)
             self.assertTrue(any("3:Jira" in t for t in texts), w)
-            slots, _l, _r = d._jira_layout(w)
-            for col in [d.jira_board["columns"][ci] for ci, _x, _cw in slots]:
-                self.assertTrue(
-                    any(f"{col['title']} ({len(col['cards'])})" in t for t in texts),
-                    (w, col["title"]),
-                )
+            for head in self.HEADS[w]:
+                self.assertIn(head, texts, (w, head))
+            if w < 56:
+                self.assertNotIn("AGE", texts)
+            self.assertTrue(any("▾ In Progress (4)" in t for t in texts), w)
+            self.assertTrue(any(t.strip() == "PAYM-2" or "PAYM-2" in t for t in texts), w)
+            self.assertFalse(any(("‹" in t or "›" in t) for t in texts), w)
+            self.assertTrue(any(t.strip() == "1/17" for t in texts), w)
             foot = texts[-1]
             self.assertTrue(foot.startswith(" Enter=view"))
             self.assertTrue(foot.rstrip().endswith("?=help"), w)
             self.assertLessEqual(len(foot.rstrip()), w)
             if w >= 300:
                 self.assertIn("r=sync", foot)
-            self.assertTrue(any("PAYM-1" in t for t in texts))
 
     def test_title_counts_and_opts(self):
         d = make_dash()
         texts = draw_texts(d)
-        self.assertTrue(any("1 ready  4 in progress  1 blocked" in t for t in texts))
+        self.assertTrue(any("4 in progress  1 blocked  1 in review  1 ready" in t for t in texts))
         self.assertTrue(any("cached" in t for t in draw_texts(d, 40, 200)))
         d.jira_synced_mono = time.monotonic()
         self.assertTrue(any("synced 0s ago" in t for t in draw_texts(d, 40, 200)))
 
-    def test_narrow_width_shows_scroll_marker_and_hscroll_follows_cursor(self):
+    def test_rule_row_carries_position(self):
         d = make_dash()
-        texts = draw_texts(d, 40, 80)
-        self.assertTrue(any("›" in t for t in texts))
-        self.assertFalse(any("‹" in t for t in texts))
-        for _ in range(3):
-            d._handle_jira_key(curses.KEY_RIGHT)
-        texts = draw_texts(d, 40, 80)
-        self.assertEqual(d.jira_hscroll, 1)
-        self.assertTrue(any("‹" in t for t in texts))
-
-    def test_scroll_markers_sit_on_rule_row_not_header(self):
-        d = make_dash()
-        for _ in range(3):
-            d._handle_jira_key(curses.KEY_RIGHT)
+        select(d, "PAYM-3")
         draw_texts(d, 40, 80)
         calls = [(c.args[0], c.args[1], c.args[2]) for c in d.scr.addnstr.call_args_list]
-        lay = dash.PLAIN_LAYOUT
-        self.assertIn((lay.sep_y, 0, "‹"), calls)
-        self.assertIn((lay.sep_y, 79, "›"), calls)
-        self.assertNotIn((lay.header_y, 0, "‹"), calls)
-        self.assertNotIn((lay.header_y, 79, "›"), calls)
+        self.assertIn((dash.PLAIN_LAYOUT.sep_y, 80 - 1 - len(" 3/17 "), " 3/17 "), calls)
 
-    def test_vscroll_keeps_cursor_card_visible(self):
+    def test_scroll_follows_cursor_in_a_short_terminal(self):
         d = make_dash()
-        d.jira_col = 1
-        d.jira_row = {"progress": 3}
-        draw_texts(d, 10, 120)
-        self.assertGreaterEqual(d.jira_vscroll["progress"], 2)
+        select(d, "PAYM-8")
+        draw_texts(d, 12, 120)
+        self.assertGreater(d.jira_scroll, 0)
+        self.assertLessEqual(d.jira_scroll, d.jira_cursor)
+        d.jira_card_lines = 2
+        draw_texts(d, 12, 120)
+        self.assertGreater(d.jira_scroll, 0)
+
+    def test_expanded_row_pushes_the_next_rows_down(self):
+        d = make_dash()
+        select(d, "PAYM-2")
+        d.jira_expanded = {"PAYM-2"}
+        row = d._jira_cursor_row()
+        self.assertGreater(d._jira_row_height(row), 1)
 
     def test_empty_board_messages(self):
         d = make_dash()
@@ -588,37 +648,61 @@ class DrawSmokeTests(unittest.TestCase):
 
 
 class MouseTests(unittest.TestCase):
-    def test_header_click_moves_column(self):
+    def y_of(self, d, key):
+        for y0, y1, x0, x1, kind, payload in d.jira_hits:
+            row = d.jira_rows[payload] if isinstance(payload, int) else None
+            if kind == "ticket" and row.card["key"] == key:
+                return y0
+            if kind == "header" and key == "#" + row.group.id:
+                return y0
+        raise AssertionError(key)
+
+    def test_header_click_folds_its_group(self):
         d = make_dash()
         draw_texts(d)
-        d._on_mouse(52, dash.PLAIN_LAYOUT.header_y, curses.BUTTON1_CLICKED)
-        self.assertEqual(d.jira_col, 2)
+        d._on_mouse(5, self.y_of(d, "#stage"), curses.BUTTON1_CLICKED)
+        self.assertEqual(d._jira_cursor_row().group.id, "stage")
+        self.assertTrue(d._jira_cursor_row().group.folded)
 
-    def test_wheel_moves_row_in_column_under_pointer(self):
+    def test_wheel_moves_three_rows(self):
         d = make_dash()
         draw_texts(d)
         wheel_down = getattr(curses, "BUTTON5_PRESSED", 0) or curses.REPORT_MOUSE_POSITION
         d._on_mouse(26, 12, wheel_down)
-        self.assertEqual((d.jira_col, d.jira_row["progress"]), (1, 3))
+        self.assertEqual(d.jira_cursor, 3)
         d._on_mouse(26, 12, curses.BUTTON4_PRESSED)
-        self.assertEqual(d.jira_row["progress"], 0)
+        self.assertEqual(d.jira_cursor, 0)
 
-    def test_card_click_opens_modal(self):
+    def test_row_click_moves_cursor_and_double_click_opens_modal(self):
         d = make_dash()
         draw_texts(d)
         d._jira_modal = mock.Mock()
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
-            d._on_mouse(26, dash.PLAIN_LAYOUT.rows_y + 4, curses.BUTTON1_CLICKED)
-        self.assertEqual((d.jira_col, d.jira_row["progress"]), (1, 1))
-        d._jira_modal.assert_called_once_with("PAYM-3")
+            d._on_mouse(30, self.y_of(d, "PAYM-3"), curses.BUTTON1_CLICKED)
+            self.assertEqual(d._jira_cursor_key(), "PAYM-3")
+            d._jira_modal.assert_not_called()
+            d._on_mouse(30, self.y_of(d, "PAYM-4"), curses.BUTTON1_DOUBLE_CLICKED)
+        d._jira_modal.assert_called_once_with("PAYM-4")
         opener.assert_not_called()
 
-    def test_hscroll_arrow_click_shifts_view(self):
+    def test_pr_label_click_opens_url(self):
         d = make_dash()
-        draw_texts(d, 40, 80)
-        d._on_mouse(79, dash.PLAIN_LAYOUT.header_y, curses.BUTTON1_CLICKED)
-        self.assertEqual(d.jira_hscroll, 1)
-        self.assertEqual(d.jira_col, 1)
+        card = d.jira_board["columns"][0]["cards"][0]
+        card["links"] = {"prs": [("MC#2674✓A", "https://gh/pr/1")], "jobs": 0}
+        d._jira_build_list()
+        draw_texts(d, 40, 120)
+        hit = next(h for h in d.jira_hits if h[4] == "pr")
+        with mock.patch.object(dash, "open_urls", return_value=1) as opener:
+            d._on_mouse(hit[2], hit[0], curses.BUTTON1_CLICKED)
+        opener.assert_called_once_with(["https://gh/pr/1"])
+
+    def test_compact_band_has_no_pr_hit(self):
+        d = make_dash()
+        d.jira_board["columns"][0]["cards"][0]["links"] = {"prs": [("MC#1✓A", "u")], "jobs": 1}
+        d._jira_build_list()
+        draw_texts(d, 40, 60)
+        self.assertFalse([h for h in d.jira_hits if h[4] == "pr"])
+        self.assertTrue([h for h in d.jira_hits if h[4] == "jobs"])
 
 
 class ViewBlockDrawTests(unittest.TestCase):
@@ -828,7 +912,7 @@ class RenderCliTests(unittest.TestCase):
         self.write_cache()
         out, _ = self.run_main("--render-json", "--tab", "jira", "--jira-from-cache")
         data = json.loads(out)
-        self.assertEqual(list(data)[:3], ["ready", "progress", "blocked"])
+        self.assertEqual(list(data)[:3], ["progress", "blocked", "review"])
         self.assertEqual(len(data["progress"]), 4)
 
     def test_empty_cache_prints_hint_to_stderr(self):
@@ -892,7 +976,7 @@ class WatchTests(unittest.TestCase):
         self.assertEqual(d.flash_msg, "Watching PAYM-11")
         self.assertEqual(disk_pins(d)["watched"], ["PAYM-11"])
         self.assertIsNotNone(d._jira_thread)
-        self.assertIn("👁 " + _jira.first_name("Jane Doe"), " ".join(draw_texts(d, 40, 400)))
+        self.assertIn("@" + _jira.first_name("Jane Doe"), " ".join(draw_texts(d, 40, 400)))
         wait_sync(d)
         d._handle_jira_key(ord("w"))
         self.assertEqual(d.flash_msg, "Unwatched PAYM-11")
