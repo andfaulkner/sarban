@@ -12524,7 +12524,7 @@ class Dashboard:
             if ch == ord("n") or ch == ord("N"):
                 return False
 
-    def _input_prompt(self, prompt_text, allow_empty=False, initial=""):
+    def _input_prompt(self, prompt_text, allow_empty=False, initial="", mask=False):
         """
         Single-line text input (used by actions like tag). Returns the
         entered string, or None on Esc. A blank Enter returns None unless
@@ -12534,7 +12534,7 @@ class Dashboard:
         """
         return self._edit_text(
             prompt_text, allow_empty=allow_empty, initial=initial,
-            editor_mode="normal",
+            editor_mode="normal", mask=mask,
         )
 
     # Visible height cap for the multiline editor box.
@@ -12573,7 +12573,7 @@ class Dashboard:
         self, label, multiline=False, allow_empty=False,
         required=False, confirm_cancel=False, hint="", initial="",
         complete_slash=False, allow_images=False, history=None,
-        cancel_title="Cancel this new job?", editor_mode=None,
+        cancel_title="Cancel this new job?", editor_mode=None, mask=False,
     ):
         """
         Full-featured text input with cursor editing. Returns the entered
@@ -12767,7 +12767,9 @@ class Dashboard:
                     cands = match_skills(self._skills(), token)
                     ac_sel = min(ac_sel, max(0, len(cands) - 1))
                 self._ac = (cands, ac_sel) if cands else None
-                self._draw_editor(label, buf, cur, multiline, hint, **draw_kw)
+                self._draw_editor(
+                    label, buf, cur, multiline, hint, mask=mask, **draw_kw
+                )
                 ch = self._getch()
                 if ch == -1:
                     continue
@@ -12896,6 +12898,8 @@ class Dashboard:
                                 curses.nonl()
                         elif decoded == 22 and allow_images:  # Ctrl-V via CSI
                             buf, cur = self._attach_clipboard_image(buf, cur)
+                        elif decoded == 25 and mask:
+                            self.flash_msg = "Copy is off for secret fields"
                         elif decoded == 25:  # Ctrl-Y via CSI
                             self._copy_editor_text(buf)
                         elif decoded == 32:  # Shift-Space via CSI
@@ -12931,6 +12935,8 @@ class Dashboard:
                         curses.nonl()
                 elif ch == 22 and allow_images:  # Ctrl-V: attach clipboard image
                     buf, cur = self._attach_clipboard_image(buf, cur)
+                elif ch == 25 and mask:
+                    self.flash_msg = "Copy is off for secret fields"
                 elif ch == 25:  # Ctrl-Y: copy the whole text
                     self._copy_editor_text(buf)
                 elif ch == 23:  # Ctrl-W: delete word left
@@ -13152,7 +13158,8 @@ class Dashboard:
                 y += 1
 
     def _draw_editor(
-        self, label, buf, cur, multiline, hint, mode_tag="", selection=None
+        self, label, buf, cur, multiline, hint, mode_tag="", selection=None,
+        mask=False,
     ):
         """
         Repaint the dashboard, then draw the input editor over the bottom
@@ -13168,6 +13175,7 @@ class Dashboard:
             {"INSERT": C_GREEN, "NORMAL": C_YELLOW}.get(mode_tag, C_MAGENTA)
         )
         if not multiline:
+            shown = "•" * len(buf) if mask else buf
             prefix = f" {label}: "
             max_text = max(10, w - len(prefix) - 2 - len(tag_text))
             off = max(0, cur - max_text + 1)
@@ -13177,18 +13185,18 @@ class Dashboard:
                 curses.color_pair(C_CYAN) | curses.A_BOLD
             )
             self._safe_addstr(
-                h - 1, len(prefix), buf[off:off + max_text]
+                h - 1, len(prefix), shown[off:off + max_text]
             )
             if selection:
                 a, b = max(off, selection[0]), min(off + max_text, selection[1])
                 if a < b:
                     self._safe_addstr(
-                        h - 1, len(prefix) + display_width(buf[off:a]),
-                        buf[a:b], curses.A_REVERSE,
+                        h - 1, len(prefix) + display_width(shown[off:a]),
+                        shown[a:b], curses.A_REVERSE,
                     )
             if tag_text:
                 self._safe_addstr(h - 1, max(0, w - 1 - len(tag_text)), tag_text, tag_attr)
-            cy, cx = h - 1, min(w - 1, len(prefix) + display_width(buf[off:cur]))
+            cy, cx = h - 1, min(w - 1, len(prefix) + display_width(shown[off:cur]))
         else:
             width = self._editor_width()
             segs = wrap_segments(buf, width)

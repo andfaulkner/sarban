@@ -113,6 +113,21 @@ def save_username(value, path=None):
     return sorted(updates)
 
 
+JIRA_EMAIL_KEY = "JIRA_EMAIL"
+JIRA_TOKEN_KEY = "JIRA_API_TOKEN"
+
+
+def save_jira_credentials(email, token, path=None):
+    """Write JIRA_EMAIL / JIRA_API_TOKEN to .env. A None token keeps the
+    existing one. Returns the sorted list of keys written."""
+    path = path or workspace_env_path()
+    updates = {JIRA_EMAIL_KEY: email.strip()}
+    if token is not None:
+        updates[JIRA_TOKEN_KEY] = token.strip()
+    write_env_values(path, updates)
+    return sorted(updates)
+
+
 # ── Chain regex ─────────────────────────────────────────────────────────────
 
 CHAIN_RE = re.compile(r"^(.*) Chain \[(\d+)/(\d+)\]\s*(.*)")
