@@ -18192,7 +18192,8 @@ class Dashboard:
                 enrich_channel_activity(
                     snapshot, ident["token"], ident["user_id"], progress=progress,
                 )
-                save_channel_dir(snapshot)
+                if load_channel_dir().get("user_id") == snapshot.get("user_id"):
+                    save_channel_dir(snapshot)
             except Exception:  # noqa: BLE001 - enrichment is best-effort
                 pass
             slot["result"] = snapshot
@@ -18250,14 +18251,16 @@ class Dashboard:
             enriching = thread is not None and thread.is_alive()
             if slot and slot["result"] is not None and not enriching:
                 done_cache, slot["result"] = slot["result"], None
-                fresh = {c["id"]: c for c in done_cache["channels"]}
-                for chan in cache["channels"]:
-                    src = fresh.get(chan["id"])
-                    if src:
-                        chan["last_read"] = src.get("last_read")
-                        chan["own_last_ts"] = src.get("own_last_ts")
-                cache["enriched_at"] = done_cache["enriched_at"]
-                cache["activity_sources"] = done_cache["activity_sources"]
+                if done_cache.get("user_id") == cache.get("user_id"):
+                    fresh = {c["id"]: c for c in done_cache["channels"]}
+                    for chan in cache["channels"]:
+                        src = fresh.get(chan["id"])
+                        if src:
+                            chan["last_read"] = src.get("last_read")
+                            chan["own_last_ts"] = src.get("own_last_ts")
+                    cache["enriched_at"] = done_cache["enriched_at"]
+                    cache["activity_sources"] = done_cache["activity_sources"]
+                    save_channel_dir(cache)
             directory = cache["channels"]
             by_name = {c["name"]: c for c in directory}
             by_id = {c["id"]: c for c in directory}
