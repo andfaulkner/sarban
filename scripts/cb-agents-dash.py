@@ -60,6 +60,7 @@ import uuid
 from collections import Counter, OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
+from typing import NamedTuple
 
 # ── Import helper ──────────────────────────────────────────────────────────
 
