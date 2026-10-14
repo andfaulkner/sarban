@@ -2558,3 +2558,66 @@ the plan's scope (noted, not changed).
 - `q` on the Jira tab asks "Quit the dashboard?" like the Jobs tab; Esc
   clears a selection first, then asks [cb178c4, ccea55a].
   Test: `test_dash_jira_board.py` (`test_q_asks_before_quitting`).
+
+## Status — 2026-10-14 — Jira tab redesign (Phase 2): grouped list replaces the kanban
+
+Design and evidence: `docs/investigations/cb-agents-jira-tab-ui-review.md`
+(Phase 1 review, Phase 2 proposal with the Shipped table). Branch
+`feat/jira-tab-redesign`; the auto-commit loop in the working tree split each
+step into several commits, so the ranges below (and
+`tmp/cb-agents-jira-redesign/progress.md`) are the step boundaries.
+
+Why: at 24-cell columns the kanban truncated 36–100 % of summaries, dropped
+the ticket↔PR↔job badges first (D1/D2), moved columns under the cursor (G3) and
+could not show `s`, `n` or `?` in an 80-column footer (D6). The dominant loop
+(scan → pick → act) is a list loop, so §3.1 of this spec is superseded: the
+status groups now stack vertically, one row per ticket, with fixed cells.
+
+Per step:
+
+1. `de529f8..3301b76` — ht golden-frame harness (`tests/cb-agents/ht_frames.py`,
+   `jira_seed.py`, `shims/`, `test_dash_jira_frames.py`,
+   `dash-jira-frames.test.ts`; goldens in `fixtures/jira-frames/`,
+   `UPDATE_GOLDEN=1` re-pins). Pinned today's board first so every later step
+   shows as a frame diff; `PinnedDefects` flips from "defect present" to
+   "fixed" as steps land.
+2. `88d6643..3c1d8e7` — badge order `↷ PR ⚙ ⚑ ◷ type priority`, skip-not-break
+   drop rule, `(no PRs or jobs)` orphan row gone (D1 interim, D2, D3).
+3. `1d88c89..d78755f` — `‹ ›` on the rule row (D4); Esc ladder selection →
+   filter → expansion → quit (D5); Tab submits single-line prompts (D10);
+   prompts blank the whole bottom row (D11); `F` Esc cancels, `c` clears
+   (G13); responsive footer `footer_hints_text` with `?=help` always last
+   (D6); `.` Actions menu on the Jira tab (`jira_action_entries`); help pages
+   with `←/→`, closes only on Esc/q/?, wraps descriptions (D8).
+4. `75e1973..a50f38c` — grouped list: `build_groups` / `flatten_rows` /
+   `row_layout` / `row_segments` / `header_segments` / `links_cell` /
+   `line2_segments` in `cb-agents-jira.py`; `jira_cursor` + `jira_scroll`
+   replace the column state; `←/→` fold, `Tab` next group, `x` toggle; mouse
+   on headers/rows/PR/⚙; `DEFAULT_COLUMNS` attention-first (progress,
+   blocked, review, ready, stage, deploying, deployed, done, other); Stage /
+   Deployed / Done / unmapped folded by default (`JIRA_DEFAULT_FOLDED`, pref
+   `jira_collapsed_columns` unchanged); unmapped statuses one group each;
+   card lines ∈ {1, 2}, default 1; expanded descriptions use the full width
+   (G1 G2 G3 G8 G9 G10; D1/D2 final).
+5. `61fffe4..e2b5ba1` — semantic tones (`JIRA_TONES`, monochrome mapping,
+   `NO_COLOR` honoured dash-wide), `cell_width` = dash `char_width` rule and
+   `👁` → `@who` (D13), title `N tickets · n in progress · n blocked` (G7),
+   per-row `no PR` → header fact (G6), `!!!/!!/!` priority marks, `◷` only on
+   stale rows (G4 G5); review fixes (Esc-then-`e` crash, word wrap on line 2,
+   mandatory `@who`).
+6. `e5029c4..99a7c47` — modal: Description before the custom fields (D7 G11);
+   status menu omits the current status (D14); untouched `n` prompt closes
+   without confirm (D15); Settings › Jira show values (D12); `./cb jira`
+   renders the same rows (`format_list_plain`, `--width`, PR/job links from
+   the on-disk caches) (D9); empty / error states say it once with context
+   footers, `[Errno]` stripped, back-off and auth in the title (G12 G15).
+
+Deliberately deferred: detail pane (curses-feasible; nothing in D1–D15 needs
+it, `e` expands full-width instead), sticky headers / `g`+digit, the spare
+row y = 3 (`MSG_Y` is dashboard-wide), occasional keys stay in `.` and `?`.
+
+Verification: `npx vitest run --project cb-agents` 195/203; the 8 failures
+pre-date the branch or come from the concurrent Slack sign-in / model-effort
+work in the same tree (`--respect-workspace-trust`, `model=''/effort=''`
+launch args, `_tab_focus` on SimpleNamespace shells, `ord("j")` in
+`_handle_key`) and one environmental (`~/.claude` tag-icon prefs).
