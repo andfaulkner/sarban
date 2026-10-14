@@ -13479,7 +13479,7 @@ class Dashboard:
         self._edit_and_launch("Duplicate job — prompt", initial=initial)
 
     def _launch_job(self, cat, name, prompt, group_id=None, link_pr_url=None,
-                    link_jira_key=None, open_after=None):
+                    link_jira_key=None, open_after=None, model="", effort=""):
         """
         Launch a named background job via `claude --bg --name`. The name
         carries the "[CAT] " prefix when a category was given, and the
@@ -13487,12 +13487,18 @@ class Dashboard:
         `link_pr_url` (a manual prLinks entry) and `link_jira_key` (a manual
         jiraLinks entry). Any [image: …] markers in
         the prompt become "[Image #N]" references plus a footer of paths
-        (see prompt_with_attachments).
+        (see prompt_with_attachments). `model` and `effort` are per-job
+        overrides passed as --model/--effort to claude.
         """
         full_name = f"[{cat}] {name}" if cat else name
         before = {j["_id"] for j in self.jobs}
         prompt, images = prompt_with_attachments(prompt)
-        cmd = ["claude", "--bg", "--name", full_name, prompt]
+        cmd = ["claude", "--bg", "--name", full_name]
+        if model:
+            cmd += ["--model", model]
+        if effort:
+            cmd += ["--effort", effort]
+        cmd.append(prompt)
         placeholder = pending_launch_job(
             "claude", "", full_name, prompt, os.getcwd()
         )
