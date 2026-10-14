@@ -77,6 +77,7 @@ _jira_spec = importlib.util.spec_from_file_location(
 )
 _jira = importlib.util.module_from_spec(_jira_spec)
 _jira_spec.loader.exec_module(_jira)
+FooterHint = _jira.FooterHint
 
 # ── Constants ──────────────────────────────────────────────────────────────
 
@@ -2369,7 +2370,7 @@ def search_matches(query, haystack, matcher=fuzzy_match):
     return all(matcher(term, haystack) for term in include)
 
 
-def help_lines(sections, query=""):
+def help_lines(sections, query="", width=None):
     """Flatten help sections into overlay lines; with a query keep only
     the rows whose section, key or description contains every term
     (`-word` excludes) and drop sections left empty."""
@@ -2386,7 +2387,9 @@ def help_lines(sections, query=""):
             continue
         lines.append(("section", section))
         for key, desc in rows:
-            lines.append(("key", key, desc))
+            pieces = textwrap.wrap(desc, max(10, width - 27)) if width and desc else [desc]
+            lines.append(("key", key, pieces[0] if pieces else ""))
+            lines.extend(("key", "", piece) for piece in pieces[1:])
         lines.append(("blank",))
     if lines:
         lines.pop()
@@ -5203,18 +5206,21 @@ class TableLayout(NamedTuple):
 JOBS_LAYOUT = TableLayout(HEADER_Y, SEP_Y, ROWS_Y)
 PLAIN_LAYOUT = TableLayout(5, 6, 7)   # PRs, Jira, zombie mode: no view block
 JIRA_CARD_LINES = 1 + _jira.JIRA_SUMMARY_LINES
-JIRA_FOOTER = (
-    " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
-    "v=comments  s=status  a=assign  A=me  H=hide  n=implement  L=link job  P=PRs  "
-    "J=jobs  c=current  t=pin  +/-=tier  F=presets  x=collapse  O=open current  "
-    "w=watch  W=watch key  "
-    "y/Y=copy key/URL  /=filter  "
-    "r=sync  R=full sync  S=settings  ?=help  q=quit"
+JIRA_FOOTER_HINTS = (
+    FooterHint("Enter", "view"), FooterHint("s", "status"), FooterHint("a", "assign"),
+    FooterHint("n", "implement"), FooterHint("/", "filter"),
+    FooterHint("F", "presets", "preset"), FooterHint(".", "actions", "menu"),
+    FooterHint("Space", "select"), FooterHint("o", "browser"), FooterHint("c", "current"),
+    FooterHint("t", "pin"), FooterHint("e", "expand"), FooterHint("r", "sync"),
+    FooterHint("q", "quit"),
 )
-JIRA_MODAL_FOOTER = (
-    " ↑/↓=field  Enter=edit  Space=toggle  ←/→=option  Ctrl-S=save  s=status  "
-    "a=assign  D=desc  n=implement  L=link  P=PRs  J=jobs  e=expand  v=comments  [/]=prev/next  o=browser  y=copy  Esc=close"
-)
+JIRA_MODAL_FOOTER_HINTS = tuple(FooterHint(k, label) for k, label in (
+    ("↑↓", "field"), ("Enter", "edit"), ("Space", "toggle"), ("Ctrl-S", "save"),
+    ("s", "status"), ("a", "assign"), ("D", "desc"), ("[/]", "prev/next"),
+    ("o", "browser"), ("n", "implement"), ("L", "link"), ("P", "PRs"), ("J", "jobs"),
+    ("e", "expand"), ("v", "comments"), ("y", "copy"),
+))
+JIRA_MODAL_FOOTER_TAIL = FooterHint("Esc", "close")
 JIRA_DESC_EDITOR_HINT = (
     "Jira wiki markup · Enter=save · Shift-Enter=newline · Esc=discard"
 )
@@ -7149,6 +7155,46 @@ def pr_action_entries(row, targets):
         ("Demote tier", "-", "_action_pr_tier", (-1,)),
         ("Copy URL(s)", "y", "_action_pr_copy", ()),
     ])
+    return entries
+
+
+def jira_action_entries(card, n_selected):
+    """Actions-menu entries (label, key, method, args) for the Jira tab."""
+    entries = []
+    if card is not None or n_selected:
+        entries += [
+            ("Ticket details", "Enter", "_action_jira_modal", ()),
+            ("Open in browser", "o", "_action_jira_open", ()),
+            ("Copy key", "y", "_action_jira_copy", ("key", "key")),
+            ("Copy URL", "Y", "_action_jira_copy", ("url", "URL")),
+            ("Change status…", "s", "_action_jira_status", ()),
+            ("Assign…", "a", "_action_jira_assign", ()),
+            ("Assign to me", "A", "_action_jira_assign_me", ()),
+            ("Hide ghost / Done ticket", "H", "_action_jira_hide", ()),
+            ("Implement with Claude…", "n", "_action_jira_implement", ()),
+            ("Implement with Devin…", "Ctrl-N", "_action_jira_implement_devin", ()),
+            ("Link / unlink a job…", "L", "_action_jira_link_job", ()),
+            ("Open linked PRs", "P", "_action_jira_open_prs", ()),
+            ("Jump to jobs tab", "J", "_action_jira_jump_jobs", ()),
+            ("Toggle current 🔥", "c", "_action_jira_current", ()),
+            ("Toggle pin 📌", "t", "_action_jira_pin", ()),
+            ("Promote tier", "+", "_action_jira_tier", (1,)),
+            ("Demote tier", "-", "_action_jira_tier", (-1,)),
+            ("Watch / unwatch", "w", "_action_jira_watch", ()),
+            ("Expand / collapse description", "e", "_action_jira_expand", ()),
+            ("Expand / collapse all descriptions", "E", "_action_jira_expand_all", ()),
+            ("Edit description…", "D", "_action_jira_edit_description", ()),
+            ("Comments…", "v", "_action_jira_comments", ()),
+            ("Collapse / expand column", "x", "_jira_toggle_collapse", ()),
+            ("Open current 🔥 ticket(s)", "O", "_action_jira_open_current", ()),
+        ]
+    entries += [
+        ("Watch a ticket by key…", "W", "_action_jira_watch_key", ()),
+        ("Filter presets…", "F", "_action_jira_presets", ()),
+        ("Sync now", "r", "_action_jira_sync", ()),
+        ("Full sync", "R", "_action_jira_full_sync", ()),
+        ("Settings", "S", "_action_settings", ()),
+    ]
     return entries
 
 
@@ -9823,8 +9869,10 @@ class Dashboard:
                 self._safe_addstr(y, x, " " * (w - 1 - x), base)
             for x0, x1, kind, payload in row["hits"]:
                 self.jira_modal_hits.append((y, x0, x1, kind, payload))
-        self._safe_addstr(h - 1, 0, JIRA_MODAL_FOOTER,
-                          curses.color_pair(C_DIM) | curses.A_DIM)
+        self._safe_addstr(
+            h - 1, 0,
+            _jira.footer_hints_text(JIRA_MODAL_FOOTER_HINTS, w, tail=JIRA_MODAL_FOOTER_TAIL),
+            curses.color_pair(C_DIM) | curses.A_DIM)
         self.scr.refresh()
 
     def _jira_modal_phase3(self, st, action):
@@ -10232,16 +10280,12 @@ class Dashboard:
             self._action_jira_copy("key", "key")
         elif ch == ord("Y"):
             self._action_jira_copy("url", "URL")
-        elif ch in (ord("r"), ord("R")):
-            if self.jira is None or self.jira.client is None:
-                self.flash_msg = "jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env"
-            elif ch == ord("r"):
-                self._start_jira_sync("incremental", announce=True, force=True)
-                self.flash_msg = "Syncing Jira…"
-            else:
-                self.jira.columns = _jira.load_columns_config()
-                self._start_jira_sync("full", announce=True, force=True)
-                self.flash_msg = "Full Jira sync…"
+        elif ch == ord("r"):
+            self._action_jira_sync()
+        elif ch == ord("R"):
+            self._action_jira_full_sync()
+        elif ch == ord("."):
+            self._action_menu()
         elif ch == ord("S"):
             self._action_settings()
         elif ch == ord("?"):
@@ -10253,6 +10297,27 @@ class Dashboard:
         elif ch == curses.KEY_RESIZE:
             self._rebuild_rows()
         return True
+
+    def _action_jira_assign_me(self):
+        self._action_jira_assign(to_me=True)
+
+    def _action_jira_implement_devin(self):
+        self._action_jira_implement(devin=True)
+
+    def _action_jira_sync(self):
+        if self.jira is None or self.jira.client is None:
+            self.flash_msg = "jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env"
+            return
+        self._start_jira_sync("incremental", announce=True, force=True)
+        self.flash_msg = "Syncing Jira…"
+
+    def _action_jira_full_sync(self):
+        if self.jira is None or self.jira.client is None:
+            self.flash_msg = "jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env"
+            return
+        self.jira.columns = _jira.load_columns_config()
+        self._start_jira_sync("full", announce=True, force=True)
+        self.flash_msg = "Full Jira sync…"
 
     def _jira_mouse(self, mx, my, bstate):
         hits = self.jira_hits or ()
@@ -12720,7 +12785,7 @@ class Dashboard:
                 "K=stop  x=delete  r=refresh  Esc/z/q=back"
             )
         elif self.tab == TAB_JIRA:
-            foot = JIRA_FOOTER
+            foot = _jira.footer_hints_text(JIRA_FOOTER_HINTS, w)
         elif self.tab == TAB_PRS:
             foot = (
                 " 1/2=tabs  .=actions  ↑/↓=nav  Space=sel  Enter/o=open  "
@@ -13857,7 +13922,17 @@ class Dashboard:
         under the cursor (or the selection); Enter runs the chosen one.
         """
         row = self.rows[self.cursor] if self.rows and self.cursor < len(self.rows) else None
-        if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
+        if getattr(self, "tab", TAB_JOBS) == TAB_JIRA:
+            card = self._jira_cursor_card()
+            n_sel = len(self.selected)
+            entries = jira_action_entries(card, n_sel)
+            if n_sel:
+                title = f"Actions — {n_sel} selected"
+            elif card is not None:
+                title = "Actions — " + card["key"]
+            else:
+                title = "Actions — Jira"
+        elif getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             targets = self._pr_targets()
             entries = pr_action_entries(row, targets)
             if not entries:
@@ -16379,8 +16454,8 @@ class Dashboard:
         self._disable_mouse()
         try:
             while True:
-                lines = help_lines(sections, query)
                 h, w = self.scr.getmaxyx()
+                lines = help_lines(sections, query, width=w)
                 visible = max(1, h - top - 1)
                 scroll = max(0, min(scroll, len(lines) - visible))
                 scrollable = len(lines) > visible
@@ -16431,12 +16506,12 @@ class Dashboard:
                     )
                 elif scrollable:
                     footer = (
-                        " / search · ↑/↓ PgUp/PgDn scroll · any other key "
-                        "closes · drag with the mouse to select & copy"
+                        " / search · ↑/↓ scroll · ←/→ page · Esc/q close · "
+                        "drag with the mouse to select & copy"
                     )
                 else:
                     footer = (
-                        " / search · Press any key to close · "
+                        " / search · Esc/q close · "
                         "drag with the mouse to select & copy"
                     )
                 self._safe_addstr(
@@ -16458,12 +16533,12 @@ class Dashboard:
                     scroll += JUMP_ROWS
                 elif ch == curses.KEY_SR:
                     scroll -= JUMP_ROWS
-                elif ch == curses.KEY_NPAGE or (
-                    not typing and ch in (ord(" "), 4)
+                elif ch in (curses.KEY_NPAGE, curses.KEY_RIGHT) or (
+                    not typing and ch in (ord(" "), 4, ord("l"))
                 ):
                     scroll += visible
-                elif ch == curses.KEY_PPAGE or (
-                    not typing and ch in (ord("b"), 21)
+                elif ch in (curses.KEY_PPAGE, curses.KEY_LEFT) or (
+                    not typing and ch in (ord("b"), 21, ord("h"))
                 ):
                     scroll -= visible
                 elif ch == curses.KEY_HOME or (not typing and ch == ord("g")):
@@ -16493,7 +16568,7 @@ class Dashboard:
                 elif ch == 27 and query:
                     query = ""
                     scroll = 0
-                else:
+                elif ch in (27, ord("q"), ord("?"), 10, curses.KEY_ENTER):
                     return
         finally:
             self._enable_mouse()
