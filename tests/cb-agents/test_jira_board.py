@@ -668,11 +668,28 @@ class ErrorBackoffTests(unittest.TestCase):
         self.assertEqual(jira.error_status_text(None, NOW), "")
         self.assertEqual(
             jira.error_status_text({"kind": "auth", "msg": "401 - check JIRA_API_TOKEN"}, NOW),
-            "jira: 401 - check JIRA_API_TOKEN  (r=retry)",
+            "jira: 401 — check JIRA_API_TOKEN  (Enter=set credentials · r=retry)",
         )
+        self.assertIn("403 —", jira.error_status_text({"kind": "auth", "msg": "403 - check"}, NOW))
         rate = {"kind": "rate", "msg": "x", "retry_at": jira.iso_utc(NOW + 42)}
-        self.assertEqual(jira.error_status_text(rate, NOW), "jira: rate limited, retry in 42s")
-        self.assertEqual(jira.error_status_text({"kind": "net", "msg": "refused"}, NOW), "jira: refused")
+        self.assertEqual(jira.error_status_text(rate, NOW), "jira: rate limited — retry in 42s")
+        self.assertEqual(
+            jira.error_status_text({"kind": "net", "msg": "[Errno 61] Connection refused"}, NOW),
+            "jira: Jira unreachable (connection refused)  (r=retry)",
+        )
+        self.assertEqual(
+            jira.error_status_text({"kind": "net", "msg": "timed out"}, NOW),
+            "jira: Jira unreachable (timed out)  (r=retry)",
+        )
+        self.assertEqual(
+            jira.error_status_text({"kind": "net", "msg": "HTTP 503"}, NOW),
+            "jira: HTTP 503  (r=retry)",
+        )
+
+    def test_backoff_seconds(self):
+        self.assertEqual(jira.backoff_seconds(None, NOW), 0)
+        self.assertEqual(jira.backoff_seconds({"retry_at": jira.iso_utc(NOW - 5)}, NOW), 0)
+        self.assertEqual(jira.backoff_seconds({"retry_at": jira.iso_utc(NOW + 41.2)}, NOW), 42)
 
 
 class MergeTests(unittest.TestCase):

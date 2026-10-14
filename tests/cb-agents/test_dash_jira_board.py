@@ -10,6 +10,7 @@ import contextlib
 import curses
 import io
 import json
+import re
 import os
 import sys
 import tempfile
@@ -725,12 +726,12 @@ class RenderTests(Base):
         for mode in (["--color", "never"], []):
             out, _ = self.render(*mode)
             self.assertNotIn("\x1b[", out)
-            self.assertNotIn("◷", out)
+            self.assertIn("◷6d", out)
 
     def test_pins_hoist_in_section(self):
         out, _ = self.render("--color", "never")
         section = out.split("## In Progress")[1].split("\n\n")[0]
-        keys = [line.split()[0] for line in section.strip().splitlines()[1:]]
+        keys = [re.search(r"[A-Z]+-\d+", line).group(0) for line in section.strip().splitlines()[1:]]
         self.assertEqual(keys[0], "PAYM-4")
         self.assertEqual(sorted(keys), sorted(["PAYM-2", "PAYM-3", "PAYM-4", "PAYM-5", "SEC-1"]))
 
