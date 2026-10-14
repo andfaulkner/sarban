@@ -4640,6 +4640,7 @@ CLAUDE_MODEL_IDS = [m[0] for m in CLAUDE_MODELS]
 # Devin model families from `devin models list`. Each entry is (slug, display).
 # The picker is fuzzy-searchable so listing all families is fine.
 DEVIN_MODELS = [
+    ("fusion", "Fusion"),
     # ── Adaptive / SWE ──
     ("adaptive", "Adaptive"),
     ("swe-2", "SWE-2"),
@@ -4647,7 +4648,6 @@ DEVIN_MODELS = [
     ("swe-1.7", "SWE-1.7"),
     ("swe-1.6", "SWE-1.6"),
     ("swe-1.6-fast", "SWE-1.6 Fast"),
-    ("fusion", "Fusion"),
     # ── Claude ──
     ("claude-opus-5.5", "Claude Opus 5.5"),
     ("claude-opus-5", "Claude Opus 5"),
