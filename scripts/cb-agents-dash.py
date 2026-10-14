@@ -7152,6 +7152,17 @@ class Dashboard:
         sys.stdout.write("\x1b[?2004l")
         sys.stdout.flush()
 
+    def _push_kitty_keys(self):
+        # iTerm2 ≥3.5 (and kitty/ghostty/wezterm) only tell Shift-Enter apart
+        # from Enter under the kitty keyboard protocol; flag 1 keeps plain
+        # text, Enter, Tab and arrows in their legacy encodings.
+        sys.stdout.write("\x1b[>1u")
+        sys.stdout.flush()
+
+    def _pop_kitty_keys(self):
+        sys.stdout.write("\x1b[<u")
+        sys.stdout.flush()
+
     def _drain_paste(self):
         """Read remaining bracketed-paste content until ESC[201~.
 
@@ -10509,6 +10520,16 @@ class Dashboard:
         return None
 
     @staticmethod
+    def decode_alt_key(seq):
+        """Codepoint of an Alt-only chord sent as CSI-u "[98;3u" or
+        modifyOtherKeys "[27;3;98~" (mods 3 = 1 + Alt), else None."""
+        m = re.match(r"\[(\d+);3u$", seq)
+        if m:
+            return int(m.group(1))
+        m = re.match(r"\[27;3;(\d+)~$", seq)
+        return int(m.group(1)) if m else None
+
+    @staticmethod
     def decode_ctrl_alt_key(seq):
         """
         Decode a Ctrl+Alt+letter chord to its C0 control byte, or None.
@@ -12595,12 +12616,13 @@ class Dashboard:
           the flash line ("Unrecognised key: ESC…") so unusual terminal
           key encodings can be reported and mapped.
         - multiline: Enter (CR) submits; Shift-Enter inserts a newline.
-          The editor runs with nonl() so iTerm2's Shift-Enter mapping
-          (a bare LF, as Claude Code's /terminal-setup installs) is
-          distinguishable from Enter. CSI 13;2u, CSI 27;2;13~ and ESC CR
-          encodings, plus Alt-Enter, Ctrl-J and Ctrl-N, also insert a
-          newline. Long lines soft-wrap at the box width and ↑/↓ move
-          between visual rows.
+          The editor pushes the kitty keyboard protocol (flag 1) while
+          open so terminals with no Shift-Enter key mapping (iTerm2 ≥3.5
+          once Claude Code stopped installing its LF mapping) send
+          CSI 13;2u. The legacy bare-LF mapping (the editor runs with
+          nonl()), CSI 27;2;13~, ESC CR, Alt-Enter, Ctrl-J and Ctrl-N
+          still insert a newline. Long lines soft-wrap at the box
+          width and ↑/↓ move between visual rows.
         - required: a blank Enter is ignored instead of cancelling.
         - confirm_cancel: Esc asks "press y to discard" before returning
           None instead of cancelling immediately.
@@ -12649,6 +12671,7 @@ class Dashboard:
             # and iTerm2's Shift-Enter mapping (bare LF) arrive as the same
             # byte. Turn that off so LF can mean newline and CR submit.
             curses.nonl()
+            self._push_kitty_keys()
             self._keylog("multiline editor start (nonl)")
         submit_keys = (13, curses.KEY_ENTER) if multiline else (10, 13, curses.KEY_ENTER)
 
