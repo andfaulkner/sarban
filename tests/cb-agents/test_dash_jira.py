@@ -592,6 +592,52 @@ class MouseTests(unittest.TestCase):
         self.assertEqual(d.jira_col, 1)
 
 
+class ModelsRowTests(unittest.TestCase):
+    LABELS = ("Claude ", "Devin ")
+
+    def drawn(self, d):
+        draw_texts(d)
+        return [(c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list]
+
+    def test_models_drawn_on_their_own_row(self):
+        for tab in (dash.TAB_JOBS, dash.TAB_JIRA):
+            with self.subTest(tab=tab), mock.patch.object(
+                dash, "_get_model", return_value="claude-opus-4-6"
+            ):
+                d = make_dash(tab=tab)
+                calls = self.drawn(d)
+                ys = {y for y, t in calls if t in self.LABELS}
+                self.assertEqual(ys, {dash.MODELS_Y})
+                self.assertFalse(
+                    [t for y, t in calls if y == dash.TITLE_Y and t in self.LABELS]
+                )
+                self.assertTrue(d._topbar_items)
+                self.assertTrue(all(x0 >= 1 for x0, _x1, _a in d._topbar_items))
+
+    def test_models_row_sits_between_title_and_tabs(self):
+        self.assertEqual(dash.MODELS_Y, 1)
+        self.assertLess(dash.TITLE_Y, dash.MODELS_Y)
+        self.assertLess(dash.MODELS_Y, dash.TABS_Y)
+        self.assertLess(dash.TABS_Y, dash.MSG_Y)
+        self.assertLess(dash.MSG_Y, dash.HEADER_Y)
+        self.assertLess(dash.HEADER_Y, dash.SEP_Y)
+        self.assertLess(dash.SEP_Y, dash.ROWS_Y)
+
+    def test_click_on_models_row_opens_picker(self):
+        for tab in (dash.TAB_JOBS, dash.TAB_JIRA):
+            with self.subTest(tab=tab):
+                d = make_dash(tab=tab)
+                draw_texts(d)
+                d._action_pick_devin_model = mock.Mock()
+                x0, _x1, _a = next(
+                    i for i in d._topbar_items if i[2] == "_action_pick_devin_model"
+                )
+                d._on_mouse(x0, dash.MODELS_Y, curses.BUTTON1_CLICKED)
+                d._action_pick_devin_model.assert_called_once()
+                d._on_mouse(x0, dash.TITLE_Y, curses.BUTTON1_CLICKED)
+                d._action_pick_devin_model.assert_called_once()
+
+
 class TabRowTests(unittest.TestCase):
     LABELS = ("1:Jobs", "2:PRs", "3:Jira")
 
