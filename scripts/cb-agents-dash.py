@@ -19,7 +19,7 @@ Mouse: click a column header to sort by it, click a job row to open it,
 click group:… in the title bar to pick a grouping,
 scroll wheel moves the cursor. Pinned jobs always sort to the top, and
 p toggles the pin on the current/selected jobs. Within a tier, blocked jobs
-come first, then working, then idle (date/age/mem sorts). q/Esc/Ctrl-C quits.
+come first, then working, then idle (date/age/mem sorts). q/Ctrl-C quit; Esc asks first.
 
 The table polls the jobs dir every 30s so a job that starts, changes state
 or finishes shows up on its own; r forces a reload. Set
@@ -10545,7 +10545,7 @@ class Dashboard:
     })
 
     def _handle_key(self, ch):
-        # A bare Esc quits; an Esc-prefixed sequence is a modified key the
+        # A bare Esc asks before quitting; an Esc-prefixed sequence is a modified key the
         # terminal sent in CSI-u / modifyOtherKeys form. Decode Ctrl+letter
         # (so Ctrl-R reaches rename even when the terminal reports it as an
         # escape sequence) and fall through; report anything unrecognised.
@@ -10558,7 +10558,7 @@ class Dashboard:
                 if getattr(self, "tab", TAB_JOBS) == TAB_JIRA and self.selected:
                     self.selected.clear()
                     return True
-                return False
+                return not self._confirm("Quit the dashboard?", ["q quits without asking"])
             if seq == _PASTE_SEQ:
                 nlines = self._paste_buf.count("\n") + self._paste_buf.count("\r")
                 self.flash_msg = f"Pasted text ignored ({nlines} lines) — press n first"
@@ -15370,7 +15370,7 @@ class Dashboard:
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
-            ("q / Esc", "Quit"),
+            ("q / Esc", "Quit (Esc asks for confirmation first)"),
         ]),
     ]
 
@@ -15494,7 +15494,7 @@ class Dashboard:
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
-            ("q / Esc", "Quit"),
+            ("q / Esc", "Quit (Esc asks for confirmation first)"),
         ]),
         ]
 
@@ -15591,7 +15591,7 @@ class Dashboard:
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
-            ("q / Esc", "Quit"),
+            ("q / Esc", "Quit (Esc asks for confirmation first)"),
         ]),
     ]
 

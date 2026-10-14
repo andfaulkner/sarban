@@ -356,7 +356,7 @@ thread / result / announce triple and `jira_error`.
 | `Home` / `End` | first / last card in the column |
 | `Tab` / `Shift-Tab` | same as `→` / `←` (Tab is sort on the Jobs tab; the Jira tab has its own keymap, see §3.4) |
 | `Space` | toggle the card in `selected`; the cursor does not move |
-| `Esc` | clear the selection if any, else quit (as elsewhere) |
+| `Esc` | clear the selection if any, else ask before quitting (as elsewhere) |
 | wheel | moves the cursor in the column under the mouse pointer |
 | click | see §3.9 |
 
