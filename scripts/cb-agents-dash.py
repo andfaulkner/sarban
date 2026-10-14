@@ -15424,6 +15424,7 @@ class Dashboard:
         ]),
         ("Elsewhere", [
             ("S", "Settings — General (tag colours, icons, columns, grouping cycle, group clustering, editor mode, open new jobs, name column), "
+                  "Model (Claude Code model, effort level, Devin model), "
                   "PRs (PR link confidence, repo abbreviations) "
                   "and Jira (columns: ✓/-/hidden + e edits statuses; rich-description warning; ghost TTL; done window; "
                   "sort within column; stale days; card lines; hide empty columns; sprint join; notifications)"),
