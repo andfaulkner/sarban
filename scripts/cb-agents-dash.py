@@ -18153,10 +18153,51 @@ class Dashboard:
         return text[:60]
 
     def _fetch_slack_channel_dir(self):
+        """(channels, err); stashes token/identity for the enrichment thread."""
         token, err = slack_token()
         if not token:
             return [], err
-        return list_slack_channels(load_review_store(), token)
+        store = load_review_store()
+        try:
+            err = _ensure_identity(store, token, "", slack_api_get)
+            if err:
+                return [], err
+            channels, err = list_slack_channels(store, token)
+        except Exception as exc:  # noqa: BLE001 - network/URL errors become a status line
+            return [], _first_line(exc, "slack unreachable")
+        ident = store.get("identity") or {}
+        self._slack_fetch_ident = {
+            "token": token, "user_id": ident.get("user_id", ""),
+            "team_id": ident.get("team_id", ""),
+        }
+        return channels, err
+
+    def _start_channel_enrichment(self, cache):
+        """Background activity enrichment of a directory snapshot; one thread at a time."""
+        thread = getattr(self, "_channel_enrich_thread", None)
+        ident = getattr(self, "_slack_fetch_ident", None)
+        if (thread is not None and thread.is_alive()) or not ident or not cache["channels"]:
+            return
+        snapshot = copy.deepcopy(cache)
+        snapshot["team_id"] = ident["team_id"]
+        slot = {"done": 0, "total": len(snapshot["channels"]), "result": None}
+        self._channel_enrich = slot
+
+        def progress(done, total):
+            slot["done"], slot["total"] = done, total
+
+        def run():
+            try:
+                enrich_channel_activity(
+                    snapshot, ident["token"], ident["user_id"], progress=progress,
+                )
+                save_channel_dir(snapshot)
+            except Exception:  # noqa: BLE001 - enrichment is best-effort
+                pass
+            slot["result"] = snapshot
+
+        self._channel_enrich_thread = threading.Thread(target=run, daemon=True)
+        self._channel_enrich_thread.start()
 
     def _settings_review_channels(self):
         dim = curses.color_pair(C_DIM) | curses.A_DIM
@@ -18164,6 +18205,15 @@ class Dashboard:
         filter_text = ""
         cursor = 0
         changed = False
+        relocate = None
+        cache = load_channel_dir()
+        if cache["fetched_at"] is None:
+            self._slack_channel_dir = None
+        elif getattr(self, "_slack_channel_dir", "") is not None:
+            self._slack_channel_dir = (cache["channels"], "")
+        sort_mode = _load_dash_prefs().get(REVIEW_CHANNEL_SORT_PREF)
+        if sort_mode not in REVIEW_CHANNEL_SORTS:
+            sort_mode = REVIEW_CHANNEL_SORTS[0]
 
         def save():
             prefs = _load_dash_prefs()
@@ -18176,33 +18226,75 @@ class Dashboard:
                 self._safe_addstr(0, 0, " Slack review channels", curses.A_BOLD)
                 self._safe_addstr(2, 1, "Loading Slack channels…", dim)
                 self.scr.refresh()
-                self._slack_channel_dir = self._fetch_slack_channel_dir()
-            directory, dir_err = self._slack_channel_dir
+                fetched, fetch_err = self._fetch_slack_channel_dir()
+                self._slack_channel_dir = (fetched, fetch_err)
+                if not fetch_err:
+                    ident = getattr(self, "_slack_fetch_ident", {})
+                    old = {c["id"]: c for c in cache["channels"]}
+                    for chan in fetched:
+                        prev = old.get(chan["id"], {})
+                        chan["last_read"] = prev.get("last_read")
+                        chan["own_last_ts"] = prev.get("own_last_ts")
+                    cache = {
+                        **empty_channel_dir(), "fetched_at": time.time(),
+                        "user_id": ident.get("user_id", ""), "team_id": ident.get("team_id", ""),
+                        "channels": fetched, "enriched_at": cache["enriched_at"],
+                        "activity_sources": cache["activity_sources"],
+                    }
+                    save_channel_dir(cache)
+                    self._start_channel_enrichment(cache)
+            dir_err = self._slack_channel_dir[1]
+            slot = getattr(self, "_channel_enrich", None)
+            thread = getattr(self, "_channel_enrich_thread", None)
+            enriching = thread is not None and thread.is_alive()
+            if slot and slot["result"] is not None and not enriching:
+                done_cache, slot["result"] = slot["result"], None
+                fresh = {c["id"]: c for c in done_cache["channels"]}
+                for chan in cache["channels"]:
+                    src = fresh.get(chan["id"])
+                    if src:
+                        chan["last_read"] = src.get("last_read")
+                        chan["own_last_ts"] = src.get("own_last_ts")
+                cache["enriched_at"] = done_cache["enriched_at"]
+                cache["activity_sources"] = done_cache["activity_sources"]
+            directory = cache["channels"]
             by_name = {c["name"]: c for c in directory}
             by_id = {c["id"]: c for c in directory}
-            needle = filter_text.lower()
 
-            def matches(name, cid=""):
-                return needle in name.lower() or needle in cid.lower()
+            def entry(name, info):
+                return {**(info or {}), "name": name, "_info": info}
 
-            rows = []
-            for name in selected:
-                info = by_name.get(name) or by_id.get(name)
-                if matches(name, info["id"] if info else ""):
-                    rows.append((name, True, info))
-            for info in directory:
-                if (info["name"] not in selected and info["id"] not in selected
-                        and matches(info["name"], info["id"])):
-                    rows.append((info["name"], False, info))
+            def haystack(e):
+                return f"{e['name']} {e.get('id', '')}"
+
+            chosen_entries = [
+                entry(name, by_name.get(name) or by_id.get(name)) for name in selected
+            ]
+            rest_entries = [
+                entry(info["name"], info) for info in directory
+                if info["name"] not in selected and info["id"] not in selected
+            ]
+            rows = [
+                (e["name"], True, e["_info"]) for e in filter_review_channels(
+                    sort_review_channels(chosen_entries, sort_mode), filter_text, haystack)
+            ] + [
+                (e["name"], False, e["_info"]) for e in filter_review_channels(
+                    sort_review_channels(rest_entries, sort_mode), filter_text, haystack)
+            ]
             cursor = max(0, min(cursor, len(rows) - 1))
+            if relocate is not None:
+                for i, row in enumerate(rows):
+                    if row[0] == relocate:
+                        cursor = i
+                        break
+                relocate = None
 
             self.scr.erase()
             h, w = self.scr.getmaxyx()
             self._safe_addstr(0, 0, " Slack review channels", curses.A_BOLD)
-            if filter_text:
-                self._safe_addstr(1, 0, f" filter: {filter_text}")
-            else:
-                self._safe_addstr(1, 0, " filter: (type to filter)", dim)
+            filter_line = f" filter: {filter_text}" if filter_text else " filter: (type to filter)"
+            self._safe_addstr(1, 0, filter_line, 0 if filter_text else dim)
+            self._safe_addstr(1, len(filter_line) + 2, f"sort: {sort_mode} (Tab)", dim)
             self._safe_addstr(2, 0, "─" * min(w, 50), curses.A_DIM)
             avail = max(1, h - 5)
             scroll = max(0, cursor - avail + 1)
