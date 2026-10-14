@@ -371,7 +371,7 @@ class CardLineTests(unittest.TestCase):
         card = self.card(ghost=ghost, priority="Blocker", issue_type="Bug")
         self.assertIn("↷", jira.card_lines(card, 24, now=NOW)[0])
         wide = jira.card_lines(card, 40, now=NOW)[0]
-        self.assertIn("↷ unassigned".replace(" ", " ", 1)[:1], wide)
+        self.assertIn("unassigned", wide)
         self.assertLess(wide.index("↷"), wide.index("✹"))
         self.assertGreater(wide.index("unassigned"), wide.index(" B"))
 

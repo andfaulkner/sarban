@@ -676,6 +676,22 @@ class SettingsTests(Base):
         d.jira_expanded = {card["key"]}
         self.assertEqual(d._jira_card_base_height(card), 3)
 
+    def drawn_text(self, d, w=80):
+        return "\n".join(c[2] for c in draw_calls(d, h=24, w=w, color_pair=lambda n: 0))
+
+    def test_orphan_links_row_only_when_mode_three_or_expanded_with_links(self):
+        d = make_dash()
+        d.jira_card_lines = 2
+        self.assertNotIn("(no PRs or jobs)", self.drawn_text(d))
+        d.jira_card_lines = 3
+        self.assertIn("(no PRs or jobs)", self.drawn_text(d))
+        d.jira_card_lines = 2
+        card = d._jira_cursor_card()
+        card["links"] = {"prs": [], "jobs": 1, "working": 1, "blocked": 0}
+        d.jira_expanded = {card["key"]}
+        self.assertIn("jobs: 1", self.drawn_text(d))
+        self.assertNotIn("(no PRs or jobs)", self.drawn_text(d))
+
     def test_card_lines_drawn_height(self):
         d = make_dash()
         focus(d, "progress")
