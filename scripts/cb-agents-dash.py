@@ -19,7 +19,7 @@ Mouse: click a column header to sort by it, click a job row to open it,
 click group:… in the title bar to pick a grouping,
 scroll wheel moves the cursor. Pinned jobs always sort to the top, and
 p toggles the pin on the current/selected jobs. Within a tier, blocked jobs
-come first, then working, then idle (date/age/mem sorts). q/Esc ask before quitting; Ctrl-C quits at once.
+come first, then working, then idle (date/age/mem sorts). q, Esc and Ctrl-C all ask before quitting.
 
 The table polls the jobs dir every 30s so a job that starts, changes state
 or finishes shows up on its own; r forces a reload. Set
@@ -9954,7 +9954,10 @@ class Dashboard:
 
     def _confirm_quit(self):
         """False to leave the main loop, True to keep the dashboard open."""
-        return not self._confirm("Quit the dashboard?", ["Ctrl-C quits without asking"])
+        try:
+            return not self._confirm("Quit the dashboard?", [])
+        except KeyboardInterrupt:
+            return True  # Ctrl-C inside the prompt cancels it, like Esc
 
     def _handle_jira_key(self, ch):
         h, _ = self.scr.getmaxyx()
@@ -10473,27 +10476,31 @@ class Dashboard:
     def run(self):
         try:
             while True:
-                self.draw()
-                ch = self._getch()
-                if ch == -1:
-                    self._poll_prs_fetch()
-                    self._poll_jira_sync()
-                    self._poll_mem_map()
-                    self._poll_devin_launch()
-                    self._poll_pr_link_scan()
-                    self._maybe_auto_refresh()
-                    continue
-                self._keylog(f"key: {ch}")
-                if self.flash_msg:
-                    self.flash_msg = ""
-                if self.searching:
-                    if not self._handle_search_key(ch):
+                try:
+                    self.draw()
+                    ch = self._getch()
+                    if ch == -1:
+                        self._poll_prs_fetch()
+                        self._poll_jira_sync()
+                        self._poll_mem_map()
+                        self._poll_devin_launch()
+                        self._poll_pr_link_scan()
+                        self._maybe_auto_refresh()
+                        continue
+                    self._keylog(f"key: {ch}")
+                    if self.flash_msg:
+                        self.flash_msg = ""
+                    if self.searching:
+                        if not self._handle_search_key(ch):
+                            return
+                    else:
+                        if not self._handle_key(ch):
+                            return
+                    if self.handoff_exit:
                         return
-                else:
-                    if not self._handle_key(ch):
+                except KeyboardInterrupt:
+                    if not self._confirm_quit():
                         return
-                if self.handoff_exit:
-                    return
         finally:
             self._disable_bracketed_paste()
 
@@ -10501,7 +10508,7 @@ class Dashboard:
         """
         Read one key. A raw Ctrl-C byte (ETX) — delivered when the tty is
         not generating SIGINT — is turned into KeyboardInterrupt so Ctrl-C
-        always quits the dashboard instead of being swallowed.
+        always reaches the quit prompt instead of being swallowed.
         """
         ch = self.scr.getch()
         if ch == 3:
@@ -15605,7 +15612,7 @@ class Dashboard:
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
-            ("q / Esc", "Quit (asks for confirmation; Ctrl-C quits at once)"),
+            ("q / Esc / Ctrl-C", "Quit (asks for confirmation)"),
         ]),
     ]
 
@@ -15729,7 +15736,7 @@ class Dashboard:
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
-            ("q / Esc", "Quit (asks for confirmation; Ctrl-C quits at once)"),
+            ("q / Esc / Ctrl-C", "Quit (asks for confirmation)"),
         ]),
         ]
 
@@ -15826,7 +15833,7 @@ class Dashboard:
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
-            ("q / Esc", "Quit (asks for confirmation; Ctrl-C quits at once)"),
+            ("q / Esc / Ctrl-C", "Quit (asks for confirmation)"),
         ]),
     ]
 
