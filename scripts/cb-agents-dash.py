@@ -4421,6 +4421,16 @@ BACKGROUND_PAIRS = {C_BLACK_ON_WHITE}
 
 _PASTE_SEQ = "<PASTE>"
 
+_BARE_KEY_SEQS = {
+    "[A": curses.KEY_UP, "OA": curses.KEY_UP,
+    "[B": curses.KEY_DOWN, "OB": curses.KEY_DOWN,
+    "[C": curses.KEY_RIGHT, "OC": curses.KEY_RIGHT,
+    "[D": curses.KEY_LEFT, "OD": curses.KEY_LEFT,
+    "[H": curses.KEY_HOME, "OH": curses.KEY_HOME, "[1~": curses.KEY_HOME, "[7~": curses.KEY_HOME,
+    "[F": curses.KEY_END, "OF": curses.KEY_END, "[4~": curses.KEY_END, "[8~": curses.KEY_END,
+    "[3~": curses.KEY_DC,
+}
+
 
 def category_attr(cat):
     """curses attribute for a category chip, or None if it has no override."""
@@ -10680,6 +10690,15 @@ class Dashboard:
         return None
 
     @staticmethod
+    def decode_bare_key(seq):
+        """
+        ncurses keycode for an unmodified cursor key the terminal sent in a
+        form terminfo lacks — normal-mode "[D" (kitty protocol flag 1 and
+        DECCKM-off terminals) or SS3 "OD" — else None.
+        """
+        return _BARE_KEY_SEQS.get(seq)
+
+    @staticmethod
     def translate_move_key(ch):
         """Map ncurses' extended Ctrl-↑/↓ keycodes (kUP5/kDN5) to KEY_MOVE_*."""
         if ch <= 255:
@@ -10811,6 +10830,8 @@ class Dashboard:
                 decoded = self.decode_csi_key(seq)
                 if decoded is None:
                     decoded = self.decode_csi_arrow(seq)
+                if decoded is None:
+                    decoded = self.decode_bare_key(seq)
                 if decoded is None:
                     if re.match(r"\[\d", seq):
                         shown = seq.replace("\x1b", "ESC")
@@ -12726,7 +12747,9 @@ class Dashboard:
           The editor pushes the kitty keyboard protocol (flag 1) while
           open so terminals with no Shift-Enter key mapping (iTerm2 ≥3.5
           once Claude Code stopped installing its LF mapping) send
-          CSI 13;2u. The legacy bare-LF mapping (the editor runs with
+          CSI 13;2u. Under that protocol arrows arrive as normal-mode
+          CSI A-D, which terminfo lacks, so the editor decodes them itself.
+          The legacy bare-LF mapping (the editor runs with
           nonl()), CSI 27;2;13~, ESC CR, Alt-Enter, Ctrl-J and Ctrl-N
           still insert a newline. Long lines soft-wrap at the box
           width and ↑/↓ move between visual rows.
@@ -12937,6 +12960,8 @@ class Dashboard:
                         ch = decoded  # Ctrl+letter / Shift-Space under CSI-u: dispatch as the raw byte
                         if ch == 3:
                             raise KeyboardInterrupt  # the tty never saw ETX, so mirror _getch
+                    elif (bare := self.decode_bare_key(seq)) is not None:
+                        ch = bare  # terminfo lacks the normal-mode arrows the kitty protocol sends
                 if vim is not None and vim.mode == "insert" and ch == curses.KEY_DC:
                     vim.buf, vim.cur = buf, cur
                     vim.begin_edit()
