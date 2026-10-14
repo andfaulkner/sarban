@@ -67,6 +67,15 @@ def _drawn_text(d):
     return [c.args[2] for c in d.scr.addnstr.call_args_list if len(c.args) > 2]
 
 
+def _frames(d):
+    frames = []
+    for t in _drawn_text(d):
+        if t == " Settings":
+            frames.append([])
+        frames[-1].append(t)
+    return frames
+
+
 class FilterSettingsItemsTests(unittest.TestCase):
     SECTIONS = [
         ("General", [
@@ -128,14 +137,14 @@ class SettingsFilterUiTests(unittest.TestCase):
         self.assertIn("── General ──", texts)
         self.assertNotIn(" Model › ", texts)
 
-    def test_filtered_view_has_no_section_headers(self):
+    def test_filtered_frame_has_no_section_headers(self):
         _run_settings(_typed("model") + [27, 27])
-        texts = _drawn_text(_run_settings.last)
-        first_clear = texts.index(" Type to filter  ↑/↓=navigate  Enter=select  Esc/q=back")
-        # repaints before Esc include the filtered ones; the last repaint is the unfiltered one
-        filtered = texts[:texts.index(" > ", first_clear) if " > " in texts[first_clear:] else len(texts)]
-        self.assertNotIn(" > ", [])
-        self.assertTrue(filtered)
+        frames = _frames(_run_settings.last)
+        self.assertEqual(len(frames), 7)
+        self.assertIn("── General ──", frames[0])
+        self.assertNotIn("── General ──", frames[5])
+        self.assertIn(" > model", frames[5])
+        self.assertIn("── General ──", frames[6])
 
     def test_q_after_typing_is_appended(self):
         calls, consumed = _run_settings(_typed("j") + [ord("q"), 27, 27])
@@ -149,11 +158,16 @@ class SettingsFilterUiTests(unittest.TestCase):
 
     def test_backspace_and_ctrl_u(self):
         _run_settings(_typed("jirx") + [127, 21, 27])
-        texts = _drawn_text(_run_settings.last)
-        self.assertIn(" > jirx", texts)
-        self.assertIn(" > jir", texts)
-        self.assertEqual(texts[-1:], [" Type to filter  ↑/↓=navigate  Enter=select  Esc/q=back"][:0] or texts[-1:])
-        self.assertIn(" > ", texts)
+        frames = _frames(_run_settings.last)
+        self.assertEqual(len(frames), 7)
+        self.assertIn(" > jirx", frames[4])
+        self.assertIn(" > jir", frames[5])
+        self.assertIn(" > ", frames[6])
+        self.assertIn(" Type to filter  ↑/↓=navigate  Enter=select  Esc/q=back", frames[6])
+        self.assertIn(
+            " ↑/↓=navigate  Enter=select  Backspace=edit  Ctrl-U=clear  Esc=clear filter",
+            frames[4],
+        )
 
     def test_no_match_message_and_enter_noop(self):
         calls, consumed = _run_settings(_typed("zzzz") + [10, 27, 27])
