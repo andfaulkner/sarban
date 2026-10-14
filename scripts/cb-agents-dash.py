@@ -15461,6 +15461,7 @@ class Dashboard:
             ("", "Siblings (queued rows at one level under a job) all start together when that job finishes; a nested row waits for its parent queued job to finish, so A → B → C runs in sequence"),
             ("", "Finished = done, stopped, final answer written, or idle and unchanged for 2 min (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway, } / { re-points it). A multi-parent row waits for all its parents"),
             ("", "Queued jobs live in queue.json next to pins.json; a detached `cb agents-cli queue-watch` process polls every 5s and skips paused entries; `cb agents-cli queue` lists them (--pause/--resume/--rm ID)"),
+            ("↑ (at top row)", "Enter topbar — ←/→ move between Claude model, effort, Devin model; Enter opens the picker; ↓/Esc exits"),
             ("Ctrl-O (in editor)", "Pick model and effort level for this job launch (one-time override, does not change defaults)"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
