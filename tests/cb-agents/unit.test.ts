@@ -1839,6 +1839,7 @@ def make(escape_seq=""):
     d.decode_csi_key = mod.Dashboard.decode_csi_key
     d.decode_ctrl_alt_key = mod.Dashboard.decode_ctrl_alt_key
     d.decode_csi_arrow = mod.Dashboard.decode_csi_arrow
+    d._confirm_quit = types.MethodType(mod.Dashboard._confirm_quit, d)
     d._handle_key = types.MethodType(mod.Dashboard._handle_key, d)
     return d, calls
 
