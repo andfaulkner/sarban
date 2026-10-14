@@ -23,6 +23,7 @@ Settings
 - [x] Per-tag icon column with an emoji picker in settings [3880980]; icons restricted to wide-class glyphs so the cursor doesn't drift [b7beb74]
 - [x] Esc/q from a settings sub-screen (tag colours, tag icons, columns) lands back on the settings menu instead of the dashboard [1295292]
 - [x] Settings sub-screen navigation tests (`test_dash_settings.py`) [1295292]; tag icon column / wide-glyph picker tests in `unit.test.ts` [3880980, b7beb74]
+- [x] Settings › PRs › "Slack review channels": checklist of the Slack channels you are in (`users.conversations`), filter-as-you-type, `+` adds a name/ID by hand; saved as the `review_channels` dash pref, which overrides `CB_AGENTS_REVIEW_CHANNELS` once set
 
 Hotkeys
 - [x] `?` hotkey shows all keyboard shortcuts in a full-screen overlay (any key dismisses)
@@ -1148,3 +1149,11 @@ with four keys, so existing keys and comments survive; it also prompts for
 
 Verified: `test_dash_username.py` (new), `test_dash_settings.py` (indices
 shifted for the new first item).
+
+## Status - 2026-10-14 - step: Slack review channels setting
+
+Changed (`scripts/cb-agents-dash.py`): Settings › PRs gets a first "Slack review channels" row (value: the active channels, `(from .env)` while no pick is saved). It opens a checklist of the channels you are in, fetched once per dash run with `list_slack_channels` (`users.conversations`, Ctrl-R refetches); Space / Enter toggles and saves at once, typing filters, `+` adds a name / ID by hand, and leaving after a change starts a PR fetch. The pick is the `review_channels` dash pref; `review_channel_config` prefers it when it is a list (an empty list means none) and falls back to `CB_AGENTS_REVIEW_CHANNELS`. `fetch_all_prs` calls `prune_unlisted_channels` so a deselected channel's requests and threads stop feeding "Assigned to me". Help overlay, `.env.example` and CLAUDE.md updated.
+
+Verified: `test_dash_prs.py` (`ReviewChannelPrefTests`, `ListSlackChannelsTests`, `PruneUnlistedChannelsTests`, fetch_all_prs prune), `test_dash_settings.py` (`ReviewChannelsScreenTests`, section row indices), `py_compile`. Not yet opened in a real terminal.
+
+Compromise: the directory only lists channels you are a member of (and not archived); other channels need `+`. A channel typed by hand that is not in that list is shown as `not in your Slack channel list`.
