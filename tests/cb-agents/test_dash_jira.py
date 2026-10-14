@@ -357,6 +357,17 @@ class NavigationTests(unittest.TestCase):
         d._rebuild_rows.assert_called_once_with()
         d._confirm_quit.assert_not_called()
 
+    def test_expand_works_again_after_escape_collapsed_it(self):
+        d = make_dash()
+        select(d, "PAYM-2")
+        d._read_escape_seq = lambda: ""
+        d._handle_jira_key(ord("e"))
+        self.assertEqual(d.jira_expanded, {"PAYM-2"})
+        self.assertTrue(d._handle_key(27))
+        self.assertEqual(d.jira_expanded, set())
+        d._handle_jira_key(ord("e"))
+        self.assertEqual(d.jira_expanded, {"PAYM-2"})
+
     def test_escape_collapses_expanded_cards_before_quit(self):
         d = make_dash()
         d._confirm_quit = mock.Mock(return_value=False)
@@ -568,6 +579,31 @@ class SettingsAndHelpTests(unittest.TestCase):
         self.assertEqual(sections[0][1][0], ("1 / 2 / 3", "Jobs tab / PRs tab / Jira tab"))
         d.tab = dash.TAB_JOBS
         self.assertEqual(d._help_sections()[1:], dash.Dashboard.HELP_JOBS_SECTIONS)
+
+
+class NoColorTests(unittest.TestCase):
+    def pairs(self, env):
+        calls = []
+        with mock.patch.dict(os.environ, env), \
+                mock.patch.object(dash.curses, "start_color"), \
+                mock.patch.object(dash.curses, "use_default_colors"), \
+                mock.patch.object(dash.curses, "init_pair", side_effect=lambda *a: calls.append(a)):
+            os.environ.pop("NO_COLOR", None) if "NO_COLOR" not in env else None
+            dash._init_colors()
+        return {a[0]: a[1:] for a in calls}
+
+    def test_no_color_makes_every_hue_pair_default_but_keeps_inverse(self):
+        pairs = self.pairs({"NO_COLOR": "1"})
+        for pair, (fg, bg) in pairs.items():
+            if pair == dash.C_BLACK_ON_WHITE:
+                self.assertEqual((fg, bg), (curses.COLOR_BLACK, curses.COLOR_WHITE))
+            else:
+                self.assertEqual((fg, bg), (-1, -1), pair)
+        self.assertEqual(len(pairs), 8)
+
+    def test_colour_survives_without_no_color(self):
+        pairs = self.pairs({})
+        self.assertEqual(pairs[dash.C_RED], (curses.COLOR_RED, -1))
 
 
 class DrawSmokeTests(unittest.TestCase):
@@ -907,6 +943,24 @@ class RenderCliTests(unittest.TestCase):
         out, _ = self.run_main(*base, "--hyperlinks", "never", "--filter", "alpha")
         self.assertIn("PAYM-1", out)
         self.assertNotIn("PAYM-2", out)
+
+    def test_no_color_env_turns_ansi_off_unless_forced(self):
+        self.write_cache()
+        base = ["--render", "--tab", "jira", "--jira-from-cache", "--hyperlinks", "never"]
+        class Tty(io.StringIO):
+            def isatty(self):
+                return True
+        def run(color, env):
+            out, err = Tty(), io.StringIO()
+            with mock.patch.object(sys, "argv", ["cb-agents-dash.py", *base, "--color", color]), \
+                    mock.patch.dict(os.environ, env), \
+                    contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+                dash.main()
+            return out.getvalue()
+        os.environ.pop("NO_COLOR", None)
+        self.assertIn("\x1b[", run("auto", {}))
+        self.assertNotIn("\x1b[", run("auto", {"NO_COLOR": "1"}))
+        self.assertIn("\x1b[", run("always", {"NO_COLOR": "1"}))
 
     def test_json_render_keys_are_column_ids(self):
         self.write_cache()
