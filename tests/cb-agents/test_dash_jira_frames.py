@@ -47,6 +47,7 @@ STEPS = (
     Step("04-hscroll-last", ("x",) + ("<Right>",) * 8, min_cl=2),
     Step("05-review-col", ("<Left>",) * 8 + ("<Right>",) * 3, min_cl=2),
     Step("06-filter-nomatch", ("/", "nomatch", "<CR>"), sizes=("80x24",), min_cl=2),
+    Step("07-help-p1", ("<Esc>", "?"), sizes=("80x24",), min_cl=2),
 )
 
 SCENARIOS = tuple(Scenario("board", cl, tuple(s for s in STEPS if cl >= s.min_cl)) for cl in (1, 2))
@@ -159,11 +160,18 @@ class PinnedDefects(unittest.TestCase):
         rule = lines[lines.index(header) + 1]
         self.assertTrue(rule.startswith("‹"), rule)
 
-    def test_d6_footer_lacks_help_hint(self):
-        lines = self.frame("board__80x24__cl2__01-landing.txt").splitlines()
-        footer = lines[-1]
-        self.assertTrue(footer.startswith(" 1/2/3=tabs"), footer)
-        self.assertNotIn("?=help", footer)
+    def test_d6_footer_lists_core_hints_and_help(self):
+        landing80 = self.frame("board__80x24__cl2__01-landing.txt").splitlines()[-1]
+        self.assertEqual(
+            landing80,
+            " Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help")
+        landing60 = self.frame("board__60x24__cl2__01-landing.txt").splitlines()[-1]
+        self.assertTrue(landing60.endswith("?=help"), landing60)
+
+    def test_d8_help_page_wraps_and_footer_names_keys(self):
+        lines = self.frame("board__80x24__cl2__07-help-p1.txt").splitlines()
+        self.assertIn("Esc/q close", lines[-1])
+        self.assertTrue(all(len(l) <= 80 for l in lines))
 
 
 if __name__ == "__main__":
