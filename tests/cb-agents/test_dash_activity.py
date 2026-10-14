@@ -439,6 +439,131 @@ class PauseResume(unittest.TestCase):
         self.assertEqual(helper.state_color("paused"), "\033[34m")
 
 
+HEARTBEAT = (b"2026-10-14T15:00:00.000000Z  INFO run_acp_server: "
+             b"chisel_agent::skills_loading: skills discovery: cwd=/x\n")
+SPAN = b'run_acp_server:acp_bridge_dispatch{method="session/prompt" queue_wait_ms=0}'
+PROMPT_START = (b"2026-10-14T15:26:00.000000Z  INFO " + SPAN
+                + b":prompt:session_db_call: chisel_agent::session_db: close time.busy=1ms time.idle=2ms\n")
+NESTED_CLOSE = (b"2026-10-14T15:26:30.000000Z  INFO " + SPAN
+                + b":prompt:save_session_state: chisel_agent::acp_server: close time.busy=1ms time.idle=2ms\n")
+OUTER_CLOSE = (b"2026-10-14T15:27:00.201634Z  INFO " + SPAN
+               + b": chisel_agent::acp_server: close time.busy=11.7ms time.idle=55.8s\n")
+
+
+class DevinTurnInFlight(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.logs = Path(self.tmp.name)
+        self.state = {}
+
+    def write(self, *chunks, name="devin_20261014-100000_77.log"):
+        path = self.logs / name
+        path.write_bytes(b"".join(chunks))
+        return path
+
+    def append(self, path, data):
+        with open(path, "ab") as f:
+            f.write(data)
+
+    def verdict(self, pid=77):
+        return helper.devin_turn_in_flight(pid, self.logs, self.state)
+
+    def test_missing_or_heartbeat_only_is_none(self):
+        self.assertIsNone(self.verdict())
+        self.write(HEARTBEAT, HEARTBEAT)
+        self.assertIsNone(self.verdict())
+
+    def test_prompt_start_is_in_flight(self):
+        self.write(HEARTBEAT, PROMPT_START, PROMPT_START, HEARTBEAT)
+        self.assertIs(self.verdict(), True)
+
+    def test_nested_close_stays_open_outer_close_ends(self):
+        path = self.write(PROMPT_START, HEARTBEAT, NESTED_CLOSE)
+        self.assertIs(self.verdict(), True)
+        self.append(path, OUTER_CLOSE)
+        self.assertIs(self.verdict(), False)
+
+    def test_incremental_reads_only_appended_bytes(self):
+        path = self.write(PROMPT_START, OUTER_CLOSE)
+        self.assertIs(self.verdict(), False)
+        self.assertEqual(self.state[str(path)][0], os.path.getsize(path))
+        self.append(path, HEARTBEAT + PROMPT_START)
+        self.assertIs(self.verdict(), True)
+        self.assertEqual(self.state[str(path)][0], os.path.getsize(path))
+        self.append(path, OUTER_CLOSE)
+        self.assertIs(self.verdict(), False)
+        consumed = os.path.getsize(path)
+        partial = OUTER_CLOSE.rstrip(b"\n").replace(b"close", b"clos")
+        self.append(path, PROMPT_START.rstrip(b"\n"))
+        self.assertIs(self.verdict(), False)
+        self.assertEqual(self.state[str(path)][0], consumed)
+        self.assertNotIn(partial, b"")
+        self.append(path, b"\n")
+        self.assertIs(self.verdict(), True)
+
+    def test_truncated_log_is_reread(self):
+        path = self.write(PROMPT_START, OUTER_CLOSE, HEARTBEAT)
+        self.assertIs(self.verdict(), False)
+        self.write(PROMPT_START)
+        self.assertLess(os.path.getsize(path), self.state[str(path)][0])
+        self.assertIs(self.verdict(), True)
+
+    def test_newest_log_for_pid_wins(self):
+        self.write(PROMPT_START, OUTER_CLOSE, name="devin_20261014-050000_77.log")
+        self.write(PROMPT_START, name="devin_20261014-110000_77.log")
+        self.write(PROMPT_START, OUTER_CLOSE, name="devin_20261014-120000_78.log")
+        self.assertIs(self.verdict(), True)
+
+
+class DevinTurnActivity(unittest.TestCase):
+    def act(self, job, in_flight):
+        procs, children = table({40: proc(10, "devin"), 77: proc(40, "devin")})
+        with mock.patch.object(
+            helper, "devin_turn_in_flight", return_value=in_flight
+        ) as fn:
+            a = helper.job_activity(job, {}, procs, children, now=NOW, cache={})
+        return a, fn
+
+    def djob(self, updated_age=600, **extra):
+        j = {"_id": "d1", "backend": "devin", "state": "open", "_pid": 77,
+             "updatedAt": iso(NOW - updated_age)}
+        j.update(extra)
+        return j
+
+    def test_open_turn_is_working(self):
+        job = self.djob()
+        a, _ = self.act(job, True)
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+        self.assertEqual(helper.effective_state(job, a), "working")
+        self.assertIs(a["turn_open"], True)
+
+    def test_closed_turn_overrides_recent_update(self):
+        a, _ = self.act(self.djob(updated_age=0), False)
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+        self.assertIs(a["turn_open"], False)
+
+    def test_unknown_falls_back_to_recency(self):
+        a, _ = self.act(self.djob(updated_age=0), None)
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+        a, _ = self.act(self.djob(updated_age=600), None)
+        self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
+
+    def test_blocked_skips_log(self):
+        job = self.djob(state="blocked")
+        a, fn = self.act(job, True)
+        fn.assert_not_called()
+        self.assertEqual(helper.effective_state(job, a), "blocked")
+
+    def test_claude_job_skips_log(self):
+        procs, children = table({50: proc(10, "claude")})
+        job = {"_id": "job1", "state": "working", "updatedAt": iso(NOW)}
+        with mock.patch.object(helper, "devin_turn_in_flight") as fn:
+            helper.job_activity(job, {"job1": 50}, procs, children,
+                                now=NOW, cache={})
+        fn.assert_not_called()
+
+
 class EffectiveState(unittest.TestCase):
     def level(self, name, bg=0):
         return {"level": name, "bg_active": bg, "last_output": None,
