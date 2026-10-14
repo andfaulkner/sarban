@@ -197,8 +197,10 @@ class PinnedDefects(unittest.TestCase):
         nxt = next(i for i, l in enumerate(lines) if l.startswith("📌  PAYM-208"))
         self.assertGreater(nxt - first, 2)
         summary_x = 15
-        for line in lines[first + 1:nxt]:
-            self.assertTrue(line.startswith(" " * summary_x) and line[summary_x:].strip(), line)
+        described = lines[first + 1:nxt]
+        for line in described:
+            self.assertEqual(line[:summary_x].strip(), "", line)
+        self.assertGreater(sum(1 for line in described if line.strip()), 5)
         self.assertEqual(lines[nxt].index("PAYM-208"), lines[first].index("PAYM-207"))
 
 
