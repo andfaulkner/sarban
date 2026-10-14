@@ -65,9 +65,14 @@ Devin queued-messages placeholder:
                        send queued messages now" detaches the client like
                        the busy placeholder; the fake keeps running.
 
+Devin Claude-Code key emulation:
+
+18. devin-tmux-keys:   backslash + Enter inserts a newline instead of
+                       submitting; ? on an empty prompt opens /shortcuts.
+
 Startup capture:
 
-18. capture: the claude-attach scenarios leave startup captures (raw
+19. capture: the claude-attach scenarios leave startup captures (raw
              output, input timings, PTY-size meta) in a scratch dir; Devin
              sessions leave none.
 
@@ -608,6 +613,55 @@ def scenario_devin_tmux_queued_left():
         tenv.close()
 
 
+def scenario_devin_tmux_keys():
+    if not shutil.which("tmux"):
+        print("SKIP: tmux not installed")
+        return
+    tenv = TmuxEnv(busy=False)
+    tenv.env["FAKE_DEVIN_PROMPT_LINE"] = "1"
+    name = "devin-fake-session"
+    target = "=" + name + ":"
+
+    def pane():
+        return tenv.tmux("capture-pane", "-p", "-J", "-t", target).stdout
+
+    def last_prompt():
+        lines = [ln for ln in pane().splitlines() if ln.startswith("\u276d")]
+        return lines[-1] if lines else ""
+
+    try:
+        import shlex
+        inner = [sys.executable, str(SUPERVISOR), "--devin", "--tmux-detach",
+                 "--cwd", tenv.cwd, "--", *tenv.fake_cmd("fake-session")]
+        created = tenv.tmux("new-session", "-d", "-s", name, "-x", "100",
+                            "-y", "30",
+                            *sum((["-e", f"{k}={v}"] for k, v in tenv.env.items()), []),
+                            shlex.join(inner))
+        check("devin-tmux-keys: session created",
+              created.returncode == 0, created.stderr)
+        check("devin-tmux-keys: idle placeholder painted",
+              _wait_for(lambda: "Ask Devin" in last_prompt(), 10), last_prompt())
+        tenv.tmux("send-keys", "-t", target, "-l", "abc\\")
+        _wait_for(lambda: last_prompt().endswith("abc\\"), 5)
+        tenv.tmux("send-keys", "-t", target, "Enter")
+        check("devin-tmux-keys: backslash+Enter inserts a newline",
+              _wait_for(lambda: last_prompt() == "\u276d abc | ", 5), last_prompt())
+        check("devin-tmux-keys: nothing was submitted", "SUBMITTED" not in pane())
+        tenv.tmux("send-keys", "-t", target, "C-u")
+        tenv.tmux("send-keys", "-t", target, "BSpace")
+        check("devin-tmux-keys: prompt cleared",
+              _wait_for(lambda: "Ask Devin" in last_prompt(), 5), last_prompt())
+        tenv.tmux("send-keys", "-t", target, "-l", "?")
+        check("devin-tmux-keys: ? opens the shortcuts picker",
+              _wait_for(lambda: "Keyboard shortcuts" in pane(), 5), pane())
+        tenv.tmux("send-keys", "-t", target, "Escape")
+        check("devin-tmux-keys: Esc brings the placeholder back",
+              _wait_for(lambda: "Ask Devin" in last_prompt(), 5), last_prompt())
+        check("devin-tmux-keys: no literal ? typed", "?" not in last_prompt())
+    finally:
+        tenv.close()
+
+
 def scenario_devin_tmux_adopt():
     if not shutil.which("tmux"):
         print("SKIP: tmux not installed")
@@ -785,10 +839,11 @@ def main():
                scenario_devin_tmux_detach, scenario_devin_tmux_adopt,
                scenario_devin_tmux_stash,
                scenario_devin_tmux_paste_expand,
-               scenario_devin_tmux_queued_left):
+               scenario_devin_tmux_queued_left,
+               scenario_devin_tmux_keys):
         print(f"--- {fn.__name__} ---")
         fn()
-    # 18. capture: every claude-attach scenario above left a startup
+    # 19. capture: every claude-attach scenario above left a startup
     #     capture (raw output, input timings, PTY-size meta) in the scratch dir.
     captures = [n for n in os.listdir(CAPTURE_DIR) if n.endswith(".json")]
     check("capture: claude attach sessions wrote startup captures",
