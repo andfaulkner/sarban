@@ -5117,9 +5117,23 @@ TABS_Y = 1
 TABS_BASE_Y = 2
 MODELS_Y = 3
 MSG_Y = 4
-HEADER_Y = 5
-SEP_Y = 6
-ROWS_Y = 7
+# Jobs tab only: the sort / group boxes sit on the rule that marks the table.
+VIEW_TOP_Y = 5      # ╭──╮ tops of the boxes
+VIEW_Y = 6          # │ sort: age │ │ group: none │
+TABLE_TOP_Y = 7     # ─┴──┴─┴───┴─── rule above the table; box bases merge into it
+HEADER_Y = 8
+SEP_Y = 9
+ROWS_Y = 10
+
+
+class TableLayout(NamedTuple):
+    header_y: int
+    sep_y: int
+    rows_y: int
+
+
+JOBS_LAYOUT = TableLayout(HEADER_Y, SEP_Y, ROWS_Y)
+PLAIN_LAYOUT = TableLayout(5, 6, 7)   # PRs, Jira, zombie mode: no view block
 JIRA_CARD_LINES = 1 + _jira.JIRA_SUMMARY_LINES
 JIRA_FOOTER = (
     " 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  "
