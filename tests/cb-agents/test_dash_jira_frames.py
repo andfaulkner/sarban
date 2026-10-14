@@ -24,33 +24,40 @@ UPDATE = os.environ.get("UPDATE_GOLDEN") == "1"
 HT_MISSING = shutil.which("ht") is None
 SKIP_REASON = "ht not installed: brew install montanaflynn/tap/ht"
 
-ALL_SIZES = ("80x24", "60x24")
+MAIN_SIZES = ("80x24", "60x24")
+EXTRA_SIZES = ("120x40", "200x50", "40x24")
+NARROW_BELOW = 56
 
 
 class Step(NamedTuple):
     name: str
     keys: tuple
-    sizes: tuple = ALL_SIZES
+    sizes: tuple | None = MAIN_SIZES
     min_cl: int = 1
 
 
 class Scenario(NamedTuple):
     name: str
     cl: int
+    sizes: tuple
     steps: tuple
 
 
 STEPS = (
-    Step("01-landing", ()),
-    Step("02-cursor207", ("<Home>",)),
-    Step("03-collapsed", ("<Left>", "x"), min_cl=2),
-    Step("04-hscroll-last", ("x",) + ("<Right>",) * 8, min_cl=2),
-    Step("05-review-col", ("<Left>",) * 8 + ("<Right>",) * 3, min_cl=2),
+    Step("01-landing", (), sizes=None),
+    Step("02-cursor207", ("<Home>", "<Down>"), sizes=None),
+    Step("03-folded", ("<Left>",), min_cl=2),
+    Step("04-tab-groups", ("<Tab>",) * 3, min_cl=2),
+    Step("05-review-group", ("<Home>", "<Tab>", "<Tab>", "<Down>"), min_cl=2),
     Step("06-filter-nomatch", ("/", "nomatch", "<CR>"), sizes=("80x24",), min_cl=2),
     Step("07-help-p1", ("<Esc>", "?"), sizes=("80x24",), min_cl=2),
+    Step("08-expanded", ("<Esc>", "<Home>", "<Right>", "<Down>", "e"), sizes=("80x24",), min_cl=2),
 )
 
-SCENARIOS = tuple(Scenario("board", cl, tuple(s for s in STEPS if cl >= s.min_cl)) for cl in (1, 2))
+SCENARIOS = (
+    Scenario("board", 1, MAIN_SIZES + EXTRA_SIZES, tuple(s for s in STEPS if s.min_cl <= 1)),
+    Scenario("board", 2, MAIN_SIZES, STEPS),
+)
 
 
 def golden_path(frame_name: str) -> Path:
@@ -61,10 +68,11 @@ def capture_board(scenario: Scenario, size: str, fenv: hf.FrameEnv) -> dict:
     dash = hf.Dash(fenv, "%s-%s-cl%d" % (scenario.name, size, scenario.cl), size)
     frames = {}
     try:
-        if not dash.wait_synced(40):
+        narrow = int(size.split("x")[0]) < NARROW_BELOW
+        if not dash.wait_synced(40, marker="PAYM-207" if narrow else ""):
             raise RuntimeError("board never finished its first sync:\n" + dash.view())
         for step in scenario.steps:
-            if size not in step.sizes:
+            if size not in (step.sizes or scenario.sizes):
                 continue
             for key in step.keys:
                 dash.send(key)
@@ -95,7 +103,7 @@ class JiraFrameGoldens(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.frames = {}
-        jobs = [(sc, size) for sc in SCENARIOS for size in ALL_SIZES]
+        jobs = [(sc, size) for sc in SCENARIOS for size in sc.sizes]
         with ThreadPoolExecutor(max_workers=len(jobs)) as pool:
             for frames in pool.map(lambda j: cls.run_job(*j), jobs):
                 cls.frames.update(frames)
@@ -108,7 +116,7 @@ class JiraFrameGoldens(unittest.TestCase):
         seed = hf.Seed(root, state="ok", cl=scenario.cl)
         try:
             frames = capture_board(scenario, size, seed.frame_env)
-            if scenario.cl == 2 and size == ALL_SIZES[0]:
+            if scenario.cl == 2 and size == MAIN_SIZES[0]:
                 frames.update(capture_plain(seed.frame_env))
         finally:
             seed.stop()
