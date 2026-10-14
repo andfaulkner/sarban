@@ -35,6 +35,7 @@ with that job selected, the same as opening it from the table.
 """
 
 import argparse
+import contextlib
 import copy
 import curses
 import datetime
@@ -5400,10 +5401,12 @@ REQUESTED_BY_RE = re.compile(
     r"\*requested by\*:?[ \t]*<@(U[A-Z0-9]+)>", re.IGNORECASE
 )
 SLACK_REVIEWS_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-slack-reviews.json"
-SLACK_TOKEN_EXPIRED = (
-    "Claude Code Slack token expired — open claude, /mcp → reconnect slack"
-)
-SLACK_NO_TOKEN = "no SLACK_USER_TOKEN and no Claude Code Slack login (claude → /mcp)"
+SLACK_MCP_DEFAULT_SERVER = "plugin:slack:slack"
+SLACK_SIGNIN_HINT = "Settings › PRs › Slack sign-in"
+SLACK_TOKEN_EXPIRED = f"Claude Code Slack login expired — sign in again ({SLACK_SIGNIN_HINT})"
+SLACK_NO_TOKEN = f"not signed in to Slack — {SLACK_SIGNIN_HINT}"
+SLACK_APPS_URL = "https://api.slack.com/apps"
+SLACK_WINDOW_HINTS = ("slack.com",)
 
 
 def _first_line(exc, fallback, limit=80):
@@ -5468,18 +5471,32 @@ def _claude_credentials_json(runner=None, credentials_path=None):
         return ""
 
 
+def _claude_slack_entries(runner=None, credentials_path=None):
+    """Claude Code mcpOAuth entries for the Slack MCP server, with or without a token."""
+    try:
+        data = json.loads(_claude_credentials_json(runner, credentials_path))
+        return [v for v in (data.get("mcpOAuth") or {}).values()
+                if isinstance(v, dict) and v.get("serverUrl") == SLACK_MCP_URL]
+    except (ValueError, AttributeError):
+        return []
+
+
+def claude_slack_server_name(runner=None, credentials_path=None):
+    """Server name `claude mcp login` takes for Slack: the credentials entry's
+    serverName, else the Slack plugin's default."""
+    for entry in _claude_slack_entries(runner, credentials_path):
+        if entry.get("serverName"):
+            return entry["serverName"]
+    return SLACK_MCP_DEFAULT_SERVER
+
+
 def claude_code_slack_token(now=None, runner=None, credentials_path=None):
     """(token, err) from Claude Code's Slack MCP login. Read-only: never refreshes."""
     now = now or datetime.datetime.now(datetime.timezone.utc)
-    try:
-        data = json.loads(_claude_credentials_json(runner, credentials_path))
-        entries = [
-            v for v in (data.get("mcpOAuth") or {}).values()
-            if isinstance(v, dict) and v.get("serverUrl") == SLACK_MCP_URL
-            and v.get("accessToken")
-        ]
-    except (ValueError, AttributeError):
-        entries = []
+    entries = [
+        v for v in _claude_slack_entries(runner, credentials_path)
+        if v.get("accessToken")
+    ]
     if not entries:
         return "", SLACK_NO_TOKEN
     entries.sort(key=lambda v: not (v.get("expiresAt") or v.get("refreshToken")))
@@ -5499,6 +5516,25 @@ def slack_token(now=None):
     if token:
         return token, ""
     return claude_code_slack_token(now)
+
+
+def slack_token_source(now=None):
+    """Where the Slack token comes from: "env" (SLACK_USER_TOKEN exported in the shell),
+    "dotenv" (SLACK_USER_TOKEN in .env), "claude" (Claude Code login), "expired", or ""."""
+    if os.environ.get(_helper.SLACK_USER_TOKEN_KEY):
+        return "env"
+    if read_env_file(workspace_env_path()).get(_helper.SLACK_USER_TOKEN_KEY):
+        return "dotenv"
+    token, err = claude_code_slack_token(now)
+    if token:
+        return "claude"
+    return "expired" if err == SLACK_TOKEN_EXPIRED else ""
+
+
+SLACK_SOURCE_LABELS = {
+    "env": "SLACK_USER_TOKEN (shell env)", "dotenv": "SLACK_USER_TOKEN (.env)",
+    "claude": "Claude Code login", "expired": "Claude Code login expired", "": "not signed in",
+}
 
 
 def slack_reviews_cache_path():
@@ -5580,6 +5616,17 @@ def slack_api_get(method, params, token, timeout=15):
     )
     with urllib.request.urlopen(req, timeout=timeout) as resp:
         return json.loads(resp.read().decode("utf-8"))
+
+
+def slack_whoami(token, api_get=slack_api_get):
+    """(label, err): "@user (team)" from auth.test, else the Slack error."""
+    try:
+        data = api_get("auth.test", {}, token)
+    except Exception as exc:  # noqa: BLE001 - network/URL errors become a status line
+        return "", _first_line(exc, "slack unreachable")
+    if not data.get("ok"):
+        return "", str(data.get("error") or "slack error")
+    return f"@{data.get('user') or '?'} ({data.get('team') or '?'})", ""
 
 
 def parse_review_request(text):
@@ -12287,20 +12334,28 @@ class Dashboard:
             return
         self._run_foreground(cmd, select_token)
 
-    def _run_foreground(self, cmd, select_token):
-        """Suspend curses, run a shell command, then reload and re-select."""
+    @contextlib.contextmanager
+    def _terminal_released(self):
+        """Hand the tty to a foreground child, then restore curses state."""
         curses.def_prog_mode()
         curses.endwin()
         try:
-            subprocess.run(cmd, shell=True)
-        except (subprocess.SubprocessError, FileNotFoundError):
-            pass
-        curses.reset_prog_mode()
-        self.scr.keypad(True)
-        curses.curs_set(0)
-        self.scr.timeout(100)
-        self._enable_mouse()
-        self._enable_bracketed_paste()
+            yield
+        finally:
+            curses.reset_prog_mode()
+            self.scr.keypad(True)
+            curses.curs_set(0)
+            self.scr.timeout(100)
+            self._enable_mouse()
+            self._enable_bracketed_paste()
+
+    def _run_foreground(self, cmd, select_token):
+        """Suspend curses, run a shell command, then reload and re-select."""
+        with self._terminal_released():
+            try:
+                subprocess.run(cmd, shell=True)
+            except (subprocess.SubprocessError, FileNotFoundError):
+                pass
         self.reload(force_devin=True)
         self._select_by_id(select_token)
 
@@ -16814,6 +16869,7 @@ class Dashboard:
     # ── Settings menu ──────────────────────────────────────────────────
 
     def _action_settings(self):
+        self._slack_signin_status = None
         SECTIONS = [
             ("General", [
                 ("Username (GitHub / Slack handle)", self._settings_username,
@@ -16844,6 +16900,8 @@ class Dashboard:
                  self._settings_devin_model_value),
             ]),
             ("PRs", [
+                ("Slack sign-in (Claude Code login / SLACK_USER_TOKEN in .env)",
+                 self._settings_slack_signin, self._settings_slack_signin_value),
                 ("Slack review channels", self._settings_review_channels,
                  self._settings_review_channels_value),
                 ("Min PR link confidence", self._settings_pr_confidence),
