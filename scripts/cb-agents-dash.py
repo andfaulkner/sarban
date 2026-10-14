@@ -16045,6 +16045,14 @@ class Dashboard:
                 ("Name column: given name / original prompt",
                  self._settings_name_display, self._settings_name_display_value),
             ]),
+            ("Model", [
+                ("Claude Code model", self._settings_claude_model,
+                 self._settings_claude_model_value),
+                ("Claude Code effort level", self._settings_claude_effort,
+                 self._settings_claude_effort_value),
+                ("Devin model", self._settings_devin_model,
+                 self._settings_devin_model_value),
+            ]),
             ("PRs", [
                 ("Min PR link confidence", self._settings_pr_confidence),
                 ("Repo abbreviations", self._settings_repo_abbrevs),
