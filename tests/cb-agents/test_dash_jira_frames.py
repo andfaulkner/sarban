@@ -142,11 +142,15 @@ class PinnedDefects(unittest.TestCase):
             self.skipTest("golden %s not generated" % name)
         return path.read_text()
 
-    def test_d1_current_row_has_no_job_count(self):
+    def test_d1_current_row_keeps_job_count_over_long_pr_label(self):
         lines = self.frame("board__80x24__cl2__02-cursor207.txt").splitlines()
         row = next(l for l in lines if "PAYM-207" in l)
-        self.assertIn("🔥 PAYM-207 ✹ B ◷    12d", row)
-        self.assertNotIn("⚙2", row)
+        self.assertIn("🔥 PAYM-207 ⚙2", row)
+        self.assertNotIn("MPW#547", row)
+
+    def test_d3_no_orphan_links_row(self):
+        for path in sorted(GOLDEN_DIR.glob("board__*__cl2__*.txt")):
+            self.assertNotIn("(no PRs or jobs)", path.read_text(), path.name)
 
     def test_d4_scroll_marker_overwrites_first_letter(self):
         lines = self.frame("board__80x24__cl2__04-hscroll-last.txt").splitlines()
