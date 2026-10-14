@@ -198,27 +198,27 @@ class FakeMouseDash:
         return False
 
 
-class TitleClickTests(unittest.TestCase):
+class GroupLabelClickTests(unittest.TestCase):
     click = curses.BUTTON1_CLICKED
 
     def test_click_inside_opens(self):
         d = FakeMouseDash((30, 40))
-        d._on_mouse(32, 0, self.click)
+        d._on_mouse(32, dash.TABS_Y, self.click)
         d.picked.assert_called_once()
 
     def test_click_outside_ignored(self):
         d = FakeMouseDash((30, 40))
-        d._on_mouse(45, 0, self.click)
+        d._on_mouse(45, dash.TABS_Y, self.click)
         d.picked.assert_not_called()
 
     def test_prs_tab_ignored(self):
         d = FakeMouseDash((30, 40), tab=dash.TAB_PRS)
-        d._on_mouse(32, 0, self.click)
+        d._on_mouse(32, dash.TABS_Y, self.click)
         d.picked.assert_not_called()
 
     def test_no_span_ignored(self):
         d = FakeMouseDash(None)
-        d._on_mouse(32, 0, self.click)
+        d._on_mouse(32, dash.TABS_Y, self.click)
         d.picked.assert_not_called()
 
     def test_header_click_still_sorts(self):

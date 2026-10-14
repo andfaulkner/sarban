@@ -38,6 +38,7 @@ Models and effort
 Top bar
 - [x] Sort / group / auto options moved from the title row to the tabs row, freeing the title row for RAM and model info [f323fd4]; title-row and tabs-row click targets (top bar items, group label, Jira sort) re-routed after the move, and clicks on those rows no longer fall through to the Jira board body [a8b1af3, 419d4b8, 0e440cb, 8467266, 804d002]
 - [x] Top bar items are keyboard-reachable: ↑ from the first job row focuses the first item, ←/→ move between items, Enter opens that item's picker, Esc / ↓ / `q` return to the table; click handling and the focus list share one `_topbar_items` tuple [69e1019, de7b8d6, 5a60ea7, 58b4f53, 2b06ffd, c41b78d]
+- [x] Model info (Claude model / effort / rate limits, Devin model) moved from the title row to its own row directly under it (`MODELS_Y = 1`); tabs, message, header, separator and job rows each shift down one line; top-bar clicks are routed by `MODELS_Y` on every tab, title-row clicks are inert
 
 Hotkeys
 - [x] `?` hotkey shows all keyboard shortcuts in a full-screen overlay (any key dismisses)
