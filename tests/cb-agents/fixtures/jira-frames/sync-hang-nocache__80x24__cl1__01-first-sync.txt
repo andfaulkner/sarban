@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  syncing…  auto:120s
+─┴────────┴─┴───────┴─╯        ╰─ No tickets ───────── RAM: … used ─
+
+
+
+
+ Syncing your tickets… Ns
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ r=sync  S=settings  q=quit  ?=help

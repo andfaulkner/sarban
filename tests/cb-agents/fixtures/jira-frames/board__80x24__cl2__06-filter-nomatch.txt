@@ -5,7 +5,7 @@
  filter: nomatch
 
 
- No tickets match
+ No tickets match — Esc clears the filter
 
 
 

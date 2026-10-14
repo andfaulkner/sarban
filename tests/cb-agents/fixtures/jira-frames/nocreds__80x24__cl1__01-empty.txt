@@ -1,0 +1,24 @@
+ ╭────────╮ ╭───────╮ ╭────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  not synced  auto:120s
+─┴────────┴─┴───────┴─╯        ╰─ No tickets ───────── RAM: … used ─
+
+
+
+
+ No Jira credentials — press Enter to set JIRA_EMAIL / JIRA_API_TOKEN
+ (saved to .env)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+ Enter=set credentials  S=settings  q=quit  ?=help
