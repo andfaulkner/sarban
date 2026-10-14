@@ -57,7 +57,7 @@ The agent dashboard (`./cb agents`, `./cb agents-cli`, `./cb bg`) is workspace c
 | `scripts/cb-agents-helper.py` | `list`/`tag`/`archive`/`restore`/`prompts`/`rename`/`zombies`/`pins`/`doctor`/`pause`/`resume`, Devin session primitives, jobs/sidecar/pins/groups I/O |
 | `scripts/cb-agents-dash.py` | Curses TUI (`./cb agents`, `--open <id>`) |
 | `scripts/cb-agents-jira.py` | Curses-free Jira data layer for the Jira tab: REST v2 client, status → column map, board, cache + sync; `./cb jira` renders it |
-| `scripts/cb-agents-attach.py` | PTY/tmux supervisor that opens a job and routes ← back to the dashboard; for Devin also emulates Ctrl-S prompt stash and Claude Code's paste-again-to-expand |
+| `scripts/cb-agents-attach.py` | PTY/tmux supervisor that opens a job and routes ← back to the dashboard; for Devin also emulates Ctrl-S prompt stash and Claude Code's paste-again-to-expand (re-typed as paced, chunked pastes); a queued-messages prompt counts as busy for ← |
 | `scripts/cb-agents-stash-editor.sh` | Devin's `VISUAL`/`EDITOR` inside cb-agents; serves the Ctrl-S prompt stash emulated by `cb-agents-attach.py` |
 | `scripts/cb-agents-devin-statusline.py` | tmux status line for Devin sessions (reads Devin's local `sessions.db`) |
 | `scripts/cb-agents-tmux.conf` | tmux config for the hosting session |
