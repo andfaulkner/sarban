@@ -4654,31 +4654,36 @@ CLAUDE_MODEL_IDS = [m[0] for m in CLAUDE_MODELS]
 # Devin model families from `devin models list`. Each entry is (slug, display).
 # The picker is fuzzy-searchable so listing all families is fine.
 FUSION_PRIMARY = [
-    ("claude-fable-5-1", "Claude Fable 5.1"),
-    ("claude-opus-5-5", "Claude Opus 5.5"),
-    ("claude-opus-5", "Claude Opus 5"),
-    ("claude-sonnet-5-5", "Claude Sonnet 5.5"),
+    ("claude-sonnet-5-5", "Sonnet 5.5"),
+    ("claude-opus-5-5", "Opus 5.5"),
+    ("claude-opus-5", "Opus 5"),
+    ("claude-fable-5-1", "Fable 5.1"),
     ("gpt-6-astra", "GPT-6 Astra"),
-    ("gpt-6-sol", "GPT-6 Sol"),
     ("gpt-6-1-sol", "GPT-6.1 Sol"),
+    ("gpt-6-sol", "GPT-6 Sol"),
     ("gpt-5-6-sol", "GPT-5.6 Sol"),
 ]
 
-FUSION_EFFORTS = ["low", "medium", "high", "xhigh", "max"]
-FUSION_FAST = [False, True]
+FUSION_EFFORTS = [
+    ("low", "Low"),
+    ("medium", "Medium"),
+    ("high", "High"),
+    ("xhigh", "XHigh"),
+    ("max", "Max"),
+]
 
 FUSION_SIDEKICK = [
-    ("swe-2-medium", "SWE-2 Medium"),
+    ("claude-sonnet-5-5-medium", "Sonnet 5.5"),
+    ("swe-2-medium", "SWE-2"),
     ("swe-2-high", "SWE-2 High"),
-    ("claude-haiku-5-5-medium", "Claude Haiku 5.5 Medium"),
-    ("claude-sonnet-5-5-medium", "Claude Sonnet 5.5 Medium"),
-    ("glm-5-2", "GLM-5.2 High"),
-    ("gpt-5-6-luna-high", "GPT-5.6 Luna High"),
-    ("gpt-5-6-luna-high-priority", "GPT-5.6 Luna High Fast"),
-    ("gpt-5-6-sol-high", "GPT-5.6 Sol High"),
-    ("gpt-5-6-sol-high-priority", "GPT-5.6 Sol High Fast"),
-    ("gpt-6-luna-high", "GPT-6 Luna High"),
-    ("gpt-6-luna-high-priority", "GPT-6 Luna High Fast"),
+    ("claude-haiku-5-5-medium", "Haiku 5.5"),
+    ("glm-5-2", "GLM-5.2"),
+    ("gpt-6-luna-high", "GPT-6 Luna"),
+    ("gpt-6-luna-high-priority", "GPT-6 Luna Fast"),
+    ("gpt-5-6-luna-high", "GPT-5.6 Luna"),
+    ("gpt-5-6-luna-high-priority", "GPT-5.6 Luna Fast"),
+    ("gpt-5-6-sol-high", "GPT-5.6 Sol"),
+    ("gpt-5-6-sol-high-priority", "GPT-5.6 Sol Fast"),
 ]
 
 DEVIN_MODELS = [
