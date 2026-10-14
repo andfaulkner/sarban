@@ -500,7 +500,7 @@ DEVIN_PASTE_MAX_BYTES = 4_194_304
 DEVIN_BACKSPACE = b"\x7f"
 DEVIN_ENTER = b"\r"
 DEVIN_HELP_KEY = b"?"
-DEVIN_SHORTCUTS_CMD = b"/shortcuts\r"
+DEVIN_SHORTCUTS_CMD = b"/shortcuts"
 PASTED_CHIP_RE = re.compile(
     r"\[Pasted text #\d+ (?:\+\d+ lines|\(\d+ chars\))\]$")
 # Ctrl-U/Backspace then Ctrl-K/Delete, repeated, empty a prompt wherever the
@@ -879,8 +879,10 @@ class DevinGate:
 
     def _on_keys(self, data, now):
         data = self._newline_for_backslash_enter(data)
-        # Claude Code's `?` opens shortcuts help; Devin's is /shortcuts
+        # Claude Code's `?` opens shortcuts help; Devin's is /shortcuts, and
+        # its slash-command popup swallows an Enter sent in the same write
         if data == DEVIN_HELP_KEY and self._is_empty_prompt():
+            self._schedule_typing([DEVIN_ENTER], now)
             return [("send", DEVIN_SHORTCUTS_CMD)]
         if self.stash_dir is not None and self.screen is not None:
             key = data.find(DEVIN_STASH_KEY)

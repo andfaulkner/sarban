@@ -1150,8 +1150,11 @@ class DevinGateKeysTest(unittest.TestCase):
 
     def test_question_mark_on_empty_prompt_opens_shortcuts(self):
         for line in (IDLE_LINE, BUSY_LINE):
-            self.assertEqual(self._gate(line).on_input(b"?", 1.0),
-                             [("send", b"/shortcuts\r")])
+            gate = self._gate(line)
+            self.assertEqual(gate.on_input(b"?", 1.0), [("send", b"/shortcuts")])
+            self.assertEqual(list(gate.typing), [b"\r"])
+            self.assertEqual(gate.on_tick(1.02), [])
+            self.assertEqual(gate.on_tick(1.04), [("send", b"\r")])
 
     def test_question_mark_elsewhere_is_forwarded(self):
         self.assertEqual(self._gate().on_input(b"?", 1.0), [("send", b"?")])
