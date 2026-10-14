@@ -126,6 +126,7 @@ class GroupModePickerNavTests(ColorPairPatched):
     def pick(self, keys, esc="", group_idx=0):
         d = _modal_dash(keys, esc)
         d.pinned_group_modes = []
+        d.pinned_sort_modes = []
         d.group_idx = group_idx
         chosen = []
         d._set_group_mode = chosen.append

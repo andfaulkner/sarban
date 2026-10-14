@@ -35,6 +35,7 @@ def _run_settings(keys, size=(40, 100), esc=""):
     d._read_escape_seq = lambda: esc
     d.consumed = []
     d.pinned_group_modes = []
+    d.pinned_sort_modes = []
 
     it = iter(keys)
 
@@ -54,6 +55,10 @@ def _run_settings(keys, size=(40, 100), esc=""):
     d._settings_claude_model_value = lambda: "x"
     d._settings_jira_notify = lambda: calls.append("jira_notify")
     d._settings_group_clustering = lambda: calls.append("clustering")
+    d._settings_devin_model = lambda: calls.append("devin_model")
+    d._settings_devin_model_value = lambda: "x"
+    d._settings_sort_cycle = lambda: calls.append("sort_cycle")
+    d._settings_group_cycle = lambda: calls.append("group_cycle")
     d._settings_review_channels = lambda: calls.append("review_channels")
     d._settings_review_channels_value = lambda: "none"
     d._settings_jira_credentials = lambda: calls.append("jira_credentials")
@@ -185,7 +190,7 @@ class SettingsMenuTests(unittest.TestCase):
     def test_short_terminal_scrolls_selected_item_into_view(self):
         # 20 rows: the menu is taller than the screen. Every highlighted row
         # must land above the footer, and the last item must be reachable.
-        downs = [curses.KEY_DOWN] * 25
+        downs = [curses.KEY_DOWN] * 26
         _run_settings(downs + [27], size=(20, 100))
         d = _run_settings.last
         highlighted = [
@@ -196,7 +201,7 @@ class SettingsMenuTests(unittest.TestCase):
         self.assertTrue(all(y < 19 for y, _ in highlighted), highlighted)
         self.assertIn("Notify on watched/pinned ticket changes", highlighted[-1][1])
         # scrolling back up brings the first item back on screen
-        _run_settings(downs + [curses.KEY_UP] * 25 + [27], size=(20, 100))
+        _run_settings(downs + [curses.KEY_UP] * 26 + [27], size=(20, 100))
         d = _run_settings.last
         last_hl = [
             c.args[2] for c in d.scr.addnstr.call_args_list
@@ -223,18 +228,18 @@ class SettingsMenuTests(unittest.TestCase):
     def test_shift_arrows_move_by_five_and_clamp(self):
         keys = [curses.KEY_SF, 10, curses.KEY_SR, 10, curses.KEY_SR, 10, 27]
         calls, _ = _run_settings(keys)
-        self.assertEqual(calls, ["clustering", "username", "username"])
+        self.assertEqual(calls, ["group_cycle", "username", "username"])
         calls, _ = _run_settings([curses.KEY_SF] * 10 + [10, 27])
         self.assertEqual(calls, ["jira_notify"])
 
     def test_shift_arrow_escape_sequence_is_decoded(self):
         calls, _ = _run_settings([27, 10, ord("q")], esc="[1;2B")
-        self.assertEqual(calls, ["clustering"])
+        self.assertEqual(calls, ["group_cycle"])
 
     def test_page_down_and_up_move_one_screen(self):
         keys = [curses.KEY_NPAGE, 10, curses.KEY_PPAGE, 10, 27]
         calls, _ = _run_settings(keys, size=(20, 100))
-        self.assertEqual(calls, ["review_channels", "username"])
+        self.assertEqual(calls, ["devin_model", "username"])
         calls, _ = _run_settings([curses.KEY_NPAGE] * 5 + [10, 27], size=(20, 100))
         self.assertEqual(calls, ["jira_notify"])
 
@@ -266,6 +271,7 @@ class SettingsMenuTests(unittest.TestCase):
         d._read_escape_seq = lambda: ""
         d.flash_msg = ""
         d.pinned_group_modes = []
+        d.pinned_sort_modes = []
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
         state = {"mode": "normal"}
         d._settings_editor_mode_value = lambda: state["mode"]
@@ -276,13 +282,13 @@ class SettingsMenuTests(unittest.TestCase):
             state["mode"] = "vim"
 
         d._settings_editor_mode = toggle
-        keys = [curses.KEY_DOWN] * 6 + [10, ord("q")]
+        keys = [curses.KEY_DOWN] * 7 + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertEqual(toggled, [1])
-        row = 10
+        row = 11
         values = [t for y, t in drawn if y == row and t in ("normal", "vim")]
         # drawn once per repaint: every keypress repaints, the toggle repaints too
         self.assertEqual(values[0], "normal")
@@ -296,9 +302,10 @@ class SettingsMenuTests(unittest.TestCase):
         d._read_escape_seq = lambda: ""
         d.flash_msg = ""
         d.pinned_group_modes = []
+        d.pinned_sort_modes = []
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
         d._settings_editor_mode_value = lambda: "normal"
-        keys = [curses.KEY_DOWN] * 7 + [10, ord("q")]
+        keys = [curses.KEY_DOWN] * 8 + [10, ord("q")]
         it = iter(keys)
         d._getch = lambda: next(it)
         with tempfile.TemporaryDirectory() as tmp:
@@ -307,7 +314,7 @@ class SettingsMenuTests(unittest.TestCase):
                     mock.patch.object(dash.curses, "color_pair", return_value=0):
                 d._action_settings()
             self.assertTrue(json.loads(prefs.read_text())["open_new_jobs"])
-        row = 11
+        row = 12
         values = [t for y, t in drawn if y == row and t in ("on", "off")]
         self.assertEqual(values[0], "off")
         self.assertEqual(values[-1], "on")
@@ -327,11 +334,11 @@ class SettingsMenuTests(unittest.TestCase):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertIn((3, "── General ──"), drawn)
-        self.assertIn((19, "── PRs ──"), drawn)
-        self.assertIn((20, " Slack review channels "), drawn)
-        self.assertIn((21, " Min PR link confidence "), drawn)
-        self.assertIn((24, "── Jira ──"), drawn)
-        self.assertIn((26, " Columns "), drawn)
+        self.assertIn((20, "── PRs ──"), drawn)
+        self.assertIn((21, " Slack review channels "), drawn)
+        self.assertIn((22, " Min PR link confidence "), drawn)
+        self.assertIn((25, "── Jira ──"), drawn)
+        self.assertIn((27, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
 
 
@@ -479,6 +486,47 @@ class GroupClusteringToggleTests(unittest.TestCase):
         self.assertFalse(d.group_clustering)
         self.assertEqual(d.sort_idx, dash.SORT_MODES.index("group"))
         d._persist_view_mode.assert_not_called()
+
+
+class SortCycleSettingsTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.prefs = Path(self.tmp.name) / "prefs.json"
+        for p in (
+            mock.patch.object(dash.curses, "color_pair", return_value=0),
+            mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_screen(self, keys, pinned=()):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        d._read_escape_seq = lambda: ""
+        it = iter(keys)
+        d._getch = lambda: next(it)
+        d.pinned_sort_modes = list(pinned)
+        d._settings_sort_cycle()
+        return d
+
+    def test_space_pins_mode_and_persists(self):
+        d = self.run_screen([curses.KEY_DOWN, 10, 27])
+        self.assertEqual(d.pinned_sort_modes, ["name"])
+        self.assertEqual(json.loads(self.prefs.read_text())["pinned_sort_modes"], ["name"])
+
+    def test_toggle_again_clears(self):
+        d = self.run_screen([curses.KEY_DOWN, 10, 10, 27])
+        self.assertEqual(d.pinned_sort_modes, [])
+        self.assertEqual(json.loads(self.prefs.read_text())["pinned_sort_modes"], [])
+
+    def test_value_summary(self):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.pinned_sort_modes = []
+        self.assertEqual(d._settings_sort_cycle_value(), "all")
+        d.pinned_sort_modes = ["age", "date"]
+        self.assertEqual(d._settings_sort_cycle_value(), "age, date")
 
 
 if __name__ == "__main__":

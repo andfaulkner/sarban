@@ -4242,11 +4242,50 @@ def sort_modes_for(show_group):
     return list(SORT_MODES) if show_group else [m for m in SORT_MODES if m != "group"]
 
 
-def next_sort_mode(current, show_group):
-    modes = sort_modes_for(show_group)
+def _load_pinned_sort_modes(prefs=None):
+    """Pinned sort modes, in pin order."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("pinned_sort_modes", [])
+    if not isinstance(stored, list):
+        return []
+    modes = []
+    for m in stored:
+        if isinstance(m, str) and m in SORT_MODES and m not in modes:
+            modes.append(m)
+    return modes
+
+
+def _save_pinned_sort_modes(modes):
+    prefs = _load_dash_prefs()
+    prefs["pinned_sort_modes"] = list(modes)
+    _save_dash_prefs(prefs)
+
+
+def sort_mode_cycle(pinned, show_group):
+    """Modes s/Tab step through: the pinned ones still offered (group needs the Group column), else every offered mode."""
+    offered = sort_modes_for(show_group)
+    cycle = [m for m in pinned if m in offered]
+    return cycle or offered
+
+
+def sort_cycle_summary(pinned):
+    """Settings-menu value: "all" when nothing is pinned, else the s/Tab cycle in order."""
+    return "all" if not pinned else ", ".join(pinned)
+
+
+def next_sort_mode(current, show_group, pinned=()):
+    modes = sort_mode_cycle(pinned, show_group)
     if current not in modes:
         return modes[0]
     return modes[(modes.index(current) + 1) % len(modes)]
+
+
+def sort_picker_entries(pinned, show_group):
+    """(mode, is_pinned) rows: pinned first in pin order, then the rest — only modes on offer."""
+    offered = sort_modes_for(show_group)
+    head = [m for m in pinned if m in offered]
+    return [(m, True) for m in head] + [(m, False) for m in offered if m not in head]
 
 
 def _save_view_mode(sort_key, group_mode):
@@ -7077,6 +7116,7 @@ class Dashboard:
     group_picker_sort = "created"
     action_menu_sort = "menu"
     pinned_group_modes = ()
+    pinned_sort_modes = ()
     _claude_model_span = None
     _effort_span = None
     _devin_model_span = None
@@ -7188,6 +7228,7 @@ class Dashboard:
         self.sort_idx = SORT_MODES.index(sort_key)
         self.group_idx = GROUP_MODES.index(group_mode)
         self.pinned_group_modes = _load_pinned_group_modes()
+        self.pinned_sort_modes = _load_pinned_sort_modes()
         self.group_clustering = _load_group_clustering()
         self.action_menu_sort = _load_action_menu_sort()
         self.open_new_jobs = _load_open_new_jobs()
@@ -11084,7 +11125,10 @@ class Dashboard:
             self.search = ""
         elif ch == ord("s") or ch == 9:  # Tab
             self.sort_idx = SORT_MODES.index(
-                next_sort_mode(SORT_MODES[self.sort_idx], self._show_group_column())
+                next_sort_mode(
+                    SORT_MODES[self.sort_idx], self._show_group_column(),
+                    self.pinned_sort_modes,
+                )
             )
             self._persist_view_mode()
             self._rebuild_rows()
@@ -15884,8 +15928,8 @@ class Dashboard:
             ("/ or f", "Search / filter by name, category, state, PR label (-word excludes)"),
             ("", "pr:none / pr:any / pr:MF#234 / pr:mfd-core#12 / pr:#234 / pr:<text> narrows by linked PR; the rest of the query is fuzzy text"),
             ("", "jira:none / jira:any / jira:PAYM-17456 / jira:PAYM narrows by linked Jira ticket (name, prompt, branch or L on the Jira tab)"),
-            ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown)"),
-            ("↑ (at top row) / click the sort box", "Sort-by picker: choose date, name, category, state, age, run, mem, prs, group, manual"),
+            ("s or Tab", "Cycle sort (or click a column header; PRs sorts by first linked PR; Group is offered only while the Group column is shown) — all modes, or just your ★ pinned ones when any are pinned (Settings, or p in the Sort-by picker)"),
+            ("↑ (at top row) / click the sort box", "Sort-by picker: choose date, name, category, state, age, run, mem, prs, group, manual; p pins a favourite (remembered)"),
             ("g", "Cycle grouping (all modes, or just your ★ pinned ones plus none when any are pinned) — set in Settings or by pinning in the Group-by picker"),
             ("b / click the group box", "Group-by picker: choose chain, pr, category, date, state; p pins a favourite (remembered)"),
             ("", "pr: one collapsible header per linked PR (open jobs first), jobs without a PR under \"No PR\"; collapsed headers are remembered"),
@@ -16777,6 +16821,8 @@ class Dashboard:
                 ("Customize tag colours", self._settings_tag_colours),
                 ("Customize tag icons", self._settings_tag_icons),
                 ("Hide/show columns", self._settings_columns),
+                ("Sort modes in s/Tab cycle", self._settings_sort_cycle,
+                 self._settings_sort_cycle_value),
                 ("Grouping modes in g cycle", self._settings_group_cycle,
                  self._settings_group_cycle_value),
                 ("Cluster jobs by their group", self._settings_group_clustering,
@@ -17064,7 +17110,10 @@ class Dashboard:
         self.flash_msg = f"Sorted by {mode}"
 
     def _action_pick_sort_mode(self):
-        modes = sort_modes_for(self._show_group_column())
+        pinned = list(self.pinned_sort_modes)
+        show_group = self._show_group_column()
+        entries = sort_picker_entries(pinned, show_group)
+        modes = [m for m, _ in entries]
         current = SORT_MODES[self.sort_idx]
         sel = modes.index(current) if current in modes else 0
         click_mask = (
@@ -17078,21 +17127,32 @@ class Dashboard:
             h, w = self.scr.getmaxyx()
             self._safe_addstr(0, 0, " Sort by", curses.A_BOLD)
             self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            y = 3
             row_of = {}
-            for i, mode in enumerate(modes):
-                y = 3 + i
+            n_pinned = len([1 for _, p in entries if p])
+            for i, (mode, is_pinned) in enumerate(entries):
+                if n_pinned and i == 0:
+                    self._safe_addstr(y, 2, "── Pinned ──", dim)
+                    y += 1
+                elif n_pinned and i == n_pinned:
+                    self._safe_addstr(y, 2, "── All ──", dim)
+                    y += 1
                 row_of[y] = i
                 hotkey = str(i + 1) if i < 9 else "0"
-                label = f" {hotkey}: {mode:<9} "
+                label = f" {hotkey}:{'★' if is_pinned else ' '} {mode:<9} "
                 self._safe_addstr(y, 2, label, curses.A_REVERSE if i == sel else 0)
                 x = 2 + len(label) + 1
                 desc = SORT_MODE_DESCRIPTIONS[mode]
                 self._safe_addstr(y, x, desc, dim)
                 if mode == current:
                     self._safe_addstr(y, x + len(desc), " ◂ current", dim)
+                y += 1
+            self._safe_addstr(
+                h - 2, 0, " ★ pinned modes are what s/Tab cycle through", dim
+            )
             self._safe_addstr(
                 h - 1, 0,
-                " ↑/↓=move  Enter=sort by  1-9/0=pick  Esc/q=cancel",
+                " ↑/↓=move  Enter=sort by  1-9/0=pick  p=pin/unpin  Esc/q=cancel",
                 dim,
             )
             self.scr.refresh()
@@ -17126,6 +17186,17 @@ class Dashboard:
                 if idx < len(modes):
                     self._set_sort_mode(modes[idx])
                     return
+            elif ch in (ord("p"), ord("t"), ord("*")):
+                mode = modes[sel]
+                if mode in pinned:
+                    pinned.remove(mode)
+                else:
+                    pinned.append(mode)
+                self.pinned_sort_modes = pinned
+                _save_pinned_sort_modes(pinned)
+                entries = sort_picker_entries(pinned, show_group)
+                modes = [m for m, _ in entries]
+                sel = modes.index(mode)
             elif ch == ord("q"):
                 return
 
@@ -18053,6 +18124,60 @@ class Dashboard:
                     self._persist_view_mode()
             elif ch == ord("q"):
                 self._rebuild_rows()
+                return
+
+    def _settings_sort_cycle_value(self):
+        return sort_cycle_summary(self.pinned_sort_modes)
+
+    def _settings_sort_cycle(self):
+        sel = 0
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Sort modes in s/Tab cycle", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            for i, mode in enumerate(SORT_MODES):
+                mark = "✓" if mode in self.pinned_sort_modes else " "
+                attr = curses.A_REVERSE if i == sel else 0
+                label = f" [{mark}] {mode:<9} "
+                self._safe_addstr(3 + i, 2, label, attr)
+                self._safe_addstr(
+                    3 + i, 2 + len(label), SORT_MODE_DESCRIPTIONS[mode], curses.A_DIM
+                )
+            self._safe_addstr(
+                h - 2, 0,
+                " Nothing checked = s/Tab cycles through every mode. "
+                "Same as ★ pins in the Sort-by picker.",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=navigate  Space/Enter=toggle  Esc/q=back",
+                curses.color_pair(C_DIM) | curses.A_DIM,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_escape_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if (nav := menu_nav(ch, sel, len(SORT_MODES), len(SORT_MODES))) is not None:
+                sel = nav
+            elif ch in (ord(" "), 10, curses.KEY_ENTER):
+                mode = SORT_MODES[sel]
+                pinned = list(self.pinned_sort_modes)
+                if mode in pinned:
+                    pinned.remove(mode)
+                else:
+                    pinned.append(mode)
+                self.pinned_sort_modes = pinned
+                _save_pinned_sort_modes(pinned)
+            elif ch == ord("q"):
                 return
 
     def _settings_group_cycle_value(self):
