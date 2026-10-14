@@ -75,6 +75,7 @@ New jobs
 - [x] Strip `[TAG]` prefixes from the prompt sent to Claude but keep them in the job name - e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`
 - [x] `Ctrl-Y` copies the whole prompt to the clipboard and mouse reporting is disabled while the job prompt editor is open so terminal drag-select works [c249155]
 - [x] Unicode paste/typing in the prompt editor - reassemble UTF-8 bytes from curses and lay out text by display width so wide chars wrap and move the cursor correctly [2c2fca5]
+- [x] Shift-Enter stopped inserting a newline in iTerm2 ≥ 3.5 (it only tells Shift-Enter from Enter under the kitty keyboard protocol): the editor pushes kitty keys flag 1 (`CSI > 1 u`) while open, pops it around sub-pickers and on exit, and accepts `CSI 13;2u` next to the legacy encodings; Alt-only chords (`[98;3u`, modifyOtherKeys) decode via `decode_alt_key` so ⌥←/⌥→ and ⌥-Backspace keep working, and kitty lone-Esc / CSI-u keys are handled before vim / editor dispatch so Ctrl- and Shift-Space work too. Tests: `test_dash_editor_keys.py` [1e973b6, 28e44a0, 5a6e463, 4660164, 2dddece]
 
 Notifications
 - [x] Notification click opens a new TAB in the current iTerm2 window (via notification-open-job.sh + the ~/.local/bin/claude wrapper), and closes the throwaway window Claude Code opens
