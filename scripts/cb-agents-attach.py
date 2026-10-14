@@ -607,7 +607,13 @@ class DevinGate:
         detach=False,
         shared=None,
         screen=None,
+        stash_dir=None,
     ):
+        self.stash_dir = stash_dir
+        self.stash = None
+        self.stashing = False
+        self.stash_started = 0.0
+        self.stash_pending = b""
         self.probe_s = probe_s
         self.quiet_s = quiet_s
         self.placeholder = placeholder
@@ -640,6 +646,13 @@ class DevinGate:
         if self.probing:
             self.pending_input += data
             return []
+        if self.stashing:
+            self.stash_pending += data
+            return []
+        if self.stash_dir is not None and self.screen is not None:
+            key = data.find(DEVIN_STASH_KEY)
+            if key >= 0:
+                return self._on_stash_key(data, key, now)
         idx = self._first_left(data)
         if idx < 0:
             return [("send", data)]
@@ -657,6 +670,32 @@ class DevinGate:
         actions = [("send", before)] if before else []
         actions.append(("send", DEVIN_PROBE))
         return actions
+
+    def _on_stash_key(self, data, key, now):
+        """Ctrl-S: stash a non-empty draft, restore the stash into an empty
+        prompt, else forward the key untouched."""
+        before, rest = data[:key], data[key + len(DEVIN_STASH_KEY):]
+        if before:
+            state = "text"
+        else:
+            try:
+                text = self.screen()
+            except Exception:
+                text = None
+            state = devin_prompt_state(text, self.placeholder,
+                                       self.busy_placeholder) if text else None
+        if state == "text":
+            open(os.path.join(self.stash_dir, "request"), "w").close()
+            self.stashing = True
+            self.stash_started = now
+            self.stash_pending = rest
+            actions = [("send", before)] if before else []
+            actions.append(("send", DEVIN_EDITOR))
+            return actions
+        if state in ("idle", "busy") and self.stash is not None:
+            text, self.stash = self.stash, None
+            return [("send", restore_keys(text) + rest)]
+        return [("send", data)]
 
     def _decide_from_screen(self, before, rest):
         """Settle a ← from the captured pane text; None means the screen
@@ -697,7 +736,10 @@ class DevinGate:
         return []
 
     def on_tick(self, now: float):
-        """Periodic check: end the probe once the redraw has settled."""
+        """Periodic check: end the probe once the redraw has settled, or
+        finish a stash once the editor wrapper has delivered the draft."""
+        if self.stashing:
+            return self._tick_stash(now)
         if not self.probing:
             return []
         if now - self.probe_started >= self.probe_s:
@@ -705,6 +747,29 @@ class DevinGate:
         if self.last_output and now - self.last_output >= self.quiet_s:
             return self._release()
         return []
+
+    def _tick_stash(self, now):
+        stash_file = os.path.join(self.stash_dir, "stash")
+        actions = []
+        if os.path.exists(stash_file):
+            with open(stash_file, encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+            os.unlink(stash_file)
+            if text:
+                self.stash = text
+                actions.append(("send", clear_keys(text)))
+        elif now - self.stash_started >= DEVIN_STASH_TIMEOUT_S:
+            try:
+                os.unlink(os.path.join(self.stash_dir, "request"))
+            except OSError:
+                pass
+        else:
+            return []
+        pending, self.stash_pending = self.stash_pending, b""
+        self.stashing = False
+        if pending:
+            actions.append(("send", pending))
+        return actions
 
     def _quit(self):
         self.probing = False
