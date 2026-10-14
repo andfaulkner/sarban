@@ -108,7 +108,7 @@ JIRA_TONES = {
     "underline": ToneStyle(None),
     "sync.warn": ToneStyle("yellow"),
 }
-_SGR_COLOR = {"red": "31", "yellow": "33", "green": "32"}
+_SGR_COLOR = dict(red="31", yellow="33", green="32")
 
 
 def _sgr(name, style):
@@ -1022,13 +1022,13 @@ _HEADING_RE = re.compile(r"^h[1-6]\.\s*(.*)")
 _RULE_RE = re.compile(r"^-{4,}\s*$")
 _LIST_RE = re.compile(r"^(?:[*#]+ |- )")
 _INLINE_RE = re.compile(
-    r"(?P<bold>(?<!\w)\*(\S(?:[^*\n]*?\S)?)\*(?!\w))"
+    r"(?P<strong>(?<!\w)\*(\S(?:[^*\n]*?\S)?)\*(?!\w))"
     r"|(?P<mono>\{\{(.+?)\}\})"
     r"|(?P<link>\[([^\]|]+)\|[^\]]+\])"
     r"|(?P<url>\[((?:https?|mailto):[^\]]+)\])"
     r"|(?P<color>\{color(?::[^}]*)?\})"
 )
-_INLINE_STYLES = (("bold", 2, "emphasis"), ("mono", 4, "muted"), ("link", 6, "underline"),
+_INLINE_STYLES = (("strong", 2, "emphasis"), ("mono", 4, "muted"), ("link", 6, "underline"),
                   ("url", 8, "underline"))
 
 
