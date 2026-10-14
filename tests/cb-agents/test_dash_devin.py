@@ -11,9 +11,12 @@ Run directly:  python3 tests/cb-agents/test_dash_devin.py
 import importlib.util
 import json
 import os
+import shlex
+import shutil
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -306,6 +309,60 @@ class TestCommands(unittest.TestCase):
         created = [c for c in tmux.call_args_list if "new-session" in c[0]]
         self.assertEqual(len(created), 1)
         self.assertIn("-d", created[0][0])
+
+    def test_open_in_tmux_sets_extended_keys_before_new_session(self):
+        attach = self._load_attach()
+
+        def fake_tmux(*args, **kw):
+            rc = 1 if args[0] == "has-session" else 0
+            return mock.Mock(returncode=rc, stdout="", stderr="")
+
+        with mock.patch.object(attach.shutil, "which", return_value="/x/tmux"), \
+                mock.patch.object(attach, "_tmux", side_effect=fake_tmux) as tmux, \
+                mock.patch.object(attach.os, "execvpe"):
+            attach.open_in_tmux("", "/tmp", ["devin"], attach=False)
+        calls = [c[0] for c in tmux.call_args_list]
+        created = next(i for i, c in enumerate(calls) if "new-session" in c)
+        for opt, val in (("extended-keys", "always"),
+                         ("extended-keys-format", "csi-u")):
+            idx = calls.index(("set-option", "-s", opt, val))
+            self.assertLess(idx, created)
+
+    def test_tmux_conf_forces_csi_u_extended_keys(self):
+        attach = self._load_attach()
+        with open(attach.TMUX_CONF) as f:
+            lines = [ln.strip() for ln in f]
+        self.assertIn("set -s extended-keys always", lines)
+        self.assertIn("set -s extended-keys-format csi-u", lines)
+
+    @unittest.skipUnless(shutil.which("tmux"), "tmux not installed")
+    def test_tmux_shift_enter_reaches_pane_as_csi_u(self):
+        attach = self._load_attach()
+        sock = f"cbtest-{os.getpid()}"
+        env = {k: v for k, v in os.environ.items() if k != "TMUX"}
+
+        def tmux(*args):
+            return subprocess.run(["tmux", "-L", sock, *args], env=env,
+                                  capture_output=True, text=True)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            out = os.path.join(tmp, "keys.bin")
+            try:
+                started = tmux(
+                    "-f", attach.TMUX_CONF, "new-session", "-d", "-s", "t",
+                    "-x", "80", "-y", "20",
+                    f"stty raw -echo; cat > {shlex.quote(out)}",
+                )
+                self.assertEqual(started.returncode, 0, started.stderr)
+                time.sleep(0.3)
+                mode = tmux("display", "-p", "-t", "t", "#{pane_key_mode}")
+                self.assertEqual(mode.stdout.strip(), "Ext 1")
+                tmux("send-keys", "-t", "t", "S-Enter", "C-a", "Enter")
+                time.sleep(0.3)
+            finally:
+                tmux("kill-server")
+            with open(out, "rb") as f:
+                self.assertEqual(f.read(), b"\x1b[13;2u\x01\r")
 
     def test_open_in_tmux_detached_without_tmux_fails(self):
         attach = self._load_attach()

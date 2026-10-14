@@ -1048,6 +1048,8 @@ TMUX_SOCKET = os.environ.get("CB_AGENTS_TMUX_SOCKET") or "cb-agents"
 TMUX_CONF = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "cb-agents-tmux.conf"
 )
+# Mirrors cb-agents-tmux.conf; a running server never re-reads the conf.
+EXTENDED_KEYS_OPTS = (("extended-keys", "always"), ("extended-keys-format", "csi-u"))
 STATUSLINE_SCRIPT = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "cb-agents-devin-statusline.py"
 )
@@ -1148,6 +1150,8 @@ def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log="",
         for key, value in _tmux_env().items():
             if key != "TMUX_PANE" and "=" not in key:
                 env_args += ["-e", f"{key}={value}"]
+        for opt, val in EXTENDED_KEYS_OPTS:
+            _tmux("set-option", "-s", opt, val)
         created = _tmux(
             "-f", TMUX_CONF, "new-session", "-d", "-s", name,
             "-c", cwd or os.getcwd(),
