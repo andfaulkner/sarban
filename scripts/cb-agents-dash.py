@@ -7184,7 +7184,7 @@ def jira_action_entries(card, n_selected):
             ("Expand / collapse all descriptions", "E", "_action_jira_expand_all", ()),
             ("Edit description…", "D", "_action_jira_edit_description", ()),
             ("Comments…", "v", "_action_jira_comments", ()),
-            ("Collapse / expand column", "x", "_jira_toggle_collapse", ()),
+            ("Fold / unfold group", "x", "_jira_fold", ()),
             ("Open current 🔥 ticket(s)", "O", "_action_jira_open_current", ()),
         ]
     entries += [
@@ -8279,87 +8279,95 @@ class Dashboard:
             return f"  cached {_jira.age_text(synced, time.time())} ago"
         return "  not synced"
 
+    def _jira_cursor_row(self):
+        rows = self.jira_rows
+        if not rows or not 0 <= self.jira_cursor < len(rows):
+            return None
+        return rows[self.jira_cursor]
+
     def _jira_cursor_card(self):
-        columns = self._jira_visible_columns()
-        if not columns or not 0 <= self.jira_col < len(columns):
-            return None
-        col = columns[self.jira_col]
-        if not col["cards"] or col.get("collapsed"):
-            return None
-        row = max(0, min(self.jira_row.get(col["id"], 0), len(col["cards"]) - 1))
-        return col["cards"][row]
+        row = self._jira_cursor_row()
+        return row.card if row is not None else None
 
     def _jira_cursor_key(self):
         card = self._jira_cursor_card()
         return card["key"] if card else None
 
+    def _jira_build_list(self):
+        board = self.jira_board
+        columns = board["columns"] if board else []
+        self.jira_groups = _jira.build_groups(
+            board, time.time(), self.jira_stale_days
+        ) if board else []
+        self.jira_rows = _jira.flatten_rows(self.jira_groups)
+        longest = max(
+            (len(card["key"]) for col in columns for card in col["cards"]), default=0
+        )
+        self.jira_key_w = max(8, min(14, longest))
+
     def _jira_select_key(self, key):
         if key:
-            for ci, col in enumerate(self._jira_visible_columns()):
-                for ri, card in enumerate(col["cards"]):
-                    if card["key"] == key:
-                        self.jira_col = ci
-                        self.jira_row[col["id"]] = ri
-                        return
+            for ri, row in enumerate(self.jira_rows):
+                if row.kind == "ticket" and row.card["key"] == key:
+                    self.jira_cursor = ri
+                    return
+            for ri, row in enumerate(self.jira_rows):
+                if row.kind == "header" and any(c["key"] == key for c in row.group.cards):
+                    self.jira_cursor = ri
+                    return
+        self._jira_clamp()
+
+    def _jira_select_group(self, group_id):
+        for ri, row in enumerate(self.jira_rows):
+            if row.kind == "header" and row.group.id == group_id:
+                self.jira_cursor = ri
+                return
         self._jira_clamp()
 
     def _jira_clamp(self):
-        columns = self._jira_visible_columns()
-        if not columns:
-            self.jira_col = 0
-            self.jira_row = {}
-            self.jira_vscroll = {}
-            return
-        self.jira_col = max(0, min(self.jira_col, len(columns) - 1))
-        ids = {c["id"] for c in columns}
-        for store in (self.jira_row, self.jira_vscroll):
-            for stale in [k for k in store if k not in ids]:
-                del store[stale]
-        for col in columns:
-            if col["id"] in self.jira_row:
-                self.jira_row[col["id"]] = max(
-                    0, min(self.jira_row[col["id"]], len(col["cards"]) - 1)
-                )
+        n = len(self.jira_rows)
+        self.jira_cursor = max(0, min(self.jira_cursor, n - 1)) if n else 0
+        self.jira_scroll = max(0, min(self.jira_scroll, self.jira_cursor))
 
     def _jira_at_top(self):
-        columns = self._jira_visible_columns()
-        if not columns:
-            return True
-        col = columns[self.jira_col]
-        return not col["cards"] or self.jira_row.get(col["id"], 0) == 0
+        return self.jira_cursor == 0
 
-    def _jira_move_row(self, delta):
-        columns = self._jira_visible_columns()
-        if not columns:
+    def _jira_move(self, delta):
+        if not self.jira_rows:
             return
-        col = columns[self.jira_col]
-        if not col["cards"]:
-            return
-        cur = self.jira_row.get(col["id"], 0)
-        self.jira_row[col["id"]] = max(0, min(len(col["cards"]) - 1, cur + delta))
+        self.jira_cursor = max(0, min(len(self.jira_rows) - 1, self.jira_cursor + delta))
 
-    def _jira_move_col(self, delta):
-        columns = self._jira_visible_columns()
-        if not columns:
+    def _jira_move_group(self, delta):
+        rows = self.jira_rows
+        order = range(self.jira_cursor + 1, len(rows)) if delta > 0 \
+            else range(self.jira_cursor - 1, -1, -1)
+        for ri in order:
+            if rows[ri].kind == "header":
+                self.jira_cursor = ri
+                return
+
+    def _jira_right(self):
+        row = self._jira_cursor_row()
+        if row is None:
             return
-        new = max(0, min(len(columns) - 1, self.jira_col + delta))
-        if new == self.jira_col:
-            return
-        cur_col, new_col = columns[self.jira_col], columns[new]
-        cur_row = self.jira_row.get(cur_col["id"], 0)
-        screen_y = cur_row - self.jira_vscroll.get(cur_col["id"], 0)
-        target = screen_y + self.jira_vscroll.get(new_col["id"], 0)
-        self.jira_row[new_col["id"]] = max(
-            0, min(len(new_col["cards"]) - 1, target)
-        ) if new_col["cards"] else 0
-        self.jira_col = new
+        if row.group.folded:
+            self._jira_fold(False)
+        elif row.kind == "header":
+            self._jira_move(1)
+
+    def _jira_left(self):
+        key = self._jira_cursor_key()
+        if key in self.jira_expanded:
+            self.jira_expanded.discard(key)
+        else:
+            self._jira_fold(True)
 
     def _jira_targets(self):
-        """Selected cards in board order, else the card under the cursor."""
+        """Selected cards in list order, else the card under the cursor."""
         if self.selected:
             return [
-                card for col in self._jira_visible_columns()
-                for card in col["cards"] if card["key"] in self.selected
+                card for group in self.jira_groups
+                for card in group.cards if card["key"] in self.selected
             ]
         card = self._jira_cursor_card()
         return [card] if card else []
@@ -8443,30 +8451,25 @@ class Dashboard:
         summary = ", ".join(f"{n} to {tier}" for tier, n in changed.items())
         self.flash_msg = f"{verb} {summary}"
 
-    def _jira_toggle_collapse(self, ci=None):
-        columns = self._jira_visible_columns()
-        if not columns:
+    def _jira_fold(self, fold=None):
+        row = self._jira_cursor_row()
+        if row is None:
             return
-        ci = self.jira_col if ci is None else ci
-        if not 0 <= ci < len(columns):
+        group = row.group
+        want = (not group.folded) if fold is None else fold
+        if want == group.folded:
+            self._jira_select_group(group.id)
             return
-        col = columns[ci]
-        col_id, title = col["id"], col["title"]
-        if col_id in self.jira.collapsed:
-            self.jira.collapsed.discard(col_id)
-            verb = "Expanded"
+        if want:
+            self.jira.collapsed.add(group.pref_id)
         else:
-            self.jira.collapsed.add(col_id)
-            verb = "Collapsed"
+            self.jira.collapsed.discard(group.pref_id)
         prefs = _load_dash_prefs()
         prefs["jira_collapsed_columns"] = sorted(self.jira.collapsed)
         _save_dash_prefs(prefs)
         self._rebuild_rows()
-        for i, new in enumerate(self._jira_visible_columns()):
-            if new["id"] == col_id:
-                self.jira_col = i
-                break
-        self.flash_msg = f"{verb} {title}"
+        self._jira_select_group(group.id)
+        self.flash_msg = f"{'Folded' if want else 'Unfolded'} {group.title}"
 
     def _jira_set_sort(self, mode):
         keep = self._jira_cursor_key()
@@ -10362,6 +10365,7 @@ class Dashboard:
         elif self.tab == TAB_JIRA:
             self.rows = []
             self.jira_board = self._jira_build_board()
+            self._jira_build_list()
             self._jira_clamp()
         elif self.tab == TAB_PRS:
             self.rows = build_pr_rows(
@@ -18539,7 +18543,7 @@ class Dashboard:
                 self.jira.cache = _jira.fresh_cache(_jira.jira_base_url())
                 _jira.save_jira_cache(self.jira.cache)
                 self.jira_ghosts_session = set()
-                self.jira_row, self.jira_vscroll = {}, {}
+                self.jira_cursor, self.jira_scroll = 0, 0
             self.jira.client = _jira.JiraClient(
                 _jira.jira_base_url(), new_email, new_token
             )
