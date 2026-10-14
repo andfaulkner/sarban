@@ -1077,7 +1077,6 @@ class DevinGatePasteTest(unittest.TestCase):
 
     def test_input_during_typing_follows_last_chunk_and_left_is_queued(self):
         self.screen_text = screen(IDLE_LINE)
-        self._expand_with_idle = None
         self.gate.last_paste = "a"
         self.gate.typing.extend(attach.paste_chunks("a\nb"))
         self.gate.type_last = 1.0
