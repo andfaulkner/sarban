@@ -611,19 +611,16 @@ def scenario_devin_tmux_adopt():
         tenv.close()
 
 
-def _stash_dirs():
-    return set(Path(tempfile.gettempdir()).glob("cb-agents-stash-*"))
-
-
 def scenario_devin_tmux_stash():
     if not shutil.which("tmux"):
         print("SKIP: tmux not installed")
         return
     tenv = TmuxEnv(busy=False)
     tenv.env["FAKE_DEVIN_PROMPT_LINE"] = "1"
+    stash_root = tempfile.mkdtemp(prefix="cb-agents-stash-root-")
+    tenv.env["CB_AGENTS_STASH_ROOT"] = stash_root
     sid = "fake-session"
     name = "devin-" + sid
-    before = _stash_dirs()
     client = None
 
     def prompt_line():
@@ -662,9 +659,10 @@ def scenario_devin_tmux_stash():
         check("devin-tmux-stash: session ends",
               _wait_for(lambda: not tenv.has(name), 5))
         check("devin-tmux-stash: stash temp dir removed",
-              _wait_for(lambda: _stash_dirs() <= before, 3),
-              str(_stash_dirs() - before))
+              _wait_for(lambda: not os.listdir(stash_root), 3),
+              str(os.listdir(stash_root)))
     finally:
+        shutil.rmtree(stash_root, ignore_errors=True)
         if client:
             client.cleanup()
         tenv.close()
