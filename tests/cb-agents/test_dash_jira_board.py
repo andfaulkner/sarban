@@ -674,7 +674,7 @@ class SettingsTests(Base):
         self.assertEqual(heights, [4, 1, 3])
         d.jira_card_lines = 1
         d.jira_expanded = {card["key"]}
-        self.assertEqual(d._jira_card_base_lines(card), 3)
+        self.assertEqual(d._jira_card_base_height(card), 3)
 
     def test_card_lines_drawn_height(self):
         d = make_dash()

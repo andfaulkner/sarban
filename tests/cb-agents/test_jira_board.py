@@ -296,7 +296,7 @@ class CardLineTests(unittest.TestCase):
         card = self.card(flagged=True, ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""},
                          updated=jira.iso_utc(NOW - 3 * 86400))
         line1 = jira.card_lines(card, 60, now=NOW)[0]
-        self.assertIn("PAYM-17456 ✹ M ⚑ ↷ Jane", line1)
+        self.assertIn("PAYM-17456 ↷ ⚑ ✹ M Jane", line1)
         self.assertTrue(line1.rstrip().endswith("3d"))
 
     def test_narrow_width_drops_badges_keeps_key_and_age(self):
@@ -344,6 +344,36 @@ class CardLineTests(unittest.TestCase):
         card = self.card(status_badge="In Review")
         line2 = jira.card_lines(card, 40, now=NOW)[1]
         self.assertTrue(line2.startswith("   [In Review] Fix"), repr(line2))
+
+    def kitchen_card(self, **overrides):
+        base = dict(tier=2, issue_type="Bug", priority="Blocker", flagged=False,
+                    updated=jira.iso_utc(NOW - 12 * 86400),
+                    links={"prs": [("MPW#547✓A", "url")], "jobs": 2, "blocked": 1})
+        base.update(overrides)
+        return self.card(**base)
+
+    def test_long_pr_label_drops_alone_not_the_job_count(self):
+        line1 = jira.card_lines(self.kitchen_card(), 24, now=NOW)[0]
+        self.assertIn("⚙2!", line1)
+        self.assertIn("✹", line1)
+        self.assertIn("B", line1)
+        self.assertNotIn("MPW#547", line1)
+
+    def test_badge_order_pr_jobs_type_when_wide(self):
+        line1 = jira.card_lines(self.kitchen_card(), 40, now=NOW)[0]
+        self.assertIn("MPW#547✓A", line1)
+        self.assertIn("⚙2!", line1)
+        self.assertLess(line1.index("MPW#547✓A"), line1.index("⚙2!"))
+        self.assertLess(line1.index("⚙2!"), line1.index("✹"))
+
+    def test_ghost_marker_survives_narrow_name_follows_priority(self):
+        ghost = {"reason": "unassigned", "to": "", "at": ""}
+        card = self.card(ghost=ghost, priority="Blocker", issue_type="Bug")
+        self.assertIn("↷", jira.card_lines(card, 24, now=NOW)[0])
+        wide = jira.card_lines(card, 40, now=NOW)[0]
+        self.assertIn("↷ unassigned".replace(" ", " ", 1)[:1], wide)
+        self.assertLess(wide.index("↷"), wide.index("✹"))
+        self.assertGreater(wide.index("unassigned"), wide.index(" B"))
 
     def test_summary_wraps_to_two_rows_then_ellipsis(self):
         rows = jira.card_lines(self.card(), 24, now=NOW)
