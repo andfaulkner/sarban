@@ -199,7 +199,7 @@ class PinnedDefects(unittest.TestCase):
 
     def test_g7_title_counts(self):
         title = self.frame("board__200x50__cl1__01-landing.txt").splitlines()[2]
-        self.assertIn("╰─ TOTAL tickets · 34 in progress · 2 blocked", title)
+        self.assertIn("╰─ 59 tickets · 34 in progress · 2 blocked", title)
 
     def test_g10_expanded_row_uses_full_width(self):
         lines = self.frame("board__80x40__cl2__09-expanded-next-row.txt").splitlines()
