@@ -191,6 +191,16 @@ class PinnedDefects(unittest.TestCase):
         self.assertIn("Esc/q close", lines[-1])
         self.assertTrue(all(len(l) <= 80 for l in lines))
 
+    def test_g6_no_per_row_no_pr(self):
+        for path in self.boards():
+            for line in path.read_text().splitlines():
+                if "no PR" in line:
+                    self.assertTrue(line.startswith(("▾ ", "▸ ")) and "· " in line, (path.name, line))
+
+    def test_g7_title_counts(self):
+        title = self.frame("board__200x50__cl1__01-landing.txt").splitlines()[2]
+        self.assertIn("╰─ TOTAL tickets · 34 in progress · 2 blocked", title)
+
     def test_g10_expanded_row_uses_full_width(self):
         lines = self.frame("board__80x40__cl2__09-expanded-next-row.txt").splitlines()
         first = next(i for i, l in enumerate(lines) if "PAYM-207" in l)
