@@ -26,13 +26,13 @@ dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
 
-def _run_settings(keys, size=(40, 100)):
+def _run_settings(keys, size=(40, 100), esc=""):
     """Run _action_settings with `keys` replayed; returns (sub-screen calls, keys consumed)."""
     d = dash.Dashboard.__new__(dash.Dashboard)
     d.scr = mock.Mock()
     d.scr.getmaxyx.return_value = size
     _run_settings.last = d
-    d._read_escape_seq = lambda: ""  # a bare Esc
+    d._read_escape_seq = lambda: esc
     d.consumed = []
     d.pinned_group_modes = []
 
@@ -53,6 +53,9 @@ def _run_settings(keys, size=(40, 100)):
     d._settings_claude_model = lambda: calls.append("claude_model")
     d._settings_claude_model_value = lambda: "x"
     d._settings_jira_notify = lambda: calls.append("jira_notify")
+    d._settings_group_clustering = lambda: calls.append("clustering")
+    d._settings_review_channels = lambda: calls.append("review_channels")
+    d._settings_review_channels_value = lambda: "none"
 
     with mock.patch.object(dash.curses, "color_pair", return_value=0):
         d._action_settings()
@@ -209,6 +212,35 @@ class SettingsMenuTests(unittest.TestCase):
         calls, consumed = _run_settings(keys)
         self.assertEqual(calls, ["colours", "icons", "columns"])
         self.assertEqual(len(consumed), 7)
+
+    def test_end_and_home_jump_to_last_and_first(self):
+        keys = [curses.KEY_END, 10, curses.KEY_HOME, 10, 27]
+        calls, _ = _run_settings(keys)
+        self.assertEqual(calls, ["jira_notify", "username"])
+
+    def test_shift_arrows_move_by_five_and_clamp(self):
+        keys = [curses.KEY_SF, 10, curses.KEY_SR, 10, curses.KEY_SR, 10, 27]
+        calls, _ = _run_settings(keys)
+        self.assertEqual(calls, ["clustering", "username", "username"])
+        calls, _ = _run_settings([curses.KEY_SF] * 10 + [10, 27])
+        self.assertEqual(calls, ["jira_notify"])
+
+    def test_shift_arrow_escape_sequence_is_decoded(self):
+        calls, _ = _run_settings([27, 10, ord("q")], esc="[1;2B")
+        self.assertEqual(calls, ["clustering"])
+
+    def test_page_down_and_up_move_one_screen(self):
+        keys = [curses.KEY_NPAGE, 10, curses.KEY_PPAGE, 10, 27]
+        calls, _ = _run_settings(keys, size=(20, 100))
+        self.assertEqual(calls, ["review_channels", "username"])
+        calls, _ = _run_settings([curses.KEY_NPAGE] * 5 + [10, 27], size=(20, 100))
+        self.assertEqual(calls, ["jira_notify"])
+
+    def test_paging_keys_with_filter_active(self):
+        keys = _typed("jira") + [curses.KEY_END, 10, curses.KEY_HOME, 10, 27, 27]
+        calls, _ = _run_settings(keys)
+        self.assertEqual(len(calls), 2)
+        self.assertNotEqual(calls[0], calls[1])
 
     def test_enter_on_first_item_opens_username(self):
         calls, _ = _run_settings([10, 27])

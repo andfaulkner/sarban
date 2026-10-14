@@ -16646,17 +16646,12 @@ class Dashboard:
                 sel = max(sel - 5, 0)
             elif ch == curses.KEY_NPAGE and entries:
                 target = item_rows[sel] + visible
-                sel = max(
-                    [i for i, r in enumerate(item_rows) if r <= target] + [0]
-                )
-                sel = min(max(sel, sel_before + 1), len(entries) - 1)
+                below = max(i for i, r in enumerate(item_rows) if r <= target)
+                sel = min(max(below, sel + 1), len(entries) - 1)
             elif ch == curses.KEY_PPAGE and entries:
                 target = item_rows[sel] - visible
-                sel = min(
-                    [i for i, r in enumerate(item_rows) if r >= target]
-                    + [len(entries) - 1]
-                )
-                sel = max(min(sel, sel_before - 1), 0)
+                above = min(i for i, r in enumerate(item_rows) if r >= target)
+                sel = max(min(above, sel - 1), 0)
             elif ch == curses.KEY_HOME:
                 sel = 0
             elif ch == curses.KEY_END:
