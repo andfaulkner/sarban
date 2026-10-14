@@ -8,6 +8,7 @@ Esc or q must land back on the Settings menu, not the dashboard.
 Run directly:  python3 tests/cb-agents/test_dash_settings.py
 """
 
+import contextlib
 import curses
 import importlib.util
 import json
@@ -330,15 +331,17 @@ class SettingsMenuTests(unittest.TestCase):
         d._safe_addstr = lambda y, x, text, attr=0: drawn.append((y, text))
         d._settings_editor_mode_value = lambda: "normal"
         d._settings_review_channels_value = lambda: "none"
+        d._settings_slack_signin_value = lambda: "not signed in"
         d._getch = iter([ord("q")]).__next__
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()
         self.assertIn((3, "── General ──"), drawn)
         self.assertIn((20, "── PRs ──"), drawn)
-        self.assertIn((21, " Slack review channels "), drawn)
-        self.assertIn((22, " Min PR link confidence "), drawn)
-        self.assertIn((25, "── Jira ──"), drawn)
-        self.assertIn((27, " Columns "), drawn)
+        self.assertIn((21, " Slack sign-in (Claude Code login / SLACK_USER_TOKEN in .env) "), drawn)
+        self.assertIn((22, " Slack review channels "), drawn)
+        self.assertIn((23, " Min PR link confidence "), drawn)
+        self.assertIn((26, "── Jira ──"), drawn)
+        self.assertIn((28, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
 
 
@@ -380,6 +383,7 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         d._getch = iter(keys).__next__
         d._fetch_prs = mock.Mock()
         d._input_prompt = mock.Mock(return_value=prompt)
+        d._settings_slack_signin = mock.Mock(return_value=False)
         d._settings_review_channels()
         return d
 
@@ -425,7 +429,47 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         self._run([27])
         self.assertTrue(self._drawn_has("slack:"))
         self.assertTrue(self._drawn_has(dash.SLACK_NO_TOKEN))
+        self.assertTrue(self._drawn_has("Enter=sign in"))
+        self.assertTrue(self._drawn_has("Ctrl-L=sign in"))
         self.list_channels.assert_not_called()
+
+    def test_no_token_enter_opens_signin(self):
+        self.token.return_value = ("", dash.SLACK_NO_TOKEN)
+        d = self._run([10, 27])
+        d._settings_slack_signin.assert_called_once()
+        self.list_channels.assert_not_called()
+
+    def test_ctrl_l_opens_signin_even_with_rows(self):
+        self.prefs.write_text(json.dumps({"review_channels": ["alpha"]}))
+        self.token.return_value = ("", dash.SLACK_TOKEN_EXPIRED)
+        d = self._run([12, 27])
+        d._settings_slack_signin.assert_called_once()
+        self.assertEqual(self._saved(), ["alpha"])
+
+    def test_signin_success_refetches_directory(self):
+        self.token.return_value = ("", dash.SLACK_NO_TOKEN)
+        holder = {}
+
+        def signin():
+            holder["d"]._slack_channel_dir = None
+            self.token.return_value = ("tok", "")
+            return True
+
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        holder["d"] = d
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 100)
+        self.drawn = []
+        d._safe_addstr = lambda y, x, text, attr=0: self.drawn.append((y, text))
+        d._read_escape_seq = lambda: ""
+        d.flash_msg = ""
+        d._getch = iter([10, 27]).__next__
+        d._fetch_prs = mock.Mock()
+        d._input_prompt = mock.Mock(return_value=None)
+        d._settings_slack_signin = mock.Mock(side_effect=signin)
+        d._settings_review_channels()
+        self.list_channels.assert_called_once()
+        self.assertTrue(self._drawn_has("[ ] alpha"))
 
     def test_value_text(self):
         d = dash.Dashboard.__new__(dash.Dashboard)
@@ -436,6 +480,121 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         self.prefs.unlink()
         self.env.write_text("CB_AGENTS_REVIEW_CHANNELS=x\n")
         self.assertEqual(d._settings_review_channels_value(), "x (from .env)")
+
+
+class SlackSigninTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.prefs = Path(self.tmp.name) / "prefs.json"
+        self.env = Path(self.tmp.name) / ".env"
+        self.env.write_text("")
+        self.saved_stores = []
+        env_patch = mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(self.env)})
+        env_patch.start()
+        self.addCleanup(env_patch.stop)
+        os.environ.pop("SLACK_USER_TOKEN", None)
+        os.environ.pop("CB_AGENTS_REVIEW_CHANNELS", None)
+        for p in (
+            mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs),
+            mock.patch.object(dash, "load_review_store",
+                              return_value={"identity": {"user": "U1"}}),
+            mock.patch.object(dash, "save_review_store",
+                              side_effect=lambda s, *a, **k: self.saved_stores.append(s)),
+            mock.patch.object(dash.curses, "color_pair", return_value=0),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.flash_msg = ""
+        d._fetch_prs = mock.Mock()
+        d._slack_channel_dir = "stale"
+        self.d = d
+
+    def _claude_flow(self, run_effect=None, token=("tok", ""), channels=None):
+        d = self.d
+        if channels is not None:
+            self.prefs.write_text(json.dumps({"review_channels": channels}))
+        d._fuzzy_pick = mock.Mock(return_value=dash.SLACK_SIGNIN_CHOICES[0])
+        self.run = mock.Mock(side_effect=run_effect)
+        self.token_mock = mock.Mock(return_value=token)
+        with mock.patch.object(dash.shutil, "which", return_value="/usr/local/bin/claude"), \
+                mock.patch.object(dash, "claude_slack_server_name",
+                                  return_value="plugin:slack:slack"), \
+                mock.patch.object(dash.subprocess, "run", self.run), \
+                mock.patch.object(dash, "claude_code_slack_token", self.token_mock), \
+                mock.patch.object(dash, "slack_whoami",
+                                  return_value=("@andrew (Cloudbeds)", "")), \
+                mock.patch.object(d, "_terminal_released", contextlib.nullcontext), \
+                mock.patch("builtins.print"):
+            return d._settings_slack_signin()
+
+    def test_claude_path_runs_login_and_verifies(self):
+        ok = self._claude_flow(channels=["alpha"])
+        self.assertTrue(ok)
+        self.run.assert_called_once_with(
+            ["claude", "mcp", "login", "plugin:slack:slack"],
+            cwd=dash._helper.WORKSPACE_STR)
+        self.assertIsNone(self.d._slack_channel_dir)
+        self.assertIn("Signed in to Slack as @andrew", self.d.flash_msg)
+        self.d._fetch_prs.assert_called_once_with(announce=True)
+        self.assertEqual(self.saved_stores[-1]["identity"], {})
+
+    def test_claude_path_cancelled(self):
+        ok = self._claude_flow(run_effect=KeyboardInterrupt, channels=["alpha"])
+        self.assertFalse(ok)
+        self.assertEqual(self.d.flash_msg, "Slack sign-in cancelled")
+        self.token_mock.assert_not_called()
+        self.d._fetch_prs.assert_not_called()
+
+    def test_claude_path_no_token_after_login(self):
+        ok = self._claude_flow(token=("", dash.SLACK_NO_TOKEN))
+        self.assertFalse(ok)
+        self.assertIn("did not complete", self.d.flash_msg)
+
+    def test_claude_missing_on_path(self):
+        d = self.d
+        d._fuzzy_pick = mock.Mock(return_value=dash.SLACK_SIGNIN_CHOICES[0])
+        with mock.patch.object(dash.shutil, "which", return_value=None), \
+                mock.patch.object(dash, "claude_slack_server_name",
+                                  return_value="plugin:slack:slack"), \
+                mock.patch.object(dash.subprocess, "run") as run:
+            ok = d._settings_slack_signin()
+        self.assertFalse(ok)
+        run.assert_not_called()
+        self.assertIn("claude not found", d.flash_msg)
+
+    def test_token_path_saves_only_when_slack_accepts(self):
+        d = self.d
+        d._fuzzy_pick = mock.Mock(return_value=dash.SLACK_SIGNIN_CHOICES[1])
+        d._input_prompt = mock.Mock(return_value="xoxp-abc")
+        with mock.patch.object(dash, "open_in_logged_in_chrome", return_value="browser"):
+            with mock.patch.object(dash, "slack_whoami", return_value=("", "invalid_auth")):
+                self.assertFalse(d._settings_slack_signin())
+            self.assertNotIn("SLACK_USER_TOKEN", self.env.read_text())
+            self.assertIn("rejected", d.flash_msg)
+            with mock.patch.object(dash, "slack_whoami",
+                                   return_value=("@andrew (Cloudbeds)", "")):
+                self.assertTrue(d._settings_slack_signin())
+        self.assertIn("SLACK_USER_TOKEN=xoxp-abc", self.env.read_text())
+        self.assertEqual(d._input_prompt.call_args.kwargs.get("mask"), True)
+
+    def test_token_path_esc_cancels(self):
+        d = self.d
+        d._fuzzy_pick = mock.Mock(return_value=dash.SLACK_SIGNIN_CHOICES[1])
+        d._input_prompt = mock.Mock(return_value=None)
+        with mock.patch.object(dash, "open_in_logged_in_chrome", return_value="browser"):
+            self.assertFalse(d._settings_slack_signin())
+        self.assertNotIn("SLACK_USER_TOKEN", self.env.read_text())
+
+    def test_value_is_cached_until_reset(self):
+        d = self.d
+        with mock.patch.object(dash, "slack_token_source", return_value="claude"):
+            self.assertEqual(d._settings_slack_signin_value(), "Claude Code login")
+        with mock.patch.object(dash, "slack_token_source", return_value=""):
+            self.assertEqual(d._settings_slack_signin_value(), "Claude Code login")
+            d._slack_signin_status = None
+            self.assertEqual(d._settings_slack_signin_value(), "not signed in")
 
 
 class GroupClusteringToggleTests(unittest.TestCase):
