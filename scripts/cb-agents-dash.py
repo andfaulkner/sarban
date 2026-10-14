@@ -8110,14 +8110,15 @@ class Dashboard:
 
     @staticmethod
     def _jira_tone_styles():
-        return {
-            "bold": curses.A_BOLD, "dim": curses.A_DIM,
-            "underline": curses.A_UNDERLINE,
-            "red": curses.color_pair(C_RED),
-            "red_bold": curses.color_pair(C_RED) | curses.A_BOLD,
-            "yellow": curses.color_pair(C_YELLOW),
-            "green": curses.color_pair(C_GREEN),
-        }
+        pairs = {"red": C_RED, "yellow": C_YELLOW, "green": C_GREEN}
+        styles = {}
+        for name, tone in _jira.JIRA_TONES.items():
+            attr = (curses.A_BOLD if tone.bold else 0) | (curses.A_DIM if tone.dim else 0)
+            if tone.color:
+                attr |= curses.color_pair(pairs[tone.color])
+            styles[name] = attr
+        styles["underline"] = curses.A_UNDERLINE
+        return styles
 
     def _jira_draw_segments(self, y, x, segments, base_attr, width):
         styles = self._jira_tone_styles()
@@ -9414,13 +9415,13 @@ class Dashboard:
 
     def _jira_comment_lines(self, items, w):
         if not items:
-            return [([("(no comments)", "dim")], 0)]
+            return [([("(no comments)", "muted")], 0)]
         now = time.time()
         lines = []
         for item in items:
             author = (item.get("author") or {}).get("displayName") or "unknown"
             age = _jira.age_text(item.get("created"), now)
-            lines.append(([(f"{author} · {age}", "bold")], 0))
+            lines.append(([(f"{author} · {age}", "emphasis")], 0))
             for rendered in _jira.render_wiki_lines(item.get("body"), w - 2):
                 lines.append(([("  ", "")] + rendered, 0))
             lines.append(([("", "")], 0))
@@ -9631,7 +9632,7 @@ class Dashboard:
         return 0
 
     def _jira_modal_rows(self, key, issue, descs, pending, sub, cursor, expanded, w):
-        dim, bold = "dim", "bold"
+        dim, bold = "muted", "emphasis"
         rows = []
         originals = {d["id"]: _jira.current_value(issue, d) for d in descs}
         room = max(10, w - 15)
@@ -9763,9 +9764,7 @@ class Dashboard:
                 self._safe_addstr(0, right, unsaved, curses.A_BOLD)
 
     def _jira_modal_draw(self, st, rows, cursor_field, h, w):
-        styles = {
-            "bold": curses.A_BOLD, "dim": curses.A_DIM, "underline": curses.A_UNDERLINE,
-        }
+        styles = self._jira_tone_styles()
         self.scr.erase()
         self._jira_modal_header(st, w)
         self._safe_addstr(1, 0, "─" * max(1, w - 1), curses.A_DIM)
