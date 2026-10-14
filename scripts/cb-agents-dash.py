@@ -6694,6 +6694,63 @@ def open_urls(urls, opener=None):
     return count
 
 
+ATLASSIAN_TOKENS_URL = "https://id.atlassian.com/manage-profile/security/api-tokens"
+ATLASSIAN_WINDOW_HINTS = ("atlassian.net", "atlassian.com")
+
+# Open the URL as a new tab in the first Chrome window that already has an
+# Atlassian tab (that profile is the one logged in), and bring it to front.
+_CHROME_OPEN_IN_MATCHING_WINDOW = '''
+on run argv
+    set theUrl to item 1 of argv
+    set hints to items 2 thru -1 of argv
+    tell application "Google Chrome"
+        repeat with w in windows
+            repeat with t in tabs of w
+                repeat with h in hints
+                    if URL of t contains h then
+                        tell w to make new tab with properties {URL:theUrl}
+                        set index of w to 1
+                        activate
+                        return "window"
+                    end if
+                end repeat
+            end repeat
+        end repeat
+    end tell
+    return "none"
+end run
+'''
+
+
+def open_in_logged_in_chrome(url, hints, run=None):
+    """Open `url` in the Chrome window that already has a tab matching one of
+    `hints`; else Chrome's default profile; else the system browser.
+    Returns "window", "chrome", "browser" or None (nothing could be opened)."""
+    if sys.platform != "darwin":
+        return "browser" if open_urls([url]) else None
+    run = run or subprocess.run
+    try:
+        res = run(
+            ["osascript", "-", url, *hints],
+            input=_CHROME_OPEN_IN_MATCHING_WINDOW,
+            capture_output=True, text=True, timeout=8,
+        )
+        if res.returncode == 0 and res.stdout.strip() == "window":
+            return "window"
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    try:
+        res = run(
+            ["open", "-a", "Google Chrome", url],
+            capture_output=True, timeout=5,
+        )
+        if res.returncode == 0:
+            return "chrome"
+    except (OSError, subprocess.TimeoutExpired):
+        pass
+    return "browser" if open_urls([url]) else None
+
+
 def review_skill_name(skills):
     return "review-pr" if "review-pr" in skills else "cb:review"
 
@@ -17748,6 +17805,12 @@ class Dashboard:
         )
         if email is None or not email.strip():
             return False
+        where = open_in_logged_in_chrome(ATLASSIAN_TOKENS_URL, ATLASSIAN_WINDOW_HINTS)
+        self.flash_msg = {
+            "window": "Opened the API-tokens page in your Atlassian Chrome window — create a token, copy it, paste it here",
+            "chrome": "Opened the API-tokens page in Chrome (no logged-in Atlassian window found) — create a token, copy it, paste it here",
+            "browser": "Opened the API-tokens page in your browser — create a token, copy it, paste it here",
+        }.get(where, f"Could not open a browser — visit {ATLASSIAN_TOKENS_URL}")
         token = self._input_prompt(
             "Jira API token — create one at id.atlassian.com/manage-profile/security/api-tokens"
             + (" (blank = keep current)" if cur_token else ""),
