@@ -8259,12 +8259,12 @@ class Dashboard:
         board = self.jira_board
         if not board or not board["total"]:
             return " No tickets"
-        parts = []
-        for col in self.jira.columns["columns"]:
-            n = board["counts"].get(col["id"], 0)
-            if n and col["id"] not in self.jira.hidden:
-                parts.append(f"{n} {col['title'].lower()}")
-        return " " + "  ".join(parts)
+        parts = [f"{board['total']} tickets"]
+        for col_id, label in (("progress", "in progress"), ("blocked", "blocked")):
+            n = board["counts"].get(col_id, 0)
+            if n and col_id not in self.jira.hidden:
+                parts.append(f"{n} {label}")
+        return " " + " · ".join(parts)
 
     def _jira_title_opts(self):
         return f"  sort:{self.jira_sort}" + self._jira_sync_opts()
@@ -16163,16 +16163,16 @@ class Dashboard:
                   "click a header to toggle it; stored in jira_collapsed_columns"),
             ("O", "Open the current 🔥 ticket(s) in the browser"),
             ("w", "Watch / unwatch the ticket(s): keeps a ticket on the board when it is not assigned to you "
-                  "(👁 + assignee); unwatching a ticket that is not yours fades it out as a ↷ ghost"),
+                  "(@assignee on the row); unwatching a ticket that is not yours fades it out as a ↷ ghost"),
             ("W", "Watch a ticket by key or Jira URL (validated with one GET)"),
             ("", "Notifications: a status or assignee change on a watched / pinned / current ticket between "
                  "two syncs raises one desktop notification per ticket per 10 min (terminal-notifier, else "
                  "osascript); CB_AGENTS_JIRA_NOTIFY=0 or S → Jira → \"Notify…\" silences them"),
             ("", "Sort within a column: S → Jira → \"Sort within column\" or click sort: in the title row "
                  "(rank / priority / updated / created; 🔥 then 📌 always first)"),
-            ("", "Colours: key red = Blocker/Critical, yellow = Major, dim = Minor/Trivial; "
-                 "age dim < 2d, yellow > 7d; ◷ + red age = In Progress / In Review untouched for N days "
-                 "(S → Jira → Stale after N days); red ⚑ = blocked"),
+            ("", "Cues: key red = Blocker/Critical (!!! / !!), yellow = Major (!); "
+                 "age dim < 2d, yellow > 7d, ◷ + red = stale (S → Jira → Stale after N days); "
+                 "⚑ = flagged/blocked; PR ✓/✗/●/⇡ = CI pass/fail/pending/merged"),
         ]),
         ("Elsewhere", [
             (".", "Actions menu: every Jira action for the cursor ticket or selection, with its key"),
