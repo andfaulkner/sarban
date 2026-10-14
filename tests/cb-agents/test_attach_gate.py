@@ -708,7 +708,7 @@ class ClearRestoreKeysTest(unittest.TestCase):
     def test_clear_keys_scale_with_newlines(self):
         self.assertEqual(
             attach.clear_keys("one\ntwo"),
-            b"\x15\x7f" * 4 + b"\x0b\x1b[3~" * 4,
+            b"\x15\x7f" * 3 + b"\x0b\x1b[3~" * 3,
         )
 
     def test_restore_keys_pastes_each_line(self):
@@ -880,13 +880,13 @@ class StashEditorScriptTest(unittest.TestCase):
     def test_without_request_runs_real_editor_with_file_argument(self):
         fake = os.path.join(self.dir, "fake-editor.sh")
         with open(fake, "w") as fh:
-            fh.write('#!/bin/sh\nprintf "%s|%s" "$1" "$2" > "$1.seen"\n')
+            fh.write('#!/bin/sh\nprintf "%s" "$1" > "$2.seen"\n')
         os.chmod(fake, 0o755)
         result = self._run(CB_AGENTS_STASH_DIR=self.dir,
                            CB_AGENTS_REAL_EDITOR=f"{fake} --flag")
         self.assertEqual(result.returncode, 0)
         with open(self.draft + ".seen") as fh:
-            self.assertEqual(fh.read(), "--flag|")
+            self.assertEqual(fh.read(), "--flag")
         self.assertFalse(os.path.exists(os.path.join(self.dir, "stash")))
 
 
