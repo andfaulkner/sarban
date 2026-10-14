@@ -181,8 +181,8 @@ class FakeDash(dash.Dashboard):
     def _getch(self):
         return next(self._keys)
 
-    def _real_escape(self):
-        return True
+    def _read_escape_seq(self):
+        return ""
 
     def _disable_mouse(self):
         pass

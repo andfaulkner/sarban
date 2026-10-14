@@ -8,6 +8,7 @@ const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
 const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
 const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
 const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
+const DASH_MENU_NAV_TESTS = join(__dirname, "test_dash_menu_nav.py");
 const DASH_GROUPS_TESTS = join(__dirname, "test_dash_groups.py");
 const DASH_QUEUE_TESTS = join(__dirname, "test_dash_queue.py");
 const DASH_DEVIN_TESTS = join(__dirname, "test_dash_devin.py");
@@ -969,6 +970,13 @@ describe("dash", () => {
   it("cursor navigation unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_NAV_TESTS]);
+    // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("menu navigation unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_MENU_NAV_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
@@ -2372,7 +2380,7 @@ class FakeDash(mod.Dashboard):
         self._rebuild_rows()
     def draw(self): self.calls.append("draw")
     def _getch(self): return self.keys.pop(0)
-    def _real_escape(self): return True
+    def _read_escape_seq(self): return ""
     def _action_stop(self): self.calls.append("stop")
     def _action_kill(self): self.calls.append("kill")
     def _enter_job(self): self.calls.append("enter")

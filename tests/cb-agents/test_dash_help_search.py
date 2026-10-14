@@ -118,8 +118,8 @@ class FakeDash(dash.Dashboard):
     def _enable_mouse(self):
         pass
 
-    def _real_escape(self):
-        return True
+    def _read_escape_seq(self):
+        return ""
 
     def _safe_addstr(self, y, x, text, attr=0):
         if y == 0 and x == 0:
@@ -190,12 +190,17 @@ class ShowHelpSearchTests(unittest.TestCase):
 
     def test_leaked_escape_sequence_is_not_esc(self):
         class Leaky(FakeDash):
-            def _real_escape(self):
-                return False
+            def _read_escape_seq(self):
+                return "[1;3D"
 
         d = Leaky(60, [ord("/"), ord("p"), 27, ord("q"), 10, ord("q")])
         d._show_help()
         self.assertIn(" > pq", texts(d.frames[4], 2, 2))
+
+    def test_shift_down_scrolls_while_typing(self):
+        d = run([ord("/"), curses.KEY_SF, ord("q"), 10, ord("q")], h=8)
+        self.assertEqual(d.keys, [])
+        self.assertNotEqual(texts(d.frames[0], 3, 3), texts(d.frames[1], 3, 3))
 
     def test_down_scrolls_and_unknown_key_ignored_while_typing(self):
         d = run([ord("/"), curses.KEY_DOWN, 1, ord("q"), 10, ord("q")], h=8)
