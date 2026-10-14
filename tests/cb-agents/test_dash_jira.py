@@ -615,11 +615,12 @@ class ModelsRowTests(unittest.TestCase):
                 self.assertTrue(d._topbar_items)
                 self.assertTrue(all(x0 >= 1 for x0, _x1, _a in d._topbar_items))
 
-    def test_models_row_sits_between_title_and_tabs(self):
-        self.assertEqual(dash.MODELS_Y, 1)
-        self.assertLess(dash.TITLE_Y, dash.MODELS_Y)
-        self.assertLess(dash.MODELS_Y, dash.TABS_Y)
-        self.assertLess(dash.TABS_Y, dash.MSG_Y)
+    def test_tabs_sit_above_everything_else(self):
+        self.assertEqual(dash.TABS_TOP_Y, 0)
+        self.assertEqual(dash.TABS_Y, 1)
+        self.assertEqual(dash.TABS_BASE_Y, 2)
+        self.assertLess(dash.TABS_BASE_Y, dash.MODELS_Y)
+        self.assertLess(dash.MODELS_Y, dash.MSG_Y)
         self.assertLess(dash.MSG_Y, dash.HEADER_Y)
         self.assertLess(dash.HEADER_Y, dash.SEP_Y)
         self.assertLess(dash.SEP_Y, dash.ROWS_Y)
@@ -635,7 +636,7 @@ class ModelsRowTests(unittest.TestCase):
                 )
                 d._on_mouse(x0, dash.MODELS_Y, curses.BUTTON1_CLICKED)
                 d._action_pick_devin_model.assert_called_once()
-                d._on_mouse(x0, dash.TITLE_Y, curses.BUTTON1_CLICKED)
+                d._on_mouse(x0, dash.TABS_BASE_Y, curses.BUTTON1_CLICKED)
                 d._action_pick_devin_model.assert_called_once()
 
 
@@ -655,16 +656,22 @@ class TabRowTests(unittest.TestCase):
                 d = make_dash(tab=tab)
                 d.flash_msg = "hello"
                 calls = self.draw_calls(d)
-                tab_ys = {y for y, t in calls if t in self.LABELS}
+                boxed = [f"│ {label} │" for label in self.LABELS]
+                tab_ys = {y for y, t in calls if t in boxed}
                 self.assertEqual(tab_ys, {dash.TABS_Y})
-                self.assertEqual(
-                    [t for y, t in calls if t in self.LABELS], list(self.LABELS)
-                )
+                self.assertEqual([t for y, t in calls if t in boxed], boxed)
                 counts = "jobs" if tab == dash.TAB_JOBS else d._jira_title_counts().strip()
                 self.assertTrue(any(
-                    y == dash.TITLE_Y and counts in t for y, t in calls
+                    y == dash.TABS_BASE_Y and counts in t for y, t in calls
                 ))
                 self.assertIn((dash.MSG_Y, " hello"), calls)
+                active = self.LABELS[0] if tab == dash.TAB_JOBS else self.LABELS[2]
+                cap = "╭" + "─" * (len(active) + 2) + "╮"
+                self.assertIn((dash.TABS_TOP_Y, cap), calls)
+                base = "".join(t for y, t in calls if y == dash.TABS_BASE_Y)
+                self.assertEqual(base.count("╯"), 1)
+                self.assertEqual(base.count("╰"), 1)
+                self.assertEqual(base.count("┴"), 4)
 
     def test_zombie_mode_draws_no_tabs(self):
         d = make_dash(tab=dash.TAB_JOBS)
@@ -682,6 +689,11 @@ class TabRowTests(unittest.TestCase):
                 x0, x1, _ = self.span_of(d, dash.TAB_PRS)
                 d._on_mouse(x0 + 1, dash.TABS_Y, curses.BUTTON1_CLICKED)
                 d._switch_tab.assert_called_once_with(dash.TAB_PRS)
+
+                for y in (dash.TABS_TOP_Y, dash.TABS_BASE_Y):
+                    d._switch_tab.reset_mock()
+                    d._on_mouse(x0, y, curses.BUTTON1_CLICKED)
+                    d._switch_tab.assert_called_once_with(dash.TAB_PRS)
 
                 d._switch_tab.reset_mock()
                 ax0, _, _ = self.span_of(d, tab)
