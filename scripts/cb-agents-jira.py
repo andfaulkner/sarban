@@ -1895,7 +1895,7 @@ def row_segments(row, layout, selected=False, now=None, stale_days=JIRA_STALE_DA
         pos = x + cw
     out.append((" " * max(0, layout.width - 1 - pos), ""))
     out = _merge_segments(out)
-    return _dimmed(out) if ghost else out
+    return _merge_segments(_dimmed(out)) if ghost else out
 
 
 def header_segments(group, width):

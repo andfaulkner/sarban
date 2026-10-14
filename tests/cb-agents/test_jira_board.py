@@ -295,7 +295,8 @@ def ticket_row(card, group_id=None):
     return jira.Row("ticket", group, card, 0)
 
 
-def row_text(card, width, key_w=9, selected=False, **kwargs):
+def row_text(card, width, key_w=None, selected=False, **kwargs):
+    key_w = key_w or max(8, min(14, len(card["key"])))
     segs = jira.row_segments(ticket_row(card), jira.row_layout(width, key_w), selected, NOW, **kwargs)
     return "".join(t for t, _ in segs), segs
 
@@ -332,7 +333,7 @@ class GroupTests(unittest.TestCase):
     def test_other_ties_sort_by_title(self):
         self.issues.append(norm(key="PAYM-11", status="Another"))
         titles = [g.title for g in self.groups() if g.pref_id == "other"]
-        self.assertEqual(titles, ["Backlog", "Another", "In Refinement"][:1] + sorted(["Another", "In Refinement"]))
+        self.assertEqual(titles, ["Backlog", "Another", "In Refinement"])
 
     def test_empty_groups_dropped_even_when_folded(self):
         groups = self.groups(collapsed={"deploying", "blocked"})
@@ -1474,7 +1475,8 @@ class FilterTokenTests(unittest.TestCase):
 
 class ToneTests(unittest.TestCase):
     def card(self, **overrides):
-        return list_card(updated=days_ago(3), **overrides)
+        overrides.setdefault("updated", days_ago(3))
+        return list_card(**overrides)
 
     def segs(self, card, width=120, **kwargs):
         return row_text(card, width, **kwargs)[1]
