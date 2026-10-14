@@ -10835,17 +10835,18 @@ class Dashboard:
         if not bstate & click_mask:
             return
         if my == TITLE_Y:
+            for x0, x1, action in getattr(self, "_topbar_items", ()):
+                if x0 <= mx < x1:
+                    getattr(self, action)()
+                    return
+            return
+        if my == TABS_Y:
             span = getattr(self, "_group_label_span", None)
             if (span and span[0] <= mx < span[1]
                     and not getattr(self, "zombie_mode", False)
                     and getattr(self, "tab", TAB_JOBS) == TAB_JOBS):
                 self._action_pick_group_mode()
                 return
-            for x0, x1, action in getattr(self, "_topbar_items", ()):
-                if x0 <= mx < x1:
-                    getattr(self, action)()
-                    return
-            return
         if my == HEADER_Y:
             if self.zombie_mode or getattr(self, "tab", TAB_JOBS) == TAB_PRS:
                 return
