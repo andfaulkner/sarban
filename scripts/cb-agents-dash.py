@@ -16499,10 +16499,94 @@ class Dashboard:
                            CLAUDE_MODELS)
 
     def _action_pick_devin_model(self):
-        """Pick the default Devin model (writes to dash prefs)."""
+        """Pick the default Devin model (writes to dash prefs).
+        Selecting Fusion opens a 2-step sub-picker for primary + sidekick."""
         current = _get_devin_model()
-        self._model_picker("Devin model", current, self._apply_devin_model,
+        self._model_picker("Devin model", current, self._apply_devin_model_or_fusion,
                            DEVIN_MODELS)
+
+    def _apply_devin_model_or_fusion(self, model):
+        if model == "fusion":
+            slug = self._fusion_picker()
+            if slug is None:
+                return
+            self._apply_devin_model(slug)
+        else:
+            self._apply_devin_model(model)
+
+    def _fusion_picker(self):
+        """Two-step Fusion picker: primary model (family + effort + fast)
+        then sidekick. Returns the full slug or None."""
+        # Step 1: pick primary family
+        primary_items = list(FUSION_PRIMARY)
+
+        def p_label(entry):
+            mid, alias = entry
+            cp = model_color(mid)
+            attr = curses.color_pair(cp)
+            if cp != C_DIM:
+                attr |= curses.A_BOLD
+            return [(f"{alias:<24}", attr)]
+
+        primary = self._fuzzy_pick(
+            "Fusion — primary model", primary_items, p_label,
+            lambda e: f"{e[0]} {e[1]}",
+            footer=" ↑/↓=move  Enter=select  Esc=cancel",
+            rank=True,
+        )
+        if primary is None:
+            return None
+        primary_slug = primary[0]
+        primary_name = primary[1]
+
+        # Step 2: pick effort + fast
+        effort_items = []
+        for eff in FUSION_EFFORTS:
+            effort_items.append((f"{primary_slug}-{eff}", f"{primary_name} {eff.title()}"))
+            effort_items.append((f"{primary_slug}-{eff}-fast", f"{primary_name} {eff.title()} Fast"))
+
+        def e_label(entry):
+            mid, alias = entry
+            cp = EFFORT_COLORS.get(mid.rsplit("-", 1)[-1].replace("-fast", ""), C_DIM)
+            for lvl in FUSION_EFFORTS:
+                if f"-{lvl}" in mid:
+                    cp = EFFORT_COLORS.get(lvl, C_DIM)
+                    break
+            attr = curses.color_pair(cp)
+            if cp != C_DIM:
+                attr |= curses.A_BOLD
+            return [(f"{alias}", attr)]
+
+        effort = self._fuzzy_pick(
+            f"Fusion — {primary_name} effort", effort_items, e_label,
+            lambda e: f"{e[0]} {e[1]}",
+            footer=" ↑/↓=move  Enter=select  Esc=cancel",
+            rank=True,
+        )
+        if effort is None:
+            return None
+
+        # Step 3: pick sidekick
+        sidekick_items = list(FUSION_SIDEKICK)
+
+        def s_label(entry):
+            mid, alias = entry
+            cp = model_color(mid)
+            attr = curses.color_pair(cp)
+            if cp != C_DIM:
+                attr |= curses.A_BOLD
+            return [(f"{alias:<30}", attr)]
+
+        sidekick = self._fuzzy_pick(
+            f"Fusion — sidekick for {effort[1]}", sidekick_items, s_label,
+            lambda e: f"{e[0]} {e[1]}",
+            footer=" ↑/↓=move  Enter=select  Esc=cancel",
+            rank=True,
+        )
+        if sidekick is None:
+            return None
+
+        return f"fusion-{effort[0]}-sidekick-{sidekick[0]}"
 
     def _apply_claude_model(self, model):
         _set_claude_model(model)
