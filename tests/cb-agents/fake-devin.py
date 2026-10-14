@@ -24,6 +24,9 @@ Mimics the input semantics the supervisor's DevinGate cares about
 - Ctrl-U kills back to the last newline (or the start), Ctrl-K kills
   forward (the fake cursor is always at the end, so a no-op), Delete is a
   no-op at the end of the buffer, backspace at column 0 removes the "\n";
+- FAKE_DEVIN_PROMPT_LINE=1 keeps the prompt on one live "❭ …" line that is
+  repainted after every read (newlines shown as " | "), so a screen read
+  sees the typed text like real Devin's input box;
 - Ctrl-J inserts a newline; bracketed paste (ESC[200~ … ESC[201~) is
   appended to the prompt literally.
 """
@@ -49,7 +52,9 @@ def main() -> int:
     busy = os.environ.get("FAKE_DEVIN_BUSY") == "1"
     ignore_ctrl_d = os.environ.get("FAKE_DEVIN_IGNORE_CTRL_D") == "1"
     placeholder = BUSY if busy else IDLE
-    emit(f"DEVIN banner pid={os.getpid()}\r\n❭ {placeholder}\r\n")
+    live = os.environ.get("FAKE_DEVIN_PROMPT_LINE") == "1"
+    emit(f"DEVIN banner pid={os.getpid()}\r\n❭ {placeholder}"
+         + ("" if live else "\r\n"))
     prompt = b""
     pending = b""
 
@@ -145,6 +150,9 @@ def main() -> int:
                 if 0x20 <= ch[0] <= 0x7E:
                     prompt += ch
                     emit(ch.decode("latin-1"))
+        if live:
+            shown = prompt.decode("utf-8", "replace").replace("\n", " | ")
+            emit(f"\r\x1b[2K❭ {shown or placeholder}")
 
     return 0
 

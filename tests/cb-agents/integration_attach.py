@@ -46,9 +46,16 @@ client; SKIPped when tmux is missing):
                        lock PID lives in its pane is renamed to
                        devin-<sid> and attached.
 
+Devin prompt stash (Ctrl-S, inner supervisor in a private tmux server):
+
+15. devin-tmux-stash:  Ctrl-S with a draft empties the prompt (idle
+                       placeholder back) without submitting it; Ctrl-S on
+                       the empty prompt restores the draft; the stash temp
+                       dir is gone after the session ends.
+
 Startup capture:
 
-15. capture: the claude-attach scenarios leave startup captures (raw
+16. capture: the claude-attach scenarios leave startup captures (raw
              output, input timings, PTY-size meta) in a scratch dir; Devin
              sessions leave none.
 
@@ -604,16 +611,76 @@ def scenario_devin_tmux_adopt():
         tenv.close()
 
 
+def _stash_dirs():
+    return set(Path(tempfile.gettempdir()).glob("cb-agents-stash-*"))
+
+
+def scenario_devin_tmux_stash():
+    if not shutil.which("tmux"):
+        print("SKIP: tmux not installed")
+        return
+    tenv = TmuxEnv(busy=False)
+    tenv.env["FAKE_DEVIN_PROMPT_LINE"] = "1"
+    sid = "fake-session"
+    name = "devin-" + sid
+    before = _stash_dirs()
+    client = None
+
+    def prompt_line():
+        pane = tenv.tmux("capture-pane", "-p", "-t", "=" + name + ":").stdout
+        lines = [ln for ln in pane.splitlines() if ln.startswith("\u276d")]
+        return lines[-1] if lines else ""
+
+    try:
+        inner = [sys.executable, str(SUPERVISOR), "--devin", "--tmux-detach",
+                 "--cwd", tenv.cwd, "--", *tenv.fake_cmd(sid)]
+        import shlex
+        created = tenv.tmux("new-session", "-d", "-s", name, "-x", "100",
+                            "-y", "30",
+                            *sum((["-e", f"{k}={v}"] for k, v in tenv.env.items()), []),
+                            shlex.join(inner))
+        check("devin-tmux-stash: session created",
+              created.returncode == 0, created.stderr)
+        check("devin-tmux-stash: idle placeholder painted",
+              _wait_for(lambda: "Ask Devin" in prompt_line(), 10), prompt_line())
+        client = tenv.outer(sid)
+        client.wait_output("DEVIN banner", 10)
+        client.send(b"draft")
+        check("devin-tmux-stash: draft typed",
+              _wait_for(lambda: prompt_line().endswith("draft"), 5), prompt_line())
+        client.send(b"\x13")
+        check("devin-tmux-stash: Ctrl-S empties the prompt",
+              _wait_for(lambda: "Ask Devin" in prompt_line(), 8), prompt_line())
+        client.send(b"\x13")
+        check("devin-tmux-stash: second Ctrl-S restores the draft",
+              _wait_for(lambda: prompt_line() == "\u276d draft", 8), prompt_line())
+        pane = tenv.tmux("capture-pane", "-p", "-t", "=" + name + ":").stdout
+        check("devin-tmux-stash: draft never submitted",
+              "SUBMITTED" not in pane and "SUBMITTED" not in client.out.decode("utf-8", "replace"))
+        client.send(b"\x03")
+        client.wait_exit(5)
+        check("devin-tmux-stash: session ends",
+              _wait_for(lambda: not tenv.has(name), 5))
+        check("devin-tmux-stash: stash temp dir removed",
+              _wait_for(lambda: _stash_dirs() <= before, 3),
+              str(_stash_dirs() - before))
+    finally:
+        if client:
+            client.cleanup()
+        tenv.close()
+
+
 def main():
     for fn in (scenario_bounce, scenario_sticky, scenario_fallback,
                scenario_editing, scenario_detach, scenario_passthru,
                scenario_devin_quit, scenario_devin_editing,
                scenario_devin_history, scenario_devin_busy,
                scenario_devin_sticky, scenario_devin_exit,
-               scenario_devin_tmux_detach, scenario_devin_tmux_adopt):
+               scenario_devin_tmux_detach, scenario_devin_tmux_adopt,
+               scenario_devin_tmux_stash):
         print(f"--- {fn.__name__} ---")
         fn()
-    # 15. capture: every claude-attach scenario above left a startup
+    # 16. capture: every claude-attach scenario above left a startup
     #     capture (raw output, input timings, PTY-size meta) in the scratch dir.
     captures = [n for n in os.listdir(CAPTURE_DIR) if n.endswith(".json")]
     check("capture: claude attach sessions wrote startup captures",
