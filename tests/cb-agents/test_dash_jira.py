@@ -560,7 +560,8 @@ class DrawSmokeTests(unittest.TestCase):
 
     def test_scroll_markers_sit_on_rule_row_not_header(self):
         d = make_dash()
-        d.jira_hscroll = 1
+        for _ in range(3):
+            d._handle_jira_key(curses.KEY_RIGHT)
         draw_texts(d, 40, 80)
         calls = [(c.args[0], c.args[1], c.args[2]) for c in d.scr.addnstr.call_args_list]
         lay = dash.PLAIN_LAYOUT
