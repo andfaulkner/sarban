@@ -175,6 +175,23 @@ class DecodeCsiKeyTest(unittest.TestCase):
         self.assertIsNone(dash.Dashboard.decode_csi_key("[1;2B"))
 
 
+class DecodeAltKeyTest(unittest.TestCase):
+    def test_alt_letter_csi_u(self):
+        self.assertEqual(dash.Dashboard.decode_alt_key("[98;3u"), 98)
+
+    def test_alt_backspace_modify_other_keys(self):
+        self.assertEqual(dash.Dashboard.decode_alt_key("[27;3;127~"), 127)
+
+    def test_ctrl_is_not_alt(self):
+        self.assertIsNone(dash.Dashboard.decode_alt_key("[98;5u"))
+
+    def test_shift_is_not_alt(self):
+        self.assertIsNone(dash.Dashboard.decode_alt_key("[13;2u"))
+
+    def test_alt_arrow_is_not_decoded(self):
+        self.assertIsNone(dash.Dashboard.decode_alt_key("[1;3D"))
+
+
 class SettleCursorTest(unittest.TestCase):
     """_rebuild_rows must never leave the cursor on a divider or header."""
 
