@@ -284,17 +284,14 @@ class CardRenderTests(unittest.TestCase):
         self.assertIn("PR✓ ⚙1", line)
         self.assertNotIn("MF#234", line)
 
-    def test_no_pr_only_on_review_cards_without_prs_or_jobs(self):
+    def test_no_per_row_no_pr_marker(self):
         empty = self.links()
         cards = self.board({
             "PAYM-2": empty, "PAYM-3": empty, "PAYM-4": self.links(prs=[("MF#1·", FOLIO)]),
         })
-        self.assertIn("no PR", self.text(cards["PAYM-3"], 80))
-        self.assertNotIn("no PR", self.text(cards["PAYM-2"], 80))
-        self.assertNotIn("no PR", self.text(cards["PAYM-4"], 80))
-        self.assertIn("no PR", self.text(self.board(None)["PAYM-3"], 80))
-        jobs_only = self.board({"PAYM-3": self.links(jobs=1)})
-        self.assertNotIn("no PR", self.text(jobs_only["PAYM-3"], 80))
+        for key in ("PAYM-2", "PAYM-3", "PAYM-4"):
+            self.assertNotIn("no PR", self.text(cards[key], 80))
+        self.assertNotIn("no PR", self.text(self.board(None)["PAYM-3"], 80))
 
     def test_plain_board(self):
         issues = [
@@ -330,7 +327,7 @@ class DashLinksTests(unittest.TestCase):
         self.assertIn("MF#234✓A", line)
         self.assertIn("⚙1", line)
         self.assertIn("⚙1!", line_of(texts, "PAYM-3"))
-        self.assertIn("no PR", line_of(texts, "PAYM-4"))
+        self.assertNotIn("no PR", line_of(texts, "PAYM-4"))
         self.assertIn("MC#7✗", line_of(texts, "PAYM-5"))
 
     def test_expanded_card_draws_links_line(self):

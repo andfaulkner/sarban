@@ -602,7 +602,7 @@ class DrawSmokeTests(unittest.TestCase):
     def test_title_counts_and_opts(self):
         d = make_dash()
         texts = draw_texts(d)
-        self.assertTrue(any("4 in progress  1 blocked  1 in review  1 ready" in t for t in texts))
+        self.assertTrue(any("10 tickets · 4 in progress · 1 blocked" in t for t in texts))
         self.assertTrue(any("cached" in t for t in draw_texts(d, 40, 200)))
         d.jira_synced_mono = time.monotonic()
         self.assertTrue(any("synced 0s ago" in t for t in draw_texts(d, 40, 200)))

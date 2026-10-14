@@ -285,7 +285,7 @@ class ToneDrawTests(Base):
         d = make_dash()
         focus(d, "progress", "PAYM-4")
         calls = draw_calls(d)
-        self.assertIn(dash.C_RED << 8, [c[3] for c in calls if c[2] == "◷6d"])
+        self.assertIn((dash.C_RED << 8) | curses.A_BOLD, [c[3] for c in calls if c[2] == "◷6d"])
         self.assertIn(dash.C_YELLOW << 8, [c[3] for c in calls if c[2] == "8d"])
         self.assertFalse([c for c in calls if c[2] == "4d" and c[3]])
         lines = [c[2] for c in calls if "PAYM-3" in c[2] and len(c[2]) > 8]
