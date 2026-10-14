@@ -8298,7 +8298,7 @@ class Dashboard:
             if synced else ""
         )
         wait = self._jira_backoff_secs()
-        retry = f" · retry in {wait}s" if wait else ""
+        retry = f" · retry in {wait}s" if wait else (" · retry: r" if self._jira_auth_blocked() else "")
         if self._jira_sync_in_flight():
             return "  syncing…" + cached
         if self.jira_synced_mono is not None:
@@ -8307,6 +8307,10 @@ class Dashboard:
         if synced:
             return f"  cached {_jira.age_text(synced, time.time())} ago" + retry
         return "  not synced" + retry
+
+    def _jira_auth_blocked(self):
+        cache = self.jira.cache if self.jira else {}
+        return (cache.get("error") or {}).get("kind") == "auth"
 
     def _jira_backoff_secs(self):
         cache = self.jira.cache if self.jira else {}
@@ -12532,7 +12536,9 @@ class Dashboard:
             every = _jira.jira_refresh_secs()
         else:
             every = auto_refresh_secs()
-        backing_off = self.tab == TAB_JIRA and self._jira_backoff_secs() > 0
+        backing_off = self.tab == TAB_JIRA and (
+            self._jira_backoff_secs() > 0 or self._jira_auth_blocked()
+        )
         if every and not backing_off:
             opts += f"  auto:{every:g}s"
         # Draw on the tabs row, after the tab labels

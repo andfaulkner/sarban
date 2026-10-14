@@ -1,5 +1,5 @@
  ╭────────╮ ╭───────╮ ╭────────╮
- │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  cached N ago  auto:120s
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  cached N ago · retry: r
 ─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ──────
 
  jira: 401 — check JIRA_API_TOKEN  (Enter=set credentials · r=retry)

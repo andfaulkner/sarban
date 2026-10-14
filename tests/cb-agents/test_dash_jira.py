@@ -495,6 +495,17 @@ class SyncTests(unittest.TestCase):
         self.assertGreater(len(d.fake.calls), calls)
         self.assertEqual(d.jira_error, "")
 
+    def test_auth_error_title_says_retry_with_r_and_drops_auto(self):
+        d = make_dash()
+        title = lambda: next(t for t in draw_texts(d, 24, 120) if "sort:" in t)
+        self.assertIn("auto:120s", title())
+        d.jira.cache["error"] = {"kind": "auth", "msg": "401 - check JIRA_API_TOKEN",
+                                 "retry_at": None, "backoff_secs": 0}
+        text = title()
+        self.assertRegex(text, r"cached .* ago · retry: r")
+        self.assertNotIn("auto:", text)
+        self.assertIsNone(_jira.plan_sync(d.jira.cache, time.time() + 10 ** 6, True))
+
     def test_rate_limit_shows_countdown_and_blocks_auto_refresh(self):
         d = make_dash()
         d.fake.rate_limit(42)
