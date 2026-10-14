@@ -516,7 +516,9 @@ class ReviewChannelsScreenTests(unittest.TestCase):
     def test_fuzzy_filter(self):
         self._write_cache([self._chan("alpha", "C1"), self._chan("payments_devs", "C2")])
         self._run([ord("p"), ord("d"), ord("v"), 27, 27])
-        filtered = self.drawn[self.drawn.index((1, " filter: pdv")):]
+        start = self.drawn.index((1, " filter: pdv"))
+        end = self.drawn.index((1, " filter: (type to filter)"), start)
+        filtered = self.drawn[start:end]
         self.assertTrue(any("payments_devs" in t for _, t in filtered))
         self.assertFalse(any("alpha" in t for _, t in filtered))
 
@@ -525,9 +527,8 @@ class ReviewChannelsScreenTests(unittest.TestCase):
             self._chan("alpha", "C1", updated=100.0), self._chan("beta", "C2", updated=200.0),
         ])
         self._run([9, 27])
-        activity_frame = self.drawn[:self.drawn.index((1, " filter: (type to filter)"))]
         self.assertEqual(self._row_order()[:2], ["beta", "alpha"])
-        self.assertTrue(any("sort: activity" in t for _, t in activity_frame + self.drawn))
+        self.assertTrue(self._drawn_has("sort: activity (Tab)"))
         self.assertTrue(self._drawn_has("sort: name (Tab)"))
         self.assertEqual(self._row_order()[-2:], ["alpha", "beta"])
         self.assertEqual(json.loads(self.prefs.read_text())["review_channel_sort"], "name")
