@@ -2450,17 +2450,33 @@ def apply_sync_result(cache, result, now, watched=(), protected=(), session=(),
     return cache, new_ghosts, summary
 
 
+def _transport_reason(msg):
+    reason = re.sub(r"^\[Errno \d+\]\s*", "", str(msg or "")).strip()
+    return reason[:1].lower() + reason[1:]
+
+
 def error_status_text(cache_error, now):
     if not cache_error:
         return ""
     kind = cache_error.get("kind")
+    msg = cache_error.get("msg", "")
     if kind == "auth":
-        return "jira: %s  (r=retry)" % cache_error.get("msg", "")
+        status = re.match(r"\d+", msg)
+        return "jira: %s — check JIRA_API_TOKEN  (Enter=set credentials · r=retry)" % (
+            status.group(0) if status else "401")
     if kind == "rate":
         retry_at = parse_jira_time(cache_error.get("retry_at"))
         wait = max(0, math.ceil(retry_at - now)) if retry_at is not None else 0
-        return "jira: rate limited, retry in %ds" % wait
-    return "jira: %s" % cache_error.get("msg", "")
+        return "jira: rate limited — retry in %ds" % wait
+    if kind == "net" and not msg.startswith("HTTP "):
+        return "jira: Jira unreachable (%s)  (r=retry)" % _transport_reason(msg)
+    return "jira: %s  (r=retry)" % msg
+
+
+def backoff_seconds(cache_error, now):
+    """Seconds until auto-sync resumes after an error, 0 when not backing off."""
+    retry_at = parse_jira_time((cache_error or {}).get("retry_at"))
+    return max(0, math.ceil(retry_at - now)) if retry_at is not None and retry_at > now else 0
 
 
 class JiraState:
