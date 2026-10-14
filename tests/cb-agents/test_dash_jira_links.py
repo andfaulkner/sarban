@@ -749,7 +749,7 @@ class ModalTests(unittest.TestCase):
     def test_enter_on_links_row_opens_prs(self):
         d = at(make_dash(), "PAYM-2")
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
-            self.open_modal(d, [curses.KEY_END, curses.KEY_UP, ENTER, ESC])
+            self.open_modal(d, [curses.KEY_DOWN] * 6 + [ENTER, ESC])
         opener.assert_called_once_with([FOLIO])
 
     def test_p_opens_prs(self):
