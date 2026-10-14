@@ -1174,6 +1174,13 @@ class TestEditTextVimNormalModeSafety(unittest.TestCase):
         r = self._run(K("abc") + [27, ord("0"), 27, ord("x"), 13], ["", "[32;2u"])
         self.assertEqual(r, "ac")
 
+    def test_bare_csi_left_in_normal_is_h(self):
+        keys = K("abc") + [27, 27, ord("x"), 13]
+        via_arrow = self._run(keys, ["", "[D"])
+        via_h = self._run(K("abc") + [27, ord("h"), ord("x"), 13], [""])
+        self.assertEqual(via_arrow, "ac")
+        self.assertEqual(via_arrow, via_h)
+
     def test_shift_space_in_insert_types_space(self):
         r = self._run(K("ab") + [27, 13], ["[32;2u"])
         self.assertEqual(r, "ab")

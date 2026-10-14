@@ -78,6 +78,30 @@ class TestEditTextKeyEncodings(unittest.TestCase):
         _, r = self._run(K("ab") + [10] + K("c") + [13])
         self.assertEqual(r, "ab\nc")
 
+    def test_bare_csi_left_moves_cursor(self):
+        _, r = self._run(K("abc") + [27] + K("x") + [13], ["[D"])
+        self.assertEqual(r, "abxc")
+
+    def test_bare_csi_right_moves_cursor(self):
+        _, r = self._run(K("abc") + [27, 27, 27] + K("x") + [13], ["[D", "[D", "[C"])
+        self.assertEqual(r, "abxc")
+
+    def test_ss3_left_moves_cursor(self):
+        _, r = self._run(K("abc") + [27] + K("x") + [13], ["OD"])
+        self.assertEqual(r, "abxc")
+
+    def test_bare_csi_home_and_end(self):
+        _, r = self._run(K("abc") + [27] + K("x") + [27] + K("y") + [13], ["[H", "[F"])
+        self.assertEqual(r, "xabcy")
+
+    def test_bare_csi_delete(self):
+        _, r = self._run(K("abc") + [27, 27] + [13], ["[D", "[3~"])
+        self.assertEqual(r, "ab")
+
+    def test_bare_arrow_is_not_flagged_unrecognised(self):
+        d, _ = self._run(K("abc") + [27] + [13], ["[C"])
+        self.assertEqual(d.flash_msg, "")
+
     def test_ctrl_w_csi_u(self):
         _, r = self._run(K("foo bar") + [27, 13], ["[119;5u"])
         self.assertEqual(r, "foo")
@@ -107,6 +131,17 @@ class TestEditTextKeyEncodings(unittest.TestCase):
         d, _ = self._run(K("a") + [10], multiline=False)
         d._push_kitty_keys.assert_not_called()
         d._pop_kitty_keys.assert_not_called()
+
+
+class TestDecodeBareKey(unittest.TestCase):
+    def test_normal_mode_left(self):
+        self.assertEqual(dash.Dashboard.decode_bare_key("[D"), dash.curses.KEY_LEFT)
+
+    def test_ss3_right(self):
+        self.assertEqual(dash.Dashboard.decode_bare_key("OC"), dash.curses.KEY_RIGHT)
+
+    def test_modified_arrow_is_left_to_existing_handlers(self):
+        self.assertIsNone(dash.Dashboard.decode_bare_key("[1;3D"))
 
 
 class TestReadEscapeSeq(unittest.TestCase):
