@@ -700,10 +700,101 @@ class DrawSmokeTests(unittest.TestCase):
         d = make_dash()
         d.jira.cache["issues"] = {}
         d._rebuild_rows()
-        self.assertTrue(any("press r to sync" in t for t in draw_texts(d)))
+        self.assertTrue(any("No tickets assigned to you — W watches one by key, r syncs again" in t
+                            for t in draw_texts(d)))
         d.search = "zzz"
         d._rebuild_rows()
-        self.assertTrue(any("No tickets match" in t for t in draw_texts(d)))
+        self.assertTrue(any("No tickets match — Esc clears the filter" in t for t in draw_texts(d)))
+
+    def test_no_credentials_says_it_once_with_a_context_footer(self):
+        d = make_dash(client=False, issues=[])
+        texts = draw_texts(d, 24, 80)
+        self.assertEqual(d._jira_state(), "nocreds")
+        self.assertIn(
+            " No Jira credentials — press Enter to set JIRA_EMAIL / JIRA_API_TOKEN (saved to .env)",
+            texts)
+        self.assertEqual(sum("JIRA_EMAIL" in t for t in texts), 1)
+        self.assertTrue(texts[-1].startswith(" Enter=set credentials  S=settings  q=quit"))
+        self.assertTrue(texts[-1].rstrip().endswith("?=help"))
+
+    def test_first_sync_body_shows_elapsed_after_two_seconds(self):
+        d = make_dash(issues=[])
+        d.jira.cache["issues"] = {}
+        d._rebuild_rows()
+        with mock.patch.object(d, "_jira_sync_in_flight", return_value=True):
+            d._jira_sync_started_mono = time.monotonic()
+            fresh = draw_texts(d, 24, 80)
+            d._jira_sync_started_mono = time.monotonic() - 5
+            later = draw_texts(d, 24, 80)
+            self.assertEqual(d._jira_state(), "syncing")
+        self.assertIn(" Syncing your tickets…", fresh)
+        self.assertIn(" Syncing your tickets… 5s", later)
+        self.assertTrue(later[-1].startswith(" r=sync  S=settings  q=quit"))
+
+    def test_empty_and_filtered_footers(self):
+        d = make_dash(issues=[])
+        self.assertEqual(d._jira_state(), "empty")
+        self.assertTrue(draw_texts(d, 24, 80)[-1].startswith(" W=watch key  r=sync  S=settings  q=quit"))
+        d = make_dash()
+        d.search = "zzz"
+        d._rebuild_rows()
+        self.assertEqual(d._jira_state(), "filtered")
+        self.assertTrue(draw_texts(d, 24, 80)[-1].startswith(" Enter=view"))
+
+    def set_error(self, d, error):
+        d.jira.cache["error"] = error
+        d.jira_error = _jira.error_status_text(error, time.time())
+
+    def test_error_texts_reach_the_message_row(self):
+        d = make_dash()
+        for error, expected in (
+            ({"kind": "auth", "msg": "401 - check JIRA_API_TOKEN"},
+             " jira: 401 — check JIRA_API_TOKEN  (Enter=set credentials · r=retry)"),
+            ({"kind": "rate", "msg": "rate limited", "retry_at": _jira.iso_utc(time.time() + 42)},
+             " jira: rate limited — retry in 4"),
+            ({"kind": "net", "msg": "[Errno 61] Connection refused"},
+             " jira: Jira unreachable (connection refused)  (r=retry)"),
+        ):
+            self.set_error(d, error)
+            texts = draw_texts(d, 24, 80)
+            self.assertTrue(any(t.startswith(expected) for t in texts), expected)
+            self.assertFalse(any("Errno" in t for t in texts))
+
+    def test_backoff_title_drops_the_auto_suffix(self):
+        d = make_dash()
+        title = lambda: next(t for t in draw_texts(d, 24, 120) if "sort:" in t)
+        self.assertIn("auto:120s", title())
+        self.set_error(d, {"kind": "rate", "msg": "x", "retry_at": _jira.iso_utc(time.time() + 60)})
+        text = title()
+        self.assertRegex(text, r"cached .* ago · retry in \d+s")
+        self.assertNotIn("auto:", text)
+
+    def test_stale_cache_age_uses_the_warning_tone(self):
+        d = make_dash()
+        d.jira.cache["synced_at"] = _jira.iso_utc(time.time() - 3600)
+        d.scr.getmaxyx.return_value = (24, 120)
+        d.scr.addnstr.reset_mock()
+        with mock.patch.object(dash.curses, "color_pair", side_effect=lambda n: n << 8), \
+                mock.patch.object(dash, "_get_system_ram", return_value=""), \
+                mock.patch.object(dash, "_get_effort", return_value=[]), \
+                mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+            d.draw()
+        warn = [c.args for c in d.scr.addnstr.call_args_list if c.args[2].startswith("cached ")]
+        self.assertEqual(len(warn), 1)
+        self.assertEqual(warn[0][2], "cached 1h ago")
+        self.assertEqual(warn[0][4], dash.C_YELLOW << 8)
+        d.jira.cache["synced_at"] = _jira.iso_utc(time.time() - 30)
+        d.scr.addnstr.reset_mock()
+        with mock.patch.object(dash.curses, "color_pair", side_effect=lambda n: n << 8), \
+                mock.patch.object(dash, "_get_system_ram", return_value=""), \
+                mock.patch.object(dash, "_get_effort", return_value=[]), \
+                mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+            d.draw()
+        self.assertFalse([c for c in d.scr.addnstr.call_args_list if c.args[2].startswith("cached ")])
+
+    def test_too_small_message_names_the_needed_size(self):
+        d = make_dash()
+        self.assertIn("Terminal too small — need 40×9", draw_texts(d, 8, 80))
 
     def test_selected_card_shows_marker(self):
         d = make_dash()
