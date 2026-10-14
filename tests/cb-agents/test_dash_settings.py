@@ -511,12 +511,15 @@ class SlackSigninTests(unittest.TestCase):
         d._slack_channel_dir = "stale"
         self.d = d
 
-    def _claude_flow(self, run_effect=None, token=("tok", ""), channels=None):
+    def _claude_flow(self, run_effect=None, token=("tok", ""), channels=None,
+                     returncode=0):
         d = self.d
         if channels is not None:
             self.prefs.write_text(json.dumps({"review_channels": channels}))
         d._fuzzy_pick = mock.Mock(return_value=dash.SLACK_SIGNIN_CHOICES[0])
-        self.run = mock.Mock(side_effect=run_effect)
+        self.run = mock.Mock(side_effect=run_effect,
+                             return_value=mock.Mock(returncode=returncode))
+        self.input = mock.Mock(return_value="")
         self.token_mock = mock.Mock(return_value=token)
         with mock.patch.object(dash.shutil, "which", return_value="/usr/local/bin/claude"), \
                 mock.patch.object(dash, "claude_slack_server_name",
@@ -526,6 +529,7 @@ class SlackSigninTests(unittest.TestCase):
                 mock.patch.object(dash, "slack_whoami",
                                   return_value=("@andrew (Cloudbeds)", "")), \
                 mock.patch.object(d, "_terminal_released", contextlib.nullcontext), \
+                mock.patch("builtins.input", self.input), \
                 mock.patch("builtins.print"):
             return d._settings_slack_signin()
 
@@ -544,6 +548,15 @@ class SlackSigninTests(unittest.TestCase):
         ok = self._claude_flow(run_effect=KeyboardInterrupt, channels=["alpha"])
         self.assertFalse(ok)
         self.assertEqual(self.d.flash_msg, "Slack sign-in cancelled")
+        self.token_mock.assert_not_called()
+        self.d._fetch_prs.assert_not_called()
+
+    def test_claude_path_nonzero_exit_waits_and_reports(self):
+        ok = self._claude_flow(returncode=1, channels=["alpha"])
+        self.assertFalse(ok)
+        self.input.assert_called_once()
+        self.assertEqual(
+            self.d.flash_msg, "Slack sign-in failed (claude mcp login exited 1)")
         self.token_mock.assert_not_called()
         self.d._fetch_prs.assert_not_called()
 
