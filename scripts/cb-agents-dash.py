@@ -4448,13 +4448,15 @@ def _save_tag_colors(overrides):
 def _init_colors():
     curses.start_color()
     curses.use_default_colors()
-    curses.init_pair(C_GREEN, curses.COLOR_GREEN, -1)
-    curses.init_pair(C_RED, curses.COLOR_RED, -1)
-    curses.init_pair(C_YELLOW, curses.COLOR_YELLOW, -1)
-    curses.init_pair(C_CYAN, curses.COLOR_CYAN, -1)
-    curses.init_pair(C_BLUE, curses.COLOR_BLUE, -1)
-    curses.init_pair(C_DIM, curses.COLOR_WHITE, -1)
-    curses.init_pair(C_MAGENTA, curses.COLOR_MAGENTA, -1)
+    hues = {
+        C_GREEN: curses.COLOR_GREEN, C_RED: curses.COLOR_RED,
+        C_YELLOW: curses.COLOR_YELLOW, C_CYAN: curses.COLOR_CYAN,
+        C_BLUE: curses.COLOR_BLUE, C_DIM: curses.COLOR_WHITE,
+        C_MAGENTA: curses.COLOR_MAGENTA,
+    }
+    no_color = bool(os.environ.get("NO_COLOR"))
+    for pair, hue in hues.items():
+        curses.init_pair(pair, -1 if no_color else hue, -1)
     curses.init_pair(C_BLACK_ON_WHITE, curses.COLOR_BLACK, curses.COLOR_WHITE)
 
 
@@ -8198,13 +8200,14 @@ class Dashboard:
             attr = curses.A_REVERSE if is_cursor else (
                 curses.A_DIM if card.get("ghost") else 0
             )
+            wrap = self.jira_card_lines == 2
             segs = _jira.row_segments(
                 row, layout, selected=card["key"] in self.selected, now=now,
-                stale_days=self.jira_stale_days,
+                stale_days=self.jira_stale_days, wrap=wrap,
             )
             self._jira_draw_card_line(y, 0, segs, attr, w - 1)
             links = card.get("links") or {}
-            cell = "".join(t for t, _ in _jira.links_cell(links, card.get("col"), layout.links_w))
+            cell = "".join(t for t, _ in _jira.links_cell(links, layout.links_w))
             if links.get("prs") and not layout.compact_links:
                 label, url = links["prs"][0]
                 pos = cell.find(label)
@@ -8219,7 +8222,7 @@ class Dashboard:
                     hits.append((y, y + 1, x, x + _jira.text_width(token), "jobs", ri))
             y_next = y + 1
             if self.jira_card_lines == 2:
-                split = _jira.summary_split(card, layout.summary_w)
+                split = _jira.summary_split(card, layout.summary_w, wrap)
                 if y_next < limit:
                     self._jira_draw_card_line(
                         y_next, 0,
@@ -8531,7 +8534,7 @@ class Dashboard:
             self.flash_msg = "Filter cleared"
             return True
         if self.jira_expanded:
-            self.jira_expanded = frozenset()
+            self.jira_expanded = set()
             return True
         return False
 
@@ -19530,6 +19533,7 @@ def main():
             )
             use_ansi = args.color == "always" or (
                 args.color == "auto" and sys.stdout.isatty()
+                and not os.environ.get("NO_COLOR")
             )
             text = _jira.format_board_plain(
                 board, hyperlinks=hyper, ansi=use_ansi,
