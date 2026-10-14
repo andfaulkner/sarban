@@ -243,8 +243,8 @@ class PinnedDefects(unittest.TestCase):
         row = next(l for l in plain if "PAYM-207" in l)
         tui = next(l for l in self.frame("board__80x24__cl1__02-cursor207.txt").splitlines()
                    if "PAYM-207" in l)
-        links_x = 65
-        self.assertEqual(row[:links_x - 1].rstrip(), tui[:links_x - 2].rstrip())
+        self.assertEqual(row.rstrip(), tui.rstrip())
+        self.assertIn("MPW#547✓A ⚙2", row)
         self.assertIn("◷12d", row)
         self.assertIn("✹ !!!", row)
         ages = {key: next(l for l in plain if key in l).rstrip().rfind(" ") for key in ("PAYM-103 ", "PAYM-102 ", "PAYM-104 ")}
