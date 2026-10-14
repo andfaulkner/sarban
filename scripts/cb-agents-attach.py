@@ -56,7 +56,8 @@ last prompt line (`❭ …`) says what the ← means:
   forwarded unchanged, so cursor movement and history recall via ↑
   behave normally.
 Devin has no prompt stash, so Ctrl-S is emulated (needs tmux for the screen
-read; CB_AGENTS_DEVIN_STASH=0 turns it off). With text in the prompt the gate
+read; CB_AGENTS_DEVIN_STASH=0 turns it off, CB_AGENTS_STASH_ROOT
+relocates its temp dir). With text in the prompt the gate
 sends Ctrl-G; Devin opens its editor, which is the wrapper
 cb-agents-stash-editor.sh: it copies the draft out and hands Devin an empty
 file, so Devin keeps the draft. The gate then empties the prompt with
@@ -1365,7 +1366,11 @@ def main(argv=None):
         in_tmux = bool(os.environ.get("TMUX_PANE") and shutil.which("tmux"))
         can_detach = args.tmux_detach and in_tmux
         if in_tmux and stash_enabled():
-            stash_dir = tempfile.mkdtemp(prefix="cb-agents-stash-")
+            # tests point the root at their scratch dir; real sessions on the
+            # same machine hold their own cb-agents-stash-* dirs
+            stash_dir = tempfile.mkdtemp(
+                prefix="cb-agents-stash-",
+                dir=os.environ.get("CB_AGENTS_STASH_ROOT") or None)
             child_env = devin_child_env(stash_dir)
         child, gate = devin_argv, DevinGate(
             detach=bool(can_detach),
