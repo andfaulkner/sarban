@@ -15442,7 +15442,7 @@ class Dashboard:
             ("", "Shows the last fetched list instantly (~/.claude/aiw-agents-prs.json); a fresh fetch replaces it when it lands"),
             ("", f"(auto re-fetch every {PR_REFRESH_SECS}s; CB_AGENTS_PR_REFRESH_SECS overrides, 0 = off)"),
             ("", "Sections: My PRs, Assigned to me (issues), Review requested, Wider scope (involves you, deduped)"),
-            ("", "Slack threads: any PR URL posted in CB_AGENTS_REVIEW_CHANNELS (review-request posts win over plain mentions); kept in aiw-agents-slack-reviews.json and on the PR row in aiw-agents-prs.json"),
+            ("", "Slack threads: any PR URL posted in the channels picked in Settings › PRs › Slack review channels (default: CB_AGENTS_REVIEW_CHANNELS in .env) (review-request posts win over plain mentions); kept in aiw-agents-slack-reviews.json and on the PR row in aiw-agents-prs.json"),
         ]),
         ("Prioritise", [
             ("c", "Toggle current (🔥, hoisted to the top section)"),
