@@ -7084,6 +7084,7 @@ class Dashboard:
     _topbar_focus = None
     _view_items = ()
     _view_focus = None
+    _tab_focus = None
     _tab_spans = None
     tab = TAB_JOBS
     prs_fetched_at = None
@@ -8269,6 +8270,13 @@ class Dashboard:
                 self.jira_row[col["id"]] = max(
                     0, min(self.jira_row[col["id"]], len(col["cards"]) - 1)
                 )
+
+    def _jira_at_top(self):
+        columns = self._jira_visible_columns()
+        if not columns:
+            return True
+        col = columns[self.jira_col]
+        return not col["cards"] or self.jira_row.get(col["id"], 0) == 0
 
     def _jira_move_row(self, delta):
         columns = self._jira_visible_columns()
@@ -10046,7 +10054,10 @@ class Dashboard:
         elif ch == curses.KEY_DOWN:
             self._jira_move_row(1)
         elif ch == curses.KEY_UP:
-            self._jira_move_row(-1)
+            if self._jira_at_top():
+                self._tab_focus = TABS.index(TAB_JIRA)
+            else:
+                self._jira_move_row(-1)
         elif ch in (curses.KEY_RIGHT, 9):
             self._jira_move_col(1)
         elif ch in (curses.KEY_LEFT, curses.KEY_BTAB):
@@ -10798,7 +10809,10 @@ class Dashboard:
         elif ch == curses.KEY_DOWN:
             self._move_cursor(1)
         elif ch == curses.KEY_UP:
-            self._move_cursor(-1)
+            if self._cursor_at_top():
+                self._tab_focus = TABS.index(TAB_PRS)
+            else:
+                self._move_cursor(-1)
         elif ch in (4, curses.KEY_SF):
             self._jump_cursor(JUMP_ROWS)
         elif ch in (21, curses.KEY_SR):
@@ -10887,6 +10901,9 @@ class Dashboard:
         if ch == 27:
             seq = self._read_escape_seq()
             if seq == "":
+                if self._tab_focus is not None:
+                    self._tab_focus = None
+                    return True
                 if self._topbar_focus is not None:
                     self._topbar_focus = None
                     return True
@@ -10920,6 +10937,7 @@ class Dashboard:
         if ch in (ord("1"), ord("2"), ord("3"), ord("["), ord("]")):
             self._topbar_focus = None
             self._view_focus = None
+            self._tab_focus = None
             if ch == ord("1"):
                 self._switch_tab(TAB_JOBS)
             elif ch == ord("2"):
@@ -10931,6 +10949,33 @@ class Dashboard:
                 idx = (TABS.index(self.tab) + step) % len(TABS)
                 self._switch_tab(TABS[idx])
             return True
+
+        # ── Tab strip focus mode ─────────────────────────────────────
+        if self._tab_focus is not None and not getattr(self, "zombie_mode", False):
+            if ch == curses.KEY_RIGHT:
+                self._tab_focus = min(self._tab_focus + 1, len(TABS) - 1)
+                return True
+            elif ch == curses.KEY_LEFT:
+                self._tab_focus = max(self._tab_focus - 1, 0)
+                return True
+            elif ch in (10, curses.KEY_ENTER, ord(" ")):
+                name = TABS[self._tab_focus]
+                if name != self.tab:
+                    self._switch_tab(name)
+                return True
+            elif ch == curses.KEY_UP:
+                return True
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                self._tab_focus = None
+                if self.tab == TAB_JOBS and self._topbar_items:
+                    self._topbar_focus = 0
+                elif self.tab == TAB_JOBS and self._view_items:
+                    self._view_focus = 0
+                return True
+            elif ch == ord("q"):
+                self._tab_focus = None
+                return True
+            self._tab_focus = None
 
         # ── Topbar focus mode ────────────────────────────────────────
         if self._topbar_focus is not None and self._topbar_items:
@@ -10946,6 +10991,10 @@ class Dashboard:
                 _, _, action = self._topbar_items[self._topbar_focus]
                 self._topbar_focus = None
                 getattr(self, action)()
+                return True
+            elif ch == curses.KEY_UP:
+                self._topbar_focus = None
+                self._tab_focus = TABS.index(self.tab)
                 return True
             elif ch in (curses.KEY_DOWN, ord("j")):
                 self._topbar_focus = None
@@ -10976,6 +11025,8 @@ class Dashboard:
                 self._view_focus = None
                 if self._topbar_items:
                     self._topbar_focus = 0
+                else:
+                    self._tab_focus = TABS.index(self.tab)
                 return True
             elif ch in (curses.KEY_DOWN, ord("j"), ord("q")):
                 self._view_focus = None
@@ -11000,12 +11051,14 @@ class Dashboard:
         elif ch == curses.KEY_DOWN:
             self._move_cursor(1)
         elif ch == curses.KEY_UP:
-            if self.cursor == 0 and self._view_items:
+            if not self._cursor_at_top():
+                self._move_cursor(-1)
+            elif self._view_items:
                 self._view_focus = 0
-            elif self.cursor == 0 and self._topbar_items:
+            elif self._topbar_items:
                 self._topbar_focus = 0
             else:
-                self._move_cursor(-1)
+                self._tab_focus = TABS.index(self.tab)
         elif ch in (4, curses.KEY_SF):  # Ctrl-D / Shift+↓
             self._jump_cursor(JUMP_ROWS)
         elif ch in (21, curses.KEY_SR):  # Ctrl-U / Shift+↑
@@ -11321,6 +11374,11 @@ class Dashboard:
 
     def _page_step(self):
         return max(1, self.scr.getmaxyx()[0] - self._layout().rows_y - 2)
+
+    def _cursor_at_top(self):
+        return not any(
+            r.get("selectable", True) for r in self.rows[:self.cursor]
+        )
 
     def _move_cursor(self, delta):
         nrows = len(self.rows)
@@ -12284,7 +12342,16 @@ class Dashboard:
                 active = name == self.tab
                 attr = curses.A_BOLD if active else curses.A_DIM
                 self._safe_addstr(TABS_TOP_Y, x, "╭" + "─" * inner + "╮", attr)
-                self._safe_addstr(TABS_Y, x, f"│ {label} │", attr)
+                if (self._tab_focus is not None
+                        and TABS[self._tab_focus] == name):
+                    self._safe_addstr(TABS_Y, x, "│", attr)
+                    self._safe_addstr(TABS_Y, x + inner + 1, "│", attr)
+                    self._safe_addstr(
+                        TABS_Y, x + 1, f" {label} ",
+                        curses.A_REVERSE | curses.A_BOLD,
+                    )
+                else:
+                    self._safe_addstr(TABS_Y, x, f"│ {label} │", attr)
                 if active:
                     active_base.append((x, "╯" + " " * inner + "╰"))
                 else:
@@ -15761,6 +15828,7 @@ class Dashboard:
         ("Tabs", [
             ("1 / 2 / 3", "Jobs tab / PRs tab / Jira tab"),
             ("[ / ]", "Previous / next tab"),
+            ("↑ (at the top)", "Focus the tab strip; ← / → pick a tab, Space / Enter switch to it, ↓ / Esc leave"),
         ]),
     ]
 
@@ -18993,6 +19061,7 @@ class Dashboard:
 
         saved_cursor, saved_scroll = self.cursor, self.scroll
         self.zombie_mode = True
+        self._tab_focus = None
         self.selected.clear()
         self.cursor, self.scroll = 0, 0
         self._rebuild_rows()
