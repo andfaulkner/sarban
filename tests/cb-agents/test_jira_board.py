@@ -271,153 +271,248 @@ class BoardTests(unittest.TestCase):
         self.assertIsNone(board["columns"][0]["cards"][1]["ghost"])
 
 
-class CardLineTests(unittest.TestCase):
-    def card(self, **overrides):
-        card = dict(norm(key="PAYM-17456", issue_type="Bug", priority="Major", flagged=False,
-                         summary="Fix the retry handling for declined cards in the flow"))
-        card.update({"col": "progress", "tier": 0, "ghost": None, "status_badge": ""})
-        card.update(overrides)
-        return card
+def list_card(**overrides):
+    card = dict(norm(key="PAYM-17456", issue_type="Bug", priority="Major", flagged=False,
+                     summary="Fix the retry handling for declined cards in the flow",
+                     updated=days_ago(3)))
+    card.update({"col": "progress", "tier": 0, "ghost": None, "status_badge": "",
+                 "watched": False, "mine": True, "links": None})
+    card.update(overrides)
+    return card
 
-    def check_width(self, lines, width):
-        for line in lines:
-            self.assertEqual(jira.text_width(line), width, repr(line))
 
-    def test_exact_widths(self):
-        for width in (24, 40, 60):
-            for tier in (0, 1, 2):
-                for selected in (False, True):
-                    card = self.card(tier=tier, flagged=True,
-                                     ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""})
-                    self.check_width(jira.card_lines(card, width, selected=selected, now=NOW), width)
-                    self.check_width(jira.card_lines(card, width, lines=1, now=NOW), width)
+def kitchen_card(**overrides):
+    base = dict(key="PAYM-207", tier=2, type="Bug", priority="Blocker", updated=days_ago(12),
+                summary="Checkout widget retries the charge with a stale idempotency token",
+                links={"prs": [("MPW#547✓A", "url")], "jobs": 2, "blocked": 1})
+    base.update(overrides)
+    return list_card(**base)
 
-    def test_wide_width_all_badges(self):
-        card = self.card(flagged=True, ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""},
-                         updated=jira.iso_utc(NOW - 3 * 86400))
-        line1 = jira.card_lines(card, 60, now=NOW)[0]
-        self.assertIn("PAYM-17456 ↷ ⚑ ✹ M Jane", line1)
-        self.assertTrue(line1.rstrip().endswith("3d"))
 
-    def test_narrow_width_drops_badges_keeps_key_and_age(self):
-        card = self.card(flagged=True, ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""},
-                         updated=jira.iso_utc(NOW - 12 * 60))
-        line1 = jira.card_lines(card, 24, now=NOW)[0]
-        self.assertIn("PAYM-17456", line1)
-        self.assertIn("↷", line1)
-        self.assertNotIn("Jane", line1)
-        self.assertTrue(line1.rstrip().endswith("12m"))
-        tight = jira.card_lines(self.card(key="PAYM-1234567890", updated=jira.iso_utc(NOW - 12 * 60)), 20, now=NOW)[0]
-        self.assertNotIn("✹", tight)
-        self.assertIn("12m", tight)
+def ticket_row(card, group_id=None):
+    group = jira.Group(group_id or card["col"], group_id or card["col"], "Group", [card],
+                       False, (), 0)
+    return jira.Row("ticket", group, card, 0)
 
-    def test_key_survives_before_age(self):
-        card = self.card(key="PAYM-123456789012")
-        line1 = jira.card_lines(card, 22, now=NOW)[0]
-        self.assertIn("PAYM-123456789012", line1)
-        self.assertEqual(jira.text_width(line1), 22)
 
-    def test_selected_marker_and_tier_glyphs(self):
-        plain = jira.card_lines(self.card(), 40, now=NOW)[0]
-        picked = jira.card_lines(self.card(), 40, selected=True, now=NOW)[0]
-        self.assertNotIn("●", plain)
-        self.assertTrue(plain.startswith("PAYM-17456 "), repr(plain))
-        self.assertTrue(picked.startswith("● PAYM-17456 "), repr(picked))
-        self.assertTrue(jira.card_lines(self.card(tier=2), 40, now=NOW)[0].startswith("🔥 PAYM-17456 "))
-        self.assertTrue(jira.card_lines(self.card(tier=1), 40, now=NOW)[0].startswith("📌 PAYM-17456 "))
-        both = jira.card_lines(self.card(tier=2), 40, selected=True, now=NOW)[0]
-        self.assertTrue(both.startswith("🔥● PAYM-17456 "), repr(both))
+def row_text(card, width, key_w=9, selected=False, **kwargs):
+    segs = jira.row_segments(ticket_row(card), jira.row_layout(width, key_w), selected, NOW, **kwargs)
+    return "".join(t for t, _ in segs), segs
 
-    def test_plain_card_sits_at_column_left_edge(self):
-        for lines in (1, 2, 3):
-            first = jira.card_lines(self.card(), 40, lines=lines, now=NOW)[0]
-            self.assertFalse(first.startswith(" "), repr(first))
 
-    def test_ghost_badge_text_and_fallbacks(self):
-        ghost = {"reason": "reassigned", "to": "Jane Doe", "at": ""}
-        ghosted = jira.card_lines(self.card(ghost=ghost), 60, now=NOW)[0]
-        self.assertIn("↷", ghosted)
-        self.assertIn("Jane", ghosted)
-        empty = {"reason": "resolved", "to": "", "at": ""}
-        self.assertIn("resolved", jira.card_lines(self.card(ghost=empty), 60, now=NOW)[0])
-        empty["reason"] = "reassigned"
-        self.assertIn("unassigned", jira.card_lines(self.card(ghost=empty), 60, now=NOW)[0])
+class GroupTests(unittest.TestCase):
+    def setUp(self):
+        self.config = jira.default_columns_config()
+        self.issues = [
+            norm(key="PAYM-1", status="In Progress", updated=jira.iso_utc(NOW - 9 * 86400)),
+            norm(key="PAYM-2", status="In Progress", updated=jira.iso_utc(NOW - 3600)),
+            norm(key="PAYM-3", status="In Review"), norm(key="PAYM-4", status="In Review"),
+            norm(key="PAYM-5", status="Ready for Development"),
+            norm(key="PAYM-6", status="Staged"),
+            norm(key="PAYM-7", status="Backlog"), norm(key="PAYM-8", status="Backlog"),
+            norm(key="PAYM-9", status="In Refinement"),
+            norm(key="PAYM-10", status="Done", status_category="done"),
+        ]
 
-    def test_blocked_line2_has_status_badge(self):
-        card = self.card(status_badge="In Review")
-        line2 = jira.card_lines(card, 40, now=NOW)[1]
-        self.assertTrue(line2.startswith("   [In Review] Fix"), repr(line2))
+    def board(self, **kwargs):
+        links = {"PAYM-3": {"prs": [("MC#1✓A", "u")], "jobs": 0}}
+        return jira.build_board(self.issues, self.config, now=NOW, links=links, **kwargs)
 
-    def kitchen_card(self, **overrides):
-        base = dict(tier=2, issue_type="Bug", priority="Blocker", flagged=False,
-                    updated=jira.iso_utc(NOW - 12 * 86400),
-                    links={"prs": [("MPW#547✓A", "url")], "jobs": 2, "blocked": 1})
-        base.update(overrides)
-        return self.card(**base)
+    def groups(self, collapsed=(), pins=None):
+        return jira.build_groups(self.board(collapsed=collapsed, pins=pins), NOW, 5)
 
-    def test_long_pr_label_drops_alone_not_the_job_count(self):
-        line1 = jira.card_lines(self.kitchen_card(key="PAYM-207"), 24, now=NOW)[0]
-        self.assertIn("⚙2!", line1)
-        self.assertIn("✹", line1)
-        self.assertNotIn("MPW#547", line1)
+    def test_config_order_and_other_split(self):
+        groups = self.groups()
+        self.assertEqual([g.id for g in groups], [
+            "progress", "review", "ready", "stage", "done",
+            "other/Backlog", "other/In Refinement"])
+        self.assertEqual({g.pref_id for g in groups if g.id.startswith("other/")}, {"other"})
+        self.assertEqual([g.title for g in groups[-2:]], ["Backlog", "In Refinement"])
 
-    def test_badge_order_pr_jobs_type_when_wide(self):
-        line1 = jira.card_lines(self.kitchen_card(key="PAYM-207"), 40, now=NOW)[0]
-        self.assertIn("MPW#547✓A", line1)
-        self.assertIn("⚙2!", line1)
-        self.assertLess(line1.index("MPW#547✓A"), line1.index("⚙2!"))
-        self.assertLess(line1.index("⚙2!"), line1.index("✹"))
+    def test_other_ties_sort_by_title(self):
+        self.issues.append(norm(key="PAYM-11", status="Another"))
+        titles = [g.title for g in self.groups() if g.pref_id == "other"]
+        self.assertEqual(titles, ["Backlog", "Another", "In Refinement"][:1] + sorted(["Another", "In Refinement"]))
 
-    def test_ghost_marker_survives_narrow_name_follows_priority(self):
-        ghost = {"reason": "unassigned", "to": "", "at": ""}
-        card = self.card(ghost=ghost, priority="Blocker", issue_type="Bug")
-        self.assertIn("↷", jira.card_lines(card, 24, now=NOW)[0])
-        wide = jira.card_lines(card, 40, now=NOW)[0]
-        self.assertIn("unassigned", wide)
-        self.assertLess(wide.index("↷"), wide.index("✹"))
-        self.assertGreater(wide.index("unassigned"), wide.index(" B"))
+    def test_empty_groups_dropped_even_when_folded(self):
+        groups = self.groups(collapsed={"deploying", "blocked"})
+        self.assertNotIn("deploying", [g.id for g in groups])
+        self.assertNotIn("blocked", [g.id for g in groups])
 
-    def test_summary_wraps_to_two_rows_then_ellipsis(self):
-        rows = jira.card_lines(self.card(), 24, now=NOW)
-        self.assertEqual(len(rows), 3)
-        self.assertTrue(rows[1].startswith("   Fix the retry"), repr(rows[1]))
-        self.assertNotIn("…", rows[1])
-        self.assertTrue(rows[2].startswith("   handling for"), repr(rows[2]))
-        self.assertTrue(rows[2].rstrip().endswith("…"))
-        for row in rows:
-            self.assertEqual(jira.text_width(row), 24)
+    def test_folded_follows_collapsed_and_other_folds_together(self):
+        groups = {g.id: g for g in self.groups(collapsed={"stage", "other"})}
+        self.assertTrue(groups["stage"].folded)
+        self.assertTrue(groups["other/Backlog"].folded and groups["other/In Refinement"].folded)
+        self.assertFalse(groups["progress"].folded)
 
-    def test_short_summary_pads_blank_second_row(self):
-        rows = jira.card_lines(self.card(summary="Short"), 24, now=NOW)
-        self.assertTrue(rows[1].startswith("   Short"))
-        self.assertEqual(rows[2].strip(), "")
-        self.assertEqual(jira.text_width(rows[1]), 24)
-        self.assertEqual(jira.text_width(rows[2]), 24)
+    def test_facts_only_when_nonzero(self):
+        groups = {g.id: g for g in self.groups()}
+        self.assertEqual(groups["progress"].facts, ("1 stale",))
+        self.assertEqual(groups["review"].facts, ("1 no PR",))
+        self.assertEqual(groups["ready"].facts, ())
+        self.issues[0] = norm(key="PAYM-1", status="In Progress", updated=jira.iso_utc(NOW - 3600))
+        self.assertEqual({g.id: g for g in self.groups()}["progress"].facts, ())
 
-    def test_badge_only_on_first_summary_row(self):
-        rows = jira.card_lines(self.card(status_badge="In Review"), 24, now=NOW)
-        self.assertTrue(rows[1].startswith("   [In Review] Fix"), repr(rows[1]))
-        self.assertNotIn("[", rows[2])
+    def test_tier_count(self):
+        groups = {g.id: g for g in self.groups(pins={"current": ["PAYM-10"], "pinned": ["PAYM-2"]})}
+        self.assertEqual(groups["done"].tier_count, 1)
+        self.assertEqual(groups["progress"].tier_count, 1)
+        self.assertEqual(groups["review"].tier_count, 0)
 
-    def test_long_word_summary_still_fits(self):
-        rows = jira.card_lines(self.card(summary="x" * 80), 24, now=NOW)
-        self.assertEqual(len(rows), 3)
-        for row in rows:
-            self.assertEqual(jira.text_width(row), 24)
-        self.assertTrue(rows[2].rstrip().endswith("…"))
+    def test_flatten_rows_folded_group_is_header_only(self):
+        rows = jira.flatten_rows(self.groups(collapsed={"stage"}))
+        stage = [r for r in rows if r.group.id == "stage"]
+        self.assertEqual([r.kind for r in stage], ["header"])
+        progress = [r for r in rows if r.group.id == "progress"]
+        self.assertEqual([r.kind for r in progress], ["header", "ticket", "ticket"])
+        self.assertEqual([r.index for r in progress], [0, 0, 1])
+        self.assertIsNone(progress[0].card)
 
-    def test_one_line_mode(self):
-        lines = jira.card_lines(self.card(updated=jira.iso_utc(NOW - 7200)), 60, lines=1, now=NOW)
-        self.assertEqual(len(lines), 1)
-        self.assertIn("PAYM-17456 Fix the retry", lines[0])
-        self.assertTrue(lines[0].rstrip().endswith("2h"))
+    def test_default_columns_order_and_folded_defaults(self):
+        self.assertEqual([c["id"] for c in jira.DEFAULT_COLUMNS], [
+            "progress", "blocked", "review", "ready", "stage", "deploying", "deployed", "done",
+            "other"])
+        self.assertEqual(jira.jira_collapsed_pref({}), {"stage", "deployed", "done", "other"})
+        self.assertEqual(jira.jira_collapsed_pref({"jira_collapsed_columns": []}), set())
+        self.assertEqual(jira.jira_collapsed_pref({"jira_collapsed_columns": ["x"]}), {"x"})
+        self.assertEqual(jira.jira_card_lines_pref({"jira_card_lines": 3}), 2)
+        self.assertEqual(jira.jira_card_lines_pref({}), 1)
+        self.assertEqual(jira.jira_card_lines_pref({"jira_card_lines": 2}), 2)
+
+
+class RowLayoutTests(unittest.TestCase):
+    def test_bands(self):
+        for width in (40, 45, 55, 56, 60, 71, 72, 80, 99, 100, 120, 200):
+            layout = jira.row_layout(width, 9)
+            self.assertEqual(layout.links_x + layout.links_w, width - 1, width)
+            self.assertGreater(layout.summary_w, 0, width)
+            self.assertEqual(layout.summary_x, 4 + 9 + 2)
+            self.assertEqual(layout.tp_merged, 56 <= width <= 71, width)
+            self.assertEqual(layout.age_x is None, width < 56, width)
+            self.assertEqual(layout.compact_links, width < 72, width)
+        self.assertEqual(jira.row_layout(80, 9).links_w, 14)
+        self.assertEqual(jira.row_layout(120, 9).links_w, 16)
+        self.assertEqual(jira.row_layout(60, 9).links_w, 8)
+
+    def test_cells_do_not_overlap(self):
+        for width in (60, 80, 120, 200):
+            layout = jira.row_layout(width, 10)
+            self.assertLess(layout.summary_x + layout.summary_w, layout.type_x)
+            self.assertLess(layout.prio_x + (4 if layout.tp_merged else 3), layout.age_x + 1)
+            self.assertLessEqual(layout.age_x + jira.AGE_W, layout.links_x)
+
+
+class RowSegmentsTests(unittest.TestCase):
+    def test_kitchen_sink_at_80(self):
+        text, _segs = row_text(kitchen_card(), 80)
+        self.assertEqual(jira.text_width(text), 79)
+        self.assertTrue(text.startswith("🔥"))
+        for token in ("MPW#547✓A ⚙2!", "✹", "!!!", "◷12d", "PAYM-207"):
+            self.assertIn(token, text)
+
+    def test_widths_are_exact_in_every_band(self):
+        for width in (40, 45, 60, 80, 120, 200):
+            for card in (kitchen_card(), list_card(), kitchen_card(ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""})):
+                self.assertEqual(jira.text_width(row_text(card, width)[0]), width - 1, width)
+
+    def test_compact_band(self):
+        text, _ = row_text(kitchen_card(), 60)
+        self.assertIn("PR✓ ⚙2!", text)
+        self.assertIn("✹!!!", text)
+        text, _ = row_text(kitchen_card(), 45)
+        self.assertNotIn("12d", text)
+        self.assertIn("PR✓ ⚙2!", text)
+
+    def test_ghost_suffix_is_mandatory_and_summary_truncates(self):
+        ghost = {"reason": "reassigned", "to": "", "at": ""}
+        card = list_card(ghost=ghost, summary="x" * 60)
+        text, segs = row_text(card, 80)
+        layout = jira.row_layout(80, 9)
+        cell = text[layout.summary_x:layout.summary_x + layout.summary_w].rstrip()
+        self.assertTrue(cell.endswith("↷ unassigned"), cell)
+        self.assertIn("…", cell)
+        self.assertTrue(all(tone in ("dim", "") for _t, tone in segs))
+        self.assertTrue(all(tone == "dim" for t, tone in segs if t.strip()))
+
+    def test_watched_not_mine_and_blocked_status_suffixes(self):
+        text, _ = row_text(list_card(watched=True, mine=False, assignee=person("Jane Doe")), 120)
+        self.assertIn("@Jane", text)
+        text, _ = row_text(list_card(watched=True, mine=False, assignee=None), 120)
+        self.assertIn("@unassigned", text)
+        text, _ = row_text(list_card(col="blocked", flagged=True, status="In Review"), 120)
+        self.assertIn("⚑", text)
+        self.assertIn(" · In Review", text)
+
+    def test_optional_suffixes_yield_to_summary(self):
+        card = list_card(col="blocked", status="In Review", summary="y" * 80)
+        text, _ = row_text(card, 80)
+        self.assertNotIn("In Review", text)
+        self.assertIn("…", text)
+
+    def test_no_pr_marker_only_in_review_without_links(self):
+        self.assertIn("no PR", row_text(list_card(col="review"), 80)[0])
+        self.assertNotIn("no PR", row_text(list_card(col="progress"), 80)[0])
+        self.assertNotIn("no PR", row_text(list_card(col="review", links={"prs": [("MC#1·", "u")], "jobs": 0}), 80)[0])
+
+    def test_selected_marker(self):
+        text, _ = row_text(list_card(), 80, selected=True)
+        self.assertEqual(text[2], "●")
+        text, _ = row_text(list_card(tier=1), 80, selected=True)
+        self.assertTrue(text.startswith("📌●"))
+        self.assertEqual(row_text(list_card(), 80)[0][:3], "   ")
+
+    def test_flag_replaces_priority_marks(self):
+        text, _ = row_text(list_card(flagged=True, priority="Blocker"), 80)
+        self.assertIn("⚑", text)
+        self.assertNotIn("!!!", text)
 
     def test_wide_characters_count_double(self):
-        card = self.card(summary="日本語のチケットタイトルがとても長い場合のテスト")
-        line2 = jira.card_lines(card, 30, now=NOW)[1]
-        self.assertEqual(jira.text_width(line2), 30)
-        self.assertEqual(jira.text_width("🔥"), 2)
-        self.assertEqual(jira.text_width("✹☐▲◆↳◇⚑↷●…"), 10)
+        text, _ = row_text(list_card(summary="日本語のサマリー テスト 決済ウィジェット" * 3), 80)
+        self.assertEqual(jira.text_width(text), 79)
+
+    def test_summary_split_remainder(self):
+        card = list_card(summary="Checkout widget retries the charge with a stale idempotency token")
+        split = jira.summary_split(card, 20)
+        self.assertEqual(jira.text_width("".join(t for t, _ in split.segments)), 20)
+        self.assertTrue(split.remainder)
+        self.assertTrue(card["summary"].endswith(split.remainder))
+        self.assertEqual(jira.summary_split(list_card(summary="short"), 20).remainder, "")
+
+    def test_line2_segments(self):
+        layout = jira.row_layout(80, 9)
+        card = list_card(sprint={"id": 1, "name": "PAYM 2026-20", "state": "active"},
+                         labels=["a", "b"], parent={"key": "PAYM-90", "summary": "e"})
+        line = jira.line2_segments(card, layout, "rest of summary")
+        text = "".join(t for t, _ in line)
+        self.assertEqual(jira.text_width(text), 79)
+        self.assertEqual(text[layout.summary_x:].rstrip(),
+                         "rest of summary · PAYM 2026-20 · a, b · ↑ PAYM-90")
+        self.assertTrue(all(tone == "dim" for t, tone in line if t.strip()))
+        bare = jira.line2_segments(list_card(), layout, "")
+        self.assertEqual("".join(t for t, _ in bare).strip(), "")
+
+    def test_header_segments(self):
+        group = jira.Group("progress", "progress", "In Progress", list(range(34)), False,
+                           ("1 stale",), 0)
+        text = "".join(t for t, _ in jira.header_segments(group, 80))
+        self.assertTrue(text.startswith("▾ In Progress (34)  · 1 stale"))
+        self.assertEqual(jira.text_width(text), 79)
+        folded = jira.Group("done", "done", "Done", [1, 2, 3], True, (), 1)
+        self.assertTrue("".join(t for t, _ in jira.header_segments(folded, 80)).startswith("▸ Done (3)  🔥 1"))
+        plain = jira.Group("done", "done", "Done", [1, 2, 3], True, (), 0)
+        self.assertNotIn("🔥", "".join(t for t, _ in jira.header_segments(plain, 80)))
+
+    def test_links_cell(self):
+        flat = lambda cell: "".join(t for t, _ in cell)
+        links = {"prs": [("MPW#547✓A", "u")], "jobs": 2, "blocked": 1}
+        self.assertEqual(flat(jira.links_cell(links, "progress", 16)).rstrip(), "MPW#547✓A ⚙2!")
+        self.assertEqual(flat(jira.links_cell(links, "progress", 8)).rstrip(), "PR✓ ⚙2!")
+        self.assertEqual(flat(jira.links_cell({"prs": [("MC#1", "u")], "jobs": 0}, "progress", 8)).rstrip(), "PR")
+        self.assertEqual(flat(jira.links_cell({"prs": [], "jobs": 1}, "progress", 8)).rstrip(), "⚙1")
+        self.assertEqual(flat(jira.links_cell(None, "review", 8)).rstrip(), "no PR")
+        self.assertEqual(flat(jira.links_cell(None, "progress", 8)).strip(), "")
+        self.assertEqual(jira.text_width(flat(jira.links_cell(links, "progress", 10))), 10)
+        self.assertIn("⚙2!", flat(jira.links_cell({"prs": [("VERYLONGREPO#12345✓A", "u")], "jobs": 2, "blocked": 1}, "x", 14)))
 
 
 class FooterHintsTests(unittest.TestCase):
@@ -1166,7 +1261,7 @@ class SortTests(unittest.TestCase):
         self.assertEqual(jira.jira_sort_mode({"jira_sort": "bogus"}), "rank")
         self.assertEqual(jira.jira_sort_mode({"jira_sort": "updated"}), "updated")
         self.assertEqual(jira.jira_sort_mode(), "rank")
-        self.assertEqual(jira.jira_card_lines_pref({"jira_card_lines": 3}), 3)
+        self.assertEqual(jira.jira_card_lines_pref({"jira_card_lines": 3}), 2)
         self.assertEqual(jira.jira_card_lines_pref({"jira_card_lines": 7}), 2)
         self.assertEqual(jira.jira_card_lines_pref({"jira_card_lines": True}), 2)
         self.assertTrue(jira.jira_hide_empty())
@@ -1379,15 +1474,10 @@ class FilterTokenTests(unittest.TestCase):
 
 class ToneTests(unittest.TestCase):
     def card(self, **overrides):
-        card = dict(norm(key="PAYM-17456", issue_type="Bug", priority="Major", flagged=False,
-                         summary="Fix the retry handling for declined cards in the flow",
-                         updated=days_ago(3)))
-        card.update({"col": "progress", "tier": 0, "ghost": None, "status_badge": ""})
-        card.update(overrides)
-        return card
+        return list_card(updated=days_ago(3), **overrides)
 
-    def segs(self, card, width=80, **kwargs):
-        return jira.card_segments(card, width, now=NOW, **kwargs)
+    def segs(self, card, width=120, **kwargs):
+        return row_text(card, width, **kwargs)[1]
 
     def tone_of(self, line, text):
         for seg_text, tone in line:
@@ -1399,54 +1489,41 @@ class ToneTests(unittest.TestCase):
         expected = {"Blocker": "red_bold", "Critical": "red_bold", "Major": "yellow",
                     "Standard": "", "Minor": "dim", "Trivial": "dim", "Mystery": ""}
         for priority, tone in expected.items():
-            line = self.segs(self.card(priority=priority))[0]
+            line = self.segs(self.card(priority=priority))
             self.assertEqual(self.tone_of(line, "PAYM-17456"), tone, priority)
 
-    def test_ghost_key_and_glyph_dim(self):
+    def test_ghost_row_is_dim_throughout(self):
         ghost = {"reason": "reassigned", "to": "Jane Doe", "at": ""}
-        line = self.segs(self.card(ghost=ghost))[0]
-        self.assertEqual(self.tone_of(line, "PAYM-17456"), "dim")
-        self.assertEqual(self.tone_of(line, "✹"), "dim")
-        self.assertEqual(self.tone_of(line, "↷"), "dim")
-        self.assertEqual(self.tone_of(line, "Jane"), "dim")
-        line2 = self.segs(self.card(ghost=ghost))[1]
-        self.assertEqual(self.tone_of(line2, "Fix the"), "dim")
+        line = self.segs(self.card(ghost=ghost))
+        for text in ("PAYM-17456", "✹", "↷ Jane", "!", "3d"):
+            self.assertEqual(self.tone_of(line, text), "dim", text)
 
-    def test_priority_letter_tones(self):
-        for priority, tone in (("Blocker", "red"), ("Critical", "red"), ("Major", "red"),
-                               ("Minor", "dim"), ("Trivial", "dim")):
-            card = self.card(priority=priority)
-            letter = jira.PRIORITY_LETTER[priority]
-            line = self.segs(card)[0]
-            chars = [(ch, t) for text, t in line for ch in text]
-            text = "".join(ch for ch, _ in chars)
-            at = text.index("✹ %s" % letter) + 2
-            self.assertEqual(chars[at], (letter, tone), priority)
+    def test_priority_mark_tones(self):
+        for priority, mark, tone in (("Blocker", "!!!", "red"), ("Critical", "!!", "red"),
+                                     ("Major", "!", "yellow")):
+            line = self.segs(self.card(priority=priority))
+            self.assertEqual(self.tone_of(line, mark), tone, priority)
+        text, _ = row_text(self.card(priority="Minor"), 120)
+        self.assertNotIn("!", text)
 
-    def test_flag_red_only_in_blocked(self):
-        line = self.segs(self.card(flagged=True, col="blocked"))[0]
-        self.assertEqual(self.tone_of(line, "⚑"), "red")
-        line = self.segs(self.card(flagged=True, col="progress"))[0]
-        self.assertEqual(self.tone_of(line, "⚑"), "")
+    def test_flag_is_red(self):
+        for col in ("blocked", "progress"):
+            line = self.segs(self.card(flagged=True, col=col))
+            self.assertEqual(self.tone_of(line, "⚑"), "red")
 
     def test_stale_marker(self):
-        def line1(**kw):
+        def text(**kw):
             card = self.card(**{k: v for k, v in kw.items() if k != "stale_days"})
             extra = {"stale_days": kw["stale_days"]} if "stale_days" in kw else {}
-            return jira.card_lines(card, 60, now=NOW, **extra)[0]
-        self.assertNotIn("◷", line1(updated=jira.iso_utc(NOW - 4.9 * 86400)))
-        self.assertIn("◷", line1(updated=jira.iso_utc(NOW - 5.1 * 86400)))
-        self.assertIn("◷", line1(updated=jira.iso_utc(NOW - 5.1 * 86400), col="review"))
-        self.assertNotIn("◷", line1(updated=days_ago(30), col="blocked"))
-        self.assertNotIn("◷", line1(updated=days_ago(30), col="done"))
-        self.assertNotIn("◷", line1(updated=days_ago(30), stale_days=0))
-        self.assertNotIn("◷", line1(updated=days_ago(8), stale_days=10))
-        stale = jira.card_segments(self.card(updated=days_ago(6), flagged=True, ghost={"to": "A"}),
-                                   80, now=NOW)[0]
-        self.assertEqual(self.tone_of(stale, "◷"), "red")
-        text = "".join(t for t, _ in stale)
-        self.assertLess(text.index("↷"), text.index("⚑"))
-        self.assertLess(text.index("⚑"), text.index("◷"))
+            return row_text(card, 120, **extra)[0]
+        self.assertNotIn("◷", text(updated=jira.iso_utc(NOW - 4.9 * 86400)))
+        self.assertIn("◷", text(updated=jira.iso_utc(NOW - 5.1 * 86400)))
+        self.assertIn("◷", text(updated=jira.iso_utc(NOW - 5.1 * 86400), col="review"))
+        self.assertNotIn("◷", text(updated=days_ago(30), col="blocked"))
+        self.assertNotIn("◷", text(updated=days_ago(30), col="done"))
+        self.assertNotIn("◷", text(updated=days_ago(30), stale_days=0))
+        self.assertNotIn("◷", text(updated=days_ago(8), stale_days=10))
+        self.assertEqual(self.tone_of(self.segs(self.card(updated=days_ago(6))), "◷6d"), "red")
 
     def test_is_stale(self):
         card = self.card(updated=days_ago(6))
@@ -1461,50 +1538,33 @@ class ToneTests(unittest.TestCase):
         self.assertEqual(jira.age_tone(days_ago(8), NOW, False), "yellow")
         self.assertEqual(jira.age_tone(days_ago(8), NOW, True), "red")
         self.assertEqual(jira.age_tone(None, NOW, False), "")
-        line = self.segs(self.card(updated=days_ago(8)))[0]
-        self.assertEqual(self.tone_of(line, "8d"), "red")
-        line = self.segs(self.card(updated=days_ago(8), col="done"))[0]
-        self.assertEqual(self.tone_of(line, "8d"), "yellow")
+        self.assertEqual(self.tone_of(self.segs(self.card(updated=days_ago(8))), "8d"), "red")
+        self.assertEqual(self.tone_of(self.segs(self.card(updated=days_ago(8), col="done")), "8d"), "yellow")
 
-    def test_pr_and_job_badge_tones(self):
+    def test_pr_and_job_tones(self):
         for glyph, tone in (("✓", "green"), ("✗", "red"), ("●", "yellow"), ("⇡", "dim"), ("", "")):
             label = "MC#2674%sA" % glyph
-            line = self.segs(self.card(links={"prs": [(label, "u")], "jobs": 0}))[0]
+            line = self.segs(self.card(links={"prs": [(label, "u")], "jobs": 0}))
             self.assertEqual(self.tone_of(line, label), tone, glyph)
-        line = self.segs(self.card(col="review", links={"prs": [], "jobs": 0}))[0]
+        line = self.segs(self.card(col="review", links={"prs": [], "jobs": 0}))
         self.assertEqual(self.tone_of(line, "no PR"), "dim")
-        line = self.segs(self.card(links={"prs": [], "jobs": 2, "blocked": 1}))[0]
+        line = self.segs(self.card(links={"prs": [], "jobs": 2, "blocked": 1}))
         self.assertEqual(self.tone_of(line, "⚙2!"), "red")
-        line = self.segs(self.card(links={"prs": [], "jobs": 2, "blocked": 0}))[0]
+        line = self.segs(self.card(links={"prs": [], "jobs": 2, "blocked": 0}))
         self.assertEqual(self.tone_of(line, "⚙2"), "")
 
-    def test_line_two_and_three_tones(self):
-        lines = self.segs(self.card(status_badge="In Review"), lines=3)
-        self.assertEqual(self.tone_of(lines[1], "[In Review]"), "dim")
-        self.assertEqual(self.tone_of(lines[1], "Fix the"), "")
-        self.assertEqual("".join(t for t, _ in lines[2]).strip(), "")
-        self.assertEqual(self.tone_of(lines[3], "(no PRs"), "dim")
-        lines = self.segs(self.card(links={"prs": [("MC#1", "u")], "jobs": 1}), lines=3)
-        self.assertEqual(self.tone_of(lines[3], "MC#1"), "")
+    def test_header_tones(self):
+        group = jira.Group("progress", "progress", "In Progress", [1], False, ("1 stale",), 0)
+        line = jira.header_segments(group, 60)
+        self.assertEqual(self.tone_of(line, "In Progress"), "bold")
+        self.assertEqual(self.tone_of(line, "1 stale"), "dim")
 
-    def test_card_lines_equals_joined_segments(self):
-        for width in (24, 40, 60):
-            for tier in (0, 1, 2):
-                for selected in (False, True):
-                    for stale in (0, 5):
-                        card = self.card(tier=tier, flagged=True, updated=days_ago(9),
-                                         links={"prs": [("MC#2674✓A", "u")], "jobs": 2, "blocked": 1},
-                                         ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""})
-                        for lines in (1, 2, 3):
-                            segs = jira.card_segments(card, width, lines, selected, NOW, stale)
-                            plain = jira.card_lines(card, width, lines, selected, NOW, stale)
-                            self.assertEqual(plain, ["".join(t for t, _ in ln) for ln in segs])
-                            self.assertEqual(len(plain), {1: 1, 2: 3, 3: 4}[lines])
-                            for text in plain:
-                                self.assertEqual(jira.text_width(text), width, repr(text))
-                            for ln in segs:
-                                for a, b in zip(ln, ln[1:]):
-                                    self.assertNotEqual(a[1], b[1])
+    def test_adjacent_segments_have_distinct_tones(self):
+        card = kitchen_card(ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""})
+        for width in (45, 60, 80, 120):
+            segs = row_text(card, width)[1]
+            for a, b in zip(segs, segs[1:]):
+                self.assertNotEqual(a[1], b[1])
 
 
 ANSI_RE = __import__("re").compile(r"\x1b\[[0-9;]*m")
