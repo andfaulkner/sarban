@@ -49,13 +49,30 @@ def emit(s: str) -> None:
     sys.stdout.flush()
 
 
+def make_paste_text():
+    count = 0
+
+    def paste_text(text: bytes) -> bytes:
+        nonlocal count
+        lines = text.count(b"\n")
+        if lines < 10:
+            return text
+        count += 1
+        return f"[Pasted text #{count} +{lines} lines]".encode()
+
+    return paste_text
+
+
 def main() -> int:
+    paste_text = make_paste_text()
     if os.isatty(0):
         tty.setraw(0)
     busy = os.environ.get("FAKE_DEVIN_BUSY") == "1"
     ignore_ctrl_d = os.environ.get("FAKE_DEVIN_IGNORE_CTRL_D") == "1"
     placeholder = BUSY if busy else IDLE
     live = os.environ.get("FAKE_DEVIN_PROMPT_LINE") == "1"
+    if live:
+        emit("\x1b[?2004h")
     emit(f"DEVIN banner pid={os.getpid()}\r\n❭ {placeholder}"
          + ("" if live else "\r\n"))
     prompt = b""
@@ -76,8 +93,9 @@ def main() -> int:
                     break  # paste still arriving; wait for the end marker
                 text = pending[6:end]
                 pending = pending[end + 6:]
-                prompt += paste_text(text)
-                emit(prompt[-1:].decode("latin-1") if False else "")
+                shown = paste_text(text)
+                prompt += shown
+                emit(shown.decode("utf-8", "replace"))
             elif pending.startswith(b"\x1b[3~"):
                 pending = pending[4:]
             elif len(pending) >= 3 and (b"\x1b[200~".startswith(pending)
@@ -114,6 +132,15 @@ def main() -> int:
                 emit("\x1b[?2004l devin -r fake-session\r\n"
                      " resumes this session · devin -r lists recent sessions\r\n")
                 return 0
+            elif pending.startswith(b"\x16"):  # Ctrl-V: clipboard paste
+                pending = pending[1:]
+                try:
+                    with open(os.environ["FAKE_DEVIN_CLIPBOARD_FILE"], "rb") as fh:
+                        shown = paste_text(fh.read())
+                except (KeyError, OSError):
+                    shown = b""
+                prompt += shown
+                emit(shown.decode("utf-8", "replace"))
             elif pending.startswith(b"\x07"):  # Ctrl-G: external editor
                 pending = pending[1:]
                 with tempfile.NamedTemporaryFile(delete=False) as tmp:
