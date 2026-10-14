@@ -1661,9 +1661,60 @@ def job_last_output(job, cache=None, now=None):
     return (max(stamps) if stamps else None), bg_active
 
 
+DEVIN_LOGS_DIR = DEVIN_DATA_DIR / "logs"
+_DEVIN_PROMPT_SPAN = b'acp_bridge_dispatch{method="session/prompt"'
+_DEVIN_PROMPT_CLOSED_RE = re.compile(rb'acp_bridge_dispatch\{method="session/prompt"[^}]*\}: \S+: close ')
+_acp_log_state = {}  # log path -> (bytes consumed, verdict)
+
+
+def devin_acp_log(pid, logs_dir=DEVIN_LOGS_DIR):
+    """Newest `devin acp` log for `pid`, or "" (names embed the start time, so name order is time order)."""
+    try:
+        names = sorted(
+            n for n in os.listdir(logs_dir)
+            if n.startswith("devin_") and n.endswith(f"_{pid}.log")
+        )
+    except OSError:
+        return ""
+    return str(Path(logs_dir) / names[-1]) if names else ""
+
+
+def devin_turn_in_flight(pid, logs_dir=DEVIN_LOGS_DIR, state=None):
+    """True while ACP backend `pid` has a session/prompt dispatch open (model
+    thinking, tool running, ask_user_question waiting), False once its last
+    one closed, None when the log is missing or shows no prompt yet.
+
+    The log is append-only with a 15 s heartbeat, so only bytes added since
+    the previous call are read; a partial trailing line waits for the next call."""
+    path = devin_acp_log(pid, logs_dir)
+    if not path:
+        return None
+    state = _acp_log_state if state is None else state
+    offset, verdict = state.get(path, (0, None))
+    try:
+        size = os.path.getsize(path)
+        if size < offset:
+            offset, verdict = 0, None
+        if size == offset:
+            return verdict
+        with open(path, "rb") as f:
+            f.seek(offset)
+            chunk = f.read(size - offset)
+    except OSError:
+        return None
+    end = chunk.rfind(b"\n")
+    if end < 0:
+        return verdict
+    for line in chunk[:end].split(b"\n"):
+        if _DEVIN_PROMPT_SPAN in line:
+            verdict = _DEVIN_PROMPT_CLOSED_RE.search(line) is None
+    state[path] = (offset + end + 1, verdict)
+    return verdict
+
+
 def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
                  cache=None, mono=None):
-    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, level)."""
+    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, turn_open, level)."""
     now = time.time() if now is None else now
     mono = time.monotonic() if mono is None else mono
     pid = job.get("_pid") if is_devin(job) else roster.get(job.get("_id"))
@@ -1681,17 +1732,22 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
             cpu_busy = (cpu_secs - prev[0]) / elapsed >= ACTIVITY_CPU_BUSY
     paused = alive and job_paused(
         job.get("backend", "claude"), pid, procs, children)
+    turn_open = None
+    if alive and is_devin(job) and job.get("state") != "blocked":
+        turn_open = devin_turn_in_flight(pid)
     if paused:
         level = ACTIVITY_PAUSED
     elif not alive:
         level = (ACTIVITY_NONE if job.get("state") in TERMINAL_STATES
                  else ACTIVITY_STALE)
     else:
-        recent = (last_output is not None
+        recent = (turn_open if turn_open is not None else
+                  last_output is not None
                   and now - last_output <= ACTIVITY_WINDOW_SECS)
         busy = recent or bg_active > 0 or tool_shells > 0 or cpu_busy
         level = ACTIVITY_ACTIVE if busy else ACTIVITY_IDLE
     return {
+        "turn_open": turn_open,
         "alive": alive,
         "pid": pid,
         "last_output": last_output,
