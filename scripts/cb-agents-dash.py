@@ -9019,10 +9019,8 @@ class Dashboard:
                     continue
                 if bstate & click_mask and my in row_of:
                     return dests[row_of[my]]
-            elif ch in (curses.KEY_DOWN, ord("j")):
-                sel = min(sel + 1, len(dests) - 1)
-            elif ch in (curses.KEY_UP, ord("k")):
-                sel = max(sel - 1, 0)
+            elif (nav := menu_nav(ch, sel, len(dests), max(1, h - 4), vi=True)) is not None:
+                sel = nav
             elif ch in (10, curses.KEY_ENTER):
                 return dests[sel]
             elif ord("1") <= ch <= ord("9") and ch - ord("1") < len(dests):
@@ -9409,14 +9407,23 @@ class Dashboard:
             ch = self._getch()
             if ch == -1:
                 continue
-            if ch in (curses.KEY_LEFT, ord("h"), ord("q")) or (
-                    ch == 27 and self._real_escape()):
+            if ch == 27:
+                ch = self._escape_key()
+                if ch == -1:
+                    continue
+            if ch in (curses.KEY_LEFT, ord("h"), ord("q"), 27):
                 return
             elif ch in (curses.KEY_DOWN, ord("j")):
                 scroll += 1
                 follow_end = scroll >= max_scroll
             elif ch in (curses.KEY_UP, ord("k")):
                 scroll -= 1
+                follow_end = False
+            elif ch == curses.KEY_SF:
+                scroll += JUMP_ROWS
+                follow_end = scroll >= max_scroll
+            elif ch == curses.KEY_SR:
+                scroll -= JUMP_ROWS
                 follow_end = False
             elif ch == curses.KEY_NPAGE:
                 scroll += avail
