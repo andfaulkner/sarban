@@ -55,6 +55,7 @@ import textwrap
 import threading
 import time
 import unicodedata
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -5557,6 +5558,12 @@ SLACK_SOURCE_LABELS = {
 }
 
 
+SLACK_CHANNELS_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-slack-channels.json"
+SLACK_SEARCH_MAX_PAGES = 5
+REVIEW_CHANNEL_SORTS = ("activity", "name")
+REVIEW_CHANNEL_SORT_PREF = "review_channel_sort"
+
+
 def slack_reviews_cache_path():
     raw = os.environ.get("CB_AGENTS_SLACK_REVIEWS_CACHE", "").strip()
     return Path(raw) if raw else SLACK_REVIEWS_CACHE_FILE
@@ -5673,9 +5680,168 @@ def _slack_call(store, api_get, method, params, token):
     return api_get(method, params, token)
 
 
+def slack_channels_cache_path():
+    raw = os.environ.get("CB_AGENTS_SLACK_CHANNELS_CACHE", "").strip()
+    return Path(raw) if raw else SLACK_CHANNELS_CACHE_FILE
+
+
+def empty_channel_dir():
+    return {"version": 1, "fetched_at": None, "user_id": "", "team_id": "", "channels": [],
+            "enriched_at": None, "activity_sources": []}
+
+
+def load_channel_dir(path=None):
+    cache = empty_channel_dir()
+    try:
+        data = json.loads((path or slack_channels_cache_path()).read_text())
+    except (OSError, ValueError):
+        return cache
+    if not isinstance(data, dict) or not isinstance(data.get("channels"), list):
+        return cache
+    for key in cache:
+        if key in data and key != "channels":
+            cache[key] = data[key]
+    cache["channels"] = [c for c in data["channels"] if isinstance(c, dict) and c.get("id")]
+    if not isinstance(cache["activity_sources"], list):
+        cache["activity_sources"] = []
+    return cache
+
+
+def save_channel_dir(cache, path=None):
+    path = path or slack_channels_cache_path()
+    tmp = path.with_name(path.name + ".tmp")
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(cache))
+        os.replace(tmp, path)
+    except OSError:
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+
+
+def clear_channel_dir(path=None):
+    try:
+        (path or slack_channels_cache_path()).unlink()
+    except OSError:
+        pass
+
+
+def channel_activity(chan):
+    """(source, epoch secs) from the strongest signal present, else None."""
+    for source, key in (("you", "own_last_ts"), ("read", "last_read"),
+                        ("updated", "updated"), ("created", "created")):
+        if chan.get(key):
+            return source, float(chan[key])
+    return None
+
+
+def sort_review_channels(channels, mode):
+    by_name = sorted(channels, key=lambda c: (c.get("name") or "").lower())
+    if mode != "activity":
+        return by_name
+
+    def key(chan):
+        act = channel_activity(chan)
+        return (act is None, -(act[1] if act else 0))
+
+    return sorted(by_name, key=key)
+
+
+def filter_review_channels(rows, query, haystack):
+    kept = [r for r in rows if fuzzy_match(query, haystack(r))]
+    if query:
+        kept.sort(key=lambda r: fuzzy_rank(query, haystack(r)))
+    return kept
+
+
+def _epoch_or_none(value):
+    try:
+        return float(value) if value else None
+    except (TypeError, ValueError):
+        return None
+
+
+def enrich_channel_activity(cache, token, user_id, api_get=slack_api_get, sleep=time.sleep,
+                            progress=None, deadline_secs=180):
+    """Fill own_last_ts (search.messages) and last_read (conversations.info) in place on
+    cache["channels"]; returns the sources that worked. Partial results survive the deadline."""
+    store = {"identity": {"team_id": cache.get("team_id") or ""}}
+    channels = cache["channels"]
+    by_id = {c["id"]: c for c in channels}
+    sources = []
+    started = time.monotonic()
+
+    latest, search_ok = {}, False
+    for page in range(1, SLACK_SEARCH_MAX_PAGES + 1):
+        params = {"query": f"from:<@{user_id}>", "sort": "timestamp", "sort_dir": "desc",
+                  "count": 100, "page": page}
+        try:
+            data = _slack_call(store, api_get, "search.messages", params, token)
+        except Exception:  # noqa: BLE001 - search is best-effort
+            break
+        if not data.get("ok"):
+            break
+        search_ok = True
+        messages = data.get("messages") or {}
+        matches = messages.get("matches") or []
+        if not matches:
+            break
+        for match in matches:
+            cid = (match.get("channel") or {}).get("id")
+            ts = _epoch_or_none(match.get("ts"))
+            if cid and ts and ts > latest.get(cid, 0):
+                latest[cid] = ts
+        if page >= int((messages.get("paging") or {}).get("pages") or 1):
+            break
+    if search_ok:
+        for cid, ts in latest.items():
+            if cid in by_id:
+                by_id[cid]["own_last_ts"] = ts
+        sources.append("search")
+
+    def read_marker(cid):
+        for attempt in range(2):
+            try:
+                data = _slack_call(store, api_get, "conversations.info", {"channel": cid}, token)
+            except urllib.error.HTTPError as exc:
+                if exc.code != 429 or attempt:
+                    return None
+                try:
+                    wait = int((exc.headers or {}).get("Retry-After") or 5)
+                except (TypeError, ValueError):
+                    wait = 5
+                sleep(min(wait, 30))
+                continue
+            except Exception:  # noqa: BLE001
+                return None
+            if not data.get("ok"):
+                return None
+            return _epoch_or_none((data.get("channel") or {}).get("last_read"))
+        return None
+
+    got_read = False
+    for done, chan in enumerate(channels, 1):
+        if time.monotonic() - started > deadline_secs:
+            break
+        marker = read_marker(chan["id"])
+        if marker is not None:
+            chan["last_read"] = marker
+            got_read = True
+        if progress:
+            progress(done, len(channels))
+    if got_read:
+        sources.append("last_read")
+    cache["enriched_at"] = time.time()
+    cache["activity_sources"] = sources
+    return sources
+
+
 def list_slack_channels(store, token, api_get=slack_api_get):
-    """(channels, err): [{"name", "id", "is_private"}] for every channel the user is in,
-    sorted by name. A non-ok page returns ([], error)."""
+    """(channels, err): [{"name", "id", "is_private", "created", "updated", "last_read",
+    "own_last_ts"}] for every channel the user is in, sorted by name. A non-ok page
+    returns ([], error)."""
     found, cursor = [], ""
     for _ in range(SLACK_CONVERSATIONS_MAX_PAGES):
         params = {
@@ -5692,6 +5858,10 @@ def list_slack_channels(store, token, api_get=slack_api_get):
                 "name": chan.get("name") or chan.get("id") or "",
                 "id": chan.get("id") or "",
                 "is_private": bool(chan.get("is_private")),
+                "created": _epoch_or_none(chan.get("created")),
+                "updated": (_epoch_or_none(chan.get("updated")) or 0) / 1000 or None,
+                "last_read": None,
+                "own_last_ts": None,
             })
         cursor = (data.get("response_metadata") or {}).get("next_cursor") or ""
         if not cursor:
