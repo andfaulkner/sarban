@@ -8172,9 +8172,9 @@ class Dashboard:
         now = time.time()
         hits = []
         if has_left:
-            hits.append((lay.header_y, lay.sep_y, 0, 1, "hscroll", -1))
+            hits.append((lay.header_y, lay.sep_y + 1, 0, 1, "hscroll", -1))
         if has_right:
-            hits.append((lay.header_y, lay.sep_y, w - 1, w, "hscroll", 1))
+            hits.append((lay.header_y, lay.sep_y + 1, w - 1, w, "hscroll", 1))
         for ci, x0, col_w in slots:
             col = columns[ci]
             is_cursor_col = ci == self.jira_col
@@ -8272,9 +8272,9 @@ class Dashboard:
                 y0 += height
         self._jira_draw_dividers(slots, columns, avail)
         if has_left:
-            self._safe_addstr(lay.header_y, 0, "‹", curses.A_BOLD)
+            self._safe_addstr(lay.sep_y, 0, "‹", curses.A_BOLD)
         if has_right:
-            self._safe_addstr(lay.header_y, w - 1, "›", curses.A_BOLD)
+            self._safe_addstr(lay.sep_y, w - 1, "›", curses.A_BOLD)
         self.jira_hits = hits
 
     def _jira_draw_dividers(self, slots, columns, avail):
@@ -8558,6 +8558,20 @@ class Dashboard:
         self._jira_clamp()
         self.flash_msg = f"Filter: {self.search}" if self.search else "Presets cleared"
 
+    def _jira_escape(self):
+        if self.selected:
+            self.selected.clear()
+            return True
+        if self.search:
+            self.search = ""
+            self._rebuild_rows()
+            self.flash_msg = "Filter cleared"
+            return True
+        if self.jira_expanded:
+            self.jira_expanded.clear()
+            return True
+        return False
+
     def _action_jira_presets(self):
         if self.jira is None:
             return
@@ -8611,7 +8625,7 @@ class Dashboard:
                 y += 1
             self._safe_addstr(
                 h - 1, 0,
-                " ↑/↓=move  Enter=apply  click=apply  Esc=clear presets  q=cancel", dim,
+                " ↑/↓=move  Enter=apply  click=apply  c=clear presets  Esc/q=cancel", dim,
             )
             self.scr.refresh()
             ch = self._getch()
@@ -8620,8 +8634,6 @@ class Dashboard:
             if ch == 27:
                 seq = self._read_escape_seq()
                 if seq == "":
-                    self.search = _jira.clear_presets(self.search)
-                    self._jira_remember_preset()
                     return
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
@@ -8638,6 +8650,10 @@ class Dashboard:
                 sel = nav
             elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l")):
                 apply(flat[sel][0])
+                return
+            elif ch == ord("c"):
+                self.search = _jira.clear_presets(self.search)
+                self._jira_remember_preset()
                 return
             elif ch == ord("q"):
                 return
@@ -11003,8 +11019,7 @@ class Dashboard:
                 if self._view_focus is not None:
                     self._view_focus = None
                     return True
-                if getattr(self, "tab", TAB_JOBS) == TAB_JIRA and self.selected:
-                    self.selected.clear()
+                if getattr(self, "tab", TAB_JOBS) == TAB_JIRA and self._jira_escape():
                     return True
                 return self._confirm_quit()
             if seq == _PASTE_SEQ:
@@ -13143,7 +13158,7 @@ class Dashboard:
             curses.nonl()
             self._push_kitty_keys()
             self._keylog("multiline editor start (nonl)")
-        submit_keys = (13, curses.KEY_ENTER) if multiline else (10, 13, curses.KEY_ENTER)
+        submit_keys = (13, curses.KEY_ENTER) if multiline else (9, 10, 13, curses.KEY_ENTER)
 
         def insert_at(text):
             nonlocal buf, cur
@@ -13576,7 +13591,7 @@ class Dashboard:
             total_h = rows + sel_extra + 1
             first = max(0, top - total_h)
         h, _ = self.scr.getmaxyx()
-        self._safe_addstr(h - 1, 0, " " * (w - 1))
+        self._safe_addstr(h - 1, 0, " " * w)
         border = curses.color_pair(C_DIM)
         faint = curses.color_pair(C_DIM) | curses.A_DIM
         mode_tag = " ^D=details " if not expand else " ^D=compact "
@@ -13663,7 +13678,7 @@ class Dashboard:
             prefix = f" {label}: "
             max_text = max(10, w - len(prefix) - 2 - len(tag_text))
             off = max(0, cur - max_text + 1)
-            self._safe_addstr(h - 1, 0, " " * (w - 1))
+            self._safe_addstr(h - 1, 0, " " * w)
             self._safe_addstr(
                 h - 1, 0, prefix,
                 curses.color_pair(C_CYAN) | curses.A_BOLD
