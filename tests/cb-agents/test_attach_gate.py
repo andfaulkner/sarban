@@ -315,6 +315,20 @@ class DevinGateDetachTest(unittest.TestCase):
         self.assertEqual(gate.pending_input, b"")
         self.assertEqual(gate.on_tick(1.5), [])
 
+    def test_queued_screen_detaches_or_forwards(self):
+        queued = screen("\u276d " + attach.DEVIN_QUEUED_PLACEHOLDER.decode())
+        gate = attach.DevinGate(detach=True, screen=lambda: queued)
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("detach",)])
+        gate = attach.DevinGate(detach=False, screen=lambda: queued)
+        self.assertEqual(gate.on_input(LEFT, 1.0), [("send", LEFT)])
+
+    def test_queued_placeholder_in_probe_redraw_detaches(self):
+        gate = attach.DevinGate(detach=True)
+        gate.on_input(LEFT, 1.0)
+        redraw = b"\x1b[2m\xe2\x9d\xad " + attach.DEVIN_QUEUED_PLACEHOLDER
+        self.assertEqual(gate.on_output(redraw, 1.007),
+                         [("write", redraw), ("detach",)])
+
     def test_detach_off_releases_busy_redraw_and_forwards_left(self):
         gate = attach.DevinGate(detach=False, quiet_s=0.08)
         gate.on_input(LEFT, 1.0)
@@ -585,6 +599,14 @@ class DevinPromptStateTest(unittest.TestCase):
     def test_busy_placeholder(self):
         self.assertEqual(attach.devin_prompt_state(screen("hi", BUSY_LINE)), "busy")
 
+    def test_queued_placeholder_is_busy(self):
+        line = "\u276d " + attach.DEVIN_QUEUED_PLACEHOLDER.decode()
+        self.assertEqual(attach.devin_prompt_state(screen("hi", line)), "busy")
+
+    def test_truncated_queued_placeholder_is_busy(self):
+        line = "\u276d Press Enter to send queu"
+        self.assertEqual(attach.devin_prompt_state(screen("hi", line)), "busy")
+
     def test_typed_text(self):
         self.assertEqual(
             attach.devin_prompt_state(screen("hi", "\u276d hello world")), "text")
@@ -711,17 +733,40 @@ class ClearRestoreKeysTest(unittest.TestCase):
             b"\x15\x7f" * 3 + b"\x0b\x1b[3~" * 3,
         )
 
-    def test_restore_keys_pastes_each_line(self):
-        self.assertEqual(
-            attach.restore_keys("a\n\nb"),
-            b"\x1b[200~a\x1b[201~\x0a\x0a\x1b[200~b\x1b[201~",
-        )
 
-    def test_restore_keys_non_ascii_is_utf8(self):
-        self.assertEqual(
-            attach.restore_keys("h\u00e9llo \u2713"),
-            b"\x1b[200~" + "h\u00e9llo \u2713".encode("utf-8") + b"\x1b[201~",
-        )
+def _paste(body):
+    return b"\x1b[200~" + body + b"\x1b[201~"
+
+
+NL = b"\x0a"
+
+
+class PasteChunksTest(unittest.TestCase):
+    def test_two_lines_one_paste(self):
+        self.assertEqual(attach.paste_chunks("a\nb"), [_paste(b"a\nb")])
+
+    def test_many_lines_are_grouped_by_ten(self):
+        chunks = attach.paste_chunks("\n".join("x" * 1 for _ in range(25)))
+        ten = b"\n".join([b"x"] * 10)
+        self.assertEqual(chunks, [
+            _paste(ten), NL + _paste(ten), NL + _paste(b"\n".join([b"x"] * 5))])
+
+    def test_empty_line_is_a_separator_only(self):
+        self.assertEqual(attach.paste_chunks("a\n\nb"),
+                         [_paste(b"a"), NL, NL + _paste(b"b")])
+
+    def test_long_line_is_split_without_newlines_between_pieces(self):
+        chunks = attach.paste_chunks("y" * 4500)
+        self.assertEqual(chunks, [_paste(b"y" * 2000), _paste(b"y" * 2000),
+                                  _paste(b"y" * 500)])
+
+    def test_non_ascii_is_utf8(self):
+        self.assertEqual(attach.paste_chunks("h\u00e9llo \u2713"),
+                         [_paste("h\u00e9llo \u2713".encode("utf-8"))])
+
+    def test_empty_and_trailing_newline(self):
+        self.assertEqual(attach.paste_chunks(""), [])
+        self.assertEqual(attach.paste_chunks("a\n"), [_paste(b"a"), NL])
 
 
 class DevinChildEnvTest(unittest.TestCase):
@@ -865,10 +910,8 @@ class DevinGateStashTest(unittest.TestCase):
             gate = attach.DevinGate(
                 screen=lambda line=line: screen(line), stash_dir=self.dir)
             gate.stash = "x\ny"
-            self.assertEqual(
-                gate.on_input(b"\x13", 1.0),
-                [("send", attach.restore_keys("x\ny"))],
-            )
+            self.assertEqual(gate.on_input(b"\x13", 1.0), [])
+            self.assertEqual(list(gate.typing), attach.paste_chunks("x\ny"))
             self.assertIsNone(gate.stash)
 
     def test_ctrl_s_on_empty_prompt_without_stash_is_forwarded(self):
@@ -945,8 +988,7 @@ class DevinGatePasteTest(unittest.TestCase):
             cursor=lambda: self.cursor,
             clipboard=lambda: self.clip,
         )
-        self.expansion = [(
-            "send", b"\x7f" * len(self.CHIP) + attach.restore_keys(self.T))]
+        self.expansion = [("send", b"\x7f" * len(self.CHIP))]
 
     def test_split_paste_is_assembled(self):
         self.assertEqual(self.gate.on_input(b"\x1b[200~l1\nl2", 1.0), [])
@@ -1016,6 +1058,34 @@ class DevinGatePasteTest(unittest.TestCase):
         gate.on_input(self.RAW, 1.0)
         self.assertEqual(gate.last_paste, self.T)
         self.assertEqual(gate.on_input(self.RAW, 1.1), [("send", self.RAW)])
+
+    def _expand(self):
+        self.gate.last_paste = "a\n\nb"
+        self.screen_text = self.ROW
+        self.assertEqual(self.gate.on_input(b"\x1b[200~a\n\nb\x1b[201~", 1.0),
+                         self.expansion)
+
+    def test_expansion_types_chunks_paced(self):
+        self._expand()
+        chunks = attach.paste_chunks("a\n\nb")
+        self.assertEqual(self.gate.on_tick(1.02), [])
+        self.assertEqual(self.gate.on_tick(1.04), [("send", chunks[0])])
+        self.assertEqual(self.gate.on_tick(1.06), [])
+        self.assertEqual(self.gate.on_tick(1.08), [("send", chunks[1])])
+        self.assertEqual(self.gate.on_tick(1.12), [("send", chunks[2])])
+        self.assertEqual(self.gate.on_tick(1.2), [])
+
+    def test_input_during_typing_follows_last_chunk_and_left_is_queued(self):
+        self.screen_text = screen(IDLE_LINE)
+        self._expand_with_idle = None
+        self.gate.last_paste = "a"
+        self.gate.typing.extend(attach.paste_chunks("a\nb"))
+        self.gate.type_last = 1.0
+        self.assertEqual(self.gate.on_input(b"k\x1b[D", 1.01), [])
+        self.assertFalse(self.gate.quit)
+        self.assertEqual(self.gate.on_tick(1.05),
+                         [("send", _paste(b"a\nb")), ("send", b"k\x1b[D")])
+        self.assertEqual(self.gate.type_pending, b"")
 
     def test_chip_before_cursor_chars_variant_and_no_match(self):
         row = "\u276d [Pasted text #3 (123 chars)]"
