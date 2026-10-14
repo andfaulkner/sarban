@@ -899,3 +899,32 @@ through `seed.py`, the Phase 1 shims).
 Verification per step: `python3 -m py_compile scripts/cb-agents-*.py`, the
 suites named in the row, `test_dash_jira_frames.py`; one full
 `npx vitest run --project cb-agents` before the final commit.
+
+### P2.9 Shipped
+
+Branch `feat/jira-tab-redesign`. The working tree's auto-commit loop split
+each step into several commits; the ranges are the step boundaries
+(`tmp/cb-agents-jira-redesign/progress.md` has the per-step test counts and
+`step*-frames.diff` the frame diffs).
+
+| Step | Commits | Frames changed | Findings closed |
+|---|---|---|---|
+| 1 harness | `de529f8..3301b76` | 15 board goldens + `plain__80` pinned as-is | — (D1 D4 D6 pinned verbatim) |
+| 2 badges | `88d6643..3c1d8e7` | 10 (card line 1; orphan rows gone) | D1 (interim), D2, D3 |
+| 3a markers / Esc / prompts | `1d88c89..26d9c78` | 14 (`‹ ›` to the rule row) | D4 D5 D10 D11 G13 |
+| 3b footer / `.` / help | `76e635a..d78755f` | 15 footers; `07-help-p1` new | D6 D8 G14 (part) |
+| 4 grouped list | `75e1973..a50f38c` | every board golden; 120x40 / 200x50 / 40x24 / 80x40 added | G1 G2 G3 G5 G8 G9 G10; D1 D2 final; D4 moot |
+| 5 tokens / cues | `61fffe4..e2b5ba1` | title row everywhere; cl2 word boundaries; `no PR` rows | D13 G4 G6 G7 + NO_COLOR, Esc→`e` crash |
+| 6a modal / menus / settings | `e5029c4..814db3f` | `modal__80x24` new | D7 D12 D14 D15 G11 |
+| 6b `./cb jira` | `22cc963..23903fa`, `7e72557..` | `plain__80` (rows + links at `--width 80`) | D9 |
+| 6c states | `acd3478..206ad13`, `..99a7c47` | `06-filter-nomatch`; 6 state goldens new; `sync-auth` title | G12 G15; D6 (context footers) |
+
+Deviations from the plan above, all deliberate: the plain render needed the
+PR cache + jobs sidecar loaded in `main()` to show links (6d, done); at 80
+columns the no-credentials line wraps to two rows; auth errors show
+`· retry: r` in the title because they have no `retry_at`; the seed's
+"blocked" jobs read as stale in an isolated HOME, so no golden exercises
+`⚙N!` (unit tests do). Deferred as stated in P2.7: detail pane, sticky
+headers, `g`+digit, the `MSG_Y` row. Full suite: 195 / 203 vitest cases; the
+8 failures pre-date the branch or belong to concurrent work in the same tree
+(listed in `docs/todos/todo-agents-jira-tab.md`, last section).
