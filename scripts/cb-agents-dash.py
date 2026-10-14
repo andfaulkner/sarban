@@ -12647,6 +12647,17 @@ class Dashboard:
                         return None
                 elif ch in (10, 14) and multiline:  # LF (Shift-Enter, Ctrl-J) or Ctrl-N: newline
                     insert_at("\n")
+                elif ch == 15 and allow_images:  # Ctrl-O: model/effort override
+                    m, e = self._action_pick_job_model_effort()
+                    if m is not None:
+                        self._job_model_override = m
+                        self._job_effort_override = e
+                        dn = model_display_name(m)
+                        self.flash_msg = f"Job override: {dn} {e}"
+                    curses.curs_set(1)
+                    self._disable_mouse()
+                    if multiline:
+                        curses.nonl()
                 elif ch == 22 and allow_images:  # Ctrl-V: attach clipboard image
                     buf, cur = self._attach_clipboard_image(buf, cur)
                 elif ch == 25:  # Ctrl-Y: copy the whole text
