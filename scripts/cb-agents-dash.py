@@ -11877,11 +11877,8 @@ class Dashboard:
                         return
                     ch = self.decode_escape_key(seq) or ch
                 self.flash_msg = ""
-                if ch in (curses.KEY_DOWN, ord("j")):
-                    idx = min(idx + 1, len(nodes) - 1)
-                    sel_id = nodes[idx]["id"]
-                elif ch in (curses.KEY_UP, ord("k")):
-                    idx = max(idx - 1, 0)
+                if (nav := menu_nav(ch, idx, len(nodes), max(1, h - 4), vi=True)) is not None:
+                    idx = nav
                     sel_id = nodes[idx]["id"]
                 elif ch == ord("q"):
                     return
@@ -12013,14 +12010,23 @@ class Dashboard:
             ch = self._getch()
             if ch == -1:
                 continue
-            if ch in (curses.KEY_LEFT, ord("h"), ord("q")) or (
-                    ch == 27 and self._real_escape()):
+            if ch == 27:
+                ch = self._escape_key()
+                if ch == -1:
+                    continue
+            if ch in (curses.KEY_LEFT, ord("h"), ord("q"), 27):
                 return
             elif ch in (curses.KEY_DOWN, ord("j")):
                 scroll += 1
                 follow_end = scroll >= max_scroll
             elif ch in (curses.KEY_UP, ord("k")):
                 scroll -= 1
+                follow_end = False
+            elif ch == curses.KEY_SF:
+                scroll += JUMP_ROWS
+                follow_end = scroll >= max_scroll
+            elif ch == curses.KEY_SR:
+                scroll -= JUMP_ROWS
                 follow_end = False
             elif ch == curses.KEY_NPAGE:
                 scroll += avail
@@ -14453,10 +14459,8 @@ class Dashboard:
                 if decoded is None:
                     continue
                 ch = decoded
-            if ch == curses.KEY_DOWN:
-                cursor = min(cursor + 1, len(entries) - 1)
-            elif ch == curses.KEY_UP:
-                cursor = max(cursor - 1, 0)
+            if (nav := menu_nav(ch, cursor, len(entries), avail)) is not None:
+                cursor = nav
             elif ch == 9:
                 current = (
                     entries[cursor] if entries and cursor < len(entries)
