@@ -35,7 +35,8 @@ JIRA_FULL_SYNC_SECS = 900
 JIRA_DONE_DAYS = 14
 JIRA_STALE_DAYS = 5
 JIRA_SORT_MODES = ("rank", "priority", "updated", "created")
-JIRA_CARD_LINE_CHOICES = (1, 2, 3)
+JIRA_CARD_LINE_CHOICES = (1, 2)
+JIRA_DEFAULT_FOLDED = frozenset({"stage", "deployed", "done", "other"})
 JIRA_PINS_PRUNE_DAYS = 30
 JIRA_GHOST_TTL_MINS = 10
 JIRA_NOTIFY_WINDOW_SECS = 600
@@ -47,9 +48,6 @@ JIRA_RETRY_AFTER_DEFAULT = 60
 JIRA_SEARCH_PAGE = 100
 JIRA_TIMEOUT = 20
 JIRA_SEARCH_TIMEOUT = 30
-JIRA_COL_MIN = 24
-JIRA_COL_MAX = 60
-JIRA_SUMMARY_LINES = 2
 JIRA_EXPAND_LINES = 12
 JIRA_COMMENTS_MAX = 25
 JIRA_COMMENTS_TTL_SECS = 300
@@ -77,8 +75,9 @@ JIRA_BASE_FIELDS = [
     "description",
 ]
 
-TYPE_GLYPH = {"Bug": "✹", "Task": "☐", "Story": "▲", "Epic": "◆", "Sub-task": "↳"}
-TYPE_GLYPH_OTHER = "◇"
+ROW_TYPE_GLYPH = {"Bug": "✹", "Epic": "◆", "Sub-task": "↳"}
+PRIORITY_MARK = {"Blocker": "!!!", "Critical": "!!", "Major": "!"}
+PRIORITY_MARK_TONE = {"Blocker": "red", "Critical": "red", "Major": "yellow"}
 PRIORITY_LETTER = {"Blocker": "B", "Critical": "C", "Major": "M", "Minor": "m", "Trivial": "t"}
 PRIORITY_RANK = {"Blocker": 0, "Critical": 1, "Major": 2, "Standard": 3, "Minor": 4, "Trivial": 5}
 PRIORITY_RANK_UNKNOWN = 3
@@ -95,10 +94,10 @@ FILTER_TOKEN_PREFIXES = ("type", "pri", "label", "proj", "sprint", "pr", "job", 
 PR_GLYPH_TONES = (("✓", "green"), ("✗", "red"), ("●", "yellow"), ("⇡", "dim"))
 
 DEFAULT_COLUMNS = [
-    {"id": "ready", "title": "Ready", "statuses": ["Ready for Development"]},
     {"id": "progress", "title": "In Progress", "statuses": ["In Progress", "In Development"]},
     {"id": "blocked", "title": "Blocked", "statuses": ["Blocked", "On Hold", "Impeded"]},
     {"id": "review", "title": "In Review", "statuses": ["In Review", "Code Review"]},
+    {"id": "ready", "title": "Ready", "statuses": ["Ready for Development"]},
     {"id": "stage", "title": "Stage",
      "statuses": ["Staged", "Staging", "Testing", "QA", "Ready for QA"]},
     {"id": "deploying", "title": "Deploying", "statuses": ["Deploying"]},
@@ -195,9 +194,18 @@ def jira_sort_mode(prefs=None):
 
 def jira_card_lines_pref(prefs=None):
     value = (prefs or {}).get("jira_card_lines")
+    if value is None:
+        return 1
     if isinstance(value, bool) or value not in JIRA_CARD_LINE_CHOICES:
         return 2
     return value
+
+
+def jira_collapsed_pref(prefs=None):
+    prefs = prefs or {}
+    if "jira_collapsed_columns" in prefs:
+        return set(prefs["jira_collapsed_columns"] or [])
+    return set(JIRA_DEFAULT_FOLDED)
 
 
 def jira_hide_empty(prefs=None):
@@ -1607,56 +1615,6 @@ def _pr_tone(label):
     return ""
 
 
-def _badges(card, now=None, stale_days=JIRA_STALE_DAYS):
-    ghost = bool(card.get("ghost"))
-    links = card.get("links") or {}
-    prs = links.get("prs") or []
-    badges = []
-    if ghost:
-        badges.append((" ↷", "dim"))
-    if prs:
-        badges.append((" " + prs[0][0], _pr_tone(prs[0][0])))
-    if links.get("jobs", 0) > 0:
-        blocked = links.get("blocked", 0) > 0
-        badges.append((" ⚙%d%s" % (links["jobs"], "!" if blocked else ""),
-                       "red" if blocked else ""))
-    if card.get("flagged"):
-        badges.append((" ⚑", "red" if card.get("col") == "blocked" else ""))
-    if is_stale(card, now, stale_days):
-        badges.append((" ◷", "red"))
-    badges.append((" " + TYPE_GLYPH.get(card.get("type"), TYPE_GLYPH_OTHER), "dim" if ghost else ""))
-    letter = PRIORITY_LETTER.get(card.get("priority"), "")
-    if letter:
-        badges.append((" " + letter, PRIORITY_LETTER_TONE.get(letter, "")))
-    if ghost:
-        badges.append((" " + first_name(_ghost_label(card["ghost"])), "dim"))
-    if card.get("watched"):
-        who = ""
-        if not card.get("mine"):
-            who = " " + (first_name((card.get("assignee") or {}).get("displayName")) or "unassigned")
-        badges.append((" 👁" + who, "dim" if ghost else ""))
-    if links and not prs and card.get("col") == "review":
-        badges.append((" no PR", "dim"))
-    return badges
-
-
-def links_line(card):
-    links = card.get("links")
-    if not links or not (links.get("prs") or links.get("jobs")):
-        return "(no PRs or jobs)"
-    parts = []
-    if links.get("prs"):
-        parts.append(" ".join(label for label, _ in links["prs"]))
-    if links.get("jobs"):
-        text = "jobs: %d" % links["jobs"]
-        if links.get("working"):
-            text += " · %d working" % links["working"]
-        if links.get("blocked"):
-            text += " · %d blocked" % links["blocked"]
-        parts.append(text)
-    return "  ".join(parts)
-
-
 def implement_job_name(issue):
     return ("Implement %s: %s" % (issue["key"], issue.get("summary", "")))[:60]
 
@@ -1676,16 +1634,6 @@ def implement_prompt(issue, pr_labels, skills=()):
         "## Description",
         (issue.get("description") or "").strip() or "(no description)",
     ])
-
-
-def _tier_prefix(card, selected):
-    """Markers before the key: tier glyph and/or selection dot, nothing when plain.
-
-    Plain cards start at the column's left edge; a marker adds one trailing
-    space so the key never touches it."""
-    glyph = "🔥" if card.get("tier") == 2 else "📌" if card.get("tier") == 1 else ""
-    prefix = glyph + ("●" if selected else "")
-    return prefix + " " if prefix else ""
 
 
 def _merge_segments(segments):
@@ -1726,73 +1674,6 @@ def _fit_segments(segments, width):
     out.append(("…", tone))
     used += 1
     return out + [(" " * (width - used), "")]
-
-
-def card_segments(card, width, lines=2, selected=False, now=None, stale_days=JIRA_STALE_DAYS):
-    now = _now_value(now)
-    ghost = bool(card.get("ghost"))
-    base = [(_tier_prefix(card, selected), ""),
-            (card.get("key", ""), "dim" if ghost else PRIORITY_TONE.get(card.get("priority"), ""))]
-    updated = card.get("updated")
-    age = age_text(updated, now)
-    atone = age_tone(updated, now, is_stale(card, now, stale_days))
-    base_width = sum(text_width(t) for t, _ in base)
-    summary_tone = "dim" if ghost else ""
-    if lines == 1:
-        tail = 1 + len(age) if age else 0
-        room = width - base_width - tail
-        if room < 0 and age:
-            age, tail = "", 0
-            room = width - base_width
-        body = list(base)
-        if room > 1:
-            body += _fit_segments([(" " + card.get("summary", ""), summary_tone)], room)
-        body = _fit_segments(body, width - tail)
-        if age:
-            body += [(" ", ""), (age, atone)]
-        return [_merge_segments(body)]
-    tail = (1 + len(age)) if age else 0
-    if base_width + tail > width:
-        age, tail = "", 0
-    used = base_width
-    out = list(base)
-    for text, tone in _badges(card, now, stale_days):
-        bw = text_width(text)
-        if used + bw + tail > width:
-            continue
-        out += [(text[:1], ""), (text[1:], tone)]
-        used += bw
-    out.append((" " * max(0, width - used - tail), ""))
-    if tail:
-        out += [(" ", ""), (age, atone)]
-    result = [_merge_segments(_fit_segments(_merge_segments(out), width))]
-    badge = card.get("status_badge") or ""
-    line2 = ([("[" + badge + "] ", "dim")] if badge else []) + [(card.get("summary", ""), summary_tone)]
-    if ghost:
-        line2 = [(t, "dim") for t, _ in line2]
-    inner = width - 3
-    rows = _wrap_segments(line2, inner) if inner > 0 else []
-    if len(rows) > JIRA_SUMMARY_LINES:
-        remainder = []
-        for row in rows[JIRA_SUMMARY_LINES - 1:]:
-            if remainder:
-                remainder.append((" ", summary_tone))
-            remainder += row
-        rows = rows[:JIRA_SUMMARY_LINES - 1] + [remainder]
-    while len(rows) < JIRA_SUMMARY_LINES:
-        rows.append([("", "")])
-    for row in rows:
-        result.append(_merge_segments([("   ", "")] + _fit_segments(row, inner)))
-    if lines >= 3:
-        text = links_line(card)
-        tone = "dim" if text == "(no PRs or jobs)" else ""
-        result.append(_merge_segments([("   ", "")] + _fit_segments([(text, tone)], width - 3)))
-    return result
-
-
-def card_lines(card, width, lines=2, selected=False, now=None, stale_days=JIRA_STALE_DAYS):
-    return ["".join(t for t, _ in line)
-            for line in card_segments(card, width, lines, selected, now, stale_days)]
 
 
 def _osc8(url, text):
