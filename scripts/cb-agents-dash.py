@@ -8568,7 +8568,7 @@ class Dashboard:
             self.flash_msg = "Filter cleared"
             return True
         if self.jira_expanded:
-            self.jira_expanded.clear()
+            self.jira_expanded = frozenset()
             return True
         return False
 

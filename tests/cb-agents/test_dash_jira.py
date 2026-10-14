@@ -284,7 +284,30 @@ class NavigationTests(unittest.TestCase):
         d._read_escape_seq = lambda: ""
         self.assertTrue(d._handle_key(27))
         self.assertEqual(d.selected, set())
+        d._confirm_quit = mock.Mock(return_value=False)
         self.assertFalse(d._handle_key(27))
+        d._confirm_quit.assert_called_once_with()
+
+    def test_escape_clears_filter_before_quit(self):
+        d = make_dash()
+        d._confirm_quit = mock.Mock(return_value=False)
+        d._read_escape_seq = lambda: ""
+        d.search = "payments"
+        d._rebuild_rows = mock.Mock()
+        self.assertTrue(d._handle_key(27))
+        self.assertEqual(d.search, "")
+        self.assertEqual(d.flash_msg, "Filter cleared")
+        d._rebuild_rows.assert_called_once_with()
+        d._confirm_quit.assert_not_called()
+
+    def test_escape_collapses_expanded_cards_before_quit(self):
+        d = make_dash()
+        d._confirm_quit = mock.Mock(return_value=False)
+        d._read_escape_seq = lambda: ""
+        d.jira_expanded = frozenset({"PAYM-1"})
+        self.assertTrue(d._handle_key(27))
+        self.assertEqual(d.jira_expanded, frozenset())
+        d._confirm_quit.assert_not_called()
 
 
 class ActionTests(unittest.TestCase):
@@ -534,6 +557,17 @@ class DrawSmokeTests(unittest.TestCase):
         texts = draw_texts(d, 40, 80)
         self.assertEqual(d.jira_hscroll, 1)
         self.assertTrue(any("‹" in t for t in texts))
+
+    def test_scroll_markers_sit_on_rule_row_not_header(self):
+        d = make_dash()
+        d.jira_hscroll = 1
+        draw_texts(d, 40, 80)
+        calls = [(c.args[0], c.args[1], c.args[2]) for c in d.scr.addnstr.call_args_list]
+        lay = dash.PLAIN_LAYOUT
+        self.assertIn((lay.sep_y, 0, "‹"), calls)
+        self.assertIn((lay.sep_y, 79, "›"), calls)
+        self.assertNotIn((lay.header_y, 0, "‹"), calls)
+        self.assertNotIn((lay.header_y, 79, "›"), calls)
 
     def test_vscroll_keeps_cursor_card_visible(self):
         d = make_dash()
