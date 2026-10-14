@@ -12032,7 +12032,9 @@ class Dashboard:
 
         Devin rows run in tmux under the same supervisor: ← at an empty
         idle prompt quits Devin (Ctrl-D); mid-turn it detaches and Devin
-        keeps running in tmux. Both return here.
+        keeps running in tmux. Both return here. Ctrl-S in a Devin job
+        stashes the prompt text (on an empty prompt it restores it); the
+        supervisor emulates it, Devin has no such action.
         """
         jid = row.get("id", "")
         if row.get("paused") and row.get("pid"):

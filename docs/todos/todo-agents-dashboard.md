@@ -1194,3 +1194,11 @@ Changed (`scripts/cb-agents-dash.py`, `scripts/cb-agents-helper.py`, `scripts/cb
 Verified: `test_dash_settings.py` (Model section rows, Jira credentials row indices), `test_dash_jira_credentials.py` (new), `test_dash_editor_keys.py` (new), `test_dash_groups.py` (Devin placeholder in group; q and bare Esc confirm), `test_dash_jira_board.py` (q confirm on the Jira tab), `unit.test.ts` wiring. No dedicated suite yet for the model pickers, the Fusion sub-picker, top bar focus or the `--respect-workspace-trust false` launch argv - covered by `py_compile` and manual use only.
 
 Still open from these jobs: nothing - every prompt landed. Follow-ups worth a ticket: unit coverage for `_model_picker` / `_fusion_picker` / top bar focus; `DEVIN_MODELS` is a hand-copied list from `devin models list` and will drift.
+
+## Status - 2026-10-14 - step: Ctrl-S prompt stash in Devin jobs
+
+Changed (`scripts/cb-agents-attach.py`, new `scripts/cb-agents-stash-editor.sh`, `tests/cb-agents/fake-devin.py`): Devin has no prompt stash, so `DevinGate` emulates Claude Code's Ctrl-S. With text in the prompt it sends Ctrl-G; Devin's editor is the wrapper script (injected as `VISUAL`/`EDITOR` through `devin_child_env`), which copies the draft to a temp dir and truncates the file so Devin keeps its draft; the gate then empties the prompt (`clear_keys`: Ctrl-U/Backspace, Ctrl-K/Delete). Ctrl-S on an empty prompt (idle or busy placeholder) pastes the stash back (`restore_keys`: one bracketed paste per line joined by Ctrl-J). Input during the hand-off is queued; a 3 s timeout releases it. `supervise` now writes all bytes of a send. `CB_AGENTS_DEVIN_STASH=0` disables it. Docs: module docstring, dash open-job docstring, CLAUDE.md table.
+
+Verified: `test_attach_gate.py` (`ClearRestoreKeysTest`, `DevinChildEnvTest`, `DevinGateStashTest`, `StashEditorScriptTest`), `integration_attach.py` scenario 15 `devin-tmux-stash` (draft stashed, restored, never submitted, temp dir removed) against the extended fake. Not tried against the real Devin binary in this step.
+
+Compromise: tmux only (needs the screen read; without it Ctrl-S is forwarded). Reading the draft goes through Devin's Ctrl-G, so the screen repaints once. Restoring a very long stash is many keystrokes. A future native Devin Ctrl-S binding would be shadowed only when the prompt has text or a stash exists.
