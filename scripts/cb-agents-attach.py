@@ -77,6 +77,9 @@ cursor (screen + `#{cursor_x}` read), it backspaces the chip and types the
 text back with paste_chunks. Needs tmux too.
 Queued messages ("Press Enter to send queued messages now") count as the busy
 placeholder, so ← detaches there instead of being forwarded.
+Two more Claude Code behaviours are emulated on plain keys: `\` + Enter
+inserts a newline (Devin would submit it), and `?` on an empty prompt types
+/shortcuts + Enter (Devin would insert a literal "?").
 
 Without tmux (no `tmux` binary, or the capture fails) the supervisor falls
 back to PROBING: it sends Ctrl-L and holds Devin's redraw until a
@@ -495,6 +498,9 @@ DEVIN_PASTE_TIMEOUT_S = 2.0
 DEVIN_PASTE_GAP_S = 0.04
 DEVIN_PASTE_MAX_BYTES = 4_194_304
 DEVIN_BACKSPACE = b"\x7f"
+DEVIN_ENTER = b"\r"
+DEVIN_HELP_KEY = b"?"
+DEVIN_SHORTCUTS_CMD = b"/shortcuts\r"
 PASTED_CHIP_RE = re.compile(
     r"\[Pasted text #\d+ (?:\+\d+ lines|\(\d+ chars\))\]$")
 # Ctrl-U/Backspace then Ctrl-K/Delete, repeated, empty a prompt wherever the
@@ -718,6 +724,7 @@ class DevinGate:
         self.typing = collections.deque()
         self.type_last = 0.0
         self.type_pending = b""
+        self.last_key = b""
         self.stash_dir = stash_dir
         self.stash = None
         self.stashing = False
@@ -772,6 +779,7 @@ class DevinGate:
         if start > 0:
             return self.on_input(data[:start], now) + self.on_input(data[start:], now)
         if start == 0:
+            self.last_key = b""
             self.paste_buf = b""
             self.paste_started = now
             return self._feed_paste(data, now)
@@ -779,6 +787,7 @@ class DevinGate:
         if key > 0:
             return self.on_input(data[:key], now) + self.on_input(data[key:], now)
         if key == 0:
+            self.last_key = b""
             actions = self._on_clipboard_paste(now)
             return actions + self.on_input(data[1:], now) if len(data) > 1 else actions
         return self._on_keys(data, now)
@@ -839,7 +848,40 @@ class DevinGate:
         self.last_paste = text
         return [("send", DEVIN_PASTE_KEY)]
 
+    def _newline_for_backslash_enter(self, data):
+        """Claude Code turns `\\` + Enter into a newline; Devin submits."""
+        out = bytearray()
+        rewrote = False
+        for i, byte in enumerate(data):
+            if byte == DEVIN_ENTER[0]:
+                if out and out[-1:] == b"\\":
+                    out[-1:] = DEVIN_NEWLINE
+                    rewrote = True
+                    continue
+                if i == 0 and self.last_key == b"\\":
+                    out += DEVIN_BACKSPACE + DEVIN_NEWLINE
+                    rewrote = True
+                    continue
+            out.append(byte)
+        self.last_key = b"" if rewrote else bytes(out[-1:])
+        return bytes(out)
+
+    def _is_empty_prompt(self):
+        if self.screen is None:
+            return False
+        try:
+            text = self.screen()
+        except Exception:
+            return False
+        state = devin_prompt_state(
+            text, self.placeholder, self.busy_placeholder) if text else None
+        return state in ("idle", "busy")
+
     def _on_keys(self, data, now):
+        data = self._newline_for_backslash_enter(data)
+        # Claude Code's `?` opens shortcuts help; Devin's is /shortcuts
+        if data == DEVIN_HELP_KEY and self._is_empty_prompt():
+            return [("send", DEVIN_SHORTCUTS_CMD)]
         if self.stash_dir is not None and self.screen is not None:
             key = data.find(DEVIN_STASH_KEY)
             if key >= 0:
@@ -949,6 +991,7 @@ class DevinGate:
             if now - self.type_last < DEVIN_PASTE_GAP_S:
                 return []
             self.type_last = now
+            self.last_key = b""
             return [("send", self.typing.popleft())]
         if self.type_pending:
             if now - self.type_last < DEVIN_PASTE_GAP_S:

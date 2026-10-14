@@ -34,6 +34,9 @@ Mimics the input semantics the supervisor's DevinGate cares about
   after the previous one is inserted as the literal "<SCRAMBLED>" (models
   Devin's async paste race); FAKE_DEVIN_QUEUED=1 shows the "queued
   messages" placeholder instead of the busy one;
+- Enter (CR) submits a non-empty prompt ("SUBMITTED <text>"); a prompt of
+  "/shortcuts" instead prints "Keyboard shortcuts — choose a category:" and
+  the next lone Esc closes it;
 - Ctrl-J inserts a newline; bracketed paste (ESC[200~ … ESC[201~) is
   appended to the prompt literally.
 """
@@ -81,6 +84,7 @@ def main() -> int:
         placeholder = QUEUED
     min_gap = int(os.environ.get("FAKE_DEVIN_PASTE_MIN_GAP_MS") or 0) / 1000.0
     last_paste = 0.0
+    shortcuts_open = False
     live = os.environ.get("FAKE_DEVIN_PROMPT_LINE") == "1"
     if live:
         emit("\x1b[?2004h")
@@ -135,7 +139,10 @@ def main() -> int:
                         break  # incomplete sequence; wait for more bytes
                     pending = pending[3:]
                     continue
-                pending = pending[1:]  # lone Esc: ignored
+                pending = pending[1:]  # lone Esc: closes /shortcuts
+                if shortcuts_open:
+                    shortcuts_open = False
+                    emit(f"\r❭ {placeholder}")
             elif pending.startswith(b"\x0c"):  # Ctrl-L: input-area redraw
                 pending = pending[1:]
                 shown = prompt.decode("latin-1") if prompt else placeholder
@@ -170,6 +177,16 @@ def main() -> int:
                     emit("SUBMITTED " + edited.decode("utf-8", "replace") + "\r\n")
                     prompt = b""
                     emit(f"\r❭ {placeholder}")
+            elif pending.startswith(b"\r"):  # Enter
+                pending = pending[1:]
+                if prompt == b"/shortcuts":
+                    emit("\r\x1b[2KKeyboard shortcuts — choose a category:\r\n")
+                    shortcuts_open = True
+                    prompt = b""
+                elif prompt:
+                    emit("\r\x1b[2KSUBMITTED "
+                         + prompt.decode("utf-8", "replace") + "\r\n")
+                    prompt = b""
             elif pending.startswith(b"\x15"):  # Ctrl-U
                 pending = pending[1:]
                 prompt = prompt[:prompt.rfind(b"\n") + 1]
