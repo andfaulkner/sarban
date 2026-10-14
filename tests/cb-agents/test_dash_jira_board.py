@@ -137,6 +137,14 @@ class PinTests(Base):
     def pins_file(self, d):
         return json.loads((d.jobs_dir / "jira-pins.json").read_text())
 
+    def test_q_asks_before_quitting(self):
+        d = make_dash()
+        d.tab = dash.TAB_JIRA
+        d._confirm = lambda title, items: False
+        self.assertTrue(d._handle_key(ord("q")))
+        d._confirm = lambda title, items: True
+        self.assertFalse(d._handle_key(ord("q")))
+
     def test_c_t_p_plus_minus_hoist_and_persist(self):
         d = make_dash()
         focus(d, "progress", "PAYM-4")
