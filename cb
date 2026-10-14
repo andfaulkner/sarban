@@ -118,7 +118,7 @@ COMMANDS=(
   "agents:Interactive agent dashboard TUI (Claude jobs and Devin sessions):cb-agents"
   "agents-cli:Manage Claude jobs and Devin sessions (list, tag, archive, restore, zombies):cb-agents"
   "prs:Print the PRs tab with linked jobs (from cache; --filter Q to narrow):cb-agents-dash.py"
-  "jira:Print your Jira board by column (from cache; --filter Q, --hyperlinks always|never):cb-agents-dash.py"
+  "jira:Print your Jira board as grouped rows (from cache; --filter Q, --width N, --hyperlinks always|never):cb-agents-dash.py"
   "bg:Launch a categorized background agent ([--devin] CAT name prompt):bg"
   "help:Show this help message:"
 )
@@ -322,7 +322,7 @@ show_help() {
   _row agents     "Interactive agent dashboard TUI for Claude jobs + Devin sessions (Enter/→/click opens, n=new, p=pin, G=group)"
   _row agents-cli "Manage Claude jobs + Devin sessions (list, tag, archive, restore, zombies)"
   _row prs        "Print the PRs tab with linked jobs from the cache (cb prs --filter foo)"
-  _row jira       "Print your Jira board by column from the cache (cb jira --filter 'proj:PAYM')"
+  _row jira       "Print your Jira board as grouped rows from the cache (cb jira --filter 'proj:PAYM' --width 100)"
   _row bg         "Launch a categorized background agent (cb bg [--devin] CAT \"name\" prompt)"
   echo ""
   echo -e "  ${BOLD}Testing${RESET}"

@@ -93,7 +93,7 @@ def capture_plain(fenv: hf.FrameEnv) -> dict:
     env["COLUMNS"] = "80"
     r = subprocess.run(
         ["python3", str(hf.DASH), "--render", "--tab", "jira", "--jira-from-cache",
-         "--color", "never", "--hyperlinks", "never"],
+         "--color", "never", "--hyperlinks", "never", "--width", "80"],
         env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
     if r.returncode:
         raise RuntimeError(r.stderr)
@@ -199,6 +199,18 @@ class PinnedDefects(unittest.TestCase):
         lines = self.frame("board__80x24__cl2__07-help-p1.txt").splitlines()
         self.assertIn("Esc/q close", lines[-1])
         self.assertTrue(all(len(l) <= 80 for l in lines))
+
+    def test_d9_plain_matches_rows(self):
+        plain = self.frame("plain__80.txt").splitlines()
+        row = next(l for l in plain if "PAYM-207" in l)
+        tui = next(l for l in self.frame("board__80x24__cl1__02-cursor207.txt").splitlines()
+                   if "PAYM-207" in l)
+        links_x = 65
+        self.assertEqual(row[:links_x - 1].rstrip(), tui[:links_x - 2].rstrip())
+        self.assertIn("◷12d", row)
+        self.assertIn("✹ !!!", row)
+        ages = {key: next(l for l in plain if key in l).rstrip().rfind(" ") for key in ("PAYM-103 ", "PAYM-102 ", "PAYM-104 ")}
+        self.assertEqual(len(set(ages.values())), 1, ages)
 
     def test_g6_no_per_row_no_pr(self):
         for path in self.boards():

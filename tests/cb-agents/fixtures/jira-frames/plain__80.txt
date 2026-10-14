@@ -1,74 +1,78 @@
-## In Progress (34)
-  PAYM-207      Bug      Blocker    12d  Checkout widget retries the charge with a stale idempotency token after the gateway answers 202 and leaves the spinner r
-  PAYM-208      Task     Major      12h  Pinned item: audit the ledger export
-  PAYM-201      Story    Blocker     7h  In-progress item 1: webhook retry handling
-  PAYM-202      Bug      Critical   12h  In-progress item 2: webhook retry handling
-  PAYM-203      Improvement Critical   16h  In-progress item 3: webhook retry handling
-  PAYM-204      Sub-task Major      21h  In-progress item 4: webhook retry handling
-  PAYM-205      Epic     Major       2h  In-progress item 5: webhook retry handling
-  PAYM-206      Task     Standard    7h  In-progress item 6: webhook retry handling
-  PAYM-209      Story    Major      12h  日本語のサマリー テスト 決済ウィジェット
-  PAYM-210      Bug      Critical   12h  Fix 🔥 hot path ✅ done
-  PAYM-211      Task     Standard   12h  No description on this one
-  PAYM-212      Sub-task Minor      12h  Sub-task of the retry epic
-  PAYM-213      Story    Blocker    16h  In-progress item 13: webhook retry handling
-  PAYM-214      Bug      Critical   21h  In-progress item 14: webhook retry handling
-  PAYM-215      Improvement Critical    2h  In-progress item 15: webhook retry handling
-  PAYM-216      Sub-task Major       7h  In-progress item 16: webhook retry handling
-  PAYM-217      Epic     Major      12h  In-progress item 17: webhook retry handling
-  PAYM-218      Task     Standard   16h  In-progress item 18: webhook retry handling
-  PAYM-219      Story    Standard   21h  In-progress item 19: webhook retry handling
-  PAYM-220      Bug      Minor       2h  In-progress item 20: webhook retry handling
-  PAYM-221      Improvement Minor       7h  In-progress item 21: webhook retry handling
-  PAYM-222      Sub-task Trivial    12h  In-progress item 22: webhook retry handling
-  PAYM-223      Epic     Trivial    16h  In-progress item 23: webhook retry handling
-  PAYM-224      Task     Blocker    21h  In-progress item 24: webhook retry handling
-  PAYM-225      Story    Blocker     2h  In-progress item 25: webhook retry handling
-  PAYM-226      Bug      Critical    7h  In-progress item 26: webhook retry handling
-  PAYM-227      Improvement Critical   12h  In-progress item 27: webhook retry handling
-  PAYM-228      Sub-task Major      16h  In-progress item 28: webhook retry handling
-  PAYM-229      Epic     Major      21h  In-progress item 29: webhook retry handling
-  PAYM-230      Task     Standard    2h  In-progress item 30: webhook retry handling
-  PAYM-231      Story    Standard    7h  In-progress item 31: webhook retry handling
-  PAYM-232      Bug      Minor      12h  In-progress item 32: webhook retry handling
-  BENG-12       Story    Major       1d  Booking engine promo banner
-  PAYM-950      Task     Major       7h  Reassigned away from me ↷ unassigned
+## In Progress (34)  · 1 stale
+🔥  PAYM-207   Checkout widget retries the charge … ✹ !!!  ◷12d
+📌  PAYM-208   Pinned item: audit the ledger export   !     12h
+    PAYM-201   In-progress item 1: webhook retry h…   !!!    7h
+    PAYM-202   In-progress item 2: webhook retry h… ✹ !!    12h
+    PAYM-203   In-progress item 3: webhook retry h…   !!    16h
+    PAYM-204   In-progress item 4: webhook retry h… ↳ !     21h
+    PAYM-205   In-progress item 5: webhook retry h… ◆ !      2h
+    PAYM-206   In-progress item 6: webhook retry h…          7h
+    PAYM-209   日本語のサマリー テスト 決済ウィジ…    !     12h
+    PAYM-210   Fix 🔥 hot path ✅ done              ✹ !!    12h
+    PAYM-211   No description on this one                   12h
+    PAYM-212   Sub-task of the retry epic           ↳       12h
+    PAYM-213   In-progress item 13: webhook retry …   !!!   16h
+    PAYM-214   In-progress item 14: webhook retry … ✹ !!    21h
+    PAYM-215   In-progress item 15: webhook retry …   !!     2h
+    PAYM-216   In-progress item 16: webhook retry … ↳ !      7h
+    PAYM-217   In-progress item 17: webhook retry … ◆ !     12h
+    PAYM-218   In-progress item 18: webhook retry …         16h
+    PAYM-219   In-progress item 19: webhook retry …         21h
+    PAYM-220   In-progress item 20: webhook retry … ✹        2h
+    PAYM-221   In-progress item 21: webhook retry …          7h
+    PAYM-222   In-progress item 22: webhook retry … ↳       12h
+    PAYM-223   In-progress item 23: webhook retry … ◆       16h
+    PAYM-224   In-progress item 24: webhook retry …   !!!   21h
+    PAYM-225   In-progress item 25: webhook retry …   !!!    2h
+    PAYM-226   In-progress item 26: webhook retry … ✹ !!     7h
+    PAYM-227   In-progress item 27: webhook retry …   !!    12h
+    PAYM-228   In-progress item 28: webhook retry … ↳ !     16h
+    PAYM-229   In-progress item 29: webhook retry … ◆ !     21h
+    PAYM-230   In-progress item 30: webhook retry …          2h
+    PAYM-231   In-progress item 31: webhook retry …          7h
+    PAYM-232   In-progress item 32: webhook retry … ✹       12h
+    BENG-12    Booking engine promo banner            !      1d
+    PAYM-950   Reassigned away from me ↷ unassigned   !      7h
 
 ## Blocked (2)
-  PAYM-301      Task     Critical    1d  [In Review] Flagged while in review: PCI scope question
-  PAYM-302      Bug      Blocker     9d  [In Progress] Checkout widget retries the charge with a stale idempotency token after the gateway answers 202 and leaves the spinner r
+    PAYM-301   Flagged while in review: PCI scope …   ⚑      1d
+    PAYM-302   Checkout widget retries the charge … ✹ ⚑      9d
 
-## In Review (6)
-  PAYM-401      Story    Critical    1d  In review item 1: ledger totals
-  PAYM-402      Bug      Major       1d  In review item 2: ledger totals
-  PAYM-403      Task     Standard    1d  In review item 3: ledger totals
-  PAYM-404      Story    Minor       1d  In review item 4: ledger totals
-  BENG-1234     Bug      Critical    1d  Booking engine cache warmup
-  PAYM-901      Task     Major       1d  Watched: Jane's chargeback dashboard
+## In Review (6)  · 6 no PR
+    PAYM-401   In review item 1: ledger totals        !!     1d
+    PAYM-402   In review item 2: ledger totals      ✹ !      1d
+    PAYM-403   In review item 3: ledger totals               1d
+    PAYM-404   In review item 4: ledger totals               1d
+    BENG-1234  Booking engine cache warmup          ✹ !!     1d
+    PAYM-901   Watched: Jane's chargeback da… @Jane   !      1d
 
 ## Ready (6)
-  PAYM-101      Story    Critical    1d  Ready item 1: refund flow polish
-  PAYM-102      Bug      Major       1d  Ready item 2: refund flow polish
-  PAYM-103      Improvement Standard    1d  Ready item 3: refund flow polish
-  PAYM-104      Task     Minor       1d  Ready item 4: refund flow polish
-  PAYM-105      Story    Trivial     1d  Ready item 5: refund flow polish
-  PAYM-106      Bug      Blocker     1d  Ready item 6: refund flow polish
+    PAYM-101   Ready item 1: refund flow polish       !!     1d
+    PAYM-102   Ready item 2: refund flow polish     ✹ !      1d
+    PAYM-103   Ready item 3: refund flow polish              1d
+    PAYM-104   Ready item 4: refund flow polish              1d
+    PAYM-105   Ready item 5: refund flow polish              1d
+    PAYM-106   Ready item 6: refund flow polish     ✹ !!!    1d
 
 ## Stage (3)
-  PAYM-501      Task     Major       1d  Stage item 1
-  PAYM-502      Task     Major       1d  Stage item 2
-  PAYM-503      Task     Major       1d  Stage item 3
+    PAYM-501   Stage item 1                           !      1d
+    PAYM-502   Stage item 2                           !      1d
+    PAYM-503   Stage item 3                           !      1d
 
 ## Deployed (2)
-  PAYM-601      Task     Minor       1d  Deployed item 1: widget copy
-  PAYM-602      Task     Minor       1d  Deployed item 2: widget copy
+    PAYM-601   Deployed item 1: widget copy                  1d
+    PAYM-602   Deployed item 2: widget copy                  1d
 
 ## Done (3)
-  PAYM-701      Story    Standard    1d  Done item 1: invoice PDF
-  PAYM-702      Story    Standard    2d  Done item 2: invoice PDF
-  PAYM-703      Story    Standard    3d  Done item 3: invoice PDF
+    PAYM-701   Done item 1: invoice PDF                      1d
+    PAYM-702   Done item 2: invoice PDF                      2d
+    PAYM-703   Done item 3: invoice PDF                      3d
 
-## Other (3)
-  PAYM-801      Story    Standard    2d  [Backlog] Unmapped status: Backlog
-  PAYM-802      Story    Standard    2d  [Product Definition] Unmapped status: Product Definition
-  PAYM-803      Story    Standard    2d  [In Refinement] Unmapped status: In Refinement
+## Backlog (1)
+    PAYM-801   Unmapped status: Backlog                      2d
+
+## In Refinement (1)
+    PAYM-803   Unmapped status: In Refinement                2d
+
+## Product Definition (1)
+    PAYM-802   Unmapped status: Product Definition           2d

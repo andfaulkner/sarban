@@ -19496,6 +19496,9 @@ def _build_args():
     p.add_argument("--color", default="auto",
                    choices=["auto", "always", "never"],
                    help="With --tab jira: ANSI colours")
+    p.add_argument("--width", type=int, default=None,
+                   help="With --tab jira: render rows for N columns (default: the terminal "
+                        "width on a tty, else unlimited)")
     p.add_argument("--jobs-dir", default="")
     p.add_argument("--sidecar", default="")
     p.add_argument("--archive-dir", default="")
@@ -19595,9 +19598,20 @@ def main():
                 args.color == "auto" and sys.stdout.isatty()
                 and not os.environ.get("NO_COLOR")
             )
-            text = _jira.format_board_plain(
-                board, hyperlinks=hyper, ansi=use_ansi,
-                stale_days=_jira.jira_stale_days(prefs),
+            stale_days = _jira.jira_stale_days(prefs)
+            groups = [
+                g._replace(folded=False)
+                for g in _jira.build_groups(board, time.time(), stale_days)
+            ]
+            longest = max(
+                (len(c["key"]) for g in groups for c in g.cards), default=0
+            )
+            width = args.width or (
+                shutil.get_terminal_size().columns if sys.stdout.isatty() else None
+            )
+            text = _jira.format_list_plain(
+                groups, max(8, min(14, longest)), width=width,
+                hyperlinks=hyper, ansi=use_ansi, stale_days=stale_days,
             )
             if text:
                 print(text)

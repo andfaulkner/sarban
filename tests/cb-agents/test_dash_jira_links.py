@@ -300,11 +300,11 @@ class CardRenderTests(unittest.TestCase):
         ]
         links = {"PAYM-2": self.links(jobs=1, prs=[("MF#234✓A", FOLIO)])}
         board = _jira.build_board(issues, _jira.default_columns_config(), links=links)
-        text = _jira.format_board_plain(board)
-        row = next(r for r in text.splitlines() if "PAYM-2" in r)
-        self.assertIn("MF#234✓A", row)
-        self.assertIn("jobs:1", row)
-        self.assertNotIn("jobs:", next(r for r in text.splitlines() if "PAYM-1" in r))
+        groups = [g._replace(folded=False) for g in _jira.build_groups(board, None, 5)]
+        text = _jira.format_list_plain(groups, 8, width=100)
+        row = next(r for r in text.splitlines() if "PAYM-2 " in r)
+        self.assertIn("MF#234✓A ⚙1", row)
+        self.assertNotIn("⚙", next(r for r in text.splitlines() if "PAYM-1 " in r))
 
 
 class DashLinksTests(unittest.TestCase):
