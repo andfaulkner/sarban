@@ -6757,6 +6757,8 @@ class Dashboard:
     action_menu_sort = "menu"
     pinned_group_modes = ()
     _group_label_span = None
+    _claude_model_span = None
+    _devin_model_span = None
     _tab_spans = None
     tab = TAB_JOBS
     prs_fetched_at = None
