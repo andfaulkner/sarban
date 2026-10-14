@@ -10467,6 +10467,8 @@ class Dashboard:
         finally:
             self.scr.nodelay(False)
             self.scr.timeout(100)
+        if seq == "[27u":
+            return ""  # kitty keyboard protocol's lone Esc
         if seq.startswith("[200~"):
             content = seq[5:]
             end = "\x1b[201~"
@@ -12804,6 +12806,32 @@ class Dashboard:
                     continue
                 self._keylog(f"key ch={ch}")
                 self.flash_msg = ""
+                if ch == 27:
+                    seq = self._read_escape_seq()
+                    self._keylog(f"escape seq={seq!r}")
+                    if seq == _PASTE_SEQ:
+                        text = self._paste_buf or ""
+                        self._paste_buf = None
+                        img = pasted_image_path(text) if allow_images else None
+                        if img:
+                            buf, cur = insert_image_marker(buf, cur, img)
+                            self.flash_msg = f"Attached image: {os.path.basename(img)}"
+                            continue
+                        if multiline:
+                            text = text.replace("\r\n", "\n").replace("\r", "\n")
+                        else:
+                            text = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
+                        text = strip_control_chars(text)
+                        nlines = text.count("\n")
+                        insert_at(text)
+                        if nlines > 0:
+                            self.flash_msg = f"Pasted {nlines + 1} lines"
+                        continue
+                    decoded = self.decode_csi_key(seq)
+                    if decoded is not None:
+                        ch = decoded  # Ctrl+letter / Shift-Space under CSI-u: dispatch as the raw byte
+                        if ch == 3:
+                            raise KeyboardInterrupt  # the tty never saw ETX, so mirror _getch
                 if vim is not None and vim.mode == "insert" and ch == curses.KEY_DC:
                     vim.buf, vim.cur = buf, cur
                     vim.begin_edit()
@@ -12828,26 +12856,6 @@ class Dashboard:
                     ac_sel = 0
                     continue
                 if ch == 27:
-                    seq = self._read_escape_seq()
-                    self._keylog(f"escape seq={seq!r}")
-                    if seq == _PASTE_SEQ:
-                        text = self._paste_buf or ""
-                        self._paste_buf = None
-                        img = pasted_image_path(text) if allow_images else None
-                        if img:
-                            buf, cur = insert_image_marker(buf, cur, img)
-                            self.flash_msg = f"Attached image: {os.path.basename(img)}"
-                            continue
-                        if multiline:
-                            text = text.replace("\r\n", "\n").replace("\r", "\n")
-                        else:
-                            text = text.replace("\r\n", " ").replace("\r", " ").replace("\n", " ")
-                        text = strip_control_chars(text)
-                        nlines = text.count("\n")
-                        insert_at(text)
-                        if nlines > 0:
-                            self.flash_msg = f"Pasted {nlines + 1} lines"
-                        continue
                     # Replay a batched Esc + NORMAL keys ("Esc 0dw") one at a time;
                     # ESC b/f are iTerm2's ⌥←/⌥→, so they stay alt chords like ⌥⌫/⌥⏎.
                     if seq and vim is not None and seq[0] not in "[O" and not (
