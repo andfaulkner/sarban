@@ -10105,7 +10105,7 @@ class Dashboard:
 
     def _handle_jira_key(self, ch):
         h, _ = self.scr.getmaxyx()
-        page = max(1, (h - self._layout().rows_y - 1) // (1 if self.jira_card_lines == 1 else JIRA_CARD_LINES))
+        page = max(1, (h - self._layout().rows_y - 1) // (2 if self.jira_card_lines == 2 else 1))
         if ch == ord("q"):
             return self._confirm_quit()
         elif ch == ord("c"):
