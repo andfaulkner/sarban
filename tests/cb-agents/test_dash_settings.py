@@ -56,6 +56,8 @@ def _run_settings(keys, size=(40, 100), esc=""):
     d._settings_group_clustering = lambda: calls.append("clustering")
     d._settings_review_channels = lambda: calls.append("review_channels")
     d._settings_review_channels_value = lambda: "none"
+    d._settings_jira_credentials = lambda: calls.append("jira_credentials")
+    d._settings_jira_credentials_value = lambda: "unset"
 
     with mock.patch.object(dash.curses, "color_pair", return_value=0):
         d._action_settings()
