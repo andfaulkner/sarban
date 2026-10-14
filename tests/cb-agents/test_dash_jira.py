@@ -608,8 +608,9 @@ class ModelsRowTests(unittest.TestCase):
                 calls = self.drawn(d)
                 ys = {y for y, t in calls if t in self.LABELS}
                 self.assertEqual(ys, {dash.MODELS_Y})
+                tab_rows = (dash.TABS_TOP_Y, dash.TABS_Y, dash.TABS_BASE_Y)
                 self.assertFalse(
-                    [t for y, t in calls if y == dash.TITLE_Y and t in self.LABELS]
+                    [t for y, t in calls if y in tab_rows and t in self.LABELS]
                 )
                 self.assertTrue(d._topbar_items)
                 self.assertTrue(all(x0 >= 1 for x0, _x1, _a in d._topbar_items))

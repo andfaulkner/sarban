@@ -205,7 +205,7 @@ def state_rank(state):
 
 # How many jobs Ctrl-D / Ctrl-U (and Shift+↓ / Shift+↑) jump past. Fixed
 # rather than half-a-screen so the distance is the same on every terminal.
-JUMP_ROWS = 10
+JUMP_ROWS = 5
 
 # Seconds between automatic reloads of the job list. The main table and the
 # zombie sub-view poll the jobs dir on their idle tick, so state changes show
@@ -12122,24 +12122,47 @@ class Dashboard:
                 counts = f" {vis}/{self.total_jobs} jobs"
         if sel:
             counts += f"  [{sel} selected]"
+        base_line = "─" * w
+        active_base = []
         if title:
-            self._safe_addstr(TITLE_Y, 0, title, curses.A_BOLD)
+            self._safe_addstr(TABS_Y, 0, title, curses.A_BOLD)
+        x = len(title)
         if not self.zombie_mode:
             x = 1
             for name, label in (
                 (TAB_JOBS, "1:Jobs"), (TAB_PRS, "2:PRs"), (TAB_JIRA, "3:Jira"),
             ):
-                attr = (
-                    curses.A_BOLD | curses.A_UNDERLINE if name == self.tab
-                    else curses.A_DIM
-                )
-                self._safe_addstr(TABS_Y, x, label, attr)
-                self._tab_spans.append((x, x + len(label), name))
-                x += len(label) + 2
+                inner = len(label) + 2
+                active = name == self.tab
+                attr = curses.A_BOLD if active else curses.A_DIM
+                self._safe_addstr(TABS_TOP_Y, x, "╭" + "─" * inner + "╮", attr)
+                self._safe_addstr(TABS_Y, x, f"│ {label} │", attr)
+                if active:
+                    active_base.append((x, "╯" + " " * inner + "╰"))
+                else:
+                    base_line = (
+                        base_line[:x] + "┴" + "─" * inner + "┴"
+                        + base_line[x + inner + 2:]
+                    )
+                self._tab_spans.append((x, x + inner + 2, name))
+                x += inner + 3
+            x -= 1
+        counts_x = x + 1 if not self.zombie_mode else 1
+        counts_text = counts + " "
+        self._safe_addstr(TABS_BASE_Y, 0, base_line, curses.A_DIM)
+        for bx, seg in active_base:
+            self._safe_addstr(TABS_BASE_Y, bx, seg, curses.A_BOLD)
         self._safe_addstr(
-            TITLE_Y, len(title), counts,
-            curses.color_pair(C_DIM)
+            TABS_BASE_Y, counts_x, counts_text, curses.color_pair(C_DIM)
         )
+        ram_text = _get_system_ram()
+        if ram_text:
+            ram_full = f" {ram_text} "
+            rx = w - 1 - len(ram_full)
+            if rx > counts_x + len(counts_text):
+                self._safe_addstr(
+                    TABS_BASE_Y, rx, ram_full, curses.color_pair(C_DIM)
+                )
         # ── Sort / group / auto — on the tabs row, right side ─────────
         self._group_label_span = None
         self._jira_sort_span = None
@@ -12171,18 +12194,12 @@ class Dashboard:
         if every:
             opts += f"  auto:{every:g}s"
         # Draw on the tabs row, after the tab labels
-        opts_x = x + 2 if not self.zombie_mode else 2
+        opts_x = x
         self._safe_addstr(TABS_Y, opts_x, opts, dim)
         if self.tab == TAB_JIRA and not self.zombie_mode:
             self._jira_sort_span = (opts_x, opts_x + len("  sort:" + self.jira_sort))
         elif self.tab == TAB_JOBS and not self.zombie_mode:
             self._group_label_span = title_group_span(opts_x, opts)
-
-        # System RAM — on title row, right of counts
-        ram_text = _get_system_ram()
-        rx = len(title) + len(counts) + 4
-        if ram_text:
-            self._safe_addstr(TITLE_Y, rx, ram_text, curses.color_pair(C_DIM))
 
         # ── Models row: Claude model + effort + rate limits + Devin ────
         rx = 1
