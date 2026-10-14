@@ -115,6 +115,7 @@ def main() -> int:
                 pending = pending[1:]
                 with tempfile.NamedTemporaryFile(delete=False) as tmp:
                     tmp.write(prompt)
+                emit("\x1b[2J\x1b[1;1H")
                 editor = os.environ.get("VISUAL") or os.environ.get("EDITOR") or "true"
                 subprocess.run([editor, tmp.name])
                 with open(tmp.name, "rb") as fh:

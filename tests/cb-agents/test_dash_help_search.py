@@ -200,7 +200,7 @@ class ShowHelpSearchTests(unittest.TestCase):
     def test_shift_down_scrolls_while_typing(self):
         d = run([ord("/"), curses.KEY_SF, ord("q"), 10, ord("q")], h=8)
         self.assertEqual(d.keys, [])
-        self.assertNotEqual(texts(d.frames[0], 3, 3), texts(d.frames[1], 3, 3))
+        self.assertNotEqual(texts(d.frames[1], 3, 3), texts(d.frames[2], 3, 3))
 
     def test_down_scrolls_and_unknown_key_ignored_while_typing(self):
         d = run([ord("/"), curses.KEY_DOWN, 1, ord("q"), 10, ord("q")], h=8)
