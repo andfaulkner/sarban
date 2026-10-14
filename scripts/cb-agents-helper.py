@@ -521,7 +521,7 @@ def devin_archived_ids(sidecar):
 # ── Devin sessions ─────────────────────────────────────────────────────────
 
 DEVIN_BIN = os.environ.get("CB_AGENTS_DEVIN_BIN", "devin")
-DEVIN_DEFAULT_ARGS = "--permission-mode dangerous"
+DEVIN_DEFAULT_ARGS = "--permission-mode dangerous --respect-workspace-trust false"
 DEVIN_DATA_DIR = Path(
     os.environ.get("CB_AGENTS_DEVIN_DATA_DIR", "")
     or Path.home() / ".local/share/devin/cli"
