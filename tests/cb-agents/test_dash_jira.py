@@ -1072,6 +1072,31 @@ class RenderCliTests(unittest.TestCase):
         self.assertIn("PAYM-1", out)
         self.assertNotIn("PAYM-2", out)
 
+    def test_render_carries_pr_labels_and_job_counts(self):
+        self.write_cache()
+        jobs_dir = TMP / "render-jobs"
+        (jobs_dir / "jobaaaa1").mkdir(parents=True, exist_ok=True)
+        (jobs_dir / "jobaaaa1" / "state.json").write_text(json.dumps({
+            "name": "implement beta", "state": "working", "backend": "claude",
+            "createdAt": _jira.iso_utc(time.time()), "updatedAt": _jira.iso_utc(time.time()),
+            "sessionId": "jobaaaa1", "cwd": str(TMP),
+        }))
+        sidecar = TMP / "render-sidecar.json"
+        sidecar.write_text(json.dumps({"jobaaaa1": {"jiraLinks": ["PAYM-2"]}}))
+        url = "https://github.com/cloudbeds/mfd-payments-widget/pull/547"
+        pr = {"id": url, "url": url, "repo": "cloudbeds/mfd-payments-widget",
+              "repo_short": "mfd-payments-widget", "number": 547, "title": "fix: PAYM-2 retry",
+              "author": "me", "is_draft": False, "is_issue": False, "created": "", "updated": "",
+              "kind": "mine", "ci": "SUCCESS", "review_decision": "APPROVED", "head_ref": "x"}
+        prs = {k: [] for k in dash.PR_KINDS}
+        prs["mine"] = [pr]
+        env = {"CB_AGENTS_JOBS_DIR": str(jobs_dir), "CB_AGENTS_SIDECAR": str(sidecar)}
+        with mock.patch.object(dash, "load_prs_cache", return_value=(prs, "")):
+            out, _ = self.run_main("--render", "--tab", "jira", "--jira-from-cache",
+                                   "--hyperlinks", "never", "--width", "100", env=env)
+        row = next(line for line in out.splitlines() if "PAYM-2 " in line)
+        self.assertIn("MPW#547✓A ⚙1", row)
+
     def test_no_color_env_turns_ansi_off_unless_forced(self):
         self.write_cache()
         base = ["--render", "--tab", "jira", "--jira-from-cache", "--hyperlinks", "never"]
