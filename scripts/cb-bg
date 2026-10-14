@@ -154,7 +154,7 @@ fi
 # ─── Dry run ─────────────────────────────────────────────────────────────────
 
 DEVIN_BIN="${CB_AGENTS_DEVIN_BIN:-devin}"
-DEVIN_DEFAULT_ARGS="--permission-mode dangerous"
+DEVIN_DEFAULT_ARGS="--permission-mode dangerous --respect-workspace-trust false"
 read -r -a DEVIN_ARGS <<< "${CB_AGENTS_DEVIN_ARGS-$DEVIN_DEFAULT_ARGS}"
 
 if $DRY_RUN; then
