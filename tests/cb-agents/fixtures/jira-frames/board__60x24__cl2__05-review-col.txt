@@ -3,8 +3,8 @@
 ─┴────────┴─┴───────┴─╯        ╰─ 6 ready  34 in progress  2
 
 
-‹locked (2)             │In Review (6)                     ›
-────────────────────────┼────────────────────────
+Blocked (2)             │In Review (6)
+‹───────────────────────┼────────────────────────          ›
 PAYM-301 MC#99✗A ⚑ ☐  1d│PAYM-401 ▲ C no PR    1d
    [In Review] Flagged  │   In review item 1:
    while in review: PCI…│   ledger totals

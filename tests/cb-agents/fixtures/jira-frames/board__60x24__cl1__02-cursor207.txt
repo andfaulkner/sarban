@@ -3,8 +3,8 @@
 ─┴────────┴─┴───────┴─╯        ╰─ 6 ready  34 in progress  2
 
 
-Ready (6)               │In Progress (34)                  ›
-────────────────────────┼────────────────────────
+Ready (6)               │In Progress (34)
+────────────────────────┼────────────────────────          ›
 PAYM-101 Ready item … 1d│🔥 PAYM-207 Checkou… 12d
 PAYM-102 Ready item … 1d│📌 PAYM-208 Pinned … 12h
 PAYM-103 Ready item … 1d│PAYM-201 In-progress… 7h
