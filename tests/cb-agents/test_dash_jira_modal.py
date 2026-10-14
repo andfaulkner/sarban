@@ -211,6 +211,42 @@ class OpenTests(unittest.TestCase):
         self.assertTrue(frame[max(frame)].startswith(" ↑↓=field"))
 
 
+class RowOrderTests(unittest.TestCase):
+    def rows(self, d, w=80, expanded=False):
+        st = d._jira_modal_open("PAYM-2")
+        return d._jira_modal_rows("PAYM-2", st.issue, st.descs, {}, {}, None, expanded, w), st
+
+    def test_fixed_fields_then_description_section_then_custom_fields(self):
+        d = make()
+        rows, st = self.rows(d)
+        names = [DESCS[r["field"]]["name"] for r in rows
+                 if isinstance(r["field"], int)]
+        self.assertEqual(names[:6], ["Summary", "Status", "Assignee", "Priority", "Labels", "Parent"])
+        self.assertNotIn("Description", names)
+        texts = ["".join(t for t, _ in r["segments"]) for r in rows]
+        desc_at = next(i for i, t in enumerate(texts) if t.startswith("Description  (D=edit"))
+        first_custom = next(i for i, r in enumerate(rows)
+                            if isinstance(r["field"], int) and not DESCS[r["field"]]["fixed"])
+        last_fixed = max(i for i, r in enumerate(rows)
+                         if isinstance(r["field"], int) and DESCS[r["field"]]["fixed"])
+        self.assertLess(last_fixed, desc_at)
+        self.assertLess(desc_at, first_custom)
+        self.assertEqual(rows[-1]["field"], "save")
+
+    def test_description_text_is_not_a_form_row(self):
+        d = make(**{"PAYM-2": "h2. Background\nbody text"})
+        rows, _ = self.rows(d)
+        form = ["".join(t for t, _ in r["segments"]) for r in rows if r["field"] is not None]
+        self.assertFalse(any("h2." in t for t in form))
+        self.assertTrue(any("Background" in "".join(t for t, _ in r["segments"]) for r in rows))
+
+    def test_description_header_is_on_screen_at_80x24(self):
+        d = make()
+        frame = play(d, [ESC])[0]
+        y = next(y for y, t in frame.items() if t.startswith("Description  (D=edit"))
+        self.assertTrue(2 <= y <= 12, y)
+
+
 class EditTests(unittest.TestCase):
     def test_stage_everything_then_one_put(self):
         d = make()
@@ -259,8 +295,8 @@ class EditTests(unittest.TestCase):
     def test_toggle_twice_leaves_nothing_pending(self):
         d = make()
         frames = play(d, downs(6) + [SPACE, SPACE, ESC])
-        self.assertIn("unsaved", frames[8][0])
-        self.assertNotIn("unsaved", frames[9][0])
+        self.assertIn("unsaved", frames[7][0])
+        self.assertNotIn("unsaved", frames[8][0])
         self.assertEqual(d.confirms, [])
         self.assertEqual(puts(d), [])
 
@@ -269,8 +305,8 @@ class EditTests(unittest.TestCase):
         d.confirm_answers = [False]
         frames = play(d, downs(6) + [SPACE, ESC, SPACE, ESC])
         self.assertEqual(d.confirms, [("Discard 1 unsaved change?", ["Flagged"])])
-        self.assertIn("1 unsaved", frames[9][0])
-        self.assertNotIn("unsaved", frames[10][0])
+        self.assertIn("1 unsaved", frames[8][0])
+        self.assertNotIn("unsaved", frames[9][0])
 
     def test_escape_confirmed_discards_without_put(self):
         d = make()
