@@ -128,6 +128,16 @@ def save_jira_credentials(email, token, path=None):
     return sorted(updates)
 
 
+SLACK_USER_TOKEN_KEY = "SLACK_USER_TOKEN"
+
+
+def save_slack_user_token(token, path=None):
+    """Write SLACK_USER_TOKEN to .env. Returns the sorted list of keys written."""
+    path = path or workspace_env_path()
+    write_env_values(path, {SLACK_USER_TOKEN_KEY: token.strip()})
+    return [SLACK_USER_TOKEN_KEY]
+
+
 # ── Chain regex ─────────────────────────────────────────────────────────────
 
 CHAIN_RE = re.compile(r"^(.*) Chain \[(\d+)/(\d+)\]\s*(.*)")
