@@ -97,10 +97,6 @@ class Dash:
         if r.returncode:
             raise RuntimeError(r.stderr)
         self.sid = json.loads(r.stdout)["id"]
-        self.wait()
-
-    def wait(self, idle="1500ms"):
-        sh("ht", "wait", self.sid, "--idle", idle, "--timeout", "15s")
 
     def send(self, *keys, idle="700ms"):
         return sh("ht", "send", "--wait-idle", idle, "--timeout", "15s", self.sid, *keys)
@@ -112,7 +108,7 @@ class Dash:
         end = time.time() + secs
         while time.time() < end:
             t = self.view()
-            if "synced" in t and "syncing" not in t:
+            if SYNCED_RE.search(t) and "syncing" not in t:
                 return True
             time.sleep(0.5)
         return False

@@ -41,7 +41,7 @@ class Scenario(NamedTuple):
 
 STEPS = (
     Step("01-landing", ()),
-    Step("02-cursor207", ("<Right>",)),
+    Step("02-cursor207", ("<Home>",)),
     Step("03-collapsed", ("<Left>", "x"), min_cl=2),
     Step("04-hscroll-last", ("x",) + ("<Right>",) * 8, min_cl=2),
     Step("05-review-col", ("<Left>",) * 8 + ("<Right>",) * 3, min_cl=2),
