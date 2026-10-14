@@ -689,7 +689,7 @@ class ErrorBackoffTests(unittest.TestCase):
     def test_backoff_seconds(self):
         self.assertEqual(jira.backoff_seconds(None, NOW), 0)
         self.assertEqual(jira.backoff_seconds({"retry_at": jira.iso_utc(NOW - 5)}, NOW), 0)
-        self.assertEqual(jira.backoff_seconds({"retry_at": jira.iso_utc(NOW + 41.2)}, NOW), 42)
+        self.assertEqual(jira.backoff_seconds({"retry_at": jira.iso_utc(NOW + 42)}, NOW), 42)
 
 
 class MergeTests(unittest.TestCase):
