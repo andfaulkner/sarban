@@ -4637,6 +4637,70 @@ CLAUDE_MODELS = [
 ]
 CLAUDE_MODEL_IDS = [m[0] for m in CLAUDE_MODELS]
 
+# Devin model families from `devin models list`. Each entry is (slug, display).
+# The picker is fuzzy-searchable so listing all families is fine.
+DEVIN_MODELS = [
+    # ── Adaptive / SWE ──
+    ("adaptive", "Adaptive"),
+    ("swe-2", "SWE-2"),
+    ("swe-1.7-lightning", "SWE-1.7 Lightning"),
+    ("swe-1.7", "SWE-1.7"),
+    ("swe-1.6", "SWE-1.6"),
+    ("swe-1.6-fast", "SWE-1.6 Fast"),
+    ("fusion", "Fusion"),
+    # ── Claude ──
+    ("claude-opus-5.5", "Claude Opus 5.5"),
+    ("claude-opus-5", "Claude Opus 5"),
+    ("claude-opus-4.8", "Claude Opus 4.8"),
+    ("claude-opus-4.7", "Claude Opus 4.7"),
+    ("claude-opus-4.6", "Claude Opus 4.6"),
+    ("claude-opus-4.5", "Claude Opus 4.5"),
+    ("claude-sonnet-5.5", "Claude Sonnet 5.5"),
+    ("claude-sonnet-5", "Claude Sonnet 5"),
+    ("claude-sonnet-4.6", "Claude Sonnet 4.6"),
+    ("claude-haiku-5.5", "Claude Haiku 5.5"),
+    ("claude-haiku-4.5", "Claude Haiku 4.5"),
+    ("claude-fable-5.1", "Claude Fable 5.1"),
+    ("claude-fable-5", "Claude Fable 5"),
+    # ── GPT ──
+    ("gpt-6-astra", "GPT-6 Astra"),
+    ("gpt-6-sol", "GPT-6 Sol"),
+    ("gpt-6-luna", "GPT-6 Luna"),
+    ("gpt-6.1-sol", "GPT-6.1 Sol"),
+    ("gpt-5.6-sol", "GPT-5.6 Sol"),
+    ("gpt-5.6-terra", "GPT-5.6 Terra"),
+    ("gpt-5.6-luna", "GPT-5.6 Luna"),
+    ("gpt-5.5", "GPT-5.5"),
+    ("gpt-5.4", "GPT-5.4"),
+    ("gpt-5.4-mini", "GPT-5.4 Mini"),
+    ("gpt-5.3-codex", "GPT-5.3 Codex"),
+    ("gpt-5.2", "GPT-5.2"),
+    ("gpt-5.1", "GPT-5.1"),
+    ("gpt-4.1", "GPT-4.1"),
+    # ── Gemini ──
+    ("gemini-4-argon", "Gemini 4 Argon"),
+    ("gemini-3.8-flash", "Gemini 3.8 Flash"),
+    ("gemini-3.7-flash", "Gemini 3.7 Flash"),
+    ("gemini-3.6-flash", "Gemini 3.6 Flash"),
+    ("gemini-3.5-flash", "Gemini 3.5 Flash"),
+    ("gemini-3.1-pro", "Gemini 3.1 Pro"),
+    ("gemini-3-flash", "Gemini 3 Flash"),
+    # ── Other ──
+    ("grok-4.7", "Grok 4.7"),
+    ("grok-4.6", "Grok 4.6"),
+    ("grok-4.5", "Grok 4.5"),
+    ("kimi-k3", "Kimi K3"),
+    ("kimi-k2.7", "Kimi K2.7"),
+    ("kimi-k2.6", "Kimi K2.6"),
+    ("glm-5.3", "GLM-5.3"),
+    ("glm-5.3-flash", "GLM-5.3 Flash"),
+    ("glm-5.2", "GLM-5.2"),
+    ("deepseek-v4.1-flash", "DeepSeek V4.1 Flash"),
+    ("deepseek-v4-flash", "DeepSeek V4 Flash"),
+    ("deepseek-v4-pro", "DeepSeek V4 Pro"),
+    ("nemotron-3-ultra", "Nemotron 3 Ultra"),
+]
+
 EFFORT_LEVELS = ["low", "medium", "high", "xhigh", "max"]
 
 MODEL_COLORS = {
@@ -4644,6 +4708,11 @@ MODEL_COLORS = {
     "sonnet": C_CYAN,
     "haiku": C_GREEN,
     "fable": C_YELLOW,
+    "swe": C_BLUE,
+    "gpt": C_RED,
+    "gemini": C_BLUE,
+    "adaptive": C_CYAN,
+    "fusion": C_CYAN,
 }
 
 
