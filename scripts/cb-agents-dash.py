@@ -5215,6 +5215,15 @@ JIRA_FOOTER_HINTS = (
     FooterHint("t", "pin"), FooterHint("e", "expand"), FooterHint("r", "sync"),
     FooterHint("q", "quit"),
 )
+JIRA_EMPTY_FOOTER_HINTS = {
+    "nocreds": (FooterHint("Enter", "set credentials"), FooterHint("S", "settings"),
+                FooterHint("q", "quit")),
+    "syncing": (FooterHint("r", "sync"), FooterHint("S", "settings"), FooterHint("q", "quit")),
+    "empty": (FooterHint("W", "watch key"), FooterHint("r", "sync"),
+              FooterHint("S", "settings"), FooterHint("q", "quit")),
+    "filtered": JIRA_FOOTER_HINTS,
+    "board": JIRA_FOOTER_HINTS,
+}
 JIRA_MODAL_FOOTER_HINTS = tuple(FooterHint(k, label) for k, label in (
     ("↑↓", "field"), ("Enter", "edit"), ("Space", "toggle"), ("Ctrl-S", "save"),
     ("s", "status"), ("a", "assign"), ("D", "desc"), ("[/]", "prev/next"),
@@ -7283,6 +7292,7 @@ class Dashboard:
     _jira_announce = False
     _jira_shown = False
     jira_error = ""
+    _jira_sync_started_mono = None
     jira_synced_mono = None
     _pr_scan_thread = None
     _pr_scan_result = None
@@ -8011,6 +8021,7 @@ class Dashboard:
                 client, snapshot, kind, columns, done_days=done_days, watched=watched
             )
 
+        self._jira_sync_started_mono = time.monotonic()
         self._jira_thread = threading.Thread(target=work, daemon=True)
         self._jira_thread.start()
 
@@ -8150,17 +8161,20 @@ class Dashboard:
         rows = self.jira_rows
         self.jira_hits = []
         if not rows:
-            if self.jira is None or self.jira.client is None:
+            state = self._jira_state()
+            if state == "nocreds":
                 msg = (
-                    "Set JIRA_EMAIL / JIRA_API_TOKEN in .env to load your "
-                    "tickets — press Enter to set them now"
+                    "No Jira credentials — press Enter to set JIRA_EMAIL / "
+                    "JIRA_API_TOKEN (saved to .env)"
                 )
-            elif self._jira_sync_in_flight():
-                msg = "Syncing…"
-            elif self.search:
-                msg = "No tickets match"
+            elif state == "syncing":
+                started = self._jira_sync_started_mono
+                elapsed = int(time.monotonic() - started) if started is not None else 0
+                msg = "Syncing your tickets…" + (f" {elapsed}s" if elapsed >= 2 else "")
+            elif state == "filtered":
+                msg = "No tickets match — Esc clears the filter"
             else:
-                msg = "No tickets — press r to sync"
+                msg = "No tickets assigned to you — W watches one by key, r syncs again"
             self._safe_addstr(lay.rows_y, 0, " " + msg, curses.A_DIM)
             return
         layout = _jira.row_layout(w, self.jira_key_w)
@@ -8276,14 +8290,38 @@ class Dashboard:
             f" (cached {_jira.age_text(synced, time.time())} ago)"
             if synced else ""
         )
+        wait = self._jira_backoff_secs()
+        retry = f" · retry in {wait}s" if wait else ""
         if self._jira_sync_in_flight():
             return "  syncing…" + cached
         if self.jira_synced_mono is not None:
             ago = int(time.monotonic() - self.jira_synced_mono)
-            return f"  synced {ago}s ago"
+            return f"  synced {ago}s ago" + retry
         if synced:
-            return f"  cached {_jira.age_text(synced, time.time())} ago"
-        return "  not synced"
+            return f"  cached {_jira.age_text(synced, time.time())} ago" + retry
+        return "  not synced" + retry
+
+    def _jira_backoff_secs(self):
+        cache = self.jira.cache if self.jira else {}
+        return _jira.backoff_seconds(cache.get("error"), time.time())
+
+    def _jira_cache_is_stale(self):
+        if self.jira is None or self.jira_synced_mono is not None or self._jira_sync_in_flight():
+            return False
+        synced = _jira.parse_jira_time(self.jira.cache.get("synced_at"))
+        every = _jira.jira_refresh_secs()
+        return bool(every and synced is not None and time.time() - synced > 2 * every)
+
+    def _jira_state(self):
+        if self.jira_rows:
+            return "board"
+        if self.jira is None or self.jira.client is None:
+            return "nocreds"
+        if self.search:
+            return "filtered"
+        if self._jira_sync_in_flight() and not self.jira.cache["issues"]:
+            return "syncing"
+        return "empty"
 
     def _jira_cursor_row(self):
         rows = self.jira_rows
@@ -12378,7 +12416,7 @@ class Dashboard:
         self._view_items = ()
         lay = self._layout()
         if h < lay.rows_y + 2 or w < 40:
-            self._safe_addstr(0, 0, "Terminal too small")
+            self._safe_addstr(0, 0, f"Terminal too small — need 40×{lay.rows_y + 2}")
             if flush:
                 self.scr.refresh()
             return
@@ -12487,11 +12525,19 @@ class Dashboard:
             every = _jira.jira_refresh_secs()
         else:
             every = auto_refresh_secs()
-        if every:
+        backing_off = self.tab == TAB_JIRA and self._jira_backoff_secs() > 0
+        if every and not backing_off:
             opts += f"  auto:{every:g}s"
         # Draw on the tabs row, after the tab labels
         opts_x = x
         self._safe_addstr(TABS_Y, opts_x, opts, dim)
+        if self.tab == TAB_JIRA and self._jira_cache_is_stale():
+            start = opts.find("cached ")
+            end = opts.find(" ago", start) + 4
+            self._safe_addstr(
+                TABS_Y, opts_x + display_width(opts[:start]), opts[start:end],
+                self._jira_tone_styles()["sync.warn"],
+            )
         if self.tab == TAB_JIRA and not self.zombie_mode:
             self._jira_sort_span = (opts_x, opts_x + len("  sort:" + self.jira_sort))
 
@@ -12603,10 +12649,7 @@ class Dashboard:
         elif self.tab == TAB_JIRA and (
             self.jira is None or self.jira.client is None
         ):
-            self._safe_addstr(
-                y, 0, " jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env",
-                curses.color_pair(C_YELLOW)
-            )
+            self._safe_addstr(y, 0, "")
         elif self.tab == TAB_JIRA and self.jira_error:
             self._safe_addstr(
                 y, 0, f" {self.jira_error}", curses.color_pair(C_YELLOW)
@@ -12683,7 +12726,7 @@ class Dashboard:
                 "K=stop  x=delete  r=refresh  Esc/z/q=back"
             )
         elif self.tab == TAB_JIRA:
-            foot = _jira.footer_hints_text(JIRA_FOOTER_HINTS, w)
+            foot = _jira.footer_hints_text(JIRA_EMPTY_FOOTER_HINTS[self._jira_state()], w)
         elif self.tab == TAB_PRS:
             foot = (
                 " 1/2=tabs  .=actions  ↑/↓=nav  Space=sel  Enter/o=open  "
