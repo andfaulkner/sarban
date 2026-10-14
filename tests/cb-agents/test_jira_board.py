@@ -865,37 +865,37 @@ class RenderWikiTests(unittest.TestCase):
         return jira.render_wiki_lines(text, width)
 
     def test_heading_is_one_bold_line(self):
-        self.assertEqual(self.render("h2. Title"), [[("Title", "bold")]])
+        self.assertEqual(self.render("h2. Title"), [[("Title", "emphasis")]])
 
     def test_bold_mid_sentence_drops_stars(self):
         self.assertEqual(
             self.render("Some *bold* text"),
-            [[("Some ", ""), ("bold", "bold"), (" text", "")]],
+            [[("Some ", ""), ("bold", "emphasis"), (" text", "")]],
         )
 
     def test_star_without_boundary_stays_literal(self):
         self.assertEqual(self.render("a*b"), [[("a*b", "")]])
 
     def test_monospace_is_dim(self):
-        self.assertEqual(self.render("{{mono}}"), [[("mono", "dim")]])
+        self.assertEqual(self.render("{{mono}}"), [[("mono", "muted")]])
 
     def test_code_block_is_indented_dim_without_tag_lines(self):
         self.assertEqual(
-            self.render("{code:java}\nx = 1\n{code}"), [[("  x = 1", "dim")]]
+            self.render("{code:java}\nx = 1\n{code}"), [[("  x = 1", "muted")]]
         )
 
     def test_noformat_block_matches_code(self):
         self.assertEqual(
-            self.render("{noformat}\nx = 1\n{noformat}"), [[("  x = 1", "dim")]]
+            self.render("{noformat}\nx = 1\n{noformat}"), [[("  x = 1", "muted")]]
         )
 
     def test_one_line_code_block(self):
-        self.assertEqual(self.render("{code}foo{code}"), [[("  foo", "dim")]])
+        self.assertEqual(self.render("{code}foo{code}"), [[("  foo", "muted")]])
 
     def test_unterminated_code_runs_to_end(self):
         self.assertEqual(
             self.render("{code}\na *b*\nc"),
-            [[("  a *b*", "dim")], [("  c", "dim")]],
+            [[("  a *b*", "muted")], [("  c", "muted")]],
         )
 
     def test_links_underline_their_visible_text(self):
@@ -906,11 +906,11 @@ class RenderWikiTests(unittest.TestCase):
         self.assertEqual(self.render("* item"), [[("* item", "")]])
         self.assertEqual(self.render("# item"), [[("# item", "")]])
         self.assertEqual(
-            self.render("** *x*"), [[("** ", ""), ("x", "bold")]]
+            self.render("** *x*"), [[("** ", ""), ("x", "emphasis")]]
         )
 
     def test_rule_fills_width(self):
-        self.assertEqual(self.render("----", 10), [[("─" * 10, "dim")]])
+        self.assertEqual(self.render("----", 10), [[("─" * 10, "muted")]])
 
     def test_blank_runs_collapse_and_edges_drop(self):
         lines = self.render("\n\na\n\n\n\nb\n\n")
@@ -918,7 +918,7 @@ class RenderWikiTests(unittest.TestCase):
 
     def test_empty_description_placeholder(self):
         for text in ("", None, "  \n"):
-            self.assertEqual(self.render(text), [[("(no description)", "dim")]])
+            self.assertEqual(self.render(text), [[("(no description)", "muted")]])
 
     def test_color_tags_dropped(self):
         self.assertEqual(self.render("{color:red}hot{color}"), [[("hot", "")]])
@@ -935,7 +935,7 @@ class RenderWikiTests(unittest.TestCase):
 
     def test_bold_run_spanning_a_wrap_keeps_style_on_both_rows(self):
         lines = self.render("x *one two three four five* y", 12)
-        bold_rows = [l for l in lines if any(st == "bold" for _, st in l)]
+        bold_rows = [l for l in lines if any(st == "emphasis" for _, st in l)]
         self.assertGreaterEqual(len(bold_rows), 2)
 
     def test_long_unbroken_word_hard_wraps(self):
@@ -1589,12 +1589,12 @@ class AnsiRenderTests(unittest.TestCase):
         self.assertIn("\x1b[2mPAYM-3\x1b[0m", text)
         self.assertIn("\x1b[33m9d\x1b[0m", text)
         self.assertIn("\x1b[2m1d\x1b[0m", text)
-        self.assertIn("\x1b[31mBlocker\x1b[0m", text)
+        self.assertIn("\x1b[1;31mBlocker\x1b[0m", text)
         self.assertIn("\x1b[2mMinor\x1b[0m", text)
 
     def test_stale_age_has_marker(self):
         text = jira.format_board_plain(self.board(), now=NOW, ansi=True)
-        self.assertIn("\x1b[31m9d\x1b[0m \x1b[31m◷\x1b[0m", text)
+        self.assertIn("\x1b[1;31m9d\x1b[0m \x1b[1;31m◷\x1b[0m", text)
         self.assertNotIn("◷", jira.format_board_plain(self.board(), now=NOW))
         self.assertNotIn("◷", jira.format_board_plain(self.board(), now=NOW, ansi=True, stale_days=0))
 
@@ -1620,9 +1620,9 @@ class AnsiRenderTests(unittest.TestCase):
         self.assertEqual(ANSI_RE.sub("", no_stale), expected)
 
     def test_ansi_helper(self):
-        self.assertEqual(jira.ansi("x", "red"), "\x1b[31mx\x1b[0m")
+        self.assertEqual(jira.ansi("x", "blocked"), "\x1b[31mx\x1b[0m")
         self.assertEqual(jira.ansi("x", ""), "x")
-        self.assertEqual(jira.ansi("", "red"), "")
+        self.assertEqual(jira.ansi("", "blocked"), "")
         self.assertEqual(jira.ansi("x", "nope"), "x")
 
     def test_collapsed_column_renders_header_only(self):
