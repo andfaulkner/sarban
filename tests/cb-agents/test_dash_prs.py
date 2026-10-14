@@ -501,7 +501,9 @@ class EnvFileTests(unittest.TestCase):
     def _config(self, text, environ=None):
         self.env.write_text(text)
         base = {"CB_AGENTS_ENV_FILE": str(self.env)}
-        with mock.patch.dict(os.environ, {**base, **(environ or {})}):
+        no_prefs = Path(self.tmp.name) / "no-prefs.json"
+        with mock.patch.dict(os.environ, {**base, **(environ or {})}), \
+                mock.patch.object(dash, "DASH_PREFS_FILE", no_prefs):
             for key in ("CB_AGENTS_REVIEW_CHANNELS", "slack_user_id"):
                 if key not in (environ or {}):
                     os.environ.pop(key, None)
@@ -1128,6 +1130,28 @@ class MergeAndFetchAllTests(unittest.TestCase):
         self.assertEqual(slack_err, dash.SLACK_NO_TOKEN)
         self.assertEqual(len(prs["assigned"]), 1)
 
+    def test_fetch_all_drops_requests_from_deselected_channels(self):
+        store = tracked_store(PR1)
+        store["requests"][PR1]["channel"] = "old"
+        store["requests"][PR1]["ts"] = f"{time_now() - 3600:.6f}"
+        store["channels"]["old"] = {"id": "C1", "last_ts": ""}
+        store["prs"][PR1] = {
+            "title": "Old", "author": "", "is_draft": False,
+            "created": "2026-03-18T00:00:00Z", "updated": "", "state": "OPEN",
+            "checked_at": ""}
+        dash.save_review_store(store)
+        with mock.patch.object(dash, "fetch_prs", return_value=([], "")), \
+                mock.patch.object(dash, "review_channel_config",
+                                  return_value=(["new"], "")), \
+                mock.patch.object(dash, "slack_token", return_value=("t", "")), \
+                mock.patch.object(dash, "sync_slack_requests", return_value=""), \
+                mock.patch.object(dash, "refresh_slack_pr_state"):
+            prs, _, _ = dash.fetch_all_prs()
+        self.assertEqual(prs["assigned"], [])
+        saved = dash.load_review_store()
+        self.assertNotIn(PR1, saved["requests"])
+        self.assertNotIn("old", saved["channels"])
+
     def _fetch_with_old_thread(self, fetch_prs):
         url1 = make_pr(1)["url"]
         thread = {"channel": "payments_devs", "ts": f"{time_now() - 11 * 86400:.6f}",
@@ -1160,6 +1184,86 @@ class MergeAndFetchAllTests(unittest.TestCase):
             lambda kind: ([], "gh failed"))
         self.assertEqual(gh_err, "gh failed")
         self.assertIn(url1, dash.load_review_store()["threads"])
+
+
+class ReviewChannelPrefTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.prefs = Path(self.tmp.name) / "prefs.json"
+        env = Path(self.tmp.name) / ".env"
+        env.write_text("CB_AGENTS_REVIEW_CHANNELS=a\n")
+        patcher = mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(env)})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("CB_AGENTS_REVIEW_CHANNELS", None)
+        pp = mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs)
+        pp.start()
+        self.addCleanup(pp.stop)
+
+    def _channels(self, prefs):
+        if prefs is not None:
+            self.prefs.write_text(json.dumps(prefs))
+        return dash.review_channel_config()[0]
+
+    def test_pref_list_is_normalised(self):
+        self.assertEqual(
+            self._channels({"review_channels": ["b", "#c", " c ", ""]}), ["b", "c"])
+
+    def test_empty_pref_list_means_none(self):
+        self.assertEqual(self._channels({"review_channels": []}), [])
+
+    def test_non_list_pref_falls_back_to_env(self):
+        self.assertEqual(self._channels({"review_channels": "a,b"}), ["a"])
+
+    def test_no_pref_uses_env(self):
+        self.assertEqual(self._channels(None), ["a"])
+
+
+class ListSlackChannelsTests(unittest.TestCase):
+    def test_pages_merged_sorted_with_team_id(self):
+        calls = []
+        pages = [
+            {"ok": True,
+             "channels": [{"name": "zeta", "id": "C3", "is_private": True}],
+             "response_metadata": {"next_cursor": "CUR"}},
+            {"ok": True,
+             "channels": [{"name": "alpha", "id": "C1"}], "response_metadata": {}},
+        ]
+
+        def api_get(method, params, token):
+            calls.append((method, dict(params), token))
+            return pages[len(calls) - 1]
+        store = {"identity": {"team_id": "T1"}}
+        chans, err = dash.list_slack_channels(store, "tok", api_get)
+        self.assertEqual(err, "")
+        self.assertEqual(
+            chans,
+            [{"name": "alpha", "id": "C1", "is_private": False},
+             {"name": "zeta", "id": "C3", "is_private": True}])
+        self.assertEqual(len(calls), 2)
+        self.assertNotIn("cursor", calls[0][1])
+        self.assertEqual(calls[1][1]["cursor"], "CUR")
+        self.assertTrue(all(c[1]["team_id"] == "T1" for c in calls))
+
+    def test_error_page(self):
+        chans, err = dash.list_slack_channels(
+            {"identity": {}}, "tok",
+            lambda m, p, t: {"ok": False, "error": "missing_scope"})
+        self.assertEqual((chans, err), ([], "missing_scope"))
+
+
+class PruneUnlistedChannelsTests(unittest.TestCase):
+    def test_keeps_only_listed_channels(self):
+        store = {
+            "channels": {"a": {"id": "A"}, "b": {"id": "B"}},
+            "requests": {"u1": {"channel": "a"}, "u2": {"channel": "b"}},
+            "threads": {"u1": {"channel": "a"}, "u2": {"channel": "b"}},
+        }
+        dash.prune_unlisted_channels(store, ["a"])
+        self.assertEqual(list(store["channels"]), ["a"])
+        self.assertEqual(list(store["requests"]), ["u1"])
+        self.assertEqual(list(store["threads"]), ["u1"])
 
 
 class AttachThreadsTests(unittest.TestCase):

@@ -2303,6 +2303,20 @@ def fuzzy_rank(query, target):
     return 1 if q in t else 2
 
 
+def filter_settings_items(sections, query):
+    """Settings rows for `query`: every (section, item) in menu order when
+    empty, else the fuzzy matches on "section label" ranked best-first."""
+    entries = [(name, item) for name, items in sections for item in items]
+    if not query.strip():
+        return entries
+    matched = [
+        (e, f"{e[0]} {e[1][0]}") for e in entries
+        if fuzzy_match(query, f"{e[0]} {e[1][0]}")
+    ]
+    matched.sort(key=lambda m: fuzzy_rank(query, m[1]))
+    return [e for e, _ in matched]
+
+
 def parse_search_terms(query):
     """Whitespace-split `query` into (include, exclude) term lists; a term
     written `-foo` excludes `foo`. A bare `-` is ignored so rows do not
@@ -15461,7 +15475,7 @@ class Dashboard:
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings (username, tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column, model, effort)"),
+            ("S", "Settings (username, tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column, model, effort; type to filter)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -15585,7 +15599,7 @@ class Dashboard:
             ("r", "Refresh: re-read jobs from disk"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: idle / blocked / stale jobs (workers not producing output)"),
-            ("S", "Settings (username, tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column, model, effort)"),
+            ("S", "Settings (username, tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column, model, effort; type to filter)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -15678,7 +15692,7 @@ class Dashboard:
                  "(S → Jira → Stale after N days); red ⚑ = blocked"),
         ]),
         ("Elsewhere", [
-            ("S", "Settings — General (tag colours, icons, columns, grouping cycle, group clustering, editor mode, open new jobs, name column), "
+            ("S", "Settings — General (tag colours, icons, columns, grouping cycle, group clustering, editor mode, open new jobs, name column; type to filter), "
                   "Model (Claude Code model, effort level, Devin model), "
                   "PRs (PR link confidence, repo abbreviations) "
                   "and Jira (columns: ✓/-/hidden + e edits statuses; rich-description warning; ghost TTL; done window; "
@@ -16382,38 +16396,70 @@ class Dashboard:
                 ("Notify on watched/pinned ticket changes", self._settings_jira_notify),
             ]),
         ]
-        MENU_ITEMS = [item for _, items in SECTIONS for item in items]
         # Items may carry a third element: a callable returning the current
         # value, drawn dimmed after the label and re-read on every repaint so
         # a toggle shows its new state without leaving the menu.
         sel = 0
         top = 0
+        query = ""
         dim = curses.color_pair(C_DIM) | curses.A_DIM
         while True:
             self.scr.erase()
             h, w = self.scr.getmaxyx()
+            entries = filter_settings_items(SECTIONS, query)
+            sel = max(0, min(sel, len(entries) - 1))
             self._safe_addstr(0, 0, " Settings", curses.A_BOLD)
             self._safe_addstr(1, 0, "─" * min(w, 40), curses.A_DIM)
+            bar = f" > {query}"
+            self._safe_addstr(2, 0, bar, curses.color_pair(C_GREEN))
+            if query:
+                self._safe_addstr(
+                    2, display_width(bar), f"  {len(entries)} match(es)", dim
+                )
             # Lay the menu out as (rel_y, x, text, attr) lines first, then
             # draw the window of them that fits between the rule and the
             # footer. On a short terminal the list is taller than the
             # screen, so the window scrolls to keep the selected item in
             # view instead of letting ↑/↓ walk onto rows that never draw.
-            lines, y, i, sel_y = [], 0, 0, 0
-            for name, items in SECTIONS:
-                lines.append((y, 2, f"── {name} ──", dim))
-                y += 1
-                for item in items:
-                    attr = curses.A_REVERSE if i == sel else 0
+            lines, y, sel_y = [], 0, 0
+            if not entries:
+                lines.append((0, 1, " No settings match", dim))
+            elif query:
+                for i, (name, item) in enumerate(entries):
+                    chosen = i == sel
+                    crumb = f" {name} › "
+                    label = f"{item[0]} "
+                    lines.append(
+                        (y, 2, crumb, curses.A_REVERSE if chosen else dim)
+                    )
+                    lines.append(
+                        (y, 2 + len(crumb), label, curses.A_REVERSE if chosen else 0)
+                    )
+                    if len(item) > 2:
+                        lines.append(
+                            (y, 2 + len(crumb) + len(label) + 1, item[2](), dim)
+                        )
+                    if chosen:
+                        sel_y = y
+                    y += 1
+            else:
+                current = None
+                for i, (name, item) in enumerate(entries):
+                    if name != current:
+                        if current is not None:
+                            y += 1
+                        current = name
+                        lines.append((y, 2, f"── {name} ──", dim))
+                        y += 1
                     text = f" {item[0]} "
                     if i == sel:
                         sel_y = y
-                    lines.append((y, 2, text, attr))
+                    lines.append(
+                        (y, 2, text, curses.A_REVERSE if i == sel else 0)
+                    )
                     if len(item) > 2:
                         lines.append((y, 2 + len(text) + 1, item[2](), dim))
                     y += 1
-                    i += 1
-                y += 1
             visible = max(1, h - 4)  # rows 3 .. h-2; footer owns h-1
             if sel_y < top:
                 top = sel_y
@@ -16422,10 +16468,12 @@ class Dashboard:
             for rel_y, x, text, attr in lines:
                 if top <= rel_y < top + visible:
                     self._safe_addstr(3 + rel_y - top, x, text, attr)
-            self._safe_addstr(
-                h - 1, 0, " ↑/↓=navigate  Enter=select  Esc/q=back",
-                curses.color_pair(C_DIM) | curses.A_DIM,
+            footer = (
+                " ↑/↓=navigate  Enter=select  Backspace=edit  Ctrl-U=clear  Esc=clear filter"
+                if query else
+                " Type to filter  ↑/↓=navigate  Enter=select  Esc/q=back"
             )
+            self._safe_addstr(h - 1, 0, footer, dim)
             self.scr.refresh()
             ch = self._getch()
             if ch == -1:
@@ -16433,18 +16481,38 @@ class Dashboard:
             if ch == 27:
                 seq = self._read_escape_seq()
                 if seq == "":
+                    if query:
+                        query = ""
+                        sel = 0
+                        continue
                     return
+                if seq == _PASTE_SEQ:
+                    text = (self._paste_buf or "").strip()
+                    self._paste_buf = None
+                    query += text.splitlines()[0].strip() if text else ""
+                    sel = 0
+                    continue
                 decoded = self.decode_csi_key(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_DOWN:
-                sel = min(sel + 1, len(MENU_ITEMS) - 1)
+                sel = min(sel + 1, len(entries) - 1)
             elif ch == curses.KEY_UP:
                 sel = max(sel - 1, 0)
             elif ch in (10, curses.KEY_ENTER):
-                MENU_ITEMS[sel][1]()
-            elif ch == ord("q"):
+                if entries:
+                    entries[sel][1][1]()
+            elif ch in (127, 8, curses.KEY_BACKSPACE):
+                query = query[:-1]
+                sel = 0
+            elif ch == 21:
+                query = ""
+                sel = 0
+            elif ch == ord("q") and not query:
                 return
+            elif 32 <= ch <= 126:
+                query += chr(ch)
+                sel = 0
 
     def _set_group_mode(self, mode):
         self.group_idx = GROUP_MODES.index(mode)
