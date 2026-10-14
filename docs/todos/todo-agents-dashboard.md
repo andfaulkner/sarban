@@ -148,6 +148,7 @@ Tabs / PRs
 Misc (not dashboard)
 - [x] Require bash >= 4 in `scripts/standup.sh` and dedupe the Slack day-window / blocker-query logic [7fd96fe]
 - [x] Record the psw test sandbox `TMPDIR` investigation and fix (`docs/investigations/psw-test-sandbox-tmpdir-2026-09-28.md`) [72d2745]
+- [x] Fold `todo-devin-integration.md` into this file as the "Devin integration" section and repoint the references to it [0d1f077, 2b06ffd, 704ed13, 5adda7a]
 
 ## Devin integration (`feat/add-devin`)
 
@@ -177,6 +178,8 @@ Dashboard (`scripts/cb-agents-dash.py`)
 - [x] Fix `K` stop and `x` delete on Devin rows doing nothing useful: the session lock names the `devin acp` *backend*, so SIGTERM to it left the `devin` frontend alive ("Agent connection lost") plus its attach supervisor and tmux session; `devin rm --force` then raced the dying backend ("already open in another process") and, when it did win, the surviving frontend re-saved the row on exit. `stop_devin_session` (helper) now SIGTERMs the frontend (parent of the lock pid when it is a `devin` binary - takes the backend down with it in ~250 ms), waits for the lock pid to go, and falls back to SIGTERM/SIGKILL on the lock holder for orphaned backends; delete runs `rm` only once the lock is free and removes the stale `.lock`; both flash the ids that would not stop. `TestStopDevinSession` / `TestPsParent` cover the helper, stop/delete tests use the new seam [bac089d, a9b4be2, 992f90f]
 - [x] Fix `K` stop / `x` delete on Devin rows reporting "No running jobs selected" / running `devin rm --force` on a live session: `_make_job_row` dropped the `pid` that `enrich_job` set, so every built row (incl. zombie view and group members) reached the actions with `pid=None`; the row builder now carries it and `TestEnrich` / `TestDevinStop` build rows through the real path
 - [x] Devin sessions no longer get a default `[DEVIN]` category; `job_category` only returns the sidecar category or an auto-detected one, same as Claude jobs
+- [x] Detached Devin launches showed "Starting Devin session…", then "Still starting - try again in a moment", then vanished without running: the session was stuck on Devin's workspace-trust prompt inside tmux. `DEVIN_DEFAULT_ARGS` (dashboard and `./cb bg --devin`) now adds `--respect-workspace-trust false`. tmux itself is a hard prerequisite for detached launches - the "tmux is required to start a Devin session detached" error is fixed by installing tmux, not in code [cf2cf3e]
+- [x] A Devin session launched from inside a group (or `A`-queued under a grouped job) first appeared in the bottom section of the list and only hopped into its group once the row resolved: the `starting` placeholder now carries the target `group_id` so it renders inside the group from the first frame (`test_dash_groups.py`: placeholder shows in group at once / lands in group) [30f51d3, c34b910]
 
 Attach supervisor (`scripts/cb-agents-attach.py`)
 - [x] Support Devin sessions under the attach supervisor - `DevinGate` probes with `Ctrl-L` and reads the idle-prompt placeholder to decide between quitting Devin (`Ctrl-D`) or forwarding the arrow, since Devin's TUI gives no output signal for a left-arrow bounce [dc8b783]
