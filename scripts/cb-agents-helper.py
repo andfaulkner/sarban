@@ -3280,13 +3280,25 @@ def launch_queued(entry, jobs_dir, sidecar_path):
     cwd = entry.get("cwd") or ""
     cwd = cwd if os.path.isdir(cwd) else os.getcwd()
     if entry.get("backend") == "devin":
-        jid, err = _launch_queued_devin(entry, cwd)
+        model = entry.get("model") or ""
+        env_override = {}
+        if model:
+            env_override["DEVIN_MODEL"] = model
+        jid, err = _launch_queued_devin(entry, cwd, env_override=env_override)
     else:
         full_name = f"[{cat}] {entry['name']}" if cat else entry["name"]
         before = {j["_id"] for j in read_jobs(Path(jobs_dir))}
+        cmd = ["claude", "--bg", "--name", full_name]
+        model = entry.get("model") or ""
+        effort = entry.get("effort") or ""
+        if model:
+            cmd += ["--model", model]
+        if effort:
+            cmd += ["--effort", effort]
+        cmd.append(entry["prompt"])
         try:
             proc = subprocess.run(
-                ["claude", "--bg", "--name", full_name, entry["prompt"]],
+                cmd,
                 cwd=cwd, capture_output=True, text=True, timeout=90,
             )
         except (subprocess.SubprocessError, OSError) as exc:
