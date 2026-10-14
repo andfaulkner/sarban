@@ -822,7 +822,6 @@ class DevinGate:
         body = raw[len(PASTE_START):-len(PASTE_END)]
         # terminals paste newlines as CR; Devin counts them as line breaks
         text = body.decode("utf-8", "replace")
-        text = text.replace("\r\n", "\n").replace("\r", "\n")
         expanded = self._expansion(text, now)
         if expanded is not None:
             return expanded
