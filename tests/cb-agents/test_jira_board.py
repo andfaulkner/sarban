@@ -264,6 +264,12 @@ class BoardTests(unittest.TestCase):
             self.assertTrue(jira.filter_matches(card, query), query)
         self.assertFalse(jira.filter_matches(card, "-ada"))
 
+    def test_filter_matches_reporter(self):
+        card = norm(key="PAYM-9", assignee=person("Ada Lovelace"), reporter=person("Jane Doe"))
+        self.assertTrue(jira.filter_matches(card, "jane"))
+        self.assertFalse(jira.filter_matches(norm(key="PAYM-9", assignee=person("Ada Lovelace"),
+                                                   reporter=person("Bob Ray")), "jane"))
+
     def test_ghost_attached_to_card(self):
         ghost = {"reason": "reassigned", "to": "Jane Doe", "at": "x"}
         board = jira.build_board(self.issues, self.config, ghosts={"PAYM-1": ghost})
@@ -395,6 +401,26 @@ class RowLayoutTests(unittest.TestCase):
         self.assertEqual(jira.row_layout(120, 9).links_w, 16)
         self.assertEqual(jira.row_layout(60, 9).links_w, 8)
 
+    def test_meta_inline_bands(self):
+        for width in (130, 160):
+            layout = jira.row_layout(width, 9)
+            self.assertTrue(layout.meta_inline, width)
+            self.assertEqual(layout.prio_w, 10)
+            self.assertIsNotNone(layout.reporter_x)
+            self.assertIsNotNone(layout.filed_x)
+            self.assertGreater(layout.summary_w, 0)
+            self.assertLess(layout.summary_x + layout.summary_w, layout.type_x)
+            self.assertLessEqual(layout.prio_x + layout.prio_w, layout.reporter_x)
+            self.assertLessEqual(layout.reporter_x + jira.REPORTER_W, layout.filed_x)
+            self.assertLessEqual(layout.filed_x + jira.FILED_W, layout.age_x)
+            self.assertLessEqual(layout.age_x + jira.AGE_W, layout.links_x)
+        for width in (129, 120, 80, 60, 50):
+            layout = jira.row_layout(width, 9)
+            self.assertFalse(layout.meta_inline, width)
+            self.assertEqual(layout.prio_w, 3)
+            self.assertIsNone(layout.reporter_x)
+            self.assertIsNone(layout.filed_x)
+
     def test_cells_do_not_overlap(self):
         for width in (60, 80, 120, 200):
             layout = jira.row_layout(width, 10)
@@ -411,8 +437,26 @@ class RowSegmentsTests(unittest.TestCase):
         for token in ("MPW#547✓A ⚙2!", "✹", "!!!", "◷12d", "PAYM-207"):
             self.assertIn(token, text)
 
+    def test_meta_inline_cells_at_160(self):
+        card = list_card(priority="Standard", reporter=person("Jane Doe"), created=days_ago(12))
+        layout = jira.row_layout(160, 10)
+        text, _ = row_text(card, 160, 10)
+        self.assertIn("Standard", text)
+        self.assertIn("Jane", text)
+        self.assertNotIn("Doe", text)
+        self.assertEqual(text[layout.filed_x:layout.filed_x + jira.FILED_W].strip(), "12d")
+        self.assertEqual(text[layout.age_x:layout.age_x + jira.AGE_W].strip(), "3d")
+        _, segs = row_text(kitchen_card(), 160, 10)
+        self.assertIn(("Blocker", "key.urgent"), [(t.strip(), tone) for t, tone in segs])
+        self.assertNotIn("!!!", row_text(kitchen_card(), 160, 10)[0])
+        text, segs = row_text(kitchen_card(flagged=True), 160, 10)
+        self.assertIn(("⚑ Blocker", "blocked"), [(t.strip(), tone) for t, tone in segs])
+        text, _ = row_text(card, 120, 10)
+        self.assertNotIn("Jane", text)
+        self.assertIn("!!!", row_text(kitchen_card(), 120, 10)[0])
+
     def test_widths_are_exact_in_every_band(self):
-        for width in (40, 45, 60, 80, 120, 200):
+        for width in (40, 45, 60, 80, 120, 130, 160, 200):
             for card in (kitchen_card(), list_card(), kitchen_card(ghost={"reason": "reassigned", "to": "Jane Doe", "at": ""})):
                 self.assertEqual(jira.text_width(row_text(card, width)[0]), width - 1, width)
 
@@ -515,8 +559,29 @@ class RowSegmentsTests(unittest.TestCase):
         self.assertEqual(text[layout.summary_x:].rstrip(),
                          "rest of summary · PAYM 2026-20 · a, b · ↑ PAYM-90")
         self.assertTrue(all(tone == "muted" for t, tone in line if t.strip()))
-        bare = jira.line2_segments(list_card(), layout, "")
+        bare = jira.line2_segments(list_card(reporter=None, created=None, updated=None, priority=None),
+                                   layout, "")
         self.assertEqual("".join(t for t, _ in bare).strip(), "")
+
+    def test_line2_meta_by_layout(self):
+        card = list_card(sprint={"id": 1, "name": "PAYM 2026-20", "state": "active"},
+                         labels=["a", "b"], parent={"key": "PAYM-90", "summary": "e"},
+                         reporter=person("Jane Doe"), created=days_ago(12))
+
+        def line2(width, remainder=""):
+            layout = jira.row_layout(width, 9)
+            text = "".join(t for t, _ in jira.line2_segments(card, layout, remainder, NOW))
+            return text[layout.summary_x:].rstrip()
+
+        self.assertEqual(
+            line2(80, "rest of summary"),
+            "rest of summary · Major · Jane Doe · filed 12d ago · PAYM 2026-20 · a, b · ↑ PAYM-90")
+        self.assertNotIn("updated", line2(80))
+        self.assertIn("filed 12d ago · updated 3d ago · PAYM 2026-20", line2(50))
+        self.assertEqual(line2(160), "PAYM 2026-20 · a, b · ↑ PAYM-90")
+        partial = jira.line2_segments(list_card(reporter=None, created=None),
+                                      jira.row_layout(80, 9), "", NOW)
+        self.assertEqual("".join(t for t, _ in partial).strip(), "Major")
 
     def test_header_segments(self):
         group = jira.Group("progress", "progress", "In Progress", list(range(34)), False,
@@ -890,7 +955,8 @@ class PlainFormatTests(unittest.TestCase):
         self.assertIn("## In Progress (3)", text)
         self.assertIn("## Blocked (1)", text)
         self.assertIn("First ↷ Jane", self.line(text, "PAYM-1 "))
-        self.assertIn("✹ !", self.line(text, "PAYM-1 "))
+        self.assertIn("✹ Major", self.line(text, "PAYM-1 "))
+        self.assertIn("Jane", self.line(text, "PAYM-1 "))
         blocked = self.line(text, "PAYM-22")
         self.assertIn("⚑", blocked)
         self.assertIn("· In Review", blocked)
@@ -904,6 +970,15 @@ class PlainFormatTests(unittest.TestCase):
         segs = jira.row_segments(jira.Row("ticket", group, card, 0), jira.row_layout(80, 8), False, NOW, 5)
         self.assertEqual(self.line(text, "PAYM-4"), "".join(t for t, _ in segs).rstrip())
         self.assertTrue(all(jira.text_width(l) <= 79 for l in text.splitlines()))
+
+    def test_narrow_plain_adds_a_line_two_per_ticket(self):
+        text = plain_text(self.board(), width=80).splitlines()
+        i = next(n for n, l in enumerate(text) if "PAYM-4" in l)
+        self.assertIn("filed", text[i + 1])
+        self.assertNotIn("PAYM", text[i + 1].split("filed")[0].replace("PAYM-", ""))
+        wide = plain_text(self.board(), width=160).splitlines()
+        j = next(n for n, l in enumerate(wide) if "PAYM-4" in l)
+        self.assertNotIn("filed", wide[j + 1])
 
     def test_unlimited_width_never_truncates(self):
         issues = [norm(key="PAYM-5", summary="word " * 80, updated=jira.iso_utc(NOW - 3 * 86400))]

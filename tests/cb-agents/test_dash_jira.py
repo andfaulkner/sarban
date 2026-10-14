@@ -304,12 +304,17 @@ class NavigationTests(unittest.TestCase):
         self.assertEqual(d.jira_cursor, len(d.jira_rows) - 1)
         d._handle_jira_key(curses.KEY_HOME)
         self.assertEqual(d.jira_cursor, 0)
-        d.scr.getmaxyx.return_value = (14, 120)
+        d.scr.getmaxyx.return_value = (14, 160)
         d._handle_jira_key(curses.KEY_NPAGE)
         self.assertEqual(d.jira_cursor, 6)
         d._handle_jira_key(curses.KEY_PPAGE)
         self.assertEqual(d.jira_cursor, 0)
         d.jira_card_lines = 2
+        d._handle_jira_key(curses.KEY_NPAGE)
+        self.assertEqual(d.jira_cursor, 3)
+        d.jira_card_lines = 1
+        d.scr.getmaxyx.return_value = (14, 120)
+        d._handle_jira_key(curses.KEY_HOME)
         d._handle_jira_key(curses.KEY_NPAGE)
         self.assertEqual(d.jira_cursor, 3)
 
@@ -649,10 +654,10 @@ class NoColorTests(unittest.TestCase):
 class DrawSmokeTests(unittest.TestCase):
     HEADS = {
         40: ("KEY", "SUMMARY", "LINKS"),
-        60: ("KEY", "SUMMARY", "TP", "AGE", "LINKS"),
-        80: ("KEY", "SUMMARY", "T P", "AGE", "LINKS"),
-        120: ("KEY", "SUMMARY", "T P", "AGE", "LINKS"),
-        200: ("KEY", "SUMMARY", "T P", "AGE", "LINKS"),
+        60: ("KEY", "SUMMARY", "TP", "UPD", "LINKS"),
+        80: ("KEY", "SUMMARY", "T P", "UPD", "LINKS"),
+        120: ("KEY", "SUMMARY", "T P", "UPD", "LINKS"),
+        200: ("KEY", "SUMMARY", "T", "PRIORITY", "REPORTER", "FILED", "UPD", "LINKS"),
     }
 
     def test_draw_at_widths(self):
@@ -663,7 +668,7 @@ class DrawSmokeTests(unittest.TestCase):
             for head in self.HEADS[w]:
                 self.assertIn(head, texts, (w, head))
             if w < 56:
-                self.assertNotIn("AGE", texts)
+                self.assertNotIn("UPD", texts)
             self.assertTrue(any("▾ In Progress (4)" in t for t in texts), w)
             self.assertTrue(any(t.strip() == "PAYM-2" or "PAYM-2" in t for t in texts), w)
             self.assertFalse(any(("‹" in t or "›" in t) for t in texts), w)

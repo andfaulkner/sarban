@@ -167,6 +167,11 @@ class OpenTests(unittest.TestCase):
         d._jira_modal.assert_called_once()
         opener.assert_called_once_with(["https://jira.test/browse/PAYM-2"])
 
+    def test_header_shows_filed_age_and_reporter(self):
+        d = make()
+        header = play(d, [ESC])[0][0]
+        self.assertRegex(header, r"updated \d+[mhd] ago · filed \d+[mhd] ago by \S+")
+
     def test_enter_without_ticket_flashes(self):
         d = make()
         d.jira.cache["issues"].clear()
