@@ -17977,10 +17977,12 @@ class Dashboard:
             else:
                 status = f" {len(selected)} selected · {len(directory)} channels from Slack"
             self._safe_addstr(h - 2, 0, status, dim)
+            needs_signin = dir_err in (SLACK_NO_TOKEN, SLACK_TOKEN_EXPIRED)
+            enter_hint = "Enter=sign in" if needs_signin and not rows else "Space/Enter=toggle"
             self._safe_addstr(
                 h - 1, 0,
-                " ↑/↓=navigate  Space/Enter=toggle  type=filter  +=add by name/ID"
-                "  Ctrl-R=refetch  Esc=back",
+                f" ↑/↓=navigate  {enter_hint}  type=filter  +=add by name/ID"
+                "  Ctrl-R=refetch  Esc=back" + ("  Ctrl-L=sign in" if needs_signin else ""),
                 dim,
             )
             self.scr.refresh()
@@ -18001,8 +18003,12 @@ class Dashboard:
                 cursor = nav
             elif ch == 18:
                 self._slack_channel_dir = None
+            elif ch == 12 and needs_signin:
+                self._settings_slack_signin()
             elif ch in (10, curses.KEY_ENTER, ord(" ")):
-                if rows:
+                if not rows and needs_signin:
+                    self._settings_slack_signin()
+                elif rows:
                     name, checked, _info = rows[cursor]
                     if checked:
                         selected.remove(name)
@@ -18024,6 +18030,95 @@ class Dashboard:
         if changed:
             self.flash_msg = f"Slack review channels: {', '.join(selected) or 'none'}"
             self._fetch_prs(announce=True)
+
+    SLACK_SIGNIN_CHOICES = (
+        ("claude", "Sign in with Slack in the browser (Claude Code login — runs `claude mcp login`)"),
+        ("token", "Paste a Slack user token (saved as SLACK_USER_TOKEN in .env)"),
+    )
+
+    def _settings_slack_signin(self):
+        """Settings › PRs › Slack sign-in. Returns True once a working token is in place."""
+        choice = self._fuzzy_pick(
+            "Slack sign-in", list(SLACK_SIGNIN_CHOICES), lambda c: c[1], lambda c: c[1],
+        )
+        if choice is None:
+            return False
+        ok = self._slack_signin_claude() if choice[0] == "claude" else self._slack_signin_token()
+        self._slack_signin_status = None
+        if ok:
+            self._slack_channel_dir = None
+            store = load_review_store()
+            store["identity"] = {}
+            save_review_store(store)
+            if review_channel_config()[0]:
+                self._fetch_prs(announce=True)
+        return ok
+
+    def _settings_slack_signin_value(self):
+        if getattr(self, "_slack_signin_status", None) is None:
+            self._slack_signin_status = SLACK_SOURCE_LABELS[slack_token_source()]
+        return self._slack_signin_status
+
+    def _slack_signin_claude(self):
+        server = claude_slack_server_name()
+        if not shutil.which("claude"):
+            self.flash_msg = "claude not found on PATH — install Claude Code or paste a SLACK_USER_TOKEN instead"
+            return False
+        cmd = ["claude", "mcp", "login", server]
+        failure = ""
+        with self._terminal_released():
+            print(f"\nSigning in to Slack through Claude Code: {' '.join(cmd)}\n"
+                  "Finish in the browser; Ctrl-C cancels.\n", flush=True)
+            try:
+                subprocess.run(cmd, cwd=_helper.WORKSPACE_STR)
+            except KeyboardInterrupt:
+                failure = "cancelled"
+            except OSError as exc:
+                failure = _first_line(exc, "could not run claude")
+        if failure:
+            self.flash_msg = f"Slack sign-in {failure}"
+            return False
+        token, err = claude_code_slack_token()
+        if not token:
+            self.flash_msg = f"Slack sign-in did not complete: {err}"
+            return False
+        return self._announce_slack_login(token, "Claude Code login")
+
+    def _slack_signin_token(self):
+        where = open_in_logged_in_chrome(SLACK_APPS_URL, SLACK_WINDOW_HINTS)
+        self.flash_msg = (
+            "Opened api.slack.com/apps — your app → OAuth & Permissions → copy the User OAuth Token (xoxp-…) and paste it here"
+            if where else f"Could not open a browser — visit {SLACK_APPS_URL}"
+        )
+        token = self._input_prompt(
+            "Slack user token (xoxp-…; needs channels:read, groups:read, channels:history, groups:history)",
+            mask=True,
+        )
+        if token is None or not token.strip():
+            return False
+        token = token.strip()
+        label, err = slack_whoami(token)
+        if err:
+            self.flash_msg = f"Slack rejected the token ({err}) — not saved"
+            return False
+        try:
+            _helper.save_slack_user_token(token)
+        except OSError as exc:
+            self.flash_msg = f"Could not save SLACK_USER_TOKEN: {exc}"
+            return False
+        if os.environ.get(_helper.SLACK_USER_TOKEN_KEY):
+            self.flash_msg = f"Signed in to Slack as {label}; saved to .env, but SLACK_USER_TOKEN is exported in this shell and takes precedence"
+        else:
+            self.flash_msg = f"Signed in to Slack as {label} — SLACK_USER_TOKEN saved to {workspace_env_path()}"
+        return True
+
+    def _announce_slack_login(self, token, source):
+        label, err = slack_whoami(token)
+        if err:
+            self.flash_msg = f"{source} stored a token Slack rejects ({err})"
+            return False
+        self.flash_msg = f"Signed in to Slack as {label} via {source}"
+        return True
 
     PR_CONFIDENCE_HELP = {
         "any": "every link, including Jira-key suggestions (?) and transcript guesses (~)",
