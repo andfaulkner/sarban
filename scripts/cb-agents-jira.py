@@ -1754,6 +1754,7 @@ class SummarySplit(NamedTuple):
 
 MK_W = 3
 AGE_W = 5
+MIN_REMAINDER_W = 8
 JIRA_META_INLINE_MIN = 130
 PRIO_NAME_W = 10
 REPORTER_W = 10
@@ -2000,10 +2001,14 @@ def line2_segments(card, layout, remainder="", now=None):
         meta.append(", ".join(card["labels"]))
     if card.get("parent"):
         meta.append("↑ " + card["parent"]["key"])
-    text = remainder
-    if meta:
-        text += (" · " if remainder else "") + " · ".join(meta)
     room = layout.width - 1 - layout.summary_x
+    meta_text = " · ".join(meta)
+    text = meta_text
+    if remainder:
+        if meta:
+            keep = room - text_width(" · " + meta_text)
+            remainder = _truncate_cells(remainder, keep)[0] if keep >= MIN_REMAINDER_W else ""
+        text = remainder + (" · " if remainder and meta else "") + meta_text
     return _merge_segments([(" " * layout.summary_x, "")] + _fit_segments([(text, "muted")], room))
 
 
