@@ -2523,3 +2523,24 @@ the plan's scope (noted, not changed).
   `tests/cb-agents/test_dash_jira_board.py` (no current, one, many, fallback
   URL for an uncached key).
 - Commits `dfe04bb` (test) and `304e296` (fix) on `feat/add-devin-jira-prs-to-agents`.
+
+## Status — 2026-10-14 — Set Jira credentials from the dashboard
+
+- Enter on the empty Jira tab (no `JiraClient` and no card under the cursor)
+  starts `_settings_jira_credentials`: email prompt (prefilled), then a masked
+  token prompt (link to id.atlassian.com API tokens; blank keeps the stored
+  token). Saves via `_helper.save_jira_credentials` (`write_env_values`, so
+  comments / other keys survive), rebuilds the client, forces a full sync.
+  An email change replaces the cache (`perform_sync` only fetches `/myself`
+  when identity is empty); a token-only change keeps it. When `JIRA_EMAIL` /
+  `JIRA_API_TOKEN` are exported in the shell the flash warns they shadow `.env`.
+- Settings › Jira › "Credentials (JIRA_EMAIL / JIRA_API_TOKEN in .env)" is the
+  first Jira item; its value label shows `email · token set` and never the token.
+- Empty-state text now ends with "press Enter to set them now". Exact flash
+  strings `jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env` are unchanged.
+- Editor: `mask=` on `_input_prompt` / `_edit_text` / `_draw_editor` draws
+  `•` per char on the single-line row; Ctrl-Y flashes "Copy is off for secret
+  fields".
+- Tests: `tests/cb-agents/test_dash_jira_credentials.py` (registered in
+  `unit.test.ts`); Down-key counts bumped in the settings-menu tests.
+- Commits `f79499a`, `cb78ffd`, `24bd239`, `8e529ab`, `386825f`.
