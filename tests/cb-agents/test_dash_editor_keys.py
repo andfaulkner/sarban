@@ -158,5 +158,24 @@ class TestReadEscapeSeq(unittest.TestCase):
         self.assertEqual(self._seq(K("[13;2u") + [-1]), "[13;2u")
 
 
+class TestSingleLinePrompt(unittest.TestCase):
+    def test_tab_submits_like_enter(self):
+        d = _editor(K("xy") + [9] + K("t"))
+        with mock.patch.object(dash.curses, "curs_set"), mock.patch.object(dash.curses, "mousemask"):
+            self.assertEqual(d._input_prompt("Name"), "xy")
+
+    def test_prompt_blanks_the_full_bottom_row_first(self):
+        d = _editor(K("a") + [10])
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (24, 80)
+        d.draw = mock.Mock()
+        d._draw_editor = dash.Dashboard._draw_editor.__get__(d)
+        with mock.patch.object(dash.curses, "curs_set"), mock.patch.object(dash.curses, "mousemask"), \
+                mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._input_prompt("Name")
+        bottom = [c.args for c in d.scr.addnstr.call_args_list if c.args[0] == 23]
+        self.assertEqual(bottom[0][2], " " * 80)
+
+
 if __name__ == "__main__":
     unittest.main()
