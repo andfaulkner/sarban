@@ -69,6 +69,8 @@ docs/prompts/
 # ─── Devin configuration ────────────────────────
 !.devin/
 !.devin/config.json
+!.devin/skills/
+!.devin/skills/**
 
 # ─── GitHub Actions ─────────────────────────────
 !.github/
