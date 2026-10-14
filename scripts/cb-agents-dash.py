@@ -16526,13 +16526,11 @@ class Dashboard:
                 self.flash_msg = f"{verb} {ok}/{len(targets)} process(es)"
                 continue
             if ch == 27:
-                seq = self._read_escape_seq()
-                if seq == _PASTE_SEQ:
-                    self._paste_buf = None
-                    continue
-                if seq == "":
+                ch = self._escape_key()
+                if ch == 27:
                     return
-                continue
+                if ch == -1:
+                    continue
             if ch == curses.KEY_DOWN:
                 i = cursor + 1
                 while i < len(vis) and not vis[i][-1]:
@@ -16545,6 +16543,18 @@ class Dashboard:
                     i -= 1
                 if i >= 0:
                     cursor = i
+            elif ch == curses.KEY_SF:
+                target = min(cursor + JUMP_ROWS, len(vis) - 1)
+                while target > cursor and not vis[target][-1]:
+                    target -= 1
+                if target > cursor:
+                    cursor = target
+            elif ch == curses.KEY_SR:
+                target = max(cursor - JUMP_ROWS, 0)
+                while target < cursor and not vis[target][-1]:
+                    target += 1
+                if target < cursor:
+                    cursor = target
             elif ch == curses.KEY_NPAGE:
                 target = min(
                     cursor + max_visible, len(vis) - 1
@@ -16770,8 +16780,6 @@ class Dashboard:
                     sel = 0
                     continue
                 decoded = self.decode_escape_key(seq)
-                if decoded is None:
-                    decoded = self.decode_csi_arrow(seq)
                 if decoded is not None:
                     ch = decoded
             if ch == curses.KEY_DOWN:
