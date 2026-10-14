@@ -16229,6 +16229,239 @@ class Dashboard:
             elif ch == ord("q"):
                 return
 
+    # ── Model / effort pickers ───────────────────────────────────────
+
+    def _action_pick_claude_model(self):
+        """Pick the default Claude Code model (writes to ~/.claude/settings.json)."""
+        current = _get_model()
+        self._model_picker("Claude Code model", current, self._apply_claude_model)
+
+    def _action_pick_devin_model(self):
+        """Pick the default Devin model (writes to dash prefs)."""
+        current = _get_devin_model()
+        self._model_picker("Devin model", current, self._apply_devin_model)
+
+    def _apply_claude_model(self, model):
+        _set_claude_model(model)
+        _model_cache["ts"] = 0.0
+        self.flash_msg = f"Claude model → {model_display_name(model)}"
+
+    def _apply_devin_model(self, model):
+        _set_devin_model(model)
+        self.flash_msg = f"Devin model → {model_display_name(model)}"
+
+    def _model_picker(self, title, current, apply_fn):
+        """Shared model picker modal. Shows known models, highlights current,
+        lets the user type a custom model name."""
+        entries = list(CLAUDE_MODELS)
+        sel = 0
+        for i, (mid, _) in enumerate(entries):
+            if mid == current:
+                sel = i
+                break
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, f" {title}", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+            for i, (mid, alias) in enumerate(entries):
+                attr = curses.A_REVERSE if i == sel else 0
+                marker = " ◂" if mid == current else ""
+                cp = model_color(mid)
+                label_attr = curses.color_pair(cp)
+                if cp != C_DIM:
+                    label_attr |= curses.A_BOLD
+                y = 3 + i
+                self._safe_addstr(y, 2, f" {alias:<16}", attr | label_attr)
+                self._safe_addstr(y, 20, f" {mid}", attr | dim)
+                if marker:
+                    self._safe_addstr(y, 20 + len(f" {mid}"), marker, dim)
+            footer_y = 3 + len(entries) + 1
+            self._safe_addstr(
+                footer_y, 2, "c = type a custom model name", dim
+            )
+            self._safe_addstr(
+                h - 1, 0, " ↑/↓=move  Enter=select  c=custom  Esc/q=cancel", dim
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch in (curses.KEY_DOWN, ord("j")):
+                sel = min(sel + 1, len(entries) - 1)
+            elif ch in (curses.KEY_UP, ord("k")):
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                apply_fn(entries[sel][0])
+                return
+            elif ch == ord("c"):
+                custom = self._input_prompt(
+                    "Model name (e.g. claude-opus-4-6 or opus)",
+                    initial=current,
+                )
+                if custom:
+                    apply_fn(custom.strip())
+                return
+            elif ch == ord("q"):
+                return
+
+    def _action_pick_effort(self):
+        """Pick the default effort level (writes to ~/.claude/settings.json)."""
+        current = _get_effort_level()
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        entries = EFFORT_LEVELS
+        sel = 0
+        for i, lvl in enumerate(entries):
+            if lvl == current:
+                sel = i
+                break
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Effort level", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 40), curses.A_DIM)
+            for i, lvl in enumerate(entries):
+                attr = curses.A_REVERSE if i == sel else 0
+                marker = " ◂" if lvl == current else ""
+                cp = EFFORT_COLORS.get(lvl, C_DIM)
+                label_attr = curses.color_pair(cp)
+                if cp != C_DIM:
+                    label_attr |= curses.A_BOLD
+                self._safe_addstr(3 + i, 2, f" {lvl:<8}", attr | label_attr)
+                if marker:
+                    self._safe_addstr(3 + i, 12, marker, dim)
+            self._safe_addstr(
+                h - 1, 0, " ↑/↓=move  Enter=select  Esc/q=cancel", dim
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch in (curses.KEY_DOWN, ord("j")):
+                sel = min(sel + 1, len(entries) - 1)
+            elif ch in (curses.KEY_UP, ord("k")):
+                sel = max(sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                _set_effort_level(entries[sel])
+                self.flash_msg = f"Effort → {entries[sel]}"
+                return
+            elif ch == ord("q"):
+                return
+
+    def _action_pick_job_model_effort(self):
+        """Modal for picking per-job model + effort override. Returns
+        (model, effort) or (None, None) on cancel. Used by the prompt
+        editor's Ctrl-M hotkey."""
+        cur_model = getattr(self, "_job_model_override", "") or _get_model()
+        cur_effort = getattr(self, "_job_effort_override", "") or _get_effort_level()
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        field = 0  # 0=model, 1=effort
+        model_sel = 0
+        for i, (mid, _) in enumerate(CLAUDE_MODELS):
+            if mid == cur_model:
+                model_sel = i
+                break
+        effort_sel = 0
+        for i, lvl in enumerate(EFFORT_LEVELS):
+            if lvl == cur_effort:
+                effort_sel = i
+                break
+        chosen_model = cur_model
+        chosen_effort = cur_effort
+        while True:
+            self.scr.erase()
+            h, w = self.scr.getmaxyx()
+            self._safe_addstr(0, 0, " Job model & effort (one-time override)", curses.A_BOLD)
+            self._safe_addstr(1, 0, "─" * min(w, 50), curses.A_DIM)
+
+            # Model section
+            section_attr = curses.A_BOLD if field == 0 else dim
+            self._safe_addstr(3, 2, "Model:", section_attr)
+            for i, (mid, alias) in enumerate(CLAUDE_MODELS):
+                y = 4 + i
+                is_sel = (field == 0 and i == model_sel)
+                attr = curses.A_REVERSE if is_sel else 0
+                marker = " ◂" if mid == chosen_model else ""
+                cp = model_color(mid)
+                label_attr = curses.color_pair(cp)
+                if cp != C_DIM:
+                    label_attr |= curses.A_BOLD
+                self._safe_addstr(y, 4, f" {alias:<16}", attr | label_attr)
+                if marker:
+                    self._safe_addstr(y, 22, marker, dim)
+
+            # Effort section
+            effort_y = 4 + len(CLAUDE_MODELS) + 1
+            section_attr = curses.A_BOLD if field == 1 else dim
+            self._safe_addstr(effort_y, 2, "Effort:", section_attr)
+            for i, lvl in enumerate(EFFORT_LEVELS):
+                y = effort_y + 1 + i
+                is_sel = (field == 1 and i == effort_sel)
+                attr = curses.A_REVERSE if is_sel else 0
+                marker = " ◂" if lvl == chosen_effort else ""
+                cp = EFFORT_COLORS.get(lvl, C_DIM)
+                label_attr = curses.color_pair(cp)
+                if cp != C_DIM:
+                    label_attr |= curses.A_BOLD
+                self._safe_addstr(y, 4, f" {lvl:<8}", attr | label_attr)
+                if marker:
+                    self._safe_addstr(y, 14, marker, dim)
+
+            self._safe_addstr(
+                h - 1, 0,
+                " ↑/↓=move  Tab=switch section  Enter=confirm  Esc/q=cancel",
+                dim,
+            )
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return None, None
+                decoded = self.decode_csi_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            if ch == 9:  # Tab
+                if field == 0:
+                    chosen_model = CLAUDE_MODELS[model_sel][0]
+                    field = 1
+                else:
+                    chosen_effort = EFFORT_LEVELS[effort_sel]
+                    field = 0
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                if field == 0:
+                    model_sel = min(model_sel + 1, len(CLAUDE_MODELS) - 1)
+                else:
+                    effort_sel = min(effort_sel + 1, len(EFFORT_LEVELS) - 1)
+            elif ch in (curses.KEY_UP, ord("k")):
+                if field == 0:
+                    model_sel = max(model_sel - 1, 0)
+                else:
+                    effort_sel = max(effort_sel - 1, 0)
+            elif ch in (10, curses.KEY_ENTER):
+                chosen_model = CLAUDE_MODELS[model_sel][0]
+                chosen_effort = EFFORT_LEVELS[effort_sel]
+                return chosen_model, chosen_effort
+            elif ch == ord("q"):
+                return None, None
+
     def _settings_tag_colours(self):
         registry = set(_helper.load_categories())
         detected = {r.get("category", "") for r in self.rows if r.get("category")}
