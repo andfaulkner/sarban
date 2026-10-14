@@ -8082,18 +8082,19 @@ class Dashboard:
             memo[key] = lines
         return lines
 
-    def _jira_card_base_lines(self, card):
+    def _jira_card_lines_mode(self, card):
         expanded = card["key"] in self.jira_expanded
-        if self.jira_card_lines == 3:
-            return JIRA_CARD_LINES + 1
-        if expanded and card.get("links"):
-            return JIRA_CARD_LINES + 1
+        if self.jira_card_lines == 3 or (expanded and card.get("links")):
+            return 3
         if self.jira_card_lines == 1 and not expanded:
             return 1
-        return JIRA_CARD_LINES
+        return 2
+
+    def _jira_card_base_height(self, card):
+        return {1: 1, 2: JIRA_CARD_LINES, 3: JIRA_CARD_LINES + 1}[self._jira_card_lines_mode(card)]
 
     def _jira_card_height(self, card, col_w):
-        height = self._jira_card_base_lines(card)
+        height = self._jira_card_base_height(card)
         if card["key"] in self.jira_expanded:
             n = len(self._jira_expanded_lines(card, col_w))
             height += min(n, _jira.JIRA_EXPAND_LINES)
@@ -8210,9 +8211,9 @@ class Dashboard:
                 attr = curses.A_REVERSE if is_cursor else (
                     curses.A_DIM if card.get("ghost") else 0
                 )
-                base_lines = self._jira_card_base_lines(card)
+                base_lines = self._jira_card_base_height(card)
                 segs = _jira.card_segments(
-                    card, col_w, base_lines,
+                    card, col_w, self._jira_card_lines_mode(card),
                     selected=card["key"] in self.selected, now=now,
                     stale_days=self.jira_stale_days,
                 )
