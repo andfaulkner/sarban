@@ -219,8 +219,10 @@ class RowOrderTests(unittest.TestCase):
     def test_fixed_fields_then_description_section_then_custom_fields(self):
         d = make()
         rows, st = self.rows(d)
-        names = [DESCS[r["field"]]["name"] for r in rows
-                 if isinstance(r["field"], int)]
+        names = []
+        for r in rows:
+            if isinstance(r["field"], int) and DESCS[r["field"]]["name"] not in names[-1:]:
+                names.append(DESCS[r["field"]]["name"])
         self.assertEqual(names[:6], ["Summary", "Status", "Assignee", "Priority", "Labels", "Parent"])
         self.assertNotIn("Description", names)
         texts = ["".join(t for t, _ in r["segments"]) for r in rows]

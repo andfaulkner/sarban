@@ -9057,6 +9057,7 @@ class Dashboard:
         first = {e["to"]: e for e in per_key[keys[0]]}
         if len(keys) == 1:
             current = (self.jira.cache["issues"].get(keys[0]) or {}).get("status", "")
+            dests = [d for d in dests if d != current] or dests
             title = f" Move {keys[0]} ({current}) →"
         else:
             title = f" Move {len(keys)} tickets →"
