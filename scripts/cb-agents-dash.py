@@ -8485,7 +8485,7 @@ class Dashboard:
         _save_dash_prefs(prefs)
         self._rebuild_rows()
         self._jira_select_key(keep)
-        self.flash_msg = f"Sort within column: {mode}"
+        self.flash_msg = f"Sort within group: {mode}"
 
     def _jira_cycle_sort(self):
         modes = _jira.JIRA_SORT_MODES
@@ -16177,7 +16177,7 @@ class Dashboard:
             ("", "Notifications: a status or assignee change on a watched / pinned / current ticket between "
                  "two syncs raises one desktop notification per ticket per 10 min (terminal-notifier, else "
                  "osascript); CB_AGENTS_JIRA_NOTIFY=0 or S → Jira → \"Notify…\" silences them"),
-            ("", "Sort within a column: S → Jira → \"Sort within column\" or click sort: in the title row "
+            ("", "Sort within a group: S → Jira → \"Sort within group\" or click sort: in the title row "
                  "(rank / priority / updated / created; 🔥 then 📌 always first)"),
             ("", "Cues: key red = Blocker/Critical (!!! / !!), yellow = Major (!); "
                  "age dim < 2d, yellow > 7d, ◷ + red = stale (S → Jira → Stale after N days); "
@@ -16189,7 +16189,7 @@ class Dashboard:
                   "Model (Claude Code model, effort level, Devin model), "
                   "PRs (PR link confidence, repo abbreviations) "
                   "and Jira (columns: ✓/-/hidden + e edits statuses; rich-description warning; ghost TTL; done window; "
-                  "sort within column; stale days; card lines; hide empty columns; sprint join; notifications)"),
+                  "sort within group; stale days; card lines; hide empty groups; sprint join; notifications)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -16907,19 +16907,29 @@ class Dashboard:
                 ("Credentials (JIRA_EMAIL / JIRA_API_TOKEN in .env)",
                  self._settings_jira_credentials,
                  self._settings_jira_credentials_value),
-                ("Columns", self._settings_jira_columns),
+                ("Columns", self._settings_jira_columns,
+                 self._settings_jira_columns_value),
                 ("Warn before editing rich descriptions",
-                 self._settings_jira_rich_warning),
-                ("Ghost TTL", self._settings_jira_ghost_ttl),
-                ("Done window", self._settings_jira_done_days),
-                ("Sort within column", self._settings_jira_sort),
-                ("Stale after N days", self._settings_jira_stale_days),
+                 self._settings_jira_rich_warning,
+                 self._settings_jira_rich_warning_value),
+                ("Ghost TTL", self._settings_jira_ghost_ttl,
+                 self._settings_jira_ghost_ttl_value),
+                ("Done window", self._settings_jira_done_days,
+                 self._settings_jira_done_days_value),
+                ("Sort within group", self._settings_jira_sort,
+                 self._settings_jira_sort_value),
+                ("Stale after N days", self._settings_jira_stale_days,
+                 self._settings_jira_stale_days_value),
                 ("Card lines (1 = one row, 2 = adds sprint · labels · parent)",
-                 self._settings_jira_card_lines),
-                ("Hide empty columns", self._settings_jira_hide_empty),
+                 self._settings_jira_card_lines,
+                 self._settings_jira_card_lines_value),
+                ("Hide empty groups", self._settings_jira_hide_empty,
+                 self._settings_jira_hide_empty_value),
                 ("Add to active sprint on In Progress / In Review",
-                 self._settings_jira_sprint_join),
-                ("Notify on watched/pinned ticket changes", self._settings_jira_notify),
+                 self._settings_jira_sprint_join,
+                 self._settings_jira_sprint_join_value),
+                ("Notify on watched/pinned ticket changes", self._settings_jira_notify,
+                 self._settings_jira_notify_value),
             ]),
         ]
         # Items may carry a third element: a callable returning the current
@@ -18441,7 +18451,7 @@ class Dashboard:
 
     def _settings_jira_sort(self):
         choice = self._fuzzy_pick(
-            " Sort within column", list(_jira.JIRA_SORT_MODES),
+            " Sort within group", list(_jira.JIRA_SORT_MODES),
             label=lambda m: ("✓ " if m == self.jira_sort else "  ") + m,
             haystack=lambda m: m,
         )
@@ -18652,7 +18662,7 @@ class Dashboard:
         prefs["jira_hide_empty_columns"] = self.jira_hide_empty
         _save_dash_prefs(prefs)
         self._rebuild_rows()
-        self.flash_msg = "Hide empty columns " + ("on" if self.jira_hide_empty else "off")
+        self.flash_msg = "Hide empty groups " + ("on" if self.jira_hide_empty else "off")
 
     def _settings_jira_sprint_join(self):
         self.jira_sprint_join = not self.jira_sprint_join
@@ -18671,6 +18681,47 @@ class Dashboard:
             self.flash_msg = "Jira notifications off (CB_AGENTS_JIRA_NOTIFY=0)"
         else:
             self.flash_msg = "Jira notifications " + ("on" if self.jira_notify else "off")
+
+    @staticmethod
+    def _on_off(flag):
+        return "on" if flag else "off"
+
+    def _settings_jira_card_lines_value(self):
+        return "2 rows" if self.jira_card_lines == 2 else "1 row"
+
+    def _settings_jira_done_days_value(self):
+        return f"{self.jira_done_days} days"
+
+    def _settings_jira_ghost_ttl_value(self):
+        return f"{self.jira_ghost_ttl} min"
+
+    def _settings_jira_stale_days_value(self):
+        return f"{self.jira_stale_days} days" if self.jira_stale_days else "off"
+
+    def _settings_jira_sort_value(self):
+        return self.jira_sort
+
+    def _settings_jira_hide_empty_value(self):
+        return self._on_off(self.jira_hide_empty)
+
+    def _settings_jira_sprint_join_value(self):
+        return self._on_off(self.jira_sprint_join)
+
+    def _settings_jira_notify_value(self):
+        env_off = os.environ.get("CB_AGENTS_JIRA_NOTIFY", "").strip() == "0"
+        return self._on_off(self.jira_notify and not env_off)
+
+    @staticmethod
+    def _settings_jira_rich_warning_value():
+        return Dashboard._on_off(_load_dash_prefs().get("jira_warn_rich_desc", True))
+
+    def _settings_jira_columns_value(self):
+        jira = getattr(self, "jira", None)
+        if jira is None:
+            return "unavailable"
+        total = len(jira.columns["columns"])
+        hidden = len(jira.hidden)
+        return f"{total - hidden} shown · {len(jira.collapsed - jira.hidden)} folded · {hidden} hidden"
 
     def _settings_jira_columns(self):
         if getattr(self, "jira", None) is None:

@@ -481,7 +481,7 @@ class SortTests(Base):
         d.jira.pins = {"pinned": ["PAYM-4"], "current": ["PAYM-5"], "watched": []}
         d._rebuild_rows()
         self.assertEqual(keys_in(d, "progress")[:2], ["PAYM-5", "PAYM-4"])
-        self.assertEqual(d.flash_msg, "Sort within column: priority")
+        self.assertEqual(d.flash_msg, "Sort within group: priority")
         self.assertTrue(any("sort:priority" in t for t in base.draw_texts(d, 40, 200)))
 
     def test_title_click_cycles_and_persists(self):
@@ -662,10 +662,10 @@ class SettingsTests(Base):
         self.assertFalse(d.jira_hide_empty)
         self.assertEqual(self.prefs()["jira_hide_empty_columns"], False)
         self.assertEqual(len(col_ids(d)), len(d.jira.columns["columns"]))
-        self.assertEqual(d.flash_msg, "Hide empty columns off")
+        self.assertEqual(d.flash_msg, "Hide empty groups off")
         d._settings_jira_hide_empty()
         self.assertEqual(col_ids(d), ["progress"])
-        self.assertEqual(d.flash_msg, "Hide empty columns on")
+        self.assertEqual(d.flash_msg, "Hide empty groups on")
 
     def test_menu_reaches_new_items(self):
         d = make_dash()
