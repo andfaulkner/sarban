@@ -13315,12 +13315,24 @@ class Dashboard:
         if pr_group_url:
             link_pr_url = link_pr_url or pr_group_url
             group_id = None
+        self._job_model_override = ""
+        self._job_effort_override = ""
         history = load_prompt_history()
         while True:
+            override_tag = ""
+            mo = getattr(self, "_job_model_override", "")
+            eo = getattr(self, "_job_effort_override", "")
+            if mo or eo:
+                parts = []
+                if mo:
+                    parts.append(model_display_name(mo))
+                if eo:
+                    parts.append(eo)
+                override_tag = f" [{' '.join(parts)}]"
             prompt = self._edit_text(
-                label, multiline=True, required=True, confirm_cancel=True,
-                complete_slash=True, allow_images=True, initial=initial,
-                hint=self.JOB_EDITOR_HINT, history=history,
+                label + override_tag, multiline=True, required=True,
+                confirm_cancel=True, complete_slash=True, allow_images=True,
+                initial=initial, hint=self.JOB_EDITOR_HINT, history=history,
             )
             if prompt is None:
                 return
@@ -13332,23 +13344,26 @@ class Dashboard:
             self.flash_msg = f"Image not found: {missing[0]}"
             initial = prompt
         record_prompt_history(prompt)
+        job_model = getattr(self, "_job_model_override", "")
+        job_effort = getattr(self, "_job_effort_override", "")
         cat, derived = split_category(name_from_prompt(prompt))
         name = name or derived
-        # The job name keeps the "[CAT] " prefix; the prompt sent to
-        # Claude does not.
         stripped_prompt = prompt
         if cat:
             stripped_prompt = strip_category_prefix(prompt)
         if after:
             final_prompt, images = prompt_with_attachments(stripped_prompt)
             self._enqueue_after(
-                after, backend, cat, name, final_prompt, group_id, len(images)
+                after, backend, cat, name, final_prompt, group_id, len(images),
+                model=job_model, effort=job_effort,
             )
         elif backend == "devin":
-            self._launch_devin(cat, stripped_prompt, group_id=group_id)
+            self._launch_devin(cat, stripped_prompt, group_id=group_id,
+                               model=job_model)
         else:
             self._launch_job(cat, name, stripped_prompt, group_id=group_id,
-                             link_pr_url=link_pr_url, link_jira_key=link_jira_key)
+                             link_pr_url=link_pr_url, link_jira_key=link_jira_key,
+                             model=job_model, effort=job_effort)
 
     def _action_queue_after(self, backend="claude"):
         """Ctrl-Alt-A: queue a Claude background job to start once the job
