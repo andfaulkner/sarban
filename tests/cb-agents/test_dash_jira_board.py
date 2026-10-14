@@ -325,12 +325,12 @@ class CollapseTests(Base):
         for (_ci, x0, cw), (_nci, nx, _nw) in zip(slots, slots[1:]):
             gutter = x0 + cw
             self.assertEqual(nx, gutter + 1)
-            self.assertIn((dash.HEADER_Y, gutter, "│"), drawn)
-            self.assertIn((dash.SEP_Y, gutter, "┼"), drawn)
-            self.assertIn((dash.ROWS_Y, gutter, "│"), drawn)
+            self.assertIn((dash.PLAIN_LAYOUT.header_y, gutter, "│"), drawn)
+            self.assertIn((dash.PLAIN_LAYOUT.sep_y, gutter, "┼"), drawn)
+            self.assertIn((dash.PLAIN_LAYOUT.rows_y, gutter, "│"), drawn)
             self.assertIn((40 - 2 - 1, gutter, "│"), drawn)
         _ci, last_x, last_w = slots[-1]
-        self.assertNotIn((dash.ROWS_Y, last_x + last_w, "│"), drawn)
+        self.assertNotIn((dash.PLAIN_LAYOUT.rows_y, last_x + last_w, "│"), drawn)
 
     def test_no_double_divider_beside_collapsed_strip(self):
         d = make_dash()
@@ -344,7 +344,7 @@ class CollapseTests(Base):
         for (ci, x0, cw), (nci, _nx, _nw) in zip(slots, slots[1:]):
             if cols[ci].get("collapsed") or cols[nci].get("collapsed"):
                 touched += 1
-                self.assertNotIn((dash.ROWS_Y, x0 + cw, "│"), drawn)
+                self.assertNotIn((dash.PLAIN_LAYOUT.rows_y, x0 + cw, "│"), drawn)
         self.assertGreater(touched, 0)
 
     def test_cursor_card_is_none_on_collapsed_column(self):
@@ -389,17 +389,17 @@ class CollapseTests(Base):
         d._handle_jira_key(ord("x"))
         base.draw_texts(d, 40, 120)
         hit = next(h for h in d.jira_hits if h[4] == "header" and h[5] == 1)
-        d._on_mouse(hit[2], dash.HEADER_Y, BUTTON)
+        d._on_mouse(hit[2], dash.PLAIN_LAYOUT.header_y, BUTTON)
         self.assertEqual(d.jira.collapsed, set())
         base.draw_texts(d, 40, 120)
         hit = next(h for h in d.jira_hits if h[4] == "header" and h[5] == 0)
-        d._on_mouse(hit[2], dash.HEADER_Y, BUTTON)
+        d._on_mouse(hit[2], dash.PLAIN_LAYOUT.header_y, BUTTON)
         self.assertEqual((d.jira_col, d.jira.collapsed), (0, set()))
-        d._on_mouse(hit[2], dash.HEADER_Y, DOUBLE)
+        d._on_mouse(hit[2], dash.PLAIN_LAYOUT.header_y, DOUBLE)
         self.assertEqual(d.jira.collapsed, {"ready"})
         base.draw_texts(d, 40, 120)
         strip = next(h for h in d.jira_hits if h[4] == "strip" and h[5] == 0)
-        self.assertEqual((strip[0], strip[2]), (dash.ROWS_Y, 0))
+        self.assertEqual((strip[0], strip[2]), (dash.PLAIN_LAYOUT.rows_y, 0))
         d._on_mouse(strip[2], strip[0] + 2, BUTTON)
         self.assertEqual(d.jira.collapsed, set())
         self.assertEqual(d.jira_col, 0)

@@ -562,7 +562,7 @@ class MouseTests(unittest.TestCase):
     def test_header_click_moves_column(self):
         d = make_dash()
         draw_texts(d)
-        d._on_mouse(52, dash.HEADER_Y, curses.BUTTON1_CLICKED)
+        d._on_mouse(52, dash.PLAIN_LAYOUT.header_y, curses.BUTTON1_CLICKED)
         self.assertEqual(d.jira_col, 2)
 
     def test_wheel_moves_row_in_column_under_pointer(self):
@@ -579,7 +579,7 @@ class MouseTests(unittest.TestCase):
         draw_texts(d)
         d._jira_modal = mock.Mock()
         with mock.patch.object(dash, "open_urls", return_value=1) as opener:
-            d._on_mouse(26, dash.ROWS_Y + 4, curses.BUTTON1_CLICKED)
+            d._on_mouse(26, dash.PLAIN_LAYOUT.rows_y + 4, curses.BUTTON1_CLICKED)
         self.assertEqual((d.jira_col, d.jira_row["progress"]), (1, 1))
         d._jira_modal.assert_called_once_with("PAYM-3")
         opener.assert_not_called()
@@ -587,9 +587,56 @@ class MouseTests(unittest.TestCase):
     def test_hscroll_arrow_click_shifts_view(self):
         d = make_dash()
         draw_texts(d, 40, 80)
-        d._on_mouse(79, dash.HEADER_Y, curses.BUTTON1_CLICKED)
+        d._on_mouse(79, dash.PLAIN_LAYOUT.header_y, curses.BUTTON1_CLICKED)
         self.assertEqual(d.jira_hscroll, 1)
         self.assertEqual(d.jira_col, 1)
+
+
+class ViewBlockDrawTests(unittest.TestCase):
+    def drawn(self, d):
+        draw_texts(d)
+        return [(c.args[0], c.args[1], c.args[2]) for c in d.scr.addnstr.call_args_list]
+
+    def test_jobs_tab_draws_sort_and_group_boxes(self):
+        d = make_dash(tab=dash.TAB_JOBS)
+        calls = self.drawn(d)
+        row = lambda y: "".join(t for yy, _x, t in calls if yy == y)
+        self.assertIn(" sort: ", row(dash.VIEW_Y))
+        self.assertIn("date", row(dash.VIEW_Y))
+        self.assertIn(" group: ", row(dash.VIEW_Y))
+        self.assertIn("╭", row(dash.VIEW_TOP_Y))
+        self.assertIn("╮", row(dash.VIEW_TOP_Y))
+        self.assertIn("┴", row(dash.TABLE_TOP_Y))
+        self.assertEqual(len(d._view_items), 2)
+        self.assertEqual(
+            [a for _x0, _x1, a in d._view_items],
+            ["_action_pick_sort_mode", "_action_pick_group_mode"],
+        )
+        tabs_row = row(dash.TABS_Y)
+        self.assertNotIn("sort:", tabs_row)
+        self.assertNotIn("group:", tabs_row)
+
+    def test_focused_box_is_reversed(self):
+        d = make_dash(tab=dash.TAB_JOBS)
+        d._view_focus = 1
+        draw_texts(d)
+        attrs = [
+            c.args[-1] for c in d.scr.addnstr.call_args_list
+            if c.args[0] == dash.VIEW_Y and "group:" in c.args[2]
+        ]
+        self.assertTrue(attrs)
+        self.assertTrue(attrs[0] & curses.A_REVERSE)
+
+    def test_prs_tab_has_no_view_block(self):
+        d = make_dash(tab=dash.TAB_PRS)
+        calls = self.drawn(d)
+        self.assertEqual(d._view_items, ())
+        self.assertFalse([
+            t for y, _x, t in calls if y > dash.MSG_Y and ("╭" in t or "┴" in t)
+        ])
+        self.assertTrue(any(
+            y == dash.PLAIN_LAYOUT.sep_y and t.startswith("─") for y, _x, t in calls
+        ))
 
 
 class ModelsRowTests(unittest.TestCase):
@@ -629,9 +676,9 @@ class ModelsRowTests(unittest.TestCase):
         self.assertEqual(dash.TABS_BASE_Y, 2)
         self.assertLess(dash.TABS_BASE_Y, dash.MODELS_Y)
         self.assertLess(dash.MODELS_Y, dash.MSG_Y)
-        self.assertLess(dash.MSG_Y, dash.HEADER_Y)
-        self.assertLess(dash.HEADER_Y, dash.SEP_Y)
-        self.assertLess(dash.SEP_Y, dash.ROWS_Y)
+        self.assertLess(dash.MSG_Y, dash.PLAIN_LAYOUT.header_y)
+        self.assertLess(dash.PLAIN_LAYOUT.header_y, dash.PLAIN_LAYOUT.sep_y)
+        self.assertLess(dash.PLAIN_LAYOUT.sep_y, dash.PLAIN_LAYOUT.rows_y)
 
     def test_click_on_models_row_opens_picker(self):
         d = make_dash(tab=dash.TAB_JOBS)

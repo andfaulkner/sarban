@@ -1860,7 +1860,7 @@ def make(escape_seq=""):
     calls = []
     d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
                               scr=None, flash_msg="", _topbar_focus=None,
-                              _topbar_items=[])
+                              _topbar_items=[], _view_focus=None, _view_items=())
     d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._read_escape_seq = lambda: escape_seq
     d._action_rename = lambda: calls.append("rename")
@@ -2221,6 +2221,8 @@ class FakeDash:
     _is_wheel_down = mod.Dashboard._is_wheel_down
     _BUTTON_BITS = mod.Dashboard._BUTTON_BITS
     _show_group_column = mod.Dashboard._show_group_column
+    _layout = mod.Dashboard._layout
+    _set_sort_mode = mod.Dashboard._set_sort_mode
 
 fake = FakeDash()
 fake._on_mouse = types.MethodType(mod.Dashboard._on_mouse, fake)
@@ -3600,7 +3602,8 @@ ${body}
 def make(handler):
     calls = []
     d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
-                              scr=None, flash_msg="")
+                              scr=None, flash_msg="", _topbar_focus=None,
+                              _topbar_items=[], _view_focus=None, _view_items=())
     d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._action_refresh = lambda: calls.append("refresh")
     d._handle = types.MethodType(handler, d)

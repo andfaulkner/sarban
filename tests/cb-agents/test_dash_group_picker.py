@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Unit tests for the Group-by picker in cb-agents-dash.
 
-Covers the pure pin/cycle helpers, the title-bar hit span, the modal loop
-and the g / title-bar click entry points.
+Covers the pure pin/cycle helpers, the modal loop and the g / view-box
+click entry points.
 
 Run directly:  python3 tests/cb-agents/test_dash_group_picker.py
 """
@@ -70,23 +70,6 @@ class LoadPinnedTests(unittest.TestCase):
             dash._load_pinned_group_modes({"pinned_group_modes": "pr"}), []
         )
         self.assertEqual(dash._load_pinned_group_modes({}), [])
-
-
-class TitleSpanTests(unittest.TestCase):
-    def test_span_covers_group_label(self):
-        self.assertEqual(
-            dash.title_group_span(10, "  sort:date  group:none"),
-            (23, 23 + len("group:none")),
-        )
-
-    def test_absent_is_none(self):
-        self.assertIsNone(dash.title_group_span(0, "  fetching…"))
-
-    def test_trailing_auto_excluded(self):
-        x0, x1 = dash.title_group_span(
-            0, "  sort:date  group:chain  auto:30s"
-        )
-        self.assertEqual((x0, x1), (13, 13 + len("group:chain")))
 
 
 def _make_dash(tmp, keys, pinned=(), group_idx=0):
@@ -178,18 +161,32 @@ class PickerModalTests(unittest.TestCase):
 
 class FakeMouseDash:
     _on_mouse = dash.Dashboard._on_mouse
+    _layout = dash.Dashboard._layout
+    _set_sort_mode = dash.Dashboard._set_sort_mode
 
-    def __init__(self, span, tab=dash.TAB_JOBS):
-        self._group_label_span = span
+    def __init__(self, tab=dash.TAB_JOBS):
+        self._view_items = (
+            (2, 14, "_action_pick_sort_mode"),
+            (16, 30, "_action_pick_group_mode"),
+        )
         self.zombie_mode = False
         self.tab = tab
+        self.scr = mock.Mock()
+        self.scr.getmaxyx.return_value = (40, 100)
+        self.rows = []
+        self.scroll = 0
         self.hidden_columns = set()
         self.sort_idx = 0
         self.flash_msg = ""
         self._persist_view_mode = mock.Mock()
+        self.sort_picked = mock.Mock()
         self.picked = mock.Mock()
+        self._action_pick_sort_mode = self.sort_picked
         self._action_pick_group_mode = self.picked
         self._rebuild_rows = mock.Mock()
+
+    def _keylog(self, *args):
+        pass
 
     def _is_wheel_down(self, bstate):
         return False
@@ -198,37 +195,42 @@ class FakeMouseDash:
         return False
 
 
-class GroupLabelClickTests(unittest.TestCase):
+class ViewBoxClickTests(unittest.TestCase):
     click = curses.BUTTON1_CLICKED
 
-    def test_click_inside_opens(self):
-        d = FakeMouseDash((30, 40))
-        d._on_mouse(32, dash.TABS_Y, self.click)
-        d.picked.assert_called_once()
-
-    def test_click_outside_ignored(self):
-        d = FakeMouseDash((30, 40))
-        d._on_mouse(45, dash.TABS_Y, self.click)
+    def test_click_in_sort_box_opens_sort_picker(self):
+        d = FakeMouseDash()
+        d._on_mouse(5, dash.VIEW_Y, self.click)
+        d.sort_picked.assert_called_once()
         d.picked.assert_not_called()
+
+    def test_click_in_group_box_on_rule_opens_group_picker(self):
+        d = FakeMouseDash()
+        d._on_mouse(20, dash.TABLE_TOP_Y, self.click)
+        d.picked.assert_called_once()
+        d.sort_picked.assert_not_called()
+
+    def test_click_outside_boxes_ignored(self):
+        d = FakeMouseDash()
+        d._on_mouse(45, dash.VIEW_Y, self.click)
+        d.picked.assert_not_called()
+        d.sort_picked.assert_not_called()
 
     def test_prs_tab_ignored(self):
-        d = FakeMouseDash((30, 40), tab=dash.TAB_PRS)
-        d._on_mouse(32, dash.TABS_Y, self.click)
+        d = FakeMouseDash(tab=dash.TAB_PRS)
+        d._on_mouse(20, dash.VIEW_Y, self.click)
         d.picked.assert_not_called()
-
-    def test_no_span_ignored(self):
-        d = FakeMouseDash(None)
-        d._on_mouse(32, dash.TABS_Y, self.click)
-        d.picked.assert_not_called()
+        d.sort_picked.assert_not_called()
 
     def test_header_click_still_sorts(self):
-        d = FakeMouseDash((30, 40))
+        d = FakeMouseDash()
         before = d.sort_idx
         with mock.patch.object(dash, "sort_key_at_x", return_value="name"):
             d._on_mouse(10, dash.HEADER_Y, self.click)
         self.assertEqual(dash.SORT_MODES[d.sort_idx], "name")
         self.assertNotEqual(before, d.sort_idx)
         d.picked.assert_not_called()
+        d.sort_picked.assert_not_called()
 
 
 class GKeyTests(unittest.TestCase):

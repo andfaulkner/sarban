@@ -117,6 +117,7 @@ class PageStepTest(unittest.TestCase):
         class D:
             scr = Scr()
             _page_step = dash.Dashboard._page_step
+            _layout = dash.Dashboard._layout
 
         return D()._page_step()
 
