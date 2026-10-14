@@ -16085,12 +16085,13 @@ class Dashboard:
         ]
 
     HELP_JIRA_SECTIONS = [
-        ("Board", [
-            ("↑ / ↓", "Move to the previous / next ticket in the column"),
-            ("← / →", "Move to the previous / next column (Tab / Shift-Tab too)"),
+        ("List", [
+            ("↑ / ↓", "Move to the previous / next row (group headers are rows too)"),
+            ("← / →", "← folds the group (collapses an expanded ticket first); → unfolds it, or steps into the group from its header"),
+            ("Tab / Shift-Tab", "Jump to the next / previous group header"),
             ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} tickets down / up (Shift+↓/↑)"),
             ("PgUp / PgDn", "Page up / down"),
-            ("Home / End", "Jump to first / last ticket in the column"),
+            ("Home / End", "Jump to the first / last row"),
             ("Space", "Select for a bulk action (Esc clears the selection)"),
             ("/ or f", "Filter by text (key, summary, labels, status, assignee, sprint); "
                        "tokens: type: pri: label: sprint:active|future|none|<name> proj: "
@@ -16101,7 +16102,8 @@ class Dashboard:
             ("", f"(auto-sync every {_jira.JIRA_REFRESH_SECS}s on this tab; CB_AGENTS_JIRA_REFRESH_SECS, 0 = off)"),
             ("", "Cache: ~/.claude/aiw-agents-jira.json (CB_AGENTS_JIRA_CACHE)"),
             ("", "Columns: ~/.claude/aiw-jira-columns.json (CB_AGENTS_JIRA_COLUMNS)"),
-            ("", "Blocked = Flagged (Impediment) tickets; Blocked and Other cards show [Status] first"),
+            ("", "Blocked = flagged tickets (real status after the summary); statuses outside the column map get their own group"),
+            ("", "Row: 🔥/📌 KEY  summary  ✹ Bug ◆ Epic ↳ Sub-task  !!!/!!/! Blocker/Critical/Major (⚑ flagged)  age (◷ = stale)  PR label · ⚙N jobs (⚙N! = one blocked)"),
             ("", "↷ marks a ticket that left your board (reassigned or resolved); H hides it, see Change"),
         ]),
         ("Ticket", [
@@ -16109,7 +16111,7 @@ class Dashboard:
             ("o", "Open the ticket(s) in the browser"),
             ("y", "Copy ticket key(s)"),
             ("Y", "Copy ticket URL(s)"),
-            ("e / E", "Expand / collapse the description in place (E = every card)"),
+            ("e / E", "Expand / collapse the description under the row, full width (E = every ticket)"),
             ("← on an expanded card", "Collapse it"),
             ("D", "Edit the description in the prompt editor (Jira wiki markup, saved with PUT)"),
             ("v", "Comments: newest 25, a = add one, r = refresh, G = end"),
@@ -16122,7 +16124,7 @@ class Dashboard:
             ("Ctrl-S", "Save every staged change in one PUT"),
             ("s / a / A", "Status menu / assignee picker / assign to me"),
             ("D / e / v", "Edit description / expand or collapse it / comments"),
-            ("[ / ]", "Previous / next ticket in the column (asks before discarding)"),
+            ("[ / ]", "Previous / next ticket in the group (asks before discarding)"),
             ("o / y", "Open in the browser / copy the key"),
             ("Esc", "Close (asks before discarding unsaved changes)"),
         ]),
@@ -16144,17 +16146,17 @@ class Dashboard:
             ("L", "Link / unlink a job to the ticket(s): fuzzy job picker, ✓ = linked; stored in the jobs sidecar"),
             ("P", "Open the PR(s) linked to the ticket(s) in the browser"),
             ("J", "Jump to the Jobs tab filtered to jira:<KEY>"),
-            ("", "Card badges: MC#2674✓A = first linked PR (repo abbrev#n, CI ✓/✗/●/·, review A/C, ⇡ merged); ⚙N = N linked jobs, ⚙N! when one is blocked; dim \"no PR\" on In Review tickets without a PR"),
+            ("", "LINKS column: MC#2674✓A = first linked PR (repo abbrev#n, CI ✓/✗/●/·, review A/C, ⇡ merged; narrow terminals show PR✓); ⚙N = N linked jobs, ⚙N! when one is blocked; dim \"no PR\" on In Review tickets without a PR"),
             ("", "Links come from the Jira key in a job's name / prompt / checked-out branch and in a PR's title / branch; L overrides them"),
         ]),
         ("Prioritise", [
-            ("c", "Mark current 🔥 — hoisted to the top of its column; stored in jira-pins.json next to pins.json"),
+            ("c", "Mark current 🔥 — hoisted to the top of its group; stored in jira-pins.json next to pins.json"),
             ("t / p", "Pin 📌 — hoisted under current"),
             ("+/-", "Promote / demote standard → pinned → current"),
             ("F", "Filter presets: project, sprint, type, scope — sets proj:/sprint:/type:/is: tokens, "
                   "remembered across restarts; Esc in the picker clears them"),
-            ("x", "Collapse / expand the cursor column to a count strip; click a strip to expand; "
-                  "double-click a header to collapse"),
+            ("x", "Fold / unfold the cursor row's group (a folded header shows its count and 🔥 tickets); "
+                  "click a header to toggle it; stored in jira_collapsed_columns"),
             ("O", "Open the current 🔥 ticket(s) in the browser"),
             ("w", "Watch / unwatch the ticket(s): keeps a ticket on the board when it is not assigned to you "
                   "(👁 + assignee); unwatching a ticket that is not yours fades it out as a ↷ ghost"),
