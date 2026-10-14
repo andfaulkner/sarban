@@ -4628,12 +4628,12 @@ def _get_effort() -> list:
 # The picker shows these; the user can also type a custom model name.
 
 CLAUDE_MODELS = [
-    ("claude-opus-4-6", "opus-4-6"),
+    ("claude-opus-4-6", "Opus 4.6"),
     ("claude-opus-4-6[1m]", "Opus 4.6 [1m]"),
-    ("claude-opus-5-5", "opus-5-5"),
-    ("claude-sonnet-5-5", "sonnet-5-5"),
-    ("claude-haiku-5-5", "haiku-5-5"),
-    ("claude-fable-5-1", "fable-5-1"),
+    ("claude-opus-5-5", "Opus 5.5"),
+    ("claude-sonnet-5-5", "Sonnet 5.5"),
+    ("claude-haiku-5-5", "Haiku 5.5"),
+    ("claude-fable-5-1", "Fable 5.1"),
 ]
 CLAUDE_MODEL_IDS = [m[0] for m in CLAUDE_MODELS]
 
