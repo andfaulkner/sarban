@@ -373,7 +373,9 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(d.fake.calls, [])
         texts = draw_texts(d)
         self.assertTrue(any("JIRA_EMAIL" in t for t in texts))
-        self.assertTrue(any("press Enter" in t for t in texts))
+        d.jira.cache["issues"] = {}
+        d._rebuild_rows()
+        self.assertTrue(any("press Enter" in t for t in draw_texts(d)))
 
     def test_empty_cache_with_client_plans_full_sync_on_tab_entry(self):
         d = make_dash(dash.TAB_JOBS)
@@ -465,7 +467,7 @@ class SettingsAndHelpTests(unittest.TestCase):
         called = []
         d._settings_jira_columns = lambda: called.append(1)
         d._read_escape_seq = lambda: ""
-        keys = iter([curses.KEY_DOWN] * 11 + [10, ord("q")])
+        keys = iter([curses.KEY_DOWN] * 12 + [10, ord("q")])
         d._getch = lambda: next(keys)
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             d._action_settings()

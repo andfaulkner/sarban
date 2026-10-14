@@ -9308,10 +9308,10 @@ class Dashboard:
                 wrapped_w = -1
 
     def _action_jira_modal(self):
-        if self.jira is None or self.jira.client is None:
+        card = self._jira_cursor_card()
+        if card is None and (self.jira is None or self.jira.client is None):
             self._settings_jira_credentials()
             return
-        card = self._jira_cursor_card()
         if card is None:
             self.flash_msg = "Select a ticket first"
             return

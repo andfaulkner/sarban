@@ -297,7 +297,7 @@ class SettingsMenuTests(unittest.TestCase):
         self.assertIn((20, " Slack review channels "), drawn)
         self.assertIn((21, " Min PR link confidence "), drawn)
         self.assertIn((24, "── Jira ──"), drawn)
-        self.assertIn((25, " Columns "), drawn)
+        self.assertIn((26, " Columns "), drawn)
         self.assertFalse([t for _, t in drawn if t.startswith(" Jira: ")])
 
 
