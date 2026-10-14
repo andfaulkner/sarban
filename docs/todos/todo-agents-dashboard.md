@@ -73,7 +73,6 @@ Staging tooling (chrome-api / create-pbl)
 - [x] Suppress noisy AppleScript stderr on fallback (`stdio: "pipe"`)
 - [x] Print `PBL URL:` line at the bottom of `create-pbl` output
 
-
 Chain
 - [x] Fix `./cb chain` steps hanging at "working" after completion - detect output via state.json instead of relying on CLI state field
 - [x] Change the `[C]` to `⛓️[C]⛓️` for chains. Put `⛓️` in the Category column for chain items
