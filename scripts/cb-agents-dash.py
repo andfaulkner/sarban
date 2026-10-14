@@ -9921,10 +9921,10 @@ class Dashboard:
 
     def _jira_modal_sibling(self, st, delta):
         self._jira_select_key(st.key)
-        columns = self._jira_visible_columns()
-        if not columns or not 0 <= self.jira_col < len(columns):
+        row = self._jira_cursor_row()
+        if row is None or row.kind != "ticket":
             return None
-        keys = [c["key"] for c in columns[self.jira_col]["cards"]]
+        keys = [c["key"] for c in row.group.cards]
         if st.key not in keys:
             return None
         new = keys[max(0, min(keys.index(st.key) + delta, len(keys) - 1))]
@@ -10119,23 +10119,24 @@ class Dashboard:
         elif ch == ord("F"):
             self._action_jira_presets()
         elif ch == ord("x"):
-            self._jira_toggle_collapse()
+            self._jira_fold()
         elif ch == ord("O"):
             self._action_jira_open_current()
         elif ch == curses.KEY_DOWN:
-            self._jira_move_row(1)
+            self._jira_move(1)
         elif ch == curses.KEY_UP:
             if self._jira_at_top():
                 self._tab_focus = TABS.index(TAB_JIRA)
             else:
-                self._jira_move_row(-1)
-        elif ch in (curses.KEY_RIGHT, 9):
-            self._jira_move_col(1)
-        elif ch in (curses.KEY_LEFT, curses.KEY_BTAB):
-            if self._jira_cursor_key() in self.jira_expanded:
-                self.jira_expanded.discard(self._jira_cursor_key())
-            else:
-                self._jira_move_col(-1)
+                self._jira_move(-1)
+        elif ch == curses.KEY_RIGHT:
+            self._jira_right()
+        elif ch == 9:
+            self._jira_move_group(1)
+        elif ch == curses.KEY_BTAB:
+            self._jira_move_group(-1)
+        elif ch == curses.KEY_LEFT:
+            self._jira_left()
         elif ch == ord("e"):
             self._action_jira_expand()
         elif ch == ord("E"):
@@ -10157,17 +10158,17 @@ class Dashboard:
         elif ch == ord("W"):
             self._action_jira_watch_key()
         elif ch in (4, curses.KEY_SF):
-            self._jira_move_row(JUMP_ROWS)
+            self._jira_move(JUMP_ROWS)
         elif ch in (21, curses.KEY_SR):
-            self._jira_move_row(-JUMP_ROWS)
+            self._jira_move(-JUMP_ROWS)
         elif ch == curses.KEY_NPAGE:
-            self._jira_move_row(page)
+            self._jira_move(page)
         elif ch == curses.KEY_PPAGE:
-            self._jira_move_row(-page)
+            self._jira_move(-page)
         elif ch == curses.KEY_HOME:
-            self._jira_move_row(-10 ** 6)
+            self._jira_move(-10 ** 6)
         elif ch == curses.KEY_END:
-            self._jira_move_row(10 ** 6)
+            self._jira_move(10 ** 6)
         elif ch == ord(" "):
             self._jira_toggle_select()
         elif ch in (ord("/"), ord("f")):
@@ -10243,58 +10244,27 @@ class Dashboard:
         if my < MSG_Y:
             return
         if bstate & curses.BUTTON4_PRESSED or self._is_wheel_down(bstate):
-            for y0, y1, x0, x1, kind, payload in hits:
-                if kind == "header" and x0 <= mx < x1:
-                    self.jira_col = payload
-                    break
-            self._jira_move_row(-3 if bstate & curses.BUTTON4_PRESSED else 3)
+            self._jira_move(-3 if bstate & curses.BUTTON4_PRESSED else 3)
             return
         if not bstate & click_mask:
             return
-        columns = self._jira_visible_columns()
         for y0, y1, x0, x1, kind, payload in hits:
             if not (y0 <= my < y1 and x0 <= mx < x1):
                 continue
-            if kind == "hscroll":
-                w = self.scr.getmaxyx()[1]
-                slots, _l, _r = self._jira_layout(w)
-                new_first = max(0, min(self.jira_hscroll + payload, len(columns) - 1))
-                self.jira_hscroll = new_first
-                if payload > 0:
-                    self.jira_col = max(self.jira_col, new_first)
-                else:
-                    self.jira_col = min(
-                        self.jira_col, self._jira_packer(w)(new_first)[-1][0]
-                    )
-                self._jira_layout(w)
-            elif kind == "header":
-                col = columns[payload]
-                if col.get("collapsed"):
-                    self._jira_toggle_collapse(payload)
-                elif bstate & curses.BUTTON1_DOUBLE_CLICKED:
-                    self.jira_col = payload
-                    self._jira_toggle_collapse(payload)
-                else:
-                    self.jira_col = payload
-            elif kind == "strip":
-                self._jira_toggle_collapse(payload)
-            elif kind == "pr":
+            if kind == "pr":
                 open_urls([payload])
                 self.flash_msg = "Opened PR in browser"
+            elif kind == "header":
+                self.jira_cursor = payload
+                self._jira_fold()
             elif kind == "jobs":
-                ci, ri = payload
-                self.jira_col = ci
-                self.jira_row[columns[ci]["id"]] = ri
+                self.jira_cursor = payload
                 self._action_jira_jump_jobs()
-            elif kind in ("card", "desc", "status"):
-                ci, ri = payload
-                self.jira_col = ci
-                self.jira_row[columns[ci]["id"]] = ri
-                if kind == "status":
-                    self._action_jira_status()
-                elif kind == "desc":
+            elif kind in ("ticket", "desc"):
+                self.jira_cursor = payload
+                if kind == "desc":
                     self._action_jira_expand()
-                else:
+                elif bstate & curses.BUTTON1_DOUBLE_CLICKED:
                     self._action_jira_modal()
             return
 
@@ -16929,7 +16899,8 @@ class Dashboard:
                 ("Done window", self._settings_jira_done_days),
                 ("Sort within column", self._settings_jira_sort),
                 ("Stale after N days", self._settings_jira_stale_days),
-                ("Card lines", self._settings_jira_card_lines),
+                ("Card lines (1 = one row, 2 = adds sprint · labels · parent)",
+                 self._settings_jira_card_lines),
                 ("Hide empty columns", self._settings_jira_hide_empty),
                 ("Add to active sprint on In Progress / In Review",
                  self._settings_jira_sprint_join),
@@ -18475,7 +18446,7 @@ class Dashboard:
     def _settings_jira_card_lines(self):
         choices = _jira.JIRA_CARD_LINE_CHOICES
         nxt = choices[(choices.index(self.jira_card_lines) + 1) % len(choices)] \
-            if self.jira_card_lines in choices else 2
+            if self.jira_card_lines in choices else 1
         self.jira_card_lines = nxt
         prefs = _load_dash_prefs()
         prefs["jira_card_lines"] = nxt
