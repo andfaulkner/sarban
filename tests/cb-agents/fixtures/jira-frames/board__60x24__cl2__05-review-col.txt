@@ -21,4 +21,4 @@ PAYM-302 ⚙1 ⚑ ✹ B     9d│PAYM-402 ✹ M no PR    1d
                         │   Booking engine cache
                         │   warmup
                         │PAYM-901 ☐ M 👁 Jane  11d
- 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=
+ Enter=view  s=status  a=assign  n=implement  ?=help

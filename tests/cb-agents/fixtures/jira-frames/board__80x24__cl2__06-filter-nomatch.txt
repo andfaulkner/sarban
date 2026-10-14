@@ -21,4 +21,4 @@
 
 
 
- 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  v=comm
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help

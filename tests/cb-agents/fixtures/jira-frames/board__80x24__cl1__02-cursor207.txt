@@ -21,4 +21,4 @@ PAYM-106 Ready item … 1d│PAYM-204 In-progres… 21h│
                         │PAYM-214 In-progres… 21h│
                         │PAYM-215 In-progress… 2h│
                         │PAYM-216 In-progress… 7h│
- 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=desc  D=edit  v=comm
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help

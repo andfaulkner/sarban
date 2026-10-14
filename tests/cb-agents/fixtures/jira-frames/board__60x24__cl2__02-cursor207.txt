@@ -21,4 +21,4 @@ PAYM-105 ▲ t          1d│PAYM-203 ◇ C         16h
    Ready item 5: refund │   In-progress item 3:
    flow polish          │   webhook retry handli…
 PAYM-106 ✹ B          1d│PAYM-204 ↳ M         21h
- 1/2/3=tabs  ←→↑↓=move  Space=sel  Enter=details  o=open  e=
+ Enter=view  s=status  a=assign  n=implement  ?=help
