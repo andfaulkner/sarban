@@ -17655,14 +17655,8 @@ class Dashboard:
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
-            if ch == curses.KEY_DOWN:
-                cursor = min(cursor + 1, len(rows) - 1)
-            elif ch == curses.KEY_UP:
-                cursor = max(cursor - 1, 0)
-            elif ch == curses.KEY_HOME:
-                cursor = 0
-            elif ch == curses.KEY_END:
-                cursor = len(rows) - 1
+            if (nav := menu_nav(ch, cursor, len(rows), avail)) is not None:
+                cursor = nav
             elif ch == 18:
                 self._slack_channel_dir = None
             elif ch in (10, curses.KEY_ENTER, ord(" ")):
@@ -17769,10 +17763,8 @@ class Dashboard:
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
-            if ch == curses.KEY_DOWN:
-                sel = min(sel + 1, len(repos) - 1)
-            elif ch == curses.KEY_UP:
-                sel = max(sel - 1, 0)
+            if (nav := menu_nav(ch, sel, len(repos), avail)) is not None:
+                sel = nav
             elif ch in (10, curses.KEY_ENTER):
                 repo = repos[sel]
                 value = self._input_prompt(
@@ -17827,10 +17819,9 @@ class Dashboard:
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
-            if ch == curses.KEY_DOWN:
-                sel = min(sel + 1, len(HIDEABLE_COLUMNS) - 1)
-            elif ch == curses.KEY_UP:
-                sel = max(sel - 1, 0)
+            if (nav := menu_nav(
+                    ch, sel, len(HIDEABLE_COLUMNS), len(HIDEABLE_COLUMNS))) is not None:
+                sel = nav
             elif ch in (ord(" "), 10, curses.KEY_ENTER):
                 col_id = HIDEABLE_COLUMNS[sel][0]
                 if col_id in self.hidden_columns:
@@ -17893,10 +17884,8 @@ class Dashboard:
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
-            if ch == curses.KEY_DOWN:
-                sel = min(sel + 1, len(GROUP_MODES) - 1)
-            elif ch == curses.KEY_UP:
-                sel = max(sel - 1, 0)
+            if (nav := menu_nav(ch, sel, len(GROUP_MODES), len(GROUP_MODES))) is not None:
+                sel = nav
             elif ch in (ord(" "), 10, curses.KEY_ENTER):
                 mode = GROUP_MODES[sel]
                 if mode == "none":
