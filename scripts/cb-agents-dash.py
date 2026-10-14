@@ -11901,26 +11901,46 @@ class Dashboard:
         effort_segs = _get_effort()
         rate_segs = _get_rate_limits()
         model_segs = format_model(claude_model)
-        if model_segs and (effort_segs or rate_segs):
-            model_segs = model_segs + [("  ", C_DIM)]
-        if effort_segs and rate_segs:
-            effort_segs = effort_segs + [("  ", C_DIM)]
-        all_claude = model_segs + effort_segs + rate_segs
         self._claude_model_span = None
+        self._effort_span = None
         self._devin_model_span = None
-        if all_claude:
+        topbar = []
+
+        if model_segs or effort_segs or rate_segs:
             self._safe_addstr(0, rx, "Claude ", curses.color_pair(C_DIM))
             rx += len("Claude ")
             if model_segs:
                 m_x0 = rx
-            for text, cp in all_claude:
+                text, cp = model_segs[0]
                 attr = curses.color_pair(cp)
                 if cp != C_DIM:
                     attr |= curses.A_BOLD
                 self._safe_addstr(0, rx, text, attr)
                 rx += len(text)
-            if model_segs:
-                self._claude_model_span = (m_x0, m_x0 + len(model_segs[0][0]))
+                self._claude_model_span = (m_x0, rx)
+                topbar.append((m_x0, rx, "_action_pick_claude_model"))
+                if effort_segs or rate_segs:
+                    self._safe_addstr(0, rx, "  ", curses.color_pair(C_DIM))
+                    rx += 2
+            if effort_segs:
+                e_x0 = rx
+                text, cp = effort_segs[0]
+                attr = curses.color_pair(cp)
+                if cp != C_DIM:
+                    attr |= curses.A_BOLD
+                self._safe_addstr(0, rx, text, attr)
+                rx += len(text)
+                self._effort_span = (e_x0, rx)
+                topbar.append((e_x0, rx, "_action_pick_effort"))
+                if rate_segs:
+                    self._safe_addstr(0, rx, "  ", curses.color_pair(C_DIM))
+                    rx += 2
+            for text, cp in rate_segs:
+                attr = curses.color_pair(cp)
+                if cp != C_DIM:
+                    attr |= curses.A_BOLD
+                self._safe_addstr(0, rx, text, attr)
+                rx += len(text)
 
         # Devin model — after Claude info
         devin_model = _get_devin_model()
@@ -11937,6 +11957,19 @@ class Dashboard:
             self._safe_addstr(0, rx, d_name, d_attr)
             rx += len(d_name)
             self._devin_model_span = (d_x0, rx)
+            topbar.append((d_x0, rx, "_action_pick_devin_model"))
+
+        self._topbar_items = tuple(topbar)
+
+        # Topbar focus highlight
+        tf = self._topbar_focus
+        if tf is not None and 0 <= tf < len(topbar):
+            x0, x1, _ = topbar[tf]
+            try:
+                text = self.scr.instr(TITLE_Y, x0, x1 - x0).decode("utf-8", "replace")
+                self._safe_addstr(TITLE_Y, x0, text, curses.A_UNDERLINE | curses.A_BOLD)
+            except curses.error:
+                pass
 
         # Search bar or flash message
         y = MSG_Y
