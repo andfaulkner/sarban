@@ -618,6 +618,15 @@ def make_dash(tab=dash.TAB_PRS):
     d.sort_idx = 0
     d.group_idx = 0
     d.hidden_columns = set()
+    d.prs_fetched_at = 1.0
+    d._prs_cache_loaded = True
+    d.prs_data_at = ""
+    d.prs_error = ""
+    d.prs_slack_error = ""
+    d.jira = None
+    d.jira_rows = []
+    d.jira_cursor = 0
+    d.jira_scroll = 0
     d._recompute_pr_links()
     return d
 
@@ -834,6 +843,76 @@ class DashboardFlowTests(unittest.TestCase):
         d._rebuild_rows()
         d._action_open_job_prs()
         self.assertIn("No PRs linked", d.flash_msg)
+
+    def linked_jobs_dash(self, *urls, expanded=False):
+        d = make_dash(dash.TAB_JOBS)
+        d.sidecar["jobaaaa1"] = {"prLinks": list(urls)}
+        d._recompute_pr_links()
+        if expanded:
+            d._set_job_prs_expanded("jobaaaa1", True)
+        d._rebuild_rows()
+        return d
+
+    def assert_on_pr(self, d, pr_url):
+        self.assertEqual(d.tab, dash.TAB_PRS)
+        self.assertEqual(d.rows[d.cursor]["id"], pr_url)
+
+    def test_jump_to_pr_tab_from_job_row(self):
+        d = self.linked_jobs_dash(self.P1)
+        d.cursor = next(i for i, r in enumerate(d.rows) if r["kind"] == dash.ROW_JOB)
+        d._action_jump_pr_tab()
+        self.assert_on_pr(d, self.P1)
+        self.assertIn("mfd#1", d.flash_msg)
+
+    def test_jump_to_pr_tab_from_child_row(self):
+        d = self.linked_jobs_dash(self.P1, expanded=True)
+        d.cursor = self.child_index(d)
+        d._action_jump_pr_tab()
+        self.assert_on_pr(d, self.P1)
+        self.assertIn("mfd#1", d.flash_msg)
+
+    def test_jump_clears_hiding_filter(self):
+        d = self.linked_jobs_dash(self.P1)
+        d._tab_state[dash.TAB_PRS] = (0, 0, set(), "zzz-nomatch", (None, 0))
+        d.cursor = 0
+        d._action_jump_pr_tab()
+        self.assert_on_pr(d, self.P1)
+        self.assertEqual(d.search, "")
+
+    def test_jump_with_several_prs_asks_which(self):
+        d = self.linked_jobs_dash(self.P1, self.P2)
+        d.cursor = 0
+        titles = []
+
+        def pick(title, items, **kwargs):
+            titles.append(title)
+            return next(p for p in items if p["url"] == self.P1)
+
+        with mock.patch.object(d, "_fuzzy_pick", side_effect=pick):
+            d._action_jump_pr_tab()
+        self.assertEqual(titles, ["Show which PR?"])
+        self.assert_on_pr(d, self.P1)
+        d = self.linked_jobs_dash(self.P1, self.P2)
+        d.cursor = 0
+        with mock.patch.object(d, "_fuzzy_pick", return_value=None):
+            d._action_jump_pr_tab()
+        self.assertEqual(d.tab, dash.TAB_JOBS)
+        self.assertEqual(d.flash_msg, "")
+
+    def test_jump_bounces_back_when_pr_not_listed(self):
+        d = self.linked_jobs_dash(self.P2)
+        d.cursor = 0
+        d._action_jump_pr_tab()
+        self.assertEqual(d.tab, dash.TAB_JOBS)
+        self.assertEqual(d.rows[d.cursor]["id"], "jobaaaa1")
+        self.assertIn("isn't in the PRs tab", d.flash_msg)
+
+    def test_jump_no_prs(self):
+        d = self.linked_jobs_dash()
+        d.cursor = 0
+        d._action_jump_pr_tab()
+        self.assertEqual(d.tab, dash.TAB_JOBS)
+        self.assertIn("No PR here", d.flash_msg)
 
     def test_scan_poll_adopts_result(self):
         d = make_dash(dash.TAB_JOBS)
