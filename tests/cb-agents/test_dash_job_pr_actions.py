@@ -187,7 +187,9 @@ class ButtonSpanTests(unittest.TestCase):
         self.assertLess(dash.display_width(short), dash.display_width(full))
 
     def test_plain_format_has_no_buttons(self):
-        self.assertNotIn("[R review]", dash.format_row_plain(job_pr_row(), 55, set(), False))
+        row = job_pr_row(state="", date_display="", age="", run="", mem="",
+                         category="", pinned=False, current=False)
+        self.assertNotIn("[R review]", dash.format_row_plain(row))
 
 
 class MouseTests(unittest.TestCase):
