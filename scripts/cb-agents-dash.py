@@ -11763,7 +11763,12 @@ class Dashboard:
         self.cursor = ri
         self._clamp_scroll()
         if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
-            self._action_pr_open()
+            row = self.rows[ri]
+            span = pr_thread_button_span(row, w, row["id"] in self.selected)
+            if span and my == y and span[0] <= mx < span[1]:
+                self._action_pr_thread()
+            else:
+                self._action_pr_open()
             return
         row = self.rows[ri]
         if row["kind"] == ROW_JOB_PR:
@@ -13162,6 +13167,11 @@ class Dashboard:
             for text, attr in zip(parts, attrs):
                 self._safe_addstr(y, x, text, attr)
                 x += display_width(text)
+            if row.get("slack_permalink") and parts[-1].startswith("💬"):
+                self._safe_addstr(
+                    y, x - display_width(parts[-1]), "💬",
+                    base | curses.color_pair(C_CYAN) | curses.A_BOLD,
+                )
             return
 
         if kind == ROW_GROUP_HEADER:
