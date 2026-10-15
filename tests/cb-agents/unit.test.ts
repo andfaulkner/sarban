@@ -18,6 +18,7 @@ const DASH_DEVIN_INPUT_TESTS = join(__dirname, "test_dash_devin_input.py");
 const DEVIN_PROMPT_WRAP_TESTS = join(__dirname, "test_devin_prompt_wrap.py");
 const DASH_RATE_TESTS = join(__dirname, "test_dash_rate_limits.py");
 const DASH_EFFORT_TESTS = join(__dirname, "test_dash_effort.py");
+const DASH_JOB_MODEL_OVERRIDE_TESTS = join(__dirname, "test_dash_job_model_override.py");
 const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_ACTIVITY_TESTS = join(__dirname, "test_dash_activity.py");
 const DASH_PAUSE_TESTS = join(__dirname, "test_dash_pause.py");
@@ -1036,6 +1037,13 @@ describe("dash", () => {
   it("effort segment unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_EFFORT_TESTS]);
+    // unittest reports to stderr
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("job model override unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_JOB_MODEL_OVERRIDE_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
