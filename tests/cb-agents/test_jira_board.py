@@ -2037,6 +2037,51 @@ class JiraGroupsBoardTests(unittest.TestCase):
         _, keys = self.keys(sort_mode="group", pins=pins)
         self.assertEqual(keys, ["PAYM-3", "PAYM-4", "PAYM-2", "PAYM-5", "PAYM-1"])
 
+    def sections(self, board):
+        return jira.build_groups(board, NOW, 5)
+
+    def test_group_mode_emits_ticket_group_sections_first(self):
+        board, _ = self.keys(sort_mode="group")
+        sections = self.sections(board)
+        self.assertEqual([s.id for s in sections[:2]], ["group/a1", "group/b2"])
+        self.assertEqual([s.title for s in sections[:2]], ["▣ Alpha", "▣ beta"])
+        by_id = {s.id: [c["key"] for c in s.cards] for s in sections}
+        self.assertEqual(by_id["group/a1"], ["PAYM-2", "PAYM-5"])
+        self.assertEqual(by_id["progress"], ["PAYM-1", "PAYM-3"])
+        self.assertEqual(board_keys(board, "progress"),
+                         ["PAYM-2", "PAYM-5", "PAYM-4", "PAYM-1", "PAYM-3"])
+        for mode in ("rank", "priority", "updated", "created"):
+            other, _ = self.keys(sort_mode=mode)
+            self.assertEqual(other["ticket_groups"], [])
+            self.assertFalse([s for s in self.sections(other) if s.id.startswith("group/")])
+
+    def test_group_section_spans_statuses_and_hoists_tier(self):
+        self.issues[4] = norm(key="PAYM-5", status="In Review")
+        pins = {"current": ["PAYM-5"], "pinned": [], "watched": []}
+        board, _ = self.keys(sort_mode="group", pins=pins)
+        by_id = {s.id: [c["key"] for c in s.cards] for s in self.sections(board)}
+        self.assertEqual(by_id["group/a1"], ["PAYM-5", "PAYM-2"])
+        self.assertNotIn("review", by_id)
+        self.assertEqual(board_keys(board, "review"), ["PAYM-5"])
+
+    def test_group_section_cards_show_status_not_tag(self):
+        board, _ = self.keys(sort_mode="group")
+        card = board["ticket_groups"][0]["cards"][0]
+        segments = jira.summary_split(card, 80).segments
+        self.assertIn((" · In Progress", "muted"), segments)
+        self.assertFalse([t for t, _ in segments if "▣" in t])
+        plain = dict(card, in_group_section=False, group="")
+        self.assertEqual(jira._summary_need(card) - jira._summary_need(plain),
+                         jira.text_width(" · In Progress"))
+
+    def test_group_section_folds_via_collapsed(self):
+        pins = {"current": ["PAYM-2"], "pinned": [], "watched": []}
+        board, _ = self.keys(sort_mode="group", collapsed={"group/a1"}, pins=pins)
+        section = self.sections(board)[0]
+        self.assertEqual(section.id, "group/a1")
+        self.assertTrue(section.folded)
+        self.assertEqual(section.tier_count, 1)
+
     def test_filter_tokens(self):
         def hit(query):
             board, _ = self.keys(filter_query=query)

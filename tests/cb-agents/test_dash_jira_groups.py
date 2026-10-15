@@ -239,6 +239,32 @@ class GroupTests(board.Base):
         d._rebuild_rows()
         self.assertEqual(keys_in(d, "progress")[:3], ["PAYM-5", "PAYM-4", "PAYM-2"])
 
+    def test_group_sort_makes_sections_spanning_statuses(self):
+        d = self.d
+        seed(d, [group("Alpha", ["PAYM-4", "PAYM-10"], "alpha000")])
+        d._jira_set_sort("group")
+        headers = [r.group.id for r in d.jira_rows if r.kind == "header"]
+        self.assertEqual(headers[0], "group/alpha000")
+        rows = [r.card["key"] for r in d.jira_rows
+                if r.kind == "ticket" and r.group.id == "group/alpha000"]
+        self.assertEqual(sorted(rows), ["PAYM-10", "PAYM-4"])
+        self.assertEqual(keys_in(d, "review").count("PAYM-10"), 1)
+        texts = base.draw_texts(d, 40, 120)
+        line = next(t for t in texts if "PAYM-10" in t)
+        self.assertIn("· In Review", line)
+        self.assertNotIn("▣ Alpha", line)
+
+    def test_group_section_folds_and_persists(self):
+        d = self.d
+        seed(d, [group("Alpha", ["PAYM-4", "PAYM-10"], "alpha000")])
+        d._jira_set_sort("group")
+        focus(d, "group/alpha000")
+        d._handle_jira_key(ord("x"))
+        self.assertTrue(d._jira_cursor_row().group.folded)
+        self.assertIn("group/alpha000", self.prefs()["jira_collapsed_columns"])
+        self.assertFalse([r for r in d.jira_rows
+                          if r.kind == "ticket" and r.group.id == "group/alpha000"])
+
     def test_row_shows_group_tag(self):
         d = self.d
         seed(d, [group("Focus", ["PAYM-2"])])
