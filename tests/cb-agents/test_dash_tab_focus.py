@@ -6,6 +6,7 @@ Run directly:  python3 tests/cb-agents/test_dash_tab_focus.py
 
 import curses
 import importlib.util
+import os
 import sys
 import unittest
 from pathlib import Path
@@ -175,6 +176,33 @@ class DrawTests(unittest.TestCase):
         texts = [t for y, t, _ in calls if y == tj.dash.TABS_Y]
         self.assertNotIn("│ 2:PRs │", texts)
         self.assertIn("│ 1:Jobs │", texts)
+
+
+class RamOnTabsRowTests(unittest.TestCase):
+    RAM = "RAM: 22.8GB / 36GB used"
+
+    def _calls(self, tab):
+        import test_dash_jira as tj
+
+        d = tj.make_dash(tab=tab)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+                mock.patch.object(dash, "_get_system_ram", return_value=self.RAM), \
+                mock.patch.object(dash, "_get_effort", return_value=[]), \
+                mock.patch.object(dash, "_get_rate_limits", return_value=[]), \
+                mock.patch.dict(os.environ, {"CB_AGENTS_REFRESH_SECS": "30"}):
+            d.draw()
+        return [(c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list]
+
+    def test_jobs_tab_puts_ram_left_of_auto_on_tabs_row(self):
+        calls = self._calls(dash.TAB_JOBS)
+        tabs_row = [t for y, t in calls if y == dash.TABS_Y and self.RAM in t]
+        self.assertEqual(tabs_row, [f"  {self.RAM}  auto:30s"])
+        self.assertFalse(any(y == dash.TABS_BASE_Y and self.RAM in t for y, t in calls))
+
+    def test_other_tabs_keep_ram_on_base_row(self):
+        calls = self._calls(dash.TAB_PRS)
+        self.assertTrue(any(y == dash.TABS_BASE_Y and self.RAM in t for y, t in calls))
+        self.assertFalse(any(y == dash.TABS_Y and self.RAM in t for y, t in calls))
 
 
 if __name__ == "__main__":
