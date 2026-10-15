@@ -18258,6 +18258,8 @@ class Dashboard:
                  self._settings_jira_done_days_value),
                 ("Sort within group", self._settings_jira_sort,
                  self._settings_jira_sort_value),
+                ("Sort modes in g cycle", self._settings_jira_sort_cycle,
+                 self._settings_jira_sort_cycle_value),
                 ("Stale after N days", self._settings_jira_stale_days,
                  self._settings_jira_stale_days_value),
                 ("Card lines (1 = one row, 2 = adds sprint · labels · parent)",
@@ -19746,24 +19748,38 @@ class Dashboard:
         return sort_cycle_summary(self.pinned_sort_modes)
 
     def _settings_sort_cycle(self):
+        self.pinned_sort_modes = self._settings_mode_cycle(
+            " Sort modes in s/Tab cycle", SORT_MODES, SORT_MODE_DESCRIPTIONS,
+            self.pinned_sort_modes, _save_pinned_sort_modes, "s/Tab", "Sort-by picker",
+        )
+
+    def _settings_jira_sort_cycle_value(self):
+        return sort_cycle_summary(self.pinned_jira_sort_modes)
+
+    def _settings_jira_sort_cycle(self):
+        self.pinned_jira_sort_modes = self._settings_mode_cycle(
+            " Sort modes in g cycle", _jira.JIRA_SORT_MODES, JIRA_SORT_MODE_DESCRIPTIONS,
+            self.pinned_jira_sort_modes, _save_pinned_jira_sort_modes, "g", "Sort-by picker",
+        )
+
+    def _settings_mode_cycle(self, title, modes, descriptions, pinned, save, keys, picker):
+        pinned = list(pinned)
         sel = 0
         while True:
             self.scr.erase()
             h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Sort modes in s/Tab cycle", curses.A_BOLD)
+            self._safe_addstr(0, 0, title, curses.A_BOLD)
             self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
-            for i, mode in enumerate(SORT_MODES):
-                mark = "✓" if mode in self.pinned_sort_modes else " "
+            for i, mode in enumerate(modes):
+                mark = "✓" if mode in pinned else " "
                 attr = curses.A_REVERSE if i == sel else 0
                 label = f" [{mark}] {mode:<9} "
                 self._safe_addstr(3 + i, 2, label, attr)
-                self._safe_addstr(
-                    3 + i, 2 + len(label), SORT_MODE_DESCRIPTIONS[mode], curses.A_DIM
-                )
+                self._safe_addstr(3 + i, 2 + len(label), descriptions[mode], curses.A_DIM)
             self._safe_addstr(
                 h - 2, 0,
-                " Nothing checked = s/Tab cycles through every mode. "
-                "Same as ★ pins in the Sort-by picker.",
+                f" Nothing checked = {keys} cycles through every mode. "
+                f"Same as ★ pins in the {picker}.",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
             self._safe_addstr(
@@ -19778,23 +19794,21 @@ class Dashboard:
             if ch == 27:
                 seq = self._read_escape_seq()
                 if seq == "":
-                    return
+                    return pinned
                 decoded = self.decode_escape_key(seq)
                 if decoded is not None:
                     ch = decoded
-            if (nav := menu_nav(ch, sel, len(SORT_MODES), len(SORT_MODES))) is not None:
+            if (nav := menu_nav(ch, sel, len(modes), len(modes))) is not None:
                 sel = nav
             elif ch in (ord(" "), 10, curses.KEY_ENTER):
-                mode = SORT_MODES[sel]
-                pinned = list(self.pinned_sort_modes)
+                mode = modes[sel]
                 if mode in pinned:
                     pinned.remove(mode)
                 else:
                     pinned.append(mode)
-                self.pinned_sort_modes = pinned
-                _save_pinned_sort_modes(pinned)
+                save(pinned)
             elif ch == ord("q"):
-                return
+                return pinned
 
     def _settings_group_cycle_value(self):
         return group_cycle_summary(self.pinned_group_modes)
