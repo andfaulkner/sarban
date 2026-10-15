@@ -7861,6 +7861,7 @@ def job_action_entries(row, n_selected):
             ("Review diff & comments…", "d / v", "_action_pr_diff", ()),
             ("Dispatch AI review…", "R", "_action_pr_review", ()),
             ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
+            ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             ("Approve the PR…", "", "_action_pr_approve", ()),
             ("Unlink PR from job", "L", "_action_link_pr", ()),
             ("Collapse back to the job", "←", "_collapse_chain_at_cursor", ()),
@@ -7901,6 +7902,7 @@ def job_action_entries(row, n_selected):
             ("Review PR diff & comments…", "d", "_action_pr_diff", ()),
             ("Dispatch AI review…", "R", "_action_pr_review", ()),
             ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
+            ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             *flags,
             ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
             ("New Claude job in this group…", "N / Ctrl-Alt-N", "_action_new_job", ()),
@@ -7948,6 +7950,9 @@ def job_action_entries(row, n_selected):
             ))
             entries.append((
                 "New fix job for a linked PR…", "F", "_action_pr_fix", (),
+            ))
+            entries.append((
+                "Jump to a linked PR in PRs tab", "J", "_action_jump_pr_tab", (),
             ))
     entries.append(("Link to a PR…", "L", "_action_link_pr", ()))
     if not is_chain:
@@ -12142,6 +12147,8 @@ class Dashboard:
             self._action_pr_review()
         elif ch == ord("F"):
             self._action_pr_fix()
+        elif ch == ord("J"):
+            self._action_jump_pr_tab()
         elif ch in (ord("n"), 14):
             self._action_new_devin()
         elif ch in (ord("N"), KEY_NEW_CLAUDE):
@@ -13691,7 +13698,7 @@ class Dashboard:
             and self.rows[self.cursor]["kind"] == ROW_JOB_PR
         ):
             foot = (
-                " ↑/↓=nav  Enter/click=open PR  d/v=diff  R=review  F=fix  L=unlink  "
+                " ↑/↓=nav  Enter/click=open PR  d/v=diff  R=review  F=fix  J=PRs tab  L=unlink  "
                 "←=collapse  .=actions  ?=help  q=quit"
             )
         else:
