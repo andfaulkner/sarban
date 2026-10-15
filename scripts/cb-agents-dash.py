@@ -7555,6 +7555,7 @@ class Dashboard:
     _effort_span = None
     _devin_model_span = None
     _topbar_items = ()
+    _editor_backdrop = None
     _topbar_focus = None
     _view_items = ()
     _view_focus = None
@@ -11288,7 +11289,10 @@ class Dashboard:
         elif ch == curses.KEY_LEFT:
             self._collapse_pr_at_cursor()
         elif ch == ord("v"):
-            self._peek_pr_job()
+            if self._pr_job_at_cursor():
+                self._peek_pr_job()
+            else:
+                self._action_pr_thread()
         elif ch == ord("L"):
             self._action_pr_link_job()
         elif ch == ord("O"):
@@ -13060,7 +13064,7 @@ class Dashboard:
             foot = _jira.footer_hints_text(JIRA_EMPTY_FOOTER_HINTS[self._jira_state()], w)
         elif self.tab == TAB_PRS:
             foot = (
-                " 1/2=tabs  .=actions  ↑/↓=nav  Space=sel  Enter/o=open  "
+                " 1/2=tabs  .=actions  ↑/↓=nav  Space=sel  Enter/o=open  v=thread  "
                 "c=current  t=pin  +/-=tier  O=open to-review  R=AI review  n=fix  "
                 "y=copy  e/E=jobs  L=link job  /=filter  r=re-fetch  ?=help  q=quit"
             )
@@ -16311,6 +16315,7 @@ class Dashboard:
             ("n", "New job to fix the PR (/fix-pr-checks if installed, else /cb:address-review): one PR opens the prompt editor pre-filled, a selection confirms and launches one job each; the job is linked to the PR (category FIX when registered)"),
             ("y", "Copy PR URL(s)"),
             ("s", "Open the PR's Slack review thread (💬 = one is known)"),
+            ("v / click 💬", "View the PR's Slack review thread in a modal and reply from its chat box: Enter / a opens the reply editor (Enter sends, Shift-Enter newline, Esc discards); r refreshes, o opens it in Slack, y copies the link. Posts with your Slack user token (chat:write)"),
             ("Space", "Select PRs for O/R/n/y/s and the pin keys"),
             ("", "Checks column: ✓ / ✗ / ● CI passed / failed / running · A / C / R review approved / changes requested / required · ! merge conflict · N⚑ unresolved review threads · green = mergeable, red = needs work, yellow = CI running"),
             ("/ or f", "Filter by repo, title, author or #number (-word excludes)"),
