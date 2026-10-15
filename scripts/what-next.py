@@ -54,7 +54,10 @@ STALE_BUCKETS = {"in-progress", "in-review", "verify-stage", "verify-prod", "rea
 SNAPSHOT_JIRA_BUCKETS = {
     "in-progress", "verify-stage", "verify-prod", "in-review", "ready-sprint", "blocked",
 }
+BASE_LIKE = {"main", "master", "dev", "develop"}
 ATTENTION_STATES = {"done", "stopped", "error", "failed"}
+STATE_RANK = {"done": 0, "error": 0, "failed": 0, "idle": 1, "stopped": 2}
+CACHE_CAP = 100
 ACTIONABLE_FLAGS = ("approved", "changes-requested", "ci-failing", "conflicts")
 RAW_STATUS_KEYS = {"snapshot", "slack", "calendar", "confluence", "slack_catchup_raw"}
 SOURCE_OF_PREFIX = {"git": "git", "pr": "github", "review": "github", "jira": "jira", "agent": "agents"}
@@ -191,7 +194,8 @@ def scan_checkout(path, name, base, label_path=None):
     branch = git("branch", "--show-current").stdout.strip() or "(detached)"
     up = git("log", "@{u}..HEAD", "--no-merges", "--format=%h")
     unpushed = len(up.stdout.split()) if up.returncode == 0 else None
-    in_flight = branch != base or uncommitted > 0 or bool(unpushed)
+    off_base = branch not in BASE_LIKE and branch != base
+    in_flight = off_base or uncommitted > 0 or bool(unpushed)
     return {
         "repo": name, "worktree": label_path, "branch": branch, "base": base,
         "ticket": ticket_of(branch), "uncommitted": uncommitted,
@@ -230,14 +234,18 @@ def gather_git(root, selected, paths, bases):
 
 def refresh_prs(cache_path):
     """Reuses the dashboard's fetch + cache writer so no new gh call shapes exist."""
-    spec = importlib.util.spec_from_file_location("cb_agents_dash", SCRIPTS_DIR / "cb-agents-dash.py")
-    dash = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(dash)
-    prs, gh_err, _slack_err = dash.fetch_all_prs()
-    if gh_err:
-        return None, clean(gh_err)[:120]
-    stamp = dash.save_prs_cache(prs, path=cache_path)
-    return {**{k: prs.get(k, []) for k in ("mine", "review", "involves")}, "fetched_at": stamp}, ""
+    try:
+        module = os.environ.get("CB_WHATNEXT_DASH_MODULE") or SCRIPTS_DIR / "cb-agents-dash.py"
+        spec = importlib.util.spec_from_file_location("cb_agents_dash", module)
+        dash = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(dash)
+        prs, gh_err, _slack_err = dash.fetch_all_prs()
+        if gh_err:
+            return None, clean(gh_err)[:120]
+        stamp = dash.save_prs_cache(prs, path=cache_path)
+        return {**{k: prs.get(k, []) for k in ("mine", "review", "involves")}, "fetched_at": stamp}, ""
+    except Exception as exc:  # noqa: BLE001 - a failed refresh must degrade to the stale cache
+        return None, clean(exc)[:120]
 
 
 def pr_flags(pr, now):
@@ -278,6 +286,7 @@ def shape_pr(pr, now, with_flags=False):
         "threads": pr.get("unresolved_threads"),
         "age_s": created, "age": short(created), "updated_s": updated, "updated": short(updated),
         "updated_iso": pr.get("updated") or "", "tickets": keys,
+        "is_bot": (pr.get("author") or "").endswith("[bot]"),
     }
     if with_flags:
         out["flags"] = pr_flags(pr, now)
@@ -304,6 +313,19 @@ def pr_line(p, mine):
         f"#{p['number']} {p['repo']} | author={p['author']} | {state} | ci={p['ci'] or 'none'} | "
         f"updated={p['updated']} | tickets={tickets} | {p['url']} | {p['title']}"
     )
+
+
+def bot_summary(prs):
+    by_author = {}
+    for p in prs:
+        repos = by_author.setdefault(p["author"], {})
+        repos[p["repo"]] = repos.get(p["repo"], 0) + 1
+    ordered = sorted(by_author.items(), key=lambda kv: (-sum(kv[1].values()), kv[0]))
+    parts = []
+    for author, repos in ordered:
+        detail = ", ".join(f"{r} ×{n}" for r, n in sorted(repos.items(), key=lambda kv: (-kv[1], kv[0])))
+        parts.append(f"{author} ×{sum(repos.values())} ({detail})")
+    return "bots: " + ", ".join(parts)
 
 
 def sort_mine(prs):
@@ -410,10 +432,10 @@ def gather_agents(root, now):
             continue
         out.append({
             "id": j.get("id"), "backend": j.get("backend") or "", "name": clean(j.get("name")),
-            "state": state if state in ATTENTION_STATES else "idle",
+            "state": "idle" if state not in ATTENTION_STATES else state,
             "category": j.get("category") or "", "updated_s": age, "updated": short(age),
         })
-    out.sort(key=lambda a: a["updated_s"])
+    out.sort(key=lambda a: (STATE_RANK[a["state"]], a["updated_s"]))
     return out, ""
 
 
@@ -429,6 +451,8 @@ def build_items(report):
     for p in report["my_prs"]:
         items[f"pr:{p['url']}"] = f"#{p['number']} {p['repo']} {p['title']}"
     for p in report["review_prs"]:
+        if p["is_bot"]:
+            continue
         items[f"review:{p['url']}"] = f"#{p['number']} {p['repo']} {p['title']}"
     for bucket, lst in report["jira"].items():
         if bucket in SNAPSHOT_JIRA_BUCKETS:
@@ -534,7 +558,11 @@ def render_text(r, sources, snap_enabled):
             ("PRs I'm Involved In", "involved_prs", False),
         ):
             L += ["", f"=== {title} ==="]
-            L += [pr_line(p, mine) for p in r[key]] or ["(none)"]
+            humans = [p for p in r[key] if not p["is_bot"]]
+            bots = [p for p in r[key] if p["is_bot"]]
+            L += [pr_line(p, mine) for p in humans] or ([] if bots else ["(none)"])
+            if bots:
+                L.append(bot_summary(bots))
 
     if "jira" in sources:
         L += ["", "=== Jira ==="]
@@ -550,7 +578,7 @@ def render_text(r, sources, snap_enabled):
     if "agents" in sources:
         L += ["", "=== Background Agents ==="]
         L += [
-            f"{a['id']} | {a['backend']} | {a['state']} | updated={a['updated']} | {a['category']} | {a['name']}"
+            f"{a['id']} | {a['backend']} | {a['state']} | updated={a['updated']} | {a['category'] or '-'} | {a['name']}"
             for a in r["agents"]
         ] or ["(none)"]
 
@@ -680,13 +708,17 @@ def main():
         if state == "ok" and data is not None:
             when = parse_ts(data.get("fetched_at"))
             base = f"cache fetched {utc_stamp(when)}, age {hm(age)}" if when else "cache has no fetched_at"
+            counts = " ".join(
+                f"{k}={len(data.get(k) or [])}" + (" [cap]" if len(data.get(k) or []) == CACHE_CAP else "")
+                for k in ("mine", "review", "involves")
+            )
             if refresh_note == "refreshed":
-                status["github"] = {"state": "refreshed", "detail": base}
+                status["github"] = {"state": "refreshed", "detail": f"{base}; {counts}"}
             elif fresh:
-                status["github"] = {"state": "ok", "detail": f"{base}, fresh"}
+                status["github"] = {"state": "ok", "detail": f"{base}, fresh; {counts}"}
             else:
                 extra = f", {refresh_note}" if refresh_note else ""
-                status["github"] = {"state": "stale", "detail": f"{base}, stale{extra}"}
+                status["github"] = {"state": "stale", "detail": f"{base}, stale{extra}; {counts}"}
             mine = [shape_pr(p, now, True) for p in usable_prs(data.get("mine") or [])]
             review = [shape_pr(p, now) for p in usable_prs(data.get("review") or [])]
             known = {p["url"] for p in mine + review}
@@ -740,7 +772,12 @@ def main():
         else:
             total = len(agents)
             report["agents"] = agents[:15]
-            note = f"{total} need attention" + (", showing 15" if total > 15 else "")
+            counts = {k: sum(1 for a in agents if a["state"] == k) for k in ("done", "idle", "stopped")}
+            counts["done"] += sum(1 for a in agents if a["state"] in ("error", "failed"))
+            note = (
+                f"{total} need attention (done={counts['done']} idle={counts['idle']} stopped={counts['stopped']})"
+                + (", showing 15" if total > 15 else "")
+            )
             status["agents"] = {"state": "ok", "detail": note}
 
     for e in report["git"]:
