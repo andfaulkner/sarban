@@ -47,6 +47,7 @@ const DASH_JIRA_CHANGE_TESTS = join(__dirname, "test_dash_jira_change.py");
 const DASH_JIRA_MODAL_TESTS = join(__dirname, "test_dash_jira_modal.py");
 const DASH_JIRA_LINKS_TESTS = join(__dirname, "test_dash_jira_links.py");
 const DASH_JIRA_BOARD_TESTS = join(__dirname, "test_dash_jira_board.py");
+const DASH_JIRA_GROUPS_TESTS = join(__dirname, "test_dash_jira_groups.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
 const DASH_JOB_PR_ACTIONS_TESTS = join(__dirname, "test_dash_job_pr_actions.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
@@ -1218,6 +1219,12 @@ describe("dash", () => {
   it("Jira tab prioritise/board ergonomics unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_JIRA_BOARD_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jira tab ticket group unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_JIRA_GROUPS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
