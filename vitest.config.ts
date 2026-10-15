@@ -112,6 +112,12 @@ export default defineConfig({
       },
       {
         test: {
+          name: "dispatch-comment-fix",
+          include: ["tests/dispatch-comment-fix/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "claude-chain",
           include: ["tests/claude-chain/*.test.ts"],
         },
