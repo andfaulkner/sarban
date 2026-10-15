@@ -4332,7 +4332,7 @@ JIRA_SORT_MODE_DESCRIPTIONS = {
     "priority": "Blocker first, then Critical, Major, …",
     "updated": "Most recently updated first",
     "created": "Newest first",
-    "group": "By ticket group (G / Ctrl-G); ungrouped last",
+    "group": "Each ticket group as its own section at the top; ungrouped tickets stay under their status",
 }
 
 
@@ -17744,7 +17744,8 @@ class Dashboard:
                  "two syncs raises one desktop notification per ticket per 10 min (terminal-notifier, else "
                  "osascript); CB_AGENTS_JIRA_NOTIFY=0 or S → Jira → \"Notify…\" silences them"),
             ("", "Sort within a group: g / b, S → Jira → \"Sort within group\" or click sort: in the title row "
-                 "(rank / priority / updated / created / group; 🔥 then 📌 always first)"),
+                 "(rank / priority / updated / created / group; 🔥 then 📌 always first; "
+                 "group = each ticket group its own section above the status sections)"),
             ("", "Cues: key red = Blocker/Critical (!!! / !!), yellow = Major (!); "
                  "age dim < 2d, yellow > 7d, ◷ + red = stale (S → Jira → Stale after N days); "
                  "⚑ = flagged/blocked; PR ✓/✗/●/⇡ = CI pass/fail/pending/merged"),
@@ -17753,10 +17754,11 @@ class Dashboard:
             ("G", "New ticket group from the selection (or the cursor ticket); prompts for a name"),
             ("Ctrl-G", "Add the ticket(s) to a ticket group: fuzzy picker, + New group… last, ✕ removes them from their group"),
             ("Ctrl-R", "Rename the cursor ticket's ticket group"),
-            ("g", "Cycle the sort within each column: rank → priority → updated → created → group; "
+            ("g", "Cycle the sort: rank → priority → updated → created → group (ticket groups become sections); "
                   "★ pinned modes only when any are pinned (S → Jira → \"Sort modes in g cycle\")"),
             ("b", "Sort by… picker — p pins a mode into the g cycle"),
-            ("", "Row shows ▣ <group> after the summary; stored in jira-groups.json next to jira-pins.json; "
+            ("", "Row shows ▣ <group> after the summary (omitted inside a group's own section, where rows show "
+                 "their status instead); stored in jira-groups.json next to jira-pins.json; "
                  "a ticket is in at most one group"),
         ]),
         ("Elsewhere", [
@@ -20425,7 +20427,9 @@ class Dashboard:
             return "unavailable"
         total = len(jira.columns["columns"])
         hidden = len(jira.hidden)
-        return f"{total - hidden} shown · {len(jira.collapsed - jira.hidden)} folded · {hidden} hidden"
+        column_ids = {c["id"] for c in jira.columns["columns"]}
+        folded = len(column_ids & jira.collapsed - jira.hidden)
+        return f"{total - hidden} shown · {folded} folded · {hidden} hidden"
 
     def _settings_jira_columns(self):
         if getattr(self, "jira", None) is None:
