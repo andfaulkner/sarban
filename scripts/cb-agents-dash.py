@@ -62,7 +62,7 @@ import uuid
 from collections import Counter, OrderedDict
 from pathlib import Path
 from types import SimpleNamespace
-from typing import NamedTuple
+from typing import NamedTuple, Optional
 
 # ── Import helper ──────────────────────────────────────────────────────────
 
@@ -6805,8 +6805,8 @@ class DiffLine(NamedTuple):
     kind: str   # file | hunk | add | del | ctx | meta
     text: str
     path: str
-    old_no: int | None
-    new_no: int | None
+    old_no: Optional[int]
+    new_no: Optional[int]
 
 
 class ReviewComment(NamedTuple):
@@ -6820,7 +6820,7 @@ class ReviewComment(NamedTuple):
 class ReviewThread(NamedTuple):
     id: str
     path: str
-    line: int | None
+    line: Optional[int]
     side: str
     resolved: bool
     outdated: bool
@@ -6843,9 +6843,9 @@ class PrReviewData(NamedTuple):
 
 class ReviewRow(NamedTuple):
     segments: tuple[tuple[str, str], ...]
-    thread_id: str | None
+    thread_id: Optional[str]
     is_header: bool
-    file_idx: int | None
+    file_idx: Optional[int]
 
 
 DIFF_FILE_RE = re.compile(r"^diff --git a/(.*) b/(.*)$")
