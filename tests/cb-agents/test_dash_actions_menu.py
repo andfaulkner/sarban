@@ -25,6 +25,9 @@ dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
 
+JUMP_ENTRY = ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ())
+
+
 def labels(entries):
     return [e[0] for e in entries]
 
@@ -52,6 +55,7 @@ class JobEntriesTests(unittest.TestCase):
         self.assertNotIn("Open linked PRs in browser", ls)
         self.assertNotIn("Dispatch AI review of a linked PR…", ls)
         self.assertNotIn("New fix job for a linked PR…", ls)
+        self.assertNotIn("Jump to a linked PR in PRs tab", ls)
 
     def test_devin_job_resumes(self):
         ls = labels(dash.job_action_entries(job(backend="devin"), 0))
@@ -64,6 +68,7 @@ class JobEntriesTests(unittest.TestCase):
         self.assertIn("Open linked PRs in browser", ls)
         self.assertIn("Dispatch AI review of a linked PR…", ls)
         self.assertIn("New fix job for a linked PR…", ls)
+        self.assertIn("Jump to a linked PR in PRs tab", ls)
         self.assertNotIn("Stop", ls)
 
     def test_chain_header(self):
@@ -98,11 +103,19 @@ class JobEntriesTests(unittest.TestCase):
     def test_job_pr_row(self):
         row = {"kind": dash.ROW_JOB_PR, "id": "x", "name": "MF#1"}
         es = dash.job_action_entries(row, 0)
-        self.assertEqual(len(es), 7)
+        self.assertEqual(len(es), 8)
         self.assertEqual(es[0][3], (row,))
         self.assertEqual(es[1][2], "_action_pr_diff")
         self.assertEqual(es[2][2], "_action_pr_review")
         self.assertEqual(es[3][2], "_action_pr_fix")
+        self.assertIn(JUMP_ENTRY, es)
+
+    def test_pr_pseudo_group_header_jump_entry(self):
+        with_pr = {"kind": dash.ROW_JOBGROUP_HEADER, "id": "jobgroup:pr:u",
+                   "group_id": "pr:u", "pr_url": "u", "name": "MC#1"}
+        plain = {"kind": dash.ROW_JOBGROUP_HEADER, "id": "g", "name": "g"}
+        self.assertIn(JUMP_ENTRY, dash.job_action_entries(with_pr, 0))
+        self.assertNotIn(JUMP_ENTRY, dash.job_action_entries(plain, 0))
 
     def test_bulk(self):
         ls = labels(dash.job_action_entries(job(), 2))
@@ -409,6 +422,12 @@ class KeyWiringTests(unittest.TestCase):
             setattr(d, method, mock.Mock())
             d._handle_key(key)
             getattr(d, method).assert_called_once_with()
+
+    def test_jobs_jump_pr_tab_key(self):
+        d = make_dash([job()])
+        d._action_jump_pr_tab = mock.Mock()
+        d._handle_key(ord("J"))
+        d._action_jump_pr_tab.assert_called_once_with()
 
     def test_prs_key(self):
         d = make_dash([pr()], tab=dash.TAB_PRS)
