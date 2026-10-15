@@ -3975,10 +3975,18 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
         return f"{icon_part}{tier_glyph(row, hidden)} {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
-    if row["kind"] == ROW_JOB_PR:
-        return "".join(job_pr_row_parts(row, 120)).rstrip()
     if row["kind"] == ROW_QUEUED:
         return "".join(queued_row_parts(row, 120)).rstrip()
+    if row["kind"] == ROW_JOB_PR:
+        name_x = display_width("".join(_plain_job_parts(row, hidden, show_group)))
+        return "".join(job_pr_row_parts(row, 120, name_x)).rstrip()
+    parts = _plain_job_parts(row, hidden, show_group)
+    parts.append(row["name"][:max_name])
+    return "".join(parts)
+
+
+def _plain_job_parts(row, hidden, show_group):
+    icon_visible = "icon" not in hidden
     parts = [icon_cell_for_row(row)] if icon_visible else []
     parts.append(row_indent(row))
     if "id" not in hidden:
@@ -4010,8 +4018,7 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         parts.append(f"{cat:12s} ")
     if show_group and "group" not in hidden:
         parts.append(_group_cell(row))
-    parts.append(row["name"][:max_name])
-    return "".join(parts)
+    return parts
 
 
 _shell_quote = _helper._shell_quote
@@ -6683,9 +6690,17 @@ def queued_row_parts(row, width):
     return prefix, state_text, label, fit_cells(tail, max(0, width - used))
 
 
-def job_pr_row_parts(row, width):
-    """(prefix, label, title) for a PR linked under an expanded job."""
-    prefix = "    " * (row.get("indent") or 0) + "     ├ "
+JOB_PR_MIN_CELLS = 24
+
+
+def job_pr_row_parts(row, width, name_x=None):
+    """(prefix, label, title) for a PR linked under an expanded job; the ├ hangs just left of
+    the parent's name column so the PR reads as a child of the name, falling back to the
+    left margin when that leaves < JOB_PR_MIN_CELLS cells."""
+    if name_x is None or width - name_x < JOB_PR_MIN_CELLS:
+        prefix = "    " * (row.get("indent") or 0) + "     ├ "
+    else:
+        prefix = " " * max(0, name_x - 2) + "├ "
     label = row["name"]
     title = ("  " + row["title"]) if row.get("title") else ""
     if row.get("checks"):
@@ -13105,7 +13120,8 @@ class Dashboard:
             return
 
         if kind == ROW_JOB_PR:
-            prefix, label, title = job_pr_row_parts(row, w)
+            name_x, _ = self._name_geometry(row, w)
+            prefix, label, title = job_pr_row_parts(row, w, name_x)
             base = curses.A_REVERSE if is_cursor else 0
             suggested = curses.A_DIM if row.get("source") == "jira" else 0
             x = 0
