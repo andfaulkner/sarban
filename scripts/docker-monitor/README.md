@@ -75,6 +75,10 @@ src/
 
 ## Changelog
 
+### v2.2
+- Check the Docker daemon is reachable before starting the TUI; print what endpoint failed and how to start a runtime instead of crashing mid-teardown (`--snapshot` too)
+- Silence the `xterm-256color.Setulc` terminfo dump at startup — blessed can't compile that extended cap from ncurses 6.4+, so skip extended caps (`extended: false`) rather than letting it fail and fall back
+
 ### v2.1
 - Rethink column semantics: STATUS → **PHASE** (lifecycle: starting → installing → compiling → ready)
 - PHASE now uses SERVING as ground truth: `serving=yes` → ready (regardless of logs), `serving=no` + logs say ready → starting (compiled but server not yet responding)
