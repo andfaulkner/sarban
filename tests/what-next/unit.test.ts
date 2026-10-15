@@ -324,6 +324,70 @@ describe("git", () => {
   });
 });
 
+describe("rework round", () => {
+  it("treats base-like branches as on-base", () => {
+    const a = env.addRepo("onmain", "dev");
+    env.withRemote(a);
+    const b = env.addRepo("dirtymain", "dev");
+    env.withRemote(b);
+    fs.appendFileSync(path.join(b, "a.txt"), "mod\n");
+    const text = env.run([], { text: true }).stdout;
+    expect(text).toMatch(/clean: .*onmain/);
+    expect(text).not.toMatch(/onmain \|/);
+    expect(text).toMatch(/dirtymain \| main \| base=dev .* uncommitted=1/);
+  });
+
+  it("collapses bot PRs into a summary line and drops them from snapshot", () => {
+    const mk = (n: number, author: string) =>
+      pr({ number: n, author, url: `https://github.com/cloudbeds/r1/pull/${n}`, head_ref: `b${n}` });
+    env.writePrs([], { review: [mk(1, "dependabot[bot]"), mk(2, "dependabot[bot]"), mk(3, "alice")] });
+    const { json } = env.run();
+    expect(json.review_prs.map((p: Json) => [p.number, p.is_bot]).sort()).toEqual([[1, true], [2, true], [3, false]]);
+    expect(Object.keys(JSON.parse(fs.readFileSync(path.join(env.snap, env.snapFiles()[0]), "utf-8")).items).filter((k) => k.startsWith("review:"))).toEqual([
+      "review:https://github.com/cloudbeds/r1/pull/3",
+    ]);
+    const text = env.run([], { text: true }).stdout;
+    expect(text).toContain("author=alice");
+    expect(text).not.toContain("author=dependabot");
+    expect(text).toContain("bots: dependabot[bot] ×2 (r1 ×2)");
+  });
+
+  it("orders agents by state rank and reports counts", () => {
+    const f = path.join(env.dir, "agents.json");
+    const job = (id: string, state: string, eff: string, h: number) => ({
+      id, backend: "devin", name: id, state, effectiveState: eff, updatedAt: hoursAgo(h), lastOutputAt: hoursAgo(h), category: "",
+    });
+    fs.writeFileSync(f, JSON.stringify([job("s", "stopped", "idle", 1), job("i", "open", "idle", 2), job("d", "done", "idle", 3)]));
+    const r = env.run([], { env: { CB_WHATNEXT_AGENTS_CMD: `cat ${f}` } });
+    expect(r.json.agents.map((a: Json) => a.id)).toEqual(["d", "i", "s"]);
+    expect(r.json.status.agents.detail).toBe("3 need attention (done=1 idle=1 stopped=1)");
+    expect(env.run([], { text: true, env: { CB_WHATNEXT_AGENTS_CMD: `cat ${f}` } }).stdout).toContain("| - | d");
+  });
+
+  it("degrades to the stale cache when the refresh cannot run", () => {
+    env.writePrs([pr()], {}, hoursAgo(5));
+    env.flush();
+    const r = spawnSync("python3", [SCRIPT, "--json", "--now", NOW, "--root", env.root], {
+      encoding: "utf-8",
+      env: {
+        ...process.env, CB_AGENTS_PRS_CACHE: env.prsCache, CB_AGENTS_JIRA_CACHE: env.jiraCache,
+        CB_AGENTS_ENV_FILE: path.join(env.root, ".env"), CB_WHATNEXT_AGENTS_CMD: "echo []",
+        CB_WHATNEXT_SNAPSHOT_DIR: env.snap, CB_WHATNEXT_DASH_MODULE: "/nonexistent.py",
+      },
+    });
+    expect(r.status).toBe(0);
+    const json = JSON.parse(r.stdout);
+    expect(json.status.github.state).toBe("stale");
+    expect(json.status.github.detail).toMatch(/refresh failed \(.*\), using stale cache/);
+    expect(json.my_prs).toHaveLength(1);
+  });
+
+  it("adds cache counts to the github status row", () => {
+    env.writePrs([pr()], { review: Array.from({ length: 100 }, (_, i) => pr({ number: i + 10 })) });
+    expect(env.run().json.status.github.detail).toContain("fresh; mine=1 review=100 [cap] involves=0");
+  });
+});
+
 describe("crossref", () => {
   it("lists keys present in 2+ sources and omits single-source keys", () => {
     const r = env.addRepo("payrepo", "main");
