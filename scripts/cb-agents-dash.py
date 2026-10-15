@@ -7792,6 +7792,7 @@ def job_action_entries(row, n_selected):
     if kind == ROW_JOB_PR:
         return [
             ("Open PR in browser", "Enter", "_open_job_pr", (row,)),
+            ("Review diff & comments…", "d / v", "_action_pr_diff", ()),
             ("Unlink PR from job", "L", "_action_link_pr", ()),
             ("Collapse back to the job", "←", "_collapse_chain_at_cursor", ()),
         ]
@@ -7828,6 +7829,7 @@ def job_action_entries(row, n_selected):
         return [
             ("Expand / collapse group", "Enter / e", "_toggle_expand", ()),
             ("Open PR in browser", "P", "_action_open_job_prs", ()),
+            ("Review PR diff & comments…", "d", "_action_pr_diff", ()),
             *flags,
             ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
             ("New Claude job in this group…", "N / Ctrl-Alt-N", "_action_new_job", ()),
@@ -7920,6 +7922,7 @@ def pr_action_entries(row, targets):
         return [
             ("Open job in Claude", "Enter", "_action_pr_open", ()),
             ("Peek at transcript", "v", "_peek_pr_job", ()),
+            ("Review diff & comments…", "d", "_action_pr_diff", ()),
             ("Unlink job from this PR", "L", "_action_pr_link_job", ()),
             ("New fix job for the PR…", "n", "_action_pr_fix", ()),
             ("Open the PR's Slack thread", "s", "_action_pr_open_slack", ()),
@@ -7929,6 +7932,8 @@ def pr_action_entries(row, targets):
     if not targets:
         return []
     entries = [("Open in browser", "Enter / o", "_action_pr_open", ())]
+    if len(targets) == 1 and not targets[0].get("is_issue"):
+        entries.append(("Review diff & comments…", "d", "_action_pr_diff", ()))
     if any(t.get("slack_permalink") for t in targets):
         entries.append(("Open Slack review thread", "s", "_action_pr_open_slack", ()))
         entries.append(("View Slack thread & reply…", "v", "_action_pr_thread", ()))
@@ -16987,6 +16992,7 @@ class Dashboard:
             ("y", "Copy PR URL(s)"),
             ("s", "Open the PR's Slack review thread (💬 = one is known)"),
             ("v / click 💬", "View the PR's Slack review thread in a modal and reply from its chat box: Enter / a opens the reply editor (Enter sends, Shift-Enter newline, Esc discards); r refreshes, o opens it in Slack, y copies the link. Posts with your Slack user token (chat:write)"),
+            ("d / click ±", "Review the PR inline: unified diff with the review threads under the lines they're on; n/p jump between threads, ]/[ between files, Enter/e expands or collapses the current thread ([+]/[-] button is clickable), E toggles all, a replies in a mini chat box (Enter posts via gh, Shift-Enter newline, Esc discards), x resolves/reopens the thread, r refreshes, o opens in the browser"),
             ("Space", "Select PRs for O/R/n/y/s and the pin keys"),
             ("", "Checks column: ✓ / ✗ / ● CI passed / failed / running · A / C / R review approved / changes requested / required · ! merge conflict · N⚑ unresolved review threads · green = mergeable, red = needs work, yellow = CI running"),
             ("/ or f", "Filter by repo, title, author or #number (-word excludes)"),
@@ -17080,6 +17086,7 @@ class Dashboard:
             ("", "PRs column: how many PRs are linked; MF#234-style labels show once expanded"),
             ("e / click PRs cell", "Expand / collapse the job's linked PRs below it"),
             ("Enter / click (on a PR row)", "Open that PR in the browser"),
+            ("d / v (on a PR row)", "Review that PR's diff and comment threads inline (same modal as d on the PRs tab)"),
             ("← (on a PR row)", "Collapse back to the job"),
             ("L (on a PR row)", "Unlink that PR from the job"),
             ("", "MF#234 = mfd-folio #234, then CI ✓ / ✗ / ● (passed / failed / running, from the PRs tab fetch) and ~ / ? (link found in the transcript / suggested via Jira)"),
