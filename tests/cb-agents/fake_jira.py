@@ -124,10 +124,14 @@ class FakeJira:
         self.request_headers = []
         self.incremental_keys = None
         self._failures = []
+        self._path_failures = {}
         self._extra_headers = {}
 
     def fail_next(self, status, body=None, headers=None):
         self._failures.append((status, body, dict(headers or {})))
+
+    def fail_path(self, path, status, body=None, headers=None):
+        self._path_failures[path] = (status, body, dict(headers or {}))
 
     def rate_limit(self, retry_after=42):
         self.fail_next(429, {"errorMessages": ["rate"]}, {"Retry-After": str(retry_after)})
@@ -139,6 +143,8 @@ class FakeJira:
         self.calls.append((method, path, query, body))
         if self._failures:
             return self._failures.pop(0)
+        if path in self._path_failures:
+            return self._path_failures.pop(path)
         if method == "GET" and path == "/rest/api/2/myself":
             return 200, self.identity, dict(self._extra_headers)
         if method == "GET" and path == "/rest/api/2/search/jql":
