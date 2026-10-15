@@ -251,7 +251,7 @@ class AttachPrStatesTests(unittest.TestCase):
         self.assertEqual(pr["via"], "slack")
         self.assertEqual(pr["ci"], "FAILURE")
         self.assertEqual(pr["review_decision"], "REVIEW_REQUIRED")
-        self.assertEqual(dash.pr_checks_text(pr), "✗ R     ")
+        self.assertEqual(dash.pr_checks_text(pr), "✗ R    ")
 
     def test_pr_states_by_url(self):
         prs = prs_of(
