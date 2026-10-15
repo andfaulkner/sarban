@@ -13789,12 +13789,19 @@ class Dashboard:
                     insert_at("\n")
                 elif ch == 15 and multiline:  # Ctrl-O: model/effort override
                     self._pop_kitty_keys()  # the picker's key loop only reads legacy keys
-                    m, e = self._action_pick_job_model_effort()
-                    if m is not None:
-                        self._job_model_override = m
-                        self._job_effort_override = e
-                        dn = model_display_name(m)
-                        self.flash_msg = f"Job override: {dn} {e}"
+                    if getattr(self, "_job_backend", "claude") == "devin":
+                        m = self._action_pick_job_devin_model()
+                        if m is not None:
+                            self._job_model_override = m
+                            self._job_effort_override = ""
+                            self.flash_msg = f"Session override: {model_display_name(m)}"
+                    else:
+                        m, e = self._action_pick_job_model_effort()
+                        if m is not None:
+                            self._job_model_override = m
+                            self._job_effort_override = e
+                            dn = model_display_name(m)
+                            self.flash_msg = f"Job override: {dn} {e}"
                     curses.curs_set(1)
                     self._disable_mouse()
                     curses.nonl()
@@ -14312,24 +14319,21 @@ class Dashboard:
         """Start `devin -- <prompt>` in tmux: opened at once when
         open_new_jobs is on, else detached with the table following it."""
         prompt, _images = prompt_with_attachments(prompt)
-        model_env = {}
-        if model:
-            model_env["DEVIN_MODEL"] = model
+        model = model or _get_devin_model()
         if getattr(self, "open_new_jobs", False):
-            cmd = devin_launch_cmd(prompt, os.getcwd())
+            cmd = devin_launch_cmd(prompt, os.getcwd(), model=model)
             token = f"{DEVIN_LATEST}:{cat}" if cat else DEVIN_LATEST
             if group_id:
                 token += f"@{group_id}"
             self._handoff_or_run(cmd, token)
             return
         before = {j["_id"] for j in self.jobs if j.get("backend") == "devin"}
-        cmd = devin_launch_cmd(prompt, os.getcwd(), detached=True)
+        cmd = devin_launch_cmd(prompt, os.getcwd(), detached=True, model=model)
         h, w = self.scr.getmaxyx()
         try:
             proc = subprocess.run(
                 cmd, shell=True, capture_output=True, text=True, timeout=30,
-                env={**os.environ, "COLUMNS": str(w), "LINES": str(h),
-                     **model_env},
+                env={**os.environ, "COLUMNS": str(w), "LINES": str(h)},
             )
             failed = proc.returncode != 0
             err = proc.stderr or proc.stdout or ""
@@ -14468,6 +14472,7 @@ class Dashboard:
             group_id = None
         self._job_model_override = ""
         self._job_effort_override = ""
+        self._job_backend = backend
         history = load_prompt_history()
         while True:
             override_tag = ""
@@ -17863,7 +17868,8 @@ class Dashboard:
     def _action_pick_job_model_effort(self):
         """Modal for picking per-job model + effort override. Returns
         (model, effort) or (None, None) on cancel. Used by the prompt
-        editor's Ctrl-M hotkey."""
+        editor's Ctrl-O hotkey (Claude jobs; Devin sessions use
+        _action_pick_job_devin_model)."""
         cur_model = getattr(self, "_job_model_override", "") or _get_model()
         cur_effort = getattr(self, "_job_effort_override", "") or _get_effort_level()
         dim = curses.color_pair(C_DIM) | curses.A_DIM
@@ -17957,6 +17963,50 @@ class Dashboard:
                 return chosen_model, chosen_effort
             elif ch == ord("q"):
                 return None, None
+
+    def _action_pick_job_devin_model(self):
+        """Per-launch Devin model override. Returns a model slug/UID or
+        None on cancel."""
+        current = getattr(self, "_job_model_override", "") or _get_devin_model()
+        chosen = []
+        self._model_picker(
+            "Devin model (one-time override)", current, chosen.append, DEVIN_MODELS
+        )
+        if not chosen:
+            return None
+        if chosen[0] == "fusion":
+            return self._fusion_picker()
+        return self._devin_effort_picker(chosen[0])
+
+    def _devin_effort_picker(self, family):
+        """Second step: append the effort suffix for families with the
+        low..max ladder. Returns the slug or None on cancel."""
+        base = family.replace(".", "-")
+        if not any(mid == base for mid, _ in FUSION_PRIMARY):
+            return family
+        items = [(family, "Default")] + [
+            (f"{base}-{eff}", name) for eff, name in FUSION_EFFORTS
+        ]
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+
+        def label(entry):
+            mid, alias = entry
+            level = ""
+            for es, _ in FUSION_EFFORTS:
+                if f"-{es}" in mid:
+                    level = es
+                    break
+            return [(f"{alias:<14}", _effort_attr(level)), (f" {mid}", dim)]
+
+        choice = self._fuzzy_pick(
+            f"{model_display_name(family)} — pick effort", items, label,
+            lambda e: f"{e[0]} {e[1]}",
+            footer=" ↑/↓=move  Enter=select  Esc=cancel",
+            rank=True,
+        )
+        if choice is None:
+            return None
+        return choice[0]
 
     def _settings_tag_colours(self):
         registry = set(_helper.load_categories())

@@ -625,10 +625,11 @@ def _shell_quote(s):
     return "$'" + "".join(out) + "'"
 
 
-def devin_launch_argv(prompt):
+def devin_launch_argv(prompt, model=""):
     """Devin command line that starts a new interactive session."""
     extra = shlex.split(os.environ.get("CB_AGENTS_DEVIN_ARGS", DEVIN_DEFAULT_ARGS))
-    return [DEVIN_BIN, *extra, "--", wrap_devin_prompt(prompt)]
+    model_args = ["--model", model] if model else []
+    return [DEVIN_BIN, *extra, *model_args, "--", wrap_devin_prompt(prompt)]
 
 
 def devin_resume_argv(session_id):
@@ -652,10 +653,12 @@ def devin_attach_cmd(devin_argv, run_cwd, session_id="", detached=False):
     )
 
 
-def devin_launch_cmd(prompt, cwd, detached=False):
+def devin_launch_cmd(prompt, cwd, detached=False, model=""):
     """Shell command that starts a new interactive Devin session (in tmux),
     left running unattached when `detached`."""
-    return devin_attach_cmd(devin_launch_argv(prompt), cwd, detached=detached)
+    return devin_attach_cmd(
+        devin_launch_argv(prompt, model=model), cwd, detached=detached
+    )
 
 
 def devin_resume_cmd(session_id, cwd):
