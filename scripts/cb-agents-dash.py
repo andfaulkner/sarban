@@ -13069,8 +13069,8 @@ class Dashboard:
             foot = _jira.footer_hints_text(JIRA_EMPTY_FOOTER_HINTS[self._jira_state()], w)
         elif self.tab == TAB_PRS:
             foot = (
-                " 1/2=tabs  .=actions  ↑/↓=nav  Space=sel  Enter/o=open  v=thread  "
-                "c=current  t=pin  +/-=tier  O=open to-review  R=AI review  n=fix  "
+                " 1/2=tabs  .=actions  ↑/↓=nav  Spc=sel  Enter/o=open  v=thread  "
+                "c=current  t=pin  +/-=tier  O=to-review  R=review  n=fix  "
                 "y=copy  e/E=jobs  L=link job  /=filter  r=re-fetch  ?=help  q=quit"
             )
         else:
