@@ -6653,6 +6653,8 @@ def pr_row_parts(row, width, selected=False):
     used = (display_width(prefix) + len(state) + display_width(checks)
             + len(repo) + len(num) + len(age) + len(author))
     title = row.get("title", "").replace("\n", " ")
+    if not row.get("is_issue"):
+        title = PR_DIFF_GLYPH + " " + title
     if row.get("slack_permalink"):
         title = "💬 " + title
     if jobs_n:
@@ -6671,6 +6673,19 @@ def pr_thread_button_span(row, width, selected=False):
     if not parts[-1].startswith("💬"):
         return None
     x0 = sum(display_width(p) for p in parts[:-1])
+    return x0, x0 + 2
+
+
+def pr_diff_button_span(row, width, selected=False):
+    """(x0, x1) cells of the ± button (glyph + space) on a PR row, or None."""
+    if row.get("kind") != ROW_PR or row.get("is_issue"):
+        return None
+    parts = pr_row_parts(row, width, selected)
+    title = parts[-1]
+    lead = 3 if title.startswith("💬 ") else 0
+    if not title[len(title[:lead]):].startswith(PR_DIFF_GLYPH):
+        return None
+    x0 = sum(display_width(p) for p in parts[:-1]) + lead
     return x0, x0 + 2
 
 
