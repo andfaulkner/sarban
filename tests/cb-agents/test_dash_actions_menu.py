@@ -103,12 +103,14 @@ class JobEntriesTests(unittest.TestCase):
     def test_job_pr_row(self):
         row = {"kind": dash.ROW_JOB_PR, "id": "x", "name": "MF#1"}
         es = dash.job_action_entries(row, 0)
-        self.assertEqual(len(es), 9)
+        self.assertEqual(len(es), 10)
         self.assertEqual(es[0][3], (row,))
         self.assertEqual(es[1][2], "_action_pr_diff")
         self.assertEqual(es[2][2], "_action_pr_review")
         self.assertEqual(es[3][2], "_action_pr_fix")
         self.assertEqual(es[4][2], "_action_pr_fix_loop")
+        self.assertEqual((es[5][1], es[5][2], es[5][3]), ("", "_action_pr_fix_loop", (True,)))
+        self.assertTrue(es[5][0].endswith("as Devin…"))
         self.assertIn(JUMP_ENTRY, es)
 
     def test_pr_pseudo_group_header_jump_entry(self):
