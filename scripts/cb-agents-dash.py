@@ -7116,7 +7116,6 @@ def _review_thread_rows(thread, expanded, width, now, file_idx, show_path=False)
         summary, tone = f"{where}{count} {noun}", "emphasis"
     else:
         first = thread.comments[0] if thread.comments else None
-        first_line = (strip_control_chars(first.body, keep="").strip() if first else "")
         first_line = (first.body.strip().splitlines() or [""])[0] if first else ""
         who = f"{first.author}: {first_line}" if first else "(empty)"
         summary, tone = f"{where}{count} {noun} · {who}", "muted"
