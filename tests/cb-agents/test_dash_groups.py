@@ -2955,9 +2955,9 @@ class NestedFoldTests(unittest.TestCase):
         )
         self.assertEqual(
             [r["id"] for r in rows],
-            ["j5", "j4", "jobgroup:a", "jobgroup:b", "j2", "j3", "j1"],
+            ["j5", "j4", "j3", "jobgroup:a", "jobgroup:b", "j2", "j1"],
         )
-        self.assertEqual(rows[2]["member_count"], 1)
+        self.assertEqual(rows[3]["member_count"], 1)
 
     def test_child_with_missing_parent_is_top_level(self):
         rows = self.rows(groups=[child("b", "B", ["j2"], "zz")], expanded=("b",))
@@ -3030,19 +3030,15 @@ class NestedFoldTests(unittest.TestCase):
             group("g1", "Parent grp", ["aaaaaaaa"]),
             child("g2", "Child grp", ["bbbbbbbb"], "g1"),
         ]))
-        home = Path(tempfile.mkdtemp())
-        (home / ".claude").mkdir()
-        (home / ".claude" / "aiw-dash-prefs.json").write_text(
-            json.dumps({"expanded_groups": ["g1", "g2"]})
-        )
         env = {
-            **os.environ, "HOME": str(home),
+            **os.environ,
             "CB_AGENTS_JOBS_DIR": str(jobs_dir),
             "CB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
         }
         out = subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"),
-             "--render", "--color", "never", "--group", "none"],
+             "--render", "--color", "never", "--group", "none",
+             "--expand-groups"],
             env=env, capture_output=True, text=True, check=True,
         ).stdout.splitlines()
         parent = next(l for l in out if "Parent grp" in l)
