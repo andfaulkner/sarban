@@ -187,8 +187,10 @@ sections from the script blocks; do not re-derive, re-sort or drop lines.
 - [#1726 …](url) draft, 4w idle → finish or close
 - [#547 …](url) ready, no activity 7d → nudge reviewers
 
-### PRs Awaiting My Review               ← === PRs Awaiting My Review ===, stalest first, all of them
-### PRs I'm Mentioned On                 ← === PRs I'm Involved In ===
+### PRs Awaiting My Review               ← === PRs Awaiting My Review ===, stalest first, every human line
+- the section's `bots:` line becomes ONE bullet: "12 dependabot PRs in payment-methods-service-php — batch-review or dismiss"
+- `review=100 [cap]` in the status row means the cache hit the search cap: say "100+ requested" rather than a count
+### PRs I'm Mentioned On                 ← === PRs I'm Involved In === (same bot rule)
 
 ### Jira — In Progress                   ← bucket in-progress
 ### Jira — Verify on Stage               ← verify-stage (Staged / Staging: assignee verifies)
