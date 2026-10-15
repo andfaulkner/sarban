@@ -191,18 +191,62 @@ class RamOnTabsRowTests(unittest.TestCase):
                 mock.patch.object(tj.dash, "_get_rate_limits", return_value=[]), \
                 mock.patch.dict(os.environ, {"CB_AGENTS_REFRESH_SECS": "30"}):
             d.draw()
-        return [(c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list]
+        return [(c.args[0], c.args[1], c.args[2], c.args[-1])
+                for c in d.scr.addnstr.call_args_list]
 
     def test_jobs_tab_puts_ram_left_of_auto_on_tabs_row(self):
         calls = self._calls(dash.TAB_JOBS)
-        tabs_row = [t for y, t in calls if y == dash.TABS_Y and self.RAM in t]
-        self.assertEqual(tabs_row, [f"  {self.RAM}  auto:30s"])
-        self.assertFalse(any(y == dash.TABS_BASE_Y and self.RAM in t for y, t in calls))
+        ram = [(x, t) for y, x, t, _ in calls if y == dash.TABS_Y and self.RAM in t]
+        self.assertEqual([t for _, t in ram], [f"  {self.RAM}"])
+        auto = [(x, t) for y, x, t, _ in calls if y == dash.TABS_Y and t == "  auto:30s"]
+        self.assertEqual(len(auto), 1)
+        self.assertEqual(auto[0][0], ram[0][0] + len(ram[0][1]))
+        self.assertFalse(any(y == dash.TABS_BASE_Y and self.RAM in t for y, _, t, _ in calls))
+
+    def test_jobs_tab_ram_is_darker_than_auto(self):
+        calls = self._calls(dash.TAB_JOBS)
+        with mock.patch.object(dash, "_dark_pair_ok", False):
+            fallback = dash.dark_attr()
+        ram_attr = [a for y, _, t, a in calls if y == dash.TABS_Y and self.RAM in t][0]
+        self.assertEqual(ram_attr, fallback)
+        self.assertTrue(ram_attr & curses.A_DIM)
 
     def test_other_tabs_keep_ram_on_base_row(self):
         calls = self._calls(dash.TAB_PRS)
-        self.assertTrue(any(y == dash.TABS_BASE_Y and self.RAM in t for y, t in calls))
-        self.assertFalse(any(y == dash.TABS_Y and self.RAM in t for y, t in calls))
+        self.assertTrue(any(y == dash.TABS_BASE_Y and self.RAM in t for y, _, t, _ in calls))
+        self.assertFalse(any(y == dash.TABS_Y and self.RAM in t for y, _, t, _ in calls))
+
+
+class DarkAttrTests(unittest.TestCase):
+    def test_uses_dark_pair_when_initialised(self):
+        with mock.patch.object(dash, "_dark_pair_ok", True), \
+                mock.patch.object(dash.curses, "color_pair", side_effect=lambda p: p << 8):
+            self.assertEqual(dash.dark_attr(), dash.C_DARK << 8)
+
+    def test_falls_back_to_dim_white(self):
+        with mock.patch.object(dash, "_dark_pair_ok", False), \
+                mock.patch.object(dash.curses, "color_pair", side_effect=lambda p: p << 8):
+            self.assertEqual(dash.dark_attr(), (dash.C_DIM << 8) | curses.A_DIM)
+
+    def test_init_picks_grey_by_colour_depth(self):
+        for colors, expected in ((256, 240), (16, 8)):
+            with mock.patch.object(dash.curses, "start_color"), \
+                    mock.patch.object(dash.curses, "use_default_colors"), \
+                    mock.patch.object(dash.curses, "init_pair") as ip, \
+                    mock.patch.object(dash.curses, "COLORS", colors, create=True), \
+                    mock.patch.dict(os.environ, {}, clear=False):
+                os.environ.pop("NO_COLOR", None)
+                dash._init_colors()
+                self.assertTrue(dash._dark_pair_ok)
+                self.assertIn(mock.call(dash.C_DARK, expected, -1), ip.call_args_list)
+        with mock.patch.object(dash.curses, "start_color"), \
+                mock.patch.object(dash.curses, "use_default_colors"), \
+                mock.patch.object(dash.curses, "init_pair") as ip, \
+                mock.patch.object(dash.curses, "COLORS", 8, create=True):
+            dash._init_colors()
+            self.assertFalse(dash._dark_pair_ok)
+            self.assertNotIn(dash.C_DARK, [c.args[0] for c in ip.call_args_list])
+        dash._dark_pair_ok = False
 
 
 if __name__ == "__main__":
