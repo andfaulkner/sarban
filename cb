@@ -237,6 +237,9 @@ run_command() {
     standup)
       exec "$SCRIPTS_DIR/standup.sh" "$@"
       ;;
+    what-next)
+      exec python3 "$SCRIPTS_DIR/what-next.py" "$@"
+      ;;
     briefing)
       exec "$SCRIPTS_DIR/briefing/generate-briefing.sh" "$@"
       ;;
@@ -305,6 +308,7 @@ show_help() {
   _row github-prs    "List your open GitHub pull requests with links"
   _row slack-catchup "Catch up on Slack — missed messages, threads, promises (last 14d)"
   _row standup       "Generate daily standup write-up (accepts day name or N days back)"
+  _row what-next     "Gather what-next signals (git, PRs, Jira, agents) for the /what-next skill"
   _row briefing      "Morning standup briefing (--install to set up 8:15 AM daemon)"
   _row post-pr       "Post a PR to Slack with tagged reviewers"
   _row chain         "Run a sequence of prompts as chained background agents (Claude, or Devin with --devin)"
@@ -364,6 +368,7 @@ interactive_select() {
     "github-prs|List your open GitHub pull requests with links|github-prs|Productivity"
     "slack-catchup|Catch up on Slack — missed messages, threads, promises|slack-catchup|Productivity"
     "standup|Generate daily standup write-up via Claude|standup|Productivity"
+    "what-next|Gather what-next signals (git, PRs, Jira, agents)|what-next|Productivity"
     "briefing|Morning briefing — view, generate, or install daemon|briefing|Productivity"
     "post-pr|Post a PR to Slack with tagged reviewers|post-pr|Productivity"
     "create-reservation|Create a test reservation on a selected property|create-reservation|Staging"
@@ -765,7 +770,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "what-next" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
