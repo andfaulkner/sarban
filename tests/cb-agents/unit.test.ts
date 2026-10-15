@@ -36,6 +36,7 @@ const DASH_ACTIONS_MENU_TESTS = join(__dirname, "test_dash_actions_menu.py");
 const DASH_VIEW_MODE_TESTS = join(__dirname, "test_dash_view_mode.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_SLACK_THREAD_TESTS = join(__dirname, "test_dash_slack_thread.py");
+const DASH_PR_DIFF_TESTS = join(__dirname, "test_dash_pr_diff.py");
 const JIRA_CLIENT_TESTS = join(__dirname, "test_jira_client.py");
 const JIRA_BOARD_TESTS = join(__dirname, "test_jira_board.py");
 const DASH_JIRA_TESTS = join(__dirname, "test_dash_jira.py");
@@ -1149,6 +1150,12 @@ describe("dash", () => {
   it("PRs tab Slack thread modal unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_SLACK_THREAD_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("PRs tab PR diff review modal unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_PR_DIFF_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
