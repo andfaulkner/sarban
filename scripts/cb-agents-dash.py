@@ -20660,6 +20660,360 @@ class Dashboard:
         finally:
             self._enable_mouse()
 
+    PR_DIFF_FOOTER = (
+        " ←/q=back  j/k=scroll  n/p=thread  ]/[=file  Enter/e=expand  E=all  "
+        "a=reply  x=resolve  r=refresh  o=browser  y=copy"
+    )
+    PR_DIFF_NO_ISSUE_MSG = "Issues have no diff to review"
+
+    def _pr_url_at_cursor(self):
+        row = self.rows[self.cursor] if self.rows and self.cursor < len(self.rows) else None
+        if row is None:
+            return None
+        kind = row["kind"]
+        if kind == ROW_PR:
+            if row.get("is_issue"):
+                self.flash_msg = self.PR_DIFF_NO_ISSUE_MSG
+                return None
+            return row["url"]
+        if kind == ROW_PR_JOB:
+            return row.get("pr_url")
+        if kind == ROW_JOB_PR:
+            return row["url"]
+        if kind == ROW_JOBGROUP_HEADER:
+            return row.get("pr_url")
+        return None
+
+    def _action_pr_diff(self):
+        """d / click ± / v on a job's PR row: diff + review threads modal."""
+        url = self._pr_url_at_cursor()
+        if url is None and self.flash_msg != self.PR_DIFF_NO_ISSUE_MSG:
+            targets = [t for t in self._pr_targets() if not t.get("is_issue")]
+            url = targets[0]["url"] if len(targets) == 1 else None
+        if url is None:
+            if self.flash_msg != self.PR_DIFF_NO_ISSUE_MSG:
+                self.flash_msg = "Select a PR first"
+            return
+        self._pr_diff_modal(url)
+
+    @staticmethod
+    def _pr_diff_avail(h):
+        return max(1, h - 3)
+
+    def _pr_diff_anchor(self, st):
+        threads = st.data.threads if st.data else ()
+        st.anchors, st.unplaced = anchor_review_threads(st.diff_lines, threads)
+        st.wrapped_w = -1
+
+    def _pr_diff_rebuild(self, st, w):
+        rows = pr_review_rows(
+            st.diff_lines, st.anchors, st.unplaced, st.expanded, w, time.time()
+        )
+        if st.diff_failed and not st.diff_lines:
+            rows.insert(0, ReviewRow((("(diff unavailable)", "muted"),), None, False, None))
+        elif not rows:
+            rows.append(ReviewRow((("(no changes)", "muted"),), None, False, None))
+        current = self._pr_diff_current_id(st)
+        st.rows = rows
+        st.thread_ids = [r.thread_id for r in rows if r.is_header]
+        st.thread_cursor = st.thread_ids.index(current) if current in st.thread_ids else -1
+        st.wrapped_w = w
+
+    @staticmethod
+    def _pr_diff_current_id(st):
+        ids = st.thread_ids
+        return ids[st.thread_cursor] if 0 <= st.thread_cursor < len(ids) else None
+
+    @staticmethod
+    def _pr_diff_header_row(st, thread_id):
+        return next(
+            (i for i, r in enumerate(st.rows) if r.is_header and r.thread_id == thread_id),
+            None,
+        )
+
+    def _pr_diff_reveal(self, st, row_idx, avail):
+        if row_idx is None:
+            return
+        if row_idx < st.scroll:
+            st.scroll = row_idx
+        elif row_idx >= st.scroll + avail:
+            st.scroll = row_idx - avail + 1
+
+    def _pr_diff_load(self, st):
+        diff, diff_err = fetch_pr_diff(st.url)
+        data, review_err = fetch_pr_review(st.url)
+        if not diff_err:
+            st.diff_lines = parse_unified_diff(diff)
+            st.diff_failed = False
+        elif not st.diff_lines:
+            st.diff_failed = True
+        if not review_err:
+            st.data = data
+        if diff_err or review_err:
+            self.flash_msg = "gh: " + (diff_err or review_err)
+        self._pr_diff_anchor(st)
+
+    def _pr_diff_thread(self, st, thread_id):
+        return next(
+            (t for t in (st.data.threads if st.data else ()) if t.id == thread_id), None
+        )
+
+    def _pr_diff_pick_thread(self, st, avail):
+        """Current thread id; with none selected, the first one on screen."""
+        tid = self._pr_diff_current_id(st)
+        if tid is not None:
+            return tid
+        for i in range(st.scroll, min(len(st.rows), st.scroll + avail)):
+            if st.rows[i].is_header:
+                st.thread_cursor = st.thread_ids.index(st.rows[i].thread_id)
+                return st.rows[i].thread_id
+        self.flash_msg = "No review threads in view — n / p to pick one"
+        return None
+
+    def _pr_diff_step_thread(self, st, step, avail):
+        if not st.thread_ids:
+            self.flash_msg = "No review threads"
+            return
+        if st.thread_cursor < 0:
+            idx = 0 if step > 0 else len(st.thread_ids) - 1
+        else:
+            idx = min(max(0, st.thread_cursor + step), len(st.thread_ids) - 1)
+        st.thread_cursor = idx
+        self._pr_diff_reveal(st, self._pr_diff_header_row(st, st.thread_ids[idx]), avail)
+
+    def _pr_diff_step_file(self, st, step):
+        files = [i for i, r in enumerate(st.rows) if r.file_idx == i]
+        targets = (
+            [i for i in files if i > st.scroll] if step > 0
+            else [i for i in files if i < st.scroll][::-1]
+        )
+        if targets:
+            st.scroll = targets[0]
+
+    def _pr_diff_toggle(self, st, thread_id, avail):
+        st.expanded ^= {thread_id}
+        self._pr_diff_rebuild(st, st.wrapped_w)
+        self._pr_diff_reveal(st, self._pr_diff_header_row(st, thread_id), avail)
+
+    def _pr_diff_toggle_all(self, st, avail):
+        ids = set(st.thread_ids)
+        st.expanded = set(ids) if ids - st.expanded else set()
+        self._pr_diff_rebuild(st, st.wrapped_w)
+        tid = self._pr_diff_current_id(st)
+        if tid is not None:
+            self._pr_diff_reveal(st, self._pr_diff_header_row(st, tid), avail)
+
+    def _draw_pr_diff(self, st, h, w, flush=True):
+        self.scr.erase()
+        if h < 8 or w < 40:
+            self._safe_addstr(0, 0, fit_cells("Terminal too small", max(0, w - 1)))
+            if flush:
+                self.scr.refresh()
+            return
+        data = st.data
+        title = f" {PR_DIFF_GLYPH} {st.repo}#{st.number}"
+        if data:
+            title += f" — {data.title}"
+        title = fit_cells(title, w - 1)
+        self._safe_addstr(0, 0, title, curses.A_BOLD)
+        if data:
+            used = display_width(title)
+            open_threads = sum(1 for t in data.threads if not t.resolved)
+            meta = (
+                f"  {data.author} · {data.head_ref} → {data.base_ref} · "
+                f"{'Draft' if data.is_draft else data.state.capitalize()} · "
+                f"+{data.additions} −{data.deletions} · {data.changed_files} files · "
+                f"{len(data.threads)} threads ({open_threads} open)"
+            )
+            self._safe_addstr(0, used, fit_cells(meta, max(0, w - used - 1)), curses.A_DIM)
+        if self.flash_msg:
+            self._safe_addstr(
+                1, 0, fit_cells(f" {self.flash_msg}", w - 1),
+                curses.color_pair(C_YELLOW) | curses.A_BOLD,
+            )
+        else:
+            self._safe_addstr(1, 0, "─" * (w - 1), curses.A_DIM)
+        avail = self._pr_diff_avail(h)
+        if st.loading:
+            self._safe_addstr(2, 0, "Loading PR diff…", curses.A_DIM)
+        styles = self._review_tone_styles()
+        current = self._pr_diff_current_id(st)
+        for i in range(avail):
+            if st.scroll + i >= len(st.rows):
+                break
+            row = st.rows[st.scroll + i]
+            is_current = row.is_header and row.thread_id == current
+            base = curses.A_REVERSE if is_current else 0
+            if is_current:
+                self._safe_addstr(2 + i, 0, " " * (w - 1), base)
+            self._jira_draw_segments(2 + i, 0, row.segments, base, w - 1, styles)
+            if row.is_header:
+                button = "[-]" if row.thread_id in st.expanded else "[+]"
+                self._safe_addstr(2 + i, w - 3, button, base | curses.color_pair(C_CYAN))
+        self._safe_addstr(
+            h - 1, 0, fit_cells(self.PR_DIFF_FOOTER, w - 1),
+            curses.color_pair(C_DIM) | curses.A_DIM,
+        )
+        if flush:
+            self.scr.refresh()
+
+    def _pr_diff_reply(self, st, avail):
+        tid = self._pr_diff_pick_thread(st, avail)
+        thread = self._pr_diff_thread(st, tid) if tid else None
+        if thread is None:
+            return
+        if not thread.comments:
+            self.flash_msg = "Thread has no comments to reply to"
+            return
+        first = thread.comments[0]
+        initial = ""
+        self._editor_backdrop = lambda flush=False: self._draw_pr_diff(
+            st, *self.scr.getmaxyx(), flush=flush
+        )
+        try:
+            while True:
+                text = self._edit_text(
+                    f"Reply to {first.author} on {thread.path}:{thread.line}",
+                    multiline=True, required=True, confirm_cancel=True,
+                    allow_images=False, complete_slash=False,
+                    hint="Enter=post · Shift-Enter=newline · Esc=discard",
+                    cancel_title="Discard this reply?", initial=initial,
+                )
+                if text is None:
+                    return
+                comment, err = post_pr_review_reply(
+                    st.owner, st.repo, st.number, first.id, text
+                )
+                if err:
+                    self.flash_msg = "gh: " + err
+                    initial = text
+                    continue
+                st.data = st.data._replace(threads=tuple(
+                    t._replace(comments=t.comments + (comment,)) if t.id == tid else t
+                    for t in st.data.threads
+                ))
+                st.expanded.add(tid)
+                self._pr_diff_anchor(st)
+                self.flash_msg = "Reply posted"
+                return
+        finally:
+            self._editor_backdrop = None
+
+    def _pr_diff_resolve(self, st, avail):
+        tid = self._pr_diff_pick_thread(st, avail)
+        thread = self._pr_diff_thread(st, tid) if tid else None
+        if thread is None:
+            return
+        err = resolve_pr_review_thread(tid, not thread.resolved)
+        if err:
+            self.flash_msg = "gh: " + err
+            return
+        st.data = st.data._replace(threads=tuple(
+            t._replace(resolved=not t.resolved) if t.id == tid else t
+            for t in st.data.threads
+        ))
+        self._pr_diff_anchor(st)
+        self.flash_msg = "Thread reopened" if thread.resolved else "Thread resolved"
+
+    def _pr_diff_mouse(self, st, avail):
+        try:
+            _, _, my, _, bstate = curses.getmouse()
+        except curses.error:
+            return
+        if bstate & curses.BUTTON4_PRESSED:
+            st.scroll -= 3
+        elif self._is_wheel_down(bstate):
+            st.scroll += 3
+        elif bstate & (
+            curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        ):
+            ri = st.scroll + my - 2
+            if my < 2 or my - 2 >= avail or ri >= len(st.rows):
+                return
+            row = st.rows[ri]
+            if row.thread_id:
+                st.thread_cursor = st.thread_ids.index(row.thread_id)
+            if row.is_header:
+                self._pr_diff_toggle(st, row.thread_id, avail)
+
+    def _pr_diff_key(self, st, ch, avail):
+        max_scroll = max(0, len(st.rows) - avail)
+        if ch in (curses.KEY_DOWN, ord("j")):
+            st.scroll += 1
+        elif ch in (curses.KEY_UP, ord("k")):
+            st.scroll -= 1
+        elif ch in (curses.KEY_SF, 4):
+            st.scroll += JUMP_ROWS
+        elif ch in (curses.KEY_SR, 21):
+            st.scroll -= JUMP_ROWS
+        elif ch == curses.KEY_NPAGE:
+            st.scroll += avail
+        elif ch == curses.KEY_PPAGE:
+            st.scroll -= avail
+        elif ch in (curses.KEY_HOME, ord("g")):
+            st.scroll = 0
+        elif ch in (curses.KEY_END, ord("G")):
+            st.scroll = max_scroll
+        elif ch == ord("n"):
+            self._pr_diff_step_thread(st, 1, avail)
+        elif ch == ord("p"):
+            self._pr_diff_step_thread(st, -1, avail)
+        elif ch == ord("]"):
+            self._pr_diff_step_file(st, 1)
+        elif ch == ord("["):
+            self._pr_diff_step_file(st, -1)
+        elif ch in (ord("e"), 10, 13, curses.KEY_ENTER, ord(" ")):
+            tid = self._pr_diff_pick_thread(st, avail)
+            if tid is not None:
+                self._pr_diff_toggle(st, tid, avail)
+        elif ch == ord("E"):
+            self._pr_diff_toggle_all(st, avail)
+        elif ch in (ord("a"), ord("i")):
+            self._pr_diff_reply(st, avail)
+        elif ch == ord("x"):
+            self._pr_diff_resolve(st, avail)
+        elif ch == ord("r"):
+            self._pr_diff_load(st)
+        elif ch == ord("o"):
+            open_urls([st.url])
+        elif ch == ord("y"):
+            ok = _copy_to_clipboard(st.url)
+            self.flash_msg = "Copied PR URL" if ok else "Copy failed"
+
+    def _pr_diff_modal(self, url):
+        m = PR_URL_RE.search(url)
+        st = SimpleNamespace(
+            url=url, owner=m.group(1), repo=m.group(2), number=int(m.group(3)),
+            diff_lines=[], data=None, anchors={}, unplaced=[], expanded=set(),
+            rows=[], wrapped_w=-1, scroll=0, thread_ids=[], thread_cursor=-1,
+            loading=True, diff_failed=False,
+        )
+        self._draw_pr_diff(st, *self.scr.getmaxyx())
+        st.loading = False
+        self._pr_diff_load(st)
+        while True:
+            h, w = self.scr.getmaxyx()
+            if w != st.wrapped_w:
+                self._pr_diff_rebuild(st, w)
+            avail = self._pr_diff_avail(h)
+            st.scroll = min(max(0, st.scroll), max(0, len(st.rows) - avail))
+            self._draw_pr_diff(st, h, w)
+            ch = self._getch()
+            if ch in (-1, curses.KEY_RESIZE):
+                continue
+            if ch == curses.KEY_MOUSE:
+                self._pr_diff_mouse(st, avail)
+                continue
+            if ch == 27:
+                ch = self._escape_key()
+                if ch == -1:
+                    continue
+            if ch in (curses.KEY_LEFT, ord("h"), ord("q"), 27):
+                return
+            self.flash_msg = ""
+            self._pr_diff_key(st, ch, avail)
+
     def _action_pr_open_all_review(self):
         prs = self.prs["review"]
         if not prs:
