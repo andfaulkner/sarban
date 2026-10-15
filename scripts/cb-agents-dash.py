@@ -8923,8 +8923,22 @@ class Dashboard:
         styles["underline"] = curses.A_UNDERLINE
         return styles
 
-    def _jira_draw_segments(self, y, x, segments, base_attr, width):
-        styles = self._jira_tone_styles()
+    @staticmethod
+    def _review_tone_styles():
+        return {
+            "add": curses.color_pair(C_GREEN),
+            "del": curses.color_pair(C_RED),
+            "hunk": curses.color_pair(C_CYAN),
+            "thread": curses.color_pair(C_CYAN) | curses.A_BOLD,
+            "emphasis": curses.A_BOLD,
+            "muted": curses.A_DIM | curses.color_pair(C_DIM),
+            "ci.pass": curses.color_pair(C_GREEN),
+            "ci.pending": curses.color_pair(C_YELLOW),
+            "": 0,
+        }
+
+    def _jira_draw_segments(self, y, x, segments, base_attr, width, styles=None):
+        styles = styles if styles is not None else self._jira_tone_styles()
         used = 0
         for text, style in segments:
             room = width - used
