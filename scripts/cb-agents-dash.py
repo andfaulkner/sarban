@@ -8313,8 +8313,8 @@ class Dashboard:
             for cname, ids in chains.items():
                 if owner.get(cname) == g["id"]:
                     jobs.extend(i for i in ids if i not in jobs)
-            if jobs:
-                new_groups.append({**g, "jobs": jobs})
+            new_groups.append({**g, "jobs": jobs})
+        new_groups, _ = _helper.prune_empty_groups(new_groups)
         if new_groups == self.groups:
             return
         self.groups = new_groups
