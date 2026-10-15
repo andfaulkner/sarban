@@ -1164,6 +1164,106 @@ class ModalTests(unittest.TestCase):
         self.assertIn("[+]", self.drawn())
 
 
+class DispatchTests(ModalTests):
+    def launch(self, keys, categories=("FIX",), **kw):
+        self.seen_backdrop = []
+        self.d._edit_and_launch = mock.Mock(
+            side_effect=lambda *a, **k: self.seen_backdrop.append(self.d._editor_backdrop)
+        )
+        with mock.patch.object(dash._helper, "load_categories", return_value=list(categories)):
+            return self.run_modal(keys, size=(40, 160), **kw)
+
+    def test_F_dispatches_thread_job(self):
+        self.launch([ord("n"), ord("F"), ord("q")])
+        self.d._edit_and_launch.assert_called_once()
+        call = self.d._edit_and_launch.call_args
+        self.assertEqual(call.args[0], "Address mfd#5 a.py:2 — job prompt")
+        self.assertEqual(call.kwargs["backend"], "claude")
+        self.assertEqual(call.kwargs["name"], "Fix mfd#5 a.py:2 — bob: Looks off")
+        self.assertEqual(call.kwargs["link_pr_url"], URL)
+        self.assertTrue(call.kwargs["initial"].startswith("[FIX] Address this review thread on"))
+        self.assertIsNotNone(self.seen_backdrop[0])
+        self.assertIsNone(self.d._editor_backdrop)
+
+    def test_F_without_category_prefix(self):
+        self.launch([ord("n"), ord("F"), ord("q")], categories=())
+        initial = self.d._edit_and_launch.call_args.kwargs["initial"]
+        self.assertTrue(initial.startswith("Address this review thread"))
+
+    def test_F_flash_rewritten_after_launch(self):
+        def launched(*a, **k):
+            self.d.flash_msg = "Launched: [FIX] Fix mfd#5 …"
+
+        for tab, expected in (
+            (dash.TAB_PRS, "Launched job for mfd#5 a.py:2 — see Jobs tab (1)"),
+            (dash.TAB_JOBS, "Launched job for mfd#5 a.py:2"),
+        ):
+            self.launch([ord("n"), ord("F"), ord("q")])
+            self.d._edit_and_launch.side_effect = launched
+            self.d.tab = tab
+            self.run_modal([ord("n"), ord("F"), ord("q")], size=(40, 160))
+            self.assertEqual(self.d.flash_msg, expected)
+
+    def test_F_on_plain_line_flashes(self):
+        self.launch([ord("F"), ord("q")])
+        self.d._edit_and_launch.assert_not_called()
+        self.assertEqual(self.d.flash_msg, dash.Dashboard.PR_DIFF_NO_THREAD_MSG)
+
+    def test_D_dispatches_devin(self):
+        with mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"):
+            self.launch([ord("n"), ord("D"), ord("q")])
+        call = self.d._edit_and_launch.call_args
+        self.assertEqual(call.kwargs["backend"], "devin")
+        self.assertEqual(call.args[0], "Address mfd#5 a.py:2 — Devin session prompt")
+        with mock.patch.object(dash.shutil, "which", return_value=None):
+            self.launch([ord("n"), ord("D"), ord("q")])
+        self.d._edit_and_launch.assert_not_called()
+        self.assertEqual(self.d.flash_msg, "devin CLI not found")
+
+    def test_footer_lists_dispatch_keys(self):
+        self.run_modal([ord("q")], size=(40, 160))
+        self.assertIn("F=fix job  D=Devin", self.drawn())
+
+    def test_backdrop_cleared_on_dispatch_exception(self):
+        self.d._edit_and_launch = mock.Mock(side_effect=RuntimeError("boom"))
+        with self.assertRaises(RuntimeError):
+            self.run_modal([ord("n"), ord("F")])
+        self.assertIsNone(self.d._editor_backdrop)
+
+
+class ThreadJobTests(unittest.TestCase):
+    def test_name(self):
+        t = thread("T1", "a.py", 2, comments=[comment(1, "bob", "Looks off\nmore")])
+        self.assertEqual(dash.thread_job_name("mfd", 5, t), "Fix mfd#5 a.py:2 — bob: Looks off")
+        t = thread("T1", "a.py", None, comments=[comment(1, "bob", "Looks off")])
+        self.assertEqual(dash.thread_job_name("mfd", 5, t), "Fix mfd#5 a.py — bob: Looks off")
+        t = thread("T1", "a.py", 2, comments=[comment(1, "bob", "x" * 200)])
+        self.assertEqual(len(dash.thread_job_name("mfd", 5, t)), 60)
+        self.assertEqual(dash.thread_job_name("mfd", 5, thread(comments=[])), "Fix mfd#5 a.py:2")
+
+    def test_prompt(self):
+        t = thread("T1", "a.py", 2, comments=[
+            comment(1, "bob", "Looks off"), comment(2, "carol", "line one\nline two"),
+        ])
+        out = dash.thread_job_prompt(URL, review_data([t]), t)
+        for needle in (
+            f"Address this review thread on {URL} (branch feat/x → main).",
+            "Thread on a.py:2 — https://x/c1",
+            "- bob: Looks off",
+            "- carol: line one\n  line two",
+            "GraphQL thread id T1",
+        ):
+            self.assertIn(needle, out)
+        self.assertNotIn("(branch", dash.thread_job_prompt(URL, None, t))
+
+    def test_prompt_flags_and_control_chars(self):
+        t = thread("T1", "a.py", 2, resolved=True, outdated=True,
+                   comments=[comment(1, "bob", "\x1b[31mred")])
+        out = dash.thread_job_prompt(URL, None, t)
+        self.assertIn("(resolved) (outdated)", out)
+        self.assertNotIn("\x1b", out)
+
+
 class ReplyTests(unittest.TestCase):
     def setUp(self):
         p = mock.patch.object(dash.curses, "color_pair", return_value=0)
