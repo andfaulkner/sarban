@@ -40,6 +40,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./cb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
 | `./cb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
 | `./cb jira` | Print your Jira board by column from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
+| `./cb what-next` | Deterministic gather for the `/what-next` skill — git in-flight work, PR/Jira caches, `cb agents` jobs, per-ticket cross-ref, snapshot delta (`--json`, `--sources`, `--offline`; tests: `npx vitest run --project what-next`) |
 | `./cb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
 | `./cb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
 | `./cb regenerate-api-routes` | Regenerate the API route map reference doc |
