@@ -13620,6 +13620,16 @@ class Dashboard:
 
         # Footer
         foot_y = h - 1
+        foot = self._footer_text(w)
+        self._safe_addstr(
+            foot_y, 0, foot[:w],
+            curses.color_pair(C_DIM) | curses.A_DIM
+        )
+
+        if flush:
+            self.scr.refresh()
+
+    def _footer_text(self, w):
         if self.searching:
             foot = (
                 " Type to filter  "
@@ -13652,13 +13662,7 @@ class Dashboard:
                 "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
                 "x=delete  r=refresh  ?=help  q=quit"
             )
-        self._safe_addstr(
-            foot_y, 0, foot[:w],
-            curses.color_pair(C_DIM) | curses.A_DIM
-        )
-
-        if flush:
-            self.scr.refresh()
+        return foot
 
     def _draw_row(self, y, w, row, is_cursor, is_sel,
                   name_lines=None, name_x=None):
