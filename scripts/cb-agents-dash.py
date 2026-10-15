@@ -15499,12 +15499,13 @@ class Dashboard:
         if isinstance(choice, tuple) and choice[0] == "new":
             self._new_parent_group_from_prompt(g, initial=choice[1])
             return
+        dropped = []
         if choice == "remove":
-            new_groups = [
+            new_groups, dropped = _helper.prune_empty_groups([
                 {k: v for k, v in x.items() if k != "parent"}
                 if x["id"] == g["id"] else x
                 for x in self.groups
-            ]
+            ])
             flash = f"Un-nested {g['name']!r}"
         else:
             new_groups = [
@@ -15516,6 +15517,7 @@ class Dashboard:
         if merged is None:
             return
         self.groups = merged
+        self.expanded_groups = self.expanded_groups - set(dropped)
         if choice != "remove":
             self._expand_group(choice["id"])
         self._persist_expanded_groups()
@@ -16127,7 +16129,7 @@ class Dashboard:
         if merged is None:
             return
         self.groups = merged
-        self.expanded_groups = self.expanded_groups - {gid}
+        self.expanded_groups = self.expanded_groups - {gid} - set(dropped)
         self._persist_expanded_groups()
         self._apply_state()
         self._select_by_id(row["member_ids"][0])
