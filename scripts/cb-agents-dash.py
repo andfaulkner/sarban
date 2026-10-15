@@ -3308,16 +3308,34 @@ def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
         claimed |= ids
         owned.append((g, ids))
 
+    group_ids = {g["id"] for g, _ in owned}
+    children = {}
+    for g, ids in owned:
+        parent = g.get("parent")
+        if parent and parent in group_ids and parent != g["id"]:
+            children.setdefault(parent, []).append((g, ids))
+
     header_at = {}
     grouped_ids = set()
     for g, ids in owned:
-        members = [e for e in enriched if e["id"] in ids]
+        parent = g.get("parent")
+        if parent and parent in group_ids and parent != g["id"]:
+            continue
+        kids = [(c, cids) for c, cids in children.get(g["id"], []) if cids]
+        all_ids = set(ids)
+        for _, cids in kids:
+            all_ids |= cids
+        members = [e for e in enriched if e["id"] in all_ids]
         if not members:
             continue
-        grouped_ids.update(ids)
-        header_at[members[0]["id"]] = _jobgroup_header_row(
-            g, _hoist_attention_members(members) if hoist_attention else members,
-            expanded_groups, expanded_chains,
+        grouped_ids.update(all_ids)
+        if hoist_attention:
+            members = _hoist_attention_members(members)
+        header_at[
+            next(e["id"] for e in enriched if e["id"] in all_ids)
+        ] = _jobgroup_header_row(
+            g, members, expanded_groups, expanded_chains,
+            children=[(c, set(cids)) for c, cids in kids],
         )
     ungrouped = [e for e in enriched if e["id"] not in grouped_ids]
     return ungrouped, header_at
