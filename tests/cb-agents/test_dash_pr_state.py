@@ -868,7 +868,7 @@ class EditAndLaunchTests(unittest.TestCase):
                            name="Fix mfd#1: one", link_pr_url=url("mfd", 1))
         d._launch_job.assert_called_once_with(
             "FIX", "Fix mfd#1: one", "/fix-pr-checks u", group_id=None,
-            link_pr_url=url("mfd", 1), link_jira_key=None)
+            link_pr_url=url("mfd", 1), link_jira_key=None, model="", effort="")
 
     def test_name_defaults_to_prompt_without_override(self):
         d = make_dash()
@@ -878,7 +878,7 @@ class EditAndLaunchTests(unittest.TestCase):
         d._edit_and_launch("L")
         d._launch_job.assert_called_once_with(
             "", "Do the thing", "Do the thing", group_id=None, link_pr_url=None,
-            link_jira_key=None)
+            link_jira_key=None, model="", effort="")
 
 
 class SlackFromAccordionTests(unittest.TestCase):
