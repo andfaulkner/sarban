@@ -21197,7 +21197,7 @@ class Dashboard:
 
     PR_DIFF_FOOTER = (
         " ←/q=back  ↑/↓=move  n/p=thread  ]/[=file  Enter/e=expand  E=all  "
-        "a=reply  x=resolve  F=fix job  D=Devin  r=refresh  o=browser  y=copy"
+        "a=reply  x=resolve  F=fix job  D=Devin  U=fix loop  r=refresh  o=browser  y=copy"
     )
     PR_DIFF_FOOTER_APPROVE = "  A=approve"
     PR_DIFF_NO_ISSUE_MSG = "Issues have no diff to review"
@@ -21461,6 +21461,35 @@ class Dashboard:
                 " — see Jobs tab (1)" if getattr(self, "tab", TAB_JOBS) == TAB_PRS else ""
             )
 
+    def _pr_diff_fix_loop(self, st):
+        """U: launch /fix-pr-loop for the whole PR (not the thread under the cursor)."""
+        backend = loop_fix_backend(self._skills())
+        if backend == "devin" and shutil.which(DEVIN_BIN) is None:
+            self.flash_msg = "devin CLI not found — /fix-pr-loop runs as a Devin session"
+            return
+        cat = fix_job_category(_helper.load_categories())
+        pr = {
+            "repo_short": st.repo, "number": st.number,
+            "title": getattr(st.data, "title", "") or "", "url": st.url,
+        }
+        prompt = loop_fix_job_prompt(pr)
+        short = self._pr_flash_label(st.url)
+        self._editor_backdrop = lambda flush=False: self._draw_pr_diff(
+            st, *self.scr.getmaxyx(), flush=flush
+        )
+        try:
+            self._edit_and_launch(
+                f"Fix {short} until clean — prompt",
+                initial=f"[{cat}] {prompt}" if cat else prompt,
+                backend=backend, name=loop_fix_job_name(pr), link_pr_url=st.url,
+            )
+        finally:
+            self._editor_backdrop = None
+        if self.flash_msg.startswith("Launched"):
+            self.flash_msg = f"Launched fix-loop job for {short}" + (
+                " — see Jobs tab (1)" if getattr(self, "tab", TAB_JOBS) == TAB_PRS else ""
+            )
+
     def _pr_diff_reply(self, st):
         tid = self._pr_diff_thread_at_cursor(st)
         thread = self._pr_diff_thread(st, tid) if tid else None
@@ -21636,6 +21665,8 @@ class Dashboard:
             self._pr_diff_dispatch(st)
         elif ch == ord("D"):
             self._pr_diff_dispatch(st, backend="devin")
+        elif ch == ord("U"):
+            self._pr_diff_fix_loop(st)
         elif ch == ord("A"):
             self._pr_diff_approve(st)
         elif ch == ord("r"):
