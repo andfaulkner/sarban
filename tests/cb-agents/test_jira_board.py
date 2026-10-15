@@ -1946,5 +1946,136 @@ class ColumnsFileTests(unittest.TestCase):
         self.assertEqual(jira.parse_status_list(" , ,"), [])
 
 
+class JiraGroupsFileTests(unittest.TestCase):
+    def write(self, tmp, data):
+        (Path(tmp) / "jira-groups.json").write_text(
+            data if isinstance(data, str) else json.dumps(data))
+
+    def test_load_missing_corrupt_and_non_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(jira.load_jira_groups(tmp), [])
+            self.write(tmp, "{not json")
+            self.assertEqual(jira.load_jira_groups(tmp), [])
+            self.write(tmp, {"id": "a", "name": "n", "keys": []})
+            self.assertEqual(jira.load_jira_groups(tmp), [])
+
+    def test_load_drops_invalid_entries_and_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, [
+                "junk", {"id": "a1", "name": "Ok", "keys": ["A-1", 5, "A-1", "A-2"]},
+                {"id": "", "name": "No id", "keys": []}, {"id": "b2", "name": "", "keys": []},
+                {"id": "c3", "name": "No keys list", "keys": "A-9"},
+                {"id": 7, "name": "Int id", "keys": []},
+            ])
+            groups = jira.load_jira_groups(tmp)
+            self.assertEqual([(g["id"], g["keys"]) for g in groups], [("a1", ["A-1", "A-2"])])
+
+    def test_duplicate_key_stays_in_first_group(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            self.write(tmp, [
+                {"id": "a1", "name": "One", "keys": ["A-1", "A-2"]},
+                {"id": "b2", "name": "Two", "keys": ["A-2", "A-3"]},
+            ])
+            groups = jira.load_jira_groups(tmp)
+            self.assertEqual([g["keys"] for g in groups], [["A-1", "A-2"], ["A-3"]])
+            self.assertEqual(jira.jira_group_of(groups)["A-2"]["id"], "a1")
+
+    def test_save_round_trip_and_never_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            groups = [jira.new_jira_group("Focus", ["A-1", "A-2"], now=NOW)]
+            self.assertTrue(jira.save_jira_groups(tmp, groups))
+            self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["jira-groups.json"])
+            self.assertEqual(jira.load_jira_groups(tmp), groups)
+            blocker = Path(tmp) / "file"
+            blocker.write_text("x")
+            self.assertFalse(jira.save_jira_groups(blocker / "sub", groups))
+
+    def test_new_group_shape(self):
+        group = jira.new_jira_group("Focus", ["A-2", "A-1", "A-2"], now=NOW)
+        self.assertRegex(group["id"], r"^[0-9a-f]{8}$")
+        self.assertEqual(group["created"], "2026-10-07T13:00:00Z")
+        self.assertEqual((group["name"], group["keys"]), ("Focus", ["A-2", "A-1"]))
+        self.assertNotEqual(group["id"], jira.new_jira_group("Focus", [])["id"])
+
+    def test_prune_empty(self):
+        groups = [{"id": "a", "name": "A", "keys": ["X-1"]}, {"id": "b", "name": "B", "keys": []}]
+        kept, dropped = jira.prune_empty_jira_groups(groups)
+        self.assertEqual(([g["id"] for g in kept], dropped), (["a"], ["b"]))
+
+
+class JiraGroupsBoardTests(unittest.TestCase):
+    def setUp(self):
+        self.config = jira.default_columns_config()
+        self.issues = [norm(key="PAYM-%d" % i, summary="Summary %d" % i) for i in range(1, 6)]
+        self.groups = [
+            {"id": "b2", "name": "beta", "keys": ["PAYM-4"]},
+            {"id": "a1", "name": "Alpha", "keys": ["PAYM-2", "PAYM-5"]},
+        ]
+
+    def keys(self, **kwargs):
+        board = jira.build_board(self.issues, self.config, groups=self.groups, **kwargs)
+        return board, board_keys(board, "progress")
+
+    def test_cards_carry_group_fields(self):
+        board, _ = self.keys()
+        cards = {c["key"]: c for c in next(c for c in board["columns"]
+                                           if c["id"] == "progress")["cards"]}
+        self.assertEqual((cards["PAYM-2"]["group"], cards["PAYM-2"]["group_id"]), ("Alpha", "a1"))
+        self.assertEqual((cards["PAYM-4"]["group"], cards["PAYM-4"]["group_id"]), ("beta", "b2"))
+        self.assertEqual((cards["PAYM-1"]["group"], cards["PAYM-1"]["group_id"]), ("", ""))
+
+    def test_group_sort_clusters_a_to_z_ungrouped_last_rank_kept(self):
+        _, keys = self.keys(sort_mode="group")
+        self.assertEqual(keys, ["PAYM-2", "PAYM-5", "PAYM-4", "PAYM-1", "PAYM-3"])
+
+    def test_group_sort_tier_outranks_group(self):
+        pins = {"current": ["PAYM-3"], "pinned": ["PAYM-4"], "watched": []}
+        _, keys = self.keys(sort_mode="group", pins=pins)
+        self.assertEqual(keys, ["PAYM-3", "PAYM-4", "PAYM-2", "PAYM-5", "PAYM-1"])
+
+    def test_filter_tokens(self):
+        def hit(query):
+            board, _ = self.keys(filter_query=query)
+            return sorted(c["key"] for col in board["columns"] for c in col["cards"])
+
+        self.assertEqual(hit("group:none"), ["PAYM-1", "PAYM-3"])
+        self.assertEqual(hit("group:any"), ["PAYM-2", "PAYM-4", "PAYM-5"])
+        self.assertEqual(hit("group:ALP"), ["PAYM-2", "PAYM-5"])
+        self.assertEqual(hit("-group:any"), ["PAYM-1", "PAYM-3"])
+        self.assertTrue(jira.filter_matches({"group": "Focus"}, "group:foc"))
+        self.assertFalse(jira.filter_matches({"group": ""}, "group:foc"))
+
+    def test_summary_tag_and_truncation(self):
+        card = list_card(group="Focus", group_id="x")
+        split = jira.summary_split(card, 60)
+        self.assertEqual(split.segments[-1], (" ▣ Focus", "muted"))
+        long = list_card(group="A very long group name indeed")
+        segments = jira.summary_split(long, 80).segments
+        self.assertEqual(segments[-1][0], " ▣ " + jira._truncate_cells(long["group"], 16)[0])
+        self.assertEqual(jira.text_width(segments[-1][0]), 3 + 16)
+
+    def test_tag_follows_watch_segment_and_survives_narrow_width(self):
+        card = list_card(group="Focus", watched=True, mine=False)
+        texts = [t for t, _ in jira.summary_split(card, 40).segments]
+        self.assertEqual(texts[-1], " ▣ Focus")
+        self.assertTrue(texts[-2].startswith(" @"))
+        narrow = jira.summary_split(list_card(group="Focus"), 12)
+        self.assertEqual(narrow.segments[-1][0], " ▣ Focus")
+
+    def test_summary_need_includes_tag(self):
+        plain = list_card()
+        grouped = list_card(group="Focus")
+        self.assertEqual(jira._summary_need(grouped) - jira._summary_need(plain),
+                         jira.text_width(" ▣ Focus"))
+
+
+class StateGroupsTests(unittest.TestCase):
+    def test_state_keeps_groups(self):
+        groups = [{"id": "a", "name": "A", "keys": ["X-1"]}]
+        state = jira.JiraState(cache={}, columns=[], groups=groups)
+        self.assertEqual(state.groups, groups)
+        self.assertEqual(jira.JiraState(cache={}, columns=[]).groups, [])
+
+
 if __name__ == "__main__":
     unittest.main()
