@@ -453,8 +453,10 @@ class JobPrDrawTests(unittest.TestCase):
         )
         parent, kid = rows[0], rows[1]
         flat_x = self.draw_case(parent, kid)
-        member = {"kind": dash.ROW_JOBGROUP_MEMBER, "indent": 1}
-        grouped_x = self.draw_case(dict(parent, **member), dict(kid, **member))
+        grouped_x = self.draw_case(
+            dict(parent, kind=dash.ROW_JOBGROUP_MEMBER, indent=1),
+            dict(kid, indent=1),
+        )
         self.assertEqual(grouped_x, flat_x + 4)
 
 
