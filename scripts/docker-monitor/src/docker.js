@@ -30,12 +30,26 @@ function findSocket() {
 export class DockerClient {
   constructor() {
     const socketPath = findSocket();
+    this.endpoint = socketPath || process.env.DOCKER_HOST;
     this.docker = socketPath
       ? new Docker({ socketPath })
       : new Docker();
 
     this.statsStreams = new Map();
     this.latestStats = new Map();
+  }
+
+  // Fail before the TUI takes over the terminal so the user sees why, not a blessed teardown.
+  async assertReachable() {
+    try {
+      await this.docker.ping();
+    } catch (err) {
+      const cause = err.code ? `${err.code} ${this.endpoint}` : err.message;
+      const hint = existsSync('/Applications/Docker.app')
+        ? 'Start Docker Desktop (`open -a Docker`)'
+        : 'Start your Docker runtime (Docker Desktop, Colima, OrbStack) or set DOCKER_HOST';
+      throw new Error(`Docker daemon is not reachable (${cause}).\n${hint}, wait for it to come up, then re-run.`);
+    }
   }
 
   async listContainers() {
