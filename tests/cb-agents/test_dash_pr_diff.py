@@ -654,6 +654,13 @@ class ModalTests(unittest.TestCase):
         st = self.run_modal([ord("n"), ord("e"), ord(" "), ord("e"), ord("q")])
         self.assertEqual(st.expanded, {"T1"})
 
+    def test_expand_scrolls_body_into_view(self):
+        st = self.run_modal([ord("n"), ord("n"), ord("n"), ENTER, ord("q")], size=(10, 120))
+        header = next(i for i, r in enumerate(st.rows) if r.is_header and r.thread_id == "T3")
+        last = max(i for i, r in enumerate(st.rows) if r.thread_id == "T3")
+        self.assertLessEqual(st.scroll, header)
+        self.assertLess(last, st.scroll + 7)
+
     def test_enter_without_selection_uses_visible_thread(self):
         st = self.run_modal([ENTER, ord("q")])
         self.assertEqual(st.expanded, {"T1"})

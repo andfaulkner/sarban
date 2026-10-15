@@ -20827,7 +20827,13 @@ class Dashboard:
     def _pr_diff_toggle(self, st, thread_id, avail):
         st.expanded ^= {thread_id}
         self._pr_diff_rebuild(st, st.wrapped_w)
-        self._pr_diff_reveal(st, self._pr_diff_header_row(st, thread_id), avail)
+        header = self._pr_diff_header_row(st, thread_id)
+        if thread_id in st.expanded and header is not None:
+            last = header
+            while last + 1 < len(st.rows) and st.rows[last + 1].thread_id == thread_id:
+                last += 1
+            self._pr_diff_reveal(st, last, avail)
+        self._pr_diff_reveal(st, header, avail)
 
     def _pr_diff_toggle_all(self, st, avail):
         ids = set(st.thread_ids)
