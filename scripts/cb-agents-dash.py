@@ -21792,6 +21792,59 @@ class Dashboard:
             " — see Jobs tab (1)" if self.tab == TAB_PRS else ""
         )
 
+    def _action_pr_fix_loop(self):
+        """
+        U (PRs tab / PR rows in Jobs tab): launch /fix-pr-loop, which fixes
+        the PR until checks are green and threads resolved, linked to the
+        PR. Runs as a Devin session unless the skill is on Claude's path.
+        One PR opens the prompt editor pre-filled; a selection confirms and
+        launches one job per PR.
+        """
+        targets = self._pr_fix_targets("Fix-loop")
+        if targets is None:
+            return
+        backend = loop_fix_backend(self._skills())
+        if backend == "devin" and shutil.which(DEVIN_BIN) is None:
+            self.flash_msg = "devin CLI not found — /fix-pr-loop runs as a Devin session"
+            return
+        cat = fix_job_category(_helper.load_categories())
+        if len(targets) == 1:
+            pr = targets[0]
+            short = self._pr_flash_label(pr["url"])
+            prompt = loop_fix_job_prompt(pr)
+            self._edit_and_launch(
+                f"Fix {short} until clean — prompt",
+                initial=f"[{cat}] {prompt}" if cat else prompt,
+                backend=backend, name=loop_fix_job_name(pr),
+                link_pr_url=pr["url"],
+            )
+            if self.flash_msg.startswith("Launched"):
+                self.flash_msg = f"Launched fix-loop job for {short}"
+            return
+        if not self._confirm(
+            f"Launch a fix-until-clean job via /{LOOP_FIX_SKILL} ({backend}) "
+            f"for {len(targets)} PR(s)?",
+            [self._pr_label(p) for p in targets],
+        ):
+            return
+        launched = 0
+        for pr in targets:
+            prompt = loop_fix_job_prompt(pr)
+            if backend == "devin":
+                self._launch_devin(cat, prompt)
+            else:
+                self._launch_job(
+                    cat, loop_fix_job_name(pr), prompt,
+                    link_pr_url=pr["url"], open_after=False,
+                )
+            if self.flash_msg.startswith(("Launch failed", "Devin launch failed")):
+                return
+            launched += 1
+        self.selected.clear()
+        self.flash_msg = f"Launched {launched} fix-loop job(s) via /{LOOP_FIX_SKILL}" + (
+            " — see Jobs tab (1)" if self.tab == TAB_PRS else ""
+        )
+
     def _action_pr_copy(self):
         targets = self._pr_targets()
         if not targets:
