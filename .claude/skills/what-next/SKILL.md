@@ -131,7 +131,8 @@ Otherwise the row reads "Nothing actionable in Confluence". Do not pad.
 The script never calls Jira; it reads the cb-agents Jira cache. If the
 `jira:` status row says `missing` or `stale` **and** the run is default or
 `full`, run one JQL through the Atlassian MCP and treat the result as the Jira
-section (bucket it with the same status → bucket map the script prints):
+section, bucketing each issue with the `=== Jira Bucket Map ===` block the
+script prints in exactly this case:
 
 ```
 searchJiraIssuesUsingJql

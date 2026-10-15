@@ -47,6 +47,7 @@ const DASH_JIRA_MODAL_TESTS = join(__dirname, "test_dash_jira_modal.py");
 const DASH_JIRA_LINKS_TESTS = join(__dirname, "test_dash_jira_links.py");
 const DASH_JIRA_BOARD_TESTS = join(__dirname, "test_dash_jira_board.py");
 const DASH_PR_LINKS_TESTS = join(__dirname, "test_dash_pr_links.py");
+const DASH_JOB_PR_ACTIONS_TESTS = join(__dirname, "test_dash_job_pr_actions.py");
 const DASH_PR_LINKS_SOURCES_TESTS = join(__dirname, "test_dash_pr_links_sources.py");
 const CLI_DOCTOR_PRS_TESTS = join(__dirname, "test_cli_doctor_prs.py");
 const CLI_DOCTOR_JIRA_TESTS = join(__dirname, "test_cli_doctor_jira.py");
@@ -1216,6 +1217,12 @@ describe("dash", () => {
   it("PR links unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_PR_LINKS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Jobs-tab PR review/fix action unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_JOB_PR_ACTIONS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
