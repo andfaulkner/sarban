@@ -1163,7 +1163,6 @@ class ModalTests(unittest.TestCase):
         self.assertTrue(any(a is not None and a & 0x40000 for a in attrs))
         self.assertIn("[+]", self.drawn())
 
-
     def launch(self, keys, categories=("FIX",), **kw):
         self.seen_backdrop = []
         self.d._edit_and_launch = mock.Mock(
