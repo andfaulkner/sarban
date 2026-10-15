@@ -96,7 +96,10 @@ LONG = ("Checkout widget retries the charge with a stale idempotency token after
 
 
 def build_issues(include_ghost):
-    mk = raw_issue
+    def mk(*args, **kw):
+        kw.setdefault("created", ts(13))
+        return raw_issue(*args, **kw)
+
     out = []
     for i in range(1, 7):
         out.append(mk("PAYM-%d" % (100 + i), summary="Ready item %d: refund flow polish" % i,
