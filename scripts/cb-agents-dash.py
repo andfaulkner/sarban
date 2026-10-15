@@ -8131,6 +8131,9 @@ def jira_action_entries(card, n_selected):
             ("Jump to jobs tab", "J", "_action_jira_jump_jobs", ()),
             ("Toggle current 🔥", "c", "_action_jira_current", ()),
             ("Toggle pin 📌", "t", "_action_jira_pin", ()),
+            ("New ticket group from selection…", "G", "_action_jira_new_group", ()),
+            ("Add to a ticket group… / remove", "Ctrl-G", "_action_jira_add_to_group", ()),
+            ("Rename ticket group…", "Ctrl-R", "_action_jira_rename_group", ()),
             ("Promote tier", "+", "_action_jira_tier", (1,)),
             ("Demote tier", "-", "_action_jira_tier", (-1,)),
             ("Watch / unwatch", "w", "_action_jira_watch", ()),
@@ -8146,6 +8149,8 @@ def jira_action_entries(card, n_selected):
         ("Filter presets…", "F", "_action_jira_presets", ()),
         ("Sync now", "r", "_action_jira_sync", ()),
         ("Full sync", "R", "_action_jira_full_sync", ()),
+        ("Sort by…", "b", "_action_pick_jira_sort_mode", ()),
+        ("Cycle sort", "g", "_jira_cycle_sort", ()),
         ("Settings", "S", "_action_settings", ()),
     ]
     return entries
@@ -8191,6 +8196,7 @@ class Dashboard:
     action_menu_sort = "menu"
     pinned_group_modes = ()
     pinned_sort_modes = ()
+    pinned_jira_sort_modes = ()
     _claude_model_span = None
     _effort_span = None
     _devin_model_span = None
@@ -8365,6 +8371,7 @@ class Dashboard:
         self.jira_hide_empty = _jira.jira_hide_empty(prefs)
         self.jira_notify = _jira.jira_notify_enabled(prefs)
         self.jira_sprint_join = _jira.jira_sprint_join(prefs)
+        self.pinned_jira_sort_modes = _load_pinned_jira_sort_modes(prefs)
         self._jira_notified = {}
         self._jira_sprint_join_session = None
         self._jira_notifier = None
@@ -8384,6 +8391,7 @@ class Dashboard:
             collapsed=_jira.jira_collapsed_pref(prefs),
             pins=_jira.load_jira_pins(self.jobs_dir),
             client=client,
+            groups=_jira.load_jira_groups(self.jobs_dir),
         )
         self.jira_cursor, self.jira_scroll = 0, 0
         self.jira_expanded, self.jira_ghosts_session = set(), set()
@@ -8938,6 +8946,7 @@ class Dashboard:
             links=self.jira_card_links, sort_mode=self.jira_sort,
             collapsed=self.jira.collapsed, hide_empty=self.jira_hide_empty,
             identity=self.jira.cache.get("identity"),
+            groups=self.jira.groups,
         )
 
     def _jira_protected_keys(self):
@@ -9481,6 +9490,109 @@ class Dashboard:
         summary = ", ".join(f"{n} to {tier}" for tier, n in changed.items())
         self.flash_msg = f"{verb} {summary}"
 
+    def _commit_jira_groups(self, new_groups):
+        new_groups, _dropped = _jira.prune_empty_jira_groups(new_groups)
+        if not _jira.save_jira_groups(self.jobs_dir, new_groups):
+            self.flash_msg = "Could not write jira-groups.json"
+            return False
+        keep = self._jira_cursor_key()
+        self.jira.groups = new_groups
+        self.selected.clear()
+        self._rebuild_rows()
+        self._jira_select_key(keep)
+        return True
+
+    def _jira_new_group_from_prompt(self, keys, initial=""):
+        name = self._input_prompt("New ticket group name", initial=initial)
+        name = name.strip() if name else ""
+        if not name:
+            return
+        if any(g["name"].lower() == name.lower() for g in self.jira.groups):
+            self.flash_msg = f"A ticket group named {name!r} already exists"
+            return
+        moved = set(keys)
+        new_groups = [
+            {**g, "keys": [k for k in g["keys"] if k not in moved]}
+            for g in self.jira.groups
+        ]
+        new_groups.append(_jira.new_jira_group(name, keys))
+        if not self._commit_jira_groups(new_groups):
+            return
+        n = len(set(keys))
+        tail = " — g sorts by group" if self.jira_sort != "group" else ""
+        self.flash_msg = f"Created ticket group {name!r} ({n} ticket{'s' if n != 1 else ''}){tail}"
+
+    def _action_jira_new_group(self):
+        keys = self._jira_target_keys()
+        if not keys:
+            self.flash_msg = "Select a ticket first"
+            return
+        self._jira_new_group_from_prompt(keys)
+
+    def _action_jira_add_to_group(self):
+        targets = self._jira_targets()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        keys = [c["key"] for c in targets]
+        keyset = set(keys)
+        source = [g for g in self.jira.groups if keyset & set(g["keys"])]
+        candidates = [
+            g for g in self.jira.groups
+            if not (g["keys"] and set(g["keys"]) <= keyset)
+        ]
+        if not candidates and not source:
+            self._jira_new_group_from_prompt(keys)
+            return
+        n = len(keys)
+        plural = "s" if n != 1 else ""
+        choice = self._pick_group(
+            f"Add {n} ticket{plural} to group", candidates,
+            allow_remove=bool(source),
+            names=[f"{c['key']}  {c.get('summary', '')}" for c in targets],
+            allow_new=True, members_key="keys", unit="ticket",
+        )
+        if choice is None:
+            return
+        if isinstance(choice, tuple) and choice[0] == "new":
+            self._jira_new_group_from_prompt(keys, initial=choice[1])
+            return
+        new_groups = []
+        for g in self.jira.groups:
+            remaining = [k for k in g["keys"] if k not in keyset]
+            if isinstance(choice, dict) and g["id"] == choice["id"]:
+                remaining = remaining + keys
+            new_groups.append({**g, "keys": remaining})
+        if not self._commit_jira_groups(new_groups):
+            return
+        if isinstance(choice, dict):
+            self.flash_msg = f"Added {n} ticket{plural} to {choice['name']!r}"
+        else:
+            self.flash_msg = f"Removed {n} ticket{plural} from {len(source)} group(s)"
+
+    def _action_jira_rename_group(self):
+        card = self._jira_cursor_card()
+        group = next(
+            (g for g in self.jira.groups if card and card["key"] in g["keys"]), None
+        )
+        if group is None:
+            self.flash_msg = "Ticket is not in a group — G creates one"
+            return
+        old = group["name"]
+        name = self._input_prompt("Rename ticket group", initial=old)
+        name = name.strip() if name else ""
+        if not name or name == old:
+            return
+        if any(g["id"] != group["id"] and g["name"].lower() == name.lower()
+               for g in self.jira.groups):
+            self.flash_msg = f"A ticket group named {name!r} already exists"
+            return
+        new_groups = [
+            {**g, "name": name} if g["id"] == group["id"] else g for g in self.jira.groups
+        ]
+        if self._commit_jira_groups(new_groups):
+            self.flash_msg = f"Renamed ticket group {old!r} → {name!r}"
+
     def _jira_fold(self, fold=None):
         row = self._jira_cursor_row()
         if row is None:
@@ -9512,10 +9624,9 @@ class Dashboard:
         self.flash_msg = f"Sort within group: {mode}"
 
     def _jira_cycle_sort(self):
-        modes = _jira.JIRA_SORT_MODES
-        nxt = modes[(modes.index(self.jira_sort) + 1) % len(modes)] \
-            if self.jira_sort in modes else modes[0]
-        self._jira_set_sort(nxt)
+        self._jira_set_sort(next_mode(
+            self.jira_sort, _jira.JIRA_SORT_MODES, self.pinned_jira_sort_modes,
+        ))
 
     def _action_jira_open_current(self):
         keys = list((self.jira.pins if self.jira else {}).get("current") or [])
@@ -11160,6 +11271,16 @@ class Dashboard:
             self._action_jira_tier(-1)
         elif ch == ord("F"):
             self._action_jira_presets()
+        elif ch == ord("G"):
+            self._action_jira_new_group()
+        elif ch == 7:
+            self._action_jira_add_to_group()
+        elif ch == 18:
+            self._action_jira_rename_group()
+        elif ch == ord("g"):
+            self._jira_cycle_sort()
+        elif ch == ord("b"):
+            self._action_pick_jira_sort_mode()
         elif ch == ord("x"):
             self._jira_fold()
         elif ch == ord("O"):
@@ -15816,7 +15937,8 @@ class Dashboard:
         return lines
 
     def _pick_group(self, title, groups, allow_remove=False, names=(),
-                    allow_new=False, remove_label=" ✕ Remove from current group "):
+                    allow_new=False, remove_label=" ✕ Remove from current group ",
+                    members_key="jobs", unit="job"):
         """Full-screen fuzzy picker over `groups`. Returns a group dict,
         "remove" (when allow_remove and the ✕ row is chosen),
         ("new", query) (when allow_new and the + row is chosen; `query`
@@ -15880,9 +16002,9 @@ class Dashboard:
                     gname = self._group_label(entry)
                     if len(gname) > name_w:
                         gname = gname[:max(0, name_w - 1)] + "…"
-                    count = len(entry["jobs"])
+                    count = len(entry[members_key])
                     label = (
-                        f" {gname:<{name_w}} {count} job"
+                        f" {gname:<{name_w}} {count} {unit}"
                         f"{'s' if count != 1 else ''}  "
                         f"{_helper.format_date(entry.get('created', ''))}"
                     )
