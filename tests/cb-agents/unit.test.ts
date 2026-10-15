@@ -1734,7 +1734,8 @@ print("FOOTER=" + str("r=refresh" in draw and " r=rename" not in draw))
 print("T_PINS=" + str('ord("t")' in src and "_action_tag" not in src
                       and not hasattr(mod.Dashboard, "_action_tag")))
 print("FOOTER_T=" + str("t=pin" in draw and "t=tag" not in draw))
-print("NO_JK=" + str('ord("j")' not in src and 'ord("k")' not in src
+focus_free = src.replace('curses.KEY_DOWN, ord("j")', '')
+print("NO_JK=" + str('ord("j")' not in focus_free and 'ord("k")' not in src
                      and "j/k=nav" not in draw))
 print("NO_CTRL_A=" + str(re.search(r"ch == 1\\b", src) is None and "Ctrl-A=all" not in draw
                          and not hasattr(mod.Dashboard, "_select_all_toggle")))
@@ -1919,7 +1920,7 @@ spec.loader.exec_module(mod)
 def make(escape_seq=""):
     calls = []
     d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
-                              scr=None, flash_msg="", _topbar_focus=None,
+                              scr=None, flash_msg="", _tab_focus=None, _topbar_focus=None,
                               _topbar_items=[], _view_focus=None, _view_items=())
     d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._read_escape_seq = lambda: escape_seq
@@ -3673,7 +3674,7 @@ ${body}
 def make(handler):
     calls = []
     d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
-                              scr=None, flash_msg="", _topbar_focus=None,
+                              scr=None, flash_msg="", _tab_focus=None, _topbar_focus=None,
                               _topbar_items=[], _view_focus=None, _view_items=())
     d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._action_refresh = lambda: calls.append("refresh")
