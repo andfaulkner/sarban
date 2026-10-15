@@ -1331,7 +1331,10 @@ def read_pins(jobs_dir):
 
 
 def read_groups(jobs_dir):
-    """groups.json from the jobs dir: [{"id","name","created","jobs":[...]}, ...]. [] when missing/corrupt."""
+    """groups.json from the jobs dir: [{"id","name","created","jobs":[...], optional "parent"}, ...]. [] when missing/corrupt.
+
+    "parent" (one nesting level) survives only when it names another group in
+    the file that is not itself nested; otherwise the key is dropped."""
     groups_file = jobs_dir / "groups.json"
     try:
         with open(groups_file) as f:
@@ -1340,13 +1343,30 @@ def read_groups(jobs_dir):
         return []
     if not isinstance(data, list):
         return []
-    return [
+    groups = [
         g for g in data
         if isinstance(g, dict)
         and g.get("id") and isinstance(g.get("id"), str)
         and g.get("name") and isinstance(g.get("name"), str)
         and isinstance(g.get("jobs"), list)
     ]
+    by_id = {g["id"]: g for g in groups}
+    invalid = []
+    for g in groups:
+        if "parent" not in g:
+            continue
+        parent = g["parent"]
+        if (
+            not parent
+            or not isinstance(parent, str)
+            or parent == g["id"]
+            or parent not in by_id
+            or isinstance(by_id[parent].get("parent"), str)
+        ):
+            invalid.append(g)
+    for g in invalid:
+        del g["parent"]
+    return groups
 
 
 def write_groups(jobs_dir, groups):
@@ -1358,18 +1378,35 @@ def write_groups(jobs_dir, groups):
     os.replace(tmp, path)
 
 
-def new_group(name, job_ids, now=None):
+def new_group(name, job_ids, now=None, parent=None):
     """A new job-group record with a short random id and a UTC created stamp."""
     now = now or datetime.now(timezone.utc)
     created = now.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.") + (
         f"{now.microsecond // 1000:03d}Z"
     )
-    return {
+    group = {
         "id": uuid.uuid4().hex[:8],
         "name": name,
         "created": created,
         "jobs": list(dict.fromkeys(job_ids)),
     }
+    if parent:
+        group["parent"] = parent
+    return group
+
+
+def prune_empty_groups(groups):
+    """Drop groups with no jobs and no child groups, repeatedly. -> (kept, dropped_ids)."""
+    kept = list(groups)
+    dropped = []
+    while True:
+        parents = {g.get("parent") for g in kept if g.get("parent")}
+        empty = [g for g in kept if not g.get("jobs") and g["id"] not in parents]
+        if not empty:
+            return kept, dropped
+        gone = {g["id"] for g in empty}
+        dropped.extend(g["id"] for g in empty)
+        kept = [g for g in kept if g["id"] not in gone]
 
 
 def read_roster():
