@@ -14899,15 +14899,36 @@ class Dashboard:
 
     def _group_id_at_cursor(self):
         """Group id when the cursor is on a group header or anywhere in its
-        indented block (members, a chain nested in it, that chain's steps)."""
+        indented block (members, a chain nested in it, that chain's steps);
+        the innermost group for rows inside a subgroup."""
         if not self.rows or not 0 <= self.cursor < len(self.rows):
             return None
-        for i in range(self.cursor, -1, -1):
+        at = self.rows[self.cursor]
+        if at.get("kind") == ROW_JOBGROUP_HEADER:
+            return at["group_id"]
+        want = at.get("indent") or 0
+        for i in range(self.cursor - 1, -1, -1):
+            if want == 0:
+                return None
             row = self.rows[i]
+            indent = row.get("indent") or 0
+            if indent >= want:
+                continue
             if row.get("kind") == ROW_JOBGROUP_HEADER:
                 return row["group_id"]
-            if not row.get("indent"):
-                return None
+            want = indent
+        return None
+
+    def _enclosing_group_id(self, index):
+        """Group id of the nearest header above row `index` with a smaller indent."""
+        indent = self.rows[index].get("indent") or 0
+        for i in range(index - 1, -1, -1):
+            row = self.rows[i]
+            if (
+                row.get("kind") == ROW_JOBGROUP_HEADER
+                and (row.get("indent") or 0) < indent
+            ):
+                return row["group_id"]
         return None
 
     def _section_id_at_cursor(self):
@@ -14940,7 +14961,9 @@ class Dashboard:
         return updated
 
     def _expand_group(self, gid):
-        self.expanded_groups = self.expanded_groups | {gid}
+        group = next((g for g in self.groups if g["id"] == gid), None)
+        parent = group.get("parent") if group else None
+        self.expanded_groups = self.expanded_groups | {gid} | ({parent} if parent else set())
         self._persist_expanded_groups()
 
     def _selected_job_ids(self):
@@ -14967,6 +14990,9 @@ class Dashboard:
         text), or remove them from their current group(s). With no
         groups to offer at all it goes straight to the new-group name
         prompt."""
+        row = self._group_under_cursor()
+        if row:
+            return self._action_nest_group(row)
         ids = self._selected_job_ids()
         if not ids:
             self.flash_msg = "No jobs selected"
@@ -14977,7 +15003,8 @@ class Dashboard:
             g["id"] for g in self.groups if idset & set(g["jobs"])
         }
         candidates = [
-            g for g in self.groups if not set(g["jobs"]) <= idset
+            g for g in self.groups
+            if not (g["jobs"] and set(g["jobs"]) <= idset)
         ]
         if not candidates and not source_gids:
             self._new_group_from_prompt(ids)
@@ -15014,15 +15041,13 @@ class Dashboard:
             return
 
         new_groups = []
-        dropped = set()
         for g in self.groups:
             remaining = [j for j in g["jobs"] if j not in idset]
             if isinstance(choice, dict) and g["id"] == choice["id"]:
                 remaining = remaining + ids
-            if remaining:
-                new_groups.append({**g, "jobs": remaining})
-            else:
-                dropped.add(g["id"])
+            new_groups.append({**g, "jobs": remaining})
+        new_groups, dropped = _helper.prune_empty_groups(new_groups)
+        dropped = set(dropped)
         try:
             new_groups = self._save_groups(new_groups)
         except OSError as exc:
