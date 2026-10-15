@@ -126,6 +126,50 @@ class StorageTests(unittest.TestCase):
         helper.write_groups(self.dir, [group("g1", "A", [])])
         self.assertEqual(helper.read_jobs(self.dir), [])
 
+    def test_parent_round_trip(self):
+        groups = [
+            group("a", "A", ["x"]),
+            {**group("b", "B", ["y"]), "parent": "a"},
+        ]
+        helper.write_groups(self.dir, groups)
+        self.assertEqual(helper.read_groups(self.dir), groups)
+
+    def test_invalid_parents_stripped(self):
+        a = group("a", "A", [])
+        raw = [
+            a,
+            {**group("b", "B", []), "parent": "a"},
+            {**group("c", "C", []), "parent": "zz"},
+            {**group("d", "D", []), "parent": "d"},
+            {**group("e", "E", []), "parent": "b"},
+            {**group("f", "F", []), "parent": ""},
+            {**group("g", "G", []), "parent": 7},
+        ]
+        (self.dir / "groups.json").write_text(json.dumps(raw))
+        got = {g["id"]: g.get("parent") for g in helper.read_groups(self.dir)}
+        self.assertEqual(got, {
+            "a": None, "b": "a", "c": None, "d": None,
+            "e": None, "f": None, "g": None,
+        })
+        self.assertTrue(all(
+            "parent" not in g or g["id"] == "b"
+            for g in helper.read_groups(self.dir)
+        ))
+
+    def test_new_group_parent(self):
+        self.assertNotIn("parent", helper.new_group("N", []))
+        self.assertEqual(helper.new_group("N", [], parent="a")["parent"], "a")
+
+    def test_prune_empty_groups(self):
+        a = group("a", "A", [])
+        b = {**group("b", "B", []), "parent": "a"}
+        kept, dropped = helper.prune_empty_groups([a, b])
+        self.assertEqual((kept, sorted(dropped)), ([], ["a", "b"]))
+        b = {**group("b", "B", ["x"]), "parent": "a"}
+        kept, dropped = helper.prune_empty_groups([a, b])
+        self.assertEqual((kept, dropped), ([a, b], []))
+        self.assertEqual(helper.prune_empty_groups([a]), ([], ["a"]))
+
 
 class FoldTests(unittest.TestCase):
     def test_collapsed_group_header_at_first_member(self):
@@ -1636,7 +1680,8 @@ class AddToGroupTests(TempJobsBase):
     def pick_returns(self, value):
         seen = {}
 
-        def fake(title, groups, allow_remove=False, names=(), allow_new=False):
+        def fake(title, groups, allow_remove=False, names=(), allow_new=False,
+                 remove_label=None):
             seen.update(
                 title=title, groups=groups, allow_remove=allow_remove,
                 names=list(names), allow_new=allow_new,
