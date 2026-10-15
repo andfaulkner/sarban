@@ -1217,9 +1217,33 @@ class ModalTests(unittest.TestCase):
         self.d._edit_and_launch.assert_not_called()
         self.assertEqual(self.d.flash_msg, "devin CLI not found")
 
+    def test_U_launches_fix_loop_for_whole_pr(self):
+        self.d._skills = lambda: ["fix-pr-loop"]
+        self.launch([ord("U"), ord("q")])
+        call = self.d._edit_and_launch.call_args
+        self.assertEqual(call.args[0], "Fix mfd#5 until clean — prompt")
+        self.assertEqual(call.kwargs["backend"], "claude")
+        self.assertTrue(call.kwargs["initial"].startswith("[FIX] /fix-pr-loop "))
+        self.assertTrue(call.kwargs["initial"].endswith(URL))
+        self.assertTrue(call.kwargs["name"].startswith("Fix-loop mfd#5"))
+        self.assertEqual(call.kwargs["link_pr_url"], URL)
+        self.assertIsNotNone(self.seen_backdrop[0])
+        self.assertIsNone(self.d._editor_backdrop)
+
+    def test_U_devin_when_skill_not_on_claude_path(self):
+        self.d._skills = lambda: []
+        with mock.patch.object(dash.shutil, "which", return_value=None):
+            self.launch([ord("U"), ord("q")])
+        self.d._edit_and_launch.assert_not_called()
+        self.assertIn("devin CLI not found", self.d.flash_msg)
+        self.d._skills = lambda: []
+        with mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"):
+            self.launch([ord("U"), ord("q")])
+        self.assertEqual(self.d._edit_and_launch.call_args.kwargs["backend"], "devin")
+
     def test_footer_lists_dispatch_keys(self):
         self.run_modal([ord("q")], size=(40, 160))
-        self.assertIn("F=fix job  D=Devin", self.drawn())
+        self.assertIn("F=fix job  D=Devin  U=fix loop", self.drawn())
 
     def test_backdrop_cleared_on_dispatch_exception(self):
         self.d._edit_and_launch = mock.Mock(side_effect=RuntimeError("boom"))

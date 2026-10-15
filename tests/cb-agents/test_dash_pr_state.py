@@ -750,6 +750,16 @@ class LoopFixActionTests(unittest.TestCase):
             self.assertTrue(name.startswith("Fix-loop mfd#"))
             self.assertEqual(kw, {"link_pr_url": prompt.split()[-1], "open_after": False})
 
+    def test_devin_variant_forces_devin_backend(self):
+        d = self.d
+        d._skills = lambda: ["fix-pr-loop"]
+        d.cursor = row_index(d, dash.ROW_PR, url=self.P1)
+        d._action_pr_fix_loop(devin=True)
+        self.assertEqual(self.edited[0][1]["backend"], "devin")
+
+    def test_buttons_end_with_loop(self):
+        self.assertEqual(dash.JOB_PR_BUTTONS[-1], ("U loop", "_action_pr_fix_loop"))
+
     def test_stops_on_devin_launch_failure(self):
         d = self.d
         d._confirm = lambda *a, **k: True

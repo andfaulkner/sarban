@@ -171,7 +171,7 @@ class ButtonSpanTests(unittest.TestCase):
         spans = dash.job_pr_button_spans(job_pr_row(), 120)
         self.assertEqual(
             [m for *_, m in spans],
-            ["_action_pr_diff", "_action_pr_review", "_action_pr_fix"],
+            ["_action_pr_diff", "_action_pr_review", "_action_pr_fix", "_action_pr_fix_loop"],
         )
         self.assertEqual(spans[-1][1], 119)
         for (_, a1, _m), (b0, _b1, _n) in zip(spans, spans[1:]):
@@ -220,7 +220,7 @@ class MouseTests(unittest.TestCase):
         click = dash.curses.BUTTON1_CLICKED
         y = dash.JOBS_LAYOUT.rows_y
         spans = dash.job_pr_button_spans(row, 120)
-        names = ("_action_pr_diff", "_action_pr_review", "_action_pr_fix")
+        names = ("_action_pr_diff", "_action_pr_review", "_action_pr_fix", "_action_pr_fix_loop")
         for (x0, x1, method), name in zip(spans, names):
             self.assertEqual(method, name)
             with mock.patch.object(d, name) as hit, \
