@@ -1,0 +1,6 @@
+[
+  {"id": "a-done", "backend": "devin", "name": "Finished job", "state": "done", "effectiveState": "idle", "lastOutputAt": "2026-10-15T17:00:00Z", "updatedAt": "2026-10-15T17:00:00Z", "createdAt": "2026-10-14T00:00:00Z", "category": "REVIEW"},
+  {"id": "a-idle", "backend": "claude", "name": "Idle job", "state": "open", "effectiveState": "idle", "lastOutputAt": "2026-10-14T10:00:00Z", "updatedAt": "2026-10-14T10:00:00Z", "createdAt": "2026-10-13T00:00:00Z", "category": "DEV"},
+  {"id": "a-working", "backend": "devin", "name": "Busy job", "state": "open", "effectiveState": "working", "lastOutputAt": "2026-10-15T19:00:00Z", "updatedAt": "2026-10-15T19:00:00Z", "createdAt": "2026-10-15T00:00:00Z", "category": "DEV"},
+  {"id": "a-old", "backend": "claude", "name": "Old error", "state": "error", "effectiveState": "idle", "lastOutputAt": "2026-10-01T10:00:00Z", "updatedAt": "2026-10-01T10:00:00Z", "createdAt": "2026-10-01T00:00:00Z", "category": "DEV"}
+]
