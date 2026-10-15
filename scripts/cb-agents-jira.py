@@ -1573,10 +1573,25 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
         columns.append({
             "id": col["id"], "title": col["title"], "cards": cards, "collapsed": is_collapsed,
         })
+    ticket_groups = []
+    if sort_mode == "group":
+        for group in sorted(groups, key=lambda g: g["name"].lower()):
+            gid = group["id"]
+            members = [c for col in columns for c in col["cards"] if c["group_id"] == gid]
+            if not members:
+                continue
+            members.sort(key=lambda c: -(c.get("tier") or 0))
+            for card in members:
+                card["in_group_section"] = True
+            ticket_groups.append({
+                "id": gid, "pref_id": "group/" + gid, "name": group["name"], "cards": members,
+                "collapsed": ("group/" + gid) in collapsed,
+            })
     return {
         "columns": columns,
         "counts": {cid: len(cards) for cid, cards in by_col.items()},
         "total": total,
+        "ticket_groups": ticket_groups,
     }
 
 
@@ -1795,8 +1810,11 @@ def _make_group(gid, pref_id, title, cards, folded, now, stale_days):
 def build_groups(board, now=None, stale_days=JIRA_STALE_DAYS):
     now = _now_value(now)
     groups = []
+    for tg in board.get("ticket_groups") or []:
+        groups.append(_make_group(tg["pref_id"], tg["pref_id"], "▣ " + tg["name"], tg["cards"],
+                                  bool(tg.get("collapsed")), now, stale_days))
     for col in board["columns"]:
-        cards = col["cards"]
+        cards = [c for c in col["cards"] if not c.get("in_group_section")]
         if not cards:
             continue
         folded = bool(col.get("collapsed"))
@@ -1920,7 +1938,7 @@ def summary_split(card, width, wrap=False):
     if card.get("watched") and not card.get("mine"):
         who = first_name((card.get("assignee") or {}).get("displayName")) or "unassigned"
         mandatory.append((" @" + who, "watch"))
-    if card.get("group"):
+    if card.get("group") and not card.get("in_group_section"):
         mandatory.append((" ▣ " + _truncate_cells(card["group"], GROUP_TAG_W)[0], "muted"))
     room = max(0, width - sum(text_width(t) for t, _ in mandatory))
     shown, remainder = _truncate_cells(summary, room)
@@ -1930,7 +1948,8 @@ def summary_split(card, width, wrap=False):
             shown, remainder = summary[:cut].rstrip(), summary[cut:].lstrip()
     segments = [(shown, "")] + mandatory
     used = text_width(shown) + sum(text_width(t) for t, _ in mandatory)
-    if not remainder and card.get("col") == "blocked" and card.get("status"):
+    if (not remainder and card.get("status")
+            and (card.get("in_group_section") or card.get("col") == "blocked")):
         text = " · " + card["status"]
         if used + text_width(text) <= width:
             segments.append((text, "muted"))
@@ -2050,9 +2069,9 @@ def _summary_need(card):
     if card.get("watched") and not card.get("mine"):
         who = first_name((card.get("assignee") or {}).get("displayName")) or "unassigned"
         need += text_width(" @" + who)
-    if card.get("group"):
+    if card.get("group") and not card.get("in_group_section"):
         need += text_width(" ▣ " + _truncate_cells(card["group"], GROUP_TAG_W)[0])
-    if card.get("col") == "blocked" and card.get("status"):
+    if card.get("status") and (card.get("in_group_section") or card.get("col") == "blocked"):
         need += text_width(" · " + card["status"])
     return need
 
