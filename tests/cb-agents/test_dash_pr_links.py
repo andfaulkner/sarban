@@ -380,6 +380,31 @@ class JobPrRowTests(unittest.TestCase):
         self.assertIn("MF#234", plain)
         self.assertIn("Folio fix", plain)
 
+    def test_parts_hang_under_name_column(self):
+        kids = self.rows(expanded_job_prs={"a"})[1:]
+        self.assertEqual(
+            dash.job_pr_row_parts(kids[0], 120, name_x=61)[0], " " * 59 + "├ "
+        )
+        self.assertEqual(
+            dash.job_pr_row_parts(kids[0], 70, name_x=61)[0], "     ├ "
+        )
+        nested = dict(kids[0], indent=1)
+        self.assertEqual(
+            dash.job_pr_row_parts(nested, 70, name_x=61)[0], "    " + "     ├ "
+        )
+
+    def test_plain_render_aligns_pr_under_name(self):
+        rows = self.rows(expanded_job_prs={"a"})
+        parent, kid = rows[0], rows[1]
+        for kw in ({}, {"hidden": {"id", "category"}}):
+            plain_parent = dash.format_row_plain(parent, **kw)
+            plain_kid = dash.format_row_plain(kid, **kw)
+            self.assertEqual(
+                plain_kid.index("├"),
+                dash.display_width(plain_parent)
+                - dash.display_width(parent["name"]) - 2,
+            )
+
     def test_transcript_source_glyph_only(self):
         rows = dash.prepare_rows(
             [job("a", "alpha")], {}, set(), pr_links={"a": [self.U1]},
@@ -389,6 +414,45 @@ class JobPrRowTests(unittest.TestCase):
         plain = dash.format_row_plain(rows[1])
         self.assertIn("MF#234~", plain)
         self.assertNotIn("~transcript", plain)
+
+
+class JobPrDrawTests(unittest.TestCase):
+    U1 = url("mfd-folio", 234)
+
+    def setUp(self):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.Mock()
+        d.scr.getmaxyx.return_value = (40, 120)
+        d.hidden_columns = set()
+        d.group_idx = 0
+        d.group_clustering = True
+        d.zombie_mode = False
+        d.expanded_names = set()
+        d.show_full_name = False
+        self.writes = []
+        d._safe_addstr = lambda y, x, text, attr=0: self.writes.append((y, x, text))
+        self.d = d
+
+    def draw_case(self, parent, kid):
+        name_x = self.d._name_geometry(parent, 120)[0]
+        self.writes.clear()
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            self.d._draw_row(0, 120, kid, False, False)
+        self.assertEqual(self.writes[0], (0, 0, " " * (name_x - 2) + "├ "))
+        self.assertEqual(self.writes[1][1], name_x)
+        self.assertEqual(self.writes[1][2], kid["name"])
+        return name_x
+
+    def test_pr_hangs_under_name_column(self):
+        rows = dash.prepare_rows(
+            [job("a", "alpha")], {}, set(), pr_links={"a": [self.U1]},
+            pr_abbrevs={"mfd-folio": "MF"}, expanded_job_prs={"a"},
+        )
+        parent, kid = rows[0], rows[1]
+        flat_x = self.draw_case(parent, kid)
+        member = {"kind": dash.ROW_JOBGROUP_MEMBER, "indent": 1}
+        grouped_x = self.draw_case(dict(parent, **member), dict(kid, **member))
+        self.assertEqual(grouped_x, flat_x + 4)
 
 
 def enriched(jid, name="job", state="done"):
