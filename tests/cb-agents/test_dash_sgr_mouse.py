@@ -8,6 +8,7 @@ import importlib.util
 import io
 import json
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -189,10 +190,10 @@ class SgrClickEndToEnd(unittest.TestCase):
 
     @staticmethod
     def click(d, col):
-        hf_send = ["ht", "send", "--raw", "--wait-idle", "700ms",
-                   "--timeout", "15s", d.sid, PRESS_RELEASE % (col, col)]
-        import subprocess
-        subprocess.run(hf_send, check=True, capture_output=True)
+        subprocess.run(
+            ["ht", "send", "--raw", "--wait-idle", "700ms", "--timeout", "15s",
+             d.sid, PRESS_RELEASE % (col, col)],
+            check=True, capture_output=True)
 
 
 if __name__ == "__main__":
