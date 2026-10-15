@@ -307,7 +307,6 @@ class ReplyTests(unittest.TestCase):
         p.start()
         self.addCleanup(p.stop)
         self.d = base.make_dash(dash.TAB_PRS)
-        self.st = mock.Mock()
         self.st = dash.SimpleNamespace(
             pr=pr_row(), channel_id="C0123ABCD", ts=THREAD_TS, channel="eng-reviews",
             messages=msgs(), names={}, lines=[], wrapped_w=5, scroll=0, follow_end=False,
