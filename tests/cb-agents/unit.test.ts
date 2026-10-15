@@ -1752,6 +1752,14 @@ spec.loader.exec_module(mod)
 class FakeScr:
     def __init__(self, keys): self.keys = list(keys)
     def getch(self): return self.keys.pop(0)
+def bind_sgr_input(d):
+    d._sgr_pending = ()
+    d._esc_pending = None
+    d._sgr_last_click = (0.0, -1, -1)
+    d.parse_sgr_mouse = mod.Dashboard.parse_sgr_mouse
+    for n in ("_burst_codes", "_deliver_sgr_mouse", "_sgr_bstate"):
+        setattr(d, n, types.MethodType(getattr(mod.Dashboard, n), d))
+
 fake = types.SimpleNamespace(scr=FakeScr([ord("q"), 3]))
 fake._getch = types.MethodType(mod.Dashboard._getch, fake)
 bind_sgr_input(fake)
@@ -2735,6 +2743,14 @@ class FakeScr:
     def nodelay(self, *_): pass
     def timeout(self, *_): pass
     def getmaxyx(self): return (30, 100)
+
+def bind_sgr_input(d):
+    d._sgr_pending = ()
+    d._esc_pending = None
+    d._sgr_last_click = (0.0, -1, -1)
+    d.parse_sgr_mouse = mod.Dashboard.parse_sgr_mouse
+    for n in ("_burst_codes", "_deliver_sgr_mouse", "_sgr_bstate"):
+        setattr(d, n, types.MethodType(getattr(mod.Dashboard, n), d))
 
 def run_editor(keys, multiline=True, initial=""):
     """Returns (result, flashes) - flashes is every flash_msg seen at draw time."""
