@@ -645,6 +645,69 @@ class OpenPrsTests(unittest.TestCase):
         opener.assert_called_once_with([FOLIO, CORE])
 
 
+class JiraFixLoopTests(unittest.TestCase):
+    def setUp(self):
+        self.d = at(make_dash(), "PAYM-2")
+        d = self.d
+        d._skills = lambda: ["fix-pr-loop"]
+        self.edited = []
+        d._edit_and_launch = lambda *a, **k: self.edited.append((a, k))
+        for p in (
+            mock.patch.object(dash._helper, "load_categories", return_value=["FIX"]),
+            mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_no_card(self):
+        self.d._jira_cursor_card = lambda: None
+        self.d._action_jira_fix_loop()
+        self.assertEqual(self.d.flash_msg, "Select a ticket first")
+
+    def test_no_linked_prs(self):
+        d = at(self.d, "PAYM-1")
+        d._handle_jira_key(ord("U"))
+        self.assertEqual(d.flash_msg, "No PRs linked to PAYM-1")
+        self.assertEqual(self.edited, [])
+
+    def test_one_pr_launches_claude(self):
+        self.d._handle_jira_key(ord("U"))
+        (label,), kw = self.edited[0]
+        self.assertEqual(kw["backend"], "claude")
+        self.assertEqual(kw["initial"], f"[FIX] /fix-pr-loop {FOLIO}")
+        self.assertTrue(kw["name"].startswith("Fix-loop"))
+        self.assertEqual(kw["link_pr_url"], FOLIO)
+        self.assertEqual(kw["link_jira_key"], "PAYM-2")
+
+    def test_devin_variant(self):
+        self.d._action_jira_fix_loop(devin=True)
+        self.assertEqual(self.edited[0][1]["backend"], "devin")
+
+    def test_several_prs_use_picker(self):
+        prs = default_prs()
+        prs["mine"][0]["title"] = "PAYM-2 and PAYM-5"
+        d = at(make_dash(prs=prs), "PAYM-2")
+        d._skills = lambda: ["fix-pr-loop"]
+        d._edit_and_launch = lambda *a, **k: self.edited.append((a, k))
+        d.selected = set()
+        d.jira_links["PAYM-2"]["prs"] = [(FOLIO, "a"), (CORE, "b")]
+        pick = mock.Mock(side_effect=lambda title, items, **k: items[1])
+        d._fuzzy_pick = pick
+        d._action_jira_fix_loop()
+        pick.assert_called_once()
+        self.assertEqual(self.edited[0][1]["link_pr_url"], CORE)
+        self.edited.clear()
+        d._fuzzy_pick = lambda *a, **k: None
+        d._action_jira_fix_loop()
+        self.assertEqual(self.edited, [])
+
+    def test_menu_entries(self):
+        es = dash.jira_action_entries({"key": "PAYM-1"}, 0)
+        fl = [e for e in es if e[2] == "_action_jira_fix_loop"]
+        self.assertEqual([e[3] for e in fl], [(), (True,)])
+        self.assertEqual(fl[0][1], "U")
+
+
 class JumpTests(unittest.TestCase):
     def test_jump_filters_jobs_and_returns(self):
         d = at(make_dash(), "PAYM-5")
