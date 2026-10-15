@@ -542,7 +542,7 @@ class LaunchTests(unittest.TestCase):
         d._edit_and_launch("L", link_jira_key="PAYM-2")
         d._launch_job.assert_called_once_with(
             "PAYM-2", "Implement PAYM-2: x", "Implement PAYM-2: x\n\nbody",
-            group_id=None, link_pr_url=None, link_jira_key="PAYM-2")
+            group_id=None, link_pr_url=None, link_jira_key="PAYM-2", model="", effort="")
 
 
 class LinkJobTests(unittest.TestCase):

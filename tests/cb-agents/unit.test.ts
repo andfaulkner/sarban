@@ -855,7 +855,7 @@ describe("cb bg", () => {
     const { execaSync } = await import("execa");
     const result = execaSync("bash", [CB_BG, "--devin", "--dry-run", "WCAG", "Audit", "prompt text"]);
     expect(result.stdout).toContain("backend: devin");
-    expect(result.stdout).toContain("--permission-mode dangerous -p \"## Task");
+    expect(result.stdout).toContain("--permission-mode dangerous --respect-workspace-trust false -p \"## Task");
     expect(result.stdout).toContain("agent name: [WCAG] Audit");
   });
 
