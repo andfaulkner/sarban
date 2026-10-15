@@ -3,6 +3,7 @@ import { detectStatus, isMFE } from './status.js';
 
 export async function snapshot() {
   const docker = new DockerClient();
+  await docker.assertReachable();
   const containers = await docker.listContainers();
 
   let running = 0, stopped = 0;
