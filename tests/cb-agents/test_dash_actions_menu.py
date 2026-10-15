@@ -50,6 +50,8 @@ class JobEntriesTests(unittest.TestCase):
             self.assertIn(want, ls)
         self.assertNotIn("Archive", ls)
         self.assertNotIn("Open linked PRs in browser", ls)
+        self.assertNotIn("Dispatch AI review of a linked PR…", ls)
+        self.assertNotIn("New fix job for a linked PR…", ls)
 
     def test_devin_job_resumes(self):
         ls = labels(dash.job_action_entries(job(backend="devin"), 0))
@@ -60,6 +62,8 @@ class JobEntriesTests(unittest.TestCase):
             job(state="done", prs=["https://x/pr/1"]), 0))
         self.assertIn("Archive", ls)
         self.assertIn("Open linked PRs in browser", ls)
+        self.assertIn("Dispatch AI review of a linked PR…", ls)
+        self.assertIn("New fix job for a linked PR…", ls)
         self.assertNotIn("Stop", ls)
 
     def test_chain_header(self):
@@ -88,13 +92,17 @@ class JobEntriesTests(unittest.TestCase):
                      "Dissolve group (jobs are kept)"):
             self.assertNotIn(gone, ls)
         self.assertIn("Toggle pin 📌", ls)
+        self.assertIn("Dispatch AI review…", ls)
+        self.assertIn("New fix job (checks & review comments)…", ls)
 
     def test_job_pr_row(self):
         row = {"kind": dash.ROW_JOB_PR, "id": "x", "name": "MF#1"}
         es = dash.job_action_entries(row, 0)
-        self.assertEqual(len(es), 4)
+        self.assertEqual(len(es), 6)
         self.assertEqual(es[0][3], (row,))
         self.assertEqual(es[1][2], "_action_pr_diff")
+        self.assertEqual(es[2][2], "_action_pr_review")
+        self.assertEqual(es[3][2], "_action_pr_fix")
 
     def test_bulk(self):
         ls = labels(dash.job_action_entries(job(), 2))
@@ -394,6 +402,13 @@ class KeyWiringTests(unittest.TestCase):
         d._action_menu = mock.Mock()
         d._handle_key(ord("."))
         d._action_menu.assert_called_once_with()
+
+    def test_jobs_review_and_fix_keys(self):
+        for key, method in ((ord("R"), "_action_pr_review"), (ord("F"), "_action_pr_fix")):
+            d = make_dash([job()])
+            setattr(d, method, mock.Mock())
+            d._handle_key(key)
+            getattr(d, method).assert_called_once_with()
 
     def test_prs_key(self):
         d = make_dash([pr()], tab=dash.TAB_PRS)
