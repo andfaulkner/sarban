@@ -1034,8 +1034,6 @@ class TestLaunchDevin(unittest.TestCase):
 
     def test_off_passes_override_model_on_argv(self):
         self.d.open_new_jobs = False
-        run = self._launch()
-        run.reset_mock()
         with mock.patch.object(dash.subprocess, "run",
                                return_value=self._done()) as run:
             self.d._launch_devin("FOO", "do it", model="swe-2")

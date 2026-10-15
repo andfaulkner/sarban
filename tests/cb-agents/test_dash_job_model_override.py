@@ -1,0 +1,170 @@
+#!/usr/bin/env python3
+"""Unit tests for the per-launch model override (Ctrl-O) in the
+cb-agents-dash prompt editor.
+
+Claude jobs get the model + effort picker; Devin sessions get a Devin
+model picker whose effort step bakes the level into the model slug.
+
+Run directly:  python3 tests/cb-agents/test_dash_job_model_override.py
+"""
+
+import importlib.util
+import unittest
+from pathlib import Path
+from unittest import mock
+
+SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
+
+_spec = importlib.util.spec_from_file_location(
+    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+)
+dash = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(dash)
+
+
+def _dash(keys=()):
+    d = dash.Dashboard.__new__(dash.Dashboard)
+    d.flash_msg = ""
+    d._paste_buf = None
+    d._ac_expand = True
+    d._draw_editor = lambda *a, **k: None
+    d._keylog = lambda *a, **k: None
+    d._editor_width = lambda: 40
+    d._read_escape_seq = lambda: ""
+    d._pop_kitty_keys = mock.Mock()
+    d._push_kitty_keys = mock.Mock()
+    d._disable_mouse = mock.Mock()
+    it = iter(keys)
+    d._getch = lambda: next(it)
+    return d
+
+
+def _run_editor(d):
+    with mock.patch.object(dash.curses, "curs_set"), \
+            mock.patch.object(dash.curses, "nonl"), \
+            mock.patch.object(dash.curses, "nl"), \
+            mock.patch.object(dash.curses, "mousemask"), \
+            mock.patch.object(dash.curses, "color_pair", return_value=0):
+        return d._edit_text("Prompt", multiline=True, editor_mode="normal")
+
+
+class TestCtrlO(unittest.TestCase):
+    def _setup(self, backend=None):
+        d = _dash([15, 13])
+        if backend is not None:
+            d._job_backend = backend
+        d._action_pick_job_devin_model = mock.Mock(
+            return_value="claude-opus-5-5-high")
+        d._action_pick_job_model_effort = mock.Mock(
+            return_value=("claude-sonnet-5-5", "high"))
+        return d
+
+    def test_ctrl_o_devin_backend_uses_devin_picker(self):
+        d = self._setup("devin")
+        d._job_effort_override = "low"
+        _run_editor(d)
+        d._action_pick_job_devin_model.assert_called_once()
+        d._action_pick_job_model_effort.assert_not_called()
+        self.assertEqual(d._job_model_override, "claude-opus-5-5-high")
+        self.assertEqual(d._job_effort_override, "")
+        self.assertTrue(d.flash_msg.startswith("Session override: Opus 5.5 High"))
+
+    def test_ctrl_o_claude_backend_uses_claude_picker(self):
+        for backend in ("claude", None):
+            with self.subTest(backend=backend):
+                d = self._setup(backend)
+                _run_editor(d)
+                d._action_pick_job_devin_model.assert_not_called()
+                d._action_pick_job_model_effort.assert_called_once()
+                self.assertEqual(d._job_model_override, "claude-sonnet-5-5")
+                self.assertEqual(d._job_effort_override, "high")
+
+    def test_ctrl_o_devin_cancel_keeps_overrides(self):
+        d = self._setup("devin")
+        d._action_pick_job_devin_model.return_value = None
+        d._job_model_override = "swe-2"
+        d._job_effort_override = ""
+        _run_editor(d)
+        self.assertEqual(d._job_model_override, "swe-2")
+        self.assertEqual(d._job_effort_override, "")
+        self.assertEqual(d.flash_msg, "")
+
+
+class TestDevinPickers(unittest.TestCase):
+    def test_fusion_routes_to_fusion_picker(self):
+        d = _dash()
+        d._model_picker = mock.Mock(
+            side_effect=lambda title, cur, apply, models: apply("fusion"))
+        d._fusion_picker = mock.Mock(return_value="fusion-x-sidekick-y")
+        with mock.patch.object(dash, "_get_devin_model", return_value=""):
+            self.assertEqual(d._action_pick_job_devin_model(),
+                             "fusion-x-sidekick-y")
+        title, _cur, _apply, models = d._model_picker.call_args[0]
+        self.assertEqual(title, "Devin model (one-time override)")
+        self.assertIs(models, dash.DEVIN_MODELS)
+
+    def test_cancel_returns_none(self):
+        d = _dash()
+        d._model_picker = mock.Mock()
+        with mock.patch.object(dash, "_get_devin_model", return_value=""):
+            self.assertIsNone(d._action_pick_job_devin_model())
+
+    def test_effort_picker_skips_unknown_family(self):
+        d = _dash()
+        d._fuzzy_pick = mock.Mock()
+        self.assertEqual(d._devin_effort_picker("swe-2"), "swe-2")
+        d._fuzzy_pick.assert_not_called()
+
+    def test_effort_picker_offers_default_and_ladder(self):
+        d = _dash()
+        d._fuzzy_pick = mock.Mock(
+            side_effect=lambda title, items, *a, **k: items[3])
+        self.assertEqual(d._devin_effort_picker("claude-opus-5.5"),
+                         "claude-opus-5-5-high")
+        items = d._fuzzy_pick.call_args[0][1]
+        self.assertEqual(items[0], ("claude-opus-5.5", "Default"))
+        self.assertEqual(len(items), 1 + len(dash.FUSION_EFFORTS))
+        self.assertFalse(any(mid.endswith("-fast") for mid, _ in items))
+
+    def test_effort_picker_cancel(self):
+        d = _dash()
+        d._fuzzy_pick = mock.Mock(return_value=None)
+        self.assertIsNone(d._devin_effort_picker("claude-opus-5.5"))
+
+    def test_effort_picker_label_renders(self):
+        d = _dash()
+        d._fuzzy_pick = mock.Mock(return_value=None)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._devin_effort_picker("claude-opus-5.5")
+            items, label = d._fuzzy_pick.call_args[0][1:3]
+            segs = label(items[3])
+        self.assertEqual(segs[0][0].strip(), "High")
+        self.assertIn("claude-opus-5-5-high", segs[1][0])
+
+
+class TestDisplayName(unittest.TestCase):
+    def test_model_display_name_effort_uid(self):
+        f = dash.model_display_name
+        self.assertEqual(f("claude-opus-5-5-high"), "Opus 5.5 High")
+        self.assertEqual(f("claude-opus-5-5"), "Opus 5.5")
+        self.assertEqual(f("claude-opus-4-6"), "Opus 4.6")
+        self.assertEqual(
+            f("fusion-claude-opus-5-5-high-sidekick-swe-2-medium"),
+            "Fusion (Opus 5.5 High + SWE-2)")
+
+
+class TestEditAndLaunchBackend(unittest.TestCase):
+    def test_edit_and_launch_records_backend(self):
+        d = _dash()
+        d._edit_text = mock.Mock(return_value=None)
+        d._group_id_at_cursor = mock.Mock(return_value=None)
+        d._pr_group_url = mock.Mock(return_value=None)
+        with mock.patch.object(dash, "load_prompt_history", return_value=[]):
+            d._edit_and_launch("x", backend="devin")
+            self.assertEqual(d._job_backend, "devin")
+            d._edit_and_launch("x")
+            self.assertEqual(d._job_backend, "claude")
+
+
+if __name__ == "__main__":
+    unittest.main()
