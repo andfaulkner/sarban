@@ -394,7 +394,10 @@ class JobPrRowTests(unittest.TestCase):
         )
 
     def test_plain_render_aligns_pr_under_name(self):
-        rows = self.rows(expanded_job_prs={"a"})
+        rows = dash.prepare_rows(
+            [job("jobaaaa1", "alpha")], {}, set(), pr_links={"jobaaaa1": [self.U1]},
+            pr_abbrevs={"mfd-folio": "MF"}, expanded_job_prs={"jobaaaa1"},
+        )
         parent, kid = rows[0], rows[1]
         for kw in ({}, {"hidden": {"id", "category"}}):
             plain_parent = dash.format_row_plain(parent, **kw)
@@ -445,8 +448,8 @@ class JobPrDrawTests(unittest.TestCase):
 
     def test_pr_hangs_under_name_column(self):
         rows = dash.prepare_rows(
-            [job("a", "alpha")], {}, set(), pr_links={"a": [self.U1]},
-            pr_abbrevs={"mfd-folio": "MF"}, expanded_job_prs={"a"},
+            [job("jobaaaa1", "alpha")], {}, set(), pr_links={"jobaaaa1": [self.U1]},
+            pr_abbrevs={"mfd-folio": "MF"}, expanded_job_prs={"jobaaaa1"},
         )
         parent, kid = rows[0], rows[1]
         flat_x = self.draw_case(parent, kid)
