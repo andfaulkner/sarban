@@ -281,6 +281,17 @@ class ModalTests(unittest.TestCase):
         for needle in ("💬 mfd#5", "Reply", "Type a reply", "r=refresh", "u1 · ", "@u2"):
             self.assertIn(needle, out)
 
+    def test_reply_box_borders_line_up(self):
+        self.run_modal([ord("q")])
+        h, w = self.d.scr.getmaxyx()
+        by_row = {}
+        for c in self.d.scr.addnstr.call_args_list:
+            y, x, text = c.args[0], c.args[1], str(c.args[2])
+            by_row[y] = max(by_row.get(y, 0), x + dash.display_width(text))
+        self.assertEqual(by_row[h - 4], w - 1)
+        self.assertEqual(by_row[h - 3], w - 1)
+        self.assertEqual(by_row[h - 2], w - 1)
+
     def test_open_refresh_copy(self):
         with mock.patch.object(dash, "open_urls") as op, \
                 mock.patch.object(dash, "_copy_to_clipboard", return_value=True):

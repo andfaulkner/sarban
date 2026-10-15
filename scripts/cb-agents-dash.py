@@ -6003,6 +6003,8 @@ def _slack_token_plain(body, names):
         return "#" + (label or target[1:])
     if target.startswith("!subteam^"):
         return label if label.startswith("@") else "@" + (label or "group")
+    if target.startswith("!date^"):
+        return label or target
     if target.startswith("!"):
         return "@" + (label or target[1:])
     return f"{label} ({target})" if label else target
@@ -19838,7 +19840,7 @@ class Dashboard:
         if h >= 12:
             inner = max(0, w - 3)
             border = curses.A_DIM
-            top = "╭─ Reply " + "─" * max(0, inner - 9) + "╮"
+            top = "╭─ Reply " + "─" * max(0, inner - 8) + "╮"
             self._safe_addstr(h - 4, 0, fit_cells(top, w - 1), border)
             self._safe_addstr(h - 3, 0, "│ > ", border)
             hint = fit_cells("Type a reply… (Enter or a)", max(0, inner - 3))
