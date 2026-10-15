@@ -12100,6 +12100,10 @@ class Dashboard:
             self._action_link_pr()
         elif ch == ord("P"):
             self._action_open_job_prs()
+        elif ch == ord("R"):
+            self._action_pr_review()
+        elif ch == ord("F"):
+            self._action_pr_fix()
         elif ch in (ord("n"), 14):
             self._action_new_devin()
         elif ch in (ord("N"), KEY_NEW_CLAUDE):
@@ -12323,7 +12327,14 @@ class Dashboard:
             return
         row = self.rows[ri]
         if row["kind"] == ROW_JOB_PR:
-            self._open_job_pr(row)
+            spans = job_pr_button_spans(row, w, self._name_geometry(row, w)[0])
+            method = next(
+                (m for x0, x1, m in spans if my == y and x0 <= mx < x1), None
+            )
+            if method:
+                getattr(self, method)()
+            else:
+                self._open_job_pr(row)
         elif (
             row["kind"] in JOB_ROW_KINDS and row.get("prs")
             and self._x_in_prs_cell(row, mx)
@@ -13627,10 +13638,18 @@ class Dashboard:
                 "c=current  t=pin  +/-=tier  O=to-review  R=review  n=fix  "
                 "y=copy  e/E=jobs  L=link job  /=filter  r=re-fetch  ?=help  q=quit"
             )
+        elif (
+            self.rows and self.cursor < len(self.rows)
+            and self.rows[self.cursor]["kind"] == ROW_JOB_PR
+        ):
+            foot = (
+                " ↑/↓=nav  Enter/click=open PR  d/v=diff  R=review  F=fix  L=unlink  "
+                "←=collapse  .=actions  ?=help  q=quit"
+            )
         else:
             foot = (
                 " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=devin  ^⌥n=claude  "
-                "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  K=stop  "
+                "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
                 "x=delete  r=refresh  ?=help  q=quit"
             )
         self._safe_addstr(
@@ -13658,7 +13677,9 @@ class Dashboard:
 
         if kind == ROW_JOB_PR:
             name_x, _ = self._name_geometry(row, w)
-            prefix, label, title = job_pr_row_parts(row, w, name_x)
+            spans = job_pr_button_spans(row, w, name_x)
+            reserve = (w - spans[0][0]) if spans else 0
+            prefix, label, title = job_pr_row_parts(row, w, name_x, reserve)
             base = curses.A_REVERSE if is_cursor else 0
             suggested = curses.A_DIM if row.get("source") == "jira" else 0
             x = 0
@@ -17126,6 +17147,9 @@ class Dashboard:
         ("PR links", [
             ("L", "Link the selected job(s) to a PR: fuzzy picker (✓ = linked, Enter toggles); paste a PR URL to link one outside the list"),
             ("P", "Open every PR linked to the job under the cursor"),
+            ("R (PR row / pr: group / job with linked PRs)", "Dispatch an AI review job for that PR (/review-pr if installed, else /cb:review) — confirms first; a job with several linked PRs asks which"),
+            ("F (same rows)", "New job to fix that PR's failing checks and review comments (/fix-pr-checks if installed, else /cb:address-review): prompt editor pre-filled, job linked to the PR (category FIX when registered)"),
+            ("click [± diff] / [R review] / [F fix]", "Buttons at the right of an expanded PR row — same as d / R / F"),
             ("", "PRs column: how many PRs are linked; MF#234-style labels show once expanded"),
             ("e / click PRs cell", "Expand / collapse the job's linked PRs below it"),
             ("Enter / click (on a PR row)", "Open that PR in the browser"),
