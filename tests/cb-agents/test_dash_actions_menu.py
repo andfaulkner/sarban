@@ -209,7 +209,7 @@ class JiraEntriesTests(unittest.TestCase):
 
     def test_no_card_only_board_level_entries(self):
         self.assertEqual(
-            [e[1] for e in dash.jira_action_entries(None, 0)], ["W", "F", "r", "R", "S"])
+            [e[1] for e in dash.jira_action_entries(None, 0)], ["W", "F", "r", "R", "b", "g", "S"])
 
     def test_keys_cover_every_handled_action_key(self):
         source = inspect.getsource(dash.Dashboard._handle_jira_key)
