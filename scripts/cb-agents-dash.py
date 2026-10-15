@@ -6682,10 +6682,10 @@ def pr_diff_button_span(row, width, selected=False):
         return None
     parts = pr_row_parts(row, width, selected)
     title = parts[-1]
-    lead = 3 if title.startswith("💬 ") else 0
-    if not title[len(title[:lead]):].startswith(PR_DIFF_GLYPH):
+    thread_prefix = "💬 " if title.startswith("💬 ") else ""
+    if not title[len(thread_prefix):].startswith(PR_DIFF_GLYPH):
         return None
-    x0 = sum(display_width(p) for p in parts[:-1]) + lead
+    x0 = sum(display_width(p) for p in parts[:-1]) + display_width(thread_prefix)
     return x0, x0 + 2
 
 
