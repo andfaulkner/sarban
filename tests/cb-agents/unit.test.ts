@@ -1754,6 +1754,7 @@ class FakeScr:
     def getch(self): return self.keys.pop(0)
 fake = types.SimpleNamespace(scr=FakeScr([ord("q"), 3]))
 fake._getch = types.MethodType(mod.Dashboard._getch, fake)
+bind_sgr_input(fake)
 print("PASSTHRU=" + str(fake._getch() == ord("q")))
 try:
     fake._getch(); print("ETX=no-raise")
@@ -2740,6 +2741,7 @@ def run_editor(keys, multiline=True, initial=""):
     d = types.SimpleNamespace(scr=FakeScr(keys), flash_msg="")
     flashes = []
     d._getch = types.MethodType(mod.Dashboard._getch, d)
+    bind_sgr_input(d)
     d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
     d._draw_editor = lambda *a, **k: flashes.append(d.flash_msg)
     d._keylog = lambda *a, **k: None
@@ -2855,6 +2857,7 @@ class WideScr(FakeScr):
 def run_wide(keys):
     d = types.SimpleNamespace(scr=WideScr(keys), flash_msg="")
     d._getch = types.MethodType(mod.Dashboard._getch, d)
+    bind_sgr_input(d)
     d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
     d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
     d._draw_editor = lambda *a, **k: None
@@ -2929,6 +2932,7 @@ def run_ac(keys):
     popups = []
     d._skills = lambda: skills
     d._getch = types.MethodType(mod.Dashboard._getch, d)
+    bind_sgr_input(d)
     d._read_escape_seq = types.MethodType(mod.Dashboard._read_escape_seq, d)
     d._editor_width = types.MethodType(mod.Dashboard._editor_width, d)
     d._draw_editor = lambda *a, **k: popups.append(d._ac)
