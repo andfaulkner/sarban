@@ -6592,6 +6592,17 @@ def pr_row_parts(row, width, selected=False):
     return prefix, state, checks, repo, num, age, author, title
 
 
+def pr_thread_button_span(row, width, selected=False):
+    """(x0, x1) cells of the 💬 button on a PR row, or None."""
+    if row.get("kind") != ROW_PR or not row.get("slack_permalink"):
+        return None
+    parts = pr_row_parts(row, width, selected)
+    if not parts[-1].startswith("💬"):
+        return None
+    x0 = sum(display_width(p) for p in parts[:-1])
+    return x0, x0 + 2
+
+
 PR_JOB_SOURCE_NOTE = {"jira": " ?suggested", "transcript": " ~transcript"}
 
 
@@ -7435,6 +7446,7 @@ def pr_action_entries(row, targets):
             ("Unlink job from this PR", "L", "_action_pr_link_job", ()),
             ("New fix job for the PR…", "n", "_action_pr_fix", ()),
             ("Open the PR's Slack thread", "s", "_action_pr_open_slack", ()),
+            ("View the PR's Slack thread & reply…", "", "_action_pr_thread", ()),
             ("Collapse back to the PR", "←", "_collapse_pr_at_cursor", ()),
         ]
     if not targets:
@@ -7442,6 +7454,7 @@ def pr_action_entries(row, targets):
     entries = [("Open in browser", "Enter / o", "_action_pr_open", ())]
     if any(t.get("slack_permalink") for t in targets):
         entries.append(("Open Slack review thread", "s", "_action_pr_open_slack", ()))
+        entries.append(("View Slack thread & reply…", "v", "_action_pr_thread", ()))
     if any(not t.get("is_issue") for t in targets):
         entries.append(("Dispatch AI review…", "R", "_action_pr_review", ()))
         entries.append(("New fix job…", "n", "_action_pr_fix", ()))
@@ -13991,7 +14004,7 @@ class Dashboard:
         region that grows with the buffer (capped at MAX_EDIT_LINES, then
         scrolls to keep the cursor line visible).
         """
-        self.draw(flush=False)
+        (getattr(self, "_editor_backdrop", None) or self.draw)(flush=False)
         h, w = self.scr.getmaxyx()
         tag_text = f" -- {mode_tag} -- " if mode_tag else ""
         tag_attr = curses.A_BOLD | curses.color_pair(
