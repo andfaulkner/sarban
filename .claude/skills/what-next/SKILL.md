@@ -1,265 +1,291 @@
 ---
 name: what-next
 description: >
-  Figure out what the user should work on next by aggregating signals from their
-  local repos, GitHub PRs (authored and review-requested), Slack mentions and
-  active threads, Jira tickets (assigned or referencing them), upcoming Google
-  Calendar events, and recent Confluence activity. Produces a comprehensive
-  TODO list and a shorter prioritized "what to work on next" list that always
-  includes tasks currently in flight.
+  Figure out what the user should work on next. One script call gathers the
+  deterministic signals — in-flight git work (incl. worktrees), own / review /
+  involved PRs from the PR cache, Jira tickets bucketed by the action they need
+  (work, verify on stage, verify in prod, nudge review), finished background
+  agents, a per-ticket cross-reference and the delta since the last run. The
+  skill adds Slack, Calendar and (full mode) Confluence via MCP, then writes a
+  comprehensive TODO plus a short prioritized "Suggested Next" list that
+  always includes work already in flight, and saves a dated snapshot.
 when_to_use: >
   what should I do next, what's next, generate my todo list, help me prioritize,
   what should I work on, my outstanding work, plan my day, daily triage,
   what's on my plate, what do I have to do
-tools: Bash, Read, Grep, Glob
+argument-hint: "[quick|full|git|github|jira|agents]"
+allowed-tools:
+  - Bash(./cb what-next *)
+  - Bash(date *)
+  - Bash(mkdir *)
+  - Read
+  - Write
+  - ToolSearch
+  - mcp__slack__slack_search_public_and_private
+  - mcp__slack__slack_read_thread
+  - mcp__claude_ai_Google_Calendar__list_events
+  - mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql
+  - mcp__claude_ai_Atlassian__searchConfluenceUsingCql
 ---
 
 # What Should I Do Next?
 
-Aggregate signals from every system the user interacts with, then produce two lists:
-1. **Comprehensive TODO** — every actionable thing discovered, grouped by source.
-2. **Suggested Next** — a short, prioritized shortlist. **Always include tasks the user is currently working on** (uncommitted changes, open draft PRs, in-progress Jira tickets) even if nothing urgent is pushing on them, plus whatever else genuinely matters most today.
+`./cb what-next` (`scripts/what-next.py`) does every deterministic step: git
+across all selected repos and worktrees, the PR cache, the Jira cache,
+`cb agents` jobs, the per-ticket cross-reference, and the delta against the
+previous snapshot. It prints `=== Section ===` blocks that this skill reads
+verbatim. The skill adds the three sources only an MCP can reach — Slack,
+Google Calendar, Confluence — and composes the two lists.
 
-Be generous with suggestions. Don't be shy about recommending administrative chores, Jira hygiene, requesting a new ticket if they look under-loaded, required Workday training, documentation updates, follow-ups on stale PRs, etc.
+**A default run is two model turns.** Turn 1 fires every call in one message.
+Turn 2 prints the status table, composes, saves.
 
-## Setup: Load User Config
+**Input:** `$ARGUMENTS`
 
-Read `.env` at the repo root to get:
-- `full_name`
-- `email`
-- `github_username`
+| Argument | Script flags | MCP calls |
+|---|---|---|
+| absent | `./cb what-next` | Slack + Calendar |
+| `quick` | `./cb what-next` | Calendar only |
+| `full` | `./cb what-next --cache-max-age 30` | Slack + Calendar + Confluence; reuse `slack-catchup` raw data when fresh |
+| `git` / `github` / `jira` / `agents` | `./cb what-next --sources <arg>` | none |
 
-If `.env` is missing, tell the user and stop.
+Several focus args may be combined with commas (`github,jira`).
 
-## Sandbox and Network Access
+## Hosts
 
-Several data-gathering steps require network access to hosts that may not be in the sandbox allowlist (notably `api.github.com` for `gh` CLI). Follow these rules:
+- **Claude Code:** `gh` cannot reach GitHub from inside the Bash sandbox. Run
+  the script with `dangerouslyDisableSandbox: true` so a stale PR cache can be
+  refreshed. Load MCP schemas with `ToolSearch` first. Never mix the script
+  call with network-free Bash calls in one parallel batch — a sandbox failure
+  cancels its siblings.
+- **Devin:** no sandbox flag exists; run the script as-is. MCP tools above are
+  written the Claude Code way; resolve the logical server (`slack`,
+  `atlassian`, Google Calendar) by slug from `mcp_list_servers`, per the cb
+  plugin's `references/mcp-on-devin.md`. If a logical server is not connected,
+  its row in the status table is ❌ and the run continues without it — never
+  substitute another source or recall from memory.
 
-1. **Always use `dangerouslyDisableSandbox: true`** for any Bash call that runs `gh` commands (including `my-github-prs.sh`) or `curl` to external APIs (including `my-jira-tickets.sh`).
-2. **Prefer MCP tools over shell scripts when both exist.** The Atlassian MCP (`mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql`) is more reliable than `my-jira-tickets.sh` because it doesn't depend on `.env` tokens or sandbox network rules. Use the MCP as the primary Jira source and only fall back to the script if the MCP is unavailable.
-3. **Isolate network calls from local-only calls in parallel batches.** If one Bash call in a parallel batch errors, all sibling calls in that batch get cancelled. To prevent a GitHub API failure from killing your git-status scan:
-   - **Batch A (local, no network):** git status across repos, ToolSearch calls to load MCP tool schemas
-   - **Batch B (network, after Batch A):** `gh` CLI calls (with `dangerouslyDisableSandbox`), MCP tool calls (Jira, Slack, Calendar), Slack canvas reads
-   - Never mix `gh`/`curl` Bash calls with local-only Bash calls in the same parallel batch.
+## Turn 1 — Fire everything in one message
 
-## Data Gathering
-
-Run gathering steps in **parallel where possible**, respecting the batching rules above. Each step below is independent; fire them concurrently using multiple tool calls in the same message. Order listed is by priority — Confluence is intentionally **LAST** and should often be skipped if time/context is tight.
-
-### 1. Local Repos — In-Flight Work
-
-For each repo in `.claude/selected-repos.txt` (that exists locally):
-
-1. `git status --porcelain=v1` — uncommitted/staged/untracked files.
-2. `git log @{u}..HEAD --pretty=format:"%h %s" --no-merges 2>/dev/null` — local commits not pushed.
-3. `git branch --show-current` and check if it's a feature branch (matches `feature/*`, `feat/*`, `fix/*`, `defect/*`).
-4. Note any branch whose name references a Jira ticket — match against Jira data from step 4.
-
-**Filter:** If the only uncommitted change is a lockfile (`package-lock.json`, `yarn.lock`, `pnpm-lock.yaml`, `composer.lock`), ignore it.
-
-Flag:
-- Repos with uncommitted work → "finish and commit X in {repo}"
-- Repos with unpushed commits → "push {branch} in {repo}"
-- Feature branches with no corresponding open PR → "open a PR for {branch}"
-
-### 2. GitHub — PRs Out and PRs to Review
-
-**All `gh` CLI calls require `dangerouslyDisableSandbox: true`** because the sandbox does not allow `api.github.com`.
-
-Use `gh search prs` directly (the `my-github-prs.sh` script wraps the same command but adds terminal formatting that isn't useful in this context):
+### 1. Run the script
 
 ```bash
-# Your open PRs (note: reviewDecision is NOT available on gh search prs, only on gh pr view)
-gh search prs --author=@me --state=open --json number,title,url,repository,updatedAt,isDraft --limit 50 --sort updated --order desc
-
-# PRs awaiting your review
-gh search prs --review-requested=@me --state=open --json number,title,url,repository,updatedAt,isDraft --limit 50
+./cb what-next [flags from the table]
 ```
 
-To get review/CI status for individual PRs, use `gh pr view` (which supports `reviewDecision`, `statusCheckRollup`, `reviews`, `mergeable`). Loop over your open PRs to check which are approved, which have failing checks, etc.
+Exit 1 means `.env` is missing or lacks `full_name` / `email` /
+`github_username` — relay the message and stop. Any other outcome is a report:
+failed sources are named in `=== Status ===`, never silently dropped.
 
-For your own PRs, flag:
-- Draft PRs that have been sitting (author should finalize or close)
-- Ready PRs with no activity in > 3 days (nudge reviewers)
-- PRs with requested changes or failing checks (action needed from author)
-- PRs that are approved (merge them)
+The `=== Status ===` block carries everything the rest of the run needs:
+`now:` / `timestamp:` (the clock — **never compute a date, an age, or a
+timestamp yourself**), `identity:` (`slack_user_id=` for the Slack queries),
+and the `slack:` row that spells out the queries to run.
 
-For review-requested PRs, flag every one — each is a "review PR #N in {repo}" task. Sort stalest first.
+### 2. Slack (default and `full`)
 
-### 3. Slack — Mentions and Active Threads
+Skip when `quick` or a focus arg. Four `slack_search_public_and_private`
+calls, all in this message, each `limit: 20`, `response_format: "concise"`,
+`sort: "timestamp"`, `sort_dir: "desc"`. `ID` is the `slack_user_id` from the
+`identity:` line — **user IDs only; display-name queries silently return zero
+results.** `after:` is `now − 7 days` → use the date portion of the `now:` line
+minus 7 as `YYYY-MM-DD`; if `slack_user_id` is empty, mark the Slack row ❌
+(`.env` lacks slack_user_id) and skip.
 
-**Slack MCP tools are available.** Load them via ToolSearch if needed:
-- `mcp__slack__slack_search_public_and_private` — search for `@<user>` mentions (recent)
-- `mcp__slack__slack_search_users` — resolve the user's Slack user ID from their name/email if unknown
-- `mcp__slack__slack_read_thread` — read threads the user is part of
+| # | query | extra | surfaces |
+|---|---|---|---|
+| 1 | `<@ID>` | — | @-mentions in channels |
+| 2 | `to:<@ID>` | — | messages addressed to the user |
+| 3 | `to:<@ID>` | `channel_types: "im,mpim"` | DMs / group DMs |
+| 4 | `workday OR "required training" OR "compliance training"` | `after: now − 14d` | HR / training reminders (default off; `full` only) |
 
-Strategy:
-1. Resolve the user's Slack handle (try their full name or email).
-2. Search recent messages containing `@<handle>` (past ~7 days).
-3. For each mention, determine whether it looks actionable (question directed at user, request, ask for review, etc.) vs FYI.
-4. If threads surface, check whether the last message is from the user or someone else — if from someone else and looks like a question/ask, flag as "reply to {channel}/{thread summary}".
+Skip messages whose sender is `ID`. For each other message decide: actionable
+(question, request, review ask, "can you…", unanswered DM) vs FYI. Pull a
+thread with `slack_read_thread` only when the search result does not show
+whether the user already replied — cap at 10 thread reads. Every item keeps a
+permalink; if the result lacks one, build
+`https://cloudbeds.slack.com/archives/{channel_id}/p{ts_without_dot}`.
 
-Be concise — summarize each actionable mention in one line with a clickable link.
+In `full` mode, if the `slack-catchup raw:` status row shows data younger than
+24h, run `./cb slack-catchup --prev` instead of queries 1–3 and fold its
+unanswered / promises / DM sections in — it already did the thread analysis.
 
-### 4. Jira — Assigned and Referencing
+### 3. Google Calendar (every mode except focus args)
 
-**Prefer the Atlassian MCP** over the shell script — it doesn't require `.env` tokens or sandbox bypasses. Load the tool schema via ToolSearch first, then query:
+Two `list_events` calls: `now → now + 24h` and `now + 24h → now + 72h`
+(`pageSize: 20`). Use the `now:` line for both bounds.
+
+### 4. Confluence (`full` only)
 
 ```
-mcp__claude_ai_Atlassian__searchJiraIssuesUsingJql
+searchConfluenceUsingCql
+cql: (mention = currentUser() OR contributor = currentUser()) AND lastmodified >= -7d
+```
+
+Surface only: a recent comment @-mentioning the user, a page the user authored
+with unresolved inline comments, or a page the user owns marked needs-update.
+Otherwise the row reads "Nothing actionable in Confluence". Do not pad.
+
+### 5. Jira refresh (only when the script says so)
+
+The script never calls Jira; it reads the cb-agents Jira cache. If the
+`jira:` status row says `missing` or `stale` **and** the run is default or
+`full`, run one JQL through the Atlassian MCP and treat the result as the Jira
+section (bucket it with the same status → bucket map the script prints):
+
+```
+searchJiraIssuesUsingJql
 cloudId: cloudbeds.atlassian.net
-jql: assignee = currentUser() OR (reporter = currentUser() AND updated >= -14d) ORDER BY updated DESC
-fields: ["summary", "status", "issuetype", "priority", "updated", "assignee"]
-maxResults: 30
+jql: assignee = currentUser() AND (resolution = Unresolved OR resolutiondate >= -14d) ORDER BY updated DESC
+fields: ["summary","status","issuetype","priority","updated","resolutiondate","sprint","parent"]
+maxResults: 100
 ```
 
-If the MCP result is too large (>100K chars), it will be saved to a file — use `jq` to extract the fields you need rather than reading the full JSON.
+A second query, `full` only, gives the "mentioned / follow-up" tickets the
+cache cannot: `text ~ "<full_name>" AND assignee != currentUser() AND updated >= -14d`.
 
-**Fallback only:** If the Atlassian MCP is unavailable, use the shell script with `dangerouslyDisableSandbox: true`:
+## Turn 2 — Print, then compose
 
-```bash
-./.claude/skills/my-jira-tickets/my-jira-tickets.sh
-```
-
-Categorize:
-- **In Progress** — currently being worked on → include in suggestions list
-- **To Do / Open** — assigned, not started
-- **In Review / Blocked** — waiting on someone else (may need nudge)
-- **Mentions** — recent comments tagging the user, need reply
-- **Stale** — assigned tickets untouched for > 14 days → candidate for cleanup/close
-
-### 5. Google Calendar — Upcoming Events
-
-Use the Calendar MCP:
+### 2a. Status table — first thing printed, every run
 
 ```
-mcp__claude_ai_Google_Calendar__list_events
-timeMin: now
-timeMax: now + 24h
+Data source status:
+  Git repos        ✅ 12 repos, 2 in flight, 1 worktree
+  GitHub PRs       ✅ cache 2h55m old (fresh)          | ⚠️ stale cache, refresh failed: … | ❌ missing
+  Jira             ✅ cache 29m old, 73 issues          | ⚠️ stale — refreshed via MCP | ❌ …
+  Background jobs  ✅ 6 need attention                  | ❌ unavailable: …
+  Slack            ✅ 4 queries, N actionable           | ⏭ skipped (quick) | ❌ not connected
+  Google Calendar  ✅ N events next 72h                 | ❌ not connected
+  Confluence       ⏭ skipped (not full)                 | ✅ … | ❌ …
+  Snapshot delta   ✅ vs what-next-items-<ts>.json      | — first run
 ```
 
-Also peek at the next 3 days for anything that needs prep (demos, presentations, design reviews).
+Git / GitHub / Jira / jobs / snapshot rows copy the script's `=== Status ===`
+wording. MCP rows reflect what actually returned. **HARD RULE: never produce
+partial output silently — every gap is a row here and a one-line note in the
+file.**
 
-Do not suggest meetings as TODOs (they'll happen automatically), but:
-- If an event has "demo", "present", "review" in the title and is within 24h → "prep for {event}"
-- If a meeting conflicts with focused work blocks, note the constraint on available work time
-- List upcoming events briefly so the user knows their day's shape
+### 2b. Comprehensive TODO
 
-### 6. Confluence — LAST, Often Skippable
-
-Use sparingly. Only flag something if it's **obviously actionable**:
-
-```
-mcp__claude_ai_Atlassian__searchConfluenceUsingCql
-CQL: (mention = currentUser() OR contributor = currentUser()) AND lastmodified >= -7d
-```
-
-Surface only:
-- Pages where the user was @-mentioned in a recent comment
-- Pages the user authored that have unresolved inline comments
-- Pages marked "needs update" or with stale "last reviewed" metadata owned by user
-
-If nothing clearly actionable turns up, say "Nothing actionable in Confluence" and move on. Don't pad.
-
-## Synthesis
-
-After gathering, build both lists.
-
-## Output Destination
-
-After building the comprehensive and suggested lists, save them to a timestamped file:
-
-1. Create the output directory: `mkdir -p docs/todos/user`
-2. Generate a timestamp: `TIMESTAMP=$(date +%Y-%m-%d_%H-%M)`
-3. Write the file: `docs/todos/user/what-next-todo-${TIMESTAMP}.md`
-4. Include both lists in the markdown file (comprehensive first, then suggested)
-5. Report the saved file path to the user (e.g., "Saved to `docs/todos/user/what-next-todo-2026-04-23_14-30.md`")
-
-The TODO file should be a self-contained markdown snapshot that the user can review and keep for reference.
-
-## List Formats
-
-### Comprehensive List
-
-Group by source, one bullet per actionable item, with clickable links where available. Use this structure:
+Group by source, one bullet per item, one line each, clickable links
+(`https://github.com/cloudbeds/<repo>/pull/N`,
+`https://cloudbeds.atlassian.net/browse/KEY`, Slack permalinks). Build the
+sections from the script blocks; do not re-derive, re-sort or drop lines.
 
 ```
 ## Comprehensive TODO
 
-### In-Flight Work (local repos)
-- Finish and commit changes in `mfd-payments` (3 files, feature/PAYM-123)
-- Push `feature/FOLIO-456` in `mfd-folio` (2 local commits)
+### In-Flight Work (git)                 ← === In-Flight (git) ===, every line
+- payment-sdk-workspaces · ci/PAYM-17979-… · 2 uncommitted, 1 unpushed · PR #552 → commit + push
+- mfd-core [worktree] · fix/ACC-1-foo · no PR → open a PR or drop the branch
 
-### My Open PRs
-- [#123] Fix payment validation (draft, 5 days stale) — finalize or close
-- [#124] ...
+### My Open PRs                          ← === My PRs ===, flags drive the verb
+- [#552 payment-sdk-workspaces](url) ready · 4 unresolved threads → address review comments
+- [#473 …](url) approved → merge
+- [#869 …](url) CI failing · conflicts → fix
+- [#1726 …](url) draft, 4w idle → finish or close
+- [#547 …](url) ready, no activity 7d → nudge reviewers
 
-### PRs Awaiting My Review
-- [cloudbeds/mfd#567] ... (requested 3 days ago)
+### PRs Awaiting My Review               ← === PRs Awaiting My Review ===, stalest first, all of them
+### PRs I'm Mentioned On                 ← === PRs I'm Involved In ===
 
-### Slack
-- @mention in #payments-team from Alice: "can you look at X?" → reply needed
+### Jira — In Progress                   ← bucket in-progress
+### Jira — Verify on Stage               ← verify-stage (Staged / Staging: assignee verifies)
+### Jira — Verify in Prod                ← verify-prod (Deployed)
+### Jira — In Review                     ← in-review (check PR state from cross-ref; nudge if PR idle)
+### Jira — Blocked / Flagged             ← blocked
+### Jira — Ready (active sprint)         ← ready-sprint
+### Jira — Backlog (assigned)            ← ready-backlog, compact
+### Jira — Stale                         ← any line the script marked `stale` (>14d): close, reassign or update
+(not-ready / done / other buckets: one summary line each with counts, not itemised)
 
-### Jira — In Progress
-- PAYM-123 ...
-
-### Jira — To Do
-- PAYM-456 ...
-
-### Jira — Mentions / Follow-ups
-- FOLIO-789 — commented at you 2 days ago
-
-### Jira — Stale (consider cleanup)
-- OLD-111 — untouched 45 days, likely close or reassign
-
-### Calendar Today / Tomorrow
-- 10:00 — Payments standup
-- 14:00 — Demo to stakeholders (PREP NEEDED)
-
-### Confluence
-- (Usually empty. Only mention if clearly actionable.)
-
-### Administrative / Housekeeping
-- Required Workday training overdue? (if signal available)
-- If the user has very little on their plate: "Ask your lead for the next ticket" or "Pick up something from the backlog"
-- Jira cleanup: close stale in-review tickets, update statuses, etc.
+### Background Agents                    ← === Background Agents === → "review output of <name>"
+### Slack                                ← actionable items only, one line + permalink each
+### Calendar — next 72h                  ← events; "PREP NEEDED" when title has demo / present / review / shareout and it is within 24h
+### Confluence                           ← full only
+### Since last run                       ← === Snapshot Delta ===: new (N) / cleared (N) / carried ≥3 runs
+### Housekeeping
+- Jira hygiene from the Stale section; branches with no PR; drafts > 7d
+- Workday / training reminder only if query 4 (full) returned one
+- Load note (see 2d)
 ```
 
-### Suggested Next
+### 2c. Suggested Next — 3 to 6 items
 
-Pick 3–6 items. Rules:
-1. **Always include in-flight work first** (current branch w/ uncommitted changes, In Progress Jira ticket). These go at the top even if they aren't urgent.
-2. Then add items with hard time pressure (demo today, overdue review, blocking teammate).
-3. Then high-value items (unblocked PRs ready to merge, quick Slack replies).
-4. Keep it focused — don't pad to 6 if only 3 things matter.
+**Dedupe by ticket first.** Every `=== Cross-Reference ===` line is one
+candidate item that names all its parts (ticket, PR, branch) — never list a
+ticket's branch, PR and Jira row as three suggestions.
+
+Priority order:
+1. **In flight, always first** — anything in `=== In-Flight (git) ===`, Jira
+   `in-progress`, and own PRs with `changes-requested` / `N-unresolved` /
+   `ci-failing` / `conflicts`. These lead even when nothing is urgent.
+2. Hard time pressure — demo/present within 24h, a review request older than
+   3 days, a Slack ask that blocks a teammate, `verify-stage` tickets (a
+   release train is waiting on them).
+3. High value, low effort — own PRs flagged `approved` (merge), quick Slack
+   replies, `verify-prod` checks.
+4. Carried-over items with `runs ≥ 3` get a `[carried N runs]` tag and move up
+   one tier — they are the things that keep slipping.
+5. If fewer than 3 items qualify, add the top `ready-sprint` ticket ("start
+   next"); if none, say so.
 
 Format:
 
 ```
 ## Suggested Next
 
-1. **[In progress]** Finish `feature/PAYM-123` in mfd-payments — 3 files staged, commit and open PR
-2. **[Demo prep]** 14:00 demo — walk through slides, dry run
-3. **[Unblock team]** Review cloudbeds/mfd#567 (3 days waiting)
-4. **[Quick reply]** Alice in #payments-team asked about X
+1. **[In progress]** PAYM-17979 — commit + push `ci/PAYM-17979-…` (2 files, 1 unpushed), then clear 4 review threads on [#552](url)
+2. **[Verify stage]** PAYM-17300 — Staged 4d, check on stage and move on
+3. **[Unblock team]** Review [cloudbeds/mfd#567](url) (requested 3d ago)
+4. **[Merge]** [#473](url) approved, CI green
+5. **[Quick reply]** Alice in #payments-team: "can you look at X?" ([thread](permalink))
 ```
 
-## Output Rules
+### 2d. Load note — one sentence, always
 
-- Display both lists every run — comprehensive first, then suggested.
-- Use clickable markdown links for PRs, Jira tickets, Slack messages, Calendar events.
-- Reference Jira tickets by ID and title.
-- Keep each bullet to one line.
-- If a data source fails (auth missing, MCP unavailable), say so inline and continue with the rest rather than aborting.
-- End with a one-sentence note if the user looks under-loaded or overloaded (e.g., "Looks like a light plate — consider picking up a backlog ticket" or "Plate is full — suggest deferring X").
-- Save the TODO snapshot to `docs/todos/user/what-next-todo-YYYY-MM-DD_HH-MM.md` and report the file path to the user at the end.
+- **Under-loaded:** 0 in-flight git items, ≤ 1 `in-progress`, and no
+  actionable own-PR flags → "Light plate — pick up `<top ready-sprint key>` or
+  ask your lead for the next ticket."
+- **Overloaded:** ≥ 4 `in-progress` tickets, or ≥ 10 candidates for Suggested
+  Next → "Plate is full — consider deferring X and Y" (name the two lowest
+  priority in-progress items).
+- Otherwise: "Load looks normal."
 
-## Argument Handling
+### 2e. Save the snapshot
 
-If the user passes an argument, interpret it as a focus filter:
-- `/what-next github` — only GitHub data sources
-- `/what-next jira` — only Jira
-- `/what-next quick` — skip Slack and Confluence; fast triage from repos + GitHub + Jira only
-- `/what-next full` — include Confluence (off by default if time-sensitive)
+Use the script's `timestamp:` line verbatim — the items sidecar it already
+wrote uses the same stamp, so the two files pair up:
 
-No argument → run all sources, Confluence light.
+```bash
+mkdir -p docs/todos/user
+```
+Then `Write` `docs/todos/user/what-next-todo-<timestamp>.md` with: a one-line
+header (`# What next — <now>`), the status table, the Comprehensive TODO, the
+Suggested Next list, the load note. Finish the reply with the saved path.
+`docs/todos/user/` is gitignored; snapshots are local.
+
+## Data Accuracy Rules (Non-Negotiable)
+
+1. **Clock from the script.** `now:` and `timestamp:` are the only time
+   source. Ages (3d, 7d, 14d) are already computed in the script lines — reuse
+   them, do not re-derive from raw dates.
+2. **Slack user IDs only.** `<@U…>` and `to:<@U…>`; never a display name.
+3. **No per-PR API loops.** PR state comes from the cache; if it is stale the
+   script refreshes it once. Do not run `gh pr view` per PR — the GitHub quota
+   is shared org-wide.
+4. **Jira buckets are the script's.** `Staged` / `Staging` mean the assignee
+   must verify on stage; `Deployed` means verify in prod. Do not file them under
+   "waiting on someone else".
+5. **Missing sources are visible** in the status table and noted in the file.
+6. **Nothing fabricated.** Every item traces to a script line, an MCP result,
+   or a Calendar event. No Workday item without a matching Slack message.
+7. **Sensitive content** (HR topics, compensation, customer PII, security
+   incidents) stays out of the saved file; mention only "1 sensitive Slack
+   thread omitted" in the terminal.
+
+## If a script section is missing or wrong
+
+Report it as a bug in `scripts/what-next.py` (tests:
+`npx vitest run --project what-next`). Do not work around it by running `git`,
+`gh`, or Jira calls yourself in the session.

@@ -6769,21 +6769,47 @@ def queued_row_parts(row, width):
 
 
 JOB_PR_MIN_CELLS = 24
+JOB_PR_BUTTONS = (("± diff", "_action_pr_diff"), ("R review", "_action_pr_review"), ("F fix", "_action_pr_fix"))
+JOB_PR_BUTTONS_GAP = 2
 
 
-def job_pr_row_parts(row, width, name_x=None):
-    """(prefix, label, title) for a PR linked under an expanded job. The ├ hangs just left
-    of the parent's name column (name_x); left margin when that leaves too few cells."""
+def _job_pr_prefix_label(row, width, name_x):
+    """The ├ hangs just left of the parent's name column (name_x); left margin when that
+    leaves too few cells."""
     if name_x is None or width - name_x < JOB_PR_MIN_CELLS:
         prefix = "    " * (row.get("indent") or 0) + "     ├ "
     else:
         prefix = " " * max(0, name_x - 2) + "├ "
-    label = row["name"]
+    return prefix, row["name"]
+
+
+def job_pr_row_parts(row, width, name_x=None, reserve=0):
+    """(prefix, label, title) for a PR linked under an expanded job; `reserve` cells at the
+    right are kept free for the buttons."""
+    prefix, label = _job_pr_prefix_label(row, width, name_x)
     title = ("  " + row["title"]) if row.get("title") else ""
     if row.get("checks"):
         title += "  " + row["checks"]
-    title = fit_cells(title, max(0, width - display_width(prefix) - display_width(label)))
+    title = fit_cells(
+        title, max(0, width - display_width(prefix) - display_width(label) - reserve)
+    )
     return prefix, label, title
+
+
+def job_pr_button_spans(row, width, name_x=None):
+    """[(x0, x1, method)] for the right-aligned PR-row buttons; [] when the row is too narrow."""
+    texts = [f"[{text}]" for text, _ in JOB_PR_BUTTONS]
+    total = sum(display_width(t) for t in texts) + JOB_PR_BUTTONS_GAP * (len(texts) - 1)
+    prefix, label = _job_pr_prefix_label(row, width, name_x)
+    if width - display_width(prefix) - display_width(label) - total < JOB_PR_MIN_CELLS:
+        return []
+    spans = []
+    x = width - 1 - total
+    for text, (_, method) in zip(texts, JOB_PR_BUTTONS):
+        x1 = x + display_width(text)
+        spans.append((x, x1, method))
+        x = x1 + JOB_PR_BUTTONS_GAP
+    return spans
 
 
 def pr_titles_from_prs(prs):
@@ -7735,7 +7761,8 @@ def review_skill_name(skills):
 
 
 def review_job_name(pr):
-    return f"Review {pr['repo_short']}#{pr['number']}: {pr['title']}"[:60]
+    title = f": {pr['title']}" if pr["title"] else ""
+    return f"Review {pr['repo_short']}#{pr['number']}{title}"[:60]
 
 
 def review_job_prompt(skill, pr):
@@ -7750,7 +7777,8 @@ def fix_skill_name(skills):
 
 
 def fix_job_name(pr):
-    return f"Fix {pr['repo_short']}#{pr['number']}: {pr['title']}"[:60]
+    title = f": {pr['title']}" if pr["title"] else ""
+    return f"Fix {pr['repo_short']}#{pr['number']}{title}"[:60]
 
 
 def fix_job_prompt(skill, pr):
@@ -7798,6 +7826,8 @@ def job_action_entries(row, n_selected):
         return [
             ("Open PR in browser", "Enter", "_open_job_pr", (row,)),
             ("Review diff & comments…", "d / v", "_action_pr_diff", ()),
+            ("Dispatch AI review…", "R", "_action_pr_review", ()),
+            ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
             ("Unlink PR from job", "L", "_action_link_pr", ()),
             ("Collapse back to the job", "←", "_collapse_chain_at_cursor", ()),
         ]
@@ -7835,6 +7865,8 @@ def job_action_entries(row, n_selected):
             ("Expand / collapse group", "Enter / e", "_toggle_expand", ()),
             ("Open PR in browser", "P", "_action_open_job_prs", ()),
             ("Review PR diff & comments…", "d", "_action_pr_diff", ()),
+            ("Dispatch AI review…", "R", "_action_pr_review", ()),
+            ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
             *flags,
             ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
             ("New Claude job in this group…", "N / Ctrl-Alt-N", "_action_new_job", ()),
@@ -7877,6 +7909,12 @@ def job_action_entries(row, n_selected):
             entries.append(
                 ("Open linked PRs in browser", "P", "_action_open_job_prs", ())
             )
+            entries.append((
+                "Dispatch AI review of a linked PR…", "R", "_action_pr_review", (),
+            ))
+            entries.append((
+                "New fix job for a linked PR…", "F", "_action_pr_fix", (),
+            ))
     entries.append(("Link to a PR…", "L", "_action_link_pr", ()))
     if not is_chain:
         entries.append(("Duplicate (same prompt)", "d", "_action_duplicate", ()))
@@ -20089,6 +20127,41 @@ class Dashboard:
             if row["kind"] == ROW_PR:
                 return [row]
         return []
+
+    def _pr_dict_for_url(self, url):
+        """PRs-tab shaped dict for a linked URL: the fetched PR when the cache has it, else parsed from the URL."""
+        pr = self.pr_by_url.get(url)
+        if pr:
+            return pr
+        m = PR_URL_RE.search(url)
+        if not m:
+            return None
+        return {"id": url, "url": url, "repo": f"{m.group(1)}/{m.group(2)}",
+                "repo_short": m.group(2), "number": int(m.group(3)), "title": "",
+                "is_issue": False}
+
+    def _job_tab_pr_targets(self, verb):
+        """PR(s) behind the Jobs-tab cursor row: [] when the row has none, None when the picker was cancelled."""
+        if self.selected or not self.rows or self.cursor >= len(self.rows):
+            return []
+        row = self.rows[self.cursor]
+        kind = row.get("kind")
+        if kind == ROW_JOB_PR:
+            urls = [row["url"]]
+        elif kind == ROW_JOBGROUP_HEADER and row.get("pr_url"):
+            urls = [row["pr_url"]]
+        elif kind in JOB_ROW_KINDS and row.get("prs"):
+            urls = list(row["prs"])
+        else:
+            return []
+        prs = [p for p in map(self._pr_dict_for_url, urls) if p]
+        if len(prs) <= 1:
+            return prs
+        choice = self._fuzzy_pick(
+            f"{verb} which PR?", prs, label=self._pr_label,
+            haystack=lambda p: f"{p['repo_short']}#{p['number']} {p['title']}",
+        )
+        return None if choice is None else [choice]
 
     # ── PR ↔ job links ────────────────────────────────────────────────
 
