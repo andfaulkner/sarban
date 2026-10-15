@@ -463,6 +463,20 @@ class FixHelperTests(unittest.TestCase):
         self.assertEqual(dash.fix_job_category(None), "")
 
 
+class LoopFixHelperTests(unittest.TestCase):
+    def test_backend(self):
+        self.assertEqual(dash.loop_fix_backend([]), "devin")
+        self.assertEqual(dash.loop_fix_backend(["fix-pr-checks"]), "devin")
+        self.assertEqual(dash.loop_fix_backend(["fix-pr-loop"]), "claude")
+
+    def test_name_and_prompt(self):
+        pr = pr_item("mfd", 12079, title="x" * 100)
+        name = dash.loop_fix_job_name(pr)
+        self.assertLessEqual(len(name), 60)
+        self.assertTrue(name.startswith("Fix-loop mfd#12079: "))
+        self.assertEqual(dash.loop_fix_job_prompt(pr), f"/fix-pr-loop {url('mfd', 12079)}")
+
+
 def job(jid, name="job", **kw):
     return {
         "_id": jid, "name": name, "state": "done", "backend": "claude",
@@ -642,6 +656,123 @@ class FixActionTests(unittest.TestCase):
         d.cursor = row_index(d, dash.ROW_PR_JOB)
         d._action_pr_fix()
         self.assertEqual(self.edited[0][1]["link_pr_url"], self.P2)
+
+
+class LoopFixActionTests(unittest.TestCase):
+    P1 = url("mfd", 1)
+    P2 = url("mfd", 2)
+
+    def setUp(self):
+        self.d = make_dash()
+        self.launched = []
+        self.devin = []
+        self.edited = []
+        d = self.d
+        d._skills = lambda: []
+        d._launch_job = lambda *a, **k: self.launched.append((a, k))
+        d._launch_devin = lambda *a, **k: self.devin.append((a, k))
+        d._edit_and_launch = lambda *a, **k: self.edited.append((a, k))
+        for p in (
+            mock.patch.object(dash._helper, "load_categories", return_value=["AIW", "FIX"]),
+            mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"),
+        ):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def test_u_key_dispatches_on_prs_tab(self):
+        d = self.d
+        d._action_pr_fix_loop = mock.Mock()
+        d._handle_prs_key(ord("U"))
+        d._action_pr_fix_loop.assert_called_once_with()
+
+    def test_single_target_devin(self):
+        d = self.d
+        d.cursor = row_index(d, dash.ROW_PR, url=self.P1)
+        d._action_pr_fix_loop()
+        (label,), kw = self.edited[0]
+        self.assertEqual(label, "Fix mfd#1 until clean — prompt")
+        self.assertEqual(kw["backend"], "devin")
+        self.assertEqual(kw["initial"], f"[FIX] /fix-pr-loop {self.P1}")
+        self.assertEqual(kw["name"], "Fix-loop mfd#1: one")
+        self.assertEqual(kw["link_pr_url"], self.P1)
+
+    def test_single_target_claude_when_skill_on_path(self):
+        d = self.d
+        d._skills = lambda: ["fix-pr-loop"]
+        d.cursor = row_index(d, dash.ROW_PR, url=self.P1)
+        d._action_pr_fix_loop()
+        self.assertEqual(self.edited[0][1]["backend"], "claude")
+
+    def test_single_target_flash_after_launch(self):
+        d = self.d
+
+        def fake_edit(*a, **k):
+            d.flash_msg = "Launched: x"
+
+        d._edit_and_launch = fake_edit
+        d.cursor = row_index(d, dash.ROW_PR, url=self.P1)
+        d._action_pr_fix_loop()
+        self.assertEqual(d.flash_msg, "Launched fix-loop job for mfd#1")
+
+    def test_devin_cli_missing(self):
+        d = self.d
+        d.cursor = row_index(d, dash.ROW_PR, url=self.P1)
+        with mock.patch.object(dash.shutil, "which", return_value=None):
+            d._action_pr_fix_loop()
+        self.assertIn("devin CLI not found", d.flash_msg)
+        self.assertEqual((self.edited, self.launched, self.devin), ([], [], []))
+
+    def test_several_targets_devin(self):
+        d = self.d
+        d._confirm = mock.Mock(return_value=True)
+        d.selected = {self.P1, self.P2}
+        d._action_pr_fix_loop()
+        self.assertEqual(self.launched, [])
+        self.assertEqual(self.edited, [])
+        self.assertEqual(len(self.devin), 2)
+        for (cat, prompt), kw in self.devin:
+            self.assertEqual(cat, "FIX")
+            self.assertTrue(prompt.startswith("/fix-pr-loop https://"))
+        self.assertIn("/fix-pr-loop", d._confirm.call_args.args[0])
+        self.assertEqual(d.selected, set())
+        self.assertIn("Launched 2 fix-loop job(s)", d.flash_msg)
+
+    def test_several_targets_claude(self):
+        d = self.d
+        d._skills = lambda: ["fix-pr-loop"]
+        d._confirm = mock.Mock(return_value=True)
+        d.selected = {self.P1, self.P2}
+        d._action_pr_fix_loop()
+        self.assertEqual(self.devin, [])
+        self.assertEqual(len(self.launched), 2)
+        for (cat, name, prompt), kw in self.launched:
+            self.assertEqual(cat, "FIX")
+            self.assertTrue(name.startswith("Fix-loop mfd#"))
+            self.assertEqual(kw, {"link_pr_url": prompt.split()[-1], "open_after": False})
+
+    def test_stops_on_devin_launch_failure(self):
+        d = self.d
+        d._confirm = lambda *a, **k: True
+        d.selected = {self.P1, self.P2}
+
+        def failing(*a, **k):
+            self.devin.append((a, k))
+            d.flash_msg = "Devin launch failed: boom"
+
+        d._launch_devin = failing
+        d._action_pr_fix_loop()
+        self.assertEqual(len(self.devin), 1)
+        self.assertTrue(d.flash_msg.startswith("Devin launch failed"))
+
+    def test_issue_rows_skipped_and_no_target(self):
+        d = self.d
+        d.cursor = row_index(d, dash.ROW_PR, is_issue=True)
+        d._action_pr_fix_loop()
+        self.assertIn("Issues have no checks", d.flash_msg)
+        d.cursor = 0
+        d._action_pr_fix_loop()
+        self.assertEqual(d.flash_msg, "Select a PR first")
+        self.assertEqual((self.edited, self.launched, self.devin), ([], [], []))
 
 
 class LaunchLinkTests(unittest.TestCase):
