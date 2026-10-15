@@ -1713,7 +1713,7 @@ spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 src = inspect.getsource(mod.Dashboard._handle_key)
-draw = inspect.getsource(mod.Dashboard.draw)
+draw = inspect.getsource(mod.Dashboard.draw) + inspect.getsource(mod.Dashboard._footer_text)
 print("CTRL_R_RENAME=" + str("ch == 18" in src and "_action_rename" in src))
 print("PLAIN_R_REFRESH=" + str('ord("r")' in src and "_action_refresh" in src))
 print("FOOTER=" + str("r=refresh" in draw and " r=rename" not in draw))
@@ -3698,7 +3698,7 @@ print("EMPTY_RELOADED=" + str(e.reloaded))
     const out = await pyDash(`
 print("HELP" if any(k == "r" for _, keys in mod.Dashboard.HELP_SECTIONS
                     for k, _ in keys) else "no")
-src = inspect.getsource(mod.Dashboard.draw)
+src = inspect.getsource(mod.Dashboard._footer_text)
 print("FOOTERS" if src.count("r=refresh") == 2 else "no")
 `);
     expect(out.trim().split("\n")).toEqual(["HELP", "FOOTERS"]);

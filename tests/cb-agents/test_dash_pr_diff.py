@@ -1014,7 +1014,7 @@ class ModalTests(unittest.TestCase):
         review = self.approve_review(
             viewer_login="me", approvers=("amy", "zed"), review_decision="CHANGES_REQUESTED"
         )
-        self.run_modal([ord("q")], review=review)
+        self.run_modal([ord("q")], size=(40, 200), review=review)
         self.assertIn("2 approvals", self.meta_text())
         self.assertIn("changes requested", self.meta_text())
         self.assertIn("A=approve", self.footer_text())

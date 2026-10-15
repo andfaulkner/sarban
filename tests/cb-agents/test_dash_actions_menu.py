@@ -98,7 +98,7 @@ class JobEntriesTests(unittest.TestCase):
     def test_job_pr_row(self):
         row = {"kind": dash.ROW_JOB_PR, "id": "x", "name": "MF#1"}
         es = dash.job_action_entries(row, 0)
-        self.assertEqual(len(es), 6)
+        self.assertEqual(len(es), 7)
         self.assertEqual(es[0][3], (row,))
         self.assertEqual(es[1][2], "_action_pr_diff")
         self.assertEqual(es[2][2], "_action_pr_review")
