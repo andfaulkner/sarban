@@ -17199,6 +17199,7 @@ class Dashboard:
             ("P", "Open every PR linked to the job under the cursor"),
             ("R (PR row / pr: group / job with linked PRs)", "Dispatch an AI review job for that PR (/review-pr if installed, else /cb:review) — confirms first; a job with several linked PRs asks which"),
             ("F (same rows)", "New job to fix that PR's failing checks and review comments (/fix-pr-checks if installed, else /cb:address-review): prompt editor pre-filled, job linked to the PR (category FIX when registered)"),
+            ("J (same rows)", "Jump to that PR in the PRs tab (a job with several linked PRs asks which); bounces back if the PRs tab doesn't list it"),
             ("click [± diff] / [R review] / [F fix]", "Buttons at the right of an expanded PR row — same as d / R / F"),
             ("", "PRs column: how many PRs are linked; MF#234-style labels show once expanded"),
             ("e / click PRs cell", "Expand / collapse the job's linked PRs below it"),
@@ -20359,6 +20360,40 @@ class Dashboard:
             self.flash_msg = "No PRs linked — press L to link one"
             return
         self.flash_msg = f"Opened {open_urls(urls)} PR(s) in browser"
+
+    def _action_jump_pr_tab(self):
+        """J (Jobs tab): show the row's linked PR in the PRs tab."""
+        targets = self._job_tab_pr_targets("Show")
+        if targets is None:
+            return
+        if not targets:
+            self.flash_msg = "No PR here — expand a job's PRs (e) or link one (L)"
+            return
+        url = targets[0]["url"]
+        label = self._pr_flash_label(url)
+        self._switch_tab(TAB_PRS)
+        if not self._select_pr_row(url) and self.search:
+            self.search = ""
+            self._rebuild_rows()
+            self._select_pr_row(url)
+        if self.rows and self.rows[self.cursor].get("id") == url:
+            self.flash_msg = f"Showing {label} in the PRs tab"
+            return
+        self._switch_tab(TAB_JOBS)
+        self.flash_msg = (
+            f"{label} isn't listed yet — PRs still loading, try again"
+            if self._prs_fetch_in_flight()
+            else f"{label} isn't in the PRs tab (it only lists PRs involving you)"
+        )
+
+    def _select_pr_row(self, url):
+        """Cursor onto the PRs-tab row for `url`; False when it isn't listed."""
+        for i, r in enumerate(self.rows):
+            if r["kind"] == ROW_PR and r["id"] == url:
+                self.cursor = i
+                self._clamp_scroll()
+                return True
+        return False
 
     def _action_pr_link_job(self):
         """L (PRs tab): unlink the highlighted job row, else pick a job to
