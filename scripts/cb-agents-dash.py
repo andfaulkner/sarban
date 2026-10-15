@@ -6796,13 +6796,14 @@ def format_pr_row_plain(row):
     if row["kind"] == ROW_PR_JOB:
         return "".join(pr_job_row_parts(row, 120)).rstrip()
     parts = pr_row_parts(row, 120)
-    return "".join(parts).rstrip()
+    title = parts[-1].replace(PR_DIFF_GLYPH + " ", "", 1)
+    return "".join((*parts[:-1], title)).rstrip()
 
 
 # ── PR diff & review threads ──────────────────────────────────────────────
 
 class DiffLine(NamedTuple):
-    kind: str   # file | hunk | add | del | ctx | meta
+    kind: str
     text: str
     path: str
     old_no: Optional[int]
@@ -7100,6 +7101,10 @@ def _ellipsize(text, cells):
     return fit_cells(text, cells - 1) + "…" if cells > 1 else fit_cells(text, cells)
 
 
+def _review_location(thread):
+    return thread.path if thread.line is None else f"{thread.path}:{thread.line}"
+
+
 def _review_thread_rows(thread, expanded, width, now, file_idx, show_path=False):
     tid = thread.id
     count = len(thread.comments)
@@ -7111,7 +7116,7 @@ def _review_thread_rows(thread, expanded, width, now, file_idx, show_path=False)
     if thread.outdated:
         suffix.append((" ⚠ outdated", "ci.pending"))
     lead = "      ▾ 💬 " if is_open else "      ▸ 💬 "
-    where = f"{thread.path}:{thread.line} · " if show_path else ""
+    where = f"{_review_location(thread)} · " if show_path else ""
     if is_open:
         summary, tone = f"{where}{count} {noun}", "emphasis"
     else:
@@ -20696,30 +20701,29 @@ class Dashboard:
     def _pr_url_at_cursor(self):
         row = self.rows[self.cursor] if self.rows and self.cursor < len(self.rows) else None
         if row is None:
-            return None
+            return None, ""
         kind = row["kind"]
         if kind == ROW_PR:
             if row.get("is_issue"):
-                self.flash_msg = self.PR_DIFF_NO_ISSUE_MSG
-                return None
-            return row["url"]
-        if kind == ROW_PR_JOB:
-            return row.get("pr_url")
+                return None, self.PR_DIFF_NO_ISSUE_MSG
+            return row["url"], ""
+        if kind in (ROW_PR_JOB, ROW_JOBGROUP_HEADER):
+            return row.get("pr_url"), ""
         if kind == ROW_JOB_PR:
-            return row["url"]
-        if kind == ROW_JOBGROUP_HEADER:
-            return row.get("pr_url")
-        return None
+            return row["url"], ""
+        return None, ""
 
     def _action_pr_diff(self):
         """d / click ± / v on a job's PR row: diff + review threads modal."""
-        url = self._pr_url_at_cursor()
-        if url is None and self.flash_msg != self.PR_DIFF_NO_ISSUE_MSG:
+        url, msg = self._pr_url_at_cursor()
+        if url is None and msg:
+            self.flash_msg = msg
+            return
+        if url is None:
             targets = [t for t in self._pr_targets() if not t.get("is_issue")]
             url = targets[0]["url"] if len(targets) == 1 else None
         if url is None:
-            if self.flash_msg != self.PR_DIFF_NO_ISSUE_MSG:
-                self.flash_msg = "Select a PR first"
+            self.flash_msg = "Select a PR first"
             return
         self._pr_diff_modal(url)
 
@@ -20913,7 +20917,7 @@ class Dashboard:
         try:
             while True:
                 text = self._edit_text(
-                    f"Reply to {first.author} on {thread.path}:{thread.line}",
+                    f"Reply to {first.author} on {_review_location(thread)}",
                     multiline=True, required=True, confirm_cancel=True,
                     allow_images=False, complete_slash=False,
                     hint="Enter=post · Shift-Enter=newline · Esc=discard",

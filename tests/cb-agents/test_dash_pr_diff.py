@@ -238,6 +238,12 @@ class ReviewRowsTests(unittest.TestCase):
         self.assertIn("Looks off", joined)
         self.assertEqual(self.text(body[-1]), "")
 
+    def test_unplaced_thread_without_line_has_no_none(self):
+        t = thread("T9", "gone.py", None)
+        joined = "\n".join(self.text(r) for r in self.rows(threads=[t]))
+        self.assertIn("gone.py · 1 comment", joined)
+        self.assertNotIn("None", joined)
+
     def test_suffixes(self):
         headers = self.headers(self.rows())
         self.assertIn("✓ resolved", self.text(headers[1]))
@@ -417,7 +423,15 @@ class ButtonSpanTests(unittest.TestCase):
         )
 
     def test_plain_render_stays_sane(self):
-        self.assertIn("± Fix thing", dash.format_pr_row_plain(pr_row()))
+        row = pr_row()
+        plain = dash.format_pr_row_plain(row)
+        self.assertNotIn(dash.PR_DIFF_GLYPH, plain)
+        self.assertIn(" Fix thing", plain)
+        self.assertTrue(dash.pr_row_parts(row, 120)[-1].startswith("± "))
+        row["slack_permalink"] = "https://cloudbeds.slack.com/archives/C1/p1712345678123456"
+        plain = dash.format_pr_row_plain(row)
+        self.assertIn("💬 Fix thing", plain)
+        self.assertNotIn(dash.PR_DIFF_GLYPH, plain)
 
 
 class UrlAtCursorTests(unittest.TestCase):
@@ -436,12 +450,16 @@ class UrlAtCursorTests(unittest.TestCase):
             ({"kind": dash.ROW_JOB, "id": "j"}, None),
         )
         for row, expected in cases:
-            self.assertEqual(self.make(row)._pr_url_at_cursor(), expected, row["kind"])
+            self.assertEqual(
+                self.make(row)._pr_url_at_cursor(), (expected, ""), row["kind"]
+            )
 
     def test_issue_flashes(self):
         d = self.make({**pr_row(), "is_issue": True})
-        self.assertIsNone(d._pr_url_at_cursor())
-        self.assertEqual(d.flash_msg, "Issues have no diff to review")
+        self.assertEqual(
+            d._pr_url_at_cursor(), (None, "Issues have no diff to review")
+        )
+        self.assertEqual(d.flash_msg, "")
         with mock.patch.object(d, "_pr_diff_modal") as modal:
             d._action_pr_diff()
         modal.assert_not_called()
@@ -849,6 +867,11 @@ class ReplyTests(unittest.TestCase):
         self.assertEqual(self.st.wrapped_w, -1)
         self.assertEqual(self.d.flash_msg, "Reply posted")
         self.assertIsNone(self.d._editor_backdrop)
+
+    def test_label_without_line(self):
+        self.st.data = review_data([thread("T1", "a.py", None)])
+        seen = self.reply(iter([None]), mock.Mock())
+        self.assertEqual(seen[0][0], "Reply to bob on a.py")
 
     def test_discard(self):
         post = mock.Mock()
