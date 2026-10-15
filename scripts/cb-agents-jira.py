@@ -2452,6 +2452,7 @@ def perform_sync(client, cache, kind, config, now=time.time, done_days=None, wat
     t = _now_value(now)
     identity = cache.get("identity") or {}
     result = {"kind": kind, "ok": False, "issues": [], "identity": identity, "error": None}
+    verified = False
     try:
         if not identity.get("accountId"):
             status, identity = client.myself()
@@ -2459,6 +2460,7 @@ def perform_sync(client, cache, kind, config, now=time.time, done_days=None, wat
                 result["error"] = _status_error(status, client, t)
                 return result
             result["identity"] = identity
+            verified = True
         since = parse_jira_time(cache.get("synced_at"))
         if kind == "incremental" and since is not None:
             jql = incremental_jql(list(cache.get("issues") or {}), since, t, watched)
@@ -2475,6 +2477,18 @@ def perform_sync(client, cache, kind, config, now=time.time, done_days=None, wat
     if client.search_incomplete:
         result["error"] = _rate_error(client, t)
         return result
+    # search/jql answers a rejected token as anonymous (200, no issues); re-verify
+    # before an empty full result can ghost the whole board
+    if kind == "full" and not raw_issues and not verified:
+        try:
+            status, identity = client.myself()
+        except JiraError as exc:
+            result["error"] = {"kind": "net", "msg": exc.msg, "retry_after": None}
+            return result
+        if identity is None:
+            result["error"] = _status_error(status, client, t)
+            return result
+        result["identity"] = identity
     field_ids = config.get("field_ids")
     result["issues"] = [
         normalize_issue(raw, field_ids, client.base_url, t) for raw in raw_issues
