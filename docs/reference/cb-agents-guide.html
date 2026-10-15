@@ -464,7 +464,9 @@
         <tr><td><kbd>Ctrl</kbd>+<kbd>G</kbd></td><td>Add selected jobs to a group through a fuzzy picker. <kbd>Tab</kbd> in the picker sorts by date or name. ✕ at the top removes the jobs from their current group. <strong>+ New group…</strong> at the bottom makes a new group instead, with the name box prefilled with whatever you typed to filter. With no groups yet, <kbd>Ctrl</kbd>+<kbd>G</kbd> goes straight to the name box.</td></tr>
         <tr><td>Chains</td><td>A chain is always grouped whole. <kbd>G</kbd> or <kbd>Ctrl</kbd>+<kbd>G</kbd> on any one step takes every step of the chain, in every grouping mode and under a filter, and the chain stays one accordion inside the group (indented under the group header; <kbd>←</kbd> on the shut chain header collapses the group). A step that starts later into a grouped chain joins the group on the next refresh.</td></tr>
         <tr><td><kbd>Ctrl</kbd>+<kbd>R</kbd> on the header</td><td>Rename the group.</td></tr>
-        <tr><td><kbd>x</kbd> on the header</td><td>Dissolve the group. The jobs stay.</td></tr>
+        <tr><td><kbd>G</kbd> on the header</td><td>Wrap the group in a new parent group. Groups nest one level deep, so a group that already has subgroups refuses.</td></tr>
+        <tr><td><kbd>Ctrl</kbd>+<kbd>G</kbd> on the header</td><td>Nest the group under another group through the picker. ✕ at the top un-nests it.</td></tr>
+        <tr><td><kbd>x</kbd> on the header</td><td>Dissolve the group. The jobs stay, and any subgroups move to the top level.</td></tr>
         <tr><td><kbd>t</kbd>, <kbd>p</kbd>, <kbd>c</kbd>, <kbd>+</kbd>, <kbd>-</kbd> on the header</td><td>Pin or mark the group itself. Members are untouched.</td></tr>
         <tr><td><kbd>n</kbd>, <kbd>Ctrl</kbd>+<kbd>N</kbd>, <kbd>d</kbd> with a group highlighted</td><td>The new job joins that group.</td></tr>
       </table>
