@@ -30,6 +30,9 @@ export class UI {
 
   _createScreen() {
     this.screen = blessed.screen({
+      // Skip extended terminfo caps: blessed can't compile ncurses 6.4+'s Setulc
+      // and would dump the failure to stderr before falling back anyway.
+      program: blessed.program({ extended: false }),
       smartCSR: true,
       title: 'Docker Monitor',
       fullUnicode: true,
