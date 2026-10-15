@@ -3187,35 +3187,54 @@ def rename_chain_step(name, new_chain):
     return new_chain + name[m.end(1):]
 
 
-def _member_rows(members, expanded_chains):
-    """Rows under an expanded group header: plain members at indent 1; a
-    chain's steps stay together under a nested chain header (indent 1, steps
-    at indent 2 when that chain is expanded), placed where the chain's
-    first-sorted step fell."""
-    clusters, _ = _cluster_chains(members)
+def _member_rows(members, expanded_chains, children=(), expanded_groups=(), indent=1):
+    """Rows under an expanded group header: plain members at `indent`; a
+    chain's steps stay together under a nested chain header (at `indent`,
+    steps one deeper when that chain is expanded), placed where the chain's
+    first-sorted step fell. A child group's header lands where its first
+    member fell, followed by its own rows."""
+    child_of = {}
+    for c, cids in children:
+        for i in cids:
+            child_of[i] = (c, cids)
+    direct = [m for m in members if m["id"] not in child_of]
+    clusters, _ = _cluster_chains(direct)
     emitted = set()
+    emitted_children = set()
     rows = []
     for m in members:
+        if m["id"] in child_of:
+            c, cids = child_of[m["id"]]
+            if c["id"] in emitted_children:
+                continue
+            emitted_children.add(c["id"])
+            child_header = _jobgroup_header_row(
+                c, [x for x in members if x["id"] in cids],
+                expanded_groups, expanded_chains, indent=indent,
+            )
+            rows.extend(_jobgroup_rows(child_header))
+            continue
         match = _helper.match_chain(m["name"])
         if not match:
-            rows.append(_make_job_row(m, kind=ROW_JOBGROUP_MEMBER, indent=1))
+            rows.append(_make_job_row(m, kind=ROW_JOBGROUP_MEMBER, indent=indent))
             continue
         cname = match.group(1).strip()
         if cname in emitted:
             continue
         emitted.add(cname)
         header = _chain_header_row(cname, clusters[cname], expanded_chains)
-        header["indent"] = 1
+        header["indent"] = indent
         rows.append(header)
         if header["expanded"]:
             rows.extend(
-                _make_job_row(s, kind=ROW_CHAIN_STEP, indent=2)
+                _make_job_row(s, kind=ROW_CHAIN_STEP, indent=indent + 1)
                 for s in clusters[cname]["steps"]
             )
     return rows
 
 
-def _jobgroup_header_row(group, members, expanded_groups, expanded_chains=()):
+def _jobgroup_header_row(group, members, expanded_groups, expanded_chains=(),
+                         children=(), indent=0):
     counts = Counter(m["state"] for m in members)
     summary = ", ".join(f"{v} {k}" for k, v in sorted(counts.items()))
     updates = [m["updated"] for m in members if m["updated"]]
@@ -3241,13 +3260,18 @@ def _jobgroup_header_row(group, members, expanded_groups, expanded_chains=()):
         "pinned": bool(group.get("pinned")),
         "all_done": all(m["state"] in TERMINAL_STATES for m in members),
         "selectable": True,
-        "indent": 0,
+        "indent": indent,
+        "parent_id": group.get("parent") or "",
+        "child_ids": [c["id"] for c, _ in children],
         "expanded": expanded,
         "member_count": len(members),
         "member_ids": [m["id"] for m in members],
         "summary": summary,
         "created": created,
-        "member_rows": _member_rows(members, expanded_chains) if expanded else [],
+        "member_rows": (
+            _member_rows(members, expanded_chains, children, expanded_groups, indent + 1)
+            if expanded else []
+        ),
     }
 
 
@@ -3308,6 +3332,7 @@ def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
         claimed |= ids
         owned.append((g, ids))
 
+    present = {e["id"] for e in enriched}
     group_ids = {g["id"] for g, _ in owned}
     children = {}
     for g, ids in owned:
@@ -3321,7 +3346,10 @@ def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
         parent = g.get("parent")
         if parent and parent in group_ids and parent != g["id"]:
             continue
-        kids = [(c, cids) for c, cids in children.get(g["id"], []) if cids]
+        kids = [
+            (c, cids & present) for c, cids in children.get(g["id"], [])
+            if cids & present
+        ]
         all_ids = set(ids)
         for _, cids in kids:
             all_ids |= cids
@@ -3329,13 +3357,11 @@ def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
         if not members:
             continue
         grouped_ids.update(all_ids)
+        first_id = members[0]["id"]
         if hoist_attention:
             members = _hoist_attention_members(members)
-        header_at[
-            next(e["id"] for e in enriched if e["id"] in all_ids)
-        ] = _jobgroup_header_row(
-            g, members, expanded_groups, expanded_chains,
-            children=[(c, set(cids)) for c, cids in kids],
+        header_at[first_id] = _jobgroup_header_row(
+            g, members, expanded_groups, expanded_chains, children=kids,
         )
     ungrouped = [e for e in enriched if e["id"] not in grouped_ids]
     return ungrouped, header_at
