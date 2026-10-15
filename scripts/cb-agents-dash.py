@@ -6828,7 +6828,7 @@ def queued_row_parts(row, width):
 
 
 JOB_PR_MIN_CELLS = 24
-JOB_PR_BUTTONS = (("± diff", "_action_pr_diff"), ("R review", "_action_pr_review"), ("F fix", "_action_pr_fix"))
+JOB_PR_BUTTONS = (("± diff", "_action_pr_diff"), ("R review", "_action_pr_review"), ("F fix", "_action_pr_fix"), ("U loop", "_action_pr_fix_loop"))
 JOB_PR_BUTTONS_GAP = 2
 
 
@@ -7971,6 +7971,7 @@ def job_action_entries(row, n_selected):
             ("Dispatch AI review…", "R", "_action_pr_review", ()),
             ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
             ("Fix until clean (loop)…", "U", "_action_pr_fix_loop", ()),
+            ("Fix until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,)),
             ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             ("Approve the PR…", "", "_action_pr_approve", ()),
             ("Unlink PR from job", "L", "_action_link_pr", ()),
@@ -8013,6 +8014,7 @@ def job_action_entries(row, n_selected):
             ("Dispatch AI review…", "R", "_action_pr_review", ()),
             ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
             ("Fix until clean (loop)…", "U", "_action_pr_fix_loop", ()),
+            ("Fix until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,)),
             ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             *flags,
             ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
@@ -8064,6 +8066,9 @@ def job_action_entries(row, n_selected):
             ))
             entries.append((
                 "Fix a linked PR until clean (loop)…", "U", "_action_pr_fix_loop", (),
+            ))
+            entries.append((
+                "Fix a linked PR until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,),
             ))
             entries.append((
                 "Jump to a linked PR in PRs tab", "J", "_action_jump_pr_tab", (),
@@ -8123,6 +8128,7 @@ def pr_action_entries(row, targets):
             ("Unlink job from this PR", "L", "_action_pr_link_job", ()),
             ("New fix job for the PR…", "n", "_action_pr_fix", ()),
             ("Fix the PR until clean (loop)…", "U", "_action_pr_fix_loop", ()),
+            ("Fix the PR until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,)),
             ("Open the PR's Slack thread", "s", "_action_pr_open_slack", ()),
             ("View the PR's Slack thread & reply…", "", "_action_pr_thread", ()),
             ("Collapse back to the PR", "←", "_collapse_pr_at_cursor", ()),
@@ -8140,6 +8146,7 @@ def pr_action_entries(row, targets):
         entries.append(("Dispatch AI review…", "R", "_action_pr_review", ()))
         entries.append(("New fix job…", "n", "_action_pr_fix", ()))
         entries.append(("Fix until clean (loop)…", "U", "_action_pr_fix_loop", ()))
+        entries.append(("Fix until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,)))
         entries.append(("Link a job…", "L", "_action_pr_link_job", ()))
     if len(targets) == 1 and targets[0].get("job_count"):
         entries.append(("Expand / collapse linked jobs", "e", "_toggle_pr_expand", ()))
@@ -21792,18 +21799,19 @@ class Dashboard:
             " — see Jobs tab (1)" if self.tab == TAB_PRS else ""
         )
 
-    def _action_pr_fix_loop(self):
+    def _action_pr_fix_loop(self, devin=False):
         """
         U (PRs tab / PR rows in Jobs tab): launch /fix-pr-loop, which fixes
         the PR until checks are green and threads resolved, linked to the
-        PR. Runs as a Devin session unless the skill is on Claude's path.
-        One PR opens the prompt editor pre-filled; a selection confirms and
+        PR. U = Claude job when /fix-pr-loop is on Claude's skill path (the
+        .claude/skills symlink), else Devin; the menu's "as Devin" entry
+        forces a Devin session. One PR opens the prompt editor pre-filled; a selection confirms and
         launches one job per PR.
         """
         targets = self._pr_fix_targets("Fix-loop")
         if targets is None:
             return
-        backend = loop_fix_backend(self._skills())
+        backend = "devin" if devin else loop_fix_backend(self._skills())
         if backend == "devin" and shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found — /fix-pr-loop runs as a Devin session"
             return
