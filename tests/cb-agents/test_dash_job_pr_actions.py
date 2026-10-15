@@ -191,6 +191,21 @@ class ButtonSpanTests(unittest.TestCase):
                          category="", pinned=False, current=False)
         self.assertNotIn("[R review]", dash.format_row_plain(row))
 
+    def test_draw_row_paints_buttons_at_their_spans(self):
+        row = job_pr_row(title="word " * 40)
+        d = make_dash([row])
+        d._safe_addstr = mock.Mock()
+        d._name_geometry = lambda r, w: (None, None)
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._draw_row(5, 120, row, False, False)
+        painted = {c.args[2]: c.args[1] for c in d._safe_addstr.call_args_list}
+        spans = dash.job_pr_button_spans(row, 120)
+        for (x0, _, _), (text, _) in zip(spans, dash.JOB_PR_BUTTONS):
+            self.assertEqual(painted.get(f"[{text}]"), x0)
+        title_x = next(x for t, x in painted.items() if t.startswith("  word"))
+        title = next(t for t in painted if t.startswith("  word"))
+        self.assertLessEqual(title_x + dash.display_width(title), spans[0][0])
+
 
 class MouseTests(unittest.TestCase):
     def test_button_clicks(self):
@@ -222,7 +237,8 @@ class MouseTests(unittest.TestCase):
 class FooterTests(unittest.TestCase):
     def test_pr_row_footer(self):
         text = make_dash([job_pr_row()])._footer_text(120)
-        self.assertIn("R=review  F=fix  L=unlink", text)
+        self.assertIn("d/v=diff  R=review  F=fix", text)
+        self.assertIn("L=unlink", text)
 
     def test_job_row_footer(self):
         text = make_dash([job_row([URL])])._footer_text(120)
