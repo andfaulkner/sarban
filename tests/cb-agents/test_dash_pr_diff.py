@@ -720,7 +720,7 @@ class ModalTests(unittest.TestCase):
         st = self.run_modal([dash.curses.KEY_MOUSE, ord("q")], mouse=[click])
         self.assertEqual(st.expanded, {"T1"})
         self.assertEqual(st.thread_cursor, 0)
-        click2 = (0, 5, y, 0, dash.curses.BUTTON1_CLICKED)
+        click2 = (0, 0, y, 0, dash.curses.BUTTON1_CLICKED)
         st = self.run_modal(
             [dash.curses.KEY_MOUSE, dash.curses.KEY_MOUSE, ord("q")], mouse=[click, click2]
         )
