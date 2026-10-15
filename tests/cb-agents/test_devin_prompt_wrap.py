@@ -57,6 +57,15 @@ class TestCallers(unittest.TestCase):
         self.assertEqual(argv[-1], helper.wrap_devin_prompt("do x"))
         self.assertEqual(argv[-2], "--")
 
+    def test_launch_argv_model_goes_before_separator(self):
+        argv = dash.devin_launch_argv("do x", model="claude-opus-5-5-high")
+        i = argv.index("--model")
+        self.assertEqual(argv[i + 1], "claude-opus-5-5-high")
+        self.assertLess(i, argv.index("--"))
+
+    def test_launch_argv_without_model_has_no_model_flag(self):
+        self.assertNotIn("--model", dash.devin_launch_argv("do x"))
+
     def test_transcript_shows_unwrapped_prompt(self):
         data = {"steps": [
             {"source": "user", "message": helper.wrap_devin_prompt("do x")},

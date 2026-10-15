@@ -1032,6 +1032,32 @@ class TestLaunchDevin(unittest.TestCase):
         self.assertEqual(d._handoff_or_run.call_args[0][1], "devin:latest:FOO@gid")
         self.assertEqual(d._pending_launches, [])
 
+    def test_off_passes_override_model_on_argv(self):
+        self.d.open_new_jobs = False
+        run = self._launch()
+        run.reset_mock()
+        with mock.patch.object(dash.subprocess, "run",
+                               return_value=self._done()) as run:
+            self.d._launch_devin("FOO", "do it", model="swe-2")
+        self.assertIn("--model swe-2", run.call_args[0][0])
+        env = run.call_args[1]["env"]
+        self.assertTrue("DEVIN_MODEL" not in env
+                        or env["DEVIN_MODEL"] == os.environ.get("DEVIN_MODEL"))
+
+    def test_off_falls_back_to_default_devin_model_pref(self):
+        self.d.open_new_jobs = False
+        with mock.patch.object(dash, "_get_devin_model", return_value="gpt-6-sol"), \
+                mock.patch.object(dash.subprocess, "run",
+                                  return_value=self._done()) as run:
+            self.d._launch_devin("", "do it")
+        self.assertIn("--model gpt-6-sol", run.call_args[0][0])
+
+    def test_on_handoff_carries_model(self):
+        self.d.open_new_jobs = True
+        with mock.patch.object(dash, "_get_devin_model", return_value="swe-2"):
+            self.d._launch_devin("FOO", "do it")
+        self.assertIn("--model swe-2", self.d._handoff_or_run.call_args[0][0])
+
     def _pending(self, **kw):
         ph = dash.pending_launch_job("devin", "FOO", "T", "p", "/tmp")
         p = {"job": ph, "before": {"old1"}, "cat": "FOO", "gid": "gid",
