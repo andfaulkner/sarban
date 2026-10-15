@@ -15447,15 +15447,13 @@ class Dashboard:
             return
 
         moved = set(ids)
-        new_groups = []
-        dropped = set()
-        for g in self.groups:
-            remaining = [j for j in g["jobs"] if j not in moved]
-            if remaining:
-                new_groups.append({**g, "jobs": remaining})
-            else:
-                dropped.add(g["id"])
+        new_groups = [
+            {**g, "jobs": [j for j in g["jobs"] if j not in moved]}
+            for g in self.groups
+        ]
         g = _helper.new_group(name, self._ordered_ids(ids))
+        new_groups, dropped = _helper.prune_empty_groups(new_groups)
+        dropped = set(dropped)
         new_groups.append(g)
         try:
             new_groups = self._save_groups(new_groups)
