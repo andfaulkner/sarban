@@ -679,6 +679,22 @@ class LaunchLinkTests(unittest.TestCase):
         on_disk = json.loads(d.sidecar_path.read_text())
         self.assertEqual(on_disk["newjob02"], {"prLinks": [url("mfd", 1)]})
 
+    def test_starting_frame_uses_editor_backdrop(self):
+        d = make_dash()
+        d.reload = mock.Mock()
+        d._select_by_id = mock.Mock()
+        d._rebuild_rows = mock.Mock()
+        d._drop_job = mock.Mock()
+        d.draw = mock.Mock()
+        d._find_new_job = lambda before, name: None
+        d._editor_backdrop = mock.Mock()
+        with mock.patch.object(dash.subprocess, "run", return_value=completed(0)), \
+                mock.patch.object(dash, "prompt_with_attachments",
+                                  side_effect=lambda p: (p, [])):
+            d._launch_job("", "Fix", "/x")
+        d._editor_backdrop.assert_called_once_with(flush=True)
+        d.draw.assert_not_called()
+
     def test_link_lands_in_pr_links_after_reload(self):
         d = make_dash()
         d._select_by_id = mock.Mock()
