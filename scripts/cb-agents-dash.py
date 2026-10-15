@@ -6866,6 +6866,11 @@ class PrReviewData(NamedTuple):
     deletions: int
     changed_files: int
     threads: tuple[ReviewThread, ...]
+    viewer_login: str = ""
+    viewer_is_author: bool = False
+    review_decision: str = ""
+    approvers: tuple[str, ...] = ()
+    my_review: str = ""
 
 
 class ReviewRow(NamedTuple):
@@ -6883,9 +6888,11 @@ REVIEW_GUTTER_CELLS = 5
 REVIEW_DIVIDER_TITLE = "Other review threads"
 REVIEW_THREADS_QUERY = (
     "query($owner:String!,$name:String!,$number:Int!,$cursor:String){ "
+    "viewer{login} "
     "repository(owner:$owner,name:$name){ pullRequest(number:$number){ "
     "title isDraft state baseRefName headRefName body additions deletions "
-    "changedFiles author{login} "
+    "changedFiles author{login} viewerDidAuthor reviewDecision "
+    "latestReviews(first:100){ nodes{ author{login} state } } "
     "reviewThreads(first:100, after:$cursor){ pageInfo{hasNextPage endCursor} "
     "nodes{ id isResolved isOutdated path line originalLine diffSide "
     "comments(first:100){ nodes{ databaseId author{login} body createdAt url } } "
@@ -7030,7 +7037,7 @@ def fetch_pr_review(url, runner=subprocess.run):
     if not m:
         return None, "not a PR URL"
     owner, repo, number = m.group(1), m.group(2), int(m.group(3))
-    nodes, cursor, pr = [], None, None
+    nodes, cursor, pr, viewer = [], None, None, ""
     for _ in range(REVIEW_THREAD_MAX_PAGES):
         data, err = _gh_graphql(
             REVIEW_THREADS_QUERY,
@@ -7042,13 +7049,19 @@ def fetch_pr_review(url, runner=subprocess.run):
         node = ((data.get("repository") or {}).get("pullRequest"))
         if not node:
             return None, "PR not found"
-        pr = pr or node
+        if pr is None:
+            pr, viewer = node, (data.get("viewer") or {}).get("login") or ""
         threads = node.get("reviewThreads") or {}
         nodes.extend(threads.get("nodes") or ())
         page = threads.get("pageInfo") or {}
         cursor = page.get("endCursor")
         if not page.get("hasNextPage") or not cursor:
             break
+    reviews = [
+        ((r.get("author") or {}).get("login") or "", r.get("state") or "")
+        for r in ((pr.get("latestReviews") or {}).get("nodes") or ())
+        if isinstance(r, dict)
+    ]
     return PrReviewData(
         title=pr.get("title") or "",
         author=(pr.get("author") or {}).get("login") or "",
@@ -7061,7 +7074,27 @@ def fetch_pr_review(url, runner=subprocess.run):
         deletions=int(pr.get("deletions") or 0),
         changed_files=int(pr.get("changedFiles") or 0),
         threads=pr_review_threads(nodes),
+        viewer_login=viewer,
+        viewer_is_author=bool(pr.get("viewerDidAuthor")),
+        review_decision=pr.get("reviewDecision") or "",
+        approvers=tuple(a for a, st in reviews if st == "APPROVED" and a),
+        my_review=next((st for a, st in reviews if viewer and a == viewer), ""),
     ), ""
+
+
+def pr_approval_block(data):
+    """Why the viewer can't approve this PR, or "" when they can."""
+    if data.viewer_is_author:
+        return "You can't approve your own PR"
+    if data.my_review == "APPROVED":
+        return "You already approved this PR"
+    return ""
+
+
+def approve_pr(url, body, runner=subprocess.run):
+    """err ("" on success) after `gh pr review --approve`."""
+    args = ["pr", "review", url, "--approve"] + (["--body", body] if body else [])
+    return _gh_call(args, runner)[1]
 
 
 def post_pr_review_reply(owner, repo, number, comment_id, body, runner=subprocess.run):
@@ -7826,6 +7859,7 @@ def job_action_entries(row, n_selected):
         return [
             ("Open PR in browser", "Enter", "_open_job_pr", (row,)),
             ("Review diff & comments…", "d / v", "_action_pr_diff", ()),
+            ("Approve the PR…", "", "_action_pr_approve", ()),
             ("Dispatch AI review…", "R", "_action_pr_review", ()),
             ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
             ("Unlink PR from job", "L", "_action_link_pr", ()),
@@ -7966,6 +8000,7 @@ def pr_action_entries(row, targets):
             ("Open job in Claude", "Enter", "_action_pr_open", ()),
             ("Peek at transcript", "v", "_peek_pr_job", ()),
             ("Review diff & comments…", "d", "_action_pr_diff", ()),
+            ("Approve the PR…", "A", "_action_pr_approve", ()),
             ("Unlink job from this PR", "L", "_action_pr_link_job", ()),
             ("New fix job for the PR…", "n", "_action_pr_fix", ()),
             ("Open the PR's Slack thread", "s", "_action_pr_open_slack", ()),
@@ -7977,6 +8012,7 @@ def pr_action_entries(row, targets):
     entries = [("Open in browser", "Enter / o", "_action_pr_open", ())]
     if len(targets) == 1 and not targets[0].get("is_issue"):
         entries.append(("Review diff & comments…", "d", "_action_pr_diff", ()))
+        entries.append(("Approve PR…", "A", "_action_pr_approve", ()))
     if any(t.get("slack_permalink") for t in targets):
         entries.append(("Open Slack review thread", "s", "_action_pr_open_slack", ()))
         entries.append(("View Slack thread & reply…", "v", "_action_pr_thread", ()))
@@ -11834,6 +11870,8 @@ class Dashboard:
                 self._action_pr_thread()
         elif ch == ord("d"):
             self._action_pr_diff()
+        elif ch == ord("A"):
+            self._action_pr_approve()
         elif ch == ord("L"):
             self._action_pr_link_job()
         elif ch == ord("O"):
@@ -17060,7 +17098,8 @@ class Dashboard:
             ("y", "Copy PR URL(s)"),
             ("s", "Open the PR's Slack review thread (💬 = one is known)"),
             ("v / click 💬", "View the PR's Slack review thread in a modal and reply from its chat box: Enter / a opens the reply editor (Enter sends, Shift-Enter newline, Esc discards); r refreshes, o opens it in Slack, y copies the link. Posts with your Slack user token (chat:write)"),
-            ("d / click ±", "Review the PR inline: unified diff with the review threads under the lines they're on; ↑/↓ move a row cursor through the diff, n/p jump it between threads, ]/[ between files, Enter/e expands or collapses the current thread ([+]/[-] button is clickable), E toggles all, a replies in a mini chat box (Enter posts via gh, Shift-Enter newline, Esc discards), x resolves/reopens the thread, r refreshes, o opens in the browser"),
+            ("d / click ±", "Review the PR inline: unified diff with the review threads under the lines they're on; ↑/↓ move a row cursor through the diff, n/p jump it between threads, ]/[ between files, Enter/e expands or collapses the current thread ([+]/[-] button is clickable), E toggles all, a replies in a mini chat box (Enter posts via gh, Shift-Enter newline, Esc discards), x resolves/reopens the thread, r refreshes, o opens in the browser, A approves (when you haven't yet)"),
+            ("A", "Approve the PR under the cursor (optional comment; refused when you authored it or already approved) — also A inside the diff modal"),
             ("Space", "Select PRs for O/R/n/y/s and the pin keys"),
             ("", "Checks column: ✓ / ✗ / ● CI passed / failed / running · A / C / R review approved / changes requested / required · ! merge conflict · N⚑ unresolved review threads · green = mergeable, red = needs work, yellow = CI running"),
             ("/ or f", "Filter by repo, title, author or #number (-word excludes)"),
@@ -20797,6 +20836,7 @@ class Dashboard:
         " ←/q=back  ↑/↓=move  n/p=thread  ]/[=file  Enter/e=expand  E=all  "
         "a=reply  x=resolve  r=refresh  o=browser  y=copy"
     )
+    PR_DIFF_FOOTER_APPROVE = "  A=approve"
     PR_DIFF_NO_ISSUE_MSG = "Issues have no diff to review"
     PR_DIFF_NO_THREAD_MSG = "No review thread here — n / p jump to one"
 
@@ -20815,19 +20855,42 @@ class Dashboard:
             return row["url"], ""
         return None, ""
 
-    def _action_pr_diff(self):
-        """d / click ± / v on a job's PR row: diff + review threads modal."""
+    def _pr_url_to_review(self):
+        """URL for d / A: the row's PR, else the single selected PR; flashes when none."""
         url, msg = self._pr_url_at_cursor()
         if url is None and msg:
             self.flash_msg = msg
-            return
+            return None
         if url is None:
             targets = [t for t in self._pr_targets() if not t.get("is_issue")]
             url = targets[0]["url"] if len(targets) == 1 else None
         if url is None:
             self.flash_msg = "Select a PR first"
+        return url
+
+    def _action_pr_diff(self):
+        """d / click ± / v on a job's PR row: diff + review threads modal."""
+        url = self._pr_url_to_review()
+        if url is not None:
+            self._pr_diff_modal(url)
+
+    def _action_pr_approve(self):
+        """A (PRs tab): approve the PR under the cursor with an optional comment."""
+        url = self._pr_url_to_review()
+        if url is None:
             return
-        self._pr_diff_modal(url)
+        data, err = fetch_pr_review(url)
+        if err:
+            self.flash_msg = "gh: " + err
+            return
+        block = pr_approval_block(data)
+        if block:
+            self.flash_msg = block
+            return
+        if self._approve_pr_flow(url):
+            m = PR_URL_RE.search(url)
+            self._fetch_prs()
+            self.flash_msg = f"Approved {m.group(2)}#{m.group(3)} ✓"
 
     @staticmethod
     def _pr_diff_avail(h):
@@ -20963,6 +21026,12 @@ class Dashboard:
                 f"+{data.additions} −{data.deletions} · {data.changed_files} files · "
                 f"{len(data.threads)} threads ({open_threads} open)"
             )
+            if data.my_review == "APPROVED":
+                meta += " · ✓ you approved"
+            elif data.approvers:
+                meta += f" · {len(data.approvers)} approval{'s' if len(data.approvers) != 1 else ''}"
+            if data.review_decision == "CHANGES_REQUESTED":
+                meta += " · changes requested"
             self._safe_addstr(0, used, fit_cells(meta, max(0, w - used - 1)), curses.A_DIM)
         if self.flash_msg:
             self._safe_addstr(
@@ -20987,8 +21056,11 @@ class Dashboard:
             if row.is_header:
                 button = "[-]" if row.thread_id in st.expanded else "[+]"
                 self._safe_addstr(2 + i, w - 3, button, base | curses.color_pair(C_CYAN))
+        footer = self.PR_DIFF_FOOTER
+        if data and not pr_approval_block(data):
+            footer += self.PR_DIFF_FOOTER_APPROVE
         self._safe_addstr(
-            h - 1, 0, fit_cells(self.PR_DIFF_FOOTER, w - 1),
+            h - 1, 0, fit_cells(footer, w - 1),
             curses.color_pair(C_DIM) | curses.A_DIM,
         )
         if flush:
@@ -21037,6 +21109,56 @@ class Dashboard:
                 return
         finally:
             self._editor_backdrop = None
+
+    def _approve_pr_flow(self, url, backdrop=None):
+        """Comment editor then `gh pr review --approve`; True once approved."""
+        m = PR_URL_RE.search(url)
+        label = f"Approve {m.group(2)}#{m.group(3)} — optional comment"
+        initial = ""
+        self._editor_backdrop = backdrop
+        try:
+            while True:
+                text = self._edit_text(
+                    label, multiline=True, allow_empty=True, confirm_cancel=False,
+                    allow_images=False, complete_slash=False,
+                    hint="Enter=approve · Shift-Enter=newline · Esc=cancel",
+                    initial=initial,
+                )
+                if text is None:
+                    return False
+                err = approve_pr(url, text)
+                if not err:
+                    return True
+                self.flash_msg = "gh: " + err
+                initial = text
+        finally:
+            self._editor_backdrop = None
+
+    def _pr_diff_approve(self, st):
+        data = st.data
+        if data is None:
+            self.flash_msg = "PR details unavailable — r to retry"
+            return
+        block = pr_approval_block(data)
+        if block:
+            self.flash_msg = block
+            return
+        backdrop = lambda flush=False: self._draw_pr_diff(  # noqa: E731
+            st, *self.scr.getmaxyx(), flush=flush
+        )
+        if not self._approve_pr_flow(st.url, backdrop):
+            return
+        approvers = data.approvers
+        if data.viewer_login and data.viewer_login not in approvers:
+            approvers = (*approvers, data.viewer_login)
+        st.data = data._replace(
+            my_review="APPROVED", approvers=approvers,
+            review_decision=(
+                "APPROVED" if data.review_decision in ("", "REVIEW_REQUIRED")
+                else data.review_decision
+            ),
+        )
+        self.flash_msg = "Approved ✓"
 
     def _pr_diff_resolve(self, st):
         tid = self._pr_diff_thread_at_cursor(st)
@@ -21115,6 +21237,8 @@ class Dashboard:
             self._pr_diff_reply(st)
         elif ch == ord("x"):
             self._pr_diff_resolve(st)
+        elif ch == ord("A"):
+            self._pr_diff_approve(st)
         elif ch == ord("r"):
             st.reseat = st.rows[st.cursor].thread_id if st.rows else None
             self._pr_diff_load(st)
