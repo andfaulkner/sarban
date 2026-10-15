@@ -19771,6 +19771,202 @@ class Dashboard:
             f" — {missing} PR(s) have none" if missing else ""
         )
 
+    def _action_pr_thread(self):
+        """v / click 💬 (PRs tab): Slack thread modal with a reply box."""
+        pr = None
+        row = self.rows[self.cursor] if self.rows and self.cursor < len(self.rows) else None
+        if row is not None and row["kind"] == ROW_PR:
+            pr = row
+        elif row is not None and row["kind"] == ROW_PR_JOB:
+            pr = next(
+                (r for r in self.rows
+                 if r["kind"] == ROW_PR and r["url"] == row["pr_url"]),
+                None,
+            )
+        else:
+            targets = self._pr_targets()
+            pr = targets[0] if targets else None
+        if pr is None:
+            self.flash_msg = "Select a PR first"
+            return
+        ref = slack_thread_ref(pr)
+        if ref is None:
+            self.flash_msg = "No Slack thread known for this PR"
+            return
+        token, err = slack_token()
+        if not token:
+            self.flash_msg = err
+            return
+        self._slack_thread_modal(pr, ref[0], ref[1], token)
+
+    def _slack_thread_load(self, st, token):
+        messages, err = fetch_slack_thread(st.channel_id, st.ts, token)
+        if err:
+            self.flash_msg = "slack: " + err
+            return
+        st.messages = messages
+        self._slack_thread_names(st, token)
+
+    def _slack_thread_names(self, st, token):
+        if not hasattr(self, "_slack_user_names"):
+            self._slack_user_names = {}
+        ids = sorted({m["user"] for m in st.messages if m.get("user")})
+        st.names = slack_user_names(ids, token, self._slack_user_names)
+
+    @staticmethod
+    def _slack_thread_avail(h):
+        return max(1, h - 3 - (3 if h >= 12 else 0))
+
+    def _draw_slack_thread(self, st, h, w, flush=True):
+        pr = st.pr
+        self.scr.erase()
+        title = f" 💬 {pr['repo_short']}#{pr['number']} — #{st.channel} thread ({len(st.messages)})"
+        self._safe_addstr(0, 0, title, curses.A_BOLD)
+        used = display_width(title)
+        self._safe_addstr(
+            0, used,
+            _jira.fit(f"  {pr.get('title', '')}", max(0, w - used - 1)).rstrip(),
+            curses.A_DIM,
+        )
+        self._safe_addstr(1, 0, "─" * (w - 1), curses.A_DIM)
+        avail = self._slack_thread_avail(h)
+        for i in range(avail):
+            if st.scroll + i >= len(st.lines):
+                break
+            segments, attr = st.lines[st.scroll + i]
+            self._jira_draw_segments(2 + i, 0, segments, attr, w - 1)
+        if h >= 12:
+            inner = max(0, w - 3)
+            border = curses.A_DIM
+            top = "╭─ Reply " + "─" * max(0, inner - 9) + "╮"
+            self._safe_addstr(h - 4, 0, fit_cells(top, w - 1), border)
+            self._safe_addstr(h - 3, 0, "│ > ", border)
+            hint = fit_cells("Type a reply… (Enter or a)", max(0, inner - 3))
+            self._safe_addstr(
+                h - 3, 4, hint, curses.color_pair(C_DIM) | curses.A_DIM
+            )
+            self._safe_addstr(h - 3, w - 2, "│", border)
+            self._safe_addstr(h - 2, 0, fit_cells("╰" + "─" * inner + "╯", w - 1), border)
+        self._safe_addstr(
+            h - 1, 0,
+            " ←/q=back  Enter/a=reply  j/k=scroll  PgUp/PgDn  g/G=top/end  "
+            "r=refresh  o=Slack  y=copy link",
+            curses.color_pair(C_DIM) | curses.A_DIM,
+        )
+        if flush:
+            self.scr.refresh()
+
+    def _slack_thread_reply(self, st, token):
+        initial = ""
+        self._editor_backdrop = lambda flush=False: self._draw_slack_thread(
+            st, *self.scr.getmaxyx(), flush=flush
+        )
+        try:
+            while True:
+                text = self._edit_text(
+                    f"Reply in #{st.channel}", multiline=True, required=True,
+                    confirm_cancel=True, allow_images=False, complete_slash=False,
+                    hint=SLACK_REPLY_EDITOR_HINT, cancel_title="Discard this reply?",
+                    initial=initial,
+                )
+                if text is None:
+                    return
+                try:
+                    data = slack_api_post(
+                        "chat.postMessage",
+                        {"channel": st.channel_id, "thread_ts": st.ts, "text": text},
+                        token,
+                    )
+                except Exception as exc:  # noqa: BLE001 - network/URL errors become a status line
+                    self.flash_msg = "slack: " + _first_line(exc, "slack unreachable")
+                    initial = text
+                    continue
+                if data.get("ok"):
+                    st.messages.append(data.get("message") or {
+                        "user": "", "text": text,
+                        "ts": data.get("ts") or f"{time.time():.6f}",
+                    })
+                    self._slack_thread_names(st, token)
+                    st.follow_end = True
+                    st.wrapped_w = -1
+                    self.flash_msg = f"Reply posted to #{st.channel}"
+                    return
+                error = data.get("error") or "slack error"
+                if error in ("missing_scope", "not_allowed_token_type"):
+                    self.flash_msg = (
+                        "slack: token can't post (needs chat:write) — paste a user "
+                        "token with chat:write (Settings › PRs › Slack sign-in)"
+                    )
+                else:
+                    self.flash_msg = "slack: " + error
+                initial = text
+        finally:
+            self._editor_backdrop = None
+
+    def _slack_thread_modal(self, pr, channel_id, ts, token):
+        st = SimpleNamespace(
+            pr=pr, channel_id=channel_id, ts=ts,
+            channel=pr.get("slack_channel") or channel_id,
+            messages=[], names={}, lines=[], wrapped_w=-1, scroll=0, follow_end=True,
+        )
+        self._slack_thread_load(st, token)
+        self._disable_mouse()
+        try:
+            while True:
+                h, w = self.scr.getmaxyx()
+                if w != st.wrapped_w:
+                    st.lines = slack_thread_lines(st.messages, st.names, w, time.time())
+                    st.wrapped_w = w
+                avail = self._slack_thread_avail(h)
+                max_scroll = max(0, len(st.lines) - avail)
+                if st.follow_end:
+                    st.scroll = max_scroll
+                st.scroll = min(max(0, st.scroll), max_scroll)
+                self._draw_slack_thread(st, h, w)
+                ch = self._getch()
+                if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
+                    continue
+                if ch == 27:
+                    ch = self._escape_key()
+                    if ch == -1:
+                        continue
+                if ch in (curses.KEY_LEFT, ord("h"), ord("q"), 27):
+                    return
+                elif ch in (curses.KEY_DOWN, ord("j")):
+                    st.scroll += 1
+                    st.follow_end = st.scroll >= max_scroll
+                elif ch in (curses.KEY_UP, ord("k")):
+                    st.scroll -= 1
+                    st.follow_end = False
+                elif ch == curses.KEY_SF:
+                    st.scroll += JUMP_ROWS
+                    st.follow_end = st.scroll >= max_scroll
+                elif ch == curses.KEY_SR:
+                    st.scroll -= JUMP_ROWS
+                    st.follow_end = False
+                elif ch == curses.KEY_NPAGE:
+                    st.scroll += avail
+                    st.follow_end = st.scroll >= max_scroll
+                elif ch == curses.KEY_PPAGE:
+                    st.scroll -= avail
+                    st.follow_end = False
+                elif ch in (curses.KEY_HOME, ord("g")):
+                    st.scroll, st.follow_end = 0, False
+                elif ch in (curses.KEY_END, ord("G")):
+                    st.follow_end = True
+                elif ch == ord("r"):
+                    self._slack_thread_load(st, token)
+                    st.wrapped_w = -1
+                elif ch == ord("o"):
+                    open_urls([pr["slack_permalink"]])
+                elif ch == ord("y"):
+                    ok = _copy_to_clipboard(pr["slack_permalink"])
+                    self.flash_msg = "Copied Slack link" if ok else "Copy failed"
+                elif ch in (10, 13, curses.KEY_ENTER, ord("a"), ord("i")):
+                    self._slack_thread_reply(st, token)
+        finally:
+            self._enable_mouse()
+
     def _action_pr_open_all_review(self):
         prs = self.prs["review"]
         if not prs:
