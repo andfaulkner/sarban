@@ -2541,11 +2541,15 @@ def sort_action_entries(entries, sort_mode):
     return list(entries)
 
 
-def filter_sort_groups(groups, query, sort_mode):
-    """Groups whose name fuzzy-matches `query` (fuzzy_match), ordered by
-    sort_mode: "created" = newest first (ISO string desc, ties by name),
-    "name" = case-insensitive A→Z (ties by created desc)."""
-    matches = [g for g in groups if fuzzy_match(query, g["name"])]
+def filter_sort_groups(groups, query, sort_mode, label_of=None):
+    """Groups whose name (or `label_of(group)`) fuzzy-matches `query`
+    (fuzzy_match), ordered by sort_mode: "created" = newest first (ISO
+    string desc, ties by name), "name" = case-insensitive A→Z (ties by
+    created desc)."""
+    matches = [
+        g for g in groups
+        if fuzzy_match(query, label_of(g) if label_of else g["name"])
+    ]
     if sort_mode == "name":
         matches.sort(key=lambda g: g.get("created", ""), reverse=True)
         matches.sort(key=lambda g: g["name"].lower())
@@ -7435,6 +7439,8 @@ def job_action_entries(row, n_selected):
         return [
             ("Expand / collapse group", "Enter / e", "_toggle_expand", ()),
             ("Rename group…", "Ctrl-R", "_action_rename", ()),
+            ("New parent group around this group…", "G", "_action_new_group", ()),
+            ("Nest under a group… / un-nest", "Ctrl-G", "_action_add_to_group", ()),
             *flags, *moves,
             ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
             ("New Claude job in this group…", "N / Ctrl-Alt-N", "_action_new_job", ()),
@@ -15093,7 +15099,7 @@ class Dashboard:
         return lines
 
     def _pick_group(self, title, groups, allow_remove=False, names=(),
-                    allow_new=False):
+                    allow_new=False, remove_label=" ✕ Remove from current group "):
         """Full-screen fuzzy picker over `groups`. Returns a group dict,
         "remove" (when allow_remove and the ✕ row is chosen),
         ("new", query) (when allow_new and the + row is chosen; `query`
@@ -15112,7 +15118,7 @@ class Dashboard:
 
         while True:
             matches = filter_sort_groups(
-                groups, query, self.group_picker_sort
+                groups, query, self.group_picker_sort, self._group_label
             )
             entries = build(matches)
             cursor = max(0, min(cursor, len(entries) - 1))
@@ -15143,16 +15149,18 @@ class Dashboard:
                 3 + k, 0, f" sort: {sort_mode}  (Tab switches to {other})",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
-            name_w = min(40, max((len(g["name"]) for g in matches), default=0))
+            name_w = min(40, max(
+                (len(self._group_label(g)) for g in matches), default=0
+            ))
             avail = max(1, h - 6 - k)
             scroll = max(0, cursor - avail + 1)
             for row_i, entry in enumerate(entries[scroll:scroll + avail]):
                 if entry == "remove":
-                    label = " ✕ Remove from current group "
+                    label = remove_label
                 elif entry == "new":
                     label = " + New group… "
                 else:
-                    gname = entry["name"]
+                    gname = self._group_label(entry)
                     if len(gname) > name_w:
                         gname = gname[:max(0, name_w - 1)] + "…"
                     count = len(entry["jobs"])
@@ -15192,7 +15200,9 @@ class Dashboard:
                     else None
                 )
                 self.group_picker_sort = other
-                matches = filter_sort_groups(groups, query, other)
+                matches = filter_sort_groups(
+                    groups, query, other, self._group_label
+                )
                 entries = build(matches)
                 cursor = 0
                 if current is not None:
@@ -16602,7 +16612,9 @@ class Dashboard:
             ("", "In the picker, ✕ removes the jobs from their current group"),
             ("", "Chains move as a whole: G / Ctrl-G on any step takes every step, and the chain stays one accordion inside the group"),
             ("Ctrl-R (on header)", "Rename the group"),
-            ("x (on header)", "Dissolve the group — jobs are kept"),
+            ("G (on header)", "Wrap the group in a new parent group (groups nest one level deep)"),
+            ("Ctrl-G (on header)", "Nest the group under another group; ✕ in the picker un-nests it"),
+            ("x (on header)", "Dissolve the group — jobs are kept; subgroups move to top level"),
             ("t/p (on header)", "Pin / unpin the group itself (members untouched)"),
             ("c, +/- (on header)", "Mark the group itself current (members untouched)"),
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
