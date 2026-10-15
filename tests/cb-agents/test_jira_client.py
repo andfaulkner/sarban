@@ -336,6 +336,76 @@ class PerformSyncTests(unittest.TestCase):
                 _, _, summary = jira.apply_sync_result(cache, err, NOW)
                 self.assertEqual(summary, "jira: refused")
 
+    def _cached_identity(self):
+        cache = jira.fresh_cache()
+        cache["identity"] = dict(fake_jira.ME)
+        return cache
+
+    def test_empty_full_sync_with_dead_token_is_auth_error(self):
+        fake = fake_jira.FakeJira([])
+        fake.fail_path("/rest/api/2/myself", 401, {"message": "no"})
+        result = jira.perform_sync(
+            make_client(fake), self._cached_identity(), "full", self.config, now=NOW
+        )
+        self.assertFalse(result["ok"])
+        self.assertEqual(result["error"]["kind"], "auth")
+        self.assertEqual(result["error"]["msg"], "401 - check JIRA_API_TOKEN")
+        self.assertEqual(
+            [c[1] for c in fake.calls], ["/rest/api/2/search/jql", "/rest/api/2/myself"]
+        )
+
+    def test_empty_full_sync_with_valid_token_is_ok(self):
+        fake = fake_jira.FakeJira([])
+        result = jira.perform_sync(
+            make_client(fake), self._cached_identity(), "full", self.config, now=NOW
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(result["issues"], [])
+        self.assertEqual(
+            [c[1] for c in fake.calls], ["/rest/api/2/search/jql", "/rest/api/2/myself"]
+        )
+
+    def test_empty_full_sync_after_fresh_identity_does_not_recheck(self):
+        fake = fake_jira.FakeJira([])
+        result = jira.perform_sync(
+            make_client(fake), jira.fresh_cache(), "full", self.config, now=NOW
+        )
+        self.assertTrue(result["ok"])
+        self.assertEqual(
+            [c[1] for c in fake.calls], ["/rest/api/2/myself", "/rest/api/2/search/jql"]
+        )
+
+    def test_empty_incremental_sync_does_not_recheck_identity(self):
+        fake = fake_jira.FakeJira([])
+        cache = self._cached_identity()
+        cache["synced_at"] = jira.iso_utc(NOW - 300)
+        cache["issues"] = {"PAYM-1": {"key": "PAYM-1"}}
+        result = jira.perform_sync(make_client(fake), cache, "incremental", self.config, now=NOW)
+        self.assertTrue(result["ok"])
+        self.assertEqual([c[1] for c in fake.calls], ["/rest/api/2/search/jql"])
+
+    def test_dead_token_does_not_ghost_cached_tickets(self):
+        fake = fake_jira.FakeJira([])
+        fake.fail_path("/rest/api/2/myself", 401, {"message": "no"})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "cache.json"
+            with mock.patch.dict(os.environ, {"CB_AGENTS_JIRA_CACHE": str(path)}):
+                cache = jira.fresh_cache("https://jira.test")
+                cache["identity"] = dict(fake_jira.ME)
+                cache["synced_at"] = jira.iso_utc(NOW - 3600)
+                cache["issues"] = {
+                    "PAYM-1": jira.normalize_issue(
+                        fake_jira.raw_issue("PAYM-1"), None, "https://jira.test", NOW
+                    )
+                }
+                result = jira.perform_sync(make_client(fake), cache, "full", self.config, now=NOW)
+                cache, new_ghosts, summary = jira.apply_sync_result(cache, result, NOW)
+        self.assertIn("PAYM-1", cache["issues"])
+        self.assertEqual(cache["ghosts"], {})
+        self.assertEqual(new_ghosts, [])
+        self.assertEqual(cache["error"]["kind"], "auth")
+        self.assertEqual(summary, "jira: 401 - check JIRA_API_TOKEN")
+
 
 class WriteTests(unittest.TestCase):
     def test_set_description_puts_exact_body(self):
