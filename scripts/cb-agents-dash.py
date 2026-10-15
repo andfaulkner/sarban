@@ -18422,11 +18422,9 @@ class Dashboard:
         flash = "Grouping off" if mode == "none" else f"Grouped by {mode}"
         self.flash_msg = f"{flash} (sort by group → date)" if reset_sort else flash
 
-    def _action_pick_group_mode(self):
-        pinned = list(self.pinned_group_modes)
-        entries = group_picker_entries(pinned)
+    def _pick_mode(self, title, entries, descriptions, current, apply, toggle_pin, pin_hint):
         modes = [m for m, _ in entries]
-        sel = modes.index(GROUP_MODES[self.group_idx])
+        sel = modes.index(current) if current in modes else 0
         click_mask = (
             curses.BUTTON1_CLICKED
             | curses.BUTTON1_PRESSED
@@ -18436,35 +18434,32 @@ class Dashboard:
         while True:
             self.scr.erase()
             h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Group by", curses.A_BOLD)
+            self._safe_addstr(0, 0, title, curses.A_BOLD)
             self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
-            current = GROUP_MODES[self.group_idx]
             y = 3
             row_of = {}
+            n_pinned = len([1 for _, p in entries if p])
             for i, (mode, is_pinned) in enumerate(entries):
-                if pinned and i == 0:
+                if n_pinned and i == 0:
                     self._safe_addstr(y, 2, "── Pinned ──", dim)
                     y += 1
-                elif pinned and i == len(pinned):
+                elif n_pinned and i == n_pinned:
                     self._safe_addstr(y, 2, "── All ──", dim)
                     y += 1
                 row_of[y] = i
-                label = f" {i + 1}:{'★' if is_pinned else ' '} {mode:<9} "
-                self._safe_addstr(
-                    y, 2, label, curses.A_REVERSE if i == sel else 0
-                )
+                hotkey = str(i + 1) if i < 9 else "0"
+                label = f" {hotkey}:{'★' if is_pinned else ' '} {mode:<9} "
+                self._safe_addstr(y, 2, label, curses.A_REVERSE if i == sel else 0)
                 x = 2 + len(label) + 1
-                desc = GROUP_MODE_DESCRIPTIONS[mode]
+                desc = descriptions[mode]
                 self._safe_addstr(y, x, desc, dim)
                 if mode == current:
                     self._safe_addstr(y, x + len(desc), " ◂ current", dim)
                 y += 1
-            self._safe_addstr(
-                h - 2, 0, " ★ pinned modes are what g cycles through (plus none)", dim
-            )
+            self._safe_addstr(h - 2, 0, pin_hint, dim)
             self._safe_addstr(
                 h - 1, 0,
-                " ↑/↓=move  Enter=group by  1-6=pick  p=pin/unpin  Esc/q=cancel",
+                " ↑/↓=move  Enter=select  1-9/0=pick  p=pin/unpin  Esc/q=cancel",
                 dim,
             )
             self.scr.refresh()
@@ -18484,29 +18479,42 @@ class Dashboard:
                 except curses.error:
                     continue
                 if bstate & click_mask and my in row_of:
-                    self._set_group_mode(modes[row_of[my]])
+                    apply(modes[row_of[my]])
                     return
             elif (nav := menu_nav(ch, sel, len(entries), len(entries), vi=True)) is not None:
                 sel = nav
             elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l")):
-                self._set_group_mode(modes[sel])
+                apply(modes[sel])
                 return
-            elif ord("1") <= ch <= ord("0") + len(entries):
-                self._set_group_mode(modes[ch - ord("1")])
-                return
+            elif ord("0") <= ch <= ord("9"):
+                idx = 9 if ch == ord("0") else ch - ord("1")
+                if idx < len(modes):
+                    apply(modes[idx])
+                    return
             elif ch in (ord("p"), ord("t"), ord("*")):
                 mode = modes[sel]
-                if mode in pinned:
-                    pinned.remove(mode)
-                else:
-                    pinned.append(mode)
-                self.pinned_group_modes = pinned
-                _save_pinned_group_modes(pinned)
-                entries = group_picker_entries(pinned)
+                entries = toggle_pin(mode)
                 modes = [m for m, _ in entries]
                 sel = modes.index(mode)
             elif ch == ord("q"):
                 return
+
+    def _action_pick_group_mode(self):
+        def toggle_pin(mode):
+            pinned = list(self.pinned_group_modes)
+            if mode in pinned:
+                pinned.remove(mode)
+            else:
+                pinned.append(mode)
+            self.pinned_group_modes = pinned
+            _save_pinned_group_modes(pinned)
+            return group_picker_entries(pinned)
+
+        self._pick_mode(
+            " Group by", group_picker_entries(list(self.pinned_group_modes)),
+            GROUP_MODE_DESCRIPTIONS, GROUP_MODES[self.group_idx], self._set_group_mode,
+            toggle_pin, " ★ pinned modes are what g cycles through (plus none)",
+        )
 
     def _set_sort_mode(self, mode):
         self.sort_idx = SORT_MODES.index(mode)
@@ -18515,95 +18523,42 @@ class Dashboard:
         self.flash_msg = f"Sorted by {mode}"
 
     def _action_pick_sort_mode(self):
-        pinned = list(self.pinned_sort_modes)
         show_group = self._show_group_column()
-        entries = sort_picker_entries(pinned, show_group)
-        modes = [m for m, _ in entries]
-        current = SORT_MODES[self.sort_idx]
-        sel = modes.index(current) if current in modes else 0
-        click_mask = (
-            curses.BUTTON1_CLICKED
-            | curses.BUTTON1_PRESSED
-            | curses.BUTTON1_DOUBLE_CLICKED
+
+        def toggle_pin(mode):
+            pinned = list(self.pinned_sort_modes)
+            if mode in pinned:
+                pinned.remove(mode)
+            else:
+                pinned.append(mode)
+            self.pinned_sort_modes = pinned
+            _save_pinned_sort_modes(pinned)
+            return sort_picker_entries(pinned, show_group)
+
+        self._pick_mode(
+            " Sort by", sort_picker_entries(list(self.pinned_sort_modes), show_group),
+            SORT_MODE_DESCRIPTIONS, SORT_MODES[self.sort_idx], self._set_sort_mode,
+            toggle_pin, " ★ pinned modes are what s/Tab cycle through",
         )
-        dim = curses.color_pair(C_DIM) | curses.A_DIM
-        while True:
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, " Sort by", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
-            y = 3
-            row_of = {}
-            n_pinned = len([1 for _, p in entries if p])
-            for i, (mode, is_pinned) in enumerate(entries):
-                if n_pinned and i == 0:
-                    self._safe_addstr(y, 2, "── Pinned ──", dim)
-                    y += 1
-                elif n_pinned and i == n_pinned:
-                    self._safe_addstr(y, 2, "── All ──", dim)
-                    y += 1
-                row_of[y] = i
-                hotkey = str(i + 1) if i < 9 else "0"
-                label = f" {hotkey}:{'★' if is_pinned else ' '} {mode:<9} "
-                self._safe_addstr(y, 2, label, curses.A_REVERSE if i == sel else 0)
-                x = 2 + len(label) + 1
-                desc = SORT_MODE_DESCRIPTIONS[mode]
-                self._safe_addstr(y, x, desc, dim)
-                if mode == current:
-                    self._safe_addstr(y, x + len(desc), " ◂ current", dim)
-                y += 1
-            self._safe_addstr(
-                h - 2, 0, " ★ pinned modes are what s/Tab cycle through", dim
-            )
-            self._safe_addstr(
-                h - 1, 0,
-                " ↑/↓=move  Enter=sort by  1-9/0=pick  p=pin/unpin  Esc/q=cancel",
-                dim,
-            )
-            self.scr.refresh()
-            ch = self._getch()
-            if ch == -1:
-                continue
-            if ch == 27:
-                seq = self._read_escape_seq()
-                if seq == "":
-                    return
-                decoded = self.decode_csi_key(seq)
-                if decoded is not None:
-                    ch = decoded
-            if ch == curses.KEY_MOUSE:
-                try:
-                    _id, mx, my, _z, bstate = curses.getmouse()
-                except curses.error:
-                    continue
-                if bstate & click_mask and my in row_of:
-                    self._set_sort_mode(modes[row_of[my]])
-                    return
-            elif ch in (curses.KEY_DOWN, ord("j")):
-                sel = min(sel + 1, len(modes) - 1)
-            elif ch in (curses.KEY_UP, ord("k")):
-                sel = max(sel - 1, 0)
-            elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT, ord("l")):
-                self._set_sort_mode(modes[sel])
-                return
-            elif ord("0") <= ch <= ord("9"):
-                idx = 9 if ch == ord("0") else ch - ord("1")
-                if idx < len(modes):
-                    self._set_sort_mode(modes[idx])
-                    return
-            elif ch in (ord("p"), ord("t"), ord("*")):
-                mode = modes[sel]
-                if mode in pinned:
-                    pinned.remove(mode)
-                else:
-                    pinned.append(mode)
-                self.pinned_sort_modes = pinned
-                _save_pinned_sort_modes(pinned)
-                entries = sort_picker_entries(pinned, show_group)
-                modes = [m for m, _ in entries]
-                sel = modes.index(mode)
-            elif ch == ord("q"):
-                return
+
+    def _action_pick_jira_sort_mode(self):
+        offered = _jira.JIRA_SORT_MODES
+
+        def toggle_pin(mode):
+            pinned = list(self.pinned_jira_sort_modes)
+            if mode in pinned:
+                pinned.remove(mode)
+            else:
+                pinned.append(mode)
+            self.pinned_jira_sort_modes = pinned
+            _save_pinned_jira_sort_modes(pinned)
+            return mode_picker_entries(offered, pinned)
+
+        self._pick_mode(
+            " Sort by (Jira)", mode_picker_entries(offered, list(self.pinned_jira_sort_modes)),
+            JIRA_SORT_MODE_DESCRIPTIONS, self.jira_sort, self._jira_set_sort,
+            toggle_pin, " ★ pinned modes are what g cycles through · 🔥/📌 always sort first",
+        )
 
     # ── Model / effort pickers ───────────────────────────────────────
 
