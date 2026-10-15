@@ -12204,6 +12204,8 @@ class Dashboard:
             self._action_pr_review()
         elif ch == ord("n"):
             self._action_pr_fix()
+        elif ch == ord("U"):
+            self._action_pr_fix_loop()
         elif ch == ord("y"):
             self._action_pr_copy()
         elif ch == ord("s"):
@@ -12466,6 +12468,8 @@ class Dashboard:
             self._action_pr_review()
         elif ch == ord("F"):
             self._action_pr_fix()
+        elif ch == ord("U"):
+            self._action_pr_fix_loop()
         elif ch == ord("J"):
             self._action_jump_pr_tab()
         elif ch in (ord("n"), 14):
@@ -21717,14 +21721,8 @@ class Dashboard:
             " — see Jobs tab (1)" if self.tab == TAB_PRS else ""
         )
 
-    def _action_pr_fix(self):
-        """
-        n (PRs tab): launch a job that fixes the PR (failing checks,
-        review comments) and link it to the PR. One PR opens the prompt
-        editor pre-filled with the fix skill so it can be tweaked; a
-        selection confirms and launches one job per PR. On an expanded
-        PR's job row the parent PR is the target.
-        """
+    def _pr_fix_targets(self, verb):
+        """PR rows a fix action applies to, or None once it has flashed why not."""
         targets = self._pr_targets()
         job = self._pr_job_at_cursor()
         if not targets and job:
@@ -21733,18 +21731,31 @@ class Dashboard:
                 if r["kind"] == ROW_PR and r["url"] == job["pr_url"]
             ]
         if not targets and getattr(self, "tab", TAB_JOBS) == TAB_JOBS:
-            targets = self._job_tab_pr_targets("Fix")
+            targets = self._job_tab_pr_targets(verb)
             if targets is None:
-                return
+                return None
             if not targets:
                 self.flash_msg = "No PR here — expand a job's PRs (e) or link one (L)"
-                return
+                return None
         if not targets:
             self.flash_msg = "Select a PR first"
-            return
+            return None
         targets = [r for r in targets if not r.get("is_issue")]
         if not targets:
             self.flash_msg = "Issues have no checks to fix — select a PR"
+            return None
+        return targets
+
+    def _action_pr_fix(self):
+        """
+        n (PRs tab): launch a job that fixes the PR (failing checks,
+        review comments) and link it to the PR. One PR opens the prompt
+        editor pre-filled with the fix skill so it can be tweaked; a
+        selection confirms and launches one job per PR. On an expanded
+        PR's job row the parent PR is the target.
+        """
+        targets = self._pr_fix_targets("Fix")
+        if targets is None:
             return
         skill = fix_skill_name(self._skills())
         cat = fix_job_category(_helper.load_categories())
