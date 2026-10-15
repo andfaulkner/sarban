@@ -20734,7 +20734,7 @@ class Dashboard:
 
     def _pr_diff_rebuild(self, st, w):
         rows = pr_review_rows(
-            st.diff_lines, st.anchors, st.unplaced, st.expanded, w, time.time()
+            st.diff_lines, st.anchors, st.unplaced, st.expanded, w - 1, time.time()
         )
         if st.diff_failed and not st.diff_lines:
             rows.insert(0, ReviewRow((("(diff unavailable)", "muted"),), None, False, None))
