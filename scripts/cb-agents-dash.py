@@ -8126,6 +8126,9 @@ class Dashboard:
     _view_focus = None
     _tab_focus = None
     _tab_spans = None
+    _esc_pending = None
+    _sgr_pending = ()
+    _sgr_last_click = (0.0, -1, -1)
     tab = TAB_JOBS
     prs_fetched_at = None
 
@@ -8326,6 +8329,8 @@ class Dashboard:
             )
         except curses.error:
             pass
+        sys.stdout.write("\x1b[?1006h")
+        sys.stdout.flush()
 
     def _disable_mouse(self):
         """
@@ -8336,6 +8341,8 @@ class Dashboard:
             curses.mousemask(0)
         except curses.error:
             pass
+        sys.stdout.write("\x1b[?1006l")
+        sys.stdout.flush()
 
     def _enable_bracketed_paste(self):
         sys.stdout.write("\x1b[?2004h")
@@ -11598,6 +11605,7 @@ class Dashboard:
                         return
         finally:
             self._disable_bracketed_paste()
+            self._disable_mouse()
 
     def _getch(self):
         """
@@ -11605,10 +11613,89 @@ class Dashboard:
         not generating SIGINT — is turned into KeyboardInterrupt so Ctrl-C
         always reaches the quit prompt instead of being swallowed.
         """
+        if self._sgr_pending:
+            return self._deliver_sgr_mouse()
         ch = self.scr.getch()
         if ch == 3:
             raise KeyboardInterrupt
+        if ch == 27:
+            # macOS ncurses doesn't decode SGR-1006 mouse reports; 1006 is
+            # requested so clicks past column 223 work, so decode it here.
+            codes = self._burst_codes()
+            reports = None
+            if codes and all(0 <= c <= 255 for c in codes):
+                reports = self.parse_sgr_mouse("".join(map(chr, codes)))
+            if reports is None:
+                self._esc_pending = codes
+                return 27
+            events = [
+                (x, y, b)
+                for btn, x, y, pr in reports
+                if (b := self._sgr_bstate(btn, x, y, pr))
+            ]
+            if not events:
+                return -1
+            self._sgr_pending = tuple(events)
+            return self._deliver_sgr_mouse()
         return ch
+
+    def _deliver_sgr_mouse(self):
+        (x, y, bstate), self._sgr_pending = (
+            self._sgr_pending[0], self._sgr_pending[1:]
+        )
+        curses.ungetmouse(0, x, y, 0, bstate)
+        return self.scr.getch()
+
+    @staticmethod
+    def parse_sgr_mouse(seq):
+        """Decode SGR-1006 mouse reports (text after the ESC) to
+        [(button, x, y, pressed)] with 0-based cells, or None."""
+        if not _SGR_MOUSE_FULL_RE.fullmatch(seq):
+            return None
+        return [
+            (int(b), int(x) - 1, int(y) - 1, f == "M")
+            for b, x, y, f in _SGR_MOUSE_RE.findall(seq)
+        ]
+
+    def _sgr_bstate(self, button, x, y, pressed):
+        """Map an SGR report to a curses bstate; 0 means ignore."""
+        button &= ~(4 | 8 | 16)
+        if button & 32 or not pressed:
+            return 0
+        if button == 0:
+            last_t, last_x, last_y = self._sgr_last_click
+            now = time.monotonic()
+            if now - last_t <= 0.4 and (x, y) == (last_x, last_y):
+                self._sgr_last_click = (0.0, -1, -1)
+                return curses.BUTTON1_DOUBLE_CLICKED
+            self._sgr_last_click = (now, x, y)
+            return curses.BUTTON1_CLICKED
+        if button == 1:
+            return curses.BUTTON2_CLICKED
+        if button == 2:
+            return curses.BUTTON3_CLICKED
+        if button == 64:
+            return curses.BUTTON4_PRESSED
+        if button == 65:
+            return (
+                getattr(curses, "BUTTON5_PRESSED", 0)
+                or curses.REPORT_MOUSE_POSITION
+            )
+        return 0
+
+    def _burst_codes(self):
+        codes = []
+        self.scr.nodelay(True)
+        try:
+            while True:
+                nxt = self.scr.getch()
+                if nxt == -1:
+                    break
+                codes.append(nxt)
+        finally:
+            self.scr.nodelay(False)
+            self.scr.timeout(100)
+        return codes
 
     def _keylog(self, msg):
         """Append a line to $CB_AGENTS_KEYLOG when set (key-encoding debugging)."""
@@ -11641,29 +11728,24 @@ class Dashboard:
         is detected; the paste content is stored in self._paste_buf.
         """
         seq = ""
-        self._esc_codes = []
-        self.scr.nodelay(True)
-        try:
-            while True:
-                nxt = self.scr.getch()
-                if nxt == -1:
-                    break
-                self._esc_codes.append(nxt)
-                if 0 <= nxt <= 255:
-                    seq += chr(nxt)
+        codes = self._esc_pending
+        self._esc_pending = None
+        if codes is None:
+            codes = self._burst_codes()
+        self._esc_codes = codes
+        for nxt in codes:
+            if 0 <= nxt <= 255:
+                seq += chr(nxt)
+            else:
+                if nxt == curses.KEY_BACKSPACE:
+                    name = "KEY_BACKSPACE"
                 else:
-                    if nxt == curses.KEY_BACKSPACE:
-                        name = "KEY_BACKSPACE"
-                    else:
-                        try:
-                            name = curses.keyname(nxt).decode()
-                        except (ValueError, OverflowError,
-                                AttributeError, curses.error):
-                            name = str(nxt)
-                    seq += f"<{name}>"
-        finally:
-            self.scr.nodelay(False)
-            self.scr.timeout(100)
+                    try:
+                        name = curses.keyname(nxt).decode()
+                    except (ValueError, OverflowError,
+                            AttributeError, curses.error):
+                        name = str(nxt)
+                seq += f"<{name}>"
         if seq == "[27u":
             return ""  # kitty keyboard protocol's lone Esc
         if seq.startswith("[200~"):
@@ -13305,6 +13387,7 @@ class Dashboard:
     @contextlib.contextmanager
     def _terminal_released(self):
         """Hand the tty to a foreground child, then restore curses state."""
+        self._disable_mouse()
         curses.def_prog_mode()
         curses.endwin()
         try:
