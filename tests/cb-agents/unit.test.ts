@@ -3749,7 +3749,7 @@ describe("dash chain header glyph", () => {
     makeJob("c0000002", { name: "Alpha [2/2] two" });
     makeJob("d0000001", { name: "Plain job" });
     const { stdout } = execaSync("python3", [CB_AGENTS_DASH, "--render", "--expand-chains"], {
-      env: { ...process.env, CB_AGENTS_JOBS_DIR: jobsDir, CB_AGENTS_SIDECAR: sidecarPath },
+      env: { ...process.env, HOME: jobsDir, CB_AGENTS_JOBS_DIR: jobsDir, CB_AGENTS_SIDECAR: sidecarPath },
     });
     const lines = stdout.split("\n");
     const header = lines.find((l) => l.includes("Alpha (2/2 steps"));
