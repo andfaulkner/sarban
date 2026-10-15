@@ -27,7 +27,7 @@ Jobs tab:
   last segment until unique (`MCor#2674` mfd-core vs `MCom#…` mfd-common).
 - `L` links/unlinks a PR on the selected job(s) via a fuzzy picker over the PR
   cache (✓ = already linked, Enter toggles); paste a PR URL to link a PR that
-  isn't in the list. `P` opens every linked PR in the browser.
+  isn't in the list. `P` opens every linked PR in the browser. `J` jumps to the linked PR in the PRs tab.
 
 PRs tab:
 - PRs with linked jobs show `▸`/`▾` and `[N jobs]`; `e` expands the PR into an
