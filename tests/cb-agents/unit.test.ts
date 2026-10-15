@@ -39,6 +39,7 @@ const DASH_SLACK_THREAD_TESTS = join(__dirname, "test_dash_slack_thread.py");
 const DASH_PR_DIFF_TESTS = join(__dirname, "test_dash_pr_diff.py");
 const JIRA_CLIENT_TESTS = join(__dirname, "test_jira_client.py");
 const JIRA_BOARD_TESTS = join(__dirname, "test_jira_board.py");
+const DASH_SGR_MOUSE_TESTS = join(__dirname, "test_dash_sgr_mouse.py");
 const DASH_JIRA_TESTS = join(__dirname, "test_dash_jira.py");
 const DASH_JIRA_EDIT_TESTS = join(__dirname, "test_dash_jira_edit.py");
 const JIRA_CHANGE_TESTS = join(__dirname, "test_jira_change.py");
@@ -1169,6 +1170,12 @@ describe("dash", () => {
   it("Jira board unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [JIRA_BOARD_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("SGR mouse decoding unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_SGR_MOUSE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
