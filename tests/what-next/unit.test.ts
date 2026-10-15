@@ -326,10 +326,11 @@ describe("git", () => {
 
 describe("rework round", () => {
   it("treats base-like branches as on-base", () => {
-    const a = env.addRepo("onmain", "dev");
+    const a = env.addRepo("onmain", "main");
     env.withRemote(a);
-    const b = env.addRepo("dirtymain", "dev");
+    const b = env.addRepo("dirtymain", "main");
     env.withRemote(b);
+    env.bases = ["onmain\tdev", "dirtymain\tdev"];
     fs.appendFileSync(path.join(b, "a.txt"), "mod\n");
     const text = env.run([], { text: true }).stdout;
     expect(text).toMatch(/clean: .*onmain/);
