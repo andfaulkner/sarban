@@ -222,6 +222,37 @@ class AttachPrStatesTests(unittest.TestCase):
         dash.save_prs_cache(prs, path)
         self.assertEqual(dash.load_prs_cache(path)[0]["mine"][0]["ci"], "FAILURE")
 
+    def test_fetch_all_prs_stamps_state_on_slack_assigned(self):
+        u = url("mfd-core", 2674)
+        store = dash.fresh_review_store()
+        store["requests"][u] = {
+            "channel": "payments_devs", "ts": "1700000000.000000",
+            "permalink": "https://cloudbeds.slack.com/archives/G/p1",
+            "requested_by": "UREQ"}
+        store["prs"][u] = {
+            "title": "Slack PR", "author": "bob", "is_draft": False,
+            "created": "2026-03-18T00:00:00Z", "updated": "2026-03-19T00:00:00Z",
+            "state": "OPEN", "checked_at": "2026-03-19T00:00:00Z"}
+        with mock.patch.object(dash, "fetch_prs", return_value=([], "")), \
+                mock.patch.object(dash, "review_channel_config",
+                                  return_value=(["payments_devs"], "UME")), \
+                mock.patch.object(dash, "slack_token", return_value=("t", "")), \
+                mock.patch.object(dash, "sync_slack_requests", return_value=""), \
+                mock.patch.object(dash, "refresh_slack_pr_state"), \
+                mock.patch.object(dash, "load_review_store", return_value=store), \
+                mock.patch.object(dash, "save_review_store"), \
+                mock.patch.object(dash, "_graphql_pr_states",
+                                  return_value={u: gql_node(ci="FAILURE",
+                                                            review="REVIEW_REQUIRED")}):
+            prs, gh_err, slack_err = dash.fetch_all_prs()
+        self.assertEqual((gh_err, slack_err), ("", ""))
+        self.assertEqual(len(prs["assigned"]), 1)
+        pr = prs["assigned"][0]
+        self.assertEqual(pr["via"], "slack")
+        self.assertEqual(pr["ci"], "FAILURE")
+        self.assertEqual(pr["review_decision"], "REVIEW_REQUIRED")
+        self.assertEqual(dash.pr_checks_text(pr), "✗ R     ")
+
     def test_pr_states_by_url(self):
         prs = prs_of(
             mine=[pr_item("mfd", 1, ci="SUCCESS")],

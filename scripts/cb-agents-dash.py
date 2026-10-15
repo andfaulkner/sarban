@@ -6410,19 +6410,20 @@ def fetch_all_prs():
     slack_err = ""
     if channels:
         try:
-        now = datetime.datetime.now(datetime.timezone.utc)
-        store = load_review_store()
-        prune_unlisted_channels(store, channels)
-        token, slack_err = slack_token(now)
-        if token:
-            slack_err = sync_slack_requests(store, channels, token, user_id, now)
-        refresh_slack_pr_state(store, prs, now)
-        attach_slack_threads(prs, store)
-        live_urls = None if gh_err else {p["url"] for k in PR_KINDS for p in prs[k]}
-        save_review_store(store, now=now, live_urls=live_urls)
-        merge_slack_assigned(prs, slack_assigned_items(store))
-    except Exception as exc:  # noqa: BLE001 - the dashboard must never crash on a fetch
-        slack_err = slack_err or _first_line(exc, "slack failed")
+            now = datetime.datetime.now(datetime.timezone.utc)
+            store = load_review_store()
+            prune_unlisted_channels(store, channels)
+            token, slack_err = slack_token(now)
+            if token:
+                slack_err = sync_slack_requests(store, channels, token, user_id, now)
+            refresh_slack_pr_state(store, prs, now)
+            attach_slack_threads(prs, store)
+            live_urls = None if gh_err else {p["url"] for k in PR_KINDS for p in prs[k]}
+            save_review_store(store, now=now, live_urls=live_urls)
+            merge_slack_assigned(prs, slack_assigned_items(store))
+        except Exception as exc:  # noqa: BLE001 - the dashboard must never crash on a fetch
+            slack_err = slack_err or _first_line(exc, "slack failed")
+    attach_pr_states(prs)
     return prs, gh_err, slack_err
 
 
