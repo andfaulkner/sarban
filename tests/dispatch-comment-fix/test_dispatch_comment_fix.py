@@ -127,6 +127,18 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(by_id["PRRT_2"]["location"], "c.ts:7")
         self.assertEqual(by_id["PRRT_1"]["location"], "a/b.py:12")
 
+    def test_devin_review_title(self):
+        title = "🔴 Missing null check"
+        data = json.loads(self.run_script(PR_URL, "--list").stdout)
+        t2 = next(t for t in data["threads"] if t["id"] == "PRRT_2")
+        self.assertEqual(t2["first_line"], title)
+        target = f"{PR_URL}#discussion_r2001"
+        self.assertEqual(self.run_script(target).returncode, 0)
+        expected = f"Fix mfd#4242 c.ts:7 — devin-ai-integration[bot]: {title}"[:60]
+        self.assertEqual(self.recorded_argv()[2], expected)
+        prompt = self.run_script(target, "--print-prompt").stdout
+        self.assertIn("<!-- devin-review-comment", prompt)
+
     def test_launch_argv_and_prompt_file(self):
         r = self.run_script(f"{PR_URL}#discussion_r1001")
         self.assertEqual(r.returncode, 0, r.stderr)
