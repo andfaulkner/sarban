@@ -921,10 +921,12 @@ class ReplyTests(unittest.TestCase):
         lines = dash.parse_unified_diff(SAMPLE_DIFF)
         data = review_data(sample_threads())
         anchors, unplaced = dash.anchor_review_threads(lines, data.threads)
+        rows = dash.pr_review_rows(lines, anchors, unplaced, set(), 100, NOW)
         self.st = dash.SimpleNamespace(
             url=URL, owner="cloudbeds", repo="mfd", number=5, diff_lines=lines,
-            data=data, anchors=anchors, unplaced=unplaced, expanded=set(), rows=[],
-            wrapped_w=100, scroll=0, cursor=0, reseat=None,
+            data=data, anchors=anchors, unplaced=unplaced, expanded=set(), rows=rows,
+            wrapped_w=100, scroll=0,
+            cursor=next(i for i, r in enumerate(rows) if r.is_header), reseat=None,
             loading=False, diff_failed=False,
         )
 
@@ -937,7 +939,7 @@ class ReplyTests(unittest.TestCase):
 
         self.d._edit_text = edit
         with mock.patch.object(dash, "post_pr_review_reply", post):
-            self.d._pr_diff_reply(self.st, 20)
+            self.d._pr_diff_reply(self.st)
         return seen
 
     def test_post_ok(self):
@@ -952,6 +954,7 @@ class ReplyTests(unittest.TestCase):
         self.assertEqual(self.st.data.threads[0].comments[-1], new)
         self.assertEqual(len(self.st.data.threads[0].comments), 3)
         self.assertIn("T1", self.st.expanded)
+        self.assertEqual(self.st.reseat, "T1")
         self.assertEqual(self.st.wrapped_w, -1)
         self.assertEqual(self.d.flash_msg, "Reply posted")
         self.assertIsNone(self.d._editor_backdrop)
@@ -985,7 +988,7 @@ class ReplyTests(unittest.TestCase):
     def test_backdrop_cleared_on_exception(self):
         self.d._edit_text = mock.Mock(side_effect=RuntimeError("boom"))
         with self.assertRaises(RuntimeError):
-            self.d._pr_diff_reply(self.st, 20)
+            self.d._pr_diff_reply(self.st)
         self.assertIsNone(self.d._editor_backdrop)
 
     def test_backdrop_draws_modal(self):
@@ -995,7 +998,7 @@ class ReplyTests(unittest.TestCase):
             return None
 
         self.d._edit_text = edit
-        self.d._pr_diff_reply(self.st, 20)
+        self.d._pr_diff_reply(self.st)
         self.d._draw_pr_diff.assert_called_once_with(self.st, 40, 120, flush=False)
 
 
