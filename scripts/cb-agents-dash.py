@@ -7824,6 +7824,39 @@ def fix_job_category(categories):
     return FIX_CATEGORY if FIX_CATEGORY in (categories or ()) else ""
 
 
+def thread_job_name(repo_short, number, thread):
+    """Job name for a thread-address job: `Fix mfd#5 a.py:2 — bob: first line`, capped at 60 chars like fix_job_name."""
+    first = thread.comments[0] if thread.comments else None
+    tail = ""
+    if first:
+        first_line = (first.body.strip().splitlines() or [""])[0]
+        tail = f" — {first.author}: {first_line}"
+    return f"Fix {repo_short}#{number} {_review_location(thread)}{tail}"[:60]
+
+
+def thread_job_prompt(url, data, thread):
+    """Prompt for a job that addresses one review thread: location, every comment, and the thread id to resolve."""
+    branch = f" (branch {data.head_ref} → {data.base_ref})" if data and data.head_ref else ""
+    where = _review_location(thread)
+    link = f" — {thread.comments[0].url}" if thread.comments and thread.comments[0].url else ""
+    flags = "".join(
+        f" ({f})" for f, on in (("resolved", thread.resolved), ("outdated", thread.outdated)) if on
+    )
+    lines = [f"Address this review thread on {url}{branch}.", "", f"Thread on {where}{flags}{link}"]
+    for c in thread.comments:
+        body = strip_control_chars(c.body, keep="\n").strip().split("\n")
+        lines.append(f"- {c.author}: {body[0]}")
+        lines.extend(f"  {extra}" for extra in body[1:])
+    lines += [
+        "",
+        "Check out the PR branch, make the change the thread asks for (push back in the "
+        "thread instead if the request is wrong), run the tests that cover it, commit and "
+        "push to the PR branch. Then reply in the thread with what changed and resolve it "
+        f"(GraphQL thread id {thread.id}); leave it open if you pushed back.",
+    ]
+    return "\n".join(lines)
+
+
 def _job_row_finished(row):
     if row.get("kind") == ROW_CHAIN_HEADER:
         return bool(row.get("all_done"))
@@ -15370,7 +15403,7 @@ class Dashboard:
         self._rebuild_rows()
         self._select_by_id(placeholder["_id"])
         self.flash_msg = "Starting job…"
-        self.draw()
+        (getattr(self, "_editor_backdrop", None) or self.draw)(flush=True)
         try:
             proc = subprocess.run(
                 cmd, capture_output=True, text=True, timeout=90,
@@ -17194,7 +17227,7 @@ class Dashboard:
             ("y", "Copy PR URL(s)"),
             ("s", "Open the PR's Slack review thread (💬 = one is known)"),
             ("v / click 💬", "View the PR's Slack review thread in a modal and reply from its chat box: Enter / a opens the reply editor (Enter sends, Shift-Enter newline, Esc discards); r refreshes, o opens it in Slack, y copies the link. Posts with your Slack user token (chat:write)"),
-            ("d / click ±", "Review the PR inline: unified diff with the review threads under the lines they're on; ↑/↓ move a row cursor through the diff, n/p jump it between threads, ]/[ between files, Enter/e expands or collapses the current thread ([+]/[-] button is clickable), E toggles all, a replies in a mini chat box (Enter posts via gh, Shift-Enter newline, Esc discards), x resolves/reopens the thread, r refreshes, o opens in the browser, A approves (when you haven't yet)"),
+            ("d / click ±", "Review the PR inline: unified diff with the review threads under the lines they're on; ↑/↓ move a row cursor through the diff, n/p jump it between threads, ]/[ between files, Enter/e expands or collapses the current thread ([+]/[-] button is clickable), E toggles all, a replies in a mini chat box (Enter posts via gh, Shift-Enter newline, Esc discards), x resolves/reopens the thread, F / D launch a Claude job / Devin session pre-filled to address the current thread (prompt editor opens; job linked to the PR, category FIX when registered), r refreshes, o opens in the browser, A approves (when you haven't yet)"),
             ("A", "Approve the PR under the cursor (optional comment; refused when you authored it or already approved) — also A inside the diff modal"),
             ("Space", "Select PRs for O/R/n/y/s and the pin keys"),
             ("", "Checks column: ✓ / ✗ / ● CI passed / failed / running · A / C / R review approved / changes requested / required · ! merge conflict · N⚑ unresolved review threads · green = mergeable, red = needs work, yellow = CI running"),
@@ -20965,7 +20998,7 @@ class Dashboard:
 
     PR_DIFF_FOOTER = (
         " ←/q=back  ↑/↓=move  n/p=thread  ]/[=file  Enter/e=expand  E=all  "
-        "a=reply  x=resolve  r=refresh  o=browser  y=copy"
+        "a=reply  x=resolve  F=fix job  D=Devin  r=refresh  o=browser  y=copy"
     )
     PR_DIFF_FOOTER_APPROVE = "  A=approve"
     PR_DIFF_NO_ISSUE_MSG = "Issues have no diff to review"
@@ -21197,6 +21230,38 @@ class Dashboard:
         if flush:
             self.scr.refresh()
 
+    def _pr_diff_dispatch(self, st, backend="claude"):
+        """F / D: launch a Claude job / Devin session that addresses the thread under the cursor."""
+        tid = self._pr_diff_thread_at_cursor(st)
+        thread = self._pr_diff_thread(st, tid) if tid else None
+        if thread is None:
+            self.flash_msg = self.PR_DIFF_NO_THREAD_MSG
+            return
+        if backend == "devin" and shutil.which(DEVIN_BIN) is None:
+            self.flash_msg = "devin CLI not found"
+            return
+        cat = fix_job_category(_helper.load_categories())
+        prompt = thread_job_prompt(st.url, st.data, thread)
+        where = _review_location(thread)
+        short = self._pr_flash_label(st.url)
+        noun = "Devin session" if backend == "devin" else "job"
+        self._editor_backdrop = lambda flush=False: self._draw_pr_diff(
+            st, *self.scr.getmaxyx(), flush=flush
+        )
+        try:
+            self._edit_and_launch(
+                f"Address {short} {where} — {noun} prompt",
+                initial=f"[{cat}] {prompt}" if cat else prompt,
+                backend=backend, name=thread_job_name(st.repo, st.number, thread),
+                link_pr_url=st.url,
+            )
+        finally:
+            self._editor_backdrop = None
+        if self.flash_msg.startswith("Launched"):
+            self.flash_msg = f"Launched {noun} for {short} {where}" + (
+                " — see Jobs tab (1)" if getattr(self, "tab", TAB_JOBS) == TAB_PRS else ""
+            )
+
     def _pr_diff_reply(self, st):
         tid = self._pr_diff_thread_at_cursor(st)
         thread = self._pr_diff_thread(st, tid) if tid else None
@@ -21368,6 +21433,10 @@ class Dashboard:
             self._pr_diff_reply(st)
         elif ch == ord("x"):
             self._pr_diff_resolve(st)
+        elif ch == ord("F"):
+            self._pr_diff_dispatch(st)
+        elif ch == ord("D"):
+            self._pr_diff_dispatch(st, backend="devin")
         elif ch == ord("A"):
             self._pr_diff_approve(st)
         elif ch == ord("r"):
