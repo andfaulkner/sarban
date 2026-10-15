@@ -6406,12 +6406,10 @@ def fetch_all_prs():
     for kind in PR_KINDS:
         prs[kind], err = fetch_prs(kind)
         gh_err = gh_err or err
-    attach_pr_states(prs)
     channels, user_id = review_channel_config()
-    if not channels:
-        return prs, gh_err, ""
     slack_err = ""
-    try:
+    if channels:
+        try:
         now = datetime.datetime.now(datetime.timezone.utc)
         store = load_review_store()
         prune_unlisted_channels(store, channels)
