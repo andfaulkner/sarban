@@ -17570,7 +17570,7 @@ class Dashboard:
             ("Space", "Select for a bulk action (Esc clears the selection)"),
             ("/ or f", "Filter by text (key, summary, labels, status, assignee, sprint); "
                        "tokens: type: pri: label: sprint:active|future|none|<name> proj: "
-                       "pr:any|none job:any|none flag:any|none is:mine|watched|ghost; "
+                       "pr:any|none job:any|none flag:any|none group:any|none|<name> is:mine|watched|ghost; "
                        "-word or -token excludes"),
             ("r", "Sync: fetch what changed since the last sync (also lifts an error block)"),
             ("R", "Full sync: re-read the columns file and the whole board"),
@@ -17639,11 +17639,21 @@ class Dashboard:
             ("", "Notifications: a status or assignee change on a watched / pinned / current ticket between "
                  "two syncs raises one desktop notification per ticket per 10 min (terminal-notifier, else "
                  "osascript); CB_AGENTS_JIRA_NOTIFY=0 or S → Jira → \"Notify…\" silences them"),
-            ("", "Sort within a group: S → Jira → \"Sort within group\" or click sort: in the title row "
-                 "(rank / priority / updated / created; 🔥 then 📌 always first)"),
+            ("", "Sort within a group: g / b, S → Jira → \"Sort within group\" or click sort: in the title row "
+                 "(rank / priority / updated / created / group; 🔥 then 📌 always first)"),
             ("", "Cues: key red = Blocker/Critical (!!! / !!), yellow = Major (!); "
                  "age dim < 2d, yellow > 7d, ◷ + red = stale (S → Jira → Stale after N days); "
                  "⚑ = flagged/blocked; PR ✓/✗/●/⇡ = CI pass/fail/pending/merged"),
+        ]),
+        ("Groups", [
+            ("G", "New ticket group from the selection (or the cursor ticket); prompts for a name"),
+            ("Ctrl-G", "Add the ticket(s) to a ticket group: fuzzy picker, + New group… last, ✕ removes them from their group"),
+            ("Ctrl-R", "Rename the cursor ticket's ticket group"),
+            ("g", "Cycle the sort within each column: rank → priority → updated → created → group; "
+                  "★ pinned modes only when any are pinned (S → Jira → \"Sort modes in g cycle\")"),
+            ("b", "Sort by… picker — p pins a mode into the g cycle"),
+            ("", "Row shows ▣ <group> after the summary; stored in jira-groups.json next to jira-pins.json; "
+                 "a ticket is in at most one group"),
         ]),
         ("Elsewhere", [
             (".", "Actions menu: every Jira action for the cursor ticket or selection, with its key"),
@@ -17651,7 +17661,7 @@ class Dashboard:
                   "Model (Claude Code model, effort level, Devin model), "
                   "PRs (PR link confidence, repo abbreviations) "
                   "and Jira (columns: ✓/-/hidden + e edits statuses; rich-description warning; ghost TTL; done window; "
-                  "sort within group; stale days; card lines; hide empty groups; sprint join; notifications)"),
+                  "sort within group; sort modes in g cycle; stale days; card lines; hide empty groups; sprint join; notifications)"),
             ("m", "Top processes by memory (system-wide)"),
             ("?", "This help"),
             ("/", "Search these shortcuts (-word excludes); Enter keeps the filter, Esc clears it"),
@@ -21962,6 +21972,7 @@ def main():
             sort_mode=_jira.jira_sort_mode(prefs),
             hide_empty=_jira.jira_hide_empty(prefs),
             pins=_jira.load_jira_pins(jobs_dir), collapsed=(),
+            groups=_jira.load_jira_groups(jobs_dir),
             identity=cache.get("identity"),
         )
         if args.render_json:

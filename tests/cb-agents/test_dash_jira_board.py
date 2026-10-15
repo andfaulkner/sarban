@@ -495,7 +495,7 @@ class SortTests(Base):
         self.assertEqual(self.prefs()["jira_sort"], "priority")
         d._on_mouse(span[1] + 3, base.dash.TABS_Y, BUTTON)
         self.assertEqual(d.jira_sort, "priority")
-        for expected in ("updated", "created", "rank"):
+        for expected in ("updated", "created", "group", "rank"):
             base.draw_texts(d, 40, 200)
             d._on_mouse(d._jira_sort_span[0], base.dash.TABS_Y, BUTTON)
             self.assertEqual(d.jira_sort, expected)
