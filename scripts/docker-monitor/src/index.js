@@ -7,6 +7,7 @@ const portCache = new Map();
 
 async function main() {
   const docker = new DockerClient();
+  await docker.assertReachable();
   const ui = new UI(docker);
 
   const containers = await docker.listContainers();
