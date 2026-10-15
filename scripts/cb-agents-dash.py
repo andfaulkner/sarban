@@ -8175,6 +8175,8 @@ def jira_action_entries(card, n_selected):
             ("Hide ghost / Done ticket", "H", "_action_jira_hide", ()),
             ("Implement with Claude…", "n", "_action_jira_implement", ()),
             ("Implement with Devin…", "Ctrl-N", "_action_jira_implement_devin", ()),
+            ("Fix a linked PR until clean (loop)…", "U", "_action_jira_fix_loop", ()),
+            ("Fix a linked PR until clean (loop) as Devin…", "", "_action_jira_fix_loop", (True,)),
             ("Link / unlink a job…", "L", "_action_jira_link_job", ()),
             ("Open linked PRs", "P", "_action_jira_open_prs", ()),
             ("Jump to jobs tab", "J", "_action_jira_jump_jobs", ()),
@@ -9956,6 +9958,48 @@ class Dashboard:
             return
         self.flash_msg = f"Opened {open_urls(urls)} PR(s) in browser"
 
+    def _action_jira_fix_loop(self, devin=False):
+        """
+        U (Jira tab): launch /fix-pr-loop on the PR linked to the ticket under
+        the cursor (a picker when several), linked to the PR and the ticket.
+        Claude job when the skill is on Claude's path, else Devin; the
+        menu's "as Devin" entry forces a Devin session.
+        """
+        card = self._jira_cursor_card()
+        if card is None:
+            self.flash_msg = "Select a ticket first"
+            return
+        key = card["key"]
+        if card.get("ghost"):
+            self.flash_msg = f"{key} left your board"
+            return
+        self._jira_multi_note(key)
+        urls = list(dict.fromkeys(
+            url for url, _ in self.jira_links.get(key, {}).get("prs", [])
+        ))
+        if not urls:
+            self.flash_msg = f"No PRs linked to {key}"
+            return
+        prs = [p for p in map(self._pr_dict_for_url, urls) if p]
+        if not prs:
+            self.flash_msg = f"No PRs linked to {key}"
+            return
+        if len(prs) == 1:
+            pr = prs[0]
+        else:
+            pr = self._fuzzy_pick(
+                f"Fix-loop which PR for {key}?", prs, label=self._pr_label,
+                haystack=lambda p: f"{p['repo_short']}#{p['number']} {p['title']}",
+            )
+            if pr is None:
+                return
+        backend = "devin" if devin else loop_fix_backend(self._skills())
+        if backend == "devin" and shutil.which(DEVIN_BIN) is None:
+            self.flash_msg = "devin CLI not found — /fix-pr-loop runs as a Devin session"
+            return
+        cat = fix_job_category(_helper.load_categories())
+        self._fix_loop_launch_one(pr, backend, cat, link_jira_key=key)
+
     def _action_jira_jump_jobs(self):
         card = self._jira_cursor_card()
         if card is None:
@@ -11401,6 +11445,8 @@ class Dashboard:
             self._action_jira_link_job()
         elif ch == ord("P"):
             self._action_jira_open_prs()
+        elif ch == ord("U"):
+            self._action_jira_fix_loop()
         elif ch == ord("J"):
             self._action_jira_jump_jobs()
         elif ch == ord("y"):
@@ -17677,6 +17723,7 @@ class Dashboard:
             ("Ctrl-Alt-N", "Same as n (Claude), for symmetry with the Jobs tab"),
             ("L", "Link / unlink a job to the ticket(s): fuzzy job picker, ✓ = linked; stored in the jobs sidecar"),
             ("P", "Open the PR(s) linked to the ticket(s) in the browser"),
+            ("U", "Fix the ticket's linked PR until clean via /fix-pr-loop (asks which PR when several): Claude job linked to the PR and the ticket, category FIX when registered; '… as Devin' in the . menu runs it as a Devin session"),
             ("J", "Jump to the Jobs tab filtered to jira:<KEY>"),
             ("", "LINKS column: MC#2674✓A = first linked PR (repo abbrev#n, CI ✓/✗/●/·, review A/C, ⇡ merged; narrow terminals show PR✓); ⚙N = N linked jobs, ⚙N! when one is blocked; dim \"no PR\" on In Review tickets without a PR"),
             ("", "Links come from the Jira key in a job's name / prompt / checked-out branch and in a PR's title / branch; L overrides them"),
@@ -21830,6 +21877,18 @@ class Dashboard:
             " — see Jobs tab (1)" if self.tab == TAB_PRS else ""
         )
 
+    def _fix_loop_launch_one(self, pr, backend, cat, link_jira_key=None):
+        short = self._pr_flash_label(pr["url"])
+        prompt = loop_fix_job_prompt(pr)
+        self._edit_and_launch(
+            f"Fix {short} until clean — prompt",
+            initial=f"[{cat}] {prompt}" if cat else prompt,
+            backend=backend, name=loop_fix_job_name(pr),
+            link_pr_url=pr["url"], link_jira_key=link_jira_key,
+        )
+        if self.flash_msg.startswith("Launched"):
+            self.flash_msg = f"Launched fix-loop job for {short}"
+
     def _action_pr_fix_loop(self, devin=False):
         """
         U (PRs tab / PR rows in Jobs tab): launch /fix-pr-loop, which fixes
@@ -21848,17 +21907,7 @@ class Dashboard:
             return
         cat = fix_job_category(_helper.load_categories())
         if len(targets) == 1:
-            pr = targets[0]
-            short = self._pr_flash_label(pr["url"])
-            prompt = loop_fix_job_prompt(pr)
-            self._edit_and_launch(
-                f"Fix {short} until clean — prompt",
-                initial=f"[{cat}] {prompt}" if cat else prompt,
-                backend=backend, name=loop_fix_job_name(pr),
-                link_pr_url=pr["url"],
-            )
-            if self.flash_msg.startswith("Launched"):
-                self.flash_msg = f"Launched fix-loop job for {short}"
+            self._fix_loop_launch_one(targets[0], backend, cat)
             return
         if not self._confirm(
             f"Launch a fix-until-clean job via /{LOOP_FIX_SKILL} ({backend}) "
