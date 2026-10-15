@@ -4711,6 +4711,14 @@ def format_effort(level) -> list:
     return [(f"effort: {level}", EFFORT_COLORS.get(level, C_DIM))]
 
 
+def _effort_attr(level):
+    cp = EFFORT_COLORS.get(level, C_DIM)
+    attr = curses.color_pair(cp)
+    if cp != C_DIM:
+        attr |= curses.A_BOLD
+    return attr
+
+
 def _get_effort() -> list:
     """Read the settings files and format the effort, cached for 5 s."""
     now = time.monotonic()
@@ -4879,6 +4887,9 @@ def model_display_name(model_id):
         lead = _fusion_part_name(parts[0])
         kick = _fusion_part_name(parts[1]) if len(parts) > 1 else "?"
         return f"Fusion ({lead} + {kick})"
+    for mid, _ in FUSION_PRIMARY:
+        if model_id == mid or model_id.startswith(mid + "-"):
+            return _fusion_part_name(model_id)
     if model_id.startswith("claude-"):
         return model_id[len("claude-"):]
     return model_id
@@ -16475,7 +16486,7 @@ class Dashboard:
             ("", "Finished = done, stopped, final answer written, or idle and unchanged for 2 min (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway, } / { re-points it). A multi-parent row waits for all its parents"),
             ("", "Queued jobs live in queue.json next to pins.json; a detached `cb agents-cli queue-watch` process polls every 5s and skips paused entries; `cb agents-cli queue` lists them (--pause/--resume/--rm ID)"),
             ("↑ (at top row)", "Enter the sort / group boxes above the table — ←/→ switch box, Enter opens its picker, ↑ again reaches the models row (Claude model, effort, Devin model); ↓/Esc exits"),
-            ("Ctrl-O (in editor)", "Pick model and effort level for this job launch (one-time override, does not change defaults)"),
+            ("Ctrl-O (in editor)", "Pick model and effort level for this job launch — a Devin session's model when launching Devin (one-time override, does not change defaults)"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
             ("Ctrl-Y (in editor)", "Copy the whole prompt to the clipboard"),
             ("↑ (in editor, empty)", "Recall prior prompts (↓ back toward newest)"),
@@ -17738,14 +17749,10 @@ class Dashboard:
                 if f"-{es}" in mid:
                     lvl = es
                     break
-            cp = EFFORT_COLORS.get(lvl, C_DIM)
-            attr = curses.color_pair(cp)
-            if cp != C_DIM:
-                attr |= curses.A_BOLD
             fast_tag = ""
             if mid.endswith("-fast"):
                 fast_tag = "  ⚡"
-            return [(f"{alias:<14}", attr), (fast_tag, dim)]
+            return [(f"{alias:<14}", _effort_attr(lvl)), (fast_tag, dim)]
 
         effort = self._fuzzy_pick(
             f"Fusion {p_name} — pick effort & speed", effort_items, eff_label,
