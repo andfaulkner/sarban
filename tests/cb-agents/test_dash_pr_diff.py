@@ -74,10 +74,10 @@ def thread(tid="T1", path="a.py", line=2, side="RIGHT", resolved=False,
     )
 
 
-def review_data(threads):
+def review_data(threads, **kw):
     return dash.PrReviewData(
         "Fix thing", "alice", "OPEN", False, "feat/x", "main", "body", 10, 2, 3,
-        tuple(threads),
+        tuple(threads), **kw,
     )
 
 
@@ -397,6 +397,77 @@ class GhFetchTests(unittest.TestCase):
             )
 
 
+class ApprovalTests(unittest.TestCase):
+    def test_fetch_parses_approval_fields(self):
+        payload = {"data": {
+            "viewer": {"login": "me"},
+            "repository": {"pullRequest": {
+                "title": "T", "viewerDidAuthor": False, "reviewDecision": "REVIEW_REQUIRED",
+                "latestReviews": {"nodes": [
+                    {"author": {"login": "zed"}, "state": "APPROVED"},
+                    {"author": {"login": "me"}, "state": "COMMENTED"},
+                    {"author": {"login": "amy"}, "state": "APPROVED"},
+                    {"author": {"login": "bo"}, "state": "CHANGES_REQUESTED"},
+                ]},
+                "reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []},
+            }},
+        }}
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append(cmd)
+            return completed(stdout=json.dumps(payload))
+
+        data, err = dash.fetch_pr_review(URL, runner=run)
+        self.assertEqual(err, "")
+        self.assertEqual(data.viewer_login, "me")
+        self.assertFalse(data.viewer_is_author)
+        self.assertEqual(data.review_decision, "REVIEW_REQUIRED")
+        self.assertEqual(data.approvers, ("zed", "amy"))
+        self.assertEqual(data.my_review, "COMMENTED")
+        query = next(a for a in calls[0] if a.startswith("query="))
+        for needle in ("viewer{login}", "viewerDidAuthor", "reviewDecision", "latestReviews"):
+            self.assertIn(needle, query)
+        payload["data"]["repository"]["pullRequest"].update(
+            viewerDidAuthor=True, latestReviews=None, reviewDecision=None
+        )
+        data, _ = dash.fetch_pr_review(URL, runner=run)
+        self.assertTrue(data.viewer_is_author)
+        self.assertEqual((data.approvers, data.my_review, data.review_decision), ((), "", ""))
+
+    def test_block(self):
+        self.assertEqual(
+            dash.pr_approval_block(review_data([], viewer_is_author=True)),
+            "You can't approve your own PR",
+        )
+        self.assertEqual(
+            dash.pr_approval_block(review_data([], my_review="APPROVED")),
+            "You already approved this PR",
+        )
+        self.assertEqual(
+            dash.pr_approval_block(review_data([], my_review="COMMENTED")), ""
+        )
+
+    def test_approve_pr_argv_and_errors(self):
+        calls = []
+
+        def run(cmd, **kw):
+            calls.append((cmd, kw))
+            return completed()
+
+        self.assertEqual(dash.approve_pr(URL, "", runner=run), "")
+        self.assertEqual(calls[0][0], ["gh", "pr", "review", URL, "--approve"])
+        self.assertEqual(calls[0][1]["timeout"], 30)
+        dash.approve_pr(URL, "LGTM", runner=run)
+        self.assertEqual(
+            calls[1][0], ["gh", "pr", "review", URL, "--approve", "--body", "LGTM"]
+        )
+        err = dash.approve_pr(URL, "", runner=lambda c, **k: completed(1, "", "denied\nx"))
+        self.assertEqual(err, "denied")
+        err = dash.approve_pr(URL, "", runner=mock.Mock(side_effect=OSError("no gh")))
+        self.assertEqual(err, "no gh")
+
+
 class ButtonSpanTests(unittest.TestCase):
     def test_pr_row_span(self):
         row = pr_row()
@@ -475,6 +546,69 @@ class UrlAtCursorTests(unittest.TestCase):
             d._action_pr_diff()
         modal.assert_not_called()
         self.assertEqual(d.flash_msg, "Select a PR first")
+
+
+class TabApproveTests(unittest.TestCase):
+    def make(self, row=None):
+        d = base.make_dash(dash.TAB_PRS)
+        d.rows = [row or pr_row()]
+        d._fetch_prs = mock.Mock()
+        d._edit_text = mock.Mock(return_value="ok")
+        return d
+
+    def test_key_routes(self):
+        d = self.make()
+        with mock.patch.object(d, "_action_pr_approve") as approve:
+            d._handle_prs_key(ord("A"))
+        approve.assert_called_once_with()
+
+    def test_success_refetches_prs(self):
+        d = self.make()
+        review = mock.Mock(return_value=(review_data([]), ""))
+        approve = mock.Mock(return_value="")
+        with mock.patch.object(dash, "fetch_pr_review", review), \
+                mock.patch.object(dash, "approve_pr", approve):
+            d._action_pr_approve()
+        review.assert_called_once_with(URL)
+        approve.assert_called_once_with(URL, "ok")
+        d._fetch_prs.assert_called_once_with()
+        self.assertEqual(d.flash_msg, "Approved mfd#5 ✓")
+        self.assertIsNone(d._editor_backdrop)
+
+    def test_fetch_error_and_blocked(self):
+        d = self.make()
+        approve = mock.Mock()
+        with mock.patch.object(dash, "approve_pr", approve):
+            with mock.patch.object(dash, "fetch_pr_review", return_value=(None, "boom")):
+                d._action_pr_approve()
+            self.assertEqual(d.flash_msg, "gh: boom")
+            blocked = review_data([], viewer_is_author=True)
+            with mock.patch.object(dash, "fetch_pr_review", return_value=(blocked, "")):
+                d._action_pr_approve()
+            self.assertEqual(d.flash_msg, "You can't approve your own PR")
+        d._edit_text.assert_not_called()
+        approve.assert_not_called()
+        d._fetch_prs.assert_not_called()
+
+    def test_issue_and_no_pr_flashes(self):
+        d = self.make({**pr_row(), "is_issue": True})
+        with mock.patch.object(dash, "fetch_pr_review") as fetch:
+            d._action_pr_approve()
+        self.assertEqual(d.flash_msg, "Issues have no diff to review")
+        d = self.make({"kind": dash.ROW_JOB, "id": "j"})
+        with mock.patch.object(dash, "fetch_pr_review") as fetch:
+            d._action_pr_approve()
+        self.assertEqual(d.flash_msg, "Select a PR first")
+        fetch.assert_not_called()
+
+    def test_error_reopens_editor_with_text(self):
+        d = self.make()
+        d._edit_text = mock.Mock(side_effect=["lgtm", None])
+        with mock.patch.object(dash, "fetch_pr_review", return_value=(review_data([]), "")), \
+                mock.patch.object(dash, "approve_pr", return_value="HTTP 422"):
+            d._action_pr_approve()
+        self.assertEqual(d._edit_text.call_args_list[1].kwargs["initial"], "lgtm")
+        d._fetch_prs.assert_not_called()
 
 
 class KeyRoutingTests(unittest.TestCase):
@@ -562,6 +696,20 @@ class ActionEntryTests(unittest.TestCase):
         self.assertNotIn(self.DIFF, self.methods(dash.pr_action_entries(issue, [issue])))
         a, b = pr_row(1), pr_row(2)
         self.assertNotIn(self.DIFF, self.methods(dash.pr_action_entries(a, [a, b])))
+        for row, targets in ((issue, [issue]), (a, [a, b])):
+            self.assertNotIn(
+                "_action_pr_approve", self.methods(dash.pr_action_entries(row, targets))
+            )
+
+    def test_approve_entries(self):
+        row = pr_row()
+        entries = dash.pr_action_entries(row, [row])
+        self.assertEqual(entries[2], ("Approve PR…", "A", "_action_pr_approve", ()))
+        self.assertEqual(entries[1][2], self.DIFF)
+        job = dash.pr_action_entries({"kind": dash.ROW_PR_JOB}, [])
+        self.assertIn(("Approve the PR…", "A", "_action_pr_approve", ()), job)
+        jp = dash.job_action_entries({"kind": dash.ROW_JOB_PR, "url": "u"}, 0)
+        self.assertIn(("Approve the PR…", "", "_action_pr_approve", ()), jp)
 
     def test_job_pr_and_group_header(self):
         entries = dash.job_action_entries({"kind": dash.ROW_JOB_PR, "url": "u"}, 0)
@@ -847,6 +995,111 @@ class ModalTests(unittest.TestCase):
             self.run_modal([ord("a"), ord("q")])
         resolve.assert_not_called()
         self.assertEqual(self.d.flash_msg, "No review thread here — n / p jump to one")
+
+    def meta_text(self):
+        return "".join(
+            str(c.args[2]) for c in self.d.scr.addnstr.call_args_list if c.args[0] == 0
+        )
+
+    def footer_text(self):
+        h = self.d.scr.getmaxyx.return_value[0]
+        return "".join(
+            str(c.args[2]) for c in self.d.scr.addnstr.call_args_list if c.args[0] == h - 1
+        )
+
+    def approve_review(self, **kw):
+        return mock.Mock(return_value=(review_data(sample_threads(), **kw), ""))
+
+    def test_header_and_footer_for_approvable_pr(self):
+        review = self.approve_review(
+            viewer_login="me", approvers=("amy", "zed"), review_decision="CHANGES_REQUESTED"
+        )
+        self.run_modal([ord("q")], review=review)
+        self.assertIn("2 approvals", self.meta_text())
+        self.assertIn("changes requested", self.meta_text())
+        self.assertIn("A=approve", self.footer_text())
+
+    def test_header_and_footer_when_already_approved(self):
+        review = self.approve_review(
+            viewer_login="me", approvers=("me",), my_review="APPROVED"
+        )
+        self.run_modal([ord("q")], review=review)
+        self.assertIn("✓ you approved", self.meta_text())
+        self.assertNotIn("approvals", self.meta_text())
+        self.assertNotIn("A=approve", self.footer_text())
+
+    def test_approve_blocked_flashes_without_editor(self):
+        self.d._edit_text = mock.Mock()
+        approve = mock.Mock(return_value="")
+        with mock.patch.object(dash, "approve_pr", approve):
+            self.run_modal(
+                [ord("A"), ord("q")], review=self.approve_review(my_review="APPROVED")
+            )
+            self.assertEqual(self.d.flash_msg, "You already approved this PR")
+            self.run_modal(
+                [ord("A"), ord("q")], review=self.approve_review(viewer_is_author=True)
+            )
+            self.assertEqual(self.d.flash_msg, "You can't approve your own PR")
+            self.run_modal(
+                [ord("A"), ord("q")], review=mock.Mock(return_value=(None, "boom"))
+            )
+            self.assertEqual(self.d.flash_msg, "PR details unavailable — r to retry")
+        self.d._edit_text.assert_not_called()
+        approve.assert_not_called()
+
+    def test_approve_success(self):
+        seen = []
+
+        def edit(label, **kw):
+            seen.append((label, kw, self.d._editor_backdrop))
+            return "ship it"
+
+        self.d._edit_text = edit
+        approve = mock.Mock(return_value="")
+        review = self.approve_review(viewer_login="me", approvers=("amy",),
+                                     review_decision="REVIEW_REQUIRED")
+        with mock.patch.object(dash, "approve_pr", approve):
+            st = self.run_modal([ord("A"), ord("q")], review=review)
+        approve.assert_called_once_with(URL, "ship it")
+        self.assertEqual(seen[0][0], "Approve mfd#5 — optional comment")
+        self.assertTrue(seen[0][1]["allow_empty"])
+        self.assertFalse(seen[0][1]["confirm_cancel"])
+        self.assertIsNotNone(seen[0][2])
+        self.assertIsNone(self.d._editor_backdrop)
+        self.assertEqual(st.data.my_review, "APPROVED")
+        self.assertEqual(st.data.approvers, ("amy", "me"))
+        self.assertEqual(st.data.review_decision, "APPROVED")
+        self.assertEqual(self.d.flash_msg, "Approved ✓")
+        self.assertIn("✓ you approved", self.meta_text())
+        self.assertNotIn("A=approve", self.footer_text())
+
+    def test_approve_keeps_changes_requested_decision(self):
+        self.d._edit_text = mock.Mock(return_value="")
+        review = self.approve_review(viewer_login="me", review_decision="CHANGES_REQUESTED")
+        with mock.patch.object(dash, "approve_pr", return_value=""):
+            st = self.run_modal([ord("A"), ord("q")], review=review)
+        self.assertEqual(st.data.review_decision, "CHANGES_REQUESTED")
+
+    def test_approve_cancel_and_error_reopen(self):
+        self.d._edit_text = mock.Mock(return_value=None)
+        approve = mock.Mock()
+        with mock.patch.object(dash, "approve_pr", approve):
+            st = self.run_modal([ord("A"), ord("q")], review=self.approve_review())
+        approve.assert_not_called()
+        self.assertEqual(st.data.my_review, "")
+        edits = iter(["lgtm", None])
+        seen = []
+
+        def edit(label, **kw):
+            seen.append(kw["initial"])
+            return next(edits)
+
+        self.d._edit_text = edit
+        with mock.patch.object(dash, "approve_pr", return_value="HTTP 422"):
+            st = self.run_modal([ord("A"), ord("q")], review=self.approve_review())
+        self.assertEqual(seen, ["", "lgtm"])
+        self.assertEqual(self.d.flash_msg, "gh: HTTP 422")
+        self.assertEqual(st.data.my_review, "")
 
     def test_a_calls_reply(self):
         with mock.patch.object(self.d, "_pr_diff_reply") as reply:
