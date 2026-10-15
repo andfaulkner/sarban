@@ -1,0 +1,88 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "url": "https://github.com/cloudbeds/mfd/pull/4242",
+        "headRefName": "fix/PAYM-1-x",
+        "baseRefName": "dev",
+        "isDraft": false,
+        "mergeStateStatus": "CLEAN",
+        "author": {
+          "login": "bob"
+        },
+        "mergeable": "MERGEABLE",
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "abc123def",
+                "statusCheckRollup": {
+                  "state": "FAILURE",
+                  "contexts": {
+                    "nodes": [
+                      {
+                        "__typename": "CheckRun",
+                        "name": "lint",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://ci/lint",
+                        "isRequired": false
+                      },
+                      {
+                        "__typename": "CheckRun",
+                        "name": "unit",
+                        "status": "COMPLETED",
+                        "conclusion": "SUCCESS",
+                        "detailsUrl": "https://ci/unit",
+                        "isRequired": false
+                      },
+                      {
+                        "__typename": "StatusContext",
+                        "context": "ci/ok",
+                        "state": "SUCCESS",
+                        "targetUrl": "https://status/ci/ok",
+                        "isRequired": false
+                      }
+                    ]
+                  }
+                }
+              }
+            }
+          ]
+        },
+        "reviewThreads": {
+          "nodes": [
+            {
+              "isResolved": true,
+              "isOutdated": false,
+              "comments": {
+                "nodes": [
+                  {
+                    "author": {
+                      "login": "alice"
+                    }
+                  },
+                  {
+                    "author": {
+                      "login": "bob"
+                    }
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "latestReviews": {
+          "nodes": [
+            {
+              "state": "APPROVED",
+              "author": {
+                "login": "carol"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}
