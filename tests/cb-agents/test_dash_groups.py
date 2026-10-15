@@ -3246,6 +3246,45 @@ class NestGroupTests(TempJobsBase):
         self.assertEqual([g["name"] for g in self.stored()], ["Fresh"])
         self.assertFalse({"a", "b"} & d.expanded_groups)
 
+    def test_g_on_nested_header_prunes_old_jobless_parent(self):
+        d = self.d
+        self.put([group("a", "A", []), child("b", "B", ["j2"], "a")])
+        self.header("b")
+        self.name = "Epic"
+        d._action_new_group()
+        stored = self.stored_by_id()
+        (epic,) = [g for g in stored.values() if g["name"] == "Epic"]
+        self.assertEqual(set(stored), {epic["id"], "b"})
+        self.assertEqual(epic["jobs"], [])
+        self.assertEqual(stored["b"]["parent"], epic["id"])
+        self.assertNotIn("a", d.expanded_groups)
+
+    def test_renest_prunes_old_jobless_parent(self):
+        d = self.d
+        self.put([
+            group("a", "A", []), child("b", "B", ["j2"], "a"),
+            group("c", "C", ["j3"]),
+        ])
+        self.header("b")
+        self.pick(d.groups[2])
+        d._action_add_to_group()
+        stored = self.stored_by_id()
+        self.assertEqual(set(stored), {"b", "c"})
+        self.assertEqual(stored["b"]["parent"], "c")
+        self.assertNotIn("a", d.expanded_groups)
+
+    def test_tier_actions_refuse_on_nested_header(self):
+        d = self.d
+        self.nested()
+        self.header("b")
+        before = self.groups_file.read_text()
+        for act in (d._action_pin, d._action_current,
+                    lambda: d._action_tier(1)):
+            d.flash_msg = ""
+            act()
+            self.assertIn("is nested", d.flash_msg)
+            self.assertEqual(self.groups_file.read_text(), before)
+
     def test_scope_ids_cover_descendants(self):
         d = self.d
         self.nested()

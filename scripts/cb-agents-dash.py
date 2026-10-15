@@ -14811,6 +14811,11 @@ class Dashboard:
         chain_steps = self._chain_label_for_ids(ids)
 
         group = self._group_under_cursor()
+        if group and group.get("parent_id"):
+            self.flash_msg = (
+                f"{group['name']!r} is nested — pin / mark its parent group instead"
+            )
+            return
         new_groups = None
         if group:
             gid = group["group_id"]
@@ -15466,15 +15471,15 @@ class Dashboard:
             self.flash_msg = f"A group named {name!r} already exists"
             return
         new = _helper.new_group(name, [])
-        new_groups = [
+        new_groups, dropped = _helper.prune_empty_groups([
             {**x, "parent": new["id"]} if x["id"] == g["id"] else x
             for x in self.groups
-        ] + [new]
+        ] + [new])
         merged = self._write_groups_or_flash(new_groups)
         if merged is None:
             return
         self.groups = merged
-        self.expanded_groups = self.expanded_groups | {new["id"], g["id"]}
+        self.expanded_groups = (self.expanded_groups - set(dropped)) | {new["id"], g["id"]}
         self._persist_expanded_groups()
         self._apply_state()
         self._select_by_id(f"jobgroup:{new['id']}")
@@ -15518,10 +15523,10 @@ class Dashboard:
             ])
             flash = f"Un-nested {g['name']!r}"
         else:
-            new_groups = [
+            new_groups, dropped = _helper.prune_empty_groups([
                 {**x, "parent": choice["id"]} if x["id"] == g["id"] else x
                 for x in self.groups
-            ]
+            ])
             flash = f"Nested {g['name']!r} under {choice['name']!r}"
         merged = self._write_groups_or_flash(new_groups)
         if merged is None:
@@ -15597,6 +15602,11 @@ class Dashboard:
         chain_steps = self._chain_label_for_ids(ids)
 
         group = self._group_under_cursor()
+        if group and group.get("parent_id"):
+            self.flash_msg = (
+                f"{group['name']!r} is nested — pin / mark its parent group instead"
+            )
+            return
         new_groups = None
         new_pins = self.pins
         if group:
@@ -15794,6 +15804,11 @@ class Dashboard:
         chain_steps = self._chain_label_for_ids(ids)
 
         group = self._group_under_cursor()
+        if group and group.get("parent_id"):
+            self.flash_msg = (
+                f"{group['name']!r} is nested — pin / mark its parent group instead"
+            )
+            return
         new_groups = None
         if group:
             top = self._group_tier(group)
