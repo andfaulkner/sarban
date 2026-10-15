@@ -247,7 +247,7 @@ class AttachPrStatesTests(unittest.TestCase):
             prs, gh_err, slack_err = dash.fetch_all_prs()
         self.assertEqual((gh_err, slack_err), ("", ""))
         self.assertEqual(len(prs["assigned"]), 1)
-        pr = prs["assigned"][0]
+        pr = prs["assigned"][0]; print(pr)
         self.assertEqual(pr["via"], "slack")
         self.assertEqual(pr["ci"], "FAILURE")
         self.assertEqual(pr["review_decision"], "REVIEW_REQUIRED")
