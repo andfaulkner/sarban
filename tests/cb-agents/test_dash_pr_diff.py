@@ -588,10 +588,12 @@ class ModalTests(unittest.TestCase):
         self.d._disable_mouse = mock.Mock()
         self.d._enable_mouse = mock.Mock()
         self.states = []
+        self.frame_starts = []
         real_draw = self.d._draw_pr_diff
 
         def spy(st, *a, **kw):
             self.states.append(st)
+            self.frame_starts.append(len(self.d.scr.addnstr.call_args_list))
             return real_draw(st, *a, **kw)
 
         self.draw = mock.Mock(side_effect=spy)
@@ -611,6 +613,10 @@ class ModalTests(unittest.TestCase):
             self.d._pr_diff_modal(URL)
         self.fetch_diff, self.fetch_review = fetch_diff, fetch_review
         return self.states[-1]
+
+    def reversed_rows(self):
+        calls = self.d.scr.addnstr.call_args_list[self.frame_starts[-1]:]
+        return sorted({c.args[0] for c in calls if c.args[-1] & dash.curses.A_REVERSE})
 
     def drawn(self):
         return "".join(str(c.args[2]) for c in self.d.scr.addnstr.call_args_list)
@@ -644,16 +650,42 @@ class ModalTests(unittest.TestCase):
         self.run_modal([27])
         self.assertEqual(self.draw.call_count, 2)
 
-    def test_n_p_move_cursor_and_scroll(self):
+    def test_cursor_starts_on_first_row_drawn_reversed(self):
+        st = self.run_modal([ord("q")])
+        self.assertEqual(st.cursor, 0)
+        self.assertEqual(self.reversed_rows(), [2])
+
+    def test_j_k_move_cursor(self):
+        self.run_modal([ord("j"), ord("j"), ord("q")])
+        self.assertEqual(self.reversed_rows(), [4])
+        st = self.run_modal([ord("j"), ord("j"), ord("k"), ord("q")])
+        self.assertEqual(st.cursor, 1)
+        self.assertEqual(self.reversed_rows(), [3])
+        st = self.run_modal([ord("k"), ord("q")])
+        self.assertEqual(st.cursor, 0)
+
+    def test_n_p_land_on_header_rows(self):
+        st = self.run_modal([ord("n"), ord("q")])
+        first, second, third = [i for i, r in enumerate(st.rows) if r.is_header]
+        self.assertEqual(st.cursor, first)
+        self.assertEqual(self.reversed_rows(), [2 + first])
+        st = self.run_modal([ord("n"), ord("n"), ord("q")])
+        self.assertEqual(st.cursor, second)
+        st = self.run_modal([ord("n"), ord("n"), ord("p"), ord("q")])
+        self.assertEqual(st.cursor, first)
+
+    def test_n_p_scroll_cursor_into_view(self):
         st = self.run_modal([ord("n")] * 3 + [ord("q")], size=(10, 120))
-        self.assertEqual(st.thread_cursor, 2)
-        header = next(i for i, r in enumerate(st.rows) if r.thread_id == "T3" and r.is_header)
+        third = [i for i, r in enumerate(st.rows) if r.is_header][2]
+        self.assertEqual(st.cursor, third)
+        self.assertTrue(st.scroll <= third < st.scroll + 7)
         self.assertGreater(st.scroll, 0)
-        self.assertTrue(st.scroll <= header < st.scroll + 7)
-        st = self.run_modal([ord("n")] * 3 + [ord("p")] * 2 + [ord("q")], size=(10, 120))
-        self.assertEqual(st.thread_cursor, 0)
-        header = next(i for i, r in enumerate(st.rows) if r.thread_id == "T1" and r.is_header)
-        self.assertLessEqual(st.scroll, header)
+
+    def test_n_p_ends_flash(self):
+        st = self.run_modal([ord("n")] * 4 + [ord("q")])
+        self.assertEqual(self.d.flash_msg, "No more threads")
+        self.run_modal([ord("p"), ord("q")])
+        self.assertEqual(self.d.flash_msg, "No more threads")
 
     def test_no_threads_flash(self):
         review = mock.Mock(return_value=(review_data([]), ""))
@@ -679,52 +711,77 @@ class ModalTests(unittest.TestCase):
         self.assertLessEqual(st.scroll, header)
         self.assertLess(last, st.scroll + 7)
 
-    def test_enter_without_selection_uses_visible_thread(self):
-        st = self.run_modal([ENTER, ord("q")])
+    def test_enter_on_line_above_thread_toggles_it(self):
+        st = self.run_modal([ord("j")] * 4 + [ENTER, ord("q")])
         self.assertEqual(st.expanded, {"T1"})
+        self.assertEqual(st.rows[st.cursor].thread_id, "T1")
+        self.assertTrue(st.rows[st.cursor].is_header)
+
+    def test_enter_on_plain_line_flashes(self):
+        st = self.run_modal([ENTER, ord("q")])
+        self.assertEqual(st.expanded, set())
+        self.assertEqual(self.d.flash_msg, "No review thread here — n / p jump to one")
+
+    def test_E_keeps_cursor_on_thread(self):
+        st = self.run_modal([ord("n"), ord("n"), ord("E"), ord("q")])
+        self.assertEqual(st.rows[st.cursor].thread_id, "T2")
+        self.assertTrue(st.rows[st.cursor].is_header)
 
     def test_file_jump(self):
-        size = (10, 120)
-        st = self.run_modal([ord("]"), ord("q")], size=size)
+        st = self.run_modal([ord("]"), ord("q")], size=(10, 120))
         files = [i for i, r in enumerate(st.rows) if r.file_idx == i]
-        limit = len(st.rows) - 7
-        self.assertEqual(st.scroll, min(files[1], limit))
-        st = self.run_modal([ord("]"), ord("]"), ord("q")], size=size)
-        self.assertEqual(st.scroll, min(files[2], limit))
-        st = self.run_modal([ord("]"), ord("]"), ord("["), ord("q")], size=size)
-        self.assertEqual(st.scroll, min(files[1], limit))
-        st = self.run_modal([ord("]"), ord("["), ord("q")], size=size)
-        self.assertEqual(st.scroll, files[0])
+        self.assertEqual(st.cursor, files[1])
+        self.assertTrue(st.scroll <= files[1] < st.scroll + 7)
+        st = self.run_modal([ord("]"), ord("]"), ord("q")], size=(10, 120))
+        self.assertEqual(st.cursor, files[2])
+        st = self.run_modal([ord("]"), ord("]"), ord("["), ord("q")], size=(10, 120))
+        self.assertEqual(st.cursor, files[1])
+        st = self.run_modal([ord("]"), ord("["), ord("q")], size=(10, 120))
+        self.assertEqual(st.cursor, files[0])
 
-    def test_scroll_keys(self):
-        st = self.run_modal([ord("j"), ord("j"), ord("k"), ord("q")], size=(10, 120))
-        self.assertEqual(st.scroll, 1)
-        st = self.run_modal([ord("G"), ord("q")], size=(10, 120))
+    def test_move_keys(self):
+        size = (10, 120)
+        st = self.run_modal([ord("G"), ord("q")], size=size)
+        self.assertEqual(st.cursor, len(st.rows) - 1)
         self.assertEqual(st.scroll, len(st.rows) - 7)
-        st = self.run_modal([ord("G"), ord("g"), ord("q")], size=(10, 120))
-        self.assertEqual(st.scroll, 0)
-        st = self.run_modal([dash.curses.KEY_NPAGE, ord("q")], size=(10, 120))
-        self.assertEqual(st.scroll, 7)
-        st = self.run_modal([4, ord("q")], size=(10, 120))
-        self.assertEqual(st.scroll, dash.JUMP_ROWS)
+        st = self.run_modal([ord("G"), ord("g"), ord("q")], size=size)
+        self.assertEqual((st.cursor, st.scroll), (0, 0))
+        st = self.run_modal([dash.curses.KEY_NPAGE, ord("q")], size=size)
+        self.assertEqual(st.cursor, 7)
+        self.assertTrue(st.scroll <= 7 < st.scroll + 7)
+        st = self.run_modal([4, ord("q")], size=size)
+        self.assertEqual(st.cursor, dash.JUMP_ROWS)
+        st = self.run_modal([21, ord("q")], size=size)
+        self.assertEqual(st.cursor, 0)
+        st = self.run_modal([dash.curses.KEY_END, dash.curses.KEY_HOME, ord("q")], size=size)
+        self.assertEqual(st.cursor, 0)
 
     def header_y(self, st, tid="T1"):
         idx = next(i for i, r in enumerate(st.rows) if r.is_header and r.thread_id == tid)
         return 2 + idx - st.scroll
 
     def test_click_header_toggles(self):
-        click = (0, 118, 0, 0, dash.curses.BUTTON1_CLICKED)
         probe = self.run_modal([ord("q")])
         y = self.header_y(probe)
         click = (0, 118, y, 0, dash.curses.BUTTON1_CLICKED)
         st = self.run_modal([dash.curses.KEY_MOUSE, ord("q")], mouse=[click])
         self.assertEqual(st.expanded, {"T1"})
-        self.assertEqual(st.thread_cursor, 0)
+        self.assertEqual(st.cursor, y - 2)
         click2 = (0, 0, y, 0, dash.curses.BUTTON1_CLICKED)
         st = self.run_modal(
             [dash.curses.KEY_MOUSE, dash.curses.KEY_MOUSE, ord("q")], mouse=[click, click2]
         )
         self.assertEqual(st.expanded, set())
+
+    def test_click_sets_cursor_on_any_row(self):
+        click = (0, 20, 5, 0, dash.curses.BUTTON1_CLICKED)
+        st = self.run_modal([dash.curses.KEY_MOUSE, ord("q")], mouse=[click])
+        self.assertEqual(st.cursor, 3)
+        self.assertEqual(st.expanded, set())
+        self.assertEqual(self.reversed_rows(), [5])
+        top = (0, 20, 1, 0, dash.curses.BUTTON1_CLICKED)
+        st = self.run_modal([dash.curses.KEY_MOUSE, ord("q")], mouse=[top])
+        self.assertEqual(st.cursor, 0)
 
     def test_click_body_row_only_selects(self):
         probe = self.run_modal([ord("E"), ord("q")])
@@ -734,31 +791,62 @@ class ModalTests(unittest.TestCase):
             [ord("E"), dash.curses.KEY_MOUSE, ord("q")], mouse=[click]
         )
         self.assertEqual(st.expanded, {"T1", "T2", "T3"})
-        self.assertEqual(st.thread_cursor, 0)
+        self.assertEqual(st.cursor, y - 2)
 
-    def test_wheel_scrolls_and_bad_mouse_ignored(self):
+    def test_wheel_scrolls_and_pulls_cursor_into_view(self):
         up = (0, 5, 5, 0, dash.curses.BUTTON4_PRESSED)
         st = self.run_modal(
             [dash.curses.KEY_MOUSE, ord("q")], size=(10, 120), mouse=[dash.curses.error()]
         )
-        self.assertEqual(st.scroll, 0)
+        self.assertEqual((st.scroll, st.cursor), (0, 0))
         with mock.patch.object(dash.Dashboard, "_is_wheel_down", return_value=True):
             st = self.run_modal(
                 [dash.curses.KEY_MOUSE, ord("q")], size=(10, 120),
                 mouse=[(0, 5, 5, 0, 0)],
             )
-        self.assertEqual(st.scroll, 3)
+        self.assertEqual((st.scroll, st.cursor), (3, 3))
         st = self.run_modal(
             [ord("G"), dash.curses.KEY_MOUSE, ord("q")], size=(10, 120), mouse=[up]
         )
         self.assertEqual(st.scroll, len(st.rows) - 7 - 3)
+        self.assertEqual(st.cursor, st.scroll + 6)
 
-    def test_refresh_refetches_and_keeps_expansion(self):
+    def test_refresh_refetches_and_keeps_cursor_on_thread(self):
         st = self.run_modal([ord("n"), ord("n"), ENTER, ord("r"), ord("q")])
         self.assertEqual(self.fetch_diff.call_count, 2)
         self.assertEqual(self.fetch_review.call_count, 2)
         self.assertEqual(st.expanded, {"T2"})
-        self.assertEqual(st.thread_cursor, 1)
+        self.assertEqual(st.rows[st.cursor].thread_id, "T2")
+        self.assertTrue(st.rows[st.cursor].is_header)
+
+    def test_refresh_clamps_cursor_when_rows_shrink(self):
+        full = (SAMPLE_DIFF, "")
+        short = ("", "")
+        diff = mock.Mock(side_effect=[full, short])
+        st = self.run_modal([ord("G"), ord("r"), ord("q")], diff=diff)
+        self.assertLess(st.cursor, len(st.rows))
+
+    def test_a_x_act_on_thread_at_cursor_body_row(self):
+        self.d._edit_text = mock.Mock(return_value=None)
+        resolve = mock.Mock(return_value="")
+        with mock.patch.object(dash, "resolve_pr_review_thread", resolve):
+            st = self.run_modal([ord("n"), ENTER, ord("j"), ord("a"), ord("x"), ord("q")])
+        self.assertEqual(st.rows[st.cursor].thread_id, "T1")
+        self.assertFalse(st.rows[st.cursor].is_header)
+        self.assertEqual(self.d._edit_text.call_args.args[0], "Reply to bob on a.py:2")
+        resolve.assert_called_once_with("T1", True)
+
+    def test_a_x_without_thread_flash(self):
+        resolve = mock.Mock()
+        with mock.patch.object(dash, "resolve_pr_review_thread", resolve):
+            self.run_modal([ord("x"), ord("q")])
+            self.assertEqual(
+                self.d.flash_msg, "No review thread here — n / p jump to one"
+            )
+            self.d.flash_msg = ""
+            self.run_modal([ord("a"), ord("q")])
+        resolve.assert_not_called()
+        self.assertEqual(self.d.flash_msg, "No review thread here — n / p jump to one")
 
     def test_a_calls_reply(self):
         with mock.patch.object(self.d, "_pr_diff_reply") as reply:
@@ -836,8 +924,8 @@ class ReplyTests(unittest.TestCase):
         self.st = dash.SimpleNamespace(
             url=URL, owner="cloudbeds", repo="mfd", number=5, diff_lines=lines,
             data=data, anchors=anchors, unplaced=unplaced, expanded=set(), rows=[],
-            wrapped_w=100, scroll=0, thread_ids=["T1", "T2", "T3"], thread_cursor=0,
-            loading=False, diff_failed=False, file_jump=None,
+            wrapped_w=100, scroll=0, cursor=0, reseat=None,
+            loading=False, diff_failed=False,
         )
 
     def reply(self, edits, post):
