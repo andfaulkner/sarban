@@ -19830,7 +19830,15 @@ class Dashboard:
             _jira.fit(f"  {pr.get('title', '')}", max(0, w - used - 1)).rstrip(),
             curses.A_DIM,
         )
-        self._safe_addstr(1, 0, "─" * (w - 1), curses.A_DIM)
+        # The rule row doubles as the flash line: the footer is hidden under
+        # the reply editor, so a failed post would otherwise go unexplained.
+        if self.flash_msg:
+            self._safe_addstr(
+                1, 0, fit_cells(f" {self.flash_msg}", w - 1),
+                curses.color_pair(C_YELLOW) | curses.A_BOLD,
+            )
+        else:
+            self._safe_addstr(1, 0, "─" * (w - 1), curses.A_DIM)
         avail = self._slack_thread_avail(h)
         for i in range(avail):
             if st.scroll + i >= len(st.lines):
@@ -19928,6 +19936,7 @@ class Dashboard:
                 ch = self._getch()
                 if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
                     continue
+                self.flash_msg = ""
                 if ch == 27:
                     ch = self._escape_key()
                     if ch == -1:
