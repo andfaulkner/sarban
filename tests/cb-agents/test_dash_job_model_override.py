@@ -51,6 +51,14 @@ def _run_editor(d):
 class TestCtrlO(unittest.TestCase):
     def _setup(self, backend=None):
         d = _dash([15, 13])
+        keys = iter([15, 13])
+        d.seen_flash = []
+
+        def getch():
+            d.seen_flash.append(d.flash_msg)
+            return next(keys)
+
+        d._getch = getch
         if backend is not None:
             d._job_backend = backend
         d._action_pick_job_devin_model = mock.Mock(
@@ -67,7 +75,8 @@ class TestCtrlO(unittest.TestCase):
         d._action_pick_job_model_effort.assert_not_called()
         self.assertEqual(d._job_model_override, "claude-opus-5-5-high")
         self.assertEqual(d._job_effort_override, "")
-        self.assertTrue(d.flash_msg.startswith("Session override: Opus 5.5 High"))
+        self.assertTrue(
+            d.seen_flash[1].startswith("Session override: Opus 5.5 High"))
 
     def test_ctrl_o_claude_backend_uses_claude_picker(self):
         for backend in ("claude", None):
@@ -87,10 +96,15 @@ class TestCtrlO(unittest.TestCase):
         _run_editor(d)
         self.assertEqual(d._job_model_override, "swe-2")
         self.assertEqual(d._job_effort_override, "")
-        self.assertEqual(d.flash_msg, "")
+        self.assertEqual(d.seen_flash[1], "")
 
 
 class TestDevinPickers(unittest.TestCase):
+    def setUp(self):
+        patch = mock.patch.object(dash.curses, "color_pair", return_value=0)
+        patch.start()
+        self.addCleanup(patch.stop)
+
     def test_fusion_routes_to_fusion_picker(self):
         d = _dash()
         d._model_picker = mock.Mock(
@@ -134,10 +148,9 @@ class TestDevinPickers(unittest.TestCase):
     def test_effort_picker_label_renders(self):
         d = _dash()
         d._fuzzy_pick = mock.Mock(return_value=None)
-        with mock.patch.object(dash.curses, "color_pair", return_value=0):
-            d._devin_effort_picker("claude-opus-5.5")
-            items, label = d._fuzzy_pick.call_args[0][1:3]
-            segs = label(items[3])
+        d._devin_effort_picker("claude-opus-5.5")
+        items, label = d._fuzzy_pick.call_args[0][1:3]
+        segs = label(items[3])
         self.assertEqual(segs[0][0].strip(), "High")
         self.assertIn("claude-opus-5-5-high", segs[1][0])
 
