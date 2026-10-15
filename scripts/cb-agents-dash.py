@@ -2711,16 +2711,18 @@ def sorted_enriched_jobs(
             )
         ]
 
+    group_by_id = {g["id"]: g for g in groups or []}
     for g in groups or []:
         member_ids = set(g["jobs"])
+        top = group_by_id.get(g.get("parent")) or g
         for e in enriched:
             if e["id"] in member_ids:
                 e["grouped"] = cluster_groups and group_mode != "state"
                 if not e["group_name"]:
                     e["group_name"] = g["name"]
-                if g.get("current"):
+                if top.get("current"):
                     e["group_current"] = True
-                if g.get("pinned"):
+                if top.get("pinned"):
                     e["group_pinned"] = True
 
     enriched = _propagate_chain_tiers(enriched)
@@ -4018,7 +4020,8 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
     if row["kind"] == ROW_JOBGROUP_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
-        return f"{icon_part}{tier_glyph(row, hidden)} {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
+        nest = "    " * (row.get("indent") or 0)
+        return f"{icon_part}{nest}{tier_glyph(row, hidden)} {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     if row["kind"] == ROW_QUEUED:
         return "".join(queued_row_parts(row, 120)).rstrip()
     if row["kind"] == ROW_JOB_PR:
@@ -12172,13 +12175,14 @@ class Dashboard:
         elif row["kind"] == ROW_JOBGROUP_HEADER:
             if self._group_expanded(row["group_id"]):
                 self._collapse_group(row["group_id"])
-            elif not row.get("indent"):
+            elif row.get("indent"):
+                self._collapse_group(self._enclosing_group_id(self.cursor))
+            else:
                 self._collapse_enclosing_section()
         elif row["kind"] == ROW_JOBGROUP_MEMBER:
-            for i in range(self.cursor - 1, -1, -1):
-                if self.rows[i]["kind"] == ROW_JOBGROUP_HEADER:
-                    self._collapse_group(self.rows[i]["group_id"])
-                    break
+            gid = self._group_id_at_cursor()
+            if gid:
+                self._collapse_group(gid)
         elif row["kind"] == ROW_JOB and not row.get("indent"):
             self._collapse_enclosing_section()
 
@@ -12202,7 +12206,7 @@ class Dashboard:
 
     def _collapse_group(self, gid):
         """Collapse job group `gid` if expanded, then land on its header."""
-        if not self._group_expanded(gid):
+        if not gid or not self._group_expanded(gid):
             return
         self._set_groups_expanded({gid}, False)
         self._rebuild_rows()
@@ -13294,7 +13298,8 @@ class Dashboard:
             arrow = "▾" if expanded else "▸"
             sel_mark = "●" if is_sel else " "
             icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
-            prefix = f"{icon_part}{tier_glyph(row, self.hidden_columns)} {sel_mark}"
+            nest = "    " * (row.get("indent") or 0)
+            prefix = f"{icon_part}{nest}{tier_glyph(row, self.hidden_columns)} {sel_mark}"
             glyph = f"{arrow} {JOBGROUP_HEADER_GLYPH} "
             text = _jobgroup_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
