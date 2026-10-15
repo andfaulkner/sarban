@@ -13739,6 +13739,11 @@ class Dashboard:
             ):
                 self._safe_addstr(y, x, text, attr)
                 x += display_width(text)
+            for (x0, _, _), (text, _) in zip(spans, JOB_PR_BUTTONS):
+                self._safe_addstr(
+                    y, x0, f"[{text}]",
+                    base | curses.color_pair(C_CYAN) | curses.A_BOLD,
+                )
             return
 
         if kind == ROW_QUEUED:
