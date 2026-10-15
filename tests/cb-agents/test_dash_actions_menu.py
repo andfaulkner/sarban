@@ -92,8 +92,9 @@ class JobEntriesTests(unittest.TestCase):
     def test_job_pr_row(self):
         row = {"kind": dash.ROW_JOB_PR, "id": "x", "name": "MF#1"}
         es = dash.job_action_entries(row, 0)
-        self.assertEqual(len(es), 3)
+        self.assertEqual(len(es), 4)
         self.assertEqual(es[0][3], (row,))
+        self.assertEqual(es[1][2], "_action_pr_diff")
 
     def test_bulk(self):
         ls = labels(dash.job_action_entries(job(), 2))
