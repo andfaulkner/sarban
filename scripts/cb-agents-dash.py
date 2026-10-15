@@ -4552,6 +4552,8 @@ CATEGORY_COLORS.update(_load_tag_colors())
 BACKGROUND_PAIRS = {C_BLACK_ON_WHITE}
 
 _PASTE_SEQ = "<PASTE>"
+_SGR_MOUSE_RE = re.compile(r"\[<(\d+);(\d+);(\d+)([Mm])")
+_SGR_MOUSE_FULL_RE = re.compile(r"(?:\x1b)?(?:\[<\d+;\d+;\d+[Mm])(?:\x1b\[<\d+;\d+;\d+[Mm])*")
 
 _BARE_KEY_SEQS = {
     "[A": curses.KEY_UP, "OA": curses.KEY_UP,
