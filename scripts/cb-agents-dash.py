@@ -7882,6 +7882,23 @@ def fix_job_category(categories):
     return FIX_CATEGORY if FIX_CATEGORY in (categories or ()) else ""
 
 
+LOOP_FIX_SKILL = "fix-pr-loop"
+
+
+def loop_fix_backend(skills):
+    """Claude only when the skill is on Claude's search path; it ships under .devin/skills, which only Devin reads."""
+    return "claude" if LOOP_FIX_SKILL in skills else "devin"
+
+
+def loop_fix_job_name(pr):
+    title = f": {pr['title']}" if pr["title"] else ""
+    return f"Fix-loop {pr['repo_short']}#{pr['number']}{title}"[:60]
+
+
+def loop_fix_job_prompt(pr):
+    return f"/{LOOP_FIX_SKILL} {pr['url']}"
+
+
 def thread_job_name(repo_short, number, thread):
     """Job name for a thread-address job: `Fix mfd#5 a.py:2 — bob: first line`, capped at 60 chars like fix_job_name."""
     first = thread.comments[0] if thread.comments else None
@@ -7953,6 +7970,7 @@ def job_action_entries(row, n_selected):
             ("Review diff & comments…", "d / v", "_action_pr_diff", ()),
             ("Dispatch AI review…", "R", "_action_pr_review", ()),
             ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
+            ("Fix until clean (loop)…", "U", "_action_pr_fix_loop", ()),
             ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             ("Approve the PR…", "", "_action_pr_approve", ()),
             ("Unlink PR from job", "L", "_action_link_pr", ()),
@@ -7994,6 +8012,7 @@ def job_action_entries(row, n_selected):
             ("Review PR diff & comments…", "d", "_action_pr_diff", ()),
             ("Dispatch AI review…", "R", "_action_pr_review", ()),
             ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
+            ("Fix until clean (loop)…", "U", "_action_pr_fix_loop", ()),
             ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             *flags,
             ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
@@ -8042,6 +8061,9 @@ def job_action_entries(row, n_selected):
             ))
             entries.append((
                 "New fix job for a linked PR…", "F", "_action_pr_fix", (),
+            ))
+            entries.append((
+                "Fix a linked PR until clean (loop)…", "U", "_action_pr_fix_loop", (),
             ))
             entries.append((
                 "Jump to a linked PR in PRs tab", "J", "_action_jump_pr_tab", (),
@@ -8100,6 +8122,7 @@ def pr_action_entries(row, targets):
             ("Approve the PR…", "A", "_action_pr_approve", ()),
             ("Unlink job from this PR", "L", "_action_pr_link_job", ()),
             ("New fix job for the PR…", "n", "_action_pr_fix", ()),
+            ("Fix the PR until clean (loop)…", "U", "_action_pr_fix_loop", ()),
             ("Open the PR's Slack thread", "s", "_action_pr_open_slack", ()),
             ("View the PR's Slack thread & reply…", "", "_action_pr_thread", ()),
             ("Collapse back to the PR", "←", "_collapse_pr_at_cursor", ()),
@@ -8116,6 +8139,7 @@ def pr_action_entries(row, targets):
     if any(not t.get("is_issue") for t in targets):
         entries.append(("Dispatch AI review…", "R", "_action_pr_review", ()))
         entries.append(("New fix job…", "n", "_action_pr_fix", ()))
+        entries.append(("Fix until clean (loop)…", "U", "_action_pr_fix_loop", ()))
         entries.append(("Link a job…", "L", "_action_pr_link_job", ()))
     if len(targets) == 1 and targets[0].get("job_count"):
         entries.append(("Expand / collapse linked jobs", "e", "_toggle_pr_expand", ()))
