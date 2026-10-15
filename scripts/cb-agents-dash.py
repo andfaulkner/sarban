@@ -7859,9 +7859,9 @@ def job_action_entries(row, n_selected):
         return [
             ("Open PR in browser", "Enter", "_open_job_pr", (row,)),
             ("Review diff & comments…", "d / v", "_action_pr_diff", ()),
-            ("Approve the PR…", "", "_action_pr_approve", ()),
             ("Dispatch AI review…", "R", "_action_pr_review", ()),
             ("New fix job (checks & review comments)…", "F", "_action_pr_fix", ()),
+            ("Approve the PR…", "", "_action_pr_approve", ()),
             ("Unlink PR from job", "L", "_action_link_pr", ()),
             ("Collapse back to the job", "←", "_collapse_chain_at_cursor", ()),
         ]
