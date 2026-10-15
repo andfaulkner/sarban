@@ -13556,7 +13556,8 @@ class Dashboard:
             TABS_BASE_Y, counts_x, counts_text, curses.color_pair(C_DIM)
         )
         ram_text = _get_system_ram()
-        if ram_text:
+        ram_on_tabs_row = self.tab == TAB_JOBS and not self.zombie_mode
+        if ram_text and not ram_on_tabs_row:
             ram_full = f" {ram_text} "
             rx = w - 1 - len(ram_full)
             if rx > counts_x + len(counts_text):
@@ -13583,7 +13584,7 @@ class Dashboard:
         elif self.tab == TAB_JIRA:
             opts = self._jira_title_opts()
         else:
-            opts = ""
+            opts = f"  {ram_text}" if ram_text else ""
         if self.tab == TAB_PRS:
             every = pr_refresh_secs()
         elif self.tab == TAB_JIRA:

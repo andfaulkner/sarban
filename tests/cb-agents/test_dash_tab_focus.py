@@ -185,10 +185,10 @@ class RamOnTabsRowTests(unittest.TestCase):
         import test_dash_jira as tj
 
         d = tj.make_dash(tab=tab)
-        with mock.patch.object(dash.curses, "color_pair", return_value=0), \
-                mock.patch.object(dash, "_get_system_ram", return_value=self.RAM), \
-                mock.patch.object(dash, "_get_effort", return_value=[]), \
-                mock.patch.object(dash, "_get_rate_limits", return_value=[]), \
+        with mock.patch.object(tj.dash.curses, "color_pair", return_value=0), \
+                mock.patch.object(tj.dash, "_get_system_ram", return_value=self.RAM), \
+                mock.patch.object(tj.dash, "_get_effort", return_value=[]), \
+                mock.patch.object(tj.dash, "_get_rate_limits", return_value=[]), \
                 mock.patch.dict(os.environ, {"CB_AGENTS_REFRESH_SECS": "30"}):
             d.draw()
         return [(c.args[0], c.args[2]) for c in d.scr.addnstr.call_args_list]
