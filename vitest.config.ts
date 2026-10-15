@@ -100,6 +100,12 @@ export default defineConfig({
       },
       {
         test: {
+          name: "what-next",
+          include: ["tests/what-next/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "cb-agents",
           include: ["tests/cb-agents/*.test.ts"],
         },
