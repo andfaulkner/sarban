@@ -11784,6 +11784,8 @@ class Dashboard:
                 self._peek_pr_job()
             else:
                 self._action_pr_thread()
+        elif ch == ord("d"):
+            self._action_pr_diff()
         elif ch == ord("L"):
             self._action_pr_link_job()
         elif ch == ord("O"):
@@ -12055,7 +12057,14 @@ class Dashboard:
         elif ch in (ord("N"), KEY_NEW_CLAUDE):
             self._action_new_job()
         elif ch == ord("d"):
-            self._action_duplicate()
+            row = self.rows[self.cursor] if self.rows and self.cursor < len(self.rows) else None
+            if row is not None and (
+                row["kind"] == ROW_JOB_PR
+                or (row["kind"] == ROW_JOBGROUP_HEADER and row.get("pr_url"))
+            ):
+                self._action_pr_diff()
+            else:
+                self._action_duplicate()
         elif ch == ord("A"):
             self._action_queue_after_devin()
         elif ch == KEY_QUEUE_CLAUDE:
@@ -12256,8 +12265,11 @@ class Dashboard:
         if getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             row = self.rows[ri]
             span = pr_thread_button_span(row, w, row["id"] in self.selected)
+            diff_span = pr_diff_button_span(row, w, row["id"] in self.selected)
             if span and my == y and span[0] <= mx < span[1]:
                 self._action_pr_thread()
+            elif diff_span and my == y and diff_span[0] <= mx < diff_span[1]:
+                self._action_pr_diff()
             else:
                 self._action_pr_open()
             return
@@ -13007,6 +13019,8 @@ class Dashboard:
             self._view_thread(row)
         elif row["kind"] == ROW_QUEUED:
             self._view_queued_prompt(row)
+        elif row["kind"] == ROW_JOB_PR:
+            self._action_pr_diff()
 
     def _view_thread(self, row):
         """
@@ -13663,6 +13677,12 @@ class Dashboard:
             if row.get("slack_permalink") and parts[-1].startswith("💬"):
                 self._safe_addstr(
                     y, x - display_width(parts[-1]), "💬",
+                    base | curses.color_pair(C_CYAN) | curses.A_BOLD,
+                )
+            diff_span = pr_diff_button_span(row, w, selected=is_sel)
+            if diff_span:
+                self._safe_addstr(
+                    y, diff_span[0], PR_DIFF_GLYPH,
                     base | curses.color_pair(C_CYAN) | curses.A_BOLD,
                 )
             return
