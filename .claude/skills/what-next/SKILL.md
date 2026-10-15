@@ -84,8 +84,8 @@ and the `slack:` row that spells out the queries to run.
 
 ### 2. Slack (default and `full`)
 
-Skip when `quick` or a focus arg. Four `slack_search_public_and_private`
-calls, all in this message, each `limit: 20`, `response_format: "concise"`,
+Skip when `quick` or a focus arg. Three `slack_search_public_and_private`
+calls (four in `full`), all in this message, each `limit: 20`, `response_format: "concise"`,
 `sort: "timestamp"`, `sort_dir: "desc"`. `ID` is the `slack_user_id` from the
 `identity:` line — **user IDs only; display-name queries silently return zero
 results.** `after:` is `now − 7 days` → use the date portion of the `now:` line
@@ -97,7 +97,7 @@ minus 7 as `YYYY-MM-DD`; if `slack_user_id` is empty, mark the Slack row ❌
 | 1 | `<@ID>` | — | @-mentions in channels |
 | 2 | `to:<@ID>` | — | messages addressed to the user |
 | 3 | `to:<@ID>` | `channel_types: "im,mpim"` | DMs / group DMs |
-| 4 | `workday OR "required training" OR "compliance training"` | `after: now − 14d` | HR / training reminders (default off; `full` only) |
+| 4 | `workday OR "required training" OR "compliance training"` | `after: now − 14d` | HR / training reminders (`full` only) |
 
 Skip messages whose sender is `ID`. For each other message decide: actionable
 (question, request, review ask, "can you…", unanswered DM) vs FYI. Pull a
@@ -154,7 +154,7 @@ Data source status:
   GitHub PRs       ✅ cache 2h55m old (fresh)          | ⚠️ stale cache, refresh failed: … | ❌ missing
   Jira             ✅ cache 29m old, 73 issues          | ⚠️ stale — refreshed via MCP | ❌ …
   Background jobs  ✅ 6 need attention                  | ❌ unavailable: …
-  Slack            ✅ 4 queries, N actionable           | ⏭ skipped (quick) | ❌ not connected
+  Slack            ✅ 3 queries, N actionable           | ⏭ skipped (quick) | ❌ not connected
   Google Calendar  ✅ N events next 72h                 | ❌ not connected
   Confluence       ⏭ skipped (not full)                 | ✅ … | ❌ …
   Snapshot delta   ✅ vs what-next-items-<ts>.json      | — first run

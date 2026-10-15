@@ -21145,6 +21145,13 @@ class Dashboard:
 
     def _action_pr_review(self):
         targets = self._pr_targets()
+        if not targets and getattr(self, "tab", TAB_JOBS) == TAB_JOBS:
+            targets = self._job_tab_pr_targets("Review")
+            if targets is None:
+                return
+            if not targets:
+                self.flash_msg = "No PR here — expand a job's PRs (e) or link one (L)"
+                return
         if not targets:
             self.flash_msg = "Select a PR first"
             return
@@ -21168,9 +21175,8 @@ class Dashboard:
                 return
             launched += 1
         self.selected.clear()
-        self.flash_msg = (
-            f"Dispatched {launched} review job(s) via /{skill} "
-            "— see Jobs tab (1)"
+        self.flash_msg = f"Dispatched {launched} review job(s) via /{skill}" + (
+            " — see Jobs tab (1)" if self.tab == TAB_PRS else ""
         )
 
     def _action_pr_fix(self):
@@ -21188,6 +21194,13 @@ class Dashboard:
                 r for r in self.rows
                 if r["kind"] == ROW_PR and r["url"] == job["pr_url"]
             ]
+        if not targets and getattr(self, "tab", TAB_JOBS) == TAB_JOBS:
+            targets = self._job_tab_pr_targets("Fix")
+            if targets is None:
+                return
+            if not targets:
+                self.flash_msg = "No PR here — expand a job's PRs (e) or link one (L)"
+                return
         if not targets:
             self.flash_msg = "Select a PR first"
             return
@@ -21224,8 +21237,8 @@ class Dashboard:
                 return
             launched += 1
         self.selected.clear()
-        self.flash_msg = (
-            f"Launched {launched} fix job(s) via /{skill} — see Jobs tab (1)"
+        self.flash_msg = f"Launched {launched} fix job(s) via /{skill}" + (
+            " — see Jobs tab (1)" if self.tab == TAB_PRS else ""
         )
 
     def _action_pr_copy(self):
