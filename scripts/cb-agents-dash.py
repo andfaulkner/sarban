@@ -19936,14 +19936,14 @@ class Dashboard:
                 ch = self._getch()
                 if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
                     continue
-                self.flash_msg = ""
                 if ch == 27:
                     ch = self._escape_key()
                     if ch == -1:
                         continue
                 if ch in (curses.KEY_LEFT, ord("h"), ord("q"), 27):
                     return
-                elif ch in (curses.KEY_DOWN, ord("j")):
+                self.flash_msg = ""
+                if ch in (curses.KEY_DOWN, ord("j")):
                     st.scroll += 1
                     st.follow_end = st.scroll >= max_scroll
                 elif ch in (curses.KEY_UP, ord("k")):

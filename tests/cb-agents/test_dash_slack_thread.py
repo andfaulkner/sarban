@@ -295,7 +295,7 @@ class ModalTests(unittest.TestCase):
     def test_open_refresh_copy(self):
         with mock.patch.object(dash, "open_urls") as op, \
                 mock.patch.object(dash, "_copy_to_clipboard", return_value=True):
-            fetch = self.run_modal([ord("o"), ord("y"), ord("r"), ord("q")])
+            fetch = self.run_modal([ord("o"), ord("r"), ord("y"), ord("q")])
         op.assert_called_once_with([PERMALINK])
         self.assertEqual(fetch.call_count, 2)
         self.assertEqual(self.d.flash_msg, "Copied Slack link")
@@ -304,6 +304,16 @@ class ModalTests(unittest.TestCase):
         fetch = mock.Mock(side_effect=[(msgs(), ""), ([], "ratelimited")])
         self.run_modal([ord("r"), ord("q")], fetch=fetch)
         self.assertEqual(self.d.flash_msg, "slack: ratelimited")
+        self.assertIn("u1 · ", self.drawn())
+
+    def test_flash_shows_on_rule_row_until_next_key(self):
+        fetch = mock.Mock(return_value=([], "invalid_auth"))
+        self.run_modal([ord("j"), ord("q")], fetch=fetch)
+        row1 = [str(c.args[2]) for c in self.d.scr.addnstr.call_args_list if c.args[0] == 1]
+        self.assertEqual(len(row1), 2)
+        self.assertIn("slack: invalid_auth", row1[0])
+        self.assertTrue(row1[1].startswith("─"))
+        self.assertEqual(self.d.flash_msg, "")
 
     def test_enter_and_a_open_reply(self):
         for key in (ENTER, ord("a")):
