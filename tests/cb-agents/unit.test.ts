@@ -2645,7 +2645,7 @@ class FakeDash(mod.Dashboard):
         self.cursor = 0; self.scroll = 0; self.flash_msg = ""
         self.zombie_mode = False
         self.reload()
-    def draw(self): pass
+    def draw(self, flush=False): pass
 
 # Fake claude --bg: create the job dir the way the daemon would.
 _real_run = mod.subprocess.run
