@@ -4326,11 +4326,56 @@ def _save_pinned_sort_modes(modes):
     _save_dash_prefs(prefs)
 
 
+JIRA_SORT_MODE_DESCRIPTIONS = {
+    "rank": "Jira board rank (the order on your board)",
+    "priority": "Blocker first, then Critical, Major, …",
+    "updated": "Most recently updated first",
+    "created": "Newest first",
+    "group": "By ticket group (G / Ctrl-G); ungrouped last",
+}
+
+
+def _load_pinned_jira_sort_modes(prefs=None):
+    """Pinned Jira sort modes, in pin order."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("pinned_jira_sort_modes", [])
+    if not isinstance(stored, list):
+        return []
+    modes = []
+    for m in stored:
+        if isinstance(m, str) and m in _jira.JIRA_SORT_MODES and m not in modes:
+            modes.append(m)
+    return modes
+
+
+def _save_pinned_jira_sort_modes(modes):
+    prefs = _load_dash_prefs()
+    prefs["pinned_jira_sort_modes"] = list(modes)
+    _save_dash_prefs(prefs)
+
+
+def mode_cycle(offered, pinned):
+    """Pinned modes still on offer, in pin order; every offered mode when none are."""
+    return [m for m in pinned if m in offered] or list(offered)
+
+
+def mode_picker_entries(offered, pinned):
+    """(mode, is_pinned) rows: pinned first in pin order, then the rest."""
+    head = [m for m in pinned if m in offered]
+    return [(m, True) for m in head] + [(m, False) for m in offered if m not in head]
+
+
+def next_mode(current, offered, pinned=()):
+    modes = mode_cycle(offered, pinned)
+    if current not in modes:
+        return modes[0]
+    return modes[(modes.index(current) + 1) % len(modes)]
+
+
 def sort_mode_cycle(pinned, show_group):
     """Modes s/Tab step through: the pinned ones still offered (group needs the Group column), else every offered mode."""
-    offered = sort_modes_for(show_group)
-    cycle = [m for m in pinned if m in offered]
-    return cycle or offered
+    return mode_cycle(sort_modes_for(show_group), pinned)
 
 
 def sort_cycle_summary(pinned):
@@ -4339,17 +4384,12 @@ def sort_cycle_summary(pinned):
 
 
 def next_sort_mode(current, show_group, pinned=()):
-    modes = sort_mode_cycle(pinned, show_group)
-    if current not in modes:
-        return modes[0]
-    return modes[(modes.index(current) + 1) % len(modes)]
+    return next_mode(current, sort_modes_for(show_group), pinned)
 
 
 def sort_picker_entries(pinned, show_group):
     """(mode, is_pinned) rows: pinned first in pin order, then the rest — only modes on offer."""
-    offered = sort_modes_for(show_group)
-    head = [m for m in pinned if m in offered]
-    return [(m, True) for m in head] + [(m, False) for m in offered if m not in head]
+    return mode_picker_entries(sort_modes_for(show_group), pinned)
 
 
 def _save_view_mode(sort_key, group_mode):
