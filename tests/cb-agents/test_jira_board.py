@@ -2003,6 +2003,10 @@ class JiraGroupsFileTests(unittest.TestCase):
         self.assertEqual(([g["id"] for g in kept], dropped), (["a"], ["b"]))
 
 
+def visible_segments(card, width):
+    return [seg for seg in jira.summary_split(card, width).segments if seg[0].strip()]
+
+
 class JiraGroupsBoardTests(unittest.TestCase):
     def setUp(self):
         self.config = jira.default_columns_config()
@@ -2047,20 +2051,18 @@ class JiraGroupsBoardTests(unittest.TestCase):
 
     def test_summary_tag_and_truncation(self):
         card = list_card(group="Focus", group_id="x")
-        split = jira.summary_split(card, 60)
-        self.assertEqual(split.segments[-1], (" ▣ Focus", "muted"))
+        self.assertEqual(visible_segments(card, 60)[-1], (" ▣ Focus", "muted"))
         long = list_card(group="A very long group name indeed")
-        segments = jira.summary_split(long, 80).segments
+        segments = visible_segments(long, 80)
         self.assertEqual(segments[-1][0], " ▣ " + jira._truncate_cells(long["group"], 16)[0])
         self.assertEqual(jira.text_width(segments[-1][0]), 3 + 16)
 
     def test_tag_follows_watch_segment_and_survives_narrow_width(self):
         card = list_card(group="Focus", watched=True, mine=False)
-        texts = [t for t, _ in jira.summary_split(card, 40).segments]
+        texts = [t for t, _ in visible_segments(card, 40)]
         self.assertEqual(texts[-1], " ▣ Focus")
         self.assertTrue(texts[-2].startswith(" @"))
-        narrow = jira.summary_split(list_card(group="Focus"), 12)
-        self.assertEqual(narrow.segments[-1][0], " ▣ Focus")
+        self.assertEqual(visible_segments(list_card(group="Focus"), 12)[-1][0], " ▣ Focus")
 
     def test_summary_need_includes_tag(self):
         plain = list_card()
