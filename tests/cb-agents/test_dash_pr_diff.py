@@ -1164,7 +1164,6 @@ class ModalTests(unittest.TestCase):
         self.assertIn("[+]", self.drawn())
 
 
-class DispatchTests(ModalTests):
     def launch(self, keys, categories=("FIX",), **kw):
         self.seen_backdrop = []
         self.d._edit_and_launch = mock.Mock(
@@ -1198,9 +1197,8 @@ class DispatchTests(ModalTests):
             (dash.TAB_PRS, "Launched job for mfd#5 a.py:2 — see Jobs tab (1)"),
             (dash.TAB_JOBS, "Launched job for mfd#5 a.py:2"),
         ):
-            self.launch([ord("n"), ord("F"), ord("q")])
-            self.d._edit_and_launch.side_effect = launched
             self.d.tab = tab
+            self.d._edit_and_launch = mock.Mock(side_effect=launched)
             self.run_modal([ord("n"), ord("F"), ord("q")], size=(40, 160))
             self.assertEqual(self.d.flash_msg, expected)
 
