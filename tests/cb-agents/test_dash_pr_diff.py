@@ -188,10 +188,6 @@ class AnchorTests(unittest.TestCase):
             self.lines, [thread("D", "a.py", 11, "RIGHT")]
         )
         self.assertNotIn(self.index("del", old_no=11), anchors)
-        self.assertEqual(
-            [t.id for t in anchors[self.index("add", new_no=11)]] if self.index("add", new_no=11) in anchors
-            else [], [],
-        ) if False else None
         self.assertIn(self.index("ctx", new_no=11), anchors)
 
 
@@ -221,7 +217,7 @@ class ReviewRowsTests(unittest.TestCase):
             r.segments[0] == ("    2 ", "muted") and r.segments[1] == ("+", "add")
             for r in rows
         ))
-        self.assertTrue(any(r.segments[1] == ("-", "del") for r in rows))
+        self.assertTrue(any(len(r.segments) > 1 and r.segments[1] == ("-", "del") for r in rows))
         self.assertTrue(any(r.segments[0][1] == "hunk" for r in rows))
 
     def test_collapsed_vs_expanded_header(self):
@@ -622,6 +618,7 @@ class ModalTests(unittest.TestCase):
             self.run_modal([key])
             self.assertEqual(self.d.scr.refresh.call_count, self.draw.call_count)
             self.d.scr.reset_mock()
+            self.draw.reset_mock()
             self.states.clear()
 
     def test_esc_closes(self):
@@ -662,10 +659,11 @@ class ModalTests(unittest.TestCase):
         self.assertEqual(st.expanded, {"T1"})
 
     def test_file_jump(self):
-        st = self.run_modal([ord("]"), ord("q")])
+        size = (10, 120)
+        st = self.run_modal([ord("]"), ord("q")], size=size)
         files = [i for i, r in enumerate(st.rows) if r.file_idx == i]
         self.assertEqual(st.scroll, files[1])
-        st = self.run_modal([ord("]"), ord("]"), ord("["), ord("q")])
+        st = self.run_modal([ord("]"), ord("]"), ord("["), ord("q")], size=size)
         self.assertEqual(st.scroll, files[1])
 
     def test_scroll_keys(self):
