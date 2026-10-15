@@ -5238,6 +5238,9 @@ JIRA_DESC_EDITOR_HINT = (
 JIRA_COMMENT_EDITOR_HINT = (
     "Jira wiki markup · Enter=post · Shift-Enter=newline · Esc=discard"
 )
+SLACK_REPLY_EDITOR_HINT = (
+    "Slack mrkdwn · Enter=send · Shift-Enter=newline · Esc=discard"
+)
 
 ROW_PR = "pr"
 ROW_PR_SECTION = "pr_section"
@@ -5922,6 +5925,122 @@ def _resolve_channels(store, names, token, api_get):
 
 def _slack_permalink(channel_id, ts):
     return f"https://cloudbeds.slack.com/archives/{channel_id}/p{ts.replace('.', '')}"
+
+
+SLACK_PERMALINK_RE = re.compile(r"slack\.com/archives/([A-Z0-9]+)/p(\d{10})(\d{6})")
+SLACK_THREAD_MAX_PAGES = 5
+SLACK_MENTION_RE = re.compile(r"<([^<>]+)>")
+
+
+def slack_thread_ref(pr):
+    """(channel_id, thread_ts) for a PR row's Slack thread, or None."""
+    m = SLACK_PERMALINK_RE.search(pr.get("slack_permalink") or "")
+    if not m:
+        return None
+    return m.group(1), pr.get("slack_ts") or f"{m.group(2)}.{m.group(3)}"
+
+
+def slack_api_post(method, params, token, timeout=15):
+    req = urllib.request.Request(
+        f"{SLACK_API_URL}{method}",
+        data=urllib.parse.urlencode(params).encode(),
+        headers={
+            "Authorization": f"Bearer {token}",
+            "Content-Type": "application/x-www-form-urlencoded",
+        },
+    )
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def fetch_slack_thread(channel_id, thread_ts, token, api_get=slack_api_get):
+    """(messages oldest-first, err) for a thread via conversations.replies."""
+    messages, cursor = [], ""
+    try:
+        for _ in range(SLACK_THREAD_MAX_PAGES):
+            params = {"channel": channel_id, "ts": thread_ts, "limit": 200}
+            if cursor:
+                params["cursor"] = cursor
+            data = api_get("conversations.replies", params, token)
+            if not data.get("ok"):
+                return [], str(data.get("error") or "slack error")
+            messages.extend(data.get("messages") or [])
+            cursor = (data.get("response_metadata") or {}).get("next_cursor") or ""
+            if not data.get("has_more") or not cursor:
+                break
+    except Exception as exc:  # noqa: BLE001 - network/URL errors become a status line
+        return [], _first_line(exc, "slack unreachable")
+    messages.sort(key=lambda m: float(m.get("ts") or 0))
+    return messages, ""
+
+
+def slack_user_names(user_ids, token, cache, api_get=slack_api_get):
+    """{id: display name} for `user_ids`; `cache` is filled in place."""
+    for uid in user_ids:
+        if uid in cache:
+            continue
+        name = uid
+        try:
+            data = api_get("users.info", {"user": uid}, token)
+            if data.get("ok"):
+                user = data.get("user") or {}
+                profile = user.get("profile") or {}
+                name = (
+                    profile.get("display_name") or profile.get("real_name")
+                    or user.get("name") or uid
+                )
+        except Exception:  # noqa: BLE001 - a failed lookup falls back to the raw id
+            pass
+        cache[uid] = name
+    return {uid: cache[uid] for uid in user_ids}
+
+
+def _slack_token_plain(body, names):
+    target, _, label = body.partition("|")
+    if target.startswith("@"):
+        return "@" + (label or names.get(target[1:], target[1:]))
+    if target.startswith("#"):
+        return "#" + (label or target[1:])
+    if target.startswith("!subteam^"):
+        return label if label.startswith("@") else "@" + (label or "group")
+    if target.startswith("!"):
+        return "@" + (label or target[1:])
+    return f"{label} ({target})" if label else target
+
+
+def slack_text_to_plain(text, names):
+    """Slack mrkdwn tokens (mentions, links, entities) to readable plain text."""
+    out = SLACK_MENTION_RE.sub(lambda m: _slack_token_plain(m.group(1), names), text or "")
+    out = out.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&")
+    return strip_control_chars(out, keep="\n")
+
+
+def slack_message_author(msg, names):
+    if msg.get("user"):
+        return names.get(msg["user"], msg["user"])
+    return msg.get("username") or (msg.get("bot_profile") or {}).get("name") or "bot"
+
+
+def slack_thread_lines(messages, names, width, now):
+    """Modal lines [(segments, attr)] for a thread, same shape as the Jira comments."""
+    if not messages:
+        return [([("(no messages)", "muted")], 0)]
+    lines = []
+    for msg in messages:
+        age = _jira.age_text(float(msg.get("ts") or 0), now)
+        lines.append(([(f"{slack_message_author(msg, names)} · {age}", "emphasis")], 0))
+        for raw in slack_text_to_plain(msg.get("text"), names).split("\n"):
+            for chunk in wrap_cells(raw, width - 2):
+                lines.append(([("  ", ""), (chunk, "")], 0))
+        for f in msg.get("files") or []:
+            label = f.get("name") or f.get("title") or "file"
+            lines.append(([("  ", ""), (f"[file: {label}]", "muted")], 0))
+        reactions = msg.get("reactions") or []
+        if reactions:
+            summary = "  ".join(f":{r.get('name')}: {r.get('count', 0)}" for r in reactions)
+            lines.append(([("  ", ""), (summary, "muted")], 0))
+        lines.append(([("", "")], 0))
+    return lines
 
 
 def _thread_wins(prev, ts_val, is_request):
