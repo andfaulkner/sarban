@@ -137,7 +137,8 @@ class TestCommands(unittest.TestCase):
         self.assertTrue(sup[1].endswith("cb-agents-attach.py"), sup)
         self.assertEqual(sup[2:], ["--devin-tmux", "--cwd", "/tmp/my dir"])
         self.assertEqual(
-            devin, [dash.DEVIN_BIN, "--permission-mode", "dangerous", "--",
+            devin, [dash.DEVIN_BIN, "--permission-mode", "dangerous",
+                "--respect-workspace-trust", "false", "--",
                     dash._helper.wrap_devin_prompt(prompt)]
         )
 
