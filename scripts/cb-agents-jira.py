@@ -36,6 +36,7 @@ JIRA_FULL_SYNC_SECS = 900
 JIRA_DONE_DAYS = 14
 JIRA_STALE_DAYS = 5
 JIRA_SORT_MODES = ("rank", "priority", "updated", "created", "group")
+GROUP_TAG_W = 16
 JIRA_CARD_LINE_CHOICES = (1, 2)
 JIRA_DEFAULT_FOLDED = frozenset({"stage", "deployed", "done", "other"})
 JIRA_PINS_PRUNE_DAYS = 30
