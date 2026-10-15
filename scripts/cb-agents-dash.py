@@ -6694,9 +6694,8 @@ JOB_PR_MIN_CELLS = 24
 
 
 def job_pr_row_parts(row, width, name_x=None):
-    """(prefix, label, title) for a PR linked under an expanded job; the ├ hangs just left of
-    the parent's name column so the PR reads as a child of the name, falling back to the
-    left margin when that leaves < JOB_PR_MIN_CELLS cells."""
+    """(prefix, label, title) for a PR linked under an expanded job. The ├ hangs just left
+    of the parent's name column (name_x); left margin when that leaves too few cells."""
     if name_x is None or width - name_x < JOB_PR_MIN_CELLS:
         prefix = "    " * (row.get("indent") or 0) + "     ├ "
     else:
