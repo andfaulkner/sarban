@@ -20808,14 +20808,21 @@ class Dashboard:
         st.thread_cursor = idx
         self._pr_diff_reveal(st, self._pr_diff_header_row(st, st.thread_ids[idx]), avail)
 
-    def _pr_diff_step_file(self, st, step):
+    def _pr_diff_step_file(self, st, step, avail):
         files = [i for i, r in enumerate(st.rows) if r.file_idx == i]
+        # A jump near the end is clamped below its target row; step from the
+        # target so repeated presses still advance.
+        here = st.scroll
+        if st.file_jump is not None and st.scroll == min(
+            st.file_jump, max(0, len(st.rows) - avail)
+        ):
+            here = st.file_jump
         targets = (
-            [i for i in files if i > st.scroll] if step > 0
-            else [i for i in files if i < st.scroll][::-1]
+            [i for i in files if i > here] if step > 0
+            else [i for i in files if i < here][::-1]
         )
         if targets:
-            st.scroll = targets[0]
+            st.scroll = st.file_jump = targets[0]
 
     def _pr_diff_toggle(self, st, thread_id, avail):
         st.expanded ^= {thread_id}
@@ -20987,9 +20994,9 @@ class Dashboard:
         elif ch == ord("p"):
             self._pr_diff_step_thread(st, -1, avail)
         elif ch == ord("]"):
-            self._pr_diff_step_file(st, 1)
+            self._pr_diff_step_file(st, 1, avail)
         elif ch == ord("["):
-            self._pr_diff_step_file(st, -1)
+            self._pr_diff_step_file(st, -1, avail)
         elif ch in (ord("e"), 10, 13, curses.KEY_ENTER, ord(" ")):
             tid = self._pr_diff_pick_thread(st, avail)
             if tid is not None:
@@ -21014,7 +21021,7 @@ class Dashboard:
             url=url, owner=m.group(1), repo=m.group(2), number=int(m.group(3)),
             diff_lines=[], data=None, anchors={}, unplaced=[], expanded=set(),
             rows=[], wrapped_w=-1, scroll=0, thread_ids=[], thread_cursor=-1,
-            loading=True, diff_failed=False,
+            loading=True, diff_failed=False, file_jump=None,
         )
         self._draw_pr_diff(st, *self.scr.getmaxyx())
         st.loading = False

@@ -662,9 +662,14 @@ class ModalTests(unittest.TestCase):
         size = (10, 120)
         st = self.run_modal([ord("]"), ord("q")], size=size)
         files = [i for i, r in enumerate(st.rows) if r.file_idx == i]
-        self.assertEqual(st.scroll, files[1])
+        limit = len(st.rows) - 7
+        self.assertEqual(st.scroll, min(files[1], limit))
+        st = self.run_modal([ord("]"), ord("]"), ord("q")], size=size)
+        self.assertEqual(st.scroll, min(files[2], limit))
         st = self.run_modal([ord("]"), ord("]"), ord("["), ord("q")], size=size)
-        self.assertEqual(st.scroll, files[1])
+        self.assertEqual(st.scroll, min(files[1], limit))
+        st = self.run_modal([ord("]"), ord("["), ord("q")], size=size)
+        self.assertEqual(st.scroll, files[0])
 
     def test_scroll_keys(self):
         st = self.run_modal([ord("j"), ord("j"), ord("k"), ord("q")], size=(10, 120))
@@ -807,7 +812,7 @@ class ReplyTests(unittest.TestCase):
             url=URL, owner="cloudbeds", repo="mfd", number=5, diff_lines=lines,
             data=data, anchors=anchors, unplaced=unplaced, expanded=set(), rows=[],
             wrapped_w=100, scroll=0, thread_ids=["T1", "T2", "T3"], thread_cursor=0,
-            loading=False, diff_failed=False,
+            loading=False, diff_failed=False, file_jump=None,
         )
 
     def reply(self, edits, post):
