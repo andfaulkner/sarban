@@ -34,6 +34,7 @@ query($owner: String!, $repo: String!, $number: Int!) {
 
 URL_RE = re.compile(r"^https://github\.com/([^/\s]+)/([^/\s]+)/pull/(\d+)(?:[/?#].*)?$")
 SHORT_RE = re.compile(r"^([^/\s#]+)/([^/\s#]+)#(\d+)$")
+HTML_COMMENT_RE = re.compile(r"<!--.*?-->", re.DOTALL)
 DISCUSSION_RE = re.compile(r"#discussion_r(\d+)")
 
 
@@ -68,7 +69,7 @@ class Thread:
 
     @property
     def first_line(self) -> str:
-        return clean_body(self.comments[0].body)[0] if self.comments else ""
+        return title_line(self.comments[0].body) if self.comments else ""
 
 
 @dataclass
@@ -104,6 +105,15 @@ def clean_body(body: str) -> list[str]:
     text = "".join(c for c in (body or "") if c == "\n" or unicodedata.category(c) != "Cc")
     lines = text.strip().split("\n")
     return lines or [""]
+
+
+def title_line(body: str) -> str:
+    text = HTML_COMMENT_RE.sub("", "\n".join(clean_body(body)))
+    for line in text.split("\n"):
+        line = line.strip()
+        if line:
+            return line.replace("**", "").strip()
+    return ""
 
 
 def fetch(owner: str, repo: str, number: int) -> tuple[Pr, list[Thread]]:
