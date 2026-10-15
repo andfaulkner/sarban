@@ -4092,6 +4092,7 @@ C_BLUE = 5
 C_DIM = 6
 C_MAGENTA = 7
 C_BLACK_ON_WHITE = 8
+C_DARK = 9
 
 TAG_COLORS_FILE = Path.home() / ".claude" / "aiw-tag-colors.json"
 DASH_PREFS_FILE = Path.home() / ".claude" / "aiw-dash-prefs.json"
@@ -4545,7 +4546,13 @@ def _save_tag_colors(overrides):
         f.write("\n")
 
 
+# True once C_DARK is initialised: only on terminals with a real grey
+# (≥16 colours) and not under NO_COLOR; dark_attr() falls back otherwise.
+_dark_pair_ok = False
+
+
 def _init_colors():
+    global _dark_pair_ok
     curses.start_color()
     curses.use_default_colors()
     hues = {
@@ -4558,6 +4565,17 @@ def _init_colors():
     for pair, hue in hues.items():
         curses.init_pair(pair, -1 if no_color else hue, -1)
     curses.init_pair(C_BLACK_ON_WHITE, curses.COLOR_BLACK, curses.COLOR_WHITE)
+    colors = getattr(curses, "COLORS", 8)
+    _dark_pair_ok = not no_color and colors >= 16
+    if _dark_pair_ok:
+        curses.init_pair(C_DARK, 240 if colors >= 256 else 8, -1)
+
+
+def dark_attr():
+    """Attribute for ambient status text (RAM) a step darker than C_DIM."""
+    if _dark_pair_ok:
+        return curses.color_pair(C_DARK)
+    return curses.color_pair(C_DIM) | curses.A_DIM
 
 
 
@@ -13722,9 +13740,7 @@ class Dashboard:
             ram_full = f" {ram_text} "
             rx = w - 1 - len(ram_full)
             if rx > counts_x + len(counts_text):
-                self._safe_addstr(
-                    TABS_BASE_Y, rx, ram_full, curses.color_pair(C_DIM)
-                )
+                self._safe_addstr(TABS_BASE_Y, rx, ram_full, dark_attr())
         # ── Sort / group / auto — on the tabs row, right side ─────────
         self._jira_sort_span = None
         dim = curses.color_pair(C_DIM) | curses.A_DIM
@@ -13745,7 +13761,8 @@ class Dashboard:
         elif self.tab == TAB_JIRA:
             opts = self._jira_title_opts()
         else:
-            opts = f"  {ram_text}" if ram_text else ""
+            opts = ""
+        ram_seg = f"  {ram_text}" if ram_text and ram_on_tabs_row else ""
         if self.tab == TAB_PRS:
             every = pr_refresh_secs()
         elif self.tab == TAB_JIRA:
@@ -13759,6 +13776,9 @@ class Dashboard:
             opts += f"  auto:{every:g}s"
         # Draw on the tabs row, after the tab labels
         opts_x = x
+        if ram_seg:
+            self._safe_addstr(TABS_Y, opts_x, ram_seg, dark_attr())
+            opts_x += display_width(ram_seg)
         self._safe_addstr(TABS_Y, opts_x, opts, dim)
         if self.tab == TAB_JIRA and self._jira_cache_is_stale():
             start = opts.find("cached ")
