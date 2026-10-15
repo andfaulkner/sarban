@@ -18,6 +18,7 @@ import re
 import socket
 import time
 import unicodedata
+import uuid
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -34,7 +35,7 @@ JIRA_OFFTAB_REFRESH_SECS = 600
 JIRA_FULL_SYNC_SECS = 900
 JIRA_DONE_DAYS = 14
 JIRA_STALE_DAYS = 5
-JIRA_SORT_MODES = ("rank", "priority", "updated", "created")
+JIRA_SORT_MODES = ("rank", "priority", "updated", "created", "group")
 JIRA_CARD_LINE_CHOICES = (1, 2)
 JIRA_DEFAULT_FOLDED = frozenset({"stage", "deployed", "done", "other"})
 JIRA_PINS_PRUNE_DAYS = 30
@@ -119,7 +120,7 @@ def _sgr(name, style):
 
 TONE_ANSI = {name: _sgr(name, style) for name, style in JIRA_TONES.items()}
 PRESET_PREFIXES = ("proj:", "sprint:", "type:", "is:")
-FILTER_TOKEN_PREFIXES = ("type", "pri", "label", "proj", "sprint", "pr", "job", "flag", "is")
+FILTER_TOKEN_PREFIXES = ("type", "pri", "label", "proj", "sprint", "pr", "job", "flag", "group", "is")
 PR_GLYPH_TONES = (("✓", "ci.pass"), ("✗", "ci.fail"), ("●", "ci.pending"), ("⇡", "ci.merged"))
 
 DEFAULT_COLUMNS = [
@@ -1351,6 +1352,13 @@ def _token_match(card, prefix, value, identity, watched):
         if v == "none":
             return not flag
         return v in flag.lower()
+    if prefix == "group":
+        group = card.get("group") or ""
+        if v == "any":
+            return bool(group)
+        if v == "none":
+            return not group
+        return v in group.lower()
     if prefix == "is":
         if v == "all":
             return True
@@ -1457,6 +1465,9 @@ def sort_cards(cards, mode="rank", now=None):
         def secondary(c):
             ts = parse_jira_time(c.get(mode))
             return (1, 0) if ts is None else (0, -ts)
+    elif mode == "group":
+        def secondary(c):
+            return (0, c["group"].lower()) if c.get("group") else (1, "")
     else:
         def secondary(c):
             return 0
@@ -1514,7 +1525,9 @@ def jira_links_map(jobs, sidecar, issues, prs, name_of=None, branch_of=None):
 
 def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=None,
                 now=None, hide_empty=True, hidden_keys=None, ghost_session=(),
-                ghost_ttl_mins=None, links=None, sort_mode="rank", collapsed=(), identity=None):
+                ghost_ttl_mins=None, links=None, sort_mode="rank", collapsed=(), identity=None,
+                groups=()):
+    group_of = jira_group_of(groups)
     pins = pins or {}
     ghosts = ghosts or {}
     current = set(pins.get("current") or [])
@@ -1541,6 +1554,8 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
         card["ghost"] = ghosts.get(key) or None
         card["links"] = (links or {}).get(key)
         card["watched"] = key in watched
+        card["group"] = (group_of.get(key) or {}).get("name") or ""
+        card["group_id"] = (group_of.get(key) or {}).get("id") or ""
         card["mine"] = _is_mine(issue, identity) if (identity or {}).get("accountId") else True
         card["status_badge"] = issue.get("status", "") if col in ("blocked", "other") else ""
         if not filter_matches(card, filter_query, identity=identity, watched=watched):
@@ -1904,6 +1919,8 @@ def summary_split(card, width, wrap=False):
     if card.get("watched") and not card.get("mine"):
         who = first_name((card.get("assignee") or {}).get("displayName")) or "unassigned"
         mandatory.append((" @" + who, "watch"))
+    if card.get("group"):
+        mandatory.append((" ▣ " + _truncate_cells(card["group"], GROUP_TAG_W)[0], "muted"))
     room = max(0, width - sum(text_width(t) for t, _ in mandatory))
     shown, remainder = _truncate_cells(summary, room)
     if wrap and remainder:
@@ -2032,6 +2049,8 @@ def _summary_need(card):
     if card.get("watched") and not card.get("mine"):
         who = first_name((card.get("assignee") or {}).get("displayName")) or "unassigned"
         need += text_width(" @" + who)
+    if card.get("group"):
+        need += text_width(" ▣ " + _truncate_cells(card["group"], GROUP_TAG_W)[0])
     if card.get("col") == "blocked" and card.get("status"):
         need += text_width(" · " + card["status"])
     return need
@@ -2171,6 +2190,64 @@ def save_jira_pins(jobs_dir, pins):
             pass
         return False
     return True
+
+
+def load_jira_groups(jobs_dir):
+    try:
+        data = json.loads((Path(jobs_dir) / "jira-groups.json").read_text())
+    except (OSError, ValueError):
+        return []
+    if not isinstance(data, list):
+        return []
+    groups, seen = [], set()
+    for entry in data:
+        if not isinstance(entry, dict) or not isinstance(entry.get("keys"), list):
+            continue
+        gid, name = entry.get("id"), entry.get("name")
+        if not (isinstance(gid, str) and gid and isinstance(name, str) and name):
+            continue
+        keys = []
+        for key in entry["keys"]:
+            if isinstance(key, str) and key not in seen:
+                seen.add(key)
+                keys.append(key)
+        groups.append({**entry, "keys": keys})
+    return groups
+
+
+def save_jira_groups(jobs_dir, groups):
+    target = Path(jobs_dir) / "jira-groups.json"
+    tmp = target.with_name(target.name + ".tmp")
+    try:
+        target.parent.mkdir(parents=True, exist_ok=True)
+        tmp.write_text(json.dumps(list(groups), indent=2))
+        os.replace(tmp, target)
+    except (OSError, TypeError, ValueError):
+        try:
+            tmp.unlink()
+        except OSError:
+            pass
+        return False
+    return True
+
+
+def new_jira_group(name, keys, now=None):
+    return {
+        "id": uuid.uuid4().hex[:8],
+        "name": name,
+        "created": iso_utc(_now_value(now)),
+        "keys": list(dict.fromkeys(keys)),
+    }
+
+
+def prune_empty_jira_groups(groups):
+    kept = [g for g in groups if g.get("keys")]
+    kept_ids = {g["id"] for g in kept}
+    return kept, [g["id"] for g in groups if g["id"] not in kept_ids]
+
+
+def jira_group_of(groups):
+    return {key: g for g in reversed(list(groups)) for key in g.get("keys") or ()}
 
 
 def pin_tier(pins, key):
@@ -2551,7 +2628,9 @@ def backoff_seconds(cache_error, now):
 
 
 class JiraState:
-    def __init__(self, cache, columns, hidden=(), collapsed=(), pins=None, client=None):
+    def __init__(self, cache, columns, hidden=(), collapsed=(), pins=None, client=None,
+                 groups=()):
+        self.groups = list(groups)
         self.cache = cache
         self.columns = columns
         self.hidden = set(hidden)
