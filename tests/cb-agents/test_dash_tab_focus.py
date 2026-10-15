@@ -203,13 +203,12 @@ class RamOnTabsRowTests(unittest.TestCase):
         self.assertEqual(auto[0][0], ram[0][0] + len(ram[0][1]))
         self.assertFalse(any(y == dash.TABS_BASE_Y and self.RAM in t for y, _, t, _ in calls))
 
-    def test_jobs_tab_ram_is_darker_than_auto(self):
-        calls = self._calls(dash.TAB_JOBS)
-        with mock.patch.object(dash, "_dark_pair_ok", False):
-            fallback = dash.dark_attr()
-        ram_attr = [a for y, _, t, a in calls if y == dash.TABS_Y and self.RAM in t][0]
-        self.assertEqual(ram_attr, fallback)
-        self.assertTrue(ram_attr & curses.A_DIM)
+    def test_ram_drawn_with_dark_attr(self):
+        # color_pair is patched to 0 in _calls, so only the fallback's A_DIM survives.
+        for tab, row in ((dash.TAB_JOBS, dash.TABS_Y), (dash.TAB_PRS, dash.TABS_BASE_Y)):
+            calls = self._calls(tab)
+            ram_attr = [a for y, _, t, a in calls if y == row and self.RAM in t]
+            self.assertEqual(ram_attr, [curses.A_DIM], tab)
 
     def test_other_tabs_keep_ram_on_base_row(self):
         calls = self._calls(dash.TAB_PRS)
