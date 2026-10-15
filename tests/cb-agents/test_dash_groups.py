@@ -2897,5 +2897,365 @@ class DashboardSectionGroupTests(unittest.TestCase):
         )
 
 
+def child(gid, name, jobs, parent):
+    return {**group(gid, name, jobs), "parent": parent}
+
+
+class NestedFoldTests(unittest.TestCase):
+    JOBS_FLAT = [J1, {**J2, "state": "done"}, J3, J4, J5]
+    A = group("a", "A", ["j4"])
+    B = child("b", "B", ["j2", "j1"], "a")
+
+    def rows(self, groups=None, expanded=("a", "b"), **kw):
+        kw.setdefault("jobs", self.JOBS_FLAT)
+        return rows_for(
+            groups=[self.A, self.B] if groups is None else groups,
+            expanded=expanded, **kw
+        )
+
+    def test_expanded_nesting(self):
+        rows = self.rows()
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["j5", "jobgroup:a", "j4", "jobgroup:b", "j2", "j1", "j3"],
+        )
+        by_id = {r["id"]: r for r in rows}
+        self.assertEqual(
+            [by_id[i]["indent"] for i in ("jobgroup:a", "j4", "jobgroup:b", "j2", "j1")],
+            [0, 1, 1, 2, 2],
+        )
+        a, b = by_id["jobgroup:a"], by_id["jobgroup:b"]
+        self.assertEqual(a["member_count"], 3)
+        self.assertEqual(a["member_ids"], ["j4", "j2", "j1"])
+        self.assertEqual(a["child_ids"], ["b"])
+        self.assertEqual(a["parent_id"], "")
+        self.assertEqual(b["member_count"], 2)
+        self.assertEqual(b["parent_id"], "a")
+        for jid in ("j4", "j2", "j1"):
+            self.assertEqual(by_id[jid]["kind"], dash.ROW_JOBGROUP_MEMBER)
+        json.dumps(rows)
+
+    def test_child_collapsed(self):
+        rows = self.rows(expanded=("a",))
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["j5", "jobgroup:a", "j4", "jobgroup:b", "j3"],
+        )
+        header = next(r for r in rows if r["id"] == "jobgroup:b")
+        self.assertTrue(dash._jobgroup_header_text(header).endswith("— 2 hidden"))
+
+    def test_parent_collapsed(self):
+        rows = self.rows(expanded=())
+        self.assertEqual([r["id"] for r in rows], ["j5", "jobgroup:a", "j3"])
+        self.assertTrue(dash._jobgroup_header_text(rows[1]).endswith("— 3 hidden"))
+
+    def test_jobless_parent_header_at_child_slot(self):
+        rows = self.rows(
+            groups=[group("a", "A", []), child("b", "B", ["j2"], "a")]
+        )
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["j5", "j4", "jobgroup:a", "jobgroup:b", "j2", "j3", "j1"],
+        )
+        self.assertEqual(rows[2]["member_count"], 1)
+
+    def test_child_with_missing_parent_is_top_level(self):
+        rows = self.rows(groups=[child("b", "B", ["j2"], "zz")], expanded=("b",))
+        header = next(r for r in rows if r["id"] == "jobgroup:b")
+        self.assertEqual(header["indent"], 0)
+        self.assertEqual(
+            next(r for r in rows if r["id"] == "j2")["indent"], 1
+        )
+
+    def test_chain_inside_child(self):
+        jobs = NestedFoldTests_CHAIN_JOBS
+        rows = self.rows(
+            jobs=jobs,
+            groups=[group("a", "A", ["j3"]), child("b", "B", ["c1", "c2"], "a")],
+            expanded_chains={"Chain"},
+        )
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["jobgroup:a", "jobgroup:b", "chain:Chain", "c1", "c2", "j3"],
+        )
+        by_id = {r["id"]: r for r in rows}
+        self.assertEqual(by_id["chain:Chain"]["indent"], 2)
+        self.assertEqual(by_id["c1"]["indent"], 3)
+        self.assertEqual(by_id["c2"]["indent"], 3)
+        self.assertEqual(by_id["j3"]["indent"], 1)
+
+    def test_current_parent_tier_covers_child_jobs(self):
+        rows = self.rows(groups=[{**self.A, "current": True}, self.B])
+        ids = [r["id"] for r in rows]
+        self.assertEqual(ids[0], "jobgroup:a")
+        self.assertEqual(ids[-2:], ["j5", "j3"])
+        self.assertTrue(rows[0]["current"])
+        for r in rows:
+            if r["id"] in ("j4", "j2", "j1"):
+                self.assertFalse(r.get("current"))
+
+    def test_category_section_count_covers_descendants(self):
+        rows = self.rows(group_mode="category")
+        self.assertEqual(rows[0]["kind"], dash.ROW_GROUP_HEADER)
+        self.assertIn("(5)", rows[0]["name"])
+        self.assertEqual(
+            [r["id"] for r in rows if r["kind"] == dash.ROW_JOBGROUP_HEADER],
+            ["jobgroup:a", "jobgroup:b"],
+        )
+
+    def test_plain_render_indents_child_header(self):
+        rows = self.rows()
+        a = next(r for r in rows if r["id"] == "jobgroup:a")
+        b = next(r for r in rows if r["id"] == "jobgroup:b")
+        fa, fb = dash.format_row_plain(a), dash.format_row_plain(b)
+        self.assertEqual(
+            dash.display_width(fb[:fb.index("▾")])
+            - dash.display_width(fa[:fa.index("▾")]),
+            4,
+        )
+
+    def test_render_subprocess_indents_child_header(self):
+        jobs_dir = Path(tempfile.mkdtemp())
+        for jid, name, created in (
+            ("aaaaaaaa", "Parent job", "2026-01-01T01:00:00Z"),
+            ("bbbbbbbb", "Child job", "2026-01-01T02:00:00Z"),
+            ("cccccccc", "Loose job", "2026-01-01T03:00:00Z"),
+        ):
+            (jobs_dir / jid).mkdir()
+            (jobs_dir / jid / "state.json").write_text(json.dumps({
+                "name": name, "state": "done",
+                "createdAt": created, "updatedAt": created,
+            }))
+        (jobs_dir / "groups.json").write_text(json.dumps([
+            group("g1", "Parent grp", ["aaaaaaaa"]),
+            child("g2", "Child grp", ["bbbbbbbb"], "g1"),
+        ]))
+        home = Path(tempfile.mkdtemp())
+        (home / ".claude").mkdir()
+        (home / ".claude" / "aiw-dash-prefs.json").write_text(
+            json.dumps({"expanded_groups": ["g1", "g2"]})
+        )
+        env = {
+            **os.environ, "HOME": str(home),
+            "CB_AGENTS_JOBS_DIR": str(jobs_dir),
+            "CB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
+        }
+        out = subprocess.run(
+            [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"),
+             "--render", "--color", "never", "--group", "none"],
+            env=env, capture_output=True, text=True, check=True,
+        ).stdout.splitlines()
+        parent = next(l for l in out if "Parent grp" in l)
+        kid = next(l for l in out if "Child grp" in l)
+        self.assertEqual(
+            dash.display_width(kid[:kid.index("▾")])
+            - dash.display_width(parent[:parent.index("▾")]),
+            4,
+        )
+        self.assertIn("(2 jobs", parent)
+
+    def test_pr_pseudo_groups_unaffected(self):
+        header = dash._jobgroup_header_row(
+            group("pr1", "PR", ["j1"]), [], set()
+        )
+        self.assertEqual(header["indent"], 0)
+        self.assertEqual(header["child_ids"], [])
+        self.assertEqual(dash._jobgroup_rows(header), [header])
+
+
+NestedFoldTests_CHAIN_JOBS = FoldTests.CHAIN_JOBS
+
+
+class NestGroupTests(TempJobsBase):
+    def put(self, groups, expanded=("a", "b")):
+        helper.write_groups(self.jobs_dir, groups)
+        self.d.reload()
+        self.d.expanded_groups = set(expanded)
+        self.d._apply_state()
+
+    def pick(self, value):
+        seen = {}
+
+        def fake(title, groups, allow_remove=False, names=(),
+                 allow_new=False, remove_label=None):
+            seen.update(
+                title=title, ids=[g["id"] for g in groups],
+                allow_remove=allow_remove, names=list(names),
+                allow_new=allow_new, remove_label=remove_label,
+            )
+            return value
+
+        self.d._pick_group = fake
+        return seen
+
+    def header(self, gid):
+        self.d.goto(dash.ROW_JOBGROUP_HEADER, group_id=gid)
+        return self.d.rows[self.d.cursor]
+
+    def stored_by_id(self):
+        return {g["id"]: g for g in self.stored()}
+
+    def two(self):
+        self.put([group("a", "A", ["j1"]), group("b", "B", ["j3"])], expanded=())
+
+    def nested(self):
+        self.put([group("a", "A", ["j1"]), child("b", "B", ["j3"], "a")])
+
+    def test_ctrl_g_nests_under_pick(self):
+        d = self.d
+        self.two()
+        self.header("b")
+        seen = self.pick(d.groups[0])
+        d._action_add_to_group()
+        self.assertEqual(self.stored_by_id()["b"]["parent"], "a")
+        self.assertIn("a", d.expanded_groups)
+        self.assertEqual(d.rows[d.cursor]["id"], "jobgroup:b")
+        self.assertEqual(d.flash_msg, "Nested 'B' under 'A'")
+        self.assertEqual(seen["ids"], ["a"])
+        self.assertFalse(seen["allow_remove"])
+        self.assertTrue(seen["allow_new"])
+
+    def test_remove_un_nests(self):
+        d = self.d
+        self.nested()
+        self.header("b")
+        seen = self.pick("remove")
+        d._action_add_to_group()
+        self.assertNotIn("parent", self.stored_by_id()["b"])
+        self.assertTrue(seen["allow_remove"])
+        self.assertIn("Un-nest", seen["remove_label"])
+        self.assertEqual(d.flash_msg, "Un-nested 'B'")
+        self.assertEqual(
+            next(r for r in d.rows if r["id"] == "jobgroup:b")["indent"], 0
+        )
+
+    def test_new_creates_jobless_parent(self):
+        d = self.d
+        self.two()
+        self.header("b")
+        self.pick(("new", "Epic"))
+        self.name = "Epic"
+        d._action_add_to_group()
+        stored = self.stored_by_id()
+        (epic,) = [g for g in stored.values() if g["name"] == "Epic"]
+        self.assertEqual(epic["jobs"], [])
+        self.assertEqual(stored["b"]["parent"], epic["id"])
+        self.assertIn(epic["id"], d.expanded_groups)
+        self.assertEqual(d.rows[d.cursor]["id"], f"jobgroup:{epic['id']}")
+        self.assertIn("Created group 'Epic' around 'B'", d.flash_msg)
+
+    def test_group_with_children_refuses(self):
+        d = self.d
+        self.nested()
+        self.header("a")
+
+        def boom(*a, **k):
+            raise AssertionError("picker must not open")
+
+        d._pick_group = boom
+        d._action_add_to_group()
+        self.assertIn("nest one level deep", d.flash_msg)
+        d.flash_msg = ""
+        d._action_new_group()
+        self.assertIn("nest one level deep", d.flash_msg)
+        self.assertNotIn("parent", self.stored_by_id()["a"])
+
+    def test_candidates_exclude_self_and_nested(self):
+        d = self.d
+        self.put([
+            group("a", "A", ["j1"]), child("b", "B", ["j3"], "a"),
+            group("c", "C", ["j4"]),
+        ])
+        self.header("c")
+        seen = self.pick(None)
+        d._action_add_to_group()
+        self.assertEqual(seen["ids"], ["a"])
+        self.assertFalse(seen["allow_remove"])
+        self.header("b")
+        d._action_add_to_group()
+        self.assertEqual(sorted(seen["ids"]), ["a", "c"])
+        self.assertTrue(seen["allow_remove"])
+
+    def test_g_on_header_wraps_in_parent(self):
+        d = self.d
+        self.two()
+        self.header("b")
+        self.name = "Epic"
+        d._action_new_group()
+        stored = self.stored_by_id()
+        (epic,) = [g for g in stored.values() if g["name"] == "Epic"]
+        self.assertEqual(stored["b"]["parent"], epic["id"])
+        self.assertEqual(epic["jobs"], [])
+        self.assertTrue({epic["id"], "b"} <= d.expanded_groups)
+
+    def test_group_id_at_cursor_in_nested_block(self):
+        d = self.d
+        self.nested()
+        self.assertEqual(
+            [r["id"] for r in d.rows if r["id"] in ("jobgroup:a", "jobgroup:b", "j3", "j1")],
+            ["jobgroup:a", "jobgroup:b", "j3", "j1"],
+        )
+        for kind, match, want in (
+            (dash.ROW_JOBGROUP_MEMBER, {"id": "j3"}, "b"),
+            (dash.ROW_JOBGROUP_MEMBER, {"id": "j1"}, "a"),
+            (dash.ROW_JOBGROUP_HEADER, {"group_id": "b"}, "b"),
+            (dash.ROW_JOBGROUP_HEADER, {"group_id": "a"}, "a"),
+        ):
+            d.goto(kind, **match)
+            self.assertEqual(d._group_id_at_cursor(), want)
+
+    def test_left_collapses_child_then_parent(self):
+        d = self.d
+        self.nested()
+        d.goto(dash.ROW_JOBGROUP_MEMBER, id="j3")
+        d._collapse_chain_at_cursor()
+        self.assertEqual(d.expanded_groups, {"a"})
+        self.assertEqual(d.rows[d.cursor]["id"], "jobgroup:b")
+        d._collapse_chain_at_cursor()
+        self.assertEqual(d.expanded_groups, set())
+        self.assertEqual(d.rows[d.cursor]["id"], "jobgroup:a")
+
+    def test_expand_child_expands_parent(self):
+        d = self.d
+        self.nested()
+        d.expanded_groups = set()
+        d._expand_group("b")
+        self.assertEqual(d.expanded_groups, {"a", "b"})
+
+    def test_dissolve_parent_lifts_child(self):
+        d = self.d
+        self.nested()
+        asked = []
+        d._confirm = lambda title, items: asked.append(title) or True
+        d._dissolve_group(self.header("a"))
+        self.assertIn("1 subgroup", asked[0])
+        stored = self.stored_by_id()
+        self.assertEqual(list(stored), ["b"])
+        self.assertNotIn("parent", stored["b"])
+
+    def test_jobless_parent_offered_for_jobs(self):
+        d = self.d
+        self.put([group("a", "A", []), child("b", "B", ["j3"], "a")])
+        d.goto(dash.ROW_JOB, id="j5")
+        seen = self.pick(None)
+        d._action_add_to_group()
+        self.assertIn("a", seen["ids"])
+
+    def test_moving_last_job_drops_child_and_jobless_parent(self):
+        d = self.d
+        self.put([group("a", "A", []), child("b", "B", ["j3"], "a")])
+        d.goto(dash.ROW_JOBGROUP_MEMBER, id="j3")
+        self.name = "Fresh"
+        d._action_new_group()
+        self.assertEqual([g["name"] for g in self.stored()], ["Fresh"])
+        self.assertFalse({"a", "b"} & d.expanded_groups)
+
+    def test_scope_ids_cover_descendants(self):
+        d = self.d
+        self.nested()
+        self.header("a")
+        self.assertCountEqual(d._action_scope_ids(), ["j3", "j1"])
+
+
 if __name__ == "__main__":
     unittest.main()
