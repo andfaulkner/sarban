@@ -187,7 +187,7 @@ class ButtonSpanTests(unittest.TestCase):
         self.assertLess(dash.display_width(short), dash.display_width(full))
 
     def test_plain_format_has_no_buttons(self):
-        self.assertNotIn("[R review]", dash.format_row_plain(job_pr_row(), set(), False))
+        self.assertNotIn("[R review]", dash.format_row_plain(job_pr_row(), 55, set(), False))
 
 
 class MouseTests(unittest.TestCase):
@@ -218,22 +218,13 @@ class MouseTests(unittest.TestCase):
 
 
 class FooterTests(unittest.TestCase):
-    def footer(self, row):
-        d = make_dash([row])
-        d.hidden_columns = set()
-        d._safe_addstr = mock.Mock()
-        with mock.patch.object(dash.curses, "color_pair", return_value=0):
-            d.draw(flush=False)
-        return [c.args[2] for c in d._safe_addstr.call_args_list
-                if len(c.args) > 2 and isinstance(c.args[2], str)]
-
     def test_pr_row_footer(self):
-        texts = self.footer(job_pr_row())
-        self.assertTrue(any("R=review  F=fix  L=unlink" in t for t in texts))
+        text = make_dash([job_pr_row()])._footer_text(120)
+        self.assertIn("R=review  F=fix  L=unlink", text)
 
     def test_job_row_footer(self):
-        texts = self.footer(job_row([URL]))
-        self.assertTrue(any("P=open PRs  R=review  F=fix" in t for t in texts))
+        text = make_dash([job_row([URL])])._footer_text(120)
+        self.assertIn("P=open PRs  R=review  F=fix", text)
 
 
 if __name__ == "__main__":
