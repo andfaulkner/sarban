@@ -1,0 +1,33 @@
+{
+  "data": {
+    "repository": {
+      "pullRequest": {
+        "url": "https://github.com/cloudbeds/mfd/pull/4242",
+        "headRefName": "fix/PAYM-1-x",
+        "baseRefName": "dev",
+        "isDraft": false,
+        "mergeStateStatus": "CLEAN",
+        "author": {
+          "login": "bob"
+        },
+        "mergeable": "MERGEABLE",
+        "commits": {
+          "nodes": [
+            {
+              "commit": {
+                "oid": "abc123def",
+                "statusCheckRollup": null
+              }
+            }
+          ]
+        },
+        "reviewThreads": {
+          "nodes": []
+        },
+        "latestReviews": {
+          "nodes": []
+        }
+      }
+    }
+  }
+}

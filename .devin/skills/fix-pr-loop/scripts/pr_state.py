@@ -265,16 +265,9 @@ def render(pr, checks, threads, reviews, waited: int, timed_out: bool) -> dict:
         human_gates.append("changes_requested")
     if pr.is_draft:
         human_gates.append("draft")
-    checks_out = asdict(checks)
-    checks_out["failing"] = checks_out.pop("failing_checks") and [
-        asdict(c) for c in checks.failing_checks
-    ] or []
-    checks_out = {**asdict(checks), "failing": checks.failing, "failing_checks": None}
-    del checks_out["failing_checks"]
-    checks_out["failing"] = checks.failing
     return {
         "pr": asdict(pr),
-        "checks": checks_out,
+        "checks": asdict(checks),
         "threads": asdict(threads),
         "reviews": asdict(reviews),
         "clean": not blockers,

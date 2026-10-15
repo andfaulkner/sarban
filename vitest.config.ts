@@ -118,6 +118,12 @@ export default defineConfig({
       },
       {
         test: {
+          name: "fix-pr-loop",
+          include: ["tests/fix-pr-loop/*.test.ts"],
+        },
+      },
+      {
+        test: {
           name: "claude-chain",
           include: ["tests/claude-chain/*.test.ts"],
         },
