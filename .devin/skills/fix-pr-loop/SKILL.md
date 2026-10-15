@@ -46,6 +46,15 @@ skill's `scripts/`.
 | `$FPC/resolve-thread.sh <owner/repo> <n> <thread-id> [--reply ... --comment-id N] [--no-resolve]` | Reply to a thread and mark it resolved |
 | `$HERE/pr_state.py <target> [--wait]` | One GraphQL call: checks on the head SHA, unresolved threads, conflicts, review gates; `clean` + `blockers`. `--wait` polls pending checks every 120 s, 30 min cap |
 
+`pr_state.py` prints one JSON document: `pr` (`head_sha`, `mergeable`,
+`is_draft`, ...), `checks` (`passing` / `failing` / `pending` / `skipped`
+counts, `failing_names`, `pending_names`, `failing_checks[]` with `url` and
+`required`), `threads` (`unresolved`, `needs_action`, `by_source`),
+`reviews` (`changes_requested_by`, `approved_by`), `clean`, `blockers`
+(subset of `conflicts`, `checks_failing`, `checks_pending`,
+`threads_unresolved`) and `human_gates` (`changes_requested`, `draft`).
+Exit 0 clean, 1 not clean, 2 error, 3 `--wait` timed out.
+
 `gh` does not run inside the Bash sandbox; run every script with the sandbox
 disabled. Never use `gh pr checks --watch` or `gh run watch` here - the
 org's GitHub quota is shared and `pr_state.py --wait` already polls at the
@@ -268,7 +277,7 @@ Read `state.json`:
 
 - `clean: true` -> Step 7.
 - `blockers` non-empty -> decide whether the loop is still making progress:
-  - **Progress**: the failing check names differ from `PREV_FAILING`, or
+  - **Progress**: `checks.failing_names` differs from `PREV_FAILING`, or
     there are new `needs_action` threads (reviewers reacting to the push),
     or Step 3/4 committed something. Set `PREV_FAILING`, increment
     `ITERATION`, go to Step 1.
