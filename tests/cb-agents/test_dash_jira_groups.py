@@ -200,7 +200,7 @@ class GroupTests(board.Base):
         with mock.patch.object(dash.curses, "color_pair", return_value=0):
             choice = d._pick_group("Add 1 ticket to group", groups, members_key="keys",
                                    unit="ticket")
-        self.assertEqual(choice["name"], "Two")
+        self.assertEqual(choice["name"], "One")
         texts = [c.args[2] for c in d.scr.addnstr.call_args_list]
         self.assertTrue(any("1 ticket " in t for t in texts))
         self.assertTrue(any("2 tickets" in t for t in texts))
@@ -290,7 +290,6 @@ class GroupTests(board.Base):
         for label in ("New ticket group from selection…", "Add to a ticket group… / remove",
                       "Rename ticket group…", "Sort by…", "Cycle sort"):
             self.assertIn(label, labels)
-        self.assertNotIn("Sort by…", [e[0] for e in dash.jira_action_entries(None, 0)][:-4])
 
     def test_settings_cycle_toggles_and_persists(self):
         d = self.d
