@@ -15427,12 +15427,107 @@ class Dashboard:
     def _action_new_group(self):
         """G: put the selected jobs (or the job under the cursor) into a
         new named job group. Membership is exclusive: the jobs leave any
-        group they were in, and groups left empty are dropped."""
+        group they were in, and groups left empty are dropped. On a group
+        header it wraps that group in a new parent group instead."""
+        row = self._group_under_cursor()
+        if row:
+            if row.get("child_ids"):
+                self.flash_msg = (
+                    f"{row['name']!r} has subgroups — groups nest one level deep"
+                )
+                return
+            g = next((x for x in self.groups if x["id"] == row["group_id"]), None)
+            if g is not None:
+                self._new_parent_group_from_prompt(g)
+            return
         ids = self._selected_job_ids()
         if not ids:
             self.flash_msg = "No jobs selected"
             return
         self._new_group_from_prompt(ids)
+
+    def _new_parent_group_from_prompt(self, g, initial=""):
+        """Ask for a name and make a jobless group that becomes `g`'s parent."""
+        name = self._input_prompt("New parent group name", initial=initial)
+        name = name.strip() if name else ""
+        if not name:
+            return
+        if any(x["name"].lower() == name.lower() for x in self.groups):
+            self.flash_msg = f"A group named {name!r} already exists"
+            return
+        new = _helper.new_group(name, [])
+        new_groups = [
+            {**x, "parent": new["id"]} if x["id"] == g["id"] else x
+            for x in self.groups
+        ] + [new]
+        merged = self._write_groups_or_flash(new_groups)
+        if merged is None:
+            return
+        self.groups = merged
+        self.expanded_groups = self.expanded_groups | {new["id"], g["id"]}
+        self._persist_expanded_groups()
+        self._apply_state()
+        self._select_by_id(f"jobgroup:{new['id']}")
+        self.flash_msg = f"Created group {name!r} around {g['name']!r}"
+
+    def _action_nest_group(self, row):
+        """Ctrl-G on a group header: nest it under another top-level group,
+        or un-nest it. Groups nest one level deep."""
+        g = next((x for x in self.groups if x["id"] == row["group_id"]), None)
+        if g is None:
+            return
+        if any(x.get("parent") == g["id"] for x in self.groups):
+            self.flash_msg = (
+                f"{g['name']!r} has subgroups — groups nest one level deep"
+            )
+            return
+        candidates = [
+            x for x in self.groups if not x.get("parent") and x["id"] != g["id"]
+        ]
+        if not candidates and not g.get("parent"):
+            self._new_parent_group_from_prompt(g)
+            return
+        choice = self._pick_group(
+            f"Nest group {g['name']!r} under", candidates,
+            allow_remove=bool(g.get("parent")),
+            names=[self._group_label(g)],
+            allow_new=True,
+            remove_label=" ✕ Un-nest (make top-level) ",
+        )
+        if choice is None:
+            return
+        if isinstance(choice, tuple) and choice[0] == "new":
+            self._new_parent_group_from_prompt(g, initial=choice[1])
+            return
+        if choice == "remove":
+            new_groups = [
+                {k: v for k, v in x.items() if k != "parent"}
+                if x["id"] == g["id"] else x
+                for x in self.groups
+            ]
+            flash = f"Un-nested {g['name']!r}"
+        else:
+            new_groups = [
+                {**x, "parent": choice["id"]} if x["id"] == g["id"] else x
+                for x in self.groups
+            ]
+            flash = f"Nested {g['name']!r} under {choice['name']!r}"
+        merged = self._write_groups_or_flash(new_groups)
+        if merged is None:
+            return
+        self.groups = merged
+        if choice != "remove":
+            self._expand_group(choice["id"])
+        self._persist_expanded_groups()
+        self._apply_state()
+        self._select_by_id(f"jobgroup:{g['id']}")
+        self.flash_msg = flash
+
+    def _group_label(self, g):
+        parent = next(
+            (x for x in self.groups if x["id"] == g.get("parent")), None
+        )
+        return f"{parent['name']} › {g['name']}" if parent else g["name"]
 
     def _new_group_from_prompt(self, ids, initial=""):
         """Ask for a group name (prefilled with `initial`) and move `ids`
@@ -15960,14 +16055,11 @@ class Dashboard:
         gone = set(gone_ids)
         if not gone or not any(gone & set(g["jobs"]) for g in self.groups):
             return
-        new_groups = []
-        dropped = set()
-        for g in self.groups:
-            remaining = [j for j in g["jobs"] if j not in gone]
-            if remaining:
-                new_groups.append({**g, "jobs": remaining})
-            else:
-                dropped.add(g["id"])
+        new_groups, dropped = _helper.prune_empty_groups([
+            {**g, "jobs": [j for j in g["jobs"] if j not in gone]}
+            for g in self.groups
+        ])
+        dropped = set(dropped)
         try:
             merged = self._save_groups(new_groups)
         except OSError:
@@ -16019,12 +16111,18 @@ class Dashboard:
                            self.current_set, self.mem_map,
                            activity_map=self.activity_map)
             items.append(f"{jid[:8]}  {e['state']:8s}  {e['name'][:40]}")
+        gid = row["group_id"]
+        k = len(row.get("child_ids") or [])
+        subgroups = f", {k} subgroup{'s' if k != 1 else ''} move to top level" if k else ""
         if not self._confirm(
-            f"Dissolve group {row['name']!r}? ({n} jobs are kept)", items
+            f"Dissolve group {row['name']!r}? ({n} jobs are kept{subgroups})", items
         ):
             return
-        gid = row["group_id"]
-        new_groups = [g for g in self.groups if g["id"] != gid]
+        new_groups, dropped = _helper.prune_empty_groups([
+            {k_: v for k_, v in g.items() if k_ != "parent"}
+            if g.get("parent") == gid else g
+            for g in self.groups if g["id"] != gid
+        ])
         merged = self._write_groups_or_flash(new_groups)
         if merged is None:
             return
