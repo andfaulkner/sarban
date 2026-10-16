@@ -3304,15 +3304,6 @@ def _unchanged_for_settle(marks, key, mark, now):
     return now - prev[1] >= QUEUE_SETTLE_SECS
 
 
-def _read_state_file(path):
-    try:
-        with open(path) as f:
-            data = json.load(f)
-    except (json.JSONDecodeError, OSError):
-        return None
-    return data if isinstance(data, dict) else None
-
-
 def parent_status(after, jobs_dir, archive_dir, marks, now, roster=None,
                   procs=None, children=None):
     """"finished" | "running" | "failed" | "missing" for the job a queued
