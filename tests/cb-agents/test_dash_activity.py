@@ -548,9 +548,11 @@ class DevinTurnActivity(unittest.TestCase):
         self.assertEqual(a["level"], helper.ACTIVITY_IDLE)
 
     def test_blocked_skips_log(self):
-        job = self.djob(state="blocked")
+        job = self.djob(state="blocked", updated_age=0)
         a, fn = self.act(job, True)
         fn.assert_not_called()
+        self.assertEqual(a["level"], helper.ACTIVITY_BLOCKED)
+        self.assertIsNone(a["turn_open"])
         self.assertEqual(helper.effective_state(job, a), "blocked")
 
     def test_claude_job_skips_log(self):
@@ -560,6 +562,98 @@ class DevinTurnActivity(unittest.TestCase):
             helper.job_activity(job, {"job1": 50}, procs, children,
                                 now=NOW, cache={})
         fn.assert_not_called()
+
+
+class BlockedActivity(unittest.TestCase):
+    def claude(self, procs, **extra):
+        job = {"_id": "job1", "state": "working", "updatedAt": iso(NOW)}
+        job.update(extra)
+        p, children = table(procs)
+        return job, p, children
+
+    def act(self, job, p, children, **kw):
+        return helper.job_activity(job, {"job1": 50}, p, children,
+                                   now=NOW, cache={}, **kw)
+
+    def test_blocked_beats_all_activity_evidence(self):
+        job, p, children = self.claude(
+            {50: proc(1, "claude", cpu=100.0), 51: proc(50, "zsh")},
+            state="blocked")
+        a = self.act(job, p, children, prev_cpu={"job1": (0.0, 0.0)}, mono=10.0)
+        self.assertTrue(a["cpu_busy"])
+        self.assertEqual(a["tool_shells"], 1)
+        self.assertEqual(a["level"], helper.ACTIVITY_BLOCKED)
+        self.assertIs(a["blocked"], True)
+        self.assertEqual(helper.effective_state(job, a), "blocked")
+        self.assertTrue(helper.is_zombie(job, a))
+
+    def test_devin_blocked_skips_turn_log(self):
+        job = {"_id": "d1", "backend": "devin", "state": "blocked", "_pid": 77,
+               "updatedAt": iso(NOW)}
+        p, children = table({40: proc(10, "devin"), 77: proc(40, "devin")})
+        with mock.patch.object(helper, "devin_turn_in_flight",
+                               return_value=True) as fn:
+            a = helper.job_activity(job, {}, p, children, now=NOW, cache={})
+        fn.assert_not_called()
+        self.assertEqual(a["level"], helper.ACTIVITY_BLOCKED)
+        self.assertIsNone(a["turn_open"])
+
+    def test_override_wins_over_dict(self):
+        job, p, children = self.claude({50: proc(1, "claude")}, state="blocked")
+        a = self.act(job, p, children, blocked=False)
+        self.assertEqual(a["level"], helper.ACTIVITY_ACTIVE)
+        self.assertEqual(helper.effective_state(job, a), "working")
+        djob = {"_id": "d1", "backend": "devin", "state": "open", "_pid": 77,
+                "updatedAt": iso(NOW)}
+        dp, dchildren = table({40: proc(10, "devin"), 77: proc(40, "devin")})
+        with mock.patch.object(helper, "devin_turn_in_flight",
+                               return_value=True):
+            a = helper.job_activity(djob, {}, dp, dchildren, now=NOW,
+                                    cache={}, blocked=True)
+        self.assertEqual(a["level"], helper.ACTIVITY_BLOCKED)
+        self.assertEqual(helper.effective_state(djob, a), "blocked")
+
+    def test_paused_beats_blocked(self):
+        job, p, children = self.claude(
+            {50: proc(1, "claude"), 51: proc(50, "node", stopped=True)})
+        a = self.act(job, p, children, blocked=True)
+        self.assertEqual(a["level"], helper.ACTIVITY_PAUSED)
+
+    def test_dead_worker_is_never_blocked(self):
+        job, p, children = self.claude({}, state="blocked")
+        a = self.act(job, p, children)
+        self.assertEqual(a["level"], helper.ACTIVITY_STALE)
+        self.assertIs(a["blocked"], False)
+
+
+class JobBlockedNow(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+
+    def job(self, file_text, dict_state):
+        if file_text is not None:
+            (Path(self.tmp.name) / "state.json").write_text(file_text)
+        return {"_id": "j", "_dir": self.tmp.name, "state": dict_state}
+
+    def test_claude_file_wins_over_dict(self):
+        self.assertTrue(helper.job_blocked_now(
+            self.job('{"state": "blocked"}', "working")))
+        self.assertFalse(helper.job_blocked_now(
+            self.job('{"state": "working"}', "blocked")))
+
+    def test_claude_unreadable_file_falls_back_to_dict(self):
+        self.assertTrue(helper.job_blocked_now(self.job(None, "blocked")))
+        self.assertFalse(helper.job_blocked_now(self.job(None, "working")))
+        self.assertTrue(helper.job_blocked_now(self.job("{nope", "blocked")))
+
+    def test_devin_uses_sampled_ids(self):
+        d1 = {"_id": "d1", "backend": "devin", "state": "open"}
+        d2 = {"_id": "d2", "backend": "devin", "state": "blocked"}
+        self.assertTrue(helper.job_blocked_now(d1, {"d1"}))
+        self.assertFalse(helper.job_blocked_now(d2, {"d1"}))
+        self.assertFalse(helper.job_blocked_now(d1, None))
+        self.assertTrue(helper.job_blocked_now(d2, None))
 
 
 class EffectiveState(unittest.TestCase):
@@ -573,7 +667,9 @@ class EffectiveState(unittest.TestCase):
         stale, none = self.level("stale"), self.level("none")
         for raw in ("done", "running", "open", "blocked", "working"):
             self.assertEqual(eff({"state": raw}, act), "working")
-        self.assertEqual(eff({"state": "blocked"}, idle), "blocked")
+        self.assertEqual(eff({"state": "blocked"}, idle), "idle")
+        self.assertEqual(eff({"state": "open"}, self.level("blocked")),
+                         "blocked")
         for raw in ("running", "done", "working", "open"):
             self.assertEqual(eff({"state": raw}, idle), "idle")
         self.assertEqual(eff({"state": "working"}, stale), "stale")
@@ -599,6 +695,7 @@ class IsZombie(unittest.TestCase):
         self.assertFalse(helper.is_zombie({"state": "working"}, lv("active")))
         self.assertTrue(helper.is_zombie({"state": "done"}, lv("idle")))
         self.assertTrue(helper.is_zombie({"state": "blocked"}, lv("idle")))
+        self.assertTrue(helper.is_zombie({"state": "open"}, lv("blocked")))
         self.assertTrue(helper.is_zombie({"state": "working"}, lv("stale")))
         self.assertFalse(helper.is_zombie({"state": "done"}, lv("none")))
         self.assertFalse(helper.is_zombie(
@@ -635,6 +732,42 @@ class BuildActivityMap(unittest.TestCase):
         self.assertEqual(activity["job1"]["level"], "idle")
         self.assertEqual(cpu["job1"][0], 4.0)
         self.assertEqual(mem["job1"], 1000)
+
+    def build(self, jobs, procs):
+        procs, children = table(procs)
+        with mock.patch.object(helper, "read_roster", return_value={}), \
+                mock.patch.object(helper, "read_process_table",
+                                  return_value=(procs, children)), \
+                mock.patch.object(helper, "transcript_path", return_value=None), \
+                mock.patch.object(helper, "devin_turn_in_flight",
+                                  return_value=True), \
+                mock.patch.object(helper, "devin_session_signals",
+                                  return_value=({"d1"}, set())) as sig:
+            activity, _, _ = helper.build_activity_map(jobs, now=NOW, cache={})
+        return activity, sig
+
+    def test_devin_blocked_sampled_once(self):
+        jobs = [{"_id": "d1", "backend": "devin", "state": "open", "_pid": 77,
+                 "updatedAt": iso(NOW)},
+                {"_id": "d2", "backend": "devin", "state": "open", "_pid": 78,
+                 "updatedAt": iso(NOW)}]
+        activity, sig = self.build(jobs, {40: proc(10, "devin"),
+                                          77: proc(40, "devin"),
+                                          78: proc(40, "devin")})
+        self.assertEqual(activity["d1"]["level"], helper.ACTIVITY_BLOCKED)
+        self.assertEqual(activity["d2"]["level"], helper.ACTIVITY_ACTIVE)
+        sig.assert_called_once()
+
+    def test_claude_only_skips_devin_signals(self):
+        job = {"_id": "job1", "state": "running", "updatedAt": iso(NOW)}
+        procs, children = table({50: proc(1)})
+        with mock.patch.object(helper, "read_roster", return_value={"job1": 50}), \
+                mock.patch.object(helper, "read_process_table",
+                                  return_value=(procs, children)), \
+                mock.patch.object(helper, "transcript_path", return_value=None), \
+                mock.patch.object(helper, "devin_session_signals") as sig:
+            helper.build_activity_map([job], now=NOW, cache={})
+        sig.assert_not_called()
 
 
 def user_line(epoch, content="do it", **extra):
@@ -796,6 +929,9 @@ class JobRunSecs(unittest.TestCase):
     def test_idle_open_turn_ends_at_last_entry(self):
         self.assertEqual(self.run_secs({"level": "idle"}), 100 + 100)
         self.assertEqual(self.run_secs(None), 200)
+
+    def test_blocked_open_turn_ends_at_last_entry(self):
+        self.assertEqual(self.run_secs({"level": helper.ACTIVITY_BLOCKED}), 200)
 
     def test_no_transcript_is_none(self):
         with mock.patch.object(helper, "transcript_path", return_value=None):
