@@ -1518,6 +1518,7 @@ TOOL_SHELLS = {"bash", "zsh", "sh", "dash", "fish"}
 ACTIVITY_ACTIVE, ACTIVITY_IDLE, ACTIVITY_STALE, ACTIVITY_NONE = (
     "active", "idle", "stale", "none"
 )
+ACTIVITY_BLOCKED = "blocked"
 STATE_IDLE, STATE_STALE = "idle", "stale"
 ACTIVITY_PAUSED = STATE_PAUSED = "paused"
 TERMINAL_STATES = {"done", "failed", "stopped"}
@@ -1762,13 +1763,39 @@ def devin_turn_in_flight(pid, logs_dir=DEVIN_LOGS_DIR, state=None):
     return verdict
 
 
+def _read_state_file(path):
+    try:
+        with open(path) as f:
+            data = json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return None
+    return data if isinstance(data, dict) else None
+
+
+def job_blocked_now(job, devin_blocked=None):
+    """Fresh "waiting on you" signal: Devin from sessions.db (`devin_blocked` =
+    pending | ignored ids, None = not sampled), Claude from its state.json;
+    the job dict's state, read at the last reload, is the fallback."""
+    if is_devin(job):
+        if devin_blocked is None:
+            return job.get("state") == "blocked"
+        return job.get("_id") in devin_blocked
+    if job.get("_dir"):
+        state = _read_state_file(Path(job["_dir"]) / "state.json")
+        if state is not None:
+            return state.get("state") == "blocked"
+    return job.get("state") == "blocked"
+
+
 def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
-                 cache=None, mono=None):
-    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, turn_open, level)."""
+                 cache=None, mono=None, blocked=None):
+    """Live evidence for one job -> dict(alive, pid, last_output, bg_active, tool_shells, cpu_secs, cpu_busy, turn_open, level, paused, blocked)."""
     now = time.time() if now is None else now
     mono = time.monotonic() if mono is None else mono
+    blocked = job_blocked_now(job) if blocked is None else bool(blocked)
     pid = job.get("_pid") if is_devin(job) else roster.get(job.get("_id"))
     alive = bool(pid) and pid in procs
+    blocked = alive and blocked
     last_output, bg_active = job_last_output(job, cache, now)
     tool_shells = 0
     cpu_secs = None
@@ -1783,13 +1810,15 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
     paused = alive and job_paused(
         job.get("backend", "claude"), pid, procs, children)
     turn_open = None
-    if alive and is_devin(job) and job.get("state") != "blocked":
+    if alive and is_devin(job) and not blocked:
         turn_open = devin_turn_in_flight(pid)
     if paused:
         level = ACTIVITY_PAUSED
     elif not alive:
         level = (ACTIVITY_NONE if job.get("state") in TERMINAL_STATES
                  else ACTIVITY_STALE)
+    elif blocked:
+        level = ACTIVITY_BLOCKED
     else:
         recent = (turn_open if turn_open is not None else
                   last_output is not None
@@ -1808,21 +1837,24 @@ def job_activity(job, roster, procs, children, prev_cpu=None, now=None,
         "cpu_busy": cpu_busy,
         "level": level,
         "paused": paused,
+        "blocked": blocked,
     }
 
 
 def effective_state(job, activity=None):
-    """State shown to the user; raw state file is only trusted without activity."""
+    """State shown to the user; raw state file is only trusted without activity (blocked comes from the activity's fresh signal)."""
     raw = job.get("state", "?")
     if job.get("_pending"):
         return "starting"
     if activity is None:
         return raw
     level = activity.get("level")
+    if level == ACTIVITY_BLOCKED:
+        return "blocked"
     if level == ACTIVITY_ACTIVE:
         return "working"
     if level == ACTIVITY_IDLE:
-        return "blocked" if raw == "blocked" else STATE_IDLE
+        return STATE_IDLE
     if level == ACTIVITY_STALE:
         return STATE_STALE
     if level == ACTIVITY_PAUSED:
@@ -1836,11 +1868,16 @@ def build_activity_map(jobs, prev_cpu=None, now=None, cache=None):
     procs, children = read_process_table()
     rss_map = {p: v["rss"] for p, v in procs.items()}
     activity, cpu_sample, mem = {}, {}, {}
+    devin_blocked = None
+    if any(is_devin(j) and j.get("_pid") for j in jobs):
+        pending, ignored = devin_session_signals()
+        devin_blocked = pending | ignored
     for job in jobs:
         jid = job.get("_id")
         if not jid:
             continue
-        act = job_activity(job, roster, procs, children, prev_cpu, now, cache)
+        act = job_activity(job, roster, procs, children, prev_cpu, now, cache,
+                           blocked=job_blocked_now(job, devin_blocked))
         activity[jid] = act
         if act["alive"]:
             cpu_sample[jid] = (act["cpu_secs"], act["cpu_mono"])
