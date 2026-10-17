@@ -3099,6 +3099,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "current": e.get("current", False),
         "group_name": e.get("group_name", ""),
         "pinned": e["pinned"],
+        "done": e.get("done", False),
         "selectable": True,
         "indent": indent,
         "tags": e.get("tags", []),
