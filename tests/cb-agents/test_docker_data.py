@@ -167,8 +167,7 @@ class OrderingTests(unittest.TestCase):
     def test_pinned_then_running_then_name(self):
         self.assertEqual(
             self.names(pins=("gamma", "zeta")),
-            ["gamma", "zeta", "Alpha", "beta", "delta"][:2]
-            + ["Alpha", "beta", "delta"],
+            ["gamma", "zeta", "Alpha", "beta", "delta"],
         )
 
     def test_descending_flips_within_groups(self):
