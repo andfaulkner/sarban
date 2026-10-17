@@ -534,14 +534,16 @@ def format_container_row(c, w, pinned, pending=None):
     return segments
 
 
-def format_container_header(w):
-    """(text, sort_key, x0, x1) per visible column for the table header."""
+def format_container_header(w, sort_key=None, descending=False):
+    """(text, sort_key, x0, x1) per visible column for the table header; the
+    column that sorts by `sort_key` carries the ▲/▼ marker."""
     out = []
     for cell in docker_layout(w):
         col = cell.column
-        last = col.id == DOCKER_COLUMNS[-1].id
-        gap = 0 if last else 1
-        label = col.label + ("▲" if False else "")
+        gap = 0 if col.id == DOCKER_COLUMNS[-1].id else 1
+        label = col.label
+        if sort_key and col.sort_key == sort_key and col.id != "mempct":
+            label += "▼" if descending else "▲"
         text = _pad(label, cell.x1 - cell.x0 - gap, col.right) + " " * gap
         out.append((text, col.sort_key, cell.x0, cell.x1))
     return out
