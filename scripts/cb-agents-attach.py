@@ -31,8 +31,10 @@ Devin sessions (`cb agents` lists them next to Claude jobs) run under the
 same supervisor so ← leaves them the same way. Devin has no detach of its
 own, so each session is hosted in a dedicated tmux server (socket
 `cb-agents`, config cb-agents-tmux.conf: no prefix, status line is the Devin
-statusline, keys go straight to Devin; mouse on so the wheel scrolls the pane
-history instead of reaching Devin as ↑/↓). `--devin-tmux` is the outer entry
+statusline, keys go straight to Devin; wheel / PgUp open tmux copy-mode over
+the pane history, scrolling to the bottom or ← / q returns to the live view,
+and Devin's alternate-screen viewers get the keys / arrows instead; the conf is
+re-sourced on every attach). `--devin-tmux` is the outer entry
 point: it creates or re-finds the session `devin-<session-id>` and attaches to
 it; the inner supervisor (`--devin --tmux-detach`) runs inside the pane.
 
@@ -1459,6 +1461,18 @@ STATUSLINE_SCRIPT = os.path.join(
     os.path.dirname(os.path.abspath(__file__)), "cb-agents-devin-statusline.py"
 )
 
+# No commas: they would split the branches of the #{?...} conditional.
+SCROLL_HINT = ("#[fg=yellow]#[bold]↑ scrolled #{scroll_position} lines#[default]  "
+               "wheel / PgUp / PgDn scroll · ← or q back to live")
+
+
+def status_line_format(idx, statusline_cmd):
+    """Status line 2 shows the scroll hint while the pane is in copy-mode."""
+    if idx == 1:
+        return f"#{{?pane_in_mode,{SCROLL_HINT},{statusline_cmd}}}"
+    return statusline_cmd
+
+
 # Session option the root-table ← binding fills with the pressing client.
 LAST_CLIENT_OPT = "@cb_last_client"
 # tmux cannot tell a pane which client a key came from, but a root-table
@@ -1574,11 +1588,13 @@ def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log="",
 
     if not attach:
         return 0
+    _tmux("source-file", TMUX_CONF)
     _tmux("set-option", "-g", "status", "2")
     for idx in (0, 1):
+        cmd = (f"#({shlex.quote(sys.executable)} {shlex.quote(STATUSLINE_SCRIPT)} "
+               f"--line {idx + 1} --socket '#{{socket_path}}' '#{{session_name}}')")
         _tmux("set-option", "-g", f"status-format[{idx}]",
-              f"#({shlex.quote(sys.executable)} {shlex.quote(STATUSLINE_SCRIPT)} "
-              f"--line {idx + 1} --socket '#{{socket_path}}' '#{{session_name}}')")
+              status_line_format(idx, cmd))
     _tmux(*LAST_CLIENT_BIND)
     os.execvpe(
         "tmux", ["tmux", "-L", TMUX_SOCKET, "attach-session", "-t", target],
