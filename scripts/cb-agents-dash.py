@@ -306,6 +306,17 @@ def icon_cell(emoji):
     return ICON_CELL_BLANK
 
 
+DONE_GLYPH = "✅"
+DONE_CELL = icon_cell(DONE_GLYPH)
+
+
+def done_cell(row, hidden=None):
+    """Far-left done column: ✅ or 2 blank cells, plus a gap cell; "" when hidden."""
+    if hidden and "done" in hidden:
+        return ""
+    return (DONE_CELL if row.get("done") else ICON_CELL_BLANK) + " "
+
+
 def _palette_emoji(emoji):
     return emoji + VS16 if len(emoji) == 1 else emoji
 
@@ -523,6 +534,7 @@ def read_order(jobs_dir):
 # Each tuple: (label, sort_key, col_id).  col_id is used for the
 # hide-columns setting; None means the column cannot be hidden.
 HEADER_SEGMENTS = [
+    ("✓  ", None, "done"),                # 2-cell done mark + space
     ("I  ", None, "icon"),               # 2-cell tag icon + space
     ("  ", None, None),                  # left margin
     ("Sel ", None, None),                # space + 1-cell mark + 2 spaces in rows
@@ -549,6 +561,7 @@ def format_pr_count(n, expanded=False):
     return f"{'▾' if expanded else '▸'} {n} PR{'s' if n != 1 else ''}"
 
 HIDEABLE_COLUMNS = [
+    ("done", "Done"),
     ("icon", "Icon"),
     ("id", "ID"),
     ("state", "State"),
@@ -609,7 +622,7 @@ def job_row_parts(row, width, hidden=None, show_group=False):
     sel_mark = "●" if row.get("_selected") else " "
 
     icon_part = icon_cell_for_row(row) if "icon" not in hidden else ""
-    prefix = icon_part + indent + " " + sel_mark + "  "
+    prefix = done_cell(row, hidden) + icon_part + indent + " " + sel_mark + "  "
     if "id" not in hidden:
         prefix += f"{row['id'][:8]} "
 
