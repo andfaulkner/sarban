@@ -7991,6 +7991,7 @@ def job_action_entries(row, n_selected):
             ("Link to a PR…", "L", "_action_link_pr", ()),
             ("Toggle current 🔥", "c", "_action_current", ()),
             ("Toggle pin 📌", "t", "_action_pin", ()),
+            ("Toggle done ✅", "D", "_action_done", ()),
             ("Promote tier", "+", "_action_tier", (1,)),
             ("Demote tier", "-", "_action_tier", (-1,)),
             ("New group from selection…", "G", "_action_new_group", ()),
@@ -8042,6 +8043,7 @@ def job_action_entries(row, n_selected):
     flags = [
         ("Toggle current 🔥", "c", "_action_current", ()),
         ("Toggle pin 📌", "t", "_action_pin", ()),
+        ("Toggle done ✅", "D", "_action_done", ()),
         ("Promote tier", "+", "_action_tier", (1,)),
         ("Demote tier", "-", "_action_tier", (-1,)),
     ]
@@ -18256,6 +18258,7 @@ class Dashboard:
         ("Prioritise", [
             ("c", "Toggle current task (🔥, sorts to top)"),
             ("t or p", "Toggle pin (📌, sorts above regular)"),
+            ("D", "Toggle done (✅ in the far-left column; a chain / group header marks every step / member; stored as done in aiw-agents-meta.json)"),
             ("+ / -", "Promote / demote: regular → pinned → current"),
             ("< / >", "Move the job (or chain / group) up / down within its tier — switches to sort:manual, remembered in order.json (also Ctrl-↑/↓ where the OS doesn't grab it)"),
         ]),
