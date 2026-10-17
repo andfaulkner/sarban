@@ -42,7 +42,7 @@ def row(**kw):
         "kind": dash.ROW_JOB, "id": "abcdef123456", "name": "My job",
         "state": "done", "date_display": "26-01-01 01:00", "age": "1h",
         "run": "5m", "mem": "", "category": "", "pinned": False,
-        "prs": [], "indent": 0,
+        "prs": [], "indent": 0, "selectable": True,
     }
     base.update(kw)
     return base
