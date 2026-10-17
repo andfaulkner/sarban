@@ -80,6 +80,12 @@ _jira = importlib.util.module_from_spec(_jira_spec)
 _jira_spec.loader.exec_module(_jira)
 FooterHint = _jira.FooterHint
 
+_docker_spec = importlib.util.spec_from_file_location(
+    "docker_data", SCRIPT_DIR / "cb-agents-docker.py"
+)
+_docker = importlib.util.module_from_spec(_docker_spec)
+_docker_spec.loader.exec_module(_docker)
+
 # ── Constants ──────────────────────────────────────────────────────────────
 
 DEVIN_BIN = _helper.DEVIN_BIN
@@ -5314,7 +5320,9 @@ def job_cwd(jobs_dir, jid):
 TAB_JOBS = "jobs"
 TAB_PRS = "prs"
 TAB_JIRA = "jira"
-TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA]
+TAB_DOCKER = "docker"
+TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA, TAB_DOCKER]
+ROW_DOCKER = "docker"
 # main-screen rows, top to bottom
 TABS_TOP_Y = 0
 TABS_Y = 1
@@ -8322,6 +8330,22 @@ class Dashboard:
     jira_error = ""
     _jira_sync_started_mono = None
     jira_synced_mono = None
+    docker_snapshot = None
+    docker_error = ""
+    docker_sort = "name"
+    docker_sort_desc = False
+    docker_pins = frozenset()
+    docker_fetched_mono = None
+    _docker_thread = None
+    _docker_result = None
+    _docker_announce = False
+    _docker_dev_ports = None
+    _docker_prev_serving = None
+    _docker_last_probe_mono = None
+    _docker_pending = {}  # replaced, never mutated
+    _docker_queued_actions = ()
+    _docker_sort_span = None
+    _docker_header_spans = ()
     _pr_scan_thread = None
     _pr_scan_result = None
     _pr_scan_rerun = False
