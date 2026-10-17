@@ -57,7 +57,8 @@ python3 plugins/aiw/scripts/glossary.py check
    issue.
 4. **Add it.** Run `add --term "<Heading>" --body-file <tmp>` plus one
    `--acronym ABBR` per acronym the heading introduces (the script writes the
-   Acronyms row linking to the entry). Exit code 2 means the heading or one of
+   Acronyms row linking to the entry; use `--acronym HTS="Hopper Technology
+   Solutions"` when the row's label should differ from the heading). Exit code 2 means the heading or one of
    its aliases already exists — go back to step 1 instead of forcing
    `--replace`.
 5. **Verify and report.** Run `check` (must print no `!` lines), then show the
