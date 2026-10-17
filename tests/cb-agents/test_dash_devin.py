@@ -429,11 +429,9 @@ class TestCommands(unittest.TestCase):
         def state():
             out = tmux("display", "-p", "-t", "t",
                        "#{pane_in_mode} #{scroll_position}").stdout.split()
-            return int(out[0]), int(out[1] or 0)
+            return int(out[0]), int(out[1]) if len(out) > 1 else 0
 
-        pid, fd = pty.fork()
-        if pid == 0:
-            os.execvpe("tmux", ["tmux", "-L", sock, "attach", "-t", "t"], env)
+        pid = fd = None
 
         def drain(seconds):
             end = time.time() + seconds
@@ -455,8 +453,9 @@ class TestCommands(unittest.TestCase):
                 "-x", "80", "-y", "20", "seq 1 300; exec cat",
             )
             self.assertEqual(started.returncode, 0, started.stderr)
-            time.sleep(0.3)
-            os.kill(pid, 0)
+            pid, fd = pty.fork()
+            if pid == 0:
+                os.execvpe("tmux", ["tmux", "-L", sock, "attach", "-t", "t"], env)
             fcntl.ioctl(fd, termios.TIOCSWINSZ,
                         struct.pack("HHHH", 20, 80, 0, 0))
             drain(1.5)
@@ -482,14 +481,12 @@ class TestCommands(unittest.TestCase):
         finally:
             tmux("detach-client", "-s", "t")
             tmux("kill-server")
-            try:
-                os.close(fd)
-            except OSError:
-                pass
-            try:
-                os.waitpid(pid, 0)
-            except ChildProcessError:
-                pass
+            if pid:
+                try:
+                    os.close(fd)
+                    os.waitpid(pid, 0)
+                except (OSError, ChildProcessError):
+                    pass
 
     def test_open_in_tmux_detached_without_tmux_fails(self):
         attach = self._load_attach()
