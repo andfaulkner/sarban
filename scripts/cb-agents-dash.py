@@ -8138,6 +8138,23 @@ def job_action_entries(row, n_selected):
     return entries
 
 
+def docker_action_entries(container, n_selected):
+    """Actions-menu entries (label, key, method, args) for the Docker tab."""
+    running = container is not None and _docker.is_running(container)
+    entries = [
+        ("View logs…", "Enter / l", "_action_docker_logs", ()),
+        ("Inspect…", "i", "_action_docker_info", ()),
+        ("Restart…", "R", "_action_docker_restart", ()),
+        ("Stop…" if running else "Start…", "x", "_action_docker_toggle", ()),
+        ("Pin / unpin", "t", "_action_docker_pin", ()),
+        ("Copy name", "y", "_action_docker_copy", ()),
+        ("Refresh now", "r", "_action_docker_refresh", ()),
+    ]
+    if n_selected > 1:
+        return [e for e in entries if e[2] not in ("_action_docker_logs", "_action_docker_info")]
+    return entries
+
+
 def pr_action_entries(row, targets):
     """Actions-menu entries (label, key, method, args) for the PRs tab."""
     if row is not None and row.get("kind") == ROW_PR_JOB and not targets:
@@ -12132,6 +12149,8 @@ class Dashboard:
             self.jira_board = self._jira_build_board()
             self._jira_build_list()
             self._jira_clamp()
+        elif self.tab == TAB_DOCKER:
+            self.rows = self._docker_rows()
         elif self.tab == TAB_PRS:
             self.rows = build_pr_rows(
                 self.prs, self.search,
@@ -12318,6 +12337,8 @@ class Dashboard:
     def _clamp_scroll(self):
         h, w = self.scr.getmaxyx()
         avail = h - self._layout().rows_y - 1
+        if getattr(self, "tab", TAB_JOBS) == TAB_DOCKER:
+            avail -= 1  # totals line
         if avail < 1:
             avail = 1
         if not self.rows:
@@ -12412,6 +12433,7 @@ class Dashboard:
                     if ch == -1:
                         self._poll_prs_fetch()
                         self._poll_jira_sync()
+                        self._poll_docker_sync()
                         self._poll_mem_map()
                         self._poll_devin_launch()
                         self._poll_pr_link_scan()
@@ -12850,6 +12872,10 @@ class Dashboard:
                     return True
                 if getattr(self, "tab", TAB_JOBS) == TAB_JIRA and self._jira_escape():
                     return True
+                if getattr(self, "tab", TAB_JOBS) == TAB_DOCKER and self.search:
+                    self.search = ""
+                    self._rebuild_rows()
+                    return True
                 return self._confirm_quit()
             if seq == _PASTE_SEQ:
                 nlines = self._paste_buf.count("\n") + self._paste_buf.count("\r")
@@ -12871,7 +12897,7 @@ class Dashboard:
                 ch = decoded  # dispatch as the control byte below
 
         ch = Dashboard.translate_move_key(ch)
-        if ch in (ord("1"), ord("2"), ord("3"), ord("["), ord("]")):
+        if ch in (ord("1"), ord("2"), ord("3"), ord("4"), ord("["), ord("]")):
             self._topbar_focus = None
             self._view_focus = None
             self._tab_focus = None
@@ -12881,6 +12907,8 @@ class Dashboard:
                 self._switch_tab(TAB_PRS)
             elif ch == ord("3"):
                 self._switch_tab(TAB_JIRA)
+            elif ch == ord("4"):
+                self._switch_tab(TAB_DOCKER)
             else:
                 step = 1 if ch == ord("]") else -1
                 idx = (TABS.index(self.tab) + step) % len(TABS)
@@ -12975,6 +13003,8 @@ class Dashboard:
             return self._handle_prs_key(ch)
         if getattr(self, "tab", TAB_JOBS) == TAB_JIRA:
             return self._handle_jira_key(ch)
+        if getattr(self, "tab", TAB_JOBS) == TAB_DOCKER:
+            return self._handle_docker_key(ch)
 
         nrows = len(self.rows)
 
@@ -13195,6 +13225,10 @@ class Dashboard:
             if (span and span[0] <= mx < span[1]
                     and getattr(self, "tab", TAB_JOBS) == TAB_JIRA):
                 self._jira_cycle_sort()
+            span = getattr(self, "_docker_sort_span", None)
+            if (span and span[0] <= mx < span[1]
+                    and getattr(self, "tab", TAB_JOBS) == TAB_DOCKER):
+                self._docker_cycle_sort()
             return
         if my == MODELS_Y and bstate & tab_click_mask:
             for x0, x1, action in getattr(self, "_topbar_items", ()):
@@ -13205,6 +13239,10 @@ class Dashboard:
         if (getattr(self, "tab", TAB_JOBS) == TAB_JIRA
                 and not getattr(self, "zombie_mode", False)):
             self._jira_mouse(mx, my, bstate)
+            return
+        if (getattr(self, "tab", TAB_JOBS) == TAB_DOCKER
+                and not getattr(self, "zombie_mode", False)):
+            self._docker_mouse(mx, my, bstate)
             return
         if bstate & curses.BUTTON4_PRESSED:
             self._move_cursor(-3)
@@ -14306,6 +14344,8 @@ class Dashboard:
                 )
             elif self.tab == TAB_JIRA:
                 counts = self._jira_title_counts()
+            elif self.tab == TAB_DOCKER:
+                counts = self._docker_title_counts()
             else:
                 counts = f" {vis}/{self.total_jobs} jobs"
         if sel:
@@ -14319,6 +14359,7 @@ class Dashboard:
             x = 1
             for name, label in (
                 (TAB_JOBS, "1:Jobs"), (TAB_PRS, "2:PRs"), (TAB_JIRA, "3:Jira"),
+                (TAB_DOCKER, "4:Docker"),
             ):
                 inner = len(label) + 2
                 active = name == self.tab
@@ -14378,6 +14419,8 @@ class Dashboard:
                 opts = "  not fetched"
         elif self.tab == TAB_JIRA:
             opts = self._jira_title_opts()
+        elif self.tab == TAB_DOCKER:
+            opts = self._docker_title_opts()
         else:
             opts = ""
         ram_seg = f"  {ram_text}" if ram_text and ram_on_tabs_row else ""
@@ -14385,6 +14428,8 @@ class Dashboard:
             every = pr_refresh_secs()
         elif self.tab == TAB_JIRA:
             every = _jira.jira_refresh_secs()
+        elif self.tab == TAB_DOCKER:
+            every = _docker.docker_refresh_secs()
         else:
             every = auto_refresh_secs()
         backing_off = self.tab == TAB_JIRA and (
@@ -14407,6 +14452,14 @@ class Dashboard:
             )
         if self.tab == TAB_JIRA and not self.zombie_mode:
             self._jira_sort_span = (opts_x, opts_x + len("  sort:" + self.jira_sort))
+        self._docker_sort_span = None
+        if self.tab == TAB_DOCKER and not self.zombie_mode:
+            if self.docker_error:
+                self._safe_addstr(TABS_Y, opts_x, opts, curses.color_pair(C_YELLOW))
+            elif opts.startswith("  sort:"):
+                self._docker_sort_span = (
+                    opts_x, opts_x + len(f"  sort:{self.docker_sort}▲"),
+                )
 
         # ── Models row: Claude model + effort + rate limits + Devin ────
         self._claude_model_span = None
@@ -14526,6 +14579,10 @@ class Dashboard:
                 y, 0, f" gh error: {self.prs_error}  (r=retry)",
                 curses.color_pair(C_YELLOW)
             )
+        elif self.tab == TAB_DOCKER and self.docker_error:
+            self._safe_addstr(
+                y, 0, f" {self.docker_error}  (r=retry)", curses.color_pair(C_YELLOW)
+            )
         elif self.tab == TAB_PRS and self.prs_slack_error:
             self._safe_addstr(
                 y, 0, f" slack: {self.prs_slack_error}  (r=retry)",
@@ -14539,6 +14596,8 @@ class Dashboard:
 
         if self.tab == TAB_JIRA and not self.zombie_mode:
             self._draw_jira(h, w)
+        elif self.tab == TAB_DOCKER and not self.zombie_mode:
+            self._draw_docker(h, w)
         else:
             # Column header — segment by segment so clicks map to columns and
             # the active sort column is highlighted.
@@ -14604,6 +14663,12 @@ class Dashboard:
             )
         elif self.tab == TAB_JIRA:
             foot = _jira.footer_hints_text(JIRA_EMPTY_FOOTER_HINTS[self._jira_state()], w)
+        elif self.tab == TAB_DOCKER:
+            foot = (
+                " 1-4=tabs  .=actions  ↑/↓=nav  Spc=sel  Enter/l=logs  i=info  "
+                "R=restart  x=stop/start  t=pin  s=sort  y=copy  /=filter  "
+                "r=refresh  ?=help  q=quit"
+            )
         elif self.tab == TAB_PRS:
             foot = (
                 " 1/2=tabs  .=actions  ↑/↓=nav  Spc=sel  Enter/o=open  v=thread  "
@@ -15779,6 +15844,16 @@ class Dashboard:
                 title = "Actions — " + card["key"]
             else:
                 title = "Actions — Jira"
+        elif getattr(self, "tab", TAB_JOBS) == TAB_DOCKER:
+            targets = self._docker_targets()
+            if not targets:
+                self.flash_msg = "No container to act on"
+                return
+            entries = docker_action_entries(targets[0], len(targets))
+            title = (
+                f"Actions — {len(targets)} selected" if len(targets) > 1
+                else "Actions — " + targets[0].name
+            )
         elif getattr(self, "tab", TAB_JOBS) == TAB_PRS:
             targets = self._pr_targets()
             entries = pr_action_entries(row, targets)
@@ -17989,7 +18064,7 @@ class Dashboard:
 
     HELP_TABS = [
         ("Tabs", [
-            ("1 / 2 / 3", "Jobs tab / PRs tab / Jira tab"),
+            ("1 / 2 / 3 / 4", "Jobs tab / PRs tab / Jira tab / Docker tab"),
             ("[ / ]", "Previous / next tab"),
             ("↑ (at the top)", "Focus the tab strip; ← / → pick a tab, Space / Enter switch to it, ↓ / Esc leave"),
         ]),
@@ -18293,6 +18368,27 @@ class Dashboard:
         ]),
     ]
 
+    HELP_DOCKER_SECTIONS = [
+        ("Containers", [
+            ("↑ / ↓", "Move cursor"),
+            ("Ctrl-D / Ctrl-U", f"Jump {JUMP_ROWS} containers down / up (Shift+↓/↑)"),
+            ("PgUp / PgDn", "Page up / down"),
+            ("Home / End", "Jump to first / last container"),
+            ("Enter / l / → / double-click", "Follow the container's logs (docker logs -f) full screen: ↑/↓ PgUp/PgDn scroll and pause, G/End resume following, f toggles follow, t toggles timestamps, q/Esc/← close"),
+            ("i", "Inspect: image, state, command, ports, networks, mounts, env (secret-looking values masked), created"),
+            ("R", "Restart the running container(s) under the cursor or selected — confirms first"),
+            ("x", "Stop running container(s), or start stopped ones — confirms first"),
+            ("t / p", "Pin / unpin: pinned containers sort first; the pin list is shared with ./cb docker-monitor"),
+            ("s", "Cycle the sort key (name / state / phase / uptime / cpu / mem / net); click a column header to sort by it, again to flip direction"),
+            ("y", "Copy container name(s)"),
+            ("Space", "Select containers for R / x / t / y"),
+            ("/ or f", "Filter by name, image, state or phase (-word excludes; Esc clears)"),
+            ("r", "Refresh now; the list also refreshes every few seconds (CB_AGENTS_DOCKER_REFRESH_SECS, 0 = off) while this tab is open"),
+            (".", "Actions menu for the container under the cursor, with hotkeys"),
+            ("", "PHASE for mfd-* dev containers: starting → installing → compiling → ready, or error; read from the container logs, and ready only once the dev server answers an HTTP probe (SERVING). Other containers show running"),
+        ]),
+    ]
+
     HELP_SECTIONS = HELP_TABS + HELP_JOBS_SECTIONS
 
     def _help_sections(self):
@@ -18300,6 +18396,8 @@ class Dashboard:
             return self.HELP_TABS + self.HELP_PRS_SECTIONS
         if getattr(self, "tab", TAB_JOBS) == TAB_JIRA:
             return self.HELP_TABS + self.HELP_JIRA_SECTIONS
+        if getattr(self, "tab", TAB_JOBS) == TAB_DOCKER:
+            return self.HELP_TABS + self.HELP_DOCKER_SECTIONS
         return self.HELP_SECTIONS
 
     @staticmethod
@@ -21069,6 +21167,17 @@ class Dashboard:
             and (self._jira_shown or jira.cache.get("synced_at"))
         ):
             self._start_jira_sync()
+        docker_every = _docker.docker_refresh_secs()
+        if (
+            getattr(self, "tab", TAB_JOBS) == TAB_DOCKER and docker_every
+            and not getattr(self, "zombie_mode", False)
+            and not self._docker_sync_in_flight()
+            and (
+                self.docker_fetched_mono is None
+                or time.monotonic() - self.docker_fetched_mono >= docker_every
+            )
+        ):
+            self._start_docker_sync()
         return reloaded
 
     def _action_refresh(self):
