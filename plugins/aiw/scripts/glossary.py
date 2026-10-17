@@ -132,18 +132,19 @@ def save(g: Glossary) -> None:
 def cmd_search(args: argparse.Namespace) -> int:
     g = load()
     query = normalize(" ".join(args.term))
+    word = re.compile(rf"(?<![a-z0-9]){re.escape(query)}(?![a-z0-9])")
     scored: list[tuple[int, Entry]] = []
     for e in g.entries:
         if query in e.aliases:
             score = 3
-        elif query in normalize(e.heading):
+        elif word.search(normalize(e.heading)):
             score = 2
-        elif not args.exact and query in normalize(e.body):
+        elif not args.exact and word.search(normalize(e.body)):
             score = 1
         else:
             continue
         scored.append((score, e))
-    acr = [a for a in g.acronyms if query == a.key.lower() or query in a.meaning.lower()]
+    acr = [a for a in g.acronyms if query == a.key.lower() or word.search(a.meaning.lower())]
 
     if args.json:
         print(json.dumps({
@@ -235,12 +236,9 @@ def cmd_check(args: argparse.Namespace) -> int:
     for a, b in zip(heads, heads[1:]):
         if sort_key(a) > sort_key(b):
             problems.append(f"out of order: '{a}' > '{b}'")
-    seen: dict[str, str] = {}
-    for e in g.entries:
-        for alias in e.aliases:
-            if alias in seen and seen[alias] != e.heading:
-                problems.append(f"alias '{alias}' shared by '{seen[alias]}' and '{e.heading}'")
-            seen.setdefault(alias, e.heading)
+    # same heading under two spellings is a dupe; a shared alias ("BE") is only ambiguity, which search reports
+    norm_heads = [normalize(h) for h in heads]
+    problems += [f"duplicate entry: '{h}'" for h in set(norm_heads) if norm_heads.count(h) > 1]
     anchors = {e.anchor for e in g.entries}
     for a in g.acronyms:
         for target in re.findall(r"\]\(#([^)]+)\)", a.meaning):
