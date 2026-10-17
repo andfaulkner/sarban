@@ -9391,10 +9391,10 @@ class Dashboard:
             self._safe_addstr(lay.header_y, x0, text.rstrip(), attr)
             if key:
                 self._docker_header_spans.append((x0, x1, key))
-        self._safe_addstr(lay.sep_y, 0, "─" * min(w, 84), curses.A_DIM)
+        self._safe_addstr(lay.sep_y, 0, "─" * max(0, w - 1), curses.A_DIM)
         status = f" {self.cursor + 1 if self.rows else 0}/{len(self.rows)} "
         self._safe_addstr(
-            lay.sep_y, max(0, min(w, 84) - len(status) - 1), status, curses.A_DIM
+            lay.sep_y, max(0, w - len(status) - 2), status, curses.A_DIM
         )
         if not self.rows:
             if self.docker_snapshot is None:
