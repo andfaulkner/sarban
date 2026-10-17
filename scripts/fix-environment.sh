@@ -3,6 +3,7 @@
 # fix-environment — Deterministic triage for the MFD local dev environment
 #
 # Phase 1: Cheap scripted checks for deterministic failure modes:
+#            Issue 0 — Docker daemon down / compose plugin missing / VM too small
 #            Issue 1 — Docker env not started
 #            Issue 2 — Specific container stopped
 #            Issue 3 — Traefik not running / containers off the traefik network
@@ -78,16 +79,59 @@ confirm() {
 
 # ─── Check 0: Docker daemon ──────────────────────────────────────────────────
 
+docker_runtime() {
+  local ctx
+  ctx=$(docker context show 2>/dev/null || true)
+  if [[ "$ctx" == colima ]] || command -v colima >/dev/null 2>&1; then echo colima
+  elif [[ -d /Applications/Docker.app ]]; then echo docker-desktop
+  else echo unknown; fi
+}
+
 check_docker_daemon() {
   echo -e "${BOLD}▸ Docker daemon${RESET}"
   if ! docker info >/dev/null 2>&1; then
     record_fail "Docker daemon is not running"
     echo ""
-    echo -e "  ${DIM}Start Docker Desktop and re-run this command.${RESET}"
+    case "$(docker_runtime)" in
+      colima) echo -e "  ${DIM}Run: colima start   (then re-run this command)${RESET}" ;;
+      *)      echo -e "  ${DIM}Start Docker Desktop and re-run this command.${RESET}" ;;
+    esac
     echo ""
     exit 1
   fi
   record_pass "Docker daemon is running"
+}
+
+# ─── Check 0b: Docker toolchain ──────────────────────────────────────────────
+# `mfe start` is `docker compose up`; the Homebrew `docker` formula ships the
+# CLI without the compose plugin, so the stack silently never gets created.
+
+check_docker_toolchain() {
+  echo ""
+  echo -e "${BOLD}▸ Docker toolchain${RESET}"
+
+  if ! docker compose version >/dev/null 2>&1; then
+    record_fail "'docker compose' plugin is not installed (mfe start cannot create containers)"
+    echo ""
+    echo -e "  ${DIM}Run: brew install docker-compose${RESET}"
+    echo -e "  ${DIM}then add to ~/.docker/config.json:  \"cliPluginsExtraDirs\": [\"$(brew --prefix 2>/dev/null || echo /opt/homebrew)/lib/docker/cli-plugins\"]${RESET}"
+    echo ""
+    exit 1
+  fi
+  record_pass "'docker compose' plugin available ($(docker compose version --short 2>/dev/null))"
+
+  local mem_bytes mem_gb
+  mem_bytes=$(docker info --format '{{.MemTotal}}' 2>/dev/null || echo 0)
+  mem_gb=$(( mem_bytes / 1073741824 ))
+  if (( mem_gb < 8 )); then
+    record_fail "Docker VM has ${mem_gb}GB RAM (mfe doctor requires 8GB, recommends 12GB)"
+    case "$(docker_runtime)" in
+      colima) echo -e "  ${DIM}Run: colima stop && colima start --cpu 4 --memory 12${RESET}" ;;
+      *)      echo -e "  ${DIM}Raise memory in Docker Desktop > Settings > Resources to 12GB${RESET}" ;;
+    esac
+  else
+    record_pass "Docker VM has ${mem_gb}GB RAM"
+  fi
 }
 
 # ─── Check 1: Any mfd containers running? (Issue 1) ──────────────────────────
@@ -429,6 +473,7 @@ fi
 echo ""
 
 check_docker_daemon
+check_docker_toolchain
 check_frontend_env_started
 check_target_container
 check_traefik
