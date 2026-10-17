@@ -35,6 +35,8 @@ const DASH_GROUP_PICKER_TESTS = join(__dirname, "test_dash_group_picker.py");
 const DASH_ACTIONS_MENU_TESTS = join(__dirname, "test_dash_actions_menu.py");
 const DASH_VIEW_MODE_TESTS = join(__dirname, "test_dash_view_mode.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
+const DASH_DOCKER_TESTS = join(__dirname, "test_dash_docker.py");
+const DOCKER_DATA_TESTS = join(__dirname, "test_docker_data.py");
 const DASH_SLACK_THREAD_TESTS = join(__dirname, "test_dash_slack_thread.py");
 const DASH_PR_DIFF_TESTS = join(__dirname, "test_dash_pr_diff.py");
 const JIRA_CLIENT_TESTS = join(__dirname, "test_jira_client.py");
@@ -75,6 +77,8 @@ process.env.CB_AGENTS_JIRA_COLUMNS = join(tmpdir(), "cb-agents-test-jira-columns
 process.env.CB_AGENTS_ENV_FILE = join(tmpdir(), "cb-agents-test-no-such.env");
 process.env.CB_AGENTS_PROMPT_HISTORY = join(tmpdir(), "cb-agents-test-prompt-history.json");
 process.env.CB_AGENTS_REPO_ABBREVS = join(tmpdir(), "cb-agents-test-repo-abbrevs.json");
+process.env.CB_AGENTS_DOCKER_BIN = "cb-agents-test-no-docker";
+process.env.CB_AGENTS_DOCKER_PINS = join(tmpdir(), "cb-agents-test-docker-pins.json");
 // Same for sessions.db, which list_devin_sessions reads before shelling out.
 process.env.CB_AGENTS_DEVIN_DATA_DIR = mkdtempSync(join(tmpdir(), "cb-agents-devin-"));
 
@@ -1147,6 +1151,18 @@ describe("dash", () => {
   it("PRs tab unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_PRS_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Docker tab unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DASH_DOCKER_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("Docker data layer unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync("python3", [DOCKER_DATA_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
