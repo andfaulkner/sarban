@@ -100,10 +100,10 @@ class StripKeyTests(unittest.TestCase):
         d._tab_focus = 0
         d._handle_key(curses.KEY_RIGHT)
         self.assertEqual(d._tab_focus, 1)
-        d._handle_key(curses.KEY_RIGHT)
-        d._handle_key(curses.KEY_RIGHT)
-        self.assertEqual(d._tab_focus, 2)
-        for _ in range(3):
+        for _ in range(4):
+            d._handle_key(curses.KEY_RIGHT)
+        self.assertEqual(d._tab_focus, len(dash.TABS) - 1)
+        for _ in range(len(dash.TABS) + 1):
             d._handle_key(curses.KEY_LEFT)
         self.assertEqual(d._tab_focus, 0)
 
