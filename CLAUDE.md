@@ -192,6 +192,16 @@ The `docs/reference/` directory contains generated reference documents that map 
 
 These documents are regenerable. To update the API route map, run `./cb regenerate-api-routes` (or the script directly at `scripts/recreate-api-routes/regenerate-api-route-map.sh`).
 
+### Glossary
+
+[`docs/GLOSSARY.md`](docs/GLOSSARY.md) defines Cloudbeds / MFD terms, product names and acronyms (seeded from the Confluence ONBOARD Glossary). It is large (~150 definitions plus an acronyms table) — **do not read the whole file**; look terms up one at a time:
+
+```bash
+python3 plugins/aiw/scripts/glossary.py search <term>   # or /aiw:glossary-search <term>
+```
+
+Use it whenever a ticket, Slack thread, PR or code identifier uses a Cloudbeds term or acronym you are not certain of (CFAR, ARI, MMPA, PBL, BET, GX, …) — the glossary's meaning wins over the generic industry one. Add missing terms with `/aiw:glossary-add`, never by editing the file by hand.
+
 ## Git Workflow (for Child Repos)
 
 - `dev` branch — Development (deploys to dev environment)
