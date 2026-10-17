@@ -10,6 +10,7 @@ via importlib, the same way it imports cb-agents-helper.py and
 cb-agents-jira.py; nothing here touches curses.
 """
 
+import datetime
 import json
 import os
 import re
@@ -271,6 +272,17 @@ def fmt_bytes(n):
     if n >= 1 << 10:
         return f"{round(n / (1 << 10))}K"
     return f"{n}B"
+
+
+def local_stamp(stamp):
+    """HH:MM:SS in local time for a docker `--timestamps` prefix; falls back to the raw clock part."""
+    try:
+        utc = datetime.datetime.strptime(
+            stamp[:19], "%Y-%m-%dT%H:%M:%S"
+        ).replace(tzinfo=datetime.timezone.utc)
+    except ValueError:
+        return stamp[11:19]
+    return utc.astimezone().strftime("%H:%M:%S")
 
 
 def _json_lines(text):

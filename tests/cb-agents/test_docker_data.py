@@ -6,6 +6,7 @@ Never calls the real `docker`.
 Run directly:  python3 tests/cb-agents/test_docker_data.py
 """
 
+import datetime
 import importlib.util
 import json
 import os
@@ -91,6 +92,14 @@ class ParseTests(unittest.TestCase):
         self.assertEqual(dd.parse_uptime_secs("Up About a minute"), 60)
         self.assertEqual(dd.parse_uptime_secs("Up 5 seconds (healthy)"), 5)
         self.assertEqual(dd.parse_uptime_secs("Exited (0) 2 hours ago"), 0)
+
+    def test_local_stamp(self):
+        utc = datetime.datetime(2026, 10, 17, 6, 29, 41, tzinfo=datetime.timezone.utc)
+        self.assertEqual(
+            dd.local_stamp("2026-10-17T06:29:41.123456789Z"),
+            utc.astimezone().strftime("%H:%M:%S"),
+        )
+        self.assertEqual(dd.local_stamp("garbage-stamp-here!"), "garbage-stamp-here!"[11:19])
 
     def test_short_uptime(self):
         self.assertEqual(dd.short_uptime("Up About a minute"), "~1 min")
