@@ -1,0 +1,6 @@
+{
+  "name": "aiw",
+  "version": "0.1.0",
+  "description": "ai-workspace skills: look up and extend the Cloudbeds glossary in docs/GLOSSARY.md",
+  "keywords": ["cloudbeds", "glossary", "ai-workspace"]
+}

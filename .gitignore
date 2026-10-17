@@ -72,6 +72,10 @@ docs/prompts/
 !.devin/skills/
 !.devin/skills/**
 
+# ─── Workspace plugins (/aiw:* skills) ──────────
+!plugins/
+!plugins/**
+
 # ─── GitHub Actions ─────────────────────────────
 !.github/
 !.github/**
