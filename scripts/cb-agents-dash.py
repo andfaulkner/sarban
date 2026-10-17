@@ -9281,7 +9281,7 @@ class Dashboard:
                     _docker.ANSI_RE.sub("", body).replace("\t", "    "), keep=""
                 )
                 with lock:
-                    lines.append((stamp[11:19], text))
+                    lines.append((_docker.local_stamp(stamp), text))
                     del lines[:-_docker.DOCKER_LOG_LINES]
 
         threading.Thread(target=read, daemon=True).start()
