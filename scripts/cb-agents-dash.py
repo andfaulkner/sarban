@@ -4048,17 +4048,19 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         return "  " + "─" * 80
     icon_visible = "icon" not in hidden
     if row["kind"] == ROW_GROUP_HEADER:
-        return ("   " if icon_visible else "") + _group_header_name(row)
+        return ("   " if icon_visible else "") + (
+            "   " if "done" not in hidden else ""
+        ) + _group_header_name(row)
     if row["kind"] == ROW_CHAIN_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
         nest = "    " * (row.get("indent") or 0)
-        return f"{icon_part}{nest}{tier_glyph(row, hidden)} {arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
+        return f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)} {arrow} {CHAIN_HEADER_GLYPH} {_chain_header_text(row)}"
     if row["kind"] == ROW_JOBGROUP_HEADER:
         arrow = "▾" if row.get("expanded") else "▸"
         icon_part = icon_cell_for_row(row) if icon_visible else ""
         nest = "    " * (row.get("indent") or 0)
-        return f"{icon_part}{nest}{tier_glyph(row, hidden)} {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
+        return f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)} {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
     if row["kind"] == ROW_QUEUED:
         return "".join(queued_row_parts(row, 120)).rstrip()
     if row["kind"] == ROW_JOB_PR:
@@ -4071,7 +4073,11 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
 
 def _plain_job_parts(row, hidden, show_group):
     icon_visible = "icon" not in hidden
-    parts = [icon_cell_for_row(row)] if icon_visible else []
+    parts = []
+    if "done" not in hidden:
+        parts.append("D " if row.get("done") else "  ")
+    if icon_visible:
+        parts.append(icon_cell_for_row(row))
     parts.append(row_indent(row))
     if "id" not in hidden:
         parts.append(f"{row['id'][:8]} ")
@@ -14813,7 +14819,9 @@ class Dashboard:
             attr = category_attr(row.get("name", ""))
             if attr is None:
                 attr = curses.color_pair(C_MAGENTA) | curses.A_BOLD
-            lead = "   " if "icon" not in self.hidden_columns else ""
+            lead = ("   " if "icon" not in self.hidden_columns else "") + (
+                "   " if "done" not in self.hidden_columns else ""
+            )
             name = _group_header_name(row)
             if row.get("collapsible") and not row.get("expanded"):
                 attr &= ~curses.A_BOLD
@@ -14828,7 +14836,7 @@ class Dashboard:
             sel_mark = "●" if is_sel else " "
             icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
             nest = "    " * (row.get("indent") or 0)
-            prefix = f"{icon_part}{nest}{tier_glyph(row, self.hidden_columns)} {sel_mark}"
+            prefix = f"{done_cell(row, self.hidden_columns)}{icon_part}{nest}{tier_glyph(row, self.hidden_columns)} {sel_mark}"
             glyph = f"{arrow} {CHAIN_HEADER_GLYPH} "
             text = _chain_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
@@ -14856,7 +14864,7 @@ class Dashboard:
             sel_mark = "●" if is_sel else " "
             icon_part = icon_cell_for_row(row) if "icon" not in self.hidden_columns else ""
             nest = "    " * (row.get("indent") or 0)
-            prefix = f"{icon_part}{nest}{tier_glyph(row, self.hidden_columns)} {sel_mark}"
+            prefix = f"{done_cell(row, self.hidden_columns)}{icon_part}{nest}{tier_glyph(row, self.hidden_columns)} {sel_mark}"
             glyph = f"{arrow} {JOBGROUP_HEADER_GLYPH} "
             text = _jobgroup_header_text(row)
             attr = curses.A_BOLD if expanded else curses.A_DIM
