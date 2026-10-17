@@ -426,6 +426,7 @@ DOCKER_COLUMNS = (
     Column("net", "NET I/O", "net", 13, False),
 )
 NAME_MIN_W = 4
+SHOW_STATE_FROM_W = 49
 SHOW_MEMPCT_FROM_W = 56
 SHOW_UPTIME_FROM_W = 67
 SHOW_NET_FROM_W = 80
@@ -472,6 +473,7 @@ def docker_layout(w):
         if (col.id != "net" or w >= SHOW_NET_FROM_W)
         and (col.id != "uptime" or w >= SHOW_UPTIME_FROM_W)
         and (col.id != "mempct" or w >= SHOW_MEMPCT_FROM_W)
+        and (col.id != "state" or w >= SHOW_STATE_FROM_W)
     ]
     fixed = sum(col.width for col in visible)
     name_w = max(NAME_MIN_W, w - fixed)
