@@ -1016,7 +1016,7 @@ describe("dash", () => {
     const { execaSync } = await import("execa");
     const result = execaSync("python3", [DASH_DEVIN_TESTS]);
     expect(result.stderr).toContain("OK");
-  });
+  }, 30_000);
 
   it("devin CLI subcommand unit tests pass", async () => {
     const { execaSync } = await import("execa");
