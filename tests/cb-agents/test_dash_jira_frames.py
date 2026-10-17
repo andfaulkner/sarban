@@ -27,7 +27,7 @@ SKIP_REASON = "ht not installed: brew install montanaflynn/tap/ht"
 MAIN_SIZES = ("80x24", "60x24")
 EXTRA_SIZES = ("120x40", "200x50", "40x24")
 TALL_SIZE = "80x40"
-NARROW_BELOW = 56
+NARROW_BELOW = 79
 
 
 class Step(NamedTuple):
