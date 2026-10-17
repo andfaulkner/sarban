@@ -2029,18 +2029,18 @@ spec.loader.exec_module(mod)
 hdr = "".join(l for l, _, _ in mod.HEADER_SEGMENTS)
 print("HEADER=" + hdr)
 checks = [
-    (0, None), (1, None), (10, None),  # Icon / Sel / ID: not sortable
-    (19, "state"), (28, "date"),
-    (43, "age"), (48, "run"), (54, "mem"),  # Age, Run and Mem sortable
-    (59, None), (62, "prs"),       # Pin not sortable; PRs sorts by first PR
-    (71, "category"), (84, "name"),
+    (0, None), (1, None), (13, None),  # Done / Icon / Sel / ID: not sortable
+    (22, "state"), (31, "date"),
+    (46, "age"), (51, "run"), (57, "mem"),  # Age, Run and Mem sortable
+    (62, None), (65, "prs"),       # Pin not sortable; PRs sorts by first PR
+    (74, "category"), (87, "name"),
     (200, "name"),                 # far right falls into Name
 ]
 ok = all(mod.sort_key_at_x(x) == want for x, want in checks)
 print("HIT_TEST=" + str(ok))
 `]);
     expect(stdout).toContain(
-      "HEADER=I    Sel ID       State    Date/Time       Age  Run   Mem Pin PRs      Category     Name",
+      "HEADER=✓  I    Sel ID       State    Date/Time       Age  Run   Mem Pin PRs      Category     Name",
     );
     expect(stdout).toContain("HIT_TEST=True");
   });
@@ -2096,13 +2096,13 @@ cp = mod.job_row_parts(cla, 120)
 dind = mod.job_row_parts(dict(dev, indent=1), 120)[0]
 dplain = mod.format_row_plain(dev)
 cplain = mod.format_row_plain(cla)
-print("A=" + str(dp[0].startswith("   " + G)))
+print("A=" + str(dp[0].startswith("      " + G)))
 print("B=" + str(mod.display_width(dp[0]) == mod.display_width(cp[0])))
 print("C=" + str(dp[1:] == cp[1:]))
-print("D=" + str(dplain.startswith("   " + G) and cplain.startswith("     ") and mod.display_width(dplain) == mod.display_width(cplain)))
-print("E=" + str(dind.startswith("   " + "    " + G)))
-print("H=" + str(mod.job_row_parts(dev, 120, {"icon"})[0].startswith(G)
-                 and mod.format_row_plain(dev, hidden={"icon"}).startswith(G)))
+print("D=" + str(dplain.startswith("     " + G) and cplain.startswith("       ") and mod.display_width(dplain) == mod.display_width(cplain)))
+print("E=" + str(dind.startswith("      " + "    " + G)))
+print("H=" + str(mod.job_row_parts(dev, 120, {"icon", "done"})[0].startswith(G)
+                 and mod.format_row_plain(dev, hidden={"icon", "done"}).startswith(G)))
 print("F=" + str(mod.display_width("📌") == 2 and mod.display_width(G) == 2 and mod.display_width("  ") == 2))
 `]);
     for (const k of ["A", "B", "C", "D", "E", "F", "H"]) expect(stdout).toContain(k + "=True");
@@ -2181,17 +2181,17 @@ row = {"kind": mod.ROW_JOB, "id": "job-aaaa1111", "state": "done",
        "date_display": "26-07-30 14:32", "age": "<1d", "mem": "42M",
        "category": "FOO", "pinned": False, "name": "Some job", "indent": 0}
 rocket = "\\U0001F680" + VS + " "
-print("PARTS=" + str(mod.job_row_parts(row, 120)[0].startswith(rocket)))
+print("PARTS=" + str(mod.job_row_parts(row, 120, {"done"})[0].startswith(rocket)))
 print("PARTS_HIDDEN=" + str(mod.job_row_parts(row, 120, {"icon"})[0].startswith("  ")
                             and "\\U0001F680" not in mod.job_row_parts(row, 120, {"icon"})[0]))
-print("PLAIN=" + str(mod.format_row_plain(row).startswith(rocket)))
+print("PLAIN=" + str(mod.format_row_plain(row, hidden={"done"}).startswith(rocket)))
 print("PLAIN_HIDDEN=" + str(mod.format_row_plain(row, hidden={"icon"}).startswith("  ")))
 chain = {"kind": mod.ROW_CHAIN_HEADER, "category": "FOO", "name": "x", "expanded": True,
          "step_count": 2, "total": 2, "summary": "done"}
-print("CHAIN=" + str(mod.format_row_plain(chain).startswith(rocket)))
+print("CHAIN=" + str(mod.format_row_plain(chain, hidden={"done"}).startswith(rocket)))
 group = {"kind": mod.ROW_GROUP_HEADER, "name": "Today"}
-print("GROUP=" + str(mod.format_row_plain(group) == "   Today"
-                     and mod.format_row_plain(group, hidden={"icon"}) == "Today"))
+print("GROUP=" + str(mod.format_row_plain(group, hidden={"done"}) == "   Today"
+                     and mod.format_row_plain(group, hidden={"icon", "done"}) == "Today"))
 `]);
     for (const k of ["PARTS", "PARTS_HIDDEN", "PLAIN", "PLAIN_HIDDEN", "CHAIN", "GROUP"]) {
       expect(stdout).toContain(k + "=True");
@@ -2206,8 +2206,8 @@ spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(mod)
 print("MENU=" + str("Customize tag icons" in inspect.getsource(mod.Dashboard._action_settings)))
-print("HIDEABLE=" + str(mod.HIDEABLE_COLUMNS[0][0] == "icon"))
-print("SEGMENT=" + str(mod.HEADER_SEGMENTS[0] == ("I  ", None, "icon")))
+print("HIDEABLE=" + str(mod.HIDEABLE_COLUMNS[1][0] == "icon"))
+print("SEGMENT=" + str(mod.HEADER_SEGMENTS[1] == ("I  ", None, "icon")))
 `]);
     for (const k of ["MENU", "HIDEABLE", "SEGMENT"]) expect(stdout).toContain(k + "=True");
   });
