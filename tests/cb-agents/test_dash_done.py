@@ -128,6 +128,12 @@ class RowModelTests(unittest.TestCase):
         self.assertFalse(dash.enrich_job(j, {}, set())["done"])
         self.assertFalse(dash.enrich_job(j, {"j1": {}}, set())["done"])
 
+    def test_built_job_row_carries_done(self):
+        rows = self.by_id(self.rows({"j1": {"done": True}}))
+        self.assertTrue(rows["j1"]["done"])
+        self.assertFalse(rows["j2"]["done"])
+        self.assertTrue(dash.format_row_plain(rows["j1"]).startswith("D "))
+
     def test_chain_header_done_only_when_all_steps_done(self):
         none = self.by_id(self.rows({}))["chain:Chain"]
         some = self.by_id(self.rows({"c1": {"done": True}}))["chain:Chain"]
