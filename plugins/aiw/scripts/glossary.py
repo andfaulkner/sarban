@@ -210,14 +210,22 @@ def cmd_add(args: argparse.Namespace) -> int:
     entry = Entry(heading, body)
     g.entries.append(entry)
 
-    for key in args.acronym or []:
+    for spec in args.acronym or []:
+        key, _, label = spec.partition("=")
+        label = label or re.sub(r"\s*\(.*?\)", "", heading).strip()
         g.acronyms = [a for a in g.acronyms if a.key.lower() != key.lower()]
-        label = re.sub(r"\s*\(.*?\)", "", heading).strip()
         g.acronyms.append(Acronym(key, f"[{label}](#{entry.anchor})"))
 
     save(g)
-    print(f"{'Replaced' if existing else 'Added'} '{heading}' in {GLOSSARY_PATH.relative_to(REPO_ROOT)}")
+    print(f"{'Replaced' if existing else 'Added'} '{heading}' in {display_path()}")
     return 0
+
+
+def display_path() -> str:
+    try:
+        return str(GLOSSARY_PATH.relative_to(REPO_ROOT))
+    except ValueError:
+        return str(GLOSSARY_PATH)
 
 
 def cmd_check(args: argparse.Namespace) -> int:
@@ -272,7 +280,9 @@ def main(argv: list[str] | None = None) -> int:
     a.add_argument("--body", help="definition markdown (no headings)")
     a.add_argument("--body-file", help="read the definition from a file")
     a.add_argument("--wip", action="store_true", help="add a placeholder body")
-    a.add_argument("--acronym", action="append", help="also add/refresh an Acronyms row pointing at the entry (repeatable)")
+    a.add_argument("--acronym", action="append", metavar="KEY[=Label]",
+                   help="also add/refresh an Acronyms row pointing at the entry (repeatable); "
+                        "Label defaults to the heading without its parenthetical")
     a.add_argument("--replace", action="store_true", help="overwrite an existing entry")
     a.set_defaults(fn=cmd_add)
 
