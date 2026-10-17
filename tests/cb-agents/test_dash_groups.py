@@ -2935,6 +2935,44 @@ class NestedFoldTests(unittest.TestCase):
             self.assertEqual(by_id[jid]["kind"], dash.ROW_JOBGROUP_MEMBER)
         json.dumps(rows)
 
+    def test_current_child_hoists_within_parent(self):
+        rows = self.rows(groups=[self.A, {**self.B, "current": True}])
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["j5", "jobgroup:a", "jobgroup:b", "j2", "j1", "j4", "j3"],
+        )
+        by_id = {r["id"]: r for r in rows}
+        self.assertIs(by_id["jobgroup:b"]["current"], True)
+        self.assertIs(by_id["jobgroup:a"]["current"], False)
+        self.assertIs(by_id["jobgroup:a"]["pinned"], False)
+        for jid in ("j2", "j1", "j4"):
+            self.assertIs(by_id[jid]["current"], False)
+
+    def test_pinned_child_sorts_below_current_member(self):
+        rows = self.rows(
+            groups=[group("a", "A", ["j4", "j3"]), {**self.B, "pinned": True}],
+            current_set={"j3"}, pins=("j3",),
+        )
+        self.assertEqual(
+            [r["id"] for r in rows],
+            ["j5", "jobgroup:a", "j3", "jobgroup:b", "j2", "j1", "j4"],
+        )
+
+    def test_child_flag_does_not_hoist_parent(self):
+        groups = [group("a", "A", ["j1"]),
+                  {**child("b", "B", ["j2"], "a"), "current": True}]
+        rows = self.rows(groups=groups)
+        self.assertEqual(rows[0]["id"], "j5")
+        self.assertIs({r["id"]: r for r in rows}["jobgroup:a"]["current"], False)
+
+    def test_manual_sort_ignores_subgroup_tier(self):
+        rows = self.rows(
+            groups=[self.A, {**self.B, "current": True}],
+            sort_key="manual", manual_order=["j5", "j4", "j3", "j2", "j1"],
+        )
+        ids = [r["id"] for r in rows]
+        self.assertLess(ids.index("j4"), ids.index("jobgroup:b"))
+
     def test_child_collapsed(self):
         rows = self.rows(expanded=("a",))
         self.assertEqual(
@@ -3273,17 +3311,72 @@ class NestGroupTests(TempJobsBase):
         self.assertEqual(stored["b"]["parent"], "c")
         self.assertNotIn("a", d.expanded_groups)
 
-    def test_tier_actions_refuse_on_nested_header(self):
+    def test_pin_nested_header(self):
         d = self.d
         self.nested()
         self.header("b")
-        before = self.groups_file.read_text()
-        for act in (d._action_pin, d._action_current,
-                    lambda: d._action_tier(1)):
-            d.flash_msg = ""
-            act()
-            self.assertIn("is nested", d.flash_msg)
-            self.assertEqual(self.groups_file.read_text(), before)
+        d._action_pin()
+        stored = self.stored_by_id()
+        self.assertIs(stored["b"]["pinned"], True)
+        self.assertNotIn("pinned", stored["a"])
+        self.assertEqual(d.flash_msg, "Pinned group 'B'")
+        row = d.rows[d.cursor]
+        self.assertEqual(row["id"], "jobgroup:b")
+        self.assertIs(row["pinned"], True)
+        self.assertNotIn("j3", self.pins())
+        d._action_pin()
+        self.assertNotIn("pinned", self.stored_by_id()["b"])
+        self.assertEqual(d.flash_msg, "Unpinned group 'B'")
+
+    def test_current_nested_header(self):
+        d = self.d
+        self.nested()
+        self.header("b")
+        d._action_current()
+        stored = self.stored_by_id()
+        self.assertIs(stored["b"]["current"], True)
+        self.assertNotIn("current", stored["a"])
+        self.assertEqual(d.flash_msg, "Marked group 'B' as current")
+        row = d.rows[d.cursor]
+        self.assertEqual(row["id"], "jobgroup:b")
+        self.assertIs(row["current"], True)
+        self.assertNotIn("j3", self.currents())
+
+    def test_tier_nested_header(self):
+        d = self.d
+        self.nested()
+        self.header("b")
+        d._action_tier(1)
+        stored = self.stored_by_id()
+        self.assertIs(stored["b"]["pinned"], True)
+        self.assertIn("Promoted group 'B' to pinned", d.flash_msg)
+        self.header("b")
+        d._action_tier(1)
+        stored = self.stored_by_id()
+        self.assertIs(stored["b"]["current"], True)
+        self.assertIs(stored["b"]["pinned"], True)
+        self.assertIn("to current", d.flash_msg)
+        self.header("b")
+        d._action_tier(-1)
+        stored = self.stored_by_id()
+        self.assertNotIn("current", stored["b"])
+        self.assertIs(stored["b"]["pinned"], True)
+        self.assertIn("Demoted group 'B' to pinned", d.flash_msg)
+        self.assertNotIn("pinned", stored["a"])
+        self.assertNotIn("current", stored["a"])
+
+    def test_nested_header_hoists_in_live_dash(self):
+        d = self.d
+        self.put([group("a", "A", ["j1", "j4"]), child("b", "B", ["j3"], "a")])
+        ids = [r["id"] for r in d.rows]
+        above = next(i for i in ids[:ids.index("jobgroup:a")]
+                     if not i.startswith("jobgroup:"))
+        self.header("b")
+        d._action_current()
+        ids = [r["id"] for r in d.rows]
+        self.assertLess(ids.index("jobgroup:b"), ids.index("j1"))
+        self.assertLess(ids.index("jobgroup:b"), ids.index("j4"))
+        self.assertLess(ids.index(above), ids.index("jobgroup:a"))
 
     def test_scope_ids_cover_descendants(self):
         d = self.d
