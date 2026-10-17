@@ -2,7 +2,7 @@
 ──────────────────────────────────────────────────
 
   Tabs
-    1 / 2 / 3             Jobs tab / PRs tab / Jira tab
+    1 / 2 / 3 / 4         Jobs tab / PRs tab / Jira tab / Docker tab
     [ / ]                 Previous / next tab
     ↑ (at the top)        Focus the tab strip; ← / → pick a tab, Space / Enter
                           switch to it, ↓ / Esc leave

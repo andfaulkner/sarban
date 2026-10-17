@@ -1,6 +1,6 @@
- ╭────────╮ ╭───────╮ ╭────────╮
- │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  cached N ago · retry: r
-─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ──────
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  sort:rank  cached N ago · retry:
+─┴────────┴─┴───────┴─╯        ╰─┴──────────┴─ 59 tickets · 34 in progress · 2 b
 
  jira: 401 — check JIRA_API_TOKEN  (Enter=set credentials · r=retry)
     KEY        SUMMARY                              T P     UPD  LINKS

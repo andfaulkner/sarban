@@ -1,6 +1,6 @@
- ╭────────╮ ╭───────╮ ╭────────╮
- │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago  auto:120s
-─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ──────────────────────────────────────────────────────────────────────────────────────────────────── RAM: … used ─
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  sort:rank  synced Ns ago  auto:120s
+─┴────────┴─┴───────┴─╯        ╰─┴──────────┴─ 59 tickets · 34 in progress · 2 blocked ─────────────────────────────────────────────────────────────────────────────────────── RAM: … used ─
 
 
     KEY        SUMMARY                                                                                                                         T PRIORITY    REPORTER    FILED    UPD  LINKS

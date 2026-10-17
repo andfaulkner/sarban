@@ -1,6 +1,6 @@
- ╭────────╮ ╭───────╮ ╭────────╮
- │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago
-─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progres
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  sort:rank  sy
+─┴────────┴─┴───────┴─╯        ╰─┴──────────┴─ 59 tickets ·
 
 
     KEY        SUMMARY                  TP     UPD LINKS

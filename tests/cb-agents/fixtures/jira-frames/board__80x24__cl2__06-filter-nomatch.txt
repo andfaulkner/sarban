@@ -1,6 +1,6 @@
- ╭────────╮ ╭───────╮ ╭────────╮
- │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago  auto:120s
-─┴────────┴─┴───────┴─╯        ╰─ No tickets ───────── RAM: … used ─
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  sort:rank  synced Ns ago  auto:1
+─┴────────┴─┴───────┴─╯        ╰─┴──────────┴─ No tickets ──────────────────────
 
  filter: nomatch
 
