@@ -158,7 +158,10 @@ ai-workspace/
 │   ├── local-repos.md          # Generated: repo availability context
 │   └── integration-map/        # Generated: cross-repo dependency map
 ├── docs/
+│   ├── GLOSSARY.md             # Cloudbeds/MFD terms + acronyms (seeded from the Confluence ONBOARD Glossary)
 │   └── todos/todo.md           # Repo-level TODO / next-steps list
+├── plugins/
+│   └── aiw/                    # Workspace plugin: /aiw:glossary-search, /aiw:glossary-add (+ scripts/glossary.py)
 ├── tests/                      # Workspace tests (Vitest)
 └── tmp/                        # Temp files, all local-only and gitignored
     ├── handoffs/               # Ephemeral agent-to-agent handoff docs
