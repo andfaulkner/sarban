@@ -13151,6 +13151,8 @@ class Dashboard:
             self._action_copy()
         elif ch in (ord("p"), ord("t")):
             self._action_pin()
+        elif ch == ord("D"):
+            self._action_done()
         elif ch in (ord("+"), ord("=")):
             self._action_tier(1)
         elif ch in (ord("_"), ord("-")):
@@ -17225,6 +17227,39 @@ class Dashboard:
             self.flash_msg = f"Unpinned chain ({chain_steps} steps)"
         else:
             self.flash_msg = f"Unpinned {len(to_unpin)} job(s)"
+
+    def _action_done(self):
+        """D: toggle the done mark (✅) on the cursor/selected job(s). A chain or
+        group header marks every step / member; a single step marks only itself.
+        When every target is already done the mark is cleared, else all are marked."""
+        ids = [
+            i for i in self._resolve_ids(self._get_action_ids())
+            if not i.startswith(("chain:", "group:", "jobgroup:", "queued:"))
+        ]
+        if not ids:
+            self.flash_msg = "No jobs selected"
+            return
+        mark = not all(self.sidecar.get(i, {}).get("done") for i in ids)
+        for i in ids:
+            meta = self.sidecar.setdefault(i, {})
+            if mark:
+                meta["done"] = True
+            else:
+                meta.pop("done", None)
+        self._save_sidecar()
+        keep_id = self.rows[self.cursor]["id"] if self.rows else None
+        self.selected.clear()
+        self._rebuild_rows()
+        if keep_id:
+            for i, r in enumerate(self.rows):
+                if r["id"] == keep_id:
+                    self.cursor = i
+                    break
+            self._clamp_scroll()
+        n = len(ids)
+        self.flash_msg = (
+            f"Marked {n} job(s) done" if mark else f"Cleared done on {n} job(s)"
+        )
 
     # Importance tiers, lowest to highest. A job is "current" (2) when in
     # current.json, "pinned" (1) when only in pins.json, else standard (0).
