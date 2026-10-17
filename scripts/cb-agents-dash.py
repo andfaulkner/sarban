@@ -9260,10 +9260,12 @@ class Dashboard:
         def read():
             for raw in proc.stdout:
                 stamp, _, body = raw.rstrip("\n").partition(" ")
-                text = strip_control_chars(ANSI_ESCAPE_RE.sub("", body), keep="")
+                text = strip_control_chars(
+                    _docker.ANSI_RE.sub("", body).replace("\t", "    "), keep=""
+                )
                 with lock:
                     lines.append((stamp[11:19], text))
-                    del lines[:-DOCKER_LOG_LINES]
+                    del lines[:-_docker.DOCKER_LOG_LINES]
 
         threading.Thread(target=read, daemon=True).start()
         follow, stamps, scroll = True, True, 0
@@ -9325,8 +9327,9 @@ class Dashboard:
                     follow = not follow
                 elif ch == ord("t"):
                     stamps = not stamps
-                if scroll >= top_max:
-                    follow = follow or ch in (curses.KEY_DOWN, ord("j"), curses.KEY_NPAGE)
+                if (not follow and scroll >= top_max
+                        and ch in (curses.KEY_DOWN, ord("j"), curses.KEY_NPAGE, ord(" "))):
+                    follow = True
         finally:
             self._enable_mouse()
             proc.terminate()
@@ -9360,7 +9363,6 @@ class Dashboard:
 
     def _draw_docker(self, h, w):
         lay = self._layout()
-        x = 0
         self._docker_header_spans = []
         for text, key, x0, x1 in _docker.format_container_header(
             w, self.docker_sort, self.docker_sort_desc
@@ -9369,7 +9371,7 @@ class Dashboard:
             attr = (
                 curses.A_BOLD | curses.A_UNDERLINE if active else curses.A_DIM
             )
-            self._safe_addstr(lay.header_y, x0, text.rstrip() or text, attr)
+            self._safe_addstr(lay.header_y, x0, text.rstrip(), attr)
             if key:
                 self._docker_header_spans.append((x0, x1, key))
         self._safe_addstr(lay.sep_y, 0, "─" * min(w, 84), curses.A_DIM)
@@ -9401,9 +9403,9 @@ class Dashboard:
             )
             base = curses.A_REVERSE if ri == self.cursor else 0
             x = 0
+            if row["id"] in self.selected:
+                segments[0] = (segments[0][0][0] + "●", segments[0][1])
             for text, tone in segments:
-                if x == 0 and row["id"] in self.selected:
-                    text = "● " if tone != "pin" or text.strip() == "" else text
                 self._safe_addstr(row_y, x, text, base | tone_attrs.get(tone, 0))
                 x += display_width(text)
             if ri == self.cursor:

@@ -3323,7 +3323,7 @@ class NestGroupTests(TempJobsBase):
         row = d.rows[d.cursor]
         self.assertEqual(row["id"], "jobgroup:b")
         self.assertIs(row["pinned"], True)
-        self.assertNotIn("j3", self.pins())
+        self.assertFalse((self.jobs_dir / "pins.json").exists())
         d._action_pin()
         self.assertNotIn("pinned", self.stored_by_id()["b"])
         self.assertEqual(d.flash_msg, "Unpinned group 'B'")
@@ -3340,7 +3340,7 @@ class NestGroupTests(TempJobsBase):
         row = d.rows[d.cursor]
         self.assertEqual(row["id"], "jobgroup:b")
         self.assertIs(row["current"], True)
-        self.assertNotIn("j3", self.currents())
+        self.assertFalse((self.jobs_dir / "current.json").exists())
 
     def test_tier_nested_header(self):
         d = self.d
