@@ -2581,9 +2581,9 @@ class DateGroupingTests(unittest.TestCase):
         open_header = next(r for r in rows if r["id"] == f"group:{DATE_B}")
         self.assertTrue(open_header["expanded"])
         self.assertTrue(
-            dash.format_row_plain(header).startswith("   ▸ ──"), dash.format_row_plain(header)
+            dash.format_row_plain(header).startswith("      ▸ ──"), dash.format_row_plain(header)
         )
-        self.assertTrue(dash.format_row_plain(open_header).startswith("   ▾ ──"))
+        self.assertTrue(dash.format_row_plain(open_header).startswith("      ▾ ──"))
 
     def test_state_headers_collapsible(self):
         jobs = DATE_JOBS + [job("w1", "Busy", DAY_B[0], state="working")]
