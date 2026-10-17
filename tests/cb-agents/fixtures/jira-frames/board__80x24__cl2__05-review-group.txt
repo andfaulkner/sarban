@@ -1,6 +1,6 @@
- ╭────────╮ ╭───────╮ ╭────────╮
- │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  sort:rank  synced Ns ago  auto:120s
-─┴────────┴─┴───────┴─╯        ╰─ 59 tickets · 34 in progress · 2 blocked ──────
+ ╭────────╮ ╭───────╮ ╭────────╮ ╭──────────╮
+ │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │ │ 4:Docker │  sort:rank  synced Ns ago  auto:1
+─┴────────┴─┴───────┴─╯        ╰─┴──────────┴─ 59 tickets · 34 in progress · 2 b
 
 
     KEY        SUMMARY                              T P     UPD  LINKS
