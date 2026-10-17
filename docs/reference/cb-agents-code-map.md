@@ -11,10 +11,10 @@ The agent dashboard (`./cb agents`, `./cb agents-cli`, `./cb bg`) is workspace c
 | `scripts/cb-agents-dash.py` | Curses TUI (`./cb agents`, `--open <id>`) |
 | `scripts/cb-agents-jira.py` | Curses-free Jira data layer for the Jira tab: REST v2 client, status → column map, board, cache + sync; `./cb jira` renders it |
 | `scripts/cb-agents-docker.py` | Curses-free Docker data layer for the Docker tab (`4`): `docker ps`/`stats`/`logs`/`exec` via the CLI, mfd-* lifecycle phase detection ported from `scripts/docker-monitor/src/status.js`, sorting/filtering/row layout, start/stop/restart, `inspect` sections; `cb-agents-dash.py --render --tab docker` prints it plain |
-| `scripts/cb-agents-attach.py` | PTY/tmux supervisor that opens a job and routes ← back to the dashboard; for Devin also emulates Claude Code's Ctrl-S stash, paste-again-to-expand (re-typed as paced, chunked pastes), `\`+Enter newline and `?` shortcuts help; a queued-messages prompt counts as busy for ← |
+| `scripts/cb-agents-attach.py` | PTY/tmux supervisor that opens a job and routes ← back to the dashboard; for Devin also emulates Claude Code's Ctrl-S stash, paste-again-to-expand (re-typed as paced, chunked pastes), `\`+Enter newline and `?` shortcuts help; a queued-messages prompt counts as busy for ←; wheel / PgUp scroll the pane history (copy-mode, ← / q / bottom = live view), conf is re-sourced on each attach, copy-mode hint on status line 2 |
 | `scripts/cb-agents-stash-editor.sh` | Devin's `VISUAL`/`EDITOR` inside cb-agents; serves the Ctrl-S prompt stash emulated by `cb-agents-attach.py` |
 | `scripts/cb-agents-devin-statusline.py` | tmux status line for Devin sessions (reads Devin's local `sessions.db`) |
-| `scripts/cb-agents-tmux.conf` | tmux config for the hosting session |
+| `scripts/cb-agents-tmux.conf` | tmux config for the hosting session; wheel / PgUp scroll the pane history (copy-mode, ← / q / bottom = live view), alternate-screen viewers get the keys |
 | `scripts/cb-bg` | `./cb bg [--devin]` launcher |
 | `scripts/hooks/notification-open-job.sh` | Notification click → `cb agents --open <id>` in a new iTerm2 tab |
 | `scripts/automation/agents-sessionend-hook.sh` | SessionEnd hook appending to the events log |
