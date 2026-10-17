@@ -14162,6 +14162,17 @@ class Dashboard:
             elif ch in (curses.KEY_UP, ord("k")):
                 scroll -= 1
                 follow_end = False
+            elif ch == curses.KEY_MOUSE:
+                try:
+                    _, _, _, _, bstate = curses.getmouse()
+                except curses.error:
+                    continue
+                if bstate & curses.BUTTON4_PRESSED:
+                    scroll -= 3
+                    follow_end = False
+                elif self._is_wheel_down(bstate):
+                    scroll += 3
+                    follow_end = scroll >= max_scroll
             elif ch == curses.KEY_SF:
                 scroll += JUMP_ROWS
                 follow_end = scroll >= max_scroll
@@ -14226,7 +14237,7 @@ class Dashboard:
             self._safe_addstr(2 + i, 0, text, style_attr.get(style, 0))
 
         foot = (
-            " ←/h/q=back  j/k=scroll  PgUp/PgDn  g/G=top/end  "
+            " ←/h/q=back  j/k/wheel=scroll  PgUp/PgDn  g/G=top/end  "
             "i/Enter=open claude"
         )
         self._safe_addstr(
@@ -18205,6 +18216,7 @@ class Dashboard:
         ("Open a job", [
             ("Enter / → / click", "Attach in Claude (← returns here)"),
             ("", "On a Devin row (⛅ in the left margin): resume it with `devin --resume`"),
+            ("", "Inside a Devin job: wheel / PgUp scroll the output (also after it finished — reopening replays the transcript); wheel-down or PgDn back to the bottom, ← or q return to the live view; a second ← returns here"),
             ("v", "Peek at the transcript without leaving"),
             ("w", "Show the full name of the row under the cursor, wrapped onto extra lines — including the rest of the first prompt when the name was cut to 60 chars at creation (toggles; this session only)"),
             ("i", "View the job's original prompt in a scrollable modal (y copies it, Esc/q closes); when Settings shows prompts in the Name column, the given / generated name is shown first instead"),
