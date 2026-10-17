@@ -700,7 +700,7 @@ class LogsModalTests(unittest.TestCase):
         self.assertIn("api — logs", joined)
         self.assertIn("hello", joined)
         self.assertNotIn("\x1b", joined)
-        self.assertIn("17:30:46", joined)
+        self.assertIn(dd.local_stamp("2026-10-15T17:30:46"), joined)
 
 
 class HelpTests(unittest.TestCase):
