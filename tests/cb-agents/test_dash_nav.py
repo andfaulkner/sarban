@@ -14,6 +14,7 @@ import curses
 import importlib.util
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
@@ -354,6 +355,42 @@ class RowNeverCrossesTheMarginTest(unittest.TestCase):
         x, text = calls[0]
         self.assertLessEqual(x + dash.display_width(text), 20)
         self.assertEqual(text, "🧠🧠🧠🧠🧠")
+
+
+class PeekViewerWheelTest(unittest.TestCase):
+    def _run(self, keys, bstate, start_scroll=None):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        d.scr = mock.MagicMock()
+        d.scr.getmaxyx.return_value = (24, 80)
+        recorded = []
+        d._draw_thread = lambda row, lines, scroll, h, w: recorded.append(scroll)
+        feed = iter(keys)
+        d._getch = lambda: next(feed)
+        segments = [("user", f"line {i}") for i in range(100)]
+        with mock.patch.object(dash, "find_transcript", return_value="/x"), \
+                mock.patch.object(dash, "parse_transcript", return_value=segments), \
+                mock.patch.object(dash, "_file_stamp", return_value=None), \
+                mock.patch.object(dash.curses, "getmouse",
+                                  return_value=(0, 0, 0, 0, bstate)):
+            d._view_thread({"session_id": "s"})
+        return recorded
+
+    def test_wheel_up_scrolls_three_lines_per_notch(self):
+        got = self._run([curses.KEY_MOUSE, curses.KEY_MOUSE, ord("q")],
+                        curses.BUTTON4_PRESSED)
+        self.assertGreater(got[0], 6)
+        self.assertEqual(got, [got[0], got[0] - 3, got[0] - 6])
+
+    def test_wheel_down_returns_to_end(self):
+        wheel_down = getattr(curses, "BUTTON5_PRESSED", 0) or \
+            curses.REPORT_MOUSE_POSITION
+        up = self._run([curses.KEY_MOUSE, ord("q")], curses.BUTTON4_PRESSED)
+        keys = [curses.KEY_UP] * 4 + [curses.KEY_MOUSE, curses.KEY_MOUSE, ord("q")]
+        got = self._run(keys, wheel_down)
+        top = up[0]
+        self.assertEqual(got[4], top - 4)
+        self.assertEqual(got[5], top - 1)
+        self.assertEqual(got[6], top)
 
 
 if __name__ == "__main__":

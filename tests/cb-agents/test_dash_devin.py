@@ -8,13 +8,18 @@ parsing, launch/resume command building, enrich_job defaults, and the
 Run directly:  python3 tests/cb-agents/test_dash_devin.py
 """
 
+import fcntl
 import importlib.util
 import json
 import os
+import pty
+import select
 import shlex
 import shutil
+import struct
 import subprocess
 import tempfile
+import termios
 import threading
 import time
 import unittest
@@ -364,6 +369,127 @@ class TestCommands(unittest.TestCase):
                 tmux("kill-server")
             with open(out, "rb") as f:
                 self.assertEqual(f.read(), b"\x1b[13;2u\x01\r")
+
+    def test_tmux_conf_binds_scrolling_through_copy_mode(self):
+        attach = self._load_attach()
+        with open(attach.TMUX_CONF) as f:
+            lines = [ln.strip() for ln in f]
+        self.assertIn("set -g mouse on", lines)
+        ppage = [ln for ln in lines if ln.startswith("bind -n PPage")]
+        self.assertTrue(ppage and "copy-mode -eu" in ppage[0]
+                        and "send-keys PPage" in ppage[0])
+        wheel_up = [ln for ln in lines if ln.startswith("bind -n WheelUpPane")]
+        self.assertTrue(
+            wheel_up
+            and "copy-mode -e ; send-keys -X -N 5 scroll-up" in wheel_up[0]
+            and "send-keys -N 3 Up" in wheel_up[0])
+        self.assertIn("bind -T copy-mode-vi Left send-keys -X cancel", lines)
+        self.assertIn("bind -T copy-mode Left send-keys -X cancel", lines)
+        for opt in ("unbind -n WheelUpStatus", "unbind -n WheelDownStatus"):
+            self.assertFalse([ln for ln in lines if ln.startswith(opt)])
+
+    def test_status_line_format_only_wraps_line_two(self):
+        attach = self._load_attach()
+        self.assertEqual(attach.status_line_format(0, "#(cmd)"), "#(cmd)")
+        fmt = attach.status_line_format(1, "#(cmd)")
+        self.assertTrue(fmt.startswith("#{?pane_in_mode,"))
+        self.assertIn("scroll_position", fmt)
+        self.assertTrue(fmt.endswith(",#(cmd)}"))
+        self.assertNotIn(",", attach.SCROLL_HINT)
+
+    def test_open_in_tmux_resources_conf_and_sets_scroll_hint(self):
+        attach = self._load_attach()
+
+        def fake_tmux(*args, **kw):
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(attach.shutil, "which", return_value="/x/tmux"), \
+                mock.patch.object(attach, "_tmux", side_effect=fake_tmux) as tmux, \
+                mock.patch.object(attach.os, "execvpe") as execvpe:
+            attach.open_in_tmux("", "/tmp", ["devin"], attach=True)
+        calls = [c[0] for c in tmux.call_args_list]
+        execvpe.assert_called_once()
+        self.assertIn(("source-file", attach.TMUX_CONF), calls)
+        line2 = next(c for c in calls
+                     if c[:3] == ("set-option", "-g", "status-format[1]"))
+        self.assertTrue(line2[3].startswith("#{?pane_in_mode,"))
+        self.assertIn("scroll_position", line2[3])
+        self.assertIn(attach.STATUSLINE_SCRIPT, line2[3])
+
+    @unittest.skipUnless(shutil.which("tmux"), "tmux not installed")
+    def test_tmux_wheel_and_pgup_scroll_pane_history(self):
+        attach = self._load_attach()
+        sock = f"cbtest-{os.getpid()}"
+        env = {k: v for k, v in os.environ.items() if k != "TMUX"}
+
+        def tmux(*args):
+            return subprocess.run(["tmux", "-L", sock, *args], env=env,
+                                  capture_output=True, text=True)
+
+        def state():
+            out = tmux("display", "-p", "-t", "t",
+                       "#{pane_in_mode} #{scroll_position}").stdout.split()
+            return int(out[0]), int(out[1] or 0)
+
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.execvpe("tmux", ["tmux", "-L", sock, "attach", "-t", "t"], env)
+
+        def drain(seconds):
+            end = time.time() + seconds
+            while time.time() < end:
+                if select.select([fd], [], [], 0.05)[0]:
+                    try:
+                        os.read(fd, 65536)
+                    except OSError:
+                        return
+
+        def press(data):
+            os.write(fd, data)
+            time.sleep(0.4)
+            drain(0.1)
+
+        try:
+            started = tmux(
+                "-f", attach.TMUX_CONF, "new-session", "-d", "-s", "t",
+                "-x", "80", "-y", "20", "seq 1 300; exec cat",
+            )
+            self.assertEqual(started.returncode, 0, started.stderr)
+            time.sleep(0.3)
+            os.kill(pid, 0)
+            fcntl.ioctl(fd, termios.TIOCSWINSZ,
+                        struct.pack("HHHH", 20, 80, 0, 0))
+            drain(1.5)
+            self.assertEqual(state()[0], 0)
+
+            press(b"\x1b[5~")
+            mode, pos = state()
+            self.assertEqual(mode, 1)
+            self.assertGreater(pos, 0)
+
+            press(b"\x1b[D")
+            self.assertEqual(state()[0], 0)
+
+            press(b"\x1b[<64;10;10M")
+            self.assertEqual(state(), (1, 5))
+
+            press(b"\x1b[<65;10;10M")
+            self.assertEqual(state()[0], 0)
+
+            shown = [ln for ln in tmux("capture-pane", "-p", "-t", "t")
+                     .stdout.splitlines() if ln.strip()]
+            self.assertEqual(shown[-1].strip(), "300")
+        finally:
+            tmux("detach-client", "-s", "t")
+            tmux("kill-server")
+            try:
+                os.close(fd)
+            except OSError:
+                pass
+            try:
+                os.waitpid(pid, 0)
+            except ChildProcessError:
+                pass
 
     def test_open_in_tmux_detached_without_tmux_fails(self):
         attach = self._load_attach()
