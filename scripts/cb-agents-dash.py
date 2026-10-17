@@ -9367,7 +9367,9 @@ class Dashboard:
         )
 
     def _docker_title_opts(self):
-        if self._docker_sync_in_flight():
+        if self._docker_sync_in_flight() and (
+            self.docker_snapshot is None or self._docker_announce
+        ):
             return "  fetching…"
         if self.docker_error:
             return "  docker unreachable"
