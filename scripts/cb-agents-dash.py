@@ -3305,12 +3305,22 @@ def _member_tier(e):
     return 2 if e["current"] else 1 if e["pinned"] else 0
 
 
-def _hoist_attention_members(members):
+def _group_flag_tier(rec):
+    return 2 if rec.get("current") else 1 if rec.get("pinned") else 0
+
+
+def _hoist_attention_members(members, subgroup_tier=None):
     """Within each tier (current > pinned > rest), members needing attention
-    come first: blocked, working, idle, open, then the rest."""
+    come first: blocked, working, idle, open, then the rest. A member of a
+    flagged subgroup sorts at the subgroup's tier when that is higher, so the
+    child header (placed at its first member) hoists with it."""
+    subgroup_tier = subgroup_tier or {}
     return sorted(
         members,
-        key=lambda e: (-_member_tier(e), attention_rank(e["state"])),
+        key=lambda e: (
+            -max(_member_tier(e), subgroup_tier.get(e["id"], 0)),
+            attention_rank(e["state"]),
+        ),
     )
 
 
@@ -3372,7 +3382,10 @@ def _fold_jobgroups(enriched, groups, expanded_groups, expanded_chains=(),
         grouped_ids.update(all_ids)
         first_id = members[0]["id"]
         if hoist_attention:
-            members = _hoist_attention_members(members)
+            subgroup_tier = {
+                jid: _group_flag_tier(c) for c, cids in kids for jid in cids
+            }
+            members = _hoist_attention_members(members, subgroup_tier)
         header_at[first_id] = _jobgroup_header_row(
             g, members, expanded_groups, expanded_chains, children=kids,
         )
@@ -15769,11 +15782,6 @@ class Dashboard:
         chain_steps = self._chain_label_for_ids(ids)
 
         group = self._group_under_cursor()
-        if group and group.get("parent_id"):
-            self.flash_msg = (
-                f"{group['name']!r} is nested — pin / mark its parent group instead"
-            )
-            return
         new_groups = None
         if group:
             gid = group["group_id"]
@@ -16561,11 +16569,6 @@ class Dashboard:
         chain_steps = self._chain_label_for_ids(ids)
 
         group = self._group_under_cursor()
-        if group and group.get("parent_id"):
-            self.flash_msg = (
-                f"{group['name']!r} is nested — pin / mark its parent group instead"
-            )
-            return
         new_groups = None
         new_pins = self.pins
         if group:
@@ -16639,11 +16642,7 @@ class Dashboard:
         rec = next(
             (g for g in self.groups if g["id"] == group_row["group_id"]), {}
         )
-        if rec.get("current"):
-            return 2
-        if rec.get("pinned"):
-            return 1
-        return 0
+        return _group_flag_tier(rec)
 
     def _group_under_cursor(self):
         """The job-group header row under the cursor when nothing is
@@ -16763,11 +16762,6 @@ class Dashboard:
         chain_steps = self._chain_label_for_ids(ids)
 
         group = self._group_under_cursor()
-        if group and group.get("parent_id"):
-            self.flash_msg = (
-                f"{group['name']!r} is nested — pin / mark its parent group instead"
-            )
-            return
         new_groups = None
         if group:
             top = self._group_tier(group)
@@ -17592,8 +17586,8 @@ class Dashboard:
             ("G (on header)", "Wrap the group in a new parent group (groups nest one level deep)"),
             ("Ctrl-G (on header)", "Nest the group under another group; ✕ in the picker un-nests it"),
             ("x (on header)", "Dissolve the group — jobs are kept; subgroups move to top level"),
-            ("t/p (on header)", "Pin / unpin the group itself (members untouched)"),
-            ("c, +/- (on header)", "Mark the group itself current (members untouched)"),
+            ("t/p (on header)", "Pin / unpin the group itself (members untouched); a pinned subgroup rises within its parent"),
+            ("c, +/- (on header)", "Mark the group itself current (members untouched); a current subgroup rises within its parent, not the parent itself"),
             ("Enter / → / e / ←", "Expand / collapse a group, like chains"),
             ("", "n / N / Ctrl-N / Ctrl-Alt-N / d with a group highlighted: the new job joins that group"),
             ("", "Groups live in groups.json next to pins.json"),
