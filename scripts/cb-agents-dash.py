@@ -22835,6 +22835,33 @@ def main():
                 print(text)
         return
 
+    if (args.render or args.render_json) and args.tab == TAB_DOCKER:
+        snapshot = _docker.fetch_snapshot({}, {}, True)
+        if snapshot.error:
+            print(snapshot.error, file=sys.stderr)
+            sys.exit(1)
+        pins = set(_docker.load_docker_pins())
+        shown = _docker.sort_containers(
+            _docker.filter_containers(snapshot.containers, args.filter),
+            "name", False, pins,
+        )
+        if args.render_json:
+            print(json.dumps([c._asdict() for c in shown], indent=2))
+        else:
+            running = sum(_docker.is_running(c) for c in snapshot.containers)
+            total = len(snapshot.containers)
+            print(
+                f"Docker — {total} containers ({running} running, "
+                f"{total - running} stopped)\n"
+            )
+            print(_docker.format_plain_header())
+            print("─" * 98)
+            for c in shown:
+                print(_docker.format_container_plain(c, c.name in pins))
+            if shown:
+                print(_docker.format_totals(shown))
+        return
+
     if (args.render or args.render_json) and args.tab == TAB_PRS:
         if args.prs_from_cache:
             cached = load_prs_cache()
