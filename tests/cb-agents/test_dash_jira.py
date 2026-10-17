@@ -621,7 +621,7 @@ class SettingsAndHelpTests(unittest.TestCase):
     def test_help_only_documents_phase_one_keys_and_tabs_row(self):
         d = make_dash()
         sections = d._help_sections()
-        self.assertEqual(sections[0][1][0], ("1 / 2 / 3", "Jobs tab / PRs tab / Jira tab"))
+        self.assertEqual(sections[0][1][0], ("1 / 2 / 3 / 4", "Jobs tab / PRs tab / Jira tab / Docker tab"))
         d.tab = dash.TAB_JOBS
         self.assertEqual(d._help_sections()[1:], dash.Dashboard.HELP_JOBS_SECTIONS)
 
@@ -989,7 +989,7 @@ class ModelsRowTests(unittest.TestCase):
 
 
 class TabRowTests(unittest.TestCase):
-    LABELS = ("1:Jobs", "2:PRs", "3:Jira")
+    LABELS = ("1:Jobs", "2:PRs", "3:Jira", "4:Docker")
 
     def draw_calls(self, d):
         draw_texts(d)
@@ -1019,7 +1019,7 @@ class TabRowTests(unittest.TestCase):
                 base = "".join(t for y, t in calls if y == dash.TABS_BASE_Y)
                 self.assertEqual(base.count("╯"), 1)
                 self.assertEqual(base.count("╰"), 1)
-                self.assertEqual(base.count("┴"), 4)
+                self.assertEqual(base.count("┴"), 6)
 
     def test_zombie_mode_draws_no_tabs(self):
         d = make_dash(tab=dash.TAB_JOBS)

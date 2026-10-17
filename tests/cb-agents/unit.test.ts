@@ -3750,7 +3750,7 @@ print("EMPTY_RELOADED=" + str(e.reloaded))
 print("HELP" if any(k == "r" for _, keys in mod.Dashboard.HELP_SECTIONS
                     for k, _ in keys) else "no")
 src = inspect.getsource(mod.Dashboard._footer_text)
-print("FOOTERS" if src.count("r=refresh") == 2 else "no")
+print("FOOTERS" if src.count("r=refresh") == 3 else "no")
 `);
     expect(out.trim().split("\n")).toEqual(["HELP", "FOOTERS"]);
   });
