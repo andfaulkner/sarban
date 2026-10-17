@@ -418,7 +418,7 @@ DOCKER_COLUMNS = (
     Column("pin", "", None, 2, False),
     Column("name", "NAME", "name", 0, False),
     Column("state", "STATE", "state", 9, False),
-    Column("phase", "PHASE", "phase", 11, False),
+    Column("phase", "PHASE", "phase", 12, False),
     Column("uptime", "UPTIME", "uptime", 11, False),
     Column("cpu", "CPU%", "cpu", 7, True),
     Column("mem", "MEM", "mem", 7, True),
@@ -426,8 +426,8 @@ DOCKER_COLUMNS = (
     Column("net", "NET I/O", "net", 13, False),
 )
 NAME_MIN_W = 4
-SHOW_MEMPCT_FROM_W = 55
-SHOW_UPTIME_FROM_W = 66
+SHOW_MEMPCT_FROM_W = 56
+SHOW_UPTIME_FROM_W = 67
 SHOW_NET_FROM_W = 80
 
 
