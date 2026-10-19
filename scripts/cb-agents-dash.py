@@ -12678,6 +12678,32 @@ class Dashboard:
         return None
 
     @staticmethod
+    def decode_shifted_key(seq):
+        """
+        The printable ASCII character (33..126) a Shift-only or unmodified
+        key arrives as under CSI-u / kitty / modifyOtherKeys — tmux
+        `extended-keys always` re-encodes every Shift chord this way, so
+        `N` stops being a bare byte — else None.
+        """
+        m = re.match(r"\[(\d+)(?::(\d*))?(?::\d+)?;(\d+)(?::\d+)?u$", seq)
+        if m:
+            codepoint, alternate, mods = int(m.group(1)), m.group(2), int(m.group(3))
+        else:
+            m = re.match(r"\[27;(\d+);(\d+)~$", seq)
+            if not m:
+                return None
+            mods, codepoint, alternate = int(m.group(1)), int(m.group(2)), None
+        shift = mods - 1
+        if shift not in (0, 1) or not 33 <= codepoint <= 126:
+            return None
+        if shift and alternate:
+            shifted = int(alternate)
+            return shifted if 33 <= shifted <= 126 else None
+        if shift and 97 <= codepoint <= 122:
+            return codepoint - 32
+        return codepoint
+
+    @staticmethod
     def decode_alt_key(seq):
         """Codepoint of an Alt-only chord sent as CSI-u "[98;3u" or
         modifyOtherKeys "[27;3;98~" (mods 3 = 1 + Alt), else None."""
@@ -12746,8 +12772,8 @@ class Dashboard:
         """Keycode for an Esc-prefixed sequence a menu can act on — a Ctrl /
         Shift-Space chord, a modified ↑/↓ or a bare cursor key terminfo
         lacks — else None."""
-        for decode in (Dashboard.decode_csi_key, Dashboard.decode_csi_arrow,
-                       Dashboard.decode_bare_key):
+        for decode in (Dashboard.decode_csi_key, Dashboard.decode_shifted_key,
+                       Dashboard.decode_csi_arrow, Dashboard.decode_bare_key):
             ch = decode(seq)
             if ch is not None:
                 return ch
@@ -15327,6 +15353,8 @@ class Dashboard:
                         ch = decoded  # Ctrl+letter / Shift-Space under CSI-u: dispatch as the raw byte
                         if ch == 3:
                             raise KeyboardInterrupt  # the tty never saw ETX, so mirror _getch
+                    elif (shifted := self.decode_shifted_key(seq)) is not None:
+                        ch = shifted
                     elif (bare := self.decode_bare_key(seq)) is not None:
                         ch = bare  # terminfo lacks the normal-mode arrows the kitty protocol sends
                 if vim is not None and vim.mode == "insert" and ch == curses.KEY_DC:
