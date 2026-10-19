@@ -110,6 +110,18 @@ class TestEditTextKeyEncodings(unittest.TestCase):
         _, r = self._run(K("abc") + [27] + K("x") + [13], ["[97;5u"])
         self.assertEqual(r, "xabc")
 
+    def test_shift_letter_csi_u_inserts_uppercase(self):
+        _, r = self._run(K("ab") + [27] + K("c") + [13], ["[110;2u"])
+        self.assertEqual(r, "abNc")
+
+    def test_shift_letter_modify_other_keys_inserts_uppercase(self):
+        _, r = self._run(K("ab") + [27] + K("c") + [13], ["[27;2;78~"])
+        self.assertEqual(r, "abNc")
+
+    def test_shift_letter_kitty_alternate(self):
+        _, r = self._run(K("ab") + [27] + K("c") + [13], ["[110:78;2u"])
+        self.assertEqual(r, "abNc")
+
     def test_alt_backspace_kitty(self):
         _, r = self._run(K("foo bar") + [27, 13], ["[127;3u"])
         self.assertEqual(r, "foo")

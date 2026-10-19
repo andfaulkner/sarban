@@ -1932,6 +1932,47 @@ print("EMPTY=" + repr(D("")))
     expect(stdout).toContain("EMPTY=None");
   });
 
+  it("_handle_key: Shift-N as CSI-u / modifyOtherKeys opens the new-job editor", async () => {
+    const { execaSync } = await import("execa");
+    const { stdout } = execaSync("python3", ["-c", `
+import curses, importlib.util, types
+spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+def make(escape_seq=""):
+    calls = []
+    d = types.SimpleNamespace(rows=[{"kind": "job", "id": "j"}], cursor=0,
+                              scr=None, flash_msg="", _tab_focus=None, _topbar_focus=None,
+                              _topbar_items=[], _view_focus=None, _view_items=())
+    d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
+    d._read_escape_seq = lambda: escape_seq
+    d._action_new_job = lambda: calls.append("new_job")
+    d.decode_csi_key = mod.Dashboard.decode_csi_key
+    d.decode_shifted_key = mod.Dashboard.decode_shifted_key
+    d.decode_ctrl_alt_key = mod.Dashboard.decode_ctrl_alt_key
+    d.decode_csi_arrow = mod.Dashboard.decode_csi_arrow
+    d.decode_bare_key = mod.Dashboard.decode_bare_key
+    d.decode_escape_key = mod.Dashboard.decode_escape_key
+    d._confirm_quit = types.MethodType(mod.Dashboard._confirm_quit, d)
+    d._handle_key = types.MethodType(mod.Dashboard._handle_key, d)
+    return d, calls
+
+for name, seq in (("CSIU_UPPER", "[78;2u"), ("CSIU_LOWER", "[110;2u"), ("MODOTHER", "[27;2;78~")):
+    d, calls = make(seq)
+    d._handle_key(27)
+    print(name + "=" + str(calls == ["new_job"] and not d.flash_msg.startswith("Unrecognised")))
+
+d, calls = make()
+d._handle_key(ord("N"))
+print("RAW=" + str(calls == ["new_job"]))
+`]);
+    expect(stdout).toContain("CSIU_UPPER=True");
+    expect(stdout).toContain("CSIU_LOWER=True");
+    expect(stdout).toContain("MODOTHER=True");
+    expect(stdout).toContain("RAW=True");
+  });
+
   it("_handle_key: Ctrl-R triggers rename as raw byte 18 AND via CSI-u escape", async () => {
     const { execaSync } = await import("execa");
     const { stdout } = execaSync("python3", ["-c", `
