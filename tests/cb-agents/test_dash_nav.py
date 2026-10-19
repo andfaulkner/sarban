@@ -5,7 +5,9 @@ Covers _jump_cursor (Ctrl-D / Ctrl-U / Shift+arrow "jump 10 jobs") and
 decode_csi_arrow, the fallback that turns a raw shifted-arrow escape
 sequence into the KEY_SR / KEY_SF constants ncurses normally supplies, and
 decode_csi_key, which turns CSI-u / modifyOtherKeys sequences for Ctrl+letter
-and Shift-Space into the byte the key handler expects.
+and Shift-Space into the byte the key handler expects, and decode_shifted_key,
+which turns the CSI-u / modifyOtherKeys form of Shift+letter and shifted
+punctuation (what tmux `extended-keys always` sends) back into the character.
 
 Run directly:  python3 tests/cb-agents/test_dash_nav.py
 """
@@ -175,6 +177,33 @@ class DecodeCsiKeyTest(unittest.TestCase):
 
     def test_shifted_arrow_is_not_decoded(self):
         self.assertIsNone(dash.Dashboard.decode_csi_key("[1;2B"))
+
+
+class DecodeShiftedKeyTest(unittest.TestCase):
+    def test_decodes(self):
+        cases = {
+            "[78;2u": 78,
+            "[110;2u": 78,
+            "[110:78;2u": 78,
+            "[27;2;78~": 78,
+            "[27;2;110~": 78,
+            "[62;2u": 62,
+            "[46:62;2u": 62,
+            "[110;1u": 110,
+        }
+        for seq, expected in cases.items():
+            with self.subTest(seq=seq):
+                self.assertEqual(dash.Dashboard.decode_shifted_key(seq), expected)
+
+    def test_rejects(self):
+        for seq in ("[110;5u", "[110;3u", "[110;6u", "[32;2u", "[13;2u",
+                    "[27;2;13~", "[127;2u", "[1;2B", ""):
+            with self.subTest(seq=seq):
+                self.assertIsNone(dash.Dashboard.decode_shifted_key(seq))
+
+    def test_escape_key_chain(self):
+        self.assertEqual(dash.Dashboard.decode_escape_key("[78;2u"), 78)
+        self.assertEqual(dash.Dashboard.decode_escape_key("[114;5u"), 18)
 
 
 class DecodeAltKeyTest(unittest.TestCase):
