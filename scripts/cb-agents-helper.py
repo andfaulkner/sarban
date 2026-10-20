@@ -3080,6 +3080,52 @@ def entry_parents(entry):
     return [after] if isinstance(after, str) else list(after or [])
 
 
+def queue_root_job(entry, by_id):
+    """The real job an entry ultimately waits behind: its first parent,
+    followed through queued parents. None on a missing parent or a cycle."""
+    rid, seen = entry_parents(entry)[0], set()
+    while rid.startswith(QUEUE_PREFIX):
+        if rid in seen:
+            return None
+        seen.add(rid)
+        parent = by_id.get(rid[len(QUEUE_PREFIX):])
+        if parent is None:
+            return None
+        rid = entry_parents(parent)[0]
+    return rid
+
+
+def regroup_queue(entries, group_of, known_jobs):
+    """Point each entry's group_id at the group of the job it waits behind
+    (`group_of`: job id -> group id). A root that is a known job in no group
+    clears the group_id; an unknown root leaves the entry alone.
+    -> (entries, number changed)."""
+    by_id = {e["id"]: e for e in entries}
+    out, changed = [], 0
+    for e in entries:
+        root = queue_root_job(e, by_id)
+        if root is None or (root not in known_jobs and root not in group_of):
+            out.append(e)
+            continue
+        gid = group_of.get(root, "")
+        if (e.get("group_id") or "") == gid:
+            out.append(e)
+            continue
+        out.append({**e, "group_id": gid})
+        changed += 1
+    return out, changed
+
+
+def sync_queue_groups(jobs_dir, group_of, known_jobs):
+    """regroup_queue against queue.json under the queue lock (re-read there so
+    a concurrent queue-watch launch is never clobbered); returns the entries."""
+    with queue_lock(jobs_dir):
+        entries, changed = regroup_queue(read_queue(jobs_dir), group_of, known_jobs)
+        if changed:
+            write_queue(jobs_dir, entries)
+    return entries
+
+
 def write_queue(jobs_dir, entries):
     """Atomic replace of queue.json."""
     path = _queue_path(jobs_dir)
