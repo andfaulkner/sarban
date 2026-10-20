@@ -3083,7 +3083,7 @@ def entry_parents(entry):
 def queue_root_job(entry, by_id):
     """The real job an entry ultimately waits behind: its first parent,
     followed through queued parents. None on a missing parent or a cycle."""
-    rid, seen = entry_parents(entry)[0], set()
+    rid, seen = (entry_parents(entry) or [""])[0], set()
     while rid.startswith(QUEUE_PREFIX):
         if rid in seen:
             return None
@@ -3091,7 +3091,7 @@ def queue_root_job(entry, by_id):
         parent = by_id.get(rid[len(QUEUE_PREFIX):])
         if parent is None:
             return None
-        rid = entry_parents(parent)[0]
+        rid = (entry_parents(parent) or [""])[0]
     return rid
 
 

@@ -8690,6 +8690,7 @@ class Dashboard:
             )
         self._sync_chain_tiers()
         self._sync_chain_groups()
+        self._sync_queue_groups()
         self.total_jobs = len(self.jobs)
         self._recompute_pr_links()
         self._rebuild_rows()
@@ -8949,6 +8950,7 @@ class Dashboard:
             self.groups = groups
         self._sync_chain_tiers()
         self._sync_chain_groups()
+        self._sync_queue_groups()
         self._rebuild_rows()
 
     def _sync_chain_tiers(self):
@@ -8995,6 +8997,28 @@ class Dashboard:
                 self._write_current(current)
             except OSError:
                 pass
+
+    def _sync_queue_groups(self):
+        """A queued step launches into the group its entry names, so keep that
+        pointed at the group of the job it waits behind: a chain moved into,
+        between or out of groups stays whole when queue-watch starts its later
+        steps. Write failures are swallowed; memory is corrected either way."""
+        queue = getattr(self, "queue", None)
+        if not queue:
+            return
+        group_of = {}
+        for g in self.groups:
+            for j in g["jobs"]:
+                group_of.setdefault(j, g["id"])
+        known = {j["_id"] for j in self.jobs}
+        regrouped, changed = _helper.regroup_queue(queue, group_of, known)
+        if not changed:
+            return
+        self.queue = regrouped
+        try:
+            self.queue = _helper.sync_queue_groups(self.jobs_dir, group_of, known)
+        except OSError:
+            pass
 
     def _sync_chain_groups(self):
         """Only whole chains live in groups: a step whose sibling is in a group
@@ -13976,17 +14000,18 @@ class Dashboard:
             (e for e in _helper.read_queue(self.jobs_dir) if e["id"] == qid), None
         )
 
+    def _queued_root_id(self, rid, queue=None):
+        """The real job a queued id ultimately waits behind; a non-queued id
+        comes back unchanged, a broken chain gives None."""
+        if not rid.startswith(_helper.QUEUE_PREFIX):
+            return rid
+        by_id = {e["id"]: e for e in (self.queue if queue is None else queue)}
+        entry = by_id.get(rid[len(_helper.QUEUE_PREFIX):])
+        return _helper.queue_root_job(entry, by_id) if entry else None
+
     def _chain_root_id(self, row):
         """The real job a queued row ultimately waits behind."""
-        queue = {e["id"]: e for e in _helper.read_queue(self.jobs_dir)}
-        rid, seen = row["id"], set()
-        while rid.startswith("queued:"):
-            entry = queue.get(rid[len("queued:"):])
-            if entry is None or rid in seen:
-                return None
-            seen.add(rid)
-            rid = entry["after"][0]
-        return rid
+        return self._queued_root_id(row["id"], _helper.read_queue(self.jobs_dir))
 
     CHAIN_EDITOR_FOOTER = (
         " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  a=+Devin  c=+Claude  "
@@ -16588,10 +16613,19 @@ class Dashboard:
         self.expanded_groups = self.expanded_groups | {gid} | ({parent} if parent else set())
         self._persist_expanded_groups()
 
-    def _selected_job_ids(self):
-        """Action ids (whole chains) minus chain/group header pseudo-ids."""
+    def _selected_job_ids(self, queued_roots=False):
+        """Action ids (whole chains) minus chain/group header pseudo-ids. With
+        queued_roots a queued row stands for the job its chain waits behind, so
+        G / Ctrl-G on a queued step moves the whole chain."""
+        ids = []
+        for i in self._resolve_ids(self._get_action_ids()):
+            if queued_roots:
+                i = self._queued_root_id(i)
+            if i is None or i.startswith(_helper.QUEUE_PREFIX):
+                continue
+            ids.extend(self._chain_ids_for_step(i))
         return [
-            i for i in self._get_action_ids_wholechain()
+            i for i in dict.fromkeys(ids)
             if not i.startswith(("chain:", "group:", "jobgroup:", PENDING_PREFIX))
         ]
 
@@ -18260,7 +18294,7 @@ class Dashboard:
             ("G", "New group from the selected jobs (or the job under cursor)"),
             ("Ctrl-G", "Add selected jobs to a group (fuzzy picker; Tab sorts by date/name; last row makes a new group)"),
             ("", "In the picker, ✕ removes the jobs from their current group"),
-            ("", "Chains move as a whole: G / Ctrl-G on any step takes every step, and the chain stays one accordion inside the group"),
+            ("", "Chains move as a whole: G / Ctrl-G on any step (or a step queued behind the job) takes every step; the chain stays one accordion in the group and queued steps launch into it"),
             ("Ctrl-R (on header)", "Rename the group"),
             ("G (on header)", "Wrap the group in a new parent group (groups nest one level deep)"),
             ("Ctrl-G (on header)", "Nest the group under another group; ✕ in the picker un-nests it"),
