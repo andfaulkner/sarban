@@ -1507,5 +1507,158 @@ class HelpAndMenuTests(unittest.TestCase):
             self.assertTrue(callable(getattr(dash.Dashboard, method)), method)
 
 
+class QueueRootTests(TempDirCase):
+    def by_id(self, *entries):
+        return {e["id"]: e for e in entries}
+
+    def test_direct_parent(self):
+        q1 = entry("q1", after="j1")
+        self.assertEqual(helper.queue_root_job(q1, self.by_id(q1)), "j1")
+
+    def test_nested_parent(self):
+        q1, q2 = entry("q1", after="j1"), entry("q2", after="queued:q1")
+        self.assertEqual(helper.queue_root_job(q2, self.by_id(q1, q2)), "j1")
+
+    def test_multi_parent_uses_first(self):
+        q1 = entry("q1", after="j1")
+        q2 = entry("q2", after=["queued:q1", "j2"])
+        self.assertEqual(helper.queue_root_job(q2, self.by_id(q1, q2)), "j1")
+
+    def test_missing_parent_and_cycle_give_none(self):
+        q2 = entry("q2", after="queued:zz")
+        self.assertIsNone(helper.queue_root_job(q2, self.by_id(q2)))
+        a, b = entry("q1", after="queued:q2"), entry("q2", after="queued:q1")
+        self.assertIsNone(helper.queue_root_job(a, self.by_id(a, b)))
+
+    def test_regroup_follows_root_group(self):
+        entries = [entry("q1", after="j1"), entry("q2", after="queued:q1")]
+        out, changed = helper.regroup_queue(entries, {"j1": "gA"}, {"j1"})
+        self.assertEqual([e["group_id"] for e in out], ["gA", "gA"])
+        self.assertEqual(changed, 2)
+
+    def test_regroup_clears_stale_group_of_ungrouped_root(self):
+        out, changed = helper.regroup_queue(
+            [entry("q1", after="j1", group_id="gOld")], {}, {"j1"}
+        )
+        self.assertEqual(out[0]["group_id"], "")
+        self.assertEqual(changed, 1)
+
+    def test_regroup_leaves_unknown_root_alone(self):
+        entries = [entry("q1", after="gone", group_id="gOld")]
+        out, changed = helper.regroup_queue(entries, {}, {"j1"})
+        self.assertEqual(out, entries)
+        self.assertEqual(changed, 0)
+
+    def test_regroup_root_in_group_but_not_known(self):
+        out, changed = helper.regroup_queue(
+            [entry("q1", after="j9")], {"j9": "gB"}, set()
+        )
+        self.assertEqual(out[0]["group_id"], "gB")
+        self.assertEqual(changed, 1)
+
+    def test_sync_queue_groups_writes_only_when_changed(self):
+        path = self.jobs_dir / "queue.json"
+        helper.write_queue(self.jobs_dir, [entry("q1", after="j1", group_id="gA")])
+        before = path.read_text()
+        helper.sync_queue_groups(self.jobs_dir, {"j1": "gA"}, {"j1"})
+        self.assertEqual(path.read_text(), before)
+        helper.write_queue(self.jobs_dir, [entry("q1", after="j1", group_id="gOld")])
+        out = helper.sync_queue_groups(self.jobs_dir, {"j1": "gA"}, {"j1"})
+        self.assertEqual(self.queue()[0]["group_id"], "gA")
+        self.assertEqual(out, self.queue())
+
+
+class QueueGroupSyncTests(DashBase):
+    def stored_groups(self):
+        return json.loads((self.jobs_dir / "groups.json").read_text())
+
+    def group_ids(self):
+        return [e["group_id"] for e in self.queue()]
+
+    def enqueue_chain(self):
+        helper.enqueue(self.jobs_dir, entry("q1", after="j1"))
+        helper.enqueue(self.jobs_dir, entry("q2", after="queued:q1"))
+        self.d.reload()
+
+    def pick(self, value):
+        self.d._pick_group = lambda *a, **k: value(a[1]) if callable(value) else value
+
+    def test_new_group_takes_queued_steps(self):
+        d = self.d
+        self.enqueue_chain()
+        d._input_prompt = lambda *a, **k: "Grp"
+        d.goto(dash.ROW_JOB, id="j1")
+        d._action_new_group()
+        gid = self.stored_groups()[0]["id"]
+        self.assertEqual(self.group_ids(), [gid, gid])
+        kinds = [(r["kind"], r.get("indent")) for r in d.rows]
+        at = next(i for i, r in enumerate(d.rows) if r["id"] == "j1")
+        self.assertEqual(d.rows[at + 1]["id"], "queued:q1")
+        self.assertEqual(d.rows[at + 2]["id"], "queued:q2")
+        self.assertEqual(
+            [d.rows[at + 1].get("indent"), d.rows[at + 2].get("indent")], [2, 3],
+            kinds,
+        )
+
+    def test_move_between_groups_follows(self):
+        d = self.d
+        helper.write_groups(self.jobs_dir, [
+            helper.new_group("A", ["j1"]), helper.new_group("B", ["j2"]),
+        ])
+        gA, gB = (g["id"] for g in self.stored_groups())
+        d.groups = helper.read_groups(self.jobs_dir)
+        helper.enqueue(self.jobs_dir, entry("q1", after="j1"))
+        d.reload()
+        self.assertEqual(self.group_ids(), [gA])
+        self.pick(lambda groups: next(g for g in groups if g["id"] == gB))
+        d.selected = {"j1"}
+        d._action_add_to_group()
+        self.assertEqual(self.group_ids(), [gB])
+        self.pick("remove")
+        d.selected = {"j1"}
+        d._action_add_to_group()
+        self.assertEqual(self.group_ids(), [""])
+
+    def test_reload_reconciles_stale_group_id_without_rewriting_consistent_queue(self):
+        helper.enqueue(self.jobs_dir, entry("q1", after="j1", group_id="zz"))
+        self.d.reload()
+        self.assertEqual(self.group_ids(), [""])
+        path = self.jobs_dir / "queue.json"
+        before = path.read_text()
+        self.d.reload()
+        self.assertEqual(path.read_text(), before)
+
+    def test_ctrl_g_on_queued_row_moves_root_job(self):
+        d = self.d
+        helper.write_groups(self.jobs_dir, [helper.new_group("A", ["j2"])])
+        d.groups = helper.read_groups(self.jobs_dir)
+        gid = d.groups[0]["id"]
+        helper.enqueue(self.jobs_dir, entry("q1", after="j1"))
+        d.reload()
+        d.goto(dash.ROW_QUEUED, qid="q1")
+        self.pick(lambda groups: groups[0])
+        d._action_add_to_group()
+        self.assertEqual(self.stored_groups()[0]["jobs"], ["j2", "j1"])
+        self.assertEqual(self.group_ids(), [gid])
+        self.assertEqual(d.flash_msg, "Added 1 job to 'A'")
+
+    def test_g_on_queued_row_makes_group_from_root(self):
+        d = self.d
+        helper.enqueue(self.jobs_dir, entry("q1", after="j1"))
+        d.reload()
+        d._input_prompt = lambda *a, **k: "Grp"
+        d.goto(dash.ROW_QUEUED, qid="q1")
+        d._action_new_group()
+        self.assertEqual(self.stored_groups()[0]["jobs"], ["j1"])
+
+    def test_link_pr_ignores_queued_rows(self):
+        d = self.d
+        helper.enqueue(self.jobs_dir, entry("q1", after="j1"))
+        d.reload()
+        d.goto(dash.ROW_QUEUED, qid="q1")
+        d._action_link_pr()
+        self.assertEqual(d.flash_msg, "Select a job first")
+
+
 if __name__ == "__main__":
     unittest.main()
