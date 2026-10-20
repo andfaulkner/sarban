@@ -16649,7 +16649,7 @@ class Dashboard:
         row = self._group_under_cursor()
         if row:
             return self._action_nest_group(row)
-        ids = self._selected_job_ids()
+        ids = self._selected_job_ids(queued_roots=True)
         if not ids:
             self.flash_msg = "No jobs selected"
             return
@@ -17101,7 +17101,7 @@ class Dashboard:
             if g is not None:
                 self._new_parent_group_from_prompt(g)
             return
-        ids = self._selected_job_ids()
+        ids = self._selected_job_ids(queued_roots=True)
         if not ids:
             self.flash_msg = "No jobs selected"
             return
