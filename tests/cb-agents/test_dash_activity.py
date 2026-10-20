@@ -1419,6 +1419,9 @@ class AwaitLiveMap(unittest.TestCase):
             def _sync_chain_groups(self, *args, **kwargs):
                 pass
 
+            def _sync_queue_groups(self, *args, **kwargs):
+                pass
+
             def _recompute_pr_links(self, *args, **kwargs):
                 pass
 

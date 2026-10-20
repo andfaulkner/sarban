@@ -617,6 +617,9 @@ class TestSidecarHelpers(unittest.TestCase):
             def _sync_chain_groups(self):
                 pass
 
+            def _sync_queue_groups(self):
+                pass
+
             def _rebuild_rows(self):
                 pass
 
@@ -681,6 +684,9 @@ class MemMapDash:
         pass
 
     def _sync_chain_groups(self):
+        pass
+
+    def _sync_queue_groups(self):
         pass
 
     def _rebuild_rows(self):
@@ -1425,6 +1431,9 @@ class TestReloadKeepsPending(unittest.TestCase):
                 pass
 
             def _sync_chain_groups(self):
+                pass
+
+            def _sync_queue_groups(self):
                 pass
 
             def _rebuild_rows(self):
