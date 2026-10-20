@@ -1948,6 +1948,7 @@ def make(escape_seq=""):
     d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._read_escape_seq = lambda: escape_seq
     d._action_new_job = lambda: calls.append("new_job")
+    d._action_new_devin = lambda: calls.append("new_devin")
     d.decode_csi_key = mod.Dashboard.decode_csi_key
     d.decode_shifted_key = mod.Dashboard.decode_shifted_key
     d.decode_ctrl_alt_key = mod.Dashboard.decode_ctrl_alt_key
@@ -1961,11 +1962,11 @@ def make(escape_seq=""):
 for name, seq in (("CSIU_UPPER", "[78;2u"), ("CSIU_LOWER", "[110;2u"), ("MODOTHER", "[27;2;78~")):
     d, calls = make(seq)
     d._handle_key(27)
-    print(name + "=" + str(calls == ["new_job"] and not d.flash_msg.startswith("Unrecognised")))
+    print(name + "=" + str(calls == ["new_devin"] and not d.flash_msg.startswith("Unrecognised")))
 
 d, calls = make()
 d._handle_key(ord("N"))
-print("RAW=" + str(calls == ["new_job"]))
+print("RAW=" + str(calls == ["new_devin"]))
 `]);
     expect(stdout).toContain("CSIU_UPPER=True");
     expect(stdout).toContain("CSIU_LOWER=True");
