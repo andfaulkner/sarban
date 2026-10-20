@@ -447,19 +447,19 @@ class ImplementTests(unittest.TestCase):
         self.assertEqual(d.flash_msg, "PAYM-2 left your board")
         self.assertEqual(self.edits, [])
 
-    def test_ctrl_n_launches_devin_editor(self):
+    def test_shift_n_launches_devin_editor(self):
         d = self.d
         with mock.patch.object(dash.shutil, "which", return_value="/usr/bin/devin"):
-            d._handle_jira_key(14)
+            d._handle_jira_key(ord("N"))
         (label,), kw = self.edits[0]
         self.assertEqual(label, "Implement PAYM-2 — Devin prompt")
         self.assertEqual(kw["backend"], "devin")
         self.assertTrue(kw["initial"].startswith("[PAYM-2] Implement PAYM-2:"))
 
-    def test_ctrl_n_without_devin(self):
+    def test_shift_n_without_devin(self):
         d = self.d
         with mock.patch.object(dash.shutil, "which", return_value=None):
-            d._handle_jira_key(14)
+            d._handle_jira_key(ord("N"))
         self.assertEqual(d.flash_msg, "devin CLI not found")
         self.assertEqual(self.edits, [])
 
@@ -941,10 +941,10 @@ class HelpTests(unittest.TestCase):
         titles = [t for t, _ in dash.Dashboard.HELP_JIRA_SECTIONS]
         self.assertIn("Jobs & PRs", titles)
         keys = [k for t, rows in dash.Dashboard.HELP_JIRA_SECTIONS for k, _ in rows]
-        for key in ("n", "Ctrl-N", "Ctrl-Alt-N", "L", "P", "J"):
+        for key in ("n / Ctrl-N", "N / Ctrl-Alt-N", "L", "P", "J"):
             self.assertIn(key, keys)
 
-    def test_ctrl_alt_n_runs_claude_implement_on_jira_tab(self):
+    def test_ctrl_alt_n_runs_devin_implement_on_jira_tab(self):
         d = make_dash()
         d.tab = dash.TAB_JIRA
         calls = []
@@ -952,7 +952,7 @@ class HelpTests(unittest.TestCase):
         d._read_escape_seq = lambda: "\x0e"
         self.assertTrue(d._handle_key(27))
         d._handle_key(14)
-        self.assertEqual(calls, [False, True])
+        self.assertEqual(calls, [True, False])
 
     def test_jobs_help_mentions_jira_token(self):
         text = " ".join(

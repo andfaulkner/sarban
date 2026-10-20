@@ -1319,7 +1319,7 @@ class NewGroupTests(TempJobsBase):
         d._handle_key(ord("G"))
         self.assertEqual(calls, [1])
 
-    def test_n_and_ctrl_n_are_devin_and_ctrl_alt_n_is_claude(self):
+    def test_n_and_ctrl_n_are_claude_and_ctrl_alt_n_is_devin(self):
         d = self.d
         d.tab = dash.TAB_JOBS
         calls = []
@@ -1327,11 +1327,11 @@ class NewGroupTests(TempJobsBase):
         d._action_new_job = lambda: calls.append("job")
         d._handle_key(ord("n"))
         d._handle_key(14)
-        self.assertEqual(calls, ["devin", "devin"])
+        self.assertEqual(calls, ["job", "job"])
         for seq in ("\x0e", "[110;7u", "[27;7;110~", "[110;5u"):
             d._read_escape_seq = lambda seq=seq: seq
             self.assertTrue(d._handle_key(27))
-        self.assertEqual(calls, ["devin", "devin", "job", "job", "job", "devin"])
+        self.assertEqual(calls, ["job", "job", "devin", "devin", "devin", "job"])
 
     def test_q_and_bare_esc_ask_before_quitting(self):
         d = self.d
@@ -1381,16 +1381,16 @@ class NewGroupTests(TempJobsBase):
         src = inspect.getsource(dash.Dashboard._confirm_quit)
         self.assertNotIn("without asking", src)
 
-    def test_shift_n_is_claude(self):
+    def test_shift_n_is_devin(self):
         # Ctrl-Alt-N reaches the app as plain Ctrl-N on macOS terminals that
-        # don't send Option as Esc+, so N must launch Claude on its own.
+        # don't send Option as Esc+, so N must launch Devin on its own.
         d = self.d
         d.tab = dash.TAB_JOBS
         calls = []
         d._action_new_devin = lambda: calls.append("devin")
         d._action_new_job = lambda: calls.append("job")
         d._handle_key(ord("N"))
-        self.assertEqual(calls, ["job"])
+        self.assertEqual(calls, ["devin"])
 
 
 def named(gid, name, created):

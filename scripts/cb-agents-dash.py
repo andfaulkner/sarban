@@ -134,8 +134,8 @@ QUEUED_GLYPH = "↳"
 JOB_ROW_KINDS = (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
 KEY_MOVE_UP = curses.KEY_MAX + 1
 KEY_MOVE_DOWN = curses.KEY_MAX + 2
-KEY_NEW_CLAUDE = curses.KEY_MAX + 3
-KEY_QUEUE_CLAUDE = curses.KEY_MAX + 4
+KEY_NEW_DEVIN = curses.KEY_MAX + 3
+KEY_QUEUE_DEVIN = curses.KEY_MAX + 4
 BTN_CELLS = 4  # expand/collapse name button: space + "[+]"
 PR_DIFF_GLYPH = "±"
 
@@ -8034,10 +8034,10 @@ def job_action_entries(row, n_selected):
             ("Move down among siblings", ">", "_action_move", (1,)),
             ("Nest under the sibling above", "}", "_action_queued_nest", ()),
             ("Un-nest to the parent's level", "{", "_action_queued_unnest", ()),
-            ("Queue a Devin session after this one…", "A",
-             "_action_queue_after_devin", ()),
-            ("Queue a Claude job after this one…", "Ctrl-Alt-A",
+            ("Queue a Claude job after this one…", "A",
              "_action_queue_after", ()),
+            ("Queue a Devin session after this one…", "Ctrl-Alt-A",
+             "_action_queue_after_devin", ()),
             ("Chain editor…", "C", "_action_chain_editor", ()),
             ("Remove from queue", "x", "_action_kill", ()),
         ]
@@ -8063,8 +8063,8 @@ def job_action_entries(row, n_selected):
             ("Fix until clean (loop) as Devin…", "", "_action_pr_fix_loop", (True,)),
             ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             *flags,
-            ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
-            ("New Claude job in this group…", "N / Ctrl-Alt-N", "_action_new_job", ()),
+            ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
+            ("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
         ]
     if kind == ROW_JOBGROUP_HEADER:
         return [
@@ -8073,8 +8073,8 @@ def job_action_entries(row, n_selected):
             ("New parent group around this group…", "G", "_action_new_group", ()),
             ("Nest under a group… / un-nest", "Ctrl-G", "_action_add_to_group", ()),
             *flags, *moves,
-            ("New Devin session in this group…", "n / Ctrl-N", "_action_new_devin", ()),
-            ("New Claude job in this group…", "N / Ctrl-Alt-N", "_action_new_job", ()),
+            ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
+            ("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
             ("Pause / resume members", "Z", "_action_pause", ()),
             ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
         ]
@@ -8123,16 +8123,16 @@ def job_action_entries(row, n_selected):
     if not is_chain:
         entries.append(("Duplicate (same prompt)", "d", "_action_duplicate", ()))
         entries.append((
-            "Run a Devin session after this one…", "A",
-            "_action_queue_after_devin", (),
-        ))
-        entries.append((
-            "Run a Claude job after this one…", "Ctrl-Alt-A",
+            "Run a Claude job after this one…", "A",
             "_action_queue_after", (),
         ))
+        entries.append((
+            "Run a Devin session after this one…", "Ctrl-Alt-A",
+            "_action_queue_after_devin", (),
+        ))
         entries.append(("Chain editor…", "C", "_action_chain_editor", ()))
-    entries.append(("New Devin session…", "n / Ctrl-N", "_action_new_devin", ()))
-    entries.append(("New Claude job…", "N / Ctrl-Alt-N", "_action_new_job", ()))
+    entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
+    entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
     entries.extend(flags + moves)
     entries.append((
         "New group from this chain…" if is_chain else "New group from this job…",
@@ -8236,8 +8236,8 @@ def jira_action_entries(card, n_selected):
             ("Assign…", "a", "_action_jira_assign", ()),
             ("Assign to me", "A", "_action_jira_assign_me", ()),
             ("Hide ghost / Done ticket", "H", "_action_jira_hide", ()),
-            ("Implement with Claude…", "n", "_action_jira_implement", ()),
-            ("Implement with Devin…", "Ctrl-N", "_action_jira_implement_devin", ()),
+            ("Implement with Claude…", "n / Ctrl-N", "_action_jira_implement", ()),
+            ("Implement with Devin…", "N / Ctrl-Alt-N", "_action_jira_implement_devin", ()),
             ("Fix a linked PR until clean (loop)…", "U", "_action_jira_fix_loop", ()),
             ("Fix a linked PR until clean (loop) as Devin…", "", "_action_jira_fix_loop", (True,)),
             ("Link / unlink a job…", "L", "_action_jira_link_job", ()),
@@ -12040,12 +12040,10 @@ class Dashboard:
             self._action_jira_modal()
         elif ch == ord("o"):
             self._action_jira_open()
-        elif ch == ord("n"):
+        elif ch in (ord("n"), 14):
             self._action_jira_implement()
-        elif ch == 14:
+        elif ch in (ord("N"), KEY_NEW_DEVIN):
             self._action_jira_implement(devin=True)
-        elif ch == KEY_NEW_CLAUDE:
-            self._action_jira_implement()
         elif ch == ord("L"):
             self._action_jira_link_job()
         elif ch == ord("P"):
@@ -12926,7 +12924,7 @@ class Dashboard:
         ord("q"), curses.KEY_UP, curses.KEY_DOWN, 4, 21, curses.KEY_SF,
         curses.KEY_SR, curses.KEY_NPAGE, curses.KEY_PPAGE, curses.KEY_HOME,
         curses.KEY_END, ord("G") - 32, ord("/"), ord("f"), ord("s"), 9,
-        ord("g"), ord("b"), ord("n"), ord("N"), 14, KEY_NEW_CLAUDE, ord("r"),
+        ord("g"), ord("b"), ord("n"), ord("N"), 14, KEY_NEW_DEVIN, ord("r"),
         ord("S"), ord("?"), ord("m"), curses.KEY_MOUSE, curses.KEY_RESIZE,
     })
 
@@ -12961,9 +12959,9 @@ class Dashboard:
                 return True
             ctrl_alt = self.decode_ctrl_alt_key(seq)
             if ctrl_alt == 14:
-                ch = KEY_NEW_CLAUDE
+                ch = KEY_NEW_DEVIN
             elif ctrl_alt == 1:
-                ch = KEY_QUEUE_CLAUDE
+                ch = KEY_QUEUE_DEVIN
             else:
                 decoded = self.decode_escape_key(seq)
                 if decoded is None:
@@ -13170,9 +13168,9 @@ class Dashboard:
         elif ch == ord("J"):
             self._action_jump_pr_tab()
         elif ch in (ord("n"), 14):
-            self._action_new_devin()
-        elif ch in (ord("N"), KEY_NEW_CLAUDE):
             self._action_new_job()
+        elif ch in (ord("N"), KEY_NEW_DEVIN):
+            self._action_new_devin()
         elif ch == ord("d"):
             row = self.rows[self.cursor] if self.rows and self.cursor < len(self.rows) else None
             if row is not None and (
@@ -13183,9 +13181,9 @@ class Dashboard:
             else:
                 self._action_duplicate()
         elif ch == ord("A"):
-            self._action_queue_after_devin()
-        elif ch == KEY_QUEUE_CLAUDE:
             self._action_queue_after()
+        elif ch == KEY_QUEUE_DEVIN:
+            self._action_queue_after_devin()
         elif ch == ord("C"):
             self._action_chain_editor()
         elif ch == ord("B"):
@@ -14014,7 +14012,7 @@ class Dashboard:
         return self._queued_root_id(row["id"], _helper.read_queue(self.jobs_dir))
 
     CHAIN_EDITOR_FOOTER = (
-        " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  a=+Devin  c=+Claude  "
+        " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  a=+Claude  c=+Devin  "
         "r=rename  e=prompt  b=backend  p=pause  x=remove  Enter=launch  Esc=close"
     )
 
@@ -14072,7 +14070,7 @@ class Dashboard:
                 elif ch == ord("q"):
                     return
                 elif ch in (ord("a"), ord("c")):
-                    sel_id = self._chain_editor_add(node, ch == ord("a")) or sel_id
+                    sel_id = self._chain_editor_add(node, ch == ord("c")) or sel_id
                 elif node["kind"] == "root":
                     self.flash_msg = "Select a queued step first"
                 else:
@@ -14776,7 +14774,7 @@ class Dashboard:
             )
         else:
             foot = (
-                " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=devin  ^⌥n=claude  "
+                " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  "
                 "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
                 "x=delete  r=refresh  ?=help  q=quit"
             )
@@ -16008,15 +16006,14 @@ class Dashboard:
 
     def _action_new_job(self):
         """
-        N / Ctrl-Alt-N: launch a new background Claude job without leaving the
-        dashboard. N is the reliable key: macOS terminals send Ctrl-Alt-N as
-        plain Ctrl-N (Devin) unless Option is set to send Esc+.
+        n / Ctrl-N: launch a new background Claude job without leaving the
+        dashboard.
         One step: the prompt (required, multiline) - see _edit_and_launch.
         """
         self._edit_and_launch("New job — prompt")
 
     def _action_new_devin(self):
-        """n: start a new Devin CLI session (in tmux; opened at once only when open_new_jobs is on)."""
+        """N / Ctrl-Alt-N: start a new Devin CLI session (in tmux; opened at once only when open_new_jobs is on)."""
         if shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found"
             return
@@ -16229,7 +16226,7 @@ class Dashboard:
                              model=job_model, effort=job_effort)
 
     def _action_queue_after(self, backend="claude"):
-        """Ctrl-Alt-A: queue a Claude background job to start once the job
+        """A: queue a Claude background job to start once the job
         under the cursor (or the queued row it chains behind) finishes."""
         picked = [
             r["id"] for r in self.rows
@@ -16257,7 +16254,7 @@ class Dashboard:
         return str(row["name"]) if row else rid[:8]
 
     def _action_queue_after_devin(self):
-        """A: like Ctrl-Alt-A, as a Devin session."""
+        """Ctrl-Alt-A: like A, as a Devin session."""
         if shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found"
             return
@@ -18340,12 +18337,12 @@ class Dashboard:
         ("Manage jobs", [
             (".", "Actions menu: every action for the job / chain / group under the cursor (or for the selection) with its hotkey; type to filter, Tab sorts by menu order / name / hotkey (remembered), Enter runs it"),
             ("Space", "Select for a bulk action"),
-            ("n / Ctrl-N", "New Devin session (runs in tmux; Enter opens it — "
-                  "Settings › Open new jobs opens it straight away)"),
-            ("N / Ctrl-Alt-N", "New background job (Claude)"),
+            ("n / Ctrl-N", "New background job (Claude; Settings › Open new jobs "
+                  "opens it straight away)"),
+            ("N / Ctrl-Alt-N", "New Devin session (runs in tmux; Enter opens it)"),
             ("d", "Duplicate: relaunch with the same prompt"),
-            ("A", "Queue a Devin session to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
-            ("Ctrl-Alt-A", "Same, as a Claude background job"),
+            ("A", "Queue a Claude job to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
+            ("Ctrl-Alt-A", "Same, as a Devin session"),
             ("C", "Chain editor: tree of a job and everything queued behind it, with every queue edit in place"),
             ("Enter (on a queued row)", "Launch it now without waiting (also for failed or paused ones)"),
             ("x (on a queued row)", "Remove it from the queue (works on a selection of queued rows)"),
@@ -18450,9 +18447,8 @@ class Dashboard:
             ("", "Keep-visible 3: H hides it now; it comes back only when the ticket changes"),
         ]),
         ("Jobs & PRs", [
-            ("n", "New job \"Implement <KEY>\" with the ticket as the prompt (editor pre-filled; a selection confirms and launches one job each); the job is linked to the ticket"),
-            ("Ctrl-N", "Same, as a Devin session (cursor ticket)"),
-            ("Ctrl-Alt-N", "Same as n (Claude), for symmetry with the Jobs tab"),
+            ("n / Ctrl-N", "New job \"Implement <KEY>\" with the ticket as the prompt (editor pre-filled; a selection confirms and launches one job each); the job is linked to the ticket"),
+            ("N / Ctrl-Alt-N", "Same, as a Devin session (cursor ticket)"),
             ("L", "Link / unlink a job to the ticket(s): fuzzy job picker, ✓ = linked; stored in the jobs sidecar"),
             ("P", "Open the PR(s) linked to the ticket(s) in the browser"),
             ("U", "Fix the ticket's linked PR until clean via /fix-pr-loop (asks which PR when several): Claude job linked to the PR and the ticket, category FIX when registered; '… as Devin' in the . menu runs it as a Devin session"),
