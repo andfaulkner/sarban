@@ -271,10 +271,13 @@ class MenuDispatchTests(unittest.TestCase):
         d._action_menu()
         self.assertEqual(fake.title, "Actions — 2 selected")
 
-    def test_empty_rows_flash(self):
+    def test_empty_rows_opens_menu(self):
         d = make_dash([])
+        d._action_new_job = mock.Mock()
+        fake = self.pick(d, "New Claude job…")
         d._action_menu()
-        self.assertEqual(d.flash_msg, "Nothing to act on here")
+        d._action_new_job.assert_called_once_with()
+        self.assertEqual(fake.title, "Actions — Jobs")
 
     def test_prs_section_flash(self):
         d = make_dash([{"kind": dash.ROW_PR_SECTION, "id": "s"}],
