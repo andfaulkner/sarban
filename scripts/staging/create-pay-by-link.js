@@ -740,6 +740,11 @@ async function cli() {
 const hasRequiredArgs = args["property-id"] && args["reservation-room-id"] && args.amount && args.email;
 const isInteractive = process.stdin.isTTY && !hasRequiredArgs && !quickMode;
 
+if (args.amount !== undefined && isNaN(parseFloat(args.amount))) {
+  process.stderr.write(`${RED}Invalid --amount: "${args.amount}" is not a number.${RESET}\n`);
+  process.exit(1);
+}
+
 try {
   if (quickMode) {
     if (args.options) {
