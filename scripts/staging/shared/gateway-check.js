@@ -10,7 +10,7 @@ export const PBL_PROCESSORS = ["DLocalGateway", "StripePlatformGateway", "Stripe
  * Covers both stage (`*-stage.com`) and prod (`cloudbeds.com`) domains.
  */
 export function apiHostFor(domain) {
-  const isStage = domain.endsWith(".cloudbeds-stage.com") || domain === "hotels.cloudbeds-stage.com";
+  const isStage = domain.endsWith(".cloudbeds-stage.com");
   const isUs2 = domain.startsWith("us2.");
   if (isStage) return isUs2 ? "api.us2.cloudbeds-stage.com" : "api.us1.cloudbeds-stage.com";
   return isUs2 ? "api.us2.cloudbeds.com" : "api.us1.cloudbeds.com";
