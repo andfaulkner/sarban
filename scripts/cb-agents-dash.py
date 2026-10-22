@@ -14893,7 +14893,7 @@ class Dashboard:
         elif self.tab == TAB_PRS:
             foot = (
                 " 1/2=tabs  .=actions  ↑/↓=nav  Spc=sel  Enter/o=open  v=thread  "
-                "c=current  t=pin  +/-=tier  O=to-review  R=review  n=fix  "
+                "!=active  c=current  t=pin  +/-=tier  O=to-review  R=review  n=fix  "
                 "y=copy  e/E=jobs  L=link job  /=filter  r=re-fetch  ?=help  q=quit"
             )
         elif (
@@ -14907,7 +14907,7 @@ class Dashboard:
         else:
             foot = (
                 " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  "
-                "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
+                "t=pin  c=current  !=active  G/^g=group  +/-=tier  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
                 "x=delete  r=refresh  ?=help  q=quit"
             )
         return foot
