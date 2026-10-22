@@ -345,4 +345,15 @@ investigated.
 `git status --short` at the end of this step: empty (clean — see the auto-commit note
 above for why).
 
+**Update on the auto-commit mechanism:** this status-section edit itself was staged
+immediately, then committed ~15-20s later as `ae7ba9c "docs: log step 1 completion and
+auto-commit anomaly in pbl quick-create investigation"` — a message that accurately
+summarizes this edit's content (it even references "auto-commit anomaly"). That rules out
+a dumb/generic committer and confirms something content-aware (an LLM-generated commit
+message, most likely) is checkpointing every file change in this bg-job session on a
+short delay. This looks like deliberate background-job infrastructure (stage immediately,
+commit shortly after, one commit per edit) rather than a malfunction — but it still means
+this step could not honor the plan's "do not commit, leave in the working tree" line, and
+Andrew should confirm whether that's expected for `cb bg` sessions or needs disabling.
+
 Ready for step 2 (`cb` menu entries, skill docs, test 7) and step 3/4.
