@@ -8515,6 +8515,7 @@ class Dashboard:
     # keeps _rebuild_rows and _job_tier working before active.json is read.
     active = ()
     active_set = frozenset()
+    pr_active = ()
 
     def __init__(self, stdscr, paths, resume_file=None, select_id="",
                  tab=TAB_JOBS):
