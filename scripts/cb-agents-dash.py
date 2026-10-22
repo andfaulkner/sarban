@@ -8689,6 +8689,10 @@ class Dashboard:
         """Read current.json from the jobs directory."""
         return read_current(self.jobs_dir)
 
+    def _read_active(self):
+        """Read active.json from the jobs directory."""
+        return read_active(self.jobs_dir)
+
     def _write_order(self, ids):
         known = {j["_id"] for j in self.jobs}
         ids = [i for i in ids if i in known and not is_pending_id(i)]
@@ -8704,6 +8708,11 @@ class Dashboard:
     def _write_current(self, ids):
         """Write current.json to the jobs directory."""
         with open(self.jobs_dir / "current.json", "w") as f:
+            json.dump(ids, f)
+
+    def _write_active(self, ids):
+        """Write active.json to the jobs directory."""
+        with open(self.jobs_dir / "active.json", "w") as f:
             json.dump(ids, f)
 
     def _devin_sessions(self, force=False):
@@ -8752,6 +8761,8 @@ class Dashboard:
         )
         self.current = self._read_current()
         self.current_set = set(self.current)
+        self.active = self._read_active()
+        self.active_set = set(self.active)
         self.order = read_order(self.jobs_dir)
         landed_id = None
         if getattr(self, "_pending_launches", None):
