@@ -2981,7 +2981,9 @@ def _insert_tier_separators(rows):
         if row["kind"] in (ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER) or row.get("indent"):
             result.append(row)
             continue
-        if row.get("current"):
+        if row.get("active"):
+            tier = "active"
+        elif row.get("current"):
             tier = "current"
         elif row.get("pinned"):
             tier = "pinned"
@@ -3010,7 +3012,10 @@ def _propagate_chain_tiers(enriched):
             by_chain.setdefault(m.group(1).strip(), []).append(e)
 
     for steps in by_chain.values():
-        for key in ("pinned", "current", "grouped", "group_current", "group_pinned"):
+        for key in (
+            "pinned", "current", "active", "grouped",
+            "group_current", "group_pinned", "group_active",
+        ):
             if any(s.get(key) for s in steps):
                 for s in steps:
                     s[key] = True
@@ -3019,8 +3024,12 @@ def _propagate_chain_tiers(enriched):
 
 def _tier(e):
     if e.get("grouped"):
-        return 2 if e.get("group_current") else 1 if e.get("group_pinned") else 0
-    return 2 if e["current"] else 1 if e["pinned"] else 0
+        return (
+            3 if e.get("group_active")
+            else 2 if e.get("group_current")
+            else 1 if e.get("group_pinned") else 0
+        )
+    return 3 if e["active"] else 2 if e["current"] else 1 if e["pinned"] else 0
 
 
 def _recency(e):
