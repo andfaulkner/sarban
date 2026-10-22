@@ -35,6 +35,7 @@ const DASH_USERNAME_TESTS = join(__dirname, "test_dash_username.py");
 const DASH_JIRA_CREDENTIALS_TESTS = join(__dirname, "test_dash_jira_credentials.py");
 const DASH_GROUP_PICKER_TESTS = join(__dirname, "test_dash_group_picker.py");
 const DASH_ACTIONS_MENU_TESTS = join(__dirname, "test_dash_actions_menu.py");
+const DASH_RUN_CHAIN_TESTS = join(__dirname, "test_dash_run_chain.py");
 const DASH_VIEW_MODE_TESTS = join(__dirname, "test_dash_view_mode.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_DOCKER_TESTS = join(__dirname, "test_dash_docker.py");
@@ -1147,6 +1148,12 @@ describe("dash", () => {
   it("actions menu unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_ACTIONS_MENU_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("run-chain unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_RUN_CHAIN_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
