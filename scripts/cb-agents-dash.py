@@ -7982,10 +7982,64 @@ def _job_row_finished(row):
     return row.get("state") in TERMINAL_STATES
 
 
+def list_chain_files(repo_root):
+    """Chain prompt files under docs/prompts/ (recursive), for the `H` launcher.
+    Mirrors pick_chain_file in scripts/claude-chain: only *-prompt.md files match,
+    so chain-step-preamble.md (no such suffix) is never listed."""
+    prompts_dir = os.path.join(repo_root, "docs", "prompts")
+    paths = glob.glob(os.path.join(prompts_dir, "**", "*-prompt.md"), recursive=True)
+    date_re = re.compile(r"(\d{4}-\d{2}-\d{2})-prompt\.md$")
+    items = []
+    for path in paths:
+        rel = os.path.relpath(path, repo_root)
+        try:
+            text = Path(path).read_text()
+        except OSError:
+            text = ""
+        title = ""
+        for line in text.splitlines():
+            if line.startswith("# "):
+                title = line[2:].strip()
+                break
+        title = title or os.path.basename(path)
+        m = date_re.search(os.path.basename(path))
+        date = m.group(1) if m else ""
+        steps = text.count("-----[NEXT_PROMPT]-----") + 1
+        items.append({"path": path, "rel": rel, "title": title, "date": date,
+                      "steps": steps})
+    # Stable composite sort: date descending, then rel ascending, undated last.
+    items.sort(key=lambda it: it["rel"])
+    items.sort(key=lambda it: it["date"], reverse=True)
+    items.sort(key=lambda it: it["date"] == "")
+    return items
+
+
+def chain_launch_cmd(repo_root, path, stop_on_fail=True):
+    """argv for `scripts/claude-chain <path> [--stop-on-fail]`."""
+    cmd = [os.path.join(repo_root, "scripts", "claude-chain"), path]
+    if stop_on_fail:
+        cmd.append("--stop-on-fail")
+    return cmd
+
+
+def chain_launch_log(repo_root, path, now=None):
+    """Log path under the same tmp/chain-runs/logs/ dir claude-chain uses for
+    Devin step logs. Creates the directory. `now` is injectable for tests."""
+    now = now or datetime.datetime.now()
+    logs_dir = Path(repo_root) / "tmp" / "chain-runs" / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    stem = Path(path).stem
+    return str(logs_dir / f"{stem}-launch-{now.strftime('%Y%m%d-%H%M%S')}.log")
+
+
 def job_action_entries(row, n_selected):
     """Actions-menu entries (label, key, method, args) for the Jobs tab."""
     if row is None:
-        return []
+        return [
+            ("New Claude job…", "n / Ctrl-N", "_action_new_job", ()),
+            ("Run a chain file…", "H", "_action_run_chain", ()),
+            ("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
+        ]
     kind = row.get("kind")
     if n_selected > 0:
         return [
