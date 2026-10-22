@@ -18527,9 +18527,10 @@ class Dashboard:
             ("", "Slack threads: any PR URL posted in the channels picked in Settings › PRs › Slack review channels (default: CB_AGENTS_REVIEW_CHANNELS in .env) (review-request posts win over plain mentions); kept in aiw-agents-slack-reviews.json and on the PR row in aiw-agents-prs.json"),
         ]),
         ("Prioritise", [
+            ("!", "Toggle active (🚨, highest priority, hoisted above current)"),
             ("c", "Toggle current (🔥, hoisted to the top section)"),
             ("t or p", "Toggle pin (📌, hoisted to the top section)"),
-            ("+ / -", "Promote / demote: regular → pinned → current"),
+            ("+ / -", "Promote / demote: regular → pinned → current → active"),
             ("", "Stored by URL in pr-pins.json next to pins.json; pins for PRs that disappear from GitHub are dropped on the next fetch"),
         ]),
         ("Linked jobs", [
