@@ -12317,11 +12317,16 @@ class Dashboard:
         live = {p["url"] for kind in PR_KINDS for p in self.prs.get(kind, [])}
         pinned = [u for u in self.pr_pinned if u in live]
         current = [u for u in self.pr_current if u in live]
-        if pinned == self.pr_pinned and current == self.pr_current:
+        active = [u for u in self.pr_active if u in live]
+        if (
+            pinned == self.pr_pinned
+            and current == self.pr_current
+            and active == self.pr_active
+        ):
             return
-        self.pr_pinned, self.pr_current = pinned, current
+        self.pr_pinned, self.pr_current, self.pr_active = pinned, current, active
         try:
-            write_pr_pins(self.jobs_dir, pinned, current)
+            write_pr_pins(self.jobs_dir, pinned, current, active)
         except OSError:
             pass
 
@@ -12340,6 +12345,7 @@ class Dashboard:
                 self.prs, self.search,
                 loading=self._prs_fetch_in_flight(),
                 pinned=self.pr_pinned, current=self.pr_current,
+                active=self.pr_active,
                 job_links=self.pr_links_by_pr,
                 jobs_by_id=self._pr_jobs_by_id(),
                 expanded_prs=self.expanded_prs,
