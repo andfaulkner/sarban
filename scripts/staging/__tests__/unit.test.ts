@@ -78,6 +78,40 @@ describe('loadProperties', () => {
   });
 });
 
+describe('loadProperties payment options', () => {
+  it('every property has paymentOptions with exactly the six keys as booleans and a numeric optionCount', () => {
+    const props = loadProperties();
+    for (const p of props) {
+      expect(Object.keys(p.paymentOptions).sort()).toEqual(
+        ['affirm', 'bank-transfer', 'co-badged', 'oxxo', 'paypal', 'wallets'].sort(),
+      );
+      for (const key of Object.keys(p.paymentOptions)) {
+        expect(typeof p.paymentOptions[key]).toBe('boolean');
+      }
+      expect(p.optionCount).toBe(Object.values(p.paymentOptions).filter(Boolean).length);
+    }
+  });
+
+  it('a blank payment-option column yields false (property 177070)', () => {
+    const props = loadProperties({ pblOnly: true });
+    const home = props.find((p: any) => p.propertyId === '177070');
+    expect(home).toBeDefined();
+    expect(home.paymentOptions['co-badged']).toBe(false);
+    expect(home.paymentOptions['bank-transfer']).toBe(true);
+    expect(home.optionCount).toBe(1);
+  });
+});
+
+describe('loadProperties env=prod', () => {
+  it('returns only Prod rows', () => {
+    const props = loadProperties({ env: 'prod' });
+    expect(props.length).toBeGreaterThan(0);
+    for (const p of props) {
+      expect(p.env).toBe('Prod');
+    }
+  });
+});
+
 describe('randomGuestName', () => {
   it('returns first, last, and email', () => {
     const guest = randomGuestName();
