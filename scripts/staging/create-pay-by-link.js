@@ -21,6 +21,7 @@ import { createInterface } from "node:readline";
 import { fetchJson } from "./shared/chrome-api.js";
 import { loadProperties, selectProperty, randomGuestName } from "./shared/property-selector.js";
 import { getReservations, getReservationDetail } from "./shared/reservation-api.js";
+import { checkPblGateway } from "./shared/gateway-check.js";
 
 // Colors (stderr only)
 const isTTY = process.stderr.isTTY;
@@ -48,6 +49,7 @@ const { values: args } = parseArgs({
     "smart-policy": { type: "boolean", default: false },
     "folio-id": { type: "string", default: "0" },
     "inventory-type": { type: "string", default: "reservation_room" },
+    "skip-gateway-check": { type: "boolean", default: false },
     "cdp-port": { type: "string", default: "9222" },
     help: { type: "boolean", default: false },
   },
@@ -77,6 +79,7 @@ ${BOLD}Optional:${RESET}
   --auth-payment                Auth (hold) instead of charge
   --smart-policy                Assign to Smart Policy (card-only guest page)
   --folio-id ID                 Folio ID (default: 0)
+  --skip-gateway-check          Send even if the property has no processing-ready gateway
   --inventory-type TYPE         reservation_room (default), reservation,
                                 group_profile, house_account, accounts_receivable_ledger
 
@@ -98,6 +101,19 @@ ${BOLD}Examples:${RESET}
 
 function prompt(rl, question) {
   return new Promise((resolve) => rl.question(question, resolve));
+}
+
+async function ensureGatewayReady(domain, propertyId) {
+  if (args["skip-gateway-check"]) return;
+  const { ready, summary } = await checkPblGateway(domain, propertyId);
+  if (ready === false) {
+    process.stderr.write(`${RED}No processing-ready payment gateway on property ${propertyId} (${summary}).${RESET}\n`);
+    process.stderr.write(`${RED}MFD rejects /connect/PayByLink/create with "The access denied!" for such properties. Pick another PBL property (./cb create-pbl lists them) or pass --skip-gateway-check to send anyway.${RESET}\n`);
+    process.exit(1);
+  }
+  if (ready === null) {
+    process.stderr.write(`${DIM}Could not verify gateway status (${summary}) — continuing.${RESET}\n`);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -146,6 +162,9 @@ function displayResult(data, { interactive = false, region = "" } = {}) {
     process.stderr.write(JSON.stringify(data, null, 2) + "\n");
     if (data.statusMessage === "Entity not related to this property") {
       process.stderr.write(`${DIM}Hint: the reservation room belongs to a different property than --property-id. On multi-property organisations, make sure the room ID comes from a reservation on this property.${RESET}\n`);
+    }
+    if (data.permission === "denied") {
+      process.stderr.write(`${DIM}Hint: MFD returns this when the PBL feature is off for the property, the user lacks the "Process credit cards" permission, or no processing-ready gateway exists (DLocal / Stripe VERIFIED, or Stripe with charges enabled).${RESET}\n`);
     }
     process.exit(1);
   }
@@ -319,6 +338,7 @@ async function wizard() {
     rl.close();
 
     // 7. Create
+    await ensureGatewayReady(domain, propertyId);
     process.stderr.write(`\n${DIM}Sending request via Chrome...${RESET}\n`);
     const result = await createPBL({
       domain,
@@ -365,6 +385,7 @@ async function cli() {
   }
   if (match) region = match.region;
 
+  await ensureGatewayReady(domain, propertyId);
   process.stderr.write(`${DIM}Sending request via Chrome...${RESET}\n`);
 
   const result = await createPBL({

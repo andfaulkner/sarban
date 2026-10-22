@@ -127,7 +127,7 @@ def capture_plain(fenv: hf.FrameEnv) -> dict:
     env = fenv.env()
     env["COLUMNS"] = "80"
     r = subprocess.run(
-        ["python3", str(hf.DASH), "--render", "--tab", "jira", "--jira-from-cache",
+        [sys.executable, str(hf.DASH), "--render", "--tab", "jira", "--jira-from-cache",
          "--color", "never", "--hyperlinks", "never", "--width", "80"],
         env=env, capture_output=True, text=True, stdin=subprocess.DEVNULL, timeout=30)
     if r.returncode:

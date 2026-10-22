@@ -1386,13 +1386,13 @@ class TestPendingRows(unittest.TestCase):
         d = self._key_dash()
         d._move_cursor = mock.Mock()
         d._action_refresh = mock.Mock()
-        d._action_new_devin = mock.Mock()
+        d._action_new_job = mock.Mock()
         d._handle_key(dash.curses.KEY_DOWN)
         d._handle_key(ord("r"))
         d._handle_key(ord("n"))
         d._move_cursor.assert_called_once_with(1)
         d._action_refresh.assert_called_once()
-        d._action_new_devin.assert_called_once()
+        d._action_new_job.assert_called_once()
 
     def test_action_ids_drop_pending(self):
         d = self._key_dash()

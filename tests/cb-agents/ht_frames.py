@@ -4,7 +4,9 @@ import difflib
 import json
 import os
 import re
+import shlex
 import subprocess
+import sys
 import time
 from pathlib import Path
 from typing import NamedTuple
@@ -67,7 +69,7 @@ class Seed:
             self.port_file.unlink()
         self.log = open(root / "logs" / ("seed-%s-cl%s.log" % (state, cl)), "w")
         self.p = subprocess.Popen(
-            ["python3", str(SEED), "--root", str(root), "--state", state, "--cl", str(cl),
+            [sys.executable, str(SEED), "--root", str(root), "--state", state, "--cl", str(cl),
              "--cache", cache, "--creds", creds],
             stdout=self.log, stderr=subprocess.STDOUT)
         for _ in range(200):
@@ -96,10 +98,10 @@ class Dash:
         envargs = []
         for k, v in fenv.env().items():
             envargs += ["--env", "%s=%s" % (k, v)]
-        cmd = ("env -u JIRA_EMAIL -u JIRA_API_TOKEN -u SLACK_USER_TOKEN python3 "
+        cmd = ("env -u JIRA_EMAIL -u JIRA_API_TOKEN -u SLACK_USER_TOKEN %s "
                "%s --tab jira --jobs-dir %s/jobs --sidecar %s/state/sidecar.json "
                "--archive-dir %s/state/archive --archive-log %s/state/archive.log "
-               "2>%s/logs/%s.stderr") % (DASH, root, root, root, root, root, name)
+               "2>%s/logs/%s.stderr") % (shlex.quote(sys.executable), DASH, root, root, root, root, root, name)
         r = sh("ht", "run", "--size", size, *envargs, "bash", "-c", cmd)
         if r.returncode:
             raise RuntimeError(r.stderr)

@@ -78,6 +78,8 @@ For the reservation room ID, suggest the user either:
 
 - **"No tab found"**: User needs to open staging in Chrome first. The wizard offers to open it automatically.
 - **"Session expired"**: User needs to log in to staging in Chrome. The wizard handles re-auth automatically; CLI mode prints the login URL.
+- **"No processing-ready payment gateway"**: The pre-flight check found no enabled DLocal/Stripe processor that is VERIFIED (or Stripe with charges enabled). Pick another property, or pass `--skip-gateway-check` to send anyway.
+- **`"The access denied!"`** (`permission: denied`): MFD's generic rejection. Causes: the PBL feature is off for the property, the user lacks the "Process credit cards" permission, or the property has no processing-ready gateway.
 - **Non-zero exit**: Report the error message to the user.
 
 ## After creation

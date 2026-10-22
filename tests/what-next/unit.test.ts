@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { PYTHON } from "../python-bin";
 
 const REPO_ROOT = path.resolve(__dirname, "..", "..");
 const SCRIPT = path.join(REPO_ROOT, "scripts", "what-next.py");
@@ -101,7 +102,7 @@ class Env {
     this.flush();
     const full = [SCRIPT, ...(opts.text ? [] : ["--json"]), "--offline", "--now", opts.now ?? NOW, "--root", this.root, ...args];
     if (opts.snapshot === false) full.push("--no-snapshot");
-    const r = spawnSync("python3", full, {
+    const r = spawnSync(PYTHON, full, {
       encoding: "utf-8",
       env: {
         ...process.env,
@@ -368,7 +369,7 @@ describe("rework round", () => {
   it("degrades to the stale cache when the refresh cannot run", () => {
     env.writePrs([pr()], {}, hoursAgo(5));
     env.flush();
-    const r = spawnSync("python3", [SCRIPT, "--json", "--now", NOW, "--root", env.root], {
+    const r = spawnSync(PYTHON, [SCRIPT, "--json", "--now", NOW, "--root", env.root], {
       encoding: "utf-8",
       env: {
         ...process.env, CB_AGENTS_PRS_CACHE: env.prsCache, CB_AGENTS_JIRA_CACHE: env.jiraCache,
