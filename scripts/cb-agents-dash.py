@@ -10280,27 +10280,34 @@ class Dashboard:
         if not targets:
             self.flash_msg = "Select a ticket first"
             return
-        pinned, current = list(self.jira.pins["pinned"]), list(self.jira.pins["current"])
+        pinned, current, active = (
+            list(self.jira.pins["pinned"]), list(self.jira.pins["current"]),
+            list(self.jira.pins.get("active") or []),
+        )
         changed = Counter()
         for key in targets:
             old = self._jira_pin_tier(key)
-            new = max(0, min(2, old + delta))
+            new = max(0, min(3, old + delta))
             if new == old:
                 continue
             if new >= 1 and key not in pinned:
                 pinned.append(key)
             if new == 0 and key in pinned:
                 pinned.remove(key)
-            if new == 2 and key not in current:
+            if new >= 2 and key not in current:
                 current.append(key)
             if new < 2 and key in current:
                 current.remove(key)
+            if new == 3 and key not in active:
+                active.append(key)
+            if new < 3 and key in active:
+                active.remove(key)
             changed[self.TIER_NAMES[new]] += 1
         if not changed:
-            edge = 2 if delta > 0 else 0
+            edge = 3 if delta > 0 else 0
             self.flash_msg = f"Already {self.TIER_NAMES[edge]}"
             return
-        self._commit_jira_pins(pinned, current)
+        self._commit_jira_pins(pinned, current, active)
         verb = "Promoted" if delta > 0 else "Demoted"
         summary = ", ".join(f"{n} to {tier}" for tier, n in changed.items())
         self.flash_msg = f"{verb} {summary}"
