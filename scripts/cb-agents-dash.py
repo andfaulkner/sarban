@@ -2694,8 +2694,10 @@ def enrich_job(job, sidecar, pin_set, current_set=None, active_set=None,
         "mem_kb": mem_map.get(jid),
         "mem": format_mem_short(mem_map.get(jid)),
         "category": cat,
+        "active": jid in active_set,
         "current": jid in current_set,
         "grouped": False,
+        "group_active": False,
         "group_current": False,
         "group_pinned": False,
         "group_name": "",
@@ -2718,14 +2720,14 @@ def enrich_job(job, sidecar, pin_set, current_set=None, active_set=None,
 
 
 def sorted_enriched_jobs(
-    jobs, sidecar, pin_set, sort_key, filter_query, current_set, mem_map,
+    jobs, sidecar, pin_set, sort_key, filter_query, current_set, active_set, mem_map,
     groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
     activity_map, pr_by_url, jira_keys, manual_order=None, cluster_groups=True,
 ):
     """Enrich, filter, flag group tiers and sort: the job order the row
     builders then fold into chains and groups."""
     enriched = [
-        enrich_job(j, sidecar, pin_set, current_set, mem_map,
+        enrich_job(j, sidecar, pin_set, current_set, active_set, mem_map,
                    pr_links, pr_abbrevs, pr_sources, pr_min, activity_map,
                    pr_by_url, jira_keys)
         for j in jobs
@@ -2758,6 +2760,8 @@ def sorted_enriched_jobs(
                 e["grouped"] = cluster_groups and group_mode != "state"
                 if not e["group_name"]:
                     e["group_name"] = g["name"]
+                if top.get("active"):
+                    e["group_active"] = True
                 if top.get("current"):
                     e["group_current"] = True
                 if top.get("pinned"):
