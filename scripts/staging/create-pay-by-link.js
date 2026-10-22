@@ -754,6 +754,27 @@ async function cli() {
   if (match) region = match.region;
 
   await ensureGatewayReady(domain, propertyId);
+
+  if (args["dry-run"]) {
+    printDryRunPayload([{
+      options: [],
+      params: {
+        domain,
+        propertyId,
+        reservationRoomId,
+        amount,
+        email,
+        expiresAfter: parseInt(args["expires-after"], 10),
+        description: args.description,
+        authPayment: args["auth-payment"],
+        smartPolicy: args["smart-policy"],
+        folioId: args["folio-id"],
+        inventoryType: args["inventory-type"],
+      },
+    }]);
+    return;
+  }
+
   process.stderr.write(`${DIM}Sending request via Chrome...${RESET}\n`);
 
   const result = await createPBL({
