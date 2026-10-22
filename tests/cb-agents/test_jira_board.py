@@ -927,12 +927,16 @@ class CacheTests(unittest.TestCase):
 
     def test_pins(self):
         with tempfile.TemporaryDirectory() as tmp:
-            self.assertEqual(jira.load_jira_pins(tmp), {"pinned": [], "current": [], "watched": []})
+            self.assertEqual(
+                jira.load_jira_pins(tmp),
+                {"pinned": [], "current": [], "active": [], "watched": []},
+            )
             (Path(tmp) / "jira-pins.json").write_text(
                 json.dumps({"pinned": ["A-1"], "current": "bad", "watched": ["B-2", 3]})
             )
             self.assertEqual(
-                jira.load_jira_pins(tmp), {"pinned": ["A-1"], "current": [], "watched": ["B-2"]}
+                jira.load_jira_pins(tmp),
+                {"pinned": ["A-1"], "current": [], "active": [], "watched": ["B-2"]},
             )
             (Path(tmp) / "jira-pins.json").write_text("nope")
             self.assertEqual(jira.load_jira_pins(tmp)["pinned"], [])
@@ -1863,7 +1867,7 @@ class AnsiRenderTests(unittest.TestCase):
 class PinsFileTests(unittest.TestCase):
     def test_round_trip_with_seen(self):
         with tempfile.TemporaryDirectory() as tmp:
-            pins = {"pinned": ["A-1"], "current": ["B-2"], "watched": ["C-3"],
+            pins = {"pinned": ["A-1"], "current": ["B-2"], "active": [], "watched": ["C-3"],
                     "seen": {"A-1": "2026-10-07T13:00:00Z"}}
             self.assertTrue(jira.save_jira_pins(tmp, pins))
             self.assertEqual(sorted(p.name for p in Path(tmp).iterdir()), ["jira-pins.json"])
