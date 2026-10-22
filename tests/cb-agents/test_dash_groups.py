@@ -2451,7 +2451,7 @@ class GroupColumnTests(unittest.TestCase):
     def test_sort_by_group_orders_grouped_first_alpha_then_newest(self):
         def item(name, created, group_name, pinned=False):
             return {"name": name, "created": created, "group_name": group_name,
-                    "pinned": pinned, "current": False}
+                    "pinned": pinned, "current": False, "active": False}
 
         a = item("A", 5, None)
         b = item("B", 4, "beta")
