@@ -16024,20 +16024,23 @@ class Dashboard:
             if not entries:
                 self.flash_msg = "Nothing to act on here"
                 return
-            name = str(row.get("name", ""))
-            kind = row.get("kind")
-            if n_sel:
-                title = f"Actions — {n_sel} selected"
-            elif kind == ROW_CHAIN_HEADER:
-                title = "Actions — ⛓ " + name
-            elif kind == ROW_JOBGROUP_HEADER:
-                title = "Actions — group " + name
-            elif kind == ROW_GROUP_HEADER:
-                title = "Actions — section " + name
-            elif kind == ROW_JOB_PR:
-                title = "Actions — PR " + name
+            if row is None:
+                title = "Actions — Jobs"
             else:
-                title = "Actions — " + name
+                name = str(row.get("name", ""))
+                kind = row.get("kind")
+                if n_sel:
+                    title = f"Actions — {n_sel} selected"
+                elif kind == ROW_CHAIN_HEADER:
+                    title = "Actions — ⛓ " + name
+                elif kind == ROW_JOBGROUP_HEADER:
+                    title = "Actions — group " + name
+                elif kind == ROW_GROUP_HEADER:
+                    title = "Actions — section " + name
+                elif kind == ROW_JOB_PR:
+                    title = "Actions — PR " + name
+                else:
+                    title = "Actions — " + name
         title = fit_cells(title, 60)
         lw = max(display_width(e[0]) for e in entries)
 
