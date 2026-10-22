@@ -12,6 +12,7 @@ Tracking remaining work and polish for the `./cb agents` interactive TUI dashboa
 - [x] `c` hotkey for "current task" superpin - sorts above pinned jobs, 🔥 icon
 - [x] Solid line separators between current/pinned/regular tiers
 - [x] Category, date and state grouping headers fold like the date ones did (click or `E`); folded sections remembered in the `collapsed_sections` pref (legacy `collapsed_date_groups` migrates)
+- [x] `H` hotkey: pick a `docs/prompts/*-prompt.md` chain file and launch it via `scripts/claude-chain --stop-on-fail`, detached, so its steps fold into one chain accordion in the Jobs tab
 
 ## TODO
 UI
