@@ -7,6 +7,11 @@
  *     --property-id 177070 --reservation-room-id 39191110 \
  *     --amount 5 --email guest@test.com
  *
+ * Quick mode (no prompts, picks everything automatically):
+ *   node scripts/create-pay-by-link.js --quick
+ *   node scripts/create-pay-by-link.js --quick --prod
+ *   node scripts/create-pay-by-link.js --options paypal,wallets
+ *
  * Wizard mode (no required args):
  *   node scripts/create-pay-by-link.js
  *
@@ -18,10 +23,11 @@
 import { parseArgs } from "node:util";
 import { execSync } from "node:child_process";
 import { createInterface } from "node:readline";
-import { fetchJson } from "./shared/chrome-api.js";
+import { fetchJson, getChromeTabUrls, openChromeTab } from "./shared/chrome-api.js";
 import { loadProperties, selectProperty, randomGuestName } from "./shared/property-selector.js";
-import { getReservations, getReservationDetail } from "./shared/reservation-api.js";
+import { getReservations, getReservationDetail, createReservation, getRoomTypes } from "./shared/reservation-api.js";
 import { checkPblGateway } from "./shared/gateway-check.js";
+import { PAYMENT_OPTIONS, parsePaymentOptions, rankQuickCandidates, planOptionCover } from "./shared/pbl-quick.js";
 
 // Colors (stderr only)
 const isTTY = process.stderr.isTTY;
@@ -51,6 +57,14 @@ const { values: args } = parseArgs({
     "inventory-type": { type: "string", default: "reservation_room" },
     "skip-gateway-check": { type: "boolean", default: false },
     "cdp-port": { type: "string", default: "9222" },
+    quick: { type: "boolean", default: false },
+    env: { type: "string", default: "stage" },
+    prod: { type: "boolean", default: false },
+    options: { type: "string", default: "" },
+    "one-per-option": { type: "boolean", default: false },
+    "dry-run": { type: "boolean", default: false },
+    json: { type: "boolean", default: false },
+    open: { type: "boolean", default: false },
     help: { type: "boolean", default: false },
   },
   strict: false,
@@ -83,6 +97,20 @@ ${BOLD}Optional:${RESET}
   --inventory-type TYPE         reservation_room (default), reservation,
                                 group_profile, house_account, accounts_receivable_ledger
 
+${BOLD}Quick mode (no prompts — picks property, reservation, amount, email):${RESET}
+  --quick                        Create a PBL on the best-fit PBL property automatically
+  --env stage|prod                Catalog/environment to use (default: stage)
+  --prod                          Shortcut for --env prod
+  --options a,b,c                 Cover these payment options (implies --quick)
+  --options all                   Cover every payment option
+  --one-per-option                With --options: one PBL per option, not a minimal cover
+  --dry-run                       Resolve everything but don't create the PBL(s)
+  --json                          Print JSON instead of bare URL(s)
+  --open                          Open the created PBL URL(s) in Chrome
+
+${BOLD}Payment option keys:${RESET}
+  ${PAYMENT_OPTIONS.map((o) => o.key).join(", ")}, all
+
 ${BOLD}Examples:${RESET}
   ./cb create-pbl --property-id 177070 --reservation-room-id 39191110 \\
     --amount 50 --email guest@example.com
@@ -90,10 +118,22 @@ ${BOLD}Examples:${RESET}
   ./cb create-pbl --property-id 177070 --reservation-room-id 39191110 \\
     --amount 200 --email guest@example.com --auth-payment --expires-after 10
 
+  ./cb create-pbl --quick                        ${DIM}# quick create on stage${RESET}
+  ./cb create-pbl --quick --prod --json          ${DIM}# quick create on prod, JSON output${RESET}
+  ./cb create-pbl --options paypal,wallets       ${DIM}# cover two options on stage${RESET}
+  ./cb create-pbl --options all --one-per-option ${DIM}# one PBL per option${RESET}
+
   ./cb create-pbl  ${DIM}# wizard mode${RESET}
 `);
   process.exit(0);
 }
+
+const quickEnv = (args.prod ? "prod" : args.env || "stage").toLowerCase();
+if (quickEnv !== "stage" && quickEnv !== "prod") {
+  process.stderr.write(`${RED}Invalid --env "${args.env}". Use "stage" or "prod".${RESET}\n`);
+  process.exit(1);
+}
+const quickMode = args.quick || Boolean(args.options);
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -101,6 +141,12 @@ ${BOLD}Examples:${RESET}
 
 function prompt(rl, question) {
   return new Promise((resolve) => rl.question(question, resolve));
+}
+
+function todayPlus(days) {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
 }
 
 async function ensureGatewayReady(domain, propertyId) {
@@ -120,8 +166,11 @@ async function ensureGatewayReady(domain, propertyId) {
 // PBL creation
 // ---------------------------------------------------------------------------
 
-async function createPBL({ domain, propertyId, reservationRoomId, amount, email, expiresAfter, description, authPayment, smartPolicy, folioId, inventoryType }) {
-  const payment = JSON.stringify({
+/**
+ * Builds the `payment` JSON payload sent to `/connect/PayByLink/create`.
+ */
+function buildPblPayload({ reservationRoomId, amount, email, expiresAfter, description, authPayment, smartPolicy, inventoryType }) {
+  return {
     paid: amount,
     expiresAfter,
     email,
@@ -134,20 +183,30 @@ async function createPBL({ domain, propertyId, reservationRoomId, amount, email,
     ...(smartPolicy && {
       metadata: { assign_to_smart_policy: true },
     }),
-  });
-  const inventoryObject = JSON.stringify({
-    type: inventoryType || "reservation_room",
-    id: String(reservationRoomId),
-  });
+  };
+}
+
+/**
+ * Builds the url-encoded form fields for `/connect/PayByLink/create`,
+ * including the JSON-stringified `payment` and `inventory_object` fields.
+ */
+function buildPblFields(params) {
+  const { propertyId, reservationRoomId, inventoryType, folioId } = params;
+  const payment = buildPblPayload(params);
+  const inventoryObject = { type: inventoryType || "reservation_room", id: String(reservationRoomId) };
 
   const fields = {
     property_id: String(propertyId),
-    payment,
-    inventory_object: inventoryObject,
+    payment: JSON.stringify(payment),
+    inventory_object: JSON.stringify(inventoryObject),
   };
   if (folioId && folioId !== "0") fields.folio_id = String(folioId);
+  return fields;
+}
 
-  return fetchJson(domain, "/connect/PayByLink/create", fields);
+async function createPBL(params) {
+  const fields = buildPblFields(params);
+  return fetchJson(params.domain, "/connect/PayByLink/create", fields);
 }
 
 function buildLocalhostUrl(pblUrl) {
@@ -156,7 +215,14 @@ function buildLocalhostUrl(pblUrl) {
   return `https://localhost:3000/${pblUrl.slice(hashIdx)}`;
 }
 
-function displayResult(data, { interactive = false, region = "" } = {}) {
+/**
+ * Validates the `/connect/PayByLink/create` response and prints the human
+ * summary to stderr. Exits the process on failure.
+ *
+ * @returns {{d: object, localhostUrl: string|null}} The response's `data`
+ *   object and the derived localhost URL (null when not a payment link URL).
+ */
+function validateAndSummarize(data, region = "") {
   if (!data.success) {
     process.stderr.write(`${RED}API returned success=false:${RESET}\n`);
     process.stderr.write(JSON.stringify(data, null, 2) + "\n");
@@ -193,6 +259,12 @@ function displayResult(data, { interactive = false, region = "" } = {}) {
     process.stderr.write(`  ${DIM}  cd ./repos/payment-sdk-workspaces && ./psw start${RESET}\n\n`);
   }
 
+  return { d, localhostUrl };
+}
+
+function displayResult(data, { interactive = false, region = "" } = {}) {
+  const { d, localhostUrl } = validateAndSummarize(data, region);
+
   if (interactive && localhostUrl && process.stdin.isTTY) {
     const rl = createInterface({ input: process.stdin, output: process.stderr });
     rl.question(`  Open in Chrome? ${DIM}[Y/n]${RESET} `, (answer) => {
@@ -215,6 +287,215 @@ function displayResult(data, { interactive = false, region = "" } = {}) {
   }
 }
 
+function openUrlInChrome(url) {
+  try {
+    execSync(`open -a "Google Chrome" ${JSON.stringify(url)}`, { stdio: "ignore", timeout: 5000 });
+  } catch {
+    execSync(`xdg-open ${JSON.stringify(url)}`, { stdio: "ignore", timeout: 5000 });
+  }
+}
+
+function printQuickResult(data, { json = false, open = false } = {}) {
+  const { d } = validateAndSummarize(data);
+  if (open) openUrlInChrome(d.url);
+  if (json) {
+    process.stdout.write(JSON.stringify(d, null, 2) + "\n");
+  } else {
+    process.stdout.write(d.url + "\n");
+  }
+}
+
+function printOptionsResult(results, { json = false, open = false } = {}) {
+  if (open) {
+    for (const r of results) openUrlInChrome(r.url);
+  }
+  if (json) {
+    process.stdout.write(JSON.stringify(results, null, 2) + "\n");
+  } else {
+    for (const r of results) {
+      process.stdout.write(`${r.options.join(",")}\t${r.url}\n`);
+    }
+  }
+}
+
+function printDryRunPayload(entries) {
+  const payloads = entries.map(({ options, params }) => ({
+    options,
+    propertyId: params.propertyId,
+    domain: params.domain,
+    fields: {
+      property_id: String(params.propertyId),
+      payment: buildPblPayload(params),
+      inventory_object: { type: params.inventoryType || "reservation_room", id: String(params.reservationRoomId) },
+    },
+  }));
+  process.stdout.write(JSON.stringify(entries.length === 1 ? payloads[0] : payloads, null, 2) + "\n");
+  process.stderr.write(`${DIM}Dry run — no request sent.${RESET}\n`);
+}
+
+// ---------------------------------------------------------------------------
+// Quick mode
+// ---------------------------------------------------------------------------
+
+/**
+ * Checks PBL-ranked candidates in order and returns the first one whose
+ * gateway isn't confirmed un-ready, giving up after 5 checks.
+ *
+ * @throws {Error} When none of the first 5 candidates are usable.
+ */
+async function findReadyProperty(candidates) {
+  const maxChecks = Math.min(candidates.length, 5);
+  for (let i = 0; i < maxChecks; i++) {
+    const property = candidates[i];
+    const { ready, summary } = await checkPblGateway(property.domain, property.propertyId);
+    const label = ready === false ? "not ready" : ready === true ? "ready" : "unknown";
+    process.stderr.write(`${DIM}Checking ${property.name} (${property.propertyId}): ${label} (${summary})${RESET}\n`);
+    if (ready !== false) return property;
+  }
+  throw new Error(`No ready PBL property found after checking ${maxChecks} candidates.`);
+}
+
+/**
+ * Makes sure a Chrome tab is open on the property's domain, opening one and
+ * waiting up to 20s if needed. Never throws — `fetchJson` handles a missing
+ * tab itself (interactive re-auth prompt, or a clear error non-interactively).
+ */
+async function ensureChromeTabOpen(property) {
+  if (getChromeTabUrls().some((u) => u.includes(property.domain))) return;
+  process.stderr.write(`${DIM}Opening a tab on ${property.domain}...${RESET}\n`);
+  openChromeTab(`${property.url}#/dashboard`);
+  const deadline = Date.now() + 20_000;
+  while (Date.now() < deadline) {
+    if (getChromeTabUrls().some((u) => u.includes(property.domain))) return;
+    await new Promise((r) => setTimeout(r, 2000));
+  }
+}
+
+/**
+ * Finds a usable reservation room for quick-create: checks up to 5 of the
+ * property's existing reservations for one with a room on this property,
+ * and creates a new reservation (tomorrow -> +2 nights) if none qualify.
+ */
+async function resolveQuickReservationRoomId(domain, propertyId) {
+  const reservations = await getReservations(domain, propertyId, { pageSize: 20 });
+  const maxChecks = Math.min(reservations.length, 5);
+  for (let i = 0; i < maxChecks; i++) {
+    const detail = await getReservationDetail(domain, propertyId, reservations[i].id);
+    if (detail.propertyId && String(detail.propertyId) !== String(propertyId)) continue;
+    if (detail.rooms.length > 0) return detail.rooms[0].id;
+  }
+
+  process.stderr.write(`${DIM}No usable reservation found — creating one...${RESET}\n`);
+  const roomTypes = await getRoomTypes(domain, propertyId);
+  if (roomTypes.length === 0) {
+    throw new Error(`No room types found for property ${propertyId}.`);
+  }
+  const guest = randomGuestName();
+  const created = await createReservation(domain, {
+    propertyId,
+    roomTypeId: roomTypes[0].id,
+    checkIn: todayPlus(1),
+    checkOut: todayPlus(3),
+    firstName: guest.first,
+    lastName: guest.last,
+    email: guest.email,
+  });
+  const reservationId = created.reservationID || created.id;
+  const detail = await getReservationDetail(domain, propertyId, reservationId);
+  if (detail.rooms.length === 0) {
+    throw new Error(`Newly created reservation ${reservationId} has no rooms.`);
+  }
+  return detail.rooms[0].id;
+}
+
+function quickPblParams(property, reservationRoomId) {
+  return {
+    domain: property.domain,
+    propertyId: property.propertyId,
+    reservationRoomId,
+    amount: args.amount ? parseFloat(args.amount) : 10,
+    email: args.email || randomGuestName().email,
+    expiresAfter: parseInt(args["expires-after"], 10),
+    description: args.description,
+    authPayment: args["auth-payment"],
+    smartPolicy: args["smart-policy"],
+    folioId: args["folio-id"],
+    inventoryType: args["inventory-type"],
+  };
+}
+
+async function runQuick(env) {
+  const candidates = rankQuickCandidates(loadProperties({ pblOnly: true, env }));
+  if (candidates.length === 0) {
+    throw new Error(`No PBL-enabled ${env} properties found in example-hotels.csv`);
+  }
+
+  const property = await findReadyProperty(candidates);
+  process.stderr.write(`${GREEN}Using property:${RESET} ${property.name} (${property.propertyId}, ${property.domain})\n`);
+
+  await ensureChromeTabOpen(property);
+  const reservationRoomId = await resolveQuickReservationRoomId(property.domain, property.propertyId);
+  const params = quickPblParams(property, reservationRoomId);
+
+  if (args["dry-run"]) {
+    printDryRunPayload([{ options: [], params }]);
+    return;
+  }
+
+  const result = await createPBL(params);
+  printQuickResult(result, { json: args.json, open: args.open });
+}
+
+async function runOptions(env, requestedOptions, onePerOption) {
+  const properties = loadProperties({ pblOnly: true, env });
+  const { plan, uncovered } = planOptionCover(properties, requestedOptions, { onePerOption });
+
+  if (uncovered.length > 0) {
+    process.stderr.write(`${RED}No catalog property offers: ${uncovered.join(", ")}${RESET}\n`);
+  }
+
+  if (plan.length === 0) {
+    process.stderr.write(`${RED}No PBL could be created.${RESET}\n`);
+    process.exit(2);
+  }
+
+  const dryRunEntries = [];
+  const results = [];
+
+  for (const entry of plan) {
+    const property = entry.property;
+    process.stderr.write(`\n${GREEN}Using property:${RESET} ${property.name} (${property.propertyId}) for ${entry.options.join(", ")}\n`);
+
+    await ensureChromeTabOpen(property);
+    const reservationRoomId = await resolveQuickReservationRoomId(property.domain, property.propertyId);
+    const params = quickPblParams(property, reservationRoomId);
+
+    if (args["dry-run"]) {
+      dryRunEntries.push({ options: entry.options, params });
+      continue;
+    }
+
+    const result = await createPBL(params);
+    const { d } = validateAndSummarize(result, property.region);
+    results.push({
+      propertyId: property.propertyId,
+      propertyName: property.name,
+      env,
+      domain: property.domain,
+      options: entry.options,
+      id: d.id,
+      url: d.url,
+    });
+  }
+
+  if (args["dry-run"]) {
+    printDryRunPayload(dryRunEntries);
+    return;
+  }
+
+  printOptionsResult(results, { json: args.json, open: args.open });
+}
+
 // ---------------------------------------------------------------------------
 // Wizard mode
 // ---------------------------------------------------------------------------
@@ -223,7 +504,35 @@ async function wizard() {
   const rl = createInterface({ input: process.stdin, output: process.stderr });
 
   try {
-    process.stderr.write(`\n${BOLD}Create a Pay By Link${RESET} ${DIM}(wizard mode)${RESET}\n`);
+    process.stderr.write(`\n${BOLD}Create a Pay By Link${RESET} ${DIM}(wizard mode)${RESET}\n\n`);
+    process.stderr.write(`  1) Full wizard (choose property, reservation, amount)\n`);
+    process.stderr.write(`  2) Quick create on stage\n`);
+    process.stderr.write(`  3) Quick create on prod\n`);
+    process.stderr.write(`  4) Choose payment options to test\n\n`);
+    const modeAnswer = (await prompt(rl, `  Select [1-4] ${DIM}[1]${RESET}: `)).trim();
+
+    if (modeAnswer === "2") {
+      rl.close();
+      await runQuick("stage");
+      return;
+    }
+    if (modeAnswer === "3") {
+      rl.close();
+      await runQuick("prod");
+      return;
+    }
+    if (modeAnswer === "4") {
+      const envAnswer = (await prompt(rl, `  Environment (stage/prod) ${DIM}[stage]${RESET}: `)).trim().toLowerCase();
+      const env = envAnswer === "prod" ? "prod" : "stage";
+      process.stderr.write(`\n  Payment options: ${PAYMENT_OPTIONS.map((o) => o.key).join(", ")}, all\n\n`);
+      const optAnswer = await prompt(rl, `  Options to test (comma/space separated, or "all"): `);
+      rl.close();
+      const requested = parsePaymentOptions(optAnswer);
+      await runOptions(env, requested, false);
+      return;
+    }
+
+    // 1) Full wizard (default on blank/unrecognized answer)
 
     // 1. Select property (pass rl to avoid double-echo)
     const properties = loadProperties({ pblOnly: true });
@@ -378,10 +687,10 @@ async function cli() {
 
   let domain = args.domain;
   let region = "";
-  const properties = loadProperties();
+  const properties = loadProperties({ env: quickEnv });
   const match = properties.find((p) => p.propertyId === propertyId);
   if (!domain) {
-    domain = match ? match.domain : "hotels.cloudbeds-stage.com";
+    domain = match ? match.domain : quickEnv === "prod" ? "hotels.cloudbeds.com" : "hotels.cloudbeds-stage.com";
   }
   if (match) region = match.region;
 
@@ -410,10 +719,17 @@ async function cli() {
 // ---------------------------------------------------------------------------
 
 const hasRequiredArgs = args["property-id"] && args["reservation-room-id"] && args.amount && args.email;
-const isInteractive = process.stdin.isTTY && !hasRequiredArgs;
+const isInteractive = process.stdin.isTTY && !hasRequiredArgs && !quickMode;
 
 try {
-  if (isInteractive) {
+  if (quickMode) {
+    if (args.options) {
+      const requested = parsePaymentOptions(args.options);
+      await runOptions(quickEnv, requested, args["one-per-option"]);
+    } else {
+      await runQuick(quickEnv);
+    }
+  } else if (isInteractive) {
     await wizard();
   } else if (hasRequiredArgs) {
     await cli();
