@@ -302,14 +302,14 @@ class PrPinsFileTests(unittest.TestCase):
 
     def test_round_trip(self):
         dash.write_pr_pins(self.tmp.name, ["a", "b"], ["b"])
-        self.assertEqual(dash.read_pr_pins(self.tmp.name), (["a", "b"], ["b"]))
+        self.assertEqual(dash.read_pr_pins(self.tmp.name), (["a", "b"], ["b"], []))
 
     def test_unusable_files(self):
-        self.assertEqual(dash.read_pr_pins(self.tmp.name), ([], []))
+        self.assertEqual(dash.read_pr_pins(self.tmp.name), ([], [], []))
         for text in ("{nope", "[]", json.dumps({"pinned": "x", "current": []}),
                      json.dumps({"pinned": [], "current": {}})):
             self.path.write_text(text)
-            self.assertEqual(dash.read_pr_pins(self.tmp.name), ([], []))
+            self.assertEqual(dash.read_pr_pins(self.tmp.name), ([], [], []))
 
 
 class CacheTests(unittest.TestCase):
