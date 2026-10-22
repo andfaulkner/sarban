@@ -6643,22 +6643,29 @@ def save_prs_cache(prs, path=None, now=None):
 
 
 def read_pr_pins(jobs_dir):
-    """(pinned_urls, current_urls) from pr-pins.json; ([], []) if unusable."""
+    """(pinned_urls, current_urls, active_urls) from pr-pins.json;
+    ([], [], []) if unusable."""
     try:
         data = json.loads((Path(jobs_dir) / "pr-pins.json").read_text())
     except (OSError, ValueError):
-        return [], []
+        return [], [], []
     if not isinstance(data, dict):
-        return [], []
+        return [], [], []
     pinned, current = data.get("pinned"), data.get("current")
-    if not isinstance(pinned, list) or not isinstance(current, list):
-        return [], []
-    return list(pinned), list(current)
+    active = data.get("active") or []
+    if not isinstance(pinned, list) or not isinstance(current, list) or not isinstance(
+        active, list
+    ):
+        return [], [], []
+    return list(pinned), list(current), list(active)
 
 
-def write_pr_pins(jobs_dir, pinned, current):
+def write_pr_pins(jobs_dir, pinned, current, active=()):
     with open(Path(jobs_dir) / "pr-pins.json", "w") as f:
-        json.dump({"pinned": list(pinned), "current": list(current)}, f)
+        json.dump(
+            {"pinned": list(pinned), "current": list(current), "active": list(active)},
+            f,
+        )
 
 
 def sort_jobs_running_first(enriched):
@@ -6724,7 +6731,11 @@ def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=(),
                  "name": "No open PRs", "selectable": False}]
 
     def tier(p):
-        return 2 if p["url"] in current else 1 if p["url"] in pinned else 0
+        return (
+            3 if p["url"] in active
+            else 2 if p["url"] in current
+            else 1 if p["url"] in pinned else 0
+        )
 
     hoisted = []
     for kind in PR_KINDS:
@@ -6774,7 +6785,7 @@ def _fit(text, width):
 
 def pr_row_parts(row, width, selected=False):
     """(prefix, state, checks, repo, num, age, author, title) with fixed widths."""
-    glyph = {2: "🔥", 1: "📌"}.get(row.get("tier", 0), "  ")
+    glyph = {3: "🚨", 2: "🔥", 1: "📌"}.get(row.get("tier", 0), "  ")
     jobs_n = row.get("job_count", 0)
     arrow = ("▾" if row.get("expanded") else "▸") if jobs_n else " "
     prefix = glyph + ("●" if selected else " ") + arrow + " "
