@@ -554,3 +554,100 @@ describe('gateway-check', () => {
     }
   });
 });
+
+// ---------------------------------------------------------------------------
+// pbl-quick.js
+// ---------------------------------------------------------------------------
+
+describe('parsePaymentOptions', () => {
+  it('parses a comma/space list, lowercased and trimmed', () => {
+    expect(parsePaymentOptions('PayPal, wallets')).toEqual(['paypal', 'wallets']);
+  });
+
+  it('"all" expands to every key in PAYMENT_OPTIONS order', () => {
+    expect(parsePaymentOptions('all')).toEqual(PAYMENT_OPTIONS.map((o) => o.key));
+  });
+
+  it('throws on an unknown key with the valid list in the message', () => {
+    expect(() => parsePaymentOptions('bogus')).toThrow(/Unknown payment option "bogus"\. Valid: /);
+  });
+});
+
+describe('rankQuickCandidates', () => {
+  const mk = (overrides: any) => ({
+    propertyId: '1', pbl: true, mode: 'Test', gateway: 'DLocal', optionCount: 0, ...overrides,
+  });
+
+  it('drops pbl:false and mode:"Live"', () => {
+    const props = [
+      mk({ propertyId: 'a', pbl: false }),
+      mk({ propertyId: 'b', mode: 'Live' }),
+      mk({ propertyId: 'c' }),
+    ];
+    expect(rankQuickCandidates(props).map((p: any) => p.propertyId)).toEqual(['c']);
+  });
+
+  it('orders by optionCount descending', () => {
+    const props = [mk({ propertyId: 'a', optionCount: 1 }), mk({ propertyId: 'b', optionCount: 3 })];
+    expect(rankQuickCandidates(props).map((p: any) => p.propertyId)).toEqual(['b', 'a']);
+  });
+
+  it('breaks optionCount ties in favor of Stripe Platform (CBPay)', () => {
+    const props = [
+      mk({ propertyId: 'a', optionCount: 2, gateway: 'DLocal' }),
+      mk({ propertyId: 'b', optionCount: 2, gateway: 'Stripe Platform (CBPay)' }),
+    ];
+    expect(rankQuickCandidates(props).map((p: any) => p.propertyId)).toEqual(['b', 'a']);
+  });
+
+  it('is stable for remaining ties', () => {
+    const props = [mk({ propertyId: 'a', optionCount: 1 }), mk({ propertyId: 'b', optionCount: 1 })];
+    expect(rankQuickCandidates(props).map((p: any) => p.propertyId)).toEqual(['a', 'b']);
+  });
+});
+
+describe('planOptionCover', () => {
+  const mk = (id: string, opts: Record<string, boolean>, gateway = 'DLocal') => ({
+    propertyId: id,
+    pbl: true,
+    mode: 'Test',
+    gateway,
+    paymentOptions: opts,
+    optionCount: Object.values(opts).filter(Boolean).length,
+  });
+
+  it('a property with all requested options yields a one-entry plan', () => {
+    const props = [mk('a', { wallets: true, paypal: true })];
+    const { plan, uncovered } = planOptionCover(props, ['wallets', 'paypal']);
+    expect(plan).toEqual([{ property: props[0], options: ['wallets', 'paypal'] }]);
+    expect(uncovered).toEqual([]);
+  });
+
+  it('two properties each with half the options yield two entries', () => {
+    const a = mk('a', { wallets: true, paypal: true, affirm: false, 'bank-transfer': false });
+    const b = mk('b', { wallets: false, paypal: false, affirm: true, 'bank-transfer': true });
+    const { plan, uncovered } = planOptionCover([a, b], ['wallets', 'paypal', 'affirm', 'bank-transfer']);
+    expect(plan).toEqual([
+      { property: a, options: ['wallets', 'paypal'] },
+      { property: b, options: ['affirm', 'bank-transfer'] },
+    ]);
+    expect(uncovered).toEqual([]);
+  });
+
+  it('a requested option nobody has lands in uncovered', () => {
+    const a = mk('a', { wallets: true, paypal: false });
+    const { plan, uncovered } = planOptionCover([a], ['wallets', 'paypal']);
+    expect(plan).toEqual([{ property: a, options: ['wallets'] }]);
+    expect(uncovered).toEqual(['paypal']);
+  });
+
+  it('onePerOption yields one entry per requested option', () => {
+    const a = mk('a', { wallets: true, paypal: true });
+    const { plan, uncovered } = planOptionCover([a], ['wallets', 'paypal'], { onePerOption: true });
+    expect(plan).toEqual([
+      { property: a, options: ['wallets'] },
+      { property: a, options: ['paypal'] },
+    ]);
+    expect(uncovered).toEqual([]);
+  });
+});
