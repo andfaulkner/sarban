@@ -1151,6 +1151,12 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
+  it("run-chain unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_RUN_CHAIN_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
   it("view-mode (sort/group) persistence unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_VIEW_MODE_TESTS]);
