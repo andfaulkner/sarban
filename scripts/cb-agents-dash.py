@@ -492,9 +492,11 @@ TIER_GLYPH_BLANK = "  "
 
 
 def tier_glyph(row, hidden=None):
-    """🔥 / 📌 / 2 blank cells for a row's importance tier; blank when the Pin column is hidden."""
+    """🚨 / 🔥 / 📌 / 2 blank cells for a row's importance tier; blank when the Pin column is hidden."""
     if hidden and "pin" in hidden:
         return TIER_GLYPH_BLANK
+    if row.get("active"):
+        return "🚨"
     if row.get("current"):
         return "🔥"
     if row.get("pinned"):
@@ -506,6 +508,15 @@ def read_current(jobs_dir):
     """Ids in current.json under jobs_dir; [] when missing or corrupt."""
     try:
         with open(jobs_dir / "current.json") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def read_active(jobs_dir):
+    """Ids in active.json under jobs_dir; [] when missing or corrupt."""
+    try:
+        with open(jobs_dir / "active.json") as f:
             return json.load(f)
     except (json.JSONDecodeError, OSError):
         return []
