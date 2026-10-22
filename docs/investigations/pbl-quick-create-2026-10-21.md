@@ -1,0 +1,263 @@
+# PBL quick create - plan
+
+Date: 2026-10-21. No Jira ticket. Chain: `docs/prompts/pbl-quick-create-2026-10-21-prompt.md`.
+
+## Goal
+
+Make `./cb create-pbl` able to create a Pay By Link with no questions asked, on stage or prod,
+on a property that offers as many guest payment options as possible, and print the PBL URL.
+Add a mode that takes a list of payment options to test and creates the PBL (or PBLs) that
+cover them. Expose "quick create stage PBL" and "quick create prod PBL" in the `./cb` menu.
+
+Nobody cares which property gets used. Test-mode properties only.
+
+## Existing tooling (do not rebuild)
+
+| Piece | File | Notes |
+|---|---|---|
+| PBL script | `scripts/staging/create-pay-by-link.js` | wizard + CLI mode, `./cb create-pbl` runs it |
+| Property catalog | `tests/mock-data/example-hotels.csv` via `loadProperties({ pblOnly, env })` in `scripts/staging/shared/property-selector.js` | already supports `env: "prod"`; does not yet expose the payment-option columns |
+| Gateway pre-flight | `scripts/staging/shared/gateway-check.js` | `apiHostFor` only knows stage hosts |
+| Reservations | `scripts/staging/shared/reservation-api.js` | `getReservations`, `getReservationDetail`, `createReservation`; `getRoomTypes` lives only inside `create-reservation.js` |
+| Chrome session | `scripts/staging/shared/chrome-api.js` | `fetchJson` (prompts for a tab / login when stdin is a TTY, throws otherwise), `getChromeTabUrls`, `openChromeTab` |
+| Session preflight | `scripts/staging/check-session.js --property ID [--domain D]` | used by `./cb chain` `preflight: staging=ID` |
+| Login helper | `scripts/staging/open-property.js --property-id ID [--env prod]` | logs Chrome into a property, skips if the session is live |
+| Menu | `cb` (`COMMANDS` array, `run_command` case, `show_help` `_row` list, `interactive_select` `_items` array, `check_setup` bypass list in `main`) | menu entries run a bare subcommand name through `run_command` |
+| Skill | `.claude/skills/create-pbl/SKILL.md` | the Bash sandbox cannot write under `.claude/skills`; edit it with the Edit tool |
+| Tests | `scripts/staging/__tests__/unit.test.ts`, vitest project `staging-tools` | `npx vitest run --project staging-tools` |
+
+The working tree already has uncommitted gateway-check work in `create-pay-by-link.js`,
+`shared/gateway-check.js`, `__tests__/unit.test.ts` and the skill. Build on it. Do not revert it.
+
+## Frozen design
+
+### Payment option keys
+
+Derived from the catalog CSV columns. Only a literal `TRUE` counts; `?`, blank and `FALSE` are
+false. Card payment is always available on a PBL page, so it is not an option key.
+
+| Key | CSV column |
+|---|---|
+| `wallets` | `Google / Apple Pay` |
+| `paypal` | `Paypal` |
+| `affirm` | `Affirm` |
+| `bank-transfer` | `Bank Transfer` |
+| `oxxo` | `OXXO` |
+| `co-badged` | `Co-badged cards` |
+
+`Terminal`, `Tap to Pay`, `Cash Drawer`, `AR Ledger`, `Billing Portal`, `Smart Policy` are not
+PBL guest-page payment methods and are not option keys.
+
+`loadProperties` gains a `paymentOptions` object on every property with those six keys as
+booleans, plus `optionCount` (number of true keys).
+
+### New module `scripts/staging/shared/pbl-quick.js` (pure, no Chrome, unit tested)
+
+- `PAYMENT_OPTIONS` - ordered list of the six keys with their CSV column names.
+- `parsePaymentOptions(text)` - comma/space separated, case-insensitive, trims, `all` expands to
+  all six, duplicates removed, unknown key throws `Unknown payment option "x". Valid: ...`.
+- `rankQuickCandidates(properties)` - keeps `pbl === true` and `mode !== "Live"`, sorts by
+  `optionCount` desc, then gateway `Stripe Platform (CBPay)` first, then stable CSV order.
+- `planOptionCover(properties, options, { onePerOption = false })` - returns
+  `{ plan: [{ property, options }], uncovered: [] }`. Default: greedy set cover (repeatedly pick
+  the candidate covering the most still-uncovered options, ties by `rankQuickCandidates` order).
+  `onePerOption`: one entry per requested option, each on the best-ranked property that has it.
+  Candidates come through `rankQuickCandidates` first.
+
+### Script changes `scripts/staging/create-pay-by-link.js`
+
+New flags:
+
+| Flag | Meaning |
+|---|---|
+| `--quick` | no prompts; pick property, reservation, amount, email automatically |
+| `--env stage\|prod` (default `stage`), `--prod` alias | which catalog rows and domains to use |
+| `--options a,b,c` or `--options all` | payment options to cover; implies `--quick` |
+| `--one-per-option` | with `--options`: one PBL per option instead of a minimal cover |
+| `--dry-run` | resolve everything and print the payload(s) but do not call `/connect/PayByLink/create` |
+| `--json` | stdout is JSON instead of bare URL lines |
+| `--open` | open the created PBL URL(s) in Chrome |
+
+Quick mode flow:
+
+1. `loadProperties({ pblOnly: true, env })` → `rankQuickCandidates`.
+2. Walk the ranked list. For each: `checkPblGateway`; skip when `ready === false`; stop at the
+   first that is ready or unknown. Give up after 5 checks with a clear error (exit 1).
+3. Make sure Chrome has a tab on the property's domain: if `getChromeTabUrls()` has none, run
+   `openChromeTab(property.url + "#/dashboard")`, wait up to 20 s polling every 2 s for the
+   tab to appear, then continue. `fetchJson` handles session expiry (TTY) or throws (non-TTY)
+   with the login URL. Never add an interactive prompt to quick mode.
+4. `getReservations(domain, propertyId, { pageSize: 20 })`; walk at most 5 rows calling
+   `getReservationDetail`; use the first with ≥1 room and matching `propertyId`.
+   If none: `getRoomTypes` (move it from `create-reservation.js` to
+   `shared/reservation-api.js` and export it; `create-reservation.js` imports it from there),
+   `createReservation` with the first room type, check-in tomorrow, check-out +2 days, random
+   guest from `randomGuestName()`, then re-fetch the detail for the room id.
+5. Amount: `--amount` or `10`. Email: `--email` or `randomGuestName().email`. Other existing
+   flags (`--expires-after`, `--description`, `--auth-payment`, `--smart-policy`, `--folio-id`,
+   `--inventory-type`) keep working in quick mode.
+6. Create. Output (stdout): the PBL URL on one line. With `--json`: the `data` object. stderr
+   keeps the existing human summary (`displayResult` without the "Open in Chrome?" question).
+   With `--open`: `open -a "Google Chrome" <url>` (xdg-open fallback), no prompt.
+
+Options mode (`--options`): same as quick mode, but the property set comes from
+`planOptionCover`. One PBL per plan entry. stdout: one line per PBL,
+`<options joined by comma>\t<url>`; `--json`: array of
+`{ propertyId, propertyName, env, domain, options, id, url }`. `uncovered` options are listed on
+stderr as `No catalog property offers: x, y`. Exit 0 when at least one PBL was created, exit 2
+when nothing could be created.
+
+Wizard mode: add a first question before property selection:
+
+```
+  1) Full wizard (choose property, reservation, amount)
+  2) Quick create on stage
+  3) Quick create on prod
+  4) Choose payment options to test
+```
+
+4 asks for the environment (stage/prod) and then a multi-select of the six option keys, then
+runs the options flow. 2 and 3 run quick mode. Menu text is free, the behaviour is frozen.
+
+Prod: `ensureGatewayReady` must work for prod domains. `apiHostFor` maps
+`hotels.cloudbeds.com` → `api.us1.cloudbeds.com` and `us2.cloudbeds.com` →
+`api.us2.cloudbeds.com` (hypothesis: verify with curl in step 1; if the real host differs, use the
+real one and record it here). The default domain in CLI mode when the property is not in the
+catalog stays `hotels.cloudbeds-stage.com` for stage and becomes `hotels.cloudbeds.com` for prod.
+`check-session.js` already takes `--domain`.
+
+Help text (`--help`) documents every new flag with a quick example per mode.
+
+### `cb` changes
+
+- `COMMANDS`: add `create-pbl-quick-stage` and `create-pbl-quick-prod` rows (description,
+  script `staging/create-pay-by-link.js`).
+- `run_command` case: `create-pbl-quick-stage)` runs
+  `node "$SCRIPTS_DIR/staging/create-pay-by-link.js" --quick --env stage "$@"`, prod likewise.
+- `show_help` Staging block: two `_row` lines under `create-pbl`.
+- `interactive_select` `_items`: `"create-pbl-quick-stage|Quick create a Pay By Link on stage (prints the URL)|create-pbl-quick-stage|Staging"` and the prod twin.
+- `main` `check_setup` bypass list: add both names next to `create-pbl`.
+
+### Skill `.claude/skills/create-pbl/SKILL.md`
+
+Document `--quick`, `--env`/`--prod`, `--options`, `--one-per-option`, `--dry-run`, `--json`,
+`--open`, the option keys, and that quick mode prints the URL on stdout. Keep the existing
+sections. Use the Edit tool (sandboxed Bash cannot write there).
+
+### Tests (vitest project `staging-tools`, file `scripts/staging/__tests__/unit.test.ts`)
+
+1. `loadProperties()` rows carry `paymentOptions` with exactly the six keys as booleans and a
+   numeric `optionCount`; a row whose column is `?` or blank yields `false`.
+2. `loadProperties({ env: "prod" })` returns only `Prod` rows.
+3. `parsePaymentOptions`: `"PayPal, wallets"` → `["paypal", "wallets"]`; `"all"` → all six in
+   `PAYMENT_OPTIONS` order; `"bogus"` throws with the valid list in the message.
+4. `rankQuickCandidates`: drops `pbl: false` and `mode: "Live"`; orders by `optionCount` desc;
+   Stripe Platform wins a tie; stable otherwise.
+5. `planOptionCover`: a property with all requested options yields a one-entry plan; two
+   properties each with half yield two entries; a requested option nobody has lands in
+   `uncovered`; `onePerOption: true` yields one entry per option.
+6. `apiHostFor`: the two prod mappings above.
+7. Existing `script syntax` block: `cb` contains `create-pbl-quick-stage)` and
+   `create-pbl-quick-prod)`.
+
+### Verification commands
+
+```
+node --check scripts/staging/create-pay-by-link.js
+node --check scripts/staging/shared/pbl-quick.js
+bash -n cb
+npx vitest run --project staging-tools
+./cb create-pbl --help
+./cb help | grep -i quick
+```
+
+### Git
+
+Do not commit, stage, or switch branches. Leave the changes in the working tree on the current
+branch; Andrew reviews and commits. Do not use a worktree for the ai-workspace repo.
+
+## Chain launcher in `./cb agents` (step 4)
+
+Today the dashboard can start a single Claude job (`n`) or a Devin session (`N`) and can queue
+jobs behind each other (`A`, `C` chain editor), but a `./cb chain` prompt file can only be
+started from a terminal. Add a hotkey that picks a chain file and runs `scripts/claude-chain`
+on it, detached, so the steps show up as a chain accordion in the Jobs tab.
+
+Read `docs/reference/cb-agents-code-map.md` first; all code lives in `scripts/cb-agents-dash.py`
+and the tests in `tests/cb-agents/`.
+
+### Frozen design
+
+- **Hotkey `H`** on the Jobs tab (free today; `h`, `H` are unused in `_handle_key`). Also an
+  Actions-menu entry `("Run a chain file…", "H", "_action_run_chain", ())` placed right after
+  every `("New Claude job…", "n / Ctrl-N", ...)` entry in `job_action_entries` (both the
+  in-group and the plain variants, and the empty-table list at the end of that function).
+- **`list_chain_files(repo_root)`** - module-level pure function. Globs
+  `docs/prompts/**/*-prompt.md` under `repo_root` (same rule as `pick_chain_file` in
+  `scripts/claude-chain`; `chain-step-preamble.md` never matches because it has no `-prompt.md`
+  suffix). Returns a list of dicts `{"path": abs str, "rel": path relative to repo_root,
+  "title": first `# ` H1 text or the file name, "date": `yyyy-mm-dd` taken from a
+  `<date>-prompt.md` suffix or "", "steps": count of `-----[NEXT_PROMPT]-----` lines + 1}`,
+  sorted by date descending then rel ascending (undated files last).
+- **`chain_launch_cmd(repo_root, path, stop_on_fail=True)`** - returns the argv list
+  `[<repo_root>/scripts/claude-chain, <path>, "--stop-on-fail"]` (`--stop-on-fail` omitted when
+  the flag is false).
+- **`chain_launch_log(repo_root, path, now=None)`** - returns
+  `<repo_root>/tmp/chain-runs/logs/<file stem>-launch-<YYYYmmdd-HHMMSS>.log` (the same directory
+  `claude-chain` uses for Devin step logs). Creates the directory.
+- **`_action_run_chain(self)`** on the dashboard class:
+  1. `repo_root = os.getcwd()` (the dashboard always runs from the ai-workspace root; `_launch_job`
+     relies on the same).
+  2. `items = list_chain_files(repo_root)`; if empty, `self.flash_msg = "No chain files under docs/prompts/"` and return.
+  3. `choice = self._fuzzy_pick("Run a chain file", items, label, haystack)` where `label(it)` renders
+     `f"{it['date'] or '          '}  {it['title']}  ({it['steps']} steps)  {it['rel']}"` and
+     `haystack(it)` returns `f"{it['title']} {it['rel']}"`. Esc (None) returns silently.
+  4. `self._confirm(f"Run chain: {choice['title']}", [f"{choice['steps']} steps, --stop-on-fail", choice['rel']])`; False returns with no launch.
+  5. `subprocess.Popen(chain_launch_cmd(...), cwd=repo_root, stdin=subprocess.DEVNULL, stdout=<log file handle>, stderr=subprocess.STDOUT, start_new_session=True)`; on `OSError` flash `Chain launch failed: <err>` and return.
+  6. `self.flash_msg = f"Chain started: {choice['title']} → {rel log path}"`, then `self.reload()`.
+     The first step appears on the next poll; nothing else to do.
+- Key wiring: in `_handle_key` (Jobs tab) add `elif ch == ord("H"): self._action_run_chain()` next to the `n` branch at the `elif ch in (ord("n"), 14)` line near the `C` chain-editor branch.
+- Help overlay: in `HELP_JOBS_SECTIONS` "Manage jobs", add `("H", "Run a chain file: pick a docs/prompts/*-prompt.md and start ./cb chain --stop-on-fail on it, detached; its steps fold into one chain row")` right after the `("C", "Chain editor...")` line.
+
+### Tests (new file `tests/cb-agents/test_dash_run_chain.py`, wired into `tests/cb-agents/unit.test.ts`)
+
+Follow the shape of `tests/cb-agents/test_dash_actions_menu.py` (import the dash module via
+`importlib`, `unittest`, run directly). Cases:
+
+1. `list_chain_files` on a temp dir: two dated files and one undated, one with an H1 and one
+   without, one with two delimiters; asserts title fallback, date parse, step counts, sort order,
+   and that a `chain-step-preamble.md` placed beside them is not listed.
+2. `chain_launch_cmd` argv with and without `stop_on_fail`.
+3. `chain_launch_log` path shape and that the logs directory is created.
+4. `_action_run_chain` with `_fuzzy_pick` returning an item, `_confirm` returning True, and
+   `subprocess.Popen` mocked: asserts argv, `cwd`, `stdin is DEVNULL`, `start_new_session=True`,
+   the log path, the flash message, and that `reload` was called.
+5. `_action_run_chain` when `_fuzzy_pick` returns None, and when `_confirm` returns False: no
+   `Popen`.
+6. `_action_run_chain` with no chain files: flash message, no picker.
+7. Key wiring and menu: `H` dispatches to `_action_run_chain` (inspect `_handle_key` source the
+   way `test_dash_actions_menu.py` checks key wiring) and `job_action_entries` contains
+   `"Run a chain file…"` for a plain job row and for the empty-table entries.
+
+`unit.test.ts`: add `const DASH_RUN_CHAIN_TESTS = join(__dirname, "test_dash_run_chain.py");`
+next to the other consts and an `it("run-chain unit tests pass", ...)` block identical in
+shape to the actions-menu one.
+
+### Docs
+
+- `docs/reference/cb-agents-code-map.md`: mention the `H` launcher and the
+  `tmp/chain-runs/logs/*-launch-*.log` location in the runtime-state paragraph.
+- `docs/todos/todo-agents-dashboard.md`: one `- [x]` line under "Done this session".
+
+### Verification commands
+
+```
+python3 tests/cb-agents/test_dash_run_chain.py
+python3 tests/cb-agents/test_dash_actions_menu.py
+npx vitest run --project cb-agents
+python3 scripts/cb-agents-dash.py --render --tab jobs | head -5
+```
+
+## Status
+
+(chain steps append dated status sections below)

@@ -217,7 +217,8 @@ class JiraEntriesTests(unittest.TestCase):
     def test_keys_cover_every_handled_action_key(self):
         source = inspect.getsource(dash.Dashboard._handle_jira_key)
         handled = set(re.findall(r'ord\("(.)"\)', source)) - self.NAV_KEYS
-        menu_keys = {e[1] for e in dash.jira_action_entries({"key": "PAYM-1"}, 0)}
+        menu_keys = {
+            k for e in dash.jira_action_entries({"key": "PAYM-1"}, 0) for k in e[1].split(" / ")}
         self.assertEqual(handled - menu_keys, set())
 
     def test_dot_key_opens_menu(self):

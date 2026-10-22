@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { join } from "path";
+import { PYTHON } from "../python-bin";
 
 const HOOKS = join(__dirname, "..", "..", "scripts", "hooks");
 const OPENER = join(HOOKS, "notification-open-job.sh");
@@ -19,7 +20,7 @@ describe("notification click → open job in a tab", () => {
 
   it("opener control flow (fake osascript): tab vs window, close, run-in-place", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [OPENER_TEST], { timeout: 60_000 });
+    const result = execaSync(PYTHON, [OPENER_TEST], { timeout: 60_000 });
     expect(result.stdout).toContain("ALL PASS");
   }, 70_000);
 });

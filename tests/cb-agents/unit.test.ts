@@ -2,6 +2,7 @@ import { describe, it, expect, beforeEach, afterEach } from "vitest";
 import { mkdirSync, mkdtempSync, writeFileSync, readFileSync, rmSync, existsSync } from "fs";
 import { join } from "path";
 import { tmpdir } from "os";
+import { PYTHON } from "../python-bin";
 
 const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
 const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
@@ -126,7 +127,7 @@ async function run(
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const { execaSync } = await import("execa");
   try {
-    const result = execaSync("python3", [CB_AGENTS_HELPER, ...args], {
+    const result = execaSync(PYTHON, [CB_AGENTS_HELPER, ...args], {
       env: {
         ...process.env,
         CB_AGENTS_JOBS_DIR: jobsDir,
@@ -175,7 +176,7 @@ describe("script syntax", () => {
 
   it("cb-agents-helper.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
-    execaSync("python3", ["-m", "py_compile", CB_AGENTS_HELPER]);
+    execaSync(PYTHON, ["-m", "py_compile", CB_AGENTS_HELPER]);
   });
 });
 
@@ -945,7 +946,7 @@ async function runDash(
   const { execaSync } = await import("execa");
   try {
     const result = execaSync(
-      "python3",
+      PYTHON,
       [CB_AGENTS_DASH, ...args],
       {
         env: {
@@ -976,355 +977,355 @@ async function runDash(
 describe("dash", () => {
   it("cb-agents-dash.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
-    execaSync("python3", ["-m", "py_compile", CB_AGENTS_DASH]);
+    execaSync(PYTHON, ["-m", "py_compile", CB_AGENTS_DASH]);
   });
 
   it("cursor navigation unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_NAV_TESTS]);
+    const result = execaSync(PYTHON, [DASH_NAV_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
 
   it("tab strip focus unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_TAB_FOCUS_TESTS]);
+    const result = execaSync(PYTHON, [DASH_TAB_FOCUS_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
 
   it("menu navigation unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_MENU_NAV_TESTS]);
+    const result = execaSync(PYTHON, [DASH_MENU_NAV_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
 
   it("job group unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_GROUPS_TESTS]);
+    const result = execaSync(PYTHON, [DASH_GROUPS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("queued-after-job unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_QUEUE_TESTS]);
+    const result = execaSync(PYTHON, [DASH_QUEUE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("devin session unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_DEVIN_TESTS]);
+    const result = execaSync(PYTHON, [DASH_DEVIN_TESTS]);
     expect(result.stderr).toContain("OK");
   }, 30_000);
 
   it("devin CLI subcommand unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [CLI_DEVIN_TESTS]);
+    const result = execaSync(PYTHON, [CLI_DEVIN_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("devin needs-input detection unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_DEVIN_INPUT_TESTS]);
+    const result = execaSync(PYTHON, [DASH_DEVIN_INPUT_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("devin prompt wrapping unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DEVIN_PROMPT_WRAP_TESTS]);
+    const result = execaSync(PYTHON, [DEVIN_PROMPT_WRAP_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("rate-limit segment unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_RATE_TESTS]);
+    const result = execaSync(PYTHON, [DASH_RATE_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
 
   it("effort segment unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_EFFORT_TESTS]);
+    const result = execaSync(PYTHON, [DASH_EFFORT_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
 
   it("job model override unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_JOB_MODEL_OVERRIDE_TESTS]);
+    const result = execaSync(PYTHON, [DASH_JOB_MODEL_OVERRIDE_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
 
   it("auto-refresh unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_REFRESH_TESTS]);
+    const result = execaSync(PYTHON, [DASH_REFRESH_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
 
   it("activity tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_ACTIVITY_TESTS]);
+    const result = execaSync(PYTHON, [DASH_ACTIVITY_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("pause / resume unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_PAUSE_TESTS]);
+    const result = execaSync(PYTHON, [DASH_PAUSE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("done mark unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_DONE_TESTS]);
+    const result = execaSync(PYTHON, [DASH_DONE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("editor copy unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_EDITOR_COPY_TESTS]);
+    const result = execaSync(PYTHON, [DASH_EDITOR_COPY_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
 
   it("editor prompt history unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_EDITOR_HISTORY_TESTS]);
+    const result = execaSync(PYTHON, [DASH_EDITOR_HISTORY_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("editor vim mode unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_EDITOR_VIM_TESTS]);
+    const result = execaSync(PYTHON, [DASH_EDITOR_VIM_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("editor key-encoding unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_EDITOR_KEYS_TESTS]);
+    const result = execaSync(PYTHON, [DASH_EDITOR_KEYS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("editor unicode (emoji paste) unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_EDITOR_UNICODE_TESTS]);
+    const result = execaSync(PYTHON, [DASH_EDITOR_UNICODE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("editor flicker (single refresh per keystroke) unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_EDITOR_FLICKER_TESTS]);
+    const result = execaSync(PYTHON, [DASH_EDITOR_FLICKER_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("settings menu unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_SETTINGS_TESTS]);
+    const result = execaSync(PYTHON, [DASH_SETTINGS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("username setting unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_USERNAME_TESTS]);
+    const result = execaSync(PYTHON, [DASH_USERNAME_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("jira credentials setting unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_JIRA_CREDENTIALS_TESTS]);
+    const result = execaSync(PYTHON, [DASH_JIRA_CREDENTIALS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("group-by picker unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_GROUP_PICKER_TESTS]);
+    const result = execaSync(PYTHON, [DASH_GROUP_PICKER_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("actions menu unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_ACTIONS_MENU_TESTS]);
+    const result = execaSync(PYTHON, [DASH_ACTIONS_MENU_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("view-mode (sort/group) persistence unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_VIEW_MODE_TESTS]);
+    const result = execaSync(PYTHON, [DASH_VIEW_MODE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("PRs tab unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_PRS_TESTS]);
+    const result = execaSync(PYTHON, [DASH_PRS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Docker tab unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_DOCKER_TESTS]);
+    const result = execaSync(PYTHON, [DASH_DOCKER_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Docker data layer unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DOCKER_DATA_TESTS]);
+    const result = execaSync(PYTHON, [DOCKER_DATA_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("PRs tab Slack thread modal unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_SLACK_THREAD_TESTS]);
+    const result = execaSync(PYTHON, [DASH_SLACK_THREAD_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("PRs tab PR diff review modal unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_PR_DIFF_TESTS]);
+    const result = execaSync(PYTHON, [DASH_PR_DIFF_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jira client unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [JIRA_CLIENT_TESTS]);
+    const result = execaSync(PYTHON, [JIRA_CLIENT_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jira board unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [JIRA_BOARD_TESTS]);
+    const result = execaSync(PYTHON, [JIRA_BOARD_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("SGR mouse decoding unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_SGR_MOUSE_TESTS]);
+    const result = execaSync(PYTHON, [DASH_SGR_MOUSE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jira tab unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_JIRA_TESTS]);
+    const result = execaSync(PYTHON, [DASH_JIRA_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jira tab edit/comments unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_JIRA_EDIT_TESTS]);
+    const result = execaSync(PYTHON, [DASH_JIRA_EDIT_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jira transitions/assignee helper unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [JIRA_CHANGE_TESTS]);
+    const result = execaSync(PYTHON, [JIRA_CHANGE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jira tab transitions/assignee unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_JIRA_CHANGE_TESTS]);
+    const result = execaSync(PYTHON, [DASH_JIRA_CHANGE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jira tab modal unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_JIRA_MODAL_TESTS]);
+    const result = execaSync(PYTHON, [DASH_JIRA_MODAL_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jira tab jobs/PRs bridge unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_JIRA_LINKS_TESTS]);
+    const result = execaSync(PYTHON, [DASH_JIRA_LINKS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jira tab prioritise/board ergonomics unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_JIRA_BOARD_TESTS]);
+    const result = execaSync(PYTHON, [DASH_JIRA_BOARD_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jira tab ticket group unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_JIRA_GROUPS_TESTS]);
+    const result = execaSync(PYTHON, [DASH_JIRA_GROUPS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("PR links unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_PR_LINKS_TESTS]);
+    const result = execaSync(PYTHON, [DASH_PR_LINKS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("Jobs-tab PR review/fix action unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_JOB_PR_ACTIONS_TESTS]);
+    const result = execaSync(PYTHON, [DASH_JOB_PR_ACTIONS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("PR link sources and Jira bridge unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_PR_LINKS_SOURCES_TESTS]);
+    const result = execaSync(PYTHON, [DASH_PR_LINKS_SOURCES_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("full-name wrap (w) and group-picker name block unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_FULL_NAME_TESTS]);
+    const result = execaSync(PYTHON, [DASH_FULL_NAME_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("original-prompt view (i) and name-column setting unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_NAME_DISPLAY_TESTS]);
+    const result = execaSync(PYTHON, [DASH_NAME_DISPLAY_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("search -term exclusion unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_SEARCH_TESTS]);
+    const result = execaSync(PYTHON, [DASH_SEARCH_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("help overlay / search unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_HELP_SEARCH_TESTS]);
+    const result = execaSync(PYTHON, [DASH_HELP_SEARCH_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("doctor PR-link checks, cache pruning and pr-for tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [CLI_DOCTOR_PRS_TESTS]);
+    const result = execaSync(PYTHON, [CLI_DOCTOR_PRS_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("CLI doctor Jira checks and link/unlink/jira-for unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [CLI_DOCTOR_JIRA_TESTS]);
+    const result = execaSync(PYTHON, [CLI_DOCTOR_JIRA_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("PR state (checks column, fix job) unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_PR_STATE_TESTS]);
+    const result = execaSync(PYTHON, [DASH_PR_STATE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("PR grouping, pr: filter and prs sort unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DASH_PR_GROUPING_TESTS]);
+    const result = execaSync(PYTHON, [DASH_PR_GROUPING_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
   it("cb-agents-devin-statusline.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
-    execaSync("python3", ["-m", "py_compile", DEVIN_STATUSLINE]);
+    execaSync(PYTHON, ["-m", "py_compile", DEVIN_STATUSLINE]);
   });
 
   it("devin statusline unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [DEVIN_STATUSLINE_TESTS]);
+    const result = execaSync(PYTHON, [DEVIN_STATUSLINE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
@@ -1639,7 +1640,7 @@ describe("dash", () => {
 describe("dash navigation", () => {
   it("Enter/→ dispatches to _enter_job", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1659,7 +1660,7 @@ for i, line in enumerate(lines):
 
   it("_enter_job opens jobs in Claude (attach hand-off), not the peek viewer", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1673,7 +1674,7 @@ print(src)
 
   it("v key opens the transcript peek viewer", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1690,7 +1691,7 @@ for i, line in enumerate(lines):
 
   it("viewer handles ← as back-to-list (KEY_LEFT returns from _view_thread)", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1704,7 +1705,7 @@ print("LEFT_ARROW_RETURNS=" + str(has_left_return))
 
   it("viewer i/Enter opens Claude via _open_in_claude hand-off", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1727,7 +1728,7 @@ for i, line in enumerate(lines):
 describe("dash mouse and new actions", () => {
   it("n and p keys dispatch to new-job and pin actions; KEY_MOUSE is handled", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1744,7 +1745,7 @@ print("MOUSE=" + str('KEY_MOUSE' in src and '_handle_mouse' in src))
 
   it("hotkey map: Ctrl-R renames, plain r refreshes, t pins (tag removed)", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect, re
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1774,7 +1775,7 @@ print("NO_CTRL_A=" + str(re.search(r"ch == 1\\b", src) is None and "Ctrl-A=all" 
 
   it("Ctrl-C: raw ETX raises KeyboardInterrupt; main reinstalls SIGINT and exits 130", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect, types
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1818,7 +1819,7 @@ print("LOOPS_USE_GETCH=" + str(loops >= 4 and direct == 1))  # the 1 is inside _
 
   it("Ctrl-C on a real pty asks before quitting even when SIGINT was inherited ignored", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import os, pty, select, signal, subprocess, sys, time, threading
 try:
     m, s = pty.openpty()
@@ -1880,7 +1881,7 @@ print("RC=" + str(rc))
 
   it("decode_csi_key: Ctrl+letter from CSI-u / modifyOtherKeys → control byte", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1905,7 +1906,7 @@ print("CTRL_SHIFT_R=" + str(D("[114;6u")))      # ctrl+shift still has ctrl bit
 
   it("decode_ctrl_alt_key: Ctrl+Alt+letter from ESC-prefixed byte / CSI-u / modifyOtherKeys → control byte", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1934,7 +1935,7 @@ print("EMPTY=" + repr(D("")))
 
   it("_handle_key: Shift-N as CSI-u / modifyOtherKeys opens the new-job editor", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import curses, importlib.util, types
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -1948,6 +1949,7 @@ def make(escape_seq=""):
     d._cursor_row_id = types.MethodType(mod.Dashboard._cursor_row_id, d)
     d._read_escape_seq = lambda: escape_seq
     d._action_new_job = lambda: calls.append("new_job")
+    d._action_new_devin = lambda: calls.append("new_devin")
     d.decode_csi_key = mod.Dashboard.decode_csi_key
     d.decode_shifted_key = mod.Dashboard.decode_shifted_key
     d.decode_ctrl_alt_key = mod.Dashboard.decode_ctrl_alt_key
@@ -1961,11 +1963,11 @@ def make(escape_seq=""):
 for name, seq in (("CSIU_UPPER", "[78;2u"), ("CSIU_LOWER", "[110;2u"), ("MODOTHER", "[27;2;78~")):
     d, calls = make(seq)
     d._handle_key(27)
-    print(name + "=" + str(calls == ["new_job"] and not d.flash_msg.startswith("Unrecognised")))
+    print(name + "=" + str(calls == ["new_devin"] and not d.flash_msg.startswith("Unrecognised")))
 
 d, calls = make()
 d._handle_key(ord("N"))
-print("RAW=" + str(calls == ["new_job"]))
+print("RAW=" + str(calls == ["new_devin"]))
 `]);
     expect(stdout).toContain("CSIU_UPPER=True");
     expect(stdout).toContain("CSIU_LOWER=True");
@@ -1975,7 +1977,7 @@ print("RAW=" + str(calls == ["new_job"]))
 
   it("_handle_key: Ctrl-R triggers rename as raw byte 18 AND via CSI-u escape", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import curses, importlib.util, types
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2062,7 +2064,7 @@ print("SHIFT_ARROW_CSI=" + str(r is True and calls == [("jump", mod.JUMP_ROWS)]
 
   it("sort_key_at_x maps header columns to sort modes", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2088,7 +2090,7 @@ print("HIT_TEST=" + str(ok))
 
   it("job rows align every field under its column header", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2121,7 +2123,7 @@ print("ROW=" + full)
 
   it("devin rows put the cloud glyph in the left margin without shifting columns", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2151,7 +2153,7 @@ print("F=" + str(mod.display_width("📌") == 2 and mod.display_width(G) == 2 an
 
   it("icon column: icon_cell normalises every palette emoji and default to 2 chars / 2 cells", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2184,7 +2186,7 @@ print("CLOUD=" + str(mod.icon_cell("\u2601" + VS) == "  "))
 
   it("tag icons persist as overrides and load back", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json, tempfile
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
@@ -2211,7 +2213,7 @@ print("NOTDICT=" + str(mod._load_tag_icons() == {}))
 
   it("icon column renders the tag icon and hides with the icon column", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2241,7 +2243,7 @@ print("GROUP=" + str(mod.format_row_plain(group, hidden={"done"}) == "   Today"
 
   it("icon column and tag-icon settings are wired into the dash", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2255,7 +2257,7 @@ print("SEGMENT=" + str(mod.HEADER_SEGMENTS[1] == ("I  ", None, "icon")))
 
   it("AIW (blue), PR (magenta) and C (black on white) categories have dedicated colours in dash and CLI list", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 for name, path in (("dash", "${CB_AGENTS_DASH}"), ("helper", "${CB_AGENTS_HELPER}")):
     spec = importlib.util.spec_from_file_location(name, path)
@@ -2286,7 +2288,7 @@ for name, path in (("dash", "${CB_AGENTS_DASH}"), ("helper", "${CB_AGENTS_HELPER
 
   it("Mem column: rows carry worker RSS from a mem map, '-' when no worker", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2316,7 +2318,7 @@ print("FMT_NONE=" + mod.format_mem_short(None))
 
   it("_on_mouse: header click changes sort, row click opens the job", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types, curses
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2375,7 +2377,7 @@ print("CURSOR=" + str(fake.cursor))
     makeJob("pinme111", { name: "Pin me" });
     writePins([]);
 
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types, json
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
@@ -2421,7 +2423,7 @@ print("PINS_AFTER=" + json.dumps(json.load(open('${jobsDir}/pins.json'))))
     makeJob("tier0001", { name: "Tier me" });
     writePins([]);
 
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types, json, inspect
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
@@ -2477,7 +2479,7 @@ fake._action_tier(-1); print("DN3 " + state() + " | " + fake.flash_msg)
 
   it("z opens a navigable zombie sub-view: oldest-first rows, K/x act, Esc/z/q leave", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types, inspect, curses
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2569,7 +2571,7 @@ print("NO_RM=" + str('"rm"' not in src and "subprocess" not in src))
 
   it("? help overlay scrolls when the terminal is too short", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, curses
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2648,7 +2650,7 @@ print("Q_KEYS_LEFT=" + str(len(d.keys)))
 
   it("_action_new_job: single prompt step; [CAT] prefix sets category; direct claude --bg launch", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2688,7 +2690,7 @@ print("SPLIT_NOT_CAT=" + repr(f("[1/3] chain step")))
     const { execaSync } = await import("execa");
     makeJob("older001", { name: "Older job", createdAt: "2026-01-01T00:00:00Z" });
     writePins([]);
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json, os, types
 from pathlib import Path
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
@@ -2746,7 +2748,7 @@ print("SIDECAR_CAT=" + sc.get("newjob01", {}).get("category", ""))
 
   it("name_from_prompt: first line, collapsed whitespace, word-boundary truncation", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2773,7 +2775,7 @@ print("EMPTY=" + repr(f("   \\n  ")))
 
   it("editor cursor movement: chars, words, and line start/end", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -2853,7 +2855,7 @@ def esc(*bytes_): return [ESC, *bytes_, -1]
 
   it("editor: alt-backspace (ESC DEL / ESC ^H / translated backspace) and Ctrl-W delete a word", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+    const { stdout } = execaSync(PYTHON, ["-c", EDITOR_DRIVER + `
 import curses
 print("ESC_DEL=" + repr(run_editor(typed("hello big world") + esc(0x7f) + [13])[0]))
 print("ESC_BS=" + repr(run_editor(typed("hello big world") + esc(0x08) + [13])[0]))
@@ -2879,7 +2881,7 @@ print("DELETE_WORD_FN=" + repr(mod.delete_word_left("one two  ", 9)))
 
   it("editor: cmd-←/→ (CSI 1;9D/C) and raw Home/End go to line start/end; alt keeps word moves", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+    const { stdout } = execaSync(PYTHON, ["-c", EDITOR_DRIVER + `
 # Type "abc def", jump to line start, insert "X", jump to end, insert "Y".
 def probe(start_seq, end_seq):
     keys = typed("abc def") + esc(*start_seq) + typed("X") + esc(*end_seq) + typed("Y") + [13]
@@ -2904,7 +2906,7 @@ print("META_B=" + repr(run_editor(typed("abc def") + esc(ord("b")) + typed("X") 
 
   it("editor: Shift-Enter (CSI u / xterm / ESC CR), Alt-Enter and Ctrl-N insert newlines; Enter submits", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+    const { stdout } = execaSync(PYTHON, ["-c", EDITOR_DRIVER + `
 def nl(seq_keys):
     return run_editor(typed("one") + seq_keys + typed("two") + [13])[0]
 print("CSI_U=" + repr(nl(esc(*b"[13;2u"))))
@@ -2925,7 +2927,7 @@ print("SINGLE_LINE=" + repr(run_editor(typed("one") + esc(*b"[13;2u") + typed("t
 
   it("editor: long lines soft-wrap at the box width and ↑/↓ move by visual row", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+    const { stdout } = execaSync(PYTHON, ["-c", EDITOR_DRIVER + `
 import curses
 buf = "the quick brown fox jumps" + chr(10) + "x" * 12 + chr(10) + "end"
 segs = mod.wrap_segments(buf, 10)
@@ -2979,7 +2981,7 @@ print("EDIT_DOWN=" + repr(out))
 
   it("editor: /slash autocompletion — discovery, matching, Tab/Enter accept, Esc hides", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", EDITOR_DRIVER + `
+    const { stdout } = execaSync(PYTHON, ["-c", EDITOR_DRIVER + `
 import curses, json, os, tempfile
 from pathlib import Path
 
@@ -3107,7 +3109,7 @@ describe("dash hand-off to claude", () => {
     writeFileSync(resumeFile, "");
     const testCwd = fixtureDir;
 
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -3144,7 +3146,7 @@ print("HANDOFF=" + str(fake.handoff_exit))
     const resumeFile = join(fixtureDir, "resume2.sh");
     writeFileSync(resumeFile, "");
 
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, types
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -3313,7 +3315,7 @@ describe("claude-chain category", () => {
 describe("dash image attachments", () => {
   const pyDash = async (body: string): Promise<string> => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect, json, os
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -3400,7 +3402,7 @@ print("HELP" if any(k.startswith("Ctrl-V") for _, keys in mod.Dashboard.HELP_SEC
 describe("dash chain expansion persistence", () => {
   const pyDash = async (body: string): Promise<string> => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json, os, tempfile, pathlib
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -3543,7 +3545,7 @@ print("MERGED=" + json.dumps(json.load(open(tmp)), sort_keys=True))
 describe("dash chain tier inheritance", () => {
   const pyDash = async (body: string): Promise<Record<string, string>> => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json, pathlib, tempfile
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -3602,7 +3604,7 @@ ${body}
 
   it("prepare_rows puts a new chain step on its chain's tier", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -3726,7 +3728,7 @@ print("CHAIN_PINNED=" + str(d.rows[[i for i, r in enumerate(d.rows)
 describe("dash refresh hotkey", () => {
   const pyDash = async (body: string): Promise<string> => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, inspect, types
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -3815,7 +3817,7 @@ describe("dash chain header glyph", () => {
     makeJob("c0000001", { name: "Alpha [1/2] one" });
     makeJob("c0000002", { name: "Alpha [2/2] two" });
     makeJob("d0000001", { name: "Plain job" });
-    const { stdout } = execaSync("python3", [CB_AGENTS_DASH, "--render", "--expand-chains"], {
+    const { stdout } = execaSync(PYTHON, [CB_AGENTS_DASH, "--render", "--expand-chains"], {
       env: { ...process.env, HOME: jobsDir, CB_AGENTS_JOBS_DIR: jobsDir, CB_AGENTS_SIDECAR: sidecarPath },
     });
     const lines = stdout.split("\n");
@@ -3832,7 +3834,7 @@ describe("dash chain header glyph", () => {
 
   it("chain glyphs use text presentation (no VS16) so wcwidth matches the terminal", async () => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -3847,7 +3849,7 @@ print("OK=" + str(all("\\ufe0f" not in g for g in gs) and mod.display_width(mod.
 describe("dash chain rename", () => {
   const pyDash = async (body: string): Promise<Record<string, string>> => {
     const { execaSync } = await import("execa");
-    const { stdout } = execaSync("python3", ["-c", `
+    const { stdout } = execaSync(PYTHON, ["-c", `
 import importlib.util, json, os, tempfile, pathlib
 spec = importlib.util.spec_from_file_location('dash', '${CB_AGENTS_DASH}')
 mod = importlib.util.module_from_spec(spec)
@@ -3991,7 +3993,7 @@ describe("dash --open launch (notification click path)", () => {
     writeFileSync(resumeFile, "");
     let exitCode = 0;
     try {
-      execaSync("python3", [
+      execaSync(PYTHON, [
         CB_AGENTS_DASH, "--open", "e0000001", "--resume-file", resumeFile,
         "--jobs-dir", jobsDir, "--sidecar", sidecarPath,
       ], { stdin: "ignore" });
@@ -4013,7 +4015,7 @@ describe("dash --open launch (notification click path)", () => {
     let exitCode = 0;
     let stderr = "";
     try {
-      execaSync("python3", [
+      execaSync(PYTHON, [
         CB_AGENTS_DASH, "--open", "nope0000", "--resume-file", resumeFile,
         "--jobs-dir", jobsDir, "--sidecar", sidecarPath,
       ], { stdin: "ignore" });

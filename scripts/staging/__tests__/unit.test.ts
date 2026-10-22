@@ -459,3 +459,58 @@ describe('script syntax', () => {
     expect(cb).not.toContain('create-reservation.mjs');
   });
 });
+
+// ---------------------------------------------------------------------------
+// gateway-check.js
+// ---------------------------------------------------------------------------
+
+import { apiHostFor, isProcessorReadyForPbl, summarizeProcessors, checkPblGateway } from '../shared/gateway-check.js';
+
+describe('gateway-check', () => {
+  const carrotFarm = {
+    name: 'StripePlatformGateway',
+    enabled: true,
+    status: 'INCOMPLETE',
+    gatewayOptions: { data: { verificationInfo: { status: { chargesEnabled: false } } } },
+  };
+
+  it('maps domains to API hosts', () => {
+    expect(apiHostFor('us2.cloudbeds-stage.com')).toBe('api.us2.cloudbeds-stage.com');
+    expect(apiHostFor('hotels.cloudbeds-stage.com')).toBe('api.us1.cloudbeds-stage.com');
+  });
+
+  it('isProcessorReadyForPbl', () => {
+    expect(isProcessorReadyForPbl({ name: 'DLocalGateway', enabled: true, status: 'VERIFIED' })).toBe(true);
+    expect(isProcessorReadyForPbl(carrotFarm)).toBe(false);
+    const chargesOn = { ...carrotFarm, gatewayOptions: { data: { verificationInfo: { status: { chargesEnabled: true } } } } };
+    expect(isProcessorReadyForPbl(chargesOn)).toBe(true);
+    expect(isProcessorReadyForPbl({ name: 'PayPalGateway', enabled: true, status: 'VERIFIED' })).toBe(false);
+    expect(isProcessorReadyForPbl({ name: 'DLocalGateway', enabled: false, status: 'VERIFIED' })).toBe(false);
+    expect(isProcessorReadyForPbl(undefined)).toBe(false);
+  });
+
+  it('summarizeProcessors', () => {
+    expect(summarizeProcessors({ processor: [] })).toBe('(no processors)');
+    expect(summarizeProcessors({ processor: [carrotFarm] })).toBe('StripePlatformGateway:INCOMPLETE (charges disabled)');
+  });
+
+  it('checkPblGateway reports not ready for an unverified gateway', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue({ ok: true, json: async () => ({ processor: [carrotFarm] }) }));
+    try {
+      const result = await checkPblGateway('us2.cloudbeds-stage.com', '8950676568145972');
+      expect(result.ready).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('checkPblGateway returns unknown on network error', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('boom')));
+    try {
+      const result = await checkPblGateway('us2.cloudbeds-stage.com', '1');
+      expect(result).toEqual({ ready: null, summary: 'boom' });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+});
