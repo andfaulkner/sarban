@@ -5,8 +5,15 @@
 
 export const PBL_PROCESSORS = ["DLocalGateway", "StripePlatformGateway", "StripeConnectGateway"];
 
+/**
+ * Maps an MFD domain to the payments-configuration API host that serves it.
+ * Covers both stage (`*-stage.com`) and prod (`cloudbeds.com`) domains.
+ */
 export function apiHostFor(domain) {
-  return domain.startsWith("us2.") ? "api.us2.cloudbeds-stage.com" : "api.us1.cloudbeds-stage.com";
+  const isStage = domain.includes("-stage.com");
+  const isUs2 = domain.startsWith("us2.");
+  if (isStage) return isUs2 ? "api.us2.cloudbeds-stage.com" : "api.us1.cloudbeds-stage.com";
+  return isUs2 ? "api.us2.cloudbeds.com" : "api.us1.cloudbeds.com";
 }
 
 export function isProcessorReadyForPbl(processor) {
