@@ -16096,6 +16096,20 @@ class Dashboard:
             [f"{choice['steps']} steps, --stop-on-fail", choice["rel"]],
         ):
             return
+        try:
+            result = subprocess.run(
+                ["pgrep", "-f", choice["path"]],
+                capture_output=True, timeout=5,
+            )
+            if result.returncode == 0:
+                if not self._confirm(
+                    "Chain already running",
+                    [f"A process matching {choice['rel']} is already running.",
+                     "Launch another? This risks corrupted chain state."],
+                ):
+                    return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
         log_path = chain_launch_log(repo_root, choice["path"])
         cmd = chain_launch_cmd(repo_root, choice["path"])
         try:
