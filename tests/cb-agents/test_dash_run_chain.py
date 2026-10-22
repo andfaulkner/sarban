@@ -116,7 +116,9 @@ class ActionRunChainTests(unittest.TestCase):
         d._fuzzy_pick = mock.Mock(return_value=items[0])
         d._confirm = mock.Mock(return_value=True)
         d.reload = mock.Mock()
+        no_match = mock.Mock(returncode=1)
         with mock.patch.object(dash.os, "getcwd", return_value=str(self.root)), \
+                mock.patch.object(dash.subprocess, "run", return_value=no_match), \
                 mock.patch.object(dash.subprocess, "Popen") as popen:
             d._action_run_chain()
 
