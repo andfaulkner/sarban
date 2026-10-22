@@ -23,6 +23,7 @@ Inspired by https://herdr.dev/ comparison (2026-10-22).
 - [ ] Lightweight daemon - a small supervisor (`cb agents daemon`) that owns the queue, runs babysit-pr polling, and fires notifications without tying up a Claude session. Survives terminal close.
 - [ ] Blocked-job surfacing - when a job is waiting for user input (permission prompt, clarifying question), bubble it to the top with distinct visual treatment
 - [ ] Mouse support - clickable rows, tabs, and scroll in the TUI. Not pane splitting, just basic navigation.
+- [ ] Token burn rate - show tokens/min per job in the Jobs tab to spot runaway agents before they eat the quota
 - [ ] Generic agent launch - `./cb bg --cmd "aider ..."` to track any agent CLI in the dashboard, not just Claude and Devin
 
 ### Medium value, more work
