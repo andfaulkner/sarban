@@ -2274,6 +2274,8 @@ def jira_group_of(groups):
 
 
 def pin_tier(pins, key):
+    if key in (pins.get("active") or []):
+        return 3
     if key in (pins.get("current") or []):
         return 2
     return 1 if key in (pins.get("pinned") or []) else 0
@@ -2281,7 +2283,7 @@ def pin_tier(pins, key):
 
 def prune_jira_pins(pins, cache, now, days=JIRA_PINS_PRUNE_DAYS):
     now = _now_value(now)
-    lists = ("pinned", "current", "watched")
+    lists = ("pinned", "current", "active", "watched")
     out = {name: list(pins.get(name) or []) for name in lists}
     seen = dict(pins.get("seen") or {})
     issues = (cache or {}).get("issues") or {}

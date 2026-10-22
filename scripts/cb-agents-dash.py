@@ -10208,10 +10208,12 @@ class Dashboard:
     def _jira_pin_tier(self, key):
         return _jira.pin_tier(self.jira.pins, key)
 
-    def _commit_jira_pins(self, pinned, current):
+    def _commit_jira_pins(self, pinned, current, active=None):
         keep = self._jira_cursor_key()
         pins = dict(self.jira.pins)
-        pins["pinned"], pins["current"] = pinned, current
+        if active is None:
+            active = pins.get("active") or []
+        pins["pinned"], pins["current"], pins["active"] = pinned, current, active
         self.jira.pins = pins
         _jira.save_jira_pins(self.jobs_dir, pins)
         self.selected.clear()
@@ -10234,6 +10236,30 @@ class Dashboard:
             self.flash_msg = f"Marked {on} as current"
         else:
             self.flash_msg = f"Unmarked {off} current"
+
+    def _action_jira_active(self):
+        targets = self._jira_target_keys()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        active, on, off = self._toggle_urls(
+            self.jira.pins.get("active") or [], targets
+        )
+        pinned = list(self.jira.pins["pinned"])
+        current = list(self.jira.pins["current"])
+        for key in targets:
+            if key in active:
+                if key not in pinned:
+                    pinned.append(key)
+                if key not in current:
+                    current.append(key)
+        self._commit_jira_pins(pinned, current, active)
+        if on and off:
+            self.flash_msg = f"Marked {on} active, unmarked {off}"
+        elif on:
+            self.flash_msg = f"Marked {on} as active"
+        else:
+            self.flash_msg = f"Unmarked {off} active"
 
     def _action_jira_pin(self):
         targets = self._jira_target_keys()
