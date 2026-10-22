@@ -448,7 +448,7 @@ class BackgroundFetchTests(unittest.TestCase):
             self._run_fetch()
         d._poll_prs_fetch()
         self.assertEqual((d.pr_pinned, d.pr_current), ([live], []))
-        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([live], []))
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([live], [], []))
 
     def test_no_second_thread_while_in_flight(self):
         d = self.d
