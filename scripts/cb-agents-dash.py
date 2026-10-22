@@ -6687,14 +6687,14 @@ def _pr_job_row(url, e, source="manual"):
 
 
 def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=(),
-                  job_links=None, jobs_by_id=None, expanded_prs=(),
+                  active=(), job_links=None, jobs_by_id=None, expanded_prs=(),
                   job_sources=None, jira_keys=None):
     """
     Pinned section (when non-empty), then one section per PR kind. PRs with
     linked jobs carry job_count; expanded ones are followed by one
     ROW_PR_JOB child per job.
     """
-    pinned, current = set(pinned), set(current)
+    pinned, current, active = set(pinned), set(current), set(active)
     job_links = job_links or {}
     jobs_by_id = jobs_by_id or {}
     job_sources = job_sources or {}
