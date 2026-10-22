@@ -191,7 +191,11 @@ class PinTests(Base):
         self.assertEqual(keys_in(d, "progress")[:2], ["PAYM-3", "PAYM-5"])
         d.selected = {"PAYM-3", "PAYM-5"}
         d._handle_jira_key(ord("+"))
-        self.assertEqual(d.flash_msg, "Already current")
+        self.assertEqual(d.flash_msg, "Promoted 2 to active")
+        d.selected = {"PAYM-3", "PAYM-5"}
+        d._handle_jira_key(ord("+"))
+        self.assertEqual(d.flash_msg, "Already active")
+        d.selected = {"PAYM-3", "PAYM-5"}
         d._handle_jira_key(ord("c"))
         self.assertEqual(d.flash_msg, "Unmarked 2 current")
         d.selected = {"PAYM-2"}
