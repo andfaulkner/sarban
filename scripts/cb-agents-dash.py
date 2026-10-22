@@ -17633,12 +17633,13 @@ class Dashboard:
     def _action_tier(self, delta):
         """
         +/-: promote or demote the cursor/selected job(s) one importance
-        tier (standard → pinned → current, and back). A current job is
-        also kept pinned so demoting it lands on the pinned tier. A
+        tier (standard → pinned → current → active, and back). A current
+        job is also kept pinned, and an active job is also kept current
+        and pinned, so demoting it lands on the next tier down. A
         chain step (cursor or selected) always acts on its whole chain —
         chains move between tiers as a group, never one step at a time.
-        On a group header only the group's own current/pinned flags change;
-        member jobs are never touched.
+        On a group header only the group's own active/current/pinned
+        flags change; member jobs are never touched.
         """
         ids = [
             i for i in self._get_action_ids_wholechain()
@@ -17654,16 +17655,22 @@ class Dashboard:
         new_groups = None
         if group:
             top = self._group_tier(group)
-            target = max(0, min(2, top + delta))
+            target = max(0, min(3, top + delta))
             if target == top:
                 self.flash_msg = f"Already {self.TIER_NAMES[top]}"
                 return
             gid = group["group_id"]
-            drop = {"current", "pinned"} if target == 0 else (
-                {"current"} if target == 1 else set()
+            drop = (
+                {"active", "current", "pinned"} if target == 0 else
+                {"active", "current"} if target == 1 else
+                {"active"} if target == 2 else
+                set()
             )
-            flags = {"current": True, "pinned": True} if target == 2 else (
-                {"pinned": True} if target == 1 else {}
+            flags = (
+                {} if target == 0 else
+                {"pinned": True} if target == 1 else
+                {"current": True, "pinned": True} if target == 2 else
+                {"active": True, "current": True, "pinned": True}
             )
             new_groups = [
                 {**{k: v for k, v in g.items() if k not in drop}, **flags}
@@ -17677,24 +17684,29 @@ class Dashboard:
 
         pins = list(self.pins)
         current = list(self.current)
+        active = list(self.active)
         changed = Counter()
         for jid in () if group else ids:
             old = self._job_tier(jid)
-            new = max(0, min(2, old + delta))
+            new = max(0, min(3, old + delta))
             if new == old:
                 continue
             if new >= 1 and jid not in pins:
                 pins.append(jid)
             if new == 0 and jid in pins:
                 pins.remove(jid)
-            if new == 2 and jid not in current:
+            if new >= 2 and jid not in current:
                 current.append(jid)
             if new < 2 and jid in current:
                 current.remove(jid)
+            if new == 3 and jid not in active:
+                active.append(jid)
+            if new < 3 and jid in active:
+                active.remove(jid)
             changed[self.TIER_NAMES[new]] += 1
 
         if not group and not changed:
-            edge = "current" if delta > 0 else "standard"
+            edge = "active" if delta > 0 else "standard"
             self.flash_msg = f"Already {edge}"
             return
 
@@ -17702,10 +17714,11 @@ class Dashboard:
             with open(self.jobs_dir / "pins.json", "w") as f:
                 json.dump(pins, f)
             self._write_current(current)
+            self._write_active(active)
 
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self._apply_state(pins=pins, current=current, groups=new_groups)
+        self._apply_state(pins=pins, current=current, active=active, groups=new_groups)
         if keep_id:
             self._select_by_id(keep_id)
 
