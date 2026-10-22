@@ -16683,6 +16683,99 @@ class Dashboard:
         else:
             self.flash_msg = f"Unmarked {len(to_remove)} current task(s)"
 
+    def _action_active(self):
+        """!: toggle active (highest-priority) status on the cursor/selected
+        job(s). A chain step (cursor or selected) always acts on its whole
+        chain. A group header toggles the group's own active flag, not its
+        members. Marking a job active also keeps it current and pinned;
+        unmarking it only drops the active flag."""
+        ids = [
+            i for i in self._get_action_ids_wholechain()
+            if not i.startswith(("chain:", "group:", "jobgroup:"))
+        ]
+        if not ids:
+            self.flash_msg = "No jobs selected"
+            return
+
+        chain_steps = self._chain_label_for_ids(ids)
+
+        group = self._group_under_cursor()
+        new_groups = None
+        if group:
+            gid = group["group_id"]
+            turn_on = not any(
+                g.get("active") for g in self.groups if g["id"] == gid
+            )
+            if turn_on:
+                new_groups = [
+                    {**g, "active": True, "current": True, "pinned": True}
+                    if g["id"] == gid else g
+                    for g in self.groups
+                ]
+                to_remove, to_add = [], []
+            else:
+                new_groups = [
+                    {k: v for k, v in g.items() if k != "active"}
+                    if g["id"] == gid else g
+                    for g in self.groups
+                ]
+                to_remove, to_add = [], []
+            merged = self._write_groups_or_flash(new_groups)
+            if merged is None:
+                return
+            new_groups = merged
+        else:
+            to_remove = [i for i in ids if i in self.active_set]
+            to_add = [i for i in ids if i not in self.active_set]
+        new_active = [c for c in self.active if c not in to_remove] + to_add
+
+        new_pins = list(self.pins)
+        new_current = list(self.current)
+        if not group:
+            for jid in to_add:
+                if jid not in new_pins:
+                    new_pins.append(jid)
+                if jid not in new_current:
+                    new_current.append(jid)
+
+        if not group:
+            if new_pins != self.pins:
+                with open(self.jobs_dir / "pins.json", "w") as f:
+                    json.dump(new_pins, f)
+            if new_current != self.current:
+                self._write_current(new_current)
+        if new_active != self.active:
+            self._write_active(new_active)
+
+        keep_id = self.rows[self.cursor]["id"] if self.rows else None
+        self.selected.clear()
+        self._apply_state(
+            pins=new_pins, current=new_current, active=new_active, groups=new_groups
+        )
+        if keep_id:
+            for i, r in enumerate(self.rows):
+                if r["id"] == keep_id:
+                    self.cursor = i
+                    break
+            self._clamp_scroll()
+
+        if group:
+            verb = "Marked" if turn_on else "Unmarked"
+            tail = " as active" if turn_on else ""
+            self.flash_msg = f"{verb} group {group['name']!r}{tail}"
+        elif to_add and to_remove:
+            self.flash_msg = (
+                f"Marked {len(to_add)} active, unmarked {len(to_remove)}"
+            )
+        elif to_add and chain_steps:
+            self.flash_msg = f"Marked chain ({chain_steps} steps) as active"
+        elif to_add:
+            self.flash_msg = f"Marked {len(to_add)} as active"
+        elif chain_steps:
+            self.flash_msg = f"Unmarked chain ({chain_steps} steps) active"
+        else:
+            self.flash_msg = f"Unmarked {len(to_remove)} active"
+
     def _action_copy(self):
         """
         y: copy job name(s) to the clipboard. With a multi-select active,
