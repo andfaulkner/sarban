@@ -2175,7 +2175,7 @@ def save_jira_cache(cache, path=None):
 
 
 def load_jira_pins(jobs_dir):
-    pins = {"pinned": [], "current": [], "watched": []}
+    pins = {"pinned": [], "current": [], "active": [], "watched": []}
     try:
         data = json.loads((Path(jobs_dir) / "jira-pins.json").read_text())
     except (OSError, ValueError):
@@ -2197,7 +2197,10 @@ def load_jira_pins(jobs_dir):
 def save_jira_pins(jobs_dir, pins):
     target = Path(jobs_dir) / "jira-pins.json"
     tmp = target.with_name(target.name + ".tmp")
-    data = {name: list(pins.get(name) or []) for name in ("pinned", "current", "watched")}
+    data = {
+        name: list(pins.get(name) or [])
+        for name in ("pinned", "current", "active", "watched")
+    }
     data["seen"] = dict(pins.get("seen") or {})
     try:
         target.parent.mkdir(parents=True, exist_ok=True)

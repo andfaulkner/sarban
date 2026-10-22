@@ -22131,27 +22131,33 @@ class Dashboard:
         if not targets:
             self.flash_msg = "Select a PR first"
             return
-        pinned, current = list(self.pr_pinned), list(self.pr_current)
+        pinned, current, active = (
+            list(self.pr_pinned), list(self.pr_current), list(self.pr_active)
+        )
         changed = Counter()
         for url in targets:
             old = self._pr_tier(url)
-            new = max(0, min(2, old + delta))
+            new = max(0, min(3, old + delta))
             if new == old:
                 continue
             if new >= 1 and url not in pinned:
                 pinned.append(url)
             if new == 0 and url in pinned:
                 pinned.remove(url)
-            if new == 2 and url not in current:
+            if new >= 2 and url not in current:
                 current.append(url)
             if new < 2 and url in current:
                 current.remove(url)
+            if new == 3 and url not in active:
+                active.append(url)
+            if new < 3 and url in active:
+                active.remove(url)
             changed[self.TIER_NAMES[new]] += 1
         if not changed:
-            edge = 2 if delta > 0 else 0
+            edge = 3 if delta > 0 else 0
             self.flash_msg = f"Already {self.TIER_NAMES[edge]}"
             return
-        self._commit_pr_pins(pinned, current)
+        self._commit_pr_pins(pinned, current, active)
         verb = "Promoted" if delta > 0 else "Demoted"
         summary = ", ".join(f"{n} to {tier}" for tier, n in changed.items())
         self.flash_msg = f"{verb} {summary}"
