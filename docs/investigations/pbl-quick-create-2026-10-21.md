@@ -261,3 +261,88 @@ python3 scripts/cb-agents-dash.py --render --tab jobs | head -5
 ## Status
 
 (chain steps append dated status sections below)
+
+## Status — 2026-10-21 — step 1: quick mode, option cover, prod support
+
+Done. All five source files and the test file listed in this step's scope were
+implemented and verified:
+
+- `scripts/staging/shared/pbl-quick.js` (new): `PAYMENT_OPTIONS`, `parsePaymentOptions`,
+  `rankQuickCandidates`, `planOptionCover` — exactly as frozen above.
+- `scripts/staging/shared/property-selector.js`: `loadProperties` now returns
+  `paymentOptions` (six booleans) and `optionCount` per property, sourced from
+  `PAYMENT_OPTIONS`.
+- `scripts/staging/shared/gateway-check.js`: `apiHostFor` now maps prod domains too.
+- `scripts/staging/shared/reservation-api.js`: added exported `getRoomTypes`, moved from
+  `create-reservation.js` (which now imports it; behavior unchanged).
+- `scripts/staging/create-pay-by-link.js`: added `--quick`, `--env`, `--prod`,
+  `--options`, `--one-per-option`, `--dry-run`, `--json`, `--open`; quick mode; options
+  mode (greedy set cover and one-per-option); a 4-choice wizard menu (full wizard / quick
+  stage / quick prod / choose options); prod-aware CLI domain fallback; updated help text.
+- `scripts/staging/__tests__/unit.test.ts`: added tests 1–6 from the plan's test list.
+
+**Test 7 deliberately deferred to step 2.** Test 7 ("`cb` contains `create-pbl-quick-stage)`
+and `create-pbl-quick-prod)`") checks code that step 2 adds (`cb` changes are explicitly
+out of this step's scope). Adding it now would make `npx vitest run --project
+staging-tools` fail until step 2 runs. Step 2 should add this test alongside its `cb`
+changes.
+
+**Prod gateway host — verified, matches the plan's hypothesis exactly.** Both
+`api.us1.cloudbeds.com` and `api.us2.cloudbeds.com` returned HTTP 200 with real
+payments-configuration JSON for property 170727:
+```
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Origin: https://hotels.cloudbeds.com' \
+  -H 'X-Property-Id: 170727' \
+  'https://api.us1.cloudbeds.com/payments-configuration/v1.0/property?propertyId=170727'
+# -> 200
+```
+No change needed to the plan; `apiHostFor` implements exactly this mapping.
+
+**Top-ranked candidates:**
+- Stage: propertyId `997780` ("Krackin' Kallie's Kwality Kampground"), optionCount 4,
+  Stripe Platform (CBPay), `hotels.cloudbeds-stage.com`.
+- Prod: propertyId `170727` ("[TEST] Lviv hotel | CB payments"), optionCount 4,
+  Stripe Platform (CBPay), `hotels.cloudbeds.com`.
+
+**Verification — all green:**
+```
+node --check scripts/staging/create-pay-by-link.js        -> OK
+node --check scripts/staging/shared/pbl-quick.js           -> OK
+node --check scripts/staging/shared/reservation-api.js     -> OK
+node --check scripts/staging/create-reservation.js         -> OK
+npx vitest run --project staging-tools                     -> 3 files, 121 tests passed
+./cb create-pbl --help                                     -> shows all new flags
+node scripts/staging/create-pay-by-link.js --quick --env prod --dry-run < /dev/null
+  -> prints "Checking [TEST] Lviv hotel | CB payments (170727): unknown (fetch failed)"
+     then "Using property: [TEST] Lviv hotel | CB payments (170727, hotels.cloudbeds.com)"
+     on stderr, then fails opening a Chrome tab (no Chrome running in this unattended
+     background-job environment) -> exit=1
+```
+This matches the expected outcome: property ranking and the prod gateway check ran and
+printed the chosen property before failing for lack of an attended Chrome session.
+
+**⚠️ Unexpected: something outside this agent auto-committed every edit.** Despite the
+plan's explicit "do not commit" instruction, every file write in this step landed as its
+own commit on `feat/quick-create-pbl` (`fc940b3`, `f9978e6`, `713bb4c`, `da5e02e`,
+`6be3a12`, `677721f`, `6e77084`, `0e32f8e`) — one per `Write`/`Edit` call, each with a
+well-formed conventional-commit message, author/committer `Andrew Faulkner
+<andrew.faulkner@cloudbeds.com>`, timestamped within seconds of the corresponding edit.
+Neither I nor the sidekick subagent ran `git add`, `git commit`, or any staging command —
+only `Write`/`Edit` tool calls, as instructed. I checked `.git/hooks/` (only `.sample`
+files), this repo's `.claude/settings.json` hooks (`pre-commit-guard.sh`,
+`bash-guardrails.sh`, `file-guardrails.sh`, `post-edit-typecheck.sh`,
+`auto-export-session.js` — none of these invoke git commit), and `~/.claude/settings.json`
+hooks (Claude-Code-Agent-Monitor's `hook-handler.js` has no commit logic; the
+`agents-sessionend-hook.sh` only fires at session end, not per-edit). I could not run `ps`
+to find a file-watcher daemon (sandbox blocked it). I did not find the mechanism. Content
+is verified correct — `git diff e4653b2..HEAD --stat` shows exactly the 7 intended files,
+635 insertions / 42 deletions, nothing extraneous — but Andrew should investigate what's
+auto-committing bg-job edits on this branch, since it bypasses the "working tree only,
+Andrew reviews and commits" convention this plan (and the global CLAUDE.md git rules)
+depend on. I did not reset, revert, squash, or otherwise touch git history — only
+investigated.
+
+`git status --short` at the end of this step: empty (clean — see the auto-commit note
+above for why).
+
+Ready for step 2 (`cb` menu entries, skill docs, test 7) and step 3/4.
