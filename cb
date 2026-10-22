@@ -384,6 +384,8 @@ interactive_select() {
     "create-reservation|Create a test reservation on a selected property|create-reservation|Staging"
     "open-property|Open a property in Chrome (--prod for production)|open-property|Staging"
     "create-pbl|Create a Pay By Link on a staging property|create-pbl|Staging"
+    "create-pbl-quick-stage|Quick create a Pay By Link on stage (prints the URL)|create-pbl-quick-stage|Staging"
+    "create-pbl-quick-prod|Quick create a Pay By Link on prod (prints the URL)|create-pbl-quick-prod|Staging"
     "regenerate-context|Regenerate stale repo-details.md and integration-map|regenerate-context|Docs"
     "regenerate-api-routes|Regenerate API route map (scans all repos, ~30 min)|regenerate-api-routes|Docs"
     "chain|Run a sequence of prompts as chained background agents (Claude, or Devin with --devin)|chain-pick|Productivity"
@@ -780,7 +782,7 @@ main() {
     interactive_select
   else
     # setup and migrate don't require prior setup
-    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "what-next" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
+    if [[ "$1" != "setup" && "$1" != "migrate" && "$1" != "fix-git" && "$1" != "launch-frontend" && "$1" != "fix-environment" && "$1" != "rebuild-frontend" && "$1" != "docker-monitor" && "$1" != "test" && "$1" != "jira-tickets" && "$1" != "github-prs" && "$1" != "standup" && "$1" != "what-next" && "$1" != "briefing" && "$1" != "create-pbl" && "$1" != "create-pbl-quick-stage" && "$1" != "create-pbl-quick-prod" && "$1" != "create-reservation" && "$1" != "open-property" && "$1" != "post-pr" && "$1" != "chain" && "$1" != "agents" && "$1" != "agents-cli" && "$1" != "prs" && "$1" != "jira" && "$1" != "bg" && "$1" != "regenerate-context" && "$1" != "regenerate-api-routes" && "$1" != "help" && "$1" != "--help" && "$1" != "-h" ]]; then
       check_setup
     fi
     run_command "$@"
