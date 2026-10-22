@@ -14951,8 +14951,8 @@ class Dashboard:
         elif self.tab == TAB_PRS:
             foot = (
                 " 1/2=tabs  .=actions  ↑/↓=nav  Spc=sel  Enter/o=open  v=thread  "
-                "!=active  c=current  t=pin  +/-=tier  O=to-review  R=review  n=fix  "
-                "y=copy  e/E=jobs  L=link job  /=filter  r=re-fetch  ?=help  q=quit"
+                "!/c/t/±=tier  O=to-review  R=review  n=fix  "
+                "y=copy  e/E=jobs  L=link  /=filter  r=fetch  ?=help  q=quit"
             )
         elif (
             self.rows and self.cursor < len(self.rows)
