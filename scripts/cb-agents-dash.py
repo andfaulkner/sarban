@@ -23273,6 +23273,7 @@ def main():
         rows = prepare_rows(
             jobs, sidecar, pin_set,
             current_set=set(read_current(jobs_dir)),
+            active_set=set(read_active(jobs_dir)),
             sort_key=args.sort,
             group_mode=args.group,
             filter_query=args.filter,
