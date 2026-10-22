@@ -18626,10 +18626,11 @@ class Dashboard:
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Prioritise", [
+            ("!", "Toggle active (🚨, highest priority, sorts above current)"),
             ("c", "Toggle current task (🔥, sorts to top)"),
             ("t or p", "Toggle pin (📌, sorts above regular)"),
             ("D", "Toggle done (✅ in the far-left column; a chain / group header marks every step / member; stored as done in aiw-agents-meta.json)"),
-            ("+ / -", "Promote / demote: regular → pinned → current"),
+            ("+ / -", "Promote / demote: regular → pinned → current → active"),
             ("< / >", "Move the job (or chain / group) up / down within its tier — switches to sort:manual, remembered in order.json (also Ctrl-↑/↓ where the OS doesn't grab it)"),
         ]),
         ("Manage jobs", [
@@ -18757,9 +18758,10 @@ class Dashboard:
             ("", "Links come from the Jira key in a job's name / prompt / checked-out branch and in a PR's title / branch; L overrides them"),
         ]),
         ("Prioritise", [
+            ("!", "Mark active 🚨 — highest priority, hoisted above current; stored in jira-pins.json next to pins.json"),
             ("c", "Mark current 🔥 — hoisted to the top of its group; stored in jira-pins.json next to pins.json"),
             ("t / p", "Pin 📌 — hoisted under current"),
-            ("+/-", "Promote / demote standard → pinned → current"),
+            ("+/-", "Promote / demote standard → pinned → current → active"),
             ("F", "Filter presets: project, sprint, type, scope — sets proj:/sprint:/type:/is: tokens, "
                   "remembered across restarts; Esc in the picker clears them"),
             ("x", "Fold / unfold the cursor row's group (a folded header shows its count and 🔥 tickets); "
