@@ -7982,10 +7982,64 @@ def _job_row_finished(row):
     return row.get("state") in TERMINAL_STATES
 
 
+def list_chain_files(repo_root):
+    """Chain prompt files under docs/prompts/ (recursive), for the `H` launcher.
+    Mirrors pick_chain_file in scripts/claude-chain: only *-prompt.md files match,
+    so chain-step-preamble.md (no such suffix) is never listed."""
+    prompts_dir = os.path.join(repo_root, "docs", "prompts")
+    paths = glob.glob(os.path.join(prompts_dir, "**", "*-prompt.md"), recursive=True)
+    date_re = re.compile(r"(\d{4}-\d{2}-\d{2})-prompt\.md$")
+    items = []
+    for path in paths:
+        rel = os.path.relpath(path, repo_root)
+        try:
+            text = Path(path).read_text()
+        except OSError:
+            text = ""
+        title = ""
+        for line in text.splitlines():
+            if line.startswith("# "):
+                title = line[2:].strip()
+                break
+        title = title or os.path.basename(path)
+        m = date_re.search(os.path.basename(path))
+        date = m.group(1) if m else ""
+        steps = text.count("-----[NEXT_PROMPT]-----") + 1
+        items.append({"path": path, "rel": rel, "title": title, "date": date,
+                      "steps": steps})
+    # Stable composite sort: date descending, then rel ascending, undated last.
+    items.sort(key=lambda it: it["rel"])
+    items.sort(key=lambda it: it["date"], reverse=True)
+    items.sort(key=lambda it: it["date"] == "")
+    return items
+
+
+def chain_launch_cmd(repo_root, path, stop_on_fail=True):
+    """argv for `scripts/claude-chain <path> [--stop-on-fail]`."""
+    cmd = [os.path.join(repo_root, "scripts", "claude-chain"), path]
+    if stop_on_fail:
+        cmd.append("--stop-on-fail")
+    return cmd
+
+
+def chain_launch_log(repo_root, path, now=None):
+    """Log path under the same tmp/chain-runs/logs/ dir claude-chain uses for
+    Devin step logs. Creates the directory. `now` is injectable for tests."""
+    now = now or datetime.datetime.now()
+    logs_dir = Path(repo_root) / "tmp" / "chain-runs" / "logs"
+    logs_dir.mkdir(parents=True, exist_ok=True)
+    stem = Path(path).stem
+    return str(logs_dir / f"{stem}-launch-{now.strftime('%Y%m%d-%H%M%S')}.log")
+
+
 def job_action_entries(row, n_selected):
     """Actions-menu entries (label, key, method, args) for the Jobs tab."""
     if row is None:
-        return []
+        return [
+            ("New Claude job…", "n / Ctrl-N", "_action_new_job", ()),
+            ("Run a chain file…", "H", "_action_run_chain", ()),
+            ("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
+        ]
     kind = row.get("kind")
     if n_selected > 0:
         return [
@@ -8064,6 +8118,7 @@ def job_action_entries(row, n_selected):
             ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             *flags,
             ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
+            ("Run a chain file…", "H", "_action_run_chain", ()),
             ("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
         ]
     if kind == ROW_JOBGROUP_HEADER:
@@ -8074,6 +8129,7 @@ def job_action_entries(row, n_selected):
             ("Nest under a group… / un-nest", "Ctrl-G", "_action_add_to_group", ()),
             *flags, *moves,
             ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
+            ("Run a chain file…", "H", "_action_run_chain", ()),
             ("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
             ("Pause / resume members", "Z", "_action_pause", ()),
             ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
@@ -8132,6 +8188,7 @@ def job_action_entries(row, n_selected):
         ))
         entries.append(("Chain editor…", "C", "_action_chain_editor", ()))
     entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
+    entries.append(("Run a chain file…", "H", "_action_run_chain", ()))
     entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
     entries.extend(flags + moves)
     entries.append((
@@ -13186,6 +13243,8 @@ class Dashboard:
             self._action_queue_after_devin()
         elif ch == ord("C"):
             self._action_chain_editor()
+        elif ch == ord("H"):
+            self._action_run_chain()
         elif ch == ord("B"):
             self._action_queued_backend()
         elif ch == ord("}"):
@@ -15965,20 +16024,23 @@ class Dashboard:
             if not entries:
                 self.flash_msg = "Nothing to act on here"
                 return
-            name = str(row.get("name", ""))
-            kind = row.get("kind")
-            if n_sel:
-                title = f"Actions — {n_sel} selected"
-            elif kind == ROW_CHAIN_HEADER:
-                title = "Actions — ⛓ " + name
-            elif kind == ROW_JOBGROUP_HEADER:
-                title = "Actions — group " + name
-            elif kind == ROW_GROUP_HEADER:
-                title = "Actions — section " + name
-            elif kind == ROW_JOB_PR:
-                title = "Actions — PR " + name
+            if row is None:
+                title = "Actions — Jobs"
             else:
-                title = "Actions — " + name
+                name = str(row.get("name", ""))
+                kind = row.get("kind")
+                if n_sel:
+                    title = f"Actions — {n_sel} selected"
+                elif kind == ROW_CHAIN_HEADER:
+                    title = "Actions — ⛓ " + name
+                elif kind == ROW_JOBGROUP_HEADER:
+                    title = "Actions — group " + name
+                elif kind == ROW_GROUP_HEADER:
+                    title = "Actions — section " + name
+                elif kind == ROW_JOB_PR:
+                    title = "Actions — PR " + name
+                else:
+                    title = "Actions — " + name
         title = fit_cells(title, 60)
         lw = max(display_width(e[0]) for e in entries)
 
@@ -16011,6 +16073,58 @@ class Dashboard:
         One step: the prompt (required, multiline) - see _edit_and_launch.
         """
         self._edit_and_launch("New job — prompt")
+
+    def _action_run_chain(self):
+        """H: pick a docs/prompts/*-prompt.md chain and run it via
+        scripts/claude-chain, detached, so its steps fold into one chain
+        accordion in the Jobs tab on the next poll."""
+        repo_root = os.getcwd()
+        items = list_chain_files(repo_root)
+        if not items:
+            self.flash_msg = "No chain files under docs/prompts/"
+            return
+        choice = self._fuzzy_pick(
+            "Run a chain file", items,
+            lambda it: f"{it['date'] or '          '}  {it['title']}  "
+                       f"({it['steps']} steps)  {it['rel']}",
+            lambda it: f"{it['title']} {it['rel']}",
+        )
+        if choice is None:
+            return
+        if not self._confirm(
+            f"Run chain: {choice['title']}",
+            [f"{choice['steps']} steps, --stop-on-fail", choice["rel"]],
+        ):
+            return
+        try:
+            result = subprocess.run(
+                ["pgrep", "-f", choice["path"]],
+                capture_output=True, timeout=5,
+            )
+            if result.returncode == 0:
+                if not self._confirm(
+                    "Chain already running",
+                    [f"A process matching {choice['rel']} is already running.",
+                     "Launch another? This risks corrupted chain state."],
+                ):
+                    return
+        except (OSError, subprocess.TimeoutExpired):
+            pass
+        log_path = chain_launch_log(repo_root, choice["path"])
+        cmd = chain_launch_cmd(repo_root, choice["path"])
+        try:
+            with open(log_path, "ab") as log_file:
+                subprocess.Popen(
+                    cmd, cwd=repo_root, stdin=subprocess.DEVNULL,
+                    stdout=log_file, stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+        except OSError as exc:
+            self.flash_msg = f"Chain launch failed: {exc}"
+            return
+        rel_log = os.path.relpath(log_path, repo_root)
+        self.flash_msg = f"Chain started: {choice['title']} → {rel_log}"
+        self.reload()
 
     def _action_new_devin(self):
         """N / Ctrl-Alt-N: start a new Devin CLI session (in tmux; opened at once only when open_new_jobs is on)."""
@@ -18344,6 +18458,8 @@ class Dashboard:
             ("A", "Queue a Claude job to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
             ("Ctrl-Alt-A", "Same, as a Devin session"),
             ("C", "Chain editor: tree of a job and everything queued behind it, with every queue edit in place"),
+            ("H", "Run a chain file: pick a docs/prompts/*-prompt.md and start ./cb chain "
+                  "--stop-on-fail on it, detached; its steps fold into one chain row"),
             ("Enter (on a queued row)", "Launch it now without waiting (also for failed or paused ones)"),
             ("x (on a queued row)", "Remove it from the queue (works on a selection of queued rows)"),
             ("p (on a queued row)", "Pause / resume it — the watcher skips paused rows and everything nested under them"),

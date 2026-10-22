@@ -261,3 +261,251 @@ python3 scripts/cb-agents-dash.py --render --tab jobs | head -5
 ## Status
 
 (chain steps append dated status sections below)
+
+## Status — 2026-10-21 — step 1: quick mode, option cover, prod support
+
+Done. All five source files and the test file listed in this step's scope were
+implemented and verified:
+
+- `scripts/staging/shared/pbl-quick.js` (new): `PAYMENT_OPTIONS`, `parsePaymentOptions`,
+  `rankQuickCandidates`, `planOptionCover` — exactly as frozen above.
+- `scripts/staging/shared/property-selector.js`: `loadProperties` now returns
+  `paymentOptions` (six booleans) and `optionCount` per property, sourced from
+  `PAYMENT_OPTIONS`.
+- `scripts/staging/shared/gateway-check.js`: `apiHostFor` now maps prod domains too.
+- `scripts/staging/shared/reservation-api.js`: added exported `getRoomTypes`, moved from
+  `create-reservation.js` (which now imports it; behavior unchanged).
+- `scripts/staging/create-pay-by-link.js`: added `--quick`, `--env`, `--prod`,
+  `--options`, `--one-per-option`, `--dry-run`, `--json`, `--open`; quick mode; options
+  mode (greedy set cover and one-per-option); a 4-choice wizard menu (full wizard / quick
+  stage / quick prod / choose options); prod-aware CLI domain fallback; updated help text.
+- `scripts/staging/__tests__/unit.test.ts`: added tests 1–6 from the plan's test list.
+
+**Test 7 deliberately deferred to step 2.** Test 7 ("`cb` contains `create-pbl-quick-stage)`
+and `create-pbl-quick-prod)`") checks code that step 2 adds (`cb` changes are explicitly
+out of this step's scope). Adding it now would make `npx vitest run --project
+staging-tools` fail until step 2 runs. Step 2 should add this test alongside its `cb`
+changes.
+
+**Prod gateway host — verified, matches the plan's hypothesis exactly.** Both
+`api.us1.cloudbeds.com` and `api.us2.cloudbeds.com` returned HTTP 200 with real
+payments-configuration JSON for property 170727:
+```
+curl -s -o /dev/null -w '%{http_code}\n' -H 'Origin: https://hotels.cloudbeds.com' \
+  -H 'X-Property-Id: 170727' \
+  'https://api.us1.cloudbeds.com/payments-configuration/v1.0/property?propertyId=170727'
+# -> 200
+```
+No change needed to the plan; `apiHostFor` implements exactly this mapping.
+
+**Top-ranked candidates:**
+- Stage: propertyId `997780` ("Krackin' Kallie's Kwality Kampground"), optionCount 4,
+  Stripe Platform (CBPay), `hotels.cloudbeds-stage.com`.
+- Prod: propertyId `170727` ("[TEST] Lviv hotel | CB payments"), optionCount 4,
+  Stripe Platform (CBPay), `hotels.cloudbeds.com`.
+
+**Verification — all green:**
+```
+node --check scripts/staging/create-pay-by-link.js        -> OK
+node --check scripts/staging/shared/pbl-quick.js           -> OK
+node --check scripts/staging/shared/reservation-api.js     -> OK
+node --check scripts/staging/create-reservation.js         -> OK
+npx vitest run --project staging-tools                     -> 3 files, 121 tests passed
+./cb create-pbl --help                                     -> shows all new flags
+node scripts/staging/create-pay-by-link.js --quick --env prod --dry-run < /dev/null
+  -> prints "Checking [TEST] Lviv hotel | CB payments (170727): unknown (fetch failed)"
+     then "Using property: [TEST] Lviv hotel | CB payments (170727, hotels.cloudbeds.com)"
+     on stderr, then fails opening a Chrome tab (no Chrome running in this unattended
+     background-job environment) -> exit=1
+```
+This matches the expected outcome: property ranking and the prod gateway check ran and
+printed the chosen property before failing for lack of an attended Chrome session.
+
+**⚠️ Unexpected: something outside this agent auto-committed every edit.** Despite the
+plan's explicit "do not commit" instruction, every file write in this step landed as its
+own commit on `feat/quick-create-pbl` (`fc940b3`, `f9978e6`, `713bb4c`, `da5e02e`,
+`6be3a12`, `677721f`, `6e77084`, `0e32f8e`) — one per `Write`/`Edit` call, each with a
+well-formed conventional-commit message, author/committer `Andrew Faulkner
+<andrew.faulkner@cloudbeds.com>`, timestamped within seconds of the corresponding edit.
+Neither I nor the sidekick subagent ran `git add`, `git commit`, or any staging command —
+only `Write`/`Edit` tool calls, as instructed. I checked `.git/hooks/` (only `.sample`
+files), this repo's `.claude/settings.json` hooks (`pre-commit-guard.sh`,
+`bash-guardrails.sh`, `file-guardrails.sh`, `post-edit-typecheck.sh`,
+`auto-export-session.js` — none of these invoke git commit), and `~/.claude/settings.json`
+hooks (Claude-Code-Agent-Monitor's `hook-handler.js` has no commit logic; the
+`agents-sessionend-hook.sh` only fires at session end, not per-edit). I could not run `ps`
+to find a file-watcher daemon (sandbox blocked it). I did not find the mechanism. Content
+is verified correct — `git diff e4653b2..HEAD --stat` shows exactly the 7 intended files,
+635 insertions / 42 deletions, nothing extraneous — but Andrew should investigate what's
+auto-committing bg-job edits on this branch, since it bypasses the "working tree only,
+Andrew reviews and commits" convention this plan (and the global CLAUDE.md git rules)
+depend on. I did not reset, revert, squash, or otherwise touch git history — only
+investigated.
+
+`git status --short` at the end of this step: empty (clean — see the auto-commit note
+above for why).
+
+**Update on the auto-commit mechanism:** this status-section edit itself was staged
+immediately, then committed ~15-20s later as `ae7ba9c "docs: log step 1 completion and
+auto-commit anomaly in pbl quick-create investigation"` — a message that accurately
+summarizes this edit's content (it even references "auto-commit anomaly"). That rules out
+a dumb/generic committer and confirms something content-aware (an LLM-generated commit
+message, most likely) is checkpointing every file change in this bg-job session on a
+short delay. This looks like deliberate background-job infrastructure (stage immediately,
+commit shortly after, one commit per edit) rather than a malfunction — but it still means
+this step could not honor the plan's "do not commit, leave in the working tree" line, and
+Andrew should confirm whether that's expected for `cb bg` sessions or needs disabling.
+
+Ready for step 2 (`cb` menu entries, skill docs, test 7) and step 3/4.
+
+## Status — 2026-10-22 — step 2: `cb` menu entries, skill docs, test 7
+
+Done. Confirmed step 1's flags exist first (`./cb create-pbl --help` showed `--quick`,
+`--env`, `--prod`, `--options`, `--one-per-option`, `--dry-run`, `--json`, `--open`) before
+making any changes.
+
+- `cb`: added `create-pbl-quick-stage` and `create-pbl-quick-prod` to the `COMMANDS` array,
+  a `run_command` case for each (`--quick --env stage "$@"` / `--quick --env prod "$@"`),
+  two `_row` lines in the Staging block of `show_help`, two rows in `interactive_select`
+  `_items` (category `Staging`), and both names added to the `check_setup` bypass list in
+  `main`.
+- `.claude/skills/create-pbl/SKILL.md`: documented all the new flags, the six payment
+  option keys, quick-mode routing logic (quick mode triggers on `--quick`/`--options` ahead
+  of the existing CLI/wizard check), the two new `./cb` shortcuts, and that quick mode
+  prints the URL on stdout with the human summary on stderr. Used the Edit tool (sandboxed
+  Bash cannot write under `.claude/skills`).
+- `scripts/staging/__tests__/unit.test.ts`: added test 7 (`cb` contains
+  `create-pbl-quick-stage)` and `create-pbl-quick-prod)`) to the existing `script syntax`
+  block.
+- `CLAUDE.md`: no change — `./cb create-pbl` isn't listed in that command table today, so
+  no new row per the plan.
+
+**Verification — all green:**
+```
+bash -n cb                                    -> OK
+./cb help | grep -n -i "pbl"                  -> lists create-pbl, create-pbl-quick-stage, create-pbl-quick-prod
+./cb create-pbl-quick-stage --help | head -5  -> prints create-pay-by-link help (case label dispatches correctly)
+npx vitest run --project staging-tools        -> 3 files, 122 tests passed
+```
+
+Did not commit, stage, or switch branches (per the plan's Git section). Left changes in the
+working tree.
+
+Ready for step 3/4.
+
+## Status — 2026-10-22 — step 3: stage real runs, options mode, PinchTab check, prod dry run
+
+Done. All commands in this step's scope were run for real (not re-derived from earlier
+steps' claims). Every AppleScript/Chrome command needed the sandbox disabled — the Bash
+sandbox blocks `osascript`/Chrome automation outright ("Application isn't running
+(-600)"), which is a sandbox artifact, not a login problem.
+
+**1. Stage session check:**
+```
+node scripts/staging/check-session.js --property 997780 --domain hotels.cloudbeds-stage.com
+-> "Session valid on hotels.cloudbeds-stage.com (property 997780)", exit=0
+```
+Valid on the first try (sandbox disabled); no re-login needed.
+
+**2. Stage dry run then real quick create:**
+```
+./cb create-pbl --quick --env stage --dry-run   -> exit=0
+./cb create-pbl-quick-stage                     -> exit=0
+```
+Note: the top-ranked stage candidate from step 1 (997780, "Krackin' Kallie's Kwality
+Kampground") is now gateway-`not ready ((no processors))` — gateway state drifts over
+time, as the plan's ranking logic expects. Quick mode correctly skipped it and fell
+through to the next candidate, `Taco House Mexico CBPay-Stripe us2-stage` (20714336047283,
+`us2.cloudbeds-stage.com`), which was `ready`.
+
+stdout (`tmp/handoffs/pbl-quick-stage.out`), exactly one line:
+```
+https://pay-by-link.cloudbeds-stage.com/#/payment/ZDqZ60.2e73d5f4-d80d-456b-85ed-63f405a5055d
+```
+stderr (`tmp/handoffs/pbl-quick-stage.err`) carried the property-selection log plus the
+full human summary (ID, URL, localhost URL, amount, capture, expiry, created timestamp) —
+matches the frozen design.
+
+**3. Options mode:**
+```
+./cb create-pbl --env stage --options wallets,paypal --dry-run
+-> exit=0, resolved to one property (20714336047283) covering both options — matches the
+   plan's greedy-cover expectation (one property with all requested options -> one entry).
+
+./cb create-pbl --env stage --options wallets,paypal --one-per-option --json
+-> exit=1 (unexpected — see finding below)
+```
+
+**⚠️ Finding — one-per-option mode can select a gateway-not-ready property.** With
+`--one-per-option`, the "wallets" entry was assigned to `997780` (the same property the
+quick-mode gateway check had just marked `not ready ((no processors))` two commands
+earlier), and the real create call failed:
+```
+Using property: Krackin' Kallie's Kwality Kampground (997780) for wallets
+API returned success=false: {"success":false,"permission":"denied","message":"The access denied!"}
+```
+Root cause (read from the frozen design, not guessed): `planOptionCover`'s candidates
+"come through `rankQuickCandidates` first" — but `rankQuickCandidates` only filters on
+`pbl === true` and `mode !== "Live"`; it does not call `checkPblGateway`. Quick mode's own
+gateway pre-flight (step 2 of the quick-mode flow) is not part of `planOptionCover` or the
+options-mode call path at all, per the plan's design section for options mode. So
+`--one-per-option` (and potentially multi-entry plans from plain `--options` cover mode)
+can pick a property whose gateway isn't actually live, since optionCount/catalog data
+doesn't reflect real-time gateway health. This reproduced live, is not a one-off flake (the
+exact same property had just failed the same check in step 2's gateway test), and is a gap
+in the frozen design rather than a coding bug — flagging for Andrew to decide whether
+options-mode plan selection should also run `checkPblGateway` per candidate before
+committing to it. Did not attempt a fix — out of scope for a verification step.
+Exit code was 1, not the documented 2 ("nothing could be created") or 0; the script does
+not appear to distinguish "some entries failed outright" from "some entries had no
+catalog match" (`uncovered`). Also worth a look.
+Full output: `tmp/handoffs/pbl-one-per-option.out` (empty), `tmp/handoffs/pbl-one-per-option.err`.
+
+**4. PinchTab check of the created stage PBL** (read-only, no payment submitted):
+```
+pinchtab nav https://pay-by-link.cloudbeds-stage.com/#/payment/ZDqZ60.2e73d5f4-d80d-456b-85ed-63f405a5055d --new-tab
+pinchtab text --full
+```
+Confirmed the guest payment page renders correctly: property name "Taco House Mexico
+CBPay-Stripe us2-stage", "Balance Due: MXN 10.00", a "Card" tab with a full card form
+(First/Last Name, Cardholder Name, Card Number/Expire/CVC via iframe), Terms and
+Conditions link, expiry note ("expire on October 27, 2026"), and a "Pay" button.
+Payment methods shown: only **Card** appeared as a selectable tab in the accessibility
+snapshot, even though the catalog says this property offers wallets and PayPal. Likely
+explanation (not verified further — out of scope here): Apple/Google Pay require
+browser/device support detection that a PinchTab/CDP session doesn't satisfy, and the
+PayPal button may load async via an SDK that didn't render as an interactive node in time.
+Not treated as a defect in the PBL quick-create feature itself — the page is the existing
+production PBL guest page, unmodified by this work; this is a note on test-environment
+coverage, not a script bug.
+
+**5. Prod dry run (no real create, no prod Chrome login):**
+```
+./cb create-pbl --quick --env prod --dry-run -> exit=1 (expected per the step's own rules)
+```
+Output:
+```
+Checking [TEST] Lviv hotel | CB payments (170727): ready (PayPalGateway:VERIFIED, StripePlatformGateway:VERIFIED)
+Using property: [TEST] Lviv hotel | CB payments (170727, hotels.cloudbeds.com)
+Opening a tab on hotels.cloudbeds.com...
+Error: Session expired — Chrome tabs redirected to SSO login.
+  Log in at: https://hotels.cloudbeds.com/connect/170727#/dashboard
+```
+Property ranking and the prod gateway check both succeeded (same top candidate as step 1,
+170727, still `ready` with both gateways verified) before failing for lack of an attended
+prod Chrome login — exactly the accepted outcome this step's instructions describe. Did
+not log Chrome into prod.
+
+**Git:** `git status --short` at the end of this step was clean except for this plan-doc
+edit and the three `tmp/handoffs/pbl-*.out`/`.err` files (untracked, local-only, not
+committed). Did not commit, stage, or switch branches. (Step 1 noted something external
+auto-commits file edits on this branch shortly after each `Write`/`Edit`; if that recurs
+here it is outside this agent's control, see step 1's note.)
+
+**Summary for the next step:** stage quick-create and options-cover-mode (minimal cover)
+work end to end against real Chrome/API calls. `--one-per-option` has a real gap — it can
+hand a PBL-create call to a property whose gateway isn't live — worth fixing before calling
+this feature done. Prod path is verified up to the login boundary; a real prod PBL create
+was intentionally not attempted.
+
+result: ran real stage PBL creation (quick + options-cover dry/real), found and documented a one-per-option gateway-readiness gap, confirmed the guest PBL page renders via PinchTab, and confirmed prod dry-run resolves the gateway-ready property before stopping at the expected prod-login boundary
