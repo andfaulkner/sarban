@@ -8520,6 +8520,7 @@ class Dashboard:
         self.prs = {k: [] for k in PR_KINDS}
         self.pr_pinned = []
         self.pr_current = []
+        self.pr_active = []
         self.prs_fetched_at = None
         self.prs_error = ""
         self.prs_slack_error = ""
@@ -8541,7 +8542,7 @@ class Dashboard:
         self.expanded_prs = _load_expanded_prs()
         self.expanded_job_prs = _load_expanded_job_prs()
         self.jobs_dir = paths[0]
-        self.pr_pinned, self.pr_current = read_pr_pins(self.jobs_dir)
+        self.pr_pinned, self.pr_current, self.pr_active = read_pr_pins(self.jobs_dir)
         self.sidecar_path = paths[1]
         self.archive_dir = paths[2]
         self.archive_log = paths[3]
