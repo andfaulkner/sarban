@@ -13243,6 +13243,8 @@ class Dashboard:
             self._action_queue_after_devin()
         elif ch == ord("C"):
             self._action_chain_editor()
+        elif ch == ord("H"):
+            self._action_run_chain()
         elif ch == ord("B"):
             self._action_queued_backend()
         elif ch == ord("}"):
@@ -18439,6 +18441,8 @@ class Dashboard:
             ("A", "Queue a Claude job to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
             ("Ctrl-Alt-A", "Same, as a Devin session"),
             ("C", "Chain editor: tree of a job and everything queued behind it, with every queue edit in place"),
+            ("H", "Run a chain file: pick a docs/prompts/*-prompt.md and start ./cb chain "
+                  "--stop-on-fail on it, detached; its steps fold into one chain row"),
             ("Enter (on a queued row)", "Launch it now without waiting (also for failed or paused ones)"),
             ("x (on a queued row)", "Remove it from the queue (works on a selection of queued rows)"),
             ("p (on a queued row)", "Pause / resume it — the watcher skips paused rows and everything nested under them"),
