@@ -8118,6 +8118,7 @@ def job_action_entries(row, n_selected):
             ("Jump to PR in PRs tab", "J", "_action_jump_pr_tab", ()),
             *flags,
             ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
+            ("Run a chain file…", "H", "_action_run_chain", ()),
             ("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
         ]
     if kind == ROW_JOBGROUP_HEADER:
@@ -8128,6 +8129,7 @@ def job_action_entries(row, n_selected):
             ("Nest under a group… / un-nest", "Ctrl-G", "_action_add_to_group", ()),
             *flags, *moves,
             ("New Claude job in this group…", "n / Ctrl-N", "_action_new_job", ()),
+            ("Run a chain file…", "H", "_action_run_chain", ()),
             ("New Devin session in this group…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
             ("Pause / resume members", "Z", "_action_pause", ()),
             ("Dissolve group (jobs are kept)", "x", "_action_kill", ()),
@@ -8186,6 +8188,7 @@ def job_action_entries(row, n_selected):
         ))
         entries.append(("Chain editor…", "C", "_action_chain_editor", ()))
     entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
+    entries.append(("Run a chain file…", "H", "_action_run_chain", ()))
     entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
     entries.extend(flags + moves)
     entries.append((
