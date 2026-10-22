@@ -2775,7 +2775,7 @@ def prepare_rows(
     jobs, sidecar, pin_set,
     sort_key="date", group_mode="none",
     filter_query="", expanded_chains=None,
-    current_set=None, mem_map=None,
+    current_set=None, active_set=None, mem_map=None,
     groups=None, expanded_groups=None,
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
     expanded_job_prs=None, pr_titles=None, activity_map=None,
@@ -2791,11 +2791,13 @@ def prepare_rows(
         expanded_groups = set()
     if current_set is None:
         current_set = set()
+    if active_set is None:
+        active_set = set()
     hoist = sort_key != "manual"
 
     enriched = sorted_enriched_jobs(
-        jobs, sidecar, pin_set, sort_key, filter_query, current_set, mem_map,
-        groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
+        jobs, sidecar, pin_set, sort_key, filter_query, current_set, active_set,
+        mem_map, groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
         activity_map, pr_by_url, jira_keys, manual_order, cluster_groups,
     )
 
@@ -12327,6 +12329,7 @@ class Dashboard:
                 filter_query=self.search,
                 expanded_chains=self.expanded_chains,
                 current_set=self.current_set,
+                active_set=self.active_set,
                 mem_map=self.mem_map,
                 groups=self._groups_for_rows(),
                 expanded_groups=self.expanded_groups,
@@ -12355,7 +12358,8 @@ class Dashboard:
         return [
             e["id"] for e in sorted_enriched_jobs(
                 self.jobs, self.sidecar, self.pin_set, sort_key, "",
-                self.current_set, self.mem_map, self._groups_for_rows(),
+                self.current_set, self.active_set, self.mem_map,
+                self._groups_for_rows(),
                 GROUP_MODES[self.group_idx], self.pr_links_by_job,
                 self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                 self.activity_map, self.pr_by_url, self.jira_keys_by_job,
@@ -12371,8 +12375,8 @@ class Dashboard:
     def _enriched_jobs(self):
         return [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
-                       self.mem_map, self.pr_links_by_job, self.pr_abbrevs,
-                       self.pr_link_sources, self.pr_link_min,
+                       self.active_set, self.mem_map, self.pr_links_by_job,
+                       self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                        self.activity_map, self.pr_by_url, self.jira_keys_by_job)
             for j in self.jobs
         ]
