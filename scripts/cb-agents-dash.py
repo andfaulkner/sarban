@@ -22043,16 +22043,20 @@ class Dashboard:
             self._view_thread(job)
 
     def _pr_tier(self, url):
+        if url in self.pr_active:
+            return 3
         if url in self.pr_current:
             return 2
         if url in self.pr_pinned:
             return 1
         return 0
 
-    def _commit_pr_pins(self, pinned, current):
+    def _commit_pr_pins(self, pinned, current, active=None):
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
-        self.pr_pinned, self.pr_current = pinned, current
-        write_pr_pins(self.jobs_dir, pinned, current)
+        if active is None:
+            active = self.pr_active
+        self.pr_pinned, self.pr_current, self.pr_active = pinned, current, active
+        write_pr_pins(self.jobs_dir, pinned, current, active)
         self.selected.clear()
         self._rebuild_rows()
         if keep_id:
@@ -23379,7 +23383,7 @@ def main():
                 print(f"gh error: {err}", file=sys.stderr)
             else:
                 save_prs_cache(prs)
-        pr_pinned, pr_current = read_pr_pins(jobs_dir)
+        pr_pinned, pr_current, pr_active = read_pr_pins(jobs_dir)
         jobs = _helper.read_jobs(jobs_dir)
         sidecar = _helper.load_sidecar(sidecar_path)
         by_job, by_pr, abbrevs, sources = render_pr_links(jobs, sidecar, prs)
@@ -23390,6 +23394,7 @@ def main():
         ]
         rows = build_pr_rows(
             prs, args.filter, pinned=pr_pinned, current=pr_current,
+            active=pr_active,
             job_links=by_pr, jobs_by_id={e["id"]: e for e in enriched},
             expanded_prs=set(by_pr) if args.expand_prs else (),
             job_sources=sources,
