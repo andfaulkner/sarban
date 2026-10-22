@@ -464,6 +464,16 @@ async function runOptions(env, requestedOptions, onePerOption) {
 
   for (const entry of plan) {
     const property = entry.property;
+
+    if (!args["skip-gateway-check"]) {
+      const { ready, summary } = await checkPblGateway(property.domain, property.propertyId);
+      if (ready === false) {
+        process.stderr.write(`${RED}Skipping ${property.name} (${property.propertyId}): no processing-ready gateway (${summary})${RESET}\n`);
+        uncovered.push(...entry.options);
+        continue;
+      }
+    }
+
     process.stderr.write(`\n${GREEN}Using property:${RESET} ${property.name} (${property.propertyId}) for ${entry.options.join(", ")}\n`);
 
     await ensureChromeTabOpen(property);
