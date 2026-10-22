@@ -1532,6 +1532,7 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
     pins = pins or {}
     ghosts = ghosts or {}
     current = set(pins.get("current") or [])
+    active = set(pins.get("active") or [])
     pinned = set(pins.get("pinned") or [])
     watched = set(pins.get("watched") or [])
     collapsed = set(collapsed)
@@ -1551,7 +1552,9 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
         key = issue["key"]
         card = dict(issue)
         card["col"] = col
-        card["tier"] = 2 if key in current else 1 if key in pinned else 0
+        card["tier"] = (
+            3 if key in active else 2 if key in current else 1 if key in pinned else 0
+        )
         card["ghost"] = ghosts.get(key) or None
         card["links"] = (links or {}).get(key)
         card["watched"] = key in watched
