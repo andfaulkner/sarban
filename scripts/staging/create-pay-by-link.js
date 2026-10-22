@@ -434,14 +434,15 @@ async function runQuick(env) {
   const property = await findReadyProperty(candidates);
   process.stderr.write(`${GREEN}Using property:${RESET} ${property.name} (${property.propertyId}, ${property.domain})\n`);
 
-  await ensureChromeTabOpen(property);
-  const reservationRoomId = await resolveQuickReservationRoomId(property.domain, property.propertyId);
-  const params = quickPblParams(property, reservationRoomId);
-
   if (args["dry-run"]) {
+    const params = quickPblParams(property, "(dry-run)");
     printDryRunPayload([{ options: [], params }]);
     return;
   }
+
+  await ensureChromeTabOpen(property);
+  const reservationRoomId = await resolveQuickReservationRoomId(property.domain, property.propertyId);
+  const params = quickPblParams(property, reservationRoomId);
 
   const result = await createPBL(params);
   printQuickResult(result, { json: args.json, open: args.open });
@@ -460,18 +461,39 @@ async function runOptions(env, requestedOptions, onePerOption) {
     process.exit(2);
   }
 
-  const dryRunEntries = [];
-  const results = [];
+  if (args["dry-run"]) {
+    const dryRunEntries = [];
+    for (const entry of plan) {
+      const property = entry.property;
+      if (!args["skip-gateway-check"]) {
+        const { ready } = await checkPblGateway(property.domain, property.propertyId);
+        if (ready === false) continue;
+      }
+      dryRunEntries.push({ options: entry.options, params: quickPblParams(property, "(dry-run)") });
+    }
+    if (dryRunEntries.length === 0) {
+      process.stderr.write(`${RED}No PBL could be created (all properties failed gateway check).${RESET}\n`);
+      process.exit(2);
+    }
+    printDryRunPayload(dryRunEntries);
+    return;
+  }
 
-  for (const entry of plan) {
+  const results = [];
+  const failures = [];
+  const gatewayFailedIds = new Set();
+  const gatewayUncovered = [];
+
+  async function processEntry(entry) {
     const property = entry.property;
 
     if (!args["skip-gateway-check"]) {
       const { ready, summary } = await checkPblGateway(property.domain, property.propertyId);
       if (ready === false) {
         process.stderr.write(`${RED}Skipping ${property.name} (${property.propertyId}): no processing-ready gateway (${summary})${RESET}\n`);
-        uncovered.push(...entry.options);
-        continue;
+        gatewayFailedIds.add(property.propertyId);
+        gatewayUncovered.push(...entry.options);
+        return;
       }
     }
 
@@ -481,39 +503,56 @@ async function runOptions(env, requestedOptions, onePerOption) {
     const reservationRoomId = await resolveQuickReservationRoomId(property.domain, property.propertyId);
     const params = quickPblParams(property, reservationRoomId);
 
-    if (args["dry-run"]) {
-      dryRunEntries.push({ options: entry.options, params });
-      continue;
+    try {
+      const result = await createPBL(params);
+      if (!result.success) {
+        throw new Error(result.statusMessage || "API returned success=false");
+      }
+      const d = result.data;
+      process.stderr.write(`${GREEN}PBL created for ${entry.options.join(", ")}:${RESET} ${d.url}\n`);
+      results.push({
+        propertyId: property.propertyId,
+        propertyName: property.name,
+        env,
+        domain: property.domain,
+        options: entry.options,
+        id: d.id,
+        url: d.url,
+      });
+    } catch (err) {
+      process.stderr.write(`${RED}Failed for ${property.name} (${property.propertyId}): ${err.message}${RESET}\n`);
+      failures.push({ propertyName: property.name, options: entry.options, error: err.message });
     }
-
-    const result = await createPBL(params);
-    const { d } = validateAndSummarize(result, property.region);
-    results.push({
-      propertyId: property.propertyId,
-      propertyName: property.name,
-      env,
-      domain: property.domain,
-      options: entry.options,
-      id: d.id,
-      url: d.url,
-    });
   }
 
-  if (args["dry-run"]) {
-    if (dryRunEntries.length === 0) {
-      process.stderr.write(`${RED}No PBL could be created (all properties failed gateway check).${RESET}\n`);
-      process.exit(2);
-    }
-    printDryRunPayload(dryRunEntries);
-    return;
+  for (const entry of plan) {
+    await processEntry(entry);
   }
 
-  if (results.length === 0) {
+  if (gatewayUncovered.length > 0) {
+    const remaining = properties.filter((p) => !gatewayFailedIds.has(p.propertyId));
+    const { plan: replan } = planOptionCover(remaining, gatewayUncovered, { onePerOption });
+    for (const entry of replan) {
+      await processEntry(entry);
+    }
+  }
+
+  if (results.length === 0 && failures.length === 0) {
     process.stderr.write(`${RED}No PBL could be created (all properties failed gateway check).${RESET}\n`);
     process.exit(2);
   }
 
-  printOptionsResult(results, { json: args.json, open: args.open });
+  if (results.length > 0) {
+    printOptionsResult(results, { json: args.json, open: args.open });
+  }
+
+  if (failures.length > 0) {
+    process.stderr.write(`\n${RED}${failures.length} PBL(s) failed:${RESET}\n`);
+    for (const f of failures) {
+      process.stderr.write(`  ${f.propertyName} (${f.options.join(", ")}): ${f.error}\n`);
+    }
+    process.exit(1);
+  }
 }
 
 // ---------------------------------------------------------------------------
