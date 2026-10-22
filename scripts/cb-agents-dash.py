@@ -22090,6 +22090,28 @@ class Dashboard:
         else:
             self.flash_msg = f"Unmarked {off} current"
 
+    def _action_pr_active(self):
+        targets = [r["url"] for r in self._pr_targets()]
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        active, on, off = self._toggle_urls(self.pr_active, targets)
+        pinned = list(self.pr_pinned)
+        current = list(self.pr_current)
+        for url in targets:
+            if url in active:
+                if url not in pinned:
+                    pinned.append(url)
+                if url not in current:
+                    current.append(url)
+        self._commit_pr_pins(pinned, current, active)
+        if on and off:
+            self.flash_msg = f"Marked {on} active, unmarked {off}"
+        elif on:
+            self.flash_msg = f"Marked {on} as active"
+        else:
+            self.flash_msg = f"Unmarked {off} active"
+
     def _action_pr_pin(self):
         targets = [r["url"] for r in self._pr_targets()]
         if not targets:
