@@ -18697,6 +18697,52 @@ class Dashboard:
             f" {sections[0][0]} — {row['id'][:8]}", sections, copy_text=prompt
         )
 
+    def _action_prompt_history(self):
+        """I: pick a previously launched prompt and open the associated job."""
+        history = load_prompt_history()
+        if not history:
+            self.flash_msg = "No prompt history"
+            return
+
+        intent_to_row = {}
+        for row in self.rows:
+            if row.get("kind") not in JOB_ROW_KINDS:
+                continue
+            intent = (row.get("intent") or "").strip()
+            if intent and intent not in intent_to_row:
+                intent_to_row[intent] = row
+
+        entries = []
+        for prompt in reversed(history):
+            stripped = strip_category_prefix(prompt).strip()
+            first_line = prompt.split("\n", 1)[0]
+            entries.append({
+                "prompt": prompt,
+                "stripped": stripped,
+                "first_line": first_line,
+            })
+
+        choice = self._fuzzy_pick(
+            "Prompt History", entries,
+            lambda e: fit_cells(e["first_line"], 120),
+            lambda e: e["prompt"],
+            footer=" Type to filter  ↑/↓=move  Enter=open job  Esc=cancel",
+        )
+        if choice is None:
+            return
+
+        stripped = choice["stripped"]
+        row = intent_to_row.get(stripped)
+        if row is None:
+            for intent, r in intent_to_row.items():
+                if intent.startswith(stripped):
+                    row = r
+                    break
+        if row is None:
+            self.flash_msg = "No matching job found"
+            return
+        self._open_in_claude(row)
+
     def _show_text_modal(self, title, sections, copy_text=None):
         """Scrollable read-only modal over (heading, text) sections; y copies
         `copy_text` (default: the first section)."""
