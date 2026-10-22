@@ -8511,6 +8511,10 @@ class Dashboard:
     _pr_scan_thread = None
     _pr_scan_result = None
     _pr_scan_rerun = False
+    # Fallback for Dashboard subclasses/fixtures built without reload() -
+    # keeps _rebuild_rows and _job_tier working before active.json is read.
+    active = ()
+    active_set = frozenset()
 
     def __init__(self, stdscr, paths, resume_file=None, select_id="",
                  tab=TAB_JOBS):
