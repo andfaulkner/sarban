@@ -8039,6 +8039,7 @@ def job_action_entries(row, n_selected):
             ("New Claude job…", "n / Ctrl-N", "_action_new_job", ()),
             ("Run a chain file…", "H", "_action_run_chain", ()),
             ("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
+            ("Prompt history…", "I", "_action_prompt_history", ()),
         ]
     kind = row.get("kind")
     if n_selected > 0:
@@ -8190,6 +8191,7 @@ def job_action_entries(row, n_selected):
     entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
     entries.append(("Run a chain file…", "H", "_action_run_chain", ()))
     entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
+    entries.append(("Prompt history…", "I", "_action_prompt_history", ()))
     entries.extend(flags + moves)
     entries.append((
         "New group from this chain…" if is_chain else "New group from this job…",
@@ -13212,6 +13214,8 @@ class Dashboard:
             self._action_toggle_full_name()
         elif ch == ord("i"):
             self._action_view_prompt()
+        elif ch == ord("I"):
+            self._action_prompt_history()
         elif ch == ord("L"):
             self._action_link_pr()
         elif ch == ord("P"):
@@ -18393,6 +18397,7 @@ class Dashboard:
             ("v", "Peek at the transcript without leaving"),
             ("w", "Show the full name of the row under the cursor, wrapped onto extra lines — including the rest of the first prompt when the name was cut to 60 chars at creation (toggles; this session only)"),
             ("i", "View the job's original prompt in a scrollable modal (y copies it, Esc/q closes); when Settings shows prompts in the Name column, the given / generated name is shown first instead"),
+            ("I", "Prompt history: fuzzy-pick a previously launched prompt and open the associated job"),
             ("click [+] / [-]", "Expand / collapse a long name in place (also selects the row)"),
         ]),
         ("Chain accordions", [
