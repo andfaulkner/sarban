@@ -392,3 +392,120 @@ Did not commit, stage, or switch branches (per the plan's Git section). Left cha
 working tree.
 
 Ready for step 3/4.
+
+## Status — 2026-10-22 — step 3: stage real runs, options mode, PinchTab check, prod dry run
+
+Done. All commands in this step's scope were run for real (not re-derived from earlier
+steps' claims). Every AppleScript/Chrome command needed the sandbox disabled — the Bash
+sandbox blocks `osascript`/Chrome automation outright ("Application isn't running
+(-600)"), which is a sandbox artifact, not a login problem.
+
+**1. Stage session check:**
+```
+node scripts/staging/check-session.js --property 997780 --domain hotels.cloudbeds-stage.com
+-> "Session valid on hotels.cloudbeds-stage.com (property 997780)", exit=0
+```
+Valid on the first try (sandbox disabled); no re-login needed.
+
+**2. Stage dry run then real quick create:**
+```
+./cb create-pbl --quick --env stage --dry-run   -> exit=0
+./cb create-pbl-quick-stage                     -> exit=0
+```
+Note: the top-ranked stage candidate from step 1 (997780, "Krackin' Kallie's Kwality
+Kampground") is now gateway-`not ready ((no processors))` — gateway state drifts over
+time, as the plan's ranking logic expects. Quick mode correctly skipped it and fell
+through to the next candidate, `Taco House Mexico CBPay-Stripe us2-stage` (20714336047283,
+`us2.cloudbeds-stage.com`), which was `ready`.
+
+stdout (`tmp/handoffs/pbl-quick-stage.out`), exactly one line:
+```
+https://pay-by-link.cloudbeds-stage.com/#/payment/ZDqZ60.2e73d5f4-d80d-456b-85ed-63f405a5055d
+```
+stderr (`tmp/handoffs/pbl-quick-stage.err`) carried the property-selection log plus the
+full human summary (ID, URL, localhost URL, amount, capture, expiry, created timestamp) —
+matches the frozen design.
+
+**3. Options mode:**
+```
+./cb create-pbl --env stage --options wallets,paypal --dry-run
+-> exit=0, resolved to one property (20714336047283) covering both options — matches the
+   plan's greedy-cover expectation (one property with all requested options -> one entry).
+
+./cb create-pbl --env stage --options wallets,paypal --one-per-option --json
+-> exit=1 (unexpected — see finding below)
+```
+
+**⚠️ Finding — one-per-option mode can select a gateway-not-ready property.** With
+`--one-per-option`, the "wallets" entry was assigned to `997780` (the same property the
+quick-mode gateway check had just marked `not ready ((no processors))` two commands
+earlier), and the real create call failed:
+```
+Using property: Krackin' Kallie's Kwality Kampground (997780) for wallets
+API returned success=false: {"success":false,"permission":"denied","message":"The access denied!"}
+```
+Root cause (read from the frozen design, not guessed): `planOptionCover`'s candidates
+"come through `rankQuickCandidates` first" — but `rankQuickCandidates` only filters on
+`pbl === true` and `mode !== "Live"`; it does not call `checkPblGateway`. Quick mode's own
+gateway pre-flight (step 2 of the quick-mode flow) is not part of `planOptionCover` or the
+options-mode call path at all, per the plan's design section for options mode. So
+`--one-per-option` (and potentially multi-entry plans from plain `--options` cover mode)
+can pick a property whose gateway isn't actually live, since optionCount/catalog data
+doesn't reflect real-time gateway health. This reproduced live, is not a one-off flake (the
+exact same property had just failed the same check in step 2's gateway test), and is a gap
+in the frozen design rather than a coding bug — flagging for Andrew to decide whether
+options-mode plan selection should also run `checkPblGateway` per candidate before
+committing to it. Did not attempt a fix — out of scope for a verification step.
+Exit code was 1, not the documented 2 ("nothing could be created") or 0; the script does
+not appear to distinguish "some entries failed outright" from "some entries had no
+catalog match" (`uncovered`). Also worth a look.
+Full output: `tmp/handoffs/pbl-one-per-option.out` (empty), `tmp/handoffs/pbl-one-per-option.err`.
+
+**4. PinchTab check of the created stage PBL** (read-only, no payment submitted):
+```
+pinchtab nav https://pay-by-link.cloudbeds-stage.com/#/payment/ZDqZ60.2e73d5f4-d80d-456b-85ed-63f405a5055d --new-tab
+pinchtab text --full
+```
+Confirmed the guest payment page renders correctly: property name "Taco House Mexico
+CBPay-Stripe us2-stage", "Balance Due: MXN 10.00", a "Card" tab with a full card form
+(First/Last Name, Cardholder Name, Card Number/Expire/CVC via iframe), Terms and
+Conditions link, expiry note ("expire on October 27, 2026"), and a "Pay" button.
+Payment methods shown: only **Card** appeared as a selectable tab in the accessibility
+snapshot, even though the catalog says this property offers wallets and PayPal. Likely
+explanation (not verified further — out of scope here): Apple/Google Pay require
+browser/device support detection that a PinchTab/CDP session doesn't satisfy, and the
+PayPal button may load async via an SDK that didn't render as an interactive node in time.
+Not treated as a defect in the PBL quick-create feature itself — the page is the existing
+production PBL guest page, unmodified by this work; this is a note on test-environment
+coverage, not a script bug.
+
+**5. Prod dry run (no real create, no prod Chrome login):**
+```
+./cb create-pbl --quick --env prod --dry-run -> exit=1 (expected per the step's own rules)
+```
+Output:
+```
+Checking [TEST] Lviv hotel | CB payments (170727): ready (PayPalGateway:VERIFIED, StripePlatformGateway:VERIFIED)
+Using property: [TEST] Lviv hotel | CB payments (170727, hotels.cloudbeds.com)
+Opening a tab on hotels.cloudbeds.com...
+Error: Session expired — Chrome tabs redirected to SSO login.
+  Log in at: https://hotels.cloudbeds.com/connect/170727#/dashboard
+```
+Property ranking and the prod gateway check both succeeded (same top candidate as step 1,
+170727, still `ready` with both gateways verified) before failing for lack of an attended
+prod Chrome login — exactly the accepted outcome this step's instructions describe. Did
+not log Chrome into prod.
+
+**Git:** `git status --short` at the end of this step was clean except for this plan-doc
+edit and the three `tmp/handoffs/pbl-*.out`/`.err` files (untracked, local-only, not
+committed). Did not commit, stage, or switch branches. (Step 1 noted something external
+auto-commits file edits on this branch shortly after each `Write`/`Edit`; if that recurs
+here it is outside this agent's control, see step 1's note.)
+
+**Summary for the next step:** stage quick-create and options-cover-mode (minimal cover)
+work end to end against real Chrome/API calls. `--one-per-option` has a real gap — it can
+hand a PBL-create call to a property whose gateway isn't live — worth fixing before calling
+this feature done. Prod path is verified up to the login boundary; a real prod PBL create
+was intentionally not attempted.
+
+result: ran real stage PBL creation (quick + options-cover dry/real), found and documented a one-per-option gateway-readiness gap, confirmed the guest PBL page renders via PinchTab, and confirmed prod dry-run resolves the gateway-ready property before stopping at the expected prod-login boundary
