@@ -381,7 +381,8 @@ class ImplementTests(unittest.TestCase):
                 mock.patch.object(dash.curses, "nl"), mock.patch.object(dash.curses, "mousemask"):
             result = dash.Dashboard._edit_text(
                 d, "Implement", multiline=True, required=True, confirm_cancel=True,
-                complete_slash=True, allow_images=False, initial=initial)
+                complete_slash=True, allow_images=False, initial=initial,
+                editor_mode="normal")
         return result
 
     def test_escape_on_the_untouched_prefilled_prompt_closes_without_confirm(self):
