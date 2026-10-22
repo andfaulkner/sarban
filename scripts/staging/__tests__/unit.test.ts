@@ -465,6 +465,7 @@ describe('script syntax', () => {
 // ---------------------------------------------------------------------------
 
 import { apiHostFor, isProcessorReadyForPbl, summarizeProcessors, checkPblGateway } from '../shared/gateway-check.js';
+import { parsePaymentOptions, rankQuickCandidates, planOptionCover, PAYMENT_OPTIONS } from '../shared/pbl-quick.js';
 
 describe('gateway-check', () => {
   const carrotFarm = {
@@ -477,6 +478,11 @@ describe('gateway-check', () => {
   it('maps domains to API hosts', () => {
     expect(apiHostFor('us2.cloudbeds-stage.com')).toBe('api.us2.cloudbeds-stage.com');
     expect(apiHostFor('hotels.cloudbeds-stage.com')).toBe('api.us1.cloudbeds-stage.com');
+  });
+
+  it('maps prod domains to prod API hosts', () => {
+    expect(apiHostFor('hotels.cloudbeds.com')).toBe('api.us1.cloudbeds.com');
+    expect(apiHostFor('us2.cloudbeds.com')).toBe('api.us2.cloudbeds.com');
   });
 
   it('isProcessorReadyForPbl', () => {
