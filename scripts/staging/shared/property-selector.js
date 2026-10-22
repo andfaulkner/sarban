@@ -7,6 +7,7 @@ import { readFileSync } from "node:fs";
 import { createInterface } from "node:readline";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { PAYMENT_OPTIONS } from "./pbl-quick.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const WORKSPACE = join(__dirname, "..", "..", "..");
@@ -26,7 +27,7 @@ const RESET = isTTY ? "\x1b[0m" : "";
  * @param {object} [opts]
  * @param {boolean} [opts.pblOnly=false] - Only return properties with PBL=TRUE
  * @param {"stage"|"prod"} [opts.env="stage"] - Environment to filter by
- * @returns {Array<{name: string, env: string, region: string, mode: string, propertyId: string, url: string, gateway: string, country: string, pbl: boolean, domain: string}>}
+ * @returns {Array<{name: string, env: string, region: string, mode: string, propertyId: string, url: string, gateway: string, country: string, pbl: boolean, domain: string, paymentOptions: Record<string, boolean>, optionCount: number}>}
  */
 export function loadProperties(opts = {}) {
   const { pblOnly = false, env = "stage" } = opts;
@@ -50,6 +51,7 @@ export function loadProperties(opts = {}) {
   const iWhistle = col("Whistle");
   const iHts = col("HTS");
   const iTerminal = col("Terminal");
+  const optionCols = PAYMENT_OPTIONS.map((opt) => col(opt.column));
 
   const properties = [];
 
