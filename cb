@@ -203,6 +203,12 @@ run_command() {
     create-pbl)
       exec node "$SCRIPTS_DIR/staging/create-pay-by-link.js" "$@"
       ;;
+    create-pbl-quick-stage)
+      exec node "$SCRIPTS_DIR/staging/create-pay-by-link.js" --quick --env stage "$@"
+      ;;
+    create-pbl-quick-prod)
+      exec node "$SCRIPTS_DIR/staging/create-pay-by-link.js" --quick --env prod "$@"
+      ;;
     create-reservation)
       exec node "$SCRIPTS_DIR/staging/create-reservation.js" "$@"
       ;;
@@ -319,6 +325,8 @@ show_help() {
   _row create-reservation "Create a reservation on a staging property"
   _row open-property      "Open a property dashboard in Chrome (--prod for production)"
   _row create-pbl         "Create a Pay By Link on a staging property"
+  _row create-pbl-quick-stage "Quick create a Pay By Link on stage (prints the URL)"
+  _row create-pbl-quick-prod  "Quick create a Pay By Link on prod (prints the URL)"
   echo ""
   echo -e "  ${BOLD}Docs${RESET}"
   _row regenerate-context    "Regenerate stale repo-details.md and integration-map/"
