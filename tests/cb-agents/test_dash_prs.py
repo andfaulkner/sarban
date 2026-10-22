@@ -2002,7 +2002,7 @@ class DrawSmokeTests(unittest.TestCase):
         self.assertTrue(any("2:PRs" in t for t in texts))
         self.assertTrue(any("gh error: boom" in t for t in texts))
         self.assertTrue(any("assigned" in t and "wider" in t for t in texts))
-        self.assertTrue(any("c=current" in t for t in texts))
+        self.assertTrue(any("!/c/t" in t for t in texts))
 
     def _draw_texts(self, in_flight):
         d = make_dash(dash.TAB_PRS)
