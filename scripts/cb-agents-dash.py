@@ -9016,10 +9016,10 @@ class Dashboard:
             self._select_by_id(keep_id)
         return True
 
-    def _apply_state(self, pins=None, current=None, groups=None):
+    def _apply_state(self, pins=None, current=None, active=None, groups=None):
         """
-        Adopt pins/current/groups that were just written and rebuild the
-        rows from the job list already in memory. Tier and group edits
+        Adopt pins/current/active/groups that were just written and rebuild
+        the rows from the job list already in memory. Tier and group edits
         never change the job set, so a full reload() - jobs-dir rescan,
         `devin list`, sessions.db, `ps` - is 1-2s of work for nothing.
         """
@@ -9027,6 +9027,8 @@ class Dashboard:
             self.pins, self.pin_set = list(pins), set(pins)
         if current is not None:
             self.current, self.current_set = list(current), set(current)
+        if active is not None:
+            self.active, self.active_set = list(active), set(active)
         if groups is not None:
             self.groups = groups
         self._sync_chain_tiers()
@@ -9053,6 +9055,7 @@ class Dashboard:
 
         pins, pin_set = list(self.pins), set(self.pins)
         current, current_set = list(self.current), set(self.current)
+        active, active_set = list(self.active), set(self.active)
         for ids in chains.values():
             if any(i in pin_set for i in ids):
                 for i in ids:
@@ -9064,6 +9067,11 @@ class Dashboard:
                     if i not in current_set:
                         current.append(i)
                         current_set.add(i)
+            if any(i in active_set for i in ids):
+                for i in ids:
+                    if i not in active_set:
+                        active.append(i)
+                        active_set.add(i)
 
         if len(pins) != len(self.pins):
             self.pins, self.pin_set = pins, pin_set
@@ -9076,6 +9084,12 @@ class Dashboard:
             self.current, self.current_set = current, current_set
             try:
                 self._write_current(current)
+            except OSError:
+                pass
+        if len(active) != len(self.active):
+            self.active, self.active_set = active, active_set
+            try:
+                self._write_active(active)
             except OSError:
                 pass
 
