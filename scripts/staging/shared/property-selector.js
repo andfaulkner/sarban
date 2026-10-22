@@ -68,6 +68,13 @@ export function loadProperties(opts = {}) {
     const url = (fields[iUrl] || "").replace(/#.*$/, "");
     const domain = url.replace(/^https?:\/\//, "").replace(/\/.*$/, "");
 
+    const paymentOptions = {};
+    for (let j = 0; j < PAYMENT_OPTIONS.length; j++) {
+      const idx = optionCols[j];
+      paymentOptions[PAYMENT_OPTIONS[j].key] = idx >= 0 && fields[idx] === "TRUE";
+    }
+    const optionCount = Object.values(paymentOptions).filter(Boolean).length;
+
     properties.push({
       name: name.trim(),
       env: fields[iEnv],
@@ -84,6 +91,8 @@ export function loadProperties(opts = {}) {
       hts: iHts >= 0 && fields[iHts] === "TRUE",
       terminal: iTerminal >= 0 && fields[iTerminal] === "TRUE",
       domain,
+      paymentOptions,
+      optionCount,
     });
   }
 
