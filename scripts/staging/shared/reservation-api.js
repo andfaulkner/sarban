@@ -94,6 +94,25 @@ export async function getReservationDetail(domain, propertyId, reservationId) {
 }
 
 /**
+ * Fetch the room types available on a property.
+ */
+export async function getRoomTypes(domain, propertyId) {
+  const data = await fetchJson(domain, "/connect/room_types/get_room_types", {
+    property_id: propertyId,
+  });
+
+  if (!data.success) {
+    throw new Error(`get_room_types failed: ${JSON.stringify(data)}`);
+  }
+
+  return (data.data || []).map((rt) => ({
+    id: rt.roomTypeID || rt.room_type_id || rt.id,
+    name: rt.roomTypeName || rt.room_type_name || rt.name || "Unknown",
+    maxGuests: rt.maxGuests || rt.max_guests || "",
+  }));
+}
+
+/**
  * Create a reservation on a property.
  * @param {string} domain
  * @param {object} params

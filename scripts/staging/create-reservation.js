@@ -17,9 +17,8 @@
 
 import { parseArgs } from "node:util";
 import { createInterface } from "node:readline";
-import { fetchJson } from "./shared/chrome-api.js";
 import { loadProperties, selectProperty, randomGuestName } from "./shared/property-selector.js";
-import { createReservation } from "./shared/reservation-api.js";
+import { createReservation, getRoomTypes } from "./shared/reservation-api.js";
 
 const isTTY = process.stderr.isTTY;
 const BOLD = isTTY ? "\x1b[1m" : "";
@@ -91,26 +90,6 @@ function todayPlus(days) {
   const d = new Date();
   d.setDate(d.getDate() + days);
   return d.toISOString().slice(0, 10);
-}
-
-// ---------------------------------------------------------------------------
-// Fetch room types from property
-// ---------------------------------------------------------------------------
-
-async function getRoomTypes(domain, propertyId) {
-  const data = await fetchJson(domain, "/connect/room_types/get_room_types", {
-    property_id: propertyId,
-  });
-
-  if (!data.success) {
-    throw new Error(`get_room_types failed: ${JSON.stringify(data)}`);
-  }
-
-  return (data.data || []).map((rt) => ({
-    id: rt.roomTypeID || rt.room_type_id || rt.id,
-    name: rt.roomTypeName || rt.room_type_name || rt.name || "Unknown",
-    maxGuests: rt.maxGuests || rt.max_guests || "",
-  }));
 }
 
 // ---------------------------------------------------------------------------
