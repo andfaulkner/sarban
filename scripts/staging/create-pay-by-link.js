@@ -364,6 +364,7 @@ async function ensureChromeTabOpen(property) {
   if (getChromeTabUrls().some((u) => u.includes(property.domain))) return;
   process.stderr.write(`${DIM}Opening a tab on ${property.domain}...${RESET}\n`);
   openChromeTab(`${property.url}#/dashboard`);
+  if (process.platform !== "darwin") return;
   const deadline = Date.now() + 20_000;
   while (Date.now() < deadline) {
     if (getChromeTabUrls().some((u) => u.includes(property.domain))) return;
