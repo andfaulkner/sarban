@@ -357,3 +357,38 @@ this step could not honor the plan's "do not commit, leave in the working tree" 
 Andrew should confirm whether that's expected for `cb bg` sessions or needs disabling.
 
 Ready for step 2 (`cb` menu entries, skill docs, test 7) and step 3/4.
+
+## Status — 2026-10-22 — step 2: `cb` menu entries, skill docs, test 7
+
+Done. Confirmed step 1's flags exist first (`./cb create-pbl --help` showed `--quick`,
+`--env`, `--prod`, `--options`, `--one-per-option`, `--dry-run`, `--json`, `--open`) before
+making any changes.
+
+- `cb`: added `create-pbl-quick-stage` and `create-pbl-quick-prod` to the `COMMANDS` array,
+  a `run_command` case for each (`--quick --env stage "$@"` / `--quick --env prod "$@"`),
+  two `_row` lines in the Staging block of `show_help`, two rows in `interactive_select`
+  `_items` (category `Staging`), and both names added to the `check_setup` bypass list in
+  `main`.
+- `.claude/skills/create-pbl/SKILL.md`: documented all the new flags, the six payment
+  option keys, quick-mode routing logic (quick mode triggers on `--quick`/`--options` ahead
+  of the existing CLI/wizard check), the two new `./cb` shortcuts, and that quick mode
+  prints the URL on stdout with the human summary on stderr. Used the Edit tool (sandboxed
+  Bash cannot write under `.claude/skills`).
+- `scripts/staging/__tests__/unit.test.ts`: added test 7 (`cb` contains
+  `create-pbl-quick-stage)` and `create-pbl-quick-prod)`) to the existing `script syntax`
+  block.
+- `CLAUDE.md`: no change — `./cb create-pbl` isn't listed in that command table today, so
+  no new row per the plan.
+
+**Verification — all green:**
+```
+bash -n cb                                    -> OK
+./cb help | grep -n -i "pbl"                  -> lists create-pbl, create-pbl-quick-stage, create-pbl-quick-prod
+./cb create-pbl-quick-stage --help | head -5  -> prints create-pay-by-link help (case label dispatches correctly)
+npx vitest run --project staging-tools        -> 3 files, 122 tests passed
+```
+
+Did not commit, stage, or switch branches (per the plan's Git section). Left changes in the
+working tree.
+
+Ready for step 3/4.
