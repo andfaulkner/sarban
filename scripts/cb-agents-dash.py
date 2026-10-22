@@ -16069,6 +16069,44 @@ class Dashboard:
         """
         self._edit_and_launch("New job — prompt")
 
+    def _action_run_chain(self):
+        """H: pick a docs/prompts/*-prompt.md chain and run it via
+        scripts/claude-chain, detached, so its steps fold into one chain
+        accordion in the Jobs tab on the next poll."""
+        repo_root = os.getcwd()
+        items = list_chain_files(repo_root)
+        if not items:
+            self.flash_msg = "No chain files under docs/prompts/"
+            return
+        choice = self._fuzzy_pick(
+            "Run a chain file", items,
+            lambda it: f"{it['date'] or '          '}  {it['title']}  "
+                       f"({it['steps']} steps)  {it['rel']}",
+            lambda it: f"{it['title']} {it['rel']}",
+        )
+        if choice is None:
+            return
+        if not self._confirm(
+            f"Run chain: {choice['title']}",
+            [f"{choice['steps']} steps, --stop-on-fail", choice["rel"]],
+        ):
+            return
+        log_path = chain_launch_log(repo_root, choice["path"])
+        cmd = chain_launch_cmd(repo_root, choice["path"])
+        try:
+            with open(log_path, "ab") as log_file:
+                subprocess.Popen(
+                    cmd, cwd=repo_root, stdin=subprocess.DEVNULL,
+                    stdout=log_file, stderr=subprocess.STDOUT,
+                    start_new_session=True,
+                )
+        except OSError as exc:
+            self.flash_msg = f"Chain launch failed: {exc}"
+            return
+        rel_log = os.path.relpath(log_path, repo_root)
+        self.flash_msg = f"Chain started: {choice['title']} → {rel_log}"
+        self.reload()
+
     def _action_new_devin(self):
         """N / Ctrl-Alt-N: start a new Devin CLI session (in tmux; opened at once only when open_new_jobs is on)."""
         if shutil.which(DEVIN_BIN) is None:
