@@ -12077,6 +12077,8 @@ class Dashboard:
             return self._confirm_quit()
         elif ch == ord("c"):
             self._action_jira_current()
+        elif ch == ord("!"):
+            self._action_jira_active()
         elif ch in (ord("t"), ord("p")):
             self._action_jira_pin()
         elif ch == ord("+"):
@@ -13017,6 +13019,8 @@ class Dashboard:
             self._action_pr_open_slack()
         elif ch == ord("c"):
             self._action_pr_current()
+        elif ch == ord("!"):
+            self._action_pr_active()
         elif ch in (ord("t"), ord("p")):
             self._action_pr_pin()
         elif ch in (ord("+"), ord("=")):
