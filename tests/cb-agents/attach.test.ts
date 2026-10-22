@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { join } from "path";
+import { PYTHON } from "../python-bin";
 
 const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
 const ATTACH = join(SCRIPTS_DIR, "cb-agents-attach.py");
@@ -9,12 +10,12 @@ const INTEGRATION = join(__dirname, "integration_attach.py");
 describe("cb-agents-attach supervisor", () => {
   it("passes py_compile", async () => {
     const { execaSync } = await import("execa");
-    execaSync("python3", ["-m", "py_compile", ATTACH]);
+    execaSync(PYTHON, ["-m", "py_compile", ATTACH]);
   });
 
   it("gate state machine unit tests pass", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("python3", [GATE_TESTS]);
+    const result = execaSync(PYTHON, [GATE_TESTS]);
     // unittest reports to stderr
     expect(result.stderr).toContain("OK");
   });
@@ -24,7 +25,7 @@ describe("cb-agents-attach supervisor", () => {
     // Inside tmux the supervisor reads the caller's pane to settle ←, which
     // breaks the direct-Devin scenarios; run them as if outside tmux.
     const { TMUX, TMUX_PANE, ...env } = process.env;
-    const result = execaSync("python3", [INTEGRATION], {
+    const result = execaSync(PYTHON, [INTEGRATION], {
       timeout: 120_000,
       env,
       extendEnv: false,
