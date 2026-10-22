@@ -499,8 +499,17 @@ async function runOptions(env, requestedOptions, onePerOption) {
   }
 
   if (args["dry-run"]) {
+    if (dryRunEntries.length === 0) {
+      process.stderr.write(`${RED}No PBL could be created (all properties failed gateway check).${RESET}\n`);
+      process.exit(2);
+    }
     printDryRunPayload(dryRunEntries);
     return;
+  }
+
+  if (results.length === 0) {
+    process.stderr.write(`${RED}No PBL could be created (all properties failed gateway check).${RESET}\n`);
+    process.exit(2);
   }
 
   printOptionsResult(results, { json: args.json, open: args.open });
