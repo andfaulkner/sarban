@@ -13316,6 +13316,8 @@ class Dashboard:
             self._action_queued_unnest()
         elif ch == ord("c"):
             self._action_current()
+        elif ch == ord("!"):
+            self._action_active()
         elif ch == ord("G"):
             self._action_new_group()
         elif ch == 7:
