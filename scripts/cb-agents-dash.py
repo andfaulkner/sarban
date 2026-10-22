@@ -2649,12 +2649,14 @@ def _activity_view(activity_map):
     }
 
 
-def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
-               pr_links=None, pr_abbrevs=None, pr_sources=None,
+def enrich_job(job, sidecar, pin_set, current_set=None, active_set=None,
+               mem_map=None, pr_links=None, pr_abbrevs=None, pr_sources=None,
                pr_min="any", activity_map=None, pr_by_url=None, jira_keys=None):
     """Add computed display fields to a raw job dict."""
     if current_set is None:
         current_set = set()
+    if active_set is None:
+        active_set = set()
     if mem_map is None:
         mem_map = {}
     jid = job["_id"]
