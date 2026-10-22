@@ -12409,8 +12409,8 @@ class Dashboard:
         """
         enriched = [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
-                       self.mem_map, self.pr_links_by_job, self.pr_abbrevs,
-                       self.pr_link_sources, self.pr_link_min,
+                       self.active_set, self.mem_map, self.pr_links_by_job,
+                       self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                        self.activity_map)
             for j in self.jobs
             if _helper.is_zombie(j, self.activity_map.get(j["_id"]))
@@ -17961,7 +17961,7 @@ class Dashboard:
             if jid not in by_id:
                 continue
             e = enrich_job(by_id[jid], self.sidecar, self.pin_set,
-                           self.current_set, self.mem_map,
+                           self.current_set, self.active_set, self.mem_map,
                            activity_map=self.activity_map)
             items.append(f"{jid[:8]}  {e['state']:8s}  {e['name'][:40]}")
         gid = row["group_id"]
@@ -23230,8 +23230,8 @@ def main():
         sidecar = _helper.load_sidecar(sidecar_path)
         by_job, by_pr, abbrevs, sources = render_pr_links(jobs, sidecar, prs)
         enriched = [
-            enrich_job(j, sidecar, set(), None, None, by_job, abbrevs, sources,
-                       pr_by_url=pr_lookup_by_url(prs))
+            enrich_job(j, sidecar, set(), None, None, None, by_job, abbrevs,
+                       sources, pr_by_url=pr_lookup_by_url(prs))
             for j in jobs
         ]
         rows = build_pr_rows(
