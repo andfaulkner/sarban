@@ -5418,7 +5418,8 @@ JIRA_FOOTER_HINTS = (
     FooterHint("Enter", "view"), FooterHint("s", "status"), FooterHint("a", "assign"),
     FooterHint("n", "implement"), FooterHint("/", "filter"),
     FooterHint("F", "presets", "preset"), FooterHint(".", "actions", "menu"),
-    FooterHint("Space", "select"), FooterHint("o", "browser"), FooterHint("c", "current"),
+    FooterHint("Space", "select"), FooterHint("o", "browser"),
+    FooterHint("!", "active"), FooterHint("c", "current"),
     FooterHint("t", "pin"), FooterHint("e", "expand"), FooterHint("r", "sync"),
     FooterHint("q", "quit"),
 )
