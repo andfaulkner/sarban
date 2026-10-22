@@ -8130,6 +8130,7 @@ def job_action_entries(row, n_selected):
             ("Remove from queue", "x", "_action_kill", ()),
         ]
     flags = [
+        ("Toggle active 🚨", "!", "_action_active", ()),
         ("Toggle current 🔥", "c", "_action_current", ()),
         ("Toggle pin 📌", "t", "_action_pin", ()),
         ("Toggle done ✅", "D", "_action_done", ()),
@@ -8306,6 +8307,7 @@ def pr_action_entries(row, targets):
     if len(targets) == 1 and targets[0].get("job_count"):
         entries.append(("Expand / collapse linked jobs", "e", "_toggle_pr_expand", ()))
     entries.extend([
+        ("Toggle active 🚨", "!", "_action_pr_active", ()),
         ("Toggle current 🔥", "c", "_action_pr_current", ()),
         ("Toggle pin 📌", "t", "_action_pr_pin", ()),
         ("Promote tier", "+", "_action_pr_tier", (1,)),
@@ -8335,6 +8337,7 @@ def jira_action_entries(card, n_selected):
             ("Link / unlink a job…", "L", "_action_jira_link_job", ()),
             ("Open linked PRs", "P", "_action_jira_open_prs", ()),
             ("Jump to jobs tab", "J", "_action_jira_jump_jobs", ()),
+            ("Toggle active 🚨", "!", "_action_jira_active", ()),
             ("Toggle current 🔥", "c", "_action_jira_current", ()),
             ("Toggle pin 📌", "t", "_action_jira_pin", ()),
             ("New ticket group from selection…", "G", "_action_jira_new_group", ()),
