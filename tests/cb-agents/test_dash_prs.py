@@ -1903,20 +1903,20 @@ class PrPinActionTests(unittest.TestCase):
         d = self.d
         d.selected = {self.id}
         d._action_pr_pin()
-        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([self.url], []))
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([self.url], [], []))
         self.assertEqual(d.rows[0]["name"], "Current / pinned (1)")
         self.assertEqual(self._cursor_id(), self.id)
         self.assertEqual(d.selected, set())
         self.assertIn("Pinned 1", d.flash_msg)
         d._action_pr_pin()
-        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([], []))
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([], [], []))
         self.assertIn("Unpinned 1", d.flash_msg)
         self.assertEqual(self._cursor_id(), self.id)
 
     def test_current_toggles(self):
         d = self.d
         d._action_pr_current()
-        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([], [self.url]))
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([], [self.url], []))
         self.assertEqual(d.flash_msg, "Marked 1 as current")
         d._action_pr_current()
         self.assertEqual(d.pr_current, [])
@@ -1932,7 +1932,11 @@ class PrPinActionTests(unittest.TestCase):
         self.assertEqual(d.rows[1]["tier"], 2)
         self.assertEqual(d.flash_msg, "Promoted 1 to current")
         d._action_pr_tier(1)
-        self.assertEqual(d.flash_msg, "Already current")
+        self.assertEqual(d.pr_active, [self.url])
+        self.assertEqual(d.rows[1]["tier"], 3)
+        self.assertEqual(d.flash_msg, "Promoted 1 to active")
+        d._action_pr_tier(1)
+        self.assertEqual(d.flash_msg, "Already active")
 
     def test_tier_down(self):
         d = self.d
