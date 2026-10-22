@@ -3347,11 +3347,15 @@ def _jobgroup_header_text(row):
 
 def _member_tier(e):
     """A member's own tier; group_current hoists the header, not its members."""
-    return 2 if e["current"] else 1 if e["pinned"] else 0
+    return 3 if e["active"] else 2 if e["current"] else 1 if e["pinned"] else 0
 
 
 def _group_flag_tier(rec):
-    return 2 if rec.get("current") else 1 if rec.get("pinned") else 0
+    return (
+        3 if rec.get("active")
+        else 2 if rec.get("current")
+        else 1 if rec.get("pinned") else 0
+    )
 
 
 def _hoist_attention_members(members, subgroup_tier=None):
@@ -17507,11 +17511,14 @@ class Dashboard:
             f"Marked {n} job(s) done" if mark else f"Cleared done on {n} job(s)"
         )
 
-    # Importance tiers, lowest to highest. A job is "current" (2) when in
-    # current.json, "pinned" (1) when only in pins.json, else standard (0).
-    TIER_NAMES = ("standard", "pinned", "current")
+    # Importance tiers, lowest to highest. A job is "active" (3) when in
+    # active.json, "current" (2) when in current.json, "pinned" (1) when
+    # only in pins.json, else standard (0).
+    TIER_NAMES = ("standard", "pinned", "current", "active")
 
     def _job_tier(self, jid):
+        if jid in self.active_set:
+            return 3
         if jid in self.current_set:
             return 2
         if jid in self.pin_set:
