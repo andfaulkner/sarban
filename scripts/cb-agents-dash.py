@@ -8077,6 +8077,7 @@ def job_action_entries(row, n_selected):
     if n_selected > 0:
         return [
             ("Link to a PR…", "L", "_action_link_pr", ()),
+            ("Toggle active 🚨", "!", "_action_active", ()),
             ("Toggle current 🔥", "c", "_action_current", ()),
             ("Toggle pin 📌", "t", "_action_pin", ()),
             ("Toggle done ✅", "D", "_action_done", ()),
