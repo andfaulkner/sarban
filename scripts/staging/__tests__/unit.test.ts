@@ -492,6 +492,13 @@ describe('script syntax', () => {
     expect(cb).not.toContain('create-reservation.sh');
     expect(cb).not.toContain('create-reservation.mjs');
   });
+
+  it('cb has quick-create case labels for stage and prod PBL creation', async () => {
+    const { readFileSync } = await import('node:fs');
+    const cb = readFileSync(join(WORKSPACE, 'cb'), 'utf-8');
+    expect(cb).toContain('create-pbl-quick-stage)');
+    expect(cb).toContain('create-pbl-quick-prod)');
+  });
 });
 
 // ---------------------------------------------------------------------------
