@@ -9834,6 +9834,7 @@ class Dashboard:
     def _jira_pins_signature(pins):
         return (
             list(pins.get("pinned") or []), list(pins.get("current") or []),
+            list(pins.get("active") or []),
             list(pins.get("watched") or []), dict(pins.get("seen") or {}),
         )
 
