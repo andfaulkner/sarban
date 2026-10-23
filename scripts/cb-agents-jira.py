@@ -1968,7 +1968,7 @@ def row_segments(row, layout, selected=False, now=None, stale_days=JIRA_STALE_DA
     card = row.card
     ghost = bool(card.get("ghost"))
     tier = card.get("tier")
-    mark = "🚨" if tier == 3 else "🔥" if tier == 2 else "📌" if tier == 1 else "  "
+    mark = "⭐" if tier == 3 else "🔥" if tier == 2 else "📌" if tier == 1 else "  "
     cells = [
         (0, [(mark + ("●" if selected else " "), "")], MK_W),
         (layout.key_x, [(card.get("key", ""),
