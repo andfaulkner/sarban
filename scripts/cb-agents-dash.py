@@ -3201,6 +3201,7 @@ def _chain_header_row(cname, cl, expanded_chains):
             or None
         ),
         "category": cl["steps"][0]["category"] if cl["steps"] else "",
+        "active": any(s.get("active") for s in cl["steps"]),
         "current": any(s.get("current") for s in cl["steps"]),
         "pinned": any(s["pinned"] for s in cl["steps"]),
         "done": bool(cl["steps"]) and all(s.get("done") for s in cl["steps"]),
@@ -3314,6 +3315,7 @@ def _jobgroup_header_row(group, members, expanded_groups, expanded_chains=(),
             sum(m["mem_kb"] for m in members if m.get("mem_kb")) or None
         ),
         "category": "",
+        "active": bool(group.get("active")),
         "current": bool(group.get("current")),
         "pinned": bool(group.get("pinned")),
         "done": bool(members) and all(m.get("done") for m in members),
