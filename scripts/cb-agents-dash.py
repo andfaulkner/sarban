@@ -9749,7 +9749,7 @@ class Dashboard:
 
     def _jira_protected_keys(self):
         pins = self.jira.pins
-        return set(pins["pinned"]) | set(pins["current"])
+        return set(pins["pinned"]) | set(pins["current"]) | set(pins.get("active") or [])
 
     def _jira_sync_in_flight(self):
         thread = self._jira_thread
