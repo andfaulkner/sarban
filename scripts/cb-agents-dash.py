@@ -18637,7 +18637,7 @@ class Dashboard:
             ("v", "Peek at the transcript without leaving"),
             ("w", "Show the full name of the row under the cursor, wrapped onto extra lines — including the rest of the first prompt when the name was cut to 60 chars at creation (toggles; this session only)"),
             ("i", "View the job's original prompt in a scrollable modal (y copies it, Esc/q closes); when Settings shows prompts in the Name column, the given / generated name is shown first instead"),
-            ("I", "Prompt history: fuzzy-pick a previously launched prompt and open the associated job"),
+            ("I", "Prompt history: scroll previously launched prompts (3 lines each), Enter/→ opens the job, v views the full prompt, / filters"),
             ("click [+] / [-]", "Expand / collapse a long name in place (also selects the row)"),
         ]),
         ("Chain accordions", [
