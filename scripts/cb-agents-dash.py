@@ -2755,17 +2755,20 @@ def sorted_enriched_jobs(
     for g in groups or []:
         member_ids = set(g["jobs"])
         top = group_by_id.get(g.get("parent")) or g
-        for e in enriched:
-            if e["id"] in member_ids:
-                e["grouped"] = cluster_groups and group_mode != "state"
-                if not e["group_name"]:
-                    e["group_name"] = g["name"]
-                if top.get("active"):
-                    e["group_active"] = True
-                if top.get("current"):
-                    e["group_current"] = True
-                if top.get("pinned"):
-                    e["group_pinned"] = True
+        members = [e for e in enriched if e["id"] in member_ids]
+        has_active = top.get("active") or any(e["active"] for e in members)
+        has_current = top.get("current") or any(e["current"] for e in members)
+        has_pinned = top.get("pinned") or any(e["pinned"] for e in members)
+        for e in members:
+            e["grouped"] = cluster_groups and group_mode != "state"
+            if not e["group_name"]:
+                e["group_name"] = g["name"]
+            if has_active:
+                e["group_active"] = True
+            if has_current:
+                e["group_current"] = True
+            if has_pinned:
+                e["group_pinned"] = True
 
     enriched = _propagate_chain_tiers(enriched)
     return _sort_enriched(enriched, sort_key, manual_order)
