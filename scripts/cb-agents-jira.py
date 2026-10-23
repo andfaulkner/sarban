@@ -1532,6 +1532,7 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
     pins = pins or {}
     ghosts = ghosts or {}
     current = set(pins.get("current") or [])
+    active = set(pins.get("active") or [])
     pinned = set(pins.get("pinned") or [])
     watched = set(pins.get("watched") or [])
     collapsed = set(collapsed)
@@ -1551,7 +1552,9 @@ def build_board(issues, config, hidden=(), filter_query="", pins=None, ghosts=No
         key = issue["key"]
         card = dict(issue)
         card["col"] = col
-        card["tier"] = 2 if key in current else 1 if key in pinned else 0
+        card["tier"] = (
+            3 if key in active else 2 if key in current else 1 if key in pinned else 0
+        )
         card["ghost"] = ghosts.get(key) or None
         card["links"] = (links or {}).get(key)
         card["watched"] = key in watched
@@ -1965,7 +1968,7 @@ def row_segments(row, layout, selected=False, now=None, stale_days=JIRA_STALE_DA
     card = row.card
     ghost = bool(card.get("ghost"))
     tier = card.get("tier")
-    mark = "🔥" if tier == 2 else "📌" if tier == 1 else "  "
+    mark = "⭐" if tier == 3 else "🔥" if tier == 2 else "📌" if tier == 1 else "  "
     cells = [
         (0, [(mark + ("●" if selected else " "), "")], MK_W),
         (layout.key_x, [(card.get("key", ""),
@@ -2175,7 +2178,7 @@ def save_jira_cache(cache, path=None):
 
 
 def load_jira_pins(jobs_dir):
-    pins = {"pinned": [], "current": [], "watched": []}
+    pins = {"pinned": [], "current": [], "active": [], "watched": []}
     try:
         data = json.loads((Path(jobs_dir) / "jira-pins.json").read_text())
     except (OSError, ValueError):
@@ -2197,7 +2200,10 @@ def load_jira_pins(jobs_dir):
 def save_jira_pins(jobs_dir, pins):
     target = Path(jobs_dir) / "jira-pins.json"
     tmp = target.with_name(target.name + ".tmp")
-    data = {name: list(pins.get(name) or []) for name in ("pinned", "current", "watched")}
+    data = {
+        name: list(pins.get(name) or [])
+        for name in ("pinned", "current", "active", "watched")
+    }
     data["seen"] = dict(pins.get("seen") or {})
     try:
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -2271,6 +2277,8 @@ def jira_group_of(groups):
 
 
 def pin_tier(pins, key):
+    if key in (pins.get("active") or []):
+        return 3
     if key in (pins.get("current") or []):
         return 2
     return 1 if key in (pins.get("pinned") or []) else 0
@@ -2278,7 +2286,7 @@ def pin_tier(pins, key):
 
 def prune_jira_pins(pins, cache, now, days=JIRA_PINS_PRUNE_DAYS):
     now = _now_value(now)
-    lists = ("pinned", "current", "watched")
+    lists = ("pinned", "current", "active", "watched")
     out = {name: list(pins.get(name) or []) for name in lists}
     seen = dict(pins.get("seen") or {})
     issues = (cache or {}).get("issues") or {}

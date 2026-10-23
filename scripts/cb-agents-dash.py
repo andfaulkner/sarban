@@ -492,9 +492,11 @@ TIER_GLYPH_BLANK = "  "
 
 
 def tier_glyph(row, hidden=None):
-    """🔥 / 📌 / 2 blank cells for a row's importance tier; blank when the Pin column is hidden."""
+    """⭐ / 🔥 / 📌 / 2 blank cells for a row's importance tier; blank when the Pin column is hidden."""
     if hidden and "pin" in hidden:
         return TIER_GLYPH_BLANK
+    if row.get("active"):
+        return "⭐"
     if row.get("current"):
         return "🔥"
     if row.get("pinned"):
@@ -506,6 +508,15 @@ def read_current(jobs_dir):
     """Ids in current.json under jobs_dir; [] when missing or corrupt."""
     try:
         with open(jobs_dir / "current.json") as f:
+            return json.load(f)
+    except (json.JSONDecodeError, OSError):
+        return []
+
+
+def read_active(jobs_dir):
+    """Ids in active.json under jobs_dir; [] when missing or corrupt."""
+    try:
+        with open(jobs_dir / "active.json") as f:
             return json.load(f)
     except (json.JSONDecodeError, OSError):
         return []
@@ -2638,12 +2649,14 @@ def _activity_view(activity_map):
     }
 
 
-def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
-               pr_links=None, pr_abbrevs=None, pr_sources=None,
+def enrich_job(job, sidecar, pin_set, current_set=None, active_set=None,
+               mem_map=None, pr_links=None, pr_abbrevs=None, pr_sources=None,
                pr_min="any", activity_map=None, pr_by_url=None, jira_keys=None):
     """Add computed display fields to a raw job dict."""
     if current_set is None:
         current_set = set()
+    if active_set is None:
+        active_set = set()
     if mem_map is None:
         mem_map = {}
     jid = job["_id"]
@@ -2681,8 +2694,10 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
         "mem_kb": mem_map.get(jid),
         "mem": format_mem_short(mem_map.get(jid)),
         "category": cat,
+        "active": jid in active_set,
         "current": jid in current_set,
         "grouped": False,
+        "group_active": False,
         "group_current": False,
         "group_pinned": False,
         "group_name": "",
@@ -2705,14 +2720,14 @@ def enrich_job(job, sidecar, pin_set, current_set=None, mem_map=None,
 
 
 def sorted_enriched_jobs(
-    jobs, sidecar, pin_set, sort_key, filter_query, current_set, mem_map,
+    jobs, sidecar, pin_set, sort_key, filter_query, current_set, active_set, mem_map,
     groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
     activity_map, pr_by_url, jira_keys, manual_order=None, cluster_groups=True,
 ):
     """Enrich, filter, flag group tiers and sort: the job order the row
     builders then fold into chains and groups."""
     enriched = [
-        enrich_job(j, sidecar, pin_set, current_set, mem_map,
+        enrich_job(j, sidecar, pin_set, current_set, active_set, mem_map,
                    pr_links, pr_abbrevs, pr_sources, pr_min, activity_map,
                    pr_by_url, jira_keys)
         for j in jobs
@@ -2740,15 +2755,18 @@ def sorted_enriched_jobs(
     for g in groups or []:
         member_ids = set(g["jobs"])
         top = group_by_id.get(g.get("parent")) or g
-        for e in enriched:
-            if e["id"] in member_ids:
-                e["grouped"] = cluster_groups and group_mode != "state"
-                if not e["group_name"]:
-                    e["group_name"] = g["name"]
-                if top.get("current"):
-                    e["group_current"] = True
-                if top.get("pinned"):
-                    e["group_pinned"] = True
+        members = [e for e in enriched if e["id"] in member_ids]
+        has_active = top.get("active") or any(e["active"] for e in members)
+        for e in members:
+            e["grouped"] = cluster_groups and group_mode != "state"
+            if not e["group_name"]:
+                e["group_name"] = g["name"]
+            if has_active:
+                e["group_active"] = True
+            if top.get("current"):
+                e["group_current"] = True
+            if top.get("pinned"):
+                e["group_pinned"] = True
 
     enriched = _propagate_chain_tiers(enriched)
     return _sort_enriched(enriched, sort_key, manual_order)
@@ -2758,7 +2776,7 @@ def prepare_rows(
     jobs, sidecar, pin_set,
     sort_key="date", group_mode="none",
     filter_query="", expanded_chains=None,
-    current_set=None, mem_map=None,
+    current_set=None, active_set=None, mem_map=None,
     groups=None, expanded_groups=None,
     pr_links=None, pr_abbrevs=None, pr_sources=None, pr_min="any",
     expanded_job_prs=None, pr_titles=None, activity_map=None,
@@ -2774,11 +2792,13 @@ def prepare_rows(
         expanded_groups = set()
     if current_set is None:
         current_set = set()
+    if active_set is None:
+        active_set = set()
     hoist = sort_key != "manual"
 
     enriched = sorted_enriched_jobs(
-        jobs, sidecar, pin_set, sort_key, filter_query, current_set, mem_map,
-        groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
+        jobs, sidecar, pin_set, sort_key, filter_query, current_set, active_set,
+        mem_map, groups, group_mode, pr_links, pr_abbrevs, pr_sources, pr_min,
         activity_map, pr_by_url, jira_keys, manual_order, cluster_groups,
     )
 
@@ -2962,7 +2982,9 @@ def _insert_tier_separators(rows):
         if row["kind"] in (ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER) or row.get("indent"):
             result.append(row)
             continue
-        if row.get("current"):
+        if row.get("active"):
+            tier = "active"
+        elif row.get("current"):
             tier = "current"
         elif row.get("pinned"):
             tier = "pinned"
@@ -2991,7 +3013,10 @@ def _propagate_chain_tiers(enriched):
             by_chain.setdefault(m.group(1).strip(), []).append(e)
 
     for steps in by_chain.values():
-        for key in ("pinned", "current", "grouped", "group_current", "group_pinned"):
+        for key in (
+            "pinned", "current", "active", "grouped",
+            "group_current", "group_pinned", "group_active",
+        ):
             if any(s.get(key) for s in steps):
                 for s in steps:
                     s[key] = True
@@ -3000,8 +3025,12 @@ def _propagate_chain_tiers(enriched):
 
 def _tier(e):
     if e.get("grouped"):
-        return 2 if e.get("group_current") else 1 if e.get("group_pinned") else 0
-    return 2 if e["current"] else 1 if e["pinned"] else 0
+        return (
+            3 if e.get("group_active")
+            else 2 if e.get("group_current")
+            else 1 if e.get("group_pinned") else 0
+        )
+    return 3 if e["active"] else 2 if e["current"] else 1 if e["pinned"] else 0
 
 
 def _recency(e):
@@ -3096,6 +3125,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "mem": e.get("mem", "-"),
         "mem_kb": e.get("mem_kb"),
         "category": e["category"],
+        "active": e.get("active", False),
         "current": e.get("current", False),
         "group_name": e.get("group_name", ""),
         "pinned": e["pinned"],
@@ -3172,6 +3202,7 @@ def _chain_header_row(cname, cl, expanded_chains):
             or None
         ),
         "category": cl["steps"][0]["category"] if cl["steps"] else "",
+        "active": any(s.get("active") for s in cl["steps"]),
         "current": any(s.get("current") for s in cl["steps"]),
         "pinned": any(s["pinned"] for s in cl["steps"]),
         "done": bool(cl["steps"]) and all(s.get("done") for s in cl["steps"]),
@@ -3285,6 +3316,7 @@ def _jobgroup_header_row(group, members, expanded_groups, expanded_chains=(),
             sum(m["mem_kb"] for m in members if m.get("mem_kb")) or None
         ),
         "category": "",
+        "active": bool(group.get("active")) or any(m.get("active") for m in members),
         "current": bool(group.get("current")),
         "pinned": bool(group.get("pinned")),
         "done": bool(members) and all(m.get("done") for m in members),
@@ -3319,11 +3351,15 @@ def _jobgroup_header_text(row):
 
 def _member_tier(e):
     """A member's own tier; group_current hoists the header, not its members."""
-    return 2 if e["current"] else 1 if e["pinned"] else 0
+    return 3 if e["active"] else 2 if e["current"] else 1 if e["pinned"] else 0
 
 
 def _group_flag_tier(rec):
-    return 2 if rec.get("current") else 1 if rec.get("pinned") else 0
+    return (
+        3 if rec.get("active")
+        else 2 if rec.get("current")
+        else 1 if rec.get("pinned") else 0
+    )
 
 
 def _hoist_attention_members(members, subgroup_tier=None):
@@ -5386,7 +5422,8 @@ JIRA_FOOTER_HINTS = (
     FooterHint("Enter", "view"), FooterHint("s", "status"), FooterHint("a", "assign"),
     FooterHint("n", "implement"), FooterHint("/", "filter"),
     FooterHint("F", "presets", "preset"), FooterHint(".", "actions", "menu"),
-    FooterHint("Space", "select"), FooterHint("o", "browser"), FooterHint("c", "current"),
+    FooterHint("Space", "select"), FooterHint("o", "browser"),
+    FooterHint("!", "active"), FooterHint("c", "current"),
     FooterHint("t", "pin"), FooterHint("e", "expand"), FooterHint("r", "sync"),
     FooterHint("q", "quit"),
 )
@@ -6610,22 +6647,29 @@ def save_prs_cache(prs, path=None, now=None):
 
 
 def read_pr_pins(jobs_dir):
-    """(pinned_urls, current_urls) from pr-pins.json; ([], []) if unusable."""
+    """(pinned_urls, current_urls, active_urls) from pr-pins.json;
+    ([], [], []) if unusable."""
     try:
         data = json.loads((Path(jobs_dir) / "pr-pins.json").read_text())
     except (OSError, ValueError):
-        return [], []
+        return [], [], []
     if not isinstance(data, dict):
-        return [], []
+        return [], [], []
     pinned, current = data.get("pinned"), data.get("current")
-    if not isinstance(pinned, list) or not isinstance(current, list):
-        return [], []
-    return list(pinned), list(current)
+    active = data.get("active") or []
+    if not isinstance(pinned, list) or not isinstance(current, list) or not isinstance(
+        active, list
+    ):
+        return [], [], []
+    return list(pinned), list(current), list(active)
 
 
-def write_pr_pins(jobs_dir, pinned, current):
+def write_pr_pins(jobs_dir, pinned, current, active=()):
     with open(Path(jobs_dir) / "pr-pins.json", "w") as f:
-        json.dump({"pinned": list(pinned), "current": list(current)}, f)
+        json.dump(
+            {"pinned": list(pinned), "current": list(current), "active": list(active)},
+            f,
+        )
 
 
 def sort_jobs_running_first(enriched):
@@ -6654,14 +6698,14 @@ def _pr_job_row(url, e, source="manual"):
 
 
 def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=(),
-                  job_links=None, jobs_by_id=None, expanded_prs=(),
+                  active=(), job_links=None, jobs_by_id=None, expanded_prs=(),
                   job_sources=None, jira_keys=None):
     """
     Pinned section (when non-empty), then one section per PR kind. PRs with
     linked jobs carry job_count; expanded ones are followed by one
     ROW_PR_JOB child per job.
     """
-    pinned, current = set(pinned), set(current)
+    pinned, current, active = set(pinned), set(current), set(active)
     job_links = job_links or {}
     jobs_by_id = jobs_by_id or {}
     job_sources = job_sources or {}
@@ -6691,7 +6735,11 @@ def build_pr_rows(prs, filter_query="", loading=False, pinned=(), current=(),
                  "name": "No open PRs", "selectable": False}]
 
     def tier(p):
-        return 2 if p["url"] in current else 1 if p["url"] in pinned else 0
+        return (
+            3 if p["url"] in active
+            else 2 if p["url"] in current
+            else 1 if p["url"] in pinned else 0
+        )
 
     hoisted = []
     for kind in PR_KINDS:
@@ -6741,7 +6789,7 @@ def _fit(text, width):
 
 def pr_row_parts(row, width, selected=False):
     """(prefix, state, checks, repo, num, age, author, title) with fixed widths."""
-    glyph = {2: "🔥", 1: "📌"}.get(row.get("tier", 0), "  ")
+    glyph = {3: "⭐", 2: "🔥", 1: "📌"}.get(row.get("tier", 0), "  ")
     jobs_n = row.get("job_count", 0)
     arrow = ("▾" if row.get("expanded") else "▸") if jobs_n else " "
     prefix = glyph + ("●" if selected else " ") + arrow + " "
@@ -8039,11 +8087,13 @@ def job_action_entries(row, n_selected):
             ("New Claude job…", "n / Ctrl-N", "_action_new_job", ()),
             ("Run a chain file…", "H", "_action_run_chain", ()),
             ("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()),
+            ("Prompt history…", "I", "_action_prompt_history", ()),
         ]
     kind = row.get("kind")
     if n_selected > 0:
         return [
             ("Link to a PR…", "L", "_action_link_pr", ()),
+            ("Toggle active ⭐", "!", "_action_active", ()),
             ("Toggle current 🔥", "c", "_action_current", ()),
             ("Toggle pin 📌", "t", "_action_pin", ()),
             ("Toggle done ✅", "D", "_action_done", ()),
@@ -8096,6 +8146,7 @@ def job_action_entries(row, n_selected):
             ("Remove from queue", "x", "_action_kill", ()),
         ]
     flags = [
+        ("Toggle active ⭐", "!", "_action_active", ()),
         ("Toggle current 🔥", "c", "_action_current", ()),
         ("Toggle pin 📌", "t", "_action_pin", ()),
         ("Toggle done ✅", "D", "_action_done", ()),
@@ -8190,6 +8241,7 @@ def job_action_entries(row, n_selected):
     entries.append(("New Claude job…", "n / Ctrl-N", "_action_new_job", ()))
     entries.append(("Run a chain file…", "H", "_action_run_chain", ()))
     entries.append(("New Devin session…", "N / Ctrl-Alt-N", "_action_new_devin", ()))
+    entries.append(("Prompt history…", "I", "_action_prompt_history", ()))
     entries.extend(flags + moves)
     entries.append((
         "New group from this chain…" if is_chain else "New group from this job…",
@@ -8271,6 +8323,7 @@ def pr_action_entries(row, targets):
     if len(targets) == 1 and targets[0].get("job_count"):
         entries.append(("Expand / collapse linked jobs", "e", "_toggle_pr_expand", ()))
     entries.extend([
+        ("Toggle active ⭐", "!", "_action_pr_active", ()),
         ("Toggle current 🔥", "c", "_action_pr_current", ()),
         ("Toggle pin 📌", "t", "_action_pr_pin", ()),
         ("Promote tier", "+", "_action_pr_tier", (1,)),
@@ -8300,6 +8353,7 @@ def jira_action_entries(card, n_selected):
             ("Link / unlink a job…", "L", "_action_jira_link_job", ()),
             ("Open linked PRs", "P", "_action_jira_open_prs", ()),
             ("Jump to jobs tab", "J", "_action_jira_jump_jobs", ()),
+            ("Toggle active ⭐", "!", "_action_jira_active", ()),
             ("Toggle current 🔥", "c", "_action_jira_current", ()),
             ("Toggle pin 📌", "t", "_action_jira_pin", ()),
             ("New ticket group from selection…", "G", "_action_jira_new_group", ()),
@@ -8461,6 +8515,11 @@ class Dashboard:
     _pr_scan_thread = None
     _pr_scan_result = None
     _pr_scan_rerun = False
+    # Fallback for Dashboard subclasses/fixtures built without reload() -
+    # keeps _rebuild_rows and _job_tier working before active.json is read.
+    active = ()
+    active_set = frozenset()
+    pr_active = ()
 
     def __init__(self, stdscr, paths, resume_file=None, select_id="",
                  tab=TAB_JOBS):
@@ -8470,6 +8529,7 @@ class Dashboard:
         self.prs = {k: [] for k in PR_KINDS}
         self.pr_pinned = []
         self.pr_current = []
+        self.pr_active = []
         self.prs_fetched_at = None
         self.prs_error = ""
         self.prs_slack_error = ""
@@ -8491,7 +8551,7 @@ class Dashboard:
         self.expanded_prs = _load_expanded_prs()
         self.expanded_job_prs = _load_expanded_job_prs()
         self.jobs_dir = paths[0]
-        self.pr_pinned, self.pr_current = read_pr_pins(self.jobs_dir)
+        self.pr_pinned, self.pr_current, self.pr_active = read_pr_pins(self.jobs_dir)
         self.sidecar_path = paths[1]
         self.archive_dir = paths[2]
         self.archive_log = paths[3]
@@ -8676,6 +8736,10 @@ class Dashboard:
         """Read current.json from the jobs directory."""
         return read_current(self.jobs_dir)
 
+    def _read_active(self):
+        """Read active.json from the jobs directory."""
+        return read_active(self.jobs_dir)
+
     def _write_order(self, ids):
         known = {j["_id"] for j in self.jobs}
         ids = [i for i in ids if i in known and not is_pending_id(i)]
@@ -8691,6 +8755,11 @@ class Dashboard:
     def _write_current(self, ids):
         """Write current.json to the jobs directory."""
         with open(self.jobs_dir / "current.json", "w") as f:
+            json.dump(ids, f)
+
+    def _write_active(self, ids):
+        """Write active.json to the jobs directory."""
+        with open(self.jobs_dir / "active.json", "w") as f:
             json.dump(ids, f)
 
     def _devin_sessions(self, force=False):
@@ -8739,6 +8808,8 @@ class Dashboard:
         )
         self.current = self._read_current()
         self.current_set = set(self.current)
+        self.active = self._read_active()
+        self.active_set = set(self.active)
         self.order = read_order(self.jobs_dir)
         landed_id = None
         if getattr(self, "_pending_launches", None):
@@ -8992,10 +9063,10 @@ class Dashboard:
             self._select_by_id(keep_id)
         return True
 
-    def _apply_state(self, pins=None, current=None, groups=None):
+    def _apply_state(self, pins=None, current=None, active=None, groups=None):
         """
-        Adopt pins/current/groups that were just written and rebuild the
-        rows from the job list already in memory. Tier and group edits
+        Adopt pins/current/active/groups that were just written and rebuild
+        the rows from the job list already in memory. Tier and group edits
         never change the job set, so a full reload() - jobs-dir rescan,
         `devin list`, sessions.db, `ps` - is 1-2s of work for nothing.
         """
@@ -9003,6 +9074,8 @@ class Dashboard:
             self.pins, self.pin_set = list(pins), set(pins)
         if current is not None:
             self.current, self.current_set = list(current), set(current)
+        if active is not None:
+            self.active, self.active_set = list(active), set(active)
         if groups is not None:
             self.groups = groups
         self._sync_chain_tiers()
@@ -9029,6 +9102,7 @@ class Dashboard:
 
         pins, pin_set = list(self.pins), set(self.pins)
         current, current_set = list(self.current), set(self.current)
+        active, active_set = list(self.active), set(self.active)
         for ids in chains.values():
             if any(i in pin_set for i in ids):
                 for i in ids:
@@ -9040,6 +9114,11 @@ class Dashboard:
                     if i not in current_set:
                         current.append(i)
                         current_set.add(i)
+            if any(i in active_set for i in ids):
+                for i in ids:
+                    if i not in active_set:
+                        active.append(i)
+                        active_set.add(i)
 
         if len(pins) != len(self.pins):
             self.pins, self.pin_set = pins, pin_set
@@ -9052,6 +9131,12 @@ class Dashboard:
             self.current, self.current_set = current, current_set
             try:
                 self._write_current(current)
+            except OSError:
+                pass
+        if len(active) != len(self.active):
+            self.active, self.active_set = active, active_set
+            try:
+                self._write_active(active)
             except OSError:
                 pass
 
@@ -9664,7 +9749,7 @@ class Dashboard:
 
     def _jira_protected_keys(self):
         pins = self.jira.pins
-        return set(pins["pinned"]) | set(pins["current"])
+        return set(pins["pinned"]) | set(pins["current"]) | set(pins.get("active") or [])
 
     def _jira_sync_in_flight(self):
         thread = self._jira_thread
@@ -9758,6 +9843,7 @@ class Dashboard:
     def _jira_pins_signature(pins):
         return (
             list(pins.get("pinned") or []), list(pins.get("current") or []),
+            list(pins.get("active") or []),
             list(pins.get("watched") or []), dict(pins.get("seen") or {}),
         )
 
@@ -10132,10 +10218,12 @@ class Dashboard:
     def _jira_pin_tier(self, key):
         return _jira.pin_tier(self.jira.pins, key)
 
-    def _commit_jira_pins(self, pinned, current):
+    def _commit_jira_pins(self, pinned, current, active=None):
         keep = self._jira_cursor_key()
         pins = dict(self.jira.pins)
-        pins["pinned"], pins["current"] = pinned, current
+        if active is None:
+            active = pins.get("active") or []
+        pins["pinned"], pins["current"], pins["active"] = pinned, current, active
         self.jira.pins = pins
         _jira.save_jira_pins(self.jobs_dir, pins)
         self.selected.clear()
@@ -10159,6 +10247,30 @@ class Dashboard:
         else:
             self.flash_msg = f"Unmarked {off} current"
 
+    def _action_jira_active(self):
+        targets = self._jira_target_keys()
+        if not targets:
+            self.flash_msg = "Select a ticket first"
+            return
+        active, on, off = self._toggle_urls(
+            self.jira.pins.get("active") or [], targets
+        )
+        pinned = list(self.jira.pins["pinned"])
+        current = list(self.jira.pins["current"])
+        for key in targets:
+            if key in active:
+                if key not in pinned:
+                    pinned.append(key)
+                if key not in current:
+                    current.append(key)
+        self._commit_jira_pins(pinned, current, active)
+        if on and off:
+            self.flash_msg = f"Marked {on} active, unmarked {off}"
+        elif on:
+            self.flash_msg = f"Marked {on} as active"
+        else:
+            self.flash_msg = f"Unmarked {off} active"
+
     def _action_jira_pin(self):
         targets = self._jira_target_keys()
         if not targets:
@@ -10178,27 +10290,34 @@ class Dashboard:
         if not targets:
             self.flash_msg = "Select a ticket first"
             return
-        pinned, current = list(self.jira.pins["pinned"]), list(self.jira.pins["current"])
+        pinned, current, active = (
+            list(self.jira.pins["pinned"]), list(self.jira.pins["current"]),
+            list(self.jira.pins.get("active") or []),
+        )
         changed = Counter()
         for key in targets:
             old = self._jira_pin_tier(key)
-            new = max(0, min(2, old + delta))
+            new = max(0, min(3, old + delta))
             if new == old:
                 continue
             if new >= 1 and key not in pinned:
                 pinned.append(key)
             if new == 0 and key in pinned:
                 pinned.remove(key)
-            if new == 2 and key not in current:
+            if new >= 2 and key not in current:
                 current.append(key)
             if new < 2 and key in current:
                 current.remove(key)
+            if new == 3 and key not in active:
+                active.append(key)
+            if new < 3 and key in active:
+                active.remove(key)
             changed[self.TIER_NAMES[new]] += 1
         if not changed:
-            edge = 2 if delta > 0 else 0
+            edge = 3 if delta > 0 else 0
             self.flash_msg = f"Already {self.TIER_NAMES[edge]}"
             return
-        self._commit_jira_pins(pinned, current)
+        self._commit_jira_pins(pinned, current, active)
         verb = "Promoted" if delta > 0 else "Demoted"
         summary = ", ".join(f"{n} to {tier}" for tier, n in changed.items())
         self.flash_msg = f"{verb} {summary}"
@@ -12018,6 +12137,8 @@ class Dashboard:
             return self._confirm_quit()
         elif ch == ord("c"):
             self._action_jira_current()
+        elif ch == ord("!"):
+            self._action_jira_active()
         elif ch in (ord("t"), ord("p")):
             self._action_jira_pin()
         elif ch == ord("+"):
@@ -12239,11 +12360,16 @@ class Dashboard:
         live = {p["url"] for kind in PR_KINDS for p in self.prs.get(kind, [])}
         pinned = [u for u in self.pr_pinned if u in live]
         current = [u for u in self.pr_current if u in live]
-        if pinned == self.pr_pinned and current == self.pr_current:
+        active = [u for u in self.pr_active if u in live]
+        if (
+            pinned == self.pr_pinned
+            and current == self.pr_current
+            and active == self.pr_active
+        ):
             return
-        self.pr_pinned, self.pr_current = pinned, current
+        self.pr_pinned, self.pr_current, self.pr_active = pinned, current, active
         try:
-            write_pr_pins(self.jobs_dir, pinned, current)
+            write_pr_pins(self.jobs_dir, pinned, current, active)
         except OSError:
             pass
 
@@ -12262,6 +12388,7 @@ class Dashboard:
                 self.prs, self.search,
                 loading=self._prs_fetch_in_flight(),
                 pinned=self.pr_pinned, current=self.pr_current,
+                active=self.pr_active,
                 job_links=self.pr_links_by_pr,
                 jobs_by_id=self._pr_jobs_by_id(),
                 expanded_prs=self.expanded_prs,
@@ -12283,6 +12410,7 @@ class Dashboard:
                 filter_query=self.search,
                 expanded_chains=self.expanded_chains,
                 current_set=self.current_set,
+                active_set=self.active_set,
                 mem_map=self.mem_map,
                 groups=self._groups_for_rows(),
                 expanded_groups=self.expanded_groups,
@@ -12311,7 +12439,8 @@ class Dashboard:
         return [
             e["id"] for e in sorted_enriched_jobs(
                 self.jobs, self.sidecar, self.pin_set, sort_key, "",
-                self.current_set, self.mem_map, self._groups_for_rows(),
+                self.current_set, self.active_set, self.mem_map,
+                self._groups_for_rows(),
                 GROUP_MODES[self.group_idx], self.pr_links_by_job,
                 self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                 self.activity_map, self.pr_by_url, self.jira_keys_by_job,
@@ -12327,8 +12456,8 @@ class Dashboard:
     def _enriched_jobs(self):
         return [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
-                       self.mem_map, self.pr_links_by_job, self.pr_abbrevs,
-                       self.pr_link_sources, self.pr_link_min,
+                       self.active_set, self.mem_map, self.pr_links_by_job,
+                       self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                        self.activity_map, self.pr_by_url, self.jira_keys_by_job)
             for j in self.jobs
         ]
@@ -12361,8 +12490,8 @@ class Dashboard:
         """
         enriched = [
             enrich_job(j, self.sidecar, self.pin_set, self.current_set,
-                       self.mem_map, self.pr_links_by_job, self.pr_abbrevs,
-                       self.pr_link_sources, self.pr_link_min,
+                       self.active_set, self.mem_map, self.pr_links_by_job,
+                       self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                        self.activity_map)
             for j in self.jobs
             if _helper.is_zombie(j, self.activity_map.get(j["_id"]))
@@ -12956,6 +13085,8 @@ class Dashboard:
             self._action_pr_open_slack()
         elif ch == ord("c"):
             self._action_pr_current()
+        elif ch == ord("!"):
+            self._action_pr_active()
         elif ch in (ord("t"), ord("p")):
             self._action_pr_pin()
         elif ch in (ord("+"), ord("=")):
@@ -13212,6 +13343,8 @@ class Dashboard:
             self._action_toggle_full_name()
         elif ch == ord("i"):
             self._action_view_prompt()
+        elif ch == ord("I"):
+            self._action_prompt_history()
         elif ch == ord("L"):
             self._action_link_pr()
         elif ch == ord("P"):
@@ -13253,6 +13386,8 @@ class Dashboard:
             self._action_queued_unnest()
         elif ch == ord("c"):
             self._action_current()
+        elif ch == ord("!"):
+            self._action_active()
         elif ch == ord("G"):
             self._action_new_group()
         elif ch == 7:
@@ -14820,8 +14955,8 @@ class Dashboard:
         elif self.tab == TAB_PRS:
             foot = (
                 " 1/2=tabs  .=actions  ↑/↓=nav  Spc=sel  Enter/o=open  v=thread  "
-                "c=current  t=pin  +/-=tier  O=to-review  R=review  n=fix  "
-                "y=copy  e/E=jobs  L=link job  /=filter  r=re-fetch  ?=help  q=quit"
+                "!/c/t/±=tier  O=to-review  R=review  n=fix  "
+                "y=copy  e/E=jobs  L=link  /=filter  r=fetch  ?=help  q=quit"
             )
         elif (
             self.rows and self.cursor < len(self.rows)
@@ -14834,7 +14969,7 @@ class Dashboard:
         else:
             foot = (
                 " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  "
-                "t=pin  c=current  G/^g=group  +/-=tier  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
+                "!/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
                 "x=delete  r=refresh  ?=help  q=quit"
             )
         return foot
@@ -16620,6 +16755,99 @@ class Dashboard:
         else:
             self.flash_msg = f"Unmarked {len(to_remove)} current task(s)"
 
+    def _action_active(self):
+        """!: toggle active (highest-priority) status on the cursor/selected
+        job(s). A chain step (cursor or selected) always acts on its whole
+        chain. A group header toggles the group's own active flag, not its
+        members. Marking a job active also keeps it current and pinned;
+        unmarking it only drops the active flag."""
+        ids = [
+            i for i in self._get_action_ids_wholechain()
+            if not i.startswith(("chain:", "group:", "jobgroup:"))
+        ]
+        if not ids:
+            self.flash_msg = "No jobs selected"
+            return
+
+        chain_steps = self._chain_label_for_ids(ids)
+
+        group = self._group_under_cursor()
+        new_groups = None
+        if group:
+            gid = group["group_id"]
+            turn_on = not any(
+                g.get("active") for g in self.groups if g["id"] == gid
+            )
+            if turn_on:
+                new_groups = [
+                    {**g, "active": True, "current": True, "pinned": True}
+                    if g["id"] == gid else g
+                    for g in self.groups
+                ]
+                to_remove, to_add = [], []
+            else:
+                new_groups = [
+                    {k: v for k, v in g.items() if k != "active"}
+                    if g["id"] == gid else g
+                    for g in self.groups
+                ]
+                to_remove, to_add = [], []
+            merged = self._write_groups_or_flash(new_groups)
+            if merged is None:
+                return
+            new_groups = merged
+        else:
+            to_remove = [i for i in ids if i in self.active_set]
+            to_add = [i for i in ids if i not in self.active_set]
+        new_active = [c for c in self.active if c not in to_remove] + to_add
+
+        new_pins = list(self.pins)
+        new_current = list(self.current)
+        if not group:
+            for jid in to_add:
+                if jid not in new_pins:
+                    new_pins.append(jid)
+                if jid not in new_current:
+                    new_current.append(jid)
+
+        if not group:
+            if new_pins != self.pins:
+                with open(self.jobs_dir / "pins.json", "w") as f:
+                    json.dump(new_pins, f)
+            if new_current != self.current:
+                self._write_current(new_current)
+        if new_active != self.active:
+            self._write_active(new_active)
+
+        keep_id = self.rows[self.cursor]["id"] if self.rows else None
+        self.selected.clear()
+        self._apply_state(
+            pins=new_pins, current=new_current, active=new_active, groups=new_groups
+        )
+        if keep_id:
+            for i, r in enumerate(self.rows):
+                if r["id"] == keep_id:
+                    self.cursor = i
+                    break
+            self._clamp_scroll()
+
+        if group:
+            verb = "Marked" if turn_on else "Unmarked"
+            tail = " as active" if turn_on else ""
+            self.flash_msg = f"{verb} group {group['name']!r}{tail}"
+        elif to_add and to_remove:
+            self.flash_msg = (
+                f"Marked {len(to_add)} active, unmarked {len(to_remove)}"
+            )
+        elif to_add and chain_steps:
+            self.flash_msg = f"Marked chain ({chain_steps} steps) as active"
+        elif to_add:
+            self.flash_msg = f"Marked {len(to_add)} as active"
+        elif chain_steps:
+            self.flash_msg = f"Unmarked chain ({chain_steps} steps) active"
+        else:
+            self.flash_msg = f"Unmarked {len(to_remove)} active"
+
     def _action_copy(self):
         """
         y: copy job name(s) to the clipboard. With a multi-select active,
@@ -17448,11 +17676,14 @@ class Dashboard:
             f"Marked {n} job(s) done" if mark else f"Cleared done on {n} job(s)"
         )
 
-    # Importance tiers, lowest to highest. A job is "current" (2) when in
-    # current.json, "pinned" (1) when only in pins.json, else standard (0).
-    TIER_NAMES = ("standard", "pinned", "current")
+    # Importance tiers, lowest to highest. A job is "active" (3) when in
+    # active.json, "current" (2) when in current.json, "pinned" (1) when
+    # only in pins.json, else standard (0).
+    TIER_NAMES = ("standard", "pinned", "current", "active")
 
     def _job_tier(self, jid):
+        if jid in self.active_set:
+            return 3
         if jid in self.current_set:
             return 2
         if jid in self.pin_set:
@@ -17567,12 +17798,13 @@ class Dashboard:
     def _action_tier(self, delta):
         """
         +/-: promote or demote the cursor/selected job(s) one importance
-        tier (standard → pinned → current, and back). A current job is
-        also kept pinned so demoting it lands on the pinned tier. A
+        tier (standard → pinned → current → active, and back). A current
+        job is also kept pinned, and an active job is also kept current
+        and pinned, so demoting it lands on the next tier down. A
         chain step (cursor or selected) always acts on its whole chain —
         chains move between tiers as a group, never one step at a time.
-        On a group header only the group's own current/pinned flags change;
-        member jobs are never touched.
+        On a group header only the group's own active/current/pinned
+        flags change; member jobs are never touched.
         """
         ids = [
             i for i in self._get_action_ids_wholechain()
@@ -17588,16 +17820,22 @@ class Dashboard:
         new_groups = None
         if group:
             top = self._group_tier(group)
-            target = max(0, min(2, top + delta))
+            target = max(0, min(3, top + delta))
             if target == top:
                 self.flash_msg = f"Already {self.TIER_NAMES[top]}"
                 return
             gid = group["group_id"]
-            drop = {"current", "pinned"} if target == 0 else (
-                {"current"} if target == 1 else set()
+            drop = (
+                {"active", "current", "pinned"} if target == 0 else
+                {"active", "current"} if target == 1 else
+                {"active"} if target == 2 else
+                set()
             )
-            flags = {"current": True, "pinned": True} if target == 2 else (
-                {"pinned": True} if target == 1 else {}
+            flags = (
+                {} if target == 0 else
+                {"pinned": True} if target == 1 else
+                {"current": True, "pinned": True} if target == 2 else
+                {"active": True, "current": True, "pinned": True}
             )
             new_groups = [
                 {**{k: v for k, v in g.items() if k not in drop}, **flags}
@@ -17611,24 +17849,29 @@ class Dashboard:
 
         pins = list(self.pins)
         current = list(self.current)
+        active = list(self.active)
         changed = Counter()
         for jid in () if group else ids:
             old = self._job_tier(jid)
-            new = max(0, min(2, old + delta))
+            new = max(0, min(3, old + delta))
             if new == old:
                 continue
             if new >= 1 and jid not in pins:
                 pins.append(jid)
             if new == 0 and jid in pins:
                 pins.remove(jid)
-            if new == 2 and jid not in current:
+            if new >= 2 and jid not in current:
                 current.append(jid)
             if new < 2 and jid in current:
                 current.remove(jid)
+            if new == 3 and jid not in active:
+                active.append(jid)
+            if new < 3 and jid in active:
+                active.remove(jid)
             changed[self.TIER_NAMES[new]] += 1
 
         if not group and not changed:
-            edge = "current" if delta > 0 else "standard"
+            edge = "active" if delta > 0 else "standard"
             self.flash_msg = f"Already {edge}"
             return
 
@@ -17636,10 +17879,11 @@ class Dashboard:
             with open(self.jobs_dir / "pins.json", "w") as f:
                 json.dump(pins, f)
             self._write_current(current)
+            self._write_active(active)
 
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
         self.selected.clear()
-        self._apply_state(pins=pins, current=current, groups=new_groups)
+        self._apply_state(pins=pins, current=current, active=active, groups=new_groups)
         if keep_id:
             self._select_by_id(keep_id)
 
@@ -17911,7 +18155,7 @@ class Dashboard:
             if jid not in by_id:
                 continue
             e = enrich_job(by_id[jid], self.sidecar, self.pin_set,
-                           self.current_set, self.mem_map,
+                           self.current_set, self.active_set, self.mem_map,
                            activity_map=self.activity_map)
             items.append(f"{jid[:8]}  {e['state']:8s}  {e['name'][:40]}")
         gid = row["group_id"]
@@ -18345,9 +18589,10 @@ class Dashboard:
             ("", "Slack threads: any PR URL posted in the channels picked in Settings › PRs › Slack review channels (default: CB_AGENTS_REVIEW_CHANNELS in .env) (review-request posts win over plain mentions); kept in aiw-agents-slack-reviews.json and on the PR row in aiw-agents-prs.json"),
         ]),
         ("Prioritise", [
+            ("!", "Toggle active (⭐, highest priority, hoisted above current)"),
             ("c", "Toggle current (🔥, hoisted to the top section)"),
             ("t or p", "Toggle pin (📌, hoisted to the top section)"),
-            ("+ / -", "Promote / demote: regular → pinned → current"),
+            ("+ / -", "Promote / demote: regular → pinned → current → active"),
             ("", "Stored by URL in pr-pins.json next to pins.json; pins for PRs that disappear from GitHub are dropped on the next fetch"),
         ]),
         ("Linked jobs", [
@@ -18393,6 +18638,7 @@ class Dashboard:
             ("v", "Peek at the transcript without leaving"),
             ("w", "Show the full name of the row under the cursor, wrapped onto extra lines — including the rest of the first prompt when the name was cut to 60 chars at creation (toggles; this session only)"),
             ("i", "View the job's original prompt in a scrollable modal (y copies it, Esc/q closes); when Settings shows prompts in the Name column, the given / generated name is shown first instead"),
+            ("I", "Prompt history: scroll previously launched prompts (3 lines each), Enter/→ opens the job, v views the full prompt, / filters"),
             ("click [+] / [-]", "Expand / collapse a long name in place (also selects the row)"),
         ]),
         ("Chain accordions", [
@@ -18442,10 +18688,11 @@ class Dashboard:
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Prioritise", [
+            ("!", "Toggle active (⭐, highest priority, sorts above current)"),
             ("c", "Toggle current task (🔥, sorts to top)"),
             ("t or p", "Toggle pin (📌, sorts above regular)"),
             ("D", "Toggle done (✅ in the far-left column; a chain / group header marks every step / member; stored as done in aiw-agents-meta.json)"),
-            ("+ / -", "Promote / demote: regular → pinned → current"),
+            ("+ / -", "Promote / demote: regular → pinned → current → active"),
             ("< / >", "Move the job (or chain / group) up / down within its tier — switches to sort:manual, remembered in order.json (also Ctrl-↑/↓ where the OS doesn't grab it)"),
         ]),
         ("Manage jobs", [
@@ -18573,9 +18820,10 @@ class Dashboard:
             ("", "Links come from the Jira key in a job's name / prompt / checked-out branch and in a PR's title / branch; L overrides them"),
         ]),
         ("Prioritise", [
+            ("!", "Mark active ⭐ — highest priority, hoisted above current; stored in jira-pins.json next to pins.json"),
             ("c", "Mark current 🔥 — hoisted to the top of its group; stored in jira-pins.json next to pins.json"),
             ("t / p", "Pin 📌 — hoisted under current"),
-            ("+/-", "Promote / demote standard → pinned → current"),
+            ("+/-", "Promote / demote standard → pinned → current → active"),
             ("F", "Filter presets: project, sprint, type, scope — sets proj:/sprint:/type:/is: tokens, "
                   "remembered across restarts; Esc in the picker clears them"),
             ("x", "Fold / unfold the cursor row's group (a folded header shows its count and 🔥 tickets); "
@@ -18696,6 +18944,257 @@ class Dashboard:
         self._show_text_modal(
             f" {sections[0][0]} — {row['id'][:8]}", sections, copy_text=prompt
         )
+
+    def _action_prompt_history(self):
+        """I: pick a previously launched prompt and open the associated job."""
+        history = load_prompt_history()
+        if not history:
+            self.flash_msg = "No prompt history"
+            return
+
+        # Build intent → row lookup from current jobs (first match wins).
+        intent_to_row = {}
+        for row in self.rows:
+            if row.get("kind") not in JOB_ROW_KINDS:
+                continue
+            intent = (row.get("intent") or "").strip()
+            if intent and intent not in intent_to_row:
+                intent_to_row[intent] = row
+
+        all_entries = []
+        for prompt in reversed(history):
+            stripped = strip_category_prefix(prompt).strip()
+            all_entries.append({"prompt": prompt, "stripped": stripped})
+
+        def _find_row(entry):
+            s = entry["stripped"]
+            r = intent_to_row.get(s)
+            if r is None:
+                for intent, candidate in intent_to_row.items():
+                    if intent.startswith(s):
+                        return candidate
+            return r
+
+        LINES_PER = 3
+        SEP_LINE = 1
+        BLOCK_H = LINES_PER + SEP_LINE  # 4 lines per entry (last has no sep)
+        HEADER_H = 3  # title + rule + filter bar / hint
+        FOOTER_H = 1
+
+        query = ""
+        typing = False
+        cursor = 0
+        scroll = 0
+        self._disable_mouse()
+        try:
+            while True:
+                h, w = self.scr.getmaxyx()
+                content_w = max(10, w - 6)
+                avail = max(1, h - HEADER_H - FOOTER_H)
+
+                # Filter.
+                if query:
+                    entries = [e for e in all_entries
+                               if fuzzy_match(query, e["prompt"])]
+                else:
+                    entries = list(all_entries)
+                cursor = max(0, min(cursor, len(entries) - 1))
+
+                # Pre-compute wrapped display lines per entry.
+                blocks = []
+                for entry in entries:
+                    lines = []
+                    for raw in entry["prompt"].split("\n"):
+                        if not raw.strip():
+                            lines.append("")
+                        else:
+                            lines.extend(wrap_cells(raw.rstrip(), content_w))
+                        if len(lines) >= LINES_PER:
+                            break
+                    lines = lines[:LINES_PER]
+                    while len(lines) < LINES_PER:
+                        lines.append("")
+                    blocks.append(lines)
+
+                # Total content height.
+                if entries:
+                    total_h = len(entries) * BLOCK_H - SEP_LINE
+                else:
+                    total_h = 0
+
+                # Scroll to keep cursor visible.
+                cur_top = cursor * BLOCK_H
+                cur_bot = cur_top + LINES_PER - 1
+                if cur_top < scroll:
+                    scroll = cur_top
+                if cur_bot >= scroll + avail:
+                    scroll = cur_bot - avail + 1
+                scroll = max(0, min(scroll, max(0, total_h - avail)))
+
+                # ── Draw ─────────────────────────────────────────────
+                self.scr.erase()
+                self._safe_addstr(0, 0, " Prompt History", curses.A_BOLD)
+                count_s = f"{len(entries)} prompt(s)"
+                cx = max(0, w - len(count_s) - 1)
+                if cx > 16:
+                    self._safe_addstr(0, cx, count_s, curses.A_DIM)
+                self._safe_addstr(1, 0, "─" * max(0, w - 1), curses.A_DIM)
+
+                if typing:
+                    bar = f" > {query}"
+                    self._safe_addstr(2, 0, bar, curses.color_pair(C_GREEN))
+                elif query:
+                    self._safe_addstr(
+                        2, 0, f" filter: {query}",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+                else:
+                    self._safe_addstr(
+                        2, 0, " / to filter",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+
+                for idx, entry in enumerate(entries):
+                    is_sel = idx == cursor
+                    bl = blocks[idx]
+                    for li in range(LINES_PER):
+                        cy = idx * BLOCK_H + li - scroll
+                        sy = HEADER_H + cy
+                        if sy < HEADER_H or sy >= h - FOOTER_H:
+                            continue
+                        text = bl[li]
+                        pad = "  "
+                        if is_sel:
+                            # Fill the row for the reverse highlight.
+                            self._safe_addstr(
+                                sy, 0, " " * max(0, w - 1), curses.A_REVERSE,
+                            )
+                            if li == 0:
+                                btn = " [v view] "
+                                main = pad + fit_cells(
+                                    text, max(10, content_w - len(btn)),
+                                )
+                                self._safe_addstr(sy, 0, main, curses.A_REVERSE)
+                                bx = max(0, w - len(btn))
+                                self._safe_addstr(
+                                    sy, bx, btn,
+                                    curses.color_pair(C_DIM) | curses.A_REVERSE,
+                                )
+                            else:
+                                self._safe_addstr(
+                                    sy, 0, pad + text, curses.A_REVERSE,
+                                )
+                        else:
+                            if text:
+                                self._safe_addstr(sy, 0, pad + text)
+
+                    # Separator (between entries, not after the last).
+                    if idx < len(entries) - 1:
+                        sep_cy = idx * BLOCK_H + LINES_PER - scroll
+                        sep_sy = HEADER_H + sep_cy
+                        if HEADER_H <= sep_sy < h - FOOTER_H:
+                            dots = pad + "· " * min(30, content_w // 2)
+                            self._safe_addstr(
+                                sep_sy, 0, dots,
+                                curses.color_pair(C_DIM) | curses.A_DIM,
+                            )
+
+                if not entries:
+                    self._safe_addstr(
+                        HEADER_H, 0, "  No prompts match",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+
+                if typing:
+                    footer = (
+                        " type to filter · Enter keeps it · Esc clears ·"
+                        " ↑/↓ move"
+                    )
+                else:
+                    footer = (
+                        " ↑/↓=move  Enter/→=open job  v=view prompt"
+                        "  /=filter  Esc=cancel"
+                    )
+                self._safe_addstr(
+                    h - 1, 0, footer,
+                    curses.color_pair(C_DIM) | curses.A_DIM,
+                )
+                self.scr.refresh()
+
+                # ── Input ────────────────────────────────────────────
+                ch = self._getch()
+                if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
+                    continue
+                if ch == 27:
+                    ch = self._escape_key()
+                    if ch == -1:
+                        continue
+
+                # Navigation (always active).
+                if ch == curses.KEY_DOWN or (not typing and ch == ord("j")):
+                    cursor = min(cursor + 1, len(entries) - 1)
+                elif ch == curses.KEY_UP or (not typing and ch == ord("k")):
+                    cursor = max(cursor - 1, 0)
+                elif ch == curses.KEY_NPAGE:
+                    page = max(1, avail // BLOCK_H)
+                    cursor = min(cursor + page, len(entries) - 1)
+                elif ch == curses.KEY_PPAGE:
+                    page = max(1, avail // BLOCK_H)
+                    cursor = max(cursor - page, 0)
+                elif ch == curses.KEY_HOME:
+                    cursor = 0
+                elif ch == curses.KEY_END:
+                    cursor = max(0, len(entries) - 1)
+                elif typing:
+                    if ch == 27:
+                        query = ""
+                        typing = False
+                        cursor = 0
+                    elif ch in (10, curses.KEY_ENTER):
+                        typing = False
+                    elif ch in (127, curses.KEY_BACKSPACE, 8):
+                        query = query[:-1]
+                        cursor = 0
+                    elif ch == 21:  # Ctrl-U
+                        query = ""
+                        cursor = 0
+                    elif 32 <= ch <= 126:
+                        query += chr(ch)
+                        cursor = 0
+                elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT):
+                    if not entries:
+                        continue
+                    row = _find_row(entries[cursor])
+                    if row is None:
+                        self.flash_msg = "No matching job found"
+                        return
+                    self._open_in_claude(row)
+                    return
+                elif ch == ord("v"):
+                    if entries:
+                        self._show_text_modal(
+                            " Full prompt",
+                            [("Prompt", entries[cursor]["prompt"])],
+                        )
+                elif ch == ord("y"):
+                    if entries:
+                        text = entries[cursor]["prompt"]
+                        self.flash_msg = (
+                            "Copied prompt" if _copy_to_clipboard(text)
+                            else "Copy failed"
+                        )
+                        return
+                elif ch == ord("/"):
+                    typing = True
+                    query = ""
+                    cursor = 0
+                elif ch == 27 and query:
+                    query = ""
+                    cursor = 0
+                elif ch in (27, ord("q")):
+                    return
+        finally:
+            self._enable_mouse()
 
     def _show_text_modal(self, title, sections, copy_text=None):
         """Scrollable read-only modal over (heading, text) sections; y copies
@@ -21792,16 +22291,20 @@ class Dashboard:
             self._view_thread(job)
 
     def _pr_tier(self, url):
+        if url in self.pr_active:
+            return 3
         if url in self.pr_current:
             return 2
         if url in self.pr_pinned:
             return 1
         return 0
 
-    def _commit_pr_pins(self, pinned, current):
+    def _commit_pr_pins(self, pinned, current, active=None):
         keep_id = self.rows[self.cursor]["id"] if self.rows else None
-        self.pr_pinned, self.pr_current = pinned, current
-        write_pr_pins(self.jobs_dir, pinned, current)
+        if active is None:
+            active = self.pr_active
+        self.pr_pinned, self.pr_current, self.pr_active = pinned, current, active
+        write_pr_pins(self.jobs_dir, pinned, current, active)
         self.selected.clear()
         self._rebuild_rows()
         if keep_id:
@@ -21835,6 +22338,28 @@ class Dashboard:
         else:
             self.flash_msg = f"Unmarked {off} current"
 
+    def _action_pr_active(self):
+        targets = [r["url"] for r in self._pr_targets()]
+        if not targets:
+            self.flash_msg = "Select a PR first"
+            return
+        active, on, off = self._toggle_urls(self.pr_active, targets)
+        pinned = list(self.pr_pinned)
+        current = list(self.pr_current)
+        for url in targets:
+            if url in active:
+                if url not in pinned:
+                    pinned.append(url)
+                if url not in current:
+                    current.append(url)
+        self._commit_pr_pins(pinned, current, active)
+        if on and off:
+            self.flash_msg = f"Marked {on} active, unmarked {off}"
+        elif on:
+            self.flash_msg = f"Marked {on} as active"
+        else:
+            self.flash_msg = f"Unmarked {off} active"
+
     def _action_pr_pin(self):
         targets = [r["url"] for r in self._pr_targets()]
         if not targets:
@@ -21854,27 +22379,33 @@ class Dashboard:
         if not targets:
             self.flash_msg = "Select a PR first"
             return
-        pinned, current = list(self.pr_pinned), list(self.pr_current)
+        pinned, current, active = (
+            list(self.pr_pinned), list(self.pr_current), list(self.pr_active)
+        )
         changed = Counter()
         for url in targets:
             old = self._pr_tier(url)
-            new = max(0, min(2, old + delta))
+            new = max(0, min(3, old + delta))
             if new == old:
                 continue
             if new >= 1 and url not in pinned:
                 pinned.append(url)
             if new == 0 and url in pinned:
                 pinned.remove(url)
-            if new == 2 and url not in current:
+            if new >= 2 and url not in current:
                 current.append(url)
             if new < 2 and url in current:
                 current.remove(url)
+            if new == 3 and url not in active:
+                active.append(url)
+            if new < 3 and url in active:
+                active.remove(url)
             changed[self.TIER_NAMES[new]] += 1
         if not changed:
-            edge = 2 if delta > 0 else 0
+            edge = 3 if delta > 0 else 0
             self.flash_msg = f"Already {self.TIER_NAMES[edge]}"
             return
-        self._commit_pr_pins(pinned, current)
+        self._commit_pr_pins(pinned, current, active)
         verb = "Promoted" if delta > 0 else "Demoted"
         summary = ", ".join(f"{n} to {tier}" for tier, n in changed.items())
         self.flash_msg = f"{verb} {summary}"
@@ -23128,17 +23659,18 @@ def main():
                 print(f"gh error: {err}", file=sys.stderr)
             else:
                 save_prs_cache(prs)
-        pr_pinned, pr_current = read_pr_pins(jobs_dir)
+        pr_pinned, pr_current, pr_active = read_pr_pins(jobs_dir)
         jobs = _helper.read_jobs(jobs_dir)
         sidecar = _helper.load_sidecar(sidecar_path)
         by_job, by_pr, abbrevs, sources = render_pr_links(jobs, sidecar, prs)
         enriched = [
-            enrich_job(j, sidecar, set(), None, None, by_job, abbrevs, sources,
-                       pr_by_url=pr_lookup_by_url(prs))
+            enrich_job(j, sidecar, set(), None, None, None, by_job, abbrevs,
+                       sources, pr_by_url=pr_lookup_by_url(prs))
             for j in jobs
         ]
         rows = build_pr_rows(
             prs, args.filter, pinned=pr_pinned, current=pr_current,
+            active=pr_active,
             job_links=by_pr, jobs_by_id={e["id"]: e for e in enriched},
             expanded_prs=set(by_pr) if args.expand_prs else (),
             job_sources=sources,
@@ -23176,6 +23708,7 @@ def main():
         rows = prepare_rows(
             jobs, sidecar, pin_set,
             current_set=set(read_current(jobs_dir)),
+            active_set=set(read_active(jobs_dir)),
             sort_key=args.sort,
             group_mode=args.group,
             filter_query=args.filter,

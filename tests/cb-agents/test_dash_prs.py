@@ -302,14 +302,14 @@ class PrPinsFileTests(unittest.TestCase):
 
     def test_round_trip(self):
         dash.write_pr_pins(self.tmp.name, ["a", "b"], ["b"])
-        self.assertEqual(dash.read_pr_pins(self.tmp.name), (["a", "b"], ["b"]))
+        self.assertEqual(dash.read_pr_pins(self.tmp.name), (["a", "b"], ["b"], []))
 
     def test_unusable_files(self):
-        self.assertEqual(dash.read_pr_pins(self.tmp.name), ([], []))
+        self.assertEqual(dash.read_pr_pins(self.tmp.name), ([], [], []))
         for text in ("{nope", "[]", json.dumps({"pinned": "x", "current": []}),
                      json.dumps({"pinned": [], "current": {}})):
             self.path.write_text(text)
-            self.assertEqual(dash.read_pr_pins(self.tmp.name), ([], []))
+            self.assertEqual(dash.read_pr_pins(self.tmp.name), ([], [], []))
 
 
 class CacheTests(unittest.TestCase):
@@ -448,7 +448,7 @@ class BackgroundFetchTests(unittest.TestCase):
             self._run_fetch()
         d._poll_prs_fetch()
         self.assertEqual((d.pr_pinned, d.pr_current), ([live], []))
-        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([live], []))
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([live], [], []))
 
     def test_no_second_thread_while_in_flight(self):
         d = self.d
@@ -1903,20 +1903,20 @@ class PrPinActionTests(unittest.TestCase):
         d = self.d
         d.selected = {self.id}
         d._action_pr_pin()
-        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([self.url], []))
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([self.url], [], []))
         self.assertEqual(d.rows[0]["name"], "Current / pinned (1)")
         self.assertEqual(self._cursor_id(), self.id)
         self.assertEqual(d.selected, set())
         self.assertIn("Pinned 1", d.flash_msg)
         d._action_pr_pin()
-        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([], []))
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([], [], []))
         self.assertIn("Unpinned 1", d.flash_msg)
         self.assertEqual(self._cursor_id(), self.id)
 
     def test_current_toggles(self):
         d = self.d
         d._action_pr_current()
-        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([], [self.url]))
+        self.assertEqual(dash.read_pr_pins(d.jobs_dir), ([], [self.url], []))
         self.assertEqual(d.flash_msg, "Marked 1 as current")
         d._action_pr_current()
         self.assertEqual(d.pr_current, [])
@@ -1932,7 +1932,11 @@ class PrPinActionTests(unittest.TestCase):
         self.assertEqual(d.rows[1]["tier"], 2)
         self.assertEqual(d.flash_msg, "Promoted 1 to current")
         d._action_pr_tier(1)
-        self.assertEqual(d.flash_msg, "Already current")
+        self.assertEqual(d.pr_active, [self.url])
+        self.assertEqual(d.rows[1]["tier"], 3)
+        self.assertEqual(d.flash_msg, "Promoted 1 to active")
+        d._action_pr_tier(1)
+        self.assertEqual(d.flash_msg, "Already active")
 
     def test_tier_down(self):
         d = self.d
@@ -1998,7 +2002,7 @@ class DrawSmokeTests(unittest.TestCase):
         self.assertTrue(any("2:PRs" in t for t in texts))
         self.assertTrue(any("gh error: boom" in t for t in texts))
         self.assertTrue(any("assigned" in t and "wider" in t for t in texts))
-        self.assertTrue(any("c=current" in t for t in texts))
+        self.assertTrue(any("!/c/t" in t for t in texts))
 
     def _draw_texts(self, in_flight):
         d = make_dash(dash.TAB_PRS)

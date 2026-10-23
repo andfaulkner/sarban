@@ -2086,7 +2086,19 @@ class ManageGroupTests(TempJobsBase):
         self.assertIn("Promoted group 'A' to current", self.d.flash_msg)
         self.on_header(g)
         self.d._action_tier(1)
-        self.assertIn("Already current", self.d.flash_msg)
+        self.assertIs(self.stored()[0]["active"], True)
+        self.assertIs(self.stored()[0]["current"], True)
+        self.assertIs(self.stored()[0]["pinned"], True)
+        self.assertIn("Promoted group 'A' to active", self.d.flash_msg)
+        self.on_header(g)
+        self.d._action_tier(1)
+        self.assertIn("Already active", self.d.flash_msg)
+        self.on_header(g)
+        self.d._action_tier(-1)
+        self.assertNotIn("active", self.stored()[0])
+        self.assertIs(self.stored()[0]["current"], True)
+        self.assertIs(self.stored()[0]["pinned"], True)
+        self.assertIn("Demoted group 'A' to current", self.d.flash_msg)
         self.on_header(g)
         self.d._action_tier(-1)
         self.assertNotIn("current", self.stored()[0])
@@ -2451,7 +2463,7 @@ class GroupColumnTests(unittest.TestCase):
     def test_sort_by_group_orders_grouped_first_alpha_then_newest(self):
         def item(name, created, group_name, pinned=False):
             return {"name": name, "created": created, "group_name": group_name,
-                    "pinned": pinned, "current": False}
+                    "pinned": pinned, "current": False, "active": False}
 
         a = item("A", 5, None)
         b = item("B", 4, "beta")

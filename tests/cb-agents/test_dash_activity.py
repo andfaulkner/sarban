@@ -1021,7 +1021,8 @@ class DashRunColumn(unittest.TestCase):
 
 def enriched(state, created, **kw):
     e = {"id": state, "state": state, "created": created, "current": False,
-         "pinned": False, "name": state, "category": "", "updated": ""}
+         "active": False, "pinned": False, "name": state, "category": "",
+         "updated": ""}
     e.update(kw)
     return e
 
@@ -1411,6 +1412,9 @@ class AwaitLiveMap(unittest.TestCase):
                 return [], set(), set()
 
             def _read_current(self, *args, **kwargs):
+                return []
+
+            def _read_active(self, *args, **kwargs):
                 return []
 
             def _sync_chain_tiers(self, *args, **kwargs):

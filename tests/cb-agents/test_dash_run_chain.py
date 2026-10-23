@@ -199,7 +199,7 @@ class KeyWiringAndMenuTests(unittest.TestCase):
     def test_empty_table_entries(self):
         labels = [e[0] for e in dash.job_action_entries(None, 0)]
         self.assertEqual(
-            labels, ["New Claude job…", "Run a chain file…", "New Devin session…"]
+            labels, ["New Claude job…", "Run a chain file…", "New Devin session…", "Prompt history…"]
         )
 
 

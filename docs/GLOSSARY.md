@@ -602,6 +602,15 @@ Any representation of information that permits the identity of an individual to 
 
 Point-of-sale. The place a financial transaction occurs.
 
+### POS Offline Payment
+
+A processor-less, record-only payment method in the Cloudbeds POS for money collected outside the app. When enabled in a property's MFD payment-method settings, it appears alongside Cash in the Payment SDK. The payment records immediately as successful with no processor call, no cash-drawer interaction, and no refund support (void only). Distinct from POS offline operation, where card payments made while disconnected are queued and replayed on reconnect.
+
+- **How it works:** The Payment SDK displays the method when the property's v2 settings include it. On selection the SDK returns a `cbpm1_…` payment-method hash. The POS app creates the MFD payment from that hash and registers it with pos-service. MFD records it as successful/completed immediately.
+- **POS receipt vs MFD folio:** pos-service registers POS Offline Payments under the `cash` tender, so POS orders and receipts may display "Cash" while the MFD folio and activity log show "POS Offline Payment".
+- **Code touchpoints:** `payments-processing-php` (`PosOfflinePaymentMethod`, `PaymentMethodType::POS_OFFLINE_PAYMENT`), `mfd` (migration `Version20261020152133_AddPosOfflinePaymentMethod`, `PosOfflinePaymentMethodEnablementFixService`), `payment-sdk-workspaces` (eligibility + RN charge screen), `pos-app` (payment.tsx charge flow).
+- **Rollout:** [PAYM-17962](https://cloudbeds.atlassian.net/browse/PAYM-17962) (MFD settings path), [PAYM-18085](https://cloudbeds.atlassian.net/browse/PAYM-18085) (payments-processing-php lib), [PAYM-18166](https://cloudbeds.atlassian.net/browse/PAYM-18166) (POS app integration). All merged as of October 2026.
+
 ### Poster POS
 
 A specific point-of-sale system created by the company “Poster.” Provides (among other things) real-time reporting of inventory, finances, and analytics, along with inventory management, floor plan and counter service setup, payment handling, etc. [Can integrate with Cloudbeds](https://joinposter.com/en/tour/addons/cloudbeds). For more info, see [Poster website](https://joinposter.com/en).
