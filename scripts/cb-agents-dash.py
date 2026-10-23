@@ -3124,6 +3124,7 @@ def _make_job_row(e, kind=ROW_JOB, indent=0):
         "mem": e.get("mem", "-"),
         "mem_kb": e.get("mem_kb"),
         "category": e["category"],
+        "active": e.get("active", False),
         "current": e.get("current", False),
         "group_name": e.get("group_name", ""),
         "pinned": e["pinned"],
