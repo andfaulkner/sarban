@@ -492,11 +492,11 @@ TIER_GLYPH_BLANK = "  "
 
 
 def tier_glyph(row, hidden=None):
-    """🚨 / 🔥 / 📌 / 2 blank cells for a row's importance tier; blank when the Pin column is hidden."""
+    """⭐ / 🔥 / 📌 / 2 blank cells for a row's importance tier; blank when the Pin column is hidden."""
     if hidden and "pin" in hidden:
         return TIER_GLYPH_BLANK
     if row.get("active"):
-        return "🚨"
+        return "⭐"
     if row.get("current"):
         return "🔥"
     if row.get("pinned"):
@@ -6788,7 +6788,7 @@ def _fit(text, width):
 
 def pr_row_parts(row, width, selected=False):
     """(prefix, state, checks, repo, num, age, author, title) with fixed widths."""
-    glyph = {3: "🚨", 2: "🔥", 1: "📌"}.get(row.get("tier", 0), "  ")
+    glyph = {3: "⭐", 2: "🔥", 1: "📌"}.get(row.get("tier", 0), "  ")
     jobs_n = row.get("job_count", 0)
     arrow = ("▾" if row.get("expanded") else "▸") if jobs_n else " "
     prefix = glyph + ("●" if selected else " ") + arrow + " "
@@ -8092,7 +8092,7 @@ def job_action_entries(row, n_selected):
     if n_selected > 0:
         return [
             ("Link to a PR…", "L", "_action_link_pr", ()),
-            ("Toggle active 🚨", "!", "_action_active", ()),
+            ("Toggle active ⭐", "!", "_action_active", ()),
             ("Toggle current 🔥", "c", "_action_current", ()),
             ("Toggle pin 📌", "t", "_action_pin", ()),
             ("Toggle done ✅", "D", "_action_done", ()),
@@ -8145,7 +8145,7 @@ def job_action_entries(row, n_selected):
             ("Remove from queue", "x", "_action_kill", ()),
         ]
     flags = [
-        ("Toggle active 🚨", "!", "_action_active", ()),
+        ("Toggle active ⭐", "!", "_action_active", ()),
         ("Toggle current 🔥", "c", "_action_current", ()),
         ("Toggle pin 📌", "t", "_action_pin", ()),
         ("Toggle done ✅", "D", "_action_done", ()),
@@ -8322,7 +8322,7 @@ def pr_action_entries(row, targets):
     if len(targets) == 1 and targets[0].get("job_count"):
         entries.append(("Expand / collapse linked jobs", "e", "_toggle_pr_expand", ()))
     entries.extend([
-        ("Toggle active 🚨", "!", "_action_pr_active", ()),
+        ("Toggle active ⭐", "!", "_action_pr_active", ()),
         ("Toggle current 🔥", "c", "_action_pr_current", ()),
         ("Toggle pin 📌", "t", "_action_pr_pin", ()),
         ("Promote tier", "+", "_action_pr_tier", (1,)),
@@ -8352,7 +8352,7 @@ def jira_action_entries(card, n_selected):
             ("Link / unlink a job…", "L", "_action_jira_link_job", ()),
             ("Open linked PRs", "P", "_action_jira_open_prs", ()),
             ("Jump to jobs tab", "J", "_action_jira_jump_jobs", ()),
-            ("Toggle active 🚨", "!", "_action_jira_active", ()),
+            ("Toggle active ⭐", "!", "_action_jira_active", ()),
             ("Toggle current 🔥", "c", "_action_jira_current", ()),
             ("Toggle pin 📌", "t", "_action_jira_pin", ()),
             ("New ticket group from selection…", "G", "_action_jira_new_group", ()),
@@ -18588,7 +18588,7 @@ class Dashboard:
             ("", "Slack threads: any PR URL posted in the channels picked in Settings › PRs › Slack review channels (default: CB_AGENTS_REVIEW_CHANNELS in .env) (review-request posts win over plain mentions); kept in aiw-agents-slack-reviews.json and on the PR row in aiw-agents-prs.json"),
         ]),
         ("Prioritise", [
-            ("!", "Toggle active (🚨, highest priority, hoisted above current)"),
+            ("!", "Toggle active (⭐, highest priority, hoisted above current)"),
             ("c", "Toggle current (🔥, hoisted to the top section)"),
             ("t or p", "Toggle pin (📌, hoisted to the top section)"),
             ("+ / -", "Promote / demote: regular → pinned → current → active"),
@@ -18687,7 +18687,7 @@ class Dashboard:
             ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Prioritise", [
-            ("!", "Toggle active (🚨, highest priority, sorts above current)"),
+            ("!", "Toggle active (⭐, highest priority, sorts above current)"),
             ("c", "Toggle current task (🔥, sorts to top)"),
             ("t or p", "Toggle pin (📌, sorts above regular)"),
             ("D", "Toggle done (✅ in the far-left column; a chain / group header marks every step / member; stored as done in aiw-agents-meta.json)"),
@@ -18819,7 +18819,7 @@ class Dashboard:
             ("", "Links come from the Jira key in a job's name / prompt / checked-out branch and in a PR's title / branch; L overrides them"),
         ]),
         ("Prioritise", [
-            ("!", "Mark active 🚨 — highest priority, hoisted above current; stored in jira-pins.json next to pins.json"),
+            ("!", "Mark active ⭐ — highest priority, hoisted above current; stored in jira-pins.json next to pins.json"),
             ("c", "Mark current 🔥 — hoisted to the top of its group; stored in jira-pins.json next to pins.json"),
             ("t / p", "Pin 📌 — hoisted under current"),
             ("+/-", "Promote / demote standard → pinned → current → active"),
