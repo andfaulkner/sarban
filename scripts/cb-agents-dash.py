@@ -18951,6 +18951,7 @@ class Dashboard:
             self.flash_msg = "No prompt history"
             return
 
+        # Build intent → row lookup from current jobs (first match wins).
         intent_to_row = {}
         for row in self.rows:
             if row.get("kind") not in JOB_ROW_KINDS:
@@ -18959,36 +18960,240 @@ class Dashboard:
             if intent and intent not in intent_to_row:
                 intent_to_row[intent] = row
 
-        entries = []
+        all_entries = []
         for prompt in reversed(history):
             stripped = strip_category_prefix(prompt).strip()
-            first_line = prompt.split("\n", 1)[0]
-            entries.append({
-                "prompt": prompt,
-                "stripped": stripped,
-                "first_line": first_line,
-            })
+            all_entries.append({"prompt": prompt, "stripped": stripped})
 
-        choice = self._fuzzy_pick(
-            "Prompt History", entries,
-            lambda e: fit_cells(e["first_line"], 120),
-            lambda e: e["prompt"],
-            footer=" Type to filter  ↑/↓=move  Enter=open job  Esc=cancel",
-        )
-        if choice is None:
-            return
+        def _find_row(entry):
+            s = entry["stripped"]
+            r = intent_to_row.get(s)
+            if r is None:
+                for intent, candidate in intent_to_row.items():
+                    if intent.startswith(s):
+                        return candidate
+            return r
 
-        stripped = choice["stripped"]
-        row = intent_to_row.get(stripped)
-        if row is None:
-            for intent, r in intent_to_row.items():
-                if intent.startswith(stripped):
-                    row = r
-                    break
-        if row is None:
-            self.flash_msg = "No matching job found"
-            return
-        self._open_in_claude(row)
+        LINES_PER = 3
+        SEP_LINE = 1
+        BLOCK_H = LINES_PER + SEP_LINE  # 4 lines per entry (last has no sep)
+        HEADER_H = 3  # title + rule + filter bar / hint
+        FOOTER_H = 1
+
+        query = ""
+        typing = False
+        cursor = 0
+        scroll = 0
+        self._disable_mouse()
+        try:
+            while True:
+                h, w = self.scr.getmaxyx()
+                content_w = max(10, w - 6)
+                avail = max(1, h - HEADER_H - FOOTER_H)
+
+                # Filter.
+                if query:
+                    entries = [e for e in all_entries
+                               if fuzzy_match(query, e["prompt"])]
+                else:
+                    entries = list(all_entries)
+                cursor = max(0, min(cursor, len(entries) - 1))
+
+                # Pre-compute wrapped display lines per entry.
+                blocks = []
+                for entry in entries:
+                    lines = []
+                    for raw in entry["prompt"].split("\n"):
+                        if not raw.strip():
+                            lines.append("")
+                        else:
+                            lines.extend(wrap_cells(raw.rstrip(), content_w))
+                        if len(lines) >= LINES_PER:
+                            break
+                    lines = lines[:LINES_PER]
+                    while len(lines) < LINES_PER:
+                        lines.append("")
+                    blocks.append(lines)
+
+                # Total content height.
+                if entries:
+                    total_h = len(entries) * BLOCK_H - SEP_LINE
+                else:
+                    total_h = 0
+
+                # Scroll to keep cursor visible.
+                cur_top = cursor * BLOCK_H
+                cur_bot = cur_top + LINES_PER - 1
+                if cur_top < scroll:
+                    scroll = cur_top
+                if cur_bot >= scroll + avail:
+                    scroll = cur_bot - avail + 1
+                scroll = max(0, min(scroll, max(0, total_h - avail)))
+
+                # ── Draw ─────────────────────────────────────────────
+                self.scr.erase()
+                self._safe_addstr(0, 0, " Prompt History", curses.A_BOLD)
+                count_s = f"{len(entries)} prompt(s)"
+                cx = max(0, w - len(count_s) - 1)
+                if cx > 16:
+                    self._safe_addstr(0, cx, count_s, curses.A_DIM)
+                self._safe_addstr(1, 0, "─" * max(0, w - 1), curses.A_DIM)
+
+                if typing:
+                    bar = f" > {query}"
+                    self._safe_addstr(2, 0, bar, curses.color_pair(C_GREEN))
+                elif query:
+                    self._safe_addstr(
+                        2, 0, f" filter: {query}",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+                else:
+                    self._safe_addstr(
+                        2, 0, " / to filter",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+
+                for idx, entry in enumerate(entries):
+                    is_sel = idx == cursor
+                    bl = blocks[idx]
+                    for li in range(LINES_PER):
+                        cy = idx * BLOCK_H + li - scroll
+                        sy = HEADER_H + cy
+                        if sy < HEADER_H or sy >= h - FOOTER_H:
+                            continue
+                        text = bl[li]
+                        pad = "  "
+                        if is_sel:
+                            # Fill the row for the reverse highlight.
+                            self._safe_addstr(
+                                sy, 0, " " * max(0, w - 1), curses.A_REVERSE,
+                            )
+                            if li == 0:
+                                btn = " [v view] "
+                                main = pad + fit_cells(
+                                    text, max(10, content_w - len(btn)),
+                                )
+                                self._safe_addstr(sy, 0, main, curses.A_REVERSE)
+                                bx = max(0, w - len(btn))
+                                self._safe_addstr(
+                                    sy, bx, btn,
+                                    curses.color_pair(C_DIM) | curses.A_REVERSE,
+                                )
+                            else:
+                                self._safe_addstr(
+                                    sy, 0, pad + text, curses.A_REVERSE,
+                                )
+                        else:
+                            if text:
+                                self._safe_addstr(sy, 0, pad + text)
+
+                    # Separator (between entries, not after the last).
+                    if idx < len(entries) - 1:
+                        sep_cy = idx * BLOCK_H + LINES_PER - scroll
+                        sep_sy = HEADER_H + sep_cy
+                        if HEADER_H <= sep_sy < h - FOOTER_H:
+                            dots = pad + "· " * min(30, content_w // 2)
+                            self._safe_addstr(
+                                sep_sy, 0, dots,
+                                curses.color_pair(C_DIM) | curses.A_DIM,
+                            )
+
+                if not entries:
+                    self._safe_addstr(
+                        HEADER_H, 0, "  No prompts match",
+                        curses.color_pair(C_DIM) | curses.A_DIM,
+                    )
+
+                if typing:
+                    footer = (
+                        " type to filter · Enter keeps it · Esc clears ·"
+                        " ↑/↓ move"
+                    )
+                else:
+                    footer = (
+                        " ↑/↓=move  Enter/→=open job  v=view prompt"
+                        "  /=filter  Esc=cancel"
+                    )
+                self._safe_addstr(
+                    h - 1, 0, footer,
+                    curses.color_pair(C_DIM) | curses.A_DIM,
+                )
+                self.scr.refresh()
+
+                # ── Input ────────────────────────────────────────────
+                ch = self._getch()
+                if ch in (-1, curses.KEY_MOUSE, curses.KEY_RESIZE):
+                    continue
+                if ch == 27:
+                    ch = self._escape_key()
+                    if ch == -1:
+                        continue
+
+                # Navigation (always active).
+                if ch == curses.KEY_DOWN or (not typing and ch == ord("j")):
+                    cursor = min(cursor + 1, len(entries) - 1)
+                elif ch == curses.KEY_UP or (not typing and ch == ord("k")):
+                    cursor = max(cursor - 1, 0)
+                elif ch == curses.KEY_NPAGE:
+                    page = max(1, avail // BLOCK_H)
+                    cursor = min(cursor + page, len(entries) - 1)
+                elif ch == curses.KEY_PPAGE:
+                    page = max(1, avail // BLOCK_H)
+                    cursor = max(cursor - page, 0)
+                elif ch == curses.KEY_HOME:
+                    cursor = 0
+                elif ch == curses.KEY_END:
+                    cursor = max(0, len(entries) - 1)
+                elif typing:
+                    if ch == 27:
+                        query = ""
+                        typing = False
+                        cursor = 0
+                    elif ch in (10, curses.KEY_ENTER):
+                        typing = False
+                    elif ch in (127, curses.KEY_BACKSPACE, 8):
+                        query = query[:-1]
+                        cursor = 0
+                    elif ch == 21:  # Ctrl-U
+                        query = ""
+                        cursor = 0
+                    elif 32 <= ch <= 126:
+                        query += chr(ch)
+                        cursor = 0
+                elif ch in (10, curses.KEY_ENTER, curses.KEY_RIGHT):
+                    if not entries:
+                        continue
+                    row = _find_row(entries[cursor])
+                    if row is None:
+                        self.flash_msg = "No matching job found"
+                        return
+                    self._open_in_claude(row)
+                    return
+                elif ch == ord("v"):
+                    if entries:
+                        self._show_text_modal(
+                            " Full prompt",
+                            [("Prompt", entries[cursor]["prompt"])],
+                        )
+                elif ch == ord("y"):
+                    if entries:
+                        text = entries[cursor]["prompt"]
+                        self.flash_msg = (
+                            "Copied prompt" if _copy_to_clipboard(text)
+                            else "Copy failed"
+                        )
+                        return
+                elif ch == ord("/"):
+                    typing = True
+                    query = ""
+                    cursor = 0
+                elif ch == 27 and query:
+                    query = ""
+                    cursor = 0
+                elif ch in (27, ord("q")):
+                    return
+        finally:
+            self._enable_mouse()
 
     def _show_text_modal(self, title, sections, copy_text=None):
         """Scrollable read-only modal over (heading, text) sections; y copies
