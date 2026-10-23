@@ -613,6 +613,9 @@ class TestSidecarHelpers(unittest.TestCase):
             def _read_current(self):
                 return []
 
+            def _read_active(self):
+                return []
+
             def _sync_chain_tiers(self):
                 pass
 
@@ -680,6 +683,9 @@ class MemMapDash:
         return [_session("aaa"), _session("bbb")], set(), set()
 
     def _read_current(self):
+        return []
+
+    def _read_active(self):
         return []
 
     def _sync_chain_tiers(self):
@@ -1427,6 +1433,9 @@ class TestReloadKeepsPending(unittest.TestCase):
                 return sessions, set(), set()
 
             def _read_current(self):
+                return []
+
+            def _read_active(self):
                 return []
 
             def _sync_chain_tiers(self):

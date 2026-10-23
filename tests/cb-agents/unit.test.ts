@@ -2463,25 +2463,50 @@ class FakeDash(mod.Dashboard):
         self.pin_set = set(self.pins)
         self.current = self._read_current()
         self.current_set = set(self.current)
+        self.active = self._read_active()
+        self.active_set = set(self.active)
 
 fake = FakeDash()
 def state():
-    return f"pins={sorted(fake.pins)} current={sorted(fake.current)}"
+    return (
+        f"pins={sorted(fake.pins)} current={sorted(fake.current)} "
+        f"active={sorted(fake.active)}"
+    )
 
 fake._action_tier(1); print("UP1 " + state() + " | " + fake.flash_msg)
 fake._action_tier(1); print("UP2 " + state() + " | " + fake.flash_msg)
 fake._action_tier(1); print("UP3 " + state() + " | " + fake.flash_msg)
+fake._action_tier(1); print("UP4 " + state() + " | " + fake.flash_msg)
 fake._action_tier(-1); print("DN1 " + state() + " | " + fake.flash_msg)
 fake._action_tier(-1); print("DN2 " + state() + " | " + fake.flash_msg)
 fake._action_tier(-1); print("DN3 " + state() + " | " + fake.flash_msg)
+fake._action_tier(-1); print("DN4 " + state() + " | " + fake.flash_msg)
 `]);
     expect(stdout).toContain("KEYS=True");
-    expect(stdout).toContain("UP1 pins=['tier0001'] current=[] | Promoted 1 to pinned");
-    expect(stdout).toContain("UP2 pins=['tier0001'] current=['tier0001'] | Promoted 1 to current");
-    expect(stdout).toContain("UP3 pins=['tier0001'] current=['tier0001'] | Already current");
-    expect(stdout).toContain("DN1 pins=['tier0001'] current=[] | Demoted 1 to pinned");
-    expect(stdout).toContain("DN2 pins=[] current=[] | Demoted 1 to standard");
-    expect(stdout).toContain("DN3 pins=[] current=[] | Already standard");
+    expect(stdout).toContain(
+      "UP1 pins=['tier0001'] current=[] active=[] | Promoted 1 to pinned"
+    );
+    expect(stdout).toContain(
+      "UP2 pins=['tier0001'] current=['tier0001'] active=[] | Promoted 1 to current"
+    );
+    expect(stdout).toContain(
+      "UP3 pins=['tier0001'] current=['tier0001'] active=['tier0001'] | Promoted 1 to active"
+    );
+    expect(stdout).toContain(
+      "UP4 pins=['tier0001'] current=['tier0001'] active=['tier0001'] | Already active"
+    );
+    expect(stdout).toContain(
+      "DN1 pins=['tier0001'] current=['tier0001'] active=[] | Demoted 1 to current"
+    );
+    expect(stdout).toContain(
+      "DN2 pins=['tier0001'] current=[] active=[] | Demoted 1 to pinned"
+    );
+    expect(stdout).toContain(
+      "DN3 pins=[] current=[] active=[] | Demoted 1 to standard"
+    );
+    expect(stdout).toContain(
+      "DN4 pins=[] current=[] active=[] | Already standard"
+    );
   });
 
   it("z opens a navigable zombie sub-view: oldest-first rows, K/x act, Esc/z/q leave", async () => {
