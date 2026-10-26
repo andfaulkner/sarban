@@ -4,6 +4,8 @@
 format_rate_limits() turns the statusline mirror file
 (~/.claude/aiw-rate-limits.json, written by .claude/statusline.sh) into the
 [(text, color_pair)] segments drawn beside the RAM entry on the title row.
+The dashboard also polls Anthropic's OAuth usage endpoint (headless jobs never
+write the mirror) and _pick_rate_source() takes whichever source is fresher.
 
 Run directly:  python3 tests/cb-agents/test_dash_rate_limits.py
 """
