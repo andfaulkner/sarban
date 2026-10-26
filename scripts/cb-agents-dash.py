@@ -4890,7 +4890,7 @@ def _pick_rate_source(live, mirror) -> dict:
     cands = [d for d in (live, mirror) if isinstance(d, dict) and d]
     if not cands:
         return {}
-    return max(cands, key=stamp) if stamp(cands[0]) < stamp(cands[-1]) else cands[0]
+    return max(cands, key=stamp)
 
 
 def _usage_poll_worker() -> None:
