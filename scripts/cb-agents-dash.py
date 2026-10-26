@@ -4749,10 +4749,18 @@ def _get_system_ram() -> str:
 # ── Claude rate limits (5h / 7d) ────────────────────────────────────────────
 # The statusline script (.claude/statusline.sh) receives rate_limits on stdin
 # from Claude Code and mirrors them into this file. The dashboard never gets
-# that stdin, so it reads the mirror instead.
+# that stdin, so it reads the mirror instead. Headless jobs never repaint a
+# statusline, so the dashboard also polls the usage endpoint and takes the
+# fresher source.
 
 RATE_LIMITS_FILE = Path.home() / ".claude" / "aiw-rate-limits.json"
 RATE_LIMITS_STALE_SECS = 15 * 60
+USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
+USAGE_BETA = "oauth-2025-04-20"
+USAGE_POLL_SECS = int(os.environ.get("CB_AGENTS_USAGE_POLL_SECS", "30") or 0)
+USAGE_BACKOFF_SECS = 600
+
+_usage_poll: dict = {"data": {}, "next": 0.0, "thread": None, "token": ""}
 
 _rate_cache: dict = {"segs": [], "ts": 0.0}
 
@@ -4817,17 +4825,118 @@ def format_rate_limits(data, now=None) -> list:
     return segs
 
 
+def claude_code_oauth_token(now=None, runner=None, credentials_path=None) -> str:
+    """Claude Code's OAuth access token, "" when absent or expired. Never refreshes."""
+    now = now or datetime.datetime.now(datetime.timezone.utc)
+    try:
+        data = json.loads(_claude_credentials_json(runner, credentials_path))
+        oauth = data.get("claudeAiOauth") or {}
+        token = oauth.get("accessToken")
+        expires_at = oauth.get("expiresAt")
+    except (ValueError, AttributeError):
+        return ""
+    if not isinstance(token, str) or not token:
+        return ""
+    if isinstance(expires_at, (int, float)) and expires_at / 1000 < now.timestamp():
+        return ""
+    return token
+
+
+def fetch_claude_usage(token, opener=None, timeout=10):
+    """GET the OAuth usage endpoint; parsed dict, or None on any failure."""
+    opener = opener or urllib.request.urlopen
+    req = urllib.request.Request(USAGE_URL, headers={
+        "Authorization": f"Bearer {token}",
+        "anthropic-beta": USAGE_BETA,
+        "Content-Type": "application/json",
+    })
+    try:
+        with opener(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read())
+    except (OSError, ValueError, urllib.error.URLError):
+        return None
+    return payload if isinstance(payload, dict) else None
+
+
+def usage_to_mirror(payload, now=None) -> dict:
+    """Normalise a usage payload to the mirror schema format_rate_limits reads."""
+    if not isinstance(payload, dict):
+        return {}
+    if now is None:
+        now = time.time()
+    windows: dict = {}
+    for key in ("five_hour", "seven_day"):
+        win = payload.get(key)
+        if not isinstance(win, dict):
+            continue
+        util = win.get("utilization")
+        if isinstance(util, bool) or not isinstance(util, (int, float)):
+            continue
+        entry = {"used_percentage": float(util)}
+        try:
+            entry["resets_at"] = datetime.datetime.fromisoformat(
+                win.get("resets_at")).timestamp()
+        except (TypeError, ValueError):
+            pass
+        windows[key] = entry
+    return {"rate_limits": windows, "updated_at": now, "source": "usage"}
+
+
+def _pick_rate_source(live, mirror) -> dict:
+    """The candidate with the larger numeric updated_at; {} when both empty."""
+    def stamp(d):
+        v = d.get("updated_at") if isinstance(d, dict) else None
+        return v if isinstance(v, (int, float)) else float("-inf")
+    cands = [d for d in (live, mirror) if isinstance(d, dict) and d]
+    if not cands:
+        return {}
+    return max(cands, key=stamp) if stamp(cands[0]) < stamp(cands[-1]) else cands[0]
+
+
+def _usage_poll_worker() -> None:
+    try:
+        token = _usage_poll["token"] or claude_code_oauth_token()
+        payload = fetch_claude_usage(token) if token else None
+        data = usage_to_mirror(payload) if payload is not None else {}
+        if not data.get("rate_limits"):
+            _usage_poll["token"] = ""
+            _usage_poll["next"] = time.monotonic() + USAGE_BACKOFF_SECS
+            return
+        _usage_poll["token"] = token
+        _usage_poll["data"] = data
+    except Exception:
+        _usage_poll["token"] = ""
+        _usage_poll["next"] = time.monotonic() + USAGE_BACKOFF_SECS
+
+
+def _maybe_poll_usage(now_mono=None) -> None:
+    """Start a background usage fetch when one is due; never blocks the draw."""
+    if USAGE_POLL_SECS <= 0:
+        return
+    if now_mono is None:
+        now_mono = time.monotonic()
+    thread = _usage_poll["thread"]
+    if (thread is not None and thread.is_alive()) or now_mono < _usage_poll["next"]:
+        return
+    _usage_poll["next"] = now_mono + USAGE_POLL_SECS
+    thread = threading.Thread(target=_usage_poll_worker, daemon=True)
+    _usage_poll["thread"] = thread
+    thread.start()
+
+
 def _get_rate_limits() -> list:
-    """Read RATE_LIMITS_FILE and format it, cached for 5 s."""
+    """Format the fresher of the usage-endpoint poll and RATE_LIMITS_FILE, cached 5 s."""
     now = time.monotonic()
     if now - _rate_cache["ts"] < 5:
         return _rate_cache["segs"]
-    segs: list = []
+    _maybe_poll_usage()
+    mirror_data: dict = {}
     try:
         with open(RATE_LIMITS_FILE) as f:
-            segs = format_rate_limits(json.load(f))
+            mirror_data = json.load(f)
     except Exception:
         pass
+    segs = format_rate_limits(_pick_rate_source(_usage_poll["data"], mirror_data))
     _rate_cache.update(segs=segs, ts=now)
     return segs
 
