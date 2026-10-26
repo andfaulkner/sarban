@@ -82,6 +82,8 @@ process.env.CB_AGENTS_PROMPT_HISTORY = join(tmpdir(), "cb-agents-test-prompt-his
 process.env.CB_AGENTS_REPO_ABBREVS = join(tmpdir(), "cb-agents-test-repo-abbrevs.json");
 process.env.CB_AGENTS_DOCKER_BIN = "cb-agents-test-no-docker";
 process.env.CB_AGENTS_DOCKER_PINS = join(tmpdir(), "cb-agents-test-docker-pins.json");
+// Same for the Anthropic usage endpoint behind the Jobs-tab rate limits.
+process.env.CB_AGENTS_USAGE_POLL_SECS = "0";
 // Same for sessions.db, which list_devin_sessions reads before shelling out.
 process.env.CB_AGENTS_DEVIN_DATA_DIR = mkdtempSync(join(tmpdir(), "cb-agents-devin-"));
 
