@@ -224,3 +224,23 @@ For step 4:
 
 - Not covered yet: the `Turn off` path in a real terminal, and the `?` help overlay and footer key lists do not mention the awake button.
 - A fake tool that `exec`s `sleep` hides its own name, so `status()` drops it; use a plain `sleep` in fakes.
+
+## Status — 2026-11-27 — step 4: review and verify
+
+Done:
+
+- Reviewed the three feature commits. Found one bug and fixed it: `_awake_focus` stayed set after the window narrowed and hid the button, so Enter opened the menu with no visible focus. `draw` now clears it when no button was drawn.
+- Checked and found fine: arrow keys on other tabs (→ only moves to the button from the last tab, and only when the button is drawn), click hit test (`span[0] <= mx < span[1]`), nothing asks to install without a y/n, status is cached 1 s in the draw path, tests use temp state files and fakes.
+
+Verified:
+
+- `py_compile` of the awake, dash and helper scripts: OK.
+- `test_dash_awake` (32), `test_awake` (36), `test_dash_clock`, `test_dash_tab_focus`: OK.
+- `npx vitest run --project sb-agents` in the sandbox: 213 passed, 6 failed. Same 6 as step 2 (tmux socket, pty, local port bind denied by the sandbox; none touch this feature). Real `~/.claude/aiw-agents-awake.json` was not created.
+- Real `caffeinate` smoke test (temp state, `MIN_SECONDS` lowered to 1 so a 5 s run is allowed): `start` → active, `status` → active, `stop` → True, then `status` → inactive and no `caffeinate -dimsu -t 5` process left.
+
+Not verified:
+
+- Linux paths (`systemd-inhibit`, `elogind-inhibit`, `gnome-session-inhibit`, package-manager installs): fake-tool tests only.
+- `./sb test` not run.
+- The `?` help overlay and footer still do not mention the awake button.
