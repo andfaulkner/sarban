@@ -5045,7 +5045,7 @@ CLAUDE_MODELS = [
     ("claude-opus-5-5", "Opus 5.5"),
     ("claude-sonnet-5-5", "Sonnet 5.5"),
     ("claude-haiku-5-5", "Haiku 5.5"),
-    ("claude-fable-5-1", "Fable 5.1"),
+    ("claude-fable-5-2", "Fable 5.2"),
 ]
 CLAUDE_MODEL_IDS = [m[0] for m in CLAUDE_MODELS]
 
@@ -5055,7 +5055,7 @@ FUSION_PRIMARY = [
     ("claude-sonnet-5-5", "Sonnet 5.5"),
     ("claude-opus-5-5", "Opus 5.5"),
     ("claude-opus-5", "Opus 5"),
-    ("claude-fable-5-1", "Fable 5.1"),
+    ("claude-fable-5-2", "Fable 5.2"),
     ("gpt-6-astra", "GPT-6 Astra"),
     ("gpt-6-1-sol", "GPT-6.1 Sol"),
     ("gpt-6-sol", "GPT-6 Sol"),
@@ -5105,7 +5105,7 @@ DEVIN_MODELS = [
     ("claude-sonnet-4.6", "Claude Sonnet 4.6"),
     ("claude-haiku-5.5", "Claude Haiku 5.5"),
     ("claude-haiku-4.5", "Claude Haiku 4.5"),
-    ("claude-fable-5.1", "Claude Fable 5.1"),
+    ("claude-fable-5.2", "Claude Fable 5.2"),
     ("claude-fable-5", "Claude Fable 5"),
     # ── GPT ──
     ("gpt-6-astra", "GPT-6 Astra"),
@@ -13622,6 +13622,9 @@ class Dashboard:
                     getattr(self, action)()
                     return
             return
+        if bstate & (curses.BUTTON3_CLICKED | curses.BUTTON3_PRESSED):
+            self._right_click(mx, my)
+            return
         if (getattr(self, "tab", TAB_JOBS) == TAB_JIRA
                 and not getattr(self, "zombie_mode", False)):
             self._jira_mouse(mx, my, bstate)
@@ -13724,6 +13727,47 @@ class Dashboard:
             self._toggle_job_prs(row)
         else:
             self._enter_job()
+
+    def _right_click(self, mx, my):
+        """
+        Right-click: move the cursor to the row under the pointer, then show
+        the `.` Actions menu as a modal over the live dashboard.
+        """
+        if getattr(self, "zombie_mode", False):
+            return
+        tab = getattr(self, "tab", TAB_JOBS)
+        lay = self._layout()
+        if tab == TAB_JIRA:
+            if my < MSG_Y:
+                return
+            for y0, y1, x0, x1, kind, payload in self.jira_hits or ():
+                if y0 <= my < y1 and x0 <= mx < x1 and kind in (
+                    "ticket", "desc", "header", "jobs"
+                ):
+                    self.jira_cursor = payload
+                    break
+        elif tab == TAB_DOCKER:
+            ri = self.scroll + my - lay.rows_y
+            if my < lay.rows_y or not 0 <= ri < len(self.rows):
+                return
+            self.cursor = ri
+            self._clamp_scroll()
+        else:
+            if my < lay.rows_y:
+                return
+            w = self.scr.getmaxyx()[1]
+            y, ri = lay.rows_y, self.scroll
+            while ri < len(self.rows):
+                hgt = self._row_height(ri, w)
+                if my < y + hgt:
+                    break
+                y += hgt
+                ri += 1
+            if ri >= len(self.rows):
+                return
+            self.cursor = ri
+            self._clamp_scroll()
+        self._action_menu(modal=True)
 
     def _x_in_prs_cell(self, row, mx):
         if "prs" in self.hidden_columns:
@@ -16236,7 +16280,7 @@ class Dashboard:
         "Esc=cancel"
     )
 
-    def _action_menu(self):
+    def _action_menu(self, modal=False):
         """
         .: command palette listing every action that applies to the row
         under the cursor (or the selection); Enter runs the chosen one.
@@ -16312,7 +16356,7 @@ class Dashboard:
             footer=" Type to filter  ↑/↓=move  Tab=sort  Enter=run  Esc=cancel",
             rank=True, sort_modes=ACTION_MENU_SORTS,
             sort_mode=self.action_menu_sort, sorter=sort_action_entries,
-            on_sort=self._set_action_menu_sort,
+            on_sort=self._set_action_menu_sort, modal=modal,
         )
         if choice is None:
             return
@@ -17359,8 +17403,9 @@ class Dashboard:
     def _fuzzy_pick(self, title, items, label, haystack, empty_hint="",
                     synthetic=None, fetch=None, ident=None, footer=None,
                     rank=False, sort_modes=(), sort_mode=None, sorter=None,
-                    on_sort=None):
-        """Full-screen fuzzy picker. `synthetic(query)` may return an extra
+                    on_sort=None, modal=False):
+        """Full-screen fuzzy picker (a centred box over the live dashboard
+        when `modal`). `synthetic(query)` may return an extra
         entry shown first. `fetch(query)` (debounced, one in flight) appends
         remote rows after the fuzzy matches; `ident` dedupes them. `label`
         returns text or a list of (text, attr) segments. With `sort_modes`,
@@ -17419,44 +17464,78 @@ class Dashboard:
                     (sort_modes.index(sort_mode) + 1) % len(sort_modes)
                 ]
 
-            self.scr.erase()
-            h, w = self.scr.getmaxyx()
-            self._safe_addstr(0, 0, f" {title}", curses.A_BOLD)
-            self._safe_addstr(1, 0, "─" * min(w, 60), curses.A_DIM)
+            if modal:
+                self.draw(flush=False)
+                h, w = self.scr.getmaxyx()
+                cw = max(20, min(w - 4, 76))
+                ch_rows = min(h - 2, len(entries) + 6 + (1 if sort_modes else 0))
+                ch_rows = max(7, ch_rows)
+                ox, oy = max(0, (w - cw) // 2), max(0, (h - ch_rows) // 2)
+                blank = " " * cw
+                for yy in range(ch_rows):
+                    self._safe_addstr(oy + yy, ox, blank)
+                edge = curses.A_DIM
+                self._safe_addstr(oy, ox, "┌" + "─" * (cw - 2) + "┐", edge)
+                self._safe_addstr(oy + ch_rows - 1, ox, "└" + "─" * (cw - 2) + "┘", edge)
+                for yy in range(1, ch_rows - 1):
+                    self._safe_addstr(oy + yy, ox, "│", edge)
+                    self._safe_addstr(oy + yy, ox + cw - 1, "│", edge)
+                inner = cw - 2
+                top, foot = oy + 1, oy + ch_rows - 2
+                self._modal_box = (oy, ox, ch_rows, cw)
+
+                def put(yy, xx, text, attr=0):
+                    self._safe_addstr(
+                        top + yy, ox + 1 + xx, fit_cells(text, max(0, inner - xx)), attr
+                    )
+            else:
+                self.scr.erase()
+                h, w = self.scr.getmaxyx()
+                cw, inner, top, ox = w, w, 0, 0
+                foot = h - 1
+                self._modal_box = None
+
+                def put(yy, xx, text, attr=0):
+                    self._safe_addstr(yy, xx, text, attr)
+
+            put(0, 0, f" {title}", curses.A_BOLD)
+            put(1, 0, "─" * min(inner, 60), curses.A_DIM)
             bar = f" > {query}"
-            self._safe_addstr(2, 0, bar, curses.color_pair(C_GREEN))
-            self._safe_addstr(
+            put(2, 0, bar, curses.color_pair(C_GREEN))
+            put(
                 2, display_width(bar), f"  {len(entries)} match(es)",
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
             if sort_modes:
-                self._safe_addstr(
+                put(
                     3, 0, f" sort: {sort_mode}  (Tab switches to {next_sort})",
                     curses.color_pair(C_DIM) | curses.A_DIM,
                 )
-            avail = max(1, h - 5)
+            avail = max(1, foot - top - 4)
             scroll = max(0, cursor - avail + 1)
             for row_i, entry in enumerate(entries[scroll:scroll + avail]):
                 is_cur = scroll + row_i == cursor
                 rendered = label(entry)
                 if isinstance(rendered, str):
-                    self._safe_addstr(
-                        4 + row_i, 0, f" {rendered}", curses.A_REVERSE if is_cur else 0
-                    )
+                    put(4 + row_i, 0, f" {rendered}", curses.A_REVERSE if is_cur else 0)
                     continue
                 x = 1
                 if is_cur:
-                    self._safe_addstr(4 + row_i, 0, " " * max(0, w - 1), curses.A_REVERSE)
+                    put(4 + row_i, 0, " " * max(0, inner - 1), curses.A_REVERSE)
                 for text, attr in rendered:
-                    self._safe_addstr(
-                        4 + row_i, x, text, attr | (curses.A_REVERSE if is_cur else 0)
-                    )
+                    put(4 + row_i, x, text, attr | (curses.A_REVERSE if is_cur else 0))
                     x += display_width(text)
+            self._pick_list_y = top + 4
+            self._pick_avail = avail
+            self._pick_scroll = scroll
             if not entries and empty_hint and not items:
-                self._safe_addstr(4, 0, f" {empty_hint}", curses.A_DIM)
+                put(4, 0, f" {empty_hint}", curses.A_DIM)
             self._safe_addstr(
-                h - 1, 0,
-                footer or " Type to filter  ↑/↓=move  Enter=toggle link  Esc=cancel",
+                foot, ox + (1 if modal else 0),
+                fit_cells(
+                    footer or " Type to filter  ↑/↓=move  Enter=toggle link  Esc=cancel",
+                    inner,
+                ),
                 curses.color_pair(C_DIM) | curses.A_DIM,
             )
             self.scr.refresh()
@@ -17479,6 +17558,32 @@ class Dashboard:
                 if decoded is None:
                     continue
                 ch = decoded
+            if ch == curses.KEY_MOUSE:
+                try:
+                    _, mx, my, _, bst = curses.getmouse()
+                except curses.error:
+                    continue
+                if bst & curses.BUTTON4_PRESSED:
+                    cursor = max(cursor - 3, 0)
+                elif self._is_wheel_down(bst):
+                    cursor = min(cursor + 3, max(0, len(entries) - 1))
+                elif modal and bst & (
+                    curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED
+                    | curses.BUTTON1_DOUBLE_CLICKED | curses.BUTTON3_CLICKED
+                    | curses.BUTTON3_PRESSED
+                ):
+                    by, bx, bh, bw_ = self._modal_box
+                    if not (by <= my < by + bh and bx <= mx < bx + bw_):
+                        return None
+                    idx = self._pick_scroll + my - self._pick_list_y
+                    if (
+                        my >= self._pick_list_y
+                        and idx < min(len(entries), self._pick_scroll + self._pick_avail)
+                        and bst & (curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED
+                                   | curses.BUTTON1_DOUBLE_CLICKED)
+                    ):
+                        return entries[idx]
+                continue
             if ch == curses.KEY_DOWN:
                 cursor = min(cursor + 1, len(entries) - 1)
             elif ch == curses.KEY_UP:

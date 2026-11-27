@@ -444,5 +444,47 @@ class KeyWiringTests(unittest.TestCase):
         d._action_menu.assert_called_once_with()
 
 
+class RightClickTests(unittest.TestCase):
+    def make(self):
+        d = make_dash([job(id="a"), job(id="b", name="Second")])
+        d.zombie_mode = False
+        d.scroll = 0
+        d._layout = lambda: mock.Mock(rows_y=10)
+        d._row_height = lambda ri, w: 1
+        d._clamp_scroll = lambda: None
+        d._action_menu = mock.Mock()
+        return d
+
+    def test_moves_cursor_and_opens_modal_menu(self):
+        d = self.make()
+        d._right_click(5, 11)
+        self.assertEqual(d.cursor, 1)
+        d._action_menu.assert_called_once_with(modal=True)
+
+    def test_ignores_click_above_rows_and_below_last_row(self):
+        d = self.make()
+        d._right_click(5, 3)
+        d._right_click(5, 30)
+        d._action_menu.assert_not_called()
+
+    def test_button3_routes_from_on_mouse(self):
+        d = self.make()
+        d._right_click = mock.Mock()
+        d._on_mouse(5, 11, dash.curses.BUTTON3_CLICKED)
+        d._right_click.assert_called_once_with(5, 11)
+
+    def test_modal_picker_draws_dashboard_behind(self):
+        d = make_dash([job()], keys=[27])
+        d.draw = mock.Mock()
+        d._safe_addstr = mock.Mock()
+        d._is_wheel_down = lambda b: False
+        with mock.patch.object(dash.curses, "color_pair", return_value=0):
+            r = d._fuzzy_pick("T", [("x", "y")], lambda e: e[0],
+                              lambda e: e[0], modal=True)
+        self.assertIsNone(r)
+        d.draw.assert_called_with(flush=False)
+        d.scr.erase.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
