@@ -1,41 +1,43 @@
-# Cloudbeds Development Workspace
+# Sarban — AI-Powered Polyrepo Development Workspace
 
-A meta-repository that provides a shared development environment for the Cloudbeds ecosystem. It doesn't contain application code directly — instead, it manages a dynamic set of child repositories and provides tooling, documentation, and AI-assisted workflows on top of them.
+A meta-repository for working across many git repos at once with Claude Code. It doesn't contain application code. It manages a dynamic set of child repositories and adds tooling, documentation, and AI-assisted workflows on top of them.
+
+**The name:** Sarban is a conductor who keeps all the parts in sync — like this tool does for your repos.
 
 Note: work in progress.
 
 ## How It Works
 
-The core of this repo is the **setup script**. You clone whichever Cloudbeds repositories you need into `repos/`, then run the setup script. It detects what you've pulled, cross-references with the Cloudbeds GitHub org, lets you choose which repos you actively work with, and generates all the configuration, Claude Code context, and skills for your specific selection.
+The core of this repo is the **setup script**. You clone the repositories you need into `repos/` (or point Sarban at repos elsewhere on disk), then run setup. It detects what you have, lets you choose which repos you actively work with, and generates the configuration, Claude Code context, and skills for that selection.
 
-Different developers work on different parts of the ecosystem. A frontend developer might clone 5 `mfd-*` repos. A payments developer might clone `payment-sdk-workspaces` and `mfd-folio`. The setup script adapts to whatever you have — there is no fixed set of repos. It also adapts to whatever combination you're currently working with - e.g. if you switch from payments to booking work, just change your selection and regenerate.
+Different developers work on different parts of a polyrepo ecosystem. A frontend developer might clone a handful of UI repos. A backend developer might clone an API and a shared library. Setup adapts to whatever you have — there is no fixed set of repos. If you switch to different work, change your selection and regenerate.
 
 ## Quick Start
 
-**Prerequisites:** Docker, Node.js v18+, npm configured for `@cloudbeds` scoped packages, `gh` CLI
+**Prerequisites:** Node.js v18+, `git`, and the `gh` CLI. Add Docker or other tools only if your own repos need them.
 
 ```bash
-git clone git@github.com:cloudbeds/ai-workspace.git cloudbeds
-cd cloudbeds
+git clone git@github.com:your-org/sarban.git sarban
+cd sarban
 
 # Clone the repos you work with into repos/
 cd repos
-git clone git@github.com:cloudbeds/mfd.git
-git clone git@github.com:cloudbeds/mfd-common.git
+git clone git@github.com:your-org/your-repo.git
+git clone git@github.com:your-org/another-repo.git
 # ... whatever repos you need
 cd ..
 
 # Run setup — detects your repos, lets you select, generates everything
-./cb setup
-
-# Set up MCP server configuration
-./cb setup-mcp
+./sb setup
 
 # Fill in your environment config
 cp .env.example .env   # then edit with your name, email, GitHub username
+
+# Optional: MCP server config
+cp .mcp.json.example .mcp.json
 ```
 
-Re-run `./cb setup` any time you clone new repos, want to change your selection, or need to regenerate context.
+Re-run `./sb setup` any time you clone new repos, want to change your selection, or need to regenerate context.
 
 ## Directory Layout
 
