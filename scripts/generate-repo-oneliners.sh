@@ -110,7 +110,7 @@ Rules:
 - Max 100 chars for the description
 - No quotes around the description
 - Focus on WHAT it does and its ROLE, not HOW it's built
-- Be specific: "Payment processing drawers and modals" not "A microfrontend"
+- Be specific: "REST API for user accounts and billing" not "A backend service"
 - Every repo in the list must appear in the output
 PROMPT_EOF
 )"
