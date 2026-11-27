@@ -93,9 +93,9 @@ parse_external_row() {
 # basename and writes a warning to stderr.
 #
 # Examples:
-#   /a/b/mfd-common.worktrees/feat-x          -> mfd-common-wt-feat-x
-#   /a/b/mfd-common.worktrees/main            -> mfd-common-wt-main
-#   /a/b/automation-hub.worktrees/desktop/x   -> automation-hub-wt-desktop-x
+#   /a/b/my-repo.worktrees/feat-x             -> my-repo-wt-feat-x
+#   /a/b/my-repo.worktrees/main               -> my-repo-wt-main
+#   /a/b/other-repo.worktrees/desktop/x       -> other-repo-wt-desktop-x
 #   /a/b/orphan-checkout                       -> orphan-checkout (with warning)
 derive_worktree_id() {
   local abs="$1"
