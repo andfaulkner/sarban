@@ -824,8 +824,8 @@ Located in `.claude/skills/`. Invoke with `/skill-name`. Groups:
 - **Git and PRs**: `commit`, `create-pr`, `git-worktrees`, `git-wrap-changes`,
   `fix-pr-checks`, `fix-pr-loop`, `review-pr`, `review-pr-and-fix-loop`,
   `dispatch-comment-fix`
-- **Tickets and planning**: `implement-ticket`, `jira-comment`,
-  `my-jira-tickets`, `my-github-prs`, `what-next`
+- **Tickets and planning**: `implement-ticket`, `feature-chain`,
+  `jira-comment`, `my-jira-tickets`, `my-github-prs`, `what-next`
 - **Standups and Slack**: `write-standup-info`, `write-standup-info-async`,
   `slack-catchup`, `post-pr-to-channel`
 - **Workspace tooling**: `create-chain`, `rename-job`, `repo-expert`,

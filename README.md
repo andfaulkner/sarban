@@ -177,6 +177,7 @@ These are the main ones. Every skill lives in `.claude/skills/` (or `plugins/aiw
 | `/create-pr` | Create a PR with auto-generated description |
 | `/repo-expert <name>` | Load a repo's CLAUDE.md and key details on demand |
 | `/implement-ticket` | Take a Jira ticket to open PRs across the repos it touches |
+| `/feature-chain` | Plan a feature, run the plan as a `./sb chain`, watch it to the end and report |
 | `/fix-pr-checks`, `/fix-pr-loop` | Fix failing checks and review comments on a PR |
 | `/review-pr` | Review a PR and post the findings |
 | `/write-standup-info` | Generate daily standup from recent commits and PRs |

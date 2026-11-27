@@ -1,0 +1,293 @@
+---
+name: feature-chain
+description: >
+  Plan a feature and build it with a chain: write the plan doc, turn it into a
+  ./sb chain file, launch the chain so every step is a normal chain job in
+  ./sb agents, then watch it to the end and report the outcome. The invoking
+  job stays `working` until the last step finishes, and looks into a step that
+  blocks, goes quiet or fails, fixing what it safely can.
+  TRIGGER when: the user wants a feature planned AND built by a chain of
+  background agents in one go, or says "plan this and run it as a chain".
+  NOT for writing a chain file only (create-chain), or a Jira ticket taken to
+  PRs in this session (implement-ticket).
+when_to_use: >
+  plan and build this feature, plan a feature and chain it, feature chain,
+  plan then run a chain, build this with a chain, plan doc and chain,
+  run it as a chain and watch it, plan and launch background agents
+argument-hint: "[TICKET-ID] <feature description> [--review]"
+---
+
+# Feature Chain
+
+Plan a feature, write the plan to a doc, turn the plan into a `./sb chain`
+file, run the chain, and stay with it until the last step finishes. Then report
+what happened.
+
+The run is the same one `./sb chain <file> --stop-on-fail` gives: each step is
+its own background job named `[C] <Chain> [n/N] <step>`, folded into one chain
+row in `./sb agents`.
+
+## Arguments
+
+- A feature description, a ticket ID, or both.
+- `--review`: stop after the plan and chain files are written and ask before
+  launching. Without it, go straight from planning to launch.
+
+## 1. Understand the feature
+
+1. If there is a ticket ID, fetch the ticket. If you cannot, ask the user to
+   paste it.
+2. Look up unfamiliar terms with `/aiw:glossary-search`.
+3. Work out which repos change. Read `.claude/repo-details.md` first, then
+   `.claude/integration-map/` if it is still unclear. A feature of the workspace
+   itself (`scripts/`, skills, docs) changes this repo, not one under `repos/`.
+4. Read the code you plan to change, and each affected repo's `CLAUDE.md`. Hand
+   broad searches to a subagent.
+5. Ask the user only when you cannot plan without the answer, and ask
+   everything in one message. Otherwise pick the reasonable reading and record
+   it under Assumptions in the plan.
+
+## 2. Write the plan doc
+
+Path:
+
+- With a ticket: `docs/tickets/<project>/<project>-<number>-<short-description>.md`
+- Without: `docs/todos/todo-<feature-name>.md`
+
+Each chain step is a fresh agent that knows only this doc and its own prompt,
+so the plan must stand alone. Include:
+
+- **Goal**: what the feature does and for whom, in two or three sentences.
+- **Scope**: what is in, what is out.
+- **Assumptions**: every choice you made without asking.
+- **Repos and branches**: per repo, the base branch from
+  `.claude/base-branches.txt` and the feature branch name. For the workspace
+  repo, the current branch.
+- **Design**: the files to add or change, what changes in each and why. Name
+  real paths, functions and commands.
+- **Steps**: numbered, one per chain step. For each: what it delivers, the
+  checks that prove it (exact commands), and what it must leave committed.
+- **Risks**: what could go wrong and what a step should do if it does.
+- **Status**: an empty section at the end. Steps append to it as they finish.
+
+Sizing the steps:
+
+- Use the fewest steps that make sense. A step should end in a state that can
+  be checked and committed.
+- A later step may rely only on what an earlier step left on disk or in git.
+- Make the last step a check of the whole feature: run the tests and the lint,
+  compare the result with the plan, and write a final status saying what works
+  and what does not.
+- Add a PR step only if the user asked for PRs.
+
+Commit the plan doc unless git ignores it (`docs/tickets/` is local-only).
+
+## 3. Write the chain file
+
+Invoke `/create-chain` and follow it. On top of what it says:
+
+- Each step's task text names the plan doc path and the plan step it carries
+  out.
+- A step cannot ask anyone a question. Tell each step: "If the plan is unclear,
+  choose the most reasonable reading, record the assumption in your status
+  section, and carry on."
+- Tell each step to check what is already done before it starts, so a rerun of
+  the step picks up where the last attempt stopped.
+- Tell each step to commit its own work as `CLAUDE.md` describes, and not to
+  push unless the plan says to.
+
+Check the file with `scripts/claude-chain <file> --dry-run`.
+
+`/create-chain` ends by telling you not to run the chain. That is for chains
+the user will launch. This skill launches it.
+
+## 4. Review (only with `--review`)
+
+Show the plan doc path, the chain file path and the step list, and wait for a
+yes. Without `--review`, print the same three things in one short message and
+continue.
+
+## 5. Launch
+
+```bash
+scripts/chain-watch.py start <chain-file>
+```
+
+Run it **with the Bash sandbox disabled**. The runner calls `claude --bg`,
+which the sandbox blocks, and a runner started inside the sandbox stays in it.
+
+`start` runs `scripts/claude-chain <chain-file> --stop-on-fail` in its own
+session, so it outlives this Bash call. It prints the launch log path and
+writes a run record next to the runner's state file in `tmp/chain-runs/`.
+Do not run `./sb chain` in the foreground: a foreground command is cut off
+after ten minutes.
+
+`start` refuses to launch while a run of the same chain file is still going.
+
+## 6. Watch until the chain ends
+
+Repeat until the chain is finished or you have given up on it:
+
+1. Run this with `run_in_background: true`:
+
+   ```bash
+   scripts/chain-watch.py wait <chain-file>
+   ```
+
+2. End your turn with one short line, for example
+   `Chain running: step 2 of 5 (<chain-file>). Waiting.`
+   Do not sleep, poll, summarise or write a `result:` line. A job with a
+   background command in flight shows as `working`, and you are called again
+   when the command exits.
+3. When it exits, read its report and act on the exit code:
+
+   | Exit | Meaning | Do |
+   |------|---------|----|
+   | 0 | Every step finished | Go to step 8 |
+   | 1 | The runner stopped at a step that did not finish | Go to step 7 |
+   | 2 | A step is blocked or quiet, or the runner died | Go to step 7 |
+   | 3 | Still running, nothing wrong | Run `wait` again |
+   | 4 | No run record | `start` never ran; go back to step 5 |
+   | other | The watcher itself was killed | Run `status`, then `wait` again |
+
+`wait` returns after 30 minutes at the latest (`--timeout`), so you check in
+at least that often. It needs no sandbox override: it only reads files.
+
+If your context was summarised and you have lost the thread, the newest file
+in `docs/prompts/` is the chain file, and
+`scripts/chain-watch.py status <chain-file>` tells you where things stand.
+
+## 7. When the chain needs attention
+
+**Quiet is not stalled.** A `stale` row in `./sb agents-cli list`, a `pending`
+step in the state file, or a job that has written nothing for a while does not
+mean the step is stuck. A step running one long command writes nothing until
+it ends. Before you touch a job, look for signs of life:
+
+- `claude logs <job-id>` (sandbox disabled) shows what it is doing now.
+- The tail of its transcript (the `transcript:` path in the report).
+- `git status` and `git log` in the repo it is working in: new edits or
+  commits since your last look.
+
+Rerun the chain from step N with:
+
+```bash
+scripts/chain-watch.py start <chain-file> -- --start-from N
+```
+
+Use this form every time. `--resume` reruns steps that an earlier
+`--start-from` skipped. Run it with the sandbox disabled, like every `start`.
+
+### `quiet`: a step has written nothing for 20 minutes
+
+1. Check the signs of life above. If the report says the job has background
+   tasks in flight, find out what it is waiting on.
+2. If it is alive or waiting on something that will end (tests, a build, CI),
+   keep waiting with a longer limit:
+   `wait <chain-file> --stall-after <quiet seconds + 1200>`.
+3. If two looks ten minutes apart show no change at all and nothing in flight
+   that could finish, it is hung. Stop it with `claude stop <job-id>`. The
+   runner records the step as stopped and exits. Then treat it as `failed`.
+
+### `blocked`: a step is waiting on input
+
+The report shows what the job needs. Most blocks are not real: the closing
+message read like a question, or a rate limit that clears by itself. The runner
+fails a step after 15 minutes blocked and retries it once without your help.
+
+- **It clears by itself** (rate limit, API error): run `wait` again with
+  `--blocked-after 900`.
+- **A question the plan can answer**: you cannot reply to a background job.
+  Stop it with `claude stop <job-id>`, wait for the runner to exit (`wait`
+  returns 1), write the answer into that step's prompt and the plan doc, and
+  rerun from that step.
+- **A permission prompt**: the step tried something its permission mode does
+  not allow. If the step should not be doing it, fix the prompt and rerun. Do
+  not switch a step to `bypassPermissions` without the user's say-so.
+- **A question only the user can answer** (a product decision, a destructive
+  action, credentials): stop the job, tell the user what is needed and what
+  you have done so far, and wait for them.
+
+### `runner-dead`: the runner is gone
+
+The launch log stopped and no exit code was written: the runner was killed, it
+crashed, or the machine slept. `wait` only reports this once the step's own job
+has stopped, so nothing is running now.
+
+Look at the report's last line. It gives the step to restart from: the next
+step if the orphaned job finished its work, the same step if it did not. If it
+says nothing is left to run, the chain is finished: go to step 8. Check the
+step's deliverable before you trust "finished".
+
+### `failed`: the runner stopped at a step
+
+The report names the step and its job ids. Read the job's closing output
+(`output` in its `state.json`, or `claude logs <job-id>`), the plan doc's
+status sections, and the git state of the repo it worked in. Then decide:
+
+| What happened | Do |
+|---------------|----|
+| The work is done and checked, but the job ended badly (no `result:` line, closed on a question, was stopped) | Confirm the deliverable yourself, then rerun from the next step |
+| The step's instructions were wrong (bad path, missing context, a check that cannot pass as written) | Fix the step's prompt and the plan doc, rerun from that step |
+| The environment failed (`gh` not signed in, VPN down, rate limit, missing tool) | Fix it if you safely can, or wait it out, then rerun from that step. If you cannot, report it |
+| The work is wrong (tests fail because the code is wrong) | Add what failed and what to change to the plan doc, then rerun from that step |
+| `launch-failed` on the first step, seconds after `start` | `start` ran inside the sandbox. Run it again with the sandbox disabled |
+
+When you edit a step in the chain file, leave its preamble block exactly as it
+is.
+
+Make a small fix yourself only when it is a few lines and you can run the
+step's checks. Otherwise rerun the step.
+
+Rerun any one step at most twice. If it fails a third time, stop and report
+the failure. Do not keep trying.
+
+After every rerun, go back to step 6.
+
+## 8. Report
+
+Gather:
+
+- `scripts/chain-watch.py status <chain-file>`: each step's status and the
+  `result:` line it closed with.
+- The plan doc's status sections.
+- `git log` in each repo the chain touched, for the commits the steps made.
+  PR links if any were opened.
+
+Then write the report in plain English, outcome first:
+
+1. Finished, or failed at step N and why.
+2. What was built, in two or three sentences.
+3. One line per step.
+4. Branches, commits and PRs.
+5. What the final step checked, and anything that did not pass.
+6. Assumptions made, and anything you fixed or reran along the way.
+7. Paths: plan doc, chain file, launch log.
+
+Do not say the feature works unless the final step's checks passed. If the
+chain failed and you could not recover it, say so plainly and give the command
+that reruns it from the failed step.
+
+In a background job, make the very last line
+`result: <one-line outcome>`. That line is what turns the job `done`, so it
+must not appear before the chain has ended. Commit anything of yours that is
+still uncommitted before you write the report.
+
+## Rules
+
+- One run per chain file at a time.
+- Never stop a step's job on the strength of `stale` or `quiet` alone.
+- Leave other jobs, and the ✅ done marks in the dashboard, alone.
+- Do not push or open PRs unless the user asked for them.
+- Never use a worktree for the workspace repo.
+
+## Files
+
+| Path | What it is |
+|------|------------|
+| `scripts/chain-watch.py` | `start`, `status` and `wait` for a chain run |
+| `scripts/claude-chain` | The chain runner (`./sb chain`) |
+| `tmp/chain-runs/<name>-<hash>.run.json` | Run record written by `start` |
+| `tmp/chain-runs/<name>-<hash>.state` | The runner's step statuses; removed when every step is done |
+| `tmp/chain-runs/logs/<name>-launch-<time>.log` | The runner's output for one launch |
+| `~/.claude/jobs/<id>/state.json` | A step job's live state |
