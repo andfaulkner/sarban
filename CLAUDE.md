@@ -170,13 +170,13 @@ The `docs/reference/` directory contains reference documents that map this works
 
 ### Glossary
 
-[`docs/GLOSSARY.md`](docs/GLOSSARY.md) defines Cloudbeds / MFD terms, product names and acronyms (seeded from the Confluence ONBOARD Glossary). It is large (~150 definitions plus an acronyms table) — **do not read the whole file**; look terms up one at a time:
+[`docs/GLOSSARY.md`](docs/GLOSSARY.md) is an optional glossary of your own domain terms, product names and acronyms. It does not exist until you add the first term. Once it grows, **do not read the whole file**; look terms up one at a time:
 
 ```bash
 python3 plugins/aiw/scripts/glossary.py search <term>   # or /aiw:glossary-search <term>
 ```
 
-Use it whenever a ticket, Slack thread, PR or code identifier uses a Cloudbeds term or acronym you are not certain of (CFAR, ARI, MMPA, PBL, BET, GX, …) — the glossary's meaning wins over the generic industry one. Add missing terms with `/aiw:glossary-add`, never by editing the file by hand.
+Use it whenever a ticket, Slack thread, PR or code identifier uses a domain term or acronym you are not certain of — the glossary's meaning wins over the generic industry one. Add missing terms with `/aiw:glossary-add`, never by editing the file by hand.
 
 ## Git Workflow (for Child Repos)
 
@@ -220,29 +220,6 @@ The `/create-pr` skill:
 
 - After any conflict resolution commit, run `git status` and `git diff --stat` to confirm files are tracked and committed — do not report success based on the command appearing to succeed
 - Verify files are actually committed (not just staged, stashed, or untracked) before reporting them as saved
-
-## Translation Workflow
-
-**Never manually edit `mfd-translations/lang/*.json` files** — Crowdin syncs overwrite manual changes. Route all new keys through the `/cb-mfe:add-mfe-translations` skill; do not construct the `sync-translations.yaml` dispatch payload by hand.
-
-You **MUST** invoke `/cb-mfe:add-mfe-translations` whenever:
-1. You write code in an `mfd-*` MFE repo that introduces new `lang('...')` calls with keys that don't already exist
-2. A CI translation check fails on an MFE PR with "missing translation keys" errors
-3. A PR review on an MFE PR shows translation key errors in the annotations
-
-## MFD URL Format
-
-MFD uses a **hash router**. URLs follow this pattern:
-
-```
-https://hotels.cloudbeds-stage.com/connect/{propertyId}#/{page}
-```
-
-Examples:
-- Reservations: `https://hotels.cloudbeds-stage.com/connect/177070#/reservations`
-- Dashboard: `https://hotels.cloudbeds-stage.com/connect/177070#/dashboard`
-
-The `#/` is critical — do NOT use path-based routes like `/connect/177070/reservations`.
 
 ## Verification Before Claiming Done
 
