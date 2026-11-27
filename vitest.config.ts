@@ -62,8 +62,8 @@ export default defineConfig({
       },
       {
         test: {
-          name: "cb-menu",
-          include: ["tests/cb-menu/unit.test.ts"],
+          name: "sb-menu",
+          include: ["tests/sb-menu/unit.test.ts"],
         },
       },
       {
@@ -106,8 +106,8 @@ export default defineConfig({
       },
       {
         test: {
-          name: "cb-agents",
-          include: ["tests/cb-agents/*.test.ts"],
+          name: "sb-agents",
+          include: ["tests/sb-agents/*.test.ts"],
         },
       },
       {
