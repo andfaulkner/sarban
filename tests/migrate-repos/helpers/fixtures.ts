@@ -94,8 +94,8 @@ export function createMockShellConfigs(
   const bashProfile = [
     '#!/bin/bash',
     `export PROJECTS_DIR="$HOME/projects"`,
-    `export CLOUDBEDS_DIR="${oldReposDir}"`,
-    `alias psw="${oldReposDir}/payment-sdk-workspaces/psw"`,
+    `export MY_ORG_DIR="${oldReposDir}"`,
+    `alias mytool="${oldReposDir}/my-tool/mytool"`,
     '',
   ].join('\n');
 
@@ -109,11 +109,11 @@ export function createMockShellConfigs(
 
   writeFileSync(join(homeDir, '.bash_profile'), bashProfile);
   writeFileSync(join(homeDir, '.bashrc'), bashrc);
-  writeFileSync(join(homeDir, '.zshrc'), `# zsh\nexport ZSH_REPO="${oldReposDir}/mfd"\n`);
+  writeFileSync(join(homeDir, '.zshrc'), `# zsh\nexport ZSH_REPO="${oldReposDir}/mod"\n`);
   writeFileSync(join(homeDir, '.zprofile'), '# empty\n');
 }
 
-/** Create a mock workspace (the cloudbeds meta-repo) */
+/** Create a mock workspace (the my-org meta-repo) */
 export function createMockWorkspace(workspacePath: string): void {
   const reposDir = join(workspacePath, 'repos');
   const claudeDir = join(workspacePath, '.claude');

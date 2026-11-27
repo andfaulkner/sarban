@@ -12,8 +12,8 @@ describe('pathToClaudeDir', () => {
   });
 
   it('handles nested paths', () => {
-    expect(pathToClaudeDir('/home/testuser/projects/cloudbeds/repos/mfd'))
-      .toBe('-home-testuser-projects-cloudbeds-repos-mfd');
+    expect(pathToClaudeDir('/home/testuser/projects/myorg/repos/mod'))
+      .toBe('-home-testuser-projects-myorg-repos-mod');
   });
 
   it('handles single-level path', () => {
@@ -32,7 +32,7 @@ describe('claudeDirToPath', () => {
   });
 
   it('roundtrips with pathToClaudeDir', () => {
-    const original = '/home/testuser/projects/cloudbeds/repos/mfd';
+    const original = '/home/testuser/projects/myorg/repos/mod';
     expect(claudeDirToPath(pathToClaudeDir(original))).toBe(original);
   });
 });

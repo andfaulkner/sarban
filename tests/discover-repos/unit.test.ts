@@ -34,7 +34,7 @@ function runDiscovery(snippet: string, env: NodeJS.ProcessEnv = {}): string {
 set -uo pipefail
 SCRIPT_DIR="${path.dirname(SETUP)}"
 WORKSPACE="${REPO_ROOT}"
-ORG_NAME="cloudbeds"
+ORG_NAME="my-org"
 GITHUB_HOST="github.com"
 EXCLUDED_REPOS=("ai-workspace")
 info()  { echo "INFO: $*"; }
@@ -128,13 +128,13 @@ describe('_repo-utils.sh: parse_external_row', () => {
 
 describe('_repo-utils.sh: derive_worktree_id', () => {
   it('derives parent-wt-branch from .worktrees layout', () => {
-    expect(runBash(`derive_worktree_id /a/b/mfd-common.worktrees/feat-x`))
-      .toBe('mfd-common-wt-feat-x');
+    expect(runBash(`derive_worktree_id /a/b/my-common.worktrees/feat-x`))
+      .toBe('my-common-wt-feat-x');
   });
 
   it('handles main as a branch name', () => {
-    expect(runBash(`derive_worktree_id /a/b/mfd-common.worktrees/main`))
-      .toBe('mfd-common-wt-main');
+    expect(runBash(`derive_worktree_id /a/b/my-common.worktrees/main`))
+      .toBe('my-common-wt-main');
   });
 
   it('keeps the parent prefix for nested (slash) branch names', () => {
@@ -151,8 +151,8 @@ describe('_repo-utils.sh: derive_worktree_id', () => {
 
 describe('_repo-utils.sh: display_path', () => {
   it('renders paths under WORKSPACE/repos/ as repos/<name>', () => {
-    expect(runBash(`WORKSPACE=/a/b display_path /a/b/repos/mfd-common`))
-      .toBe('repos/mfd-common');
+    expect(runBash(`WORKSPACE=/a/b display_path /a/b/repos/my-common`))
+      .toBe('repos/my-common');
   });
 
   it('renders other paths with $HOME collapsed to ~', () => {
@@ -173,21 +173,21 @@ describe('discover_from_external: type/include/exclude filters', () => {
   beforeAll(() => {
     tmp = mkdtempSync(path.join(tmpdir(), 'external-typed-'));
     // Fixture repos to satisfy is_git_repo
-    for (const sub of ['mfd-common', 'mfd-core', 'foo-app', 'mfd-common.worktrees/feat-x']) {
+    for (const sub of ['my-common', 'my-core', 'foo-app', 'my-common.worktrees/feat-x']) {
       const dir = path.join(tmp, sub);
       mkdirSync(path.join(dir, '.git'), { recursive: true });
       execFileSync('git', ['init', '-q', dir], { stdio: 'ignore' });
       execFileSync('git', ['-C', dir, 'remote', 'add', 'origin',
-        `git@github.com:cloudbeds/${path.basename(sub)}.git`], { stdio: 'ignore' });
+        `git@github.com:my-org/${path.basename(sub)}.git`], { stdio: 'ignore' });
     }
     indexPath = path.join(tmp, 'external-repos.txt');
     writeFileSync(indexPath, [
       '4 repos · 1 worktrees',                              // stats header — silently skipped
-      `repo\t${tmp}/mfd-common`,
-      `repo\t${tmp}/mfd-core`,
+      `repo\t${tmp}/my-common`,
+      `repo\t${tmp}/my-core`,
       `repo\t${tmp}/foo-app`,
-      `  wt\t${tmp}/mfd-common.worktrees/feat-x`,
-      ` dir\t${tmp}/mfd-common.worktrees`,                  // dir type — filtered out by default
+      `  wt\t${tmp}/my-common.worktrees/feat-x`,
+      ` dir\t${tmp}/my-common.worktrees`,                  // dir type — filtered out by default
     ].join('\n') + '\n');
   });
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -199,11 +199,11 @@ describe('discover_from_external: type/include/exclude filters', () => {
       discover_repos
       for k in "\${!DIR_PATH[@]}"; do echo "$k=\${DIR_PATH[$k]}"; done | sort
     `);
-    expect(out).toMatch(/mfd-common=/);
-    expect(out).toMatch(/mfd-core=/);
+    expect(out).toMatch(/my-common=/);
+    expect(out).toMatch(/my-core=/);
     expect(out).toMatch(/foo-app=/);
-    expect(out).toMatch(/mfd-common-wt-feat-x=/);
-    expect(out).not.toMatch(/^mfd-common\.worktrees=/m);
+    expect(out).toMatch(/my-common-wt-feat-x=/);
+    expect(out).not.toMatch(/^my-common\.worktrees=/m);
   });
 
   it('skips worktrees when REPO_EXTERNAL_TYPES=repo', () => {
@@ -214,21 +214,21 @@ describe('discover_from_external: type/include/exclude filters', () => {
       discover_repos
       for k in "\${!DIR_PATH[@]}"; do echo "$k"; done | sort
     `);
-    expect(out).toMatch(/mfd-common$/m);
-    expect(out).not.toMatch(/mfd-common-wt-feat-x/);
+    expect(out).toMatch(/my-common$/m);
+    expect(out).not.toMatch(/my-common-wt-feat-x/);
   });
 
   it('respects REPO_EXTERNAL_INCLUDE regex', () => {
     const out = runDiscovery(`
       REPO_SOURCES=external
       REPO_EXTERNAL_FILE="${indexPath}"
-      REPO_EXTERNAL_INCLUDE='/mfd-'
+      REPO_EXTERNAL_INCLUDE='/my-'
       REPO_EXTERNAL_TYPES=repo
       discover_repos
       for k in "\${!DIR_PATH[@]}"; do echo "$k"; done | sort
     `);
-    expect(out).toMatch(/mfd-common/);
-    expect(out).toMatch(/mfd-core/);
+    expect(out).toMatch(/my-common/);
+    expect(out).toMatch(/my-core/);
     expect(out).not.toMatch(/foo-app/);
   });
 
@@ -242,7 +242,7 @@ describe('discover_from_external: type/include/exclude filters', () => {
       for k in "\${!DIR_PATH[@]}"; do echo "$k"; done | sort
     `);
     expect(out).not.toMatch(/foo-app/);
-    expect(out).toMatch(/mfd-common/);
+    expect(out).toMatch(/my-common/);
   });
 });
 
@@ -255,12 +255,12 @@ describe('discover_from_external: bare paths and mixed format', () => {
     workspace = path.join(tmp, 'workspace');
     mkdirSync(path.join(workspace, '.claude'), { recursive: true });
     mkdirSync(path.join(workspace, 'repos'), { recursive: true });
-    for (const sub of ['repo-a', 'repo-b', 'mfd-common.worktrees/feat-x']) {
+    for (const sub of ['repo-a', 'repo-b', 'my-common.worktrees/feat-x']) {
       const dir = path.join(tmp, sub);
       mkdirSync(path.join(dir, '.git'), { recursive: true });
       execFileSync('git', ['init', '-q', dir], { stdio: 'ignore' });
       execFileSync('git', ['-C', dir, 'remote', 'add', 'origin',
-        `git@github.com:cloudbeds/${path.basename(sub)}.git`], { stdio: 'ignore' });
+        `git@github.com:my-org/${path.basename(sub)}.git`], { stdio: 'ignore' });
     }
   });
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -313,7 +313,7 @@ describe('discover_from_external: bare paths and mixed format', () => {
     writeFileSync(indexPath, [
       `${tmp}/repo-a`,                                      // bare path → repo
       `repo\t${tmp}/repo-b`,                                // typed repo
-      `  wt\t${tmp}/mfd-common.worktrees/feat-x`,           // typed worktree
+      `  wt\t${tmp}/my-common.worktrees/feat-x`,           // typed worktree
       `# comment line`,
       `garbage line that does not parse`,
     ].join('\n') + '\n');
@@ -325,7 +325,7 @@ describe('discover_from_external: bare paths and mixed format', () => {
     `);
     expect(out).toMatch(/repo-a=/);
     expect(out).toMatch(/repo-b=/);
-    expect(out).toMatch(/mfd-common-wt-feat-x=/);
+    expect(out).toMatch(/my-common-wt-feat-x=/);
   });
 
   it('emits a clear error when external is the only source and the file is missing', () => {
@@ -368,7 +368,7 @@ describe('discover_from_external: bare paths and mixed format', () => {
     mkdirSync(path.join(sibling, '.git'), { recursive: true });
     execFileSync('git', ['init', '-q', sibling], { stdio: 'ignore' });
     execFileSync('git', ['-C', sibling, 'remote', 'add', 'origin',
-      'git@github.com:cloudbeds/repo-x.git'], { stdio: 'ignore' });
+      'git@github.com:my-org/repo-x.git'], { stdio: 'ignore' });
     const indexPath = path.join(tmp, 'sibling-index.txt');
     writeFileSync(indexPath, `${sibling}\n`);
     const out = runDiscovery(`
@@ -402,7 +402,7 @@ describe('discover_repos: hybrid sources and basename collision', () => {
       mkdirSync(path.join(place, '.git'), { recursive: true });
       execFileSync('git', ['init', '-q', place], { stdio: 'ignore' });
       execFileSync('git', ['-C', place, 'remote', 'add', 'origin',
-        `git@github.com:cloudbeds/${path.basename(place)}.git`], { stdio: 'ignore' });
+        `git@github.com:my-org/${path.basename(place)}.git`], { stdio: 'ignore' });
     }
 
     cachePath = path.join(tmp, 'index.txt');
@@ -455,7 +455,7 @@ describe('discover_repos: default mode unchanged', () => {
     for (const r of ['foo', 'bar']) {
       execFileSync('git', ['init', '-q', path.join(workspace, 'repos', r)], { stdio: 'ignore' });
       execFileSync('git', ['-C', path.join(workspace, 'repos', r), 'remote', 'add', 'origin',
-        `git@github.com:cloudbeds/${r}.git`], { stdio: 'ignore' });
+        `git@github.com:my-org/${r}.git`], { stdio: 'ignore' });
     }
   });
   afterAll(() => rmSync(tmp, { recursive: true, force: true }));
@@ -475,7 +475,7 @@ describe('discover_repos: default mode unchanged', () => {
     mkdirSync(path.join(workspace, 'repos', 'ai-workspace', '.git'), { recursive: true });
     execFileSync('git', ['init', '-q', path.join(workspace, 'repos', 'ai-workspace')], { stdio: 'ignore' });
     execFileSync('git', ['-C', path.join(workspace, 'repos', 'ai-workspace'), 'remote', 'add', 'origin',
-      'git@github.com:cloudbeds/ai-workspace.git'], { stdio: 'ignore' });
+      'git@github.com:my-org/ai-workspace.git'], { stdio: 'ignore' });
     const out = runDiscovery(`
       WORKSPACE="${workspace}"
       unset REPO_SOURCES

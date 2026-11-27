@@ -12,7 +12,7 @@ ROOT = os.path.dirname(os.path.dirname(HERE))
 SCRIPT = os.path.join(ROOT, ".devin", "skills", "dispatch-comment-fix", "scripts",
                       "dispatch_comment_fix.py")
 FIXTURE = os.path.join(HERE, "fixtures", "pr-threads.json")
-PR_URL = "https://github.com/cloudbeds/mfd/pull/4242"
+PR_URL = "https://github.com/my-org/mod/pull/4242"
 CTRL = "\x07"
 
 
@@ -49,12 +49,12 @@ class DispatchTest(unittest.TestCase):
 
     def test_target_forms_parse_to_same_pr(self):
         for target in (f"{PR_URL}#discussion_r1001", PR_URL + "?foo=1#issuecomment-5",
-                       "cloudbeds/mfd#4242"):
+                       "my-org/mod#4242"):
             r = self.run_script(target, "--list")
             self.assertEqual(r.returncode, 0, r.stderr)
             pr = json.loads(r.stdout)["pr"]
-            self.assertEqual((pr["repo"], pr["number"]), ("cloudbeds/mfd", 4242))
-        for bad in ("garbage", "https://example.com/x/y/pull/1", "mfd#12"):
+            self.assertEqual((pr["repo"], pr["number"]), ("my-org/mod", 4242))
+        for bad in ("garbage", "https://example.com/x/y/pull/1", "mod#12"):
             r = self.run_script(bad)
             self.assertEqual(r.returncode, 1)
             self.assertIn("usage", r.stderr)
@@ -64,7 +64,7 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(r.returncode, 0, r.stderr)
         p = r.stdout
         self.assertIn(PR_URL, p)
-        self.assertIn("(branch fix/PAYM-1-x → dev)", p)
+        self.assertIn("(branch fix/PROJ-1-x → dev)", p)
         self.assertIn("GraphQL thread id: PRRT_1", p)
         self.assertIn("- alice: Please rename this helper.\n  It shadows the builtin.", p)
         self.assertIn("this review thread", p)
@@ -103,7 +103,7 @@ class DispatchTest(unittest.TestCase):
         self.assertIn("(outdated)", p)
         self.assertNotIn("PRRT_3", p)
         r = self.run_script(PR_URL, "--all")
-        self.assertIn("Fix mfd#4242 — 2 review threads", r.stdout)
+        self.assertIn("Fix mod#4242 — 2 review threads", r.stdout)
 
     def test_path_filter(self):
         r = self.run_script(PR_URL, "--path", "a/b.py", "--print-prompt")
@@ -121,7 +121,7 @@ class DispatchTest(unittest.TestCase):
         r = self.run_script(PR_URL, "--list")
         self.assertEqual(r.returncode, 0, r.stderr)
         data = json.loads(r.stdout)
-        self.assertEqual(data["pr"]["head_ref"], "fix/PAYM-1-x")
+        self.assertEqual(data["pr"]["head_ref"], "fix/PROJ-1-x")
         by_id = {t["id"]: t for t in data["threads"]}
         self.assertEqual(set(by_id), {"PRRT_1", "PRRT_2"})
         self.assertEqual(by_id["PRRT_2"]["location"], "c.ts:7")
@@ -134,7 +134,7 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(t2["first_line"], title)
         target = f"{PR_URL}#discussion_r2001"
         self.assertEqual(self.run_script(target).returncode, 0)
-        expected = f"Fix mfd#4242 c.ts:7 — devin-ai-integration[bot]: {title}"[:60]
+        expected = f"Fix mod#4242 c.ts:7 — devin-ai-integration[bot]: {title}"[:60]
         self.assertEqual(self.recorded_argv()[2], expected)
         prompt = self.run_script(target, "--print-prompt").stdout
         self.assertIn("<!-- devin-review-comment", prompt)
@@ -147,7 +147,7 @@ class DispatchTest(unittest.TestCase):
         self.assertEqual(argv[-2], "--file")
         name = argv[2]
         self.assertLessEqual(len(name), 60)
-        self.assertTrue(name.startswith("Fix mfd#4242 a/b.py:12 — alice: "))
+        self.assertTrue(name.startswith("Fix mod#4242 a/b.py:12 — alice: "))
         path = argv[-1]
         self.assertTrue(path.startswith(os.path.join(self.root, "tmp") + os.sep))
         printed = self.run_script(f"{PR_URL}#discussion_r1001", "--print-prompt").stdout

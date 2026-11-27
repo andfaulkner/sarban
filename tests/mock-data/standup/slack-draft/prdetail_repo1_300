@@ -1,13 +1,13 @@
 {
-  "author": {"login": "andrew-s-faulkner"},
+  "author": {"login": "sam-example"},
   "createdAt": "2026-09-04T10:00:00Z",
   "mergedAt": null,
   "mergedBy": null,
   "reviews": [],
   "reviewRequests": [],
   "statusCheckRollup": [],
-  "url": "https://github.com/cloudbeds/repo1/pull/300",
-  "title": "PAYM-55555 old still-open work",
+  "url": "https://github.com/my-org/repo1/pull/300",
+  "title": "PROJ-55555 old still-open work",
   "state": "OPEN",
   "isDraft": false,
   "reviewDecision": null

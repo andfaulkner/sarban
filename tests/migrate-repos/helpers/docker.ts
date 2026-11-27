@@ -143,7 +143,7 @@ set -e
 ${options?.setupScript ?? ''}
 
 # Run migration with --source and --yes flags (non-interactive)
-/home/testuser/projects/cloudbeds/scripts/migrate-repos.sh --source "${sourceInput}" --yes 2>&1 || true
+/home/testuser/projects/my-org/scripts/migrate-repos.sh --source "${sourceInput}" --yes 2>&1 || true
 
 # Separator
 echo "===ASSERTIONS==="
@@ -154,7 +154,7 @@ ${assertionScript}
 
   const args = [
     'run', '--rm',
-    '-w', '/home/testuser/projects/cloudbeds',
+    '-w', '/home/testuser/projects/my-org',
   ];
 
   if (options?.env) {
@@ -194,7 +194,7 @@ export async function dockerExec(
 ): Promise<{ stdout: string; stderr: string; exitCode: number }> {
   const args = [
     'run', '--rm',
-    '-w', '/home/testuser/projects/cloudbeds',
+    '-w', '/home/testuser/projects/my-org',
   ];
 
   if (options?.env) {

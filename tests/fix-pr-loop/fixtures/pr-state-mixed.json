@@ -2,8 +2,8 @@
   "data": {
     "repository": {
       "pullRequest": {
-        "url": "https://github.com/cloudbeds/mfd/pull/4242",
-        "headRefName": "fix/PAYM-1-x",
+        "url": "https://github.com/my-org/mod/pull/4242",
+        "headRefName": "fix/PROJ-1-x",
         "baseRefName": "dev",
         "isDraft": false,
         "mergeStateStatus": "DIRTY",

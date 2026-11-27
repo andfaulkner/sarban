@@ -1,7 +1,7 @@
 {
   "issues": [
     {
-      "key": "PAYM-99999",
+      "key": "PROJ-99999",
       "fields": {
         "status": {"name": "In Progress"},
         "summary": "Fix billing edge case",
@@ -9,7 +9,7 @@
       }
     },
     {
-      "key": "PAYM-77777",
+      "key": "PROJ-77777",
       "fields": {
         "status": {"name": "In Progress"},
         "summary": "Investigate flaky test",

@@ -4,7 +4,7 @@ import { buildImage, dockerAvailable, runMigrationAndAssert } from './helpers/do
 const DOCKER_AVAILABLE = dockerAvailable();
 const HOME = '/home/testuser';
 const OLD_REPOS = `${HOME}/projects/old-repos`;
-const WORKSPACE = `${HOME}/projects/cloudbeds`;
+const WORKSPACE = `${HOME}/projects/my-org`;
 const REPOS_DIR = `${WORKSPACE}/repos`;
 const CLAUDE_DIR = `${HOME}/.claude`;
 
@@ -21,9 +21,9 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `ls ${REPOS_DIR}`,
       );
-      expect(stdout).toContain('mfd');
-      expect(stdout).toContain('mfd-common');
-      expect(stdout).toContain('mfd-folio');
+      expect(stdout).toContain('mod');
+      expect(stdout).toContain('my-common');
+      expect(stdout).toContain('my-frontend');
     });
 
     it('skips non-git directories', async () => {
@@ -42,9 +42,9 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         `ls ${OLD_REPOS}`,
       );
       const dirs = stdout.split('\n').map(s => s.trim()).filter(Boolean);
-      expect(dirs).not.toContain('mfd');
-      expect(dirs).not.toContain('mfd-common');
-      expect(dirs).not.toContain('mfd-folio');
+      expect(dirs).not.toContain('mod');
+      expect(dirs).not.toContain('my-common');
+      expect(dirs).not.toContain('my-frontend');
       expect(dirs).toContain('not-a-repo');
     });
   });
@@ -81,10 +81,10 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `cat ${CLAUDE_DIR}/history.jsonl`,
       );
-      expect(stdout).not.toContain(`"project":"${OLD_REPOS}/mfd"`);
-      expect(stdout).not.toContain(`"project":"${OLD_REPOS}/mfd-common"`);
-      expect(stdout).toContain(`${REPOS_DIR}/mfd`);
-      expect(stdout).toContain(`${REPOS_DIR}/mfd-common`);
+      expect(stdout).not.toContain(`"project":"${OLD_REPOS}/mod"`);
+      expect(stdout).not.toContain(`"project":"${OLD_REPOS}/my-common"`);
+      expect(stdout).toContain(`${REPOS_DIR}/mod`);
+      expect(stdout).toContain(`${REPOS_DIR}/my-common`);
     });
 
     it('preserves unrelated history entries', async () => {
@@ -100,20 +100,20 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `ls ${CLAUDE_DIR}/projects/`,
       );
-      expect(stdout).not.toContain('-home-testuser-projects-old-repos-mfd\n');
-      expect(stdout).toContain('-home-testuser-projects-cloudbeds-repos-mfd');
-      expect(stdout).toContain('-home-testuser-projects-cloudbeds-repos-mfd-common');
-      expect(stdout).toContain('-home-testuser-projects-cloudbeds-repos-mfd-folio');
+      expect(stdout).not.toContain('-home-testuser-projects-old-repos-mod\n');
+      expect(stdout).toContain('-home-testuser-projects-my-org-repos-mod');
+      expect(stdout).toContain('-home-testuser-projects-my-org-repos-my-common');
+      expect(stdout).toContain('-home-testuser-projects-my-org-repos-my-frontend');
     });
 
     it('updates paths inside session .jsonl files', async () => {
       const { stdout } = await runMigrationAndAssert(
         OLD_REPOS,
-        `cat ${CLAUDE_DIR}/projects/-home-testuser-projects-cloudbeds-repos-mfd/aaaa-1111-mfd-session.jsonl`,
+        `cat ${CLAUDE_DIR}/projects/-home-testuser-projects-my-org-repos-mod/aaaa-1111-my-session.jsonl`,
       );
       expect(stdout).not.toContain(OLD_REPOS);
-      expect(stdout).toContain(`${REPOS_DIR}/mfd/src/index.ts`);
-      expect(stdout).toContain(`cd ${REPOS_DIR}/mfd`);
+      expect(stdout).toContain(`${REPOS_DIR}/mod/src/index.ts`);
+      expect(stdout).toContain(`cd ${REPOS_DIR}/mod`);
     });
   });
 
@@ -125,8 +125,8 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `cat ${HOME}/.bash_profile`,
       );
-      expect(stdout).not.toContain(`MFD_DIR="${OLD_REPOS}/mfd"`);
-      expect(stdout).toContain(`MFD_DIR="${REPOS_DIR}/mfd"`);
+      expect(stdout).not.toContain(`MOD_DIR="${OLD_REPOS}/mod"`);
+      expect(stdout).toContain(`MOD_DIR="${REPOS_DIR}/mod"`);
     });
 
     it('updates tilde paths in .bash_profile', async () => {
@@ -134,8 +134,8 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `cat ${HOME}/.bash_profile`,
       );
-      expect(stdout).not.toContain('~/projects/old-repos/mfd');
-      expect(stdout).toContain('~/projects/cloudbeds/repos/mfd');
+      expect(stdout).not.toContain('~/projects/old-repos/mod');
+      expect(stdout).toContain('~/projects/my-org/repos/mod');
     });
 
     it('updates absolute paths in .bashrc', async () => {
@@ -143,8 +143,8 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `cat ${HOME}/.bashrc`,
       );
-      expect(stdout).not.toContain(`"cd ${OLD_REPOS}/mfd-folio"`);
-      expect(stdout).toContain(`"cd ${REPOS_DIR}/mfd-folio"`);
+      expect(stdout).not.toContain(`"cd ${OLD_REPOS}/my-frontend"`);
+      expect(stdout).toContain(`"cd ${REPOS_DIR}/my-frontend"`);
     });
 
     it('updates .zshrc paths', async () => {
@@ -152,8 +152,8 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `cat ${HOME}/.zshrc`,
       );
-      expect(stdout).not.toContain(`ZSH_REPO="${OLD_REPOS}/mfd"`);
-      expect(stdout).toContain(`ZSH_REPO="${REPOS_DIR}/mfd"`);
+      expect(stdout).not.toContain(`ZSH_REPO="${OLD_REPOS}/mod"`);
+      expect(stdout).toContain(`ZSH_REPO="${REPOS_DIR}/mod"`);
     });
 
     it('preserves unrelated aliases', async () => {
@@ -171,10 +171,10 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
     it('updates absolute paths in moved repos settings', async () => {
       const { stdout } = await runMigrationAndAssert(
         OLD_REPOS,
-        `cat ${REPOS_DIR}/mfd/.claude/settings.local.json`,
+        `cat ${REPOS_DIR}/mod/.claude/settings.local.json`,
       );
       expect(stdout).not.toContain(OLD_REPOS);
-      expect(stdout).toContain(`${REPOS_DIR}/mfd/src`);
+      expect(stdout).toContain(`${REPOS_DIR}/mod/src`);
     });
   });
 
@@ -187,7 +187,7 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         `cat ${WORKSPACE}/.claude/settings.local.json`,
       );
       expect(stdout).not.toContain(OLD_REPOS);
-      expect(stdout).toContain(`${REPOS_DIR}/mfd/src`);
+      expect(stdout).toContain(`${REPOS_DIR}/mod/src`);
     });
   });
 
@@ -198,10 +198,10 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
       const { stdout } = await runMigrationAndAssert(
         OLD_REPOS,
         // Search for specific repo paths (not parent dir) across all updated locations
-        `grep -c "${OLD_REPOS}/mfd" ${CLAUDE_DIR}/history.jsonl || echo "0"
-         grep -c "${OLD_REPOS}/mfd" ${HOME}/.bashrc || echo "0"
-         grep -c "${OLD_REPOS}/mfd" ${HOME}/.bash_profile || echo "0"
-         grep -c "${OLD_REPOS}/mfd" ${HOME}/.zshrc || echo "0"`,
+        `grep -c "${OLD_REPOS}/mod" ${CLAUDE_DIR}/history.jsonl || echo "0"
+         grep -c "${OLD_REPOS}/mod" ${HOME}/.bashrc || echo "0"
+         grep -c "${OLD_REPOS}/mod" ${HOME}/.bash_profile || echo "0"
+         grep -c "${OLD_REPOS}/mod" ${HOME}/.zshrc || echo "0"`,
       );
       const counts = stdout.split('\n').map(s => s.trim()).filter(s => s.match(/^\d+$/));
       for (const count of counts) {

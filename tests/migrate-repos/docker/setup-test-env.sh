@@ -4,7 +4,7 @@
 #
 # Creates:
 #   ~/projects/old-repos/          — 3 mock git repos + 1 plain dir
-#   ~/projects/cloudbeds/          — The workspace (with migrate-repos.sh)
+#   ~/projects/my-org/          — The workspace (with migrate-repos.sh)
 #   ~/.claude/                     — Mock Claude session history
 #   ~/.bashrc, ~/.bash_profile     — Shell configs with old-path aliases
 # =============================================================================
@@ -13,7 +13,7 @@ set -euo pipefail
 
 HOME_DIR="/home/testuser"
 OLD_REPOS_DIR="$HOME_DIR/projects/old-repos"
-WORKSPACE_DIR="$HOME_DIR/projects/cloudbeds"
+WORKSPACE_DIR="$HOME_DIR/projects/my-org"
 CLAUDE_DIR="$HOME_DIR/.claude"
 
 # Git config (needed for commits)
@@ -52,15 +52,15 @@ EOF
 
 mkdir -p "$OLD_REPOS_DIR"
 
-create_mock_repo "$OLD_REPOS_DIR/mfd"
-create_mock_repo "$OLD_REPOS_DIR/mfd-common"
-create_mock_repo "$OLD_REPOS_DIR/mfd-folio"
+create_mock_repo "$OLD_REPOS_DIR/mod"
+create_mock_repo "$OLD_REPOS_DIR/my-common"
+create_mock_repo "$OLD_REPOS_DIR/my-frontend"
 
 # A non-git directory (should be skipped during migration)
 mkdir -p "$OLD_REPOS_DIR/not-a-repo"
 echo "just a folder" > "$OLD_REPOS_DIR/not-a-repo/readme.txt"
 
-# ─── Create the workspace (cloudbeds meta-repo) ─────────────────────────────
+# ─── Create the workspace (my-org meta-repo) ─────────────────────────────
 
 mkdir -p "$WORKSPACE_DIR/repos"
 mkdir -p "$WORKSPACE_DIR/.claude"
@@ -70,9 +70,9 @@ cat > "$WORKSPACE_DIR/CLAUDE.md" <<'EOF'
 # Test Workspace
 
 ## Repos
-- mfd/ — Backend
-- mfd-common/ — Shared code
-- mfd-folio/ — Folio
+- mod/ — Backend
+- my-common/ — Shared code
+- my-frontend/ — Frontend
 EOF
 
 cat > "$WORKSPACE_DIR/.gitignore" <<'EOF'
@@ -87,7 +87,7 @@ cat > "$WORKSPACE_DIR/.claude/settings.local.json" <<EOF
 {
   "permissions": {
     "allow": [
-      "Bash(find $OLD_REPOS_DIR/mfd/src -type f)"
+      "Bash(find $OLD_REPOS_DIR/mod/src -type f)"
     ]
   }
 }
@@ -115,7 +115,7 @@ create_claude_project() {
   local repo_path="$1"
   local session_id="$2"
 
-  # Convert path to Claude dir format: /home/testuser/projects/old-repos/mfd → -home-testuser-projects-old-repos-mfd
+  # Convert path to Claude dir format: /home/testuser/projects/old-repos/mod → -home-testuser-projects-old-repos-mod
   local dir_name
   dir_name=$(echo "$repo_path" | sed 's|^/||; s|/|-|g; s|^|-|')
 
@@ -136,15 +136,15 @@ EOF
 EOF
 }
 
-create_claude_project "$OLD_REPOS_DIR/mfd" "aaaa-1111-mfd-session"
-create_claude_project "$OLD_REPOS_DIR/mfd-common" "bbbb-2222-common-session"
-create_claude_project "$OLD_REPOS_DIR/mfd-folio" "cccc-3333-folio-session"
+create_claude_project "$OLD_REPOS_DIR/mod" "aaaa-1111-my-session"
+create_claude_project "$OLD_REPOS_DIR/my-common" "bbbb-2222-common-session"
+create_claude_project "$OLD_REPOS_DIR/my-frontend" "cccc-3333-frontend-session"
 
 # history.jsonl
 cat > "$CLAUDE_DIR/history.jsonl" <<EOF
-{"display":"work on mfd","timestamp":1700000001,"project":"$OLD_REPOS_DIR/mfd","sessionId":"aaaa-1111-mfd-session"}
-{"display":"fix common bug","timestamp":1700000002,"project":"$OLD_REPOS_DIR/mfd-common","sessionId":"bbbb-2222-common-session"}
-{"display":"folio drawer","timestamp":1700000003,"project":"$OLD_REPOS_DIR/mfd-folio","sessionId":"cccc-3333-folio-session"}
+{"display":"work on mod","timestamp":1700000001,"project":"$OLD_REPOS_DIR/mod","sessionId":"aaaa-1111-my-session"}
+{"display":"fix common bug","timestamp":1700000002,"project":"$OLD_REPOS_DIR/my-common","sessionId":"bbbb-2222-common-session"}
+{"display":"frontend drawer","timestamp":1700000003,"project":"$OLD_REPOS_DIR/my-frontend","sessionId":"cccc-3333-frontend-session"}
 {"display":"unrelated project","timestamp":1700000099,"project":"$HOME_DIR/projects/other-thing","sessionId":"dddd-4444-other"}
 EOF
 
@@ -155,26 +155,26 @@ cat > "$HOME_DIR/.bash_profile" <<EOF
 export PROJECTS_DIR="\$HOME/projects"
 
 # Absolute path to a specific repo
-export MFD_DIR="$OLD_REPOS_DIR/mfd"
-alias psw="$OLD_REPOS_DIR/mfd/bin/mfd"
+export MOD_DIR="$OLD_REPOS_DIR/mod"
+alias mytool="$OLD_REPOS_DIR/mod/bin/mod"
 
 # Tilde-form aliases
-alias gomfd="cd ~/projects/old-repos/mfd"
-alias gocommon="cd ~/projects/old-repos/mfd-common"
+alias gomfd="cd ~/projects/old-repos/mod"
+alias gocommon="cd ~/projects/old-repos/my-common"
 
 # \$HOME-form export
-export MFD_PATH="\$HOME/projects/old-repos/mfd"
+export MOD_PATH="\$HOME/projects/old-repos/mod"
 EOF
 
 cat > "$HOME_DIR/.bashrc" <<EOF
 #!/bin/bash
-alias gofolio="cd $OLD_REPOS_DIR/mfd-folio"
+alias gofrontend="cd $OLD_REPOS_DIR/my-frontend"
 alias goother="cd /some/other/unrelated/path"
 EOF
 
 cat > "$HOME_DIR/.zshrc" <<EOF
 # zsh config
-export ZSH_REPO="$OLD_REPOS_DIR/mfd"
+export ZSH_REPO="$OLD_REPOS_DIR/mod"
 EOF
 
 cat > "$HOME_DIR/.zprofile" <<EOF

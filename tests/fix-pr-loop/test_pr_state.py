@@ -12,7 +12,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 SCRIPT = os.path.join(ROOT, ".devin", "skills", "fix-pr-loop", "scripts", "pr_state.py")
 FIX = os.path.join(HERE, "fixtures")
-PR_URL = "https://github.com/cloudbeds/mfd/pull/4242"
+PR_URL = "https://github.com/my-org/mod/pull/4242"
 
 spec = importlib.util.spec_from_file_location("pr_state", SCRIPT)
 pr_state = importlib.util.module_from_spec(spec)
@@ -26,9 +26,9 @@ def fixture(name):
 class PureTest(unittest.TestCase):
     def test_parse_target(self):
         for t in (PR_URL, PR_URL + "?x=1", PR_URL + "#discussion_r5", PR_URL + "/files",
-                  "cloudbeds/mfd#4242"):
-            self.assertEqual(pr_state.parse_target(t), ("cloudbeds", "mfd", 4242), t)
-        for t in ("nonsense", "https://github.com/cloudbeds/mfd/issues/3", "a/b#x"):
+                  "my-org/mod#4242"):
+            self.assertEqual(pr_state.parse_target(t), ("my-org", "mod", 4242), t)
+        for t in ("nonsense", "https://github.com/my-org/mod/issues/3", "a/b#x"):
             self.assertIsNone(pr_state.parse_target(t), t)
 
     def test_clamp_interval(self):
@@ -117,7 +117,7 @@ class CliTest(unittest.TestCase):
 
     def test_null_pr_exits_2(self):
         gh = self.write_exec("gh_null", '#!/bin/sh\necho \'{"data":{"repository":{"pullRequest":null}}}\'\n')
-        res = self.run_script(gh, "cloudbeds/mfd#1")
+        res = self.run_script(gh, "my-org/mod#1")
         self.assertEqual(res.returncode, 2)
         self.assertIn("not found", res.stderr)
 
@@ -125,7 +125,7 @@ class CliTest(unittest.TestCase):
         res = self.run_script(self.fake_gh("mixed"), PR_URL + "?foo=bar")
         self.assertEqual(res.returncode, 1)
         out = json.loads(res.stdout)
-        self.assertEqual(out["pr"]["repo"], "cloudbeds/mfd")
+        self.assertEqual(out["pr"]["repo"], "my-org/mod")
         self.assertEqual(out["pr"]["number"], 4242)
         self.assertEqual(out["pr"]["head_sha"], "abc123def")
         self.assertEqual(out["pr"]["mergeable"], "CONFLICTING")
@@ -153,7 +153,7 @@ class CliTest(unittest.TestCase):
         self.assertFalse(out["timed_out"])
 
     def test_clean(self):
-        res = self.run_script(self.fake_gh("clean"), "cloudbeds/mfd#4242", "--pretty")
+        res = self.run_script(self.fake_gh("clean"), "my-org/mod#4242", "--pretty")
         self.assertEqual(res.returncode, 0)
         out = json.loads(res.stdout)
         self.assertTrue(out["clean"])

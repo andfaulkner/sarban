@@ -1,13 +1,13 @@
 {
-  "author": {"login": "andrew-s-faulkner"},
+  "author": {"login": "sam-example"},
   "createdAt": "2026-09-16T10:00:00Z",
   "mergedAt": null,
   "mergedBy": null,
   "reviews": [],
   "reviewRequests": [{"login": "leandro-gh"}],
   "statusCheckRollup": [],
-  "url": "https://github.com/cloudbeds/repo1/pull/500",
-  "title": "PAYM-12345 add authorization drawer",
+  "url": "https://github.com/my-org/repo1/pull/500",
+  "title": "PROJ-12345 add authorization drawer",
   "state": "OPEN",
   "isDraft": false,
   "reviewDecision": "CHANGES_REQUESTED"
