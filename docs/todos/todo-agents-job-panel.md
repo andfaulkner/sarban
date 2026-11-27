@@ -302,3 +302,58 @@ Commits: the default flip (when earned), this doc.
 - **A check cannot pass as written.** Do the nearest check that can, record exactly what ran, and do not claim the original passed.
 
 ## Status
+
+## Status — 2026-11-27 — step 1: Panel host and backend
+
+Built:
+
+- `scripts/sb-agents-panel.py`: the curses-free backend and CLI. It has everything the Design section names: `should_host`, `in_host`, `host_argv`, the pure width functions, `state`, `open_panel`, `close_panel`, `focus`, `zoom`, `resize`, `reset_width`, `set_title`, `set_shift_tab`, and the CLI (`host -- <cmd…>`, `state --json`, thin wrappers). It ships with `PANEL_DEFAULT_ON = False`. Every tmux call takes `runner=` / `env=`, has a 2 s timeout and returns `None` / `False` on failure. Every subcommand except `host` takes `--pane <id>` so tmux bindings can call it.
+- `scripts/sb-agents-panel.conf`: the conf from the plan, safe to source twice. The hop, zoom and resize keys only act with two panes and pass the key through otherwise. Clicking an inactive pane only focuses it. Double-clicking the divider resets the width through `run-shell` and the backend. A finished copy-mode drag goes to `copy-command`. It also has a basic `pane-border-format` chip and the fade styles (step 3 refines them).
+- `scripts/sb-agents` (`dash` branch): with `SB_AGENTS_PANEL=1` and a tty, it runs `sb-agents-panel.py host -- sb-agents dash …`. With the panel off it only runs one `grep` of `PANEL_DEFAULT_ON`. When the inner wrapper exits it kills its own session.
+- `SB_AGENTS_DASH_PREFS`: overrides `DASH_PREFS_FILE` in `sb-agents-dash.py` and in `sb-agents-helper.py` (the helper reads the same file).
+- `SB_AGENTS_KEYLOG` now also logs each escape sequence the dashboard reads (`esc: '[1;2A'`) in `_read_escape_seq`. It does nothing when the variable is unset.
+- Tests: `tests/sb-agents/test_panel.py` (55 unit tests, fake tmux runner) and `tests/sb-agents/integration_panel.py` (real tmux on private sockets, keys typed into a PTY client, panes run a byte recorder; it prints SKIP without tmux 3.2+). Both are registered in Vitest in a new `tests/sb-agents/panel.test.ts`, the same way `attach.test.ts` registers its suites.
+
+Where the plan did not match the code:
+
+1. **Modified arrows under tmux.** `python3` here links macOS's system ncurses 5.4. Its `tmux-256color` entry has no `kri`, `kRIT3`, `kUP5` and so on, so Shift-, Alt- and Ctrl-arrows reached the dashboard as raw escapes (`ESC[1;2A`) instead of the key codes it gets today (337, 545, 568 …). Fix: `terminal_types()` probes the entry. When those caps are missing, the dashboard pane runs under `/usr/bin/env TERM=xterm-256color`, which matches the xterm-style keys tmux sends. Job panes keep `tmux-256color`. The conf could not fix this, because the gap is in the terminfo the dashboard reads.
+2. **Terminal not restored after quit.** When the session ended while tmux still had the dashboard's last frame queued, tmux dropped the queue, including the codes that leave the alternate screen and turn off mouse, focus reports and paste. This failed 1 to 2 times in 3 runs. Fix: the wrapper waits 0.2 s before `kill-session`. A regression test (`wrapper on #1-3`) fails without the pause and passes with it.
+3. **The pane environment.** The session gets the launching shell's whole environment through `new-session -e`, minus `TMUX*`, `TERM*`, `COLUMNS` and `LINES`. Without that, a second dashboard on an already-running `sb-agents-ui` server would inherit the first one's environment.
+4. **`tmux -V` is cached** in `$TMPDIR/sb-agents-panel-tmux-<uid>.json`, keyed by the binary's path, size and mtime. This keeps launch to one extra process (the backend, which then execs tmux).
+5. **Host exit codes.** `host` exits 3 for "not hosting". It also exits 3 on any error, so the dashboard always starts. When tmux exits 0 the wrapper exits too; any other tmux exit code prints one line and runs the dashboard without the panel.
+6. **The title row.** A `window-layout-changed` hook in the conf turns `pane-border-status` off when the window is back to one pane, however the panel went away. Step 2 still clears the panel fields on close, but it does not need to turn the border off.
+7. **`parse_state` bug.** It took the job pane for the dashboard when a binding passed `#{pane_id}` of the job pane. Fixed and covered.
+
+Checks (run with the sandbox off where tmux sockets are needed):
+
+- `python3 -m py_compile scripts/sb-agents-panel.py scripts/sb-agents-dash.py`: ok.
+- `bash -n scripts/sb-agents`: ok.
+- `python3 tests/sb-agents/test_panel.py`: 55 tests, OK.
+- `python3 tests/sb-agents/integration_panel.py`: ALL PASS (78 checks). Covered: the host starts and the pane program runs, with `SB_AGENTS_PANEL_HOST=1` and a TERM that knows Shift-↑; `open_panel` splits at the asked width, swaps the job in place keeping the width, and opens full screen; BTab, Ctrl-Shift-← and Ctrl-Shift-→ switch panes and are not passed on; Shift-Tab off passes through while Ctrl-Shift-← still switches; Ctrl-Shift-↑/↓ zoom and unzoom; Alt-Shift-←/→ move the divider 4 columns; all seven keys reach the dashboard with one pane; a click on the inactive pane only activates it (no press passed on), and a click on the active pane reaches it; double-clicking the divider resets the width; `state()` reports widths, active pane and zoom; when the panel's program exits, the dashboard is back to full width, active, with the title row off; ending the session exits the client, restores the terminal and stops the server; the real wrapper with a stand-in dashboard hosts, quits cleanly and runs the dashboard once (3 times); `SB_AGENTS_PANEL=0` and unset start no tmux.
+- `npx vitest run --project sb-agents`: 221 passed, 1 failed. The failure was there before this step: `test_dash_nav.py` `test_left_right_are_not_decoded` expects `decode_csi_arrow("[1;2C")` to be `None`, but commit 045d1a9 (Shift-←/→ jump) made it decode on purpose. The test fails the same way against `git archive HEAD scripts`. I left it alone because it is not this step's code. In an earlier Vitest run, `test_dash_sgr_mouse.py` `test_sgr_click_switches_tabs` failed once on an `ht send` timeout. It passes on its own both at HEAD and with this step's changes, and passed in the last full run, so it is load-related.
+
+Real dashboard in the host: I ran `SB_AGENTS_PANEL=1 scripts/sb-agents dash` (160×40 PTY client, private sockets, temp `HOME`, fixture jobs dir with 3 jobs, all `SB_AGENTS_*` state paths in temp, shim `pbcopy` / `claude` / `devin`) and compared its `SB_AGENTS_KEYLOG` with the same key script run plain (`SB_AGENTS_PANEL=0`). Driver: `tmp/agents-job-panel/drive_dash.py` (not committed).
+
+| Check | Result |
+|-------|--------|
+| ↑ / ↓ | pass (258 / 259) |
+| Shift-arrows | pass after fix 1 (336 / 337 / 402 / 393, same as plain) |
+| Alt-arrows | pass after fix 1 (545 / 560, same as plain) |
+| Ctrl-arrows | pass after fix 1 (527 / 568, same as plain) |
+| Ctrl-Alt-N | pass (`ESC ^N`, same as plain; `extended-keys always` does not re-encode it) |
+| Shift-Enter in the prompt editor | pass. `CSI 13;2u` arrives as is. `CSI 27;2;13~` arrives re-encoded as `CSI 13;2u`, which the editor also handles; the screen showed both newlines. |
+| Bracketed paste | pass (`pasted é text` inserted whole, UTF-8 intact) |
+| Mouse click and wheel | pass (same `mouse:` events and cursor moves as plain) |
+| Drag-select copy in the editor | pass (tmux copy-mode; the `pbcopy` shim received `bpasted é text`) |
+| Clean terminal after quit | pass after fix 2 (5 of 5 runs end with `?1000l ?1006l ?2004l ?1004l ?1049l`, and the server exits) |
+| `SB_AGENTS_PANEL` unset | pass (no tmux server; keylog identical to the plain run) |
+
+For step 2:
+
+- Jobs still open the old way (exit 42, run inside the dashboard pane). Nothing in `sb-agents-dash.py` calls the backend yet.
+- Load the backend with `importlib` from `scripts/sb-agents-panel.py`. `in_host()` needs `SB_AGENTS_PANEL_HOST=1` and `TMUX_PANE`, both set in the pane. `SB_AGENTS_PANEL_SOCKET` and `SB_AGENTS_PANEL_SESSION` are in the pane's environment too.
+- `open_panel(cmd, cwd, job_id, title, width, full)` takes `cmd` as an argv list. A second open swaps in place and unzooms unless `full`. The panel is the pane with `@sb_panel_job` set; the dashboard's own title (`@sb_panel_title` = `Dashboard`) is set at host start.
+- Focus reports reach the dashboard pane once it sends `ESC[?1004h` (the recorder saw `ESC[O` when the panel opened). The dashboard does not decode them yet.
+- Inside the host the dashboard pane's TERM can be `xterm-256color` while `TMUX` is set. Do not use TERM to detect the host; use `in_host()`.
+- Ctrl-Shift-↑/↓ are taken only while two panes exist. With one pane they still reach the dashboard as `ESC[1;6A` / `ESC[1;6B`.
+- Tests must set `SB_AGENTS_DASH_PREFS`. `SizedPty` and `Host` in `integration_panel.py` can be reused for the open → switch → resize → close cases.
