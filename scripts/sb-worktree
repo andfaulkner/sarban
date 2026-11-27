@@ -315,9 +315,13 @@ cmd_remove() {
   fi
 
   # Clean up empty .worktrees directories
+  # (repos/ first, as before, then repos that live elsewhere on disk)
+  local d
+  for d in "$REPOS_DIR"/*/.worktrees; do
+    [[ -d "$d" ]] && [[ -z "$(ls -A "$d" 2>/dev/null)" ]] && rmdir "$d" 2>/dev/null || true
+  done
   local sel_repo
   for sel_repo in $(cut -f1 "$SELECTED_REPO_PATHS_FILE" 2>/dev/null); do
-    local d
     d="$(repo_path "$sel_repo")/.worktrees"
     [[ -d "$d" ]] && [[ -z "$(ls -A "$d" 2>/dev/null)" ]] && rmdir "$d" 2>/dev/null || true
   done
