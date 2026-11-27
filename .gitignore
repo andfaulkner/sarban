@@ -21,10 +21,6 @@
 !scripts/**
 scripts/**/node_modules/
 
-# ─── Patches (committed) ───────────────────────
-!patches/
-!patches/**
-
 # ─── Tests (committed) ─────────────────────────
 !tests/
 !tests/**
