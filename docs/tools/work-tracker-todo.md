@@ -1,7 +1,9 @@
 # Work Tracker — Implementation TODO
 
-> **Not built.** `scripts/work-tracker/` was removed (no `sb` command ran it). Every
-> path below is a plan, not existing code. Kept as a design note.
+> **Partly built.** `lib.sh` and the four `sync-*.sh` scripts in `scripts/work-tracker/`
+> exist and run by hand (`scripts/work-tracker/sync-all.sh`); `sb ticket create` reads
+> the `state.json` they write. No `sb` command runs them yet. Everything else below
+> (state helpers, dashboard, `sb wt`, `/tracker`) is a plan, not existing code.
 
 ## Phase 1: Foundation
 
@@ -117,8 +119,8 @@
   - [ ] Add to COMMANDS array for interactive selector
   - [ ] Add to show_help output
 - [ ] Gitignore
-  - [ ] Ensure .claude/work-tracker/ state files are gitignored
-  - [ ] Ensure scripts/work-tracker/ scripts are tracked
+  - [x] Ensure .claude/work-tracker/ state files are gitignored
+  - [x] Ensure scripts/work-tracker/ scripts are tracked
 
 ## Verification
 

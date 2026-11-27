@@ -52,6 +52,7 @@ tests/install-pinchtab/docker/setup.sh
 .claude/coworkers-common.md
 .claude/tickets.json
 .claude/selected-repo-paths.txt
+.claude/work-tracker/
 .claude/protected-paths.txt
 
 # ─── Test reports (generated) ───────────────────
