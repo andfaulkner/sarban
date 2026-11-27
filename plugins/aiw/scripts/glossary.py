@@ -2,9 +2,9 @@
 """Search, list, check and extend the workspace glossary (docs/GLOSSARY.md).
 
 The glossary is one `## Definitions` section of `### <Term>` entries sorted
-case-insensitively, an `## Acronyms` table and a `## Related glossaries` list.
-This script is the only thing that should edit the Definitions and Acronyms
-sections, so the layout stays parseable.
+case-insensitively and an `## Acronyms` table. The file does not exist until
+the first `add`, which creates it. This script is the only thing that should
+edit the Definitions and Acronyms sections, so the layout stays parseable.
 """
 
 from __future__ import annotations
@@ -23,7 +23,8 @@ GLOSSARY_PATH = Path(os.environ.get("AIW_GLOSSARY") or REPO_ROOT / "docs" / "GLO
 DEFINITIONS = "## Definitions"
 ACRONYMS = "## Acronyms"
 ACRONYM_TABLE_HEADER = "| Acronym | Meaning |\n|---|---|"
-WIP_BODY = "[WIP on the Confluence page — no definition yet.]"
+WIP_BODY = "[WIP — no definition yet.]"
+NEW_PREAMBLE = "# Glossary\n\nDomain terms, product names and acronyms for this workspace."
 
 
 @dataclass
@@ -37,7 +38,7 @@ class Entry:
 
     @property
     def aliases(self) -> set[str]:
-        # "3D Secure (3DS)" -> {"3d secure (3ds)", "3d secure", "3ds"}; "A / B" -> {"a", "b"}
+        # "Service Level Agreement (SLA)" -> {"service level agreement (sla)", "service level agreement", "sla"}; "A / B" -> {"a", "b"}
         names = {self.heading}
         stripped = re.sub(r"\s*\((.*?)\)", "", self.heading)
         names.add(stripped)
@@ -117,13 +118,17 @@ def parse(text: str) -> Glossary:
     return Glossary(preamble.strip(), entries, acronyms, tail)
 
 
-def load() -> Glossary:
+def load(create: bool = False) -> Glossary:
     if not GLOSSARY_PATH.exists():
-        raise SystemExit(f"glossary not found: {GLOSSARY_PATH}")
+        if create:
+            return Glossary(NEW_PREAMBLE, [], [])
+        print(f"no glossary yet ({display_path()}); add the first term with /aiw:glossary-add", file=sys.stderr)
+        raise SystemExit(1)
     return parse(GLOSSARY_PATH.read_text())
 
 
 def save(g: Glossary) -> None:
+    GLOSSARY_PATH.parent.mkdir(parents=True, exist_ok=True)
     GLOSSARY_PATH.write_text(g.render())
 
 
@@ -195,7 +200,7 @@ def read_body(args: argparse.Namespace) -> str:
 
 
 def cmd_add(args: argparse.Namespace) -> int:
-    g = load()
+    g = load(create=True)
     heading = args.term.strip()
     body = WIP_BODY if args.wip else read_body(args)
     if re.search(r"^#{1,6} ", body, flags=re.M):
@@ -274,7 +279,7 @@ def main(argv: list[str] | None = None) -> int:
     l.set_defaults(fn=cmd_list)
 
     a = sub.add_parser("add", help="add (or --replace) a definition, keeping the file sorted")
-    a.add_argument("--term", required=True, help='heading text, e.g. "Pay by Link (PBL)"')
+    a.add_argument("--term", required=True, help='heading text, e.g. "Service Level Agreement (SLA)"')
     a.add_argument("--body", help="definition markdown (no headings)")
     a.add_argument("--body-file", help="read the definition from a file")
     a.add_argument("--wip", action="store_true", help="add a placeholder body")
