@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Unit tests for the `w` full-name mode in scripts/cb-agents-dash.py.
+"""Unit tests for the `w` full-name mode in scripts/sb-agents-dash.py.
 
 Covers wrap_cells, Dashboard._name_lines, and the scroll / mouse / draw
 bookkeeping for a cursor row expanded onto extra screen lines.
 
-Run directly:  python3 tests/cb-agents/test_dash_full_name.py
+Run directly:  python3 tests/sb-agents/test_dash_full_name.py
 """
 
 import importlib.util
@@ -15,7 +15,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
@@ -332,10 +332,10 @@ class FullJobNameTests(unittest.TestCase):
     def test_category_prefix_kept(self):
         self.assertEqual(
             dash.full_job_name(
-                {"intent": "create a `./cb chain` to perform the refactoring outlined here: https://x"},
-                "[PSW] Create a `./cb chain` to perform the refactoring…",
+                {"intent": "create a `./sb chain` to perform the refactoring outlined here: https://x"},
+                "[PSW] Create a `./sb chain` to perform the refactoring…",
             ),
-            "[PSW] Create a `./cb chain` to perform the refactoring outlined here: https://x",
+            "[PSW] Create a `./sb chain` to perform the refactoring outlined here: https://x",
         )
 
     def test_no_category(self):

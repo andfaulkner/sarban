@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Unit tests for user-defined job groups in scripts/cb-agents-dash.py.
+"""Unit tests for user-defined job groups in scripts/sb-agents-dash.py.
 
 Covers groups.json storage (read_groups / write_groups / new_group), row
 folding in prepare_rows for every grouping mode, expanded-group prefs, and
 the Dashboard plumbing (toggle, collapse, expand-all, action ids).
 
-Run directly:  python3 tests/cb-agents/test_dash_groups.py
+Run directly:  python3 tests/sb-agents/test_dash_groups.py
 """
 
 import importlib.util
@@ -31,7 +31,7 @@ def _load(name, filename):
     return mod
 
 
-dash = _load("dash", "cb-agents-dash.py")
+dash = _load("dash", "sb-agents-dash.py")
 helper = dash._helper
 
 _tmp_links = tempfile.TemporaryDirectory()
@@ -1062,7 +1062,7 @@ class HeaderTierGlyphTests(unittest.TestCase):
             "CB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
         }
         out = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"),
+            [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"),
              "--render", "--color", "never"],
             env=env, capture_output=True, text=True, check=True,
         ).stdout.splitlines()
@@ -1100,7 +1100,7 @@ class HeaderTierGlyphTests(unittest.TestCase):
                 "CB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
             }
             return subprocess.run(
-                [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"),
+                [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"),
                  "--render", "--color", "never", "--group", "none"],
                 env=env, capture_output=True, text=True, check=True,
             ).stdout.splitlines()
@@ -3086,7 +3086,7 @@ class NestedFoldTests(unittest.TestCase):
             "CB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
         }
         out = subprocess.run(
-            [sys.executable, str(SCRIPTS_DIR / "cb-agents-dash.py"),
+            [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"),
              "--render", "--color", "never", "--group", "none",
              "--expand-groups"],
             env=env, capture_output=True, text=True, check=True,

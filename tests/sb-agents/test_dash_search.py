@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Unit tests for `-term` exclusion in the dashboard `/` search
-(scripts/cb-agents-dash.py: parse_search_terms, search_matches, and their
+(scripts/sb-agents-dash.py: parse_search_terms, search_matches, and their
 use by prepare_rows (Jobs tab) and _pr_matches (PRs tab)).
 
-Run directly:  python3 tests/cb-agents/test_dash_search.py
+Run directly:  python3 tests/sb-agents/test_dash_search.py
 """
 
 import importlib.util
@@ -23,7 +23,7 @@ def _load(name, filename):
     return mod
 
 
-dash = _load("dash", "cb-agents-dash.py")
+dash = _load("dash", "sb-agents-dash.py")
 
 _tmp_links = tempfile.TemporaryDirectory()
 _env_patch = mock.patch.dict(os.environ, {

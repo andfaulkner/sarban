@@ -3,7 +3,7 @@
 
 Writes only ever go to the in-process FakeJira.
 
-Run directly:  python3 tests/cb-agents/test_dash_jira_edit.py
+Run directly:  python3 tests/sb-agents/test_dash_jira_edit.py
 """
 
 import curses

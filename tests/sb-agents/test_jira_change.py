@@ -3,7 +3,7 @@
 
 Writes only ever go to the in-process FakeJira.
 
-Run directly:  python3 tests/cb-agents/test_jira_change.py
+Run directly:  python3 tests/sb-agents/test_jira_change.py
 """
 
 import importlib.util
@@ -18,7 +18,7 @@ sys.path.insert(0, str(HERE))
 
 import fake_jira  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("jira", SCRIPTS_DIR / "cb-agents-jira.py")
+_spec = importlib.util.spec_from_file_location("jira", SCRIPTS_DIR / "sb-agents-jira.py")
 jira = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(jira)
 

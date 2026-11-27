@@ -3,7 +3,7 @@
 
 Never launches a real `claude` / `devin`, never touches the network or `open`.
 
-Run directly:  python3 tests/cb-agents/test_dash_jira_links.py
+Run directly:  python3 tests/sb-agents/test_dash_jira_links.py
 """
 
 import curses

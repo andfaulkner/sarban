@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Unit tests for Devin session support in the cb-agents-helper.py CLI
+"""Unit tests for Devin session support in the sb-agents-helper.py CLI
 subcommands (list, tag, archive, restore, prompts, rename, zombies, pins,
 doctor). Devin discovery is monkeypatched; no devin binary is run.
 
-Run directly:  python3 tests/cb-agents/test_cli_devin.py
+Run directly:  python3 tests/sb-agents/test_cli_devin.py
 """
 
 import contextlib
@@ -19,7 +19,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "helper", SCRIPTS_DIR / "cb-agents-helper.py"
+    "helper", SCRIPTS_DIR / "sb-agents-helper.py"
 )
 helper = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(helper)
@@ -62,7 +62,7 @@ class CliTestCase(unittest.TestCase):
 
         env = mock.patch.dict(
             os.environ, {
-                "CB_AGENTS_DEVIN_BIN": "cb-agents-test-no-devin",
+                "CB_AGENTS_DEVIN_BIN": "sb-agents-test-no-devin",
                 "CB_AGENTS_PR_LINKS_CACHE": str(root / "pr-links.json"),
                 "CB_AGENTS_REPO_ABBREVS": str(root / "abbrevs.json"),
                 "CB_AGENTS_JIRA_CACHE": str(root / "jira-cache.json"),

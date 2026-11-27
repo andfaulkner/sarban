@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Unit tests for the Jira board data layer in cb-agents-jira (no network, no curses).
+"""Unit tests for the Jira board data layer in sb-agents-jira (no network, no curses).
 
-Run directly:  python3 tests/cb-agents/test_jira_board.py
+Run directly:  python3 tests/sb-agents/test_jira_board.py
 """
 
 import importlib.util
@@ -19,7 +19,7 @@ sys.path.insert(0, str(HERE))
 
 import fake_jira  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("jira", SCRIPTS_DIR / "cb-agents-jira.py")
+_spec = importlib.util.spec_from_file_location("jira", SCRIPTS_DIR / "sb-agents-jira.py")
 jira = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(jira)
 
@@ -1801,7 +1801,7 @@ class SemanticToneTests(unittest.TestCase):
             self.assertEqual(jira.cell_width(glyph), 2, glyph)
 
     def test_no_eye_glyph_in_the_source(self):
-        self.assertNotIn("👁", (SCRIPTS_DIR / "cb-agents-jira.py").read_text())
+        self.assertNotIn("👁", (SCRIPTS_DIR / "sb-agents-jira.py").read_text())
 
 
 ANSI_RE = __import__("re").compile(r"\x1b\[[0-9;]*m")

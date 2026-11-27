@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Unit tests for scripts/cb-agents-devin-statusline.py.
+"""Unit tests for scripts/sb-agents-devin-statusline.py.
 
-Run directly:  python3 tests/cb-agents/test_devin_statusline.py
+Run directly:  python3 tests/sb-agents/test_devin_statusline.py
 """
 
 import importlib.util
@@ -16,7 +16,7 @@ from pathlib import Path
 
 SCRIPT = (
     Path(__file__).resolve().parent.parent.parent
-    / "scripts" / "cb-agents-devin-statusline.py"
+    / "scripts" / "sb-agents-devin-statusline.py"
 )
 _spec = importlib.util.spec_from_file_location("devin_statusline", SCRIPT)
 sl = importlib.util.module_from_spec(_spec)
@@ -203,7 +203,7 @@ class EndToEndTests(unittest.TestCase):
         two = self.run_line(2)
         self.assertIn("10%", two.stdout)
         self.assertIn("+1", two.stdout)
-        for cache in Path(self.tmp.name).glob("cb-devin-statusline-*.json"):
+        for cache in Path(self.tmp.name).glob("sb-devin-statusline-*.json"):
             cache.unlink()
         small = self.run_line(2, CB_DEVIN_CONTEXT_WINDOW="200000")
         self.assertIn("50%", small.stdout)

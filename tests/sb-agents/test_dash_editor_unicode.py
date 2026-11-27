@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Unit tests for non-ASCII text in the cb-agents-dash prompt editor.
+"""Unit tests for non-ASCII text in the sb-agents-dash prompt editor.
 
 The terminal hands curses UTF-8 one byte at a time. The editor must put
 those bytes back together so pasted or typed emoji, accents and curly
 quotes survive, and lay them out by display column (emoji are two
 columns wide) so the cursor stays on the right character.
 
-Run directly:  python3 tests/cb-agents/test_dash_editor_unicode.py
+Run directly:  python3 tests/sb-agents/test_dash_editor_unicode.py
 """
 
 import importlib.util
@@ -17,7 +17,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

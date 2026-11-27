@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Unit tests for the Jira HTTP client and sync driver in cb-agents-jira.
+"""Unit tests for the Jira HTTP client and sync driver in sb-agents-jira.
 
 Never touches the network beyond 127.0.0.1.
 
-Run directly:  python3 tests/cb-agents/test_jira_client.py
+Run directly:  python3 tests/sb-agents/test_jira_client.py
 """
 
 import base64
@@ -21,7 +21,7 @@ sys.path.insert(0, str(HERE))
 
 import fake_jira  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("jira", SCRIPTS_DIR / "cb-agents-jira.py")
+_spec = importlib.util.spec_from_file_location("jira", SCRIPTS_DIR / "sb-agents-jira.py")
 jira = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(jira)
 

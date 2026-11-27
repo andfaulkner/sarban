@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Unit tests for Devin "needs input" detection in the cb agents dashboard.
+"""Unit tests for Devin "needs input" detection in the sb agents dashboard.
 
 Devin's CLI keeps its conversation in ~/.local/share/devin/cli/sessions.db.
 When Devin asks the user something, the session's newest message node is an
@@ -7,7 +7,7 @@ assistant message carrying an `ask_user_question` tool call; the answer lands
 as a later `tool` node. The dashboard reads that signal and shows a live
 session in the `blocked` state (same as a Claude job waiting on a question).
 
-Run directly:  python3 tests/cb-agents/test_dash_devin_input.py
+Run directly:  python3 tests/sb-agents/test_dash_devin_input.py
 """
 
 import importlib.util
@@ -23,7 +23,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
@@ -144,7 +144,7 @@ class TestListDevinSessions(unittest.TestCase):
 
     def test_leaked_tool_call_title_replaced_by_first_prompt(self):
         _make_sessions_db(self.db, [("s", self.LEAKED, "/w", 1, 0)])
-        wrapped = ("## Task\n\nFix the kill hotkey in cb agents\n\n"
+        wrapped = ("## Task\n\nFix the kill hotkey in sb agents\n\n"
                    "Begin this task now. Do not ask what to work on"
                    " \u2014 the task is above.\n")
         _make_db(self.db, [
@@ -152,16 +152,16 @@ class TestListDevinSessions(unittest.TestCase):
             self._node("s", 1, "user", wrapped, True),
         ])
         got, _ = self._list()
-        self.assertEqual(got[0]["title"], "Fix the kill hotkey in cb agents")
+        self.assertEqual(got[0]["title"], "Fix the kill hotkey in sb agents")
 
     def test_task_header_title_replaced_by_first_prompt(self):
         _make_sessions_db(
-            self.db, [("s", "## Task In `./cb agents`, fix the kill hotkey", "/w", 1, 0)]
+            self.db, [("s", "## Task In `./sb agents`, fix the kill hotkey", "/w", 1, 0)]
         )
-        wrapped = helper.wrap_devin_prompt("In `./cb agents`, fix the kill hotkey")
+        wrapped = helper.wrap_devin_prompt("In `./sb agents`, fix the kill hotkey")
         _make_db(self.db, [self._node("s", 1, "user", wrapped, True)])
         got, _ = self._list()
-        self.assertEqual(got[0]["title"], "In `./cb agents`, fix the kill hotkey")
+        self.assertEqual(got[0]["title"], "In `./sb agents`, fix the kill hotkey")
 
     def test_task_header_title_without_prompt_is_stripped(self):
         _make_sessions_db(self.db, [("s", "## Task In x, fix it", "/w", 1, 0)])

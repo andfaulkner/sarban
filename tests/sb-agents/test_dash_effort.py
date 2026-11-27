@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Unit tests for the Claude effort segment in scripts/cb-agents-dash.py.
+"""Unit tests for the Claude effort segment in scripts/sb-agents-dash.py.
 
 resolve_effort() picks the effort level Claude Code would use from the
 settings files (local > project > user, per-model before global) and
 format_effort() turns it into the [(text, color_pair)] segment drawn in
 the "Claude" group on the title row.
 
-Run directly:  python3 tests/cb-agents/test_dash_effort.py
+Run directly:  python3 tests/sb-agents/test_dash_effort.py
 """
 
 import importlib.util
@@ -18,7 +18,7 @@ from pathlib import Path
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

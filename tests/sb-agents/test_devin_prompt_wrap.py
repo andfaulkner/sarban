@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for wrapping Devin prompts as an explicit `## Task` block.
 
-Run directly:  python3 tests/cb-agents/test_devin_prompt_wrap.py
+Run directly:  python3 tests/sb-agents/test_devin_prompt_wrap.py
 """
 
 import importlib.util
@@ -15,7 +15,7 @@ from pathlib import Path
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
@@ -78,10 +78,10 @@ class TestCallers(unittest.TestCase):
             segs = helper.parse_devin_transcript(path)
         self.assertEqual(segs, [("user", "do x"), ("assistant", "on it")])
 
-    def test_cb_bg_devin_dry_run_shows_task_block(self):
-        env = {**os.environ, "CB_AGENTS_DEVIN_BIN": "cb-agents-test-no-devin"}
+    def test_sb_bg_devin_dry_run_shows_task_block(self):
+        env = {**os.environ, "CB_AGENTS_DEVIN_BIN": "sb-agents-test-no-devin"}
         out = subprocess.run(
-            ["bash", str(SCRIPTS_DIR / "cb-bg"), "--devin", "--dry-run",
+            ["bash", str(SCRIPTS_DIR / "sb-bg"), "--devin", "--dry-run",
              "WCAG", "name", "do x"],
             capture_output=True, text=True, env=env, timeout=30,
         )

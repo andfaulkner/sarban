@@ -3,7 +3,7 @@
 
 Every request goes to the in-process FakeJira; nothing touches the network.
 
-Run directly:  python3 tests/cb-agents/test_dash_jira_modal.py
+Run directly:  python3 tests/sb-agents/test_dash_jira_modal.py
 """
 
 import curses

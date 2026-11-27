@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""PR-link checks in `cb-agents-helper doctor`, cache pruning and `pr-for`.
+"""PR-link checks in `sb-agents-helper doctor`, cache pruning and `pr-for`.
 gh is faked; no network.
 
-Run directly:  python3 tests/cb-agents/test_cli_doctor_prs.py
+Run directly:  python3 tests/sb-agents/test_cli_doctor_prs.py
 """
 
 import contextlib

@@ -1,17 +1,17 @@
 #!/usr/bin/env python3
-"""Unit tests for the AttachGate state machine in scripts/cb-agents-attach.py.
+"""Unit tests for the AttachGate state machine in scripts/sb-agents-attach.py.
 
 The gate decides, byte-by-byte, whether claude's output should be forwarded
 to the terminal, held (while we check if a left-arrow triggered the switch
 to Claude's built-in agents view), flushed (false alarm — cursor movement),
 or dropped entirely with a "bounce" (agents view detected — the supervisor
-sends Esc + SIGTERM so claude exits and the cb-agents dashboard is
+sends Esc + SIGTERM so claude exits and the sb-agents dashboard is
 relaunched). Also covers DevinGate — the Devin-session counterpart that
 reads the tmux pane on a left arrow (or, without tmux, probes the prompt
 with Ctrl-L) and quits Devin with Ctrl-D when the idle placeholder shows —
 and _terminate, the teardown helper.
 
-Run directly:  python3 tests/cb-agents/test_attach_gate.py
+Run directly:  python3 tests/sb-agents/test_attach_gate.py
 """
 
 import importlib.util
@@ -27,7 +27,7 @@ from pathlib import Path
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "attach", SCRIPTS_DIR / "cb-agents-attach.py"
+    "attach", SCRIPTS_DIR / "sb-agents-attach.py"
 )
 attach = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(attach)
@@ -935,7 +935,7 @@ class DevinGateStashTest(unittest.TestCase):
 
 
 class StashEditorScriptTest(unittest.TestCase):
-    SCRIPT = str(SCRIPTS_DIR / "cb-agents-stash-editor.sh")
+    SCRIPT = str(SCRIPTS_DIR / "sb-agents-stash-editor.sh")
 
     def setUp(self):
         self._tmp = tempfile.TemporaryDirectory()

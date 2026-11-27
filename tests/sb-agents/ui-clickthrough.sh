@@ -1,18 +1,18 @@
 #!/usr/bin/env bash
 #
-# ui-clickthrough.sh — automated end-to-end UI test for `./cb agents`
+# ui-clickthrough.sh — automated end-to-end UI test for `./sb agents`
 # job drill-in navigation, driven through tmux against REAL claude.
 #
 # Verifies the two hard requirements:
 #   1. Enter (and →) on a job row opens the job exactly like `claude agents`
 #      does (real `claude attach` thread view);
-#   2. ← inside the job returns to the ./cb agents dashboard — never to
+#   2. ← inside the job returns to the ./sb agents dashboard — never to
 #      Claude's built-in agents view. Ctrl+Z (detach) returns to the
 #      dashboard too.
 #
 # Usage:
-#   tests/cb-agents/ui-clickthrough.sh            # creates a scratch bg job
-#   tests/cb-agents/ui-clickthrough.sh <job-id>   # reuses an existing job
+#   tests/sb-agents/ui-clickthrough.sh            # creates a scratch bg job
+#   tests/sb-agents/ui-clickthrough.sh <job-id>   # reuses an existing job
 #
 # Requirements: tmux, claude CLI, an interactive-capable environment.
 # Exit code 0 = all steps passed.
@@ -21,7 +21,7 @@ set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 T="cbui-$$"
-FIXTURE="$(mktemp -d "${TMPDIR:-/tmp}/cb-agents-ui.XXXXXX")"
+FIXTURE="$(mktemp -d "${TMPDIR:-/tmp}/sb-agents-ui.XXXXXX")"
 CREATED_JOB=""
 FAILURES=0
 
@@ -113,12 +113,12 @@ DASH_ENV+=" CB_AGENTS_ARCHIVE_LOG='$FIXTURE/archive.log'"
 
 run_pass() { # pass_label open_key exit_mode
   local label="$1" open_key="$2" exit_mode="$3"
-  step "[$label] launch ./cb agents (fixture jobs dir)"
+  step "[$label] launch ./sb agents (fixture jobs dir)"
   tmux kill-session -t "$T" 2>/dev/null
   tmux new-session -d -s "$T" -x 220 -y 50 -c "$ROOT"
-  tmux send-keys -t "$T" "env $DASH_ENV '$ROOT/cb' agents" Enter
+  tmux send-keys -t "$T" "env $DASH_ENV '$ROOT/sb' agents" Enter
 
-  wait_for "cb agents" 15 "dashboard title visible" || return 1
+  wait_for "sb agents" 15 "dashboard title visible" || return 1
   wait_for "${JOB_ID:0:8}" 10 "job row visible" || return 1
 
   step "[$label] open job with $open_key"
@@ -131,7 +131,7 @@ run_pass() { # pass_label open_key exit_mode
     Left)  tmux send-keys -t "$T" Left ;;
     C-z)   tmux send-keys -t "$T" C-z ;;
   esac
-  wait_for "Enter/→=open" 20 "returned to cb agents dashboard" || return 1
+  wait_for "Enter/→=open" 20 "returned to sb agents dashboard" || return 1
   assert_absent "describe a task for a new session" \
     "not sitting in claude's agents view"
   wait_for "${JOB_ID:0:8}" 5 "job row visible again"

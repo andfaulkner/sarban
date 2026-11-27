@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Unit tests for the Settings menu in cb-agents-dash.
+"""Unit tests for the Settings menu in sb-agents-dash.
 
 The first menu item is Username (one-shot prompt). Leaving a settings
 sub-screen (tag colours / tag icons / columns) with
 Esc or q must land back on the Settings menu, not the dashboard.
 
-Run directly:  python3 tests/cb-agents/test_dash_settings.py
+Run directly:  python3 tests/sb-agents/test_dash_settings.py
 """
 
 import contextlib
@@ -22,7 +22,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

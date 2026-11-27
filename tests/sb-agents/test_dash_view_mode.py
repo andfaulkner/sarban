@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Unit tests for sort/group mode persistence in cb-agents-dash.
+"""Unit tests for sort/group mode persistence in sb-agents-dash.
 
 Opening a job exits and relaunches the dashboard, so sort and group mode
 are written to the prefs file when they change and read back in __init__.
 
-Run directly:  python3 tests/cb-agents/test_dash_view_mode.py
+Run directly:  python3 tests/sb-agents/test_dash_view_mode.py
 """
 
 import curses
@@ -18,7 +18,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

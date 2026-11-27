@@ -2,7 +2,7 @@
 """Unit tests for the Settings → Username item: dotenv writer, save_username,
 username() and the dashboard prompt wiring.
 
-Run directly:  python3 tests/cb-agents/test_dash_username.py
+Run directly:  python3 tests/sb-agents/test_dash_username.py
 """
 
 import importlib.util
@@ -22,8 +22,8 @@ def _load(name, filename):
     return mod
 
 
-helper = _load("helper", "cb-agents-helper.py")
-dash = _load("dash", "cb-agents-dash.py")
+helper = _load("helper", "sb-agents-helper.py")
+dash = _load("dash", "sb-agents-dash.py")
 
 
 class WriteEnvValuesTests(unittest.TestCase):

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
-"""Unit tests for key encodings the cb-agents-dash prompt editor accepts
+"""Unit tests for key encodings the sb-agents-dash prompt editor accepts
 under the kitty keyboard protocol, modifyOtherKeys and legacy mappings.
 
-Run directly:  python3 tests/cb-agents/test_dash_editor_keys.py
+Run directly:  python3 tests/sb-agents/test_dash_editor_keys.py
 """
 
 import importlib.util
@@ -13,7 +13,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

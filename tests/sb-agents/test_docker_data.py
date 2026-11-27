@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Unit tests for the Docker data layer (scripts/cb-agents-docker.py).
+"""Unit tests for the Docker data layer (scripts/sb-agents-docker.py).
 
 Never calls the real `docker`.
 
-Run directly:  python3 tests/cb-agents/test_docker_data.py
+Run directly:  python3 tests/sb-agents/test_docker_data.py
 """
 
 import datetime
@@ -19,7 +19,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "docker_data", SCRIPTS_DIR / "cb-agents-docker.py"
+    "docker_data", SCRIPTS_DIR / "sb-agents-docker.py"
 )
 dd = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dd)

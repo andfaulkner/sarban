@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Key handling and drawing for the tab strip focus (arrow keys + Space / Enter).
 
-Run directly:  python3 tests/cb-agents/test_dash_tab_focus.py
+Run directly:  python3 tests/sb-agents/test_dash_tab_focus.py
 """
 
 import curses
@@ -16,7 +16,7 @@ SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

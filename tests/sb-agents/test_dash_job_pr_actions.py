@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Unit tests for dispatching AI review / fix jobs from PRs on the Jobs tab.
 
-Run directly:  python3 tests/cb-agents/test_dash_job_pr_actions.py
+Run directly:  python3 tests/sb-agents/test_dash_job_pr_actions.py
 """
 
 import sys

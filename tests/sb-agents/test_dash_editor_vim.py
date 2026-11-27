@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Unit tests for vim mode in the cb-agents-dash prompt editor.
+"""Unit tests for vim mode in the sb-agents-dash prompt editor.
 
 Covers the pure VimEditor engine, resolve_editor_mode()/vim_insert_remaps()
 resolution, the Settings toggle and the _edit_text integration.
 
-Run directly:  python3 tests/cb-agents/test_dash_editor_vim.py
+Run directly:  python3 tests/sb-agents/test_dash_editor_vim.py
 """
 
 import importlib.util
@@ -17,7 +17,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
@@ -850,7 +850,7 @@ class TestDollarWantAndFailures(unittest.TestCase):
         v = vim("one\ntwo", "yb", 4)
         self.assertEqual((v.cur, v.register, v.register_linewise), (0, "one\n", True))
 
-    def test_cb_at_buffer_start_fails(self):
+    def test_sb_at_buffer_start_fails(self):
         v = vim("foo", "cB", 0)
         self.assertEqual((v.buf, v.mode), ("foo", "normal"))
 

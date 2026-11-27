@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Unit tests for the PR-centric Jobs-tab views in scripts/cb-agents-dash.py.
+"""Unit tests for the PR-centric Jobs-tab views in scripts/sb-agents-dash.py.
 
 Covers the "pr" grouping mode (one collapsible header per linked PR plus a
 "No PR" tail, with the collapsed_pr_groups pref), the `pr:` filter token,
 the "prs" sort key, and the PRs-cell click that opens the first linked PR.
 
-Run directly:  python3 tests/cb-agents/test_dash_pr_grouping.py
+Run directly:  python3 tests/sb-agents/test_dash_pr_grouping.py
 """
 
 import importlib.util
@@ -19,7 +19,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

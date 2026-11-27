@@ -3,7 +3,7 @@
 
 No network, no real curses: a mocked screen and the in-process FakeJira.
 
-Run directly:  python3 tests/cb-agents/test_dash_jira_board.py
+Run directly:  python3 tests/sb-agents/test_dash_jira_board.py
 """
 
 import contextlib
@@ -709,7 +709,7 @@ class InitTests(Base):
 class RenderTests(Base):
     def run_main(self, *argv):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(sys, "argv", ["cb-agents-dash.py", *argv]), \
+        with mock.patch.object(sys, "argv", ["sb-agents-dash.py", *argv]), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             dash.main()
         return out.getvalue(), err.getvalue()

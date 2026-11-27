@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Unit tests for the 30s auto-refresh in scripts/cb-agents-dash.py.
+"""Unit tests for the 30s auto-refresh in scripts/sb-agents-dash.py.
 
 The dashboard polls the jobs dir on its idle tick so a job that starts,
 changes state or finishes shows up without pressing r. Covers
 auto_refresh_secs() (the interval, and its CB_AGENTS_REFRESH_SECS override)
 and Dashboard._maybe_auto_refresh (when a poll fires and what it preserves).
 
-Run directly:  python3 tests/cb-agents/test_dash_auto_refresh.py
+Run directly:  python3 tests/sb-agents/test_dash_auto_refresh.py
 """
 
 import importlib.util
@@ -19,7 +19,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

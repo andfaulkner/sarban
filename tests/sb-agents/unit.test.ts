@@ -5,9 +5,9 @@ import { tmpdir } from "os";
 import { PYTHON } from "../python-bin";
 
 const SCRIPTS_DIR = join(__dirname, "..", "..", "scripts");
-const CB_AGENTS = join(SCRIPTS_DIR, "cb-agents");
-const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "cb-agents-helper.py");
-const CB_AGENTS_DASH = join(SCRIPTS_DIR, "cb-agents-dash.py");
+const CB_AGENTS = join(SCRIPTS_DIR, "sb-agents");
+const CB_AGENTS_HELPER = join(SCRIPTS_DIR, "sb-agents-helper.py");
+const CB_AGENTS_DASH = join(SCRIPTS_DIR, "sb-agents-dash.py");
 const DASH_NAV_TESTS = join(__dirname, "test_dash_nav.py");
 const DASH_TAB_FOCUS_TESTS = join(__dirname, "test_dash_tab_focus.py");
 const DASH_MENU_NAV_TESTS = join(__dirname, "test_dash_menu_nav.py");
@@ -64,28 +64,28 @@ const DASH_SEARCH_TESTS = join(__dirname, "test_dash_search.py");
 const DASH_HELP_SEARCH_TESTS = join(__dirname, "test_dash_help_search.py");
 const DASH_PR_STATE_TESTS = join(__dirname, "test_dash_pr_state.py");
 const DASH_PR_GROUPING_TESTS = join(__dirname, "test_dash_pr_grouping.py");
-const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "cb-agents-devin-statusline.py");
+const DEVIN_STATUSLINE = join(SCRIPTS_DIR, "sb-agents-devin-statusline.py");
 const DEVIN_STATUSLINE_TESTS = join(__dirname, "test_devin_statusline.py");
-const CB_BG = join(SCRIPTS_DIR, "cb-bg");
+const CB_BG = join(SCRIPTS_DIR, "sb-bg");
 const CLAUDE_CHAIN = join(SCRIPTS_DIR, "claude-chain");
 const WORKSPACE_DIR = join(SCRIPTS_DIR, "..");
 
 // Keep the dashboard from listing the developer's real Devin sessions.
-process.env.CB_AGENTS_DEVIN_BIN = "cb-agents-test-no-devin";
+process.env.CB_AGENTS_DEVIN_BIN = "sb-agents-test-no-devin";
 // Same for the PR-link caches the dashboard writes on every recompute.
-process.env.CB_AGENTS_PR_LINKS_CACHE = join(tmpdir(), "cb-agents-test-pr-links.json");
-process.env.CB_AGENTS_LIVE_CACHE = join(tmpdir(), "cb-agents-test-live-cache.json");
-process.env.CB_AGENTS_JIRA_CACHE = join(tmpdir(), "cb-agents-test-jira.json");
-process.env.CB_AGENTS_JIRA_COLUMNS = join(tmpdir(), "cb-agents-test-jira-columns.json");
-process.env.CB_AGENTS_ENV_FILE = join(tmpdir(), "cb-agents-test-no-such.env");
-process.env.CB_AGENTS_PROMPT_HISTORY = join(tmpdir(), "cb-agents-test-prompt-history.json");
-process.env.CB_AGENTS_REPO_ABBREVS = join(tmpdir(), "cb-agents-test-repo-abbrevs.json");
-process.env.CB_AGENTS_DOCKER_BIN = "cb-agents-test-no-docker";
-process.env.CB_AGENTS_DOCKER_PINS = join(tmpdir(), "cb-agents-test-docker-pins.json");
+process.env.CB_AGENTS_PR_LINKS_CACHE = join(tmpdir(), "sb-agents-test-pr-links.json");
+process.env.CB_AGENTS_LIVE_CACHE = join(tmpdir(), "sb-agents-test-live-cache.json");
+process.env.CB_AGENTS_JIRA_CACHE = join(tmpdir(), "sb-agents-test-jira.json");
+process.env.CB_AGENTS_JIRA_COLUMNS = join(tmpdir(), "sb-agents-test-jira-columns.json");
+process.env.CB_AGENTS_ENV_FILE = join(tmpdir(), "sb-agents-test-no-such.env");
+process.env.CB_AGENTS_PROMPT_HISTORY = join(tmpdir(), "sb-agents-test-prompt-history.json");
+process.env.CB_AGENTS_REPO_ABBREVS = join(tmpdir(), "sb-agents-test-repo-abbrevs.json");
+process.env.CB_AGENTS_DOCKER_BIN = "sb-agents-test-no-docker";
+process.env.CB_AGENTS_DOCKER_PINS = join(tmpdir(), "sb-agents-test-docker-pins.json");
 // Same for the Anthropic usage endpoint behind the Jobs-tab rate limits.
 process.env.CB_AGENTS_USAGE_POLL_SECS = "0";
 // Same for sessions.db, which list_devin_sessions reads before shelling out.
-process.env.CB_AGENTS_DEVIN_DATA_DIR = mkdtempSync(join(tmpdir(), "cb-agents-devin-"));
+process.env.CB_AGENTS_DEVIN_DATA_DIR = mkdtempSync(join(tmpdir(), "sb-agents-devin-"));
 
 // ── Helpers ─────────────────────────────────────────────────────────────────
 
@@ -157,7 +157,7 @@ function readSidecar(): Record<string, any> {
 // ── Setup / Teardown ────────────────────────────────────────────────────────
 
 beforeEach(() => {
-  fixtureDir = join(tmpdir(), `cb-agents-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  fixtureDir = join(tmpdir(), `sb-agents-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
   jobsDir = join(fixtureDir, "jobs");
   archiveDir = join(fixtureDir, "jobs-archive");
   sidecarPath = join(fixtureDir, "aiw-agents-meta.json");
@@ -172,12 +172,12 @@ afterEach(() => {
 // ── Syntax ──────────────────────────────────────────────────────────────────
 
 describe("script syntax", () => {
-  it("cb-agents passes bash -n", async () => {
+  it("sb-agents passes bash -n", async () => {
     const { execaSync } = await import("execa");
     execaSync("bash", ["-n", CB_AGENTS]);
   });
 
-  it("cb-agents-helper.py passes py_compile", async () => {
+  it("sb-agents-helper.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
     execaSync(PYTHON, ["-m", "py_compile", CB_AGENTS_HELPER]);
   });
@@ -839,9 +839,9 @@ describe("auto-categorize regex patterns", () => {
   }
 });
 
-// ── cb bg ──────────────────────────────────────────────────────────────────
+// ── sb bg ──────────────────────────────────────────────────────────────────
 
-describe("cb bg", () => {
+describe("sb bg", () => {
   it("passes bash -n syntax check", async () => {
     const { execaSync } = await import("execa");
     execaSync("bash", ["-n", CB_BG]);
@@ -955,7 +955,7 @@ async function runDash(
         env: {
           ...process.env,
           // Keep the developer's ~/.claude dash prefs (hidden columns) out.
-          HOME: mkdtempSync(join(tmpdir(), "cb-agents-test-home-")),
+          HOME: mkdtempSync(join(tmpdir(), "sb-agents-test-home-")),
           CB_AGENTS_JOBS_DIR: jobsDir,
           CB_AGENTS_SIDECAR: sidecarPath,
           CB_AGENTS_ARCHIVE_DIR: archiveDir,
@@ -978,7 +978,7 @@ async function runDash(
 }
 
 describe("dash", () => {
-  it("cb-agents-dash.py passes py_compile", async () => {
+  it("sb-agents-dash.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
     execaSync(PYTHON, ["-m", "py_compile", CB_AGENTS_DASH]);
   });
@@ -1327,7 +1327,7 @@ describe("dash", () => {
     expect(result.stderr).toContain("OK");
   });
 
-  it("cb-agents-devin-statusline.py passes py_compile", async () => {
+  it("sb-agents-devin-statusline.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
     execaSync(PYTHON, ["-m", "py_compile", DEVIN_STATUSLINE]);
   });
@@ -2695,7 +2695,7 @@ launch = inspect.getsource(mod.Dashboard._launch_job)
 print("ONE_STEP=" + str(src.count("_edit_text(") == 1 and "category (blank" not in src))
 print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src and "confirm_cancel=True" in src))
 print("SPLITS_CAT=" + str("split_category(name_from_prompt(prompt))" in src))
-print("NO_CB_BG=" + str("cb-bg" not in launch))
+print("NO_CB_BG=" + str("sb-bg" not in launch))
 print("USES_CLAUDE_BG=" + str('"--bg"' in launch and '"--name"' in launch))
 print("TAGS_SIDECAR=" + str('["category"] = cat' in launch and "save_sidecar" in launch))
 print("RELOADS=" + str('self.reload()' in launch))
@@ -3170,7 +3170,7 @@ print("RESUME_CMD=" + cmd)
 print("HANDOFF=" + str(fake.handoff_exit))
 `]);
     expect(stdout).toContain("HANDOFF=True");
-    expect(stdout).toContain("cb-agents-attach.py");
+    expect(stdout).toContain("sb-agents-attach.py");
     expect(stdout).toContain("aaaa1111");
     expect(stdout).toContain("--cwd");
   });
@@ -3210,7 +3210,7 @@ print("RESUME_CMD=" + cmd)
 print("HANDOFF=" + str(fake.handoff_exit))
 `]);
     expect(stdout).toContain("HANDOFF=True");
-    expect(stdout).toContain("cb-agents-attach.py");
+    expect(stdout).toContain("sb-agents-attach.py");
     expect(stdout).toContain("bbbb2222");
   });
 
@@ -3261,7 +3261,7 @@ print("HANDOFF=" + str(fake.handoff_exit))
   it("real wrapper loop evals a $'…' hand-off command and re-selects the token", async () => {
     // Hand-off commands carry the wrapped Devin prompt, which is
     // multi-line; the dash quotes it as $'…' so line 1 of the resume
-    // file stays one line. The real scripts/cb-agents loop must eval
+    // file stays one line. The real scripts/sb-agents loop must eval
     // that form intact and pass line 2 back as --select.
     const { execaSync } = await import("execa");
     const markerFile = join(fixtureDir, "marker-ansi-c.txt");
@@ -4036,7 +4036,7 @@ describe("dash --open launch (notification click path)", () => {
     }
     expect(exitCode).toBe(42);
     const [cmd, selectId] = readFileSync(resumeFile, "utf8").trim().split("\n");
-    expect(cmd).toContain("cb-agents-attach.py");
+    expect(cmd).toContain("sb-agents-attach.py");
     expect(cmd).toContain("e0000001");
     expect(cmd).toContain(`--cwd ${fixtureDir}`);
     expect(selectId).toBe("e0000001");
@@ -4062,7 +4062,7 @@ describe("dash --open launch (notification click path)", () => {
     expect(readFileSync(resumeFile, "utf8")).toBe("");
   });
 
-  it("the real cb-agents loop passes --open once, then re-launches with --select", async () => {
+  it("the real sb-agents loop passes --open once, then re-launches with --select", async () => {
     const { execaSync } = await import("execa");
     const argLog = join(fixtureDir, "args.log");
     const fakeDash = join(fixtureDir, "fake-dash.py");

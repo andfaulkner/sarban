@@ -4,7 +4,7 @@ Behavioural tests for scripts/hooks/notification-open-job.sh using a fake
 osascript (fake-osascript.py). Verifies the tab-vs-window control flow and
 the exact command handed to iTerm2, without touching a real terminal.
 
-Run: python3 tests/cb-agents/test_notification_open.py   (prints ALL PASS)
+Run: python3 tests/sb-agents/test_notification_open.py   (prints ALL PASS)
 """
 import json
 import os
@@ -105,7 +105,7 @@ check("A: closes own window", "close-window" in ms, ms)
 opentab = next(c for c in calls if c[0] == "open-tab")
 # open-tab args: <targetId> <cmd>
 check("A: opens tab in target window", opentab[1] == "200", opentab)
-check("A: opens the job through cb agents --open",
+check("A: opens the job through sb agents --open",
       "agents --open 'abc12345'" in opentab[2]
       and "cd '/tmp/proj'" in opentab[2]
       and "/cb' agents" in opentab[2]
@@ -147,7 +147,7 @@ check("D: exit 0", rc == 0, f"rc={rc} err={err}")
 check("D: reports new-window", out == "new-window", out)
 check("D: creates a window", "create-window" in ms, ms)
 create = next(c for c in calls if c[0] == "create-window")
-check("D: new window runs cb agents --open",
+check("D: new window runs sb agents --open",
       "agents --open 'job1234'" in create[1], create)
 
 # ── Scenario E: open-tab fails ─────────────────────────────────────────────
@@ -200,7 +200,7 @@ check("H3: no url → nothing opened", opened_urls(None) == [])
 # ── Scenario I: redirect hook names the PR and passes the url to the opener ─
 REDIRECT = os.path.join(HERE, "..", "..", "scripts", "hooks",
                         "notification-redirect.sh")
-HELPER = os.path.join(HERE, "..", "..", "scripts", "cb-agents-helper.py")
+HELPER = os.path.join(HERE, "..", "..", "scripts", "sb-agents-helper.py")
 
 
 def redirect_argv(links):

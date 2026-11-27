@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Unit tests for the `.` Actions menu in cb-agents-dash.
+"""Unit tests for the `.` Actions menu in sb-agents-dash.
 
 Covers the pure entry builders (Jobs and PRs tabs), the _action_menu
 dispatch and the key wiring.
 
-Run directly:  python3 tests/cb-agents/test_dash_actions_menu.py
+Run directly:  python3 tests/sb-agents/test_dash_actions_menu.py
 """
 
 import importlib.util
@@ -19,7 +19,7 @@ from unittest import mock
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
 _spec = importlib.util.spec_from_file_location(
-    "dash", SCRIPTS_DIR / "cb-agents-dash.py"
+    "dash", SCRIPTS_DIR / "sb-agents-dash.py"
 )
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)

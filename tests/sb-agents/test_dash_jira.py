@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
-"""Unit tests for the Jira tab in cb-agents-dash (fake Jira, mocked curses screen).
+"""Unit tests for the Jira tab in sb-agents-dash (fake Jira, mocked curses screen).
 
 Never touches the network beyond the in-process FakeJira.
 
-Run directly:  python3 tests/cb-agents/test_dash_jira.py
+Run directly:  python3 tests/sb-agents/test_dash_jira.py
 """
 
 import contextlib
@@ -26,7 +26,7 @@ sys.path.insert(0, str(HERE))
 
 import fake_jira  # noqa: E402
 
-_spec = importlib.util.spec_from_file_location("dash", SCRIPTS_DIR / "cb-agents-dash.py")
+_spec = importlib.util.spec_from_file_location("dash", SCRIPTS_DIR / "sb-agents-dash.py")
 dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 _jira = dash._jira
@@ -1061,7 +1061,7 @@ class TabRowTests(unittest.TestCase):
 class RenderCliTests(unittest.TestCase):
     def run_main(self, *argv, env=None):
         out, err = io.StringIO(), io.StringIO()
-        with mock.patch.object(sys, "argv", ["cb-agents-dash.py", *argv]), \
+        with mock.patch.object(sys, "argv", ["sb-agents-dash.py", *argv]), \
                 mock.patch.dict(os.environ, env or {}), \
                 contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
             dash.main()
@@ -1127,7 +1127,7 @@ class RenderCliTests(unittest.TestCase):
                 return True
         def run(color, env):
             out, err = Tty(), io.StringIO()
-            with mock.patch.object(sys, "argv", ["cb-agents-dash.py", *base, "--color", color]), \
+            with mock.patch.object(sys, "argv", ["sb-agents-dash.py", *base, "--color", color]), \
                     mock.patch.dict(os.environ, env), \
                     contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
                 dash.main()
@@ -1383,7 +1383,7 @@ class NotifyTests(unittest.TestCase):
             issue = _jira.normalize_issue(raw, base_url="https://jira.test")
             cache["issues"][issue["key"]] = issue
         _jira.save_jira_cache(cache)
-        argv = ["cb-agents-dash.py", "--render", "--tab", "jira", "--jira-from-cache"]
+        argv = ["sb-agents-dash.py", "--render", "--tab", "jira", "--jira-from-cache"]
         with mock.patch.object(sys, "argv", argv), \
                 mock.patch.object(dash, "_deliver_jira_notification") as deliver, \
                 contextlib.redirect_stdout(io.StringIO()):

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Link sources, Jira bridge, Devin db scan, cache v2 and abbreviation
-overrides for PR <-> job links in cb-agents-dash.
+overrides for PR <-> job links in sb-agents-dash.
 
-Run directly:  python3 tests/cb-agents/test_dash_pr_links_sources.py
+Run directly:  python3 tests/sb-agents/test_dash_pr_links_sources.py
 """
 
 import json
