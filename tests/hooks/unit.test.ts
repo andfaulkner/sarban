@@ -184,6 +184,8 @@ describe('auto-commit-check.sh: background jobs commit their own edits', () => {
     expect(result.reason).toMatch(/1 file\(s\)/);
     expect(result.reason).toMatch(/^ {2}.M scripts\/mine\.sh$/m);
     expect(result.reason).toMatch(/add -- 'scripts\/mine\.sh'/);
+    // The commit names its files too: the index is shared between jobs.
+    expect(result.reason).toMatch(/commit -m '[^']+' -- 'scripts\/mine\.sh'/);
     expect(result.reason).toMatch(/Do not push/);
     clean();
   });

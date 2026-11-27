@@ -273,8 +273,8 @@ The `/create-pr` skill:
 Jobs started through this workspace commit what they change, without being asked. That covers `./sb bg`, `./sb chain` steps, and jobs or Devin sessions launched or queued from `./sb agents`. You are one when Claude Code's system prompt has a "Background Session" section (`$CLAUDE_JOB_DIR` is set), or when your prompt arrived as a `## Task` block (Devin). In an interactive session, commit only when asked.
 
 - Commit each piece of work once it is done and checked. Do not end a turn with your own changes uncommitted.
-- Stage by path, then commit: `git add <file>…`, `git commit`. Never `git add -A`, `git add .` or `git commit -a` — other jobs share this working tree, and their uncommitted changes are not yours.
-- If a file holds another job's uncommitted changes as well as yours, stage only your hunks (`git diff <file>`, cut the patch down to your hunks, `git apply --cached`). If you cannot separate them, leave the file and say so.
+- Name your files on both commands: `git add -- <file>…`, then `git commit -m "…" -- <file>…`. Other jobs share this working tree and its index, so never use `git add -A`, `git add .`, `git commit -a` or a bare `git commit` with no paths: each of those takes other jobs' changes too.
+- If a file holds another job's uncommitted changes as well as yours, leave it uncommitted and say so. Do not stage single hunks: the index is shared, so another job's commit can sweep them up.
 - Commit in the repo the file lives in (`git -C <repo> …` for a child repo). In a child repo, never commit on its base branch (`.claude/base-branches.txt`): create the feature or fix branch first. In the workspace repo, commit on the current branch.
 - Use the commit message format above. One commit per logical change.
 - Do not push or open a PR unless the task asks for it.

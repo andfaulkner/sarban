@@ -7,8 +7,8 @@
 # steps, jobs launched or queued from `./sb agents`) and files it edited are
 # still uncommitted, the hook blocks the stop once and lists those files, so
 # the job commits them and then finishes. It never runs git add or git commit
-# itself: jobs share one working tree, so only the job knows which changes
-# are its own, and it writes the commit message.
+# itself: jobs share one working tree and one index, so only the job knows
+# which changes are its own, and it writes the commit message.
 #
 # What counts as "its own edits": every path an Edit / Write / MultiEdit /
 # NotebookEdit call touched in this session's transcript or its subagents'
@@ -129,12 +129,12 @@ fi
 reason="Auto-commit check: this job edited ${count} file(s) that are still uncommitted.
 ${listing}${more}
 
-Commit them now, without asking. Stage by path, then commit, one repo at a time:
+Commit them now, without asking, one repo at a time. Name the files on both commands:
   git -C '${first_top}' add --${first_paths}
-  git -C '${first_top}' commit -m '<type(scope): what changed>'
-Never use 'git add -A', 'git add .' or 'git commit -a': other jobs share this working tree and their changes are not yours. Do not push. The full rules are under \"Background Jobs Commit Their Own Work\" in CLAUDE.md.
+  git -C '${first_top}' commit -m '<type(scope): what changed>' --${first_paths}
+Other jobs share this working tree and its index. Never use 'git add -A', 'git add .', 'git commit -a' or a bare 'git commit' with no paths: each takes their changes too. Do not push. The full rules are under \"Background Jobs Commit Their Own Work\" in CLAUDE.md.
 
-Leave a file uncommitted only when the user or the task said not to commit, the work is unfinished or fails its checks, or what is left in the file is another job's change. Say which and why in one line.
+Leave a file uncommitted only when the user or the task said not to commit, the work is unfinished or fails its checks, or the file also holds another job's changes. Say which and why in one line.
 
 Then give your final message again in full. A chain step must still end with its 'result:' line."
 

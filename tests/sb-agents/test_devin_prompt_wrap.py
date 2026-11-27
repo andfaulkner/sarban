@@ -40,8 +40,8 @@ class TestWrapUnwrap(unittest.TestCase):
 
     def test_commit_note_tells_the_session_to_commit_by_path(self):
         note = helper.DEVIN_COMMIT_NOTE
-        self.assertIn("`git commit`", note)
-        self.assertIn("never `git add -A`", note)
+        self.assertIn('`git commit -m "..." -- <files>`', note)
+        self.assertIn("Never `git add -A`, `git commit -a` or a bare `git commit`", note)
         self.assertIn("Do not push", note)
         self.assertIn("CLAUDE.md", note)
         self.assertNotIn("\n", note)
@@ -70,7 +70,7 @@ class TestWrapUnwrap(unittest.TestCase):
     def test_title_that_swallowed_the_note_is_stripped(self):
         swallowed = " ".join(helper.wrap_devin_prompt("fix it").split())
         self.assertEqual(helper.strip_task_prefix(swallowed), "Fix it")
-        cut_short = swallowed[:swallowed.index("`git add`")]
+        cut_short = swallowed[:swallowed.index("`git add")]
         self.assertEqual(helper.strip_task_prefix(cut_short), "Fix it")
 
     def test_round_trip(self):

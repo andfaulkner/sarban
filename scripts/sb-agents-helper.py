@@ -871,9 +871,10 @@ DEVIN_TASK_FOOTER = "Begin this task now. Do not ask what to work on — the tas
 # the opening words. SB_AUTO_COMMIT=0 leaves the note out.
 DEVIN_COMMIT_NOTE = (
     "Commit what you change. When a piece of work is done and checked, "
-    "`git add` the files you changed by path (never `git add -A` or "
-    "`git commit -a`: other jobs share this working tree), then `git commit`, "
-    "without being asked. Do not push. The full rules are under "
+    "commit it without being asked: `git add -- <files>`, then "
+    "`git commit -m \"...\" -- <files>`, naming only the files you changed. "
+    "Never `git add -A`, `git commit -a` or a bare `git commit`: other jobs "
+    "share this working tree and its index. Do not push. The full rules are under "
     '"Background Jobs Commit Their Own Work" in CLAUDE.md.'
 )
 
