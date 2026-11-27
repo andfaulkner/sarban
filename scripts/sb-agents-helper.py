@@ -3317,8 +3317,31 @@ def queue_siblings(entries, entry):
     return [e for e in entries if e["after"][0] == first]
 
 
+def _chain_swap(entries, a, b):
+    """Swap two entries in the chain, rewiring all ``after`` references so
+    the execution order reflects the new positions.  Works for siblings
+    (same parent — a no-op on ``after`` values) and for parent-child pairs
+    (the child becomes the parent and vice-versa)."""
+    ref_a, ref_b = f"{QUEUE_PREFIX}{a['id']}", f"{QUEUE_PREFIX}{b['id']}"
+    old_a_after, old_b_after = list(a["after"]), list(b["after"])
+    a["after"] = [ref_b if v == ref_a else ref_a if v == ref_b else v
+                  for v in old_b_after]
+    b["after"] = [ref_b if v == ref_a else ref_a if v == ref_b else v
+                  for v in old_a_after]
+    for e in entries:
+        if e is a or e is b:
+            continue
+        e["after"] = [ref_b if v == ref_a else ref_a if v == ref_b else v
+                      for v in e["after"]]
+    i, j = entries.index(a), entries.index(b)
+    entries[i], entries[j] = entries[j], entries[i]
+
+
 def move_queue_entry(jobs_dir, qid, delta):
-    """Swap with the adjacent sibling; False at the edge or when gone."""
+    """Move a queued entry up (delta<0) or down (delta>0) in the execution
+    order.  Tries a sibling swap first; when no sibling exists in that
+    direction, swaps with the queued parent (up) or first child (down),
+    rewiring the chain so the new visual order matches the run order."""
     with queue_lock(jobs_dir):
         entries = read_queue(jobs_dir)
         entry = next((e for e in entries if e["id"] == qid), None)
@@ -3326,12 +3349,31 @@ def move_queue_entry(jobs_dir, qid, delta):
             return False
         sibs = queue_siblings(entries, entry)
         at = sibs.index(entry) + delta
-        if not 0 <= at < len(sibs):
-            return False
-        i, j = entries.index(entry), entries.index(sibs[at])
-        entries[i], entries[j] = entries[j], entries[i]
-        write_queue(jobs_dir, entries)
-        return True
+        if 0 <= at < len(sibs):
+            _chain_swap(entries, entry, sibs[at])
+            write_queue(jobs_dir, entries)
+            return True
+        if delta < 0:
+            parent_ref = entry["after"][0]
+            if not parent_ref.startswith(QUEUE_PREFIX):
+                return False
+            parent = next(
+                (e for e in entries
+                 if e["id"] == parent_ref[len(QUEUE_PREFIX):]), None)
+            if parent is None:
+                return False
+            _chain_swap(entries, entry, parent)
+            write_queue(jobs_dir, entries)
+            return True
+        if delta > 0:
+            child_ref = f"{QUEUE_PREFIX}{entry['id']}"
+            children = [e for e in entries if e["after"][0] == child_ref]
+            if not children:
+                return False
+            _chain_swap(entries, entry, children[0])
+            write_queue(jobs_dir, entries)
+            return True
+        return False
 
 
 def nest_queue_entry(jobs_dir, qid):

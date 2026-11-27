@@ -1215,7 +1215,7 @@ class HelperSemanticsTests(TempDirCase):
         self.assertEqual(helper.set_queue_paused(self.jobs_dir, ["a", "b"], False), 2)
         self.assertEqual([e.get("paused") for e in self.queue()], [None, None])
 
-    def test_move_swaps_siblings_only(self):
+    def test_move_swaps_siblings(self):
         helper.write_queue(self.jobs_dir, [
             entry("a"), entry("x", after="j9"), entry("b"), entry("c"),
         ])
@@ -1223,6 +1223,42 @@ class HelperSemanticsTests(TempDirCase):
         self.assertTrue(helper.move_queue_entry(self.jobs_dir, "a", 1))
         self.assertEqual([e["id"] for e in self.queue()], ["b", "x", "a", "c"])
         self.assertFalse(helper.move_queue_entry(self.jobs_dir, "c", 1))
+
+    def test_move_up_swaps_with_queued_parent(self):
+        """Chain: j1 → a → b → c.  Moving b up gives j1 → b → a → c."""
+        helper.write_queue(self.jobs_dir, [
+            entry("a"), entry("b", after="queued:a"), entry("c", after="queued:b"),
+        ])
+        self.assertTrue(helper.move_queue_entry(self.jobs_dir, "b", -1))
+        q = self.queue()
+        self.assertEqual([e["id"] for e in q], ["b", "a", "c"])
+        self.assertEqual(q[0]["after"], ["j1"])
+        self.assertEqual(q[1]["after"], ["queued:b"])
+        self.assertEqual(q[2]["after"], ["queued:a"])
+
+    def test_move_down_swaps_with_first_child(self):
+        """Chain: j1 → a → b → c.  Moving a down gives j1 → b → a → c."""
+        helper.write_queue(self.jobs_dir, [
+            entry("a"), entry("b", after="queued:a"), entry("c", after="queued:b"),
+        ])
+        self.assertTrue(helper.move_queue_entry(self.jobs_dir, "a", 1))
+        q = self.queue()
+        self.assertEqual([e["id"] for e in q], ["b", "a", "c"])
+        self.assertEqual(q[0]["after"], ["j1"])
+        self.assertEqual(q[1]["after"], ["queued:b"])
+        self.assertEqual(q[2]["after"], ["queued:a"])
+
+    def test_move_up_blocked_at_real_job_parent(self):
+        """First entry in a chain can't move above its real job parent."""
+        helper.write_queue(self.jobs_dir, [entry("a")])
+        self.assertFalse(helper.move_queue_entry(self.jobs_dir, "a", -1))
+
+    def test_move_down_blocked_at_chain_end(self):
+        """Last entry with no children can't move down."""
+        helper.write_queue(self.jobs_dir, [
+            entry("a"), entry("b", after="queued:a"),
+        ])
+        self.assertFalse(helper.move_queue_entry(self.jobs_dir, "b", 1))
 
     def test_nest_and_unnest(self):
         helper.write_queue(self.jobs_dir, [

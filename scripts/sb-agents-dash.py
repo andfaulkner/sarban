@@ -14548,8 +14548,8 @@ class Dashboard:
             self.flash_msg = "Moved up" if delta < 0 else "Moved down"
             return True
         self.flash_msg = (
-            "Already first among its siblings" if delta < 0
-            else "Already last among its siblings"
+            "Already first in the queue" if delta < 0
+            else "Already last in the queue"
         )
         return False
 
