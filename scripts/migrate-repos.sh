@@ -16,7 +16,7 @@
 #   4. Runs a verification sweep
 #
 # Usage:
-#   .claude/migrate-repos.sh
+#   ./sb migrate          # or: scripts/migrate-repos.sh
 # =============================================================================
 
 set -euo pipefail

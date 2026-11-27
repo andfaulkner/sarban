@@ -2,10 +2,9 @@
 # Notification hook: for bg-agent sessions, send a replacement notification via
 # terminal-notifier whose click action opens the job via `sb agents --open` in iTerm2.
 #
-# This is a belt-and-suspenders complement to ~/scripts/claude-resume-fix.sh
-# (the shell wrapper that intercepts `claude --resume` for bg agents).
-# The shell wrapper is the primary fix; this hook provides a better notification
-# subtitle (job name) and click-to-attach for terminal-notifier users.
+# It gives the notification a better subtitle (the job name) and a
+# click-to-attach action for terminal-notifier users. A local `claude` wrapper
+# that intercepts `claude --resume` for bg agents is an optional complement.
 #
 # Non-bg sessions: exit 0 → default notification fires unchanged.
 # Bg sessions:     send replacement via terminal-notifier, exit 0 (can't suppress default).

@@ -38,7 +38,7 @@ for repo in "$@"; do
     cd "$repo_dir"
     branch=$(git branch --show-current)
     base=$(grep -E "^${repo}\t" "$BASE_BRANCHES" | cut -f2 | tr -d '[:space:]')
-    base="${base:-dev}"
+    base="${base:-main}"
 
     # Detect GitHub org/repo from remote
     remote_url=$(git remote get-url origin 2>/dev/null || echo "")

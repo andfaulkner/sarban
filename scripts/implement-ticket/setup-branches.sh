@@ -33,9 +33,9 @@ for repo in "$@"; do
         continue
     fi
 
-    # Look up base branch (default to dev)
+    # Look up base branch (default to main)
     base=$(grep -E "^${repo}\t" "$BASE_BRANCHES" | cut -f2 | tr -d '[:space:]')
-    base="${base:-dev}"
+    base="${base:-main}"
 
     echo "--- $repo (base: $base) ---"
 

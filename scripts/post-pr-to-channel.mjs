@@ -317,7 +317,7 @@ function formatWorkflowMessage(prUrl, reviewers, requestedBy, additionalInfo, ea
   let msg = `:point_right: *PR link* ${prUrl}\n`;
   msg += `:mag_right: *Reviewers* ${reviewerMentions}\n`;
   msg += `:technologist: *Requested by* ${requesterMention}\n`;
-  msg += `:noted: *Additional info* ${additionalInfo || ""}`;
+  msg += `:memo: *Additional info* ${additionalInfo || ""}`;
 
   if (earlyFeedback) {
     msg += `\n:eyes: *Early feedback request*`;
