@@ -1309,6 +1309,15 @@ class ChainTreeTests(unittest.TestCase):
         self.assertIn("also after 1 more", dash.chain_node_line(nodes[-1]))
         self.assertIn(dash.DEVIN_GLYPH, dash.chain_node_line(nodes[-1]))
 
+    def test_node_line_shows_model_and_effort(self):
+        queue = [entry("s1", after="root")]
+        queue[0]["model"], queue[0]["effort"] = "claude-opus-4-7", "high"
+        nodes = dash.chain_tree_nodes("root", "Root job", "done", queue)
+        line = dash.chain_node_line(nodes[1])
+        self.assertIn("[" + dash._queued_model_text(nodes[1]) + "]", line)
+        self.assertIn("high", line)
+        self.assertNotIn("[", dash.chain_node_line(nodes[0]))
+
 
 class QueuedKeyTests(DashBase):
     def setUp(self):

@@ -7057,6 +7057,8 @@ def chain_tree_nodes(root_id, root_label, root_state, queue):
                 "state": "failed" if error else "paused" if paused else "queued",
                 "backend": entry.get("backend", "claude"),
                 "after": list(entry["after"]), "paused": paused, "error": error,
+                "model": entry.get("model") or "",
+                "effort": entry.get("effort") or "",
             })
             walk(f"queued:{entry['id']}", depth + 1)
 
@@ -7072,7 +7074,9 @@ def chain_node_line(node):
         tail = "  · " + node["error"]
     elif len(node["after"]) > 1:
         tail = f"  · also after {len(node['after']) - 1} more"
-    return f"  {'  ' * node['depth']}{glyph} {node['state']:8s} {devin}{node['label']}{tail}"
+    mtext = _queued_model_text(node)
+    model = f"  [{mtext}]" if mtext and not node.get("error") else ""
+    return f"  {'  ' * node['depth']}{glyph} {node['state']:8s} {devin}{node['label']}{model}{tail}"
 
 
 def queued_row_parts(row, width):
