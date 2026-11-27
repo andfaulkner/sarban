@@ -239,7 +239,7 @@ Misc (not dashboard)
 
 ## Devin integration (`feat/add-devin`)
 
-Tracking the work to make Devin CLI sessions first-class citizens in the ai-workspace
+Tracking the work to make Devin CLI sessions first-class citizens in the Sarban
 agent tooling (`./sb agents` dashboard, `./sb agents-cli`, `./sb bg`, and the attach
 supervisor). Every item below landed on the `feat/add-devin` branch between 2026-10-05 and
 2026-10-07.
