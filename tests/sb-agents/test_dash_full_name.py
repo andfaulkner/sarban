@@ -333,9 +333,9 @@ class FullJobNameTests(unittest.TestCase):
         self.assertEqual(
             dash.full_job_name(
                 {"intent": "create a `./sb chain` to perform the refactoring outlined here: https://x"},
-                "[PSW] Create a `./sb chain` to perform the refactoring…",
+                "[API] Create a `./sb chain` to perform the refactoring…",
             ),
-            "[PSW] Create a `./sb chain` to perform the refactoring outlined here: https://x",
+            "[API] Create a `./sb chain` to perform the refactoring outlined here: https://x",
         )
 
     def test_no_category(self):
@@ -390,7 +390,7 @@ class FullJobNameTests(unittest.TestCase):
 def make_truncated_rows():
     jobs = [
         {
-            "_id": "t1", "name": "[PSW] Short name that was cut…",
+            "_id": "t1", "name": "[API] Short name that was cut…",
             "intent": "Short name that was cut at creation " + LONG,
             "state": "done",
             "createdAt": "2026-01-01T01:00:00Z",
@@ -404,7 +404,7 @@ def make_truncated_rows():
 
 
 class TruncatedNameRowTests(unittest.TestCase):
-    FULL = "[PSW] Short name that was cut at creation " + LONG
+    FULL = "[API] Short name that was cut at creation " + LONG
 
     def make(self, show):
         d = FakeDash(show=show, cursor=0, w=WIDE)
@@ -415,7 +415,7 @@ class TruncatedNameRowTests(unittest.TestCase):
     def test_row_carries_full_name(self):
         row = self.make(False).rows[0]
         self.assertEqual(row["full_name"], self.FULL)
-        self.assertEqual(row["name"], "[PSW] Short name that was cut…")
+        self.assertEqual(row["name"], "[API] Short name that was cut…")
 
     def test_overflows_despite_fitting(self):
         d = self.make(False)
@@ -437,7 +437,7 @@ class TruncatedNameRowTests(unittest.TestCase):
         calls = draw(d)
         self.assertIn((dash.ROWS_Y, WIDE - 3, "[+]"), calls)
         self.assertIn(
-            (dash.ROWS_Y, "[PSW] Short name that was cut…"),
+            (dash.ROWS_Y, "[API] Short name that was cut…"),
             [(y, t) for y, _, t in calls],
         )
         self.assertFalse(any(t.endswith("……") for _, _, t in calls))

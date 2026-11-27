@@ -2423,7 +2423,7 @@ class LaunchIntoGroupTests(TempJobsBase):
 
 class GroupColumnTests(unittest.TestCase):
     ROW = {"id": "job-aaaa1111", "state": "done", "date_display": "26-07-30 14:32",
-           "age": "<1d", "mem": "42M", "category": "PAYM", "pinned": False,
+           "age": "<1d", "mem": "42M", "category": "PROJ", "pinned": False,
            "name": "Some job", "indent": 0, "group_name": "Grp"}
 
     def test_state_rows_carry_group_name(self):

@@ -22,7 +22,7 @@ dash = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(dash)
 
 LONG = " ".join(f"word{i:03d}" for i in range(25))
-STORED = "[PSW] Short name that was cut…"
+STORED = "[API] Short name that was cut…"
 INTENT = "Short name that was cut at creation " + LONG
 
 
@@ -47,8 +47,8 @@ def _rows(jobs, **kw):
 class PromptLabelTests(unittest.TestCase):
     def test_first_line_with_category(self):
         self.assertEqual(
-            dash.prompt_label("fix the thing.\nmore", "PSW"),
-            "[PSW] Fix the thing",
+            dash.prompt_label("fix the thing.\nmore", "API"),
+            "[API] Fix the thing",
         )
 
     def test_intent_prefix_not_doubled(self):
@@ -102,7 +102,7 @@ class TaskPrefixTests(unittest.TestCase):
 
     def test_prompt_label_strips_prefix(self):
         self.assertEqual(
-            dash.prompt_label("## Task fix it\nmore", "PSW"), "[PSW] Fix it"
+            dash.prompt_label("## Task fix it\nmore", "API"), "[API] Fix it"
         )
 
     def test_devin_title_strips_prefix(self):
@@ -124,7 +124,7 @@ class PrepareRowsTests(unittest.TestCase):
     def test_prompt_mode_relabels_and_keeps_given_name(self):
         rows = _rows([_job("a", STORED, INTENT)], name_display="prompt")
         row = rows[0]
-        self.assertEqual(row["name"], "[PSW] " + INTENT)
+        self.assertEqual(row["name"], "[API] " + INTENT)
         self.assertEqual(row["full_name"], row["name"])
         self.assertEqual(row["given_name"], STORED)
 
@@ -329,8 +329,8 @@ class SettingsTests(unittest.TestCase):
 
 class WriteSideTests(unittest.TestCase):
     RELABELLED = {
-        "kind": dash.ROW_JOB, "id": "j1", "name": "[PSW] The prompt line",
-        "given_name": "[PSW] Given", "state": "done", "category": "PSW",
+        "kind": dash.ROW_JOB, "id": "j1", "name": "[API] The prompt line",
+        "given_name": "[API] Given", "state": "done", "category": "API",
         "date_display": "01-01-26", "backend": "claude",
     }
 
@@ -338,7 +338,7 @@ class WriteSideTests(unittest.TestCase):
         d = FakeDash([dict(self.RELABELLED)])
         d._input_prompt = mock.Mock(return_value="")
         d._action_rename()
-        self.assertEqual(d._input_prompt.call_args.kwargs["initial"], "[PSW] Given")
+        self.assertEqual(d._input_prompt.call_args.kwargs["initial"], "[API] Given")
 
     def test_duplicate_prefers_intent(self):
         d = FakeDash([dict(self.RELABELLED, intent="full prompt")])
@@ -363,7 +363,7 @@ class WriteSideTests(unittest.TestCase):
             d._confirm = lambda *a: True
             with mock.patch.object(dash._helper, "save_sidecar"):
                 d._action_archive()
-            self.assertEqual(d.sidecar["j1"]["originalName"], "[PSW] Given")
+            self.assertEqual(d.sidecar["j1"]["originalName"], "[API] Given")
             archived = json.loads((archive_dir / "j1" / "state.json").read_text())
             self.assertIn("Given", archived["name"])
             self.assertNotIn("The prompt line", archived["name"])
@@ -372,7 +372,7 @@ class WriteSideTests(unittest.TestCase):
         d = FakeDash([])
         d.sidecar = {}
         d._archive_devin_row(dict(self.RELABELLED, backend="devin"))
-        self.assertEqual(d.sidecar["j1"]["originalName"], "[PSW] Given")
+        self.assertEqual(d.sidecar["j1"]["originalName"], "[API] Given")
 
 
 if __name__ == "__main__":

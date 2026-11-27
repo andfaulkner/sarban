@@ -15,9 +15,9 @@ from unittest import mock
 
 from test_cli_devin import CliTestCase, helper
 
-MFD = "https://github.com/cloudbeds/mfd/pull/1"
-CORE = "https://github.com/cloudbeds/mfd-core/pull/2674"
-DEAD = "https://github.com/cloudbeds/mfd/pull/99"
+MOD = "https://github.com/my-org/mod/pull/1"
+CORE = "https://github.com/my-org/my-core/pull/2674"
+DEAD = "https://github.com/my-org/mod/pull/99"
 
 
 def gh_result(states):
@@ -38,10 +38,10 @@ def gh_result(states):
 
 class QueryTests(unittest.TestCase):
     def test_query_aliases_and_quoting(self):
-        q = helper._pr_state_query([MFD, "not a url", CORE])
-        self.assertIn('p0: repository(owner: "cloudbeds", name: "mfd")', q)
+        q = helper._pr_state_query([MOD, "not a url", CORE])
+        self.assertIn('p0: repository(owner: "my-org", name: "mod")', q)
         self.assertIn("pullRequest(number: 1)", q)
-        self.assertIn('p2: repository(owner: "cloudbeds", name: "mfd-core")', q)
+        self.assertIn('p2: repository(owner: "my-org", name: "my-core")', q)
         self.assertNotIn("p1:", q)
 
     def test_states_and_batching(self):
@@ -58,15 +58,15 @@ class QueryTests(unittest.TestCase):
         self.assertEqual(len(out), 120)
 
     def test_missing_pr_is_not_found_and_gh_failure_is_none(self):
-        out = helper.fetch_pr_states([MFD], run=gh_result({MFD: None}))
-        self.assertEqual(out, {MFD: "NOT_FOUND"})
+        out = helper.fetch_pr_states([MOD], run=gh_result({MOD: None}))
+        self.assertEqual(out, {MOD: "NOT_FOUND"})
 
         def boom(argv):
             raise FileNotFoundError("gh")
 
-        self.assertIsNone(helper.fetch_pr_states([MFD], run=boom))
+        self.assertIsNone(helper.fetch_pr_states([MOD], run=boom))
         bad = lambda argv: subprocess.CompletedProcess(argv, 1, "", "err")
-        self.assertIsNone(helper.fetch_pr_states([MFD], run=bad))
+        self.assertIsNone(helper.fetch_pr_states([MOD], run=bad))
 
 
 class PickerTests(unittest.TestCase):
@@ -112,15 +112,15 @@ class CacheTests(CliTestCase):
         self.write_cache(
             scan={"a": {"path": "p", "offset": 1, "urls": []},
                   "b": {"path": "p", "offset": 1, "urls": []}},
-            links={"a": [{"url": MFD, "source": "name"}], "c": []},
-            abbrevs={"mfd": "M"}, prev={"mfd-core": "MC"},
+            links={"a": [{"url": MOD, "source": "name"}], "c": []},
+            abbrevs={"mod": "M"}, prev={"my-core": "MC"},
         )
         self.assertEqual(helper.prune_pr_links_cache(["a", "zzz"]), 1)
         data = self.cache()
         self.assertEqual(set(data["scan"]), {"b"})
         self.assertEqual(set(data["links"]), {"c"})
-        self.assertEqual(data["abbrevs"], {"mfd": "M"})
-        self.assertEqual(data["abbrevs_prev"], {"mfd-core": "MC"})
+        self.assertEqual(data["abbrevs"], {"mod": "M"})
+        self.assertEqual(data["abbrevs_prev"], {"my-core": "MC"})
         mtime = helper.pr_links_cache_path().stat().st_mtime_ns
         self.assertEqual(helper.prune_pr_links_cache(["nothing"]), 0)
         self.assertEqual(helper.pr_links_cache_path().stat().st_mtime_ns, mtime)
@@ -129,7 +129,7 @@ class CacheTests(CliTestCase):
         self.make_claude_job("cccc4444")
         self.write_cache(
             scan={"cccc4444": {"path": "p", "offset": 1, "urls": []}},
-            links={"cccc4444": [{"url": MFD, "source": "name"}]},
+            links={"cccc4444": [{"url": MOD, "source": "name"}]},
         )
         self.run_cmd("archive", "cccc4444")  # dry run keeps it
         self.assertIn("cccc4444", self.cache()["scan"])
@@ -139,7 +139,7 @@ class CacheTests(CliTestCase):
 
     def test_pr_for_returns_first_link(self):
         self.write_cache(links={"job1": [
-            {"url": CORE, "source": "manual"}, {"url": MFD, "source": "jira"}]})
+            {"url": CORE, "source": "manual"}, {"url": MOD, "source": "jira"}]})
         self.assertEqual(helper.pr_for_job("job1"), CORE)
         self.assertEqual(helper.pr_for_job("job"), CORE)
         self.assertEqual(helper.pr_for_job("nope"), "")
@@ -152,12 +152,12 @@ class CacheTests(CliTestCase):
             self.assertEqual(buf.getvalue(), want)
 
     def test_merge_abbrev_drift(self):
-        new = {"mfd-folio": "MFo", "mfd": "M"}
-        got = helper.merge_abbrev_drift({}, {"mfd-folio": "MF", "mfd": "M"}, new)
-        self.assertEqual(got, {"mfd-folio": "MF"})
+        new = {"my-frontend": "MFo", "mod": "M"}
+        got = helper.merge_abbrev_drift({}, {"my-frontend": "MF", "mod": "M"}, new)
+        self.assertEqual(got, {"my-frontend": "MF"})
         again = helper.merge_abbrev_drift(got, new, new)
-        self.assertEqual(again, {"mfd-folio": "MF"})
-        reverted = helper.merge_abbrev_drift(got, new, {"mfd-folio": "MF"})
+        self.assertEqual(again, {"my-frontend": "MF"})
+        reverted = helper.merge_abbrev_drift(got, new, {"my-frontend": "MF"})
         self.assertEqual(reverted, {})
 
 
@@ -175,22 +175,22 @@ class DoctorTests(CliTestCase):
 
     def test_dead_manual_links_reported_and_fixed(self):
         self.write_sidecar({"live1111": {
-            "prLinks": [MFD, DEAD], "prUnlinks": [CORE], "category": "X"}})
+            "prLinks": [MOD, DEAD], "prUnlinks": [CORE], "category": "X"}})
         out, _, code = self.doctor(
-            "--no-fix", states={MFD: "OPEN", DEAD: "MERGED", CORE: "CLOSED"})
+            "--no-fix", states={MOD: "OPEN", DEAD: "MERGED", CORE: "CLOSED"})
         self.assertIn("2 manual PR link(s)", out)
         self.assertIn("[ ] 1. Remove 2 dead manual link(s)", out)
         self.assertEqual(code, 1)
-        self.assertEqual(self.read_sidecar()["live1111"]["prLinks"], [MFD, DEAD])
+        self.assertEqual(self.read_sidecar()["live1111"]["prLinks"], [MOD, DEAD])
         out, _, _ = self.doctor(
-            "--fix", states={MFD: "OPEN", DEAD: "MERGED", CORE: "CLOSED"})
+            "--fix", states={MOD: "OPEN", DEAD: "MERGED", CORE: "CLOSED"})
         self.assertIn("applied Remove 2 dead manual link(s)", out)
         self.assertEqual(
-            self.read_sidecar()["live1111"], {"prLinks": [MFD], "category": "X"}
+            self.read_sidecar()["live1111"], {"prLinks": [MOD], "category": "X"}
         )
 
     def test_gh_unavailable_is_informational(self):
-        self.write_sidecar({"live1111": {"prLinks": [MFD]}})
+        self.write_sidecar({"live1111": {"prLinks": [MOD]}})
 
         def boom(argv):
             raise FileNotFoundError("gh")
@@ -204,7 +204,7 @@ class DoctorTests(CliTestCase):
         helper.save_pr_links_cache(
             {"live1111": {"path": "p", "offset": 1, "urls": []},
              "ghost999": {"path": "p", "offset": 1, "urls": []}},
-            {"ghost999": [{"url": MFD, "source": "name"}],
+            {"ghost999": [{"url": MOD, "source": "name"}],
              "other000": []},
         )
         out, _, code = self.doctor("--no-fix")
@@ -217,15 +217,15 @@ class DoctorTests(CliTestCase):
 
     def test_abbrev_drift_reported_and_pinned(self):
         helper.save_pr_links_cache(
-            {}, {}, {"mfd-folio": "MFo", "mfd": "M"},
-            abbrevs_prev={"mfd-folio": "MF", "mfd": "M"},
+            {}, {}, {"my-frontend": "MFo", "mod": "M"},
+            abbrevs_prev={"my-frontend": "MF", "mod": "M"},
         )
         out, _, code = self.doctor("--no-fix")
-        self.assertIn("mfd-folio: MF → MFo", out)
-        self.assertNotIn("mfd:", out.split("Repo abbreviations changed:")[1].split("\n")[0])
+        self.assertIn("my-frontend: MF → MFo", out)
+        self.assertNotIn("mod:", out.split("Repo abbreviations changed:")[1].split("\n")[0])
         self.assertIn("Pin 1 changed abbreviation(s)", out)
         self.doctor("--fix")
-        self.assertEqual(helper.load_repo_abbrev_overrides(), {"mfd-folio": "MF"})
+        self.assertEqual(helper.load_repo_abbrev_overrides(), {"my-frontend": "MF"})
         self.assertEqual(helper.load_pr_links_data()["abbrevs_prev"], {})
 
     def test_clean_run_exits_zero_without_recommendations(self):

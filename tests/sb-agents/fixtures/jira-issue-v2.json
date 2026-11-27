@@ -2,7 +2,7 @@
   "expand": "",
   "id": "373994",
   "self": "https://cloudbeds.atlassian.net/rest/api/2/issue/373994",
-  "key": "PAYM-17456",
+  "key": "PROJ-17456",
   "fields": {
     "summary": "Add retry handling to the sample payments flow",
     "issuetype": {
@@ -17,7 +17,7 @@
     },
     "parent": {
       "id": "375000",
-      "key": "PAYM-17495",
+      "key": "PROJ-17495",
       "fields": {
         "summary": "Sample parent epic",
         "status": {
@@ -59,7 +59,7 @@
     "project": {
       "self": "https://cloudbeds.atlassian.net/rest/api/2/project/12749",
       "id": "12749",
-      "key": "PAYM",
+      "key": "PROJ",
       "name": "Payments",
       "projectTypeKey": "software",
       "simplified": false
@@ -93,7 +93,7 @@
     "customfield_10105": [
       {
         "id": 1100,
-        "name": "PAYM 2026-18",
+        "name": "PROJ 2026-18",
         "state": "closed",
         "boardId": 42,
         "goal": "",
@@ -102,7 +102,7 @@
       },
       {
         "id": 1234,
-        "name": "PAYM 2026-20",
+        "name": "PROJ 2026-20",
         "state": "active",
         "boardId": 42,
         "goal": "",

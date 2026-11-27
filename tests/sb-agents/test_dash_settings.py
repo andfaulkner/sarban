@@ -521,12 +521,12 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         self.assertTrue(self._drawn_has("[ ] fresh"))
 
     def test_fuzzy_filter(self):
-        self._write_cache([self._chan("alpha", "C1"), self._chan("payments_devs", "C2")])
+        self._write_cache([self._chan("alpha", "C1"), self._chan("pro_devs", "C2")])
         self._run([ord("p"), ord("d"), ord("v"), 27, 27])
         start = self.drawn.index((1, " filter: pdv"))
         end = self.drawn.index((1, " filter: (type to filter)"), start)
         filtered = self.drawn[start:end]
-        self.assertTrue(any("payments_devs" in t for _, t in filtered))
+        self.assertTrue(any("pro_devs" in t for _, t in filtered))
         self.assertFalse(any("alpha" in t for _, t in filtered))
 
     def test_tab_cycles_sort_and_persists(self):
@@ -637,7 +637,7 @@ class SlackSigninTests(unittest.TestCase):
                 mock.patch.object(dash.subprocess, "run", self.run), \
                 mock.patch.object(dash, "claude_code_slack_token", self.token_mock), \
                 mock.patch.object(dash, "slack_whoami",
-                                  return_value=("@andrew (Cloudbeds)", "")), \
+                                  return_value=("@sam (Example)", "")), \
                 mock.patch.object(d, "_terminal_released", contextlib.nullcontext), \
                 mock.patch("builtins.input", self.input), \
                 mock.patch("builtins.print"):
@@ -650,7 +650,7 @@ class SlackSigninTests(unittest.TestCase):
             ["claude", "mcp", "login", "plugin:slack:slack"],
             cwd=dash._helper.WORKSPACE_STR)
         self.assertIsNone(self.d._slack_channel_dir)
-        self.assertIn("Signed in to Slack as @andrew", self.d.flash_msg)
+        self.assertIn("Signed in to Slack as @sam", self.d.flash_msg)
         self.d._fetch_prs.assert_called_once_with(announce=True)
         self.assertEqual(self.saved_stores[-1]["identity"], {})
 
@@ -697,7 +697,7 @@ class SlackSigninTests(unittest.TestCase):
             self.assertNotIn("SLACK_USER_TOKEN", self.env.read_text())
             self.assertIn("rejected", d.flash_msg)
             with mock.patch.object(dash, "slack_whoami",
-                                   return_value=("@andrew (Cloudbeds)", "")):
+                                   return_value=("@sam (Example)", "")):
                 self.assertTrue(d._settings_slack_signin())
         self.assertIn("SLACK_USER_TOKEN=xoxp-abc", self.env.read_text())
         self.assertEqual(d._input_prompt.call_args.kwargs.get("mask"), True)

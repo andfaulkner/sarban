@@ -50,8 +50,8 @@ def prs_of(*items):
 
 class SourceTests(unittest.TestCase):
     def test_priority(self):
-        u = url("mfd-core", 5)
-        j = job("j", name="Review mfd-core#5")
+        u = url("my-core", 5)
+        j = job("j", name="Review my-core#5")
         got = dash.job_pr_links(
             j, {"prLinks": [u]}, [u], KNOWN, {u: {}}
         )
@@ -64,7 +64,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(got, {u: "jira"})
 
     def test_unlinks_drop_jira_not_manual(self):
-        u = url("mfd-core", 5)
+        u = url("my-core", 5)
         j = job("j")
         self.assertEqual(
             dash.job_pr_links(j, {"prUnlinks": [u]}, [], KNOWN, {u: {}}), {}
@@ -83,34 +83,34 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(dash.pr_links_at_least(urls, src, "certain"), ["m", "n"])
 
     def test_glyphs(self):
-        ab = {"mfd-folio": "MF"}
-        u = url("mfd-folio", 234)
+        ab = {"my-frontend": "MF"}
+        u = url("my-frontend", 234)
         self.assertEqual(dash.pr_short_label(u, ab), "MF#234")
         self.assertEqual(dash.pr_short_label(u, ab, "manual"), "MF#234")
         self.assertEqual(dash.pr_short_label(u, ab, "transcript"), "MF#234~")
         self.assertEqual(dash.pr_short_label(u, ab, "jira"), "MF#234?")
-        urls = [u, url("mfd-folio", 1)]
+        urls = [u, url("my-frontend", 1)]
         self.assertEqual(
             dash.format_job_prs(urls, ab, {u: "jira"}), "MF#234?, MF#1"
         )
 
     def test_min_confidence_in_enrich(self):
-        u1, u2 = url("mfd-folio", 1), url("mfd-folio", 2)
+        u1, u2 = url("my-frontend", 1), url("my-frontend", 2)
         sources = {"a": {u1: "name", u2: "jira"}}
         args = ({}, set())
         e = dash.enrich_job(job("a"), *args, pr_links={"a": [u1, u2]},
-                            pr_abbrevs={"mfd-folio": "MF"}, pr_sources=sources)
+                            pr_abbrevs={"my-frontend": "MF"}, pr_sources=sources)
         self.assertEqual(e["prs_text"], "MF#1, MF#2?")
         e = dash.enrich_job(job("a"), *args, pr_links={"a": [u1, u2]},
-                            pr_abbrevs={"mfd-folio": "MF"}, pr_sources=sources,
+                            pr_abbrevs={"my-frontend": "MF"}, pr_sources=sources,
                             pr_min="medium")
         self.assertEqual(e["prs"], [u1])
 
     def test_accordion_rows_carry_source(self):
-        u = url("mfd", 1)
+        u = url("mod", 1)
         by_id = {"a": base.enriched("a", "alpha"), "b": base.enriched("b", "beta")}
         rows = dash.build_pr_rows(
-            prs_of(pr_item("mfd", 1)), job_links={u: ["a", "b"]},
+            prs_of(pr_item("mod", 1)), job_links={u: ["a", "b"]},
             jobs_by_id=by_id, expanded_prs={u},
             job_sources={"a": {u: "jira"}, "b": {u: "transcript"}},
         )
@@ -135,8 +135,8 @@ class JiraBridgeTests(unittest.TestCase):
         return d
 
     def test_branch_of_cwd(self):
-        d = self.repo_dir("r", "ref: refs/heads/feature/PAYM-123-x\n")
-        self.assertEqual(dash.branch_of_cwd(str(d)), "feature/PAYM-123-x")
+        d = self.repo_dir("r", "ref: refs/heads/feature/PROJ-123-x\n")
+        self.assertEqual(dash.branch_of_cwd(str(d)), "feature/PROJ-123-x")
         det = self.repo_dir("det", "0123abcd\n")
         self.assertEqual(dash.branch_of_cwd(str(det)), "")
         self.assertEqual(dash.branch_of_cwd(str(self.dir / "none")), "")
@@ -162,48 +162,48 @@ class JiraBridgeTests(unittest.TestCase):
         return dash.pr_links_map(jobs, sidecar or {}, {}, known, prs)
 
     def test_name_key_matches_title(self):
-        prs = prs_of(jira_pr("mfd", 1, "PAYM-77: fix thing"),
-                     jira_pr("mfd", 2, "unrelated"))
+        prs = prs_of(jira_pr("mod", 1, "PROJ-77: fix thing"),
+                     jira_pr("mod", 2, "unrelated"))
         by_job, by_pr, sources = self.links(
-            [job("a", name="[C] PAYM-77 work", cwd=str(self.dir))], prs
+            [job("a", name="[C] PROJ-77 work", cwd=str(self.dir))], prs
         )
-        self.assertEqual(by_job, {"a": [url("mfd", 1)]})
-        self.assertEqual(sources["a"], {url("mfd", 1): "jira"})
+        self.assertEqual(by_job, {"a": [url("mod", 1)]})
+        self.assertEqual(sources["a"], {url("mod", 1): "jira"})
 
     def test_branch_key_and_head_ref(self):
-        d = self.repo_dir("w", "ref: refs/heads/feature/PAYM-123-x\n")
-        prs = prs_of(jira_pr("mfd", 1, "no key", head_ref="feat/PAYM-123-z"),
-                     jira_pr("mfd", 2, "other PAYM-124"))
+        d = self.repo_dir("w", "ref: refs/heads/feature/PROJ-123-x\n")
+        prs = prs_of(jira_pr("mod", 1, "no key", head_ref="feat/PROJ-123-z"),
+                     jira_pr("mod", 2, "other PROJ-124"))
         by_job, _, _ = self.links([job("a", name="plain", cwd=str(d))], prs)
-        self.assertEqual(by_job, {"a": [url("mfd", 1)]})
+        self.assertEqual(by_job, {"a": [url("mod", 1)]})
 
     def test_repo_restriction_by_cwd_basename(self):
-        d = self.dir / "mfd-core"
+        d = self.dir / "my-core"
         d.mkdir()
-        prs = prs_of(jira_pr("mfd", 1, "PAYM-5 a"), jira_pr("mfd-core", 2, "PAYM-5 b"))
-        by_job, _, _ = self.links([job("a", name="PAYM-5", cwd=str(d))], prs)
-        self.assertEqual(by_job, {"a": [url("mfd-core", 2)]})
+        prs = prs_of(jira_pr("mod", 1, "PROJ-5 a"), jira_pr("my-core", 2, "PROJ-5 b"))
+        by_job, _, _ = self.links([job("a", name="PROJ-5", cwd=str(d))], prs)
+        self.assertEqual(by_job, {"a": [url("my-core", 2)]})
         other = self.dir / "elsewhere"
         other.mkdir()
-        by_job, _, _ = self.links([job("a", name="PAYM-5", cwd=str(other))], prs)
-        self.assertEqual(set(by_job["a"]), {url("mfd", 1), url("mfd-core", 2)})
+        by_job, _, _ = self.links([job("a", name="PROJ-5", cwd=str(other))], prs)
+        self.assertEqual(set(by_job["a"]), {url("mod", 1), url("my-core", 2)})
 
     def test_no_keys_no_link_and_higher_source_wins(self):
-        prs = prs_of(jira_pr("mfd", 1, "PAYM-5 a"))
+        prs = prs_of(jira_pr("mod", 1, "PROJ-5 a"))
         by_job, _, _ = self.links([job("a", name="nothing here")], prs)
         self.assertEqual(by_job, {})
         _, _, sources = self.links(
-            [job("a", name="PAYM-5")], prs, {"a": {"prLinks": [url("mfd", 1)]}}
+            [job("a", name="PROJ-5")], prs, {"a": {"prLinks": [url("mod", 1)]}}
         )
-        self.assertEqual(sources["a"], {url("mfd", 1): "manual"})
+        self.assertEqual(sources["a"], {url("mod", 1): "manual"})
 
     def test_issues_ignored(self):
-        prs = prs_of(jira_pr("mfd", 1, "PAYM-5 a", is_issue=True))
-        by_job, _, _ = self.links([job("a", name="PAYM-5")], prs)
+        prs = prs_of(jira_pr("mod", 1, "PROJ-5 a", is_issue=True))
+        by_job, _, _ = self.links([job("a", name="PROJ-5")], prs)
         self.assertEqual(by_job, {})
 
     def test_confirm_lands_in_pr_links(self):
-        u = url("mfd", 1)
+        u = url("mod", 1)
         self.assertEqual(
             dash.toggle_pr_link({}, u, True, suggested=True), {"prLinks": [u]}
         )
@@ -333,7 +333,7 @@ class CacheV2Tests(unittest.TestCase):
     def test_v2_roundtrip(self):
         scan = {"j": {"path": "p", "offset": 2, "urls": ["u"]}}
         links = {"j": [{"url": "u", "source": "name"}]}
-        abbrevs = {"mfd-folio": "MF"}
+        abbrevs = {"my-frontend": "MF"}
         dash.save_pr_links_cache(scan, links, abbrevs, path=self.path)
         raw = json.loads(self.path.read_text())
         self.assertEqual(raw["version"], 2)
@@ -345,7 +345,7 @@ class CacheV2Tests(unittest.TestCase):
 
     def test_recompute_persists_links_and_abbrevs(self):
         d = base.make_dash(dash.TAB_JOBS)
-        d.sidecar["jobaaaa1"] = {"prLinks": [url("mfd-folio", 3)]}
+        d.sidecar["jobaaaa1"] = {"prLinks": [url("my-frontend", 3)]}
         with mock.patch.dict(os.environ, {
             "CB_AGENTS_PR_LINKS_CACHE": str(self.path)
         }):
@@ -353,51 +353,51 @@ class CacheV2Tests(unittest.TestCase):
         data = dash.load_pr_links_data(self.path)
         self.assertEqual(
             data["links"],
-            {"jobaaaa1": [{"url": url("mfd-folio", 3), "source": "manual"}]},
+            {"jobaaaa1": [{"url": url("my-frontend", 3), "source": "manual"}]},
         )
-        self.assertEqual(data["abbrevs"]["mfd-folio"], "MF")
+        self.assertEqual(data["abbrevs"]["my-frontend"], "MF")
 
 
 class AbbrevOverrideTests(unittest.TestCase):
     def test_override_verbatim_and_excluded_from_growth(self):
         out = dash.repo_abbrevs(
-            {"mfd-core", "mfd-common"}, {"mfd-core": "CORE"}
+            {"my-core", "my-common"}, {"my-core": "CORE"}
         )
-        self.assertEqual(out["mfd-core"], "CORE")
-        self.assertEqual(out["mfd-common"], "MC")
+        self.assertEqual(out["my-core"], "CORE")
+        self.assertEqual(out["my-common"], "MC")
 
     def test_others_grow_past_an_override(self):
-        out = dash.repo_abbrevs({"mfd-folio", "x"}, {"x": "MF"})
+        out = dash.repo_abbrevs({"my-frontend", "x"}, {"x": "MF"})
         self.assertEqual(out["x"], "MF")
-        self.assertNotEqual(out["mfd-folio"], "MF")
-        self.assertTrue(out["mfd-folio"].startswith("MF"))
+        self.assertNotEqual(out["my-frontend"], "MF")
+        self.assertTrue(out["my-frontend"].startswith("MF"))
 
     def test_override_for_unknown_repo_ignored_and_file_roundtrip(self):
         self.assertEqual(dash.repo_abbrevs({"a"}, {"zzz": "Q"}), {"a": "A"})
         path = Path(_tmp_dir.name) / "ov.json"
-        dash.save_repo_abbrev_overrides({"mfd": "MFD", "e": ""}, path)
+        dash.save_repo_abbrev_overrides({"mod": "MOD", "e": ""}, path)
         self.assertEqual(
-            dash.load_repo_abbrev_overrides(path), {"mfd": "MFD"}
+            dash.load_repo_abbrev_overrides(path), {"mod": "MOD"}
         )
         self.assertEqual(
             dash.load_repo_abbrev_overrides(Path(_tmp_dir.name) / "none"), {}
         )
 
     def test_overrides_thread_into_links(self):
-        u = url("mfd-folio", 3)
+        u = url("my-frontend", 3)
         _, _, abbrevs, _ = dash.pr_links_and_abbrevs(
-            [job("a")], {"a": {"prLinks": [u]}}, {}, {}, {"mfd-folio": "FOL"}
+            [job("a")], {"a": {"prLinks": [u]}}, {}, {}, {"my-frontend": "FOL"}
         )
-        self.assertEqual(abbrevs["mfd-folio"], "FOL")
+        self.assertEqual(abbrevs["my-frontend"], "FOL")
 
 
 class DashboardConfirmTests(unittest.TestCase):
-    P1 = url("mfd", 1)
+    P1 = url("mod", 1)
 
     def test_l_confirms_jira_suggestion_then_unlinks(self):
         d = base.make_dash(dash.TAB_JOBS)
-        d.prs = prs_of(jira_pr("mfd", 1, "PAYM-9 thing"))
-        d.jobs = [job("jobaaaa1", "PAYM-9 work")]
+        d.prs = prs_of(jira_pr("mod", 1, "PROJ-9 thing"))
+        d.jobs = [job("jobaaaa1", "PROJ-9 work")]
         d._recompute_pr_links()
         d._rebuild_rows = lambda: None
         self.assertEqual(d.pr_link_sources["jobaaaa1"], {self.P1: "jira"})

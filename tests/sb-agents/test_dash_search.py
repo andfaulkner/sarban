@@ -107,8 +107,8 @@ class TestJobsTabSearch(unittest.TestCase):
 
 
 class TestPrsTabSearch(unittest.TestCase):
-    PR = {"repo": "mfd-core", "title": "Fix payment bug",
-          "author": "andrew", "number": 42}
+    PR = {"repo": "my-core", "title": "Fix payment bug",
+          "author": "sam", "number": 42}
 
     def test_exclude_repo(self):
         self.assertFalse(dash._pr_matches(self.PR, "payment -core"))
@@ -117,7 +117,7 @@ class TestPrsTabSearch(unittest.TestCase):
         self.assertTrue(dash._pr_matches(self.PR, "payment -slack"))
 
     def test_exclude_author_with_number(self):
-        self.assertFalse(dash._pr_matches(self.PR, "#42 -andrew"))
+        self.assertFalse(dash._pr_matches(self.PR, "#42 -sam"))
 
 
 if __name__ == "__main__":

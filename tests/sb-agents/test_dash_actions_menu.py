@@ -208,7 +208,7 @@ class JiraEntriesTests(unittest.TestCase):
     NAV_KEYS = {" ", "/", "f", "?", "m", "q", ".", "p"}
 
     def test_every_method_exists(self):
-        for entry in dash.jira_action_entries({"key": "PAYM-1"}, 0):
+        for entry in dash.jira_action_entries({"key": "PROJ-1"}, 0):
             self.assertTrue(callable(getattr(dash.Dashboard, entry[2], None)), entry)
 
     def test_no_card_only_board_level_entries(self):
@@ -219,7 +219,7 @@ class JiraEntriesTests(unittest.TestCase):
         source = inspect.getsource(dash.Dashboard._handle_jira_key)
         handled = set(re.findall(r'ord\("(.)"\)', source)) - self.NAV_KEYS
         menu_keys = {
-            k for e in dash.jira_action_entries({"key": "PAYM-1"}, 0) for k in e[1].split(" / ")}
+            k for e in dash.jira_action_entries({"key": "PROJ-1"}, 0) for k in e[1].split(" / ")}
         self.assertEqual(handled - menu_keys, set())
 
     def test_dot_key_opens_menu(self):

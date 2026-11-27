@@ -44,7 +44,7 @@ def ts(days_ago=0.0, hours_ago=0.0):
         "%Y-%m-%dT%H:%M:%S.000+0000")
 
 
-SPRINT = [{"id": 1234, "name": "PAYM 2026-20", "state": "active"}]
+SPRINT = [{"id": 1234, "name": "PROJ 2026-20", "state": "active"}]
 WIKI = "\n".join(
     ["h2. Background",
      "The checkout widget drops the retry token when the gateway answers 202.",
@@ -82,7 +82,7 @@ WIKI = "\n".join(
      "",
      "h2. Notes",
      "* See {{PaymentRetryPolicy}} for backoff",
-     "* Related: [PAYM-12|https://example.com/browse/PAYM-12]",
+     "* Related: [PROJ-12|https://example.com/browse/PROJ-12]",
      "",
      "h2. Rollout",
      "* Behind flag {{payments.retry-token}}",
@@ -102,11 +102,11 @@ def build_issues(include_ghost):
 
     out = []
     for i in range(1, 7):
-        out.append(mk("PAYM-%d" % (100 + i), summary="Ready item %d: refund flow polish" % i,
+        out.append(mk("PROJ-%d" % (100 + i), summary="Ready item %d: refund flow polish" % i,
                       status="Ready for Development", status_category="new",
                       issue_type=TYPES[i % 4], priority=PRIOS[i % 6], updated=ts(1)))
     for i in range(1, 33):
-        key = "PAYM-%d" % (200 + i)
+        key = "PROJ-%d" % (200 + i)
         out.append(mk(key, summary="In-progress item %d: webhook retry handling" % i,
                       issue_type=TYPES[i % 6], priority=PRIOS[(i // 2) % 6],
                       updated=ts(0.2 * (i % 5) + 0.1),
@@ -120,56 +120,56 @@ def build_issues(include_ghost):
         return by_key[key]
 
     # kitchen sink #1 (In Progress, current + stale + PR + 2 jobs)
-    put("PAYM-207", summary=LONG[:120].ljust(120, "."), issue_type="Bug", priority="Blocker",
+    put("PROJ-207", summary=LONG[:120].ljust(120, "."), issue_type="Bug", priority="Blocker",
         labels=["payments", "widget", "regression"], sprint=SPRINT,
-        parent=("PAYM-90", "Payments reliability epic"), description=WIKI,
+        parent=("PROJ-90", "Payments reliability epic"), description=WIKI,
         updated=ts(12), feature_flag="payments.retry-token")
-    put("PAYM-208", summary="Pinned item: audit the ledger export", issue_type="Task",
+    put("PROJ-208", summary="Pinned item: audit the ledger export", issue_type="Task",
         priority="Major", updated=ts(0.5))
-    put("PAYM-209", summary="日本語のサマリー テスト 決済ウィジェット", issue_type="Story",
+    put("PROJ-209", summary="日本語のサマリー テスト 決済ウィジェット", issue_type="Story",
         priority="Major", updated=ts(0.5), description="CJK summary")
-    put("PAYM-210", summary="Fix 🔥 hot path ✅ done", issue_type="Bug", priority="Critical",
+    put("PROJ-210", summary="Fix 🔥 hot path ✅ done", issue_type="Bug", priority="Critical",
         updated=ts(0.5), description="emoji summary")
-    put("PAYM-211", summary="No description on this one", issue_type="Task",
+    put("PROJ-211", summary="No description on this one", issue_type="Task",
         priority="Standard", updated=ts(0.5), description="")
-    put("PAYM-212", summary="Sub-task of the retry epic", issue_type="Sub-task",
-        priority="Minor", updated=ts(0.5), parent=("PAYM-90", "Payments reliability epic"),
+    put("PROJ-212", summary="Sub-task of the retry epic", issue_type="Sub-task",
+        priority="Minor", updated=ts(0.5), parent=("PROJ-90", "Payments reliability epic"),
         description="child")
     # blocked
-    out.append(mk("PAYM-301", summary="Flagged while in review: PCI scope question",
+    out.append(mk("PROJ-301", summary="Flagged while in review: PCI scope question",
                   status="In Review", flagged=True, priority="Critical", issue_type="Task",
                   updated=ts(1)))
-    out.append(mk("PAYM-302", summary=LONG[:120].ljust(120, "!"), status="In Progress",
+    out.append(mk("PROJ-302", summary=LONG[:120].ljust(120, "!"), status="In Progress",
                   flagged=True, issue_type="Bug", priority="Blocker", updated=ts(9),
                   labels=["payments", "widget"], sprint=SPRINT,
-                  parent=("PAYM-90", "Payments reliability epic"), description=WIKI))
+                  parent=("PROJ-90", "Payments reliability epic"), description=WIKI))
     for i in range(1, 5):
-        out.append(mk("PAYM-%d" % (400 + i), summary="In review item %d: ledger totals" % i,
+        out.append(mk("PROJ-%d" % (400 + i), summary="In review item %d: ledger totals" % i,
                       status="In Review", issue_type=TYPES[i % 3], priority=PRIOS[i % 6],
                       updated=ts(1)))
     for i, st in enumerate(["Staged", "Testing", "QA"], 1):
-        out.append(mk("PAYM-%d" % (500 + i), summary="Stage item %d" % i, status=st,
+        out.append(mk("PROJ-%d" % (500 + i), summary="Stage item %d" % i, status=st,
                       issue_type="Task", priority="Major", updated=ts(1)))
     for i in (1, 2):
-        out.append(mk("PAYM-%d" % (600 + i), summary="Deployed item %d: widget copy" % i,
+        out.append(mk("PROJ-%d" % (600 + i), summary="Deployed item %d: widget copy" % i,
                       status="Deployed", status_category="done", issue_type="Task",
                       priority="Minor", updated=ts(1), resolved=ts(1)))
     for i in (1, 2, 3):
-        out.append(mk("PAYM-%d" % (700 + i), summary="Done item %d: invoice PDF" % i,
+        out.append(mk("PROJ-%d" % (700 + i), summary="Done item %d: invoice PDF" % i,
                       status="Done", status_category="done", issue_type="Story",
                       priority="Standard", updated=ts(i), resolved=ts(i)))
     for i, st in enumerate(["Backlog", "Product Definition", "In Refinement"], 1):
-        out.append(mk("PAYM-%d" % (800 + i), summary="Unmapped status: %s" % st, status=st,
+        out.append(mk("PROJ-%d" % (800 + i), summary="Unmapped status: %s" % st, status=st,
                       status_category="new", issue_type="Story", priority="Standard",
                       updated=ts(2)))
-    out.append(mk("BENG-12", summary="Booking engine promo banner", project="BENG",
+    out.append(mk("ACME-12", summary="Booking engine promo banner", project="ACME",
                   issue_type="Story", priority="Major", updated=ts(1)))
-    out.append(mk("BENG-1234", summary="Booking engine cache warmup", project="BENG",
+    out.append(mk("ACME-1234", summary="Booking engine cache warmup", project="ACME",
                   status="In Review", issue_type="Bug", priority="Critical", updated=ts(1)))
-    out.append(mk("PAYM-901", summary="Watched: Jane's chargeback dashboard", status="In Review",
+    out.append(mk("PROJ-901", summary="Watched: Jane's chargeback dashboard", status="In Review",
                   assignee=OTHER, reporter=BOB, issue_type="Task", priority="Major",
                   updated=ts(1)))
-    ghost = mk("PAYM-950", summary="Reassigned away from me", issue_type="Task",
+    ghost = mk("PROJ-950", summary="Reassigned away from me", issue_type="Task",
                priority="Major", updated=ts(0.3))
     if include_ghost:
         out.append(ghost)
@@ -177,7 +177,7 @@ def build_issues(include_ghost):
 
 
 COMMENTS = {
-    "PAYM-207": [
+    "PROJ-207": [
         raw_comment(1, "Reproduced on stage. The retry token is dropped when the gateway "
                     "answers 202.", OTHER, ts(3)),
         raw_comment(2, "h2. Findings\n* idempotency key regenerated per attempt\n* {{202}} treated "
@@ -215,14 +215,14 @@ def build_cache(fake, ghost_only, full_age_hours=3):
     client = cbjira.JiraClient("http://fake", "me@example.com", "tok", opener=fake)
     cfg = cbjira.load_columns_config()
     cache = cbjira.fresh_cache("http://fake")
-    watched = ["PAYM-901"]
+    watched = ["PROJ-901"]
     saved_issues = fake.issues
-    ghost = next((i for i in saved_issues if i["key"] == "PAYM-950"), None)
+    ghost = next((i for i in saved_issues if i["key"] == "PROJ-950"), None)
     fake.issues = [ghost] if ghost else []
     res = cbjira.perform_sync(client, cache, "full", cfg, watched=watched)
     cache, _, _ = cbjira.apply_sync_result(cache, res, NOW - 600, watched=watched)
     if not ghost_only:
-        fake.issues = [i for i in saved_issues if i["key"] != "PAYM-950"]
+        fake.issues = [i for i in saved_issues if i["key"] != "PROJ-950"]
         res = cbjira.perform_sync(client, cache, "full", cfg, watched=watched)
         cache, _, _ = cbjira.apply_sync_result(cache, res, NOW - 60, watched=watched)
     fake.issues = saved_issues
@@ -265,25 +265,25 @@ def main():
     for jid, (name, st) in jobs.items():
         write_json(ROOT / "jobs" / jid / "state.json", job(jid, name, st))
     write_json(ROOT / "state" / "sidecar.json", {
-        "jobaaaa1": {"jiraLinks": ["PAYM-207"]},
-        "jobbbbb2": {"jiraLinks": ["PAYM-207"]},
-        "jobccccc3": {"jiraLinks": ["PAYM-210"]},
-        "jobddddd4": {"jiraLinks": ["PAYM-302"]},
+        "jobaaaa1": {"jiraLinks": ["PROJ-207"]},
+        "jobbbbb2": {"jiraLinks": ["PROJ-207"]},
+        "jobccccc3": {"jiraLinks": ["PROJ-210"]},
+        "jobddddd4": {"jiraLinks": ["PROJ-302"]},
     })
     write_json(ROOT / "jobs" / "jira-pins.json", {
-        "pinned": ["PAYM-208"], "current": ["PAYM-207"], "watched": ["PAYM-901"]})
+        "pinned": ["PROJ-208"], "current": ["PROJ-207"], "watched": ["PROJ-901"]})
 
-    # PR cache: one passing PR on PAYM-207, one failing on PAYM-301
+    # PR cache: one passing PR on PROJ-207, one failing on PROJ-301
     def pr(repo, n, title, ci, head):
-        url = "https://github.com/cloudbeds/%s/pull/%d" % (repo, n)
-        return {"id": url, "url": url, "repo": "cloudbeds/" + repo, "repo_short": repo,
+        url = "https://github.com/my-org/%s/pull/%d" % (repo, n)
+        return {"id": url, "url": url, "repo": "my-org/" + repo, "repo_short": repo,
                 "number": n, "title": title, "author": "me", "is_draft": False,
                 "is_issue": False, "created": ts(2), "updated": ts(1), "kind": "mine",
                 "ci": ci, "review_decision": "APPROVED", "head_ref": head}
-    prs = {"mine": [pr("mfd-payments-widget", 547, "fix: PAYM-207 retry token", "SUCCESS",
-                       "fix/PAYM-207-retry"),
-                    pr("mfd-core", 99, "chore: PAYM-301 pci scope", "FAILURE",
-                       "chore/PAYM-301-pci")],
+    prs = {"mine": [pr("my-payments-widget", 547, "fix: PROJ-207 retry token", "SUCCESS",
+                       "fix/PROJ-207-retry"),
+                    pr("my-core", 99, "chore: PROJ-301 pci scope", "FAILURE",
+                       "chore/PROJ-301-pci")],
            "review": [], "fetched_at": ts(0.01)}
     for k in ("assigned", "mentioned", "involves"):
         prs.setdefault(k, [])
@@ -296,7 +296,7 @@ def main():
 
     fake = StateJira(comments=COMMENTS)
     issues, ghost = build_issues(True)
-    fake.issues = [i for i in issues if i["key"] != "PAYM-950"]
+    fake.issues = [i for i in issues if i["key"] != "PROJ-950"]
     fake.mode = a.state
 
     cache_mode = a.cache
@@ -307,7 +307,7 @@ def main():
         fake.issues.append(ghost)
         fake.mode = "ok"
         cache = build_cache(fake, ghost_only=cache_mode == "ghost")
-        fake.issues = [i for i in fake.issues if i["key"] != "PAYM-950"]
+        fake.issues = [i for i in fake.issues if i["key"] != "PROJ-950"]
         fake.mode = a.state
         write_json(ROOT / "state" / "jira-cache.json", cache)
 

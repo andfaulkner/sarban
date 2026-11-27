@@ -24,11 +24,11 @@ _spec.loader.exec_module(jira)
 
 NOW = jira.parse_jira_time("2026-10-07T13:00:00.000+0000")
 ME = fake_jira.ME
-RAW = json.loads((HERE / "fixtures" / "jira-transitions-paym.json").read_text())["transitions"]
+RAW = json.loads((HERE / "fixtures" / "jira-transitions-proj.json").read_text())["transitions"]
 
 
 def norm(**kwargs):
-    key = kwargs.pop("key", "PAYM-1")
+    key = kwargs.pop("key", "PROJ-1")
     return jira.normalize_issue(fake_jira.raw_issue(key, **kwargs), now=NOW)
 
 
@@ -104,17 +104,17 @@ class SmallHelperTests(unittest.TestCase):
                 self.assertIs(jira.ghost_visible("K", ghosts, session, ttl, NOW), want)
 
     def test_hidden_and_prune(self):
-        issue = norm(key="PAYM-1")
-        self.assertTrue(jira.is_hidden(issue, {"PAYM-1": issue["updated"]}))
-        self.assertFalse(jira.is_hidden(issue, {"PAYM-1": "other"}))
+        issue = norm(key="PROJ-1")
+        self.assertTrue(jira.is_hidden(issue, {"PROJ-1": issue["updated"]}))
+        self.assertFalse(jira.is_hidden(issue, {"PROJ-1": "other"}))
         self.assertFalse(jira.is_hidden(issue, None))
         cache = jira.fresh_cache()
-        cache["issues"] = {"PAYM-1": issue, "PAYM-2": norm(key="PAYM-2")}
+        cache["issues"] = {"PROJ-1": issue, "PROJ-2": norm(key="PROJ-2")}
         cache["hidden"] = {
-            "PAYM-1": "old", "PAYM-2": cache["issues"]["PAYM-2"]["updated"], "PAYM-3": "x",
+            "PROJ-1": "old", "PROJ-2": cache["issues"]["PROJ-2"]["updated"], "PROJ-3": "x",
         }
-        self.assertEqual(sorted(jira.prune_hidden(cache)), ["PAYM-1", "PAYM-3"])
-        self.assertEqual(list(cache["hidden"]), ["PAYM-2"])
+        self.assertEqual(sorted(jira.prune_hidden(cache)), ["PROJ-1", "PROJ-3"])
+        self.assertEqual(list(cache["hidden"]), ["PROJ-2"])
 
     def test_push_recent_assignee(self):
         cache = jira.fresh_cache()
@@ -144,84 +144,84 @@ class BoardKeepVisibleTests(unittest.TestCase):
         return [c["key"] for col in board["columns"] for c in col["cards"]]
 
     def test_ttl_none_keeps_ghost(self):
-        board = self.board([norm(key="PAYM-1")], ghosts={"PAYM-1": {"at": "x"}})
-        self.assertEqual(self.keys(board), ["PAYM-1"])
+        board = self.board([norm(key="PROJ-1")], ghosts={"PROJ-1": {"at": "x"}})
+        self.assertEqual(self.keys(board), ["PROJ-1"])
 
     def test_expired_ghost_hidden_and_not_counted(self):
-        ghosts = {"PAYM-1": {"at": jira.iso_utc(NOW - 11 * 60)}}
-        issues = [norm(key="PAYM-1"), norm(key="PAYM-2")]
+        ghosts = {"PROJ-1": {"at": jira.iso_utc(NOW - 11 * 60)}}
+        issues = [norm(key="PROJ-1"), norm(key="PROJ-2")]
         board = self.board(issues, ghosts=ghosts, ghost_ttl_mins=10)
-        self.assertEqual(self.keys(board), ["PAYM-2"])
+        self.assertEqual(self.keys(board), ["PROJ-2"])
         self.assertEqual(board["total"], 1)
         self.assertEqual(board["counts"]["progress"], 1)
 
     def test_session_ghost_visible(self):
-        ghosts = {"PAYM-1": {"at": jira.iso_utc(NOW - 99 * 60)}}
+        ghosts = {"PROJ-1": {"at": jira.iso_utc(NOW - 99 * 60)}}
         board = self.board(
-            [norm(key="PAYM-1")], ghosts=ghosts, ghost_ttl_mins=10, ghost_session={"PAYM-1"}
+            [norm(key="PROJ-1")], ghosts=ghosts, ghost_ttl_mins=10, ghost_session={"PROJ-1"}
         )
-        self.assertEqual(self.keys(board), ["PAYM-1"])
+        self.assertEqual(self.keys(board), ["PROJ-1"])
 
     def test_hidden_keys_stamp(self):
-        issue = norm(key="PAYM-1")
-        gone = self.board([issue], hidden_keys={"PAYM-1": issue["updated"]})
-        back = self.board([issue], hidden_keys={"PAYM-1": "older"})
+        issue = norm(key="PROJ-1")
+        gone = self.board([issue], hidden_keys={"PROJ-1": issue["updated"]})
+        back = self.board([issue], hidden_keys={"PROJ-1": "older"})
         self.assertEqual(self.keys(gone), [])
         self.assertEqual(gone["total"], 0)
-        self.assertEqual(self.keys(back), ["PAYM-1"])
+        self.assertEqual(self.keys(back), ["PROJ-1"])
 
 
 class MergeKeepVisibleTests(unittest.TestCase):
     def cached(self):
         cache = jira.fresh_cache()
         cache["issues"] = {
-            "PAYM-1": norm(key="PAYM-1"),
-            "PAYM-2": norm(key="PAYM-2"),
-            "PAYM-3": norm(key="PAYM-3", assignee=person()),
+            "PROJ-1": norm(key="PROJ-1"),
+            "PROJ-2": norm(key="PROJ-2"),
+            "PROJ-3": norm(key="PROJ-3", assignee=person()),
         }
         return cache
 
     def test_full_sync_keeps_session_ghost(self):
         cache = self.cached()
-        cache["ghosts"]["PAYM-3"] = {"reason": "reassigned", "to": "Jane Doe", "at": "x"}
+        cache["ghosts"]["PROJ-3"] = {"reason": "reassigned", "to": "Jane Doe", "at": "x"}
         cache, new = jira.merge_sync(
-            cache, [norm(key="PAYM-1")], dict(ME), "full", NOW, session={"PAYM-3"}
+            cache, [norm(key="PROJ-1")], dict(ME), "full", NOW, session={"PROJ-3"}
         )
-        self.assertIn("PAYM-3", cache["issues"])
-        self.assertEqual(cache["ghosts"]["PAYM-3"]["at"], "x")
-        self.assertNotIn("PAYM-3", new)
+        self.assertIn("PROJ-3", cache["issues"])
+        self.assertEqual(cache["ghosts"]["PROJ-3"]["at"], "x")
+        self.assertNotIn("PROJ-3", new)
 
     def test_full_sync_drops_ghost_without_session_or_ttl(self):
         cache = self.cached()
-        cache["ghosts"]["PAYM-3"] = {"reason": "reassigned", "to": "Jane Doe", "at": "x"}
-        cache, _ = jira.merge_sync(cache, [norm(key="PAYM-1")], dict(ME), "full", NOW)
-        self.assertNotIn("PAYM-3", cache["issues"])
-        self.assertNotIn("PAYM-3", cache["ghosts"])
+        cache["ghosts"]["PROJ-3"] = {"reason": "reassigned", "to": "Jane Doe", "at": "x"}
+        cache, _ = jira.merge_sync(cache, [norm(key="PROJ-1")], dict(ME), "full", NOW)
+        self.assertNotIn("PROJ-3", cache["issues"])
+        self.assertNotIn("PROJ-3", cache["ghosts"])
 
     def test_full_sync_keeps_ghost_inside_ttl(self):
         cache = self.cached()
-        cache["ghosts"]["PAYM-3"] = {"reason": "reassigned", "to": "J", "at": jira.iso_utc(NOW - 60)}
+        cache["ghosts"]["PROJ-3"] = {"reason": "reassigned", "to": "J", "at": jira.iso_utc(NOW - 60)}
         cache, _ = jira.merge_sync(cache, [], dict(ME), "full", NOW, ttl_mins=10)
-        self.assertIn("PAYM-3", cache["issues"])
+        self.assertIn("PROJ-3", cache["issues"])
 
     def test_protected_behaves_like_watched(self):
         cache = self.cached()
-        update = norm(key="PAYM-3", assignee=person("Bob Stone", "712020:bob"))
+        update = norm(key="PROJ-3", assignee=person("Bob Stone", "712020:bob"))
         cache, new = jira.merge_sync(
-            cache, [update], dict(ME), "incremental", NOW, protected={"PAYM-3"}
+            cache, [update], dict(ME), "incremental", NOW, protected={"PROJ-3"}
         )
         self.assertEqual(new, [])
-        self.assertNotIn("PAYM-3", cache["ghosts"])
-        cache, new = jira.merge_sync(cache, [], dict(ME), "full", NOW, protected={"PAYM-3"})
-        self.assertIn("PAYM-3", cache["issues"])
+        self.assertNotIn("PROJ-3", cache["ghosts"])
+        cache, new = jira.merge_sync(cache, [], dict(ME), "full", NOW, protected={"PROJ-3"})
+        self.assertIn("PROJ-3", cache["issues"])
 
     def test_stale_hidden_pruned_after_merge(self):
         cache = self.cached()
         cache["hidden"] = {
-            "PAYM-1": "stale", "PAYM-2": cache["issues"]["PAYM-2"]["updated"],
+            "PROJ-1": "stale", "PROJ-2": cache["issues"]["PROJ-2"]["updated"],
         }
-        cache, _ = jira.merge_sync(cache, [norm(key="PAYM-1")], dict(ME), "incremental", NOW)
-        self.assertEqual(list(cache["hidden"]), ["PAYM-2"])
+        cache, _ = jira.merge_sync(cache, [norm(key="PROJ-1")], dict(ME), "incremental", NOW)
+        self.assertEqual(list(cache["hidden"]), ["PROJ-2"])
 
     def test_done_days_lands_in_jql(self):
         cache = self.cached()
@@ -231,47 +231,47 @@ class MergeKeepVisibleTests(unittest.TestCase):
 
 class ClientTests(unittest.TestCase):
     def setUp(self):
-        self.fake = fake_jira.FakeJira(issues=[fake_jira.raw_issue("PAYM-1")])
+        self.fake = fake_jira.FakeJira(issues=[fake_jira.raw_issue("PROJ-1")])
         self.client = jira.JiraClient(
             "https://jira.test", "me@example.com", "tok", opener=self.fake, now=lambda: NOW
         )
 
     def test_transitions(self):
-        status, raw = self.client.transitions("PAYM-1")
+        status, raw = self.client.transitions("PROJ-1")
         self.assertEqual(status, 200)
         self.assertEqual(len(raw), 9)
         self.assertEqual(self.client.transitions("NOPE-1"), (404, None))
 
     def test_transition_post(self):
-        status, _ = self.client.transition("PAYM-1", "91")
+        status, _ = self.client.transition("PROJ-1", "91")
         self.assertEqual(status, 204)
         self.assertEqual(
             self.fake.calls[-1],
-            ("POST", "/rest/api/2/issue/PAYM-1/transitions", {}, {"transition": {"id": "91"}}),
+            ("POST", "/rest/api/2/issue/PROJ-1/transitions", {}, {"transition": {"id": "91"}}),
         )
         self.assertEqual(self.fake.issues[0]["fields"]["status"]["name"], "In Review")
-        status, data = self.client.transition("PAYM-1", "999")
+        status, data = self.client.transition("PROJ-1", "999")
         self.assertEqual(status, 400)
         self.assertEqual(data["errorMessages"], ["Transition id is not valid"])
 
     def test_assign(self):
-        status, _ = self.client.assign("PAYM-1", None)
+        status, _ = self.client.assign("PROJ-1", None)
         self.assertEqual(status, 204)
         self.assertEqual(
             self.fake.calls[-1],
-            ("PUT", "/rest/api/2/issue/PAYM-1/assignee", {}, {"accountId": None}),
+            ("PUT", "/rest/api/2/issue/PROJ-1/assignee", {}, {"accountId": None}),
         )
         self.assertIsNone(self.fake.issues[0]["fields"]["assignee"])
-        self.assertEqual(self.client.assign("PAYM-1", "712020:other")[0], 204)
-        self.assertEqual(self.client.assign("PAYM-1", "nobody")[0], 400)
+        self.assertEqual(self.client.assign("PROJ-1", "712020:other")[0], 204)
+        self.assertEqual(self.client.assign("PROJ-1", "nobody")[0], 400)
 
     def test_assignable_users(self):
-        status, users = self.client.assignable_users("PAYM-1", "jan")
+        status, users = self.client.assignable_users("PROJ-1", "jan")
         self.assertEqual(status, 200)
         self.assertEqual(
             self.fake.calls[-1][:3],
             ("GET", "/rest/api/2/user/assignable/search",
-             {"issueKey": "PAYM-1", "query": "jan", "maxResults": "20"}),
+             {"issueKey": "PROJ-1", "query": "jan", "maxResults": "20"}),
         )
         self.assertEqual(
             users,

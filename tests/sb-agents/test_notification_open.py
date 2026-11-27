@@ -192,8 +192,8 @@ def opened_urls(pr_url):
 
 
 check("H: github pr url opened",
-      opened_urls("https://github.com/cloudbeds/mfd-core/pull/2674")
-      == ["https://github.com/cloudbeds/mfd-core/pull/2674"])
+      opened_urls("https://github.com/my-org/my-core/pull/2674")
+      == ["https://github.com/my-org/my-core/pull/2674"])
 check("H2: non-github url ignored", opened_urls("https://evil.example/x") == [])
 check("H3: no url → nothing opened", opened_urls(None) == [])
 
@@ -237,11 +237,11 @@ def redirect_argv(links):
         return f.read().splitlines()
 
 
-pr = "https://github.com/cloudbeds/mfd-core/pull/2674"
+pr = "https://github.com/my-org/my-core/pull/2674"
 argv = redirect_argv({"job1234": [{"url": pr, "source": "name"},
                                   {"url": pr + "9", "source": "jira"}]})
 check("I: subtitle names the PR and job",
-      argv[argv.index("-subtitle") + 1] == "mfd-core#2674 · My job", argv)
+      argv[argv.index("-subtitle") + 1] == "my-core#2674 · My job", argv)
 check("I: opener gets the url as 3rd arg",
       argv[argv.index("-execute") + 1].endswith("'job1234' '/tmp/proj' '%s'" % pr),
       argv)

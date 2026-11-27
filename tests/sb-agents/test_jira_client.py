@@ -35,7 +35,7 @@ def make_client(fake, now=NOW):
 
 
 def issues(n):
-    return [fake_jira.raw_issue("PAYM-%d" % i) for i in range(1, n + 1)]
+    return [fake_jira.raw_issue("PROJ-%d" % i) for i in range(1, n + 1)]
 
 
 class RequestTests(unittest.TestCase):
@@ -62,9 +62,9 @@ class RequestTests(unittest.TestCase):
 
     def test_search_pages_until_last(self):
         fake = fake_jira.FakeJira(issues(5), page_size=2)
-        status, found, _ = make_client(fake).search("project = PAYM", "summary", page_size=2)
+        status, found, _ = make_client(fake).search("project = PROJ", "summary", page_size=2)
         self.assertEqual(status, 200)
-        self.assertEqual([i["key"] for i in found], ["PAYM-%d" % i for i in range(1, 6)])
+        self.assertEqual([i["key"] for i in found], ["PROJ-%d" % i for i in range(1, 6)])
         self.assertEqual(len(fake.calls), 3)
         self.assertNotIn("nextPageToken", fake.calls[0][2])
         self.assertEqual(fake.calls[1][2]["nextPageToken"], "p1")
@@ -102,10 +102,10 @@ class RequestTests(unittest.TestCase):
     def test_issue_found_and_missing(self):
         fake = fake_jira.FakeJira(issues(1))
         client = make_client(fake)
-        status, raw = client.issue("PAYM-1", "summary")
-        self.assertEqual((status, raw["key"]), (200, "PAYM-1"))
+        status, raw = client.issue("PROJ-1", "summary")
+        self.assertEqual((status, raw["key"]), (200, "PROJ-1"))
         self.assertEqual(fake.calls[0][2], {"fields": "summary"})
-        status, body = client.issue("PAYM-99", "summary")
+        status, body = client.issue("PROJ-99", "summary")
         self.assertEqual(status, 404)
         self.assertEqual(body["errorMessages"], ["Issue does not exist"])
 
@@ -221,7 +221,7 @@ class PerformSyncTests(unittest.TestCase):
 
     def test_full_sync_happy_path(self):
         fake = fake_jira.FakeJira(
-            [fake_jira.raw_issue("PAYM-1", flagged=True), fake_jira.raw_issue("PAYM-2")]
+            [fake_jira.raw_issue("PROJ-1", flagged=True), fake_jira.raw_issue("PROJ-2")]
         )
         client = make_client(fake)
         result = jira.perform_sync(
@@ -230,9 +230,9 @@ class PerformSyncTests(unittest.TestCase):
         self.assertTrue(result["ok"])
         self.assertIsNone(result["error"])
         self.assertEqual(result["identity"]["accountId"], fake_jira.ME["accountId"])
-        self.assertEqual([i["key"] for i in result["issues"]], ["PAYM-1", "PAYM-2"])
+        self.assertEqual([i["key"] for i in result["issues"]], ["PROJ-1", "PROJ-2"])
         self.assertTrue(result["issues"][0]["flagged"])
-        self.assertEqual(result["issues"][0]["url"], "https://jira.test/browse/PAYM-1")
+        self.assertEqual(result["issues"][0]["url"], "https://jira.test/browse/PROJ-1")
         paths = [c[1] for c in fake.calls]
         self.assertEqual(paths, ["/rest/api/2/myself", "/rest/api/2/search/jql"])
         self.assertIn("customfield_10100", fake.calls[1][2]["fields"])
@@ -250,11 +250,11 @@ class PerformSyncTests(unittest.TestCase):
         cache = jira.fresh_cache()
         cache["identity"] = dict(fake_jira.ME)
         cache["synced_at"] = jira.iso_utc(NOW - 300)
-        cache["issues"] = {"PAYM-1": {"key": "PAYM-1"}}
+        cache["issues"] = {"PROJ-1": {"key": "PROJ-1"}}
         result = jira.perform_sync(make_client(fake), cache, "incremental", self.config, now=NOW)
         self.assertEqual(result["kind"], "incremental")
         self.assertIn("updated >=", fake.calls[0][2]["jql"])
-        self.assertIn("key in (PAYM-1)", fake.calls[0][2]["jql"])
+        self.assertIn("key in (PROJ-1)", fake.calls[0][2]["jql"])
 
     def test_incremental_without_synced_at_becomes_full(self):
         fake = fake_jira.FakeJira(issues(1))
@@ -379,7 +379,7 @@ class PerformSyncTests(unittest.TestCase):
         fake = fake_jira.FakeJira([])
         cache = self._cached_identity()
         cache["synced_at"] = jira.iso_utc(NOW - 300)
-        cache["issues"] = {"PAYM-1": {"key": "PAYM-1"}}
+        cache["issues"] = {"PROJ-1": {"key": "PROJ-1"}}
         result = jira.perform_sync(make_client(fake), cache, "incremental", self.config, now=NOW)
         self.assertTrue(result["ok"])
         self.assertEqual([c[1] for c in fake.calls], ["/rest/api/2/search/jql"])
@@ -394,13 +394,13 @@ class PerformSyncTests(unittest.TestCase):
                 cache["identity"] = dict(fake_jira.ME)
                 cache["synced_at"] = jira.iso_utc(NOW - 3600)
                 cache["issues"] = {
-                    "PAYM-1": jira.normalize_issue(
-                        fake_jira.raw_issue("PAYM-1"), None, "https://jira.test", NOW
+                    "PROJ-1": jira.normalize_issue(
+                        fake_jira.raw_issue("PROJ-1"), None, "https://jira.test", NOW
                     )
                 }
                 result = jira.perform_sync(make_client(fake), cache, "full", self.config, now=NOW)
                 cache, new_ghosts, summary = jira.apply_sync_result(cache, result, NOW)
-        self.assertIn("PAYM-1", cache["issues"])
+        self.assertIn("PROJ-1", cache["issues"])
         self.assertEqual(cache["ghosts"], {})
         self.assertEqual(new_ghosts, [])
         self.assertEqual(cache["error"]["kind"], "auth")
@@ -410,47 +410,47 @@ class PerformSyncTests(unittest.TestCase):
 class WriteTests(unittest.TestCase):
     def test_set_description_puts_exact_body(self):
         fake = fake_jira.FakeJira(issues(1))
-        status, data = make_client(fake).set_description("PAYM-1", "new")
+        status, data = make_client(fake).set_description("PROJ-1", "new")
         self.assertEqual(status, 204)
         self.assertEqual(
             fake.calls[-1],
-            ("PUT", "/rest/api/2/issue/PAYM-1", {}, {"fields": {"description": "new"}}),
+            ("PUT", "/rest/api/2/issue/PROJ-1", {}, {"fields": {"description": "new"}}),
         )
         self.assertEqual(fake.issues[0]["fields"]["description"], "new")
 
     def test_set_description_error_returns_status_without_raising(self):
         fake = fake_jira.FakeJira(issues(1))
         fake.fail_next(400, {"errorMessages": ["nope"], "errors": {}})
-        status, data = make_client(fake).set_description("PAYM-1", "x")
+        status, data = make_client(fake).set_description("PROJ-1", "x")
         self.assertEqual((status, data["errorMessages"]), (400, ["nope"]))
 
     def test_editmeta_returns_fields_and_update_fields_puts_body(self):
         fake = fake_jira.FakeJira(issues(1))
         client = make_client(fake)
-        status, fields = client.editmeta("PAYM-1")
+        status, fields = client.editmeta("PROJ-1")
         self.assertEqual(status, 200)
         self.assertIn("customfield_12525", fields)
-        self.assertEqual(fake.calls[-1][:2], ("GET", "/rest/api/2/issue/PAYM-1/editmeta"))
+        self.assertEqual(fake.calls[-1][:2], ("GET", "/rest/api/2/issue/PROJ-1/editmeta"))
         body = {"fields": {"customfield_12525": {"id": "13451"}},
                 "update": {"labels": [{"add": "x"}]}}
-        status, _ = client.update_fields("PAYM-1", body)
+        status, _ = client.update_fields("PROJ-1", body)
         self.assertEqual(status, 204)
-        self.assertEqual(fake.calls[-1], ("PUT", "/rest/api/2/issue/PAYM-1", {}, body))
+        self.assertEqual(fake.calls[-1], ("PUT", "/rest/api/2/issue/PROJ-1", {}, body))
         self.assertEqual(fake.issues[0]["fields"]["labels"], ["x"])
-        status, data = client.update_fields("PAYM-1", {"fields": {"customfield_12525": {"id": "1"}}})
+        status, data = client.update_fields("PROJ-1", {"fields": {"customfield_12525": {"id": "1"}}})
         self.assertEqual(status, 400)
         self.assertIn("customfield_12525", data["errors"])
 
     def test_comments_query_and_newest_last(self):
         fake = fake_jira.FakeJira(
             issues(1),
-            comments={"PAYM-1": [fake_jira.raw_comment(i, "c%d" % i) for i in range(1, 31)]},
+            comments={"PROJ-1": [fake_jira.raw_comment(i, "c%d" % i) for i in range(1, 31)]},
         )
-        status, items = make_client(fake).comments("PAYM-1")
+        status, items = make_client(fake).comments("PROJ-1")
         self.assertEqual(status, 200)
         self.assertEqual(
             fake.calls[-1][:3],
-            ("GET", "/rest/api/2/issue/PAYM-1/comment",
+            ("GET", "/rest/api/2/issue/PROJ-1/comment",
              {"orderBy": "-created", "maxResults": "25"}),
         )
         self.assertEqual(len(items), 25)
@@ -462,18 +462,18 @@ class WriteTests(unittest.TestCase):
 
     def test_add_comment_posts_exact_body_and_normalises(self):
         fake = fake_jira.FakeJira(issues(1))
-        status, item = make_client(fake).add_comment("PAYM-1", "hi")
+        status, item = make_client(fake).add_comment("PROJ-1", "hi")
         self.assertEqual(status, 201)
         self.assertEqual(
             fake.calls[-1],
-            ("POST", "/rest/api/2/issue/PAYM-1/comment", {}, {"body": "hi"}),
+            ("POST", "/rest/api/2/issue/PROJ-1/comment", {}, {"body": "hi"}),
         )
         self.assertEqual((item["id"], item["body"]), ("1000", "hi"))
         self.assertEqual(item["author"]["displayName"], "Test User")
 
     def test_add_comment_error_returns_raw_data(self):
         fake = fake_jira.FakeJira(issues(1))
-        status, data = make_client(fake).add_comment("PAYM-1", " ")
+        status, data = make_client(fake).add_comment("PROJ-1", " ")
         self.assertEqual(status, 400)
         self.assertEqual(data["errorMessages"], ["Comment body can not be empty"])
 

@@ -43,12 +43,12 @@ def tearDownModule():
     _tmp_cache_dir.cleanup()
 
 
-def gh_item(number, title, created, repo="mfd", author="alice", draft=False):
+def gh_item(number, title, created, repo="mod", author="alice", draft=False):
     return {
         "number": number,
         "title": title,
-        "url": f"https://github.com/cloudbeds/{repo}/pull/{number}",
-        "repository": {"name": repo, "nameWithOwner": f"cloudbeds/{repo}"},
+        "url": f"https://github.com/my-org/{repo}/pull/{number}",
+        "repository": {"name": repo, "nameWithOwner": f"my-org/{repo}"},
         "isDraft": draft,
         "createdAt": created,
         "updatedAt": created,
@@ -60,7 +60,7 @@ def completed(returncode=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], returncode, stdout, stderr)
 
 
-def make_pr(number, repo="mfd", title="Fix thing", created="2026-01-01T00:00:00Z",
+def make_pr(number, repo="mod", title="Fix thing", created="2026-01-01T00:00:00Z",
             author="alice", draft=False, kind="mine"):
     return dash.normalize_prs(
         [gh_item(number, title, created, repo, author, draft)], kind
@@ -150,14 +150,14 @@ class FetchTests(unittest.TestCase):
     def test_fetch_normalizes_and_sorts_newest_first(self):
         data = [
             gh_item(1, "old", "2026-01-01T00:00:00Z", author="bob"),
-            gh_item(2, "new", "2026-03-01T00:00:00Z", repo="mfd-core", draft=True),
+            gh_item(2, "new", "2026-03-01T00:00:00Z", repo="my-core", draft=True),
         ]
         runner = mock.Mock(return_value=completed(0, json.dumps(data)))
         prs, err = dash.fetch_prs("mine", runner=runner)
         self.assertEqual(err, "")
         self.assertEqual([p["number"] for p in prs], [2, 1])
-        self.assertEqual(prs[0]["repo_short"], "mfd-core")
-        self.assertEqual(prs[0]["repo"], "cloudbeds/mfd-core")
+        self.assertEqual(prs[0]["repo_short"], "my-core")
+        self.assertEqual(prs[0]["repo"], "my-org/my-core")
         self.assertIs(prs[0]["is_draft"], True)
         self.assertEqual(prs[1]["author"], "bob")
         self.assertIs(prs[1]["is_draft"], False)
@@ -184,7 +184,7 @@ class FetchTests(unittest.TestCase):
 class BuildRowsTests(unittest.TestCase):
     def setUp(self):
         self.mine = [make_pr(756, title="Add tabs"), make_pr(12, title="Other")]
-        self.review = [make_pr(99, repo="mfd-core", title="Review me")]
+        self.review = [make_pr(99, repo="my-core", title="Review me")]
         self.assigned = [make_pr(50, title="Issue", kind="assigned")]
         self.involves = [make_pr(70, title="Wide"), make_pr(756, title="Add tabs")]
         self.all = prs_of(mine=self.mine, assigned=self.assigned,
@@ -436,7 +436,7 @@ class BackgroundFetchTests(unittest.TestCase):
 
     def test_prune_after_success_only(self):
         d = self.d
-        gone = "https://github.com/cloudbeds/mfd/pull/999"
+        gone = "https://github.com/my-org/mod/pull/999"
         live = make_pr(1)["url"]
         d.pr_pinned, d.pr_current = [live, gone], [gone]
         dash.write_pr_pins(d.jobs_dir, d.pr_pinned, d.pr_current)
@@ -459,17 +459,17 @@ class BackgroundFetchTests(unittest.TestCase):
 
     def test_slack_error_alone_still_applies_and_caches(self):
         d = self.d
-        url = "https://github.com/cloudbeds/mfd/pull/77"
+        url = "https://github.com/my-org/mod/pull/77"
 
         def fake_sync(store, *args, **kw):
             store["requests"][url] = {
-                "channel": "payments_devs", "ts": f"{time.time():.6f}",
+                "channel": "team_devs", "ts": f"{time.time():.6f}",
                 "permalink": "", "requested_by": ""}
             return "missing_scope"
 
         with mock.patch.object(dash, "fetch_prs", side_effect=self._fake_fetch), \
                 mock.patch.object(dash, "review_channel_config",
-                                  return_value=(["payments_devs"], "UME")), \
+                                  return_value=(["team_devs"], "UME")), \
                 mock.patch.object(dash, "slack_token", return_value=("t", "")), \
                 mock.patch.object(dash, "sync_slack_requests", side_effect=fake_sync), \
                 mock.patch.object(dash, "refresh_slack_pr_state",
@@ -524,10 +524,10 @@ class EnvFileTests(unittest.TestCase):
 
     def test_review_channel_config_from_file(self):
         channels, user = self._config(
-            "CB_AGENTS_REVIEW_CHANNELS=#payments_devs, squad_payment_processing\n"
+            "CB_AGENTS_REVIEW_CHANNELS=#team_devs, squad_payment_processing\n"
             "slack_user_id=U123\n"
         )
-        self.assertEqual(channels, ["payments_devs", "squad_payment_processing"])
+        self.assertEqual(channels, ["team_devs", "squad_payment_processing"])
         self.assertEqual(user, "U123")
 
     def test_environ_overrides_file(self):
@@ -543,7 +543,7 @@ class EnvFileTests(unittest.TestCase):
 
 
 REVIEW_POST = (
-    ":point_right: *PR link* <https://github.com/cloudbeds/mfd-payments/pull/123>\n"
+    ":point_right: *PR link* <https://github.com/my-org/my-payments/pull/123>\n"
     ":mag_right: *Reviewers*<@U111>, <@U222>\n"
     ":technologist: *Requested by* <@U333>\n"
     ":noted: *Additional info* please look"
@@ -553,8 +553,8 @@ REVIEW_POST = (
 class ParseReviewRequestTests(unittest.TestCase):
     def test_skill_format(self):
         self.assertEqual(dash.parse_review_request(REVIEW_POST), {
-            "url": "https://github.com/cloudbeds/mfd-payments/pull/123",
-            "owner": "cloudbeds", "repo": "mfd-payments", "number": 123,
+            "url": "https://github.com/my-org/my-payments/pull/123",
+            "owner": "my-org", "repo": "my-payments", "number": 123,
             "reviewers": ["U111", "U222"], "requested_by": "U333",
         })
 
@@ -582,8 +582,8 @@ class ParseReviewRequestTests(unittest.TestCase):
 NOW = datetime.datetime(2026, 3, 20, 12, 0, tzinfo=datetime.timezone.utc)
 NOW_TS = NOW.timestamp()
 CHAN_ID = "G01ED169CQY"
-PR1 = "https://github.com/cloudbeds/mfd-core/pull/2674"
-PR2 = "https://github.com/cloudbeds/mfd-payments/pull/2"
+PR1 = "https://github.com/my-org/my-core/pull/2674"
+PR2 = "https://github.com/my-org/my-payments/pull/2"
 
 
 def post_text(url, reviewers):
@@ -611,9 +611,9 @@ class FakeSlack:
             "auth.test": [{"ok": True, "user_id": "UME", "team_id": "E1",
                            "enterprise_id": "E1", "url": "https://x/"}],
             "auth.teams.list": [{"ok": True, "teams": [
-                {"id": "T1", "name": "Cloudbeds Workspace"}]}],
+                {"id": "T1", "name": "Example Workspace"}]}],
             "users.conversations": [{"ok": True, "channels": [
-                {"id": CHAN_ID, "name": "payments_devs", "is_private": True}],
+                {"id": CHAN_ID, "name": "team_devs", "is_private": True}],
                 "response_metadata": {"next_cursor": ""}}],
             "conversations.history": [history_page([])],
         }
@@ -748,8 +748,8 @@ class SlackSigninHelperTests(unittest.TestCase):
 
 class SlackWhoamiTests(unittest.TestCase):
     def test_ok(self):
-        api = mock.Mock(return_value={"ok": True, "user": "andrew", "team": "Cloudbeds"})
-        self.assertEqual(dash.slack_whoami("tok", api), ("@andrew (Cloudbeds)", ""))
+        api = mock.Mock(return_value={"ok": True, "user": "sam", "team": "Example"})
+        self.assertEqual(dash.slack_whoami("tok", api), ("@sam (Example)", ""))
         api.assert_called_once_with("auth.test", {}, "tok")
 
     def test_slack_error(self):
@@ -839,16 +839,16 @@ class ReviewStoreTests(unittest.TestCase):
         self.assertEqual(dash.load_review_store(self.path)["threads"], {})
 
     def test_legacy_store_resets_last_ts_for_backfill(self):
-        channels = {"payments_devs": {"id": CHAN_ID, "last_ts": "1700000000.000000"}}
+        channels = {"team_devs": {"id": CHAN_ID, "last_ts": "1700000000.000000"}}
         legacy = {"version": 1, "identity": {}, "channels": channels,
                   "requests": {}, "prs": {}}
         self.path.write_text(json.dumps(legacy))
         loaded = dash.load_review_store(self.path)
-        self.assertEqual(loaded["channels"]["payments_devs"]["last_ts"], "")
+        self.assertEqual(loaded["channels"]["team_devs"]["last_ts"], "")
         self.path.write_text(json.dumps({**legacy, "threads": {}}))
         loaded = dash.load_review_store(self.path)
         self.assertEqual(
-            loaded["channels"]["payments_devs"]["last_ts"], "1700000000.000000")
+            loaded["channels"]["team_devs"]["last_ts"], "1700000000.000000")
 
     def test_missing_and_corrupt_give_fresh_store(self):
         self.assertEqual(dash.load_review_store(self.path), dash.fresh_review_store())
@@ -863,7 +863,7 @@ class ReviewStoreTests(unittest.TestCase):
 
 
 class SlackSyncTests(unittest.TestCase):
-    def _sync(self, api, store=None, channels=("payments_devs",), user_id="", now=NOW):
+    def _sync(self, api, store=None, channels=("team_devs",), user_id="", now=NOW):
         store = store if store is not None else dash.fresh_review_store()
         err = dash.sync_slack_requests(
             store, list(channels), "tok", user_id, now, api_get=api)
@@ -878,7 +878,7 @@ class SlackSyncTests(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertEqual(list(store["requests"]), [PR1])
         req = store["requests"][PR1]
-        self.assertEqual(req["channel"], "payments_devs")
+        self.assertEqual(req["channel"], "team_devs")
         self.assertEqual(req["requested_by"], "UREQ")
         ts = req["ts"]
         self.assertEqual(
@@ -899,7 +899,7 @@ class SlackSyncTests(unittest.TestCase):
         self.assertIs(store["threads"][PR2]["is_request"], False)
         for url, msg in ((PR1, request), (PR2, plain)):
             thread = store["threads"][url]
-            self.assertEqual(thread["channel"], "payments_devs")
+            self.assertEqual(thread["channel"], "team_devs")
             self.assertEqual(
                 thread["permalink"],
                 f"https://cloudbeds.slack.com/archives/{CHAN_ID}"
@@ -933,7 +933,7 @@ class SlackSyncTests(unittest.TestCase):
         api = FakeSlack()
         store, _ = self._sync(api)
         self.assertEqual(store["identity"], {"user_id": "UME", "team_id": "T1"})
-        self.assertEqual(store["channels"]["payments_devs"]["id"], CHAN_ID)
+        self.assertEqual(store["channels"]["team_devs"]["id"], CHAN_ID)
         first = list(api.methods())
         self.assertEqual(first.count("auth.test"), 1)
         api.calls.clear()
@@ -976,7 +976,7 @@ class SlackSyncTests(unittest.TestCase):
         self.assertEqual(
             api.params("conversations.history")[0]["oldest"],
             f"{NOW_TS - 10 * 86400:.6f}")
-        self.assertEqual(store["channels"]["payments_devs"]["last_ts"], msg["ts"])
+        self.assertEqual(store["channels"]["team_devs"]["last_ts"], msg["ts"])
         self.assertEqual(store["requests"], {})
         api.calls.clear()
         self._sync(api, store)
@@ -993,7 +993,7 @@ class SlackSyncTests(unittest.TestCase):
         self.assertNotIn("cursor", pages[0])
         self.assertEqual(pages[1]["cursor"], "CUR1")
         self.assertEqual(sorted(store["requests"]), sorted([PR1, PR2]))
-        self.assertEqual(store["channels"]["payments_devs"]["last_ts"], newer["ts"])
+        self.assertEqual(store["channels"]["team_devs"]["last_ts"], newer["ts"])
 
     def test_page_cap_does_not_advance_last_ts(self):
         # More pages than SLACK_HISTORY_MAX_PAGES: the sync stops early, so
@@ -1007,7 +1007,7 @@ class SlackSyncTests(unittest.TestCase):
         self.assertEqual(err, "")
         self.assertEqual(len(api.params("conversations.history")),
                          dash.SLACK_HISTORY_MAX_PAGES)
-        self.assertEqual(store["channels"]["payments_devs"]["last_ts"], "")
+        self.assertEqual(store["channels"]["team_devs"]["last_ts"], "")
         self.assertIn(PR1, store["requests"])
 
     def test_error_mid_pagination_does_not_advance(self):
@@ -1016,7 +1016,7 @@ class SlackSyncTests(unittest.TestCase):
             {"ok": False, "error": "ratelimited"}]})
         store, err = self._sync(api)
         self.assertEqual(err, "ratelimited")
-        self.assertEqual(store["channels"]["payments_devs"]["last_ts"], "")
+        self.assertEqual(store["channels"]["team_devs"]["last_ts"], "")
 
     def test_newest_ts_wins_per_url(self):
         old = history_msg(PR1, ["UME"], age_days=5)
@@ -1056,7 +1056,7 @@ def tracked_store(*urls):
     store = dash.fresh_review_store()
     for url in urls:
         store["requests"][url] = {
-            "channel": "payments_devs", "ts": f"{NOW_TS - 86400:.6f}",
+            "channel": "team_devs", "ts": f"{NOW_TS - 86400:.6f}",
             "permalink": "https://cloudbeds.slack.com/archives/G/p1",
             "requested_by": "UREQ"}
     return store
@@ -1073,7 +1073,7 @@ class SlackPrStateTests(unittest.TestCase):
         return runner
 
     def test_url_in_gh_results_needs_no_graphql(self):
-        item = {**make_pr(2674, repo="mfd-core", title="From search", author="al"),
+        item = {**make_pr(2674, repo="my-core", title="From search", author="al"),
                 "kind": "review"}
         store = tracked_store(PR1)
         runner = self._runner()
@@ -1115,7 +1115,7 @@ class SlackPrStateTests(unittest.TestCase):
         dash.refresh_slack_pr_state(store, prs_of(), NOW, failing)
         items = dash.slack_assigned_items(store)
         self.assertEqual(len(items), 1)
-        self.assertIn("#payments_devs", items[0]["title"])
+        self.assertIn("#team_devs", items[0]["title"])
         self.assertEqual(store["prs"][PR1]["state"], "UNKNOWN")
         ok = self._runner(graphql_result([gql_pr(PR1)]))
         dash.refresh_slack_pr_state(store, prs_of(), NOW, ok)
@@ -1138,8 +1138,8 @@ class SlackPrStateTests(unittest.TestCase):
         self.assertEqual(
             (item["repo"], item["repo_short"], item["number"], item["via"],
              item["slack_channel"], item["id"]),
-            ("cloudbeds/mfd-core", "mfd-core", 2674, "slack",
-             "payments_devs", PR1))
+            ("my-org/my-core", "my-core", 2674, "slack",
+             "team_devs", PR1))
 
 
 class MergeAndFetchAllTests(unittest.TestCase):
@@ -1183,7 +1183,7 @@ class MergeAndFetchAllTests(unittest.TestCase):
         dash.save_review_store(store)
         with mock.patch.object(dash, "fetch_prs", return_value=([], "")), \
                 mock.patch.object(dash, "review_channel_config",
-                                  return_value=(["payments_devs"], "UME")), \
+                                  return_value=(["team_devs"], "UME")), \
                 mock.patch.object(dash, "slack_token", return_value=("t", "")), \
                 mock.patch.object(dash, "sync_slack_requests",
                                   return_value="missing_scope"), \
@@ -1202,7 +1202,7 @@ class MergeAndFetchAllTests(unittest.TestCase):
         dash.save_review_store(store)
         with mock.patch.object(dash, "fetch_prs", return_value=([], "")), \
                 mock.patch.object(dash, "review_channel_config",
-                                  return_value=(["payments_devs"], "")), \
+                                  return_value=(["team_devs"], "")), \
                 mock.patch.object(dash, "slack_token",
                                   return_value=("", dash.SLACK_NO_TOKEN)), \
                 mock.patch.object(dash, "sync_slack_requests") as sync, \
@@ -1236,7 +1236,7 @@ class MergeAndFetchAllTests(unittest.TestCase):
 
     def _fetch_with_old_thread(self, fetch_prs):
         url1 = make_pr(1)["url"]
-        thread = {"channel": "payments_devs", "ts": f"{time_now() - 11 * 86400:.6f}",
+        thread = {"channel": "team_devs", "ts": f"{time_now() - 11 * 86400:.6f}",
                   "permalink": "https://cloudbeds.slack.com/archives/G/p2",
                   "is_request": True}
 
@@ -1246,7 +1246,7 @@ class MergeAndFetchAllTests(unittest.TestCase):
         with mock.patch.object(dash, "fetch_prs", side_effect=fetch_prs), \
                 mock.patch.object(dash, "_graphql_pr_states", return_value=None), \
                 mock.patch.object(dash, "review_channel_config",
-                                  return_value=(["payments_devs"], "UME")), \
+                                  return_value=(["team_devs"], "UME")), \
                 mock.patch.object(dash, "slack_token", return_value=("t", "")), \
                 mock.patch.object(dash, "sync_slack_requests", side_effect=sync), \
                 mock.patch.object(dash, "refresh_slack_pr_state"):
@@ -1495,7 +1495,7 @@ class AttachThreadsTests(unittest.TestCase):
         url1, url2 = prs["mine"][0]["url"], prs["review"][0]["url"]
         store = tracked_store(url2)
         store["threads"][url1] = {
-            "channel": "payments_devs", "ts": "111.000000",
+            "channel": "team_devs", "ts": "111.000000",
             "permalink": "https://cloudbeds.slack.com/archives/G/p111000000",
             "is_request": False}
         dash.attach_slack_threads(prs, store)
@@ -1503,7 +1503,7 @@ class AttachThreadsTests(unittest.TestCase):
             (prs["mine"][0]["slack_permalink"], prs["mine"][0]["slack_channel"],
              prs["mine"][0]["slack_ts"]),
             ("https://cloudbeds.slack.com/archives/G/p111000000",
-             "payments_devs", "111.000000"))
+             "team_devs", "111.000000"))
         self.assertEqual(prs["review"][0]["slack_permalink"],
                          "https://cloudbeds.slack.com/archives/G/p1")
         self.assertNotIn("slack_permalink", prs["involves"][0])
@@ -1523,10 +1523,10 @@ class HelperTests(unittest.TestCase):
         pr = make_pr(12079, title="x" * 100)
         name = dash.review_job_name(pr)
         self.assertLessEqual(len(name), 60)
-        self.assertTrue(name.startswith("Review mfd#12079: "))
+        self.assertTrue(name.startswith("Review mod#12079: "))
         self.assertEqual(
             dash.review_job_prompt("review-pr", pr),
-            "/review-pr https://github.com/cloudbeds/mfd/pull/12079",
+            "/review-pr https://github.com/my-org/mod/pull/12079",
         )
 
     def test_open_urls_platform_command(self):
@@ -1706,7 +1706,7 @@ class PrActionTests(unittest.TestCase):
     def setUp(self):
         self.d = make_dash(dash.TAB_PRS)
         self.mine = [make_pr(1, title="A"), make_pr(2, title="B")]
-        self.review = [make_pr(3, repo="mfd-core", title="C")]
+        self.review = [make_pr(3, repo="my-core", title="C")]
         self.d.prs = prs_of(mine=self.mine, review=self.review)
         self.d.rows = dash.build_pr_rows(self.d.prs)
         self.launched = []
