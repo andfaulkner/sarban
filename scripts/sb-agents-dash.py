@@ -92,6 +92,14 @@ _awake_spec = importlib.util.spec_from_file_location(
 _awake = importlib.util.module_from_spec(_awake_spec)
 _awake_spec.loader.exec_module(_awake)
 
+# Side panel (docs/todos/todo-agents-job-panel.md): curses-free tmux backend.
+# Every panel code path is skipped unless the dashboard runs in the host.
+_panel_spec = importlib.util.spec_from_file_location(
+    "sb_agents_panel", SCRIPT_DIR / "sb-agents-panel.py"
+)
+_panel = importlib.util.module_from_spec(_panel_spec)
+_panel_spec.loader.exec_module(_panel)
+
 # ── Constants ──────────────────────────────────────────────────────────────
 
 DEVIN_BIN = _helper.DEVIN_BIN
@@ -8465,9 +8473,153 @@ def job_action_entries(row, n_selected):
     return entries
 
 
-def global_action_entries(tab, all_projects):
+# ── Side panel (docs/todos/todo-agents-job-panel.md) ─────────────────────
+
+PANEL_POLL_SECS = 2.0          # safety-net re-query while a panel is open
+PANEL_WIDTH_SAVE_DELAY = 0.4   # debounce before a moved divider is saved
+PANEL_RESIZE_STEP = 4          # columns per "Panel wider / narrower"
+OPEN_MODE_PANEL = "panel"
+OPEN_MODE_FULL = "full"
+OPEN_MODES = (OPEN_MODE_PANEL, OPEN_MODE_FULL)
+PANEL_SPLIT_COLS = _panel.MIN_DASH_COLS + 1 + _panel.MIN_PANEL_COLS
+PANEL_NARROW_MSG = (
+    f"Window too narrow for the side panel (needs {PANEL_SPLIT_COLS} columns)"
+    " — opened full screen"
+)
+_FOCUS_REPORTS = ((27, 91, 73), (27, 91, 79))  # ESC[I gained, ESC[O lost
+_PASTE_START = (27, 91, 50, 48, 48, 126)       # ESC[200~
+
+
+def split_focus_reports(codes):
+    """Take terminal focus reports (ESC[I / ESC[O) out of the codes read
+    after an ESC, so they never act as a lone Esc or get typed into a field.
+
+    `codes` are the getch codes that followed the ESC. Returns
+    (esc, rest, n): n reports were removed; when `esc` is True an ESC is
+    still there and `rest` are its trailing codes (the caller carries on as
+    if only those had arrived); when False, `rest` are plain keys that
+    followed the reports (empty when the burst held nothing else). A
+    bracketed paste is data and is returned untouched."""
+    full = [27, *codes]
+    if tuple(full[:len(_PASTE_START)]) == _PASTE_START:
+        return True, list(codes), 0
+    out, n, i = [], 0, 0
+    while i < len(full):
+        if tuple(full[i:i + 3]) in _FOCUS_REPORTS:
+            n += 1
+            i += 3
+            continue
+        out.append(full[i])
+        i += 1
+    if not n:
+        return True, list(codes), 0
+    if out and out[0] == 27:
+        return True, out[1:], n
+    return False, out, n
+
+
+def reveal_ancestors(rows, jid):
+    """From rows built with every chain, group and section expanded: the
+    chain names and group / section ids that fold job `jid` away, as
+    (chains, group_ids). (None, None) when `jid` is not in `rows`."""
+    idx = next(
+        (i for i, r in enumerate(rows)
+         if r.get("id") == jid and r.get("kind") in JOB_ROW_KINDS),
+        None,
+    )
+    if idx is None:
+        return None, None
+    chains, gids = set(), set()
+    level = rows[idx].get("indent", 0)
+    for r in reversed(rows[:idx]):
+        kind = r.get("kind")
+        if kind == ROW_GROUP_HEADER:
+            # Sections are top level: the first one above holds the job.
+            if r.get("collapsible") and r.get("group_id"):
+                gids.add(r["group_id"])
+            break
+        if kind in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER) and r.get("indent", 0) < level:
+            if kind == ROW_CHAIN_HEADER:
+                chains.add(r["name"])
+            elif r.get("group_id"):
+                gids.add(r["group_id"])
+            level = r.get("indent", 0)
+    return chains, gids
+
+
+def load_open_mode(prefs=None):
+    prefs = _load_dash_prefs() if prefs is None else prefs
+    mode = prefs.get("open_mode")
+    return mode if mode in OPEN_MODES else OPEN_MODE_PANEL
+
+
+def load_panel_shift_tab(prefs=None):
+    prefs = _load_dash_prefs() if prefs is None else prefs
+    val = prefs.get("panel_shift_tab", True)
+    return val if isinstance(val, bool) else True
+
+
+def panel_switch_keys(shift_tab=True):
+    return "Shift-Tab / Ctrl-Shift-← →" if shift_tab else "Ctrl-Shift-← / →"
+
+
+def panel_menu_entries(shift_tab=True):
+    """Global-menu entries (label, key, method, args) while a panel is open."""
+    return [
+        ("Switch panel", panel_switch_keys(shift_tab), "_action_panel_switch", ()),
+        ("Full screen / back to side panel", "Ctrl-Shift-↑ / ↓",
+         "_action_panel_zoom", ()),
+        ("Find the open job", "o", "_action_find_open_job", ()),
+        ("Close panel", "← on its row", "_action_close_panel", ()),
+        ("Panel wider", "Alt-Shift-←", "_action_panel_resize", (PANEL_RESIZE_STEP,)),
+        ("Panel narrower", "Alt-Shift-→", "_action_panel_resize",
+         (-PANEL_RESIZE_STEP,)),
+        ("Reset panel width", "double-click divider", "_action_panel_reset_width", ()),
+    ]
+
+
+def panel_job_entries(open_mode=OPEN_MODE_PANEL, is_open=False):
+    """Job Actions-menu entries for opening a job in the host: the key that
+    does each one by default, or what they do on the job already open."""
+    if is_open:
+        return [
+            ("Go to the side panel", "Enter", "_action_open_panel", ()),
+            ("Full screen / back to side panel", "O", "_action_open_full", ()),
+            ("Close the side panel", "←", "_action_close_panel", ()),
+        ]
+    full = open_mode == OPEN_MODE_FULL
+    return [
+        ("Open in side panel", "" if full else "Enter", "_action_open_panel", ()),
+        ("Open full screen", "Enter / O" if full else "O", "_action_open_full", ()),
+    ]
+
+
+def with_panel_job_entries(entries, open_mode=OPEN_MODE_PANEL, is_open=False):
+    """A job row's Actions-menu entries inside the host: the plain "Open in
+    Claude" / "Resume Devin session" entry (method _enter_job) is replaced by
+    the side panel / full screen pair from panel_job_entries."""
+    at = next((i for i, e in enumerate(entries) if e[2] == "_enter_job"), 0)
+    rest = [e for e in entries if e[2] != "_enter_job"]
+    return [*rest[:at], *panel_job_entries(open_mode, is_open), *rest[at:]]
+
+
+def global_action_entries(tab, all_projects, panel=None):
     """Entries (label, key, method, args) for the right-click menu on empty
-    space: only actions that belong to no job, PR, ticket or container."""
+    space: only actions that belong to no job, PR, ticket or container.
+    `panel` is None, or {"shift_tab": bool} while a side panel is open: its
+    entries then come just before Settings, on every tab."""
+    entries = _global_tab_entries(tab, all_projects)
+    if panel is None:
+        return entries
+    at = next(
+        (i for i, e in enumerate(entries) if e[2] == "_action_settings"),
+        len(entries),
+    )
+    return [*entries[:at], *panel_menu_entries(panel.get("shift_tab", True)),
+            *entries[at:]]
+
+
+def _global_tab_entries(tab, all_projects):
     tail = [("Help", "?", "_show_help", ())]
     settings = ("Settings", "S", "_action_settings", ())
     if tab == TAB_JIRA:
@@ -8751,9 +8903,28 @@ class Dashboard:
     active = ()
     active_set = frozenset()
     pr_active = ()
+    # Side panel state (docs/todos/todo-agents-job-panel.md). Class defaults
+    # so fixtures built with __new__ behave as outside the host.
+    panel_hosted = False      # running in the tmux host's dashboard pane
+    panel_job = None          # id (or devin:latest… token) open in the panel
+    panel_pane = None         # its tmux pane id
+    panel_active = False      # the job pane is the active one
+    panel_zoomed = False      # the window is zoomed (one pane shown)
+    open_mode = OPEN_MODE_PANEL
+    panel_shift_tab = True
+    _panel_dirty = False      # a focus report / resize asked for a re-query
+    _panel_last_poll = 0.0
+    _panel_width_due = None   # monotonic time the moved divider is saved
+    _panel_cols = 0           # last seen panel width, and the window's
+    _panel_window_cols = 0
+    _panel_auto_zoomed = False  # zoomed by us because the window is narrow
+    _panel_title = ""
+    _panel_title_reload = None
+    _panel_devin_before = frozenset()
+    _panel_open_pending = ""  # --open <id>, opened after the first draw
 
     def __init__(self, stdscr, paths, resume_file=None, select_id="",
-                 tab=TAB_JOBS):
+                 tab=TAB_JOBS, open_id=""):
         self.scr = stdscr
         self.tab = TAB_JOBS
         self._tab_state = {}
@@ -8830,6 +9001,7 @@ class Dashboard:
         self._enable_mouse()
         _disable_tty_extensions()
         self._enable_bracketed_paste()
+        self._init_panel(open_id)
         self._start_awake_first_run()
 
         self._init_jira()
@@ -8918,6 +9090,18 @@ class Dashboard:
     def _disable_bracketed_paste(self):
         sys.stdout.write("\x1b[?2004l")
         sys.stdout.flush()
+
+    def _enable_focus_reports(self):
+        """Ask for ESC[I / ESC[O focus reports: inside the host they say the
+        other pane (or the terminal window) took or gave back the focus."""
+        if getattr(self, "panel_hosted", False):
+            sys.stdout.write("\x1b[?1004h")
+            sys.stdout.flush()
+
+    def _disable_focus_reports(self):
+        if getattr(self, "panel_hosted", False):
+            sys.stdout.write("\x1b[?1004l")
+            sys.stdout.flush()
 
     def _push_kitty_keys(self):
         # iTerm2 ≥3.5 (and kitty/ghostty/wezterm) only tell Shift-Enter apart
@@ -12364,10 +12548,19 @@ class Dashboard:
 
     def _confirm_quit(self):
         """False to leave the main loop, True to keep the dashboard open."""
+        panel_open = getattr(self, "panel_job", None)
+        title = (
+            "Quit the dashboard? The side panel closes too." if panel_open
+            else "Quit the dashboard?"
+        )
         try:
-            return not self._confirm("Quit the dashboard?", [])
+            quit_ = self._confirm(title, [])
         except KeyboardInterrupt:
             return True  # Ctrl-C inside the prompt cancels it, like Esc
+        if quit_ and panel_open:
+            _panel.close_panel()
+            Dashboard._panel_reset(self)
+        return not quit_
 
     def _handle_jira_key(self, ch):
         h, w = self.scr.getmaxyx()
@@ -12983,8 +13176,14 @@ class Dashboard:
             while True:
                 try:
                     self.draw()
+                    if getattr(self, "_panel_open_pending", ""):
+                        self._open_pending_in_panel()
+                        if self.handoff_exit:
+                            return
+                        continue
                     ch = self._getch()
                     if ch == -1:
+                        Dashboard._poll_panel(self)
                         self._poll_prs_fetch()
                         self._poll_jira_sync()
                         self._poll_docker_sync()
@@ -12995,7 +13194,12 @@ class Dashboard:
                         self._maybe_auto_refresh()
                         continue
                     self._keylog(f"key: {ch}")
-                    if self.flash_msg:
+                    # In the host every split, zoom and divider move is a
+                    # KEY_RESIZE; it must not wipe a message just shown.
+                    if self.flash_msg and not (
+                        ch == curses.KEY_RESIZE
+                        and getattr(self, "panel_hosted", False)
+                    ):
                         self.flash_msg = ""
                     if self.searching:
                         if not self._handle_search_key(ch):
@@ -13010,6 +13214,7 @@ class Dashboard:
                         return
         finally:
             self._disable_bracketed_paste()
+            Dashboard._disable_focus_reports(self)
             self._disable_mouse()
 
     def _getch(self):
@@ -13023,10 +13228,26 @@ class Dashboard:
         ch = self.scr.getch()
         if ch == 3:
             raise KeyboardInterrupt
+        if ch == curses.KEY_RESIZE:
+            self._panel_dirty = True  # the divider may have moved
         if ch == 27:
             # macOS ncurses doesn't decode SGR-1006 mouse reports; 1006 is
             # requested so clicks past column 223 work, so decode it here.
             codes = self._burst_codes()
+            # Focus reports (ESC[I / ESC[O, asked for inside the panel host)
+            # are taken out here, the one place every key reader goes
+            # through, so no menu, editor or search ever sees them as Esc.
+            esc, codes, n = split_focus_reports(codes)
+            if n:
+                self._panel_dirty = True
+                self._keylog(f"focus: {n} report(s)")
+                if not esc:
+                    for c in reversed(codes):
+                        try:
+                            curses.ungetch(c)
+                        except (curses.error, OverflowError, ValueError):
+                            pass
+                    return -1
             reports = None
             if codes and all(0 <= c <= 255 for c in codes):
                 reports = self.parse_sgr_mouse("".join(map(chr, codes)))
@@ -13711,9 +13932,17 @@ class Dashboard:
         elif ch == ord("E"):
             self._action_expand_all()
         elif ch == curses.KEY_LEFT:
-            self._collapse_chain_at_cursor()
+            if getattr(self, "panel_job", None) and Dashboard._panel_row_is_open(
+                    self, Dashboard._cursor_job_row(self)):
+                self._action_close_panel()  # a second ← collapses as before
+            else:
+                self._collapse_chain_at_cursor()
         elif ch == 10 or ch == curses.KEY_ENTER or ch == curses.KEY_RIGHT or ch == ord("l"):
             self._enter_job()
+        elif ch == ord("o") and getattr(self, "panel_hosted", False):
+            self._action_find_open_job()
+        elif ch == ord("O") and getattr(self, "panel_hosted", False):
+            self._action_open_full()
         elif ch == ord("v"):
             self._peek_job()
         elif ch == ord("w"):
@@ -13812,7 +14041,17 @@ class Dashboard:
             f"scroll={self.scroll} cursor={self.cursor} rows={len(self.rows)} "
             f"searching={self.searching} zombie={getattr(self, 'zombie_mode', False)}"
         )
+        if Dashboard._is_bare_release(bstate):
+            return  # e.g. the release after a click that only focused this pane
         self._on_mouse(mx, my, bstate)
+
+    @classmethod
+    def _is_bare_release(cls, bstate):
+        """A button-1 release with no press or click bit: the panel host
+        swallows the press of a click that only activates the dashboard
+        pane, and the release that follows must not act as a click."""
+        release = getattr(curses, "BUTTON1_RELEASED", 0)
+        return bool(bstate & release) and not bstate & (cls._BUTTON_BITS & ~release)
 
     # All press/click/release bits for buttons 1-4, used to tell a real
     # button event apart from a bare wheel-down position event.
@@ -14048,7 +14287,11 @@ class Dashboard:
         """Right-click on empty space: a modal over the live dashboard with
         the actions that are not tied to any row (same look as `.`)."""
         entries = global_action_entries(
-            getattr(self, "tab", TAB_JOBS), self._all_projects()
+            getattr(self, "tab", TAB_JOBS), self._all_projects(),
+            panel=(
+                {"shift_tab": getattr(self, "panel_shift_tab", True)}
+                if getattr(self, "panel_job", None) else None
+            ),
         )
         lw = max(display_width(e[0]) for e in entries)
 
@@ -14886,7 +15129,7 @@ class Dashboard:
                 follow_end = True
             elif ch in (ord("i"), 10, curses.KEY_ENTER):
                 self._open_in_claude(row)
-                if self.handoff_exit:
+                if self.handoff_exit or Dashboard._panel_showing(self, row.get("id")):
                     return
                 path = path or find_transcript_fn(session_id)
                 stamp = _file_stamp(path)
@@ -14941,8 +15184,12 @@ class Dashboard:
         )
         self.scr.refresh()
 
-    def _open_in_claude(self, row):
+    def _open_in_claude(self, row, full=None):
         """Open the job with `claude attach` under the bounce supervisor.
+
+        Inside the panel host it opens in the side panel instead (or full
+        screen: `full` True, or None for the open_mode pref); on the job
+        already open there it only moves the focus to the panel.
 
         The supervisor (scripts/sb-agents-attach.py) runs the real
         `claude attach <job>` thread view — identical to opening the job
@@ -14967,8 +15214,17 @@ class Dashboard:
         if not (run_cwd and os.path.isdir(run_cwd)):
             run_cwd = os.getcwd()
 
+        if getattr(self, "panel_hosted", False):
+            cmd = (
+                devin_resume_cmd(jid, run_cwd) if row.get("backend") == "devin"
+                else attach_handoff_cmd(jid, run_cwd)
+            )
+            if self._panel_open(cmd, jid, run_cwd,
+                                self._panel_title_for(jid, row), full):
+                return
+
         if row.get("backend") == "devin":
-            self._handoff_or_run(devin_resume_cmd(jid, run_cwd), jid)
+            self._handoff_or_run(devin_resume_cmd(jid, run_cwd), jid, panel=False)
             return
 
         if self.resume_file:
@@ -14979,8 +15235,12 @@ class Dashboard:
         # Fallback when no resume file (e.g. standalone testing).
         self._run_foreground(attach_handoff_cmd(jid, run_cwd), jid)
 
-    def _handoff_or_run(self, cmd, select_token):
-        """Run `cmd` via the wrapper's resume file, else in the foreground."""
+    def _handoff_or_run(self, cmd, select_token, panel=True):
+        """Run `cmd` via the wrapper's resume file, else in the foreground.
+        Inside the panel host (and `panel`) it opens in the side panel."""
+        if panel and getattr(self, "panel_hosted", False) and self._panel_open(
+                cmd, select_token, os.getcwd(), "New Devin session"):
+            return
         if self.resume_file:
             with open(self.resume_file, "w") as f:
                 f.write(cmd + "\n")
@@ -14993,6 +15253,7 @@ class Dashboard:
     def _terminal_released(self):
         """Hand the tty to a foreground child, then restore curses state."""
         self._disable_mouse()
+        Dashboard._disable_focus_reports(self)
         curses.def_prog_mode()
         curses.endwin()
         try:
@@ -15004,6 +15265,8 @@ class Dashboard:
             self.scr.timeout(100)
             self._enable_mouse()
             self._enable_bracketed_paste()
+            Dashboard._enable_focus_reports(self)
+            self._panel_dirty = True
 
     def _run_foreground(self, cmd, select_token):
         """Suspend curses, run a shell command, then reload and re-select."""
@@ -15014,6 +15277,395 @@ class Dashboard:
                 pass
         self.reload(force_devin=True)
         self._select_by_id(select_token)
+
+    # ── Side panel (docs/todos/todo-agents-job-panel.md) ───────────────
+    #
+    # Inside the tmux host a job opens in a pane beside the dashboard. The
+    # dashboard never polls tmux on a quiet tick: a focus report, a resize
+    # or a panel action sets _panel_dirty, and the next idle tick asks tmux
+    # once (plus a 2 s safety net while a panel is open).
+
+    def _init_panel(self, open_id=""):
+        self.panel_hosted = _panel.in_host()
+        self._panel_open_pending = open_id if self.panel_hosted else ""
+        if not self.panel_hosted:
+            return
+        prefs = _load_dash_prefs()
+        self.open_mode = load_open_mode(prefs)
+        self.panel_shift_tab = load_panel_shift_tab(prefs)
+        self._enable_focus_reports()
+        _panel.set_shift_tab(self.panel_shift_tab)
+        # Adopt a panel an earlier run in this pane left open.
+        self._panel_dirty = True
+
+    def _open_pending_in_panel(self):
+        """`--open <id>` inside the host: open it after the first draw."""
+        jid, self._panel_open_pending = self._panel_open_pending, ""
+        row = next(
+            (r for r in self.rows
+             if r.get("id") == jid and r.get("kind") in JOB_ROW_KINDS),
+            None,
+        ) or {"id": jid, "kind": ROW_JOB, "backend": "claude",
+              "cwd": job_cwd(self.jobs_dir, jid)}
+        self._open_in_claude(row)
+
+    def _panel_showing(self, jid):
+        """True when job `jid` is the one open in the side panel."""
+        return bool(getattr(self, "panel_hosted", False) and jid
+                    and getattr(self, "panel_job", None) == jid)
+
+    def _panel_row_is_open(self, row):
+        return bool(
+            row and row.get("kind") in JOB_ROW_KINDS
+            and self._panel_showing(row.get("id"))
+        )
+
+    def _panel_open(self, cmd, job_id, cwd, title="", full=None):
+        """Show shell command `cmd` (job `job_id`) in the side panel. True
+        when the host handled it; False sends the caller down the legacy
+        full-screen path (not hosted, or tmux refused)."""
+        if not self.panel_hosted:
+            return False
+        if full is None:
+            full = self.open_mode == OPEN_MODE_FULL
+        if self.panel_job and job_id == self.panel_job:
+            # Already open: Enter only moves there, O goes full screen.
+            if full:
+                _panel.zoom("on")
+            else:
+                _panel.focus("panel")
+            self._panel_dirty = True
+            return True
+        st = _panel.state()
+        if st is None:
+            return False
+        narrow = not _panel.can_split(st.window_cols)
+        if narrow and not full:
+            full = True
+            self.flash_msg = PANEL_NARROW_MSG
+        if st.panel_pane:
+            width = st.panel_cols  # swapped in place: tmux keeps the width
+        else:
+            width = _panel.restore_width(
+                _load_dash_prefs().get("panel_width"), st.window_cols
+            )
+        title = title or str(job_id)
+        pid = _panel.open_panel(
+            ["/bin/sh", "-c", "exec " + cmd], cwd, job_id, title, width, full=full
+        )
+        self._keylog(f"panel: open {job_id!r} width={width} full={full} -> {pid!r}")
+        if not pid:
+            self.flash_msg = "Could not open the side panel — opened full screen"
+            return False
+        self.panel_job = job_id
+        self.panel_pane = pid
+        self.panel_active = True
+        self.panel_zoomed = bool(full)
+        self._panel_auto_zoomed = narrow
+        if not st.panel_pane:
+            self._panel_cols = _panel.clamp_width(width, st.window_cols)
+            self._panel_window_cols = st.window_cols
+        self._panel_title = title
+        self._panel_title_reload = getattr(self, "last_reload", None)
+        self._panel_devin_before = frozenset(
+            j.get("_id") for j in getattr(self, "jobs", ())
+            if j.get("backend") == "devin"
+        )
+        self._panel_dirty = True
+        return True
+
+    def _poll_panel(self, now=None):
+        """Idle-tick work: re-query tmux when something happened (or every
+        PANEL_POLL_SECS while a panel is open), save a moved divider once it
+        has settled, and keep the panel's title current."""
+        if not getattr(self, "panel_hosted", False):
+            return
+        now = time.monotonic() if now is None else now
+        due = self._panel_dirty or (
+            self.panel_job and now - self._panel_last_poll >= PANEL_POLL_SECS
+        )
+        if due:
+            self._panel_dirty = False
+            self._panel_last_poll = now
+            st = _panel.state()
+            if st is not None:
+                self._apply_panel_state(st, now)
+        if self._panel_width_due is not None and now >= self._panel_width_due:
+            self._save_panel_width()
+        if self.panel_job:
+            self._panel_sync_job()
+
+    def _apply_panel_state(self, st, now):
+        if st.panel_pane is None:
+            if self.panel_job:
+                self._on_panel_closed()
+            return
+        if not self.panel_job:
+            self.panel_job = st.panel_job  # left open by an earlier run
+        self.panel_pane = st.panel_pane
+        self.panel_active = not st.dash_active
+        self.panel_zoomed = st.zoomed
+        can_split = _panel.can_split(st.window_cols)
+        if st.zoomed:
+            if self._panel_auto_zoomed and can_split:
+                # The window is wide enough again: back to side by side.
+                _panel.zoom("off")
+                self._panel_auto_zoomed = False
+                self.panel_zoomed = False
+                self._panel_dirty = True
+            return
+        if not can_split:
+            # Too narrow for two panes: show whichever one is active.
+            if _panel.zoom_active():
+                self.panel_zoomed = True
+                self._panel_auto_zoomed = True
+            return
+        self._panel_auto_zoomed = False
+        if (st.panel_cols, st.window_cols) != (self._panel_cols, self._panel_window_cols):
+            self._panel_cols, self._panel_window_cols = st.panel_cols, st.window_cols
+            self._panel_width_due = now + PANEL_WIDTH_SAVE_DELAY
+
+    def _save_panel_width(self):
+        """Store the divider position as the panel_width pref, unless the
+        panel is gone or zoomed (a zoomed pane reports the window width)."""
+        self._panel_width_due = None
+        if not self.panel_job or self.panel_zoomed or self._panel_cols <= 0:
+            return
+        pref = _panel.width_pref(self._panel_cols, self._panel_window_cols)
+        prefs = _load_dash_prefs()
+        if prefs.get("panel_width") == pref:
+            return
+        prefs["panel_width"] = pref
+        try:
+            _save_dash_prefs(prefs)
+        except OSError:
+            pass
+
+    def _on_panel_closed(self):
+        """The panel went away (← in the job, its view exited, Close panel):
+        reload, land on the job that was open, forget the panel."""
+        jid = self.panel_job
+        self._panel_reset()
+        self.reload(force_devin=True)
+        if jid and getattr(self, "tab", TAB_JOBS) == TAB_JOBS:
+            self._select_by_id(jid)
+
+    def _panel_reset(self):
+        self.panel_job = None
+        self.panel_pane = None
+        self.panel_active = False
+        self.panel_zoomed = False
+        self._panel_auto_zoomed = False
+        self._panel_width_due = None
+        self._panel_cols = 0
+        self._panel_window_cols = 0
+        self._panel_title = ""
+        self._panel_title_reload = None
+        self._panel_devin_before = frozenset()
+
+    def _panel_sync_job(self):
+        """After a reload: give a brand-new Devin session its real id once it
+        is listed, and keep the panel's title on the job's name and state."""
+        stamp = getattr(self, "last_reload", None)
+        if stamp == self._panel_title_reload:
+            return
+        self._panel_title_reload = stamp
+        jid = self.panel_job
+        if (jid.startswith(DEVIN_LATEST)
+                and getattr(self, "tab", TAB_JOBS) == TAB_JOBS
+                and not getattr(self, "zombie_mode", False)):
+            fresh = [
+                j for j in getattr(self, "jobs", ())
+                if j.get("backend") == "devin"
+                and j.get("_id") not in self._panel_devin_before
+            ]
+            if fresh:
+                resolved = self._resolve_latest_devin(jid)
+                if resolved:
+                    self.panel_job = jid = resolved
+        if jid.startswith(DEVIN_LATEST):
+            return
+        title = self._panel_title_for(jid)
+        if title and title != self._panel_title:
+            self._panel_title = title
+            _panel.set_title(title)
+
+    def _panel_title_for(self, jid, row=None):
+        """`<job name> · <state>` for the panel's title chip."""
+        if row is None or not row.get("name"):
+            row = next(
+                (r for r in getattr(self, "rows", ())
+                 if r.get("id") == jid and r.get("kind") in JOB_ROW_KINDS),
+                None,
+            )
+        if row is not None and row.get("name"):
+            name, state = row.get("name"), row.get("state", "")
+        else:
+            job = next(
+                (j for j in getattr(self, "jobs", ()) if j.get("_id") == jid), None
+            )
+            if job is None:
+                return ""
+            name = _helper.display_name(job, getattr(self, "sidecar", {}).get(jid, {}))
+            state = _helper.effective_state(
+                job, (getattr(self, "activity_map", None) or {}).get(jid)
+            )
+        name = " ".join(str(name or jid).split())
+        return f"{name} · {state}" if state else name
+
+    # Actions (keys, the Actions menus and Settings).
+
+    def _cursor_job_row(self):
+        rows = getattr(self, "rows", None) or []
+        if not (0 <= self.cursor < len(rows)):
+            return None
+        row = rows[self.cursor]
+        return row if row.get("kind") in JOB_ROW_KINDS else None
+
+    def _action_open_panel(self):
+        """Open the cursor's job in the side panel (or move to it if open)."""
+        row = self._cursor_job_row()
+        if row is None:
+            self.flash_msg = "Move to a job row first"
+            return
+        self._open_in_claude(row, full=False)
+
+    def _action_open_full(self):
+        """O: open the cursor's job full screen; on the open job's row,
+        toggle full screen."""
+        row = self._cursor_job_row()
+        if row is None:
+            self.flash_msg = "Move to a job row first"
+            return
+        if self._panel_row_is_open(row):
+            _panel.zoom("toggle")
+            self._panel_dirty = True
+            return
+        self._open_in_claude(row, full=True)
+
+    def _action_close_panel(self):
+        if not self.panel_job:
+            self.flash_msg = "No job is open in the side panel"
+            return
+        if _panel.close_panel():
+            self._on_panel_closed()
+        else:
+            self._panel_dirty = True
+
+    def _action_panel_switch(self):
+        if self.panel_job:
+            _panel.focus("other")
+            self._panel_dirty = True
+
+    def _action_panel_zoom(self):
+        if self.panel_job:
+            _panel.zoom("toggle")
+            self._panel_dirty = True
+
+    def _action_panel_resize(self, delta):
+        if self.panel_job and not _panel.resize(delta):
+            self.flash_msg = "Can't resize the panel now (full screen, or at its limit)"
+        self._panel_dirty = True
+
+    def _action_panel_reset_width(self):
+        if self.panel_job:
+            _panel.reset_width()
+            self._panel_dirty = True
+
+    def _action_find_open_job(self):
+        """o: put the cursor on the open job's row, unfolding whatever chain,
+        group or section hides it."""
+        jid = self.panel_job
+        if not jid:
+            self.flash_msg = "No job is open in the side panel"
+            return
+        if getattr(self, "tab", TAB_JOBS) != TAB_JOBS:
+            self._switch_tab(TAB_JOBS)
+        if jid.startswith(DEVIN_LATEST):
+            self.flash_msg = "The new Devin session isn't listed yet"
+            return
+        if self._reveal_job(jid):
+            return
+        if self.search:
+            self.flash_msg = f"The open job is hidden by the filter {self.search!r}"
+        else:
+            self.flash_msg = "The open job isn't in this list (* shows every project)"
+
+    def _reveal_job(self, jid):
+        """Select job `jid`, first expanding the chains, groups and sections
+        that fold it away. False when no expansion would show it (a filter,
+        the project scope, or it is gone)."""
+        if self._cursor_on(jid):
+            return True
+        self._select_by_id(jid)
+        if self._cursor_on(jid):
+            return True
+        saved = (self.expanded_chains, self.expanded_groups,
+                 self.collapsed_sections, self.collapsed_pr_groups)
+        try:
+            self.expanded_chains = set(saved[0]) | set(self._known_chain_names())
+            self.expanded_groups = set(saved[1]) | {
+                g["id"] for g in getattr(self, "groups", ())
+            }
+            self.collapsed_sections = frozenset()
+            self.collapsed_pr_groups = frozenset()
+            self._rebuild_rows()
+            chains, gids = reveal_ancestors(self.rows, jid)
+        finally:
+            (self.expanded_chains, self.expanded_groups,
+             self.collapsed_sections, self.collapsed_pr_groups) = saved
+        if chains is None:
+            self._rebuild_rows()
+            return False
+        if chains - self.expanded_chains:
+            self.expanded_chains = set(self.expanded_chains) | chains
+            self._persist_expanded()
+        if gids:
+            self._set_groups_expanded(gids, True)
+        self._rebuild_rows()
+        self._select_by_id(jid)
+        return self._cursor_on(jid)
+
+    def _cursor_on(self, jid):
+        rows = getattr(self, "rows", None) or []
+        return 0 <= self.cursor < len(rows) and rows[self.cursor].get("id") == jid
+
+    def _settings_open_mode(self):
+        self.open_mode = (
+            OPEN_MODE_FULL if self.open_mode == OPEN_MODE_PANEL else OPEN_MODE_PANEL
+        )
+        prefs = _load_dash_prefs()
+        prefs["open_mode"] = self.open_mode
+        _save_dash_prefs(prefs)
+        self.flash_msg = "Open jobs in: " + self._settings_open_mode_value()
+
+    def _settings_open_mode_value(self):
+        return "full screen" if self.open_mode == OPEN_MODE_FULL else "side panel"
+
+    def _settings_panel_shift_tab(self):
+        self.panel_shift_tab = not self.panel_shift_tab
+        prefs = _load_dash_prefs()
+        prefs["panel_shift_tab"] = self.panel_shift_tab
+        _save_dash_prefs(prefs)
+        _panel.set_shift_tab(self.panel_shift_tab)
+        self.flash_msg = (
+            "Shift-Tab switches panels" if self.panel_shift_tab
+            else "Shift-Tab passes through; Ctrl-Shift-← / → switch panels"
+        )
+
+    def _settings_panel_shift_tab_value(self):
+        return "on" if self.panel_shift_tab else "off"
+
+    def _settings_panel_rows(self):
+        """Settings › General rows that only mean something in the host."""
+        if not getattr(self, "panel_hosted", False):
+            return []
+        return [
+            ("Open jobs in: side panel / full screen (O always opens full screen)",
+             self._settings_open_mode, self._settings_open_mode_value),
+            ("Shift-Tab switches panels (Ctrl-Shift-← / → always do)",
+             self._settings_panel_shift_tab, self._settings_panel_shift_tab_value),
+        ]
 
     # ── Drawing ────────────────────────────────────────────────────────
 
@@ -16919,6 +17571,11 @@ class Dashboard:
             if not entries:
                 self.flash_msg = "Nothing to act on here"
                 return
+            if (getattr(self, "panel_hosted", False) and not n_sel and row
+                    and row.get("kind") in JOB_ROW_KINDS):
+                entries = with_panel_job_entries(
+                    entries, self.open_mode, Dashboard._panel_row_is_open(self, row)
+                )
             entries = entries + [job_scope_entry(self._all_projects())]
             if row is None:
                 title = "Actions — Jobs"
@@ -20677,6 +21334,7 @@ class Dashboard:
                  self._settings_name_display, self._settings_name_display_value),
                 ("Jobs shown: this project only / all projects (*)",
                  self._settings_job_scope, self._settings_job_scope_value),
+                *Dashboard._settings_panel_rows(self),
             ]),
             ("Model", [
                 ("Claude Code model", self._settings_claude_model,
@@ -24590,7 +25248,8 @@ def main():
         return
 
     open_id = args.open or ""
-    if open_id and args.resume_file and (jobs_dir / open_id).is_dir():
+    hosted = _panel.in_host()
+    if open_id and args.resume_file and (jobs_dir / open_id).is_dir() and not hosted:
         # `sb agents --open <id>` (notification clicks): hand off to the
         # supervised `claude attach` before drawing anything, exactly as
         # if the job had been opened from the table. The wrapper loop
@@ -24611,6 +25270,9 @@ def main():
 
     resume_file = args.resume_file or ""
     select_id = args.select or open_id
+    # In the panel host `--open` starts the dashboard as usual and opens the
+    # job in the side panel after the first draw.
+    panel_open = open_id if hosted and (jobs_dir / open_id).is_dir() else ""
     handoff = [False]
 
     def curses_main(stdscr):
@@ -24619,6 +25281,7 @@ def main():
             resume_file=resume_file or None,
             select_id=select_id,
             tab=args.tab,
+            open_id=panel_open,
         )
         dash.run()
         handoff[0] = dash.handoff_exit
