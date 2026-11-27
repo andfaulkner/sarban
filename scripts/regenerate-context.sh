@@ -38,7 +38,7 @@ die()   { echo -e "${RED}✘${RESET} $*" >&2; exit 1; }
 
 # ─── Preflight ──────────────────────────────────────────────────────────────
 
-[[ -f "$SELECTED_REPOS_FILE" ]] || die "No selected-repos.txt — run ${CYAN}./cb setup${RESET} first."
+[[ -f "$SELECTED_REPOS_FILE" ]] || die "No selected-repos.txt — run ${CYAN}./sb setup${RESET} first."
 command -v claude &>/dev/null || die "claude CLI not found. Install Claude Code to regenerate context."
 
 # ─── Parse args ─────────────────────────────────────────────────────────────
@@ -123,7 +123,7 @@ Write a SINGLE file to .repo-details-tmp.md using this structure:
 ```
 # Repository Details
 
-> Auto-generated — re-run ./cb regenerate-context to update
+> Auto-generated — re-run ./sb regenerate-context to update
 
 ## <repo-name>
 

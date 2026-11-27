@@ -46,7 +46,7 @@ generate_missing_claude_md() {
   fi
 
   if [[ ! -f "$repos_file" ]]; then
-    warn "No selected-repos.txt found — run ./cb setup first"
+    warn "No selected-repos.txt found — run ./sb setup first"
     return
   fi
 

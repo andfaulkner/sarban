@@ -2,7 +2,7 @@
 # Open a background-agent job in a NEW TAB of the user's current iTerm2
 # window and run `cb agents --open <job-id>` there: the workspace dashboard
 # attaches to the job straight away, and leaving the job with ← lands on
-# the `./cb agents` table (not Claude's built-in `claude agents` view).
+# the `./sb agents` table (not Claude's built-in `claude agents` view).
 #
 # Two callers:
 #   1. The terminal-notifier click action installed by notification-redirect.sh

@@ -5,7 +5,7 @@
 # Gathers git/GitHub/Jira data via standup.sh, formats via claude -p,
 # delivers to clipboard + file + notification.
 #
-# Called by launchd at 8:15 AM EST weekdays, or manually via ./cb briefing.
+# Called by launchd at 8:15 AM EST weekdays, or manually via ./sb briefing.
 #
 # Usage:
 #   generate-briefing.sh              # Generate fresh briefing
@@ -63,7 +63,7 @@ case "${1:-}" in
     if [[ -f "$BRIEFING_FILE" ]]; then
       cat "$BRIEFING_FILE"
     else
-      echo "No briefing for today yet. Run './cb briefing' to generate one."
+      echo "No briefing for today yet. Run './sb briefing' to generate one."
     fi
     exit 0
     ;;

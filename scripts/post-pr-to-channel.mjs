@@ -9,8 +9,8 @@
  * copies to clipboard, and opens the channel.
  *
  * Usage:
- *   ./cb post-pr <PR_URL>
- *   ./cb post-pr                     (prompts for URL)
+ *   ./sb post-pr <PR_URL>
+ *   ./sb post-pr                     (prompts for URL)
  */
 
 import { parseArgs } from "node:util";
@@ -66,7 +66,7 @@ if (args.help) {
 ${B}post-pr${X} — Post a PAYM PR review request (mirrors the Slack workflow)
 
 ${B}Usage:${X}
-  ./cb post-pr <PR_URL> [options]
+  ./sb post-pr <PR_URL> [options]
 
 ${B}Options:${X}
   --channel NAME        Slack channel (default: payments_devs)

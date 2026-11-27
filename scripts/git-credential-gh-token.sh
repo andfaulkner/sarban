@@ -10,7 +10,7 @@
 #
 # The cache is seeded by scripts/seed-gh-token-cache.sh via a Claude Code hook.
 #
-# Setup: Configured automatically by `./cb setup` which adds to each repo's
+# Setup: Configured automatically by `./sb setup` which adds to each repo's
 # .git/config:
 #   [url "https://github.com/"]
 #       insteadOf = git@github.com:

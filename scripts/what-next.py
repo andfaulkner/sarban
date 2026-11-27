@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """what-next — deterministic signal gather for the /what-next skill.
 
-Usage: ./cb what-next [--json] [--sources git,github,jira,agents]
+Usage: ./sb what-next [--json] [--sources git,github,jira,agents]
        [--cache-max-age MIN] [--offline] [--no-snapshot] [--now ISO8601] [--root DIR]
 """
 import argparse
@@ -402,7 +402,7 @@ def bucket_map_json():
 # ─── agents ──────────────────────────────────────────────────────────────────
 
 def gather_agents(root, now):
-    cmd = os.environ.get("CB_WHATNEXT_AGENTS_CMD") or "./cb agents-cli list --json"
+    cmd = os.environ.get("CB_WHATNEXT_AGENTS_CMD") or "./sb agents-cli list --json"
     try:
         res = subprocess.run(cmd, shell=True, cwd=root, capture_output=True, text=True, timeout=90)
     except subprocess.TimeoutExpired:

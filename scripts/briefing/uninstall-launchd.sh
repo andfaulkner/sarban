@@ -29,4 +29,4 @@ fi
 
 echo ""
 echo "  Briefing archives preserved at ~/briefings/"
-echo "  To reinstall: ./cb briefing --install"
+echo "  To reinstall: ./sb briefing --install"

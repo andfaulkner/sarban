@@ -68,7 +68,7 @@ generate_repo_oneliners() {
   local output_file="$claude_dir/repo-oneliners.txt"
 
   if [[ ! -f "$repos_file" ]]; then
-    warn "No selected-repos.txt found — run ./cb setup first"
+    warn "No selected-repos.txt found — run ./sb setup first"
     return 1
   fi
 

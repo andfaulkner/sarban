@@ -322,7 +322,7 @@ compute_tracker_status() {
 # Read the list of selected repos (one per line, skip blanks)
 selected_repos() {
   if [[ ! -f "$WT_SELECTED_REPOS" ]]; then
-    wt_error "No selected-repos.txt found. Run ./cb setup first."
+    wt_error "No selected-repos.txt found. Run ./sb setup first."
     return 1
   fi
   grep -v '^[[:space:]]*$' "$WT_SELECTED_REPOS"
