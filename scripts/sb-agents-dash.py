@@ -14913,6 +14913,8 @@ class Dashboard:
         if clock_x > x + 2:
             self._safe_addstr(TABS_TOP_Y, clock_x, clock, curses.A_BOLD)
             self._draw_awake_button(clock_x, x)
+        if self._awake_focus and not self._awake_span:
+            self._awake_focus = False  # button hidden (narrow): drop its focus
         ram_text = _get_system_ram()
         ram_on_tabs_row = self.tab == TAB_JOBS and not self.zombie_mode
         if ram_text and not ram_on_tabs_row:
