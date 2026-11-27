@@ -4213,7 +4213,11 @@ C_BLACK_ON_WHITE = 8
 C_DARK = 9
 
 TAG_COLORS_FILE = Path.home() / ".claude" / "aiw-tag-colors.json"
-DASH_PREFS_FILE = Path.home() / ".claude" / "aiw-dash-prefs.json"
+# SB_AGENTS_DASH_PREFS points tests and manual runs at their own prefs file.
+DASH_PREFS_FILE = Path(
+    os.environ.get("SB_AGENTS_DASH_PREFS")
+    or Path.home() / ".claude" / "aiw-dash-prefs.json"
+).expanduser()
 
 
 def _load_dash_prefs():
@@ -13147,6 +13151,7 @@ class Dashboard:
                             AttributeError, curses.error):
                         name = str(nxt)
                 seq += f"<{name}>"
+        self._keylog(f"esc: {seq[:60]!r}")
         if seq == "[27u":
             return ""  # kitty keyboard protocol's lone Esc
         if seq.startswith("[200~"):

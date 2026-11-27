@@ -39,7 +39,11 @@ DEFAULT_JOBS_DIR = Path.home() / ".claude" / "jobs"
 DEFAULT_SIDECAR = Path.home() / ".claude" / "aiw-agents-meta.json"
 DEFAULT_ARCHIVE_DIR = Path.home() / ".claude" / "jobs-archive"
 DEFAULT_ARCHIVE_LOG = Path.home() / ".claude" / "aiw-agents-archive.log"
-DASH_PREFS_FILE = Path.home() / ".claude" / "aiw-dash-prefs.json"
+# SB_AGENTS_DASH_PREFS points tests and manual runs at their own prefs file.
+DASH_PREFS_FILE = Path(
+    os.environ.get("SB_AGENTS_DASH_PREFS")
+    or Path.home() / ".claude" / "aiw-dash-prefs.json"
+).expanduser()
 
 
 def read_env_file(path):
