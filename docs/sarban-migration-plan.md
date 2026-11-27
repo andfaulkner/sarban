@@ -1,0 +1,936 @@
+# Sarban Migration Plan — Remove All Cloudbeds References
+
+**Date:** 2026-11-27
+**Branch:** `migrate-off-cb`
+**Chain file:** `docs/prompts/sarban-migration-2026-11-27-prompt.md` (to be created from this plan)
+
+## Overview
+
+Migrate the ai-workspace repo from a Cloudbeds-specific development workspace to a generic, open-source polyrepo workspace tool called **Sarban**. This involves:
+
+1. Deleting all Cloudbeds-specific files (scripts, skills, docs, configs)
+2. Renaming `./cb` CLI to `./sb` throughout
+3. Replacing Cloudbeds branding with generic polyrepo terminology
+4. Updating setup scripts so no Cloudbeds repos are pulled by default — the user picks their own org/user
+5. Generating a new `sb agents` field guide artifact
+6. Adding the Sarban name explanation
+
+Every step commits to the current branch (`migrate-off-cb`). No worktrees.
+
+## Scope Summary (from survey)
+
+- ~190 files contain "cloudbeds" (case-insensitive)
+- 80+ files reference `./cb` commands
+- 15+ scripts need `cb-*` → `sb-*` file renames
+- 13 agents, ~30 skills, ~50 scripts need attention
+- 2 files reference "stevenp"
+- Generated files need clearing
+- 1 GitHub workflow to rename
+
+## Model Assignment Guidelines
+
+- **Sonnet medium** — Pure deletions, mechanical renames, search-and-replace, small file edits
+- **Sonnet high** — Rewriting multi-section documents (CLAUDE.md, README.md), complex setup script changes, agent/skill rewrites requiring judgment about what's generic vs Cloudbeds-specific
+- **Opus medium** — Reserved for the new field guide generation (creative + technical HTML artifact)
+
+---
+
+## Phase 1: Delete Cloudbeds-Only Files
+
+Pure deletions. Each step removes a logical group of files and commits.
+
+### Step 1 — Delete PBL (Pay By Link) files
+**Model:** Sonnet medium
+
+Delete all PBL-related files:
+```
+rm -rf .claude/skills/create-pbl/
+rm scripts/staging/create-pay-by-link.js
+rm scripts/staging/_legacy/create-pay-by-link.py
+rm scripts/staging/shared/pbl-quick.js
+rm -rf scripts/testing/actions/pbl/
+```
+Also remove any PBL entries from `scripts/staging/__tests__/` if present.
+
+**Commit:** `chore: remove Pay By Link (PBL) scripts and skill`
+
+### Step 2 — Delete reservation files
+**Model:** Sonnet medium
+
+```
+rm -rf .claude/skills/create-test-reservation/
+rm scripts/staging/create-reservation.js
+rm scripts/staging/shared/reservation-api.js
+```
+
+**Commit:** `chore: remove reservation creation scripts and skill`
+
+### Step 3 — Delete Cloudbeds staging automation scripts
+**Model:** Sonnet medium
+
+```
+rm scripts/staging/open-property.js
+rm scripts/staging/check-session.js
+rm scripts/staging/select-hotel.sh
+rm scripts/staging/shared/gateway-check.js
+rm scripts/staging/shared/chrome-api.js
+rm scripts/staging/shared/property-selector.js
+rm -rf scripts/staging/property-catalog/
+```
+
+Keep `scripts/staging/shared/` directory itself (other shared utils may remain). Keep `scripts/staging/package.json` if it's just a module type marker.
+
+**Commit:** `chore: remove Cloudbeds staging automation scripts`
+
+### Step 4 — Delete Cloudbeds browser testing action scripts
+**Model:** Sonnet medium
+
+```
+rm -rf scripts/testing/actions/mfd/
+rm -rf scripts/testing/actions/be/
+```
+
+Delete the now-empty `scripts/testing/actions/` directory contents but keep the directory. Also delete Cloudbeds-specific testing infrastructure:
+```
+rm -f scripts/testing/page-detection.js
+rm -f scripts/testing/ticket-page-lookup.js
+rm -f scripts/testing/staging-health.js
+rm -f scripts/testing/extension-check.js
+rm -f scripts/testing/navigate.js
+rm -f scripts/testing/generate-report.js
+```
+
+**Commit:** `chore: remove Cloudbeds browser testing action scripts`
+
+### Step 5 — Create example files in emptied directories
+**Model:** Sonnet medium
+
+Create skeleton example files showing the expected structure:
+- `scripts/staging/EXAMPLE-staging-script.js` — Template for a staging automation script with comments explaining the pattern
+- `scripts/testing/actions/EXAMPLE-action.js` — Template for a browser test action script
+
+Each should be ~20 lines: a header comment explaining what goes here, a minimal function skeleton, and a note to look at the SKILL.md for the pinchtab skill.
+
+**Commit:** `docs: add example files for staging and testing action directories`
+
+### Step 6 — Delete PSW validation and API route scripts
+**Model:** Sonnet medium
+
+```
+rm -rf scripts/psw-validation/
+rm -rf scripts/recreate-api-routes/
+rm -f scripts/be-extension-deploy-local.sh
+rm -f scripts/gather-shareout-data.sh
+```
+
+**Commit:** `chore: remove PSW validation, API route, and other Cloudbeds-specific scripts`
+
+### Step 7 — Delete Cloudbeds-specific skills (batch 1)
+**Model:** Sonnet medium
+
+```
+rm -rf .claude/skills/open-property/
+rm -rf .claude/skills/launch-frontend/
+rm -rf .claude/skills/debug-environment/
+rm -rf .claude/skills/test-ticket/
+```
+
+**Commit:** `chore: remove Cloudbeds-specific skills (property, frontend, debug, test-ticket)`
+
+### Step 8 — Delete Cloudbeds-specific skills (batch 2)
+**Model:** Sonnet medium
+
+```
+rm -rf .claude/skills/prep-shareout/
+rm -rf .claude/skills/edit-priorities-canvas/
+rm -rf .claude/skills/setup-squad/
+```
+
+**Commit:** `chore: remove Cloudbeds-specific skills (shareout, priorities, squad)`
+
+### Step 9 — Delete Cloudbeds-specific docs (reference)
+**Model:** Sonnet medium
+
+```
+rm -f docs/reference/api-route-map.md
+rm -f docs/reference/payment-sdk-tokenization-release-runbook.md
+rm -f docs/reference/payments-processing-service-grpc-route-map.md
+rm -f docs/reference/known-backend-errors.md
+rm -f docs/reference/staging-test-tools.md
+rm -f docs/reference/AD-Smart-Policy-Authorizations-260326-133748.pdf
+rm -f "docs/reference/CBAPI--WIP---Create-Payment-Authorization-v2-260326-134303.pdf"
+```
+
+**Commit:** `chore: remove Cloudbeds-specific reference docs`
+
+### Step 10 — Delete Cloudbeds-specific docs (investigations, tickets, sessions)
+**Model:** Sonnet medium
+
+```
+rm -rf docs/investigations/
+rm -rf docs/tickets/
+rm -rf docs/claude-sessions/
+rm -f docs/PAYM-15999-authorization-drawer.md
+```
+
+**Commit:** `chore: remove Cloudbeds investigations, tickets, and session exports`
+
+### Step 11 — Delete Cloudbeds-specific docs (shareouts, plans, research, misc)
+**Model:** Sonnet medium
+
+```
+rm -rf docs/shareouts/
+rm -rf docs/skill-plans/
+rm -rf docs/skills-to-install/
+rm -rf docs/testing/
+rm -rf docs/research/
+rm -rf docs/outcomes/
+rm -f docs/todos/todo-cloudbeds-repo-setup.md
+```
+
+**Commit:** `chore: remove Cloudbeds-specific docs (shareouts, plans, research, etc.)`
+
+### Step 12 — Delete Cloudbeds-specific chain prompt files
+**Model:** Sonnet medium
+
+Delete all Cloudbeds ticket chain files from `docs/prompts/`:
+```
+rm -f docs/prompts/paym-*
+rm -f docs/prompts/cb-agents-*-prompt.md
+```
+
+Keep `chain-step-preamble.md` (generic infrastructure) and `improve-ui-testing/` only if it's generic. If it's Cloudbeds-specific, delete it too.
+
+**Commit:** `chore: remove Cloudbeds-specific chain prompt files`
+
+### Step 13 — Delete Cloudbeds testing config and glossary
+**Model:** Sonnet medium
+
+```
+rm -f .claude/testing/selectors/mfd-pages.yaml
+rm -f .claude/testing/ticket-page-map.yaml
+rm -f docs/GLOSSARY.md
+```
+
+If `.claude/testing/selectors/` is now empty, remove it. If `.claude/testing/` is now empty, remove it. Leave the glossary plugin infrastructure intact (Phase 6 will genericize it).
+
+**Commit:** `chore: remove Cloudbeds testing configs and glossary`
+
+### Step 14 — Clear generated context files
+**Model:** Sonnet medium
+
+These files are generated by setup and contain Cloudbeds repo data. Clear them to minimal state:
+- `.claude/selected-repos.txt` → empty file
+- `.claude/selected-repo-paths.txt` → empty file (if exists)
+- `.claude/base-branches.txt` → empty file
+- `.claude/repo-oneliners.txt` → empty file
+- `.claude/repo-details.md` → `# Repo Details\n\nGenerated by \`./sb setup\`. Run setup to populate.\n`
+- `.claude/local-repos.md` → `# Local Repos\n\nGenerated by \`./sb setup\`. Run setup to populate.\n`
+- Clear `.claude/integration-map/` contents (delete all files in it, keep directory)
+
+**Commit:** `chore: clear generated Cloudbeds repo context files`
+
+### Step 15 — Clear work tracker and Devin data
+**Model:** Sonnet medium
+
+```
+rm -rf .claude/work-tracker/
+```
+
+Also genericize `.devin/config.json` — remove all `Fetch(domain:*.cloudbeds*)` permissions. Remove Cloudbeds-specific content from `.devin/` skill files (read each one; if entirely Cloudbeds-specific, delete; if generic with Cloudbeds refs, genericize).
+
+**Commit:** `chore: clear Cloudbeds work tracker data and Devin config`
+
+### Step 16 — Remove Cloudbeds-specific Docker scripts
+**Model:** Sonnet medium
+
+These scripts operate on the MFD Docker frontend setup:
+```
+rm -f scripts/launch-frontend.sh
+rm -f scripts/fix-environment.sh
+rm -f scripts/rebuild-frontend.sh
+```
+
+**Commit:** `chore: remove MFD Docker frontend scripts`
+
+---
+
+## Phase 2: Rename `cb` → `sb` (File Renames)
+
+Mechanical git mv operations. File content updates happen in Phase 3.
+
+### Step 17 — Rename the main CLI entry point
+**Model:** Sonnet medium
+
+```
+git mv cb sb
+```
+
+**Commit:** `refactor: rename cb CLI entry point to sb`
+
+### Step 18 — Rename cb-* scripts (batch 1: agents)
+**Model:** Sonnet medium
+
+```
+git mv scripts/cb-agents scripts/sb-agents
+git mv scripts/cb-agents-dash.py scripts/sb-agents-dash.py
+git mv scripts/cb-agents-helper.py scripts/sb-agents-helper.py
+git mv scripts/cb-agents-attach.py scripts/sb-agents-attach.py
+git mv scripts/cb-agents-jira.py scripts/sb-agents-jira.py
+git mv scripts/cb-agents-docker.py scripts/sb-agents-docker.py
+git mv scripts/cb-agents-devin-statusline.py scripts/sb-agents-devin-statusline.py
+git mv scripts/cb-agents-stash-editor.sh scripts/sb-agents-stash-editor.sh
+git mv scripts/cb-agents-tmux.conf scripts/sb-agents-tmux.conf
+```
+
+**Commit:** `refactor: rename cb-agents-* scripts to sb-agents-*`
+
+### Step 19 — Rename cb-* scripts (batch 2: git, ticket, worktree, bg)
+**Model:** Sonnet medium
+
+```
+git mv scripts/cb-git scripts/sb-git
+git mv scripts/cb-ticket scripts/sb-ticket
+git mv scripts/cb-worktree scripts/sb-worktree
+git mv scripts/cb-bg scripts/sb-bg
+```
+
+**Commit:** `refactor: rename cb-git, cb-ticket, cb-worktree, cb-bg to sb-*`
+
+### Step 20 — Rename test directories
+**Model:** Sonnet medium
+
+```
+git mv tests/cb-agents tests/sb-agents
+git mv tests/cb-menu tests/sb-menu
+```
+
+**Commit:** `refactor: rename test directories cb-agents → sb-agents, cb-menu → sb-menu`
+
+### Step 21 — Rename GitHub workflow and docs
+**Model:** Sonnet medium
+
+```
+git mv .github/workflows/cb-agents-tests.yml .github/workflows/sb-agents-tests.yml
+git mv docs/reference/cb-agents-code-map.md docs/reference/sb-agents-code-map.md
+```
+
+**Commit:** `refactor: rename GitHub workflow and code-map doc for sb-agents`
+
+---
+
+## Phase 3: Content Updates `cb` → `sb`
+
+Search-and-replace inside file contents. Each step targets a logical group of files.
+
+### Step 22 — Update `sb` CLI internal references
+**Model:** Sonnet medium
+
+Read the renamed `sb` file and replace:
+- All internal references to `cb-agents` → `sb-agents`
+- `cb-git` → `sb-git`, `cb-ticket` → `sb-ticket`, `cb-worktree` → `sb-worktree`, `cb-bg` → `sb-bg`
+- Help text referencing `./cb` → `./sb`
+- Any "cb " prefix in command names → "sb "
+
+Do NOT change any string that's part of a user-facing brand name or external reference — only internal script/command references.
+
+**Commit:** `refactor: update sb CLI internal references from cb to sb`
+
+### Step 23 — Update sb-agents Python scripts internal references
+**Model:** Sonnet medium
+
+In each of the renamed `scripts/sb-agents-*.py` files, replace:
+- `cb-agents` → `sb-agents` (in imports, paths, comments, CLI names)
+- `cb_agents` → `sb_agents` (in Python identifiers if any)
+- `./cb ` → `./sb ` (in help text, error messages)
+- `cb-bg` → `sb-bg`
+
+Also update `scripts/sb-agents` (bash entry point) and `scripts/sb-agents-stash-editor.sh`.
+
+**Commit:** `refactor: update sb-agents scripts internal cb→sb references`
+
+### Step 24 — Update sb-git, sb-ticket, sb-worktree, sb-bg internal references
+**Model:** Sonnet medium
+
+In each renamed script, replace `cb` → `sb` in:
+- Help text, usage strings
+- References to other cb-* scripts
+- Comments mentioning cb commands
+
+**Commit:** `refactor: update sb-git/ticket/worktree/bg internal references`
+
+### Step 25 — Update GitHub workflow content
+**Model:** Sonnet medium
+
+In `.github/workflows/sb-agents-tests.yml`:
+- Replace `cb-agents` → `sb-agents` in job names, paths, and test commands
+- Replace any `./cb` → `./sb`
+
+**Commit:** `refactor: update GitHub workflow content for sb-agents`
+
+### Step 26 — Update vitest.config.ts
+**Model:** Sonnet medium
+
+- Change `cb-agents` project name to `sb-agents`
+- Update test paths from `tests/cb-agents` → `tests/sb-agents`
+- Update `cb-menu` → `sb-menu` if referenced
+
+**Commit:** `refactor: update vitest.config.ts for sb-agents and sb-menu`
+
+### Step 27 — Update test file contents (sb-agents)
+**Model:** Sonnet medium
+
+In `tests/sb-agents/` (renamed from cb-agents):
+- Replace `cb-agents` → `sb-agents` in imports, paths, and descriptions
+- Replace `cb_agents` → `sb_agents` in Python test code
+- Replace `./cb` → `./sb` in test assertions and fixture data
+- Update `conftest.py` and any helper modules
+
+**Commit:** `refactor: update sb-agents test file contents`
+
+### Step 28 — Update test file contents (sb-menu and other tests)
+**Model:** Sonnet medium
+
+In `tests/sb-menu/` and other test files:
+- Replace `./cb` → `./sb`
+- Replace `cb-` → `sb-` in command references
+
+**Commit:** `refactor: update remaining test file contents for sb rename`
+
+### Step 29 — Update `./cb` → `./sb` in all skills
+**Model:** Sonnet medium
+
+Scan all files under `.claude/skills/` and replace:
+- `./cb ` → `./sb `
+- `./cb\n` → `./sb\n`
+- `` `./cb` `` → `` `./sb` ``
+- `cb-agents` → `sb-agents`
+- `cb chain` → `sb chain`
+- `cb bg` → `sb bg`
+
+Do NOT replace `cb` in contexts where it's part of a different word (e.g. `callback`).
+
+**Commit:** `refactor: update ./cb → ./sb in all skills`
+
+### Step 30 — Update `./cb` → `./sb` in all agents and rules
+**Model:** Sonnet medium
+
+Scan all files under `.claude/agents/` and `.claude/rules/` and apply the same replacements as Step 29.
+
+**Commit:** `refactor: update ./cb → ./sb in agents and rules`
+
+### Step 31 — Update `./cb` → `./sb` in remaining scripts
+**Model:** Sonnet medium
+
+Scan all scripts under `scripts/` (excluding already-updated sb-* files) and replace cb → sb references:
+- `./cb` → `./sb` in help text and comments
+- `cb-agents` → `sb-agents` in script references
+- `scripts/cb-` → `scripts/sb-` in paths
+
+**Commit:** `refactor: update ./cb → ./sb in remaining scripts`
+
+### Step 32 — Update `./cb` → `./sb` in docs and remaining files
+**Model:** Sonnet medium
+
+Scan all files under `docs/` plus root files (`CHANGELOG.md`, `.mcp.json.example`) and apply cb → sb replacements.
+
+Also update:
+- `.claude/statusline.sh` — replace cb references
+- `.claude/agent-categories.txt` — if it references cb
+- `docs/prompts/chain-step-preamble.md` — `./cb chain` → `./sb chain`
+- `docs/reference/sb-agents-code-map.md` — all cb-agents → sb-agents
+
+**Commit:** `refactor: update ./cb → ./sb in docs and config files`
+
+### Step 33 — Update `./cb` → `./sb` in plugin files
+**Model:** Sonnet medium
+
+In `plugins/aiw/`:
+- Replace `./cb` → `./sb` in plugin configs and skill files
+- Replace `cb` command references
+
+**Commit:** `refactor: update ./cb → ./sb in plugin files`
+
+---
+
+## Phase 4: Genericize Core Documentation
+
+Rewrite CLAUDE.md and README.md to remove all Cloudbeds branding. These are the most visible files and require careful rewriting to stay coherent.
+
+### Step 34 — Genericize README.md: header, overview, and Quick Start
+**Model:** Sonnet high
+
+Rewrite the top of README.md:
+- Title: `# Sarban — AI-Powered Polyrepo Development Workspace`
+- Description: Replace "Cloudbeds ecosystem" with "a polyrepo ecosystem"
+- Quick Start: Remove `@cloudbeds` scoped packages, replace example URLs with generic `git@github.com:your-org/your-repo.git`, replace `./cb` with `./sb`
+- Add a short section explaining the name "Sarban" right after the description:
+
+> **The name:** Sarban is a conductor who keeps all the parts in sync — like this tool does for your repos.
+
+**Commit:** `docs: genericize README header, overview, and Quick Start`
+
+### Step 35 — Genericize README.md: Directory Layout and What Setup Does
+**Model:** Sonnet medium
+
+- Directory Layout: replace `cloudbeds/` with `sarban/`, remove `mfd/` and `mfd-common/` examples, use generic `my-backend/`, `my-frontend/` examples
+- What Setup Does: replace "Cloudbeds GitHub org" with "your GitHub org/user", remove Cloudbeds-specific description
+
+**Commit:** `docs: genericize README directory layout and setup description`
+
+### Step 36 — Genericize README.md: Repos That Live Elsewhere
+**Model:** Sonnet medium
+
+- Replace all `stevenp` with `andfaulkner`
+- Replace `cloudbeds` paths with generic examples: `~/projects/my-org/my-backend`
+- Replace `REPO_EXTERNAL_INCLUDE='/cloudbeds(/|$)'` with `REPO_EXTERNAL_INCLUDE='/projects/my-org(/|$)'`
+- Genericize the `goto-repo` example
+
+**Commit:** `docs: genericize README external repos section`
+
+### Step 37 — Genericize README.md: Available Repositories and Common Development Commands
+**Model:** Sonnet high
+
+- **Available Repositories:** Remove the entire Cloudbeds repo table. Rewrite the section to explain that the user's org/user repos will appear here after setup, with a note that there's no fixed set — it adapts to what you clone.
+- **Common Development Commands:** Remove entirely (these are MFD-specific). The repo-expert skills cover per-repo commands.
+- **Agent Dashboard:** Update field guide link text from `cb agents` to `sb agents`
+- **Documentation:** Update references
+
+**Commit:** `docs: remove Cloudbeds repo table and MFD commands from README`
+
+### Step 38 — Genericize README.md: remaining sections
+**Model:** Sonnet medium
+
+- Multi-Repo Git Utility: `./cb` → `./sb`
+- Claude Code Skills: `./cb` → `./sb`, remove any Cloudbeds-specific skill mentions
+- Troubleshooting: Genericize (remove MFD/Module Federation specifics, keep generic "type errors after branch switch" etc.)
+- Review the whole file for any remaining Cloudbeds, mfd, MFD references
+
+**Commit:** `docs: genericize remaining README sections`
+
+### Step 39 — Genericize CLAUDE.md: What This Repository Is
+**Model:** Sonnet high
+
+Rewrite the "What This Repository Is" section:
+- Replace "Cloudbeds MyFrontDesk (MFD) ecosystem" with a generic description: "a polyrepo software ecosystem"
+- Remove the entire paragraph about "PHP backend monolith plus React micro-frontend architecture using Webpack Module Federation"
+- Remove the specific list of core repos (mfd, mfd-common, etc.)
+- Keep the description of what this repo DOES (wraps child repos, provides dynamic selection, etc.)
+
+**Commit:** `docs: genericize CLAUDE.md "What This Repository Is" section`
+
+### Step 40 — Genericize CLAUDE.md: Key Entry Points and command table
+**Model:** Sonnet medium
+
+- `./cb` → `./sb` throughout the command table
+- `cb-agents` → `sb-agents` and `cb-bg` → `sb-bg`
+- Remove commands tied to deleted scripts (`launch-frontend`, `fix-environment`, `rebuild-frontend`)
+- Update "Where the `./sb agents` code lives" section with renamed paths
+
+**Commit:** `docs: genericize CLAUDE.md key entry points and command table`
+
+### Step 41 — Genericize CLAUDE.md: Dynamic Repository Context
+**Model:** Sonnet high
+
+- **Default Repos:** Remove the entire list of Cloudbeds default repos. Replace with: "No repos are cloned by default. During setup, you choose which repos to clone from your configured GitHub org/user."
+- **Where to Find Repo Information:** Keep the table but update `./sb` references
+- **Cross-Repo Integration Map:** Keep but genericize — remove Cloudbeds-specific examples
+- Update the REPO_SOURCES section with generic examples
+
+**Commit:** `docs: genericize CLAUDE.md dynamic repository context`
+
+### Step 42 — Genericize CLAUDE.md: Directory Structure and Reference Documents
+**Model:** Sonnet medium
+
+- Update the directory tree (remove mfd examples, use generic names)
+- Reference Documents table: remove api-route-map.md, keep sb-agents-code-map.md reference
+- Update all `./sb` references
+
+**Commit:** `docs: genericize CLAUDE.md directory structure and reference docs`
+
+### Step 43 — Genericize CLAUDE.md: Glossary, MFD URL Format, Translation Workflow
+**Model:** Sonnet medium
+
+- **Glossary:** Rewrite to describe a generic glossary that the user populates for their own domain terms. Remove all Cloudbeds acronym examples (CFAR, ARI, MMPA, PBL, BET, GX).
+- **MFD URL Format:** Delete this entire section (MFD-specific)
+- **Translation Workflow:** Delete this entire section (Cloudbeds Crowdin-specific)
+
+**Commit:** `docs: genericize CLAUDE.md glossary, remove MFD URL and translation sections`
+
+### Step 44 — Genericize CLAUDE.md: Git Workflow, Verification, Investigation Discipline
+**Model:** Sonnet medium
+
+- **Git Workflow:** Keep the branch naming convention but remove Cloudbeds-specific commit examples
+- **Verification:** Keep the general verification discipline, remove MFD Docker/rspack/bundle specifics
+- **Investigation Discipline:** Keep the general investigation methodology, remove Cloudbeds-specific hypotheses (MFE branch alignment, Module Federation remotes, Cloudbeds staging)
+- **Slack Workflows / Writing Style:** Keep as-is (generic)
+
+**Commit:** `docs: genericize CLAUDE.md git workflow, verification, investigation sections`
+
+### Step 45 — Genericize CLAUDE.md: final sweep
+**Model:** Sonnet medium
+
+Read the entire CLAUDE.md and fix any remaining references to:
+- Cloudbeds, cloudbeds
+- mfd, MFD, MyFrontDesk
+- Any specific Cloudbeds repo names
+- Any `./cb` missed in earlier steps
+
+**Commit:** `docs: final sweep of CLAUDE.md for remaining Cloudbeds references`
+
+---
+
+## Phase 5: Genericize Setup Scripts
+
+The setup scripts are the most complex changes — they need to stop assuming Cloudbeds and instead ask the user for their org/user.
+
+### Step 46 — Genericize setup.sh (Part 1: org discovery)
+**Model:** Sonnet high
+
+In `scripts/setup/setup.sh`:
+- Remove `ORG_NAME="cloudbeds"` hardcoded default
+- Add an interactive prompt: "Enter your GitHub org or username (e.g. 'my-org' or 'andfaulkner'):"
+- Save the org/user to `.env` as `GITHUB_ORG` (or similar)
+- If `.env` already has `GITHUB_ORG`, use that as default
+- Remove any hardcoded references to `cloudbeds` org in GitHub API calls
+- Update all `gh api` calls to use the configured org
+
+**Commit:** `feat: make setup.sh ask for GitHub org/user instead of assuming Cloudbeds`
+
+### Step 47 — Genericize setup.sh (Part 2: remove default repos)
+**Model:** Sonnet high
+
+In `scripts/setup/setup.sh`:
+- Remove any DEFAULT_REPOS or similar list of Cloudbeds repos
+- Remove auto-clone of default repos
+- Let setup work purely from what's in `repos/` or external sources
+- Remove Cloudbeds-specific setup steps (npm @cloudbeds scope, etc.)
+
+**Commit:** `feat: remove default Cloudbeds repos from setup.sh`
+
+### Step 48 — Genericize setup-clone-repos.sh
+**Model:** Sonnet high
+
+In `scripts/setup/setup-clone-repos.sh`:
+- Remove `DEFAULT_CLONE_REPOS` list (all Cloudbeds repos)
+- Replace with: fetch org/user's repos from GitHub API, present interactive selection
+- Use configured `GITHUB_ORG` from `.env`
+- Remove `@cloudbeds` specific npm/registry configuration
+
+**Commit:** `feat: genericize setup-clone-repos.sh to use configured org/user`
+
+### Step 49 — Genericize remaining setup scripts
+**Model:** Sonnet medium
+
+- `scripts/setup/setup-coworkers.sh` — Remove Cloudbeds Slack workspace references, genericize
+- `scripts/setup/_repo-utils.sh` — Remove Cloudbeds org references
+- `scripts/generate-missing-claude-md.sh` — Genericize template content (remove MFD architecture mentions)
+- `scripts/generate-repo-oneliners.sh` — Remove Cloudbeds-specific logic
+- `scripts/generate-integration-map.sh` — Genericize
+
+**Commit:** `refactor: genericize remaining setup and generation scripts`
+
+### Step 50 — Genericize migrate-repos.sh
+**Model:** Sonnet medium
+
+Remove Cloudbeds path examples and org references. Genericize help text.
+
+**Commit:** `refactor: genericize migrate-repos.sh`
+
+---
+
+## Phase 6: Genericize Agents, Skills, Plugins, and Config
+
+### Step 51 — Genericize agents (batch 1: code-reviewer, debugger, docker-expert)
+**Model:** Sonnet medium
+
+Rewrite each agent to describe a generic polyrepo ecosystem instead of Cloudbeds MFD:
+- `code-reviewer.md` — "PHP + React MFE" → "backend and frontend code quality"
+- `debugger.md` — "MFD debugging" → "debugging across the polyrepo ecosystem"
+- `docker-expert.md` — "MFD Docker Compose" → "Docker Compose local development"
+
+Remove all MFD/Cloudbeds-specific tool names, file paths, and architecture details.
+
+**Commit:** `refactor: genericize code-reviewer, debugger, docker-expert agents`
+
+### Step 52 — Genericize agents (batch 2: frontend-developer, integration-finder, performance-engineer)
+**Model:** Sonnet medium
+
+- `frontend-developer.md` — "MFE build tooling" → "frontend build tooling and micro-frontend integration"
+- `integration-finder.md` — Remove Cloudbeds ecosystem specifics
+- `performance-engineer.md` — "MFD performance" → "performance bottlenecks across the ecosystem"
+
+**Commit:** `refactor: genericize frontend-developer, integration-finder, performance-engineer agents`
+
+### Step 53 — Genericize agents (batch 3: php-pro, react-specialist, refactoring-specialist)
+**Model:** Sonnet medium
+
+- `php-pro.md` — "MFD PHP/Symfony" → "PHP backend (Symfony, Laravel, or other frameworks)"
+- `react-specialist.md` — "MFD React MFE" → "React components and micro-frontends"
+- `refactoring-specialist.md` — "MFD refactoring" → "code refactoring and modernization"
+
+**Commit:** `refactor: genericize php-pro, react-specialist, refactoring-specialist agents`
+
+### Step 54 — Genericize agents (batch 4: security-auditor, sql-pro, test-automator, typescript-pro)
+**Model:** Sonnet medium
+
+- `security-auditor.md` — Remove "PCI-relevant concerns" and Cloudbeds-specific auth
+- `sql-pro.md` — "MFD MySQL/Redshift" → "SQL databases (MySQL, PostgreSQL, etc.)"
+- `test-automator.md` — "MFD testing" → "automated testing (Jest, PHPUnit, Vitest, etc.)"
+- `typescript-pro.md` — "Cloudbeds MFE ecosystem" → "polyrepo ecosystem"
+
+Also genericize `.claude/agent-sources.md` if it exists.
+
+**Commit:** `refactor: genericize security-auditor, sql-pro, test-automator, typescript-pro agents`
+
+### Step 55 — Genericize skills (batch 1: claude-expertise, create-pr, create-chain)
+**Model:** Sonnet medium
+
+- `claude-expertise/SKILL.md` — Remove Cloudbeds-specific examples and tips
+- `create-pr/SKILL.md` — Remove Cloudbeds PR format, make generic
+- `create-chain/SKILL.md` — Minor refs, mostly generic
+
+**Commit:** `refactor: genericize claude-expertise, create-pr, create-chain skills`
+
+### Step 56 — Genericize skills (batch 2: PR review/fix skills)
+**Model:** Sonnet medium
+
+- `fix-pr-checks/SKILL.md` — Remove Cloudbeds CI check names, genericize
+- `fix-pr-loop/SKILL.md` — Remove Cloudbeds-specific references
+- `review-pr/SKILL.md` — Remove "Andrew's voice" if Cloudbeds-specific, genericize
+- `review-pr-and-fix-loop/SKILL.md` — Remove Cloudbeds references
+- `dispatch-comment-fix/SKILL.md` — Genericize
+
+**Commit:** `refactor: genericize PR review and fix skills`
+
+### Step 57 — Genericize skills (batch 3: implement-ticket, integration-finder, repo-expert)
+**Model:** Sonnet medium
+
+- `implement-ticket/SKILL.md` — Remove Cloudbeds repo detection logic, genericize
+- `integration-finder/SKILL.md` — Genericize
+- `repo-expert/SKILL.md` — Genericize
+
+**Commit:** `refactor: genericize implement-ticket, integration-finder, repo-expert skills`
+
+### Step 58 — Genericize skills (batch 4: git, jira, slack skills)
+**Model:** Sonnet medium
+
+- `git-worktrees/SKILL.md` — Remove Cloudbeds repo examples
+- `jira-comment/SKILL.md` — Genericize (remove Cloudbeds Jira project refs)
+- `post-pr-to-channel/SKILL.md` — Genericize
+- `slack-catchup/SKILL.md` — Genericize
+
+**Commit:** `refactor: genericize git, jira, and slack skills`
+
+### Step 59 — Genericize skills (batch 5: standup, what-next, misc)
+**Model:** Sonnet medium
+
+- `what-next/SKILL.md` — Genericize
+- `write-standup-info/SKILL.md` — Genericize
+- `write-standup-info-async/SKILL.md` — Genericize
+- `my-github-prs/SKILL.md` — Genericize (should be mostly generic already)
+- `my-jira-tickets/SKILL.md` — Genericize
+- `rename-job/SKILL.md` — Genericize
+- `pinchtab/SKILL.md` — Genericize
+
+**Commit:** `refactor: genericize standup, what-next, and remaining skills`
+
+### Step 60 — Genericize plugin files and glossary infrastructure
+**Model:** Sonnet medium
+
+- `plugins/aiw/.claude-plugin/plugin.json` — Remove "Cloudbeds glossary" branding
+- `plugins/aiw/.devin-plugin/plugin.json` — Remove "Cloudbeds" keywords
+- `plugins/aiw/skills/glossary-add/SKILL.md` — Genericize
+- `plugins/aiw/skills/glossary-search/SKILL.md` — Genericize
+- `plugins/aiw/scripts/glossary.py` — Genericize (remove Cloudbeds term examples in help text)
+
+**Commit:** `refactor: genericize plugin configs and glossary skills`
+
+### Step 61 — Genericize .claude/settings.json
+**Model:** Sonnet medium
+
+- Remove all `WebFetch(domain:*.cloudbeds*)` permissions
+- Remove `cb@cloudbeds-ai-agents` plugin reference
+- Remove `cb-mfe@cloudbeds-ai-agents` plugin reference
+- Remove `cb-design@cloudbeds-ai-agents` plugin reference
+- Remove `cloudbeds-ai-agents` marketplace config
+- Keep all non-Cloudbeds settings
+
+**Commit:** `refactor: remove Cloudbeds domain permissions and plugin refs from settings.json`
+
+### Step 62 — Genericize .env.example
+**Model:** Sonnet medium
+
+- `email=your.email@cloudbeds.com` → `email=your.email@example.com`
+- `JIRA_EMAIL=your.email@cloudbeds.com` → `JIRA_EMAIL=your.email@example.com`
+- Remove `STAGE_USER_EMAIL=engineering@cloudbeds.com` and `STAGE_USER_PASSWORD`
+- `CB_AGENTS_REVIEW_CHANNELS=payments_devs` → `SB_AGENTS_REVIEW_CHANNELS=your_team_channel`
+- Replace `REPO_EXTERNAL_INCLUDE='/cloudbeds(/|$)'` → `REPO_EXTERNAL_INCLUDE='/projects/my-org(/|$)'`
+- Replace example paths containing `cloudbeds` with generic ones
+- Rename any `CB_*` env vars to `SB_*`
+
+**Commit:** `refactor: genericize .env.example`
+
+### Step 63 — Genericize package.json and regenerate lockfile
+**Model:** Sonnet medium
+
+- `"name": "cloudbeds"` → `"name": "sarban"`
+- Update or remove repository URLs (they'll point nowhere after migration)
+- Update or remove homepage and bugs URLs
+
+Then regenerate `package-lock.json`:
+```
+npm install --package-lock-only
+```
+
+**Commit:** `refactor: rename package to sarban, update package.json`
+
+### Step 64 — Genericize CHANGELOG.md
+**Model:** Sonnet medium
+
+Replace Cloudbeds ecosystem references with generic ones. Keep the changelog structure and entries but genericize the language.
+
+**Commit:** `docs: genericize CHANGELOG.md`
+
+### Step 65 — Genericize .claude/rules/
+**Model:** Sonnet medium
+
+Read each rule file in `.claude/rules/`:
+- `setup-script.md` — Genericize if it references Cloudbeds setup
+- `design-system.md` — Genericize if it references Cloudbeds design system
+- `browser-automation.md` — Already generic (PinchTab), but check for Cloudbeds staging refs
+- Other rules — Check and fix any Cloudbeds references
+
+**Commit:** `refactor: genericize .claude/rules/`
+
+### Step 66 — Genericize .claude/agent-categories.txt
+**Model:** Sonnet medium
+
+Remove Cloudbeds-specific categories (PSW, etc.). Keep generic ones (CLAUDE, PR, REVIEW, CHAIN, JIRA, SLACK). Add a comment explaining that users can add their own.
+
+**Commit:** `refactor: genericize agent categories`
+
+### Step 67 — Update post-pr-to-channel scripts
+**Model:** Sonnet medium
+
+- `scripts/post-pr-to-channel.sh` — Genericize (remove Cloudbeds channel names)
+- `scripts/post-pr-to-channel.mjs` — Genericize
+
+**Commit:** `refactor: genericize post-pr-to-channel scripts`
+
+### Step 68 — Genericize test fixtures (sb-agents)
+**Model:** Sonnet medium
+
+In `tests/sb-agents/`:
+- `fixtures/jira-issue-v2.json` — Replace Cloudbeds Jira data with generic examples
+- `jira_seed.py` — Replace Cloudbeds Jira seed data
+- Replace Cloudbeds PR URLs in test assertions with generic ones
+
+**Commit:** `test: genericize sb-agents test fixtures`
+
+### Step 69 — Genericize remaining test files
+**Model:** Sonnet medium
+
+- `tests/clone-repos/unit.test.ts` — Remove Cloudbeds repo names
+- `tests/what-next/unit.test.ts` — Genericize test data
+- `tests/mock-data/standup/` — Genericize fixture data
+- Any other test files with Cloudbeds references
+
+**Commit:** `test: genericize remaining test fixtures and assertions`
+
+### Step 70 — Rename CB_* environment variables to SB_*
+**Model:** Sonnet high
+
+Search all files for environment variables prefixed with `CB_` (like `CB_AGENTS_*`) and rename to `SB_` equivalents. This touches many files:
+- `sb` (the main CLI)
+- All sb-agents-*.py scripts
+- .env.example
+- Skills and docs that reference these vars
+- Test files
+
+Use `grep -rn 'CB_AGENTS\|CB_[A-Z]' --include='*.py' --include='*.sh' --include='*.ts' --include='*.md' --include='*.json' --include='*.yaml' --include='*.yml'` to find all occurrences.
+
+**Commit:** `refactor: rename CB_* environment variables to SB_*`
+
+---
+
+## Phase 7: New Content and Final Verification
+
+### Step 71 — Generate new sb agents field guide
+**Model:** Opus medium
+
+Read the existing `docs/reference/cb-agents-guide.html` (which has been renamed content-wise in earlier steps, but we should verify). Create a new version at `docs/reference/sb-agents-guide.html` that:
+- Uses `sb` throughout instead of `cb`
+- References `./sb agents`, `./sb bg`, `./sb agents-cli`
+- Removes Cloudbeds-specific content
+- Is a self-contained HTML page suitable for publishing as an artifact
+
+After creating the file, publish it as a new artifact.
+
+Note: The old artifact URL in the README will be dead after migration. Update the README to reference the new artifact URL returned from publishing.
+
+**Commit:** `docs: generate new sb agents field guide`
+
+### Step 72 — Final grep verification
+**Model:** Sonnet high
+
+Run comprehensive greps to find any remaining references:
+```bash
+grep -rni 'cloudbeds' --include='*.md' --include='*.ts' --include='*.js' --include='*.py' --include='*.sh' --include='*.json' --include='*.yaml' --include='*.yml' --include='*.html' --include='*.txt' --include='*.conf' . | grep -v node_modules | grep -v repos/ | grep -v tmp/ | grep -v package-lock.json
+grep -rni '\bmfd\b' --include='*.md' --include='*.ts' --include='*.js' --include='*.py' --include='*.sh' --include='*.json' . | grep -v node_modules | grep -v repos/ | grep -v tmp/ | grep -v package-lock.json
+grep -rni 'stevenp' . | grep -v node_modules | grep -v repos/ | grep -v tmp/
+grep -rni '\bpbl\b\|pay.by.link' --include='*.md' --include='*.ts' --include='*.js' --include='*.py' --include='*.sh' . | grep -v node_modules | grep -v repos/ | grep -v tmp/
+grep -rni '\./cb[ \n"`]' --include='*.md' --include='*.ts' --include='*.js' --include='*.py' --include='*.sh' --include='*.json' . | grep -v node_modules | grep -v repos/ | grep -v tmp/ | grep -v package-lock.json
+grep -rni 'cb-agents\|cb_agents' --include='*.md' --include='*.ts' --include='*.js' --include='*.py' --include='*.sh' --include='*.json' --include='*.yaml' --include='*.yml' . | grep -v node_modules | grep -v repos/ | grep -v tmp/ | grep -v package-lock.json
+```
+
+Fix every remaining reference found. This may require reading individual files and making targeted edits.
+
+**Commit:** `chore: fix remaining Cloudbeds/cb references found in final sweep`
+
+### Step 73 — Run tests and fix failures
+**Model:** Sonnet high
+
+```bash
+npm run lint 2>&1 || true
+npm test 2>&1 || true
+```
+
+Fix any test failures or lint errors caused by the migration. Common expected issues:
+- Import paths referencing old `cb-` names
+- Test assertions with old `./cb` command strings
+- Fixture data still referencing Cloudbeds
+
+**Commit:** `fix: resolve test and lint failures from sarban migration`
+
+---
+
+## Step Summary
+
+| Phase | Steps | Model | Description |
+|-------|-------|-------|-------------|
+| 1: Delete files | 1-16 | Sonnet medium | Remove all Cloudbeds-only files |
+| 2: File renames | 17-21 | Sonnet medium | `git mv` for cb→sb file renames |
+| 3: Content updates | 22-33 | Sonnet medium | Search-and-replace cb→sb in content |
+| 4: Genericize docs | 34-45 | Sonnet medium/high | Rewrite CLAUDE.md and README.md |
+| 5: Genericize setup | 46-50 | Sonnet high/medium | Update setup scripts for generic org/user |
+| 6: Genericize code | 51-70 | Sonnet medium/high | Agents, skills, plugins, config, tests |
+| 7: New + verify | 71-73 | Opus medium / Sonnet high | Field guide, final verification, tests |
+
+**Total steps:** 73
+**Sonnet medium:** ~55 steps
+**Sonnet high:** ~16 steps
+**Opus medium:** 1 step (field guide generation)
+
+## Notes
+
+- Every step ends with a `git add` + `git commit` to the `migrate-off-cb` branch
+- No worktrees — all work in the main checkout
+- Steps are ordered so dependencies flow forward (deletions first, then renames, then content updates)
+- Each step includes the standard chain-step preamble from `docs/prompts/chain-step-preamble.md`
+- The chain-step preamble's constraint 4 (append status to plan doc) should reference this plan file
+- If a step finds additional Cloudbeds references not covered in the plan, it should fix them in place and note what it found in its status section
+
+## Status Log
+
+_(Chain steps append status sections here as they complete)_
