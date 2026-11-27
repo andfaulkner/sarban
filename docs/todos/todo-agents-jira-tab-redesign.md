@@ -100,21 +100,21 @@ group.
  │ 1:Jobs │ │ 2:PRs │ │ 3:Jira │  73 tickets  sort:rank  synced 3m ago  auto:120s
 ─┴────────┴─┴───────┴─╯        ╰───────────────────────────────────────────────────────────────────────────────────────────────────────────────────────── RAM 12G/32G ─
  filter: proj:PROJ                                                                                  ← row 3: filter / flash (MSG row), else blank
-    KEY          SUMMARY                                                                     P  AGE  LINKS            │ PROJ-101  Task · Standard
+    KEY          SUMMARY                                                                     P  AGE  LINKS            │ PROJ-17979  Task · Standard
  ───────────────────────────────────────────────────────────────────────────────────────────────────────────────────  │ In Progress · PROJ 2026-20 · mine
  ▾ In Progress (8)                                                                                                    │ updated 1h ago · created 1d ago
- 🔥 PROJ-101     [Shared lib] Publish @my-org/ui-kit to the package registry (…     1h                 │ parent PROJ-102 [Groundwork] Mobile app…
-    PROJ-102     [Groundwork] Mobile app settings screen port                                ◆      26d            │ ─────────────────────────────────────────
-    PROJ-103     [UI] Settings: icon overlap + numeric keyboard on digit fiel…   120d                   │ Links
-    PROJ-104     [UI] Add numeric keyboard on mobile for phone, zip, and PIN fields ↳     120d                      │   MF#547  ✓ CI · approved          (P)
-    PROJ-105     Input field does not strip spaces from pasted data                          ✹     110d             │   ⚙ 1 job · working                  (J)
+ 🔥 PROJ-17979   [Shared lib] Publish @my-org/ui-kit to the package registry (…     1h                 │ parent PROJ-17456 [Groundwork] Mobile app…
+    PROJ-17456   [Groundwork] Mobile app settings screen port                                ◆      26d            │ ─────────────────────────────────────────
+    PROJ-16402   [UI] Settings: icon overlap + numeric keyboard on digit fiel…   120d                   │ Links
+    PROJ-16732   [UI] Add numeric keyboard on mobile for phone, zip, and PIN fields ↳     120d                      │   MF#547  ✓ CI · approved          (P)
+    PROJ-16624   Input field does not strip spaces from pasted data                          ✹     110d             │   ⚙ 1 job · working                  (J)
  ▾ In Review (6)  · 1 no PR                                                                                           │ ─────────────────────────────────────────
-    PROJ-106     Shared lib should fail loudly when lookup service is unavailable            ✹      39d  MF#547 ✓  │ Description                   (D=edit)
-    PROJ-107     Add rollback workflow to the build tooling                                         116d  no PR      │  Publish the package so consumers…
+    PROJ-17463   Shared lib should fail loudly when lookup service is unavailable            ✹      39d  MF#547 ✓  │ Description                   (D=edit)
+    PROJ-16808   Add rollback workflow to the build tooling                                         116d  no PR      │  Publish the package so consumers…
  ▸ Blocked (0)                                                                                                        │
  ▾ Ready (18)                                                                                                         │  * Package: @my-org/ui-ki…
-    PROJ-108     [Mobile] Export availability from the v2 settings capabil…                       23h              │  * Registry: npm registry   
-    PROJ-109     Page loops /v2/settings forever when the call fails, rate limiting …         ✹ !   49d              │
+    PROJ-17931   [Mobile] Export availability from the v2 settings capabil…                       23h              │  * Registry: npm registry   
+    PROJ-17473   Page loops /v2/settings forever when the call fails, rate limiting …         ✹ !   49d              │
     …                                                                                                                 │ ─────────────────────────────────────────
  ▸ Stage (14)  · oldest 260d                                                                                          │ Comments (2)                  (v=all)
  ▸ Deployed (2)                                                                                                       │  Jane Doe · 2d: looks good, merging…
@@ -136,13 +136,13 @@ stops using `HEADER_Y / SEP_Y / ROWS_Y`. Gain over today: 4 rows.
 
 ```
  MK KEY          SUMMARY (flex) ………………………………………………………………………………  T P   AGE  LINKS
- 🔥 PROJ-106   Shared lib should fail loudly when lookup service is unav…  ✹ !    39d  MF#547 ✓ ⚙1
+ 🔥 PROJ-17463   Shared lib should fail loudly when lookup service is unav…  ✹ !    39d  MF#547 ✓ ⚙1
 ```
 
 | Cell | Width | Content | Rule |
 |---|---|---|---|
 | MK | 2 + 1 | `🔥` current, `📌` pinned, `●` selected (selected + tier → `●` wins, tier colour on the key) | blank on plain rows |
-| KEY | 12 + 2 | `PROJ-106`, bold; colour by priority (Blocker / Critical red, Major yellow, else default) as today; ghosts dim | never truncated |
+| KEY | 12 + 2 | `PROJ-17463`, bold; colour by priority (Blocker / Critical red, Major yellow, else default) as today; ghosts dim | never truncated |
 | SUMMARY | flex | `summary` through `fit()`; ghost → dim; a ghost appends ` ↷ Jane`; watched-not-mine appends ` 👁 Jane` | the only cell that shrinks |
 | T | 1 + 1 | `✹` Bug, `◆` Epic, `↳` Sub-task; **blank** for Task / Story / Improvement / everything else | marks only what changes handling |
 | P | 1 + 2 | `!` Major, `!!` Critical, `!!!` Blocker (red bold); `⚑` flagged takes the cell when set (flag outranks priority: a flagged ticket is blocked regardless) ; blank for Standard / Minor / Trivial | no case-only pairs |
