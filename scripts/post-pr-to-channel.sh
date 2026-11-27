@@ -5,15 +5,20 @@
 #   post-pr-to-channel.sh <PR_URL> [OPTIONS]
 #
 # Options:
-#   --channel <name>     Slack channel name (default: payments_devs)
+#   --channel <name>     Slack channel name (default: first channel in SLACK_PR_CHANNELS)
 #   --all                Tag everyone in coworkers-common.md
 #   --no-open            Don't open Slack after copying
 #   -h, --help           Show this help
 #
 # Examples:
-#   post-pr-to-channel.sh https://github.com/cloudbeds/mfd-payments/pull/123
-#   post-pr-to-channel.sh https://github.com/cloudbeds/mfd/pull/456 --all
-#   post-pr-to-channel.sh https://github.com/cloudbeds/mfd-core/pull/789 --channel squad_payment_processing
+#   post-pr-to-channel.sh https://github.com/my-org/my-backend/pull/123
+#   post-pr-to-channel.sh https://github.com/my-org/my-frontend/pull/456 --all
+#   post-pr-to-channel.sh https://github.com/my-org/my-frontend/pull/789 --channel my_team_channel
+#
+# Configuration (.env):
+#   SLACK_WORKSPACE_URL  e.g. https://my-workspace.slack.com (needed to open the channel)
+#   SLACK_PR_CHANNELS    comma-separated name|ID pairs, e.g. my_team|C0123456789,other|C0987654321
+#                        The first entry is the default. A bare name (no |ID) also works.
 
 set -euo pipefail
 
@@ -23,12 +28,18 @@ COWORKERS_FILE="$WORKSPACE/.claude/coworkers-common.md"
 SETUP_SCRIPT="$WORKSPACE/scripts/setup/setup-coworkers.sh"
 ENV_FILE="$WORKSPACE/.env"
 
-# Channel defaults (payments_devs)
-CHANNEL_NAME="payments_devs"
-CHANNEL_URLS_BY_NAME=(
-    "payments_devs|https://cloudbeds.slack.com/archives/G01ED169CQY"
-    "squad_payment_processing|https://cloudbeds.slack.com/archives/C010V8G4XQT"
-)
+# Channel config comes from .env (SLACK_WORKSPACE_URL, SLACK_PR_CHANNELS)
+env_value() {
+    [[ -f "$ENV_FILE" ]] || return 0
+    grep -E "^$1=" "$ENV_FILE" 2>/dev/null | tail -1 | cut -d= -f2- | sed -e "s/^['\"]//" -e "s/['\"]\$//" || true
+}
+SLACK_WORKSPACE_URL="$(env_value SLACK_WORKSPACE_URL)"
+SLACK_WORKSPACE_URL="${SLACK_WORKSPACE_URL%/}"
+IFS=',' read -r -a CHANNEL_ENTRIES <<< "$(env_value SLACK_PR_CHANNELS)"
+CHANNEL_NAME=""
+if [[ ${#CHANNEL_ENTRIES[@]} -gt 0 && -n "${CHANNEL_ENTRIES[0]}" ]]; then
+    CHANNEL_NAME="${CHANNEL_ENTRIES[0]%%|*}"
+fi
 
 BOLD='\033[1m'
 DIM='\033[2m'
@@ -44,7 +55,7 @@ err()  { echo -e "  ${RED}✗${RESET} $*" >&2; }
 info() { echo -e "  ${CYAN}ℹ${RESET} $*"; }
 
 usage() {
-    sed -n '2,/^$/s/^# \?//p' "$0"
+    sed -n '2,/^$/{s/^# \{0,1\}//;p;}' "$0"
 }
 
 # ── Parse arguments ──────────────────────────────────────────────────
@@ -81,17 +92,28 @@ fi
 # ── Resolve channel URL ─────────────────────────────────────────────
 get_channel_url() {
     local name="$1"
-    for entry in "${CHANNEL_URLS_BY_NAME[@]}"; do
-        local key="${entry%%|*}"
-        local url="${entry##*|}"
-        if [[ "$key" == "$name" ]]; then
-            echo "$url"
+    local base="${SLACK_WORKSPACE_URL:-https://app.slack.com}"
+    local entry key id
+    for entry in "${CHANNEL_ENTRIES[@]:-}"; do
+        [[ -n "$entry" ]] || continue
+        key="${entry%%|*}"
+        id=""
+        [[ "$entry" == *"|"* ]] && id="${entry##*|}"
+        if [[ "$key" == "$name" && -n "$id" ]]; then
+            echo "${base}/archives/${id}"
             return
         fi
     done
-    echo "https://cloudbeds.slack.com/archives/${name}"
+    echo "${base}/archives/${name}"
 }
 
+if [[ -z "$CHANNEL_NAME" ]]; then
+    err "No Slack channel configured. Pass --channel <name> or set SLACK_PR_CHANNELS in .env"
+    exit 1
+fi
+if [[ -z "$SLACK_WORKSPACE_URL" ]]; then
+    warn "SLACK_WORKSPACE_URL is not set in .env — the channel link may not open"
+fi
 CHANNEL_URL=$(get_channel_url "$CHANNEL_NAME")
 
 # ── Ensure coworkers-common.md exists and is in the right format ─────

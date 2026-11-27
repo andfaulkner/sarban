@@ -20,9 +20,9 @@ Nothing here is hardcoded. Read these from the workspace:
 
 | Value | Where it comes from |
 |-------|---------------------|
-| Review channels (name and Slack ID) | The channel list in `scripts/post-pr-to-channel.sh`, or `.env` if the script reads it from there. If none is configured, ask the user for the channel name and ID. |
+| Review channels (name and Slack ID) | `SLACK_PR_CHANNELS` in `.env` (`name\|ID,name\|ID`, first is the default). If none is configured, ask the user for the channel name and ID. |
 | Requester's Slack user ID | `slack_user_id` in `.env` |
-| Slack workspace (team) ID and URL | Ask once, or read it from the open Slack tab (`localConfig_v2` in the browser's local storage lists the team IDs) |
+| Slack workspace (team) ID and URL | `SLACK_WORKSPACE_URL` in `.env` for the URL. For the team ID, ask once, or read it from the open Slack tab (`localConfig_v2` in the browser's local storage lists the team IDs) |
 | Reviewer names and Slack IDs | `.claude/coworkers-common.md` (generate it with `./sb setup` if missing) |
 
 ## Step 1: Collect inputs
