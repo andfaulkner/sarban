@@ -2,7 +2,7 @@
 
 ## The problem
 
-You work on tickets that span 3-4 repos. Switching between tickets means manually remembering which branches to checkout in which repos, and Docker always sees whatever branch each repo is on — so you can't have two tickets' code available at once.
+You work on tickets that span 3-4 repos. Switching between tickets means manually remembering which branches to checkout in which repos. If your repos run in Docker, the containers also see whatever branch each repo is on — so you can't have two tickets' code available at once.
 
 ## Starting a ticket
 
@@ -12,10 +12,9 @@ You work on tickets that span 3-4 repos. Switching between tickets means manuall
 
 No `--repos` needed. The script figures out which repos on its own:
 
-1. Checks if the work-tracker already knows (from prior branch scanning)
-2. Scans all selected repos for existing branches containing the ticket ID
-3. Hits the Jira API, gets the summary, and keyword-matches against repo descriptions
-4. Shows what it found and asks you to confirm
+1. Scans all selected repos for existing branches containing the ticket ID
+2. Hits the Jira API, gets the summary, and keyword-matches against repo descriptions
+3. Shows what it found and asks you to confirm
 
 It also reads the Jira issue type — Bug becomes `fix/`, Story/Task becomes `feat/`.
 
@@ -49,13 +48,13 @@ Shows a table: for each repo, what branch it should be on vs what it's actually 
 
 ## Worktrees (advanced, rarely needed)
 
-`ticket switch` is fast but each repo can only have one branch checked out. If you need both tickets' code **simultaneously** — comparing behavior, or Docker serving one while you code on the other:
+`ticket switch` is fast but each repo can only have one branch checked out. If you need both tickets' code **simultaneously** — comparing behavior, or (with Docker) serving one while you code on the other:
 
 ```bash
 ./sb worktree create PROJ-16545
 ```
 
-Creates a second copy of each repo's files on the ticket branch inside `repos/<name>/.worktrees/PROJ-16545/`. The original checkout is untouched. Also writes a `docker-compose.override.yml` so Docker sees the worktree copy.
+Creates a second copy of each repo's files on the ticket branch inside `repos/<name>/.worktrees/PROJ-16545/`. The original checkout is untouched. If your repos run in Docker Compose, set `SB_WORKTREE_DOCKER_REPO` (see `.env.example`) and `sb worktree` also writes a `docker-compose.override.yml` so Docker sees the worktree copy.
 
 ```bash
 ./sb worktree list       # see active worktree sets
