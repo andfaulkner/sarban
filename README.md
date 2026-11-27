@@ -58,7 +58,8 @@ sarban/
   tmp/                   Programmatic temp files (automated use)
 
   sb                     CLI entry point — run ./sb for interactive menu
-  scripts/               Workspace scripts (setup, git, tickets, worktrees, agents)
+  scripts/               Workspace scripts (setup, git, tickets, worktrees, agents,
+                         work-tracker, briefing, an optional session-end hook)
   plugins/aiw/           Workspace plugin (glossary skills)
   tests/                 Workspace tests (Vitest)
   .claude/               Claude Code configuration (settings, rules, agents, skills)
@@ -163,6 +164,8 @@ Operates across all your selected repos:
 ```
 
 For branches that span repos, see `./sb ticket` (ticket-aware branches) and `./sb worktree` (one worktree per repo). Run `./sb help` for every command.
+
+`scripts/work-tracker/sync-all.sh` (run by hand) scans your branches, PRs and Jira tickets into `.claude/work-tracker/state.json`; `./sb ticket create` uses it to find a ticket's repos.
 
 ## Claude Code Skills
 
