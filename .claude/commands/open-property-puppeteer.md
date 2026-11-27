@@ -1,1 +1,0 @@
-/Users/andrew.faulkner/projects/cloudbeds/payment-sdk-workspaces/.claude/commands/open-property-puppeteer.md

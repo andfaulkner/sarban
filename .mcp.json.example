@@ -1,14 +1,5 @@
 {
   "mcpServers": {
-    "puppeteer": {
-      "type": "stdio",
-      "command": "npx",
-      "args": [
-        "-y",
-        "@modelcontextprotocol/server-puppeteer"
-      ],
-      "env": {}
-    },
     "slack": {
       "type": "http",
       "url": "https://mcp.slack.com/mcp",

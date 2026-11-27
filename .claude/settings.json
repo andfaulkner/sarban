@@ -7,13 +7,7 @@
       "Bash(ag:*)",
       "Bash(awk:*)",
       "Bash(basename:*)",
-      "Bash(bash -x .claude/setup-local-context.sh --defaults)",
-      "Bash(bash .claude/setup-local-context.sh *)",
-      "Bash(bash .claude/setup-local-context.sh --defaults 2>&1)",
-      "Bash(bash .claude/setup-local-context.sh --defaults)",
-      "Bash(bash .claude/setup-local-context.sh)",
-      "Bash(bash scripts/setup-clone-repos.sh)",
-      "Bash(bash setup-local-context.sh --defaults 2>&1)",
+      "Bash(bash scripts/setup/setup-clone-repos.sh)",
       "Bash(cat:*)",
       "Bash(cd:*)",
       "Bash(chmod:*)",
@@ -95,8 +89,6 @@
       "Bash(lsof:*)",
       "Bash(make:*)",
       "Bash(md5)",
-      "Bash(mkdir -p .claude/agents)",
-      "Bash(mkdir -p .claude/skills/integration-finder)",
       "Bash(mkdir:*)",
       "Bash(mktemp:*)",
       "Bash(more:*)",
@@ -279,11 +271,6 @@
       "mcp__claude_ai_Atlassian__getTransitionsForJiraIssue",
       "mcp__claude_ai_Atlassian__lookupJiraAccountId",
       "mcp__claude_ai_Atlassian__transitionJiraIssue",
-      "mcp__puppeteer__puppeteer_click",
-      "mcp__puppeteer__puppeteer_evaluate",
-      "mcp__puppeteer__puppeteer_fill",
-      "mcp__puppeteer__puppeteer_navigate",
-      "mcp__puppeteer__puppeteer_screenshot",
       "mcp__slack__slack_read_thread",
       "mcp__slack__slack_search_public_and_private",
       "mcp__unblocked__research_task",
@@ -292,9 +279,7 @@
     "deny": []
   },
   "enableAllProjectMcpServers": true,
-  "enabledMcpjsonServers": [
-    "puppeteer"
-  ],
+  "enabledMcpjsonServers": [],
   "hooks": {
     "PreToolUse": [
       {
