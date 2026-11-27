@@ -130,9 +130,8 @@ Exit 0 means clean. Exit 1 lists `base_ref` and `conflicting_files`:
 
 1. `git merge origin/<base_ref>`. Never rebase, never force push.
 2. Resolve each file so both the PR's change and the base's change survive.
-   Lockfiles, `__snapshots__/`, `mfd-translations/lang/*.json` and generated
-   files: take the base side and regenerate (install / `-u` / 
-   `/cb-mfe:add-mfe-translations` / rebuild) rather than hand-merging.
+   Lockfiles, `__snapshots__/` and generated files: take the base side and
+   regenerate (install / `-u` / rebuild) rather than hand-merging.
 3. `git add` each file, `git commit --no-edit`, then confirm:
    `git grep -n -E '^(<<<<<<<|=======|>>>>>>>)' -- . ':!*.md' || echo clean`.
 4. A conflict that is a product decision (two implementations of one
@@ -227,11 +226,10 @@ not spent on findings a bot would have raised anyway.
 
 1. Scope: on the first pass, the whole PR diff (`gh pr diff`). On later
    passes, only the diff since `REVIEWED_SHA` (`git diff REVIEWED_SHA..HEAD`).
-2. Criteria: run `/cb:review`'s Steps 1-3 **only** - fetch the ruleset
-   (`gh api repos/cloudbeds/ai-pr-reviewer/contents/.github/claude-review-prompt.template.md --jq .content | base64 -d`),
-   the repo's `.github/claude-review-instructions.md` if present, and the
-   domain skills its table names for this repo (`cb-mfe:mfe-conventions`,
-   `cb-mfe:write-mfe-tests`, ...). Do **not** run its Step 0 labels, Step 5
+2. Criteria: run your review skill's Steps 1-3 **only** - fetch the ruleset
+   (the repo's review prompt template, if it has one),
+   the repo's `.github/claude-review-instructions.md` if present, and any
+   domain skills the ruleset names for this repo. Do **not** run its Step 0 labels, Step 5
    posting, or any Slack reaction: nothing from this review is posted to
    GitHub; findings are fixed in the branch instead.
 3. Keep only findings above the ruleset's 90% confidence bar, on changed
