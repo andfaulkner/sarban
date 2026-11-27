@@ -1,5 +1,8 @@
 # Work Tracker — Implementation TODO
 
+> **Not built.** `scripts/work-tracker/` was removed (no `sb` command ran it). Every
+> path below is a plan, not existing code. Kept as a design note.
+
 ## Phase 1: Foundation
 
 - [ ] `scripts/work-tracker/lib.sh` — Shared infrastructure
@@ -26,7 +29,7 @@
   - [ ] `set_note <ID> "text"` — add/replace note
   - [ ] `mark_tested <ID> stage|prod` — toggle testing flags
   - [ ] `set_test_instructions <ID> "text"` — record how to test
-  - [ ] `mark_posted <ID>` — mark PR as posted to #payment_devs
+  - [ ] `mark_posted <ID>` — mark PR as posted to the review channel
   - [ ] `add_slack_thread <ID> <url> [summary]` — associate a Slack thread
   - [ ] `add_commitment "desc" --person X --due Y` — track a promise
   - [ ] `complete_commitment <id>` — mark commitment done
