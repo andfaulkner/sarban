@@ -86,6 +86,12 @@ _docker_spec = importlib.util.spec_from_file_location(
 _docker = importlib.util.module_from_spec(_docker_spec)
 _docker_spec.loader.exec_module(_docker)
 
+_awake_spec = importlib.util.spec_from_file_location(
+    "awake", SCRIPT_DIR / "sb-agents-awake.py"
+)
+_awake = importlib.util.module_from_spec(_awake_spec)
+_awake_spec.loader.exec_module(_awake)
+
 # ── Constants ──────────────────────────────────────────────────────────────
 
 DEVIN_BIN = _helper.DEVIN_BIN
@@ -8568,6 +8574,13 @@ class Dashboard:
     _view_focus = None
     _tab_focus = None
     _tab_spans = None
+    # Keep-awake button (left of the clock): span, arrow-key focus, cached
+    # status, and the first-run check / install threads' results.
+    _awake_span = None
+    _awake_focus = False
+    _awake_cache = None
+    _awake_first = None
+    _awake_install = None
     _esc_pending = None
     _sgr_pending = ()
     _sgr_last_click = (0.0, -1, -1)
@@ -8733,6 +8746,7 @@ class Dashboard:
         self._enable_mouse()
         _disable_tty_extensions()
         self._enable_bracketed_paste()
+        self._start_awake_first_run()
 
         self._init_jira()
         self.docker_pins = frozenset(_docker.load_docker_pins())
@@ -12806,6 +12820,7 @@ class Dashboard:
                         self._poll_mem_map()
                         self._poll_devin_launch()
                         self._poll_pr_link_scan()
+                        self._poll_awake()
                         self._maybe_auto_refresh()
                         continue
                     self._keylog(f"key: {ch}")
@@ -13261,6 +13276,9 @@ class Dashboard:
                 if self._tab_focus is not None:
                     self._tab_focus = None
                     return True
+                if getattr(self, "_awake_focus", False):
+                    self._awake_focus = False
+                    return True
                 if self._topbar_focus is not None:
                     self._topbar_focus = None
                     return True
@@ -13298,6 +13316,7 @@ class Dashboard:
             self._topbar_focus = None
             self._view_focus = None
             self._tab_focus = None
+            self._awake_focus = False
             if ch == ord("1"):
                 self._switch_tab(TAB_JOBS)
             elif ch == ord("2"):
@@ -13315,7 +13334,12 @@ class Dashboard:
         # ── Tab strip focus mode ─────────────────────────────────────
         if self._tab_focus is not None and not getattr(self, "zombie_mode", False):
             if ch == curses.KEY_RIGHT:
-                self._tab_focus = min(self._tab_focus + 1, len(TABS) - 1)
+                if (self._tab_focus == len(TABS) - 1
+                        and getattr(self, "_awake_span", None)):
+                    self._tab_focus = None
+                    self._awake_focus = True
+                else:
+                    self._tab_focus = min(self._tab_focus + 1, len(TABS) - 1)
                 return True
             elif ch == curses.KEY_LEFT:
                 self._tab_focus = max(self._tab_focus - 1, 0)
@@ -13338,6 +13362,30 @@ class Dashboard:
                 self._tab_focus = None
                 return True
             self._tab_focus = None
+
+        # ── Keep-awake button focus (→ from the last tab) ───────────
+        if (getattr(self, "_awake_focus", False)
+                and not getattr(self, "zombie_mode", False)):
+            if ch in (10, curses.KEY_ENTER, ord(" ")):
+                self._awake_menu()
+                return True
+            elif ch == curses.KEY_LEFT:
+                self._awake_focus = False
+                self._tab_focus = len(TABS) - 1
+                return True
+            elif ch == curses.KEY_UP:
+                return True
+            elif ch in (curses.KEY_DOWN, ord("j")):
+                self._awake_focus = False
+                if self.tab == TAB_JOBS and self._topbar_items:
+                    self._topbar_focus = 0
+                elif self.tab == TAB_JOBS and self._view_items:
+                    self._view_focus = 0
+                return True
+            elif ch == ord("q"):
+                self._awake_focus = False
+                return True
+            self._awake_focus = False
 
         # ── Topbar focus mode ────────────────────────────────────────
         if self._topbar_focus is not None and self._topbar_items:
@@ -13619,6 +13667,10 @@ class Dashboard:
         )
         if (my in (TABS_TOP_Y, TABS_Y, TABS_BASE_Y) and bstate & tab_click_mask):
             if getattr(self, "zombie_mode", False):
+                return
+            span = getattr(self, "_awake_span", None)
+            if my == TABS_TOP_Y and span and span[0] <= mx < span[1]:
+                self._awake_menu()
                 return
             for x0, x1, name in getattr(self, "_tab_spans", None) or ():
                 if x0 <= mx < x1 and name != getattr(self, "tab", TAB_JOBS):
@@ -14774,6 +14826,7 @@ class Dashboard:
         self.scr.erase()
         h, w = self.scr.getmaxyx()
         self._tab_spans = []
+        self._awake_span = None
         self._view_items = ()
         lay = self._layout()
         if h < lay.rows_y + 2 or w < 40:
@@ -14859,6 +14912,7 @@ class Dashboard:
         clock_x = w - 1 - len(clock)
         if clock_x > x + 2:
             self._safe_addstr(TABS_TOP_Y, clock_x, clock, curses.A_BOLD)
+            self._draw_awake_button(clock_x, x)
         ram_text = _get_system_ram()
         ram_on_tabs_row = self.tab == TAB_JOBS and not self.zombie_mode
         if ram_text and not ram_on_tabs_row:
@@ -15547,6 +15601,206 @@ class Dashboard:
             prompt_text, allow_empty=allow_empty, initial=initial,
             editor_mode="normal", mask=mask,
         )
+
+    # ── Keep-awake button, menu and first-run check ────────────────────
+    # Logic lives in sb-agents-awake.py; this is only the UI around it.
+
+    AWAKE_IDLE_LABEL = "[awake]"
+    AWAKE_POLL_SECS = 1.0
+    AWAKE_CUSTOM_PROMPT = "Keep awake for (90m, 3h, 2h30m)"
+
+    def _awake_state(self):
+        """status() at most once per AWAKE_POLL_SECS, so drawing does no
+        file or process work per frame. _awake_cache = None forces a read."""
+        cached = self._awake_cache
+        now = time.monotonic()
+        if cached is None or now - cached[1] >= self.AWAKE_POLL_SECS:
+            try:
+                state = _awake.status()
+            except Exception:
+                state = {"active": False}
+            self._awake_cache = cached = (state, now)
+        return cached[0]
+
+    @staticmethod
+    def _awake_left(state):
+        return max(0, state.get("ends_at", 0) - time.time())
+
+    def _awake_label(self):
+        """Button text and whether keep-awake is on."""
+        state = self._awake_state()
+        if state.get("active"):
+            return f"[awake {_awake.format_remaining(self._awake_left(state))}]", True
+        return self.AWAKE_IDLE_LABEL, False
+
+    def _draw_awake_button(self, clock_x, tabs_end):
+        """Button one space left of the clock; dropped when it will not fit."""
+        label, on = self._awake_label()
+        bx = clock_x - 1 - len(label)
+        if bx <= tabs_end + 2:
+            return
+        if self._awake_focus:
+            attr = curses.A_REVERSE | curses.A_BOLD
+        elif on:
+            attr = curses.color_pair(C_GREEN) | curses.A_BOLD
+        else:
+            attr = curses.color_pair(C_DIM) | curses.A_DIM
+        self._safe_addstr(TABS_TOP_Y, bx, label, attr)
+        self._awake_span = (bx, bx + len(label))
+
+    def _awake_start(self, seconds):
+        """Start (or replace) keep-awake. Errors go to the flash line."""
+        try:
+            state = _awake.start(seconds)
+        except _awake.AwakeError as exc:
+            self.flash_msg = f"awake: {exc}"
+            self._awake_cache = None
+            return
+        self._awake_cache = (state, time.monotonic())
+        self.flash_msg = f"Keeping awake for {_awake.format_remaining(seconds)}"
+
+    def _awake_stop(self):
+        _awake.stop()
+        self._awake_cache = None
+        self.flash_msg = "Keep-awake off"
+
+    def _awake_custom(self):
+        """Ask for a duration until it parses. True once started, False on Esc."""
+        text, err = "", ""
+        while True:
+            text = self._edit_text(
+                self.AWAKE_CUSTOM_PROMPT, hint=err, initial=text or "",
+                editor_mode="normal",
+            )
+            if text is None:
+                return False
+            try:
+                seconds = _awake.parse_duration(text)
+            except ValueError as exc:
+                err = str(exc)
+                continue
+            self._awake_start(seconds)
+            return True
+
+    def _awake_menu(self):
+        """Modal: pick how long to keep the computer awake."""
+        dim = curses.color_pair(C_DIM) | curses.A_DIM
+        click_mask = (
+            curses.BUTTON1_CLICKED | curses.BUTTON1_PRESSED
+            | curses.BUTTON1_DOUBLE_CLICKED
+        )
+        no_tool = None if _awake.find_tool() else _awake.install_hint()
+        top = 4 if no_tool else 3
+        self._awake_cache = None
+        sel = 0
+        while True:
+            state = self._awake_state()
+            active = bool(state.get("active"))
+            items = [(label, secs) for label, secs in _awake.MENU_DURATIONS]
+            items.append(("Custom…", "custom"))
+            if active:
+                items.append(("Turn off", "off"))
+            sel = min(sel, len(items) - 1)
+            h, w, put = self._menu_frame(rows=17, cols=58)
+            if active:
+                left = _awake.format_remaining(self._awake_left(state))
+                put(0, 0, f" Keep awake — {left} left ({state.get('tool')})", curses.A_BOLD)
+            else:
+                put(0, 0, " Keep awake (off)", curses.A_BOLD)
+            put(1, 0, "─" * min(w, 60), curses.A_DIM)
+            if no_tool:
+                lines = textwrap.wrap(f"No keep-awake tool found. {no_tool}", max(10, w - 2))
+                for i, line in enumerate(lines[:2]):
+                    put(2 + i, 1, line, curses.color_pair(C_YELLOW))
+            avail = max(1, h - top - 2)
+            scroll = max(0, sel - avail + 1)
+            row_of = {}
+            for vi, (i, (label, _val)) in enumerate(
+                list(enumerate(items))[scroll:scroll + avail]
+            ):
+                y = top + vi
+                row_of[y] = i
+                hot = f"{i + 1}" if i < len(_awake.MENU_DURATIONS) else " "
+                put(y, 2, f" {hot}  {label:<12} ", curses.A_REVERSE if i == sel else 0)
+            put(h - 1, 0, " ↑/↓=move  Enter=select  1-7=pick  Esc/q=close", dim)
+            self.scr.refresh()
+            ch = self._getch()
+            if ch == -1:
+                continue
+            if ch == 27:
+                seq = self._read_escape_seq()
+                if seq == "":
+                    return
+                decoded = self.decode_escape_key(seq)
+                if decoded is not None:
+                    ch = decoded
+            pick = None
+            if ch == curses.KEY_MOUSE:
+                try:
+                    _id, _mx, my, _z, bstate = self._menu_mouse()
+                except curses.error:
+                    continue
+                if bstate & click_mask and my in row_of:
+                    pick = row_of[my]
+            elif (nav := menu_nav(ch, sel, len(items), avail, vi=True)) is not None:
+                sel = nav
+            elif ch in (10, curses.KEY_ENTER):
+                pick = sel
+            elif ord("1") <= ch <= ord("0") + len(_awake.MENU_DURATIONS):
+                pick = ch - ord("1")
+            elif ch == ord("q"):
+                return
+            if pick is None:
+                continue
+            sel = pick
+            value = items[pick][1]
+            if value == "custom":
+                if not self._awake_custom():
+                    continue
+            elif value == "off":
+                self._awake_stop()
+            else:
+                self._awake_start(value)
+            return
+
+    def _start_awake_first_run(self):
+        """Check for the keep-awake tool once per machine, off the UI thread."""
+        def work():
+            try:
+                self._awake_first = _awake.first_run_check()
+            except Exception:
+                pass
+        threading.Thread(target=work, daemon=True).start()
+
+    def _poll_awake(self):
+        """Idle tick: act on the first-run check and the install result."""
+        done, self._awake_install = self._awake_install, None
+        if done is not None:
+            self._awake_cache = None
+            self.flash_msg = done.get("message", "")
+        result, self._awake_first = self._awake_first, None
+        if not result or not result.get("needed"):
+            return
+        plan = result["plan"]
+        if not plan.installable:
+            self.flash_msg = f"No keep-awake tool. {plan.hint}"
+            _awake.mark_install_checked()
+            return
+        if not self._confirm(
+            "Install keep-awake support?",
+            ["The awake button needs a tool that is not installed.",
+             f"This will run: {plan.hint}"],
+        ):
+            _awake.mark_install_checked()
+            return
+        self.flash_msg = "Installing keep-awake support…"
+
+        def work():
+            try:
+                self._awake_install = _awake.install_tool()
+            except Exception as exc:
+                self._awake_install = {"message": f"Install failed: {exc}"}
+        threading.Thread(target=work, daemon=True).start()
 
     # Visible height cap for the multiline editor box.
     MAX_EDIT_LINES = 8

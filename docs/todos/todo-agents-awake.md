@@ -182,3 +182,27 @@ For step 2:
 - `_process_args` runs `ps` on macOS, so cache `status()` for about a second as planned; never call it per frame.
 - `start()` registers the launched `Popen` in `_CHILDREN` so the dash reaps it; no extra handling needed.
 - In the Bash sandbox `ps` is blocked; `pid_matches` then trusts a live pid, so tests still work there.
+
+## Status — 2026-11-27 — step 2: awake button and menu in the dash
+
+Done (all in `scripts/sb-agents-dash.py`; logic stays in the backend):
+
+- Loads `sb-agents-awake.py` as `_awake`. New method group after `_input_prompt`: `_awake_state` (status cached 1 s), `_awake_label`, `_draw_awake_button`, `_awake_start` / `_awake_stop` / `_awake_custom`, `_awake_menu`, `_start_awake_first_run`, `_poll_awake`.
+- Button: `[awake]` dim, `[awake 3h12m]` bold green, reverse+bold when focused. Drawn one space left of the clock on row 0; dropped when it does not fit (`bx <= tab end + 2`) and in zombie mode. Span in `_awake_span`, reset each `draw`.
+- Keys: → on the last tab (Docker) moves focus to the button; Enter / Space opens the menu; ← goes back to the Docker tab; ↓ / `j` leaves like the tab strip; Esc / `q` clear; any other key clears and falls through; `1`–`4`, `[`, `]` clear it. All reads of the new attributes use `getattr`, because `unit.test.ts` calls `_handle_key` on a `SimpleNamespace`.
+- Mouse: left click on the span (row 0) opens the menu, checked before the tab spans.
+- Menu (`_menu_frame` / `_menu_mouse`): 1–48 hours, `Custom…`, `Turn off` while active. ↑/↓/`j`/`k`, Enter, `1`–`7`, click, Esc / `q`. Custom uses `_edit_text(..., hint=<error>)` and re-prompts with the `parse_duration` error shown next to the label; Esc returns to the menu. A missing tool shows the install hint under the title.
+- First run: `__init__` starts a daemon thread running `first_run_check()`. On the idle tick `_poll_awake` shows a `_confirm` y/n modal when installable (install runs in a thread, result goes to `flash_msg`), or just flashes `plan.hint` when not. Never installs without a yes.
+
+Verified:
+
+- `test_dash_clock`, `test_dash_tab_focus`, `test_dash_editor_flicker`, `test_dash_docker`, `test_dash_jira`, `test_dash_prs`, `test_dash_groups`, `test_awake`: all OK.
+- `npx vitest run --project sb-agents`: 212 passed, 6 failed. The 6 are the sandbox, not this change: tmux socket "Operation not permitted" (devin, attach), "out of pty devices" (editor copy), local port bind denied (Jira client, SGR mouse, Jira frames).
+- A throwaway script checked: label idle / active / too narrow, → then Enter then ← then Esc focus flow, click hit and miss, menu pick by arrows, by `7`, `q`, and Custom with bad then good input.
+- Not checked in a real terminal (no pty in the sandbox): glyph widths are plain ASCII, but the frame has not been looked at.
+
+For step 3:
+
+- Run the tests with `SB_AGENTS_AWAKE_STATE` pointing at a temp file: `Dashboard.__init__` starts the first-run thread, which can write `install_checked` to the real state file. Add that env line to `unit.test.ts` (it already sets other `SB_AGENTS_*` paths).
+- Menu hooks to mock: `_awake.start`, `_awake.status`, `_awake.find_tool`, `d._menu_frame`, `d._getch`, `d._edit_text`. The frame is `rows=17, cols=58`.
+- Not yet covered: `Turn off` entry, the first-run modal path (`_poll_awake` with `_awake_first` set), the help overlay and README key lists.
