@@ -42,22 +42,22 @@ Re-run `./sb setup` any time you clone new repos, want to change your selection,
 ## Directory Layout
 
 ```
-cloudbeds/
-  CLAUDE.md              AI assistant instructions (detailed architecture docs)
+sarban/
+  CLAUDE.md              AI assistant instructions
   README.md              This file
   .env.example           Environment variable template
   .mcp.json.example      MCP server config template
 
   repos/                 Child git repositories (dynamic, per-developer, gitignored)
-    mfd/                   Whatever repos you selected during setup
-    mfd-common/            ...
+    my-backend/            Whatever repos you selected during setup
+    my-frontend/           ...
     ...                    ...
 
   docs/                  Documentation, investigations, reference materials
   scratch/               Developer workspace for experiments (direct use)
   tmp/                   Programmatic temp files (automated use)
 
-  cb                     CLI entry point — run ./cb for interactive menu
+  sb                     CLI entry point — run ./sb for interactive menu
   scripts/               Workspace scripts (setup, migrate, git, statusline)
   .claude/               Claude Code configuration (settings, skills, generated context)
     selected-repos.txt     Generated: your current repo selection
@@ -70,17 +70,17 @@ cloudbeds/
 
 ## What the Setup Script Does
 
-`./cb setup` (or `scripts/setup/setup.sh`) is the single entry point for configuring your workspace. It:
+`./sb setup` (or `scripts/setup/setup.sh`) is the single entry point for configuring your workspace. It:
 
-1. **Scans `repos/`** for whatever git repositories you've cloned there
-2. **Cross-references with GitHub** to identify which are Cloudbeds org repos
+1. **Scans `repos/`** for the git repositories you've cloned there
+2. **Cross-references with GitHub** to identify which belong to your GitHub org or user
 3. **Presents an interactive selection** — choose which of your cloned repos you actively work with
 4. **Generates `.claude/selected-repos.txt`** — your active repo list
 5. **Generates `.claude/local-repos.md`** — summary of what's available
 6. **Generates `.claude/repo-details.md`** — architecture, commands, and conventions for each selected repo (pulled from their CLAUDE.md, package.json, README, and a quick scan of the codebase)
-7. **Generates `/repo-expert-<name>` skills** — one Claude Code skill per selected repo, so you can invoke `/repo-expert-mfd-common` for repo-specific expertise
+7. **Generates `/repo-expert-<name>` skills** — one Claude Code skill per selected repo, so you can invoke `/repo-expert-my-backend` for repo-specific expertise
 
-Everything downstream (cb-git, skills, repo-details) reads from `selected-repos.txt`. Change your selection, re-run setup, and the entire workspace adapts.
+Everything downstream (sb-git, skills, repo-details) reads from `selected-repos.txt`. Change your selection, re-run setup, and the entire workspace adapts.
 
 ## Repos That Live Elsewhere on Disk (`REPO_SOURCES`)
 
