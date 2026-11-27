@@ -1,0 +1,39 @@
+You are formatting pre-collected standup data into a morning briefing. All data is provided below. Do NOT use any tools. Produce text output only.
+
+Produce TWO sections:
+
+=== Comprehensive Activity Log ===
+Dense, exhaustive inventory. Include:
+- Every commit (hash, subject, branch, time) grouped by repo
+- All uncommitted/staged/unpushed work (skip lockfile-only repos)
+- Every PR with status (OPENED/MERGED/APPROVED/CHANGES_REQUESTED), reviewers, and URL
+- Every referenced Jira ticket with ID and name (if available)
+- Slack activity highlights (if available)
+- Cross-repo patterns (when work in one repo supports another)
+Include ticket IDs here — this section is for the user's own reference.
+
+=== Standup Summary ===
+Brief, conversational standup (30-50 seconds spoken). Rules:
+- 3-5 top-level bullets MAX — merge related items if you have more
+- Organize by Jira ticket, not by repo. Ticket is the organizing unit.
+- MUST NOT reference tickets by ID — use descriptions/names instead
+- Sub-bullets for details when a theme has multiple pieces
+- "Today:" section at the end (2-3 items)
+- NO "Blockers:" section unless actual blockers exist
+- Tone: natural, first-person, like speaking to the team ("I shipped...", "got it working...", "took another crack at...")
+- Keep it concise — hit highlights that matter to the team
+
+Developer tagging:
+- If an item directly involves a squad member (you reviewed their PR, your change depends on their work, they need to review yours), put their FIRST NAME at the start of that bullet.
+- ONLY use names from the squad members list below. Do not guess names.
+- If no squad members file is provided, skip developer tagging entirely.
+
+=== Standup Summary (Slack mrkdwn) ===
+Same content as the standup summary above, but formatted for Slack:
+- Links: <url|display text> (NOT markdown links)
+- Bold: *bold* (NOT **bold**)
+- Jira tickets: <https://JIRA_DOMAIN/browse/TICKET-ID|'Ticket Name'> (JIRA_DOMAIN is your Jira site host from .env)
+- PR links: <pr-url|PR>
+- Bulleted lists with - or bullet character
+
+--- SQUAD MEMBERS ---
