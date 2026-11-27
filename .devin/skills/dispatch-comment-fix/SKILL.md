@@ -1,19 +1,19 @@
 ---
 name: dispatch-comment-fix
 description: >
-  Dispatch a background agent (Claude job or Devin session via `./cb bg`) that
+  Dispatch a background agent (Claude job or Devin session via `./sb bg`) that
   fixes what a PR review comment asks for: checks out the PR branch, makes the
   change, runs the covering tests, pushes, replies in the thread and resolves
   it. Takes a review comment URL (…/pull/N#discussion_r…), a PR URL, or
   owner/repo#N; with a bare PR it lists the unresolved threads and lets you
   pick one, several, or all (bundled into ONE job, since they share a working
-  tree). The launched job shows up in `./cb agents` linked to the PR. Chat
+  tree). The launched job shows up in `./sb agents` linked to the PR. Chat
   equivalent of F / D in the dashboard's PR diff modal. TRIGGER when: the user
   pastes a PR review comment link and wants it fixed, says "dispatch a fix
   for this comment", "spin off a job for this thread", "have an agent address
   this review comment", "fix this in the background", or wants review threads
   handled without doing it in this session. NOT for fixing the thread here and
-  now in this session (just do it, or use fix-pr-checks / cb:address-review
+  now in this session (just do it, or use fix-pr-checks / fix-pr-loop
   for a whole PR).
 argument-hint: <comment-url | pr-url | owner/repo#N> [--devin] [--all]
 ---
@@ -32,18 +32,18 @@ python3 "<skill-dir>/scripts/dispatch_comment_fix.py" <target> [options]
 
 | Option | Effect |
 |--------|--------|
-| `--devin` | Launch a Devin session (`./cb bg --devin`) instead of a Claude job |
+| `--devin` | Launch a Devin session (`./sb bg --devin`) instead of a Claude job |
 | `--all` | Bundle every unresolved thread on the PR into the one job |
 | `--thread PRRT_…` | Select a thread by GraphQL id (repeatable) |
 | `--path <file>` | Select the unresolved threads on one file |
 | `--category CAT` | Override the job category (default `FIX` if registered in `.claude/agent-categories.txt`, else `PR`) |
 | `--list` | Print the PR's unresolved threads as JSON and exit, launching nothing |
 | `--print-prompt` | Print the prompt that would be sent and exit, launching nothing |
-| `--dry-run` | Build everything and run `./cb bg --dry-run` |
+| `--dry-run` | Build everything and run `./sb bg --dry-run` |
 
 `<target>` is a review comment URL (`https://github.com/O/R/pull/N#discussion_r123`),
 a PR URL, or `owner/repo#N`. The script needs `gh` (authenticated) and runs
-`./cb bg` from the workspace root. `gh` does not work inside the Bash
+`./sb bg` from the workspace root. `gh` does not work inside the Bash
 sandbox; run the script with the sandbox disabled.
 
 Exit codes: `0` launched (or listed / printed), `3` ambiguous selection
@@ -101,7 +101,7 @@ Tell the user, in a few lines:
 
 - the job name and category, and which backend launched it;
 - the thread(s) it covers (`path:line — author`);
-- that it is visible in `./cb agents` (Jobs tab), linked to the PR because
+- that it is visible in `./sb agents` (Jobs tab), linked to the PR because
   the prompt carries the PR URL (the PRs tab shows it under the PR too);
 - the prompt file path the script printed, so they can read what the job was told;
 - that the job replies in the thread and resolves it when done, and leaves
@@ -117,4 +117,4 @@ Do not wait for the job. Do not poll GitHub for the result.
 - Security findings and open questions are reported, not dispatched, unless
   the user explicitly says to.
 - Never pass a flag-like token inside the prompt; the script writes the
-  prompt to a file under `tmp/` and hands `./cb bg --file` that path.
+  prompt to a file under `tmp/` and hands `./sb bg --file` that path.

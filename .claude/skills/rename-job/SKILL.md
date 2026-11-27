@@ -1,7 +1,7 @@
 ---
 name: rename-job
 description: >
-  Rename the current background job (cb agents) — or, on request, other jobs —
+  Rename the current background job (sb agents) — or, on request, other jobs —
   with a tagged, dated name derived from the session's user prompts across
   the whole thread. Use when the user says to rename this job/session or wants
   job names cleaned up in the agents dashboard.
@@ -28,9 +28,10 @@ python3 scripts/sb-agents-helper.py rename "$(basename "$CLAUDE_JOB_DIR")" --for
 ```
 
 **Tag — always present, never omitted.** Pick the closest fit: `AIW`
-(workspace/cb tooling), `CLAUDE` (CC config/skills), `PSW`, `BENG`, `WCAG`,
-`PR`, `REVIEW`, `INSIGHTS`, `SLACK`, `JIRA`, `C`, or a Jira project code from
-the prompts (`PAYM`, …). Mixed subjects → tag the dominant one; nothing fits
+(workspace/sb tooling), `CLAUDE` (CC config/skills), `PR`, `REVIEW`,
+`INSIGHTS`, `SLACK`, `JIRA`, `C` (chains), any other category registered in
+`.claude/agent-categories.txt`, or a Jira project code from the prompts
+(`PROJ`, …). Mixed subjects → tag the dominant one; nothing fits
 at all → `MISC`. The prefix auto-syncs the sidecar category.
 
 **Date** — the job's creation date (`createdAt`) as `yy-mm-dd`, right after
@@ -44,10 +45,10 @@ outweigh the opening ask:
   trailing period, no filler; Jira key / PR number verbatim when central.
 - **Say what the thing IS, not just its ID.** When the thread centres on a
   Jira ticket or PR and the prompts alone don't state its substance, run ONE
-  lookup before composing — `gh pr view <n> --repo cloudbeds/<repo> --json
+  lookup before composing — `gh pr view <n> --repo <owner>/<repo> --json
   title,body` or the Jira REST API (token in `.env`) — then describe the
   actual subject plus what the job did with it, e.g.
-  `[PAYM] 26-08-14 | Review WCAG payment page fixes (PAYM-17351)`.
+  `[PROJ] 26-08-14 | Review accessibility fixes on settings page (PROJ-123)`.
 
 **After the command returns**, reply with exactly one line:
 `result: renamed "<old>" → "<new>"` — nothing else.

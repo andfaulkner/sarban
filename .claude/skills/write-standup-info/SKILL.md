@@ -103,7 +103,7 @@ You do not have the script's cutoff yet in this turn. Use the argument to pick
 a reasonable window (default: yesterday 00:00 → now). Trim against the real
 `Cutoff ISO:` in Turn 2.
 
-### 4. Squad members
+### 4. Team members
 
 ```
 Read .claude/coworkers-common.md
@@ -117,7 +117,7 @@ Build it from the script's `=== Source Status ===` lines plus what you know:
 
 ```
 Data source status:
-  GitHub CLI       ✅ andrew-s-faulkner
+  GitHub CLI       ✅ your-github-username
   Jira             ✅ ok
   Slack            ✅ via script (user-ID search)
   Google Calendar  ✅ connected
@@ -178,9 +178,9 @@ If `--dry-run` was passed:
 ### Bucket A / Bucket B — read `bucket=` from `=== PR Detail ===`
 
 ```
-#492 payment-sdk-workspaces | OPEN | author=andrew-s-faulkner | created=... |
+#492 my-frontend | OPEN | author=your-github-username | created=... |
 merged=... by=... | bucket=A | state=OPENED | checks=12/14 |
-reviewers=leandro,cindy | squad_reviewers=Leandro
+reviewers=alice,bob | squad_reviewers=Alice
 ```
 
 - **`bucket=A`** — the user authored it. Eligible to become a primary standup
@@ -192,7 +192,7 @@ reviewers=leandro,cindy | squad_reviewers=Leandro
 significant it looks. Do not recompute the bucket — the script derived it from
 the real PR author. `state=` is `OPENED`, `DRAFT`, `APPROVED`,
 `CHANGES_REQUESTED`, or `MERGED`; use it for phrasing. `squad_reviewers=` holds
-the first names of squad members reviewing it.
+the first names of team members reviewing it.
 
 ### Jira cross-validation — read the assignee-only marker
 
@@ -260,15 +260,15 @@ Today:
 - Lead each bullet with the outcome/goal in plain English
 - Supporting PRs/tickets go in parentheses or as sub-bullets
 - Collapse multiple PRs serving the same goal into one bullet
-- Include full PR links: `https://github.com/cloudbeds/repo/pull/N`
-- Include Jira links: `https://cloudbeds.atlassian.net/browse/TICKET-ID`
+- Include full PR links: `https://github.com/<org>/<repo>/pull/N`
+- Include Jira links: `https://<jira-site>/browse/TICKET-ID`
 - When a PR has multiple ticket numbers in its title, include ALL of them
 - Use ticket names when available, not raw IDs, for the spoken standup
 
 ### Content Rules
 - Only Bucket A work becomes primary bullets
 - Bucket B gets a single `• Reviews` line if any occurred
-- Omit CAB tickets (release artifacts)
+- Omit release-tracking tickets (change-approval or release artifacts)
 - Omit closed tickets unless closed during the window
 - DO NOT include: private DMs, private calendar events, admin housekeeping,
   process details (who approved, who you requested review from)
@@ -281,7 +281,7 @@ discussions.
 
 Log anything filtered to the terminal, not into the standup:
 ```
-Filtered from standup: PAYM-XXXX omitted — HR-sensitive content
+Filtered from standup: PROJ-XXX omitted — HR-sensitive content
 ```
 
 ## Output: `Suggested next steps`
@@ -290,10 +290,10 @@ Prioritized list of 3–6 items:
 
 ```
 Suggested next steps:
-1. [In progress] Finish auth widget — mfd-folio PR #586 needs review feedback addressed
-2. [Merge ready] Land approved PR for payment error reporting
-3. [Unblock team] Review Leandro's PR #567 in mfd-common (3 days waiting)
-4. [Follow up] Reply to Cindy's question in #booking-engine-support
+1. [In progress] Finish auth widget — my-frontend PR #586 needs review feedback addressed
+2. [Merge ready] Land approved PR for error reporting
+3. [Unblock team] Review Alice's PR #567 in shared-lib (3 days waiting)
+4. [Follow up] Reply to Bob's question in #team-support
 ```
 
 Priority order:

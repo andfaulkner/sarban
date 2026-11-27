@@ -42,12 +42,13 @@ and presenter — the bash scripts are the analysts.
 
 ## Constants
 
-- **My Slack user ID**: `U073M8K9A73`
-- **My name**: Andrew Faulkner
+- **My Slack user ID** (`{MY_USER_ID}` below): `slack_user_id` from the workspace `.env`
+- **My name**: the user's name (from `git config user.name`, or ask)
 - **Lookback**: 14 days
 - **Skill scripts dir**: `$SKILL_DIR/scripts/` (where `$SKILL_DIR` is the
   directory containing this SKILL.md)
-- **Workspace**: cloudbeds.slack.com
+- **Workspace**: `<workspace>.slack.com` (the user's Slack workspace
+  subdomain; ask if unknown)
 
 ## Step 0: Setup
 
@@ -82,7 +83,7 @@ Cap at 5 pages (100 results) per search to avoid runaway pagination.
 
 **Search 1: Direct mentions**
 ```
-query: "<@U073M8K9A73>"
+query: "<@{MY_USER_ID}>"
 after: "{OLDEST_TS}"
 sort: "timestamp"
 sort_dir: "desc"
@@ -93,7 +94,7 @@ response_format: "concise"
 
 **Search 2: "to:me" filter**
 ```
-query: "to:<@U073M8K9A73>"
+query: "to:<@{MY_USER_ID}>"
 after: "{OLDEST_TS}"
 sort: "timestamp"
 sort_dir: "desc"
@@ -120,14 +121,14 @@ For each message in the results, write one NDJSON line to `$TMP_DIR/mentions.ndj
 }
 ```
 
-**Skip messages where `sender_id` is `U073M8K9A73`** (my own messages — I
+**Skip messages where `sender_id` is `{MY_USER_ID}`** (my own messages — I
 don't need to reply to myself).
 
 ### 1b. My own messages (for promise detection)
 
 **Search 3: My messages**
 ```
-query: "from:<@U073M8K9A73>"
+query: "from:<@{MY_USER_ID}>"
 after: "{OLDEST_TS}"
 sort: "timestamp"
 sort_dir: "desc"
@@ -143,7 +144,7 @@ schema but with `"source": "search_my_message"`.
 
 **Search 4: DMs to me**
 ```
-query: "to:<@U073M8K9A73>"
+query: "to:<@{MY_USER_ID}>"
 after: "{OLDEST_TS}"
 channel_types: "im,mpim"
 sort: "timestamp"
@@ -266,27 +267,27 @@ URL. Missing permalinks degrade the report severely.
 1. **Use the permalink from the MCP result** if present. Both
    `slack_search_public_and_private` and `slack_read_thread` return
    permalinks in their output — look for URLs matching
-   `https://cloudbeds.slack.com/archives/...`.
+   `https://<workspace>.slack.com/archives/...`.
 
 2. **Construct a fallback URL** if the MCP result doesn't include a permalink.
    The format is deterministic:
    ```
-   https://cloudbeds.slack.com/archives/{channel_id}/p{ts_without_dot}
+   https://<workspace>.slack.com/archives/{channel_id}/p{ts_without_dot}
    ```
    For example, channel `C04N8BXHZ` and ts `1749900000.123456` becomes:
    ```
-   https://cloudbeds.slack.com/archives/C04N8BXHZ/p1749900000123456
+   https://<workspace>.slack.com/archives/C04N8BXHZ/p1749900000123456
    ```
    Strip the dot from the timestamp and prepend `p`.
 
 3. **For thread replies**, append thread context:
    ```
-   https://cloudbeds.slack.com/archives/{channel_id}/p{ts_without_dot}?thread_ts={thread_ts}&cid={channel_id}
+   https://<workspace>.slack.com/archives/{channel_id}/p{ts_without_dot}?thread_ts={thread_ts}&cid={channel_id}
    ```
 
 ### Channel ID is mandatory
 
 The `channel_id` field is required for every NDJSON line — it's used to
-construct channel links (`https://cloudbeds.slack.com/archives/{channel_id}`)
+construct channel links (`https://<workspace>.slack.com/archives/{channel_id}`)
 and fallback message links. Both search and thread-read MCP results provide
 channel IDs. Never omit it.

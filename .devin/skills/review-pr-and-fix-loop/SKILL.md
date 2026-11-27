@@ -1,8 +1,8 @@
 ---
 name: review-pr-and-fix-loop
 description: >
-  Review a PR in Andrew's voice (the full review-pr pipeline: cb:review
-  criteria, comments rewritten in his style, posted to GitHub with label
+  Review a PR in the user's voice (the full review-pr pipeline: review
+  criteria, comments rewritten in their style, posted to GitHub with label
   tracking and Slack reactions), then run fix-pr-loop on the same PR so the
   review's own findings, every other review thread (Devin, Unblocked,
   Copilot/Advanced Security, humans) and the failing checks all get fixed,
@@ -13,7 +13,7 @@ description: >
   Takes one PR URL. TRIGGER when: the user says "review and fix this PR",
   "review it then clean it up", "review in my voice and get it green",
   "review then loop", or pastes a PR link and wants both a posted review and
-  a mergeable PR at the end. NOT for a review only (review-pr / cb:review), a
+  a mergeable PR at the end. NOT for a review only (review-pr / code-review), a
   fix pass with no posted review (fix-pr-loop), or a single thread
   (dispatch-comment-fix).
 argument-hint: <pr-url>
@@ -34,7 +34,7 @@ derived carries over; everything Phase 2 needs is re-read from GitHub.
 Anything else (Slack URL, file paths, empty) stops with one line pointing at
 `review-pr`, which handles those inputs on its own.
 
-`WS` is the ai-workspace root (the directory holding `./cb`); `FPC` is
+`WS` is the ai-workspace root (the directory holding `./sb`); `FPC` is
 `$WS/.claude/skills/fix-pr-checks/scripts`; `FPL` is
 `$WS/.devin/skills/fix-pr-loop/scripts`. `gh` does not run inside the Bash
 sandbox; run every script with the sandbox disabled.
@@ -90,7 +90,7 @@ do not run the loop on a PR whose review never landed.
 If `PR_AUTHOR != VIEWER`, Phase 2 would push commits onto someone else's
 branch. Ask once (Devin: `ask_user_question`; Claude Code:
 `AskUserQuestion`): **fix on their branch** (default off) / **stop after the
-review**. In a non-interactive run (`./cb bg`, `devin -p`, `claude -p`, a
+review**. In a non-interactive run (`./sb bg`, `devin -p`, `claude -p`, a
 chain) nobody can answer: stop here, report Phase 1, and say the loop was
 skipped because the PR belongs to `PR_AUTHOR`.
 
@@ -105,7 +105,7 @@ three adjustments carried in from Phase 1. State them to yourself before its
 Step 0 so they are in force from the first pass:
 
 1. **`REVIEWED_SHA` starts at `REVIEW_SHA`, not `""`.** Phase 1 already
-   reviewed the whole diff with the same `cb:review` criteria the loop's
+   reviewed the whole diff with the same review criteria the loop's
    Step 4 would apply, so the first self-review covers only
    `REVIEW_SHA..HEAD` (commits made during or after the review). If the
    head did not move, the first pass has no self-review diff and that is

@@ -1,6 +1,6 @@
 ---
 name: repo-expert
-description: "Load context for any selected repo. Usage: /repo-expert <repo-name>. Reads the repo's CLAUDE.md and shows key info on demand instead of loading all 22 repo skills at startup."
+description: "Load context for any selected repo. Usage: /repo-expert <repo-name>. Reads the repo's CLAUDE.md and shows key info on demand instead of loading context for every repo at startup."
 ---
 
 # Repo Expert
@@ -9,7 +9,7 @@ Load repo-specific context on demand.
 
 ## Usage
 
-Invoke as `/repo-expert <repo-name>` where `<repo-name>` matches a directory under `repos/`.
+Invoke as `/repo-expert <repo-name>` where `<repo-name>` matches a repo listed in `.claude/selected-repos.txt` (usually a directory under `repos/`; repos living elsewhere are resolved through `.claude/selected-repo-paths.txt`).
 
 ## Instructions
 

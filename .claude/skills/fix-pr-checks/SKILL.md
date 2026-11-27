@@ -14,7 +14,7 @@ description: >
   address, Devin/Unblocked findings, unresolved threads, or wants to get a PR
   ready to merge. Also trigger on "fix checks", "CI failed", "make the build
   green", "address the comments", "resolve the threads", or as follow-up to
-  cb:babysit-pr failure notifications.
+  PR babysitter failure notifications.
 allowed-tools:
   - Bash(gh pr view *)
   - Bash(gh pr checks *)
@@ -113,9 +113,9 @@ When there are conflicts:
      re-run the install command so it regenerates from the merged manifest.
    - **Snapshots** (`__snapshots__/`): take the base version, then re-run the
      affected tests with the update flag.
-   - **`mfd-translations/lang/*.json`**: take the base version. Never hand
-     merge these; re-add any missing keys through
-     `/cb-mfe:add-mfe-translations`.
+   - **Translation files** (`lang/*.json`, `locales/*.json`, etc.): take the
+     base version. Never hand merge these; re-add any missing keys with the
+     repo's translation workflow (see its `CLAUDE.md`).
    - **Generated files** (build output, federated types): take the base
      version and regenerate.
 3. Mark each resolved file with `git add <file>` and finish with
@@ -201,7 +201,7 @@ For each failure where `fix_applied: false` and category is not `infrastructure`
    - **test_failure** - fix the test or the source code
    - **build** - fix imports, missing exports
    - **phpstan** - fix type annotations, null checks
-   - **translations** - invoke `/cb-mfe:add-mfe-translations`
+   - **translations** - add the missing keys using the repo's translation workflow (see its `CLAUDE.md`)
    - **security** - report to user, do not auto-fix
    - **unknown** - re-run script with `--verbose`, diagnose from logs
 4. Commit each logical fix: `fix(<scope>): <description>`
