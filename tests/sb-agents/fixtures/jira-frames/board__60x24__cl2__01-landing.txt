@@ -6,10 +6,10 @@
     KEY        SUMMARY                  TP     UPD LINKS
 ───────────────────────────────────────────────────── 1/58
 ▾ In Progress (34)  · 1 stale
-🔥  PROJ-207   Checkout widget retries  ✹!!!  ◷12d PR✓ ⚙2
+🔥  PROJ-207   Uploader widget retries  ✹!!!  ◷12d PR✓ ⚙2
                Blocker · Jane Doe · filed 13d ago · PROJ 2…
 📌  PROJ-208   Pinned item: audit the   !      12h
-               ledger e… · Major · Jane Doe · filed 13d ago
+               report e… · Major · Jane Doe · filed 13d ago
     PROJ-201   In-progress item 1:      !!!     7h
                Blocker · Jane Doe · filed 13d ago
     PROJ-202   In-progress item 2:      ✹!!    12h
@@ -17,7 +17,7 @@
     PROJ-203   In-progress item 3:      !!     16h
                Critical · Jane Doe · filed 13d ago · PROJ …
     PROJ-204   In-progress item 4:      ↳!     21h
-               Major · Jane Doe · filed 13d ago · payments
+               Major · Jane Doe · filed 13d ago · uploads
     PROJ-205   In-progress item 5:      ◆!      2h
                webhook … · Major · Jane Doe · filed 13d ago
     PROJ-206   In-progress item 6:              7h

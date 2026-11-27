@@ -9,16 +9,16 @@
 ▾ Blocked (2)
     PROJ-301   Flagged while in review: ⚑       1d PR✗
                Critical · Jane Doe · filed 13d ago
-    PROJ-302   Checkout widget retries  ✹⚑      9d ⚙1
+    PROJ-302   Uploader widget retries  ✹⚑      9d ⚙1
                Blocker · Jane Doe · filed 13d ago · PROJ 2…
 ▾ In Review (6)  · 6 no PR
-    PROJ-401   In review item 1: ledger !!      1d
+    PROJ-401   In review item 1: report !!      1d
                Critical · Jane Doe · filed 13d ago
-    PROJ-402   In review item 2: ledger ✹!      1d
+    PROJ-402   In review item 2: report ✹!      1d
                totals · Major · Jane Doe · filed 13d ago
-    PROJ-403   In review item 3: ledger         1d
+    PROJ-403   In review item 3: report         1d
                Standard · Jane Doe · filed 13d ago
-    PROJ-404   In review item 4: ledger         1d
+    PROJ-404   In review item 4: report         1d
                totals · Minor · Jane Doe · filed 13d ago
-    ACME-1234  Booking engine cache     ✹!!     1d
+    ACME-1234  Search service cache     ✹!!     1d
  Enter=view  s=status  a=assign  n=implement  ?=help

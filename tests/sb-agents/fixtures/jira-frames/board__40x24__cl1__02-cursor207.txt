@@ -6,7 +6,7 @@
     KEY        SUMMARY         LINKS
 ───────────────────────────────── 2/58
 ▾ In Progress (34)  · 1 stale
-🔥  PROJ-207   Checkout        PR✓ ⚙2
+🔥  PROJ-207   Uploader        PR✓ ⚙2
                Blocker · Jane Doe · fi…
 📌  PROJ-208   Pinned item:
                Major · Jane Doe · file…

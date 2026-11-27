@@ -5,20 +5,20 @@
 
     KEY        SUMMARY                              T P     UPD  LINKS
 ──────────────────────────────────────────────────────────────────────── 11/24
-    PROJ-302   Checkout widget retries the charge   ✹ ⚑      9d  ⚙1
-               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · payments, w…
+    PROJ-302   Uploader widget retries the upload   ✹ ⚑      9d  ⚙1
+               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · uploads, wi…
 ▾ In Review (6)  · 6 no PR
-    PROJ-401   In review item 1: ledger totals        !!     1d
+    PROJ-401   In review item 1: report totals        !!     1d
                Critical · Jane Doe · filed 13d ago
-    PROJ-402   In review item 2: ledger totals      ✹ !      1d
+    PROJ-402   In review item 2: report totals      ✹ !      1d
                Major · Jane Doe · filed 13d ago
-    PROJ-403   In review item 3: ledger totals               1d
+    PROJ-403   In review item 3: report totals               1d
                Standard · Jane Doe · filed 13d ago
-    PROJ-404   In review item 4: ledger totals               1d
+    PROJ-404   In review item 4: report totals               1d
                Minor · Jane Doe · filed 13d ago
-    ACME-1234  Booking engine cache warmup          ✹ !!     1d
+    ACME-1234  Search service cache warmup          ✹ !!     1d
                Critical · Jane Doe · filed 13d ago
-    PROJ-901   Watched: Jane's chargeback @Jane       !      1d
+    PROJ-901   Watched: Jane's throughput @Jane       !      1d
                dashboard · Major · Bob Stone · filed 13d ago
 ▾ Ready (6)
  Enter=view  s=status  a=assign  n=implement  /=filter  F=preset  .=menu  ?=help

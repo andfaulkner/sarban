@@ -43,12 +43,12 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(issue["key"], "PROJ-17456")
         self.assertEqual(issue["id"], "373994")
         self.assertEqual(issue["project"], "PROJ")
-        self.assertEqual(issue["summary"], "Add retry handling to the sample payments flow")
+        self.assertEqual(issue["summary"], "Add retry handling to the sample uploads flow")
         self.assertEqual(issue["status"], "In Progress")
         self.assertEqual(issue["status_category"], "indeterminate")
         self.assertEqual(issue["type"], "Bug")
         self.assertEqual(issue["priority"], "Major")
-        self.assertEqual(issue["labels"], ["backend", "payments"])
+        self.assertEqual(issue["labels"], ["backend", "uploads"])
         self.assertEqual(issue["assignee"]["displayName"], "Jane Doe")
         self.assertEqual(issue["reporter"]["displayName"], "John Roe")
         self.assertTrue(issue["created"].startswith("2026-08-24"))
@@ -57,7 +57,7 @@ class NormalizeTests(unittest.TestCase):
         self.assertEqual(issue["parent"], {"key": "PROJ-17495", "summary": "Sample parent epic"})
         self.assertEqual(issue["sprint"], {"id": 1234, "name": "PROJ 2026-20", "state": "active"})
         self.assertTrue(issue["flagged"])
-        self.assertEqual(issue["feature_flag"], "payments.example-flag")
+        self.assertEqual(issue["feature_flag"], "uploads.example-flag")
         self.assertTrue(issue["description"].startswith("h2. Context"))
         self.assertEqual(issue["url"], "https://your-org.atlassian.net/browse/PROJ-17456")
         self.assertEqual(issue["fetched_at"], jira.iso_utc(NOW))
@@ -289,8 +289,8 @@ def list_card(**overrides):
 
 def kitchen_card(**overrides):
     base = dict(key="PROJ-207", tier=2, type="Bug", priority="Blocker", updated=days_ago(12),
-                summary="Checkout widget retries the charge with a stale idempotency token",
-                links={"prs": [("MPW#547✓A", "url")], "jobs": 2, "blocked": 1})
+                summary="Uploader widget retries the upload with a stale idempotency token",
+                links={"prs": [("MWA#547✓A", "url")], "jobs": 2, "blocked": 1})
     base.update(overrides)
     return list_card(**base)
 
@@ -434,7 +434,7 @@ class RowSegmentsTests(unittest.TestCase):
         text, _segs = row_text(kitchen_card(), 80)
         self.assertEqual(jira.text_width(text), 79)
         self.assertTrue(text.startswith("🔥"))
-        for token in ("MPW#547✓A ⚙2!", "✹", "!!!", "◷12d", "PROJ-207"):
+        for token in ("MWA#547✓A ⚙2!", "✹", "!!!", "◷12d", "PROJ-207"):
             self.assertIn(token, text)
 
     def test_meta_inline_cells_at_160(self):
@@ -500,7 +500,7 @@ class RowSegmentsTests(unittest.TestCase):
 
     def test_watched_suffix_is_mandatory(self):
         card = list_card(key="PROJ-901", watched=True, mine=False, assignee=person("Jane Doe"),
-                         summary="Watched: Jane's chargeback dashboard")
+                         summary="Watched: Jane's throughput dashboard")
         layout = jira.row_layout(80, 9)
         text, segs = row_text(card, 80, key_w=9)
         cell = text[layout.summary_x:layout.summary_x + layout.summary_w].rstrip()
@@ -518,7 +518,7 @@ class RowSegmentsTests(unittest.TestCase):
         self.assertTrue(plain.remainder)
 
     def test_wrap_falls_back_for_long_words_and_cjk(self):
-        for summary in ("x" * 60, "日本語のサマリーテスト決済ウィジェットの長い文章" * 2):
+        for summary in ("x" * 60, "日本語のサマリーテスト検索ウィジェットの長い文章" * 2):
             split = jira.summary_split(list_card(summary=summary), 20, wrap=True)
             self.assertTrue("".join(t for t, _ in split.segments).rstrip().endswith("…"), summary)
             self.assertTrue(split.remainder)
@@ -538,11 +538,11 @@ class RowSegmentsTests(unittest.TestCase):
         self.assertNotIn("!!!", text)
 
     def test_wide_characters_count_double(self):
-        text, _ = row_text(list_card(summary="日本語のサマリー テスト 決済ウィジェット" * 3), 80)
+        text, _ = row_text(list_card(summary="日本語のサマリー テスト 検索ウィジェット" * 3), 80)
         self.assertEqual(jira.text_width(text), 79)
 
     def test_summary_split_remainder(self):
-        card = list_card(summary="Checkout widget retries the charge with a stale idempotency token")
+        card = list_card(summary="Uploader widget retries the upload with a stale idempotency token")
         split = jira.summary_split(card, 20)
         self.assertEqual(jira.text_width("".join(t for t, _ in split.segments)), 20)
         self.assertTrue(split.remainder)
@@ -611,8 +611,8 @@ class RowSegmentsTests(unittest.TestCase):
 
     def test_links_cell(self):
         flat = lambda cell: "".join(t for t, _ in cell)
-        links = {"prs": [("MPW#547✓A", "u")], "jobs": 2, "blocked": 1}
-        self.assertEqual(flat(jira.links_cell(links, 16)).rstrip(), "MPW#547✓A ⚙2!")
+        links = {"prs": [("MWA#547✓A", "u")], "jobs": 2, "blocked": 1}
+        self.assertEqual(flat(jira.links_cell(links, 16)).rstrip(), "MWA#547✓A ⚙2!")
         self.assertEqual(flat(jira.links_cell(links, 8)).rstrip(), "PR✓ ⚙2!")
         self.assertEqual(flat(jira.links_cell({"prs": [("MC#1", "u")], "jobs": 0}, 8)).rstrip(), "PR")
         self.assertEqual(flat(jira.links_cell({"prs": [], "jobs": 1}, 8)).rstrip(), "⚙1")
@@ -963,7 +963,7 @@ class PlainFormatTests(unittest.TestCase):
                  updated=jira.iso_utc(NOW - 3 * 86400)),
         ]
         ghosts = {"PROJ-1": {"reason": "reassigned", "to": "Jane Doe", "at": ""}}
-        links = {"PROJ-4": {"prs": [("MPW#547✓A", "u")], "jobs": 2, "blocked": 0}}
+        links = {"PROJ-4": {"prs": [("MWA#547✓A", "u")], "jobs": 2, "blocked": 0}}
         return jira.build_board(issues, config, ghosts=ghosts, links=links, now=NOW, **kwargs)
 
     def line(self, text, key):
@@ -979,7 +979,7 @@ class PlainFormatTests(unittest.TestCase):
         blocked = self.line(text, "PROJ-22")
         self.assertIn("⚑", blocked)
         self.assertIn("· In Review", blocked)
-        self.assertEqual(self.line(text, "PROJ-4").count("MPW#547✓A ⚙2"), 1)
+        self.assertEqual(self.line(text, "PROJ-4").count("MWA#547✓A ⚙2"), 1)
 
     def test_width_80_equals_the_tui_row(self):
         board = self.board()

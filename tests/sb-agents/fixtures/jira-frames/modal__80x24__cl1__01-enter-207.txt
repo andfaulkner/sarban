@@ -1,21 +1,21 @@
  PROJ-207  Bug · Blocker · In Progress · PROJ 2026-20 · updated 12d ago · filed
 ───────────────────────────────────────────────────────────────────────────────
- Summary      Checkout widget retries the charge with a stale idempotency toke…
+ Summary      Uploader widget retries the upload with a stale idempotency toke…
  Status       In Progress
  Assignee     Test User
  Priority     (•) Blocker  ( ) Critical  ( ) Major  ( ) Standard  ( ) Minor
               ( ) Trivial
- Labels       payments, widget, regression
- Parent       PROJ-90  Payments reliability epic  (read-only)
- Links        MPW#547✓A  jobs: 2 · 2 working  ▸ Enter/P=open PRs · L=link job ·
+ Labels       uploads, widget, regression
+ Parent       PROJ-90  Uploads reliability epic  (read-only)
+ Links        MWA#547✓A  jobs: 2 · 2 working  ▸ Enter/P=open PRs · L=link job ·
 ───────────────────────────────────────────────────────────────────────────────
 Description  (D=edit · e=expand/collapse)
   Background
-  The checkout widget drops the retry token when the gateway answers 202.
+  The upload widget drops the retry token when the backend answers 202.
   Customers see a spinner that never resolves; support has 14 open cases.
 
   Steps to reproduce
-  # Open a reservation with a stored card
+  # Open a document with a queued upload
   … (e to expand)
 ───────────────────────────────────────────────────────────────────────────────
 Comments  (v=all)

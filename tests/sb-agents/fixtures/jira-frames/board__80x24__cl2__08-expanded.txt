@@ -6,17 +6,17 @@
     KEY        SUMMARY                              T P     UPD  LINKS
 ───────────────────────────────────────────────────────────────────────── 2/58
 ▾ In Progress (34)  · 1 stale
-🔥  PROJ-207   Checkout widget retries the charge   ✹ !!!  ◷12d  MPW#547✓A ⚙2
-               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · payments, w…
+🔥  PROJ-207   Uploader widget retries the upload   ✹ !!!  ◷12d  MWA#547✓A ⚙2
+               Blocker · Jane Doe · filed 13d ago · PROJ 2026-20 · uploads, wi…
                Background
-               The checkout widget drops the retry token when the gateway
-               answers 202.
+               The upload widget drops the retry token when the backend answers
+               202.
                Customers see a spinner that never resolves; support has 14 open
                cases.
 
                Steps to reproduce
-               # Open a reservation with a stored card
-               # Click Charge now
+               # Open a document with a queued upload
+               # Click Upload now
                # Throttle the network to Slow 3G
                # Observe the spinner
 

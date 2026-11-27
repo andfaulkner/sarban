@@ -1105,9 +1105,9 @@ class RenderCliTests(unittest.TestCase):
         }))
         sidecar = TMP / "render-sidecar.json"
         sidecar.write_text(json.dumps({"jobaaaa1": {"jiraLinks": ["PROJ-2"]}}))
-        url = "https://github.com/my-org/my-payments-widget/pull/547"
-        pr = {"id": url, "url": url, "repo": "my-org/my-payments-widget",
-              "repo_short": "my-payments-widget", "number": 547, "title": "fix: PROJ-2 retry",
+        url = "https://github.com/my-org/my-web-app/pull/547"
+        pr = {"id": url, "url": url, "repo": "my-org/my-web-app",
+              "repo_short": "my-web-app", "number": 547, "title": "fix: PROJ-2 retry",
               "author": "me", "is_draft": False, "is_issue": False, "created": "", "updated": "",
               "kind": "mine", "ci": "SUCCESS", "review_decision": "APPROVED", "head_ref": "x"}
         prs = {k: [] for k in dash.PR_KINDS}
@@ -1117,7 +1117,7 @@ class RenderCliTests(unittest.TestCase):
             out, _ = self.run_main("--render", "--tab", "jira", "--jira-from-cache",
                                    "--hyperlinks", "never", "--width", "100", env=env)
         row = next(line for line in out.splitlines() if "PROJ-2 " in line)
-        self.assertIn("MPW#547✓A ⚙1", row)
+        self.assertIn("MWA#547✓A ⚙1", row)
 
     def test_no_color_env_turns_ansi_off_unless_forced(self):
         self.write_cache()
