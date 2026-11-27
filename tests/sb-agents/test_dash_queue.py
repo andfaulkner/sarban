@@ -1016,6 +1016,27 @@ class QueuedRowActionTests(DashBase):
         self.assertEqual(sections[1], ("Runs after", "j2"))
         self.assertIn("q1", title)
 
+    def test_i_shows_model_override(self):
+        helper.write_queue(self.jobs_dir, [dict(entry("q8", after="j2"),
+                                                model="opus", effort="high")])
+        self.d.reload()
+        self.d.goto(dash.ROW_QUEUED, qid="q8")
+        self.d._show_text_modal = mock.Mock()
+        self.d._peek_job()
+        sections = self.d._show_text_modal.call_args[0][1]
+        self.assertEqual(sections[2][0], "Model")
+        self.assertIn("high", sections[2][1])
+
+    def test_update_queue_entry_sets_and_clears_model(self):
+        helper.write_queue(self.jobs_dir, [entry("q7", after="j2")])
+        helper.update_queue_entry(self.jobs_dir, "q7", model="opus", effort="high")
+        e = helper.read_queue(self.jobs_dir)[0]
+        self.assertEqual((e["model"], e["effort"]), ("opus", "high"))
+        helper.update_queue_entry(self.jobs_dir, "q7", model="", effort="")
+        e = helper.read_queue(self.jobs_dir)[0]
+        self.assertNotIn("model", e)
+        self.assertNotIn("effort", e)
+
     def test_i_on_orphan_notes_missing_job(self):
         helper.write_queue(self.jobs_dir, [entry("q9", after="nope")])
         self.d.reload()
@@ -1473,7 +1494,19 @@ class ChainEditorTests(DashBase):
 
     def test_add_devin_step_needs_cli(self):
         with mock.patch.object(dash.shutil, "which", return_value=None):
-            self.drive([ord("c"), 27])
+            self.drive([dash.KEY_QUEUE_DEVIN, 27])
+        self.assertEqual(len(self.queue()), 2)
+
+    def test_add_devin_step_with_chord(self):
+        self.d._edit_text = lambda *a, **k: "Devin step"
+        with mock.patch.object(dash.shutil, "which", return_value="/bin/devin"):
+            self.drive([dash.KEY_QUEUE_DEVIN, 27])
+        e = self.queue()[-1]
+        self.assertEqual((e["after"], e["backend"]), (["queued:q2"], "devin"))
+
+    def test_plain_c_does_not_queue_anything(self):
+        self.d._edit_text = lambda *a, **k: "should not happen"
+        self.drive([ord("c"), 27])
         self.assertEqual(len(self.queue()), 2)
 
     def test_opens_from_job_row(self):

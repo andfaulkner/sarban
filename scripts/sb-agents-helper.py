@@ -11,6 +11,7 @@ devin-sessions, devin-state.
 import argparse
 import contextlib
 import fcntl
+import functools
 import importlib.util
 import json
 import os
@@ -799,7 +800,9 @@ def devin_first_prompt(con, session_id):
 
 def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
     """
-    Devin sessions for `cwd`; [] on any failure.
+    Devin sessions for `cwd`; [] on any failure. `cwd=None` lists every
+    working directory (from sessions.db only: the `devin list` fallback is
+    cwd-scoped and then lists the current directory's).
 
     `devin list` boots every configured MCP server per call, so read the same
     rows from sessions.db and only shell out when the DB is unusable.
@@ -808,11 +811,15 @@ def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
         try:
             con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=0.5)
             try:
+                where = (
+                    "hidden = 0" if cwd is None
+                    else "working_directory = ? AND hidden = 0"
+                )
                 rows = con.execute(
                     "SELECT id, title, working_directory, last_activity_at"
-                    " FROM sessions WHERE working_directory = ? AND hidden = 0"
+                    f" FROM sessions WHERE {where}"
                     " ORDER BY last_activity_at DESC",
-                    (cwd,),
+                    () if cwd is None else (cwd,),
                 ).fetchall()
                 sessions = []
                 for sid, title, wd, ts in rows:
@@ -840,7 +847,8 @@ def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
     try:
         proc = subprocess.run(
             [DEVIN_BIN, "list", "--format", "json"],
-            cwd=cwd, capture_output=True, text=True, timeout=timeout,
+            cwd=cwd or os.getcwd(), capture_output=True, text=True,
+            timeout=timeout,
         )
         if proc.returncode != 0:
             return []
@@ -1172,12 +1180,35 @@ def load_categories():
     ]
 
 
+@functools.lru_cache(maxsize=4096)
+def _real_dir(path):
+    """os.path.realpath, cached: job cwds are compared on every dash poll."""
+    return os.path.realpath(path)
+
+
+def _dir_contains(root, path):
+    root = root.rstrip("/") or "/"
+    path = path.rstrip("/") or "/"
+    return path == root or root == "/" or path.startswith(root + "/")
+
+
+def job_in_dir(job, root):
+    """True when the job's cwd is `root` or a directory under it.
+
+    A job with no recorded cwd cannot be placed anywhere else, so it counts
+    as inside. Paths are also compared resolved, so a repo reached through a
+    symlink and its real location are one project."""
+    cwd = job.get("cwd", "")
+    if not cwd or not root:
+        return True
+    if _dir_contains(root, cwd):
+        return True
+    return _dir_contains(_real_dir(root), _real_dir(cwd))
+
+
 def is_workspace_job(job):
     """True if the job's cwd is inside this workspace (or has no cwd)."""
-    cwd = job.get("cwd", "")
-    if not cwd:
-        return True
-    return cwd == WORKSPACE_STR or cwd.startswith(WORKSPACE_STR + "/")
+    return job_in_dir(job, WORKSPACE_STR)
 
 
 def auto_categorize(name):
@@ -3209,7 +3240,8 @@ def queue_pending(entries):
     return [e for e in entries if not e.get("error") and not e.get("paused")]
 
 
-QUEUE_EDITABLE_FIELDS = ("name", "prompt", "backend", "category", "paused", "after")
+QUEUE_EDITABLE_FIELDS = ("name", "prompt", "backend", "category", "paused", "after",
+                         "model", "effort")
 
 
 def update_queue_entry(jobs_dir, qid, **fields):
@@ -3226,8 +3258,8 @@ def update_queue_entry(jobs_dir, qid, **fields):
             if key == "after":
                 value = [value] if isinstance(value, str) else list(value)
                 entry.pop("error", None)
-            if key == "paused" and not value:
-                entry.pop("paused", None)
+            if key in ("paused", "model", "effort") and not value:
+                entry.pop(key, None)
                 continue
             entry[key] = value
         write_queue(jobs_dir, entries)

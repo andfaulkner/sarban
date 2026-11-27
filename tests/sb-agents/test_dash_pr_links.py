@@ -607,6 +607,7 @@ def make_dash(tab=dash.TAB_PRS):
     d.sidecar_path = d.jobs_dir / "meta.json"
     d.sidecar = {}
     d.jobs = [job("jobaaaa1", "alpha")]
+    d.job_scope = dash.JOB_SCOPE_ALL  # fixture jobs carry made-up cwds
     d.zombie_mode = False
     d.flash_msg = ""
     d._prs_thread = None

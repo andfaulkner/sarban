@@ -24,6 +24,7 @@ const DASH_REFRESH_TESTS = join(__dirname, "test_dash_auto_refresh.py");
 const DASH_ACTIVITY_TESTS = join(__dirname, "test_dash_activity.py");
 const DASH_PAUSE_TESTS = join(__dirname, "test_dash_pause.py");
 const DASH_DONE_TESTS = join(__dirname, "test_dash_done.py");
+const DASH_SCOPE_TESTS = join(__dirname, "test_dash_scope.py");
 const DASH_EDITOR_COPY_TESTS = join(__dirname, "test_dash_editor_copy.py");
 const DASH_EDITOR_HISTORY_TESTS = join(__dirname, "test_dash_editor_history.py");
 const DASH_EDITOR_VIM_TESTS = join(__dirname, "test_dash_editor_vim.py");
@@ -1094,6 +1095,12 @@ describe("dash", () => {
   it("done mark unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DASH_DONE_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("job scope (this project / all projects) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [DASH_SCOPE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 

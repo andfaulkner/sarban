@@ -2373,7 +2373,9 @@ class LaunchIntoGroupTests(TempJobsBase):
         sessions = [{
             "id": "dv-new", "title": "T",
             "last_activity_at": str(int(dash.time.time()) + 1),
-            "working_directory": "/tmp",
+            # The dash lists only its own directory's sessions, and the Jobs
+            # tab shows only this project's jobs by default.
+            "working_directory": os.getcwd(),
         }]
         launch["next_poll"] = 0.0
         with mock.patch.object(dash, "list_devin_sessions", return_value=sessions), \

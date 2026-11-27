@@ -2902,6 +2902,16 @@ def attach_job_pr_rows(rows, expanded_job_prs, pr_titles=None, pr_by_url=None,
     return out
 
 
+def _queued_model_text(row):
+    """'<model> <effort>' for a queued row's pinned override, '' when none."""
+    parts = []
+    if row.get("model"):
+        parts.append(model_display_name(row["model"]))
+    if row.get("effort"):
+        parts.append(row["effort"])
+    return " ".join(parts)
+
+
 def queued_row(entry, parent=None, indent=0, orphan=False):
     cat = entry.get("category") or ""
     name = f"[{cat}] {entry.get('name', '')}" if cat else entry.get("name", "")
@@ -2916,6 +2926,7 @@ def queued_row(entry, parent=None, indent=0, orphan=False):
         "backend": entry.get("backend", "claude"),
         "category": cat, "name": name, "full_name": name,
         "prompt": entry["prompt"], "error": error, "orphan": orphan,
+        "model": entry.get("model") or "", "effort": entry.get("effort") or "",
         "selectable": True, "indent": indent,
         "state": "failed" if error else "paused" if paused else "queued",
         "date_display": "",
@@ -4377,6 +4388,26 @@ def _load_open_new_jobs(prefs=None):
         prefs = _load_dash_prefs()
     stored = prefs.get("open_new_jobs", False)
     return stored if isinstance(stored, bool) else False
+
+
+JOB_SCOPE_PROJECT = "project"
+JOB_SCOPE_ALL = "all"
+JOB_SCOPES = (JOB_SCOPE_PROJECT, JOB_SCOPE_ALL)
+
+
+def _load_job_scope(prefs=None):
+    """Which jobs the Jobs tab lists: "project" (launched from the current
+    directory or one below it — the default) or "all" (every project)."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("job_scope", JOB_SCOPE_PROJECT)
+    return stored if stored in JOB_SCOPES else JOB_SCOPE_PROJECT
+
+
+def _save_job_scope(scope):
+    prefs = _load_dash_prefs()
+    prefs["job_scope"] = scope
+    _save_dash_prefs(prefs)
 
 
 def _load_name_display(prefs=None):
@@ -7057,6 +7088,9 @@ def queued_row_parts(row, width):
         tail = f"  · after {row['after_primary'][:8]} (job not found)"
     else:
         tail = ""
+    mtext = _queued_model_text(row)
+    if mtext and not row.get("error"):
+        tail = f"  [{mtext}]" + tail
     used = display_width(prefix) + display_width(state_text) + display_width(label)
     return prefix, state_text, label, fit_cells(tail, max(0, width - used))
 
@@ -8222,6 +8256,15 @@ def chain_launch_log(repo_root, path, now=None):
     return str(logs_dir / f"{stem}-launch-{now.strftime('%Y%m%d-%H%M%S')}.log")
 
 
+def job_scope_entry(all_projects):
+    """Actions-menu entry for *: this project's jobs ↔ every project's."""
+    return (
+        "Show only this project's jobs" if all_projects
+        else "Show jobs from all projects",
+        "*", "_action_toggle_scope", (),
+    )
+
+
 def job_action_entries(row, n_selected):
     """Actions-menu entries (label, key, method, args) for the Jobs tab."""
     if row is None:
@@ -8715,6 +8758,8 @@ class Dashboard:
         self.action_menu_sort = _load_action_menu_sort()
         self.open_new_jobs = _load_open_new_jobs()
         self.name_display = _load_name_display()
+        self.job_scope = _load_job_scope()
+        self.project_dir = os.getcwd()
         self.cursor = 0
         self.scroll = 0
         self.search = ""
@@ -8920,11 +8965,18 @@ class Dashboard:
         """
         cached = getattr(self, "_devin_cache", None)
         now = time.monotonic()
-        if not force and cached and now - cached[0] < DEVIN_CACHE_TTL:
+        scope = getattr(self, "job_scope", JOB_SCOPE_PROJECT)
+        cached_scope = cached[2] if cached and len(cached) > 2 else JOB_SCOPE_PROJECT
+        if (not force and cached and cached_scope == scope
+                and now - cached[0] < DEVIN_CACHE_TTL):
             return cached[1]
-        sessions = list_devin_sessions(os.getcwd())
+        # sessions.db is per working directory, like the jobs: every
+        # directory when all projects are shown.
+        sessions = list_devin_sessions(
+            None if scope == JOB_SCOPE_ALL else os.getcwd()
+        )
         pending, ignored = _helper.devin_session_signals()
-        self._devin_cache = (now, (sessions, pending, ignored))
+        self._devin_cache = (now, (sessions, pending, ignored), scope)
         return sessions, pending, ignored
 
     def reload(self, force_devin=False):
@@ -8969,7 +9021,8 @@ class Dashboard:
         self._sync_chain_tiers()
         self._sync_chain_groups()
         self._sync_queue_groups()
-        self.total_jobs = len(self.jobs)
+        # Unbound call: test fakes bind reload() without the other methods.
+        self.total_jobs = len(Dashboard._scoped_jobs(self))
         self._recompute_pr_links()
         self._rebuild_rows()
         if landed_id:
@@ -12552,7 +12605,7 @@ class Dashboard:
                 )
         else:
             self.rows = prepare_rows(
-                self.jobs, self.sidecar, self.pin_set,
+                self._scoped_jobs(), self.sidecar, self.pin_set,
                 sort_key=SORT_MODES[self.sort_idx],
                 group_mode=GROUP_MODES[self.group_idx],
                 filter_query=self.search,
@@ -12576,7 +12629,7 @@ class Dashboard:
                 cluster_groups=self.group_clustering,
                 manual_order=self.order,
                 name_display=self.name_display,
-                queue=getattr(self, "queue", None),
+                queue=self._scoped_queue(),
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -12610,6 +12663,85 @@ class Dashboard:
             for j in self.jobs
         ]
 
+    # ── Job scope: this project's jobs / every project's ───────────────
+
+    def _project_dir(self):
+        """The directory the dash was started in: what "this project" means."""
+        return getattr(self, "project_dir", None) or os.getcwd()
+
+    def _all_projects(self):
+        return getattr(self, "job_scope", JOB_SCOPE_PROJECT) == JOB_SCOPE_ALL
+
+    def _scope_label(self):
+        if self._all_projects():
+            return "all projects"
+        root = self._project_dir()
+        return os.path.basename(root.rstrip("/")) or root
+
+    def _scoped_jobs(self):
+        """self.jobs narrowed to this project (cwd = the current directory or
+        one below it) unless every project is shown. self.jobs itself stays
+        complete: the chain / group / queue syncs that write files must see
+        every job, and PR links keep pointing at jobs from other projects.
+        Reads the scope and directory straight from the attributes so it also
+        serves reload() on objects that only borrow that method."""
+        if getattr(self, "job_scope", JOB_SCOPE_PROJECT) == JOB_SCOPE_ALL:
+            return self.jobs
+        root = getattr(self, "project_dir", None) or os.getcwd()
+        return [j for j in self.jobs if _helper.job_in_dir(j, root)]
+
+    def _scoped_queue(self):
+        """Queued rows follow their parent: an entry waiting behind a job the
+        scope hides (or behind such an entry) is hidden too, so it never
+        shows up as an orphan."""
+        queue = getattr(self, "queue", None) or []
+        if self._all_projects() or not queue:
+            return queue
+        hidden = {j["_id"] for j in self.jobs}
+        hidden -= {j["_id"] for j in self._scoped_jobs()}
+        if not hidden:
+            return queue
+        hidden_q = set()
+        while True:
+            newly = {
+                e["id"] for e in queue
+                if e["id"] not in hidden_q and any(
+                    a in hidden or (a.startswith("queued:") and a[7:] in hidden_q)
+                    for a in e.get("after", [])
+                )
+            }
+            if not newly:
+                break
+            hidden_q |= newly
+        return [e for e in queue if e["id"] not in hidden_q]
+
+    def _set_job_scope(self, scope):
+        if scope not in JOB_SCOPES:
+            return
+        keep = self._cursor_row_id()
+        self.job_scope = scope
+        _save_job_scope(scope)
+        self._devin_cache = None
+        self.reload(force_devin=True)
+        if keep:
+            self._select_by_id(keep)
+        if self._all_projects():
+            self.flash_msg = (
+                f"Showing jobs from all projects ({self.total_jobs}) — "
+                "* goes back to this project's"
+            )
+        else:
+            self.flash_msg = (
+                f"Showing this project's jobs only — {self._scope_label()} "
+                f"({self.total_jobs}); * shows all projects"
+            )
+
+    def _action_toggle_scope(self):
+        """*: swap between this project's jobs and every project's."""
+        self._set_job_scope(
+            JOB_SCOPE_PROJECT if self._all_projects() else JOB_SCOPE_ALL
+        )
+
     def _settle_cursor(self):
         """
         Keep the cursor on a selectable row after the row list changes.
@@ -12641,7 +12773,7 @@ class Dashboard:
                        self.active_set, self.mem_map, self.pr_links_by_job,
                        self.pr_abbrevs, self.pr_link_sources, self.pr_link_min,
                        self.activity_map)
-            for j in self.jobs
+            for j in self._scoped_jobs()
             if _helper.is_zombie(j, self.activity_map.get(j["_id"]))
         ]
         enriched.sort(key=_recency)
@@ -13511,6 +13643,8 @@ class Dashboard:
             self._action_pick_group_mode()
         elif ch == ord("."):
             self._action_menu()
+        elif ch == ord("*"):
+            self._action_toggle_scope()
         elif ch == ord("e"):
             self._toggle_expand()
         elif ch == ord("E"):
@@ -14293,14 +14427,15 @@ class Dashboard:
         self.flash_msg = f"Removed queued job: {row['name']}"
 
     def _view_queued_prompt(self, row):
-        self._show_text_modal(
-            f" Queued — {row['qid']}",
-            [
-                ("Queued prompt", row["prompt"]),
-                ("Runs after", ", ".join(row["after"])
-                 + (" (job not found)" if row.get("orphan") else "")),
-            ],
-        )
+        sections = [
+            ("Queued prompt", row["prompt"]),
+            ("Runs after", ", ".join(row["after"])
+             + (" (job not found)" if row.get("orphan") else "")),
+        ]
+        mtext = _queued_model_text(row)
+        if mtext:
+            sections.append(("Model", mtext))
+        self._show_text_modal(f" Queued — {row['qid']}", sections)
 
     def _queued_after_label(self, ids):
         return ids[0][:8] if len(ids) == 1 else f"{len(ids)} jobs"
@@ -14384,8 +14519,17 @@ class Dashboard:
         return True
 
     def _queued_edit_prompt(self, entry):
+        # Seed the Ctrl-O override from the entry so the edit keeps (or
+        # changes) the model/effort it was queued with.
+        self._job_backend = entry.get("backend") or "claude"
+        self._job_model_override = entry.get("model") or ""
+        self._job_effort_override = entry.get("effort") or ""
+        tag = _queued_model_text(
+            {"model": self._job_model_override, "effort": self._job_effort_override}
+        )
         prompt = self._edit_text(
-            "Edit queued prompt", multiline=True, required=True,
+            "Edit queued prompt" + (f" [{tag}]" if tag else ""),
+            multiline=True, required=True,
             confirm_cancel=True, complete_slash=True, allow_images=True,
             initial=entry["prompt"], hint=self.JOB_EDITOR_HINT,
         )
@@ -14395,7 +14539,11 @@ class Dashboard:
         final, _images = prompt_with_attachments(
             strip_category_prefix(prompt) if cat else prompt
         )
-        fields = {"prompt": final}
+        fields = {
+            "prompt": final,
+            "model": self._job_model_override,
+            "effort": self._job_effort_override,
+        }
         if cat:
             fields["category"] = cat
         _helper.update_queue_entry(self.jobs_dir, entry["id"], **fields)
@@ -14407,8 +14555,11 @@ class Dashboard:
         if backend == "devin" and shutil.which(DEVIN_BIN) is None:
             self.flash_msg = "devin CLI not found"
             return False
-        _helper.update_queue_entry(self.jobs_dir, entry["id"], backend=backend)
-        self.flash_msg = f"Will run as a {backend} job"
+        # Model ids and effort levels differ per backend: drop the override.
+        _helper.update_queue_entry(
+            self.jobs_dir, entry["id"], backend=backend, model="", effort=""
+        )
+        self.flash_msg = f"Will run as a {backend} job (model reset to default)"
         return True
 
     def _action_queued_backend(self):
@@ -14436,7 +14587,7 @@ class Dashboard:
         return self._queued_root_id(row["id"], _helper.read_queue(self.jobs_dir))
 
     QUEUE_EDITOR_FOOTER = (
-        " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  a=+Claude  c=+Devin  "
+        " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  a=+Claude  Ctrl-Alt-A=+Devin  "
         "r=rename  e=prompt  b=backend  p=pause  x=remove  Enter=launch  Esc=close"
     )
 
@@ -14486,15 +14637,20 @@ class Dashboard:
                     seq = self._read_escape_seq()
                     if seq == "":
                         return
-                    ch = self.decode_escape_key(seq) or ch
+                    if self.decode_ctrl_alt_key(seq) == 1:
+                        ch = KEY_QUEUE_DEVIN
+                    else:
+                        ch = self.decode_escape_key(seq) or ch
                 self.flash_msg = ""
                 if (nav := menu_nav(ch, idx, len(nodes), max(1, h - 4), vi=True)) is not None:
                     idx = nav
                     sel_id = nodes[idx]["id"]
                 elif ch == ord("q"):
                     return
-                elif ch in (ord("a"), ord("c")):
-                    sel_id = self._queue_editor_add(node, ch == ord("c")) or sel_id
+                elif ch in (ord("a"), KEY_QUEUE_DEVIN):
+                    # Devin sits on a chord, not a bare letter, so a stray
+                    # keypress can't launch a Devin session.
+                    sel_id = self._queue_editor_add(node, ch == KEY_QUEUE_DEVIN) or sel_id
                 elif node["kind"] == "root":
                     self.flash_msg = "Select a queued step first"
                 else:
@@ -14861,7 +15017,7 @@ class Dashboard:
             elif self.tab == TAB_DOCKER:
                 counts = self._docker_title_counts()
             else:
-                counts = f" {vis}/{self.total_jobs} jobs"
+                counts = f" {vis}/{self.total_jobs} jobs · {self._scope_label()}"
         if sel:
             counts += f"  [{sel} selected]"
         base_line = "─" * w
@@ -15209,7 +15365,7 @@ class Dashboard:
             foot = (
                 " 1/2=tabs  .=actions  /=search  s=sort  g=group  e/E=expand  w=full name  n/^n=new job  N/^⌥n=devin  "
                 "!/c/t/±=tier  G/^g=group  L=link PR  P=open PRs  R=review  F=fix  K=stop  "
-                "x=delete  r=refresh  ?=help  q=quit"
+                "x=delete  r=refresh  *=scope  ?=help  q=quit"
             )
         return foot
 
@@ -15607,7 +15763,7 @@ class Dashboard:
     # ── Keep-awake button, menu and first-run check ────────────────────
     # Logic lives in sb-agents-awake.py; this is only the UI around it.
 
-    AWAKE_IDLE_LABEL = "[awake]"
+    AWAKE_IDLE_LABEL = " ☕ Stay Awake "
     AWAKE_POLL_SECS = 1.0
     AWAKE_CUSTOM_PROMPT = "Keep awake for (90m, 3h, 2h30m)"
 
@@ -15632,23 +15788,23 @@ class Dashboard:
         """Button text and whether keep-awake is on."""
         state = self._awake_state()
         if state.get("active"):
-            return f"[awake {_awake.format_remaining(self._awake_left(state))}]", True
+            return f" ☕ Stay Awake {_awake.format_remaining(self._awake_left(state))} ", True
         return self.AWAKE_IDLE_LABEL, False
 
     def _draw_awake_button(self, clock_x, tabs_end):
-        """Button one space left of the clock; dropped when it will not fit."""
+        """Button two spaces left of the clock; dropped when it will not fit."""
         label, on = self._awake_label()
-        bx = clock_x - 1 - len(label)
+        bx = clock_x - 2 - display_width(label)
         if bx <= tabs_end + 2:
             return
         if self._awake_focus:
-            attr = curses.A_REVERSE | curses.A_BOLD
+            attr = curses.A_REVERSE | curses.A_BOLD | curses.A_UNDERLINE
         elif on:
-            attr = curses.color_pair(C_GREEN) | curses.A_BOLD
+            attr = curses.color_pair(C_GREEN) | curses.A_REVERSE | curses.A_BOLD
         else:
-            attr = curses.color_pair(C_DIM) | curses.A_DIM
+            attr = curses.A_REVERSE | curses.A_DIM  # filled chip = clickable
         self._safe_addstr(TABS_TOP_Y, bx, label, attr)
-        self._awake_span = (bx, bx + len(label))
+        self._awake_span = (bx, bx + display_width(label))
 
     def _awake_start(self, seconds):
         """Start (or replace) keep-awake. Errors go to the flash line."""
@@ -16685,6 +16841,7 @@ class Dashboard:
             if not entries:
                 self.flash_msg = "Nothing to act on here"
                 return
+            entries = entries + [job_scope_entry(self._all_projects())]
             if row is None:
                 title = "Actions — Jobs"
             else:
@@ -19344,6 +19501,7 @@ class Dashboard:
         ]),
         ("Elsewhere", [
             ("r", "Refresh: re-read jobs from disk"),
+            ("*", "Show jobs from all projects / only this project's. By default the table lists the jobs and Devin sessions launched from the current directory or a directory below it (jobs with no recorded directory always show); the job count in the title row names the scope. Remembered in the dash prefs (job_scope); also in Settings › General and the . menu"),
             ("", f"(the table also polls every {AUTO_REFRESH_SECS}s on its own)"),
             ("z", "Zombie view: idle / blocked / stale jobs (workers not producing output)"),
             ("S", "Settings (username, tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column, model, effort; type to filter)"),
@@ -20429,6 +20587,8 @@ class Dashboard:
                  self._settings_open_new_jobs_value),
                 ("Name column: given name / original prompt",
                  self._settings_name_display, self._settings_name_display_value),
+                ("Jobs shown: this project only / all projects (*)",
+                 self._settings_job_scope, self._settings_job_scope_value),
             ]),
             ("Model", [
                 ("Claude Code model", self._settings_claude_model,
@@ -22287,6 +22447,12 @@ class Dashboard:
 
     def _settings_open_new_jobs_value(self):
         return "on" if getattr(self, "open_new_jobs", False) else "off"
+
+    def _settings_job_scope(self):
+        self._action_toggle_scope()
+
+    def _settings_job_scope_value(self):
+        return "all projects" if self._all_projects() else "this project"
 
     # ── Model settings handlers ──────────────────────────────────────
 
