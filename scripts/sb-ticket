@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# cb-ticket — Ticket-aware branch management for the Cloudbeds polyrepo
+# sb-ticket — Ticket-aware branch management for the Cloudbeds polyrepo
 #
 # Tracks which repos and branches belong to each Jira ticket, so you can
 # switch context atomically instead of manually checking out N branches.
 #
 # Usage:
-#   cb-ticket create <TICKET> [--repos r1,r2,...] [--branch-prefix feat|fix|defect]
-#   cb-ticket switch <TICKET>
-#   cb-ticket status [TICKET]
-#   cb-ticket list
-#   cb-ticket archive <TICKET> [--delete-branches]
-#   cb-ticket help
+#   sb-ticket create <TICKET> [--repos r1,r2,...] [--branch-prefix feat|fix|defect]
+#   sb-ticket switch <TICKET>
+#   sb-ticket status [TICKET]
+#   sb-ticket list
+#   sb-ticket archive <TICKET> [--delete-branches]
+#   sb-ticket help
 
 set -euo pipefail
 
@@ -136,7 +136,7 @@ cmd_create() {
     esac
   done
 
-  [[ -z "$ticket" ]] && die "Usage: cb-ticket create <TICKET> [--repos r1,r2,...] [--prefix feat|fix|defect]"
+  [[ -z "$ticket" ]] && die "Usage: sb-ticket create <TICKET> [--repos r1,r2,...] [--prefix feat|fix|defect]"
 
   ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
 
@@ -145,7 +145,7 @@ cmd_create() {
   # Check if ticket already exists
   local exists
   exists=$(json_read "print('yes' if '$ticket' in data['tickets'] else 'no')")
-  [[ "$exists" == "yes" ]] && die "Ticket $ticket already tracked. Use 'cb-ticket status $ticket' to see it."
+  [[ "$exists" == "yes" ]] && die "Ticket $ticket already tracked. Use 'sb-ticket status $ticket' to see it."
 
   # ── Fetch Jira info (summary for keyword matching, type for prefix) ──────
 
@@ -353,14 +353,14 @@ data['activeTicket'] = '$ticket'
 
 cmd_switch() {
   local ticket="${1:-}"
-  [[ -z "$ticket" ]] && die "Usage: cb-ticket switch <TICKET>"
+  [[ -z "$ticket" ]] && die "Usage: sb-ticket switch <TICKET>"
   ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
 
   ensure_tickets_file
 
   local exists
   exists=$(json_read "print('yes' if '$ticket' in data['tickets'] else 'no')")
-  [[ "$exists" != "yes" ]] && die "Ticket $ticket is not tracked. Run 'cb-ticket create $ticket' first."
+  [[ "$exists" != "yes" ]] && die "Ticket $ticket is not tracked. Run 'sb-ticket create $ticket' first."
 
   local status
   status=$(json_read "print(data['tickets']['$ticket'].get('status', 'active'))")
@@ -399,7 +399,7 @@ for repo, info in t['repos'].items():
     dirty=$(run_in_repo "$repo" status --porcelain | head -1)
     if [[ -n "$dirty" ]]; then
       printf "  %-35s ${YELLOW}dirty — stashing${RESET}\n" "$repo"
-      run_in_repo "$repo" stash push -m "cb-ticket: auto-stash before switching to $ticket" &>/dev/null
+      run_in_repo "$repo" stash push -m "sb-ticket: auto-stash before switching to $ticket" &>/dev/null
     fi
 
     if run_in_repo "$repo" checkout "$branch" &>/dev/null; then
@@ -433,7 +433,7 @@ cmd_status() {
     # Show status for active ticket
     ticket=$(json_read "print(data.get('activeTicket') or '')")
     if [[ -z "$ticket" ]]; then
-      echo -e "${DIM}No active ticket. Use 'cb-ticket switch <TICKET>' or 'cb-ticket create <TICKET>'.${RESET}"
+      echo -e "${DIM}No active ticket. Use 'sb-ticket switch <TICKET>' or 'sb-ticket create <TICKET>'.${RESET}"
       return 0
     fi
   fi
@@ -540,7 +540,7 @@ for tid, t in sorted(data['tickets'].items()):
 ")
 
   if [[ -z "$tickets_info" ]]; then
-    echo -e "${DIM}No tracked tickets. Use 'cb-ticket create <TICKET>' to start tracking.${RESET}"
+    echo -e "${DIM}No tracked tickets. Use 'sb-ticket create <TICKET>' to start tracking.${RESET}"
     return 0
   fi
 
@@ -584,7 +584,7 @@ cmd_archive() {
     esac
   done
 
-  [[ -z "$ticket" ]] && die "Usage: cb-ticket archive <TICKET> [--delete-branches]"
+  [[ -z "$ticket" ]] && die "Usage: sb-ticket archive <TICKET> [--delete-branches]"
   ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
 
   ensure_tickets_file
@@ -638,14 +638,14 @@ if data.get('activeTicket') == '$ticket':
   local active
   active=$(json_read "print(data.get('activeTicket') or '')")
   if [[ -z "$active" ]]; then
-    echo -e "${DIM}No active ticket. Use 'cb-ticket switch <TICKET>' to set one.${RESET}"
+    echo -e "${DIM}No active ticket. Use 'sb-ticket switch <TICKET>' to set one.${RESET}"
   fi
 }
 
 # ─── help ────────────────────────────────────────────────────────────────────
 
 cmd_help() {
-  echo -e "${BOLD}cb-ticket${RESET} — Ticket-aware branch management"
+  echo -e "${BOLD}sb-ticket${RESET} — Ticket-aware branch management"
   echo ""
   echo -e "  ${CYAN}create${RESET} <TICKET> [--repos r1,r2,...] [--prefix feat|fix|defect]"
   echo "      Track a ticket, create branches in specified repos."
