@@ -470,6 +470,12 @@ for _ in range(3):
     sys.stdout.write("\\x1b[H" + ("\\u2550" * 159 + "\\r\\n") * 39)
 sys.stdout.write("\\x1b[?1000l\\x1b[?1006l\\x1b[?2004l\\x1b[?1004l\\x1b[?1049l")
 sys.stdout.flush()
+# Crash stand-ins: FAKE_DASH_TRACE writes a traceback to the note the way
+# write_panel_note does; FAKE_DASH_RC is the exit code.
+note = os.environ.get("SB_AGENTS_PANEL_NOTE")
+if os.environ.get("FAKE_DASH_TRACE") and note:
+    open(note, "w").write("Traceback (most recent call last):\\nRuntimeError: boom\\n")
+sys.exit(int(os.environ.get("FAKE_DASH_RC", "0")))
 """
 
 RESTORE = (b"\x1b[?1049l", b"\x1b[?1004l", b"\x1b[?2004l", b"\x1b[?1000l", b"\x1b[?1006l")
@@ -513,6 +519,28 @@ def scenario_wrapper_hosted():
         tail = out[-600:]
         check(f"{tag}: terminal restored after quit", all(p in tail for p in RESTORE), repr(tail[-120:]))
         check(f"{tag}: dashboard ran once", log.count("run ") == 1, log)
+
+
+def scenario_wrapper_crash():
+    """A dashboard that dies inside the host: its pane closes at once, so
+    the outer run prints the note once the terminal is restored."""
+    up, running, rc, left, log, out = _wrapper_run(
+        {"SB_AGENTS_PANEL": "1", "FAKE_DASH_TRACE": "1", "FAKE_DASH_RC": "1"})
+    check("crash: dashboard ran in the host", up and running, (up, running, log))
+    check("crash: session ended, wrapper exits 1", rc == 1 and not left, (rc, left))
+    tail = out.split(b"\x1b[?1049l")[-1]
+    check("crash: traceback printed after the terminal is back", b"RuntimeError: boom" in tail,
+          repr(out[-300:]))
+    up, running, rc, left, log, out = _wrapper_run({"SB_AGENTS_PANEL": "1", "FAKE_DASH_RC": "5"})
+    check("crash: a bare exit code is reported", rc == 1 and not left
+          and b"the dashboard exited with code 5" in out.split(b"\x1b[?1049l")[-1],
+          (rc, left, repr(out[-300:])))
+    notes = list(Path(os.environ.get("TMPDIR", "/tmp")).glob("sb-agents-panel-note.*"))
+    up, running, rc, left, log, out = _wrapper_run({"SB_AGENTS_PANEL": "1"})
+    after = list(Path(os.environ.get("TMPDIR", "/tmp")).glob("sb-agents-panel-note.*"))
+    check("crash: a clean quit prints nothing and leaves no note",
+          rc == 0 and b"dashboard" not in out.split(b"\x1b[?1049l")[-1]
+          and len(after) <= len(notes), (rc, len(notes), len(after)))
 
 
 def scenario_wrapper_off():
@@ -805,7 +833,7 @@ def scenario_dash_narrow(root):
         h.type(KEYS["BTab"], 0.8)
         st2 = _wait(lambda: (s := h.state()) and s.dash_active and s.zoomed and s, 4)
         check("narrow: switching shows the dashboard alone", bool(st2), h.state())
-        check("narrow: the dashboard said why", "too narrow for the side panel" in h.screen(),
+        check("narrow: the dashboard said why", "the side panel needs" in h.screen(),
               h.screen()[-400:])
         h.type(KEYS["BTab"], 0.8)
         h.type(KEYS["C-S-Down"], 0.6)
@@ -899,7 +927,7 @@ def main():
     for sc in (scenario_host_starts, scenario_open_and_state, scenario_hop_keys,
                scenario_zoom_resize_keys, scenario_pass_through, scenario_click_focus,
                scenario_pane_closes, scenario_session_end, scenario_wrapper_hosted,
-               scenario_wrapper_off, scenario_wheel_in_job_pane, scenario_devin_nested,
+               scenario_wrapper_crash, scenario_wrapper_off, scenario_wheel_in_job_pane, scenario_devin_nested,
                scenario_dash_suite):
         try:
             sc()

@@ -395,6 +395,17 @@ class SwapAndFocusTests(PanelCase):
         d._handle_key(ord("O"))
         self.assertEqual(self.fake.calls, [("zoom", ("toggle",), {})])
 
+    def test_O_on_the_open_row_in_a_narrow_window_shows_the_job(self):
+        # Review fix: toggling the zoom there split the window into a sliver
+        # until the auto-zoom put it back. One pane shows at a time, so O
+        # just moves to the job.
+        d = self.make()
+        d._open_in_claude(d.rows[0])
+        d._panel_auto_zoomed = True
+        self.fake.calls.clear()
+        d._handle_key(ord("O"))
+        self.assertEqual(self.fake.calls, [("focus", ("panel",), {})])
+
     def test_O_and_o_do_nothing_outside_the_host(self):
         d = self.make(hosted=False)
         d._handle_key(ord("O"))
@@ -440,6 +451,19 @@ class PollTests(PanelCase):
         d.scr.getch.side_effect = [curses.KEY_RESIZE]
         self.assertEqual(d._getch(), curses.KEY_RESIZE)
         self.assertTrue(d._panel_dirty)
+
+    def test_resize_in_the_host_repaints_the_whole_pane(self):
+        # Review fix: after a narrow-window open the dashboard pane went
+        # 58 -> 60 columns and ncurses' stale idea of the new cells left
+        # stray rule characters; clearok makes the next refresh repaint.
+        d = self.make()
+        d.scr.getch.side_effect = [curses.KEY_RESIZE]
+        d._getch()
+        d.scr.clearok.assert_called_once_with(True)
+        d = self.make(hosted=False)
+        d.scr.getch.side_effect = [curses.KEY_RESIZE]
+        d._getch()
+        d.scr.clearok.assert_not_called()
 
     def test_active_and_zoom_follow_the_state(self):
         d = self.make()
@@ -1089,20 +1113,22 @@ class StickyAndFooterPureTests(unittest.TestCase):
 
     def test_footer_hints(self):
         self.assertEqual(dash.panel_footer_hints(True),
-                         " ⇧Tab=panel  o=open job  O=full  ⌥⇧←/→=size  │")
+                         " ⇧Tab=panel  o=find open job  O=full  │")
         self.assertEqual(dash.panel_footer_hints(False, shift_tab=False),
-                         " ^⇧→=panel  ^⇧↑=full  ⌥⇧←/→=size  │")
+                         " ^⇧→=panel  ^⇧↑=full  │")
         # Zoomed with the dashboard showing = a window too narrow to split.
         self.assertEqual(dash.panel_footer_hints(False, zoomed=True), " ⇧Tab=panel  │")
         self.assertEqual(dash.panel_footer_hints(True, zoomed=True),
-                         " ⇧Tab=panel  o=open job  O=full  │")
+                         " ⇧Tab=panel  o=find open job  O=full  │")
+        # A 60-column dashboard pane keeps room for the tab's own hints.
+        self.assertLessEqual(dash.display_width(dash.panel_footer_hints(True)), 40)
 
     def test_footer_leads_with_the_hints_only_while_a_panel_is_open(self):
         d = frame_dash(hosted=True)
         plain = d._footer_text(100)
         self.assertFalse(plain.startswith(" ⇧Tab"))
         d.panel_job = "j1"
-        self.assertTrue(d._footer_text(100).startswith(" ⇧Tab=panel  o=open job"))
+        self.assertTrue(d._footer_text(100).startswith(" ⇧Tab=panel  o=find open job"))
         self.assertTrue(d._footer_text(100).endswith(plain))
         d.tab = dash.TAB_PRS
         self.assertTrue(d._footer_text(100).startswith(" ⇧Tab=panel  ^⇧↑=full"))
@@ -1298,6 +1324,30 @@ class PanelHelpTests(unittest.TestCase):
         d.tab = dash.TAB_JOBS
         self.assertEqual(
             [t for t, _ in d._help_sections()].count("Side panel"), 1)
+
+
+class CrashNoteTests(unittest.TestCase):
+    """Review fix: a crash inside the host lost its traceback, because the
+    pane closes as soon as the dashboard exits. main() writes it to
+    SB_AGENTS_PANEL_NOTE and scripts/sb-agents prints it afterwards."""
+
+    def test_writes_the_traceback(self):
+        note = Path(tempfile.mkdtemp(prefix="sb-dash-note-")) / "note"
+        try:
+            raise RuntimeError("boom")
+        except RuntimeError:
+            dash.write_panel_note(str(note))
+        text = note.read_text()
+        self.assertIn("crashed", text)
+        self.assertIn("RuntimeError: boom", text)
+
+    def test_no_path_writes_nothing(self):
+        dash.write_panel_note("")  # must not raise
+
+    def test_main_writes_it_only_in_the_host(self):
+        src = (SCRIPTS_DIR / "sb-agents-dash.py").read_text()
+        body = src[src.index("def main():"):]
+        self.assertIn("if hosted:\n            write_panel_note(", body)
 
 
 if __name__ == "__main__":
