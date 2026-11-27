@@ -84,7 +84,7 @@ Everything downstream (sb-git, skills, repo-details) reads from `selected-repos.
 
 ## Repos That Live Elsewhere on Disk (`REPO_SOURCES`)
 
-By default, `discover_repos` only sees repos that are immediate children of `./repos/`. If you keep your Cloudbeds checkouts in a category hierarchy (e.g. `~/projects/cloudbeds/microfrontends/mfd-common`) or otherwise want repos to be discovered from arbitrary paths, set `REPO_SOURCES` in your `.env`:
+By default, `discover_repos` only sees repos that are immediate children of `./repos/`. If you keep your checkouts in a category hierarchy (e.g. `~/projects/my-org/frontends/my-frontend`) or otherwise want repos to be discovered from arbitrary paths, set `REPO_SOURCES` in your `.env`:
 
 | Source | What it reads | Use when |
 |--------|---------------|----------|
@@ -95,12 +95,12 @@ By default, `discover_repos` only sees repos that are immediate children of `./r
 
 ```
 # Bare absolute paths (treated as a `repo`):
-/home/stevenp/projects/cloudbeds/mfd
-~/projects/cloudbeds/microfrontends/mfd-common
+/home/andfaulkner/projects/my-org/my-backend
+~/projects/my-org/frontends/my-frontend
 
 # Typed rows (TAB-separated). Type is `repo` or `wt`:
-repo	/home/stevenp/projects/cloudbeds/mfd
-wt	/home/stevenp/projects/cloudbeds/microfrontends/mfd-common.worktrees/feat-x
+repo	/home/andfaulkner/projects/my-org/my-backend
+wt	/home/andfaulkner/projects/my-org/frontends/my-frontend.worktrees/feat-x
 
 # Comments, blank lines, and unparseable rows (e.g. stats headers from
 # tool-generated files) are silently skipped.
@@ -115,14 +115,14 @@ REPO_SOURCES=repos
 # External index only — repos stay in their nested category structure
 REPO_SOURCES=external
 REPO_EXTERNAL_FILE=~/path/to/your/repo-index.txt
-REPO_EXTERNAL_INCLUDE='/cloudbeds(/|$)'
+REPO_EXTERNAL_INCLUDE='/projects/my-org(/|$)'
 
-# Hybrid — defaults clone into ./repos/, custom repos come from index
+# Hybrid — repos clone into ./repos/, custom repos come from index
 REPO_SOURCES=repos,external
 REPO_EXTERNAL_FILE=~/path/to/your/repo-index.txt
 ```
 
-Worktrees (`<repo>.worktrees/<branch>` siblings) are imported alongside repos by default; their identifier becomes `<parent>-wt-<branch>` (e.g. `mfd-common-wt-feat-x`) so branch-name collisions across repos can't clobber each other. Set `REPO_EXTERNAL_TYPES=repo` to skip them.
+Worktrees (`<repo>.worktrees/<branch>` siblings) are imported alongside repos by default; their identifier becomes `<parent>-wt-<branch>` (e.g. `my-frontend-wt-feat-x`) so branch-name collisions across repos can't clobber each other. Set `REPO_EXTERNAL_TYPES=repo` to skip them.
 
 ### Compatible producers
 
@@ -131,7 +131,7 @@ Any tool that emits one absolute path per line, or `<type><TAB><path>` rows wher
 ```env
 REPO_SOURCES=external
 REPO_EXTERNAL_FILE=~/.cache/goto-repo/repos.tsv
-REPO_EXTERNAL_INCLUDE='/cloudbeds(/|$)'
+REPO_EXTERNAL_INCLUDE='/projects/my-org(/|$)'
 ```
 
 works directly — no conversion or symlink needed.
