@@ -529,3 +529,104 @@ For step 5:
 - `PANEL_DEFAULT_ON` is still `False`. If you flip it, fix the "off unless `SB_AGENTS_PANEL=1`" wording in `README.md`, `CHANGELOG.md`, `docs/reference/sb-agents-code-map.md`, `docs/todos/todo-agents-dashboard.md`, the module docstring of `scripts/sb-agents-dash.py`, and the first line of the help's "Side panel" section (`HELP_PANEL_SECTION`).
 - The integration suite takes about 90 s; the crash scenario adds about 10 s.
 - `.claude/statusline.sh` still has someone else's uncommitted change; it was not touched.
+
+## Status — 2026-11-27 — step 5: Verify
+
+Result: the feature works and is **on by default**. `PANEL_DEFAULT_ON = True` in `scripts/sb-agents-panel.py`; `SB_AGENTS_PANEL=0` turns it off; without tmux 3.2+ the dashboard behaves as before. Step 5 found two real bugs and fixed both (below). One limit is left (see "Does not work").
+
+### Checks (sandbox off for tmux, `ht` and the sockets)
+
+Final run on the committed tree:
+
+- `python3 -m py_compile scripts/sb-agents-panel.py scripts/sb-agents-dash.py`: ok. `bash -n scripts/sb-agents`: ok.
+- `python3 tests/sb-agents/test_panel.py`: 58 tests, OK.
+- `python3 tests/sb-agents/test_dash_panel.py`: 117 tests, OK.
+- `python3 tests/sb-agents/integration_panel.py`: ALL PASS, 122 checks (real tmux, private sockets). The "unset" wrapper case now expects hosting; no test tmux server was left running.
+- `npx vitest run --project sb-agents`: 222 passed, 1 failed. `./sb test`: 567 passed, 1 failed, 1 skipped. The one failure in both is `test_dash_nav.py` `test_left_right_are_not_decoded` (commit 045d1a9 made Shift-←/→ decode on purpose). It fails the same way on `git archive 08e158d` (the code from before this chain), so it is not this feature's. Left alone.
+- Flakes seen on the way, both load-related: `test_dash_sgr_mouse.py` `test_sgr_click_switches_tabs` (an `ht send` 15 s timeout) failed in the first Vitest and `./sb test` runs and once standalone right after them. It then passed 15 of 15 standalone on the new tree and 23 of 23 on the baseline. The Jira frame goldens test timed out once under load (33 s) in the same runs and passed standalone. Neither failed in the last full run.
+- One golden had to be regenerated twice (`board__80x24__cl2__07-help-p1.txt`): its only change is the help line count (218 → 221), from the Side panel section on the Jira help.
+
+### The user's list, on the hosted dashboard (160×40, private sockets, 3-job fixture, `fake-claude.py`)
+
+Drivers (not committed): `tmp/agents-job-panel/verify_list.py`, `verify_full.py`, `verify_real.py`, `verify_off.py`, `verify_unset.py`, `render_frames.py`.
+
+| Item | Result | Evidence |
+|------|--------|----------|
+| Job opens in a panel on the right by default | PASS | Enter: `PanelState(window_cols=160, dash_cols=63, panel_cols=96, zoomed=False)`; also with `SB_AGENTS_PANEL` unset after the flip |
+| Hotkey and menu entry open it full screen | PASS | `O` → `zoomed=True, panel_cols=160`; the job's `.` menu lists "Open in side panel" (Enter) and "Open full screen" (O); choosing it zooms |
+| Resize by dragging the divider | PASS | SGR press, 4 drag events, release: panel 96 → 84; focus stays in the panel |
+| Resize from the keyboard | PASS | Alt-Shift-← 96 → 100, Alt-Shift-→ back to 96. The ☰ menu has Panel wider / narrower / Reset |
+| A dragged width is used for the next job, and after a restart | PASS | drag to 84, close, open a different job: 84; after the dashboard was started again: 84 (`integration_panel.py` "restart: width survives a restart", also scaled in a 200-column window) |
+| ← in the open job closes the panel and returns to the dashboard | PASS | `gone.dash_cols == 160`, dashboard active |
+| Shift-Tab, Ctrl-Shift-→, Ctrl-Shift-← each switch the panel | PASS | each flipped `dash_active` (with two panes every one of them goes to the other) |
+| All three are in the help | PASS | on a real help screen: `Shift-Tab   Switch between the dashboard and…` and `Ctrl-Shift-← / →` both readable. **Bug found and fixed**, see below |
+| Active panel marked, also without colour | PASS | chips `● Dashboard` (reverse bold) / `○ <job> · done` (dim) and the reverse; at 140×40 with `NO_COLOR` the frame has 0 colour codes and the chips, the reverse-vs-`▏` cursor and the underline + bold `▶` still tell them apart |
+| A click activates a panel | PASS | click on the job pane activated it; click on the dashboard pane activated it and opened no row |
+| After closing, the cursor is on the job that was open | PASS after a fix | reopening with Enter gives the same job. **Bug found and fixed**, see below |
+| Open row marked, findable when scrolled away or filtered out | PASS | row ends in `▶`; scrolled to the end and with a filter that hides it, the line `▶ open: done alpha job   o = go to it` shows; `o` finds it (flash when a filter hides it) |
+| Extras 1–12 | PASS | 1 narrow fallback (integration "narrow"); 2 `O` / Ctrl-Shift-↑ ↓ toggles; 3 keys and double-click reset (integration "double-clicking the divider resets the width"); 4 swap in place, Enter focuses; 5 `o` and the sticky line; 6 ← on the open row; 7 title `<name> · <state>` (the chip above); 8 the two Settings rows and 9 the `--open` case: unit tests (`test_dash_panel.py` Settings and `--open` tests) and the `--open` integration check, not a live menu walk (see below); 10 drag-select copy (step 1); 11 footer, help, quit prompt ("side panel closes too"); 12 column hiding (frames) |
+
+Two live checks were not clean and are only covered by tests: my typed-into-the-menu attempts at the ☰ entries and the Settings rows were unreliable (typed text went to the wrong filter), so I did not count them. The ☰ entries and both Settings rows are pinned by `test_dash_panel.py` (`Panel wider`, `Reset panel width`, `Open jobs in`, `Shift-Tab switches panels`).
+
+### One real job, end to end (read-only)
+
+`SB_AGENTS_PANEL=1 scripts/sb-agents dash --open 02c4f520` on a private socket, the real jobs dir, the real `claude`, prefs / sidecar / caches in a temp dir, a `done` Sarban job. Every check passed: it opened in the panel; the panel showed its own thread view (the job's last message); Shift-Tab and Ctrl-Shift-→ switched; Alt-Shift-→ narrowed it 96 → 92; Ctrl-Shift-↑ went full screen and Ctrl-Shift-↓ came back at 92; ← at the job's empty prompt closed the panel; Enter reopened the same job at 92; quit ended the session. I typed nothing into the job and stopped, deleted, archived and renamed nothing. Attaching bumped that job's `updatedAt` (state is still `done`); `claude attach` does that for any user. This run is what found bug 2.
+
+### Without the panel
+
+With `SB_AGENTS_PANEL=0`, and with tmux off `PATH` (and `SB_AGENTS_PANEL=1`): the dashboard starts, no tmux server exists, Enter opens the fake job full screen the old way, ← returns to the dashboard, quit exits 0. All six checks pass in both modes.
+
+### Fixed in this step
+
+1. Help keys were cut off. The help draws a key in a 22-cell field and the text at column 26, so the 25- to 31-cell keys in the Side panel section were overwritten: `Shift-Tab / Ctrl-Shift` was all a user saw. Split into `Shift-Tab`, `Ctrl-Shift-← / →`, `← on the open row`, `drag the divider` and `double-click divider`. A test now asserts every key in the section fits in 22 cells.
+2. After ← the cursor stayed on row 0 when the open job sat in a collapsed chain, so Enter opened another job. `_on_panel_closed` now unfolds the job as `o` does when the cursor did not land on it. Two tests.
+3. Tests: the "ships off" test became "ships on", and the integration "unset" case now expects hosting.
+
+### Does not work / limits
+
+- A divider dragged so that the dashboard keeps fewer than 60 columns is saved as dragged but restored clamped to 60 (step 2, assumption 5). At 160 columns the default panel (96) is within 3 columns of that limit, so only narrowing it is remembered exactly; a very wide panel comes back as 99. The user's request is met inside the limit.
+- Killing the bash wrapper itself leaves the job pane up alone (see "Ideas not built").
+- Shift-Tab no longer reaches Claude Code in the panel; Settings › "Shift-Tab switches panels" turns it off.
+- `test_dash_nav.py` `test_left_right_are_not_decoded` fails; it failed before this chain.
+- My driver scripts hung in teardown after a menu or help was left open (so I closed them with a timeout). The hang is in the harness (`DashHost.close`), not seen in the shipped suite, which quits through the dashboard.
+
+### Assumptions in step 5
+
+1. "Hotkey" is `O` and the "menu entry" is the job's `.` menu entry "Open full screen".
+2. A drag within the dashboard's 60-column minimum is the case the "dragged width is used again" item covers.
+3. For the real-job run I used `--open <id>` rather than finding the row, because the job sits in a collapsed chain.
+4. The Settings rows and ☰ entries are counted as verified by their unit tests, not a live walk.
+5. The field guide (`docs/reference/sb-agents-guide.html`) is still not updated: republishing is outward-facing, so left for the user.
+
+### How to turn it on or off
+
+- On by default (needs tmux 3.2+ on `PATH` and a terminal). `SB_AGENTS_PANEL=1` forces it on.
+- Off for one run: `SB_AGENTS_PANEL=0 ./sb agents`. Off for good: export it in your shell profile, or set `PANEL_DEFAULT_ON = False` in `scripts/sb-agents-panel.py`.
+- Jobs open full screen instead of in the panel: Settings › General "Open jobs in: full screen" (pref `open_mode`).
+- Shift-Tab left to the job: Settings › General "Shift-Tab switches panels" off.
+
+### Commits of the whole chain
+
+```
+08e158d docs(agents): add the plan for opening jobs in a side panel
+181568e feat(agents): SB_AGENTS_DASH_PREFS overrides the dash prefs file; keylog escapes
+da1875a feat(agents): add the side panel tmux host and backend, off by default
+8cd0c1d test(agents): cover the side panel host with unit and real-tmux tests
+3273ebc docs(agents): record step 1 of the job panel plan
+fc026d5 feat(agents): panel backend zoom_active; conf keeps focus on divider grab, wheel parity
+15ac308 feat(agents): open jobs in the side panel inside the host, off by default
+5321630 test(agents): cover the dashboard side of the side panel, unit and real tmux
+2a210f6 docs(agents): record step 2 of the job panel plan
+46551f9 feat(agents): side panel visuals: active-pane cues, open-row marker, sticky line
+c337b15 test(agents): cover the side panel visuals, unit, drawing and real tmux
+4d21a8d docs(agents): record step 3 of the job panel plan
+cb0c1b5 feat(agents): side panel review fixes: crash note, repaint on resize, narrow O
+fc680c6 test(agents): cover the side panel review fixes, unit and real tmux
+fb499f9 docs(agents): document the side panel and record step 4 of the plan
+5f52a52 fix(agents): side panel help keys fit their column; closing unfolds a hidden job
+4f5d4a0 feat(agents): turn the side panel on by default; SB_AGENTS_PANEL=0 turns it off
+```
+
+plus the step 5 docs commit that holds this section.
+
+`.claude/statusline.sh` still has someone else's uncommitted change; it was not touched or committed.

@@ -3,7 +3,7 @@
 ## Unreleased
 
 ### Features
-- **sb-agents**: open jobs in a side panel beside the dashboard (tmux host on socket `sb-agents-ui`): switch panes, go full screen and back, resize by key or by dragging the divider (remembered), ← closes it; a marker and a sticky line show the open job, and narrow panes hide columns. Off unless `SB_AGENTS_PANEL=1` for now
+- **sb-agents**: open jobs in a side panel beside the dashboard (tmux host on socket `sb-agents-ui`): switch panes, go full screen and back, resize by key or by dragging the divider (remembered), ← closes it; a marker and a sticky line show the open job, and narrow panes hide columns. On by default when tmux 3.2 or newer is installed; `SB_AGENTS_PANEL=0` turns it off and jobs open full screen as before.
 
 ## v0.1.0 — 2026-06-16
 
