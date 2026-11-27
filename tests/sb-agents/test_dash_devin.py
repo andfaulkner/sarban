@@ -345,7 +345,7 @@ class TestCommands(unittest.TestCase):
     @unittest.skipIf(os.environ.get("CI"), "tmux pty tests flake on CI runners")
     def test_tmux_shift_enter_reaches_pane_as_csi_u(self):
         attach = self._load_attach()
-        sock = f"cbtest-{os.getpid()}"
+        sock = f"sbtest-{os.getpid()}"
         env = {k: v for k, v in os.environ.items() if k != "TMUX"}
 
         def tmux(*args):
@@ -421,7 +421,7 @@ class TestCommands(unittest.TestCase):
     @unittest.skipIf(os.environ.get("CI"), "tmux pty tests flake on CI runners")
     def test_tmux_wheel_and_pgup_scroll_pane_history(self):
         attach = self._load_attach()
-        sock = f"cbtest-{os.getpid()}"
+        sock = f"sbtest-{os.getpid()}"
         env = {k: v for k, v in os.environ.items() if k != "TMUX"}
 
         def tmux(*args):

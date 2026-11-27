@@ -257,7 +257,7 @@ class RowOrderTests(unittest.TestCase):
 class EditTests(unittest.TestCase):
     def test_stage_everything_then_one_put(self):
         d = make()
-        answers(d, ["New summary", "urgent, new-label", "payments.foo"])
+        answers(d, ["New summary", "urgent, new-label", "uploads.foo"])
         keys = (
             [ENTER] + downs(3) + [RIGHT] + [DOWN, ENTER] + [DOWN, DOWN, SPACE]
             + [DOWN, RIGHT, RIGHT, SPACE] + [DOWN, RIGHT] + [DOWN, DOWN, ENTER]
@@ -276,7 +276,7 @@ class EditTests(unittest.TestCase):
                 CF_FLAGGED: [{"id": "10000"}],
                 CF_QC: [{"id": QC_THIRD}],
                 CF_RED: {"id": "13451"},
-                CF_FF: "payments.foo",
+                CF_FF: "uploads.foo",
             },
             "update": {"labels": [{"add": "new-label"}]},
         }])

@@ -524,10 +524,10 @@ class EnvFileTests(unittest.TestCase):
 
     def test_review_channel_config_from_file(self):
         channels, user = self._config(
-            "SB_AGENTS_REVIEW_CHANNELS=#team_devs, squad_payment_processing\n"
+            "SB_AGENTS_REVIEW_CHANNELS=#team_devs, team_backend\n"
             "slack_user_id=U123\n"
         )
-        self.assertEqual(channels, ["team_devs", "squad_payment_processing"])
+        self.assertEqual(channels, ["team_devs", "team_backend"])
         self.assertEqual(user, "U123")
 
     def test_environ_overrides_file(self):
@@ -543,7 +543,7 @@ class EnvFileTests(unittest.TestCase):
 
 
 REVIEW_POST = (
-    ":point_right: *PR link* <https://github.com/my-org/my-payments/pull/123>\n"
+    ":point_right: *PR link* <https://github.com/my-org/my-backend/pull/123>\n"
     ":mag_right: *Reviewers*<@U111>, <@U222>\n"
     ":technologist: *Requested by* <@U333>\n"
     ":memo: *Additional info* please look"
@@ -553,8 +553,8 @@ REVIEW_POST = (
 class ParseReviewRequestTests(unittest.TestCase):
     def test_skill_format(self):
         self.assertEqual(dash.parse_review_request(REVIEW_POST), {
-            "url": "https://github.com/my-org/my-payments/pull/123",
-            "owner": "my-org", "repo": "my-payments", "number": 123,
+            "url": "https://github.com/my-org/my-backend/pull/123",
+            "owner": "my-org", "repo": "my-backend", "number": 123,
             "reviewers": ["U111", "U222"], "requested_by": "U333",
         })
 
@@ -581,9 +581,9 @@ class ParseReviewRequestTests(unittest.TestCase):
 
 NOW = datetime.datetime(2026, 3, 20, 12, 0, tzinfo=datetime.timezone.utc)
 NOW_TS = NOW.timestamp()
-CHAN_ID = "G01ED169CQY"
+CHAN_ID = "G0123ABCDEF"
 PR1 = "https://github.com/my-org/my-core/pull/2674"
-PR2 = "https://github.com/my-org/my-payments/pull/2"
+PR2 = "https://github.com/my-org/my-backend/pull/2"
 
 
 def post_text(url, reviewers):
@@ -1367,10 +1367,10 @@ class ChannelActivityTests(unittest.TestCase):
         self.assertEqual(names("activity"), ["d", "b", "c", "A", "Z"])
 
     def test_filter_is_fuzzy_and_ranked_stably(self):
-        rows = [{"name": "xpay"}, {"name": "payments"}, {"name": "p_a_y"}, {"name": "other"}]
+        rows = [{"name": "xrel"}, {"name": "releases"}, {"name": "r_e_l"}, {"name": "other"}]
         hay = lambda r: r["name"]
-        out = dash.filter_review_channels(rows, "pay", hay)
-        self.assertEqual([r["name"] for r in out], ["payments", "xpay", "p_a_y"])
+        out = dash.filter_review_channels(rows, "rel", hay)
+        self.assertEqual([r["name"] for r in out], ["releases", "xrel", "r_e_l"])
         self.assertEqual(dash.filter_review_channels(rows, "", hay), rows)
 
 
