@@ -490,9 +490,28 @@ class CloseTests(PanelCase):
     def _opened(self):
         d = self.make()
         d._select_by_id = mock.Mock()
+        d._reveal_job = mock.Mock()
         d._open_in_claude(d.rows[0])
         d._poll_panel(now=100.0)
         return d
+
+    def test_closing_unfolds_a_job_hidden_in_a_collapsed_chain(self):
+        # Found in step 5 with a real job inside a collapsed chain: the
+        # cursor stayed on the first row, so Enter opened some other job.
+        d = self._opened()
+        d._cursor_on = mock.Mock(return_value=False)
+        self.fake.st = state()
+        d._panel_dirty = True
+        d._poll_panel(now=100.2)
+        d._reveal_job.assert_called_once_with("job-a")
+
+    def test_closing_does_not_unfold_when_the_cursor_is_on_the_job(self):
+        d = self._opened()
+        d._cursor_on = mock.Mock(return_value=True)
+        self.fake.st = state()
+        d._panel_dirty = True
+        d._poll_panel(now=100.2)
+        d._reveal_job.assert_not_called()
 
     def test_panel_gone_reloads_and_reselects(self):
         d = self._opened()
@@ -1306,10 +1325,16 @@ class PanelHelpTests(unittest.TestCase):
         self.assertIn("Side panel", titles)
         self.assertEqual(titles.index("Side panel"), titles.index("Open a job") + 1)
         keys = self.keys([dash.Dashboard.HELP_PANEL_SECTION])
-        for k in ("O", "o / click ▶ open:", "Shift-Tab / Ctrl-Shift-← / →", "Ctrl-Shift-↑ / ↓",
-                  "Alt-Shift-← / →", "← (on the open job's row)",
-                  "drag / double-click the divider"):
+        for k in ("O", "o / click ▶ open:", "Shift-Tab", "Ctrl-Shift-← / →", "Ctrl-Shift-↑ / ↓",
+                  "Alt-Shift-← / →", "← on the open row", "drag the divider",
+                  "double-click divider"):
             self.assertIn(k, keys)
+
+    def test_keys_fit_the_help_key_column(self):
+        # The help draws a key in a 22-cell field and the text at column 26, so a
+        # longer key is overwritten and reads as cut off (found in step 5).
+        for k, _ in dash.Dashboard.HELP_PANEL_SECTION[1]:
+            self.assertLessEqual(dash.display_width(k), 22, k)
 
     def test_open_a_job_rows_mention_the_panel(self):
         rows = dict(dash.Dashboard.HELP_JOBS_SECTIONS)["Open a job"]

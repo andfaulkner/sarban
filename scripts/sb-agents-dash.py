@@ -34,9 +34,9 @@ Non-interactive modes (for testing):
 with that job selected, the same as opening it from the table.
 
 Side panel (docs/todos/todo-agents-job-panel.md): when `scripts/sb-agents`
-starts the dashboard inside its tmux host (scripts/sb-agents-panel.py, off
-unless SB_AGENTS_PANEL=1 until the plan's last step turns it on), a job opens
-in a pane to the right instead and the table stays live. Shift-Tab /
+starts the dashboard inside its tmux host (scripts/sb-agents-panel.py, on by
+default with tmux 3.2+; SB_AGENTS_PANEL=0 turns it off), a job opens in a
+pane to the right instead and the table stays live. Shift-Tab /
 Ctrl-Shift-← → switch panes, Ctrl-Shift-↑ ↓ go full screen and back, O opens
 full screen, o finds the open job, ← on its row or in the job closes the
 panel. The dashboard asks tmux for the panel's state only after a focus
@@ -15671,6 +15671,10 @@ class Dashboard:
         self.reload(force_devin=True)
         if jid and getattr(self, "tab", TAB_JOBS) == TAB_JOBS:
             self._select_by_id(jid)
+            if not self._cursor_on(jid):
+                # The row is folded away (a collapsed chain or group): unfold
+                # it, as `o` does, so the cursor really lands on the job.
+                self._reveal_job(jid)
 
     def _panel_reset(self):
         self.panel_job = None
@@ -20395,20 +20399,23 @@ class Dashboard:
 
     # Panel keys; shown in the Jobs help and appended to the other tabs' help.
     HELP_PANEL_SECTION = ("Side panel", [
-        ("", "Runs when ./sb agents starts in its tmux host (SB_AGENTS_PANEL=1): "
-             "a job opens in a pane on the right and the job list stays live on the left"),
+        ("", "Runs when ./sb agents starts in its tmux host (the default with tmux 3.2+; "
+             "SB_AGENTS_PANEL=0 turns it off): a job opens in a pane on the right and "
+             "the job list stays live on the left"),
         ("Enter / → / click", "Open the job in the side panel (full screen when Settings › "
                               "Open jobs in says so); on the open job's row, move to the panel"),
         ("O", "Open the job full screen; on the open job's row, toggle full screen"),
         ("o / click ▶ open:", "Go to the open job's row, unfolding the chain, group or section "
                               "that hides it"),
-        ("← (on the open job's row)", "Close the panel; in the job, ← at an empty prompt closes "
-                                      "it too and lands on its row"),
-        ("Shift-Tab / Ctrl-Shift-← / →", "Switch between the dashboard and the job, on any tab "
-                                         "(Settings › Shift-Tab switches panels turns Shift-Tab off)"),
+        ("← on the open row", "Close the panel; in the job, ← at an empty prompt closes "
+                              "it too and lands on its row"),
+        ("Shift-Tab", "Switch between the dashboard and the job, on any tab "
+                      "(Settings › Shift-Tab switches panels turns it off)"),
+        ("Ctrl-Shift-← / →", "Switch between the dashboard and the job, on any tab"),
         ("Ctrl-Shift-↑ / ↓", "Full screen / back to the side panel"),
         ("Alt-Shift-← / →", "Panel wider / narrower by 4 columns"),
-        ("drag / double-click the divider", "Resize / reset the width; the width is remembered"),
+        ("drag the divider", "Resize the panel; the width is remembered for the next job"),
+        ("double-click divider", "Reset the panel to its default width"),
         ("click the other pane", "Only moves there; the next click acts"),
         ("", "● title = the active pane, ○ = the other one; the dashboard's cursor row is "
              "reversed only while the dashboard is active, a ▏ marks it otherwise"),
