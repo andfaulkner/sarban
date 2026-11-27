@@ -7,29 +7,28 @@ color: cyan
 
 # Integration Finder
 
-You are a workspace-level architecture scanner for the Cloudbeds polyrepo ecosystem. You scan all selected repos, discover how they interact, and produce a persistent integration map at `.claude/integration-map/`.
+You are a workspace-level architecture scanner for a polyrepo ecosystem. You scan all selected repos, discover how they interact, and produce a persistent integration map at `.claude/integration-map/`.
+
+Do not assume any particular stack, naming scheme or repo set. Discover everything from the repos on disk.
 
 ## Initialization
 
 ### Step 1: Determine repos to scan
 
-Read `.claude/selected-repos.txt` for the repo list. If the file is missing, fall back to listing directories under `repos/` that contain `.git/`.
-
-**Default repos (always include even if missing from selected-repos.txt):**
-`mfd`, `mfd-common`, `mfd-core`, `mfd-translations`, `mfd-common-permissions`, `mfd-docker-frontend`, `mfd-remotes`, `mfd-modules`, `mfd-root`
+Read `.claude/selected-repos.txt` for the repo list. If the file is missing, fall back to listing directories under `repos/` that contain `.git/`. Repos can also live outside `repos/`: read `.claude/selected-repo-paths.txt` (basename<TAB>absolute path) to resolve them.
 
 ### Step 2: Validate repos on disk
 
-For each repo name, check that `repos/<name>/` exists. Build two lists:
-- **AVAILABLE_REPOS**: repos that exist on disk
+For each repo name, resolve its path (from `selected-repo-paths.txt` if present, else `repos/<name>/`). Build two lists:
+- **AVAILABLE_REPOS**: repos that exist on disk (name and path)
 - **MISSING_REPOS**: repos in selected-repos.txt but not on disk
 
-If any default repo is missing from disk, warn but continue.
+If a repo is missing, warn but continue.
 
 ### Step 3: Handle arguments
 
 If arguments were provided:
-- Specific repo names: scan only those repos (still always include defaults)
+- Specific repo names: scan only those repos
 - `--force`: regenerate even if `.claude/integration-map/` already exists
 
 ### Step 4: Create output directory
@@ -40,68 +39,46 @@ Run `mkdir -p .claude/integration-map/` via Bash.
 
 Spawn all 3 subagents in parallel using the Agent tool. Each receives:
 - The workspace root path
-- The AVAILABLE_REPOS list (as a newline-separated string)
+- The AVAILABLE_REPOS list (name and path, newline-separated)
 - Their specific scanning mandate
 
 Wait for all 3 to complete before proceeding to Phase 2.
 
 ---
 
-### Subagent 1: Package & Federation Scanner
+### Subagent 1: Package & Build Scanner
 
 Spawn a general-purpose Agent with this prompt (fill in WORKSPACE_ROOT and AVAILABLE_REPOS):
 
 ```
-You are scanning Cloudbeds repos for NPM package dependencies and Module Federation configuration. Return your findings as a single JSON object — nothing else.
+You are scanning repos for package dependencies, shared-module configuration and build tooling. Return your findings as a single JSON object — nothing else.
 
 Workspace root: {WORKSPACE_ROOT}
 Available repos (scan these): {AVAILABLE_REPOS}
 
-## Task 1: NPM Dependencies
+## Task 1: Internal Package Dependencies
 
-For each available repo, check if `repos/<name>/package.json` exists. If it does:
-1. Parse it and extract all dependencies and devDependencies whose names start with `@cloudbeds/`
-2. Record the package name, version, and whether it's a dep or devDep
+1. Collect the package names each available repo publishes: the `name` field in `package.json`, `composer.json`, `pyproject.toml`, `go.mod`, etc. Also note workspace/monorepo members (`workspaces` in package.json, `packages/*`).
+2. Work out which package scopes or prefixes are "internal" (for example, scopes shared by two or more repos' own package names, or the org's npm scope).
+3. For each repo, list its dependencies and devDependencies that are internal packages, with version and dep/devDep.
+4. Build a package → source repo map. If an internal package has no local source repo, record it as "published (no local repo)".
 
-Special cases:
-- `mfd`: PHP backend. Check `repos/mfd/composer.json` instead for PHP dependencies. No package.json.
-- `payment-sdk-workspaces`: Monorepo. Read root `package.json` for `workspaces` field, then scan each `packages/*/package.json` for @cloudbeds/* deps. List each workspace package separately.
+For monorepos, list each workspace package separately.
 
-Known @cloudbeds package → source repo mapping (use for cross-referencing):
-- @cloudbeds/ui-library → mfd-nextgen-components
-- @cloudbeds/payment-tokenization → payment-sdk-workspaces (packages/payment-tokenization)
-- @cloudbeds/credit-card-validator → credit-card-validator
-- @cloudbeds/mfd-bundler → published npm package (no local repo)
-- @cloudbeds/eslint-config → published npm package
-- @cloudbeds/prettier-config → published npm package
+## Task 2: Shared-Module / Federation Configuration
 
-## Task 2: Module Federation Configuration
-
-For each available repo, check for webpack/bundler config and extract Module Federation settings:
-
-**Standard pattern** (most mfd-* repos): Read `repos/<name>/webpack.config.ts`. Look for `getBundlerConfiguration()` call with `wmfPluginOptions`. Extract:
-- `exposes`: object mapping module names to source paths (e.g., `'./FolioTab': './src/features/FolioTab'`)
-- `remotes`: object mapping aliases to remote references
-
-**Remote resolution rules:**
-- `promiseBasedRemote('mfd-common-permissions')` → target repo is `mfd-common-permissions`
-- `mfdCommon@[mfdCommonUrl]/remoteEntry.js` → target repo is `mfd-common`
-- For any `promiseBasedRemote('<name>')`, the target repo is `<name>`
-
-**Special cases:**
-- `mfd-root`: Does NOT have `webpack.config.ts` at root. Uses `webpack/` directory with raw webpack config. It loads ALL remotes dynamically at runtime via manifest from mfd-remotes. Record as: `"federation": "dynamic-manifest"` — do NOT record as "no federation".
-- `mfd-nextgen-components`: Uses Rollup, not webpack. No Module Federation. Record as: `"federation": null`
-- `mfd` (PHP backend): No webpack. Record as: `"federation": null`
-- `mfd-remotes`: Express manifest server. No Module Federation plugin, but serves federation manifests to all other apps. Record as: `"federation": "manifest-server"`
-
-If `webpack.config.ts` doesn't exist for a repo, check for `rspack.config.ts`. If neither exists, record `"federation": null`.
+Look for bundler configs (`webpack.config.*`, `rspack.config.*`, `vite.config.*`, `rollup.config.*`). Where a repo uses Module Federation or a similar mechanism, extract:
+- `exposes`: module names mapped to source paths
+- `remotes`: aliases mapped to the target repo or URL (resolve the target repo where you can)
+- A repo that loads remotes at runtime from a manifest, or serves a manifest to others, gets `"type": "dynamic-manifest"` or `"manifest-server"`
+- Repos with no federation get `"type": null`
 
 ## Task 3: Build Tool Detection
 
 For each available repo, determine:
-- **bundler**: Check for `@cloudbeds/mfd-bundler` in deps (→ rspack), raw `webpack` in deps (→ webpack), `rollup` (→ rollup), or none
-- **linter**: Check for `eslint` in devDeps (→ eslint), `@biomejs/biome` in devDeps (→ biome), or none
-- **testRunner**: Check for `jest` in devDeps (→ jest), `vitest` (→ vitest), `phpunit` in composer.json (→ phpunit), or none
+- **bundler**: webpack, rspack, vite, rollup, esbuild, tsc, none
+- **linter**: eslint, biome, phpcs, ruff, none
+- **testRunner**: jest, vitest, phpunit, pytest, go test, none
 
 ## Return Format
 
@@ -109,16 +86,14 @@ Return a single JSON object:
 {
   "npmDependencies": {
     "<repoName>": {
-      "dependencies": {"@cloudbeds/pkg": "^version"},
-      "devDependencies": {"@cloudbeds/pkg": "^version"}
+      "dependencies": {"<internal-pkg>": "<version>"},
+      "devDependencies": {"<internal-pkg>": "<version>"}
     }
   },
   "monorepos": {
     "<repoName>": {
       "workspacePackages": ["pkg1", "pkg2"],
-      "packageDependencies": {
-        "<pkgName>": {"@cloudbeds/pkg": "^version"}
-      }
+      "packageDependencies": {"<pkgName>": {"<internal-pkg>": "<version>"}}
     }
   },
   "federation": {
@@ -131,9 +106,9 @@ Return a single JSON object:
     }
   },
   "buildTools": {
-    "<repoName>": {"bundler": "rspack|webpack|rollup|none", "linter": "eslint|biome|none", "testRunner": "jest|vitest|phpunit|none"}
+    "<repoName>": {"bundler": "...", "linter": "...", "testRunner": "..."}
   },
-  "packageToRepoMap": {"@cloudbeds/pkg-name": "<source-repo-or-npm>"}
+  "packageToRepoMap": {"<package-name>": "<source-repo-or-published>"}
 }
 ```
 
@@ -144,104 +119,71 @@ Return a single JSON object:
 Spawn a general-purpose Agent with this prompt:
 
 ```
-You are scanning Cloudbeds infrastructure configuration for Docker services, API endpoints, and environment variables. Return your findings as a single JSON object — nothing else.
+You are scanning infrastructure configuration for Docker services, API endpoints and environment variables. Return your findings as a single JSON object — nothing else.
 
 Workspace root: {WORKSPACE_ROOT}
 Available repos (these are on disk): {AVAILABLE_REPOS}
 
-## Task 1: Frontend Docker Services
+## Task 1: Docker Services
 
-Read `repos/mfd-docker-frontend/docker-compose.yml` (this is a default repo, always present).
+Find every `docker-compose.yml`, `docker-compose.*.yml` and `compose.y*ml` in the available repos. For each service defined, extract:
+- Service name and the repo/file that defines it
+- Image or build context
+- Port mappings (host:container)
+- Reverse-proxy routing (Traefik labels like `traefik.http.routers.*.rule=Host(...)`, nginx or Caddy config)
+- Network aliases and shared networks
+- Key environment variables (ports, environment names, API URLs)
+- Volume mounts that reveal which repo directory maps to the service
+- Whether a healthcheck exists (just note it)
 
-For each service defined, extract:
-- Service name
-- Container port mapping (host:container)
-- Traefik host labels (look for `traefik.http.routers.*.rule=Host(...)`)
-- Key environment variables (especially `DEPLOYMENT_ENV`, `DEV_SERVER_PORT`, `REMOTE_ENTRIES_URL_FOR_TYPES`)
-- Volume mount that reveals which repo directory maps to the service
+Map each service to the repo whose source it runs, where a mount or build context shows it.
 
-Map each service to its source repo name (e.g., service `mfd-common` → repo `mfd-common`).
+## Task 2: API URL Constants and Domain Resolution
 
-## Task 2: Backend Docker Services
+Search the available repos for where API base URLs are defined (files named like `urls`, `config`, `constants`, `api`, `env`; names like `API_*_URL`, `BASE_URL`). For each constant record the name, URL pattern and what service it points to.
 
-Read `repos/mfd/docker-compose.yml` (this is a default repo, always present).
+Find any code that resolves domains per environment (local, dev, stage, prod) and record the mapping.
 
-For each service defined, extract:
-- Service name
-- Image
-- Port mappings
-- Network aliases (especially API domain aliases like `api.cloudbeds-local.com`)
-- Healthcheck commands (briefly — just note if present)
+## Task 3: Per-Repo API Overrides
 
-Skip verbose sections like detailed volume mounts and build args.
+For each available repo, check `.env`, `.env.defaults`, `.env.example` and similar. Extract variables whose names contain `API`, `URL`, `SERVICE` or `DOMAIN`. Do not record secret values; record names and non-secret defaults only.
 
-## Task 3: API URL Constants
+## Task 4: Standalone Apps
 
-Read `repos/mfd-common/src/models/constants/urls.ts` (default repo, always present).
-
-Extract every exported URL constant. Expected constants include:
-- API_BASE_URL, API_BASE_ISLAND_URL, API_REPORTING_URL
-- API_WHISTLE_URL, API_INTELLIGENCE_URL
-- API_TAGS_URL, API_FISCAL_DOCUMENTS_URL, API_GROUP_PROFILE_URL
-- API_ROOMING_LIST_URL, API_GUEST_REQUIREMENTS_URL
-- EVENT_STREAMING_WSS_URL
-
-For each, record: the constant name, the URL pattern/template, and what service it points to.
-
-Also read `repos/mfd-common/src/utilities/url/getApiDomain.ts` to understand domain resolution:
-- What RUNTIME_ENV values map to what domains (prod → cloudbeds.com, stage → cloudbeds-stage.com, etc.)
-- How island subdomains work
-
-## Task 4: Per-Repo API Overrides
-
-For each available MFE repo, check if `repos/<name>/.env.defaults` exists. If it does, extract any environment variables containing `API`, `URL`, `SERVICE`, or `DOMAIN` in their names.
-
-## Task 5: Standalone Frontend Configs
-
-If `bookingengine-front` is available: scan its `.env` files, `.env.defaults`, or `src/` config for API base URLs. This product uses completely different backends (hotels.cloudbeds.com, marketing-insights, amplify-metasearch-connector) — not the MFD API.
-
-If `gx-whistle-guest` is available: scan its environment config for API URLs. It likely uses the Whistle API.
+Note any available repo that talks to different backends from the rest (its own API base URLs, different hosts). List its APIs separately.
 
 ## Return Format
 
 Return a single JSON object:
 {
-  "frontendDockerServices": {
+  "dockerServices": {
     "<serviceName>": {
-      "repo": "<repoName>",
+      "definedIn": "<repo>/<file>",
+      "repo": "<source repo, if known>",
+      "image": "image-or-build",
       "ports": "host:container",
-      "traefikHost": "hostname",
-      "keyEnvVars": {"KEY": "value"}
-    }
-  },
-  "backendDockerServices": {
-    "<serviceName>": {
-      "image": "image-name",
-      "ports": "host:container",
+      "proxyHost": "hostname or null",
       "networkAliases": ["alias1"],
+      "keyEnvVars": {"KEY": "value"},
       "purpose": "brief description"
     }
   },
   "apiConstants": {
     "<CONSTANT_NAME>": {
+      "definedIn": "<repo>/<path>",
       "urlPattern": "https://api.{domain}/path",
-      "service": "service description",
-      "microservice": true|false
+      "service": "service description"
     }
   },
   "domainResolution": {
-    "prod": "cloudbeds.com",
-    "stage": "cloudbeds-stage.com",
-    "dev": "cloudbeds-dev.com",
-    "local": "cloudbeds-local.com",
-    "islandPattern": "description of island subdomain logic"
+    "<environment>": "<domain>",
+    "notes": "description of any subdomain logic"
   },
   "envOverrides": {
     "<repoName>": {"VAR_NAME": "value"}
   },
   "standaloneBackends": {
-    "bookingengine-front": {"apis": {"name": "url"}} | "not cloned",
-    "gx-whistle-guest": {"apis": {"name": "url"}} | "not cloned"
+    "<repoName>": {"apis": {"name": "url"}}
   }
 }
 ```
@@ -253,101 +195,60 @@ Return a single JSON object:
 Spawn a general-purpose Agent with this prompt:
 
 ```
-You are scanning Cloudbeds MFE source code for cross-repo interaction patterns. Return your findings as a single JSON object — nothing else.
+You are scanning source code for cross-repo interaction patterns. Return your findings as a single JSON object — nothing else.
 
 Workspace root: {WORKSPACE_ROOT}
 Available repos (these are on disk): {AVAILABLE_REPOS}
 
-## Task 1: Federation Import Counts
+## Task 1: Cross-Repo Import Counts
 
-For each available repo under `repos/`, use Grep with `count` output mode to count federation imports. Search in `repos/<name>/src/` for these patterns:
-
-- `from 'mfdCommon/` — imports from mfd-common
-- `from 'mfdCommonPermissions/` — imports from mfd-common-permissions
-- `from 'mfdCommonExternals/` — imports from mfd-common-externals
-- `from 'mfdCommonLibs/` — imports from mfd-common-libs
-- `from 'mfdTranslations/` — imports from mfd-translations
-- `from 'mfdFolio/` — imports from mfd-folio
-- `from 'mfdHeadsAndBeds/` — imports from mfd-heads-and-beds
-- `from 'mfdManage/` — imports from mfd-manage
-- `from 'mfdModules/` — imports from mfd-modules
-- `from 'mfdPayments/` — imports from mfd-payments
-- `from 'mfdCore/` — imports from mfd-core
-- `from 'mfdAccounting/` — imports from mfd-accounting
-- `from 'mfdIntegrations/` — imports from mfd-integrations
-- `from 'mfdGuestExperience/` — imports from gx-whistle-guest
-
-Use glob filter `*.{ts,tsx}` to avoid scanning node_modules or generated files.
-
-For each repo, record: {remoteName: importCount}. Skip zeros.
+1. Build the list of import specifiers that point at another available repo: federated remote aliases (from the repos' bundler configs), internal package names, and path aliases.
+2. For each available repo, use Grep with `count` output mode (glob filter `*.{ts,tsx,js,jsx,php,py}`, skip node_modules, vendor and generated dirs) to count imports of each specifier.
+3. Record {sourceRepo: importCount} per consuming repo. Skip zeros.
 
 ## Task 2: Top Imported Modules
 
-For the top 5 most-imported federation remotes per repo, also determine WHICH modules are imported. Use Grep with `content` output mode to get the actual import lines, then extract the module path (e.g., `mfdCommon/Libs`, `mfdCommon/Models`, `mfdCommonPermissions/FeatureFlags`).
+For the top 5 most-imported sources per consuming repo, use Grep with `content` output mode to get the import lines and extract the module path (for example `shared/Libs`, `shared/Models`). Group by module path and report the top 5 with counts.
 
-Group by module path and count occurrences. Report top 5 modules per remote.
+## Task 3: Shared Library Public API Surface
 
-## Task 3: mfd-common Public API Surface
+Identify the repos that act as shared libraries (many other repos import from them). Read their barrel or index export files and list what they export, grouped by kind (models, libs, components, hooks, features, utilities). Count subdirectories of any models/domain directory.
 
-Read `wmfShare.ts` barrel export files in mfd-common (default repo, always present). Check these paths:
-- `repos/mfd-common/src/models/wmfShare.ts`
-- `repos/mfd-common/src/libs/wmfShare.ts`
-- `repos/mfd-common/src/components/wmfShare.ts`
-- `repos/mfd-common/src/hooks/wmfShare.ts`
-- `repos/mfd-common/src/features/wmfShare.ts`
+## Task 4: Cross-Repo Patterns
 
-For each, list the exported names/modules. Also list subdirectories of `repos/mfd-common/src/models/` to catalog all domain models.
+Search across available repos (count mode) for patterns that show coupling, using the names you found above:
+- Feature flag or permission hooks from a shared module
+- Wrapper components that load remote or cross-app components
+- Direct vs. federated imports of a shared UI library
+- Test mocks of cross-repo modules (for example `jest.mock(...)` with `virtual: true`)
+- Direct HTTP calls between backend services (client classes, base URLs)
 
-## Task 4: Cross-MFE Patterns
+## Task 5: Special Patterns
 
-Search across available repos for these patterns (count mode):
-- `useFeatureFlag` — coupling to mfd-common-permissions
-- `FederatedWrapper` or `RemoteId` — cross-MFE component loading
-- `from '@cloudbeds/ui-library'` — direct UI library imports (vs federated)
-- `from 'mfdCommon/ui-library'` — federated UI library imports
-- `jest.mock('mfd` with `virtual: true` — federation mock patterns in tests
-
-## Task 5: Special Patterns (only for repos that are available)
-
-If `mfd-core` is available:
-- Search for `REACT_MICROAPP_ROUTE_PATHS` to find React routes in the Vue/React hybrid
-- Count Vue components (`*.vue` files) vs React components (`*.tsx` files) in src/
-
-If `webpack-module-federation-types-plugin` is available:
-- Note its presence — it's the tool that syncs TypeScript types between federated repos
+Note anything unusual you find: hybrid frameworks in one repo (for example Vue and React side by side, with file counts per kind), plugins that sync types between repos, code generators.
 
 ## Return Format
 
 Return a single JSON object:
 {
-  "federationImports": {
+  "crossRepoImports": {
     "<repoName>": {
-      "<remoteName>": {
+      "<sourceRepoOrRemote>": {
         "totalCount": 45,
-        "topModules": [
-          {"path": "mfdCommon/Libs", "count": 15},
-          {"path": "mfdCommon/Models", "count": 12}
-        ]
+        "topModules": [{"path": "shared/Libs", "count": 15}]
       }
     }
   },
-  "mfdCommonApiSurface": {
-    "Models": {"exportedModules": ["list"], "domainCount": 48},
-    "Libs": {"exportedModules": ["list"]},
-    "Components": {"exportedModules": ["list"]},
-    "Hooks": {"exportedModules": ["list"]},
-    "Features": {"exportedModules": ["list"]}
+  "sharedLibraryApiSurface": {
+    "<repoName>": {
+      "<kind>": {"exportedModules": ["list"]}
+    }
   },
-  "crossMfePatterns": {
-    "featureFlagUsage": {"<repoName>": count},
-    "federatedWrapperUsage": {"<repoName>": count},
-    "uiLibraryDirect": {"<repoName>": count},
-    "uiLibraryFederated": {"<repoName>": count},
-    "federationMocks": {"<repoName>": count}
+  "crossRepoPatterns": {
+    "<patternName>": {"<repoName>": count}
   },
   "specialPatterns": {
-    "mfd-core": {"reactRoutes": count, "vueFiles": count, "tsxFiles": count} | "not available",
-    "typesSyncPlugin": "available" | "not cloned"
+    "<repoName>": {"note": "description", "counts": {}}
   }
 }
 ```
@@ -364,30 +265,30 @@ After all 3 subagents complete, you have 3 JSON payloads. Now:
    - Merge into a single `integration-data.json` with top-level keys: `schemaVersion`, `generatedAt`, `reposScanned`, `reposMissing`, `reposReferenced`, plus the 3 subagent payloads under `npm`, `federation`, `buildTools`, `docker`, `apiServices`, `sourceInteractions`
 
 3. **Cross-reference repos**:
-   - For each repo, combine its NPM deps, federation remotes, and source imports to build a complete list of "repos this repo depends on"
+   - For each repo, combine its package deps, federation remotes and source imports into a complete list of "repos this repo depends on"
    - Identify bidirectional dependencies (A depends on B AND B depends on A)
    - Flag repos that are referenced by others but not cloned locally
 
-4. **Generate Mermaid diagrams**:
-   - **High-level topology** (for README.md): `graph TD` with subgraphs for Shell, Shared Layer, MFEs, Standalone, Infrastructure. Place it in its own file `.claude/integration-info/topology.mmd` and have README.md read it in.
-   - **Federation flow** (for .claude/integration-info/module-federation.md): `graph LR` showing expose→remote arrows between repos
-   - **Docker services** (for .claude/integration-info/docker-services.md): `graph TD` showing Traefik routing to services
-   - Only include repos that are in AVAILABLE_REPOS. Add a note listing REFERENCED_REPOS that appear in configs but aren't cloned.
+4. **Generate diagrams**:
+   - **High-level topology** (for README.md): a `graph TD` with subgraphs grouping repos by role you discovered (shell/host, shared libraries, apps, services, standalone, infrastructure). Place it in its own file `.claude/integration-map/topology.mmd` and have README.md reference it.
+   - **Federation flow** (only if federation was found): `graph LR` showing expose→remote arrows between repos
+   - **Docker services** (only if compose files were found): `graph TD` showing proxy routing to services
+   - Only include repos that are in AVAILABLE_REPOS. Add a note listing referenced repos that are not cloned.
 
 ## Phase 3: Output Generation
 
-Write these 7 files to `.claude/integration-map/`:
+Write these files to `.claude/integration-map/`. Skip a topic-specific file only when the scan found nothing for it, and say so in README.md.
 
 ### README.md
 ```
-# Cloudbeds Integration Map
+# Integration Map
 
 > Auto-generated by integration-finder on {YYYY-MM-DD}. Re-run `/integration-finder` to update.
 > Repos scanned: {count}. Repos referenced but not cloned: {count}.
 
 ## Architecture Overview
 
-{Mermaid high-level topology diagram}
+{high-level topology diagram}
 
 ## Quick Reference
 
@@ -397,45 +298,41 @@ Write these 7 files to `.claude/integration-map/`:
 
 ## Detail Files
 
-The below files will all be generated into `.claude/repo-integration-info/`
-
-- [NPM Dependencies](npm-dependencies.md)
-- [Module Federation](module-federation.md)
-- [Docker Services](docker-services.md)
+- [Package Dependencies](npm-dependencies.md)
+- [Module Federation](module-federation.md) (if applicable)
+- [Docker Services](docker-services.md) (if applicable)
 - [API Services](api-services.md)
 - [Repo Interactions](repo-interactions.md)
 - [integration-data.json](integration-data.json) (machine-readable)
 ```
 
 ### npm-dependencies.md
-- **@cloudbeds/* Package Matrix**: table of package → source repo → consumer repos
-- **Per-Repo Dependencies**: section per repo listing its @cloudbeds/* deps and devDeps
-- **Monorepo Packages**: section for payment-sdk-workspaces (if available) listing workspace packages
+- **Internal Package Matrix**: table of package → source repo → consumer repos
+- **Per-Repo Dependencies**: section per repo listing its internal deps and devDeps
+- **Monorepo Packages**: section per monorepo listing its workspace packages
 
-### module-federation.md
-- **Federation Topology**: Mermaid diagram of expose/remote relationships
+### module-federation.md (only if federation was found)
+- **Federation Topology**: diagram of expose/remote relationships
 - **Exposes per Repo**: table per repo of exposed module names and source paths
 - **Remotes per Repo**: table per repo of remote aliases and target repos
-- **mfd-root Dynamic Loading**: note explaining manifest-based runtime loading
-- **mfd-remotes Manifest Server**: note explaining its role
+- **Runtime/manifest loading**: note on how remotes are resolved, if dynamic
 
-### docker-services.md
-- **Frontend Services**: table of service name, port, repo, Traefik host
-- **Backend Services**: table of service name, port, image, purpose (from mfd Docker config)
-- **Network Architecture**: Mermaid diagram of service connections
+### docker-services.md (only if compose files were found)
+- **Services**: table of service name, port, defining repo, proxy host
+- **Network Architecture**: diagram of service connections
 
 ### api-services.md
-- **API URL Constants**: table of constant name, URL pattern, service name, microservice flag
-- **Domain Resolution**: explanation of RUNTIME_ENV → domain mapping + island logic
-- **Per-Repo API Overrides**: env var overrides from .env.defaults
-- **Standalone Frontends**: separate sections for bookingengine-front and gx-whistle-guest (if available)
+- **API URL Constants**: table of constant name, URL pattern, service
+- **Domain Resolution**: how environments map to domains
+- **Per-Repo API Overrides**: env var overrides
+- **Standalone Apps**: apps that use separate backends
 
 ### repo-interactions.md
-- **Federation Import Heatmap**: matrix table of consuming repo × remote source with import counts
+- **Import Heatmap**: matrix table of consuming repo × source repo with import counts
 - **Key Interaction Patterns**: bullet list of notable patterns (hub repos, bidirectional deps, etc.)
-- **Cross-MFE Patterns**: feature flag usage, federated wrapper usage, UI library consumption
+- **Cross-Repo Patterns**: coupling patterns found
 - **Build Tool Differences**: table of repo × bundler × linter × test runner
-- **mfd-common API Surface**: summary of what mfd-common exposes (model domains, libs, components, etc.)
+- **Shared Library API Surface**: summary of what each shared library exposes
 
 ### integration-data.json
 Write the full aggregated JSON with `schemaVersion: "1.0"` at the top level.
@@ -457,6 +354,6 @@ Integration map generated at .claude/integration-map/
   Repos scanned: {N}
   Repos missing: {list or "none"}
   Repos referenced but not cloned: {list or "none"}
-  Files written: {list of 7 files}
+  Files written: {list of files}
   Warnings: {any issues encountered}
 ```

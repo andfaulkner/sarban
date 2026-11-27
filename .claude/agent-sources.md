@@ -17,14 +17,13 @@
 | typescript-pro.md          | CUSTOMIZED from VoltAgent/awesome-claude-code-subagents    |
 
 [1] Agent File: The name of the agent file located in the ./.claude/agents directory.
-[2] Source: Original source. "CUSTOM" = written for this workspace. "CUSTOMIZED from ..." = originally from the source, then tailored with Cloudbeds MFD ecosystem context (PHP/Symfony backend, React MFE frontends, Webpack Module Federation, Docker Compose local dev).
+[2] Source: Original source. "CUSTOM" = written for this workspace. "CUSTOMIZED from ..." = originally from the source, then rewritten to describe a generic polyrepo ecosystem (backend and frontend repos, shared libraries, Docker Compose local dev).
 
-## Customization Notes (2026-04-10)
+## Customization Notes
 
-Trimmed from 58 generic agents to 13 Cloudbeds-relevant agents. Each retained agent was rewritten with:
-- Cloudbeds MFD architecture context (polyrepo, Module Federation, mfd-common shared layer)
-- Specific tech stack references (Symfony, Doctrine, React Query, rspack, Jest/RTL, PHPUnit)
-- Repo structure awareness (repos/, federation remotes, Docker Compose services)
-- Removed generic content for irrelevant technologies (Vue, Angular, Next.js, Laravel, Spring Boot, etc.)
+Each agent was trimmed from a larger generic set and rewritten to:
+- Describe a generic polyrepo ecosystem instead of one company's stack
+- Point to the generated context files (`.claude/repo-details.md`, `.claude/integration-map/`) instead of hardcoding repo names, paths and ports
+- Cover common stacks (PHP frameworks, React, TypeScript, SQL databases, Docker Compose) without assuming one
 
 Original generic agents sourced from: https://github.com/VoltAgent/awesome-claude-code-subagents
