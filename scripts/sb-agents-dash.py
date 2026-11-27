@@ -5438,7 +5438,8 @@ def _fmt_cpu(raw: str) -> str:
 
 def _disable_tty_extensions(fd=None):
     """
-    Clear IEXTEN on the dashboard's tty. macOS maps ^Y to dsusp (SIGTSTP on
+    Clear IEXTEN and IXON on the dashboard's tty. IXON off lets Ctrl-S reach
+    the prompt editor as a key (stash) instead of freezing output. macOS maps ^Y to dsusp (SIGTSTP on
     read), ^O to discard and ^T to status; curses cbreak() leaves them on and
     ^Y suspended the dashboard from the prompt editor. endwin() restores the
     shell's modes afterwards, so nothing leaks past exit.
@@ -5448,6 +5449,7 @@ def _disable_tty_extensions(fd=None):
     try:
         attrs = termios.tcgetattr(fd)
         attrs[3] &= ~termios.IEXTEN
+        attrs[0] &= ~termios.IXON  # else the tty eats ^S (XOFF) before the editor sees it
         termios.tcsetattr(fd, termios.TCSANOW, attrs)
     except (termios.error, ValueError, OSError):
         return False
@@ -15535,6 +15537,8 @@ class Dashboard:
           (see discover_skills). ↑/↓ pick, Tab or Enter accept (Enter
           submits once the word already is a listed name), Esc hides the
           popup until the word changes.
+        - Ctrl-S stashes the text (clears the box); on an empty box it
+          restores the stash, like Claude Code. Kept for the dashboard's life.
         - Ctrl-Y copies the whole text to the clipboard. Mouse reporting
           is off while the editor is open, so dragging over the box
           selects text the normal terminal way and Cmd-C copies it.
@@ -15862,6 +15866,23 @@ class Dashboard:
                     self._push_kitty_keys()
                 elif ch == 22 and allow_images:  # Ctrl-V: attach clipboard image
                     buf, cur = self._attach_clipboard_image(buf, cur)
+                elif ch == 19 and mask:
+                    self.flash_msg = "Stash is off for secret fields"
+                elif ch == 19:  # Ctrl-S: stash the draft; on an empty box restore it
+                    stashed = getattr(self, "_prompt_stash", None)
+                    if buf.strip():
+                        self._prompt_stash = (buf, cur)
+                        buf, cur = "", 0
+                        self.flash_msg = "Stashed prompt (Ctrl-S again to restore)"
+                    elif stashed:
+                        buf, cur = stashed
+                        self._prompt_stash = None
+                        self.flash_msg = "Restored stashed prompt"
+                    else:
+                        self.flash_msg = "Nothing stashed"
+                    hist_idx = hist_text = None
+                    if vim is not None:
+                        vim.set_text(buf, cur)
                 elif ch == 25 and mask:
                     self.flash_msg = "Copy is off for secret fields"
                 elif ch == 25:  # Ctrl-Y: copy the whole text
