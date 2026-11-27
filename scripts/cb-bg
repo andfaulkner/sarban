@@ -224,6 +224,27 @@ fi
 
 echo -e "${CYAN}Launching:${RESET} ${AGENT_NAME}"
 
+if ! python3 -c 'import importlib.util as u, sys
+s = u.spec_from_file_location("h", sys.argv[1]); h = u.module_from_spec(s); s.loader.exec_module(h)
+sys.exit(0 if h.dir_trusted(sys.argv[2]) else 1)' "$HELPER" "$PWD"; then
+  echo -e "${YELLOW}This directory is not trusted by Claude Code:${RESET} $PWD"
+  echo "  claude --bg exits immediately in an untrusted directory."
+  if [[ -t 0 ]]; then
+    read -r -p "Trust it now? [y/N] " REPLY
+  else
+    REPLY=""
+  fi
+  if [[ "$REPLY" =~ ^[Yy]$ ]]; then
+    python3 -c 'import importlib.util as u, sys
+s = u.spec_from_file_location("h", sys.argv[1]); h = u.module_from_spec(s); s.loader.exec_module(h)
+err = h.trust_dir(sys.argv[2])
+sys.exit(print(err) or 1 if err else 0)' "$HELPER" "$PWD" || exit 1
+  else
+    echo "Not launched. Trust the directory (run claude here once) and retry." >&2
+    exit 1
+  fi
+fi
+
 claude --bg --name "$AGENT_NAME" "$PROMPT"
 
 # Capture job id — the newest job with matching name
