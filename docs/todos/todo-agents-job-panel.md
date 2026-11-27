@@ -1,0 +1,304 @@
+# sb agents: open jobs in a side panel
+
+Opening a job in `./sb agents` shows it in a panel on the right, next to the dashboard, instead of taking over the whole screen. The panel can be resized, made full screen, and switched to and from with the keyboard or a click.
+
+Chain: `docs/prompts/agents-job-panel-2026-11-27-prompt.md` (5 steps: panel host and backend, dashboard behaviour, visual design, design review and docs, verify).
+
+## Goal
+
+A job opened from the dashboard (Enter, →, a click, a new job with "open new jobs" on, a notification click) appears in a right-hand panel while the job list stays live on the left. The user can hop between the two, drag the divider, go full screen and back, and close the panel with ← to land on the job they just left. The panel width is remembered between runs.
+
+## Scope
+
+In:
+
+- Side panel as the default way to open a Claude job or a Devin session.
+- Full screen as a hotkey, a menu entry and a setting.
+- Resize by dragging the divider or from the keyboard; the width is saved.
+- ← in the job closes the panel and returns to the dashboard with that job selected.
+- Shift-Tab, Ctrl-Shift-← and Ctrl-Shift-→ switch the active panel; a click activates a panel.
+- A clear "which panel is active" cue, and a marker on the open job's row that cannot be lost by scrolling.
+- The extras listed under "Extras" below.
+- Tests, help text, docs.
+
+Out:
+
+- More than one job panel, or a top / bottom split.
+- Showing PR diffs, Jira tickets or Docker logs in the panel.
+- Remembering which job was open across a restart of `./sb agents`.
+- A terminal emulator inside curses (see "Why tmux").
+- Any change to how jobs run, or to `claude attach` / Devin themselves.
+
+## Existing tooling checked
+
+- `scripts/sb-agents-attach.py` already runs a job's view (`claude attach <id>`, or Devin in tmux) and exits when the user presses ← at an empty prompt. The panel runs this same supervisor in a pane, so "← closes the panel" needs no new detection code.
+- tmux is already used to host Devin sessions (socket `sb-agents`, `scripts/sb-agents-tmux.conf`). tmux does the hard parts of this feature by itself: real terminal emulation for the job, a mouse-draggable divider, click-to-focus, per-pane focus events, pane zoom (full screen) and border styling.
+- The dashboard already has prefs (`_load_dash_prefs` / `_save_dash_prefs`, `~/.claude/aiw-dash-prefs.json`), modal menus, Settings rows, help sections and `_select_by_id`. The feature reuses them.
+- No `./sb` command, script or skill gives a split view today. Nothing to extend besides the above.
+- All of it is deterministic code (tmux commands, curses drawing). No AI step at run time.
+
+## Why tmux
+
+A job's view is a full terminal program (`claude attach`). The only ways to confine it to part of the screen are a terminal emulator inside the curses app, or a multiplexer. Writing an emulator good enough for Claude Code's renderer is a large, fragile job; polling `tmux capture-pane` into curses would make typing lag. So tmux hosts both: the dashboard runs in the left pane and the job in the right pane of one tmux window. Without tmux the dashboard behaves exactly as it does today.
+
+These tmux behaviours were checked on tmux 3.8 with a real attached client before writing this plan:
+
+- `split-window -h -l N` gives the right pane N columns; the dashboard pane gets `SIGWINCH` (curses `KEY_RESIZE`) when the panel opens, closes or is resized.
+- With `focus-events on` and the app asking for focus reports (`ESC[?1004h`), the dashboard pane receives `ESC[O` when the other pane becomes active and `ESC[I` when it becomes active again. It also receives `ESC[O` when the whole terminal window loses focus, so the dashboard must ask tmux (`#{pane_active}`) rather than trust the event alone.
+- Root-table bindings guarded by `if -F '#{!=:#{window_panes},1}'` switch panes only while a panel is open and pass the key through to the dashboard otherwise.
+- `resize-pane -Z` zooms the job pane to the full window and back; `select-pane` to the other pane leaves zoom.
+- `bind -n MouseDown1Pane if -F -t = '#{pane_active}' { send-keys -M -t = } { select-pane -t = }` makes a click on the inactive pane activate it without passing the press to the app. The app still receives the button release, which it must ignore.
+- `tmux send-keys` does not go through key bindings. Tests of the bindings must type into a real client on a PTY (see `PtyClient` in `tests/sb-agents/integration_attach.py`).
+
+## Assumptions
+
+Choices made without asking. A step that finds one of them wrong records what it did instead.
+
+1. "Full screen" inside the host means the job pane zoomed to the whole window. The old exit-and-relaunch path stays as the fallback when tmux is missing or the panel is switched off.
+2. ← closes the panel only where it leaves a job today: at an empty prompt. With text in the prompt it moves the cursor, as now.
+3. Shift-Tab is taken by the panel switch while a panel is open, so it no longer reaches Claude Code in the panel (where it cycles the permission mode) or the Jira tab (previous group). The user asked for Shift-Tab; a Settings toggle (`panel_shift_tab`) turns it off, leaving the Ctrl-Shift-arrow keys.
+4. A click that activates the dashboard panel only activates it. It does not also open the row under the pointer; the next click does.
+5. Opening a second job while one is open replaces the panel's job in place. For a Devin session this detaches the tmux client; the session keeps running, as a mid-turn ← does today.
+6. The saved width is the panel's width in columns plus the window width it was measured at. In a window of a different width the panel is scaled by the same ratio, then clamped.
+7. Below 121 columns the window is too narrow for two useful panels, so a job opens full screen.
+8. The feature ships switched off until the last chain step has checked it, then that step turns it on (see "Rollout").
+
+## Repos and branches
+
+Workspace repo only (`/Users/andfaulkner/projects/ai-tools/sarban`), on the current branch (`main`). No child repo changes. No worktree. No push, no PR.
+
+## Design
+
+### Layout
+
+Product shape: full-screen session, persistent two-panel layout with a single-pane fallback.
+
+```
+Wide (>= 121 cols), panel open, job active:
+
+ ○ Dashboard ──────────────────────┬ ● fix login race · working ── ← close · ⇧Tab switch · ^⇧↑ full ─
+ Jobs  PRs  Jira  Docker           │
+ sort: date   group: chain         │   (claude attach thread view)
+ ✅    state    age  name          │
+       working   2m  fix login r… ▶│
+       done      1h  add export    │
+ ▏     idle      3h  jira sync     │
+ ⇧Tab=panel  O=full  o=open job …  │ > _
+
+Full screen (zoomed), or any window narrower than 121 cols:
+
+ ● fix login race · working ── ← close · ^⇧↓ back to panel ───────────────────────────────────────
+   (claude attach thread view, whole window)
+
+No panel open: the dashboard exactly as today. No title row, no divider.
+```
+
+Floor: at 80×24 and in a 60-column split there is one pane at a time. Enter opens the job full screen and flashes why. If the window shrinks below 121 columns while split, the job pane is zoomed. The dashboard's own "terminal too small" line (below 40 columns) is unchanged.
+
+### Files
+
+| Path | Change |
+|------|--------|
+| `scripts/sb-agents-panel.py` | New. Curses-free backend and CLI for the tmux host and the panel. |
+| `scripts/sb-agents-panel.conf` | New. tmux config for the host server. |
+| `scripts/sb-agents` | `dash` branch: start the dashboard inside the host when the backend says so. |
+| `scripts/sb-agents-dash.py` | Open / close / switch / resize logic, key handling, drawing, menus, Settings, help. |
+| `scripts/sb-agents-attach.py` | Only if needed (for example wheel scrolling in the panel). |
+| `tests/sb-agents/test_panel.py` | New. Backend unit tests with a fake tmux runner. |
+| `tests/sb-agents/integration_panel.py` | New. Real tmux on a private socket with a PTY client; skipped without tmux. |
+| `tests/sb-agents/test_dash_panel.py` | New. `Dashboard.__new__` tests. |
+| `tests/sb-agents/unit.test.ts` (or a new `panel.test.ts`) | Register the Python suites, following the existing pattern. |
+| `docs/reference/sb-agents-code-map.md`, `README.md`, `CHANGELOG.md`, `docs/todos/todo-agents-dashboard.md` | Docs. |
+
+### The host — `scripts/sb-agents-panel.py` and `scripts/sb-agents-panel.conf`
+
+The host is a tmux server on its own socket, `sb-agents-ui` (`SB_AGENTS_PANEL_SOCKET` overrides it; tests always set a private one). It must differ from the Devin socket `sb-agents`, because a Devin job in the panel is a tmux client of that server nested in a pane of this one. Each `./sb agents` run gets its own session, `dash-<pid>`, so several terminal tabs can each run a dashboard.
+
+`scripts/sb-agents dash` asks the backend whether to host. It hosts when all of these hold: stdin and stdout are terminals; the arguments are not a plain mode (`--render`, `--render-json`); `tmux` is on `PATH` and is version 3.2 or newer; `SB_AGENTS_PANEL_HOST` is not already set (no nesting); and the feature is on (`SB_AGENTS_PANEL=1`, or unset with `PANEL_DEFAULT_ON` true; `SB_AGENTS_PANEL=0` always wins). When it hosts, it `exec`s tmux with the same `sb-agents dash …` command as the pane's program and these variables set in the pane: `SB_AGENTS_PANEL_HOST=1`, `SB_AGENTS_PANEL_SOCKET=<socket>`. tmux sets `TMUX_PANE`, which is the dashboard's pane id. The inner run keeps the existing wrapper loop, so a legacy hand-off (exit code 42) still works inside the pane. On exit the inner wrapper kills its own session, so a panel left open does not keep the window alive. At most one extra process start is added to launch.
+
+Conf (`sb-agents-panel.conf`), sourced on every start because a running server does not re-read it:
+
+- `prefix None`, `status off`, `escape-time 0`, `mouse on`, `focus-events on`, `set-clipboard on`, `allow-passthrough on`, `history-limit 50000`, `exit-empty on`, `destroy-unattached on`, `default-terminal tmux-256color` (fall back to `screen-256color` when `infocmp tmux-256color` fails), RGB override, and the same `extended-keys always` / `extended-keys-format csi-u` pair the Devin conf uses so Shift-Enter still reaches the prompt editor and Claude.
+- Panel keys, each guarded so it passes through when there is one pane:
+  - `BTab`, `C-S-Left`, `C-S-Right`: `select-pane -t :.+` (two panes, so every one of them just switches sides).
+  - `C-S-Up`: zoom the job pane (full screen). `C-S-Down`: leave zoom.
+  - `M-S-Left` / `M-S-Right`: move the divider 4 columns.
+- Mouse: the focus-only click binding above; `MouseDrag1Border` stays tmux's default (`resize-pane -M`); `DoubleClick1Border` resets the panel to the default width; in copy-mode a finished drag pipes the selection to the system clipboard (`pbcopy`, `wl-copy` or `xclip`, picked at start) because tmux now owns the mouse where the terminal used to.
+- Look: `pane-border-style` dim, `pane-active-border-style` accent and bold, `window-style fg=colour245`, `window-active-style fg=default`, and a `pane-border-format` that draws the title chips described under "Which panel is active". `pane-border-status` is `off` by default; the dashboard turns it to `top` while a panel is open.
+
+Backend API (module-level functions; every function that calls tmux takes a `runner=subprocess.run` argument so tests can pass a fake; every tmux call has a short timeout and returns a neutral value on failure, never raises into the dashboard):
+
+- `should_host(argv, env) -> bool`, `in_host(env) -> bool`, `host_argv(dash_cmd, env) -> list`.
+- Width maths, pure: `MIN_DASH_COLS = 60`, `MIN_PANEL_COLS = 60`, `DEFAULT_PANEL_FRACTION = 0.6`; `can_split(window_cols)`; `default_width(window_cols)`; `clamp_width(cols, window_cols)`; `restore_width(pref, window_cols)` where `pref` is `{"cols": N, "of": W}` or missing; `width_pref(panel_cols, window_cols)`.
+- `state() -> PanelState` from one `list-panes` call: window width, dashboard pane width, whether the dashboard pane is active, the panel pane id (found by the pane option `@sb_panel_job`), its job id and width, and the zoom flag. `None` when not in the host.
+- `open_panel(cmd, cwd, job_id, title, width, full=False) -> pane_id`: `split-window -h -l <width>` beside the dashboard pane, or `respawn-pane -k` on the existing panel pane so a second open swaps the job in place and keeps the width. Sets `@sb_panel_job` and `@sb_panel_title` on the pane, turns `pane-border-status` on, focuses the panel, and zooms it when `full`.
+- `close_panel()`, `focus(which)` (`"dash"` / `"panel"` / `"other"`), `zoom(mode)` (`"on"` / `"off"` / `"toggle"`), `resize(delta_cols)`, `reset_width()`, `set_title(text)`, `set_shift_tab(enabled)`.
+- CLI for the wrapper and for tests: `sb-agents-panel.py host -- <cmd…>`, `state --json`, and thin wrappers over the functions above.
+
+Titles use the pane option `@sb_panel_title`, not `#{pane_title}`: Claude Code sets the terminal title, which would overwrite it.
+
+### Dashboard — `scripts/sb-agents-dash.py`
+
+Load the backend with `importlib`, as the other `sb-agents-*.py` modules are loaded. All panel code paths are skipped when `in_host()` is false, so the legacy behaviour and every existing test stay as they are.
+
+State on `Dashboard`: `panel_hosted`, `panel_job` (id or the `devin:latest…` token), `panel_pane`, `panel_active` (the job pane is the active one), `panel_zoomed`, `_panel_dirty` (re-query needed) and `_panel_width_due` (debounce time for saving the width).
+
+Opening:
+
+- Every way of opening a job already goes through `_open_in_claude` (Claude and existing Devin sessions) or `_handoff_or_run` (a new Devin session with "open new jobs" on), plus the `--open <id>` early exit in `main`. In the host these call `_open_in_panel(cmd, job_id, title, full)` instead of writing the resume file. `--open` starts the dashboard normally and opens the job in the panel after the first draw.
+- Mode: `open_mode` pref (`"panel"` default, or `"full"`). Enter / → / click use it. `O` always opens full screen. If the window cannot split (`can_split` false), open full screen and flash `Window too narrow for the side panel (needs 121 columns) — opened full screen`.
+- Width: `restore_width(prefs.get("panel_width"), window_cols)`.
+- Enter / → on the row of the job that is already open only moves focus to the panel. On another job it swaps the panel to that job.
+- A paused job is resumed first, as today.
+
+Knowing what happened, without polling tmux every tick:
+
+- Ask the terminal for focus reports on start (`ESC[?1004h`), turn them off in the run loop's `finally` and around `_terminal_released`, like bracketed paste. Decode `ESC[I` / `ESC[O` in the escape reader (`_read_escape_seq` and the key path in `_handle_key`, the search handler, menus and editors: a focus report must never be treated as a lone Esc or typed into a field).
+- On a focus report or `KEY_RESIZE`, set `_panel_dirty`. On the next idle tick (`_getch() == -1`) call `state()` once and apply it. Also re-check every 2 seconds while a panel is open, as a safety net. No tmux call on ticks where nothing happened.
+- Applying a state:
+  - Panel pane gone and `panel_job` set: the job was closed. `reload(force_devin=True)`, `_select_by_id(panel_job)` (this already resolves the `devin:latest` token), clear the panel fields, turn `pane-border-status` off.
+  - Width changed, not zoomed: set `_panel_width_due = now + 0.4`. When it passes, save `panel_width = width_pref(panel_cols, window_cols)` to the prefs if it differs. Never save while zoomed or when the panel is gone.
+  - Window now too narrow to split: zoom the job pane.
+  - `panel_active` and `panel_zoomed` follow the state. Redraw when either changes.
+- Keep the panel title current: when the open job's name or state changes after a reload, call `set_title`.
+
+Keys in the dashboard (Jobs tab unless noted; all of them also appear in the `.` menu or the ☰ / right-click menu):
+
+| Key | Does |
+|-----|------|
+| Enter / → / click | Open in the default mode; on the open job's row, focus the panel |
+| `O` | Open the job under the cursor full screen; on the open job's row, toggle full screen |
+| `o` | Move the cursor to the open job's row, expanding a collapsed chain / group / section that hides it; flash a message when a filter hides it |
+| ← on the open job's row | Close the panel (a second ← does what ← did before) |
+| Shift-Tab, Ctrl-Shift-←, Ctrl-Shift-→ | Switch the active panel (tmux; any tab) |
+| Ctrl-Shift-↑ / Ctrl-Shift-↓ | Full screen / back to the side panel (tmux; any tab) |
+| Alt-Shift-← / Alt-Shift-→ | Move the divider (tmux; any tab) |
+
+`o` and `O` are free on the Jobs tab today (they are used on the PRs tab only). Ctrl-Shift-↑/↓ are an alias of the Shift-↑/↓ jump in the dashboard; while a panel is open the alias is taken by the panel keys and Shift-↑/↓ still jump.
+
+Menus: the job Actions menu (`.`) gains "Open in side panel" and "Open full screen" (`O`). The global menu (`global_action_entries`) gains, while a panel is open: "Switch panel", "Full screen / back to side panel", "Find the open job" (`o`), "Close panel", "Panel wider", "Panel narrower", "Reset panel width".
+
+Settings › General: "Open jobs in" (side panel / full screen, pref `open_mode`) and "Shift-Tab switches panels" (pref `panel_shift_tab`, default on; applied with `set_shift_tab` at start and on change). Both rows are hidden when not hosted.
+
+Quit: the confirm prompt says the open panel closes too; on yes, `close_panel()` first.
+
+Mouse: ignore a button release that has no matching press (the release that follows a focus-only click).
+
+### Which panel is active
+
+Three cues, one per channel, so it reads in monochrome and is not repeated five ways:
+
+1. Shape and weight — a title chip per pane on the tmux border row, shown only while a panel is open. Active: `● <title>` in reverse bold, followed by dim key hints. Inactive: `○ <title>` dim, no hints. The dashboard's title is `Dashboard`; the panel's is `<job name> · <state>`.
+2. Colour — the active pane's border takes the accent colour; the inactive pane's default-colour text fades (`window-style`).
+3. Position — the selector. The dashboard draws its cursor row in reverse video only while it is the active pane. While the job pane is active, the cursor row is a hollow marker (a `▏` in the left margin, no reverse). tmux shows the terminal cursor only in the active pane.
+
+Clutter audit: no border is added around either pane (one divider, one title row, zero nesting); border arrows (`pane-border-indicators arrows`) are left out because the chip and colour already say it; the title row disappears when no panel is open.
+
+### The open job's row
+
+- Marker: the row of the open job is underlined and ends in an accent `▶` at the right edge, next to the divider, so the row visibly points at the panel. One attribute plus one glyph; it combines with the cursor's reverse video and with the Space selection mark. Chain steps, group members and Devin rows get it the same way.
+- Pinned: when the open job's row is not on screen on the Jobs tab (scrolled away, inside a collapsed chain / group / section, or hidden by a filter), the last table row above the footer becomes a sticky line: `▶ open: <state> <name>   o = go to it`, styled like the marker. A click on it does what `o` does. It is not drawn when the row is visible, so the fact is never shown twice.
+- On the other tabs there is no sticky line; the panel's title chip already names the job.
+- A brand-new Devin session opened in the panel has no row id until it appears in the list; it gets the marker once the dashboard can resolve it. Until then only the title chip names it.
+
+### Narrow dashboard
+
+With a panel open the dashboard pane is often 60–100 columns. Add a pure `auto_hidden_columns(width, hidden, show_group)` that drops columns in this order until the name has at least 24 cells: id, mem, datetime, run, group, category, prs, pin, age. The done cell, icon, state and name always stay. Use one helper for the effective hidden set everywhere the set is read for drawing or for mapping a click to a column (`job_row_parts`, `visible_segments`, `_x_in_prs_cell`, header clicks). The user's own `hidden_columns` pref is not changed. Hidden fields stay reachable through `i`, `w` and the panel itself.
+
+The footer leads with the panel hints while a panel is open, since the right end is clipped first.
+
+### Extras
+
+Found with `/tui-design:tui-design` (floor test, keyboard reachability, discoverability, focus rules). All are in scope:
+
+1. Narrow-window fallback to full screen, and auto-zoom when a split window shrinks.
+2. Full screen ↔ side panel toggle for a job that is already open.
+3. Keyboard resize, and double-click on the divider to reset the width, so the mouse is never the only way.
+4. Opening another job swaps the panel in place; Enter on the open job focuses the panel.
+5. `o` and the sticky line to find the open job.
+6. ← on the open job's row closes the panel from the dashboard side.
+7. Live job name and state in the panel's title.
+8. Settings for the default open mode and for Shift-Tab.
+9. Notification clicks (`--open`) and "open new jobs" use the panel.
+10. Drag-select copies to the system clipboard inside the host.
+11. Panel-aware footer hints and a "Side panel" help section; the quit prompt mentions the open panel.
+12. Automatic column hiding in a narrow dashboard.
+
+### Rollout
+
+`PANEL_DEFAULT_ON = False` in `scripts/sb-agents-panel.py` through steps 1–4. The user's own `./sb agents` keeps working as today while the chain edits the code; steps test with `SB_AGENTS_PANEL=1`. Step 5 sets it to `True` only if its checks pass. `SB_AGENTS_PANEL=0` stays as the permanent off switch.
+
+## Steps
+
+Every step: read this doc first; invoke the `curses-tui` skill before touching `sb-agents-dash.py`; keep `scripts/sb-agents-dash.py` importable at every commit; append a `## Status — <date> — step N: <title>` section to this doc; commit its own files by name.
+
+Tests and manual runs must not touch the user's live state:
+
+- tmux: always a private socket (`SB_AGENTS_PANEL_SOCKET=sb-panel-test-<pid>`, and `SB_AGENTS_TMUX_SOCKET` likewise for Devin). Never the live `sb-agents` or `sb-agents-ui` sockets. Kill only servers the step started.
+- Jobs and prefs: point `SB_AGENTS_JOBS_DIR`, `SB_AGENTS_SIDECAR`, `SB_AGENTS_ARCHIVE_DIR` at temp dirs or fixtures. The dash prefs path (`DASH_PREFS_FILE`) has no env override today; step 1 adds `SB_AGENTS_DASH_PREFS` and every test sets it.
+- Claude: use `tests/sb-agents/fake-claude.py` (see `tests/sb-agents/shims/`) as the `claude` binary in automated tests. Never stop, delete, archive, rename or type into a real job.
+
+### Step 1 — Panel host and backend
+
+Delivers: `scripts/sb-agents-panel.py`, `scripts/sb-agents-panel.conf`, the `scripts/sb-agents` change, `tests/sb-agents/test_panel.py`, `tests/sb-agents/integration_panel.py`, both registered in Vitest. With `SB_AGENTS_PANEL=1` the dashboard runs inside the host and behaves as before (jobs still open the old way, inside the pane). With it unset nothing changes.
+
+Also: drive the hosted dashboard on a private socket against a fixture jobs dir and check the things tmux can change — arrow, Shift-arrow, Alt-arrow and Ctrl-Alt keys, Shift-Enter in the prompt editor, bracketed paste, mouse click and wheel, drag-select copy in the editor, and a clean terminal after quit. Fix what breaks, in the conf where possible.
+
+Checks:
+
+```bash
+python3 -m py_compile scripts/sb-agents-panel.py scripts/sb-agents-dash.py
+bash -n scripts/sb-agents
+python3 tests/sb-agents/test_panel.py
+python3 tests/sb-agents/integration_panel.py
+npx vitest run --project sb-agents
+```
+
+Commits: the new files, `scripts/sb-agents`, the test registration, this doc.
+
+### Step 2 — Dashboard behaviour
+
+Delivers: opening in the panel (all entry points), swap in place, focus-only click, close detection and reselect, `O`, `o`, ← on the open row, full screen and the narrow fallback, width restore and debounced save, focus-report decoding, title updates, the menu entries, the two Settings rows, the quit prompt, `tests/sb-agents/test_dash_panel.py`, and integration cases for open → switch → resize → close → reopen at the saved width, including across a restart of the dashboard. No new visuals yet beyond what tmux draws.
+
+Checks: the step 1 commands plus `python3 tests/sb-agents/test_dash_panel.py`.
+
+Commits: `scripts/sb-agents-dash.py`, backend or conf fixes, tests, this doc.
+
+### Step 3 — Visual design
+
+Invoke `/tui-design:tui-design` first. Delivers: the title chips and border / fade styling, the hollow selector, the open-row marker and the sticky line, `auto_hidden_columns` and its use, the panel-aware footer, the "Side panel" help section and the changed "Open a job" help rows. Render the hosted dashboard at 200×50, 140×40, 120×40 and 80×24 with a panel open (dashboard active, job active, full screen) and with none, and fix what the frames show. Check `NO_COLOR` / monochrome still tells the active panel and the open row apart.
+
+Checks: the step 2 commands; frame captures saved under `tmp/agents-job-panel/` (not committed) and described in the status section.
+
+Commits: `scripts/sb-agents-dash.py`, `scripts/sb-agents-panel.conf`, tests, this doc.
+
+### Step 4 — Design review, extras and docs
+
+Invoke `/tui-design:tui-design` and review the feature as built: clutter audit with counts, the floor test, keyboard reachability of every mouse action, help and footer accuracy, exit paths that could leave focus reports, the mouse or the tmux session behind. Fix what it finds. Confirm each item under "Extras" exists and works; build any that are missing. Add a further improvement only when it is small, fits this scope and the review gives a concrete user-visible reason; list the rest under "Ideas not built". Then the docs: `docs/reference/sb-agents-code-map.md` (new files, prefs, env overrides, socket), `README.md`, `CHANGELOG.md`, `docs/todos/todo-agents-dashboard.md`, and the dashboard's module docstring.
+
+Checks: the step 3 commands.
+
+Commits: code fixes, docs, this doc.
+
+### Step 5 — Verify
+
+Run every check. Walk the user's list item by item against the running feature and record pass or fail for each. Try one real job end to end in the hosted dashboard on a private socket (open in the panel, switch, resize, full screen, ← to close, reopen at the saved width); if a real job cannot be opened, say so and say what was checked instead. If everything passes, set `PANEL_DEFAULT_ON = True`, rerun the checks and commit. If not, leave it off and say what fails. Write the final status.
+
+Checks: all of the above, plus `./sb test` if it runs in reasonable time.
+
+Commits: the default flip (when earned), this doc.
+
+## Risks
+
+- **Keys change inside tmux.** Modified keys, Shift-Enter and Esc timing can differ. Step 1 checks them and fixes them in the conf; if one cannot be fixed, record it and keep `SB_AGENTS_PANEL=0` as the way out.
+- **tmux owns the mouse.** Drag-select no longer belongs to the terminal. The copy-mode binding covers it; the terminal's own bypass (Option-drag in iTerm2) still works.
+- **Wheel scrolling in the job pane** may differ from today. Step 2 checks it with a real or fake job and reuses the Devin conf's wheel bindings if needed.
+- **Nested tmux for Devin.** The panel must use a different socket from the Devin server. If a Devin session will not attach in a pane, open Devin sessions full screen through the legacy path and record it.
+- **Stray focus reports or mouse releases** read as Esc or a click. Decode them wherever keys are read; tests cover the editor, search and menus.
+- **tmux older than 3.2 or missing.** `should_host` returns false and the dashboard behaves as today.
+- **The Bash sandbox blocks tmux's socket** (`error creating … Operation not permitted`). Rerun that command with the sandbox disabled; do not point tmux at the user's live sockets.
+- **The user's running dashboard** reads these files on every relaunch. Keep them importable at every commit and keep the feature off by default until step 5.
+- **Another job is editing the same file.** Do not commit a file that holds someone else's uncommitted changes; say so in the status.
+- **A check cannot pass as written.** Do the nearest check that can, record exactly what ran, and do not claim the original passed.
+
+## Status
