@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Devin statusline for the cb-agents tmux status bar.
+"""Devin statusline for the sb-agents tmux status bar.
 
 Mirrors ~/.claude/statusline.sh using Devin's local sessions.db. Prints one
 line of tmux format markup:
 
-    cb-agents-devin-statusline.py --line {1,2} <session-id | devin-<id>>
+    sb-agents-devin-statusline.py --line {1,2} <session-id | devin-<id>>
 
 Never raises: any failure degrades to a minimal line and exit code 0.
 """
@@ -324,7 +324,7 @@ def _cache_path(session_id):
     safe = "".join(c if c.isalnum() or c in "-_" else "_" for c in session_id)
     return os.path.join(
         os.environ.get("TMPDIR") or tempfile.gettempdir(),
-        f"cb-devin-statusline-{safe}.json",
+        f"sb-devin-statusline-{safe}.json",
     )
 
 

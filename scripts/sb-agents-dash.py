@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """
-cb-agents-dash — Interactive curses TUI for Claude Code agent management.
+sb-agents-dash — Interactive curses TUI for Claude Code agent management.
 
 Displays a filterable, sortable, groupable table of background jobs
 with bulk-select and mutating actions (archive, pin/unpin, current-task,
 tier promote/demote, stop, delete) plus in-dash job creation (n launches
-a new background job). Tagging/categorising lives in `cb agents-cli tag`.
+a new background job). Tagging/categorising lives in `sb agents-cli tag`.
 
 Enter/→ (or a mouse click on the row) opens the selected job via
-`claude attach` under the cb-agents-attach supervisor: the real Claude
+`claude attach` under the sb-agents-attach supervisor: the real Claude
 thread view, with ← wired to return HERE (not to Claude's built-in
 agents view). Devin sessions open under the same supervisor inside tmux:
 ← at an empty idle prompt quits Devin, mid-turn it detaches (Devin keeps
@@ -68,20 +68,20 @@ from typing import NamedTuple, Optional
 
 SCRIPT_DIR = Path(__file__).resolve().parent
 _spec = importlib.util.spec_from_file_location(
-    "helper", SCRIPT_DIR / "cb-agents-helper.py"
+    "helper", SCRIPT_DIR / "sb-agents-helper.py"
 )
 _helper = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(_helper)
 
 _jira_spec = importlib.util.spec_from_file_location(
-    "jira", SCRIPT_DIR / "cb-agents-jira.py"
+    "jira", SCRIPT_DIR / "sb-agents-jira.py"
 )
 _jira = importlib.util.module_from_spec(_jira_spec)
 _jira_spec.loader.exec_module(_jira)
 FooterHint = _jira.FooterHint
 
 _docker_spec = importlib.util.spec_from_file_location(
-    "docker_data", SCRIPT_DIR / "cb-agents-docker.py"
+    "docker_data", SCRIPT_DIR / "sb-agents-docker.py"
 )
 _docker = importlib.util.module_from_spec(_docker_spec)
 _docker_spec.loader.exec_module(_docker)
@@ -536,12 +536,12 @@ def read_order(jobs_dir):
 # exact header line; the second element is the SORT_MODES key a mouse click on
 # that segment activates (None = not sortable). Header labels and the row
 # fields built by job_row_parts() share these widths — change both together
-# (test: "columns align with their data" in tests/cb-agents/unit.test.ts).
+# (test: "columns align with their data" in tests/sb-agents/unit.test.ts).
 # Age is right-aligned (numeric column) and 4 wide to fit values like "12mo".
 # Run is the time the agent has actually been working (sum of its turns), same
 # 4-char right-aligned shape as Age; jobs with no transcript show "-".
 # Mem is the live process-tree RSS of the job's worker (same source as
-# `cb agents-cli zombies`); jobs with no live worker show "-".
+# `sb agents-cli zombies`); jobs with no live worker show "-".
 # Each tuple: (label, sort_key, col_id).  col_id is used for the
 # hide-columns setting; None means the column cannot be hidden.
 HEADER_SEGMENTS = [
@@ -4674,7 +4674,7 @@ STATE_COLORS = {
 
 # Per-category colour for the Category column; categories not listed here
 # draw in the row's base attribute. Kept in sync with the ANSI equivalent
-# in cb-agents-helper.py (CATEGORY_COLORS there).
+# in sb-agents-helper.py (CATEGORY_COLORS there).
 _DEFAULT_CATEGORY_COLORS = {
     "AIW": C_BLUE,
     "PR": C_MAGENTA,
@@ -13852,7 +13852,7 @@ class Dashboard:
 
     def _persist_expanded(self):
         """Write the expanded-chain set to the prefs file so the accordion
-        state survives quitting and reopening `./cb agents`.
+        state survives quitting and reopening `./sb agents`.
 
         Names for chains that no longer exist are dropped so the file
         doesn't grow forever; anything the current job list doesn't know
@@ -14117,7 +14117,7 @@ class Dashboard:
         """Enter/→: open the job in Claude, exactly like `claude agents`.
 
         Chain, group and section headers toggle expansion; job rows hand
-        off to the cb-agents-attach supervisor (`claude attach` with
+        off to the sb-agents-attach supervisor (`claude attach` with
         left-arrow bounce-back to this dashboard).
         """
         if not self.rows:
@@ -14606,7 +14606,7 @@ class Dashboard:
     def _open_in_claude(self, row):
         """Open the job with `claude attach` under the bounce supervisor.
 
-        The supervisor (scripts/cb-agents-attach.py) runs the real
+        The supervisor (scripts/sb-agents-attach.py) runs the real
         `claude attach <job>` thread view — identical to opening the job
         from `claude agents` — and intercepts the left-arrow navigation to
         Claude's built-in agents view, exiting instead. The bash wrapper
@@ -18837,7 +18837,7 @@ class Dashboard:
             ("A", "Queue a Claude job to run after the job under the cursor finishes — the ↳ queued row sits under it; A on a queued row chains a sub-step (with jobs selected: waits for all of them)"),
             ("Ctrl-Alt-A", "Same, as a Devin session"),
             ("C", "Chain editor: tree of a job and everything queued behind it, with every queue edit in place"),
-            ("H", "Run a chain file: pick a docs/prompts/*-prompt.md and start ./cb chain "
+            ("H", "Run a chain file: pick a docs/prompts/*-prompt.md and start ./sb chain "
                   "--stop-on-fail on it, detached; its steps fold into one chain row"),
             ("Enter (on a queued row)", "Launch it now without waiting (also for failed or paused ones)"),
             ("x (on a queued row)", "Remove it from the queue (works on a selection of queued rows)"),
@@ -18851,7 +18851,7 @@ class Dashboard:
             ("Space (on a queued row)", "Select it for a bulk pause / remove"),
             ("", "Siblings (queued rows at one level under a job) all start together when that job finishes; a nested row waits for its parent queued job to finish, so A → B → C runs in sequence"),
             ("", "Finished = done, stopped, final answer written, or idle and unchanged for 2 min (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway, } / { re-points it). A multi-parent row waits for all its parents"),
-            ("", "Queued jobs live in queue.json next to pins.json; a detached `cb agents-cli queue-watch` process polls every 5s and skips paused entries; `cb agents-cli queue` lists them (--pause/--resume/--rm ID)"),
+            ("", "Queued jobs live in queue.json next to pins.json; a detached `sb agents-cli queue-watch` process polls every 5s and skips paused entries; `sb agents-cli queue` lists them (--pause/--resume/--rm ID)"),
             ("↑ (at top row)", "Enter the sort / group boxes above the table — ←/→ switch box, Enter opens its picker, ↑ again reaches the models row (Claude model, effort, Devin model); ↓/Esc exits"),
             ("Ctrl-O (in editor)", "Pick model and effort level for this job launch — a Devin session's model when launching Devin (one-time override, does not change defaults)"),
             ("Ctrl-V (in editor)", "Attach the clipboard image to the prompt"),
@@ -19009,7 +19009,7 @@ class Dashboard:
             ("i", "Inspect: image, state, command, ports, networks, mounts, env (secret-looking values masked), created"),
             ("R", "Restart the running container(s) under the cursor or selected — confirms first"),
             ("x", "Stop running container(s), or start stopped ones — confirms first"),
-            ("t / p", "Pin / unpin: pinned containers sort first; the pin list is shared with ./cb docker-monitor"),
+            ("t / p", "Pin / unpin: pinned containers sort first; the pin list is shared with ./sb docker-monitor"),
             ("s", "Cycle the sort key (name / state / phase / uptime / cpu / mem / net); click a column header to sort by it, again to flip direction"),
             ("y", "Copy container name(s)"),
             ("Space", "Select containers for R / x / t / y"),
@@ -23584,7 +23584,7 @@ class Dashboard:
 # ── CLI ────────────────────────────────────────────────────────────────────
 
 def _build_args():
-    p = argparse.ArgumentParser(prog="cb-agents-dash")
+    p = argparse.ArgumentParser(prog="sb-agents-dash")
     p.add_argument("--render", action="store_true")
     p.add_argument("--render-json", action="store_true")
     p.add_argument("--render-transcript", default="",
@@ -23675,7 +23675,7 @@ def main():
         config = _jira.load_columns_config()
         if args.jira_from_cache:
             if not cache.get("synced_at"):
-                print("No Jira cache yet - open ./cb agents and press 3",
+                print("No Jira cache yet - open ./sb agents and press 3",
                       file=sys.stderr)
         else:
             email, token = _jira.jira_credentials(_helper.env_value)
@@ -23780,7 +23780,7 @@ def main():
         if args.prs_from_cache:
             cached = load_prs_cache()
             if not cached:
-                print("No PR cache yet - open ./cb agents and press 2 (or r) to fetch.",
+                print("No PR cache yet - open ./sb agents and press 2 (or r) to fetch.",
                       file=sys.stderr)
             prs = cached[0] if cached else {k: [] for k in PR_KINDS}
         else:
@@ -23885,7 +23885,7 @@ def main():
 
     open_id = args.open or ""
     if open_id and args.resume_file and (jobs_dir / open_id).is_dir():
-        # `cb agents --open <id>` (notification clicks): hand off to the
+        # `sb agents --open <id>` (notification clicks): hand off to the
         # supervised `claude attach` before drawing anything, exactly as
         # if the job had been opened from the table. The wrapper loop
         # relaunches the dashboard with the job selected on the way back.

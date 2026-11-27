@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-cb-agents-jira — curses-free Jira data layer for the cb agents dashboard.
+sb-agents-jira — curses-free Jira data layer for the sb agents dashboard.
 
 HTTP client (urllib only), issue normalisation, status -> column mapping,
 board building, card rendering, cache + sync planning/merging. The dashboard
-(scripts/cb-agents-dash.py) imports this file via importlib, the same way it
-imports cb-agents-helper.py; nothing here touches curses or the helper.
+(scripts/sb-agents-dash.py) imports this file via importlib, the same way it
+imports sb-agents-helper.py; nothing here touches curses or the helper.
 """
 
 import base64

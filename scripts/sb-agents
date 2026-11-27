@@ -1,31 +1,31 @@
 #!/usr/bin/env bash
 #
-# cb-agents — Manage Claude Code background agents and Devin sessions (list, tag, archive, restore)
+# sb-agents — Manage Claude Code background agents and Devin sessions (list, tag, archive, restore)
 #
 # Devin sessions (for the current directory, from `devin list`) appear alongside
-# Claude jobs; their rename/archive state lives in the cb-agents sidecar only.
+# Claude jobs; their rename/archive state lives in the sb-agents sidecar only.
 #
-# Usage (via ./cb: bare `cb agents` opens the dash; subcommands go through `cb agents-cli`):
-#   cb agents                       Interactive TUI dashboard (= cb-agents dash)
-#   cb agents-cli list              List jobs (--state, --tag, --sort, --chain, --archived, --backend, --json)
-#   cb agents-cli tag <id> [tags]   Tag a job (--auto for regex-based bulk categorization)
-#   cb agents-cli archive <id>     Archive a terminal job (--older-than 30d --yes for bulk)
-#   cb agents-cli restore <id>     Restore an archived job
-#   cb agents-cli prompts <id>     Show the user prompts from a job's session
-#   cb agents-cli rename <id> NAME Rename a terminal job (--force for live jobs)
-#   cb agents-cli zombies          List idle/blocked/stale jobs (workers not producing output)
-#   cb agents-cli pins             Show pinned jobs and orphaned pins
-#   cb agents-cli doctor           Validate state.json schema, pins, sidecar integrity
-#   cb agents-cli link <id> <KEY>  Link a job to a Jira ticket (sidecar jiraLinks)
-#   cb agents-cli unlink <id> <KEY> Unlink it (and suppress the name/branch auto link)
-#   cb agents-cli jira-for <id>    Print the job's first linked Jira key
-#   cb agents-cli queue [--rm ID]  List jobs queued to run after another job (--json)
-#   cb agents-cli help             Show this help message
+# Usage (via ./sb: bare `sb agents` opens the dash; subcommands go through `sb agents-cli`):
+#   sb agents                       Interactive TUI dashboard (= sb-agents dash)
+#   sb agents-cli list              List jobs (--state, --tag, --sort, --chain, --archived, --backend, --json)
+#   sb agents-cli tag <id> [tags]   Tag a job (--auto for regex-based bulk categorization)
+#   sb agents-cli archive <id>     Archive a terminal job (--older-than 30d --yes for bulk)
+#   sb agents-cli restore <id>     Restore an archived job
+#   sb agents-cli prompts <id>     Show the user prompts from a job's session
+#   sb agents-cli rename <id> NAME Rename a terminal job (--force for live jobs)
+#   sb agents-cli zombies          List idle/blocked/stale jobs (workers not producing output)
+#   sb agents-cli pins             Show pinned jobs and orphaned pins
+#   sb agents-cli doctor           Validate state.json schema, pins, sidecar integrity
+#   sb agents-cli link <id> <KEY>  Link a job to a Jira ticket (sidecar jiraLinks)
+#   sb agents-cli unlink <id> <KEY> Unlink it (and suppress the name/branch auto link)
+#   sb agents-cli jira-for <id>    Print the job's first linked Jira key
+#   sb agents-cli queue [--rm ID]  List jobs queued to run after another job (--json)
+#   sb agents-cli help             Show this help message
 
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-HELPER="$SCRIPT_DIR/cb-agents-helper.py"
+HELPER="$SCRIPT_DIR/sb-agents-helper.py"
 
 # ─── Colors ─────────────────────────────────────────────────────────────────
 
@@ -42,13 +42,13 @@ show_help() {
   _row() { printf "    ${CYAN}%-30s${RESET} %s\n" "$1" "$2"; }
 
   echo ""
-  echo -e "${BOLD}cb agents-cli${RESET} — Manage Claude Code background agents and Devin sessions"
+  echo -e "${BOLD}sb agents-cli${RESET} — Manage Claude Code background agents and Devin sessions"
   echo ""
-  echo -e "  ${BOLD}Usage:${RESET} ./cb agents-cli <command> [options]"
-  echo -e "  ${DIM}(bare ./cb agents opens the interactive dashboard)${RESET}"
+  echo -e "  ${BOLD}Usage:${RESET} ./sb agents-cli <command> [options]"
+  echo -e "  ${DIM}(bare ./sb agents opens the interactive dashboard)${RESET}"
   echo ""
   echo -e "  ${BOLD}Commands${RESET}"
-  _row "dash"                      "Interactive TUI dashboard (= ./cb agents)"
+  _row "dash"                      "Interactive TUI dashboard (= ./sb agents)"
   _row "list"                      "List live jobs (default)"
   _row "  --state done,failed"     "Filter by state"
   _row "  --tag keep"              "Filter by sidecar tag"
@@ -113,13 +113,13 @@ fi
 # table is ever drawn; the flag only applies to the first launch, so it is
 # stripped before the dashboard is re-launched on the way back.
 if [[ "$1" == "dash" ]]; then
-  DASH="${CB_AGENTS_DASH_BIN:-$SCRIPT_DIR/cb-agents-dash.py}"
+  DASH="${CB_AGENTS_DASH_BIN:-$SCRIPT_DIR/sb-agents-dash.py}"
   if [[ ! -f "$DASH" ]]; then
     echo -e "${RED}Error: dash not found at $DASH${RESET}" >&2
     exit 1
   fi
   shift
-  RESUME_FILE="$(mktemp "${TMPDIR:-/tmp}/cb-agents-resume.XXXXXX")"
+  RESUME_FILE="$(mktemp "${TMPDIR:-/tmp}/sb-agents-resume.XXXXXX")"
   trap 'rm -f "$RESUME_FILE"' EXIT
   SELECT_ID=""
   DASH_ARGS=("$@")
