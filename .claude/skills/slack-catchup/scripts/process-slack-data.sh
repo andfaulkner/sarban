@@ -19,7 +19,7 @@
 #     "ts": "1234567890.123456",
 #     "thread_ts": "1234567890.000000",
 #     "channel_id": "C123ABC",
-#     "channel_name": "payments-dev",
+#     "channel_name": "team-dev",
 #     "channel_type": "channel|dm|group_dm",
 #     "sender_id": "U456DEF",
 #     "sender_name": "Jane Doe",

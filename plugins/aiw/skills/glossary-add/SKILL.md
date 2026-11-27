@@ -37,7 +37,7 @@ python3 plugins/aiw/scripts/glossary.py check
      Unblocked) for the team-specific meaning — wiki pages, rollout channels,
      epics, PRs.
    - `grep` this workspace's `docs/` and the repos under `repos/` for the term:
-     LaunchDarkly flag keys, class/hook names, Jira keys, investigation notes.
+     feature-flag keys, class/hook names, Jira keys, investigation notes.
    - Only when there is no team-specific meaning, fall back to the generic
      industry/engineering meaning and say so in the body.
    If nothing credible turns up, add the entry with `--wip` and tell the user —

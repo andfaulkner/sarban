@@ -175,7 +175,7 @@ to the task, restate it in each step's prompt. Common ones:
   No AI attribution trailers. Never use `--no-verify`.
 - **Worktree policy**: if the main checkout may be dirty, tell the step to
   use a worktree in the child repo. Never worktree the top-level
-  ai-workspace.
+  Sarban workspace.
 - **Sandbox**: `npm install`, `gh`, `git push`, and anything reading
   `~/.npmrc` or `~/.config/gh` must run with the Bash sandbox disabled.
   State this explicitly in steps that use those commands.
@@ -234,7 +234,7 @@ Chain files go in `docs/prompts/` with the suffix `-prompt.md`:
 - If the chain works in a single child repo, set `cwd: repos/<name>` at chain
   level so every step starts there.
 - If steps span multiple repos or work at the workspace root, omit `cwd`
-  (defaults to the ai-workspace root).
+  (defaults to the workspace root).
 
 ## Devin backend
 

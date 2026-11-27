@@ -33,7 +33,7 @@ from `git remote get-url origin`).
 
 ## Scripts
 
-`WS` is the ai-workspace root (the directory holding `./sb`). `FPC` is
+`WS` is the Sarban workspace root (the directory holding `./sb`). `FPC` is
 `$WS/.claude/skills/fix-pr-checks/scripts`, reused as-is; `HERE` is this
 skill's `scripts/`.
 

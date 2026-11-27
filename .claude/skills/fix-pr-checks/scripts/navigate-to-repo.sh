@@ -15,13 +15,13 @@ if echo "$current_remote" | grep -q "$REPO_NAME"; then
   exit 0
 fi
 
-# ai-workspace layout: repos/<name>/
+# Sarban workspace layout: repos/<name>/
 if [[ -d "repos/$REPO_NAME/.git" ]]; then
   cd "repos/$REPO_NAME" && pwd
   exit 0
 fi
 
-# ai-workspace with different local name (check remotes)
+# Sarban workspace with a different local name (check remotes)
 if [[ -d "repos" ]]; then
   for dir in repos/*/; do
     [[ -d "$dir/.git" ]] || continue

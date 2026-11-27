@@ -542,7 +542,7 @@ MCP connects Claude Code to external tools and data sources.
 
 ```bash
 # HTTP server (recommended)
-claude mcp add --transport http stripe https://mcp.stripe.com
+claude mcp add --transport http example https://mcp.example.com
 
 # SSE server
 claude mcp add --transport sse asana https://mcp.asana.com/sse

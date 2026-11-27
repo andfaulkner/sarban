@@ -34,7 +34,7 @@ derived carries over; everything Phase 2 needs is re-read from GitHub.
 Anything else (Slack URL, file paths, empty) stops with one line pointing at
 `review-pr`, which handles those inputs on its own.
 
-`WS` is the ai-workspace root (the directory holding `./sb`); `FPC` is
+`WS` is the Sarban workspace root (the directory holding `./sb`); `FPC` is
 `$WS/.claude/skills/fix-pr-checks/scripts`; `FPL` is
 `$WS/.devin/skills/fix-pr-loop/scripts`. `gh` does not run inside the Bash
 sandbox; run every script with the sandbox disabled.
