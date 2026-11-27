@@ -5,8 +5,8 @@ Jira Cloud comments are stored as ADF. The Atlassian MCP accepts markdown, but
 markdown has no way to reference an attachment as an inline image. This script
 lets you write the comment in markdown and still get inline screenshots:
 
-    ![Terminal shows in the drawer](flag-on-terminal-working.png)
-    ![Same drawer, flag off](flag-off-terminal-absent.png){width=600}
+    ![Export button shows in the toolbar](export-button.png)
+    ![Same toolbar, flag off](export-button-hidden.png){width=600}
 
 Each image line becomes a mediaSingle node whose media id is the UUID that
 jira-attach.sh resolved for that filename.
