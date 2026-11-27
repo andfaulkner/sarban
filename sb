@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # =============================================================================
-# cb — Cloudbeds workspace CLI
+# sb — Cloudbeds workspace CLI
 #
 # Single entry point for all workspace operations. Run without arguments
 # for an interactive command selector, or pass a subcommand directly.
 #
 # Usage:
-#   ./cb                  Interactive command selector
-#   ./cb <command>        Run a command directly
-#   ./cb help             Show available commands
+#   ./sb                  Interactive command selector
+#   ./sb <command>        Run a command directly
+#   ./sb help             Show available commands
 # =============================================================================
 
 set -euo pipefail
@@ -38,7 +38,7 @@ check_setup() {
     echo "  Claude Code context, skills, and documentation for your selection."
     echo ""
     if [[ ! -t 0 ]]; then
-      echo -e "  Run ${CYAN}./cb setup${RESET} to get started."
+      echo -e "  Run ${CYAN}./sb setup${RESET} to get started."
       echo ""
       exit 0
     fi
@@ -48,7 +48,7 @@ check_setup() {
       exec "$SCRIPTS_DIR/setup/setup.sh" "$@"
     else
       echo ""
-      echo -e "  Run ${CYAN}./cb setup${RESET} when you're ready."
+      echo -e "  Run ${CYAN}./sb setup${RESET} when you're ready."
       echo ""
       exit 0
     fi
@@ -78,7 +78,7 @@ check_staleness() {
       name=$(basename "$(dirname "$path")")/$(basename "$path")
       [[ "$name" == ".claude/repo-details.md" ]] && name="repo-details.md"
       [[ "$name" == "integration-map/README.md" ]] && name="integration-map"
-      echo -e "  ${YELLOW}⚠  ${name} is ${age_days} days old.${RESET} Run ${CYAN}./cb regenerate-context${RESET} to regenerate."
+      echo -e "  ${YELLOW}⚠  ${name} is ${age_days} days old.${RESET} Run ${CYAN}./sb regenerate-context${RESET} to regenerate."
     fi
   done
   [[ "$warned" == true ]] && echo "" || true
@@ -90,13 +90,13 @@ COMMANDS=(
   "setup:Configure workspace — select repos, generate context and skills:setup/setup.sh"
   "migrate:Migrate or symlink repos from another location:migrate-repos.sh"
   "list-repos:List selected repos with descriptions:list-repos"
-  "git:Multi-repo git operations (status, branches, pull, etc.):cb-git"
-  "status:Git status across all selected repos:cb-git status"
-  "branches:Current branch in each selected repo:cb-git branches"
-  "changes:Compact view of repos with uncommitted changes:cb-git changes"
-  "pull:Pull latest in all selected repos:cb-git pull"
-  "ticket:Ticket-aware branch management (create, switch, status, list, archive):cb-ticket"
-  "worktree:Multi-repo worktree orchestration (create, enter, list, remove):cb-worktree"
+  "git:Multi-repo git operations (status, branches, pull, etc.):sb-git"
+  "status:Git status across all selected repos:sb-git status"
+  "branches:Current branch in each selected repo:sb-git branches"
+  "changes:Compact view of repos with uncommitted changes:sb-git changes"
+  "pull:Pull latest in all selected repos:sb-git pull"
+  "ticket:Ticket-aware branch management (create, switch, status, list, archive):sb-ticket"
+  "worktree:Multi-repo worktree orchestration (create, enter, list, remove):sb-worktree"
   "jira-tickets:Display your assigned Jira tickets sorted by status:skills/my-jira-tickets/my-jira-tickets.sh"
   "github-prs:List your open GitHub pull requests with links:skills/my-github-prs/my-github-prs.sh"
   "launch-frontend:Start MFE Docker dev environment (setup or start):launch-frontend.sh"
@@ -117,10 +117,10 @@ COMMANDS=(
   "rebuild-frontend:Rebuild all MFE Docker containers (clears cache, restarts):rebuild-frontend.sh"
   "docker-monitor:Real-time Docker container monitor TUI (stats, logs, actions):docker-monitor/bin/docker-monitor.js"
   "chain:Run a sequence of prompts as chained background agents (Claude, or Devin with --devin):claude-chain"
-  "agents:Interactive agent dashboard TUI (Claude jobs and Devin sessions):cb-agents"
-  "agents-cli:Manage Claude jobs and Devin sessions (list, tag, archive, restore, zombies):cb-agents"
-  "prs:Print the PRs tab with linked jobs (from cache; --filter Q to narrow):cb-agents-dash.py"
-  "jira:Print your Jira board as grouped rows (from cache; --filter Q, --width N, --hyperlinks always|never):cb-agents-dash.py"
+  "agents:Interactive agent dashboard TUI (Claude jobs and Devin sessions):sb-agents"
+  "agents-cli:Manage Claude jobs and Devin sessions (list, tag, archive, restore, zombies):sb-agents"
+  "prs:Print the PRs tab with linked jobs (from cache; --filter Q to narrow):sb-agents-dash.py"
+  "jira:Print your Jira board as grouped rows (from cache; --filter Q, --width N, --hyperlinks always|never):sb-agents-dash.py"
   "bg:Launch a categorized background agent ([--devin] CAT name prompt):bg"
   "help:Show this help message:"
 )
@@ -143,7 +143,7 @@ run_command() {
         "$SCRIPTS_DIR/generate-repo-oneliners.sh" 2>/dev/null
       fi
       if [[ ! -f "$oneliners_file" ]]; then
-        echo -e "${RED}No repo data found.${RESET} Run ${CYAN}./cb setup${RESET} first." >&2
+        echo -e "${RED}No repo data found.${RESET} Run ${CYAN}./sb setup${RESET} first." >&2
         exit 1
       fi
       echo ""
@@ -161,22 +161,22 @@ run_command() {
       echo ""
       ;;
     git)
-      exec "$SCRIPTS_DIR/cb-git" "$@"
+      exec "$SCRIPTS_DIR/sb-git" "$@"
       ;;
     status|branches|changes|pull|diff|checkout|log|pr)
-      exec "$SCRIPTS_DIR/cb-git" "$cmd" "$@"
+      exec "$SCRIPTS_DIR/sb-git" "$cmd" "$@"
       ;;
     ticket)
-      exec "$SCRIPTS_DIR/cb-ticket" "$@"
+      exec "$SCRIPTS_DIR/sb-ticket" "$@"
       ;;
     ticket-create|ticket-switch|ticket-status|ticket-list|ticket-archive)
-      exec "$SCRIPTS_DIR/cb-ticket" "${cmd#ticket-}" "$@"
+      exec "$SCRIPTS_DIR/sb-ticket" "${cmd#ticket-}" "$@"
       ;;
     worktree)
-      exec "$SCRIPTS_DIR/cb-worktree" "$@"
+      exec "$SCRIPTS_DIR/sb-worktree" "$@"
       ;;
     worktree-create|worktree-enter|worktree-list|worktree-remove)
-      exec "$SCRIPTS_DIR/cb-worktree" "${cmd#worktree-}" "$@"
+      exec "$SCRIPTS_DIR/sb-worktree" "${cmd#worktree-}" "$@"
       ;;
     jira-tickets)
       exec "$CLAUDE_DIR/skills/my-jira-tickets/my-jira-tickets.sh" "$@"
@@ -225,19 +225,19 @@ run_command() {
       exec "$SCRIPTS_DIR/claude-chain" --pick "$@"
       ;;
     agents)
-      exec "$SCRIPTS_DIR/cb-agents" dash "$@"
+      exec "$SCRIPTS_DIR/sb-agents" dash "$@"
       ;;
     agents-cli)
-      exec "$SCRIPTS_DIR/cb-agents" "$@"
+      exec "$SCRIPTS_DIR/sb-agents" "$@"
       ;;
     prs)
-      exec python3 "$SCRIPTS_DIR/cb-agents-dash.py" --render --tab prs --prs-from-cache --expand-prs "$@"
+      exec python3 "$SCRIPTS_DIR/sb-agents-dash.py" --render --tab prs --prs-from-cache --expand-prs "$@"
       ;;
     jira)
-      exec python3 "$SCRIPTS_DIR/cb-agents-dash.py" --render --tab jira --jira-from-cache "$@"
+      exec python3 "$SCRIPTS_DIR/sb-agents-dash.py" --render --tab jira --jira-from-cache "$@"
       ;;
     bg)
-      exec "$SCRIPTS_DIR/cb-bg" "$@"
+      exec "$SCRIPTS_DIR/sb-bg" "$@"
       ;;
     slack-catchup)
       exec "$SCRIPTS_DIR/slack-catchup.sh" "$@"
@@ -282,9 +282,9 @@ show_help() {
   _row() { printf "    ${CYAN}%-23s${RESET} %s\n" "$1" "$2"; }
 
   echo ""
-  echo -e "${BOLD}cb${RESET} — Cloudbeds workspace CLI"
+  echo -e "${BOLD}sb${RESET} — Cloudbeds workspace CLI"
   echo ""
-  echo -e "  ${BOLD}Usage:${RESET} ./cb [command] [args...]"
+  echo -e "  ${BOLD}Usage:${RESET} ./sb [command] [args...]"
   echo ""
   echo -e "  ${BOLD}Workspace${RESET}"
   _row setup      "Configure workspace — select repos, generate context and skills"
@@ -293,7 +293,7 @@ show_help() {
   _row fix-git    "Configure repos for HTTPS auth (fixes git in Claude Code sandbox)"
   echo ""
   echo -e "  ${BOLD}Git (multi-repo)${RESET}"
-  _row git      "Any cb-git subcommand (status, branches, diff, log, checkout, ...)"
+  _row git      "Any sb-git subcommand (status, branches, diff, log, checkout, ...)"
   _row status   "Git status across all selected repos"
   _row branches "Current branch in each selected repo"
   _row changes  "Compact view of repos with uncommitted changes"
@@ -335,9 +335,9 @@ show_help() {
   echo -e "  ${BOLD}Agents${RESET}"
   _row agents     "Interactive agent dashboard TUI for Claude jobs + Devin sessions (Enter/→/click opens, n=new, p=pin, G=group)"
   _row agents-cli "Manage Claude jobs + Devin sessions (list, tag, archive, restore, zombies)"
-  _row prs        "Print the PRs tab with linked jobs from the cache (cb prs --filter foo)"
-  _row jira       "Print your Jira board as grouped rows from the cache (cb jira --filter 'proj:PAYM' --width 100)"
-  _row bg         "Launch a categorized background agent (cb bg [--devin] CAT \"name\" prompt)"
+  _row prs        "Print the PRs tab with linked jobs from the cache (sb prs --filter foo)"
+  _row jira       "Print your Jira board as grouped rows from the cache (sb jira --filter 'proj:PAYM' --width 100)"
+  _row bg         "Launch a categorized background agent (sb bg [--devin] CAT \"name\" prompt)"
   echo ""
   echo -e "  ${BOLD}Testing${RESET}"
   _row test "Run workspace tests (pass vitest args, e.g. --project clone-repos)"
@@ -345,7 +345,7 @@ show_help() {
   echo -e "  ${BOLD}Help${RESET}"
   _row help "Show this help message"
   echo ""
-  echo -e "  ${DIM}Run './cb' with no arguments for an interactive selector.${RESET}"
+  echo -e "  ${DIM}Run './sb' with no arguments for an interactive selector.${RESET}"
   echo ""
 }
 
@@ -601,7 +601,7 @@ interactive_select() {
       fi
       printf "\n"
     else
-      printf "${BOLD}cb${RESET} — Cloudbeds workspace CLI\n"
+      printf "${BOLD}sb${RESET} — Cloudbeds workspace CLI\n"
     fi
 
     # ── Scroll-up indicator (or blank separator) ──
