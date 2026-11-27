@@ -41,6 +41,8 @@ const DASH_VIEW_MODE_TESTS = join(__dirname, "test_dash_view_mode.py");
 const DASH_PRS_TESTS = join(__dirname, "test_dash_prs.py");
 const DASH_DOCKER_TESTS = join(__dirname, "test_dash_docker.py");
 const DOCKER_DATA_TESTS = join(__dirname, "test_docker_data.py");
+const SB_AGENTS_AWAKE = join(SCRIPTS_DIR, "sb-agents-awake.py");
+const AWAKE_TESTS = join(__dirname, "test_awake.py");
 const DASH_SLACK_THREAD_TESTS = join(__dirname, "test_dash_slack_thread.py");
 const DASH_PR_DIFF_TESTS = join(__dirname, "test_dash_pr_diff.py");
 const JIRA_CLIENT_TESTS = join(__dirname, "test_jira_client.py");
@@ -181,6 +183,11 @@ describe("script syntax", () => {
   it("sb-agents-helper.py passes py_compile", async () => {
     const { execaSync } = await import("execa");
     execaSync(PYTHON, ["-m", "py_compile", SB_AGENTS_HELPER]);
+  });
+
+  it("sb-agents-awake.py passes py_compile", async () => {
+    const { execaSync } = await import("execa");
+    execaSync(PYTHON, ["-m", "py_compile", SB_AGENTS_AWAKE]);
   });
 });
 
@@ -1187,6 +1194,12 @@ describe("dash", () => {
   it("Docker data layer unit tests pass", async () => {
     const { execaSync } = await import("execa");
     const result = execaSync(PYTHON, [DOCKER_DATA_TESTS]);
+    expect(result.stderr).toContain("OK");
+  });
+
+  it("keep-awake backend (awake button) unit tests pass", async () => {
+    const { execaSync } = await import("execa");
+    const result = execaSync(PYTHON, [AWAKE_TESTS]);
     expect(result.stderr).toContain("OK");
   });
 
