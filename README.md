@@ -143,14 +143,14 @@ When discovered repos live outside `./repos/`, setup also writes their absolute 
 Operates across all your selected repos:
 
 ```bash
-./cb status          # Git status across all selected repos
-./cb branches        # Current branch in each repo
-./cb changes         # Compact view — which repos have uncommitted changes
-./cb diff [repo]     # Diff for one repo or all dirty repos
-./cb pull            # Pull latest in all repos (ff-only)
-./cb checkout <br>   # Checkout a branch in all repos that have it
-./cb log [repo]      # Recent commits
-./cb pr [repo]       # Your open PRs (requires gh CLI)
+./sb status          # Git status across all selected repos
+./sb branches        # Current branch in each repo
+./sb changes         # Compact view — which repos have uncommitted changes
+./sb diff [repo]     # Diff for one repo or all dirty repos
+./sb pull            # Pull latest in all repos (ff-only)
+./sb checkout <br>   # Checkout a branch in all repos that have it
+./sb log [repo]      # Recent commits
+./sb pr [repo]       # Your open PRs (requires gh CLI)
 ```
 
 ## Claude Code Skills
@@ -189,7 +189,7 @@ The guide's source is `docs/reference/cb-agents-guide.html`. To update it, edit 
 
 ## Troubleshooting
 
-- **Type errors after branch switch** — `npm run download-types` in the affected project
-- **Module Federation mismatches** — Ensure remotes are running, then `npm run download-types`
-- **Container startup failures** — Bundlers fetch types before remotes are ready; restart once all services are up
-- **Wrong repos or stale context** — Re-run `./cb setup`
+- **Wrong repos or stale context** — Re-run `./sb setup`
+- **Type errors or build failures after a branch switch** — Check that every repo is on a compatible branch (`./sb branches`), then reinstall dependencies and rebuild in the affected project
+- **Stale generated docs** — `./sb regenerate-context`
+- **Git auth failures inside the Claude Code sandbox** — `./sb fix-git`
