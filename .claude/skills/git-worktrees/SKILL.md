@@ -223,6 +223,7 @@ Follow the conventions in each repo's CLAUDE.md. Common patterns:
 feature/JIRA-123-description
 feat/JIRA-123-description
 fix/JIRA-456-description
+defect/JIRA-456-description
 ```
 
 ---

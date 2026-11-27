@@ -106,10 +106,11 @@ Data source status:
   Jira             ✅ ok
   Slack            ✅ via script (user-ID search)
   Gmail            ❌ not available — email activity excluded
+  Breadcrumbs      ❌ not installed — local session work excluded
 ```
 
 Copy the GitHub / Jira / Slack rows verbatim (`ok`, `not configured`,
-`failed (...)`, `ok ... — degraded: ...`). Gmail is always ❌.
+`failed (...)`, `ok ... — degraded: ...`). Gmail and Breadcrumbs are always ❌.
 If GitHub is `failed`, the script already exited 2 and there is nothing to
 compose — say so and stop. If Jira failed, continue with the ❌.
 

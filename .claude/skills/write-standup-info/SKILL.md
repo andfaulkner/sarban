@@ -122,12 +122,13 @@ Data source status:
   Slack            ✅ via script (user-ID search)
   Google Calendar  ✅ connected
   Gmail            ❌ not available — email activity excluded
+  Breadcrumbs      ❌ not installed — local session work excluded
 ```
 
 - GitHub / Jira / Slack rows: copy the script's status verbatim
   (`ok`, `not configured`, `failed (...)`, `ok ... — degraded: ...`).
 - Calendar row: ✅ if `list_events` returned, ❌ with the reason if it failed.
-- Gmail is always ❌ — that row is fixed.
+- Gmail and Breadcrumbs are always ❌ — those rows are fixed.
 - If GitHub is `failed`, the script already exited 2 and there is nothing to
   compose — say so and stop. If Jira or Calendar failed, continue with the ❌.
 
