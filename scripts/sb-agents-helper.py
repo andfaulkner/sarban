@@ -494,13 +494,16 @@ TASK_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 TASK_FOOTER_RE = re.compile(
-    r"\s*Begin this task now\.?\s*Do not ask what to work on\b.*$", re.IGNORECASE | re.DOTALL
+    r"\s*(?:Commit what you change\.\s+When a piece of work\b"
+    r"|Begin this task now\.?\s*Do not ask what to work on\b).*$",
+    re.IGNORECASE | re.DOTALL,
 )
 
 
 def strip_task_prefix(name):
     """Drop the "## Task" launch header (after any "[CAT] " tag) from a job
-    name, and the "Begin this task now…" footer if a title swallowed it.
+    name, and the "Commit what you change…" note and "Begin this task now…"
+    footer if a title swallowed them.
 
     wrap_devin_prompt heads every Devin prompt with "## Task"; Devin's own
     early session title collapses that header onto the prompt's first
@@ -861,6 +864,18 @@ def list_devin_sessions(cwd, timeout=5, db_path=DEVIN_SESSIONS_DB):
 
 DEVIN_TASK_HEADER = "## Task"
 DEVIN_TASK_FOOTER = "Begin this task now. Do not ask what to work on — the task is above."
+# Sits between the task and the footer of every wrapped prompt, so a Devin
+# session commits its own work like a Claude job does. Devin loads CLAUDE.md
+# as an always-on rule, but the Stop hook (auto-commit-check.sh) only reads
+# Claude Code transcripts, so the prompt is what backs the rule for Devin. TASK_FOOTER_RE matches
+# the opening words. SB_AUTO_COMMIT=0 leaves the note out.
+DEVIN_COMMIT_NOTE = (
+    "Commit what you change. When a piece of work is done and checked, "
+    "`git add` the files you changed by path (never `git add -A` or "
+    "`git commit -a`: other jobs share this working tree), then `git commit`, "
+    "without being asked. Do not push. The full rules are under "
+    '"Background Jobs Commit Their Own Work" in CLAUDE.md.'
+)
 
 DEVIN_GREETING_RE = re.compile(
     r"(?is)\b(?:i'm|i’m|i am)\s+(?:all\s+)?(?:set up|ready(?:\s+to\s+help)?)\b"
@@ -869,9 +884,16 @@ DEVIN_GREETING_RE = re.compile(
 DEVIN_GREETING_MAX_CHARS = 300
 
 
+def auto_commit_enabled():
+    """False when SB_AUTO_COMMIT=0: jobs are then not told to commit."""
+    return os.environ.get("SB_AUTO_COMMIT", "").strip() != "0"
+
+
 def wrap_devin_prompt(prompt):
     """Prompt as Devin receives it: a delimited task block the model can't
-    mistake for the system context around it. Idempotent; blank passes through."""
+    mistake for the system context around it, closed by the commit note
+    (unless SB_AUTO_COMMIT=0) and the footer. Idempotent; blank passes
+    through."""
     if not prompt or not prompt.strip():
         return prompt
     body = prompt.strip()
@@ -879,11 +901,13 @@ def wrap_devin_prompt(prompt):
     if lines and lines[0].strip() == DEVIN_TASK_HEADER \
             and body.endswith(DEVIN_TASK_FOOTER):
         return prompt
-    return f"{DEVIN_TASK_HEADER}\n\n{body}\n\n{DEVIN_TASK_FOOTER}\n"
+    note = f"{DEVIN_COMMIT_NOTE}\n\n" if auto_commit_enabled() else ""
+    return f"{DEVIN_TASK_HEADER}\n\n{body}\n\n{note}{DEVIN_TASK_FOOTER}\n"
 
 
 def unwrap_devin_prompt(text):
-    """Inverse of wrap_devin_prompt; text that isn't wrapped comes back unchanged."""
+    """Inverse of wrap_devin_prompt, with or without the commit note; text
+    that isn't wrapped comes back unchanged."""
     if not isinstance(text, str):
         return text
     body = text.strip()
@@ -891,8 +915,10 @@ def unwrap_devin_prompt(text):
     if not (lines and lines[0].strip() == DEVIN_TASK_HEADER
             and body.endswith(DEVIN_TASK_FOOTER)):
         return text
-    inner = body[len(lines[0]):len(body) - len(DEVIN_TASK_FOOTER)]
-    return inner.strip()
+    inner = body[len(lines[0]):len(body) - len(DEVIN_TASK_FOOTER)].strip()
+    if inner.endswith(DEVIN_COMMIT_NOTE):
+        inner = inner[:-len(DEVIN_COMMIT_NOTE)].strip()
+    return inner
 
 
 def devin_session_signals(db_path=DEVIN_SESSIONS_DB):

@@ -11,6 +11,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
@@ -23,11 +24,54 @@ helper = dash._helper
 
 
 class TestWrapUnwrap(unittest.TestCase):
+    def setUp(self):
+        # The suite may run inside a job that has the switch set either way.
+        patcher = mock.patch.dict(os.environ)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        os.environ.pop("SB_AUTO_COMMIT", None)
+
     def test_wrapped_form(self):
         self.assertEqual(
             helper.wrap_devin_prompt("  do x \n"),
+            f"## Task\n\ndo x\n\n{helper.DEVIN_COMMIT_NOTE}\n\n"
+            f"{helper.DEVIN_TASK_FOOTER}\n",
+        )
+
+    def test_commit_note_tells_the_session_to_commit_by_path(self):
+        note = helper.DEVIN_COMMIT_NOTE
+        self.assertIn("`git commit`", note)
+        self.assertIn("never `git add -A`", note)
+        self.assertIn("Do not push", note)
+        self.assertIn("CLAUDE.md", note)
+        self.assertNotIn("\n", note)
+
+    def test_auto_commit_off_leaves_the_note_out(self):
+        os.environ["SB_AUTO_COMMIT"] = "0"
+        self.assertEqual(
+            helper.wrap_devin_prompt("do x"),
             f"## Task\n\ndo x\n\n{helper.DEVIN_TASK_FOOTER}\n",
         )
+        os.environ["SB_AUTO_COMMIT"] = "1"
+        self.assertIn(helper.DEVIN_COMMIT_NOTE, helper.wrap_devin_prompt("do x"))
+
+    def test_round_trip_without_the_note(self):
+        # Sessions launched before the note existed, or with it turned off.
+        old = f"## Task\n\ndo x\nthen y\n\n{helper.DEVIN_TASK_FOOTER}\n"
+        self.assertEqual(helper.unwrap_devin_prompt(old), "do x\nthen y")
+        self.assertEqual(helper.wrap_devin_prompt(old), old)
+
+    def test_unwrap_keeps_a_task_that_only_mentions_committing(self):
+        task = "Commit what you change. Then tell me."
+        self.assertEqual(
+            helper.unwrap_devin_prompt(helper.wrap_devin_prompt(task)), task
+        )
+
+    def test_title_that_swallowed_the_note_is_stripped(self):
+        swallowed = " ".join(helper.wrap_devin_prompt("fix it").split())
+        self.assertEqual(helper.strip_task_prefix(swallowed), "Fix it")
+        cut_short = swallowed[:swallowed.index("`git add`")]
+        self.assertEqual(helper.strip_task_prefix(cut_short), "Fix it")
 
     def test_round_trip(self):
         self.assertEqual(

@@ -113,6 +113,13 @@ export default defineConfig({
           testTimeout: 30_000,
         },
       },
+      {
+        test: {
+          name: "statusline",
+          include: ["tests/statusline/*.test.ts"],
+          testTimeout: 30_000,
+        },
+      },
     ],
   },
 });
