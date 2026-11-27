@@ -346,6 +346,12 @@
             "type": "command",
             "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-export-hook.sh\"",
             "timeout": 30
+          },
+          {
+            "type": "command",
+            "command": "\"$CLAUDE_PROJECT_DIR/scripts/hooks/auto-commit-check.sh\"",
+            "timeout": 30,
+            "statusMessage": "Checking this job committed its changes"
           }
         ]
       }

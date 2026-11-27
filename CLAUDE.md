@@ -122,7 +122,7 @@ sarban/
 ├── repos/                      # Child git repositories (dynamic, per developer)
 ├── scripts/
 │   ├── setup/                  # setup.sh and its helpers (clone repos, git credentials, coworkers, plugins; setup-squad.sh is the old name of setup-coworkers.sh)
-│   ├── hooks/                  # Hook scripts wired in .claude/settings.json (guardrails, typecheck, notifications)
+│   ├── hooks/                  # Hook scripts wired in .claude/settings.json (guardrails, typecheck, notifications, the background-job commit check)
 │   ├── automation/             # agents-sessionend-hook.sh: optional SessionEnd hook (register it yourself) that logs session ends
 │   ├── briefing/               # Morning briefing, its prompt.txt and its launchd install scripts
 │   ├── implement-ticket/       # Helper scripts for /implement-ticket
@@ -267,6 +267,21 @@ The `/create-pr` skill:
 
 - After any conflict resolution commit, run `git status` and `git diff --stat` to confirm files are tracked and committed — do not report success based on the command appearing to succeed
 - Verify files are actually committed (not just staged, stashed, or untracked) before reporting them as saved
+
+### Background Jobs Commit Their Own Work
+
+Jobs started through this workspace commit what they change, without being asked. That covers `./sb bg`, `./sb chain` steps, and jobs or Devin sessions launched or queued from `./sb agents`. You are one when Claude Code's system prompt has a "Background Session" section (`$CLAUDE_JOB_DIR` is set), or when your prompt arrived as a `## Task` block (Devin). In an interactive session, commit only when asked.
+
+- Commit each piece of work once it is done and checked. Do not end a turn with your own changes uncommitted.
+- Stage by path, then commit: `git add <file>…`, `git commit`. Never `git add -A`, `git add .` or `git commit -a` — other jobs share this working tree, and their uncommitted changes are not yours.
+- If a file holds another job's uncommitted changes as well as yours, stage only your hunks (`git diff <file>`, cut the patch down to your hunks, `git apply --cached`). If you cannot separate them, leave the file and say so.
+- Commit in the repo the file lives in (`git -C <repo> …` for a child repo). In a child repo, never commit on its base branch (`.claude/base-branches.txt`): create the feature or fix branch first. In the workspace repo, commit on the current branch.
+- Use the commit message format above. One commit per logical change.
+- Do not push or open a PR unless the task asks for it.
+- Commit before you write your final message, so that message (and a chain step's `result:` line) stays last.
+- Do not commit when the user or the task says not to, when the work is unfinished or fails its checks, or when the file is gitignored. Say in one line what you left uncommitted and why.
+
+A Stop hook, `scripts/hooks/auto-commit-check.sh`, backs this for Claude jobs: if files the job edited are still uncommitted when it stops, the hook lists them and sends the job back once to commit. It waits while the job still has background tasks running. Set `SB_AUTO_COMMIT=0` in the job's environment to turn both the rule and the hook off.
 
 ## Verification Before Claiming Done
 

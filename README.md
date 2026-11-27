@@ -198,6 +198,8 @@ Select only what you work with. Setup handles the rest. For per-repo commands an
 
 Press `?` inside the dashboard for the key list that matches the code you are running.
 
+Jobs commit their own work. A job started with `./sb bg`, `./sb chain` or the dashboard stages the files it changed (by path, never `git add -A`, because jobs share one working tree) and commits them without being asked. It does not push. The rules are in `CLAUDE.md` under "Background Jobs Commit Their Own Work"; `scripts/hooks/auto-commit-check.sh` sends a Claude job back once if it stops with its own edits uncommitted, and Devin sessions get the same instruction in their prompt. Export `SB_AUTO_COMMIT=0` before launching to turn it off.
+
 The guide's source is `docs/reference/sb-agents-guide.html`. To update it, edit that file, bump the date in the header stamp, and republish it to the same artifact URL (pass the URL as `url` to the Artifact tool).
 
 ## Configuration
