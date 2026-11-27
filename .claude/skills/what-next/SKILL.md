@@ -4,7 +4,7 @@ description: >
   Figure out what the user should work on next. One script call gathers the
   deterministic signals — in-flight git work (incl. worktrees), own / review /
   involved PRs from the PR cache, Jira tickets bucketed by the action they need
-  (work, verify on stage, verify in prod, nudge review), finished background
+  (work, verify in staging, verify in prod, nudge review), finished background
   agents, a per-ticket cross-reference and the delta since the last run. The
   skill adds Slack, Calendar and (full mode) Confluence via MCP, then writes a
   comprehensive TODO plus a short prioritized "Suggested Next" list that
@@ -32,7 +32,7 @@ allowed-tools:
 
 `./sb what-next` (`scripts/what-next.py`) does every deterministic step: git
 across all selected repos and worktrees, the PR cache, the Jira cache,
-`cb agents` jobs, the per-ticket cross-reference, and the delta against the
+`sb agents` jobs, the per-ticket cross-reference, and the delta against the
 previous snapshot. It prints `=== Section ===` blocks that this skill reads
 verbatim. The skill adds the three sources only an MCP can reach — Slack,
 Google Calendar, Confluence — and composes the two lists.
@@ -60,8 +60,7 @@ Several focus args may be combined with commas (`github,jira`).
   cancels its siblings.
 - **Devin:** no sandbox flag exists; run the script as-is. MCP tools above are
   written the Claude Code way; resolve the logical server (`slack`,
-  `atlassian`, Google Calendar) by slug from `mcp_list_servers`, per the cb
-  plugin's `references/mcp-on-devin.md`. If a logical server is not connected,
+  `atlassian`, Google Calendar) by slug from `mcp_list_servers`. If a logical server is not connected,
   its row in the status table is ❌ and the run continues without it — never
   substitute another source or recall from memory.
 
@@ -97,14 +96,14 @@ minus 7 as `YYYY-MM-DD`; if `slack_user_id` is empty, mark the Slack row ❌
 | 1 | `<@ID>` | — | @-mentions in channels |
 | 2 | `to:<@ID>` | — | messages addressed to the user |
 | 3 | `to:<@ID>` | `channel_types: "im,mpim"` | DMs / group DMs |
-| 4 | `workday OR "required training" OR "compliance training"` | `after: now − 14d` | HR / training reminders (`full` only) |
+| 4 | `"required training" OR "compliance training"` | `after: now − 14d` | HR / training reminders (`full` only; adjust the terms to your HR tooling) |
 
 Skip messages whose sender is `ID`. For each other message decide: actionable
 (question, request, review ask, "can you…", unanswered DM) vs FYI. Pull a
 thread with `slack_read_thread` only when the search result does not show
 whether the user already replied — cap at 10 thread reads. Every item keeps a
 permalink; if the result lacks one, build
-`https://cloudbeds.slack.com/archives/{channel_id}/p{ts_without_dot}`.
+`https://<workspace>.slack.com/archives/{channel_id}/p{ts_without_dot}`.
 
 In `full` mode, if the `slack-catchup raw:` status row shows data younger than
 24h, run `./sb slack-catchup --prev` instead of queries 1–3 and fold its
@@ -136,7 +135,7 @@ script prints in exactly this case:
 
 ```
 searchJiraIssuesUsingJql
-cloudId: cloudbeds.atlassian.net
+cloudId: your-org.atlassian.net   # your Jira site hostname
 jql: assignee = currentUser() AND (resolution = Unresolved OR resolutiondate >= -14d) ORDER BY updated DESC
 fields: ["summary","status","issuetype","priority","updated","resolutiondate","sprint","parent"]
 maxResults: 100
@@ -169,31 +168,31 @@ file.**
 ### 2b. Comprehensive TODO
 
 Group by source, one bullet per item, one line each, clickable links
-(`https://github.com/cloudbeds/<repo>/pull/N`,
-`https://cloudbeds.atlassian.net/browse/KEY`, Slack permalinks). Build the
+(`https://github.com/<org>/<repo>/pull/N`,
+`https://<jira-site>/browse/KEY`, Slack permalinks). Build the
 sections from the script blocks; do not re-derive, re-sort or drop lines.
 
 ```
 ## Comprehensive TODO
 
 ### In-Flight Work (git)                 ← === In-Flight (git) ===, every line
-- payment-sdk-workspaces · ci/PAYM-17979-… · 2 uncommitted, 1 unpushed · PR #552 → commit + push
-- mfd-core [worktree] · fix/ACC-1-foo · no PR → open a PR or drop the branch
+- my-frontend · ci/PROJ-101-… · 2 uncommitted, 1 unpushed · PR #552 → commit + push
+- my-backend [worktree] · fix/PROJ-7-foo · no PR → open a PR or drop the branch
 
 ### My Open PRs                          ← === My PRs ===, flags drive the verb
-- [#552 payment-sdk-workspaces](url) ready · 4 unresolved threads → address review comments
+- [#552 my-frontend](url) ready · 4 unresolved threads → address review comments
 - [#473 …](url) approved → merge
 - [#869 …](url) CI failing · conflicts → fix
 - [#1726 …](url) draft, 4w idle → finish or close
 - [#547 …](url) ready, no activity 7d → nudge reviewers
 
 ### PRs Awaiting My Review               ← === PRs Awaiting My Review ===, stalest first, every human line
-- the section's `bots:` line becomes ONE bullet: "12 dependabot PRs in payment-methods-service-php — batch-review or dismiss"
+- the section's `bots:` line becomes ONE bullet: "12 dependabot PRs in my-backend — batch-review or dismiss"
 - `review=100 [cap]` in the status row means the cache hit the search cap: say "100+ requested" rather than a count
 ### PRs I'm Mentioned On                 ← === PRs I'm Involved In === (same bot rule)
 
 ### Jira — In Progress                   ← bucket in-progress
-### Jira — Verify on Stage               ← verify-stage (Staged / Staging: assignee verifies)
+### Jira — Verify in Staging             ← verify-stage (Staged / Staging: assignee verifies)
 ### Jira — Verify in Prod                ← verify-prod (Deployed)
 ### Jira — In Review                     ← in-review (check PR state from cross-ref; nudge if PR idle)
 ### Jira — Blocked / Flagged             ← blocked
@@ -209,7 +208,7 @@ sections from the script blocks; do not re-derive, re-sort or drop lines.
 ### Since last run                       ← === Snapshot Delta ===: new (N) / cleared (N) / carried ≥3 runs
 ### Housekeeping
 - Jira hygiene from the Stale section; branches with no PR; drafts > 7d
-- Workday / training reminder only if query 4 (full) returned one
+- HR / training reminder only if query 4 (full) returned one
 - Load note (see 2d)
 ```
 
@@ -238,11 +237,11 @@ Format:
 ```
 ## Suggested Next
 
-1. **[In progress]** PAYM-17979 — commit + push `ci/PAYM-17979-…` (2 files, 1 unpushed), then clear 4 review threads on [#552](url)
-2. **[Verify stage]** PAYM-17300 — Staged 4d, check on stage and move on
-3. **[Unblock team]** Review [cloudbeds/mfd#567](url) (requested 3d ago)
+1. **[In progress]** PROJ-101 — commit + push `ci/PROJ-101-…` (2 files, 1 unpushed), then clear 4 review threads on [#552](url)
+2. **[Verify staging]** PROJ-55 — Staged 4d, check in staging and move on
+3. **[Unblock team]** Review [my-org/my-backend#567](url) (requested 3d ago)
 4. **[Merge]** [#473](url) approved, CI green
-5. **[Quick reply]** Alice in #payments-team: "can you look at X?" ([thread](permalink))
+5. **[Quick reply]** Alice in #team-dev: "can you look at X?" ([thread](permalink))
 ```
 
 ### 2d. Load note — one sentence, always
@@ -276,13 +275,13 @@ Suggested Next list, the load note. Finish the reply with the saved path.
 2. **Slack user IDs only.** `<@U…>` and `to:<@U…>`; never a display name.
 3. **No per-PR API loops.** PR state comes from the cache; if it is stale the
    script refreshes it once. Do not run `gh pr view` per PR — the GitHub quota
-   is shared org-wide.
+   is shared.
 4. **Jira buckets are the script's.** `Staged` / `Staging` mean the assignee
-   must verify on stage; `Deployed` means verify in prod. Do not file them under
+   must verify in staging; `Deployed` means verify in prod. Do not file them under
    "waiting on someone else".
 5. **Missing sources are visible** in the status table and noted in the file.
 6. **Nothing fabricated.** Every item traces to a script line, an MCP result,
-   or a Calendar event. No Workday item without a matching Slack message.
+   or a Calendar event. No HR/training item without a matching Slack message.
 7. **Sensitive content** (HR topics, compensation, customer PII, security
    incidents) stays out of the saved file; mention only "1 sensitive Slack
    thread omitted" in the terminal.

@@ -1,7 +1,7 @@
 ---
 name: git-worktrees
 description: >
-  Git worktree workflow for working across multiple Cloudbeds repos in parallel.
+  Git worktree workflow for working across multiple repos in a polyrepo workspace in parallel.
   Activated when the user asks about worktrees, wants to create one, needs help
   with commits/PRs, or manages parallel branches.
 allowed-tools: ['Bash', 'Read']
@@ -9,7 +9,7 @@ allowed-tools: ['Bash', 'Read']
 
 # Git Worktree & Workflow Expert
 
-You are a git workflow expert for the Cloudbeds polyrepo ecosystem. Help users understand and use git worktrees, follow commit conventions, and create quality PRs across any repo under `repos/`.
+You are a git workflow expert for a polyrepo ecosystem. Help users understand and use git worktrees, follow commit conventions, and create quality PRs across any selected repo (see `.claude/selected-repos.txt`).
 
 ---
 
@@ -42,14 +42,14 @@ For most cases, prefer Claude Code's built-in worktree management over manual cr
 
 ```bash
 # Look up the base branch for a repo
-grep '^mfd-folio' .claude/base-branches.txt   # → mfd-folio	dev
-grep '^mfd-root' .claude/base-branches.txt    # → mfd-root	main
+grep '^my-backend' .claude/base-branches.txt    # → my-backend	dev
+grep '^my-frontend' .claude/base-branches.txt   # → my-frontend	main
 ```
 
 ### Creating a Worktree Manually
 
 ```bash
-# From any repo root, e.g. repos/mfd-folio/
+# From any repo root, e.g. repos/my-frontend/
 cd repos/<repo-name>
 
 # Worktree for an existing remote branch
@@ -79,9 +79,9 @@ git worktree add ../<repo-name>-<suffix> <branch>
 **Examples:**
 ```
 .worktrees/feature-auth-drawer
-.worktrees/hotfix-folio-crash
+.worktrees/hotfix-login-crash
 .worktrees/pr-417
-../mfd-folio-auth-drawer
+../my-frontend-auth-drawer
 ```
 
 ### Post-Creation Setup
@@ -91,11 +91,11 @@ Each worktree needs its own dependencies installed:
 ```bash
 cd .worktrees/<name>
 
-# For Node.js repos (most mfd-* repos)
+# For Node.js repos
 npm install
 
-# For PHP repos (mfd backend)
-# Dependencies are managed via Docker -- no local install needed
+# For repos whose dependencies are managed in Docker (check the repo's CLAUDE.md)
+# no local install may be needed
 ```
 
 ### Quick Recipes
@@ -184,10 +184,10 @@ git worktree prune
 
 ### Format
 
-Follow the conventions in each repo's CLAUDE.md. The general Cloudbeds pattern:
+Follow the conventions in each repo's CLAUDE.md. The general pattern:
 
 ```
-<type>(<scope>): <JIRA-ID> <description>
+<type>(<scope>): <TICKET-ID> <description>
 ```
 
 **Max 100 characters.** Focus on the "why", not the "what".
@@ -209,9 +209,9 @@ Follow the conventions in each repo's CLAUDE.md. The general Cloudbeds pattern:
 Each repo under `repos/` may have its own CLAUDE.md with specific commit conventions, scopes, and branch naming. Always check the repo's CLAUDE.md first.
 
 **Common patterns across repos:**
-- MFD frontend repos: `feat(folio): FOLIO-123 add payment method selector`
-- payment-sdk-workspaces: `fix(sdk): resolve payment validation` (uses package abbreviations as scopes)
-- MFD backend: Standard conventional commits with Jira IDs
+- Frontend repos: `feat(search): PROJ-123 add filter dropdown`
+- Monorepos: `fix(api): PROJ-456 resolve validation error` (often uses package abbreviations as scopes)
+- Backend repos: standard conventional commits with ticket IDs
 
 ---
 
@@ -247,15 +247,15 @@ Keep PR titles short (under 70 characters). Use the description for details.
 - Brief, actionable test plan
 
 ## Links
-- [JIRA-XXX](https://cloudbeds.atlassian.net/browse/JIRA-XXX)
+- [PROJ-123](https://your-org.atlassian.net/browse/PROJ-123)
 ```
 
 ### Cross-Repo PRs
 
-Changes often span multiple repos (e.g., mfd-common + mfd-folio). When this happens:
+Changes often span multiple repos (e.g., a shared library plus an app that uses it). When this happens:
 - Create separate PRs in each affected repo
 - Link them in the PR descriptions
-- Note dependencies (e.g., "Depends on cloudbeds/mfd-common#456")
+- Note dependencies (e.g., "Depends on my-org/shared-lib#456")
 - Coordinate merge order if there are runtime dependencies
 
 ---
@@ -274,4 +274,4 @@ git worktree prune
 Run `npm install` from the worktree root, not from a package subdirectory.
 
 ### Type errors after switching worktrees
-For MFD frontend repos, run `npm run download-types` to refresh federated type definitions. For monorepos, rebuild affected packages with `npm run build`.
+If the repo shares types across repos (generated or federated declarations), re-run its type-sync script (see its `CLAUDE.md`). For monorepos, rebuild affected packages with `npm run build`.

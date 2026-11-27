@@ -1,10 +1,10 @@
 ---
 name: review-pr
 description: >
-  Review a PR and write findings in Andrew's voice. Combines the full /cb:review
-  pipeline (fetch diff, apply ai-pr-reviewer criteria, post to GitHub, label
-  tracking, Slack reactions) with Andrew's writing style adapted for code review
-  commentary. Results read like Andrew wrote every comment himself.
+  Review a PR and write findings in the user's own voice. Combines a full PR
+  review pipeline (fetch diff, apply the review criteria, post to GitHub, label
+  tracking, Slack reactions) with the user's writing style adapted for code
+  review commentary. Results read like the user wrote every comment themselves.
   TRIGGER when: user asks to review a PR in their voice, write review comments,
   or do a review that sounds like them.
 when_to_use: >
@@ -16,24 +16,26 @@ allowed-tools: >
   mcp__slack__slack_read_thread mcp__slack__slack_search_public_and_private
 ---
 
-# Review PR in Andrew's Voice
+# Review PR in Your Voice
 
-This skill runs the full `/cb:review` pipeline, then rewrites every comment and
-summary in Andrew's writing style before posting. The output should be
-indistinguishable from a review Andrew wrote himself.
+This skill runs a full PR review, then rewrites every comment and summary in
+the user's writing style before posting. The output should be indistinguishable
+from a review the user wrote themselves.
 
 ## Step 1: Run the Review
 
-Invoke `/cb:review` with `$ARGUMENTS` (PR URL, Slack URL, file paths, or empty).
-Let it complete fully through its own Steps 0-3 to produce the raw findings.
+Run the review pipeline on `$ARGUMENTS` (PR URL, Slack URL, file paths, or
+empty): use the `code-review` skill, or a review skill installed for this
+workspace if one exists. Let it complete fully through fetching the diff,
+applying the review criteria and producing findings.
 
-**Do NOT let it post to GitHub yet (Steps 4-6).** Capture the raw findings
-(category, file, line, description, suggested fix, severity) as structured data
-you'll rewrite in Step 2.
+**Do NOT let it post to GitHub yet.** Capture the raw findings (category,
+file, line, description, suggested fix, severity) as structured data you'll
+rewrite in Step 2.
 
-If `/cb:review` produces no findings, skip to Step 3 (clean PR path).
+If the review produces no findings, skip to Step 3 (clean PR path).
 
-## Step 2: Rewrite Every Comment in Andrew's Voice
+## Step 2: Rewrite Every Comment in the User's Voice
 
 Take each finding from Step 1 and rewrite its body using the style rules below.
 The technical substance must not change — same file, same line, same issue, same
@@ -41,7 +43,10 @@ suggested fix. Only the prose voice changes.
 
 ### Voice Rules for Review Comments
 
-These are adapted from Andrew's Slack writing style for the review context.
+These are the default rules. They are meant to be edited: replace them with the
+user's own style if they differ (spelling, tone, hedging habits). If the user
+has a documented writing style elsewhere (a memory file, a style doc), prefer
+that over these defaults.
 
 **Structure:**
 - Lead with the issue, then the reasoning. No throat-clearing.
@@ -51,7 +56,7 @@ These are adapted from Andrew's Slack writing style for the review context.
 
 **Tone:**
 - Casual-professional. Contractions always (it's, that's, doesn't, shouldn't).
-- Canadian spelling where applicable (behaviour, colour).
+- Use the user's regional spelling (behaviour/behavior, colour/color).
 - Plain verbs: "this does X" / "this should do Y" — not "this dives into" or
   "it's worth noting that."
 
@@ -89,7 +94,7 @@ These are adapted from Andrew's Slack writing style for the review context.
 **Punctuation:**
 - Spaced dashes ` - ` not em dashes
 - Backticks around technical terms, function names, variables
-- Parenthetical asides for caveats: "(although this only affects the staging env)"
+- Parenthetical asides for caveats: "(although this only affects the test env)"
 
 ### Summary Rewrite
 
@@ -102,8 +107,8 @@ Rewrite the summary section the same way:
 
 ## Step 3: Post to GitHub and Complete
 
-Now run the posting steps from `/cb:review` (Steps 4-6) using the **rewritten**
-comments and summary instead of the originals. This includes:
+Now run the review pipeline's posting steps using the **rewritten** comments
+and summary instead of the originals. This includes:
 - Posting inline comments via the GitHub Reviews API (always `"event": "COMMENT"`)
 - Comment deduplication against prior reviews if `HAS_PRIOR_REVIEW = true`
 - Swapping PR labels (remove `ai-review-in-progress`, add `ai-reviewed`)
@@ -118,7 +123,7 @@ issues."
 - The technical substance of every finding must survive the rewrite unchanged.
   Same file, same line, same issue category, same severity, same suggested fix.
 - Only the prose wrapping changes.
-- If a finding's original wording already sounds like Andrew, leave it alone.
+- If a finding's original wording already sounds like the user, leave it alone.
   Don't rewrite for the sake of rewriting.
 - Never add findings that weren't in the original review.
 - Never drop findings during the rewrite.

@@ -91,7 +91,7 @@ sandbox disabled. Do **not** fall back to running `gh` yourself, and do not use
 `--allow-partial` unless the user asks for a degraded run. `--activity-log`
 implies `--data-only`.
 
-### 3. Squad members — `Read .claude/coworkers-common.md`
+### 3. Team members — `Read .claude/coworkers-common.md`
 
 ## Turn 2 — Print, then compose
 
@@ -102,7 +102,7 @@ the terminal where it is easy to copy.
 
 ```
 Data source status:
-  GitHub CLI       ✅ andrew-s-faulkner
+  GitHub CLI       ✅ your-github-username
   Jira             ✅ ok
   Slack            ✅ via script (user-ID search)
   Gmail            ❌ not available — email activity excluded
@@ -138,7 +138,7 @@ Weave in Slack lines from 2b if that ran; change nothing else.
 ### 2d. `Suggested next steps`
 
 A reference section, outside the paste block. 3–6 items, e.g.
-`1. [In progress] Finish auth widget — mfd-folio PR #586 needs feedback addressed`.
+`1. [In progress] Finish auth widget — my-frontend PR #586 needs feedback addressed`.
 
 Priority order:
 1. In-flight work (uncommitted, unpushed, draft PRs — from the log's
@@ -159,10 +159,10 @@ delimiter.**
 ```
 === Paste into Slack ===
 *Since Friday*
-• Shipped the locale redirect fix for the BE dev tools extension https://github.com/cloudbeds/bookingengine-extension/pull/6
-• Reviews: payment-sdk-workspaces#497, payment-sdk-workspaces#500
+• Shipped the locale redirect fix for the browser extension https://github.com/<org>/my-extension/pull/6
+• Reviews: my-frontend#497, my-frontend#500
 *Today*
-• Land BENG-4441 once review comes back https://cloudbeds.atlassian.net/browse/BENG-4441
+• Land PROJ-456 once review comes back https://<jira-site>/browse/PROJ-456
 === End paste ===
 ```
 
@@ -215,9 +215,9 @@ not seen. If they asked for edits, show the revised block and ask again.
 ### Bucket A / Bucket B — read `bucket=` from `=== PR Detail ===`
 
 ```
-#492 payment-sdk-workspaces | OPEN | author=andrew-s-faulkner | created=... |
+#492 my-frontend | OPEN | author=your-github-username | created=... |
 merged=... by=... | bucket=A | state=OPENED | checks=12/14 |
-reviewers=leandro,cindy | squad_reviewers=Leandro
+reviewers=alice,bob | squad_reviewers=Alice
 ```
 
 - **`bucket=A`** — the user authored it. Eligible as a primary bullet.
@@ -227,7 +227,7 @@ reviewers=leandro,cindy | squad_reviewers=Leandro
 **HARD RULE:** A Bucket B PR never becomes a primary bullet, however significant
 it looks. Do not recompute the bucket — the script derived it from the real PR
 author. `state=` is `OPENED`, `DRAFT`, `APPROVED`, `CHANGES_REQUESTED`, or
-`MERGED`; use it for phrasing. `squad_reviewers=` holds the first names of squad
+`MERGED`; use it for phrasing. `squad_reviewers=` holds the first names of team
 members reviewing it.
 
 ### Jira cross-validation — read the assignee-only marker
@@ -295,5 +295,6 @@ activity log stays exhaustive; the paste block stays short.
 
 Filter before composing: HR topics, customer PII, security incidents,
 confidential business discussions, private DMs, private calendar events. Omit
-CAB tickets. Log anything filtered to the terminal, never into the paste
-block — `Filtered from standup: PAYM-XXXX — HR-sensitive`.
+release-tracking tickets (change-approval or release artifacts). Log anything
+filtered to the terminal, never into the paste
+block — `Filtered from standup: PROJ-XXX — HR-sensitive`.

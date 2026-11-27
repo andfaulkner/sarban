@@ -15,7 +15,7 @@ description: >
   the PR", "handle all the comments and checks", "loop until the PR is
   clean", or wants checks + review comments + a self-review handled in one
   go. NOT for a single thread (dispatch-comment-fix), a one-shot bounded pass
-  (fix-pr-checks), or a review-only run (cb:review / review-pr).
+  (fix-pr-checks), or a review-only run (code-review / review-pr).
 argument-hint: <pr-url | owner/repo#N | N>
 ---
 
@@ -33,7 +33,7 @@ from `git remote get-url origin`).
 
 ## Scripts
 
-`WS` is the ai-workspace root (the directory holding `./cb`). `FPC` is
+`WS` is the ai-workspace root (the directory holding `./sb`). `FPC` is
 `$WS/.claude/skills/fix-pr-checks/scripts`, reused as-is; `HERE` is this
 skill's `scripts/`.
 
@@ -57,7 +57,7 @@ Exit 0 clean, 1 not clean, 2 error, 3 `--wait` timed out.
 
 `gh` does not run inside the Bash sandbox; run every script with the sandbox
 disabled. Never use `gh pr checks --watch` or `gh run watch` here - the
-org's GitHub quota is shared and `pr_state.py --wait` already polls at the
+GitHub API quota is shared and `pr_state.py --wait` already polls at the
 allowed rate.
 
 ## Asking the user
@@ -69,7 +69,7 @@ each with the location, the ask quoted in a line, your recommended option
 and the alternatives. Options are always: do it as recommended / do it
 another way (free text) / leave it open and move on.
 
-Non-interactive runs (`./cb bg`, `devin -p`, `claude -p`, a chain) have
+Non-interactive runs (`./sb bg`, `devin -p`, `claude -p`, a chain) have
 nobody to ask. There, leave each ambiguous item open with a reply that
 states the question and the options you saw, keep looping on everything
 else, and list them under **Needs you** in the final report. Never resolve
@@ -202,7 +202,7 @@ Then fix the clear items:
 **Checks**, by `category` in `checks.json`: `typescript` - types and missing
 properties; `test_failure` - fix the test or the source, whichever is
 wrong, never delete the test; `build` - imports, exports; `phpstan` -
-annotations and null checks; `translations` - `/cb-mfe:add-mfe-translations`;
+annotations and null checks; `translations` - add the missing keys with the repo's translation workflow;
 `unknown` - re-run `fix-pr-checks.sh --verbose` and diagnose from the log.
 Read `diagnosis.affected_files` and the files themselves before editing.
 Run the narrowest local command that covers the fix (the one test file, the

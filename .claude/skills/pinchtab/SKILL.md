@@ -2,10 +2,10 @@
 name: pinchtab
 description: >
   Browser automation via PinchTab CLI. Use for reading web pages, scraping docs,
-  filling forms, verifying staging UI, and running JS in page context. Uses
+  filling forms, verifying UI in test environments, and running JS in page context. Uses
   accessibility-tree snapshots (~800 tok/page) instead of screenshots (~10K+).
 when_to_use: >
-  browse web page, read documentation, scrape page, fill form, check staging,
+  browse web page, read documentation, scrape page, fill form, check a test environment,
   verify UI, open URL, read page content, browser automation, web scraping,
   check website
 allowed-tools: Bash
@@ -14,8 +14,8 @@ allowed-tools: Bash
 # PinchTab Browser Automation
 
 PinchTab controls Chrome via CLI using accessibility-tree snapshots instead of
-screenshots. It reuses your real Chrome profiles, so staging auth and Slack
-sessions are already available.
+screenshots. It reuses your real Chrome profiles, so logins to your test
+environments and Slack are already available.
 
 ## Quick start
 
@@ -85,22 +85,22 @@ pinchtab snap --max-tokens 1000
 | `pinchtab storage` | Manage browser storage |
 | `pinchtab upload "selector" "file"` | Upload a file |
 
-## Staging patterns
+## Test-environment patterns
 
 ```bash
-# Check a staging page loads correctly
-pinchtab nav "https://hotels.cloudbeds-stage.com/connect/177070#/dashboard"
+# Check a staging or local page loads correctly
+pinchtab nav "https://staging.example.com/dashboard"
 pinchtab wait --text "Dashboard" --timeout 10000
 pinchtab snap --interactive --max-tokens 2000
 
 # Read console errors after page load
 pinchtab console --level error
 
-# Check which MFEs load from local vs CDN
+# Check which scripts load (for example micro-frontend remote entries, local vs CDN)
 pinchtab eval 'JSON.stringify(Array.from(document.querySelectorAll("script[src]")).map(s=>s.src).filter(s=>s.includes("remoteEntry")))'
 
-# Check/clear the front_url override cookie
-pinchtab eval 'document.cookie.split(";").filter(c=>c.includes("front_url")).join("\\n")'
+# Inspect cookies (for example an override cookie that points the page at a local build)
+pinchtab eval 'document.cookie.split(";").join("\\n")'
 ```
 
 ## Reading documentation

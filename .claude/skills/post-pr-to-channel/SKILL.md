@@ -4,34 +4,38 @@ description: >
   Post a PR review request to a Slack channel. Collects PR URL, reviewers,
   additional info, and early feedback, then posts directly to Slack via API.
 when_to_use: >
-  post PR to Slack, share PR with team, send PR to payments_devs,
+  post PR to Slack, share PR with team, send PR to the team channel,
   tag reviewers, post PR for review, share PR link, PR review request
-argument-hint: "<PR_URL> [--channel payments_devs|squad_payment_processing]"
+argument-hint: "<PR_URL> [--channel <channel-name>]"
 allowed-tools: Bash Read
 ---
 
 # Post PR to Channel
 
-Post a PR review request to a Slack channel. Produces the same message format
-as the "PAYM - PR review request" workflow.
+Post a PR review request to a Slack channel in a fixed, easy-to-scan format.
 
-## Channels
+## Configuration
 
-| Channel | Slack ID |
-|---------|----------|
-| payments_devs (default) | G01ED169CQY |
-| squad_payment_processing | C010V8G4XQT |
+Nothing here is hardcoded. Read these from the workspace:
+
+| Value | Where it comes from |
+|-------|---------------------|
+| Review channels (name and Slack ID) | The channel list in `scripts/post-pr-to-channel.sh`, or `.env` if the script reads it from there. If none is configured, ask the user for the channel name and ID. |
+| Requester's Slack user ID | `slack_user_id` in `.env` |
+| Slack workspace (team) ID and URL | Ask once, or read it from the open Slack tab (`localConfig_v2` in the browser's local storage lists the team IDs) |
+| Reviewer names and Slack IDs | `.claude/coworkers-common.md` (generate it with `./sb setup` if missing) |
 
 ## Step 1: Collect inputs
 
 1. **PR URL** — Use `$ARGUMENTS` if it contains a URL, otherwise ask.
 2. **Reviewers** — Read `.claude/coworkers-common.md`. Present the names
-   (skip the requester "Andrew Faulkner"). Ask who should review.
+   (skip the requester). Ask who should review.
    Extract each reviewer's `Slack ID` field from the file.
 3. **Additional info** — Ask. Can be empty.
 4. **Early feedback** — Ask (yes/no, default no).
-5. **Channel** — Default `payments_devs`. Only ask if `$ARGUMENTS` includes
-   `--channel`.
+5. **Channel** — Use `--channel` from `$ARGUMENTS` if given, otherwise the
+   first configured channel. If several are configured and none was named,
+   ask.
 
 ## Step 2: Post via Slack API
 
@@ -44,7 +48,7 @@ Use PinchTab to check for an existing Slack tab or open one:
 pinchtab tab | grep -i slack
 
 # If no Slack tab, open one and wait for it to load
-pinchtab nav "https://app.slack.com/client/T028G86JN"
+pinchtab nav "https://app.slack.com/client/<TEAM_ID>"
 pinchtab wait --text "Slack" --timeout 15000
 ```
 
@@ -56,7 +60,7 @@ first mention:
 ```
 :point_right: *PR link* <PR_URL>
 :mag_right: *Reviewers*<@SLACK_ID1>, <@SLACK_ID2>
-:technologist: *Requested by* <@U073M8K9A73>
+:technologist: *Requested by* <@REQUESTER_SLACK_ID>
 :noted: *Additional info* INFO_TEXT
 ```
 
@@ -67,14 +71,14 @@ If early feedback, append a fifth line:
 
 ### 2c. Post with PinchTab eval
 
-Run this JavaScript in the Slack tab via PinchTab. Substitute `CHANNEL_ID`
-and `MSG` with the actual values. Escape any backticks or `${` sequences
-in the message text.
+Run this JavaScript in the Slack tab via PinchTab. Substitute `TEAM_ID`,
+`CHANNEL_ID` and `MSG` with the actual values. Escape any backticks or `${`
+sequences in the message text.
 
 ```bash
 pinchtab eval '(async () => {
   const lc = JSON.parse(localStorage.getItem("localConfig_v2") || "{}");
-  const token = lc.teams?.["T028G86JN"]?.token;
+  const token = lc.teams?.["TEAM_ID"]?.token;
   if (!token) return JSON.stringify({ ok: false, error: "no_token" });
   const fd = new FormData();
   fd.append("token", token);

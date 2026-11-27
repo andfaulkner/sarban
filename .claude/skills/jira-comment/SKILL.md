@@ -6,12 +6,12 @@ description: >
   ticket: testing evidence, verification notes, a status update, an answer to
   a question on the ticket, or images from Slack or the Desktop that belong on
   an issue. Also use it when another workflow needs to leave evidence on a
-  ticket (for example after checking a flag on stage). It comments only; it
+  ticket (for example after checking a flag in a test environment). It comments only; it
   never changes ticket status.
 when_to_use: >
   comment on Jira, add Jira comment, post to ticket, attach screenshot to Jira,
   add image to Jira, post testing info to ticket, add note to Jira issue,
-  put evidence on the ticket, update the ticket with results, reply on PAYM-1234,
+  put evidence on the ticket, update the ticket with results, reply on PROJ-123,
   upload these screenshots to the ticket, document testing in Jira
 argument-hint: "<ISSUE-KEY> [what to say] [image paths...]"
 allowed-tools: Bash, Read, Glob, mcp__claude_ai_Atlassian__addCommentToJiraIssue, mcp__claude_ai_Atlassian__getJiraIssue, mcp__claude_ai_Atlassian__lookupJiraAccountId, mcp__slack__slack_read_file, mcp__slack__slack_read_thread
@@ -30,7 +30,8 @@ scripts run inside the normal Bash sandbox; do not disable it. Scratch files
 go in `tmp/jira-comment/` (gitignored, always writable). The job directory is
 not writable from Bash, so do not use `$CLAUDE_JOB_DIR`.
 
-`cloudId` for every Atlassian MCP call is `cloudbeds.atlassian.net`.
+`cloudId` for every Atlassian MCP call is your Jira site's hostname (for
+example `your-org.atlassian.net`).
 
 ## Pick the path
 
@@ -71,9 +72,9 @@ the screenshot shows; confirm it shows that.
 ## 2. Attach
 
 ```bash
-.claude/skills/jira-comment/scripts/jira-attach.sh PAYM-16447 --max-width 1600 \
-  "~/Desktop/Screenshot 2026-09-04 at 14.54.09.png:flag-on-terminal-working.png" \
-  "~/Desktop/Screenshot 2026-09-04 at 14.55.10.png:flag-off-terminal-absent.png"
+.claude/skills/jira-comment/scripts/jira-attach.sh PROJ-123 --max-width 1600 \
+  "~/Desktop/Screenshot 2026-09-04 at 14.54.09.png:flag-on-export-working.png" \
+  "~/Desktop/Screenshot 2026-09-04 at 14.55.10.png:flag-off-export-absent.png"
 ```
 
 `file:name` renames on upload. Use short, descriptive, lowercase-dash names
@@ -90,25 +91,25 @@ pass `--reuse` to point at the existing one instead of uploading a duplicate.
 
 Write markdown to `tmp/jira-comment/<ISSUE>-comment.md`. Follow the plain
 English rule: lead with the outcome, short sentences, no filler, no em dashes.
-Link PRs, flags, and tickets (bare keys like `PAYM-16447` are auto-linked).
+Link PRs, flags, and tickets (bare keys like `PROJ-123` are auto-linked).
 Put each image on its own line right after the step it proves:
 
 ```markdown
-# Testing: terminal payments via Add Product (stage)
-Property: Alona TEST onboarding US (335459). Flag `terminal-in-add-product`.
-**Result:** works with the flag on; Terminal is hidden with the flag off.
+# Testing: CSV export from the reports page (test env)
+Account: test-account-01. Flag `csv-export`.
+**Result:** works with the flag on; the Export button is hidden with the flag off.
 
 ## Flag ON
-1. Open the Add Product drawer, pick a product
-2. Select Terminal, click Process Payment
-![Terminal shows in the Add Product drawer](flag-on-terminal-working.png)
+1. Open the reports page, pick a report
+2. Click Export, choose CSV
+![Export button shows on the reports page](flag-on-export-working.png)
 
 ## Flag OFF
-- Terminal is absent from the payment method list
-![Same drawer with the flag off](flag-off-terminal-absent.png){width=600}
+- Export is absent from the actions menu
+![Same page with the flag off](flag-off-export-absent.png){width=600}
 
 ## Not covered
-- Refund flow (separate ticket)
+- PDF export (separate ticket)
 ```
 
 Supported markdown: `#`/`##`/`###` headings (rendered as h3 to h5 so a
@@ -122,8 +123,8 @@ match a name from step 2 exactly.
 ## 4. Convert and post
 
 ```bash
-.claude/skills/jira-comment/scripts/md-to-adf.py --issue PAYM-16447 --compact \
-  tmp/jira-comment/PAYM-16447-comment.md > tmp/jira-comment/PAYM-16447-comment.adf.json
+.claude/skills/jira-comment/scripts/md-to-adf.py --issue PROJ-123 --compact \
+  tmp/jira-comment/PROJ-123-comment.md > tmp/jira-comment/PROJ-123-comment.adf.json
 ```
 
 Then call `mcp__claude_ai_Atlassian__addCommentToJiraIssue` with
@@ -134,7 +135,7 @@ an earlier comment instead, pass its `commentId`. Without the MCP connector,
 post the same file with:
 
 ```bash
-.claude/skills/jira-comment/scripts/jira-post-comment.sh PAYM-16447 tmp/jira-comment/PAYM-16447-comment.adf.json
+.claude/skills/jira-comment/scripts/jira-post-comment.sh PROJ-123 tmp/jira-comment/PROJ-123-comment.adf.json
 ```
 
 For a text-only comment skip the converter and pass markdown straight to the
@@ -145,12 +146,12 @@ MCP tool with `contentFormat: "markdown"`.
 Read the comment back before claiming success:
 
 ```bash
-.claude/skills/jira-comment/scripts/jira-post-comment.sh PAYM-16447 --show <commentId>
+.claude/skills/jira-comment/scripts/jira-post-comment.sh PROJ-123 --show <commentId>
 ```
 
 It prints the media node count and how many `<img>` tags Jira rendered. Those
 two numbers should equal the number of images you embedded. Report the
-focused link (`https://cloudbeds.atlassian.net/browse/PAYM-16447?focusedCommentId=<id>`),
+focused link (`https://your-org.atlassian.net/browse/PROJ-123?focusedCommentId=<id>`),
 the attachment names, and anything you did not verify.
 
 ## Guardrails

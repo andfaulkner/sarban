@@ -32,18 +32,19 @@ Create a pull request from the current branch.
 3. **Generate PR title and description**
 
    **Title format:**
-   - If only one package changed, prefix with `[PKG]` (e.g. `[PEW]`, `[SDK]`)
-   - If a Jira ticket is referenced, include it: `[PEW] PAYM-15184: Description`
+   - If the change is scoped to one package or area, prefix with `[AREA]` (e.g. `[API]`, `[UI]`)
+   - If a ticket is referenced, include it: `[API] PROJ-123: Description`
+   - Follow the repo's own PR title convention if its `CLAUDE.md` or a PR template defines one.
    - Keep concise. May add `etc` at the end for refactor PRs with many small changes.
 
    **Body format** (generate directly as concise — no verbose-then-simplify):
    - **Summary**: 1-2 sentences on what and why
    - **Changes**: 3-5 key bullets max
    - **Testing**: Brief, actionable test plan (not just a list of changes). Exclude for docs-only PRs.
-   - **Links**: Jira tickets as bullet links:
+   - **Links**: ticket links as bullets. Use your Jira site's browse URL (or whatever tracker the repo uses):
      ```
-     - [PAYM-15184](https://cloudbeds.atlassian.net/browse/PAYM-15184)
-     - Parent epic: [PAYM-12821](https://cloudbeds.atlassian.net/browse/PAYM-12821)
+     - [PROJ-123](https://your-org.atlassian.net/browse/PROJ-123)
+     - Parent epic: [PROJ-100](https://your-org.atlassian.net/browse/PROJ-100)
      ```
 
    If the argument is VERBOSE (or a variant: verbose, --verbose, -v), make the description more detailed instead of concise.
@@ -102,5 +103,5 @@ Update an existing PR's title and/or body.
 - If already on main branch (and creating), inform the user and stop.
 - Keep descriptions professional and concise — focus on what changed and why.
 - NEVER mention a TODO list file change unless it's the only change in the PR.
-- Ensure Jira ticket links are present if any were found.
+- Ensure ticket links are present if any were found.
 - Use the correct base branch per repo (check `.claude/base-branches.txt`).

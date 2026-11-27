@@ -26,7 +26,7 @@ This runs in your active Claude Code session — you can watch and intervene at 
 
 ## Arguments
 
-- `<JIRA-KEY>` — required. The Jira ticket ID (e.g., PAYM-12345, FOLIO-6789).
+- `<JIRA-KEY>` — required. The Jira ticket ID (e.g., PROJ-123).
 - `--auto` — optional. Skip the plan review checkpoint and proceed directly to implementation. **Use with caution** — recommended only after you've seen this skill produce good plans for similar tickets.
 
 ## Helper Scripts
@@ -63,16 +63,16 @@ Use parallel sub-agents (via Agent tool) for independent research tasks within t
 Produce a structured plan covering:
 
 1. **Repos to touch** — listed in dependency order (implement dependencies first)
-   - Read `.claude/integration-map/module-federation.md` and `npm-dependencies.md` to determine order
+   - Read `.claude/integration-map/npm-dependencies.md` (and `module-federation.md`, if it exists) to determine order
    - If repo A exposes modules consumed by repo B, implement A first
 2. **Per-repo changes** — specific files to create/modify and what each change does
 3. **Branch names** — following `feature/JIRA-KEY-description` or `fix/JIRA-KEY-description` convention
 4. **Base branches** — read from `.claude/base-branches.txt` (dev or main per repo)
 5. **Build/test commands** — per repo, from each repo's CLAUDE.md or package.json
-6. **Translation keys** — flag any new `lang()` calls that will need `/cb-mfe:add-mfe-translations`
+6. **Translation keys** — flag any new user-facing strings that need entries in the repo's translation system (check its `CLAUDE.md` for the workflow)
 7. **Complexity assessment** — flag if any of these apply:
    - Total estimated changes exceed 500 LOC
-   - Changes touch auth, migration, or payment-critical files
+   - Changes touch auth, migration, or other critical files (payments, security, data integrity)
    - More than 4 repos affected
    - Changes require database migrations
 
@@ -109,11 +109,11 @@ If `--auto` was passed, log the plan inline (brief summary, not the full detail)
 
 ### Translation check
 
-After implementing changes in any `mfd-*` MFE repo, scan for new `lang()` calls:
+If a repo uses a translation system (see its `CLAUDE.md`), scan the diff for new translation calls after implementing. For example, with a `t('...')` helper:
 ```bash
-git diff <base-branch>...HEAD -- '*.ts' '*.tsx' | grep -E "lang\('" | grep '+'
+git diff <base-branch>...HEAD -- '*.ts' '*.tsx' | grep -E "\bt\('" | grep '^+'
 ```
-If new keys are found, invoke `/cb-mfe:add-mfe-translations` with `git-diff` mode before proceeding to Phase 4 for that repo.
+If new keys are found, add them using that repo's translation workflow before proceeding to Phase 4 for that repo.
 
 ## Phase 4: Ship
 
@@ -131,7 +131,7 @@ The script pushes branches, creates PRs with Jira links and cross-repo dependenc
 
 1. **Poll CI** (script):
    ```bash
-   scripts/implement-ticket/monitor-ci.sh 30 cloudbeds/mfd-common#1234 cloudbeds/mfd-folio#567
+   scripts/implement-ticket/monitor-ci.sh 30 my-org/shared-lib#1234 my-org/web-app#567
    ```
 2. **On failure** (Claude — requires judgment): Invoke `/fix-pr-checks` logic — diagnose why checks failed, fix the code, commit, push. Re-run the monitor script after fixing. Max 3 CI fix cycles per PR.
 3. **Escalate**: If a PR is still failing after 3 fix cycles, stop and report the failure with actionable context.
@@ -142,8 +142,8 @@ The script pushes branches, creates PRs with Jira links and cross-repo dependenc
 
 ```bash
 scripts/implement-ticket/report.sh "JIRA-KEY" \
-  "mfd-common:feature/JIRA-KEY-desc:https://github.com/cloudbeds/mfd-common/pull/1234:pass" \
-  "mfd-folio:feature/JIRA-KEY-desc:https://github.com/cloudbeds/mfd-folio/pull/567:pass"
+  "shared-lib:feature/JIRA-KEY-desc:https://github.com/my-org/shared-lib/pull/1234:pass" \
+  "web-app:feature/JIRA-KEY-desc:https://github.com/my-org/web-app/pull/567:pass"
 ```
 
 Produces a formatted table and writes a JSON audit trail to `tmp/implement-ticket/`.
@@ -154,7 +154,7 @@ Optionally post the summary to Slack if the user has configured a notification c
 
 ## Guardrails
 
-- **Complexity abort**: If the plan reveals >500 LOC total, >4 repos, or auth/migration/payment-critical changes, warn the user even in `--auto` mode and require explicit confirmation.
+- **Complexity abort**: If the plan reveals >500 LOC total, >4 repos, or auth/migration/other critical changes, warn the user even in `--auto` mode and require explicit confirmation.
 - **No force pushes**: Never force-push. If a rebase is needed, ask the user.
 - **No direct commits to base branches**: Always work on feature branches.
 - **Audit trail**: `report.sh` writes structured JSON to `tmp/implement-ticket/<JIRA-KEY>-<timestamp>.json` for post-run debugging.

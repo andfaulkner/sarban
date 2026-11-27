@@ -36,7 +36,7 @@ runner, resume state, polling) that a standalone prompt doesn't need.
 From the user's request (and `$ARGUMENTS` if provided), determine:
 
 - **What the chain should accomplish** - the end-to-end goal
-- **Ticket ID** (if any) - a Jira key like `PAYM-12345`
+- **Ticket ID** (if any) - a Jira key like `PROJ-123`
 - **How many steps** - break the work into the fewest steps that make sense
   given that each step is a fresh agent with no shared context (they
   communicate only through files on disk)
@@ -60,8 +60,8 @@ category: C
 permissions: auto
 effort: medium
 
-Ticket: PAYM-12345. Plan doc: `docs/tickets/paym/paym-12345-description.md`.
-Run with `./sb chain docs/prompts/paym-12345-2026-09-08-prompt.md --stop-on-fail`.
+Ticket: PROJ-123. Plan doc: `docs/tickets/proj/proj-123-description.md`.
+Run with `./sb chain docs/prompts/proj-123-2026-09-08-prompt.md --stop-on-fail`.
 
 Rules that apply to every step:
 - ...
@@ -214,9 +214,9 @@ to the task, restate it in each step's prompt. Common ones:
 Chain files go in `docs/prompts/` with the suffix `-prompt.md`:
 
 - With a ticket: `{ticket-id}-{yyyy-mm-dd}-prompt.md`
-  (e.g. `paym-16872-2026-07-02-prompt.md`)
+  (e.g. `proj-123-2026-07-02-prompt.md`)
 - Without a ticket: `{descriptive-name}-{yyyy-mm-dd}-prompt.md`
-  (e.g. `psw-ci-matrix-cleanup-prompt.md`)
+  (e.g. `ci-matrix-cleanup-2026-07-02-prompt.md`)
 - Ticket ID is lowercase, date is today's date.
 - Do NOT name it `chain-step-preamble.md` (that name is reserved).
 
