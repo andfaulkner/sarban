@@ -264,17 +264,17 @@ describe("git", () => {
     const clean = env.addRepo("cleanrepo", "main");
     env.withRemote(clean);
 
-    const pay = env.addRepo("payrepo", "main");
-    env.withRemote(pay);
-    git(pay, "checkout", "-q", "-b", "ci/PROJ-17979-x");
-    fs.writeFileSync(path.join(pay, "b.txt"), "b\n");
-    git(pay, "add", "b.txt");
-    git(pay, "commit", "-q", "-m", "b");
-    git(pay, "push", "-q", "-u", "origin", "ci/PROJ-17979-x");
-    fs.writeFileSync(path.join(pay, "c.txt"), "c\n");
-    git(pay, "add", "c.txt");
-    git(pay, "commit", "-q", "-m", "c");
-    fs.appendFileSync(path.join(pay, "a.txt"), "mod\n");
+    const api = env.addRepo("apirepo", "main");
+    env.withRemote(api);
+    git(api, "checkout", "-q", "-b", "ci/PROJ-17979-x");
+    fs.writeFileSync(path.join(api, "b.txt"), "b\n");
+    git(api, "add", "b.txt");
+    git(api, "commit", "-q", "-m", "b");
+    git(api, "push", "-q", "-u", "origin", "ci/PROJ-17979-x");
+    fs.writeFileSync(path.join(api, "c.txt"), "c\n");
+    git(api, "add", "c.txt");
+    git(api, "commit", "-q", "-m", "c");
+    fs.appendFileSync(path.join(api, "a.txt"), "mod\n");
 
     const lock = env.addRepo("lockrepo", "main");
     env.withRemote(lock);
@@ -289,14 +289,14 @@ describe("git", () => {
     git(path.join(env.dir, "repos", "noup"), "checkout", "-q", "-b", "feat/NOUP-5-y");
 
     env.writePrs([
-      pr({ number: 77, repo: "my-org/payrepo", repo_short: "payrepo", head_ref: "ci/PROJ-17979-x" }),
+      pr({ number: 77, repo: "my-org/apirepo", repo_short: "apirepo", head_ref: "ci/PROJ-17979-x" }),
     ]);
     const { json, stdout } = env.run([], { text: false });
     const by = (name: string, wtp?: string) =>
       json.git.find((e: Json) => e.repo === name && (wtp ? e.worktree === wtp : !e.worktree));
 
     expect(by("cleanrepo").in_flight).toBe(false);
-    const p = by("payrepo");
+    const p = by("apirepo");
     expect(p).toMatchObject({ in_flight: true, ticket: "PROJ-17979", uncommitted: 1, unpushed: 1, pr: 77 });
     const l = by("lockrepo");
     expect(l).toMatchObject({ uncommitted: 0, lockfile_only: true, in_flight: false });
@@ -307,7 +307,7 @@ describe("git", () => {
     expect(stdout.length).toBeGreaterThan(0);
 
     const text = env.run([], { text: true }).stdout;
-    expect(text).toMatch(/payrepo \| ci\/PROJ-17979-x \| base=main \| ticket=PROJ-17979 \| uncommitted=1 \| unpushed=1 \| pr=#77/);
+    expect(text).toMatch(/apirepo \| ci\/PROJ-17979-x \| base=main \| ticket=PROJ-17979 \| uncommitted=1 \| unpushed=1 \| pr=#77/);
     expect(text).toMatch(/lockrepo/s);
     expect(text).toMatch(/clean: .*cleanrepo.*lockrepo/);
     expect(text).not.toMatch(/lockrepo \|/);
@@ -392,10 +392,10 @@ describe("rework round", () => {
 
 describe("crossref", () => {
   it("lists keys present in 2+ sources and omits single-source keys", () => {
-    const r = env.addRepo("payrepo", "main");
+    const r = env.addRepo("apirepo", "main");
     env.withRemote(r);
     git(r, "checkout", "-q", "-b", "ci/PROJ-17979-x");
-    env.writePrs([pr({ number: 5, repo_short: "payrepo", title: "PROJ-17979: t", head_ref: "ci/PROJ-17979-x" })]);
+    env.writePrs([pr({ number: 5, repo_short: "apirepo", title: "PROJ-17979: t", head_ref: "ci/PROJ-17979-x" })]);
     env.writeJira([issue("PROJ-17979", "In Review"), issue("ONLY-1", "In Progress")]);
     const { json } = env.run();
     expect(Object.keys(json.crossref)).toEqual(["PROJ-17979"]);
@@ -404,7 +404,7 @@ describe("crossref", () => {
     expect(x.prs[0].number).toBe(5);
     expect(x.branches[0].branch).toBe("ci/PROJ-17979-x");
     const text = env.run([], { text: true }).stdout;
-    expect(text).toMatch(/PROJ-17979: jira=In Review \(age 1d\) \| pr=#5 \(ready, ci=SUCCESS, review=none\) \| branch=payrepo:ci\/PROJ-17979-x/);
+    expect(text).toMatch(/PROJ-17979: jira=In Review \(age 1d\) \| pr=#5 \(ready, ci=SUCCESS, review=none\) \| branch=apirepo:ci\/PROJ-17979-x/);
     expect(text).not.toMatch(/ONLY-1:/);
   });
 });
