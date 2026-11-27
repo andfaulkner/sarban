@@ -29,6 +29,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 WORKSPACE="$(cd "$SCRIPT_DIR/../.." && pwd)"
 ENV_FILE="$WORKSPACE/.env"
 COWORKERS_FILE="$WORKSPACE/.claude/coworkers-common.md"
+OLD_SQUAD_FILE="$WORKSPACE/.claude/squad-members.md"
 TMP_DIR="$WORKSPACE/tmp"
 
 BOLD='\033[1m'
@@ -92,8 +93,8 @@ get_squad_name() {
     fi
 }
 
-# ── Parse coworkers-common.md into JSON ────────
-# Handles bare-name lists ("- Name") and the full format ("Name:\n  - Key: val")
+# ── Parse coworkers-common.md (or squad-members.md) into JSON ────────
+# Handles both old format ("- Name") and new format ("Name:\n  - Key: val")
 parse_file_to_json() {
     local file="$1"
     python3 - "$file" <<'PYEOF'
@@ -316,9 +317,20 @@ main() {
 
     # ── File lifecycle ────────────────────────────────────────────────
     local existing_json="{}"
+    local have_old=false
     local have_new=false
 
+    [[ -f "$OLD_SQUAD_FILE" ]] && have_old=true
     [[ -f "$COWORKERS_FILE" ]] && have_new=true
+
+    # Case: old file exists, new doesn't → auto-rename and populate
+    if $have_old && ! $have_new; then
+        info "Found squad-members.md — renaming to coworkers-common.md"
+        mv "$OLD_SQUAD_FILE" "$COWORKERS_FILE"
+        have_new=true
+        MODE="populate"
+        ok "Renamed squad-members.md → coworkers-common.md"
+    fi
 
     # Case: new file exists → prompt for action
     if $have_new && [[ -z "$MODE" ]]; then
