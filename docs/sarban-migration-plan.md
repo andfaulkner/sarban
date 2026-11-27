@@ -1042,3 +1042,26 @@ Notes for the next step:
 - `tests/migrate-repos/docker/migrate-repos.sh` is a copy of the script with the old Cloudbeds banner; the tests use it as a fixture.
 - `.claude/skills/commit/SKILL.md` was changed and committed outside this step (67fc82f); I did not touch it.
 - Commits carry no Co-Authored-By trailer, per `.claude/rules/no-co-authored-by.md`.
+
+## Status — 2026-11-27 — step 8: genericize agents and skills (Steps 51–59)
+
+Done: all 13 agent files, `.claude/agent-sources.md` and 20 skill files now describe a generic polyrepo ecosystem. Agents read `.claude/repo-details.md` and `.claude/integration-map/` instead of naming repos, ports or paths.
+
+Commits (branch `migrate-off-cb`):
+- 7a36959 Steps 51–54 (agents): rewrote every agent. `integration-finder.md` keeps its three-subagent scan but discovers packages, federation, Docker services and API URLs from the repos on disk (no `mfd-*` defaults, no `@cloudbeds` package map). `security-auditor` lost the PCI wording. `agent-sources.md` notes now say "generic polyrepo".
+- 4955293 Steps 55–59 (skills, plus the mirrored `.devin/skills` copies of dispatch-comment-fix, fix-pr-loop, review-pr-and-fix-loop):
+  - `claude-expertise`: Part 11 (about `payment-sdk-workspaces`) replaced with a short description of this workspace's agents, skills and rules.
+  - `create-pr`, `create-chain`, `git-worktrees`, `jira-comment`, `implement-ticket`, `what-next`, standup skills, `slack-catchup`, `rename-job`, `pinchtab`: example repos, ticket keys, URLs and Slack IDs are now placeholders (`PROJ-123`, `my-frontend`, `<workspace>.slack.com`, `{MY_USER_ID}` from `.env`'s `slack_user_id`).
+  - `review-pr`: "Andrew's voice" became "the user's voice"; the style rules stay as editable defaults. `cb:review` became the `code-review` skill.
+  - `post-pr-to-channel`: channel list, team ID and requester ID are no longer in the skill. They come from the post script's config, `.env` and `.claude/coworkers-common.md`.
+  - `./cb` → `./sb` and `cb-mfe:add-mfe-translations` → "the repo's translation workflow" in fix-pr-checks, fix-pr-loop, review-pr-and-fix-loop, dispatch-comment-fix, implement-ticket (Phase 3 had missed these).
+  - `my-github-prs`, `my-jira-tickets`, `repo-expert`: nothing Cloudbeds-specific beyond one "22 repo skills" phrase in repo-expert.
+
+Verified: grep of every touched agent and skill file for cloudbeds, mfd, PCI, PAYM, folio, Andrew, `cb`/`./cb`/`cb:`, payment-sdk, psw, BENG and the Slack/Jira IDs returns only generic words (Symfony/Laravel/Redshift in lists, "payments" in a critical-files list). Every SKILL.md still starts with frontmatter. I could not run the skills; this is a text review only.
+
+Notes for the next step:
+- Bash cannot write under `.claude/skills` (sandbox deny); all skill edits went through the Edit tool.
+- Skill scripts still hardcode Cloudbeds values and were out of scope (SKILL.md only): `slack-catchup/scripts/process-slack-data.sh` (`MY_USER_ID`, `cloudbeds.slack.com`), `scripts/post-pr-to-channel.{sh,mjs}` (channels, IDs; Step 67), `jira-comment` scripts, `scripts/work-tracker/sync-jira.sh` and `sb-agents-jira.py` (Jira domain). `slack-catchup` SKILL.md now says to use `slack_user_id`, so the script must read it too.
+- Still Cloudbeds: `glossary-add` and `glossary-search` skills (Step 60), `curses-tui` still names `cb-agents-*` files and `CB_AGENTS_*` (Steps 20–23, 70 should cover; it was not in the Phase 3 sweep), `.claude/agent-categories.txt` (Step 66), `.claude/settings.json` (Step 61, left modified by someone else and not committed here).
+- `.claude/skills/commit/SKILL.md` mentions `ABC-123` style only; fine.
+- No Co-Authored-By trailers, per `.claude/rules/no-co-authored-by.md`.
