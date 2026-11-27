@@ -84,7 +84,7 @@ and the `slack:` row that spells out the queries to run.
 ### 2. Slack (default and `full`)
 
 Skip when `quick` or a focus arg. Three `slack_search_public_and_private`
-calls (four in `full`), all in this message, each `limit: 20`, `response_format: "concise"`,
+calls, all in this message, each `limit: 20`, `response_format: "concise"`,
 `sort: "timestamp"`, `sort_dir: "desc"`. `ID` is the `slack_user_id` from the
 `identity:` line — **user IDs only; display-name queries silently return zero
 results.** `after:` is `now − 7 days` → use the date portion of the `now:` line
@@ -96,7 +96,6 @@ minus 7 as `YYYY-MM-DD`; if `slack_user_id` is empty, mark the Slack row ❌
 | 1 | `<@ID>` | — | @-mentions in channels |
 | 2 | `to:<@ID>` | — | messages addressed to the user |
 | 3 | `to:<@ID>` | `channel_types: "im,mpim"` | DMs / group DMs |
-| 4 | `"required training" OR "compliance training"` | `after: now − 14d` | HR / training reminders (`full` only; adjust the terms to your HR tooling) |
 
 Skip messages whose sender is `ID`. For each other message decide: actionable
 (question, request, review ask, "can you…", unanswered DM) vs FYI. Pull a
@@ -208,7 +207,6 @@ sections from the script blocks; do not re-derive, re-sort or drop lines.
 ### Since last run                       ← === Snapshot Delta ===: new (N) / cleared (N) / carried ≥3 runs
 ### Housekeeping
 - Jira hygiene from the Stale section; branches with no PR; drafts > 7d
-- HR / training reminder only if query 4 (full) returned one
 - Load note (see 2d)
 ```
 
@@ -224,7 +222,7 @@ Priority order:
    `ci-failing` / `conflicts`. These lead even when nothing is urgent.
 2. Hard time pressure — demo/present within 24h, a review request older than
    3 days, a Slack ask that blocks a teammate, `verify-stage` tickets (a
-   release train is waiting on them).
+   release may be waiting on them).
 3. High value, low effort — own PRs flagged `approved` (merge), quick Slack
    replies, `verify-prod` checks.
 4. Carried-over items with `runs ≥ 3` get a `[carried N runs]` tag and move up
@@ -276,12 +274,14 @@ Suggested Next list, the load note. Finish the reply with the saved path.
 3. **No per-PR API loops.** PR state comes from the cache; if it is stale the
    script refreshes it once. Do not run `gh pr view` per PR — the GitHub quota
    is shared.
-4. **Jira buckets are the script's.** `Staged` / `Staging` mean the assignee
-   must verify in staging; `Deployed` means verify in prod. Do not file them under
+4. **Jira buckets are the script's.** They come from `STATUS_BUCKETS` in
+   `scripts/what-next.py` (an example map; edit it to match your Jira
+   workflow). By default `Staged` / `Staging` mean the assignee must verify in
+   staging and `Deployed` means verify in prod. Do not file them under
    "waiting on someone else".
 5. **Missing sources are visible** in the status table and noted in the file.
 6. **Nothing fabricated.** Every item traces to a script line, an MCP result,
-   or a Calendar event. No HR/training item without a matching Slack message.
+   or a Calendar event.
 7. **Sensitive content** (HR topics, compensation, customer PII, security
    incidents) stays out of the saved file; mention only "1 sensitive Slack
    thread omitted" in the terminal.

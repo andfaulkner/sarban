@@ -96,10 +96,10 @@ pinchtab snap --interactive --max-tokens 2000
 # Read console errors after page load
 pinchtab console --level error
 
-# Check which scripts load (for example micro-frontend remote entries, local vs CDN)
-pinchtab eval 'JSON.stringify(Array.from(document.querySelectorAll("script[src]")).map(s=>s.src).filter(s=>s.includes("remoteEntry")))'
+# Check which scripts load (for example local vs CDN)
+pinchtab eval 'JSON.stringify(Array.from(document.querySelectorAll("script[src]")).map(s=>s.src))'
 
-# Inspect cookies (for example an override cookie that points the page at a local build)
+# Inspect cookies
 pinchtab eval 'document.cookie.split(";").join("\\n")'
 ```
 
