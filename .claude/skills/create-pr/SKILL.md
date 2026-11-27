@@ -22,9 +22,11 @@ Create a pull request from the current branch.
 1. **Check branch status and analyze changes** (run in parallel where possible)
    - `git status` — ensure all changes are committed; if on main, inform the user and stop
    - `git rev-parse --abbrev-ref HEAD` — get current branch name
-   - `git log main..HEAD --oneline` — commits in this branch
-   - `git diff main...HEAD --stat` — changed files summary
-   - `git diff main...HEAD` — detailed changes (read selectively if large)
+   - `git log <base>..HEAD --oneline` — commits in this branch
+   - `git diff <base>...HEAD --stat` — changed files summary
+   - `git diff <base>...HEAD` — detailed changes (read selectively if large)
+
+   `<base>` is the repo's base branch from `.claude/base-branches.txt` (`main` if it has no entry).
 
 2. **Push if needed**
    - Run `git push origin <current_branch_name>` (safe; no-ops if already up to date)
@@ -51,7 +53,7 @@ Create a pull request from the current branch.
 
 4. **Create the PR**
    ```
-   gh pr create --title "<title>" --body "<body>" --base main
+   gh pr create --title "<title>" --body "<body>" --base <base>
    ```
 
 5. **Output the PR URL.**
