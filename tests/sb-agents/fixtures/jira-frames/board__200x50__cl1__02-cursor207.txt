@@ -47,4 +47,4 @@
     PROJ-401   In review item 1: ledger totals                                                                                                   Critical    Jane          13d     1d
     PROJ-402   In review item 2: ledger totals                                                                                                 ✹ Major       Jane          13d     1d
     PROJ-403   In review item 3: ledger totals                                                                                                   Standard    Jane          13d     1d
- Enter=view  s=status  a=assign  n=implement  /=filter  F=presets  .=actions  Space=select  o=browser  c=current  t=pin  e=expand  r=sync  q=quit  ?=help
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=presets  .=actions  Space=select  o=browser  !=active  c=current  t=pin  e=expand  r=sync  q=quit  ?=help

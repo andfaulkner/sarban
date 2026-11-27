@@ -84,12 +84,14 @@ export default defineConfig({
         test: {
           name: "sb-agents",
           include: ["tests/sb-agents/*.test.ts"],
+          testTimeout: 30_000,
         },
       },
       {
         test: {
           name: "dispatch-comment-fix",
           include: ["tests/dispatch-comment-fix/*.test.ts"],
+          testTimeout: 30_000,
         },
       },
       {

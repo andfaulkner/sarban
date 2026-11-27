@@ -37,4 +37,4 @@
     PROJ-215   In-progress item 15: webhook retry handling                                  !!     2h
                Critical · Jane Doe · filed 13d ago · PROJ 2026-20
     PROJ-216   In-progress item 16: webhook retry handling                                ↳ !      7h
- Enter=view  s=status  a=assign  n=implement  /=filter  F=presets  .=actions  Space=select  o=browser  c=current  ?=help
+ Enter=view  s=status  a=assign  n=implement  /=filter  F=presets  .=actions  Space=select  o=browser  !=active  ?=help

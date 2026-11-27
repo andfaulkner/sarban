@@ -188,7 +188,7 @@ class ManualSortTests(unittest.TestCase):
     @staticmethod
     def e(jid, created, **kw):
         return {
-            "id": jid, "created": created, "current": False, "pinned": False,
+            "id": jid, "created": created, "active": False, "current": False, "pinned": False,
             "state": "done", **kw,
         }
 
