@@ -154,6 +154,7 @@ ROW_JOBGROUP_MEMBER = "jobgroup_member"
 ROW_SEPARATOR = "separator"
 ROW_JOB_PR = "job_pr"
 ROW_QUEUED = "queued"
+ROW_QUEUE_HEADER = "queue_header"
 QUEUED_GLYPH = "↳"
 JOB_ROW_KINDS = (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER)
 KEY_MOVE_UP = curses.KEY_MAX + 1
@@ -2850,7 +2851,7 @@ def prepare_rows(
     expanded_job_prs=None, pr_titles=None, activity_map=None,
     collapsed_pr_groups=None, collapsed_sections=None, pr_by_url=None,
     jira_keys=None, cluster_groups=True, manual_order=None, name_display="name",
-    queue=None,
+    queue=None, collapsed_queues=None, queue_names=None,
 ):
     """Build display rows from raw job data."""
     folded_groups = groups if cluster_groups else None
@@ -2897,7 +2898,12 @@ def prepare_rows(
         rows, expanded_job_prs or (), pr_titles, pr_by_url, pr_abbrevs
     )
     return apply_name_display(
-        attach_queued_rows(rows, queue, {j["_id"] for j in jobs}), name_display
+        attach_queued_rows(
+            rows, queue, {j["_id"] for j in jobs},
+            collapsed_queues=collapsed_queues or set(),
+            queue_names=queue_names,
+        ),
+        name_display,
     )
 
 
@@ -2978,10 +2984,52 @@ def queued_row(entry, parent=None, indent=0, orphan=False):
     }
 
 
-def attach_queued_rows(rows, queue, known_ids=()):
+def _queue_header_row(parent_id, entries, parent=None, collapsed_queues=(),
+                      queue_names=None):
+    """Build a collapsible accordion header for the queue under *parent_id*."""
+    parent_indent = (parent.get("indent") or 0) if parent else 0
+    expanded = parent_id not in collapsed_queues
+    first_name = entries[0].get("name", "") if entries else ""
+    custom_name = (queue_names or {}).get(parent_id, "")
+    name = custom_name or first_name or "Queue"
+    return {
+        "kind": ROW_QUEUE_HEADER,
+        "id": f"queuehdr:{parent_id}",
+        "parent_id": parent_id,
+        "name": name,
+        "queue_count": len(entries),
+        "expanded": expanded,
+        "selectable": True,
+        "indent": parent_indent,
+        "state": "",
+        "date_display": "",
+        "age": "", "run": "", "mem": "",
+        "category": "", "pinned": False, "current": False,
+        "group_name": "", "prs": [],
+    }
+
+
+def _collect_queue_entries(parent_id, by_after, seen_collector):
+    """Gather all entries in a queue chain starting from parent_id, in order."""
+    entries = []
+    pending = list(by_after.get(parent_id, []))
+    while pending:
+        entry = pending.pop(0)
+        if entry["id"] in seen_collector:
+            continue
+        seen_collector.add(entry["id"])
+        entries.append(entry)
+        pending.extend(by_after.get(f"queued:{entry['id']}", []))
+    return entries
+
+
+def attach_queued_rows(rows, queue, known_ids=(), collapsed_queues=(),
+                       queue_names=None):
     """Put each queued row under the job it waits on (after that job's PR
     rows).  Queues are flat: every queued entry in a chain sits at the same
     indent level (one deeper than the root job), rendered sequentially.
+    A collapsible queue header sits above the queued rows; when collapsed
+    the queued rows are hidden.
     Entries whose parent was never emitted are appended as orphans, unless
     the parent is a loaded job that is just hidden (collapsed chain, filter)."""
     if not queue:
@@ -2992,17 +3040,21 @@ def attach_queued_rows(rows, queue, known_ids=()):
     seen = set()
     out = []
 
-    def emit_flat(root_parent, entries, orphan=False):
-        """Emit all queued entries under *root_parent* at the same indent."""
-        pending = list(entries)
-        while pending:
-            entry = pending.pop(0)
-            if entry["id"] in seen:
-                continue
-            seen.add(entry["id"])
-            row = queued_row(entry, root_parent, orphan=orphan)
-            out.append(row)
-            pending.extend(by_after.get(row["id"], []))
+    def emit_queue(root_parent, entries, orphan=False):
+        """Emit a queue header + queued entries under *root_parent*."""
+        parent_id = root_parent["id"] if root_parent else "orphan"
+        all_entries = _collect_queue_entries(parent_id, by_after, seen)
+        if not all_entries:
+            return
+        header = _queue_header_row(
+            parent_id, all_entries, root_parent,
+            collapsed_queues, queue_names,
+        )
+        out.append(header)
+        if header["expanded"]:
+            for entry in all_entries:
+                row = queued_row(entry, root_parent, orphan=orphan)
+                out.append(row)
 
     i = 0
     while i < len(rows):
@@ -3015,7 +3067,8 @@ def attach_queued_rows(rows, queue, known_ids=()):
                and rows[i].get("job_id") == row["id"]):
             out.append(rows[i])
             i += 1
-        emit_flat(row, by_after.get(row["id"], []))
+        if row["id"] in by_after:
+            emit_queue(row, by_after.get(row["id"], []))
     queued_ids = {e["id"] for e in queue}
     for entry in queue:
         after = entry["after"][0]
@@ -3025,8 +3078,24 @@ def attach_queued_rows(rows, queue, known_ids=()):
             continue
         seen.add(entry["id"])
         row = queued_row(entry, orphan=True)
-        out.append(row)
-        emit_flat(row, by_after.get(row["id"], []), orphan=True)
+        orphan_entries = _collect_queue_entries(row["id"], by_after, seen)
+        if orphan_entries:
+            header = _queue_header_row(
+                after, [entry] + orphan_entries, None,
+                collapsed_queues, queue_names,
+            )
+            out.append(header)
+            if header["expanded"]:
+                out.append(row)
+                for oe in orphan_entries:
+                    out.append(queued_row(oe, orphan=True))
+        else:
+            header = _queue_header_row(
+                after, [entry], None, collapsed_queues, queue_names,
+            )
+            out.append(header)
+            if header["expanded"]:
+                out.append(row)
     return out
 
 
@@ -3062,7 +3131,9 @@ def _insert_tier_separators(rows):
     for row in rows:
         if row["kind"] == ROW_SEPARATOR:
             continue
-        if row["kind"] in (ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER) or row.get("indent"):
+        if (row["kind"] in (ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER, ROW_QUEUED,
+                           ROW_QUEUE_HEADER, ROW_JOB_PR)
+                or row.get("indent")):
             result.append(row)
             continue
         if row.get("active"):
@@ -4184,6 +4255,11 @@ def format_row_plain(row, max_name=55, hidden=None, show_group=False):
         icon_part = icon_cell_for_row(row) if icon_visible else ""
         nest = "    " * (row.get("indent") or 0)
         return f"{done_cell(row, hidden)}{icon_part}{nest}{tier_glyph(row, hidden)} {arrow} {JOBGROUP_HEADER_GLYPH} {_jobgroup_header_text(row)}"
+    if row["kind"] == ROW_QUEUE_HEADER:
+        arrow = "▾" if row.get("expanded") else "▸"
+        indent = _queue_indent((row.get("indent", 0)) + 1)
+        count = row.get("queue_count", 0)
+        return f"{indent}{arrow} {row.get('name', 'Queue')} ({count} queued)"
     if row["kind"] == ROW_QUEUED:
         return "".join(queued_row_parts(row, 120)).rstrip()
     if row["kind"] == ROW_JOB_PR:
@@ -4697,6 +4773,40 @@ def _save_collapsed_sections(ids):
     prefs["collapsed_sections"] = sorted(ids)
     prefs.pop("collapsed_date_groups", None)
     _save_dash_prefs(prefs)
+
+
+def _load_collapsed_queues(prefs=None):
+    """Parent job ids whose queue accordion is collapsed (queues default to
+    expanded, so the pref records the collapsed ones)."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("collapsed_queues", [])
+    if not isinstance(stored, list):
+        return set()
+    return {s for s in stored if isinstance(s, str)}
+
+
+def _save_collapsed_queues(ids):
+    prefs = _load_dash_prefs()
+    prefs["collapsed_queues"] = sorted(ids)
+    _save_dash_prefs(prefs)
+
+
+def _load_queue_names(prefs=None):
+    """Custom names for queues, keyed by parent job id."""
+    if prefs is None:
+        prefs = _load_dash_prefs()
+    stored = prefs.get("queue_names", {})
+    if not isinstance(stored, dict):
+        return {}
+    return {k: v for k, v in stored.items() if isinstance(k, str) and isinstance(v, str)}
+
+
+def _save_queue_names(names):
+    prefs = _load_dash_prefs()
+    prefs["queue_names"] = names
+    _save_dash_prefs(prefs)
+
 
 COLOR_CHOICES = OrderedDict([
     ("green", C_GREEN),
@@ -7128,9 +7238,15 @@ def chain_node_line(node):
     return f"  {'  ' * node['depth']}{glyph} {node['state']:8s} {devin}{node['label']}{model}{tail}"
 
 
+def _queue_indent(indent):
+    """Prefix spaces for queued rows and queue headers: parent indent + 1 space."""
+    parent_indent = max(0, (indent or 0) - 1)
+    return "    " * parent_indent + " "
+
+
 def queued_row_parts(row, width):
     """(prefix, state_text, label, tail) for a job queued behind another."""
-    prefix = "    " * (row.get("indent") or 0) + "     " + QUEUED_GLYPH + " "
+    prefix = _queue_indent(row.get("indent") or 0) + QUEUED_GLYPH + " "
     state_text = f"{row['state']:8s} "
     label = (DEVIN_GLYPH + " " if row.get("backend") == "devin" else "") + row["name"]
     if row.get("error"):
@@ -8364,6 +8480,11 @@ def job_action_entries(row, n_selected):
             ("Unlink PR from job", "L", "_action_link_pr", ()),
             ("Collapse back to the job", "←", "_collapse_chain_at_cursor", ()),
         ]
+    if kind == ROW_QUEUE_HEADER:
+        return [
+            ("Expand / collapse", "Enter / e", "_toggle_expand", ()),
+            ("Rename queue…", "Ctrl-R", "_action_rename_queue", ()),
+        ]
     if kind == ROW_QUEUED:
         return [
             ("Launch now (skip the wait)", "Enter", "_enter_job", ()),
@@ -8639,6 +8760,8 @@ def hollow_cursor_x(row, hidden):
         return 3                   # "     ├ " (never indented)
     if kind in (ROW_QUEUED, ROW_JOB_PR):
         return indent + 3          # inside the blank run before ├ / ↳
+    if kind == ROW_QUEUE_HEADER:
+        return 0                   # leftmost cell
     if kind == ROW_GROUP_HEADER:
         return lead + 1            # between the lead and the section name
     if kind == ROW_PR:
@@ -9079,6 +9202,8 @@ class Dashboard:
         self.expanded_groups = _load_expanded_groups()
         self.collapsed_pr_groups = _load_collapsed_pr_groups()
         self.collapsed_sections = _load_collapsed_sections()
+        self.collapsed_queues = _load_collapsed_queues()
+        self.queue_names = _load_queue_names()
         self.groups = []
         self.order = []
         self.flash_msg = ""
@@ -12970,6 +13095,8 @@ class Dashboard:
                 manual_order=self.order,
                 name_display=self.name_display,
                 queue=self._scoped_queue(),
+                collapsed_queues=getattr(self, "collapsed_queues", set()),
+                queue_names=getattr(self, "queue_names", {}),
             )
         self._settle_cursor()
         self._clamp_scroll()
@@ -14720,6 +14847,9 @@ class Dashboard:
         if row["kind"] == ROW_JOBGROUP_HEADER:
             self._toggle_group(row["group_id"])
             return
+        if row["kind"] == ROW_QUEUE_HEADER:
+            self._toggle_queue(row["parent_id"])
+            return
         if row["kind"] in JOB_ROW_KINDS:
             self._toggle_job_prs(row)
             return
@@ -14750,6 +14880,31 @@ class Dashboard:
                 break
         self._clamp_scroll()
 
+    def _toggle_queue(self, parent_id):
+        if parent_id in self.collapsed_queues:
+            self.collapsed_queues.discard(parent_id)
+        else:
+            self.collapsed_queues.add(parent_id)
+        self._persist_collapsed_queues()
+        self._rebuild_rows()
+
+    def _collapse_queue(self, parent_id):
+        if parent_id not in self.collapsed_queues:
+            self.collapsed_queues.add(parent_id)
+            self._persist_collapsed_queues()
+            self._rebuild_rows()
+            for i, r in enumerate(self.rows):
+                if r["kind"] == ROW_QUEUE_HEADER and r.get("parent_id") == parent_id:
+                    self.cursor = i
+                    break
+            self._clamp_scroll()
+
+    def _persist_collapsed_queues(self):
+        try:
+            _save_collapsed_queues(self.collapsed_queues)
+        except OSError:
+            pass
+
     def _collapse_chain_at_cursor(self):
         """←: collapse an expanded chain (never expands one). On a chain
         step, collapses its parent chain and jumps the cursor to the
@@ -14758,7 +14913,18 @@ class Dashboard:
             return
         row = self.rows[self.cursor]
         if row["kind"] == ROW_QUEUED:
-            self._select_by_id(row["after_primary"])
+            parent_id = row["after_primary"]
+            # Jump to queue header if it exists
+            for i, r in enumerate(self.rows):
+                if r["kind"] == ROW_QUEUE_HEADER and r.get("parent_id") == parent_id:
+                    self._collapse_queue(parent_id)
+                    return
+            self._select_by_id(parent_id)
+        elif row["kind"] == ROW_QUEUE_HEADER:
+            if row.get("expanded"):
+                self._collapse_queue(row["parent_id"])
+            else:
+                self._select_by_id(row["parent_id"])
         elif row["kind"] == ROW_JOB_PR:
             self._set_job_prs_expanded(row["job_id"], False)
         elif row["kind"] in JOB_ROW_KINDS and row.get("prs_expanded"):
@@ -14865,7 +15031,8 @@ class Dashboard:
         if is_pending_id(row["id"]):
             self.flash_msg = PENDING_ROW_MSG
             return
-        if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER, ROW_GROUP_HEADER):
+        if row["kind"] in (ROW_CHAIN_HEADER, ROW_JOBGROUP_HEADER, ROW_GROUP_HEADER,
+                           ROW_QUEUE_HEADER):
             self._toggle_expand()
         elif row["kind"] in (ROW_JOB, ROW_CHAIN_STEP, ROW_JOBGROUP_MEMBER):
             self._open_in_claude(row)
@@ -14974,6 +15141,24 @@ class Dashboard:
             else "Already last in the queue"
         )
         return False
+
+    def _action_rename_queue(self):
+        row = self.rows[self.cursor] if self.rows else None
+        if not row or row.get("kind") != ROW_QUEUE_HEADER:
+            self.flash_msg = "Move to a queue header first"
+            return
+        parent_id = row["parent_id"]
+        current = self.queue_names.get(parent_id, row.get("name", ""))
+        new_name = self._input_prompt("Rename queue", initial=current)
+        if not new_name or not new_name.strip():
+            return
+        self.queue_names[parent_id] = new_name.strip()
+        try:
+            _save_queue_names(self.queue_names)
+        except OSError:
+            pass
+        self._rebuild_rows()
+        self.flash_msg = f"Queue renamed → {new_name.strip()[:50]}"
 
     def _queued_rename(self, qid, current):
         new_name = self._input_prompt("Rename queued job", initial=current)
@@ -16412,6 +16597,21 @@ class Dashboard:
                     y, x0, f"[{text}]",
                     base | curses.color_pair(C_CYAN) | curses.A_BOLD,
                 )
+            return
+
+        if kind == ROW_QUEUE_HEADER:
+            expanded = row.get("expanded")
+            arrow = "▾" if expanded else "▸"
+            indent = _queue_indent(row.get("indent", 0) + 1)
+            count = row.get("queue_count", 0)
+            count_text = f" ({count} queued)" if count else ""
+            name = row.get("name", "Queue")
+            text = f"{indent}{arrow} {fit_cells(name, max(10, w - len(indent) - 2 - len(count_text)))}{count_text}"
+            base = curses.A_REVERSE if is_cursor else 0
+            attr = base | curses.A_DIM
+            if expanded:
+                attr = base | curses.color_pair(C_DIM)
+            self._safe_addstr(y, 0, text[:w], attr)
             return
 
         if kind == ROW_QUEUED:
@@ -19969,6 +20169,9 @@ class Dashboard:
         if not self.rows:
             return
         row = self.rows[self.cursor]
+        if row.get("kind") == ROW_QUEUE_HEADER:
+            self._action_rename_queue()
+            return
         if row.get("kind") == ROW_JOBGROUP_HEADER:
             self._rename_group(row)
             return
