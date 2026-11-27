@@ -64,8 +64,10 @@ JIRA_MODAL_SKIP = frozenset(
     {"issuetype", "comment", "attachment", "issuelinks", "timetracking", "worklog"}
 )
 
-# Default custom field ids for the Jira site: Flagged = multicheckboxes ("Impediment"),
-# Sprint = gh-sprint, Feature Flag = text. Overridable in the columns file.
+# EXAMPLE custom field ids, not universal: Jira assigns these per site, so yours
+# will differ. Set the real ids for Flagged (multicheckboxes "Impediment"), Sprint
+# (gh-sprint) and Feature Flag (text) in the columns file; these are only the
+# fallback when it names none.
 FIELD_IDS_DEFAULT = {
     "flagged": "customfield_10100",
     "sprint": "customfield_10105",

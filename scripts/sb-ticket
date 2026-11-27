@@ -6,7 +6,7 @@
 # switch context atomically instead of manually checking out N branches.
 #
 # Usage:
-#   sb-ticket create <TICKET> [--repos r1,r2,...] [--branch-prefix feat|fix|defect]
+#   sb-ticket create <TICKET> [--repos r1,r2,...] [--prefix feat|fix]
 #   sb-ticket switch <TICKET>
 #   sb-ticket status [TICKET]
 #   sb-ticket list
@@ -22,6 +22,7 @@ CLAUDE_DIR="$WORKSPACE/.claude"
 TICKETS_FILE="$CLAUDE_DIR/tickets.json"
 BASE_BRANCHES_FILE="$CLAUDE_DIR/base-branches.txt"
 SELECTED_REPOS_FILE="$CLAUDE_DIR/selected-repos.txt"
+SELECTED_REPO_PATHS_FILE="$CLAUDE_DIR/selected-repo-paths.txt"
 ONELINERS_FILE="$CLAUDE_DIR/repo-oneliners.txt"
 ENV_FILE="$WORKSPACE/.env"
 
@@ -51,13 +52,26 @@ get_base_branch() {
   fi
 }
 
+# Resolve a repo name to its path. Repos from REPO_SOURCES=external live
+# outside repos/, so look in selected-repo-paths.txt first (awk, not a bash 4
+# associative array, so this works under macOS's bash 3.2).
+repo_path() {
+  local p=""
+  if [[ -f "$SELECTED_REPO_PATHS_FILE" ]]; then
+    p=$(awk -F'\t' -v r="$1" '$1 == r {print $2; exit}' "$SELECTED_REPO_PATHS_FILE")
+  fi
+  echo "${p:-$REPOS_DIR/$1}"
+}
+
 repo_exists() {
-  [[ -d "$REPOS_DIR/$1/.git" ]] || [[ -f "$REPOS_DIR/$1/.git" ]]
+  local p
+  p="$(repo_path "$1")"
+  [[ -d "$p/.git" ]] || [[ -f "$p/.git" ]]
 }
 
 run_in_repo() {
   local repo="$1"; shift
-  git -C "$REPOS_DIR/$repo" "$@" 2>/dev/null
+  git -C "$(repo_path "$repo")" "$@" 2>/dev/null
 }
 
 get_current_branch() {
@@ -140,7 +154,7 @@ cmd_create() {
     esac
   done
 
-  [[ -z "$ticket" ]] && die "Usage: sb-ticket create <TICKET> [--repos r1,r2,...] [--prefix feat|fix|defect]"
+  [[ -z "$ticket" ]] && die "Usage: sb-ticket create <TICKET> [--repos r1,r2,...] [--prefix feat|fix]"
 
   ticket=$(echo "$ticket" | tr '[:lower:]' '[:upper:]')
 
@@ -160,7 +174,7 @@ cmd_create() {
 
   if [[ -n "$JIRA_TYPE" && "$prefix" == "feat" ]]; then
     case "$JIRA_TYPE" in
-      Bug|Defect|Sub-defect) prefix="fix" ;;
+      Bug|Sub-bug) prefix="fix" ;;
       Story|Task|Sub-task|Improvement) prefix="feat" ;;
     esac
   fi
@@ -176,33 +190,14 @@ cmd_create() {
     discovery_method="explicit"
   fi
 
-  # 2. Work-tracker state.json (has repo mappings from prior branch scanning)
-  if [[ ${#repos[@]} -eq 0 ]]; then
-    local tracker="$CLAUDE_DIR/work-tracker/state.json"
-    if [[ -f "$tracker" ]]; then
-      local tracker_repos
-      tracker_repos=$(python3 -c "
-import json
-data = json.load(open('$tracker'))
-t = data.get('tickets', {}).get('$ticket', {})
-repos = list(t.get('repos', {}).keys())
-print(','.join(repos))
-" 2>/dev/null)
-      if [[ -n "$tracker_repos" ]]; then
-        IFS=',' read -ra repos <<< "$tracker_repos"
-        discovery_method="work-tracker"
-      fi
-    fi
-  fi
-
-  # 3. Scan for existing branches matching this ticket across all selected repos
+  # 2. Scan for existing branches matching this ticket across all selected repos
   if [[ ${#repos[@]} -eq 0 && -f "$SELECTED_REPOS_FILE" ]]; then
     local ticket_lower
     ticket_lower=$(echo "$ticket" | tr '[:upper:]' '[:lower:]')
     while IFS= read -r repo; do
       repo_exists "$repo" || continue
       local branch_hit
-      branch_hit=$(git -C "$REPOS_DIR/$repo" branch -a 2>/dev/null \
+      branch_hit=$(git -C "$(repo_path "$repo")" branch -a 2>/dev/null \
         | grep -i "$ticket" | head -1 | sed 's/^[ *]*//' | sed 's|^remotes/origin/||' || true)
       if [[ -n "$branch_hit" ]]; then
         repos+=("$repo")
@@ -211,7 +206,7 @@ print(','.join(repos))
     [[ ${#repos[@]} -gt 0 ]] && discovery_method="existing-branches"
   fi
 
-  # 4. Keyword-match Jira summary against repo descriptions
+  # 3. Keyword-match Jira summary against repo descriptions
   if [[ ${#repos[@]} -eq 0 && -n "$jira_summary" ]]; then
     echo -e "  ${DIM}Jira: $jira_summary${RESET}"
     echo ""
@@ -237,7 +232,7 @@ print(','.join(repos))
     [[ ${#repos[@]} -gt 0 ]] && discovery_method="jira-keywords"
   fi
 
-  # 5. Interactive fallback
+  # 4. Interactive fallback
   if [[ ${#repos[@]} -eq 0 ]]; then
     echo -e "${YELLOW}Could not auto-detect repos for $ticket.${RESET}"
     echo -e "${DIM}Enter repo names separated by spaces (or 'list' to see available):${RESET}"
@@ -293,7 +288,7 @@ print(','.join(repos))
   for repo in "${repos[@]}"; do
     local base
     base=$(get_base_branch "$repo")
-    base="${base:-dev}"
+    base="${base:-main}"
 
     local branch_name="${prefix}/${ticket}"
 
@@ -618,7 +613,7 @@ for repo, info in t['repos'].items():
 
       if [[ "$current" == "$branch" ]]; then
         # Switch to base branch first
-        run_in_repo "$repo" checkout "$base" &>/dev/null || run_in_repo "$repo" checkout "dev" &>/dev/null || true
+        run_in_repo "$repo" checkout "$base" &>/dev/null || true
       fi
 
       if run_in_repo "$repo" branch -D "$branch" &>/dev/null; then
@@ -651,9 +646,9 @@ if data.get('activeTicket') == '$ticket':
 cmd_help() {
   echo -e "${BOLD}sb-ticket${RESET} — Ticket-aware branch management"
   echo ""
-  echo -e "  ${CYAN}create${RESET} <TICKET> [--repos r1,r2,...] [--prefix feat|fix|defect]"
+  echo -e "  ${CYAN}create${RESET} <TICKET> [--repos r1,r2,...] [--prefix feat|fix]"
   echo "      Track a ticket, create branches in specified repos."
-  echo "      Without --repos, attempts to discover from work-tracker state.json."
+  echo "      Without --repos, finds repos by existing branches, then by Jira summary keywords."
   echo ""
   echo -e "  ${CYAN}switch${RESET} <TICKET>"
   echo "      Checkout all branches for a ticket. Auto-stashes dirty repos."

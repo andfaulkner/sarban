@@ -21,6 +21,8 @@ LOCKFILES = {"package-lock.json", "yarn.lock", "pnpm-lock.yaml", "composer.lock"
 SNAPSHOT_KEEP = 30
 SNAPSHOT_GLOB = "what-next-items-*.json"
 
+# EXAMPLE map from Jira status names to buckets. Status names are per site, so
+# edit this to match your workflow; unknown statuses fall into "other".
 STATUS_BUCKETS = {
     "In Progress": "in-progress",
     "Staged": "verify-stage",
@@ -210,7 +212,7 @@ def gather_git(root, selected, paths, bases):
         repo_path = Path(paths.get(name) or root / "repos" / name)
         if not repo_path.is_dir():
             continue
-        base = bases.get(name, "dev")
+        base = bases.get(name, "main")
         main = scan_checkout(repo_path, name, base)
         if main is None:
             info(f"skipping {name}: not a git checkout")
