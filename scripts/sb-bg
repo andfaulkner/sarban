@@ -5,7 +5,7 @@
 #   sb bg [--devin] <CATEGORY> "<name>" <prompt…>
 #
 # Validates CATEGORY against .claude/agent-categories.txt (or accepts Jira
-# keys like PAYM-12345), launches claude --bg --name "[CAT] name",
+# keys like PROJ-12345), launches claude --bg --name "[CAT] name",
 # captures the new job id, and tags it in the sidecar immediately.
 # With --devin, runs a detached `devin -p` (bypass mode) instead, logging to tmp/, and
 # records "[CAT] name" as the session's display name once it appears.
@@ -41,7 +41,7 @@ usage() {
   echo -e "         ./sb bg [--devin] <CATEGORY> \"<name>\" --file <path>"
   echo ""
   echo "  CATEGORY must be a registered category (see .claude/agent-categories.txt)"
-  echo "  or a Jira issue key (e.g. PAYM-12345)."
+  echo "  or a Jira issue key (e.g. PROJ-12345)."
   echo ""
   echo -e "  ${BOLD}Options${RESET}"
   echo "    --devin      Run as a detached Devin session (devin -p) in bypass mode
@@ -51,9 +51,9 @@ usage() {
   echo "    -h, --help   Show this help"
   echo ""
   echo -e "  ${BOLD}Examples${RESET}"
-  echo "    ./sb bg WCAG \"Fix release on BENG\" \"Review the booking engine for WCAG issues\""
-  echo "    ./sb bg PAYM \"Prod test plan\" --file docs/prompts/my-prompt.md"
-  echo "    ./sb bg --devin WCAG \"Audit BENG\" \"Review the booking engine for WCAG issues\""
+  echo "    ./sb bg WCAG \"Fix checkout a11y\" \"Review the checkout flow for WCAG issues\""
+  echo "    ./sb bg PROJ-123 \"Prod test plan\" --file docs/prompts/my-prompt.md"
+  echo "    ./sb bg --devin WCAG \"Audit checkout\" \"Review the checkout flow for WCAG issues\""
   echo ""
   exit "${1:-0}"
 }
@@ -139,7 +139,7 @@ if ! $is_valid; then
   if [[ -f "$CATEGORIES_FILE" ]]; then
     grep -v '^#' "$CATEGORIES_FILE" | grep -v '^\s*$' | sed 's/^/    /' >&2
   fi
-  echo "  (Jira keys like PAYM-12345 are also accepted)" >&2
+  echo "  (Jira keys like PROJ-12345 are also accepted)" >&2
   exit 1
 fi
 

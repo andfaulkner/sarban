@@ -168,8 +168,6 @@ CATEGORY_RULES = [
     (re.compile(r"\bslack\b", re.IGNORECASE), "SLACK"),
     (re.compile(r"\bjira\b", re.IGNORECASE), "JIRA"),
     (re.compile(r"\bwcag\b", re.IGNORECASE), "WCAG"),
-    (re.compile(r"\bpsw\b", re.IGNORECASE), "PSW"),
-    (re.compile(r"\b(beng|booking\s?engine)\b", re.IGNORECASE), "BENG"),
     (re.compile(r"\[AIW\]", re.IGNORECASE), "AIW"),
     (re.compile(r"\[CLAUDE\]", re.IGNORECASE), "CLAUDE"),
 ]
