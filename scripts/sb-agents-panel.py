@@ -14,8 +14,8 @@ Pieces:
     starts the dashboard inside the host.
   - Pure width maths: can_split, default_width, clamp_width, restore_width,
     width_pref.
-  - tmux calls: state, open_panel, close_panel, focus, zoom, resize,
-    reset_width, set_title, set_shift_tab. Each takes `runner=` (default
+  - tmux calls: state, open_panel, close_panel, focus, zoom, zoom_active,
+    resize, reset_width, set_title, set_shift_tab. Each takes `runner=` (default
     subprocess.run) and `env=` (default os.environ) so tests can fake tmux.
     None of them raises: a failed or timed-out tmux call returns a neutral
     value (None / False).
@@ -447,7 +447,8 @@ def focus(which, runner=subprocess.run, env=None, pane=None):
 
 
 def zoom(mode, runner=subprocess.run, env=None, pane=None):
-    """Panel full screen: "on", "off" or "toggle". Zooming focuses the panel."""
+    """Panel full screen: "on", "off" or "toggle". Zooming in focuses the
+    panel; zooming out leaves the focus where it is."""
     env = os.environ if env is None else env
     st = state(runner, env, pane)
     if st is None or not st.panel_pane:
@@ -455,8 +456,22 @@ def zoom(mode, runner=subprocess.run, env=None, pane=None):
     want = (not st.zoomed) if mode == "toggle" else (mode == "on")
     if want == st.zoomed:
         return True
-    seq = ["select-pane", "-t", st.panel_pane, ";", "resize-pane", "-Z", "-t", st.panel_pane]
+    seq = ["resize-pane", "-Z", "-t", st.panel_pane]
+    if want:
+        seq = ["select-pane", "-t", st.panel_pane, ";", *seq]
     return _tmux(seq, runner, env) is not None
+
+
+def zoom_active(runner=subprocess.run, env=None, pane=None):
+    """Zoom whichever pane is active, so a window too narrow to split shows
+    one pane at a time. Hopping to the other pane leaves zoom, and the
+    dashboard calls this again for the newly active one."""
+    env = os.environ if env is None else env
+    st = state(runner, env, pane)
+    if st is None or not st.panel_pane or st.zoomed:
+        return False
+    target = st.dash_pane if st.dash_active else st.panel_pane
+    return _tmux(["resize-pane", "-Z", "-t", target], runner, env) is not None
 
 
 def _set_width(st, cols, runner, env):
@@ -548,7 +563,7 @@ def main(argv=None):
     f = sub.add_parser("focus")
     f.add_argument("which", choices=("dash", "panel", "other"))
     z = sub.add_parser("zoom")
-    z.add_argument("mode", choices=("on", "off", "toggle"))
+    z.add_argument("mode", choices=("on", "off", "toggle", "active"))
     r = sub.add_parser("resize")
     r.add_argument("delta", type=int)
     sub.add_parser("reset-width")
@@ -579,7 +594,7 @@ def main(argv=None):
     ok = {
         "close": lambda: close_panel(**kw),
         "focus": lambda: focus(a.which, **kw),
-        "zoom": lambda: zoom(a.mode, **kw),
+        "zoom": lambda: zoom_active(**kw) if a.mode == "active" else zoom(a.mode, **kw),
         "resize": lambda: resize(a.delta, **kw),
         "reset-width": lambda: reset_width(**kw),
         "title": lambda: set_title(a.text, **kw),
