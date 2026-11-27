@@ -2559,8 +2559,7 @@ the plan's scope (noted, not changed).
 
 ## Status — 2026-10-14 — Jira tab redesign (Phase 2): grouped list replaces the kanban
 
-Design and evidence: `docs/investigations/sb-agents-jira-tab-ui-review.md`
-(Phase 1 review, Phase 2 proposal with the Shipped table). Branch
+Design: `docs/todos/todo-agents-jira-tab-redesign.md`. Branch
 `feat/jira-tab-redesign`; the auto-commit loop in the working tree split each
 step into several commits, so the ranges below (and
 `tmp/sb-agents-jira-redesign/progress.md`) are the step boundaries.
