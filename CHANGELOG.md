@@ -15,7 +15,7 @@
 - **testing**: add argument-hint to test-ticket skill
 - **testing**: bring Chrome to foreground during automation
 - **testing**: add report generator, test-ticket skill, unit tests (session 3)
-- **testing**: add full action script library — MFD navigation, workflows, BE, PBL, navigator
+- **testing**: add full action script library — page navigation, workflows, navigator
 - **testing**: add UI testing foundation — page detection, extension checks, selector registry, action scripts
 
 ### Fixes
@@ -24,7 +24,7 @@
 - support flexible coworker name formats and route diagnostics to stderr
 - **testing**: recognize property selector page as successful login
 - **testing**: wrap login JS calls for fire-and-poll protocol
-- **testing**: compact JS snippets for AppleScript limits, fix MFD selectors
+- **testing**: compact JS snippets for AppleScript limits, fix selectors
 
 ### Improvements
 - optimize context window — consolidate repo skills, add staleness warnings
@@ -37,11 +37,11 @@
 - **investigations**: analyze ai-workspace parallel work constraints and propose improvements
 - add rule preventing worktree isolation on top-level repo
 - disable worktree background isolation on top-level repo
-- remove update-translations skill in favor of cb-mfe:add-mfe-translations
+- remove update-translations skill in favor of the repo translation workflow
 - implement session auto-export for persistence
 - enable auto-export and memory persistence
 - remove enrich-ticket skill
-- add PAYM-16745 authorization widget specification and timeline
+- add authorization widget specification and timeline
 - mark post-pr-to-channel skill as 1/2 complete
 - clarify conversation norms to reduce interruptions
 - reorganize TODOs - move completed API mapping and coworker tasks to DONE
@@ -58,6 +58,6 @@
 
 ## Pre-release
 
-Initial development of ai-workspace — dynamic repo selection, `./sb` CLI,
+Initial development of the workspace — dynamic repo selection, `./sb` CLI,
 setup automation, cross-repo integration mapping, and Claude Code skills/agents
-for the Cloudbeds MFD ecosystem.
+for a polyrepo ecosystem.
