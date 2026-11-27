@@ -2,9 +2,9 @@
 name: review-pr
 description: >
   Review a PR and write findings in the user's own voice. Combines a full PR
-  review pipeline (fetch diff, apply the review criteria, post to GitHub, label
-  tracking, Slack reactions) with the user's writing style adapted for code
-  review commentary. Results read like the user wrote every comment themselves.
+  review pipeline (fetch diff, apply the review criteria, post to GitHub) with
+  the user's writing style adapted for code review commentary. Results read
+  like the user wrote every comment themselves.
   TRIGGER when: user asks to review a PR in their voice, write review comments,
   or do a review that sounds like them.
 when_to_use: >
@@ -107,15 +107,23 @@ Rewrite the summary section the same way:
 
 ## Step 3: Post to GitHub and Complete
 
-Now run the review pipeline's posting steps using the **rewritten** comments
-and summary instead of the originals. This includes:
-- Posting inline comments via the GitHub Reviews API (always `"event": "COMMENT"`)
-- Comment deduplication against prior reviews if `HAS_PRIOR_REVIEW = true`
-- Swapping PR labels (remove `ai-review-in-progress`, add `ai-reviewed`)
-- Slack reactions if `SLACK_REACTIONS_ENABLED`
+Post the **rewritten** comments and summary, not the originals.
 
-For clean PRs (no findings): still swap labels and add the `:seal_of_approval:`
-reaction if Slack is enabled. Post a brief summary comment: "LGTM, no major
+1. Skip duplicates. List the PR's existing review comments
+   (`gh api repos/{owner}/{repo}/pulls/{number}/comments --paginate`) and drop
+   any finding that already has a comment on the same file and line saying the
+   same thing.
+2. Post everything as one review with the GitHub Reviews API, always
+   `"event": "COMMENT"`:
+   ```bash
+   gh api repos/{owner}/{repo}/pulls/{number}/reviews --method POST --input review.json
+   ```
+   where `review.json` holds `body` (the rewritten summary), `event`, and
+   `comments` (`path`, `line`, `side`, `body` for each finding).
+3. Print the review URL. Do not add labels or Slack reactions unless the user
+   asked for them.
+
+For clean PRs (no findings): post only the summary comment, "LGTM, no major
 issues."
 
 ## Rules

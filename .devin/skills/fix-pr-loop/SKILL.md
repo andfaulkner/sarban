@@ -3,8 +3,8 @@ name: fix-pr-loop
 description: >
   Drive a GitHub PR to clean: failing checks fixed, every review thread
   (Devin, Unblocked, Copilot/Advanced Security, other bots, humans) either
-  fixed-and-resolved or answered, then a self-review of the PR with the CI
-  reviewer's own criteria whose findings get fixed too. Anything ambiguous
+  fixed-and-resolved or answered, then a self-review of the PR against the
+  repo's own review criteria whose findings get fixed too. Anything ambiguous
   (two reasonable fixes, product decision, reviewer/author disagreement,
   security finding, out-of-scope ask) is batched into ONE question to the
   user per pass instead of guessed. Loops - fix, push, wait, re-fetch checks
@@ -221,18 +221,16 @@ requires.
 
 ## Step 4: Self-review
 
-Review the PR the way CI will, and fix what you find, so the next pass is
-not spent on findings a bot would have raised anyway.
+Review the PR the way a careful reviewer would, and fix what you find, so
+the next pass is not spent on findings a bot would have raised anyway.
 
 1. Scope: on the first pass, the whole PR diff (`gh pr diff`). On later
    passes, only the diff since `REVIEWED_SHA` (`git diff REVIEWED_SHA..HEAD`).
-2. Criteria: run your review skill's Steps 1-3 **only** - fetch the ruleset
-   (the repo's review prompt template, if it has one),
-   the repo's `.github/claude-review-instructions.md` if present, and any
-   domain skills the ruleset names for this repo. Do **not** run its Step 0 labels, Step 5
-   posting, or any Slack reaction: nothing from this review is posted to
-   GitHub; findings are fixed in the branch instead.
-3. Keep only findings above the ruleset's 90% confidence bar, on changed
+2. Criteria: the repo's own `CLAUDE.md`, any review-instructions file the
+   repo keeps (look under `.github/`), and correctness problems on the
+   changed lines. Nothing from this review is posted to GitHub; findings are
+   fixed in the branch instead.
+3. Keep only findings you are highly confident about, on changed
    lines. Triage each with the same clear / ambiguous split as Step 2: a
    missing null check, a vacuous assertion, a leaked mock, an N+1 on a
    changed query are clear; "this should be a different abstraction" or
