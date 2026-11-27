@@ -982,3 +982,13 @@ Done: `sb`, `scripts/sb-agents*`, `sb-git/ticket/worktree/bg`, the workflow, `vi
 - Extra fix: `claude-chain`, `what-next.py`, `setup.sh`, `hooks/notification-redirect.sh` pointed at renamed files; updated those paths only.
 - Left for later steps: `CB_*` env vars (Step 70), `cb:review` / `cb:address-review` skill names, `~/.config/cb-docker-monitor`, `scripts/hooks/notification-open-job.sh` (still defaults to `<root>/cb`; the `cb` symlink keeps it working), `./cb` in other scripts and `scripts/TICKET-WORKFLOW.md`, and the `cb` stub in `tests/dispatch-comment-fix`.
 - Verified: syntax checks pass. `npx vitest run --project sb-agents --project sb-menu` (outside the sandbox, which blocks tmux/ptys) gives 233/235 passing. `test_dash_sgr_mouse.py` passes alone (timed out under load). `test_dash_jira_frames.py` fails on golden diffs from a clock in the header and a `c=current` vs `!=active` key hint, not from the rename.
+
+## Status — 2026-11-27 — step 4: Phase 3 content updates (Steps 29–33)
+
+Done: `./cb` → `./sb`, `cb-agents|git|ticket|worktree|bg|menu` → `sb-*`, `cb chain|bg` → `sb chain|bg`, and `scripts/cb-` → `scripts/sb-` in skills, agents, rules, scripts, docs, `CHANGELOG.md`, and `.claude/statusline.sh`. Four commits (skills; agents + rules; scripts; docs + config).
+
+- Step 29: 6 skill files. Step 30: 3 rule files (agents had none). Step 31: ~18 script files. Step 32: docs, `CHANGELOG.md`, `statusline.sh`, `chain-step-preamble.md`, `sb-agents-code-map.md`.
+- Step 33: `plugins/aiw/` had no `cb` references, so no commit. `.mcp.json.example` and `agent-categories.txt` also had none.
+- Left alone on purpose: this plan, the migration chain prompt, and `docs/claude-sessions/*` (historical logs).
+- Verified: the grep from the chain prompt returns nothing; no leftover `cb-<name>` or `scripts/cb-` paths; `bash -n`, `py_compile` and `node --check` pass on changed scripts.
+- Next step needs: `docs/reference/cb-agents-guide.html` is still not renamed (its contents were updated). `CB_*` env vars, `cb:review` skill names and the `cb` symlink at the repo root remain for later steps.
