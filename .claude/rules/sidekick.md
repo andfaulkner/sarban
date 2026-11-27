@@ -2,7 +2,7 @@
 
 This applies only if you are an Opus or Fable model. On any other model, ignore it.
 
-Hand mechanical work to the `sidekick` agent (Agent tool, `subagent_type: "sidekick"`). It runs a cheaper model; its model and effort are set in `.claude/agents/sidekick.md`.
+Hand mechanical work to the `sidekick` agent (Agent tool, `subagent_type: "sidekick"`). It runs a cheaper model; its model and effort are set in `.claude/agents/sidekick.md` and apply even when the session itself was started with `--model` or `--effort`. Do not pass `model` or `effort` on the Agent call unless the user asks: the status bar's `🤝` segment reads the agent file, so a per-call override would make it wrong.
 
 Delegate:
 - Searching many files and reporting what is where
