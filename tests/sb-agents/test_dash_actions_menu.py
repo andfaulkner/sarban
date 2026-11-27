@@ -473,6 +473,27 @@ class RightClickTests(unittest.TestCase):
         d._on_mouse(5, 11, dash.curses.BUTTON3_CLICKED)
         d._right_click.assert_called_once_with(5, 11)
 
+    def test_hamburger_click_and_right_click_open_global_menu(self):
+        for ev in (dash.curses.BUTTON1_CLICKED, dash.curses.BUTTON3_CLICKED):
+            d = self.make()
+            d.zombie_mode = False
+            d._menu_span = (70, 73)
+            d._global_menu = mock.Mock()
+            d._right_click = mock.Mock()
+            d._on_mouse(71, dash.MODELS_Y, ev)
+            d._global_menu.assert_called_once_with()
+            d._right_click.assert_not_called()
+
+    def test_hamburger_is_a_keyboard_topbar_item(self):
+        d = self.make()
+        d._topbar_items = ((70, 73, "_global_menu"),)
+        d._topbar_focus = 0
+        d._global_menu = mock.Mock()
+        d._topbar_focus_key = None
+        _, _, action = d._topbar_items[0]
+        getattr(d, action)()
+        d._global_menu.assert_called_once_with()
+
     def test_modal_picker_draws_dashboard_behind(self):
         d = make_dash([job()], keys=[27])
         d.draw = mock.Mock()

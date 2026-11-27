@@ -8620,6 +8620,8 @@ class Dashboard:
     # Keep-awake button (left of the clock): span, arrow-key focus, cached
     # status, and the first-run check / install threads' results.
     _awake_span = None
+    MENU_LABEL = " ☰ "
+    _menu_span = None  # ☰ button, right end of the Models row
     _awake_focus = False
     _awake_cache = None
     _awake_first = None
@@ -13821,6 +13823,12 @@ class Dashboard:
                     and getattr(self, "tab", TAB_JOBS) == TAB_DOCKER):
                 self._docker_cycle_sort()
             return
+        span = getattr(self, "_menu_span", None)
+        if (my == MODELS_Y and span and span[0] <= mx < span[1]
+                and bstate & (tab_click_mask | curses.BUTTON3_CLICKED
+                              | curses.BUTTON3_PRESSED)):
+            self._global_menu()
+            return
         if my == MODELS_Y and bstate & tab_click_mask:
             for x0, x1, action in getattr(self, "_topbar_items", ()):
                 if x0 <= mx < x1:
@@ -15143,6 +15151,7 @@ class Dashboard:
         self._claude_model_span = None
         self._effort_span = None
         self._devin_model_span = None
+        self._menu_span = None
         self._topbar_items = ()
         if self.tab == TAB_JOBS:
             rx = 1
@@ -15209,6 +15218,17 @@ class Dashboard:
             rx += len(d_name)
             self._devin_model_span = (d_x0, rx)
             topbar.append((d_x0, rx, "_action_pick_devin_model"))
+
+            # ☰ button: global options, right edge of the row. Dropped when
+            # the row has no room left for it.
+            menu_label = self.MENU_LABEL
+            mx0 = w - 1 - display_width(menu_label)
+            if mx0 > rx + 2:
+                self._safe_addstr(
+                    MODELS_Y, mx0, menu_label, curses.A_REVERSE | curses.A_DIM
+                )
+                self._menu_span = (mx0, mx0 + display_width(menu_label))
+                topbar.append((mx0, self._menu_span[1], "_global_menu"))
 
             self._topbar_items = tuple(topbar)
 
