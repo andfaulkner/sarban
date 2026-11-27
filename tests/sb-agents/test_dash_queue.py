@@ -1515,6 +1515,15 @@ class ChainEditorTests(DashBase):
         self.d._getch = lambda: next(it)
         self.d._action_queue_editor()
 
+    def test_enter_on_parent_job_opens_it(self):
+        d = self.d
+        d._open_in_claude = mock.Mock()
+        # Up twice: q2 -> q1 -> root (the parent job), then Enter.
+        self.drive([ord("k"), ord("k"), 10])
+        d._open_in_claude.assert_called_once()
+        self.assertEqual(d._open_in_claude.call_args[0][0]["id"], "j2")
+        self.assertEqual(len(self.queue()), 2)
+
     def test_reorder_pause_and_remove_in_modal(self):
         self.drive([ord("<"), ord("p"), ord("x"), 27])
         self.assertEqual([e["id"] for e in self.queue()], ["q1"])

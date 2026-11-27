@@ -15239,7 +15239,7 @@ class Dashboard:
 
     QUEUE_EDITOR_FOOTER = (
         " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  n/a=+Claude  Ctrl-Alt-A=+Devin  "
-        "r=rename  e=prompt  b=backend  p=pause  x=remove  Enter=launch  Esc=close"
+        "r=rename  e=prompt  b=backend  p=pause  x=remove  Enter=launch / open parent  Esc=close"
     )
 
     def _action_queue_editor(self):
@@ -15302,6 +15302,10 @@ class Dashboard:
                     # Devin sits on a chord, not a bare letter, so a stray
                     # keypress can't launch a Devin session.
                     sel_id = self._queue_editor_add(node, ch == KEY_QUEUE_DEVIN) or sel_id
+                elif node["kind"] == "root" and ch in (10, curses.KEY_ENTER):
+                    # Enter on the parent job opens it (side panel when hosted).
+                    self._open_in_claude(root_row or {"id": root})
+                    return
                 elif node["kind"] == "root":
                     self.flash_msg = "Select a queued step first"
                 else:
