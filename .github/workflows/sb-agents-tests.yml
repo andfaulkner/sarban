@@ -1,30 +1,30 @@
-name: cb-agents tests
+name: sb-agents tests
 
 on:
   pull_request:
     paths:
-      - "scripts/cb-agents*"
-      - "scripts/cb-bg"
+      - "scripts/sb-agents*"
+      - "scripts/sb-bg"
       - "scripts/hooks/**"
       - "scripts/automation/**"
-      - "tests/cb-agents/**"
+      - "tests/sb-agents/**"
       - "vitest.config.ts"
       - "package*.json"
-      - ".github/workflows/cb-agents-tests.yml"
+      - ".github/workflows/sb-agents-tests.yml"
   push:
     branches: [main]
     paths:
-      - "scripts/cb-agents*"
-      - "scripts/cb-bg"
+      - "scripts/sb-agents*"
+      - "scripts/sb-bg"
       - "scripts/hooks/**"
       - "scripts/automation/**"
-      - "tests/cb-agents/**"
+      - "tests/sb-agents/**"
       - "vitest.config.ts"
       - "package*.json"
-      - ".github/workflows/cb-agents-tests.yml"
+      - ".github/workflows/sb-agents-tests.yml"
 
 concurrency:
-  group: cb-agents-tests-${{ github.ref }}
+  group: sb-agents-tests-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
@@ -39,4 +39,4 @@ jobs:
           cache: npm
       - run: npm ci
       - run: python3 --version
-      - run: npx vitest run --project cb-agents --reporter=default
+      - run: npx vitest run --project sb-agents --reporter=default
