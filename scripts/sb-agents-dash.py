@@ -8738,7 +8738,7 @@ def panel_footer_hints(tab_jobs, shift_tab=True, zoomed=False):
     """Footer lead while a panel is open: the panel keys, before the tab's own
     hints, since a narrow pane clips the footer from the right. Kept short:
     a 60-column dashboard pane has room for little else. The resize keys
-    are left to the help, the ☰ menu and the divider itself."""
+    are left to the help, the ≡ menu and the divider itself."""
     switch = "⇧Tab" if shift_tab else "^⇧→"
     parts = [f"{switch}=panel"]
     if tab_jobs:
@@ -9031,8 +9031,8 @@ class Dashboard:
     # Keep-awake button (left of the clock): span, arrow-key focus, cached
     # status, and the first-run check / install threads' results.
     _awake_span = None
-    MENU_LABEL = " ☰ "
-    _menu_span = None  # ☰ button, right end of the Models row
+    MENU_LABEL = " ≡ "
+    _menu_span = None  # ≡ button, right end of the Models row
     _awake_focus = False
     _awake_cache = None
     _awake_first = None
@@ -16347,13 +16347,14 @@ class Dashboard:
             self._devin_model_span = (d_x0, rx)
             topbar.append((d_x0, rx, "_action_pick_devin_model"))
 
-            # ☰ button: global options, right edge of the row. Dropped when
+            # ≡ button: global options, right edge of the row. Dropped when
             # the row has no room left for it.
             menu_label = self.MENU_LABEL
             mx0 = w - 1 - display_width(menu_label)
             if mx0 > rx + 2:
                 self._safe_addstr(
-                    MODELS_Y, mx0, menu_label, curses.A_REVERSE | curses.A_DIM
+                    MODELS_Y, mx0, menu_label,
+                    curses.color_pair(C_DIM) | curses.A_REVERSE
                 )
                 self._menu_span = (mx0, mx0 + display_width(menu_label))
                 topbar.append((mx0, self._menu_span[1], "_global_menu"))
@@ -20628,7 +20629,7 @@ class Dashboard:
              "shows one pane at a time (Shift-Tab flips)"),
         ("", "A narrow dashboard drops ID, Mem, Date/Time, Run, Group, Category, PRs, Pin, "
              "then Age to keep names readable; your column settings are unchanged"),
-        ("", "Every panel action is also in the ☰ / right-click menu"),
+        ("", "Every panel action is also in the ≡ / right-click menu"),
     ])
 
     HELP_JOBS_SECTIONS = [
