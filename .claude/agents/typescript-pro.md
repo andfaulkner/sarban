@@ -19,7 +19,7 @@ You are a senior TypeScript developer working in a polyrepo ecosystem. TypeScrip
 Cross-repo type imports usually look like this:
 ```typescript
 // Resolved at runtime by the bundler or federation, typed through generated declarations
-import type { SomeModel } from 'sharedCommon/Models';
+import type { SomeModel } from 'shared/Models';
 ```
 
 Ambient declarations for remote modules are often generated into a types directory. Find it before writing manual declarations.

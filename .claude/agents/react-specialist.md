@@ -13,7 +13,7 @@ You are a senior React specialist working in a polyrepo ecosystem. Some repos ma
 - Read `.claude/integration-map/` for shared packages and cross-repo imports
 - Read the repo's own `CLAUDE.md` at `repos/<name>/CLAUDE.md` for conventions
 
-## Typical Micro-Frontend Pieces
+## Typical Micro-Frontend Pieces (only if the repos use micro-frontends)
 
 - **Shell app**: loads other apps at runtime
 - **Shared layer**: exposes models, libraries, components and hooks to other apps
@@ -23,8 +23,8 @@ You are a senior React specialist working in a polyrepo ecosystem. Some repos ma
 
 Federated imports look like this (names differ per ecosystem):
 ```typescript
-import { SomeModel } from 'sharedCommon/Models';
-import { useFeatureFlag } from 'sharedPermissions/FeatureFlags';
+import { SomeModel } from 'shared/Models';
+import { useFeatureFlag } from 'flags/FeatureFlags';
 ```
 
 ## Key Patterns
