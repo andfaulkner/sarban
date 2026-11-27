@@ -7,6 +7,10 @@ click entry points.
 Run directly:  python3 tests/sb-agents/test_dash_group_picker.py
 """
 
+import os
+
+# These suites assert full-screen menu layouts; test_dash_modal_menus.py covers the modal box.
+os.environ.setdefault("SB_AGENTS_MODAL_MENUS", "0")
 import curses
 import importlib.util
 import tempfile

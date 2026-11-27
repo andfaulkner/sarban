@@ -8,7 +8,7 @@ The agent dashboard (`./sb agents`, `./sb agents-cli`, `./sb bg`) is workspace c
 |------|------|
 | `scripts/sb-agents` | Bash entry point; `dash` → TUI, every other subcommand → the helper |
 | `scripts/sb-agents-helper.py` | `list`/`tag`/`archive`/`restore`/`prompts`/`rename`/`zombies`/`pins`/`doctor`/`pause`/`resume`, Devin session primitives, jobs/sidecar/pins/groups I/O |
-| `scripts/sb-agents-dash.py` | Curses TUI (`./sb agents`, `--open <id>`) |
+| `scripts/sb-agents-dash.py` | Curses TUI (`./sb agents`, `--open <id>`). Submenus draw as a box over the live dashboard via `_menu_frame` / `_menu_mouse` / `_fuzzy_pick`; `SB_AGENTS_MODAL_MENUS=0` brings back full-screen menus |
 | `scripts/sb-agents-jira.py` | Curses-free Jira data layer for the Jira tab: REST v2 client, status → column map, board, cache + sync; `./sb jira` renders it |
 | `scripts/sb-agents-docker.py` | Curses-free Docker data layer for the Docker tab (`4`): `docker ps`/`stats`/`logs`/`exec` via the CLI, dev-container lifecycle phase detection (prefixes from `SB_DOCKER_DEV_PREFIXES`, falling back to `SB_AGENTS_DOCKER_DEV_PREFIXES`) ported from `scripts/docker-monitor/src/status.js`, sorting/filtering/row layout, start/stop/restart, `inspect` sections; `sb-agents-dash.py --render --tab docker` prints it plain |
 | `scripts/sb-agents-attach.py` | PTY/tmux supervisor that opens a job and routes ← back to the dashboard; for Devin also emulates Claude Code's Ctrl-S stash, paste-again-to-expand (re-typed as paced, chunked pastes), `\`+Enter newline and `?` shortcuts help; a queued-messages prompt counts as busy for ←; wheel / PgUp scroll the pane history (copy-mode, ← / q / bottom = live view), conf is re-sourced on each attach, copy-mode hint on status line 2 |

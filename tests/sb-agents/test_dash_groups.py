@@ -8,6 +8,10 @@ the Dashboard plumbing (toggle, collapse, expand-all, action ids).
 Run directly:  python3 tests/sb-agents/test_dash_groups.py
 """
 
+import os
+
+# These suites assert full-screen menu layouts; test_dash_modal_menus.py covers the modal box.
+os.environ.setdefault("SB_AGENTS_MODAL_MENUS", "0")
 import importlib.util
 import inspect
 import json
