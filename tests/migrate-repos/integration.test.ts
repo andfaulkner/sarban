@@ -21,7 +21,7 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `ls ${REPOS_DIR}`,
       );
-      expect(stdout).toContain('mod');
+      expect(stdout).toContain('my-backend');
       expect(stdout).toContain('my-common');
       expect(stdout).toContain('my-frontend');
     });
@@ -42,7 +42,7 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         `ls ${OLD_REPOS}`,
       );
       const dirs = stdout.split('\n').map(s => s.trim()).filter(Boolean);
-      expect(dirs).not.toContain('mod');
+      expect(dirs).not.toContain('my-backend');
       expect(dirs).not.toContain('my-common');
       expect(dirs).not.toContain('my-frontend');
       expect(dirs).toContain('not-a-repo');
@@ -81,9 +81,9 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `cat ${CLAUDE_DIR}/history.jsonl`,
       );
-      expect(stdout).not.toContain(`"project":"${OLD_REPOS}/mod"`);
+      expect(stdout).not.toContain(`"project":"${OLD_REPOS}/my-backend"`);
       expect(stdout).not.toContain(`"project":"${OLD_REPOS}/my-common"`);
-      expect(stdout).toContain(`${REPOS_DIR}/mod`);
+      expect(stdout).toContain(`${REPOS_DIR}/my-backend`);
       expect(stdout).toContain(`${REPOS_DIR}/my-common`);
     });
 
@@ -100,8 +100,8 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `ls ${CLAUDE_DIR}/projects/`,
       );
-      expect(stdout).not.toContain('-home-testuser-projects-old-repos-mod\n');
-      expect(stdout).toContain('-home-testuser-projects-my-org-repos-mod');
+      expect(stdout).not.toContain('-home-testuser-projects-old-repos-my-backend\n');
+      expect(stdout).toContain('-home-testuser-projects-my-org-repos-my-backend');
       expect(stdout).toContain('-home-testuser-projects-my-org-repos-my-common');
       expect(stdout).toContain('-home-testuser-projects-my-org-repos-my-frontend');
     });
@@ -109,11 +109,11 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
     it('updates paths inside session .jsonl files', async () => {
       const { stdout } = await runMigrationAndAssert(
         OLD_REPOS,
-        `cat ${CLAUDE_DIR}/projects/-home-testuser-projects-my-org-repos-mod/aaaa-1111-my-session.jsonl`,
+        `cat ${CLAUDE_DIR}/projects/-home-testuser-projects-my-org-repos-my-backend/aaaa-1111-my-session.jsonl`,
       );
       expect(stdout).not.toContain(OLD_REPOS);
-      expect(stdout).toContain(`${REPOS_DIR}/mod/src/index.ts`);
-      expect(stdout).toContain(`cd ${REPOS_DIR}/mod`);
+      expect(stdout).toContain(`${REPOS_DIR}/my-backend/src/index.ts`);
+      expect(stdout).toContain(`cd ${REPOS_DIR}/my-backend`);
     });
   });
 
@@ -125,8 +125,8 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `cat ${HOME}/.bash_profile`,
       );
-      expect(stdout).not.toContain(`MOD_DIR="${OLD_REPOS}/mod"`);
-      expect(stdout).toContain(`MOD_DIR="${REPOS_DIR}/mod"`);
+      expect(stdout).not.toContain(`BACKEND_DIR="${OLD_REPOS}/my-backend"`);
+      expect(stdout).toContain(`BACKEND_DIR="${REPOS_DIR}/my-backend"`);
     });
 
     it('updates tilde paths in .bash_profile', async () => {
@@ -134,8 +134,8 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `cat ${HOME}/.bash_profile`,
       );
-      expect(stdout).not.toContain('~/projects/old-repos/mod');
-      expect(stdout).toContain('~/projects/my-org/repos/mod');
+      expect(stdout).not.toContain('~/projects/old-repos/my-backend');
+      expect(stdout).toContain('~/projects/my-org/repos/my-backend');
     });
 
     it('updates absolute paths in .bashrc', async () => {
@@ -152,8 +152,8 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         OLD_REPOS,
         `cat ${HOME}/.zshrc`,
       );
-      expect(stdout).not.toContain(`ZSH_REPO="${OLD_REPOS}/mod"`);
-      expect(stdout).toContain(`ZSH_REPO="${REPOS_DIR}/mod"`);
+      expect(stdout).not.toContain(`ZSH_REPO="${OLD_REPOS}/my-backend"`);
+      expect(stdout).toContain(`ZSH_REPO="${REPOS_DIR}/my-backend"`);
     });
 
     it('preserves unrelated aliases', async () => {
@@ -171,10 +171,10 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
     it('updates absolute paths in moved repos settings', async () => {
       const { stdout } = await runMigrationAndAssert(
         OLD_REPOS,
-        `cat ${REPOS_DIR}/mod/.claude/settings.local.json`,
+        `cat ${REPOS_DIR}/my-backend/.claude/settings.local.json`,
       );
       expect(stdout).not.toContain(OLD_REPOS);
-      expect(stdout).toContain(`${REPOS_DIR}/mod/src`);
+      expect(stdout).toContain(`${REPOS_DIR}/my-backend/src`);
     });
   });
 
@@ -187,7 +187,7 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
         `cat ${WORKSPACE}/.claude/settings.local.json`,
       );
       expect(stdout).not.toContain(OLD_REPOS);
-      expect(stdout).toContain(`${REPOS_DIR}/mod/src`);
+      expect(stdout).toContain(`${REPOS_DIR}/my-backend/src`);
     });
   });
 
@@ -198,10 +198,10 @@ describe.skipIf(!DOCKER_AVAILABLE)('migrate-repos integration tests', () => {
       const { stdout } = await runMigrationAndAssert(
         OLD_REPOS,
         // Search for specific repo paths (not parent dir) across all updated locations
-        `grep -c "${OLD_REPOS}/mod" ${CLAUDE_DIR}/history.jsonl || echo "0"
-         grep -c "${OLD_REPOS}/mod" ${HOME}/.bashrc || echo "0"
-         grep -c "${OLD_REPOS}/mod" ${HOME}/.bash_profile || echo "0"
-         grep -c "${OLD_REPOS}/mod" ${HOME}/.zshrc || echo "0"`,
+        `grep -c "${OLD_REPOS}/my-backend" ${CLAUDE_DIR}/history.jsonl || echo "0"
+         grep -c "${OLD_REPOS}/my-backend" ${HOME}/.bashrc || echo "0"
+         grep -c "${OLD_REPOS}/my-backend" ${HOME}/.bash_profile || echo "0"
+         grep -c "${OLD_REPOS}/my-backend" ${HOME}/.zshrc || echo "0"`,
       );
       const counts = stdout.split('\n').map(s => s.trim()).filter(s => s.match(/^\d+$/));
       for (const count of counts) {

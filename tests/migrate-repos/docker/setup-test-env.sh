@@ -52,7 +52,7 @@ EOF
 
 mkdir -p "$OLD_REPOS_DIR"
 
-create_mock_repo "$OLD_REPOS_DIR/mod"
+create_mock_repo "$OLD_REPOS_DIR/my-backend"
 create_mock_repo "$OLD_REPOS_DIR/my-common"
 create_mock_repo "$OLD_REPOS_DIR/my-frontend"
 
@@ -70,7 +70,7 @@ cat > "$WORKSPACE_DIR/CLAUDE.md" <<'EOF'
 # Test Workspace
 
 ## Repos
-- mod/ — Backend
+- my-backend/ — Backend
 - my-common/ — Shared code
 - my-frontend/ — Frontend
 EOF
@@ -87,7 +87,7 @@ cat > "$WORKSPACE_DIR/.claude/settings.local.json" <<EOF
 {
   "permissions": {
     "allow": [
-      "Bash(find $OLD_REPOS_DIR/mod/src -type f)"
+      "Bash(find $OLD_REPOS_DIR/my-backend/src -type f)"
     ]
   }
 }
@@ -115,7 +115,7 @@ create_claude_project() {
   local repo_path="$1"
   local session_id="$2"
 
-  # Convert path to Claude dir format: /home/testuser/projects/old-repos/mod → -home-testuser-projects-old-repos-mod
+  # Convert path to Claude dir format: /home/testuser/projects/old-repos/my-backend → -home-testuser-projects-old-repos-my-backend
   local dir_name
   dir_name=$(echo "$repo_path" | sed 's|^/||; s|/|-|g; s|^|-|')
 
@@ -136,13 +136,13 @@ EOF
 EOF
 }
 
-create_claude_project "$OLD_REPOS_DIR/mod" "aaaa-1111-my-session"
+create_claude_project "$OLD_REPOS_DIR/my-backend" "aaaa-1111-my-session"
 create_claude_project "$OLD_REPOS_DIR/my-common" "bbbb-2222-common-session"
 create_claude_project "$OLD_REPOS_DIR/my-frontend" "cccc-3333-frontend-session"
 
 # history.jsonl
 cat > "$CLAUDE_DIR/history.jsonl" <<EOF
-{"display":"work on mod","timestamp":1700000001,"project":"$OLD_REPOS_DIR/mod","sessionId":"aaaa-1111-my-session"}
+{"display":"work on my-backend","timestamp":1700000001,"project":"$OLD_REPOS_DIR/my-backend","sessionId":"aaaa-1111-my-session"}
 {"display":"fix common bug","timestamp":1700000002,"project":"$OLD_REPOS_DIR/my-common","sessionId":"bbbb-2222-common-session"}
 {"display":"frontend drawer","timestamp":1700000003,"project":"$OLD_REPOS_DIR/my-frontend","sessionId":"cccc-3333-frontend-session"}
 {"display":"unrelated project","timestamp":1700000099,"project":"$HOME_DIR/projects/other-thing","sessionId":"dddd-4444-other"}
@@ -155,15 +155,15 @@ cat > "$HOME_DIR/.bash_profile" <<EOF
 export PROJECTS_DIR="\$HOME/projects"
 
 # Absolute path to a specific repo
-export MOD_DIR="$OLD_REPOS_DIR/mod"
-alias mytool="$OLD_REPOS_DIR/mod/bin/mod"
+export BACKEND_DIR="$OLD_REPOS_DIR/my-backend"
+alias mytool="$OLD_REPOS_DIR/my-backend/bin/my-backend"
 
 # Tilde-form aliases
-alias gomfd="cd ~/projects/old-repos/mod"
+alias gorepo="cd ~/projects/old-repos/my-backend"
 alias gocommon="cd ~/projects/old-repos/my-common"
 
 # \$HOME-form export
-export MOD_PATH="\$HOME/projects/old-repos/mod"
+export BACKEND_PATH="\$HOME/projects/old-repos/my-backend"
 EOF
 
 cat > "$HOME_DIR/.bashrc" <<EOF
@@ -174,7 +174,7 @@ EOF
 
 cat > "$HOME_DIR/.zshrc" <<EOF
 # zsh config
-export ZSH_REPO="$OLD_REPOS_DIR/mod"
+export ZSH_REPO="$OLD_REPOS_DIR/my-backend"
 EOF
 
 cat > "$HOME_DIR/.zprofile" <<EOF
