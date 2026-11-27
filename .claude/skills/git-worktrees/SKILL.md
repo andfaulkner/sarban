@@ -78,10 +78,10 @@ git worktree add ../<repo-name>-<suffix> <branch>
 
 **Examples:**
 ```
-.worktrees/feature-auth-drawer
+.worktrees/feature-search-filter
 .worktrees/hotfix-login-crash
 .worktrees/pr-417
-../my-frontend-auth-drawer
+../my-frontend-search-filter
 ```
 
 ### Post-Creation Setup
@@ -223,7 +223,6 @@ Follow the conventions in each repo's CLAUDE.md. Common patterns:
 feature/JIRA-123-description
 feat/JIRA-123-description
 fix/JIRA-456-description
-defect/JIRA-456-description
 ```
 
 ---
@@ -274,4 +273,4 @@ git worktree prune
 Run `npm install` from the worktree root, not from a package subdirectory.
 
 ### Type errors after switching worktrees
-If the repo shares types across repos (generated or federated declarations), re-run its type-sync script (see its `CLAUDE.md`). For monorepos, rebuild affected packages with `npm run build`.
+If the repo shares types across repos (generated or published declarations), re-run its type-sync script (see its `CLAUDE.md`). For monorepos, rebuild affected packages with `npm run build`.
