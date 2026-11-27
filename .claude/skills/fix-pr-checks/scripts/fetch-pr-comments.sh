@@ -103,7 +103,7 @@ echo "$raw" | jq \
     if l == "devin-ai-integration" then "devin"
     elif l == "unblocked" then "unblocked"
     elif (l | test("^(github-advanced-security|copilot-pull-request-reviewer|copilot|github-actions)$")) then "github"
-    elif (l | test("^(cbmicrofrontends|dependabot|renovate|greptile-apps|sonarcloud|codecov|greenkeeper)$")) then "bot"
+    elif (l | test("^(dependabot|renovate|greptile-apps|sonarcloud|codecov|greenkeeper)$")) then "bot"
     else "human" end;
 
   # Noise: bot output that carries no finding to act on.
