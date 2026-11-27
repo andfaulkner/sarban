@@ -766,7 +766,7 @@ run_one_check() {
       return 1 ;;
     vpn|vpn=*)
       if ! ifconfig 2>/dev/null | grep -qE '^utun'; then
-        echo "VPN not connected (no utun interface) — connect via AWS VPN Client"
+        echo "VPN not connected (no utun interface) — connect to your VPN"
         return 1
       fi
       if [[ "$token" == vpn=* ]]; then
