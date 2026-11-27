@@ -13,7 +13,8 @@ description: >
   checks, red CI, broken build, PR checks not passing, review comments to
   address, Devin/Unblocked findings, unresolved threads, or wants to get a PR
   ready to merge. Also trigger on "fix checks", "CI failed", "make the build
-  green", "address the comments", or "resolve the threads".
+  green", "address the comments", "resolve the threads", or as follow-up to
+  PR babysitter failure notifications.
 allowed-tools:
   - Bash(gh pr view *)
   - Bash(gh pr checks *)

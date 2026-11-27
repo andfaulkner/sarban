@@ -86,12 +86,20 @@ echo ""
 status_order() {
   case "$1" in
     "To Do"|"Open"|"Backlog"|"Selected for Development") echo "01" ;;
-    "Ready for Development") echo "02" ;;
-    "In Progress"|"In Development") echo "03" ;;
-    "In Review"|"Code Review") echo "04" ;;
-    "Testing"|"QA"|"Ready for QA") echo "05" ;;
-    "Done"|"Closed"|"Resolved") echo "06" ;;
-    # Statuses not listed here sort last. Add your site's own workflow states.
+    # Example order for one Jira workflow. Status names are per site: edit
+    # these to match yours. Statuses not listed here sort last.
+    "Approved") echo "02" ;;
+    "In Refinement") echo "03" ;;
+    "Product Definition") echo "04" ;;
+    "Ready for Development") echo "05" ;;
+    "Pending") echo "06" ;;
+    "Deploying") echo "07" ;;
+    "Deployed") echo "08" ;;
+    "Staged") echo "09" ;;
+    "In Review"|"Code Review") echo "10" ;;
+    "In Progress"|"In Development") echo "11" ;;
+    "Testing"|"QA"|"Ready for QA") echo "12" ;;
+    "Done"|"Closed"|"Resolved") echo "13" ;;
     *) echo "99" ;;
   esac
 }

@@ -95,8 +95,8 @@ type: concise description
 ```
 
 - **Max 100 characters** per line
-- **Types:** `feat` | `fix` | `docs` | `style` | `refactor` | `test` | `chore` | `build` | `ci` | `perf` | `revert`
-- For Claude Code configuration changes (skills, agents, settings) use `chore(claude)` or `chore(skills)`
+- **Types:** `feat` | `fix` | `docs` | `style` | `refactor` | `test` | `chore` | `build` | `ci` | `perf` | `revert` | `claude`
+- Use `claude` type for Claude Code configuration changes (skills, agents, settings)
 - Focus on the **why**, not the **what**
 
 ## PR Creation
