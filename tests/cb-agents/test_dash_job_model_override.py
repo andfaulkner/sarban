@@ -88,6 +88,25 @@ class TestCtrlO(unittest.TestCase):
                 self.assertEqual(d._job_model_override, "claude-sonnet-5-5")
                 self.assertEqual(d._job_effort_override, "high")
 
+    def test_ctrl_o_picker_runs_in_newline_mode(self):
+        # The editor runs under nonl(), so Enter is 13; the pickers only
+        # accept 10, so nl() must be on while one is open and nonl() after.
+        d = self._setup("claude")
+        order = []
+        d._action_pick_job_model_effort.side_effect = (
+            lambda: order.append("picker") or ("claude-sonnet-5-5", "high"))
+        with mock.patch.object(dash.curses, "curs_set"), \
+                mock.patch.object(dash.curses, "nonl",
+                                  side_effect=lambda: order.append("nonl")), \
+                mock.patch.object(dash.curses, "nl",
+                                  side_effect=lambda: order.append("nl")), \
+                mock.patch.object(dash.curses, "mousemask"), \
+                mock.patch.object(dash.curses, "color_pair", return_value=0):
+            d._edit_text("Prompt", multiline=True, editor_mode="normal")
+        i = order.index("picker")
+        self.assertEqual(order[i - 1], "nl")
+        self.assertEqual(order[i + 1], "nonl")
+
     def test_ctrl_o_devin_cancel_keeps_overrides(self):
         d = self._setup("devin")
         d._action_pick_job_devin_model.return_value = None
