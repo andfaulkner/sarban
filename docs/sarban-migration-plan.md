@@ -1004,3 +1004,21 @@ Done: `README.md` is now a generic polyrepo workspace doc titled "Sarban — AI-
 - 38: git utility, skills and troubleshooting use `./sb`; Module Federation troubleshooting replaced with generic items.
 - Verified: grep for `cloudbeds|mfd|myfrontdesk|\bcb\b|stevenp|module federation` (case-insensitive) finds only the path `docs/reference/cb-agents-guide.html`, which is the real filename (not renamed yet).
 - Next step needs: CLAUDE.md genericization starts at Step 39. `./sb help` text still says "Cloudbeds workspace CLI" and lists Cloudbeds-specific commands (`launch-frontend`, `fix-environment`, `rebuild-frontend`, staging helpers); not README scope. The skills table in the README still lists `/write-standup-info`, `/create-pr` etc. as they exist today.
+
+## Status — 2026-11-27 — step 6: CLAUDE.md genericization (Steps 39–45)
+
+Done: `CLAUDE.md` now reads as instructions for a generic polyrepo workspace ("Sarban"). No Cloudbeds, MFD, MFE, Crowdin or `./cb` text is left.
+
+Commits (branch `migrate-off-cb`):
+- ba02e40 Steps 39–40: intro rewritten; command table uses `./sb`; dropped `launch-frontend`, `fix-environment`, `rebuild-frontend`, `regenerate-api-routes`; code-location section uses `sb-agents*`, `sb-bg`, `tests/sb-agents/`.
+- e99c26f Steps 41–42: "No repos are cloned by default"; integration-map table trimmed to files the scan can generate (module-federation.md removed); directory tree uses `sarban/`, `sb`, `sb-git`; `REPO_SOURCES` section has a generic example index file; reference table keeps only `sb-agents-code-map.md`.
+- 7368a02 Step 43: glossary section rewritten as an optional user-owned file; "Translation Workflow" and "MFD URL Format" sections deleted.
+- 1221a9d Step 44: generic base-branch example (`my-backend`/`my-frontend`), generic commit examples, build and investigation bullets without rspack/Module Federation.
+- Step 45: final grep found nothing to fix, so no separate commit.
+
+Notes for the next step:
+- `CB_AGENTS_DEVIN_ARGS` and `CB_AGENTS_*` are still named in `CLAUDE.md` because the code still reads them. Step 70 must rename them there too.
+- `docs/GLOSSARY.md` was deleted in Step 13. `CLAUDE.md` now says it is created on the first `/aiw:glossary-add`. Check in Step 60 that `glossary.py search` fails gracefully when the file is missing.
+- `./sb help` and the `sb` command table still list Cloudbeds-only commands (`launch-frontend`, `fix-environment`, `rebuild-frontend`, `regenerate-api-routes`, `create-pbl*`, `create-reservation`, `open-property`). The scripts behind them are deleted. This is not in Steps 39–45; it needs its own cleanup.
+- `.claude/skills/commit/SKILL.md` has uncommitted edits that were there before this step. I did not touch or commit them.
+- Commits carry no Co-Authored-By trailer, per `.claude/rules/no-co-authored-by.md`.
