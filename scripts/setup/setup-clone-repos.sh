@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # =============================================================================
-# setup-clone-repos.sh — Clone default and additional Cloudbeds repos
+# setup-clone-repos.sh — Browse the configured GitHub org/user's repos and clone
+# the ones you pick into repos/.
 #
+# The org/user comes from GITHUB_ORG in .env (asked for by ./sb setup).
 # Can be sourced by setup.sh (inherits its variables) or run standalone.
 # =============================================================================
 
@@ -12,7 +14,7 @@ if [[ -z "${WORKSPACE:-}" ]]; then
 
   SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   WORKSPACE="$(dirname "$(dirname "$SCRIPT_DIR")")"
-  ORG_NAME="cloudbeds"
+  ORG_NAME=""
 
   # Colors (disabled if not a terminal)
   if [[ -t 1 ]]; then
@@ -37,50 +39,10 @@ if [[ -z "${WORKSPACE:-}" ]]; then
   # Repos excluded from all lists (must match setup.sh)
   EXCLUDED_REPOS=("ai-workspace")
 
-  # Shared cache variables (must match setup.sh)
-  REPO_CACHE_DIR="$WORKSPACE/tmp"
-  REPO_CACHE_FILE="$REPO_CACHE_DIR/all-cloudbeds-repos.txt"
-  REPO_CACHE_MAX_AGE=600
-  REPO_CACHE_LOADED=false
-  declare -A ORG_REPO_SET=()
-
-  load_org_repo_list() {
-    [[ "$REPO_CACHE_LOADED" == true ]] && return
-    [[ "$GH_AVAILABLE" != true ]] && return
-
-    mkdir -p "$REPO_CACHE_DIR"
-
-    local use_cache=false cache_age=0
-    if [[ -f "$REPO_CACHE_FILE" ]]; then
-      cache_age=$(( $(date +%s) - $(stat -f %m "$REPO_CACHE_FILE" 2>/dev/null || echo 0) ))
-      [[ $cache_age -lt $REPO_CACHE_MAX_AGE ]] && use_cache=true
-    fi
-
-    local repo_data
-    if [[ "$use_cache" == true ]]; then
-      info "Using cached org repo list ($(( cache_age / 60 ))m old)"
-      repo_data=$(<"$REPO_CACHE_FILE")
-    else
-      info "Fetching org repo list from GitHub..."
-      repo_data=$(gh api --paginate "orgs/${ORG_NAME}/repos?sort=pushed&direction=desc&per_page=100" \
-        --jq '.[] | "\(.name)\t\(.pushed_at)"' 2>&1) || {
-        warn "Failed to fetch repo list from GitHub"
-        if [[ -f "$REPO_CACHE_FILE" ]]; then
-          warn "Falling back to stale cache"
-          repo_data=$(<"$REPO_CACHE_FILE")
-        else
-          return
-        fi
-      }
-      echo "$repo_data" > "$REPO_CACHE_FILE"
-    fi
-
-    while IFS=$'\t' read -r name _; do
-      [[ -n "$name" ]] && ORG_REPO_SET["$name"]=true
-    done <<< "$repo_data"
-
-    REPO_CACHE_LOADED=true
-  }
+  # Shared helpers: env_get/env_set, resolve_github_org, load_org_repo_list
+  source "$SCRIPT_DIR/_env-utils.sh"
+  source "$SCRIPT_DIR/_github-utils.sh"
+  resolve_github_org interactive
 
   _CLONE_REPOS_STANDALONE="${_CLONE_REPOS_STANDALONE-true}"
 fi
@@ -89,74 +51,8 @@ fi
 
 declare -a NEWLY_CLONED_REPOS=()
 
-# ─── Default repos to clone ─────────────────────────────────────────────────
-
-DEFAULT_CLONE_REPOS=(
-  mfd mfd-common mfd-core mfd-translations mfd-common-permissions
-  mfd-docker-frontend mfd-remotes mfd-modules mfd-root mfd-nextgen-components
-)
-
-clone_default_repos() {
-  # Disable errexit — conditional patterns (e.g. [[ ]] && action) return nonzero
-  # on the false branch which causes silent death under set -e
-  local _prev_opts; _prev_opts=$(set +o); set +e
-
-  # When 'repos' is not in REPO_SOURCES, the user has opted into discovering
-  # repos from elsewhere (g-cache, paths file). Cloning into ./repos/ would
-  # create a half-managed split they explicitly didn't ask for.
-  if [[ ",${REPO_SOURCES:-repos}," != *",repos,"* ]]; then
-    info "Skipping default-repo clone (REPO_SOURCES=${REPO_SOURCES:-repos} excludes 'repos')"
-    eval "$_prev_opts"
-    return 0
-  fi
-
-  echo ""
-  echo -e "${BOLD}Default Repositories${RESET}"
-
-  local to_clone=()
-  for repo in "${DEFAULT_CLONE_REPOS[@]}"; do
-    if [[ ! -d "$WORKSPACE/repos/$repo" ]]; then
-      to_clone+=("$repo")
-    fi
-  done
-
-  if [[ ${#to_clone[@]} -eq 0 ]]; then
-    ok "All default repos already present"
-  else
-    info "Cloning ${#to_clone[@]} missing default repos..."
-    local cloned=0 failed=0
-    for repo in "${to_clone[@]}"; do
-      printf "  ${DIM}Cloning %s...${RESET}" "$repo"
-      local clone_err=""
-      if clone_err=$(git clone --quiet "git@github.com:${ORG_NAME}/${repo}.git" "$WORKSPACE/repos/$repo" 2>&1); then
-        printf "\r\033[K  ${GREEN}✔${RESET} %s\n" "$repo"
-        cloned=$((cloned + 1))
-        NEWLY_CLONED_REPOS+=("$repo")
-      else
-        printf "\r\033[K  ${RED}✖${RESET} %s (failed)\n" "$repo"
-        if [[ -n "$clone_err" ]]; then printf "      ${DIM}%s${RESET}\n" "$clone_err"; fi
-        failed=$((failed + 1))
-      fi
-    done
-
-    if [[ $failed -gt 0 ]]; then
-      ok "Cloned ${cloned} default repos (${failed} failed)"
-    else
-      ok "Cloned ${cloned} default repos"
-    fi
-  fi
-
-  for repo in "${DEFAULT_CLONE_REPOS[@]}"; do
-    echo -e "  ${DIM}-${RESET} $repo"
-  done
-  echo ""
-
-  eval "$_prev_opts"
-}
-
 # ─── Additional repo browser ────────────────────────────────────────────────
 
-PINNED_ADDITIONAL_REPOS=(bookingengine-front gx-whistle-guest payment-sdk-workspaces)
 declare -a CLONE_SELECTIONS=()
 
 clone_additional_repos() {
@@ -170,22 +66,29 @@ clone_additional_repos() {
     return
   fi
 
-  # Same opt-in guard as clone_default_repos
+  # When REPO_SOURCES excludes 'repos', the user discovers repos elsewhere on
+  # disk; cloning into ./repos/ would create a half-managed split
   if [[ ",${REPO_SOURCES:-repos}," != *",repos,"* ]]; then
-    info "Skipping additional-repo browser (REPO_SOURCES=${REPO_SOURCES:-repos} excludes 'repos')"
+    info "Skipping repo browser (REPO_SOURCES=${REPO_SOURCES:-repos} excludes 'repos')"
     eval "$_prev_opts"
     return
   fi
 
   if [[ "$GH_AVAILABLE" != true ]]; then
-    warn "gh CLI not available — skipping additional repo browser"
+    warn "gh CLI not available — skipping repo browser"
+    eval "$_prev_opts"
+    return
+  fi
+
+  if [[ -z "${ORG_NAME:-}" ]]; then
+    warn "GITHUB_ORG is not set — skipping repo browser (set it in .env or re-run ./sb setup)"
     eval "$_prev_opts"
     return
   fi
 
   echo ""
-  echo -e "${BOLD}Additional Repositories${RESET}"
-  echo -n "  Browse and clone additional Cloudbeds repos? [y/N] > "
+  echo -e "${BOLD}Clone Repositories${RESET}"
+  echo -n "  Browse and clone repos from ${ORG_NAME}? [y/N] > "
   local answer
   read -r answer
   case "$answer" in
@@ -196,7 +99,7 @@ clone_additional_repos() {
   # Load org repo list (uses shared cache from setup.sh, or fetches standalone)
   load_org_repo_list
   if [[ "$REPO_CACHE_LOADED" != true ]] || [[ ! -f "$REPO_CACHE_FILE" ]]; then
-    warn "No org repo list available — skipping additional repo browser"
+    warn "No repo list available for ${ORG_NAME} — skipping repo browser"
     eval "$_prev_opts"
     return
   fi
@@ -212,7 +115,6 @@ clone_additional_repos() {
   # Build available repos list (exclude already-present ones)
   declare -a all_repo_names=()
   declare -A repo_pushed_at=()
-  declare -A repo_is_pinned=()
 
   # Repos excluded from all lists
   local -a _excluded_repos=("${EXCLUDED_REPOS[@]:-}")
@@ -227,28 +129,14 @@ clone_additional_repos() {
     repo_pushed_at["$name"]="$pushed_at"
   done <<< "$repo_data"
 
-  # Mark pinned repos
-  for p in "${PINNED_ADDITIONAL_REPOS[@]}"; do
-    [[ "${existing_repos[$p]:-}" != true ]] && repo_is_pinned["$p"]=true
-  done
-
   if [[ ${#all_repo_names[@]} -eq 0 ]]; then
-    ok "No additional repos available to clone"
+    ok "No more repos available to clone from ${ORG_NAME}"
     eval "$_prev_opts"
     return
   fi
 
-  # Build "recent" order: pinned first, then by most recently pushed
-  declare -a recent_order=()
-  for p in "${PINNED_ADDITIONAL_REPOS[@]}"; do
-    for name in "${all_repo_names[@]}"; do
-      [[ "$name" == "$p" ]] && { recent_order+=("$name"); break; }
-    done
-  done
-  for name in "${all_repo_names[@]}"; do
-    [[ "${repo_is_pinned[$name]:-}" == true ]] && continue
-    recent_order+=("$name")
-  done
+  # Build "recent" order (the API returns repos by most recently pushed)
+  declare -a recent_order=("${all_repo_names[@]}")
 
   # Build "alpha" order
   declare -a alpha_order=()
@@ -258,20 +146,20 @@ clone_additional_repos() {
 
   # Launch interactive browser
   CLONE_SELECTIONS=()
-  _repo_browser_tui recent_order alpha_order repo_pushed_at repo_is_pinned
+  _repo_browser_tui recent_order alpha_order repo_pushed_at
 
   if [[ ${#CLONE_SELECTIONS[@]} -eq 0 ]]; then
-    info "No additional repos selected"
+    info "No repos selected"
     eval "$_prev_opts"
     return
   fi
 
-  info "Cloning ${#CLONE_SELECTIONS[@]} additional repos..."
+  info "Cloning ${#CLONE_SELECTIONS[@]} repos from ${ORG_NAME}..."
   local cloned=0 failed=0
   for repo in "${CLONE_SELECTIONS[@]}"; do
     printf "  ${DIM}Cloning %s...${RESET}" "$repo"
     local clone_err=""
-    if clone_err=$(git clone --quiet "git@github.com:${ORG_NAME}/${repo}.git" "$WORKSPACE/repos/$repo" 2>&1); then
+    if clone_err=$(git clone --quiet "git@${GITHUB_HOST:-github.com}:${ORG_NAME}/${repo}.git" "$WORKSPACE/repos/$repo" 2>&1); then
       printf "\r\033[K  ${GREEN}✔${RESET} %s\n" "$repo"
       cloned=$((cloned + 1))
       NEWLY_CLONED_REPOS+=("$repo")
@@ -283,9 +171,9 @@ clone_additional_repos() {
   done
 
   if [[ $failed -gt 0 ]]; then
-    ok "Cloned ${cloned} additional repos (${failed} failed)"
+    ok "Cloned ${cloned} repos (${failed} failed)"
   else
-    ok "Cloned ${cloned} additional repos"
+    ok "Cloned ${cloned} repos"
   fi
 
   eval "$_prev_opts"
@@ -324,7 +212,6 @@ _repo_browser_tui() {
   local -n _recent_ref=$1
   local -n _alpha_ref=$2
   local -n _pushed_at_ref=$3
-  local -n _pinned_ref=$4
 
   local focus="list"        # "search" or "list"
   local search_text=""
@@ -388,9 +275,9 @@ _repo_browser_tui() {
     fi
 
     # Header (3 lines)
-    printf '\033[K\033[1m%s\033[0m\n' "Clone additional Cloudbeds repositories:"
+    printf '\033[K\033[1m%s\033[0m\n' "Clone repositories from ${ORG_NAME}:"
     local sort_label
-    [[ "$sort_mode" == "recent" ]] && sort_label="recent + pinned" || sort_label="alphabetical"
+    [[ "$sort_mode" == "recent" ]] && sort_label="recently pushed" || sort_label="alphabetical"
     printf '\033[K  \033[2mSort: %s · %d repos available\033[0m\n' "$sort_label" "$num_visible"
     printf '\033[K\n'
 
@@ -421,13 +308,10 @@ _repo_browser_tui() {
           time_str=$(_format_relative_time "${_pushed_at_ref[$name]}")
         fi
 
-        local pin_marker=""
-        [[ "${_pinned_ref[$name]:-}" == true && "$sort_mode" == "recent" ]] && pin_marker=" *"
-
         if [[ "$focus" == "list" && $i -eq $cursor ]]; then
-          printf ' \033[7m [%s] %-40s %8s%s \033[0m\n' "$check" "$name" "$time_str" "$pin_marker"
+          printf ' \033[7m [%s] %-40s %8s \033[0m\n' "$check" "$name" "$time_str"
         else
-          printf '  [%s] %-40s \033[2m%8s%s\033[0m\n' "$check" "$name" "$time_str" "$pin_marker"
+          printf '  [%s] %-40s \033[2m%8s\033[0m\n' "$check" "$name" "$time_str"
         fi
       else
         printf '\n'
@@ -604,6 +488,5 @@ _repo_browser_tui() {
 # ─── Standalone entry point ─────────────────────────────────────────────────
 
 if [[ "${_CLONE_REPOS_STANDALONE:-}" == true ]]; then
-  clone_default_repos
   clone_additional_repos "interactive"
 fi

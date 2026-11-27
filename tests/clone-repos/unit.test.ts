@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { execaSync } from 'execa';
-import { mkdirSync, rmSync } from 'fs';
+import { mkdirSync, rmSync, writeFileSync } from 'fs';
 import { join } from 'path';
 import { tmpdir } from 'os';
 
@@ -17,7 +17,7 @@ function sourceAndRun(
   const ws = opts?.workspace ?? '/tmp/clone-test-dummy';
   const preamble = `
     export WORKSPACE="${ws}"
-    export ORG_NAME=cloudbeds
+    export ORG_NAME=acme
     export GH_AVAILABLE=false
     BOLD='' DIM='' GREEN='' YELLOW='' CYAN='' RED='' RESET=''
     info()  { echo "INFO: $*"; }
@@ -37,34 +37,6 @@ function sourceAndRun(
 describe('script syntax', () => {
   it('passes bash -n', () => {
     execaSync('bash', ['-n', SCRIPT_PATH]);
-  });
-});
-
-// ─── Constants ──────────────────────────────────────────────────────────────
-
-describe('DEFAULT_CLONE_REPOS', () => {
-  it('contains exactly the 10 expected repos', () => {
-    const stdout = sourceAndRun(
-      'printf "%s\\n" "${DEFAULT_CLONE_REPOS[@]}"',
-    );
-    expect(stdout.trim().split('\n')).toEqual([
-      'mfd', 'mfd-common', 'mfd-core', 'mfd-translations',
-      'mfd-common-permissions', 'mfd-docker-frontend', 'mfd-remotes',
-      'mfd-modules', 'mfd-root', 'mfd-nextgen-components',
-    ]);
-  });
-});
-
-describe('PINNED_ADDITIONAL_REPOS', () => {
-  it('contains the 3 expected pinned repos', () => {
-    const stdout = sourceAndRun(
-      'printf "%s\\n" "${PINNED_ADDITIONAL_REPOS[@]}"',
-    );
-    expect(stdout.trim().split('\n')).toEqual([
-      'bookingengine-front',
-      'gx-whistle-guest',
-      'payment-sdk-workspaces',
-    ]);
   });
 });
 
@@ -118,115 +90,6 @@ describe('_format_relative_time', () => {
   });
 });
 
-// ─── clone_default_repos ────────────────────────────────────────────────────
-
-describe('clone_default_repos', () => {
-  let tmpDir: string;
-
-  beforeEach(() => {
-    tmpDir = join(tmpdir(), `clone-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
-    mkdirSync(join(tmpDir, 'repos'), { recursive: true });
-  });
-
-  afterEach(() => {
-    rmSync(tmpDir, { recursive: true, force: true });
-  });
-
-  it('reports all present when every default repo directory exists', () => {
-    const defaults = [
-      'mfd', 'mfd-common', 'mfd-core', 'mfd-translations',
-      'mfd-common-permissions', 'mfd-docker-frontend', 'mfd-remotes',
-      'mfd-modules', 'mfd-root', 'mfd-nextgen-components',
-    ];
-    for (const repo of defaults) {
-      mkdirSync(join(tmpDir, 'repos', repo));
-    }
-
-    const stdout = sourceAndRun('clone_default_repos', { workspace: tmpDir });
-    expect(stdout).toContain('All default repos already present');
-  });
-
-  it('attempts to clone only missing repos', () => {
-    // Create 9 of 10 — only mfd-root is missing
-    const present = [
-      'mfd', 'mfd-common', 'mfd-core', 'mfd-translations',
-      'mfd-common-permissions', 'mfd-docker-frontend', 'mfd-remotes',
-      'mfd-modules', 'mfd-nextgen-components',
-    ];
-    for (const repo of present) {
-      mkdirSync(join(tmpDir, 'repos', repo));
-    }
-
-    const stdout = sourceAndRun(`
-      # stub git so we don't make real network calls
-      git() { echo "GIT_CALLED: $@" >&2; return 1; }
-      clone_default_repos
-    `, { workspace: tmpDir });
-
-    expect(stdout).toContain('Cloning 1 missing default repos');
-    expect(stdout).toContain('mfd-root');
-  });
-
-  it('reports count of multiple missing repos', () => {
-    // Create only 2 repos
-    mkdirSync(join(tmpDir, 'repos', 'mfd'));
-    mkdirSync(join(tmpDir, 'repos', 'mfd-common'));
-
-    const stdout = sourceAndRun(`
-      git() { return 1; }
-      clone_default_repos
-    `, { workspace: tmpDir });
-
-    expect(stdout).toContain('Cloning 8 missing default repos');
-  });
-
-  it('tracks failures separately from successes', () => {
-    // mfd-core missing → will fail because git is stubbed to fail
-    mkdirSync(join(tmpDir, 'repos', 'mfd'));
-    mkdirSync(join(tmpDir, 'repos', 'mfd-common'));
-    mkdirSync(join(tmpDir, 'repos', 'mfd-translations'));
-    mkdirSync(join(tmpDir, 'repos', 'mfd-common-permissions'));
-    mkdirSync(join(tmpDir, 'repos', 'mfd-docker-frontend'));
-    mkdirSync(join(tmpDir, 'repos', 'mfd-remotes'));
-    mkdirSync(join(tmpDir, 'repos', 'mfd-modules'));
-    mkdirSync(join(tmpDir, 'repos', 'mfd-root'));
-    mkdirSync(join(tmpDir, 'repos', 'mfd-nextgen-components'));
-
-    const stdout = sourceAndRun(`
-      git() { return 1; }
-      clone_default_repos
-    `, { workspace: tmpDir });
-
-    // 1 missing (mfd-core), will fail
-    expect(stdout).toContain('1 failed');
-  });
-
-  it('creates the repo directory on successful clone', () => {
-    const allButOne = [
-      'mfd', 'mfd-common', 'mfd-translations',
-      'mfd-common-permissions', 'mfd-docker-frontend', 'mfd-remotes',
-      'mfd-modules', 'mfd-root', 'mfd-nextgen-components',
-    ];
-    for (const repo of allButOne) {
-      mkdirSync(join(tmpDir, 'repos', repo));
-    }
-
-    // Stub git clone to just create the directory (simulates success)
-    const stdout = sourceAndRun(`
-      git() {
-        # last arg is the target directory
-        local target="\${@: -1}"
-        mkdir -p "$target"
-        return 0
-      }
-      clone_default_repos
-    `, { workspace: tmpDir });
-
-    expect(stdout).toContain('Cloned 1 default repos');
-    expect(stdout).not.toContain('failed');
-  });
-});
-
 // ─── clone_additional_repos ─────────────────────────────────────────────────
 
 describe('clone_additional_repos', () => {
@@ -247,14 +110,75 @@ describe('clone_additional_repos', () => {
     expect(stdout).toContain('gh CLI not available');
   });
 
+  it('skips the browser when no GitHub org is configured', () => {
+    const stdout = sourceAndRun(`
+      export GH_AVAILABLE=true
+      export ORG_NAME=''
+      echo "y" | clone_additional_repos "interactive"
+    `);
+    expect(stdout).toContain('GITHUB_ORG is not set');
+    expect(stdout).not.toContain('Clone Repositories');
+  });
+
   it('exits early when user declines', () => {
     const stdout = sourceAndRun(`
       export GH_AVAILABLE=true
       echo "n" | clone_additional_repos "interactive"
     `);
     // Should have shown the prompt but not proceeded to fetch
-    expect(stdout).toContain('Additional Repositories');
+    expect(stdout).toContain('Clone Repositories');
+    expect(stdout).toContain('acme');
     expect(stdout).not.toContain('Fetching repository list');
+  });
+});
+
+// ─── resolve_github_org ─────────────────────────────────────────────────────
+
+describe('resolve_github_org', () => {
+  const GITHUB_UTILS = join(__dirname, '..', '..', 'scripts', 'setup', '_github-utils.sh');
+  const ENV_UTILS = join(__dirname, '..', '..', 'scripts', 'setup', '_env-utils.sh');
+  let tmpDir: string;
+
+  beforeEach(() => {
+    tmpDir = join(tmpdir(), `org-test-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+    mkdirSync(tmpDir, { recursive: true });
+  });
+
+  afterEach(() => {
+    rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  function run(body: string): string {
+    const script = `
+      unset GITHUB_ORG
+      WORKSPACE="${tmpDir}"; GH_AVAILABLE=false; ORG_NAME=""
+      BOLD='' DIM='' RESET=''
+      info()  { echo "INFO: $*"; }
+      warn()  { echo "WARN: $*"; }
+      ok()    { echo "OK: $*"; }
+      source "${ENV_UTILS}"
+      source "${GITHUB_UTILS}"
+      ${body}
+    `;
+    return execaSync('bash', ['-c', script], { timeout: 15_000, stdin: 'ignore' }).stdout;
+  }
+
+  it('leaves ORG_NAME empty and warns when nothing is configured', () => {
+    const out = run('resolve_github_org defaults; echo "ORG=[$ORG_NAME]"');
+    expect(out).toContain('ORG=[]');
+    expect(out).toContain('GITHUB_ORG is not set');
+  });
+
+  it('reads GITHUB_ORG from .env', () => {
+    writeFileSync(join(tmpDir, '.env'), 'GITHUB_ORG=my-org\n');
+    const out = run('resolve_github_org defaults; echo "ORG=[$ORG_NAME]"');
+    expect(out).toContain('ORG=[my-org]');
+  });
+
+  it('prefers GITHUB_ORG from the environment over .env', () => {
+    writeFileSync(join(tmpDir, '.env'), 'GITHUB_ORG=from-file\n');
+    const out = run('GITHUB_ORG=from-env resolve_github_org defaults; echo "ORG=[$ORG_NAME]"');
+    expect(out).toContain('ORG=[from-env]');
   });
 });
 
@@ -270,8 +194,9 @@ describe('standalone bootstrap', () => {
     `], { timeout: 10_000 });
 
     expect(result.stdout).toContain('WORKSPACE=');
-    // Should point to the parent of scripts/
-    expect(result.stdout).toContain('cloudbeds');
+    // Should point to the workspace root (parent of scripts/)
+    expect(result.stdout).toMatch(/WORKSPACE=\/.+/);
+    expect(result.stdout).not.toContain('scripts/setup');
   });
 
   it('sets GH_AVAILABLE when bootstrapping', () => {
