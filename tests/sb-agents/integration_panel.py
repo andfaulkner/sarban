@@ -807,6 +807,17 @@ def scenario_dash_narrow(root):
         check("narrow: switching shows the dashboard alone", bool(st2), h.state())
         check("narrow: the dashboard said why", "too narrow for the side panel" in h.screen(),
               h.screen()[-400:])
+        h.type(KEYS["BTab"], 0.8)
+        h.type(KEYS["C-S-Down"], 0.6)
+        st3 = h.state()
+        check("narrow: Ctrl-Shift-↓ keeps one pane (no room for a side panel)",
+              bool(st3) and st3.zoomed and not st3.dash_active, st3)
+        border = h.tmux("display", "-p", "-t", st3.panel_pane if st3 else "",
+                        "#{T:pane-border-format}").stdout
+        check("narrow: the job's chip offers no 'side panel' key",
+              "switch" in border and "side panel" not in border, border)
+        h.type(KEYS["BTab"], 0.8)  # back to the dashboard, which quits
+        _wait(lambda: (s := h.state()) and s.dash_active, 4)
         prompt, rc = h.quit()
         check("narrow: quit still works", rc == 0, rc)
     finally:

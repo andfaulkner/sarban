@@ -259,6 +259,12 @@ class TestHostArgv(unittest.TestCase):
         self.assertIn(default, ("tmux-256color", "screen-256color"))
         self.assertIn(dash, ("tmux-256color", "xterm-256color"))
 
+    def test_no_color_drops_the_colour_cue(self):
+        groups = _split(self.argv({"PATH": "/bin", "NO_COLOR": "1"}))
+        self.assertIn(["set", "-w", "pane-active-border-style", "bold"], groups)
+        self.assertIn(["set", "-w", "window-style", "default"], groups)
+        self.assertFalse(any("window-style" in g for g in _split(self.argv({"PATH": "/bin"}))))
+
     def test_no_copy_command(self):
         a = panel.host_argv(["x"], env={}, pid=1, cwd="/", term="screen-256color", copy_cmd="")
         self.assertNotIn("copy-command", a)

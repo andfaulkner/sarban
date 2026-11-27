@@ -919,5 +919,386 @@ class SettingsTests(PanelCase):
         self.assertEqual(self.fake.calls, [])
 
 
+
+# ─── Step 3: visuals ───────────────────────────────────────────────────────
+
+
+def frame_rows(n=6, **extra):
+    jobs = [
+        {"_id": f"j{i}", "name": f"job number {i}", "state": "done",
+         "createdAt": f"2026-01-01T0{i}:00:00Z", "updatedAt": f"2026-01-01T0{i}:00:00Z",
+         **extra}
+        for i in range(n)
+    ]
+    return dash.prepare_rows(jobs, {}, set(), groups=[], expanded_groups=set(),
+                             sort_key="date", group_mode="none")
+
+
+class Screen:
+    """A cell grid filled from the dashboard's addnstr calls."""
+
+    def __init__(self, h, w):
+        self.h, self.w = h, w
+        self.text = [[" "] * w for _ in range(h)]
+        self.attr = [[0] * w for _ in range(h)]
+
+    def put(self, y, x, text, n, attr=0):
+        for ch in text:
+            cw = dash.char_width(ch)
+            if cw == 0 or x >= self.w:
+                continue
+            self.text[y][x] = ch
+            self.attr[y][x] = attr
+            if cw == 2 and x + 1 < self.w:
+                self.text[y][x + 1] = ""
+                self.attr[y][x + 1] = attr
+            x += cw
+
+    def line(self, y):
+        return "".join(self.text[y])
+
+
+def frame_dash(h=20, w=100, rows=None, hosted=True, panel_job=None, active=False,
+               cursor=0, scroll=0):
+    d = dash.Dashboard.__new__(dash.Dashboard)
+    d.scr = mock.Mock()
+    d.scr.getmaxyx.return_value = (h, w)
+    d.screen = Screen(h, w)
+    d.scr.addnstr.side_effect = d.screen.put
+    d.expanded_names = set()
+    d.hidden_columns = set()
+    d.show_full_name = False
+    d.rows = rows if rows is not None else frame_rows()
+    d.cursor, d.scroll = cursor, scroll
+    d.selected = set()
+    d.flash_msg = ""
+    d.sort_idx = d.group_idx = 0
+    d.searching = False
+    d.search = ""
+    d.tab = dash.TAB_JOBS
+    d.zombie_mode = False
+    d.total_jobs = len(d.rows)
+    d.panel_hosted = hosted
+    d.panel_job = panel_job
+    d.panel_active = active
+    return d
+
+
+def draw_frame(d):
+    with mock.patch.object(dash.curses, "color_pair", return_value=0), \
+            mock.patch.object(dash, "_get_system_ram", return_value=""), \
+            mock.patch.object(dash, "_get_effort", return_value=[]), \
+            mock.patch.object(dash, "_get_rate_limits", return_value=[]):
+        d.draw()
+    return d.screen
+
+
+def row_y(d, ri):
+    return dash.ROWS_Y + ri - d.scroll
+
+
+class AutoHiddenColumnsTests(unittest.TestCase):
+    def name_cells(self, width, hidden=frozenset(), group=False):
+        eff = dash.auto_hidden_columns(width, set(hidden), group)
+        fixed = sum(dash.display_width(lbl) for lbl, _k, _c in
+                    dash.visible_segments(eff, group) if lbl != "Name")
+        return eff, width - fixed
+
+    def test_wide_window_hides_nothing(self):
+        hidden = set()
+        self.assertIs(dash.auto_hidden_columns(200, hidden, False), hidden)
+
+    def test_drops_in_order_until_the_name_fits(self):
+        eff, name = self.name_cells(100)
+        self.assertEqual(eff, {"id", "mem"})
+        self.assertGreaterEqual(name, dash.NAME_MIN_CELLS)
+        eff, name = self.name_cells(60)
+        self.assertEqual(eff, {"id", "mem", "datetime", "run", "category", "prs"})
+        self.assertGreaterEqual(name, dash.NAME_MIN_CELLS)
+
+    def test_group_goes_before_category(self):
+        eff, _ = self.name_cells(80, group=True)
+        self.assertIn("group", eff)
+        self.assertNotIn("prs", eff)
+        order = dash.AUTO_HIDE_ORDER
+        self.assertLess(order.index("group"), order.index("category"))
+
+    def test_done_icon_state_name_always_stay(self):
+        eff, _ = self.name_cells(20)
+        self.assertEqual(eff, set(dash.AUTO_HIDE_ORDER) - {"group"})
+        for col in ("done", "icon", "state"):
+            self.assertNotIn(col, eff)
+
+    def test_user_hidden_set_is_not_changed(self):
+        hidden = {"category"}
+        eff = dash.auto_hidden_columns(60, hidden, False)
+        self.assertEqual(hidden, {"category"})
+        self.assertTrue(hidden < eff)
+        # A column the user already hid frees its room without another drop.
+        self.assertNotIn("prs", dash.auto_hidden_columns(70, {"category"}, False))
+
+    def test_dashboard_uses_it_only_in_the_host(self):
+        d = frame_dash(w=60, hosted=False)
+        self.assertEqual(d._hidden_cols(), set())
+        d.panel_hosted = True
+        self.assertIn("id", d._hidden_cols())
+        self.assertEqual(d.hidden_columns, set())
+
+    def test_rows_header_and_clicks_share_the_set(self):
+        d = frame_dash(w=60)
+        scr = draw_frame(d)
+        header = scr.line(dash.HEADER_Y)
+        self.assertNotIn("ID", header)
+        self.assertNotIn("Date/Time", header)
+        self.assertIn("State", header)
+        self.assertIn("Age", header)
+        self.assertIn("job number", scr.line(row_y(d, 0)))
+        # The header click map follows what is drawn: x of "Age" sorts by age.
+        x = header.index("Age")
+        self.assertEqual(dash.sort_key_at_x(x, d._hidden_cols(), False), "age")
+        with mock.patch.object(d, "_set_sort_mode") as sm:
+            d._on_mouse(x, dash.HEADER_Y, dash.curses.BUTTON1_CLICKED)
+        sm.assert_called_once_with("age")
+
+    def test_prs_cell_hit_test_uses_the_effective_set(self):
+        d = frame_dash(w=60)
+        self.assertFalse(d._x_in_prs_cell(d.rows[0], 40))
+        d = frame_dash(w=200)
+        prefix, state, mid, *_ = dash.job_row_parts(d.rows[0], 200, set())
+        end = sum(dash.display_width(p) for p in (prefix, state, mid))
+        self.assertTrue(d._x_in_prs_cell(d.rows[0], end - 2))
+
+
+class StickyAndFooterPureTests(unittest.TestCase):
+    def test_sticky_needed(self):
+        self.assertTrue(dash.sticky_open_needed(None, 0, 10))
+        self.assertFalse(dash.sticky_open_needed(3, 0, 10))
+        self.assertTrue(dash.sticky_open_needed(10, 0, 10))
+        self.assertTrue(dash.sticky_open_needed(2, 3, 10))
+
+    def test_sticky_text(self):
+        t = dash.sticky_open_text("working", "fix login race", 80)
+        self.assertEqual(t, " ▶ open: working fix login race   o = go to it")
+        t = dash.sticky_open_text("working", "x" * 200, 60)
+        self.assertEqual(dash.display_width(t), 60)
+        self.assertTrue(t.endswith("o = go to it"))
+        self.assertIn("…", t)
+        t = dash.sticky_open_text("working", "a long job name here", 30)
+        self.assertNotIn("go to it", t)
+        self.assertLessEqual(dash.display_width(t), 30)
+
+    def test_footer_hints(self):
+        self.assertEqual(dash.panel_footer_hints(True),
+                         " ⇧Tab=panel  o=open job  O=full  ⌥⇧←/→=size  │")
+        self.assertEqual(dash.panel_footer_hints(False, shift_tab=False),
+                         " ^⇧→=panel  ^⇧↑=full  ⌥⇧←/→=size  │")
+        # Zoomed with the dashboard showing = a window too narrow to split.
+        self.assertEqual(dash.panel_footer_hints(False, zoomed=True), " ⇧Tab=panel  │")
+        self.assertEqual(dash.panel_footer_hints(True, zoomed=True),
+                         " ⇧Tab=panel  o=open job  O=full  │")
+
+    def test_footer_leads_with_the_hints_only_while_a_panel_is_open(self):
+        d = frame_dash(hosted=True)
+        plain = d._footer_text(100)
+        self.assertFalse(plain.startswith(" ⇧Tab"))
+        d.panel_job = "j1"
+        self.assertTrue(d._footer_text(100).startswith(" ⇧Tab=panel  o=open job"))
+        self.assertTrue(d._footer_text(100).endswith(plain))
+        d.tab = dash.TAB_PRS
+        self.assertTrue(d._footer_text(100).startswith(" ⇧Tab=panel  ^⇧↑=full"))
+        d.tab = dash.TAB_JOBS
+        d.searching = True
+        self.assertFalse(d._footer_text(100).startswith(" ⇧Tab"))
+
+    def test_footer_unchanged_outside_the_host(self):
+        d = frame_dash(hosted=False, panel_job="j1")
+        self.assertFalse(d._footer_text(100).startswith(" ⇧Tab"))
+
+    def test_hollow_x_is_a_blank_cell_on_every_row_kind(self):
+        def cell(text, x):
+            cells = "".join(ch + "\0" * (dash.char_width(ch) - 1)
+                            for ch in text if dash.char_width(ch))
+            return cells[x]
+        for extra in ({}, {"done": True, "backend": "devin", "indent": 1}):
+            row = dict(frame_rows(1)[0], **extra)
+            for hidden in (set(), {"done", "icon", "id"}):
+                prefix = dash.job_row_parts(row, 120, hidden)[0]
+                self.assertEqual(cell(prefix, dash.hollow_cursor_x(row, hidden)), " ")
+        for kind, parts in (
+            (dash.ROW_QUEUED, lambda r: dash.queued_row_parts(r, 120)[0]),
+            (dash.ROW_PR_JOB, lambda r: dash.pr_job_row_parts(r, 120)[0]),
+        ):
+            r = {"kind": kind, "indent": 1, "state": "queued", "name": "n", "id": "q",
+                 "prompt": "p", "label": "l"}
+            try:
+                pre = parts(r)
+            except (KeyError, TypeError):
+                continue
+            self.assertEqual(pre[dash.hollow_cursor_x(r, set())], " ")
+
+
+class SelectorDrawTests(unittest.TestCase):
+    def cursor_line_attrs(self, scr, y, x0=10, x1=40):
+        return {scr.attr[y][x] for x in range(x0, x1)}
+
+    def test_dashboard_active_cursor_row_is_reversed(self):
+        d = frame_dash(panel_job="j1", active=False, cursor=2)
+        scr = draw_frame(d)
+        y = row_y(d, 2)
+        self.assertTrue(all(a & dash.curses.A_REVERSE for a in self.cursor_line_attrs(scr, y)))
+        self.assertNotIn(dash.HOLLOW_CURSOR_GLYPH, "".join(scr.line(r) for r in range(scr.h)))
+
+    def test_job_active_cursor_row_is_hollow(self):
+        d = frame_dash(panel_job="j1", active=True, cursor=2)
+        scr = draw_frame(d)
+        y = row_y(d, 2)
+        self.assertFalse(any(a & dash.curses.A_REVERSE for a in self.cursor_line_attrs(scr, y)))
+        x = dash.hollow_cursor_x(d.rows[2], d._hidden_cols())
+        self.assertEqual(scr.text[y][x], dash.HOLLOW_CURSOR_GLYPH)
+        # Only one marker on screen, on the cursor row.
+        self.assertEqual(sum(scr.line(r).count(dash.HOLLOW_CURSOR_GLYPH) for r in range(scr.h)), 1)
+
+    def test_no_panel_keeps_todays_cursor(self):
+        d = frame_dash(panel_job=None, active=True, cursor=1)
+        scr = draw_frame(d)
+        y = row_y(d, 1)
+        self.assertTrue(all(a & dash.curses.A_REVERSE for a in self.cursor_line_attrs(scr, y)))
+
+    def test_hollow_on_the_prs_tab_row(self):
+        d = frame_dash(panel_job="j1", active=True)
+        row = {"kind": dash.ROW_PR, "id": "pr1", "tier": 0}
+        self.assertEqual(dash.hollow_cursor_x(row, set()), 2)
+
+
+class OpenRowDrawTests(unittest.TestCase):
+    def test_open_row_is_underlined_and_points_at_the_panel(self):
+        d = frame_dash(w=120, panel_job="j3", cursor=0)
+        ri = next(i for i, r in enumerate(d.rows) if r["id"] == "j3")
+        scr = draw_frame(d)
+        y = row_y(d, ri)
+        self.assertEqual(scr.text[y][119], dash.OPEN_ROW_GLYPH)
+        self.assertTrue(scr.attr[y][119] & dash.curses.A_BOLD)
+        name_x = scr.line(y).index("job number 3")
+        self.assertTrue(scr.attr[y][name_x] & dash.curses.A_UNDERLINE)
+        # Other rows carry no marker.
+        others = [scr.line(row_y(d, i)) for i in range(len(d.rows)) if i != ri]
+        self.assertFalse(any(dash.OPEN_ROW_GLYPH in t for t in others))
+        # Visible row: no sticky line.
+        self.assertFalse(any("open:" in scr.line(r) for r in range(scr.h)))
+
+    def test_marker_does_not_collide_with_the_expand_button(self):
+        long = frame_rows(3)
+        for r in long:
+            r["name"] = r["full_name"] = "x" * 300
+        d = frame_dash(w=120, rows=long, panel_job=long[1]["id"])
+        scr = draw_frame(d)
+        y = row_y(d, 1)
+        self.assertEqual(scr.line(y)[-5:], "[+] " + dash.OPEN_ROW_GLYPH)
+        self.assertEqual(scr.line(row_y(d, 0))[-3:], "[+]")
+        # The [+] of the open row is clicked where it is drawn.
+        with mock.patch.object(d, "_toggle_name_expand") as tog:
+            d._on_mouse(116, y, dash.curses.BUTTON1_CLICKED)
+        tog.assert_called_once()
+
+    def test_combines_with_the_cursor(self):
+        d = frame_dash(w=120, panel_job="j3")
+        ri = next(i for i, r in enumerate(d.rows) if r["id"] == "j3")
+        d.cursor = ri
+        scr = draw_frame(d)
+        y = row_y(d, ri)
+        name_x = scr.line(y).index("job number 3")
+        a = scr.attr[y][name_x]
+        self.assertTrue(a & dash.curses.A_REVERSE and a & dash.curses.A_UNDERLINE)
+
+    def test_no_marker_outside_the_host(self):
+        d = frame_dash(w=120, hosted=False, panel_job="j3")
+        scr = draw_frame(d)
+        self.assertFalse(any(dash.OPEN_ROW_GLYPH in scr.line(r) for r in range(scr.h)))
+
+
+class StickyDrawTests(unittest.TestCase):
+    H = 14  # table lines: H - ROWS_Y - 1
+
+    def avail(self):
+        return self.H - dash.ROWS_Y - 1
+
+    def test_sticky_when_the_open_row_is_scrolled_away(self):
+        rows = frame_rows(9)
+        rows += [dict(r, id=f"k{i}", name=f"more {i}") for i, r in enumerate(frame_rows(9))]
+        d = frame_dash(h=self.H, w=100, rows=rows, panel_job=rows[-1]["id"])
+        scr = draw_frame(d)
+        y = dash.ROWS_Y + self.avail() - 1
+        self.assertEqual(d._sticky_y, y)
+        self.assertIn("▶ open: done more 8", scr.line(y))
+        self.assertIn("o = go to it", scr.line(y))
+        self.assertTrue(scr.attr[y][4] & dash.curses.A_UNDERLINE)
+        # Never both: the row itself is not drawn with a marker.
+        self.assertEqual(sum(scr.line(r).count(dash.OPEN_ROW_GLYPH) for r in range(scr.h)), 1)
+
+    def test_sticky_when_a_filter_hides_the_row(self):
+        d = frame_dash(h=self.H, panel_job="gone")
+        d.jobs = [{"_id": "gone", "name": "hidden job", "state": "idle"}]
+        d.sidecar = {}
+        d.activity_map = {}
+        with mock.patch.object(dash._helper, "display_name", return_value="hidden job"), \
+                mock.patch.object(dash._helper, "effective_state", return_value="idle"):
+            scr = draw_frame(d)
+        self.assertIn("▶ open: idle hidden job", scr.line(d._sticky_y))
+
+    def test_no_sticky_off_the_jobs_tab_or_for_an_unresolved_devin(self):
+        d = frame_dash(h=self.H, panel_job="gone")
+        d.tab = dash.TAB_PRS
+        self.assertFalse(d._sticky_wanted())
+        d.tab = dash.TAB_JOBS
+        d.panel_job = dash.DEVIN_LATEST + "x"
+        self.assertFalse(d._sticky_wanted())
+
+    def test_cursor_on_the_last_line_scrolls_past_the_sticky_line(self):
+        rows = frame_rows(9) + [dict(r, id=f"k{i}") for i, r in enumerate(frame_rows(9))]
+        d = frame_dash(h=self.H, w=100, rows=rows, panel_job=rows[-1]["id"])
+        d.cursor = self.avail() - 1  # last table line without the sticky line
+        d._clamp_scroll()
+        self.assertEqual(d.scroll, 1)
+        scr = draw_frame(d)
+        self.assertLess(row_y(d, d.cursor), d._sticky_y)
+
+    def test_click_on_the_sticky_line_goes_to_the_job(self):
+        rows = frame_rows(9) + [dict(r, id=f"k{i}") for i, r in enumerate(frame_rows(9))]
+        d = frame_dash(h=self.H, w=100, rows=rows, panel_job=rows[-1]["id"])
+        draw_frame(d)
+        with mock.patch.object(d, "_action_find_open_job") as find:
+            d._on_mouse(5, d._sticky_y, dash.curses.BUTTON1_CLICKED)
+        find.assert_called_once()
+
+
+class PanelHelpTests(unittest.TestCase):
+    def keys(self, sections):
+        return {k for _t, rows in sections for k, _ in rows}
+
+    def test_side_panel_section_in_the_jobs_help(self):
+        titles = [t for t, _ in dash.Dashboard.HELP_JOBS_SECTIONS]
+        self.assertIn("Side panel", titles)
+        self.assertEqual(titles.index("Side panel"), titles.index("Open a job") + 1)
+        keys = self.keys([dash.Dashboard.HELP_PANEL_SECTION])
+        for k in ("O", "o / click ▶ open:", "Shift-Tab / Ctrl-Shift-← / →", "Ctrl-Shift-↑ / ↓",
+                  "Alt-Shift-← / →", "← (on the open job's row)",
+                  "drag / double-click the divider"):
+            self.assertIn(k, keys)
+
+    def test_open_a_job_rows_mention_the_panel(self):
+        rows = dict(dash.Dashboard.HELP_JOBS_SECTIONS)["Open a job"]
+        self.assertIn("side panel", dict(rows)["Enter / → / click"])
+        self.assertIn("O / o", dict(rows))
+
+    def test_other_tabs_reach_the_panel_keys(self):
+        d = dash.Dashboard.__new__(dash.Dashboard)
+        for tab in (dash.TAB_PRS, dash.TAB_JIRA, dash.TAB_DOCKER):
+            d.tab = tab
+            self.assertIn("Side panel", [t for t, _ in d._help_sections()])
+        d.tab = dash.TAB_JOBS
+        self.assertEqual(
+            [t for t, _ in d._help_sections()].count("Side panel"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
