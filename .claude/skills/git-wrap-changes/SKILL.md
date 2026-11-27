@@ -59,7 +59,7 @@ For changed files in the top-level repo that are NOT under `.claude/`:
    b. Generate a commit message
    c. `git commit -m "<message>"`
 3. `git push -u origin <branch-name>`
-4. **Only create a PR if the branch is NOT `main`.** If on `main`, just push — no PR needed since this is the top-level workspace repo and direct main commits are fine.
+4. **Only create a PR if the branch is NOT `main`.** If on `main`, just push — no PR needed for the top-level workspace repo (if your team requires PRs for it, ask the user to confirm a branch name instead).
 
 **`commits-only` mode:** Skip step 1 (stay on current branch, no branch creation). Commit each file (step 2), push (step 3), and skip PR creation (step 4).
 
@@ -77,7 +77,7 @@ For each repo that is being processed:
    - `<repo>/.claude/commands/commit.md`
    If found, **read it** and incorporate its commit message conventions (types, format, attribution rules, etc.) alongside this skill's process. This skill's one-file-at-a-time workflow still applies — the repo's commit skill only informs the message format.
 3. Evaluate the current branch:
-   - **Normal mode:** If on `main` or `dev` or a branch unrelated to the changes: **ask the user** for a branch name. Suggest one. If the branch name fits: commit on it.
+   - **Normal mode:** If on the repo's base branch (see `.claude/base-branches.txt`) or a branch unrelated to the changes: **ask the user** for a branch name. Suggest one. If the branch name fits: commit on it.
    - **`commits-only` mode:** Stay on the current branch. Skip branch creation entirely.
 4. For each changed file:
    a. `git add <file>`
@@ -95,8 +95,8 @@ type: concise description
 ```
 
 - **Max 100 characters** per line
-- **Types:** `feat` | `fix` | `docs` | `style` | `refactor` | `test` | `chore` | `build` | `ci` | `perf` | `revert` | `claude`
-- Use `claude` type for Claude Code configuration changes (skills, agents, settings)
+- **Types:** `feat` | `fix` | `docs` | `style` | `refactor` | `test` | `chore` | `build` | `ci` | `perf` | `revert`
+- For Claude Code configuration changes (skills, agents, settings) use `chore(claude)` or `chore(skills)`
 - Focus on the **why**, not the **what**
 
 ## PR Creation
@@ -155,5 +155,5 @@ After all changes are committed, pushed, and PRs created, display a full summary
 Rules for the summary:
 - Group by repository, then by branch
 - Show the short commit hash and full commit message for each commit
-- Include the PR link if one was created, or note "pushed to main" / "pushed to dev" if no PR
+- Include the PR link if one was created, or note "pushed to main" (or the branch name) if no PR
 - Keep it scannable — one line per commit, no extra prose

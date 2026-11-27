@@ -72,7 +72,7 @@ Produce a structured plan covering:
 6. **Translation keys** — flag any new user-facing strings that need entries in the repo's translation system (check its `CLAUDE.md` for the workflow)
 7. **Complexity assessment** — flag if any of these apply:
    - Total estimated changes exceed 500 LOC
-   - Changes touch auth, migration, or other critical files (payments, security, data integrity)
+   - Changes touch auth, migration, or other critical files (security, data integrity)
    - More than 4 repos affected
    - Changes require database migrations
 
