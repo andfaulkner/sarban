@@ -11,4 +11,5 @@ Do NOT put handoff docs in `docs/` (permanent, committed) or `.claude/` (workspa
 Existing `tmp/` conventions still apply:
 - `tmp/implement-ticket/` - audit trails from implement-ticket runs
 - `tmp/chain-runs/` - chain execution state
+- `tmp/coworkers-data.json` - squad setup data (a `setup-coworkers.sh --data` file)
 - `tmp/.gh-token-cache` - credential cache

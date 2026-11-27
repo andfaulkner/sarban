@@ -126,12 +126,19 @@ setup_env() {
 
 # ─── Coworkers setup ────────────────────────────────────────────────────────
 
-# Builds .claude/coworkers-common.md. It prompts for names, so it only runs in
-# interactive mode; a failure here never stops the rest of setup.
+# Builds .claude/coworkers-common.md (scripts/setup/setup-squad.sh is the old
+# name for the same script). Interactive runs prompt for names. Non-interactive
+# runs only fill in missing fields of an existing file (--non-interactive),
+# because there is nobody to type names. A failure here never stops setup.
 setup_coworkers() {
   local mode="${1:-interactive}"
   if [[ "$mode" != "interactive" || ! -t 0 ]]; then
-    info "Skipping coworkers setup (non-interactive) — run scripts/setup/setup-coworkers.sh later"
+    if [[ -f "$WORKSPACE/.claude/coworkers-common.md" || -f "$WORKSPACE/.claude/squad-members.md" ]]; then
+      bash "$SCRIPT_DIR/setup-coworkers.sh" --non-interactive \
+        || warn "Coworkers setup did not finish — re-run scripts/setup/setup-coworkers.sh"
+    else
+      info "Skipping coworkers setup (non-interactive) — run scripts/setup/setup-coworkers.sh later"
+    fi
     return 0
   fi
   bash "$SCRIPT_DIR/setup-coworkers.sh" || warn "Coworkers setup did not finish — re-run scripts/setup/setup-coworkers.sh"

@@ -9,7 +9,7 @@ The setup script (`scripts/setup/setup.sh`) configures the entire workspace. The
 
 1. **maybe_migrate_repos** — Offer to migrate repos into `repos/` or symlink to an external folder
 2. **setup_env** — Configure `.env` (developer name, email, GitHub username)
-3. **setup_coworkers** — Interactive runs only: run `setup-coworkers.sh` to record teammates (writes `.claude/coworkers-common.md`)
+3. **setup_coworkers** — Run `setup-coworkers.sh` to record teammates (writes `.claude/coworkers-common.md`; renames an old `squad-members.md`). Non-interactive runs only fill in an existing file. `setup-squad.sh` is the old name and still works
 4. **check_dependencies** — Verify git, gh CLI availability
 5. **resolve_github_org** — Read `GITHUB_ORG` from `.env` (or prompt and save it); the org/user used for repo listing and cloning
 6. **install_pinchtab** — Install PinchTab CLI for browser automation

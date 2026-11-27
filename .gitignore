@@ -51,6 +51,7 @@ tests/install-pinchtab/docker/setup.sh
 .claude/worktrees/
 .claude/coworkers-common.md
 .claude/tickets.json
+.claude/squad-members.md
 .claude/selected-repo-paths.txt
 .claude/work-tracker/
 .claude/protected-paths.txt
