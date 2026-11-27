@@ -135,6 +135,7 @@ class Dash:
 CLOCK_RE = re.compile(r"\s+\d{2}:\d{2}(?::\d{2})?\s*$")
 # At 80 columns the header is clipped mid-"auto:120s"; where it is clipped depends
 # on the digit count of the (masked) sync age, so every clipped form maps to one.
+AWAKE_RE = re.compile(r"\s+\[awake(?: [^\]]*)?\]\s*$")
 AUTO_CLIPPED_RE = re.compile(r"auto:(?:1(?:20?)?)?$")
 
 
@@ -143,8 +144,9 @@ def normalize_frame(text: str) -> str:
     out = []
     for i, line in enumerate(lines):
         if i == 0:
-            # The tab strip shows a live clock at the right edge.
-            line = CLOCK_RE.sub("", line)
+            # The tab strip shows a live clock at the right edge, and the
+            # keep-awake button just left of it.
+            line = AWAKE_RE.sub("", CLOCK_RE.sub("", line))
         line = SYNCED_RE.sub("synced Ns ago", line)
         line = RAM_RE.sub("RAM: … used", line)
         line = RETRY_RE.sub("retry in Ns", line)
