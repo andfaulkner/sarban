@@ -312,7 +312,7 @@ describe("tag", () => {
     makeJob("wcag1111", { name: "[WCAG] Fix accessibility" });
     makeJob("pr111111", { name: "Review PR my-core#100" });
     makeJob("chain111", { name: "Some Chain [1/3] step" });
-    makeJob("jira1111", { name: "PROJ-16872 Fix payment" });
+    makeJob("jira1111", { name: "PROJ-16872 Fix deploy" });
     makeJob("slack111", { name: "Slack catchup analysis" });
     makeJob("plain111", { name: "random task with no pattern" });
 
@@ -432,10 +432,10 @@ describe("archive", () => {
 
   it("skips external-project jobs in bulk archive", async () => {
     makeJob("ext11111", {
-      name: "OSPF research",
+      name: "Other research",
       state: "done",
       updatedAt: "2026-05-01T10:00:00.000Z",
-      cwd: "/Users/someone/projects/ospf/ospf-ayurveda-kg",
+      cwd: "/Users/someone/projects/other/other-project",
     });
 
     const { stdout } = await run("archive", "--older-than", "1d", "--yes");
@@ -446,9 +446,9 @@ describe("archive", () => {
 
   it("archives external-project jobs when targeted by ID", async () => {
     makeJob("ext22222", {
-      name: "OSPF research",
+      name: "Other research",
       state: "done",
-      cwd: "/Users/someone/projects/ospf/ospf-ayurveda-kg",
+      cwd: "/Users/someone/projects/other/other-project",
     });
 
     const { stdout } = await run("archive", "ext22222", "--yes");
@@ -856,8 +856,8 @@ describe("sb bg", () => {
 
   it("dry-run accepts Jira keys as categories", async () => {
     const { execaSync } = await import("execa");
-    const result = execaSync("bash", [SB_BG, "--dry-run", "PROJ-16872", "Fix payment", "prompt"]);
-    expect(result.stdout).toContain("agent name: [PROJ-16872] Fix payment");
+    const result = execaSync("bash", [SB_BG, "--dry-run", "PROJ-16872", "Fix deploy", "prompt"]);
+    expect(result.stdout).toContain("agent name: [PROJ-16872] Fix deploy");
   });
 
   it("--devin dry-run shows the devin command without launching", async () => {
@@ -1392,27 +1392,27 @@ describe("dash", () => {
   });
 
   it("filters with fuzzy match", async () => {
-    makeJob("aaaa1111", { name: "Fix payment bug" });
+    makeJob("aaaa1111", { name: "Fix deploy bug" });
     makeJob("bbbb2222", { name: "Slack catchup" });
 
     const { stdout } = await runDash(
-      "--render-json", "--filter", "pay",
+      "--render-json", "--filter", "dep",
     );
     const rows = JSON.parse(stdout);
     expect(rows).toHaveLength(1);
-    expect(rows[0].name).toBe("Fix payment bug");
+    expect(rows[0].name).toBe("Fix deploy bug");
   });
 
   it("filter excludes -terms", async () => {
-    makeJob("aaaa1111", { name: "Fix payment bug" });
-    makeJob("bbbb2222", { name: "Payment slack sync" });
+    makeJob("aaaa1111", { name: "Fix deploy bug" });
+    makeJob("bbbb2222", { name: "Deploy slack sync" });
 
     const { stdout } = await runDash(
-      "--render-json", "--filter", "pay -slack",
+      "--render-json", "--filter", "dep -slack",
     );
     const rows = JSON.parse(stdout);
     expect(rows).toHaveLength(1);
-    expect(rows[0].name).toBe("Fix payment bug");
+    expect(rows[0].name).toBe("Fix deploy bug");
   });
 
   it("chain grouping collapses steps", async () => {
@@ -2791,7 +2791,7 @@ f = mod.name_from_prompt
 print("SIMPLE=" + repr(f("fix the login bug.")))
 print("FIRST_LINE=" + repr(f("  \\n\\n- Review   PR #123\\nmore details here")))
 print("SLASH_CMD=" + repr(f("/review-pr https://github.com/x/y/pull/9")))
-long = "Investigate why the reservations page crashes when switching properties quickly on staging"
+long = "Investigate why the settings page crashes when switching accounts quickly on staging"
 n = f(long)
 print("TRUNC_LEN=" + str(len(n) <= 60))
 print("TRUNC_WORD=" + str(not n.rstrip("…").endswith(" ") and n.endswith("…")))

@@ -3,7 +3,7 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 
 const SB_PATH = join(__dirname, '..', '..', 'sb');
-const cbScript = readFileSync(SB_PATH, 'utf8');
+const sbScript = readFileSync(SB_PATH, 'utf8');
 
 // ─── Syntax ─────────────────────────────────────────────────────────────────
 
@@ -29,7 +29,7 @@ function extractMenuItems(): Array<{
     category: string;
   }> = [];
 
-  const blockMatch = cbScript.match(
+  const blockMatch = sbScript.match(
     /local -a _items=\(\s*([\s\S]*?)\n\s*\)/,
   );
   if (!blockMatch) return items;
@@ -139,7 +139,7 @@ describe('category assignments', () => {
 
 describe('sort modes', () => {
   it('script defines exactly 3 sort modes', () => {
-    const match = cbScript.match(
+    const match = sbScript.match(
       /sort_modes=\("([^"]+)"\s+"([^"]+)"\s+"([^"]+)"\)/,
     );
     expect(match).not.toBeNull();
@@ -149,7 +149,7 @@ describe('sort modes', () => {
   });
 
   it('defaults to category sort (sort_idx=0)', () => {
-    expect(cbScript).toContain('local sort_idx=0');
+    expect(sbScript).toContain('local sort_idx=0');
   });
 });
 
@@ -157,7 +157,7 @@ describe('sort modes', () => {
 
 describe('category display order', () => {
   it('defines category order in the expected sequence', () => {
-    const match = cbScript.match(
+    const match = sbScript.match(
       /cat_order=\(([^)]+)\)/,
     );
     expect(match).not.toBeNull();
@@ -187,8 +187,8 @@ describe('command handler completeness', () => {
     for (const item of items) {
       const cmd = item.cmd;
       const hasCase =
-        cbScript.includes(`${cmd})`) ||
-        cbScript.includes(`${cmd}|`);
+        sbScript.includes(`${cmd})`) ||
+        sbScript.includes(`${cmd}|`);
       expect(hasCase, `Missing case for command: ${cmd}`).toBe(true);
     }
   });
@@ -198,10 +198,10 @@ describe('command handler completeness', () => {
 
 describe('help text', () => {
   it('mentions regenerate-context', () => {
-    expect(cbScript).toContain('regenerate-context');
+    expect(sbScript).toContain('regenerate-context');
   });
 
   it('mentions Tab key for sort mode in the menu footer', () => {
-    expect(cbScript).toContain('Tab Sort:');
+    expect(sbScript).toContain('Tab Sort:');
   });
 });

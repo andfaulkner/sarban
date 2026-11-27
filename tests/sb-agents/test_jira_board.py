@@ -1240,7 +1240,7 @@ class EditmetaWidgetTests(unittest.TestCase):
             CF["flagged"]: [{"value": "Impediment", "id": "10000"}],
             CF["qc"]: [{"value": "Duplicate", "id": "12401"}, {"value": "Invalid request", "id": "12344"}],
             CF["red"]: {"value": "Yes", "id": "13450"},
-            CF["epic"]: ["alpha", "beta"], CF["points"]: 3.0, CF["ff"]: "pay.flag",
+            CF["epic"]: ["alpha", "beta"], CF["points"]: 3.0, CF["ff"]: "flag.on",
             CF["release"]: "2026-11-01", CF["sprint"]: [{"name": "S1"}, {"name": "S2"}],
         }, labels=["a", "b"], parent=("PROJ-9", "Parent"), assignee=None)
         self.assertEqual(jira.current_value(issue, by_id[CF["flagged"]]), ["10000"])
@@ -1258,7 +1258,7 @@ class EditmetaWidgetTests(unittest.TestCase):
         self.assertEqual(jira.display_value(by_id[CF["points"]], 3.0), "3")
         self.assertEqual(jira.display_value(by_id[CF["points"]], 2.5), "2.5")
         self.assertEqual(jira.display_value(by_id[CF["points"]], None), "")
-        self.assertEqual(jira.current_value(issue, by_id[CF["ff"]]), "pay.flag")
+        self.assertEqual(jira.current_value(issue, by_id[CF["ff"]]), "flag.on")
         self.assertEqual(jira.current_value(issue, by_id[CF["release"]]), "2026-11-01")
         self.assertEqual(jira.current_value(issue, by_id[CF["sprint"]]), "S1, S2")
         self.assertEqual(jira.current_value(issue, by_id["labels"]), ["a", "b"])
@@ -1475,7 +1475,7 @@ class CollapsedTests(unittest.TestCase):
 class FilterTokenTests(unittest.TestCase):
     def card(self, **kwargs):
         defaults = dict(key="PROJ-9", summary="Retry flow", issue_type="Sub-task", priority="Major",
-                        labels=["Backend"], assignee=ME, feature_flag="pay.retry-flag",
+                        labels=["Backend"], assignee=ME, feature_flag="uploads.retry-flag",
                         sprint=[{"id": 1, "name": "PROJ 2026-20", "state": "active"}])
         defaults.update(kwargs)
         card = dict(norm(**defaults))

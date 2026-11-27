@@ -360,7 +360,7 @@ class NavigationTests(unittest.TestCase):
         d = make_dash()
         d._confirm_quit = mock.Mock(return_value=False)
         d._read_escape_seq = lambda: ""
-        d.search = "payments"
+        d.search = "uploads"
         d._rebuild_rows = mock.Mock()
         self.assertTrue(d._handle_key(27))
         self.assertEqual(d.search, "")

@@ -20,7 +20,7 @@
 set -u
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-T="cbui-$$"
+T="sbui-$$"
 FIXTURE="$(mktemp -d "${TMPDIR:-/tmp}/sb-agents-ui.XXXXXX")"
 CREATED_JOB=""
 FAILURES=0

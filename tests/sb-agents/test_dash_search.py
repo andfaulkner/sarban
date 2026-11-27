@@ -48,9 +48,9 @@ def job(jid, name, created, state="done", **extra):
 
 
 JOBS = [
-    job("j1", "Fix payment bug", "2026-01-01T01:00:00Z"),
+    job("j1", "Fix deploy bug", "2026-01-01T01:00:00Z"),
     job("j2", "Slack catchup", "2026-01-01T02:00:00Z"),
-    job("j3", "Payment slack sync", "2026-01-01T03:00:00Z"),
+    job("j3", "Deploy slack sync", "2026-01-01T03:00:00Z"),
 ]
 
 
@@ -61,7 +61,7 @@ def job_names(query):
 
 class TestParseSearchTerms(unittest.TestCase):
     def test_include_and_exclude(self):
-        self.assertEqual(dash.parse_search_terms("pay -slack"), (["pay"], ["slack"]))
+        self.assertEqual(dash.parse_search_terms("dep -slack"), (["dep"], ["slack"]))
 
     def test_bare_dash_ignored(self):
         self.assertEqual(dash.parse_search_terms("-"), ([], []))
@@ -74,10 +74,10 @@ class TestParseSearchTerms(unittest.TestCase):
 
 class TestSearchMatches(unittest.TestCase):
     def test_include_only(self):
-        self.assertTrue(dash.search_matches("pay", "Fix payment bug"))
+        self.assertTrue(dash.search_matches("dep", "Fix deploy bug"))
 
     def test_include_and_exclude(self):
-        self.assertFalse(dash.search_matches("pay -bug", "Fix payment bug"))
+        self.assertFalse(dash.search_matches("dep -bug", "Fix deploy bug"))
 
     def test_exclude_only(self):
         self.assertTrue(dash.search_matches("-bug", "Slack catchup"))
@@ -95,26 +95,26 @@ class TestSearchMatches(unittest.TestCase):
 
 class TestJobsTabSearch(unittest.TestCase):
     def test_include_and_exclude(self):
-        self.assertEqual(job_names("pay -slack"), ["Fix payment bug"])
+        self.assertEqual(job_names("dep -slack"), ["Fix deploy bug"])
 
     def test_exclude_only(self):
-        self.assertEqual(job_names("-slack"), ["Fix payment bug"])
+        self.assertEqual(job_names("-slack"), ["Fix deploy bug"])
 
     def test_include_only(self):
         self.assertCountEqual(
-            job_names("pay"), ["Fix payment bug", "Payment slack sync"]
+            job_names("dep"), ["Fix deploy bug", "Deploy slack sync"]
         )
 
 
 class TestPrsTabSearch(unittest.TestCase):
-    PR = {"repo": "my-core", "title": "Fix payment bug",
+    PR = {"repo": "my-core", "title": "Fix deploy bug",
           "author": "sam", "number": 42}
 
     def test_exclude_repo(self):
-        self.assertFalse(dash._pr_matches(self.PR, "payment -core"))
+        self.assertFalse(dash._pr_matches(self.PR, "deploy -core"))
 
     def test_exclude_absent(self):
-        self.assertTrue(dash._pr_matches(self.PR, "payment -slack"))
+        self.assertTrue(dash._pr_matches(self.PR, "deploy -slack"))
 
     def test_exclude_author_with_number(self):
         self.assertFalse(dash._pr_matches(self.PR, "#42 -sam"))
