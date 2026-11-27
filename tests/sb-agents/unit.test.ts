@@ -2695,7 +2695,7 @@ launch = inspect.getsource(mod.Dashboard._launch_job)
 print("ONE_STEP=" + str(src.count("_edit_text(") == 1 and "category (blank" not in src))
 print("PROMPT_MULTILINE=" + str("multiline=True" in src and "required=True" in src and "confirm_cancel=True" in src))
 print("SPLITS_CAT=" + str("split_category(name_from_prompt(prompt))" in src))
-print("NO_CB_BG=" + str("sb-bg" not in launch))
+print("NO_SB_BG=" + str("sb-bg" not in launch))
 print("USES_CLAUDE_BG=" + str('"--bg"' in launch and '"--name"' in launch))
 print("TAGS_SIDECAR=" + str('["category"] = cat' in launch and "save_sidecar" in launch))
 print("RELOADS=" + str('self.reload()' in launch))
@@ -2709,7 +2709,7 @@ print("SPLIT_NOT_CAT=" + repr(f("[1/3] chain step")))
     expect(stdout).toContain("ONE_STEP=True");
     expect(stdout).toContain("PROMPT_MULTILINE=True");
     expect(stdout).toContain("SPLITS_CAT=True");
-    expect(stdout).toContain("NO_CB_BG=True");
+    expect(stdout).toContain("NO_SB_BG=True");
     expect(stdout).toContain("USES_CLAUDE_BG=True");
     expect(stdout).toContain("TAGS_SIDECAR=True");
     expect(stdout).toContain("RELOADS=True");
