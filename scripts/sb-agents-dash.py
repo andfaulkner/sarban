@@ -2937,9 +2937,10 @@ def queued_row(entry, parent=None, indent=0, orphan=False):
 
 def attach_queued_rows(rows, queue, known_ids=()):
     """Put each queued row under the job it waits on (after that job's PR
-    rows), queued-behind-queued entries nested one level deeper. Entries
-    whose parent was never emitted are appended as orphans, unless the
-    parent is a loaded job that is just hidden (collapsed chain, filter)."""
+    rows).  Queues are flat: every queued entry in a chain sits at the same
+    indent level (one deeper than the root job), rendered sequentially.
+    Entries whose parent was never emitted are appended as orphans, unless
+    the parent is a loaded job that is just hidden (collapsed chain, filter)."""
     if not queue:
         return rows
     by_after = {}
@@ -2948,14 +2949,17 @@ def attach_queued_rows(rows, queue, known_ids=()):
     seen = set()
     out = []
 
-    def emit(parent, entries, orphan=False):
-        for entry in entries:
+    def emit_flat(root_parent, entries, orphan=False):
+        """Emit all queued entries under *root_parent* at the same indent."""
+        pending = list(entries)
+        while pending:
+            entry = pending.pop(0)
             if entry["id"] in seen:
                 continue
             seen.add(entry["id"])
-            row = queued_row(entry, parent, orphan=orphan)
+            row = queued_row(entry, root_parent, orphan=orphan)
             out.append(row)
-            emit(row, by_after.get(row["id"], []), orphan)
+            pending.extend(by_after.get(row["id"], []))
 
     i = 0
     while i < len(rows):
@@ -2968,7 +2972,7 @@ def attach_queued_rows(rows, queue, known_ids=()):
                and rows[i].get("job_id") == row["id"]):
             out.append(rows[i])
             i += 1
-        emit(row, by_after.get(row["id"], []))
+        emit_flat(row, by_after.get(row["id"], []))
     queued_ids = {e["id"] for e in queue}
     for entry in queue:
         after = entry["after"][0]
@@ -2979,7 +2983,7 @@ def attach_queued_rows(rows, queue, known_ids=()):
         seen.add(entry["id"])
         row = queued_row(entry, orphan=True)
         out.append(row)
-        emit(row, by_after.get(row["id"], []), orphan=True)
+        emit_flat(row, by_after.get(row["id"], []), orphan=True)
     return out
 
 
@@ -7030,8 +7034,8 @@ def pr_job_row_parts(row, width):
 
 def chain_tree_nodes(root_id, root_label, root_state, queue):
     """Display-ordered nodes of a job and everything queued behind it:
-    the root, then descendants depth-first (queue.json order among siblings).
-    A multi-parent entry hangs under its first parent."""
+    the root, then all queued descendants flat at depth 1 (sequential,
+    no nesting).  A multi-parent entry hangs under its first parent."""
     nodes = [{
         "kind": "root", "id": root_id, "qid": "", "depth": 0,
         "label": root_label, "state": root_state, "backend": "", "after": [],
@@ -7041,28 +7045,26 @@ def chain_tree_nodes(root_id, root_label, root_state, queue):
     for entry in queue:
         children.setdefault(entry["after"][0], []).append(entry)
     seen = set()
+    pending = list(children.get(root_id, []))
+    while pending:
+        entry = pending.pop(0)
+        if entry["id"] in seen:
+            continue
+        seen.add(entry["id"])
+        cat = entry.get("category") or ""
+        name = f"[{cat}] {entry.get('name', '')}" if cat else entry.get("name", "")
+        error = entry.get("error") or ""
+        paused = bool(entry.get("paused"))
+        nodes.append({
+            "kind": "queued", "id": f"queued:{entry['id']}",
+            "qid": entry["id"], "depth": 1, "label": name,
+            "state": "failed" if error else "paused" if paused else "queued",
+            "backend": entry.get("backend", "claude"),
+            "after": list(entry["after"]), "paused": paused, "error": error,
+            "model": entry.get("model") or "", "effort": entry.get("effort") or "",
+        })
+        pending.extend(children.get(f"queued:{entry['id']}", []))
 
-    def walk(key, depth):
-        for entry in children.get(key, []):
-            if entry["id"] in seen:
-                continue
-            seen.add(entry["id"])
-            cat = entry.get("category") or ""
-            name = f"[{cat}] {entry.get('name', '')}" if cat else entry.get("name", "")
-            error = entry.get("error") or ""
-            paused = bool(entry.get("paused"))
-            nodes.append({
-                "kind": "queued", "id": f"queued:{entry['id']}",
-                "qid": entry["id"], "depth": depth, "label": name,
-                "state": "failed" if error else "paused" if paused else "queued",
-                "backend": entry.get("backend", "claude"),
-                "after": list(entry["after"]), "paused": paused, "error": error,
-                "model": entry.get("model") or "",
-                "effort": entry.get("effort") or "",
-            })
-            walk(f"queued:{entry['id']}", depth + 1)
-
-    walk(root_id, 1)
     return nodes
 
 
@@ -8325,8 +8327,6 @@ def job_action_entries(row, n_selected):
             ("Switch backend (Claude ↔ Devin)", "B", "_action_queued_backend", ()),
             ("Move up among siblings", "<", "_action_move", (-1,)),
             ("Move down among siblings", ">", "_action_move", (1,)),
-            ("Nest under the sibling above", "}", "_action_queued_nest", ()),
-            ("Un-nest to the parent's level", "{", "_action_queued_unnest", ()),
             ("Queue a Claude job after this one…", "A",
              "_action_queue_after", ()),
             ("Queue a Devin session after this one…", "Ctrl-Alt-A",
@@ -8459,6 +8459,35 @@ def job_action_entries(row, n_selected):
     entries.append(("Delete", "x", "_action_kill", ()))
     entries.append(("Copy chain name" if is_chain else "Copy name", "y", "_action_copy", ()))
     return entries
+
+
+def global_action_entries(tab, all_projects):
+    """Entries (label, key, method, args) for the right-click menu on empty
+    space: only actions that belong to no job, PR, ticket or container."""
+    tail = [("Help", "?", "_show_help", ())]
+    settings = ("Settings", "S", "_action_settings", ())
+    if tab == TAB_JIRA:
+        return [
+            ("Watch a ticket by key…", "W", "_action_jira_watch_key", ()),
+            ("Filter presets…", "F", "_action_jira_presets", ()),
+            ("Sync now", "r", "_action_jira_sync", ()),
+            ("Full sync", "R", "_action_jira_full_sync", ()),
+            ("Sort by…", "b", "_action_pick_jira_sort_mode", ()),
+            ("Cycle sort", "g", "_jira_cycle_sort", ()),
+            settings, *tail,
+        ]
+    if tab == TAB_DOCKER:
+        return [
+            ("Refresh now", "r", "_action_docker_refresh", ()),
+            settings, *tail,
+        ]
+    if tab == TAB_PRS:
+        return [settings, *tail]
+    return [
+        *job_action_entries(None, 0),
+        job_scope_entry(all_projects),
+        settings, *tail,
+    ]
 
 
 def docker_action_entries(container, n_selected):
@@ -13702,10 +13731,6 @@ class Dashboard:
             self._action_run_chain()
         elif ch == ord("B"):
             self._action_queued_backend()
-        elif ch == ord("}"):
-            self._action_queued_nest()
-        elif ch == ord("{"):
-            self._action_queued_unnest()
         elif ch == ord("c"):
             self._action_current()
         elif ch == ord("!"):
@@ -13958,14 +13983,20 @@ class Dashboard:
             if my < MSG_Y:
                 return
             for y0, y1, x0, x1, kind, payload in self.jira_hits or ():
-                if y0 <= my < y1 and x0 <= mx < x1 and kind in (
-                    "ticket", "desc", "header", "jobs"
-                ):
+                if y0 <= my < y1 and x0 <= mx < x1:
+                    if kind not in ("ticket", "desc", "header", "jobs"):
+                        return  # a button or other focusable region
                     self.jira_cursor = payload
-                    break
+                    self._action_menu(modal=True)
+                    return
+            self._global_menu()
+            return
         elif tab == TAB_DOCKER:
+            if my < lay.rows_y:
+                return
             ri = self.scroll + my - lay.rows_y
-            if my < lay.rows_y or not 0 <= ri < len(self.rows):
+            if not 0 <= ri < len(self.rows):
+                self._global_menu()
                 return
             self.cursor = ri
             self._clamp_scroll()
@@ -13981,10 +14012,34 @@ class Dashboard:
                 y += hgt
                 ri += 1
             if ri >= len(self.rows):
+                self._global_menu()
                 return
             self.cursor = ri
             self._clamp_scroll()
         self._action_menu(modal=True)
+
+    def _global_menu(self):
+        """Right-click on empty space: a modal over the live dashboard with
+        the actions that are not tied to any row (same look as `.`)."""
+        entries = global_action_entries(
+            getattr(self, "tab", TAB_JOBS), self._all_projects()
+        )
+        lw = max(display_width(e[0]) for e in entries)
+
+        def label(e):
+            pad = " " * (lw - display_width(e[0]))
+            return [
+                (e[0] + pad, 0),
+                (f"  {e[1]}", curses.color_pair(C_DIM) | curses.A_DIM),
+            ]
+
+        choice = self._fuzzy_pick(
+            "Actions — Dashboard", entries, label, lambda e: f"{e[0]} {e[1]}",
+            footer=" Type to filter  ↑/↓=move  Enter=run  Esc=cancel",
+            rank=True, modal=True,
+        )
+        if choice is not None:
+            getattr(self, choice[2])(*choice[3])
 
     def _x_in_prs_cell(self, row, mx):
         if "prs" in self.hidden_columns:
@@ -14498,29 +14553,6 @@ class Dashboard:
         )
         return False
 
-    def _queued_reparent(self, qid, nest):
-        fn = _helper.nest_queue_entry if nest else _helper.unnest_queue_entry
-        entry, why = fn(self.jobs_dir, qid)
-        if entry is None:
-            self.flash_msg = why
-            return False
-        self.flash_msg = (
-            "Nested under the queued job above" if nest
-            else "Moved up to the parent's level"
-        )
-        return True
-
-    def _action_queued_nest(self, nest=True):
-        """} nests a queued row under the sibling above (it then waits for
-        that job); { moves it back up a level."""
-        row = self._queued_row()
-        if row:
-            self._queued_reparent(row["qid"], nest)
-            self._queued_reload_to(row["id"])
-
-    def _action_queued_unnest(self):
-        self._action_queued_nest(False)
-
     def _queued_rename(self, qid, current):
         new_name = self._input_prompt("Rename queued job", initial=current)
         if not new_name or not new_name.strip():
@@ -14599,7 +14631,7 @@ class Dashboard:
         return self._queued_root_id(row["id"], _helper.read_queue(self.jobs_dir))
 
     QUEUE_EDITOR_FOOTER = (
-        " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  a=+Claude  Ctrl-Alt-A=+Devin  "
+        " ↑/↓=move  </>=reorder  Tab/}=nest  S-Tab/{=un-nest  n/a=+Claude  Ctrl-Alt-A=+Devin  "
         "r=rename  e=prompt  b=backend  p=pause  x=remove  Enter=launch  Esc=close"
     )
 
@@ -14659,7 +14691,7 @@ class Dashboard:
                     sel_id = nodes[idx]["id"]
                 elif ch == ord("q"):
                     return
-                elif ch in (ord("a"), KEY_QUEUE_DEVIN):
+                elif ch in (ord("a"), ord("n"), KEY_QUEUE_DEVIN):
                     # Devin sits on a chord, not a bare letter, so a stray
                     # keypress can't launch a Devin session.
                     sel_id = self._queue_editor_add(node, ch == KEY_QUEUE_DEVIN) or sel_id
@@ -14699,10 +14731,6 @@ class Dashboard:
             self._queued_move(qid, -1)
         elif ch == ord(">"):
             self._queued_move(qid, 1)
-        elif ch in (9, ord("}")):
-            self._queued_reparent(qid, True)
-        elif ch in (curses.KEY_BTAB, ord("{")):
-            self._queued_reparent(qid, False)
         elif ch == ord("r"):
             self._queued_rename(qid, node["label"])
         elif ch in (ord("e"), ord("i")):
@@ -19492,14 +19520,13 @@ class Dashboard:
             ("x (on a queued row)", "Remove it from the queue (works on a selection of queued rows)"),
             ("p (on a queued row)", "Pause / resume it — the watcher skips paused rows and everything nested under them"),
             ("< / > (on a queued row)", "Reorder among its siblings"),
-            ("} / { (on a queued row)", "Nest under the sibling above (waits for it) / un-nest to the parent's level"),
             ("Ctrl-R (on a queued row)", "Rename it ([CAT] prefix sets the category)"),
             ("i (on a queued row)", "Edit its prompt (the name is unchanged — Ctrl-R renames)"),
             ("v (on a queued row)", "Read-only view of the prompt and what it waits on"),
             ("B (on a queued row)", "Switch it between Claude and Devin"),
             ("Space (on a queued row)", "Select it for a bulk pause / remove"),
-            ("", "Siblings (queued rows at one level under a job) all start together when that job finishes; a nested row waits for its parent queued job to finish, so A → B → C runs in sequence"),
-            ("", "Finished = done, stopped, final answer written, or idle and unchanged for 2 min (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway, } / { re-points it). A multi-parent row waits for all its parents"),
+            ("", "Queued rows are flat and sequential: each runs after the one above it finishes, all at one level under their parent job"),
+            ("", "Finished = done, stopped, final answer written, or idle and unchanged for 2 min (blocked jobs are waited on). A parent that failed holds the row (red failed — Enter launches anyway). A multi-parent row waits for all its parents"),
             ("", "Queued jobs live in queue.json next to pins.json; a detached `sb agents-cli queue-watch` process polls every 5s and skips paused entries; `sb agents-cli queue` lists them (--pause/--resume/--rm ID)"),
             ("↑ (at top row)", "Enter the sort / group boxes above the table — ←/→ switch box, Enter opens its picker, ↑ again reaches the models row (Claude model, effort, Devin model); ↓/Esc exits"),
             ("Ctrl-O (in editor)", "Pick model and effort level for this job launch — a Devin session's model when launching Devin (one-time override, does not change defaults)"),
