@@ -5505,6 +5505,11 @@ TAB_DOCKER = "docker"
 TABS = [TAB_JOBS, TAB_PRS, TAB_JIRA, TAB_DOCKER]
 ROW_DOCKER = "docker"
 # main-screen rows, top to bottom
+def format_clock(now=None):
+    """Local time as a 24-hour HH:MM:SS string."""
+    return (now or datetime.datetime.now()).strftime("%H:%M:%S")
+
+
 TABS_TOP_Y = 0
 TABS_Y = 1
 TABS_BASE_Y = 2
@@ -14785,6 +14790,11 @@ class Dashboard:
         self._safe_addstr(
             TABS_BASE_Y, counts_x, counts_text, curses.color_pair(C_DIM)
         )
+        # Digital 24-hour clock, top right (row 0 is empty right of the tab tops).
+        clock = format_clock()
+        clock_x = w - 1 - len(clock)
+        if clock_x > x + 2:
+            self._safe_addstr(TABS_TOP_Y, clock_x, clock, curses.A_BOLD)
         ram_text = _get_system_ram()
         ram_on_tabs_row = self.tab == TAB_JOBS and not self.zombie_mode
         if ram_text and not ram_on_tabs_row:
@@ -15787,6 +15797,7 @@ class Dashboard:
                     insert_at("\n")
                 elif ch == 15 and multiline:  # Ctrl-O: model/effort override
                     self._pop_kitty_keys()  # the picker's key loop only reads legacy keys
+                    curses.nl()  # the editor runs under nonl(): Enter would be 13, pickers expect 10
                     if getattr(self, "_job_backend", "claude") == "devin":
                         m = self._action_pick_job_devin_model()
                         if m is not None:
