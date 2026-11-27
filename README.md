@@ -165,47 +165,15 @@ Operates across all your selected repos:
 
 ## Available Repositories
 
-The Cloudbeds ecosystem includes 50+ repositories. Here are the most commonly selected:
+There is no fixed list. After you run `./sb setup`, the repos you cloned (or pointed Sarban at) appear in `.claude/selected-repos.txt`, with one-line descriptions in `.claude/repo-oneliners.txt` and details in `.claude/repo-details.md`. Run `./sb list-repos` to see them.
 
-| Category | Repos |
-|----------|-------|
-| **Backend** | `mfd` (PHP monolith, CodeIgniter/Symfony, Kafka) |
-| **Shared Frontend** | `mfd-common`, `mfd-common-libs`, `mfd-common-externals`, `mfd-common-permissions`, `mfd-translations` |
-| **Shell & Orchestration** | `mfd-root`, `mfd-remotes`, `mfd-docker-frontend` |
-| **Micro-frontends** | `mfd-core`, `mfd-folio`, `mfd-heads-and-beds`, `mfd-payments`, `mfd-modules` |
-| **UI Library** | `mfd-nextgen-components` (`@cloudbeds/ui-library`) |
-| **Payments** | `payment-sdk-workspaces` |
-| **Booking** | `bookingengine-front`, `gx-whistle-guest` |
-| **Infrastructure** | `myfrontdesk-docker-local`, `webpack-module-federation-types-plugin` |
-
-You don't need all of these. Select only what you work with — the setup script handles the rest.
-
-## Common Development Commands
-
-**Frontend** (all `mfd-*` repos):
-
-| Command | Purpose |
-|---------|---------|
-| `npm start` | Dev server (Rspack) |
-| `npm run lint:fix` | Auto-fix lint issues |
-| `npm run lint:ts` | TypeScript type check |
-| `npm test` | Jest (Vitest for mfd-nextgen-components) |
-| `npm run download-types` | Refresh federated type definitions |
-
-**Backend** (`repos/mfd/`):
-
-| Command | Purpose |
-|---------|---------|
-| `bin/mfd start` / `stop` | Start/stop Docker containers |
-| `bin/mfd test path/to/Test.php` | PHPUnit tests |
-| `bin/mfd phpcs` / `phpstan` | Code style and static analysis |
-| `bin/mfd logs` | View container logs |
+Select only what you work with. Setup handles the rest. For per-repo commands and conventions, use the `/repo-expert-<name>` skills.
 
 ## Agent Dashboard
 
-`./cb agents` is a terminal dashboard for Claude Code background jobs and Devin sessions. It has grown a lot of keys, so there is a guide:
+`./sb agents` is a terminal dashboard for Claude Code background jobs and Devin sessions. It has grown a lot of keys, so there is a guide:
 
-- **[cb agents field guide](https://claude.ai/code/artifact/11c80ea9-43f4-4206-b617-aad97b60eb35)** (dated 2026-10-07) — keys, table columns and states, `./cb bg`, `./cb agents-cli`, where state lives, troubleshooting
+- **[sb agents field guide](https://claude.ai/code/artifact/11c80ea9-43f4-4206-b617-aad97b60eb35)** (dated 2026-10-07) — keys, table columns and states, `./sb bg`, `./sb agents-cli`, where state lives, troubleshooting
 
 Press `?` inside the dashboard for the key list that matches the code you are running.
 
@@ -213,8 +181,8 @@ The guide's source is `docs/reference/cb-agents-guide.html`. To update it, edit 
 
 ## Documentation
 
-- **[CLAUDE.md](./CLAUDE.md)** — Full architecture, Module Federation, coding standards, cross-cutting concerns
-- **[cb agents field guide](https://claude.ai/code/artifact/11c80ea9-43f4-4206-b617-aad97b60eb35)** — How to use the `./cb agents` dashboard (dated 2026-10-07)
+- **[CLAUDE.md](./CLAUDE.md)** — Instructions and conventions for Claude Code in this workspace
+- **[sb agents field guide](https://claude.ai/code/artifact/11c80ea9-43f4-4206-b617-aad97b60eb35)** — How to use the `./sb agents` dashboard (dated 2026-10-07)
 - **`.claude/repo-details.md`** — Generated per-repo reference for your selected repos
 - **`docs/investigations/`** — Research documents and architectural decisions
 - **Individual repo CLAUDE.md files** — Detailed repo-specific guidance (in `repos/<name>/CLAUDE.md`)
