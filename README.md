@@ -79,7 +79,7 @@ sarban/
 2. **Scans `repos/`** (and any other sources you set in `REPO_SOURCES`) for git repositories
 3. **Cross-references with GitHub** to identify which belong to your GitHub org or user
 4. **Presents an interactive selection** — choose which repos you actively work with; it can also clone more
-5. **Sets up git credentials** so git works inside the Claude Code sandbox
+5. **Sets up git credentials** so git works inside the Claude Code sandbox, and has Claude write a CLAUDE.md for any selected repo that lacks one
 6. **Generates `.claude/selected-repos.txt`** — your active repo list
 7. **Generates `.claude/local-repos.md`** — summary of what's available
 8. **Generates `.claude/base-branches.txt`** — the base branch per repo (`dev` if `origin/dev` exists, else `main`, else `master`)
