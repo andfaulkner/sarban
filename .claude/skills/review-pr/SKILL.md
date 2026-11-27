@@ -2,9 +2,10 @@
 name: review-pr
 description: >
   Review a PR and write findings in the user's own voice. Combines a full PR
-  review pipeline (fetch diff, apply the review criteria, post to GitHub) with
-  the user's writing style adapted for code review commentary. Results read
-  like the user wrote every comment themselves.
+  review pipeline (fetch diff, apply the review criteria, post to GitHub,
+  optional label tracking and Slack reactions) with the user's writing style
+  adapted for code review commentary. Results read like the user wrote every
+  comment themselves.
   TRIGGER when: user asks to review a PR in their voice, write review comments,
   or do a review that sounds like them.
 when_to_use: >
@@ -120,11 +121,16 @@ Post the **rewritten** comments and summary, not the originals.
    ```
    where `review.json` holds `body` (the rewritten summary), `event`, and
    `comments` (`path`, `line`, `side`, `body` for each finding).
-3. Print the review URL. Do not add labels or Slack reactions unless the user
-   asked for them.
+3. Labels (only when the PR uses them): if it carries `ai-review-in-progress`,
+   swap it for `ai-reviewed`
+   (`gh pr edit {number} --repo {owner}/{repo} --remove-label ai-review-in-progress --add-label ai-reviewed`).
+4. Slack reactions (only if `SLACK_REACTIONS_ENABLED` is set in `.env` and the
+   PR was posted to a Slack channel): react to that post.
+5. Print the review URL.
 
-For clean PRs (no findings): post only the summary comment, "LGTM, no major
-issues."
+For clean PRs (no findings): still swap labels and add the approval reaction
+(`:white_check_mark:`) if Slack reactions are on. Post only the summary
+comment, "LGTM, no major issues."
 
 ## Rules
 
