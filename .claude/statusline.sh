@@ -135,6 +135,11 @@ if [ "${SB_SIDEKICK:-1}" != "0" ]; then
         SK_MODEL=$(printf '%s\n' "$SK_FRONT" | sed -n 's/^model:[[:space:]]*//p' | head -1 | tr -d '"'"'")
         SK_EFFORT=$(printf '%s\n' "$SK_FRONT" | sed -n 's/^effort:[[:space:]]*//p' | head -1 | tr -d '"'"'")
         [ "$SK_MODEL" = "inherit" ] && SK_MODEL="$MODEL_ID"
+        # CLAUDE_CODE_EFFORT_LEVEL beats the agent file, so show what really runs.
+        [ -n "${CLAUDE_CODE_EFFORT_LEVEL:-}" ] && SK_EFFORT="$CLAUDE_CODE_EFFORT_LEVEL"
+        # claude-sonnet-5-5 -> Sonnet 5.5; aliases like "sonnet" -> Sonnet
+        SK_MODEL=$(printf '%s' "$SK_MODEL" | sed -E 's/^claude-//; s/-([0-9]+)-([0-9]+)$/ \1.\2/' \
+          | awk '{print toupper(substr($0,1,1)) substr($0,2)}')
         if [ -n "$SK_MODEL" ]; then
           SIDEKICK_BLOCK=" ${CYAN}🤝 ${SK_MODEL}${SK_EFFORT:+ ⚡${SK_EFFORT}}${RESET} |"
           [ -z "$EFFORT_BLOCK" ] && SIDEKICK_BLOCK=" |${SIDEKICK_BLOCK}"
