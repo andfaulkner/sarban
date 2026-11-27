@@ -17,7 +17,7 @@ import test_dash_prs as base  # noqa: E402
 dash = base.dash
 
 URL = "https://github.com/my-org/my-core/pull/12"
-URL2 = "https://github.com/my-org/mod/pull/7"
+URL2 = "https://github.com/my-org/my-backend/pull/7"
 NO_PR = "No PR here — expand a job's PRs (e) or link one (L)"
 
 
@@ -105,7 +105,7 @@ class ReviewTests(unittest.TestCase):
         d = make_dash([job_row([URL, URL2])])
         d._fuzzy_pick = mock.Mock(side_effect=lambda t, items, **k: items[1])
         d._action_pr_review()
-        self.assert_review(d, URL2, "mod#7")
+        self.assert_review(d, URL2, "my-backend#7")
 
     def test_job_with_one_pr_skips_picker(self):
         d = make_dash([job_row([URL])])

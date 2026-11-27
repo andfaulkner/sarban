@@ -43,7 +43,7 @@ def tearDownModule():
     _tmp_cache_dir.cleanup()
 
 
-def gh_item(number, title, created, repo="mod", author="alice", draft=False):
+def gh_item(number, title, created, repo="my-backend", author="alice", draft=False):
     return {
         "number": number,
         "title": title,
@@ -60,7 +60,7 @@ def completed(returncode=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], returncode, stdout, stderr)
 
 
-def make_pr(number, repo="mod", title="Fix thing", created="2026-01-01T00:00:00Z",
+def make_pr(number, repo="my-backend", title="Fix thing", created="2026-01-01T00:00:00Z",
             author="alice", draft=False, kind="mine"):
     return dash.normalize_prs(
         [gh_item(number, title, created, repo, author, draft)], kind
@@ -436,7 +436,7 @@ class BackgroundFetchTests(unittest.TestCase):
 
     def test_prune_after_success_only(self):
         d = self.d
-        gone = "https://github.com/my-org/mod/pull/999"
+        gone = "https://github.com/my-org/my-backend/pull/999"
         live = make_pr(1)["url"]
         d.pr_pinned, d.pr_current = [live, gone], [gone]
         dash.write_pr_pins(d.jobs_dir, d.pr_pinned, d.pr_current)
@@ -459,7 +459,7 @@ class BackgroundFetchTests(unittest.TestCase):
 
     def test_slack_error_alone_still_applies_and_caches(self):
         d = self.d
-        url = "https://github.com/my-org/mod/pull/77"
+        url = "https://github.com/my-org/my-backend/pull/77"
 
         def fake_sync(store, *args, **kw):
             store["requests"][url] = {
@@ -1529,10 +1529,10 @@ class HelperTests(unittest.TestCase):
         pr = make_pr(12079, title="x" * 100)
         name = dash.review_job_name(pr)
         self.assertLessEqual(len(name), 60)
-        self.assertTrue(name.startswith("Review mod#12079: "))
+        self.assertTrue(name.startswith("Review my-backend#12079: "))
         self.assertEqual(
             dash.review_job_prompt("review-pr", pr),
-            "/review-pr https://github.com/my-org/mod/pull/12079",
+            "/review-pr https://github.com/my-org/my-backend/pull/12079",
         )
 
     def test_open_urls_platform_command(self):
