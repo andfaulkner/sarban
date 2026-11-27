@@ -31,7 +31,7 @@ from fake_jira import ME, OTHER, raw_issue, raw_comment  # noqa: E402
 
 spec = importlib.util.spec_from_file_location("cbjira", REPO / "scripts" / "sb-agents-jira.py")
 cbjira = importlib.util.module_from_spec(spec)
-os.environ["CB_AGENTS_JIRA_CACHE"] = str(ROOT / "state" / "jira-cache.json")
+os.environ["SB_AGENTS_JIRA_CACHE"] = str(ROOT / "state" / "jira-cache.json")
 spec.loader.exec_module(cbjira)
 
 BOB = {"accountId": "712020:bob", "displayName": "Bob Stone"}

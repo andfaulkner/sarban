@@ -36,8 +36,8 @@ SETTLE = helper.QUEUE_SETTLE_SECS
 
 _tmp_links = tempfile.TemporaryDirectory()
 _env_patch = mock.patch.dict(os.environ, {
-    "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_links.name) / "pr-links.json"),
-    "CB_AGENTS_PROMPT_HISTORY": str(Path(_tmp_links.name) / "prompt-history.json"),
+    "SB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_links.name) / "pr-links.json"),
+    "SB_AGENTS_PROMPT_HISTORY": str(Path(_tmp_links.name) / "prompt-history.json"),
 })
 real_ensure_queue_watcher = helper.ensure_queue_watcher
 _watcher_patch = mock.patch.object(helper, "ensure_queue_watcher")
@@ -576,9 +576,9 @@ class CliTests(TempDirCase):
     def run_cli(self, *args):
         env = {
             **os.environ,
-            "CB_AGENTS_JOBS_DIR": str(self.jobs_dir),
-            "CB_AGENTS_SIDECAR": str(self.sidecar),
-            "CB_AGENTS_ARCHIVE_DIR": str(self.archive_dir),
+            "SB_AGENTS_JOBS_DIR": str(self.jobs_dir),
+            "SB_AGENTS_SIDECAR": str(self.sidecar),
+            "SB_AGENTS_ARCHIVE_DIR": str(self.archive_dir),
         }
         return subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / "sb-agents-helper.py"), *args],
@@ -917,8 +917,8 @@ class QueuedRowTests(unittest.TestCase):
         helper.write_queue(jobs_dir, [entry("q1", after="aaaaaaaa", name="Later task")])
         env = {
             **os.environ,
-            "CB_AGENTS_JOBS_DIR": str(jobs_dir),
-            "CB_AGENTS_SIDECAR": str(base / "sidecar.json"),
+            "SB_AGENTS_JOBS_DIR": str(jobs_dir),
+            "SB_AGENTS_SIDECAR": str(base / "sidecar.json"),
         }
         out = subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"),

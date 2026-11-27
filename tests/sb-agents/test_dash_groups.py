@@ -36,8 +36,8 @@ helper = dash._helper
 
 _tmp_links = tempfile.TemporaryDirectory()
 _env_patch = mock.patch.dict(os.environ, {
-    "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_links.name) / "pr-links.json"),
-    "CB_AGENTS_PROMPT_HISTORY": str(Path(_tmp_links.name) / "prompt-history.json"),
+    "SB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_links.name) / "pr-links.json"),
+    "SB_AGENTS_PROMPT_HISTORY": str(Path(_tmp_links.name) / "prompt-history.json"),
 })
 
 
@@ -1058,8 +1058,8 @@ class HeaderTierGlyphTests(unittest.TestCase):
         (jobs_dir / "current.json").write_text('["aaaaaaaa"]')
         env = {
             **os.environ,
-            "CB_AGENTS_JOBS_DIR": str(jobs_dir),
-            "CB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
+            "SB_AGENTS_JOBS_DIR": str(jobs_dir),
+            "SB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
         }
         out = subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"),
@@ -1096,8 +1096,8 @@ class HeaderTierGlyphTests(unittest.TestCase):
             env = {
                 **os.environ,
                 "HOME": str(home),
-                "CB_AGENTS_JOBS_DIR": str(jobs_dir),
-                "CB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
+                "SB_AGENTS_JOBS_DIR": str(jobs_dir),
+                "SB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
             }
             return subprocess.run(
                 [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"),
@@ -3082,8 +3082,8 @@ class NestedFoldTests(unittest.TestCase):
         ]))
         env = {
             **os.environ,
-            "CB_AGENTS_JOBS_DIR": str(jobs_dir),
-            "CB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
+            "SB_AGENTS_JOBS_DIR": str(jobs_dir),
+            "SB_AGENTS_SIDECAR": str(jobs_dir / "sidecar.json"),
         }
         out = subprocess.run(
             [sys.executable, str(SCRIPTS_DIR / "sb-agents-dash.py"),

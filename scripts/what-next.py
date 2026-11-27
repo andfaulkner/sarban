@@ -235,8 +235,8 @@ def gather_git(root, selected, paths, bases):
 def refresh_prs(cache_path):
     """Reuses the dashboard's fetch + cache writer so no new gh call shapes exist."""
     try:
-        module = os.environ.get("CB_WHATNEXT_DASH_MODULE") or SCRIPTS_DIR / "sb-agents-dash.py"
-        spec = importlib.util.spec_from_file_location("cb_agents_dash", module)
+        module = os.environ.get("SB_WHATNEXT_DASH_MODULE") or SCRIPTS_DIR / "sb-agents-dash.py"
+        spec = importlib.util.spec_from_file_location("sb_agents_dash", module)
         dash = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(dash)
         prs, gh_err, _slack_err = dash.fetch_all_prs()
@@ -402,7 +402,7 @@ def bucket_map_json():
 # ─── agents ──────────────────────────────────────────────────────────────────
 
 def gather_agents(root, now):
-    cmd = os.environ.get("CB_WHATNEXT_AGENTS_CMD") or "./sb agents-cli list --json"
+    cmd = os.environ.get("SB_WHATNEXT_AGENTS_CMD") or "./sb agents-cli list --json"
     try:
         res = subprocess.run(cmd, shell=True, cwd=root, capture_output=True, text=True, timeout=90)
     except subprocess.TimeoutExpired:
@@ -655,16 +655,16 @@ def main():
     else:
         now = dt.datetime.now().astimezone()
     sources = args.sources
-    env = load_env(os.environ.get("CB_AGENTS_ENV_FILE") or root / ".env")
+    env = load_env(os.environ.get("SB_AGENTS_ENV_FILE") or root / ".env")
     claude = root / ".claude"
     selected = [
         s.strip() for s in (claude / "selected-repos.txt").read_text().splitlines() if s.strip()
     ] if (claude / "selected-repos.txt").is_file() else []
     paths = read_tsv(claude / "selected-repo-paths.txt")
     bases = read_tsv(claude / "base-branches.txt")
-    prs_cache = Path(os.environ.get("CB_AGENTS_PRS_CACHE") or Path.home() / ".claude" / "aiw-agents-prs.json")
-    jira_cache = Path(os.environ.get("CB_AGENTS_JIRA_CACHE") or Path.home() / ".claude" / "aiw-agents-jira.json")
-    snap_dir = Path(os.environ.get("CB_WHATNEXT_SNAPSHOT_DIR") or root / "docs" / "todos" / "user")
+    prs_cache = Path(os.environ.get("SB_AGENTS_PRS_CACHE") or Path.home() / ".claude" / "aiw-agents-prs.json")
+    jira_cache = Path(os.environ.get("SB_AGENTS_JIRA_CACHE") or Path.home() / ".claude" / "aiw-agents-jira.json")
+    snap_dir = Path(os.environ.get("SB_WHATNEXT_SNAPSHOT_DIR") or root / "docs" / "todos" / "user")
 
     status = {k: {"state": "skipped", "detail": ""} for k in ALL_SOURCES}
     report = {

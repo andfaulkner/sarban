@@ -3,7 +3,7 @@
 
 The dashboard polls the jobs dir on its idle tick so a job that starts,
 changes state or finishes shows up without pressing r. Covers
-auto_refresh_secs() (the interval, and its CB_AGENTS_REFRESH_SECS override)
+auto_refresh_secs() (the interval, and its SB_AGENTS_REFRESH_SECS override)
 and Dashboard._maybe_auto_refresh (when a poll fires and what it preserves).
 
 Run directly:  python3 tests/sb-agents/test_dash_auto_refresh.py
@@ -26,9 +26,9 @@ _spec.loader.exec_module(dash)
 
 
 def env(**kw):
-    """Patch os.environ with CB_AGENTS_REFRESH_SECS cleared by default."""
+    """Patch os.environ with SB_AGENTS_REFRESH_SECS cleared by default."""
     base = {k: v for k, v in os.environ.items()
-            if k != "CB_AGENTS_REFRESH_SECS"}
+            if k != "SB_AGENTS_REFRESH_SECS"}
     base.update(kw)
     return mock.patch.dict(os.environ, base, clear=True)
 
@@ -69,23 +69,23 @@ class AutoRefreshSecs(unittest.TestCase):
         self.assertEqual(dash.AUTO_REFRESH_SECS, 30)
 
     def test_env_override_sets_the_interval(self):
-        with env(CB_AGENTS_REFRESH_SECS="5"):
+        with env(SB_AGENTS_REFRESH_SECS="5"):
             self.assertEqual(dash.auto_refresh_secs(), 5)
 
     def test_zero_turns_polling_off(self):
-        with env(CB_AGENTS_REFRESH_SECS="0"):
+        with env(SB_AGENTS_REFRESH_SECS="0"):
             self.assertEqual(dash.auto_refresh_secs(), 0)
 
     def test_negative_turns_polling_off(self):
-        with env(CB_AGENTS_REFRESH_SECS="-1"):
+        with env(SB_AGENTS_REFRESH_SECS="-1"):
             self.assertEqual(dash.auto_refresh_secs(), 0)
 
     def test_unparseable_value_falls_back_to_the_default(self):
-        with env(CB_AGENTS_REFRESH_SECS="soon"):
+        with env(SB_AGENTS_REFRESH_SECS="soon"):
             self.assertEqual(dash.auto_refresh_secs(), 30)
 
     def test_blank_value_falls_back_to_the_default(self):
-        with env(CB_AGENTS_REFRESH_SECS="   "):
+        with env(SB_AGENTS_REFRESH_SECS="   "):
             self.assertEqual(dash.auto_refresh_secs(), 30)
 
 
@@ -145,13 +145,13 @@ class MaybeAutoRefresh(unittest.TestCase):
 
     def test_skipped_when_polling_is_switched_off(self):
         d = FakeDash(elapsed=31)
-        with env(CB_AGENTS_REFRESH_SECS="0"):
+        with env(SB_AGENTS_REFRESH_SECS="0"):
             self.assertFalse(d._maybe_auto_refresh())
         self.assertEqual(d.reloads, 0)
 
     def test_env_override_shortens_the_wait(self):
         d = FakeDash(elapsed=6)
-        with env(CB_AGENTS_REFRESH_SECS="5"):
+        with env(SB_AGENTS_REFRESH_SECS="5"):
             self.assertTrue(d._maybe_auto_refresh())
         self.assertEqual(d.reloads, 1)
 

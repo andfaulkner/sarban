@@ -46,7 +46,7 @@ It is curses-free so it unit-tests in isolation.
 
 - Credentials: `JIRA_EMAIL` + `JIRA_API_TOKEN`, process env first, else the
   workspace `.env` via the dash's existing `read_env_file(workspace_env_path())`
-  (`CB_AGENTS_ENV_FILE` overrides the file). Missing either → the tab shows
+  (`SB_AGENTS_ENV_FILE` overrides the file). Missing either → the tab shows
   one line, `jira: set JIRA_EMAIL / JIRA_API_TOKEN in .env`, and never calls
   out. The reader moves from the dash into the helper (`_helper.env_value`)
   so both modules share it.
@@ -54,7 +54,7 @@ It is curses-free so it unit-tests in isolation.
   `Content-Type: application/json`, `urllib.request` with a 20 s timeout
   (30 s for search pages). No third-party deps - the dash has none.
 - Base URL `https://cloudbeds.atlassian.net`, overridable with
-  `CB_AGENTS_JIRA_BASE_URL` (tests point it at a local `http.server`).
+  `SB_AGENTS_JIRA_BASE_URL` (tests point it at a local `http.server`).
 - Identity: `GET /rest/api/2/myself` once per cache lifetime →
   `{accountId, displayName, emailAddress}` stored in the cache; used to tell
   "mine" from "reassigned away" without re-querying.
@@ -128,7 +128,7 @@ ORDER BY Rank ASC
 - `watched` is the key list from `jira-pins.json` (§2.7); omitted when empty.
 - Done / Closed / Done - Deployed tickets are bounded by resolution date:
   default 14 days, pref `jira_done_days` (settings) and env
-  `CB_AGENTS_JIRA_DONE_DAYS`; `0` hides the Done column's contents entirely.
+  `SB_AGENTS_JIRA_DONE_DAYS`; `0` hides the Done column's contents entirely.
   Unresolved tickets in a `done`-category status (it happens) are included
   by the first clause regardless.
 - `ORDER BY Rank` gives board order inside each column; sort modes (§5.6)
@@ -136,7 +136,7 @@ ORDER BY Rank ASC
 
 ### 2.5 Sync model and cache
 
-Cache file `~/.claude/aiw-agents-jira.json` (`CB_AGENTS_JIRA_CACHE`), atomic
+Cache file `~/.claude/aiw-agents-jira.json` (`SB_AGENTS_JIRA_CACHE`), atomic
 write like `save_prs_cache`:
 
 ```json
@@ -184,7 +184,7 @@ Sync kinds (all in a background thread, applied on the idle tick exactly like
   reassigned away or resolved outside the window: it comes back with a new
   assignee / resolution and the ghost rules apply. Runs every
   `JIRA_REFRESH_SECS` = 120 s while the Jira tab is visible
-  (`CB_AGENTS_JIRA_REFRESH_SECS`; 0 = off), every 600 s on the other tabs
+  (`SB_AGENTS_JIRA_REFRESH_SECS`; 0 = off), every 600 s on the other tabs
   (so PR badges and notifications stay fresh), and on `r`.
 - **Reconcile**: every full-sync interval, a keys-only page walk
   (`fields=key`) of the base query so tickets deleted or moved out of reach
@@ -241,7 +241,7 @@ on the status name):
 
 `Other` is a real column (hideable like the rest), not a dustbin: the user has
 16 tickets in those statuses today. Override file
-`~/.claude/aiw-jira-columns.json` (`CB_AGENTS_JIRA_COLUMNS`):
+`~/.claude/aiw-jira-columns.json` (`SB_AGENTS_JIRA_COLUMNS`):
 
 ```json
 {
@@ -557,7 +557,7 @@ mechanisms the brief asks for and how they combine:
    `jira_ghosts_session` (in-memory) and to `ghosts` in the cache with
    `reason` (`reassigned`, `resolved`, `unwatched`) and `at`.
 2. **TTL**: `ghosts[key].at + jira_ghost_ttl_mins` (default 10, setting +
-   `CB_AGENTS_JIRA_GHOST_TTL_MINS`) - this is what survives a restart: a
+   `SB_AGENTS_JIRA_GHOST_TTL_MINS`) - this is what survives a restart: a
    ghost re-appears after reopening the dash while the TTL has not run out.
 3. **Hide key**: `H` on a ghost removes it from both sets and writes
    `hidden[key] = <updated stamp>`; it is not shown again until the ticket's
@@ -731,19 +731,19 @@ sequence `my-jira-tickets.sh` emits. `--render-json` prints the board as
 
 | Variable | Default | Purpose |
 |---|---|---|
-| `CB_AGENTS_JIRA_CACHE` | `~/.claude/aiw-agents-jira.json` | cache file |
-| `CB_AGENTS_JIRA_COLUMNS` | `~/.claude/aiw-jira-columns.json` | status → column map |
-| `CB_AGENTS_JIRA_BASE_URL` | `https://cloudbeds.atlassian.net` | tests / other sites |
-| `CB_AGENTS_JIRA_REFRESH_SECS` | `120` | incremental interval on the tab; 0 = off |
-| `CB_AGENTS_JIRA_FULL_SYNC_SECS` | `900` | full sync interval |
-| `CB_AGENTS_JIRA_DONE_DAYS` | `14` | Done window (pref wins when set) |
-| `CB_AGENTS_JIRA_GHOST_TTL_MINS` | `10` | keep-visible TTL (pref wins) |
-| `CB_AGENTS_ENV_FILE` | workspace `.env` | already exists; credentials |
-| `CB_AGENTS_JIRA_NOTIFY` | `1` | desktop notifications for watched tickets (phase 7); 0 = off |
+| `SB_AGENTS_JIRA_CACHE` | `~/.claude/aiw-agents-jira.json` | cache file |
+| `SB_AGENTS_JIRA_COLUMNS` | `~/.claude/aiw-jira-columns.json` | status → column map |
+| `SB_AGENTS_JIRA_BASE_URL` | `https://cloudbeds.atlassian.net` | tests / other sites |
+| `SB_AGENTS_JIRA_REFRESH_SECS` | `120` | incremental interval on the tab; 0 = off |
+| `SB_AGENTS_JIRA_FULL_SYNC_SECS` | `900` | full sync interval |
+| `SB_AGENTS_JIRA_DONE_DAYS` | `14` | Done window (pref wins when set) |
+| `SB_AGENTS_JIRA_GHOST_TTL_MINS` | `10` | keep-visible TTL (pref wins) |
+| `SB_AGENTS_ENV_FILE` | workspace `.env` | already exists; credentials |
+| `SB_AGENTS_JIRA_NOTIFY` | `1` | desktop notifications for watched tickets (phase 7); 0 = off |
 
-Tests set `CB_AGENTS_JIRA_CACHE`, `CB_AGENTS_JIRA_COLUMNS` and
-`CB_AGENTS_ENV_FILE` to temp paths in `unit.test.ts` (next to the existing
-`CB_AGENTS_PR_LINKS_CACHE` line) so no suite reads the real `.env` or writes
+Tests set `SB_AGENTS_JIRA_CACHE`, `SB_AGENTS_JIRA_COLUMNS` and
+`SB_AGENTS_ENV_FILE` to temp paths in `unit.test.ts` (next to the existing
+`SB_AGENTS_PR_LINKS_CACHE` line) so no suite reads the real `.env` or writes
 the real cache.
 
 ### 4.5 Test strategy
@@ -761,7 +761,7 @@ in `unit.test.ts` (`execaSync("python3", [SUITE])`, `expect(stderr)
   `JiraClient` is exercised end-to-end including auth header, query encoding
   and pagination. A second mode starts it as a real `http.server` on
   `127.0.0.1:0` for the three tests that need the actual socket path
-  (timeouts, connection refused, `CB_AGENTS_JIRA_BASE_URL`).
+  (timeouts, connection refused, `SB_AGENTS_JIRA_BASE_URL`).
 - `test_jira_client.py` (phase 1): auth header; `search` paging with
   `nextPageToken` / `isLast`; 401 → `kind=auth`; 429 + `Retry-After` →
   `retry_at`, no second call; `X-RateLimit-Remaining: 0`; transport error →
@@ -786,7 +786,7 @@ in `unit.test.ts` (`execaSync("python3", [SUITE])`, `expect(stderr)
   round-trips through a temp prefs file; `?` sections contain every footer
   key; `draw()` smoke on a `Mock` screen at 80 / 120 / 200 columns (no
   exceptions, every column header written); `--render` text and JSON via
-  `main()` with `CB_AGENTS_JIRA_CACHE` pointing at a fixture.
+  `main()` with `SB_AGENTS_JIRA_CACHE` pointing at a fixture.
 - Later phases extend `test_dash_jira.py` (or split `test_dash_jira_edit.py`,
   `test_dash_jira_modal.py`, `test_dash_jira_links.py` when a file passes
   ~600 lines): the editor is driven with the key-feeding `FakeScreen` used
@@ -914,7 +914,7 @@ through `terminal-notifier -title "PAYM-17456 → Staged" -subtitle "<summary>"
 -open "<url>"` when it is installed (the same binary
 `notification-redirect.sh` relies on), else `osascript -e 'display
 notification …'` via the dash's `_osascript`; at most one notification per
-key per 10 minutes; `CB_AGENTS_JIRA_NOTIFY=0` or the `S` toggle silences
+key per 10 minutes; `SB_AGENTS_JIRA_NOTIFY=0` or the `S` toggle silences
 them. Notifications fire only from syncs the dash performed (never from
 `--render`).
 
@@ -975,7 +975,7 @@ restarts; 401 / 429 / offline each degrade as §2.5 says; the Jobs and PRs
 tabs are unchanged (`test_dash_prs.py`, `test_dash_nav.py` pass untouched).
 
 Tests: the phase-1 lists in §4.5 (client ≥ 12 cases, board ≥ 25, dash ≥ 20),
-all wired into `unit.test.ts`; `CB_AGENTS_JIRA_*` / `CB_AGENTS_ENV_FILE` set
+all wired into `unit.test.ts`; `SB_AGENTS_JIRA_*` / `SB_AGENTS_ENV_FILE` set
 at the top of `unit.test.ts`.
 
 ### Phase 2 - description in place + comments
@@ -1301,7 +1301,7 @@ What was built:
   `perform_sync` (runs HTTP; returns a result dict), `apply_sync_result`
   (merge or record error + save; returns the flash text), `error_status_text`,
   `JiraState(cache, columns, hidden, collapsed, pins, client)`. Env overrides:
-  `CB_AGENTS_JIRA_CACHE`, `_COLUMNS`, `_BASE_URL`, `_REFRESH_SECS`,
+  `SB_AGENTS_JIRA_CACHE`, `_COLUMNS`, `_BASE_URL`, `_REFRESH_SECS`,
   `_OFFTAB_REFRESH_SECS` (new, 600), `_FULL_SYNC_SECS`, `_DONE_DAYS`,
   `_GHOST_TTL_MINS`.
 - `scripts/sb-agents-helper.py`: `read_env_file` / `workspace_env_path` /
@@ -1328,8 +1328,8 @@ Tests: `tests/sb-agents/fake_jira.py` (opener + `serve()` http.server mode,
 `fixtures/jira-issue-v2.json` (one live GET of PAYM-17456, scrubbed; Flagged /
 Sprint / Feature Flag were null on the real ticket and were added by hand),
 `test_jira_client.py` 31, `test_jira_board.py` 65, `test_dash_jira.py` 44, all
-wired into `unit.test.ts` with `CB_AGENTS_JIRA_CACHE` / `_COLUMNS` /
-`CB_AGENTS_ENV_FILE` set to temp paths. `npx vitest run --project sb-agents`:
+wired into `unit.test.ts` with `SB_AGENTS_JIRA_CACHE` / `_COLUMNS` /
+`SB_AGENTS_ENV_FILE` set to temp paths. `npx vitest run --project sb-agents`:
 181 passed (the pre-chain baseline was 178 on this branch, not the 174 the
 plan quotes; +3 new `it`s). `./sb jira --hyperlinks never` with no cache prints
 `No Jira cache yet - open ./sb agents and press 3` to stderr, exit 0.
@@ -1995,7 +1995,7 @@ What was built:
   `JIRA_PINS_PRUNE_DAYS` 30, `PRIORITY_RANK` / `PRIORITY_TONE` /
   `PRIORITY_LETTER_TONE`, `TONE_ANSI`, `PRESET_PREFIXES` (`proj:` `sprint:`
   `type:` `is:`), `FILTER_TOKEN_PREFIXES`; pref readers `jira_stale_days`
-  (pref `jira_stale_days` / `CB_AGENTS_JIRA_STALE_DAYS`), `jira_sort_mode`
+  (pref `jira_stale_days` / `SB_AGENTS_JIRA_STALE_DAYS`), `jira_sort_mode`
   (`jira_sort`), `jira_card_lines_pref` (`jira_card_lines`), `jira_hide_empty`
   (`jira_hide_empty_columns`, default on). `sort_cards(cards, mode, now)` -
   tier first (🔥 2 → 📌 1 → 0, stable) then rank = cache order, priority =
@@ -2167,7 +2167,7 @@ What was built:
 - `scripts/sb-agents-jira.py`: constants `JIRA_NOTIFY_WINDOW_SECS` 600,
   `JIRA_SPRINT_CACHE_SECS` 3600, `JIRA_HIDDEN_PRUNE_DAYS` 30; `fresh_cache`
   gains `"sprints": {}`; pref readers `jira_notify_enabled(prefs)` (env
-  `CB_AGENTS_JIRA_NOTIFY=0` wins, else pref `jira_notify_watched`, default on)
+  `SB_AGENTS_JIRA_NOTIFY=0` wins, else pref `jira_notify_watched`, default on)
   and `jira_sprint_join(prefs)` (pref `jira_sprint_join`, default on);
   `extract_jira_key(text)` (key, lowercase key or Jira URL → `PAYM-17456`);
   `JiraClient.active_sprint(project)` (`GET /rest/agile/1.0/board?projectKeyOrId`
@@ -2245,7 +2245,7 @@ What was built:
   three in its header comment and `show_help`.
 - `CLAUDE.md`: the runtime-state "Jira tab:" sentence names `jira-pins.json`,
   the `link` / `unlink` / `jira-for` subcommands, the doctor pruning and
-  `CB_AGENTS_JIRA_NOTIFY=0`.
+  `SB_AGENTS_JIRA_NOTIFY=0`.
 - Tests: `fake_jira.py` gained `FakeJira(boards=, sprints=)` (default board 7
   for PAYM with one active sprint 1234 "PAYM 2026-20"), `sprint_adds`, and the
   agile routes (`GET board?projectKeyOrId`, `GET board/{id}/sprint?state=`,
@@ -2299,15 +2299,15 @@ Assumptions / deviations:
   only watched ∪ pinned ∪ current keys are diffed; "both changed" is one
   notification titled with the new status. Delivery is fire-and-forget
   (`subprocess.Popen` for terminal-notifier).
-- `S → Jira: notify…` flips the stored pref; with `CB_AGENTS_JIRA_NOTIFY=0`
+- `S → Jira: notify…` flips the stored pref; with `SB_AGENTS_JIRA_NOTIFY=0`
   the effective value stays off and the flash says so.
 - `agents-cli unlink` always records the key in `jiraUnlinks` (the CLI cannot
   know whether a name / branch auto link exists); `link` clears it.
 - Doctor treats any non-200/404 answer to the validation GET as "skipped"
   rather than "dead" (a 429 must never prune links). The ghost TTL comes from
-  the dash prefs file / `CB_AGENTS_JIRA_GHOST_TTL_MINS` like the dash.
+  the dash prefs file / `SB_AGENTS_JIRA_GHOST_TTL_MINS` like the dash.
 - `tests/sb-agents/test_cli_devin.py` `CliTestCase` now sets
-  `CB_AGENTS_JIRA_CACHE` to a temp path so the existing doctor suites never
+  `SB_AGENTS_JIRA_CACHE` to a temp path so the existing doctor suites never
   read the real Jira cache; `test_dash_jira_change.make()` sets
   `jira_sprint_join = False` so the phase-3 status-menu tests keep their exact
   flash / confirm expectations; `test_draw_at_widths` checks `r=sync` from 300

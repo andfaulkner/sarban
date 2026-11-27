@@ -29,8 +29,8 @@ _spec.loader.exec_module(dash)
 
 _tmp_cache_dir = tempfile.TemporaryDirectory()
 _env_patch = mock.patch.dict(os.environ, {
-    "CB_AGENTS_PRS_CACHE": str(Path(_tmp_cache_dir.name) / "default-prs.json"),
-    "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_cache_dir.name) / "pr-links.json"),
+    "SB_AGENTS_PRS_CACHE": str(Path(_tmp_cache_dir.name) / "default-prs.json"),
+    "SB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_cache_dir.name) / "pr-links.json"),
 })
 
 
@@ -352,12 +352,12 @@ class CacheTests(unittest.TestCase):
         self.assertIsNone(dash.load_prs_cache(self.path))
 
     def test_cache_path_env(self):
-        with mock.patch.dict(os.environ, {"CB_AGENTS_PRS_CACHE": "/x/y.json"}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_PRS_CACHE": "/x/y.json"}):
             self.assertEqual(dash.prs_cache_path(), Path("/x/y.json"))
-        with mock.patch.dict(os.environ, {"CB_AGENTS_PRS_CACHE": "  "}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_PRS_CACHE": "  "}):
             self.assertEqual(dash.prs_cache_path(), dash.PRS_CACHE_FILE)
         with mock.patch.dict(os.environ):
-            os.environ.pop("CB_AGENTS_PRS_CACHE", None)
+            os.environ.pop("SB_AGENTS_PRS_CACHE", None)
             self.assertEqual(dash.prs_cache_path(), dash.PRS_CACHE_FILE)
 
 
@@ -367,8 +367,8 @@ class BackgroundFetchTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.cache = Path(self.tmp.name) / "prs.json"
         patcher = mock.patch.dict(os.environ, {
-            "CB_AGENTS_PRS_CACHE": str(self.cache),
-            "CB_AGENTS_SLACK_REVIEWS_CACHE": str(Path(self.tmp.name) / "slack.json"),
+            "SB_AGENTS_PRS_CACHE": str(self.cache),
+            "SB_AGENTS_SLACK_REVIEWS_CACHE": str(Path(self.tmp.name) / "slack.json"),
         })
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -501,11 +501,11 @@ class EnvFileTests(unittest.TestCase):
 
     def _config(self, text, environ=None):
         self.env.write_text(text)
-        base = {"CB_AGENTS_ENV_FILE": str(self.env)}
+        base = {"SB_AGENTS_ENV_FILE": str(self.env)}
         no_prefs = Path(self.tmp.name) / "no-prefs.json"
         with mock.patch.dict(os.environ, {**base, **(environ or {})}), \
                 mock.patch.object(dash, "DASH_PREFS_FILE", no_prefs):
-            for key in ("CB_AGENTS_REVIEW_CHANNELS", "slack_user_id"):
+            for key in ("SB_AGENTS_REVIEW_CHANNELS", "slack_user_id"):
                 if key not in (environ or {}):
                     os.environ.pop(key, None)
             return dash.review_channel_config()
@@ -524,7 +524,7 @@ class EnvFileTests(unittest.TestCase):
 
     def test_review_channel_config_from_file(self):
         channels, user = self._config(
-            "CB_AGENTS_REVIEW_CHANNELS=#team_devs, squad_payment_processing\n"
+            "SB_AGENTS_REVIEW_CHANNELS=#team_devs, squad_payment_processing\n"
             "slack_user_id=U123\n"
         )
         self.assertEqual(channels, ["team_devs", "squad_payment_processing"])
@@ -532,13 +532,13 @@ class EnvFileTests(unittest.TestCase):
 
     def test_environ_overrides_file(self):
         channels, user = self._config(
-            "CB_AGENTS_REVIEW_CHANNELS=a\nslack_user_id=Ufile\n",
-            {"CB_AGENTS_REVIEW_CHANNELS": "b,,#c", "slack_user_id": "Uenv"},
+            "SB_AGENTS_REVIEW_CHANNELS=a\nslack_user_id=Ufile\n",
+            {"SB_AGENTS_REVIEW_CHANNELS": "b,,#c", "slack_user_id": "Uenv"},
         )
         self.assertEqual((channels, user), (["b", "c"], "Uenv"))
 
     def test_env_path_override(self):
-        with mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": "/x/.env"}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_ENV_FILE": "/x/.env"}):
             self.assertEqual(dash.workspace_env_path(), Path("/x/.env"))
 
 
@@ -694,7 +694,7 @@ class SlackTokenTests(unittest.TestCase):
     def test_env_beats_keychain(self):
         env_file = Path(self.tmp.name) / ".env"
         env_file.write_text("SLACK_USER_TOKEN=from-file\n")
-        with mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(env_file)}), \
+        with mock.patch.dict(os.environ, {"SB_AGENTS_ENV_FILE": str(env_file)}), \
                 mock.patch.object(dash, "claude_code_slack_token") as cc:
             os.environ.pop("SLACK_USER_TOKEN", None)
             self.assertEqual(dash.slack_token(NOW), ("from-file", ""))
@@ -705,7 +705,7 @@ class SlackTokenTests(unittest.TestCase):
     def test_falls_back_to_claude(self):
         env_file = Path(self.tmp.name) / ".env"
         env_file.write_text("")
-        with mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(env_file)}), \
+        with mock.patch.dict(os.environ, {"SB_AGENTS_ENV_FILE": str(env_file)}), \
                 mock.patch.object(dash, "claude_code_slack_token",
                                   return_value=("", "x")) as cc:
             os.environ.pop("SLACK_USER_TOKEN", None)
@@ -767,7 +767,7 @@ class SlackTokenSourceTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.env = Path(self.tmp.name) / ".env"
         self.env.write_text("")
-        patch = mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(self.env)})
+        patch = mock.patch.dict(os.environ, {"SB_AGENTS_ENV_FILE": str(self.env)})
         patch.start()
         self.addCleanup(patch.stop)
         os.environ.pop("SLACK_USER_TOKEN", None)
@@ -858,7 +858,7 @@ class ReviewStoreTests(unittest.TestCase):
         self.assertEqual(dash.load_review_store(self.path), dash.fresh_review_store())
 
     def test_cache_path_env_override(self):
-        with mock.patch.dict(os.environ, {"CB_AGENTS_SLACK_REVIEWS_CACHE": "/x/s.json"}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_SLACK_REVIEWS_CACHE": "/x/s.json"}):
             self.assertEqual(dash.slack_reviews_cache_path(), Path("/x/s.json"))
 
 
@@ -1147,7 +1147,7 @@ class MergeAndFetchAllTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         patcher = mock.patch.dict(os.environ, {
-            "CB_AGENTS_SLACK_REVIEWS_CACHE": str(Path(self.tmp.name) / "s.json")})
+            "SB_AGENTS_SLACK_REVIEWS_CACHE": str(Path(self.tmp.name) / "s.json")})
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -1274,11 +1274,11 @@ class ReviewChannelPrefTests(unittest.TestCase):
         self.addCleanup(self.tmp.cleanup)
         self.prefs = Path(self.tmp.name) / "prefs.json"
         env = Path(self.tmp.name) / ".env"
-        env.write_text("CB_AGENTS_REVIEW_CHANNELS=a\n")
-        patcher = mock.patch.dict(os.environ, {"CB_AGENTS_ENV_FILE": str(env)})
+        env.write_text("SB_AGENTS_REVIEW_CHANNELS=a\n")
+        patcher = mock.patch.dict(os.environ, {"SB_AGENTS_ENV_FILE": str(env)})
         patcher.start()
         self.addCleanup(patcher.stop)
-        os.environ.pop("CB_AGENTS_REVIEW_CHANNELS", None)
+        os.environ.pop("SB_AGENTS_REVIEW_CHANNELS", None)
         pp = mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs)
         pp.start()
         self.addCleanup(pp.stop)
@@ -1454,7 +1454,7 @@ class ChannelDirCacheTests(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.path = Path(tmp.name) / "sub" / "channels.json"
-        patcher = mock.patch.dict(os.environ, {"CB_AGENTS_SLACK_CHANNELS_CACHE": str(self.path)})
+        patcher = mock.patch.dict(os.environ, {"SB_AGENTS_SLACK_CHANNELS_CACHE": str(self.path)})
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -1601,7 +1601,7 @@ class TabSwitchTests(unittest.TestCase):
             path = Path(tmp) / "prs.json"
             stamp = dash.save_prs_cache(prs_of(mine=[make_pr(5)]), path=path)
             d = make_dash()
-            with mock.patch.dict(os.environ, {"CB_AGENTS_PRS_CACHE": str(path)}):
+            with mock.patch.dict(os.environ, {"SB_AGENTS_PRS_CACHE": str(path)}):
                 d._switch_tab(dash.TAB_PRS)
                 self.assertEqual(d.prs["mine"][0]["number"], 5)
                 self.assertEqual(d.prs_data_at, stamp)

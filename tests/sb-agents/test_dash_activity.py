@@ -1161,20 +1161,20 @@ class DashSorting(unittest.TestCase):
 class ActivityRefreshSecs(unittest.TestCase):
     def env(self, **kw):
         base = {k: v for k, v in os.environ.items()
-                if k != "CB_AGENTS_ACTIVITY_SECS"}
+                if k != "SB_AGENTS_ACTIVITY_SECS"}
         base.update(kw)
         return mock.patch.dict(os.environ, base, clear=True)
 
     def test_default_and_override(self):
         with self.env():
             self.assertEqual(dash.activity_refresh_secs(), 5)
-        with self.env(CB_AGENTS_ACTIVITY_SECS="2"):
+        with self.env(SB_AGENTS_ACTIVITY_SECS="2"):
             self.assertEqual(dash.activity_refresh_secs(), 2)
-        with self.env(CB_AGENTS_ACTIVITY_SECS="0"):
+        with self.env(SB_AGENTS_ACTIVITY_SECS="0"):
             self.assertEqual(dash.activity_refresh_secs(), 0)
-        with self.env(CB_AGENTS_ACTIVITY_SECS="-3"):
+        with self.env(SB_AGENTS_ACTIVITY_SECS="-3"):
             self.assertEqual(dash.activity_refresh_secs(), 0)
-        with self.env(CB_AGENTS_ACTIVITY_SECS="junk"):
+        with self.env(SB_AGENTS_ACTIVITY_SECS="junk"):
             self.assertEqual(dash.activity_refresh_secs(), 5)
 
 
@@ -1207,7 +1207,7 @@ class FakeDash:
 class MaybeAutoRefreshActivity(unittest.TestCase):
     def setUp(self):
         base = {k: v for k, v in os.environ.items()
-                if not k.startswith("CB_AGENTS_")}
+                if not k.startswith("SB_AGENTS_")}
         patcher = mock.patch.dict(os.environ, base, clear=True)
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -1235,7 +1235,7 @@ class MaybeAutoRefreshActivity(unittest.TestCase):
         d._maybe_auto_refresh()
         self.assertEqual(d.polls, 0)
         d.searching = False
-        with mock.patch.dict(os.environ, {"CB_AGENTS_ACTIVITY_SECS": "0"}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_ACTIVITY_SECS": "0"}):
             d._maybe_auto_refresh()
         self.assertEqual(d.polls, 0)
 

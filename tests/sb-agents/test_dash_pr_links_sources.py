@@ -20,9 +20,9 @@ url, job, pr_item, KNOWN = base.url, base.job, base.pr_item, base.KNOWN
 
 _tmp_dir = tempfile.TemporaryDirectory()
 _env_patch = mock.patch.dict(os.environ, {
-    "CB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_dir.name) / "pr-links.json"),
-    "CB_AGENTS_PRS_CACHE": str(Path(_tmp_dir.name) / "prs.json"),
-    "CB_AGENTS_REPO_ABBREVS": str(Path(_tmp_dir.name) / "abbrevs.json"),
+    "SB_AGENTS_PR_LINKS_CACHE": str(Path(_tmp_dir.name) / "pr-links.json"),
+    "SB_AGENTS_PRS_CACHE": str(Path(_tmp_dir.name) / "prs.json"),
+    "SB_AGENTS_REPO_ABBREVS": str(Path(_tmp_dir.name) / "abbrevs.json"),
 })
 _prefs_patch = mock.patch.object(
     dash, "DASH_PREFS_FILE", Path(_tmp_dir.name) / "prefs.json"
@@ -347,7 +347,7 @@ class CacheV2Tests(unittest.TestCase):
         d = base.make_dash(dash.TAB_JOBS)
         d.sidecar["jobaaaa1"] = {"prLinks": [url("my-frontend", 3)]}
         with mock.patch.dict(os.environ, {
-            "CB_AGENTS_PR_LINKS_CACHE": str(self.path)
+            "SB_AGENTS_PR_LINKS_CACHE": str(self.path)
         }):
             d._recompute_pr_links()
         data = dash.load_pr_links_data(self.path)

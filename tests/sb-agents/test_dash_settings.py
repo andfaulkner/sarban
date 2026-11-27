@@ -359,12 +359,12 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         self.env = Path(self.tmp.name) / ".env"
         self.cache_file = Path(self.tmp.name) / "channels.json"
         env_patch = mock.patch.dict(os.environ, {
-            "CB_AGENTS_ENV_FILE": str(self.env),
-            "CB_AGENTS_SLACK_CHANNELS_CACHE": str(self.cache_file),
+            "SB_AGENTS_ENV_FILE": str(self.env),
+            "SB_AGENTS_SLACK_CHANNELS_CACHE": str(self.cache_file),
         })
         env_patch.start()
         self.addCleanup(env_patch.stop)
-        os.environ.pop("CB_AGENTS_REVIEW_CHANNELS", None)
+        os.environ.pop("SB_AGENTS_REVIEW_CHANNELS", None)
         self.list_channels = mock.Mock(return_value=([dict(c) for c in self.CHANNELS], ""))
         self.token = mock.Mock(return_value=("tok", ""))
         for p in (
@@ -426,7 +426,7 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         d._fetch_prs.assert_called_once_with(announce=True)
 
     def test_env_seed_without_changes_writes_nothing(self):
-        self.env.write_text("CB_AGENTS_REVIEW_CHANNELS=alpha\n")
+        self.env.write_text("SB_AGENTS_REVIEW_CHANNELS=alpha\n")
         d = self._run([27])
         self.assertTrue(self._drawn_has("[✓] alpha"))
         self.assertFalse(self.prefs.exists())
@@ -585,7 +585,7 @@ class ReviewChannelsScreenTests(unittest.TestCase):
         self.prefs.write_text(json.dumps({"review_channels": []}))
         self.assertEqual(d._settings_review_channels_value(), "none")
         self.prefs.unlink()
-        self.env.write_text("CB_AGENTS_REVIEW_CHANNELS=x\n")
+        self.env.write_text("SB_AGENTS_REVIEW_CHANNELS=x\n")
         self.assertEqual(d._settings_review_channels_value(), "x (from .env)")
 
 
@@ -598,13 +598,13 @@ class SlackSigninTests(unittest.TestCase):
         self.env.write_text("")
         self.saved_stores = []
         env_patch = mock.patch.dict(os.environ, {
-            "CB_AGENTS_ENV_FILE": str(self.env),
-            "CB_AGENTS_SLACK_CHANNELS_CACHE": str(Path(self.tmp.name) / "channels.json"),
+            "SB_AGENTS_ENV_FILE": str(self.env),
+            "SB_AGENTS_SLACK_CHANNELS_CACHE": str(Path(self.tmp.name) / "channels.json"),
         })
         env_patch.start()
         self.addCleanup(env_patch.stop)
         os.environ.pop("SLACK_USER_TOKEN", None)
-        os.environ.pop("CB_AGENTS_REVIEW_CHANNELS", None)
+        os.environ.pop("SB_AGENTS_REVIEW_CHANNELS", None)
         for p in (
             mock.patch.object(dash, "DASH_PREFS_FILE", self.prefs),
             mock.patch.object(dash, "load_review_store",

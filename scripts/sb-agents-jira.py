@@ -156,15 +156,15 @@ def _env_path(name, default):
 
 
 def jira_cache_path():
-    return _env_path("CB_AGENTS_JIRA_CACHE", JIRA_CACHE_FILE)
+    return _env_path("SB_AGENTS_JIRA_CACHE", JIRA_CACHE_FILE)
 
 
 def jira_columns_path():
-    return _env_path("CB_AGENTS_JIRA_COLUMNS", JIRA_COLUMNS_FILE)
+    return _env_path("SB_AGENTS_JIRA_COLUMNS", JIRA_COLUMNS_FILE)
 
 
 def jira_base_url():
-    raw = os.environ.get("CB_AGENTS_JIRA_BASE_URL", "").strip()
+    raw = os.environ.get("SB_AGENTS_JIRA_BASE_URL", "").strip()
     return raw.rstrip("/") if raw else JIRA_BASE_URL_DEFAULT
 
 
@@ -180,15 +180,15 @@ def _env_secs(name, default):
 
 
 def jira_refresh_secs():
-    return _env_secs("CB_AGENTS_JIRA_REFRESH_SECS", JIRA_REFRESH_SECS)
+    return _env_secs("SB_AGENTS_JIRA_REFRESH_SECS", JIRA_REFRESH_SECS)
 
 
 def jira_offtab_refresh_secs():
-    return _env_secs("CB_AGENTS_JIRA_OFFTAB_REFRESH_SECS", JIRA_OFFTAB_REFRESH_SECS)
+    return _env_secs("SB_AGENTS_JIRA_OFFTAB_REFRESH_SECS", JIRA_OFFTAB_REFRESH_SECS)
 
 
 def jira_full_sync_secs():
-    return _env_secs("CB_AGENTS_JIRA_FULL_SYNC_SECS", JIRA_FULL_SYNC_SECS)
+    return _env_secs("SB_AGENTS_JIRA_FULL_SYNC_SECS", JIRA_FULL_SYNC_SECS)
 
 
 def _pref_or_env_int(prefs, pref_key, env_name, default):
@@ -205,17 +205,17 @@ def _pref_or_env_int(prefs, pref_key, env_name, default):
 
 
 def jira_done_days(prefs=None):
-    return _pref_or_env_int(prefs, "jira_done_days", "CB_AGENTS_JIRA_DONE_DAYS", JIRA_DONE_DAYS)
+    return _pref_or_env_int(prefs, "jira_done_days", "SB_AGENTS_JIRA_DONE_DAYS", JIRA_DONE_DAYS)
 
 
 def jira_ghost_ttl_mins(prefs=None):
     return _pref_or_env_int(
-        prefs, "jira_ghost_ttl_mins", "CB_AGENTS_JIRA_GHOST_TTL_MINS", JIRA_GHOST_TTL_MINS
+        prefs, "jira_ghost_ttl_mins", "SB_AGENTS_JIRA_GHOST_TTL_MINS", JIRA_GHOST_TTL_MINS
     )
 
 
 def jira_stale_days(prefs=None):
-    return _pref_or_env_int(prefs, "jira_stale_days", "CB_AGENTS_JIRA_STALE_DAYS", JIRA_STALE_DAYS)
+    return _pref_or_env_int(prefs, "jira_stale_days", "SB_AGENTS_JIRA_STALE_DAYS", JIRA_STALE_DAYS)
 
 
 def jira_sort_mode(prefs=None):
@@ -244,7 +244,7 @@ def jira_hide_empty(prefs=None):
 
 
 def jira_notify_enabled(prefs=None):
-    if os.environ.get("CB_AGENTS_JIRA_NOTIFY", "").strip() == "0":
+    if os.environ.get("SB_AGENTS_JIRA_NOTIFY", "").strip() == "0":
         return False
     return bool((prefs or {}).get("jira_notify_watched", True))
 

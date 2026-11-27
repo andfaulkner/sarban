@@ -45,7 +45,7 @@ usage() {
   echo ""
   echo -e "  ${BOLD}Options${RESET}"
   echo "    --devin      Run as a detached Devin session (devin -p) in bypass mode
-                 (--permission-mode dangerous; override via CB_AGENTS_DEVIN_ARGS), logged under tmp/"
+                 (--permission-mode dangerous; override via SB_AGENTS_DEVIN_ARGS), logged under tmp/"
   echo "    -f, --file   Read the prompt from a file instead of inline args"
   echo "    --dry-run    Print what would be launched without actually launching"
   echo "    -h, --help   Show this help"
@@ -153,9 +153,9 @@ fi
 
 # ─── Dry run ─────────────────────────────────────────────────────────────────
 
-DEVIN_BIN="${CB_AGENTS_DEVIN_BIN:-devin}"
+DEVIN_BIN="${SB_AGENTS_DEVIN_BIN:-devin}"
 DEVIN_DEFAULT_ARGS="--permission-mode dangerous --respect-workspace-trust false"
-read -r -a DEVIN_ARGS <<< "${CB_AGENTS_DEVIN_ARGS-$DEVIN_DEFAULT_ARGS}"
+read -r -a DEVIN_ARGS <<< "${SB_AGENTS_DEVIN_ARGS-$DEVIN_DEFAULT_ARGS}"
 
 if $DRY_RUN; then
   echo -e "${CYAN}Dry run:${RESET}"

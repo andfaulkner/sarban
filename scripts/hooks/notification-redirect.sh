@@ -45,7 +45,7 @@ with open(sys.argv[1]) as f:
 " "$JOB_DIR/state.json" 2>/dev/null || true)"
 fi
 
-HELPER="${CB_AGENTS_HELPER:-$SCRIPT_DIR/../sb-agents-helper.py}"
+HELPER="${SB_AGENTS_HELPER:-$SCRIPT_DIR/../sb-agents-helper.py}"
 pr_url="$(python3 "$HELPER" pr-for "$job_id" 2>/dev/null | head -n1 || true)"
 pr_label=""
 if [[ "$pr_url" =~ ^https://github\.com/[^/]+/([^/]+)/pull/([0-9]+)$ ]]; then

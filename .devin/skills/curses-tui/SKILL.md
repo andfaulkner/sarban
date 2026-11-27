@@ -123,7 +123,7 @@ dashboard learned by breaking. Reference implementation:
   `ht send d --wait-idle 300ms --view "j"`, `ht view d --format png --output /tmp/d.png`,
   then `ht stop d && ht remove d`. Redirecting stdout does not work: curses
   needs a real PTY.
-- `CB_AGENTS_KEYLOG=/tmp/keys.log` records raw key codes from `_getch` for
+- `SB_AGENTS_KEYLOG=/tmp/keys.log` records raw key codes from `_getch` for
   key-encoding bugs.
 
 ## Review checklist

@@ -106,11 +106,11 @@ class Env {
       encoding: "utf-8",
       env: {
         ...process.env,
-        CB_AGENTS_PRS_CACHE: this.prsCache,
-        CB_AGENTS_JIRA_CACHE: this.jiraCache,
-        CB_AGENTS_ENV_FILE: path.join(this.root, ".env"),
-        CB_WHATNEXT_AGENTS_CMD: `cat ${AGENTS_FIXTURE}`,
-        CB_WHATNEXT_SNAPSHOT_DIR: this.snap,
+        SB_AGENTS_PRS_CACHE: this.prsCache,
+        SB_AGENTS_JIRA_CACHE: this.jiraCache,
+        SB_AGENTS_ENV_FILE: path.join(this.root, ".env"),
+        SB_WHATNEXT_AGENTS_CMD: `cat ${AGENTS_FIXTURE}`,
+        SB_WHATNEXT_SNAPSHOT_DIR: this.snap,
         ...opts.env,
       },
     });
@@ -360,10 +360,10 @@ describe("rework round", () => {
       id, backend: "devin", name: id, state, effectiveState: eff, updatedAt: hoursAgo(h), lastOutputAt: hoursAgo(h), category: "",
     });
     fs.writeFileSync(f, JSON.stringify([job("s", "stopped", "idle", 1), job("i", "open", "idle", 2), job("d", "done", "idle", 3)]));
-    const r = env.run([], { env: { CB_WHATNEXT_AGENTS_CMD: `cat ${f}` } });
+    const r = env.run([], { env: { SB_WHATNEXT_AGENTS_CMD: `cat ${f}` } });
     expect(r.json.agents.map((a: Json) => a.id)).toEqual(["d", "i", "s"]);
     expect(r.json.status.agents.detail).toBe("3 need attention (done=1 idle=1 stopped=1)");
-    expect(env.run([], { text: true, env: { CB_WHATNEXT_AGENTS_CMD: `cat ${f}` } }).stdout).toContain("| - | d");
+    expect(env.run([], { text: true, env: { SB_WHATNEXT_AGENTS_CMD: `cat ${f}` } }).stdout).toContain("| - | d");
   });
 
   it("degrades to the stale cache when the refresh cannot run", () => {
@@ -372,9 +372,9 @@ describe("rework round", () => {
     const r = spawnSync(PYTHON, [SCRIPT, "--json", "--now", NOW, "--root", env.root], {
       encoding: "utf-8",
       env: {
-        ...process.env, CB_AGENTS_PRS_CACHE: env.prsCache, CB_AGENTS_JIRA_CACHE: env.jiraCache,
-        CB_AGENTS_ENV_FILE: path.join(env.root, ".env"), CB_WHATNEXT_AGENTS_CMD: "echo []",
-        CB_WHATNEXT_SNAPSHOT_DIR: env.snap, CB_WHATNEXT_DASH_MODULE: "/nonexistent.py",
+        ...process.env, SB_AGENTS_PRS_CACHE: env.prsCache, SB_AGENTS_JIRA_CACHE: env.jiraCache,
+        SB_AGENTS_ENV_FILE: path.join(env.root, ".env"), SB_WHATNEXT_AGENTS_CMD: "echo []",
+        SB_WHATNEXT_SNAPSHOT_DIR: env.snap, SB_WHATNEXT_DASH_MODULE: "/nonexistent.py",
       },
     });
     expect(r.status).toBe(0);
@@ -485,7 +485,7 @@ describe("sources", () => {
   });
 
   it("reports unavailable when the agents command fails", () => {
-    const r = env.run([], { env: { CB_WHATNEXT_AGENTS_CMD: "exit 3" } });
+    const r = env.run([], { env: { SB_WHATNEXT_AGENTS_CMD: "exit 3" } });
     expect(r.status).toBe(0);
     expect(r.json.status.agents.state).toBe("unavailable");
   });

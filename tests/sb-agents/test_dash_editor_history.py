@@ -127,7 +127,7 @@ class TestPromptHistoryStore(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.path = Path(self._tmp.name) / "sub" / "history.json"
         patcher = mock.patch.dict(
-            os.environ, {"CB_AGENTS_PROMPT_HISTORY": str(self.path)}
+            os.environ, {"SB_AGENTS_PROMPT_HISTORY": str(self.path)}
         )
         patcher.start()
         self.addCleanup(patcher.stop)
@@ -177,7 +177,7 @@ class TestEditAndLaunchHistory(unittest.TestCase):
         self.addCleanup(self._tmp.cleanup)
         self.path = Path(self._tmp.name) / "history.json"
         patcher = mock.patch.dict(
-            os.environ, {"CB_AGENTS_PROMPT_HISTORY": str(self.path)}
+            os.environ, {"SB_AGENTS_PROMPT_HISTORY": str(self.path)}
         )
         patcher.start()
         self.addCleanup(patcher.stop)

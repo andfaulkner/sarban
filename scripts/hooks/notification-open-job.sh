@@ -29,12 +29,12 @@
 #   pr-url (https://github.com/...) is also opened in the browser.
 #
 # Environment:
-#   CB_BIN            the workspace `cb` CLI (default: ../../cb next to this
+#   SB_BIN            the workspace `sb` CLI (default: ../../sb next to this
 #                     script)
-#   CB_OPEN_JOB_CMD   full shell command to run in the tab instead of the
+#   SB_OPEN_JOB_CMD   full shell command to run in the tab instead of the
 #                     default `cd <dir> && <cb> agents --open <id>` (tests)
-#   CB_OSASCRIPT      osascript executable (tests substitute a fake)
-#   CB_CLOSE_DELAY    seconds before closing our throwaway window (default 0.6)
+#   SB_OSASCRIPT      osascript executable (tests substitute a fake)
+#   SB_CLOSE_DELAY    seconds before closing our throwaway window (default 0.6)
 #
 # Exit codes:
 #   0  tab opened in an existing window (id printed on stdout), or a new
@@ -53,9 +53,9 @@ if [[ "$pr_url" =~ ^https://github\.com/ ]]; then
   open "$pr_url" >/dev/null 2>&1 || true
 fi
 
-OSA="${CB_OSASCRIPT:-/usr/bin/osascript}"
-cb_bin="${CB_BIN:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/cb}"
-cmd="${CB_OPEN_JOB_CMD:-cd '$project_dir' && '$cb_bin' agents --open '$job_id'}"
+OSA="${SB_OSASCRIPT:-/usr/bin/osascript}"
+sb_bin="${SB_BIN:-$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/sb}"
+cmd="${SB_OPEN_JOB_CMD:-cd '$project_dir' && '$sb_bin' agents --open '$job_id'}"
 
 # ── Our own window (only when running inside iTerm2) ─────────────────────
 own_window=""
@@ -146,7 +146,7 @@ SCPT
 # is gone and the try/close is a no-op.
 if [[ -n "$own_window" ]]; then
   (
-    sleep "${CB_CLOSE_DELAY:-0.6}"
+    sleep "${SB_CLOSE_DELAY:-0.6}"
     "$OSA" - "$own_window" <<'SCPT' >/dev/null 2>&1
 -- cb:close-window   argv: <window-id>
 -- End the sessions first, then close the window. Closing the window alone

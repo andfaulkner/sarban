@@ -2,15 +2,15 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-const CB_PATH = join(__dirname, '..', '..', 'cb');
-const cbScript = readFileSync(CB_PATH, 'utf8');
+const SB_PATH = join(__dirname, '..', '..', 'cb');
+const cbScript = readFileSync(SB_PATH, 'utf8');
 
 // ─── Syntax ─────────────────────────────────────────────────────────────────
 
 describe('sb script syntax', () => {
   it('passes bash -n', async () => {
     const { execaSync } = await import('execa');
-    execaSync('bash', ['-n', CB_PATH]);
+    execaSync('bash', ['-n', SB_PATH]);
   });
 });
 

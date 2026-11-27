@@ -23,7 +23,7 @@ come first, then working, then idle (date/age/mem sorts). q, Esc and Ctrl-C all 
 
 The table polls the jobs dir every 30s so a job that starts, changes state
 or finishes shows up on its own; r forces a reload. Set
-CB_AGENTS_REFRESH_SECS to change the interval, or 0 to turn polling off.
+SB_AGENTS_REFRESH_SECS to change the interval, or 0 to turn polling off.
 
 Non-interactive modes (for testing):
   --render         Plain-text table to stdout
@@ -244,14 +244,14 @@ def menu_nav(ch, sel, count, page, vi=False):
 
 # Seconds between automatic reloads of the job list. The main table and the
 # zombie sub-view poll the jobs dir on their idle tick, so state changes show
-# up without pressing r. CB_AGENTS_REFRESH_SECS overrides it; 0 or less turns
+# up without pressing r. SB_AGENTS_REFRESH_SECS overrides it; 0 or less turns
 # polling off (tests set it to keep the loop deterministic).
 AUTO_REFRESH_SECS = 30
 
 
 def auto_refresh_secs():
     """Poll interval in seconds. 0 means auto-refresh is switched off."""
-    raw = os.environ.get("CB_AGENTS_REFRESH_SECS", "").strip()
+    raw = os.environ.get("SB_AGENTS_REFRESH_SECS", "").strip()
     if not raw:
         return AUTO_REFRESH_SECS
     try:
@@ -262,14 +262,14 @@ def auto_refresh_secs():
 
 
 # Seconds between live-activity polls (process table + transcript tails),
-# independent of the full reload. CB_AGENTS_ACTIVITY_SECS overrides; 0 = off.
+# independent of the full reload. SB_AGENTS_ACTIVITY_SECS overrides; 0 = off.
 ACTIVITY_REFRESH_SECS = 5
 # Upper bound on the startup wait for the first live-activity pass.
 FIRST_LIVE_MAP_WAIT_SECS = 1.0
 
 
 def activity_refresh_secs():
-    raw = os.environ.get("CB_AGENTS_ACTIVITY_SECS", "").strip()
+    raw = os.environ.get("SB_AGENTS_ACTIVITY_SECS", "").strip()
     if not raw:
         return ACTIVITY_REFRESH_SECS
     try:
@@ -4234,7 +4234,7 @@ PROMPT_HISTORY_MAX = 200
 
 
 def prompt_history_path():
-    raw = os.environ.get("CB_AGENTS_PROMPT_HISTORY", "").strip()
+    raw = os.environ.get("SB_AGENTS_PROMPT_HISTORY", "").strip()
     return Path(raw) if raw else PROMPT_HISTORY_FILE
 
 
@@ -4757,7 +4757,7 @@ RATE_LIMITS_FILE = Path.home() / ".claude" / "aiw-rate-limits.json"
 RATE_LIMITS_STALE_SECS = 15 * 60
 USAGE_URL = "https://api.anthropic.com/api/oauth/usage"
 USAGE_BETA = "oauth-2025-04-20"
-USAGE_POLL_SECS = int(os.environ.get("CB_AGENTS_USAGE_POLL_SECS", "30") or 0)
+USAGE_POLL_SECS = int(os.environ.get("SB_AGENTS_USAGE_POLL_SECS", "30") or 0)
 USAGE_BACKOFF_SECS = 600
 
 _usage_poll: dict = {"data": {}, "next": 0.0, "thread": None, "token": ""}
@@ -5572,7 +5572,7 @@ ROW_PR_SECTION = "pr_section"
 ROW_PR_JOB = "pr_job"
 
 # GitHub's search API budget is shared org-wide, so never poll faster than this
-# by default. CB_AGENTS_PR_REFRESH_SECS overrides; 0 or less turns it off.
+# by default. SB_AGENTS_PR_REFRESH_SECS overrides; 0 or less turns it off.
 PR_REFRESH_SECS = 180
 
 PR_FIELDS = "number,title,url,repository,isDraft,createdAt,updatedAt,author"
@@ -5665,7 +5665,7 @@ def pr_checks_tone(pr):
 
 def pr_refresh_secs():
     """PR re-fetch interval in seconds. 0 means auto re-fetch is off."""
-    raw = os.environ.get("CB_AGENTS_PR_REFRESH_SECS", "").strip()
+    raw = os.environ.get("SB_AGENTS_PR_REFRESH_SECS", "").strip()
     if not raw:
         return PR_REFRESH_SECS
     try:
@@ -5787,12 +5787,12 @@ def normalize_review_channels(raw):
 
 
 def env_review_channels():
-    return normalize_review_channels(_env_value("CB_AGENTS_REVIEW_CHANNELS").split(","))
+    return normalize_review_channels(_env_value("SB_AGENTS_REVIEW_CHANNELS").split(","))
 
 
 def review_channel_config(prefs=None):
     """(channels, slack_user_id). The review_channels dash pref wins when it is a list
-    (an empty list means none); otherwise CB_AGENTS_REVIEW_CHANNELS (process env, then .env)."""
+    (an empty list means none); otherwise SB_AGENTS_REVIEW_CHANNELS (process env, then .env)."""
     prefs = _load_dash_prefs() if prefs is None else prefs
     stored = prefs.get(REVIEW_CHANNELS_PREF)
     channels = normalize_review_channels(stored) if isinstance(stored, list) else env_review_channels()
@@ -5894,7 +5894,7 @@ SLACK_ACTIVITY_SOURCE_LABELS = {"search": "your posts", "last_read": "read marke
 
 
 def slack_reviews_cache_path():
-    raw = os.environ.get("CB_AGENTS_SLACK_REVIEWS_CACHE", "").strip()
+    raw = os.environ.get("SB_AGENTS_SLACK_REVIEWS_CACHE", "").strip()
     return Path(raw) if raw else SLACK_REVIEWS_CACHE_FILE
 
 
@@ -6010,7 +6010,7 @@ def _slack_call(store, api_get, method, params, token):
 
 
 def slack_channels_cache_path():
-    raw = os.environ.get("CB_AGENTS_SLACK_CHANNELS_CACHE", "").strip()
+    raw = os.environ.get("SB_AGENTS_SLACK_CHANNELS_CACHE", "").strip()
     return Path(raw) if raw else SLACK_CHANNELS_CACHE_FILE
 
 
@@ -6718,7 +6718,7 @@ PRS_CACHE_FILE = Path.home() / ".claude" / "aiw-agents-prs.json"
 
 
 def prs_cache_path():
-    raw = os.environ.get("CB_AGENTS_PRS_CACHE", "").strip()
+    raw = os.environ.get("SB_AGENTS_PRS_CACHE", "").strip()
     return Path(raw) if raw else PRS_CACHE_FILE
 
 
@@ -12897,8 +12897,8 @@ class Dashboard:
         return codes
 
     def _keylog(self, msg):
-        """Append a line to $CB_AGENTS_KEYLOG when set (key-encoding debugging)."""
-        path = os.environ.get("CB_AGENTS_KEYLOG")
+        """Append a line to $SB_AGENTS_KEYLOG when set (key-encoding debugging)."""
+        path = os.environ.get("SB_AGENTS_KEYLOG")
         if not path:
             return
         try:
@@ -18716,9 +18716,9 @@ class Dashboard:
             ("/ or f", "Filter by repo, title, author or #number (-word excludes)"),
             ("r", "Re-fetch from GitHub (runs in the background)"),
             ("", "Shows the last fetched list instantly (~/.claude/aiw-agents-prs.json); a fresh fetch replaces it when it lands"),
-            ("", f"(auto re-fetch every {PR_REFRESH_SECS}s; CB_AGENTS_PR_REFRESH_SECS overrides, 0 = off)"),
+            ("", f"(auto re-fetch every {PR_REFRESH_SECS}s; SB_AGENTS_PR_REFRESH_SECS overrides, 0 = off)"),
             ("", "Sections: My PRs, Assigned to me (issues), Review requested, Wider scope (involves you, deduped)"),
-            ("", "Slack threads: any PR URL posted in the channels picked in Settings › PRs › Slack review channels (default: CB_AGENTS_REVIEW_CHANNELS in .env) (review-request posts win over plain mentions); kept in aiw-agents-slack-reviews.json and on the PR row in aiw-agents-prs.json"),
+            ("", "Slack threads: any PR URL posted in the channels picked in Settings › PRs › Slack review channels (default: SB_AGENTS_REVIEW_CHANNELS in .env) (review-request posts win over plain mentions); kept in aiw-agents-slack-reviews.json and on the PR row in aiw-agents-prs.json"),
         ]),
         ("Prioritise", [
             ("!", "Toggle active (⭐, highest priority, hoisted above current)"),
@@ -18735,7 +18735,7 @@ class Dashboard:
             ("L", "Link a job to the selected PR(s) (fuzzy picker; ✓ = linked, Enter toggles); on a job row: unlink it"),
             ("", "Links come from: L, a PR URL or repo#N in the job's name or prompt, and PR URLs the job itself typed or ran (never tool output)"),
             ("", "Manual links and removed auto links are the prLinks / prUnlinks lists in aiw-agents-meta.json"),
-            ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
+            ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (SB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Elsewhere", [
             ("S", "Settings (username, tag colours, icons, columns, grouping cycle, group clustering, editor mode, name column, model, effort; type to filter)"),
@@ -18817,7 +18817,7 @@ class Dashboard:
             ("L (on a PR row)", "Unlink that PR from the job"),
             ("", "MF#234 = mfd-folio #234, then CI ✓ / ✗ / ● (passed / failed / running, from the PRs tab fetch) and ~ / ? (link found in the transcript / suggested via Jira)"),
             ("", "Links come from: L, a PR URL or repo#N in the job's name or prompt, and PR URLs the job itself typed or ran (never tool output)"),
-            ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (CB_AGENTS_PR_LINKS_CACHE overrides)"),
+            ("", "Scanned URLs are cached in ~/.claude/aiw-agents-pr-links.json (SB_AGENTS_PR_LINKS_CACHE overrides)"),
         ]),
         ("Prioritise", [
             ("!", "Toggle active (⭐, highest priority, sorts above current)"),
@@ -18901,9 +18901,9 @@ class Dashboard:
                        "-word or -token excludes"),
             ("r", "Sync: fetch what changed since the last sync (also lifts an error block)"),
             ("R", "Full sync: re-read the columns file and the whole board"),
-            ("", f"(auto-sync every {_jira.JIRA_REFRESH_SECS}s on this tab; CB_AGENTS_JIRA_REFRESH_SECS, 0 = off)"),
-            ("", "Cache: ~/.claude/aiw-agents-jira.json (CB_AGENTS_JIRA_CACHE)"),
-            ("", "Columns: ~/.claude/aiw-jira-columns.json (CB_AGENTS_JIRA_COLUMNS)"),
+            ("", f"(auto-sync every {_jira.JIRA_REFRESH_SECS}s on this tab; SB_AGENTS_JIRA_REFRESH_SECS, 0 = off)"),
+            ("", "Cache: ~/.claude/aiw-agents-jira.json (SB_AGENTS_JIRA_CACHE)"),
+            ("", "Columns: ~/.claude/aiw-jira-columns.json (SB_AGENTS_JIRA_COLUMNS)"),
             ("", "Blocked = flagged tickets (real status after the summary); statuses outside the column map get their own group"),
             ("", "Row: 🔥/📌 KEY  summary  ✹ Bug ◆ Epic ↳ Sub-task  !!!/!!/! Blocker/Critical/Major (⚑ flagged)  age (◷ = stale)  PR label · ⚙N jobs (⚙N! = one blocked)"),
             ("", "↷ marks a ticket that left your board (reassigned or resolved); H hides it, see Change"),
@@ -18966,7 +18966,7 @@ class Dashboard:
             ("W", "Watch a ticket by key or Jira URL (validated with one GET)"),
             ("", "Notifications: a status or assignee change on a watched / pinned / current ticket between "
                  "two syncs raises one desktop notification per ticket per 10 min (terminal-notifier, else "
-                 "osascript); CB_AGENTS_JIRA_NOTIFY=0 or S → Jira → \"Notify…\" silences them"),
+                 "osascript); SB_AGENTS_JIRA_NOTIFY=0 or S → Jira → \"Notify…\" silences them"),
             ("", "Sort within a group: g / b, S → Jira → \"Sort within group\" or click sort: in the title row "
                  "(rank / priority / updated / created / group; 🔥 then 📌 always first; "
                  "group = each ticket group its own section above the status sections)"),
@@ -19014,7 +19014,7 @@ class Dashboard:
             ("y", "Copy container name(s)"),
             ("Space", "Select containers for R / x / t / y"),
             ("/ or f", "Filter by name, image, state or phase (-word excludes; Esc clears)"),
-            ("r", "Refresh now; the list also refreshes every few seconds (CB_AGENTS_DOCKER_REFRESH_SECS, 0 = off) while this tab is open"),
+            ("r", "Refresh now; the list also refreshes every few seconds (SB_AGENTS_DOCKER_REFRESH_SECS, 0 = off) while this tab is open"),
             (".", "Actions menu for the container under the cursor, with hotkeys"),
             ("", "PHASE for mfd-* dev containers: starting → installing → compiling → ready, or error; read from the container logs, and ready only once the dev server answers an HTTP probe (SERVING). Other containers show running"),
         ]),
@@ -21881,8 +21881,8 @@ class Dashboard:
         prefs["jira_notify_watched"] = not prefs.get("jira_notify_watched", True)
         _save_dash_prefs(prefs)
         self.jira_notify = _jira.jira_notify_enabled(prefs)
-        if os.environ.get("CB_AGENTS_JIRA_NOTIFY", "").strip() == "0":
-            self.flash_msg = "Jira notifications off (CB_AGENTS_JIRA_NOTIFY=0)"
+        if os.environ.get("SB_AGENTS_JIRA_NOTIFY", "").strip() == "0":
+            self.flash_msg = "Jira notifications off (SB_AGENTS_JIRA_NOTIFY=0)"
         else:
             self.flash_msg = "Jira notifications " + ("on" if self.jira_notify else "off")
 
@@ -21912,7 +21912,7 @@ class Dashboard:
         return self._on_off(self.jira_sprint_join)
 
     def _settings_jira_notify_value(self):
-        env_off = os.environ.get("CB_AGENTS_JIRA_NOTIFY", "").strip() == "0"
+        env_off = os.environ.get("SB_AGENTS_JIRA_NOTIFY", "").strip() == "0"
         return self._on_off(self.jira_notify and not env_off)
 
     @staticmethod
@@ -23631,22 +23631,22 @@ def _build_args():
 
 def _resolve_dash_paths(args):
     jobs_dir = Path(
-        os.environ.get("CB_AGENTS_JOBS_DIR", "")
+        os.environ.get("SB_AGENTS_JOBS_DIR", "")
         or args.jobs_dir
         or str(_helper.DEFAULT_JOBS_DIR)
     )
     sidecar = Path(
-        os.environ.get("CB_AGENTS_SIDECAR", "")
+        os.environ.get("SB_AGENTS_SIDECAR", "")
         or args.sidecar
         or str(_helper.DEFAULT_SIDECAR)
     )
     archive_dir = Path(
-        os.environ.get("CB_AGENTS_ARCHIVE_DIR", "")
+        os.environ.get("SB_AGENTS_ARCHIVE_DIR", "")
         or args.archive_dir
         or str(_helper.DEFAULT_ARCHIVE_DIR)
     )
     archive_log = Path(
-        os.environ.get("CB_AGENTS_ARCHIVE_LOG", "")
+        os.environ.get("SB_AGENTS_ARCHIVE_LOG", "")
         or args.archive_log
         or str(_helper.DEFAULT_ARCHIVE_LOG)
     )

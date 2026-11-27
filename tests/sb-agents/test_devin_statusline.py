@@ -182,7 +182,7 @@ class EndToEndTests(unittest.TestCase):
         conn.commit()
         conn.close()
         self.env = dict(
-            os.environ, CB_AGENTS_DEVIN_DATA_DIR=self.tmp.name,
+            os.environ, SB_AGENTS_DEVIN_DATA_DIR=self.tmp.name,
             TMPDIR=self.tmp.name,
         )
 
@@ -205,7 +205,7 @@ class EndToEndTests(unittest.TestCase):
         self.assertIn("+1", two.stdout)
         for cache in Path(self.tmp.name).glob("sb-devin-statusline-*.json"):
             cache.unlink()
-        small = self.run_line(2, CB_DEVIN_CONTEXT_WINDOW="200000")
+        small = self.run_line(2, SB_DEVIN_CONTEXT_WINDOW="200000")
         self.assertIn("50%", small.stdout)
 
     def test_capture_pane_target(self):
@@ -225,7 +225,7 @@ class EndToEndTests(unittest.TestCase):
 
     def test_footer_precedence(self):
         original = sl.capture_pane
-        os.environ["CB_AGENTS_DEVIN_DATA_DIR"] = self.tmp.name
+        os.environ["SB_AGENTS_DEVIN_DATA_DIR"] = self.tmp.name
         try:
             sl.capture_pane = lambda sock, name: FOOTER
             seg = sl.compute_segments("s1", socket="/x", tmux_session="devin-s1")
@@ -235,7 +235,7 @@ class EndToEndTests(unittest.TestCase):
             self.assertEqual((seg["pct"], seg["ctx_source"]), (10, "db"))
         finally:
             sl.capture_pane = original
-            os.environ.pop("CB_AGENTS_DEVIN_DATA_DIR", None)
+            os.environ.pop("SB_AGENTS_DEVIN_DATA_DIR", None)
 
     def test_unknown_session(self):
         one = self.run_line(1, "devin-nope")

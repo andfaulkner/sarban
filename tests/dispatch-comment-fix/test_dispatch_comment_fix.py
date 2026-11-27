@@ -39,7 +39,7 @@ class DispatchTest(unittest.TestCase):
             f.write(text)
 
     def run_script(self, *args, gh=None):
-        env = dict(os.environ, CB_ROOT=self.root, GH_BIN=gh or self.gh)
+        env = dict(os.environ, SB_ROOT=self.root, GH_BIN=gh or self.gh)
         return subprocess.run([sys.executable, SCRIPT, *args], capture_output=True,
                               text=True, env=env, cwd=self.root)
 

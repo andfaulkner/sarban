@@ -136,7 +136,7 @@ class TestCommands(unittest.TestCase):
     def test_launch_quotes_prompt(self):
         prompt = "fix 'it' now $HOME \"x\""
         with mock.patch.dict(os.environ, {}, clear=False):
-            os.environ.pop("CB_AGENTS_DEVIN_ARGS", None)
+            os.environ.pop("SB_AGENTS_DEVIN_ARGS", None)
             cmd = dash.devin_launch_cmd(prompt, "/tmp/my dir")
         sup, devin = self._split(cmd)
         self.assertTrue(sup[1].endswith("sb-agents-attach.py"), sup)
@@ -160,7 +160,7 @@ class TestCommands(unittest.TestCase):
         """The wrapper loop evals line 1 of the resume file only, so the
         wrapped (multi-line) prompt must not break the command across lines."""
         prompt = "## Task\n\nfix 'it' — now\n\nBegin.\n"
-        with mock.patch.dict(os.environ, {"CB_AGENTS_DEVIN_ARGS": ""}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_DEVIN_ARGS": ""}):
             cmd = dash.devin_launch_cmd(prompt, "/tmp/my dir")
         self.assertNotIn("\n", cmd)
         argv = self._bash_argv(cmd)
@@ -180,7 +180,7 @@ class TestCommands(unittest.TestCase):
             self.assertEqual(self._bash_argv(f"x {quoted}"), ["x", text], text)
 
     def test_launch_empty_args_disables_default(self):
-        with mock.patch.dict(os.environ, {"CB_AGENTS_DEVIN_ARGS": ""}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_DEVIN_ARGS": ""}):
             cmd = dash.devin_launch_cmd("hi", "/tmp")
         _sup, devin = self._split(cmd)
         self.assertEqual(
@@ -189,7 +189,7 @@ class TestCommands(unittest.TestCase):
 
     def test_launch_extra_args_before_separator(self):
         with mock.patch.dict(
-            os.environ, {"CB_AGENTS_DEVIN_ARGS": "--permission-mode smart"}
+            os.environ, {"SB_AGENTS_DEVIN_ARGS": "--permission-mode smart"}
         ):
             cmd = dash.devin_launch_cmd("hi", "/tmp")
         _sup, devin = self._split(cmd)
@@ -269,7 +269,7 @@ class TestCommands(unittest.TestCase):
         return attach
 
     def test_launch_detached_adds_flag(self):
-        with mock.patch.dict(os.environ, {"CB_AGENTS_DEVIN_ARGS": ""}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_DEVIN_ARGS": ""}):
             cmd = dash.devin_launch_cmd("hi", "/tmp/my dir", detached=True)
         sup, devin = self._split(cmd)
         self.assertEqual(
@@ -282,7 +282,7 @@ class TestCommands(unittest.TestCase):
     def test_supervisor_detached_skips_attach(self):
         attach = self._load_attach()
         import shlex
-        with mock.patch.dict(os.environ, {"CB_AGENTS_DEVIN_ARGS": ""}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_DEVIN_ARGS": ""}):
             cmd = dash.devin_launch_cmd("hi", "/tmp", detached=True)
         argv = self._bash_argv(cmd)[2:]
         with mock.patch.object(attach, "open_in_tmux", return_value=0) as outer:
