@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What This Repository Is
 
-This is **Sarban** (the `ai-workspace` repo) — a meta-repository that solves the problem of using Claude Code with polyrepo setups. It makes Claude aware of the multiple separate codebases that make up a software ecosystem and lets it work across them effectively.
+This is **Sarban**, the Sarban workspace repo — a meta-repository that solves the problem of using Claude Code with polyrepo setups. It makes Claude aware of the multiple separate codebases that make up a software ecosystem and lets it work across them effectively.
 
 This repo does NOT contain application code. It wraps a dynamic set of child repositories (cloned into `repos/`, or discovered elsewhere on disk) and provides:
 
@@ -26,18 +26,24 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./sb status` | Git status across all selected repos |
 | `./sb branches` | Current branch in each selected repo |
 | `./sb changes` | Compact view of repos with uncommitted changes |
-| `./sb diff [repo]` | Show diff for a repo (or all repos with uncommitted changes) |
-| `./sb checkout <branch>` | Checkout a branch in every repo that has it |
-| `./sb git <cmd>` | Any multi-repo git subcommand — use this instead of looping `git -C` over repos |
+| `./sb pull` | Pull latest in all selected repos |
+| `./sb git diff [repo]` | Show diff for a repo (or all repos with uncommitted changes) |
+| `./sb git checkout <branch>` | Checkout a branch in every repo that has it |
+| `./sb git <cmd>` | Any multi-repo git subcommand (status, branches, diff, log, checkout, ...) — use this instead of looping `git -C` over repos |
 | `./sb ticket` | Ticket-aware branch management (create, switch, status, list, archive) |
 | `./sb worktree` | Multi-repo worktree orchestration (create, enter, list, remove) |
 | `./sb bg` | Launch a categorized background agent (`./sb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `SB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
 | `./sb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
 | `./sb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
-| `./sb jira` | Print your Jira board by column from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
+| `./sb jira` | Print your Jira board as grouped rows from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
 | `./sb what-next` | Deterministic gather for the `/what-next` skill — git in-flight work, PR/Jira caches, `sb agents` jobs, per-ticket cross-ref, snapshot delta (`--json`, `--sources`, `--offline`; tests: `npx vitest run --project what-next`) |
 | `./sb agents-cli` | Manage Claude jobs and Devin sessions (list, tag, archive, restore, prompts, rename, zombies, pins, doctor) |
 | `./sb regenerate-context` | Regenerate stale repo-details.md and integration-map/ |
+| `./sb list-repos` | List selected repos with descriptions |
+| `./sb migrate` | Migrate or symlink repos from another location |
+| `./sb standup` | Generate the daily standup write-up |
+| `./sb post-pr` | Post a PR to Slack with tagged reviewers |
+| `./sb docker-monitor` | Docker container monitor TUI |
 | `./sb test` | Run workspace tests |
 
 Run `./sb help` for the full command list.
@@ -107,30 +113,52 @@ sarban/
 ├── sb                          # Workspace CLI (main entry point)
 ├── CLAUDE.md                   # This file
 ├── README.md
+├── CHANGELOG.md
+├── Makefile                    # Points at ./sb help
+├── package.json                # Vitest test scripts and changelog hooks
+├── vitest.config.ts            # One Vitest project per folder under tests/
 ├── .env.example                # Template for developer environment
 ├── .mcp.json.example           # Template for MCP server config
 ├── repos/                      # Child git repositories (dynamic, per developer)
 ├── scripts/
-│   ├── setup/                  # Setup scripts (setup.sh, setup-clone-repos.sh, _repo-utils.sh)
+│   ├── setup/                  # setup.sh and its helpers (clone repos, git credentials, coworkers, plugins)
+│   ├── hooks/                  # Hook scripts wired in .claude/settings.json (guardrails, typecheck, notifications)
+│   ├── briefing/               # Morning briefing and its launchd install scripts
+│   ├── implement-ticket/       # Helper scripts for /implement-ticket
+│   ├── docker-monitor/         # ./sb docker-monitor TUI (Node)
 │   ├── migrate-repos.sh        # Repo migration/symlink tool
 │   ├── generate-missing-claude-md.sh
 │   ├── generate-repo-oneliners.sh
 │   ├── generate-integration-map.sh
-│   └── sb-git                  # Multi-repo git operations
+│   ├── regenerate-context.sh
+│   ├── sb-git                  # Multi-repo git operations
+│   ├── sb-ticket               # Ticket-aware branches
+│   ├── sb-worktree             # Multi-repo worktrees
+│   ├── sb-bg, claude-chain     # Background agents and chained prompts
+│   ├── sb-agents*, sb-agents-*.py   # ./sb agents dashboard (see the code map)
+│   └── standup.sh, what-next.py, slack-catchup.sh, post-pr-to-channel.mjs
 ├── .claude/
 │   ├── agents/                 # Claude Code agent definitions
-│   ├── skills/                 # Claude Code skills (committed + generated)
+│   ├── rules/                  # Rules Claude loads for this workspace (some only for matching paths)
+│   ├── skills/                 # Claude Code skills
+│   ├── settings.json           # Shared permissions and hooks
+│   ├── protected-paths.txt     # Optional, local-only: files the edit guardrail blocks
 │   ├── selected-repos.txt      # Generated: current repo selection (basenames)
 │   ├── selected-repo-paths.txt # Generated: basename<TAB>abs_path resolution map
-│   ├── base-branches.txt       # Generated: base branch (dev or main) per repo
+│   ├── base-branches.txt       # Generated: base branch (commonly dev or main) per repo
 │   ├── repo-details.md         # Generated: per-repo reference
 │   ├── repo-oneliners.txt      # Generated: one-line descriptions
 │   ├── local-repos.md          # Generated: repo availability context
 │   └── integration-map/        # Generated: cross-repo dependency map
+├── .devin/                     # Devin config and skills (some .claude/skills entries link here)
+├── .github/workflows/          # CI for the workspace tests
 ├── docs/
 │   ├── GLOSSARY.md             # Your domain terms + acronyms (optional; created by /aiw:glossary-add)
 │   ├── reference/              # Reference docs (e.g. sb-agents-code-map.md)
-│   └── todos/todo.md           # Repo-level TODO / next-steps list
+│   ├── todos/                  # Repo-level TODO lists and design notes
+│   ├── tools/                  # Notes on workspace tools
+│   ├── prompts/                # chain-step-preamble.md; your own chain files go here too (local-only)
+│   └── tickets/                # Ticket plans, by Jira project (local-only)
 ├── plugins/
 │   └── aiw/                    # Workspace plugin: /aiw:glossary-search, /aiw:glossary-add (+ scripts/glossary.py)
 ├── tests/                      # Workspace tests (Vitest)
@@ -140,9 +168,9 @@ sarban/
     └── chain-runs/             # Chain execution state
 ```
 
-Everything not explicitly allowed in `.gitignore` is ignored (deny-all pattern). The committed scope is: root config files, `scripts/`, `tests/`, `docs/`, `.claude/` (excluding generated files), `sb`.
+Everything not explicitly allowed in `.gitignore` is ignored (deny-all pattern). The committed scope is: root config files, `scripts/`, `tests/`, `docs/`, `plugins/`, `.claude/` (excluding generated files), `.devin/`, `.github/`, `sb`.
 
-`repos/`, `tmp/`, `.env`, `.mcp.json`, and scratch files are all local-only.
+`repos/`, `tmp/`, `.env`, `.mcp.json`, `docs/tickets/`, `docs/prompts/` (except `chain-step-preamble.md`) and scratch files are all local-only.
 
 ### Repos outside `repos/` (`REPO_SOURCES`)
 
@@ -155,6 +183,24 @@ wt	/Users/me/projects/my-org/my-frontend-wt-fix-login
 ```
 
 When a repo is discovered outside `./repos/`, it's still keyed by basename in `.claude/selected-repos.txt`; the absolute path is written to `.claude/selected-repo-paths.txt` and into `settings.local.json` `permissions.additionalDirectories`. Worktrees are imported as `<parent>-wt-<branch>`. See README "Repos That Live Elsewhere on Disk" for the full setup.
+
+### Configuration
+
+Settings live in `.env` (see `.env.example`, which has a comment for every key). Do not hardcode a Jira site, GitHub org or Slack workspace; read them from there:
+
+- `GITHUB_ORG` — org or user whose repos setup lists and clones
+- `JIRA_DOMAIN` — your Jira Cloud site host
+- `SLACK_WORKSPACE_URL` — your Slack workspace URL
+- `SLACK_PR_CHANNELS` — channels `./sb post-pr` posts to, as `name|ID` pairs
+- `SB_AGENTS_REVIEW_CHANNELS` — channels the `./sb agents` PRs tab reads review requests from
+
+Opt-in settings read from the shell, not `.env`. All are off unless set:
+
+- `SB_DOCKER_DEV_PREFIXES` (fallback: `SB_AGENTS_DOCKER_DEV_PREFIXES`) — name prefixes of dev-server containers, so the Docker views show a build phase
+- `SB_DOCKER_DEP_GRAPH` — JSON map of which containers depend on which (`./sb docker-monitor`)
+- `SB_WORKTREE_DOCKER_REPO`, `SB_WORKTREE_DOCKER_SERVICES`, `SB_WORKTREE_DOCKER_MOUNT` — let `./sb worktree` write a `docker-compose.override.yml`
+
+`.claude/protected-paths.txt` is an optional local file. Each line is `<glob><TAB><message>`; the edit guardrail (`scripts/hooks/file-guardrails.sh`) blocks edits to matching files.
 
 ## Diagrams
 
@@ -182,7 +228,7 @@ Use it whenever a ticket, Slack thread, PR or code identifier uses a domain term
 
 - Each repo has its own base branch (commonly `dev` or `main`) — see "Base Branch Per Repo" below
 - Feature branches: `feature/JIRA-123-description` or `feat/JIRA-123-description`
-- Defect branches: `defect/JIRA-456-description` or `fix/JIRA-456-description`
+- Fix branches: `fix/JIRA-456-description`
 
 ### Base Branch Per Repo
 
