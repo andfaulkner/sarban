@@ -1,17 +1,12 @@
 # TODO - next steps
 
-- [x] 2026-09-15: Post `docs/reference/graft-upstream-context-map-proposal.md` to trailhq/Graft — posted as https://github.com/trailhq/Graft/issues/404
-- [x] PROJ-16402: Reset all workspace repos to base branches, create plan doc, create branch
-- [x] OSPF: Move chem info into collapsible accordion in Drug Candidates detail panel
-- [ ] PROJ-16402: Implement the ticket (pending go-ahead)
-- [x] 2026-09-22: graft trial kill criterion fired — removed graft entirely from ai-workspace (patch, guardrails, hooks, MCP entry, settings, dependency); superseded the trial/watch items below — see docs/investigations/graft-workspace-integration-plan-2026-09-10.md
 - [x] agents dashboard: Fix pasting multi-line text into "new job" prompt submitting the job instead of inserting the text
 - [x] agents dashboard: Strip `[TAG]` prefixes from the prompt sent to Claude when launching a new job via `n` hotkey, but keep the tag in the job name (e.g. `[E2E] Review this PR: link` becomes prompt `Review this PR: link` with job name `[E2E] Review this PR: link`) — done in `Dashboard._edit_and_launch` (scripts/sb-agents-dash.py), covered by `test_edit_and_launch_forwards_key_and_strips_prefix`
 - [x] slack-catchup: Convert markdown links to clickable terminal hyperlinks (OSC 8)
 - [x] slack-catchup: Store raw NDJSON data and add --prev flag for replay
 - [x] Add todo list location (docs/todos/todo.md) to CLAUDE.md directory structure
 - [x] slack-catchup: Format Priority Summary as header on own line with numbered items
-- [x] slack-catchup: Archive final output to ./temp/slack-catchups/ (skip for --prev)
+- [x] slack-catchup: Archive final output to ./tmp/slack-catchup/ (skip for --prev)
 - [x] slack-catchup: Limit archive to 10 items, prune oldest after storing new one
 
 ## sb agents - Herdr-inspired improvements
@@ -20,7 +15,7 @@ Inspired by https://herdr.dev/ comparison (2026-10-22).
 
 ### High value, feasible
 - [ ] Semantic state detection - parse transcripts for structured signals (tool calls in flight, permission prompts, `result:` lines) instead of pattern-matching prose. Detect "blocked on input" as a first-class state.
-- [ ] Lightweight daemon - a small supervisor (`sb agents daemon`) that owns the queue, runs babysit-pr polling, and fires notifications without tying up a Claude session. Survives terminal close.
+- [ ] Lightweight daemon - a small supervisor (`sb agents daemon`) that owns the queue, runs PR polling, and fires notifications without tying up a Claude session. Survives terminal close.
 - [ ] Blocked-job surfacing - when a job is waiting for user input (permission prompt, clarifying question), bubble it to the top with distinct visual treatment
 - [ ] Mouse support - clickable rows, tabs, and scroll in the TUI. Not pane splitting, just basic navigation.
 - [ ] Token burn rate - show tokens/min per job in the Jobs tab to spot runaway agents before they eat the quota
