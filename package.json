@@ -2,10 +2,12 @@
   "name": "sarban",
   "version": "0.1.0",
   "description": "A meta-repository that provides a shared development environment for a polyrepo ecosystem. It doesn't contain application code directly — instead, it manages a dynamic set of child repositories and provides tooling, documentation, and AI-assisted workflows on top of them.",
+  "main": "index.js",
   "directories": {
     "doc": "docs"
   },
   "scripts": {
+    "postinstall": "patch-package",
     "preversion": "./scripts/changelog.sh --check",
     "version": "./scripts/changelog.sh && git add CHANGELOG.md",
     "postversion": "git push && git push --tags",
@@ -31,6 +33,7 @@
     "@types/node": "^26.2.0",
     "@types/uuid": "^10.0.0",
     "execa": "^9.6.1",
+    "patch-package": "^8.0.1",
     "typescript": "^6.0.2",
     "uuid": "^13.0.0",
     "vitest": "^4.1.2"
