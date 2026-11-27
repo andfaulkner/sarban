@@ -173,16 +173,16 @@ Select only what you work with. Setup handles the rest. For per-repo commands an
 
 `./sb agents` is a terminal dashboard for Claude Code background jobs and Devin sessions. It has grown a lot of keys, so there is a guide:
 
-- **[sb agents field guide](https://claude.ai/code/artifact/11c80ea9-43f4-4206-b617-aad97b60eb35)** (dated 2026-10-07) — keys, table columns and states, `./sb bg`, `./sb agents-cli`, where state lives, troubleshooting
+- **[sb agents field guide](https://claude.ai/artifact/6kSR2BzELWuSvvMCBKvQcG)** (dated 2026-11-27) — keys, table columns and states, queues, the PRs / Jira / Docker tabs, `./sb bg`, `./sb agents-cli`, where state lives, troubleshooting
 
 Press `?` inside the dashboard for the key list that matches the code you are running.
 
-The guide's source is `docs/reference/cb-agents-guide.html`. To update it, edit that file, bump the date in the header stamp, and republish it to the same artifact URL (pass the URL as `url` to the Artifact tool).
+The guide's source is `docs/reference/sb-agents-guide.html`. To update it, edit that file, bump the date in the header stamp, and republish it to the same artifact URL (pass the URL as `url` to the Artifact tool).
 
 ## Documentation
 
 - **[CLAUDE.md](./CLAUDE.md)** — Instructions and conventions for Claude Code in this workspace
-- **[sb agents field guide](https://claude.ai/code/artifact/11c80ea9-43f4-4206-b617-aad97b60eb35)** — How to use the `./sb agents` dashboard (dated 2026-10-07)
+- **[sb agents field guide](https://claude.ai/artifact/6kSR2BzELWuSvvMCBKvQcG)** — How to use the `./sb agents` dashboard (dated 2026-11-27)
 - **`.claude/repo-details.md`** — Generated per-repo reference for your selected repos
 - **`docs/investigations/`** — Research documents and architectural decisions
 - **Individual repo CLAUDE.md files** — Detailed repo-specific guidance (in `repos/<name>/CLAUDE.md`)

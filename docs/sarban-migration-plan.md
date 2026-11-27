@@ -1102,3 +1102,12 @@ Left for Step 72 (product code that still holds Cloudbeds values; tests that ass
 - Root `cb` symlink to `sb` still exists.
 - Lowercase `cb` forms (`cb-agents-*` file names, `~/.config/cb-docker-monitor`, `cb:` skill names) were not part of this step.
 - Bash cannot write under `.claude/skills` (sandbox deny); skill edits went through the Edit tool.
+
+## Status — 2026-11-27 — step 10: plan step 71 (sb agents field guide)
+
+- Wrote `docs/reference/sb-agents-guide.html` from the old guide's design, with content checked against the dashboard's `?` help text (`HELP_*_SECTIONS` in `scripts/sb-agents-dash.py`), the `agents-cli` argparse in `scripts/sb-agents-helper.py`, `scripts/sb-bg` usage, and `docs/reference/sb-agents-code-map.md`.
+- New content the old guide lacked: Jira and Docker tabs, queues (`A`, `C`, `H`, queue-watch), pause (`Z`), done (`D`), active (`!`), Actions menu (`.`), Run/PRs columns, idle/stale/paused states, linked PRs, the PR diff modal, models row, newer `agents-cli` commands (`pause`, `link`, `jira-for`, `pr-for`, `queue`, `doctor --fix`). Fixed the PR refresh interval (3 min, not 2).
+- Removed Cloudbeds content (workspace name, PAYM/BENG/PSW/mfd examples, `/cb:review`, `cb agents --open`). Grep of the new file for `cloudbeds|\bcb\b|cb-|cb:|mfd|paym|beng|psw|ai-workspace` is empty; tag balance checked.
+- Published as a new artifact: https://claude.ai/artifact/6kSR2BzELWuSvvMCBKvQcG. README's two guide links and the source-path note now point at it and at the new file.
+- Deleted `docs/reference/cb-agents-guide.html` (replaced by the new file).
+- For step 72: the dashboard code itself still has Cloudbeds/cb strings in user-facing help text: `/cb:review` and `/cb:address-review` fallbacks, `MF#234 = mfd-folio`, `pr:mfd-core#12`, `jira:PAYM-17456`, mfd-* Docker phase detection, `~/.config/cb-docker-monitor/pins.json`, and `cb agents-cli` in queue help. The code map also mentions `cb agents --open`, `cb agents-cli queue-watch` and mfd-*.
