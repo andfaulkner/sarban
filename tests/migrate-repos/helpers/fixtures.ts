@@ -109,7 +109,7 @@ export function createMockShellConfigs(
 
   writeFileSync(join(homeDir, '.bash_profile'), bashProfile);
   writeFileSync(join(homeDir, '.bashrc'), bashrc);
-  writeFileSync(join(homeDir, '.zshrc'), `# zsh\nexport ZSH_REPO="${oldReposDir}/mod"\n`);
+  writeFileSync(join(homeDir, '.zshrc'), `# zsh\nexport ZSH_REPO="${oldReposDir}/my-backend"\n`);
   writeFileSync(join(homeDir, '.zprofile'), '# empty\n');
 }
 
@@ -122,10 +122,12 @@ export function createMockWorkspace(workspacePath: string): void {
   mkdirSync(claudeDir, { recursive: true });
 
   // Copy the real migrate-repos.sh
-  const realScript = join(__dirname, '..', '..', '..', '.claude', 'migrate-repos.sh');
+  const realScript = join(__dirname, '..', '..', '..', 'scripts', 'migrate-repos.sh');
   if (existsSync(realScript)) {
+    const scriptsDir = join(workspacePath, 'scripts');
+    mkdirSync(scriptsDir, { recursive: true });
     const content = require('fs').readFileSync(realScript, 'utf-8');
-    writeFileSync(join(claudeDir, 'migrate-repos.sh'), content, { mode: 0o755 });
+    writeFileSync(join(scriptsDir, 'migrate-repos.sh'), content, { mode: 0o755 });
   }
 
   // Minimal CLAUDE.md
