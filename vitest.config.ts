@@ -108,6 +108,13 @@ export default defineConfig({
       },
       {
         test: {
+          name: "chain-watch",
+          include: ["tests/chain-watch/*.test.ts"],
+          testTimeout: 30_000,
+        },
+      },
+      {
+        test: {
           name: "hooks",
           include: ["tests/hooks/*.test.ts"],
           testTimeout: 30_000,

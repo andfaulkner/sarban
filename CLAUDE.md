@@ -34,6 +34,7 @@ The primary entry point. Run without arguments for an interactive menu, or pass 
 | `./sb worktree` | Multi-repo worktree orchestration (create, enter, list, remove) |
 | `./sb bg` | Launch a categorized background agent (`./sb bg [--devin] CAT "name" prompt`; `--devin` runs a detached `devin -p` session in bypass mode (`--permission-mode dangerous`, override via `SB_AGENTS_DEVIN_ARGS`) logged under `tmp/`) |
 | `./sb chain` | Run a sequence of prompts as chained background agents (Claude, or Devin with --devin) |
+| `./sb chain-watch` | Launch a chain detached and watch it (`start`, `status`, `wait <chain-file>`); `wait` exits when the chain finishes, fails, or a step blocks or goes quiet. The `/feature-chain` skill drives it (tests: `npx vitest run --project chain-watch`) |
 | `./sb agents` | Interactive TUI dashboard of Claude jobs and Devin sessions |
 | `./sb jira` | Print your Jira board as grouped rows from the cache (`--filter Q`, `--hyperlinks always` / `never`) |
 | `./sb what-next` | Deterministic gather for the `/what-next` skill — git in-flight work, PR/Jira caches, `sb agents` jobs, per-ticket cross-ref, snapshot delta (`--json`, `--sources`, `--offline`; tests: `npx vitest run --project what-next`) |
@@ -137,6 +138,7 @@ sarban/
 │   ├── work-tracker/           # Run by hand: sync-all.sh scans branches, PRs and Jira into .claude/work-tracker/state.json (sb ticket reads it)
 │   ├── sb-worktree             # Multi-repo worktrees
 │   ├── sb-bg, claude-chain     # Background agents and chained prompts
+│   ├── chain-watch.py          # Detached chain launch + status / wait (./sb chain-watch)
 │   ├── sb-agents*, sb-agents-*.py   # ./sb agents dashboard (see the code map)
 │   └── standup.sh, what-next.py, slack-catchup.sh, post-pr-to-channel.mjs (and the older .sh version)
 ├── .claude/
