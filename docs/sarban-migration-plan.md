@@ -1022,3 +1022,23 @@ Notes for the next step:
 - `./sb help` and the `sb` command table still list Cloudbeds-only commands (`launch-frontend`, `fix-environment`, `rebuild-frontend`, `regenerate-api-routes`, `create-pbl*`, `create-reservation`, `open-property`). The scripts behind them are deleted. This is not in Steps 39–45; it needs its own cleanup.
 - `.claude/skills/commit/SKILL.md` has uncommitted edits that were there before this step. I did not touch or commit them.
 - Commits carry no Co-Authored-By trailer, per `.claude/rules/no-co-authored-by.md`.
+
+## Status — 2026-11-27 — step 7: genericize setup scripts (Steps 46–50)
+
+Done: `./sb setup` no longer assumes Cloudbeds. It asks for a GitHub org or username, saves it as `GITHUB_ORG` in `.env`, and uses it to verify, list and clone repos.
+
+Commits (branch `migrate-off-cb`):
+- 53bd2ed Steps 46–47: new `scripts/setup/_github-utils.sh` (sourced by `setup.sh` and `setup-clone-repos.sh`) holds `resolve_github_org`, `github_repos_endpoint` and `load_org_repo_list`. Order: `$GITHUB_ORG` env var, then `.env`, then a prompt (default = existing value, else `gh` login). A new value is saved to `.env`. With `--defaults`/`--all` or no TTY it never prompts; an empty org just skips GitHub features. The repo-list cache is per org (`tmp/github-repos-<org>.txt`). User accounts use `users/<name>/repos` (or `user/repos` for the logged-in user) instead of `orgs/`. Removed: the `clone_default_repos` call, the `mfd-*` preselection and the `m` key in the picker (first run now preselects all discovered repos), and Cloudbeds banner/help/comment text. `.env.example` gained `GITHUB_ORG`; `.claude/rules/setup-script.md` step list updated. Steps 46 and 47 are one commit because they edit the same functions.
+- d79453b Step 48: `setup-clone-repos.sh` lost `DEFAULT_CLONE_REPOS`, `clone_default_repos` and the pinned-repo list. The repo browser now lists `GITHUB_ORG`'s repos by most recent push. Standalone runs resolve the org first. Tests in `tests/clone-repos/unit.test.ts` updated; `resolve_github_org` tests added.
+- ccd99dc Step 49: `setup-coworkers.sh` (example data, GitHub user search uses `GITHUB_ORG` when set), `_repo-utils.sh` (examples), `generate-missing-claude-md.sh` (template wording). `generate-repo-oneliners.sh` and `generate-integration-map.sh` had nothing Cloudbeds-specific, so no change.
+- d5915f8 Step 50: `migrate-repos.sh` banner, prompts and comments.
+
+Verified: `bash -n` on every touched script; `setup.sh --help` runs; `resolve_github_org` and the repo-list fetch tested against a stub `gh` (env/.env/prompt/default paths, org vs user endpoint); vitest `clone-repos`, `unit`, `discover-repos`, `setup-env` pass (83 tests). I could not run a full interactive `./sb setup` here (no TTY, sandboxed `gh`).
+
+Notes for the next step:
+- `scripts/setup/setup-plugins.sh` still maps the `cloudbeds-ai-agents` marketplace to `cloudbeds/ai-agents`. It was not in Steps 46–50. Handle it with the plugin and `.claude/settings.json` cleanup (settings.json also has `cloudbeds*` WebFetch domains).
+- `scripts/daily-commits.sh` hardcodes `GITHUB_ORG="cloudbeds"` and a personal `GITHUB_USER`. It should read `GITHUB_ORG`/`github_username` from `.env`.
+- `.env.example` still has Cloudbeds emails, `CB_AGENTS_REVIEW_CHANNELS=payments_devs` and a staging password. Not in this step; it needs its own cleanup.
+- `tests/migrate-repos/docker/migrate-repos.sh` is a copy of the script with the old Cloudbeds banner; the tests use it as a fixture.
+- `.claude/skills/commit/SKILL.md` was changed and committed outside this step (67fc82f); I did not touch it.
+- Commits carry no Co-Authored-By trailer, per `.claude/rules/no-co-authored-by.md`.
