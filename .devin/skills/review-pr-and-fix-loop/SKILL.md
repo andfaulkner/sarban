@@ -2,7 +2,8 @@
 name: review-pr-and-fix-loop
 description: >
   Review a PR in the user's voice (the full review-pr pipeline: review
-  criteria, comments rewritten in their style, posted to GitHub), then run
+  criteria, comments rewritten in their style, posted to GitHub with optional
+  label tracking and Slack reactions), then run
   fix-pr-loop on the same PR so the
   review's own findings, every other review thread (Devin, Unblocked,
   Copilot/Advanced Security, humans) and the failing checks all get fixed,
@@ -65,7 +66,8 @@ before the review posts anything.
 ## Phase 1: Review
 
 Run `review-pr` with `PR_URL` and let it finish completely, including its
-Step 3 (posting the rewritten comments as one review). Do not
+Step 3 (posting the rewritten comments as one review, plus the label swap and
+Slack reaction when those apply). Do not
 hold back the post: Phase 2 works from the threads on GitHub, and the posted
 review is the record of what the loop then changed.
 
@@ -138,7 +140,7 @@ the `clean: true` exit - is fix-pr-loop's and is not restated here.
 fix-pr-loop's Step 7 report, with a **Review** section in front of it:
 
 - **Review**: findings posted (count, link to the review), summary line it
-  posted.
+  posted, labels swapped, Slack reaction if any.
 - then **Clean / Stopped**, **Checks**, **Threads**, **Self-review**,
   **Needs you** as fix-pr-loop defines them. In **Threads**, mark which
   resolved or parked threads came from the Phase 1 review so the reader can
