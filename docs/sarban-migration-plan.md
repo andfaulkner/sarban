@@ -1065,3 +1065,40 @@ Notes for the next step:
 - Still Cloudbeds: `glossary-add` and `glossary-search` skills (Step 60), `curses-tui` still names `cb-agents-*` files and `CB_AGENTS_*` (Steps 20–23, 70 should cover; it was not in the Phase 3 sweep), `.claude/agent-categories.txt` (Step 66), `.claude/settings.json` (Step 61, left modified by someone else and not committed here).
 - `.claude/skills/commit/SKILL.md` mentions `ABC-123` style only; fine.
 - No Co-Authored-By trailers, per `.claude/rules/no-co-authored-by.md`.
+
+## Status — 2026-11-27 — step 9: genericize config, plugins, tests, CB_* → SB_* (Steps 60–70)
+
+Done: all 11 steps, one commit each (branch `migrate-off-cb`). No Co-Authored-By trailers, per `.claude/rules/no-co-authored-by.md`.
+
+- 7782398 Step 60: plugin.json files, `glossary-add` and `glossary-search` skills now generic. `glossary.py` no longer needs `docs/GLOSSARY.md` to exist: `add` creates it, `search`/`list`/`check` print "no glossary yet" and exit 1 (checked in a temp dir). The Confluence "WIP" placeholder text is now `[WIP — no definition yet.]`.
+- 8c34676 Step 61: `settings.json` was already half done by someone else (plugins and marketplace gone). I also removed every `cloudbeds*` WebFetch domain, the `psw` / `payment-sdk-workspaces` Bash rules and the `cb-mfe` / `open-property-puppeteer` skill rules. Valid JSON.
+- 23788d0 Step 62: `.env.example` — `@example.com` emails, staging login removed, `SB_AGENTS_REVIEW_CHANNELS=your_team_channel`, `./sb` paths, `/projects/my-org` include regex.
+- facf3fc Step 63: `package.json` name is `sarban`; repo, bugs and homepage URLs point at the real origin (`andfaulkner/sarban`). I did NOT keep the output of `npm install --package-lock-only`: it also dropped optional wasm packages (`@emnapi/*`) and added `peer` flags, which is npm-version noise. I changed only the two `"name"` fields in `package-lock.json`.
+- d1fd35b Step 64: `CHANGELOG.md` entries genericized (structure kept).
+- caeb273 Step 65: deleted `.claude/rules/design-system.md` (it was entirely the Cloudbeds Nebula design system); example ticket keys in `docs-convention.md` and `tmp-handoffs.md` are now `proj-1234` style. The other rules were already generic.
+- f8ebdff Step 66: `agent-categories.txt` now AIW, CHAIN, CLAUDE, WCAG, PR, REVIEW, INSIGHTS, C, SLACK, JIRA, with a comment saying to add your own. PAYM, PSW, BENG are gone. I kept WCAG (generic) and AIW / C (the dashboard gives them fixed colours). I also removed the PSW / BENG auto-tag rules in `sb-agents-helper.py`, their emoji in `sb-agents-dash.py`, and the BENG / PAYM examples in `sb-bg` help.
+- 47c4c59 Step 67: `post-pr-to-channel.{sh,mjs}` read `SLACK_WORKSPACE_URL` and `SLACK_PR_CHANNELS` (`name|ID,name|ID`, first is the default) from `.env`. No hardcoded channels or workspace. Documented in `.env.example` and the `post-pr-to-channel` skill. `--help` in the `.sh` printed nothing on macOS before (BSD sed); fixed.
+- d2469c1 Step 68: `tests/sb-agents/` — PAYM → PROJ, mfd-* → my-*, `cloudbeds/` → `my-org/`, `andrew` → `sam`, PSW → API, BENG → ACME. Fixture files renamed (`jira-editmeta-proj.json`, `jira-transitions-proj.json`).
+- ff98672 Step 69: other tests (discover-repos, what-next, setup-env, migrate-repos, fix-pr-loop, dispatch-comment-fix, `mock-data/standup`, and the two standup skill tests under `.claude/skills/*/tests`). The migrate-repos docker copy of `migrate-repos.sh` is now a copy of the current `scripts/migrate-repos.sh`. Deleted `tests/mock-data/example-hotels.csv` (unreferenced Cloudbeds staging data). `tests/clone-repos/unit.test.ts` had nothing to change.
+- 0b4e8d1, d52cfe9 Step 70: every `CB_*` → `SB_*` in 64 files (no name collisions). Also fixed `notification-open-job.sh` (default is now `<root>/sb`, was `<root>/cb`) and the matching test.
+
+Verified (run outside the Bash sandbox; the sandbox has no pty devices, so PTY tests fail there):
+- `npx vitest run` for projects unit, clone-repos, discover-repos, setup-env, standup, standup-async, what-next, dispatch-comment-fix, fix-pr-loop: 243 passed.
+- `sb-agents`, `claude-chain`, `sb-menu`, `hooks`: all pass except the Jira frame goldens (below). `SGR mouse decoding` failed once under load and passes alone.
+- Grep for `\bCB_` outside this plan doc returns nothing.
+- Not run: migrate-repos integration/e2e (need Docker), install-pinchtab, staging-tools, testing-tools.
+
+Failures that were already there before this step (same on clean HEAD):
+- `dash-jira-frames.test.ts` fails in all 28 frames: the header now shows a clock that the goldens don't mask, and some key-hint lines changed. My edits add no new frame differences (compared against the pre-change output). Fix it by masking the clock in `ht_frames.py`, then `UPDATE_GOLDEN=1`.
+- `tests/sb-agents/test_dash_move.py` (2 errors, `KeyError: 'active'`); it is not in the vitest suite.
+
+Left for Step 72 (product code that still holds Cloudbeds values; tests that assert them still use the old value):
+- `sb-agents-jira.py`: `JIRA_BASE_URL_DEFAULT = "https://cloudbeds.atlassian.net"`. Tests keep `cloudbeds.atlassian.net` for this.
+- `sb-agents-dash.py`: `_slack_permalink()` hardcodes `cloudbeds.slack.com`; "Cloudbeds convention" sprint prompt (~line 11145); help text mentioning `mfd-folio`, `mfd-core`, `PAYM-17456`.
+- `sb-agents-docker.py`: `mfd-` container prefix (`is_mfe`). `tests/sb-agents/test_docker_data.py` still uses `mfd-*` names for that reason.
+- Scripts: `sb-git`, `sb-ticket`, `sb-worktree` (mfd repo list, `mfd-docker-frontend`), `claude-chain`, `standup.sh`, `daily-commits.sh`, `briefing/*`, `work-tracker/*`, `implement-ticket/*`, `_standup-slack-draft.py`, `hooks/file-guardrails.sh` (Crowdin / `cb-mfe` message), `hooks/session-auth-check.sh`, `setup/setup-plugins.sh`, `docker-monitor/*`.
+- Skill scripts: `jira-comment/scripts/*`, `my-jira-tickets/my-jira-tickets.sh`, `slack-catchup/scripts/process-slack-data.sh`, `rename-job/bulk-rename.md`.
+- Docs: `docs/reference/cb-agents-guide.html` (Step 71 replaces it), `docs/todos/todo-agents-*.md`, `docs/reference/sb-agents-code-map.md` (mfd mentions).
+- Root `cb` symlink to `sb` still exists.
+- Lowercase `cb` forms (`cb-agents-*` file names, `~/.config/cb-docker-monitor`, `cb:` skill names) were not part of this step.
+- Bash cannot write under `.claude/skills` (sandbox deny); skill edits went through the Edit tool.
