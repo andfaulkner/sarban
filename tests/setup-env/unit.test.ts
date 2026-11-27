@@ -136,7 +136,7 @@ WORKSPACE="${workspace}"
 BOLD="" DIM="" RESET="" CYAN="" YELLOW="" RED="" GREEN=""
 info() { :; }; warn() { :; }; error() { :; }; ok() { :; }
 source "${UTILS}"
-eval "$(awk '/^# ─── Phase 0: Environment setup/{f=1;next} /^# ─── Squad setup/{f=0} f' "${SETUP}")"
+eval "$(awk '/^# ─── Phase 0: Environment setup/{f=1;next} /^# ─── Coworkers setup/{f=0} f' "${SETUP}")"
 setup_env
 `;
     execFileSync('bash', ['-c', script], {

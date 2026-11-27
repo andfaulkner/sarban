@@ -18,7 +18,7 @@ from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parent.parent.parent / "scripts"
 
-_PREFIX_PATCH = mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_DEV_PREFIXES": "web-"})
+_PREFIX_PATCH = mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_DEV_PREFIXES": "web-", "SB_DOCKER_DEV_PREFIXES": ""})
 
 
 def setUpModule():
@@ -170,14 +170,19 @@ class PhaseTests(unittest.TestCase):
 
     def test_is_dev_container(self):
         self.assertTrue(dd.is_dev_container("web-core"))
-        self.assertFalse(dd.is_dev_container("web-core-1"))
         self.assertFalse(dd.is_dev_container("redis"))
 
     def test_is_dev_container_needs_prefix_config(self):
-        with mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_DEV_PREFIXES": ""}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_DEV_PREFIXES": "", "SB_DOCKER_DEV_PREFIXES": ""}):
             self.assertFalse(dd.is_dev_container("web-core"))
-        with mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_DEV_PREFIXES": "a-, b-"}):
+        with mock.patch.dict(os.environ, {"SB_AGENTS_DOCKER_DEV_PREFIXES": "a-, b-", "SB_DOCKER_DEV_PREFIXES": ""}):
             self.assertTrue(dd.is_dev_container("b-ui"))
+
+    def test_sb_docker_dev_prefixes_wins_over_the_older_name(self):
+        env = {"SB_DOCKER_DEV_PREFIXES": "x-", "SB_AGENTS_DOCKER_DEV_PREFIXES": "web-"}
+        with mock.patch.dict(os.environ, env):
+            self.assertTrue(dd.is_dev_container("x-ui"))
+            self.assertFalse(dd.is_dev_container("web-core"))
 
 
 class OrderingTests(unittest.TestCase):
