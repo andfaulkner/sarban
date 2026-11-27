@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Devin's VISUAL/EDITOR inside cb-agents (see DevinGate in cb-agents-attach.py).
+# Devin's VISUAL/EDITOR inside sb-agents (see DevinGate in sb-agents-attach.py).
 # Devin has no prompt stash and Ctrl-G is the only lossless way to read the
 # draft; an empty file makes Devin keep the draft instead of submitting it.
 set -u

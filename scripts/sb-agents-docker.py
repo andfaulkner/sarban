@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
 """
-cb-agents-docker — curses-free Docker data layer for the cb agents dashboard.
+sb-agents-docker — curses-free Docker data layer for the sb agents dashboard.
 
 Container snapshots via the docker CLI (subprocess only), lifecycle-phase
 detection for the mfd-* dev containers (a port of scripts/docker-monitor's
 status.js), parsing, sorting, filtering, fixed-column row formatting and the
-shared pin file. The dashboard (scripts/cb-agents-dash.py) imports this file
-via importlib, the same way it imports cb-agents-helper.py and
-cb-agents-jira.py; nothing here touches curses.
+shared pin file. The dashboard (scripts/sb-agents-dash.py) imports this file
+via importlib, the same way it imports sb-agents-helper.py and
+sb-agents-jira.py; nothing here touches curses.
 """
 
 import datetime
@@ -592,7 +592,7 @@ def format_totals(containers):
     return f" TOTAL  cpu {cpu:.1f}%  mem {fmt_bytes(mem)} ({pct:.0f}% of host)"
 
 
-# ── Pins (shared with ./cb docker-monitor) ──────────────────────────────────
+# ── Pins (shared with ./sb docker-monitor) ──────────────────────────────────
 
 def load_docker_pins():
     try:

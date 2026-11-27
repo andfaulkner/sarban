@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-cb-agents-helper — JSON-heavy operations for the cb agents CLI.
+sb-agents-helper — JSON-heavy operations for the sb agents CLI.
 
-Called by scripts/cb-agents (bash wrapper). Not intended for direct use.
+Called by scripts/sb-agents (bash wrapper). Not intended for direct use.
 Subcommands mirror the bash wrapper's dispatch: list, tag, archive, restore,
 prompts, rename, zombies, pins, doctor. Chain-runner helpers: wrap-prompt,
 devin-sessions, devin-state.
@@ -451,7 +451,7 @@ def _jira_module():
     global _JIRA_MODULE
     if _JIRA_MODULE is None:
         spec = importlib.util.spec_from_file_location(
-            "cb_agents_jira", Path(__file__).resolve().parent / "cb-agents-jira.py"
+            "sb_agents_jira", Path(__file__).resolve().parent / "sb-agents-jira.py"
         )
         _JIRA_MODULE = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(_JIRA_MODULE)
@@ -505,7 +505,7 @@ def strip_task_prefix(name):
 
     wrap_devin_prompt heads every Devin prompt with "## Task"; Devin's own
     early session title collapses that header onto the prompt's first
-    line ("## Task In ./cb agents, …"), and some launchers write
+    line ("## Task In ./sb agents, …"), and some launchers write
     "## Task in <path>". Only the header goes: a prompt that itself starts
     with "in …" keeps its first word. Non-strings pass through.
     """
@@ -639,11 +639,11 @@ def devin_resume_argv(session_id):
 
 def devin_attach_cmd(devin_argv, run_cwd, session_id="", detached=False):
     """Shell command the bash wrapper loop runs to open a Devin session:
-    the cb-agents-attach tmux outer around `devin_argv`. ← at an empty idle
+    the sb-agents-attach tmux outer around `devin_argv`. ← at an empty idle
     prompt quits Devin; mid-turn it detaches and Devin keeps running in
     tmux. Either way the dashboard comes back. With the same session open
     in another tab, ← just detaches this tab."""
-    attach = str(SCRIPT_DIR / "cb-agents-attach.py")
+    attach = str(SCRIPT_DIR / "sb-agents-attach.py")
     sid = f"--session-id {_shell_quote(session_id)} " if session_id else ""
     flag = "--detached " if detached else ""
     return (
@@ -668,8 +668,8 @@ def devin_resume_cmd(session_id, cwd):
 
 def attach_handoff_cmd(jid, run_cwd):
     """Shell command the bash wrapper loop runs to open a job: the
-    cb-agents-attach supervisor around `claude attach <jid>`."""
-    attach = str(SCRIPT_DIR / "cb-agents-attach.py")
+    sb-agents-attach supervisor around `claude attach <jid>`."""
+    attach = str(SCRIPT_DIR / "sb-agents-attach.py")
     return (
         f"{_shell_quote(sys.executable)} {_shell_quote(attach)} "
         f"{_shell_quote(jid)} --cwd {_shell_quote(run_cwd)}"
@@ -2183,7 +2183,7 @@ MAGENTA = "\033[35m"
 BLACK_ON_WHITE = "\033[30;47m"
 
 # Per-category colour override; anything not listed renders in the default
-# YELLOW. Kept in sync with CATEGORY_COLORS in cb-agents-dash.py (curses
+# YELLOW. Kept in sync with CATEGORY_COLORS in sb-agents-dash.py (curses
 # pairs there). Every place a category is printed must go through cat_color()
 # so the mapping stays consistent across surfaces.
 _DEFAULT_CATEGORY_COLORS = {
@@ -3509,7 +3509,7 @@ def trust_dir(cwd, config_path=None):
             data.setdefault("projects", {}).setdefault(key, {})[
                 "hasTrustDialogAccepted"
             ] = True
-            tmp = path.with_name(path.name + ".cb-tmp")
+            tmp = path.with_name(path.name + ".sb-tmp")
             tmp.write_text(json.dumps(data, indent=2))
             os.replace(tmp, path)
     except (OSError, ValueError) as exc:
@@ -4411,8 +4411,8 @@ def cmd_pause_resume(args):
 
 def build_parser():
     parser = argparse.ArgumentParser(
-        prog="cb-agents-helper",
-        description="JSON operations for cb agents CLI",
+        prog="sb-agents-helper",
+        description="JSON operations for sb agents CLI",
     )
 
     # Global overrides for testing

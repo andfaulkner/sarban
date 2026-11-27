@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """
-cb-agents-attach — PTY supervisor that opens a background job with
+sb-agents-attach — PTY supervisor that opens a background job with
 `claude attach <id>` and guarantees that LEAVING the job returns to the
-cb-agents dashboard instead of Claude Code's built-in agents view.
+sb-agents dashboard instead of Claude Code's built-in agents view.
 
 Why this exists: `claude attach` (and the thread view inside `claude
 agents`) intercepts the left arrow at an empty prompt and navigates to
@@ -20,17 +20,17 @@ disable that. The dashboard hands off to this supervisor, which:
    agents view on Esc) and SIGTERM straight after it, because current
    claude (2.1.259) ignores Esc there and only exits on a signal, taking
    about 0.8 s to do so. SIGKILL is the fallback. The supervisor then
-   exits and the cb-agents wrapper loop relaunches the dashboard. The
+   exits and the sb-agents wrapper loop relaunches the dashboard. The
    user experiences ← as "back to the dashboard";
 4. if the ← was just cursor movement (text in the prompt), the held bytes
    are flushed after a short quiet window and nothing is lost;
 5. any other way the user exits claude (Ctrl+Z detach, Ctrl+D, /exit)
    simply ends the child, and the wrapper relaunches the dashboard too.
 
-Devin sessions (`cb agents` lists them next to Claude jobs) run under the
+Devin sessions (`sb agents` lists them next to Claude jobs) run under the
 same supervisor so ← leaves them the same way. Devin has no detach of its
 own, so each session is hosted in a dedicated tmux server (socket
-`cb-agents`, config cb-agents-tmux.conf: no prefix, status line is the Devin
+`sb-agents`, config sb-agents-tmux.conf: no prefix, status line is the Devin
 statusline, keys go straight to Devin; wheel / PgUp open tmux copy-mode over
 the pane history, scrolling to the bottom or ← / q returns to the live view,
 and Devin's alternate-screen viewers get the keys / arrows instead; the conf is
@@ -53,7 +53,7 @@ last prompt line (`❭ …`) says what the ← means:
   When a second tab has the same session open (two tmux clients on
   `devin-<id>`), ← only detaches the client that pressed it — idle or busy —
   so the other tab keeps its Devin; a root-table binding records the
-  pressing client (`@cb_last_client`) before forwarding the arrow.
+  pressing client (`@sb_last_client`) before forwarding the arrow.
 - neither (text in the prompt, or no prompt line on screen): the ← is
   forwarded unchanged, so cursor movement and history recall via ↑
   behave normally.
@@ -61,7 +61,7 @@ Devin has no prompt stash, so Ctrl-S is emulated (needs tmux for the screen
 read; CB_AGENTS_DEVIN_STASH=0 turns it off, CB_AGENTS_STASH_ROOT
 relocates its temp dir). With text in the prompt the gate
 sends Ctrl-G; Devin opens its editor, which is the wrapper
-cb-agents-stash-editor.sh: it copies the draft out and hands Devin an empty
+sb-agents-stash-editor.sh: it copies the draft out and hands Devin an empty
 file, so Devin keeps the draft. The gate then empties the prompt with
 Ctrl-U/Backspace and Ctrl-K/Delete. On an empty prompt (idle or busy
 placeholder) the stash is typed back by paste_chunks: bracketed pastes of at
@@ -103,10 +103,10 @@ CB_AGENTS_ATTACH_CAPTURE_DIR relocates it) so the next occurrence leaves
 evidence. See StartupCapture below.
 
 Standalone usage:
-  cb-agents-attach.py <job-id> [--cwd DIR] [--claude-bin BIN]
-  cb-agents-attach.py --devin [--cwd DIR] [--tmux-detach] -- <devin argv…>
+  sb-agents-attach.py <job-id> [--cwd DIR] [--claude-bin BIN]
+  sb-agents-attach.py --devin [--cwd DIR] [--tmux-detach] -- <devin argv…>
       e.g. -- devin --resume <session-id>   or   -- devin -- "<prompt>"
-  cb-agents-attach.py --devin-tmux [--detached] [--session-id SID] --cwd DIR -- <devin argv…>
+  sb-agents-attach.py --devin-tmux [--detached] [--session-id SID] --cwd DIR -- <devin argv…>
       --detached creates the tmux session without attaching to it
 """
 
@@ -513,7 +513,7 @@ DEVIN_NEWLINE = b"\x0a"
 PASTE_START = b"\x1b[200~"
 PASTE_END = b"\x1b[201~"
 STASH_EDITOR_SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "cb-agents-stash-editor.sh"
+    os.path.dirname(os.path.abspath(__file__)), "sb-agents-stash-editor.sh"
 )
 
 
@@ -1298,7 +1298,7 @@ def supervise(argv, cwd="", gate=None, debug_log="", child_env=None,
         try:
             os.execvp(argv[0], list(argv))
         except OSError as exc:
-            sys.stderr.write(f"cb-agents-attach: cannot run {argv[0]}: {exc}\n")
+            sys.stderr.write(f"sb-agents-attach: cannot run {argv[0]}: {exc}\n")
             os._exit(127)
 
     if os.isatty(stdout_fd):
@@ -1451,14 +1451,14 @@ def supervise(argv, cwd="", gate=None, debug_log="", child_env=None,
 
 # ── Devin hosted in tmux ───────────────────────────────────────────────────
 
-TMUX_SOCKET = os.environ.get("CB_AGENTS_TMUX_SOCKET") or "cb-agents"
+TMUX_SOCKET = os.environ.get("CB_AGENTS_TMUX_SOCKET") or "sb-agents"
 TMUX_CONF = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "cb-agents-tmux.conf"
+    os.path.dirname(os.path.abspath(__file__)), "sb-agents-tmux.conf"
 )
-# Mirrors cb-agents-tmux.conf; a running server never re-reads the conf.
+# Mirrors sb-agents-tmux.conf; a running server never re-reads the conf.
 EXTENDED_KEYS_OPTS = (("extended-keys", "always"), ("extended-keys-format", "csi-u"))
 STATUSLINE_SCRIPT = os.path.join(
-    os.path.dirname(os.path.abspath(__file__)), "cb-agents-devin-statusline.py"
+    os.path.dirname(os.path.abspath(__file__)), "sb-agents-devin-statusline.py"
 )
 
 # No commas: they would split the branches of the #{?...} conditional.
@@ -1474,7 +1474,7 @@ def status_line_format(idx, statusline_cmd):
 
 
 # Session option the root-table ← binding fills with the pressing client.
-LAST_CLIENT_OPT = "@cb_last_client"
+LAST_CLIENT_OPT = "@sb_last_client"
 # tmux cannot tell a pane which client a key came from, but a root-table
 # binding runs as that client: record it, then forward the arrow unchanged.
 LAST_CLIENT_BIND = ["bind", "-n", "Left", "set", "-F", LAST_CLIENT_OPT,
@@ -1539,7 +1539,7 @@ def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log="",
     attach=False once the session exists (0 on success, 1 on failure)."""
     if not shutil.which("tmux"):
         if not attach:
-            sys.stderr.write("cb-agents-attach: tmux is required to start a "
+            sys.stderr.write("sb-agents-attach: tmux is required to start a "
                              "Devin session detached\n")
             return 1
         supervise(devin_argv, cwd=cwd, gate=DevinGate(), debug_log=debug_log)
@@ -1578,7 +1578,7 @@ def open_in_tmux(session_id, cwd, devin_argv, attach_script=None, debug_log="",
             *env_args, shlex.join(inner),
         )
         if created.returncode != 0:
-            sys.stderr.write(f"cb-agents-attach: tmux new-session failed: "
+            sys.stderr.write(f"sb-agents-attach: tmux new-session failed: "
                              f"{created.stderr}\n")
             if not attach:
                 return 1
@@ -1611,7 +1611,7 @@ def main(argv=None):
         devin_argv, argv = argv[cut + 1:], argv[:cut]
 
     parser = argparse.ArgumentParser(
-        prog="cb-agents-attach",
+        prog="sb-agents-attach",
         usage="%(prog)s <job-id> [--cwd DIR] [--claude-bin BIN]\n"
               "       %(prog)s --devin [--cwd DIR] [--tmux-detach] -- <devin argv…>\n"
               "       %(prog)s --devin-tmux [--detached] [--session-id SID] --cwd DIR -- <devin argv…>",
@@ -1658,9 +1658,9 @@ def main(argv=None):
         can_detach = args.tmux_detach and in_tmux
         if in_tmux and stash_enabled():
             # tests point the root at their scratch dir; real sessions on the
-            # same machine hold their own cb-agents-stash-* dirs
+            # same machine hold their own sb-agents-stash-* dirs
             stash_dir = tempfile.mkdtemp(
-                prefix="cb-agents-stash-",
+                prefix="sb-agents-stash-",
                 dir=os.environ.get("CB_AGENTS_STASH_ROOT") or None)
             child_env = devin_child_env(stash_dir)
         child, gate = devin_argv, DevinGate(
