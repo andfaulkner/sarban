@@ -357,3 +357,58 @@ For step 2:
 - Inside the host the dashboard pane's TERM can be `xterm-256color` while `TMUX` is set. Do not use TERM to detect the host; use `in_host()`.
 - Ctrl-Shift-↑/↓ are taken only while two panes exist. With one pane they still reach the dashboard as `ESC[1;6A` / `ESC[1;6B`.
 - Tests must set `SB_AGENTS_DASH_PREFS`. `SizedPty` and `Host` in `integration_panel.py` can be reused for the open → switch → resize → close cases.
+
+## Status — 2026-11-27 — step 2: Dashboard behaviour
+
+Built, all in `scripts/sb-agents-dash.py` unless named, all skipped outside the host (`panel_hosted` is False, set from `_panel.in_host()` in `_init_panel`):
+
+- Opening: `_open_in_claude(row, full=None)` and `_handoff_or_run` call `_panel_open(cmd, job_id, cwd, title, full)`, which runs the same supervisor command the wrapper would (`/bin/sh -c "exec <cmd>"`) in the panel. `--open <id>` in the host no longer exits 42: `main` passes it to `Dashboard(open_id=…)` and `run` opens it after the first draw. If tmux refuses, the open falls back to the legacy hand-off with a flash. A paused job is resumed first, as before. Mode comes from the `open_mode` pref; `O` opens full screen; below 121 columns it opens full screen and flashes `PANEL_NARROW_MSG`.
+- Swap and focus: a second job swaps in place (the backend respawns the pane, keeping its width). Enter / → / `l` on the open job's row only focuses the panel (`O` there toggles full screen).
+- Focus reports: `ESC[?1004h` on start and after `_terminal_released`; off in the run loop's `finally` and before a hand-off. Decoded in `_getch` by the pure `split_focus_reports`. Every key reader in the file goes through `_getch` (a unit test fails if anything else calls `scr.getch()`), so the main loop, search, menus, the confirm prompt and the editors never see a report. A lone Esc or keys that arrive in the same burst as a report survive (keys are pushed back with `curses.ungetch`). Paste content is left alone.
+- Refresh: a focus report, `KEY_RESIZE` (also set in `_getch`) or a panel action sets `_panel_dirty`. `_poll_panel` runs on the `-1` tick. It calls `state()` only when dirty, or every 2 s (`PANEL_POLL_SECS`) while a panel is open. Quiet ticks make no tmux call.
+- Close: `_apply_panel_state` sees the panel pane gone and calls `_on_panel_closed`: `reload(force_devin=True)`, `_select_by_id(job)` on the Jobs tab, clear the panel fields. ← on the open job's row and the "Close panel" entry call `close_panel()` and then do the same. The quit prompt reads "Quit the dashboard? The side panel closes too." and closes the panel on yes.
+- Width: restored with `restore_width(prefs["panel_width"], window)` on a fresh split. A changed width (not zoomed) arms `_panel_width_due = now + 0.4`. When the timer passes, `_save_panel_width` writes `width_pref(...)` if it differs, keeping the other prefs. It never saves while zoomed or once the panel is gone.
+- Narrow window: when a split window drops below 121 columns, `zoom_active()` (new in the backend) zooms whichever pane is active, so one pane shows at a time and Shift-Tab flips between them. If the dashboard did the zoom, it unzooms when the window is wide again.
+- Keys: `o` finds the open job (`_reveal_job` + the pure `reveal_ancestors` expand the chain, group and section that hide it; a flash says when a filter or the project scope hides it). ← on the open row closes the panel. `o` / `O` / that ← act only in the host, so outside it the Jobs tab keys are unchanged. A bare button-1 release is ignored in `_handle_mouse` (`_is_bare_release`). SGR releases were already ignored.
+- Menus: in the host, a job row's `.` menu has "Open in side panel" (Enter) and "Open full screen" (O) in place of "Open in Claude" / "Resume Devin session". On the open job it has "Go to the side panel", "Full screen / back to side panel" and "Close the side panel". While a panel is open the global menu (☰ / right-click) gains, before Settings, on every tab: "Switch panel", "Full screen / back to side panel", "Find the open job", "Close panel", "Panel wider", "Panel narrower" and "Reset panel width".
+- Settings › General (host only): "Open jobs in: side panel / full screen" (`open_mode`) and "Shift-Tab switches panels" (`panel_shift_tab`, applied with `set_shift_tab` at start and on change).
+- Title: after each reload `_panel_sync_job` sets `<name> · <state>` with `set_title` when it changed. A new Devin session opened as `devin:latest…` gets its real id once a Devin job that was not listed at open time appears.
+- In the host, a `KEY_RESIZE` no longer clears the flash message, because every split, zoom and divider move is one. Without that, the narrow-window message vanished at once.
+
+Backend and conf (`scripts/sb-agents-panel.py`, `scripts/sb-agents-panel.conf`):
+
+- `zoom_active()` (and `zoom active` in the CLI). `zoom("off")` no longer selects the panel first, so leaving zoom keeps the focus where it is.
+- Wheel: real `claude attach` runs on the alternate screen with mouse reporting on (`?1000h ?1002h ?1003h ?1006h ?1049h` in every capture under `tmp/attach-debug/`). So tmux hands it the wheel, as a plain terminal does today, and Claude scrolls itself. The conf keeps that and adds, for a pane on the normal screen without the mouse, copy-mode that scrolls on the first notch, with ← leaving copy-mode (like `sb-agents-tmux.conf`).
+- Found by the integration test: tmux's default `MouseDown1Border` is `select-pane`, so grabbing the divider moved the focus, and the next click on the dashboard opened a row. It is unbound now (dragging still resizes). `DoubleClick1Pane` / `TripleClick1Pane` keep tmux's default but only act on the active pane, so a press tmux pairs with an earlier one elsewhere still only focuses.
+
+Tests:
+
+- `tests/sb-agents/test_dash_panel.py` (new, 79 tests, fake backend patched onto `dash._panel`): routing hosted / not hosted for Claude, Devin and new Devin sessions; tmux refusal falls back; `open_mode`; narrow fallback; width restore, debounce, save, kept prefs, never while zoomed or after close, restore on the next open, auto-zoom and un-zoom; swap; Enter / → focus only; `O`; `o` (move, unfold, filter message, tab switch); ← closes, the second ← collapses; quit prompt; poll cadence; adopting a panel left open; title updates; Devin token resolution; `--open` pending; focus reports in `_getch`, the main key path, the run loop and search, `_confirm`, `_fuzzy_pick` and `_edit_text`; bare release; Settings rows. Each focus-report reader test was checked to fail with the decoding taken out (9 failures).
+- `tests/sb-agents/test_panel.py`: +2 (`zoom_active`, zoom off keeps the focus).
+- `tests/sb-agents/integration_panel.py`: new scenarios on the real dashboard (`scripts/sb-agents dash`, `SB_AGENTS_PANEL=1`, private sockets, fixture jobs, `fake-claude.py` as `claude`, temp prefs and state). They cover: open in the panel; focus reports decoded with no stray quit; Shift-Tab; Enter on the open row only focuses; swap in place; Alt-Shift-→ resize saved; dragging the divider resizes, keeps the focus and is saved; a click on the inactive dashboard only focuses it; ← in the job closes the panel and lands on the open job even with the cursor moved away; reopen at the saved width; ← on the open row closes; the quit prompt; clean exit. Then the same width after restarting the dashboard, the width scaled in a 200-column window, `--open` in the host, the narrow window (zoomed open, Shift-Tab shows the dashboard alone, the message shows), wheel in the job pane, and a Devin session nested in the panel (`--devin-tmux` around `fake-devin.py` on its own private socket: it runs, ← detaches and closes the panel, the session keeps running).
+- `tests/sb-agents/panel.test.ts` registers `test_dash_panel.py`. The integration timeout went up to 300 s because the suite now takes about 75 s on its own.
+
+Assumptions:
+
+1. In the host the job menu replaces "Open in Claude" / "Resume Devin session" with the panel pair rather than adding to it, since both open the same job.
+2. Closing reselects the job only when the Jobs tab is showing, because other tabs have their own rows. The panel state is cleared either way.
+3. With `open_mode` full, Enter on the open job zooms it rather than only focusing it.
+4. In a too-narrow window the active pane is zoomed (dashboard or job), not always the job, so the dashboard stays reachable.
+5. A divider drag past the 60-column minimum is saved as dragged. `restore_width` clamps it on the next open.
+
+What step 3 needs to know:
+
+- State to draw from: `panel_hosted`, `panel_job` (a `devin:latest…` token until resolved), `panel_active` (the job pane is active), `panel_zoomed`, `_panel_title`. `_panel_row_is_open(row)` says whether a row is the open job.
+- The footer, help text, title chips, hollow selector, open-row marker, sticky line and column hiding are not built.
+- Ctrl-Shift-↑/↓, Alt-Shift-←/→ and Shift-Tab need no dashboard code: tmux handles them.
+
+Checks (sandbox off for tmux):
+
+- `python3 -m py_compile scripts/sb-agents-panel.py scripts/sb-agents-dash.py`: ok.
+- `bash -n scripts/sb-agents`: ok.
+- `python3 tests/sb-agents/test_panel.py`: 57 tests, OK.
+- `python3 tests/sb-agents/integration_panel.py`: ALL PASS (115 checks, about 75 s). No test tmux server was left running.
+- `python3 tests/sb-agents/test_dash_panel.py`: 79 tests, OK.
+- `npx vitest run --project sb-agents`: 222 passed, 1 failed. The failure is the one step 1 recorded: `test_dash_nav.py` `test_left_right_are_not_decoded`, from commit 045d1a9. I checked again that it fails the same way on a `git archive HEAD` copy, without this step's changes. The first Vitest run also failed 4 more tests (`test_dash_pause.py` and 3 inline cases in `unit.test.ts`). Their fakes are plain classes or `SimpleNamespace`s that borrow single Dashboard methods, so they had no `panel_hosted`. Fixed: every panel touchpoint on a legacy path now reads the panel fields with `getattr` and calls helpers unbound. The rerun passed them.
+
+`PANEL_DEFAULT_ON` is still `False`. With `SB_AGENTS_PANEL` unset, nothing in this step runs: `panel_hosted` is False, `o` / `O` / ← fall through to today's handling, no focus reports are requested, the menus and Settings are unchanged, and `--open` still hands off before drawing.
