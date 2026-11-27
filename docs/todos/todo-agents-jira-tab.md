@@ -143,7 +143,7 @@ write like `save_prs_cache`:
 {
   "version": 1,
   "base_url": "https://your-org.atlassian.net",
-  "identity": {"accountId": "712020:…", "displayName": "Andrew Faulkner", "emailAddress": "…"},
+  "identity": {"accountId": "712020:…", "displayName": "Alex Roe", "emailAddress": "…"},
   "jql": "<base query actually used>",
   "full_synced_at": "2026-10-08T09:00:00Z",
   "synced_at": "2026-10-08T09:12:00Z",
@@ -156,7 +156,7 @@ write like `save_prs_cache`:
       "created": "…", "updated": "…", "resolved": null,
       "parent": {"key": "PROJ-17000", "summary": "…"},
       "sprint": {"id": 1234, "name": "PROJ 2026-20", "state": "active"},
-      "flagged": true, "feature_flag": "payments.foo",
+      "flagged": true, "feature_flag": "uploads.foo",
       "description": "h2. Context\n…", "url": "https://your-org.atlassian.net/browse/PROJ-17456",
       "fetched_at": "…"
     }
@@ -218,7 +218,7 @@ Error handling (`error` block in the cache, mirrored to `self.jira_error`):
 ### 2.6 Status → column map
 
 Statuses actually present on the user's board today (72 tickets, PROJ /
-CAB / SEC / ACME): Ready for Development 17, Staged 8, Product Definition 7,
+OPS / WEB): Ready for Development 17, Staged 8, Product Definition 7,
 In Progress 7, In Review 6, Staging 6, In Refinement 6, Done 4, Closed 3,
 Pending 3, Deployed 2, Done - Deployed 2, Backlog 1. PROJ's workflow also has
 Open, To Do and Deploying. There is **no "Blocked" status** in PROJ; blocked
@@ -308,7 +308,7 @@ word-wrapped over 2 rows, the second ellipsised if it still overflows; 1 = key
 
 ```
 🔥● PROJ-17456 ⚠B  3d  MC#2674✓ ⚙2         ← line 1: tier glyph, selection dot, key, badges
-   Fix webhook retries for 3DS declines     ← lines 2-3: summary word-wrapped over 2 rows,
+   Fix webhook retries for failed uploads   ← lines 2-3: summary word-wrapped over 2 rows,
    when the issuer times out…                  the second fitted with "…"
    MC#2674✓~ MF#547●  jobs: 2 working     ← line 4 only in 3-line mode or when expanded
 ```
@@ -469,16 +469,16 @@ settings and picker screens (the dashboard has no windowed modals; every
 ```
  PROJ-17456  Bug · Major · In Progress · PROJ 2026-20 · updated 3d ago         [o=browser]
  ─────────────────────────────────────────────────────────────────────────────
- Summary      Fix webhook retries for 3DS declines                              ← Enter: single-line editor
+ Summary      Fix webhook retries for failed uploads                           ← Enter: single-line editor
  Status       In Progress                      ▸ s / Enter: transition menu
- Assignee     Andrew Faulkner                  ▸ a / Enter: picker
+ Assignee     Alex Roe                         ▸ a / Enter: picker
  Priority     Major                            ▸ Enter: ◂ Blocker Critical [Major] Standard Minor Trivial ▸
- Labels       payments, 3ds                    ▸ Enter: comma-separated editor (add/remove diff → update ops)
+ Labels       uploads, retries                 ▸ Enter: comma-separated editor (add/remove diff → update ops)
  Parent       PROJ-17000 Webhook hardening     (read-only; Enter opens it in the modal)
  Flagged      [x] Impediment                   ▸ Space toggles (multicheckboxes)
  Quality Ch.  [ ] Unit tests  [x] E2E  [ ] …   ▸ ←/→ moves between boxes, Space toggles (multiselect)
  Red Alert?   ( ) Yes  (•) No                  ▸ ←/→ picks (select)
- Feature Flag payments.foo                     ▸ Enter: single-line editor (textfield)
+ Feature Flag uploads.foo                     ▸ Enter: single-line editor (textfield)
  Links        MC#2674 ✓ A   MF#547 ●          ▸ Enter opens; jobs: 2 (J jumps)
  ─────────────────────────────────────────────────────────────────────────────
  Description  (D=edit · e=expand/collapse)
@@ -581,7 +581,7 @@ flickers out.
 `a` (or click on the assignee badge in the modal; the board card does not
 show the assignee because it is me, except on ghosts and watched tickets):
 `_fuzzy_pick("Assign PROJ-17456", …)`, the existing full-screen picker, with
-entries in this order: `● Me (Andrew Faulkner)`, `○ Unassigned`, up to 10
+entries in this order: `● Me (Alex Roe)`, `○ Unassigned`, up to 10
 `assignees_recent` from the cache (people picked before, newest first, plus
 reporters / assignees seen on the board), then live results from
 `user/assignable/search?issueKey=…&query=<typed>` fetched 300 ms after the
@@ -717,7 +717,7 @@ pipe) in `JIRA_COLUMNS` order:
 
 ```
 ## In Progress (7)
-  PROJ-17456  Bug  Major     3d  Fix webhook retries for 3DS declines        MC#2674✓  jobs:2
+  PROJ-17456  Bug  Major     3d  Fix webhook retries for failed uploads     MC#2674✓  jobs:2
   …
 ```
 
@@ -825,7 +825,7 @@ reduced to one glyph (`✓` green mergeable, `✗` red, `●` yellow pending, `�
 unknown) plus `A`/`C` when reviewed; a merged PR (tombstoned in the Slack
 store, or absent from an open-PR fetch while linked manually) shows `⇡`.
 Cards whose ticket is In Review with no PR get a dim `no PR` hint in the
-badge slot - the mismatch `a squad-reports skill` nags about.
+badge slot - a mismatch worth surfacing.
 
 ### 5.3 Dispatch a job from a ticket (phase 5)
 `n`: `implement_prompt(issue, prs)` builds
@@ -931,7 +931,7 @@ work on - the counterpart of the PR `link` idea in
 - An embedded Jira *create ticket* form - the spec skills own creation and
   the required-field matrix per project is large.
 - Rank / drag-and-drop ordering inside a column - mouse drag is unreliable
-  in curses and `/pm:jira-rank` exists.
+  in curses.
 - Time tracking / worklogs, attachments, issue links editing - read-only in
   the modal with "edit in browser".
 - Per-transition screens with required fields inside the TUI - flash + open
@@ -939,7 +939,7 @@ work on - the counterpart of the PR `link` idea in
 
 ## 6. Implementation phases
 
-Each phase is one PR against `main` of ai-workspace, ends with
+Each phase is one PR against `main` of the Sarban workspace, ends with
 `npx vitest run --project sb-agents` green and `./sb agents` working on all
 three tabs, and appends a dated status section to this file.
 
@@ -1209,7 +1209,7 @@ Nothing was committed. Next: step 2 turns §6 into a `./sb chain` prompt file
 ## Status — 2026-10-08 — step 2: display the plan and generate the implementation chain
 
 Wrote the implementation chain
-`docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md` (H1 "Agents Jira Tab
+a local chain file under `docs/prompts/` (gitignored; H1 "Agents Jira Tab
 Implementation", `category: C`, `backend: devin`, no `model` / `effort` /
 `permissions` / `cwd`): **8 steps** - one per phase of §6, headed with the
 phase name, plus a final "Verify and summarise" step. Every step body opens
@@ -1225,17 +1225,17 @@ own files, `feat(agents): …` under 100 chars, no AI trailers, no
 against real Jira, writes only against `tests/sb-agents/fake_jira.py`), and
 the requirement to append a dated status section here.
 
-Verified: `./sb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md
+Verified: `./sb chain <chain-file>
 --dry-run` exits 0, lists all 8 steps with `backend: devin` and no warnings;
 `grep -c 'BEGIN CHAIN-STEP-PREAMBLE'` = 8; 7 `-----[NEXT_PROMPT]-----`
 delimiters.
 
 Nothing was committed. Next: step 3 launches the implementation chain with
-`./sb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md --stop-on-fail`.
+`./sb chain <chain-file> --stop-on-fail`.
 
 ## Status — 2026-10-08 — step 3: launch the implementation chain
 
-Re-validated `./sb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md
+Re-validated `./sb chain <chain-file>
 --dry-run`: exit 0, all 8 steps `backend: devin`, no warnings - the chain file
 needed no changes.
 
@@ -1243,7 +1243,7 @@ Launched the implementation chain detached from this session
 (`subprocess.Popen(..., start_new_session=True)`, stdin closed, stdout/stderr
 appended to the launch log) so it outlives this step:
 
-- Command: `./sb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md
+- Command: `./sb chain <chain-file>
   --stop-on-fail --fresh`
 - Launch time: 2026-10-08 19:16:34 EDT (2026-10-08T23:16:34Z)
 - Launcher pid: 49292 (`bash scripts/claude-chain …`, own session group)
@@ -1325,7 +1325,7 @@ What was built:
 
 Tests: `tests/sb-agents/fake_jira.py` (opener + `serve()` http.server mode,
 `fail_next`, `rate_limit`, `set_headers`, `incremental_keys`),
-`fixtures/jira-issue-v2.json` (one live GET of PROJ-17456, scrubbed; Flagged /
+`fixtures/jira-issue-v2.json` (a trimmed, scrubbed sample; Flagged /
 Sprint / Feature Flag were null on the real ticket and were added by hand),
 `test_jira_client.py` 31, `test_jira_board.py` 65, `test_dash_jira.py` 44, all
 wired into `unit.test.ts` with `SB_AGENTS_JIRA_CACHE` / `_COLUMNS` /
@@ -1510,14 +1510,14 @@ so the work is 14 small commits rather than one `feat(agents):` commit:
 `0ccd4b0` (fixture), `068afac`, `dd727ee`, `db4a33b`, `677ecdd`, `5877000`,
 `8ceb3dd`, `5edc424`, `19efd8f`, `100ff80`, `8ad8c9c`, `08bd264`, `09b2b69`,
 `30ae79c` (every line under 100 chars, no AI trailers, history not rewritten),
-plus the closing docs commit. Nothing pushed; no PR. The only real-site call
-was one `GET /rest/api/2/issue/PROJ-17456/transitions` to capture the fixture;
+plus the closing docs commit. Nothing pushed; no PR. The fixture is a hand-trimmed sample of a
+`GET /rest/api/2/issue/{key}/transitions` response;
 every POST / PUT in the tests hit `tests/sb-agents/fake_jira.py`.
 
 What was built:
 
-- `tests/sb-agents/fixtures/jira-transitions-proj.json`: the live PROJ-17456
-  transition list (`self` / `iconUrl` URLs stripped, otherwise verbatim): nine
+- `tests/sb-agents/fixtures/jira-transitions-proj.json`: a trimmed sample
+  transition list (`self` / `iconUrl` URLs stripped): nine
   transitions; `In Review` twice (`201 "In Review (2)"` listed *before*
   `91 "In Review"`), and `In Progress` reachable only through
   `191 "In Progress (2)"` - the "label differs from destination" case.
@@ -1673,20 +1673,18 @@ so the work is 11 small commits rather than one `feat(agents):` commit:
 `706c2e3` (fixture), `d0ffb8f`, `9166361`, `a69b44c`, `7996a94`, `9d1bd13`,
 `fb71f08`, `988c6a1`, `bd487bc`, `5d6d5bf`, `9b569e4` (every line under 100
 chars, no AI trailers, history not rewritten), plus the closing docs commit.
-Nothing pushed; no PR. The only real-site call was one
-`GET /rest/api/2/issue/PROJ-17456/editmeta` to capture the fixture; every PUT
+Nothing pushed; no PR. The fixture is a hand-trimmed sample of a
+`GET /rest/api/2/issue/{key}/editmeta` response; every PUT
 in the tests hit `tests/sb-agents/fake_jira.py`.
 
 What was built:
 
-- `tests/sb-agents/fixtures/jira-editmeta-proj.json`: the live PROJ-17456
-  editmeta, scrubbed (`self` / `iconUrl` / `autoCompleteUrl` / `avatarUrls`
-  dropped) and trimmed to 20 of the 55 fields with long `allowedValues` lists
-  cut (Quality Check 28 → 6, Responsibility 41 → 8, Components 24 → 2):
+- `tests/sb-agents/fixtures/jira-editmeta-proj.json`: a trimmed editmeta
+  fixture (`self` / `iconUrl` / `autoCompleteUrl` / `avatarUrls` dropped,
+  20 fields, long `allowedValues` lists cut to a handful):
   issuetype (`operations: []`), parent, summary, description, assignee,
   priority (6 values), labels, Flagged (`multicheckboxes`, Impediment id
-  10000), Quality Check (`multiselect`), Red Alert? (`select`, Yes 13450 / No
-  13451), Responsibility (`select`, 8 values, required), Feature Flag
+  10000), Quality Check (`multiselect`), Red Alert? (`select`, Yes / No), Responsibility (`select`, 8 values, required), Feature Flag
   (`textfield`), Story Points (`number`), Epic/Theme (custom `labels`),
   Release Schedule (`date`), Escalation Created By (`user`), Notes for QA
   (`textarea`), Sprint (`array/json`), components, timetracking.
@@ -2454,7 +2452,7 @@ is recorded by its end SHAs so the PR reviewer knows to diff against
 | `python3 scripts/sb-agents-dash.py --render --tab jira --jira-from-cache --hyperlinks never` | 0 | no cache existed on this machine before the step → stderr `No Jira cache yet - open ./sb agents and press 3`, empty stdout, no traceback |
 | `python3 scripts/sb-agents-dash.py --render --tab jira --render-json --jira-from-cache` | 0 | valid JSON (`{}`) on stdout plus the same stderr hint |
 | `./sb jira --hyperlinks never` | 0 | same hint on stderr, empty stdout |
-| `./sb chain docs/prompts/agents-jira-tab-impl-2026-10-08-prompt.md --dry-run` | 0 | 8 steps listed, all `backend: devin`, all `dry-run`, no warnings |
+| `./sb chain <chain-file> --dry-run` | 0 | 8 steps listed, all `backend: devin`, all `dry-run`, no warnings |
 | Live smoke `--render --tab jira --hyperlinks never` (no `--jira-from-cache`; GETs only) | 0 | full sync against your-org.atlassian.net with the `.env` credentials; wrote `~/.claude/aiw-agents-jira.json` (187 KB, 70 issues, `synced_at` 2026-10-09T03:13:06Z); printed Ready (17), In Progress (7), In Review (6), Stage (14), Deployed (2), Done (7), Other (17) - Blocked / Deploying auto-hidden as empty; empty stderr |
 | Live smoke `--render --tab jira --render-json` | 0 | valid JSON with keys `ready, progress, review, stage, deployed, done, other`; empty stderr |
 | `git status --porcelain` | - | empty before and after; no probe scripts, no fixtures outside `tests/sb-agents/fixtures/` (`jira-editmeta-proj.json`, `jira-issue-v2.json`, `jira-transitions-proj.json`), no temp caches in the tree |
